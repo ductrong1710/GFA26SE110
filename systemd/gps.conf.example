@@ -1,0 +1,8 @@
+# Optional /etc/systemd/system/gateway.service.d/gps.conf.
+# Replace ttyAMA0 below with the verified target of: readlink -f /dev/serial0
+# For UAV_LINK via USB serial, allow only that verified /dev/ttyUSB* device instead.
+[Service]
+SupplementaryGroups=dialout
+PrivateDevices=false
+DevicePolicy=closed
+DeviceAllow=/dev/ttyAMA0 rw
