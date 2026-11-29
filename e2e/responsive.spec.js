@@ -4,7 +4,7 @@ test('public pages and role navigation remain usable on narrow screens', async (
   const api = process.env.E2E_API_URL
   if (api !== 'http://127.0.0.1:5189' || !process.env.TEST_POSTGRES_CONNECTION) throw new Error('Use the disposable PostgreSQL harness.')
   const password = process.env.SEED_ADMIN_PASSWORD
-  const login = await request.post(`${api}/api/auth/login`, { data: { email: 'admin@sep.local', password: '123456' } })
+  const login = await request.post(`${api}/api/auth/login`, { data: { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD } })
   expect(login.ok()).toBeTruthy()
   const token = (await login.json()).data.accessToken
   const roles = ['FarmAdministrator', 'FarmOwner', 'Technician', 'FarmEngineer']
@@ -28,8 +28,8 @@ test('public pages and role navigation remain usable on narrow screens', async (
         await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
         await page.goto('/dang-nhap')
         const admin = role === 'FarmAdministrator'
-        await page.getByLabel('Email', { exact: true }).fill(admin ? 'admin@sep.local' : `responsive-${role}@example.test`)
-        await page.locator('input[name=password]').fill(admin ? '123456' : password)
+        await page.getByLabel('Email', { exact: true }).fill(admin ? process.env.SEED_ADMIN_EMAIL : `responsive-${role}@example.test`)
+        await page.locator('input[name=password]').fill(password)
         await page.locator('button[type=submit]').click()
         await expect(page).toHaveURL(/\/app\/dashboard$/)
         await expect(page.getByRole('main')).toBeVisible()

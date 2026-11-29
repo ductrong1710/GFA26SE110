@@ -1,0 +1,90 @@
+import React from 'react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
+import EquipmentDialog from '../src/components/app/EquipmentDialog'
+import ApiOperationsProvider from '../src/context/ApiOperationsProvider'
+import { AuthContext } from '../src/context/AuthContext'
+import { readApiConfig } from '../src/config/api'
+import DevicesPage from '../src/pages/app/DevicesPage'
+import { equipmentRequest, gatewayView } from '../src/services/api/adapters'
+import { api } from '../src/services/api'
+
+const workspace = { farms: [{ id: 3, name: 'Orchard' }], zones: [] }
+const operations = { uavs: [{ id: 5, code: 'UAV-5', name: 'Tello', isActive: true }], missions: [] }
+const uav = { id: 10, code: 'GW-U', name: 'Mobile', gatewayType: 'UAV_GATEWAY', uavId: 5, firmwareVersion: '1.3', batteryPercent: 0,
+  status: 'OFFLINE', isActive: true, serialNumber: 'SN-10', warrantyNotes: 'Parts', commissionedAt: '2026-10-11T16:37:28Z', rental: { farmId: 3 } }
+const sensor = { ...uav, id: 11, code: 'GW-S', name: 'Station', gatewayType: 'SENSOR_GATEWAY', uavId: null, batteryPercent: null }
+const edit = (name, value) => fireEvent.change(screen.getByLabelText(name), { target: { value } })
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+})
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+function form(record, onSave) {
+  return render(<EquipmentDialog kind="gateway" record={record && gatewayView(record)} workspace={workspace} currentFarm={workspace.farms[0]} operations={operations}
+    onClose={() => {}} onSave={values => onSave(equipmentRequest('gateway', values))} />)
+}
+
+it('requires a choice, clears only the UAV on type change and serializes an empty battery as null', async () => {
+  const save = vi.fn()
+  form(null, save)
+  expect(screen.getByLabelText('Gateway Type').validity.valueMissing).toBe(true)
+  edit('Gateway Type', 'UAV_GATEWAY')
+  edit('Device Code', 'GW-NEW')
+  edit('Name', 'Orchard gateway')
+  edit('Assigned UAV', '5')
+  edit('Gateway Type', 'SENSOR_GATEWAY')
+  expect(screen.queryByLabelText('Assigned UAV')).toBeNull()
+  edit('Gateway Type', 'UAV_GATEWAY')
+  expect(screen.getByLabelText('Assigned UAV').value).toBe('')
+  edit('Gateway Type', 'SENSOR_GATEWAY')
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ code: 'GW-NEW', name: 'Orchard gateway', gatewayType: 'SENSOR_GATEWAY', uavId: null, batteryPercent: null })))
+  expect(equipmentRequest('gateway', { gatewayType: 'SENSOR_GATEWAY', uavId: 5 }).uavId).toBeNull()
+})
+
+it.each([uav, sensor])('preserves assignment, battery, firmware and exact asset dates on edit of $code', async record => {
+  const save = vi.fn().mockRejectedValueOnce(new Error('Rental conflict'))
+  form(record, save)
+  expect(screen.getByLabelText('Gateway Type').value).toBe(record.gatewayType)
+  expect(screen.queryByLabelText('Assigned UAV')?.value ?? null).toBe(record.uavId ? String(record.uavId) : null)
+  edit('Name', 'New name')
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('Rental conflict')
+  expect(screen.getByLabelText('Name').value).toBe('New name')
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ name: 'New name', uavId: record.uavId, batteryPercent: record.batteryPercent,
+    serialNumber: record.serialNumber, warrantyNotes: record.warrantyNotes, commissionedAt: record.commissionedAt, firmwareVersion: record.firmwareVersion }))
+})
+
+it('filters the real provider request and loads gateway details without offering sensor UAV assignment', async () => {
+  const get = vi.spyOn(api, 'get').mockImplementation(async (path, params) => {
+    if (path === '/api/gateways/11') return sensor
+    const items = path === '/api/gateways' ? [uav, sensor].filter(g => !params.gatewayType || g.gatewayType === params.gatewayType) : path === '/api/uavs' ? operations.uavs : []
+    return { items, pagination: { totalPages: 1 } }
+  })
+  render(<AuthContext.Provider value={{ user: { id: 1 }, activeRole: 'ADMIN', can: () => true }}><MemoryRouter initialEntries={['/app/devices']}>
+    <ApiOperationsProvider><Routes><Route element={<Outlet context={{ farmWorkspace: workspace, currentFarm: workspace.farms[0] }} />}>
+      <Route path="/app/devices" element={<DevicesPage />} />
+    </Route></Routes></ApiOperationsProvider>
+  </MemoryRouter></AuthContext.Provider>)
+  fireEvent.click(screen.getByRole('tab', { name: 'Gateways' }))
+  await screen.findByText('GW-U')
+  edit('Gateway Type', 'SENSOR_GATEWAY')
+  const row = (await screen.findByText('GW-S')).closest('tr')
+  expect(screen.queryByText('GW-U')).toBeNull()
+  expect(within(row).getByText('Not applicable')).toBeTruthy()
+  expect(within(row).queryByRole('button', { name: /assign/i })).toBeNull()
+  expect(get).toHaveBeenCalledWith('/api/gateways', expect.objectContaining({ gatewayType: 'SENSOR_GATEWAY' }), expect.anything())
+  fireEvent.click(within(row).getByRole('button', { name: 'Details' }))
+  const dialog = await screen.findByRole('dialog', { name: /GW-S/ })
+  expect(within(dialog).getByText('Sensor Gateway')).toBeTruthy()
+  expect(within(dialog).getByText('Orchard')).toBeTruthy()
+})
+
+it('normalizes trailing slashes, preserves deployment paths and accepts same-origin deployments', () => {
+  expect(readApiConfig({ VITE_API_BASE_URL: 'https://api.example/farm///', VITE_API_TIMEOUT: '30000' })).toEqual({ baseUrl: 'https://api.example/farm', timeout: 30000 })
+  expect(readApiConfig({}, 'https://farm.example')).toEqual({ baseUrl: 'https://farm.example', timeout: 10000 })
+  expect(() => readApiConfig({ VITE_API_TIMEOUT: 'NaN' }, 'https://farm.example')).toThrow(/VITE_API_TIMEOUT/)
+})

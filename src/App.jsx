@@ -4,6 +4,7 @@ import VnpayReturnPage from './pages/VnpayReturnPage'
 import CropSeasonsPage from './pages/app/CropSeasonsPage'
 import CropSupportPage from './pages/app/CropSupportPage'
 import ServiceJobsPage from './pages/app/ServiceJobsPage'
+import UavServicesPage from './pages/app/UavServicesPage'
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import HomePage from './pages/HomePage'
@@ -41,7 +42,7 @@ const ReportsPage = lazy(() => import('./pages/app/ReportsPage'))
 const SyncPage = lazy(() => import('./pages/app/SyncPage'))
 const SettingsPage = lazy(() => import('./pages/app/SettingsPage'))
 
-const applicationPages = { 'crop-seasons': <CropSeasonsPage />, 'crop-support': <CropSupportPage />, 'maintenance-schedules': <MaintenanceSchedulesPage />, 'service-jobs': <ServiceJobsPage />, 'device-incidents': <DeviceIncidentsPage />, 'rental-contracts': <RentalContractsPage />, 'installation-jobs': <InstallationJobsPage />, 'installation-requests': <InstallationRequestsPage />, consultations: <ConsultationsPage />, 'consultations/:id': <ConsultationDetailPage />, dashboard: <DashboardPage />, farms: <FarmsPage />, users: <UsersPage />, 'site-visit-offices': <SiteVisitOfficesPage />, alerts: <AlertsPage />, settings: <SettingsPage />, sensors: <SensorsPage />, 'sensors/:id': <SensorDetailPage />, devices: <DevicesPage />, missions: <MissionsPage />, 'missions/create': <CreateMissionPage />, 'missions/:id': <MissionDetailPage />, sync: <SyncPage />, 'sensor-data': <SensorDataPage />, 'sensor-data/compare-zones': <SensorDataPage compareOnly />, reports: <ReportsPage /> }
+const applicationPages = { 'uav-services': <UavServicesPage />, 'crop-seasons': <CropSeasonsPage />, 'crop-support': <CropSupportPage />, 'maintenance-schedules': <MaintenanceSchedulesPage />, 'service-jobs': <ServiceJobsPage />, 'device-incidents': <DeviceIncidentsPage />, 'rental-contracts': <RentalContractsPage />, 'installation-jobs': <InstallationJobsPage />, 'installation-requests': <InstallationRequestsPage />, consultations: <ConsultationsPage />, 'consultations/:id': <ConsultationDetailPage />, dashboard: <DashboardPage />, farms: <FarmsPage />, users: <UsersPage />, 'site-visit-offices': <SiteVisitOfficesPage />, alerts: <AlertsPage />, settings: <SettingsPage />, sensors: <SensorsPage />, 'sensors/:id': <SensorDetailPage />, devices: <DevicesPage />, missions: <MissionsPage />, 'missions/create': <CreateMissionPage />, 'missions/:id': <MissionDetailPage />, sync: <SyncPage />, 'sensor-data': <SensorDataPage />, 'sensor-data/compare-zones': <SensorDataPage compareOnly />, reports: <ReportsPage /> }
 
 export default function App() {
   return <>

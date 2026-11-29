@@ -91,6 +91,7 @@ export default function FarmOwnerDashboard() {
           <h3>{mission.name}</h3>
           <p className="owner-mission-summary">Gathering fresh readings across your farm, so you can see how your crops are doing.</p>
           <div className="owner-mission-progress">{mission.progress.totalTargets ? <ProgressBar value={mission.progress.collectedTargets} max={mission.progress.totalTargets} label={`${mission.progress.collectedTargets}/${mission.progress.totalTargets} targets collected`} /> : <p>Collection progress unavailable in mission summary.</p>}
+            <p>Gateway collection does not confirm server synchronization. View the mission for synchronized readings.</p>
             <p>Waypoint completion unavailable.</p></div>
           <div className="owner-mission-battery"><span>UAV battery</span><BatteryIndicator value={mission.progress.batteryPercent} /></div>
           <Link className="app-ui-button owner-detail-link" to={`/app/missions/${mission.id}`}>View Details <AppIcon name="chevron" size={15} /></Link>

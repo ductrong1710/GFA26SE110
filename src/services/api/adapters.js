@@ -1,4 +1,5 @@
 import { isTello, telloPlanErrors } from './telloPlanning.js'
+import { UAV_GATEWAY } from './selectors.js'
 // DTO adaptation is explicit: unavailable backend fields stay absent/null.
 import { calculatePolygonArea } from '../../utils/geo.js'
 export const farmView = x => ({ ...x, status: x.isActive ? 'ACTIVE' : 'INACTIVE', areaHectares: x.boundary ? calculatePolygonArea(x.boundary) / 10000 : null })
@@ -13,10 +14,13 @@ export const missionView = x => ({ ...x, farmId: x.farmId ?? x.farm?.id, uavId: 
 export const alertView = x => ({ ...x, title: x.message, type: x.alertType, createdAt: x.openedAt, history: (x.history ?? []).map(h => ({ ...h, occurredAt: h.createdAt })) })
 export const nullableNumber = value => value === '' || value === undefined || value === null ? null : Number(value)
 export function equipmentRequest(kind, values) {
-  const common = { name: values.name, status: values.status || 'OFFLINE', batteryPercent: nullableNumber(values.batteryPercent), lastSeenAt: values.lastSeenAt || null }
+  const date = value => !value ? null : /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00+07:00`).toISOString() : value
+  const common = { name: values.name, status: values.status || 'OFFLINE', batteryPercent: nullableNumber(values.batteryPercent), lastSeenAt: values.lastSeenAt || null,
+    serialNumber: values.serialNumber?.trim() || null, manufacturer: values.manufacturer?.trim() || null,
+    commissionedAt: date(values.commissionedAt), warrantyUntil: date(values.warrantyUntil), warrantyNotes: values.warrantyNotes?.trim() || null }
   if (kind === 'sensor') return { ...common, zoneId: Number(values.zoneId), deviceCode: values.deviceCode, latitude: nullableNumber(values.latitude), longitude: nullableNumber(values.longitude), localX: nullableNumber(values.localX), localY: nullableNumber(values.localY) }
   if (kind === 'uav') return { ...common, code: values.code, model: values.model || null }
-  return { ...common, code: values.code, gatewayType: values.gatewayType, uavId: nullableNumber(values.uavId), firmwareVersion: values.softwareVersion || null }
+  return { ...common, code: values.code, gatewayType: values.gatewayType, uavId: values.gatewayType === UAV_GATEWAY ? nullableNumber(values.uavId) : null, firmwareVersion: values.softwareVersion || null }
 }
 export function missionRequest(plan, uav) {
   const tello = isTello(uav)

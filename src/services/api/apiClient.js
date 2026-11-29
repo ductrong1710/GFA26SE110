@@ -117,7 +117,7 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
     throw new ApiError(message, status, payload?.errors ?? [])
   })
 
-  async function send(path, { method = 'GET', body, query, signal, auth = true, retry = true, bearer, toast = !['GET', 'HEAD'].includes(method.toUpperCase()) && auth, toastMessage = 'Thao tác đã hoàn tất.' } = {}) {
+  async function send(path, { method = 'GET', body, query, signal, timeout: requestTimeout, auth = true, retry = true, bearer, toast = !['GET', 'HEAD'].includes(method.toUpperCase()) && auth, toastMessage = 'Thao tác đã hoàn tất.' } = {}) {
     const params = Object.fromEntries(Object.entries(query ?? {}).filter(([, value]) => value !== undefined && value !== null && value !== ''))
     return client.request({
       url: path,
@@ -125,6 +125,7 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
       data: body,
       params,
       signal,
+      ...(requestTimeout !== undefined && { timeout: requestTimeout }),
       _auth: auth,
       _retryCount: retry ? 0 : 1,
       _bearer: bearer,

@@ -5,7 +5,7 @@ test.use({ actionTimeout: 15000, trace: 'off', screenshot: 'off' })
 test('owner changes a password and recovers the account with a single-use emailed code', async ({ page, request }) => {
   const api = process.env.E2E_API_URL
   if (api !== 'http://127.0.0.1:5189' || !process.env.TEST_POSTGRES_CONNECTION) throw new Error('Use the disposable PostgreSQL harness.')
-  const login = await request.post(api + '/api/auth/login', { data: { email: 'admin@sep.local', password: '123456' } })
+  const login = await request.post(api + '/api/auth/login', { data: { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD } })
   expect(login.ok()).toBeTruthy()
   const token = (await login.json()).data.accessToken
   const email = 'password-browser@example.com'

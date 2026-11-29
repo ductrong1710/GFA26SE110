@@ -10,7 +10,7 @@ import { session } from '../src/services/api/session.js'
 import { hasBackendPermission } from '../src/config/backendPermissions.js'
 import { ROLES } from '../src/config/roles.js'
 
-const gateway = { id: 11, code: 'GW-ESP32-01', name: 'Field gateway', gatewayType: 'ESP32', isActive: true }
+const gateway = { id: 11, code: 'GW-ESP32-01', name: 'Field gateway', gatewayType: 'SENSOR_GATEWAY', isActive: true }
 const empty = { gatewayId: 11, gatewayCode: gateway.code, hasCredential: false, isActive: false, createdAt: null, lastUsedAt: null, revokedAt: null, keyPrefix: null }
 const active = { ...empty, hasCredential: true, isActive: true, createdAt: '2026-10-13T01:00:00Z', keyPrefix: 'test-prefix', lastUsedAt: '2026-10-13T02:00:00Z' }
 let response, status, requests, clipboard
@@ -22,7 +22,7 @@ function Page({ account = auth(), device = gateway }) {
 }
 const click = name => fireEvent.click(screen.getByRole('button', { name, exact: true }))
 async function open() {
-  fireEvent.click(screen.getByRole('tab', { name: 'Mobile Gateways' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Gateways' }))
   click('Credential')
   await screen.findByRole('dialog')
 }
@@ -54,7 +54,7 @@ describe('Gateway credentials on the Devices page', () => {
   })
   it('does not expose credentials to the farm owner', () => {
     render(<Page account={auth(ROLES.FARM_OWNER)} />)
-    fireEvent.click(screen.getByRole('tab', { name: 'Mobile Gateways' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Gateways' }))
     expect(screen.queryByRole('button', { name: 'Credential' })).toBeNull()
     expect(requests).toHaveLength(0)
   })
@@ -107,7 +107,7 @@ describe('Gateway credentials on the Devices page', () => {
   })
   it('hides all management for read-only users and makes no credential requests', () => {
     render(<Page account={auth(ROLES.AGRICULTURAL_ENGINEER)} />)
-    fireEvent.click(screen.getByRole('tab', { name: 'Mobile Gateways' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Gateways' }))
     for (const name of ['Credential', 'Generate Credential', 'Rotate Credential', 'Revoke Credential']) expect(screen.queryByRole('button', { name })).toBeNull()
     expect(requests).toHaveLength(0)
   })

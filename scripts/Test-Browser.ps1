@@ -29,6 +29,7 @@ $settings = @{
     Cors__AllowedOrigins__0 = 'http://127.0.0.1:5179'
     VITE_API_BASE_URL = 'http://127.0.0.1:5189'
     E2E_API_URL = 'http://127.0.0.1:5189'
+    E2E_PSQL = (Join-Path $PostgresBin 'psql.exe')
     RentalExpiration__Enabled = 'true'
     RentalExpiration__IntervalSeconds = '1'
 }

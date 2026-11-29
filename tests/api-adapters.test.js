@@ -29,15 +29,29 @@ test('sensor adapter preserves null coordinates and explicitly serializes suppor
   const request = equipmentRequest('sensor', { zoneId: '3', deviceCode: 'N', name: 'Node', protocol: 'LORA', serialNumber: 'fake', latitude: '', longitude: '' })
   assert.equal(request.latitude, null)
   assert.equal(request.zoneId, 3)
+  assert.equal(request.serialNumber, 'fake')
   assert.equal(Object.hasOwn(request, 'protocol'), false)
+})
+
+test('asset metadata serializes nullable dates as Vietnam dates without losing existing timestamps', () => {
+  for (const kind of ['uav', 'gateway', 'sensor']) {
+    const result = equipmentRequest(kind, { name: 'Asset', serialNumber: ' SN-1 ', manufacturer: ' Maker ', commissionedAt: '2026-01-01', warrantyUntil: '2027-01-01', warrantyNotes: ' Parts only ' })
+    assert.equal(result.serialNumber, 'SN-1')
+    assert.equal(result.manufacturer, 'Maker')
+    assert.equal(result.commissionedAt, '2025-12-31T17:00:00.000Z')
+    assert.equal(result.warrantyUntil, '2026-12-31T17:00:00.000Z')
+    assert.equal(result.warrantyNotes, 'Parts only')
+    assert.equal(equipmentRequest(kind, {}).commissionedAt, null)
+    assert.equal(equipmentRequest(kind, { commissionedAt: result.commissionedAt }).commissionedAt, result.commissionedAt)
+  }
 })
 test('equipment selection requires active rental on the chosen farm', () => {
   const rental = { farmId: 1, status: 'ACTIVE', startAt: '2020-01-01T00:00:00Z', endAt: '2099-01-01T00:00:00Z' }
-  const state = { uavs: [{ id: 5, isActive: true, rental }], gateways: [{ id: 8, isActive: true, uavId: 5, rental }], missions: [] }
+  const state = { uavs: [{ id: 5, isActive: true, rental }], gateways: [{ id: 8, gatewayType: 'UAV_GATEWAY', isActive: true, uavId: 5, rental }, { id: 9, gatewayType: 'SENSOR_GATEWAY', isActive: true, uavId: null, rental }, { id: 10, gatewayType: 'ESP32', isActive: true, uavId: 5, rental }], missions: [] }
   assert.equal(availableUavs(state, 1).length, 1)
   assert.equal(availableUavs(state, 2).length, 0)
   assert.equal(availableUavs({ ...state, uavs: [{ id: 5, isActive: true }] }, 1).length, 0)
-  assert.equal(availableGateways(state, 1, 5).length, 1)
+  assert.deepEqual(availableGateways(state, 1, 5).map(g => g.id), [8])
   assert.equal(availableGateways(state, 2, 5).length, 0)
   rental.endAt = '2021-01-01T00:00:00Z'
   assert.equal(availableUavs(state, 1).length, 0)

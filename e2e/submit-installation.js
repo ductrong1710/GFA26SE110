@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 export async function submitInstallation(browser, request, adminPage, consultationId) {
   const api = process.env.E2E_API_URL
   const password = process.env.SEED_ADMIN_PASSWORD
-  const login = await request.post(api + '/api/auth/login', { data: { email: 'admin@sep.local', password: '123456' } })
+  const login = await request.post(api + '/api/auth/login', { data: { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD } })
   expect(login.ok()).toBeTruthy()
   const { accessToken } = (await login.json()).data
   async function seed(path, data) {
@@ -16,8 +16,8 @@ export async function submitInstallation(browser, request, adminPage, consultati
   const owner = await seed('/api/users', { email: 'survey-owner@example.com', fullName: 'Survey Owner', password, roles: ['FarmOwner'] })
   const farm = await seed('/api/farms', { name: 'Consultation orchard', latitude: 10.5, longitude: 105.7 })
   async function publishProduct(title, estimatedMonthlyRentVnd) {
-    const product = await seed('/api/admin/public-content', { expectedRevision: 0, kind: 'DEVICE', title, body: title, estimatedMonthlyRentVnd })
-    await seed(`/api/admin/public-content/${product.id}/publish`, { expectedRevision: product.revision })
+    const product = await seed('/api/admin/public-devices', { expectedRevision: 0, kind: 'DEVICE', title, body: title, estimatedMonthlyRentVnd })
+    await seed(`/api/admin/public-devices/${product.id}/publish`, { expectedRevision: product.revision })
     return String(product.id)
   }
   const uavProduct = await publishProduct('Orchard UAV rental', 900000)

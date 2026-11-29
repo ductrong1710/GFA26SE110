@@ -1,4 +1,5 @@
 import { isTello, telloPlanErrors } from './telloPlanning.js'
+import { UAV_GATEWAY } from './selectors.js'
 export { isTello, makeTelloPoints, makeTelloWaypoints, TELLO_ACTIONS } from './telloPlanning.js'
 export const MISSION_STATUSES = ['PENDING', 'SCHEDULED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED']
 export const WAYPOINT_ACTIONS = ['TAKEOFF', 'MOVE', 'COLLECT_SENSOR', 'WAIT', 'RETURN_HOME', 'LAND']
@@ -26,7 +27,7 @@ export function availableUavs(state, farm, missionId) {
   return state.uavs.filter(u => u.isActive && rentedForFarm(u, farm) && !state.missions.some(m => m.id !== missionId && ['RUNNING', 'SCHEDULED'].includes(m.status) && m.uavId === u.id))
 }
 export function availableGateways(state, farm, uavId, missionId) {
-  return state.gateways.filter(g => g.isActive && rentedForFarm(g, farm) && (g.uavId === null || g.uavId === Number(uavId)) && !state.missions.some(m => m.id !== missionId && ['RUNNING', 'SCHEDULED'].includes(m.status) && m.gatewayId === g.id))
+  return state.gateways.filter(g => g.gatewayType === UAV_GATEWAY && g.isActive && rentedForFarm(g, farm) && (g.uavId === null || g.uavId === Number(uavId)) && !state.missions.some(m => m.id !== missionId && ['RUNNING', 'SCHEDULED'].includes(m.status) && m.gatewayId === g.id))
 }
 export function validateMissionPlan(plan, state, workspace) {
   const errors = Array.from({ length: 8 }, () => [])

@@ -2,6 +2,7 @@ import { hasAnyPermission, PERMISSIONS as P } from './permissions.js'
 
 export const navigation = [
   { path: '/app/dashboard', label: 'Dashboard', icon: 'grid', group: 'Workspace', permissions: [P.DASHBOARD_VIEW] },
+  { path: '/app/uav-services', label: 'Dịch vụ UAV', icon: 'drone', group: 'Operations', permissions: [P.UAV_SERVICES_VIEW] },
   { path: '/app/consultations', label: 'Tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_VIEW] },
   { path: '/app/installation-requests', label: 'Installation requests', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATIONS_VIEW] },
   { path: '/app/installation-jobs', label: 'Installation jobs', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATION_JOBS_VIEW] },

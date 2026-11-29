@@ -7,7 +7,7 @@ import { expect } from '@playwright/test'
 export async function installAndActivate(browser, admin, seed, requestId, owner, password, farm) {
   const tech = await seed('/api/users', { email: 'installation-tech@example.com', fullName: 'Installation Tech', password, roles: ['Technician'] })
   const uav = await seed('/api/uavs', { code: 'ORCHARD-UAV', name: 'Orchard UAV', status: 'ONLINE' })
-  const gateway = await seed('/api/gateways', { code: 'ORCHARD-GW', name: 'Orchard gateway', gatewayType: 'ESP32', status: 'ONLINE' })
+  const gateway = await seed('/api/gateways', { code: 'ORCHARD-GW', name: 'Orchard gateway', gatewayType: 'UAV_GATEWAY', status: 'ONLINE' })
   const zone = await seed(`/api/farms/${farm.id}/zones`, { name: 'South orchard' })
   const sensor = await seed('/api/sensor-nodes', { zoneId: zone.id, name: 'Orchard moisture', deviceCode: 'ORCHARD-SOIL', latitude: 10.501, longitude: 105.701, status: 'ONLINE' })
   await admin.getByRole('link', { name: 'Installation requests', exact: true }).click()

@@ -8,7 +8,7 @@ test('owner records cultivation and compares completed harvest results', async (
     expect(response.ok(), `${path}: ${response.status()}`).toBeTruthy()
     return (await response.json()).data
   }
-  const admin = await post('/api/auth/login', { email: 'admin@sep.local', password: '123456' })
+  const admin = await post('/api/auth/login', { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD })
   const password = process.env.SEED_ADMIN_PASSWORD
   const owner = await post('/api/users', { email: 'season-owner@example.com', password, fullName: 'Season Owner', roles: ['FarmOwner'] }, admin.accessToken)
   const farm = await post('/api/farms', { name: 'Season farm' }, admin.accessToken)

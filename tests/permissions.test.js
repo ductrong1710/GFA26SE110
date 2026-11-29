@@ -7,10 +7,10 @@ import { getNavigationForRole, navigation } from '../src/config/navigation.js'
 import { appRoutes } from '../src/config/appRoutes.js'
 
 const expectedModules = {
-  FARM_OWNER: ['dashboard', 'installation-requests', 'installation-jobs', 'rental-contracts', 'service-jobs', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports'],
-  ADMINISTRATOR: ['dashboard', 'consultations', 'installation-requests', 'installation-jobs', 'rental-contracts', 'service-jobs', 'maintenance-schedules', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports', 'site-visit-offices', 'users', 'settings'],
-  TECHNICIAN: ['dashboard', 'installation-jobs', 'service-jobs'],
-  AGRICULTURAL_ENGINEER: ['dashboard', 'consultations', 'installation-requests', 'installation-jobs', 'rental-contracts', 'crop-support'],
+  FARM_OWNER: ['dashboard', 'uav-services', 'installation-requests', 'installation-jobs', 'rental-contracts', 'service-jobs', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports'],
+  ADMINISTRATOR: ['dashboard', 'uav-services', 'consultations', 'installation-requests', 'installation-jobs', 'rental-contracts', 'service-jobs', 'maintenance-schedules', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports', 'site-visit-offices', 'users', 'settings'],
+  TECHNICIAN: ['dashboard', 'uav-services', 'installation-jobs', 'service-jobs'],
+  AGRICULTURAL_ENGINEER: ['dashboard', 'uav-services', 'consultations', 'installation-requests', 'installation-jobs', 'rental-contracts', 'crop-support'],
 }
 for (const [role, modules] of Object.entries(expectedModules)) {
   test(`${role}: navigation and route access match the operational role`, () => {

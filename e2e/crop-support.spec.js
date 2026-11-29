@@ -10,7 +10,7 @@ test('Owner season journal → Admin assignment → Engineer advice → follow-u
     return (await response.json()).data
   }
   // The disposable database includes the explicitly retained sample-admin migration.
-  const admin = await post('/api/auth/login', { email: 'admin@sep.local', password: '123456' })
+  const admin = await post('/api/auth/login', { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD })
   const owner = await post('/api/users', { email: 'browser-owner@example.com', fullName: 'Browser Owner', password, roles: ['FarmOwner'] }, admin.accessToken)
   const assigned = await post('/api/users', { email: 'browser-engineer@example.com', fullName: 'Browser Engineer', password, roles: ['FarmEngineer'] }, admin.accessToken)
   const farm = await post('/api/farms', { name: 'Browser rice farm' }, admin.accessToken)
@@ -28,7 +28,7 @@ test('Owner season journal → Admin assignment → Engineer advice → follow-u
   }
   const ownerUi = await login(owner.email)
   const engineerUi = await login('browser-engineer@example.com')
-  const adminUi = await login('admin@sep.local', '123456')
+  const adminUi = await login(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD)
   try {
     const page = ownerUi.page
     await page.getByRole('link', { name: 'Crop seasons', exact: true }).click()

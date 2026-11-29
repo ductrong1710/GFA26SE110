@@ -49,6 +49,7 @@ function MissionMonitor({ data }) {
   const [actionError, setActionError] = useState('')
   const [resuming, setResuming] = useState(false)
   const { mission, farm, uav, gateway, progress, rows, waypoints, telemetry, currentWaypoint } = data
+  const transfer = operations.results?.dataTransfer ?? mission.dataTransfer
   const detail = rows.find(({ id }) => id === detailId)
   const manage = can(PERMISSIONS.MISSIONS_MANAGE)
   const statuses = allowedMissionStatuses(mission, operations)
@@ -83,7 +84,12 @@ function MissionMonitor({ data }) {
         { key: 'lastError', header: 'Last Error', render: (error, row) => error ? <div><span>{error.errorCode}</span>{row.errorRecovered && <small className="monitor-cell-subtitle">Recovered on retry</small>}<button className="monitor-link monitor-cell-subtitle" onClick={() => setDetailId(row.id)}>View Error Reason</button></div> : row.status === 'FAILED' ? <button className="monitor-link" onClick={() => setDetailId(row.id)}>View Error Reason</button> : 'None recorded' },
       ]} emptyState={<EmptyState title="No sensor targets" description="Resume the draft to select sensors for this mission." />} />
     </SectionCard>
-    <SectionCard title="Collected measurements" description="Sensor readings received for this mission.">
+    <SectionCard title="Server synchronization" description="Collection at the gateway and synchronization to the server are separate steps.">
+      {transfer ? <dl><dt>Gateway-reported collected records (includes retries)</dt><dd>{transfer.collectedRecords ?? 'No collection report received'}</dd>
+        <dt>Unique readings synchronized to server</dt><dd>{transfer.syncedRecords}</dd>
+        <dt>Last server receipt</dt><dd>{displayTime(transfer.lastSyncedAt)}</dd></dl> : <p>Transfer metrics unavailable.</p>}
+    </SectionCard>
+    <SectionCard title="Synchronized measurements" description="Only sensor readings persisted on the server are shown here.">
       <DataTable caption="Mission sensor readings" rows={operations.readings ?? []} columns={[
         { key: 'measuredAt', header: 'Measured at', render: displayTime },
         { key: 'sensorNodeId', header: 'Sensor', render: id => operations.sensorNodes.find(n => n.id === id)?.deviceCode ?? `#${id}` },
