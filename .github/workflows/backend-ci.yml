@@ -19,25 +19,9 @@ jobs:
     name: Build and test (.NET 10 / PostgreSQL 18)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: ci_test
-          # Disposable runner-only credentials; never used by the application.
-          POSTGRES_PASSWORD: ci_test_only
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ci_test -d postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
     env:
       DOTNET_NOLOGO: 'true'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      TEST_POSTGRES_CONNECTION: Host=localhost;Port=5432;Database=postgres;Username=ci_test;Password=ci_test_only;Include Error Detail=false
     steps:
       - name: Check out source
         uses: actions/checkout@v6
@@ -49,8 +33,29 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Start disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          docker run --detach --name farm-ci-postgres --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_PASSWORD --env POSTGRES_USER=ci_test --env POSTGRES_DB=postgres \
+            --health-cmd='pg_isready -h 127.0.0.1 -U ci_test -d postgres' --health-interval=2s postgres:18
+          for attempt in {1..60}; do
+            if [[ "$(docker inspect --format '{{.State.Health.Status}}' farm-ci-postgres)" == healthy ]]; then
+              echo "TEST_POSTGRES_CONNECTION=Host=127.0.0.1;Port=5432;Database=postgres;Username=ci_test;Password=$POSTGRES_PASSWORD" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+
       - name: Restore
         run: dotnet restore FarmMonitoring.slnx
+
+      - name: Install MP4 verifier
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
       - name: Build
         run: dotnet build FarmMonitoring.slnx --configuration Release --no-restore

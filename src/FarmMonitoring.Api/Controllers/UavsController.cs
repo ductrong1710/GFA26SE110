@@ -24,6 +24,10 @@ public sealed class UavsController(EquipmentService equipment) : ControllerBase
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ApiResponse<UavResponse>>> Get(int id, CancellationToken ct) =>
         Ok(ApiResponse<UavResponse>.Ok(await equipment.GetUavAsync(id, ct)));
+    [HttpGet("{id:int}/history")]
+    [Authorize(Policy = AccessPolicies.ManageDevices)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<AssetHistoryResponse>>>> History(int id, CancellationToken ct) =>
+        Ok(ApiResponse<IReadOnlyList<AssetHistoryResponse>>.Ok(await equipment.HistoryAsync(id, true, ct)));
     [HttpPost]
     [Authorize(Policy = AccessPolicies.CreateDevices)]
     [ProducesResponseType<ApiResponse<UavResponse>>(StatusCodes.Status201Created)]

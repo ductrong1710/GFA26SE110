@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -19,7 +20,7 @@ public class TelemetryTests(ApiFactory factory)
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var gateway = new Gateway { Code = "integration-gateway", Name = "Test gateway", GatewayType = "ESP32", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow,
+            var gateway = new Gateway { Code = "integration-gateway", Name = "Test gateway", GatewayType = GatewayTypes.Uav, Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow,
                 Uav = new Uav { Code = Guid.NewGuid().ToString("N"), Name = "Test UAV", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow } };
             var mission = new Mission { Name = "Telemetry mission", Gateway = gateway, Uav = gateway.Uav,
                 Farm = new Farm { Name = "Telemetry farm", CreatedAt = DateTimeOffset.UtcNow }, CreatedByUserId = await db.Users.Where(x => x.Email == "owner@example.com").Select(x => x.Id).SingleAsync(),

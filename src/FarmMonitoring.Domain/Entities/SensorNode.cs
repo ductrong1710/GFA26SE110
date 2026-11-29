@@ -3,6 +3,12 @@ namespace FarmMonitoring.Domain.Entities;
 public sealed class SensorNode
 {
     public int Id { get; set; }
+    public string? SerialNumber { get; set; }
+    public string? Manufacturer { get; set; }
+    public DateTimeOffset? CommissionedAt { get; set; }
+    public DateTimeOffset? WarrantyUntil { get; set; }
+    public string? WarrantyNotes { get; set; }
+
     public int ZoneId { get; set; }
     public Zone Zone { get; set; } = null!;
     public string DeviceCode { get; set; } = "";

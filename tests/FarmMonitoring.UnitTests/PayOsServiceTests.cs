@@ -3,7 +3,7 @@ using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure;
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using PayOS;
 using System.Text.Json;
 
@@ -76,7 +76,7 @@ public sealed class PayOsServiceTests
         var data = WebhookData();
         var signature = client.Crypto.CreateSignatureFromObject(data, checksum);
         var raw = JsonSerializer.Serialize(new { code = "00", desc = "success", success = true, data, signature }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        var adapter = new PayOsSdkClient(Configuration(checksum));
+        var adapter = Adapter(checksum);
 
         var verified = await adapter.VerifyWebhookAsync(raw, default);
 
@@ -91,16 +91,16 @@ public sealed class PayOsServiceTests
     {
         var data = WebhookData();
         var raw = JsonSerializer.Serialize(new { code = "00", desc = "success", success = true, data, signature = "invalid" }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        var adapter = new PayOsSdkClient(Configuration("unit-test-payOS-checksum-key"));
+        var adapter = Adapter("unit-test-payOS-checksum-key");
 
         await Assert.ThrowsAsync<PayOS.Exceptions.WebhookException>(() => adapter.VerifyWebhookAsync(raw, default));
     }
 
-    private static IConfiguration Configuration(string checksum) => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+    private static PayOsSdkClient Adapter(string checksum) => new(Options.Create(new PayOsSettings
     {
-        ["PayOS:ClientId"] = "unit-test-client", ["PayOS:ApiKey"] = "unit-test-api-key", ["PayOS:ChecksumKey"] = checksum,
-        ["PayOS:ReturnUrl"] = "https://example.test/return", ["PayOS:CancelUrl"] = "https://example.test/cancel"
-    }).Build();
+        ClientId = "unit-test-client", ApiKey = "unit-test-api", ChecksumKey = checksum,
+        ReturnUrl = "https://example.test/return", CancelUrl = "https://example.test/cancel"
+    }));
 
     private static object WebhookData() => new
     {

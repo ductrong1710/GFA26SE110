@@ -2,6 +2,7 @@ using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Missions;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,6 +10,20 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed class MissionRepository(AppDbContext db) : IMissionRepository
 {
+    public async Task EnsureNoServicePlanChangeAsync(int missionId, CancellationToken ct)
+    {
+        if (await FlightReservation.Services(db).AnyAsync(x => x.MissionId == missionId, ct))
+            throw new ConflictException("This mission is linked to a scheduled UAV service. Change its flight plan through the service workflow.");
+    }
+    public async Task<MissionDataTransfer> DataTransferAsync(int missionId, CancellationToken ct)
+    {
+        var collected = await db.CollectionAttempts.Where(x => x.MissionId == missionId).GroupBy(x => x.MissionId)
+            .Select(group => (long?)group.Sum(x => (long)x.RecordsReceived)).SingleOrDefaultAsync(ct);
+        var readings = db.SensorReadings.Where(x => x.MissionId == missionId);
+        var synced = await readings.LongCountAsync(ct);
+        var last = await readings.MaxAsync(x => (DateTimeOffset?)x.ReceivedAt, ct);
+        return new(collected, synced, last);
+    }
     public async Task EnsureRentalAsync(Mission mission, DateTimeOffset now, CancellationToken ct)
     {
         if (mission.UavId is null && mission.GatewayId is null) return;
@@ -49,11 +64,19 @@ public sealed class MissionRepository(AppDbContext db) : IMissionRepository
     {
         // All split-query SELECTs must see the same plan even during a web update.
         await using var snapshot = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        if (!await db.Gateways.AnyAsync(g => g.Id == gatewayId && g.IsActive && g.GatewayType == GatewayTypes.Uav, ct))
+            throw new AccessDeniedException("An active UAV gateway is required.");
         var mission = await db.Missions.AsNoTracking().Where(x => x.GatewayId == gatewayId && x.Status == MissionStatus.SCHEDULED)
             .OrderBy(x => x.ScheduledStartAt).ThenBy(x => x.Id)
             .Include(x => x.Gateway).Include(x => x.Uav).Include(x => x.Waypoints)
             .Include(x => x.Targets).ThenInclude(x => x.SensorNode)
             .AsSplitQuery().FirstOrDefaultAsync(ct);
+        if (mission is not null)
+        {
+            if (mission.Uav is not { IsActive: true } || mission.Gateway?.UavId is int assigned && assigned != mission.UavId)
+                throw new BusinessRuleException("Scheduled flight equipment is inactive or reassigned.");
+            await EnsureRentalAsync(mission, DateTimeOffset.UtcNow, ct);
+        }
         await snapshot.CommitAsync(ct);
         return mission;
     }
@@ -83,7 +106,7 @@ public sealed class MissionRepository(AppDbContext db) : IMissionRepository
         if (gateway is not null) await db.Entry(gateway).ReloadAsync(ct);
         return gateway;
     }
-    public async Task<IReadOnlyList<string>> ReservationConflictsAsync(Mission mission, bool starting, FarmAccessScope? scope, CancellationToken ct)
+    public async Task<IReadOnlyList<string>> ReservationConflictsAsync(Mission mission, bool starting, FarmAccessScope? scope, CancellationToken ct, int? excludeServiceId = null)
     {
         var rows = db.Missions.AsNoTracking().Where(x =>
         x.Id != mission.Id && (x.Status == MissionStatus.SCHEDULED || x.Status == MissionStatus.RUNNING) &&
@@ -107,6 +130,12 @@ public sealed class MissionRepository(AppDbContext db) : IMissionRepository
             if (await tests.CountAsync(ct) > testDetails.Length) messages.Add("Additional flight-test reservations require administrator review.");
         }
         else if (await tests.AnyAsync(ct)) messages.Add("An active Flight Test reserves this equipment; contact an administrator for details.");
+        var services = FlightReservation.Services(db).Where(x => x.MissionId != mission.Id && x.Id != excludeServiceId &&
+            ((mission.UavId != null && x.UavId == mission.UavId) || (mission.GatewayId != null && x.GatewayId == mission.GatewayId)) &&
+            ((starting && (x.MissionId == null ? x.FlightStatus == "RUNNING" : db.Missions.Any(m => m.Id == x.MissionId && m.Status == MissionStatus.RUNNING))) ||
+                (x.StartAt < mission.ScheduledEndAt && x.EndAt > mission.ScheduledStartAt)));
+        if (await services.AnyAsync(ct))
+            messages.Add("A scheduled or running UAV service reserves this equipment; contact an administrator for details.");
         return messages;
     }
     private static string Resources(int? uavId, int? gatewayId, Mission mission) => string.Join(" and ",
@@ -138,7 +167,7 @@ public sealed class MissionRepository(AppDbContext db) : IMissionRepository
         if (!string.IsNullOrWhiteSpace(query.Search)) missions = missions.Where(x => x.Name.Contains(query.Search.Trim()));
         var count = await missions.CountAsync(ct);
         var items = await missions.OrderByDescending(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
-            .Select(x => new MissionSummary(x.Id, x.Name, x.FarmId, x.UavId, x.GatewayId, x.Status.ToString(), x.ScheduledStartAt, x.ScheduledEndAt, x.StartedAt, x.CompletedAt)).ToArrayAsync(ct);
+            .Select(x => new MissionSummary(x.Id, x.Name, x.FarmId, x.UavId, x.GatewayId, x.Status.ToString(), x.ScheduledStartAt, x.ScheduledEndAt, x.StartedAt, x.CompletedAt, x.ZoneId, x.CreatedByUserId)).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
     public async Task<PagedResult<MissionLogResponse>> LogsAsync(int id, PageQuery query, CancellationToken ct)

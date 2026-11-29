@@ -20,7 +20,9 @@ public class ServiceJobMigrationTests
         var farm = new Farm { Name = "Historical service job", CreatedAt = DateTimeOffset.UtcNow };
         var uav = new Uav { Code = Guid.NewGuid().ToString("N"), Name = "Historical UAV", CreatedAt = DateTimeOffset.UtcNow };
         var gateway = new Gateway { Code = Guid.NewGuid().ToString("N"), Name = "Historical gateway", GatewayType = "ESP32", CreatedAt = DateTimeOffset.UtcNow };
-        db.Farms.Add(farm); db.Uavs.Add(uav); db.Gateways.Add(gateway); await db.SaveChangesAsync();
+        db.Farms.Add(farm); await db.SaveChangesAsync();
+        uav.Id = await db.Database.SqlQuery<int>($"INSERT INTO uavs (code,name,status,is_active,created_at) VALUES ({uav.Code},{uav.Name},'ONLINE',true,{uav.CreatedAt}) RETURNING id AS \"Value\"").AsAsyncEnumerable().FirstAsync();
+        gateway.Id = await db.Database.SqlQuery<int>($"INSERT INTO gateways (code,name,gateway_type,status,is_active,created_at) VALUES ({gateway.Code},{gateway.Name},{gateway.GatewayType},'ONLINE',true,{gateway.CreatedAt}) RETURNING id AS \"Value\"").AsAsyncEnumerable().FirstAsync();
         await factory.AssignFarmAsync(farm.Id, "owner@example.com"); await factory.SeedRentalAsync(farm.Id, uav.Id, gateway.Id);
         var assignment = await db.RentalDeviceAssignments.SingleAsync(x => x.UavId == uav.Id);
         var admin = await db.Users.SingleAsync(x => x.Email == "admin@example.com");

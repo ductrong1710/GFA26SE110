@@ -1,5 +1,5 @@
 using FarmMonitoring.Application.Interfaces;
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using System.Text.Json;
 using PayOS;
 using PayOS.Models.V2.PaymentRequests;
@@ -7,34 +7,47 @@ using Microsoft.Extensions.Logging;
 
 namespace FarmMonitoring.Infrastructure;
 
-public sealed class PayOsSdkClient(IConfiguration configuration, ILogger<PayOsSdkClient>? logger = null) : IPayOsClient
+public sealed class PayOsSettings
 {
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(configuration["PayOS:ClientId"])
-        && !string.IsNullOrWhiteSpace(configuration["PayOS:ApiKey"])
-        && !string.IsNullOrWhiteSpace(configuration["PayOS:ChecksumKey"])
-        && Uri.TryCreate(configuration["PayOS:ReturnUrl"], UriKind.Absolute, out var returnUri) && returnUri.Scheme == Uri.UriSchemeHttps
-        && Uri.TryCreate(configuration["PayOS:CancelUrl"], UriKind.Absolute, out var cancelUri) && cancelUri.Scheme == Uri.UriSchemeHttps;
+    public string ClientId { get; set; } = "";
+    public string ApiKey { get; set; } = "";
+    public string ChecksumKey { get; set; } = "";
+    public string ReturnUrl { get; set; } = "";
+    public string CancelUrl { get; set; } = "";
+
+    public bool IsConfigured => HasCredentials && IsHttps(ReturnUrl) && IsHttps(CancelUrl);
+    // A deployment can configure its public callback routes before enabling payments.
+    // Credentials without checkout routes still support webhook verification and reconciliation.
+    public bool IsValid()
+    {
+        var noCredentials = string.IsNullOrWhiteSpace(ClientId) && string.IsNullOrWhiteSpace(ApiKey) && string.IsNullOrWhiteSpace(ChecksumKey);
+        var noRedirects = string.IsNullOrWhiteSpace(ReturnUrl) && string.IsNullOrWhiteSpace(CancelUrl);
+        return (noCredentials || HasCredentials) && (noRedirects || (IsHttps(ReturnUrl) && IsHttps(CancelUrl)));
+    }
+
+    private bool HasCredentials => !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ApiKey) && !string.IsNullOrWhiteSpace(ChecksumKey);
+    private static bool IsHttps(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
+}
+
+public sealed class PayOsSdkClient(IOptions<PayOsSettings> options, ILogger<PayOsSdkClient>? logger = null) : IPayOsClient
+{
+    private readonly PayOsSettings settings = options.Value;
+    public bool IsConfigured => settings.IsConfigured;
+
     private PayOSClient Client()
     {
-        var clientId = configuration["PayOS:ClientId"];
-        var apiKey = configuration["PayOS:ApiKey"];
-        var checksumKey = configuration["PayOS:ChecksumKey"];
-        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(checksumKey))
+        if (string.IsNullOrWhiteSpace(settings.ClientId) || string.IsNullOrWhiteSpace(settings.ApiKey) || string.IsNullOrWhiteSpace(settings.ChecksumKey))
             throw new InvalidOperationException("PayOS credentials are not configured.");
-        return new PayOSClient(new PayOSOptions { ClientId = clientId, ApiKey = apiKey, ChecksumKey = checksumKey });
+        return new PayOSClient(new PayOSOptions { ClientId = settings.ClientId, ApiKey = settings.ApiKey, ChecksumKey = settings.ChecksumKey });
     }
 
     public async Task<PayOsLinkResult> CreatePaymentLinkAsync(long orderCode, long amountVnd, string description, string publicStatusToken, DateTimeOffset expiresAt, CancellationToken ct)
     {
-        var returnUrl = configuration["PayOS:ReturnUrl"];
-        var cancelUrl = configuration["PayOS:CancelUrl"];
-        if (!Uri.TryCreate(returnUrl, UriKind.Absolute, out var ret) || ret.Scheme != Uri.UriSchemeHttps
-            || !Uri.TryCreate(cancelUrl, UriKind.Absolute, out var cancel) || cancel.Scheme != Uri.UriSchemeHttps)
-            throw new InvalidOperationException("PayOS ReturnUrl and CancelUrl must be configured HTTPS URLs.");
+        if (!IsConfigured) throw new InvalidOperationException("PayOS requires credentials and HTTPS ReturnUrl and CancelUrl.");
         var response = await Client().PaymentRequests.CreateAsync(new CreatePaymentLinkRequest
         {
             OrderCode = orderCode, Amount = amountVnd, Description = description,
-            ReturnUrl = AddToken(returnUrl, publicStatusToken), CancelUrl = AddToken(cancelUrl, publicStatusToken), ExpiredAt = expiresAt.ToUnixTimeSeconds()
+            ReturnUrl = AddToken(settings.ReturnUrl, publicStatusToken), CancelUrl = AddToken(settings.CancelUrl, publicStatusToken), ExpiredAt = expiresAt.ToUnixTimeSeconds()
         });
         return new(response.PaymentLinkId, response.CheckoutUrl, response.QrCode,
             response.ExpiredAt is long epoch ? DateTimeOffset.FromUnixTimeSeconds(epoch) : expiresAt);

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FarmMonitoring.Application.Common;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -31,7 +32,7 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         var farm=new Farm{Name="Workflow farm",CreatedAt=DateTimeOffset.UtcNow};
         var old=new Uav{Code=Guid.NewGuid().ToString("N"),Name="Old UAV",CreatedAt=DateTimeOffset.UtcNow};
         var next=new Uav{Code=Guid.NewGuid().ToString("N"),Name="New UAV",CreatedAt=DateTimeOffset.UtcNow};
-        var gateway=new Gateway{Code=Guid.NewGuid().ToString("N"),Name="Gateway",GatewayType="ESP32",CreatedAt=DateTimeOffset.UtcNow};
+        var gateway=new Gateway{Code=Guid.NewGuid().ToString("N"),Name="Gateway",GatewayType = GatewayTypes.Uav,CreatedAt=DateTimeOffset.UtcNow};
         db.Farms.Add(farm);db.Uavs.AddRange(old,next);db.Gateways.Add(gateway);await db.SaveChangesAsync();
         await factory.AssignFarmAsync(farm.Id,"owner@example.com");await factory.SeedRentalAsync(farm.Id,old.Id,gateway.Id);
         var assignment=await db.RentalDeviceAssignments.SingleAsync(x=>x.UavId==old.Id);

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -19,7 +20,7 @@ public sealed class FlightTestTests : IAsyncLifetime
         await factory.InitializeAsync();
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var gateway = new Gateway { Code="flight-gateway", Name="Flight", GatewayType="ESP32", Status="ONLINE", CreatedAt=DateTimeOffset.UtcNow,
+        var gateway = new Gateway { Code="flight-gateway", Name="Flight", GatewayType = GatewayTypes.Uav, Status="ONLINE", CreatedAt=DateTimeOffset.UtcNow,
             Uav=new Uav { Code="flight-uav", Name="Tello", Status="ONLINE", CreatedAt=DateTimeOffset.UtcNow } };
         db.Gateways.Add(gateway); await db.SaveChangesAsync(); gatewayId=gateway.Id;
         await factory.SeedDeviceCredentialAsync(gatewayId);
@@ -128,7 +129,7 @@ public sealed class FlightTestTests : IAsyncLifetime
         await using(var scope=factory.Services.CreateAsyncScope()) {
             var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var gateway=await db.Gateways.SingleAsync(x=>x.Id==gatewayId);
-            var other=new Gateway {Code="other-flight-gateway",Name="Other",GatewayType="ESP32",Status="ONLINE",UavId=gateway.UavId,CreatedAt=DateTimeOffset.UtcNow};
+            var other=new Gateway {Code="other-flight-gateway",Name="Other",GatewayType = GatewayTypes.Uav,Status="ONLINE",UavId=gateway.UavId,CreatedAt=DateTimeOffset.UtcNow};
             db.Gateways.Add(other);await db.SaveChangesAsync();otherId=other.Id;
         }
         var results=await Task.WhenAll(admin.PostAsJsonAsync(Root,new {requestKey="first"}),

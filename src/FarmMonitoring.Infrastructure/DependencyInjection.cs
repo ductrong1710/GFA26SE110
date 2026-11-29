@@ -18,7 +18,7 @@ namespace FarmMonitoring.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, bool development = false)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<DatabaseOptions>()
             .Configure(options => options.ConnectionString = configuration.GetConnectionString("DefaultConnection") ?? "")
@@ -26,7 +26,7 @@ public static class DependencyInjection
             .ValidateOnStart();
 
         services.AddOptions<JwtOptions>().Bind(configuration.GetSection(JwtOptions.SectionName))
-            .Validate(x => x.IsValid(development), "Jwt requires issuer, audience, an external key of at least 32 UTF-8 bytes (sample key allowed only in Development), access lifetime 1-60 minutes and refresh lifetime 1-90 days.")
+            .Validate(x => x.IsValid(), "Configure Jwt__SecretKey with a unique signing key of at least 32 UTF-8 bytes, Jwt__Issuer and Jwt__Audience, access lifetime 1-60 minutes and refresh lifetime 1-90 days.")
             .ValidateOnStart();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IDeviceAuthenticator, DeviceAuthenticator>();
@@ -39,6 +39,9 @@ public static class DependencyInjection
         services.AddHostedService<PasswordResetWorker>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ISiteVisitRepository, ConsultationRepository>();
+        services.AddOptions<PayOsSettings>().Bind(configuration.GetSection("PayOS"))
+            .Validate(x => x.IsValid(), "Configure PayOS__ClientId, PayOS__ApiKey and PayOS__ChecksumKey together. Checkout also requires HTTPS PayOS__ReturnUrl and PayOS__CancelUrl.")
+            .ValidateOnStart();
         services.AddSingleton<IPayOsClient, PayOsSdkClient>();
         services.AddScoped<IPayOsRepository, ConsultationRepository>();
         services.AddScoped<PayOsService>();
@@ -84,6 +87,12 @@ public static class DependencyInjection
         services.AddScoped<IGatewayCredentialRepository, GatewayCredentialRepository>();
         services.AddScoped<IThresholdRepository, ThresholdRepository>();
         services.AddScoped<IMissionRepository, MissionRepository>();
+        services.AddScoped<IUavServiceRepository, UavServiceRepository>();
+        services.AddScoped<FarmMonitoring.Application.Features.UavServices.UavServiceService>();
+        services.AddOptions<UavVideoSettings>().Bind(configuration.GetSection("UavVideos"))
+            .Validate(x => !string.IsNullOrWhiteSpace(x.Root) && !string.IsNullOrWhiteSpace(x.FfprobePath) && x.MaxBytes is > 0 and <= 104857600 && x.RetentionDays is >= 1 and <= 3650 && x.ProbeTimeoutSeconds is >= 1 and <= 600,"Invalid private UAV video storage settings.").ValidateOnStart();
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<UavVideoSettings>>().Value);
+        services.AddSingleton<IUavVideoStorage, UavVideoStorage>();
         services.AddScoped<IFlightTestRepository, FlightTestRepository>();
         services.AddScoped<ITelemetryRepository, TelemetryRepository>();
         services.AddScoped<ISyncRepository, SyncRepository>();

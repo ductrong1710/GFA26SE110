@@ -41,6 +41,7 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
             var mission = await Find(id, true, ct);
             if (mission.Status is not (MissionStatus.PENDING or MissionStatus.SCHEDULED))
                 throw new ConflictException("Only pending or scheduled missions can be edited.");
+            await repository.EnsureNoServicePlanChangeAsync(id, ct);
             await ApplyPlan(mission, request, ct);
             mission.UpdatedAt = clock.GetUtcNow();
             Log(mission, actor, "UPDATED", "Mission plan updated.");
@@ -105,6 +106,7 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
             var mission = await Find(id, true, ct);
             if (mission.Status is not (MissionStatus.PENDING or MissionStatus.SCHEDULED))
                 throw new ConflictException("Only pending or scheduled missions can be scheduled.");
+            await repository.EnsureNoServicePlanChangeAsync(id, ct);
             mission.ScheduledStartAt = request.ScheduledStartAt.ToUniversalTime();
             mission.ScheduledEndAt = request.ScheduledEndAt.ToUniversalTime();
             lifecycle.ValidateFutureSchedule(mission);
@@ -146,6 +148,7 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
         return await repository.InTransactionAsync(async () =>
         {
             var mission = await Find(id, true, ct);
+            if (status == MissionStatus.PENDING) await repository.EnsureNoServicePlanChangeAsync(id, ct);
             await lifecycle.ChangeStatusAsync(mission, status, request, actor, null, ct);
             await repository.SaveAsync(ct);
             return await MapAsync(mission, ct);
@@ -173,7 +176,7 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
     {
         var mission = await Find(id, false, ct);
         var p = Progress(mission);
-        return new(id, mission.Status.ToString(), p.TotalTargets, p.SuccessfulTargets, p.FailedTargets, p.SkippedTargets, p.PendingTargets, await TargetsAsync(mission, ct));
+        return new(id, mission.Status.ToString(), p.TotalTargets, p.SuccessfulTargets, p.FailedTargets, p.SkippedTargets, p.PendingTargets, await TargetsAsync(mission, ct), await repository.DataTransferAsync(id, ct));
     }
     public async Task<IReadOnlyList<WaypointResponse>> WaypointsAsync(int id, CancellationToken ct) => Waypoints(await Find(id, false, ct));
     public async Task<PagedResult<MissionLogResponse>> LogsAsync(int id, PageQuery query, CancellationToken ct)
@@ -197,5 +200,5 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
     private async Task<MissionResponse> MapAsync(Mission x, CancellationToken ct) => new(x.Id, x.Name, x.Status.ToString(), new(x.FarmId, x.Farm.Name),
         x.Uav is null ? null : new(x.Uav.Id, x.Uav.Name), x.Gateway is null ? null : new(x.Gateway.Id, x.Gateway.Name),
         x.ScheduledStartAt, x.ScheduledEndAt, x.StartedAt, x.CompletedAt, x.CreatedByUserId, x.OperatorNotes, x.FailureReason,
-        x.CreatedAt, x.UpdatedAt, await TargetsAsync(x, ct), Waypoints(x), Progress(x), x.PlanRevision, x.Purpose, x.Zone is null ? null : new(x.Zone.Id, x.Zone.Name));
+        x.CreatedAt, x.UpdatedAt, await TargetsAsync(x, ct), Waypoints(x), Progress(x), x.PlanRevision, x.Purpose, x.Zone is null ? null : new(x.Zone.Id, x.Zone.Name), await repository.DataTransferAsync(x.Id, ct));
 }

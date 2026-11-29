@@ -10,6 +10,11 @@ public sealed class SensorNodeConfiguration : IEntityTypeConfiguration<SensorNod
     {
         b.ToTable("sensor_nodes", t => t.HasCheckConstraint("CK_sensor_nodes_battery_percent", "battery_percent BETWEEN 0 AND 100"));
         b.HasKey(x => x.Id);
+        b.Property(x => x.SerialNumber).HasColumnName("serial_number").HasMaxLength(150);
+        b.Property(x => x.Manufacturer).HasColumnName("manufacturer").HasMaxLength(150);
+        b.Property(x => x.CommissionedAt).HasColumnName("commissioned_at").HasColumnType("timestamp with time zone");
+        b.Property(x => x.WarrantyUntil).HasColumnName("warranty_until").HasColumnType("timestamp with time zone");
+        b.Property(x => x.WarrantyNotes).HasColumnName("warranty_notes").HasMaxLength(2000);
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
         b.Property(x => x.ZoneId).HasColumnName("zone_id");
         b.Property(x => x.DeviceCode).HasColumnName("device_code").HasMaxLength(100).IsRequired();

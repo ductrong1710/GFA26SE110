@@ -44,6 +44,9 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             if (mission is { Status: MissionStatus.PENDING or MissionStatus.SCHEDULED })
                 throw new BusinessRuleException("Collection requires a mission that has started.");
             var now = clock.GetUtcNow();
+            if (mission is not null && gateway.GatewayType != GatewayTypes.Uav)
+                throw new AccessDeniedException("Mission data requires a UAV gateway.");
+            var assignedFarms = mission is null ? await repository.ActiveGatewayFarmsAsync(gatewayId, now, ct) : null;
             gateway.LastSeenAt = now;
             var channels = await repository.LockChannelsAsync(request.Records.Select(x => x?.SensorNodeCode)
                 .Concat((request.UnresolvedRecords ?? []).Select(x => x?.SensorNodeCode))
@@ -51,7 +54,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             var outcomes = new List<SyncRecordOutcome>();
             for (var index = 0; index < request.Records.Length; index++)
                 outcomes.Add(savedResponse?.Records[index] is { Status: not SyncOutcomeStatuses.Rejected } saved
-                    ? saved : await ProcessRecord(index, request.Records[index], channels, mission, gatewayId, now, ct));
+                    ? saved : await ProcessRecord(index, request.Records[index], channels, mission, assignedFarms, gatewayId, now, ct));
             var attempts = mission is null ? [] : (await repository.AttemptsAsync(mission.Id, ct)).ToList();
             var collection = (request.CollectionResults ?? []).Select((item, index) =>
                 savedResponse?.CollectionResults[index] is { Status: not SyncOutcomeStatuses.Rejected } saved
@@ -59,7 +62,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             var unresolved = new List<SyncRecordOutcome>();
             for (var index = 0; index < (request.UnresolvedRecords?.Length ?? 0); index++)
                 unresolved.Add(savedResponse?.UnresolvedRecords?.ElementAtOrDefault(index) is { Status: not SyncOutcomeStatuses.Rejected } saved
-                    ? saved : await ProcessUnresolved(index, request.UnresolvedRecords![index], mission, gatewayId, now, ct));
+                    ? saved : await ProcessUnresolved(index, request.UnresolvedRecords![index], mission, assignedFarms, gatewayId, now, ct));
             var response = new SyncResponse(request.BatchKey, outcomes.Count(x => x.Status == SyncOutcomeStatuses.Accepted), outcomes.Count(x => x.Status == SyncOutcomeStatuses.Duplicate),
                 outcomes.Count(x => x.Status == SyncOutcomeStatuses.Rejected), outcomes, collection, unresolved);
             var batch = previous ?? new SyncBatch
@@ -83,7 +86,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
     }
 
     private async Task<SyncRecordOutcome> ProcessUnresolved(int index, UnresolvedRecordRequest? request,
-        Mission? mission, int gatewayId, DateTimeOffset now, CancellationToken ct)
+        Mission? mission, HashSet<int>? assignedFarms, int gatewayId, DateTimeOffset now, CancellationToken ct)
     {
         SyncRecordOutcome Reject(string error) => new(index, SafeText(request?.SourceRecordKey) ? request?.SourceRecordKey : null, SyncOutcomeStatuses.Rejected, error);
         if (request is null || string.IsNullOrWhiteSpace(request.SensorNodeCode) || request.SensorNodeCode.Length > 100 ||
@@ -96,8 +99,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             return Reject("Original record identity is invalid.");
         var node = await repository.FindNodeAsync(request.SensorNodeCode, ct);
         if (node is null || !node.IsActive) return Reject("Sensor must exist and be active.");
-        if (mission is not null && (node.Zone.FarmId != mission.FarmId || !mission.Targets.Any(x => x.SensorNodeId == node.Id)))
-            return Reject("Sensor is not a target in this mission farm.");
+        if (!CanCollect(node, mission, assignedFarms)) return Reject("Sensor is outside the gateway collection scope.");
         var existing = await repository.FindArchivedAsync(node.Id, request.SourceRecordKey, ct);
         if (existing is not null)
             return existing.MissionId == mission?.Id && JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(existing.PayloadJson), p)
@@ -108,7 +110,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
     }
 
     private async Task<SyncRecordOutcome> ProcessRecord(int index, SyncRecordRequest? request, IReadOnlyList<SensorChannel> channels,
-        Mission? mission, int gatewayId, DateTimeOffset now, CancellationToken ct)
+        Mission? mission, HashSet<int>? assignedFarms, int gatewayId, DateTimeOffset now, CancellationToken ct)
     {
         SyncRecordOutcome Rejected(string error) => new(index, SafeText(request?.SourceRecordKey) ? request?.SourceRecordKey : null, SyncOutcomeStatuses.Rejected, error);
         if (request is null) return Rejected("Record is required.");
@@ -124,8 +126,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         var channel = channels.SingleOrDefault(x => x.SensorNode.DeviceCode == request.SensorNodeCode && x.ChannelCode == request.ChannelCode);
         if (channel is null) return Rejected("Unknown sensor or channel.");
         if (!channel.IsActive || !channel.SensorNode.IsActive) return Rejected("Sensor and channel must be active.");
-        if (mission is not null && (channel.SensorNode.Zone.FarmId != mission.FarmId || !mission.Targets.Any(x => x.SensorNodeId == channel.SensorNodeId)))
-            return Rejected("Sensor is not a target in this mission farm.");
+        if (!CanCollect(channel.SensorNode, mission, assignedFarms)) return Rejected("Sensor is outside the gateway collection scope.");
         value = decimal.Round(value, 6, MidpointRounding.AwayFromZero);
         var existing = await repository.FindReadingAsync(channel.Id, request.SourceRecordKey, ct);
         if (existing is not null)
@@ -142,6 +143,11 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         return new(index, request.SourceRecordKey, SyncOutcomeStatuses.Accepted, null);
     }
 
+    private static bool CanCollect(SensorNode node, Mission? mission, HashSet<int>? assignedFarms) =>
+        mission is null ? assignedFarms!.Contains(node.Zone.FarmId) :
+            node.Zone.FarmId == mission.FarmId && (mission.ZoneId is null || node.ZoneId == mission.ZoneId) &&
+            mission.Targets.Any(target => target.SensorNodeId == node.Id);
+
     private CollectionOutcome ProcessAttempt(int index, CollectionResultRequest? request, Mission mission, int gatewayId,
         DateTimeOffset now, List<CollectionAttempt> attempts)
     {
@@ -150,7 +156,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         if (request.AttemptNo <= 0 || request.RecordsReceived < 0 || request.Status is not (CollectionStatuses.Success or CollectionStatuses.Failed or CollectionStatuses.Timeout or CollectionStatuses.Skipped)
             || request.ErrorCode?.Length > 100 || request.ErrorMessage?.Length > 500 || !SafeText(request.ErrorCode) || !SafeText(request.ErrorMessage)) return Rejected("Invalid collection outcome.");
         var target = mission.Targets.SingleOrDefault(x => x.SensorNodeId == request.SensorNodeId);
-        if (target is null) return Rejected("Sensor is not a mission target.");
+        if (target is null || !CanCollect(target.SensorNode, mission, null)) return Rejected("Sensor is not a target in the mission farm and zone.");
         var started = Normalize(request.StartedAt ?? request.FinishedAt ?? now);
         var finished = Normalize(request.FinishedAt ?? request.StartedAt ?? now);
         if (finished < started || finished > now.AddMinutes(5)) return Rejected("Invalid attempt timestamps.");

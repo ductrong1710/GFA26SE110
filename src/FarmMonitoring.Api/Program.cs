@@ -6,7 +6,16 @@ using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 
+var local = EnvironmentFile.Read(EnvironmentFile.FindApiDirectory());
+var localEnvironment = local.GetValueOrDefault("DOTNET_ENVIRONMENT") ?? local.GetValueOrDefault("ASPNETCORE_ENVIRONMENT");
+// The host chooses its environment before loading appsettings and user secrets.
+// Prepending this fallback keeps explicit command-line arguments authoritative.
+if (localEnvironment is not null && Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") is null
+    && Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") is null)
+    args = [$"--environment={localEnvironment}", .. args];
+
 var builder = WebApplication.CreateBuilder(args);
+EnvironmentFile.AddTo(builder.Configuration, local);
 
 var forwardedHeadersEnabled = builder.Configuration.GetValue<bool>("ForwardedHeaders:Enabled");
 if (forwardedHeadersEnabled)
@@ -24,7 +33,7 @@ if (forwardedHeadersEnabled)
     });
 }
 
-builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
+builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApiServices();
 builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
 {

@@ -114,7 +114,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    public async Task SeedRentalAsync(int farmId, int uavId, int gatewayId)
+    public async Task SeedRentalAsync(int farmId, int? uavId, int gatewayId)
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -145,9 +145,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             job.Id = await db.Database.SqlQuery<int>($"INSERT INTO installation_jobs (installation_request_id,technician_id,scheduled_at,status,revision,created_at) VALUES ({job.InstallationRequest.Id},{admin.Id},{now},'APPROVED',1,{now}) RETURNING id AS \"Value\"").AsAsyncEnumerable().FirstAsync();
         }
         else { db.InstallationJobs.Add(job); await db.SaveChangesAsync(); }
-        var allocations = new[] {
-            new InstallationDeviceAllocation { JobId = job.Id, ProposalLineId = line.Id, UavId = uavId, Code = "fixture-uav", Name = "UAV", AllocatedByUserId = admin.Id, AllocatedAt = now },
+        var allocations = new List<InstallationDeviceAllocation> {
             new InstallationDeviceAllocation { JobId = job.Id, ProposalLineId = line.Id, GatewayId = gatewayId, Code = "fixture-gateway", Name = "Gateway", AllocatedByUserId = admin.Id, AllocatedAt = now } };
+        if (uavId.HasValue)
+            allocations.Add(new InstallationDeviceAllocation { JobId = job.Id, ProposalLineId = line.Id, UavId = uavId, Code = "fixture-uav", Name = "UAV", AllocatedByUserId = admin.Id, AllocatedAt = now });
         db.InstallationDeviceAllocations.AddRange(allocations); await db.SaveChangesAsync();
         db.RentalContracts.Add(new RentalContract { InstallationJobId = job.Id, FarmId = farmId, OwnerId = owner.Id, StartAt = now.AddDays(-1), EndAt = now.AddYears(1), Status = RentalStatus.ACTIVE, CreatedAt = now,
             Devices = allocations.Select(a => new RentalDeviceAssignment { InstallationAllocationId = a.Id, UavId = a.UavId, GatewayId = a.GatewayId, Code = a.Code, Name = a.Name, InstallationLocation = "Test field" }).ToList() });
@@ -159,7 +160,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         var access = new FarmMonitoring.Application.Features.Farms.FarmAccessService(
             services.GetRequiredService<IFarmAccessRepository>(), services.GetRequiredService<IAuthRepository>(), new TestUser(userId));
-        return ActivatorUtilities.CreateInstance<T>(services, access);
+        return typeof(T).GetConstructors().Any(c => c.GetParameters().Any(p => p.ParameterType == typeof(ICurrentUser)))
+            ? ActivatorUtilities.CreateInstance<T>(services, access, new TestUser(userId))
+            : ActivatorUtilities.CreateInstance<T>(services, access);
     }
     private sealed record TestUser(int Id) : ICurrentUser { public int? UserId => Id; }
 

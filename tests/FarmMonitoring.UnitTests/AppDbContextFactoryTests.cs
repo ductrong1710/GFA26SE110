@@ -38,6 +38,16 @@ public sealed class AppDbContextFactoryTests : IDisposable
     }
 
     [Fact]
+    public void Reads_repository_env_file_from_api_project()
+    {
+        Settings("appsettings.json", "base_db");
+        File.WriteAllText(Path.Combine(root, ".env"), "ConnectionStrings__DefaultConnection=Host=localhost;Database=dotenv_db\n");
+        Directory.SetCurrentDirectory(ApiDirectory);
+        using var db = new AppDbContextFactory().CreateDbContext([]);
+        Assert.Contains("Database=dotenv_db", db.Database.GetConnectionString());
+    }
+
+    [Fact]
     public void Environment_specific_settings_override_base_settings()
     {
         Settings("appsettings.json", "base_db");
@@ -51,6 +61,7 @@ public sealed class AppDbContextFactoryTests : IDisposable
     public void Environment_connection_remains_highest_priority()
     {
         Settings("appsettings.json", "base_db");
+        File.WriteAllText(Path.Combine(root, ".env"), "ConnectionStrings__DefaultConnection=Host=localhost;Database=dotenv_db");
         Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", "Host=localhost;Database=override_db");
         using var db = new AppDbContextFactory().CreateDbContext([]);
         Assert.Contains("Database=override_db", db.Database.GetConnectionString());

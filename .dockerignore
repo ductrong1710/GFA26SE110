@@ -2,7 +2,11 @@
 **/obj/
 **/.vs/
 **/.local/
+**/App_Data/
 **/TestResults/
 **/secrets.json
 **/appsettings.*.local.json
 .git/
+**/.env
+**/.env.*
+**/appsettings.Production.json

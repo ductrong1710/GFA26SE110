@@ -2,9 +2,12 @@
 **/obj/
 .vs/
 .local/
+**/App_Data/
 TestResults/
 .env
 .env.*
 !.env.example
 appsettings.Production.json
 *.user
+**/secrets.json
+**/appsettings.*.local.json

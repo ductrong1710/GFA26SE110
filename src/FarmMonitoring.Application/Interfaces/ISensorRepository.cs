@@ -22,5 +22,8 @@ public interface ISensorRepository
     void AddType(SensorType type);
     void AddNode(SensorNode node);
     void AddChannel(SensorChannel channel);
+    Task<FarmMonitoring.Application.Features.Equipment.EquipmentRental?> ReadRentalAsync(int id, DateTimeOffset now, CancellationToken ct);
+    void AddHistory(AssetHistory history);
+    Task<IReadOnlyList<FarmMonitoring.Application.Features.Equipment.AssetHistoryResponse>> ReadHistoryAsync(int id, string kind, CancellationToken ct);
     Task SaveAsync(CancellationToken ct);
 }

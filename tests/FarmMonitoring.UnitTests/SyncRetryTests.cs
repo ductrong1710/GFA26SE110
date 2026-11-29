@@ -17,6 +17,7 @@ public class SyncRetryTests
         SyncBatch? batch = null;
         var repo = Proxy<ISyncRepository>((method, args) => method.Name switch
         {
+            "ActiveGatewayFarmsAsync" => Task.FromResult(new HashSet<int> { 1 }),
             "FindBatchAsync" => Task.FromResult(batch),
             "LockChannelsAsync" => Task.FromResult<IReadOnlyList<SensorChannel>>(channels),
             "FindReadingAsync" => Task.FromResult(readings.SingleOrDefault(x => x.SensorChannelId == (int)args[0]! && x.SourceRecordKey == (string)args[1]!)),
@@ -47,7 +48,7 @@ public class SyncRetryTests
     }
 
     private static SensorChannel Channel(int id, string code) => new() { Id = id, ChannelCode = code, IsActive = true,
-        SensorNode = new SensorNode { DeviceCode = "node", IsActive = true } };
+        SensorNode = new SensorNode { DeviceCode = "node", IsActive = true, Zone = new Zone { FarmId = 1 } } };
     private static object? Add<T>(List<T> list, T value) { list.Add(value); return null; }
     internal static T Proxy<T>(Func<MethodInfo, object?[], object?> handler) where T : class
     {

@@ -1,4 +1,5 @@
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,6 +7,13 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed class SyncRepository(AppDbContext db) : ISyncRepository
 {
+    public Task<HashSet<int>> ActiveGatewayFarmsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct) =>
+        db.RentalDeviceAssignments.Where(a => a.GatewayId == gatewayId && a.ReturnedAt == null &&
+            a.Contract.Status == RentalStatus.ACTIVE && a.Contract.StartAt <= now && now < a.Contract.EndAt &&
+            db.UserFarms.Any(f => f.FarmId == a.Contract.FarmId && f.Farm.IsActive &&
+                f.UserId == a.Contract.OwnerId && f.User.IsActive && f.User.UserRoles.Any(r => r.Role.Name == RoleNames.FarmOwner)))
+        .Select(a => a.Contract.FarmId).Distinct().ToHashSetAsync(ct);
+
     public Task<SyncBatch?> FindBatchAsync(int gatewayId, string key, CancellationToken ct) =>
         db.SyncBatches.SingleOrDefaultAsync(x => x.GatewayId == gatewayId && x.BatchKey == key, ct);
     public async Task<IReadOnlyList<SensorChannel>> LockChannelsAsync(string[] nodeCodes, CancellationToken ct)

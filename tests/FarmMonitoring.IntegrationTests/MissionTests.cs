@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,7 +30,7 @@ public class MissionTests(ApiFactory factory)
         var node = new SensorNode { DeviceCode = Guid.NewGuid().ToString("N"), Name = "Mission sensor", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow,
             Zone = new Zone { Name = "Mission zone", Farm = farm, CreatedAt = DateTimeOffset.UtcNow } };
         var uav = new Uav { Code = Guid.NewGuid().ToString("N"), Name = "Mission UAV", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
-        var gateway = new Gateway { Code = Guid.NewGuid().ToString("N"), Name = "Mission gateway", GatewayType = "ESP32", Uav = uav, Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
+        var gateway = new Gateway { Code = Guid.NewGuid().ToString("N"), Name = "Mission gateway", GatewayType = GatewayTypes.Uav, Uav = uav, Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
         db.SensorNodes.Add(node); db.Gateways.Add(gateway);
         await db.SaveChangesAsync();
         await factory.AssignFarmAsync(farm.Id, "owner@example.com");
@@ -98,6 +99,10 @@ public class MissionTests(ApiFactory factory)
         var detail = await Data(await owner.GetAsync($"/api/missions/{id}"));
         Assert.Equal(zoneId, detail.GetProperty("zone").GetProperty("id").GetInt32());
         Assert.Equal("Mission zone", detail.GetProperty("zone").GetProperty("name").GetString());
+        var summaries = await Data(await owner.GetAsync($"/api/missions?farmId={setup.farm}"));
+        var summary = Assert.Single(summaries.EnumerateArray());
+        Assert.Equal(zoneId, summary.GetProperty("zoneId").GetInt32());
+        Assert.Equal(detail.GetProperty("createdByUserId").GetInt32(), summary.GetProperty("createdByUserId").GetInt32());
     }
 
     [Fact]
@@ -393,6 +398,58 @@ public class MissionTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var message = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString()!;
         Assert.DoesNotContain($"Farm #{first.farm}", message);
+    }
+
+    [Fact]
+    public async Task Video_service_blocks_overlapping_missions_and_flight_tests_but_releases_when_completed()
+    {
+        var setup = await Setup();
+        using var owner = await Login();
+        var mission = await Data(await owner.PostAsJsonAsync("/api/missions", Plan(setup)));
+        var id = mission.GetProperty("id").GetInt32();
+        var start = DateTimeOffset.UtcNow.AddHours(2);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var service = new UavServiceRequest
+        {
+            FarmId = setup.farm, ZoneId = await db.SensorNodes.Where(x => x.Id == setup.sensor).Select(x => x.ZoneId).SingleAsync(),
+            RequestedById = mission.GetProperty("createdByUserId").GetInt32(), Type = "VIDEO", Status = "SCHEDULED",
+            FlightStatus = "SCHEDULED", UavId = setup.uav, GatewayId = setup.gateway, StartAt = start, EndAt = start.AddHours(1)
+        };
+        db.Set<UavServiceRequest>().Add(service);
+        await db.SaveChangesAsync();
+        var schedule = new { scheduledStartAt = start, scheduledEndAt = start.AddHours(1) };
+        var blocked = await owner.PostAsJsonAsync($"/api/missions/{id}/schedule", schedule);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        var flights = scope.ServiceProvider.GetRequiredService<FarmMonitoring.Application.Interfaces.IFlightTestRepository>();
+        Assert.True(await flights.HasConflictAsync(setup.gateway, setup.uav, 0, DateTimeOffset.UtcNow, default));
+        service.FlightStatus = "COMPLETED";
+        await db.SaveChangesAsync();
+        Assert.False(await flights.HasConflictAsync(setup.gateway, setup.uav, 0, DateTimeOffset.UtcNow, default));
+        (await owner.PostAsJsonAsync($"/api/missions/{id}/schedule", schedule)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Linked_service_does_not_conflict_with_its_mission_but_blocks_owner_plan_changes()
+    {
+        var setup = await Setup();
+        using var owner = await Login();
+        var mission = await Data(await owner.PostAsJsonAsync("/api/missions", Plan(setup)));
+        var id = mission.GetProperty("id").GetInt32();
+        var start = DateTimeOffset.UtcNow.AddHours(2);
+        (await owner.PostAsJsonAsync($"/api/missions/{id}/schedule", new { scheduledStartAt = start, scheduledEndAt = start.AddHours(1) })).EnsureSuccessStatusCode();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Set<UavServiceRequest>().Add(new UavServiceRequest
+        {
+            FarmId = setup.farm, ZoneId = await db.SensorNodes.Where(x => x.Id == setup.sensor).Select(x => x.ZoneId).SingleAsync(),
+            RequestedById = mission.GetProperty("createdByUserId").GetInt32(), Type = "SENSOR", Status = "SCHEDULED",
+            FlightStatus = "SCHEDULED", MissionId = id, UavId = setup.uav, GatewayId = setup.gateway, StartAt = start, EndAt = start.AddHours(1)
+        });
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PutAsJsonAsync($"/api/missions/{id}", Plan(setup))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync($"/api/missions/{id}/schedule", new { scheduledStartAt = start.AddHours(2), scheduledEndAt = start.AddHours(3) })).StatusCode);
+        (await owner.PostAsJsonAsync($"/api/missions/{id}/start", new { note = "Observed start" })).EnsureSuccessStatusCode();
     }
     [Fact]
     public async Task Planning_requires_correct_farm_and_ready_equipment_and_authorized_user()

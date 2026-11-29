@@ -17,6 +17,11 @@ public sealed class SensorNodeValidator : AbstractValidator<SensorNodeRequest>
 {
     public SensorNodeValidator()
     {
+        RuleFor(x => x.SerialNumber).MaximumLength(150).OverridePropertyName("serialNumber");
+        RuleFor(x => x.Manufacturer).MaximumLength(150).OverridePropertyName("manufacturer");
+        RuleFor(x => x.WarrantyNotes).MaximumLength(2000).OverridePropertyName("warrantyNotes");
+        RuleFor(x => x.WarrantyUntil).Must((x, end) => end == null || x.CommissionedAt == null || end >= x.CommissionedAt)
+            .WithMessage("Warranty end cannot precede commissioning.").OverridePropertyName("warrantyUntil");
         RuleFor(x => x.ZoneId).GreaterThan(0).OverridePropertyName("zoneId");
         RuleFor(x => x.DeviceCode).NotEmpty().MaximumLength(100).OverridePropertyName("deviceCode");
         RuleFor(x => x.Name).NotEmpty().MaximumLength(150).OverridePropertyName("name");

@@ -41,33 +41,49 @@ dotnet restore
 dotnet tool restore
 ```
 
-## PostgreSQL and secrets
+## Local environment configuration
 
-Create a PostgreSQL database owned by your development account. Use that account for migration commands; no database or password is hardcoded in the application. Supply the connection through configuration:
+From the directory containing `FarmMonitoring.slnx`, copy the template once:
 
 ```powershell
-$env:ConnectionStrings__DefaultConnection = 'Host=<host>;Port=<port>;Database=<database>;Username=<user>;Password=<password>'
-$env:Jwt__SecretKey = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
-$env:ASPNETCORE_ENVIRONMENT = 'Development'
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Replace the connection placeholders with your local values. Generate the signing key once per development environment and keep it stable between restarts; changing it invalidates existing access tokens. Do not print or commit these values. Environment variables override the JSON configuration.
+Set `ConnectionStrings__DefaultConnection` to your PostgreSQL connection string (Host, Database and the authentication appropriate to that server). Generate a unique signing key once. For example, this PowerShell 7 command fills an empty key in the local file without showing it:
 
-Alternatively, use .NET user secrets for API runtime configuration (`dotnet user-secrets set <key> <value> --project src/FarmMonitoring.Api`). Keys are `ConnectionStrings:DefaultConnection`, `Jwt:SecretKey`, `SEED_ADMIN_EMAIL`, and `SEED_ADMIN_PASSWORD`. EF tooling reads the API project settings without starting the web host. Precedence is appsettings.json, appsettings.{Environment}.json, Development user secrets, then environment variables. DOTNET_ENVIRONMENT takes precedence over ASPNETCORE_ENVIRONMENT; if neither is set, the environment is Production. launchSettings.json is not read by the factory. ConnectionStrings__DefaultConnection remains an optional override.
+```powershell
+$localPath = (Resolve-Path .env).Path
+$localText = [IO.File]::ReadAllText($localPath)
+if ($localText -match '(?m)^Jwt__SecretKey=\r?$') {
+    $signingKey = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+    [IO.File]::WriteAllText($localPath, ($localText -replace '(?m)^Jwt__SecretKey=\r?$', "Jwt__SecretKey=$signingKey"))
+    Remove-Variable signingKey
+}
+```
 
-| Setting | Required/default |
+The API and EF design-time tooling find the solution-level file when launched from the solution or API project, including IDEs. A published API also supports a file beside its DLL. Use one `NAME=value` per line. Use `__` for a nested section, `#` at the start of a line for comments, and matching outer quotes for a value that needs leading or trailing spaces. Within a value, `#`, `=` and `$` are literal. Empty entries leave lower-priority settings available. Restart after editing the file.
+
+Application configuration precedence, highest first: command-line overrides, process/CI environment, nonempty local file values, Development user secrets, environment-specific JSON, base JSON. For host environment selection, process settings override the file; `DOTNET_ENVIRONMENT` takes precedence over `ASPNETCORE_ENVIRONMENT` within each source. Explicit host command-line arguments take precedence. The default host environment is Production.
+
+| Settings | Use |
 |---|---|
-| `ConnectionStrings__DefaultConnection` | Required connection with Host and Database; appropriate credentials for your server |
-| `Jwt__SecretKey` | Required; random key, at least 32 UTF-8 bytes |
-| `Jwt__Issuer` | `FarmMonitoring.Api` |
-| `Jwt__Audience` | `FarmMonitoring.Web` |
-| `Jwt__AccessTokenExpirationMinutes` | `15`, accepted range 1–60 |
-| `Jwt__RefreshTokenExpirationDays` | `7`, accepted range 1–90 |
-| `ASPNETCORE_ENVIRONMENT` | `Development` to enable Swagger and optional seed |
-| `SEED_ADMIN_EMAIL` | Optional; supply together with seed password |
-| `SEED_ADMIN_PASSWORD` | Optional; 12–1024 characters; no default |
+| `ConnectionStrings__DefaultConnection` | Private when it contains credentials. Required. |
+| `Jwt__SecretKey` | Private. Unique signing key, at least 32 UTF-8 bytes. Keep stable across instances and restarts. |
+| `Jwt__Issuer`, `Jwt__Audience`, `Jwt__AccessTokenExpirationMinutes`, `Jwt__RefreshTokenExpirationDays` | Public token configuration. Defaults are FarmMonitoring.Api, FarmMonitoring.Web, 15 minutes and 7 days. |
+| `PayOS__ClientId`, `PayOS__ApiKey`, `PayOS__ChecksumKey` | Private backend payment configuration. Leave all empty to disable PayOS. |
+| `PayOS__ReturnUrl`, `PayOS__CancelUrl` | Public HTTPS frontend URLs. Checkout requires both and all three PayOS credentials. Credentials alone support webhook verification and reconciliation. |
+| `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1`, … | Public browser origins, one entry per origin, without paths or trailing slashes. |
+| `Email__Enabled`, `Email__Host`, `Email__Port`, `Email__FromAddress`, `Email__EnableSsl` | Optional SMTP settings. Supply paired private `Email__Username` and `Email__Password` if SMTP requires authentication. |
+| `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Optional private bootstrap settings. Supply both in Development, then clear after use. |
 
-Missing/invalid required configuration fails startup. Production configuration should come from deployment secrets. The blank secret and connection values in appsettings.json are intentional.
+For Docker, build from the backend root and inject a deployment-specific env file at runtime. Use an address reachable from the container for PostgreSQL. Standard Docker `--env-file` treats quotes literally, so use unquoted values in files passed to Docker.
+
+```sh
+docker build -t farm-monitoring-api .
+docker run --rm --env-file .env.production -p 8080:8080 farm-monitoring-api
+```
+
+Keep the production file outside version control. Set its environment to Production, configure the public frontend origins, and terminate HTTPS at the deployment proxy. The build context excludes local env files. Gateway credentials continue to be issued per device through the gateway API.
 
 ## Migration and initial administrator
 
@@ -77,11 +93,9 @@ dotnet ef database update --project src/FarmMonitoring.Infrastructure --startup-
 
 Apply the full migration chain for the current schema. The role-model migration `20261007041338_HumanUserRoles` removes deprecated `UavDeviceOperator` memberships and that role, and inserts missing FarmOwner/FarmEngineer roles. It preserves users, passwords and any existing supported role assignments; it never converts former operators into owners or engineers. Accounts left without a supported role require an administrator to assign a role before login/refresh/me can succeed. Rollback cannot recover removed assignments. Historical migrations are unchanged. Migrations contain no plaintext password values in database records or JWT secrets.
 
-Migration `20261013014617_SeedSampleAdministrator` automatically creates the sample account **admin@sep.local**, password **123456**, with the `FarmAdministrator` role. It stores an ASP.NET Core Identity-compatible password hash. This is a sample credential for local/demo use. The migration runs through the command above without starting the API or configuring `SEED_ADMIN_*`; EF tooling uses the configured API connection string.
+The historical `20261013014617_SeedSampleAdministrator` migration now preserves its identifier without creating a default account. Databases that previously applied it may still contain an administrator with a published password. Change that account's password or deactivate it through an authorized administrator. Rotate PostgreSQL credentials and JWT signing keys if a deployment reused values from Git history.
 
-If that email already exists, its password, status, profile and roles remain unchanged. Repeated updates do not create duplicates. Rollback deliberately preserves the account and any data it owns; reapplying the migration does not reset its password. Accounts created by administrators through the user management API require passwords of at least 6 characters.
-
-The optional development seeder remains available when no administrator exists. To use it, set both `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` via environment variables or user secrets, then start the API in Development. The seed hashes the password, normalizes email, and assigns FarmAdministrator. It runs only when no administrator exists; it never changes an existing account's password or promotes an existing email. It creates no FarmOwner or FarmEngineer accounts. Clear the two seed settings afterward. Database migrations must be applied before running the seed. Normal startup does not apply migrations automatically.
+For the first administrator, apply migrations, set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (12–1024 characters) in the private local file, and start the API in Development. The seeder runs only when the database has no administrator. It preserves existing accounts. Clear the bootstrap values after use. Startup does not apply migrations automatically.
 
 ## Run
 
@@ -96,7 +110,7 @@ Open [Swagger](https://localhost:7043/swagger). API HTTPS address: `https://loca
 ### Frontend origin and CORS
 
 The named `Frontend` CORS policy runs before authentication and authorization.
-Development allows `http://localhost:5173` and `https://localhost:5173`.
+The local template allows `http://localhost:5173` and `https://localhost:5173`.
 Set the React/Vite frontend's `VITE_API_BASE_URL=https://localhost:7043`;
 use a locally trusted development certificate when testing in a browser.
 
@@ -263,10 +277,7 @@ Apply `20261007094620_AddUserFarmAssignments` after the role-model migration. Ex
 
 
 ### JWT key requirement after audit remediation
-Outside Development, supply `Jwt__SecretKey` (at least 32 UTF-8 bytes); startup rejects
-missing keys and the published sample key. Development keeps its explicit sample
-configuration for local use. Rotate deployed keys that used the sample value. The
-sample administrator migration/account is intentionally unchanged by user request.
+All environments require a configured signing key. Rotate any deployed key matching the historical sample.
 Deploy the ArchiveUnresolvedSensorRecords schema migration before the new gateway
 archival protocol. No migration is run automatically by application startup.
 

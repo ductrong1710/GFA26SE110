@@ -2,6 +2,7 @@ using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Alerts;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 
@@ -64,6 +65,12 @@ public sealed class MissionLifecycle(IMissionRepository repository, TimeProvider
         // Resource locks follow mission, UAV, gateway, nodes, channels across ingestion and planning.
         mission.Uav = mission.UavId is int uavId ? await repository.LockUavAsync(uavId, ct) ?? throw new NotFoundException("UAV not found.") : null;
         mission.Gateway = mission.GatewayId is int gatewayId ? await repository.LockGatewayAsync(gatewayId, ct) ?? throw new NotFoundException("Gateway not found.") : null;
+        if (mission.Gateway is { } gateway)
+        {
+            if (gateway.GatewayType != GatewayTypes.Uav) throw new BusinessRuleException("Flight missions require a UAV gateway.");
+            if (gateway.UavId.HasValue && mission.UavId.HasValue && gateway.UavId != mission.UavId)
+                throw new BusinessRuleException("Gateway is assigned to a different UAV.");
+        }
         var sensors = await repository.GetSensorsAsync(mission.Targets.Select(x => x.SensorNodeId).ToArray(), ct);
         if (sensors.Count != mission.Targets.Count) throw new NotFoundException("A selected sensor node was not found.");
         if (sensors.Any(x => x.Zone.FarmId != mission.FarmId)) throw new BusinessRuleException("Every target sensor must belong to the mission farm.");

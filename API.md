@@ -422,6 +422,18 @@ PATCH  /api/gateways/{id}/status
 POST   /api/gateways/{id}/assign-uav
 ```
 
+`GET /api/gateways?gatewayType=SENSOR_GATEWAY&page=1&pageSize=20` filters within the caller's equipment scope before pagination. Omit the filter for all visible gateways, including unclassified legacy hardware. The supported values for the filter and for `gatewayType` on create/update are `UAV_GATEWAY` and `SENSOR_GATEWAY`.
+
+Example Admin create body, using the existing gateway endpoint:
+
+```json
+{"code":"FIELD-01","name":"Field collector","gatewayType":"SENSOR_GATEWAY","status":"OFFLINE","uavId":null,"batteryPercent":null,"firmwareVersion":"1.0"}
+```
+
+For a mobile collector use `UAV_GATEWAY`. Leave `uavId` null or supply an existing active UAV ID. The fixed type requires null. An invalid type or a fixed type with a UAV returns 400. Direct assignment to a fixed gateway or an incompatible change during a reservation returns 409. Use the existing installation/rental workflow to assign a farm. The catalog exposes it as `rental.farmId`. Gateway presence uses the last authenticated device activity.
+
+The heartbeat, credential headers, sync request/response and mission download protocol are unchanged. For `POST /api/device/gateways/{id}/sync` without a mission, the node's zone must belong to a farm covered by the gateway's current unreturned, active rental and active owner membership. Out-of-scope readings and unresolved records receive per-item `REJECTED`. Within a started or historical mission the assigned UAV gateway can submit its original target records, including delayed uploads. The target must still belong to the mission farm and its specified zone. An exact retry of a completed batch returns the stored acknowledgement. A fixed gateway receives 403 from device mission next/downloaded/ready/consume/start. Human flight planning with a fixed gateway returns 422.
+
 ---
 
 ## 11. Mission APIs
@@ -1214,7 +1226,7 @@ recovery. Identical result retries remain idempotent.
 
 Migration `20261028065024_UpdatedOperationalRoles` adds Technician without converting legacy operator accounts. Legacy role rows and memberships remain inert audit data. Only explicit administrator assignment grants Technician. Downgrade preserves assigned Technician rows; re-upgrade is idempotent. No application database migration has been run by this task.
 
-Engineer/Technician job context and rental-based device scoping remain pending subsequent phases; the current generic farm API intentionally denies these roles. Device credentials and sample administrator provisioning are unchanged.
+Engineer/Technician job context and rental-based device scoping remain pending subsequent phases; the current generic farm API intentionally denies these roles. Device credentials are preserved.
 
 ### Consultation intake and follow-up (Phase 2, partial)
 `POST /api/consultations` is anonymous and returns only `{ id, status }` in the data envelope. Required fields are `customerName`, `phone`, `email`, `farmLocation`, `farmArea` (hectares), `cropType`, `serviceNeed`, `content` and `preferredChannel` (`ONLINE` or `ON_SITE`). Submission persists NEW plus history and queues WEB/EMAIL notifications for administrators. The confirmed `channel` starts unset.
@@ -1453,3 +1465,30 @@ Backend dùng payOS SDK 2.1.1. Cấu hình bí mật nằm ở `PayOS:ClientId`,
 GET V trả `payOsEnabled` và `payOs: {orderCode,paymentLinkId,status,expiresAt,checkoutUrl,qrCode} | null` cho Admin và kỹ sư phụ trách. Receipt ghi FK giao dịch payOS; dữ liệu receipt thủ công cũ vẫn được bảo toàn. Webhook chỉ xác nhận khi chữ ký SDK hợp lệ, order code/số tiền/payment link khớp, trạng thái thành công và revision vẫn phù hợp. Webhook trùng lặp được ACK idempotent. Kết quả muộn, hết hạn, revision cũ hoặc mâu thuẫn vào `RECONCILIATION_REQUIRED`; không tạo receipt tự động. Return URL chỉ phục vụ điều hướng, không phải bằng chứng thanh toán.
 
 Trạng thái PENDING/CREATING/RECONCILIATION_REQUIRED chưa rõ sẽ chặn link khác, bill thủ công và chốt lịch. Link lỗi khi chưa rõ kết quả không được tạo lại trước khi đối soát. Receipt tối đa một bản cho đề xuất; Webhook/reconcile và thao tác lịch/bill dùng chung khóa hồ sơ. Webhook không yêu cầu JWT nhưng bắt buộc HTTPS ngoài môi trường local và chữ ký hợp lệ.
+# MF-02 UAV services and asset lifecycle
+
+All routes below use the existing JWT/envelope. List responses use `data` + `pagination`; mutations return the updated detail under `data`. 400 validation, 403 scope/role denial, 404 absent resource, 409 stale revision/state/reservation, 422 ineligible farm/device/contract. Operator means assigned active Technician/FarmEngineer; generic ManageMissions and farm permissions remain unchanged.
+
+| Method/route | Role and body |
+|---|---|
+| GET `/api/uav-services?page=1&pageSize=20` | Scoped Owner/operator or Admin list. |
+| POST `/api/uav-services` | Owner: `farmId, zoneId?, type` SENSOR/VIDEO/BOTH, `desiredStartAt, desiredEndAt, notes?`. |
+| GET `/api/uav-services/{id}` | Current scoped detail, quote history, video metadata, history, `allowedActions`, optional `dataTransfer`. |
+| GET `/api/uav-services/operators` | Admin: active operator choices `{id,name}`. |
+| POST `/{id}/quotes` | Admin: `expectedRevision, scope, flightMinutes, operatorId, lines:[{kind,description,amountVnd}], coveredContractId?, coverageReason?`. Line kinds SCOPE/FLIGHT/TRAVEL/EXTRA. Backend sums VND; replaces current quote by a new version, preserves old snapshot. |
+| POST `/{id}/accept-quote` | Requester Owner: `expectedRevision, quoteVersion`. Must match current version. |
+| POST `/{id}/payments/confirm` | Admin: `expectedRevision, quoteVersion, amountVnd, paidAt, reference?, evidence?`. Exact accepted nonzero total, reference or existing PNG/JPEG `{contentType,dataBase64}` evidence required. Receipt verification actor/time come from server. |
+| POST `/{id}/schedule` | Admin: `expectedRevision, quoteVersion, uavId, gatewayId?, missionId?, startAt, endAt`. Accepted/paid or explicitly contract-included; same owner/farm/zone PENDING Mission mandatory for SENSOR/BOTH, forbidden for VIDEO. |
+| POST `/{id}/flight` | Assigned operator, VIDEO only: `expectedRevision, status, note`. SCHEDULED → RUNNING/FAILED; RUNNING → COMPLETED/FAILED. Start window and resource eligibility are rechecked. No flight-control command. |
+| POST `/{id}/videos` | Assigned operator after completion, multipart `expectedRevision` and `file` (H.264 MP4 ≤ configured max). Failure updates upload status; reload latest revision before retry. |
+| POST `/{id}/videos/{videoId}/playback-token` | Scoped reader: `{url,expiresAt}` under data; five-minute relative API URL. |
+| GET `/{id}/videos/{videoId}/content?token=...` | Scoped protected token; HTTP Range supported. Current actor permissions checked again; no public listing or static file URL. |
+| POST `/{id}/acceptance` | Requester Owner: `expectedRevision, decision` ACCEPTED/REJECTED, `reason` required when rejected. Completed flight and available video (if requested) required. |
+
+Relative routes above start at `/api/uav-services`. New request revision is 1. Every state mutation increments revision; upload begins and finishes in separate transactions. `allowedActions`: QUOTE, ACCEPT_QUOTE, PAYMENT, SCHEDULE, FLIGHT, UPLOAD, ACCEPTANCE. UI must still handle server rejection after concurrent changes.
+
+Example paid VIDEO quote: `{"expectedRevision":1,"scope":"Video of north zone","flightMinutes":20,"operatorId":7,"lines":[{"kind":"FLIGHT","description":"Flight","amountVnd":300000},{"kind":"TRAVEL","description":"Travel","amountVnd":100000}]}`. Response currentQuote version 1 has `totalVnd:400000`, `acceptedAt:null`, `paid:false`, request revision 2. Owner accepts `{expectedRevision:2,quoteVersion:1}`; Admin then confirms `{expectedRevision:3,quoteVersion:1,amountVnd:400000,paidAt:"<past UTC ISO timestamp>",reference:"BANK-DEMO-001"}` before schedule revision 4. Included service follows the same scope/acceptance flow with zero lines, valid covering contract and reason, without `/payments/confirm`.
+
+Asset create/update/read DTOs add optional `serialNumber`, `manufacturer`, `commissionedAt`, `warrantyUntil`, `warrantyNotes` to UAV, gateway and sensor node. Dates are UTC; old rows/payloads remain valid. Existing `isActive=false` retires assets. GET `/api/uavs/{id}/history`, `/api/gateways/{id}/history`, `/api/sensor-nodes/{id}/history` are Admin-only and preserve actor/time and assignment context.
+
+Mission detail/results add `dataTransfer:{collectedRecords,syncedRecords,lastSyncedAt}`; collectedRecords is null before the first device report; collected samples include reported retries, synchronized values are unique per-channel readings. Mission summaries add `zoneId` and `createdByUserId` for valid service linking. These fields do not alter gateway ingestion or ACKs. See [MF-02 operations and demo](docs/MF02.md).

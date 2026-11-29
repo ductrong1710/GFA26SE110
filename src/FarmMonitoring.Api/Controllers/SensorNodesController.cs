@@ -1,3 +1,4 @@
+using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Api.Authorization;
 using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Application.Common;
@@ -26,6 +27,10 @@ public sealed class SensorNodesController(SensorService sensors) : ControllerBas
     public async Task<ActionResult<ApiResponse<SensorNodeResponse>>> Get(int id, CancellationToken ct) =>
         Ok(ApiResponse<SensorNodeResponse>.Ok(await sensors.GetNodeAsync(id, ct)));
 
+    [HttpGet("{id:int}/history")]
+    [Authorize(Policy = AccessPolicies.ManageDevices)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<AssetHistoryResponse>>>> History(int id, CancellationToken ct) =>
+        Ok(ApiResponse<IReadOnlyList<AssetHistoryResponse>>.Ok(await sensors.HistoryAsync(id, ct)));
     [HttpPost]
     [Authorize(Policy = AccessPolicies.CreateDevices)]
     [ProducesResponseType<ApiResponse<SensorNodeResponse>>(StatusCodes.Status201Created)]

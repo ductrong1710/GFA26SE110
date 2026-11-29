@@ -60,6 +60,26 @@ public class SensorManagementTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Sensor_transfer_and_retirement_are_audited_with_metadata()
+    {
+        using var admin = await Login("admin@example.com");
+        var farm = await CreatedId(await admin.PostAsJsonAsync("/api/farms", new { name = "Asset history farm" }));
+        var first = await CreatedId(await admin.PostAsJsonAsync($"/api/farms/{farm}/zones", new { name = "First zone" }));
+        var next = await CreatedId(await admin.PostAsJsonAsync($"/api/farms/{farm}/zones", new { name = "Next zone" }));
+        var code = Guid.NewGuid().ToString("N");
+        var node = await CreatedId(await admin.PostAsJsonAsync("/api/sensor-nodes", new { zoneId = first, deviceCode = code, name = "Asset", status = "OFFLINE", serialNumber = "S-01", manufacturer = "Sensor maker", warrantyNotes = "One year" }));
+        (await admin.PutAsJsonAsync($"/api/sensor-nodes/{node}", new { zoneId = next, deviceCode = code, name = "Asset", status = "OFFLINE", serialNumber = "S-01", manufacturer = "Sensor maker", warrantyNotes = "One year" })).EnsureSuccessStatusCode();
+        (await admin.PatchAsJsonAsync($"/api/sensor-nodes/{node}/status", new { status = "OFFLINE", isActive = false })).EnsureSuccessStatusCode();
+        var result = (await admin.GetFromJsonAsync<JsonElement>($"/api/sensor-nodes/{node}")).GetProperty("data");
+        Assert.Equal(next, result.GetProperty("zoneId").GetInt32());
+        Assert.Equal(farm, result.GetProperty("farmId").GetInt32());
+        Assert.Equal("S-01", result.GetProperty("serialNumber").GetString());
+        var history = (await admin.GetFromJsonAsync<JsonElement>($"/api/sensor-nodes/{node}/history")).GetProperty("data").EnumerateArray().ToArray();
+        Assert.Equal(new[] { "RETIRED", "TRANSFERRED", "REGISTERED" }, history.Select(x => x.GetProperty("action").GetString()).ToArray());
+        Assert.All(history, x => Assert.True(x.GetProperty("actorId").GetInt32() > 0));
+    }
+
+    [Fact]
     public async Task Sensor_validation_foreign_keys_and_authorization_are_enforced()
     {
         using var op = await Login("admin@example.com");

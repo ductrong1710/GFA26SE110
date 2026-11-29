@@ -3,6 +3,12 @@ namespace FarmMonitoring.Domain.Entities;
 public sealed class Gateway
 {
     public int Id { get; set; }
+    public string? SerialNumber { get; set; }
+    public string? Manufacturer { get; set; }
+    public DateTimeOffset? CommissionedAt { get; set; }
+    public DateTimeOffset? WarrantyUntil { get; set; }
+    public string? WarrantyNotes { get; set; }
+
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public string GatewayType { get; set; } = "";

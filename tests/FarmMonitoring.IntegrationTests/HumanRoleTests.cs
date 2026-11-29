@@ -53,7 +53,7 @@ public class HumanRoleTests(ApiFactory factory)
                 SensorNode = new SensorNode { DeviceCode = Guid.NewGuid().ToString("N"), Name = "Policy node", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow,
                     Zone = new Zone { Name = "Policy zone", Farm = farm, CreatedAt = DateTimeOffset.UtcNow } } };
             var gateway = await db.Gateways.SingleOrDefaultAsync(x => x.Code == "role-matrix-gateway")
-                ?? new Gateway { Code = "role-matrix-gateway", Name = "Policy gateway", GatewayType = "ESP32", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
+                ?? new Gateway { Code = "role-matrix-gateway", Name = "Policy gateway", GatewayType = FarmMonitoring.Domain.Constants.GatewayTypes.Uav, Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
             var mission = new Mission { Name = "Device boundary", Farm = farm, Gateway = gateway, Status = MissionStatus.RUNNING,
                 CreatedByUserId = login.GetProperty("user").GetProperty("id").GetInt32(), CreatedAt = DateTimeOffset.UtcNow };
             db.SensorChannels.Add(channel); db.Missions.Add(mission);

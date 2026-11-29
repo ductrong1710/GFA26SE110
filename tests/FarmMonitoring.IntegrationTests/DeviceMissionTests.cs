@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -26,8 +27,8 @@ public sealed class DeviceMissionTests : IAsyncLifetime
         var node = new SensorNode { DeviceCode = "SENSOR-001", Name = "Sensor", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow,
             Zone = new Zone { Name = "Zone", Farm = farm, CreatedAt = DateTimeOffset.UtcNow } };
         var uav = new Uav { Code = "mission-uav", Name = "UAV", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
-        var gateway = new Gateway { Code = "integration-gateway", Name = "Gateway", GatewayType = "ESP32", Uav = uav, Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
-        var other = new Gateway { Code = "sync-gateway-2", Name = "Other", GatewayType = "ESP32", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
+        var gateway = new Gateway { Code = "integration-gateway", Name = "Gateway", GatewayType = GatewayTypes.Uav, Uav = uav, Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
+        var other = new Gateway { Code = "sync-gateway-2", Name = "Other", GatewayType = GatewayTypes.Uav, Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
         db.SensorChannels.Add(new SensorChannel { SensorNode = node, ChannelCode = "temperature", CreatedAt = DateTimeOffset.UtcNow,
             SensorType = new SensorType { Code = "temperature", Name = "Temperature" } });
         db.Gateways.AddRange(gateway, other);
@@ -156,6 +157,29 @@ public sealed class DeviceMissionTests : IAsyncLifetime
         Assert.True(json.GetProperty("success").GetBoolean());
         return json.GetProperty("data");
     }
+    [Fact]
+    public async Task Fixed_gateway_cannot_create_schedule_download_or_execute_a_flight()
+    {
+        var draft = (await Data(await human.PostAsJsonAsync("/api/missions", Plan()))).GetProperty("id").GetInt32();
+        var scheduled = await Scheduled();
+        // Model an inconsistent pre-migration plan without weakening the equipment API guard.
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Gateways.Where(x => x.Id == gatewayId).ExecuteUpdateAsync(set => set
+            .SetProperty(g => g.UavId, (int?)null).SetProperty(g => g.GatewayType, GatewayTypes.Sensor));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await human.PostAsJsonAsync("/api/missions", Plan())).StatusCode);
+        var start = DateTimeOffset.UtcNow.AddHours(3);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await human.PostAsJsonAsync($"/api/missions/{draft}/schedule",
+            new { scheduledStartAt = start, scheduledEndAt = start.AddHours(1) })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await device.GetAsync(Root + "/next")).StatusCode);
+        foreach (var action in new[] { "downloaded", "launch/ready", "launch/consume", "start" })
+        {
+            var result = await device.PostAsJsonAsync($"{Root}/{scheduled}/{action}", new { session = new string('a', 32), planRevision = 1 });
+            Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+        }
+        Assert.Equal(MissionStatus.SCHEDULED, await db.Missions.Where(x => x.Id == scheduled).Select(x => x.Status).SingleAsync());
+    }
+
     private async Task<int> Scheduled()
     {
         var created = await Data(await human.PostAsJsonAsync("/api/missions", Plan()));
@@ -390,7 +414,7 @@ public sealed class DeviceMissionTests : IAsyncLifetime
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var actor = await db.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
+        var actor = await db.Users.Where(x => x.Email == "owner@example.com").Select(x => x.Id).SingleAsync();
         var earliest = DateTimeOffset.UtcNow.AddDays(1);
         var rows = new List<Mission>();
         foreach (var (gateway, state, time) in new[] {
@@ -407,6 +431,11 @@ public sealed class DeviceMissionTests : IAsyncLifetime
         Assert.Equal(rows[3].Id, (await Data(await device.GetAsync(Root + "/next"))).GetProperty("id").GetInt32());
         rows[3].Status = MissionStatus.CANCELLED; await db.SaveChangesAsync();
         Assert.Equal(rows[4].Id, (await Data(await device.GetAsync(Root + "/next"))).GetProperty("id").GetInt32());
+
+        // The same scheduled plan must stop being downloadable once the gateway is returned.
+        await db.RentalDeviceAssignments.Where(x => x.GatewayId == gatewayId).ExecuteUpdateAsync(set =>
+            set.SetProperty(x => x.ReturnedAt, DateTimeOffset.UtcNow));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await device.GetAsync(Root + "/next")).StatusCode);
     }
 
     [Fact]

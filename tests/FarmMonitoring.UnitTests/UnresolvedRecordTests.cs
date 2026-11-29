@@ -15,6 +15,7 @@ public class UnresolvedRecordTests
         var node = new SensorNode { Id = 1, DeviceCode = "node", IsActive = true, Zone = new Zone { FarmId = 1 } };
         var repo = SyncRetryTests.Proxy<ISyncRepository>((method, args) => method.Name switch
         {
+            "ActiveGatewayFarmsAsync" => Task.FromResult(new HashSet<int> { 1 }),
             "FindBatchAsync" => Task.FromResult(batches.SingleOrDefault(x => x.BatchKey == (string)args[1]!)),
             "LockChannelsAsync" => Task.FromResult<IReadOnlyList<SensorChannel>>([]),
             "FindNodeAsync" => Task.FromResult<SensorNode?>(node),

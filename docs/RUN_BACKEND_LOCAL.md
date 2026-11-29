@@ -15,14 +15,15 @@ dotnet restore FarmMonitoring.slnx
 
 ## 2. Cấu hình và cập nhật database
 
-Đặt chuỗi kết nối bằng thông tin PostgreSQL trên máy bạn. Dùng một JWT key ngẫu nhiên, tối thiểu 32 byte, và lưu lại trong User Secrets để lần mở terminal sau vẫn dùng được.
+Tại thư mục chứa `FarmMonitoring.slnx`, sao chép mẫu nếu chưa có cấu hình cá nhân:
 
 ```powershell
-$env:ASPNETCORE_ENVIRONMENT = 'Development'
-dotnet user-secrets set 'ConnectionStrings:DefaultConnection' 'Host=localhost;Port=5432;Database=smartfarm_dev;Username=postgres;Password=<mat-khau-local>' --project src/FarmMonitoring.Api
-$smartFarmJwtKey = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
-dotnet user-secrets set 'Jwt:SecretKey' $smartFarmJwtKey --project src/FarmMonitoring.Api
-Remove-Variable smartFarmJwtKey
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Điền `ConnectionStrings__DefaultConnection` bằng thông tin PostgreSQL của bạn. Sinh khóa JWT riêng và lưu vào `Jwt__SecretKey` theo lệnh trong [README](../README.md#local-environment-configuration). API và EF tự đọc file này. Biến môi trường do hệ điều hành hoặc CI cấp có ưu tiên cao hơn.
+
+```powershell
 dotnet ef database update --project src/FarmMonitoring.Infrastructure --startup-project src/FarmMonitoring.Api
 ```
 
@@ -45,17 +46,7 @@ Mở `https://localhost:7043/swagger` để kiểm tra API. Sau lần seed thàn
 
 Backend vẫn chạy khi chưa có khóa PayOS. Ba giá trị `ClientId`, `ApiKey` và `ChecksumKey` chỉ cần khi thử tạo link thanh toán. Lấy chúng từ kênh PayOS dành cho thử nghiệm. Nếu cần chia sẻ quyền truy cập với đồng đội, dùng kho mật khẩu hoặc kênh chia sẻ secret riêng.
 
-Chạy các lệnh tại thư mục backend và thay nội dung trong dấu `<...>` bằng giá trị của bạn:
-
-```powershell
-dotnet user-secrets set 'PayOS:ClientId' '<client-id>' --project src/FarmMonitoring.Api
-dotnet user-secrets set 'PayOS:ApiKey' '<api-key>' --project src/FarmMonitoring.Api
-dotnet user-secrets set 'PayOS:ChecksumKey' '<checksum-key>' --project src/FarmMonitoring.Api
-dotnet user-secrets set 'PayOS:ReturnUrl' 'https://localhost:5173/payments/payos/return' --project src/FarmMonitoring.Api
-dotnet user-secrets set 'PayOS:CancelUrl' 'https://localhost:5173/payments/payos/cancel' --project src/FarmMonitoring.Api
-```
-
-Các URL mẫu giả định frontend đang chạy HTTPS trên cổng 5173. Backend yêu cầu cả hai URL dùng HTTPS để bật tạo link. Nếu dùng Docker Compose development của dự án trên Windows, Compose lấy ba khóa từ User Secrets của máy host qua thư mục `%APPDATA%\Microsoft\UserSecrets\FarmMonitoring-Api-Development` và đặt URL trả về theo cấu hình Compose. Sau khi cấu hình, khởi động lại API. Giữ các giá trị thật ngoài Git, kể cả file `.env` và `secrets.json`.
+Điền ba khóa trong `.env` dưới nhóm `PayOS__`. Điền `PayOS__ReturnUrl` và `PayOS__CancelUrl` bằng URL HTTPS dẫn về trang trạng thái thanh toán của frontend. Khởi động lại API sau khi sửa. Với Docker, truyền file riêng cho môi trường triển khai bằng `docker run --env-file`.
 
 Nếu cần PayOS gửi webhook vào máy local, dùng địa chỉ HTTPS công khai trỏ đến môi trường thử nghiệm và đăng ký endpoint `/api/payments/payos/webhook` cho kênh PayOS đó. URL localhost chỉ dùng để trình duyệt quay về frontend. Xem [API.md](../API.md) để biết hợp đồng hiện tại. Các kiểm thử PayOS dùng client giả lập.
 

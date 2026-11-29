@@ -1,3 +1,4 @@
+using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Interfaces;
@@ -8,7 +9,7 @@ namespace FarmMonitoring.Application.Features.Sensors;
 
 public sealed class SensorService(FarmAccessService access, ISensorRepository repository, TimeProvider clock,
     IValidator<PageQuery> pages, IValidator<SensorTypeRequest> types, IValidator<SensorNodeRequest> nodes,
-    IValidator<SensorNodeStatusRequest> statuses, IValidator<SensorChannelRequest> channels)
+    IValidator<SensorNodeStatusRequest> statuses, IValidator<SensorChannelRequest> channels, ICurrentUser current)
 {
     public async Task<PagedResult<SensorTypeResponse>> ListTypesAsync(PageQuery query, CancellationToken ct)
     {
@@ -30,7 +31,8 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
         await access.CheckFilterAsync(FarmResource.Zone, query.ZoneId, ct);
         return await repository.ListNodesAsync(query, await access.GetScopeAsync(ct), ct);
     }
-    public async Task<SensorNodeResponse> GetNodeAsync(int id, CancellationToken ct) => ToResponse(await RequireNodeAsync(id, ct));
+    public async Task<SensorNodeResponse> GetNodeAsync(int id, CancellationToken ct) =>
+        ToResponse(await RequireNodeAsync(id, ct)) with { Rental = await repository.ReadRentalAsync(id, clock.GetUtcNow(), ct) };
     public async Task<SensorNodeResponse> CreateNodeAsync(SensorNodeRequest request, CancellationToken ct)
     {
         await nodes.ValidateAndThrowAsync(request, ct);
@@ -38,6 +40,7 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
         var node = new SensorNode { CreatedAt = clock.GetUtcNow() };
         Apply(node, request);
         repository.AddNode(node);
+        History(node, "REGISTERED", $"Assigned zone: {node.ZoneId}.");
         await repository.SaveAsync(ct);
         return ToResponse(node);
     }
@@ -51,6 +54,8 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
             await RequireZoneAsync(request.ZoneId, ct);
             if (node.ZoneId != request.ZoneId && await repository.ConflictsWithMissionAsync(id, request.ZoneId, ct))
                 throw new ConflictException("A sensor selected for an unfinished mission cannot move to another farm.");
+            History(node, node.ZoneId != request.ZoneId ? "TRANSFERRED" : "UPDATED",
+                $"Assigned zone: {node.ZoneId} → {request.ZoneId}.");
             Apply(node, request);
             node.UpdatedAt = clock.GetUtcNow();
             await repository.SaveAsync(ct);
@@ -61,6 +66,9 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
     {
         await statuses.ValidateAndThrowAsync(request, ct);
         var node = await RequireNodeAsync(id, ct);
+        if (node.IsActive != request.IsActive || node.Status != request.Status.Trim())
+            History(node, node.IsActive != request.IsActive ? (request.IsActive == true ? "REACTIVATED" : "RETIRED") : "STATUS_CHANGED",
+                $"Status: {node.Status} → {request.Status.Trim()}; active: {request.IsActive}.");
         node.Status = request.Status.Trim();
         node.IsActive = request.IsActive!.Value;
         node.UpdatedAt = clock.GetUtcNow();
@@ -100,6 +108,16 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
             return ToResponse(channel);
         }, ct);
     }
+    public async Task<IReadOnlyList<AssetHistoryResponse>> HistoryAsync(int id, CancellationToken ct)
+    {
+        await RequireNodeAsync(id, ct);
+        return await repository.ReadHistoryAsync(id, "sensor", ct);
+    }
+    private void History(SensorNode device, string action, string note) => repository.AddHistory(new AssetHistory
+    {
+        SensorNode = device, ActorId = current.UserId ?? throw new AuthException("Authentication required."),
+        Action = action, Note = note, CreatedAt = clock.GetUtcNow()
+    });
     private async Task<SensorNode> RequireNodeAsync(int id, CancellationToken ct)
     {
         await access.EnsureAsync(FarmResource.SensorNode, id, ct);
@@ -115,6 +133,11 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
     }
     private static void Apply(SensorNode node, SensorNodeRequest request)
     {
+        node.SerialNumber = request.SerialNumber?.Trim();
+        node.Manufacturer = request.Manufacturer?.Trim();
+        node.CommissionedAt = request.CommissionedAt?.ToUniversalTime();
+        node.WarrantyUntil = request.WarrantyUntil?.ToUniversalTime();
+        node.WarrantyNotes = request.WarrantyNotes?.Trim();
         node.ZoneId = request.ZoneId;
         node.DeviceCode = request.DeviceCode.Trim();
         node.Name = request.Name.Trim();
@@ -134,7 +157,7 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
         channel.IsActive = request.IsActive;
     }
     private static SensorNodeResponse ToResponse(SensorNode x) => new(x.Id, x.ZoneId, x.DeviceCode, x.Name, x.Status,
-        x.Latitude, x.Longitude, x.LocalX, x.LocalY, x.LastSeenAt, x.BatteryPercent, x.IsActive, x.CreatedAt, x.UpdatedAt);
+        x.Latitude, x.Longitude, x.LocalX, x.LocalY, x.LastSeenAt, x.BatteryPercent, x.IsActive, x.CreatedAt, x.UpdatedAt, x.SerialNumber, x.Manufacturer, x.CommissionedAt, x.WarrantyUntil, x.WarrantyNotes, x.Zone?.FarmId);
     private static SensorChannelResponse ToResponse(SensorChannel x) => new(x.Id, x.SensorNodeId, x.SensorTypeId,
         x.ChannelCode, x.Name, x.IsActive, x.CreatedAt, x.UpdatedAt);
 }

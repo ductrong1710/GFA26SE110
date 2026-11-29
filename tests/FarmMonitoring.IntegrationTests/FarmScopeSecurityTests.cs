@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -51,7 +52,7 @@ public sealed class FarmScopeSecurityTests : IAsyncLifetime
             var zone = new Zone { Farm = farms[i], Name = "Zone " + i, CreatedAt = now };
             var node = new SensorNode { Zone = zone, DeviceCode = "scope-node-" + i, Name = "Node " + i, Status = "ONLINE", CreatedAt = now };
             channels[i] = new SensorChannel { SensorNode = node, ChannelCode = "temp", SensorType = new SensorType { Code = "scope-type-" + i, Name = "Temperature" }, CreatedAt = now };
-            var gateway = new Gateway { Code = i == 0 ? "integration-gateway" : "scope-other-gateway", Name = "Gateway " + i, GatewayType = "ESP32", Status = "ONLINE", CreatedAt = now };
+            var gateway = new Gateway { Code = i == 0 ? "integration-gateway" : "scope-other-gateway", Name = "Gateway " + i, GatewayType = GatewayTypes.Uav, Status = "ONLINE", CreatedAt = now };
             var uav = new Uav { Code = "scope-uav-" + i, Name = "UAV " + i, Status = "ONLINE", CreatedAt = now };
             missions[i] = new Mission { Farm = farms[i], Name = "Mission " + i, Gateway = gateway, Uav = uav, CreatedByUserId = ownerId,
                 Status = MissionStatus.PENDING, CreatedAt = now, Targets = [new MissionTarget { SensorNode = node, SequenceNo = 1 }],

@@ -1,6 +1,7 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 namespace FarmMonitoring.Application.Features.FlightTests;
@@ -96,6 +97,7 @@ public sealed class FlightTestService(IFlightTestRepository repository, FarmAcce
     {
         var gateway=await repository.GatewayAsync(gatewayId,ct) ?? throw new NotFoundException("Gateway not found.");
         var uav=await repository.UavAsync(uavId,ct) ?? throw new NotFoundException("UAV not found.");
+        if (gateway.GatewayType != GatewayTypes.Uav) throw new BusinessRuleException("Flight tests require a UAV gateway.");
         if (!gateway.IsActive || !uav.IsActive || gateway.UavId!=uavId) throw new BusinessRuleException("Equipment is inactive or reassigned.");
         if (await repository.HasConflictAsync(gatewayId,uavId,excludingId,clock.GetUtcNow(),ct)) throw new ConflictException("Equipment is reserved.");
     }

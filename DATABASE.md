@@ -473,12 +473,7 @@ updated_at          timestamptz NULL
 
 ## 5.13 gateways
 
-Represents mobile sensor collection gateway.
-
-Examples:
-
-- ESP32
-- Raspberry Pi
+Stores equipment that collects and synchronizes sensor readings. `gateway_type` identifies the equipment's role. A UAV gateway can use a Raspberry Pi or an ESP32.
 
 ```text
 id                  int PK identity
@@ -495,7 +490,39 @@ created_at          timestamptz NOT NULL
 updated_at          timestamptz NULL
 ```
 
-`uav_id` may be nullable because a gateway can be tested independently from a UAV.
+`UAV_GATEWAY` permits an optional `uav_id`. `SENSOR_GATEWAY` requires a null `uav_id` under the `ck_gateways_sensor_no_uav` check. Farm access uses existing rental device assignments. The `(gateway_type, id)` index supports the paginated gateway catalog. Device contact sets `last_seen_at` and equipment registration can leave battery and contact time empty.
+
+### Gateway type migration and administrator review
+
+`20261128122510_NormalizeGatewayTypes` updates the gateway role in place after the MF02 migration. It normalizes case, spaces and hyphens in explicit role names. For the historical hardware labels `ESP32`, `RASPBERRY_PI` and `MOBILE_COMPUTER`, an assigned UAV, mission, flight test or UAV service identifies a UAV gateway. Sensor readings alone can come from either type.
+
+Unknown labels and hardware without flight evidence retain their recorded values pending administrator review. Explicit sensor labels with flight evidence also require review. An exact `SENSOR_GATEWAY` in that situation becomes `REVIEW: SENSOR_GATEWAY` to keep the conflicting UAV relationship available for inspection. Other conflicting spellings retain their original text. The migration preserves IDs, credentials, contact times and linked operational history. Downgrading drops the new index and check, and keeps the role values that were established during the upgrade. Keep a pre-upgrade inventory for the original hardware labels.
+
+Before applying the migration, capture the recorded labels and their usage.
+
+```sql
+SELECT gateway_type, count(*) AS gateway_count,
+       count(uav_id) AS currently_attached_to_uav
+FROM gateways
+GROUP BY gateway_type
+ORDER BY gateway_type;
+
+SELECT id, code, gateway_type, uav_id FROM gateways ORDER BY id;
+```
+
+After applying the migration, this query lists the records that need an administrator's decision.
+
+```sql
+SELECT g.id, g.code, g.gateway_type AS recorded_type, g.uav_id,
+       (SELECT count(*) FROM missions m WHERE m.gateway_id = g.id) AS missions,
+       (SELECT count(*) FROM flight_tests f WHERE f.gateway_id = g.id) AS flight_tests,
+       (SELECT count(*) FROM uav_service_requests s WHERE s.gateway_id = g.id) AS uav_services
+FROM gateways g
+WHERE g.gateway_type NOT IN ('UAV_GATEWAY', 'SENSOR_GATEWAY')
+ORDER BY g.id;
+```
+
+Confirm the installed role with the equipment custodian and use the existing administrator gateway edit form or `PUT /api/gateways/{id}`. Resolve conflicting UAV assignments, open missions, flight reservations and unreturned rental or installation assignments through their existing workflows. A type change records the old and new values in asset history.
 
 ---
 
@@ -946,7 +973,7 @@ Gateway/device authentication remains X-Api-Key + X-Gateway-Code. `user_farms` i
 
 Response conventions: 401 without valid authentication; 403 for denied role/farm access; 404 for nonexistent resources; 409 for duplicate membership; 400 for invalid request data; 422 for ineligible membership targets.
 
-Migration `20261013014617_SeedSampleAdministrator` inserts the sample admin@sep.local account with an Identity-compatible password hash and grants FarmAdministrator by role name. An existing email is left unchanged. Rollback preserves the account; there are no schema changes or farm assignments.
+Migration `20261013014617_SeedSampleAdministrator` reserves its historical ID and no longer provisions accounts. Existing databases retain their users and roles. See README for explicit administrator bootstrap and rotation of the historical sample password.
 
 ## Persistent gateway credentials
 
@@ -1010,7 +1037,7 @@ no database migration was applied during this remediation.
 
 Migration `20261028065024_UpdatedOperationalRoles` adds Technician without converting legacy operator accounts. Legacy role rows and memberships remain inert audit data. Only explicit administrator assignment grants Technician. Downgrade preserves assigned Technician rows; re-upgrade is idempotent. No application database migration has been run by this task.
 
-Engineer/Technician job context and rental-based device scoping remain pending subsequent phases; the current generic farm API intentionally denies these roles. Device credentials and sample administrator provisioning are unchanged.
+Engineer/Technician job context and rental-based device scoping remain pending subsequent phases; the current generic farm API intentionally denies these roles. Device credentials are preserved.
 
 ConsultationRequests adds consultations and consultation_history with integer identity keys, bounded fields, UTC event times, optional engineer FK, scoped queue index and RESTRICT foreign keys. Notifications are stored in the existing table and email delivery reuses the existing worker. No application database migration was executed.
 
@@ -1073,3 +1100,8 @@ Migration `20261118052607_SiteVisitPayOsPublicStatusToken` thêm token tra cứu
 Migration `20261115090000_ConsultationIntakeCropType` thêm `consultations.crop_type`, `consultations.preferred_channel` và `site_visit_proposals.garden_address`. Các cột cho phép null để giữ dữ liệu cũ. API bắt buộc cây trồng và lựa chọn ban đầu khi gửi yêu cầu mới, cùng địa chỉ vườn khi lập báo cáo tại vườn cho yêu cầu mới. Lịch sử phân công, yêu cầu trả hồ sơ và quyết định dùng các giá trị action mới trong `consultation_history`.
 
 Migration `20261115100000_SiteVisitOffices` tạo danh mục `site_visit_offices` cho quản trị viên. Báo cáo lưu thêm link Maps của trụ sở trong `site_visit_proposals.office_maps_url` để các bản đã gửi giữ thông tin điểm xuất phát. Báo cáo cũ có thể chưa có link trụ sở.
+# MF-02 additive schema (2026-11-19)
+
+Migration `20261119160021_Mf02AssetsAndUavServices` adds nullable `serial_number`, `manufacturer`, `commissioned_at`, `warranty_until`, `warranty_notes` to sensor_nodes/gateways/uavs. Old identity and rental/mission FKs remain intact. `asset_history` stores asset-specific actor/timestamp/context with restricted deletion.
+
+`uav_service_requests` owns requester/farm/zone, desired and scheduled windows, type, operator/scheduler, optional covered rental contract, optional unique Mission and independent flight/upload/acceptance state. `uav_service_quotes` stores immutable line JSON, VND total, scope/minutes and acceptance per `(request_id, version)`. `uav_service_payments` has one receipt per quote PK/FK, exact integer amount, paid time, reference/evidence and verifier/time. `uav_service_videos` stores unique private storage key, name/bytes/duration/uploader/retention, linked to its immutable request context. `uav_service_history` records decisions and actors. Operational FKs use RESTRICT. PostgreSQL advisory flight lock plus row locks guard transitions/reservations; request revision detects stale requests. No table or existing row is dropped in Up. Down removes MF-02 history, so do not downgrade an operational database without exporting/backing up these records.

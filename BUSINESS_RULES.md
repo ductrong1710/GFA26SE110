@@ -899,7 +899,7 @@ Response conventions: 401 without valid authentication; 403 for denied role/farm
   the numeric storage range, not a fixed 40 cm ceiling. ESP32 performs final
   configurable flight-safety validation and local execution.
 
-The sample administrator migration automatically creates admin@sep.local with the requested sample password 123456 (stored as a hash) and FarmAdministrator. Existing accounts are never promoted, reactivated or reset by this migration. Normal API password validation remains unchanged.
+New databases require explicit administrator bootstrap via configured Development seed credentials. Administrators from older deployments should rotate the historical sample password or deactivate that account.
 
 ## Gateway credential rules
 
@@ -980,7 +980,7 @@ The existing prohibition on creating FarmAdministrator accounts remains.
 
 Migration `20261028065024_UpdatedOperationalRoles` adds Technician without converting legacy operator accounts. Legacy role rows and memberships remain inert audit data. Only explicit administrator assignment grants Technician. Downgrade preserves assigned Technician rows; re-upgrade is idempotent. No application database migration has been run by this task.
 
-Engineer/Technician job context and rental-based device scoping remain pending subsequent phases; the current generic farm API intentionally denies these roles. Device credentials and sample administrator provisioning are unchanged.
+Engineer/Technician job context and rental-based device scoping remain pending subsequent phases; the current generic farm API intentionally denies these roles. Device credentials are preserved.
 
 ### Consultation intake and follow-up (Phase 2, partial)
 `POST /api/consultations` is anonymous and returns only `{ id, status }` in the data envelope. Contact name/phone, farm location, service need and content are required; email and farm area (hectares) are optional. Submission persists NEW plus history and queues WEB/EMAIL notifications for active Agricultural Engineers atomically.
@@ -1117,3 +1117,18 @@ The nullable consultation channel preserves legacy leads. ONLINE is free. For ON
 
 PayOS SDK 2.1.1 xử lý thanh toán thật cho phí di chuyển tại vườn đã được duyệt; không áp dụng cho cọc lắp đặt hay tiền thuê. Admin tạo link; khách thanh toán công khai. Chỉ Webhook có chữ ký hợp lệ hoặc thao tác đối soát Admin mới xác nhận giao dịch. Return URL không phải bằng chứng thanh toán. Admin vẫn chốt lịch riêng. Online/0đ không tạo giao dịch. Kết quả chưa rõ, kể cả hết hạn hoặc revision cũ, khóa thu tiếp và chốt lịch cho đến khi đối soát có người kiểm tra.
 Admin phân công tư vấn thủ công. Danh sách kỹ sư đang hoạt động sắp theo tải hồ sơ đã gán và còn mở. Backend khóa bản ghi kỹ sư khi gán để kiểm tra tối đa 10 hồ sơ. Kỹ sư xin trả hồ sơ phải ghi lý do. Admin duyệt sẽ đưa hồ sơ về chờ phân công và chặn gán cùng hồ sơ lại cho kỹ sư đó. Khi từ chối, phân công giữ nguyên.
+# MF-02 service rules (2026-11-19)
+
+- Owner requests are scoped by current farm membership and requester identity. Assigned Technician/FarmEngineer can only read/work their service, not general farm/Mission APIs. Admin publishes quotes, records external receipts and schedules; operator is independent of requester and scheduler.
+- Type SENSOR/BOTH links a valid same-owner/farm/zone pending sensor Mission, preserving existing gateway authentication and owner takeoff confirmation. VIDEO stores its own flight result without fake targets. Scheduling and start use existing rental/device checks and shared cross-mission/flight-test/service reservation lock.
+- Quote versions are immutable snapshots. Changed prices require acceptance of the newest version. Positive fees require exact external receipt before schedule; explicit contract-included zero service creates no receipt. Paid/scheduled scope changes require reconciliation, never an automatic second charge. Stale mutation revisions conflict.
+- Service status: SUBMITTED, QUOTED, ACCEPTED, PAID, SCHEDULED, RUNNING, RESULTS_PENDING, RESULTS_READY, FAILED, REWORK, CLOSED. Flight status: NOT_SCHEDULED, SCHEDULED, RUNNING, COMPLETED, FAILED (linked Mission may also report CANCELLED). Upload: NOT_REQUIRED/PENDING/UPLOADING/READY/FAILED. Acceptance: PENDING/ACCEPTED/REJECTED. Linked Mission remains authoritative for its flight status; collection, synchronization and video readiness are independent.
+- Upload only after flight completion by the assigned operator; verify actual complete H.264 MP4 and configured byte/time bounds before exposing playback. Failed uploads remain retryable; finalized previous videos remain available. Owner rejects with a reason or accepts completed available results. Accepted results lock uploads. Protected short-lived playback rechecks current farm/user authorization and supports seeking.
+- Asset retirement preserves mission/rental/history links. Rental and zone records remain the source of current location/assignment. Collected sample counts are not equivalent to synchronized channel values; resend deduplication stays in SyncService.
+
+## Gateway roles and collection scope
+
+- An Admin chooses a business role independently of hardware. A Raspberry Pi or ESP32 can serve either role. A UAV gateway may await assignment. A fixed sensor gateway has no aircraft and cannot execute flight or flight-test commands.
+- Both roles use the gateway's individual credential for heartbeat and offline batch synchronization. A fixed gateway is a collector. Sensor nodes remain the measurement sources.
+- A missionless batch is authorized using the gateway rental and the farm of each sensor's current zone. Check the same scope for timestamped readings and raw unresolved records. A mission-bound batch is authorized against the assigned flight gateway, farm, optional zone and target list to support delayed upload after landing.
+- Preserve hardware labels without sufficient evidence for migration. An Admin reviews the inventory and resolves conflicting assignments before changing a gateway role. Human edits do not refresh gateway presence.

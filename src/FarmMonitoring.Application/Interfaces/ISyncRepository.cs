@@ -4,6 +4,7 @@ namespace FarmMonitoring.Application.Interfaces;
 
 public interface ISyncRepository
 {
+    Task<HashSet<int>> ActiveGatewayFarmsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct);
     Task<SyncBatch?> FindBatchAsync(int gatewayId, string key, CancellationToken ct);
     Task<IReadOnlyList<SensorChannel>> LockChannelsAsync(string[] nodeCodes, CancellationToken ct);
     Task<SensorReading?> FindReadingAsync(int channelId, string key, CancellationToken ct);

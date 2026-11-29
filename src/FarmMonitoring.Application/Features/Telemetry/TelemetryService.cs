@@ -1,6 +1,7 @@
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 
@@ -21,7 +22,7 @@ public sealed class TelemetryService(FarmAccessService access, ITelemetryReposit
                 throw new BusinessRuleException("UAV must match the mission assignment.");
             if (mission.UavId is int uavId) await missions.LockUavAsync(uavId, ct);
             var gateway = await missions.LockGatewayAsync(authenticatedGateway, ct);
-            if (gateway is not { IsActive: true }) throw new AccessDeniedException("Gateway is inactive.");
+            if (gateway is not { IsActive: true, GatewayType: GatewayTypes.Uav }) throw new AccessDeniedException("An active UAV gateway is required.");
             gateway.LastSeenAt = clock.GetUtcNow();
             var record = new TelemetryRecord
             {

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,7 +34,7 @@ public class AlertTests(ApiFactory factory)
             };
             var active = Threshold(true); var inactive = Threshold(false);
             db.SensorThresholds.AddRange(active, inactive);
-            var gateway = new Gateway { Code = Guid.NewGuid().ToString("N"), Name = "Monitoring gateway", GatewayType = "ESP32", Status = "ERROR",
+            var gateway = new Gateway { Code = Guid.NewGuid().ToString("N"), Name = "Monitoring gateway", GatewayType = GatewayTypes.Uav, Status = "ERROR",
                 CreatedAt = DateTimeOffset.UtcNow.AddHours(-1), LastSeenAt = DateTimeOffset.UtcNow.AddHours(-1) };
             var uav = new Uav { Code = Guid.NewGuid().ToString("N"), Name = "Monitoring UAV", Status = "ONLINE", BatteryPercent = 5, CreatedAt = DateTimeOffset.UtcNow };
             db.Gateways.Add(gateway); db.Uavs.Add(uav);
@@ -81,9 +82,11 @@ public class AlertTests(ApiFactory factory)
                 SensorNode = new SensorNode { DeviceCode = Guid.NewGuid().ToString("N"), Name = "Alert sensor", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow,
                     Zone = new Zone { Name = "Alert zone", CreatedAt = DateTimeOffset.UtcNow, Farm = new Farm { Name = "Alert farm", CreatedAt = DateTimeOffset.UtcNow } } } };
             db.SensorThresholds.Add(new SensorThreshold { SensorChannel = channel, MaxValue = 30m, CreatedAt = DateTimeOffset.UtcNow });
-            var gateway = new Gateway { Code = "alerts-gateway", Name = "Alert gateway", Status = "ONLINE", GatewayType = "ESP32", CreatedAt = DateTimeOffset.UtcNow };
+            var gateway = new Gateway { Code = "alerts-gateway", Name = "Alert gateway", Status = "ONLINE", GatewayType = GatewayTypes.Sensor, CreatedAt = DateTimeOffset.UtcNow };
             db.Gateways.Add(gateway);
             await db.SaveChangesAsync();
+            await factory.AssignFarmAsync(channel.SensorNode.Zone.FarmId, "owner@example.com");
+            await factory.SeedRentalAsync(channel.SensorNode.Zone.FarmId, null, gateway.Id);
             gatewayId = gateway.Id; nodeId = channel.SensorNodeId; nodeCode = channel.SensorNode.DeviceCode;
         }
         await factory.SeedDeviceCredentialAsync(gatewayId);

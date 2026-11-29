@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -15,7 +16,7 @@ public class SyncTests(ApiFactory factory)
     [Fact]
     public async Task Sync_retries_partial_results_and_collection_attempts_preserve_data()
     {
-        int missionId, gatewayId, nodeId, channelId, zoneId, typeId;
+        int farmId, missionId, gatewayId, nodeId, channelId, zoneId, typeId;
         string nodeCode;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -25,13 +26,14 @@ public class SyncTests(ApiFactory factory)
                 Zone = new Zone { Name = "Sync zone", Farm = farm, CreatedAt = DateTimeOffset.UtcNow } };
             var channel = new SensorChannel { SensorNode = node, ChannelCode = "temperature", CreatedAt = DateTimeOffset.UtcNow,
                 SensorType = new SensorType { Code = Guid.NewGuid().ToString("N"), Name = "Temperature", Unit = "C" } };
-            var gateway = new Gateway { Code = "sync-gateway", Name = "Sync gateway", GatewayType = "ESP32", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
+            var gateway = new Gateway { Code = "sync-gateway", Name = "Sync gateway", GatewayType = GatewayTypes.Uav, Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
             var mission = new Mission { Name = "Sync mission", Farm = farm, Gateway = gateway, CreatedAt = DateTimeOffset.UtcNow,
                 CreatedByUserId = await db.Users.Where(x => x.Email == "owner@example.com").Select(x => x.Id).SingleAsync(), Status = MissionStatus.RUNNING,
                 Targets = [new MissionTarget { SensorNode = node, SequenceNo = 1 }] };
             db.SensorChannels.Add(channel); db.Missions.Add(mission);
             await db.SaveChangesAsync();
             await factory.AssignFarmAsync(farm.Id, "owner@example.com");
+            farmId = farm.Id;
             missionId = mission.Id; gatewayId = gateway.Id; nodeId = node.Id; channelId = channel.Id; nodeCode = node.DeviceCode;
             zoneId = node.ZoneId; typeId = channel.SensorTypeId;
         }
@@ -77,6 +79,12 @@ public class SyncTests(ApiFactory factory)
         Assert.Equal(2, attempts.GetProperty("pagination").GetProperty("totalItems").GetInt32());
         var result = (await human.GetFromJsonAsync<JsonElement>($"/api/missions/{missionId}/results")).GetProperty("data");
         Assert.Equal(1, result.GetProperty("successfulTargets").GetInt32());
+        var transfer = result.GetProperty("dataTransfer");
+        Assert.Equal(1, transfer.GetProperty("collectedRecords").GetInt64());
+        Assert.Equal(2, transfer.GetProperty("syncedRecords").GetInt64());
+        Assert.True(transfer.GetProperty("lastSyncedAt").GetDateTimeOffset() >= measuredAt);
+        var detail = (await human.GetFromJsonAsync<JsonElement>($"/api/missions/{missionId}")).GetProperty("data");
+        Assert.Equal(transfer.ToString(), detail.GetProperty("dataTransfer").ToString());
         (await human.PostAsJsonAsync($"/api/missions/{missionId}/complete", new { })).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Unauthorized, (await human.PostAsJsonAsync(path, batch)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await device.PostAsJsonAsync($"/api/device/gateways/{gatewayId + 100}/sync", batch)).StatusCode);
@@ -95,7 +103,7 @@ public class SyncTests(ApiFactory factory)
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var gateway = new Gateway { Code = "sync-gateway-2", Name = "Second sync gateway", GatewayType = "ESP32", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
+            var gateway = new Gateway { Code = "sync-gateway-2", Name = "Second sync gateway", GatewayType = GatewayTypes.Sensor, Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
             db.Gateways.Add(gateway);
             await db.SaveChangesAsync();
             secondGateway = gateway.Id;
@@ -104,6 +112,40 @@ public class SyncTests(ApiFactory factory)
         using var secondDevice = factory.CreateApiClient();
         secondDevice.DefaultRequestHeaders.Add("X-Gateway-Code", "sync-gateway-2");
         secondDevice.DefaultRequestHeaders.Add("X-Api-Key", factory.DeviceKey);
+        foreach (var (client, id) in new[] { (device, gatewayId), (secondDevice, secondGateway) })
+            (await client.PostAsync($"/api/device/gateways/{id}/heartbeat", null)).EnsureSuccessStatusCode();
+
+        // Even a valid credential cannot write or archive a known sensor outside its assigned farm.
+        var unresolved = new { sensorNodeCode = nodeCode, sourceRecordKey = nodeCode + "-7",
+            payload = new { deviceCode = nodeCode, recordId = nodeCode + "-7", sequence = 7 } };
+        var scopedBatch = new { batchKey = "assignment-retry", records = new[] { Record("permission-test", nodeCode, 20m) }, unresolvedRecords = new[] { unresolved } };
+        var sensorPath = $"/api/device/gateways/{secondGateway}/sync";
+        async Task<JsonElement> SendScopedBatch() =>
+            (await (await secondDevice.PostAsJsonAsync(sensorPath, scopedBatch)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        var denied = await SendScopedBatch();
+        Assert.Equal(1, denied.GetProperty("rejected").GetInt32());
+        Assert.Equal("REJECTED", denied.GetProperty("unresolvedRecords")[0].GetProperty("status").GetString());
+        await factory.SeedRentalAsync(farmId, null, gatewayId);
+        await factory.SeedRentalAsync(farmId, null, secondGateway);
+        var permitted = await SendScopedBatch();
+        Assert.Equal(1, permitted.GetProperty("accepted").GetInt32());
+        Assert.Equal("ACCEPTED", permitted.GetProperty("unresolvedRecords")[0].GetProperty("status").GetString());
+        // A valid rental on farm A must never authorize farm B.
+        string foreignCode = Guid.NewGuid().ToString("N");
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var foreign = new SensorNode { DeviceCode = foreignCode, Name = "Other farm sensor", CreatedAt = measuredAt,
+                Zone = new Zone { Name = "Other zone", CreatedAt = measuredAt, Farm = new Farm { Name = "Other farm", CreatedAt = measuredAt } } };
+            db.SensorChannels.Add(new SensorChannel { SensorNode = foreign, SensorTypeId = typeId, ChannelCode = "temperature", CreatedAt = measuredAt });
+            await db.SaveChangesAsync();
+        }
+        var foreignReading = await secondDevice.PostAsJsonAsync(sensorPath, new { batchKey = "cross-farm", records = new[] { Record("forbidden", foreignCode, 25m) },
+            unresolvedRecords = new[] { new { sensorNodeCode = foreignCode, sourceRecordKey = foreignCode + "-1",
+                payload = new { deviceCode = foreignCode, recordId = foreignCode + "-1", sequence = 1 } } } });
+        var unavailable = (await foreignReading.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        Assert.Equal(1, unavailable.GetProperty("rejected").GetInt32());
+        Assert.Equal("REJECTED", unavailable.GetProperty("unresolvedRecords")[0].GetProperty("status").GetString());
         var concurrent = new { batchKey = "cross-gateway", records = new[] { Record("cross-key", nodeCode, 25m) } };
         var crossResponses = await Task.WhenAll(device.PostAsJsonAsync(path, concurrent), secondDevice.PostAsJsonAsync($"/api/device/gateways/{secondGateway}/sync", concurrent));
         var accepted = 0; var duplicates = 0;

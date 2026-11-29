@@ -10,6 +10,11 @@ public sealed class UavConfiguration : IEntityTypeConfiguration<Uav>
     {
         b.ToTable("uavs", t => t.HasCheckConstraint("CK_uavs_battery_percent", "battery_percent BETWEEN 0 AND 100"));
         b.HasKey(x => x.Id);
+        b.Property(x => x.SerialNumber).HasColumnName("serial_number").HasMaxLength(150);
+        b.Property(x => x.Manufacturer).HasColumnName("manufacturer").HasMaxLength(150);
+        b.Property(x => x.CommissionedAt).HasColumnName("commissioned_at").HasColumnType("timestamp with time zone");
+        b.Property(x => x.WarrantyUntil).HasColumnName("warranty_until").HasColumnType("timestamp with time zone");
+        b.Property(x => x.WarrantyNotes).HasColumnName("warranty_notes").HasMaxLength(2000);
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
         b.Property(x => x.Code).HasColumnName("code").HasMaxLength(100).IsRequired();
         b.Property(x => x.Name).HasColumnName("name").HasMaxLength(150).IsRequired();

@@ -37,6 +37,7 @@ public static class ApiServiceExtensions
 {
     public static IServiceCollection AddApiServices(this IServiceCollection services)
     {
+        services.AddDataProtection();
         services.AddScoped<AuthService>();
         services.AddScoped<RentalService>();
         services.AddScoped<DeviceIncidentService>();
@@ -110,6 +111,7 @@ public static class ApiServiceExtensions
         services.AddScoped<IValidator<ThresholdRequest>, ThresholdValidator>();
         services.AddScoped<IValidator<UavRequest>, UavValidator>();
         services.AddScoped<IValidator<GatewayRequest>, GatewayValidator>();
+        services.AddScoped<IValidator<GatewayQuery>, GatewayQueryValidator>();
         services.AddScoped<IValidator<EquipmentStatusRequest>, EquipmentStatusValidator>();
         services.AddScoped<IValidator<AssignUavRequest>, AssignUavValidator>();
         services.AddScoped<IValidator<SensorTypeRequest>, SensorTypeValidator>();

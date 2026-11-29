@@ -1,6 +1,7 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 
@@ -26,6 +27,8 @@ public sealed class MissionLaunchService(IMissionRepository repository, FarmAcce
             await access.EnsureFarmAccessAsync(m.FarmId, ct);
             if (m.CreatedByUserId != actor)
                 throw new AccessDeniedException("Only the mission owner can approve launch.");
+            if (m.Gateway is not { IsActive: true, GatewayType: GatewayTypes.Uav })
+                throw new BusinessRuleException("Launch approval requires an active UAV gateway.");
             if (request.PlanRevision != m.PlanRevision || request.Session != m.LaunchSession)
                 throw new ConflictException("The plan or gateway session changed. Review the current plan and confirm again.");
             if (!request.ConfirmAircraftReady || !request.ConfirmAreaClear)
@@ -52,8 +55,8 @@ public sealed class MissionLaunchService(IMissionRepository repository, FarmAcce
             var m = await repository.FindAsync(id, true, ct) ?? throw new NotFoundException("Mission not found.");
             if (m.GatewayId != gatewayId) throw new AccessDeniedException("Gateway is not assigned to this mission.");
             if (m.UavId is int uavId) m.Uav = await repository.LockUavAsync(uavId, ct);
-            if (await repository.LockGatewayAsync(gatewayId, ct) is not { IsActive: true })
-                throw new AccessDeniedException("Gateway is inactive.");
+            if (await repository.LockGatewayAsync(gatewayId, ct) is not { IsActive: true, GatewayType: GatewayTypes.Uav })
+                throw new AccessDeniedException("An active UAV gateway is required.");
             if (request.PlanRevision != m.PlanRevision) throw new ConflictException("PLAN_CHANGED_DOWNLOAD_AGAIN");
             if (m.Status != MissionStatus.SCHEDULED || m.LaunchConsumedAt.HasValue)
                 return View(m); // A consumed launch is never returned as executable, even on retry.

@@ -19,11 +19,15 @@ namespace FarmMonitoring.Api.Controllers;
 public sealed class GatewaysController(EquipmentService equipment) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<ApiPageResponse<GatewayResponse>>> List([FromQuery] PageQuery query, CancellationToken ct) =>
+    public async Task<ActionResult<ApiPageResponse<GatewayResponse>>> List([FromQuery] GatewayQuery query, CancellationToken ct) =>
         Ok(ApiPageResponse<GatewayResponse>.From(await equipment.ListGatewaysAsync(query, ct)));
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ApiResponse<GatewayResponse>>> Get(int id, CancellationToken ct) =>
         Ok(ApiResponse<GatewayResponse>.Ok(await equipment.GetGatewayAsync(id, ct)));
+    [HttpGet("{id:int}/history")]
+    [Authorize(Policy = AccessPolicies.ManageDevices)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<AssetHistoryResponse>>>> History(int id, CancellationToken ct) =>
+        Ok(ApiResponse<IReadOnlyList<AssetHistoryResponse>>.Ok(await equipment.HistoryAsync(id, false, ct)));
     [HttpPost]
     [Authorize(Policy = AccessPolicies.CreateDevices)]
     [ProducesResponseType<ApiResponse<GatewayResponse>>(StatusCodes.Status201Created)]

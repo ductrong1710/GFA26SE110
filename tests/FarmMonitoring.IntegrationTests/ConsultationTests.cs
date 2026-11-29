@@ -527,13 +527,15 @@ public sealed class ConsultationTests(ApiFactory factory)
         await MonitorRentals(rentalStart);
         Assert.Equal("DRAFT", (await owner.GetFromJsonAsync<JsonElement>(rentalPath)).GetProperty("data").GetProperty("status").GetString());
         var agreedStart = rentalStart.AddDays(2);
+        // The paper agreement counts calendar months from the local start date in Vietnam.
+        var agreedEnd = agreedStart.ToOffset(TimeSpan.FromHours(7)).AddMonths(6).ToUniversalTime();
         var dateConfirmation = new { expectedRevision = 1, startAt = agreedStart, note = "Customer confirmed delayed start" };
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(rentalPath + "/confirm-start", dateConfirmation)).StatusCode);
         (await admin.PostAsJsonAsync(rentalPath + "/confirm-start", dateConfirmation)).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(rentalPath + "/confirm-start", dateConfirmation)).StatusCode);
         var scheduledRental = (await owner.GetFromJsonAsync<JsonElement>(rentalPath)).GetProperty("data");
         Assert.Equal(agreedStart, scheduledRental.GetProperty("startAt").GetDateTimeOffset());
-        Assert.Equal(agreedStart.AddMonths(6), scheduledRental.GetProperty("endAt").GetDateTimeOffset());
+        Assert.Equal(agreedEnd, scheduledRental.GetProperty("endAt").GetDateTimeOffset());
         await MonitorRentals(agreedStart.AddSeconds(-1));
         Assert.Equal("DRAFT", (await owner.GetFromJsonAsync<JsonElement>(rentalPath)).GetProperty("data").GetProperty("status").GetString());
         await MonitorRentals(agreedStart);
@@ -550,27 +552,27 @@ public sealed class ConsultationTests(ApiFactory factory)
             return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Notifications.CountAsync();
         }
         var beforeWarning = await NotificationCount();
-        await MonitorRentals(agreedStart.AddMonths(6).AddDays(-2));
+        await MonitorRentals(agreedEnd.AddDays(-2));
         var afterWarning = await NotificationCount();
         Assert.True(afterWarning > beforeWarning);
         await using (var warningScope = factory.Services.CreateAsyncScope())
         {
-            var message = $"Rental contract #{rentalId} will expire on {agreedStart.AddMonths(6):O}.";
+            var message = $"Rental contract #{rentalId} will expire on {agreedEnd:O}.";
             Assert.True(await warningScope.ServiceProvider.GetRequiredService<AppDbContext>().Notifications
                 .AnyAsync(x => x.Subject == "Rental expiring soon" && x.Message == message));
         }
-        await MonitorRentals(agreedStart.AddMonths(6).AddDays(-2));
+        await MonitorRentals(agreedEnd.AddDays(-2));
         Assert.Equal(afterWarning, await NotificationCount());
-        await MonitorRentals(agreedStart.AddMonths(6).AddSeconds(1));
+        await MonitorRentals(agreedEnd.AddSeconds(1));
         var afterExpiry = await NotificationCount();
         Assert.True(afterExpiry > afterWarning);
-        await MonitorRentals(agreedStart.AddMonths(6).AddSeconds(1));
+        await MonitorRentals(agreedEnd.AddSeconds(1));
         Assert.Equal(afterExpiry, await NotificationCount());
         var expiredRental = (await owner.GetFromJsonAsync<JsonElement>(rentalPath)).GetProperty("data");
         Assert.Equal("EXPIRED", expiredRental.GetProperty("status").GetString());
         Assert.Equal(4, expiredRental.GetProperty("revision").GetInt32());
         Assert.All(expiredRental.GetProperty("devices").EnumerateArray(), device => Assert.Equal(JsonValueKind.Null, device.GetProperty("returnedAt").ValueKind));
-        var extendedEnd = agreedStart.AddMonths(6).AddMonths(1);
+        var extendedEnd = agreedEnd.AddMonths(1);
         var extension = await admin.PostAsJsonAsync(rentalPath + "/extend", new { expectedRevision = 4, endAt = extendedEnd, note = "External renewal confirmed" });
         extension.EnsureSuccessStatusCode();
         Assert.Equal(extendedEnd, (await extension.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("endAt").GetDateTimeOffset());

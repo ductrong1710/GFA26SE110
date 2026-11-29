@@ -1,5 +1,6 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 
@@ -83,7 +84,7 @@ public sealed class DeviceMissionService(IMissionRepository repository, MissionL
     {
         // Match SyncService and human transitions: mission -> UAV -> gateway.
         if (mission.UavId is int uavId) mission.Uav = await repository.LockUavAsync(uavId, ct);
-        if (await repository.LockGatewayAsync(gatewayId, ct) is not { IsActive: true }) throw new AccessDeniedException("Gateway is inactive.");
+        if (await repository.LockGatewayAsync(gatewayId, ct) is not { IsActive: true, GatewayType: GatewayTypes.Uav }) throw new AccessDeniedException("An active UAV gateway is required.");
     }
     private static DeviceMissionStateResponse State(Mission m) => new(m.Id, m.Status.ToString(), m.StartedAt, m.CompletedAt, m.FailureReason);
 }

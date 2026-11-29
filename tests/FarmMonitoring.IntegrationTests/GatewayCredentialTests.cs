@@ -19,6 +19,21 @@ namespace FarmMonitoring.IntegrationTests;
 public sealed class GatewayCredentialTests(ApiFactory factory)
 {
     [Fact]
+    public async Task Sensor_gateway_can_authenticate_and_record_contact_without_a_uav()
+    {
+        var gateway = await Gateway("SENSOR_GATEWAY");
+        using var human = await Login();
+        var key = (await Create(human, gateway.Id)).GetProperty("apiKey").GetString()!;
+        using var device = Device(gateway.Code, key);
+        var response = await Data(await device.PostAsync($"/api/device/gateways/{gateway.Id}/heartbeat", null));
+        var metadata = await Data(await human.GetAsync($"/api/gateways/{gateway.Id}"));
+        Assert.Equal("ONLINE", metadata.GetProperty("status").GetString());
+        Assert.Equal(response.GetProperty("lastSeenAt").GetDateTimeOffset().ToUnixTimeMilliseconds(),
+            metadata.GetProperty("lastSeenAt").GetDateTimeOffset().ToUnixTimeMilliseconds());
+        Assert.Equal(JsonValueKind.Null, metadata.GetProperty("uavId").ValueKind);
+    }
+
+    [Fact]
     public async Task Heartbeat_authenticates_device_and_catalog_expires_contact()
     {
         var gateway = await Gateway();
@@ -320,11 +335,13 @@ public sealed class GatewayCredentialTests(ApiFactory factory)
         await using var scope = upgrading.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var gateway = new Gateway { Code = "existing-gateway", Name = "Existing", GatewayType = "ESP32", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
-        db.Gateways.Add(gateway);
-        await db.SaveChangesAsync();
+        gateway.Id = await db.Database.SqlQuery<int>($"INSERT INTO gateways (code,name,gateway_type,status,is_active,created_at) VALUES ({gateway.Code},{gateway.Name},{gateway.GatewayType},{gateway.Status},true,{gateway.CreatedAt}) RETURNING id AS \"Value\"").AsAsyncEnumerable().FirstAsync();
         await db.GetService<IMigrator>().MigrateAsync();
         Assert.Empty(await db.GatewayCredentials.ToListAsync());
         Assert.True(await db.Gateways.AnyAsync(x => x.Id == gateway.Id && x.Code == "existing-gateway"));
+        var upgraded = await db.Gateways.SingleAsync(x => x.Id == gateway.Id);
+        Assert.Equal("ESP32", upgraded.GatewayType);
+        Assert.Null(upgraded.SerialNumber); Assert.Null(upgraded.Manufacturer); Assert.Null(upgraded.CommissionedAt); Assert.Null(upgraded.WarrantyUntil);
         var columns = await db.Database.SqlQueryRaw<string>("SELECT column_name AS \"Value\" FROM information_schema.columns WHERE table_name='gateway_credentials'").ToArrayAsync();
         Assert.DoesNotContain("api_key", columns);
         Assert.DoesNotContain("raw_key", columns);
@@ -337,12 +354,12 @@ public sealed class GatewayCredentialTests(ApiFactory factory)
     }
 
     private static string Path(int id) => $"/api/gateways/{id}/credential";
-    private async Task<Gateway> Gateway()
+    private async Task<Gateway> Gateway(string type = "UAV_GATEWAY")
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var gateway = new Gateway { Code = "credential-" + Guid.NewGuid().ToString("N"), Name = "Credential test gateway",
-            GatewayType = "ESP32", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
+            GatewayType = type, Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
         db.Gateways.Add(gateway);
         await db.SaveChangesAsync();
         return gateway;

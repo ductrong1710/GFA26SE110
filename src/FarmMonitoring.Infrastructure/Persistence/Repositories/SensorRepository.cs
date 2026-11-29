@@ -1,3 +1,4 @@
+using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Sensors;
@@ -49,6 +50,7 @@ public sealed class SensorRepository(AppDbContext db) : ISensorRepository
     }
     public async Task<PagedResult<SensorNodeResponse>> ListNodesAsync(SensorNodeQuery query, FarmAccessScope scope, CancellationToken ct)
     {
+        var now = DateTimeOffset.UtcNow;
         var rows = db.SensorNodes.AsNoTracking().ForFarms(db, scope, x => x.Zone.FarmId);
         if (query.ZoneId is not null) rows = rows.Where(x => x.ZoneId == query.ZoneId);
         if (query.FarmId is not null) rows = rows.Where(x => x.Zone.FarmId == query.FarmId);
@@ -61,7 +63,10 @@ public sealed class SensorRepository(AppDbContext db) : ISensorRepository
         var count = await rows.CountAsync(ct);
         var items = await rows.OrderBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(x => new SensorNodeResponse(x.Id, x.ZoneId, x.DeviceCode, x.Name, x.Status, x.Latitude, x.Longitude,
-                x.LocalX, x.LocalY, x.LastSeenAt, x.BatteryPercent, x.IsActive, x.CreatedAt, x.UpdatedAt)).ToArrayAsync(ct);
+                x.LocalX, x.LocalY, x.LastSeenAt, x.BatteryPercent, x.IsActive, x.CreatedAt, x.UpdatedAt, x.SerialNumber, x.Manufacturer, x.CommissionedAt, x.WarrantyUntil, x.WarrantyNotes, x.Zone.FarmId,
+                db.RentalDeviceAssignments.Where(r => r.SensorNodeId == x.Id && r.ReturnedAt == null && r.Contract.Status != RentalStatus.ENDED)
+                    .Select(r => new EquipmentRental(r.Contract.FarmId, r.Contract.StartAt, r.Contract.EndAt,
+                        r.Contract.Status == RentalStatus.ACTIVE && r.Contract.EndAt <= now ? "EXPIRED" : r.Contract.Status.ToString())).FirstOrDefault())).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
     public async Task<PagedResult<SensorChannelResponse>> ListChannelsAsync(int nodeId, PageQuery query, CancellationToken ct)
@@ -77,13 +82,20 @@ public sealed class SensorRepository(AppDbContext db) : ISensorRepository
             .Select(x => new SensorChannelResponse(x.Id, x.SensorNodeId, x.SensorTypeId, x.ChannelCode, x.Name, x.IsActive, x.CreatedAt, x.UpdatedAt)).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
-    public Task<SensorNode?> FindNodeAsync(int id, CancellationToken ct) => db.SensorNodes.SingleOrDefaultAsync(x => x.Id == id, ct);
+    public Task<SensorNode?> FindNodeAsync(int id, CancellationToken ct) => db.SensorNodes.Include(x => x.Zone).SingleOrDefaultAsync(x => x.Id == id, ct);
     public Task<SensorChannel?> FindChannelAsync(int id, CancellationToken ct) => db.SensorChannels.SingleOrDefaultAsync(x => x.Id == id, ct);
     public Task<bool> ZoneExistsAsync(int id, CancellationToken ct) => db.Zones.AnyAsync(x => x.Id == id, ct);
     public Task<bool> TypeExistsAsync(int id, CancellationToken ct) => db.SensorTypes.AnyAsync(x => x.Id == id, ct);
     public void AddType(SensorType type) => db.SensorTypes.Add(type);
     public void AddNode(SensorNode node) => db.SensorNodes.Add(node);
     public void AddChannel(SensorChannel channel) => db.SensorChannels.Add(channel);
+    public Task<EquipmentRental?> ReadRentalAsync(int id, DateTimeOffset now, CancellationToken ct) =>
+        db.RentalDeviceAssignments.AsNoTracking().Where(r => r.SensorNodeId == id && r.ReturnedAt == null && r.Contract.Status != RentalStatus.ENDED)
+            .Select(r => new EquipmentRental(r.Contract.FarmId, r.Contract.StartAt, r.Contract.EndAt,
+                r.Contract.Status == RentalStatus.ACTIVE && r.Contract.EndAt <= now ? "EXPIRED" : r.Contract.Status.ToString())).SingleOrDefaultAsync(ct);
+    public void AddHistory(AssetHistory history) => db.Set<AssetHistory>().Add(history);
+    public Task<IReadOnlyList<FarmMonitoring.Application.Features.Equipment.AssetHistoryResponse>> ReadHistoryAsync(int id, string kind, CancellationToken ct) =>
+        AssetHistoryQuery.ReadAsync(db, id, kind, ct);
     public async Task SaveAsync(CancellationToken ct)
     {
         try { await db.SaveChangesAsync(ct); }

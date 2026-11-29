@@ -15,6 +15,9 @@ public class SensorValidationTests
         Assert.False(validator.Validate(valid with { Latitude = 91 }).IsValid);
         Assert.False(validator.Validate(valid with { BatteryPercent = -1 }).IsValid);
         Assert.False(validator.Validate(valid with { LocalX = 10000000 }).IsValid);
+        Assert.False(validator.Validate(valid with { SerialNumber = new string('S', 151) }).IsValid);
+        Assert.False(validator.Validate(valid with { WarrantyNotes = new string('W', 2001) }).IsValid);
+        Assert.False(validator.Validate(valid with { CommissionedAt = DateTimeOffset.UtcNow, WarrantyUntil = DateTimeOffset.UtcNow.AddDays(-1) }).IsValid);
     }
 
     [Fact]
