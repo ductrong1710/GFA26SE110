@@ -1,5 +1,17 @@
 # DATABASE.md
 
+### Product catalog metadata — 2026-11-27
+
+Migration `20261127100000_ProductCatalogMetadata` extends the existing `public_content` table (no parallel product table). Nullable `sku`, `model`, `measurements_json` (JSONB) and `technical_specifications` are added for DEVICE entries. `allow_rental` defaults false so existing rows are not silently made rentable; `available` defaults true to preserve existing publication data. A filtered unique index enforces SKU uniqueness for DEVICE rows only. Existing published devices without catalog metadata are omitted from public/AE rental lists until an administrator completes their catalog details. The migration is additive and has not been applied to a shared or production database.
+
+Migration `20261125113328_SiteVisitRouteQuoteSnapshot` thêm hai cột nullable vào `site_visit_proposals`: `RouteSnapshotJson` (jsonb) và `TariffVersion` (text). Snapshot lưu A/B, số liệu và geometry OSRM, giá trị áp dụng, nguồn/lý do và phí hệ thống. Báo cáo cũ giữ giá trị đã lưu, với hai cột mới để null.
+
+### Báo cáo tư vấn trực tuyến miễn phí
+
+Migration `20261123051133_OnlineConsultationReports` thêm `online_consultation_reports`. Khóa chính `id` là integer identity. Cặp `consultation_id, revision` là duy nhất. `version` tăng ở mỗi thao tác ghi, kể cả khi tạo revision mới. Khóa ngoại trỏ đến consultation, tài khoản AE và tài khoản Admin xử lý.
+
+`content_json` kiểu JSONB giữ dữ liệu farm, diện tích khai báo, diện tích polygon theo m², GeoJSON và zone theo từng revision. Mỗi zone có `key` ổn định khi kế thừa bản trước. Nghiệp vụ triển khai tương lai có thể dùng cặp mã báo cáo và key của zone để truy vết bản đã duyệt.
+
 Migration `20261104011126_AdminReviewedDossierCustomer` adds nullable customer name and email to each proposal revision. Existing linked dossiers continue to use their owner and farm. Unlinked submissions retain the requested identity until an administrator approves or returns them.
 
 ### ExternalConsultationDossier — 2026-11-03
@@ -1073,3 +1085,15 @@ Migration `20261118052607_SiteVisitPayOsPublicStatusToken` thêm token tra cứu
 Migration `20261115090000_ConsultationIntakeCropType` thêm `consultations.crop_type`, `consultations.preferred_channel` và `site_visit_proposals.garden_address`. Các cột cho phép null để giữ dữ liệu cũ. API bắt buộc cây trồng và lựa chọn ban đầu khi gửi yêu cầu mới, cùng địa chỉ vườn khi lập báo cáo tại vườn cho yêu cầu mới. Lịch sử phân công, yêu cầu trả hồ sơ và quyết định dùng các giá trị action mới trong `consultation_history`.
 
 Migration `20261115100000_SiteVisitOffices` tạo danh mục `site_visit_offices` cho quản trị viên. Báo cáo lưu thêm link Maps của trụ sở trong `site_visit_proposals.office_maps_url` để các bản đã gửi giữ thông tin điểm xuất phát. Báo cáo cũ có thể chưa có link trụ sở.
+
+### Snapshot thời gian khảo sát tại vườn
+
+Migration `20261126053721_SiteVisitPaymentTiming` thêm năm cột nullable cho `site_visit_proposals`. `WorkStartAt` và `PaymentDeadlineAt` là `timestamp with time zone`. Các cột còn lại lưu loại lịch, khoảng đệm theo phút và hiệu lực link tối đa theo phút. Migration chỉ thêm cột, dữ liệu cũ giữ giá trị nullable và hạn theo ngày cũ nếu có. Thời gian áp dụng của tuyến điều chỉnh đọc từ snapshot tuyến. Mỗi giao dịch PayOS tiếp tục lưu riêng thời gian tạo và hết hạn.
+
+
+**SiteVisitPreparationDuration.** Migration bổ sung hai cột nullable vào site_visit_proposals: PreparationDurationSeconds (numeric) và PreparationReason (varchar 1000). Dữ liệu lịch sử và hạn giao dịch payos_transactions không đổi. Hẹn lại sau thanh toán tiếp tục sử dụng biên nhận từ revision cũ và không tạo thêm biên nhận.
+# Chính sách đặt cọc thuê thiết bị — 2026-11-30
+
+Migration `20261130070409_RentalDepositPolicies` bổ sung lịch sử `rental_deposit_policy_versions` và snapshot duy nhất theo hold trong `rental_deposits`; seed phiên bản đầu 30% (3000 bps). Cọc giữ phiên bản/tỷ lệ, tổng tiền thuê theo snapshot DeviceProposal đã duyệt, tổng phí CropFlex, tiền cọc, thanh toán lần đầu và phần còn lại. Không lưu hoặc thu hạn mức hỗ trợ CropFlex. Downgrade chặn khi đã có snapshot cọc. Migration cộng thêm từ schema 75; chưa áp dụng lên database dùng chung/UAV.
+
+Migration `20261130073609_RentalDepositPayOs` mở rộng `payos_transactions` với loại `SITE_VISIT` mặc định hoặc `RENTAL_DEPOSIT`, và FK tùy chọn tới phương án thuê/hold. Giao dịch lịch sử giữ loại SiteVisit khi migrate. Chỉ một giao dịch đang tạo/chờ/đối soát tồn tại trên mỗi proposal thuê. Downgrade chặn nếu đã có giao dịch đặt cọc.

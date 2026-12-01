@@ -1,5 +1,21 @@
 # BUSINESS_RULES.md
 
+### Site visit departure progress
+
+`work_status` may be null on legacy revisions. GET derives the effective state from saved timestamps without writing. For a scheduled, eligible revision, `WorkStartAt = ProposedAt - (PreparationDurationSeconds + DrivingDurationSeconds)` is the earliest allowed departure. `canDepart` and `canDepartReason` use the same server-time rule as POST depart; when the stored start is absent, the API recomputes it only if all formula inputs exist. A trip already in progress is not checked retroactively. The flow is `WAITING_DEPARTURE → TRAVELING → ARRIVED → SURVEYING → COMPLETED`. `ARRIVED` is derived from `ArrivedAt` with no `SurveyStartedAt`, so the stored work-status check constraint and existing schema need no change. Arrival records evidence and a timestamp only; a separate engineer action starts survey time. First successful report submission and completion are saved in one transaction. Completed or superseded revisions are never reinitialized.
+
+### Báo cáo khảo sát và đề xuất kỹ thuật
+
+Báo cáo chi phí tại vườn mới dùng biểu phí một chiều `ROAD-40-65-100-v3`. Dưới 40 km miễn phí, từ 40 đến 65 km là 100.000 đồng, trên 65 đến 100 km là 200.000 đồng. Trên 100 km cộng 3.000 đồng cho mỗi kilômét vượt mốc theo khoảng cách thực tế, làm tròn kết quả tiền đến đồng gần nhất. Kết quả OSRM, giá trị điều chỉnh và lý do/nguồn tham khảo được lưu theo phiên bản. Hẹn lại chỉ đổi ngày giữ nguyên tuyến và phí đã duyệt.
+
+Hình thức AE chọn được ghi trong lịch sử xử lý. Hình thức khách đăng ký giữ nguyên. AE được đổi trước khi gửi báo cáo, và bản nháp kỹ thuật vẫn có thể dùng lại. Báo cáo chi phí hoặc kỹ thuật đã gửi, gồm cả trường hợp Admin trả sửa, khóa việc đổi hình thức. AE chỉ mở lại báo cáo kỹ thuật tại vườn sau khi có phê duyệt chi phí, đáp ứng điều kiện thanh toán, chốt lịch và xác nhận đã khảo sát.
+
+Báo cáo của AE được giao đi qua Draft → Pending → Approved hoặc Returned. Khi lưu sau Returned, hệ thống tạo revision kế tiếp từ nội dung AE sao chép và chỉnh sửa. Bản đã gửi khóa nội dung. Quyết định của Admin áp dụng trên revision đã nộp và người lập không thể tự phê duyệt. Gửi và xử lý báo cáo tạo thông báo qua workflow hiện có.
+
+Trong phương án thuê theo Zone, chức năng đo trong danh mục lấy từ loại thiết bị kho. Bộ lọc chỉ thay đổi thiết bị hiển thị. Trường giám sát cũ được lưu theo báo cáo và không đặt điều kiện độ phủ cho phương án thuê theo Zone. Khi gửi, hệ thống kiểm tra tổng số lượng các Zone và chốt định danh kho, định danh nội dung cho thuê, tên, SKU, chức năng đo và giá. Khi duyệt, hệ thống kiểm tra lại tồn khả dụng, giữ nguyên snapshot và không phát sinh giao dịch kho.
+
+Polygon farm và zone là ranh giới dự kiến. Zone có thể thiếu polygon hoặc dùng diện tích khai báo. Các polygon zone phải nằm trong farm nếu có ranh giới farm. Các zone được chung biên và không chồng lấn diện tích. Nhu cầu độ ẩm, ánh sáng, nhiệt độ là thông số đo theo zone. Phê duyệt kết thúc luồng báo cáo kỹ thuật miễn phí, không tạo tài khoản, thiết bị, yêu cầu lắp đặt hay giao dịch.
+
 The dated phase-checkpoint sections preserve implementation history. Later workflow sections supersede their pending-work notes. Current workflow evidence is recorded in [Current functional evidence](docs/superpowers/plans/2026-11-04-srs-current-evidence.md), including installation approval, rental activation, service closure, maintenance, crop support and crop seasons.
 
 An Administrator may explicitly reopen CLOSED service work with a fresh revision, future appointment, active technician and reason. The affected device or its recorded replacement must still be assigned under a non-ended rental. Reopening records REOPENED and returns the job to ASSIGNED and its incident to OPEN without changing approved reports. Further work requires a new service plan, report, owner confirmation and administrator approval.
@@ -1115,5 +1131,31 @@ The nullable consultation channel preserves legacy leads. ONLINE is free. For ON
 
 ### MF-01 PayOS payment
 
+Chính sách `DRIVING-2026-11-v1` đề xuất 1, 2, 3, 4 hoặc 5 ngày theo thời gian lái ô tô một chiều đến 5, 8, 12, 18 hoặc trên 18 giờ. AE xác nhận từ 1 đến 7 ngày và phải có lý do nếu điều chỉnh. Hạn theo ngày Việt Nam bằng ngày đến vườn trừ số ngày xác nhận. Revision lưu khoảng cách, thời gian, đề xuất, xác nhận, lý do và phiên bản quy tắc. Hẹn lại cùng tuyến giữ snapshot và tính lại hạn. Chế độ định tuyến hiện tắt mặc định trong khi hạn link theo ngày chờ xác minh với payOS.
+
+Khi giờ hẹn của báo giá tại vườn đã duyệt và chưa thanh toán đã qua, Admin có thể yêu cầu kỹ sư phụ trách hẹn lại, sau khi đối soát xong mọi đơn PayOS chưa rõ kết quả. Kỹ sư liên hệ khách và gửi giờ hẹn mới trong một phiên bản báo cáo giữ nguyên phí và lộ trình. Admin duyệt phiên bản mới trước khi tạo link thanh toán.
+
 PayOS SDK 2.1.1 xử lý thanh toán thật cho phí di chuyển tại vườn đã được duyệt; không áp dụng cho cọc lắp đặt hay tiền thuê. Admin tạo link; khách thanh toán công khai. Chỉ Webhook có chữ ký hợp lệ hoặc thao tác đối soát Admin mới xác nhận giao dịch. Return URL không phải bằng chứng thanh toán. Admin vẫn chốt lịch riêng. Online/0đ không tạo giao dịch. Kết quả chưa rõ, kể cả hết hạn hoặc revision cũ, khóa thu tiếp và chốt lịch cho đến khi đối soát có người kiểm tra.
-Admin phân công tư vấn thủ công. Danh sách kỹ sư đang hoạt động sắp theo tải hồ sơ đã gán và còn mở. Backend khóa bản ghi kỹ sư khi gán để kiểm tra tối đa 10 hồ sơ. Kỹ sư xin trả hồ sơ phải ghi lý do. Admin duyệt sẽ đưa hồ sơ về chờ phân công và chặn gán cùng hồ sơ lại cho kỹ sư đó. Khi từ chối, phân công giữ nguyên.
+Admin phân công tư vấn thủ công. Danh sách kỹ sư đang hoạt động sắp theo tải hồ sơ đã gán và còn mở. Backend khóa bản ghi kỹ sư khi gán để kiểm tra tối đa 10 hồ sơ.
+
+AE được phân công có thể xin trả hồ sơ hoặc yêu cầu kết thúc tư vấn khi khách hàng không còn nhu cầu thuê. Cả hai yêu cầu cần lý do và quyết định của Admin. Mỗi hồ sơ chỉ có một yêu cầu chờ duyệt. Duyệt trả sẽ đưa hồ sơ về chờ phân công và chặn gán lại cho AE vừa trả. Xác nhận kết thúc chuyển hồ sơ sang `CANCELLED`, giải phóng tải công việc và giữ người phụ trách để xem lại hồ sơ. Từ chối giữ nguyên hồ sơ.
+
+Yêu cầu chỉ áp dụng khi tư vấn còn hiệu lực. Báo cáo đang chờ duyệt hoặc đã duyệt, hồ sơ đã chuyển giai đoạn, chuyến công tác chưa kết thúc và giao dịch phí khảo sát chưa được đối soát đều chặn thao tác. Hồ sơ đã thanh toán phí khảo sát cũng không đủ điều kiện yêu cầu kết thúc tư vấn. Backend kiểm tra lại điều kiện dưới khóa hồ sơ khi Admin duyệt.
+
+B06.8.3 xác định nhiệm vụ AE hoàn thành tự động khi Admin duyệt báo cáo trực tuyến. Với tư vấn tại vườn, cần thêm xác nhận đã về trụ sở, bất kể thứ tự. Chuyến công tác lịch sử đủ điều kiện tiếp tục được đọc theo mốc và sự kiện hoàn thành khảo sát đã lưu. B06.5.1 giữ nhánh phân công và chỉnh báo cáo điều chỉnh riêng.
+
+### Thời gian khảo sát và thanh toán tại vườn
+
+Dựa trên số giây lái xe một chiều áp dụng, các ngưỡng 5, 8, 12 và 18 giờ lần lượt chuyển sang 1, 2, 3 và 4 ngày chuẩn bị. Dưới 5 giờ gợi ý 0 ngày. Kỹ sư xác nhận 0 đến 7 ngày với lý do nếu khác đề xuất.
+
+Lịch cùng ngày Việt Nam yêu cầu 0 ngày chuẩn bị và thời gian lái xe dưới 5 giờ. Nếu xác nhận 0 ngày, bắt đầu công tác bằng giờ khảo sát trừ thời gian lái xe áp dụng. Nếu xác nhận từ 1 ngày, trừ số ngày chuẩn bị và kiểm tra khoảng đó đủ cho chuyến đi. Hạn thanh toán mặc định trước giờ công tác 30 phút với lịch trong ngày hoặc 120 phút với lịch thông thường. Hiệu lực link tương ứng tối đa 120 hoặc 1.440 phút và dừng tại hạn thanh toán nếu mốc đó đến trước. Báo cáo miễn phí dùng cùng các điều kiện lịch và được chốt khi duyệt.
+
+
+**AE-HOURS-v1.** Hạn nghiệp vụ bằng giờ hẹn trừ thời gian lái xe một chiều gốc từ OSRM và số giờ chuẩn bị do AE nhập. AE bắt buộc nhập số giờ dương. Không có bảng đề xuất, giá trị mặc định, thời gian đệm hay phân loại theo ngày. Link mới dùng hạn nghiệp vụ dưới dạng Unix giây, với giới hạn kỹ thuật của PayOS. Nếu lịch không còn khả thi sau khi đã thu tiền, Admin yêu cầu hẹn lại và AE gửi revision mới cùng tuyến, giá và biên nhận đã có.
+# B06.2 — Tiền đặt cọc thuê thiết bị
+
+Chính sách đặt cọc được quản lý theo phiên bản, Admin cập nhật với lý do và expected version; tỷ lệ từ 0,01% đến 100%. Khi khởi tạo giữ kho cho phương án đã duyệt, hệ thống chụp tổng tiền thuê và phí CropFlex từ DeviceProposal snapshot. Tiền cọc là tổng tiền thuê nhân tỷ lệ, làm tròn VNĐ midpoint away from zero; thanh toán lần đầu bằng tiền cọc cộng 100% phí CropFlex, phần còn lại bằng tiền thuê trừ tiền cọc. Hạn mức hỗ trợ CropFlex không phải khoản phải trả. Snapshot theo hold không đổi khi chính sách cập nhật; khởi tạo lặp lại không tính lại.
+
+### B06.3 — Thanh toán cọc qua PayOS
+
+Sau transaction duyệt báo cáo tạo phương án, hold và snapshot cọc đã commit, PayOS tạo link riêng theo orderCode dùng chung. Số tiền là `initial_payment_vnd` trong snapshot; thời hạn 48 giờ được lưu lần tạo link đầu và retry không gia hạn. Mỗi proposal chỉ có một giao dịch hoạt động. Timeout hoặc lỗi khóa tạo đơn mới cho đến khi Admin đối soát. Chỉ webhook đã xác minh chữ ký hoặc kết quả truy vấn PayOS khớp orderCode, link ID, số tiền, phương án và hold tạm thời mới xác nhận thành công. Xác nhận chuyển giao dịch SUCCEEDED, hold CONFIRMED và proposal DEPOSIT_CONFIRMED nguyên tử; lặp webhook không lặp thay đổi. Redirect không phải bằng chứng thanh toán.

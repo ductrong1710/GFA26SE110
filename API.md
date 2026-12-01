@@ -1,5 +1,26 @@
 # API.md
 
+### Hình thức xử lý và báo cáo khảo sát
+- `POST /api/consultations/{id}/site-visit/proposals` nhận `visitNotes` tùy chọn, tối đa 1000 ký tự, cùng `gardenAddress`. Báo cáo hiện tại và lịch sử trả ghi chú theo từng phiên bản.
+- `POST /api/consultations/{id}/site-visit/fee-preview` nhận `officeCode` và `destination: {latitude,longitude}` để tính tuyến. Phản hồi chứa `quoteId`, giá và snapshot `route`. Khi OSRM không khả dụng, API trả `ROUTE_UNAVAILABLE`, `routeError` và `quoteId` để nhập kết quả tham khảo.
+- Gửi lại preview với `baseQuoteId` và `adjustment: {distanceKm,durationSeconds,source,reason}` để tính giá theo điều chỉnh. Gửi `baseQuoteId` với `adjustment: null` để khôi phục giá hệ thống. `POST …/site-visit/proposals` dùng `quoteId`, `destination` và các phiên bản hồ sơ. Quote tồn tại tối đa 30 phút trong bộ nhớ API và phải khớp AE, revision, trụ sở và điểm đến.
+- `PUT /api/consultations/{id}/channel` nhận `channel`, `expectedRevision` và `expectedProcessingVersion`. Chỉ AE được phân công được đổi trước khi gửi báo cáo. Hình thức đăng ký `preferredChannel` giữ nguyên.
+- `GET /api/consultations/{id}/site-visit` trả thêm `processingChannel`, `processingVersion`, `canChangeProcessingChannel`, `completedAt` và `canComplete`. Khi gửi chi phí, gửi kèm `expectedProcessingVersion`.
+- Với hồ sơ đã lưu lựa chọn xử lý của AE, `fee-preview` và `proposals` chỉ xử lý chi phí cho hình thức `ON_SITE`. Yêu cầu trái hình thức đang lưu trả 409.
+- `POST /api/consultations/{id}/site-visit/complete` nhận `expectedRevision` và xác nhận khảo sát thực hiện sau giờ hẹn đã chốt, đủ điều kiện thanh toán.
+- Báo cáo khảo sát sử dụng API `online-report` hiện có. Lưu nháp và gửi báo cáo kèm `expectedProcessingVersion` từ trạng thái lúc mở bản soạn. Backend lưu `surveyChannel` trong nội dung mỗi phiên bản và chỉ cho phép nguồn `ON_SITE_OBSERVED` khi khảo sát tại vườn đã hoàn thành. Phiên bản cũ mặc định là `ONLINE`.
+
+
+- `GET /api/consultations?pendingOnlineReview=true` lọc hàng đợi Admin. Danh sách Admin kèm thông tin khách, địa điểm, AE, kênh, trạng thái báo cáo, ngày gửi và `onlineReportSubmittedByName` của phiên bản báo cáo đang hiển thị. Tên lấy từ lịch sử gửi hoặc từ kỹ sư lưu trong phiên bản cũ. Trường rỗng nếu phiên bản chưa được gửi.
+- `GET /api/consultations/{id}/online-report` trả các phiên bản mới nhất trước cho Admin hoặc AE được giao. Bản nháp riêng của AE không xuất hiện trong lịch sử đọc của Admin.
+- `GET /api/consultations/rental-catalog` trả thiết bị đủ điều kiện cho thuê và còn tồn. `id` và `publicContentId` cùng xác định nội dung cho thuê. `inventoryDeviceTypeId` xác định loại thiết bị trong kho, là nguồn của `measurementsJson`.
+- `PUT /api/consultations/{id}/online-report/draft` nhận `{ expectedVersion, content }`. Phiên bản lưu đồng thời bắt đầu từ 0. Nội dung gồm farm, polygon GeoJSON, ảnh, khu vực và các trường giám sát.
+- Mỗi đề xuất thiết bị lưu `priceRevision` và `monthlyRentVnd` snapshot. Nếu giá hiện hành khác snapshot, lưu nháp/gửi báo cáo trả 409 cho tới khi AE chọn “Dùng giá mới”; báo cáo đã gửi giữ nguyên snapshot.
+- `POST /api/consultations/{id}/online-report/submit` nhận `{ expectedVersion, expectedProcessingVersion }`. AE được giao có thể gửi bản nháp cho hồ sơ trực tuyến hoặc hồ sơ tại vườn đã đủ điều kiện và đã xác nhận hoàn thành khảo sát.
+- `POST /api/consultations/{id}/online-report/review` nhận `{ expectedVersion, approve, note }`. Chỉ Admin được quyết định và lý do là bắt buộc nếu trả sửa. Xung đột phiên bản hoặc trạng thái trả 409.
+- `GET /api/consultations/{id}/site-visit` trả `current.workStatus`, `canDepart`, `canDepartReason`, `workStartAt` và `expectedDepartureAt`. Lịch cũ có `work_status` null được suy ra chỉ để đọc từ các timestamp và điều kiện lịch; GET không ghi database. Khi thiếu `workStartAt`, Backend tính lại từ `proposedAt`, `preparationDurationSeconds` và `drivingDurationSeconds`; nếu thiếu dữ liệu thì không cho xuất phát. `POST …/depart` áp dụng cùng điều kiện, quyền AE, revision, duyệt/chốt và thanh toán; giờ server phải bằng hoặc sau `workStartAt`. Chuyến đã ở `TRAVELING` không bị áp điều kiện này hồi tố.
+- Luồng tại vườn là `WAITING_DEPARTURE → TRAVELING → ARRIVED → SURVEYING → COMPLETED`. `POST /api/consultations/{id}/site-visit/arrive` lưu ảnh minh chứng do AE cung cấp và `arrivedAt`, nhưng chưa ghi `surveyStartedAt` hoặc mở báo cáo. `ARRIVED` được suy ra từ `arrivedAt` khi chưa có `surveyStartedAt`, nên không cần cột hoặc migration mới. `POST …/start-survey` nhận `{expectedRevision}`, ghi `surveyStartedAt` và chuyển sang `SURVEYING`; báo cáo dùng endpoint chung chỉ mở từ bước này. Báo cáo khảo sát gửi thành công lần đầu chuyển tiến độ sang `COMPLETED` trong cùng transaction với lưu báo cáo.
+
 The dated phase-checkpoint sections preserve implementation history. Their statements about work pending at that checkpoint must be read with the subsequent workflow sections and the current verification table in [Current functional evidence](docs/superpowers/plans/2026-11-04-srs-current-evidence.md). The current code includes installation reports and approval, rental activation and scope, service plans and replacement, maintenance scheduling, crop support and crop seasons.
 
 ### External consultation dossier — 2026-11-03
@@ -1217,9 +1238,14 @@ Migration `20261028065024_UpdatedOperationalRoles` adds Technician without conve
 Engineer/Technician job context and rental-based device scoping remain pending subsequent phases; the current generic farm API intentionally denies these roles. Device credentials and sample administrator provisioning are unchanged.
 
 ### Consultation intake and follow-up (Phase 2, partial)
+
+- `GET /api/consultations/{id}` trả `engineerTaskCompleted`, `canRequestReturn`, `canRequestCancellation` và `canApproveAssignmentRequest` theo vai trò và trạng thái hiện tại.
+- AE được phân công gửi `POST /api/consultations/{id}/return-requests` với `{ reason }` để xin trả hoặc `{ reason, cancelConsultation: true }` để yêu cầu kết thúc tư vấn khi khách hàng không còn nhu cầu. Lý do bắt buộc, tối đa 1.000 ký tự.
+- Admin xử lý cả hai loại qua `POST /api/consultations/{id}/return-requests/review` với `{ requestId, approve }`. Duyệt trả đưa hồ sơ về `NEW` và gỡ phân công. Xác nhận kết thúc chuyển hồ sơ sang `CANCELLED` và ghi `CANCEL_APPROVED` để phân biệt với hồ sơ đã hủy trước đây. Yêu cầu trùng hoặc thao tác không còn đủ điều kiện trả 409. Tuyến `POST /api/consultations/{id}/close` đã được gỡ.
+
 `POST /api/consultations` is anonymous and returns only `{ id, status }` in the data envelope. Required fields are `customerName`, `phone`, `email`, `farmLocation`, `farmArea` (hectares), `cropType`, `serviceNeed`, `content` and `preferredChannel` (`ONLINE` or `ON_SITE`). Submission persists NEW plus history and queues WEB/EMAIL notifications for administrators. The confirmed `channel` starts unset.
 
-Administrators use `GET /api/consultations?inbox=true` for unassigned summaries. Engineers see their own work. Summaries omit contact fields. Administrators read `GET /api/consultations/{id}/assignment-candidates` for active engineers ordered by open count, including capacity and any blocking reason. `POST /api/consultations/{id}/assign` takes `{engineerId}`, transitions NEW to IN_PROGRESS, and rechecks capacity and prior returns atomically. Detail GET allows administrators and the assigned engineer. Follow-up accepts required `notes`, `contactResult`, `nextAction` from the assigned engineer.
+Administrators use `GET /api/consultations?inbox=true` for unassigned summaries. Engineers see their own assigned work, including `customerName` in list responses. Summaries omit phone and email. Administrators read `GET /api/consultations/{id}/assignment-candidates` for active engineers ordered by open count, including capacity and any blocking reason. `POST /api/consultations/{id}/assign` takes `{engineerId}`, transitions NEW to IN_PROGRESS, and rechecks capacity and prior returns atomically. Detail GET allows administrators and the assigned engineer. Follow-up accepts required `notes`, `contactResult`, `nextAction` from the assigned engineer.
 
 Consultation detail responses include the current `engineerName`. History entries include `actorName` and, where applicable, `previousEngineerName`, `assignedEngineerName`, or `linkedOwnerName`. These fields are nullable when a name cannot be resolved. Existing IDs and history notes remain available to API consumers.
 
@@ -1380,9 +1406,9 @@ GET /api/crop-seasons/compare?ids=1&ids=2 returns the selected seasons in reques
 
 ### Public homepage content
 
-Homepage resources have separate public endpoints: `GET /api/public-devices`, `GET /api/public-components` and `GET /api/public-contacts`. Each returns all published entries for that resource. Device images are served from `GET /api/public-devices/{id}/image`; a missing, draft or withdrawn image returns 404.
+Homepage resources have separate public endpoints: `GET /api/public-devices`, `GET /api/public-components` and `GET /api/public-contacts`. `public-devices` is backed by the same `public_content` records used by admin and AE proposals; its public DTO includes SKU, model, measurement codes, technical specifications, rental eligibility and supply availability, and excludes unavailable devices. Device images are served from `GET /api/public-devices/{id}/image`; a missing, draft or withdrawn image returns 404.
 
-Administrators manage each category through its own API: `/api/admin/public-devices`, `/services`, `/components`, `/installations`, `/warranties`, `/maintenance` and `/returns` (each path is prefixed by `/api/admin/public-`). GET lists that category; POST creates a draft; PUT `/{id}` edits it; POST `/{id}/publish` or `/{id}/unpublish` changes visibility. Requests use the current `expectedRevision`. A category endpoint only accepts its own entries. Omitting the image retains it; set `removeImage` to remove it. A concurrent edit or repeated publication transition returns 409. Quick contacts remain managed through `/api/admin/public-contacts`.
+Administrators manage each category through its own API: `/api/admin/public-devices`, `/services`, `/components`, `/installations`, `/warranties`, `/maintenance` and `/returns` (each path is prefixed by `/api/admin/public-`). GET lists that category; POST creates a draft; PUT `/{id}` edits it; POST `/{id}/publish` or `/unpublish` changes visibility. Device writes also accept `sku`, `model`, `measurementsJson` (JSON array limited to `soil_moisture`, `air_temperature`, `air_humidity`), `technicalSpecifications`, `allowRental` and `available`. SKU is unique across DEVICE entries. A rentable device needs a positive whole-VND monthly price. Publishing a DEVICE requires SKU, model, description, image, measurements, availability and rental price. Requests use the current `expectedRevision`. A category endpoint only accepts its own entries. Omitting the image retains it; set `removeImage` to remove it. A concurrent edit or repeated publication transition returns 409. Quick contacts remain managed through `/api/admin/public-contacts`.
 
 An incident detail response includes nullable `serviceJobId`. After assignment, the Admin or the authorized Farm Owner can open that service job from the incident detail. The incident remains OPEN during repair and changes to RESOLVED when the Admin approves the owner-confirmed service report.
 
@@ -1425,7 +1451,7 @@ Nguồn: Report 3 SRS §5.11, §5.13–5.17 (BR-001/002, FR-003–005, AT-001, O
 
 Dùng `api.request` (trả về data đã bóc envelope). Preview trả 200; các mutation trong bảng trả 200 và cùng cấu trúc với GET V. Envelope HTTP thành công: `{"success":true,"data":{...},"message":null}`. 400: sai định dạng, km, URL, bill hoặc thiếu lý do; 401: chưa đăng nhập; 403: sai quyền/phân công; 404: không có lead; 409: xung đột phiên bản, biểu phí đã đổi hoặc sai bước; 422: số tiền không khớp hoặc chưa cấu hình được mức phí. Lỗi dùng envelope chung success=false/message/errors/traceId. Giữ nội dung form khi lỗi. Sau 409 đọc lại GET V; nếu biểu phí đổi, lấy preview mới rồi chủ động gửi lại. Không tự retry xác nhận tiền.
 
-**Biểu phí.** Tính theo quãng đường một chiều do kỹ sư nhập, tối đa hai chữ số thập phân. Mặc định đến 40 km miễn phí, trên 40 đến 100 km là 200.000 VND, trên 100 đến 150 km là 400.000 VND. Trên 150 km, phí là 400.000 VND + (distanceKm − 150) × 3.000 VND. GET V trả `tariff` để giao diện hiển thị đúng biểu phí đang dùng. Backend tính lại phí khi nộp báo cáo và từ chối phiên bản biểu phí đã cũ.
+**Biểu phí.** Dùng khoảng cách lái xe một chiều. Dưới 40 km miễn phí, 40–65 km là 100.000 VND, trên 65 đến 100 km là 200.000 VND, trên 100 km cộng 3.000 VND cho mỗi kilômét vượt mốc theo khoảng cách thực tế, làm tròn kết quả tiền đến đồng gần nhất. Khoảng cách nhập tay hỗ trợ ba chữ số thập phân. GET V trả `tariff`. Backend tính phí từ khoảng cách áp dụng và chỉ chấp nhận báo giá hợp lệ khi nộp.
 
 **Ví dụ phí tự động**
 
@@ -1437,6 +1463,8 @@ Dùng `api.request` (trả về data đã bóc envelope). Preview trả 200; cá
 Phiên bản tăng khi gửi đề xuất mới. Review, xác nhận thu và chốt lịch áp dụng vào đúng revision, lưu actor/thời gian server. Thu tiền/chốt lịch xong thì khóa thay thế, yêu cầu Admin đối soát bên ngoài; không có endpoint tự hoàn tiền, sinh khoản thu mới hay mở khóa. Đề xuất mới không kế thừa duyệt hoặc thanh toán. Khi đổi kênh qua revision, kênh mới chỉ có hiệu lực sau duyệt. ON_SITE (kể cả điều chỉnh sang tại vườn đang chờ duyệt) không được ghi kết quả trước chốt lịch. ONLINE miễn phí, lead cũ chưa chọn kênh tiếp tục sử dụng API khảo sát hiện có.
 
 ### MF-01: PayOS
+
+Định tuyến và chính sách chuẩn bị dùng cấu hình `SiteVisitLeadTime:Enabled` (mặc định bật) và `SiteVisitRouting`. Admin tạo hoặc cập nhật trụ sở qua POST `/api/site-visit-offices` hoặc PUT `/api/site-visit-offices/{officeId}`. Backend tự xác định tọa độ từ link và trả HTTP 400 nếu không xác định được điểm ghim. AE lấy báo giá tuyến từ `fee-preview`. Khi gửi proposal, AE gửi dữ liệu tuyến, `pricingVersion`, `confirmedLeadDays` và `leadTimeReason` nếu khác đề xuất. Backend xác thực lại báo giá, phân loại lịch theo ngày Việt Nam và lưu các mốc thời gian theo UTC.
 
 Backend dùng payOS SDK 2.1.1. Cấu hình bí mật nằm ở `PayOS:ClientId`, `PayOS:ApiKey`, `PayOS:ChecksumKey` trong secret store hoặc environment; không đưa secret vào frontend hoặc log. Admin duyệt đề xuất có phí rồi chủ động tạo link. Số tiền luôn lấy từ đề xuất đã duyệt. Một link đang hoạt động được tái sử dụng; kết quả không rõ sẽ khóa tạo link mới và yêu cầu đối soát. Checkout không tự xác nhận thanh toán.
 
@@ -1450,6 +1478,26 @@ Backend dùng payOS SDK 2.1.1. Cấu hình bí mật nằm ở `PayOS:ClientId`,
 | POST `/api/payments/payos/{orderCode}/reconcile` | Admin | Hỏi payOS trạng thái hiện tại và áp dụng quy tắc xác nhận |
 | GET `/api/payments/payos/public/{token}` | Công khai | Chỉ trả `{status}` theo token opaque 64 ký tự hex; không nhận orderCode và không lộ số tiền/hồ sơ |
 
+Checkout trả HTTP 409 trong `message` theo điều kiện chặn đầu tiên trước khi gọi PayOS: chưa có báo giá, sai phiên bản, sai hình thức tư vấn, báo giá chưa duyệt, không có phí, đã thanh toán, đã chốt lịch, giờ hẹn đã đến hoặc đã qua, hoặc còn đơn PayOS cần đối soát.
+
+Admin có thể POST `V/review` với `{expectedRevision, decision:"REQUEST_RESCHEDULE"}` cho báo giá tại vườn đã duyệt, có phí, đã qua giờ hẹn, chưa thanh toán, chưa chốt lịch và không còn đơn PayOS cần đối soát. Trạng thái chuyển sang `RESCHEDULE_REQUESTED` và kỹ sư phụ trách nhận thông báo. Kỹ sư POST `V/proposals` với `{expectedRevision, proposedAt}` để tạo phiên bản chờ duyệt, giữ địa điểm, lộ trình và phí của báo giá trước.
+
 GET V trả `payOsEnabled` và `payOs: {orderCode,paymentLinkId,status,expiresAt,checkoutUrl,qrCode} | null` cho Admin và kỹ sư phụ trách. Receipt ghi FK giao dịch payOS; dữ liệu receipt thủ công cũ vẫn được bảo toàn. Webhook chỉ xác nhận khi chữ ký SDK hợp lệ, order code/số tiền/payment link khớp, trạng thái thành công và revision vẫn phù hợp. Webhook trùng lặp được ACK idempotent. Kết quả muộn, hết hạn, revision cũ hoặc mâu thuẫn vào `RECONCILIATION_REQUIRED`; không tạo receipt tự động. Return URL chỉ phục vụ điều hướng, không phải bằng chứng thanh toán.
 
 Trạng thái PENDING/CREATING/RECONCILIATION_REQUIRED chưa rõ sẽ chặn link khác, bill thủ công và chốt lịch. Link lỗi khi chưa rõ kết quả không được tạo lại trước khi đối soát. Receipt tối đa một bản cho đề xuất; Webhook/reconcile và thao tác lịch/bill dùng chung khóa hồ sơ. Webhook không yêu cầu JWT nhưng bắt buộc HTTPS ngoài môi trường local và chữ ký hợp lệ.
+
+### Thời gian khảo sát tại vườn
+
+Mỗi revision định tuyến mới trả `workStartAt`, `paymentDeadlineAt`, `paymentScheduleType` (`SAME_DAY` hoặc `STANDARD`), `paymentBufferMinutes` và `paymentLinkValidityMinutes`. Timestamp dùng UTC. Báo cáo miễn phí có `paymentDeadlineAt: null`. `paymentDeadlineDate` là ngày khảo sát theo giờ Việt Nam trừ số ngày chuẩn bị và `paymentDeadlineAt` là giới hạn giờ thanh toán khi có phí. `payOs.createdAt`, `payOs.amountVnd` và `payOs.expiresAt` mô tả từng giao dịch. Các bản cũ vẫn đọc `paymentDeadlineDate` nếu có. GET SiteVisit trả `preparationBands` với `upperSecondsExclusive` và `days` từ chính sách Backend. API kiểm tra lại mốc công tác khi duyệt và chốt lịch.
+
+
+**Chính sách AE-HOURS-v1.** Gửi hoặc hẹn lại qua POST site-visit/proposals với preparationHours (số dương, có thể là số thập phân). Snapshot trả preparationDurationSeconds cùng thời gian OSRM gốc và paymentDeadlineAt. PreparationReason và các trường ngày cũ chỉ dành cho revision lịch sử.
+# B06.2 — Chính sách đặt cọc thuê thiết bị
+
+Admin dùng `GET /api/admin/rental-deposit-policies` để xem lịch sử, `GET .../current` để xem phiên bản hiện hành và `PUT .../current` với `{ expectedVersion, rateBps, changeReason }` để cập nhật. `rateBps` hợp lệ từ 1 đến 10000 (0,01%–100%); cập nhật sai phiên bản trả 409. CropFlex không có tỷ lệ thu riêng: toàn bộ phí đăng ký được cộng vào thanh toán lần đầu.
+
+Khi Admin khởi tạo giữ kho qua `POST /api/consultations/{id}/proposals/{proposalId}/stock-hold`, hệ thống lấy các tổng giá từ snapshot Zone của DeviceProposal đã duyệt và ghi một `rental_deposit` gắn với hold. API khởi tạo hiện hữu vẫn trả 204; gọi lại không tạo hoặc tính lại snapshot cọc.
+
+## B06.3 — PayOS đặt cọc thuê thiết bị
+
+Sau khi duyệt báo cáo thuê, hệ thống tự tạo link PayOS ngoài transaction duyệt. `GET /api/consultations/{id}/proposals/{proposalId}/deposit-payment` đọc link và `POST` cùng tuyến thử lại; thử lại đối soát orderCode trước. API khởi tạo hold cũ cũng thử tạo link, trả 204 và giữ kho nếu PayOS gặp lỗi. Webhook/đối soát cập nhật giao dịch đặt cọc, xác nhận hold và phương án trong cùng transaction. Trang return chỉ đọc trạng thái công khai bằng token; redirect không xác nhận thanh toán.
