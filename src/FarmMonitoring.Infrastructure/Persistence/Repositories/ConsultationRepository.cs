@@ -31,9 +31,77 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
             : x.EngineerId == engineerId);
         if (query.PendingAcceptance) rows = rows.Where(x => x.Status == ConsultationStatus.PENDING_ACCEPTANCE);
         if (!string.IsNullOrWhiteSpace(query.Search)) rows = rows.Where(x => x.ServiceNeed.Contains(query.Search.Trim()));
-        var total = await rows.CountAsync(ct);
-        var items = await rows.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
-            .Select(x => new ConsultationSummary(x.Id, x.ServiceNeed, x.Status.ToString(), x.CreatedAt)).ToArrayAsync(ct);
+        var reports = db.Set<OnlineConsultationReport>().AsNoTracking();
+        if (query.PendingOnlineReview)
+            rows = rows.Where(x => administrator && reports.Any(r => r.ConsultationId == x.Id && r.Status == OnlineReportStatus.Pending));
+        var skip = (query.Page - 1) * query.PageSize;
+        if (!administrator)
+        {
+            var assigned = await rows.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Skip(skip).Take(query.PageSize)
+                .Select(x => new ConsultationSummary(x.Id, x.ServiceNeed, x.Status.ToString(), x.CreatedAt,
+                    x.CustomerName, null, null, null, null, null, null, null, db.Set<RentalAdjustment>()
+                        .Where(a => a.ConsultationId == x.Id && a.Status != RentalAdjustmentStatus.COMPLETED)
+                        .Select(a => a.Status.ToString()).FirstOrDefault())).ToArrayAsync(ct);
+            return new(assigned, await rows.CountAsync(ct), query.Page, query.PageSize);
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var transactions = db.Set<PayOsTransaction>();
+        var payments = from lead in rows
+                       let visit = db.Set<SiteVisitProposal>().Where(x => x.ConsultationId == lead.Id)
+                           .OrderByDescending(x => x.Revision).FirstOrDefault()
+                       let visitOrder = transactions.Where(x => x.ProposalId == visit!.Id && x.PaymentType == "SITE_VISIT")
+                           .OrderByDescending(x => x.Id).FirstOrDefault()
+                       let plan = db.DeviceProposals.Where(x => x.ConsultationId == lead.Id && x.SourceReportId != null)
+                           .OrderByDescending(x => x.Revision).FirstOrDefault()
+                       let hold = db.Set<RentalStockHold>().Where(x => x.DeviceProposalId == plan!.Id)
+                           .OrderBy(x => x.Status == RentalStockHoldStatus.Released).ThenByDescending(x => x.Id).FirstOrDefault()
+                       let depositOrder = transactions.Where(x => x.RentalStockHoldId == hold!.Id &&
+                           x.RentalProposalId == plan!.Id && x.PaymentType == "RENTAL_DEPOSIT")
+                           .OrderByDescending(x => x.Id).FirstOrDefault()
+                       select new
+                       {
+                           Lead = lead,
+                           Adjustment = db.Set<RentalAdjustment>().Where(x => x.ConsultationId == lead.Id && x.Status != RentalAdjustmentStatus.COMPLETED)
+                               .Select(x => x.Status.ToString()).FirstOrDefault(),
+                           Visit = lead.Channel == "ONLINE" || visit == null || visit.Channel != "ON_SITE" ? null
+                               : visit.AmountVnd == 0 ? "FREE" : visit.Payment != null ? "SUCCEEDED"
+                               : visitOrder == null ? "UNPAID"
+                               : visitOrder.Status == "PENDING" && visitOrder.ExpiresAt <= now ? "RECONCILIATION_REQUIRED"
+                               : visitOrder.Status,
+                           Rental = plan == null ? null : plan.Status == ProposalStatus.SUPERSEDED ? "SUPERSEDED" : plan.Status == ProposalStatus.CANCELLED ? "CANCELLED"
+                               : plan.Status == ProposalStatus.DEPOSIT_CONFIRMED || plan.DepositConfirmedAt != null ? "SUCCEEDED"
+                               : plan.Status == ProposalStatus.WAITING_CUSTOMER_RESPONSE ? "EXPIRED"
+                               : depositOrder == null ? "UNPAID"
+                               : depositOrder.Status == "PENDING" && depositOrder.ExpiresAt <= now ? "RECONCILIATION_REQUIRED"
+                               : depositOrder.Status
+                       };
+        payments = query.Payment switch
+        {
+            "NONE" => payments.Where(x => x.Visit == null && x.Rental == null),
+            "VISIT_WAITING" => payments.Where(x => x.Visit == "UNPAID" || x.Visit == "PENDING" || x.Visit == "CREATING" || x.Visit == "FAILED"),
+            "VISIT_PAID" => payments.Where(x => x.Visit == "SUCCEEDED"),
+            "DEPOSIT_WAITING" => payments.Where(x => x.Rental == "UNPAID" || x.Rental == "PENDING" || x.Rental == "CREATING" || x.Rental == "FAILED"),
+            "DEPOSIT_PAID" => payments.Where(x => x.Rental == "SUCCEEDED"),
+            "DEPOSIT_EXPIRED" => payments.Where(x => x.Rental == "EXPIRED"),
+            "RECONCILIATION_REQUIRED" => payments.Where(x => x.Visit == "RECONCILIATION_REQUIRED" || x.Rental == "RECONCILIATION_REQUIRED"),
+            _ => payments
+        };
+        var total = await payments.CountAsync(ct);
+        var items = await payments.OrderBy(x => x.Lead.CreatedAt).ThenBy(x => x.Lead.Id).Skip(skip).Take(query.PageSize)
+            .Select(x => new ConsultationSummary(x.Lead.Id, x.Lead.ServiceNeed, x.Lead.Status.ToString(), x.Lead.CreatedAt,
+                x.Lead.CustomerName, x.Lead.FarmLocation, x.Lead.Engineer == null ? null : x.Lead.Engineer.FullName, x.Lead.Channel,
+                reports.Where(r => r.ConsultationId == x.Lead.Id).OrderByDescending(r => r.Revision)
+                    .Select(r => r.Status.ToString()).FirstOrDefault(),
+                reports.Where(r => r.ConsultationId == x.Lead.Id).OrderByDescending(r => r.Revision)
+                    .Select(r => r.SubmittedAt).FirstOrDefault(), x.Visit, x.Rental, x.Adjustment,
+                reports.Where(r => r.ConsultationId == x.Lead.Id).OrderByDescending(r => r.Revision)
+                    .Select(r => r.SubmittedAt == null ? null : db.Users
+                        .Where(user => user.Id == (x.Lead.History
+                            .Where(h => h.Action == ConsultationAction.SURVEY_REPORT_SUBMITTED &&
+                                h.CreatedAt == r.SubmittedAt && h.UserId != null)
+                            .OrderByDescending(h => h.Id).Select(h => h.UserId).FirstOrDefault() ?? r.EngineerId))
+                        .Select(user => user.FullName).FirstOrDefault()).FirstOrDefault())).ToArrayAsync(ct);
         return new(items, total, query.Page, query.PageSize);
     }
 

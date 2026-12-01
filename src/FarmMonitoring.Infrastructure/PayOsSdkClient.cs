@@ -71,11 +71,17 @@ public sealed class PayOsSdkClient(IConfiguration configuration, ILogger<PayOsSd
             webhook.Amount, webhook.PaymentLinkId ?? "", webhook.Reference ?? "", webhook.TransactionDateTime ?? "");
     }
 
+    public async Task CancelPaymentLinkAsync(long orderCode, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        await Client().PaymentRequests.CancelAsync(orderCode, "Rental deposit expired");
+    }
+
     public async Task<PayOsProviderStatus> GetPaymentStatusAsync(long orderCode, CancellationToken ct)
     {
         var result = await Client().PaymentRequests.GetAsync(orderCode);
         var transaction = result.Transactions?.LastOrDefault();
         return new(result.Status.ToString(), result.AmountPaid, result.Id, transaction?.Reference ?? "",
-            transaction?.TransactionDateTime ?? "");
+            transaction?.TransactionDateTime ?? "", result.OrderCode, result.Amount, $"https://pay.payos.vn/web/{result.Id}");
     }
 }

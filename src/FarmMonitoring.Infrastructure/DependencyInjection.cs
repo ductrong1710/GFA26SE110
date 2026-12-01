@@ -53,6 +53,7 @@ public static class DependencyInjection
         services.AddScoped<SiteVisitPricing>();
         services.AddScoped<ITravelFeePolicies, TravelFeePolicyRepository>();
         services.AddScoped<ITechnicalFeePolicies, TechnicalFeePolicyRepository>();
+        services.AddScoped<IRentalDepositPolicies, RentalDepositPolicyRepository>();
         services.AddScoped<CropFlexPolicyRepository>();
         services.AddScoped<ICropFlexPolicies>(provider => provider.GetRequiredService<CropFlexPolicyRepository>());
         services.AddScoped<IConsultationRepository>(provider => provider.GetRequiredService<ConsultationRepository>());
@@ -114,6 +115,7 @@ public static class DependencyInjection
         services.AddOptions<SmtpOptions>().Bind(configuration.GetSection("Email"))
             .Validate(x => x.IsValid(), "Enabled email requires SMTP host, port, sender address and paired credentials.").ValidateOnStart();
         services.AddScoped<IEmailSender, SmtpEmailSender>();
+        services.AddScoped<IRentalPaymentEmailService, RentalPaymentEmailService>();
         services.AddScoped<IEmailDeliveryRepository, EmailDeliveryRepository>();
         services.AddScoped<EmailDeliveryService>();
         services.AddHostedService<EmailDeliveryWorker>();

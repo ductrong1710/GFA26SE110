@@ -1,4 +1,7 @@
 using System.Text;
+using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Interfaces;
+using FluentValidation;
 using FarmMonitoring.Api.Authorization;
 using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Application.Features.Consultations;
@@ -11,6 +14,15 @@ namespace FarmMonitoring.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class PayOsController(PayOsService service, ILogger<PayOsController> logger) : ControllerBase
 {
+    [HttpGet("/api/payments/payos")]
+    [Authorize(Policy = AccessPolicies.ManageUsers)]
+    public async Task<ApiPageResponse<PaymentListItem>> List([FromQuery] PaymentListQuery query,
+        [FromServices] IValidator<PageQuery> validator, [FromServices] IPayOsRepository repository, CancellationToken ct)
+    {
+        await validator.ValidateAndThrowAsync(query, ct);
+        return ApiPageResponse<PaymentListItem>.From(await repository.ListPaymentsAsync(query, ct));
+    }
+
     [HttpPost("/api/consultations/{id:int}/site-visit/payments/payos/checkout")]
     [Authorize(Policy = AccessPolicies.ManageUsers)]
     public async Task<ActionResult<ApiResponse<PayOsCheckout>>> Checkout(int id, SiteVisitScheduleRequest request, CancellationToken ct) =>
