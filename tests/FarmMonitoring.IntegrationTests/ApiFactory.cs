@@ -37,6 +37,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             ["Logging:LogLevel:Default"] = "Warning",
             ["Monitoring:Enabled"] = "false",
             // Fictional MF-01 thresholds for integration tests only.
+            ["SiteVisitLeadTime:Enabled"] = "false",
             ["SiteVisitPricing:Version"] = "TEST-1",
             ["SiteVisitPricing:T1Km"] = "20",
             ["SiteVisitPricing:T2Km"] = "80",

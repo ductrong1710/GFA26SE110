@@ -1,31 +1,68 @@
 param(
-    [Parameter(Mandatory = $true)][string]$PostgresBin,
+    [string]$PostgresBin,
     [string]$Dotnet = 'dotnet',
     [string]$Configuration = 'Debug',
     [switch]$NoRestore,
     [string]$Filter,
     [ValidatePattern('^[a-zA-Z0-9_.-]+\.log$')][string]$LogName = 'test-latest.log',
     [switch]$BrowserTests,
+    [switch]$PaidBrowserTests,
     [switch]$VerifyBackup,
     [ValidatePattern('^[a-z0-9-]+\.spec\.js$')][string]$BrowserSpec
 )
 
 $ErrorActionPreference = 'Stop'
 if ($VerifyBackup -and -not $BrowserTests) { throw 'VerifyBackup requires BrowserTests to populate the disposable database.' }
+if ($BrowserTests -and $PaidBrowserTests) { throw 'Select one browser runner.' }
+if (-not $PostgresBin) { $PostgresBin = $env:POSTGRES_BIN }
+if (-not $PostgresBin) {
+    $initdbCommand = Get-Command initdb.exe -ErrorAction SilentlyContinue
+    if ($initdbCommand) { $PostgresBin = Split-Path -Parent $initdbCommand.Source }
+}
+if (-not $PostgresBin) {
+    $postgresRoots = @()
+    if ($env:ProgramFiles) { $postgresRoots += Join-Path $env:ProgramFiles 'PostgreSQL' }
+    if (${env:ProgramFiles(x86)}) { $postgresRoots += Join-Path ${env:ProgramFiles(x86)} 'PostgreSQL' }
+    foreach ($root in $postgresRoots) {
+        if (Test-Path -LiteralPath $root) {
+            $PostgresBin = Get-ChildItem -LiteralPath $root -Directory |
+                Sort-Object Name -Descending |
+                ForEach-Object { Join-Path $_.FullName 'bin' } |
+                Where-Object { Test-Path -LiteralPath (Join-Path $_ 'initdb.exe') } |
+                Select-Object -First 1
+            if ($PostgresBin) { break }
+        }
+    }
+}
+if (-not $PostgresBin) {
+    throw 'Could not locate PostgreSQL binaries. Install PostgreSQL or set POSTGRES_BIN to the folder containing initdb.exe and pg_ctl.exe.'
+}
+foreach ($binary in @('initdb.exe', 'pg_ctl.exe')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $PostgresBin $binary))) {
+        throw "PostgresBin '$PostgresBin' must contain $binary."
+    }
+}
 $backendRoot = Split-Path -Parent $PSScriptRoot
 $runPath = Join-Path $backendRoot ('.local/postgres-' + [Guid]::NewGuid().ToString('N'))
 $dataPath = Join-Path $runPath 'data'
 $passwordPath = Join-Path $runPath 'password.txt'
 $previousConnection = $env:TEST_POSTGRES_CONNECTION
+$previousTestPsql = $env:TEST_POSTGRES_PSQL
 $started = $false
 New-Item -ItemType Directory -Path $runPath -Force | Out-Null
 # Restrict the ephemeral cluster and password file to the current Windows account.
-if ($IsWindows) {
+if ($env:OS -eq 'Windows_NT') {
     $account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
     & icacls.exe $runPath /inheritance:r /grant:r "${account}:(OI)(CI)F" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not restrict temporary PostgreSQL directory permissions.' }
 }
-$testPassword = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$passwordBytes = New-Object byte[] 32
+$randomGenerator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $randomGenerator.GetBytes($passwordBytes)
+    $testPassword = [Convert]::ToBase64String($passwordBytes)
+}
+finally { $randomGenerator.Dispose() }
 Set-Content -LiteralPath $passwordPath -Value $testPassword -NoNewline
 
 Push-Location $backendRoot
@@ -40,25 +77,64 @@ try {
     # Wait for pg_ctl only, not its long-lived postgres child. Separate file handles
     # avoid a redirected PowerShell pipeline waiting forever for child output streams.
     $serverLog = Join-Path $runPath 'server.log'
+    $postgresOptions = "-h 127.0.0.1 -p $port"
+    if ($PaidBrowserTests) { $postgresOptions += ' -c shared_buffers=32MB -c max_connections=30' }
     $startArguments = @('-D', ('"' + $dataPath + '"'), '-l', ('"' + $serverLog + '"'),
-        '-o', ('"-h 127.0.0.1 -p ' + $port + '"'), '-w', '-t', '30', 'start')
+        '-o', ('"' + $postgresOptions + '"'), '-w', '-t', '30', 'start')
     $startProcess = Start-Process -FilePath (Join-Path $PostgresBin 'pg_ctl.exe') -ArgumentList $startArguments -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $runPath 'start.out') -RedirectStandardError (Join-Path $runPath 'start.err')
-    if (-not $startProcess.WaitForExit(45000) -or $startProcess.ExitCode -ne 0) {
+    if (-not $startProcess.WaitForExit(45000)) {
         throw "PostgreSQL start failed. See $serverLog"
     }
+    $serverStatus = & (Join-Path $PostgresBin 'pg_ctl.exe') -D $dataPath status 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "PostgreSQL start failed: $serverStatus. See $serverLog" }
     $started = $true
     $env:TEST_POSTGRES_CONNECTION = "Host=127.0.0.1;Port=$port;Database=postgres;Username=auth_test;Password=$testPassword;Include Error Detail=false"
+    $env:TEST_POSTGRES_PSQL = Join-Path $PostgresBin 'psql.exe'
     if (-not $NoRestore) {
         & $Dotnet restore
         if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed.' }
     }
     & $Dotnet build --no-restore --configuration $Configuration
     if ($LASTEXITCODE -ne 0) { throw 'dotnet build failed.' }
+    if ($PaidBrowserTests) {
+        $frontend = (Resolve-Path '../../FE').Path
+        $paidEnvironment = @{
+            E2E_API_URL = 'http://127.0.0.1:5191'
+            VITE_API_PROXY_TARGET = 'http://127.0.0.1:5191'
+            CONSULTATION_TEST_PSQL = $env:TEST_POSTGRES_PSQL
+            ASPNETCORE_TEST_CONTENTROOT_FARMMONITORING_API = Join-Path $backendRoot 'src/FarmMonitoring.Api'
+            Email__Enabled = 'false'
+            Email__WorkerEnabled = 'false'
+        }
+        $previousPaidEnvironment = @{}
+        foreach ($key in $paidEnvironment.Keys) {
+            $previousPaidEnvironment[$key] = [Environment]::GetEnvironmentVariable($key)
+            [Environment]::SetEnvironmentVariable($key, $paidEnvironment[$key])
+        }
+        $paidArgs = @('run', '--project', 'tests/FarmMonitoring.PaidBrowser', '--configuration', $Configuration, '-p:NuGetAudit=false')
+        if ($NoRestore) { $paidArgs += '--no-restore' }
+        try {
+            Push-Location $frontend
+            try {
+                npm run build
+                if ($LASTEXITCODE -ne 0) { throw 'Browser fixture FE build failed.' }
+            } finally { Pop-Location }
+            & $Dotnet @paidArgs -- "$frontend" (Join-Path $frontend playwright.config.js)
+            if ($LASTEXITCODE -ne 0) { throw 'Isolated PayOS-mock browser tests failed.' }
+        } finally {
+            foreach ($key in $previousPaidEnvironment.Keys) {
+                [Environment]::SetEnvironmentVariable($key, $previousPaidEnvironment[$key])
+            }
+        }
+        return
+    }
     if ($BrowserTests) {
         $browserArgs = @{ Configuration = $Configuration }
         if ($BrowserSpec) { $browserArgs.Spec = $BrowserSpec }
-        & (Join-Path $backendRoot '../frontend/scripts/Test-Browser.ps1') @browserArgs
+        $browserScript = Join-Path $backendRoot '../../FE/scripts/Test-Browser.ps1'
+        if (!(Test-Path $browserScript)) { $browserScript = Join-Path $backendRoot '../frontend/scripts/Test-Browser.ps1' }
+        & $browserScript @browserArgs
         if ($VerifyBackup) {
             $previousPgPassword = $env:PGPASSWORD
             try {
@@ -100,6 +176,7 @@ finally {
         & (Join-Path $PostgresBin 'pg_ctl.exe') -D $dataPath -m fast -w -t 30 stop
     }
     $env:TEST_POSTGRES_CONNECTION = $previousConnection
+    $env:TEST_POSTGRES_PSQL = $previousTestPsql
     # Verify the only file being removed belongs to this generated test workspace.
     $resolvedPassword = [System.IO.Path]::GetFullPath($passwordPath)
     $allowedRun = [System.IO.Path]::GetFullPath($runPath) + [System.IO.Path]::DirectorySeparatorChar

@@ -122,7 +122,19 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         var survey=await Data(await engineer.PostAsJsonAsync($"/api/consultations/{lead}/surveys",new{expectedRevision=0,farmName="Farm",farmLocation="Address",monitoringNeeds="UAV",zones=new[]{new{name="North",crop="Mango"}}}));
         Assert.Equal("",survey.GetProperty("zones")[0].GetProperty("installationLocation").GetString());Assert.Equal(JsonValueKind.Null,survey.GetProperty("zones")[0].GetProperty("cropAgeDays").ValueKind);
         var ownerId=(await Data(await owner.GetAsync("/api/auth/me"))).GetProperty("id").GetInt32();await Data(await admin.PutAsJsonAsync($"/api/consultations/{lead}/customer-farm",new{ownerId,farmId=farm.Id}));
-        var product=(await Data(await admin.PostAsJsonAsync("/api/admin/public-devices",new{title="Rental UAV",body="UAV rental",estimatedMonthlyRentVnd=1000000,expectedRevision=0}))).GetProperty("id").GetInt32();await Data(await admin.PostAsJsonAsync($"/api/admin/public-devices/{product}/publish",new{expectedRevision=1}));
+        var sku = Guid.NewGuid().ToString("N").ToUpperInvariant();
+        await Data(await admin.PostAsJsonAsync("/api/admin/inventory/imports", new { entries = new[] {
+            new { sku, deviceCode = sku, title = "Rental UAV", measurements = new[] { "Ảnh vùng trồng" },
+                technicalSpecifications = "Thông số UAV kiểm thử", image = new { contentType = "image/png",
+                dataBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=" } }
+        } }));
+        var inventory = await Data(await admin.GetAsync("/api/admin/inventory/products"));
+        var typeId = inventory.EnumerateArray().Single(x => x.GetProperty("sku").GetString() == sku).GetProperty("id").GetInt32();
+        var product = (await Data(await admin.PostAsJsonAsync("/api/admin/public-devices", new {
+            inventoryDeviceTypeId = typeId, title = "Rental UAV", body = "UAV rental",
+            estimatedMonthlyRentVnd = 1000000, expectedRevision = 0, allowRental = true
+        }))).GetProperty("id").GetInt32();
+        await Data(await admin.PostAsJsonAsync($"/api/admin/public-devices/{product}/publish", new { expectedRevision = 1, confirmSpecifications = true }));
         var proposal=await Data(await engineer.PostAsJsonAsync($"/api/consultations/{lead}/proposals",new{expectedRevision=0,surveyId=survey.GetProperty("id").GetInt32(),rentalMonths=3,requestedInstallationAt=DateTimeOffset.UtcNow.AddDays(2),lines=new[]{new{surveyZoneId=survey.GetProperty("zones")[0].GetProperty("id").GetInt32(),deviceType="UAV",quantity=1,publicContentId=product}}}));
         var proposalId=proposal.GetProperty("id").GetInt32();var basePath=$"/api/consultations/{lead}/proposals/{proposalId}";
         await Data(await engineer.PostAsJsonAsync(basePath + "/confirm-plan", new { note = "Rental agreed externally" }));
