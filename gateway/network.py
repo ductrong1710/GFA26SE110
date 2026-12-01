@@ -1,8 +1,10 @@
 """Verify actual Linux routing before addressing a device or sending credentials."""
 from ipaddress import IPv4Address, IPv4Network
 import json
+import re
 import socket
 import subprocess
+import time
 from urllib.parse import urlsplit
 
 from .http import HttpClient, HttpError, UnsentError
@@ -17,13 +19,63 @@ def clock_is_synced():
         return False
 
 
-def check_route(destination, interface, source, run=subprocess.run):
+def check_route(destination, interface, source, run=subprocess.run, *, timeout=3):
     result = run(["ip","-j","-4","route","get",str(IPv4Address(destination)),"from",str(IPv4Address(source))],
-                 capture_output=True,text=True,timeout=3,check=True)
+                 capture_output=True,text=True,timeout=timeout,check=True)
     routes = json.loads(result.stdout)
     if (len(routes) != 1 or routes[0].get("dev") != interface or
             (routes[0].get("prefsrc") or routes[0].get("from") or routes[0].get("src")) != source):
         raise OSError("kernel route does not match configured interface/source")
+
+
+def read_sensor_rssi(interface, node_ip, *, run=subprocess.run, timeout=0.5):
+    """Read only this AP client's station RSSI; absent Linux/driver support is unknown."""
+    deadline = time.monotonic() + timeout
+    try:
+        address = str(IPv4Address(node_ip))
+        result = run(['ip', '-j', 'neigh', 'show', 'to', address, 'dev', interface],
+                     capture_output=True, text=True, timeout=timeout, check=True)
+        neighbors = json.loads(result.stdout)
+        macs = {row['lladdr'].lower() for row in neighbors
+                if row.get('dst') == address and isinstance(row.get('lladdr'), str)
+                and re.fullmatch(r'(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}', row['lladdr'])}
+        remaining = deadline - time.monotonic()
+        if len(macs) != 1 or remaining <= 0:
+            return None
+        result = run(['iw', 'dev', interface, 'station', 'dump'],
+                     capture_output=True, text=True, timeout=remaining, check=True)
+        target = macs.pop()
+        station = None
+        for line in result.stdout.splitlines():
+            match = re.match(r'^Station\s+(\S+)', line)
+            if match:
+                station = match.group(1).lower()
+            signal = re.match(r'^\s*signal:\s*(-?\d+)\b', line)
+            if station == target and signal:
+                value = int(signal.group(1))
+                return value if -120 <= value <= -1 else None
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return None
+
+
+def ap_capability(interface, *, run=subprocess.run):
+    """Read the configured adapter's own PHY; another radio's AP support is irrelevant."""
+    result = {'interface': interface, 'status': 'AP_DIAGNOSTIC_UNAVAILABLE'}
+    try:
+        info = run(['iw', 'dev', interface, 'info'], capture_output=True, text=True, timeout=3, check=True)
+        match = re.search(r'^\s*wiphy\s+(\d+)\s*$', info.stdout, re.MULTILINE)
+        if not match:
+            raise ValueError('missing wireless phy')
+        result['phy'] = 'phy' + match.group(1)
+        info = run(['iw', 'phy', result['phy'], 'info'], capture_output=True, text=True, timeout=3, check=True)
+        supported = bool(re.search(r'^\s*\* AP\s*$', info.stdout, re.MULTILINE))
+        result.update(status='OK' if supported else 'AP_UNSUPPORTED',
+                      hint='AP capability is not proof of a working AP; verify NetworkManager and client association.'
+                           if supported else 'This adapter/driver does not advertise AP mode; use a verified AP-capable adapter.')
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError):
+        result['hint'] = 'Check iw installation, configured interface and RTL8188EUS driver/firmware support.'
+    return result
 
 
 def diagnose(cfg, backend, *, run=subprocess.run, resolve=socket.getaddrinfo):
@@ -32,6 +84,9 @@ def diagnose(cfg, backend, *, run=subprocess.run, resolve=socket.getaddrinfo):
     for role in ('sensor', 'tello', 'wan'):
         interface, source = getattr(cfg, role+'_interface'), getattr(cfg, role+'_ip')
         entry = report[role] = {'interface': interface, 'source': source, 'status': 'OK'}
+        if role == 'wan' and interface is None and source is None:
+            entry.update(status='OFFLINE', hint='No WAN configured; durable collection continues, backend launch is blocked.')
+            continue
         try:
             result = run(['ip', '-j', '-4', 'address', 'show', 'dev', interface],
                          capture_output=True, text=True, timeout=3, check=True)
@@ -73,6 +128,13 @@ def diagnose(cfg, backend, *, run=subprocess.run, resolve=socket.getaddrinfo):
             report['backend']['status'] = 'INVALID_RESPONSE'
     report['launchConnectivity'] = ('AVAILABLE' if all(report[r]['status'] == 'OK'
                                       for r in ('sensor', 'tello', 'wan', 'backend')) else 'BLOCKED')
+    profile = getattr(cfg, 'network_profile', None)
+    if profile in ('two_interface_offline', 'full_online'):
+        report['sensorAp'] = ap_capability(cfg.sensor_interface, run=run)
+        if report['sensorAp']['status'] != 'OK':
+            report['launchConnectivity'] = 'BLOCKED'
+    elif profile == 'shared_infrastructure':
+        report['sensorAp'] = {'status': 'NOT_REQUIRED', 'hint': 'External infrastructure supplies Wi-Fi; verify ESP8266 gateway address.'}
     report['note'] = ('Routes are not flight permission or proof of sensor/Tello reachability. '
                       'Scheduled launch requires live backend ready/consume and owner approval. '
                       'Ground sensor collection can continue without WAN when its AP is available.')
@@ -85,16 +147,33 @@ class RoutedHttp(HttpClient):
         self.interface = interface
 
     def request(self,method,url,headers=None,body=None):
+        if self.interface is None or self.source_address is None:
+            raise UnsentError('backend offline: no WAN interface configured')
         host = urlsplit(url).hostname
+        deadline = time.monotonic() + self.timeout
         try:
-            destinations = {row[4][0] for row in socket.getaddrinfo(host,None,socket.AF_INET,socket.SOCK_STREAM)}
+            try:
+                destinations = {str(IPv4Address(host))}
+            except ValueError:
+                destinations = {row[4][0] for row in socket.getaddrinfo(host,None,socket.AF_INET,socket.SOCK_STREAM)}
         except OSError as exc:
             raise UnsentError('endpoint resolution unavailable') from exc
         if not destinations:
             raise UnsentError("no IPv4 route to endpoint")
         for dest in destinations:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise UnsentError('route verification deadline expired')
             try:
-                check_route(dest,self.interface,self.source_address)
+                check_route(dest,self.interface,self.source_address,timeout=min(3, remaining))
             except (OSError,subprocess.SubprocessError) as exc:
                 raise UnsentError("configured network route unavailable") from exc
-        return super().request(method,url,headers,body)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise UnsentError('route verification deadline expired')
+        previous_timeout = self.timeout
+        try:
+            self.timeout = remaining
+            return super().request(method,url,headers,body)
+        finally:
+            self.timeout = previous_timeout

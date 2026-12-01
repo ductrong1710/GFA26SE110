@@ -1,4 +1,4 @@
-"""Synthetic GGA/RMC tied to the loopback aircraft, never a physical UART."""
+"""Synthetic GGA/RMC/GSA/GSV tied to the loopback aircraft, never a physical UART."""
 from datetime import datetime, timezone
 import math
 import threading
@@ -48,7 +48,10 @@ class NmeaSimulator:
             lat, lon = coordinate(lat, 2), coordinate(lon, 3)
             now = datetime.now(timezone.utc)
             clock = now.strftime('%H%M%S.%f')
-            lines = [f'GPGGA,{clock},{lat},N,{lon},E,{self.quality},08,{self.hdop},10.0,M,0.0,M,,',
+            lines = [f'GPGSA,A,3,01,02,03,04,05,06,07,08,,,,,1.2,{self.hdop},1.0',
+                     'GPGSV,2,1,08,01,45,100,40,02,35,200,35,03,20,050,30,04,15,300,25',
+                     'GPGSV,2,2,08,05,45,100,40,06,35,200,35,07,20,050,30,08,15,300,25',
+                     f'GPGGA,{clock},{lat},N,{lon},E,{self.quality},08,{self.hdop},10.0,M,0.0,M,,',
                      f'GPRMC,{clock},{self.active},{lat},N,{lon},E,0.0,{self.aircraft.course},{now:%d%m%y},,,A']
             for line in lines:
                 try:
@@ -57,7 +60,7 @@ class NmeaSimulator:
                     pass
 
 
-def demo():
+def demo(*, udp=False):
     from pathlib import Path
     from tempfile import TemporaryDirectory
     from gateway.backend import BackendClient
@@ -72,20 +75,35 @@ def demo():
     with TemporaryDirectory(prefix='pi-gps-demo-') as directory, TelloSimulator() as aircraft:
         store = Store(Path(directory)/'gps.db', min_free_bytes=0)
         backend = BackendMock()
-        receiver = NmeaReceiver(GpsSettings(enabled=True, source='UAV'))
+        options = dict(transport='udp', bind_host='127.0.0.1', udp_port=0,
+                       source_subnet='127.0.0.0/8', shared_secret='test-only-gps-key-0123456789abcdef') if udp else {}
+        receiver = NmeaReceiver(GpsSettings(enabled=True, source='UAV_LINK' if udp else 'UAV',
+                                            stable_seconds=.15, filter_window_size=1, **options))
         safety = SafetyController('127.0.0.1', command_address=aircraft.address, command_port=0, state_port=0,
                                   ground_test=False, command_timeout=1, flight_timeout=2, telemetry_timeout=.5,
                                   settle_seconds=.15, stable_samples=3, command_gap=.01)
         aircraft.telemetry_address = safety.state_address
         aircraft.takeoff_drift, aircraft.takeoff_yaw = (0., -5.), 90
         class Collection:
+            def link_ready(self, code, deadline=None, guard=None):
+                if guard:
+                    guard()
+                point = backend.plan['waypoints'][0]
+                return math.hypot(aircraft.position[0]-point['localX'], aircraft.position[1]-point['localY']) <= 2.5
+
             def collect(self, *args, **kwargs):
                 return 1
+        from contextlib import ExitStack
+        from mocks.gps_udp import MockGpsTransmitter
         try:
-            with serving(mock_server(backend.request)) as url, NmeaSimulator(receiver, aircraft):
+            with ExitStack() as stack:
+                sender = stack.enter_context(MockGpsTransmitter(receiver)) if udp else receiver
+                stack.enter_context(NmeaSimulator(sender, aircraft))
+                receiver.wait_ready(timeout=2)
+                url = stack.enter_context(serving(mock_server(backend.request)))
                 engine = MissionEngine(store, BackendClient(url, 2, backend.code, backend.key), safety, Collection())
                 plan = engine.download()
-                navigation = GpsNavigator(receiver, safety, store)
+                navigation = GpsNavigator(receiver, safety, store, approach_radius_m=2.5)
                 navigation.calibrate(plan, 0., 1, 2.5)
                 engine.gps_navigation = navigation
                 engine.ready()
@@ -94,7 +112,7 @@ def demo():
                 moves = [command for command in aircraft.commands if command.split()[0] in ('forward', 'back', 'left', 'right')]
                 if result['status'] != 'COMPLETED' or not moves or moves[0] != 'forward 100':
                     raise RuntimeError('GPS correction simulation failed')
-                return dict(mode='synthetic NMEA + loopback UDP', initialRightM=-5, changedYawDeg=90,
+                return dict(mode='authenticated ESP32 GPS + loopback Tello' if udp else 'synthetic NMEA + loopback UDP', initialRightM=-5, changedYawDeg=90,
                             corrections=moves, finalPositionM=aircraft.position, errorM=navigation.calibration['errorM'],
                             mission=result['status'], landed=not safety.airborne_possible)
         finally:

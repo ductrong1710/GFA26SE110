@@ -4,11 +4,15 @@ import copy
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import json
+import logging
 import secrets
 import threading
 import time
 from .http import HttpError
 from .gps import GpsError
+
+
+LOG = logging.getLogger(__name__)
 
 
 class MissionError(RuntimeError):
@@ -148,6 +152,7 @@ class MissionEngine:
         return rows[0]
 
     def _state(self, mission_id, state, details="", *, expected=None):
+        LOG.info("MISSION_STATE mission=%s state=%s details=%s", mission_id, state, details)
         now = datetime.now(timezone.utc).isoformat()
         with self.store.transaction() as db:
             updated = db.execute("UPDATE missions SET state=?,updated_at=? WHERE id=? AND (? IS NULL OR state=?)",
@@ -264,6 +269,20 @@ class MissionEngine:
     def _execute(self, plan):
         mission_id = plan["id"]
         owner = f"mission:{mission_id}"
+        schedule_end = datetime.fromisoformat(plan['scheduledEndAt'].replace('Z', '+00:00')).timestamp()
+
+        def guard():
+            if time.time() >= schedule_end:
+                raise MissionError("mission schedule expired")
+            self.safety.hold(owner, 0)
+            if self.gps_navigation:
+                self.gps_navigation.guard()
+
+        def link(targets, deadline):
+            guard()
+            self._state(mission_id, "CONNECTING_GATEWAY")
+            return all(self.collector.link_ready(t['deviceCode'], deadline=deadline, guard=guard) is True for t in targets)
+
         result = {"status": "COMPLETED", "failureReason": None, "completedWaypoints": 0}
         try:
             self._state(mission_id, "PREPARING_TELLO")
@@ -271,6 +290,8 @@ class MissionEngine:
             if self.gps_navigation:
                 self.gps_navigation.preflight(plan)
                 self.safety.set_position_guard(self.gps_navigation.guard)
+            if time.time() >= schedule_end:
+                raise MissionError('mission schedule expired before takeoff')
             self._state(mission_id, "TAKEOFF_INTENT")
             self.safety.takeoff(owner, operator_confirmed=True)
             self._state(mission_id, "EXECUTING")
@@ -286,15 +307,19 @@ class MissionEngine:
                     route.extend([('altitude', _cm(w['altitudeM']), w['id']),
                                   ('gps', (w['localX'], w['localY']), w['id']),
                                   ('waypoint', w['plannedHoldSeconds'], w['id'])])
-                route.append(('gps', (0, 0), plan['waypoints'][-1]['id']))
+                route.append(('return', (0, 0), plan['waypoints'][-1]['id']))
             for kind, value, waypoint_id in route:
                 self.store.check_space()
+                guard()
+                targets = [t for t in plan['targets'] if t['waypointId'] == waypoint_id]
                 if kind == "altitude":
                     self.safety.altitude(owner, value)
                 elif kind == "move":
                     self.safety.move(owner, *value)
-                elif kind == 'gps':
-                    self.gps_navigation.goto(owner, value, plan)
+                elif kind in ('gps', 'return'):
+                    self._state(mission_id, 'RETURNING' if kind == 'return' else 'NAVIGATING')
+                    probe = (lambda deadline: link(targets, deadline)) if targets and kind != 'return' else None
+                    self.gps_navigation.goto(owner, value, plan, connected=probe)
                 else:
                     self.safety.hold(owner, value)
                     sample = self.safety.snapshot()
@@ -303,7 +328,13 @@ class MissionEngine:
                                  "recordedAt": datetime.now(timezone.utc).isoformat(), "currentWaypointNo": waypoint["sequenceNo"],
                                  "latitude": None, "longitude": None, "localX": None, "localY": None,
                                  "altitudeM": sample["h"]/100, "batteryPercent": sample["bat"],
-                                 "flightStatus": "GPS_WITHIN_ERROR" if self.gps_navigation else "AT_WAYPOINT"}
+                                 "flightStatus": "APPROACHING_GATEWAY" if self.gps_navigation else "AT_WAYPOINT"}
+                    if self.gps_navigation and self.gps_navigation.receiver.cfg.source in ('UAV', 'UAV_LINK'):
+                        fix = self.gps_navigation.guard()
+                        telemetry.update(latitude=fix.latitude, longitude=fix.longitude,
+                                         recordedAt=datetime.fromtimestamp(fix.epoch, timezone.utc).isoformat())
+                        x, y = self.gps_navigation.position(fix)
+                        telemetry.update(localX=round(x, 3), localY=round(y, 3))
                     self.store.execute("INSERT INTO telemetry(mission_id,payload) VALUES(?,?)", (mission_id, json.dumps(telemetry)))
                     for target in plan["targets"]:
                         if target["waypointId"] != waypoint_id:
@@ -312,16 +343,33 @@ class MissionEngine:
                         try:
                             if self.collector is None:
                                 raise MissionError("sensor collector unavailable")
-                            count = self.collector.collect(target["deviceCode"], mission_id=mission_id, deadline=time.monotonic()+30)
-                            _integer(count)
+                            timeout = getattr(getattr(self.collector, 'wifi', None), 'data_timeout_seconds', 30)
+                            if type(timeout) not in (int, float):
+                                timeout = 30
+                            deadline = time.monotonic()+min(timeout, max(0, schedule_end-time.time()))
+                            if self.gps_navigation:
+                                self._state(mission_id, 'SCANNING_WIFI', target['deviceCode'])
+                                while not link([target], deadline):
+                                    guard()
+                                    if time.monotonic() >= deadline:
+                                        raise MissionError('Target gateway unavailable within connection deadline')
+                                    time.sleep(min(.1, max(0, deadline-time.monotonic())))
+                            self._state(mission_id, 'COLLECTING_DATA', target['deviceCode'])
+                            count = self.collector.collect(target["deviceCode"], mission_id=mission_id, deadline=deadline)
+                            _integer(count, 0)
+                            guard()
+                            self._state(mission_id, 'COLLECTION_COMPLETED', json.dumps(dict(gatewayId=target['deviceCode'], records=count)))
                             status = "SUCCESS"
-                        except (OSError, ValueError, RuntimeError):
+                        except (OSError, ValueError, RuntimeError) as error:
+                            LOG.warning("COLLECTION_FAILED mission=%s gateway=%s reason=%s", mission_id, target['deviceCode'], error)
                             result.update(status="FAILED", failureReason="SENSOR_COLLECTION_FAILED")
                         self._outcome(mission_id, target["sensorNodeId"], count, status)
                     result["completedWaypoints"] += 1
-        except GpsError:
+        except GpsError as error:
+            LOG.warning("GPS_NAVIGATION_FAILED mission=%s reason=%s", mission_id, error)
             result.update(status="FAILED", failureReason="GPS_NAVIGATION_FAILED")
-        except Exception:
+        except Exception as error:
+            LOG.warning("MISSION_FAILED mission=%s reason=%s", mission_id, error)
             result.update(status="FAILED", failureReason="FLIGHT_OR_STORAGE_FAILURE")
         finally:
             if self.safety.airborne_possible:

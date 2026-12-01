@@ -5,6 +5,7 @@ import ipaddress
 import socket
 import threading
 import time
+import logging
 
 
 class FlightError(RuntimeError):
@@ -349,7 +350,8 @@ class SafetyController:
                     sample = self._checked()
                     if max(sample["h"], sample["tof"]) > 120:
                         raise FlightError("altitude ceiling exceeded")
-                except FlightError:
+                except FlightError as error:
+                    logging.getLogger(__name__).warning("SAFETY_LANDING reason=%s", error)
                     self._send_land()
                     continue
                 # Prevent aircraft idle auto-land during collection or long holds.

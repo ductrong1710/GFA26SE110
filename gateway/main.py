@@ -16,7 +16,7 @@ from .backend import BackendClient, ResultWorker, SyncWorker, TelemetryWorker
 from .config import Settings
 from .missions import MissionEngine, MissionError
 from .gps import GpsNavigator, NmeaReceiver
-from .network import RoutedHttp, check_route, clock_is_synced, diagnose
+from .network import RoutedHttp, check_route, clock_is_synced, diagnose, read_sensor_rssi
 from .sensors import Collector, RegistrationRegistry, make_server
 from .storage import Store
 from .video import VideoRecorder, VideoUploader, MediaClient
@@ -45,7 +45,7 @@ class Aircraft:
     """Permit service startup while the aircraft and its interface are offline."""
     def __init__(self,settings):
         self.settings = settings
-        self.ground_test = settings.ground_test
+        self.ground_test = settings.ground_test or settings.dry_run
         self._device = None
         self._recovery = False
 
@@ -98,7 +98,8 @@ class Runtime:
             self.safety.ground_test = True
         self.registry = RegistrationRegistry(self.store,cfg.trusted_nodes,cfg.sensor_subnet)
         self.sensor_http = RoutedHttp(cfg.sensor_interface,cfg.sensor_ip,timeout=2,max_response=12288)
-        self.collector = Collector(self.store,self.registry,self.sensor_http,clock_is_synced)
+        self.collector = Collector(self.store,self.registry,self.sensor_http,clock_is_synced, wifi=cfg.wifi,
+                                   rssi_source=lambda node: read_sensor_rssi(cfg.sensor_interface, node['ip']))
         wan = RoutedHttp(cfg.wan_interface,cfg.wan_ip,timeout=4)
         self.backend = BackendClient(cfg.backend_url,cfg.gateway_id,cfg.gateway_code,cfg.api_key,wan)
         self.recorder = VideoRecorder(self.store,cfg.data_dir/"video",self.safety,
@@ -158,8 +159,10 @@ class Runtime:
 
     def _gps_position(self, *, wait=True):
         self.gps.start()
-        fix = self.gps.next_fix(time.monotonic()) if wait else self.gps.snapshot()
-        position = {'source': self.cfg.gps.source, **asdict(fix)}
+        fix = (self.gps.wait_ready() if self.cfg.gps.transport == 'udp' else self.gps.next_fix(time.monotonic())) if wait else self.gps.snapshot()
+        position = {'source': self.cfg.gps.source, 'ageSeconds': time.time()-fix.epoch, **asdict(fix)}
+        if self.cfg.gps.transport == 'udp' and self.gps._transport is not None:
+            position['link'] = self.gps._transport.protocol.status()
         self.store.check_space()
         self.store.execute('INSERT INTO recovery_journal(mission_id,state,details,created_at) VALUES(NULL,?,?,?)',
                            ('GPS_POSITION', json.dumps(position),
@@ -168,6 +171,7 @@ class Runtime:
 
     def start_gps_log(self):
         if self.cfg.gps.enabled and self._gps_logger is None:
+            self.gps.start()  # Bind/permission failures must fail startup rather than silently omit GPS.
             self._gps_logger = threading.Thread(target=self._log_positions, name='gps-log', daemon=True)
             self._gps_logger.start()
 
@@ -216,7 +220,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config",default="/etc/pi-gateway/gateway.json")
     subs = parser.add_subparsers(dest="action")
-    for action in ("simulate","service","status","diagnose","gps-status"):
+    for action in ("simulate","dry-run","service","status","diagnose","gps-status"):
         subs.add_parser(action)
     bench = subs.add_parser('bench')
     bench.add_argument('--video-mission',type=int,help='persisted mission that explicitly requests recording')
@@ -239,9 +243,9 @@ def main(argv=None):
     cancel.add_argument('mission_id',type=int)
     cancel.add_argument('--reason',required=True)
     args = parser.parse_args(argv)
-    if args.action in (None,"simulate"):
+    if args.action in (None,"simulate","dry-run"):
         from mocks.demo import run
-        run()
+        run(gps_approach=args.action == "dry-run")
         return 0
     logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(message)s")
     cfg = Settings.load(args.config)
@@ -296,8 +300,8 @@ def main(argv=None):
                     finally:
                         runtime.recorder.stop()
             elif args.action == "flight":
-                if cfg.ground_test or args.confirm != f"FLY {args.mission_id}":
-                    parser.error("flight requires ground test disabled and matching operator confirmation")
+                if cfg.dry_run or cfg.ground_test or args.confirm != f"FLY {args.mission_id}":
+                    parser.error("flight requires DRY_RUN=false, ground test disabled and matching operator confirmation; use dry-run for ground simulation")
                 runtime.listen()
                 plan = runtime.engine.download()
                 if not plan or plan["id"] != args.mission_id:
@@ -305,8 +309,10 @@ def main(argv=None):
                 if args.gps:
                     runtime.gps.start()
                     runtime.start_gps_log()
-                    navigation = GpsNavigator(runtime.gps,runtime.safety,runtime.store)
+                    navigation = GpsNavigator(runtime.gps,runtime.safety,runtime.store, approach_radius_m=cfg.navigation.collection_radius_m)
+                    LOG.info("WAITING_GPS mission=%s", plan['id'])
                     navigation.calibrate(plan,args.heading_deg,args.yaw_sign,args.gps_error_m)
+                    LOG.info("GPS_READY mission=%s", plan['id'])
                     runtime.engine.gps_navigation = navigation
                 deadline = time.monotonic()+660
                 while time.monotonic() < deadline:

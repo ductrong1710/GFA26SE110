@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import copy
 import json
 import sqlite3
@@ -8,10 +9,13 @@ import pytest
 from gateway.missions import MissionEngine, MissionError, plan_route, validate_plan
 
 
+FIXTURE_NOW = datetime.now(timezone.utc)
+
+
 def mission():
     return {"id": 7, "gatewayId": 2, "uavId": 3, "name": "route", "status": "SCHEDULED",
-            "planRevision": 4, "scheduledStartAt": "2026-11-06T00:00:00Z",
-            "scheduledEndAt": "2026-11-06T00:10:00Z",
+            "planRevision": 4, "scheduledStartAt": (FIXTURE_NOW-timedelta(minutes=1)).isoformat(),
+            "scheduledEndAt": (FIXTURE_NOW+timedelta(minutes=10)).isoformat(),
             "waypoints": [{"id": 10, "sequenceNo": 1, "localX": 1.1, "localY": 0.2,
                            "altitudeM": 1, "actionType": "COLLECT", "plannedHoldSeconds": 0}],
             "targets": [{"id": 5, "sensorNodeId": 8, "deviceCode": "NODE-8", "waypointId": 10}]}
@@ -146,6 +150,16 @@ def engine():
     store = MemoryStore()
     backend, safety = Backend(store), Safety(store)
     return MissionEngine(store, backend, safety), store, backend, safety
+
+
+def test_schedule_expired_during_preflight_never_takes_off():
+    eng, store, backend, safety = engine()
+    eng.download()
+    plan = mission()
+    plan['scheduledEndAt'] = (datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat()
+    result = eng._execute(plan)
+    assert result['status'] == 'FAILED'
+    assert 'takeoff' not in safety.actions
 
 
 def test_route_redistributes_short_tail_and_returns_home():

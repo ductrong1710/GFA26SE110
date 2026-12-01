@@ -1,4 +1,5 @@
-# Optional /etc/systemd/system/gateway.service.d/gps.conf.
+# Optional SERIAL ONLY /etc/systemd/system/gateway.service.d/gps.conf.
+# Do not install for GPS_TRANSPORT=udp. UDP needs no /dev/serial0 or dialout.
 # Replace ttyAMA0 below with the verified target of: readlink -f /dev/serial0
 # For UAV_LINK via USB serial, allow only that verified /dev/ttyUSB* device instead.
 [Service]

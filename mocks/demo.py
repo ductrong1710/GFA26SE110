@@ -14,7 +14,7 @@ from mocks.sensor import SensorMock, LoopbackSensorHttp, mock_server, serving
 from mocks.tello import TelloSimulator
 
 
-def run():
+def run(*, gps_approach=False):
     with TemporaryDirectory(prefix='pi-gateway-demo-') as directory, ExitStack() as stack:
         path = Path(directory)/'gateway.db'
         store = Store(path, min_free_bytes=0)
@@ -36,7 +36,19 @@ def run():
         simulator.telemetry_address = safety.state_address
         engine = MissionEngine(store, client, safety, collector)
         client.heartbeat()
-        engine.download()
+        plan = engine.download()
+        if gps_approach:
+            from gateway.gps import GpsSettings, NmeaReceiver, GpsNavigator
+            from gateway.sensors import WifiSettings
+            from mocks.gps import NmeaSimulator
+            # Shortened timing is fixture data. Production quality defaults are tested separately.
+            receiver = NmeaReceiver(GpsSettings(enabled=True, source='UAV', stable_seconds=.15))
+            stack.callback(receiver.close)
+            stack.enter_context(NmeaSimulator(receiver, simulator))
+            collector.wifi = WifiSettings(stable_seconds=.15)
+            navigation = GpsNavigator(receiver, safety, store)
+            navigation.calibrate(plan, 0, 1, 2.5)
+            engine.gps_navigation = navigation
         ready = engine.ready()['state']
         backend.approved = True
         outcome = engine.launch(operator_confirmed=True)
@@ -52,7 +64,7 @@ def run():
         reopened = Store(path, min_free_bytes=0)
         try:
             report = {
-                'mode':'simulation', 'node':sensor.device['deviceCode'],
+                'mode':'dry-run loopback only' if gps_approach else 'simulation', 'node':sensor.device['deviceCode'],
                 'nodePending':len(sensor.records), 'readyState':ready,
                 'consumes':backend.consumes, 'takeoffs':simulator.commands.count('takeoff'),
                 'landed':not safety.airborne_possible,
@@ -63,10 +75,17 @@ def run():
                 'channelReadings':len(backend.readings), 'archivedSamples':len(backend.archives),
                 'telemetry':len(backend.telemetry), 'reopened':True,
             }
+            if gps_approach:
+                approach = reopened.query("SELECT details FROM recovery_journal WHERE state='GPS_APPROACH' ORDER BY id LIMIT 1")[0]
+                report['approach'] = json.loads(approach['details'])
+                report['authenticatedLink'] = bool(reopened.query("SELECT 1 FROM recovery_journal WHERE state='GATEWAY_CONNECTED'"))
+                report['horizontalCommands'] = [command for command in simulator.commands
+                    if command.split()[0] in ('forward', 'back', 'left', 'right')]
         finally:
             reopened.close()
     from mocks.gps import demo as gps_demo
     report['gps'] = gps_demo()
+    report['gpsUdp'] = gps_demo(udp=True)
     print(json.dumps(report))
     return report
 

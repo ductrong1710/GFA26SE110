@@ -319,3 +319,134 @@ def test_slow_registration_has_total_deadline(sensor_module, store):
         server.shutdown()
         server.server_close()
         thread.join(3)
+
+
+class BatchHttp(SensorHttp):
+    def request(self, method, url, headers=None, body=None):
+        if '/data?' in url:
+            records = self.records[:10]
+            return {'success': True, 'deviceCode': 'SENSOR-001', 'count': len(records), 'records': records}
+        if url.endswith('/ack'):
+            self.acks.append(body['recordIds'])
+            self.records = [r for r in self.records if r['recordId'] not in body['recordIds']]
+            return {'success': True, 'ackedCount': len(body['recordIds'])}
+        return super().request(method, url, headers, body)
+
+
+def test_mission_collects_complete_cohort_larger_than_three_batches(sensor_module, registry, store):
+    register(registry)
+    store.execute("INSERT INTO missions VALUES (7,'{}',1,'EXECUTING',NULL,'2026-11-20')")
+    records = [{**RECORD, 'sequence': i, 'recordId': f'SENSOR-001-{i}'} for i in range(1, 42)]
+    http = BatchHttp(store, records)
+    assert sensor_module.Collector(store, registry, http).collect('SENSOR-001', mission_id=7) == 41
+    assert len(store.query('SELECT * FROM measurements WHERE node_acked=1')) == 41
+    assert not http.records
+
+
+def test_mission_rejects_premature_empty_batch(sensor_module, registry, store):
+    register(registry)
+    class EmptyHttp(BatchHttp):
+        def request(self, method, url, headers=None, body=None):
+            if '/data?' in url:
+                return {'success': True, 'deviceCode': 'SENSOR-001', 'count': 0, 'records': []}
+            return super().request(method, url, headers, body)
+    with pytest.raises(ValueError, match='incomplete'):
+        sensor_module.Collector(store, registry, EmptyHttp(store)).collect('SENSOR-001', mission_id=7)
+
+
+def test_collector_lock_obeys_deadline(sensor_module, registry, store):
+    collector = sensor_module.Collector(store, registry, SensorHttp(store))
+    collector.lock.acquire()
+    timer = threading.Timer(0.3, collector.lock.release)
+    timer.start()
+    start = time.monotonic()
+    try:
+        with pytest.raises(TimeoutError):
+            collector.collect('SENSOR-001', deadline=start + 0.04)
+        assert time.monotonic() - start < 0.2
+    finally:
+        timer.join()
+
+
+def test_link_uses_ten_exchanges_over_five_seconds_despite_weak_rssi(sensor_module, registry, store, monkeypatch):
+    register(registry)
+    now = [100.0]
+    monkeypatch.setattr(sensor_module.time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(sensor_module.time, 'sleep', lambda delay: now.__setitem__(0, now[0] + delay))
+    calls = []
+    class Probes(SensorHttp):
+        def request(self, method, url, headers=None, body=None):
+            calls.append(now[0])
+            if len(calls) == 4:
+                raise TimeoutError('transient loss')
+            return super().request(method, url, headers, body)
+    collector = sensor_module.Collector(store, registry, Probes(store), rssi_source=lambda node: -82)
+    assert collector.link_ready('SENSOR-001')
+    assert len(calls) == 10 and calls[-1] - calls[0] >= 5
+    assert collector.last_link_report['rssi_dbm'] == -82
+    assert collector.last_link_report['success_rate'] == 0.9
+
+
+def test_link_rejects_wrong_identity_and_unknown_registration(sensor_module, registry, store):
+    register(registry)
+    class WrongNode(SensorHttp):
+        def request(self, *args, **kwargs):
+            return {'success': True, 'deviceCode': 'OTHER', 'farmId': 1, 'zoneId': 2, 'pendingRecords': 0}
+    collector = sensor_module.Collector(store, registry, WrongNode(store))
+    assert not collector.link_ready('SENSOR-001')
+    assert not collector.link_ready('UNKNOWN')
+
+
+def test_link_guard_failure_propagates(sensor_module, registry, store):
+    register(registry)
+    def guard():
+        raise ValueError('GPS stale')
+    with pytest.raises(ValueError, match='GPS stale'):
+        sensor_module.Collector(store, registry, SensorHttp(store)).link_ready('SENSOR-001', guard=guard)
+
+
+def test_link_deadline_and_packet_loss_do_not_report_ready(sensor_module, registry, store, monkeypatch):
+    register(registry)
+    now = [100.0]
+    monkeypatch.setattr(sensor_module.time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(sensor_module.time, 'sleep', lambda delay: now.__setitem__(0, now[0] + delay))
+    collector = sensor_module.Collector(store, registry, SensorHttp(store))
+    assert not collector.link_ready('SENSOR-001', deadline=102)
+    assert now[0] == 102
+    class Offline(SensorHttp):
+        def request(self, *args, **kwargs):
+            raise TimeoutError('radio unavailable')
+    collector = sensor_module.Collector(store, registry, Offline(store))
+    assert not collector.link_ready('SENSOR-001')
+    assert collector.last_link_report['success_rate'] == 0
+
+
+def test_mission_rejects_repeated_batch_instead_of_counting_twice(sensor_module, registry, store):
+    register(registry)
+    store.execute("INSERT INTO missions VALUES (7,'{}',1,'EXECUTING',NULL,'2026-11-20')")
+    class Repeated(SensorHttp):
+        def request(self, method, url, headers=None, body=None):
+            if url.endswith('/ack'):
+                return {'success': True, 'ackedCount': 0}
+            result = super().request(method, url, headers, body)
+            if url.endswith('/info'):
+                result['pendingRecords'] = 2
+            return result
+    with pytest.raises(ValueError, match='incomplete'):
+        sensor_module.Collector(store, registry, Repeated(store)).collect('SENSOR-001', mission_id=7)
+    assert len(store.query('SELECT * FROM measurements')) == 1
+
+
+def test_address_change_after_info_stops_all_further_calls(sensor_module, registry, store):
+    register(registry)
+    calls = []
+    class Changed(SensorHttp):
+        def request(self, method, url, headers=None, body=None):
+            calls.append(url)
+            response = super().request(method, url, headers, body)
+            if url.endswith('/info'):
+                registry.register(HEADERS, BODY, '192.168.4.3')
+            return response
+    with pytest.raises(ValueError, match='address'):
+        sensor_module.Collector(store, registry, Changed(store)).collect('SENSOR-001')
+    assert len(calls) == 1

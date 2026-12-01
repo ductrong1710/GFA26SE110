@@ -1,5 +1,5 @@
 [Unit]
-Description=GFA26SE110 Raspberry Pi gateway
+Description=GFA26SE110 Raspberry Pi ground gateway
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=60
@@ -24,6 +24,8 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
+# UDP GPS needs no UART device or dialout group; retain device isolation.
+# Install gps.conf only for an explicitly selected serial GPS transport.
 ReadWritePaths=/var/lib/pi-gateway
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW

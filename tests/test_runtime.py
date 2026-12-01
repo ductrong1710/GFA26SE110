@@ -173,3 +173,20 @@ def test_diagnose_command_does_not_open_runtime_or_database(tmp_path, monkeypatc
     assert main(['--config', str(tmp_path/'config.json'), 'diagnose']) == 1
     assert json.loads(capsys.readouterr().out)['launchConnectivity'] == 'BLOCKED'
     assert not (tmp_path/'gateway.db').exists()
+
+
+def test_dry_run_dispatch_never_opens_physical_runtime(tmp_path, monkeypatch):
+    run = Mock()
+    monkeypatch.setattr('mocks.demo.run', run)
+    runtime = Mock(side_effect=AssertionError('Physical runtime must stay closed'))
+    monkeypatch.setattr('gateway.main.Runtime', runtime)
+    assert main(['--config', str(tmp_path/'missing.json'), 'dry-run']) == 0
+    run.assert_called_once_with(gps_approach=True)
+    runtime.assert_not_called()
+
+
+def test_dry_run_setting_blocks_aircraft_even_with_ground_test_disabled(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from gateway.main import Aircraft
+    cfg = replace(config(tmp_path, monkeypatch), ground_test=False, dry_run=True)
+    assert Aircraft(cfg).ground_test is True

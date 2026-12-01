@@ -1,6 +1,7 @@
 import json
 import socket
 import subprocess
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -80,3 +81,93 @@ def test_backend_failure_is_distinguished_from_routes_without_leaking_secrets(er
     assert result['backend']['status'] == status
     assert result['launchConnectivity'] == 'BLOCKED'
     assert 'secret' not in json.dumps(result)
+
+
+def test_numeric_sensor_route_checks_share_http_deadline(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(network.socket, 'getaddrinfo', Mock(side_effect=AssertionError('numeric IP needs no DNS')))
+    def route(destination, interface, source, *, timeout):
+        assert (destination, interface, source) == ('192.168.4.2', 'ap0', '192.168.4.1')
+        assert timeout == pytest.approx(0.4)
+        now[0] += 0.25
+    monkeypatch.setattr(network, 'check_route', route)
+    def request(client, *args, **kwargs):
+        assert client.timeout == pytest.approx(0.15)
+        return {'success': True}
+    monkeypatch.setattr(network.HttpClient, 'request', request)
+    client = network.RoutedHttp('ap0', '192.168.4.1', timeout=0.4)
+    assert client.request('GET', 'http://192.168.4.2/api/node/info') == {'success': True}
+    assert client.timeout == 0.4
+
+
+def test_sensor_rssi_matches_registered_ip_to_station_mac_only():
+    calls = []
+    def run(command, **kwargs):
+        calls.append(command)
+        assert 0 < kwargs['timeout'] <= 0.5
+        if command[0] == 'ip':
+            return SimpleNamespace(stdout='[{"dst":"192.168.4.2","lladdr":"aa:bb:cc:dd:ee:ff"}]')
+        return SimpleNamespace(stdout='Station 11:22:33:44:55:66 (on ap0)\n\tsignal: -30 dBm\n'
+                               'Station aa:bb:cc:dd:ee:ff (on ap0)\n\tsignal: -82 [-82] dBm\n')
+    assert network.read_sensor_rssi('ap0', '192.168.4.2', run=run) == -82
+    assert calls == [['ip', '-j', 'neigh', 'show', 'to', '192.168.4.2', 'dev', 'ap0'],
+                     ['iw', 'dev', 'ap0', 'station', 'dump']]
+
+
+@pytest.mark.parametrize('output', ['[]', 'not JSON', '[{"lladdr":"bad"}]',
+                                    '[{"dst":"192.168.4.3","lladdr":"aa:bb:cc:dd:ee:ff"}]'])
+def test_sensor_rssi_unknown_if_neighbor_identity_unavailable(output):
+    run = Mock(return_value=SimpleNamespace(stdout=output))
+    assert network.read_sensor_rssi('ap0', '192.168.4.2', run=run) is None
+    assert run.call_count == 1
+
+
+def test_sensor_rssi_missing_linux_tools_is_unknown():
+    assert network.read_sensor_rssi('ap0', '192.168.4.2', run=Mock(side_effect=FileNotFoundError())) is None
+
+
+def test_offline_http_rejects_before_dns_or_connection(monkeypatch):
+    resolve = Mock(side_effect=AssertionError('offline must not resolve'))
+    request = Mock(side_effect=AssertionError('offline must not connect'))
+    monkeypatch.setattr(network.socket, 'getaddrinfo', resolve)
+    monkeypatch.setattr(network.HttpClient, 'request', request)
+    with pytest.raises(network.UnsentError, match='offline'):
+        network.RoutedHttp(None, None).request('POST', 'https://backend.example/api/launch',
+                                              headers={'X-Device-Token': 'private'})
+    resolve.assert_not_called()
+    request.assert_not_called()
+
+
+def test_offline_diagnose_keeps_sensor_and_tello_without_backend_dns():
+    cfg = settings()
+    cfg.network_profile = 'two_interface_offline'
+    cfg.wan_interface = cfg.wan_ip = None
+    backend, resolve = Mock(), Mock(side_effect=AssertionError('offline must not resolve'))
+    def run(command, **kwargs):
+        if command[0] == 'iw':
+            return SimpleNamespace(stdout='Interface ap0\n\twiphy 2\n' if 'dev' in command else
+                                   'Supported interface modes:\n\t * managed\n\t * AP\n')
+        return runner(command, **kwargs)
+    result = network.diagnose(cfg, backend, run=run, resolve=resolve)
+    assert result['sensor']['status'] == result['tello']['status'] == 'OK'
+    assert result['wan']['status'] == 'OFFLINE' and result['launchConnectivity'] == 'BLOCKED'
+    backend.heartbeat.assert_not_called()
+    resolve.assert_not_called()
+
+
+@pytest.mark.parametrize('modes,status', [('* managed\n * AP\n', 'OK'),
+                                         ('* managed\n * AP/VLAN\n', 'AP_UNSUPPORTED')])
+def test_ap_capability_uses_configured_interfaces_own_phy(modes, status):
+    run = Mock(side_effect=[SimpleNamespace(stdout='Interface sensor7\n\twiphy 3\n'),
+                           SimpleNamespace(stdout='Supported interface modes:\n '+modes)])
+    result = network.ap_capability('sensor7', run=run)
+    assert result['status'] == status and result['phy'] == 'phy3'
+    assert [call.args[0] for call in run.call_args_list] == [
+        ['iw', 'dev', 'sensor7', 'info'], ['iw', 'phy', 'phy3', 'info']]
+
+
+def test_ap_driver_errors_are_actionable():
+    result = network.ap_capability('sensor7', run=Mock(side_effect=FileNotFoundError()))
+    assert result['status'] == 'AP_DIAGNOSTIC_UNAVAILABLE'
+    assert 'driver' in result['hint']

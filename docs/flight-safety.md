@@ -10,7 +10,7 @@
 4. Persist consume intent before the consume request and takeoff intent before UDP. Any ambiguous consume or possibly-airborne restart enters `RECOVERY_REQUIRED`. A repeated consume response of `CONSUMED` cannot execute flight.
 5. Execute centimeter route movements, waypoint holds and bounded target collection. Return to origin and land. Landing is attempted before camera finalization or hashing.
 
-The default route uses local X forward and local Y right, with 20–100 cm segments and a 128-step limit including return. Altitude targets are 80–120 cm. In optional GPS mode the same approved waypoints are horizontal targets in the calibrated departure frame. The controller recomputes each step and the return to local (0,0) from fresh positions. See [GPS setup and validation](gps.md).
+The default route uses local X forward and local Y right, with 20–100 cm segments and a 128-step limit including return. Altitude targets are 80–120 cm. In optional GPS mode the same approved waypoints define collection areas in the calibrated departure frame. A verified link to the intended sensor stops approach early; the configurable 15 m radius only starts a bounded connection wait. Neither condition alone proves collection completion. The controller recomputes each step and the return to local (0,0) from fresh positions. See [GPS setup and validation](gps.md).
 
 ## Telemetry and command uncertainty
 
@@ -29,3 +29,13 @@ After physically checking that the aircraft is on the ground, invoke `reconcile 
 ## Verification boundary
 
 Tests use a loopback UDP simulator with configurable lost responses, battery, telemetry, altitude discrepancy and landing behavior. They exercise the same production controller. Test timing parameters are shortened only for loopback. Tests do not establish physical altitude accuracy, obstacle clearance, payload capacity, endurance, Linux radio behavior or SD power-loss durability. Complete the hardware checklist before supervised physical flight.
+
+## GPS collection states and limits
+
+`WAITING_GPS` and `GPS_READY` are foreground preflight logs. Mission journal phases are `NAVIGATING`, `APPROACHING_GATEWAY`, `SCANNING_WIFI`, `CONNECTING_GATEWAY`, `COLLECTING_DATA`, `COLLECTION_COMPLETED`, `RETURNING` and `LANDING`. `SCANNING_WIFI` means probing the existing registered AP client, not changing association or scanning the Tello radio. `GATEWAY_CONNECTED` records verified device identity, separately from arrival. Existing `RESULT_PENDING` stores the COMPLETED/FAILED outcome; `REPORTED` means Backend acknowledged it. These are not new Backend status enums.
+
+Collection drains the initial authenticated pending-record cohort, durably stores it and receives protocol ACKs. A validated pending count of zero is a successful empty collection under the existing protocol; it is not fabricated sensor data. An incomplete or timed-out cohort fails collection even when some samples were stored. Stored samples remain available for synchronization.
+
+Schedule expiry is checked before takeoff and during execution. GPS faults, stale yaw/telemetry, range violation or uncertain commands stop corrective movement and enter existing landing/recovery. A failed collection marks the mission failed; return is attempted only while navigation and aircraft checks still pass. GPS return is application-controlled movement toward the calibrated origin within measured uncertainty, not a native GPS RTH feature or precision landing. No automatic unbounded search is performed.
+
+The production default `DRY_RUN=true` inhibits actual flight even when ground_test was mistakenly disabled. The `dry-run` command uses loopback simulators; its reported takeoff/land counts belong to the mock aircraft only. Two-radio operation still needs a verified WAN path for live launch/consume. An AP alone does not supply that path.

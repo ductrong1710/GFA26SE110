@@ -1,5 +1,26 @@
 # Verification and acceptance status
 
+## ESP32 GPS UDP / Pi ground station — 2026-12-01
+
+Current refactor verification (local Windows host; no physical aircraft):
+
+| Command | Actual result |
+|---|---|
+| Pi `python -m pytest -q` with FFmpeg/ffprobe on PATH | **287 passed in 61.48s**, no skips |
+| Pi `python -m gateway.main simulate` | Exit 0, serial-compatible and authenticated UDP GPS missions completed; mock landed |
+| Pi `python -m gateway.main dry-run` | Exit 0, authenticated sensor collection and GPS UDP correction demonstrated on loopback |
+| ESP32 `pio run -e esp32dev` | SUCCESS, RAM 45,424 / 327,680 bytes; flash 731,037 / 1,310,720 bytes |
+| ESP32 `python tests/run_host.py` | Parser/session/backoff/health tests passed; transmitter authentication/reconnect/no-queue tests passed; four independent C++ BCrypt/Python HMAC vectors passed |
+| FrontEnd `npm test` | 121 Node tests + 184 component tests + 2 user-management tests passed |
+| FrontEnd `npm run lint` | Exit 0; two existing warnings in DataTable.jsx and PaperEvidence.jsx |
+| FrontEnd `npm run build` | Exit 0; existing >500 kB chunk warning |
+| Backend / ESP6288 | Source contracts inspected; no changes, no new migrations |
+
+Review found and fixed valid unsupported NMEA sentences clearing GPS health, and a GPS session change during calibration allowing an old origin with a new unstabilized stream. Both fixes have regressions. The complete existing sensor, outbox, video, mission and recovery suites remain included.
+
+SSH to Pi 192.168.137.252 timed out during this refactor. The earlier **231-test Pi run** belongs to the pre-UDP implementation and is not evidence that this refactor has run on physical Pi hardware. No ESP32 upload/flash erase, physical Tello connection or flight was performed. See ground-station-handoff.md for configuration/deployment/rollback and hardware-checklist.md for acceptance.
+
+
 Latest verification: 2026-11-20 (Asia/Saigon). The user selected continued simulation testing. Hardware acceptance remains open. VERIFIED below always states its scope; older sections are historical runs, not rerun claims.
 
 ## MF-02 follow-up — 2026-11-20

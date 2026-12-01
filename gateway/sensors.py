@@ -3,17 +3,42 @@
 import hmac
 import ipaddress
 import json
+import logging
 import math
 import socket
 import sqlite3
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
 
 
 READINGS = ("temperature", "humidity", "soilMoisture", "lightIntensity", "ph", "waterLevel", "batteryVoltage")
+
+
+@dataclass(frozen=True)
+class WifiSettings:
+    stable_seconds: float = 5.0
+    test_packet_count: int = 10
+    min_packet_success_rate: float = 0.90
+    data_timeout_seconds: float = 30.0
+    preferred_rssi_dbm: int = -65
+    target_rssi_dbm: int = -70
+    reference_rssi_dbm: int = -75
+
+    def __post_init__(self):
+        for name in ('stable_seconds', 'data_timeout_seconds', 'min_packet_success_rate'):
+            value = getattr(self, name)
+            if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+                raise ValueError('Invalid Wi-Fi setting ' + name)
+        if (type(self.test_packet_count) is not int or not 2 <= self.test_packet_count <= 100
+                or self.min_packet_success_rate > 1 or self.stable_seconds >= self.data_timeout_seconds):
+            raise ValueError('Invalid Wi-Fi probe window')
+        levels = (self.reference_rssi_dbm, self.target_rssi_dbm, self.preferred_rssi_dbm)
+        if any(type(v) is not int or not -120 <= v <= -1 for v in levels) or tuple(sorted(levels)) != levels:
+            raise ValueError('Invalid advisory RSSI thresholds')
 
 
 def _integer(value, low, high):
@@ -254,13 +279,16 @@ def _validate_record(record, code):
 
 
 class SensorClient:
-    def __init__(self, node, http, deadline=None):
+    def __init__(self, node, http, deadline=None, address_check=None):
         self.node, self.http = node, http
         self.deadline = deadline
+        self.address_check = address_check
         self.url = "http://" + str(ipaddress.IPv4Address(node["ip"])) + "/api/node"
         self.headers = {"X-Device-Code": node["deviceCode"], "X-Device-Token": node["token"]}
 
     def _call(self, method, path, body=None, identity=True):
+        if self.address_check is not None:
+            self.address_check()
         previous_timeout = getattr(self.http,'timeout',None)
         if self.deadline is not None:
             remaining = self.deadline-time.monotonic()
@@ -273,6 +301,10 @@ class SensorClient:
         finally:
             if previous_timeout is not None:
                 self.http.timeout = previous_timeout
+        if self.address_check is not None:
+            self.address_check()
+        if self.deadline is not None and time.monotonic() >= self.deadline:
+            raise TimeoutError('Sensor collection deadline expired')
         if (not isinstance(response, dict) or response.get("success") is not True
                 or (identity and response.get("deviceCode") != self.node["deviceCode"])):
             raise ValueError("Invalid sensor response")
@@ -320,10 +352,13 @@ class SensorClient:
 
 
 class Collector:
-    def __init__(self, store, registry, http, clock_is_synced=lambda: True):
+    def __init__(self, store, registry, http, clock_is_synced=lambda: True, *, wifi=None, rssi_source=None):
         self.store, self.registry, self.http = store, registry, http
         self.clock_is_synced = clock_is_synced
         self.lock = threading.Lock()
+        self.wifi = wifi or WifiSettings()
+        self.rssi_source = rssi_source
+        self.last_link_report = None
 
     def _node(self, code, ip=None):
         node = next((node for node in self.registry.online() if node["deviceCode"] == code), None)
@@ -331,16 +366,95 @@ class Collector:
             raise ValueError("Node is offline or changed address")
         return node
 
+    def _acquire(self, deadline, guard=None):
+        while True:
+            if guard is not None:
+                guard()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            if self.lock.acquire(timeout=min(0.2, remaining)):
+                return True
+
+    def link_ready(self, device_code, deadline=None, guard=None):
+        """Probe the registered AP client; never scan, associate or alter routes."""
+        started = time.monotonic()
+        deadline = min(deadline if deadline is not None else float('inf'),
+                       started + self.wifi.data_timeout_seconds)
+        if not self._acquire(deadline, guard):
+            return False
+        successes = 0
+        attempts = 0
+        rssi = None
+        ready = False
+        try:
+            try:
+                node = self._node(device_code)
+            except ValueError:
+                return False
+            client = SensorClient(node, self.http, deadline, lambda: self._node(device_code, node['ip']))
+            started = time.monotonic()
+            for index in range(self.wifi.test_packet_count):
+                due = started + index * self.wifi.stable_seconds / (self.wifi.test_packet_count - 1)
+                while True:
+                    if guard is not None:
+                        guard()
+                    now = time.monotonic()
+                    if now >= deadline:
+                        return False
+                    if now >= due:
+                        break
+                    time.sleep(min(0.2, due - now, deadline - now))
+                attempts += 1
+                try:
+                    client.info()
+                except ValueError:
+                    return False  # Wrong identity/scope or changed address is never packet loss.
+                except OSError:
+                    if successes + self.wifi.test_packet_count - attempts < self.wifi.min_packet_success_rate * self.wifi.test_packet_count:
+                        return False
+                    continue
+                successes += 1
+                self.store.execute('UPDATE nodes SET last_seen=? WHERE device_code=? AND ip=?',
+                                   (time.time(), device_code, node['ip']))
+            if guard is not None:
+                guard()
+            if self.rssi_source is not None:
+                try:
+                    candidate = self.rssi_source(node)
+                    if type(candidate) in (int, float) and math.isfinite(candidate) and -120 <= candidate <= -1:
+                        rssi = candidate
+                except (OSError, ValueError):
+                    pass
+            ready = (time.monotonic() < deadline
+                     and successes / self.wifi.test_packet_count >= self.wifi.min_packet_success_rate)
+            return ready
+        finally:
+            quality = 'unknown'
+            if rssi is not None:
+                quality = ('preferred' if rssi >= self.wifi.preferred_rssi_dbm else
+                           'target' if rssi >= self.wifi.target_rssi_dbm else
+                           'reference' if rssi >= self.wifi.reference_rssi_dbm else 'below_reference')
+            self.last_link_report = {'ready': ready, 'attempts': attempts,
+                                     'success_rate': successes / attempts if attempts else 0,
+                                     'rssi_dbm': rssi, 'rssi_status': quality}
+            logging.getLogger(__name__).info('Sensor link %s: %s', device_code, self.last_link_report)
+            self.lock.release()
+
     def collect(self, device_code, mission_id=None, deadline=None):
+        deadline = min(deadline if deadline is not None else float('inf'),
+                       time.monotonic() + self.wifi.data_timeout_seconds)
         def check_deadline():
             if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError('Sensor collection deadline expired')
 
         check_deadline()
-        with self.lock:
+        if not self._acquire(deadline):
+            raise TimeoutError('Sensor collection deadline expired while waiting for collector')
+        try:
             check_deadline()
             node = self._node(device_code)
-            client = SensorClient(node, self.http, deadline)
+            client = SensorClient(node, self.http, deadline, lambda: self._node(device_code, node['ip']))
             pending = client.info()["pendingRecords"]
             self.store.execute("UPDATE nodes SET last_seen=? WHERE device_code=? AND ip=?", (time.time(), device_code, node["ip"]))
             try:
@@ -349,14 +463,19 @@ class Collector:
             except (OSError, ValueError):
                 pass  # Sensor measurements keep their own timeSynced flag when clock update fails.
             total = 0
-            for _ in range(3):
+            collected_ids = set()
+            batches = 0
+            while pending and (mission_id is not None or batches < 3):
                 check_deadline()
-                if not pending:
-                    break
                 self._node(device_code, node["ip"])
                 records = client.fetch()
                 if not records:
+                    if mission_id is not None:
+                        raise ValueError('Sensor collection incomplete: empty pending batch')
                     break
+                ids = [record['recordId'] for record in records]
+                if mission_id is not None and collected_ids.intersection(ids):
+                    raise ValueError('Sensor collection incomplete: repeated pending records')
                 self.store.check_space()
                 collected = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
                 with self.store.transaction() as connection:
@@ -374,12 +493,16 @@ class Collector:
                             VALUES(?,?,?,?,?,?)""", (record["recordId"], device_code, record["sequence"],
                             json.dumps(record, separators=(",", ":"), sort_keys=True, allow_nan=False), collected, mission_id))
                 self._node(device_code, node["ip"])
-                ids = [record["recordId"] for record in records]
                 check_deadline()
                 client.ack(ids)
                 with self.store.transaction() as connection:
                     connection.executemany("UPDATE measurements SET node_acked=1 WHERE record_id=?", [(item,) for item in ids])
                     connection.execute("UPDATE nodes SET last_seen=? WHERE device_code=? AND ip=?", (time.time(), device_code, node["ip"]))
                 total += len(records)
+                collected_ids.update(ids)
+                batches += 1
                 pending = max(0, pending - len(records))
+            check_deadline()
             return total
+        finally:
+            self.lock.release()

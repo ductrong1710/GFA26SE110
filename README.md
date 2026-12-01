@@ -1,6 +1,8 @@
 # Raspberry Pi Zero 2 W gateway
 
-Python replacement gateway for GFA26SE110. Runtime uses Python 3.11+ standard libraries, SQLite WAL, bounded HTTP/UDP and FFmpeg for optional H.264 recording. Work lives at the repository root on the dedicated `RaspberryPi` branch (layout confirmed on 2026-11-20).
+Python ground control station and sensor gateway for GFA26SE110. Aircraft ESP32/GPS supplies authenticated UDP position; the Pi retains Tello control and all mission/Backend responsibilities. Runtime uses Python 3.11+ standard libraries, SQLite WAL, bounded HTTP/UDP and FFmpeg for optional H.264 recording. Work lives at the repository root on the `pi` working branch (based on `RaspberryPi`; code remains at repository root).
+
+The ESP32 GPS refactor is documented in [ground-station handoff](docs/ground-station-handoff.md), [UDP wire contract](docs/gps-udp-protocol.md), and [Backend/Frontend compatibility](docs/ground-station-api-review.md). GPS is disabled by default; the UDP example must be enabled explicitly. The default network profile has two radios and no WAN, so ground collection works offline but Backend launch approval/consume remains required.
 
 ## Run on a laptop
 
@@ -11,6 +13,7 @@ python -m venv .venv
 .\.venv\Scripts\python -m pip install -e '.[test]'
 .\.venv\Scripts\python -m pytest -q
 .\.venv\Scripts\python -m gateway.main simulate
+.\.venv\Scripts\python -m gateway.main dry-run
 ```
 
 On Linux/macOS substitute `.venv/bin/python`. Calling `python -m gateway.main` with no arguments also runs simulation. The demonstration binds ephemeral loopback ports, registers a mock ESP8266, downloads a mission, observes owner-approval gating, executes UDP commands against a mock Tello, commits measurements before ACK, uploads per-channel readings and unresolved records, and reports the mission. It prints a JSON summary. Test fixtures contain local-only credentials.
@@ -19,13 +22,14 @@ On Linux/macOS substitute `.venv/bin/python`. Calling `python -m gateway.main` w
 
 | Mode | Entry point | Behavior |
 |---|---|---|
+| GPS collection dry run | `dry-run` | Synthetic NMEA, authenticated loopback sensor, mock aircraft; no physical device connection |
 | A Ground Simulation | `simulate` | Loopback HTTP/UDP and temporary SQLite |
 | B Ground Hardware Test | `bench` | SDK preparation and telemetry, ground mode forced; optional `--video-mission ID --seconds 10` for a persisted plan with `recordVideo=true` |
 | C Explicit Flight Test | `flight ID --confirm 'FLY ID'` | Requires flight configuration, operator confirmation, owner approval and one successful consume |
 | D Service | `service` | Registration, collection, download and background delivery, ground mode forced |
 | Network diagnosis | `diagnose` | Configured interface/address/route checks and authenticated Backend heartbeat; no aircraft commands |
 
-Hardware commands require `--config /etc/pi-gateway/gateway.json` before the subcommand and private environment variables. Default `GROUND_TEST_MODE=true`. `service` remains in ground mode even if an environment override enables flight for a separate explicit invocation. Stop the service before bench/flight/reconcile to release its process lock.
+Hardware commands require `--config /etc/pi-gateway/gateway.json` before the subcommand and private environment variables. Defaults are `DRY_RUN=true` and `GROUND_TEST_MODE=true`. `service` remains in ground mode even if an environment override enables flight for a separate explicit invocation. Stop the service before bench/flight/reconcile to release its process lock.
 
 Pi setup, NetworkManager AP, SSH, systemd, firewall and backup commands are in [deployment.md](docs/deployment.md). Configuration templates are `config/gateway.example.json` and `.env.example`. Use matching trusted sensor identity, token, farm and zone values. Provision backend gateway credentials and the seven literal channel codes before collection.
 
@@ -52,6 +56,7 @@ Inspect counts with `status`. Use `backup /absolute/new.db` for a consistent SQL
 - [Backend integration](docs/backend-integration.md)
 - [Proposed video API and Backend/Web work](docs/video-contract.md)
 - [Verification results and remaining gates](docs/verification.md)
+- [GPS/Wi-Fi approach implementation and ground verification](docs/gps-approach-handoff.md)
 - [Hardware acceptance checklist](docs/hardware-checklist.md)
 - [MF-02 changes, Pi cutover and ESP32 rollback](docs/mf02-handoff.md)
 

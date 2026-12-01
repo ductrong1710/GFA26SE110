@@ -18,7 +18,7 @@ from mocks.gps import NmeaSimulator
 
 
 @contextmanager
-def rig(tmp_path, *, source='UAV', max_steps=32, target_x=.2):
+def rig(tmp_path, *, source='UAV', max_steps=32, target_x=.2, max_radius=20, udp=False):
     store = Store(tmp_path/'gps.db', min_free_bytes=0)
     backend = BackendMock()
     backend.plan['waypoints'][0]['localX'] = target_x
@@ -27,14 +27,21 @@ def rig(tmp_path, *, source='UAV', max_steps=32, target_x=.2):
                                   ground_test=False, command_timeout=.3, flight_timeout=.5,
                                   telemetry_timeout=.3, settle_seconds=.12, stable_samples=3, command_gap=.01)
         sim.telemetry_address = safety.state_address
-        receiver = NmeaReceiver(GpsSettings(enabled=True, source=source, max_age_s=.5, max_steps=max_steps))
+        options = dict(transport='udp', bind_host='127.0.0.1', udp_port=0, source_subnet='127.0.0.0/8', shared_secret='test-only-gps-key-0123456789abcdef') if udp else {}
+        receiver = NmeaReceiver(GpsSettings(enabled=True, source='UAV_LINK' if udp else source, max_age_s=.5, max_steps=max_steps, stable_seconds=.12, filter_window_size=1, max_radius_m=max_radius, **options))
+        from contextlib import ExitStack
+        from mocks.gps_udp import MockGpsTransmitter
         try:
-            with NmeaSimulator(receiver, sim) as nmea:
+            with ExitStack() as stack:
+                sender = stack.enter_context(MockGpsTransmitter(receiver)) if udp else receiver
+                nmea = stack.enter_context(NmeaSimulator(sender, sim))
+                if udp: receiver.wait_ready(timeout=2)
                 client = BackendClient(url, 2, backend.code, backend.key)
                 engine = MissionEngine(store, client, safety, collector=Mock())
                 engine.collector.collect.return_value = 1
+                engine.collector.link_ready.side_effect = lambda *args, **kwargs: math.hypot(sim.position[0]-target_x, sim.position[1]) <= 2.5
                 plan = engine.download()
-                navigator = GpsNavigator(receiver, safety, store)
+                navigator = GpsNavigator(receiver, safety, store, approach_radius_m=2.5)
                 yield engine, plan, navigator, backend, sim, nmea, store
         finally:
             safety.close()
@@ -170,3 +177,82 @@ def test_calibration_is_bound_to_revision_and_does_not_survive_reboot(tmp_path):
         restarted = MissionEngine(store, engine.backend, engine.safety)
         assert restarted.gps_navigation is None
         assert store.query("SELECT COUNT(*) FROM recovery_journal WHERE state='GPS_CALIBRATED'")[0][0] == 1
+
+
+@pytest.mark.parametrize('distance', [15, 25])
+def test_working_target_link_stops_approach_before_exact_waypoint(tmp_path, distance):
+    with rig(tmp_path, target_x=distance, max_radius=50) as (engine, plan, nav, backend, sim, nmea, store):
+        nav.approach_radius_m = 15
+        engine.collector.link_ready.side_effect = None
+        engine.collector.link_ready.return_value = True
+        enable(engine, plan, nav, backend)
+        assert engine.launch(True)['status'] == 'COMPLETED'
+        assert nav.steps == 0
+        engine.collector.collect.assert_called_once()
+        attempt = json.loads(store.query('SELECT payload FROM collection_attempts')[0][0])
+        assert attempt['status'] == 'SUCCESS'
+
+
+def test_inside_radius_without_target_link_is_not_collection_success(tmp_path):
+    from gateway.sensors import WifiSettings
+    with rig(tmp_path, target_x=8) as (engine, plan, nav, backend, sim, nmea, store):
+        nav.approach_radius_m = 15
+        engine.collector.link_ready.side_effect = None
+        engine.collector.link_ready.return_value = False
+        engine.collector.wifi = WifiSettings(stable_seconds=.01, data_timeout_seconds=.1)
+        enable(engine, plan, nav, backend)
+        assert engine.launch(True)['status'] == 'FAILED'
+        engine.collector.collect.assert_not_called()
+        assert nav.steps == 0
+        assert 'land' in sim.commands
+        attempt = json.loads(store.query('SELECT payload FROM collection_attempts')[0][0])
+        assert attempt['status'] == 'FAILED'
+
+
+def test_working_link_with_incomplete_data_keeps_mission_failed(tmp_path):
+    with rig(tmp_path) as (engine, plan, nav, backend, sim, nmea, store):
+        engine.collector.collect.side_effect = ValueError('Incomplete initial snapshot')
+        enable(engine, plan, nav, backend)
+        assert engine.launch(True)['status'] == 'FAILED'
+        assert 'land' in sim.commands
+        assert json.loads(store.query('SELECT payload FROM collection_attempts')[0][0])['status'] == 'FAILED'
+
+
+def test_authenticated_udp_navigation_records_aircraft_coordinates(tmp_path):
+    with rig(tmp_path,udp=True) as (engine,plan,nav,backend,sim,nmea,store):
+        sim.takeoff_drift,sim.takeoff_yaw=(0,-5),90
+        enable(engine,plan,nav,backend)
+        assert engine.launch(True)['status']=='COMPLETED'
+        row=json.loads(store.query('SELECT payload FROM telemetry')[0][0])
+        assert row['latitude'] is not None and row['longitude'] is not None
+        assert row['localX'] is not None and row['localY'] is not None
+        assert 'land' in sim.commands
+
+
+def test_authenticated_udp_loss_during_collection_activates_same_watchdog(tmp_path):
+    with rig(tmp_path,udp=True) as (engine,plan,nav,backend,sim,nmea,store):
+        enable(engine,plan,nav,backend)
+        def blocked(*args,**kwargs):
+            nmea.enabled=False
+            deadline=time.monotonic()+2
+            while 'land' not in sim.commands and time.monotonic()<deadline: time.sleep(.02)
+            assert 'land' in sim.commands
+            return 1
+        engine.collector.collect.side_effect=blocked
+        assert engine.launch(True)['status']=='FAILED'
+        assert not engine.safety.airborne_possible
+
+
+def test_gps_session_change_during_calibration_yaw_wait_is_rejected(tmp_path, monkeypatch):
+    from test_gps import pair
+    with rig(tmp_path) as (engine,plan,nav,backend,sim,nmea,store):
+        original=engine.safety.yaw_after
+        def reboot_during_yaw(after):
+            yaw=original(after)
+            nav.receiver.invalidate('authenticated ESP32 reboot')
+            for line in pair(time.time()):nav.receiver.feed(line)
+            return yaw
+        monkeypatch.setattr(engine.safety,'yaw_after',reboot_during_yaw)
+        with pytest.raises(GpsError):nav.calibrate(plan,0.,1,2.5)
+        assert nav.calibration is None
+        assert 'takeoff' not in sim.commands

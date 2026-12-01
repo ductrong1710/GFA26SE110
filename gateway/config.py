@@ -2,11 +2,77 @@
 from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv4Network
 import json
+import math
 import os
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
 from .gps import GpsSettings
+from .sensors import WifiSettings
+
+
+def _environment(config_path):
+    """Read literal .env values; never execute shell expansions or mutate the process."""
+    env = {}
+    paths = (Path(__file__).resolve().parents[1] / '.env', config_path.resolve().parent / '.env')
+    for path in dict.fromkeys(paths):
+        if not path.exists():
+            continue
+        for number, raw in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
+            line = raw.strip()
+            if not line or line.startswith('#'):
+                continue
+            match = re.fullmatch(r'(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)', line)
+            if not match:
+                raise ValueError(f'invalid environment file syntax at line {number}')
+            key, value = match.groups()
+            if value.startswith(('"', "'")):
+                quote = value[0]
+                end = value.find(quote, 1)
+                if end < 0 or (value[end+1:].strip() and not value[end+1:].strip().startswith('#')):
+                    raise ValueError(f'invalid environment file syntax at line {number}')
+                value = value[1:end]
+            else:
+                value = re.split(r'\s+#', value, maxsplit=1)[0].strip()
+            env[key] = value
+    return env | dict(os.environ)
+
+
+def _boolean(value):
+    if value.lower() not in ('true', 'false'):
+        raise ValueError('expected true or false')
+    return value.lower() == 'true'
+
+
+def _overrides(values, env, fields):
+    for name, (field_name, convert) in fields.items():
+        if name in env:
+            try:
+                values[field_name] = convert(env[name])
+            except (TypeError, ValueError):
+                raise ValueError('invalid configuration environment variable ' + name) from None
+    return values
+
+
+@dataclass(frozen=True)
+class NavigationSettings:
+    collection_radius_m: float | None = None
+    gps_error_budget_m: float = 15.
+    wifi_reliable_range_m: float = 40.
+    safety_margin_m: float = 10.
+    use_gps_altitude: bool = False
+
+    def __post_init__(self):
+        if self.use_gps_altitude is not False:
+            raise ValueError('USE_GPS_ALTITUDE must remain false; use Tello height/ToF')
+        for value in (self.gps_error_budget_m, self.wifi_reliable_range_m, self.safety_margin_m):
+            if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+                raise ValueError('navigation distance budgets must be finite and positive')
+        available = self.wifi_reliable_range_m - self.gps_error_budget_m - self.safety_margin_m
+        radius = available if self.collection_radius_m is None else self.collection_radius_m
+        if type(radius) not in (int, float) or not math.isfinite(radius) or not 0 < radius <= available:
+            raise ValueError('target radius must be positive and <= WiFi range - GPS error - safety margin')
+        object.__setattr__(self, 'collection_radius_m', radius)
 
 
 @dataclass(frozen=True)
@@ -21,8 +87,8 @@ class Settings:
     sensor_subnet: str
     tello_interface: str
     tello_ip: str
-    wan_interface: str
-    wan_ip: str
+    wan_interface: str | None
+    wan_ip: str | None
     ground_test: bool
     battery_min: int
     media_contract_enabled: bool
@@ -32,12 +98,25 @@ class Settings:
     api_key: str = field(repr=False)
     trusted_nodes: tuple = field(repr=False)
     gps: GpsSettings = field(default_factory=GpsSettings)
+    wifi: WifiSettings = field(default_factory=WifiSettings)
+    navigation: NavigationSettings = field(default_factory=NavigationSettings)
+    dry_run: bool = True
+    network_profile: str = 'full_online'
 
     @classmethod
     def load(cls,path):
+        env = _environment(Path(path))
         values = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(values,dict):
             raise ValueError("configuration must be an object")
+        _overrides(values, env, {
+            'GROUND_TEST_MODE': ('ground_test', _boolean), 'DRY_RUN': ('dry_run', _boolean),
+            'NETWORK_PROFILE': ('network_profile', str),
+            **{name.upper(): (name, str) for name in ('sensor_interface', 'sensor_ip', 'sensor_subnet',
+                                                   'tello_interface', 'tello_ip')},
+            'WAN_INTERFACE': ('wan_interface', lambda value: value or None),
+            'WAN_IP': ('wan_ip', lambda value: value or None),
+        })
         root = urlsplit(values["backend_url"])
         if root.scheme != "https" or not root.hostname or root.username or root.password or root.query or root.fragment or root.path not in ("","/"):
             raise ValueError("use the HTTPS backend origin")
@@ -48,26 +127,44 @@ class Settings:
             raise ValueError("battery_min must be 25–100")
         if not isinstance(values["gateway_code"],str) or not re.fullmatch(r"[!-~]{1,100}",values["gateway_code"]):
             raise ValueError("invalid gateway code")
-        interfaces = [values[k+"_interface"] for k in ("sensor","tello","wan")]
-        if len(set(interfaces)) != 3 or not all(re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}",i) for i in interfaces):
-            raise ValueError("configure three distinct network interfaces")
+        interfaces = [values.get(k+"_interface") for k in ("sensor","tello","wan")]
+        profile = values.setdefault('network_profile',
+            'two_interface_offline' if interfaces[2] is None and values.get('wan_ip') is None else
+            'shared_infrastructure' if interfaces[0] == interfaces[2] else 'full_online')
+        if profile not in ('full_online', 'two_interface_offline', 'shared_infrastructure'):
+            raise ValueError('invalid network_profile')
+        offline = profile == 'two_interface_offline'
+        if offline:
+            if interfaces[2] is not None or values.get('wan_ip') is not None:
+                raise ValueError('offline profile requires null WAN interface and address')
+            values['wan_interface'] = values['wan_ip'] = None
+        elif interfaces[2] is None or values.get('wan_ip') is None:
+            raise ValueError('online profile requires a WAN interface and address')
+        if profile == 'full_online' and len(set(interfaces)) != 3:
+            raise ValueError('full_online requires three exclusive interfaces')
+        if profile == 'shared_infrastructure' and (interfaces[0] != interfaces[2] or
+                                                   values['sensor_ip'] != values['wan_ip']):
+            raise ValueError('shared_infrastructure requires the same sensor/WAN interface and address')
+        if (interfaces[1] in (interfaces[0], interfaces[2]) or
+                not all(isinstance(i, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}",i)
+                        for i in (interfaces[:2] if offline else interfaces))):
+            raise ValueError("Tello requires an exclusive network interface")
         sensor_net = IPv4Network(values["sensor_subnet"])
         tello_net = IPv4Network("192.168.10.0/24")
-        sensor,tello,wan = (IPv4Address(values[k+"_ip"]) for k in ("sensor","tello","wan"))
+        sensor,tello = (IPv4Address(values[k+"_ip"]) for k in ("sensor","tello"))
+        wan = None if offline else IPv4Address(values['wan_ip'])
         if (sensor_net.overlaps(tello_net) or sensor not in sensor_net or tello not in tello_net or
-                wan in sensor_net or wan in tello_net or sensor in (sensor_net.network_address,sensor_net.broadcast_address)
+                (wan is not None and (wan in tello_net or (wan in sensor_net and interfaces[0] != interfaces[2])))
+                or sensor in (sensor_net.network_address,sensor_net.broadcast_address)
+                or wan in (sensor_net.network_address,sensor_net.broadcast_address)
                 or tello in (tello_net.network_address,tello_net.broadcast_address,IPv4Address("192.168.10.1"))):
             raise ValueError("network source address mismatch")
-        for key in ("media_contract_enabled","ground_test"):
+        values.setdefault('dry_run', True)
+        for key in ("media_contract_enabled","ground_test", "dry_run"):
             if type(values[key]) is not bool:
                 raise ValueError("invalid boolean " + key)
-        override = os.environ.get("GROUND_TEST_MODE")
-        if override is not None:
-            if override.lower() not in ("true","false"):
-                raise ValueError("GROUND_TEST_MODE must be true or false")
-            values["ground_test"] = override.lower() == "true"
         def secret(key):
-            value = os.environ.get(key)
+            value = env.get(key)
             if not value or not value.isascii() or any(ord(c)<33 or ord(c)>126 for c in value):
                 raise ValueError("missing or invalid secret environment variable " + key)
             return value
@@ -80,5 +177,54 @@ class Settings:
         values["trusted_nodes"] = tuple(trusted)
         values["api_key"] = secret("GATEWAY_API_KEY")
         values["data_dir"] = Path(values["data_dir"]).resolve()
-        values['gps'] = GpsSettings(**values.get('gps', {}))
+        gps = _overrides(values.get('gps', {}), env, {
+            'GPS_ENABLED': ('enabled', _boolean), 'GPS_SOURCE': ('source', str),
+            'GPS_TRANSPORT': ('transport', str), 'GPS_BIND_HOST': ('bind_host', str),
+            'GPS_UDP_PORT': ('udp_port', int), 'GPS_DEVICE_ID': ('device_id', str),
+            'GPS_SECRET_ENV': ('secret_env', str),
+            'GPS_HEARTBEAT_TIMEOUT_SECONDS': ('heartbeat_timeout_s', float),
+            'GPS_SERIAL_PORT': ('port', str), 'GPS_BAUD_RATE': ('baud', int),
+            'GPS_MIN_SATELLITES': ('min_satellites', int),
+            'GPS_PREFERRED_SATELLITES': ('preferred_satellites', int),
+            'GPS_MIN_FIX_QUALITY': ('min_fix_quality', int),
+            'GPS_REQUIRE_3D_FIX': ('require_3d_fix', _boolean),
+            'GPS_MAX_HDOP': ('max_hdop', float), 'GPS_PREFERRED_HDOP': ('preferred_hdop', float),
+            'GPS_STABLE_SECONDS': ('stable_seconds', float), 'GPS_MAX_AGE_SECONDS': ('max_age_s', float),
+            'GPS_FILTER_WINDOW_SIZE': ('filter_window_size', int),
+        })
+        if 'shared_secret' in gps:
+            raise ValueError('GPS shared secret must come from its private environment variable')
+        gps['interface'], gps['source_subnet'] = values['sensor_interface'], values['sensor_subnet']
+        if gps.get('enabled', False) and gps.get('transport', 'serial') == 'udp':
+            name = gps.get('secret_env', 'GPS_SHARED_SECRET')
+            if not isinstance(name, str) or not re.fullmatch(r'[A-Z][A-Z0-9_]*', name):
+                raise ValueError('invalid GPS secret environment variable name')
+            shared_secret = env.get(name, '')
+            if not re.fullmatch(r'[!-~]{32,128}', shared_secret):
+                raise ValueError('GPS shared secret must contain 32–128 non-whitespace ASCII characters')
+            if shared_secret == values['api_key'] or any(shared_secret == node['token'] for node in trusted):
+                raise ValueError('GPS must use a separate peripheral secret')
+            gps['shared_secret'] = shared_secret
+            bind = IPv4Address(gps.get('bind_host', '192.168.4.1'))
+            private = any(bind in IPv4Network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
+            if not private or bind != sensor or not any(sensor_net.subnet_of(IPv4Network(net))
+                        for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
+                raise ValueError('UDP GPS bind/subnet must match the private sensor network')
+        values['gps'] = GpsSettings(**gps)
+        values['wifi'] = WifiSettings(**_overrides(values.get('wifi', {}), env, {
+            'WIFI_STABLE_SECONDS': ('stable_seconds', float),
+            'WIFI_TEST_PACKET_COUNT': ('test_packet_count', int),
+            'WIFI_MIN_PACKET_SUCCESS_RATE': ('min_packet_success_rate', float),
+            'WIFI_DATA_TIMEOUT_SECONDS': ('data_timeout_seconds', float),
+            'WIFI_PREFERRED_RSSI_DBM': ('preferred_rssi_dbm', int),
+            'WIFI_TARGET_RSSI_DBM': ('target_rssi_dbm', int),
+            'WIFI_REFERENCE_RSSI_DBM': ('reference_rssi_dbm', int),
+        }))
+        values['navigation'] = NavigationSettings(**_overrides(values.get('navigation', {}), env, {
+            'TARGET_RADIUS_METERS': ('collection_radius_m', float),
+            'GPS_ERROR_BUDGET_METERS': ('gps_error_budget_m', float),
+            'WIFI_RELIABLE_RANGE_METERS': ('wifi_reliable_range_m', float),
+            'NAVIGATION_SAFETY_MARGIN_METERS': ('safety_margin_m', float),
+            'USE_GPS_ALTITUDE': ('use_gps_altitude', _boolean),
+        }))
         return cls(**values)
