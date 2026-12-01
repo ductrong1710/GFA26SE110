@@ -5,7 +5,8 @@ namespace FarmMonitoring.Application.Features.TechnicalSupport;
 public sealed class OperationsService(IOperationsRepository repository)
 {
     public Task<object> CalendarAsync(int actor,DateTimeOffset from,DateTimeOffset to,int? tech,CancellationToken ct) => repository.CalendarAsync(actor,from,to,tech,ct);
-    public Task<object> AvailableAsync(int actor,DateTimeOffset from,DateTimeOffset to,string? type,int? id,CancellationToken ct) => repository.AvailableAsync(actor,from,to,type,id,ct);
+    public Task<object> AvailableAsync(int actor,DateTimeOffset from,DateTimeOffset to,string? type,int? id,CancellationToken ct,
+        bool installationTrip = false) => repository.AvailableAsync(actor,from,to,type,id,ct,installationTrip);
     public Task<object> DashboardAsync(int actor,DateTimeOffset from,DateTimeOffset to,CancellationToken ct) => repository.DashboardAsync(actor,from,to,ct);
     public Task<object> LeadsAsync(int actor,DateTimeOffset from,DateTimeOffset to,PageQuery query,CancellationToken ct) => repository.LeadsAsync(actor,from,to,query,ct);
     public Task<object> DeviceHistoryAsync(int actor,string code,PageQuery query,CancellationToken ct) => repository.DeviceHistoryAsync(actor,code,query,ct);

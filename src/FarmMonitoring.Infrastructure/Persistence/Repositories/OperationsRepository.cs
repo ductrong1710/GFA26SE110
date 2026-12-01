@@ -34,23 +34,31 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
         if (!admin && !roles.Contains(RoleNames.Technician)) throw new AccessDeniedException("Calendar access denied.");
         if (!admin && technicianId.HasValue && technicianId != actor) throw new AccessDeniedException("Own calendar only.");
         technicianId = admin ? technicianId : actor;
-        var installations = await db.InstallationJobs.AsNoTracking().Where(x => (!technicianId.HasValue || x.TechnicianId == technicianId) && x.ScheduledAt < to &&
-            (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > from)
-            .Select(x => new { x.Id, Type = "INSTALLATION", x.TechnicianId, x.ScheduledAt, EndAt = x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2), Status = x.Status.ToString(), x.InstallationRequest.FarmId, FarmName = x.InstallationRequest.Farm.Name, Address = x.InstallationRequest.Proposal.Survey.FarmLocation, Customer = x.InstallationRequest.Proposal.Consultation.CustomerName, Phone = x.InstallationRequest.Proposal.Consultation.Phone, x.Revision }).ToArrayAsync(ct);
+        var now = clock.GetUtcNow();
+        var installations = await db.InstallationJobs.AsNoTracking().Where(x => (!technicianId.HasValue || x.TechnicianId == technicianId) &&
+            (x.TripStartAt ?? x.ScheduledAt) < to &&
+            x.Status != InstallationJobStatus.DECLINED && x.Status != InstallationJobStatus.ACCEPTANCE_EXPIRED &&
+            (x.Status != InstallationJobStatus.PENDING_ACCEPTANCE || x.AcceptanceDeadlineAt > now) &&
+            (x.TripEndAt ?? (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2))) > from)
+            .Select(x => new { x.Id, Type = "INSTALLATION", x.TechnicianId, x.ScheduledAt, x.TripStartAt, x.TripEndAt,
+                EndAt = x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2),
+                Status = x.Status.CurrentStatus().ToString(), x.InstallationRequest.FarmId, FarmName = x.InstallationRequest.Farm.Name, Address = x.InstallationRequest.ProposalId == null ? x.InstallationRequest.Farm.Description : x.InstallationRequest.Proposal.Survey.FarmLocation, Customer = x.InstallationRequest.ProposalId == null ? x.InstallationRequest.Owner.FullName : x.InstallationRequest.Proposal.Consultation.CustomerName, Phone = x.InstallationRequest.ProposalId == null ? null : x.InstallationRequest.Proposal.Consultation.Phone, x.Revision }).ToArrayAsync(ct);
         var services = await db.ServiceJobs.AsNoTracking().Where(x => (!technicianId.HasValue || x.TechnicianId == technicianId) && x.ScheduledAt < to &&
             (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > from)
             .Select(x => new { x.Id, Type = x.Type.ToString(), x.TechnicianId, x.ScheduledAt, EndAt = x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2), Status = x.Status.ToString(), x.RentalDeviceAssignment.Contract.FarmId, FarmName = x.RentalDeviceAssignment.Contract.InstallationJob.InstallationRequest.Farm.Name, Address = x.RentalDeviceAssignment.Contract.InstallationJob.InstallationRequest.Proposal.Survey.FarmLocation, Customer = x.RentalDeviceAssignment.Contract.InstallationJob.InstallationRequest.Proposal.Consultation.CustomerName, Phone = x.RentalDeviceAssignment.Contract.InstallationJob.InstallationRequest.Proposal.Consultation.Phone, x.Revision }).ToArrayAsync(ct);
         return new { From = from, To = to, TravelBufferMinutes = 30, Installations = installations, Services = services };
     }
-    public async Task<object> AvailableAsync(int actor, DateTimeOffset from, DateTimeOffset to, string? excludeType, int? excludeId, CancellationToken ct)
+    public async Task<object> AvailableAsync(int actor, DateTimeOffset from, DateTimeOffset to, string? excludeType, int? excludeId, CancellationToken ct,
+        bool installationTrip = false)
     {
         await Admin(actor,ct);
-        if (to - from > TimeSpan.FromHours(24) || excludeType is not (null or "INSTALLATION" or "SERVICE")) throw new ValidationException("Invalid appointment or excluded job type.");
+        if ((!installationTrip && to - from > TimeSpan.FromHours(24)) || excludeType is not (null or "INSTALLATION" or "SERVICE")) throw new ValidationException("Invalid appointment or excluded job type.");
         var techs = await db.Users.AsNoTracking().Where(x => x.IsActive && x.UserRoles.Any(r => r.Role.Name == RoleNames.Technician))
             .OrderBy(x => x.FullName).ThenBy(x => x.Id).Select(x => new { x.Id, x.FullName }).ToArrayAsync(ct);
         var free = new List<object>();
+        var now = clock.GetUtcNow();
         foreach (var tech in techs)
-            if (!await TechnicianCalendar.BusyAsync(db,tech.Id,from,to,excludeType == "INSTALLATION" ? excludeId : null,excludeType == "SERVICE" ? excludeId : null,ct)) free.Add(tech);
+            if (!await TechnicianCalendar.BusyAsync(db,tech.Id,from,to,excludeType == "INSTALLATION" ? excludeId : null,excludeType == "SERVICE" ? excludeId : null,ct,now,installationTrip)) free.Add(tech);
         return new { From = from, To = to, Recommended = free.FirstOrDefault(), Technicians = free };
     }
     public async Task<object> LeadsAsync(int actor, DateTimeOffset from, DateTimeOffset to, PageQuery query, CancellationToken ct)
@@ -81,6 +89,7 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
         if (old.ReturnedAt != null || old.Contract.Status == RentalStatus.ENDED) throw new ConflictException("Equipment is no longer assigned.");
         if (targetCount == 1)
         {
+            await CropConversionRepository.GuardReplacementAsync(db, old.Id, ct);
             if (old.SensorNodeId.HasValue != request.SensorNodeId.HasValue || old.UavId.HasValue != request.UavId.HasValue || old.GatewayId.HasValue != request.GatewayId.HasValue) throw new BusinessRuleException("Replacement must have the same device type.");
             var eligible = request.SensorNodeId is int s ? await db.SensorNodes.AnyAsync(x => x.Id == s && x.IsActive && x.Zone.FarmId == old.Contract.FarmId,ct)
                 : request.UavId is int u ? await db.Uavs.AnyAsync(x => x.Id == u && x.IsActive,ct) : await db.Gateways.AnyAsync(x => x.Id == request.GatewayId && x.IsActive,ct);

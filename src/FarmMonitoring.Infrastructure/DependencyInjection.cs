@@ -93,6 +93,8 @@ public static class DependencyInjection
         services.AddSingleton(provider => provider.GetRequiredService<IOptions<RentalExpirationSettings>>().Value);
         services.AddScoped<RentalExpirationService>();
         services.AddScoped<ZoneExpansionRepository>();
+        services.AddScoped<CropConversionRepository>();
+        services.AddScoped<FarmMonitoring.Application.Features.Rentals.ICropConversionRepository>(s => s.GetRequiredService<CropConversionRepository>());
         services.AddScoped<FarmMonitoring.Application.Features.Rentals.IZoneExpansionRepository>(s => s.GetRequiredService<ZoneExpansionRepository>());
         services.AddHostedService<RentalExpirationWorker>();
         services.AddScoped<IFarmAccessRepository, FarmAccessRepository>();

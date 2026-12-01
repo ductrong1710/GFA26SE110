@@ -58,6 +58,7 @@ public sealed class ServiceReplacementRepository(AppDbContext db) : IServiceRepl
         var request = new ServiceReplacementRequest(job.Revision,plan.SensorNodeId,plan.UavId,plan.GatewayId,true,plan.Note);
         var old = await CurrentAsync(job, ct);
         if (old.Id != plan.OldAssignmentId) throw new ConflictException("The affected device changed since plan approval.");
+        await CropConversionRepository.GuardReplacementAsync(db, old.Id, ct);
         await db.RentalContracts.FromSqlInterpolated($"SELECT * FROM rental_contracts WHERE id = {old.ContractId} FOR UPDATE").ToArrayAsync(ct);
         if (old.ReturnedAt is not null || old.Contract.Status == RentalStatus.ENDED) throw new ConflictException("The affected equipment is no longer assigned.");
         if (!await db.Farms.AnyAsync(x => x.Id == old.Contract.FarmId && x.IsActive, ct) || !await FarmAccessQuery.AssignedFarmIds(db, old.Contract.OwnerId).ContainsAsync(old.Contract.FarmId, ct))
