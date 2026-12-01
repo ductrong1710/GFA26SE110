@@ -1,5 +1,6 @@
 .pio/
 .tools/
-.vscode/
 include/Secrets.h
 __pycache__/
+*.exe
+*.o

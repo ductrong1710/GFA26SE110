@@ -1,29 +1,37 @@
 #pragma once
-#include "IPAddress.h"
-#include <deque>
-#include <map>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
-#include <algorithm>
-struct Packet { IPAddress ip; uint16_t port; std::string body; };
-extern std::map<uint16_t, std::deque<Packet>> incoming;
-extern std::vector<Packet> outgoing;
-class WiFiUDP {
-    uint16_t local_ = 0, remote_ = 0;
-    IPAddress destination_;
-    std::string body_;
-    Packet current_;
+#include <deque>
+class IPAddress {
+    uint8_t bytes_[4]={};
 public:
-    static unsigned& failedSends() { static unsigned value=0; return value; }
-    static std::map<uint16_t,IPAddress>& bindings() { static std::map<uint16_t,IPAddress> value; return value; }
-    bool begin(IPAddress ip, uint16_t port) { local_ = port; bindings()[port]=ip; return true; }
-    void stop() { incoming[local_].clear(); local_ = 0; }
-    int beginPacket(IPAddress ip, uint16_t port) { destination_=ip; remote_=port; body_.clear(); return 1; }
-    size_t write(const uint8_t* bytes, size_t count) { body_.append(reinterpret_cast<const char*>(bytes),count); return count; }
-    int endPacket() { if(failedSends()) { --failedSends();return 0; } outgoing.push_back({destination_,remote_,body_}); return 1; }
-    int parsePacket() { if (incoming[local_].empty()) return 0; current_=incoming[local_].front(); incoming[local_].pop_front(); return int(current_.body.size()); }
-    IPAddress remoteIP() { return current_.ip; }
-    uint16_t remotePort() { return current_.port; }
-    int read(char* buffer, size_t count) { count=std::min(count,current_.body.size()); memcpy(buffer,current_.body.data(),count); return int(count); }
-    void flush() {}
+    bool fromString(const char* text) {
+        unsigned a,b,c,d; char tail;
+        if(sscanf(text,"%u.%u.%u.%u%c",&a,&b,&c,&d,&tail)!=4||a>255||b>255||c>255||d>255)return false;
+        bytes_[0]=a;bytes_[1]=b;bytes_[2]=c;bytes_[3]=d;return true;
+    }
+    uint8_t operator[](unsigned i)const{return bytes_[i];}
+    bool operator!=(const IPAddress& other)const{return memcmp(bytes_,other.bytes_,4)!=0;}
+    std::string toString()const{return "192.168.4.2";}
+};
+struct Incoming {std::string data;IPAddress ip;uint16_t port;};
+class WiFiUDP {
+    std::string buffer_;
+public:
+    static std::vector<std::string> sent;
+    static std::deque<Incoming> incoming;
+    static bool failSend;
+    bool begin(uint16_t){return true;}
+    void stop(){incoming.clear();}
+    int beginPacket(IPAddress,uint16_t){buffer_.clear();return !failSend;}
+    size_t write(const uint8_t* bytes,size_t count){buffer_.append(reinterpret_cast<const char*>(bytes),count);return count;}
+    int endPacket(){sent.push_back(buffer_);return 1;}
+    int parsePacket(){return incoming.empty()?0:int(incoming.front().data.size());}
+    IPAddress remoteIP(){return incoming.front().ip;}
+    uint16_t remotePort(){return incoming.front().port;}
+    void flush(){incoming.pop_front();}
+    int read(uint8_t* bytes,size_t size){size_t n=incoming.front().data.size();if(n>size)n=size;memcpy(bytes,incoming.front().data.data(),n);incoming.pop_front();return int(n);}
 };

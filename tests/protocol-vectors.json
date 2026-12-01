@@ -1,0 +1,61 @@
+{
+  "secret": "test-only-gps-key-0123456789abcdef",
+  "vectors": [
+    {
+      "packet": {
+        "version": 1,
+        "type": "hello",
+        "deviceId": "UAV-GPS-01",
+        "bootId": "11111111111111111111111111111111",
+        "sessionId": "",
+        "sequence": 102,
+        "uptimeMs": 102000
+      },
+      "canonical": "GPSUDP1\nhello\nUAV-GPS-01\n11111111111111111111111111111111\n\n102\n102000\n",
+      "signature": "7ca2d105bed5e2605a0bdbff49f59fc784a48f647ae5aea4e4fcbf908387fe7f"
+    },
+    {
+      "packet": {
+        "version": 1,
+        "type": "challenge",
+        "deviceId": "UAV-GPS-01",
+        "bootId": "11111111111111111111111111111111",
+        "sessionId": "22222222222222222222222222222222",
+        "sequence": 102,
+        "uptimeMs": 102000
+      },
+      "canonical": "GPSUDP1\nchallenge\nUAV-GPS-01\n11111111111111111111111111111111\n22222222222222222222222222222222\n102\n102000\n",
+      "signature": "6e9966a480d53dcac334949fec53ae8768d422ade4701ca4a54e66ee8ccce9a5"
+    },
+    {
+      "packet": {
+        "version": 1,
+        "type": "gps",
+        "deviceId": "UAV-GPS-01",
+        "bootId": "11111111111111111111111111111111",
+        "sessionId": "22222222222222222222222222222222",
+        "sequence": 102,
+        "uptimeMs": 102000,
+        "nmea": "$GPGSV,1,1,00*79"
+      },
+      "canonical": "GPSUDP1\ngps\nUAV-GPS-01\n11111111111111111111111111111111\n22222222222222222222222222222222\n102\n102000\n$GPGSV,1,1,00*79",
+      "signature": "888328454d394b6c40c5a0596b47e140127ea80c8e23e09cef2f480495c507ee"
+    },
+    {
+      "packet": {
+        "version": 1,
+        "type": "health",
+        "deviceId": "UAV-GPS-01",
+        "bootId": "11111111111111111111111111111111",
+        "sessionId": "22222222222222222222222222222222",
+        "sequence": 102,
+        "uptimeMs": 102000,
+        "gpsConnected": true,
+        "gpsFix": false,
+        "wifiRssi": -62
+      },
+      "canonical": "GPSUDP1\nhealth\nUAV-GPS-01\n11111111111111111111111111111111\n22222222222222222222222222222222\n102\n102000\n1,0,-62",
+      "signature": "d45b8f2c1d40c6f1cf5335df4e3072c86b75e88cb7ee12bffe7f38e8bd7b2a38"
+    }
+  ]
+}

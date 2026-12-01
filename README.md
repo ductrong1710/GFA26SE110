@@ -1,61 +1,23 @@
-# ESP32 UAV Gateway — Phases 1–8
+# ESP32 GPS transmitter — GFA26SE110
 
-Admin-triggered 1m/3s flight tests use the explicit [flight-test profile](docs/FLIGHT_TEST.md).
+ESP32 chỉ là ngoại vi GPS đặt trên UAV. Pi ở mặt đất giữ toàn bộ mission, Tello SDK/telemetry/video, sensor HTTP, SQLite và Backend. Firmware này không có lệnh bay, web portal, LittleFS, gateway API, thu sensor hay đồng bộ Backend.
 
-Mission pull and autonomous Tello extension: see [MISSION_OPERATIONS.md](docs/MISSION_OPERATIONS.md).
-Default ground-test mode prevents takeoff; the configurable altitude ceiling is 40 cm.
-For backend Tello missions, use the explicit `mission_flight` profile with a 1 m
-target and 0.8–1.2 m operating range. See [mission setup and local start](docs/MISSION_FLIGHT.md).
-The current backend lacks device mission endpoints; the adapter/mock does not imply live backend integration.
+## Build và cấu hình
 
-ESP32 Dev Module (4 MB), PlatformIO, Arduino, LittleFS, ArduinoJson 6.21.5.
+1. Copy `include/Secrets.example.h` thành `include/Secrets.h` (đã gitignore).
+2. Đặt SSID/password Pi AP, deviceId `UAV-GPS-01` và sharedSecret riêng giống `GPS_SHARED_SECRET` phía Pi (32–128 ký tự ASCII không khoảng trắng). Không dùng lại Backend API key hoặc sensor token. Bản mẫu compile được nhưng mạng bị tắt cho tới khi cấu hình hợp lệ.
+3. `pio run -e esp32dev`. UART mặc định GPIO16 RX, GPIO17 TX, 9600 8N1; Pi `192.168.4.1:5005`. Xem docs để đổi qua build_flags.
+4. `python tests/run_host.py` trên Windows có MinGW; script build actual C++ parser/session/transmitter/protocol với stub I/O và BCrypt HMAC độc lập, đối chiếu Python hashlib. Không có truy cập thiết bị trong host tests.
 
-Implemented: AP + optional STA, authenticated in-memory node registry, local REST
-APIs, persistent measurement deduplication, save-before-ACK sensor collection,
-NTP time and repository-compatible backend synchronization. No ESP8266 firmware
-is included. The isolated Tello extension adds single-ESP32 flight control and
-post-landing Internet synchronization; see [Tello ground and flight tests](docs/TELLO_OPERATIONS.md).
+Chỉ người vận hành tự chạy upload khi đã chọn đúng cổng và tháo tải khỏi UAV:
 
-Start with [configuration, build/upload commands and complete test runbook](docs/OPERATIONS.md).
-Configure Wi-Fi and backend without reflashing at `/config`: see [local configuration](docs/CONFIGURATION.md).
-See [file inventory](docs/FILES.md) and [Phase 4 registration API tests](docs/PHASE4.md).
-
-The existing AP remains UAV_GATEWAY at http://192.168.4.1. Secrets.h is ignored
-by Git. Optional Internet/backend configuration is disabled until filled in.
-Do not upload a filesystem image over pending measurements.
-
-Build from this directory in PowerShell:
-
-```powershell
-.\.tools\platformio\Scripts\pio.exe run -e esp32dev
+```sh
+pio run -e esp32dev -t upload --upload-port COM7
+pio device monitor --port COM7 --baud 115200
 ```
 
-HTTP APIs:
+Trên Linux thay COM7 bằng thiết bị serial thực tế. Không chạy erase/erase_flash/uploadfs; firmware không mount hoặc format LittleFS. Việc nạp phần mềm vẫn cần kiểm tra đúng board/cổng/nguồn.
 
-- GET /api/gateway/status
-- GET /api/gateway/nodes
-- GET /api/gateway/time
-- POST /api/gateway/nodes/register (X-Device-Code + X-Device-Token required)
+GPS không có hàng đợi retransmit. UART luôn được đọc; mất Wi-Fi thì bỏ gói chưa gửi, kết nối lại chỉ gửi câu vừa đọc sau handshake mới. GGA/RMC/GSA/GSV checksum được giữ nguyên, no-fix vẫn chuyển tới Pi. Health mỗi 3 giây có danh tính, RSSI, UART/fix và counters; không log password/key.
 
-Phases 5–8 have build and host mock verification; real hardware integration and
-power-interruption tests remain to be performed using the runbook. Earlier
-hardware verification does not establish validation of these new phases.
-
-## Audit remediation (2026-10-28)
-
-All local Tello and mission POST controls, including land/abort, require access through
-UAV_GATEWAY, HTTP Digest authentication (`admin`, configured AP password), and the
-current `X-Config-Token` returned as `csrfToken` by authenticated GET `/api/config`.
-Basic authentication and requests arriving through STA are rejected. The token changes
-at reboot. Existing unauthenticated curl/PowerShell examples must supply these credentials.
-Public status GETs and node registration retain their existing contracts.
-
-PowerShell example (prompts for the AP password, does not put it in shell history):
-```powershell
-$gatewayConfig = curl.exe --silent --show-error --digest --user admin http://192.168.4.1/api/config | ConvertFrom-Json
-# Run a control only when intended; this example requests landing.
-curl.exe --digest --user admin -X POST -H "X-Config-Token: $($gatewayConfig.csrfToken)" http://192.168.4.1/api/tello/land
-```
-The manual `tests/tello_http.py` checks prompt for the password and fetch the token;
-they send invalid control inputs only. Neither this documentation nor tests were used
-to send live flight commands during remediation.
+Tài liệu: [Đấu nối](docs/WIRING.md), [Cấu hình](docs/CONFIGURATION.md), [UDP protocol](docs/UDP_PROTOCOL.md), [Test và rollback](docs/TESTING.md).
