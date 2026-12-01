@@ -2,6 +2,22 @@
 
 For a fresh checkout, see [Chạy backend SmartFarm sau khi pull](docs/RUN_BACKEND_LOCAL.md).
 
+## Docker local
+
+Đặt hai checkout theo cấu trúc `BE/GFA26SE110` và `FE` dưới cùng một thư mục cha. Chạy các lệnh Compose từ `BE/GFA26SE110`. Dùng Docker Desktop và PostgreSQL Windows đang có schema tương thích. Compose kết nối tới `host.docker.internal:5432`. Chuẩn bị `.env` từ `.env.example`, điền thông tin PostgreSQL và khóa ký JWT của môi trường local. Giữ `.env` và file user secrets ngoài Git.
+
+| Công việc | Lệnh |
+| --- | --- |
+| Chạy lần đầu hoặc cập nhật BE/FE | `docker compose up -d --build` |
+| Khởi động hằng ngày | `docker compose up -d` |
+| Xem địa chỉ Quick Tunnel | `docker compose logs cloudflared` |
+| Áp dụng PUBLIC_BASE_URL mới | `docker compose up -d --force-recreate api` |
+| Dừng stack local | `docker compose stop` |
+
+Mở `http://localhost:8081`. Compose dùng FE tĩnh qua Nginx, Caddy và một API. Cổng 5173 vẫn dành cho Vite khi chạy FE độc lập. Để Vite dùng API của stack Docker, chạy từ FE với `VITE_API_PROXY_TARGET=http://127.0.0.1:8081`. API dùng volume `farm-monitoring-payos-test_data_protection_keys` để giữ khóa qua lần recreate. Khi chuyển từ stack cũ, kiểm tra các API đang chạy và bảo toàn khóa riêng của từng container trước khi chuyển đổi.
+
+Để kiểm thử PayOS, lấy URL HTTPS hiện hành từ log và kiểm tra URL truy cập được. Kiểm tra các giao dịch chưa hoàn thành trước khi đổi URL. Đặt `PUBLIC_BASE_URL` bằng URL đó rồi recreate riêng API. Cập nhật thủ công webhook PayOS thành `<PUBLIC_BASE_URL>/api/payments/payos/webhook`. Quick Tunnel có thể đổi URL khi dừng và khởi động lại. Thành viên chưa cấu hình ba khóa PayOS qua user secrets vẫn có thể sử dụng các chức năng thông thường. Khởi tạo thanh toán cần cấu hình PayOS và URL HTTPS hợp lệ.
+
 ASP.NET Core backend for authentication/users, farms/zones, sensors, UAVs/gateways, missions, telemetry, offline synchronization, thresholds, alerts/notifications and reports. Current contracts are maintained in AGENTS.md, ARCHITECTURE.md, DATABASE.md, API.md and BUSINESS_RULES.md.
 
 ## Structure

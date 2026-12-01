@@ -1,0 +1,67 @@
+name: farm-monitoring-payos-test
+
+services:
+  api:
+    build: .
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConsultationGeocoding__PhotonSearchUrl: ${CONSULTATION_PHOTON_SEARCH_URL-https://photon.komoot.io/api/}
+      ConsultationGeocoding__NominatimBaseUrl: ${CONSULTATION_NOMINATIM_BASE_URL:-}
+      ConsultationGeocoding__DailyLimit: "${CONSULTATION_NOMINATIM_DAILY_LIMIT:-200}"
+      ConnectionStrings__DefaultConnection: "Host=host.docker.internal;Port=${DB_PORT:-5432};Database=${DB_NAME:-UAV};Username=${DB_USER:-postgres};Password=${DB_PASSWORD:?Set DB_PASSWORD in .env}"
+      Jwt__Issuer: ${JWT_ISSUER:-FarmMonitoring.Api}
+      Jwt__Audience: ${JWT_AUDIENCE:-FarmMonitoring.Web}
+      Jwt__SecretKey: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      Jwt__AccessTokenExpirationMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-15}
+      Jwt__RefreshTokenExpirationDays: ${JWT_REFRESH_TOKEN_DAYS:-7}
+      PayOS__ReturnUrl: ${PUBLIC_BASE_URL:-http://localhost:8081}/payments/payos/return
+      PayOS__CancelUrl: ${PUBLIC_BASE_URL:-http://localhost:8081}/payments/payos/cancel
+      Email__ConsultationAppUrl: ${PUBLIC_BASE_URL:-http://localhost:8081}
+      Cors__AllowedOrigins__0: ${PUBLIC_BASE_URL:-http://localhost:8081}
+      HttpsRedirection__Enabled: "false"
+      ForwardedHeaders__Enabled: "false"
+      SEED_ADMIN_EMAIL: ""
+      SEED_ADMIN_PASSWORD: ""
+    volumes:
+      - type: bind
+        source: ${APPDATA:?APPDATA environment variable is required}/Microsoft/UserSecrets/FarmMonitoring-Api-Development
+        target: /home/app/.microsoft/usersecrets/FarmMonitoring-Api-Development
+        read_only: true
+      - data_protection_keys:/home/app/.aspnet/DataProtection-Keys
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    networks: [app]
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../../FE
+      target: runtime
+    networks: [app]
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2-alpine
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on: [api, web]
+    networks: [app]
+    restart: unless-stopped
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: ["tunnel", "--no-autoupdate", "--url", "http://proxy:80"]
+    depends_on: [proxy]
+    networks: [app]
+    restart: unless-stopped
+
+networks:
+  app:
+    driver: bridge
+
+volumes:
+  data_protection_keys:
+    name: farm-monitoring-payos-test_data_protection_keys
