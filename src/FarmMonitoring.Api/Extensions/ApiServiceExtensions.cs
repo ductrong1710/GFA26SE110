@@ -40,6 +40,30 @@ public static class ApiServiceExtensions
 {
     public static IServiceCollection AddApiServices(this IServiceCollection services)
     {
+        services.AddOptions<ReverseGeocodingSettings>().BindConfiguration("ConsultationGeocoding");
+        services.AddHttpClient("ConsultationReverseGeocoding", client =>
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("SmartFarm-Consultation/1.0"))
+            .RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+            }).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddSingleton<IReverseGeocoder>(provider => new NominatimReverseGeocoder(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient("ConsultationReverseGeocoding"),
+            provider.GetRequiredService<IOptions<ReverseGeocodingSettings>>().Value));
+        services.AddHttpClient("ConsultationAddressSearch", client =>
+        {
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("SmartFarm-Consultation/1.0");
+            client.MaxResponseContentBufferSize = 256 * 1024;
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        }).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddSingleton<IConsultationAddressSearch>(provider => new PhotonConsultationAddressSearch(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient("ConsultationAddressSearch"),
+            provider.GetRequiredService<IConfiguration>()["ConsultationGeocoding:PhotonSearchUrl"],
+            provider.GetRequiredService<ILogger<PhotonConsultationAddressSearch>>()));
         services.AddHttpClient(GoogleMapsLinkResolver.ClientName)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
