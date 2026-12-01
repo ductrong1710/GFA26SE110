@@ -60,6 +60,7 @@ public static class DependencyInjection
         services.AddScoped<ICropSupportRepository, CropSupportRepository>();
         services.AddScoped<ICropSeasonRepository, CropSeasonRepository>();
         services.AddScoped<IServiceJobRepository, ServiceJobRepository>();
+        services.AddScoped<IMf03Commands, Mf03Commands>();
         services.AddScoped<IMaintenanceScheduleRepository, MaintenanceScheduleRepository>();
         services.AddOptions<MaintenanceSchedulerSettings>().Bind(configuration.GetSection("MaintenanceScheduler"))
             .Validate(x => x.IntervalSeconds is >= 1 and <= 86400, "Maintenance scheduler interval must be between 1 and 86400 seconds.").ValidateOnStart();

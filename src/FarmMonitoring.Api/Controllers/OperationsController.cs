@@ -21,8 +21,8 @@ public sealed class OperationsController(OperationsService repository, ICurrentU
     public async Task<object> Calendar(DateTimeOffset from, DateTimeOffset to, int? technicianId, CancellationToken ct)
     { Period(from,to); return ApiResponse<object>.Ok(await repository.CalendarAsync(Actor,from,to,technicianId,ct)); }
     [HttpGet("available-technicians")]
-    public async Task<object> Available(DateTimeOffset from, DateTimeOffset to, string? excludeType, int? excludeId, CancellationToken ct)
-    { Period(from,to); return ApiResponse<object>.Ok(await repository.AvailableAsync(Actor,from,to,excludeType,excludeId,ct)); }
+    public async Task<object> Available(DateTimeOffset from, DateTimeOffset to, string? excludeType, int? excludeId, DateTimeOffset? departureAt, DateTimeOffset? returnAt, CancellationToken ct)
+    { Period(from,to); return ApiResponse<object>.Ok(await repository.AvailableAsync(Actor,from,to,excludeType,excludeId,ct,departureAt,returnAt)); }
     [HttpGet("dashboard")]
     public async Task<object> Dashboard(DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
     { Period(from,to); return ApiResponse<object>.Ok(await repository.DashboardAsync(Actor,from,to,ct)); }
@@ -43,4 +43,20 @@ public sealed class OperationsController(OperationsService repository, ICurrentU
     public async Task<object> Review(int planId, ReviewServicePlan request, CancellationToken ct) => ApiResponse<object>.Ok(await repository.ReviewAsync(Actor,planId,request,ct));
     [HttpPost("service-plans/{planId:int}/execute"), RequestSizeLimit(45 * 1024 * 1024)]
     public async Task<object> Execute(int planId, ExecuteServicePlan request, CancellationToken ct) => ApiResponse<object>.Ok(await repository.ExecuteAsync(Actor,planId,request,ct));
+    [HttpPost("service-plans/{planId:int}/owner-decision")]
+    public async Task<object> OwnerDecision(int planId, OwnerPlanDecision request, CancellationToken ct) => ApiResponse<object>.Ok(await repository.OwnerDecisionAsync(Actor, planId, request, ct));
+    [HttpGet("/api/service-jobs/{jobId:int}/supply-requests")]
+    public async Task<object> Supplies(int jobId, CancellationToken ct) => ApiResponse<object>.Ok(await repository.SuppliesAsync(Actor, jobId, ct));
+    [HttpPost("/api/service-jobs/{jobId:int}/supply-requests")]
+    public async Task<object> RequestSupply(int jobId, SupplyRequest request, CancellationToken ct) => ApiResponse<object>.Ok(await repository.RequestSupplyAsync(Actor, jobId, request, ct));
+    [HttpPost("/api/service-jobs/{jobId:int}/supply-requests/{requestId:int}/{operation:regex(^(review|receive|return)$)}")]
+    public async Task<object> DecideSupply(int jobId, int requestId, [FromRoute] string operation, SupplyDecision request, CancellationToken ct) => ApiResponse<object>.Ok(await repository.DecideSupplyAsync(Actor, jobId, requestId, operation, request, ct));
+    [HttpGet("/api/{resource:regex(^(service-jobs|installation-jobs)$)}/{id:int}/reschedule-requests")]
+    public async Task<object> Reschedules(string resource, int id, CancellationToken ct) => ApiResponse<object>.Ok(await repository.ReschedulesAsync(Actor, resource, id, ct));
+    [HttpPost("/api/{resource:regex(^(service-jobs|installation-jobs)$)}/{id:int}/reschedule-requests")]
+    public async Task<object> RequestReschedule(string resource, int id, JobRescheduleRequestDto request, CancellationToken ct) => ApiResponse<object>.Ok(await repository.RequestRescheduleAsync(Actor, resource, id, request, ct));
+    [HttpGet("/api/{resource:regex(^(service-jobs|installation-jobs)$)}/{id:int}/reschedule-requests/{requestId:int}/suggestions")]
+    public async Task<object> SuggestReschedule(string resource, int id, int requestId, CancellationToken ct) => ApiResponse<object>.Ok(await repository.SuggestRescheduleAsync(Actor, resource, id, requestId, ct));
+    [HttpPost("/api/{resource:regex(^(service-jobs|installation-jobs)$)}/{id:int}/reschedule-requests/{requestId:int}/review")]
+    public async Task<object> ReviewReschedule(string resource, int id, int requestId, JobRescheduleReview request, CancellationToken ct) => ApiResponse<object>.Ok(await repository.ReviewRescheduleAsync(Actor, resource, id, requestId, request, ct));
 }

@@ -5,6 +5,7 @@ public sealed class ServiceReport
     public string? PaperworkJson { get; set; }
     public int? ReplacementId { get; set; }
     public ServiceDeviceReplacement? Replacement { get; set; }
+    public int? PlanId { get; set; }
     public int Id { get; set; }
     public int JobId { get; set; }
     public ServiceJob Job { get; set; } = null!;

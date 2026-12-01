@@ -21,7 +21,7 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",result.GetProperty("accessToken").GetString()); return client;
     }
     [Fact]
-    public async Task Paper_service_plan_keeps_assignment_until_final_admin_approval_and_freezes_prices()
+    public async Task Service_plan_replaces_at_execution_preserves_price_and_requires_owner_acceptance()
     {
         using var admin=await Login("admin@example.com"); using var owner=await Login("owner@example.com");
         var email=$"workflow-{Guid.NewGuid():N}@example.com";
@@ -36,41 +36,48 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         await factory.AssignFarmAsync(farm.Id,"owner@example.com");await factory.SeedRentalAsync(farm.Id,old.Id,gateway.Id);
         var assignment=await db.RentalDeviceAssignments.SingleAsync(x=>x.UavId==old.Id);
         var job=new ServiceJob{RentalDeviceAssignmentId=assignment.Id,TechnicianId=techId,Type=ServiceJobType.REPAIR,Status=ServiceJobStatus.IN_PROGRESS,ScheduledAt=DateTimeOffset.UtcNow,ScheduledEndAt=DateTimeOffset.UtcNow.AddHours(2),CreatedAt=DateTimeOffset.UtcNow};
-        db.ServiceJobs.Add(job);await db.SaveChangesAsync();var path=$"/api/service-jobs/{job.Id}";
+        db.ServiceJobs.Add(job);await db.SaveChangesAsync();
+        db.ServiceJobAssignments.Add(new ServiceJobAssignment { JobId=job.Id, Sequence=1, TechnicianId=techId, IsCurrent=true,
+            Decision=ServiceAssignmentDecision.ACCEPTED, AssignedById=(await db.Users.SingleAsync(x=>x.Email=="admin@example.com")).Id,
+            AssignedAt=job.CreatedAt, DecidedAt=job.CreatedAt, Note="Accepted fixture", ScheduledAt=job.ScheduledAt!.Value, ScheduledEndAt=job.ScheduledEndAt!.Value });
+        await db.SaveChangesAsync();var path=$"/api/service-jobs/{job.Id}";
         var price=await Data(await admin.PostAsJsonAsync("/api/admin/public-components",new {title="Antenna",body="Replacement antenna",expectedRevision=0,replacementPriceVnd=200000}));var priceId=price.GetProperty("id").GetInt32();
         await Data(await admin.PostAsJsonAsync($"/api/admin/public-components/{priceId}/publish",new {expectedRevision=1}));
-        var proposed=await Data(await technician.PostAsJsonAsync($"/api/operations/service-jobs/{job.Id}/plans",new {expectedRevision=1,note="Approved repair method requested",uavId=next.Id,lines=new[]{new{publicContentId=priceId,quantity=2,warranty=false,reason="Accidental damage"}}}));
+        var proposed=await Data(await technician.PostAsJsonAsync($"/api/operations/service-jobs/{job.Id}/plans",new {expectedRevision=1,note="Approved repair method requested",handlingType="REPLACEMENT",uavId=next.Id,lines=new[]{new{publicContentId=priceId,quantity=2,warranty=false,reason="Accidental damage"}}}));
         var planId=proposed[0].GetProperty("id").GetInt32();Assert.Equal(400000,proposed[0].GetProperty("totalVnd").GetDecimal());
         Assert.Null((await db.RentalDeviceAssignments.AsNoTracking().SingleAsync(x=>x.Id==assignment.Id)).ReturnedAt);
         Assert.Equal(HttpStatusCode.Forbidden,(await owner.PostAsJsonAsync($"/api/operations/service-plans/{planId}/review",new{expectedRevision=2,approve=true,note="No"})).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await technician.PostAsJsonAsync($"/api/operations/service-plans/{planId}/execute",new{expectedRevision=2,signedAgreement=new[]{Image},oldDeviceImages=new[]{Image},newDeviceImages=new[]{Image}})).StatusCode);
         await Data(await admin.PostAsJsonAsync($"/api/operations/service-plans/{planId}/review",new{expectedRevision=2,approve=true,note="Method and warranty checked"}));
         await Data(await admin.PutAsJsonAsync($"/api/admin/public-components/{priceId}",new{title="Antenna",body="New price",expectedRevision=2,replacementPriceVnd=300000}));
-        var executed=await Data(await technician.PostAsJsonAsync($"/api/operations/service-plans/{planId}/execute",new{expectedRevision=3,signedAgreement=new[]{Image},oldDeviceImages=new[]{Image},newDeviceImages=new[]{Image}}));Assert.Equal(400000,executed[0].GetProperty("totalVnd").GetDecimal());
-        var report=await Data(await technician.PostAsJsonAsync(path+"/reports",new{expectedRevision=4,cause="Broken antenna",work="Replace and test",components="Antenna",testResults="Passed",notes="Paper signed",connectivityPassed=true,operationPassed=true,signedHandover=new[]{Image}}));
-        Assert.Null((await db.RentalDeviceAssignments.AsNoTracking().SingleAsync(x=>x.Id==assignment.Id)).ReturnedAt);
-        var reportId=report.GetProperty("id").GetInt32();
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/approve",
-            new { expectedRevision = 5, reportId, note = "Signed documents only" })).StatusCode);
-        Assert.Equal(ServiceJobStatus.REPORT_SUBMITTED, await db.ServiceJobs.Where(x => x.Id == job.Id).Select(x => x.Status).SingleAsync());
-        await Data(await owner.PostAsJsonAsync(path + "/confirm-operation",
-            new { expectedRevision = 5, reportId, note = "Operation checked by owner" }));
+        await Data(await owner.PostAsJsonAsync($"/api/operations/service-plans/{planId}/owner-decision",new{expectedRevision=3,approve=true,note="Accept quoted amount"}));
+        var supplies=path+"/supply-requests";
+        var supply=(await Data(await technician.PostAsJsonAsync(supplies,new{expectedRevision=4,planId,note="Request quoted items"})))[0].GetProperty("id").GetInt32();
+        await Data(await admin.PostAsJsonAsync(supplies+$"/{supply}/review",new{expectedRevision=5,approve=true,note="Approved issue"}));
+        await Data(await technician.PostAsJsonAsync(supplies+$"/{supply}/receive",new{expectedRevision=6,approve=true,note="Received items"}));
         var ownerId=(await db.Users.SingleAsync(x=>x.Email=="owner@example.com")).Id;
         var mission=new Mission{FarmId=farm.Id,UavId=old.Id,Name="Active flight blocks replacement",Status=MissionStatus.RUNNING,CreatedByUserId=ownerId,CreatedAt=DateTimeOffset.UtcNow};db.Missions.Add(mission);await db.SaveChangesAsync();
-        Assert.Equal(HttpStatusCode.Conflict,(await admin.PostAsJsonAsync(path+"/approve",new{expectedRevision=6,reportId,note="Flight still active"})).StatusCode);
-        Assert.Equal(ServicePlanStatus.EXECUTED,(await db.ServicePlans.AsNoTracking().SingleAsync(x=>x.Id==planId)).Status);
+        var execution=new{expectedRevision=7,signedAgreement=new[]{Image},oldDeviceImages=new[]{Image},newDeviceImages=new[]{Image}};
+        Assert.Equal(HttpStatusCode.Conflict,(await technician.PostAsJsonAsync($"/api/operations/service-plans/{planId}/execute",execution)).StatusCode);
         Assert.Null((await db.RentalDeviceAssignments.AsNoTracking().SingleAsync(x=>x.Id==assignment.Id)).ReturnedAt);
         await db.Missions.Where(x=>x.Id==mission.Id).ExecuteUpdateAsync(x=>x.SetProperty(m=>m.Status,MissionStatus.COMPLETED));
-        var attempts=await Task.WhenAll(admin.PostAsJsonAsync(path+"/approve",new{expectedRevision=6,reportId,note="Signed papers, price and tests verified"}),admin.PostAsJsonAsync(path+"/approve",new{expectedRevision=6,reportId,note="Concurrent approval"}));
+        var executed=await Data(await technician.PostAsJsonAsync($"/api/operations/service-plans/{planId}/execute",execution));
+        Assert.Equal(400000,executed[0].GetProperty("totalVnd").GetDecimal());
+        Assert.NotNull((await db.RentalDeviceAssignments.AsNoTracking().SingleAsync(x=>x.Id==assignment.Id)).ReturnedAt);
+        var report=await Data(await technician.PostAsJsonAsync(path+"/reports",new{expectedRevision=8,planId,cause="Broken antenna",work="Replace and test",components="Antenna",testResults="Passed",notes="Paper signed",connectivityPassed=true,operationPassed=true,signedHandover=new[]{Image}}));
+        var reportId=report.GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.Conflict,(await admin.PostAsJsonAsync(path+"/approve",new{expectedRevision=9,reportId,note="Signed documents only"})).StatusCode);
+        await Data(await owner.PostAsJsonAsync(path+"/confirm-operation",new{expectedRevision=9,reportId,note="Operation checked by owner"}));
+        var attempts=await Task.WhenAll(admin.PostAsJsonAsync(path+"/approve",new{expectedRevision=10,reportId,note="Signed papers, price and tests verified"}),admin.PostAsJsonAsync(path+"/approve",new{expectedRevision=10,reportId,note="Concurrent approval"}));
         Assert.Single(attempts,x=>x.IsSuccessStatusCode);Assert.Single(attempts,x=>x.StatusCode==HttpStatusCode.Conflict);
         var approved=await Data(attempts.Single(x=>x.IsSuccessStatusCode));
         var replacementEvent = approved.GetProperty("history").EnumerateArray().Single(x => x.GetProperty("action").GetString() == "DEVICE_REPLACED");
         Assert.Equal(techId, replacementEvent.GetProperty("technicianId").GetInt32());
-        Assert.Equal((await Data(await admin.GetAsync("/api/auth/me"))).GetProperty("id").GetInt32(), replacementEvent.GetProperty("userId").GetInt32());
+        Assert.Equal(techId, replacementEvent.GetProperty("userId").GetInt32());
         Assert.Equal("CLOSED",approved.GetProperty("status").GetString());Assert.Equal(next.Code,approved.GetProperty("currentDeviceCode").GetString());
         Assert.NotNull((await db.RentalDeviceAssignments.AsNoTracking().SingleAsync(x=>x.Id==assignment.Id)).ReturnedAt);
         Assert.False((await db.Uavs.AsNoTracking().SingleAsync(x=>x.Id==old.Id)).IsActive);
-        Assert.Equal(HttpStatusCode.Conflict,(await admin.PostAsJsonAsync(path+"/approve",new{expectedRevision=6,reportId,note="Duplicate"})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await admin.PostAsJsonAsync(path+"/approve",new{expectedRevision=10,reportId,note="Duplicate"})).StatusCode);
         Assert.Single(await db.ServiceDeviceReplacements.Where(x=>x.JobId==job.Id).ToArrayAsync());
         await Data(await admin.GetAsync($"/api/operations/device-history?code={old.Code}"));
         var successor = await db.ServiceDeviceReplacements.Where(x => x.JobId == job.Id).Select(x => x.NewAssignmentId).SingleAsync();
@@ -89,6 +96,8 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         Assert.Single(await db.ServiceDeviceReplacements.Where(x => x.JobId == job.Id).ToArrayAsync());
         Assert.True((await Data(await owner.GetAsync(path + $"/reports/{reportId}"))).GetProperty("approved").GetBoolean());
         var revision = reopened.GetProperty("revision").GetInt32();
+        var attempt=reopened.GetProperty("assignments").EnumerateArray().Single(x=>x.GetProperty("isCurrent").GetBoolean()).GetProperty("id").GetInt32();
+        await Data(await technician.PostAsJsonAsync(path+$"/assignments/{attempt}/accept",new{expectedRevision=revision++,note="Accept follow-up"}));
         await Data(await technician.PostAsJsonAsync(path + "/start", new { expectedRevision = revision++ }));
         var inspection = await Data(await technician.PostAsJsonAsync($"/api/operations/service-jobs/{job.Id}/plans",
             new { expectedRevision = revision++, note = "Inspect the new UAV without replacing it", lines = Array.Empty<object>() }));
@@ -96,15 +105,14 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         await Data(await admin.PostAsJsonAsync(inspectionPath + "/review", new { expectedRevision = revision++, approve = true, note = "Inspect only" }));
         await Data(await technician.PostAsJsonAsync(inspectionPath + "/execute", new { expectedRevision = revision++, signedAgreement = new[] { Image } }));
         var inspectionReport = await Data(await technician.PostAsJsonAsync(path + "/reports", new {
-            expectedRevision = revision++, cause = "Follow-up inspection", work = "Checked replacement antenna", components = "None",
+            expectedRevision = revision++, planId = inspection[0].GetProperty("id").GetInt32(), cause = "Follow-up inspection", work = "Checked replacement antenna", components = "None",
             testResults = "Passed", notes = "No additional parts", connectivityPassed = true, operationPassed = true, signedHandover = new[] { Image }
         }));
-        var replacementId = (await Data(await owner.GetAsync(path + $"/reports/{reportId}"))).GetProperty("replacement").GetProperty("id").GetInt32();
-        Assert.Equal(replacementId, inspectionReport.GetProperty("replacement").GetProperty("id").GetInt32());
+        Assert.Equal(JsonValueKind.Null, inspectionReport.GetProperty("replacement").ValueKind);
         var inspectionId = inspectionReport.GetProperty("id").GetInt32();
         await Data(await owner.PostAsJsonAsync(path + "/confirm-operation", new { expectedRevision = revision++, reportId = inspectionId, note = "Confirmed inspection" }));
         await Data(await admin.PostAsJsonAsync(path + "/approve", new { expectedRevision = revision, reportId = inspectionId, note = "Inspection complete" }));
-        Assert.Equal(replacementId, (await Data(await owner.GetAsync(path + $"/reports/{inspectionId}"))).GetProperty("replacement").GetProperty("id").GetInt32());
+        Assert.Equal(JsonValueKind.Null, (await Data(await owner.GetAsync(path + $"/reports/{inspectionId}"))).GetProperty("replacement").ValueKind);
         Assert.Single(await db.ServiceDeviceReplacements.Where(x => x.JobId == job.Id).ToArrayAsync());
         Assert.Equal(next.Code, (await Data(await owner.GetAsync(path + $"/reports/{reportId}"))).GetProperty("replacement").GetProperty("newDeviceCode").GetString());
     }

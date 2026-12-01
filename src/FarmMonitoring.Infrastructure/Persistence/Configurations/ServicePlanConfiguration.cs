@@ -7,8 +7,29 @@ public sealed class ServicePlanConfiguration : IEntityTypeConfiguration<ServiceP
 {
     public void Configure(EntityTypeBuilder<ServicePlan> b)
     {
-        b.ToTable("service_plans"); b.HasKey(x => x.Id);
+        b.ToTable("service_plans", t =>
+        {
+            t.HasCheckConstraint("ck_service_plan_version", "version > 0");
+            t.HasCheckConstraint("ck_service_plan_total", "total_vnd >= 0");
+            t.HasCheckConstraint("ck_service_plan_target", "num_nonnulls(sensor_node_id, uav_id, gateway_id) <= 1");
+            t.HasCheckConstraint("ck_service_plan_handling", "handling_type IN ('MAINTENANCE','REPAIR','REPLACEMENT')");
+            t.HasCheckConstraint("ck_service_plan_supersedes", "supersedes_id IS NULL OR supersedes_id <> id");
+            t.HasCheckConstraint("ck_service_plan_owner_decision", "(owner_approved_by_id IS NULL) = (owner_approved_at IS NULL)");
+        }); b.HasKey(x => x.Id);
+        b.HasAlternateKey(x => new { x.Id, x.JobId });
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+        b.Property(x => x.Version).HasColumnName("version");
+        b.Property(x => x.HandlingType).HasColumnName("handling_type").HasMaxLength(20);
+        b.Property(x => x.WarrantyEvidenceJson).HasColumnName("warranty_evidence_json").HasColumnType("jsonb");
+        b.Property(x => x.ContractSnapshotJson).HasColumnName("contract_snapshot_json").HasColumnType("jsonb");
+        b.Property(x => x.OwnerApprovedById).HasColumnName("owner_approved_by_id");
+        b.Property(x => x.OwnerApprovedAt).HasColumnName("owner_approved_at");
+        b.Property(x => x.ExecutedAt).HasColumnName("executed_at");
+        b.Property(x => x.SupersedesId).HasColumnName("supersedes_id");
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerApprovedById).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<ServicePlan>().WithMany().HasForeignKey(x => new { x.SupersedesId, x.JobId })
+            .HasPrincipalKey(x => new { x.Id, x.JobId }).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.JobId, x.Version }).IsUnique();
         b.Property(x => x.JobId).HasColumnName("job_id");
         b.Property(x => x.OldAssignmentId).HasColumnName("old_assignment_id");
         b.Property(x => x.SensorNodeId).HasColumnName("sensor_node_id");
@@ -31,10 +52,7 @@ public sealed class ServicePlanConfiguration : IEntityTypeConfiguration<ServiceP
         b.HasOne<SensorNode>().WithMany().HasForeignKey(x => x.SensorNodeId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Uav>().WithMany().HasForeignKey(x => x.UavId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Gateway>().WithMany().HasForeignKey(x => x.GatewayId).OnDelete(DeleteBehavior.Restrict);
-        const string active = "status IN ('PROPOSED','APPROVED','EXECUTED')";
+        const string active = "status IN ('PROPOSED','AWAITING_OWNER','APPROVED')";
         b.HasIndex(x => x.JobId).IsUnique().HasFilter(active);
-        b.HasIndex(x => x.SensorNodeId).IsUnique().HasFilter(active + " AND sensor_node_id IS NOT NULL");
-        b.HasIndex(x => x.UavId).IsUnique().HasFilter(active + " AND uav_id IS NOT NULL");
-        b.HasIndex(x => x.GatewayId).IsUnique().HasFilter(active + " AND gateway_id IS NOT NULL");
     }
 }

@@ -13,7 +13,7 @@ public sealed class InstallationDeviceRepository(AppDbContext db) : IInstallatio
         .Select(x => new AllocatedDeviceResponse(x.Id, x.ProposalLineId, x.SensorNodeId, x.UavId, x.GatewayId, x.Code, x.Name)).ToArrayAsync(ct);
     public async Task SetAsync(int jobId, int actorId, JobDevicesRequest request, DateTimeOffset now, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await WorkflowTransaction.BeginAsync(db, ct);
         await FlightReservation.LockAsync(db,ct);
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
         if (!await db.UserRoles.AnyAsync(x => x.UserId == actorId && x.User.IsActive && x.Role.Name == RoleNames.FarmAdministrator, ct)) throw new AccessDeniedException("Administrator access required.");
@@ -26,7 +26,10 @@ public sealed class InstallationDeviceRepository(AppDbContext db) : IInstallatio
         var sensors = request.Devices.Where(x => x.SensorNodeId.HasValue).Select(x => x.SensorNodeId!.Value).ToArray();
         var uavs = request.Devices.Where(x => x.UavId.HasValue).Select(x => x.UavId!.Value).ToArray();
         var gateways = request.Devices.Where(x => x.GatewayId.HasValue).Select(x => x.GatewayId!.Value).ToArray();
-        if (await db.ServicePlans.AnyAsync(x => (x.Status == ServicePlanStatus.PROPOSED || x.Status == ServicePlanStatus.APPROVED || x.Status == ServicePlanStatus.EXECUTED) && (x.SensorNodeId.HasValue && sensors.Contains(x.SensorNodeId.Value) || x.UavId.HasValue && uavs.Contains(x.UavId.Value) || x.GatewayId.HasValue && gateways.Contains(x.GatewayId.Value)),ct)) throw new ConflictException("Device is reserved for a pending repair.");
+        if (await db.ServicePlans.AnyAsync(x => db.ServiceSupplyRequests.Any(s => s.PlanId == x.Id && (s.Status == ServiceSupplyStatus.APPROVED || s.Status == ServiceSupplyStatus.RECEIVED)) && (x.SensorNodeId.HasValue && sensors.Contains(x.SensorNodeId.Value) || x.UavId.HasValue && uavs.Contains(x.UavId.Value) || x.GatewayId.HasValue && gateways.Contains(x.GatewayId.Value)),ct)) throw new ConflictException("Device is reserved for a pending repair.");
+        if (await db.RentalDeviceAssignments.AnyAsync(x => x.ReturnedAt == null &&
+            (x.SensorNodeId.HasValue && sensors.Contains(x.SensorNodeId.Value) || x.UavId.HasValue && uavs.Contains(x.UavId.Value) || x.GatewayId.HasValue && gateways.Contains(x.GatewayId.Value)), ct))
+            throw new ConflictException("A selected device is currently rented and cannot be allocated to another installation.");
         var sensorRows = await db.SensorNodes.Where(x => sensors.Contains(x.Id) && x.IsActive && x.Zone.FarmId == installation.FarmId).ToDictionaryAsync(x => x.Id, ct);
         var uavRows = await db.Uavs.Where(x => uavs.Contains(x.Id) && x.IsActive).ToDictionaryAsync(x => x.Id, ct);
         var gatewayRows = await db.Gateways.Where(x => gateways.Contains(x.Id) && x.IsActive).ToDictionaryAsync(x => x.Id, ct);
@@ -59,7 +62,7 @@ public sealed class InstallationDeviceRepository(AppDbContext db) : IInstallatio
         foreach (var row in previous) row.ReleasedAt = now;
         await db.SaveChangesAsync(ct);
         db.InstallationDeviceAllocations.AddRange(rows); job.Revision++;
-        job.History.Add(new() { Action = InstallationJobAction.DEVICES_ALLOCATED, UserId = actorId, TechnicianId = job.TechnicianId, ScheduledAt = job.ScheduledAt, Note = request.Note.Trim(), CreatedAt = now });
+        job.History.Add(new() { Action = InstallationJobAction.DEVICES_ALLOCATED, UserId = actorId, TechnicianId = job.TechnicianId, ScheduledAt = job.ScheduledAt, ScheduledEndAt = job.ScheduledEndAt, DepartureAt = job.DepartureAt, ReturnAt = job.ReturnAt, Note = request.Note.Trim(), CreatedAt = now });
         await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, "Installation devices updated", $"Review allocated devices for installation job #{jobId} before submitting the report.", now, ct);
         try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg &&

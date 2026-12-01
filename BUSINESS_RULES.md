@@ -1,5 +1,63 @@
 # BUSINESS_RULES.md
 
+### Rental-linked MF-03 maintenance — 2026-12-01
+
+- New rental proposals have a term of 1–12 months. Maintenance uses calendar months anchored to the agreed rental start in Vietnam time: +3, +6, +9, +12 months, continuing on that anchor if an existing contract is extended through its separate renewal workflow. This change does not redefine renewal pricing or modify existing signed terms.
+- Each due date at or before the confirmed contract end is eligible; a 1–2 month rental has no quarterly maintenance occurrence. A due date exactly at the end may be prepared seven days beforehand while the rental is active.
+- Seven days before due, create one waiting service job per rented device and notify Admin/Owner through the existing notification channels. The Admin must assign a technician; the worker never chooses one. Email delivery still depends on the configured delivery worker/provider.
+- Only ACTIVE, started, unexpired rentals with unreturned equipment and an active farm/current linked Owner can generate these jobs. Closing/returning equipment blocks future generation; previously created jobs and history remain for Admin follow-up, not silently deleted.
+- Schedule creation and processing share the equipment advisory lock and transaction. Unique rental-root schedule and occurrence constraints plus atomic notification writes prevent duplicate reminders on retries/concurrent workers.
+- Replacement retains the original rental schedule/anchor and follows the replacement chain to the current device. Calendar calculation always uses the original start, avoiding month-end drift.
+- Existing ACTIVE rentals are reconciled in bounded batches. Initial reconciliation starts with the next due date on/after reconciliation time; it does not invent historic jobs. Existing schedules that were already created may catch up a missed reminder once after downtime, then advance past the processed due date/current time.
+- Rental-managed history action `RENTAL_AUTO_CREATED` identifies system creation; the actor FK retains the originating device allocation user's provenance, not a fabricated manual approval. Existing manual policies remain supplementary, independently configured schedules.
+
+### MF03-006 — legacy cutover rules, 2026-11-17
+
+Finish EXECUTED plans and jobs awaiting Owner/Admin acceptance under the old workflow
+before cutover. Existing ASSIGNED jobs require a real technician response after
+upgrade. Work already IN_PROGRESS keeps that state without inventing an acceptance.
+Legacy unexecuted proposals/approvals are archived and superseded so costs, warranty
+and owner consent are reviewed under the new rules. Closed jobs and historical
+reports are preserved; historical consent or report-to-plan links are not guessed.
+Imported assignment actor may be unknown (null), explicitly distinguished from a
+new invitation by `is_legacy_import`. New workflow writers continue recording the actor.
+
+### MF03-005 — audit and retry data, 2026-11-17
+
+A return-visit request belongs to exactly one installation or service job. It keeps
+the original job revision and schedule snapshot; requesting a visit does not alter
+the official appointment. Approval records reviewer, time, note and new interval
+together; rejection retains the old appointment. Historical fields unavailable
+before this change remain null.
+
+Policy changes keep before/after snapshots in the same transaction. Job history
+writers include departure, arrival, completion and return when present. A successful
+command retry with the same actor/operation/key and payload reuses the recorded
+reference; a changed payload conflicts. Failed commands must not retain partial
+business changes or receipts. Current access is still checked when replaying.
+
+### MF03-004 — versioned plan and supply data, 2026-11-17
+
+Quotes and decisions belong to an exact plan version. Creating a later proposal
+must preserve the earlier quote and decision history. Only one unexecuted proposal
+is active for a job; executed/applied versions remain historical. Reports, supplies,
+replacement events and superseding plans must reference a plan from the same job.
+One plan cannot record two replacements. Material usage cannot exceed received
+quantity, receipt cannot exceed approval and approval cannot exceed the request.
+These schema checks supplement workflow permission/approval checks; they do not
+authorize execution by themselves. No stock-balance or online-payment module is added.
+
+### MF03-003 — assignment data rules, 2026-11-17
+
+An UNASSIGNED service job may have no technician or appointment. Assignment records
+the mandatory arrival and expected completion, with optional departure/return.
+Each new invitation has its own sequence and immutable schedule snapshot in the
+workflow; reassignment does not overwrite earlier rejection details. At most one
+invitation is current. A rejected invitation cannot remain current, and stores the
+decision timestamp and reason. Schema validation permits multi-day travel.
+Legacy history must not be backfilled as an invented technician acceptance.
+The full legacy migration/preflight policy is tracked separately in MF03-006.
+
 The dated phase-checkpoint sections preserve implementation history. Later workflow sections supersede their pending-work notes. Current workflow evidence is recorded in [Current functional evidence](docs/superpowers/plans/2026-11-04-srs-current-evidence.md), including installation approval, rental activation, service closure, maintenance, crop support and crop seasons.
 
 An Administrator may explicitly reopen CLOSED service work with a fresh revision, future appointment, active technician and reason. The affected device or its recorded replacement must still be assigned under a non-ended rental. Reopening records REOPENED and returns the job to ASSIGNED and its incident to OPEN without changing approved reports. Further work requires a new service plan, report, owner confirmation and administrator approval.
@@ -25,7 +83,7 @@ do not create tracked contacts. Engineer context may be established by first sav
 survey/follow-up without a claim. New surveys discard age and proposed equipment
 position; technicians record the actual surveyed installation position.
 
-Assignment duration defaults to 2h, max24h; 30-minute travel buffer applies across
+Assignment duration defaults to 2h and supports multiple days; 30-minute travel buffer applies across
 open installation/service jobs. Admin may change technician/appointment with audit
 and notifications. Scheduled maintenance keeps its configured technician, finds a
 free slot, then creates assigned work. These are explicit scheduling assumptions,
@@ -1072,10 +1130,10 @@ Operational assumption: retrieved failed equipment becomes inactive, requiring d
 Every service job has a direct rental device assignment; an incident is optional. Current Owner/farm membership and assigned-Technician access apply equally to incident and independent work. Replacement uses the latest successor assignment or the job's original assignment. Report acceptance and notifications use the contract owner; final approval resolves a linked incident only when present. Preventive work must not fabricate an incident. This establishes the job lifecycle prerequisite; maintenance schedule CRUD and automatic due-job creation remain pending.
 
 ### Maintenance schedule administration
-Only a current active Administrator manages maintenance schedules. Writes recheck current Admin/Technician roles under user locks and serialize schedule revision changes; concurrent edits at one revision have a single winner. A specific assignment must remain unreturned under a non-ended rental, with active farm/current linked Owner. Device-type schedules are policy configuration; actual device eligibility must be checked when due work is generated. Admin can disable overdue schedules without selecting a new date or an active replacement technician. No hard deletion or incident fabrication. Scheduling does not itself create jobs or notifications yet; the due worker remains pending.
+Only a current active Administrator manages maintenance schedules. Writes recheck current Admin/Technician roles under user locks and serialize schedule revision changes; concurrent edits at one revision have a single winner. A specific assignment must remain unreturned under a non-ended rental, with active farm/current linked Owner. Device-type schedules are policy configuration; actual device eligibility must be checked when due work is generated. Admin can disable overdue schedules without selecting a new date or an active replacement technician. No hard deletion or incident fabrication. Saving configuration does not create a job immediately; the due worker processes eligible occurrences later.
 
 ### Maintenance scheduler implementation
-The scheduler now creates due work atomically with occurrence records and responsible-user notifications. It uses the shared flight/rental advisory lock, user locks and schedule revision/row lock to serialize with schedule edits, rental end and replacement. Due eligibility is rechecked rather than trusting configuration-time membership. Type schedules expand eligible current assignments; specific scopes follow retained replacement lineage. No eligible targets/inactive Technician leave the original due date unchanged. One current visit per eligible assignment covers missed periods; next date remains anchored to the configured cadence. Occurrence uniqueness plus transaction rollback prevents duplicates. Service history explicitly names automatic scheduling and attributes its configuration to the recorded Admin; the worker does not create a synthetic user or incident. Recipients are deduplicated by user ID, so an Owner who is also the assigned Technician receives one WEB and one EMAIL notification per job. Regression covers forced notification-write rollback and retry, replacement-successor selection, worker disabling and continuation after a failed schedule. Frontend, hosted configuration validation and browser-chain evidence remain pending for full UC29 verification.
+The scheduler now creates due work atomically with occurrence records and responsible-user notifications. It uses the shared flight/rental advisory lock, user locks and schedule revision/row lock to serialize with schedule edits, rental end and replacement. Due eligibility is rechecked rather than trusting configuration-time membership. Type schedules expand eligible current assignments; specific scopes follow retained replacement lineage. No eligible targets leave the original due date unchanged. The optional Technician is only a suggestion; its absence or subsequent deactivation does not block generation. One current visit per eligible assignment covers missed periods; next date remains anchored to the configured cadence. Occurrence uniqueness plus transaction rollback prevents duplicates. Service history explicitly names automatic scheduling and attributes its configuration to the recorded Admin; the worker does not create a synthetic user or incident. Jobs begin UNASSIGNED with no assignment attempt or reserved calendar slot. Active Admins receive assignment-waiting notifications; the linked Owner receives one WEB and one EMAIL notification. A suggested Technician receives no assignment notification, including when also the Owner (only the Owner notice applies). Regression covers forced notification-write rollback and retry, replacement-successor selection, worker disabling and continuation after a failed schedule. Frontend, hosted configuration validation and browser-chain evidence remain pending for full UC29 verification.
 
 ### Maintenance editing after replacement
 Schedule writes and due processing share the same successor lookup. Keep the original assignment as the schedule lineage root, but validate the current replacement device/contract rather than rejecting an edit because its predecessor was retrieved. Returning the final successor without another replacement still rejects scheduling. A cycle in replacement history rejects processing instead of choosing an arbitrary device. Existing occurrence/job identities and policy snapshots remain unchanged.
@@ -1117,3 +1175,73 @@ The nullable consultation channel preserves legacy leads. ONLINE is free. For ON
 
 VNPAY Sandbox 2.1.0 là kênh thanh toán thử bổ sung cho phí di chuyển đã duyệt, không áp dụng cọc lắp đặt hay tiền thuê. Admin tạo link; khách mở link công khai; chỉ IPN đã xác thực mới ghi receipt. Return URL không phải bằng chứng thanh toán. Admin vẫn chốt lịch riêng. Online/0đ không tạo giao dịch. Kết quả chưa rõ (kể cả hết hạn hoặc revision cũ) khóa thu tiếp và chốt lịch đến khi đối soát QueryDr/quy trình có người kiểm tra. Giữ bill thủ công khi không có giao dịch chưa giải quyết. Nguồn VNPAY_SANDBOX được gắn rõ, không coi đây là thu tiền thật; xem docs/VNPAY_SANDBOX.md.
 Admin phân công tư vấn thủ công. Danh sách kỹ sư đang hoạt động sắp theo tải hồ sơ đã gán và còn mở. Backend khóa bản ghi kỹ sư khi gán để kiểm tra tối đa 10 hồ sơ. Kỹ sư xin trả hồ sơ phải ghi lý do. Admin duyệt sẽ đưa hồ sơ về chờ phân công và chặn gán cùng hồ sơ lại cho kỹ sư đó. Khi từ chối, phân công giữ nguyên.
+
+### MF03-007: incident intake integrity
+
+An Owner may report symptoms for an authorized active farm without knowing the device. Admin must identify a valid rental assignment on that farm before creating a service job. Supplying both farm and assignment must not silently ignore a mismatch. Existing checks for returned equipment, contracts, evidence and mission scope remain in force.
+
+A keyed retry is the same command, not a second incident/job. Its receipt and notifications share the business transaction. Replay rechecks current role and farm access and returns current resource progress; permission loss blocks replay. New incidents require new keys. An invalid or rolled-back request has no successful receipt. The idempotency header remains optional for backward compatibility; unkeyed requests have no replay guarantee.
+
+### MF03-008 maintenance job audit
+
+Worker-generated jobs record `MAINTENANCE_GENERATED`, not ASSIGNED. The recorded Admin is the policy updater whose configuration produced the job; the note identifies the schedule and policy. Occurrence, job, history, notifications and next-due advancement commit together. Policy edits retain before/after snapshots and never rewrite occurrence snapshots. Concurrent workers serialize under the existing shared lock and occurrence uniqueness. No new schema or public endpoint is required for this checkpoint.
+
+### MF03-009: availability and assignment eligibility
+
+Availability includes outbound and return travel when supplied, with the same 30-minute buffer used by installation/service assignment writers. Equal buffer boundaries are free; enclosing intervals and overnight travel still conflict. The existing availability query limit is 366 days for the occupied interval, not a 24-hour visit limit. Only current active Technicians are candidates. A historical REJECTED service assignment excludes that technician only for the same job regardless of requested dates; generic availability cannot override this rule at write time. Job exclusions require a real job of the specified type. The read result never reserves a slot or authorizes assignment by itself.
+
+### MF03-010: assignment state integrity
+
+A job's ACCEPTED status alone does not authorize start: its current invitation must also be ACCEPTED by the assigned active Technician. Responses bind to the exact invitation and current revision. Superseded invitations remain history and cannot alter the new assignment. Reject clears the calendar reservation but retains the refusal forever for that job, including after reopen. Admin receives one WEB and one EMAIL decision notification; a keyed retry does not repeat either. The former Technician may replay their own minimal decision acknowledgement but cannot read the job after losing assignment scope. Reassignment requires acceptance again and preserves IN_PROGRESS/REWORK resume state. Received supplies, executed work awaiting resolution and pending reschedule requests keep their existing reassignment gates. An unassigned incident job uses CREATED history, not a fabricated assignment or appointment notification.
+
+### MF03-011: current progress versus historical snapshots
+
+Service history reads its stored schedule snapshot; reassignment must not overwrite prior event times. Missing old fields remain unknown. Current assignment and latest plan summaries are separate from historical events. The derived rejection ID list is Admin-only. Assignment action hints are actor-specific and advisory; current backend write checks remain authoritative. History access is rechecked against current roles, technician assignment and linked Owner farm membership on every request, including requests for older history pages. Existing detail arrays remain compatible while the new history route supports bounded pages.
+
+### MF03-012: immutable reviewed price basis
+
+Diagnosis and proposed work reuse the plan note, with explicit handling type. First Admin review finalizes a proposed version; subsequent price/work changes require a new proposal version, preserving the previous reviewed snapshot and decisions. An omitted review line list uses the proposal snapshot even if its catalog entry was changed or unpublished. Explicit replacement lines are validated again. Manual lines cannot be approved with an implicit zero price; Admin must enter the price, including an intentional zero. Warranty is an Admin decision with evidence and reasons, not a Technician payload flag. Price snapshots expose original amount, covered amount and payable amount. This remains manual contract/evidence verification, not an automatic warranty engine or online payment.
+
+### MF03-013: cost approval is separate from acceptance
+
+Owner agreement to charges applies to one Admin-reviewed paid quote identified by plan ID/version. It is not final service acceptance or payment. Admin and Technician cannot substitute for the linked Owner. Rejection blocks execution; paper signatures cannot bypass the decision. New quote versions never inherit consent. Before paid execution, the consenting account must still be the active linked Owner with farm membership; otherwise the operation stops for review. A zero-payable Admin-approved plan can proceed without a fee-consent event. Decisions, job history, notifications and idempotency receipt commit atomically under the existing workflow transaction.
+
+### MF03-014: supply custody and reservation
+
+Only the assigned Technician requests materials from an approved plan with required fee consent. Quantities are derived from immutable approved quote lines. Admin must approve before physical receipt; the requester must still be assigned. Reassigning with received materials remains blocked until return. Requests from a former Technician must be cancelled before fresh custody is established. Shared reservation locking and cross-module availability checks prevent approving the same serial for two service jobs; MF-02 allocation also observes approved/received supply reservations. Receipt rechecks device eligibility. Admin confirms cancellation/unused return; consumed quantities cannot be relabelled as returned. Retry does not increase received amounts or duplicate history. Inventory scope remains per job, with full-request delivery in v1.
+
+### MF03-015: readiness to execute
+
+Execution cannot rely only on job/plan status labels. It checks current accepted custody of the job, recorded Admin review, latest plan version, applicable Owner consent, pending reschedule gate and exact unused material receipt against the approved quote. Explicitly imported LEGACY current assignments permit continuation of already-started pre-upgrade work under MF03-006; new jobs require ACCEPTED. Execute, consume, replacement where applicable, history and notifications share a transaction. Retry cannot consume twice; reassign/amendment races use the same lock and job revision. The agreement evidence does not replace any authorization or approval gate.
+
+### MF03-016: physical replacement atomicity
+
+Record physical replacement at execute, before Owner/Admin acceptance. Preserve predecessor device/assignment/history; never delete old equipment or silently make it available again. Original location and contract carry to the successor. Replacement requires exactly one available same-kind target, an eligible current assignment and no running mission/active flight involving old or new equipment. Two jobs cannot replace the same old assignment. All physical rows, plan execution, supply consumption, notifications and receipt are transactional. Admin approval does not apply replacement a second time; rework does not undo a physical swap.
+
+### MF03-017: document correction versus additional execution
+
+Report revisions reference their specific executed plan, and replacement evidence belongs to that plan rather than any prior swap on the job. Correcting paperwork can create a new report revision against the same execution; it never reverses physical changes or repeats consumption. Declared additional work requires a new approved/executed plan; prior execution or report confirmation cannot stand in for it. New reports require fresh Owner confirmation. A newer proposed/rejected plan blocks fallback to an old execution until the new scope is resolved through the plan workflow. WorkKind is a declaration, not automatic inference from narrative text; the implementation does not infer physical work from changed prose.
+
+### MF03-018: final acceptance integrity
+
+Owner fee consent and Owner operation confirmation are distinct decisions. Only Admin closes after latest-report confirmation by the current active linked Owner, passing checks, signed handover and settled material/reschedule work. Confirmation of a superseded report or a prior execution is not enough. Owner rework informs Admin and returns work for correction; historical confirmation remains evidence, never a shortcut for a new report. Closing does not replace devices again. Reopening preserves all old reports/decisions and rejected-Technician history but requires a new accepted assignment and execution/report cycle. Current role/scope, job revision and shared transactional locks protect every decision.
+
+### MF03-019 ? request a return visit (2026-11-18)
+
+Only the assigned current Technician may request a return visit for an open MF-02/MF-03 job. Reason and photographic evidence describe missing/damaged equipment. Store earliest return time in UTC and preserve the original job revision and full schedule. A pending request blocks completion through existing workflow gates; it does not assign a new date. One pending request per job, history and notifications commit atomically. Concurrent submissions or retries cannot create duplicate effects. Terminal jobs cannot receive new requests; authorized history reads remain available. Revision bounds prevent integer overflow. Approval and shared scheduling changes are reviewed separately in MF03-020/021.
+
+### MF03-020 ? approve return visits (2026-11-18)
+
+Only Admin may obtain return-visit suggestions or decide requests. A suggestion is not a reservation; approval rechecks current eligibility, permanent job rejection history, original visit identity, and cross-module travel conflicts. Keep the existing 30-minute buffer. A changed original visit must be rejected and requested again; its historical snapshot is never overwritten. An inactive/rejected technician cannot be restored through rescheduling. Empty search results never cause auto-assignment. Reject preserves the official schedule and records the reason. Review, assignment, history and notifications remain atomic; stale revisions or parallel decisions cannot apply twice. No additional MF-02 allocation/report behavior is introduced in this checkpoint.
+
+### MF03-021 ? cross-module installation safety (2026-11-18)
+
+MF-02 and MF-03 use the existing shared reservation lock for installation allocations, service supplies, replacement and installation report submission. Pending return visits cannot be bypassed through direct installation reassignment or report submission. Revisit approval retains the installation job, its allocation IDs and history; it resets installation work to ASSIGNED so the Technician starts the return visit explicitly. Equipment with an active rental assignment remains unavailable to installation allocation even if an old installation allocation was released. No general stock management or new installation job is created by rescheduling.
+
+## MF-03 delivery boundary (2026-11-23)
+
+The implemented workflow requires Admin assignment, Technician acceptance, versioned Admin-reviewed treatment/costs, current Owner consent when payable total is positive, Admin-approved and Technician-received materials, execution, report, Owner confirmation and final Admin approval. Replacement is physical execution, not final closure. Refusal stays job-scoped across reschedule/reopen. Return-visit approval preserves MF-02 job identity and allocations.
+
+No online payments, inventory balances, leave/shift scheduling or automatic warranty adjudication are included. Admin checks contract/evidence and records the decision. Unknown-device incident intake is supported but its Admin device-selection UI remains a delivery gap; backend validation must not be bypassed to close that gap.
+
+See `../GFA26SE110/docs/MF03_DEMO.md` for six review scenarios and `MF03_ROLLOUT.md` for release criteria. Automated acceptance of the tested scope does not replace product-owner UAT or approval of known limitations.

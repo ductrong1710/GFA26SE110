@@ -5,6 +5,11 @@ namespace FarmMonitoring.Infrastructure.Persistence;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<ServiceJobAssignment> ServiceJobAssignments => Set<ServiceJobAssignment>();
+    public DbSet<ServiceSupplyRequest> ServiceSupplyRequests => Set<ServiceSupplyRequest>();
+    public DbSet<JobRescheduleRequest> JobRescheduleRequests => Set<JobRescheduleRequest>();
+    public DbSet<ServicePlanDecision> ServicePlanDecisions => Set<ServicePlanDecision>();
+    public DbSet<MaintenanceScheduleHistory> MaintenanceScheduleHistory => Set<MaintenanceScheduleHistory>();
     public DbSet<ServicePlan> ServicePlans => Set<ServicePlan>();
     public DbSet<PublicContent> PublicContent => Set<PublicContent>();
     public DbSet<CropSeason> CropSeasons => Set<CropSeason>();

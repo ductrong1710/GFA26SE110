@@ -66,13 +66,17 @@ public sealed partial class MaintenanceScheduleRepository(AppDbContext db) : IMa
     }
     public async Task<MaintenanceScheduleResponse> SaveAsync(int? id, int actorId, MaintenanceScheduleRequest request, DateTimeOffset now, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await WorkflowTransaction.BeginAsync(db, ct);
         await FlightReservation.LockAsync(db, ct);
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({actorId}, {request.TechnicianId}) ORDER BY id FOR UPDATE").ToArrayAsync(ct);
         await RequireAdmin(actorId, ct);
-        if (!await HasRole(request.TechnicianId, RoleNames.Technician, ct)) throw new BusinessRuleException("Choose an active Technician.");
+        if (request.TechnicianId is int technician && !await HasRole(technician, RoleNames.Technician, ct)) throw new BusinessRuleException("Choose an active Technician.");
         MaintenanceSchedule row;
-        if (id is int scheduleId) row = await LockAsync(scheduleId, request.ExpectedRevision, ct);
+        if (id is int scheduleId)
+        {
+            row = await LockAsync(scheduleId, request.ExpectedRevision, ct);
+            if (row.IsRentalManaged) throw new BusinessRuleException("Lịch bảo trì theo hợp đồng được hệ thống quản lý: chu kỳ 3 tháng, nhắc trước 7 ngày.");
+        }
         else
         {
             if (request.ExpectedRevision != 0) throw new ConflictException("A new schedule has no prior revision.");
@@ -90,21 +94,27 @@ public sealed partial class MaintenanceScheduleRepository(AppDbContext db) : IMa
                 !await FarmAccessQuery.AssignedFarmIds(db, assignment.Contract.OwnerId).ContainsAsync(assignment.Contract.FarmId, ct))
                 throw new BusinessRuleException("An active farm and current linked Owner are required.");
         }
+        var previousSnapshot = id.HasValue ? System.Text.Json.JsonSerializer.Serialize(MaintenanceScheduleResponse.From(row)) : null;
         row.RentalDeviceAssignmentId = request.RentalDeviceAssignmentId; row.DeviceType = request.DeviceType;
         row.Policy = request.Policy.Trim(); row.IntervalDays = request.IntervalDays; row.NextDueAt = request.NextDueAt.ToUniversalTime();
         row.TechnicianId = request.TechnicianId; row.Enabled = request.Enabled; row.UpdatedById = actorId; row.UpdatedAt = now;
         if (id.HasValue) row.Revision++;
+        if (!id.HasValue) await db.SaveChangesAsync(ct);
+        db.MaintenanceScheduleHistory.Add(new() { ScheduleId = row.Id, UserId = actorId, Action = id.HasValue ? "UPDATED" : "CREATED", PreviousSnapshotJson = previousSnapshot, SnapshotJson = System.Text.Json.JsonSerializer.Serialize(MaintenanceScheduleResponse.From(row)), CreatedAt = now });
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         return MaintenanceScheduleResponse.From(row);
     }
     public async Task<MaintenanceScheduleResponse> DisableAsync(int id, int actorId, int expectedRevision, DateTimeOffset now, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await WorkflowTransaction.BeginAsync(db, ct);
         await FlightReservation.LockAsync(db, ct);
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
         await RequireAdmin(actorId, ct);
         var row = await LockAsync(id, expectedRevision, ct);
+        if (row.IsRentalManaged) throw new BusinessRuleException("Không tắt riêng lịch bảo trì theo hợp đồng. Lịch chỉ phát sinh khi hợp đồng còn hiệu lực.");
+        var previousSnapshot = System.Text.Json.JsonSerializer.Serialize(MaintenanceScheduleResponse.From(row));
         row.Enabled = false; row.Revision++; row.UpdatedById = actorId; row.UpdatedAt = now;
+        db.MaintenanceScheduleHistory.Add(new() { ScheduleId = id, UserId = actorId, Action = "DISABLED", PreviousSnapshotJson = previousSnapshot, SnapshotJson = System.Text.Json.JsonSerializer.Serialize(MaintenanceScheduleResponse.From(row)), CreatedAt = now });
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         return MaintenanceScheduleResponse.From(row);
     }

@@ -56,11 +56,20 @@ public sealed class MaintenanceDueTests(ApiFactory factory)
         var results = await Task.WhenAll(Run(), Run()); Assert.Equal(1, results.Sum());
         var occurrence = await db.MaintenanceOccurrences.AsNoTracking().SingleAsync(x => x.ScheduleId == schedule.Id);
         var job = await db.ServiceJobs.AsNoTracking().SingleAsync(x => x.Id == occurrence.JobId);
-        Assert.Null(job.IncidentId); Assert.Equal(ServiceJobType.MAINTENANCE, job.Type); Assert.Equal(tech.Id, job.TechnicianId);
+        Assert.Null(job.IncidentId); Assert.Equal(ServiceJobType.MAINTENANCE, job.Type); Assert.Null(job.TechnicianId);
+        Assert.Equal(ServiceJobStatus.UNASSIGNED, job.Status);
+        Assert.Null(job.ScheduledAt); Assert.Null(job.ScheduledEndAt);
+        Assert.Null(job.DepartureAt); Assert.Null(job.ReturnAt);
+        Assert.False(await db.ServiceJobAssignments.AnyAsync(x => x.JobId == job.Id));
+        var generatedHistory = await db.Set<ServiceJobHistory>().SingleAsync(x => x.JobId == job.Id);
+        Assert.Equal(ServiceJobAction.MAINTENANCE_GENERATED, generatedHistory.Action);
+        Assert.Equal(admin.Id, generatedHistory.UserId);
+        Assert.Null(generatedHistory.TechnicianId);
         Assert.Equal(due, occurrence.DueAt); Assert.Equal("Weekly inspection", occurrence.Policy);
         var refreshed = await db.MaintenanceSchedules.AsNoTracking().SingleAsync(x => x.Id == schedule.Id);
         Assert.Equal(due.AddDays(21), refreshed.NextDueAt); Assert.Equal(2, refreshed.Revision);
-        Assert.Equal(2, await db.Notifications.CountAsync(x => x.UserId == tech.Id && x.Subject == "Maintenance due"));
+        Assert.Equal(0, await db.Notifications.CountAsync(x => x.UserId == tech.Id));
+        Assert.Equal(2, await db.Notifications.CountAsync(x => x.UserId == admin.Id && x.Subject == "Maintenance awaiting assignment" && x.Message.Contains($"Job #{job.Id}:")));
         Assert.Equal(2, await db.Notifications.CountAsync(x => x.UserId == owner.Id && x.Subject == "Maintenance due" && x.Message == $"Scheduled maintenance is due for device {assignment.Code}. Job #{job.Id}: {schedule.Policy}"));
         Assert.Equal(0, await Run());
         await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextDueAt, due).SetProperty(x => x.Enabled, false));
@@ -68,13 +77,22 @@ public sealed class MaintenanceDueTests(ApiFactory factory)
         await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Enabled, true));
         tech.IsActive = false; await db.SaveChangesAsync();
         Assert.Equal(0, await Run());
-        Assert.Equal(due, (await db.MaintenanceSchedules.AsNoTracking().SingleAsync(x => x.Id == schedule.Id)).NextDueAt);
+        Assert.Equal(due.AddDays(21), (await db.MaintenanceSchedules.AsNoTracking().SingleAsync(x => x.Id == schedule.Id)).NextDueAt);
+        // An inactive suggested technician does not block a new occurrence.
+        var inactiveDue = now.AddHours(-1);
+        await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextDueAt, inactiveDue));
+        Assert.Equal(1, await Run());
+        Assert.False(await db.Notifications.AnyAsync(x => x.UserId == tech.Id));
+        // No suggestion is required either.
+        await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextDueAt, now.AddHours(-2)).SetProperty(x => x.TechnicianId, (int?)null));
+        Assert.Equal(1, await Run());
         tech.IsActive = true; assignment.ReturnedAt = now; await db.SaveChangesAsync();
+        await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextDueAt, now.AddHours(-4)));
         Assert.Equal(0, await Run());
         await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s
-            .SetProperty(x => x.RentalDeviceAssignmentId, (int?)null).SetProperty(x => x.DeviceType, "GATEWAY"));
+            .SetProperty(x => x.RentalDeviceAssignmentId, (int?)null).SetProperty(x => x.DeviceType, "GATEWAY").SetProperty(x => x.NextDueAt, due));
         Assert.True(await Run() >= 1);
-        var generated = await db.MaintenanceOccurrences.Where(x => x.ScheduleId == schedule.Id && x.JobId != job.Id)
+        var generated = await db.MaintenanceOccurrences.Where(x => x.ScheduleId == schedule.Id && x.JobId != job.Id && x.DueAt == due)
             .Join(db.RentalDeviceAssignments, x => x.RentalDeviceAssignmentId, x => x.Id, (o, a) => a).ToArrayAsync();
         Assert.Contains(generated, x => x.GatewayId == gateway.Id);
         Assert.All(generated, x => Assert.NotNull(x.GatewayId));
@@ -101,6 +119,16 @@ public sealed class MaintenanceDueTests(ApiFactory factory)
         Assert.Equal(newAssignment.Id, (await db.ServiceJobs.AsNoTracking().SingleAsync(x => x.Id == successorOccurrence.JobId)).RentalDeviceAssignmentId);
         Assert.Equal(assignment.Id, (await db.MaintenanceSchedules.AsNoTracking().SingleAsync(x => x.Id == schedule.Id)).RentalDeviceAssignmentId);
         Assert.Equal(assignment.Id, (await db.ServiceJobs.AsNoTracking().SingleAsync(x => x.Id == job.Id)).RentalDeviceAssignmentId);
+        await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextDueAt, now.AddHours(-3)));
+        await db.RentalContracts.Where(x => x.Id == assignment.ContractId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, RentalStatus.ENDED));
+        Assert.Equal(0, await Run());
+        await db.RentalContracts.Where(x => x.Id == assignment.ContractId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, RentalStatus.ACTIVE));
+        await db.Farms.Where(x => x.Id == farm.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, false));
+        Assert.Equal(0, await Run());
+        await db.Farms.Where(x => x.Id == farm.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, true));
+        await db.UserFarms.Where(x => x.FarmId == farm.Id && x.UserId == owner.Id).ExecuteDeleteAsync();
+        Assert.Equal(0, await Run());
+        await factory.AssignFarmAsync(farm.Id, owner.Email);
         var ownerRole = await db.Roles.SingleAsync(x => x.Name == "FarmOwner");
         db.UserRoles.Add(new UserRole { UserId = tech.Id, RoleId = ownerRole.Id });
         db.UserFarms.Add(new UserFarm { UserId = tech.Id, FarmId = farm.Id });
@@ -113,9 +141,14 @@ public sealed class MaintenanceDueTests(ApiFactory factory)
         await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Policy, "New future policy"));
         var repository = scope.ServiceProvider.GetRequiredService<IMaintenanceScheduleRepository>();
         var history = await repository.OccurrencesAsync(schedule.Id, admin.Id, new() { PageSize = 100 }, default);
-        Assert.Equal("Weekly inspection", Assert.Single(history.Items, x => x.JobId == job.Id).Policy);
-        Assert.Equal(assignment.Code, Assert.Single(history.Items, x => x.JobId == job.Id).DeviceCode);
-        Assert.Contains(history.Items, x => x.JobId == successorOccurrence.JobId && x.RentalDeviceAssignmentId == newAssignment.Id);
+        // Device-type policies can match fixtures from other scenarios in this shared database.
+        // Traverse every page rather than assuming the oldest occurrence is in the first 100.
+        var occurrences = history.Items.ToList();
+        for (var page = 2; page <= (history.TotalItems + history.PageSize - 1) / history.PageSize; page++)
+            occurrences.AddRange((await repository.OccurrencesAsync(schedule.Id, admin.Id, new() { PageSize = 100, Page = page }, default)).Items);
+        Assert.Equal("Weekly inspection", Assert.Single(occurrences, x => x.JobId == job.Id).Policy);
+        Assert.Equal(assignment.Code, Assert.Single(occurrences, x => x.JobId == job.Id).DeviceCode);
+        Assert.Contains(occurrences, x => x.JobId == successorOccurrence.JobId && x.RentalDeviceAssignmentId == newAssignment.Id);
         var firstPage = await repository.OccurrencesAsync(schedule.Id, admin.Id, new() { PageSize = 1 }, default);
         var secondPage = await repository.OccurrencesAsync(schedule.Id, admin.Id, new() { PageSize = 1, Page = 2 }, default);
         Assert.Single(firstPage.Items); Assert.Single(secondPage.Items);

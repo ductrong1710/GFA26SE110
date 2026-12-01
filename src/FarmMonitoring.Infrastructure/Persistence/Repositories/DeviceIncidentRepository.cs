@@ -33,12 +33,12 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
             if (await db.DeviceIncidents.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
             throw new NotFoundException("Device incident not found.");
         }
-        var jobId = await db.ServiceJobs.Where(x => x.IncidentId == id).Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
-        return new(row.Id, row.FarmId, row.RentalDeviceAssignmentId, row.DeviceCode, row.Description, row.ReportedAt, row.Status.ToString(), row.MissionId, row.ReporterId, EvidenceImages.Encode(row.Images), jobId);
+        var job = await db.ServiceJobs.Where(x => x.IncidentId == id).Select(x => new { x.Id, Status = x.Status.ToString() }).SingleOrDefaultAsync(ct);
+        return new(row.Id, row.FarmId, row.RentalDeviceAssignmentId, row.DeviceCode, row.Description, row.ReportedAt, row.Status.ToString(), row.MissionId, row.ReporterId, EvidenceImages.Encode(row.Images), job?.Id, job?.Status);
     }
     public async Task<int> CreateAsync(int actorId, CreateDeviceIncidentRequest request, List<EvidenceImage> images, DateTimeOffset now, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await WorkflowTransaction.BeginAsync(db, ct);
         await FlightReservation.LockAsync(db, ct);
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
         if (!await db.UserRoles.AnyAsync(x => x.UserId == actorId && x.User.IsActive && x.Role.Name == RoleNames.FarmOwner, ct))
@@ -58,6 +58,10 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
         var rental = assignment.Contract;
         if (rental.OwnerId != actorId || !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(rental.FarmId, ct))
             throw AccessDeniedException.OutsideScope();
+        if (request.FarmId.HasValue && request.FarmId != rental.FarmId)
+            throw new BusinessRuleException("The reported device must belong to the selected farm.");
+        if (!await db.Farms.AnyAsync(x => x.Id == rental.FarmId && x.IsActive, ct))
+            throw new BusinessRuleException("Farm must be active.");
         if (assignment.ReturnedAt is not null || rental.Status == RentalStatus.ENDED)
             throw new BusinessRuleException("Only unreturned assigned devices can be reported.");
         if (request.MissionId is int missionId && !await db.Missions.AnyAsync(x => x.Id == missionId && x.CreatedByUserId == actorId && x.FarmId == rental.FarmId &&

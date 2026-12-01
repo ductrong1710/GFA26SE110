@@ -7,6 +7,10 @@ public sealed class ServiceDeviceReplacementConfiguration : IEntityTypeConfigura
     public void Configure(EntityTypeBuilder<ServiceDeviceReplacement> b)
     {
         b.ToTable("service_device_replacements"); b.HasKey(x => x.Id);
+        b.Property(x => x.PlanId).HasColumnName("plan_id");
+        b.HasOne<ServicePlan>().WithMany().HasForeignKey(x => new { x.PlanId, x.JobId })
+            .HasPrincipalKey(x => new { x.Id, x.JobId }).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.PlanId).IsUnique();
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
         b.Property(x => x.JobId).HasColumnName("job_id");
         b.Property(x => x.OldAssignmentId).HasColumnName("old_assignment_id");

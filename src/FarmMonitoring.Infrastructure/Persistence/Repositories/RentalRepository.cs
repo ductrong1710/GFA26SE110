@@ -127,6 +127,8 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
         else throw new BusinessRuleException("Unsupported rental action.");
         rental.Revision++; History(rental, action, actorId, note, now);
         await NotifyAsync(rental, $"Rental {action.ToLowerInvariant()}", now, ct);
+        await db.SaveChangesAsync(ct);
+        if (rental.Status == RentalStatus.ACTIVE) await RentalMaintenanceSchedules.EnsureAsync(db, now, int.MaxValue, ct, rental.Id);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
     }
     public async Task MonitorAsync(DateTimeOffset now, int warningDays, int batchSize, CancellationToken ct)
@@ -158,6 +160,8 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
                 await NotifyAsync(rental, "Rental expiring soon", now, ct, $"Rental contract #{rental.Id} will expire on {rental.EndAt:O}.");
             }
         }
+        await db.SaveChangesAsync(ct);
+        await RentalMaintenanceSchedules.EnsureAsync(db, now, batchSize, ct);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
     }
     private async Task LockAdminAsync(int actorId, CancellationToken ct)

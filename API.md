@@ -1,5 +1,22 @@
 # API.md
 
+### Rental / MF-03 integration — 2026-12-01
+
+- New proposal `rentalMonths` accepts integers 1–12 (400 otherwise). Existing signed records are not rewritten.
+- Maintenance schedule responses add `isRentalManaged`, nullable `intervalMonths` (3 for rental schedules) and nullable `reminderAt` (next due minus 7 days). `intervalDays` remains for legacy/supplementary schedules; it is not the recurrence rule for rental-managed schedules.
+- Rental schedules are created on activation and reconciled for existing ACTIVE rentals by the rental monitoring worker. Their scope and cadence cannot be edited/disabled through schedule endpoints (422); contract status and duration determine eligibility.
+- At the reminder threshold the existing worker creates an UNASSIGNED service job per device, an occurrence containing the actual maintenance `dueAt`, and notifications for Admin and the linked Owner. Assignment/acceptance APIs remain unchanged. The due date is also included in the initial job history and notification in Vietnam time.
+- No new public worker-trigger endpoint is introduced. Existing manual schedule APIs remain for explicitly supplementary inspections.
+
+### MF-03 route startup correction — 2026-11-17
+
+The in-progress supply decision endpoints keep their public URLs:
+`POST /api/service-jobs/{jobId}/supply-requests/{requestId}/review`, `/receive`, `/return`.
+The internal route parameter is `operation`, explicitly bound from the route; MVC's
+reserved `action` parameter must not be used with the operation constraint.
+This correction does not change authorization, request DTOs, or supply workflow rules.
+Workflow verification is still pending; a successful API build alone is not evidence of completion.
+
 The dated phase-checkpoint sections preserve implementation history. Their statements about work pending at that checkpoint must be read with the subsequent workflow sections and the current verification table in [Current functional evidence](docs/superpowers/plans/2026-11-04-srs-current-evidence.md). The current code includes installation reports and approval, rental activation and scope, service plans and replacement, maintenance scheduling, crop support and crop seasons.
 
 ### External consultation dossier — 2026-11-03
@@ -1316,10 +1333,10 @@ The immediate replacement endpoint returns 409. The assigned technician proposes
 A report's nullable `replacement` identifies the most recent exchange captured by that report. An inspection after reopening can reference the same historical exchange as the prior report. Only an approved plan with a new physical target adds a replacement row. Earlier reports retain their saved references.
 
 ### Maintenance schedule administration
-Admin-only `GET /api/maintenance-schedules` supports page/pageSize and policy search; `GET /{id}` returns the schedule and creator/updater metadata. `POST` creates (expectedRevision0); `PUT /{id}` edits using current expectedRevision. Body: exactly one of `rentalDeviceAssignmentId` or `deviceType` (SENSOR/GATEWAY/UAV), required policy<=2000, intervalDays1..3650, future nextDueAt, active technicianId, enabled and expectedRevision. Eligibility follows recorded replacement successors while retaining the original schedule assignment. A current successor that has been returned, an ended contract, or missing active farm/current linked Owner is ineligible. `POST /{id}/disable` takes expectedRevision, works without rescheduling an overdue date and retains all history. No hard-delete endpoint. Stale revisions return409; invalid request400; ineligible technician/assignment422; missing schedule/assignment404. Current roles are checked on every operation, including when using an older JWT. Due processing is provided by the maintenance scheduler described below; frontend management remains pending.
+Admin-only `GET /api/maintenance-schedules` supports page/pageSize and policy search; `GET /{id}` returns the schedule and creator/updater metadata. `POST` creates (expectedRevision0); `PUT /{id}` edits using current expectedRevision. Body: exactly one of `rentalDeviceAssignmentId` or `deviceType` (SENSOR/GATEWAY/UAV), required policy<=2000, intervalDays1..3650, future nextDueAt, optional technicianId suggestion (must be active Technician when supplied), enabled and expectedRevision. Eligibility follows recorded replacement successors while retaining the original schedule assignment. A current successor that has been returned, an ended contract, or missing active farm/current linked Owner is ineligible. `POST /{id}/disable` takes expectedRevision, works without rescheduling an overdue date and retains all history. No hard-delete endpoint. Stale revisions return409; invalid request400; ineligible technician/assignment422; missing schedule/assignment404. Current roles are checked on every operation, including when using an older JWT. Due processing is provided by the maintenance scheduler described below; frontend management remains pending.
 
 ### Maintenance due processing
-`MaintenanceScheduler:Enabled` defaults true; `IntervalSeconds` defaults60 and accepts1..86400. The hosted worker scans due enabled schedules in ID pages of50 and processes each in its own scope/transaction; a failed schedule does not stop later IDs. It creates ordinary MAINTENANCE service jobs, occurrence/policy snapshots and WEB/EMAIL notifications for the responsible Technician and linked Owner. A specific assignment follows recorded replacement successors; a type schedule selects current unreturned assignments under non-ended contracts with active farm/current linked Owner. Expired unreturned equipment remains serviceable. No eligible assignment or inactive Technician leaves the schedule overdue for Admin correction. Disable remains available without changing the date. Processing advances nextDueAt to the first future anchored interval and increments revision; UI updates must reload after worker changes. No public trigger endpoint is exposed.
+`MaintenanceScheduler:Enabled` defaults true; `IntervalSeconds` defaults60 and accepts1..86400. The hosted worker scans due enabled schedules in ID pages of50 and processes each in its own scope/transaction; a failed schedule does not stop later IDs. It creates UNASSIGNED MAINTENANCE service jobs with no technician, appointment or assignment attempt, occurrence/policy snapshots and WEB/EMAIL notifications for active Administrators (awaiting assignment) and the linked Owner. Suggested technicians receive no assignment notification. A specific assignment follows recorded replacement successors; a type schedule selects current unreturned assignments under non-ended contracts with active farm/current linked Owner. Expired unreturned equipment remains serviceable. No eligible assignment leaves the schedule overdue for Admin correction. A missing or inactive suggested Technician does not prevent due-job generation. Disable remains available without changing the date. Processing advances nextDueAt to the first future anchored interval and increments revision; UI updates must reload after worker changes. No public trigger endpoint is exposed.
 
 ### Maintenance occurrence history
 Admin-only `GET /api/maintenance-schedules/{id}/occurrences` returns standard paginated history ordered by dueAt/id descending. Each row includes occurrence id, jobId, rentalDeviceAssignmentId, recorded assignment deviceCode, dueAt, createdAt, policy snapshot and current job status. Editing the schedule does not rewrite its previous occurrence policies or original assignment identities. Missing schedule404, invalid pagination400, non-Admin403. The maintenance UI displays this history with links to `/app/service-jobs?jobId={id}`; linked job reads still use the service-job authorization rules.
@@ -1457,3 +1474,139 @@ Return URL là FrontEnd `/payments/vnpay/return?token=...`. Trang chỉ đọc D
 Ví dụ demo (giá test): revision1 đã duyệt 200000 VND → checkout trả link có `vnp_Amount=20000000`. Trước IPN: status PENDING, payment null; sau IPN hợp lệ: status SUCCEEDED, current.paymentStatus CONFIRMED, payment.source VNPAY_SANDBOX, scheduledAt vẫn null. Admin gọi riêng `POST V/schedule {"expectedRevision":1}`. Với 165 km có phí 445.000 VND, PAY dùng 44500000. Duyệt báo giá 0 đồng đồng thời chốt lịch.
 
 Thiết lập HTTPS/IPN, QueryDr và demo: [VNPAY_SANDBOX.md](docs/VNPAY_SANDBOX.md). Không có endpoint tự bỏ khóa đối soát hoặc tự hoàn tiền.
+
+### MF03-007: incident retries and job progress (2026-11-17)
+
+`POST /api/device-incidents` and `POST /api/device-incidents/{id}/jobs` accept one optional `Idempotency-Key` header (8–100 characters, no control characters). Clients must reuse the key and payload for retries and generate a new key for a new command. Missing keys retain legacy behavior without replay guarantees. Configured CORS origins may send this header.
+
+Keys are scoped to the authenticated actor and normalized method/path. Same key with a different payload returns 409. Successful replay rechecks current permissions and resource scope, returns the existing resource with current progress, and preserves HTTP 201 and Location for creation. It does not repeat notifications. Validation/business failures do not reserve a successful receipt; writes and receipt commit atomically.
+
+Incident detail includes nullable `serviceJobId` and `serviceJobStatus`. An unknown-device incident uses an authorized active `farmId`; Admin must resolve a valid rental device assignment before creating its job. Job creation can leave technician/schedule unset and return UNASSIGNED. When both farm and assignment are provided, they must match. Returned equipment and inactive farms cannot be reported as current equipment.
+
+Coverage: `Mf03IncidentRetryTests`; selected integration/unit evidence is recorded in the frontend repository at `docs/MF03_007_REVIEW.md`. This does not certify all MF-03 endpoints or browser E2E.
+
+### MF03-008 maintenance checkpoint (2026-11-17)
+
+Schedule create/update/disable records immutable before/after policy snapshots with the acting Admin. Worker generation uses job history action `MAINTENANCE_GENERATED`, attributed to the policy updater as configuration provenance, not a fabricated technician assignment. Technician/schedule selection and acceptance happen later through the service-job workflow. No public worker-trigger endpoint is added.
+
+### MF03-009: technician availability (2026-11-17)
+
+Admin-only `GET /api/operations/available-technicians` keeps `from` (arrival) and `to` (completion), and adds optional `departureAt` / `returnAt`. The occupied interval is `[departureAt ?? from, returnAt ?? to)`. Travel must surround the appointment; invalid order or a search interval exceeding 366 days returns 400. Multiple-day work is supported. Times are normalized to UTC; clients may submit explicit offsets.
+
+Optional `excludeType=SERVICE|INSTALLATION` and positive `excludeId` must be supplied together. Missing/malformed pairs return 400; nonexistent job returns 404. SERVICE context excludes the job's own reservation AND permanently removes all technicians with a REJECTED attempt on that job. Without job context the result is generic availability, not assignment eligibility for a particular job.
+
+Response retains `{from,to,recommended,technicians:[{id,fullName}]}`; from/to represent the occupied interval when travel arguments are supplied. Only active current Technicians appear, ordered by name then ID. Recommended is the first result, not a routing optimization. Both job tables use the same overlap predicate and 30-minute buffer; a gap exactly 30 minutes is allowed. CLOSED service jobs and APPROVED installations do not occupy the calendar. Suggestions reserve nothing; assignment rechecks conflicts/blacklist under the existing transaction locks and returns 409 if availability changed. No new endpoint or database migration.
+
+### MF03-010: service assignment responses (2026-11-17)
+
+`POST /api/service-jobs/{id}/assignment` creates a new current PENDING invitation and requires arrival plus current expectedRevision. Reassignment/reopen requires acceptance again. `POST /api/service-jobs/{id}/assignments/{assignmentId}/accept|reject` accepts `{expectedRevision,note}`; note is required (maximum 2000), revision must be positive and below Int32.MaxValue. Only the invited current active Technician can decide. A former invitee responding to their superseded invitation receives 409; another Technician receives 403.
+
+Accept sets ACCEPTED. Reject keeps an immutable decision/history, clears current technician and all appointment/travel fields, and sets UNASSIGNED; Admin receives a notification. All future assignments of the same job exclude that Technician, including reopen. A same-key replay acknowledges the caller's recorded decision without reapplying it or restoring job access. Normal job GET remains forbidden after rejection.
+
+`POST /api/service-jobs/{id}/start` requires ACCEPTED AND a current ACCEPTED invitation belonging to the caller. It resumes IN_PROGRESS or REWORK as applicable, and rejects pending return-visit review. Race losers return 409 without duplicate history/notifications. Assignment locks actor, old Technician and new Technician in ascending ID order under the existing shared workflow lock before changing the job. Initial jobs without a technician record CREATED and notify Owner that assignment is pending, not that a date was booked.
+
+### MF03-011: service read models and history (2026-11-17)
+
+Service list rows now include nullable `scheduledEndAt`, `departureAt`, `returnAt`. Null times represent an unassigned/unscheduled job, not a failed load. Detail additionally returns `currentAssignment` (or null), Admin-only `rejectedTechnicianIds` (null for other roles), `latestPlan: {id,version,status,handlingType,totalVnd}` (or null), and `assignmentActions`.
+
+`assignmentActions` covers only ASSIGN, REOPEN, ACCEPT, REJECT and START. It reflects current role/assignment/status and received-supply, executed-plan and pending-reschedule gates where relevant. It is a UI hint, not authorization or a complete action matrix for quotes/supplies/reports. Writes still recheck current revisions, chosen technician, calendar and all business gates. `latestPlan` is the highest version, not necessarily approved or executable.
+
+New `GET /api/service-jobs/{id}/history?page=1&pageSize=20` uses the existing `{success,data,pagination}` envelope and pagination validator. Rows are newest inserted first (ID descending), with recorded scheduledAt/scheduledEndAt/departureAt/returnAt, actor, action, note and timestamp. It uses the same current Admin/assigned-Technician/linked-Owner farm scope as job detail: 403 outside scope, 404 nonexistent, 400 invalid pagination. Legacy missing snapshot fields remain null; no inference from today's schedule.
+
+Existing detail `history` and `assignments` arrays remain for compatibility. Detail history now has the same full schedule fields; new UI should use paginated history. Calendar retains `endAt` and travel fields, exposing the current job status including ASSIGNED/ACCEPTED. Owner cannot access operational staff calendar; scoped job detail/history provides their progress.
+
+### MF03-012: versioned diagnosis and Admin review (2026-11-17)
+
+Plan proposal `note` is the existing required diagnosis/proposed-work field (maximum 2000); plan reads also expose `diagnosis` as an alias. No separate diagnosis column is introduced. Handling type remains MAINTENANCE/REPAIR/REPLACEMENT. Proposal/review expectedRevision must be 1..Int32.MaxValue-1; referenced device and supersedes IDs must be positive.
+
+A current unexecuted proposal/quote can be replaced only by explicitly naming it in supersedesId. If no active unexecuted plan exists, supplying supersedesId returns 409 rather than being silently ignored. A replacement increments plan version, keeps the old quote/evidence/decisions, and does not copy Owner consent. Reviewed plans cannot be reviewed in place again; revised work goes through a new Technician proposal and Admin review.
+
+Admin approval with omitted lines confirms captured catalog prices and revisions, without consulting today's catalog. Manual lines require explicit Admin pricing; absent prices never silently become a free approved line. Catalog proposals require a published entry with a price; otherwise propose a manual line for Admin pricing. Explicit Admin lines may use catalog price or an explicit unitPriceVnd. Unit prices are nonnegative, below 10^13 and limited to two decimals. Technician-supplied unit prices are not authoritative and Technician cannot grant warranty.
+
+Price snapshot JSON adds computed grossVnd and warrantyCoveredVnd; totalVnd is gross minus covered amount. Admin warranty decisions require a review note, per-line reason and valid warranty evidence. Backend calculates all totals. Zero payable amount becomes APPROVED; positive amount becomes AWAITING_OWNER. Owner decision workflow is reviewed separately in MF03-013.
+
+### MF03-013: Owner quote consent (2026-11-17)
+
+`POST /api/operations/service-plans/{planId}/owner-decision` accepts `{expectedRevision,approve,note}` and optional `Idempotency-Key`. The URL planId identifies exactly one quote version; expectedRevision is the current job revision, not plan version. Note is required, maximum 2000; revision must be 1..Int32.MaxValue-1. Only the current active FarmOwner linked through the rental and current farm membership can decide.
+
+Decision requires AWAITING_OWNER, positive payable amount and recorded Admin reviewer/time. Approve stores Owner actor/time and APPROVED; reject records its decision/reason and REJECTED without consent fields. Paid execution requires consent on that exact approved version and that the consenting Owner is still the current linked active Owner with farm access. A signed paper image does not replace this gate. Zero-payable plans need Admin review but do not accept an Owner fee-consent command.
+
+Same actor/key/payload replays the result without duplicate decisions, history or notifications, while rechecking current read scope. Changed payload with the same key and competing stale revisions return 409. A new quote version must get its own consent; a decision addressed to the old version cannot approve the new one. Response remains the scoped plans array with current statuses, rather than an immutable response snapshot. No online payment is introduced.
+
+### MF03-014: job-scoped supplies (2026-11-17)
+
+Existing routes stay under `/api/service-jobs/{jobId}/supply-requests`: GET list, POST `{expectedRevision,planId,note}`, POST `/{requestId}/review|receive|return` with `{expectedRevision,approve,note}`. expectedRevision is the JOB revision (1..Int32.MaxValue-1), not the displayed supply revision. Note is required up to 2000 characters. Review uses approve; receive/return are explicit actions and ignore the boolean. Writes may use Idempotency-Key.
+
+Backend builds requested quantities from approved DEVICE/COMPONENT quote lines; labor/travel are not supplies. A replacement has a line numbered 0 for the single serialized target specified by its plan. This serial line identifies physical reservation separately from priced quote lines. Client-supplied quantities/serials do not override the plan. V1 approves and receives an entire request, without partial delivery. Receipt requires Admin approval and the same currently assigned Technician who requested it.
+
+Supply reads additionally expose `plan: {version,sensorNodeId,uavId,gatewayId,deviceCode}` and ordered lines. Admin approval reserves the target serial under the shared reservation lock; receipt rechecks availability/active state. A request by a previous Technician cannot be approved after reassignment; Admin cancels it with return and the new Technician submits a fresh request. Superseded plans cannot proceed.
+
+Admin return cancels REQUESTED/APPROVED requests or confirms return of RECEIVED unused materials. Nonzero used quantities and terminal/consumed requests cannot be returned as unused. Return releases the reservation; original received quantities and job history remain. Current supplier review fields describe the latest Admin action; the job history preserves earlier approval/return actors and notes. No general stock balance, warehouse, supplier or payment endpoint is added.
+
+### MF03-015: plan execution gates (2026-11-17)
+
+`POST /api/operations/service-plans/{planId}/execute` keeps `{expectedRevision,signedAgreement,oldDeviceImages?,newDeviceImages?}`. Revision must be positive and below Int32.MaxValue. Current assigned Technician, IN_PROGRESS/REWORK state, no pending return-visit review, and current accepted invitation are required. An explicitly imported LEGACY invitation for already-started legacy work is retained as the migration compatibility exception; it does not apply to new invitations.
+
+Only the latest APPROVED plan with Admin reviewer/time and no prior executed timestamp can execute. Paid plans additionally require current linked Owner consent as described in MF03-013. Required materials must be RECEIVED by the same Technician, with recorded approval/receipt, matching every DEVICE/COMPONENT quote-line number and quantity (plus replacement serial line 0), and zero used quantity. A mismatched/partial/corrupt receipt is rejected with 409. Full-request consumption sets used=received once in the same transaction as execution/history.
+
+Same-key retry replays without consuming again; an unkeyed repeated execution or stale competing command fails. Both amendment and assignment writers share the transaction lock/revision checks, so neither can overwrite an execution using an older revision. Replacement evidence and physical-change checks remain in the existing replacement path; their complete regression is MF03-016. No alternative immediate-replacement endpoint is enabled.
+
+### MF03-016: replacement at execution (2026-11-17)
+
+Replacement proposals validate target availability, physical kind and sensor farm scope before persistence. This read does not reserve the serial; supply approval and execution recheck it under the shared lock. Replacement execution now rejects missing/non-replacement executing plans or missing/multiple targets instead of silently returning. It also guards rental revision overflow.
+
+Successful execute atomically returns the old rental assignment, releases its installation allocation, marks the old physical device inactive/FAULTY_AWAITING_COLLECTION, creates the new allocation/assignment, records old/new replacement lineage linked to the plan, and updates job/rental history and notifications. The original job assignment reference stays as historical provenance; currentDeviceCode reflects the successor immediately. Existing mission/flight guards remain. Failure at any write rolls everything back, including receipt and supply consumption.
+
+Final report approval only marks executed plans APPLIED and closes through existing gates; it never performs the physical replacement again. The direct replacement endpoint stays disabled and points callers to approved plan + material receipt + execute.
+
+### MF03-017: report execution identity and rework (2026-11-18)
+
+Service report POST adds optional `planId` and `workKind` (`DOCUMENTATION` default, or `ADDITIONAL_WORK`). Supplying planId binds the form to the plan it displayed; a mismatch returns 409. For older clients omitting it, backend selects only the absolute latest plan version and requires EXECUTED plus executedAt. It no longer skips a rejected/superseded newer version to fall back to old work.
+
+During rework, DOCUMENTATION permits a fresh report against the same executed plan without executing or replacing again. ADDITIONAL_WORK requires a different executed plan from the previous report; that plan must have passed normal Admin/Owner/material gates. A new report starts without previous confirmation/review. Existing report content/evidence remains intact. Both report list and detail include nullable planId (legacy reports may have no link). Report replacement links only to replacement of its own plan; final approval does not overwrite that identity with the job's latest swap.
+
+The existing required test results, signed handover, evidence validation, job revision, role/scope and pending-reschedule gates remain. Failed device checks may be reported but prevent closing. Report revision overflow returns 409. WorkKind is recorded in job history, not a new database column. New FE should explicitly send planId/workKind; no browser integration is claimed by this backend checkpoint.
+
+### MF03-018: Owner acceptance and Admin closure (2026-11-18)
+
+Existing `confirm-operation`, `request-rework`, `approve`, `return` routes retain `{expectedRevision,reportId,note}`. Confirm/approve require the latest report to reference the latest EXECUTED plan with executedAt, no pending return-visit request and no REQUESTED/APPROVED/RECEIVED supply requests awaiting settlement. Paid work still requires consent from the linked Owner.
+
+Final Admin approve requires report confirmation by the current active linked Owner with current farm membership, signed handover and passing device checks. Status OWNER_CONFIRMED alone is not sufficient. Owner rework sets REWORK, records the decision and notifies Technician, Owner and active Admins. Historical confirmation stays on the old report as audit data but cannot authorize a newer report. New report versions must be confirmed again.
+
+Closure resolves the linked incident and marks executed plans APPLIED once in the same transaction. Keyed retry does not repeat history or notifications. Competing confirm/rework and approve/return at the same revision have one winner. Reopen uses the existing Admin assignment endpoint with reopen=true, a reason and valid technician/schedule; retains blacklist/reports/history and requires acceptance again. Old report approval cannot close the reopened job.
+
+### MF03-019 ? return-visit requests (2026-11-18)
+
+POST `/api/{service-jobs|installation-jobs}/{id}/reschedule-requests` requires the currently assigned Technician, an open scheduled visit, `expectedRevision` in 1..2147483646, a nonblank reason up to 2000 characters, required evidence images and `earliestAt` within the next year. Describe the missing/damaged equipment in reason; equipment context comes from the referenced job. GET responses now include `originalJobRevision` alongside the immutable old schedule snapshot. Creating a request does not change the official schedule. Existing optional `Idempotency-Key` supports safe replay; changed payload or another pending request returns 409. Suggestions/review are the next checkpoint, MF03-020.
+
+### MF03-020 ? return-visit suggestions and review (2026-11-18)
+
+Admin GET `/api/{service-jobs|installation-jobs}/{id}/reschedule-requests/{requestId}/suggestions` returns up to three slots at 30-minute UTC boundaries over a bounded 30-day search. Preserve the original repair duration and travel offsets. Suggestions reserve nothing. Inactive/non-Technician or previously rejected service technicians yield an empty slot list with an explanatory message. Changed technician or original schedule returns 409.
+
+Admin POST to the same resource's `/review` takes job `expectedRevision` (1..2147483645), `approve`, required `note` (max 2000), arrival and optional end/departure/return. Approval requires arrival after now and at/after earliestAt, ordered travel within 366 days; omitted completion defaults to two hours. Availability across both job types is checked again under the existing transaction/lock. A newly occupied slot returns 409 and leaves the request pending. Reject keeps the official schedule. Approval increments job revision twice (assignment + review history), creates a fresh service assignment requiring acceptance, and preserves the old snapshot. Optional Idempotency-Key replays without duplicate effects.
+
+### MF03-021 ? MF-02 adapter (2026-11-18)
+
+Installation job list/detail and history now expose scheduledEndAt, departureAt and returnAt as additive fields. Direct assignment returns 409 while a return-visit request is pending; use the request review endpoint first. Assignment validates the same ordered travel interval (up to 366 days) as service scheduling. Report submission checks pending return visits before paperwork processing and uses the shared workflow lock. PUT installation devices rejects equipment with an unreturned rental assignment, in addition to active installation and MF-03 approved/received supply reservations. Approval of a return visit preserves job ID and allocations; Technician starts the rescheduled job before reporting.
+
+## MF-03 handover index (2026-11-23)
+
+The MF03-007 through MF03-021 sections above define the current workflow contracts; earlier chronological entries describe their original checkpoints, not alternate bypass endpoints. Frontend uses shared service/installation routes and current backend role/farm/job scope.
+
+| Decision | Endpoint | Concurrency identity |
+|---|---|---|
+| Assign | POST /api/service-jobs/{id}/assignment | job expectedRevision |
+| Accept/reject | POST /api/service-jobs/{id}/assignments/{assignmentId}/{accept|reject} | current attempt + job revision |
+| Admin quote review | POST /api/operations/service-plans/{id}/review | plan ID/version + job revision |
+| Owner costs | POST /api/operations/service-plans/{id}/owner-decision | exact plan ID + job revision |
+| Supply | POST /api/service-jobs/{id}/supply-requests and /{requestId}/{review|receive|return} | plan/request + job revision |
+| Execute | POST /api/operations/service-plans/{id}/execute | latest approved plan + job revision |
+| Report | POST /api/service-jobs/{id}/reports | execution plan + job revision |
+| Acceptance | POST /api/service-jobs/{id}/{confirm-operation|request-rework|approve|return} | latest report ID + job revision |
+| Return visit | POST /api/{service-jobs|installation-jobs}/{id}/reschedule-requests and /{requestId}/review | request/job revision; calendar rechecked |
+
+Use Idempotency-Key for retrying the same command; a new business decision is not a retry. Replayed commands still check current access. FE preserves draft on conflicts and requires explicit reload, not automatic submission against a newer revision.
+
+Known delivery limit: unknown-device incidents are accepted, and ServiceJobAssignmentRequest has RentalDeviceAssignmentId to resolve the device when creating the job. The delivered Admin incident UI does not yet expose that selection. Do not advertise this branch as complete end-to-end.
+
+Handover and reproducible demo: `../GFA26SE110/docs/MF03_DEMO.md`; release gates: `../GFA26SE110/docs/MF03_ROLLOUT.md`. See reviews 030/031 for PostgreSQL/browser evidence. No production migration or deployment is implied.

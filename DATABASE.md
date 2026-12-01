@@ -1,5 +1,140 @@
 # DATABASE.md
 
+### Rental quarterly maintenance — 2026-12-01
+
+Migration `20261201135335_RentalQuarterlyMaintenance` adds `maintenance_schedules.is_rental_managed` (boolean, default false). Existing schedules keep their original manual cadence and history. A filtered unique index on `rental_device_assignment_id WHERE is_rental_managed = TRUE` prevents duplicate contract schedules; a check requires an assignment for managed schedules.
+
+No new job/notification tables are needed: `maintenance_occurrences.due_at` keeps the actual due date while `created_at` records the early reminder/job creation time. `next_due_at` advances after the occurrence is created, not after technician assignment. Calendar recurrence is governed by the domain's 3-month rental policy, not `interval_days`; the latter remains a compatibility value for legacy clients.
+
+After migration, the rental monitoring worker backfills missing schedules for ACTIVE contracts in bounded batches, without rewriting signed agreements. The original assignment remains the schedule's root across replacements. Downgrade is rejected while managed schedules exist, to avoid reinterpreting them as manual daily schedules. Back up the local database before applying the migration.
+
+### MF03-006 — legacy upgrade and preflight, 2026-11-17
+
+Supported cutover starts at `20261115100000_SiteVisitOffices`. Do not run the new
+application against an intermediate migration target. Stop API/maintenance workers,
+back up and rehearse on a restored copy before applying the full chain to latest.
+
+No existing migration was edited. The additional SQL migrations are intentionally
+ordered around the unreleased MF03 base migration:
+
+1. `20261116152538_Mf03UpgradePreparation`: lock workflow tables, reject executed
+   plans / pending acceptance / invalid intervals or plan amounts/targets; archive
+   all old plan rows as JSONB in `mf03_legacy_plans`, temporarily empty plan rows so
+   the existing generated unique version index can be created safely.
+2. `20261116152539_Mf03Workflow`: original generated schema migration, unchanged.
+3. `20261116152540_Mf03RestoreLegacyPlans`: restore the exact plan IDs, prices,
+   notes and evidence; number versions by created_at/id per job. Unexecuted legacy
+   PROPOSED/APPROVED plans become SUPERSEDED and require new review. Their original
+   status and complete row remain in the archive. Other historical states remain.
+4. Existing assignment, plan/supply and audit constraint migrations.
+5. `20261117064430_Mf03LegacyAssignmentImport`: mark imported assignments explicitly.
+   ASSIGNED jobs receive PENDING invitations; other legacy jobs retain LEGACY
+   attempts, with CLOSED attempts not current. Do not invent acceptance times.
+   Assigning actor comes from recorded assignment history, or stays null if unknown.
+
+Old reports and replacement rows keep nullable plan linkage rather than guessing
+which historical version they reference. Existing completed jobs, IDs, reports,
+evidence and revisions are preserved. Unknown warranty/contract/consent/execution
+metadata is not synthesized. `mf03_legacy_plans` is migration audit data, not a new
+business module; retain it with backups and restrict it to database operators.
+
+Preflight is read-only and requires explicit database/user arguments. Credentials
+come from PostgreSQL environment/password-file mechanisms, never command arguments:
+
+```powershell
+.\scripts\Test-Mf03Upgrade.ps1 -PostgresBin 'C:\Program Files\PostgreSQL\18\bin' `
+  -Database '<restored-database>' -Username '<database-user>' -Server 127.0.0.1 -Port 5432
+# Full rehearsal uses only a disposable cluster, not the database above:
+.\scripts\Test-Mf03Upgrade.ps1 -PostgresBin 'C:\Program Files\PostgreSQL\18\bin' -Rehearse
+```
+
+The migration repeats the same blocker query under locks, so a stale preflight is
+not permission to bypass checks. Preflight rejects databases already running a
+draft MF03 schema without preparation; reconcile them from a backup rather than
+silently archiving new workflow data. If an interrupted script stops between the
+archive and restore steps, keep writers stopped, retain the archive and finish the
+chain after diagnosing the failure; never restart the app at that intermediate state.
+
+Downgrade from latest is refused when MF03 data or the legacy archive would lose
+meaning. Empty-database roundtrip is supported. Rollback after real use requires a
+verified backup restoration and matching application version, not deleting history
+to make Down succeed. No operating database was upgraded by this task.
+
+### MF03-005 — reschedule, audit and receipt checkpoint, 2026-11-17
+
+Migration `20261117063642_Mf03AuditReceiptConstraints` adds nullable original job
+revision to return-visit requests, departure/return to service history, and nullable
+previous JSONB snapshot to maintenance policy history. Null means unknown historical
+data, not a fabricated prior decision. New writers capture those snapshots; policy
+history records the actual normalized before/after state and revision.
+
+Reschedule requests retain XOR service/installation foreign keys and one PENDING
+request per job. New checks enforce positive revisions, a reason, ordered old/new
+travel intervals, and review actor/time/note for APPROVED or REJECTED. Approved
+arrival/completion are required and cannot precede earliest availability. Candidate
+slots remain suggestions; the nullable new schedule columns store only approved dates.
+
+Command receipts retain unique `(actor_id, operation, request_key)` and RESTRICT
+actor reference. Checks require an 8–100 character control-free key, nonblank
+operation, 64-character hexadecimal payload hash and a successful 2xx status.
+The receipt stores a resource reference, hash and role signature, not tokens or
+evidence bodies. The command transaction commits its side effect and receipt together.
+Replay delegates still must recheck the current resource scope; the receipt is not
+an authorization grant. Legacy preflight and guarded downgrade remain MF03-006.
+
+### MF03-004 — plan and supply schema checkpoint, 2026-11-17
+
+`ServicePlan` retains a job-scoped version, handling type, diagnostic/proposal note,
+quote JSONB snapshot (DEVICE/COMPONENT/LABOR/TRAVEL), warranty evidence, contract
+snapshot, owner decision actor/time and execution timestamp. `ServicePlanDecision`
+references the exact plan row/version rather than the current job proposal. Supply
+requests link that plan to requested/approved/received/used line quantities; the
+serialized replacement target remains on the referenced plan. This is job-specific
+fulfilment, not general inventory or payment accounting.
+
+Migration `20261117062708_Mf03PlanSupplyConstraints` adds:
+
+- Unique principal key `(id, job_id)` on plans and composite RESTRICT foreign keys
+  from supply requests, reports, replacements and superseding plans. A valid plan
+  ID from another job is no longer enough to create a reference.
+- Positive plan version and supply revision, nonnegative total, supported handling
+  types and supply statuses, at most one serialized target, no self-supersession,
+  and paired owner approval actor/time.
+- Nonnegative supply line number (zero is the replacement device marker).
+
+Existing unique job/version, filtered active proposal/request, replacement-per-plan
+and request/line indexes remain. Existing quantity checks enforce
+`0 <= used <= received <= approved <= requested` and `requested > 0`.
+Historical report/replacement `plan_id` remains nullable; no consent or execution
+is fabricated. New constraints do not freeze JSON snapshots or implement authorization:
+those write rules belong to MF03-012–018. Legacy-data preflight/backfill remains
+MF03-006. This migration has only been applied to disposable test databases.
+
+### MF03-003 — assignment schema checkpoint, 2026-11-17
+
+The in-progress `Mf03Workflow` migration introduces nullable technician/arrival/end
+on service jobs and nullable suggested technician on maintenance schedules. Jobs
+can explicitly be UNASSIGNED; ASSIGNED and ACCEPTED remain separate states.
+Service jobs and assignment snapshots store optional UTC departure/return times.
+Assignment attempts retain sequence, technician, assigning actor, decision, note,
+decision timestamp and the schedule offered at that attempt. Foreign keys use RESTRICT.
+
+Migration `20261117062111_Mf03AssignmentConstraints` adds only assignment integrity
+checks and a filtered `(job_id, technician_id)` index for REJECTED attempts:
+
+- Positive sequence; unique `(job_id, sequence)` and at most one `is_current` attempt
+  are retained from the base schema.
+- Arrival precedes completion; optional departure is no later than arrival and
+  optional return is no earlier than completion. Multi-day travel is permitted.
+- Only PENDING, ACCEPTED or LEGACY attempts can be current; rejection is historical.
+- ACCEPTED/REJECTED require a decision timestamp no earlier than assignment;
+  REJECTED additionally requires a nonblank reason.
+
+No job history is deleted or synthesized by this follow-up migration. Its Down
+removes only the new checks/index. Compatibility/backfill of jobs from before
+MF-03 remains MF03-006; do not treat fresh-database verification as rollout approval.
+Migrations are tested only against disposable PostgreSQL, not the operating database.
+
 Migration `20261104011126_AdminReviewedDossierCustomer` adds nullable customer name and email to each proposal revision. Existing linked dossiers continue to use their owner and farm. Unlinked submissions retain the requested identity until an administrator approves or returns them.
 
 ### ExternalConsultationDossier — 2026-11-03
@@ -1071,3 +1206,11 @@ Các write serialize bằng FOR UPDATE trên cùng consultation trong transactio
 Migration `20261115090000_ConsultationIntakeCropType` thêm `consultations.crop_type`, `consultations.preferred_channel` và `site_visit_proposals.garden_address`. Các cột cho phép null để giữ dữ liệu cũ. API bắt buộc cây trồng và lựa chọn ban đầu khi gửi yêu cầu mới, cùng địa chỉ vườn khi lập báo cáo tại vườn cho yêu cầu mới. Lịch sử phân công, yêu cầu trả hồ sơ và quyết định dùng các giá trị action mới trong `consultation_history`.
 
 Migration `20261115100000_SiteVisitOffices` tạo danh mục `site_visit_offices` cho quản trị viên. Báo cáo lưu thêm link Maps của trụ sở trong `site_visit_proposals.office_maps_url` để các bản đã gửi giữ thông tin điểm xuất phát. Báo cáo cũ có thể chưa có link trụ sở.
+
+## MF-03 release verification (2026-11-23)
+
+Migration rehearsal uses the last pre-MF03 schema `20261115100000_SiteVisitOffices`, then upgrades the full migration chain. The read-only preflight script intentionally rejects other baselines. It is not a general repair command for an already-upgraded database.
+
+Preserve mf03 legacy archives, report/evidence, assignment attempts and physical replacement history. Consent and acceptance cannot be reconstructed as if a human approved them. Once new workflow records exist, downgrade guards may require restoring a verified backup instead of applying destructive Down migrations.
+
+Current automated evidence and commands are indexed in `../GFA26SE110/docs/MF03_032_REVIEW.md` and `MF03_ROLLOUT.md`. Fresh browser fixtures and synthetic legacy upgrade tests are separate evidence; production backup/restore, real-data rehearsal and rollout remain unperformed.

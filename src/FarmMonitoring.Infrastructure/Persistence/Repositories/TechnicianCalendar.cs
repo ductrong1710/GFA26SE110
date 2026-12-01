@@ -13,11 +13,11 @@ internal static class TechnicianCalendar
         var lower = start - OperationalRules.TravelBuffer;
         var upper = end + OperationalRules.TravelBuffer;
         return await db.InstallationJobs.AnyAsync(x => x.TechnicianId == technicianId && x.Id != installationId &&
-            x.Status != InstallationJobStatus.APPROVED && x.ScheduledAt < upper &&
-            (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > lower, ct) ||
+            x.Status != InstallationJobStatus.APPROVED && (x.DepartureAt ?? x.ScheduledAt) < upper &&
+            (x.ReturnAt ?? x.ScheduledEndAt) > lower, ct) ||
             await db.ServiceJobs.AnyAsync(x => x.TechnicianId == technicianId && x.Id != serviceId &&
-            x.Status != ServiceJobStatus.CLOSED && x.ScheduledAt < upper &&
-            (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > lower, ct);
+            x.Status != ServiceJobStatus.CLOSED && (x.DepartureAt ?? x.ScheduledAt) < upper &&
+            (x.ReturnAt ?? x.ScheduledEndAt) > lower, ct);
     }
     public static async Task EnsureFreeAsync(AppDbContext db, int technicianId, DateTimeOffset start, DateTimeOffset end,
         int? installationId, int? serviceId, CancellationToken ct)

@@ -1,4 +1,5 @@
 using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.TechnicalSupport;
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Interfaces;
@@ -28,7 +29,7 @@ public sealed class InstallationJobRepository(AppDbContext db) : IInstallationJo
         var rows = await ScopedAsync(actorId, ct);
         var count = await rows.CountAsync(ct);
         var items = await rows.OrderBy(x => x.ScheduledAt).ThenBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
-            .Select(x => new JobSummary(x.Id, x.InstallationRequestId, x.InstallationRequest.FarmId, x.TechnicianId, x.ScheduledAt, x.Status.ToString(), x.Revision)).ToArrayAsync(ct);
+            .Select(x => new JobSummary(x.Id, x.InstallationRequestId, x.InstallationRequest.FarmId, x.TechnicianId, x.ScheduledAt, x.Status.ToString(), x.Revision, x.ScheduledEndAt, x.DepartureAt, x.ReturnAt)).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
     public async Task<PagedResult<TechnicianOption>> TechniciansAsync(int actorId, PageQuery query, CancellationToken ct)
@@ -53,11 +54,12 @@ public sealed class InstallationJobRepository(AppDbContext db) : IInstallationJo
         return new(row.Id, row.InstallationRequestId, row.InstallationRequest.FarmId, row.TechnicianId, row.ScheduledAt, row.Status.ToString(), row.Revision,
             proposal.Survey.FarmName, proposal.Survey.FarmLocation,
             proposal.Lines.OrderBy(x => x.Id).Select(x => new ProposalLineResponse(x.Id, x.SurveyZoneId, x.DeviceType, x.Quantity, x.InstallationLocation, x.PublicContentId, x.PriceRevision, x.MonthlyRentVnd, x.ProductName)).ToArray(),
-            row.History.OrderBy(x => x.Id).Select(x => new JobHistoryResponse(x.Id, x.Action.ToString(), x.UserId, x.TechnicianId, x.ScheduledAt, x.Note, x.CreatedAt)).ToArray());
+            row.History.OrderBy(x => x.Id).Select(x => new JobHistoryResponse(x.Id, x.Action.ToString(), x.UserId, x.TechnicianId, x.ScheduledAt, x.Note, x.CreatedAt, x.ScheduledEndAt, x.DepartureAt, x.ReturnAt)).ToArray(), row.ScheduledEndAt, row.DepartureAt, row.ReturnAt);
     }
     public async Task<int> AssignAsync(int id, bool create, int actorId, JobAssignmentRequest request, DateTimeOffset now, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await WorkflowTransaction.BeginAsync(db, ct);
+        await FlightReservation.LockAsync(db, ct);
         // Stable user ordering serializes eligibility changes without opposing user locks.
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({actorId}, {request.TechnicianId}) ORDER BY id FOR UPDATE").ToArrayAsync(ct);
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Administrator access required.");
@@ -75,13 +77,16 @@ public sealed class InstallationJobRepository(AppDbContext db) : IInstallationJo
         else
         {
             job = await LockAsync(id, ct);
-            if (job.Revision != request.ExpectedRevision) throw new ConflictException("Job changed. Reload before assigning.");
+            if (job.Revision != request.ExpectedRevision || job.Revision == int.MaxValue) throw new ConflictException("Job changed. Reload before assigning.");
             if (job.Status is not (InstallationJobStatus.ASSIGNED or InstallationJobStatus.IN_PROGRESS or InstallationJobStatus.REWORK)) throw new ConflictException("This job cannot be reassigned.");
+            if (await db.JobRescheduleRequests.AnyAsync(x => x.InstallationJobId == id && x.Status == JobRescheduleStatus.PENDING, ct)) throw new ConflictException("Review the pending return visit before changing assignment.");
             job.Revision++;
         }
+        if (request.ScheduledAt > DateTimeOffset.MaxValue.AddHours(-2)) throw new FluentValidation.ValidationException("Arrival is outside the supported range.");
         var end = (request.ScheduledEndAt ?? request.ScheduledAt.AddHours(2)).ToUniversalTime();
-        await TechnicianCalendar.EnsureFreeAsync(db, request.TechnicianId, request.ScheduledAt.ToUniversalTime(), end, create ? null : job.Id, null, ct);
-        job.ScheduledEndAt = end;
+        ServiceSchedulingInterval.Create(request.ScheduledAt, end, request.DepartureAt, request.ReturnAt);
+        await TechnicianCalendar.EnsureFreeAsync(db, request.TechnicianId, request.DepartureAt ?? request.ScheduledAt.ToUniversalTime(), request.ReturnAt ?? end, create ? null : job.Id, null, ct);
+        job.ScheduledEndAt = end; job.DepartureAt = request.DepartureAt?.ToUniversalTime(); job.ReturnAt = request.ReturnAt?.ToUniversalTime();
         var previousTechnician = job.TechnicianId;
         job.TechnicianId = request.TechnicianId; job.ScheduledAt = request.ScheduledAt.ToUniversalTime(); job.Status = InstallationJobStatus.ASSIGNED;
         History(job, create ? InstallationJobAction.ASSIGNED : InstallationJobAction.REASSIGNED, actorId, request.Note.Trim(), now);
@@ -96,12 +101,14 @@ public sealed class InstallationJobRepository(AppDbContext db) : IInstallationJo
     }
     public async Task StartAsync(int id, int actorId, int expectedRevision, DateTimeOffset now, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await WorkflowTransaction.BeginAsync(db, ct);
+        await FlightReservation.LockAsync(db, ct);
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.Technician)) throw new AccessDeniedException("Technician access required.");
         var job = await LockAsync(id, ct);
         if (job.TechnicianId != actorId) throw new AccessDeniedException("Only the assigned Technician can start this job.");
         if (job.Revision != expectedRevision || job.Status != InstallationJobStatus.ASSIGNED) throw new ConflictException("Job changed or already started.");
+        if (await db.JobRescheduleRequests.AnyAsync(x => x.InstallationJobId == job.Id && x.Status == JobRescheduleStatus.PENDING, ct)) throw new ConflictException("Return visit awaits administrator review.");
         job.Status = InstallationJobStatus.IN_PROGRESS; job.Revision++;
         History(job, InstallationJobAction.STARTED, actorId, "Installation work started.", now);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
@@ -110,5 +117,5 @@ public sealed class InstallationJobRepository(AppDbContext db) : IInstallationJo
         await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
         ?? throw new NotFoundException("Installation job not found.");
     private static void History(InstallationJob job, InstallationJobAction action, int actorId, string note, DateTimeOffset now) =>
-        job.History.Add(new() { Action = action, UserId = actorId, TechnicianId = job.TechnicianId, ScheduledAt = job.ScheduledAt, ScheduledEndAt = job.ScheduledEndAt, Note = note, CreatedAt = now });
+        job.History.Add(new() { Action = action, UserId = actorId, TechnicianId = job.TechnicianId, ScheduledAt = job.ScheduledAt, ScheduledEndAt = job.ScheduledEndAt, DepartureAt = job.DepartureAt, ReturnAt = job.ReturnAt, Note = note, CreatedAt = now });
 }

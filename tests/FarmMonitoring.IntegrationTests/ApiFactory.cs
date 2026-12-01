@@ -20,6 +20,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         ?? throw new InvalidOperationException("Set TEST_POSTGRES_CONNECTION to an isolated PostgreSQL server (database creation permission required), or use scripts/Test-Postgres.ps1.");
     public string SigningKey { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
     public string DeviceKey { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
+    public string? ExplicitContentRoot { get; init; }
     public bool SeedAccounts { get; init; } = true;
     public string? InitialMigration { get; init; }
     private bool databaseCreated;
@@ -27,6 +28,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        if (ExplicitContentRoot is not null) builder.UseContentRoot(ExplicitContentRoot);
         builder.UseEnvironment("Testing");
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -35,6 +37,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             ["Jwt:SecretKey"] = SigningKey,
             ["SEED_ADMIN_EMAIL"] = "", ["SEED_ADMIN_PASSWORD"] = "",
             ["Logging:LogLevel:Default"] = "Warning",
+            ["Cors:AllowedOrigins:0"] = "http://localhost:5173",
             ["Monitoring:Enabled"] = "false",
             // Fictional MF-01 thresholds for integration tests only.
             ["SiteVisitPricing:Version"] = "TEST-1",

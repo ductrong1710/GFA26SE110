@@ -7,8 +7,9 @@ public sealed class MaintenanceSchedule
     public string? DeviceType { get; set; }
     public string Policy { get; set; } = "";
     public int IntervalDays { get; set; }
+    public bool IsRentalManaged { get; set; }
     public DateTimeOffset NextDueAt { get; set; }
-    public int TechnicianId { get; set; }
+    public int? TechnicianId { get; set; }
     public bool Enabled { get; set; } = true;
     public int Revision { get; set; } = 1;
     public int CreatedById { get; set; }

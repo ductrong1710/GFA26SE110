@@ -2,6 +2,7 @@ namespace FarmMonitoring.Domain.Entities;
 
 public sealed class ServiceDeviceReplacement
 {
+    public int? PlanId { get; set; }
     public int Id { get; set; }
     public int JobId { get; set; }
     public ServiceJob Job { get; set; } = null!;

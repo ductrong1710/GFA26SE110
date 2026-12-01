@@ -23,7 +23,8 @@ public sealed class ProposalValidator : AbstractValidator<ProposalRequest>
     {
         RuleFor(x => x.ExpectedRevision).InclusiveBetween(0, int.MaxValue - 1);
         RuleFor(x => x.SurveyId).GreaterThan(0);
-        RuleFor(x => x.RentalMonths).InclusiveBetween(1, 120);
+        RuleFor(x => x.RentalMonths).InclusiveBetween(1, FarmMonitoring.Domain.Constants.RentalMaintenancePolicy.MaximumRentalMonths)
+            .WithMessage("Thời hạn thuê phải từ 1 đến 12 tháng.");
         RuleFor(x => x.RequestedInstallationAt).Must(x => x > clock.GetUtcNow()).WithMessage("Requested installation must be in the future.");
         RuleFor(x => x.Notes).MaximumLength(4000);
         RuleFor(x => x.Lines).NotNull().Must(x => x is { Length: > 0 and <= 100 }).WithMessage("Provide 1 to 100 proposal lines.");

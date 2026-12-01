@@ -8,3 +8,18 @@ TestResults/
 !.env.example
 appsettings.Production.json
 *.user
+
+# Generated local verification artifacts
+/.pio/
+coverage/
+*.log
+*.trx
+*.coverage
+*.coveragexml
+
+# Local backups and temporary editor files
+*.dump
+*.bak
+*.tmp
+*.orig
+*.rej

@@ -19,11 +19,13 @@ public sealed class InstallationReportRepository(AppDbContext db) : IInstallatio
     public Task<InstallationReport?> GetAsync(int jobId, int id, CancellationToken ct) => db.InstallationReports.AsNoTracking().Include(x => x.Devices).Include(x => x.Images).AsSplitQuery().SingleOrDefaultAsync(x => x.Id == id && x.JobId == jobId, ct);
     public async Task<InstallationReport> SubmitAsync(int jobId, int actorId, InstallationReportRequest request, DateTimeOffset now, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await WorkflowTransaction.BeginAsync(db, ct);
+        await FlightReservation.LockAsync(db, ct);
         var roles = await LockActorAsync(actorId, ct);
         var job = await LockJobAsync(jobId, ct);
         if (!roles.Contains(RoleNames.Technician) || job.TechnicianId != actorId) throw new AccessDeniedException("Assigned Technician access required.");
         CheckRevision(job, request.ExpectedRevision);
+        if (await db.JobRescheduleRequests.AnyAsync(x => x.InstallationJobId == job.Id && x.Status == JobRescheduleStatus.PENDING, ct)) throw new ConflictException("Return visit awaits administrator review.");
         if (job.Status is not (InstallationJobStatus.IN_PROGRESS or InstallationJobStatus.REWORK)) throw new ConflictException("Start work or resolve requested rework before submitting a report.");
         if (request.Paperwork is null) throw new BusinessRuleException("Attach signed paper contract and handover.");
         PaperEvidence.Installation(request.Paperwork);
@@ -58,7 +60,7 @@ public sealed class InstallationReportRepository(AppDbContext db) : IInstallatio
     }
     public async Task DecideAsync(int jobId, int actorId, string action, ReportDecisionRequest request, DateTimeOffset now, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await WorkflowTransaction.BeginAsync(db, ct);
         await FlightReservation.LockAsync(db,ct);
         var roles = await LockActorAsync(actorId, ct);
         var job = await LockJobAsync(jobId, ct);
@@ -113,5 +115,5 @@ public sealed class InstallationReportRepository(AppDbContext db) : IInstallatio
         if (job.Revision != revision) throw new ConflictException("Job changed. Reload the latest revision.");
     }
     private static void History(InstallationJob job, InstallationJobAction action, int actorId, string note, DateTimeOffset now) =>
-        job.History.Add(new() { Action = action, UserId = actorId, TechnicianId = job.TechnicianId, ScheduledAt = job.ScheduledAt, Note = note, CreatedAt = now });
+        job.History.Add(new() { Action = action, UserId = actorId, TechnicianId = job.TechnicianId, ScheduledAt = job.ScheduledAt, ScheduledEndAt = job.ScheduledEndAt, DepartureAt = job.DepartureAt, ReturnAt = job.ReturnAt, Note = note, CreatedAt = now });
 }

@@ -32,7 +32,7 @@ public sealed class ServiceReplacementTests(ApiFactory factory)
         if(sensor){old.GatewayId=null;old.SensorNodeId=nodes[0].Id;var allocation=await db.InstallationDeviceAllocations.SingleAsync(x=>x.Id==old.InstallationAllocationId);allocation.GatewayId=null;allocation.SensorNodeId=nodes[0].Id;await db.SaveChangesAsync();}
         var job=new ServiceJob{RentalDeviceAssignmentId=old.Id,TechnicianId=techId,Status=ServiceJobStatus.IN_PROGRESS,Type=ServiceJobType.REPAIR,ScheduledAt=DateTimeOffset.UtcNow,ScheduledEndAt=DateTimeOffset.UtcNow.AddHours(2),CreatedAt=DateTimeOffset.UtcNow};db.ServiceJobs.Add(job);await db.SaveChangesAsync();
         var path=$"/api/operations/service-jobs/{job.Id}/plans";
-        object Plan(int revision,int? sensorId,int? gatewayId,int? uavId=null)=>new{expectedRevision=revision,note="Replacement method",sensorNodeId=sensorId,gatewayId,uavId,lines=Array.Empty<object>()};
+        object Plan(int revision,int? sensorId,int? gatewayId,int? uavId=null)=>new{expectedRevision=revision,note="Replacement method",handlingType="REPLACEMENT",sensorNodeId=sensorId,gatewayId,uavId,lines=Array.Empty<object>()};
         Assert.Equal(HttpStatusCode.UnprocessableEntity,(await tech.PostAsJsonAsync(path,Plan(1,null,null,uav.Id))).StatusCode);
         if(sensor)Assert.Equal(HttpStatusCode.Conflict,(await tech.PostAsJsonAsync(path,Plan(1,nodes[2].Id,null))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await tech.PostAsJsonAsync(path,Plan(1,sensor?nodes[0].Id:null,sensor?null:oldGateway.Id))).StatusCode);

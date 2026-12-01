@@ -6,18 +6,20 @@ using FluentValidation;
 namespace FarmMonitoring.Application.Features.TechnicalSupport;
 
 public sealed record ServiceReportRequest(int ExpectedRevision, string Cause, string Work, string Components, string TestResults, string Notes,
-    bool? ConnectivityPassed, bool? OperationPassed, EvidenceImageData[]? Images = null, EvidenceImageData[]? SignedHandover = null);
+    bool? ConnectivityPassed, bool? OperationPassed, EvidenceImageData[]? Images = null, EvidenceImageData[]? SignedHandover = null, int? PlanId = null, string WorkKind = "DOCUMENTATION");
 public sealed record ServiceReportDecisionRequest(int ExpectedRevision, int ReportId, string Note);
-public sealed record ServiceReportSummary(int Id, int Revision, int TechnicianId, DateTimeOffset CreatedAt, bool? Approved);
+public sealed record ServiceReportSummary(int Id, int Revision, int TechnicianId, DateTimeOffset CreatedAt, bool? Approved, int? PlanId = null);
 public sealed record ServiceReportResponse(int Id, int JobId, int Revision, int TechnicianId, string Cause, string Work, string Components,
     string TestResults, string Notes, bool ConnectivityPassed, bool OperationPassed, DateTimeOffset CreatedAt,
     int? ConfirmedByUserId, DateTimeOffset? ConfirmedAt, string? ConfirmationNote, int? ReviewedByUserId, DateTimeOffset? ReviewedAt,
-    string? ReviewNote, bool? Approved, IReadOnlyList<EvidenceImageData> Images, ServiceReplacementResponse? Replacement, string? PaperworkJson = null);
+    string? ReviewNote, bool? Approved, IReadOnlyList<EvidenceImageData> Images, ServiceReplacementResponse? Replacement, string? PaperworkJson = null, int? PlanId = null);
 public sealed class ServiceReportValidator : AbstractValidator<ServiceReportRequest>
 {
     public ServiceReportValidator()
     {
         RuleFor(x => x.ExpectedRevision).InclusiveBetween(1, int.MaxValue - 1);
+        RuleFor(x => x.PlanId).GreaterThan(0).When(x => x.PlanId.HasValue);
+        RuleFor(x => x.WorkKind).Must(x => x is "DOCUMENTATION" or "ADDITIONAL_WORK");
         RuleFor(x => x.Cause).NotEmpty().MaximumLength(4000);
         RuleFor(x => x.Work).NotEmpty().MaximumLength(4000);
         RuleFor(x => x.Components).NotEmpty().MaximumLength(4000);
@@ -56,5 +58,5 @@ public sealed class ServiceReportService(IServiceReportRepository repository, Se
     }
     private static ServiceReportResponse Response(ServiceReport x) => new(x.Id, x.JobId, x.Revision, x.TechnicianId, x.Cause, x.Work, x.Components,
         x.TestResults, x.Notes, x.ConnectivityPassed, x.OperationPassed, x.CreatedAt, x.ConfirmedByUserId, x.ConfirmedAt, x.ConfirmationNote,
-        x.ReviewedByUserId, x.ReviewedAt, x.ReviewNote, x.Approved, EvidenceImages.Encode(x.Images), x.Replacement is null ? null : ServiceReplacementResponse.From(x.Replacement), x.PaperworkJson);
+        x.ReviewedByUserId, x.ReviewedAt, x.ReviewNote, x.Approved, EvidenceImages.Encode(x.Images), x.Replacement is null ? null : ServiceReplacementResponse.From(x.Replacement), x.PaperworkJson, x.PlanId);
 }

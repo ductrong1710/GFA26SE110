@@ -635,3 +635,13 @@ device-side; the browser does not receive or send device credentials.
 Firmware reads the existing success/data envelope and sends collection results
 through device sync before complete, or fail/cancel followed by outcomes. No new
 backend route or database migration is introduced for this change.
+
+## MF-03 frontend handover (2026-11-23)
+
+Use the existing `/app/device-incidents`, `/app/service-jobs`, `/app/maintenance-schedules`, `/app/installation-jobs` routes. Role guards guide UI only; backend verifies current role, assigned farm/contract and assigned Technician for each request.
+
+Service job detail includes assignment attempts/actions, schedule/travel fields, latest plan and execution/replacement context. The UI distinguishes cost consent from acceptance of completed work. Owner can request rework before closure; only Admin closes. Pending return visits and unsettled materials are backend gates, not optional UI checks.
+
+`workflowCommands.js` supplies idempotency keys through the shared API client. Version changes require fresh decisions. 409 freezes the draft for review/reload; no implicit resubmission on a newer revision. Evidence uses the existing bounded image/paper components. No payment checkout is added.
+
+Tests: 122 selected PostgreSQL integration + 33 unit (review 030), 5 real-browser MF-03/MF-02 scenarios and 355 FE tests plus focused post-fix regression (review 031). The Admin unknown-device selection branch remains missing in UI, as recorded in review 028. Final handover index: `../GFA26SE110/docs/MF03_032_REVIEW.md`.

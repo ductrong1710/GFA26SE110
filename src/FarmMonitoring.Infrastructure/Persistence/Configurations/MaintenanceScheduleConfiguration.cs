@@ -12,6 +12,7 @@ public sealed class MaintenanceScheduleConfiguration : IEntityTypeConfiguration<
         {
             t.HasCheckConstraint("ck_maintenance_schedule_scope", "(rental_device_assignment_id IS NOT NULL AND device_type IS NULL) OR (rental_device_assignment_id IS NULL AND device_type IS NOT NULL AND device_type IN ('SENSOR','GATEWAY','UAV'))");
             t.HasCheckConstraint("ck_maintenance_schedule_interval", "interval_days BETWEEN 1 AND 3650");
+            t.HasCheckConstraint("ck_maintenance_rental_managed_scope", "NOT is_rental_managed OR rental_device_assignment_id IS NOT NULL");
         });
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
@@ -19,6 +20,8 @@ public sealed class MaintenanceScheduleConfiguration : IEntityTypeConfiguration<
         b.Property(x => x.DeviceType).HasColumnName("device_type").HasMaxLength(20);
         b.Property(x => x.Policy).HasColumnName("policy").HasMaxLength(2000).IsRequired();
         b.Property(x => x.IntervalDays).HasColumnName("interval_days");
+        b.Property(x => x.IsRentalManaged).HasColumnName("is_rental_managed").HasDefaultValue(false);
+        b.HasIndex(x => x.RentalDeviceAssignmentId).IsUnique().HasFilter("is_rental_managed = TRUE").HasDatabaseName("ux_maintenance_rental_managed_assignment");
         b.Property(x => x.NextDueAt).HasColumnName("next_due_at");
         b.Property(x => x.TechnicianId).HasColumnName("technician_id");
         b.Property(x => x.Enabled).HasColumnName("enabled");

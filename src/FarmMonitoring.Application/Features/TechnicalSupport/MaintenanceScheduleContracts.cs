@@ -3,7 +3,7 @@ using FluentValidation;
 namespace FarmMonitoring.Application.Features.TechnicalSupport;
 
 public sealed record MaintenanceScheduleRequest(int? RentalDeviceAssignmentId, string? DeviceType, string Policy,
-    int IntervalDays, DateTimeOffset NextDueAt, int TechnicianId, bool Enabled, int ExpectedRevision);
+    int IntervalDays, DateTimeOffset NextDueAt, int? TechnicianId, bool Enabled, int ExpectedRevision);
 
 public sealed class MaintenanceScheduleValidator : AbstractValidator<MaintenanceScheduleRequest>
 {
@@ -17,7 +17,7 @@ public sealed class MaintenanceScheduleValidator : AbstractValidator<Maintenance
         RuleFor(x => x.IntervalDays).InclusiveBetween(1, 3650);
         RuleFor(x => x.NextDueAt).Must(x => x > clock.GetUtcNow() && x < DateTimeOffset.MaxValue.AddDays(-3650))
             .WithMessage("Choose a future maintenance date within the supported calendar range.");
-        RuleFor(x => x.TechnicianId).GreaterThan(0);
+        RuleFor(x => x.TechnicianId).GreaterThan(0).When(x => x.TechnicianId.HasValue);
         RuleFor(x => x.ExpectedRevision).InclusiveBetween(0, int.MaxValue - 1);
     }
 }

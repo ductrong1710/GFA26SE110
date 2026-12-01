@@ -64,6 +64,39 @@ public sealed class MaintenanceScheduleApiTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.PutAsJsonAsync(route, request with { ExpectedRevision = 3 })).StatusCode);
     }
 
+    private static MaintenanceScheduleResponse Snapshot(string json)
+    {
+        var row = JsonSerializer.Deserialize<MaintenanceScheduleResponse>(json)!;
+        // PostgreSQL timestamptz stores microseconds, whereas .NET stores 100ns ticks.
+        static DateTimeOffset Microseconds(DateTimeOffset value) => new(value.UtcTicks / 10 * 10, TimeSpan.Zero);
+        return row with { NextDueAt = Microseconds(row.NextDueAt), CreatedAt = Microseconds(row.CreatedAt), UpdatedAt = Microseconds(row.UpdatedAt) };
+    }
+
+    [Fact]
+    public async Task Optional_technician_and_policy_edits_keep_before_after_audit()
+    {
+        using var admin = await Login("admin@example.com");
+        const string path = "/api/maintenance-schedules";
+        var request = new MaintenanceScheduleRequest(null, "SENSOR", "Inspect sensors", 30,
+            DateTimeOffset.UtcNow.AddDays(1), null, true, 0);
+        var created = await Data(await admin.PostAsJsonAsync(path, request));
+        Assert.Equal(JsonValueKind.Null, created.GetProperty("technicianId").ValueKind);
+        var id = created.GetProperty("id").GetInt32();
+        var updated = await Data(await admin.PutAsJsonAsync($"{path}/{id}", request with { ExpectedRevision = 1, Policy = "Check batteries", IntervalDays = 7 }));
+        Assert.Equal(2, updated.GetProperty("revision").GetInt32());
+        await Data(await admin.PostAsJsonAsync($"{path}/{id}/disable", new { expectedRevision = 2 }));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var history = await db.MaintenanceScheduleHistory.Where(x => x.ScheduleId == id).OrderBy(x => x.Id).ToArrayAsync();
+        Assert.Equal(new[] { "CREATED", "UPDATED", "DISABLED" }, history.Select(x => x.Action));
+        Assert.Null(history[0].PreviousSnapshotJson);
+        Assert.Contains("Inspect sensors", history[1].PreviousSnapshotJson!);
+        Assert.Contains("Check batteries", history[1].SnapshotJson);
+        Assert.Equal(Snapshot(history[0].SnapshotJson), Snapshot(history[1].PreviousSnapshotJson!));
+        Assert.Equal(Snapshot(history[1].SnapshotJson), Snapshot(history[2].PreviousSnapshotJson!));
+        Assert.All(history, x => Assert.True(x.UserId > 0));
+    }
+
     [Fact]
     public async Task Device_schedule_checks_assignment_and_current_owner_membership()
     {

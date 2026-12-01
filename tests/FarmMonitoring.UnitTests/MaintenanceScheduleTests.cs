@@ -11,6 +11,7 @@ public sealed class MaintenanceScheduleTests
     {
         var validator = new MaintenanceScheduleValidator(new FixedClock());
         Assert.True(validator.Validate(Valid).IsValid);
+        Assert.True(validator.Validate(Valid with { TechnicianId = null }).IsValid);
         Assert.True(validator.Validate(Valid with { RentalDeviceAssignmentId = null, DeviceType = "UAV" }).IsValid);
         Assert.False(validator.Validate(Valid with { DeviceType = "UAV" }).IsValid);
         Assert.False(validator.Validate(Valid with { RentalDeviceAssignmentId = null }).IsValid);

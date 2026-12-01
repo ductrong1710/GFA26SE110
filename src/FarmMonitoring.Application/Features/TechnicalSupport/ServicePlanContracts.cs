@@ -2,14 +2,19 @@ using FarmMonitoring.Application.Common;
 using FluentValidation;
 
 namespace FarmMonitoring.Application.Features.TechnicalSupport;
-public sealed record PlanPriceLine(int PublicContentId, int Quantity, bool Warranty, string Reason);
-public sealed record PlanPriceSnapshot(int PublicContentId, int PriceRevision, string Name, int Quantity, decimal UnitPriceVnd, bool Warranty, string Reason)
+public sealed record PlanPriceLine(int PublicContentId, int Quantity, bool Warranty, string Reason, string Kind = "COMPONENT", string? Name = null, decimal? UnitPriceVnd = null);
+public sealed record PlanPriceSnapshot(int PublicContentId, int PriceRevision, string Name, int Quantity, decimal UnitPriceVnd, bool Warranty, string Reason, string Kind = "COMPONENT")
 {
-    public decimal TotalVnd => Warranty ? 0 : UnitPriceVnd * Quantity;
+    public decimal GrossVnd => UnitPriceVnd * Quantity;
+    public decimal WarrantyCoveredVnd => Warranty ? GrossVnd : 0;
+    public decimal TotalVnd => GrossVnd - WarrantyCoveredVnd;
 }
 public sealed record ProposeServicePlan(int ExpectedRevision, string Note, PlanPriceLine[] Lines,
-    int? SensorNodeId = null, int? UavId = null, int? GatewayId = null);
-public sealed record ReviewServicePlan(int ExpectedRevision, bool Approve, string Note);
+    int? SensorNodeId = null, int? UavId = null, int? GatewayId = null, string HandlingType = "REPAIR", int? SupersedesId = null);
+public sealed record ReviewServicePlan(int ExpectedRevision, bool Approve, string Note, PlanPriceLine[]? Lines = null, EvidenceImageData[]? WarrantyEvidence = null);
+public sealed record OwnerPlanDecision(int ExpectedRevision, bool Approve, string Note);
+public sealed record SupplyRequest(int ExpectedRevision, int PlanId, string Note);
+public sealed record SupplyDecision(int ExpectedRevision, bool Approve, string Note);
 public sealed record ExecuteServicePlan(int ExpectedRevision, EvidenceImageData[] SignedAgreement,
     EvidenceImageData[]? OldDeviceImages = null, EvidenceImageData[]? NewDeviceImages = null);
 public sealed record PaperInstallation(EvidenceImageData[] Contract, EvidenceImageData[] Handover,

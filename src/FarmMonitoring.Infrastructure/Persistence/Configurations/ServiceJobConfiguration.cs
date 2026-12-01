@@ -18,6 +18,9 @@ public sealed class ServiceJobConfiguration : IEntityTypeConfiguration<ServiceJo
         b.Property(x => x.ScheduledEndAt).HasColumnName("scheduled_end_at");
         b.Property(x => x.Type).HasColumnName("type").HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(30);
+        b.Property(x => x.ResumeStatus).HasColumnName("resume_status").HasConversion<string>().HasMaxLength(30);
+        b.Property(x => x.DepartureAt).HasColumnName("departure_at");
+        b.Property(x => x.ReturnAt).HasColumnName("return_at");
         b.Property(x => x.Revision).HasColumnName("revision");
         b.Property(x => x.CreatedAt).HasColumnName("created_at");
         b.HasOne(x => x.Incident).WithMany().HasForeignKey(x => x.IncidentId).OnDelete(DeleteBehavior.Restrict);
@@ -38,6 +41,8 @@ public sealed class ServiceJobHistoryConfiguration : IEntityTypeConfiguration<Se
         b.Property(x => x.TechnicianId).HasColumnName("technician_id");
         b.Property(x => x.ScheduledAt).HasColumnName("scheduled_at");
         b.Property(x => x.ScheduledEndAt).HasColumnName("scheduled_end_at");
+        b.Property(x => x.DepartureAt).HasColumnName("departure_at");
+        b.Property(x => x.ReturnAt).HasColumnName("return_at");
         b.Property(x => x.Note).HasColumnName("note").HasMaxLength(4000).IsRequired();
         b.Property(x => x.CreatedAt).HasColumnName("created_at");
         b.HasOne(x => x.Job).WithMany(x => x.History).HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Restrict);

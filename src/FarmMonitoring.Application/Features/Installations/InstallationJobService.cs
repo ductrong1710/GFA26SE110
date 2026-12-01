@@ -5,20 +5,21 @@ using FluentValidation;
 
 namespace FarmMonitoring.Application.Features.Installations;
 
-public sealed record JobAssignmentRequest(int TechnicianId, DateTimeOffset ScheduledAt, string Note, int ExpectedRevision = 0, DateTimeOffset? ScheduledEndAt = null);
+public sealed record JobAssignmentRequest(int TechnicianId, DateTimeOffset ScheduledAt, string Note, int ExpectedRevision = 0, DateTimeOffset? ScheduledEndAt = null, DateTimeOffset? DepartureAt = null, DateTimeOffset? ReturnAt = null);
 public sealed record JobStartRequest(int ExpectedRevision);
 public sealed record TechnicianOption(int Id, string FullName);
-public sealed record JobSummary(int Id, int InstallationRequestId, int FarmId, int TechnicianId, DateTimeOffset ScheduledAt, string Status, int Revision);
-public sealed record JobHistoryResponse(int Id, string Action, int UserId, int TechnicianId, DateTimeOffset ScheduledAt, string Note, DateTimeOffset CreatedAt);
+public sealed record JobSummary(int Id, int InstallationRequestId, int FarmId, int TechnicianId, DateTimeOffset ScheduledAt, string Status, int Revision, DateTimeOffset? ScheduledEndAt = null, DateTimeOffset? DepartureAt = null, DateTimeOffset? ReturnAt = null);
+public sealed record JobHistoryResponse(int Id, string Action, int UserId, int TechnicianId, DateTimeOffset ScheduledAt, string Note, DateTimeOffset CreatedAt, DateTimeOffset? ScheduledEndAt = null, DateTimeOffset? DepartureAt = null, DateTimeOffset? ReturnAt = null);
 public sealed record JobDetail(int Id, int InstallationRequestId, int FarmId, int TechnicianId, DateTimeOffset ScheduledAt, string Status, int Revision,
-    string FarmName, string FarmLocation, IReadOnlyList<ProposalLineResponse> Lines, IReadOnlyList<JobHistoryResponse> History);
+    string FarmName, string FarmLocation, IReadOnlyList<ProposalLineResponse> Lines, IReadOnlyList<JobHistoryResponse> History, DateTimeOffset? ScheduledEndAt = null, DateTimeOffset? DepartureAt = null, DateTimeOffset? ReturnAt = null);
 public sealed class JobAssignmentValidator : AbstractValidator<JobAssignmentRequest>
 {
     public JobAssignmentValidator(TimeProvider clock)
     {
         RuleFor(x => x.TechnicianId).GreaterThan(0);
-        RuleFor(x => x).Must(x => !x.ScheduledEndAt.HasValue || x.ScheduledEndAt > x.ScheduledAt && x.ScheduledEndAt <= x.ScheduledAt.AddHours(24)).WithMessage("End must follow start within 24 hours.");
+        RuleFor(x => x).Must(x => !x.ScheduledEndAt.HasValue || x.ScheduledEndAt > x.ScheduledAt).WithMessage("End must follow arrival.");
         RuleFor(x => x.ScheduledAt).Must(x => x > clock.GetUtcNow()).WithMessage("Appointment must be in the future.");
+        RuleFor(x => x).Must(x => x.ScheduledAt <= DateTimeOffset.MaxValue.AddHours(-2) && (!x.DepartureAt.HasValue || x.DepartureAt <= x.ScheduledAt) && (!x.ReturnAt.HasValue || x.ReturnAt >= (x.ScheduledEndAt ?? x.ScheduledAt.AddHours(2)))).WithMessage("Invalid travel interval.");
         RuleFor(x => x.Note).NotEmpty().MaximumLength(2000);
         RuleFor(x => x.ExpectedRevision).InclusiveBetween(0, int.MaxValue - 1);
     }

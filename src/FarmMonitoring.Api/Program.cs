@@ -12,9 +12,11 @@ builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
     var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
     policy.WithOrigins(origins.Where(origin => !string.IsNullOrWhiteSpace(origin)).ToArray())
         .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-        .WithHeaders("Authorization", "Content-Type");
+        .WithHeaders("Authorization", "Content-Type", "Idempotency-Key");
 }));
 
+builder.Services.AddScoped<FarmMonitoring.Api.Filters.Mf03IdempotencyFilter>();
+builder.Services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options => options.Filters.AddService<FarmMonitoring.Api.Filters.Mf03IdempotencyFilter>());
 var app = builder.Build();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseStatusCodePages(async context =>

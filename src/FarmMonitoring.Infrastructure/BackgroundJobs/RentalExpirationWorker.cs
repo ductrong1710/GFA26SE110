@@ -12,7 +12,8 @@ public sealed class RentalExpirationWorker(IServiceScopeFactory scopes, RentalEx
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(settings.IntervalSeconds));
         try
         {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
+            // Reconcile existing active rentals at startup, then keep the configured cadence.
+            do
             {
                 try
                 {
@@ -21,7 +22,7 @@ public sealed class RentalExpirationWorker(IServiceScopeFactory scopes, RentalEx
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                 catch (Exception ex) { logger.LogError(ex, "Rental expiration processing failed; retrying next interval."); }
-            }
+            } while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }

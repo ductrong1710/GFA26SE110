@@ -17,15 +17,19 @@ $runPath = Join-Path $backendRoot ('.local/postgres-' + [Guid]::NewGuid().ToStri
 $dataPath = Join-Path $runPath 'data'
 $passwordPath = Join-Path $runPath 'password.txt'
 $previousConnection = $env:TEST_POSTGRES_CONNECTION
+$previousPostgresBin = $env:TEST_POSTGRES_BIN
 $started = $false
 New-Item -ItemType Directory -Path $runPath -Force | Out-Null
 # Restrict the ephemeral cluster and password file to the current Windows account.
-if ($IsWindows) {
+if ($env:OS -eq 'Windows_NT') {
     $account = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
     & icacls.exe $runPath /inheritance:r /grant:r "${account}:(OI)(CI)F" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not restrict temporary PostgreSQL directory permissions.' }
 }
-$testPassword = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$passwordBytes = New-Object byte[] 32
+$random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try { $random.GetBytes($passwordBytes) } finally { $random.Dispose() }
+$testPassword = [Convert]::ToBase64String($passwordBytes)
 Set-Content -LiteralPath $passwordPath -Value $testPassword -NoNewline
 
 Push-Location $backendRoot
@@ -44,11 +48,17 @@ try {
         '-o', ('"-h 127.0.0.1 -p ' + $port + '"'), '-w', '-t', '30', 'start')
     $startProcess = Start-Process -FilePath (Join-Path $PostgresBin 'pg_ctl.exe') -ArgumentList $startArguments -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $runPath 'start.out') -RedirectStandardError (Join-Path $runPath 'start.err')
-    if (-not $startProcess.WaitForExit(45000) -or $startProcess.ExitCode -ne 0) {
+    $exited = $startProcess.WaitForExit(45000)
+    # Windows PowerShell can leave ExitCode unset on Start-Process handles.
+    # pg_ctl status checks the cluster that this run actually started.
+    & (Join-Path $PostgresBin 'pg_ctl.exe') -D $dataPath status | Out-Null
+    $started = $LASTEXITCODE -eq 0
+    if (-not $exited -or -not $started) {
         throw "PostgreSQL start failed. See $serverLog"
     }
     $started = $true
     $env:TEST_POSTGRES_CONNECTION = "Host=127.0.0.1;Port=$port;Database=postgres;Username=auth_test;Password=$testPassword;Include Error Detail=false"
+    $env:TEST_POSTGRES_BIN = $PostgresBin
     if (-not $NoRestore) {
         & $Dotnet restore
         if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed.' }
@@ -58,7 +68,13 @@ try {
     if ($BrowserTests) {
         $browserArgs = @{ Configuration = $Configuration }
         if ($BrowserSpec) { $browserArgs.Spec = $BrowserSpec }
-        & (Join-Path $backendRoot '../frontend/scripts/Test-Browser.ps1') @browserArgs
+        $frontendRoot = [IO.Path]::GetFullPath((Join-Path $backendRoot '../GFA26SE110'))
+        if ($BrowserSpec -eq 'mf03.spec.js') {
+            & $Dotnet run --project (Join-Path $backendRoot 'tools/Mf03BrowserRunner') --configuration $Configuration -- $frontendRoot $Configuration
+            if ($LASTEXITCODE -ne 0) { throw 'MF03 browser runner failed.' }
+        } else {
+            & (Join-Path $frontendRoot 'scripts/Test-Browser.ps1') @browserArgs
+        }
         if ($VerifyBackup) {
             $previousPgPassword = $env:PGPASSWORD
             try {
@@ -90,8 +106,14 @@ SELECT sequencename, last_value FROM pg_sequences WHERE schemaname = 'public' OR
         return
     }
     $filterArguments = if ($Filter) { @('--filter', $Filter) } else { @() }
-    & $Dotnet test --no-build --configuration $Configuration --logger 'console;verbosity=normal' --logger trx @filterArguments *> (Join-Path $backendRoot ('.local/' + $LogName))
-    $testResult = $LASTEXITCODE
+    # In Windows PowerShell native stderr otherwise aborts on the first failed
+    # test; collect the complete baseline and use the process exit code instead.
+    $previousErrorAction = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $Dotnet test --no-build --configuration $Configuration --logger 'console;verbosity=normal' --logger trx @filterArguments *> (Join-Path $backendRoot ('.local/' + $LogName))
+        $testResult = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previousErrorAction }
     Get-Content (Join-Path $backendRoot ('.local/' + $LogName)) -Tail 90
     if ($testResult -ne 0) { throw "dotnet test failed. See .local/$LogName and TestResults." }
 }
@@ -100,6 +122,7 @@ finally {
         & (Join-Path $PostgresBin 'pg_ctl.exe') -D $dataPath -m fast -w -t 30 stop
     }
     $env:TEST_POSTGRES_CONNECTION = $previousConnection
+    $env:TEST_POSTGRES_BIN = $previousPostgresBin
     # Verify the only file being removed belongs to this generated test workspace.
     $resolvedPassword = [System.IO.Path]::GetFullPath($passwordPath)
     $allowedRun = [System.IO.Path]::GetFullPath($runPath) + [System.IO.Path]::DirectorySeparatorChar

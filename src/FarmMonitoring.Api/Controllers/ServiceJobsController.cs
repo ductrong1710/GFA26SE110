@@ -12,8 +12,15 @@ namespace FarmMonitoring.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ServiceJobsController(ServiceJobService service) : ControllerBase
 {
+    [HttpPost("{id:int}/assignments/{assignmentId:int}/accept")]
+    public async Task<object> Accept(int id, int assignmentId, ServiceAssignmentDecisionRequest request, CancellationToken ct) => ApiResponse<object>.Ok(await service.RespondAsync(id, assignmentId, true, request, ct));
+    [HttpPost("{id:int}/assignments/{assignmentId:int}/reject")]
+    public async Task<object> Reject(int id, int assignmentId, ServiceAssignmentDecisionRequest request, CancellationToken ct) => ApiResponse<object>.Ok(await service.RespondAsync(id, assignmentId, false, request, ct));
     [HttpGet]
     public async Task<ActionResult<ApiPageResponse<ServiceJobSummary>>> List([FromQuery] PageQuery query, CancellationToken ct) => Ok(ApiPageResponse<ServiceJobSummary>.From(await service.ListAsync(query, ct)));
+    [HttpGet("{id:int}/history")]
+    public async Task<ActionResult<ApiPageResponse<ServiceHistoryResponse>>> History(int id, [FromQuery] PageQuery query, CancellationToken ct) =>
+        Ok(ApiPageResponse<ServiceHistoryResponse>.From(await service.HistoryAsync(id, query, ct)));
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> Get(int id, CancellationToken ct) => Ok(ApiResponse<ServiceJobDetail>.Ok(await service.GetAsync(id, ct)));
     [HttpPost("/api/device-incidents/{id:int}/jobs")]
