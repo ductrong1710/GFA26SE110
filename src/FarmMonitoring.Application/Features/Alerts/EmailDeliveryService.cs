@@ -5,6 +5,7 @@ namespace FarmMonitoring.Application.Features.Alerts;
 
 public sealed class EmailDeliverySettings
 {
+    public string? ConsultationAppUrl { get; set; }
     public bool Enabled { get; set; }
     public bool WorkerEnabled { get; set; } = true;
     public int IntervalSeconds { get; set; } = 30;
@@ -35,11 +36,20 @@ public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IE
                     notification.Status = NotificationStatus.SENT;
                     notification.SentAt = clock.GetUtcNow();
                     notification.ErrorMessage = null;
+                    notification.NextEmailAttemptAt = null;
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception)
                 {
-                    notification.Status = NotificationStatus.FAILED;
+                    if (notification.EmailAttempts is int previousAttempts)
+                    {
+                        notification.EmailAttempts = previousAttempts + 1;
+                        if (previousAttempts < 3)
+                            notification.NextEmailAttemptAt = clock.GetUtcNow().AddMinutes(1 << previousAttempts);
+                    }
+                    notification.Status = notification.EmailAttempts is > 0 and <= 3
+                        ? NotificationStatus.PENDING : NotificationStatus.FAILED;
+                    if (notification.Status == NotificationStatus.FAILED) notification.NextEmailAttemptAt = null;
                     notification.ErrorMessage = "Email delivery failed. Check mail service configuration and availability.";
                 }
             }, ct);

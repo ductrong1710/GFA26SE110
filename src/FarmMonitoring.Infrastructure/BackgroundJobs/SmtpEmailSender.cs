@@ -20,12 +20,15 @@ public sealed class SmtpOptions
 
 public sealed class SmtpEmailSender(IOptions<SmtpOptions> options) : IEmailSender
 {
+    public bool IsConfigured => options.Value.Enabled && options.Value.IsValid();
+
     public async Task SendAsync(EmailMessage message, CancellationToken ct)
     {
         var config = options.Value;
         using var client = new SmtpClient(config.Host, config.Port) { EnableSsl = config.EnableSsl, UseDefaultCredentials = false };
         if (!string.IsNullOrEmpty(config.Username)) client.Credentials = new NetworkCredential(config.Username, config.Password);
         using var mail = new MailMessage(config.FromAddress, message.Recipient, message.Subject, message.Body) { IsBodyHtml = false };
+        mail.Headers.Add("Message-ID", $"<{message.MessageIdPrefix}-{message.NotificationId}@{mail.From!.Host}>");
         await client.SendMailAsync(mail, ct);
     }
 }

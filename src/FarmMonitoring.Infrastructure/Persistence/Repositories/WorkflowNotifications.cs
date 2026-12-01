@@ -5,9 +5,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 internal static class WorkflowNotifications
 {
-    public static async Task AddForUserAsync(AppDbContext db, int userId, string subject, string message, DateTimeOffset now, CancellationToken ct)
+    public static async Task AddForUserAsync(AppDbContext db, int userId, string subject, string message, DateTimeOffset now, CancellationToken ct, bool retryEmail = false)
     {
-        if (await db.Users.AnyAsync(x => x.Id == userId && x.IsActive, ct)) Add(db, userId, subject, message, now);
+        if (await db.Users.AnyAsync(x => x.Id == userId && x.IsActive, ct)) Add(db, userId, subject, message, now, retryEmail);
     }
     public static async Task AddForRoleAsync(AppDbContext db, string role, string subject, string message, DateTimeOffset now, CancellationToken ct)
     {
@@ -17,14 +17,24 @@ internal static class WorkflowNotifications
     public static Task<int[]> RecipientsForRoleAsync(AppDbContext db, string role, CancellationToken ct) =>
         db.Users.Where(x => x.IsActive && x.UserRoles.Any(r => r.Role.Name == role)).Select(x => x.Id).ToArrayAsync(ct);
 
-    public static void AddForUsers(AppDbContext db, IEnumerable<int> ids, string subject, string message, DateTimeOffset now)
+    public static async Task AddWebForUserAsync(AppDbContext db, int userId, string subject, string message, DateTimeOffset now, CancellationToken ct)
     {
-        foreach (var id in ids) Add(db, id, subject, message, now);
+        if (await db.Users.AnyAsync(x => x.Id == userId && x.IsActive, ct))
+            AddChannel(db, userId, NotificationChannel.WEB, subject, message, now, false);
     }
-    private static void Add(AppDbContext db, int userId, string subject, string message, DateTimeOffset now)
+
+    public static void AddForUsers(AppDbContext db, IEnumerable<int> ids, string subject, string message, DateTimeOffset now, bool retryEmail = false)
+    {
+        foreach (var id in ids) Add(db, id, subject, message, now, retryEmail);
+    }
+    private static void Add(AppDbContext db, int userId, string subject, string message, DateTimeOffset now, bool retryEmail = false)
     {
         foreach (var channel in new[] { NotificationChannel.WEB, NotificationChannel.EMAIL })
-            db.Notifications.Add(new() { UserId = userId, Channel = channel, Subject = subject, Message = message,
-                Status = channel == NotificationChannel.WEB ? NotificationStatus.UNREAD : NotificationStatus.PENDING, CreatedAt = now });
+            AddChannel(db, userId, channel, subject, message, now, retryEmail);
     }
+    private static void AddChannel(AppDbContext db, int userId, NotificationChannel channel, string subject, string message,
+        DateTimeOffset now, bool retryEmail) =>
+        db.Notifications.Add(new() { UserId = userId, Channel = channel, Subject = subject, Message = message,
+            Status = channel == NotificationChannel.WEB ? NotificationStatus.UNREAD : NotificationStatus.PENDING, CreatedAt = now,
+            EmailAttempts = retryEmail && channel == NotificationChannel.EMAIL ? 0 : null });
 }

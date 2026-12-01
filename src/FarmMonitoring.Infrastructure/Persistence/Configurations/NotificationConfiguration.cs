@@ -18,6 +18,8 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
         b.Property(x => x.Message).HasColumnName("message").HasColumnType("text").IsRequired();
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(50).IsRequired();
         b.Property(x => x.SentAt).HasColumnName("sent_at");
+        b.Property(x => x.EmailAttempts).HasColumnName("email_attempts");
+        b.Property(x => x.NextEmailAttemptAt).HasColumnName("next_email_attempt_at");
         b.Property(x => x.ErrorMessage).HasColumnName("error_message").HasColumnType("text");
         b.Property(x => x.CreatedAt).HasColumnName("created_at");
         b.HasOne(x => x.Alert).WithMany().HasForeignKey(x => x.AlertId).OnDelete(DeleteBehavior.Restrict);

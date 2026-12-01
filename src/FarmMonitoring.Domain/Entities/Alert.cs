@@ -52,6 +52,8 @@ public sealed class Notification
     public string Message { get; set; } = "";
     public NotificationStatus Status { get; set; }
     public DateTimeOffset? SentAt { get; set; }
+    public int? EmailAttempts { get; set; }
+    public DateTimeOffset? NextEmailAttemptAt { get; set; }
     public string? ErrorMessage { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

@@ -55,6 +55,44 @@ public class EmailTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Retryable_email_waits_then_sends_once()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var user = await db.Users.FirstAsync(x => x.IsActive);
+        var notification = new Notification
+        {
+            UserId = user.Id, Channel = NotificationChannel.EMAIL, Message = "Assignment reminder",
+            Status = NotificationStatus.PENDING, CreatedAt = DateTimeOffset.UtcNow, EmailAttempts = 0
+        };
+        db.Notifications.Add(notification);
+        await db.SaveChangesAsync();
+        var sender = new FakeSender { Fail = true };
+        async Task Deliver()
+        {
+            await using var workerScope = factory.Services.CreateAsyncScope();
+            var worker = new EmailDeliveryService(workerScope.ServiceProvider.GetRequiredService<IEmailDeliveryRepository>(), sender,
+                new EmailDeliverySettings { Enabled = true, BatchSize = 1000 }, TimeProvider.System);
+            await worker.RunOnceAsync(default);
+        }
+        Task<Notification> Read() => db.Notifications.AsNoTracking().SingleAsync(x => x.Id == notification.Id);
+
+        await Deliver();
+        var failed = await Read();
+        Assert.Equal(NotificationStatus.PENDING, failed.Status);
+        Assert.Equal(1, failed.EmailAttempts);
+        Assert.True(failed.NextEmailAttemptAt > DateTimeOffset.UtcNow);
+        sender.Fail = false;
+        await Deliver();
+        Assert.DoesNotContain(notification.Id, sender.Sent);
+        await db.Notifications.Where(x => x.Id == notification.Id).ExecuteUpdateAsync(s =>
+            s.SetProperty(x => x.NextEmailAttemptAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+        await Task.WhenAll(Deliver(), Deliver());
+        Assert.Single(sender.Sent, id => id == notification.Id);
+        Assert.Equal(NotificationStatus.SENT, (await Read()).Status);
+    }
+
+    [Fact]
     public async Task Background_worker_delivers_pending_email()
     {
         var sender = new FakeSender();
