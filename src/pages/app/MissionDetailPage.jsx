@@ -71,7 +71,7 @@ function MissionMonitor({ data }) {
       <ProgressBar label={`Sensor Targets ${progress.collectedTargets}/${progress.totalTargets}`} value={progress.collectedTargets} max={progress.totalTargets} />
       <ProgressBar label="Collection Success rate" value={data.successRate} tone="info" />
       <p className="mission-muted">Successful attempts / finished attempts. Retries count; pending collections do not.</p>
-      <p className="mission-muted">{telemetry ? `Position recorded ${displayTime(telemetry.recordedAt)}` : 'No live position stream is connected.'}</p>
+      <p className="mission-muted">{telemetry ? `Telemetry recorded ${displayTime(telemetry.recordedAt)}. Recorded data does not confirm the current aircraft position or GPS link.` : 'No recorded telemetry is available.'}</p>
       {mission.failureReason && <p className="mission-error">{mission.failureReason}</p>}
       {manage && <div className="monitor-operator-actions">{statuses.length > 0 && <button className="app-ui-button" onClick={() => setDialog('status')}>Update Mission Status</button>}<small>Record observations only. No flight commands are sent.</small></div>}
     </SectionCard></div>
