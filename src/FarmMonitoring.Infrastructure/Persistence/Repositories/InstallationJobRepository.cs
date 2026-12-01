@@ -1,5 +1,7 @@
+using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
+using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
@@ -8,8 +10,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class InstallationJobRepository(AppDbContext db) : IInstallationJobRepository
+public sealed class InstallationJobRepository(AppDbContext db, TimeProvider clock, ISiteVisitRepository sites,
+    ISiteVisitRoutingClient routing) : IInstallationJobRepository
 {
+    private static readonly JsonSerializerOptions TripJson = new(JsonSerializerDefaults.Web);
     private async Task<string[]> RolesAsync(int actorId, CancellationToken ct) => await db.UserRoles
         .Where(x => x.UserId == actorId && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
     private async Task<IQueryable<InstallationJob>> ScopedAsync(int actorId, CancellationToken ct)
@@ -19,16 +23,39 @@ public sealed class InstallationJobRepository(AppDbContext db) : IInstallationJo
         var tech = roles.Contains(RoleNames.Technician);
         var engineer = roles.Contains(RoleNames.FarmEngineer);
         var farms = FarmAccessQuery.AssignedFarmIds(db, actorId);
-        return db.InstallationJobs.AsNoTracking().Where(x => admin || tech && x.TechnicianId == actorId ||
+        return db.InstallationJobs.AsNoTracking().Where(x => admin || tech && x.TechnicianId == actorId &&
+            x.Status != InstallationJobStatus.DECLINED && x.Status != InstallationJobStatus.ACCEPTANCE_EXPIRED ||
             engineer && x.InstallationRequest.Proposal.Consultation.EngineerId == actorId ||
             x.InstallationRequest.OwnerId == actorId && farms.Contains(x.InstallationRequest.FarmId));
     }
-    public async Task<PagedResult<JobSummary>> ListAsync(int actorId, PageQuery query, CancellationToken ct)
+    public async Task<PagedResult<JobSummary>> ListAsync(int actorId, InstallationJobListQuery query, CancellationToken ct)
     {
         var rows = await ScopedAsync(actorId, ct);
+        if (InstallationListGroups.JobStatuses(query.StatusGroup) is { } states)
+        {
+            if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw AccessDeniedException.OutsideScope();
+            rows = rows.Where(x => states.Contains(x.Status));
+        }
+        if (Enum.TryParse<InstallationJobStatus>(query.Status, out var status))
+        {
+            status = status.CurrentStatus();
+            rows = rows.Where(x => x.Status == status ||
+                (status == InstallationJobStatus.READY_TO_TRAVEL && x.Status == InstallationJobStatus.AWAITING_DEVICE_RECEIPT));
+        }
+        if (query.Search?.Trim() is { Length: > 0 } search)
+        {
+            _ = int.TryParse(search.TrimStart('#'), out var key);
+            var term = search.ToLowerInvariant();
+            rows = rows.Where(x => x.Id == key || x.InstallationRequest.Farm.Name.ToLower().Contains(term) ||
+                (x.InstallationRequest.ProposalId != null ? x.InstallationRequest.Proposal.Consultation.CustomerName : x.InstallationRequest.Owner.FullName).ToLower().Contains(term));
+        }
         var count = await rows.CountAsync(ct);
         var items = await rows.OrderBy(x => x.ScheduledAt).ThenBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
-            .Select(x => new JobSummary(x.Id, x.InstallationRequestId, x.InstallationRequest.FarmId, x.TechnicianId, x.ScheduledAt, x.Status.ToString(), x.Revision)).ToArrayAsync(ct);
+            .Select(x => new JobSummary(x.Id, x.InstallationRequestId, x.InstallationRequest.FarmId, x.TechnicianId, x.ScheduledAt,
+                x.Status.CurrentStatus().ToString(), x.Revision, x.AcceptanceDeadlineAt, x.InstallationRequest.ProposalId != null ? x.InstallationRequest.Proposal.Consultation.CustomerName : x.InstallationRequest.Owner.FullName,
+                x.InstallationRequest.Farm.Name, db.Set<RentalZoneExpansion>()
+                    .Where(e => e.ProposalId == x.InstallationRequest.ProposalId && x.InstallationRequest.ProposalId != null)
+                    .Select(e => (int?)e.Id).FirstOrDefault())).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
     public async Task<PagedResult<TechnicianOption>> TechniciansAsync(int actorId, PageQuery query, CancellationToken ct)
@@ -42,33 +69,163 @@ public sealed class InstallationJobRepository(AppDbContext db) : IInstallationJo
     public async Task<JobDetail> GetAsync(int id, int actorId, CancellationToken ct)
     {
         var rows = await ScopedAsync(actorId, ct);
-        var row = await rows.Include(x => x.History).Include(x => x.InstallationRequest).ThenInclude(x => x.Proposal).ThenInclude(x => x.Lines)
-            .Include(x => x.InstallationRequest).ThenInclude(x => x.Proposal).ThenInclude(x => x.Survey).SingleOrDefaultAsync(x => x.Id == id, ct);
+        var row = await rows.Include(x => x.History).Include(x => x.InstallationRequest).ThenInclude(x => x.Farm).Include(x => x.InstallationRequest).ThenInclude(x => x.Proposal).ThenInclude(x => x.Lines)
+            .Include(x => x.InstallationRequest).ThenInclude(x => x.Proposal).ThenInclude(x => x.Survey)
+            .Include(x => x.InstallationRequest).ThenInclude(x => x.Proposal).ThenInclude(x => x.Consultation)
+            .AsSplitQuery().SingleOrDefaultAsync(x => x.Id == id, ct);
         if (row is null)
         {
             if (await db.InstallationJobs.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
             throw new NotFoundException("Installation job not found.");
         }
         var proposal = row.InstallationRequest.Proposal;
-        return new(row.Id, row.InstallationRequestId, row.InstallationRequest.FarmId, row.TechnicianId, row.ScheduledAt, row.Status.ToString(), row.Revision,
-            proposal.Survey.FarmName, proposal.Survey.FarmLocation,
-            proposal.Lines.OrderBy(x => x.Id).Select(x => new ProposalLineResponse(x.Id, x.SurveyZoneId, x.DeviceType, x.Quantity, x.InstallationLocation, x.PublicContentId, x.PriceRevision, x.MonthlyRentVnd, x.ProductName)).ToArray(),
-            row.History.OrderBy(x => x.Id).Select(x => new JobHistoryResponse(x.Id, x.Action.ToString(), x.UserId, x.TechnicianId, x.ScheduledAt, x.Note, x.CreatedAt)).ToArray());
+        var technicianName = await db.Users.Where(x => x.Id == row.TechnicianId).Select(x => x.FullName).SingleAsync(ct);
+        var survey = row.InstallationRequest.SurveyZoneLinksJson is not null ? await ReadSurveyAsync(proposal, ct) : null;
+        var customerAcceptance = (survey is not null || row.InstallationRequest.RentalSupplementId != null) && await db.Set<InstallationAcceptance>().AnyAsync(x => x.JobId == id, ct);
+        return new(row.Id, row.InstallationRequestId, row.InstallationRequest.FarmId, row.TechnicianId, row.ScheduledAt, row.Status.CurrentStatus().ToString(), row.Revision,
+            proposal?.Survey.FarmName ?? row.InstallationRequest.Farm.Name, proposal?.Survey.FarmLocation ?? row.InstallationRequest.Farm.Description ?? "",
+            proposal?.Lines.OrderBy(x => x.Id).Select(x => new JobDeviceLine(x.Id, x.SurveyZoneId, x.DeviceType, x.Quantity,
+                x.InstallationLocation, x.ProductName)).ToArray() ?? [],
+            row.History.OrderBy(x => x.Id).Select(x => new JobHistoryResponse(x.Id, x.Action.ToString(), x.UserId, x.TechnicianId, x.ScheduledAt, x.Note, x.CreatedAt)).ToArray(),
+            row.ScheduledEndAt > row.ScheduledAt ? row.ScheduledEndAt : row.ScheduledAt.AddHours(2),
+            row.AcceptanceDeadlineAt, proposal?.RequestedInstallationAt, survey,
+            row.TripPlanJson is { } plan ? JsonSerializer.Deserialize<InstallationTripPlan>(plan, TripJson) : null, technicianName, customerAcceptance);
+    }
+
+    public async Task<InstallationTripPlan> PreviewTripAsync(int requestId, int actorId, InstallationTripRequest request, CancellationToken ct)
+    {
+        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator))
+            throw new AccessDeniedException("Chỉ Admin được lập lịch công tác lắp đặt.");
+        if (string.IsNullOrWhiteSpace(request.OfficeCode) || request.PreparationMinutes is not >= 0 ||
+            request.InstallationMinutes is not > 0 || request.AppointmentAt <= clock.GetUtcNow())
+            throw new BusinessRuleException("Chọn trụ sở, giờ hẹn tương lai và thời lượng chuẩn bị, lắp đặt hợp lệ.");
+        var source = await db.InstallationRequests.AsNoTracking().Include(x => x.Farm).Include(x => x.Proposal)
+            .SingleOrDefaultAsync(x => x.Id == requestId && x.Status == InstallationRequestStatus.APPROVED, ct)
+            ?? throw new ConflictException("Yêu cầu lắp đặt chưa sẵn sàng lập lịch công tác.");
+        if (source.CropConversionEstimateId is not null)
+            throw new ConflictException("Hồ sơ chuyển đổi chưa được phép lập lịch công tác.");
+        SiteVisitCoordinates? destination;
+        RentalSupplementRepository.QuoteSnapshot? price = null;
+        if (await ZoneExpansionRepository.ForProposalAsync(db, source.ProposalId, ct) is { } expansion)
+        {
+            await ZoneExpansionRepository.RequireInstallationAsync(db, expansion, clock.GetUtcNow(), ct);
+            var contract = ZoneExpansionRepository.RequireContract(expansion, clock.GetUtcNow());
+            if (request.AppointmentAt >= contract.EndAt) throw new ConflictException("Lịch lắp đặt vượt thời hạn hợp đồng chính.");
+            destination = source.Farm.Latitude is decimal lat && source.Farm.Longitude is decimal lon ? new(lat, lon) : null;
+            if (destination is not { IsValid: true } && BoundaryGeometry.Deserialize(source.Farm.BoundaryGeoJson) is { } farmPolygon)
+            {
+                var center = BoundaryGeometry.Center(farmPolygon);
+                destination = new(center.Latitude, center.Longitude);
+            }
+        }
+        else if (source.RentalSupplementId is int supplement)
+        {
+            var (row, quote) = await RentalSupplementInstallation.ReadyAsync(db, supplement, clock.GetUtcNow(), ct);
+            price = RentalSupplementRepository.ReadQuote(quote);
+            if (request.OfficeCode != price.OfficeCode || request.AppointmentAt >= row.RentalZone.EndsAt)
+                throw new ConflictException("Chọn đúng cơ sở đã xác nhận và lịch trong hạn thuê Zone.");
+            destination = source.Farm.Latitude is decimal lat && source.Farm.Longitude is decimal lon ? new(lat, lon) : null;
+            if (destination is not { IsValid: true } && BoundaryGeometry.Deserialize(source.Farm.BoundaryGeoJson) is { } polygon)
+            {
+                var center = BoundaryGeometry.Center(polygon);
+                destination = new(center.Latitude, center.Longitude);
+            }
+        }
+        else
+        {
+            var report = await db.Set<OnlineConsultationReport>().AsNoTracking().SingleOrDefaultAsync(x =>
+                x.Id == source.Proposal.SourceReportId && x.Revision == source.Proposal.SourceReportRevision && x.Status == OnlineReportStatus.Approved, ct)
+                ?? throw new ConflictException("Không tìm thấy báo cáo khảo sát đã duyệt.");
+            var survey = ConsultationRepository.ReadContent(report);
+            destination = survey.Latitude is >= -90 and <= 90 && survey.Longitude is >= -180 and <= 180
+                ? new SiteVisitCoordinates((decimal)survey.Latitude.Value, (decimal)survey.Longitude.Value) : null;
+            if (destination is not { IsValid: true } && survey.Boundary is { } boundary)
+            {
+                var center = BoundaryGeometry.Center(boundary);
+                destination = new(center.Latitude, center.Longitude);
+            }
+        }
+        if (destination is not { IsValid: true })
+            throw new ConflictException("Báo cáo khảo sát thiếu vị trí Farm hợp lệ để định tuyến.");
+        var office = (await sites.ListOfficesAsync(ct)).SingleOrDefault(x => x.Code == request.OfficeCode);
+        if (office?.Coordinates is not { IsValid: true } origin)
+            throw new BusinessRuleException("Trụ sở đã chọn chưa có tọa độ hợp lệ.");
+
+        var outbound = await routing.FindAsync(origin, destination, ct);
+        var inbound = await routing.FindAsync(destination, origin, ct);
+        if (outbound.DurationSeconds is < 0 or > int.MaxValue || inbound.DurationSeconds is < 0 or > int.MaxValue)
+            throw new BusinessRuleException("OSRM trả thời gian di chuyển không hợp lệ.");
+        var outboundSeconds = (int)decimal.Ceiling(outbound.DurationSeconds);
+        var returnSeconds = (int)decimal.Ceiling(inbound.DurationSeconds);
+        var appointment = request.AppointmentAt.ToUniversalTime();
+        try
+        {
+            var latest = appointment.AddSeconds(-outboundSeconds);
+            var earliest = latest.AddMinutes(-request.PreparationMinutes.Value);
+            var completion = appointment.AddMinutes(request.InstallationMinutes.Value);
+            var expectedReturn = completion.AddSeconds(returnSeconds);
+            if (price is not null && completion >= price.ZoneEndsAt) throw new ConflictException("Cần hoàn tất lắp đặt trước khi Zone hết hạn.");
+            if (earliest <= clock.GetUtcNow())
+                throw new ConflictException("Giờ bắt đầu công tác dự kiến đã qua. Hãy chọn giờ hẹn mới.");
+            return new(office.Code, office.Label, request.PreparationMinutes.Value, request.InstallationMinutes.Value,
+                outboundSeconds, returnSeconds, earliest, latest, appointment, completion, expectedReturn,
+                price?.ChargedMeters ?? outbound.DistanceMeters, inbound.DistanceMeters, outbound.Geometry, inbound.Geometry);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            throw new BusinessRuleException("Thời gian công tác nằm ngoài khoảng ngày giờ hợp lệ.");
+        }
+    }
+
+    private async Task<JobSurvey> ReadSurveyAsync(DeviceProposal proposal, CancellationToken ct)
+    {
+        var report = await db.Set<OnlineConsultationReport>().AsNoTracking().SingleAsync(x => x.Id == proposal.SourceReportId, ct);
+        var content = ConsultationRepository.ReadContent(report);
+        var zones = JsonSerializer.Deserialize<ApprovedRentalZone[]>(proposal.ApprovedRentalZonesJson!,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        return new(proposal.Consultation.CustomerName, proposal.Consultation.Phone, content.FarmName, content.Address,
+            content.Boundary, content.Description, content.MonitoringNeeds, content.Notes, zones.Select(zone =>
+            {
+                var source = content.Zones.Single(x => x.Key == zone.SourceZoneKey);
+                return new JobSurveyZone(zone.SurveyZoneId, source.Name, source.Crop, source.DeclaredAreaHa, source.Boundary,
+                    source.Terrain, source.Description, source.Power, source.PowerNotes, source.Monitoring, source.OtherMonitoring,
+                    source.Problem, source.Notes, zone.Devices.Select(x => new JobSurveyDevice(x.Snapshot.ProductName, x.Snapshot.Sku,
+                        x.Snapshot.Quantity, x.Snapshot.InstallationLocation, x.Snapshot.TechnicalSpecifications)).ToArray());
+            }).ToArray(), content.Images);
     }
     public async Task<int> AssignAsync(int id, bool create, int actorId, JobAssignmentRequest request, DateTimeOffset now, CancellationToken ct)
     {
+        InstallationTripPlan? trip = null;
+        if (request.Trip is { } tripRequest)
+        {
+            if (tripRequest.AppointmentAt != request.ScheduledAt || request.ScheduledEndAt is not null)
+                throw new BusinessRuleException("Giờ hẹn phải khớp kế hoạch. Giờ kết thúc được tính từ thời lượng lắp đặt.");
+            var requestId = create ? id : await db.InstallationJobs.Where(x => x.Id == id)
+                .Select(x => (int?)x.InstallationRequestId).SingleOrDefaultAsync(ct)
+                ?? throw new NotFoundException("Không tìm thấy công việc lắp đặt.");
+            trip = await PreviewTripAsync(requestId, actorId, tripRequest, ct);
+        }
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Stable user ordering serializes eligibility changes without opposing user locks.
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({actorId}, {request.TechnicianId}) ORDER BY id FOR UPDATE").ToArrayAsync(ct);
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Administrator access required.");
         if (!(await RolesAsync(request.TechnicianId, ct)).Contains(RoleNames.Technician)) throw new BusinessRuleException("Choose an active Technician.");
         InstallationJob job;
+        bool requiresAcceptance;
         if (create)
         {
             var installation = await db.InstallationRequests.FromSqlInterpolated($"SELECT * FROM installation_requests WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
                 ?? throw new NotFoundException("Installation request not found.");
+            if (installation.CropConversionEstimateId is not null)
+                throw new ConflictException("Hồ sơ chuyển đổi chưa được phép phân công kỹ thuật viên.");
             if (installation.Status != InstallationRequestStatus.APPROVED) throw new ConflictException("Approve the installation request before scheduling work.");
             if (await db.InstallationJobs.AnyAsync(x => x.InstallationRequestId == id, ct)) throw new ConflictException("This request already has an installation job.");
+            requiresAcceptance = installation.SurveyZoneLinksJson is not null || installation.RentalSupplementId.HasValue;
+            if (await ZoneExpansionRepository.ForProposalAsync(db, installation.ProposalId, ct) is { } expansion)
+                await ZoneExpansionRepository.RequireInstallationAsync(db, await ZoneExpansionRepository.LockAsync(db, expansion.Id, ct), clock.GetUtcNow(), ct);
+            else if (installation.RentalSupplementId is int supplement)
+                await RentalSupplementInstallation.ReadyAsync(db, supplement, clock.GetUtcNow(), ct);
+            else if (requiresAcceptance) await ElectronicRentalFlow.RequireSignedAsync(db, id, ct);
             job = new() { InstallationRequestId = id, CreatedAt = now };
             db.InstallationJobs.Add(job);
         }
@@ -76,24 +233,105 @@ public sealed class InstallationJobRepository(AppDbContext db) : IInstallationJo
         {
             job = await LockAsync(id, ct);
             if (job.Revision != request.ExpectedRevision) throw new ConflictException("Job changed. Reload before assigning.");
-            if (job.Status is not (InstallationJobStatus.ASSIGNED or InstallationJobStatus.IN_PROGRESS or InstallationJobStatus.REWORK)) throw new ConflictException("This job cannot be reassigned.");
+            requiresAcceptance = job.AcceptanceDeadlineAt.HasValue;
+            if (await db.Set<InstallationTrip>().AnyAsync(x => x.JobId == job.Id, ct))
+                throw new ConflictException("Nhiệm vụ đã có chuyến công tác. Dùng lịch lắp đặt bổ sung khi cần.");
+            if (job.Status is not (InstallationJobStatus.ASSIGNED or InstallationJobStatus.IN_PROGRESS or InstallationJobStatus.REWORK or
+                InstallationJobStatus.PENDING_ACCEPTANCE or InstallationJobStatus.ACCEPTED or InstallationJobStatus.DECLINED or InstallationJobStatus.ACCEPTANCE_EXPIRED))
+                throw new ConflictException("Không thể phân công lại công việc ở trạng thái hiện tại.");
             job.Revision++;
         }
-        var end = (request.ScheduledEndAt ?? request.ScheduledAt.AddHours(2)).ToUniversalTime();
-        await TechnicianCalendar.EnsureFreeAsync(db, request.TechnicianId, request.ScheduledAt.ToUniversalTime(), end, create ? null : job.Id, null, ct);
+        now = clock.GetUtcNow();
+        if (requiresAcceptance != (trip is not null))
+            throw new BusinessRuleException("Cần lập kế hoạch di chuyển cho yêu cầu lắp đặt tại Farm mới.");
+        var workStart = trip?.EarliestDepartureAt ?? request.ScheduledAt.ToUniversalTime();
+        if (workStart <= now) throw new ConflictException("Giờ bắt đầu công tác đã qua. Hãy chọn lịch mới.");
+        if (!create && job.Status == InstallationJobStatus.PENDING_ACCEPTANCE && job.AcceptanceDeadlineAt <= now)
+            await ExpireAsync(job, now, ct);
+        var end = trip?.ExpectedCompletionAt ?? (request.ScheduledEndAt ?? request.ScheduledAt.AddHours(2)).ToUniversalTime();
+        await TechnicianCalendar.EnsureFreeAsync(db, request.TechnicianId, workStart, trip?.ExpectedReturnAt ?? end,
+            create ? null : job.Id, null, ct, now, trip is not null);
         job.ScheduledEndAt = end;
+        job.TripStartAt = trip?.EarliestDepartureAt;
+        job.TripEndAt = trip?.ExpectedReturnAt;
+        job.TripPlanJson = trip is null ? null : JsonSerializer.Serialize(trip, TripJson);
         var previousTechnician = job.TechnicianId;
-        job.TechnicianId = request.TechnicianId; job.ScheduledAt = request.ScheduledAt.ToUniversalTime(); job.Status = InstallationJobStatus.ASSIGNED;
+        job.TechnicianId = request.TechnicianId;
+        job.ScheduledAt = request.ScheduledAt.ToUniversalTime();
+        job.Status = requiresAcceptance ? InstallationJobStatus.PENDING_ACCEPTANCE : InstallationJobStatus.ASSIGNED;
+        job.AcceptanceDeadlineAt = requiresAcceptance ? (now.AddHours(5) < workStart ? now.AddHours(5) : workStart) : null;
         History(job, create ? InstallationJobAction.ASSIGNED : InstallationJobAction.REASSIGNED, actorId, request.Note.Trim(), now);
         await db.SaveChangesAsync(ct);
-        await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, "Installation assignment", $"Installation job #{job.Id} is assigned to you. Open your jobs to review the appointment.", now, ct);
+        await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, "Phân công lắp đặt", $"Bạn được giao nhiệm vụ lắp đặt #{job.Id}. Mở công việc để xem lịch và phản hồi.", now, ct);
         if (previousTechnician != 0 && previousTechnician != job.TechnicianId)
             await WorkflowNotifications.AddForUserAsync(db, previousTechnician, "Installation assignment changed", $"Installation job #{job.Id} is no longer assigned to you.", now, ct);
         var ownerId = await db.InstallationRequests.Where(x => x.Id == job.InstallationRequestId).Select(x => x.OwnerId).SingleAsync(ct);
-        await WorkflowNotifications.AddForUserAsync(db, ownerId, "Installation appointment updated", $"Installation job #{job.Id} has an updated appointment. Open installation jobs to review it.", now, ct);
+        await WorkflowNotifications.AddForUserAsync(db, ownerId, "Đã cập nhật lịch lắp đặt",
+            $"Yêu cầu lắp đặt #{job.InstallationRequestId} đã được cập nhật lịch hẹn.", now, ct);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         return job.Id;
     }
+
+    public async Task RespondAsync(int id, int actorId, JobResponseRequest request, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
+        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.Technician))
+            throw new AccessDeniedException("Cần tài khoản kỹ thuật viên đang hoạt động.");
+        var job = await LockAsync(id, ct);
+        now = clock.GetUtcNow();
+        if (job.TechnicianId != actorId) throw new AccessDeniedException("Chỉ kỹ thuật viên được phân công mới có thể phản hồi.");
+        if (job.Revision != request.ExpectedRevision || job.Status != InstallationJobStatus.PENDING_ACCEPTANCE)
+            throw new ConflictException("Nhiệm vụ đã thay đổi hoặc không còn chờ tiếp nhận.");
+        if (job.AcceptanceDeadlineAt is not { } deadline || deadline <= now)
+            throw new ConflictException("Nhiệm vụ đã quá hạn tiếp nhận.");
+        if (request.Accept == true)
+        {
+            await TechnicianCalendar.EnsureFreeAsync(db, actorId, job.TripStartAt ?? job.ScheduledAt,
+                job.TripEndAt ?? job.ScheduledEndAt, job.Id, null, ct, now, job.TripStartAt.HasValue);
+            job.Status = InstallationJobStatus.ACCEPTED;
+            History(job, InstallationJobAction.ACCEPTED, actorId, "Đã tiếp nhận, chờ chuẩn bị thiết bị.", now);
+        }
+        else
+        {
+            job.Status = InstallationJobStatus.DECLINED;
+            History(job, InstallationJobAction.DECLINED, actorId, request.Reason!.Trim(), now);
+            await NotifyReassignAsync(job, "Kỹ thuật viên từ chối nhiệm vụ lắp đặt", now, ct);
+        }
+        job.Revision++;
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    public async Task ExpireAssignmentsAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var jobs = await db.InstallationJobs.FromSqlInterpolated($"""
+            SELECT * FROM installation_jobs WHERE status = 'PENDING_ACCEPTANCE' AND acceptance_deadline_at <= {now}
+            ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED
+            """).ToListAsync(ct);
+        foreach (var job in jobs)
+        {
+            await ExpireAsync(job, now, ct);
+            await NotifyReassignAsync(job, "Nhiệm vụ lắp đặt quá hạn tiếp nhận", now, ct);
+        }
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    private async Task ExpireAsync(InstallationJob job, DateTimeOffset now, CancellationToken ct)
+    {
+        var actor = await db.Set<InstallationJobHistory>().Where(x => x.JobId == job.Id &&
+            (x.Action == InstallationJobAction.ASSIGNED || x.Action == InstallationJobAction.REASSIGNED))
+            .OrderByDescending(x => x.Id).Select(x => x.UserId).FirstAsync(ct);
+        job.Status = InstallationJobStatus.ACCEPTANCE_EXPIRED;
+        job.Revision++;
+        History(job, InstallationJobAction.ACCEPTANCE_EXPIRED, actor, "Hệ thống ghi nhận quá hạn tiếp nhận.", now);
+    }
+
+    private Task NotifyReassignAsync(InstallationJob job, string title, DateTimeOffset now, CancellationToken ct) =>
+        WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, title,
+            $"Yêu cầu lắp đặt #{job.InstallationRequestId}: Nhiệm vụ #{job.Id} đã giải phóng lịch. Hãy phân công lại.", now, ct);
     public async Task StartAsync(int id, int actorId, int expectedRevision, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

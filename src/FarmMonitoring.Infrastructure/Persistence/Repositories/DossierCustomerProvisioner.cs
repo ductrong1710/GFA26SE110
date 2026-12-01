@@ -25,19 +25,7 @@ public sealed class DossierCustomerProvisioner(AppDbContext db, IPasswordService
         }
         if (proposal.DossierCustomerEmail is not string email || proposal.DossierCustomerName is not string name)
             throw new BusinessRuleException("Link a customer and farm or return the dossier for correction.");
-        // Serializes account creation for this normalized email, including concurrent dossiers.
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({email}, 741))", ct);
-        var user = await db.Users.Include(x => x.UserRoles).ThenInclude(x => x.Role).SingleOrDefaultAsync(x => x.Email == email, ct);
-        if (user is not null && (!user.IsActive || user.UserRoles.Count != 1 || user.UserRoles.Single().Role.Name != RoleNames.FarmOwner))
-            throw new BusinessRuleException("This email cannot be used as an active customer account.");
-        if (user is null)
-        {
-            user = new User { Email = email, FullName = name, CreatedAt = now };
-            // No password is shared with the engineer. The owner can set one through password recovery.
-            user.PasswordHash = passwords.Hash(user, Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
-            user.UserRoles.Add(new UserRole { RoleId = await db.Roles.Where(x => x.Name == RoleNames.FarmOwner).Select(x => x.Id).SingleAsync(ct) });
-            db.Users.Add(user);
-        }
+        var user = await FindOrCreateOwnerAsync(email, name, now, ct);
         var survey = await db.FarmSurveys.SingleAsync(x => x.Id == proposal.SurveyId, ct);
         var newFarm = new Farm { Name = survey.FarmName, Description = survey.FarmLocation, CreatedAt = now };
         db.Farms.Add(newFarm);
@@ -47,5 +35,30 @@ public sealed class DossierCustomerProvisioner(AppDbContext db, IPasswordService
         consultation.History.Add(new() { UserId = administratorId, Action = ConsultationAction.CUSTOMER_BOUND,
             Status = consultation.Status, CreatedAt = now, Notes = "Administrator approved the customer and farm from the installation dossier." });
         await db.SaveChangesAsync(ct);
+    }
+
+    internal static bool IsEligible(User user) => user.IsActive && user.UserRoles.Count == 1 &&
+        user.UserRoles.Single().Role.Name == RoleNames.FarmOwner;
+
+    internal Task<User?> FindOwnerAsync(int? ownerId, string? email, CancellationToken ct) =>
+        db.Users.Include(x => x.UserRoles).ThenInclude(x => x.Role)
+            .SingleOrDefaultAsync(x => ownerId.HasValue ? x.Id == ownerId : email != null && x.Email == email, ct);
+
+    internal async Task<User> FindOrCreateOwnerAsync(string email, string name, DateTimeOffset now, CancellationToken ct)
+    {
+        // Serializes account creation for this normalized email, including concurrent dossiers.
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({email}, 741))", ct);
+        var user = await FindOwnerAsync(null, email, ct);
+        if (user is not null && !IsEligible(user))
+            throw new BusinessRuleException("Email này không thể dùng làm tài khoản chủ nông trại đang hoạt động.");
+        if (user is null)
+        {
+            user = new User { Email = email, FullName = name, CreatedAt = now };
+            // No password is shared with the engineer. The owner can set one through password recovery.
+            user.PasswordHash = passwords.Hash(user, Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
+            user.UserRoles.Add(new UserRole { RoleId = await db.Roles.Where(x => x.Name == RoleNames.FarmOwner).Select(x => x.Id).SingleAsync(ct) });
+            db.Users.Add(user);
+        }
+        return user;
     }
 }

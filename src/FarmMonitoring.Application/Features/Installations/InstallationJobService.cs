@@ -1,17 +1,41 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
+using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Interfaces;
 using FluentValidation;
 
 namespace FarmMonitoring.Application.Features.Installations;
 
-public sealed record JobAssignmentRequest(int TechnicianId, DateTimeOffset ScheduledAt, string Note, int ExpectedRevision = 0, DateTimeOffset? ScheduledEndAt = null);
+public sealed record InstallationTripRequest(string OfficeCode, DateTimeOffset AppointmentAt, int? PreparationMinutes, int? InstallationMinutes);
+public sealed record InstallationTripPlan(string OfficeCode, string OfficeName, int PreparationMinutes, int InstallationMinutes,
+    int OutboundSeconds, int ReturnSeconds, DateTimeOffset EarliestDepartureAt, DateTimeOffset LatestDepartureAt,
+    DateTimeOffset AppointmentAt, DateTimeOffset ExpectedCompletionAt, DateTimeOffset ExpectedReturnAt,
+    decimal? OutboundMeters = null, decimal? ReturnMeters = null, decimal[][]? OutboundGeometry = null, decimal[][]? ReturnGeometry = null);
+public sealed record JobAssignmentRequest(int TechnicianId, DateTimeOffset ScheduledAt, string Note, int ExpectedRevision = 0,
+    DateTimeOffset? ScheduledEndAt = null, InstallationTripRequest? Trip = null);
 public sealed record JobStartRequest(int ExpectedRevision);
+public sealed record JobResponseRequest(int ExpectedRevision, bool? Accept, string? Reason);
+public sealed record JobSurveyDevice(string? Name, string? Sku, int Quantity, string? Location, string? TechnicalSpecifications);
+public sealed record JobDeviceLine(int Id, int SurveyZoneId, string DeviceType, int Quantity, string InstallationLocation, string? ProductName);
+public sealed record JobSurveyZone(int SurveyZoneId, string Name, string? Crop, decimal? DeclaredAreaHa,
+    BoundaryPolygon? Boundary, string? Terrain, string? Description, string? Power, string? PowerNotes,
+    string[]? Monitoring, string? OtherMonitoring, string? Problem, string? Notes, IReadOnlyList<JobSurveyDevice> Devices);
+public sealed record JobSurvey(string CustomerName, string Phone, string FarmName, string Address,
+    BoundaryPolygon? Boundary, string? Description, string? MonitoringNeeds, string? Notes,
+    IReadOnlyList<JobSurveyZone> Zones, EvidenceImageData[]? Images);
 public sealed record TechnicianOption(int Id, string FullName);
-public sealed record JobSummary(int Id, int InstallationRequestId, int FarmId, int TechnicianId, DateTimeOffset ScheduledAt, string Status, int Revision);
+public sealed class InstallationJobListQuery : PageQuery
+{
+    public string? Status { get; init; }
+    public string? StatusGroup { get; init; }
+}
+public sealed record JobSummary(int Id, int InstallationRequestId, int FarmId, int TechnicianId, DateTimeOffset ScheduledAt, string Status, int Revision,
+    DateTimeOffset? AcceptanceDeadlineAt = null, string? CustomerName = null, string? FarmName = null, int? ZoneExpansionId = null);
 public sealed record JobHistoryResponse(int Id, string Action, int UserId, int TechnicianId, DateTimeOffset ScheduledAt, string Note, DateTimeOffset CreatedAt);
 public sealed record JobDetail(int Id, int InstallationRequestId, int FarmId, int TechnicianId, DateTimeOffset ScheduledAt, string Status, int Revision,
-    string FarmName, string FarmLocation, IReadOnlyList<ProposalLineResponse> Lines, IReadOnlyList<JobHistoryResponse> History);
+    string FarmName, string FarmLocation, IReadOnlyList<JobDeviceLine> Lines, IReadOnlyList<JobHistoryResponse> History,
+    DateTimeOffset ScheduledEndAt, DateTimeOffset? AcceptanceDeadlineAt, DateTimeOffset? RequestedInstallationAt, JobSurvey? Survey,
+    InstallationTripPlan? Trip = null, string? TechnicianName = null, bool HasCustomerAcceptance = false);
 public sealed class JobAssignmentValidator : AbstractValidator<JobAssignmentRequest>
 {
     public JobAssignmentValidator(TimeProvider clock)
@@ -27,9 +51,13 @@ public sealed class InstallationJobService(IInstallationJobRepository repository
     IValidator<JobAssignmentRequest> validator, IValidator<PageQuery> pages, TimeProvider clock)
 {
     private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
-    public async Task<PagedResult<JobSummary>> ListAsync(PageQuery query, CancellationToken ct)
+    public async Task<PagedResult<JobSummary>> ListAsync(InstallationJobListQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);
+        if (!string.IsNullOrEmpty(query.Status) && !Enum.GetNames<FarmMonitoring.Domain.Entities.InstallationJobStatus>().Contains(query.Status))
+            throw new ValidationException("Trạng thái nhiệm vụ không hợp lệ.");
+        if (!string.IsNullOrEmpty(query.StatusGroup) && InstallationListGroups.JobStatuses(query.StatusGroup) is null)
+            throw new ValidationException("Nhóm trạng thái công việc không hợp lệ.");
         return await repository.ListAsync(Actor, query, ct);
     }
     public async Task<PagedResult<TechnicianOption>> TechniciansAsync(PageQuery query, CancellationToken ct)
@@ -38,6 +66,8 @@ public sealed class InstallationJobService(IInstallationJobRepository repository
         return await repository.TechniciansAsync(Actor, query, ct);
     }
     public Task<JobDetail> GetAsync(int id, CancellationToken ct) => repository.GetAsync(id, Actor, ct);
+    public Task<InstallationTripPlan> PreviewTripAsync(int requestId, InstallationTripRequest request, CancellationToken ct) =>
+        repository.PreviewTripAsync(requestId, Actor, request, ct);
     public async Task<JobDetail> AssignAsync(int id, bool create, JobAssignmentRequest request, CancellationToken ct)
     {
         await validator.ValidateAndThrowAsync(request, ct);
@@ -49,5 +79,12 @@ public sealed class InstallationJobService(IInstallationJobRepository repository
         if (request.ExpectedRevision <= 0 || request.ExpectedRevision == int.MaxValue) throw new ValidationException("A valid expectedRevision is required.");
         await repository.StartAsync(id, Actor, request.ExpectedRevision, clock.GetUtcNow(), ct);
         return await GetAsync(id, ct);
+    }
+    public Task RespondAsync(int id, JobResponseRequest request, CancellationToken ct)
+    {
+        if (request.ExpectedRevision <= 0 || request.Accept is null ||
+            (request.Accept == false && (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 1000)))
+            throw new ValidationException("Cần phản hồi hợp lệ và lý do từ chối tối đa 1.000 ký tự.");
+        return repository.RespondAsync(id, Actor, request, clock.GetUtcNow(), ct);
     }
 }

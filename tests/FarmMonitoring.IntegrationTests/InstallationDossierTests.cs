@@ -51,7 +51,7 @@ public sealed class InstallationDossierTests(ApiFactory factory)
         }));
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var product = new PublicContent { Kind = PublicContentKind.DEVICE, Title = "Rental sensor", Body = "Sensor", Published = true, EstimatedMonthlyRentVnd = 150000 };
+        var product = new PublicContent { Kind = PublicContentKind.DEVICE, Title = "Rental sensor", Body = "Sensor", Published = true, AllowRental = true, EstimatedMonthlyRentVnd = 150000 };
         db.PublicContent.Add(product); await db.SaveChangesAsync();
         var surveyId = survey.GetProperty("id").GetInt32();
         var zone = survey.GetProperty("zones")[0].GetProperty("id").GetInt32();
@@ -122,12 +122,22 @@ public sealed class InstallationDossierTests(ApiFactory factory)
         Assert.True(await db.UserFarms.AnyAsync(x => x.UserId == owner.Id && x.FarmId == lead.FarmId));
         Assert.Equal(InstallationRequestStatus.APPROVED, (await db.InstallationRequests.AsNoTracking().SingleAsync(x => x.Id == requestId)).Status);
         Assert.Single(await db.InstallationRequests.Where(x => x.ProposalId == setup.Proposal).ToArrayAsync());
+        var requestsPath = "/api/installation-requests";
+        var ready = await Data(await admin.GetAsync($"{requestsPath}?pageSize=1&search=%23{requestId}&status=READY_TO_ASSIGN"));
+        Assert.Equal(requestId, ready[0].GetProperty("id").GetInt32());
+        Assert.Equal(lead.CustomerName, ready[0].GetProperty("customerName").GetString());
         // Existing assignment API is available immediately after this one approval.
         var technician = await Data(await admin.PostAsJsonAsync("/api/users", new { email = $"tech-{Guid.NewGuid():N}@example.com", fullName = "Technician", password = "Test-password-123!", roles = new[] { "Technician" } }));
         var job = await Data(await admin.PostAsJsonAsync($"/api/installation-requests/{requestId}/jobs", new {
             technicianId = technician.GetProperty("id").GetInt32(), scheduledAt = DateTimeOffset.UtcNow.AddDays(11), note = "Install approved garden"
         }));
         Assert.Equal("ASSIGNED", job.GetProperty("status").GetString());
+        var assigned = await Data(await admin.GetAsync(requestsPath + "?status=ASSIGNED&search=Technician"));
+        Assert.Contains(assigned.EnumerateArray(), x => x.GetProperty("id").GetInt32() == requestId &&
+            x.GetProperty("technicianName").GetString() == "Technician");
+        var requestDetail = await Data(await admin.GetAsync($"{requestsPath}/{requestId}"));
+        Assert.Equal(job.GetProperty("id").GetInt32(), requestDetail.GetProperty("assignment").GetProperty("id").GetInt32());
+        Assert.Equal(6, requestDetail.GetProperty("zones")[0].GetProperty("rentalMonths").GetInt32());
         var techId = technician.GetProperty("id").GetInt32();
         Assert.True(await db.Notifications.AnyAsync(x => x.UserId == techId));
         Assert.True(await db.Notifications.AnyAsync(x => x.UserId == owner.Id));

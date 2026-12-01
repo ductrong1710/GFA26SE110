@@ -12,6 +12,15 @@ namespace FarmMonitoring.Api.Controllers;
 [Authorize]
 public sealed class InstallationDossiersController(InstallationDossierService service) : ControllerBase
 {
+    [HttpGet("{id:int}/paid")]
+    [Authorize(Policy = AccessPolicies.ReviewInstallations)]
+    public async Task<ApiResponse<PaidDossierView>> Paid(int id, CancellationToken ct) =>
+        ApiResponse<PaidDossierView>.Ok(await service.PaidAsync(id, ct));
+
+    [HttpPost("{id:int}/confirm-paid")]
+    [Authorize(Policy = AccessPolicies.ReviewInstallations)]
+    public async Task<ApiResponse<DossierDecision>> ConfirmPaid(int id, ConfirmPaidDossier request, CancellationToken ct) =>
+        ApiResponse<DossierDecision>.Ok(await service.ConfirmPaidAsync(id, request, ct));
     [HttpGet]
     [Authorize(Policy = AccessPolicies.ReviewInstallations)]
     public async Task<ActionResult<ApiPageResponse<DossierSummary>>> List([FromQuery] PageQuery query, CancellationToken ct) =>

@@ -14,6 +14,10 @@ public sealed class InstallationJobConfiguration : IEntityTypeConfiguration<Inst
         b.Property(x => x.TechnicianId).HasColumnName("technician_id");
         b.Property(x => x.ScheduledAt).HasColumnName("scheduled_at");
         b.Property(x => x.ScheduledEndAt).HasColumnName("scheduled_end_at");
+        b.Property(x => x.AcceptanceDeadlineAt).HasColumnName("acceptance_deadline_at");
+        b.Property(x => x.TripStartAt).HasColumnName("trip_start_at");
+        b.Property(x => x.TripEndAt).HasColumnName("trip_end_at");
+        b.Property(x => x.TripPlanJson).HasColumnName("trip_plan_json").HasColumnType("jsonb");
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(30);
         b.Property(x => x.Revision).HasColumnName("revision");
         b.Property(x => x.CreatedAt).HasColumnName("created_at");
