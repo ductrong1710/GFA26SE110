@@ -1,3 +1,4 @@
+import { displayStatus } from '../../utils/vietnamese.js'
 import { useState } from 'react'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
@@ -33,47 +34,48 @@ export default function RentalContractsPage() {
       if (values.action === 'confirm-start') body.startAt = parseVietnamDateTime(values.startAt).toISOString()
       if (values.action === 'extend') {
         const end = parseVietnamDateTime(values.endAt)
-        if (!Number.isFinite(end.getTime()) || end <= new Date(selected.endAt)) throw new Error('Choose a rental end later than the current end.')
+        if (!Number.isFinite(end.getTime()) || end <= new Date(selected.endAt)) throw new Error("Chọn ngày kết thúc thuê sau ngày hiện tại của hợp đồng.")
         body.endAt = end.toISOString()
       }
       if (values.action === 'end') {
-        if (!values.devicesReturned) throw new Error('Confirm physical return of all assigned devices before ending this contract.')
+        if (!values.devicesReturned) throw new Error("Xác nhận đã nhận lại toàn bộ thiết bị trước khi kết thúc hợp đồng.")
         body.devicesReturned = true
       }
       select(await api.request(`/api/rental-contracts/${selected.id}/${values.action}`, { method: 'POST', body,
-        ...(values.action === 'activate' && { toastMessage: 'Rental contract activated successfully.' }) }))
-      query.reload(); setNotice('Rental contract updated.')
+        ...(values.action === 'activate' && { toastMessage: "Đã kích hoạt hợp đồng thuê." }) }))
+      query.reload(); setNotice("Đã cập nhật hợp đồng thuê.")
     } catch (err) { setError(err.message) } finally { setPending(false) }
   }
   const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
-  return <><PageHeader title="Rental contracts" description="Agreed rental periods, assigned equipment and contract history." />
+  return <><PageHeader title="Hợp đồng thuê" description="Thời hạn thuê đã thống nhất, thiết bị được giao và lịch sử hợp đồng." />
     <ApiState loading={query.loading} error={query.error} />{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {selected && <SectionCard title={`Rental contract #${selected.id}`} actions={<StatusBadge status={selected.status} />}>
-      <dl><dt>Farm</dt><dd>#{selected.farmId}</dd><dt>Farm Owner</dt><dd>#{selected.ownerId}</dd><dt>Installation job</dt><dd>#{selected.installationJobId}</dd>
-        <dt>Rental start</dt><dd>{displayTime(selected.startAt)}</dd><dt>Rental end</dt><dd>{displayTime(selected.endAt)}</dd></dl>
-      <h3>Assigned devices</h3><ul>{selected.devices.map(device => <li key={device.id}><strong>{device.code} · {device.name}</strong>
-        <p>{device.installationLocation}</p><p>{device.returnedAt ? `Returned ${displayTime(device.returnedAt)}` : 'Assigned to this contract'}</p></li>)}</ul>
-      {can(P.RENTALS_MANAGE) && ['DRAFT', 'ACTIVE', 'EXPIRED'].includes(selected.status) && <form className="management-form" onSubmit={decide} aria-label="Manage rental contract">
-        <fieldset disabled={pending} className="management-form"><legend>Manage contract</legend>
-          <label>Contract action<select {...field('action')}>
-            {selected.status === 'DRAFT' ? <><option value="activate">Activate agreed rental</option><option value="confirm-start">Confirm or change rental start</option></> : <option value="extend">Record confirmed extension</option>}
-            <option value="end">End after device return</option>
+    {selected && <SectionCard title={`Hợp đồng thuê #${selected.id}`} actions={<StatusBadge status={selected.status} />}>
+      <p>Bảo trì định kỳ mỗi 3 tháng tính từ ngày bắt đầu thuê, chỉ trong thời hạn hợp đồng. Trước hạn 7 ngày, hệ thống thông báo cho chủ nông trại và quản trị viên để phân công kỹ thuật viên.</p>
+      <dl><dt>Nông trại</dt><dd>#{selected.farmId}</dd><dt>Chủ nông trại</dt><dd>#{selected.ownerId}</dd><dt>Công việc lắp đặt</dt><dd>#{selected.installationJobId}</dd>
+        <dt>Bắt đầu thuê</dt><dd>{displayTime(selected.startAt)}</dd><dt>Kết thúc thuê</dt><dd>{displayTime(selected.endAt)}</dd></dl>
+      <h3>Thiết bị được giao</h3><ul>{selected.devices.map(device => <li key={device.id}><strong>{device.code} · {device.name}</strong>
+        <p>{device.installationLocation}</p><p>{device.returnedAt ? `Đã trả ${displayTime(device.returnedAt)}` : "Được giao theo hợp đồng này"}</p></li>)}</ul>
+      {can(P.RENTALS_MANAGE) && ['DRAFT', 'ACTIVE', 'EXPIRED'].includes(selected.status) && <form className="management-form" onSubmit={decide} aria-label="Quản lý hợp đồng thuê">
+        <fieldset disabled={pending} className="management-form"><legend>Quản lý hợp đồng</legend>
+          <label>Thao tác hợp đồng<select {...field('action')}>
+            {selected.status === 'DRAFT' ? <><option value="activate">Kích hoạt thuê đã thống nhất</option><option value="confirm-start">Xác nhận hoặc đổi ngày bắt đầu thuê</option></> : <option value="extend">Ghi nhận gia hạn đã xác nhận</option>}
+            <option value="end">Kết thúc sau khi trả thiết bị</option>
           </select></label>
-          {values.action === 'confirm-start' && <label>Agreed rental start<input type="datetime-local" required {...field('startAt')} /></label>}
-          {values.action === 'activate' && <p>Activate now if the displayed rental dates are agreed and the start has arrived. To schedule activation, choose “Confirm or change rental start”.</p>}
-          {values.action === 'extend' && <><p>Record the extension confirmed outside the system.</p><label>New rental end<input type="datetime-local" required {...field('endAt')} /></label></>}
-          {values.action === 'end' && <label><input type="checkbox" required checked={values.devicesReturned} onChange={event => setValues({ ...values, devicesReturned: event.target.checked })} />All assigned devices have been physically returned</label>}
-          <label>Decision note<textarea required maxLength={2000} {...field('note')} /></label>
-          <button type="submit">Record contract action</button>
+          {values.action === 'confirm-start' && <label>Ngày bắt đầu thuê đã thống nhất<input type="datetime-local" required {...field('startAt')} /></label>}
+          {values.action === 'activate' && <p>Kích hoạt ngay nếu ngày thuê đã thống nhất và đã đến hạn bắt đầu. Để đặt lịch kích hoạt, chọn “Xác nhận hoặc đổi ngày bắt đầu thuê”.</p>}
+          {values.action === 'extend' && <><p>Ghi nhận gia hạn đã được xác nhận ngoài hệ thống.</p><label>Ngày kết thúc thuê mới<input type="datetime-local" required {...field('endAt')} /></label></>}
+          {values.action === 'end' && <label><input type="checkbox" required checked={values.devicesReturned} onChange={event => setValues({ ...values, devicesReturned: event.target.checked })} />Đã nhận lại toàn bộ thiết bị thực tế</label>}
+          <label>Ghi chú quyết định<textarea required maxLength={2000} {...field('note')} /></label>
+          <button type="submit">Lưu thao tác hợp đồng</button>
         </fieldset>
       </form>}
-      <h3>Contract history</h3><ol>{selected.history.map(item => <li key={item.id}><strong>{item.action}</strong> · {displayTime(item.createdAt)} · {item.userId == null ? 'System' : `User #${item.userId}`}<p>{item.note}</p></li>)}</ol>
+      <h3>Lịch sử hợp đồng</h3><ol>{selected.history.map(item => <li key={item.id}><strong>{displayStatus(item.action)}</strong> · {displayTime(item.createdAt)} · {item.userId == null ? "Hệ thống" : `Người dùng #${item.userId}`}<p>{item.note}</p></li>)}</ol>
     </SectionCard>}
-    <DataTable caption="Rental contracts" loading={query.loading} rows={query.data?.items ?? []} columns={[
-      { key: 'id', header: 'Contract' }, { key: 'farmId', header: 'Farm' }, { key: 'startAt', header: 'Rental start', render: displayTime },
-      { key: 'endAt', header: 'Rental end', render: displayTime }, { key: 'status', header: 'Status', render: value => <StatusBadge status={value} /> },
-      { key: 'action', header: 'Action', render: (_, row) => <button disabled={pending} onClick={() => open(row.id)}>Open contract #{row.id}</button> },
+    <DataTable caption="Hợp đồng thuê" loading={query.loading} rows={query.data?.items ?? []} columns={[
+      { key: 'id', header: "Hợp đồng" }, { key: 'farmId', header: "Nông trại" }, { key: 'startAt', header: "Bắt đầu thuê", render: displayTime },
+      { key: 'endAt', header: "Kết thúc thuê", render: displayTime }, { key: 'status', header: "Trạng thái", render: value => <StatusBadge status={value} /> },
+      { key: 'action', header: "Thao tác", render: (_, row) => <button disabled={pending} onClick={() => open(row.id)}>Mở hợp đồng #{row.id}</button> },
     ]} footer={query.data?.pagination.totalItems > 0 && <TablePagination page={page} totalPages={query.data.pagination.totalPages} pageSize={query.data.pagination.pageSize}
-      totalItems={query.data.pagination.totalItems} onPageChange={setPage} disabled={query.loading} label="Rental contracts table pagination" />} />
+      totalItems={query.data.pagination.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang hợp đồng thuê" />} />
   </>
 }

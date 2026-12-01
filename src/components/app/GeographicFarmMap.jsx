@@ -17,7 +17,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
     const label = text => { const element = document.createElement('span'); element.textContent = text; return element }
     const marker = (record, color) => {
       if (validateLatitude(record.latitude) && validateLongitude(record.longitude))
-        return L.circleMarker([Number(record.latitude), Number(record.longitude)], { radius: 6, color, fillOpacity: 0.8 }).addTo(group).bindTooltip(label(record.name || record.deviceCode || 'Location'))
+        return L.circleMarker([Number(record.latitude), Number(record.longitude)], { radius: 6, color, fillOpacity: 0.8 }).addTo(group).bindTooltip(label(record.name || record.deviceCode || "Vị trí"))
     }
     if (farm?.boundary) L.geoJSON(farm.boundary, { style: { color: '#50645c', fillOpacity: 0.04 } }).addTo(group)
     else if (farm) marker(farm, '#50645c')
@@ -45,9 +45,9 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
   }, [farm, zones, nodes, mission, selectedZoneId, onSelect])
   return <div>
     <CurrentLocationControl mapRef={mapRef} />
-    <div className="boundary-map" ref={container} aria-label="Farm geographic map" />
-    <p>Recorded geographic locations. Records without boundaries appear as center points when available.</p>
-    {onSelect && <div className="boundary-actions" aria-label="Select zone">{zones.map(zone =>
+    <div className="boundary-map" ref={container} aria-label="Bản đồ địa lý nông trại" />
+    <p>Vị trí địa lý đã ghi nhận. Hồ sơ chưa có ranh giới được hiển thị bằng điểm tâm nếu có.</p>
+    {onSelect && <div className="boundary-actions" aria-label="Chọn khu vực">{zones.map(zone =>
       <button type="button" className="app-ui-button" key={zone.id} aria-pressed={zone.id === selectedZoneId} onClick={() => onSelect(zone.id)}>{zone.name}</button>)}</div>}
   </div>
 }

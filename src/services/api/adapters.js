@@ -25,11 +25,11 @@ export function missionRequest(plan, uav) {
   const targetAssignments = plan.sensorIds.map((sensorNodeId, index) => {
     const point = plan.points.find(p => p.sensorIds.includes(sensorNodeId))
     const waypoint = plan.waypoints.findIndex(w => Number(w.pointId) === point?.id && ['COLLECT_SENSOR', 'COLLECT', 'COLLECT_DATA'].includes(w.action))
-    if (waypoint < 0) throw new Error('Assign every sensor to a collection waypoint before saving.')
+    if (waypoint < 0) throw new Error("Gán từng cảm biến vào một điểm thu thập trước khi lưu.")
     return { sensorNodeId, sequenceNo: index + 1, waypointSequenceNo: waypoint + 1 }
   })
   const scheduledStartAt = plan.scheduledLocal ? new Date(`${plan.scheduledLocal}+07:00`).toISOString() : null
   const scheduledEndAt = plan.scheduledEndLocal ? new Date(`${plan.scheduledEndLocal}+07:00`).toISOString() : null
-  if (Boolean(scheduledStartAt) !== Boolean(scheduledEndAt)) throw new Error('Enter both scheduled start and end times.')
+  if (Boolean(scheduledStartAt) !== Boolean(scheduledEndAt)) throw new Error("Nhập đủ giờ bắt đầu và kết thúc dự kiến.")
   return { name: plan.name, farmId: Number(plan.farmId), zoneId: nullableNumber(plan.zoneId), uavId: nullableNumber(plan.uavId), gatewayId: nullableNumber(plan.gatewayId), scheduledStartAt, scheduledEndAt, sensorNodeIds: plan.sensorIds, targetAssignments, waypoints, purpose: plan.purpose?.trim() || null, operatorNotes: plan.notes || null }
 }

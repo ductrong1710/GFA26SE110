@@ -26,17 +26,17 @@ test('sensor register/edit/assign/disable preserve unknown telemetry and immutab
   state = update(state, { kind: 'sensor', id, values: { isActive: true } })
   assert.equal(sensorDisplayStatus(state.sensorNodes.at(-1)), 'OFFLINE')
   assert.equal(getAdminDashboard(workspace, undefined, state).totalSensors, 16)
-  assert.throws(() => update(state, { kind: 'sensor', values: sensor }), /already registered/)
-  assert.throws(() => update(state, { kind: 'sensor', id, values: { zoneId: 4 } }), /current farm/)
-  assert.throws(() => update(state, { kind: 'sensor', id, values: { deviceCode: 'NEW_CODE' } }), /cannot be changed/)
+  assert.throws(() => update(state, { kind: 'sensor', values: sensor }), /(?:Mã thiết bị đã được đăng ký\.|Địa chỉ MAC hoặc số sê-ri đã được đăng ký\.)/)
+  assert.throws(() => update(state, { kind: 'sensor', id, values: { zoneId: 4 } }), /(?:Chỉ chuyển cảm biến trong cùng nông trại để giữ lịch sử thu thập\.)/)
+  assert.throws(() => update(state, { kind: 'sensor', id, values: { deviceCode: 'NEW_CODE' } }), /(?:Không thể đổi mã thiết bị sau đăng ký\.)/)
 })
 
 test('invalid inventory values and active mission changes are rejected', () => {
   const state = createOperationsState()
   for (const values of [{ ...sensor, zoneId: 999 }, { ...sensor, protocol: 'BAD' }, { ...sensor, serialNumber: '', macAddress: '' }, { ...sensor, macAddress: 'not-a-mac' }, { ...sensor, serialNumber: state.sensorNodes[0].serialNumber }]) assert.throws(() => update(state, { kind: 'sensor', values }))
-  assert.throws(() => update(state, { kind: 'sensor', id: 1, values: { isActive: false } }), /active mission/)
-  assert.throws(() => update(state, { kind: 'sensor', id: 1, values: { zoneId: 2 } }), /active mission/)
-  assert.throws(() => update(state, { kind: 'gateway', id: 1, action: 'assign', values: { uavId: null } }), /locked/)
+  assert.throws(() => update(state, { kind: 'sensor', id: 1, values: { isActive: false } }), /(?:Bộ thu đang tham gia nhiệm vụ\. Chỉ có thể đổi phân công khi nhiệm vụ kết thúc\.|Không đổi phân công hoặc cấu hình thu thập của cảm biến đang tham gia nhiệm vụ\.|Chưa có nhiệm vụ đang chạy)/)
+  assert.throws(() => update(state, { kind: 'sensor', id: 1, values: { zoneId: 2 } }), /(?:Bộ thu đang tham gia nhiệm vụ\. Chỉ có thể đổi phân công khi nhiệm vụ kết thúc\.|Không đổi phân công hoặc cấu hình thu thập của cảm biến đang tham gia nhiệm vụ\.|Chưa có nhiệm vụ đang chạy)/)
+  assert.throws(() => update(state, { kind: 'gateway', id: 1, action: 'assign', values: { uavId: null } }), /(?:Bộ thu đang tham gia nhiệm vụ\. Chỉ có thể đổi phân công khi nhiệm vụ kết thúc\.|Chưa thể quyết định\. Tải lại trước khi xét duyệt; bản nháp được giữ khi yêu cầu còn chờ xử lý\.|Lịch quay lại đang chờ quản trị viên duyệt\. Chưa thể báo hoàn tất trước khi được xử lý\.|Không thể đổi phân công khi nhiệm vụ liên quan đang chạy\.|Không đổi phân công hoặc cấu hình thu thập của cảm biến đang tham gia nhiệm vụ\.)/)
 })
 
 test('gateway assignments enforce existing, same-farm, available UAV relationships', () => {
@@ -44,21 +44,21 @@ test('gateway assignments enforce existing, same-farm, available UAV relationshi
   state = update(state, { kind: 'gateway', values: { code: 'GW_TEST', name: 'Test gateway', farmId: 1, gatewayType: 'ESP32', softwareVersion: '1.0' } })
   const id = state.gateways.at(-1).id
   assert.equal(state.gateways.at(-1).uavId, null)
-  assert.throws(() => update(state, { kind: 'gateway', id, action: 'assign', values: { uavId: 2 } }), /already has a gateway/)
+  assert.throws(() => update(state, { kind: 'gateway', id, action: 'assign', values: { uavId: 2 } }), /(?:Thiết bị bay đã có bộ thu\. Hãy gỡ bộ thu cũ trước\.)/)
   state = update(state, { kind: 'gateway', id: 2, action: 'assign', values: { uavId: null } })
   state = update(state, { kind: 'gateway', id, action: 'assign', values: { uavId: 2 } })
   assert.equal(state.gateways.at(-1).uavId, 2)
   state = update(state, { kind: 'uav', values: { code: 'UAV_TEST', name: 'Test UAV', farmId: 2, platform: 'VTOL', model: 'Survey model', gpsSupport: true, telemetrySupport: false } })
   assert.equal(state.uavs.at(-1).status, 'OFFLINE')
-  assert.throws(() => update(state, { kind: 'gateway', id, action: 'assign', values: { uavId: state.uavs.at(-1).id } }), /same farm/)
+  assert.throws(() => update(state, { kind: 'gateway', id, action: 'assign', values: { uavId: state.uavs.at(-1).id } }), /(?:Chọn thiết bị bay trong cùng nông trại\.)/)
 })
 
 test('new sensor registrations participate in farm deletion safeguards', () => {
   const farms = updateFarmWorkspace(workspace, { kind: 'zone', values: { farmId: 1, name: 'New zone', latitude: 10, longitude: 105, areaHectares: 1 }, userId: 1 }, true)
   const zoneId = farms.zones.at(-1).id
   const state = update(createOperationsState(), { kind: 'sensor', values: { ...sensor, zoneId } }, administrator, farms)
-  assert.match(getDeletionBlock(farms, 'zone', zoneId, state), /linked sensors/)
-  assert.throws(() => updateFarmWorkspace(farms, { kind: 'zone', id: zoneId, remove: true }, true, state), /linked sensors/)
+  assert.match(getDeletionBlock(farms, 'zone', zoneId, state), /(?:Khu vực có cảm biến liên kết\. Gỡ hoặc chuyển cảm biến trước khi xóa khu vực\.)/)
+  assert.throws(() => updateFarmWorkspace(farms, { kind: 'zone', id: zoneId, remove: true }, true, state), /(?:Khu vực có cảm biến liên kết\. Gỡ hoặc chuyển cảm biến trước khi xóa khu vực\.)/)
 })
 
 test('operator dashboard derives readiness, failed targets, buffered data and farm scope', () => {
@@ -79,7 +79,7 @@ test('operator dashboard derives readiness, failed targets, buffered data and fa
 
 test('all non-administrator roles are read-only for inventory mutations', () => {
   for (const role of [ROLES.TECHNICIAN, ROLES.FARM_OWNER, ROLES.AGRICULTURAL_ENGINEER]) {
-    assert.throws(() => update(createOperationsState(), { kind: 'sensor', values: sensor }, { id: 1, activeRole: role }), /cannot manage/)
-    assert.throws(() => update(createOperationsState(), { kind: 'gateway', id: 2, action: 'assign', values: { uavId: null } }, { id: 1, activeRole: role }), /cannot manage/)
+    assert.throws(() => update(createOperationsState(), { kind: 'sensor', values: sensor }, { id: 1, activeRole: role }), /(?:Vai trò của bạn không được quản lý thiết bị này\.)/)
+    assert.throws(() => update(createOperationsState(), { kind: 'gateway', id: 2, action: 'assign', values: { uavId: null } }, { id: 1, activeRole: role }), /(?:Vai trò của bạn không được quản lý thiết bị này\.)/)
   }
 })

@@ -15,11 +15,11 @@ export default function CurrentLocationControl({ mapRef }) {
   const locate = () => {
     setError('')
     if (window.isSecureContext === false) {
-      setError('Location requires HTTPS or localhost. You can still enter coordinates manually.')
+      setError("Định vị cần kết nối HTTPS hoặc localhost. Bạn vẫn có thể nhập tọa độ thủ công.")
       return
     }
     if (!navigator.geolocation) {
-      setError('This browser does not support location. You can still enter coordinates manually.')
+      setError("Trình duyệt không hỗ trợ định vị. Bạn có thể nhập tọa độ thủ công.")
       return
     }
     const map = mapRef.current
@@ -39,9 +39,9 @@ export default function CurrentLocationControl({ mapRef }) {
         attempt += 1
         setPending(false)
         setError(failure.code === 1
-          ? 'Location permission was denied. Allow location in browser settings or enter coordinates manually.'
-          : failure.code === 3 ? 'Location request timed out after two attempts. Check your Internet connection and device location settings, then retry or enter coordinates manually.'
-            : 'Current location is unavailable. Check your Internet connection and device location settings, then retry or enter coordinates manually.')
+          ? "Chưa được cấp quyền vị trí. Hãy cho phép trong cài đặt trình duyệt hoặc nhập tọa độ thủ công."
+          : failure.code === 3 ? "Định vị quá thời gian sau hai lần thử. Kiểm tra mạng và cài đặt vị trí, rồi thử lại hoặc nhập tọa độ."
+            : "Chưa lấy được vị trí. Kiểm tra mạng và cài đặt vị trí, rồi thử lại hoặc nhập tọa độ.")
       }
       try {
         navigator.geolocation.getCurrentPosition(({ coords }) => {
@@ -71,10 +71,10 @@ export default function CurrentLocationControl({ mapRef }) {
   }
   return <div className="current-location-control">
     <button type="button" className="app-ui-button" onClick={locate} disabled={pending}>
-      {pending ? 'Locating…' : 'Current location'}
+      {pending ? "Đang xác định vị trí…" : "Vị trí hiện tại"}
     </button>
-    {location && <p role="status" aria-label="Current coordinates">
-      Your location: {location.latitude.toFixed(7)}, {location.longitude.toFixed(7)} · Accuracy: approximately {Math.round(location.accuracy)} m.
+    {location && <p role="status" aria-label="Tọa độ hiện tại">
+      Vị trí của bạn: {location.latitude.toFixed(7)}, {location.longitude.toFixed(7)} · Độ chính xác khoảng {Math.round(location.accuracy)} m.
     </p>}
     {error && <p role="alert" className="farm-form-error">{error}</p>}
   </div>

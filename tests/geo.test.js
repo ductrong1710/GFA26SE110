@@ -26,7 +26,7 @@ test('reject incomplete, out of range, degenerate and intersecting boundaries', 
     [points[0], points[2], points[1], points[3]],
     [{ latitude: 0, longitude: 0 }, { latitude: 0, longitude: 1 }, { latitude: 0, longitude: 2 }],
   ]) assert.throws(() => manualPointsToGeoJson(invalid))
-  assert.throws(() => normalizePolygonGeoJson({ type: 'Point', coordinates: [1, 2] }))
+  assert.throws(() => normalizePolygonGeoJson({ type: "Điểm", coordinates: [1, 2] }))
 })
 test('containment checks include edges, not only vertices', () => {
   const farm = manualPointsToGeoJson(points)

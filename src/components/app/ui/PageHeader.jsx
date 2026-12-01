@@ -10,7 +10,7 @@ export default function PageHeader({ title, description, eyebrow, breadcrumbs, a
   const hasTopbarTitle = currentPage?.label.trim().toLocaleLowerCase() === title?.trim().toLocaleLowerCase()
   return <header {...props} className={`app-ui app-ui-page-header ${className}`}>
     <div className="app-ui-page-heading">
-      {breadcrumbs && <nav className="app-ui-breadcrumbs" aria-label="Breadcrumb">{breadcrumbs}</nav>}
+      {breadcrumbs && <nav className="app-ui-breadcrumbs" aria-label="Đường dẫn điều hướng">{breadcrumbs}</nav>}
       {eyebrow && <p className="app-ui-eyebrow">{eyebrow}</p>}
       {!hasTopbarTitle && <h1>{title}</h1>}
       {description && <p className="app-ui-description">{description}</p>}

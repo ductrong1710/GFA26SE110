@@ -12,10 +12,10 @@ export const USER_ASSIGNABLE_ROLES = Object.freeze(
 )
 
 export const ROLE_LABELS = Object.freeze({
-  [ROLES.FARM_OWNER]: 'Farm Owner',
-  [ROLES.ADMINISTRATOR]: 'Administrator',
-  [ROLES.TECHNICIAN]: 'Technician',
-  [ROLES.AGRICULTURAL_ENGINEER]: 'Agricultural Engineer',
+  [ROLES.FARM_OWNER]: "Chủ nông trại",
+  [ROLES.ADMINISTRATOR]: "Quản trị viên",
+  [ROLES.TECHNICIAN]: "Kỹ thuật viên",
+  [ROLES.AGRICULTURAL_ENGINEER]: "Kỹ sư nông nghiệp",
 })
 
 export const isHumanRole = (role) => HUMAN_ROLES.includes(role)

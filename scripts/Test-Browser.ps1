@@ -7,17 +7,20 @@ foreach ($port in $ports) {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
     try { $listener.Start() } finally { $listener.Stop() }
 }
-if (!$env:TEST_POSTGRES_CONNECTION -or $env:TEST_POSTGRES_CONNECTION -notmatch 'Host=127.0.0.1;Port=\d+;Database=postgres;Username=auth_test;') {
+if (!$env:TEST_POSTGRES_CONNECTION -or $env:TEST_POSTGRES_CONNECTION -notmatch 'Host=127.0.0.1;Port=\d+;Database=(postgres|farm_auth_tests_[a-f0-9]{16});Username=auth_test;') {
     throw 'Run through backend/scripts/Test-Postgres.ps1 -BrowserTests to use its disposable database.'
 }
 $frontend = Split-Path -Parent $PSScriptRoot
-$backend = [IO.Path]::GetFullPath((Join-Path $frontend '../backend'))
+$backend = [IO.Path]::GetFullPath((Join-Path $frontend '../GFA26SE110-backend'))
 $log = Join-Path $backend '.local/browser-api'
+$jwtBytes = New-Object byte[] 48
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+try { $rng.GetBytes($jwtBytes) } finally { $rng.Dispose() }
 $settings = @{
     ConnectionStrings__DefaultConnection = $env:TEST_POSTGRES_CONNECTION
     ASPNETCORE_ENVIRONMENT = 'Development'
     DOTNET_ENVIRONMENT = 'Development'
-    Jwt__SecretKey = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+    Jwt__SecretKey = [Convert]::ToBase64String($jwtBytes)
     Jwt__Issuer = 'BrowserTests'
     Jwt__Audience = 'BrowserTests'
     SEED_ADMIN_EMAIL = 'browser-admin@example.com'
@@ -53,7 +56,7 @@ try {
     $ready = $false
     for ($attempt = 0; $attempt -lt 40; $attempt++) {
         if ($apiProcess.HasExited) { throw "Browser API exited. Inspect $log.err and $log.out" }
-        try { Invoke-WebRequest "$env:E2E_API_URL/swagger/v1/swagger.json" -TimeoutSec 2 | Out-Null; $ready = $true; break } catch { Start-Sleep -Milliseconds 500 }
+        try { Invoke-WebRequest -UseBasicParsing "$env:E2E_API_URL/swagger/v1/swagger.json" -TimeoutSec 2 | Out-Null; $ready = $true; break } catch { Start-Sleep -Milliseconds 500 }
     }
     if (!$ready) { throw 'Browser API did not become ready.' }
     Set-Location $frontend

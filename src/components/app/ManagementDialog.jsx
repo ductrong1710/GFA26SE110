@@ -12,7 +12,7 @@ export default function ManagementDialog({ title, onClose, children, drawer = fa
   }, [])
   return <dialog ref={ref} className={`app-ui management-dialog${drawer ? ' management-drawer' : ''} ${className}`} aria-labelledby={titleId}
     onCancel={(event) => { event.preventDefault(); onClose() }}>
-    <header><h2 id={titleId}>{title}</h2><button className="app-ui-button" type="button" onClick={onClose} aria-label="Close dialog">×</button></header>
+    <header><h2 id={titleId}>{title}</h2><button className="app-ui-button" type="button" onClick={onClose} aria-label="Đóng hộp thoại">×</button></header>
     {children}
   </dialog>
 }

@@ -24,3 +24,19 @@ playwright-report/
 *.njsproj
 *.sln
 *.sw?
+
+# Generated local verification artifacts
+/.local/
+/.pio/
+/coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+
+# Local backups and temporary editor files
+*.dump
+*.bak
+*.tmp
+*.orig
+*.rej

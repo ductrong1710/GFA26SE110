@@ -14,7 +14,7 @@ export function localDate(timestamp) {
   return `${value('year')}-${value('month')}-${value('day')}`
 }
 export function displayTime(timestamp) {
-  return timestamp ? new Intl.DateTimeFormat('en-GB', { timeZone: DEMO_TIMEZONE, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(timestamp)) : 'Not recorded'
+  return timestamp ? new Intl.DateTimeFormat('vi-VN', { timeZone: DEMO_TIMEZONE, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(timestamp)) : "Chưa ghi nhận"
 }
 export function getAlertDetails(alert, workspace, operations = { sensorNodes, gateways, uavs }) {
   const sensor = operations.sensorNodes.find(({ id }) => id === alert.sensorNodeId)
@@ -22,7 +22,7 @@ export function getAlertDetails(alert, workspace, operations = { sensorNodes, ga
   const type = sensorTypes.find(({ id }) => id === channel?.sensorTypeId)
   const device = sensor ?? operations.gateways.find(({ id }) => id === alert.gatewayId) ?? operations.uavs.find(({ id }) => id === alert.uavId)
   return { ...alert, zone: workspace.zones.find(({ id }) => id === sensor?.zoneId),
-    farm: workspace.farms.find(({ id }) => id === alert.farmId), deviceName: device?.deviceCode ?? device?.code ?? 'Not device-specific',
+    farm: workspace.farms.find(({ id }) => id === alert.farmId), deviceName: device?.deviceCode ?? device?.code ?? "Không gắn riêng thiết bị",
     reading: sensorReadings.find(({ id }) => id === alert.readingId),
     mission: missions.find(({ id }) => id === alert.missionId),
     unit: type?.unit ?? (alert.type === 'SENSOR_LOW_BATTERY' ? '%' : ''),

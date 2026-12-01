@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { ROLE_LABELS } from '../../config/roles'
+import { normalizeUser } from '../../services/api/roles'
 import { useAuth } from '../../context/AuthContext'
 import { PERMISSIONS } from '../../config/permissions'
 import { useApiQuery } from '../../services/api/useApiQuery'
@@ -21,9 +23,9 @@ export default function FarmAccess({ farm, onChanged }) {
     setPending(true); setError('')
     try { await action(); query.reload(); await onChanged?.() } catch (e) { setError(e.message) } finally { setPending(false) }
   }
-  return <SectionCard title="Farm access & status">
+  return <SectionCard title="Quyền truy cập và trạng thái nông trại">
     {error && <p role="alert">{error}</p>}
-    {can(PERMISSIONS.FARMS_MANAGE) && <button className="app-ui-button" disabled={pending} onClick={() => mutate(() => api.patch(`/api/farms/${farm.id}/status`, { isActive: !farm.isActive }))}>{farm.isActive ? 'Deactivate' : 'Activate'} Farm</button>}
-    {admin && <><ApiState {...query} /><form onSubmit={e => { e.preventDefault(); mutate(() => api.post(`/api/farms/${farm.id}/members`, { userId: Number(selected) })) }}><label>Assign member<select required value={selected} onChange={e => setSelected(e.target.value)}><option value="">Choose account</option>{(query.data?.users ?? []).filter(u => !query.data.members.some(m => m.userId === u.id)).map(u => <option key={u.id} value={u.id}>{u.fullName} · {u.email}</option>)}</select></label><button className="app-ui-button" disabled={pending || !selected}>Assign Member</button></form><DataTable caption="Farm members" rows={(query.data?.members ?? []).map(m => ({ ...m, id: m.userId }))} columns={[{ key: 'fullName', header: 'Name' }, { key: 'email', header: 'Email' }, { key: 'roles', header: 'Roles', render: roles => roles.join(', ') }, { key: 'remove', header: 'Access', render: (_, m) => <button className="app-ui-button" disabled={pending} onClick={() => mutate(() => api.request(`/api/farms/${farm.id}/members/${m.userId}`, { method: 'DELETE' }))}>Remove Membership</button> }]} /></>}
+    {can(PERMISSIONS.FARMS_MANAGE) && <button className="app-ui-button" disabled={pending} onClick={() => mutate(() => api.patch(`/api/farms/${farm.id}/status`, { isActive: !farm.isActive }))}>{farm.isActive ? "Ngừng hoạt động" : "Kích hoạt"} Nông trại</button>}
+    {admin && <><ApiState {...query} /><form onSubmit={e => { e.preventDefault(); mutate(() => api.post(`/api/farms/${farm.id}/members`, { userId: Number(selected) })) }}><label>Thêm thành viên<select required value={selected} onChange={e => setSelected(e.target.value)}><option value="">Chọn tài khoản</option>{(query.data?.users ?? []).filter(u => !query.data.members.some(m => m.userId === u.id)).map(u => <option key={u.id} value={u.id}>{u.fullName} · {u.email}</option>)}</select></label><button className="app-ui-button" disabled={pending || !selected}>Thêm thành viên</button></form><DataTable caption="Thành viên nông trại" rows={(query.data?.members ?? []).map(m => ({ ...m, id: m.userId }))} columns={[{ key: 'fullName', header: "Tên" }, { key: 'email', header: 'Email' }, { key: 'roles', header: "Vai trò", render: roles => normalizeUser({ roles }).roles.map(role => ROLE_LABELS[role]).join(', ') }, { key: 'remove', header: "Quyền truy cập", render: (_, m) => <button className="app-ui-button" disabled={pending} onClick={() => mutate(() => api.request(`/api/farms/${farm.id}/members/${m.userId}`, { method: 'DELETE' }))}>Gỡ thành viên</button> }]} /></>}
   </SectionCard>
 }

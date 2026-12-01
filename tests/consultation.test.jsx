@@ -52,11 +52,11 @@ it('shows assigned consultation details to the engineer', async () => {
 })
 
 it('records follow-up on the assigned detail and renders persisted history', async () => {
-  const detail = { id: 42, engineerId: 4, customerName: 'Customer', phone: '0901234567', farmLocation: 'Can Tho', serviceNeed: 'Sensors', content: 'Monitoring', status: 'IN_PROGRESS', history: [] }
+  const detail = { id: 42, engineerId: 4, customerName: "Khách hàng", phone: '0901234567', farmLocation: 'Can Tho', serviceNeed: 'Sensors', content: 'Monitoring', status: 'IN_PROGRESS', history: [] }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => path.endsWith('/site-visit') ? { revision: 0, channel: null } : (path.endsWith('/surveys') || path.endsWith('/proposals')) ? { items: [], pagination: { totalItems: 0 } } : options.method === 'POST'
     ? { ...detail, history: [{ id: 1, action: 'FOLLOW_UP', ...options.body, createdAt: '2026-10-28T00:00:00Z' }] } : detail)
   renderComponent(<MemoryRouter initialEntries={['/app/consultations/42']}><Routes><Route path="/app/consultations/:id" element={<ConsultationDetailPage />} /></Routes></MemoryRouter>)
-  await screen.findByText('Customer')
+  await screen.findByText("Khách hàng")
   for (const [name, value] of [['Ghi chú', 'Called customer'], ['Kết quả liên hệ', 'Answered'], ['Bước tiếp theo', 'Arrange survey']])
     fireEvent.change(screen.getByLabelText(name), { target: { value } })
   fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả theo dõi' }))

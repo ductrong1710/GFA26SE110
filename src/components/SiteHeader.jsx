@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useState } from 'react'
 import Icon from './Icon'
+import BrandMark from './BrandMark'
 
 const links = [
   { label: 'Nền tảng', href: '#platform' },
@@ -17,7 +18,7 @@ export default function SiteHeader({ innerPage = false, heroPage = false }) {
 
   return (
     <header className={'site-header' + (innerPage && !heroPage ? ' site-header--inner' : '')}>
-      <Link className="wordmark" to={homeLink} aria-label="Smart Farm trang chủ"><span className="wordmark-mark"><i /><i /><i /></span>Smart Farm</Link>
+      <Link className="wordmark" to={homeLink} aria-label="Smart Farm trang chủ"><BrandMark />Smart Farm</Link>
       <nav className={'main-nav ' + (open ? 'nav-open' : '')}>{links.map((link) => <Link key={link.href} to={linkHref(link.href)} onClick={() => setOpen(false)}>{link.label}</Link>)}</nav>
       <div className="header-actions">
         <Link className="header-login" to="/dang-nhap">Đăng nhập</Link>

@@ -12,8 +12,8 @@ const capabilities = [
 function TelemetryPreview({ item }) {
   return (
     <div className="telemetry-preview" aria-label={`Minh họa ${item.label}`}>
-      <div className="preview-toolbar"><span className="window-dots"><i /><i /><i /></span><span>SMART FARM / OVERVIEW</span><span className="preview-live"><i /> LIVE</span></div>
-      <div className="preview-main"><div className="preview-title"><span>MEKONG FARM · ZONE A</span><Icon name={item.icon} size={19} /></div><div className="preview-metric"><strong>{item.metric}</strong><span>{item.unit}</span></div><svg className="preview-chart" viewBox="0 0 116 64" role="img" aria-label="Biểu đồ dữ liệu minh họa"><path d={`M${item.chart}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/><path d="M0 60H116" stroke="currentColor" opacity=".2" /></svg><div className="preview-legend"><span><i /> Dữ liệu cảm biến</span><span>CẬP NHẬT VỪA XONG</span></div></div>
+      <div className="preview-toolbar"><span className="window-dots"><i /><i /><i /></span><span>SMART FARM / TỔNG QUAN</span><span className="preview-live"><i /> TRỰC TIẾP</span></div>
+      <div className="preview-main"><div className="preview-title"><span>NÔNG TRẠI MEKONG · KHU A</span><Icon name={item.icon} size={19} /></div><div className="preview-metric"><strong>{item.metric}</strong><span>{item.unit}</span></div><svg className="preview-chart" viewBox="0 0 116 64" role="img" aria-label="Biểu đồ dữ liệu minh họa"><path d={`M${item.chart}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/><path d="M0 60H116" stroke="currentColor" opacity=".2" /></svg><div className="preview-legend"><span><i /> Dữ liệu cảm biến</span><span>CẬP NHẬT VỪA XONG</span></div></div>
     </div>
   )
 }

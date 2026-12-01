@@ -38,13 +38,13 @@ test('alert handling preserves chronological history and follows lifecycle trans
   assert.equal(original.alerts[0].status, 'OPEN')
   assert.equal(getAdminDashboard(createFarmWorkspace(), state).openAlerts, 5)
   assert.equal(getFarmOwnerDashboard(1, createFarmWorkspace(), state.alerts).openAlertCount, 5)
-  assert.throws(() => update(state, { kind: 'alert', id: 1, action: 'ACKNOWLEDGED' }), /not available/)
+  assert.throws(() => update(state, { kind: 'alert', id: 1, action: 'ACKNOWLEDGED' }), /không cho phép thao tác/i)
   state = update(state, { kind: 'alert', id: 1, action: 'REOPENED' })
   assert.equal(state.alerts[0].status, 'OPEN')
   assert.equal(state.alerts[0].closedAt, null)
   assert.equal(state.alerts[0].history.length, 5)
   assert.equal(state.alerts[0].history[3].action, 'CLOSED')
-  assert.throws(() => update(state, { kind: 'alert', id: 1, action: 'NOTE', note: '  ' }), /handling note/)
+  assert.throws(() => update(state, { kind: 'alert', id: 1, action: 'NOTE', note: '  ' }), /ghi chú xử lý/i)
   const ids = state.alerts.flatMap(({ history }) => history.map(({ id }) => id))
   assert.equal(new Set(ids).size, ids.length)
 })
@@ -53,7 +53,7 @@ test('settings enforce ranges and preserve captured alert thresholds', () => {
   const state = createManagementState()
   const settings = structuredClone(state.settings)
   settings.thresholds[0].min = 36
-  assert.throws(() => update(state, { kind: 'settings', values: settings }), /minimum must be below/)
+  assert.throws(() => update(state, { kind: 'settings', values: settings }), /(?: : giá trị nhỏ nhất phải thấp hơn giá trị lớn nhất\.)/)
   settings.thresholds[0].min = 19
   settings.lowBatteryPercent = '25'
   settings.emailNotifications = true
@@ -68,7 +68,7 @@ test('settings enforce ranges and preserve captured alert thresholds', () => {
 test('read-only roles cannot mutate any management data; technicians have no general alert scope', () => {
   const state = createManagementState()
   for (const role of [ROLES.FARM_OWNER, ROLES.AGRICULTURAL_ENGINEER, ROLES.TECHNICIAN]) {
-    for (const change of [{ kind: 'user', id: 1, values: { status: 'INACTIVE' } }, { kind: 'alert', id: 1, action: 'CLOSED' }, { kind: 'settings', values: state.settings }]) assert.throws(() => update(state, change, { id: 2, activeRole: role }), /cannot make/)
+    for (const change of [{ kind: 'user', id: 1, values: { status: 'INACTIVE' } }, { kind: 'alert', id: 1, action: 'CLOSED' }, { kind: 'settings', values: state.settings }]) assert.throws(() => update(state, change, { id: 2, activeRole: role }), /(?:Vai trò hiện tại không được thực hiện thay đổi này\.)/)
   }
   assert.deepEqual(getAlertsForUser(2, ROLES.TECHNICIAN, state.alerts), [])
 })

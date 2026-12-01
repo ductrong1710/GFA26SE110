@@ -1,3 +1,5 @@
+import { workflowText } from '../../utils/workflowText.js'
+import { displayStatus } from '../../utils/vietnamese.js'
 import { useState } from 'react'
 import ApiState from './ApiState'
 import { displayTime } from '../../utils/display'
@@ -11,25 +13,25 @@ export default function NotificationsPanel({ notifications }) {
   const visible = items.slice(currentPage * 5, currentPage * 5 + 5)
   return <>
     <div className="app-notification-heading">
-      <h2>Notifications</h2>
+      <h2>Thông báo</h2>
       <button type="button" className="app-ui-button" disabled={loading || !hasUnread || pending !== null}
-        onClick={() => markRead()}>{pending === 'all' ? 'Reading…' : 'Read all'}</button>
+        onClick={() => markRead()}>{pending === 'all' ? "Đang đọc…" : "Đánh dấu đã đọc tất cả"}</button>
     </div>
     <ApiState loading={loading} error={error} reload={reload} />
     {mutationError && <p role="alert">{mutationError}</p>}
-    {!loading && !error && !latest.length && <p>No notifications yet.</p>}
+    {!loading && !error && !latest.length && <p>Chưa có thông báo.</p>}
     <ul>{visible.map(n => <li key={n.id} className={n.status !== 'READ' ? 'is-unread' : undefined}>
-      <strong>{n.subject ?? n.channel}</strong><p>{n.message}</p>
-      <small>{displayTime(n.createdAt)} · {n.status}</small>
+      <strong>{workflowText(n.subject) ?? displayStatus(n.channel)}</strong><p>{workflowText(n.message)}</p>
+      <small>{displayTime(n.createdAt)} · {displayStatus(n.status)}</small>
       {n.status !== 'READ' && <button type="button" className="app-ui-button" disabled={pending !== null}
-        onClick={() => markRead(n.id)}>{pending === n.id ? 'Updating…' : 'Mark as read'}</button>}
+        onClick={() => markRead(n.id)}>{pending === n.id ? "Đang cập nhật…" : "Đánh dấu đã đọc"}</button>}
     </li>)}</ul>
     {lastPage > 0 && <div className="app-notification-heading">
       <button type="button" className="app-ui-button" disabled={currentPage === 0}
-        onClick={() => setPage(currentPage - 1)}>Newer notifications</button>
+        onClick={() => setPage(currentPage - 1)}>Thông báo mới hơn</button>
       <span>{currentPage + 1} / {lastPage + 1}</span>
       <button type="button" className="app-ui-button" disabled={currentPage === lastPage}
-        onClick={() => setPage(currentPage + 1)}>Older notifications</button>
+        onClick={() => setPage(currentPage + 1)}>Thông báo cũ hơn</button>
     </div>}
   </>
 }

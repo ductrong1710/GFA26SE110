@@ -61,14 +61,14 @@ export default function SensorLocationMap({ latitude, longitude, farm, zone, onC
     }
     return () => { layers.forEach(layer => layer.remove()) }
   }, [farm?.id, farm?.boundary, zone?.id, zone?.boundary])
-  return <section className="sensor-location-picker" aria-label="Sensor location">
-    <h3>Sensor location</h3>
-    <p>Click the map to select the sensor position, or enter Latitude and Longitude in the form. Current location centers the map; click to confirm the sensor position.</p>
+  return <section className="sensor-location-picker" aria-label="Vị trí cảm biến">
+    <h3>Vị trí cảm biến</h3>
+    <p>Bấm bản đồ để chọn vị trí cảm biến hoặc nhập kinh độ và vĩ độ. Nút vị trí hiện tại đưa bản đồ về chỗ bạn; bấm để xác nhận vị trí cảm biến.</p>
     <CurrentLocationControl mapRef={mapRef} />
-    <div className="boundary-map" ref={container} aria-label="Sensor location map" />
-    <p>Farm: solid green outline · Selected zone: dashed amber outline. Boundaries are read-only.</p>
-    {!farm?.boundary && <p>The selected farm has no recorded boundary.</p>}
-    {zone && !zone.boundary && <p>The selected zone has no recorded boundary.</p>}
-    <button type="button" className="app-ui-button" disabled={disabled} onClick={() => onChange({ latitude: '', longitude: '' })}>Clear location</button>
+    <div className="boundary-map" ref={container} aria-label="Bản đồ vị trí cảm biến" />
+    <p>Nông trại: viền xanh liền · Khu vực đã chọn: viền vàng đứt. Không chỉnh sửa ranh giới tại đây.</p>
+    {!farm?.boundary && <p>Nông trại đã chọn chưa có ranh giới.</p>}
+    {zone && !zone.boundary && <p>Khu vực đã chọn chưa có ranh giới.</p>}
+    <button type="button" className="app-ui-button" disabled={disabled} onClick={() => onChange({ latitude: '', longitude: '' })}>Xóa vị trí</button>
   </section>
 }

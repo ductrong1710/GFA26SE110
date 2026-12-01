@@ -16,7 +16,7 @@ test('owner changes a password and recovers the account with a single-use emaile
   await page.getByLabel('Email', { exact: true }).fill(email)
   await page.locator('input[name=password]').fill(password)
   await page.locator('button[type=submit]').click()
-  await page.getByRole('button', { name: /^Account:/ }).click()
+  await page.getByRole('button', { name: /(?:Tài khoản: )/ }).click()
   await page.getByRole('link', { name: 'Đổi mật khẩu' }).click()
   const replacement = password + '-updated'
   await page.locator('input[name=currentPassword]').fill(password)
@@ -31,7 +31,7 @@ test('owner changes a password and recovers the account with a single-use emaile
   await page.locator('input[name=password]').fill(replacement)
   await page.locator('button[type=submit]').click()
   await expect(page).toHaveURL(/\/app\/dashboard$/)
-  await page.getByRole('button', { name: /^Account:/ }).click()
+  await page.getByRole('button', { name: /(?:Tài khoản: )/ }).click()
   await page.getByRole('button', { name: 'Đăng xuất' }).click()
   await page.getByRole('link', { name: 'Quên mật khẩu?' }).click()
   await page.getByLabel('Email', { exact: true }).fill(email)

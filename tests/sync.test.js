@@ -32,7 +32,7 @@ test('transport failure retries through syncing to success and persists receipt/
   assert.equal(running.syncBatches[5].completedAt, null)
   assert.equal(getAdminDashboard(workspace, undefined, running).pendingSync, 3)
   assert.equal(getOperatorDashboard(1, running, workspace).pending.length, 3)
-  assert.throws(() => beginSyncRetry(running, 6, actor), /Only failed/)
+  assert.throws(() => beginSyncRetry(running, 6, actor), /(?:Chỉ có thể thử lại lô bị lỗi\.)/)
   const complete = finishSyncRetry(running, 6, 1), batch = complete.syncBatches[5]
   assert.equal(batch.status, 'SUCCESS')
   assert.equal(batch.acceptedCount, 3)
@@ -78,12 +78,12 @@ test('queued retransmissions deduplicate on stable source keys; mixed invalid da
 
 test('authorization, offline protection, invalid payloads and stale callbacks are enforced', () => {
   const state = createOperationsState()
-  for (const activeRole of ['ADMINISTRATOR', 'FARM_OWNER', 'AGRICULTURAL_ENGINEER', 'TECHNICIAN', 'UAV_DEVICE_OPERATOR']) assert.throws(() => beginSyncRetry(state, 6, { ...actor, activeRole }), /Only the owning gateway/)
-  assert.throws(() => beginSyncRetry(state, 6, { ...actor, gatewayId: 2 }), /Only the owning gateway/)
-  assert.throws(() => beginSyncRetry(state, 999, actor), /Only failed/)
-  assert.throws(() => beginSyncRetry(state, 3, actor), /Only failed/)
+  for (const activeRole of ['ADMINISTRATOR', 'FARM_OWNER', 'AGRICULTURAL_ENGINEER', 'TECHNICIAN', 'UAV_DEVICE_OPERATOR']) assert.throws(() => beginSyncRetry(state, 6, { ...actor, activeRole }), /(?:Chỉ bộ thu sở hữu dữ liệu được thử đồng bộ lại\.)/)
+  assert.throws(() => beginSyncRetry(state, 6, { ...actor, gatewayId: 2 }), /(?:Chỉ bộ thu sở hữu dữ liệu được thử đồng bộ lại\.)/)
+  assert.throws(() => beginSyncRetry(state, 999, actor), /(?:Chỉ có thể thử lại lô bị lỗi\.)/)
+  assert.throws(() => beginSyncRetry(state, 3, actor), /(?:Chỉ có thể thử lại lô bị lỗi\.)/)
   state.gateways[0].status = 'OFFLINE'
-  assert.throws(() => beginSyncRetry(state, 6, actor), /offline/)
+  assert.throws(() => beginSyncRetry(state, 6, actor), /mất kết nối/i)
   state.gateways[0].status = 'ONLINE'
   state.syncBatches[5].records[0].sourceRecordKey = 'invalid-key'
   const running = beginSyncRetry(state, 6, actor)

@@ -2,21 +2,21 @@ import { zones } from './zones.js'
 import { MOCK_NOW } from './scenario.js'
 
 const placements = [
-  [1, 1, 'North vegetable beds', 88], [2, 1, 'Central vegetable beds', 82],
-  [3, 1, 'Dry eastern beds', 64], [4, 1, 'South vegetable beds', 76],
-  [5, 2, 'Greenhouse north aisle', 91], [6, 2, 'Greenhouse tomato rows', 79],
-  [7, 2, 'Greenhouse ventilation bay', 67], [8, 2, 'Greenhouse cucumber rows', 85],
-  [9, 3, 'Reservoir inlet', 73], [10, 3, 'Main irrigation channel', 58],
-  [11, 3, 'Remote pump station', 34], [12, 3, 'Reservoir outlet', 12],
-  [13, 4, 'Upper strawberry beds', 94], [14, 4, 'Middle strawberry beds', 86],
-  [15, 4, 'Lower strawberry beds', 77],
+  [1, 1, "Luống rau phía bắc", 88], [2, 1, "Luống rau trung tâm", 82],
+  [3, 1, "Luống khô phía đông", 64], [4, 1, "Luống rau phía nam", 76],
+  [5, 2, "Lối phía bắc nhà kính", 91], [6, 2, "Luống cà chua nhà kính", 79],
+  [7, 2, "Khu thông gió nhà kính", 67], [8, 2, "Luống dưa leo nhà kính", 85],
+  [9, 3, "Cửa vào hồ chứa", 73], [10, 3, "Kênh tưới chính", 58],
+  [11, 3, "Trạm bơm xa", 34], [12, 3, "Cửa xả hồ chứa", 12],
+  [13, 4, "Luống dâu phía trên", 94], [14, 4, "Luống dâu giữa", 86],
+  [15, 4, "Luống dâu phía dưới", 77],
 ]
 
 export const sensorNodes = placements.map(([id, zoneId, name, batteryPercent]) => {
   const zone = zones.find((item) => item.id === zoneId)
   return {
     id, zoneId, deviceCode: `NODE_${String(id).padStart(3, '0')}`, name,
-    model: zoneId === 2 ? 'ESP32 climate node' : 'ESP32 field node',
+    model: zoneId === 2 ? "Cảm biến khí hậu ESP32" : "Cảm biến đồng ruộng ESP32",
     status: id === 11 ? 'OFFLINE' : 'ONLINE', batteryPercent,
     latitude: Number((zone.latitude + (id % 4) * 0.00015).toFixed(7)),
     longitude: Number((zone.longitude + (id % 3) * 0.00018).toFixed(7)),

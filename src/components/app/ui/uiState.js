@@ -1,3 +1,5 @@
+import { displayStatus } from '../../../utils/vietnamese.js'
+
 const statusGroups = {
   success: ['ACTIVE', 'ONLINE', 'SUCCESS', 'COMPLETED', 'CLOSED', 'RESOLVED', 'COLLECTED', 'ACCEPTED'],
   info: ['READY', 'SCHEDULED', 'IN_PROGRESS', 'SYNCING', 'INFO', 'ACKNOWLEDGED', 'DUPLICATE', 'PROCESSING'],
@@ -14,7 +16,7 @@ export function getStatusMeta(status) {
   const key = typeof status === 'string' ? status.trim().toUpperCase().replace(/[\s-]+/g, '_') : ''
   return {
     status: key || 'UNKNOWN',
-    label: key ? key.toLowerCase().replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase()) : 'Unknown',
+    label: displayStatus(key),
     tone: Object.hasOwn(STATUS_TONES, key) ? STATUS_TONES[key] : 'neutral',
   }
 }
@@ -33,8 +35,8 @@ export function getProgress(value, max = 100) {
 
 export function getBatteryState(value) {
   const { value: level } = getProgress(value)
-  if (level === null) return { level, tone: 'neutral', label: 'Unknown' }
-  if (level <= 10) return { level, tone: 'danger', label: 'Critical battery' }
-  if (level <= 20) return { level, tone: 'warning', label: 'Low battery' }
-  return { level, tone: 'success', label: 'Battery level' }
+  if (level === null) return { level, tone: 'neutral', label: "Chưa xác định" }
+  if (level <= 10) return { level, tone: 'danger', label: "Pin gần cạn" }
+  if (level <= 20) return { level, tone: 'warning', label: "Pin yếu" }
+  return { level, tone: 'success', label: "Mức pin" }
 }

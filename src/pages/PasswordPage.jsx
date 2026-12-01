@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PasswordField from '../components/PasswordField'
+import BrandMark from '../components/BrandMark'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../services/api'
 
@@ -36,6 +37,7 @@ export default function PasswordPage({ mode }) {
     finally { setPending(false) }
   }
   return <main className="account-screen"><section className="account-form-panel"><div className="account-form-content">
+    <Link className="account-brand" to="/" aria-label="Smart Farm trang chủ"><BrandMark />Smart Farm</Link>
     <h1>{titles[mode]}</h1>
     {forgot && <p>Nhập email của tài khoản để nhận hướng dẫn đặt lại mật khẩu.</p>}
     {reset && <p>Nếu tài khoản đủ điều kiện, bạn sẽ nhận được email chứa mã dùng một lần. Mã có hiệu lực trong 15 phút.</p>}

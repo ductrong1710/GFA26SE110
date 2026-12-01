@@ -27,29 +27,29 @@ export default function InstallationDossiers({ onApproved }) {
         body: { approve: action === 'approve', expectedRevision: proposal.revision, note } })
       setSelected(null); setNote(''); list.reload()
       if (decision.installationRequestId) {
-        setNotice('Installation request #' + decision.installationRequestId + ' approved for scheduling.')
+        setNotice("Yêu cầu lắp đặt #" + decision.installationRequestId + " đã duyệt để xếp lịch.")
         await onApproved(decision.installationRequestId)
-      } else setNotice('Dossier returned for correction.')
+      } else setNotice("Đã trả hồ sơ để chỉnh sửa.")
     } catch (err) { setError(err.message) } finally { setBusy(false) }
   }
-  return <SectionCard title="Installation dossiers awaiting review"><ApiState {...list} />
+  return <SectionCard title="Hồ sơ lắp đặt chờ duyệt"><ApiState {...list} />
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {list.data?.items.length === 0 && <p>No pending dossiers.</p>}
+    {list.data?.items.length === 0 && <p>Không có hồ sơ chờ duyệt.</p>}
     {list.data?.items.map(row => <p key={row.id}>{row.customerName} · {row.farmName} · {displayTime(row.submittedAt)} <button disabled={busy} onClick={() => {
       setSelected(row); setNote(''); setError(''); setNotice('')
-    }}>Review dossier #{row.id}</button></p>)}
-    {page > 1 && <button disabled={busy} onClick={() => setPage(page - 1)}>Previous dossiers</button>}
-    {page * 20 < (list.data?.pagination.totalItems ?? 0) && <button disabled={busy} onClick={() => setPage(page + 1)}>More dossiers</button>}
+    }}>Duyệt hồ sơ #{row.id}</button></p>)}
+    {page > 1 && <button disabled={busy} onClick={() => setPage(page - 1)}>Hồ sơ trước</button>}
+    {page * 20 < (list.data?.pagination.totalItems ?? 0) && <button disabled={busy} onClick={() => setPage(page + 1)}>Hồ sơ tiếp theo</button>}
     <ApiState {...detail} />
-    {proposal && <form onSubmit={decide}><fieldset disabled={busy}><legend>Dossier #{proposal.id}</legend>
+    {proposal && <form onSubmit={decide}><fieldset disabled={busy}><legend>Hồ sơ #{proposal.id}</legend>
       <p>{selected.customerName} · {selected.phone} · {selected.farmName} · {selected.farmLocation}</p>
-      {proposal.dossierCustomerEmail && <p>Owner account for approval: {proposal.dossierCustomerName} · {proposal.dossierCustomerEmail}</p>}
-      <p>Installation {displayTime(proposal.requestedInstallationAt)} · Rental {proposal.rentalMonths} months</p>
+      {proposal.dossierCustomerEmail && <p>Tài khoản chủ nông trại chờ duyệt: {proposal.dossierCustomerName} · {proposal.dossierCustomerEmail}</p>}
+      <p>Lắp đặt {displayTime(proposal.requestedInstallationAt)} · Thuê {proposal.rentalMonths} tháng</p>
       <ul>{proposal.lines.map(line => <li key={line.id}>{line.quantity} × {line.productName || line.deviceType} · {line.installationLocation}</li>)}</ul>
-      <p>Plan confirmation: {proposal.planConfirmationNote}</p><p>Deposit confirmation: {proposal.depositConfirmationNote}</p>
+      <p>Xác nhận phương án: {proposal.planConfirmationNote}</p><p>Xác nhận đặt cọc: {proposal.depositConfirmationNote}</p>
       <EvidenceImages images={proposal.depositBills} />
-      <label>Dossier review note<textarea required maxLength={2000} value={note} onChange={e => setNote(e.target.value)} /></label>
-      <button value="approve">Approve dossier</button><button value="return">Return dossier</button>
+      <label>Ghi chú duyệt hồ sơ<textarea required maxLength={2000} value={note} onChange={e => setNote(e.target.value)} /></label>
+      <button value="approve">Duyệt hồ sơ</button><button value="return">Trả hồ sơ</button>
     </fieldset></form>}
   </SectionCard>
 }

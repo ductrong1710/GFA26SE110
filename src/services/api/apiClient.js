@@ -1,8 +1,10 @@
 import axios, { AxiosError } from 'axios'
+import { apiMessage } from '../../utils/vietnamese.js'
 import { showToast } from '../../utils/toast.js'
+import { workflowRequestKey, completeWorkflowRequest } from './workflowCommands.js'
 
 export class ApiError extends Error {
-  constructor(message, status = 0, errors = []) { super(message); this.name = 'ApiError'; this.status = status; this.errors = errors }
+  constructor(message, status = 0, errors = []) { super(apiMessage(message, status)); this.name = 'ApiError'; this.status = status; this.errors = errors.map(error => ({ ...error, message: apiMessage(error.message, status) })) }
 }
 
 function createFetchAdapter(fetcher) {
@@ -48,7 +50,7 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
   let restoring = null
   let closing = false
   let signingOut = null
-  const expired = () => new ApiError('Your session has expired. Please sign in again.', 401)
+  const expired = () => new ApiError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", 401)
   const client = axios.create({
     baseURL: baseUrl,
     timeout,
@@ -75,7 +77,7 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
       return null
     }
     if (data?.success === false) {
-      const error = new ApiError(data.message || 'The request could not be completed.', status, data.errors ?? [])
+      const error = new ApiError(data.message || "Không thể hoàn tất yêu cầu.", status, data.errors ?? [])
       if (config._toastEnabled) showToast('error', error.message)
       throw error
     }
@@ -85,7 +87,7 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
     const config = error.config
     if (axios.isCancel(error)) throw new DOMException('The operation was aborted.', 'AbortError')
     if (!error.response) {
-      const requestError = new ApiError('Unable to complete the request. Please try again.')
+      const requestError = new ApiError("Không thể hoàn tất yêu cầu. Vui lòng thử lại.")
       if (config?._toastEnabled) showToast('error', requestError.message)
       throw requestError
     }
@@ -104,23 +106,25 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
     }
 
     const validation = [400, 422].includes(status) && Array.isArray(payload?.errors)
-      ? [...new Set(payload.errors.map(item => item?.message).filter(message => typeof message === 'string' && message.trim()))].join(' ')
+      ? [...new Set(payload.errors.map(item => item?.message).filter(message => typeof message === 'string' && message.trim()).map(message => apiMessage(message, status)))].join(' ')
       : ''
     const invalidLogin = status === 401 && config?.url === '/api/auth/login'
-    const message = invalidLogin ? 'Invalid email or password.'
-      : status >= 500 ? 'Unable to complete the request. Please try again.'
+    const message = invalidLogin ? "Email hoặc mật khẩu không đúng."
+      : status >= 500 ? "Không thể hoàn tất yêu cầu. Vui lòng thử lại."
       : status === 401 && config?._auth !== false ? expired().message
-      : validation || payload?.message || ({ 401: 'Please sign in again.', 403: 'You do not have access to this resource.', 404: 'The requested resource was not found.', 409: 'This change conflicts with the current record.' }[status]) || 'The request could not be completed.'
+      : validation || payload?.message || ({ 401: "Vui lòng đăng nhập lại.", 403: "Bạn không có quyền truy cập nội dung này.", 404: "Không tìm thấy nội dung được yêu cầu.", 409: "Dữ liệu đã thay đổi. Vui lòng tải lại trước khi cập nhật." }[status]) || "Không thể hoàn tất yêu cầu."
     if (invalidLogin || config?._toastEnabled) {
-      showToast('error', status === 404 ? 'The requested resource was not found.' : message)
+      showToast('error', apiMessage(status === 404 ? "Không tìm thấy nội dung được yêu cầu." : message, status))
     }
     throw new ApiError(message, status, payload?.errors ?? [])
   })
 
-  async function send(path, { method = 'GET', body, query, signal, auth = true, retry = true, bearer, toast = !['GET', 'HEAD'].includes(method.toUpperCase()) && auth, toastMessage = 'Thao tác đã hoàn tất.' } = {}) {
+  async function send(path, { method = 'GET', body, query, signal, headers, auth = true, retry = true, bearer, toast = !['GET', 'HEAD'].includes(method.toUpperCase()) && auth, toastMessage = 'Thao tác đã hoàn tất.' } = {}) {
     const params = Object.fromEntries(Object.entries(query ?? {}).filter(([, value]) => value !== undefined && value !== null && value !== ''))
-    return client.request({
+    const command = workflowRequestKey(path, method, body, session.get()?.user?.id)
+    const result = await client.request({
       url: path,
+      headers: { ...headers, ...(command && { 'Idempotency-Key': command.key }) },
       method,
       data: body,
       params,
@@ -131,6 +135,8 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
       _toastEnabled: toast,
       _toastMessage: toastMessage,
     })
+    if (command) completeWorkflowRequest(command)
+    return result
   }
 
   async function refresh() {

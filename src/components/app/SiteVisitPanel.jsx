@@ -133,10 +133,10 @@ export default function SiteVisitPanel({ consultationId, visit, editable, admin,
           <label>Lý do trả sửa<input required {...field('reason')} /></label><button>Trả sửa</button></form></>}
       {(admin || editable) && vnpay && <>
             <p>VNPAY: {vnpayLabels[vnpay.status] ?? 'Không xác định'} · {vnpay.txnRef}{vnpay.expiresAt && <> · Hết hạn {date(vnpay.expiresAt)}</>}</p>
-            {admin && ['PENDING', 'UNKNOWN', 'RECONCILIATION_REQUIRED'].includes(vnpay.status) && <p>Đang xác minh giao dịch VNPAY. Chưa thể xác nhận thủ công. Nếu kết quả chưa rõ, Admin cần đối soát bằng QueryDr trước khi thu tiếp.</p>}
+            {admin && ['PENDING', 'UNKNOWN', 'RECONCILIATION_REQUIRED'].includes(vnpay.status) && <p>Đang xác minh giao dịch VNPAY. Chưa thể xác nhận thủ công. Nếu kết quả chưa rõ, quản trị viên cần đối soát giao dịch trước khi thu tiếp.</p>}
             {vnpay.checkoutUrl && <>
               <p>{admin ? 'Kỹ sư phụ trách có thể lấy link này trong hồ sơ để gửi cho khách.' : 'Sao chép link này và gửi cho khách để thanh toán phí tư vấn.'}</p>
-              <label>Link VNPAY Sandbox<input readOnly value={vnpay.checkoutUrl} onFocus={event => event.currentTarget.select()} /></label>
+              <label>Liên kết VNPAY thử nghiệm<input readOnly value={vnpay.checkoutUrl} onFocus={event => event.currentTarget.select()} /></label>
               <button type="button" onClick={async () => {
                 try { await navigator.clipboard.writeText(vnpay.checkoutUrl); setCopied(true) }
                 catch { setError('Không thể sao chép tự động. Hãy sao chép link trong ô phía trên.') }
@@ -147,7 +147,7 @@ export default function SiteVisitPanel({ consultationId, visit, editable, admin,
       {admin && current?.reviewStatus === 'APPROVED' && current.channel === 'ON_SITE' && !current.scheduledAt &&
         (current.paymentStatus === 'UNPAID' ? <>
           <p>VNPAY Sandbox · Chỉ dùng thử nghiệm, không thanh toán bằng tiền thật.</p>
-          {!visit.vnpayEnabled && <p id="vnpay-unavailable">Backend chưa sẵn sàng tạo link VNPay Sandbox. Nhờ người phụ trách backend kiểm tra cấu hình Sandbox và địa chỉ HTTPS quay về sau thanh toán.</p>}
+          {!visit.vnpayEnabled && <p id="vnpay-unavailable">Chưa thể tạo liên kết thanh toán thử nghiệm VNPay. Vui lòng liên hệ quản trị viên để kiểm tra cấu hình thanh toán.</p>}
           <div className="management-row-actions">
             <button type="button" className="app-ui-button app-ui-button--primary" disabled={!visit.vnpayEnabled || vnpayBlocked}
               aria-describedby={!visit.vnpayEnabled ? 'vnpay-unavailable' : undefined} onClick={createCheckout}>Tạo link VNPAY Sandbox</button>

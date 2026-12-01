@@ -91,7 +91,7 @@ export default function SettingsPage() {
   }
   return <>
   <main className="app-ui app-ui-page content-management">
-    <PageHeader eyebrow="QUẢN TRỊ HOMEPAGE" title="Nội dung công khai" description={isContactTab
+    <PageHeader eyebrow="QUẢN TRỊ TRANG CHỦ" title="Nội dung công khai" description={isContactTab
       ? 'Cập nhật Zalo, Messenger và số điện thoại hiển thị trên Homepage.'
       : 'Quản lý thiết bị, dịch vụ và các thông tin khách hàng nhìn thấy trên homepage.'}
       actions={!isContactTab && <button className="app-ui-button app-ui-button--primary" disabled={pending || Boolean(editing)} onClick={() => setEditing('new')}>＋ Tạo nội dung</button>} />

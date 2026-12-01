@@ -54,7 +54,7 @@ export default function ApiOperationsProvider({ children }) {
     if (!draft) { const errors = validateMissionPlan(plan, operations, workspace).flat(); if (errors.length) throw new Error(errors.join(' ')) }
     const request = draft && !plan.points.length ? { ...missionRequest({ ...plan, sensorIds: [] }, uav), sensorNodeIds: plan.sensorIds, targetAssignments: null } : missionRequest(plan, uav)
     const result = plan.missionId ? await api.put(`/api/missions/${plan.missionId}`, request)
-      : await api.request('/api/missions', { method: 'POST', body: request, toastMessage: 'UAV mission created successfully.' })
+      : await api.request('/api/missions', { method: 'POST', body: request, toastMessage: "Đã tạo nhiệm vụ thu thập thành công." })
     setMissionWizard({ ...missionWizard, plan: { ...plan, missionId: result.id } })
     query.reload()
     if (!draft && request.scheduledStartAt) await api.post(`/api/missions/${result.id}/schedule`, { scheduledStartAt: request.scheduledStartAt, scheduledEndAt: request.scheduledEndAt })
@@ -68,5 +68,5 @@ export default function ApiOperationsProvider({ children }) {
     else await api.patch(`/api/missions/${id}/status`, { status: change.status, note: change.note })
     query.reload()
   }
-  return <OperationsContext.Provider value={{ operations, ...query, changeOperations, missionWizard, setMissionWizard, startMissionPlan, savePlannedMission, reportMission, retrySync: async () => { throw new Error('Gateway synchronization is device-only.') } }}>{children}</OperationsContext.Provider>
+  return <OperationsContext.Provider value={{ operations, ...query, changeOperations, missionWizard, setMissionWizard, startMissionPlan, savePlannedMission, reportMission, retrySync: async () => { throw new Error("Đồng bộ chỉ được thực hiện từ bộ thu dữ liệu.") } }}>{children}</OperationsContext.Provider>
 }

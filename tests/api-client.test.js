@@ -22,20 +22,20 @@ test('login stores backend tokens and roles; failed login does not create a sess
   assert.deepEqual(authStorage.getUser(), session.get().user)
   assert.deepEqual(normalizeUser(session.get().user).roles, ['FARM_OWNER'])
   const failed = setup(async () => response({ success: false, message: 'Invalid credentials.', errors: [] }, 401))
-  await assert.rejects(failed.api.login({ email: 'bad', password: 'bad' }), { status: 401, message: 'Invalid email or password.' })
+  await assert.rejects(failed.api.login({ email: 'bad', password: 'bad' }), { status: 401, message: "Email hoặc mật khẩu không đúng." })
   assert.equal(failed.session.get(), null)
 })
 
 test('client rejects unsuccessful API envelopes even with an HTTP 200 response', async () => {
   const { api } = setup(async () => response({ success: false, message: 'Request rejected.' }))
-  await assert.rejects(api.get('/api/farms'), { status: 200, message: 'Request rejected.' })
+  await assert.rejects(api.get('/api/farms'), { status: 200, message: 'Yêu cầu bị từ chối.' })
 })
 
 test('missing resource shows a standard mutation toast and preserves endpoint details', async t => {
   const notify = t.mock.method(toast, 'error', () => {})
   const { api } = setup(async () => response({ message: 'Farm not found.' }, 404))
-  await assert.rejects(api.put('/api/farms/42', {}), { status: 404, message: 'Farm not found.' })
-  assert.deepEqual(notify.mock.calls[0].arguments, ['The requested resource was not found.'])
+  await assert.rejects(api.put('/api/farms/42', {}), { status: 404, message: 'Không tìm thấy nông trại.' })
+  assert.deepEqual(notify.mock.calls[0].arguments, ["Không tìm thấy nội dung được yêu cầu."])
   await assert.rejects(api.get('/api/farms/42'), { status: 404 })
   assert.equal(notify.mock.callCount(), 1)
 })
@@ -77,7 +77,7 @@ test('failed refresh clears session and notifies auth subscribers', async () => 
 test('unauthorized response without a refresh token clears saved auth', async () => {
   const { api, session } = setup(async () => response({ message: 'Expired' }, 401))
   session.set({ ...tokens(), refreshToken: null })
-  await assert.rejects(api.get('/api/farms'), { status: 401, message: 'Your session has expired. Please sign in again.' })
+  await assert.rejects(api.get('/api/farms'), { status: 401, message: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." })
   assert.equal(session.get(), null)
   assert.equal(authStorage.getToken(), null)
   assert.equal(authStorage.getUser(), null)
@@ -182,7 +182,7 @@ test('structured validation and server errors have safe useful messages', async 
   const { api } = setup(async () => response({ message: 'Validation failed.', errors: [{ field: 'name', message: 'Name is required.' }] }, 422))
   await assert.rejects(api.get('/api/farms'), error => error.status === 422 && error.errors[0].field === 'name')
   const server = setup(async () => response({ message: 'SQL secret stack trace' }, 500))
-  await assert.rejects(server.api.get('/api/farms'), { status: 500, message: 'Unable to complete the request. Please try again.' })
+  await assert.rejects(server.api.get('/api/farms'), { status: 500, message: "Không thể hoàn tất yêu cầu. Vui lòng thử lại." })
 })
 
 test('validation messages displayed by forms include the backend field guidance', async () => {
@@ -192,8 +192,8 @@ test('validation messages displayed by forms include the backend field guidance'
   ] }, 400))
   await assert.rejects(api.post('/api/users', {}), error => {
     assert.equal(error.status, 400)
-    assert.match(error.message, /Password must be at least 12 characters/)
-    assert.match(error.message, /Email is required/)
+    assert.match(error.message, /Mật khẩu phải có ít nhất 12 ký tự/)
+    assert.match(error.message, /Vui lòng nhập email/)
     assert.equal(error.errors.length, 2)
     return true
   })
@@ -269,7 +269,7 @@ test('request timeout aborts fetch and reports the safe request failure message'
       signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
     }),
   })
-  await assert.rejects(api.get('/api/farms'), { message: 'Unable to complete the request. Please try again.' })
+  await assert.rejects(api.get('/api/farms'), { message: "Không thể hoàn tất yêu cầu. Vui lòng thử lại." })
 })
 
 test('session serializes to storage and restores the saved session', () => {
@@ -326,4 +326,19 @@ test('auth storage safely serializes user data and clears both auth values', () 
   assert.equal(savedAuth.getToken(), null)
   assert.equal(savedAuth.getUser(), null)
   assert.equal(values.size, 0)
+})
+
+test('incident retry after transport failure reuses the idempotency key', async () => {
+  const headers = []
+  let fail = true
+  const { api } = setup(async (_, options) => {
+    headers.push(options.headers['Idempotency-Key'])
+    if (fail) { fail = false; throw new TypeError('Response lost') }
+    return response({ success: true, data: { id: 123 } })
+  })
+  const body = { rentalDeviceAssignmentId: null, farmId: 99, description: 'Retry test incident', images: [] }
+  await assert.rejects(api.request('/api/device-incidents', { method: 'POST', body, toast: false }))
+  assert.deepEqual(await api.request('/api/device-incidents', { method: 'POST', body, toast: false }), { id: 123 })
+  assert.ok(headers[0])
+  assert.equal(headers[1], headers[0])
 })

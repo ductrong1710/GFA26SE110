@@ -13,11 +13,11 @@ function render(component) { return renderComponent(<MemoryRouter>{component}</M
 it('starts assigned work with the displayed revision', async () => {
   const row = { id: 3, installationRequestId: 8, technicianId: 9, revision: 2, status: 'ASSIGNED', farmName: 'Rice farm', lines: [], history: [] }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => options.method === 'POST'
-    ? { ...row, revision: 3, status: 'IN_PROGRESS' } : path.endsWith('/3') ? row : { items: [row], pagination: { totalItems: 1 } })
+    ? { ...row, revision: 3, status: 'IN_PROGRESS' } : path.endsWith('/reschedule-requests') ? [] : path.endsWith('/3') ? row : { items: [row], pagination: { totalItems: 1 } })
   render(<InstallationJobsPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Open job #3' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Start installation' }))
-  expect(await screen.findByText('Installation work started.')).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: "Mở công việc #3" }))
+  fireEvent.click(await screen.findByRole('button', { name: "Bắt đầu lắp đặt" }))
+  expect(await screen.findByText("Đã bắt đầu lắp đặt.")).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/start', { method: 'POST', body: { expectedRevision: 2 } })
 })
 
@@ -27,10 +27,10 @@ it('assigns an active technician and converts the agreed appointment to UTC', as
   const saved = vi.fn()
   render(<JobAssignmentForm requestId={8} onSaved={saved} />)
   await screen.findByRole('option', { name: 'Technician Linh' })
-  fireEvent.change(screen.getByLabelText('Technician'), { target: { value: '9' } })
-  fireEvent.change(screen.getByLabelText('Appointment'), { target: { value: '2030-01-15T09:00' } })
-  fireEvent.change(screen.getByLabelText('Assignment note'), { target: { value: 'Customer agreed' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Create installation job' }))
+  fireEvent.change(screen.getByLabelText("Kỹ thuật viên"), { target: { value: '9' } })
+  fireEvent.change(screen.getByLabelText("Lịch hẹn"), { target: { value: '2030-01-15T09:00' } })
+  fireEvent.change(screen.getByLabelText("Ghi chú phân công"), { target: { value: 'Customer agreed' } })
+  fireEvent.click(screen.getByRole('button', { name: "Tạo công việc lắp đặt" }))
   await vi.waitFor(() => expect(saved).toHaveBeenCalledWith({ id: 3 }))
-  expect(request).toHaveBeenCalledWith('/api/installation-requests/8/jobs', { method: 'POST', toastMessage: 'Technician assigned successfully.', body: { expectedRevision: 0, technicianId: 9, scheduledAt: '2030-01-15T02:00:00.000Z', note: 'Customer agreed' } })
+  expect(request).toHaveBeenCalledWith('/api/installation-requests/8/jobs', { method: 'POST', toastMessage: "Đã phân công kỹ thuật viên.", body: { expectedRevision: 0, technicianId: 9, scheduledAt: '2030-01-15T02:00:00.000Z', note: 'Customer agreed' } })
 })

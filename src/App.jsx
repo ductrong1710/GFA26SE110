@@ -63,7 +63,7 @@ export default function App() {
         <Route element={<OperationsProvider><ManagementProvider><AppShell /></ManagementProvider></OperationsProvider>}>
           <Route index element={<Navigate to="dashboard" replace />} />
           {appRoutes.map(({ path, permissions }) => <Route key={path} path={path} element={
-            <ProtectedRoute permissions={permissions}><Suspense fallback={<p role="status">Loading page…</p>}>{applicationPages[path] ?? <NotFoundPage application />}</Suspense></ProtectedRoute>
+            <ProtectedRoute permissions={permissions}><Suspense fallback={<p role="status">Đang tải trang…</p>}>{applicationPages[path] ?? <NotFoundPage application />}</Suspense></ProtectedRoute>
           } />)}
           <Route path="*" element={<NotFoundPage application />} />
         </Route>

@@ -80,7 +80,8 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
       {catalog.data && !products.length && <p>Chưa có thiết bị công khai nào có giá thuê theo tháng. Quản trị viên có thể đăng thiết bị trong mục Nội dung trang chủ.</p>}
       <label>Phiên bản khảo sát<select required value={draft.surveyId} onChange={event => setDraft({ ...draft, surveyId: event.target.value, lines: [emptyLine()] })}>
         <option value="">Chọn bản khảo sát mới nhất</option>{surveys.data?.items.slice(0, 1).map(row => <option key={row.id} value={row.id}>Phiên bản {row.revision}: {row.farmName}</option>)}</select></label>
-      <label>Thời hạn thuê (tháng)<input required type="number" min="1" max="120" step="1" {...field('rentalMonths')} /></label>
+      <label>Thời hạn thuê (tháng)<input required type="number" min="1" max="12" step="1" {...field('rentalMonths')} /></label>
+      <p>Thuê từ 1–12 tháng. Bảo trì mỗi 3 tháng tính từ ngày bắt đầu thuê; quản trị viên và chủ nông trại nhận thông báo trước 7 ngày để sắp xếp kỹ thuật viên.</p>
       <label>Thời gian lắp đặt mong muốn<input required type="datetime-local" {...field('requestedInstallationAt')} /></label>
       <label>Ghi chú phương án<textarea maxLength={4000} {...field('notes')} /></label>
       {draft.lines.map((line, index) => <fieldset key={index} className="management-form"><legend>Thiết bị {index + 1}</legend>

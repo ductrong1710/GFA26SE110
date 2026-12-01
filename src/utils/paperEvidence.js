@@ -1,0 +1,8 @@
+// Paperwork JSON was stored by .NET with PascalCase property names.
+export function readPaper(raw) {
+  if (!raw) return null
+  return JSON.parse(raw, (_, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+    return Object.fromEntries(Object.entries(value).map(([key, v]) => [key[0].toLowerCase() + key.slice(1), v]))
+  })
+}

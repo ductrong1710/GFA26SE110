@@ -14,13 +14,13 @@ const build = (role = 'ADMINISTRATOR', values = {}, state = createOperationsStat
 test('report catalog, payloads and export actions respect role scope', () => {
   assert.deepEqual(getReportTypes('TECHNICIAN').map(({ id }) => id), [])
   assert.deepEqual(getReportTypes('AGRICULTURAL_ENGINEER').map(({ id }) => id), [])
-  assert.throws(() => build('UAV_DEVICE_OPERATOR'), /cannot view/)
-  assert.throws(() => build('AGRICULTURAL_ENGINEER', { type: 'mission' }), /cannot view/)
+  assert.throws(() => build('UAV_DEVICE_OPERATOR'), /(?:Vai trò hiện tại không được xem loại báo cáo này\.)/)
+  assert.throws(() => build('AGRICULTURAL_ENGINEER', { type: 'mission' }), /(?:Vai trò hiện tại không được xem loại báo cáo này\.)/)
   const owner = build('FARM_OWNER')
   assert.equal(owner.detail, null)
-  assert.ok(reportCsv(owner, 'FARM_OWNER').includes('Sensor statistics'))
-  assert.throws(() => reportCsv(owner, 'AGRICULTURAL_ENGINEER'), /cannot export/)
-  assert.throws(() => reportCsv(owner, 'ADMINISTRATOR'), /cannot export/)
+  assert.ok(reportCsv(owner, 'FARM_OWNER').includes("Thống kê cảm biến"))
+  assert.throws(() => reportCsv(owner, 'AGRICULTURAL_ENGINEER'), /(?:Vai trò hiện tại không được xuất báo cáo này\.)/)
+  assert.throws(() => reportCsv(owner, 'ADMINISTRATOR'), /(?:Vai trò hiện tại không được xuất báo cáo này\.)/)
 })
 
 test('sensor summaries keep units separate, zone filters consistent and previews immutable', () => {
@@ -30,7 +30,7 @@ test('sensor summaries keep units separate, zone filters consistent and previews
   assert.equal(report.tables[0].rows.find(({ name }) => name === 'pH').average, null)
   assert.equal(report.chart.comparison.zones.length, 1)
   assert.equal(report.chart.comparison.zones[0].id, 2)
-  assert.ok(report.detail.rows.every(({ zone }) => zone.includes('Zone B')))
+  assert.ok(report.detail.rows.every(({ zone }) => zone.includes('Khu B')))
   assert.equal(report.kpis[0][1], report.detail.rows.length)
   const previous = report.detail.rows[0].sensor
   state.sensorNodes.forEach((node) => { node.deviceCode = 'CHANGED' })
@@ -39,11 +39,11 @@ test('sensor summaries keep units separate, zone filters consistent and previews
 
 test('mission counts and weighted attempt success rate derive from linked outcomes', () => {
   const report = build('ADMINISTRATOR', { type: 'mission' })
-  assert.equal(report.kpis.find(([name]) => name === 'Mission Count')[1], 4)
-  assert.equal(report.kpis.find(([name]) => name === 'Completed')[1], 1)
-  assert.equal(report.kpis.find(([name]) => name === 'Partial')[1], 1)
-  assert.equal(report.kpis.find(([name]) => name === 'Failed')[1], 1)
-  assert.equal(report.kpis.find(([name]) => name === 'Collection Success Rate')[1], '86%')
+  assert.equal(report.kpis.find(([name]) => name === "Số nhiệm vụ")[1], 4)
+  assert.equal(report.kpis.find(([name]) => name === "Hoàn tất")[1], 1)
+  assert.equal(report.kpis.find(([name]) => name === "Một phần")[1], 1)
+  assert.equal(report.kpis.find(([name]) => name === "Không đạt")[1], 1)
+  assert.equal(report.kpis.find(([name]) => name === "Tỷ lệ thu thập thành công")[1], '86%')
   const zone = build('ADMINISTRATOR', { type: 'mission', zoneId: '2' })
   assert.equal(zone.kpis[0][1], 3)
   assert.ok(zone.detail.rows.every(({ targets }) => targets > 0))
@@ -51,11 +51,11 @@ test('mission counts and weighted attempt success rate derive from linked outcom
 
 test('device report filters last seen and zone relationships without fabricating history', () => {
   const report = build('ADMINISTRATOR', { type: 'device' })
-  assert.equal(report.kpis.find(([name]) => name === 'Devices')[1], 16)
-  assert.equal(report.kpis.find(([name]) => name === 'Offline')[1], 1)
+  assert.equal(report.kpis.find(([name]) => name === "Thiết bị")[1], 16)
+  assert.equal(report.kpis.find(([name]) => name === "Mất kết nối")[1], 1)
   const state = createOperationsState()
   state.uavs[1].status = 'MAINTENANCE'
-  assert.equal(build('ADMINISTRATOR', { type: 'device' }, state).kpis.find(([name]) => name === 'Maintenance')[1], 1)
+  assert.equal(build('ADMINISTRATOR', { type: 'device' }, state).kpis.find(([name]) => name === "Bảo trì")[1], 1)
   const empty = build('ADMINISTRATOR', { type: 'device', from: '2026-10-07T00:00', to: '2026-10-07T08:00' })
   assert.equal(empty.detail.rows.length, 0)
 })
@@ -63,17 +63,17 @@ test('device report filters last seen and zone relationships without fabricating
 test('alert reports use latest lifecycle and deny unassigned engineers', () => {
   const report = build('ADMINISTRATOR', { type: 'alert' })
   assert.deepEqual(report.kpis.map(([, value]) => value), [7, 4, 2, 1])
-  assert.throws(() => build('AGRICULTURAL_ENGINEER', { type: 'alert' }), /cannot view/)
+  assert.throws(() => build('AGRICULTURAL_ENGINEER', { type: 'alert' }), /(?:Vai trò hiện tại không được xem loại báo cáo này\.)/)
   const management = createManagementState()
   management.alerts[0].missionId = 1
   assert.equal(build('ADMINISTRATOR', { type: 'alert', zoneId: '1' }, createOperationsState(), management).detail.rows.some(({ id }) => id === 1), false)
 })
 
 test('invalid scopes and dates fail before preview generation', () => {
-  assert.throws(() => build('ADMINISTRATOR', { farmId: 2, zoneId: 1 }), /zone/)
-  assert.throws(() => build('ADMINISTRATOR', { from: filters.to, to: filters.from }), /Start time/)
-  assert.throws(() => build('ADMINISTRATOR', { farmId: 999 }), /farm/)
-  assert.throws(() => build('ADMINISTRATOR', { metricId: 999 }), /metric/)
+  assert.throws(() => build('ADMINISTRATOR', { farmId: 2, zoneId: 1 }), /khu vực/i)
+  assert.throws(() => build('ADMINISTRATOR', { from: filters.to, to: filters.from }), /(?:Thời gian bắt đầu)/)
+  assert.throws(() => build('ADMINISTRATOR', { farmId: 999 }), /nông trại/i)
+  assert.throws(() => build('ADMINISTRATOR', { metricId: 999 }), /chỉ số/i)
 })
 
 test('CSV contains all preview rows, quoted Unicode/newlines, and neutralized formulas', () => {
@@ -84,7 +84,7 @@ test('CSV contains all preview rows, quoted Unicode/newlines, and neutralized fo
   const report = build()
   const csv = reportCsv(report, 'ADMINISTRATOR')
   assert.ok(csv.startsWith('\uFEFF'))
-  assert.ok(csv.includes('Sensor reading details'))
+  assert.ok(csv.includes("Chi tiết số đo cảm biến"))
   assert.ok(csv.includes(csvCell(report.detail.rows.at(-1).measuredAt)))
   assert.ok(report.detail.rows.length > 20)
 })

@@ -1,3 +1,4 @@
+import { displayStatus } from '../../utils/vietnamese.js'
 import ApiState from '../../components/app/ApiState'
 import { useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
@@ -24,26 +25,26 @@ export default function MissionsPage() {
     && (!filters.farm || mission.farmId === Number(filters.farm)) && (!filters.uav || mission.uavId === Number(filters.uav))
     && (!filters.date || (mission.scheduledStartAt && new Date(Date.parse(mission.scheduledStartAt) + 7 * 3600000).toISOString().slice(0, 10) === filters.date))
     && `${mission.code} ${mission.name}`.toLowerCase().includes(filters.search.trim().toLowerCase()))
-  const select = (key, label, items) => <label>{label}<select aria-label={label} value={filters[key]} onChange={(event) => setFilters({ ...filters, [key]: event.target.value })}><option value="">All</option>{items.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-  return <div className="app-ui missions-page"><ApiState loading={loading} error={error} reload={reload} />{actionError && <p role="alert">{actionError}</p>}<PageHeader eyebrow="COLLECTION OPERATIONS" title="Missions" description="Plan sensor collection and monitor mission outcomes." actions={create && <button className="app-ui-button app-ui-button--primary" disabled={pending} onClick={() => edit()}>+ Create Mission</button>} />
-    <FilterBar label="Mission filters" actions={<button className="app-ui-button" onClick={() => setFilters(blank)}>Reset filters</button>}>
-      {select('status', 'Status', MISSION_STATUSES.map((status) => [status, status.replaceAll('_', ' ')]))}
-      {select('farm', 'Farm', farmWorkspace.farms.map(({ id, name }) => [id, name]))}
+  const select = (key, label, items) => <label>{label}<select aria-label={label} value={filters[key]} onChange={(event) => setFilters({ ...filters, [key]: event.target.value })}><option value="">Tất cả</option>{items.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+  return <div className="app-ui missions-page"><ApiState loading={loading} error={error} reload={reload} />{actionError && <p role="alert">{actionError}</p>}<PageHeader eyebrow="VẬN HÀNH THU THẬP" title="Nhiệm vụ thu thập" description="Lập kế hoạch thu thập cảm biến và theo dõi kết quả nhiệm vụ." actions={create && <button className="app-ui-button app-ui-button--primary" disabled={pending} onClick={() => edit()}>+ Tạo nhiệm vụ</button>} />
+    <FilterBar label="Bộ lọc nhiệm vụ" actions={<button className="app-ui-button" onClick={() => setFilters(blank)}>Đặt lại bộ lọc</button>}>
+      {select('status', "Trạng thái", MISSION_STATUSES.map((status) => [status, displayStatus(status)]))}
+      {select('farm', "Nông trại", farmWorkspace.farms.map(({ id, name }) => [id, name]))}
       {select('uav', 'UAV', operations.uavs.map(({ id, code }) => [id, code]))}
-      <label>Date (Vietnam)<input type="date" value={filters.date} onChange={(event) => setFilters({ ...filters, date: event.target.value })} /></label>
-      <label>Search<input type="search" placeholder="Mission code or name" value={filters.search} onChange={(event) => setFilters({ ...filters, search: event.target.value })} /></label>
+      <label>Ngày (Việt Nam)<input type="date" value={filters.date} onChange={(event) => setFilters({ ...filters, date: event.target.value })} /></label>
+      <label>Tìm kiếm<input type="search" placeholder="Mã hoặc tên nhiệm vụ" value={filters.search} onChange={(event) => setFilters({ ...filters, search: event.target.value })} /></label>
     </FilterBar>
-    <DataTable caption="Missions" rows={rows} onRowClick={(row) => navigate(`/app/missions/${row.id}`)} columns={[
-      { key: 'code', header: 'Mission Code', render: (value, row) => <Link to={`/app/missions/${row.id}`}>{value}</Link> },
-      { key: 'name', header: 'Mission Name' }, { key: 'farmId', header: 'Farm', render: (id) => farmWorkspace.farms.find((farm) => farm.id === id)?.name ?? 'Not selected' },
-      { key: 'uavId', header: 'UAV', render: (id) => operations.uavs.find((uav) => uav.id === id)?.code ?? 'Unassigned' },
-      { key: 'gatewayId', header: 'Gateway', render: (id) => operations.gateways.find((gateway) => gateway.id === id)?.code ?? 'Unassigned' },
-      { key: 'targets', header: 'Targets', render: (_, row) => { const p = missionPlanProgress(row, operations); return row.progress ? `${p.collectedTargets}/${p.totalTargets}` : 'View mission details' } },
-      { key: 'progress', header: 'Progress', render: (_, row) => row.progress ? <ProgressBar value={missionPlanProgress(row, operations).percent} label="Collection" /> : 'Unavailable in summary' },
-      { key: 'status', header: 'Status', render: (status) => <StatusBadge status={status} /> },
-      { key: 'scheduledStartAt', header: 'Scheduled Time', render: displayTime },
-      { key: 'actions', header: 'Actions', render: (_, row) => create && row.status === 'PENDING' ? <button className="app-ui-button" onClick={() => edit(row)}>Resume Draft</button> : <Link to={`/app/missions/${row.id}`}>View Details</Link> },
-    ]} clientPageSize={10} footer={`${rows.length} missions · Times in Vietnam (UTC+7) · Authorized backend missions`} />
+    <DataTable caption="Nhiệm vụ thu thập" rows={rows} onRowClick={(row) => navigate(`/app/missions/${row.id}`)} columns={[
+      { key: 'code', header: "Mã nhiệm vụ", render: (value, row) => <Link to={`/app/missions/${row.id}`}>{value}</Link> },
+      { key: 'name', header: "Tên nhiệm vụ" }, { key: 'farmId', header: "Nông trại", render: (id) => farmWorkspace.farms.find((farm) => farm.id === id)?.name ?? "Chưa chọn" },
+      { key: 'uavId', header: 'UAV', render: (id) => operations.uavs.find((uav) => uav.id === id)?.code ?? "Chưa phân công" },
+      { key: 'gatewayId', header: "Bộ thu dữ liệu", render: (id) => operations.gateways.find((gateway) => gateway.id === id)?.code ?? "Chưa phân công" },
+      { key: 'targets', header: "Cảm biến mục tiêu", render: (_, row) => { const p = missionPlanProgress(row, operations); return row.progress ? `${p.collectedTargets}/${p.totalTargets}` : "Xem chi tiết nhiệm vụ" } },
+      { key: 'progress', header: "Tiến độ", render: (_, row) => row.progress ? <ProgressBar value={missionPlanProgress(row, operations).percent} label="Thu thập" /> : "Chưa có trong tổng hợp" },
+      { key: 'status', header: "Trạng thái", render: (status) => <StatusBadge status={status} /> },
+      { key: 'scheduledStartAt', header: "Thời gian dự kiến", render: displayTime },
+      { key: 'actions', header: "Thao tác", render: (_, row) => create && row.status === 'PENDING' ? <button className="app-ui-button" onClick={() => edit(row)}>Tiếp tục bản nháp</button> : <Link to={`/app/missions/${row.id}`}>Xem chi tiết</Link> },
+    ]} clientPageSize={10} footer={`${rows.length} nhiệm vụ · Giờ Việt Nam (UTC+7) · Trong phạm vi được cấp quyền`} />
   </div>
 }
 

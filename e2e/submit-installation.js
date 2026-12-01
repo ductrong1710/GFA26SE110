@@ -90,11 +90,11 @@ export async function submitInstallation(browser, request, adminPage, consultati
       const receipt = await page.getByText(/Đã gửi hồ sơ #\d+ để quản trị viên duyệt/).innerText()
       await adminPage.goto('/app/installation-requests')
       await adminPage.getByRole('button', { name: 'Review dossier ' + receipt.match(/#\d+/)[0], exact: true }).click()
-      await expect(adminPage.getByAltText('Evidence image 1')).toBeVisible()
+      await expect(adminPage.getByAltText("Ảnh bằng chứng 1")).toBeVisible()
       if (revision === 1) {
-        await adminPage.getByLabel('Dossier review note').fill('Clarify the proposed installation location')
-        await adminPage.getByRole('button', { name: 'Return dossier', exact: true }).click()
-        await expect(adminPage.getByText('Dossier returned for correction.', { exact: true })).toBeVisible()
+        await adminPage.getByLabel("Ghi chú duyệt hồ sơ").fill('Clarify the proposed installation location')
+        await adminPage.getByRole('button', { name: "Trả hồ sơ", exact: true }).click()
+        await expect(adminPage.getByText("Đã trả hồ sơ để chỉnh sửa.", { exact: true })).toBeVisible()
         await page.reload()
         await page.getByRole('button', { name: 'Xem phiên bản phương án 1', exact: true }).click()
         await expect(page.getByText('Ý kiến của quản trị viên: Clarify the proposed installation location', { exact: true })).toBeVisible()
@@ -102,9 +102,9 @@ export async function submitInstallation(browser, request, adminPage, consultati
       }
     }
     await expect(adminPage.getByText(/Marked platform two metres east of the irrigation pump/)).toBeVisible()
-    await adminPage.getByLabel('Dossier review note').fill('Reviewed survey, proposal and external deposit receipt')
-    await adminPage.getByRole('button', { name: 'Approve dossier' }).click()
-    const approved = await adminPage.getByText(/Installation request #\d+ approved for scheduling/).innerText()
+    await adminPage.getByLabel("Ghi chú duyệt hồ sơ").fill('Reviewed survey, proposal and external deposit receipt')
+    await adminPage.getByRole('button', { name: "Duyệt hồ sơ" }).click()
+    const approved = await adminPage.getByText(/Yêu cầu lắp đặt #\d+ approved for scheduling/).innerText()
     await installAndActivate(browser, adminPage, seed, Number(approved.match(/#(\d+)/)[1]), owner, password, farm)
   } finally { await context.close() }
 }

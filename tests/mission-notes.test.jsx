@@ -18,7 +18,7 @@ test('mission creation feedback is sent only for a new persisted mission', async
   const wrapper = ({ children }) => <MemoryRouter><ApiOperationsProvider>{children}</ApiOperationsProvider></MemoryRouter>
   const { result } = renderHook(() => useOperations(), { wrapper })
   await act(async () => result.current.savePlannedMission({}, true))
-  expect(api.request).toHaveBeenCalledWith('/api/missions', expect.objectContaining({ method: 'POST', toastMessage: 'UAV mission created successfully.' }))
+  expect(api.request).toHaveBeenCalledWith('/api/missions', expect.objectContaining({ method: 'POST', toastMessage: "Đã tạo nhiệm vụ thu thập thành công." }))
   expect(result.current.missionWizard.plan.missionId).toBe(7)
   await act(async () => result.current.savePlannedMission({}, true))
   expect(api.request).toHaveBeenCalledTimes(1)
@@ -27,11 +27,11 @@ test('mission creation feedback is sent only for a new persisted mission', async
 })
 
 test('failed mission creation leaves the draft available for correction', async () => {
-  api.request.mockRejectedValueOnce(new Error('Select equipment in an active rental.'))
+  api.request.mockRejectedValueOnce(new Error("Chọn equipment in an active rental."))
   const wrapper = ({ children }) => <MemoryRouter><ApiOperationsProvider>{children}</ApiOperationsProvider></MemoryRouter>
   const { result } = renderHook(() => useOperations(), { wrapper })
   await act(async () => {
-    await expect(result.current.savePlannedMission({}, true)).rejects.toThrow('Select equipment in an active rental.')
+    await expect(result.current.savePlannedMission({}, true)).rejects.toThrow("Chọn equipment in an active rental.")
   })
   expect(result.current.missionWizard.plan.missionId).toBeNull()
   expect(api.post).not.toHaveBeenCalled()
@@ -58,7 +58,7 @@ test('monitoring exposes persisted operational notes with author and timestamp',
   const state = { missions: [{ id: 7, farmId: 2 }], missionTargets: [], missionWaypoints: [], sensorNodes: [], uavs: [], gateways: [], collectionAttempts: [],
     missionLogs: [{ id: 11, missionId: 7, logType: 'OPERATIONAL_NOTE', message: 'Inspect sensor', imageCount: 1, userId: 4, createdAt: '2026-10-29T10:00:00Z' }] }
   const data = getMissionMonitoring(7, state, { farms: [{ id: 2 }] })
-  expect(data.notes).toEqual([{ id: 11, note: 'Inspect sensor', imageCount: 1, actorName: 'User #4', at: '2026-10-29T10:00:00Z' }])
+  expect(data.notes).toEqual([{ id: 11, note: 'Inspect sensor', imageCount: 1, actorName: "Người dùng #4", at: '2026-10-29T10:00:00Z' }])
 })
 test('manual completion submits explicit operator confirmation', async () => {
   const wrapper = ({ children }) => <MemoryRouter><ApiOperationsProvider>{children}</ApiOperationsProvider></MemoryRouter>

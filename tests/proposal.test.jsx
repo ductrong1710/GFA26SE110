@@ -19,6 +19,8 @@ it('creates a proposal against the selected survey and its zone', async () => {
   })
   render(<ProposalPanel consultationId={42} editable />)
   fireEvent.click(await screen.findByRole('button', { name: 'Lập phương án' }))
+  expect(screen.getByLabelText('Thời hạn thuê (tháng)').min).toBe('1')
+  expect(screen.getByLabelText('Thời hạn thuê (tháng)').max).toBe('12')
   await screen.findByRole('option', { name: 'Phiên bản 1: Rice farm' })
   fireEvent.change(screen.getByLabelText('Phiên bản khảo sát'), { target: { value: '3' } })
   await screen.findByRole('option', { name: 'North' })

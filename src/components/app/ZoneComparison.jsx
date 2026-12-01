@@ -24,20 +24,20 @@ export default function ZoneComparison({ operations, workspace, filters }) {
     }
     return summaries
   }, Boolean(type) && zoneIds.length > 0 && !validateAnalyticsRange(filters))
-  if (!data) return <ChartCard title="Zone Comparison"><p role="alert">Only measurements of the same type and unit can be compared.</p></ChartCard>
+  if (!data) return <ChartCard title="So sánh khu vực"><p role="alert">Chỉ so sánh số đo cùng loại và đơn vị.</p></ChartCard>
   const summaries = query.data ? query.data.map(r => ({ id: r.zoneId, name: r.zoneName, count: r.readingCount, min: r.minimum, max: r.maximum, average: r.average })) : data.summaries
-  return <ChartCard title="Zone Comparison" description={`${type?.name} · All zones in the selected farm, using the same date range. Zone and sensor filters apply to the other sections.`} caption="Missing sensor coverage is unavailable, not zero. Historical summaries include readings collected before a sensor went offline.">
+  return <ChartCard title="So sánh khu vực" description={`${type?.name} · Tất cả khu vực trong nông trại dùng chung khoảng thời gian. Bộ lọc khu vực và cảm biến áp dụng cho các phần khác.`} caption="Nơi thiếu dữ liệu cảm biến được ghi là chưa có dữ liệu, không phải bằng không. Tổng hợp lịch sử bao gồm số đo trước khi cảm biến mất kết nối.">
     <ApiState {...query} />
-    <EnvironmentalChart series={data.series} zones={data.zones} type={type} label="Zone comparison chart" />
-    <DataTable caption="Zone comparison summary" rows={summaries} columns={[
-      { key: 'name', header: 'Zone' }, ...['min', 'max', 'average'].map((key) => ({ key, header: `${key === 'average' ? 'Average' : key === 'min' ? 'Min' : 'Max'} (${type?.unit})`, render: (value) => formatMetric(value, type) })), { key: 'count', header: 'Readings' },
+    <EnvironmentalChart series={data.series} zones={data.zones} type={type} label="Biểu đồ so sánh khu vực" />
+    <DataTable caption="Tổng hợp so sánh khu vực" rows={summaries} columns={[
+      { key: 'name', header: "Khu vực" }, ...['min', 'max', 'average'].map((key) => ({ key, header: `${key === 'average' ? "Trung bình" : key === 'min' ? "Nhỏ nhất" : "Lớn nhất"} (${type?.unit})`, render: (value) => formatMetric(value, type) })), { key: 'count', header: "Số đo" },
     ]} />
-    <h3>Sensor comparison</h3>
-    <p>Individual sensors in the selected zone or farm, using the same sensor type and time range.</p>
-    <DataTable caption="Sensor comparison summary" rows={compareSensorAnalytics(operations, workspace, filters)} columns={[
-      { key: 'name', header: 'Sensor' }, { key: 'code', header: 'Device code' },
+    <h3>So sánh cảm biến</h3>
+    <p>Các cảm biến trong khu vực hoặc nông trại đã chọn, cùng loại và khoảng thời gian.</p>
+    <DataTable caption="Tổng hợp so sánh cảm biến" rows={compareSensorAnalytics(operations, workspace, filters)} columns={[
+      { key: 'name', header: "Cảm biến" }, { key: 'code', header: "Mã thiết bị" },
       ...['min', 'max', 'average'].map(key => ({ key, header: `${key} (${type?.unit ?? ''})`, render: value => formatMetric(value, type) })),
-      { key: 'count', header: 'Readings' },
+      { key: 'count', header: "Số đo" },
     ]} />
   </ChartCard>
 }

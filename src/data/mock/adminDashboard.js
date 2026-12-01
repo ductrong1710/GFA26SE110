@@ -23,7 +23,7 @@ export function getAdminDashboard(workspace, management, operations = { sensorNo
       const nodes = operations.sensorNodes.filter(({ zoneId }) => zones.some(({ id }) => id === zoneId))
       return { ...farm, zoneCount: zones.length, sensorCount: nodes.length, onlineCount: nodes.filter(({ status, isActive }) => status === 'ONLINE' && isActive).length }
     }),
-    deviceGroups: [['Sensor nodes', operations.sensorNodes.filter(({ isActive }) => isActive)], ['UAVs', operations.uavs], ['Gateways', operations.gateways]].map(([name, records]) => ({
+    deviceGroups: [["Thiết bị cảm biến", operations.sensorNodes.filter(({ isActive }) => isActive)], ['UAVs', operations.uavs], ["Bộ thu dữ liệu", operations.gateways]].map(([name, records]) => ({
       name, total: records.length, offline: records.filter(({ status }) => status === 'OFFLINE').length,
       lowBattery: records.filter(({ batteryPercent }) => batteryPercent <= (management?.settings.lowBatteryPercent ?? 20)).length,
     })),
@@ -31,8 +31,8 @@ export function getAdminDashboard(workspace, management, operations = { sensorNo
     activity: [
       ...(management?.activity ?? []).map((event) => ({ ...event, id: `management-${event.id}` })),
       ...workspace.activity.map((event) => ({ ...event, id: `local-${event.id}` })),
-      ...alerts.filter(({ acknowledgedByUserId }) => acknowledgedByUserId).map((alert) => ({ id: `alert-${alert.id}`, userId: alert.acknowledgedByUserId, at: alert.acknowledgedAt, title: 'Acknowledged alert', description: alert.title })),
+      ...alerts.filter(({ acknowledgedByUserId }) => acknowledgedByUserId).map((alert) => ({ id: `alert-${alert.id}`, userId: alert.acknowledgedByUserId, at: alert.acknowledgedAt, title: "Đã tiếp nhận cảnh báo", description: alert.title })),
     ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-      .map((event) => ({ ...event, userName: directory.find(({ id }) => id === event.userId)?.fullName ?? 'Demo administrator' })).slice(0, 6),
+      .map((event) => ({ ...event, userName: directory.find(({ id }) => id === event.userId)?.fullName ?? "Quản trị viên mẫu" })).slice(0, 6),
   }
 }

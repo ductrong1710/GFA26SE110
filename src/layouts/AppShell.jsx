@@ -30,7 +30,7 @@ export default function AppShell() {
     setDrawerOpen(false)
   }
   const closeDrawer = useCallback(() => setDrawerOpen(false), [])
-  const currentFarm = farms.find((farm) => farm.id === farmId) ?? farms[0] ?? { id: '', name: 'No farms' }
+  const currentFarm = farms.find((farm) => farm.id === farmId) ?? farms[0] ?? { id: '', name: "Chưa có nông trại" }
   const changeFarmRecord = real.changeFarmRecord
   const showDrawer = mobile && drawerOpen
 
@@ -71,9 +71,9 @@ export default function AppShell() {
 
   return <div className="app-shell">
     <AppSidebar sidebarRef={sidebarRef} mobile={mobile} open={showDrawer} onClose={closeDrawer} />
-    {showDrawer && <button type="button" className="app-sidebar-backdrop" tabIndex={-1} aria-label="Close navigation overlay" onClick={closeDrawer} />}
+    {showDrawer && <button type="button" className="app-sidebar-backdrop" tabIndex={-1} aria-label="Đóng bảng điều hướng" onClick={closeDrawer} />}
     <div className="app-workspace" inert={showDrawer}>
-      <a className="app-skip-link" href="#app-main">Skip to content</a>
+      <a className="app-skip-link" href="#app-main">Chuyển đến nội dung chính</a>
       <AppTopbar menuButtonRef={menuButtonRef} drawerOpen={showDrawer} onOpenMenu={() => setDrawerOpen(true)}
       />
       <main ref={mainRef} id="app-main" className="app-main" tabIndex={-1}>

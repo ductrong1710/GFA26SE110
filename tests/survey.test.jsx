@@ -11,7 +11,7 @@ it('opens linked surveys from a farm without exposing survey editing', async () 
     ? { items: [{ id: 42, serviceNeed: 'Sensors' }], pagination: { totalItems: 1 } }
     : { items: [{ id: 3, revision: 1, farmName: 'Rice farm' }], pagination: { totalItems: 1 } })
   render(<FarmSurveys farmId={8} />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Consultation #42: Sensors' }))
+  fireEvent.click(await screen.findByRole('button', { name: "Tư vấn #42: Sensors" }))
   await screen.findByRole('button', { name: 'Xem phiên bản 1' })
   expect(screen.queryByRole('button', { name: 'Chỉnh sửa bản khảo sát mới nhất' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Ghi nhận khảo sát' })).toBeNull()

@@ -13,7 +13,7 @@ test('every agreed status has the correct semantic color', () => {
   for (const [tone, statuses] of Object.entries(groups)) {
     for (const status of statuses.split(' ')) assert.equal(getStatusMeta(status).tone, tone, status)
   }
-  assert.deepEqual(getStatusMeta(' in-progress '), { status: 'IN_PROGRESS', label: 'In progress', tone: 'info' })
+  assert.deepEqual(getStatusMeta(' in-progress '), { status: 'IN_PROGRESS', label: "Đang thực hiện", tone: 'info' })
 })
 
 test('unknown statuses never imply success or throw', () => {

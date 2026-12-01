@@ -28,32 +28,32 @@ export default function SensorDetailPage() {
   const node = validId ? getOperationalSensorDetails(Number(id), { ...operations, latestReadings: latest.data ?? [] }, farmWorkspace) : null
   const manage = can(PERMISSIONS.SENSORS_MANAGE)
   if (loading || error) return <ApiState loading={loading} error={error} reload={reload} />
-  if (!node) return <EmptyState title="Sensor not found" description="This sensor is not available in your account." actions={<Link className="app-ui-button" to="/app/sensors">Back to sensors</Link>} />
+  if (!node) return <EmptyState title="Không tìm thấy cảm biến" description="Tài khoản của bạn không được truy cập cảm biến này." actions={<Link className="app-ui-button" to="/app/sensors">Về danh sách cảm biến</Link>} />
   return <div className="app-ui operations-page">
     <ApiState {...latest} />
-    <PageHeader eyebrow={node.deviceCode} title={node.name} description={`${node.farm?.name} · ${node.zone?.name}`} breadcrumbs={<Link to="/app/sensors">Sensor Nodes</Link>} actions={manage && <><button className="app-ui-button" onClick={() => setMode('edit')}>Edit Sensor</button><button className="app-ui-button" onClick={() => setMode('assign')}>Assign to Zone</button><button className="app-ui-button" onClick={() => setMode('toggle')}>{node.isActive ? 'Disable' : 'Enable'}</button></>} />
+    <PageHeader eyebrow={node.deviceCode} title={node.name} description={`${node.farm?.name} · ${node.zone?.name}`} breadcrumbs={<Link to="/app/sensors">Thiết bị cảm biến</Link>} actions={manage && <><button className="app-ui-button" onClick={() => setMode('edit')}>Chỉnh sửa cảm biến</button><button className="app-ui-button" onClick={() => setMode('assign')}>Gán vào khu vực</button><button className="app-ui-button" onClick={() => setMode('toggle')}>{node.isActive ? "Tắt" : "Bật"}</button></>} />
     {notice && <p className="management-success" role="status">{notice}</p>}
-    <SectionCard title="Sensor identity" actions={<StatusBadge status={node.displayStatus} label={!node.isActive ? 'Disabled' : undefined} />}>
+    <SectionCard title="Thông tin định danh cảm biến" actions={<StatusBadge status={node.displayStatus} label={!node.isActive ? "Đã tắt" : undefined} />}>
       {node.displayStatus === 'OFFLINE' && <p>{node.lastSeenAt
-        ? `Device is offline. Last data received at ${displayTime(node.lastSeenAt)}.`
-        : 'Device is offline. No contact time has been recorded.'}</p>}
-      <dl className="operations-details">{[['Device Code', node.deviceCode], ['Zone', node.zone?.name], ['Protocol', node.protocol ?? 'Not supplied'], ['MAC Address', node.macAddress || 'Not recorded'], ['Serial Number', node.serialNumber || 'Not recorded'], ['Model', node.model || 'Not recorded'], ['Last Seen', displayTime(node.lastSeenAt)], ['Last Collected', displayTime(node.lastCollectedAt)]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}<div><dt>Battery</dt><dd><BatteryIndicator value={node.batteryPercent} /></dd></div></dl>
+        ? `Thiết bị mất kết nối. Nhận dữ liệu gần nhất lúc ${displayTime(node.lastSeenAt)}.`
+        : "Thiết bị mất kết nối. Chưa ghi nhận thời gian liên lạc."}</p>}
+      <dl className="operations-details">{[["Mã thiết bị", node.deviceCode], ["Khu vực", node.zone?.name], ["Giao thức", node.protocol ?? "Chưa cung cấp"], ["Địa chỉ MAC", node.macAddress || "Chưa ghi nhận"], ["Số sê-ri", node.serialNumber || "Chưa ghi nhận"], ["Mẫu thiết bị", node.model || "Chưa ghi nhận"], ["Liên lạc gần nhất", displayTime(node.lastSeenAt)], ["Thu thập gần nhất", displayTime(node.lastCollectedAt)]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}<div><dt>Pin</dt><dd><BatteryIndicator value={node.batteryPercent} /></dd></div></dl>
     </SectionCard>
-    <SectionCard title="Sensor channels & latest readings" description="Most recent collected value per channel, from synchronized backend measurements.">
-      <DataTable caption="Sensor channels and latest readings" rows={node.channels} columns={[
-        { key: 'channelCode', header: 'Channel' }, { key: 'type', header: 'Unit', render: (type) => type.unit },
-        { key: 'latestReading', header: 'Latest Reading', render: (reading) => reading?.value ?? 'No readings' },
-        { key: 'collected', header: 'Collected At', render: (_, row) => displayTime(row.latestReading?.collectedAt) },
-        { key: 'receipt', header: 'Data Location', render: (_, row) => row.latestReading ? <StatusBadge status={row.latestReading.receivedAt ? 'SUCCESS' : 'PENDING'} label={row.latestReading.receivedAt ? 'Synchronized' : 'Buffered locally'} /> : 'No readings' },
-      ]} emptyState={<EmptyState title="No channels registered" description="Channel configuration and readings will appear after device provisioning." />} />
+    <SectionCard title="Kênh cảm biến và số đo mới nhất" description="Giá trị thu thập gần nhất mỗi kênh từ số đo đã đồng bộ.">
+      <DataTable caption="Kênh cảm biến và số đo mới nhất" rows={node.channels} columns={[
+        { key: 'channelCode', header: "Kênh đo" }, { key: 'type', header: "Đơn vị", render: (type) => type.unit },
+        { key: 'latestReading', header: "Số đo mới nhất", render: (reading) => reading?.value ?? "Chưa có số đo" },
+        { key: 'collected', header: "Thời điểm thu thập", render: (_, row) => displayTime(row.latestReading?.collectedAt) },
+        { key: 'receipt', header: "Nơi lưu dữ liệu", render: (_, row) => row.latestReading ? <StatusBadge status={row.latestReading.receivedAt ? 'SUCCESS' : 'PENDING'} label={row.latestReading.receivedAt ? "Đã đồng bộ" : "Đang lưu tại thiết bị"} /> : "Chưa có số đo" },
+      ]} emptyState={<EmptyState title="Chưa đăng ký kênh đo" description="Cấu hình kênh và số đo sẽ hiển thị sau khi thiết lập thiết bị." />} />
     </SectionCard>
     <ChannelHistory channels={node.channels} />
     <UnresolvedReadings key={node.id} nodeId={node.id} />
     <SensorConfiguration node={node} types={operations.sensorTypes} reload={reload} />
-    <SectionCard title="Collection history" description="Collection attempts are recorded per mission.">
-      <p>Open a mission to inspect sensor attempts, retries, and errors. <Link to="/app/missions">View missions</Link></p>
+    <SectionCard title="Lịch sử thu thập" description="Các lần thu thập được ghi theo nhiệm vụ.">
+      <p>Mở nhiệm vụ để xem lần thu thập, thử lại và lỗi của cảm biến. <Link to="/app/missions">Xem nhiệm vụ</Link></p>
     </SectionCard>
-    {manage && mode && <EquipmentDialog key={`${node.id}-${mode}`} kind="sensor" record={node} mode={mode} workspace={farmWorkspace} operations={operations} currentFarm={currentFarm} onClose={() => setMode(null)} onSave={async (values) => { await changeOperations({ kind: 'sensor', id: node.id, action: mode === 'toggle' ? 'toggle' : 'save', values }, farmWorkspace); setNotice('Sensor updated successfully.'); setMode(null) }} />}
+    {manage && mode && <EquipmentDialog key={`${node.id}-${mode}`} kind="sensor" record={node} mode={mode} workspace={farmWorkspace} operations={operations} currentFarm={currentFarm} onClose={() => setMode(null)} onSave={async (values) => { await changeOperations({ kind: 'sensor', id: node.id, action: mode === 'toggle' ? 'toggle' : 'save', values }, farmWorkspace); setNotice("Đã cập nhật cảm biến."); setMode(null) }} />}
   </div>
 }
 

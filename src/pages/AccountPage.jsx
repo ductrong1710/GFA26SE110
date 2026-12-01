@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import PasswordField from '../components/PasswordField'
+import BrandMark from '../components/BrandMark'
 import { useAuth } from '../context/AuthContext'
 
 export default function AccountPage() {
@@ -30,7 +31,7 @@ export default function AccountPage() {
     <div className="account-card">
       <section className="account-form-panel">
         <div className="account-brand-group">
-          <Link className="account-brand" to="/" aria-label="Smart Farm trang chủ"><span className="wordmark-mark"><i /><i /><i /></span>Smart Farm</Link>
+          <Link className="account-brand" to="/" aria-label="Smart Farm trang chủ"><BrandMark />Smart Farm</Link>
           <Link className="account-home-link" to="/">Trở về trang chủ</Link>
         </div>
         <section className="account-form-content account-login-form">
@@ -49,7 +50,7 @@ export default function AccountPage() {
       <aside className="account-visual" aria-label="UAV thu thập dữ liệu cảm biến trên nông trại">
         <img src="/images/auth/smart-farm-field-uav.png" alt="UAV bay trên cánh đồng nông trại thông minh" />
         <div className="account-visual-content">
-          <span className="eyebrow">SMART FARM · FIELD NETWORK</span>
+          <span className="eyebrow">SMART FARM · KẾT NỐI NÔNG TRẠI</span>
           <h2>Xin chào, nhà vườn!</h2>
           <p>Cùng kết nối cảm biến và chăm sóc cánh đồng thông minh hơn.</p>
         </div>

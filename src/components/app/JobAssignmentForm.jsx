@@ -15,20 +15,20 @@ export default function JobAssignmentForm({ requestId, job, onSaved }) {
     setPending(true); setError('')
     try {
       const row = await api.request(job ? `/api/installation-jobs/${job.id}/assignment` : `/api/installation-requests/${requestId}/jobs`, {
-        method: 'POST', toastMessage: 'Technician assigned successfully.', body: { expectedRevision: job?.revision ?? 0, technicianId: Number(values.technicianId), scheduledAt: parseVietnamDateTime(values.scheduledAt).toISOString(), note: values.note },
+        method: 'POST', toastMessage: "Đã phân công kỹ thuật viên.", body: { expectedRevision: job?.revision ?? 0, technicianId: Number(values.technicianId), scheduledAt: parseVietnamDateTime(values.scheduledAt).toISOString(), note: values.note },
       })
       onSaved(row)
     } catch (err) { setError(err.message) } finally { setPending(false) }
   }
   const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
-  return <form className="management-form" onSubmit={save} aria-label="Installation assignment">
+  return <form className="management-form" onSubmit={save} aria-label="Phân công lắp đặt">
     <ApiState loading={technicians.loading} error={technicians.error} />
-    <fieldset disabled={pending} className="management-form"><legend>{job ? 'Reassign or reschedule' : 'Schedule installation'}</legend>
-      <label>Technician<select required {...field('technicianId')}><option value="">Choose active technician</option>
+    <fieldset disabled={pending} className="management-form"><legend>{job ? "Đổi người hoặc đổi lịch" : "Xếp lịch lắp đặt"}</legend>
+      <label>Kỹ thuật viên<select required {...field('technicianId')}><option value="">Chọn kỹ thuật viên đang hoạt động</option>
         {(technicians.data ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}</select></label>
-      <label>Appointment<input type="datetime-local" required {...field('scheduledAt')} /></label>
-      <label>Assignment note<textarea required maxLength={2000} {...field('note')} /></label>
-      <button type="submit" className="app-ui-button" disabled={technicians.loading || !!technicians.error}>{job ? 'Save assignment' : 'Create installation job'}</button>
+      <label>Lịch hẹn<input type="datetime-local" required {...field('scheduledAt')} /></label>
+      <label>Ghi chú phân công<textarea required maxLength={2000} {...field('note')} /></label>
+      <button type="submit" className="app-ui-button" disabled={technicians.loading || !!technicians.error}>{job ? "Lưu phân công" : "Tạo công việc lắp đặt"}</button>
     </fieldset>{error && <p role="alert">{error}</p>}
   </form>
 }

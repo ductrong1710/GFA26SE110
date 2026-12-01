@@ -35,60 +35,60 @@ export function deviceAssignmentLocked(kind, id, records = missions) {
 
 export function changeOperationsState(state, change, workspace, actor) {
   const isSensor = change.kind === 'sensor'
-  if (!['sensor', 'uav', 'gateway'].includes(change.kind) || !hasPermission(actor.activeRole, isSensor ? PERMISSIONS.SENSORS_MANAGE : PERMISSIONS.DEVICES_MANAGE)) throw new Error('Your role cannot manage this equipment.')
+  if (!['sensor', 'uav', 'gateway'].includes(change.kind) || !hasPermission(actor.activeRole, isSensor ? PERMISSIONS.SENSORS_MANAGE : PERMISSIONS.DEVICES_MANAGE)) throw new Error("Vai trò của bạn không được quản lý thiết bị này.")
   const key = isSensor ? 'sensorNodes' : change.kind === 'uav' ? 'uavs' : 'gateways'
   const existing = state[key].find(({ id }) => id === change.id)
-  if (change.id !== undefined && !existing) throw new Error('Equipment record not found.')
+  if (change.id !== undefined && !existing) throw new Error("Không tìm thấy hồ sơ thiết bị.")
   const values = { ...existing, ...change.values }
   if (change.action === 'assign') {
-    if (change.kind !== 'gateway' || !existing) throw new Error('Choose an existing gateway.')
+    if (change.kind !== 'gateway' || !existing) throw new Error("Chọn bộ thu đã có.")
     const uavId = values.uavId === '' || values.uavId === null ? null : Number(values.uavId)
-    if (deviceAssignmentLocked('gateway', existing.id, state.missions) || (existing.uavId && deviceAssignmentLocked('uav', existing.uavId, state.missions)) || (uavId && deviceAssignmentLocked('uav', uavId, state.missions))) throw new Error('Assignments are locked while a linked mission is in progress.')
+    if (deviceAssignmentLocked('gateway', existing.id, state.missions) || (existing.uavId && deviceAssignmentLocked('uav', existing.uavId, state.missions)) || (uavId && deviceAssignmentLocked('uav', uavId, state.missions))) throw new Error("Không thể đổi phân công khi nhiệm vụ liên quan đang chạy.")
     const uav = state.uavs.find(({ id }) => id === uavId)
-    if (uavId !== null && (!uav || uav.farmId !== existing.farmId)) throw new Error('Select a UAV in the same farm.')
-    if (uavId !== null && state.gateways.some((gateway) => gateway.id !== existing.id && gateway.uavId === uavId)) throw new Error('This UAV already has a gateway. Unassign it first.')
+    if (uavId !== null && (!uav || uav.farmId !== existing.farmId)) throw new Error("Chọn thiết bị bay trong cùng nông trại.")
+    if (uavId !== null && state.gateways.some((gateway) => gateway.id !== existing.id && gateway.uavId === uavId)) throw new Error("Thiết bị bay đã có bộ thu. Hãy gỡ bộ thu cũ trước.")
     return { ...state, gateways: state.gateways.map((gateway) => gateway.id === existing.id ? { ...gateway, uavId } : gateway) }
   }
   const name = String(values.name ?? '').trim()
   const codeKey = isSensor ? 'deviceCode' : 'code'
   const code = String(values[codeKey] ?? '').trim().toUpperCase()
-  if (!name || name.length > 120) throw new Error('Enter a name between 1 and 120 characters.')
-  if (!/^[A-Z0-9][A-Z0-9_-]{2,39}$/.test(code)) throw new Error('Use a 3–40 character code with letters, numbers, underscores or hyphens.')
-  if (state[key].some((item) => item.id !== change.id && item[codeKey].toUpperCase() === code)) throw new Error('This device code is already registered.')
-  if (existing && code !== existing[codeKey]) throw new Error('Device codes cannot be changed after registration.')
+  if (!name || name.length > 120) throw new Error("Nhập tên từ 1 đến 120 ký tự.")
+  if (!/^[A-Z0-9][A-Z0-9_-]{2,39}$/.test(code)) throw new Error("Mã gồm 3–40 ký tự: chữ, số, dấu gạch dưới hoặc gạch nối.")
+  if (state[key].some((item) => item.id !== change.id && item[codeKey].toUpperCase() === code)) throw new Error("Mã thiết bị đã được đăng ký.")
+  if (existing && code !== existing[codeKey]) throw new Error("Không thể đổi mã thiết bị sau đăng ký.")
   const counter = isSensor ? 'nextSensorId' : change.kind === 'uav' ? 'nextUavId' : 'nextGatewayId'
   let record = { ...existing, id: existing?.id ?? state[counter], [codeKey]: code, name }
   if (isSensor) {
     const zone = workspace.zones.find(({ id }) => id === Number(values.zoneId))
-    if (!zone) throw new Error('Select an existing zone.')
+    if (!zone) throw new Error("Chọn khu vực đã có.")
     const originalZone = workspace.zones.find(({ id }) => id === existing?.zoneId)
-    if (originalZone && zone.farmId !== originalZone.farmId) throw new Error('Assign existing sensors within their current farm to preserve collection history.')
-    if (!SENSOR_PROTOCOLS.includes(values.protocol)) throw new Error('Select a supported protocol.')
+    if (originalZone && zone.farmId !== originalZone.farmId) throw new Error("Chỉ chuyển cảm biến trong cùng nông trại để giữ lịch sử thu thập.")
+    if (!SENSOR_PROTOCOLS.includes(values.protocol)) throw new Error("Chọn giao thức được hỗ trợ.")
     const serialNumber = String(values.serialNumber ?? '').trim()
     const macAddress = String(values.macAddress ?? '').trim().toUpperCase()
-    if (!serialNumber && !macAddress) throw new Error('Enter a serial number or MAC address.')
-    if (serialNumber.length > 80 || (macAddress && !/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(macAddress))) throw new Error('Enter a valid serial number or six-pair MAC address.')
-    if (state.sensorNodes.some((node) => node.id !== existing?.id && ((serialNumber && node.serialNumber.toLowerCase() === serialNumber.toLowerCase()) || (macAddress && node.macAddress === macAddress)))) throw new Error('This MAC address or serial number is already registered.')
-    if (typeof values.isActive !== 'boolean') throw new Error('Choose whether the sensor is enabled.')
+    if (!serialNumber && !macAddress) throw new Error("Nhập số sê-ri hoặc địa chỉ MAC.")
+    if (serialNumber.length > 80 || (macAddress && !/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(macAddress))) throw new Error("Nhập số sê-ri hợp lệ hoặc địa chỉ MAC gồm sáu cặp.")
+    if (state.sensorNodes.some((node) => node.id !== existing?.id && ((serialNumber && node.serialNumber.toLowerCase() === serialNumber.toLowerCase()) || (macAddress && node.macAddress === macAddress)))) throw new Error("Địa chỉ MAC hoặc số sê-ri đã được đăng ký.")
+    if (typeof values.isActive !== 'boolean') throw new Error("Chọn bật hoặc tắt cảm biến.")
     const inProgress = existing && (state.missionTargets ?? missionTargets).some((target) => target.sensorNodeId === existing.id && (state.missions ?? missions).some((mission) => mission.id === target.missionId && mission.status === 'IN_PROGRESS'))
-    if (inProgress && (zone.id !== existing.zoneId || values.isActive !== existing.isActive || values.protocol !== existing.protocol || serialNumber !== existing.serialNumber || macAddress !== existing.macAddress)) throw new Error('Assignment and collection settings are locked for sensors in an active mission.')
+    if (inProgress && (zone.id !== existing.zoneId || values.isActive !== existing.isActive || values.protocol !== existing.protocol || serialNumber !== existing.serialNumber || macAddress !== existing.macAddress)) throw new Error("Không đổi phân công hoặc cấu hình thu thập của cảm biến đang tham gia nhiệm vụ.")
     record = { status: 'OFFLINE', batteryPercent: null, lastSeenAt: null, installedAt: MOCK_NOW, firmwareVersion: null, ...record,
       zoneId: zone.id, protocol: values.protocol, serialNumber, macAddress, isActive: values.isActive,
       model: String(values.model ?? '').trim(), latitude: existing?.latitude ?? zone.latitude, longitude: existing?.longitude ?? zone.longitude }
   } else {
     const farmId = existing?.farmId ?? Number(values.farmId)
-    if (!workspace.farms.some(({ id }) => id === farmId)) throw new Error('Choose an existing farm.')
+    if (!workspace.farms.some(({ id }) => id === farmId)) throw new Error("Chọn nông trại đã có.")
     record = { status: 'OFFLINE', batteryPercent: null, lastSeenAt: null, assignedOperatorUserId: actor.id, ...record, farmId }
     if (change.kind === 'uav') {
-      if (!UAV_PLATFORMS.includes(values.platform)) throw new Error('Choose a UAV platform.')
+      if (!UAV_PLATFORMS.includes(values.platform)) throw new Error("Chọn nền tảng thiết bị bay.")
       const model = String(values.model ?? '').trim()
-      if (!model || model.length > 120) throw new Error('Enter a UAV model.')
-      if (typeof values.gpsSupport !== 'boolean' || typeof values.telemetrySupport !== 'boolean') throw new Error('Specify the supported capabilities.')
+      if (!model || model.length > 120) throw new Error("Nhập mẫu thiết bị bay.")
+      if (typeof values.gpsSupport !== 'boolean' || typeof values.telemetrySupport !== 'boolean') throw new Error("Chỉ định các tính năng được hỗ trợ.")
       record = { ...record, platform: values.platform, model, gpsSupport: values.gpsSupport, telemetrySupport: values.telemetrySupport }
     } else {
-      if (!GATEWAY_TYPES.includes(values.gatewayType)) throw new Error('Choose a gateway device type.')
+      if (!GATEWAY_TYPES.includes(values.gatewayType)) throw new Error("Chọn loại bộ thu dữ liệu.")
       const softwareVersion = String(values.softwareVersion ?? '').trim()
-      if (!softwareVersion || softwareVersion.length > 40) throw new Error('Enter a software version (up to 40 characters).')
+      if (!softwareVersion || softwareVersion.length > 40) throw new Error("Nhập phiên bản phần mềm (tối đa 40 ký tự).")
       record = { ...record, uavId: existing?.uavId ?? null, gatewayType: values.gatewayType, softwareVersion, firmwareVersion: softwareVersion }
     }
   }

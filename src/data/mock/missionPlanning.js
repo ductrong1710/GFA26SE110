@@ -17,7 +17,7 @@ export function groupCollectionPoints(nodes) {
   const groups = []
   for (const node of [...nodes].sort((a, b) => a.id - b.id)) {
     let group = groups.find((point) => distance(point, node) <= 100)
-    if (!group) { group = { id: groups.length + 1, name: `Collection Point ${groups.length + 1}`, latitude: node.latitude, longitude: node.longitude, sensorIds: [] }; groups.push(group) }
+    if (!group) { group = { id: groups.length + 1, name: `Điểm thu thập ${groups.length + 1}`, latitude: node.latitude, longitude: node.longitude, sensorIds: [] }; groups.push(group) }
     group.sensorIds.push(node.id)
     const members = nodes.filter(({ id }) => group.sensorIds.includes(id))
     group.latitude = Number((members.reduce((sum, item) => sum + item.latitude, 0) / members.length).toFixed(7))
@@ -55,46 +55,46 @@ export function validateMissionPlan(plan, operations, workspace) {
   const farm = workspace.farms.find(({ id }) => id === Number(plan.farmId))
   const nodes = operations.sensorNodes.filter(({ id }) => plan.sensorIds.includes(id))
   const errors = Array.from({ length: 8 }, () => [])
-  if (!farm) errors[0].push('Select an existing farm.')
-  if (!nodes.length || nodes.length !== plan.sensorIds.length || new Set(plan.sensorIds).size !== plan.sensorIds.length) errors[1].push('Select at least one valid sensor target.')
-  if (nodes.some((node) => !node.isActive || workspace.zones.find(({ id }) => id === node.zoneId)?.farmId !== farm?.id)) errors[1].push('Targets must be enabled sensors in the selected farm.')
+  if (!farm) errors[0].push("Chọn nông trại đã có.")
+  if (!nodes.length || nodes.length !== plan.sensorIds.length || new Set(plan.sensorIds).size !== plan.sensorIds.length) errors[1].push("Chọn ít nhất một cảm biến hợp lệ.")
+  if (nodes.some((node) => !node.isActive || workspace.zones.find(({ id }) => id === node.zoneId)?.farmId !== farm?.id)) errors[1].push("Cảm biến được chọn phải đang bật và thuộc nông trại.")
   const groupedIds = plan.points.flatMap(({ sensorIds }) => sensorIds)
   if (!plan.points.length || new Set(plan.points.map(({ id }) => id)).size !== plan.points.length
     || plan.points.some((point) => !point.sensorIds.length || !point.name.trim() || !finite(point.latitude) || Math.abs(Number(point.latitude)) > 90 || !finite(point.longitude) || Math.abs(Number(point.longitude)) > 180)
-    || groupedIds.length !== plan.sensorIds.length || new Set(groupedIds).size !== groupedIds.length || groupedIds.some((id) => !plan.sensorIds.includes(id))) errors[2].push('Configure collection points with valid coordinates; each target must belong to exactly one point.')
-  if (nodes.some((node) => { const point = plan.points.find(({ sensorIds }) => sensorIds.includes(node.id)); return point && distance(point, node) > 150 })) errors[2].push('Each target must be within 150 m of its collection point in this demo plan.')
-  if (plan.waypoints.length < 4 || new Set(plan.waypoints.map(({ id }) => id)).size !== plan.waypoints.length) errors[3].push('Define a route with at least four uniquely identified waypoints.')
+    || groupedIds.length !== plan.sensorIds.length || new Set(groupedIds).size !== groupedIds.length || groupedIds.some((id) => !plan.sensorIds.includes(id))) errors[2].push("Cấu hình điểm thu thập có tọa độ hợp lệ; mỗi cảm biến chỉ thuộc một điểm.")
+  if (nodes.some((node) => { const point = plan.points.find(({ sensorIds }) => sensorIds.includes(node.id)); return point && distance(point, node) > 150 })) errors[2].push("Mỗi cảm biến phải cách điểm thu thập tối đa 150 m trong kế hoạch mẫu.")
+  if (plan.waypoints.length < 4 || new Set(plan.waypoints.map(({ id }) => id)).size !== plan.waypoints.length) errors[3].push("Tuyến cần ít nhất bốn điểm hành trình có mã riêng.")
   for (const [index, waypoint] of plan.waypoints.entries()) {
     const gps = waypoint.coordinateType === 'GPS'
     const valid = ['GPS', 'RELATIVE'].includes(waypoint.coordinateType) && WAYPOINT_ACTIONS.includes(waypoint.action)
       && finite(waypoint.x) && finite(waypoint.y) && Math.abs(Number(waypoint.x)) <= (gps ? 90 : 5000) && Math.abs(Number(waypoint.y)) <= (gps ? 180 : 5000)
       && finite(waypoint.altitude) && Number(waypoint.altitude) >= 0 && Number(waypoint.altitude) <= 120
       && (waypoint.action === 'LAND' ? Number(waypoint.altitude) === 0 : Number(waypoint.altitude) > 0)
-    if (!valid) errors[3].push(`Waypoint ${index + 1}: check action, coordinates, and altitude (demo range 0–120 m; LAND must be 0 m).`)
-    if (waypoint.action === 'COLLECT_SENSOR' && !plan.points.some(({ id }) => id === Number(waypoint.pointId))) errors[3].push(`Waypoint ${index + 1}: select a collection point.`)
+    if (!valid) errors[3].push(`Điểm hành trình ${index + 1}: kiểm tra thao tác, tọa độ và độ cao (0–120 m trong bản mẫu; hạ cánh ở 0 m).`)
+    if (waypoint.action === 'COLLECT_SENSOR' && !plan.points.some(({ id }) => id === Number(waypoint.pointId))) errors[3].push(`Điểm hành trình ${index + 1} : chọn điểm thu thập.`)
   }
   if (plan.waypoints[0]?.action !== 'TAKEOFF' || plan.waypoints.at(-1)?.action !== 'LAND'
     || plan.waypoints.filter(({ action }) => action === 'TAKEOFF').length !== 1 || plan.waypoints.filter(({ action }) => action === 'LAND').length !== 1
-    || plan.waypoints.at(-2)?.action !== 'RETURN_HOME') errors[4].push('The route must begin with TAKEOFF and end with RETURN_HOME followed by LAND, with no intermediate takeoff or landing.')
+    || plan.waypoints.at(-2)?.action !== 'RETURN_HOME') errors[4].push("Tuyến phải bắt đầu bằng cất cánh, kết thúc bằng quay về rồi hạ cánh; không cất hoặc hạ cánh giữa tuyến.")
   const visits = plan.waypoints.filter(({ action }) => action === 'COLLECT_SENSOR').map(({ pointId }) => Number(pointId))
-  if (plan.points.some(({ id }) => !visits.includes(id))) errors[4].push('Every collection point must have a COLLECT_SENSOR waypoint.')
+  if (plan.points.some(({ id }) => !visits.includes(id))) errors[4].push("Mỗi điểm thu thập phải có bước thu dữ liệu cảm biến.")
   if (farm) {
     for (const waypoint of plan.waypoints) {
       const position = waypointPosition(waypoint, farm)
-      if (!position || Math.abs(position.latitude) > 90 || Math.abs(position.longitude) > 180 || distance(position, farm) > 5000) errors[4].push('Keep the route within the demo planning extent of 5 km from the farm center.')
+      if (!position || Math.abs(position.latitude) > 90 || Math.abs(position.longitude) > 180 || distance(position, farm) > 5000) errors[4].push("Giữ tuyến trong phạm vi 5 km từ tâm nông trại trong bản mẫu.")
       const point = plan.points.find(({ id }) => id === Number(waypoint.pointId))
-      if (waypoint.action === 'COLLECT_SENSOR' && point && position && distance(position, point) > 30) errors[4].push('Collection waypoints must be within 30 m of their assigned point.')
-      if (['TAKEOFF', 'RETURN_HOME', 'LAND'].includes(waypoint.action) && position && distance(position, farm) > 30) errors[4].push('Takeoff, return-home, and landing points must be within 30 m of the farm center.')
+      if (waypoint.action === 'COLLECT_SENSOR' && point && position && distance(position, point) > 30) errors[4].push("Điểm hành trình thu thập phải cách điểm được gán tối đa 30 m.")
+      if (['TAKEOFF', 'RETURN_HOME', 'LAND'].includes(waypoint.action) && position && distance(position, farm) > 30) errors[4].push("Điểm cất cánh, quay về và hạ cánh phải cách tâm nông trại tối đa 30 m.")
     }
   }
   const uav = availableUavs(operations, plan.farmId).find(({ id }) => id === Number(plan.uavId))
-  if (!uav) errors[5].push('Select an available UAV in this farm with more than 20% battery.')
-  if (uav && plan.waypoints.some(({ coordinateType }) => coordinateType === 'GPS') && !uav.gpsSupport) errors[5].push('GPS waypoints require a UAV with GPS support.')
-  if (!availableGateways(operations, plan.farmId, plan.uavId).some(({ id }) => id === Number(plan.gatewayId))) errors[6].push('Select an online gateway that is unassigned or paired with the selected UAV.')
-  if (!plan.name.trim() || plan.name.trim().length > 120) errors[7].push('Enter a mission name between 1 and 120 characters.')
+  if (!uav) errors[5].push("Chọn thiết bị bay khả dụng trong nông trại với pin trên 20%.")
+  if (uav && plan.waypoints.some(({ coordinateType }) => coordinateType === 'GPS') && !uav.gpsSupport) errors[5].push("Điểm GPS cần thiết bị bay hỗ trợ GPS.")
+  if (!availableGateways(operations, plan.farmId, plan.uavId).some(({ id }) => id === Number(plan.gatewayId))) errors[6].push("Chọn bộ thu đang kết nối, chưa gán hoặc đã ghép với thiết bị bay được chọn.")
+  if (!plan.name.trim() || plan.name.trim().length > 120) errors[7].push("Nhập tên nhiệm vụ từ 1 đến 120 ký tự.")
   if (plan.scheduledLocal) {
     const date = Date.parse(`${plan.scheduledLocal}:00+07:00`)
-    if (!Number.isFinite(date) || date < Date.parse(MOCK_NOW)) errors[7].push('Schedule must be valid and no earlier than the demo snapshot (Vietnam time).')
+    if (!Number.isFinite(date) || date < Date.parse(MOCK_NOW)) errors[7].push("Lịch phải hợp lệ và không trước thời điểm dữ liệu mẫu (giờ Việt Nam).")
   }
   return errors.map((items) => [...new Set(items)])
 }
@@ -103,7 +103,7 @@ export function createMissionPlanning() {
   const extra = ['DRAFT', 'SCHEDULED', 'CANCELLED'].map((status, index) => {
     const id = index + 6
     const points = groupCollectionPoints(sensorNodes.filter((node) => [9, 10].includes(node.id)))
-    const plan = { ...emptyMissionPlan(), missionId: id, name: ['Afternoon Irrigation Survey', 'Next Day Irrigation Check', 'Cancelled Evening Survey'][index], farmId: 1, sensorIds: [9, 10], points: status === 'DRAFT' ? [] : points,
+    const plan = { ...emptyMissionPlan(), missionId: id, name: ["Khảo sát tưới buổi chiều", "Kiểm tra tưới ngày kế tiếp", "Khảo sát buổi tối đã hủy"][index], farmId: 1, sensorIds: [9, 10], points: status === 'DRAFT' ? [] : points,
       waypoints: status === 'DRAFT' ? [] : makePlannedWaypoints(farms.find(({ id }) => id === 1), points), uavId: status === 'DRAFT' ? '' : 2, gatewayId: status === 'DRAFT' ? '' : 2,
       scheduledLocal: status === 'SCHEDULED' ? '2026-10-07T09:00' : '' }
     return { id, code: `MSN-2026-${String(id).padStart(3, '0')}`, name: plan.name, farmId: 1, uavId: plan.uavId || null, gatewayId: plan.gatewayId || null, createdByUserId: 2, operatorUserId: 2, status,
@@ -143,16 +143,16 @@ export function missionPlanProgress(mission, state) {
 }
 
 export function saveMissionPlan(state, plan, workspace, actor, draft = false) {
-  if (!hasPermission(actor.activeRole, PERMISSIONS.MISSIONS_CREATE)) throw new Error('Your role cannot create missions.')
+  if (!hasPermission(actor.activeRole, PERMISSIONS.MISSIONS_CREATE)) throw new Error("Vai trò của bạn không được tạo nhiệm vụ.")
   const existing = state.missions.find(({ id }) => id === plan.missionId)
-  if (plan.missionId && (!existing || existing.status !== 'DRAFT')) throw new Error('Only draft missions can be edited in the planning wizard.')
+  if (plan.missionId && (!existing || existing.status !== 'DRAFT')) throw new Error("Chỉ chỉnh sửa được nhiệm vụ nháp trong trình lập kế hoạch.")
   if (!draft) {
     const errors = validateMissionPlan(plan, state, workspace).flat()
     if (errors.length) throw new Error(errors.join(' '))
   }
   const id = existing?.id ?? state.nextMissionId
   const snapshot = structuredClone({ ...plan, missionId: id })
-  const record = { ...existing, id, code: existing?.code ?? `MSN-2026-${String(id).padStart(3, '0')}`, name: plan.name.trim() || 'Untitled Mission', farmId: Number(plan.farmId) || null,
+  const record = { ...existing, id, code: existing?.code ?? `MSN-2026-${String(id).padStart(3, '0')}`, name: plan.name.trim() || "Nhiệm vụ chưa đặt tên", farmId: Number(plan.farmId) || null,
     uavId: Number(plan.uavId) || null, gatewayId: Number(plan.gatewayId) || null, status: draft ? 'DRAFT' : 'READY', createdByUserId: existing?.createdByUserId ?? actor.id, operatorUserId: actor.id,
     scheduledStartAt: plan.scheduledLocal && Number.isFinite(Date.parse(`${plan.scheduledLocal}:00+07:00`)) ? new Date(`${plan.scheduledLocal}:00+07:00`).toISOString() : null,
     startedAt: null, completedAt: null, notes: plan.notes, plan: snapshot }
