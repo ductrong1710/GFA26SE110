@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FarmMonitoring.Application.Features.Consultations;
+using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -83,15 +85,119 @@ public sealed class SiteVisitTests(ApiFactory factory)
     private static Task<HttpResponseMessage> Preview(HttpClient user,string path, decimal km) =>
         user.PostAsJsonAsync(path + "/fee-preview", new { officeCode = Office, distanceKm = km });
 
-    private static Task<HttpResponseMessage> Proposal(HttpClient user,string path,int revision,decimal km,string version,long? manual=null,string? reason=null) =>
-        user.PostAsJsonAsync(path + "/proposals", new { expectedRevision = revision, officeCode = Office, distanceKm = km,
-            mapsUrl = Maps, proposedAt = DateTimeOffset.UtcNow.AddDays(4), pricingVersion = version, manualAmountVnd = manual, manualReason = reason });
+    private async Task<HttpResponseMessage> Proposal(HttpClient user, string path, int revision, decimal km, string version,
+        long? manual = null, string? reason = null, string? officeCode = null, DateTimeOffset? proposedAt = null,
+        string? channel = null, string? changeReason = null, long? amountVnd = null, bool staleVersion = false)
+    {
+        using var routed = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton<ISiteVisitRoutingClient>(new FixedRoute(km * 1000, 3600, km * 1000))));
+        using var engineer = routed.CreateClient();
+        engineer.DefaultRequestHeaders.Authorization = user.DefaultRequestHeaders.Authorization;
+        int? fixtureOfficeId = null;
+        if (officeCode is null)
+        {
+            using var admin = await Login("admin@example.com");
+            var office = await Data(admin.PostAsJsonAsync("/api/site-visit-offices", new
+            {
+                name = $"Site visit fixture {Guid.NewGuid():N}", mapsUrl = "https://maps.google.com/?q=10.1,105.1"
+            }));
+            officeCode = office.GetProperty("code").GetString();
+            fixtureOfficeId = office.GetProperty("id").GetInt32();
+        }
+        try
+        {
+            var destination = new SiteVisitCoordinates(10.25m, 106.75m);
+            using var preview = await engineer.PostAsJsonAsync(path + "/fee-preview", new { officeCode, destination });
+            var quote = preview.IsSuccessStatusCode ? await Data(Task.FromResult(preview)) : default;
+            Guid? quoteId = quote.ValueKind == JsonValueKind.Object ? quote.GetProperty("quoteId").GetGuid() : null;
+            return await engineer.PostAsJsonAsync(path + "/proposals", new
+            {
+                expectedRevision = revision, officeCode, destination, quoteId, channel, reason = changeReason,
+                proposedAt = proposedAt ?? DateTimeOffset.UtcNow.AddDays(4),
+                pricingVersion = staleVersion || quoteId is null ? version : Version(quote),
+                surveyDurationMinutes = 60, gardenAddress = "Test farm", manualAmountVnd = manual, manualReason = reason, amountVnd
+            });
+        }
+        finally
+        {
+            if (fixtureOfficeId is int id)
+            {
+                await using var scope = factory.Services.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<FarmMonitoring.Domain.Entities.SiteVisitOfficeLocation>()
+                    .Where(x => x.Id == id).ExecuteDeleteAsync();
+            }
+        }
+    }
 
     private static Task<HttpResponseMessage> Review(HttpClient admin,string path,int rev,bool approve,string? reason=null) =>
         admin.PostAsJsonAsync(path + "/review", new { expectedRevision = rev, decision = approve ? "APPROVE":"RETURN", reason });
 
+
     private static Task<HttpResponseMessage> Schedule(HttpClient admin,string path,int rev) =>
         admin.PostAsJsonAsync(path + "/schedule", new { expectedRevision = rev });
+
+    private static Task<HttpResponseMessage> Depart(HttpClient engineer, string path, int rev) =>
+        engineer.PostAsJsonAsync(path + "/depart", new { expectedRevision = rev });
+
+    private static Task<HttpResponseMessage> Arrive(HttpClient engineer, string path, int rev, string[]? images) =>
+        engineer.PostAsJsonAsync(path + "/arrive", new { expectedRevision = rev,
+            images = images?.Select(dataBase64 => new { contentType = "image/png", dataBase64 }).ToArray() });
+
+    private static Task<HttpResponseMessage> StartSurvey(HttpClient engineer, string path, int rev) =>
+        engineer.PostAsJsonAsync(path + "/start-survey", new { expectedRevision = rev });
+
+    private async Task<string> ScheduledFreeVisit(HttpClient engineer, HttpClient admin)
+    {
+        var lead = await Lead("ON_SITE");
+        var path = lead + "/site-visit";
+        var preview = await Data(Preview(engineer, path, 5m));
+        await Data(Proposal(engineer, path, 0, 5m, Version(preview)));
+        await Data(Review(admin, path, 1, true));
+        return path;
+    }
+
+    private async Task<string> ScheduledPaidVisit(HttpClient engineer, HttpClient admin, bool departureTimePassed = true)
+    {
+        var lead = await Lead("ON_SITE");
+        var path = lead + "/site-visit";
+        var preview = await Data(Preview(engineer, path, 45m));
+        await Data(Proposal(engineer, path, 0, 45m, Version(preview)));
+        await Data(Review(admin, path, 1, true));
+        var consultationId = int.Parse(lead.Split('/')[3]);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var proposal = await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>()
+                .Include(x => x.Payment)
+                .SingleAsync(x => x.ConsultationId == consultationId && x.Revision == 1);
+            db.Set<FarmMonitoring.Domain.Entities.SiteVisitPayment>().Add(new()
+            {
+                ProposalId = proposal.Id, PaidAmountVnd = proposal.AmountVnd, PaidAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+                VerifiedAt = DateTimeOffset.UtcNow, Reference = "ISOLATED-INTEGRATION-FIXTURE", Source = "PAYOS"
+            });
+            await db.SaveChangesAsync();
+        }
+        await Data(Schedule(admin, path, 1));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            var proposal = await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>()
+                .Include(x => x.Payment)
+                .SingleAsync(x => x.ConsultationId == consultationId && x.Revision == 1);
+            var workStartAt = departureTimePassed ? now.AddMinutes(-1) : now.AddHours(1);
+            proposal.DrivingDurationSeconds = 3600;
+            proposal.PreparationDurationSeconds = 7200;
+            proposal.ProposedAt = workStartAt.AddHours(3);
+            proposal.ExpectedReturnAt = proposal.ProposedAt.Value.AddMinutes(proposal.SurveyDurationMinutes!.Value)
+                .AddSeconds((double)proposal.ReturnDurationSeconds!.Value);
+            proposal.WorkStartAt = workStartAt;
+            proposal.PaymentDeadlineAt = workStartAt;
+            proposal.Payment!.PaidAt = departureTimePassed ? workStartAt.AddMinutes(-1) : now.AddMinutes(-1);
+            await db.SaveChangesAsync();
+        }
+        return path;
+    }
 
     private static string Version(JsonElement preview) => preview.GetProperty("pricingVersion").GetString()!;
 
@@ -124,33 +230,961 @@ public sealed class SiteVisitTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Routed_proposal_uses_provider_distance_and_persists_confirmed_days()
+    {
+        using var admin = await Login("admin@example.com");
+        using var engineer = await Login("engineer@example.com");
+        var path = await Lead("ON_SITE") + "/site-visit";
+        var provider = new FixedRoute();
+        using var routed = factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["SiteVisitLeadTime:Enabled"] = "true" }));
+            builder.ConfigureServices(services => services.AddSingleton<ISiteVisitRoutingClient>(provider));
+        });
+        using var routedAdmin = routed.CreateClient();
+        using var routedEngineer = routed.CreateClient();
+        routedAdmin.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+        routedEngineer.DefaultRequestHeaders.Authorization = engineer.DefaultRequestHeaders.Authorization;
+        var office = await Data(routedAdmin.PostAsJsonAsync("/api/site-visit-offices", new
+        {
+            name = "Trụ sở tuyến thử", mapsUrl = "https://maps.google.com/?q=10.1,105.1"
+        }));
+        var officeCode = office.GetProperty("code").GetString();
+        try
+        {
+            var destination = new SiteVisitCoordinates(10.25m, 106.75m);
+            var preview = await Data(routedEngineer.PostAsJsonAsync(path + "/fee-preview", new { officeCode, destination }));
+            Assert.Equal(200300, preview.GetProperty("amountVnd").GetInt64());
+            var baseQuoteId = preview.GetProperty("quoteId").GetGuid();
+            var adjustment = new { distanceKm = 39.999m, durationSeconds = 60, source = "CUSTOMER", reason = "Đường xe vào vườn" };
+            foreach (var invalid in new[] { new SiteVisitCoordinates(91m, 106m), new SiteVisitCoordinates(10.1m, 105.1m) })
+                await Expect(HttpStatusCode.BadRequest, routedEngineer.PostAsJsonAsync(path + "/fee-preview",
+                    new { officeCode, destination = invalid }));
+            foreach (var invalid in new[]
+            {
+                adjustment with { source = "" },
+                adjustment with { reason = "" },
+                adjustment with { distanceKm = -1m }
+            })
+                await Expect(HttpStatusCode.BadRequest, routedEngineer.PostAsJsonAsync(path + "/fee-preview",
+                    new { officeCode, destination, baseQuoteId, adjustment = invalid }));
+            var adjusted = await Data(routedEngineer.PostAsJsonAsync(path + "/fee-preview", new { officeCode, destination, baseQuoteId, adjustment }));
+            Assert.Equal(0, adjusted.GetProperty("amountVnd").GetInt64());
+            var restored = await Data(routedEngineer.PostAsJsonAsync(path + "/fee-preview", new { officeCode, destination, baseQuoteId }));
+            Assert.Equal(200300, restored.GetProperty("amountVnd").GetInt64());
+            await Expect(HttpStatusCode.BadRequest, routedEngineer.PostAsJsonAsync(path + "/proposals", new
+            {
+                expectedRevision = 0, officeCode, destination, quoteId = restored.GetProperty("quoteId").GetGuid(),
+                preparationHours = 168,
+                proposedAt = DateTimeOffset.UtcNow.AddDays(1), pricingVersion = Version(restored)
+            }));
+            await Expect(HttpStatusCode.Conflict, routedEngineer.PostAsJsonAsync(path + "/fee-preview",
+                new { officeCode, destination = new SiteVisitCoordinates(10.26m, 106.75m), baseQuoteId, adjustment }));
+            var proposedAt = DateTimeOffset.UtcNow.AddDays(10);
+            await Expect(HttpStatusCode.BadRequest, routedEngineer.PostAsJsonAsync(path + "/proposals", new
+            {
+                expectedRevision = 0, officeCode, destination, quoteId = adjusted.GetProperty("quoteId").GetGuid(),
+                preparationHours = 5.5m, surveyDurationMinutes = 180, proposedAt, pricingVersion = Version(adjusted),
+                manualAmountVnd = 1
+            }));
+            Assert.Equal(0, (await Data(routedEngineer.GetAsync(path))).GetProperty("revision").GetInt32());
+            var state = await Data(routedEngineer.PostAsJsonAsync(path + "/proposals", new
+            {
+                expectedRevision = 0, officeCode, destination, quoteId = adjusted.GetProperty("quoteId").GetGuid(),
+                preparationHours = 5.5m, surveyDurationMinutes = 180, proposedAt, pricingVersion = Version(adjusted)
+            }));
+            var report = state.GetProperty("current");
+            Assert.Equal(100100m, report.GetProperty("routeDistanceMeters").GetDecimal());
+            Assert.Equal(32400m, report.GetProperty("drivingDurationSeconds").GetDecimal());
+            Assert.Equal(19800m, report.GetProperty("preparationDurationSeconds").GetDecimal());
+            Assert.Equal(JsonValueKind.Null, report.GetProperty("preparationReason").ValueKind);
+            Assert.Equal(proposedAt.AddHours(-14.5), report.GetProperty("workStartAt").GetDateTimeOffset());
+            Assert.Equal(proposedAt.AddHours(12), report.GetProperty("expectedReturnAt").GetDateTimeOffset());
+            Assert.Equal(JsonValueKind.Null, report.GetProperty("paymentDeadlineAt").ValueKind);
+            var saved = (await Data(routedAdmin.GetAsync(path))).GetProperty("current");
+            Assert.Equal(0, saved.GetProperty("amountVnd").GetInt64());
+            Assert.Equal(200300, saved.GetProperty("route").GetProperty("systemAmountVnd").GetInt64());
+            Assert.Equal(39999m, saved.GetProperty("route").GetProperty("appliedDistanceMeters").GetDecimal());
+            Assert.Equal(2, saved.GetProperty("route").GetProperty("systemRoute").GetProperty("geometry").GetArrayLength());
+            Assert.Equal(2, provider.Calls);
+            var fallbackPath = await Lead("ON_SITE") + "/site-visit";
+            await Expect(HttpStatusCode.Conflict, routedEngineer.PostAsJsonAsync(fallbackPath + "/fee-preview",
+                new { officeCode, destination, baseQuoteId, adjustment }));
+            var noRoute = new SiteVisitCoordinates(12m, 106.75m);
+            var unavailable = await Data(routedEngineer.PostAsJsonAsync(fallbackPath + "/fee-preview",
+                new { officeCode, destination = noRoute }));
+            Assert.Equal("ROUTE_UNAVAILABLE", unavailable.GetProperty("status").GetString());
+            Assert.Equal(JsonValueKind.Null, unavailable.GetProperty("amountVnd").ValueKind);
+            var manual = await Data(routedEngineer.PostAsJsonAsync(fallbackPath + "/fee-preview",
+                new { officeCode, destination = noRoute, baseQuoteId = unavailable.GetProperty("quoteId").GetGuid(),
+                    adjustment = adjustment with { distanceKm = 100.1m } }));
+            Assert.Equal(200300, manual.GetProperty("amountVnd").GetInt64());
+            Assert.Equal(JsonValueKind.Null, manual.GetProperty("route").GetProperty("systemRoute").ValueKind);
+            Assert.Equal(4, provider.Calls);
+        }
+        finally
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var officeId = office.GetProperty("id").GetInt32();
+            await db.Set<FarmMonitoring.Domain.Entities.SiteVisitOfficeLocation>().Where(x => x.Id == officeId).ExecuteDeleteAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Paid_route_checkout_and_reconciliation_keep_the_approved_fee(bool returnRouteUnavailable)
+    {
+        using var admin = await Login("admin@example.com");
+        using var engineer = await Login("engineer@example.com");
+        var lead = await Lead("ON_SITE");
+        var path = lead + "/site-visit";
+        var payOs = new IsolatedPayOs();
+        using var app = factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["SiteVisitLeadTime:Enabled"] = "true" }));
+            builder.ConfigureServices(services =>
+            {
+                services.AddSingleton<IPayOsClient>(payOs);
+                services.AddSingleton<ISiteVisitRoutingClient>(new FixedRoute(50_000m, 3_600m));
+            });
+        });
+        using var operatorClient = app.CreateClient();
+        using var ae = app.CreateClient();
+        operatorClient.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+        ae.DefaultRequestHeaders.Authorization = engineer.DefaultRequestHeaders.Authorization;
+        var office = await Data(operatorClient.PostAsJsonAsync("/api/site-visit-offices", new
+        {
+            name = "Paid route fixture", mapsUrl = "https://maps.google.com/?q=10.1,105.1"
+        }));
+        var anotherOffice = await Data(operatorClient.PostAsJsonAsync("/api/site-visit-offices", new
+        {
+            name = "Other paid route fixture", mapsUrl = "https://maps.google.com/?q=10.2,105.2"
+        }));
+        try
+        {
+            var officeCode = office.GetProperty("code").GetString();
+            var destination = new SiteVisitCoordinates(10.25m, 106.75m);
+            if (returnRouteUnavailable)
+            {
+                using var badReturn = await ae.PostAsJsonAsync(path + "/fee-preview",
+                    new { officeCode, destination = new SiteVisitCoordinates(13m, 106.75m) });
+                Assert.Equal(HttpStatusCode.BadRequest, badReturn.StatusCode);
+                var error = await badReturn.Content.ReadFromJsonAsync<JsonElement>();
+                var message = error.GetProperty("message").GetString();
+                Assert.Contains("trang trại về trụ sở", message);
+                Assert.Equal(message, Assert.Single(error.GetProperty("errors").EnumerateArray()).GetProperty("message").GetString());
+                Assert.False(error.TryGetProperty("quoteId", out _));
+                var manualDestination = new SiteVisitCoordinates(15m, 106.75m);
+                var outboundUnavailable = await Data(ae.PostAsJsonAsync(path + "/fee-preview",
+                    new { officeCode, destination = manualDestination }));
+                Assert.Equal("ROUTE_UNAVAILABLE", outboundUnavailable.GetProperty("status").GetString());
+                using var adjustedReturn = await ae.PostAsJsonAsync(path + "/fee-preview", new
+                {
+                    officeCode, destination = manualDestination,
+                    baseQuoteId = outboundUnavailable.GetProperty("quoteId").GetGuid(),
+                    adjustment = new { distanceKm = 50, durationSeconds = 3600, source = "CUSTOMER", reason = "Test fallback" }
+                });
+                Assert.Equal(HttpStatusCode.BadRequest, adjustedReturn.StatusCode);
+                var adjustedError = await adjustedReturn.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal(message, adjustedError.GetProperty("message").GetString());
+                Assert.False(adjustedError.TryGetProperty("quoteId", out _));
+                var unchanged = await Data(ae.GetAsync(path));
+                Assert.Equal(0, unchanged.GetProperty("revision").GetInt32());
+                Assert.Equal(0, unchanged.GetProperty("processingVersion").GetInt32());
+                Assert.Equal(JsonValueKind.Null, unchanged.GetProperty("current").ValueKind);
+                var recovered = await Data(ae.PostAsJsonAsync(path + "/fee-preview", new { officeCode, destination }));
+                Assert.Equal("CALCULATED", recovered.GetProperty("status").GetString());
+                Assert.Equal(100_000, recovered.GetProperty("amountVnd").GetInt64());
+                return;
+            }
+            var proposedAt = DateTimeOffset.UtcNow.AddDays(5);
+            Task<JsonElement> Quote() => Data(ae.PostAsJsonAsync(path + "/fee-preview", new { officeCode, destination }));
+            object Submission(Guid quoteId, string? version) => new
+            {
+                expectedRevision = 0, officeCode, destination, quoteId, pricingVersion = version,
+                preparationHours = 1, surveyDurationMinutes = 60, proposedAt, gardenAddress = "Test farm"
+            };
+
+            const System.Reflection.BindingFlags fields =
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var quotes = app.Services.GetRequiredService<ISiteVisitRouteQuotes>();
+            var cache = Assert.IsType<Microsoft.Extensions.Caching.Memory.MemoryCache>(
+                quotes.GetType().GetField("cache", fields)!.GetValue(quotes));
+            var cacheOptions = Assert.IsType<Microsoft.Extensions.Caching.Memory.MemoryCacheOptions>(
+                cache.GetType().GetField("_options", fields)!.GetValue(cache));
+            var clock = new QuoteCacheClock();
+            cacheOptions.Clock = clock;
+            var quote = await Quote();
+            Assert.Equal(100_000, quote.GetProperty("amountVnd").GetInt64());
+            Assert.Equal(50_000m, quote.GetProperty("routeDistanceMeters").GetDecimal());
+            await Expect(HttpStatusCode.Conflict, ae.PostAsJsonAsync(path + "/proposals", Submission(Guid.NewGuid(), Version(quote))));
+            Assert.Equal(0, (await Data(ae.GetAsync(path))).GetProperty("revision").GetInt32());
+            var baseQuoteId = quote.GetProperty("quoteId").GetGuid();
+            var adjustment = new { source = "CUSTOMER", reason = "Test route", distanceKm = 50m };
+            async Task RejectedQuote(HttpClient actor, string? selectedOffice)
+            {
+                using var rejected = await actor.PostAsJsonAsync(path + "/fee-preview",
+                    new { officeCode = selectedOffice, destination, baseQuoteId, adjustment });
+                Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+                Assert.Contains("Kết quả tuyến đường đã thay đổi hoặc hết hạn",
+                    (await rejected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+            }
+
+            await RejectedQuote(ae, anotherOffice.GetProperty("code").GetString());
+            using var secondEngineer = await Login(await ConsultationTestAssignment.CreateEngineerAsync(admin));
+            using var routedSecondEngineer = app.CreateClient();
+            routedSecondEngineer.DefaultRequestHeaders.Authorization = secondEngineer.DefaultRequestHeaders.Authorization;
+            await using (var fixtureScope = factory.Services.CreateAsyncScope())
+            {
+                var fixtureDb = fixtureScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var fixtureId = int.Parse(lead.Split('/')[^1], System.Globalization.CultureInfo.InvariantCulture);
+                var fixtureLead = fixtureDb.Consultations.Where(row => row.Id == fixtureId);
+                var firstEngineerId = await ConsultationTestAssignment.EngineerIdAsync(engineer);
+                var secondEngineerId = await ConsultationTestAssignment.EngineerIdAsync(secondEngineer);
+                await fixtureLead.ExecuteUpdateAsync(set => set.SetProperty(row => row.EngineerId, secondEngineerId));
+                await RejectedQuote(routedSecondEngineer, officeCode);
+                await fixtureLead.ExecuteUpdateAsync(set => set.SetProperty(row => row.EngineerId, firstEngineerId));
+                var selection = new FarmMonitoring.Domain.Entities.ConsultationHistory
+                {
+                    ConsultationId = fixtureId, UserId = firstEngineerId,
+                    Action = FarmMonitoring.Domain.Entities.ConsultationAction.PROCESSING_CHANNEL_SELECTED,
+                    Status = FarmMonitoring.Domain.Entities.ConsultationStatus.IN_PROGRESS,
+                    Notes = "ON_SITE", CreatedAt = DateTimeOffset.UtcNow
+                };
+                fixtureDb.Add(selection);
+                await fixtureDb.SaveChangesAsync();
+                await RejectedQuote(ae, officeCode);
+                Assert.Equal(1, (await Data(ae.GetAsync(path))).GetProperty("processingVersion").GetInt32());
+                fixtureDb.Remove(selection);
+                await fixtureDb.SaveChangesAsync();
+            }
+            var timedOut = await Data(ae.PostAsJsonAsync(path + "/fee-preview",
+                new { officeCode, destination = new SiteVisitCoordinates(14m, 106.75m) }));
+            Assert.Equal("ROUTE_UNAVAILABLE", timedOut.GetProperty("status").GetString());
+            Assert.Contains("quá thời gian", timedOut.GetProperty("routeError").GetString());
+            Assert.Equal(JsonValueKind.Null, timedOut.GetProperty("amountVnd").ValueKind);
+
+
+            clock.UtcNow = clock.UtcNow.AddMinutes(29).AddSeconds(59);
+            Assert.NotNull(quotes.Find(baseQuoteId));
+            clock.UtcNow = clock.UtcNow.AddSeconds(1);
+            await RejectedQuote(ae, officeCode);
+            Assert.Equal(0, (await Data(ae.GetAsync(path))).GetProperty("revision").GetInt32());
+            var fresh = await Quote();
+            Assert.NotEqual(quote.GetProperty("quoteId").GetGuid(), fresh.GetProperty("quoteId").GetGuid());
+            var proposal = (await Data(ae.PostAsJsonAsync(path + "/proposals",
+                Submission(fresh.GetProperty("quoteId").GetGuid(), Version(fresh))))).GetProperty("current");
+            baseQuoteId = fresh.GetProperty("quoteId").GetGuid();
+            Assert.NotNull(quotes.Find(baseQuoteId));
+            await RejectedQuote(ae, officeCode);
+            var snapshot = proposal.GetProperty("route");
+            Assert.Equal(50_000m, snapshot.GetProperty("appliedDistanceMeters").GetDecimal());
+            Assert.Equal("ROAD-40-65-100-v3", proposal.GetProperty("tariffVersion").GetString());
+
+            Task<HttpResponseMessage> Checkout() => operatorClient.PostAsJsonAsync(path + "/payments/payos/checkout",
+                new { expectedRevision = 1 });
+            await Expect(HttpStatusCode.Conflict, Checkout());
+            Assert.Empty(payOs.Amounts);
+            await Data(Review(operatorClient, path, 1, true));
+            await Expect(HttpStatusCode.Conflict, Schedule(operatorClient, path, 1));
+
+            async Task<long> NewOrder()
+            {
+                var order = await Data(Checkout());
+                return order.GetProperty("orderCode").GetInt64();
+            }
+            async Task<JsonElement> Reconcile(long order, string status, long amount = 0)
+            {
+                payOs.Status = status;
+                payOs.AmountPaid = amount;
+                return await Data(operatorClient.PostAsJsonAsync($"/api/payments/payos/{order}/reconcile", new { }));
+            }
+
+            payOs.RejectNextLink = true;
+            await Expect(HttpStatusCode.InternalServerError, Checkout());
+            Assert.Equal(100_000, Assert.Single(payOs.Amounts));
+            var afterRejection = (await Data(operatorClient.GetAsync(path))).GetProperty("current");
+            Assert.Equal(100_000, afterRejection.GetProperty("amountVnd").GetInt64());
+            Assert.Equal(1, afterRejection.GetProperty("revision").GetInt32());
+            Assert.Equal(JsonValueKind.Null, afterRejection.GetProperty("payment").ValueKind);
+            Assert.Equal(snapshot.GetRawText(), afterRejection.GetProperty("route").GetRawText());
+            var rejectedAttempt = afterRejection.GetProperty("payOs");
+            Assert.Equal("RECONCILIATION_REQUIRED", rejectedAttempt.GetProperty("status").GetString());
+            await Expect(HttpStatusCode.Conflict, Checkout());
+            Assert.Equal("FAILED", (await Reconcile(rejectedAttempt.GetProperty("orderCode").GetInt64(), "Failed"))
+                .GetProperty("status").GetString());
+            var cancelled = await NewOrder();
+            Assert.Equal(cancelled, await NewOrder());
+            Assert.Equal(2, payOs.Amounts.Count);
+            Assert.Equal("FAILED", (await Reconcile(cancelled, "Cancelled")).GetProperty("status").GetString());
+            var paid = await NewOrder();
+            using var visitor = app.CreateClient();
+            const string webhook = "/api/payments/payos/webhook";
+            await Expect(HttpStatusCode.BadRequest, visitor.PostAsJsonAsync(webhook, new { signature = "invalid" }));
+            await Expect(HttpStatusCode.OK, visitor.PostAsJsonAsync(webhook,
+                payOs.Verified(long.MaxValue, 100_000)));
+            await Expect(HttpStatusCode.OK, visitor.PostAsJsonAsync(webhook, payOs.Verified(paid, 99_999)));
+            var awaiting = await Data(operatorClient.GetAsync($"/api/payments/payos/{paid}"));
+            Assert.Equal("RECONCILIATION_REQUIRED", awaiting.GetProperty("status").GetString());
+            await Expect(HttpStatusCode.Conflict, Checkout());
+            await Expect(HttpStatusCode.Conflict, Schedule(operatorClient, path, 1));
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var consultationId = int.Parse(lead.Split('/')[^1], System.Globalization.CultureInfo.InvariantCulture);
+            var rows = db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().AsNoTracking()
+                .Where(row => row.ConsultationId == consultationId);
+            var persisted = await rows.SingleAsync();
+            var receipts = db.Set<FarmMonitoring.Domain.Entities.SiteVisitPayment>().AsNoTracking()
+                .Where(payment => payment.ProposalId == persisted.Id);
+            Assert.Empty(await receipts.ToListAsync());
+
+            Assert.Equal("SUCCEEDED", (await Reconcile(paid, "Paid", 100_000)).GetProperty("status").GetString());
+            await Expect(HttpStatusCode.OK, visitor.PostAsJsonAsync(webhook, payOs.Verified(paid, 100_000)));
+            var scheduled = (await Data(Schedule(operatorClient, path, 1))).GetProperty("current");
+            Assert.Equal(100_000, scheduled.GetProperty("amountVnd").GetInt64());
+            Assert.Equal(snapshot.GetRawText(), scheduled.GetProperty("route").GetRawText());
+            Assert.Equal(1, scheduled.GetProperty("revision").GetInt32());
+            Assert.NotEqual(JsonValueKind.Null, scheduled.GetProperty("scheduledAt").ValueKind);
+            Assert.All(payOs.Amounts, amount => Assert.Equal(100_000, amount));
+            var receipt = Assert.Single(await receipts.ToListAsync());
+            Assert.Equal(100_000, receipt.PaidAmountVnd);
+            var orders = await db.Set<FarmMonitoring.Domain.Entities.PayOsTransaction>().AsNoTracking()
+                .Where(order => order.ProposalId == persisted.Id).ToListAsync();
+            Assert.Equal(3, orders.Count);
+            var succeeded = Assert.Single(orders, order => order.Status == "SUCCEEDED");
+            Assert.Equal(succeeded.Id, receipt.PayOsTransactionId);
+            Assert.Equal(100_000, succeeded.AmountVnd);
+            Assert.Equal(persisted.RouteSnapshotJson, (await rows.SingleAsync()).RouteSnapshotJson);
+        }
+        finally
+        {
+            await using var cleanup = factory.Services.CreateAsyncScope();
+            var cleanupDb = cleanup.ServiceProvider.GetRequiredService<AppDbContext>();
+            var officeId = office.GetProperty("id").GetInt32();
+            var otherId = anotherOffice.GetProperty("id").GetInt32();
+            await cleanupDb.Set<FarmMonitoring.Domain.Entities.SiteVisitOfficeLocation>()
+                .Where(row => row.Id == officeId || row.Id == otherId).ExecuteDeleteAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Calendar_blocks_same_engineer_across_Vietnam_midnight_but_not_other_engineers()
+    {
+        using var admin = await Login("admin@example.com");
+        using var ae = await Login("engineer@example.com");
+        var first = await Lead("ON_SITE");
+        var overlapping = await Lead("ON_SITE");
+        var separateDay = await Lead("ON_SITE");
+        var sameDay = await Lead("ON_SITE");
+        var localDay = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).Date.AddDays(10);
+        var appointment = new DateTimeOffset(localDay.AddHours(23), TimeSpan.FromHours(7)).ToUniversalTime();
+
+        async Task<HttpResponseMessage> Submit(HttpClient engineer, string path, DateTimeOffset at)
+        {
+            var visit = path + "/site-visit";
+            var fee = await Data(Preview(engineer, visit, 1));
+            return await Proposal(engineer, visit, 0, 1, Version(fee), proposedAt: at);
+        }
+
+        await Data(Submit(ae, first, appointment));
+        await Data(Review(admin, first + "/site-visit", 1, true));
+        var firstId = int.Parse(first.Split('/')[^1], System.Globalization.CultureInfo.InvariantCulture);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var firstVisit = db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().Where(p => p.ConsultationId == firstId);
+        await firstVisit.ExecuteUpdateAsync(set => set
+            .SetProperty(p => p.WorkStartAt, appointment.AddHours(-1))
+            .SetProperty(p => p.ExpectedReturnAt, appointment.AddHours(2)));
+        await Expect(HttpStatusCode.Conflict, Submit(ae, sameDay, appointment.AddHours(-8)));
+
+        using var blocked = await Submit(ae, overlapping, appointment.AddHours(1));
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Contains("đã có lịch công tác", (await blocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+        Assert.Equal(0, (await Data(ae.GetAsync(overlapping + "/site-visit"))).GetProperty("revision").GetInt32());
+
+        isolatedEngineerEmail = await ConsultationTestAssignment.CreateEngineerAsync(admin);
+        using var another = await Login(isolatedEngineerEmail);
+        var independent = await Lead("ON_SITE");
+        await Data(Submit(another, independent, appointment.AddHours(1)));
+
+        await firstVisit.ExecuteUpdateAsync(set => set
+            .SetProperty(p => p.WorkStatus, "COMPLETED")
+            .SetProperty(p => p.DepartedAt, appointment.AddHours(-1))
+            .SetProperty(p => p.ReturnStartedAt, appointment.AddMinutes(10))
+            .SetProperty(p => p.ReturnedAt, appointment.AddMinutes(30)));
+        await Expect(HttpStatusCode.Conflict, Submit(ae, sameDay, appointment.AddHours(-8)));
+        await Data(Submit(ae, separateDay, appointment.AddDays(2)));
+        var nextPath = separateDay + "/site-visit";
+        await Data(Review(admin, nextPath, 1, true));
+        var now = DateTimeOffset.UtcNow;
+        var nextId = int.Parse(separateDay.Split('/')[^1], System.Globalization.CultureInfo.InvariantCulture);
+        var nextVisit = db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().Where(p => p.ConsultationId == nextId);
+        await nextVisit.ExecuteUpdateAsync(set => set
+            .SetProperty(p => p.WorkStartAt, now.AddMinutes(-5))
+            .SetProperty(p => p.ProposedAt, now.AddHours(1))
+            .SetProperty(p => p.ExpectedReturnAt, now.AddHours(4)));
+        await firstVisit.ExecuteUpdateAsync(set => set
+            .SetProperty(p => p.WorkStatus, "RETURNING")
+            .SetProperty(p => p.DepartedAt, now.AddDays(-2))
+            .SetProperty(p => p.ReturnStartedAt, now.AddDays(-1))
+            .SetProperty(p => p.ReturnedAt, (DateTimeOffset?)null));
+        await Expect(HttpStatusCode.Conflict, Depart(ae, nextPath, 1));
+        await scope.ServiceProvider.GetRequiredService<ISiteVisitRepository>().MarkOverdueVisitsAsync(default);
+        Assert.NotNull(await nextVisit.Select(p => p.AffectedAt).SingleAsync());
+        await Expect(HttpStatusCode.Conflict, Depart(ae, nextPath, 1));
+    }
+
+
+    [Theory]
+    [InlineData("PENDING", "Expired")]
+    [InlineData("RECONCILIATION_REQUIRED", "Failed")]
+    public async Task Rescheduling_waits_for_payos_reconciliation_then_keeps_price_and_history(string state, string providerState)
+    {
+        using var admin = await Login("admin@example.com");
+        using var ae = await Login("engineer@example.com");
+        var lead = await Lead("ON_SITE");
+        var path = lead + "/site-visit";
+        await Data(Proposal(ae, path, 0, 50, ""));
+        await Data(Review(admin, path, 1, true));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var repository = scope.ServiceProvider.GetRequiredService<IPayOsRepository>();
+        var leadId = int.Parse(lead.Split('/')[^1], System.Globalization.CultureInfo.InvariantCulture);
+        var adminId = await ConsultationTestAssignment.EngineerIdAsync(admin);
+        var now = DateTimeOffset.UtcNow;
+        var orderCode = now.ToUnixTimeMilliseconds() * 1000 + Random.Shared.Next(1000);
+        var original = await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().SingleAsync(p => p.ConsultationId == leadId);
+        original.DrivingDurationSeconds = 3600;
+        original.PaymentDeadlineAt = now.AddHours(1);
+        original.PayOsTransactions.Add(new()
+        {
+            OrderCode = orderCode, AmountVnd = original.AmountVnd, CreatedBy = adminId,
+            PaymentLinkId = $"test-reschedule-{orderCode}", CheckoutUrl = "https://checkout.invalid/test",
+            Status = state, CreatedAt = now.AddMinutes(-2), ExpiresAt = now.AddMinutes(30)
+        });
+        await db.SaveChangesAsync();
+
+        Task<HttpResponseMessage> RequestReschedule() =>
+            admin.PostAsJsonAsync(path + "/review", new { expectedRevision = 1, decision = "REQUEST_RESCHEDULE" });
+        using (var validSchedule = await RequestReschedule())
+        {
+            Assert.Equal(HttpStatusCode.Conflict, validSchedule.StatusCode);
+            Assert.Contains("không còn đủ điều kiện giữ lịch",
+                (await validSchedule.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+        }
+
+        original.ProposedAt = now.AddMinutes(-5);
+        original.PaymentDeadlineAt = now.AddMinutes(-10);
+        original.PayOsTransactions.Single().ExpiresAt = now.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        using (var blocked = await RequestReschedule())
+        {
+            Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+            Assert.Contains("đối soát đơn PayOS",
+                (await blocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+        }
+        Assert.Equal(1, (await Data(ae.GetAsync(path))).GetProperty("revision").GetInt32());
+
+        await repository.ApplyReconciliationAsync(orderCode, new(providerState, 0, $"test-reschedule-{orderCode}", "", ""), now, default);
+        await Data(RequestReschedule());
+        var rescheduled = await Data(ae.PostAsJsonAsync(path + "/proposals", new
+        {
+            expectedRevision = 1, proposedAt = now.AddDays(7), surveyDurationMinutes = 60
+        }));
+        var current = rescheduled.GetProperty("current");
+        Assert.Equal(2, current.GetProperty("revision").GetInt32());
+        Assert.Equal(100_000, current.GetProperty("amountVnd").GetInt64());
+        Assert.Equal(original.TariffVersion, current.GetProperty("tariffVersion").GetString());
+        Assert.Equal(50m, current.GetProperty("distanceKm").GetDecimal());
+        Assert.Contains(rescheduled.GetProperty("history").EnumerateArray(), prior => prior.GetProperty("revision").GetInt32() == 1);
+        await Data(Review(admin, path, 2, true));
+        var (replacement, created) = await repository.ReserveAsync(leadId, 2, adminId, now, default);
+        Assert.True(created);
+        Assert.NotEqual(orderCode, replacement.OrderCode);
+        Assert.Equal(100_000, replacement.AmountVnd);
+        var persisted = await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().AsNoTracking()
+            .Include(p => p.PayOsTransactions).Include(p => p.Payment)
+            .Where(p => p.ConsultationId == leadId).OrderBy(p => p.Revision).ToArrayAsync();
+        Assert.Equal(2, persisted.Length);
+        Assert.Equal(providerState == "Expired" ? "EXPIRED" : "FAILED", persisted[0].PayOsTransactions.Single().Status);
+        Assert.Equal(replacement.OrderCode, persisted[1].PayOsTransactions.Single().OrderCode);
+        Assert.All(persisted, p => Assert.Null(p.Payment));
+    }
+
+    [Fact]
+    public async Task Site_visit_protected_endpoints_reject_unrelated_roles_without_creating_a_revision()
+    {
+        using var admin = await Login("admin@example.com");
+        using var assigned = await Login("engineer@example.com");
+        using var unassigned = await Login(await ConsultationTestAssignment.CreateEngineerAsync(admin));
+        using var owner = await Login("owner@example.com");
+        using var guest = factory.CreateApiClient();
+        var technicianEmail = $"site-technician-{Guid.NewGuid():N}@example.com";
+        await Data(admin.PostAsJsonAsync("/api/users", new
+        {
+            email = technicianEmail, fullName = "Test technician", password = "Test-password-123!", roles = new[] { "Technician" }
+        }));
+        using var technician = await Login(technicianEmail);
+        var lead = await Lead("ON_SITE");
+        var path = lead + "/site-visit";
+        var payload = new { expectedRevision = 1, expectedVersion = 1, decision = "APPROVE",
+            officeCode = Office, distanceKm = 50, mapsUrl = Maps, name = "Blocked test office" };
+
+        await Data(admin.GetAsync("/api/site-visit-offices"));
+        await Data(assigned.GetAsync(path));
+        await Data(admin.GetAsync(path));
+        foreach (var (actor, status) in new[]
+        {
+            (unassigned, HttpStatusCode.Forbidden), (owner, HttpStatusCode.Forbidden),
+            (technician, HttpStatusCode.Forbidden), (guest, HttpStatusCode.Unauthorized)
+        })
+        {
+            await Expect(status, actor.GetAsync(lead));
+            await Expect(status, actor.GetAsync(path));
+            await Expect(status, actor.GetAsync(lead + "/online-report"));
+            foreach (var action in new[] { "/fee-preview", "/proposals", "/depart", "/arrive", "/start-survey" })
+                await Expect(status, actor.PostAsJsonAsync(path + action, payload));
+            await Expect(status, actor.PostAsJsonAsync(lead + "/online-report/submit", payload));
+        }
+        foreach (var (actor, status) in new[]
+        {
+            (assigned, HttpStatusCode.Forbidden), (unassigned, HttpStatusCode.Forbidden),
+            (owner, HttpStatusCode.Forbidden), (technician, HttpStatusCode.Forbidden), (guest, HttpStatusCode.Unauthorized)
+        })
+        {
+            await Expect(status, actor.GetAsync("/api/site-visit-offices"));
+            await Expect(status, actor.PostAsJsonAsync("/api/site-visit-offices", payload));
+            await Expect(status, actor.PutAsJsonAsync("/api/site-visit-offices/1", payload));
+            foreach (var action in new[] { "/review", "/payments/confirm", "/payments/payos/checkout", "/schedule" })
+                await Expect(status, actor.PostAsJsonAsync(path + action, payload));
+            await Expect(status, actor.PostAsJsonAsync(lead + "/online-report/review", payload));
+        }
+        var adjustment = new { officeCode = Office, destination = new SiteVisitCoordinates(10.25m, 106.75m),
+            baseQuoteId = Guid.NewGuid(), adjustment = new { distanceKm = 50, source = "CUSTOMER", reason = "Test" } };
+        foreach (var actor in new[] { admin, unassigned, technician, owner })
+            await Expect(HttpStatusCode.Forbidden, actor.PostAsJsonAsync(path + "/fee-preview", adjustment));
+        await Expect(HttpStatusCode.Unauthorized, guest.PostAsJsonAsync(path + "/fee-preview", adjustment));
+
+        var reschedule = new { expectedRevision = 1, decision = "REQUEST_RESCHEDULE" };
+        foreach (var actor in new[] { assigned, unassigned, technician, owner })
+            await Expect(HttpStatusCode.Forbidden, actor.PostAsJsonAsync(path + "/review", reschedule));
+        await Expect(HttpStatusCode.Unauthorized, guest.PostAsJsonAsync(path + "/review", reschedule));
+
+        Assert.Equal(0, (await Data(admin.GetAsync(path))).GetProperty("revision").GetInt32());
+        Assert.Empty((await Data(admin.GetAsync(lead + "/online-report"))).EnumerateArray());
+    }
+
+
+
+    [Fact]
+    public async Task Return_distance_is_not_added_to_the_tariff()
+    {
+        using var admin = await Login("admin@example.com");
+        using var ae = await Login("engineer@example.com");
+        var path = await Lead("ON_SITE") + "/site-visit";
+        var office = await Data(admin.PostAsJsonAsync("/api/site-visit-offices",
+            new { name = "Directional fixture", mapsUrl = "https://maps.google.com/?q=10.1,105.1" }));
+        try
+        {
+            using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+                services.AddSingleton<ISiteVisitRoutingClient>(new FixedRoute(120_000m, 3600m, 125_000m))));
+            using var engineer = app.CreateClient();
+            engineer.DefaultRequestHeaders.Authorization = ae.DefaultRequestHeaders.Authorization;
+            var quote = await Data(engineer.PostAsJsonAsync(path + "/fee-preview", new
+            {
+                officeCode = office.GetProperty("code").GetString(),
+                destination = new SiteVisitCoordinates(10.25m, 106.75m)
+            }));
+            Assert.Equal(260_000, quote.GetProperty("amountVnd").GetInt64());
+            Assert.Equal(120_000, quote.GetProperty("route").GetProperty("appliedDistanceMeters").GetDecimal());
+            Assert.Equal(7200, quote.GetProperty("route").GetProperty("returnDurationSeconds").GetDecimal());
+        }
+        finally
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var id = office.GetProperty("id").GetInt32();
+            await db.Set<FarmMonitoring.Domain.Entities.SiteVisitOfficeLocation>().Where(row => row.Id == id).ExecuteDeleteAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Travel_fee_versions_reject_stale_quotes_and_keep_submitted_prices()
+    {
+        const string policyPath = "/api/admin/travel-fee-policies";
+        using var admin = await Login("admin@example.com");
+        using var ae = await Login("engineer@example.com");
+        using var owner = await Login("owner@example.com");
+        using var guest = factory.CreateApiClient();
+        var path = await Lead("ON_SITE") + "/site-visit";
+        var original = await Data(admin.GetAsync(policyPath + "/current"));
+        var id = original.GetProperty("id").GetInt32();
+        object Update(int expected, decimal first = 30, decimal second = 60, decimal third = 100,
+            long fee = 120_000, long baseFee = 250_000, long rate = 4000) => new
+        {
+            expectedVersion = expected, freeBelowKm = first, firstTierThroughKm = second, baseThroughKm = third,
+            firstTierVnd = fee, baseVnd = baseFee, extraVndPerKm = rate, changeReason = "Integration fixture"
+        };
+
+        var technicianEmail = $"tariff-technician-{Guid.NewGuid():N}@example.com";
+        await Data(admin.PostAsJsonAsync("/api/users", new
+        {
+            email = technicianEmail, fullName = "Travel fee fixture", password = "Test-password-123!", roles = new[] { "Technician" }
+        }));
+        using var technician = await Login(technicianEmail);
+        foreach (var actor in new[] { ae, owner, technician })
+        {
+            await Expect(HttpStatusCode.Forbidden, actor.GetAsync(policyPath));
+            await Expect(HttpStatusCode.Forbidden, actor.PutAsJsonAsync(policyPath + "/current", Update(id)));
+        }
+        await Expect(HttpStatusCode.Unauthorized, guest.GetAsync(policyPath));
+        await Expect(HttpStatusCode.Unauthorized, guest.PutAsJsonAsync(policyPath + "/current", Update(id)));
+        foreach (var invalid in new[]
+        {
+            Update(id, first: 0), Update(id, second: 30), Update(id, third: 60),
+            Update(id, fee: -1), Update(id, baseFee: 100_000), Update(id, rate: long.MaxValue),
+            Update(id, rate: 1_000_000_000)
+        })
+            await Expect(HttpStatusCode.BadRequest, admin.PutAsJsonAsync(policyPath + "/current", invalid));
+        Assert.Equal(id, (await Data(admin.GetAsync(policyPath + "/current"))).GetProperty("id").GetInt32());
+
+        var stale = await Data(Preview(ae, path, 50));
+        Assert.Equal(100_000, stale.GetProperty("amountVnd").GetInt64());
+        using var first = await admin.PutAsJsonAsync(policyPath + "/current", Update(id));
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var published = (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        var changed = published.GetProperty("id").GetInt32();
+        Assert.Equal(id + 1, changed);
+        try
+        {
+            await Expect(HttpStatusCode.Conflict, admin.PutAsJsonAsync(policyPath + "/current", Update(id)));
+            var noChange = await Data(admin.PutAsJsonAsync(policyPath + "/current", Update(changed)));
+            Assert.Equal(changed, noChange.GetProperty("id").GetInt32());
+            await Expect(HttpStatusCode.Conflict, Proposal(ae, path, 0, 50, Version(stale), staleVersion: true));
+            Assert.Equal(0, (await Data(ae.GetAsync(path))).GetProperty("revision").GetInt32());
+
+            var fresh = await Data(Preview(ae, path, 50));
+            Assert.Equal(120_000, fresh.GetProperty("amountVnd").GetInt64());
+            var over = await Data(Preview(ae, path, 125.1m));
+            Assert.Equal(350_400, over.GetProperty("amountVnd").GetInt64());
+            var saved = (await Data(Proposal(ae, path, 0, 50, Version(fresh)))).GetProperty("current");
+            Assert.Equal(120_000, saved.GetProperty("amountVnd").GetInt64());
+            Assert.Equal(50_000, saved.GetProperty("pricingSnapshot").GetProperty("appliedDistanceMeters").GetDecimal());
+            Assert.Equal(120_000, saved.GetProperty("breakdown").GetProperty("totalVnd").GetInt64());
+            var history = await Data(admin.GetAsync(policyPath));
+            Assert.Equal(changed, history[0].GetProperty("id").GetInt32());
+            Assert.Equal(id, history[1].GetProperty("id").GetInt32());
+
+            var returnedPath = await Lead("ON_SITE") + "/site-visit";
+            var earlier = await Data(Preview(ae, returnedPath, 50));
+            var returnedAt = DateTimeOffset.UtcNow.AddDays(15);
+            Task<HttpResponseMessage> SendReturned(int revision, JsonElement quote) =>
+                Proposal(ae, returnedPath, revision, 50, Version(quote), proposedAt: returnedAt);
+            await Data(SendReturned(0, earlier));
+            await Data(Review(admin, returnedPath, 1, false, "Quote again"));
+
+            var otherEmail = $"tariff-admin-{Guid.NewGuid():N}@example.com";
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var role = await db.Set<FarmMonitoring.Domain.Entities.Role>().SingleAsync(row => row.Name == "FarmAdministrator");
+                var user = new FarmMonitoring.Domain.Entities.User { Email = otherEmail, FullName = "Tariff test admin",
+                    CreatedAt = DateTimeOffset.UtcNow, IsActive = true };
+                user.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordService>().Hash(user, "Test-password-123!");
+                user.UserRoles.Add(new() { RoleId = role.Id });
+                db.Add(user);
+                await db.SaveChangesAsync();
+            }
+            using var secondAdmin = await Login(otherEmail);
+            var outcomes = await Task.WhenAll(
+                admin.PutAsJsonAsync(policyPath + "/current", Update(changed, fee: 130_000)),
+                secondAdmin.PutAsJsonAsync(policyPath + "/current", Update(changed, fee: 140_000)));
+            Assert.Single(outcomes, response => response.StatusCode == HttpStatusCode.OK);
+            Assert.Single(outcomes, response => response.StatusCode == HttpStatusCode.Conflict);
+            foreach (var response in outcomes) response.Dispose();
+            var approved = (await Data(Review(admin, path, 1, true))).GetProperty("current");
+            Assert.Equal(120_000, approved.GetProperty("amountVnd").GetInt64());
+            Assert.Equal(saved.GetProperty("pricingSnapshot").GetRawText(), approved.GetProperty("pricingSnapshot").GetRawText());
+            var repriced = await Data(Preview(ae, returnedPath, 50));
+            var replacement = (await Data(SendReturned(1, repriced))).GetProperty("current");
+            var newAmount = replacement.GetProperty("amountVnd").GetInt64();
+            Assert.Contains(newAmount, new long[] { 130_000, 140_000 });
+            Assert.NotEqual(earlier.GetProperty("tariff").GetProperty("version").GetString(), replacement.GetProperty("tariffVersion").GetString());
+        }
+        finally
+        {
+            // Remove only versions created by this fixture from the shared test database.
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Set<FarmMonitoring.Domain.Entities.TravelFeePolicyVersion>().Where(row => row.Id > id).ExecuteDeleteAsync();
+        }
+    }
+
+
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Travel_fee_publish_and_proposal_serialize_at_the_database(bool adminFirst, bool failFirst)
+    {
+        const string policies = "/api/admin/travel-fee-policies/current";
+        const long gateKey = 47102202;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var ct = timeout.Token;
+        using var admin = await Login("admin@example.com");
+        using var engineer = await Login("engineer@example.com");
+        var path = await Lead("ON_SITE") + "/site-visit";
+        using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton<ISiteVisitRoutingClient>(new FixedRoute(50_000m, 3600m, 55_000m))));
+        using var ae = app.CreateClient();
+        ae.DefaultRequestHeaders.Authorization = engineer.DefaultRequestHeaders.Authorization;
+        var office = await Data(admin.PostAsJsonAsync("/api/site-visit-offices",
+            new { name = "Concurrency fixture", mapsUrl = "https://maps.google.com/?q=10.1,105.1" }));
+        var officeCode = office.GetProperty("code").GetString();
+        var destination = new SiteVisitCoordinates(10.25m, 106.75m);
+        var original = await Data(admin.GetAsync(policies, ct));
+        var version = original.GetProperty("id").GetInt32();
+        var quote = await Data(ae.PostAsJsonAsync(path + "/fee-preview", new { officeCode, destination }, ct));
+        Assert.Equal(1, version);
+        Assert.Equal(100_000, quote.GetProperty("amountVnd").GetInt64());
+
+        Task<HttpResponseMessage> Publish() => admin.PutAsJsonAsync(policies, new
+        {
+            expectedVersion = version, freeBelowKm = 40, firstTierThroughKm = 65, baseThroughKm = 100,
+            firstTierVnd = 150_000, baseVnd = 200_000, extraVndPerKm = 3_000, changeReason = "Concurrency fixture"
+        }, ct);
+        Task<HttpResponseMessage> Submit() => ae.PostAsJsonAsync(path + "/proposals", new
+        {
+            expectedRevision = 0, officeCode, destination, quoteId = quote.GetProperty("quoteId").GetGuid(),
+            pricingVersion = Version(quote), preparationHours = 1, surveyDurationMinutes = 60,
+            proposedAt = DateTimeOffset.UtcNow.AddDays(5), gardenAddress = "Concurrency fixture"
+        }, ct);
+
+        await using var gate = new Npgsql.NpgsqlConnection(factory.ConnectionString);
+        await gate.OpenAsync(ct);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var payments = db.Set<FarmMonitoring.Domain.Entities.SiteVisitPayment>();
+        var orders = db.Set<FarmMonitoring.Domain.Entities.PayOsTransaction>();
+        var priorPaymentCount = await payments.CountAsync(ct);
+        var priorOrderCount = await orders.CountAsync(ct);
+        async Task Sql(string sql, CancellationToken token)
+        {
+            await using var command = new Npgsql.NpgsqlCommand(sql, gate);
+            await command.ExecuteNonQueryAsync(token);
+        }
+
+        async Task WaitForBlockedLock(long key, string mode)
+        {
+            await using var command = new Npgsql.NpgsqlCommand("""
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_locks
+                    WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                        AND classid = 0 AND objid::bigint = @key AND objsubid = 1 AND mode = @mode AND NOT granted
+                )
+                """, gate);
+            command.Parameters.AddWithValue("key", key);
+            command.Parameters.AddWithValue("mode", mode);
+            while (!Equals(true, await command.ExecuteScalarAsync(ct)))
+                await Task.Delay(25, ct);
+        }
+
+        var table = adminFirst ? "travel_fee_policy_versions" : "site_visit_proposals";
+        var failure = failFirst ? "RAISE EXCEPTION 'Transaction rollback fixture';" : "";
+        try
+        {
+            await Sql($"""
+                CREATE FUNCTION travel_fee_test_gate() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    PERFORM pg_advisory_xact_lock({gateKey}::bigint);
+                    {failure}
+                    RETURN NEW;
+                END
+                $$;
+                CREATE TRIGGER travel_fee_test_gate AFTER INSERT ON {table}
+                    FOR EACH ROW EXECUTE FUNCTION travel_fee_test_gate();
+                """, ct);
+            Task<HttpResponseMessage> first;
+            Task<HttpResponseMessage> second;
+            await Sql($"SELECT pg_advisory_lock({gateKey}::bigint)", ct);
+            try
+            {
+                first = adminFirst ? Publish() : Submit();
+                await WaitForBlockedLock(gateKey, "ExclusiveLock");
+                second = adminFirst ? Submit() : Publish();
+                await WaitForBlockedLock(47102201, adminFirst ? "ShareLock" : "ExclusiveLock");
+            }
+            finally
+            {
+                await Sql($"SELECT pg_advisory_unlock({gateKey}::bigint)", CancellationToken.None);
+            }
+
+            using var firstResponse = await first.WaitAsync(ct);
+            using var secondResponse = await second.WaitAsync(ct);
+            using var publication = adminFirst ? firstResponse : secondResponse;
+            using var submission = adminFirst ? secondResponse : firstResponse;
+            Assert.Equal(adminFirst && failFirst ? HttpStatusCode.InternalServerError : HttpStatusCode.OK, publication.StatusCode);
+            var expectedSubmission = (adminFirst, failFirst) switch
+            {
+                (true, false) => HttpStatusCode.Conflict,
+                (false, true) => HttpStatusCode.InternalServerError,
+                _ => HttpStatusCode.OK
+            };
+            Assert.Equal(expectedSubmission, submission.StatusCode);
+            if (expectedSubmission == HttpStatusCode.Conflict)
+                Assert.Contains("Biểu phí đã thay đổi",
+                    (await submission.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("message").GetString());
+
+            var effective = await Data(admin.GetAsync(policies, ct));
+            Assert.Equal(version + (publication.IsSuccessStatusCode ? 1 : 0), effective.GetProperty("id").GetInt32());
+            Assert.Equal(publication.IsSuccessStatusCode ? 150_000 : 100_000,
+                effective.GetProperty("tariff").GetProperty("firstTierVnd").GetInt64());
+            Assert.Equal(priorPaymentCount, await payments.CountAsync(ct));
+            Assert.Equal(priorOrderCount, await orders.CountAsync(ct));
+            await using var remainingLocks = new Npgsql.NpgsqlCommand("""
+                SELECT count(*) FROM pg_locks
+                WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                    AND classid = 0 AND objid IN (47102201, 47102202) AND objsubid = 1
+                """, gate);
+            Assert.Equal(0L, await remainingLocks.ExecuteScalarAsync(ct));
+            var visit = await Data(ae.GetAsync(path, ct));
+            var consultationId = int.Parse(path.Split('/')[3], System.Globalization.CultureInfo.InvariantCulture);
+            var proposals = await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>()
+                .Where(row => row.ConsultationId == consultationId).ToListAsync(ct);
+            if (submission.IsSuccessStatusCode)
+            {
+                var saved = Assert.Single(proposals);
+                Assert.Equal(100_000, saved.AmountVnd);
+                Assert.Equal(Version(quote), saved.TariffVersion);
+                var snapshot = visit.GetProperty("current").GetProperty("pricingSnapshot");
+                Assert.Equal(50_000m, snapshot.GetProperty("appliedDistanceMeters").GetDecimal());
+                Assert.Equal(Version(quote), snapshot.GetProperty("tariff").GetProperty("version").GetString());
+                Assert.Equal(100_000, snapshot.GetProperty("tariff").GetProperty("firstTierVnd").GetInt64());
+            }
+            else
+            {
+                Assert.Empty(proposals);
+                Assert.Equal(0, visit.GetProperty("revision").GetInt32());
+                Assert.Equal(0, visit.GetProperty("processingVersion").GetInt32());
+            }
+        }
+        finally
+        {
+            await Sql($"""
+                DROP TRIGGER IF EXISTS travel_fee_test_gate ON {table};
+                DROP FUNCTION IF EXISTS travel_fee_test_gate();
+                """, CancellationToken.None);
+            await db.Set<FarmMonitoring.Domain.Entities.TravelFeePolicyVersion>().Where(row => row.Id > version).ExecuteDeleteAsync();
+            var fixtureOfficeId = office.GetProperty("id").GetInt32();
+            await db.Set<FarmMonitoring.Domain.Entities.SiteVisitOfficeLocation>()
+                .Where(row => row.Id == fixtureOfficeId).ExecuteDeleteAsync();
+        }
+    }
+
+    private sealed class QuoteCacheClock : Microsoft.Extensions.Internal.ISystemClock
+    {
+        public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
+    }
+
+    private sealed class IsolatedPayOs : IPayOsClient
+    {
+        private readonly FarmMonitoring.Infrastructure.PayOsSdkClient verifier = new(
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["PayOS:ClientId"] = "test-only", ["PayOS:ApiKey"] = "test-only",
+                ["PayOS:ChecksumKey"] = "test-only"
+            }).Build());
+
+        public List<long> Amounts { get; } = [];
+        public bool RejectNextLink { get; set; }
+        public bool IsConfigured => true;
+        public string Status { get; set; } = "Pending";
+        public long AmountPaid { get; set; }
+        private static string Link(long order) => $"fixture-{order}";
+        private static string VietnamTime() => DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7))
+            .ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+
+        public Task<PayOsLinkResult> CreatePaymentLinkAsync(long orderCode, long amountVnd, string description,
+            string publicStatusToken, DateTimeOffset expiresAt, CancellationToken ct)
+        {
+            Amounts.Add(amountVnd);
+            if (RejectNextLink)
+            {
+                RejectNextLink = false;
+                throw new PayOS.Exceptions.ApiException(400, "FIXTURE", "Amount exceeds the test channel limit.",
+                    new Dictionary<string, object>());
+            }
+            return Task.FromResult(new PayOsLinkResult(Link(orderCode), "https://checkout.invalid/test", "fixture", expiresAt));
+        }
+
+        public Task<PayOsProviderStatus> GetPaymentStatusAsync(long orderCode, CancellationToken ct) =>
+            Task.FromResult(new PayOsProviderStatus(Status, AmountPaid, Link(orderCode), "fixture", VietnamTime()));
+
+        public object Verified(long orderCode, long amount) => new { fixtureCallback = true, orderCode, amount };
+
+        public Task<PayOsVerifiedWebhook> VerifyWebhookAsync(string rawJson, CancellationToken ct)
+        {
+            using var json = JsonDocument.Parse(rawJson);
+            if (!json.RootElement.TryGetProperty("fixtureCallback", out _))
+                return verifier.VerifyWebhookAsync(rawJson, ct);
+            var order = json.RootElement.GetProperty("orderCode").GetInt64();
+            return Task.FromResult(new PayOsVerifiedWebhook(true, "00", order,
+                json.RootElement.GetProperty("amount").GetInt64(), Link(order), "fixture", VietnamTime()));
+        }
+    }
+
+
+    private sealed class FixedRoute(decimal distanceMeters = 100100m, decimal durationSeconds = 32400m, decimal? returnDistance = null) : ISiteVisitRoutingClient
+    {
+        public int Calls { get; private set; }
+
+        public Task<SiteVisitRoute> FindAsync(SiteVisitCoordinates origin, SiteVisitCoordinates destination, CancellationToken ct)
+        {
+            Calls++;
+            if (destination.Latitude == 14m)
+                throw new FarmMonitoring.Application.Common.BusinessRuleException("OSRM phản hồi quá thời gian.");
+            if (destination.Latitude is 12m or 15m || origin.Latitude is 13m or 15m)
+                throw new FarmMonitoring.Application.Common.BusinessRuleException("Không tìm được tuyến đường.");
+            var returning = returnDistance.HasValue && origin.Latitude == 10.25m;
+            return Task.FromResult(new SiteVisitRoute(returning ? returnDistance!.Value : distanceMeters, returning ? 7200m : durationSeconds,
+                [[origin.Longitude, origin.Latitude], [destination.Longitude, destination.Latitude]]));
+        }
+    }
+
+    [Fact]
     public async Task Admin_office_catalog_supports_multiple_offices_and_snapshots_the_selected_location()
     {
         using var admin = await Login("admin@example.com");
         using var engineer = await Login("engineer@example.com");
         var lead = await Lead("ON_SITE");
         var path = lead + "/site-visit";
-        const string officeUrl = "https://maps.app.goo.gl/Office123";
+        const string officeUrl = "https://maps.google.com/?q=10.1,105.1";
 
         await Expect(HttpStatusCode.Forbidden, engineer.PostAsJsonAsync("/api/site-visit-offices", new { name = "Trụ sở", mapsUrl = officeUrl }));
         await Expect(HttpStatusCode.BadRequest, admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Trụ sở", mapsUrl = "https://example.com" }));
+        await Expect(HttpStatusCode.BadRequest, admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Trụ sở", mapsUrl = "https://www.google.com/maps/@10,105,15z" }));
 
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         try
         {
             var first = await Data(admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Chi nhánh A", mapsUrl = officeUrl }));
-            await Data(admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Chi nhánh B", mapsUrl = "https://maps.app.goo.gl/Office456" }));
-            await Data(admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Chi nhánh C", mapsUrl = "https://maps.app.goo.gl/Office789" }));
+            Assert.Equal(10.1m, first.GetProperty("coordinates").GetProperty("latitude").GetDecimal());
+            await Data(admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Chi nhánh B", mapsUrl = "https://maps.google.com/?q=10.2,105.2" }));
+            await Data(admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Chi nhánh C", mapsUrl = "https://maps.google.com/?q=10.3,105.3" }));
             Assert.Equal(3, (await Data(engineer.GetAsync(path))).GetProperty("offices").GetArrayLength());
             var officeCode = first.GetProperty("code").GetString();
             var preview = await Data(engineer.PostAsJsonAsync(path + "/fee-preview", new { officeCode, distanceKm = 45 }));
-            Assert.Equal(200000, preview.GetProperty("amountVnd").GetInt64());
-            var state = await Data(engineer.PostAsJsonAsync(path + "/proposals", new
-            {
-                expectedRevision = 0, officeCode, distanceKm = 45, mapsUrl = Maps,
-                proposedAt = DateTimeOffset.UtcNow.AddDays(4), pricingVersion = Version(preview)
-            }));
+            Assert.Equal(100000, preview.GetProperty("amountVnd").GetInt64());
+            var state = await Data(Proposal(engineer, path, 0, 45, Version(preview), officeCode: officeCode));
             var report = state.GetProperty("current");
             Assert.Equal("Chi nhánh A", report.GetProperty("officeLabel").GetString());
             Assert.Equal(officeUrl, report.GetProperty("officeMapsUrl").GetString());
@@ -162,36 +1196,23 @@ public sealed class SiteVisitTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task Actual_tariff_change_requires_new_preview_and_missing_tariff_disables_proposals()
+    public async Task Legacy_threshold_configuration_does_not_change_official_tariff()
     {
         using var engineer = await Login("engineer@example.com");
         var lead = await Lead("ON_SITE"); var path = lead + "/site-visit";
         var oldPreview = await Data(Preview(engineer,path,45));
-        async Task CheckTariff(string threshold, bool enabled)
+        async Task CheckTariff(string threshold)
         {
             await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
                 config.AddInMemoryCollection(new Dictionary<string,string?> { ["SiteVisitPricing:T1Km"] = threshold })));
             using var next = host.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
             next.DefaultRequestHeaders.Authorization = engineer.DefaultRequestHeaders.Authorization;
             var preview = await Data(Preview(next,path,45));
-            if (enabled)
-            {
-                Assert.Equal(0L,preview.GetProperty("amountVnd").GetInt64());
-                Assert.NotEqual(Version(oldPreview),Version(preview));
-                await Expect(HttpStatusCode.Conflict,Proposal(next,path,0,45,Version(oldPreview)));
-                await Data(Proposal(next,path,0,45,Version(preview)));
-            }
-            else
-            {
-                Assert.Equal("PRICING_NOT_CONFIGURED",preview.GetProperty("status").GetString());
-                Assert.Equal(JsonValueKind.Null,preview.GetProperty("amountVnd").ValueKind);
-                using var rejected = await Proposal(next,path,0,45,Version(oldPreview));
-                Assert.Contains(rejected.StatusCode, new[] { HttpStatusCode.UnprocessableEntity,HttpStatusCode.Conflict });
-                Assert.Equal(0,(await Data(next.GetAsync(path))).GetProperty("revision").GetInt32());
-            }
+            Assert.Equal(100000L, preview.GetProperty("amountVnd").GetInt64());
+            Assert.Equal(Version(oldPreview), Version(preview));
         }
-        await CheckTariff("",false);
-        await CheckTariff("50",true); // Test fixture only: 45 km changes bands.
+        await CheckTariff("");
+        await CheckTariff("50");
     }
 
     [Theory]
@@ -255,11 +1276,8 @@ public sealed class SiteVisitTests(ApiFactory factory)
         var path = lead + "/site-visit";
         var preview = await Data(Preview(engineer, path, 45));
 
-        Task<HttpResponseMessage> Submit(string? reason) => engineer.PostAsJsonAsync(path + "/proposals", new
-        {
-            expectedRevision = 0, channel = "ON_SITE", officeCode = Office, distanceKm = 45,
-            mapsUrl = Maps, proposedAt = DateTimeOffset.UtcNow.AddDays(4), pricingVersion = Version(preview), reason
-        });
+        Task<HttpResponseMessage> Submit(string? reason) =>
+            Proposal(engineer, path, 0, 45, Version(preview), channel: "ON_SITE", changeReason: reason);
 
         await Expect(HttpStatusCode.BadRequest, Submit(null));
         const string reason = "Khách xác nhận muốn được tư vấn tại vườn.";
@@ -285,7 +1303,7 @@ public sealed class SiteVisitTests(ApiFactory factory)
         await Data(engineer.PutAsJsonAsync(lead + "/channel",new { channel="ON_SITE", expectedRevision=0 }));
         var preview = await Data(Preview(engineer,path, 5m));
         Assert.Equal(0L,preview.GetProperty("amountVnd").GetInt64());
-        await Expect(HttpStatusCode.Conflict,Proposal(engineer,path,0,5,"outdated-test-version"));
+        await Expect(HttpStatusCode.Conflict,Proposal(engineer,path,0,5,"outdated-test-version", staleVersion: true));
         await Data(Proposal(engineer,path,0,5,Version(preview)));
         await Expect(HttpStatusCode.Conflict,Schedule(admin,path,1));
         await Expect(HttpStatusCode.Conflict,engineer.PutAsJsonAsync(lead + "/channel",new { channel="ONLINE",expectedRevision=1 }));
@@ -301,6 +1319,163 @@ public sealed class SiteVisitTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Paid_scheduled_visit_can_depart_before_appointment_and_repeated_request_is_idempotent()
+    {
+        using var engineer = await Login("engineer@example.com");
+        using var admin = await Login("admin@example.com");
+        var path = await ScheduledPaidVisit(engineer, admin);
+
+        var before = await Data(engineer.GetAsync(path));
+        Assert.Equal("WAITING_DEPARTURE", before.GetProperty("current").GetProperty("workStatus").GetString());
+        Assert.True(before.GetProperty("current").GetProperty("canDepart").GetBoolean());
+        var current = before.GetProperty("current");
+        Assert.Equal(current.GetProperty("proposedAt").GetDateTimeOffset().AddHours(-1), current.GetProperty("expectedDepartureAt").GetDateTimeOffset());
+        var started = await Data(Depart(engineer, path, 1));
+        var departedAt = started.GetProperty("current").GetProperty("departedAt").GetDateTimeOffset();
+        Assert.Equal("TRAVELING", started.GetProperty("current").GetProperty("workStatus").GetString());
+        Assert.True(departedAt <= DateTimeOffset.UtcNow);
+
+        var repeated = await Data(Depart(engineer, path, 1));
+        var repeatedAt = repeated.GetProperty("current").GetProperty("departedAt").GetDateTimeOffset();
+        Assert.InRange(Math.Abs((repeatedAt - departedAt).TotalMilliseconds), 0, 1);
+        var id = int.Parse(path.Split('/')[3]);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(1, await db.Set<FarmMonitoring.Domain.Entities.ConsultationHistory>().CountAsync(x => x.ConsultationId == id && x.Action == FarmMonitoring.Domain.Entities.ConsultationAction.SITE_VISIT_DEPARTED));
+    }
+
+    [Fact]
+    public async Task Departure_is_blocked_before_work_start_and_get_returns_the_same_reason()
+    {
+        using var engineer = await Login("engineer@example.com");
+        using var admin = await Login("admin@example.com");
+        var path = await ScheduledPaidVisit(engineer, admin, departureTimePassed: false);
+
+        var current = (await Data(engineer.GetAsync(path))).GetProperty("current");
+        Assert.Equal("WAITING_DEPARTURE", current.GetProperty("workStatus").GetString());
+        Assert.False(current.GetProperty("canDepart").GetBoolean());
+        var reason = current.GetProperty("canDepartReason").GetString();
+        Assert.Contains("Chưa đến thời điểm", reason);
+        await Expect(HttpStatusCode.Conflict, Depart(engineer, path, 1));
+        var unchanged = (await Data(engineer.GetAsync(path))).GetProperty("current");
+        Assert.Equal(reason, unchanged.GetProperty("canDepartReason").GetString());
+        Assert.Equal(JsonValueKind.Null, unchanged.GetProperty("departedAt").ValueKind);
+    }
+
+    [Fact]
+    public async Task Missing_work_start_is_recomputed_from_saved_preparation_and_route_duration()
+    {
+        using var engineer = await Login("engineer@example.com");
+        using var admin = await Login("admin@example.com");
+        var path = await ScheduledPaidVisit(engineer, admin);
+        var id = int.Parse(path.Split('/')[3]);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var proposal = await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().SingleAsync(x => x.ConsultationId == id);
+        var calculatedStart = proposal.ProposedAt!.Value.AddSeconds(-(double)(proposal.PreparationDurationSeconds!.Value + proposal.DrivingDurationSeconds!.Value));
+        proposal.WorkStartAt = null;
+        await db.SaveChangesAsync();
+
+        var current = (await Data(engineer.GetAsync(path))).GetProperty("current");
+        Assert.Equal(calculatedStart, current.GetProperty("workStartAt").GetDateTimeOffset());
+        Assert.True(current.GetProperty("canDepart").GetBoolean());
+        await Data(Depart(engineer, path, 1));
+    }
+
+    [Fact]
+    public async Task Missing_work_start_inputs_do_not_default_to_allowing_departure()
+    {
+        using var engineer = await Login("engineer@example.com");
+        using var admin = await Login("admin@example.com");
+        var path = await ScheduledPaidVisit(engineer, admin);
+        var id = int.Parse(path.Split('/')[3]);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().Where(x => x.ConsultationId == id).ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.WorkStartAt, (DateTimeOffset?)null)
+            .SetProperty(x => x.PreparationDurationSeconds, (decimal?)null)
+            .SetProperty(x => x.DrivingDurationSeconds, (decimal?)null));
+
+        var current = (await Data(engineer.GetAsync(path))).GetProperty("current");
+        Assert.False(current.GetProperty("canDepart").GetBoolean());
+        Assert.Contains("Không đủ dữ liệu", current.GetProperty("canDepartReason").GetString());
+        await Expect(HttpStatusCode.Conflict, Depart(engineer, path, 1));
+    }
+
+    [Fact]
+    public async Task Arrival_and_starting_survey_are_separate_idempotent_transitions()
+    {
+        using var engineer = await Login("engineer@example.com");
+        using var admin = await Login("admin@example.com");
+        var path = await ScheduledPaidVisit(engineer, admin);
+        await Data(Depart(engineer, path, 1));
+        await Expect(HttpStatusCode.BadRequest, Arrive(engineer, path, 1, []));
+
+        var arrivedState = await Data(Arrive(engineer, path, 1, [Png]));
+        var arrived = arrivedState.GetProperty("current");
+        Assert.Equal("ARRIVED", arrived.GetProperty("workStatus").GetString());
+        var arrivedAt = arrived.GetProperty("arrivedAt").GetDateTimeOffset();
+        Assert.Equal(JsonValueKind.Null, arrived.GetProperty("surveyStartedAt").ValueKind);
+        Assert.Single(arrived.GetProperty("arrivalImages").EnumerateArray());
+
+        var repeatedArrival = (await Data(Arrive(engineer, path, 1, [Png]))).GetProperty("current");
+        Assert.InRange(Math.Abs((arrivedAt - repeatedArrival.GetProperty("arrivedAt").GetDateTimeOffset()).TotalMilliseconds), 0, 1);
+        var id = int.Parse(path.Split('/')[3]);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(1, await db.Set<FarmMonitoring.Domain.Entities.ConsultationHistory>().CountAsync(x => x.ConsultationId == id && x.Action == FarmMonitoring.Domain.Entities.ConsultationAction.SITE_VISIT_ARRIVED));
+
+        var surveying = (await Data(StartSurvey(engineer, path, 1))).GetProperty("current");
+        Assert.Equal("SURVEYING", surveying.GetProperty("workStatus").GetString());
+        var surveyStartedAt = surveying.GetProperty("surveyStartedAt").GetDateTimeOffset();
+        Assert.True(surveyStartedAt >= arrivedAt);
+        var repeatedStart = (await Data(StartSurvey(engineer, path, 1))).GetProperty("current");
+        Assert.InRange(Math.Abs((surveyStartedAt - repeatedStart.GetProperty("surveyStartedAt").GetDateTimeOffset()).TotalMilliseconds), 0, 1);
+        Assert.Equal(1, await db.Set<FarmMonitoring.Domain.Entities.ConsultationHistory>().CountAsync(x => x.ConsultationId == id && x.Action == FarmMonitoring.Domain.Entities.ConsultationAction.SITE_VISIT_SURVEY_STARTED));
+    }
+
+    [Fact]
+    public async Task Legacy_paid_scheduled_visit_with_null_work_status_is_derived_read_only_then_started()
+    {
+        using var engineer = await Login("engineer@example.com");
+        using var admin = await Login("admin@example.com");
+        var path = await ScheduledPaidVisit(engineer, admin);
+        var id = int.Parse(path.Split('/')[3]);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().Where(x => x.ConsultationId == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.WorkStatus, (string?)null));
+
+        var legacyState = await Data(engineer.GetAsync(path));
+        var legacy = legacyState.GetProperty("current");
+        Assert.Equal("WAITING_DEPARTURE", legacy.GetProperty("workStatus").GetString());
+        Assert.True(legacy.GetProperty("canDepart").GetBoolean());
+        Assert.Null(await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>().Where(x => x.ConsultationId == id)
+            .Select(x => x.WorkStatus).SingleAsync());
+
+        var started = await Data(Depart(engineer, path, 1));
+        Assert.Equal("TRAVELING", started.GetProperty("current").GetProperty("workStatus").GetString());
+        Assert.NotEqual(JsonValueKind.Null, started.GetProperty("current").GetProperty("departedAt").ValueKind);
+    }
+
+    [Fact]
+    public async Task Visit_without_confirmed_schedule_cannot_depart()
+    {
+        using var engineer = await Login("engineer@example.com");
+        using var admin = await Login("admin@example.com");
+        var lead = await Lead("ON_SITE");
+        var path = lead + "/site-visit";
+        var preview = await Data(Preview(engineer, path, 45m));
+        await Data(Proposal(engineer, path, 0, 45m, Version(preview)));
+        await Data(Review(admin, path, 1, true));
+
+        var detail = await Data(engineer.GetAsync(path));
+        Assert.Null(detail.GetProperty("current").GetProperty("workStatus").GetString());
+        Assert.False(detail.GetProperty("current").GetProperty("canDepart").GetBoolean());
+        await Expect(HttpStatusCode.Conflict, Depart(engineer, path, 1));
+    }
+
+    [Fact]
     public async Task Calculated_quote_return_then_channel_adjustment_waits_for_admin_and_preserves_old_quote()
     {
         using var engineer = await Login("engineer@example.com");
@@ -308,7 +1483,7 @@ public sealed class SiteVisitTests(ApiFactory factory)
         var lead = await Lead("ON_SITE"); var path = lead + "/site-visit";
         var preview = await Data(Preview(engineer,path,165m));
         Assert.Equal("CALCULATED",preview.GetProperty("status").GetString());
-        Assert.Equal(445000L,preview.GetProperty("amountVnd").GetInt64());
+        Assert.Equal(395000L,preview.GetProperty("amountVnd").GetInt64());
         await Expect(HttpStatusCode.BadRequest,Proposal(engineer,path,0,165,Version(preview),620000,"Manual override"));
         await Data(Proposal(engineer,path,0,165,Version(preview)));
         await Expect(HttpStatusCode.BadRequest,Review(admin,path,1,false));
@@ -321,7 +1496,7 @@ public sealed class SiteVisitTests(ApiFactory factory)
         var approved = await Data(Review(admin,path,2,true));
         Assert.Equal("ONLINE",approved.GetProperty("channel").GetString());
         var original = Assert.Single(approved.GetProperty("history").EnumerateArray(),r=>r.GetProperty("revision").GetInt32()==1);
-        Assert.Equal(445000L,original.GetProperty("amountVnd").GetInt64());
+        Assert.Equal(395000L,original.GetProperty("amountVnd").GetInt64());
         Assert.Equal("RETURNED",original.GetProperty("reviewStatus").GetString());
         Assert.Equal(165m,original.GetProperty("distanceKm").GetDecimal());
         await Expect(HttpStatusCode.Created,Survey(engineer,lead));
@@ -338,21 +1513,62 @@ public sealed class SiteVisitTests(ApiFactory factory)
         await Data(Review(admin,path,1,true));
         var second = await Data(Preview(engineer,path,100));
         var later = DateTimeOffset.UtcNow.AddDays(7);
-        var newRevision = await Data(engineer.PostAsJsonAsync(path+"/proposals",new {
-            expectedRevision=1,officeCode=Office,distanceKm=100,mapsUrl=Maps, proposedAt=later,
-            pricingVersion=Version(second), amountVnd=0 // Untrusted UI value cannot override computed amount.
-        }));
+        var newRevision = await Data(Proposal(engineer, path, 1, 100, Version(second), proposedAt: later,
+            amountVnd: 0)); // Untrusted UI value cannot override computed amount.
         var revised = newRevision.GetProperty("current");
         Assert.Equal(2,revised.GetProperty("revision").GetInt32());
-        Assert.Equal(400000L,revised.GetProperty("amountVnd").GetInt64());
+        Assert.Equal(200000L,revised.GetProperty("amountVnd").GetInt64());
         Assert.Equal("PENDING",revised.GetProperty("reviewStatus").GetString());
         var earlier = Assert.Single(newRevision.GetProperty("history").EnumerateArray(),p=>p.GetProperty("revision").GetInt32()==1);
         Assert.Equal("APPROVED",earlier.GetProperty("reviewStatus").GetString());
-        Assert.Equal(200000L,earlier.GetProperty("amountVnd").GetInt64());
+        Assert.Equal(100000L,earlier.GetProperty("amountVnd").GetInt64());
         Assert.True(earlier.GetProperty("proposedAt").GetDateTimeOffset()<later);
         await Expect(HttpStatusCode.Conflict,Schedule(admin,path,1));
         await Expect(HttpStatusCode.Conflict,Schedule(admin,path,2));
         await Expect(HttpStatusCode.Conflict,Review(admin,path,1,true));
+    }
+
+    [Fact]
+    public async Task Paid_visit_can_be_rescheduled_without_creating_another_receipt()
+    {
+        using var admin = await Login("admin@example.com");
+        using var engineer = await Login("engineer@example.com");
+        var lead = await Lead("ON_SITE");
+        var path = lead + "/site-visit";
+        await Data(Proposal(engineer, path, 0, 45, ""));
+        await Data(Review(admin, path, 1, true));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var id = int.Parse(lead.Split('/')[^1]);
+        var now = DateTimeOffset.UtcNow;
+        var original = await db.Set<FarmMonitoring.Domain.Entities.SiteVisitProposal>()
+            .SingleAsync(p => p.ConsultationId == id);
+        original.DrivingDurationSeconds = 10800;
+        original.WorkStartAt = now.AddMinutes(-1);
+        original.Payment = new()
+        {
+            Source = "PAYOS", PaidAmountVnd = 100000, PaidAt = now.AddHours(-1),
+            VerifiedAt = now.AddHours(-1), Reference = "PAID-RESCHEDULE"
+        };
+        await db.SaveChangesAsync();
+
+        await Data(admin.PostAsJsonAsync(path + "/review", new { expectedRevision = 1, decision = "REQUEST_RESCHEDULE" }));
+        using var routed = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?> { ["SiteVisitLeadTime:Enabled"] = "true" })));
+        using var routedEngineer = routed.CreateClient();
+        routedEngineer.DefaultRequestHeaders.Authorization = engineer.DefaultRequestHeaders.Authorization;
+        var proposedAt = now.AddDays(3);
+        var next = (await Data(routedEngineer.PostAsJsonAsync(path + "/proposals", new
+        {
+            expectedRevision = 1, proposedAt, preparationHours = 2.5m, surveyDurationMinutes = 60
+        }))).GetProperty("current");
+        Assert.Equal("CONFIRMED", next.GetProperty("paymentStatus").GetString());
+        Assert.Equal("PAID-RESCHEDULE", next.GetProperty("payment").GetProperty("reference").GetString());
+        Assert.Equal(proposedAt.AddHours(-5.5), next.GetProperty("paymentDeadlineAt").GetDateTimeOffset());
+        await Data(Review(admin, path, 2, true));
+        await Data(Schedule(admin, path, 2));
+        Assert.Equal(1, await db.Set<FarmMonitoring.Domain.Entities.SiteVisitPayment>().CountAsync(p => p.Reference == "PAID-RESCHEDULE"));
     }
 
     [Fact]
@@ -367,7 +1583,7 @@ public sealed class SiteVisitTests(ApiFactory factory)
         await Expect(HttpStatusCode.Forbidden, outsider.GetAsync(path));
         await Expect(HttpStatusCode.Forbidden, Proposal(outsider,path,0,45,"unused"));
         var preview = await Data(Preview(engineer,path,45));
-        Assert.Equal(200000L, preview.GetProperty("amountVnd").GetInt64());
+        Assert.Equal(100000L, preview.GetProperty("amountVnd").GetInt64());
         await Data(Proposal(engineer,path,0,45,Version(preview)));
         await Expect(HttpStatusCode.Forbidden, Review(engineer,path,1,true));
         await Data(Review(admin,path,1,true));
@@ -376,15 +1592,15 @@ public sealed class SiteVisitTests(ApiFactory factory)
         object Bill(long amount, string png=Png) => new { expectedRevision=1,paidAmountVnd=amount,paidAt,reference="BANK-"+lead.Split('/')[^1],
             bills=new[] {new {contentType="image/png", dataBase64=png}} };
         var confirm = path+"/payments/confirm";
-        await Expect(HttpStatusCode.Forbidden,engineer.PostAsJsonAsync(confirm,Bill(200000)));
-        await Expect(HttpStatusCode.UnprocessableEntity,admin.PostAsJsonAsync(confirm,Bill(199999)));
-        await Expect(HttpStatusCode.BadRequest,admin.PostAsJsonAsync(confirm,Bill(200000,"AAAA")));
+        await Expect(HttpStatusCode.Forbidden,engineer.PostAsJsonAsync(confirm,Bill(100000)));
+        await Expect(HttpStatusCode.UnprocessableEntity,admin.PostAsJsonAsync(confirm,Bill(99999)));
+        await Expect(HttpStatusCode.BadRequest,admin.PostAsJsonAsync(confirm,Bill(100000,"AAAA")));
         await Expect(HttpStatusCode.Conflict,Schedule(admin,path,1));
-        await OneTransition(()=>admin.PostAsJsonAsync(confirm,Bill(200000)));
+        await OneTransition(()=>admin.PostAsJsonAsync(confirm,Bill(100000)));
         var verified = (await Data(admin.GetAsync(path))).GetProperty("current");
         Assert.Equal("CONFIRMED",verified.GetProperty("paymentStatus").GetString());
         var payment = verified.GetProperty("payment");
-        Assert.Equal(200000L,payment.GetProperty("paidAmountVnd").GetInt64());
+        Assert.Equal(100000L,payment.GetProperty("paidAmountVnd").GetInt64());
         Assert.Equal("BANK-"+lead.Split('/')[^1],payment.GetProperty("reference").GetString());
         var adminId = (await Data(admin.GetAsync("/api/auth/me"))).GetProperty("id").GetInt32();
         Assert.Equal(adminId,payment.GetProperty("verifiedBy").GetInt32());
@@ -392,6 +1608,40 @@ public sealed class SiteVisitTests(ApiFactory factory)
         Assert.Equal(Png,Assert.Single(payment.GetProperty("bills").EnumerateArray()).GetProperty("dataBase64").GetString());
         var engineerPayment = (await Data(engineer.GetAsync(path))).GetProperty("current").GetProperty("payment");
         Assert.True(!engineerPayment.TryGetProperty("bills",out var bills) || bills.ValueKind==JsonValueKind.Null);
+        Assert.Equal(100_000, engineerPayment.GetProperty("paidAmountVnd").GetInt64());
+        using var owner = await Login("owner@example.com");
+        using var guest = factory.CreateApiClient();
+        await Expect(HttpStatusCode.Forbidden, owner.GetAsync(path));
+        await Expect(HttpStatusCode.Unauthorized, guest.GetAsync(path));
+        var technicianEmail = $"receipt-technician-{Guid.NewGuid():N}@example.com";
+        await Data(admin.PostAsJsonAsync("/api/users", new
+        {
+            email = technicianEmail, fullName = "Receipt fixture", password = "Test-password-123!", roles = new[] { "Technician" }
+        }));
+        using var technician = await Login(technicianEmail);
+        await Expect(HttpStatusCode.Forbidden, technician.GetAsync(path));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var ownerId = await ConsultationTestAssignment.EngineerIdAsync(owner);
+        var leadId = int.Parse(lead.Split('/')[^1], System.Globalization.CultureInfo.InvariantCulture);
+        var farm = new FarmMonitoring.Domain.Entities.Farm { Name = "Receipt fixture", CreatedAt = DateTimeOffset.UtcNow };
+        farm.UserFarms.Add(new() { UserId = ownerId, CreatedAt = DateTimeOffset.UtcNow });
+        db.Add(farm);
+        await db.SaveChangesAsync();
+        await db.Consultations.Where(row => row.Id == leadId).ExecuteUpdateAsync(set => set
+            .SetProperty(row => row.OwnerId, ownerId).SetProperty(row => row.FarmId, farm.Id));
+        await Expect(HttpStatusCode.Forbidden, owner.GetAsync(path));
+        await Expect(HttpStatusCode.Forbidden, owner.PostAsJsonAsync(path + "/fee-preview", new
+        {
+            officeCode = Office, destination = new SiteVisitCoordinates(10.25m, 106.75m),
+            adjustment = new { distanceKm = 50, source = "CUSTOMER", reason = "Owner fixture" }
+        }));
+        await Expect(HttpStatusCode.Forbidden, owner.PostAsJsonAsync(path + "/review",
+            new { expectedRevision = 1, decision = "REQUEST_RESCHEDULE" }));
+        var receipt = await db.Set<FarmMonitoring.Domain.Entities.SiteVisitPayment>().AsNoTracking()
+            .SingleAsync(row => row.Reference == "BANK-" + leadId);
+        Assert.Equal(100_000, receipt.PaidAmountVnd);
         await Expect(HttpStatusCode.Forbidden,outsider.GetAsync(path));
         await Expect(HttpStatusCode.Conflict,Proposal(engineer,path,1,45,Version(preview)));
         await Expect(HttpStatusCode.Conflict,Survey(engineer,lead));

@@ -30,6 +30,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using FarmMonitoring.Application.Features.Consultations;
+using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Infrastructure;
 
 namespace FarmMonitoring.Api.Extensions;
 
@@ -37,6 +40,29 @@ public static class ApiServiceExtensions
 {
     public static IServiceCollection AddApiServices(this IServiceCollection services)
     {
+        services.AddHttpClient(GoogleMapsLinkResolver.ClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
+                MaxResponseHeadersLength = 32, ConnectCallback = GoogleMapsLinkResolver.ConnectAsync
+            });
+        services.AddScoped<ISiteVisitMapResolver>(provider =>
+        {
+            var factory = provider.GetRequiredService<IHttpClientFactory>();
+            return new GoogleMapsLinkResolver(() => factory.CreateClient(GoogleMapsLinkResolver.ClientName));
+        });
+        services.AddOptions<SiteVisitLeadTimeSettings>().BindConfiguration("SiteVisitLeadTime");
+        services.AddOptions<OsrmRoutingSettings>().BindConfiguration("SiteVisitRouting");
+        services.AddSingleton<ISiteVisitRouteQuotes, SiteVisitRouteQuotes>();
+        services.AddSingleton(provider => new SiteVisitLeadTimePolicy(provider.GetRequiredService<IOptions<SiteVisitLeadTimeSettings>>().Value));
+        services.AddHttpClient("SiteVisitOsrm", client => client.DefaultRequestHeaders.UserAgent.ParseAdd("SmartFarm/1.0"))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        }).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddSingleton<ISiteVisitRoutingClient>(provider => new OsrmRoutingClient(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient("SiteVisitOsrm"),
+            provider.GetRequiredService<IOptions<OsrmRoutingSettings>>().Value));
         services.AddScoped<AuthService>();
         services.AddScoped<RentalService>();
         services.AddScoped<DeviceIncidentService>();

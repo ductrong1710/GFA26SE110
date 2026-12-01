@@ -7,45 +7,61 @@ namespace FarmMonitoring.UnitTests;
 
 public class SiteVisitPricingTests
 {
-    private static SiteVisitPricingSettings Fixture(string? t1 = "40", string? t2 = "100") => new()
+    [Fact]
+    public void Travel_fee_policy_bounds_preserve_exact_nonnegative_wire_amounts()
     {
-        Version = "test-v1", T1Km = t1, T2Km = t2,
+        const long max = 9_007_199_254_740_991;
+        var policy = new UpdateTravelFeePolicy(1, 40, 65, 100, max, max, 0, "Boundary fixture");
+        var tariff = policy.Validate();
+        Assert.Equal(0, SiteVisitPricing.CalculateRoadFee(39_999m, tariff));
+        Assert.Equal(max, SiteVisitPricing.CalculateRoadFee(40_000m, tariff));
+        var amount = SiteVisitPricing.CalculateRoadFee(SiteVisitPricing.MaximumDistanceKm * 1000, tariff);
+        Assert.Equal(max, amount);
+        Assert.Equal("9007199254740991", JsonSerializer.Serialize(amount));
+        Assert.Throws<ValidationException>(() => (policy with { FirstTierVnd = max + 1, BaseVnd = max + 1 }).Validate());
+        Assert.Throws<ValidationException>(() => (policy with { ExtraVndPerKm = 1 }).Validate());
+        Assert.Throws<ValidationException>(() => (policy with { ExtraVndPerKm = long.MaxValue }).Validate());
+    }
+
+    [Fact]
+    public void Breakdown_preserves_the_raw_distance_and_stored_price()
+    {
+        var breakdown = SiteVisitPricing.ExplainFee(165990m, 397970);
+        Assert.NotNull(breakdown);
+        Assert.Equal(65990m, breakdown.ExcessMeters);
+        Assert.Equal(65.99m, breakdown.RoundedExcessKm);
+        Assert.Equal(197970, breakdown.ExtraFeeVnd);
+        Assert.Equal(397970, breakdown.TotalVnd);
+        Assert.Null(SiteVisitPricing.ExplainFee(165990m, 397999));
+    }
+
+    private static SiteVisitPricingSettings Fixture() => new()
+    {
         Offices = new() { ["OFFICE_1"] = "Trụ sở 1", ["OFFICE_2"] = "Trụ sở 2" }
     };
 
     [Theory]
-    [InlineData("39.99", 0)]
-    [InlineData("40", 0)]
-    [InlineData("40.01", 200000)]
-    [InlineData("99.99", 200000)]
+    [InlineData("39.9", 0)]
+    [InlineData("39.999", 0)]
+    [InlineData("40", 100000)]
+    [InlineData("40.1", 100000)]
+    [InlineData("65", 100000)]
+    [InlineData("65.001", 200000)]
     [InlineData("100", 200000)]
-    [InlineData("100.01", 400000)]
-    [InlineData("149.99", 400000)]
-    [InlineData("150", 400000)]
-    [InlineData("150.01", 400030)]
-    [InlineData("165", 445000)]
+    [InlineData("100.001", 200003)]
+    [InlineData("100.1", 200300)]
+    [InlineData("101", 203000)]
+    [InlineData("101.1", 203300)]
+    [InlineData("150", 350000)]
+    [InlineData("200", 500000)]
     public void Rates_use_original_km_and_inclusive_upper_bound(string text, int fee)
     {
-        var result = new SiteVisitPricing(Fixture()).Preview("OFFICE_1", decimal.Parse(text, CultureInfo.InvariantCulture));
+        var km = decimal.Parse(text, CultureInfo.InvariantCulture);
+        var result = new SiteVisitPricing(Fixture()).Preview("OFFICE_1", km);
         Assert.Equal("CALCULATED", result.Status);
         Assert.Equal((long?)fee, result.AmountVnd);
+        Assert.Equal((long)fee, SiteVisitPricing.CalculateRoadFee(km * 1000));
         Assert.NotNull(result.PricingVersion);
-    }
-
-    [Theory]
-    [InlineData(null, "80")]
-    [InlineData("20", null)]
-    [InlineData("20", "20")]
-    [InlineData("20", "150")]
-    [InlineData("40", "20")]
-    [InlineData("0", "80")]
-    [InlineData("20.001", "80")]
-    [InlineData("not-a-number", "80")]
-    public void Invalid_tariff_never_quotes_zero(string? t1, string? t2)
-    {
-        var result = new SiteVisitPricing(Fixture(t1, t2)).Preview("OFFICE_2", 10);
-        Assert.Equal("PRICING_NOT_CONFIGURED", result.Status);
-        Assert.Null(result.AmountVnd);
     }
 
     [Fact]
@@ -57,10 +73,10 @@ public class SiteVisitPricingTests
     }
 
     [Fact]
-    public void Changed_configuration_invalidates_old_preview_even_with_same_version_label()
+    public void Changed_distance_invalidates_old_preview()
     {
         var before = new SiteVisitPricing(Fixture()).Preview("OFFICE_1", 41);
-        var after = new SiteVisitPricing(Fixture("41")).Preview("OFFICE_1", 41);
+        var after = new SiteVisitPricing(Fixture()).Preview("OFFICE_1", 39.999m);
         Assert.NotEqual(before.PricingVersion, after.PricingVersion);
         Assert.NotEqual(before.AmountVnd, after.AmountVnd);
     }
@@ -68,7 +84,7 @@ public class SiteVisitPricingTests
     [Theory]
     [InlineData("150.000000000000000000000000000000001")]
     [InlineData("2e1")]
-    [InlineData("20.001")]
+    [InlineData("20.0001")]
     public void Preview_and_submit_reject_invalid_wire_precision_before_decimal_rounding(string token)
     {
         var json = "{\"DistanceKm\":" + token + "}";
@@ -81,7 +97,7 @@ public class SiteVisitPricingTests
     [InlineData("OFFICE_1", "0")]
     [InlineData("OFFICE_1", "-0.01")]
     [InlineData("OFFICE_1", "10000000")]
-    [InlineData("OFFICE_2", "149.999")]
+    [InlineData("OFFICE_2", "149.9999")]
     [InlineData("OTHER", "2")]
     public void Invalid_input_is_rejected(string office, string text) =>
         Assert.Throws<ValidationException>(() => new SiteVisitPricing(Fixture()).Preview(office, decimal.Parse(text, CultureInfo.InvariantCulture)));

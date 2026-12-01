@@ -49,6 +49,7 @@ public static class DependencyInjection
         services.AddScoped<SiteVisitPricing>();
         services.AddScoped<IConsultationRepository, ConsultationRepository>();
         services.AddHostedService<ConsultationAssignmentWorker>();
+        services.AddScoped<ITravelFeePolicies, TravelFeePolicyRepository>();
         services.AddScoped<ITechnicalFeePolicies, TechnicalFeePolicyRepository>();
         services.AddScoped<CropFlexPolicyRepository>();
         services.AddScoped<ICropFlexPolicies>(provider => provider.GetRequiredService<CropFlexPolicyRepository>());
