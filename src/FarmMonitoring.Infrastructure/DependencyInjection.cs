@@ -1,4 +1,5 @@
 using FarmMonitoring.Application.Features.Consultations;
+using FarmMonitoring.Application.Features.TechnicalFees;
 using FarmMonitoring.Application.Features.PublicInformation;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Application.Features.CropSeasons;
@@ -47,6 +48,7 @@ public static class DependencyInjection
         services.AddScoped<SiteVisitPricing>();
         services.AddScoped<IConsultationRepository, ConsultationRepository>();
         services.AddHostedService<ConsultationAssignmentWorker>();
+        services.AddScoped<ITechnicalFeePolicies, TechnicalFeePolicyRepository>();
         services.AddScoped<IProposalRepository, ProposalRepository>();
         services.AddScoped<IInstallationDossierRepository, InstallationDossierRepository>();
         services.AddScoped<DossierCustomerProvisioner>();
