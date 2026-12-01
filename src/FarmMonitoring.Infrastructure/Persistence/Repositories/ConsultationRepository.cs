@@ -105,6 +105,9 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
         return new(items, total, query.Page, query.PageSize);
     }
 
+    public Task<int?> GetZoneExpansionIdAsync(int id, CancellationToken ct) => db.Set<RentalZoneExpansion>()
+        .Where(x => x.ConsultationId == id).Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
+
     public Task<Consultation?> GetAsync(int id, CancellationToken ct) =>
         db.Consultations.AsNoTracking().Include(x => x.History).SingleOrDefaultAsync(x => x.Id == id, ct);
 

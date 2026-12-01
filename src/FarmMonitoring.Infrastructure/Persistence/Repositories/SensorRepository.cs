@@ -8,7 +8,7 @@ using Npgsql;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class SensorRepository(AppDbContext db) : ISensorRepository
+public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISensorRepository
 {
     public async Task<T> InTransactionAsync<T>(Func<Task<T>> action, CancellationToken ct)
     {
@@ -49,7 +49,13 @@ public sealed class SensorRepository(AppDbContext db) : ISensorRepository
     }
     public async Task<PagedResult<SensorNodeResponse>> ListNodesAsync(SensorNodeQuery query, FarmAccessScope scope, CancellationToken ct)
     {
-        var rows = db.SensorNodes.AsNoTracking().ForFarms(db, scope, x => x.Zone.FarmId);
+        var pending = FarmAccessQuery.PendingExpansionZoneIds(db);
+        var rows = db.SensorNodes.AsNoTracking().ForFarms(db, scope, x => x.Zone.FarmId).Where(x => !pending.Contains(x.ZoneId));
+        if (!scope.IsAdministrator)
+        {
+            var expired = FarmAccessQuery.ExpiredElectronicZoneIds(db, clock.GetUtcNow());
+            rows = rows.Where(x => !expired.Contains(x.ZoneId) && x.PendingRentalSupplementId == null);
+        }
         if (query.ZoneId is not null) rows = rows.Where(x => x.ZoneId == query.ZoneId);
         if (query.FarmId is not null) rows = rows.Where(x => x.Zone.FarmId == query.FarmId);
         if (query.IsActive is not null) rows = rows.Where(x => x.IsActive == query.IsActive);
@@ -66,7 +72,7 @@ public sealed class SensorRepository(AppDbContext db) : ISensorRepository
     }
     public async Task<PagedResult<SensorChannelResponse>> ListChannelsAsync(int nodeId, PageQuery query, CancellationToken ct)
     {
-        var rows = db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId);
+        var rows = db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId && x.PendingRentalSupplementId == null);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var term = query.Search.Trim().ToLowerInvariant();

@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class SensorDataRepository(AppDbContext db) : ISensorDataRepository
+public sealed class SensorDataRepository(AppDbContext db, TimeProvider clock) : ISensorDataRepository
 {
     public async Task<PagedResult<ArchivedRecordResponse>> UnresolvedAsync(int nodeId, PageQuery query, CancellationToken ct)
     {
@@ -23,7 +23,13 @@ public sealed class SensorDataRepository(AppDbContext db) : ISensorDataRepositor
         x.SourceRecordKey, x.Value, x.MeasuredAt, x.CollectedAt, x.ReceivedAt, x.QualityStatus, x.IsValid, x.ValidationError);
     public async Task<PagedResult<ReadingResponse>> ListAsync(ReadingQuery query, int? channelId, FarmAccessScope scope, CancellationToken ct)
     {
-        var rows = db.SensorReadings.AsNoTracking().ForFarms(db, scope, x => x.SensorChannel.SensorNode.Zone.FarmId);
+        var pending = FarmAccessQuery.PendingExpansionZoneIds(db);
+        var rows = db.SensorReadings.AsNoTracking().ForFarms(db, scope, x => x.SensorChannel.SensorNode.Zone.FarmId).Where(x => !pending.Contains(x.SensorChannel.SensorNode.ZoneId));
+        if (!scope.IsAdministrator)
+        {
+            var expired = FarmAccessQuery.ExpiredElectronicZoneIds(db, clock.GetUtcNow());
+            rows = rows.Where(x => !expired.Contains(x.SensorChannel.SensorNode.ZoneId) && x.SensorChannel.PendingRentalSupplementId == null);
+        }
         var channel = channelId ?? query.SensorChannelId;
         if (channel.HasValue) rows = rows.Where(x => x.SensorChannelId == channel);
         if (query.SensorNodeId.HasValue) rows = rows.Where(x => x.SensorChannel.SensorNodeId == query.SensorNodeId);
@@ -38,7 +44,7 @@ public sealed class SensorDataRepository(AppDbContext db) : ISensorDataRepositor
     }
     public async Task<IReadOnlyList<LatestChannelResponse>> LatestAsync(int nodeId, CancellationToken ct)
     {
-        var channels = await db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId).OrderBy(x => x.Id)
+        var channels = await db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId && x.PendingRentalSupplementId == null).OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.ChannelCode, x.SensorType.Unit }).ToArrayAsync(ct);
         var readings = await db.SensorReadings.AsNoTracking().Where(x => x.SensorChannel.SensorNodeId == nodeId && x.IsValid &&
             !db.SensorReadings.Any(other => other.SensorChannelId == x.SensorChannelId && other.IsValid &&
@@ -58,7 +64,7 @@ public sealed class SensorDataRepository(AppDbContext db) : ISensorDataRepositor
         var type = await db.SensorTypes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == typeId, ct) ?? throw new NotFoundException("Sensor type not found.");
         var zones = await db.Zones.AsNoTracking().Where(x => zoneIds.Contains(x.Id)).OrderBy(x => x.Id).Select(x => new { x.Id, x.Name }).ToArrayAsync(ct);
         if (zones.Length != zoneIds.Length) throw new NotFoundException("A selected zone was not found.");
-        var summaries = await db.SensorReadings.AsNoTracking().Where(x => x.IsValid && x.SensorChannel.SensorTypeId == typeId
+        var summaries = await db.SensorReadings.AsNoTracking().Where(x => x.IsValid && x.SensorChannel.PendingRentalSupplementId == null && x.SensorChannel.SensorTypeId == typeId
             && zoneIds.Contains(x.SensorChannel.SensorNode.ZoneId) && x.MeasuredAt >= from && x.MeasuredAt <= to)
             .GroupBy(x => x.SensorChannel.SensorNode.ZoneId).Select(g => new { ZoneId = g.Key, Count = g.LongCount(), Min = g.Min(x => x.Value), Max = g.Max(x => x.Value), Average = g.Average(x => x.Value) }).ToArrayAsync(ct);
         return zones.Select(z => { var s = summaries.SingleOrDefault(x => x.ZoneId == z.Id); return new ZoneComparisonResponse(z.Id, z.Name, typeId, type.Unit, from, to, s?.Count ?? 0, s?.Min, s?.Max, s?.Average); }).ToArray();

@@ -18,12 +18,20 @@ public sealed class EquipmentRepository(AppDbContext db) : IEquipmentRepository
     }
     private IQueryable<RentalDeviceAssignment> Rentals(int actorId, bool admin) =>
         FarmAccessQuery.RentalAssignments(db, new(actorId, admin)).AsNoTracking();
+    private IQueryable<ElectronicRentalZone> ElectronicTerms(int actorId, bool admin, DateTimeOffset now, int deviceId, bool uav)
+    {
+        var installed = FarmAccessQuery.ElectronicEquipment(db, new(actorId, admin), now)
+            .Where(x => uav ? x.Setup.UavId == deviceId : x.Setup.GatewayId == deviceId);
+        return db.Set<ElectronicRentalZone>().Where(x => installed.Any(i => i.RentalZoneId == x.Id));
+    }
     public async Task<EquipmentRental?> ReadRentalAsync(int deviceId, bool uav, int actorId, DateTimeOffset now, CancellationToken ct)
     {
         var admin = await IsAdminAsync(actorId, ct);
         var rental = await Rentals(actorId, admin).Where(x => uav ? x.UavId == deviceId : x.GatewayId == deviceId)
             .Select(x => new EquipmentRental(x.Contract.FarmId, x.Contract.StartAt, x.Contract.EndAt,
                 x.Contract.Status == RentalStatus.ACTIVE && x.Contract.EndAt <= now ? "EXPIRED" : x.Contract.Status.ToString())).SingleOrDefaultAsync(ct);
+        rental ??= await ElectronicTerms(actorId, admin, now, deviceId, uav).OrderByDescending(x => x.EndsAt)
+            .Select(x => new EquipmentRental(x.Rental.RentalContract!.FarmId, x.StartsAt, x.EndsAt, "ACTIVE")).FirstOrDefaultAsync(ct);
         if (!admin && rental is null) throw new AccessDeniedException("This equipment is not assigned to your rental.");
         return rental;
     }
@@ -31,8 +39,10 @@ public sealed class EquipmentRepository(AppDbContext db) : IEquipmentRepository
     {
         var admin = await IsAdminAsync(actorId, ct);
         var rentals = Rentals(actorId, admin);
+        var electronic = FarmAccessQuery.ElectronicEquipment(db, new(actorId, admin), now);
+        var zones = db.Set<ElectronicRentalZone>();
         var rows = db.Uavs.AsNoTracking();
-        if (!admin) rows = rows.Where(x => rentals.Any(r => r.UavId == x.Id));
+        if (!admin) rows = rows.Where(x => rentals.Any(r => r.UavId == x.Id) || electronic.Any(e => e.Setup.UavId == x.Id));
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var term = query.Search.Trim().ToLowerInvariant();
@@ -42,15 +52,19 @@ public sealed class EquipmentRepository(AppDbContext db) : IEquipmentRepository
         var items = await rows.OrderBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(x => new UavResponse(x.Id, x.Code, x.Name, x.Model, x.Status, x.BatteryPercent, x.LastSeenAt,
                 x.IsActive, x.CreatedAt, x.UpdatedAt, rentals.Where(r => r.UavId == x.Id).Select(r => new EquipmentRental(r.Contract.FarmId,
-                    r.Contract.StartAt, r.Contract.EndAt, r.Contract.Status == RentalStatus.ACTIVE && r.Contract.EndAt <= now ? "EXPIRED" : r.Contract.Status.ToString())).FirstOrDefault())).ToArrayAsync(ct);
+                    r.Contract.StartAt, r.Contract.EndAt, r.Contract.Status == RentalStatus.ACTIVE && r.Contract.EndAt <= now ? "EXPIRED" : r.Contract.Status.ToString())).FirstOrDefault()
+                ?? zones.Where(z => electronic.Any(e => e.RentalZoneId == z.Id && e.Setup.UavId == x.Id)).OrderByDescending(z => z.EndsAt)
+                    .Select(z => new EquipmentRental(z.Rental.RentalContract!.FarmId, z.StartsAt, z.EndsAt, "ACTIVE")).FirstOrDefault())).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
     public async Task<PagedResult<GatewayResponse>> ListGatewaysAsync(PageQuery query, int actorId, DateTimeOffset now, CancellationToken ct)
     {
         var admin = await IsAdminAsync(actorId, ct);
         var rentals = Rentals(actorId, admin);
+        var electronic = FarmAccessQuery.ElectronicEquipment(db, new(actorId, admin), now);
+        var zones = db.Set<ElectronicRentalZone>();
         var rows = db.Gateways.AsNoTracking();
-        if (!admin) rows = rows.Where(x => rentals.Any(r => r.GatewayId == x.Id));
+        if (!admin) rows = rows.Where(x => rentals.Any(r => r.GatewayId == x.Id) || electronic.Any(e => e.Setup.GatewayId == x.Id));
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var term = query.Search.Trim().ToLowerInvariant();
@@ -60,7 +74,9 @@ public sealed class EquipmentRepository(AppDbContext db) : IEquipmentRepository
         var items = await rows.OrderBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(x => new GatewayResponse(x.Id, x.Code, x.Name, x.GatewayType, x.Status, x.UavId, x.BatteryPercent,
                 x.LastSeenAt, x.FirmwareVersion, x.IsActive, x.CreatedAt, x.UpdatedAt, rentals.Where(r => r.GatewayId == x.Id).Select(r => new EquipmentRental(r.Contract.FarmId,
-                    r.Contract.StartAt, r.Contract.EndAt, r.Contract.Status == RentalStatus.ACTIVE && r.Contract.EndAt <= now ? "EXPIRED" : r.Contract.Status.ToString())).FirstOrDefault())).ToArrayAsync(ct);
+                    r.Contract.StartAt, r.Contract.EndAt, r.Contract.Status == RentalStatus.ACTIVE && r.Contract.EndAt <= now ? "EXPIRED" : r.Contract.Status.ToString())).FirstOrDefault()
+                ?? zones.Where(z => electronic.Any(e => e.RentalZoneId == z.Id && e.Setup.GatewayId == x.Id)).OrderByDescending(z => z.EndsAt)
+                    .Select(z => new EquipmentRental(z.Rental.RentalContract!.FarmId, z.StartsAt, z.EndsAt, "ACTIVE")).FirstOrDefault())).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
     public Task<Uav?> FindUavAsync(int id, CancellationToken ct) => db.Uavs.SingleOrDefaultAsync(x => x.Id == id, ct);

@@ -13,13 +13,23 @@ public sealed class MissionRepository(AppDbContext db) : IMissionRepository
     {
         if (mission.UavId is null && mission.GatewayId is null) return;
         var end = mission.ScheduledEndAt > now ? mission.ScheduledEndAt.Value : now;
+        var expiredZones = FarmAccessQuery.ExpiredElectronicZoneIds(db, end).Union(FarmAccessQuery.PendingExpansionZoneIds(db));
+        var targets = mission.Targets.Select(x => x.SensorNodeId).ToArray();
+        if (await db.SensorNodes.AnyAsync(x => targets.Contains(x.Id) && expiredZones.Contains(x.ZoneId), ct) ||
+            mission.ZoneId is int zone && await expiredZones.ContainsAsync(zone, ct))
+            throw new BusinessRuleException("Lịch nhiệm vụ vượt quá kỳ hạn thuê của khu vực đã chọn.");
         var devices = db.RentalDeviceAssignments.Where(x => x.ReturnedAt == null && x.Contract.FarmId == mission.FarmId &&
             x.Contract.OwnerId == mission.CreatedByUserId &&
             x.Contract.Status == RentalStatus.ACTIVE && x.Contract.StartAt <= now && x.Contract.EndAt > now && x.Contract.EndAt >= end &&
             db.UserFarms.Any(f => f.FarmId == mission.FarmId && f.UserId == x.Contract.OwnerId && f.User.IsActive &&
                 f.User.UserRoles.Any(r => r.Role.Name == FarmMonitoring.Domain.Constants.RoleNames.FarmOwner)));
-        if (mission.UavId is int uav && !await devices.AnyAsync(x => x.UavId == uav, ct) ||
-            mission.GatewayId is int gateway && !await devices.AnyAsync(x => x.GatewayId == gateway, ct))
+        var electronic = db.Set<ElectronicRentalZone>().Where(x => x.StartsAt <= now && x.EndsAt > now && x.EndsAt >= end &&
+            x.Rental.RentalContract!.FarmId == mission.FarmId && x.Rental.RentalContract.OwnerId == mission.CreatedByUserId &&
+            x.Rental.RentalContract.Status == RentalStatus.ACTIVE &&
+            FarmAccessQuery.AssignedFarmIds(db, mission.CreatedByUserId).Contains(mission.FarmId))
+            .SelectMany(x => x.Serials).Where(x => x.Setup.ReleasedAt == null);
+        if (mission.UavId is int uav && !await devices.AnyAsync(x => x.UavId == uav, ct) && !await electronic.AnyAsync(x => x.Setup.UavId == uav, ct) ||
+            mission.GatewayId is int gateway && !await devices.AnyAsync(x => x.GatewayId == gateway, ct) && !await electronic.AnyAsync(x => x.Setup.GatewayId == gateway, ct))
             throw new BusinessRuleException("Selected UAV and gateway require an active rental belonging to the mission owner on this farm and covering the mission period.");
     }
     public async Task<T> InTransactionAsync<T>(Func<Task<T>> action, CancellationToken ct)

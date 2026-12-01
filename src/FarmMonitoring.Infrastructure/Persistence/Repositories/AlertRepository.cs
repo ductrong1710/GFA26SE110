@@ -76,7 +76,7 @@ public sealed class AlertRepository(AppDbContext db) : IAlertRepository
     public Task SaveAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
     public async Task<PagedResult<AlertResponse>> ListAsync(AlertQuery query, FarmAccessScope scope, CancellationToken ct)
     {
-        var rows = db.Alerts.AsNoTracking().ForFarms(db, scope, FarmAccessQuery.AlertFarm);
+        var rows = FarmAccessQuery.OperationalAlerts(db).AsNoTracking().ForFarms(db, scope, FarmAccessQuery.AlertFarm);
         if (query.Status is not null) { var value = Enum.Parse<AlertStatus>(query.Status); rows = rows.Where(x => x.Status == value); }
         if (query.Severity is not null) { var value = Enum.Parse<AlertSeverity>(query.Severity); rows = rows.Where(x => x.Severity == value); }
         if (query.AlertType is not null) { var value = Enum.Parse<AlertType>(query.AlertType); rows = rows.Where(x => x.AlertType == value); }

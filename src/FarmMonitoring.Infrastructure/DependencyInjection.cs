@@ -92,6 +92,8 @@ public static class DependencyInjection
                 "Rental expiration interval, warning days or batch size is invalid.").ValidateOnStart();
         services.AddSingleton(provider => provider.GetRequiredService<IOptions<RentalExpirationSettings>>().Value);
         services.AddScoped<RentalExpirationService>();
+        services.AddScoped<ZoneExpansionRepository>();
+        services.AddScoped<FarmMonitoring.Application.Features.Rentals.IZoneExpansionRepository>(s => s.GetRequiredService<ZoneExpansionRepository>());
         services.AddHostedService<RentalExpirationWorker>();
         services.AddScoped<IFarmAccessRepository, FarmAccessRepository>();
         services.AddScoped<IFarmRepository, FarmRepository>();
