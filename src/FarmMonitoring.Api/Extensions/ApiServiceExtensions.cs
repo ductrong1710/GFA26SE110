@@ -101,6 +101,7 @@ public static class ApiServiceExtensions
         services.AddScoped<IValidator<FarmMonitoring.Application.Features.Installations.JobAssignmentRequest>, FarmMonitoring.Application.Features.Installations.JobAssignmentValidator>();
         services.AddScoped<IValidator<FarmMonitoring.Application.Features.Installations.InstallationReviewRequest>, FarmMonitoring.Application.Features.Installations.InstallationReviewValidator>();
         services.AddScoped<FarmMonitoring.Application.Features.Consultations.ConsultationService>();
+        services.AddScoped<FarmMonitoring.Application.Features.Consultations.OnlineReportService>();
         services.AddScoped<FarmMonitoring.Application.Features.Consultations.ProposalService>();
         services.AddScoped<IValidator<FarmMonitoring.Application.Features.Consultations.ProposalRequest>, FarmMonitoring.Application.Features.Consultations.ProposalValidator>();
         services.AddScoped<IValidator<FarmMonitoring.Application.Features.Consultations.ProposalConfirmationRequest>, FarmMonitoring.Application.Features.Consultations.ProposalConfirmationValidator>();

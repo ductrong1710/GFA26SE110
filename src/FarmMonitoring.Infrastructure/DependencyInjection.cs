@@ -40,20 +40,23 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordResetQueue>(provider => provider.GetRequiredService<PasswordResetQueue>());
         services.AddHostedService<PasswordResetWorker>();
         services.AddScoped<IUserRepository, UserRepository>();
-        services.AddScoped<ISiteVisitRepository, ConsultationRepository>();
+        services.AddSingleton(new BoundaryRuntimeOptions(development));
+        services.AddScoped<ConsultationRepository>();
+        services.AddScoped<ISiteVisitRepository>(provider => provider.GetRequiredService<ConsultationRepository>());
         services.AddSingleton<IPayOsClient, PayOsSdkClient>();
-        services.AddScoped<IPayOsRepository, ConsultationRepository>();
+        services.AddScoped<IPayOsRepository>(provider => provider.GetRequiredService<ConsultationRepository>());
+        services.AddScoped<FarmMonitoring.Application.Features.Consultations.IOnlineReportRepository>(
+            provider => provider.GetRequiredService<ConsultationRepository>());
         services.AddScoped<PayOsService>();
         services.AddScoped<SiteVisitService>();
         services.AddScoped(_ => configuration.GetSection("SiteVisitPricing").Get<SiteVisitPricingSettings>() ?? new SiteVisitPricingSettings());
         services.AddScoped<SiteVisitPricing>();
-        services.AddScoped<IConsultationRepository, ConsultationRepository>();
-        services.AddHostedService<ConsultationAssignmentWorker>();
         services.AddScoped<ITravelFeePolicies, TravelFeePolicyRepository>();
         services.AddScoped<ITechnicalFeePolicies, TechnicalFeePolicyRepository>();
         services.AddScoped<CropFlexPolicyRepository>();
         services.AddScoped<ICropFlexPolicies>(provider => provider.GetRequiredService<CropFlexPolicyRepository>());
-        services.AddScoped<IInventoryRepository, InventoryRepository>();
+        services.AddScoped<IConsultationRepository>(provider => provider.GetRequiredService<ConsultationRepository>());
+        services.AddHostedService<ConsultationAssignmentWorker>();
         services.AddScoped<IProposalRepository, ProposalRepository>();
         services.AddScoped<IInstallationDossierRepository, InstallationDossierRepository>();
         services.AddScoped<DossierCustomerProvisioner>();
@@ -65,6 +68,7 @@ public static class DependencyInjection
         services.AddScoped<IRentalRepository, RentalRepository>();
         services.AddScoped<IDeviceIncidentRepository, DeviceIncidentRepository>();
         services.AddScoped<IPublicContentRepository, PublicContentRepository>();
+        services.AddScoped<IInventoryRepository, InventoryRepository>();
         services.AddScoped<ICropSupportRepository, CropSupportRepository>();
         services.AddScoped<ICropSeasonRepository, CropSeasonRepository>();
         services.AddScoped<IServiceJobRepository, ServiceJobRepository>();
