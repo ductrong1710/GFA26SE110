@@ -11,7 +11,9 @@ public interface IFarmRepository
     Task<Farm?> FindFarmAsync(int id, CancellationToken ct);
     Task<Zone?> FindZoneAsync(int id, CancellationToken ct);
     Task<string?[]> GetZoneBoundariesAsync(int farmId, CancellationToken ct);
+    Task<(bool Reference, bool Locked)> BoundaryPolicyAsync(int farmId, CancellationToken ct);
     void AddFarm(Farm farm);
+    Task<bool> IsExpansionZoneAsync(int id, CancellationToken ct);
     void AddZone(Zone zone);
     Task SaveAsync(CancellationToken ct);
 }

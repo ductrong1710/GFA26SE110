@@ -11,12 +11,12 @@ public sealed class InstallationReportRepository(AppDbContext db) : IInstallatio
 {
     public async Task<PagedResult<ReportSummary>> ListAsync(int jobId, PageQuery query, CancellationToken ct)
     {
-        var rows = db.InstallationReports.AsNoTracking().Where(x => x.JobId == jobId);
+        var rows = db.InstallationReports.AsNoTracking().Where(x => x.JobId == jobId && x.FieldTripId == null);
         var count = await rows.CountAsync(ct);
         return new(await rows.OrderByDescending(x => x.Revision).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(x => new ReportSummary(x.Id, x.Revision, x.TechnicianId, x.CreatedAt, x.Approved)).ToArrayAsync(ct), count, query.Page, query.PageSize);
     }
-    public Task<InstallationReport?> GetAsync(int jobId, int id, CancellationToken ct) => db.InstallationReports.AsNoTracking().Include(x => x.Devices).Include(x => x.Images).AsSplitQuery().SingleOrDefaultAsync(x => x.Id == id && x.JobId == jobId, ct);
+    public Task<InstallationReport?> GetAsync(int jobId, int id, CancellationToken ct) => db.InstallationReports.AsNoTracking().Include(x => x.Devices).Include(x => x.Images).AsSplitQuery().SingleOrDefaultAsync(x => x.Id == id && x.JobId == jobId && x.FieldTripId == null, ct);
     public async Task<InstallationReport> SubmitAsync(int jobId, int actorId, InstallationReportRequest request, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -30,6 +30,7 @@ public sealed class InstallationReportRepository(AppDbContext db) : IInstallatio
         var completedAt = request.CompletedAt?.ToUniversalTime() ?? now;
         if (completedAt > now || completedAt < job.CreatedAt) throw new BusinessRuleException("Completion must be between job creation and now.");
         var installation = await db.InstallationRequests.Include(x => x.Proposal).ThenInclude(x => x.Lines).SingleAsync(x => x.Id == job.InstallationRequestId, ct);
+        if (installation.SurveyZoneLinksJson is not null || installation.RentalSupplementId.HasValue) throw new ConflictException("Dùng báo cáo chuyến công tác cho nhiệm vụ này.");
         var lines = installation.Proposal.Lines;
         var allocated = await db.InstallationDeviceAllocations.Where(x => x.JobId == jobId && x.ReleasedAt == null).ToArrayAsync(ct);
         if (allocated.Length != request.Devices.Length || request.Devices.Any(d => !allocated.Any(a => a.ProposalLineId == d.ProposalLineId && a.SensorNodeId == d.SensorNodeId && a.UavId == d.UavId && a.GatewayId == d.GatewayId)))
@@ -63,6 +64,7 @@ public sealed class InstallationReportRepository(AppDbContext db) : IInstallatio
         var roles = await LockActorAsync(actorId, ct);
         var job = await LockJobAsync(jobId, ct);
         var installation = await db.InstallationRequests.SingleAsync(x => x.Id == job.InstallationRequestId, ct);
+        if (installation.SurveyZoneLinksJson is not null || installation.RentalSupplementId.HasValue) throw new ConflictException("Dùng chức năng duyệt kỹ thuật của báo cáo chuyến công tác.");
         if (action == "confirm-handover")
         {
             if (!roles.Contains(RoleNames.FarmOwner) || installation.OwnerId != actorId || !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(installation.FarmId, ct))
@@ -98,7 +100,7 @@ public sealed class InstallationReportRepository(AppDbContext db) : IInstallatio
         {
             var months = await db.InstallationRequests.Where(x=>x.Id == job.InstallationRequestId).Select(x=>x.Proposal.RentalMonths).SingleAsync(ct);
             var start = OperationalRules.RentalStart(report.CompletedAt ?? report.CreatedAt);
-            await new RentalRepository(db).CreateWithinAsync(jobId,actorId,new(start,start.AddMonths(months),"Created from approved signed paper handover."),now,ct);
+            await new RentalRepository(db).CreateWithinAsync(jobId,actorId,new(start,start.AddMonths(months ?? throw new ConflictException("A legacy rental term is required.")),"Created from approved signed paper handover."),now,ct);
         }
         await transaction.CommitAsync(ct);
     }
