@@ -5,26 +5,34 @@ namespace FarmMonitoring.Application.Features.Consultations;
 
 public sealed record SubmitConsultationRequest(string CustomerName, string Phone, string? Email,
     string FarmLocation, decimal? FarmArea, string ServiceNeed, string Content, string? CropType, string? PreferredChannel);
-public sealed record AssignConsultationRequest(int EngineerId, int? ExpectedEngineerId = null);
+public sealed record AssignConsultationRequest(int EngineerId, int? ExpectedEngineerId = null, int? ExpectedAssignmentId = null, string? ReplacementReason = null);
 public sealed record RespondToConsultationAssignment(int AssignmentId, bool Accept, string? Reason);
 public sealed record ConsultationAssignmentAttempt(int Id, string Status, DateTimeOffset AssignedAt,
     DateTimeOffset ResponseDeadline, DateTimeOffset? RespondedAt, string? Reason, string? EngineerName)
 {
     public static readonly TimeSpan ResponseWindow = TimeSpan.FromHours(5);
 }
-public sealed record ConsultationAssignmentCandidate(int Id, string FullName, int OpenCount, int Capacity, string? BlockedReason);
-public sealed record ConsultationReturnRequest(string? Reason);
+public sealed record ConsultationAssignmentCandidate(int Id, string FullName, int OpenCount, int Capacity, string? BlockedReason, string? RejectionReason, IReadOnlyList<string> BlockedReasons, string Availability, bool OriginalSurveyEngineer = false)
+{
+    public bool CanAssign => BlockedReason is null;
+}
+public sealed record ConsultationReturnRequest(string? Reason, bool CancelConsultation = false);
 public sealed record ConsultationReturnDecision(int RequestId, bool Approve);
-public sealed record CloseConsultationRequest(string Status, string? Reason);
 public sealed record FollowUpRequest(string Notes, string ContactResult, string NextAction);
 public sealed record CustomerFarmRequest(int OwnerId, int FarmId);
 public sealed class ConsultationQuery : PageQuery
 {
+    public string? Payment { get; init; }
     public bool Inbox { get; init; }
     public bool PendingAcceptance { get; init; }
+    public bool PendingOnlineReview { get; init; }
 }
 public sealed record ConsultationReceipt(int Id, string Status);
-public sealed record ConsultationSummary(int Id, string ServiceNeed, string Status, DateTimeOffset CreatedAt);
+public sealed record ConsultationSummary(int Id, string ServiceNeed, string Status, DateTimeOffset CreatedAt,
+    string? CustomerName = null, string? FarmLocation = null, string? EngineerName = null,
+    string? Channel = null, string? OnlineReportStatus = null, DateTimeOffset? OnlineReportSubmittedAt = null,
+    string? SiteVisitPaymentStatus = null, string? RentalPaymentStatus = null, string? RentalAdjustmentStatus = null,
+    string? OnlineReportSubmittedByName = null);
 public sealed record ConsultationHistoryResponse(int Id, int? UserId, string Action, string Status,
     string? Notes, string? ContactResult, string? NextAction, DateTimeOffset CreatedAt,
     string? ActorName = null, string? PreviousEngineerName = null, string? AssignedEngineerName = null,
@@ -32,7 +40,10 @@ public sealed record ConsultationHistoryResponse(int Id, int? UserId, string Act
 public sealed record ConsultationResponse(int Id, string CustomerName, string Phone, string? Email,
     string FarmLocation, decimal? FarmArea, string ServiceNeed, string Content, string Status,
     int? EngineerId, DateTimeOffset CreatedAt, IReadOnlyList<ConsultationHistoryResponse> History, int? OwnerId, int? FarmId, string? Channel, string? CropType, string? PreferredChannel,
-    string? EngineerName = null, ConsultationAssignmentAttempt? Assignment = null);
+    string? EngineerName = null, ConsultationAssignmentAttempt? Assignment = null, bool CanReplacePendingAssignment = false,
+    RentalAdjustmentView? RentalAdjustment = null, bool CanAssignNormally = false, bool EngineerTaskCompleted = false,
+    bool CanRequestReturn = false, bool CanRequestCancellation = false, bool CanApproveAssignmentRequest = false,
+    int? ZoneExpansionId = null, int? CropConversionId = null);
 
 public sealed class SubmitConsultationValidator : AbstractValidator<SubmitConsultationRequest>
 {

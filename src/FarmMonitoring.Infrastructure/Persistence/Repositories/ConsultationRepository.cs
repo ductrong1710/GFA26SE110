@@ -1,3 +1,4 @@
+using FluentValidation;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Interfaces;
@@ -7,7 +8,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider clock) : IConsultationRepository
+public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider clock, CropFlexPolicyRepository cropFlexPolicies,
+    FarmMonitoring.Application.Features.Alerts.EmailDeliverySettings? emailSettings = null,
+    FarmMonitoring.Application.Features.Consultations.BoundaryRuntimeOptions? runtimeOptions = null) : IConsultationRepository
 {
     public async Task CreateAsync(Consultation consultation, CancellationToken ct)
     {
@@ -52,44 +55,92 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
 
     public async Task AssignAsync(int id, int administratorId, AssignConsultationRequest request, CancellationToken ct)
     {
-        var engineerId = request.EngineerId;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var locked = await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({administratorId}, {engineerId}) ORDER BY id FOR UPDATE").ToArrayAsync(ct);
-        if (!locked.Any(x => x.Id == administratorId && x.IsActive) || !await db.UserRoles.AnyAsync(x => x.UserId == administratorId && x.Role.Name == RoleNames.FarmAdministrator, ct))
+        var engineerId = request.EngineerId;
+        var preferredCropEngineer = await PreferredCropEngineerAsync(id, ct);
+        var ids = new[] { engineerId, administratorId, request.ExpectedEngineerId ?? 0, preferredCropEngineer ?? 0 };
+        // Lock in user-ID order before the consultation. The workload is read after the locks are held.
+        var locked = await db.Users.FromSqlInterpolated(
+            $"SELECT * FROM users WHERE id = ANY ({ids}) ORDER BY id FOR NO KEY UPDATE").AsNoTracking().ToArrayAsync(ct);
+        if (!locked.Any(x => x.Id == administratorId && x.IsActive) ||
+            !await db.UserRoles.AnyAsync(x => x.UserId == administratorId && x.Role.Name == RoleNames.FarmAdministrator, ct))
             throw new AccessDeniedException("Administrator access required.");
-        if (!locked.Any(x => x.Id == engineerId && x.IsActive) || !await db.UserRoles.AnyAsync(x => x.UserId == engineerId && x.Role.Name == RoleNames.FarmEngineer, ct))
-            throw new BusinessRuleException("Chọn nhân viên tư vấn đang hoạt động.");
         var row = await LockAsync(id, ct);
+        var adjustment = await OpenAdjustmentAsync(id, ct);
+        if (adjustment != null)
+            await EnsureAdjustmentAssignmentAsync(row, adjustment, RentalAdjustmentStatus.WAITING_ASSIGNMENT, ct);
+        else if (await OrdinaryAssignmentBlockAsync(row, ct) is { } blocked) throw new ConflictException(blocked);
         var previousEngineerId = row.EngineerId;
-        if (previousEngineerId != request.ExpectedEngineerId || row.Status is not
-            (ConsultationStatus.NEW or ConsultationStatus.IN_PROGRESS or ConsultationStatus.NEEDS_REASSIGNMENT))
+        var replacingPending = row.Status == ConsultationStatus.PENDING_ACCEPTANCE;
+        if (previousEngineerId != request.ExpectedEngineerId ||
+            replacingPending != request.ExpectedAssignmentId.HasValue ||
+            row.Status is not (ConsultationStatus.NEW or ConsultationStatus.IN_PROGRESS or
+                ConsultationStatus.NEEDS_REASSIGNMENT or ConsultationStatus.PENDING_ACCEPTANCE))
             throw new ConflictException("Phân công đã thay đổi hoặc hồ sơ đã đóng. Vui lòng tải lại hồ sơ.");
-        if (previousEngineerId == engineerId)
-            throw new ConflictException("Kỹ sư này đang phụ trách hồ sơ.");
-        var returns = await ReturnHistory(id, ct);
-        if (PendingReturn(returns) != null)
-            throw new ConflictException("Hãy xử lý yêu cầu trả hồ sơ trước khi phân công lại.");
-        if (PreviouslyReturned(returns).ContainsKey(engineerId))
-            throw new ConflictException("Kỹ sư này đã được duyệt trả lại hồ sơ.");
-        if (await OpenConsultations().CountAsync(x => x.EngineerId == engineerId, ct) >= AssignmentCapacity)
-            throw new ConflictException("Kỹ sư đã đạt giới hạn công việc.");
-        if (previousEngineerId.HasValue) await EnsureNoUnresolvedPayment(id, ct);
-        var formerEngineerId = previousEngineerId;
+        if (replacingPending)
+        {
+            var start = await AssignmentStarts(id).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+            if (previousEngineerId is null || start is null || start.Id != request.ExpectedAssignmentId ||
+                clock.GetUtcNow() >= start.CreatedAt + ConsultationAssignmentAttempt.ResponseWindow)
+                throw new ConflictException("Lượt phân công không còn hiệu lực. Vui lòng tải lại hồ sơ.");
+            if (string.IsNullOrWhiteSpace(request.ReplacementReason))
+                throw new ValidationException("Nhập lý do thay thế kỹ sư đang chờ tiếp nhận.");
+        }
+        var requests = await AssignmentRequestHistory(id, ct);
+        await EnsureNoUnresolvedPayment(id, ct);
+        var cropReconsultation = await IsCropReconsultingAsync(id, ct);
+        var currentPreferred = await PreferredCropEngineerAsync(id, ct);
+        if (currentPreferred != preferredCropEngineer)
+            throw new ConflictException("Lượt tư vấn lại đã thay đổi. Vui lòng tải lại.");
+        if (currentPreferred is int preferred && preferred != engineerId &&
+            (await AssignmentCandidates(row, requests, ct, preferred)).SingleOrDefault() is { CanAssign: true })
+            throw new ConflictException("Ưu tiên kỹ sư đã phụ trách hồ sơ đang còn khả dụng.");
+
+        var selected = (await AssignmentCandidates(row, requests, ct, engineerId, adjustment)).SingleOrDefault();
+        if (selected is null || !locked.Any(x => x.Id == engineerId))
+            throw new BusinessRuleException("Chọn nhân viên tư vấn đang hoạt động.");
+        if (!selected.CanAssign) throw new ConflictException(selected.BlockedReason!);
+        var visit = await db.Set<SiteVisitProposal>().Where(p => p.ConsultationId == id)
+            .OrderByDescending(p => p.Revision).FirstOrDefaultAsync(ct);
+        if (!cropReconsultation && adjustment is null && visit is { ScheduledAt: not null, ProposedAt: { } appointment, ReviewStatus: "APPROVED" or "RESCHEDULE_REQUESTED" })
+        {
+            await LockEngineerCalendarAsync(engineerId, ct);
+            await RequireAvailableEngineerAsync(id, engineerId, visit.WorkStartAt ?? appointment,
+                visit.ExpectedReturnAt ?? appointment, true, ct);
+        }
+        var formerEngineerId = previousEngineerId ?? currentPreferred;
         if (row.Status == ConsultationStatus.NEEDS_REASSIGNMENT)
-            formerEngineerId = await db.Set<ConsultationHistory>().Where(x => x.ConsultationId == id &&
+            formerEngineerId = (await db.Set<ConsultationHistory>().Where(x => x.ConsultationId == id &&
                 (x.Action == ConsultationAction.ASSIGNMENT_EXPIRED || x.Action == ConsultationAction.ASSIGNMENT_REJECTED))
-                .OrderByDescending(x => x.Id).Select(x => x.UserId).FirstOrDefaultAsync(ct);
+                .OrderByDescending(x => x.Id).Select(x => x.UserId).FirstOrDefaultAsync(ct)) ?? formerEngineerId;
         var now = clock.GetUtcNow();
+        if (replacingPending)
+            AddAssignmentEvent(row, administratorId, ConsultationAction.ASSIGNMENT_REPLACED, request.ReplacementReason, now);
+        if (adjustment != null)
+        {
+            adjustment.Status = RentalAdjustmentStatus.WAITING_ACCEPTANCE;
+            adjustment.UpdatedAt = now;
+        }
         row.EngineerId = engineerId;
         row.Status = ConsultationStatus.PENDING_ACCEPTANCE;
         row.UpdatedAt = now;
         row.History.Add(new() { UserId = administratorId, Action = formerEngineerId == null ? ConsultationAction.ASSIGNED : ConsultationAction.REASSIGNED, Status = row.Status,
             Notes = formerEngineerId == null ? $"Nhân viên tư vấn #{engineerId}" : $"Chuyển từ kỹ sư #{formerEngineerId} sang kỹ sư #{engineerId}", CreatedAt = now });
-        await WorkflowNotifications.AddForUserAsync(db, engineerId, "Yêu cầu tư vấn được phân công",
-            $"Bạn được phân công xử lý yêu cầu tư vấn #{id}. Vui lòng phản hồi trong vòng 5 giờ.", now, ct);
-        if (previousEngineerId is int previous)
-            await WorkflowNotifications.AddForUserAsync(db, previous, "Yêu cầu tư vấn đã được chuyển",
-                $"Hồ sơ tư vấn #{id} đã được chuyển sang kỹ sư khác.", now, ct);
+        var deadline = now + ConsultationAssignmentAttempt.ResponseWindow;
+        var path = $"/app/consultations/{id}?step=assignment";
+        var link = Uri.TryCreate(emailSettings?.ConsultationAppUrl, UriKind.Absolute, out var appUrl) &&
+            appUrl.Scheme is "https" or "http" ? new Uri(appUrl, path).AbsoluteUri : path;
+        if (cropReconsultation)
+            await WorkflowNotifications.AddWebForUserAsync(db, engineerId, "Yêu cầu tư vấn lại được phân công",
+                $"Bạn được phân công tư vấn lại hồ sơ tư vấn #{id}. Hạn phản hồi: {deadline:u}. Mở hồ sơ: {link}", now, ct);
+        else
+            await WorkflowNotifications.AddForUserAsync(db, engineerId, "Yêu cầu tư vấn được phân công",
+                $"Bạn được phân công xử lý yêu cầu tư vấn #{id}{(adjustment is null ? "" : " (điều chỉnh phương án thuê)")}. Hạn phản hồi: {deadline:u}. Mở hồ sơ: {link}", now, ct, retryEmail: true);
+        if (previousEngineerId is int previous && previous != engineerId)
+            await WorkflowNotifications.AddForUserAsync(db, previous, "Lượt phân công tư vấn đã được hủy",
+                replacingPending
+                    ? $"Lượt phân công yêu cầu #{id} đã bị hủy lúc {now:u}. Lý do: {request.ReplacementReason}. Bạn không còn quyền phản hồi lượt này."
+                    : $"Hồ sơ tư vấn #{id} đã được chuyển sang kỹ sư khác.", now, ct, retryEmail: true);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
@@ -101,9 +152,19 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
         var row = await LockAsync(id, ct);
         if (row.EngineerId != engineerId) throw new AccessDeniedException("Only the assigned engineer can update this consultation.");
         if (row.Status != ConsultationStatus.IN_PROGRESS) throw new ConflictException("Consultation is not in progress.");
+        if (await IsEngineerTaskCompletedAsync(id, ct)) throw new ConflictException("Nhiệm vụ tư vấn đã hoàn thành.");
         row.UpdatedAt = now;
+        var result = request.ContactResult.Trim();
+        if (result == "AFFECTED_RESCHEDULE_DECLINED" &&
+            !await db.Set<SiteVisitProposal>().Where(p => p.ConsultationId == id).OrderByDescending(p => p.Revision)
+                .Take(1).AnyAsync(p => p.AffectedAt != null && p.DepartedAt == null && p.ReviewStatus == "RESCHEDULE_REQUESTED", ct))
+            throw new ConflictException("Chưa có yêu cầu liên hệ hẹn lại cho lịch bị ảnh hưởng.");
         row.History.Add(new() { UserId = engineerId, Action = ConsultationAction.FOLLOW_UP, Status = row.Status,
-            Notes = request.Notes.Trim(), ContactResult = request.ContactResult.Trim(), NextAction = request.NextAction.Trim(), CreatedAt = now });
+            Notes = request.Notes.Trim(), ContactResult = result, NextAction = request.NextAction.Trim(), CreatedAt = now });
+        if (result is "AFFECTED_RESCHEDULE_DECLINED" or "SITE_VISIT_LATE")
+            await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator,
+                result == "SITE_VISIT_LATE" ? "Kỹ sư báo đến muộn" : "Khách hàng không đồng ý hẹn lại",
+                $"Yêu cầu #{id}: {request.Notes.Trim()}", now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
@@ -117,6 +178,8 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockEngineerAsync(survey.EngineerId, ct);
         var consultation = await LockAsync(survey.ConsultationId, ct);
+        if (await IsCropReconsultingAsync(consultation.Id, ct))
+            throw new ConflictException("Tư vấn lại sử dụng báo cáo khảo sát đã duyệt của hồ sơ.");
         if (consultation.EngineerId != survey.EngineerId)
             throw new AccessDeniedException("Only the assigned engineer can record a survey.");
         var visit = await db.Set<SiteVisitProposal>().Where(x => x.ConsultationId == consultation.Id)
@@ -125,6 +188,7 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
             throw new ConflictException("Confirm the on-site visit schedule before recording the survey.");
         if (consultation.EngineerId != survey.EngineerId) throw new AccessDeniedException("Only the assigned engineer can record a survey.");
         if (consultation.Status != ConsultationStatus.IN_PROGRESS) throw new ConflictException("Consultation is not in progress.");
+        if (await IsEngineerTaskCompletedAsync(consultation.Id, ct)) throw new ConflictException("Nhiệm vụ tư vấn đã hoàn thành.");
         if (await db.DeviceProposals.AnyAsync(x => x.ConsultationId == survey.ConsultationId && x.Status == ProposalStatus.WAITING_ADMIN, ct))
             throw new ConflictException("Wait for administrator review before changing submitted farm information.");
         var latest = await db.FarmSurveys.Where(x => x.ConsultationId == survey.ConsultationId).MaxAsync(x => (int?)x.Revision, ct) ?? 0;

@@ -47,11 +47,6 @@ public sealed class ConsultationsController(ConsultationService service) : Contr
     public async Task<ActionResult<ApiResponse<ConsultationResponse>>> ReviewReturn(int id, ConsultationReturnDecision request, CancellationToken ct) =>
         Ok(ApiResponse<ConsultationResponse>.Ok(await service.ReviewReturnAsync(id, request, ct)));
 
-    [HttpPost("{id:int}/close")]
-    [Authorize(Policy = AccessPolicies.ProcessConsultations)]
-    public async Task<ActionResult<ApiResponse<ConsultationResponse>>> Close(int id, CloseConsultationRequest request, CancellationToken ct) =>
-        Ok(ApiResponse<ConsultationResponse>.Ok(await service.CloseAsync(id, request, ct)));
-
     [HttpPost("{id:int}/assign")]
     [Authorize(Policy = AccessPolicies.ManageUsers)]
     public async Task<ActionResult<ApiResponse<ConsultationResponse>>> Assign(int id, AssignConsultationRequest request, CancellationToken ct) =>

@@ -18,7 +18,13 @@ public sealed partial class ConsultationRepository
     public async Task RespondToAssignmentAsync(int id, int engineerId, RespondToConsultationAssignment request, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockEngineerAsync(engineerId, ct);
+        var recipients = await WorkflowNotifications.RecipientsForRoleAsync(db, RoleNames.FarmAdministrator, ct);
+        var ids = recipients.Append(engineerId).Distinct().ToArray();
+        var locked = await db.Users.FromSqlInterpolated(
+            $"SELECT * FROM users WHERE id = ANY ({ids}) ORDER BY id FOR NO KEY UPDATE").AsNoTracking().ToArrayAsync(ct);
+        if (!locked.Any(x => x.Id == engineerId && x.IsActive) ||
+            !await ActiveEngineers().AnyAsync(x => x.Id == engineerId, ct))
+            throw new AccessDeniedException("Agricultural Engineer access required.");
         var row = await LockAsync(id, ct);
         var start = await AssignmentStarts(id).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
         if (row.Status != ConsultationStatus.PENDING_ACCEPTANCE || row.EngineerId != engineerId || start?.Id != request.AssignmentId)
@@ -36,12 +42,12 @@ public sealed partial class ConsultationRepository
         var now = clock.GetUtcNow();
         if (now >= start.CreatedAt + ConsultationAssignmentAttempt.ResponseWindow)
         {
-            await CompleteAssignmentAsync(row, engineerId, ConsultationAction.ASSIGNMENT_EXPIRED, ExpiredReason, now, ct);
+            await CompleteAssignmentAsync(row, engineerId, ConsultationAction.ASSIGNMENT_EXPIRED, ExpiredReason, now, ct, recipients);
             await transaction.CommitAsync(ct);
             throw new ConflictException(ExpiredMessage);
         }
         await CompleteAssignmentAsync(row, engineerId,
-            request.Accept ? ConsultationAction.ASSIGNMENT_ACCEPTED : ConsultationAction.ASSIGNMENT_REJECTED, request.Reason, now, ct);
+            request.Accept ? ConsultationAction.ASSIGNMENT_ACCEPTED : ConsultationAction.ASSIGNMENT_REJECTED, request.Reason, now, ct, recipients);
         await transaction.CommitAsync(ct);
     }
 
@@ -49,8 +55,17 @@ public sealed partial class ConsultationRepository
     {
         var cutoff = clock.GetUtcNow() - ConsultationAssignmentAttempt.ResponseWindow;
         var candidates = await db.Consultations.AsNoTracking()
-            .Where(x => x.Status == ConsultationStatus.PENDING_ACCEPTANCE && x.UpdatedAt <= cutoff && x.EngineerId != null)
-            .OrderBy(x => x.UpdatedAt).ThenBy(x => x.Id).Select(x => new { x.Id, EngineerId = x.EngineerId!.Value })
+            .Where(x => x.Status == ConsultationStatus.PENDING_ACCEPTANCE && x.EngineerId != null)
+            .Select(x => new
+            {
+                x.Id, EngineerId = x.EngineerId!.Value,
+                Start = db.Set<ConsultationHistory>().Where(h => h.ConsultationId == x.Id &&
+                    h.Status == ConsultationStatus.PENDING_ACCEPTANCE &&
+                    (h.Action == ConsultationAction.ASSIGNED || h.Action == ConsultationAction.REASSIGNED))
+                    .OrderByDescending(h => h.Id).Select(h => new { h.Id, h.CreatedAt }).FirstOrDefault()
+            })
+            .Where(x => x.Start != null && x.Start.CreatedAt <= cutoff)
+            .OrderBy(x => x.Start!.CreatedAt).ThenBy(x => x.Id)
             .Take(100).ToArrayAsync(ct);
         foreach (var candidate in candidates)
         {
@@ -66,7 +81,8 @@ public sealed partial class ConsultationRepository
             var row = await LockAsync(candidate.Id, ct);
             var now = clock.GetUtcNow();
             if (row.Status == ConsultationStatus.PENDING_ACCEPTANCE && row.EngineerId == candidate.EngineerId &&
-                row.UpdatedAt + ConsultationAssignmentAttempt.ResponseWindow <= now)
+                await AssignmentStarts(row.Id).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct) is { } start &&
+                start.Id == candidate.Start!.Id && start.CreatedAt + ConsultationAssignmentAttempt.ResponseWindow <= now)
             {
                 await CompleteAssignmentAsync(row, candidate.EngineerId, ConsultationAction.ASSIGNMENT_EXPIRED, ExpiredReason, now, ct, recipients);
                 await transaction.CommitAsync(ct);
@@ -78,6 +94,33 @@ public sealed partial class ConsultationRepository
         DateTimeOffset now, CancellationToken ct, int[]? recipients = null)
     {
         var accepted = action == ConsultationAction.ASSIGNMENT_ACCEPTED;
+        var adjustment = await OpenAdjustmentAsync(row.Id, ct);
+        if (adjustment != null)
+        {
+            if (adjustment.Status != RentalAdjustmentStatus.WAITING_ACCEPTANCE)
+                throw new ConflictException("Lượt phân công điều chỉnh không còn hiệu lực.");
+            if (accepted)
+            {
+                await EnsureAdjustmentAssignmentAsync(row, adjustment, RentalAdjustmentStatus.WAITING_ACCEPTANCE, ct);
+                await CreateAdjustmentDraftAsync(row, adjustment, engineerId, now, ct);
+            }
+            adjustment.Status = accepted ? RentalAdjustmentStatus.ADJUSTING : RentalAdjustmentStatus.WAITING_ASSIGNMENT;
+            adjustment.UpdatedAt = now;
+        }
+        if (accepted && adjustment is null && !await IsCropReconsultingAsync(row.Id, ct))
+        {
+            var visit = await db.Set<SiteVisitProposal>().Where(p => p.ConsultationId == row.Id)
+                .OrderByDescending(p => p.Revision).FirstOrDefaultAsync(ct);
+            if (visit is { AffectedAt: not null, ScheduledAt: not null, DepartedAt: null, ProposedAt: { } appointment })
+            {
+                if (appointment <= now) throw new ConflictException("Giờ hẹn khảo sát đã qua.");
+                await LockEngineerCalendarAsync(engineerId, ct);
+                await RequireAvailableEngineerAsync(row.Id, engineerId, visit.WorkStartAt ?? appointment,
+                    visit.ExpectedReturnAt ?? appointment, true, ct);
+                visit.AffectedAt = null;
+                visit.ReviewStatus = "APPROVED";
+            }
+        }
         row.Status = accepted ? ConsultationStatus.IN_PROGRESS : ConsultationStatus.NEEDS_REASSIGNMENT;
         if (!accepted) row.EngineerId = null;
         AddAssignmentEvent(row, engineerId, action, reason, now);
@@ -92,7 +135,7 @@ public sealed partial class ConsultationRepository
         };
         var subject = accepted ? "Kỹ sư đã tiếp nhận yêu cầu tư vấn" : "Yêu cầu tư vấn cần phân công lại";
         recipients ??= await WorkflowNotifications.RecipientsForRoleAsync(db, RoleNames.FarmAdministrator, ct);
-        WorkflowNotifications.AddForUsers(db, recipients, subject, message, now);
+        WorkflowNotifications.AddForUsers(db, recipients, subject, message, now, retryEmail: !accepted);
         await db.SaveChangesAsync(ct);
     }
 }
