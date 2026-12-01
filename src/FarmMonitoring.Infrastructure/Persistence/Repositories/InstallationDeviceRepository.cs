@@ -20,6 +20,7 @@ public sealed class InstallationDeviceRepository(AppDbContext db) : IInstallatio
         var job = await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {jobId} FOR UPDATE").SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Installation job not found.");
         if (job.Revision != request.ExpectedRevision || job.Status is not (InstallationJobStatus.ASSIGNED or InstallationJobStatus.IN_PROGRESS or InstallationJobStatus.REWORK)) throw new ConflictException("Job changed or allocation is already submitted for review.");
         var installation = await db.InstallationRequests.Include(x => x.Proposal).ThenInclude(x => x.Lines).SingleAsync(x => x.Id == job.InstallationRequestId, ct);
+        if (installation.SurveyZoneLinksJson is not null || installation.RentalSupplementId.HasValue) throw new ConflictException("Thiết bị vận hành phải được liên kết từ serial đã xuất kho.");
         if (request.Devices.Any(d => installation.Proposal.Lines.All(l => l.Id != d.ProposalLineId)) || installation.Proposal.Lines.Any(l => request.Devices.Count(d => d.ProposalLineId == l.Id) != l.Quantity))
             throw new BusinessRuleException("Allocate exactly the proposed device quantities.");
         if (request.Devices.Select(d => (d.SensorNodeId, d.UavId, d.GatewayId)).Distinct().Count() != request.Devices.Length) throw new BusinessRuleException("A device cannot be allocated twice.");
@@ -55,6 +56,10 @@ public sealed class InstallationDeviceRepository(AppDbContext db) : IInstallatio
         if (await db.InstallationDeviceAllocations.AnyAsync(x => x.ReleasedAt == null && x.JobId != jobId &&
             (x.SensorNodeId.HasValue && sensors.Contains(x.SensorNodeId.Value) || x.UavId.HasValue && uavs.Contains(x.UavId.Value) || x.GatewayId.HasValue && gateways.Contains(x.GatewayId.Value)), ct))
             throw new ConflictException("A selected device is reserved for another installation.");
+        if (await db.Set<InstallationDeviceSetup>().AnyAsync(x => x.ReleasedAt == null &&
+            (x.SensorNodeId.HasValue && sensors.Contains(x.SensorNodeId.Value) ||
+             x.UavId.HasValue && uavs.Contains(x.UavId.Value) || x.GatewayId.HasValue && gateways.Contains(x.GatewayId.Value)), ct))
+            throw new ConflictException("Thiết bị vận hành đã được liên kết từ serial kho.");
         var previous = await db.InstallationDeviceAllocations.Where(x => x.JobId == jobId && x.ReleasedAt == null).ToArrayAsync(ct);
         foreach (var row in previous) row.ReleasedAt = now;
         await db.SaveChangesAsync(ct);

@@ -10,6 +10,8 @@ public sealed class SensorNodeConfiguration : IEntityTypeConfiguration<SensorNod
     {
         b.ToTable("sensor_nodes", t => t.HasCheckConstraint("CK_sensor_nodes_battery_percent", "battery_percent BETWEEN 0 AND 100"));
         b.HasKey(x => x.Id);
+
+        b.HasOne<RentalSupplement>().WithMany().HasForeignKey(x => x.PendingRentalSupplementId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
         b.Property(x => x.ZoneId).HasColumnName("zone_id");
         b.Property(x => x.DeviceCode).HasColumnName("device_code").HasMaxLength(100).IsRequired();
