@@ -1,0 +1,50 @@
+namespace FarmMonitoring.Domain.Entities;
+
+public enum InventoryDeviceStatus { Available, Damaged, Retired, Issued }
+
+public sealed class InventoryDeviceType
+{
+    public int Id { get; set; }
+    public string? Sku { get; set; }
+    public string Title { get; set; } = "";
+    public string? MeasurementsJson { get; set; }
+    public string? TechnicalSpecifications { get; set; }
+    public byte[]? Image { get; set; }
+    public string? ImageType { get; set; }
+    public bool Active { get; set; } = true;
+}
+
+public sealed class InventoryDevice
+{
+    public int Id { get; set; }
+    public int ProductId { get; set; }
+    public int StockImportId { get; set; }
+    public string DeviceCode { get; set; } = "";
+    public decimal? PurchasePrice { get; set; }
+    public string? BatchCode { get; set; }
+    public string? Supplier { get; set; }
+    public DateOnly ImportDate { get; set; }
+    public string? Note { get; set; }
+    public InventoryDeviceStatus Status { get; set; }
+}
+
+public sealed class StockImport
+{
+    public int Id { get; set; }
+    public int ActorId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public string? SourceFile { get; set; }
+    public ICollection<InventoryDevice> Devices { get; set; } = [];
+}
+
+public sealed class StockMovement
+{
+    public int Id { get; set; }
+    public int? InstallationStockReportId { get; set; }
+    public InventoryDevice Device { get; set; } = null!;
+    public int ActorId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public InventoryDeviceStatus? PreviousStatus { get; set; }
+    public InventoryDeviceStatus Status { get; set; }
+    public string? Reason { get; set; }
+}

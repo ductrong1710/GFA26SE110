@@ -1,0 +1,303 @@
+using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.PublicInformation;
+using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Entities;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using System.Text.Json;
+
+namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
+
+public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : IInventoryRepository
+{
+    public Task<StockProduct[]> ProductsAsync(bool rentableOnly, CancellationToken ct)
+    {
+        var balances = RentalStock.Balances(db);
+        var types = db.Set<InventoryDeviceType>().AsNoTracking();
+        var products = db.PublicContent.AsNoTracking().Where(x => x.Kind == PublicContentKind.DEVICE);
+        if (rentableOnly)
+            return (from product in products
+                join type in types on product.InventoryDeviceTypeId equals (int?)type.Id
+                join balance in balances on type.Id equals balance.TypeId
+                where product.Published && product.Available && product.AllowRental && product.EstimatedMonthlyRentVnd > 0 && type.Active
+                    && balance.Available > 0
+                orderby type.Title, product.Id
+                select new StockProduct(product.Id, type.Sku, type.Title, product.Model, product.EstimatedMonthlyRentVnd,
+                    type.MeasurementsJson, product.Revision, 0,
+                    balance.Available,
+                    0, 0, type.ImageType != null, null, product.Id, null, type.TechnicalSpecifications, type.Id)).ToArrayAsync(ct);
+        return StockProducts(types).ToArrayAsync(ct);
+    }
+
+    public Task<StockProduct[]> PublicationCandidatesAsync(CancellationToken ct) =>
+        StockProducts(db.Set<InventoryDeviceType>().AsNoTracking().Where(type => type.Active && type.Sku != null
+            && !db.PublicContent.Any(post => post.InventoryDeviceTypeId == type.Id)
+            && db.Set<InventoryDevice>().Any(device => device.ProductId == type.Id && device.Status == InventoryDeviceStatus.Available)))
+            .ToArrayAsync(ct);
+
+    private IQueryable<StockProduct> StockProducts(IQueryable<InventoryDeviceType> types)
+    {
+        var devices = db.Set<InventoryDevice>();
+        var products = db.PublicContent.AsNoTracking().Where(x => x.Kind == PublicContentKind.DEVICE);
+        return from x in types
+               join balance in RentalStock.Balances(db) on x.Id equals balance.TypeId
+               orderby x.Title, x.Id
+               select new StockProduct(x.Id, x.Sku, x.Title,
+            null, products.Where(p => p.InventoryDeviceTypeId == x.Id).Select(p => p.EstimatedMonthlyRentVnd).FirstOrDefault(),
+            x.MeasurementsJson, 0,
+            devices.Count(d => d.ProductId == x.Id),
+            balance.Available,
+            devices.Count(d => d.ProductId == x.Id && d.Status == InventoryDeviceStatus.Damaged),
+            devices.Count(d => d.ProductId == x.Id && d.Status == InventoryDeviceStatus.Retired), x.ImageType != null,
+            devices.Where(d => d.ProductId == x.Id).Sum(d => d.PurchasePrice),
+            products.Where(p => p.InventoryDeviceTypeId == x.Id).Select(p => (int?)p.Id).FirstOrDefault(),
+            products.Where(p => p.InventoryDeviceTypeId == x.Id).Select(p => (bool?)p.Published).FirstOrDefault(), x.TechnicalSpecifications, null, balance.Held);
+    }
+
+    public async Task<PagedResult<InventoryDevice>> DevicesAsync(int productId, string? search, InventoryDeviceStatus? status,
+        string? batch, DateOnly? date, PageQuery page, CancellationToken ct)
+    {
+        var query = db.Set<InventoryDevice>().AsNoTracking().Where(x => x.ProductId == productId);
+        if (!string.IsNullOrWhiteSpace(search)) query = query.Where(x => x.DeviceCode.Contains(search));
+        if (status.HasValue) query = query.Where(x => x.Status == status);
+        if (!string.IsNullOrWhiteSpace(batch)) query = query.Where(x => x.BatchCode == batch);
+        if (date.HasValue) query = query.Where(x => x.ImportDate == date);
+        var count = await query.CountAsync(ct);
+        var items = await query.OrderBy(x => x.Id).Skip((page.Page - 1) * page.PageSize).Take(page.PageSize).ToArrayAsync(ct);
+        return new(items, count, page.Page, page.PageSize);
+    }
+
+    public Task<PublicImage?> ProductImageAsync(int id, CancellationToken ct, bool publicProduct = false)
+    {
+        var types = db.Set<InventoryDeviceType>().AsNoTracking();
+        if (!publicProduct)
+            return types.Where(x => x.Id == id && x.ImageType != null)
+                .Select(x => new PublicImage(x.ImageType!, x.Image!)).SingleOrDefaultAsync(ct);
+        return (from product in db.PublicContent.AsNoTracking()
+            join type in types on product.InventoryDeviceTypeId equals (int?)type.Id
+            where product.Id == id && product.Published && product.AllowRental && product.Available && type.Active
+                && type.ImageType != null
+            select new PublicImage(type.ImageType!, type.Image!)).SingleOrDefaultAsync(ct);
+    }
+
+    public async Task UpdateTypeAsync(int id, UpdateInventoryTypeRequest request, CancellationToken ct)
+    {
+        var title = request.Title?.Trim().Normalize();
+        if (string.IsNullOrEmpty(title) || title.Length > 200 || request.Measurements is not { Length: <= 30 } ||
+            request.Measurements.Any(value => string.IsNullOrWhiteSpace(value) || value.Length > 150))
+            throw new ValidationException("Nhập tên thiết bị và tối đa 30 chức năng đo hợp lệ.");
+        var measurements = JsonSerializer.Serialize(NormalizeMeasurements(request.Measurements));
+        var image = request.Image is null ? null : EvidenceImages.Decode([request.Image]).Single();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var type = await db.Set<InventoryDeviceType>().FindAsync([id], ct)
+            ?? throw new NotFoundException("Không tìm thấy loại thiết bị trong kho.");
+        type.Title = title;
+        type.MeasurementsJson = measurements;
+        if (request.TechnicalSpecifications is not null)
+        {
+            var specifications = NormalizeSpecifications(request.TechnicalSpecifications);
+            if (specifications?.Length > 2000) throw new ValidationException("Thông số kỹ thuật tối đa 2.000 ký tự.");
+            type.TechnicalSpecifications = specifications;
+        }
+        if (image is not null)
+        {
+            type.Image = image.Content;
+            type.ImageType = image.ContentType;
+        }
+        await db.SaveChangesAsync(ct);
+        await db.PublicContent.Where(product => product.InventoryDeviceTypeId == id).ExecuteUpdateAsync(update => update
+            .SetProperty(product => product.Title, title).SetProperty(product => product.MeasurementsJson, measurements), ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    public async Task<PagedResult<StockEvent>> HistoryAsync(string? search, PageQuery page, CancellationToken ct)
+    {
+        var query = db.Set<StockMovement>().AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(search)) query = query.Where(x => x.Device.DeviceCode.Contains(search));
+        var count = await query.CountAsync(ct);
+        var items = await query.OrderByDescending(x => x.Id).Skip((page.Page - 1) * page.PageSize).Take(page.PageSize)
+            .Select(x => new StockEvent(x.Id, x.Device.StockImportId, x.Device.DeviceCode, x.ActorId, x.CreatedAt,
+                x.PreviousStatus, x.Status, x.Reason)).ToArrayAsync(ct);
+        return new(items, count, page.Page, page.PageSize);
+    }
+
+    public async Task<PagedResult<StockReceiptSummary>> ReceiptsAsync(PageQuery page, CancellationToken ct)
+    {
+        var query = db.Set<StockImport>().AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(page.Search))
+            query = query.Where(receipt => receipt.Devices.Any(device => device.DeviceCode.Contains(page.Search)));
+        var count = await query.CountAsync(ct);
+        var items = await query.OrderByDescending(x => x.Id).Skip((page.Page - 1) * page.PageSize).Take(page.PageSize)
+            .Select(x => new StockReceiptSummary(x.Id, x.ActorId, x.CreatedAt, x.SourceFile, x.Devices.Count,
+                x.Devices.Any(d => d.PurchasePrice.HasValue) ? x.Devices.Sum(d => d.PurchasePrice) : null)).ToArrayAsync(ct);
+        return new(items, count, page.Page, page.PageSize);
+    }
+
+    public async Task<StockReceipt> ReceiptAsync(int id, CancellationToken ct)
+    {
+        var receipt = await db.Set<StockImport>().AsNoTracking().Include(x => x.Devices).SingleOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new NotFoundException("Không tìm thấy phiếu nhập kho.");
+        var devices = receipt.Devices.OrderBy(x => x.Id).ToArray();
+        var total = devices.Any(x => x.PurchasePrice.HasValue) ? devices.Sum(x => x.PurchasePrice) : null;
+        return new(receipt.Id, receipt.ActorId, receipt.CreatedAt, receipt.SourceFile, devices.Length, total, devices);
+    }
+
+    public async Task<StockImportRow[]> PreviewAsync(StockEntry[] entries, CancellationToken ct)
+    {
+        if (entries is not { Length: >= 1 and <= 500 })
+            throw new ValidationException("Nhập từ 1 đến 500 thiết bị mỗi phiếu.");
+        var today = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime);
+        var skus = entries.Where(x => !string.IsNullOrWhiteSpace(x?.Sku)).Select(x => x.Sku.Trim().ToUpperInvariant()).Distinct().ToArray();
+        var codes = entries.Where(x => !string.IsNullOrWhiteSpace(x?.DeviceCode)).Select(x => x.DeviceCode)
+            .GroupBy(x => x, StringComparer.Ordinal).ToDictionary(x => x.Key, x => x.Count(), StringComparer.Ordinal);
+        var codeList = codes.Keys.ToArray();
+        var products = await db.Set<InventoryDeviceType>().AsNoTracking().Where(x => x.Sku != null && skus.Contains(x.Sku))
+            .ToDictionaryAsync(x => x.Sku!, ct);
+        var groupErrors = entries.Where(x => !string.IsNullOrWhiteSpace(x?.Sku)).GroupBy(x => NormalizeSku(x.Sku))
+            .ToDictionary(group => group.Key, group => ValidateType(group, products.GetValueOrDefault(group.Key)));
+        var existing = await db.Set<InventoryDevice>().AsNoTracking().Where(x => codeList.Contains(x.DeviceCode))
+            .Select(x => x.DeviceCode).ToListAsync(ct);
+        return entries.Select((entry, index) =>
+        {
+            string? error = null;
+            if (entry is null || string.IsNullOrWhiteSpace(entry.Sku) || entry.Sku.Length > 64 ||
+                string.IsNullOrWhiteSpace(entry.DeviceCode) || entry.DeviceCode.Length > 120 ||
+                entry.DeviceCode != entry.DeviceCode.Trim() || entry.DeviceCode.Any(char.IsControl) ||
+                entry.PurchasePrice is < 0 or > 999999999999999999m ||
+                (entry.PurchasePrice is decimal price && price != decimal.Truncate(price)) ||
+                entry.BatchCode?.Length > 120 || entry.Supplier?.Length > 200 || entry.Note?.Length > 1000 ||
+                entry.ImportDate > today)
+                error = "Thông tin nhập kho không hợp lệ.";
+            else if (codes[entry.DeviceCode] > 1) error = "Mã thiết bị trùng trong phiếu.";
+            else if (existing.Contains(entry.DeviceCode)) error = "Mã thiết bị đã có trong kho.";
+            else error = groupErrors[NormalizeSku(entry.Sku)];
+            return new StockImportRow(entry?.SourceRow ?? index + 1, entry, error);
+        }).ToArray();
+    }
+
+    public async Task<int> ImportAsync(StockEntry[] entries, int actorId, CancellationToken ct, string? sourceFile = null, bool newType = false)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var preview = await PreviewAsync(entries, ct);
+        var invalid = preview.FirstOrDefault(x => x.Error != null);
+        if (invalid is not null)
+            throw new ValidationException($"Dòng {invalid.Row}: {invalid.Error}");
+        var now = clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        var skus = entries.Select(x => x.Sku.Trim().ToUpperInvariant()).Distinct().ToArray();
+        var products = await db.Set<InventoryDeviceType>().Where(x => x.Sku != null && skus.Contains(x.Sku))
+            .ToDictionaryAsync(x => x.Sku!, ct);
+        if (newType && products.Count > 0)
+            throw new ConflictException("SKU đã có trong kho. Chọn Nhập thêm thiết bị đã có.");
+        foreach (var group in entries.GroupBy(x => NormalizeSku(x.Sku)))
+        {
+            if (products.TryGetValue(group.Key, out var existingType))
+            {
+                var error = ValidateType(group, existingType);
+                if (error is not null) throw new ValidationException(error);
+                continue;
+            }
+            var image = EvidenceImages.Decode([group.First(x => x.Image is not null).Image!]).Single();
+            var type = new InventoryDeviceType { Sku = group.Key, Title = group.First(x => !string.IsNullOrWhiteSpace(x.Title)).Title!.Trim().Normalize(),
+                MeasurementsJson = JsonSerializer.Serialize(NormalizeMeasurements(group.FirstOrDefault(x => x.Measurements is not null)?.Measurements)),
+                TechnicalSpecifications = group.Select(x => NormalizeSpecifications(x.TechnicalSpecifications)).FirstOrDefault(x => x is not null),
+                Image = image.Content, ImageType = image.ContentType };
+            db.Add(type);
+            products.Add(group.Key, type);
+        }
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_inventory_type_sku" })
+        { throw new ConflictException("SKU vừa được nhập bởi phiên khác. Hãy kiểm tra lại phiếu."); }
+        var receipt = new StockImport { ActorId = actorId, CreatedAt = now, SourceFile = sourceFile };
+        var typeIds = products.Values.Select(x => x.Id).ToArray();
+        await RentalStock.LockTypesAsync(db, typeIds, ct);
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var entry = entries[i];
+            var productId = products[NormalizeSku(entry.Sku)].Id;
+            var device = new InventoryDevice { ProductId = productId, DeviceCode = entry.DeviceCode,
+                PurchasePrice = entry.PurchasePrice, BatchCode = entry.BatchCode, Supplier = entry.Supplier,
+                ImportDate = entry.ImportDate ?? today, Note = entry.Note, Status = InventoryDeviceStatus.Available };
+            receipt.Devices.Add(device);
+            db.Add(new StockMovement { Device = device, ActorId = actorId, CreatedAt = now, Status = device.Status });
+        }
+        db.Add(receipt);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_inventory_device_code" })
+        {
+            throw new ConflictException("Một hoặc nhiều mã thiết bị đã có trong kho.");
+        }
+        await RentalStock.GrantInstallationSupplementsAsync(db, typeIds, now, ct);
+        await transaction.CommitAsync(ct);
+        return receipt.Id;
+    }
+
+    private static string NormalizeSku(string sku) => sku.Trim().ToUpperInvariant();
+    private static string? NormalizeSpecifications(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim().Normalize().ReplaceLineEndings("\n");
+
+    private static string[] NormalizeMeasurements(string[]? measurements) =>
+        (measurements ?? []).Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => string.Join(" ", x.Normalize().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
+
+    private static string? ValidateType(IEnumerable<StockEntry> entries, InventoryDeviceType? current)
+    {
+        var specifications = entries.Select(x => NormalizeSpecifications(x.TechnicalSpecifications))
+            .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+        if (specifications.Any(x => x.Length > 2000)) return "Thông số kỹ thuật tối đa 2.000 ký tự.";
+        if (specifications.Length > 1 || (current is not null && specifications.Any(x => x != current.TechnicalSpecifications)))
+            return "Thông số kỹ thuật mâu thuẫn trong cùng SKU hoặc khác dữ liệu kho. Hãy kiểm tra lại.";
+        var titles = entries.Where(x => !string.IsNullOrWhiteSpace(x.Title)).Select(x => x.Title!.Trim().Normalize()).Distinct().ToArray();
+        var measurements = entries.Where(x => x.Measurements is not null).Select(x => NormalizeMeasurements(x.Measurements)).ToArray();
+        var images = entries.Where(x => x.Image is not null).Select(x => x.Image!).Distinct().ToArray();
+        if (titles.Any(x => x.Length > 200) || titles.Length > 1 || (current is not null && titles.Any(x => x != current.Title)))
+            return "Tên thiết bị mâu thuẫn trong cùng SKU.";
+        if (measurements.Any(x => x.Length > 30 || x.Any(value => value.Length > 150)) ||
+            measurements.Skip(1).Any(x => !x.SequenceEqual(measurements[0], StringComparer.OrdinalIgnoreCase)) ||
+            (current is not null && measurements.Any(x => !x.SequenceEqual(
+                NormalizeMeasurements(JsonSerializer.Deserialize<string[]>(current.MeasurementsJson ?? "[]")), StringComparer.OrdinalIgnoreCase))))
+            return "Chức năng đo không hợp lệ hoặc mâu thuẫn trong cùng SKU.";
+        if (current is null && (titles.Length != 1 || images.Length != 1))
+            return "SKU mới cần tên và một ảnh đại diện thống nhất.";
+        try { foreach (var image in images) EvidenceImages.Decode([image]); }
+        catch (ValidationException exception) { return exception.Message; }
+        return null;
+    }
+
+    public async Task ChangeStatusAsync(int id, StockStatusRequest request, int actorId, CancellationToken ct)
+    {
+        if (request.Status is not (InventoryDeviceStatus.Available or InventoryDeviceStatus.Damaged or InventoryDeviceStatus.Retired) ||
+            string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Length > 1000)
+            throw new ValidationException("Trạng thái hoặc lý do không hợp lệ.");
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var typeId = await db.Set<InventoryDevice>().Where(device => device.Id == id)
+            .Select(device => (int?)device.ProductId).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Không tìm thấy thiết bị kho.");
+        var types = await RentalStock.LockTypesAsync(db, [typeId], ct);
+        var type = types.Single();
+        var device = await db.Set<InventoryDevice>().SingleAsync(row => row.Id == id, ct);
+        if (device.Status == InventoryDeviceStatus.Issued ||
+            await db.Set<InstallationStockSerial>().AnyAsync(x => x.InventoryDeviceId == id && x.ReleasedAt == null, ct))
+            throw new ConflictException("Thiết bị đang được giữ hoặc đã xuất cho công việc lắp đặt.");
+        if (device.Status != request.ExpectedStatus || device.Status == request.Status || device.Status == InventoryDeviceStatus.Retired)
+            throw new ConflictException("Không thể chuyển trạng thái thiết bị. Vui lòng tải lại dữ liệu.");
+        if (device.Status == InventoryDeviceStatus.Available)
+        {
+            var balance = await RentalStock.Balances(db).SingleAsync(row => row.TypeId == typeId, ct);
+            if (balance.Available == 0 && balance.Held > 0)
+                throw new ConflictException($"Không thể giảm tồn {type.Title} (SKU {type.Sku}): đang giữ {balance.Held}, khả dụng 0.");
+        }
+        db.Add(new StockMovement { Device = device, ActorId = actorId, CreatedAt = clock.GetUtcNow(),
+            PreviousStatus = device.Status, Status = request.Status, Reason = request.Reason.Trim() });
+        device.Status = request.Status;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { throw new ConflictException("Trạng thái đã thay đổi. Vui lòng tải lại dữ liệu."); }
+        if (request.Status == InventoryDeviceStatus.Available)
+            await RentalStock.GrantInstallationSupplementsAsync(db, [typeId], clock.GetUtcNow(), ct);
+        await transaction.CommitAsync(ct);
+    }
+}

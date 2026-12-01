@@ -1,8 +1,10 @@
 using System.Net.Http.Json;
 using System.Net;
 using System.Text.Json;
+using ClosedXML.Excel;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;
@@ -15,7 +17,9 @@ public sealed class PublicContentApiTests(ApiFactory factory)
     {
         const string path = "/api/admin/public-devices";
         using var client = factory.CreateApiClient();
-        var body = new { expectedRevision = 0, kind = "DEVICE", title = "Rental sensor", body = "For field monitoring", estimatedMonthlyRentVnd = 12000 };
+        var sku = Guid.NewGuid().ToString("N").ToUpperInvariant();
+        var body = new { expectedRevision = 0, kind = "DEVICE", title = "Rental sensor", body = "For field monitoring",
+            inventoryDeviceTypeId = 1, estimatedMonthlyRentVnd = 12000 };
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync(path, body)).StatusCode);
         async Task Login(string email)
         {
@@ -27,14 +31,121 @@ public sealed class PublicContentApiTests(ApiFactory factory)
         await Login("owner@example.com");
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(path, body)).StatusCode);
         await Login("admin@example.com");
-        var created = await client.PostAsJsonAsync(path, body);
+        (await client.PostAsJsonAsync("/api/admin/inventory/imports", new { entries = new[] {
+            new { sku, deviceCode = sku, title = "Rental sensor", measurements = new[] { "Độ ẩm đất" }, technicalSpecifications = "Dải đo kiểm thử", image = new { contentType = "image/png",
+                dataBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=" } }
+        } })).EnsureSuccessStatusCode();
+        var inventory = await client.GetFromJsonAsync<JsonElement>("/api/admin/inventory/products");
+        var typeId = inventory.GetProperty("data").EnumerateArray().Single(x => x.GetProperty("sku").GetString() == sku).GetProperty("id").GetInt32();
+        async Task<bool> IsCandidate() => (await client.GetFromJsonAsync<JsonElement>("/api/admin/inventory/publication-candidates"))
+            .GetProperty("data").EnumerateArray().Any(item => item.GetProperty("id").GetInt32() == typeId);
+        Assert.True(await IsCandidate());
+        var publishRequest = body with { inventoryDeviceTypeId = typeId };
+        var concurrent = await Task.WhenAll(client.PostAsJsonAsync(path, publishRequest), client.PostAsJsonAsync(path, publishRequest));
+        var created = Assert.Single(concurrent, response => response.IsSuccessStatusCode);
+        var rejected = Assert.Single(concurrent, response => response.StatusCode == HttpStatusCode.Conflict);
+        Assert.Contains("Thiết bị này đã có bài đăng sản phẩm", (await rejected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
         created.EnsureSuccessStatusCode();
+        Assert.False(await IsCandidate());
         var draft = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
         Assert.False(draft.GetProperty("published").GetBoolean());
-        var item = $"{path}/{draft.GetProperty("id").GetInt32()}";
-        (await client.PostAsJsonAsync($"{item}/publish", new { expectedRevision = 1 })).EnsureSuccessStatusCode();
+        Assert.True(draft.GetProperty("hasImage").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path, new {
+            body.expectedRevision, body.kind, body.title, body.body, inventoryDeviceTypeId = typeId,
+            body.estimatedMonthlyRentVnd, removeImage = true
+        })).StatusCode);
+        var id = draft.GetProperty("id").GetInt32();
+        var item = $"{path}/{id}";
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/public-devices/{id}")).StatusCode);
+        async Task EditSpecifications(string specifications)
+        {
+            (await client.PutAsJsonAsync($"/api/admin/inventory/products/{typeId}", new {
+                title = "Rental sensor", measurements = new[] { "Độ ẩm đất" }, technicalSpecifications = specifications
+            })).EnsureSuccessStatusCode();
+        }
+        await EditSpecifications("");
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"{item}/publish",
+            new { expectedRevision = 1, confirmSpecifications = true })).StatusCode);
+        await EditSpecifications("Dải đo kiểm thử");
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"{item}/publish", new { expectedRevision = 1 })).StatusCode);
+        (await client.PostAsJsonAsync($"{item}/publish", new { expectedRevision = 1, confirmSpecifications = true })).EnsureSuccessStatusCode();
+        Assert.False(await IsCandidate());
+        var detail = (await client.GetFromJsonAsync<JsonElement>($"/api/public-devices/{id}")).GetProperty("data");
+        Assert.Equal("For field monitoring", detail.GetProperty("body").GetString());
+        Assert.Equal(12000, detail.GetProperty("estimatedMonthlyRentVnd").GetDecimal());
+        Assert.Equal(1, detail.GetProperty("availableQuantity").GetInt32());
+        Assert.Equal($"/api/public-devices/{id}/image", detail.GetProperty("imageUrl").GetString());
+        Assert.Equal("Dải đo kiểm thử", detail.GetProperty("technicalSpecifications").GetString());
+        Assert.False(detail.TryGetProperty("sku", out _));
+        await EditSpecifications("Dải đo kiểm thử\nĐiều kiện sử dụng");
+        var revisedDetail = (await client.GetFromJsonAsync<JsonElement>($"/api/public-devices/{id}")).GetProperty("data");
+        Assert.Equal("Dải đo kiểm thử\nĐiều kiện sử dụng", revisedDetail.GetProperty("technicalSpecifications").GetString());
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var product = await db.PublicContent.FindAsync(id);
+            Assert.NotNull(product);
+            product.ImageType = "image/jpeg";
+            product.Image = [1, 2, 3];
+            await db.SaveChangesAsync();
+        }
+        var expectedImage = await client.GetByteArrayAsync($"/api/admin/inventory/products/{typeId}/image");
+        Assert.Equal(expectedImage, await client.GetByteArrayAsync($"/api/public-devices/{id}/image"));
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"{item}/unpublish", new { expectedRevision = 1 })).StatusCode);
-        (await client.PostAsJsonAsync($"{item}/unpublish", new { expectedRevision = 2 })).EnsureSuccessStatusCode();
+        (await client.PutAsJsonAsync(item, body with {
+            inventoryDeviceTypeId = typeId, expectedRevision = 2, estimatedMonthlyRentVnd = 25000, body = "Updated description"
+        })).EnsureSuccessStatusCode();
+        var template = await client.GetByteArrayAsync("/api/admin/inventory/imports/template");
+        using (var workbook = new XLWorkbook(new MemoryStream(template)))
+        {
+            var sheet = workbook.Worksheet("Nhập kho");
+            for (var index = 0; index < 10; index++)
+            {
+                sheet.Cell(index + 2, 3).Value = sku;
+                sheet.Cell(index + 2, 6).Value = sku + "-EXCEL-" + index;
+            }
+            using var stream = new MemoryStream();
+            workbook.SaveAs(stream);
+            using var form = new MultipartFormDataContent();
+            form.Add(new ByteArrayContent(stream.ToArray()), "file", "NhapKho.xlsx");
+            (await client.PostAsync("/api/admin/inventory/imports/excel", form)).EnsureSuccessStatusCode();
+        }
+        (await client.PostAsJsonAsync("/api/admin/inventory/imports", new {
+            entries = new[] { new { sku, deviceCode = sku + "-SECOND" } }
+        })).EnsureSuccessStatusCode();
+        var updated = (await client.GetFromJsonAsync<JsonElement>($"/api/public-devices/{id}")).GetProperty("data");
+        Assert.Equal("Updated description", updated.GetProperty("body").GetString());
+        Assert.Equal(25000, updated.GetProperty("estimatedMonthlyRentVnd").GetDecimal());
+        Assert.Equal(12, updated.GetProperty("availableQuantity").GetInt32());
+        Assert.Equal(id, updated.GetProperty("id").GetInt32());
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(path, publishRequest)).StatusCode);
+        (await client.PostAsJsonAsync($"{item}/unpublish", new { expectedRevision = 3 })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/public-devices/{id}")).StatusCode);
+        Assert.False(await IsCandidate());
+        var republished = await client.PostAsJsonAsync($"{item}/publish", new { expectedRevision = 4, confirmSpecifications = true });
+        republished.EnsureSuccessStatusCode();
+        Assert.Equal(id, (await republished.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt32());
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Set<InventoryDevice>().Where(device => device.ProductId == typeId)
+                .ExecuteUpdateAsync(update => update.SetProperty(device => device.Status, InventoryDeviceStatus.Damaged));
+        }
+        var soldOut = (await client.GetFromJsonAsync<JsonElement>($"/api/public-devices/{id}")).GetProperty("data");
+        Assert.Equal("OUT_OF_STOCK", soldOut.GetProperty("supplyStatus").GetString());
+        (await client.PostAsJsonAsync("/api/admin/inventory/imports", new {
+            entries = new[] { new { sku, deviceCode = sku + "-RESTOCK" } }
+        })).EnsureSuccessStatusCode();
+        var restocked = (await client.GetFromJsonAsync<JsonElement>($"/api/public-devices/{id}")).GetProperty("data");
+        Assert.Equal(1, restocked.GetProperty("availableQuantity").GetInt32());
+        Assert.Equal("IN_STOCK", restocked.GetProperty("supplyStatus").GetString());
+        Assert.Equal(25000, restocked.GetProperty("estimatedMonthlyRentVnd").GetDecimal());
+        Assert.False(await IsCandidate());
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(5, await db.Set<PublicPriceVersion>().CountAsync(version => version.PublicContentId == id));
+        }
     }
 
     [Fact]
@@ -51,7 +162,7 @@ public sealed class PublicContentApiTests(ApiFactory factory)
         using var visitor = factory.CreateApiClient();
         const string path = "/api/public-devices";
         var response = await visitor.GetFromJsonAsync<JsonElement>(path);
-        var entry = Assert.Single(response.GetProperty("data").EnumerateArray());
+        var entry = Assert.Single(response.GetProperty("data").EnumerateArray(), item => item.GetProperty("id").GetInt32() == visible.Id);
         Assert.Equal(visible.Id, entry.GetProperty("id").GetInt32());
         Assert.Equal(0, entry.GetProperty("estimatedMonthlyRentVnd").GetDecimal());
         Assert.Equal(visible.Image, await visitor.GetByteArrayAsync($"{path}/{visible.Id}/image"));

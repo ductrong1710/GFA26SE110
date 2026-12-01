@@ -53,6 +53,7 @@ public static class DependencyInjection
         services.AddScoped<ITechnicalFeePolicies, TechnicalFeePolicyRepository>();
         services.AddScoped<CropFlexPolicyRepository>();
         services.AddScoped<ICropFlexPolicies>(provider => provider.GetRequiredService<CropFlexPolicyRepository>());
+        services.AddScoped<IInventoryRepository, InventoryRepository>();
         services.AddScoped<IProposalRepository, ProposalRepository>();
         services.AddScoped<IInstallationDossierRepository, InstallationDossierRepository>();
         services.AddScoped<DossierCustomerProvisioner>();
