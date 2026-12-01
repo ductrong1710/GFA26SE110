@@ -15,8 +15,9 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
         var admin = roles.Contains(RoleNames.FarmAdministrator); var engineer = roles.Contains(RoleNames.FarmEngineer);
         if (!admin && !engineer && !roles.Contains(RoleNames.FarmOwner)) throw new AccessDeniedException("Rental access denied.");
         var farms = FarmAccessQuery.AssignedFarmIds(db, actor);
-        return db.RentalContracts.AsNoTracking().Where(x => admin || x.OwnerId == actor && farms.Contains(x.FarmId) ||
-            engineer && x.InstallationJob.InstallationRequest.Proposal.Consultation.EngineerId == actor);
+        return db.RentalContracts.AsNoTracking().Where(x => !db.Set<ElectronicRental>().Any(e => e.RentalContractId == x.Id) &&
+            (admin || x.OwnerId == actor && farms.Contains(x.FarmId) ||
+                engineer && x.InstallationJob.InstallationRequest.Proposal.Consultation.EngineerId == actor));
     }
     public async Task<PagedResult<RentalSummary>> ListAsync(int actorId, PageQuery query, DateTimeOffset now, CancellationToken ct)
     {
@@ -58,6 +59,8 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
         if (job.Status != InstallationJobStatus.APPROVED) throw new ConflictException("Approve installation before creating a rental.");
         if (await db.RentalContracts.AnyAsync(x => x.InstallationJobId == jobId, ct)) throw new ConflictException("This installation already has a rental contract.");
         var installation = await db.InstallationRequests.SingleAsync(x => x.Id == job.InstallationRequestId, ct);
+        if (installation.SurveyZoneLinksJson is not null)
+            throw new ConflictException("Hồ sơ này sử dụng hợp đồng điện tử và kích hoạt sau nghiệm thu, thanh toán.");
         var report = await db.InstallationReports.Include(x => x.Devices).Where(x => x.JobId == jobId).OrderByDescending(x => x.Revision).FirstAsync(ct);
         if (report.Approved != true || report.PaperworkJson is null && report.ConfirmedAt is null) throw new ConflictException("Confirmed and approved installation evidence is required.");
         if (request.StartAt != OperationalRules.RentalStart(report.CompletedAt ?? report.CreatedAt))
@@ -84,6 +87,8 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
         await LockAdminAsync(actorId, ct);
         var rental = await db.RentalContracts.FromSqlInterpolated($"SELECT * FROM rental_contracts WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException("Rental contract not found.");
+        if (await db.Set<ElectronicRental>().AnyAsync(x => x.RentalContractId == id, ct))
+            throw new ConflictException("Hợp đồng điện tử được quản lý theo quy trình kích hoạt dịch vụ.");
         await db.Entry(rental).Collection(x => x.Devices).LoadAsync(ct);
         if (rental.Revision != expectedRevision) throw new ConflictException("Rental changed. Reload the latest revision.");
         if (rental.Status == RentalStatus.ENDED) throw new ConflictException("Ended contracts cannot be changed.");
@@ -95,7 +100,7 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             var vietnam = TimeSpan.FromHours(7);
             if (agreedDate.Value.ToOffset(vietnam).Date < agreement.Handover.ToOffset(vietnam).Date)
                 throw new BusinessRuleException("Rental cannot start before the installation handover date.");
-            var agreedEnd = agreedDate.Value.ToOffset(vietnam).AddMonths(agreement.RentalMonths).ToUniversalTime();
+            var agreedEnd = agreedDate.Value.ToOffset(vietnam).AddMonths(agreement.RentalMonths ?? throw new ConflictException("A legacy rental term is required.")).ToUniversalTime();
             if (agreedEnd <= now) throw new BusinessRuleException("The agreed rental period has already ended.");
             rental.StartAt = agreedDate.Value; rental.EndAt = agreedEnd;
         }

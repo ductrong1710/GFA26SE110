@@ -1,0 +1,83 @@
+using FarmMonitoring.Api.Authorization;
+using FarmMonitoring.Api.Contracts;
+using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Entities;
+using FarmMonitoring.Infrastructure.Persistence.Repositories;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FarmMonitoring.Api.Controllers;
+
+[ApiController]
+[Route("api/electronic-rentals")]
+[Authorize(Policy = AccessPolicies.OperationalUser)]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public sealed class ElectronicRentalsController(ElectronicRentalRepository rentals, ICurrentUser user, IPayOsClient payOs) : ControllerBase
+{
+    private int Actor => user.UserId ?? throw new AuthException("Cần đăng nhập.");
+
+    [HttpGet]
+    public async Task<ApiResponse<IReadOnlyList<ElectronicRentalRepository.View>>> List(CancellationToken ct) =>
+        ApiResponse<IReadOnlyList<ElectronicRentalRepository.View>>.Ok(await rentals.ListAsync(Actor, ct));
+
+    [HttpGet("{id:int}")]
+    public async Task<ApiResponse<ElectronicRentalRepository.View>> Detail(int id, CancellationToken ct) =>
+        ApiResponse<ElectronicRentalRepository.View>.Ok(await rentals.GetAsync(Actor, id, ct));
+
+    [HttpGet("assignment/{requestId:int}")]
+    public async Task<ApiResponse<object>> Assignment(int requestId, CancellationToken ct) =>
+        ApiResponse<object>.Ok(await rentals.AssignmentAsync(Actor, requestId, ct));
+
+    [HttpGet("terms")]
+    public async Task<ApiResponse<RentalTermsVersion?>> Terms(CancellationToken ct) =>
+        ApiResponse<RentalTermsVersion?>.Ok(await rentals.TermsAsync(Actor, ct));
+
+    [HttpPost("terms")]
+    public async Task<ApiResponse<int>> SaveTerms(ElectronicRentalRepository.TermsInput input, CancellationToken ct) =>
+        ApiResponse<int>.Ok(await rentals.SaveTermsAsync(Actor, input, ct));
+
+    [HttpPost("{id:int}/publish")]
+    public async Task<IActionResult> Publish(int id, CancellationToken ct)
+    {
+        await rentals.PublishAsync(Actor, id, ct);
+        return NoContent();
+    }
+
+    [HttpPost("{id:int}/confirm")]
+    public async Task<IActionResult> Confirm(int id, ElectronicRentalRepository.Confirmation input, CancellationToken ct)
+    {
+        await rentals.ConfirmAsync(Actor, id, input, ct);
+        return NoContent();
+    }
+
+    [HttpGet("{id:int}/documents/{version:int}")]
+    public async Task<IActionResult> Document(int id, int version, bool confirmation, bool download, CancellationToken ct)
+    {
+        var pdf = await rentals.DocumentAsync(Actor, id, version, confirmation, ct);
+        return download ? File(pdf, "application/pdf", $"hop-dong-{id}-v{version}.pdf") : File(pdf, "application/pdf");
+    }
+
+    [HttpGet("{id:int}/payments")]
+    public async Task<IActionResult> Payments(int id, CancellationToken ct) =>
+        Ok(ApiResponse<object>.Ok(await rentals.PaymentsAsync(Actor, id, ct)));
+
+    [HttpPost("{id:int}/checkout")]
+    public async Task<IActionResult> Checkout(int id, CancellationToken ct) =>
+        Ok(ApiResponse<object>.Ok(await rentals.CheckoutAsync(Actor, id, payOs, ct)));
+
+    [HttpPost("{id:int}/payments/{orderCode:long}/reconcile")]
+    public async Task<IActionResult> Reconcile(int id, long orderCode, CancellationToken ct) =>
+        Ok(ApiResponse<object>.Ok(await rentals.ReconcileAsync(Actor, id, orderCode, payOs, ct)));
+
+    [HttpPost("{id:int}/activate")]
+    public async Task<IActionResult> Activate(int id, CancellationToken ct)
+    {
+        await rentals.RetryActivationAsync(Actor, id, ct);
+        return NoContent();
+    }
+
+    [HttpGet("{id:int}/activation-document")]
+    public async Task<IActionResult> ActivationDocument(int id, CancellationToken ct) =>
+        File(await rentals.ActivationDocumentAsync(Actor, id, ct), "application/pdf");
+}
