@@ -1,6 +1,6 @@
 namespace FarmMonitoring.Domain.Entities;
 
-public enum ProposalStatus { DRAFT, PLAN_CONFIRMED, DEPOSIT_CONFIRMED, SUBMITTED, WAITING_ADMIN, RETURNED }
+public enum ProposalStatus { DRAFT, PLAN_CONFIRMED, DEPOSIT_CONFIRMED, SUBMITTED, WAITING_ADMIN, RETURNED, WAITING_DEPOSIT, WAITING_CUSTOMER_RESPONSE, CANCELLED, SUPERSEDED }
 public sealed class DeviceProposal
 {
     public int Id { get; set; }
@@ -11,8 +11,11 @@ public sealed class DeviceProposal
     public int Revision { get; set; }
     public int CreatedByUserId { get; set; }
     public User CreatedByUser { get; set; } = null!;
-    public int RentalMonths { get; set; }
-    public DateTimeOffset RequestedInstallationAt { get; set; }
+    public int? RentalMonths { get; set; }
+    public DateTimeOffset? RequestedInstallationAt { get; set; }
+    public int? SourceReportId { get; set; }
+    public int? SourceReportRevision { get; set; }
+    public string? ApprovedRentalZonesJson { get; set; }
     public string? Notes { get; set; }
     public ProposalStatus Status { get; set; }
     public int? PlanConfirmedByUserId { get; set; }
@@ -46,11 +49,16 @@ public sealed class ProposalLine
     public string InstallationLocation { get; set; } = "";
 }
 
-public enum InstallationRequestStatus { SUBMITTED, APPROVED, RETURNED }
+public enum InstallationRequestStatus { SUBMITTED, APPROVED, RETURNED, CANCELLED }
 public sealed class InstallationRequest
 {
     public int Id { get; set; }
-    public int ProposalId { get; set; }
+    public string? SurveyZoneLinksJson { get; set; }
+    public int? ProposalId { get; set; }
+    public int? RentalSupplementId { get; set; }
+    public RentalSupplement? RentalSupplement { get; set; }
+    public int? CropConversionEstimateId { get; set; }
+    public CropConversionEstimate? CropConversionEstimate { get; set; }
     public DeviceProposal Proposal { get; set; } = null!;
     public int FarmId { get; set; }
     public Farm Farm { get; set; } = null!;

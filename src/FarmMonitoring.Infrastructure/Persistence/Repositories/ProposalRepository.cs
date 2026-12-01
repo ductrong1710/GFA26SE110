@@ -20,10 +20,61 @@ public sealed class ProposalRepository(AppDbContext db) : IProposalRepository
     public Task<DeviceProposal?> GetAsync(int consultationId, int id, CancellationToken ct) =>
         db.DeviceProposals.AsNoTracking().Include(x => x.Lines).SingleOrDefaultAsync(x => x.ConsultationId == consultationId && x.Id == id, ct);
 
+    public async Task<RentalDepositOverview?> GetDepositOverviewAsync(int proposalId, CancellationToken ct)
+    {
+        var hold = db.Set<RentalStockHold>().Where(x => x.DeviceProposalId == proposalId)
+            .OrderBy(x => x.Status == RentalStockHoldStatus.Released).ThenByDescending(x => x.Id).Take(1);
+        var data = await (from h in hold
+            join d in db.Set<RentalDeposit>() on h.Id equals d.HoldId into deposits
+            from deposit in deposits.DefaultIfEmpty()
+            select new
+            {
+                h.Status,
+                Deposit = deposit,
+                Payment = db.Set<PayOsTransaction>().Where(x => x.RentalStockHoldId == h.Id && x.PaymentType == "RENTAL_DEPOSIT")
+                    .OrderByDescending(x => x.Id).Select(x => new { x.Status, x.PaymentLinkId, x.CheckoutUrl }).FirstOrDefault()
+            }).SingleOrDefaultAsync(ct);
+        if (data is null) return null;
+        var paymentStatus = data.Payment?.Status ?? "NOT_CREATED";
+        if (data.Payment is { Status: "RECONCILIATION_REQUIRED", PaymentLinkId: null, CheckoutUrl: "" })
+            paymentStatus = "LINK_UNCONFIRMED";
+        return new(data.Status.ToString(), paymentStatus, data.Deposit?.RateBps, data.Deposit?.RentalVnd,
+            data.Deposit?.CropFlexFeeVnd, data.Deposit?.DepositVnd, data.Deposit?.InitialPaymentVnd, data.Deposit?.RemainingVnd);
+    }
+
+    public async Task<RentalPaymentDetails> GetRentalPaymentDetailsAsync(int proposalId, CancellationToken ct)
+    {
+        var holds = await db.Set<RentalStockHold>().AsNoTracking().Where(x => x.DeviceProposalId == proposalId)
+            .OrderByDescending(x => x.Id).Select(x => new RentalHoldDetail(x.Id, x.Status.ToString(), x.CreatedAt,
+                x.ExpiresAt, x.ConfirmedAt, x.ReleasedAt, x.ReleaseReason, x.Lines.OrderBy(line => line.InventoryDeviceTypeId)
+                    .Select(line => new RentalHoldItem(line.InventoryDeviceTypeId, line.Sku, line.Quantity)).ToArray()))
+            .ToArrayAsync(ct);
+        var current = holds.FirstOrDefault(x => x.Status != nameof(RentalStockHoldStatus.Released));
+        var orders = await db.Set<PayOsTransaction>().AsNoTracking()
+            .Where(x => x.RentalProposalId == proposalId && x.PaymentType == "RENTAL_DEPOSIT")
+            .OrderByDescending(x => x.Id).ToArrayAsync(ct);
+        var order = current is null ? null : orders.FirstOrDefault(x => x.RentalStockHoldId == current.Id);
+        var blocked = await ConsultationRepository.SupersededPayments(db).AnyAsync(x =>
+            x.RentalProposal!.ConsultationId == db.DeviceProposals.Where(p => p.Id == proposalId).Select(p => p.ConsultationId).First(), ct);
+        var checkout = !blocked && current?.Status == nameof(RentalStockHoldStatus.Temporary) &&
+            order is { Status: "PENDING", PaymentLinkId: not null, CheckoutUrl.Length: > 0 } && order.ExpiresAt > DateTimeOffset.UtcNow
+            ? new PayOsCheckout(order.OrderCode, order.PaymentLinkId, order.CheckoutUrl, order.QrCode ?? "", order.Status, order.ExpiresAt)
+            : null;
+        return new(await GetDepositOverviewAsync(proposalId, ct), current?.Id, checkout, holds,
+            orders.Select(x => new RentalPaymentHistory(x.RentalStockHoldId, x.OrderCode, x.AmountVnd, x.Status,
+                x.CreatedAt, x.ExpiresAt, x.PaidAt, x.VerifiedAt)).ToArray(), BlockedByPriorPayment: blocked);
+    }
+
     public async Task CreateAsync(DeviceProposal proposal, int expectedRevision, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var consultation = await LockWorkAsync(proposal.ConsultationId, proposal.CreatedByUserId, false, ct);
+        var report = await db.Set<OnlineConsultationReport>()
+            .Where(row => row.ConsultationId == proposal.ConsultationId)
+            .OrderByDescending(row => row.Revision).FirstOrDefaultAsync(ct);
+        if ((report is not null && ConsultationRepository.ReadContent(report).RentalPlanVersion > 0) ||
+            await db.DeviceProposals.AnyAsync(x => x.ConsultationId == proposal.ConsultationId && x.SourceReportId != null, ct))
+            throw new ConflictException("Phương án thuê đã được chốt từ báo cáo được duyệt.");
         var latest = await db.DeviceProposals.Where(x => x.ConsultationId == proposal.ConsultationId).MaxAsync(x => (int?)x.Revision, ct) ?? 0;
         if (latest != expectedRevision) throw new ConflictException("Proposal changed. Reload the latest revision.");
         if (await db.DeviceProposals.AnyAsync(x => x.ConsultationId == proposal.ConsultationId && x.Status == ProposalStatus.WAITING_ADMIN, ct))
@@ -37,7 +88,7 @@ public sealed class ProposalRepository(AppDbContext db) : IProposalRepository
         foreach (var line in proposal.Lines)
         {
             if (line.PublicContentId is not int contentId) throw new BusinessRuleException("Select a published rental product for each line.");
-            var price = await db.PublicContent.AsNoTracking().SingleOrDefaultAsync(x => x.Id == contentId && x.Published && x.Kind == PublicContentKind.DEVICE && x.EstimatedMonthlyRentVnd != null, ct)
+            var price = await db.PublicContent.AsNoTracking().SingleOrDefaultAsync(x => x.Id == contentId && x.Published && x.Available && x.AllowRental && x.Kind == PublicContentKind.DEVICE && x.EstimatedMonthlyRentVnd > 0, ct)
                 ?? throw new BusinessRuleException("Rental product must have a published monthly price.");
             line.PriceRevision = price.Revision; line.MonthlyRentVnd = price.EstimatedMonthlyRentVnd; line.ProductName = price.Title;
         }
@@ -50,6 +101,8 @@ public sealed class ProposalRepository(AppDbContext db) : IProposalRepository
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var consultation = await LockWorkAsync(consultationId, actorId, deposit, ct);
         var proposal = await CurrentAsync(consultationId, id, ct);
+        if (proposal.SourceReportId != null)
+            throw new ConflictException("Phương án từ báo cáo đã duyệt đang chờ quy trình đặt cọc.");
         if (proposal.Status != (deposit ? ProposalStatus.PLAN_CONFIRMED : ProposalStatus.DRAFT))
             throw new ConflictException(deposit ? "Confirm the customer plan before recording deposit." : "Plan is already confirmed.");
         if (deposit) { proposal.DepositConfirmedByUserId = actorId; proposal.DepositConfirmedAt = now; proposal.DepositConfirmationNote = note; proposal.Status = ProposalStatus.DEPOSIT_CONFIRMED; }
@@ -67,6 +120,8 @@ public sealed class ProposalRepository(AppDbContext db) : IProposalRepository
             ?? throw new NotFoundException("Consultation not found.");
         if (!(allowAdmin && roles.Contains(RoleNames.FarmAdministrator)) && row.EngineerId != actorId) throw new AccessDeniedException("Assigned engineer access required.");
         if (row.Status != ConsultationStatus.IN_PROGRESS) throw new ConflictException("Consultation is not in progress.");
+        if (await db.Set<CropConversion>().AnyAsync(x => x.ConsultationId == id, ct))
+            throw new ConflictException("Yêu cầu chuyển đổi cây trồng sử dụng phương án riêng.");
         return row;
     }
     private async Task<DeviceProposal> CurrentAsync(int consultationId, int id, CancellationToken ct)

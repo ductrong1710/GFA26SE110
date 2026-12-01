@@ -35,6 +35,11 @@ public sealed class DeviceProposalConfiguration : IEntityTypeConfiguration<Devic
         b.HasOne(x => x.CreatedByUser).WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.PlanConfirmedByUserId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.DepositConfirmedByUserId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.SourceReportId).HasColumnName("source_report_id");
+        b.Property(x => x.SourceReportRevision).HasColumnName("source_report_revision");
+        b.Property(x => x.ApprovedRentalZonesJson).HasColumnName("approved_rental_zones_json").HasColumnType("jsonb");
+        b.HasOne<OnlineConsultationReport>().WithMany().HasForeignKey(x => x.SourceReportId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.SourceReportId).IsUnique();
         b.HasIndex(x => new { x.ConsultationId, x.Revision }).IsUnique();
     }
 }
@@ -62,10 +67,18 @@ public sealed class InstallationRequestConfiguration : IEntityTypeConfiguration<
 {
     public void Configure(EntityTypeBuilder<InstallationRequest> b)
     {
-        b.ToTable("installation_requests"); b.HasKey(x => x.Id);
+        b.ToTable("installation_requests", t => t.HasCheckConstraint("ck_installation_request_source",
+            "num_nonnulls(proposal_id, rental_supplement_id, crop_conversion_estimate_id) = 1")); b.HasKey(x => x.Id);
+        b.Property(x => x.CropConversionEstimateId).HasColumnName("crop_conversion_estimate_id");
+        b.HasOne(x => x.CropConversionEstimate).WithMany().HasForeignKey(x => x.CropConversionEstimateId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.CropConversionEstimateId).IsUnique();
+        b.Property(x => x.RentalSupplementId).HasColumnName("rental_supplement_id");
+        b.HasOne(x => x.RentalSupplement).WithMany().HasForeignKey(x => x.RentalSupplementId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.RentalSupplementId).IsUnique();
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
         b.Property(x => x.ProposalId).HasColumnName("proposal_id");
         b.Property(x => x.FarmId).HasColumnName("farm_id");
+        b.Property(x => x.SurveyZoneLinksJson).HasColumnName("survey_zone_links_json").HasColumnType("jsonb");
         b.Property(x => x.OwnerId).HasColumnName("owner_id");
         b.Property(x => x.SubmittedByUserId).HasColumnName("submitted_by_user_id");
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(30);

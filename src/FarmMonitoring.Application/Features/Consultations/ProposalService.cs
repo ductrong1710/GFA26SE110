@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
@@ -16,11 +17,23 @@ public sealed class ProposalService(IProposalRepository repository, Consultation
         await pages.ValidateAndThrowAsync(query, ct);
         return await repository.ListAsync(consultationId, query, ct);
     }
-    public async Task<ProposalResponse> GetAsync(int consultationId, int id, CancellationToken ct)
+    public async Task<ProposalResponse> GetAsync(int consultationId, int id, CancellationToken ct, bool includeDepositOverview = false)
     {
         await consultations.EnsureRecordReadAsync(consultationId, ct);
-        return Response(await repository.GetAsync(consultationId, id, ct) ?? throw new NotFoundException("Proposal not found."));
+        var proposal = await repository.GetAsync(consultationId, id, ct) ?? throw new NotFoundException("Proposal not found.");
+        var response = Response(proposal);
+        return includeDepositOverview && proposal.ApprovedRentalZonesJson is not null
+            ? response with { DepositOverview = await repository.GetDepositOverviewAsync(id, ct) }
+            : response;
     }
+    public async Task<RentalPaymentDetails> GetRentalPaymentDetailsAsync(int consultationId, int id, CancellationToken ct)
+    {
+        var proposal = await GetAsync(consultationId, id, ct);
+        if (proposal.SourceReportId is null || proposal.Zones is null)
+            throw new NotFoundException("Không tìm thấy phương án thuê từ báo cáo đã duyệt.");
+        return await repository.GetRentalPaymentDetailsAsync(id, ct);
+    }
+
     public async Task<ProposalResponse> CreateAsync(int consultationId, ProposalRequest request, CancellationToken ct)
     {
         var actor = Actor;
@@ -46,5 +59,7 @@ public sealed class ProposalService(IProposalRepository repository, Consultation
         x.RequestedInstallationAt, x.Notes, x.Status.ToString(), x.CreatedByUserId, x.CreatedAt, x.PlanConfirmedByUserId,
         x.PlanConfirmedAt, x.PlanConfirmationNote, x.DepositConfirmedByUserId, x.DepositConfirmedAt, x.DepositConfirmationNote,
         x.Lines.OrderBy(l => l.Id).Select(l => new ProposalLineResponse(l.Id, l.SurveyZoneId, l.DeviceType, l.Quantity, l.InstallationLocation, l.PublicContentId, l.PriceRevision, l.MonthlyRentVnd, l.ProductName)).ToArray(),
-        System.Text.Json.JsonSerializer.Deserialize<EvidenceImageData[]>(x.DepositBillsJson ?? "[]") ?? [], x.DossierSubmittedAt, x.DossierReviewNote, x.DossierCustomerName, x.DossierCustomerEmail);
+        System.Text.Json.JsonSerializer.Deserialize<EvidenceImageData[]>(x.DepositBillsJson ?? "[]") ?? [], x.DossierSubmittedAt, x.DossierReviewNote, x.DossierCustomerName, x.DossierCustomerEmail, x.SourceReportId, x.SourceReportRevision,
+        x.ApprovedRentalZonesJson is null ? null :
+            JsonSerializer.Deserialize<ApprovedRentalZone[]>(x.ApprovedRentalZonesJson, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
 }

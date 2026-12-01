@@ -10,14 +10,14 @@ namespace FarmMonitoring.Api.Controllers;
 [ApiController]
 [Route("api/consultations/{consultationId:int}/proposals")]
 [Authorize(Policy = AccessPolicies.OperationalUser)]
-public sealed class ProposalsController(ProposalService service) : ControllerBase
+public sealed class ProposalsController(ProposalService service, IAuthorizationService authorization) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<ApiPageResponse<ProposalSummary>>> List(int consultationId, [FromQuery] PageQuery query, CancellationToken ct) =>
         Ok(ApiPageResponse<ProposalSummary>.From(await service.ListAsync(consultationId, query, ct)));
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ApiResponse<ProposalResponse>>> Get(int consultationId, int id, CancellationToken ct) =>
-        Ok(ApiResponse<ProposalResponse>.Ok(await service.GetAsync(consultationId, id, ct)));
+        Ok(ApiResponse<ProposalResponse>.Ok(await service.GetAsync(consultationId, id, ct, (await authorization.AuthorizeAsync(User, AccessPolicies.ManageUsers)).Succeeded)));
     [HttpPost]
     [Authorize(Policy = AccessPolicies.ProcessConsultations)]
     [RequestSizeLimit(524288)]
