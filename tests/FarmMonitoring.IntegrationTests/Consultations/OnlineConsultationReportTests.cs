@@ -1333,6 +1333,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             services.AddSingleton<TimeProvider>(clock);
             services.AddSingleton<ISiteVisitRoutingClient, PaidInstallationWorkflowTests.AsymmetricRouting>();
         }));
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("B931_BROWSER_SCRIPT"))) host.UseKestrel(0);
         using var admin = await Login("admin@example.com", host);
         var email = $"farm-stock-{Guid.NewGuid():N}@example.test";
         var technician = await Read(await admin.PostAsJsonAsync("/api/users",
@@ -1634,7 +1635,8 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         async Task SetHardware(FieldDevice row, string role, string driverCode, string sensorBoardCode) =>
             Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(inventory + row.TypeId, new
             {
-                title = row.Name, deploymentRole = role, driverCode, sensorBoardCode, measurements = row.Measurements
+                title = driverCode == "DHT11" ? "DHT11 air temperature and humidity sensor" : row.Name,
+                deploymentRole = role, driverCode, sensorBoardCode, measurements = row.Measurements
             })).StatusCode);
 
         await SetHardware(northGateways[0], "SENSOR_GATEWAY", "", "NODEMCU_V2_ESP12E");
@@ -1687,6 +1689,107 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             Assert.All(sensor.Channels, channel => Assert.Equal($"mf01-{sensor.SerialId}-{channel.MeasurementCode}", channel.ChannelCode));
         });
         Assert.Null(digital.SensorGatewayAcknowledgedAt);
+        await SetHardware(northGateways[1], "SENSOR_GATEWAY", "", "NODEMCU_V2_ESP12E");
+        await SetHardware(southGateway, "SENSOR_GATEWAY", "", "NODEMCU_V2_ESP12E");
+        var secondDigital = await Saved(northGateways[1], new FieldClusterSensorInput(northSensors[2].SerialId, SignalPin: "GPIO4"));
+        var southDigital = await Saved(southGateway, new FieldClusterSensorInput(southSensor.SerialId, SignalPin: "GPIO4"));
+        using var southClient = await Device(gateways[Array.IndexOf(gatewayRows, southGateway)]);
+        foreach (var (version, client) in new[] { (digital, firstSensorGateway), (secondDigital, unrelatedGateway), (southDigital, southClient) })
+        {
+            var ack = new FieldConfigurationAcknowledgement(version.Version, version.Hash);
+            await Read(await client.PostAsJsonAsync(configurations + $"/{version.Id}/acknowledge", ack));
+            await Read(await uavClient.PostAsJsonAsync(configurations + $"/{version.Id}/acknowledge", ack));
+        }
+        var execution = Guid.NewGuid();
+        var prepare = new PrepareInstallationTest(execution, revision);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync(path + "/tests", prepare)).StatusCode);
+        var attempt = await Read(await tech.PostAsJsonAsync(path + "/tests", prepare));
+        var attemptId = attempt.GetProperty("id").GetInt32();
+        Assert.Equal(attemptId, (await Read(await tech.PostAsJsonAsync(path + "/tests", prepare))).GetProperty("id").GetInt32());
+        Assert.Equal(2, attempt.GetProperty("snapshot").GetProperty("zones").GetArrayLength());
+        var snapshotChannels = attempt.GetProperty("snapshot").GetProperty("channels").EnumerateArray().ToArray();
+        Assert.Equal(8, snapshotChannels.Length);
+        Assert.All(snapshotChannels, channel =>
+        {
+            Assert.Equal("DHT11 air temperature and humidity sensor", channel.GetProperty("deviceName").GetString());
+            Assert.Contains(channel.GetProperty("measurement").GetString(), new[] { "air_temperature", "air_humidity" });
+        });
+        const string deviceTests = "/api/device/installation-tests";
+        Assert.Single((await Read(await uavClient.GetAsync(deviceTests))).EnumerateArray());
+        Assert.Empty((await Read(await firstSensorGateway.GetAsync(deviceTests))).EnumerateArray());
+        var events = deviceTests + $"/{attemptId}/events";
+        async Task<JsonElement> Event(string action, Guid? request, InstallationTestRecord[]? records = null, string[]? receipts = null) =>
+            (await Read(await uavClient.PostAsJsonAsync(events, new InstallationTestDeviceEvent(execution, action, request, records, receipts))))
+                .GetProperty("attempt");
+        Assert.Equal(HttpStatusCode.Forbidden, (await firstSensorGateway.PostAsJsonAsync(events,
+            new InstallationTestDeviceEvent(execution, "flight-start", null))).StatusCode);
+        var started = await Event("flight-start", null);
+        var sync = Guid.NewGuid();
+        var awaiting = await Event("flight-end", sync);
+        Assert.Equal(JsonValueKind.Null, awaiting.GetProperty("deadlineAt").ValueKind);
+        await Event("sync-start", sync);
+        await Event("sync-failed", sync);
+        var retry = Guid.NewGuid();
+        var retryPath = path + $"/tests/{attemptId}/retry";
+        var retryInput = new RetryInstallationTest(retry);
+        await Read(await tech.PostAsJsonAsync(retryPath, retryInput));
+        Assert.Equal(1, (await Read(await tech.PostAsJsonAsync(retryPath, retryInput))).GetProperty("retriesUsed").GetInt32());
+        Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(retryPath, new RetryInstallationTest(Guid.NewGuid()))).StatusCode);
+        var retryStarted = await Event("sync-start", retry);
+        Assert.Equal(retryStarted.GetProperty("deadlineAt").GetDateTimeOffset(),
+            (await Event("sync-start", retry)).GetProperty("deadlineAt").GetDateTimeOffset());
+        var measured = started.GetProperty("flightStartedAt").GetDateTimeOffset();
+        var records = new[] { digital, secondDigital, southDigital }.SelectMany(version => version.Configuration.Sensors.SelectMany(sensor =>
+            sensor.Channels.Select(channel => new InstallationTestRecord(channel.ChannelCode, version.Id, version.Hash,
+                sensor.SerialId, channel.ChannelCode, "sample", 19, measured)))).ToArray();
+        Assert.Equal(HttpStatusCode.Conflict, (await uavClient.PostAsJsonAsync(events,
+            new InstallationTestDeviceEvent(execution, "sync-complete", retry, ReceiptKeys: records.Select(item => item.Key).ToArray()))).StatusCode);
+        var receipt = await Read(await uavClient.PostAsJsonAsync(events, new InstallationTestDeviceEvent(execution, "records", retry, records)));
+        var keys = receipt.GetProperty("receiptKeys").EnumerateArray().Select(item => item.GetString()!).ToArray();
+        Assert.Equal(records.Length, keys.Length);
+        var result = await Event("sync-complete", retry, receipts: keys);
+        Assert.Equal("Synchronized", result.GetProperty("state").GetString());
+        Assert.Equal(4, result.GetProperty("results").GetArrayLength());
+        Assert.All(result.GetProperty("results").EnumerateArray(), item => Assert.Equal("Passed", item.GetProperty("status").GetString()));
+        Assert.Equal(HttpStatusCode.Forbidden, (await uavClient.GetAsync($"/api/device/gateways/{uavGateway.Id}/collection-targets")).StatusCode);
+        if (Environment.GetEnvironmentVariable("B931_BROWSER_SCRIPT") is { Length: > 0 } browserScript)
+        {
+            execution = Guid.NewGuid();
+            var secondAttempt = await Read(await tech.PostAsJsonAsync(path + "/tests", new PrepareInstallationTest(execution, revision)));
+            events = deviceTests + "/" + secondAttempt.GetProperty("id").GetInt32() + "/events";
+            var secondStarted = await Event("flight-start", null);
+            var secondSync = Guid.NewGuid();
+            await Event("flight-end", secondSync);
+            await Event("sync-start", secondSync);
+            var omitted = records[^1].SerialId;
+            var partialRecords = records.Where(item => item.SerialId != omitted).Select(item => item with
+            {
+                MeasuredAt = secondStarted.GetProperty("flightStartedAt").GetDateTimeOffset(), Value = item.Value + 1
+            }).ToArray();
+            await Event("records", secondSync, partialRecords);
+            var secondResult = await Event("sync-complete", secondSync, receipts: partialRecords.Select(item => item.Key).ToArray());
+            Assert.Single(secondResult.GetProperty("results").EnumerateArray(), item => item.GetProperty("status").GetString() == "NoData");
+            var start = new System.Diagnostics.ProcessStartInfo("node") { UseShellExecute = false };
+            start.ArgumentList.Add(browserScript);
+            start.Environment["B931_API_ORIGIN"] = tech.BaseAddress!.GetLeftPart(UriPartial.Authority);
+            var assigned = await db.InstallationJobs.Where(job => job.Id == jobId).Select(job => job.TechnicianId).SingleAsync();
+            start.Environment["B931_TECH_EMAIL"] = await db.Users.Where(user => user.Id == assigned).Select(user => user.Email).SingleAsync();
+            start.Environment["B931_FIXTURE_PASSWORD"] = "Test-password-123!";
+            start.Environment["B931_JOB_ID"] = jobId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var fixtureClock = (PaidInstallationWorkflowTests.TestClock)host.Services.GetRequiredService<TimeProvider>();
+            var simulatedTime = fixtureClock.FixedUtcNow;
+            try
+            {
+                // JWT validation uses wall time. Sign in after restoring it for the browser run.
+                fixtureClock.FixedUtcNow = DateTimeOffset.UtcNow;
+                using var browser = System.Diagnostics.Process.Start(start)!;
+                using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                try { await browser.WaitForExitAsync(timeout.Token); }
+                finally { if (!browser.HasExited) browser.Kill(entireProcessTree: true); }
+                Assert.Equal(0, browser.ExitCode);
+            }
+            finally { fixtureClock.FixedUtcNow = simulatedTime; }
+        }
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(path + "/reports", new FieldReportInput(revision,
             false, "Installation configured", "Awaiting device verification", DateTimeOffset.UtcNow.AddDays(1),
             [new("image/png", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=")]))).StatusCode);

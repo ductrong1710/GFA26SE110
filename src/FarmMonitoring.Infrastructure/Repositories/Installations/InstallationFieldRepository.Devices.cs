@@ -34,6 +34,7 @@ public sealed partial class InstallationFieldRepository
         await FlightReservation.LockAsync(db, ct);
         var scope = await ScopeAsync(jobId, actor, true, ct);
         Require(scope, false, input.ExpectedRevision);
+        await RequireNoTestInProgressAsync(jobId, ct);
         if (!await CanConfigureRemotelyAsync(scope.Job, serialId, ct)) await RequireInstallationAsync(jobId, ct);
         var layout = await LayoutAsync(scope, ct);
         var trip = await LatestTripAsync(jobId, ct);
@@ -400,6 +401,7 @@ public sealed partial class InstallationFieldRepository
         var scope = await ScopeAsync(jobId, actor, true, ct);
         Require(scope, false, input.ExpectedRevision);
         await RequireInstallationAsync(jobId, ct);
+        await RequireNoTestInProgressAsync(jobId, ct);
         var trip = await LatestTripAsync(jobId, ct);
         var issued = ApprovedSerials(jobId).Include(x => x.Device).Where(x => x.ReleasedAt == null &&
             x.Device.Status == InventoryDeviceStatus.Issued);

@@ -81,6 +81,11 @@ public sealed partial class InstallationFieldRepository
                 !BoundaryGeometry.Covers(boundary, lat, lng)))
                 throw new ValidationException("Có thiết bị nằm ngoài ranh giới thực tế. Hãy cập nhật vị trí trước khi gửi.");
             var complete = Complete(layout, devices, actual);
+            var testState = await db.Set<InstallationTestAttempt>().Where(attempt => attempt.InstallationJobId == jobId)
+                .OrderByDescending(attempt => attempt.Number).Select(attempt => (InstallationTestState?)attempt.State).FirstOrDefaultAsync(ct);
+            if (testState is InstallationTestState.Prepared or InstallationTestState.Flying or InstallationTestState.Syncing ||
+                testState.HasValue && normalized.Complete)
+                throw new ConflictException("Lần kiểm thử chưa đóng hoặc chưa được tích hợp với báo cáo hoàn thành.");
             if (normalized.Complete != complete)
                 throw new ConflictException(complete ? "Tất cả thiết bị đã đạt. Hãy gửi báo cáo hoàn thành." :
                     "Thiết bị chưa đủ hoặc chưa đạt. Chỉ có thể gửi báo cáo chưa hoàn thành.");

@@ -116,6 +116,7 @@ public sealed partial class InstallationFieldRepository
         var scope = await ScopeAsync(jobId, actor, true, ct);
         Require(scope, false, input.ExpectedRevision);
         await RequireInstallationAsync(jobId, ct);
+        await RequireNoTestInProgressAsync(jobId, ct);
         var assets = await ConnectionAssetsAsync(scope, await LayoutAsync(scope, ct), now, ct);
         var uav = ConnectionAssetFor(assets, input.UavSerialId, "UAV").Setup;
         var mounted = ConnectionAssetFor(assets, input.UavGatewaySerialId, "UAV_GATEWAY").Setup;
@@ -150,6 +151,7 @@ public sealed partial class InstallationFieldRepository
         var scope = await ScopeAsync(jobId, actor, true, ct);
         Require(scope, false, input.ExpectedRevision);
         await RequireInstallationAsync(jobId, ct);
+        await RequireNoTestInProgressAsync(jobId, ct);
         var layout = await LayoutAsync(scope, ct);
         var assets = await ConnectionAssetsAsync(scope, layout, now, ct);
         var sensorGateway = ConnectionAssetFor(assets, serialId, "SENSOR_GATEWAY");
