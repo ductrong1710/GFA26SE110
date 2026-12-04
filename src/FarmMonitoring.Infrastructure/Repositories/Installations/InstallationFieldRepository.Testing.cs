@@ -2,6 +2,7 @@ using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
@@ -11,7 +12,11 @@ public sealed partial class InstallationFieldRepository
     private static DateTimeOffset TestTimestamp(DateTimeOffset timestamp) =>
         timestamp.ToUniversalTime().AddTicks(-(timestamp.Ticks % 10));
     private DbSet<InstallationTestAttempt> TestAttempts => db.Set<InstallationTestAttempt>();
-    private sealed record TestEvidence(InstallationTestRecord[] Receipts, InstallationTestSensorResult[]? Results = null);
+    private sealed record TestEvidence(InstallationTestRecord[] Receipts, InstallationTestSensorResult[]? Results = null,
+        InstallationTestRemediation[]? Remediations = null, int? TripId = null);
+
+    private static bool IsFromTrip(InstallationTestAttempt attempt, InstallationTrip trip) =>
+        Evidence(attempt).TripId is int tripId ? tripId == trip.Id : attempt.PreparedAt >= trip.InstallationStartedAt;
 
     private async Task RequireNoTestInProgressAsync(int jobId, CancellationToken ct)
     {
@@ -21,11 +26,129 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Chờ lần kiểm thử đang thực hiện kết thúc trước khi đổi thiết bị hoặc cấu hình.");
     }
 
-    public async Task<InstallationTestView[]> TestsAsync(int jobId, int actor, CancellationToken ct)
+    public async Task<InstallationTestView[]> TestsAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct)
     {
         await ScopeAsync(jobId, actor, false, ct);
-        return (await TestAttempts.AsNoTracking().Where(x => x.InstallationJobId == jobId)
-            .OrderByDescending(x => x.Number).ToArrayAsync(ct)).Select(TestView).ToArray();
+        var attempts = await TestAttempts.AsNoTracking().Where(x => x.InstallationJobId == jobId)
+            .OrderByDescending(x => x.Number).ToArrayAsync(ct);
+        var result = attempts.Select(attempt => TestView(attempt) with
+        {
+            Remediations = (Evidence(attempt).Remediations ?? []).Select(item => item with { Images = [] }).ToArray(),
+            ResultCurrent = false
+        }).ToArray();
+        if (attempts.FirstOrDefault() is { } latest)
+        {
+            var trip = await LatestTripAsync(jobId, ct);
+            var currentTrip = IsFromTrip(latest, trip);
+            result[0] = result[0] with { FromCurrentTrip = currentTrip };
+            if (latest.State == InstallationTestState.Synchronized && currentTrip &&
+                Evidence(latest).Remediations is not { Length: > 0 })
+            {
+                result[0] = result[0] with
+                {
+                    ResultCurrent = await TestSnapshotCurrentAsync(latest, result[0].Snapshot, result[0].Snapshot.GatewayId, now, ct)
+                };
+            }
+        }
+        for (var index = 0; index < result.Length; index++)
+        {
+            var source = result[index];
+            result[index] = source with { Remediations = source.Remediations!.Select(entry =>
+                RemediationStatus(entry, source, result.Take(index))).ToArray() };
+        }
+        return result;
+    }
+
+    private static InstallationTestRemediation RemediationStatus(InstallationTestRemediation entry,
+        InstallationTestView source, IEnumerable<InstallationTestView> newer)
+    {
+        if (entry.Action == "unresolved") return entry with { RetestStatus = "Unresolved" };
+        var original = source.Snapshot.Configurations.Single(version => version.Id == entry.ConfigurationId);
+        var serialId = entry.ReplacementSerialId ?? entry.SerialId;
+        foreach (var attempt in newer)
+        {
+            if (attempt.State != InstallationTestState.Synchronized || attempt.Results is null) continue;
+            var configuration = attempt.Snapshot.Configurations.FirstOrDefault(version =>
+                version.Configuration.ZoneId == original.Configuration.ZoneId &&
+                version.Configuration.Sensors.Any(sensor => sensor.SerialId == serialId));
+            var sensor = configuration?.Configuration.Sensors.First(sensor => sensor.SerialId == serialId);
+            if (sensor is null || attempt.Results.FirstOrDefault(row => row.Target.SetupId == sensor.SetupId &&
+                row.Target.Serial == sensor.Serial) is not { } result) continue;
+            return entry with
+            {
+                RetestStatus = result.Status == InstallationTestSensorStatus.Passed ? "Verified" : "Failed",
+                RetestNumber = attempt.Number
+            };
+        }
+        return entry with { RetestStatus = "Pending" };
+    }
+
+    public async Task<InstallationTestRemediation> RemediationDetailAsync(int jobId, int attemptId, Guid requestId,
+        int actor, CancellationToken ct)
+    {
+        await ScopeAsync(jobId, actor, false, ct);
+        var attempt = await TestAttempts.AsNoTracking().SingleOrDefaultAsync(row =>
+            row.Id == attemptId && row.InstallationJobId == jobId, ct);
+        return (attempt is null ? null : Evidence(attempt).Remediations?.SingleOrDefault(item => item.RequestId == requestId))
+            ?? throw new NotFoundException("Không tìm thấy lịch sử xử lý.");
+    }
+
+    public async Task<InstallationTestRemediation> RemediateTestAsync(int jobId, int attemptId, int serialId, int actor,
+        InstallationTestRemediationInput input, DateTimeOffset now, CancellationToken ct)
+    {
+        var reason = input.Reason?.Trim();
+        var notes = input.RepairNotes?.Trim();
+        if (input.RequestId == Guid.Empty || reason is not { Length: > 0 and <= 2000 } ||
+            input.Action is not ("repair" or "replace" or "unresolved") ||
+            (input.Action == "repair" ? notes is not { Length: > 0 and <= 2000 } : !string.IsNullOrEmpty(notes)) ||
+            (input.Action == "replace") != input.ReplacementSerialId.HasValue ||
+            input.ConfirmedDamaged && input.Action != "unresolved")
+            throw new ValidationException("Kiểm tra mô tả lỗi, nội dung sửa chữa hoặc serial thay thế.");
+        var images = Images(input.Images);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await FlightReservation.LockAsync(db, ct);
+        var scope = await ScopeAsync(jobId, actor, true, ct);
+        Require(scope, false, scope.Job.Revision);
+        var attempt = (await TestAttempts.FromSqlInterpolated($"""
+            SELECT *, xmin FROM installation_test_attempts
+            WHERE "Id" = {attemptId} AND "InstallationJobId" = {jobId} FOR UPDATE
+            """).ToArrayAsync(ct)).SingleOrDefault();
+        if (attempt is null || attempt.State != InstallationTestState.Synchronized)
+            throw new ConflictException("Chỉ xử lý cảm biến từ kết quả đã đồng bộ.");
+        var evidence = Evidence(attempt);
+        var history = evidence.Remediations ?? [];
+        var previous = history.SingleOrDefault(item => item.RequestId == input.RequestId);
+        if (previous is not null)
+        {
+            if (previous.ActorId != actor || previous.SerialId != serialId || previous.Action != input.Action ||
+                previous.Reason != reason || previous.RepairNotes != notes || previous.ReplacementSerialId != input.ReplacementSerialId ||
+                previous.ConfirmedDamaged != input.ConfirmedDamaged || !previous.Images.SequenceEqual(images))
+                throw new ConflictException("Yêu cầu xử lý trùng mã nhưng khác nội dung.");
+            return previous;
+        }
+        Require(scope, false, input.ExpectedRevision);
+        await RequireInstallationAsync(jobId, ct);
+        var trip = await LatestTripAsync(jobId, ct);
+        if (!IsFromTrip(attempt, trip) || await TestAttempts.AnyAsync(row => row.InstallationJobId == jobId && row.Number > attempt.Number, ct) ||
+            history.Any(item => item.SerialId == serialId && (item.Action != "unresolved" || item.ConfirmedDamaged ||
+                input.Action == "unresolved" && !input.ConfirmedDamaged)))
+            throw new ConflictException("Cảm biến đã được xử lý hoặc lần kiểm thử không còn là lần mới nhất.");
+        var snapshot = Read<InstallationTestSnapshot>(attempt.SnapshotJson);
+        var version = snapshot.Configurations.SingleOrDefault(version => version.Configuration.Sensors.Any(sensor => sensor.SerialId == serialId));
+        var target = version?.Configuration.Sensors.Single(sensor => sensor.SerialId == serialId);
+        if (version is null || target is null || evidence.Results?.Any(result => result.Target.SetupId == target.SetupId &&
+                result.Status is not (InstallationTestSensorStatus.Passed or InstallationTestSensorStatus.WaitingForData)) != true ||
+            !await Setups.AnyAsync(setup => setup.Id == target.SetupId && setup.StockSerialId == serialId && setup.ReleasedAt == null, ct))
+            throw new ConflictException("Cảm biến chưa có kết quả cần xử lý hoặc vị trí lắp đặt đã thay đổi.");
+        var replacement = input.Action == "replace" || input.ConfirmedDamaged
+            ? await ApplyFaultAsync(scope, serialId, actor, input.ReplacementSerialId, reason, images, now, ct) : null;
+        var entry = new InstallationTestRemediation(input.RequestId, serialId, target.Serial, input.Action, reason, notes,
+            actor, TestTimestamp(now), version.Id, version.Hash, input.ReplacementSerialId, replacement, images, input.ConfirmedDamaged);
+        attempt.ResultsJson = Write(evidence with { Remediations = [.. history, entry] });
+        scope.Job.Revision++;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return entry;
     }
 
     public async Task<InstallationTestView> PrepareTestAsync(int jobId, int actor, PrepareInstallationTest input,
@@ -42,12 +165,13 @@ public sealed partial class InstallationFieldRepository
         var duplicate = previous.FirstOrDefault(x => x.ExecutionId == input.ExecutionId);
         if (duplicate is not null) return TestView(duplicate);
         await RequireInstallationAsync(jobId, ct);
+        var trip = await LatestTripAsync(jobId, ct);
         if (scope.Job.Status != InstallationJobStatus.IN_PROGRESS ||
             scope.Expansion is not null || scope.Request.RentalSupplementId is not null ||
-            previous.Any(x => x.State != InstallationTestState.SyncFailed && x.State != InstallationTestState.Synchronized))
+            previous.Any(x => x.State is InstallationTestState.Prepared or InstallationTestState.Flying or InstallationTestState.Syncing) ||
+            previous.FirstOrDefault() is { State: InstallationTestState.RetryAvailable } latest && IsFromTrip(latest, trip))
             throw new ConflictException("Chưa đủ điều kiện chuẩn bị lần kiểm thử toàn Farm mới.");
         var layout = await LayoutAsync(scope, ct);
-        var trip = await LatestTripAsync(jobId, ct);
         layout = WithActualGeometry(layout, Draft(trip.ReportDraftJson)?.Geometry ?? (await LatestSnapshotAsync(jobId, ct))?.ActualGeometry);
         var assets = await ConnectionAssetsAsync(scope, layout, now, ct);
         var gateways = assets.Where(x => x.View.Kind == "UAV_GATEWAY").ToArray();
@@ -101,7 +225,8 @@ public sealed partial class InstallationFieldRepository
         {
             InstallationJobId = jobId, FarmId = scope.Request.FarmId, TechnicianId = actor,
             Number = (previous.FirstOrDefault()?.Number ?? 0) + 1, ExecutionId = input.ExecutionId, PreparedAt = now,
-            SnapshotJson = Write(new InstallationTestSnapshot(gatewayId, scope.Request.Farm.Name, layout.Zones, [.. configurations], [.. channels]))
+            SnapshotJson = Write(new InstallationTestSnapshot(gatewayId, scope.Request.Farm.Name, layout.Zones, [.. configurations], [.. channels])),
+            ResultsJson = Write(new TestEvidence([], TripId: trip.Id))
         };
         db.Add(attempt);
         await db.SaveChangesAsync(ct);
@@ -121,6 +246,9 @@ public sealed partial class InstallationFieldRepository
             {
                 var current = await ScopeAsync(jobId, actor, false, ct);
                 if (!current.Technician || attempt.InstallationJobId != jobId || attempt.TechnicianId != actor) return false;
+                var trip = await LatestTripAsync(jobId, ct);
+                if (!IsFromTrip(attempt, trip) || trip.InstallationCompletedAt is not null ||
+                    await TestAttempts.AnyAsync(row => row.InstallationJobId == jobId && row.Number > attempt.Number, ct)) return false;
                 var snapshot = Read<InstallationTestSnapshot>(attempt.SnapshotJson);
                 if (!await TestSnapshotCurrentAsync(attempt, snapshot, snapshot.GatewayId, now, ct)) return false;
                 if (lifecycle.RequestRetry(requestId, now) is null) return false;
@@ -149,6 +277,22 @@ public sealed partial class InstallationFieldRepository
 
     private static TestEvidence Evidence(InstallationTestAttempt attempt) =>
         attempt.ResultsJson is null ? new([]) : Read<TestEvidence>(attempt.ResultsJson);
+
+    private Task<InstallationTestAttempt?> LatestTestAsync(int jobId, CancellationToken ct) =>
+        TestAttempts.AsNoTracking().Where(attempt => attempt.InstallationJobId == jobId)
+            .OrderByDescending(attempt => attempt.Number).FirstOrDefaultAsync(ct);
+
+    private async Task<bool> TestPermitsCompletionAsync(InstallationTestAttempt? attempt, DateTimeOffset now, CancellationToken ct)
+    {
+        if (attempt is null) return true;
+        var evidence = Evidence(attempt);
+        if (attempt.State != InstallationTestState.Synchronized || evidence.Remediations is { Length: > 0 } ||
+            evidence.Results is not { Length: > 0 } results || results.Any(result => result.Status != InstallationTestSensorStatus.Passed))
+            return false;
+        if (!IsFromTrip(attempt, await LatestTripAsync(attempt.InstallationJobId, ct))) return false;
+        var snapshot = Read<InstallationTestSnapshot>(attempt.SnapshotJson);
+        return await TestSnapshotCurrentAsync(attempt, snapshot, snapshot.GatewayId, now, ct);
+    }
 
     public async Task<InstallationTestDeviceResponse> TestDeviceEventAsync(int gatewayId, int attemptId,
         InstallationTestDeviceEvent input, TimeSpan timeout, DateTimeOffset now, CancellationToken ct)

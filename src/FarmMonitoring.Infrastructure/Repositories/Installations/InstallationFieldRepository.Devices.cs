@@ -402,6 +402,16 @@ public sealed partial class InstallationFieldRepository
         Require(scope, false, input.ExpectedRevision);
         await RequireInstallationAsync(jobId, ct);
         await RequireNoTestInProgressAsync(jobId, ct);
+        await ApplyFaultAsync(scope, serialId, actor, input.ReplacementSerialId, input.Reason.Trim(), images, now, ct);
+        scope.Job.Revision++;
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    private async Task<string?> ApplyFaultAsync(Scope scope, int serialId, int actor, int? replacementSerialId,
+        string reason, EvidenceImageData[] images, DateTimeOffset now, CancellationToken ct)
+    {
+        var jobId = scope.Job.Id;
         var trip = await LatestTripAsync(jobId, ct);
         var issued = ApprovedSerials(jobId).Include(x => x.Device).Where(x => x.ReleasedAt == null &&
             x.Device.Status == InventoryDeviceStatus.Issued);
@@ -414,13 +424,17 @@ public sealed partial class InstallationFieldRepository
         if (await Faults.AnyAsync(x => x.StockSerialId == serialId, ct))
             throw new ConflictException("Serial đã được báo lỗi.");
         await RentalStock.LockTypesAsync(db, [serial.Device.ProductId], ct);
-        if (input.ReplacementSerialId is int replacementId)
+        string? replacementSerial = null;
+        if (replacementSerialId is int replacementId)
         {
             var spare = await issued.SingleOrDefaultAsync(x => x.Id == replacementId && x.ProposalLineId == null && x.RentalSupplementLineId == null &&
-                x.Device.ProductId == serial.Device.ProductId && !Faults.Any(f => f.StockSerialId == x.Id), ct)
+                x.Device.ProductId == serial.Device.ProductId &&
+                !Setups.Any(setup => setup.StockSerialId == x.Id && setup.ReleasedAt == null) &&
+                !Faults.Any(fault => fault.StockSerialId == x.Id || fault.ReplacementStockSerialId == x.Id), ct)
                 ?? throw new ConflictException("Serial thay thế phải là thiết bị dự phòng đã xuất đúng SKU của nhiệm vụ.");
             spare.ProposalLineId = serial.ProposalLineId;
             spare.RentalSupplementLineId = serial.RentalSupplementLineId;
+            replacementSerial = spare.Device.DeviceCode;
         }
         var setup = await Setups.Include(x => x.Channels).SingleOrDefaultAsync(x => x.StockSerialId == serialId && x.ReleasedAt == null, ct);
         var pointKey = setup?.ProposedPointKey ?? await IssuedReplacements(jobId).Where(x => x.ReplacementStockSerialId == serialId)
@@ -428,15 +442,13 @@ public sealed partial class InstallationFieldRepository
         if (setup is not null) await ReleaseSetupAsync(setup, jobId, now, ct);
         Faults.Add(new InstallationDeviceFault
         {
-            TripId = trip.Id, StockSerialId = serial.Id, ReplacementStockSerialId = input.ReplacementSerialId,
+            TripId = trip.Id, StockSerialId = serial.Id, ReplacementStockSerialId = replacementSerialId,
             ProposedPointKey = pointKey,
-            ProposalLineId = serial.ProposalLineId, RentalSupplementLineId = serial.RentalSupplementLineId, Reason = input.Reason.Trim(), CreatedAt = now, ImagesJson = Write(images)
+            ProposalLineId = serial.ProposalLineId, RentalSupplementLineId = serial.RentalSupplementLineId, Reason = reason, CreatedAt = now, ImagesJson = Write(images)
         });
         // The device stays out of available stock until the warehouse receives it.
         Move(serial, actor, InventoryDeviceStatus.Damaged, "Thiết bị lỗi tại công trình, chờ bàn giao kiểm tra.", now);
-        scope.Job.Revision++;
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        return replacementSerial;
     }
 
     private void Move(InstallationStockSerial serial, int actor, InventoryDeviceStatus status, string reason, DateTimeOffset now)

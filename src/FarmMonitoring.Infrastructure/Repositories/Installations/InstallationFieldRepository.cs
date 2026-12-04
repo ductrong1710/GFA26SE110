@@ -228,7 +228,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             ? SurveyVerification.View(checks, draft?.Verification ?? stored?.Verification?.Results ?? [], actual, layout.Survey) : null;
         return new(scope.Job.Revision, scope.Job.Status.CurrentStatus().ToString(), scope.Technician, scope.Admin, now,
             tripViews, layout.Zones, layout.Farm, Requirements(layout), devices, faults.Select(x => x with { Images = null }).ToArray(),
-            reports.Select(ReportView).ToArray(), draft?.Report, Complete(required ? layout : layout with { Survey = null }, devices, actual),
+            reports.Select(ReportView).ToArray(), draft?.Report, Complete(required ? layout : layout with { Survey = null }, devices, actual)
+                && await TestPermitsCompletionAsync(await LatestTestAsync(jobId, ct), now, ct),
             remote is null ? null : remote.OtherIssue ? devices.Where(IsMain).Select(x => x.SerialId).ToArray() : remote.AffectedSerialIds,
             required, actual, layout.Survey, verification, CanConfigureFarm(scope));
     }

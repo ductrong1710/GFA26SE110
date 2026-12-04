@@ -41,7 +41,10 @@ public sealed record FieldReportDetail(FieldReportView Report, FieldTripView Tri
 
 public interface IInstallationFieldRepository
 {
-    Task<InstallationTestView[]> TestsAsync(int jobId, int actor, CancellationToken ct);
+    Task<InstallationTestView[]> TestsAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct);
+    Task<InstallationTestRemediation> RemediationDetailAsync(int jobId, int attemptId, Guid requestId, int actor, CancellationToken ct);
+    Task<InstallationTestRemediation> RemediateTestAsync(int jobId, int attemptId, int serialId, int actor,
+        InstallationTestRemediationInput input, DateTimeOffset now, CancellationToken ct);
     Task<InstallationTestView> PrepareTestAsync(int jobId, int actor, PrepareInstallationTest input, DateTimeOffset now, CancellationToken ct);
     Task<InstallationTestView> RetryTestAsync(int jobId, int attemptId, int actor, Guid requestId, DateTimeOffset now, CancellationToken ct);
     Task<InstallationTestView[]> PollTestsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct);
