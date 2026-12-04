@@ -1,7 +1,8 @@
 import NotificationsPanel from './NotificationsPanel'
 import { useNotifications } from '../../services/api/useNotifications'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom'
+import { appRoutes } from '../../config/appRoutes'
 import { getCurrentNavigationItem, getNavigationForRole } from '../../config/navigation'
 import { PERMISSIONS as P } from '../../config/permissions'
 import { useAuth } from '../../context/AuthContext'
@@ -21,6 +22,8 @@ export default function AppTopbar({ menuButtonRef, drawerOpen, onOpenMenu }) {
   const accountRef = useRef(null)
   const navigation = getNavigationForRole(activeRole, canAny)
   const currentPage = getCurrentNavigationItem(navigation, location.pathname)
+  const route = appRoutes.find(item => matchPath('/app/' + item.path, location.pathname) && canAny(item.permissions))
+  const label = currentPage?.label ?? route?.title ?? 'Workspace'
   const results = navigation.filter(({ label }) => label.toLowerCase().includes(query.trim().toLowerCase()))
   const initials = user.fullName.trim().split(/\s+/).slice(-2).map((name) => name[0]).join('').toUpperCase()
 
@@ -66,7 +69,7 @@ export default function AppTopbar({ menuButtonRef, drawerOpen, onOpenMenu }) {
         aria-label="Open navigation" aria-controls="app-sidebar" aria-expanded={drawerOpen}><AppIcon name="menu" /></button>
       <div className="app-current-page" aria-label="Current page">
         <span className="app-current-page-icon"><AppIcon name={currentPage?.icon ?? 'grid'} /></span>
-        <h1>{currentPage?.label ?? 'Workspace'}</h1>
+        <h1>{label}</h1>
       </div>
     </div>
     <form className="app-search" role="search" onSubmit={submitSearch}>
@@ -88,7 +91,8 @@ export default function AppTopbar({ menuButtonRef, drawerOpen, onOpenMenu }) {
         <button ref={notificationRef} type="button" className="app-icon-button app-notification-trigger" aria-label={notifications.hasUnread ? "Notifications, unread notifications" : "Notifications"} aria-expanded={popover === 'notifications'}
           aria-controls="app-notifications" onClick={() => setPopover(popover === 'notifications' ? null : 'notifications')}><AppIcon name="alert" />{notifications.hasUnread && <span className="app-notification-dot" aria-hidden="true" />}</button>
         {popover === 'notifications' && <section id="app-notifications" className="app-popover app-notification-panel" aria-label="Notifications">
-          <NotificationsPanel notifications={notifications} />
+          <NotificationsPanel notifications={notifications} canViewInstallations={canAny([P.INSTALLATIONS_VIEW])}
+            canViewAcceptance={canAny([P.INSTALLATION_ACCEPTANCE_VIEW])} />
         </section>}
       </div>
       <div className="app-popover-anchor app-account-anchor">

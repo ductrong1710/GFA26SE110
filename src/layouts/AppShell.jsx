@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
+import { BreadcrumbTarget } from '../components/Breadcrumb'
 import AppSidebar from '../components/app/AppSidebar'
 import AppTopbar from '../components/app/AppTopbar'
 import AppPageBoundary from '../components/app/AppPageBoundary'
@@ -20,6 +21,7 @@ export default function AppShell() {
   const [mobile, setMobile] = useState(() => window.matchMedia(mobileQuery).matches)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [farmId, setFarmId] = useState(null)
+  const [breadcrumbTarget, setBreadcrumbTarget] = useState(null)
   const sidebarRef = useRef(null)
   const menuButtonRef = useRef(null)
   const mainRef = useRef(null)
@@ -71,16 +73,18 @@ export default function AppShell() {
   }, [showDrawer, closeDrawer])
 
   return <div className="app-shell">
+    <a className="app-skip-link" href="#app-main" inert={showDrawer}>Skip to content</a>
     <AppSidebar sidebarRef={sidebarRef} mobile={mobile} open={showDrawer} onClose={closeDrawer} />
     {showDrawer && <button type="button" className="app-sidebar-backdrop" tabIndex={-1} aria-label="Close navigation overlay" onClick={closeDrawer} />}
     <div className="app-workspace" inert={showDrawer}>
-      <a className="app-skip-link" href="#app-main">Skip to content</a>
-      <AppTopbar menuButtonRef={menuButtonRef} drawerOpen={showDrawer} onOpenMenu={() => setDrawerOpen(true)}
-      />
+      <AppTopbar menuButtonRef={menuButtonRef} drawerOpen={showDrawer} onOpenMenu={() => setDrawerOpen(true)} />
+      <div className="app-breadcrumb-slot" ref={setBreadcrumbTarget} />
       <main ref={mainRef} id="app-main" className="app-main" tabIndex={-1}>
         <ApiState key={real.key} loading={real.loading} error={real.error} reload={real.reload} />
         <AppPageBoundary key={`${location.pathname}:${activeRole}`}>
-          <Outlet context={{ currentFarm, selectFarm: setFarmId, farmWorkspace, changeFarmRecord }} />
+          <BreadcrumbTarget.Provider value={breadcrumbTarget}>
+            <Outlet context={{ currentFarm, selectFarm: setFarmId, farmWorkspace, changeFarmRecord }} />
+          </BreadcrumbTarget.Provider>
         </AppPageBoundary>
       </main>
     </div>
