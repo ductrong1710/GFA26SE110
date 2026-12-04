@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { useNotifications } from '../src/services/api/useNotifications'
@@ -50,4 +51,25 @@ test('polls while the dropdown is closed and updates unread status', async () =>
   expect(result.current.hasUnread).toBe(false)
   await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
   expect(result.current.hasUnread).toBe(true)
+})
+
+test.each(['Yêu cầu tạo link thanh toán', 'Nhắc khách hàng thanh toán đặt cọc'])('links %s to the consultation', subject => {
+  const notice = { id: 12, subject, message: 'Yêu cầu tư vấn #42. Nội dung nhắc Admin.' }
+  render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
+  expect(screen.getByRole('link', { name: 'Xem chi tiết tư vấn' }).getAttribute('href')).toBe('/app/consultations/42')
+})
+
+test('links the successful payment to the consultation and exact order', () => {
+  const notice = { ...rows[0], subject: 'Khách hàng đã đặt cọc thuê thiết bị',
+    message: 'Yêu cầu tư vấn #42: Khách hàng Nguyễn Văn A đã thanh toán đặt cọc thuê thiết bị 66.000 VNĐ lúc 30/11/2026 15:00 (UTC+7). Phương án #7, giao dịch #22.' }
+  render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
+  expect(screen.getByRole('link', { name: 'Xem chi tiết tư vấn' }).getAttribute('href')).toBe('/app/consultations/42')
+  expect(screen.getByRole('link', { name: 'Xem thanh toán' }).getAttribute('href')).toBe('/app/payments/rental-deposits/42/7?orderCode=22')
+})
+
+test('links a published crop conversion estimate to the correct customer account page', () => {
+  const notice = { ...rows[0], subject: 'Có báo giá dự kiến chuyển đổi cây trồng',
+    message: 'Mở yêu cầu chuyển đổi #17 để xem báo giá phiên bản 2.' }
+  render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
+  expect(screen.getByRole('link', { name: 'Xem hồ sơ chuyển đổi cây trồng' }).getAttribute('href')).toBe('/app/crop-conversions/17')
 })

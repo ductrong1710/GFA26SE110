@@ -1,6 +1,6 @@
 import ApiState from '../../components/app/ApiState'
 import { useState } from 'react'
-import { Link, useNavigate, useOutletContext } from 'react-router-dom'
+import { useNavigate, useOutletContext } from 'react-router-dom'
 import { useOperations } from '../../context/OperationsContext'
 import { emptyMissionPlan, groupCollectionPoints, availableUavs, availableGateways, validateMissionPlan } from '../../services/api/planning'
 import { isTello, makeTelloPoints } from '../../services/api/telloPlanning'
@@ -44,7 +44,7 @@ export default function CreateMissionPage() {
   const chosenGateway = operations.gateways.find(({ id }) => id === Number(plan.gatewayId))
   return <div className="app-ui missions-page">
     <ApiState loading={loading} error={loadError} reload={reload} />
-    <PageHeader eyebrow="MISSION PLANNING" title={plan.missionId ? 'Continue Mission Draft' : 'Create Mission'} description="Build a sensor collection plan, then validate its route and equipment." actions={<Link className="app-ui-button" to="/app/missions">Back to Missions</Link>} />
+    <PageHeader title={plan.missionId ? 'Continue Mission Draft' : 'Create Mission'} description="Build a sensor collection plan, then validate its route and equipment." breadcrumbs={[{ to: '/app/missions', label: 'Missions' }]} />
     <label className="mission-field">Planning UAV<select aria-label="Planning UAV" value={plan.uavId} onChange={event => chooseUav(event.target.value)}><option value="">Select UAV before defining route</option>{availableUavs(operations, plan.farmId, plan.missionId).map(uav => <option key={uav.id} value={uav.id}>{uav.code} · {uav.model ?? 'Generic UAV'}</option>)}</select></label>
     {tello && <p role="note">Tello uses measured local coordinates from the takeoff point: X forward, Y right in the initial heading. Schedule the mission, then connect to gateway Wi-Fi and explicitly start it there. Scheduling does not launch the UAV.</p>}
     <ol className="mission-steps" aria-label="Mission planning steps">{steps.map((label, index) => <li key={label}><button aria-current={step === index + 1 ? 'step' : undefined} disabled={index + 1 > step} onClick={() => go(index + 1)}><span>{index + 1}</span>{label}</button></li>)}</ol>

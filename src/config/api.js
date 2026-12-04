@@ -1,3 +1,4 @@
+// With no explicit API URL, use the current origin and its /api proxy.
 export function readApiConfig(env, origin) {
   const url = new URL(env.VITE_API_BASE_URL?.trim() || origin)
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {

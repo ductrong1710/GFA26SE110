@@ -1,12 +1,18 @@
 import { hasAnyPermission, PERMISSIONS as P } from './permissions.js'
+import { ROLES } from './roles.js'
 
 export const navigation = [
   { path: '/app/dashboard', label: 'Dashboard', icon: 'grid', group: 'Workspace', permissions: [P.DASHBOARD_VIEW] },
+  { path: '/app/payments', label: 'Quản lý thanh toán', icon: 'report', group: 'Workspace', permissions: [P.USERS_MANAGE] },
   { path: '/app/uav-services', label: 'Dịch vụ UAV', icon: 'drone', group: 'Operations', permissions: [P.UAV_SERVICES_VIEW] },
   { path: '/app/consultations', label: 'Tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_VIEW] },
-  { path: '/app/installation-requests', label: 'Installation requests', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATIONS_VIEW] },
-  { path: '/app/installation-jobs', label: 'Installation jobs', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATION_JOBS_VIEW] },
-  { path: '/app/rental-contracts', label: 'Rental contracts', icon: 'report', group: 'Operations', permissions: [P.RENTALS_VIEW] },
+  { path: '/app/my-consultations', label: 'Yêu cầu tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_OWN] },
+  { path: '/app/site-visit-calendar', label: 'Lịch công tác', icon: 'route', group: 'Workspace', permissions: [P.SITE_VISIT_CALENDAR] },
+  { path: '/app/installation-requests', label: 'Yêu cầu lắp đặt', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATIONS_VIEW] },
+  { path: '/app/installation-jobs', label: 'Công việc lắp đặt', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATION_JOBS_VIEW] },
+  { path: '/app/rental-contracts', label: 'Hợp đồng thuê', icon: 'report', group: 'Operations', permissions: [P.RENTALS_VIEW] },
+  { path: '/app/rental-supplements', label: 'Thuê bổ sung thiết bị', icon: 'report', group: 'Operations', permissions: [P.RENTAL_SUPPLEMENTS] },
+  { path: '/app/crop-conversions', label: 'Chuyển đổi cây trồng', icon: 'report', group: 'Operations', permissions: [P.RENTAL_SUPPLEMENTS] },
   { path: '/app/service-jobs', label: 'Service jobs', icon: 'devices', group: 'Operations', permissions: [P.SERVICE_JOBS_VIEW] },
   { path: '/app/maintenance-schedules', label: 'Maintenance schedules', icon: 'devices', group: 'Operations', permissions: [P.MAINTENANCE_MANAGE] },
   { path: '/app/device-incidents', label: 'Device incidents', icon: 'alert', group: 'Operations', permissions: [P.INCIDENTS_VIEW] },
@@ -19,22 +25,36 @@ export const navigation = [
   { path: '/app/missions', label: 'Missions', icon: 'mission', group: 'Operations', permissions: [P.MISSIONS_VIEW] },
   { path: '/app/alerts', label: 'Alerts', icon: 'alert', group: 'Operations', permissions: [P.ALERTS_VIEW, P.ALERTS_VIEW_RELATED] },
   { path: '/app/reports', label: 'Reports', icon: 'report', group: 'Operations', permissions: [P.REPORTS_VIEW] },
+  { path: '/app/service-pricing', label: 'Cấu hình giá dịch vụ', icon: 'report', group: 'Administration', permissions: [P.USERS_MANAGE] },
   { path: '/app/site-visit-offices', label: 'Quản lý trụ sở', icon: 'map', group: 'Administration', permissions: [P.USERS_MANAGE] },
   { path: '/app/users', label: 'Users & Roles', icon: 'users', group: 'Administration', permissions: [P.USERS_MANAGE] },
+  { path: '/app/inventory', label: 'Quản lý kho', icon: 'inventory', group: 'Administration', permissions: [P.SETTINGS_MANAGE] },
   { path: '/app/settings', label: 'Nội dung công khai', icon: 'report', group: 'Administration', permissions: [P.SETTINGS_MANAGE] },
 ]
 
+const installationSection = 'Quản lý lắp đặt'
+const adminInstallationPages = [
+  { path: '/app/installation-reports', label: 'Báo cáo lắp đặt', icon: 'report' },
+  { path: '/app/installation-acceptances', label: 'Nghiệm thu', icon: 'report',
+    aliases: ['/app/installation-jobs/:jobId/acceptance'] },
+].map(page => ({ ...page, group: 'Operations', section: installationSection, permissions: [P.INSTALLATIONS_REVIEW] }))
+
 export function getNavigationForRole(role, canAny = permissions => hasAnyPermission(role, permissions)) {
-  return navigation.filter(({ permissions }) => canAny(permissions))
+  const items = role === ROLES.ADMINISTRATOR ? navigation.flatMap(item => {
+    if (item.path === '/app/installation-requests') return [{ ...item, section: installationSection }]
+    if (item.path === '/app/installation-jobs') return [{ ...item, section: installationSection }, ...adminInstallationPages]
+    return [item]
+  }) : navigation
+  return items.filter(({ permissions }) => canAny(permissions))
 }
 
 export function getCurrentNavigationItem(items, pathname) {
   const pathParts = pathname.split('/').filter(Boolean)
-  const matches = items.flatMap(item => {
-    const pattern = item.path.split('/').filter(Boolean)
+  const matches = items.flatMap(item => [item.path, ...(item.aliases ?? [])].flatMap(path => {
+    const pattern = path.split('/').filter(Boolean)
     const isExact = pattern.length === pathParts.length && pattern.every((part, index) => part.startsWith(':') || part === pathParts[index])
     const isParent = pattern.length < pathParts.length && pattern.every((part, index) => !part.startsWith(':') && part === pathParts[index])
     return isExact || isParent ? [{ ...item, matchedSegments: pattern.length, exact: isExact }] : []
-  })
+  }))
   return matches.sort((a, b) => Number(b.exact) - Number(a.exact) || b.matchedSegments - a.matchedSegments)[0]
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom'
+import Breadcrumb from '../../components/Breadcrumb'
 import { useOperations } from '../../context/OperationsContext'
 import { useAuth } from '../../context/AuthContext'
 import { PERMISSIONS } from '../../config/permissions'
@@ -55,7 +56,7 @@ function MissionMonitor({ data }) {
   const statuses = allowedMissionStatuses(mission, operations)
   const save = async (change) => { await reportMission({ missionId: mission.id, ...change }, farmWorkspace); setNotice('Mission updated successfully.') }
   return <div className="app-ui missions-page mission-monitoring">
-    <PageHeader eyebrow={mission.code} title={mission.name} description={`${farm?.name ?? 'Farm not selected'} · Mission monitoring`} actions={<><Link className="app-ui-button" to="/app/missions">Back to Missions</Link>{mission.status === 'PENDING' && can(PERMISSIONS.MISSIONS_CREATE) && <button className="app-ui-button app-ui-button--primary" disabled={resuming} onClick={async () => { setResuming(true); setActionError(''); try { await startMissionPlan(mission); navigate('/app/missions/create') } catch (e) { setActionError(e.message) } finally { setResuming(false) } }}>Resume Draft</button>}</>} />
+    <PageHeader eyebrow={mission.code} title={mission.name} description={`${farm?.name ?? 'Farm not selected'} · Mission monitoring`} breadcrumbs={[{ to: '/app/missions', label: 'Missions' }]} actions={<>{mission.status === 'PENDING' && can(PERMISSIONS.MISSIONS_CREATE) && <button className="app-ui-button app-ui-button--primary" disabled={resuming} onClick={async () => { setResuming(true); setActionError(''); try { await startMissionPlan(mission); navigate('/app/missions/create') } catch (e) { setActionError(e.message) } finally { setResuming(false) } }}>Resume Draft</button>}</>} />
     <div className="monitor-meta"><StatusBadge status={mission.status} /><div><span>Start time</span><strong>{mission.startedAt ? displayTime(mission.startedAt) : 'Not started'}</strong></div><div><span>Elapsed time</span><strong>{data.elapsed}</strong></div><div><span>Snapshot · Vietnam time</span><strong>{displayTime(telemetry?.recordedAt ?? mission.updatedAt ?? mission.createdAt)}</strong></div></div>
     {actionError && <p role="alert">{actionError}</p>}{notice && <p role="status" className="mission-success">{notice}</p>}
     {mission.status === 'FAILED' && can(PERMISSIONS.INCIDENTS_CREATE) && <p><Link className="app-ui-button" to={`/app/device-incidents?missionId=${mission.id}`}>Report device incident</Link></p>}
@@ -124,8 +125,11 @@ export default function MissionDetailPage() {
   const { operations, loading, error, reload } = useOperations()
   const { farmWorkspace } = useOutletContext()
   const data = getMissionMonitoring(Number(id), operations, farmWorkspace)
-  if (loading || error) return <ApiState loading={loading} error={error} reload={reload} />
-  if (!data) return <EmptyState title="Mission not found" description="This mission is unavailable or outside your authorized workspace." actions={<Link to="/app/missions">Back to Missions</Link>} />
+  if (loading || error || !data) return <div className="app-ui app-ui-page">
+    <Breadcrumb parents={[{ to: '/app/missions', label: 'Missions' }]} current={`Chi tiết nhiệm vụ #${id}`} />
+    {loading || error ? <ApiState loading={loading} error={error} reload={reload} /> :
+      <EmptyState title="Mission not found" description="This mission is unavailable or outside your authorized workspace." />}
+  </div>
   return <MissionMonitor key={data.mission.id} data={data} />
 }
 

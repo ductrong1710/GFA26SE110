@@ -1,23 +1,32 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
-import InstallationRequestsPage from '../src/pages/app/InstallationRequestsPage'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import InstallationRequestsPage, { InstallationRequestDetailPage, LegacyInstallationDossiersPage } from '../src/pages/app/InstallationRequestsPage'
 import { api } from '../src/services/api'
 
 vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: () => true }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
-function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
+function render(path = '/app/installation-requests') {
+  return renderComponent(<MemoryRouter initialEntries={[path]}><Routes>
+    <Route path="/app/installation-requests" element={<InstallationRequestsPage />} />
+    <Route path="/app/installation-requests/:requestId" element={<InstallationRequestDetailPage />} />
+    <Route path="/app/installation-requests/dossiers" element={<LegacyInstallationDossiersPage />} />
+  </Routes></MemoryRouter>)
+}
 
 it('shows submitted evidence and returns a request with its correction reason', async () => {
   const row = { id: 8, consultationId: 42, proposalId: 7, farmId: 3, ownerId: 2, status: 'SUBMITTED', lines: [{ id: 1, deviceType: 'Sensor', quantity: 3, installationLocation: 'North' }], rentalMonths: 6, depositConfirmationNote: 'Bank receipt checked' }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => options.method === 'POST'
     ? { ...row, status: 'RETURNED', reviewNote: options.body.note } : path.endsWith('/8') ? row : { items: [row], pagination: { totalItems: 1 } })
-  render(<InstallationRequestsPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Open request #8' }))
+  const list = '/app/installation-requests?search=Bank&status=SUBMITTED&page=2'
+  render(list)
+  expect(screen.queryByText('Bank receipt checked')).toBeNull()
+  fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết yêu cầu #8' }))
   await screen.findByText('Bank receipt checked')
-  fireEvent.change(screen.getByLabelText('Review note or correction reason'), { target: { value: 'Clarify location' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Return for correction' }))
-  expect(await screen.findByText('Request returned for correction.')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Yêu cầu lắp đặt' }).getAttribute('href')).toBe(list)
+  fireEvent.change(screen.getByLabelText('Ghi chú duyệt hoặc lý do trả lại'), { target: { value: 'Clarify location' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Trả lại để chỉnh sửa' }))
+  expect(await screen.findByText('Đã trả yêu cầu để chỉnh sửa.')).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/installation-requests/8/return', { method: 'POST', body: { note: 'Clarify location' } })
 })
 it('reviews a pending proposal with its original deposit bill and returns it for correction', async () => {
@@ -30,13 +39,20 @@ it('reviews a pending proposal with its original deposit bill and returns it for
     const items = path === '/api/installation-dossiers' && pending ? [row] : []
     return { items, pagination: { totalItems: items.length } }
   })
-  render(<InstallationRequestsPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Review dossier #7' }))
-  expect((await screen.findByAltText('Evidence image 1')).src).toContain(bill.dataBase64)
+  render('/app/installation-requests/dossiers')
+  fireEvent.click(await screen.findByRole('button', { name: 'Duyệt hồ sơ #7' }))
+  expect((await screen.findByAltText('Ảnh minh chứng 1')).src).toContain(bill.dataBase64)
   expect(screen.getByText(/Proposed owner · waiting@example.com/)).toBeTruthy()
-  fireEvent.change(screen.getByLabelText('Dossier review note'), { target: { value: 'Receipt is illegible' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Return dossier' }))
-  expect(await screen.findByText('Dossier returned for correction.')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Ghi chú duyệt hồ sơ'), { target: { value: 'Receipt is illegible' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Trả lại hồ sơ' }))
+  expect(await screen.findByText('Đã trả hồ sơ để chỉnh sửa.')).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/installation-dossiers/7/review', { method: 'POST',
     body: { approve: false, expectedRevision: 2, note: 'Receipt is illegible' } })
+})
+
+it('redirects an old requestId query to the detail and keeps list filters', async () => {
+  vi.spyOn(api, 'request').mockResolvedValue({ id: 8, lines: [], status: 'SUBMITTED' })
+  render('/app/installation-requests?requestId=8&status=SUBMITTED&page=2')
+  expect(await screen.findByRole('heading', { name: 'Chi tiết yêu cầu #8' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Yêu cầu lắp đặt' }).getAttribute('href')).toBe('/app/installation-requests?status=SUBMITTED&page=2')
 })

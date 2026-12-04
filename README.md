@@ -16,7 +16,7 @@ Leave it blank for a same-origin deployment. Trailing slashes are removed.
 `VITE_APP_NAME` overrides the browser tab title. Vite embeds these public settings at build time.
 Keep JWT signing keys, payment credentials, database passwords and gateway keys on the server or device.
 Existing environment variables take precedence over Vite's local files. Restart Vite or rebuild after changing them.
-Start the backend, trust its local HTTPS certificate and allow the frontend origin in the backend CORS policy. Then run:
+Start the backend. With the default same-origin setup, Vite proxies /api to VITE_API_PROXY_TARGET. Set that target if the backend uses a different port. If using an explicit cross-origin API URL, trust the backend HTTPS certificate and allow the frontend origin in its CORS policy. Then run:
 
 ```sh
 npm ci
@@ -75,6 +75,24 @@ The reusable authenticated UI primitives are documented in
 `src/components/app/ui/README.md`. `src/config/appRoutes.js` lists the `/app`
 routes; `src/App.jsx` defines public and protected routes.
 
+## MF01 and MF02 handoff
+
+- FarmOwner can create a consultation for a new garden and view their requests.
+  Admin and AE use the consultation list, detail, site-visit calendar, and report
+  editor. The public consultation form remains available to guests.
+- Rental reports and electronic contracts can display equipment shared by a Farm
+  separately from equipment assigned to each Zone. The warehouse UI distinguishes
+  approval of quantities from approval of serial issuance. These screens depend
+  on matching Backend endpoints and migrations.
+- The shared-Farm workflow was exercised through stock issuance in isolated
+  Backend tests. Standard Backend deployments still reject Farm approval and
+  checkout until installation and activation are ready. Serial pairing in the
+  field, firmware configuration, acceptance, and activation remain pending.
+- Preserve the MF02 mission, telemetry, and recorded aircraft GPS routes when
+  changing navigation. Runtime access and equipment entitlement come from the
+  Backend. Pair this branch with an agreed Backend revision before running live
+  flows. Confirm the disposable database setup before running browser fixtures.
+
 ## Validation
 
 ```sh
@@ -92,12 +110,13 @@ Administrators can manage `/app/maintenance-schedules`: create/edit/disable recu
 `/app/crop-support` is available to Owner, Agricultural Engineer and Admin. Owner submits farm/optional zone/crop/symptoms, bounded evidence images and up to50 attached sensor channels. Catalog loading follows all API pages; changing farm/zone clears incompatible sensor selections. Detail shows original evidence, communication history, status and paged live sensor context. Assigned Engineer can claim/request information/recommend/resolve; reporter Owner can reply while awaiting information; Admin monitors without processing controls. API checks remain authoritative. Failed writes preserve notes/images with explicit reload, and mutation/image-reading state disables competing controls. Uses real crop-support endpoints; no AI diagnosis or fabricated survey/job. The crop-support browser scenario exercises owner/engineer replies, recommendation, resolution and notification read state.
 
 ### Browser verification with a disposable database
-On Windows with PostgreSQL binaries, .NET EF tooling and Microsoft Edge installed, run from `Code/backend`:
+On Windows, install PostgreSQL, the .NET SDK/EF tooling and Microsoft Edge, then install frontend dependencies with `npm ci`. From the `FE` directory, run the complete browser suite with:
 
 ```powershell
-./scripts/Test-Postgres.ps1 -PostgresBin 'D:/IDECode/PostgreSQL/18/bin' -Configuration Release -NoRestore -BrowserTests
+npm run test:e2e
 ```
-The PostgreSQL harness creates a fresh loopback cluster and builds the backend. The browser runner migrates only that disposable database and starts the actual API on 5189 and Vite on 5179. The full suite also receives password-recovery email through a temporary loopback SMTP mailbox on 5190; it does not send external email. These ports must be free. The harness generates temporary administrator credentials for the development seeder. The monitoring scenario seeds a rental in the disposable database for its fixed gateway. Business actions use the real API and separate browser sessions. Cleanup stops API/Vite/PostgreSQL and removes the temporary mailbox. Application databases are untouched.
+
+The PostgreSQL harness creates a fresh loopback cluster and builds the backend. It detects PostgreSQL in `PATH` or a standard Windows installation directory. For a non-standard installation, set `POSTGRES_BIN` to the directory containing `initdb.exe` and `pg_ctl.exe` before running the command. The browser runner migrates only the disposable database and starts the actual API on 5189 and Vite on 5179. The full suite also receives password-recovery email through a temporary loopback SMTP mailbox on 5190; it does not send external email. These ports must be free. The harness generates temporary administrator credentials for the development seeder. The monitoring scenario seeds a rental in the disposable database for its fixed gateway. Business actions use the real API and separate browser sessions. Cleanup stops API/Vite/PostgreSQL and removes the temporary mailbox. Application databases are untouched.
 
 Edge is the default browser. Set `E2E_BROWSER` to `chrome` or `firefox` to run the same suite in another browser. Install Playwright Firefox with `npx playwright install firefox`; Chrome and Edge use the installed browser channels. Set `E2E_BROWSER_EXECUTABLE` only when using a separately installed compatible browser binary. For example, before running the command above:
 
@@ -105,6 +124,6 @@ Edge is the default browser. Set `E2E_BROWSER` to `chrome` or `firefox` to run t
 $env:E2E_BROWSER = 'firefox'
 ```
 
-Use `-BrowserSpec users.spec.js` (or another spec basename) to run one scenario. The business scenarios cover consultation through rental activation, mission telemetry and device repair/maintenance; crop support; crop seasons; monitoring/alerts; user management; and emailed password recovery. Failure screenshots/traces stay in ignored `test-results/`; password recovery disables both to keep the emailed code out of these artifacts.
+Use `npm run test:e2e -- -BrowserSpec users.spec.js` (or another spec basename) to run one scenario. The business scenarios cover consultation through rental activation, mission telemetry and device repair/maintenance; crop support; crop seasons; monitoring/alerts; user management; and emailed password recovery. Failure screenshots/traces stay in ignored `test-results/`; password recovery disables both to keep the emailed code out of these artifacts.
 
 The responsive scenario checks the homepage, four role dashboards and role-specific navigation at 390px and 768px: no page-wide horizontal overflow, menu open/close, Escape focus return and route selection. This checks representative layouts with a disposable database, not all populated forms or physical mobile browsers.

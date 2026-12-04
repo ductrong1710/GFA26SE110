@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { session } from './session'
 
 export function useApiQuery(key, load, enabled = true, pollInterval = 0) {
@@ -7,17 +7,28 @@ export function useApiQuery(key, load, enabled = true, pollInterval = 0) {
   const requestKey = `${session.identity()}:${key}:${revision}`
   const run = useEffectEvent(load)
   const reload = useCallback(() => setRevision(value => value + 1), [])
-  const replaceData = useCallback(data => setResult({ key: requestKey, data, loading: false, error: null }), [requestKey])
+  const replacement = useRef(0)
+  const replaceData = useCallback(data => {
+    replacement.current++
+    setResult(previous => ({
+      key: requestKey,
+      data: typeof data === 'function' ? data(previous.key === requestKey ? previous.data : null) : data,
+      loading: false,
+      error: null,
+    }))
+  }, [requestKey])
   useEffect(() => {
     if (!enabled) return
     const controller = new AbortController()
     let timer
     const fetchData = async () => {
+      const before = replacement.current
+      const isCurrent = () => !controller.signal.aborted && before === replacement.current
       try {
         const data = await run(controller.signal)
-        if (!controller.signal.aborted) setResult({ key: requestKey, data, loading: false, error: null })
+        if (isCurrent()) setResult({ key: requestKey, data, loading: false, error: null })
       } catch (error) {
-        if (!controller.signal.aborted) setResult(previous => ({ key: requestKey,
+        if (isCurrent()) setResult(previous => ({ key: requestKey,
           data: previous.key === requestKey ? previous.data : null, loading: false, error }))
       } finally {
         if (!controller.signal.aborted && pollInterval > 0) timer = setTimeout(() => {

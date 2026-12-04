@@ -1,0 +1,93 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import InstallationBoundaryEditor, { InstallationBoundarySummary } from '../src/components/app/InstallationBoundaries'
+import { manualPointsToGeoJson } from '../src/utils/geo'
+
+vi.mock('../src/components/app/FarmZoneMap', () => ({
+  default: ({ reference, nodes }) => <div>{reference ? 'Có lớp AE' : 'Ẩn lớp AE'} · {nodes.map(node => node.serial).join(', ')}</div>,
+}))
+vi.mock('../src/components/app/BoundaryEditorMap', () => ({ default: () => <p>Công cụ vẽ</p> }))
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+const boundary = manualPointsToGeoJson([
+  { latitude: 10, longitude: 106 }, { latitude: 10, longitude: 106.01 }, { latitude: 10.01, longitude: 106.01 },
+])
+const zone = { id: 8, name: 'Zone xoài', boundary, surveyAreaM2: 12000 }
+const survey = { farmId: 4, farmName: 'Vườn mẫu', boundary, areaM2: 25000, zones: [zone] }
+const shape = { boundary, method: 'SURVEY_CONFIRMED', confirmedOnSite: true, areaM2: 15000 }
+const initial = { surveyGeometry: survey, devices: [] }
+
+it('requires explicit on-site confirmation and can save a farm-only draft', () => {
+  const onSave = vi.fn()
+  render(<InstallationBoundaryEditor view={initial} onSave={onSave} />)
+  const zones = screen.getByLabelText('Ranh giới cần thiết lập')
+  expect(zones.options[1].disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('Phương thức thiết lập'), { target: { value: 'SURVEY_CONFIRMED' } })
+  const save = screen.getByRole('button', { name: 'Lưu nháp ranh giới' })
+  expect(save.disabled).toBe(true)
+  fireEvent.click(screen.getByRole('checkbox', { name: /đã kiểm tra và xác nhận ranh giới/ }))
+  expect(zones.options[1].disabled).toBe(false)
+  fireEvent.click(save)
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ farmId: 4, zones: [], farm:
+    expect.objectContaining({ method: 'SURVEY_CONFIRMED', confirmedOnSite: true, boundary }) }))
+})
+
+it('B133 inherits B13 vertices, measures one, and preserves them when switching and reopening', () => {
+  vi.stubGlobal('isSecureContext', true)
+  vi.stubGlobal('navigator', { geolocation: { getCurrentPosition: fn => fn({
+    coords: { longitude: 106.009, latitude: 10.001, accuracy: 3 }, timestamp: Date.now(),
+  }) } })
+  const readonly = { ...initial, surveyGeometry: { ...survey, farmReadOnly: true } }
+  const workspace = { current: {} }
+  const onSave = vi.fn()
+  const show = () => render(<InstallationBoundaryEditor view={readonly} workspace={workspace} onSave={onSave} />)
+  const editor = show()
+  expect(screen.getByLabelText('Ranh giới cần thiết lập').options).toHaveLength(1)
+  const select = value => fireEvent.change(screen.getByLabelText('Phương thức thiết lập'), { target: { value } })
+  select('GPS')
+  expect(within(screen.getByRole('region', { name: 'Thu thập tọa độ thực địa' })).getAllByText(/Kế thừa từ AE/)).toHaveLength(3)
+  const item = screen.getByText(/^P2 · /).closest('li')
+  fireEvent.click(within(item).getByRole('button', { name: 'Đo lại' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận điểm P2' }))
+  select('SURVEY_EDITED')
+  select('GPS')
+  editor.unmount()
+  show()
+  fireEvent.click(screen.getByRole('checkbox', { name: /đã kiểm tra và xác nhận ranh giới/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp ranh giới' }))
+  const payload = onSave.mock.calls[0][0]
+  expect(payload.farm).toBeNull()
+  const points = payload.zones[0].shape.points
+  expect(points).toHaveLength(3)
+  expect(points[1]).toMatchObject({ originPointId: 'AE-2', source: 'GPS', longitude: 106.009, accuracy: 3 })
+  expect(points[0]).toMatchObject({ originPointId: 'AE-1', source: 'DRAWN', longitude: 106 })
+  expect(points[0].collectedAt).toBeUndefined()
+  expect(points[2].originPointId).toBe('AE-3')
+})
+
+it('B133 compares added and deleted points by identity after reordering', () => {
+  const actual = [{ latitude: 10.01, longitude: 106.01, id: 'new', source: 'GPS' },
+    { latitude: 10.001, longitude: 106.009, id: 'AE-2', originPointId: 'AE-2', source: 'GPS' },
+    { latitude: 10, longitude: 106, id: 'AE-1', originPointId: 'AE-1', source: 'DRAWN' }]
+  const geometry = { farmId: 4, farm: null, zones: [{ zoneId: 8, shape: {
+    boundary: manualPointsToGeoJson(actual), points: actual, confirmedOnSite: true,
+  } }] }
+  render(<InstallationBoundarySummary survey={{ ...survey, farmReadOnly: true }} geometry={geometry} />)
+  expect(screen.getByText('Đã xóa').closest('tr').textContent).toContain('P3')
+  expect(screen.getByText('Thêm mới').closest('tr').textContent).toContain('KTV P1')
+  expect(screen.getByText('Thay đổi').closest('tr').textContent).toContain('P2')
+  expect(screen.getByText('Giữ nguyên').closest('tr').textContent).toContain('P1')
+})
+
+it('loads saved geometry with existing assignments and an independent comparison layer', () => {
+  const geometry = { farmId: 4, farm: shape, zones: [{ zoneId: 8, shape }], discrepancy: 'Đã đối chiếu' }
+  const device = { serialId: 1, serial: 'KT-001', zoneId: 8, latitude: 10, longitude: 106 }
+  const opened = render(<InstallationBoundaryEditor view={{ ...initial, actualGeometry: geometry }} onSave={vi.fn()} />)
+  expect(screen.getByRole('checkbox', { name: /đã kiểm tra và xác nhận ranh giới/ }).checked).toBe(true)
+  expect(screen.getByLabelText('Sai lệch so với khảo sát').value).toBe('Đã đối chiếu')
+  opened.unmount()
+  render(<InstallationBoundarySummary {...{ survey, geometry }} devices={[device]} />)
+  expect(screen.getByText('Có lớp AE · KT-001')).toBeTruthy()
+  fireEvent.click(screen.getByRole('checkbox', { name: /Ranh giới AE hoặc Farm chính thức/ }))
+  expect(screen.getByText('Ẩn lớp AE · KT-001')).toBeTruthy()
+})

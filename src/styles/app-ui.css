@@ -26,8 +26,6 @@
 .app-ui-page-header h1 { margin: 0; font-size: clamp(24px, 3vw, 30px); line-height: 1.25; font-weight: 600; letter-spacing: -.7px; overflow-wrap: anywhere; }
 .app-ui-page-header > .app-ui-actions { padding-top: 2px; }
 .app-ui-eyebrow { margin: 0 0 var(--ui-space-2); color: var(--ui-muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
-.app-ui-breadcrumbs { margin-bottom: var(--ui-space-3); display: flex; flex-wrap: wrap; gap: var(--ui-space-2); font-size: 12px; color: var(--ui-muted); }
-.app-ui-breadcrumbs a { color: var(--ui-primary); }
 .app-ui-section-card, .app-ui-stat-card { min-width: 0; border: var(--ui-border-width) solid var(--ui-border); border-radius: var(--ui-radius-card); background: var(--ui-card); }
 .app-ui-card-header { padding: var(--ui-card-padding) var(--ui-card-padding) 0; display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--ui-space-4); }
 .app-ui-card-header > div:first-child { min-width: 0; }

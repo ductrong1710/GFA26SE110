@@ -1,4 +1,20 @@
-import { area, centroid, polygon, kinks, difference, featureCollection, booleanPointInPolygon, point } from '@turf/turf'
+import { area, centroid, polygon, kinks, difference, featureCollection, booleanPointInPolygon, point, intersect } from '@turf/turf'
+
+export const fieldGpsPolicy = Object.freeze({
+  minimumPoints: 3,
+})
+
+export function haversineDistanceMeters(first, second) {
+  const radians = value => Number(value) * Math.PI / 180
+  const earthRadius = 6371008.8
+  const latitude1 = radians(first.latitude)
+  const latitude2 = radians(second.latitude)
+  const latitudeDelta = latitude2 - latitude1
+  const longitudeDelta = radians(second.longitude - first.longitude)
+  const a = Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(latitude1) * Math.cos(latitude2) * Math.sin(longitudeDelta / 2) ** 2
+  return 2 * earthRadius * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)))
+}
 
 const numeric = value => value !== null && value !== undefined && String(value).trim() !== '' && Number.isFinite(Number(value))
 export const validateLatitude = value => numeric(value) && Number(value) >= -90 && Number(value) <= 90
@@ -42,6 +58,10 @@ export function isPolygonInsidePolygon(child, parent) {
   // Difference also catches edges crossing a concave parent with all vertices inside.
   return difference(featureCollection([polygon(normalizePolygonGeoJson(child).coordinates),
     polygon(normalizePolygonGeoJson(parent).coordinates)])) === null
+}
+export function polygonInteriorsOverlap(first, second) {
+  return intersect(featureCollection([polygon(normalizePolygonGeoJson(first).coordinates),
+    polygon(normalizePolygonGeoJson(second).coordinates)])) !== null
 }
 export function isPointInsidePolygon(value, boundary) {
   return validateLatitude(value.latitude) && validateLongitude(value.longitude) &&

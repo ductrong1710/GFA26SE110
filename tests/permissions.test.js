@@ -7,18 +7,26 @@ import { getNavigationForRole, navigation } from '../src/config/navigation.js'
 import { appRoutes } from '../src/config/appRoutes.js'
 
 const expectedModules = {
-  FARM_OWNER: ['dashboard', 'uav-services', 'installation-requests', 'installation-jobs', 'rental-contracts', 'service-jobs', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports'],
-  ADMINISTRATOR: ['dashboard', 'uav-services', 'consultations', 'installation-requests', 'installation-jobs', 'rental-contracts', 'service-jobs', 'maintenance-schedules', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports', 'site-visit-offices', 'users', 'settings'],
+  FARM_OWNER: ['dashboard', 'uav-services', 'my-consultations', 'installation-requests', 'installation-jobs', 'rental-contracts', 'rental-supplements', 'crop-conversions', 'service-jobs', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports'],
+  ADMINISTRATOR: ['dashboard', 'payments', 'uav-services', 'consultations', 'installation-requests', 'installation-jobs', 'installation-reports', 'installation-acceptances', 'rental-contracts', 'rental-supplements', 'crop-conversions', 'service-jobs', 'maintenance-schedules', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports', 'service-pricing', 'site-visit-offices', 'users', 'inventory', 'settings'],
   TECHNICIAN: ['dashboard', 'uav-services', 'installation-jobs', 'service-jobs'],
-  AGRICULTURAL_ENGINEER: ['dashboard', 'uav-services', 'consultations', 'installation-requests', 'installation-jobs', 'rental-contracts', 'crop-support'],
+  AGRICULTURAL_ENGINEER: ['dashboard', 'uav-services', 'consultations', 'site-visit-calendar', 'installation-requests', 'installation-jobs', 'rental-contracts', 'crop-support'],
+}
+const contextualRouteRoles = {
+  'missions/create': [ROLES.FARM_OWNER],
+  'sensor-data/compare-zones': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR],
+  'zone-expansions/:id': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR, ROLES.AGRICULTURAL_ENGINEER],
+  'crop-conversions': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR, ROLES.AGRICULTURAL_ENGINEER],
+  'crop-conversions/:id': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR, ROLES.AGRICULTURAL_ENGINEER],
+  'installation-jobs/:jobId/acceptance': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR, ROLES.TECHNICIAN],
+  'installation-requests/proposals/:proposalId': [ROLES.ADMINISTRATOR],
+  'installation-requests/dossiers': [ROLES.ADMINISTRATOR],
 }
 for (const [role, modules] of Object.entries(expectedModules)) {
   test(`${role}: navigation and route access match the operational role`, () => {
     assert.deepEqual(getNavigationForRole(role).map(({ path }) => path.slice('/app/'.length)), modules)
     for (const route of appRoutes) {
-      const expected = route.path === 'missions/create' ? role === ROLES.FARM_OWNER
-        : route.path === 'sensor-data/compare-zones' ? [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR].includes(role)
-          : modules.includes(route.path.split('/')[0]) || (role === ROLES.ADMINISTRATOR && route.path === 'settings')
+      const expected = contextualRouteRoles[route.path]?.includes(role) ?? modules.includes(route.path.split('/')[0])
       assert.equal(hasAnyPermission(role, route.permissions), expected, `${role}: ${route.path}`)
     }
   })

@@ -1,0 +1,127 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import PaidInstallationDossier from '../src/components/app/PaidInstallationDossier'
+import InstallationJobsPage, { InstallationJobDetailPage } from '../src/pages/app/InstallationJobsPage'
+import JobAssignmentForm from '../src/components/app/JobAssignmentForm'
+import InstallationFieldWork from '../src/components/app/InstallationFieldWork'
+import { api } from '../src/services/api'
+import { PERMISSIONS as P } from '../src/config/permissions'
+
+vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+})
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+it('confirms a paid snapshot without sending financial details or another receipt', async () => {
+  let confirmed = false
+  const request = vi.spyOn(api, 'request').mockImplementation(async (_, options) => {
+    if (options.method === 'POST') { confirmed = true; return { installationRequestId: 12 } }
+    return {
+      revision: 1, status: confirmed ? 'CONFIRMED' : 'WAITING_CONFIRMATION', installationRequestId: confirmed ? 12 : null,
+      customerName: 'Chủ vườn', accountStatus: 'NEW', farms: [],
+      survey: { farmName: 'Vườn mẫu', zones: [{ key: 'zone', name: 'Khu A', crop: 'Mít' }] },
+      zones: [{ sourceZoneKey: 'zone', surveyZoneId: 4, name: 'Khu A', rentalMonths: 3, rentalTotalVnd: 165000,
+        devices: [{ snapshot: { quantity: 1, sku: 'DHT11', productName: 'Cảm biến', monthlyRentVnd: 55000 } }] }],
+      payment: { amountPaidVnd: 66000, orderCode: '1234' },
+    }
+  })
+  render(<MemoryRouter><PaidInstallationDossier proposalId={7} onConfirmed={() => {}} /></MemoryRouter>)
+  expect(await screen.findByText('66.000 VNĐ')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hồ sơ lắp đặt' }))
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).queryByRole('combobox')).toBeNull()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận hồ sơ', exact: true }))
+  expect(await screen.findByRole('link', { name: 'Mở yêu cầu để phân công KTV' })).toBeTruthy()
+  expect(request).toHaveBeenCalledWith('/api/installation-dossiers/7/confirm-paid', {
+    method: 'POST', retry: false, body: { expectedRevision: 1 },
+  })
+})
+
+it('accepts a pending assignment using its revision and does not offer to start installation', async () => {
+  const row = { id: 3, technicianId: 9, revision: 2, status: 'PENDING_ACCEPTANCE', lines: [], history: [],
+    acceptanceDeadlineAt: new Date(Date.now() + 600000).toISOString() }
+  const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
+    if (options.method === 'POST') { row.status = 'ACCEPTED'; return null }
+    if (path.endsWith('/stock-preparation')) return { jobId: row.id, jobRevision: row.revision, jobStatus: row.status, requirements: [], types: [], history: [] }
+    return path.endsWith('/3') ? { ...row } : { items: [{ ...row }], pagination: { totalItems: 1 } }
+  })
+  render(<MemoryRouter><Routes>
+    <Route path="/" element={<InstallationJobsPage />} />
+    <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
+  </Routes></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Tiếp nhận nhiệm vụ' }))
+  expect(await screen.findByText('Đã tiếp nhận nhiệm vụ. Chờ chuẩn bị thiết bị.')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Bắt đầu lắp đặt' })).toBeNull()
+  expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/assignment-response', {
+    method: 'POST', retry: false, body: { expectedRevision: 2, accept: true, reason: null },
+  })
+})
+
+it('shows approved stock and readiness without a technician receipt action', async () => {
+  const job = { id: 3, technicianId: 9, revision: 4, status: 'READY_TO_TRAVEL', lines: [], history: [],
+    acceptanceDeadlineAt: '2090-01-12T02:25:00Z' }
+  const view = { jobId: 3, jobRevision: 4, jobStatus: job.status, requirements: [], types: [], history: [],
+    report: { version: 2, status: 'Approved', entries: [] } }
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/stock-preparation') ? view : job)
+  render(<MemoryRouter initialEntries={['/app/installation-jobs/3']}><Routes>
+    <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
+  </Routes></MemoryRouter>)
+  expect(await screen.findByText('Sẵn sàng di chuyển')).toBeTruthy()
+  expect(await screen.findByText('Đã xuất kho')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Xác nhận đã nhận đủ thiết bị' })).toBeNull()
+  expect(request.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
+})
+
+it('reads B09 progress from the server and submits the current revision to depart', async () => {
+  const plan = { appointmentAt: '2090-01-12T04:00:00Z', expectedReturnAt: '2090-01-12T06:00:00Z' }
+  const trip = { id: 0, number: 1, plan }
+  const request = vi.spyOn(api, 'request').mockImplementation(async (_, options) => {
+    if (options.method === 'POST') { trip.departedAt = '2090-01-12T03:00:00Z'; return null }
+    return { revision: 14, canWork: true, status: 'READY_TO_TRAVEL', trips: [{ ...trip }],
+      serverTime: '2090-01-12T03:05:00Z', faults: [], reports: [], devices: [], zones: [], requirements: [] }
+  })
+  render(<MemoryRouter><InstallationFieldWork job={{ id: 3 }} onChanged={() => {}} /></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Bắt đầu di chuyển' }))
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xác nhận' }))
+  expect(await screen.findByRole('button', { name: 'Xác nhận đến nơi' })).toBeTruthy()
+  expect(screen.getByText(/00:05:00/)).toBeTruthy()
+  expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/field-work/trip/depart',
+    expect.objectContaining({ method: 'POST', body: expect.objectContaining({ expectedRevision: 14 }) }))
+})
+
+it('uses the OSRM plan window for availability and sends only the trip inputs on assignment', async () => {
+  const plan = { officeName: 'Trụ sở A', outboundSeconds: 1200, returnSeconds: 1500,
+    earliestDepartureAt: '2090-01-12T02:25:00Z', latestDepartureAt: '2090-01-12T02:40:00Z',
+    expectedCompletionAt: '2090-01-12T04:00:00Z', expectedReturnAt: '2090-01-12T04:25:00Z' }
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => {
+    if (path.endsWith('/site-visit-offices')) return [{ code: 'SITE_OFFICE_7', label: 'Trụ sở A', coordinates: { latitude: 10, longitude: 105 } }]
+    if (path.endsWith('/trip-preview')) return plan
+    if (path.endsWith('/available-technicians')) return { technicians: [{ id: 9, fullName: 'KTV A' }] }
+    return { id: 10 }
+  })
+  const saved = vi.fn()
+  render(<MemoryRouter><JobAssignmentForm requestId={12} requiresAcceptance onSaved={saved} /></MemoryRouter>)
+  await screen.findByRole('option', { name: 'Trụ sở A' })
+  fireEvent.change(screen.getByLabelText('Trụ sở'), { target: { value: 'SITE_OFFICE_7' } })
+  fireEvent.change(screen.getByLabelText('Giờ hẹn lắp đặt'), { target: { value: '2090-01-12T10:00' } })
+  fireEvent.change(screen.getByLabelText('Thời gian chuẩn bị (giờ)'), { target: { value: '0,5' } })
+  fireEvent.change(screen.getByLabelText('Thời gian lắp đặt dự kiến (giờ)'), { target: { value: '1.5' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Tính lịch công tác' }))
+  await screen.findByRole('option', { name: 'KTV A' })
+  expect(request).toHaveBeenCalledWith('/api/operations/available-technicians', expect.objectContaining({
+    query: { from: plan.earliestDepartureAt, to: plan.expectedReturnAt, installationTrip: true },
+  }))
+  fireEvent.change(screen.getByLabelText('Kỹ thuật viên'), { target: { value: '9' } })
+  fireEvent.change(screen.getByLabelText('Ghi chú nhiệm vụ'), { target: { value: 'Đã thống nhất với khách' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Phân công KTV' }))
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledWith({ id: 10 }))
+  expect(request).toHaveBeenCalledWith('/api/installation-requests/12/jobs', expect.objectContaining({
+    method: 'POST', body: { expectedRevision: 0, technicianId: 9, scheduledAt: '2090-01-12T03:00:00.000Z',
+      note: 'Đã thống nhất với khách', trip: { officeCode: 'SITE_OFFICE_7', appointmentAt: '2090-01-12T03:00:00.000Z',
+        preparationMinutes: 30, installationMinutes: 90 } },
+  }))
+})

@@ -1,0 +1,26 @@
+.office-page { display: grid; gap: 16px; }
+.office-card .app-ui-card-header { padding: 18px 20px; border-bottom: 1px solid var(--ui-border); }
+.office-card .app-ui-card-body { padding: 16px 20px 20px; }
+.office-card h3 { margin: 0 0 12px; font-size: 15px; }
+.office-heading { display: inline-flex; align-items: center; gap: 8px; }
+.office-heading svg, .office-map-link, .office-edit { color: var(--ui-primary, #176149); }
+.office-card .office-form { padding: 0; }
+.office-form { gap: 13px; }
+.office-form input, .office-map-row > button { height: 44px; box-sizing: border-box; }
+.office-map-field { display: grid; gap: 8px; min-width: 0; }
+.office-map-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.office-map-row > button, .office-edit { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.office-map-link { display: inline-flex; width: fit-content; align-items: center; gap: 5px; text-decoration: none; }
+.office-map-link:hover { text-decoration: underline; }
+.office-map-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 3px; }
+.office-map-field small { color: var(--ui-muted, #53635a); }
+.office-map-field p, .office-field-error { margin: 4px 0 0; }
+.office-map-field [role='alert'], .office-field-error { color: #a61d24; font-size: 13px; }
+.office-form-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.office-form-actions button { display: inline-flex; align-items: center; gap: 8px; }
+.office-spinner { width: 15px; height: 15px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: office-spin .7s linear infinite; }
+@keyframes office-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .office-spinner { animation: none; } }
+@media (max-width: 540px) {
+  .office-card .app-ui-card-header, .office-card .app-ui-card-body { padding-inline: 14px; }
+}

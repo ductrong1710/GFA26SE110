@@ -6,6 +6,7 @@ import { PERMISSIONS as P } from '../../config/permissions'
 import ApiState from '../../components/app/ApiState'
 import { DataTable, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
 import { displayTime, parseVietnamDateTime, vietnamDateTimeInput } from '../../utils/display'
+import { ElectronicRentalList } from './ElectronicRentals'
 
 export default function RentalContractsPage() {
   const { can } = useAuth()
@@ -46,7 +47,8 @@ export default function RentalContractsPage() {
     } catch (err) { setError(err.message) } finally { setPending(false) }
   }
   const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
-  return <><PageHeader title="Rental contracts" description="Agreed rental periods, assigned equipment and contract history." />
+  return <><PageHeader title="Hợp đồng thuê" />
+    {(can(P.RENTALS_MANAGE) || can(P.INSTALLATIONS_CONFIRM)) && <ElectronicRentalList />}
     <ApiState loading={query.loading} error={query.error} />{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {selected && <SectionCard title={`Rental contract #${selected.id}`} actions={<StatusBadge status={selected.status} />}>
       <dl><dt>Farm</dt><dd>#{selected.farmId}</dd><dt>Farm Owner</dt><dd>#{selected.ownerId}</dd><dt>Installation job</dt><dd>#{selected.installationJobId}</dd>
@@ -69,11 +71,11 @@ export default function RentalContractsPage() {
       </form>}
       <h3>Contract history</h3><ol>{selected.history.map(item => <li key={item.id}><strong>{item.action}</strong> · {displayTime(item.createdAt)} · {item.userId == null ? 'System' : `User #${item.userId}`}<p>{item.note}</p></li>)}</ol>
     </SectionCard>}
-    <DataTable caption="Rental contracts" loading={query.loading} rows={query.data?.items ?? []} columns={[
+    {query.data?.items?.length > 0 && <DataTable caption="Hợp đồng luồng lịch sử" loading={query.loading} rows={query.data?.items ?? []} columns={[
       { key: 'id', header: 'Contract' }, { key: 'farmId', header: 'Farm' }, { key: 'startAt', header: 'Rental start', render: displayTime },
       { key: 'endAt', header: 'Rental end', render: displayTime }, { key: 'status', header: 'Status', render: value => <StatusBadge status={value} /> },
       { key: 'action', header: 'Action', render: (_, row) => <button disabled={pending} onClick={() => open(row.id)}>Open contract #{row.id}</button> },
     ]} footer={query.data?.pagination.totalItems > 0 && <TablePagination page={page} totalPages={query.data.pagination.totalPages} pageSize={query.data.pagination.pageSize}
-      totalItems={query.data.pagination.totalItems} onPageChange={setPage} disabled={query.loading} label="Rental contracts table pagination" />} />
+      totalItems={query.data.pagination.totalItems} onPageChange={setPage} disabled={query.loading} label="Rental contracts table pagination" />} />}
   </>
 }

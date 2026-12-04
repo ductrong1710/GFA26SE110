@@ -1,0 +1,89 @@
+import { expect, test } from '@playwright/test'
+
+test('Docker AE xác nhận thời gian chuẩn bị và Admin đọc báo cáo đã gửi', async ({ page, browser, request }) => {
+  const api = process.env.CONSULTATION_DOCKER_TEST_API
+  test.skip(api !== 'http://127.0.0.1:5189' || !process.env.CONSULTATION_DOCKER_TEST_PASSWORD,
+    'Cần API Docker và PostgreSQL kiểm thử riêng')
+  const call = async (path, data, account, method = 'POST') => {
+    const response = await request.fetch(api + path, { method, data,
+      headers: account ? { Authorization: 'Bearer ' + account.accessToken } : {} })
+    expect(response.ok(), await response.text()).toBe(true)
+    if (response.status() !== 204) return (await response.json()).data
+  }
+  const email = 'route-ae-' + Date.now() + '@example.test'
+  const password = process.env.CONSULTATION_DOCKER_TEST_PASSWORD
+  // The disposable database intentionally includes the sample administrator migration.
+  const admin = await call('/api/auth/login', { email: 'admin@sep.local', password: '123456' })
+  const user = await call('/api/users', { email, password, fullName: 'AE Docker kiểm thử', roles: ['FarmEngineer'] }, admin)
+  const engineer = await call('/api/auth/login', { email, password })
+  const office = await call('/api/site-visit-offices', { name: 'Đại học FPT · kiểm thử Docker',
+    mapsUrl: 'https://maps.app.goo.gl/hyFbZSjY5LMg2VGz9' }, admin)
+  expect(office.coordinates.isValid).toBe(true)
+  const { id } = await call('/api/consultations', { customerName: 'Hồ sơ kiểm thử Docker', phone: '0901234567',
+    email: 'route-farm@example.test', farmLocation: 'Thành phố Hồ Chí Minh', farmArea: 1, cropType: 'Xoài',
+    serviceNeed: 'Giám sát', content: 'Kiểm thử tuyến', preferredChannel: 'ON_SITE' })
+  const lead = '/api/consultations/' + id
+  const url = '/app/consultations/' + id
+  await call(lead + '/assign', { engineerId: user.id }, admin)
+  await page.addInitScript(account => {
+    if (!localStorage.getItem('smartfarm.api.session')) localStorage.setItem('smartfarm.api.session', JSON.stringify(account))
+  }, engineer)
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Chấp nhận', exact: true }).click()
+  await page.getByRole('button', { name: 'Đổi hình thức' }).click()
+  await page.getByRole('radio', { name: 'Tư vấn tại vườn' }).check()
+  await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click()
+  const current = await call(lead + '/site-visit', undefined, engineer, 'GET')
+  expect(current.roadRoutingEnabled).toBe(true)
+  expect(current.tariff).toMatchObject({ version: 'ROAD-40-65-100-v3', freeBelowKm: 40, firstTierThroughKm: 65 })
+  const map = page.getByRole('region', { name: 'Bản đồ tuyến đường khảo sát' })
+  await expect(map).toBeVisible()
+  await expect(map.getByLabel('Map background')).toHaveValue('street')
+  await expect(map.getByLabel('Map background')).toContainText('Bản đồ đường phố')
+  await expect(page.getByRole('region', { name: 'Thời gian chuẩn bị' })).toContainText('Chưa có kết quả OSRM')
+  await expect(page.getByLabel('Quãng đường một chiều (km)', { exact: true })).toHaveCount(0)
+  await page.getByLabel('Trụ sở xuất phát').selectOption(office.code)
+  const link = map.getByRole('combobox', { name: 'Tìm địa chỉ hoặc liên kết Google Maps' })
+  await link.fill('https://www.google.com/maps?q=10.808,106.713')
+  let previews = 0
+  page.on('request', req => { if (req.url().endsWith('/fee-preview')) previews++ })
+  const routed = page.waitForResponse(response => response.url().endsWith('/fee-preview'))
+  await link.press('Enter')
+  const quote = (await (await routed).json()).data
+  expect(quote?.status, quote?.routeError).toBe('CALCULATED')
+  expect(quote.route.systemRoute.geometry.length).toBeGreaterThan(1)
+  expect(quote.route.systemRoute.distanceMeters).toBe(quote.route.appliedDistanceMeters)
+  expect(quote.route.systemRoute.durationSeconds).toBe(quote.route.appliedDurationSeconds)
+  await expect(map.locator('.leaflet-overlay-pane path')).toHaveCount(1)
+  await expect(map.locator('.visit-route-pin--a')).toHaveCount(1)
+  await expect(map.locator('.visit-route-pin--b')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Điều chỉnh khoảng cách và thời gian' }).click()
+  const adjust = page.getByRole('dialog')
+  await adjust.getByLabel('Khoảng cách tham khảo (km)').fill('40')
+  await adjust.getByLabel('Nguồn tham khảo').selectOption('CUSTOMER')
+  await adjust.getByLabel('Lý do điều chỉnh').fill('Đối chiếu tuyến đi vào vườn')
+  await adjust.getByRole('button', { name: 'Áp dụng' }).click()
+  await expect(page.locator('.visit-route-fee').getByRole('status')).toHaveText('100.000 đ')
+  await expect(page.getByRole('region', { name: 'Thời gian chuẩn bị' })).toContainText('Thời gian lái xe OSRM')
+  const date = new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 10)
+  await page.getByLabel(/Ngày giờ tư vấn tại vườn dự kiến/).fill(date + 'T09:30')
+  await page.getByLabel('Thời gian chuẩn bị cần thiết (giờ)').fill('2.5')
+  const cutoff = Date.parse(date + 'T09:30+07:00') - (quote.route.systemRoute.durationSeconds + 9000) * 1000
+  expect(previews).toBe(2)
+  await page.getByRole('button', { name: 'Gửi báo cáo' }).click()
+  await expect(page.getByRole('button', { name: 'Xem chi tiết báo cáo' })).toBeVisible()
+  const submitted = await call(lead + '/site-visit', undefined, admin, 'GET')
+  expect(submitted.current.preparationDurationSeconds).toBe(9000)
+  expect(Date.parse(submitted.current.paymentDeadlineAt)).toBeCloseTo(cutoff, -1)
+  expect(submitted.current.amountVnd).toBe(100000)
+  const adminPage = await browser.newPage({ baseURL: new URL(page.url()).origin })
+  await adminPage.addInitScript(account => localStorage.setItem('smartfarm.api.session', JSON.stringify(account)), admin)
+  await adminPage.goto(url)
+  await adminPage.getByRole('button', { name: 'Xem chi tiết báo cáo' }).click()
+  const dialog = adminPage.getByRole('dialog')
+  await expect(dialog.getByRole('region', { name: 'Bản đồ tuyến đường khảo sát' })).toBeVisible()
+  await expect(dialog.getByRole('searchbox')).toHaveCount(0)
+  await expect(dialog.getByText('Thời gian chuẩn bị AE nhập')).toBeVisible()
+  await expect(dialog.getByText('Hạn thanh toán dự kiến')).toBeVisible()
+  await expect(dialog.getByRole('table')).toContainText('100.000 đ')
+})

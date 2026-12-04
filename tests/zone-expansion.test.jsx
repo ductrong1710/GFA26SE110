@@ -1,0 +1,63 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import ZoneExpansionPage from '../src/pages/app/ZoneExpansion'
+import { api } from '../src/services/api'
+import { estimateExpansionTerm } from '../src/utils/zoneExpansionTerm'
+
+vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: () => false }) }))
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+const endpoint = '/api/zone-expansions/5'
+const quote = {
+  version: 2, sha256: 'new-zone-hash', expiresAt: '2099-07-01T01:00:00Z', amountVnd: 16500,
+  snapshot: {
+    term: { start: '2027-06-01', end: '2027-06-10', capped: true, price: { months: 0, days: 9, amountVnd: 15000 } },
+    devices: [{ snapshot: { publicContentId: 3, productName: 'Cảm biến', sku: 'DHT11', quantity: 1, monthlyRentVnd: 50000 } }],
+    cropFlex: { packageCode: 'STANDARD', enrollmentFeeVnd: 1500, supportLimitVnd: 4500 }, requestedMonths: 1, requestedDays: 5,
+  },
+}
+const request = { id: 5, farmName: 'Nông trại A', zoneName: 'Zone mới', contractId: 2, months: 1, days: 5,
+  status: 'EstimatedQuote', estimate: quote, isOwner: true }
+
+function show(row, payments = []) {
+  const http = vi.spyOn(api, 'request').mockImplementation(async (_path, options) => {
+    if (options.method === 'POST') return null
+    return _path.endsWith('/payments') ? payments : row
+  })
+  render(<MemoryRouter initialEntries={['/app/zone-expansions/5']}><Routes>
+    <Route path="/app/zone-expansions/:id" element={<ZoneExpansionPage />} />
+  </Routes></MemoryRouter>)
+  return http
+}
+
+it('confirms the specific estimate without checkout and displays the capped term and device', async () => {
+  const http = show(request)
+  const confirm = await screen.findByRole('button', { name: 'Xác nhận báo giá' })
+  expect(confirm.disabled).toBe(true)
+  expect(screen.getByText('DHT11')).toBeTruthy()
+  expect(screen.getByText(/Kỳ thuê được rút ngắn/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Thanh toán tiền thuê/ })).toBeNull()
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(confirm)
+  await waitFor(() => expect(http).toHaveBeenCalledWith(endpoint + '/estimate/decision', {
+    method: 'POST', body: { version: 2, sha256: quote.sha256, accepted: true },
+  }))
+})
+
+it('requires reconciliation before issuing another checkout', async () => {
+  const http = show({ ...request, status: 'AwaitingPayment', final: { ...quote, acceptedAt: '2027-06-01T00:00:00Z' } }, [
+    { orderCode: '123', status: 'RECONCILIATION_REQUIRED', amountVnd: 16500 },
+  ])
+  const verify = await screen.findByRole('button', { name: 'Kiểm tra trạng thái thanh toán' })
+  expect(screen.queryByRole('button', { name: /Thanh toán tiền thuê/ })).toBeNull()
+  fireEvent.click(verify)
+  await waitFor(() => expect(http).toHaveBeenCalledWith(endpoint + '/payments/123/reconcile', {
+    method: 'POST', body: undefined,
+  }))
+})
+
+it('uses whole calendar months and leap days in the estimate preview', () => {
+  expect(estimateExpansionTerm({ months: 1, days: 1, contractEndsAt: '2028-05-01T00:00:00Z' },
+    new Date('2028-01-31T03:00:00Z'))).toEqual({ numerator: 32, denominator: 31 })
+})

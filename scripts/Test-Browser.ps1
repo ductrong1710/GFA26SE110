@@ -11,13 +11,17 @@ if (!$env:TEST_POSTGRES_CONNECTION -or $env:TEST_POSTGRES_CONNECTION -notmatch '
     throw 'Run through backend/scripts/Test-Postgres.ps1 -BrowserTests to use its disposable database.'
 }
 $frontend = Split-Path -Parent $PSScriptRoot
-$backend = [IO.Path]::GetFullPath((Join-Path $frontend '../backend'))
+$backend = [IO.Path]::GetFullPath((Join-Path $frontend '../BE/GFA26SE110'))
+if (!(Test-Path (Join-Path $backend 'FarmMonitoring.slnx'))) { $backend = [IO.Path]::GetFullPath((Join-Path $frontend '../backend')) }
 $log = Join-Path $backend '.local/browser-api'
+$jwtKeyBytes = New-Object byte[] 48
+$randomGenerator = [Security.Cryptography.RandomNumberGenerator]::Create()
+try { $randomGenerator.GetBytes($jwtKeyBytes) } finally { $randomGenerator.Dispose() }
 $settings = @{
     ConnectionStrings__DefaultConnection = $env:TEST_POSTGRES_CONNECTION
     ASPNETCORE_ENVIRONMENT = 'Development'
     DOTNET_ENVIRONMENT = 'Development'
-    Jwt__SecretKey = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+    Jwt__SecretKey = [Convert]::ToBase64String($jwtKeyBytes)
     Jwt__Issuer = 'BrowserTests'
     Jwt__Audience = 'BrowserTests'
     SEED_ADMIN_EMAIL = 'browser-admin@example.com'
@@ -28,12 +32,22 @@ $settings = @{
     MaintenanceScheduler__IntervalSeconds = '1'
     Cors__AllowedOrigins__0 = 'http://127.0.0.1:5179'
     VITE_API_BASE_URL = 'http://127.0.0.1:5189'
+    VITE_API_PROXY_TARGET = 'http://127.0.0.1:5189'
     E2E_API_URL = 'http://127.0.0.1:5189'
+    PayOS__ReturnUrl = 'http://127.0.0.1:5179'
+    PayOS__CancelUrl = 'http://127.0.0.1:5179'
     E2E_PSQL = (Join-Path $PostgresBin 'psql.exe')
     RentalExpiration__Enabled = 'true'
     RentalExpiration__IntervalSeconds = '1'
 }
 $previous = @{}
+if ($Spec -eq 'online-consultation-postgres.spec.js') {
+    $settings.SiteVisitLeadTime__Enabled = 'false'
+    $settings.SiteVisitPricing__Version = 'BROWSER-TEST'
+    $settings.SiteVisitPricing__T1Km = '20'
+    $settings.SiteVisitPricing__T2Km = '80'
+    $settings.SiteVisitPricing__Offices__OFFICE_1 = 'Trụ sở kiểm thử'
+}
 if ($testMail) {
     $settings.Email__Enabled = 'true'
     $settings.Email__Host = '127.0.0.1'

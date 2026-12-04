@@ -1,0 +1,460 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { api } from '../../services/api'
+import { useApiQuery } from '../../services/api/useApiQuery'
+import { displayVietnameseTime as time, parseVietnamDateTime, vietnamDateTimeInput } from '../../utils/display'
+import { actualDuration, appointmentCountdown, arrivalTiming, departureTone } from '../../utils/siteVisitTime'
+import ApiState from './ApiState'
+import EvidenceImages from './EvidenceImages'
+import { VerificationEditor, VerificationTable } from './SurveyVerification'
+import JobAssignmentForm, { InstallationTripTimes } from './JobAssignmentForm'
+import ManagementDialog from './ManagementDialog'
+import InstallationBoundaryEditor, { InstallationBoundarySummary } from './InstallationBoundaries'
+import InstallationPlacementMap from './InstallationPlacementMap'
+import SensorLocationMap from './SensorLocationMap'
+import SiteVisitRouteMap, { routeDistance } from './SiteVisitRouteMap'
+import { DataTable, SectionCard, StatusBadge } from './ui'
+import { isPointInsidePolygon } from '../../utils/geo'
+import { hasPosition, positionStatus } from '../../utils/installationPlacement'
+
+const actions = {
+  depart: 'Bắt đầu di chuyển', arrive: 'Xác nhận đến nơi', 'start-installation': 'Bắt đầu lắp đặt',
+  'start-return': 'Bắt đầu quay về', 'finish-return': 'Xác nhận đã về trụ sở',
+}
+const reportStatus = { PENDING: 'Chờ Admin xử lý', APPROVED: 'Đã xác nhận', RETURNED: 'Cần chỉnh sửa' }
+const button = 'app-ui-button'
+const primary = button + ' app-ui-button--primary'
+
+export default function InstallationFieldWork({ job, onChanged }) {
+  const path = '/api/installation-jobs/' + job.id + '/field-work'
+  const query = useApiQuery(path, signal => api.request(path, { signal }), true, 8000)
+  const [dialog, setDialog] = useState(null)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [reportId, setReportId] = useState(null)
+  const [selectedZone, setSelectedZone] = useState('')
+  const boundaryWorkspace = useRef({})
+  const report = useApiQuery(path + '/reports/' + reportId, signal => api.request(path + '/reports/' + reportId, { signal }), reportId != null)
+  const view = query.data
+  const trip = view?.trips.at(-1)
+
+  function open(type, data) {
+    setError('')
+    setDialog({ type, data, revision: view.revision })
+  }
+
+  async function change(pathname, data = {}, method = 'POST') {
+    if (pending) return
+    setPending(true)
+    setError('')
+    try {
+      await api.request(path + pathname, {
+        method, retry: false, body: { ...data, expectedRevision: dialog?.revision ?? view.revision },
+      })
+      if (dialog?.type === 'boundary') boundaryWorkspace.current = { modes: boundaryWorkspace.current.modes }
+      setDialog(null)
+      query.reload()
+      onChanged()
+    } catch (err) { setError(err.message) }
+    finally { setPending(false) }
+  }
+
+  if (!view) return <ApiState vietnamese {...query} />
+  const reportable = trip.installationStartedAt && (!trip.installationCompletedAt || view.status === 'REWORK')
+  const missingVerification = view.verification?.checks.some(item => item.required && !view.verification.results.some(result => result.id === item.id))
+  const installing = reportable && !trip.installationCompletedAt
+  const edit = view.canWork && installing
+  const outsideDevices = view.devices.filter(device => {
+    const boundary = device.zoneId == null ? view.farmBoundary : view.zones.find(zone => zone.id === device.zoneId)?.boundary
+    return boundary && hasPosition(device) && !isPointInsidePolygon(device, boundary)
+  })
+  const next = !trip.departedAt ? (view.status === 'READY_TO_TRAVEL' ? 'depart' : null)
+    : !trip.arrivedAt ? 'arrive' : !trip.installationStartedAt ? 'start-installation'
+      : !trip.installationCompletedAt ? null : !trip.returnStartedAt ? 'start-return'
+        : !trip.returnedAt ? 'finish-return' : null
+  const waiting = view.faults.filter(fault => !fault.replacementSerial && fault.requested && !fault.reserved)
+  const latest = view.reports[0]
+  const spares = view.devices.filter(device => device.lineId == null)
+
+  return <>
+    <ApiState vietnamese {...query} />
+    <SectionCard title="Chuyến công tác" actions={view.canWork && next && (
+      <button type="button" className={primary} onClick={() => open(next)}>{actions[next]}</button>
+    )}>
+      <TripProgress trip={trip} serverTime={view.serverTime} />
+      {view.trips.length > 1 && <details><summary>Lịch sử chuyến công tác</summary>
+        {view.trips.slice(0, -1).map(previous => <TripProgress key={previous.id} trip={previous} serverTime={view.serverTime} archived />)}
+      </details>}
+    </SectionCard>
+
+    {view.requiresActualBoundary && view.canWork && reportable && <SectionCard title="Thiết lập ranh giới thực tế"
+      actions={<button className={primary} type="button" onClick={() => open('boundary')}>Chỉnh sửa ranh giới thực tế</button>}>
+      <InstallationBoundarySummary survey={view.surveyGeometry} geometry={view.actualGeometry} showMap={false} />
+      {outsideDevices.length > 0 && <p role="alert">Cần kiểm tra lại các serial nằm ngoài ranh giới: {outsideDevices.map(device => device.serial).join(', ')}.</p>}
+    </SectionCard>}
+
+    {view.verification && <SectionCard title="Xác minh thông tin khảo sát">
+      <VerificationTable verification={view.verification} edit={view.canWork && reportable
+        ? (row, result) => open('verification', { row, result }) : undefined} />
+    </SectionCard>}
+
+    {(view.status === 'READY_TO_TRAVEL' || trip.departedAt) && <SectionCard title="Bản đồ lắp đặt">
+      <p>Nhiệm vụ #{job.id} · {view.surveyGeometry?.farmName ?? job.farmName}</p>
+      <label className="management-form">Phạm vi hiển thị<select value={selectedZone} onChange={event => setSelectedZone(event.target.value)}>
+        <option value="">Toàn Farm</option>
+        {view.zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
+      </select></label>
+      <InstallationPlacementMap view={view} selectedZone={selectedZone} />
+    </SectionCard>}
+
+    {trip.arrivedAt && <SectionCard title="Thiết bị lắp đặt" actions={view.canWork && reportable &&
+      <button className={primary} type="button" disabled={view.canComplete && missingVerification} onClick={() => open('report')}>Lập báo cáo lắp đặt</button>}>
+      {view.canWork && reportable && view.canComplete && missingVerification && <p role="status">Hoàn tất các mục xác minh bắt buộc trước khi gửi báo cáo hoàn chỉnh.</p>}
+      <DeviceGroups {...view} selectedZone={selectedZone} onSetup={edit || view.remoteSetupSerialIds != null ? device => open('setup', device) : undefined}
+        onFault={edit ? device => open('fault', device) : undefined} />
+    </SectionCard>}
+
+    <SectionCard title="Thiết bị dự phòng, thiết bị lỗi và cấp bổ sung">
+      <h3>Thiết bị dự phòng còn lại</h3>
+      {spares.length ? <DataTable vietnamese rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
+        { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Serial' },
+        { key: 'receipt', header: 'Hoàn kho', render: (_, row) => view.canReview && view.trips.some(x => x.returnedAt) &&
+          <button className={button} type="button" onClick={() => open('receive', row)}>Xác nhận đã nhận lại</button> },
+      ]} /> : <p>Không còn thiết bị dự phòng đã xuất.</p>}
+      <FaultList faults={view.faults} onReceive={view.canReview && view.trips.some(x => x.returnedAt) ? row => open('receive', row) : null} />
+      {view.status === 'WAITING_SUPPLEMENT' && <p role="status">{waiting.length
+        ? 'Còn ' + waiting.length + ' thiết bị chưa giữ được. Kho sẽ ưu tiên cấp theo thời điểm xác nhận.'
+        : 'Đã giữ đủ thiết bị bổ sung hoặc chuyến sau chỉ cần hoàn tất kiểm tra.'}</p>}
+      {view.canReview && view.status === 'WAITING_SUPPLEMENT' && trip.returnedAt && !waiting.length &&
+        <details><summary>Lập lịch chuyến lắp đặt bổ sung</summary>
+          <JobAssignmentForm key={view.revision} job={{ ...job, revision: view.revision }} requiresAcceptance vietnamese supplement
+            requestedInstallationAt={latest?.proposedReturnVisitAt} onSaved={() => { query.reload(); onChanged() }} />
+        </details>}
+    </SectionCard>
+
+    <SectionCard title="Báo cáo theo chuyến">
+      {view.reports.length ? <DataTable vietnamese rows={view.reports} columns={[
+        { key: 'revision', header: 'Phiên bản' },
+        { key: 'tripId', header: 'Chuyến', render: id => view.trips.find(item => item.id === id)?.number },
+        { key: 'complete', header: 'Kết quả', render: complete => complete ? 'Hoàn thành' : 'Chưa hoàn thành' },
+        { key: 'createdAt', header: 'Thời điểm gửi', render: time },
+        { key: 'status', header: 'Trạng thái', render: (status, row) => <>{reportStatus[status]}{row.reviewNote && <p>{row.reviewNote}</p>}</> },
+        { key: 'details', header: 'Thao tác', render: (_, row) =>
+          view.canReview ? <Link className={button} to={'/app/installation-reports/' + job.id + '/' + row.id}>Xem báo cáo</Link>
+            : <button className={button} type="button" onClick={() => setReportId(row.id)}>Xem báo cáo</button> },
+      ]} /> : <p>Chưa có báo cáo đã gửi.</p>}
+    </SectionCard>
+
+    {reportId != null && !dialog && <ManagementDialog title="Báo cáo lắp đặt" onClose={() => setReportId(null)} closeLabel="Đóng">
+      <ApiState vietnamese {...report} />
+      {report.data && <FieldReportContent data={report.data} serverTime={view.serverTime} />}
+    </ManagementDialog>}
+
+    {dialog?.type === 'boundary' && <ManagementDialog title="Thiết lập ranh giới thực tế" closeLabel="Đóng"
+      onClose={() => setDialog(null)} closeDisabled={pending}>
+      <InstallationBoundaryEditor workspace={boundaryWorkspace} {...{ view, pending, error }} onSave={geometry => change('/reports/draft', {
+        complete: false, ...view.draft, geometry,
+      }, 'PUT')} />
+    </ManagementDialog>}
+    {dialog?.type === 'verification' && <ManagementDialog title="Xác minh thông tin khảo sát" closeLabel="Đóng"
+      onClose={() => setDialog(null)} closeDisabled={pending}>
+      <VerificationEditor {...dialog.data} {...{ pending, error }} save={result => change('/reports/draft', {
+        complete: false, ...view.draft, verification: [result],
+      }, 'PUT')} />
+    </ManagementDialog>}
+    {dialog && !['boundary', 'verification'].includes(dialog.type) && <FieldDialog key={dialog.type + ':' + (dialog.data?.serialId ?? '')} {...{ dialog, view, pending, error, change }}
+      close={() => setDialog(null)} />}
+  </>
+}
+
+export function FieldReportContent({ data, serverTime }) {
+  return <>
+    <p>{data.report.complete ? 'Lắp đặt hoàn thành' : 'Lắp đặt chưa hoàn thành'} · {reportStatus[data.report.status]}</p>
+    <p>{data.report.notes}</p>
+    {data.report.reason && <p>Nguyên nhân: {data.report.reason}</p>}
+    {data.report.reviewNote && <p>Ghi chú xử lý: {data.report.reviewNote}</p>}
+    {data.report.proposedReturnVisitAt && <p>Lịch quay lại dự kiến {time(data.report.proposedReturnVisitAt)}</p>}
+    <TripProgress trip={data.trip} serverTime={serverTime} archived />
+    {data.surveyGeometry && <InstallationBoundarySummary survey={data.surveyGeometry} geometry={data.actualGeometry} devices={data.devices} />}
+    {data.verification && <><h3>Xác minh thông tin khảo sát</h3><VerificationTable verification={data.verification} /></>}
+    <DeviceGroups {...data} />
+    <h3>Dự phòng chưa sử dụng khi lập báo cáo</h3>
+    <SpareSummary devices={data.devices} />
+    <FaultList faults={data.faults} />
+    <h3>Ảnh đến trang trại</h3><EvidenceImages vietnamese images={data.arrivalImages} />
+    <h3>Ảnh lắp đặt</h3><EvidenceImages vietnamese images={data.images} />
+  </>
+}
+
+function useServerTime(serverTime, active) {
+  const [now, setNow] = useState(() => Date.parse(serverTime))
+  useEffect(() => {
+    const origin = performance.now()
+    const server = Date.parse(serverTime)
+    const update = () => setNow(server + (active ? performance.now() - origin : 0))
+    update()
+    if (!active) return undefined
+    const timer = window.setInterval(update, 1000)
+    window.addEventListener('focus', update)
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', update)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [serverTime, active])
+  return now
+}
+
+function TripProgress({ trip, serverTime, archived = false }) {
+  const plan = trip.plan
+  const now = useServerTime(serverTime, !archived && !trip.returnedAt)
+  const appointment = Date.parse(plan.appointmentAt)
+  const countdown = appointmentCountdown(appointment, now)
+  const tone = departureTone(appointment, now, plan.outboundSeconds, trip.departedAt ? 'TRAVELING' : 'WAITING_DEPARTURE')
+  const routeKey = JSON.stringify([plan.outboundGeometry, plan.returnGeometry])
+  const routes = useMemo(() => JSON.parse(routeKey), [routeKey])
+  const timing = [
+    ['Di chuyển chiều đi', trip.departedAt, trip.arrivedAt],
+    ['Lắp đặt', trip.installationStartedAt, trip.installationCompletedAt],
+    ['Quay về', trip.returnStartedAt, trip.returnedAt],
+  ]
+  return <div className="site-work-progress">
+    <h3>Chuyến {trip.number} · Lịch hẹn {time(plan.appointmentAt)}</h3>
+    {!archived && !trip.arrivedAt && <p role="status" className={tone === 'normal' ? undefined : 'site-work-progress__warning' + (tone === 'late' ? ' is-late' : '')}>
+      {countdown.state === 'overdue' ? 'Quá giờ hẹn ' : tone === 'warning' ? 'Đến thời điểm cần xuất phát · Còn ' : 'Đến lịch hẹn '}
+      {countdown.text}
+    </p>}
+    {!archived && trip.departedAt && !trip.returnedAt && now > Date.parse(plan.expectedReturnAt) &&
+      <p role="status" className="site-work-progress__warning is-late">Đã quá thời gian về trụ sở dự kiến.</p>}
+    <details><summary>Kế hoạch và tuyến đường</summary>
+      <InstallationTripTimes trip={plan} />
+      <p>Lắp đặt dự kiến {plan.installationMinutes} phút · Chiều đi {routeDistance(plan.outboundMeters)} · Chiều về {routeDistance(plan.returnMeters)}</p>
+      {routes.map((geometry, i) => geometry?.length >= 2 && <details key={i}><summary>{i === 0 ? 'Tuyến đi' : 'Tuyến về'}</summary>
+        <TripRoute geometry={geometry} meters={i === 0 ? plan.outboundMeters : plan.returnMeters}
+          seconds={i === 0 ? plan.outboundSeconds : plan.returnSeconds} />
+      </details>)}
+      {!routes.some(geometry => geometry?.length >= 2) && <p>Kế hoạch đã lưu chưa có hình học tuyến đường.</p>}
+    </details>
+    {timing.filter(([, start]) => start).map(([label, start, end]) =>
+      <p key={label}><strong>{label}</strong> · {time(start)}{end && ' → ' + time(end)} · {actualDuration(Date.parse(start), end ? Date.parse(end) : now)}</p>)}
+    {trip.arrivedAt && <p>{arrivalTiming(Date.parse(trip.arrivedAt), appointment)}</p>}
+    {trip.returnedAt && <p>{arrivalTiming(Date.parse(trip.returnedAt), Date.parse(plan.expectedReturnAt)).replace(/^Đến/, 'Về trụ sở')}</p>}
+  </div>
+}
+
+function TripRoute({ geometry, meters, seconds }) {
+  const start = geometry[0]
+  const end = geometry.at(-1)
+  return <SiteVisitRouteMap readOnly origin={{ latitude: start[1], longitude: start[0] }}
+    destination={{ latitude: end[1], longitude: end[0] }} route={{ systemRoute: { geometry, distanceMeters: meters, durationSeconds: seconds } }} />
+}
+
+function DeviceGroups({ zones, requirements, devices, farmBoundary, onSetup, onFault, remoteSetupSerialIds, requiresActualBoundary,
+  surveyGeometry, selectedZone, canConfigureFarm }) {
+  const groups = selectedZone ? zones.filter(zone => String(zone.id) === selectedZone) : [
+    ...(requirements.some(line => line.equipmentScope === 'FARM')
+      ? [{ id: null, name: 'Thiết bị dùng chung cấp Farm', boundary: farmBoundary }] : []), ...zones,
+  ]
+  return groups.map(zone => {
+    const isFarm = zone.id == null
+    const lines = requirements.filter(line => line.zoneId === zone.id)
+    const rows = devices.filter(device => device.lineId != null && device.zoneId === zone.id)
+    const expected = lines.reduce((total, line) => total + line.quantity, 0)
+    const confirmed = rows.filter(row => row.positionConfirmed).length
+    const passed = rows.filter(row => row.passed).length
+    return <SectionCard key={zone.id ?? 'farm'} title={zone.name}>
+      <p>Đã xác nhận {confirmed}/{expected}{!isFarm && ' · Đã kiểm tra đạt ' + passed + '/' + expected}</p>
+      <ul>{lines.map(line => <li key={line.lineId}>{line.quantity} × {line.name} · {line.sku}</li>)}</ul>
+      {!zone.boundary && <p role="status">{isFarm ? 'Xác nhận ranh giới thực tế của Farm trước khi đặt vị trí UAV.'
+        : requiresActualBoundary ? 'Cần lưu và xác nhận ranh giới thực tế của Zone.' : 'Chưa có ranh giới Zone.'}</p>}
+      <DataTable vietnamese rows={rows.map(row => ({ ...row, id: row.serialId }))} columns={[
+        { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Serial' },
+        { key: 'positionConfirmed', header: 'Xác nhận', render: (value, row) => <>
+          <StatusBadge status={value ? 'APPROVED' : 'PENDING'} label={positionStatus(row)} />
+          {zone.boundary && hasPosition(row) && !isPointInsidePolygon(row, zone.boundary) && <p>Vị trí nằm ngoài ranh giới thực tế</p>}
+          {!isFarm && row.hardwareCode && <p>{row.passed ? 'Đã kiểm tra đạt' : 'Chờ dữ liệu hoặc chưa kiểm tra đạt'}</p>}
+        </> },
+        { key: 'details', header: 'Chi tiết', render: (_, row) => <details><summary>Xem vị trí và dữ liệu</summary>
+          {row.hardwareCode && <p>Mã IoT {row.hardwareCode}</p>}
+          {hasPosition(row) && <SensorLocationMap vietnamese disabled latitude={row.latitude} longitude={row.longitude}
+            zone={isFarm ? undefined : zone} farm={{ boundary: farmBoundary }} />}
+          <PlacementDetails device={row} points={surveyGeometry?.proposedDevicePoints ?? []} />
+          {row.readings.map(reading => <p key={reading.channelCode}>{reading.name} · {reading.channelCode} · {reading.value ?? 'Chờ dữ liệu'}
+            {reading.value != null && ' ' + (reading.unit ?? '') + ' · ' + time(reading.measuredAt)}</p>)}
+          {row.notes && <p>{row.notes}</p>}
+        </details> },
+        ...(onSetup && (!isFarm || canConfigureFarm) ? [{ key: 'actions', header: 'Thao tác', render: (_, row) => <div className="app-ui-actions">
+          {(onFault || remoteSetupSerialIds?.includes(row.serialId)) &&
+            <button className={button} type="button" disabled={!zone.boundary && row.deploymentRole !== 'UAV_GATEWAY'}
+              onClick={() => onSetup(row)}>{row.positionConfirmed ? 'Cập nhật xác nhận' : 'Xác nhận lắp đặt'}</button>}
+          {onFault && <button className={button} type="button" onClick={() => onFault(row)}>Báo lỗi</button>}
+        </div> }] : []),
+      ]} />
+    </SectionCard>
+  })
+}
+
+function PlacementDetails({ device, points }) {
+  const planned = points.find(point => point.proposalLineId === device.lineId && point.key === device.proposedPointKey)
+  const landing = planned?.uavLandingPointKey && points.find(point => point.key === planned.uavLandingPointKey && hasPosition(point))
+  const coordinates = point => point.latitude.toFixed(7) + ', ' + point.longitude.toFixed(7)
+  return <>
+    {hasPosition(planned) && <p>Điểm AE {coordinates(planned)}</p>}
+    {landing && <p>Gắn trên UAV tại điểm AE {coordinates(landing)}. Gateway không có tọa độ riêng.</p>}
+    {device.rawGpsLatitude != null && <p>GPS gốc {coordinates({ latitude: device.rawGpsLatitude, longitude: device.rawGpsLongitude })}</p>}
+    {device.positionAdjustmentReason && <p>Lý do điều chỉnh {device.positionAdjustmentReason}</p>}
+    {device.confirmedAt && <p>Xác nhận {time(device.confirmedAt)}{device.confirmedByUserId != null && ' · KTV #' + device.confirmedByUserId}</p>}
+  </>
+}
+
+function FaultList({ faults, onReceive }) {
+  if (!faults.length) return <p>Chưa có thiết bị báo lỗi.</p>
+  return <ul>{faults.map(fault => <li key={fault.serialId}>
+    <strong>{fault.serial} · {fault.sku}</strong> · {fault.reason} · {time(fault.createdAt)}
+    {fault.replacementSerial ? <p>Serial thay thế {fault.replacementSerial}</p>
+      : <p>{fault.reserved ? 'Đã giữ một thiết bị bổ sung' : fault.requested ? 'Đang chờ giữ thiết bị bổ sung' : 'Cần cấp bổ sung'}</p>}
+    {!!fault.images?.length && <EvidenceImages vietnamese images={fault.images} />}
+    {onReceive && fault.needsReceipt && <button className={button} type="button" onClick={() => onReceive(fault)}>Xác nhận đã nhận thiết bị lỗi</button>}
+  </li>)}</ul>
+}
+
+function SpareSummary({ devices }) {
+  const spares = devices.filter(device => device.lineId == null)
+  return spares.length ? <ul>{spares.map(device => <li key={device.serialId}>
+    {device.name} · {device.sku} · {device.serial}
+  </li>)}</ul> : <p>Không có thiết bị dự phòng còn dư.</p>
+}
+
+function FieldDialog({ dialog, view, change, close, pending, error }) {
+  const { type, data } = dialog
+  const draft = type === 'report' ? view.draft : null
+  const [images, setImages] = useState(draft?.images ?? [])
+  const [readingImages, setReadingImages] = useState(false)
+  const [reason, setReason] = useState(draft?.reason ?? '')
+  const [notes, setNotes] = useState(draft?.notes ?? data?.notes ?? '')
+  const [date, setDate] = useState(vietnamDateTimeInput(draft?.proposedReturnVisitAt))
+  const [preview, setPreview] = useState(false)
+  const [replacement, setReplacement] = useState('')
+  const [point, setPoint] = useState({ latitude: data?.latitude ?? '', longitude: data?.longitude ?? '' })
+  const [proposedPointKey, setProposedPointKey] = useState(data?.proposedPointKey ?? '')
+  const isFarm = data?.equipmentScope === 'FARM'
+  const mountedGateway = isFarm && data?.deploymentRole === 'UAV_GATEWAY'
+  const allPoints = view.surveyGeometry?.proposedDevicePoints ?? []
+  const linePoints = allPoints.filter(item => item.proposalLineId === data?.lineId && item.zoneId === data?.zoneId)
+  const plannedPoints = linePoints.filter(item => !view.devices.some(device => device.serialId !== data?.serialId &&
+    device.lineId === item.proposalLineId && device.proposedPointKey === item.key))
+  const planned = plannedPoints.find(item => item.key === proposedPointKey)
+  const [rawGps, setRawGps] = useState(data?.rawGpsLatitude == null ? null :
+    { latitude: data.rawGpsLatitude, longitude: data.rawGpsLongitude })
+  const [positionReason, setPositionReason] = useState(data?.positionAdjustmentReason ?? '')
+  const [hardware, setHardware] = useState(data?.hardwareCode ?? '')
+  const [functional, setFunctional] = useState(false)
+  const declaredKind = data?.measurements?.length ? 'sensor' : data?.deploymentRole === 'UAV' ? 'uav'
+    : ['UAV_GATEWAY', 'SENSOR_GATEWAY'].includes(data?.deploymentRole) ? 'gateway' : ''
+  const [kind, setKind] = useState(declaredKind || (data?.gatewayType ? 'gateway' : ''))
+  const [channels, setChannels] = useState(() => Object.fromEntries((data?.readings ?? []).map(x => [x.measurementCode, x.channelCode])))
+  const zone = view.zones.find(item => item.id === data?.zoneId)
+  const boundary = isFarm ? view.farmBoundary : zone?.boundary
+  const hasPoint = point.latitude !== '' && point.longitude !== '' && Number.isFinite(Number(point.latitude)) && Number.isFinite(Number(point.longitude))
+  const outside = hasPoint && boundary && !isPointInsidePolygon({ latitude: Number(point.latitude), longitude: Number(point.longitude) }, boundary)
+  const rawOutside = rawGps && boundary && !isPointInsidePolygon(rawGps, boundary)
+  const differs = reference => hasPosition(reference) && (
+    Number(reference.latitude).toFixed(7) !== Number(point.latitude).toFixed(7) ||
+    Number(reference.longitude).toFixed(7) !== Number(point.longitude).toFixed(7))
+  const positionAdjusted = hasPoint && (differs(rawGps) || differs(planned))
+  function captureGps({ latitude, longitude }) {
+    const raw = { latitude, longitude }
+    setRawGps(raw)
+    if (boundary && isPointInsidePolygon(raw, boundary)) setPoint(raw)
+  }
+  const readySetup = kind && hardware.trim() && (mountedGateway || hasPoint && boundary && !outside && (!positionAdjusted || positionReason.trim())) &&
+    (!linePoints.length || proposedPointKey) && (data?.measurements ?? []).every(code => channels[code]?.trim())
+  const title = actions[type] ?? ({
+    setup: 'Xác nhận thiết bị lắp đặt', report: 'Báo cáo lắp đặt', fault: 'Báo lỗi và thay thế thiết bị',
+    receive: 'Xác nhận nhận lại thiết bị',
+  })[type]
+  const reportBody = () => ({ complete: view.canComplete, notes, reason, images,
+    proposedReturnVisitAt: date && Number.isFinite(+parseVietnamDateTime(date)) ? parseVietnamDateTime(date).toISOString() : null })
+  const submit = event => {
+    event.preventDefault()
+    if (type === 'setup') return change('/devices/' + data.serialId, {
+      kind, hardwareCode: hardware, latitude: mountedGateway ? null : Number(point.latitude),
+      longitude: mountedGateway ? null : Number(point.longitude), notes, functionalCheck: functional,
+      channels: data.measurements.map(code => ({ measurementCode: code, channelCode: channels[code] })),
+      rawGpsLatitude: rawGps?.latitude, rawGpsLongitude: rawGps?.longitude, positionAdjustmentReason: positionReason, proposedPointKey: proposedPointKey || undefined,
+    }, 'PUT')
+    if (type === 'fault') return change('/devices/' + data.serialId + '/faults', { reason, images, replacementSerialId: replacement ? Number(replacement) : null })
+    if (type === 'receive') return change('/devices/' + data.serialId + '/receive')
+    if (type === 'report') return change('/reports', reportBody())
+    return change('/trip/' + type, { images: type === 'arrive' ? images : undefined })
+  }
+  return <ManagementDialog title={title} onClose={close} closeLabel="Đóng" closeDisabled={pending}>
+    <form className="management-form" onSubmit={submit}>
+      {data?.serial && <p>{data.name} · {data.sku} · Serial {data.serial}{isFarm ? ' · Dùng chung cấp Farm' : zone && ' · ' + zone.name}</p>}
+      {type === 'setup' && <>
+        {!declaredKind && <label>Loại phần cứng<select required value={kind} onChange={e => setKind(e.target.value)}>
+          <option value="">Chọn loại phần cứng đã đăng ký</option><option value="gateway">Gateway</option><option value="uav">UAV</option>
+        </select></label>}
+        <label>Mã nhận diện IoT<input required maxLength={100} value={hardware} onChange={e => setHardware(e.target.value)} /></label>
+        {data.measurements.map(code => <label key={code}>Mã kênh · {code}<input required maxLength={100} value={channels[code] ?? ''}
+          onChange={e => setChannels(old => ({ ...old, [code]: e.target.value }))} /></label>)}
+        {linePoints.length > 0 && <label>Điểm AE đề xuất<select value={proposedPointKey} required
+          onChange={event => setProposedPointKey(event.target.value)} disabled={Boolean(data?.proposedPointKey)}>
+          <option value="">Chọn điểm đối chiếu</option>
+          {plannedPoints.map(item => {
+            const location = mountedGateway ? allPoints.find(point => point.key === item.uavLandingPointKey && hasPosition(point)) : item
+            return <option key={item.key} value={item.key}>
+              {item.sku} · {mountedGateway ? 'Gắn trên UAV tại điểm ' : 'Điểm '}{linePoints.indexOf(item) + 1}
+              {hasPosition(location) && ' · ' + location.latitude.toFixed(6) + ', ' + location.longitude.toFixed(6)}
+            </option>
+          })}
+        </select></label>}
+        {linePoints.length > 0 && plannedPoints.length === 0 && <p role="alert">Các điểm của dòng thiết bị này đã được đối chiếu.</p>}
+        {mountedGateway && <p>UAV Gateway gắn trên UAV và dùng điểm cất/hạ cánh của UAV.</p>}
+        {!mountedGateway && <>{hasPosition(planned) && <button type="button" className={button} onClick={() =>
+          setPoint({ latitude: planned.latitude, longitude: planned.longitude })}>Dùng tọa độ đề xuất</button>}
+        <div className="app-ui-grid">
+          <label>Vĩ độ<input required type="number" step="any" min="-90" max="90" value={point.latitude}
+            onChange={e => setPoint(old => ({ ...old, latitude: e.target.value }))} /></label>
+          <label>Kinh độ<input required type="number" step="any" min="-180" max="180" value={point.longitude}
+            onChange={e => setPoint(old => ({ ...old, longitude: e.target.value }))} /></label>
+        </div>
+        <SensorLocationMap vietnamese {...point} zone={zone} farm={{ boundary: view.farmBoundary }}
+          onChange={setPoint} onLocation={captureGps} disabled={pending} />
+        {rawGps && <p>GPS gốc: {rawGps.latitude.toFixed(6)}, {rawGps.longitude.toFixed(6)}</p>}
+        {rawOutside && <p role="status">GPS gốc nằm ngoài ranh giới. Chọn vị trí xác nhận trong {isFarm ? 'Farm' : 'Zone'} và ghi lý do.</p>}
+        {positionAdjusted && <label>Lý do điều chỉnh vị trí<textarea required maxLength={1000} value={positionReason}
+          onChange={event => setPositionReason(event.target.value)} /></label>}
+        {outside && <p role="alert">Vị trí xác nhận nằm ngoài {isFarm ? 'Farm' : 'Zone'}.</p>}</>}
+        {!isFarm && <label><input type="checkbox" checked={functional} onChange={e => setFunctional(e.target.checked)} /> Đã kiểm tra hoạt động tại chỗ</label>}
+      </>}
+      {type === 'fault' && <label>Dự phòng cùng SKU<select value={replacement} onChange={e => setReplacement(e.target.value)}>
+        <option value="">Cần cấp bổ sung</option>
+        {view.devices.filter(row => row.lineId == null && row.typeId === data.typeId).map(row =>
+          <option key={row.serialId} value={row.serialId}>{row.serial}</option>)}
+      </select></label>}
+      {type === 'report' && <>
+        <p>{view.canComplete ? 'Kết quả: Lắp đặt hoàn thành' : 'Kết quả: Lắp đặt chưa hoàn thành'}</p>
+        {!view.canComplete && <label>Lịch quay lại dự kiến<input type="datetime-local" required value={date} onChange={e => setDate(e.target.value)} /></label>}
+        <button className={button} type="button" onClick={() => setPreview(value => !value)}>{preview ? 'Ẩn bản xem trước' : 'Xem trước báo cáo'}</button>
+        {preview && <>{view.surveyGeometry && <InstallationBoundarySummary survey={view.surveyGeometry}
+          geometry={view.actualGeometry} devices={view.devices} />}<DeviceGroups {...view} /><FaultList faults={view.faults} /><SpareSummary devices={view.devices} /></>}
+      </>}
+      {(type === 'setup' || type === 'report') && <label>Ghi chú<textarea maxLength={type === 'setup' ? 2000 : 4000} value={notes} onChange={e => setNotes(e.target.value)} /></label>}
+      {(type === 'fault' || type === 'report' && !view.canComplete) && <label>
+        {type === 'fault' ? 'Mô tả lỗi và kết quả kiểm tra' : 'Lý do'}
+        <textarea maxLength={type === 'report' ? 4000 : 2000} required
+          value={reason} onChange={e => setReason(e.target.value)} />
+      </label>}
+      {['arrive', 'fault', 'report'].includes(type) && <EvidenceImages vietnamese images={images} onChange={setImages} onBusyChange={setReadingImages} />}
+      {error && <p role="alert">{error}</p>}
+      <div className="app-ui-actions">
+        {type === 'report' && <button className={button} type="button" disabled={pending || readingImages}
+          onClick={() => change('/reports/draft', reportBody(), 'PUT')}>Lưu nháp</button>}
+        <button className={primary} disabled={pending || readingImages || type === 'setup' && !readySetup ||
+          ['arrive', 'report'].includes(type) && !images.length}>{type === 'report' ? 'Gửi báo cáo' : 'Xác nhận'}</button>
+      </div>
+    </form>
+  </ManagementDialog>
+}

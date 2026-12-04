@@ -9,7 +9,7 @@ import { displayVietnameseTime as displayTime } from '../../utils/display'
 const emptyZone = () => ({ name: '', crop: '', cropAgeDays: '', symptoms: '', installationLocation: '' })
 const emptySurvey = () => ({ expectedRevision: 0, farmName: '', farmLocation: '', farmArea: '', monitoringNeeds: '', notes: '', zones: [emptyZone()], images: [] })
 
-export default function SurveyPanel({ consultationId, editable }) {
+export default function SurveyPanel({ consultationId, editable, onSaved }) {
   const [page, setPage] = useState(1)
   const [draft, setDraft] = useState(null)
   const [selected, setSelected] = useState(null)
@@ -42,12 +42,13 @@ export default function SurveyPanel({ consultationId, editable }) {
           symptoms: zone.symptoms || null, installationLocation: zone.installationLocation })),
       } })
       setSelected(saved); setDraft(null); setPage(1); query.reload(); setNotice(`Đã lưu bản khảo sát số ${saved.revision}.`)
+      onSaved?.()
     } catch (err) { setError(err.message) } finally { setPending(false) }
   }
   const field = name => ({ value: draft[name], onChange: event => setDraft({ ...draft, [name]: event.target.value }) })
   const zoneField = (index, name) => ({ value: draft.zones[index][name], onChange: event => setDraft({ ...draft,
     zones: draft.zones.map((zone, i) => i === index ? { ...zone, [name]: event.target.value } : zone) }) })
-  return <SectionCard title="Khảo sát nông trại" description="Các phiên bản khảo sát lưu lại những quan sát trước đó và vị trí lắp đặt đề xuất.">
+  return <SectionCard className="consultation-survey" title="Khảo sát nông trại" description="Các phiên bản khảo sát lưu lại những quan sát trước đó và vị trí lắp đặt đề xuất.">
     <ApiState vietnamese {...query} />
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {editable && !draft && !query.loading && !query.error && page === 1 && <button className="app-ui-button" disabled={pending} onClick={() => {
@@ -57,27 +58,35 @@ export default function SurveyPanel({ consultationId, editable }) {
     }}>{query.data?.items.length ? 'Chỉnh sửa bản khảo sát mới nhất' : 'Ghi nhận khảo sát'}</button>}
     {draft && <form aria-label="Phiên bản khảo sát" className="management-form" onSubmit={save}>
       <fieldset disabled={pending || readingImages} className="management-form"><legend>Phiên bản {draft.expectedRevision + 1}</legend>
+        <section className="consultation-survey__group"><h3>Thông tin nông trại</h3>
+        <div className="consultation-form-grid">
         <label>Tên nông trại<input required maxLength={150} {...field('farmName')} /></label>
         <label>Địa điểm nông trại<input required maxLength={500} {...field('farmLocation')} /></label>
         <label>Diện tích nông trại (ha, không bắt buộc)<input type="number" min="0.0001" max="100000000" step="0.0001" {...field('farmArea')} /></label>
+        </div></section>
+        <section className="consultation-survey__group"><h3>Nhu cầu và minh chứng</h3>
+        <div className="consultation-form-grid">
         <label>Nhu cầu giám sát<textarea required maxLength={4000} {...field('monitoringNeeds')} /></label>
         <label>Ghi chú khảo sát (không bắt buộc)<textarea maxLength={4000} {...field('notes')} /></label>
-        <EvidenceImages vietnamese images={draft.images} onChange={images => setDraft(value => ({ ...value, images }))} onBusyChange={setReadingImages} />
-        {draft.zones.map((zone, index) => <fieldset key={index} className="management-form"><legend>Khu vực {index + 1}</legend>
+        </div>
+        <EvidenceImages vietnamese images={draft.images} onChange={images => setDraft(value => ({ ...value, images }))} onBusyChange={setReadingImages} /></section>
+        <section className="consultation-survey__group"><h3>Khu vực khảo sát</h3>
+        <div className="consultation-survey__zones">
+        {draft.zones.map((zone, index) => <fieldset key={index} className="management-form"><legend>Khu vực {index + 1}</legend><div className="consultation-form-grid">
           <label>Tên khu vực<input required maxLength={150} {...zoneField(index, 'name')} /></label>
           <label>Cây trồng<input maxLength={150} {...zoneField(index, 'crop')} /></label>
           <label>Tuổi cây (ngày, không bắt buộc)<input type="number" min="0" max="36500" step="1" {...zoneField(index, 'cropAgeDays')} /></label>
           <label>Triệu chứng của cây (không bắt buộc)<textarea maxLength={2000} {...zoneField(index, 'symptoms')} /></label>
           <label>Vị trí lắp đặt đề xuất<textarea required maxLength={1000} {...zoneField(index, 'installationLocation')} /></label>
-          {draft.zones.length > 1 && <button type="button" onClick={() => setDraft({ ...draft, zones: draft.zones.filter((_, i) => i !== index) })}>Xóa khu vực {index + 1}</button>}
+          </div>{draft.zones.length > 1 && <button type="button" onClick={() => setDraft({ ...draft, zones: draft.zones.filter((_, i) => i !== index) })}>Xóa khu vực {index + 1}</button>}
         </fieldset>)}
-        <button type="button" disabled={draft.zones.length >= 100} onClick={() => setDraft({ ...draft, zones: [...draft.zones, emptyZone()] })}>Thêm khu vực</button>
+        </div><button type="button" className="app-ui-button" disabled={draft.zones.length >= 100} onClick={() => setDraft({ ...draft, zones: [...draft.zones, emptyZone()] })}>Thêm khu vực</button></section>
         <div className="management-row-actions"><button type="submit" className="app-ui-button app-ui-button--primary">Lưu phiên bản khảo sát</button>
           <button type="button" onClick={() => { setDraft(null); setError('') }}>Hủy bản nháp</button></div>
       </fieldset>
     </form>}
     {selected && <section aria-label="Chi tiết khảo sát"><h3>Phiên bản {selected.revision}: {selected.farmName}</h3><p>{selected.farmLocation} · {selected.farmArea ?? 'Chưa rõ'} ha</p>
-      <p>{selected.monitoringNeeds}</p><p>{selected.notes}</p><ul>{selected.zones.map((zone, index) => <li key={zone.id ?? index}>
+      <p>{selected.monitoringNeeds}</p><p>{selected.notes}</p><ul className="consultation-survey__zone-list">{selected.zones.map((zone, index) => <li key={zone.id ?? index}>
         <strong>{zone.name}</strong> · {zone.crop || 'Chưa ghi nhận cây trồng'} · Tuổi cây: {zone.cropAgeDays ?? 'Chưa rõ'} ngày
         <p>{zone.symptoms}</p><p>Vị trí lắp đặt: {zone.installationLocation}</p></li>)}</ul><EvidenceImages vietnamese images={selected.images} /></section>}
     <DataTable vietnamese caption="Các phiên bản khảo sát" loading={query.loading} rows={query.data?.items ?? []} columns={[

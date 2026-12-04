@@ -1,4 +1,14 @@
 .boundary-map { height: 420px; width: 100%; min-width: 0; isolation: isolate; border-radius: 8px; }
+.installation-map-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; list-style: none; padding: 0; margin-block: .75rem; }
+.installation-map-legend li { display: inline-flex; align-items: center; gap: .4rem; }
+.installation-map-swatch { display: inline-block; width: 1rem; }
+.installation-map-swatch--survey { border-top: 2px dashed #616e78; }
+.installation-map-swatch--boundary { border-top: 2px solid #50645c; }
+.installation-map-swatch--planned { width: .8rem; height: .8rem; border-radius: 50%; border: 2px dashed #245b91; }
+.installation-map-swatch--actual { width: .65rem; height: .65rem; border-radius: 50%; background: #176346; }
+.installation-placement-map .map-tile-notice { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .5rem; padding: .35rem .5rem; }
+.installation-placement-map .map-tile-notice p { margin: 0; }
+.installation-placement-map .map-tile-notice button { min-height: 32px; padding: .25rem .5rem; white-space: nowrap; }
 .boundary-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .boundary-editor { min-width: 0; }
 .sensor-location-picker { grid-column: 1 / -1; min-width: 0; }

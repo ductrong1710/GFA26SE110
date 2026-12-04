@@ -1,6 +1,6 @@
 import '../../../styles/app-ui.css'
 
-export default function TablePagination({ page, totalPages = 1, totalItems, pageSize, onPageChange, disabled = false, label = 'Phân trang bảng' }) {
+export default function TablePagination({ page, totalPages = 1, totalItems, pageSize, onPageChange, disabled = false, label = 'Phân trang bảng', itemLabel }) {
   const pages = Math.max(1, totalPages)
   const current = Math.min(Math.max(1, page), pages)
   const firstVisible = Math.max(1, Math.min(current - 1, pages - 2))
@@ -11,7 +11,7 @@ export default function TablePagination({ page, totalPages = 1, totalItems, page
     : `Trang ${current} / ${pages}`
 
   return <nav className="app-ui-pagination" aria-label={label}>
-    <span className="app-ui-pagination-count">{range}</span>
+    <span className="app-ui-pagination-count">{itemLabel && totalItems === 0 ? `0 ${itemLabel}` : range}{itemLabel && totalItems > 0 && ` ${itemLabel}`}</span>
     <div className="app-ui-pagination-buttons">
       <button type="button" aria-label="Trang đầu tiên" title="Trang đầu tiên" disabled={disabled || current === 1} onClick={() => onPageChange(1)}>|«</button>
       <button type="button" aria-label="Trang trước" title="Trang trước" disabled={disabled || current === 1} onClick={() => onPageChange(current - 1)}>‹</button>

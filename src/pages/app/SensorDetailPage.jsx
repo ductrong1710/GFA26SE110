@@ -6,7 +6,8 @@ import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { READING_REFRESH_MS } from '../../services/api/useReadingQuery'
 import { useState } from 'react'
-import { Link, useParams, useOutletContext } from 'react-router-dom'
+import { useParams, useOutletContext } from 'react-router-dom'
+import Breadcrumb from '../../components/Breadcrumb'
 import { useAuth } from '../../context/AuthContext'
 import { useOperations } from '../../context/OperationsContext'
 import { getOperationalSensorDetails } from '../../services/api/selectors'
@@ -27,11 +28,14 @@ export default function SensorDetailPage() {
   const latest = useApiQuery(`latest:${user?.id}:${activeRole}:${id}`, signal => api.get(`/api/sensor-nodes/${id}/latest`, {}, signal), validId && Boolean(user), READING_REFRESH_MS)
   const node = validId ? getOperationalSensorDetails(Number(id), { ...operations, latestReadings: latest.data ?? [] }, farmWorkspace) : null
   const manage = can(PERMISSIONS.SENSORS_MANAGE)
-  if (loading || error) return <ApiState loading={loading} error={error} reload={reload} />
-  if (!node) return <EmptyState title="Sensor not found" description="This sensor is not available in your account." actions={<Link className="app-ui-button" to="/app/sensors">Back to sensors</Link>} />
+  if (loading || error || !node) return <div className="app-ui operations-page">
+    <Breadcrumb parents={[{ to: '/app/sensors', label: 'Sensor Nodes' }]} current={`Chi tiết cảm biến #${id}`} />
+    {loading || error ? <ApiState loading={loading} error={error} reload={reload} /> :
+      <EmptyState title="Sensor not found" description="This sensor is not available in your account." />}
+  </div>
   return <div className="app-ui operations-page">
     <ApiState {...latest} />
-    <PageHeader eyebrow={node.deviceCode} title={node.name} description={`${node.farm?.name} · ${node.zone?.name}`} breadcrumbs={<Link to="/app/sensors">Sensor Nodes</Link>} actions={manage && <><button className="app-ui-button" onClick={() => setMode('edit')}>Edit Sensor</button><button className="app-ui-button" onClick={() => setMode('assign')}>Assign to Zone</button><button className="app-ui-button" onClick={() => setMode('toggle')}>{node.isActive ? 'Disable' : 'Enable'}</button></>} />
+    <PageHeader title={node.name} description={`${node.farm?.name} · ${node.zone?.name}`} breadcrumbs={[{ to: '/app/sensors', label: 'Sensor Nodes' }]} actions={manage && <><button className="app-ui-button" onClick={() => setMode('edit')}>Edit Sensor</button><button className="app-ui-button" onClick={() => setMode('assign')}>Assign to Zone</button><button className="app-ui-button" onClick={() => setMode('toggle')}>{node.isActive ? 'Disable' : 'Enable'}</button></>} />
     {notice && <p className="management-success" role="status">{notice}</p>}
     <SectionCard title="Sensor identity" actions={<StatusBadge status={node.displayStatus} label={!node.isActive ? 'Disabled' : undefined} />}>
       {node.displayStatus === 'OFFLINE' && <p>{node.lastSeenAt

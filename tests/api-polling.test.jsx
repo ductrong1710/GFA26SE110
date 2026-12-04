@@ -4,6 +4,22 @@ import { useApiQuery } from '../src/services/api/useApiQuery'
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
 
+test('a poll started before a mutation cannot replace the mutation response', async () => {
+  vi.useFakeTimers()
+  let resolvePoll
+  const load = vi.fn().mockResolvedValueOnce({ processingChannel: 'ONLINE' })
+    .mockImplementationOnce(() => new Promise(resolve => { resolvePoll = resolve }))
+    .mockResolvedValue({ processingChannel: 'ON_SITE' })
+  const { result } = renderHook(() => useApiQuery('site-visit', load, true, 10000))
+  await act(async () => {})
+  await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
+  act(() => result.current.replaceData({ processingChannel: 'ON_SITE' }))
+  await act(async () => { resolvePoll({ processingChannel: 'ONLINE' }) })
+  expect(result.current.data.processingChannel).toBe('ON_SITE')
+  await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
+  expect(load).toHaveBeenCalledTimes(3)
+})
+
 test('polling updates presence without blanking data and stops on unmount', async () => {
   vi.useFakeTimers()
   const load = vi.fn().mockResolvedValueOnce({ status: 'OFFLINE' }).mockResolvedValue({ status: 'ONLINE' })

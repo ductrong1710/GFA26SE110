@@ -2,6 +2,7 @@ import { useState } from 'react'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import PublicDeviceCard from '../components/PublicDeviceCard'
+import Breadcrumb from '../components/Breadcrumb'
 import { api } from '../services/api'
 import { useApiQuery } from '../services/api/useApiQuery'
 
@@ -17,6 +18,7 @@ export default function EquipmentPage() {
     <SiteHeader innerPage />
     <main>
       <section className="equipment-page-intro page-width" aria-labelledby="equipment-page-title">
+        <Breadcrumb parents={[{ to: '/', label: 'Trang chủ' }]} current="Thiết bị" />
         <span className="eyebrow">THIẾT BỊ & BẢNG GIÁ</span>
         <h1 id="equipment-page-title">Thiết bị cho nông trại.</h1>
         <p>Xem toàn bộ thiết bị đang được công khai cùng mức giá thuê tham khảo.</p>
@@ -25,7 +27,7 @@ export default function EquipmentPage() {
         {query.loading && <p role="status">Đang tải thiết bị…</p>}
         {query.error && <p role="alert">Chưa tải được thiết bị. <button onClick={query.reload}>Thử lại</button></p>}
         {!query.loading && !query.error && !devices.length && <p>Chưa có thiết bị được công khai.</p>}
-        <div className="equipment-grid">{visibleDevices.map(device => <PublicDeviceCard device={device} key={device.id} />)}</div>
+        <div className="homepage-equipment-list">{visibleDevices.map(device => <PublicDeviceCard device={device} key={device.id} />)}</div>
         {totalPages > 1 && <nav className="equipment-pagination" aria-label="Trang thiết bị">
           <button disabled={page === 1} onClick={() => setPage(current => current - 1)}>Trang trước</button>
           <span>Trang {page} / {totalPages}</span>

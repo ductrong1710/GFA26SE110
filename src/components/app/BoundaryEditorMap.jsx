@@ -11,7 +11,9 @@ import { normalizePolygonGeoJson, manualPointsToGeoJson, geoJsonToManualPoints,
 
 const blankPoints = () => Array.from({ length: 4 }, () => ({ latitude: '', longitude: '' }))
 
-export default function BoundaryEditorMap({ boundary, parentBoundary, center, onChange, onValidityChange, isZone }) {
+export default function BoundaryEditorMap({ boundary, parentBoundary, center, onChange, onValidityChange, isZone, vietnamese = false }) {
+  const label = (en, vi) => vietnamese ? vi : en
+  const containment = label('Zone boundary must be completely inside the farm boundary.', 'Ranh giới Zone phải nằm hoàn toàn trong trang trại.')
   const container = useRef(null)
   const mapRef = useRef(null)
   const layerRef = useRef(null)
@@ -24,7 +26,7 @@ export default function BoundaryEditorMap({ boundary, parentBoundary, center, on
   const validate = value => {
     const valid = normalizePolygonGeoJson(value)
     if (parentBoundary && !isPolygonInsidePolygon(valid, parentBoundary))
-      throw new Error('Zone boundary must be completely inside the farm boundary.')
+      throw new Error(containment)
     return valid
   }
   const accept = value => {
@@ -46,7 +48,7 @@ export default function BoundaryEditorMap({ boundary, parentBoundary, center, on
   useEffect(() => {
     const map = L.map(container.current).setView([10.7777, 106.8053], 16)
     mapRef.current = map
-    addMapTiles(map)
+    addMapTiles(map, { vietnamese })
     map.pm.addControls({ position: 'topleft', drawMarker: false, drawCircleMarker: false, drawPolyline: false,
       drawRectangle: false, drawCircle: false, drawText: false, cutPolygon: false, rotateMode: false })
     map.pm.setGlobalOptions({ allowSelfIntersection: false })
@@ -104,7 +106,7 @@ export default function BoundaryEditorMap({ boundary, parentBoundary, center, on
   }, [parentBoundary, center?.latitude, center?.longitude])
   let containmentError = ''
   if (boundary && parentBoundary && !isPolygonInsidePolygon(boundary, parentBoundary))
-    containmentError = 'Zone boundary must be completely inside the farm boundary.'
+    containmentError = containment
   const valid = !dirty && !error && !containmentError
   useEffect(() => { onValidityChange(valid) }, [valid, onValidityChange])
   const editRow = (index, field, value) => {
@@ -114,24 +116,26 @@ export default function BoundaryEditorMap({ boundary, parentBoundary, center, on
   const apply = () => { try { accept(manualPointsToGeoJson(rows)) } catch (err) { setError(err.message); onValidityChange(false) } }
   const area = boundary ? calculatePolygonArea(boundary) : null
   return <section className="boundary-editor" aria-label="Boundary">
-    <h3>Boundary</h3>
+    <h3>{label('Boundary', 'Ranh giới')}</h3>
     <div className="boundary-actions">
-      <button type="button" className="app-ui-button" aria-pressed={mode === 'draw'} onClick={() => { setMode('draw'); mapRef.current.pm.enableDraw('Polygon') }}>Draw on Map</button>
-      <button type="button" className="app-ui-button" aria-pressed={mode === 'manual'} onClick={() => { setMode('manual'); mapRef.current.pm.disableDraw(); rowsRef.current?.querySelector('input')?.focus() }}>Manual Coordinates</button>
+      <button type="button" className="app-ui-button" aria-pressed={mode === 'draw'} onClick={() => { setMode('draw'); mapRef.current.pm.enableDraw('Polygon') }}>{label('Draw on Map', 'Vẽ trên bản đồ')}</button>
+      <button type="button" className="app-ui-button" aria-pressed={mode === 'manual'} onClick={() => { setMode('manual'); mapRef.current.pm.disableDraw(); rowsRef.current?.querySelector('input')?.focus() }}>{label('Manual Coordinates', 'Nhập tọa độ')}</button>
     </div>
-    <CurrentLocationControl mapRef={mapRef} />
+    <CurrentLocationControl mapRef={mapRef} vietnamese={vietnamese} />
     <div className="boundary-map" ref={container} aria-label="Boundary map" />
-    <p>{area === null ? 'No boundary recorded.' : `Area: ${area.toLocaleString(undefined, { maximumFractionDigits: 2 })} m² / ${(area / 10000).toLocaleString(undefined, { maximumFractionDigits: 4 })} ha`}</p>
+    <p>{area === null ? label('No boundary recorded.', 'Chưa có ranh giới.') : `${label('Area', 'Diện tích')}: ${area.toLocaleString(undefined, { maximumFractionDigits: 2 })} m² / ${(area / 10000).toLocaleString(undefined, { maximumFractionDigits: 4 })} ha`}</p>
     {isZone && !parentBoundary && <p>Farm boundary is not recorded; geographic containment validation is unavailable.</p>}
     <div ref={rowsRef}>{rows.map((row, index) => <div className="farm-form-pair" key={index}>
-      <label>Point {index + 1} Latitude<input type="number" step="any" min="-90" max="90" value={row.latitude} onChange={e => editRow(index, 'latitude', e.target.value)} /></label>
-      <label>Point {index + 1} Longitude<input type="number" step="any" min="-180" max="180" value={row.longitude} onChange={e => editRow(index, 'longitude', e.target.value)} /></label>
+      <label>{vietnamese ? 'Điểm ' + (index + 1) + ' · Vĩ độ' : 'Point ' + (index + 1) + ' Latitude'}<input type="number" step="any" min="-90" max="90" value={row.latitude} onChange={e => editRow(index, 'latitude', e.target.value)} /></label>
+      <label>{vietnamese ? 'Điểm ' + (index + 1) + ' · Kinh độ' : 'Point ' + (index + 1) + ' Longitude'}<input type="number" step="any" min="-180" max="180" value={row.longitude} onChange={e => editRow(index, 'longitude', e.target.value)} /></label>
+      {vietnamese && <button type="button" className="app-ui-button" onClick={() => { setRows(current => current.filter((_, i) => i !== index)); setDirty(true) }}>Bỏ điểm {index + 1}</button>}
     </div>)}</div>
-    {dirty && <p>Apply coordinates before saving.</p>}
+    {vietnamese && <button type="button" className="app-ui-button" onClick={() => { setRows(current => [...current, { latitude: '', longitude: '' }]); setDirty(true) }}>Thêm điểm</button>}
+    {dirty && <p>{label('Apply coordinates before saving.', 'Áp dụng tọa độ trước khi lưu.')}</p>}
     {(error || containmentError) && <p role="alert" className="farm-form-error">{error || containmentError}</p>}
     <div className="boundary-actions">
-      <button type="button" className="app-ui-button" onClick={apply}>Apply Coordinates</button>
-      <button type="button" className="app-ui-button" onClick={() => handlers.current.clear()}>Clear Boundary</button>
+      <button type="button" className="app-ui-button" onClick={apply}>{label('Apply Coordinates', 'Áp dụng tọa độ')}</button>
+      <button type="button" className="app-ui-button" onClick={() => handlers.current.clear()}>{label('Clear Boundary', 'Xóa hình học nháp')}</button>
     </div>
   </section>
 }
