@@ -139,14 +139,11 @@ public sealed partial class InstallationFieldRepository
     public async Task<FieldConfigurationVersion> SaveClusterAsync(int jobId, int serialId, int actor, FieldClusterInput input,
         DateTimeOffset now, CancellationToken ct)
     {
-        if (input.Sensors is not { Length: <= 1000 } || input.Sensors.Any(x => x is null || x.Channels is not { Length: > 0 and <= 100 } ||
-            x.Channels.Any(channel => channel is null || channel.MeasurementCode?.Trim() is not { Length: > 0 and <= 100 } ||
-                channel.ChannelCode?.Trim() is not { Length: > 0 and <= 100 } || channel.ChannelCode.Any(char.IsControl))) ||
+        if (input.Sensors is not { Length: <= 1000 } || input.Sensors.Any(x => x is null || x.Channels is { Length: > 100 } ||
+            x.Channels?.Any(channel => channel is null || channel.MeasurementCode?.Trim() is not { Length: > 0 and <= 100 } ||
+                channel.ChannelCode?.Trim() is not { Length: > 0 and <= 100 } || channel.ChannelCode.Any(char.IsControl)) == true) ||
             input.Sensors.Select(x => x.SerialId).Distinct().Count() != input.Sensors.Length)
             throw new ValidationException("Cần serial và mã kênh hợp lệ.");
-        var channelCodes = input.Sensors.SelectMany(x => x.Channels).Select(x => x.ChannelCode.Trim()).ToArray();
-        if (channelCodes.Distinct(StringComparer.Ordinal).Count() != channelCodes.Length)
-            throw new ValidationException("Mã kênh phải riêng biệt trong cùng Sensor Gateway.");
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await FlightReservation.LockAsync(db, ct);
@@ -166,10 +163,35 @@ public sealed partial class InstallationFieldRepository
             .Select(x => x.UavId).SingleOrDefaultAsync(ct)
             ?? throw new ConflictException("Hãy xác nhận UAV Gateway đã gắn với UAV hoạt động trước.");
 
+        var history = input.Sensors.Any(x => x.Channels is null) ? await Configurations.AsNoTracking()
+            .Where(x => x.JobId == jobId && x.Registration.SensorGatewayId == sensorGatewayId)
+            .OrderByDescending(x => x.Version).Select(x => x.PayloadJson).ToArrayAsync(ct) : [];
+        var previousChannels = history.SelectMany(json => Read<FieldClusterConfiguration>(json).Sensors)
+            .SelectMany(sensor => sensor.Channels.Select(channel => (sensor.SerialId, Channel: channel)))
+            .ToLookup(x => (x.SerialId, x.Channel.MeasurementCode.ToUpperInvariant()), x => x.Channel.ChannelCode);
+        var automaticSerials = input.Sensors.Where(x => x.Channels is null).Select(x => x.SerialId).ToArray();
+        var setupIdsForChannels = assets.Where(x => automaticSerials.Contains(x.View.SerialId)).Select(x => x.Setup.Id).ToArray();
+        var existingChannels = await db.Set<InstallationChannelBinding>().AsNoTracking()
+            .Where(x => setupIdsForChannels.Contains(x.SetupId) && x.ReleasedAt == null)
+            .Join(db.SensorChannels, binding => binding.SensorChannelId, channel => channel.Id,
+                (binding, channel) => new { binding.SetupId, channel.ChannelCode, channel.SensorType.Code, channel.SensorType.Name })
+            .ToArrayAsync(ct);
         var selections = input.Sensors.OrderBy(x => x.SerialId).Select(x =>
-            (asset: ConnectionAssetFor(assets, x.SerialId, "SENSOR"), channels: x.Channels
+        {
+            var asset = ConnectionAssetFor(assets, x.SerialId, "SENSOR");
+            var channels = x.Channels ?? asset.View.Measurements.Select(measurement =>
+                new FieldClusterChannelInput(measurement, existingChannels.FirstOrDefault(channel => channel.SetupId == asset.Setup.Id &&
+                    (string.Equals(channel.Code, measurement, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(channel.Name, measurement, StringComparison.OrdinalIgnoreCase)))?.ChannelCode
+                    ?? previousChannels[(x.SerialId, measurement.ToUpperInvariant())].FirstOrDefault()
+                    ?? AutomaticChannelCode(x.SerialId, measurement))).ToArray();
+            return (asset, channels: channels
                 .Select(c => c with { MeasurementCode = c.MeasurementCode.Trim(), ChannelCode = c.ChannelCode.Trim() })
-                .OrderBy(c => c.MeasurementCode, StringComparer.Ordinal).ToArray())).ToArray();
+                .OrderBy(c => c.MeasurementCode, StringComparer.Ordinal).ToArray());
+        }).ToArray();
+        var channelCodes = selections.SelectMany(x => x.channels).Select(x => x.ChannelCode).ToArray();
+        if (channelCodes.Distinct(StringComparer.Ordinal).Count() != channelCodes.Length)
+            throw new ValidationException("Mã kênh phải riêng biệt trong cùng Sensor Gateway.");
         if (selections.Any(x => x.asset.Setup.ZoneId != zoneId || x.asset.Setup.Latitude is null || x.asset.Setup.Longitude is null ||
             x.asset.Setup.StockSerial.Report.JobId != jobId))
             throw new ConflictException("Các cảm biến phải được xác nhận trong cùng Zone với Sensor Gateway.");
@@ -305,6 +327,14 @@ public sealed partial class InstallationFieldRepository
         IReadOnlyDictionary<int, (string? DriverCode, string? SensorBoardCode)> profiles) =>
         profiles[gatewaySetupId].SensorBoardCode == configuration.SensorBoardCode &&
         configuration.Sensors.All(sensor => profiles[sensor.SetupId].DriverCode == sensor.DriverCode);
+
+    private static string AutomaticChannelCode(int serialId, string measurement)
+    {
+        var normalized = measurement.ToLowerInvariant();
+        var suffix = normalized is "air_temperature" or "air_humidity" or "soil_moisture" ? normalized :
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized))).ToLowerInvariant();
+        return FormattableString.Invariant($"mf01-{serialId}-{suffix}");
+    }
 
     public async Task<FieldConfigurationVersion[]> DeviceConfigurationsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct)
     {

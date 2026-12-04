@@ -6,7 +6,7 @@ public sealed record FieldUavAssignment(int ExpectedRevision, int UavSerialId, i
 public sealed record FieldClusterInput(int ExpectedRevision, int UavGatewaySerialId, FieldClusterSensorInput[] Sensors);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record FieldClusterSensorInput(int SerialId, FieldClusterChannelInput[] Channels, string? SignalPin = null);
+public sealed record FieldClusterSensorInput(int SerialId, FieldClusterChannelInput[]? Channels = null, string? SignalPin = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FieldClusterChannelInput(string MeasurementCode, string ChannelCode, string? Pin = null);
