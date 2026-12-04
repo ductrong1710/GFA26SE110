@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import '../../styles/boundary-map.css'
@@ -10,11 +10,14 @@ const point = (lat, lng) => lat !== '' && lat != null && lng !== '' && lng != nu
   Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180
   ? [Number(lat), Number(lng)] : null
 
-export default function SensorLocationMap({ latitude, longitude, farm, zone, onChange, disabled }) {
+export default function SensorLocationMap({ latitude, longitude, farm, zone, onChange, disabled, vietnamese = false }) {
+  const tr = (vi, en) => vietnamese ? vi : en
   const container = useRef(null)
   const mapRef = useRef(null)
   const marker = useRef(null)
   const handler = useRef(null)
+  const boundaryKey = JSON.stringify([farm?.boundary, zone?.boundary])
+  const boundaries = useMemo(() => JSON.parse(boundaryKey), [boundaryKey])
   useEffect(() => { handler.current = { onChange, disabled } })
   useEffect(() => {
     const map = L.map(container.current, { pmIgnore: true }).setView([10.7777, 106.8053], 16)
@@ -47,8 +50,8 @@ export default function SensorLocationMap({ latitude, longitude, farm, zone, onC
     const map = mapRef.current
     const layers = []
     for (const [boundary, style] of [
-      [farm?.boundary, { color: '#22c55e', weight: 3, fillOpacity: 0.03 }],
-      [zone?.boundary, { color: '#f59e0b', weight: 3, dashArray: '7 5', fillOpacity: 0.08 }],
+      [boundaries[0], { color: '#22c55e', weight: 3, fillOpacity: 0.03 }],
+      [boundaries[1], { color: '#f59e0b', weight: 3, dashArray: '7 5', fillOpacity: 0.08 }],
     ]) {
       if (boundary) layers.push(L.geoJSON(boundary, {
         style, interactive: false, pmIgnore: true, snapIgnore: true,
@@ -60,15 +63,16 @@ export default function SensorLocationMap({ latitude, longitude, farm, zone, onC
       if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 18 })
     }
     return () => { layers.forEach(layer => layer.remove()) }
-  }, [farm?.id, farm?.boundary, zone?.id, zone?.boundary])
-  return <section className="sensor-location-picker" aria-label="Sensor location">
-    <h3>Sensor location</h3>
-    <p>Click the map to select the sensor position, or enter Latitude and Longitude in the form. Current location centers the map; click to confirm the sensor position.</p>
-    <CurrentLocationControl mapRef={mapRef} />
-    <div className="boundary-map" ref={container} aria-label="Sensor location map" />
-    <p>Farm: solid green outline · Selected zone: dashed amber outline. Boundaries are read-only.</p>
-    {!farm?.boundary && <p>The selected farm has no recorded boundary.</p>}
-    {zone && !zone.boundary && <p>The selected zone has no recorded boundary.</p>}
-    <button type="button" className="app-ui-button" disabled={disabled} onClick={() => onChange({ latitude: '', longitude: '' })}>Clear location</button>
+  }, [farm?.id, zone?.id, boundaries])
+  return <section className="sensor-location-picker" aria-label={tr('Vị trí thiết bị', 'Sensor location')}>
+    <h3>{tr('Vị trí thiết bị', 'Sensor location')}</h3>
+    <p>{tr('Chọn vị trí trên bản đồ, dùng GPS hoặc nhập tọa độ.', 'Click the map to select the sensor position, or enter Latitude and Longitude in the form. Current location centers the map; click to confirm the sensor position.')}</p>
+    <CurrentLocationControl mapRef={mapRef} vietnamese={vietnamese}
+      onLocation={vietnamese && !disabled ? onChange : undefined} />
+    <div className="boundary-map" ref={container} aria-label={tr('Bản đồ vị trí thiết bị', 'Sensor location map')} />
+    <p>{tr('Nét liền xanh là ranh giới trang trại. Nét đứt vàng là ranh giới khu vực.', 'Farm: solid green outline · Selected zone: dashed amber outline. Boundaries are read-only.')}</p>
+    {!farm?.boundary && <p>{tr('Trang trại chưa có ranh giới được ghi nhận.', 'The selected farm has no recorded boundary.')}</p>}
+    {zone && !zone.boundary && <p>{tr('Khu vực chưa có ranh giới xác minh.', 'The selected zone has no recorded boundary.')}</p>}
+    <button type="button" className="app-ui-button" disabled={disabled} onClick={() => onChange({ latitude: '', longitude: '' })}>{tr('Xóa vị trí', 'Clear location')}</button>
   </section>
 }

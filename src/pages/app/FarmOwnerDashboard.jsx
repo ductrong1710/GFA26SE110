@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useManagement } from '../../context/ManagementContext'
 import { useOperations } from '../../context/OperationsContext'
 import { getFarmOwnerDashboard, formatSnapshotAge } from '../../services/api/dashboard'
+import InstallationAcceptanceTile from '../../components/app/InstallationAcceptanceTile'
 const VIEW_OPENED_AT = new Date().toISOString()
 import AppIcon from '../../components/app/AppIcon'
 import FarmOverviewMap from '../../components/app/FarmOverviewMap'
@@ -57,6 +58,7 @@ export default function FarmOwnerDashboard() {
   return <div className="app-ui owner-dashboard">
     <PageHeader eyebrow="YOUR FARM AT A GLANCE" title={`Good morning, ${firstName}`} description="Farm overview and current operating status."
       actions={<div className="owner-snapshot"><span>Current view</span><time dateTime={VIEW_OPENED_AT}>{snapshotDate} · {snapshotTime}</time></div>} />
+    <InstallationAcceptanceTile farmId={farm.id} />
 
     <div className="owner-farm-context"><span><AppIcon name="map" size={17} /><strong>{farm.name}</strong></span><span>{zones.length} zones <b>·</b> {farm.description || 'No description recorded'}</span></div>
 
