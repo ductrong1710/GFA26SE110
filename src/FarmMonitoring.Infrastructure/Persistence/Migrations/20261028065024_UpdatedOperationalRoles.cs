@@ -12,7 +12,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
         {
             // Preserve retired role assignments for audit; current role validation denies this role.
 
-            migrationBuilder.Sql("INSERT INTO roles (id, name) VALUES (6, 'Technician') ON CONFLICT (id) DO NOTHING");
+            migrationBuilder.Sql("INSERT INTO roles (id, name) VALUES (6, 'Technician') ON CONFLICT (id) DO NOTHING;");
         }
 
         /// <inheritdoc />

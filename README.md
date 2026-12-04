@@ -2,6 +2,22 @@
 
 For a fresh checkout, see [Chạy backend SmartFarm sau khi pull](docs/RUN_BACKEND_LOCAL.md).
 
+## Docker local
+
+Đặt hai checkout theo cấu trúc `BE/GFA26SE110` và `FE` dưới cùng một thư mục cha. Chạy các lệnh Compose từ `BE/GFA26SE110`. Dùng Docker Desktop và PostgreSQL Windows đang có schema tương thích. Compose kết nối tới `host.docker.internal:5432`. Chuẩn bị `.env` từ `.env.example`, điền thông tin PostgreSQL và khóa ký JWT của môi trường local. Giữ `.env` và file user secrets ngoài Git.
+
+| Công việc | Lệnh |
+| --- | --- |
+| Chạy lần đầu hoặc cập nhật BE/FE | `docker compose up -d --build` |
+| Khởi động hằng ngày | `docker compose up -d` |
+| Xem địa chỉ Quick Tunnel | `docker compose logs cloudflared` |
+| Áp dụng PUBLIC_BASE_URL mới | `docker compose up -d --force-recreate api` |
+| Dừng stack local | `docker compose stop` |
+
+Mở `http://localhost:8081`. Compose dùng FE tĩnh qua Nginx, Caddy và một API. Cổng 5173 vẫn dành cho Vite khi chạy FE độc lập. Để Vite dùng API của stack Docker, chạy từ FE với `VITE_API_PROXY_TARGET=http://127.0.0.1:8081`. API dùng volume `farm-monitoring-payos-test_data_protection_keys` để giữ khóa Data Protection và `farm-monitoring-payos-test_uav_videos` để giữ video qua lần recreate. Không dùng `docker compose down -v`; lệnh đó xóa cả hai volume.
+
+Để kiểm thử PayOS, lấy URL HTTPS hiện hành từ log và kiểm tra URL truy cập được. Kiểm tra các giao dịch chưa hoàn thành trước khi đổi URL. Đặt `PUBLIC_BASE_URL` bằng URL đó rồi recreate riêng API. Cập nhật thủ công webhook PayOS thành `<PUBLIC_BASE_URL>/api/payments/payos/webhook`. Quick Tunnel có thể đổi URL khi dừng và khởi động lại. Khi PayOS chưa cấu hình, callback HTTP localhost không chặn API startup và thanh toán vẫn không khả dụng. Khi có đủ ba khóa PayOS, callback return/cancel phải HTTPS; trong Compose, hai URL lấy scheme/host từ `PUBLIC_BASE_URL`. Production vẫn từ chối callback HTTP khi có credentials. SMTP và PayOS credentials cấu hình qua user secrets được mount vào container; không đưa secrets vào frontend hoặc image.
+
 ASP.NET Core backend for authentication/users, farms/zones, sensors, UAVs/gateways, missions, telemetry, offline synchronization, thresholds, alerts/notifications and reports. Current contracts are maintained in AGENTS.md, ARCHITECTURE.md, DATABASE.md, API.md and BUSINESS_RULES.md.
 
 ## Structure
@@ -86,6 +102,8 @@ docker run --rm --env-file .env.production -p 8080:8080 farm-monitoring-api
 Keep the production file outside version control. Set its environment to Production, configure the public frontend origins, and terminate HTTPS at the deployment proxy. The build context excludes local env files. Gateway credentials continue to be issued per device through the gateway API.
 
 ## Migration and initial administrator
+
+API không tự apply migration khi startup. Trước khi nâng cấp database đã có dữ liệu, xác minh migration hiện tại, tạo và kiểm tra backup, review SQL migration, rồi thử trên PostgreSQL tạm/bản sao an toàn. Chỉ chạy lệnh dưới đây sau khi đã xác nhận đúng connection string và được chủ database chấp thuận; không chạy lệnh này để khởi động Docker.
 
 ```powershell
 dotnet ef database update --project src/FarmMonitoring.Infrastructure --startup-project src/FarmMonitoring.Api

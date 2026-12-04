@@ -1,8 +1,11 @@
 using System.Reflection;
 using System.Text.Json;
 using FarmMonitoring.Application.Features.Alerts;
+using FarmMonitoring.Application.Features.Equipment;
+using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Application.Features.Sync;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 
 namespace FarmMonitoring.UnitTests;
@@ -29,11 +32,13 @@ public class SyncRetryTests
         var missions = Proxy<IMissionRepository>((method, args) => method.Name switch
         {
             "InTransactionAsync" => ((Delegate)args[0]!).DynamicInvoke(),
-            "LockGatewayAsync" => Task.FromResult<Gateway?>(new Gateway { Id = 1, IsActive = true }),
+            "LockGatewayAsync" => Task.FromResult<Gateway?>(new Gateway { Id = 1, IsActive = true, GatewayType = GatewayTypes.Uav }),
             _ => throw new NotSupportedException(method.Name)
         });
         var alerts = new AlertService(null!, Proxy<IAlertRepository>((_, _) => Task.FromResult<SensorThreshold?>(null)), null!, null!, TimeProvider.System, null!);
-        var service = new SyncService(repo, missions, new SyncValidator(), TimeProvider.System, alerts);
+        var targets = AuthorizedTargets();
+        var (registrationRepo, entitlementService, registrationService) = AuthorizedRegistration(targets);
+        var service = new SyncService(repo, missions, registrationRepo, registrationService, entitlementService, new SyncValidator(), TimeProvider.System, alerts);
         var timestamp = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O");
         SyncRecordRequest Record(string code) => new("node", code, "node-1", JsonSerializer.SerializeToElement(20), timestamp, timestamp, "VALID");
         var request = new SyncRequest("same-batch", null, [Record("temperature"), Record("humidity")], null);
@@ -48,13 +53,40 @@ public class SyncRetryTests
     }
 
     private static SensorChannel Channel(int id, string code) => new() { Id = id, ChannelCode = code, IsActive = true,
-        SensorNode = new SensorNode { DeviceCode = "node", IsActive = true, Zone = new Zone { FarmId = 1 } } };
+        SensorNodeId = 1, SensorNode = new SensorNode { Id = 1, DeviceCode = "node", IsActive = true, ZoneId = 1, Zone = new Zone { Id = 1, FarmId = 1 } } };
     private static object? Add<T>(List<T> list, T value) { list.Add(value); return null; }
     internal static T Proxy<T>(Func<MethodInfo, object?[], object?> handler) where T : class
     {
         var proxy = DispatchProxy.Create<T, ScriptedRepository>();
         ((ScriptedRepository)(object)proxy).Handler = handler;
         return proxy;
+    }
+    internal static (IGatewaySensorRegistrationRepository Repository, IRentalEntitlementService Entitlements,
+        GatewaySensorRegistrationService Service) AuthorizedRegistration(CollectionTargetResponse target)
+    {
+        var repository = Proxy<IGatewaySensorRegistrationRepository>((method, _) => method.Name switch
+        {
+            "IsActiveUavGatewayAsync" => Task.FromResult(true),
+            "UavGatewayFarmIdsAsync" => Task.FromResult(new[] { target.FarmId }),
+            "FarmOwnerIdsAsync" => Task.FromResult(new[] { 1 }),
+            "ListForGatewayAsync" => Task.FromResult<IReadOnlyList<GatewaySensorRegistrationContext>>([
+                new(1, 1, GatewayTypes.Uav, true, target.SensorGatewayId, target.SensorGatewayCode, GatewayTypes.Sensor,
+                    true, target.SensorNodeId, target.SensorNodeCode, true, target.FarmId, target.ZoneId,
+                    DateTimeOffset.UtcNow, null, 1, null)]),
+            "IsSensorGatewayInstalledInZoneAsync" => Task.FromResult(true),
+            _ => throw new NotSupportedException(method.Name)
+        });
+        var entitlements = Proxy<IRentalEntitlementService>((method, _) => method.Name == "AuthorizeAsync"
+            ? Task.FromResult(new RentalEntitlementDecision(true, "AUTHORIZED", EffectiveFrom: DateTimeOffset.UtcNow.AddYears(-1), EffectiveUntil: DateTimeOffset.UtcNow.AddYears(1)))
+            : throw new NotSupportedException(method.Name));
+        return (repository, entitlements, new GatewaySensorRegistrationService(repository, entitlements, null!, TimeProvider.System));
+    }
+    internal static CollectionTargetResponse AuthorizedTargets(SensorChannel? channel = null, SensorNode? nodeOverride = null)
+    {
+        var node = nodeOverride ?? channel?.SensorNode ?? new SensorNode { Id = 1, DeviceCode = "node", IsActive = true, Zone = new Zone { Id = 1, FarmId = 1 } };
+        node.Id = node.Id == 0 ? 1 : node.Id;
+        node.Zone.Id = node.Zone.Id == 0 ? 1 : node.Zone.Id;
+        return new(1, "sensor-gateway", node.Id, node.DeviceCode, node.Zone.FarmId, node.ZoneId == 0 ? node.Zone.Id : node.ZoneId);
     }
     public class ScriptedRepository : DispatchProxy
     {

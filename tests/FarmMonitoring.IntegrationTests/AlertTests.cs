@@ -73,7 +73,7 @@ public class AlertTests(ApiFactory factory)
     [Fact]
     public async Task Threshold_alerts_deduplicate_and_preserve_lifecycle_and_private_notifications()
     {
-        int gatewayId, nodeId; string nodeCode;
+        int farmId, gatewayId, nodeId; string nodeCode;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -82,20 +82,25 @@ public class AlertTests(ApiFactory factory)
                 SensorNode = new SensorNode { DeviceCode = Guid.NewGuid().ToString("N"), Name = "Alert sensor", Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow,
                     Zone = new Zone { Name = "Alert zone", CreatedAt = DateTimeOffset.UtcNow, Farm = new Farm { Name = "Alert farm", CreatedAt = DateTimeOffset.UtcNow } } } };
             db.SensorThresholds.Add(new SensorThreshold { SensorChannel = channel, MaxValue = 30m, CreatedAt = DateTimeOffset.UtcNow });
-            var gateway = new Gateway { Code = "alerts-gateway", Name = "Alert gateway", Status = "ONLINE", GatewayType = GatewayTypes.Sensor, CreatedAt = DateTimeOffset.UtcNow };
+            var gateway = new Gateway { Code = "alerts-gateway", Name = "Alert gateway", Status = "ONLINE", GatewayType = GatewayTypes.Uav, CreatedAt = DateTimeOffset.UtcNow };
             db.Gateways.Add(gateway);
             await db.SaveChangesAsync();
             await factory.AssignFarmAsync(channel.SensorNode.Zone.FarmId, "owner@example.com");
             await factory.SeedRentalAsync(channel.SensorNode.Zone.FarmId, null, gateway.Id);
-            gatewayId = gateway.Id; nodeId = channel.SensorNodeId; nodeCode = channel.SensorNode.DeviceCode;
+            farmId = channel.SensorNode.Zone.FarmId; gatewayId = gateway.Id; nodeId = channel.SensorNodeId; nodeCode = channel.SensorNode.DeviceCode;
         }
+        await factory.SeedSensorGatewayRegistrationAsync(farmId, nodeId, gatewayId);
         await factory.SeedDeviceCredentialAsync(gatewayId);
         using var device = factory.CreateApiClient();
         device.DefaultRequestHeaders.Add("X-Gateway-Code", "alerts-gateway");
         device.DefaultRequestHeaders.Add("X-Api-Key", factory.DeviceKey);
         object Batch(string key) => new { batchKey = key, records = new[] { new { sensorNodeCode = nodeCode, channelCode = "temperature", sourceRecordKey = key, value = 40m, measuredAt = DateTimeOffset.UtcNow.AddMinutes(-1), collectedAt = DateTimeOffset.UtcNow } } };
         var syncs = await Task.WhenAll(new[] { "alert-one", "alert-two" }.Select(key => device.PostAsJsonAsync($"/api/device/gateways/{gatewayId}/sync", Batch(key))));
-        foreach (var response in syncs) response.EnsureSuccessStatusCode();
+        foreach (var response in syncs)
+        {
+            response.EnsureSuccessStatusCode();
+            Assert.Equal(1, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("accepted").GetInt32());
+        }
         using var admin = await Login("admin@example.com");
         var listResponse = await admin.GetAsync($"/api/alerts?sensorNodeId={nodeId}");
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);

@@ -13,7 +13,7 @@ public sealed class SensorDataService(FarmAccessService access, ISensorDataRepos
     {
         await pages.ValidateAndThrowAsync(query, ct);
         await access.EnsureAsync(FarmResource.SensorNode, nodeId, ct);
-        return await repository.UnresolvedAsync(nodeId, query, ct);
+        return await repository.UnresolvedAsync(nodeId, query, await access.GetScopeAsync(ct), ct);
     }
     public async Task<PagedResult<ReadingResponse>> ListAsync(ReadingQuery query, int? channelId, CancellationToken ct)
     {
@@ -21,17 +21,17 @@ public sealed class SensorDataService(FarmAccessService access, ISensorDataRepos
         if (channelId.HasValue && await sensors.FindChannelAsync(channelId.Value, ct) is null) throw new NotFoundException("Sensor channel not found.");
         if (channelId.HasValue && query.SensorChannelId.HasValue && query.SensorChannelId != channelId)
             throw new ValidationException("Channel filter does not match the route.");
-        await access.CheckFilterAsync(FarmResource.Farm, query.FarmId, ct);
-        await access.CheckFilterAsync(FarmResource.Zone, query.ZoneId, ct);
-        await access.CheckFilterAsync(FarmResource.SensorNode, query.SensorNodeId, ct);
-        await access.CheckFilterAsync(FarmResource.SensorChannel, channelId ?? query.SensorChannelId, ct);
+        await CheckHistoricalFilterAsync(FarmResource.Farm, query.FarmId, ct);
+        await CheckHistoricalFilterAsync(FarmResource.Zone, query.ZoneId, ct);
+        await CheckHistoricalFilterAsync(FarmResource.SensorNode, query.SensorNodeId, ct);
+        await CheckHistoricalFilterAsync(FarmResource.SensorChannel, channelId ?? query.SensorChannelId, ct);
         await access.CheckFilterAsync(FarmResource.Mission, query.MissionId, ct);
         return await repository.ListAsync(query, channelId, await access.GetScopeAsync(ct), ct);
     }
     public async Task<IReadOnlyList<LatestChannelResponse>> LatestAsync(int nodeId, CancellationToken ct)
     {
-        await access.EnsureAsync(FarmResource.SensorNode, nodeId, ct);
-        return await repository.LatestAsync(nodeId, ct);
+        await access.EnsureHistoricalSensorReadAsync(FarmResource.SensorNode, nodeId, ct);
+        return await repository.LatestAsync(nodeId, await access.GetScopeAsync(ct), ct);
     }
     public async Task<PagedResult<CollectionAttemptResponse>> AttemptsAsync(int missionId, PageQuery query, CancellationToken ct)
     {
@@ -48,7 +48,11 @@ public sealed class SensorDataService(FarmAccessService access, ISensorDataRepos
         var to = (query.To ?? clock.GetUtcNow()).ToUniversalTime();
         var from = (query.From ?? (to >= DateTimeOffset.MinValue.AddDays(30) ? to.AddDays(-30) : DateTimeOffset.MinValue)).ToUniversalTime();
         if (from > to || to - from > TimeSpan.FromDays(366)) throw new ValidationException("Comparison range must be chronological and at most 366 days.");
-        await access.EnsureManyAsync(FarmResource.Zone, ids, ct);
-        return await repository.CompareAsync(ids, query.SensorTypeId, from, to, ct);
+        foreach (var id in ids) await access.EnsureHistoricalSensorReadAsync(FarmResource.Zone, id, ct);
+        return await repository.CompareAsync(ids, query.SensorTypeId, from, to, await access.GetScopeAsync(ct), ct);
     }
+
+    private Task CheckHistoricalFilterAsync(FarmResource resource, int? id, CancellationToken ct) => id.HasValue
+        ? access.EnsureHistoricalSensorReadAsync(resource, id.Value, ct)
+        : Task.CompletedTask;
 }

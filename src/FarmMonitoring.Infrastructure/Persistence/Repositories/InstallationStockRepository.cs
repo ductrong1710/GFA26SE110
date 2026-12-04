@@ -1,0 +1,552 @@
+using System.Text.Json;
+using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.Consultations;
+using FarmMonitoring.Application.Features.Installations;
+using FarmMonitoring.Domain.Constants;
+using FarmMonitoring.Domain.Entities;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+
+namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
+
+internal sealed class InstallationStockRepository(AppDbContext db, TimeProvider clock,
+    FarmRentalTestingOptions? farmRentalTesting = null) : IInstallationStockRepository
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private IQueryable<InstallationStockReport> Reports => db.Set<InstallationStockReport>();
+    private IQueryable<InstallationStockSerial> Serials => db.Set<InstallationStockSerial>();
+    private DbSet<InstallationStockSpareQuantity> SpareQuantities => db.Set<InstallationStockSpareQuantity>();
+    private sealed record Preparation(InstallationJob Job, RentalStockHold Hold, string FarmName, StockPreparationRequirement[] Requirements,
+        int? SupplementTripId);
+
+    public async Task<StockPreparationView> TechnicianViewAsync(int jobId, int actor, CancellationToken ct)
+    {
+        var job = await TechnicianJobAsync(jobId, actor, false, ct);
+        return await ViewAsync(await PreparationAsync(job, ct), actor, null, ct);
+    }
+
+    public async Task<StockSerialCheck> CheckAsync(int jobId, int actor, CheckStockSerial request, CancellationToken ct)
+    {
+        var job = await TechnicianJobAsync(jobId, actor, false, ct);
+        EnsureEditable(job);
+        var plan = await PreparationAsync(job, ct);
+        RequireType(plan, request.ProposalLineId, request.TypeId);
+        if (RequiresQuantityApproval(plan) && (SerialEntryOpensAt(plan) is not DateTimeOffset opens ||
+            clock.GetUtcNow() < opens || !await Reports.AnyAsync(x => x.JobId == jobId &&
+                x.Status == InstallationStockReportStatus.QuantityApproved && x.HoldId == plan.Hold.Id, ct)))
+            return new(false, "Cần duyệt số lượng và đến giờ chuẩn bị mới được kiểm tra serial.");
+        if (!await db.Set<InventoryDeviceType>().AnyAsync(x => x.Id == request.TypeId && x.Active, ct))
+            return new(false, "Loại thiết bị đã ngừng sử dụng.");
+        if (request.ProposalLineId is null && RequiresQuantityApproval(plan) &&
+            !await SpareQuantities.AnyAsync(x => x.TypeId == request.TypeId && x.Report.JobId == jobId &&
+                x.Report.Status == InstallationStockReportStatus.QuantityApproved, ct))
+            return new(false, "SKU dự phòng chưa được duyệt.");
+        if (request.ProposalLineId is null && !RequiresQuantityApproval(plan) && !await RentalStock.Balances(db)
+                .AnyAsync(x => x.TypeId == request.TypeId && x.Available > 0, ct))
+            return new(false, "Không còn tồn tự do cho thiết bị dự phòng.");
+        var serial = request.Serial?.Trim();
+        if (string.IsNullOrEmpty(serial) || serial.Length > 120 || serial.Any(char.IsControl))
+            return new(false, "Nhập mã serial hợp lệ, tối đa 120 ký tự.");
+        var device = await db.Set<InventoryDevice>().AsNoTracking().SingleOrDefaultAsync(x => x.DeviceCode == serial, ct);
+        var message = await DeviceErrorAsync(device, request.TypeId, null, ct);
+        return message is null ? new(true, "Serial hợp lệ.") : new(false, message);
+    }
+
+    public async Task<StockPreparationPhoto> PhotoAsync(int jobId, int typeId, int actor, CancellationToken ct)
+    {
+        var admin = await HasRoleAsync(actor, RoleNames.FarmAdministrator, ct);
+        var job = admin
+            ? await db.InstallationJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == jobId, ct)
+                ?? throw new NotFoundException("Không tìm thấy nhiệm vụ lắp đặt.")
+            : await TechnicianJobAsync(jobId, actor, false, ct);
+        var plan = await PreparationAsync(job, ct);
+        RequireType(plan, null, typeId);
+        var image = await db.Set<InventoryDeviceType>().Where(x => x.Id == typeId && x.Image != null && x.ImageType != null)
+            .Select(x => new StockPreparationPhoto(x.Image!, x.ImageType!)).SingleOrDefaultAsync(ct);
+        return image ?? throw new NotFoundException("Thiết bị chưa có ảnh.");
+    }
+
+    public async Task<StockPreparationView> RequestQuantitiesAsync(int jobId, int actor, RequestStockQuantities request,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        if (request.Spares is not { Length: <= 100 } ||
+            request.Spares.Any(x => x is null || x.Quantity is < 1 or > 1000 || x.Reason?.Trim().Length is not (> 0 and <= 1000)) ||
+            request.Spares.Select(x => x.TypeId).Distinct().Count() != request.Spares.Length)
+            throw new ValidationException("Mỗi SKU dự phòng cần số lượng hợp lệ và lý do.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var job = await TechnicianJobAsync(jobId, actor, true, ct);
+        EnsureEditable(job);
+        if (job.Revision != request.ExpectedRevision)
+            throw new ConflictException("Nhiệm vụ đã thay đổi. Hãy tải lại.");
+        var plan = await PreparationAsync(job, ct);
+        if (!RequiresQuantityApproval(plan) || farmRentalTesting?.Enabled != true)
+            throw new ConflictException("Nhiệm vụ sử dụng quy trình chuẩn bị kho hiện hành.");
+        var previous = await Reports.Where(x => x.JobId == jobId).OrderByDescending(x => x.Version).FirstOrDefaultAsync(ct);
+        if (previous is not null && previous.Status is not InstallationStockReportStatus.QuantityReturned)
+            throw new ConflictException("Nhiệm vụ đã có yêu cầu cấp phát chưa được trả lại.");
+        foreach (var line in request.Spares) RequireType(plan, null, line.TypeId);
+        var report = new InstallationStockReport
+        {
+            JobId = jobId, HoldId = plan.Hold.Id, TechnicianId = actor, Version = (previous?.Version ?? 0) + 1,
+            Status = InstallationStockReportStatus.QuantityPending, SubmittedAt = now
+        };
+        db.Add(report);
+        SpareQuantities.AddRange(request.Spares.Select(x => new InstallationStockSpareQuantity
+        {
+            Report = report, TypeId = x.TypeId, Quantity = x.Quantity, Reason = x.Reason.Trim()
+        }));
+        job.Revision++;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return await ViewAsync(plan, actor, report.Id, ct);
+    }
+
+    private static bool RequiresQuantityApproval(Preparation plan) =>
+        plan.SupplementTripId is null && plan.Requirements.Any(line => line.EquipmentScope == "FARM");
+
+    private static DateTimeOffset? SerialEntryOpensAt(Preparation plan) =>
+        RequiresQuantityApproval(plan) && plan.Job.TripPlanJson is { } json
+            ? JsonSerializer.Deserialize<InstallationTripPlan>(json, Json)?.EarliestDepartureAt : null;
+
+    public async Task<StockPreparationView> SaveAsync(int jobId, int actor, SaveStockPreparation request, bool submit,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        if (request.ExpectedRevision <= 0 || request.Entries is null || request.Entries.Length > 1000 ||
+            request.Note?.Trim().Length > 2000 || request.Entries.Any(entry => entry is null || entry.Serials is null ||
+                entry.Serials.Length > 1000 || entry.Reason?.Trim().Length > 1000 ||
+                entry.Serials.Any(serial => serial is null || serial.Trim().Length > 120 || serial.Any(char.IsControl))) ||
+            request.Entries.Sum(x => x.Serials.Length) > 1000)
+            throw new ValidationException("Dữ liệu chuẩn bị thiết bị không hợp lệ.");
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var job = await TechnicianJobAsync(jobId, actor, true, ct);
+        EnsureEditable(job);
+        if (job.Revision != request.ExpectedRevision)
+            throw new ConflictException("Nhiệm vụ đã thay đổi. Hãy tải lại trước khi lưu.");
+        var plan = await PreparationAsync(job, ct);
+        var entries = request.Entries.Select(x => x with
+        {
+            Serials = x.Serials.Select(code => code.Trim()).ToArray(), Reason = x.Reason?.Trim()
+        }).ToArray();
+        ValidateLayout(plan, entries, submit);
+        if (RequiresQuantityApproval(plan) && farmRentalTesting?.Enabled != true)
+            throw new ConflictException("Chưa mở cấp phát thiết bị Farm ngoài kiểm thử cô lập.");
+        var approved = RequiresQuantityApproval(plan)
+            ? await Reports.SingleOrDefaultAsync(x => x.JobId == jobId && x.Status == InstallationStockReportStatus.QuantityApproved, ct)
+            : null;
+        if (RequiresQuantityApproval(plan) && approved is null)
+            throw new ConflictException("Admin cần duyệt số lượng trước khi nhập serial.");
+        if (approved is not null)
+        {
+            if (SerialEntryOpensAt(plan) is not DateTimeOffset opens || now < opens)
+                throw new ConflictException("Chưa đến thời gian chuẩn bị và nhận thiết bị theo lịch.");
+            if (await db.Set<InstallationTrip>().AnyAsync(x => x.JobId != job.Id && x.TechnicianId == actor &&
+                    x.DepartedAt != null && x.ReturnedAt == null, ct))
+                throw new ConflictException("Cần hoàn tất chuyến lắp đặt trước khi nhận thiết bị.");
+        }
+        var reservation = approved is null ? [] : await SpareQuantities.AsNoTracking().Where(x => x.ReportId == approved.Id).ToArrayAsync(ct);
+        if (approved is not null && (approved.HoldId != plan.Hold.Id || (submit &&
+            !reservation.Select(x => (x.TypeId, x.Quantity)).ToHashSet().SetEquals(entries.Where(x => x.ProposalLineId is null)
+                .Select(x => (x.TypeId, x.Serials.Length))))))
+            throw new ConflictException("Số lượng serial dự phòng phải đúng yêu cầu đã duyệt.");
+        var report = await Reports.Where(x => x.JobId == jobId).OrderByDescending(x => x.Version).FirstOrDefaultAsync(ct);
+        if (report is not { Status: InstallationStockReportStatus.Draft, TechnicianId: var technician } || technician != actor)
+        {
+            if (report?.Status == InstallationStockReportStatus.Draft) report.Status = InstallationStockReportStatus.Discarded;
+            report = new InstallationStockReport { JobId = jobId, HoldId = plan.Hold.Id, TechnicianId = actor,
+                TripId = plan.SupplementTripId, Version = (report?.Version ?? 0) + 1 };
+            db.Add(report);
+        }
+        report.EntriesJson = JsonSerializer.Serialize(entries, Json);
+        report.Note = request.Note?.Trim() ?? "";
+        job.Revision++;
+        if (submit)
+        {
+            await LockTypesAsync(plan, ct);
+            var devices = await ValidateDevicesAsync(plan, entries, null, ct, reservation);
+            report.Serials = devices.Select(x => new InstallationStockSerial { Device = x.Device, ProposalLineId = x.LineId > 0 ? x.LineId : null, RentalSupplementLineId = x.LineId < 0 ? -x.LineId : null }).ToList();
+            report.Status = InstallationStockReportStatus.Pending;
+            report.SubmittedAt = now;
+            job.Status = InstallationJobStatus.STOCK_REVIEW;
+            Log(job, actor, InstallationJobAction.STOCK_SUBMITTED, "Đã gửi báo cáo đề nghị xuất kho.", now);
+            await db.SaveChangesAsync(ct);
+            var admins = await WorkflowNotifications.RecipientsForRoleAsync(db, RoleNames.FarmAdministrator, ct);
+            foreach (var admin in admins)
+                Notify(admin, "Yêu cầu xuất kho chờ duyệt", $"Yêu cầu xuất kho #{report.Id} của nhiệm vụ lắp đặt #{job.Id} đã được gửi.", now);
+        }
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return await ViewAsync(plan, actor, null, ct);
+    }
+
+    public async Task<PagedResult<StockPreparationSummary>> ListAsync(int actor, PageQuery query, CancellationToken ct)
+    {
+        await RequireRoleAsync(actor, RoleNames.FarmAdministrator, ct);
+        var rows = from report in Reports.AsNoTracking()
+                   join technician in db.Users on report.TechnicianId equals technician.Id
+                   where report.SubmittedAt != null
+                   select new { Report = report, TechnicianName = technician.FullName, FarmName = report.Job.InstallationRequest.Farm.Name };
+        if (query.Search?.Trim() is { Length: > 0 } search)
+        {
+            _ = int.TryParse(search.TrimStart('#'), out var key);
+            var term = search.ToLowerInvariant();
+            rows = rows.Where(x => x.Report.Id == key || x.Report.JobId == key ||
+                x.TechnicianName.ToLower().Contains(term) || x.FarmName.ToLower().Contains(term));
+        }
+        var total = await rows.CountAsync(ct);
+        var items = await rows.OrderByDescending(x => x.Report.SubmittedAt).ThenByDescending(x => x.Report.Id)
+            .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
+            .Select(x => new StockPreparationSummary(x.Report.Id, x.Report.JobId, x.TechnicianName, x.FarmName,
+                x.Report.Status == InstallationStockReportStatus.QuantityPending || x.Report.Status == InstallationStockReportStatus.QuantityApproved ||
+                x.Report.Status == InstallationStockReportStatus.QuantityReturned
+                    ? x.Report.Hold.Proposal.Lines.Sum(line => line.Quantity)
+                    : x.Report.Serials.Count(s => s.ProposalLineId != null || s.RentalSupplementLineId != null),
+                (SpareQuantities.Where(s => s.ReportId == x.Report.Id).Sum(s => (int?)s.Quantity) ?? 0) +
+                x.Report.Serials.Count(s => s.ProposalLineId == null && s.RentalSupplementLineId == null),
+                x.Report.SubmittedAt, x.Report.Status.ToString())).ToArrayAsync(ct);
+        return new(items, total, query.Page, query.PageSize);
+    }
+
+    public async Task<StockPreparationView> AdminViewAsync(int reportId, int actor, CancellationToken ct)
+    {
+        await RequireRoleAsync(actor, RoleNames.FarmAdministrator, ct);
+        var job = await Reports.AsNoTracking().Where(x => x.Id == reportId && x.SubmittedAt != null)
+            .Select(x => x.Job).SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy yêu cầu xuất kho.");
+        return await ViewAsync(await PreparationAsync(job, ct, reportId), null, reportId, ct);
+    }
+
+    public async Task ReviewAsync(int reportId, int actor, ReviewStockPreparation request, DateTimeOffset now, CancellationToken ct)
+    {
+        var reason = request.Reason?.Trim();
+        if (request.ExpectedVersion <= 0 || reason?.Length > 1000 || (!request.Approve && string.IsNullOrWhiteSpace(reason)))
+            throw new ValidationException("Cần phiên bản hợp lệ và lý do chỉnh sửa tối đa 1.000 ký tự.");
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockActorAsync(actor, ct);
+        await RequireRoleAsync(actor, RoleNames.FarmAdministrator, ct);
+        var jobId = await Reports.Where(x => x.Id == reportId).Select(x => (int?)x.JobId).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Không tìm thấy yêu cầu xuất kho.");
+        var job = await LockJobAsync(jobId, ct);
+        var report = await Reports.Include(x => x.Serials).ThenInclude(x => x.Device)
+            .Where(x => x.JobId == jobId).OrderByDescending(x => x.Version).FirstAsync(ct);
+        if (report.Id != reportId || report.Version != request.ExpectedVersion)
+            throw new ConflictException("Báo cáo đã có phiên bản mới. Hãy tải lại.");
+        if (request.Approve && report.Status == InstallationStockReportStatus.QuantityApproved) return;
+        if (report.Status == InstallationStockReportStatus.QuantityPending)
+        {
+            EnsureEditable(job);
+            var quantitiesPlan = await PreparationAsync(job, ct);
+            if (!RequiresQuantityApproval(quantitiesPlan) || farmRentalTesting?.Enabled != true || report.HoldId != quantitiesPlan.Hold.Id ||
+                report.TechnicianId != job.TechnicianId)
+                throw new ConflictException("Nhiệm vụ hoặc lượt giữ kho đã thay đổi.");
+            if (request.Approve)
+            {
+                await LockTypesAsync(quantitiesPlan, ct);
+                var spares = await SpareQuantities.Where(x => x.ReportId == report.Id).ToArrayAsync(ct);
+                var ids = spares.Select(x => x.TypeId).ToArray();
+                var availability = await RentalStock.Balances(db).Where(x => ids.Contains(x.TypeId))
+                    .ToDictionaryAsync(x => x.TypeId, x => x.Available, ct);
+                if (spares.Any(x => availability.GetValueOrDefault(x.TypeId) < x.Quantity))
+                    throw new ConflictException("Tồn kho khả dụng không đủ cho thiết bị dự phòng.");
+            }
+            report.Status = request.Approve ? InstallationStockReportStatus.QuantityApproved : InstallationStockReportStatus.QuantityReturned;
+            report.ReviewedById = actor;
+            report.ReviewedAt = now;
+            report.ReviewReason = reason;
+            job.Revision++;
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return;
+        }
+        if (request.Approve && report.Status == InstallationStockReportStatus.Approved) return;
+        if (report.Status != InstallationStockReportStatus.Pending || job.Status != InstallationJobStatus.STOCK_REVIEW ||
+            report.TechnicianId != job.TechnicianId)
+            throw new ConflictException("Báo cáo không còn chờ duyệt.");
+        var plan = await PreparationAsync(job, ct);
+        await LockTypesAsync(plan, ct);
+        if (RequiresQuantityApproval(plan) && farmRentalTesting?.Enabled != true)
+            throw new ConflictException("Chưa mở xuất kho thiết bị Farm ngoài kiểm thử cô lập.");
+        if (request.Approve)
+        {
+            var entries = Entries(report);
+            ValidateLayout(plan, entries, true);
+            var devices = await ValidateDevicesAsync(plan, entries, report.Id, ct);
+            var requested = devices.Select(x => (x.Device.Id, x.LineId)).ToHashSet();
+            var locked = report.Serials.Where(x => x.ReleasedAt == null).Select(x => (x.InventoryDeviceId, x.LineKey)).ToHashSet();
+            if (plan.Hold.Id != report.HoldId || !requested.SetEquals(locked))
+                throw new ConflictException("Khóa serial hoặc lượt giữ kho của báo cáo đã thay đổi.");
+            if (report.TripId is not null)
+            {
+                var shortages = await SupplementFaults(jobId).OrderBy(x => x.Id).ToArrayAsync(ct);
+                foreach (var group in report.Serials.Where(x => x.ReleasedAt == null).GroupBy(x => x.LineKey))
+                {
+                    var faults = shortages.Where(x => x.LineKey == group.Key).ToArray();
+                    var stock = group.OrderBy(x => x.Id).ToArray();
+                    if (faults.Length != stock.Length) throw new ConflictException("Số lượng thiết bị bổ sung đã thay đổi.");
+                    for (var i = 0; i < stock.Length; i++) faults[i].ReplacementStockSerialId = stock[i].Id;
+                }
+            }
+            foreach (var (_, device) in devices)
+            {
+                db.Add(new StockMovement { Device = device, InstallationStockReportId = report.Id, ActorId = actor, CreatedAt = now,
+                    PreviousStatus = device.Status, Status = InventoryDeviceStatus.Issued, Reason = $"Xuất kho cho nhiệm vụ lắp đặt #{job.Id}." });
+                device.Status = InventoryDeviceStatus.Issued;
+            }
+            report.Status = InstallationStockReportStatus.Approved;
+            job.Status = InstallationJobStatus.READY_TO_TRAVEL;
+        }
+        else
+        {
+            foreach (var serial in report.Serials) serial.ReleasedAt = now;
+            report.Status = InstallationStockReportStatus.Returned;
+            job.Status = InstallationJobStatus.ACCEPTED;
+        }
+        report.ReviewReason = reason;
+        report.ReviewedById = actor;
+        report.ReviewedAt = now;
+        job.Revision++;
+        Log(job, actor, request.Approve ? InstallationJobAction.STOCK_ISSUED : InstallationJobAction.STOCK_RETURNED,
+            request.Approve ? "Đã duyệt xuất kho. Nhiệm vụ sẵn sàng di chuyển." : reason!, now);
+        Notify(job.TechnicianId, request.Approve ? "Đã duyệt xuất kho" : "Cần chỉnh sửa báo cáo xuất kho",
+            $"Nhiệm vụ lắp đặt #{job.Id}: {(request.Approve ? "Thiết bị đã được xuất kho. Nhiệm vụ sẵn sàng di chuyển." : reason)}", now);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    private IQueryable<InstallationDeviceFault> SupplementFaults(int jobId) => db.Set<InstallationDeviceFault>()
+        .Where(x => x.ReplacementStockSerialId == null && x.SupplementReservedAt != null &&
+            db.Set<InstallationTrip>().Any(t => t.Id == x.TripId && t.JobId == jobId));
+
+    private async Task<Preparation> PreparationAsync(InstallationJob job, CancellationToken ct, int? reportId = null)
+    {
+        var installation = await db.InstallationRequests.AsNoTracking().Include(x => x.Farm)
+            .Include(x => x.Proposal).ThenInclude(x => x.Lines)
+            .SingleAsync(x => x.Id == job.InstallationRequestId, ct);
+        if (await ZoneExpansionRepository.ForProposalAsync(db, installation.ProposalId, ct) is { } expansion)
+        {
+            if (db.Database.CurrentTransaction is not null)
+                expansion = await ZoneExpansionRepository.LockAsync(db, expansion.Id, ct);
+            await ZoneExpansionRepository.RequireInstallationAsync(db, expansion, DateTimeOffset.UtcNow, ct);
+        }
+        RentalStockHold hold;
+        StockPreparationRequirement[] requirements;
+        if (installation.RentalSupplementId is int supplement)
+        {
+            var (row, quote) = await RentalSupplementInstallation.ReadyAsync(db, supplement, DateTimeOffset.UtcNow, ct, preparing: true);
+            hold = await db.Set<RentalStockHold>().AsNoTracking().Include(x => x.Lines).SingleAsync(x => x.Id == quote.HoldId, ct);
+            var zoneName = await db.Zones.Where(x => x.Id == row.RentalZone.ZoneId).Select(x => x.Name).SingleAsync(ct);
+            requirements = RentalSupplementRepository.ReadQuote(quote).Lines.Select(x => new StockPreparationRequirement(
+                -row.Lines.Single(line => line.ProductId == x.ProductId).Id, row.RentalZone.ZoneId, zoneName,
+                x.TypeId, x.Title, x.Sku, x.Quantity)).ToArray();
+        }
+        else
+        {
+        var proposal = installation.Proposal;
+        if (installation.SurveyZoneLinksJson is null || proposal.ApprovedRentalZonesJson is null)
+            throw new ConflictException("Nhiệm vụ không có phương án thuê theo Zone để chuẩn bị.");
+        hold = await db.Set<RentalStockHold>().AsNoTracking().Include(x => x.Lines)
+            .SingleOrDefaultAsync(x => x.DeviceProposalId == proposal.Id && x.Status == RentalStockHoldStatus.Confirmed, ct)
+            ?? throw new ConflictException("Phương án chưa có lượt giữ kho đã xác nhận.");
+        var zones = JsonSerializer.Deserialize<ApprovedRentalZone[]>(proposal.ApprovedRentalZonesJson, Json) ?? [];
+        var farm = proposal.ApprovedRentalFarmJson is { } farmJson
+            ? JsonSerializer.Deserialize<ApprovedRentalFarm>(farmJson, Json) : null;
+        requirements = proposal.Lines.OrderBy(x => x.SurveyZoneId).ThenBy(x => x.Id).Select(line =>
+        {
+            var zone = zones.SingleOrDefault(x => x.SurveyZoneId == line.SurveyZoneId);
+            var shared = line.EquipmentScope == "FARM";
+            var snapshot = (shared ? farm?.Devices : zone?.Devices)?
+                .FirstOrDefault(x => x.Snapshot.PublicContentId == line.PublicContentId)?.Snapshot;
+            if (snapshot?.InventoryDeviceTypeId is not > 0 || line.Quantity <= 0 ||
+                (shared ? snapshot.DeploymentRole is not ("UAV" or "UAV_GATEWAY") : zone is null))
+                throw new ConflictException("Phương án đã duyệt thiếu thông tin SKU hoặc phạm vi thiết bị.");
+            return new StockPreparationRequirement(line.Id, line.SurveyZoneId, shared ? "Dùng chung cấp Farm" : zone!.Name,
+                snapshot.InventoryDeviceTypeId.Value, snapshot.ProductName ?? line.ProductName ?? line.DeviceType,
+                snapshot.Sku, line.Quantity, line.EquipmentScope);
+        }).ToArray();
+        }
+        if (requirements.Length == 0 || requirements.GroupBy(x => x.TypeId).Any(group =>
+            hold.Lines.Where(x => x.InventoryDeviceTypeId == group.Key).Sum(x => x.Quantity) < group.Sum(x => x.Quantity)))
+            throw new ConflictException("Số lượng giữ kho không đủ cho phương án lắp đặt.");
+        var history = reportId.HasValue ? await Reports.AsNoTracking().SingleAsync(x => x.Id == reportId, ct) : null;
+        var supplementTripId = history is not null ? history.TripId :
+            await db.Set<InstallationTrip>().Where(x => x.JobId == job.Id && x.Number > 1 && x.DepartedAt == null && x.ReturnedAt == null)
+                .Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
+        if (supplementTripId.HasValue)
+        {
+            if (history is null && job.Status == InstallationJobStatus.READY_TO_TRAVEL)
+                history = await Reports.AsNoTracking().Where(x => x.JobId == job.Id && x.TripId == supplementTripId &&
+                    x.Status == InstallationStockReportStatus.Approved).OrderByDescending(x => x.Version).FirstOrDefaultAsync(ct);
+            var counts = history is not null
+                ? Entries(history).Where(x => x.ProposalLineId != null).ToDictionary(x => x.ProposalLineId!.Value, x => x.Serials.Length)
+                : await SupplementFaults(job.Id).GroupBy(x => x.ProposalLineId ?? -x.RentalSupplementLineId!.Value).ToDictionaryAsync(x => x.Key, x => x.Count(), ct);
+            requirements = requirements.Where(x => counts.ContainsKey(x.LineId)).Select(x => x with { Quantity = counts[x.LineId] }).ToArray();
+        }
+        return new(job, hold, installation.Farm.Name, requirements, supplementTripId);
+    }
+
+    private static void ValidateLayout(Preparation plan, StockPreparationEntry[] entries, bool submit)
+    {
+        if (plan.SupplementTripId.HasValue && (plan.Requirements.Length == 0 || entries.Any(x => x.ProposalLineId is null)))
+            throw new ValidationException("Chuyến bổ sung chỉ cấp serial cho số lượng còn thiếu.");
+        if (entries.Where(x => x.ProposalLineId.HasValue).Select(x => x.ProposalLineId).Distinct().Count() != entries.Count(x => x.ProposalLineId.HasValue) ||
+            entries.Where(x => !x.ProposalLineId.HasValue).Select(x => x.TypeId).Distinct().Count() != entries.Count(x => !x.ProposalLineId.HasValue))
+            throw new ValidationException("Mỗi dòng phương án và mỗi loại dự phòng chỉ được nhập một lần.");
+        foreach (var entry in entries)
+        {
+            var line = RequireType(plan, entry.ProposalLineId, entry.TypeId);
+            if (line is not null && entry.Serials.Length > line.Quantity)
+                throw new ValidationException($"Số serial vượt số lượng yêu cầu của {line.Name}.");
+            if (submit && (entry.Serials.Length == 0 || entry.Serials.Any(string.IsNullOrWhiteSpace) ||
+                (line is null && string.IsNullOrWhiteSpace(entry.Reason))))
+                throw new ValidationException("Hãy nhập đủ serial và lý do cho từng loại thiết bị dự phòng.");
+        }
+        if (submit && plan.Requirements.Any(line => !entries.Any(x => x.ProposalLineId == line.LineId && x.Serials.Length == line.Quantity)))
+            throw new ValidationException("Chưa nhập đủ serial thiết bị chính.");
+    }
+
+    private static StockPreparationRequirement? RequireType(Preparation plan, int? lineId, int typeId)
+    {
+        var line = plan.Requirements.FirstOrDefault(x => x.TypeId == typeId && (!lineId.HasValue || x.LineId == lineId));
+        if (line is null) throw new ValidationException("Loại thiết bị không thuộc dòng phương án đã duyệt.");
+        return lineId.HasValue ? line : null;
+    }
+
+    private async Task LockTypesAsync(Preparation plan, CancellationToken ct)
+    {
+        var ids = plan.Requirements.Select(x => x.TypeId).Distinct().ToArray();
+        var types = await RentalStock.LockTypesAsync(db, ids, ct);
+        if (types.Count != ids.Length || types.Any(x => !x.Active))
+            throw new ConflictException("Một loại thiết bị không còn sử dụng được.");
+    }
+
+    private async Task<List<(int? LineId, InventoryDevice Device)>> ValidateDevicesAsync(Preparation plan,
+        StockPreparationEntry[] entries, int? reportId, CancellationToken ct, InstallationStockSpareQuantity[]? reservations = null)
+    {
+        var codes = entries.SelectMany(x => x.Serials).ToArray();
+        if (codes.Distinct(StringComparer.Ordinal).Count() != codes.Length)
+            throw new ValidationException("Serial bị trùng trong báo cáo.");
+        var devices = await db.Set<InventoryDevice>().Where(x => codes.Contains(x.DeviceCode)).ToDictionaryAsync(x => x.DeviceCode, ct);
+        var ids = devices.Values.Select(x => x.Id).ToArray();
+        var unavailable = (await Serials.Where(x => ids.Contains(x.InventoryDeviceId) && x.ReleasedAt == null && x.ReportId != reportId)
+            .Select(x => x.InventoryDeviceId).ToArrayAsync(ct)).ToHashSet();
+        var spares = entries.Where(x => x.ProposalLineId == null).ToArray();
+        if (spares.Length > 0)
+        {
+            var types = spares.Select(x => x.TypeId).ToArray();
+            var available = await RentalStock.Balances(db).Where(x => types.Contains(x.TypeId))
+                .ToDictionaryAsync(x => x.TypeId, x => x.Available, ct);
+            var ownSpareLocks = reportId.HasValue
+                ? await Serials.Where(x => x.ReportId == reportId && x.ReleasedAt == null && x.ProposalLineId == null && x.RentalSupplementLineId == null &&
+                    x.Device.Status == InventoryDeviceStatus.Available).GroupBy(x => x.Device.ProductId)
+                    .ToDictionaryAsync(x => x.Key, x => x.Count(), ct) : [];
+            foreach (var spare in spares)
+                if (spare.Serials.Length > available[spare.TypeId] + ownSpareLocks.GetValueOrDefault(spare.TypeId)
+                    + (reservations?.SingleOrDefault(x => x.TypeId == spare.TypeId)?.Quantity ?? 0))
+                    throw new ConflictException($"Tồn tự do không đủ cho loại dự phòng {plan.Requirements.First(x => x.TypeId == spare.TypeId).Name}.");
+        }
+        var result = new List<(int?, InventoryDevice)>(codes.Length);
+        foreach (var entry in entries)
+        foreach (var code in entry.Serials)
+        {
+            devices.TryGetValue(code, out var device);
+            var error = DeviceError(device, entry.TypeId);
+            if (error is not null) throw new ConflictException($"Serial {code}: {error}");
+            if (unavailable.Contains(device!.Id)) throw new ConflictException($"Serial {code} đã được giữ cho nhiệm vụ khác.");
+            result.Add((entry.ProposalLineId, device));
+        }
+        return result;
+    }
+
+    private async Task<string?> DeviceErrorAsync(InventoryDevice? device, int typeId, int? reportId, CancellationToken ct)
+    {
+        var error = DeviceError(device, typeId);
+        if (error is not null) return error;
+        return await Serials.AnyAsync(x => x.InventoryDeviceId == device!.Id && x.ReleasedAt == null && x.ReportId != reportId, ct)
+            ? "Serial đã được khóa hoặc cấp phát." : null;
+    }
+
+    private static string? DeviceError(InventoryDevice? device, int typeId) => device switch
+    {
+        null => "Không tìm thấy serial trong kho.",
+        { ProductId: var id } when id != typeId => "Serial không thuộc đúng SKU yêu cầu.",
+        { Status: not InventoryDeviceStatus.Available } => "Thiết bị đã xuất kho, bị hỏng hoặc ngừng sử dụng.",
+        _ => null
+    };
+
+    private async Task<StockPreparationView> ViewAsync(Preparation plan, int? technician, int? reportId, CancellationToken ct)
+    {
+        var job = plan.Job;
+        var types = plan.Requirements.Select(x => x.TypeId).Distinct().ToArray();
+        var catalog = await (from type in db.Set<InventoryDeviceType>().AsNoTracking()
+                             join balance in RentalStock.Balances(db) on type.Id equals balance.TypeId
+                             where types.Contains(type.Id)
+                             orderby type.Title
+                             select new StockPreparationType(type.Id, type.Title, type.Sku, type.ImageType != null,
+                                 type.Active ? balance.Available : 0)).ToArrayAsync(ct);
+        var reports = await (from report in Reports.AsNoTracking()
+                             where report.JobId == job.Id && (report.SubmittedAt != null ||
+                                 (report.Status == InstallationStockReportStatus.Draft && report.TechnicianId == technician))
+                             join admin in db.Users.AsNoTracking() on report.ReviewedById equals (int?)admin.Id into admins
+                             from admin in admins.DefaultIfEmpty()
+                             orderby report.Version descending
+                             select new { Report = report, ReviewedBy = admin == null ? null : admin.FullName }).ToArrayAsync(ct);
+        var row = reportId.HasValue ? reports.FirstOrDefault(x => x.Report.Id == reportId) : reports.FirstOrDefault();
+        var technicianId = row?.Report.TechnicianId ?? job.TechnicianId;
+        var name = await db.Users.Where(x => x.Id == technicianId).Select(x => x.FullName).SingleAsync(ct);
+        var quantityReport = reports.FirstOrDefault(x => x.Report.Status == InstallationStockReportStatus.QuantityApproved)?.Report;
+        var spareSourceId = row?.Report.Status is InstallationStockReportStatus.QuantityPending or InstallationStockReportStatus.QuantityReturned
+            ? row.Report.Id : quantityReport?.Id;
+        var spareQuantities = spareSourceId is int quantityId ? await SpareQuantities.AsNoTracking()
+            .Where(x => x.ReportId == quantityId).Select(x => new StockSpareQuantity(x.TypeId, x.Quantity, x.Reason)).ToArrayAsync(ct) : null;
+        var current = row is null ? null : new StockPreparationReport(row.Report.Id, row.Report.Version, row.Report.Status.ToString(),
+            row.Report.Note, Entries(row.Report), row.Report.SubmittedAt, row.Report.ReviewedAt, row.ReviewedBy, row.Report.ReviewReason, spareQuantities);
+        var history = reports.Where(x => x.Report.SubmittedAt != null).Select(x => new StockPreparationHistory(x.Report.Id, x.Report.Version,
+            x.Report.Status.ToString(), x.Report.SubmittedAt, x.Report.ReviewedAt, x.ReviewedBy, x.Report.ReviewReason)).ToArray();
+        return new(job.Id, job.Revision, job.Status.CurrentStatus().ToString(), plan.FarmName, name, plan.Requirements, catalog, current,
+            history, plan.SupplementTripId.HasValue, SerialEntryOpensAt(plan));
+    }
+
+    private async Task<InstallationJob> TechnicianJobAsync(int id, int actor, bool write, CancellationToken ct)
+    {
+        if (write) await LockActorAsync(actor, ct);
+        await RequireRoleAsync(actor, RoleNames.Technician, ct);
+        var job = write ? await LockJobAsync(id, ct) : await db.InstallationJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new NotFoundException("Không tìm thấy nhiệm vụ lắp đặt.");
+        if (job.TechnicianId != actor) throw AccessDeniedException.OutsideScope();
+        if (job.Status.CurrentStatus() is not (InstallationJobStatus.ACCEPTED or InstallationJobStatus.STOCK_REVIEW or InstallationJobStatus.READY_TO_TRAVEL))
+            throw new ConflictException("Cần tiếp nhận nhiệm vụ trước khi chuẩn bị thiết bị.");
+        return job;
+    }
+
+    private static void EnsureEditable(InstallationJob job)
+    {
+        if (job.Status != InstallationJobStatus.ACCEPTED)
+            throw new ConflictException("Báo cáo chờ duyệt hoặc đã xuất kho, không thể chỉnh sửa.");
+    }
+
+    private async Task RequireRoleAsync(int id, string role, CancellationToken ct)
+    {
+        if (!await HasRoleAsync(id, role, ct)) throw AccessDeniedException.OutsideScope();
+    }
+
+    private Task<bool> HasRoleAsync(int id, string role, CancellationToken ct) => db.Users.AnyAsync(
+        x => x.Id == id && x.IsActive && x.UserRoles.Any(r => r.Role.Name == role), ct);
+
+    private Task LockActorAsync(int id, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {id} FOR UPDATE", ct);
+
+    private async Task<InstallationJob> LockJobAsync(int id, CancellationToken ct) =>
+        await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
+        ?? throw new NotFoundException("Không tìm thấy nhiệm vụ lắp đặt.");
+
+    private static StockPreparationEntry[] Entries(InstallationStockReport report) =>
+        JsonSerializer.Deserialize<StockPreparationEntry[]>(report.EntriesJson, Json) ?? [];
+
+    private void Notify(int userId, string subject, string message, DateTimeOffset now) => db.Notifications.Add(new()
+    {
+        UserId = userId, Subject = subject, Message = message, Channel = NotificationChannel.WEB, Status = NotificationStatus.UNREAD, CreatedAt = now
+    });
+
+    private static void Log(InstallationJob job, int actor, InstallationJobAction action, string note, DateTimeOffset now) =>
+        job.History.Add(new() { UserId = actor, TechnicianId = job.TechnicianId, ScheduledAt = job.ScheduledAt,
+            ScheduledEndAt = job.ScheduledEndAt, Action = action, Note = note, CreatedAt = now });
+}

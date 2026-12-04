@@ -30,6 +30,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using FarmMonitoring.Application.Features.Consultations;
+using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Infrastructure;
 
 namespace FarmMonitoring.Api.Extensions;
 
@@ -38,6 +41,53 @@ public static class ApiServiceExtensions
     public static IServiceCollection AddApiServices(this IServiceCollection services)
     {
         services.AddDataProtection();
+        services.AddOptions<ReverseGeocodingSettings>().BindConfiguration("ConsultationGeocoding");
+        services.AddHttpClient("ConsultationReverseGeocoding", client =>
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("SmartFarm-Consultation/1.0"))
+            .RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+            }).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddSingleton<IReverseGeocoder>(provider => new NominatimReverseGeocoder(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient("ConsultationReverseGeocoding"),
+            provider.GetRequiredService<IOptions<ReverseGeocodingSettings>>().Value));
+        services.AddHttpClient("ConsultationAddressSearch", client =>
+        {
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("SmartFarm-Consultation/1.0");
+            client.MaxResponseContentBufferSize = 256 * 1024;
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        }).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddSingleton<IConsultationAddressSearch>(provider => new PhotonConsultationAddressSearch(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient("ConsultationAddressSearch"),
+            provider.GetRequiredService<IConfiguration>()["ConsultationGeocoding:PhotonSearchUrl"],
+            provider.GetRequiredService<ILogger<PhotonConsultationAddressSearch>>()));
+        services.AddHttpClient(GoogleMapsLinkResolver.ClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
+                MaxResponseHeadersLength = 32, ConnectCallback = GoogleMapsLinkResolver.ConnectAsync
+            });
+        services.AddScoped<ISiteVisitMapResolver>(provider =>
+        {
+            var factory = provider.GetRequiredService<IHttpClientFactory>();
+            return new GoogleMapsLinkResolver(() => factory.CreateClient(GoogleMapsLinkResolver.ClientName));
+        });
+        services.AddOptions<SiteVisitLeadTimeSettings>().BindConfiguration("SiteVisitLeadTime");
+        services.AddOptions<OsrmRoutingSettings>().BindConfiguration("SiteVisitRouting");
+        services.AddSingleton<ISiteVisitRouteQuotes, SiteVisitRouteQuotes>();
+        services.AddSingleton(provider => new SiteVisitLeadTimePolicy(provider.GetRequiredService<IOptions<SiteVisitLeadTimeSettings>>().Value));
+        services.AddHttpClient("SiteVisitOsrm", client => client.DefaultRequestHeaders.UserAgent.ParseAdd("SmartFarm/1.0"))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        }).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        services.AddSingleton<ISiteVisitRoutingClient>(provider => new OsrmRoutingClient(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient("SiteVisitOsrm"),
+            provider.GetRequiredService<IOptions<OsrmRoutingSettings>>().Value));
         services.AddScoped<AuthService>();
         services.AddScoped<RentalService>();
         services.AddScoped<DeviceIncidentService>();
@@ -76,6 +126,7 @@ public static class ApiServiceExtensions
         services.AddScoped<IValidator<FarmMonitoring.Application.Features.Installations.JobAssignmentRequest>, FarmMonitoring.Application.Features.Installations.JobAssignmentValidator>();
         services.AddScoped<IValidator<FarmMonitoring.Application.Features.Installations.InstallationReviewRequest>, FarmMonitoring.Application.Features.Installations.InstallationReviewValidator>();
         services.AddScoped<FarmMonitoring.Application.Features.Consultations.ConsultationService>();
+        services.AddScoped<FarmMonitoring.Application.Features.Consultations.OnlineReportService>();
         services.AddScoped<FarmMonitoring.Application.Features.Consultations.ProposalService>();
         services.AddScoped<IValidator<FarmMonitoring.Application.Features.Consultations.ProposalRequest>, FarmMonitoring.Application.Features.Consultations.ProposalValidator>();
         services.AddScoped<IValidator<FarmMonitoring.Application.Features.Consultations.ProposalConfirmationRequest>, FarmMonitoring.Application.Features.Consultations.ProposalConfirmationValidator>();
@@ -87,6 +138,7 @@ public static class ApiServiceExtensions
         services.AddScoped<SensorService>();
         services.AddScoped<EquipmentService>();
         services.AddScoped<GatewayCredentialService>();
+        services.AddScoped<GatewaySensorRegistrationService>();
         services.AddScoped<ThresholdService>();
         services.AddScoped<MissionService>();
         services.AddScoped<MissionLaunchService>();
@@ -95,6 +147,7 @@ public static class ApiServiceExtensions
         services.AddScoped<FarmMonitoring.Application.Features.FlightTests.FlightTestService>();
         services.AddScoped<TelemetryService>();
         services.AddScoped<SyncService>();
+        services.AddScoped<OfflineCollectionService>();
         services.AddScoped<AlertService>();
         services.AddScoped<ReportService>();
         services.AddScoped<AlertMonitoringService>();
@@ -213,6 +266,7 @@ public static class ApiServiceExtensions
         services.AddEndpointsApiExplorer();
         services.AddSwaggerGen(options =>
         {
+            options.CustomSchemaIds(SwaggerSchemaId);
             options.SwaggerDoc("v1", new OpenApiInfo { Title = "Farm Monitoring API", Version = "1.0" });
             options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
             {
@@ -231,5 +285,18 @@ public static class ApiServiceExtensions
             });
         });
         return services;
+    }
+
+    private static string SwaggerSchemaId(Type type)
+    {
+        if (type.IsArray)
+            return SwaggerSchemaId(type.GetElementType()!) + "Array";
+
+        var name = type.Name.Split('`')[0];
+        if (type.DeclaringType is { } declaringType)
+            name = SwaggerSchemaId(declaringType) + "." + name;
+        return type.IsConstructedGenericType
+            ? string.Concat(type.GenericTypeArguments.Select(SwaggerSchemaId)) + name
+            : name;
     }
 }

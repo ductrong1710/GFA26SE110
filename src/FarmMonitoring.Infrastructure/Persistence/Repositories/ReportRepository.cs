@@ -12,8 +12,10 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 public sealed class ReportRepository(AppDbContext db, TimeProvider clock, RentalExpirationSettings rentalSettings) : IReportRepository
 {
     private IQueryable<Alert> AlertsInFarm(IQueryable<Alert> rows, int farmId) =>
-        rows.Where(x => (x.SensorChannel != null ? (int?)x.SensorChannel.SensorNode.Zone.FarmId :
-            x.SensorNode != null ? x.SensorNode.Zone.FarmId : x.Mission != null ? x.Mission.FarmId : null) == farmId);
+        rows.Where(x => x.SensorChannel != null
+            ? (x.HistoricalFarmId ?? x.SensorChannel.SensorNode.Zone.FarmId) == farmId
+            : x.SensorNode != null ? (x.HistoricalFarmId ?? x.SensorNode.Zone.FarmId) == farmId
+            : x.Mission != null && x.Mission.FarmId == farmId);
     public async Task<DashboardOverview> DashboardAsync(FarmAccessScope scope, int? farmId, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
@@ -21,13 +23,14 @@ public sealed class ReportRepository(AppDbContext db, TimeProvider clock, Rental
         if (farmId.HasValue) farmRows = farmRows.Where(x => x.Id == farmId);
         var farmIds = farmRows.Select(x => x.Id);
         var missionRows = FarmAccessQuery.VisibleMissions(db, scope).Where(x => farmIds.Contains(x.FarmId));
-        var alertRows = db.Alerts.AsNoTracking().ForFarms(db, scope, FarmAccessQuery.AlertFarm);
+        var alertRows = FarmAccessQuery.VisibleAlerts(db, scope).AsNoTracking();
         if (farmId.HasValue) alertRows = AlertsInFarm(alertRows, farmId.Value);
         var gatewayRows = db.Gateways.AsNoTracking();
         var rentals = FarmAccessQuery.RentalAssignments(db, scope).Where(x => farmIds.Contains(x.Contract.FarmId));
         if (!scope.IsAdministrator || farmId.HasValue) gatewayRows = gatewayRows.Where(x => rentals.Any(r => r.GatewayId == x.Id));
         var farms = await farmRows.CountAsync(ct);
-        var sensors = await db.SensorNodes.Where(x => farmIds.Contains(x.Zone.FarmId)).GroupBy(x => 1).Select(g => new DeviceCounts(g.Count(),
+        var unpublished = FarmAccessQuery.PendingExpansionZoneIds(db);
+        var sensors = await db.SensorNodes.Where(x => farmIds.Contains(x.Zone.FarmId) && x.PendingRentalSupplementId == null && !unpublished.Contains(x.ZoneId)).GroupBy(x => 1).Select(g => new DeviceCounts(g.Count(),
             g.Count(x => x.IsActive && x.Status.ToUpper() == "ONLINE"), g.Count(x => x.IsActive && x.Status.ToUpper() == "OFFLINE"),
             g.Count(x => x.IsActive && x.Status.ToUpper() != "ONLINE" && x.Status.ToUpper() != "OFFLINE"), g.Count(x => !x.IsActive)))
             .SingleOrDefaultAsync(ct) ?? new(0, 0, 0, 0, 0);
@@ -90,12 +93,30 @@ public sealed class ReportRepository(AppDbContext db, TimeProvider clock, Rental
     }
     public async Task<PagedResult<SensorReportRow>> SensorsAsync(ReportQuery query, ReportPeriod period, FarmAccessScope scope, CancellationToken ct)
     {
-        var rows = db.SensorReadings.AsNoTracking().ForFarms(db, scope, x => x.SensorChannel.SensorNode.Zone.FarmId).Where(x => x.IsValid && x.MeasuredAt >= period.From && x.MeasuredAt <= period.To);
-        if (query.FarmId.HasValue) rows = rows.Where(x => x.SensorChannel.SensorNode.Zone.FarmId == query.FarmId);
-        if (query.ZoneId.HasValue) rows = rows.Where(x => x.SensorChannel.SensorNode.ZoneId == query.ZoneId);
+        var unpublished = FarmAccessQuery.PendingExpansionZoneIds(db);
+        var rows = db.SensorReadings.AsNoTracking().Where(x => x.IsValid && x.Purpose == SensorReadingPurpose.Operational &&
+            x.MeasuredAt >= period.From && x.MeasuredAt <= period.To);
+        if (scope.IsAdministrator)
+            rows = rows.Where(x => x.HistoricalFarmId == null ? !unpublished.Contains(x.SensorChannel.SensorNode.ZoneId) :
+                x.HistoricalZoneId == null || !unpublished.Contains(x.HistoricalZoneId.Value));
+        else
+            rows = rows.Where(x => x.HistoricalOwnerId == scope.UserId && x.HistoricalFarmId != null && x.HistoricalZoneId != null &&
+                FarmAccessQuery.AssignedFarmIds(db, scope.UserId).Contains(x.HistoricalFarmId.Value));
+        if (query.FarmId.HasValue) rows = scope.IsAdministrator
+            ? rows.Where(x => (x.HistoricalFarmId ?? x.SensorChannel.SensorNode.Zone.FarmId) == query.FarmId)
+            : rows.Where(x => x.HistoricalFarmId == query.FarmId);
+        if (query.ZoneId.HasValue) rows = scope.IsAdministrator
+            ? rows.Where(x => (x.HistoricalZoneId ?? x.SensorChannel.SensorNode.ZoneId) == query.ZoneId)
+            : rows.Where(x => x.HistoricalZoneId == query.ZoneId);
         if (query.SensorTypeId.HasValue) rows = rows.Where(x => x.SensorChannel.SensorTypeId == query.SensorTypeId);
-        if (!string.IsNullOrWhiteSpace(query.Search)) rows = rows.Where(x => x.SensorChannel.ChannelCode.Contains(query.Search.Trim()) || x.SensorChannel.SensorNode.Name.Contains(query.Search.Trim()));
-        var groups = rows.GroupBy(x => new { x.SensorChannelId, x.SensorChannel.SensorNodeId, x.SensorChannel.ChannelCode, x.SensorChannel.SensorType.Unit, x.SensorChannel.SensorNode.ZoneId });
+        if (!string.IsNullOrWhiteSpace(query.Search)) rows = scope.IsAdministrator
+            ? rows.Where(x => (x.HistoricalChannelCode ?? x.SensorChannel.ChannelCode).Contains(query.Search.Trim()) || x.SensorChannel.SensorNode.Name.Contains(query.Search.Trim()))
+            : rows.Where(x => x.HistoricalChannelCode!.Contains(query.Search.Trim()));
+        var groups = rows.GroupBy(x => new { x.SensorChannelId,
+            SensorNodeId = scope.IsAdministrator ? x.HistoricalSensorNodeId ?? x.SensorChannel.SensorNodeId : x.HistoricalSensorNodeId!.Value,
+            ChannelCode = scope.IsAdministrator ? x.HistoricalChannelCode ?? x.SensorChannel.ChannelCode : x.HistoricalChannelCode!,
+            x.SensorChannel.SensorType.Unit,
+            ZoneId = scope.IsAdministrator ? x.HistoricalZoneId ?? x.SensorChannel.SensorNode.ZoneId : x.HistoricalZoneId!.Value });
         var count = await groups.CountAsync(ct);
         var items = await groups.OrderBy(g => g.Key.SensorChannelId).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(g => new SensorReportRow(g.Key.SensorChannelId, g.Key.SensorNodeId, g.Key.ChannelCode, g.Key.Unit, g.Key.ZoneId,
@@ -115,9 +136,10 @@ public sealed class ReportRepository(AppDbContext db, TimeProvider clock, Rental
     }
     public async Task<PagedResult<AlertReportRow>> AlertsAsync(ReportQuery query, ReportPeriod period, FarmAccessScope scope, CancellationToken ct)
     {
-        var rows = db.Alerts.AsNoTracking().ForFarms(db, scope, FarmAccessQuery.AlertFarm).Where(x => x.OpenedAt >= period.From && x.OpenedAt <= period.To);
+        var rows = FarmAccessQuery.VisibleAlerts(db, scope).AsNoTracking().Where(x => x.OpenedAt >= period.From && x.OpenedAt <= period.To);
         if (query.FarmId.HasValue) rows = AlertsInFarm(rows, query.FarmId.Value);
-        if (query.ZoneId.HasValue) rows = rows.Where(x => x.SensorNode != null && x.SensorNode.ZoneId == query.ZoneId);
+        if (query.ZoneId.HasValue) rows = rows.Where(x => x.HistoricalZoneId == query.ZoneId ||
+            x.HistoricalZoneId == null && x.SensorNode != null && x.SensorNode.ZoneId == query.ZoneId);
         if (!string.IsNullOrWhiteSpace(query.Search)) rows = rows.Where(x => x.Message.Contains(query.Search.Trim()));
         var groups = rows.GroupBy(x => new { x.AlertType, x.Severity, x.Status });
         var count = await groups.CountAsync(ct);
@@ -128,7 +150,9 @@ public sealed class ReportRepository(AppDbContext db, TimeProvider clock, Rental
     }
     public async Task<PagedResult<DeviceReportRow>> DevicesAsync(DeviceReportQuery query, FarmAccessScope scope, CancellationToken ct)
     {
-        var sensorRows = db.SensorNodes.AsNoTracking().ForFarms(db, scope, x => x.Zone.FarmId);
+        var unpublished = FarmAccessQuery.PendingExpansionZoneIds(db);
+        var sensorRows = db.SensorNodes.AsNoTracking().ForFarms(db, scope, x => x.Zone.FarmId)
+            .Where(x => x.PendingRentalSupplementId == null && !unpublished.Contains(x.ZoneId));
         var rentals = FarmAccessQuery.RentalAssignments(db, scope);
         if (query.FarmId.HasValue)
         {

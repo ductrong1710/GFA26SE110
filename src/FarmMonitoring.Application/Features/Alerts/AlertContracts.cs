@@ -28,7 +28,8 @@ public sealed class NotificationQuery : PageQuery
 }
 public sealed record NotificationResponse(int Id, int? AlertId, string Channel, string? Subject, string Message, string Status, DateTimeOffset? SentAt, DateTimeOffset CreatedAt);
 public sealed record AlertSignal(AlertType Type, AlertSeverity Severity, int? SensorNodeId, int? SensorChannelId,
-    int? GatewayId, int? UavId, int? MissionId, string Message, decimal? Value);
+    int? GatewayId, int? UavId, int? MissionId, string Message, decimal? Value,
+    int? HistoricalFarmId = null, int? HistoricalZoneId = null, int? HistoricalOwnerId = null);
 
 public sealed class AlertQueryValidator : AbstractValidator<AlertQuery>
 {

@@ -22,9 +22,11 @@ public sealed class AlertMonitoringRepository(AppDbContext db) : IAlertMonitorin
     {
         await db.SensorChannels.FromSqlInterpolated($"SELECT * FROM sensor_channels WHERE id = {channelId} FOR UPDATE").AsNoTracking().SingleOrDefaultAsync(ct);
         var threshold = await db.SensorThresholds.AsNoTracking().Include(x => x.SensorChannel).ThenInclude(x => x.SensorNode)
+            .ThenInclude(x => x.Zone)
             .SingleOrDefaultAsync(x => x.SensorChannelId == channelId && x.IsEnabled && x.SensorChannel.IsActive && x.SensorChannel.SensorNode.IsActive, ct);
         if (threshold is null) return null;
-        var latest = await db.SensorReadings.Where(x => x.SensorChannelId == channelId && x.IsValid).MaxAsync(x => (DateTimeOffset?)x.MeasuredAt, ct);
+        var latest = await db.SensorReadings.Where(x => x.SensorChannelId == channelId && x.IsValid &&
+            x.Purpose == SensorReadingPurpose.Operational).MaxAsync(x => (DateTimeOffset?)x.MeasuredAt, ct);
         return new(threshold, latest);
     }
     public Task<Gateway?> LockGatewayAsync(int id, CancellationToken ct) => db.Gateways

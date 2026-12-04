@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Interfaces;
 using FluentValidation;
@@ -10,11 +11,26 @@ public sealed record DossierReviewRequest(int ExpectedRevision, bool Approve, st
 public sealed record DossierSummary(int Id, int ConsultationId, int Revision, string CustomerName, string Phone,
     string FarmName, string FarmLocation, DateTimeOffset? SubmittedAt);
 public sealed record DossierDecision(int ProposalId, string Status, int? InstallationRequestId);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ConfirmPaidDossier(int ExpectedRevision);
+public sealed record DossierPayment(string OrderCode, DateTimeOffset PaidAt, long RentalVnd, long DepositVnd,
+    long CropFlexFeeVnd, long AmountPaidVnd, long RemainingVnd, string HoldStatus);
+public sealed record PaidDossierView(int ProposalId, int Revision, string Status, int? InstallationRequestId,
+    string CustomerName, string? Email, string Phone, string AccountStatus, int? FarmId,
+    OnlineReportContent Survey, IReadOnlyList<ApprovedRentalZone> Zones,
+    DateTimeOffset? RequestedInstallationAt, DossierPayment Payment);
 
 public sealed class InstallationDossierService(IInstallationDossierRepository repository, ICurrentUser current,
     IValidator<PageQuery> pages, TimeProvider clock)
 {
     private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    public Task<PaidDossierView> PaidAsync(int id, CancellationToken ct) => repository.PaidAsync(id, Actor, ct);
+    public Task<DossierDecision> ConfirmPaidAsync(int id, ConfirmPaidDossier request, CancellationToken ct)
+    {
+        if (request.ExpectedRevision <= 0)
+            throw new ValidationException("Phiên bản phương án không hợp lệ.");
+        return repository.ConfirmPaidAsync(id, Actor, request, clock.GetUtcNow(), ct);
+    }
     public async Task<PagedResult<DossierSummary>> ListAsync(PageQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);

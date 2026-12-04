@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class InstallationDossierRepository(AppDbContext db, DossierCustomerProvisioner customers) : IInstallationDossierRepository
+public sealed partial class InstallationDossierRepository(AppDbContext db, DossierCustomerProvisioner customers) : IInstallationDossierRepository
 {
     public async Task<PagedResult<DossierSummary>> ListAsync(int actor, PageQuery query, CancellationToken ct)
     {
@@ -35,6 +35,9 @@ public sealed class InstallationDossierRepository(AppDbContext db, DossierCustom
         if (consultation.EngineerId != actor) throw new AccessDeniedException("Assigned engineer access required.");
         if (proposal.Status != ProposalStatus.DEPOSIT_CONFIRMED)
             throw new ConflictException("Only a proposal with a confirmed plan and deposit can be submitted.");
+        if (proposal.SourceReportId.HasValue && await db.Set<PayOsTransaction>().AnyAsync(x =>
+            x.RentalProposalId == id && x.PaymentType == "RENTAL_DEPOSIT" && x.Status == "SUCCEEDED", ct))
+            throw new ConflictException("Hồ sơ đã thanh toán qua PayOS do Admin xác nhận trực tiếp.");
         if (proposal.RequestedInstallationAt <= now) throw new BusinessRuleException("Requested installation time has passed. Revise the dossier.");
         if (!await db.Set<ProposalLine>().AnyAsync(x => x.ProposalId == id, ct)) throw new BusinessRuleException("Device information is required.");
         if (await db.InstallationRequests.AnyAsync(x => x.Proposal.ConsultationId == consultation.Id && x.Status != InstallationRequestStatus.RETURNED, ct))

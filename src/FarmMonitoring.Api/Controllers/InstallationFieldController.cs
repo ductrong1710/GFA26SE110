@@ -1,0 +1,82 @@
+using FarmMonitoring.Api.Authorization;
+using FarmMonitoring.Api.Contracts;
+using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.Installations;
+using FarmMonitoring.Application.Interfaces;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FarmMonitoring.Api.Controllers;
+
+[ApiController]
+[Route("api/installation-jobs/{jobId:int}/field-work")]
+[Authorize(Policy = AccessPolicies.OperationalUser)]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public sealed class InstallationFieldController(IInstallationFieldRepository field, ICurrentUser user, TimeProvider clock) : ControllerBase
+{
+    private int Actor => user.UserId ?? throw new AuthException("Cần đăng nhập.");
+
+    [HttpGet]
+    public async Task<ApiResponse<FieldWorkView>> Get(int jobId, CancellationToken ct) =>
+        ApiResponse<FieldWorkView>.Ok(await field.GetAsync(jobId, Actor, clock.GetUtcNow(), ct));
+
+    [HttpGet("reports/{reportId:int}")]
+    public async Task<ApiResponse<FieldReportDetail>> Report(int jobId, int reportId, CancellationToken ct) =>
+        ApiResponse<FieldReportDetail>.Ok(await field.ReportAsync(jobId, reportId, Actor, ct));
+
+    [HttpPost("trip/{step}")]
+    public async Task<IActionResult> Transition(int jobId, string step, FieldVersion request, CancellationToken ct)
+    {
+        await field.TransitionAsync(jobId, Actor, step, request, clock.GetUtcNow(), ct);
+        return NoContent();
+    }
+
+    [HttpPut("devices/{serialId:int}")]
+    public async Task<IActionResult> Configure(int jobId, int serialId, FieldSetup request, CancellationToken ct)
+    {
+        await field.ConfigureAsync(jobId, serialId, Actor, request, clock.GetUtcNow(), ct);
+        return NoContent();
+    }
+
+    [HttpPost("devices/{serialId:int}/faults")]
+    public async Task<IActionResult> Fault(int jobId, int serialId, FieldFault request, CancellationToken ct)
+    {
+        await field.FaultAsync(jobId, serialId, Actor, request, clock.GetUtcNow(), ct);
+        return NoContent();
+    }
+
+    [HttpPost("devices/{serialId:int}/receive")]
+    public async Task<IActionResult> Receive(int jobId, int serialId, FieldVersion request, CancellationToken ct)
+    {
+        await field.ReceiveStockAsync(jobId, serialId, Actor, request, clock.GetUtcNow(), ct);
+        return NoContent();
+    }
+
+    [HttpPut("reports/draft")]
+    public async Task<IActionResult> SaveDraft(int jobId, FieldReportInput request, CancellationToken ct)
+    {
+        await field.SaveReportAsync(jobId, Actor, request, false, clock.GetUtcNow(), ct);
+        return NoContent();
+    }
+
+    [HttpPost("reports")]
+    public async Task<IActionResult> Submit(int jobId, FieldReportInput request, CancellationToken ct)
+    {
+        await field.SaveReportAsync(jobId, Actor, request, true, clock.GetUtcNow(), ct);
+        return NoContent();
+    }
+
+    [HttpPost("reports/review")]
+    public async Task<IActionResult> Review(int jobId, FieldDecision request, CancellationToken ct)
+    {
+        await field.ReviewAsync(jobId, Actor, request, clock.GetUtcNow(), ct);
+        return NoContent();
+    }
+
+    [HttpPost("trip/schedule")]
+    public async Task<IActionResult> Schedule(int jobId, FieldSchedule request, CancellationToken ct)
+    {
+        await field.ScheduleAsync(jobId, Actor, request, clock.GetUtcNow(), ct);
+        return NoContent();
+    }
+}

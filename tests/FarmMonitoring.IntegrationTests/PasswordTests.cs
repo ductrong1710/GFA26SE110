@@ -20,7 +20,7 @@ public sealed class PasswordTests : IAsyncLifetime
     private HttpClient client = null!;
     private const string Old = "Test-password-123!";
     private const string New = "Changed-password-456!";
-    private sealed class Mailbox : IEmailSender
+    internal sealed class Mailbox : IEmailSender
     {
         public ConcurrentQueue<EmailMessage> Messages { get; } = new();
         public SemaphoreSlim Received { get; } = new(0);

@@ -21,8 +21,10 @@ public sealed class PayOsSettings
     public bool IsValid()
     {
         var noCredentials = string.IsNullOrWhiteSpace(ClientId) && string.IsNullOrWhiteSpace(ApiKey) && string.IsNullOrWhiteSpace(ChecksumKey);
+        if (noCredentials) return true;
+
         var noRedirects = string.IsNullOrWhiteSpace(ReturnUrl) && string.IsNullOrWhiteSpace(CancelUrl);
-        return (noCredentials || HasCredentials) && (noRedirects || (IsHttps(ReturnUrl) && IsHttps(CancelUrl)));
+        return HasCredentials && (noRedirects || (IsHttps(ReturnUrl) && IsHttps(CancelUrl)));
     }
 
     private bool HasCredentials => !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ApiKey) && !string.IsNullOrWhiteSpace(ChecksumKey);
@@ -84,11 +86,23 @@ public sealed class PayOsSdkClient(IOptions<PayOsSettings> options, ILogger<PayO
             webhook.Amount, webhook.PaymentLinkId ?? "", webhook.Reference ?? "", webhook.TransactionDateTime ?? "");
     }
 
+    public async Task CancelPaymentLinkAsync(long orderCode, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        await Client().PaymentRequests.CancelAsync(orderCode, "Rental deposit expired");
+    }
+
+    public async Task CancelSiteVisitPaymentLinkAsync(long orderCode, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        await Client().PaymentRequests.CancelAsync(orderCode, "Customer switched to online consultation");
+    }
+
     public async Task<PayOsProviderStatus> GetPaymentStatusAsync(long orderCode, CancellationToken ct)
     {
         var result = await Client().PaymentRequests.GetAsync(orderCode);
         var transaction = result.Transactions?.LastOrDefault();
         return new(result.Status.ToString(), result.AmountPaid, result.Id, transaction?.Reference ?? "",
-            transaction?.TransactionDateTime ?? "");
+            transaction?.TransactionDateTime ?? "", result.OrderCode, result.Amount, $"https://pay.payos.vn/web/{result.Id}");
     }
 }

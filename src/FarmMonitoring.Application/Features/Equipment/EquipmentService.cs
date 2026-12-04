@@ -159,9 +159,13 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
         gateway.Code = request.Code.Trim(); gateway.Name = request.Name.Trim(); gateway.GatewayType = request.GatewayType;
         gateway.Status = request.Status.Trim(); gateway.UavId = request.UavId; gateway.BatteryPercent = request.BatteryPercent;
         gateway.FirmwareVersion = request.FirmwareVersion;
+        if (request.HardwareType is not null) gateway.HardwareType = request.HardwareType;
+        if (request.HardwareModel is not null)
+            gateway.HardwareModel = string.IsNullOrWhiteSpace(request.HardwareModel) ? null : request.HardwareModel.Trim();
     }
     private static UavResponse ToResponse(Uav x) => new(x.Id, x.Code, x.Name, x.Model, x.Status, x.BatteryPercent, x.LastSeenAt, x.IsActive, x.CreatedAt, x.UpdatedAt, null, x.SerialNumber, x.Manufacturer, x.CommissionedAt, x.WarrantyUntil, x.WarrantyNotes);
     private GatewayResponse ToResponse(Gateway x) => new(x.Id, x.Code, x.Name, x.GatewayType,
         GatewayPresence.Status(x.IsActive, x.LastSeenAt, clock.GetUtcNow()), x.UavId, x.BatteryPercent, x.LastSeenAt,
-        x.FirmwareVersion, x.IsActive, x.CreatedAt, x.UpdatedAt, null, x.SerialNumber, x.Manufacturer, x.CommissionedAt, x.WarrantyUntil, x.WarrantyNotes);
+        x.FirmwareVersion, x.IsActive, x.CreatedAt, x.UpdatedAt, null, x.SerialNumber, x.Manufacturer, x.CommissionedAt, x.WarrantyUntil, x.WarrantyNotes,
+        x.HardwareType, x.HardwareModel, x.LegacyGatewayType);
 }

@@ -1,0 +1,42 @@
+using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.PublicInformation;
+using FarmMonitoring.Domain.Entities;
+
+namespace FarmMonitoring.Application.Interfaces;
+
+public sealed record StockEntry(string Sku, string DeviceCode, decimal? PurchasePrice, string? BatchCode,
+    string? Supplier, DateOnly? ImportDate, string? Note, int? SourceRow = null, string? Title = null,
+    string[]? Measurements = null, EvidenceImageData? Image = null, string? TechnicalSpecifications = null);
+public sealed record StockImportRow(int Row, StockEntry? Entry, string? Error);
+public sealed record StockImportRequest(StockEntry[] Entries, bool NewType = false);
+public sealed record StockStatusRequest(InventoryDeviceStatus Status, InventoryDeviceStatus ExpectedStatus, string Reason);
+public sealed record UpdateInventoryTypeRequest(string Title, string[] Measurements, EvidenceImageData? Image, string? TechnicalSpecifications = null,
+    string? DeploymentRole = null);
+public sealed record StockProduct(int Id, string? Sku, string Title, string? Model, decimal? EstimatedMonthlyRentVnd,
+    string? MeasurementsJson, int Revision, int Total, int AvailableQuantity, int Damaged, int Retired, bool HasImage,
+    decimal? PurchaseTotal = null, int? PublicContentId = null, bool? Published = null, string? TechnicalSpecifications = null,
+    int? InventoryDeviceTypeId = null, int HeldQuantity = 0, string? DeploymentRole = null);
+public sealed record RentalCatalogProduct(int Id, string? Sku, string Title, string? Model, decimal? EstimatedMonthlyRentVnd,
+    string? MeasurementsJson, int Revision, int AvailableQuantity, bool HasImage, string? TechnicalSpecifications = null,
+    int? InventoryDeviceTypeId = null, int? PublicContentId = null, string? DeploymentRole = null);
+public sealed record StockEvent(int Id, int StockImportId, string DeviceCode, int ActorId, DateTimeOffset CreatedAt,
+    InventoryDeviceStatus? PreviousStatus, InventoryDeviceStatus Status, string? Reason);
+public sealed record StockReceipt(int Id, int ActorId, DateTimeOffset CreatedAt, string? SourceFile,
+    int Quantity, decimal? PurchaseTotal, InventoryDevice[] Devices);
+public sealed record StockReceiptSummary(int Id, int ActorId, DateTimeOffset CreatedAt, string? SourceFile, int Quantity, decimal? PurchaseTotal);
+
+public interface IInventoryRepository
+{
+    Task<StockProduct[]> ProductsAsync(bool rentableOnly, CancellationToken ct);
+    Task<StockProduct[]> PublicationCandidatesAsync(CancellationToken ct);
+    Task<PublicImage?> ProductImageAsync(int id, CancellationToken ct, bool publicProduct = false);
+    Task UpdateTypeAsync(int id, UpdateInventoryTypeRequest request, CancellationToken ct);
+    Task<PagedResult<InventoryDevice>> DevicesAsync(int productId, string? search, InventoryDeviceStatus? status,
+        string? batch, DateOnly? date, PageQuery page, CancellationToken ct);
+    Task<PagedResult<StockEvent>> HistoryAsync(string? search, PageQuery page, CancellationToken ct);
+    Task<StockReceipt> ReceiptAsync(int id, CancellationToken ct);
+    Task<PagedResult<StockReceiptSummary>> ReceiptsAsync(PageQuery page, CancellationToken ct);
+    Task<StockImportRow[]> PreviewAsync(StockEntry[] entries, CancellationToken ct);
+    Task<int> ImportAsync(StockEntry[] entries, int actorId, CancellationToken ct, string? sourceFile = null, bool newType = false);
+    Task ChangeStatusAsync(int id, StockStatusRequest request, int actorId, CancellationToken ct);
+}

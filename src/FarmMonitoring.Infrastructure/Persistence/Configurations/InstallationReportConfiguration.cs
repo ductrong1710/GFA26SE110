@@ -8,6 +8,8 @@ public sealed class InstallationReportConfiguration : IEntityTypeConfiguration<I
     public void Configure(EntityTypeBuilder<InstallationReport> b)
     {
         b.ToTable("installation_reports"); b.HasKey(x => x.Id);
+        b.HasOne<InstallationTrip>().WithMany().HasForeignKey(x => x.FieldTripId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.FieldSnapshotJson).HasColumnType("jsonb");
         b.Property(x => x.PaperworkJson).HasColumnName("paperwork_json").HasColumnType("jsonb");
         b.Property(x => x.CompletedAt).HasColumnName("completed_at");
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();

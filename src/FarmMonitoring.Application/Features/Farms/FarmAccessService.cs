@@ -6,8 +6,8 @@ namespace FarmMonitoring.Application.Features.Farms;
 
 public sealed record FarmAccessScope(int UserId, bool IsAdministrator);
 public enum FarmResource { Farm, Zone, SensorNode, SensorChannel, Mission, Alert }
-public sealed record ResourceFarm(int? FarmId, int? OwnerId = null);
-public sealed record ResourceFarmReference(int Id, int? FarmId);
+public sealed record ResourceFarm(int? FarmId, int? OwnerId = null, bool RentalExpired = false, bool PendingExpansion = false);
+public sealed record ResourceFarmReference(int Id, int? FarmId, bool RentalExpired = false, bool PendingExpansion = false);
 
 public sealed class FarmAccessService(IFarmAccessRepository repository, IAuthRepository users, ICurrentUser current)
 {
@@ -28,7 +28,7 @@ public sealed class FarmAccessService(IFarmAccessRepository repository, IAuthRep
     {
         var scope = await GetScopeAsync(ct);
         var resolved = await repository.ResolveAsync(resource, id, ct) ?? throw new NotFoundException($"{resource} not found.");
-        if (!scope.IsAdministrator && (resolved.OwnerId is int ownerId && ownerId != scope.UserId ||
+        if (resolved.PendingExpansion || !scope.IsAdministrator && (resolved.RentalExpired || resolved.OwnerId is int ownerId && ownerId != scope.UserId ||
             resolved.FarmId is not int farmId || !await repository.IsUserAssignedToFarmAsync(scope.UserId, farmId, ct)))
             throw AccessDeniedException.OutsideScope();
     }
@@ -39,14 +39,22 @@ public sealed class FarmAccessService(IFarmAccessRepository repository, IAuthRep
         var scope = await GetScopeAsync(ct);
         var resolved = await repository.ResolveManyAsync(resource, ids, ct);
         if (resolved.Length != ids.Distinct().Count()) throw new NotFoundException($"A selected {resource} was not found.");
+        if (resolved.Any(x => x.PendingExpansion)) throw AccessDeniedException.OutsideScope();
         if (scope.IsAdministrator) return;
         var allowed = (await repository.GetAccessibleFarmIdsAsync(scope, ct)).ToHashSet();
-        if (resolved.Any(x => x.FarmId is not int farm || !allowed.Contains(farm))) throw AccessDeniedException.OutsideScope();
+        if (resolved.Any(x => x.RentalExpired || x.FarmId is not int farm || !allowed.Contains(farm))) throw AccessDeniedException.OutsideScope();
     }
 
     public async Task CheckFilterAsync(FarmResource resource, int? id, CancellationToken ct)
     {
         if (id.HasValue) await EnsureAsync(resource, id.Value, ct);
+    }
+
+    public async Task EnsureHistoricalSensorReadAsync(FarmResource resource, int id, CancellationToken ct)
+    {
+        var scope = await GetScopeAsync(ct);
+        if (scope.IsAdministrator || await repository.HasHistoricalSensorReadAccessAsync(scope.UserId, resource, id, ct)) return;
+        await EnsureAsync(resource, id, ct);
     }
 
     public async Task<int[]> GetAccessibleFarmIdsAsync(CancellationToken ct) =>

@@ -41,6 +41,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Uav> Uavs => Set<Uav>();
     public DbSet<Gateway> Gateways => Set<Gateway>();
     public DbSet<GatewayCredential> GatewayCredentials => Set<GatewayCredential>();
+    public DbSet<GatewaySensorRegistration> GatewaySensorRegistrations => Set<GatewaySensorRegistration>();
     public DbSet<SensorThreshold> SensorThresholds => Set<SensorThreshold>();
     public DbSet<Mission> Missions => Set<Mission>();
     public DbSet<MissionTarget> MissionTargets => Set<MissionTarget>();
@@ -49,6 +50,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<TelemetryRecord> TelemetryRecords => Set<TelemetryRecord>();
     public DbSet<SensorReading> SensorReadings => Set<SensorReading>();
     public DbSet<SyncBatch> SyncBatches => Set<SyncBatch>();
+    public DbSet<OfflineCollectionGrant> OfflineCollectionGrants => Set<OfflineCollectionGrant>();
     public DbSet<CollectionAttempt> CollectionAttempts => Set<CollectionAttempt>();
     public DbSet<Alert> Alerts => Set<Alert>();
     public DbSet<AlertHistory> AlertHistories => Set<AlertHistory>();

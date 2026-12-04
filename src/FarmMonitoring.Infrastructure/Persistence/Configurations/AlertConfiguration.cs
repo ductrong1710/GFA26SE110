@@ -25,6 +25,9 @@ public sealed class AlertConfiguration : IEntityTypeConfiguration<Alert>
         b.Property(x => x.MissionId).HasColumnName("mission_id");
         b.Property(x => x.Message).HasColumnName("message").HasColumnType("text").IsRequired();
         b.Property(x => x.TriggeredValue).HasColumnName("triggered_value").HasPrecision(18, 6);
+        b.Property(x => x.HistoricalFarmId).HasColumnName("historical_farm_id");
+        b.Property(x => x.HistoricalZoneId).HasColumnName("historical_zone_id");
+        b.Property(x => x.HistoricalOwnerId).HasColumnName("historical_owner_id");
         b.Property(x => x.OpenedAt).HasColumnName("opened_at");
         b.Property(x => x.AcknowledgedAt).HasColumnName("acknowledged_at");
         b.Property(x => x.ClosedAt).HasColumnName("closed_at");
@@ -35,5 +38,6 @@ public sealed class AlertConfiguration : IEntityTypeConfiguration<Alert>
         b.HasOne(x => x.Mission).WithMany().HasForeignKey(x => x.MissionId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.AlertType, x.Status, x.SensorChannelId });
         b.HasIndex(x => new { x.Status, x.OpenedAt });
+        b.HasIndex(x => new { x.HistoricalOwnerId, x.HistoricalFarmId, x.HistoricalZoneId, x.OpenedAt });
     }
 }

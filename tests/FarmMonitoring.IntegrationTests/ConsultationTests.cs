@@ -10,9 +10,13 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;
 
-[Collection("PostgreSQL Auth")]
-public sealed class ConsultationTests(ApiFactory factory)
+public sealed class ConsultationTests : IAsyncLifetime
 {
+    private readonly ApiFactory factory = new();
+
+    public Task InitializeAsync() => factory.InitializeAsync();
+    public Task DisposeAsync() => factory.DisposeAsync().AsTask();
+
     private const string EvidencePng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=";
     private async Task<HttpClient> Login(string email)
     {
@@ -22,6 +26,71 @@ public sealed class ConsultationTests(ApiFactory factory)
         var data = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", data.GetProperty("accessToken").GetString());
         return client;
+    }
+
+    [Fact]
+    public async Task New_garden_consultation_uses_the_authenticated_owner_without_creating_a_farm()
+    {
+        using var visitor = factory.CreateApiClient();
+        using var owner = await Login("owner@example.com");
+        using var admin = await Login("admin@example.com");
+        using var engineer = await Login("engineer@example.com");
+        const string path = "/api/consultations/my/new-garden";
+        const string contactPath = path + "/contact";
+        async Task<JsonElement> Contact(HttpClient client) =>
+            (await client.GetFromJsonAsync<JsonElement>(contactPath)).GetProperty("data");
+        var body = new { farmLocation = "New garden", farmArea = 2m, cropType = "Coffee", serviceNeed = "Advice",
+            content = "New site", preferredChannel = "ON_SITE", ownerId = -99, phone = "+84901234567" };
+        // A public lead with the same contact identity is not linked to the account.
+        Assert.Equal(HttpStatusCode.Created, (await visitor.PostAsJsonAsync("/api/consultations", new
+        {
+            customerName = "Test Account", email = "owner@example.com", phone = "+84909999999",
+            body.farmLocation, body.farmArea, body.cropType, body.serviceNeed, body.content, body.preferredChannel
+        })).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await Contact(owner)).GetProperty("phone").ValueKind);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await visitor.GetAsync(contactPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync(contactPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await visitor.PostAsJsonAsync(path, body)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.PostAsJsonAsync(path, body)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync(path, body with { farmArea = 0m })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync(path, body with { phone = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync(path, body with { phone = "123456" })).StatusCode);
+        var response = await owner.PostAsJsonAsync(path, body);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt32();
+        var own = await owner.GetFromJsonAsync<JsonElement>($"/api/consultations/my/{id}");
+        Assert.Equal("New garden", own.GetProperty("data").GetProperty("farmLocation").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/api/consultations/my")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync("/api/consultations/my/2147483647")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync($"/api/consultations/my/{id}")).StatusCode);
+        const string otherEmail = "other-garden-owner@example.com";
+        (await admin.PostAsJsonAsync("/api/users", new { email = otherEmail, fullName = "Other garden owner",
+            password = "Test-password-123!", roles = new[] { "FarmOwner" } })).EnsureSuccessStatusCode();
+        using var otherOwner = await Login(otherEmail);
+        Assert.Equal(JsonValueKind.Null, (await Contact(otherOwner)).GetProperty("phone").ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound, (await otherOwner.GetAsync($"/api/consultations/my/{id}")).StatusCode);
+        var otherList = await otherOwner.GetFromJsonAsync<JsonElement>("/api/consultations/my");
+        Assert.Equal(0, otherList.GetProperty("data").GetArrayLength());
+        var detail = (await admin.GetFromJsonAsync<JsonElement>($"/api/consultations/{id}")).GetProperty("data");
+        Assert.True(detail.GetProperty("ownerId").GetInt32() > 0);
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("farmId").ValueKind);
+        Assert.Equal("owner@example.com", detail.GetProperty("email").GetString());
+        Assert.Equal(body.phone, detail.GetProperty("phone").GetString());
+        Assert.Equal("NEW", detail.GetProperty("status").GetString());
+        Assert.Contains(detail.GetProperty("history").EnumerateArray(), x => x.GetProperty("action").GetString() == "SUBMITTED");
+        Assert.Equal(body.phone, (await Contact(owner)).GetProperty("phone").GetString());
+        var edited = body with { phone = "+84907654321" };
+        var next = await owner.PostAsJsonAsync(path, edited);
+        Assert.Equal(HttpStatusCode.Created, next.StatusCode);
+        var nextId = (await next.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt32();
+        Assert.Equal(edited.phone, (await Contact(owner)).GetProperty("phone").GetString());
+        Assert.Equal(body.phone, (await admin.GetFromJsonAsync<JsonElement>($"/api/consultations/{id}"))
+            .GetProperty("data").GetProperty("phone").GetString());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Consultations.Where(x => x.Id == nextId)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.Phone, "legacy"));
+        Assert.Equal(body.phone, (await Contact(owner)).GetProperty("phone").GetString());
     }
 
     [Fact]
@@ -48,11 +117,18 @@ public sealed class ConsultationTests(ApiFactory factory)
         Assert.Contains(notifications.GetProperty("data").EnumerateArray(), x =>
             x.GetProperty("message").GetString()!.Contains($"Yêu cầu tư vấn #{id} "));
         Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync($"/api/consultations/{id}")).StatusCode);
+        var beforeAssignment = await engineer.GetFromJsonAsync<JsonElement>("/api/consultations?pageSize=100");
+        Assert.DoesNotContain(beforeAssignment.GetProperty("data").EnumerateArray(), x => x.GetProperty("id").GetInt32() == id);
         var inbox = await admin.GetFromJsonAsync<JsonElement>("/api/consultations?inbox=true&pageSize=100");
         var item = inbox.GetProperty("data").EnumerateArray().Single(x => x.GetProperty("id").GetInt32() == id);
         Assert.False(item.TryGetProperty("phone", out _));
         using var assigningAdmin = await Login("admin@example.com");
         await ConsultationTestAssignment.AssignAsync(assigningAdmin, engineer, $"/api/consultations/{id}");
+        var assigned = await engineer.GetFromJsonAsync<JsonElement>("/api/consultations?pageSize=100");
+        var summary = assigned.GetProperty("data").EnumerateArray().Single(x => x.GetProperty("id").GetInt32() == id);
+        Assert.Equal("Consultation customer", summary.GetProperty("customerName").GetString());
+        Assert.False(summary.TryGetProperty("phone", out _));
+        Assert.False(summary.TryGetProperty("email", out _));
         Assert.Equal(HttpStatusCode.Forbidden, (await engineer.PostAsJsonAsync($"/api/consultations/{id}/assign", new { engineerId = 1 })).StatusCode);
         (await engineer.PostAsJsonAsync($"/api/consultations/{id}/follow-ups", new
         { notes = "Called customer", contactResult = "Customer answered", nextAction = "Arrange survey" })).EnsureSuccessStatusCode();
@@ -103,7 +179,9 @@ public sealed class ConsultationTests(ApiFactory factory)
         var results = await Task.WhenAll(admin.PostAsJsonAsync(next + "/assign", new { engineerId }),
             admin.PostAsJsonAsync(last + "/assign", new { engineerId }));
         Assert.Single(results, response => response.IsSuccessStatusCode);
-        Assert.Single(results, response => response.StatusCode == HttpStatusCode.Conflict);
+        var atCapacity = Assert.Single(results, response => response.StatusCode == HttpStatusCode.Conflict);
+        var capacityError = await atCapacity.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Đã đạt giới hạn công việc", capacityError.GetProperty("message").GetString());
         var unassigned = results[0].IsSuccessStatusCode ? last : next;
         Assert.Equal(10, (await Candidate(unassigned)).GetProperty("openCount").GetInt32());
 
@@ -121,7 +199,22 @@ public sealed class ConsultationTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(first + "/assign", new { engineerId })).StatusCode);
         await ConsultationTestAssignment.AssignAsync(admin, engineer, unassigned);
         using var closed = await engineer.PostAsJsonAsync(unassigned + "/close", new { status = "COMPLETED" });
-        closed.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, closed.StatusCode);
+        using var invalidCancellation = await engineer.PostAsJsonAsync(unassigned + "/return-requests", new { cancelConsultation = true, reason = " " });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidCancellation.StatusCode);
+        using var cancellation = await engineer.PostAsJsonAsync(unassigned + "/return-requests", new { cancelConsultation = true, reason = "Khách hàng không còn nhu cầu" });
+        cancellation.EnsureSuccessStatusCode();
+        var cancellationData = (await cancellation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        Assert.Equal("IN_PROGRESS", cancellationData.GetProperty("status").GetString());
+        Assert.False(cancellationData.GetProperty("canRequestReturn").GetBoolean());
+        var cancelEvent = cancellationData.GetProperty("history").EnumerateArray().Last();
+        Assert.Equal("CANCEL_REQUESTED", cancelEvent.GetProperty("action").GetString());
+        var cancelDecision = new { requestId = cancelEvent.GetProperty("id").GetInt32(), approve = true };
+        using var engineerReview = await engineer.PostAsJsonAsync(unassigned + "/return-requests/review", cancelDecision);
+        Assert.Equal(HttpStatusCode.Forbidden, engineerReview.StatusCode);
+        using var adminReview = await admin.PostAsJsonAsync(unassigned + "/return-requests/review", cancelDecision);
+        adminReview.EnsureSuccessStatusCode();
+        Assert.Equal("CANCELLED", (await adminReview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("status").GetString());
         Assert.Equal(9, (await Candidate(first)).GetProperty("openCount").GetInt32());
     }
 
@@ -143,7 +236,9 @@ public sealed class ConsultationTests(ApiFactory factory)
         var claims = await Task.WhenAll(admin.PostAsJsonAsync($"/api/consultations/{id}/assign", new { engineerId = firstId }),
             admin.PostAsJsonAsync($"/api/consultations/{id}/assign", new { engineerId = secondId }));
         Assert.Single(claims, x => x.StatusCode == HttpStatusCode.OK);
-        Assert.Single(claims, x => x.StatusCode == HttpStatusCode.Conflict);
+        var conflictingClaim = Assert.Single(claims, x => x.StatusCode == HttpStatusCode.Conflict);
+        var conflict = await conflictingClaim.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Phân công đã thay đổi hoặc hồ sơ đã đóng. Vui lòng tải lại hồ sơ.", conflict.GetProperty("message").GetString());
         var loser = claims[0].IsSuccessStatusCode ? second : first;
         Assert.Equal(HttpStatusCode.Forbidden, (await loser.GetAsync($"/api/consultations/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await loser.PostAsJsonAsync($"/api/consultations/{id}/follow-ups",
@@ -155,7 +250,7 @@ public sealed class ConsultationTests(ApiFactory factory)
         var path = $"/api/consultations/{id}";
         await ConsultationTestAssignment.AcceptAsync(winner, path, claims.Single(x => x.IsSuccessStatusCode));
         using var changed = await admin.PostAsJsonAsync(path + "/assign", new { engineerId = loserId, expectedEngineerId = winnerId });
-        changed.EnsureSuccessStatusCode();
+        Assert.True(changed.IsSuccessStatusCode, await changed.Content.ReadAsStringAsync());
         var detail = (await changed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
         Assert.Equal(loserId, detail.GetProperty("engineerId").GetInt32());
         var history = detail.GetProperty("history").EnumerateArray().ToArray();
@@ -170,6 +265,134 @@ public sealed class ConsultationTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, (await loser.GetAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/assign",
             new { engineerId = winnerId, expectedEngineerId = winnerId })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Pending_replacement_and_rejection_are_distinct_and_manual_assignment_preserves_candidate_order()
+    {
+        using var admin = await Login("admin@example.com");
+        using var first = await Login(await ConsultationTestAssignment.CreateEngineerAsync(admin));
+        using var second = await Login(await ConsultationTestAssignment.CreateEngineerAsync(admin));
+        using var visitor = factory.CreateApiClient();
+        var firstId = await ConsultationTestAssignment.EngineerIdAsync(first);
+        var secondId = await ConsultationTestAssignment.EngineerIdAsync(second);
+
+        async Task<string> Submit()
+        {
+            using var response = await visitor.PostAsJsonAsync("/api/consultations", new
+            {
+                customerName = "Assignment test", phone = "0901234567", email = "customer@example.com", farmLocation = "Can Tho", farmArea = 4,
+                cropType = "Coffee", preferredChannel = "ONLINE", serviceNeed = "Monitoring", content = "Request"
+            });
+            response.EnsureSuccessStatusCode();
+            var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt32();
+            return $"/api/consultations/{id}";
+        }
+
+        async Task<int> Attempt(HttpResponseMessage response)
+        {
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data")
+                .GetProperty("assignment").GetProperty("id").GetInt32();
+        }
+
+        var path = await Submit();
+        using var assigned = await admin.PostAsJsonAsync(path + "/assign", new { engineerId = firstId });
+        var original = await Attempt(assigned);
+        var replacement = new { engineerId = secondId, expectedEngineerId = firstId, expectedAssignmentId = original };
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(path + "/assign", replacement)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/assign", new
+        {
+            engineerId = firstId, replacement.expectedEngineerId, replacement.expectedAssignmentId, replacementReason = "Schedule"
+        })).StatusCode);
+        using var replaced = await admin.PostAsJsonAsync(path + "/assign", new
+        {
+            replacement.engineerId, replacement.expectedEngineerId, replacement.expectedAssignmentId, replacementReason = "Schedule"
+        });
+        var current = await Attempt(replaced);
+        Assert.NotEqual(original, current);
+        Assert.Equal(HttpStatusCode.Forbidden, (await first.PostAsJsonAsync(path + "/assignment-response",
+            new { assignmentId = original, accept = true })).StatusCode);
+        (await second.PostAsJsonAsync(path + "/assignment-response",
+            new { assignmentId = current, accept = false, reason = "Unavailable this week" })).EnsureSuccessStatusCode();
+
+        var candidates = (await admin.GetFromJsonAsync<JsonElement>(path + "/assignment-candidates"))
+            .GetProperty("data").EnumerateArray().ToArray();
+        var adminId = await ConsultationTestAssignment.EngineerIdAsync(admin);
+        Assert.DoesNotContain(candidates, x => x.GetProperty("id").GetInt32() == adminId);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Contains(await db.Notifications.AsNoTracking().Where(x => x.UserId == firstId &&
+                x.Channel == NotificationChannel.EMAIL && x.EmailAttempts == 0).ToListAsync(), x =>
+                x.Subject == "Lượt phân công tư vấn đã được hủy" && x.Message.Contains("Schedule"));
+            Assert.Contains(await db.Notifications.AsNoTracking().Where(x => x.UserId == secondId &&
+                x.Channel == NotificationChannel.EMAIL && x.EmailAttempts == 0).ToListAsync(), x =>
+                x.Subject == "Yêu cầu tư vấn được phân công" && x.Message.Contains("/app/consultations/"));
+        }
+        var counts = candidates.Select(x => x.GetProperty("openCount").GetInt32()).ToArray();
+        Assert.Equal(counts.Order(), counts);
+        var candidateIds = candidates.Select(x => x.GetProperty("id").GetInt32()).ToArray();
+        // Both test engineers have the same name and zero open cases after replacement and rejection.
+        Assert.True(Array.IndexOf(candidateIds, firstId) < Array.IndexOf(candidateIds, secondId));
+        var rejected = candidates.Single(x => x.GetProperty("id").GetInt32() == secondId);
+        Assert.Equal("Unavailable this week", rejected.GetProperty("rejectionReason").GetString());
+        Assert.False(rejected.GetProperty("canAssign").GetBoolean());
+        Assert.True(candidates.Single(x => x.GetProperty("id").GetInt32() == firstId).GetProperty("canAssign").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/assign", new { engineerId = secondId })).StatusCode);
+
+        var competing = await Task.WhenAll(Enumerable.Range(0, 2)
+            .Select(_ => admin.PostAsJsonAsync(path + "/assign", new { engineerId = firstId })));
+        var winner = Assert.Single(competing, response => response.IsSuccessStatusCode);
+        Assert.Single(competing, response => response.StatusCode == HttpStatusCode.Conflict);
+        var detail = (await winner.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        Assert.Equal(firstId, detail.GetProperty("engineerId").GetInt32());
+        Assert.Single(detail.GetProperty("history").EnumerateArray(), item =>
+            item.GetProperty("action").GetString() == "ASSIGNMENT_REPLACED" && item.GetProperty("notes").GetString() == "Schedule");
+        using var different = await admin.PostAsJsonAsync((await Submit()) + "/assign", new { engineerId = secondId });
+        await Attempt(different);
+
+        foreach (var accept in new[] { true, false })
+        {
+            var race = await Submit();
+            using var pending = await admin.PostAsJsonAsync(race + "/assign", new { engineerId = firstId });
+            var assignmentId = await Attempt(pending);
+            var response = first.PostAsJsonAsync(race + "/assignment-response",
+                new { assignmentId, accept, reason = accept ? null : "Cannot attend" });
+            var change = admin.PostAsJsonAsync(race + "/assign", new
+            {
+                engineerId = secondId, expectedEngineerId = firstId, expectedAssignmentId = assignmentId, replacementReason = "Schedule conflict"
+            });
+            await Task.WhenAll(response, change);
+            using var responseResult = await response;
+            using var changeResult = await change;
+            Assert.NotEqual(responseResult.IsSuccessStatusCode, changeResult.IsSuccessStatusCode);
+            if (responseResult.IsSuccessStatusCode)
+                Assert.Equal(HttpStatusCode.Conflict, changeResult.StatusCode);
+            else
+                Assert.Equal(HttpStatusCode.Forbidden, responseResult.StatusCode);
+        }
+
+        var noCandidates = await Submit();
+        await using var adminScope = factory.Services.CreateAsyncScope();
+        var testDb = adminScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var activeEngineers = await testDb.Users.Where(x => x.IsActive &&
+            x.UserRoles.Any(role => role.Role.Name == "FarmEngineer")).Select(x => x.Id).ToArrayAsync();
+        var engineerAccounts = testDb.Users.Where(x => activeEngineers.Contains(x.Id));
+        await engineerAccounts.ExecuteUpdateAsync(update => update.SetProperty(x => x.IsActive, false));
+        try
+        {
+            var empty = (await admin.GetFromJsonAsync<JsonElement>(noCandidates + "/assignment-candidates")).GetProperty("data");
+            Assert.Empty(empty.EnumerateArray());
+            using var unavailable = await admin.PostAsJsonAsync(noCandidates + "/assign", new { engineerId = firstId });
+            Assert.False(unavailable.IsSuccessStatusCode);
+            var unchanged = (await admin.GetFromJsonAsync<JsonElement>(noCandidates)).GetProperty("data");
+            Assert.Equal("NEW", unchanged.GetProperty("status").GetString());
+        }
+        finally
+        {
+            await engineerAccounts.ExecuteUpdateAsync(update => update.SetProperty(x => x.IsActive, true));
+        }
     }
 
     [Fact]
@@ -280,6 +503,7 @@ public sealed class ConsultationTests(ApiFactory factory)
         };
         using var assigningAdmin = await Login("admin@example.com");
         await ConsultationTestAssignment.AssignAsync(assigningAdmin, engineer, $"/api/consultations/{id}");
+        await ConsultationTestAssignment.SeedStartedSurveyVisitAsync(factory, id);
         Assert.Equal(HttpStatusCode.BadRequest, (await engineer.PostAsJsonAsync($"/api/consultations/{id}/surveys", Request(0, "Invalid image", "not-base64"))).StatusCode);
         var survey = await engineer.PostAsJsonAsync($"/api/consultations/{id}/surveys", Request(0, "Initial"));
         Assert.Equal(HttpStatusCode.Created, survey.StatusCode);
@@ -314,6 +538,7 @@ public sealed class ConsultationTests(ApiFactory factory)
         using var engineer = await Login("engineer@example.com");
         using var assigningAdmin = await Login("admin@example.com");
         await ConsultationTestAssignment.AssignAsync(assigningAdmin, engineer, $"/api/consultations/{id}");
+        await ConsultationTestAssignment.SeedStartedSurveyVisitAsync(factory, id);
         var survey = await engineer.PostAsJsonAsync($"/api/consultations/{id}/surveys", new
         { expectedRevision = 0, farmName = "Bound farm", farmLocation = "Farm", monitoringNeeds = "Moisture", zones = new[] { new { name = "North", installationLocation = "Edge" } } });
         survey.EnsureSuccessStatusCode();
@@ -349,15 +574,28 @@ public sealed class ConsultationTests(ApiFactory factory)
         using var engineer = await Login("engineer@example.com");
         using var assigningAdmin = await Login("admin@example.com");
         await ConsultationTestAssignment.AssignAsync(assigningAdmin, engineer, $"/api/consultations/{id}");
+        await ConsultationTestAssignment.SeedStartedSurveyVisitAsync(factory, id);
         var surveyResult = await engineer.PostAsJsonAsync($"/api/consultations/{id}/surveys", new
         { expectedRevision = 0, farmName = "Farm", farmLocation = "Can Tho", monitoringNeeds = "Soil moisture", zones = new[] { new { name = "North", installationLocation = "Canal" } } });
         surveyResult.EnsureSuccessStatusCode();
         var survey = (await surveyResult.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
-        int productId;
-        await using (var priceScope = factory.Services.CreateAsyncScope()) { var priceDb=priceScope.ServiceProvider.GetRequiredService<AppDbContext>(); var product=new FarmMonitoring.Domain.Entities.PublicContent { Kind=FarmMonitoring.Domain.Entities.PublicContentKind.DEVICE,Title="Rental sensor",Body="Sensor",Published=true,EstimatedMonthlyRentVnd=100000 };priceDb.PublicContent.Add(product);await priceDb.SaveChangesAsync();productId=product.Id; }
+        var rentalProduct = await OnlineConsultationReportTests.ImportTestProduct(assigningAdmin, quantity: 3);
+        var productId = rentalProduct.PublicContentId!.Value;
         object Proposal(int revision) => new { expectedRevision = revision, surveyId = survey.GetProperty("id").GetInt32(), rentalMonths = 6,
             requestedInstallationAt = DateTimeOffset.UtcNow.AddDays(7), notes = "Agreed monitoring needs",
             lines = new[] { new { surveyZoneId = survey.GetProperty("zones")[0].GetProperty("id").GetInt32(), deviceType = "Soil moisture sensor", quantity = 3, installationLocation = "Canal edge",publicContentId=productId } } };
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var products = db.PublicContent.Where(product => product.Id == productId);
+            await products.ExecuteUpdateAsync(update => update.SetProperty(product => product.AllowRental, false));
+
+            using var unavailable = await engineer.PostAsJsonAsync($"/api/consultations/{id}/proposals", Proposal(0));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, unavailable.StatusCode);
+            Assert.Contains("Rental product must have a published monthly price.", await unavailable.Content.ReadAsStringAsync());
+
+            await products.ExecuteUpdateAsync(update => update.SetProperty(product => product.AllowRental, true));
+        }
         var created = await engineer.PostAsJsonAsync($"/api/consultations/{id}/proposals", Proposal(0));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var first = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");

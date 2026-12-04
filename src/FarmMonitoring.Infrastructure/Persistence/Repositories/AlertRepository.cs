@@ -76,16 +76,18 @@ public sealed class AlertRepository(AppDbContext db) : IAlertRepository
     public Task SaveAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
     public async Task<PagedResult<AlertResponse>> ListAsync(AlertQuery query, FarmAccessScope scope, CancellationToken ct)
     {
-        var rows = db.Alerts.AsNoTracking().ForFarms(db, scope, FarmAccessQuery.AlertFarm);
+        var rows = FarmAccessQuery.VisibleAlerts(db, scope).AsNoTracking();
         if (query.Status is not null) { var value = Enum.Parse<AlertStatus>(query.Status); rows = rows.Where(x => x.Status == value); }
         if (query.Severity is not null) { var value = Enum.Parse<AlertSeverity>(query.Severity); rows = rows.Where(x => x.Severity == value); }
         if (query.AlertType is not null) { var value = Enum.Parse<AlertType>(query.AlertType); rows = rows.Where(x => x.AlertType == value); }
         if (query.SensorNodeId.HasValue) rows = rows.Where(x => x.SensorNodeId == query.SensorNodeId);
         if (query.GatewayId.HasValue) rows = rows.Where(x => x.GatewayId == query.GatewayId);
         if (query.MissionId.HasValue) rows = rows.Where(x => x.MissionId == query.MissionId);
-        if (query.FarmId.HasValue) rows = rows.Where(x => (x.SensorChannel != null ? (int?)x.SensorChannel.SensorNode.Zone.FarmId :
-            x.SensorNode != null ? x.SensorNode.Zone.FarmId : x.Mission != null ? x.Mission.FarmId : null) == query.FarmId);
-        if (query.ZoneId.HasValue) rows = rows.Where(x => x.SensorNode != null && x.SensorNode.ZoneId == query.ZoneId);
+        if (query.FarmId.HasValue) rows = rows.Where(x => x.SensorChannel != null
+            ? (x.HistoricalFarmId ?? x.SensorChannel.SensorNode.Zone.FarmId) == query.FarmId
+            : x.SensorNode != null ? (x.HistoricalFarmId ?? x.SensorNode.Zone.FarmId) == query.FarmId
+            : x.Mission != null && x.Mission.FarmId == query.FarmId);
+        if (query.ZoneId.HasValue) rows = rows.Where(x => (x.HistoricalZoneId ?? (x.SensorNode != null ? (int?)x.SensorNode.ZoneId : null)) == query.ZoneId);
         if (query.From.HasValue) { var from = query.From.Value.ToUniversalTime(); rows = rows.Where(x => x.OpenedAt >= from); }
         if (query.To.HasValue) { var to = query.To.Value.ToUniversalTime(); rows = rows.Where(x => x.OpenedAt <= to); }
         if (!string.IsNullOrWhiteSpace(query.Search)) rows = rows.Where(x => x.Message.Contains(query.Search.Trim()));

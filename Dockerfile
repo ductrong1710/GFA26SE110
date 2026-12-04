@@ -5,6 +5,7 @@ RUN dotnet publish src/FarmMonitoring.Api/FarmMonitoring.Api.csproj -c Release -
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 ENV ASPNETCORE_URLS=http://+:8080 \
     ASPNETCORE_HTTP_PORTS=8080 \
     HOME=/home/app

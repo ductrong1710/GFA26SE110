@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FarmMonitoring.Application.Features.Sync;
+using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 
@@ -12,7 +13,7 @@ public class UnresolvedRecordTests
     {
         var stored = new List<ArchivedSensorRecord>();
         var batches = new List<SyncBatch>();
-        var node = new SensorNode { Id = 1, DeviceCode = "node", IsActive = true, Zone = new Zone { FarmId = 1 } };
+        var node = new SensorNode { Id = 1, DeviceCode = "node", IsActive = true, ZoneId = 1, Zone = new Zone { Id = 1, FarmId = 1 } };
         var repo = SyncRetryTests.Proxy<ISyncRepository>((method, args) => method.Name switch
         {
             "ActiveGatewayFarmsAsync" => Task.FromResult(new HashSet<int> { 1 }),
@@ -28,10 +29,12 @@ public class UnresolvedRecordTests
         var missions = SyncRetryTests.Proxy<IMissionRepository>((method, args) => method.Name switch
         {
             "InTransactionAsync" => ((Delegate)args[0]!).DynamicInvoke(),
-            "LockGatewayAsync" => Task.FromResult<Gateway?>(new Gateway { Id = 1, IsActive = true }),
+            "LockGatewayAsync" => Task.FromResult<Gateway?>(new Gateway { Id = 1, IsActive = true, GatewayType = FarmMonitoring.Domain.Constants.GatewayTypes.Uav }),
             _ => throw new NotSupportedException(method.Name)
         });
-        var service = new SyncService(repo, missions, new SyncValidator(), TimeProvider.System, null!);
+        var (registrationRepo, entitlements, registrationService) = SyncRetryTests.AuthorizedRegistration(
+            SyncRetryTests.AuthorizedTargets(nodeOverride: node));
+        var service = new SyncService(repo, missions, registrationRepo, registrationService, entitlements, new SyncValidator(), TimeProvider.System, null!);
         var payload = JsonSerializer.SerializeToElement(new { deviceCode = "node", recordId = "node-1", sequence = 1,
             measuredAt = 0, collectedAt = 0, timeSynced = false, collectedTimeSynced = false,
             temperature = 23, humidity = (double?)null });

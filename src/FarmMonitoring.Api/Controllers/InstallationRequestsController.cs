@@ -13,7 +13,7 @@ namespace FarmMonitoring.Api.Controllers;
 public sealed class InstallationRequestsController(InstallationReviewService service) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<ApiPageResponse<InstallationSummary>>> List([FromQuery] PageQuery query, CancellationToken ct) =>
+    public async Task<ActionResult<ApiPageResponse<InstallationSummary>>> List([FromQuery] InstallationRequestQuery query, CancellationToken ct) =>
         Ok(ApiPageResponse<InstallationSummary>.From(await service.ListAsync(query, ct)));
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ApiResponse<InstallationDetail>>> Get(int id, CancellationToken ct) =>

@@ -1,5 +1,17 @@
 # DATABASE.md
 
+### Product catalog metadata — 2026-11-27
+
+Migration `20261127100000_ProductCatalogMetadata` extends the existing `public_content` table (no parallel product table). Nullable `sku`, `model`, `measurements_json` (JSONB) and `technical_specifications` are added for DEVICE entries. `allow_rental` defaults false so existing rows are not silently made rentable; `available` defaults true to preserve existing publication data. A filtered unique index enforces SKU uniqueness for DEVICE rows only. Existing published devices without catalog metadata are omitted from public/AE rental lists until an administrator completes their catalog details. The migration is additive and has not been applied to a shared or production database.
+
+Migration `20261125113328_SiteVisitRouteQuoteSnapshot` thêm hai cột nullable vào `site_visit_proposals`: `RouteSnapshotJson` (jsonb) và `TariffVersion` (text). Snapshot lưu A/B, số liệu và geometry OSRM, giá trị áp dụng, nguồn/lý do và phí hệ thống. Báo cáo cũ giữ giá trị đã lưu, với hai cột mới để null.
+
+### Báo cáo tư vấn trực tuyến miễn phí
+
+Migration `20261123051133_OnlineConsultationReports` thêm `online_consultation_reports`. Khóa chính `id` là integer identity. Cặp `consultation_id, revision` là duy nhất. `version` tăng ở mỗi thao tác ghi, kể cả khi tạo revision mới. Khóa ngoại trỏ đến consultation, tài khoản AE và tài khoản Admin xử lý.
+
+`content_json` kiểu JSONB giữ dữ liệu farm, diện tích khai báo, diện tích polygon theo m², GeoJSON và zone theo từng revision. Mỗi zone có `key` ổn định khi kế thừa bản trước. Nghiệp vụ triển khai tương lai có thể dùng cặp mã báo cáo và key của zone để truy vết bản đã duyệt.
+
 Migration `20261104011126_AdminReviewedDossierCustomer` adds nullable customer name and email to each proposal revision. Existing linked dossiers continue to use their owner and farm. Unlinked submissions retain the requested identity until an administrator approves or returns them.
 
 ### ExternalConsultationDossier — 2026-11-03
@@ -480,6 +492,9 @@ id                  int PK identity
 code                varchar(100) UNIQUE NOT NULL
 name                varchar(150) NOT NULL
 gateway_type        varchar(50) NOT NULL
+hardware_type       varchar(50) NULL
+hardware_model      varchar(150) NULL
+legacy_gateway_type varchar(50) NULL
 status              varchar(50) NOT NULL
 uav_id              int FK uavs(id) NULL
 last_seen_at        timestamptz NULL
@@ -498,6 +513,12 @@ updated_at          timestamptz NULL
 
 Unknown labels and hardware without flight evidence retain their recorded values pending administrator review. Explicit sensor labels with flight evidence also require review. An exact `SENSOR_GATEWAY` in that situation becomes `REVIEW: SENSOR_GATEWAY` to keep the conflicting UAV relationship available for inspection. Other conflicting spellings retain their original text. The migration preserves IDs, credentials, contact times and linked operational history. Downgrading drops the new index and check, and keeps the role values that were established during the upgrade. Keep a pre-upgrade inventory for the original hardware labels.
 
+`20261128121000_PreserveGatewayHardwareTypes` adds and populates `hardware_type` before the historical normalization when both are pending. If normalization already ran, a full EF upgrade applies the missing migration and captures the hardware labels still present. Recover overwritten labels from a pre-normalization export or verify the device model with the equipment custodian. Leave `hardware_type` null until verified.
+
+Use EF's pending-migration tracking for full upgrades. The repository-wide generated idempotent script fails on historical role migrations (`HumanUserRoles` and `UpdatedOperationalRoles`). The B1 idempotent ranges `SiteVisitReturnJourney` to `NormalizeGatewayTypes` and `CropConversionEstimateResponses` to `SeparateGatewayHardwareMetadata` can be replayed after their prerequisites are installed. Run the first range before normalizing a database that still has its original hardware labels.
+
+`20261201020200_SeparateGatewayHardwareMetadata` adds `hardware_model` and moves unresolved labels to `legacy_gateway_type`. Such rows use `UNCLASSIFIED` until an administrator confirms a role. Downgrading that migration restores the saved label for rows still awaiting review and drops model metadata.
+
 Before applying the migration, capture the recorded labels and their usage.
 
 ```sql
@@ -513,12 +534,12 @@ SELECT id, code, gateway_type, uav_id FROM gateways ORDER BY id;
 After applying the migration, this query lists the records that need an administrator's decision.
 
 ```sql
-SELECT g.id, g.code, g.gateway_type AS recorded_type, g.uav_id,
+SELECT g.id, g.code, g.gateway_type, g.hardware_type, g.hardware_model, g.legacy_gateway_type, g.uav_id,
        (SELECT count(*) FROM missions m WHERE m.gateway_id = g.id) AS missions,
        (SELECT count(*) FROM flight_tests f WHERE f.gateway_id = g.id) AS flight_tests,
        (SELECT count(*) FROM uav_service_requests s WHERE s.gateway_id = g.id) AS uav_services
 FROM gateways g
-WHERE g.gateway_type NOT IN ('UAV_GATEWAY', 'SENSOR_GATEWAY')
+WHERE g.gateway_type = 'UNCLASSIFIED' OR g.hardware_type IS NULL
 ORDER BY g.id;
 ```
 
@@ -1100,8 +1121,40 @@ Migration `20261118052607_SiteVisitPayOsPublicStatusToken` thêm token tra cứu
 Migration `20261115090000_ConsultationIntakeCropType` thêm `consultations.crop_type`, `consultations.preferred_channel` và `site_visit_proposals.garden_address`. Các cột cho phép null để giữ dữ liệu cũ. API bắt buộc cây trồng và lựa chọn ban đầu khi gửi yêu cầu mới, cùng địa chỉ vườn khi lập báo cáo tại vườn cho yêu cầu mới. Lịch sử phân công, yêu cầu trả hồ sơ và quyết định dùng các giá trị action mới trong `consultation_history`.
 
 Migration `20261115100000_SiteVisitOffices` tạo danh mục `site_visit_offices` cho quản trị viên. Báo cáo lưu thêm link Maps của trụ sở trong `site_visit_proposals.office_maps_url` để các bản đã gửi giữ thông tin điểm xuất phát. Báo cáo cũ có thể chưa có link trụ sở.
+
+### Snapshot thời gian khảo sát tại vườn
+
+Migration `20261126053721_SiteVisitPaymentTiming` thêm năm cột nullable cho `site_visit_proposals`. `WorkStartAt` và `PaymentDeadlineAt` là `timestamp with time zone`. Các cột còn lại lưu loại lịch, khoảng đệm theo phút và hiệu lực link tối đa theo phút. Migration chỉ thêm cột, dữ liệu cũ giữ giá trị nullable và hạn theo ngày cũ nếu có. Thời gian áp dụng của tuyến điều chỉnh đọc từ snapshot tuyến. Mỗi giao dịch PayOS tiếp tục lưu riêng thời gian tạo và hết hạn.
+
+
+**SiteVisitPreparationDuration.** Migration bổ sung hai cột nullable vào site_visit_proposals: PreparationDurationSeconds (numeric) và PreparationReason (varchar 1000). Dữ liệu lịch sử và hạn giao dịch payos_transactions không đổi. Hẹn lại sau thanh toán tiếp tục sử dụng biên nhận từ revision cũ và không tạo thêm biên nhận.
+# Chính sách đặt cọc thuê thiết bị — 2026-11-30
+
+Migration `20261130070409_RentalDepositPolicies` bổ sung lịch sử `rental_deposit_policy_versions` và snapshot duy nhất theo hold trong `rental_deposits`; seed phiên bản đầu 30% (3000 bps). Cọc giữ phiên bản/tỷ lệ, tổng tiền thuê theo snapshot DeviceProposal đã duyệt, tổng phí CropFlex, tiền cọc, thanh toán lần đầu và phần còn lại. Không lưu hoặc thu hạn mức hỗ trợ CropFlex. Downgrade chặn khi đã có snapshot cọc. Migration cộng thêm từ schema 75; chưa áp dụng lên database dùng chung/UAV.
+
+Migration `20261130073609_RentalDepositPayOs` mở rộng `payos_transactions` với loại `SITE_VISIT` mặc định hoặc `RENTAL_DEPOSIT`, và FK tùy chọn tới phương án thuê/hold. Giao dịch lịch sử giữ loại SiteVisit khi migrate. Chỉ một giao dịch đang tạo/chờ/đối soát tồn tại trên mỗi proposal thuê. Downgrade chặn nếu đã có giao dịch đặt cọc.
+
 # MF-02 additive schema (2026-11-19)
 
 Migration `20261119160021_Mf02AssetsAndUavServices` adds nullable `serial_number`, `manufacturer`, `commissioned_at`, `warranty_until`, `warranty_notes` to sensor_nodes/gateways/uavs. Old identity and rental/mission FKs remain intact. `asset_history` stores asset-specific actor/timestamp/context with restricted deletion.
 
 `uav_service_requests` owns requester/farm/zone, desired and scheduled windows, type, operator/scheduler, optional covered rental contract, optional unique Mission and independent flight/upload/acceptance state. `uav_service_quotes` stores immutable line JSON, VND total, scope/minutes and acceptance per `(request_id, version)`. `uav_service_payments` has one receipt per quote PK/FK, exact integer amount, paid time, reference/evidence and verifier/time. `uav_service_videos` stores unique private storage key, name/bytes/duration/uploader/retention, linked to its immutable request context. `uav_service_history` records decisions and actors. Operational FKs use RESTRICT. PostgreSQL advisory flight lock plus row locks guard transitions/reservations; request revision detects stale requests. No table or existing row is dropped in Up. Down removes MF-02 history, so do not downgrade an operational database without exporting/backing up these records.
+# B2.2.3.1 — Phân biệt SensorReading
+
+Migration `20261202225054_B2231SensorReadingPurpose` mở rộng `sensor_readings` bằng `purpose` nullable (`Operational` hoặc `InstallationTest`) và `installation_job_id` nullable FK tới `installation_jobs` (`RESTRICT`). Check constraint cho phép `(NULL,NULL)` để giữ nguyên dữ liệu legacy chưa rõ nguồn; `Operational` bắt buộc không có InstallationJob; `InstallationTest` bắt buộc có InstallationJob. Hai index phục vụ lọc theo purpose/channel/time và job/channel/time. Migration không gán default, không backfill, xóa hoặc ghi đè dữ liệu cũ.
+
+Operational Sync ghi purpose từ quyết định Backend, không nhận purpose từ thiết bị. Chỉ grant TEST trong tương lai mới được ghi `InstallationTest` cùng job tương ứng. Chưa có grant đó trong B2.2.3.1. API đọc vận hành lọc chính xác `Purpose=Operational`; dữ liệu legacy NULL được giữ trong bảng nhưng không được tự coi là vận hành hay nghiệm thu. Phân loại/backfill lịch sử cần rà provenance và quyết định riêng.
+
+# B2.2.3.2 — Offline collection grant and timestamp evidence
+
+Migration `20261203073605_B2232OfflineSyncGrant` adds `offline_collection_grants` with gateway, Mission and Farm identity; boot session and time-anchor IDs/timestamps; issue/expiry; Mission plan revision and launch session; immutable signed-scope JSON; separate registration-revocation JSON; random key nonce; and global revocation timestamp. Gateway/Mission FKs are RESTRICT and lookup/expiry indexes are added. It adds nullable `offline_grant_id`, `collection_elapsed_milliseconds`, `time_uncertainty_milliseconds`, `time_verification_status`, and `time_proof_hash` to `sensor_readings`, with a RESTRICT FK and grant/elapsed index. Existing online and legacy rows remain valid through nullable fields. The migration adds schema only: no data backfill, deletion or rewrite. Do not apply it to an application database without the normal deployment process.
+
+Grant scope is stored separately from mutable revocation metadata so revocation does not rewrite the signed entitlement snapshot. A reading stores the accepted grant ID, elapsed time, uncertainty, verification status and proof hash; raw proof keys/tokens are not stored on readings. `CollectedAt` remains the collection time and `ReceivedAt` remains server receipt time. `MeasuredAt` remains measurement time. `Purpose=Operational` is assigned only after all offline evidence and entitlement checks pass.
+
+# B2.2.4 — Historical sensor ownership snapshots
+
+Migration `20261203122022_B224HistoricalSensorOwnershipSnapshots` adds nullable provenance to `sensor_readings`: `historical_farm_id`, `historical_zone_id`, `historical_owner_id`, `historical_sensor_node_id`, `historical_sensor_serial`, `historical_channel_code`, contract/setup/serial identifiers, entitlement source and its valid start/end. A composite owner/Farm/Zone/measurement-time index supports scoped history queries. These columns intentionally have no cascading relationship to mutable Farm/device/contract rows; they preserve the accepted context when a physical identifier is reused.
+
+The migration also adds nullable historical Farm/Zone/owner snapshots and an owner/scope/opened-time index to `alerts`, plus required `offline_collection_grants.entitlement_snapshot_json` with default `[]`. The JSON contains Backend-derived entitlement/serial context covered by the grant scope hash; it is not returned as client credential data. The migration is additive and schema-only: it does not backfill or rewrite readings/alerts and does not delete rows. Existing grants receive an empty snapshot; they are not retroactively attributed. Do not apply this migration to an application database outside the normal deployment process.
+
+`SensorReading` snapshots are written only after Backend verifies entitlement at the verified collection timestamp. Online callers cannot submit the historical owner or Farm/Zone. Offline uploads use the immutable entitlement snapshot stored with the grant, not the device's current registration/location at upload. Purpose remains authoritative: only `Operational` is exposed as operational history; `InstallationTest` and `Purpose=NULL` are not promoted by this migration.

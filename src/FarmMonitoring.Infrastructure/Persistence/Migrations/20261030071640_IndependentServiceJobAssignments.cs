@@ -24,7 +24,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                 type: "integer",
                 nullable: true);
 
-            migrationBuilder.Sql("UPDATE service_jobs AS j SET rental_device_assignment_id = i.rental_device_assignment_id FROM device_incidents AS i WHERE j.incident_id = i.id");
+            migrationBuilder.Sql("UPDATE service_jobs AS j SET rental_device_assignment_id = i.rental_device_assignment_id FROM device_incidents AS i WHERE j.incident_id = i.id;");
             migrationBuilder.AlterColumn<int>(
                 name: "rental_device_assignment_id",
                 table: "service_jobs",

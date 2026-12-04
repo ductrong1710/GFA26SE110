@@ -63,7 +63,7 @@ public class SensorDataIntegrityTests(ApiFactory factory)
         var newType = new SensorType { Code = Guid.NewGuid().ToString("N"), Name = "Humidity", Unit = "%" };
         db.SensorChannels.Add(channel); db.SensorTypes.Add(newType);
         await db.SaveChangesAsync();
-        db.SensorReadings.Add(new SensorReading { SensorChannelId = channel.Id, SourceRecordKey = Guid.NewGuid().ToString("N"),
+        db.SensorReadings.Add(new SensorReading { SensorChannelId = channel.Id, Purpose = SensorReadingPurpose.Operational, SourceRecordKey = Guid.NewGuid().ToString("N"),
             Value = 25, MeasuredAt = DateTimeOffset.UtcNow, CollectedAt = DateTimeOffset.UtcNow, ReceivedAt = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();
         await using var editScope = factory.Services.CreateAsyncScope();

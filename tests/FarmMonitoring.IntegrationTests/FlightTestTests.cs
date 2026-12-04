@@ -57,6 +57,30 @@ public sealed class FlightTestTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden,(await admin.PostAsJsonAsync(Root,new {requestKey="revoked"})).StatusCode);
     }
 
+    [Fact]
+    public async Task Unclassified_gateway_cannot_create_or_reclaim_a_flight_test_but_can_report_landing()
+    {
+        var created = await Data(await admin.PostAsJsonAsync(Root, new { requestKey = "historical-claim" }));
+        var id = created.GetProperty("id").GetInt32();
+        var claim = $"{Device}/{id}/claim";
+        Assert.Equal("CLAIMED", (await Data(await device.PostAsJsonAsync(claim, new { }))).GetProperty("status").GetString());
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Gateways.Where(x => x.Id == gatewayId)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.GatewayType, "UNCLASSIFIED"));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await admin.PostAsJsonAsync(Root, new { requestKey = "new-command" })).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await Data(await device.GetAsync(Device + "/next"))).ValueKind);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await device.PostAsJsonAsync(claim, new { })).StatusCode);
+
+        var landing = new { status = "COMPLETED", takeoffAttempted = true, gatewayConnected = true,
+            uavConnected = true, landed = true, observedAltitudeCm = 100, heldMs = 3000 };
+        Assert.Equal("COMPLETED", (await Data(await device.PostAsJsonAsync($"{Device}/{id}/result", landing)))
+            .GetProperty("status").GetString());
+    }
+
     [Fact] public async Task Expired_commands_cannot_be_claimed_and_never_reappear()
     {
         var id=(await Data(await admin.PostAsJsonAsync(Root,new {requestKey="expire"}))).GetProperty("id").GetInt32();

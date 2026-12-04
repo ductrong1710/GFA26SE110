@@ -9,6 +9,7 @@ public interface IFarmAccessRepository
     Task<int[]> GetAccessibleFarmIdsAsync(FarmAccessScope scope, CancellationToken ct);
     Task<ResourceFarmReference[]> ResolveManyAsync(FarmResource resource, int[] ids, CancellationToken ct);
     Task<ResourceFarm?> ResolveAsync(FarmResource resource, int id, CancellationToken ct);
+    Task<bool> HasHistoricalSensorReadAccessAsync(int userId, FarmResource resource, int id, CancellationToken ct);
     Task<PagedResult<FarmMemberResponse>> MembersAsync(int farmId, PageQuery query, CancellationToken ct);
     Task<FarmMemberResponse> AssignAsync(int farmId, int userId, DateTimeOffset now, CancellationToken ct);
     Task<bool> RemoveAsync(int farmId, int userId, CancellationToken ct);

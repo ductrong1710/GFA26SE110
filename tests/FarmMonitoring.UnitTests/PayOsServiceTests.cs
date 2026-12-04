@@ -12,6 +12,36 @@ namespace FarmMonitoring.UnitTests;
 public sealed class PayOsServiceTests
 {
     [Fact]
+    public void Payos_is_optional_for_local_http_when_credentials_are_not_configured()
+    {
+        var settings = new PayOsSettings
+        {
+            ReturnUrl = "http://localhost:8081/payments/payos/return",
+            CancelUrl = "http://localhost:8081/payments/payos/cancel"
+        };
+
+        Assert.True(settings.IsValid());
+        Assert.False(settings.IsConfigured);
+    }
+
+    [Fact]
+    public void Payos_credentials_require_https_redirects_but_webhook_only_configuration_remains_valid()
+    {
+        var invalidCheckout = new PayOsSettings
+        {
+            ClientId = "client", ApiKey = "api", ChecksumKey = "checksum",
+            ReturnUrl = "http://localhost:8081/payments/payos/return",
+            CancelUrl = "http://localhost:8081/payments/payos/cancel"
+        };
+        var webhookOnly = new PayOsSettings { ClientId = "client", ApiKey = "api", ChecksumKey = "checksum" };
+
+        Assert.False(invalidCheckout.IsValid());
+        Assert.False(invalidCheckout.IsConfigured);
+        Assert.True(webhookOnly.IsValid());
+        Assert.False(webhookOnly.IsConfigured);
+    }
+
+    [Fact]
     public async Task Checkout_uses_reserved_proposal_amount_and_reuses_active_link()
     {
         var repository = new FakeRepository();
@@ -37,6 +67,36 @@ public sealed class PayOsServiceTests
         await Assert.ThrowsAsync<TimeoutException>(() => service.CheckoutAsync(44, 3, default));
         Assert.Equal("RECONCILIATION_REQUIRED", repository.Transaction!.Status);
         await Assert.ThrowsAsync<ConflictException>(() => service.CheckoutAsync(44, 3, default));
+        Assert.Equal(1, client.CreateCalls);
+    }
+
+    [Fact]
+    public async Task Rental_checkout_uses_saved_snapshot_expires_after_48_hours_and_reuses_reconciled_link()
+    {
+        var repository = new FakeRepository();
+        var client = new FakeClient();
+        var service = new PayOsService(repository, client, new TestUser(9), TimeProvider.System);
+
+        var first = await service.CheckoutRentalDepositAsync(44, 8, default);
+        var repeated = await service.CheckoutRentalDepositAsync(44, 8, default);
+
+        Assert.Equal(66000, client.LastAmount);
+        Assert.Equal(first!.OrderCode, repeated!.OrderCode);
+        Assert.Equal(1, client.CreateCalls);
+        Assert.InRange((first.ExpiresAt - repository.RentalTransaction!.CreatedAt).TotalHours, 47.99, 48);
+        Assert.Equal(first.ExpiresAt, repeated.ExpiresAt);
+    }
+
+    [Fact]
+    public async Task Lost_create_response_is_reconciled_to_existing_link_before_any_new_order()
+    {
+        var repository = new FakeRepository();
+        var client = new FakeClient { CreateException = new TimeoutException("lost response") };
+        var service = new PayOsService(repository, client, new TestUser(9), TimeProvider.System);
+        await Assert.ThrowsAsync<TimeoutException>(() => service.CheckoutRentalDepositAsync(44, 8, default));
+        var recovered = await service.CheckoutRentalDepositAsync(44, 8, default);
+        Assert.Equal("link-1", recovered!.PaymentLinkId);
+        Assert.Equal("https://payos.example/checkout", recovered.CheckoutUrl);
         Assert.Equal(1, client.CreateCalls);
     }
 
@@ -118,12 +178,14 @@ public sealed class PayOsServiceTests
         public int CreateCalls { get; private set; }
         public long LastAmount { get; private set; }
         public string? LastWebhookBody { get; private set; }
+        public long LastExpiryUnix { get; private set; }
         public Exception? CreateException { get; init; }
         public PayOsVerifiedWebhook Webhook { get; init; } = new(false, "01", 0, 0, "", "", "");
         public Task<PayOsLinkResult> CreatePaymentLinkAsync(long orderCode, long amountVnd, string description, string publicStatusToken, DateTimeOffset expiresAt, CancellationToken ct)
         {
             CreateCalls++;
             LastAmount = amountVnd;
+            LastExpiryUnix = expiresAt.ToUnixTimeSeconds();
             Assert.Matches("^[a-f0-9]{64}$", publicStatusToken);
             if (CreateException is not null) throw CreateException;
             return Task.FromResult(new PayOsLinkResult("link-1", "https://payos.example/checkout", "qr-data", expiresAt));
@@ -134,13 +196,26 @@ public sealed class PayOsServiceTests
             return Task.FromResult(Webhook);
         }
         public Task<PayOsProviderStatus> GetPaymentStatusAsync(long orderCode, CancellationToken ct) =>
-            Task.FromResult(new PayOsProviderStatus("Pending", 0, "link-1", "", ""));
+            Task.FromResult(new PayOsProviderStatus("Pending", 0, "link-1", "", "", orderCode, 66000, "https://payos.example/checkout"));
     }
 
     private sealed class FakeRepository : IPayOsRepository
     {
         public PayOsTransaction? Transaction { get; private set; }
+        public PayOsTransaction? RentalTransaction { get; private set; }
         public int WebhookCalls { get; private set; }
+        public Task<int?> FindApprovedRentalProposalIdAsync(int consultationId, CancellationToken ct) => Task.FromResult<int?>(null);
+        public Task<(PayOsTransaction Transaction, bool Created)> ReserveRentalDepositAsync(int consultationId, int proposalId, int actor, DateTimeOffset now, CancellationToken ct)
+        {
+            if (RentalTransaction is not null) return Task.FromResult((RentalTransaction, false));
+            RentalTransaction = new PayOsTransaction { OrderCode = 876543210, PaymentType = "RENTAL_DEPOSIT", RentalProposalId = proposalId,
+                RentalStockHoldId = 2, AmountVnd = 66000,
+                PublicStatusToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
+                CreatedBy = actor, CreatedAt = now, ExpiresAt = now.AddHours(48), Status = "CREATING" };
+            return Task.FromResult((RentalTransaction, true));
+        }
+        public Task NotifyRentalLinkFailureAsync(int consultationId, CancellationToken ct) => Task.CompletedTask;
+        public Task<PayOsTransaction?> LatestRentalAttemptAsync(int proposalId, CancellationToken ct) => Task.FromResult(RentalTransaction);
         public Task<(PayOsTransaction Transaction, bool Created)> ReserveAsync(int consultationId, int revision, int actor, DateTimeOffset now, CancellationToken ct)
         {
             if (Transaction is not null)
@@ -155,13 +230,30 @@ public sealed class PayOsServiceTests
         }
         public Task SaveLinkAsync(long orderCode, string paymentLinkId, string checkoutUrl, string qrCode, DateTimeOffset? expiresAt, CancellationToken ct)
         {
-            Transaction!.PaymentLinkId = paymentLinkId; Transaction.CheckoutUrl = checkoutUrl; Transaction.QrCode = qrCode; Transaction.Status = "PENDING";
+            var target = RentalTransaction?.OrderCode == orderCode ? RentalTransaction : Transaction;
+            target!.PaymentLinkId = paymentLinkId; target.CheckoutUrl = checkoutUrl; target.QrCode = qrCode; target.Status = "PENDING";
+            if (expiresAt is not null) target.ExpiresAt = expiresAt.Value;
             return Task.CompletedTask;
         }
-        public Task MarkUncertainAsync(long orderCode, CancellationToken ct) { Transaction!.Status = "RECONCILIATION_REQUIRED"; return Task.CompletedTask; }
+        public Task MarkUncertainAsync(long orderCode, CancellationToken ct)
+        {
+            var target = RentalTransaction?.OrderCode == orderCode ? RentalTransaction : Transaction;
+            target!.Status = "RECONCILIATION_REQUIRED";
+            return Task.CompletedTask;
+        }
         public Task<PayOsTransaction?> FindAsync(long orderCode, int actor, bool administrator, CancellationToken ct) => Task.FromResult(Transaction);
         public Task<string?> GetPublicStatusAsync(string token, CancellationToken ct) => Task.FromResult<string?>(Transaction?.Status);
         public Task<bool> ApplyVerifiedAsync(PayOsVerifiedWebhook webhook, DateTimeOffset verifiedAt, CancellationToken ct) { WebhookCalls++; return Task.FromResult(false); }
-        public Task ApplyReconciliationAsync(long orderCode, PayOsProviderStatus status, DateTimeOffset verifiedAt, CancellationToken ct) => Task.CompletedTask;
+        public Task ApplyReconciliationAsync(long orderCode, PayOsProviderStatus status, DateTimeOffset verifiedAt, CancellationToken ct)
+        {
+            var target = RentalTransaction?.OrderCode == orderCode ? RentalTransaction : Transaction;
+            if (target is not null && status.OrderCode == orderCode && status.AmountVnd == target.AmountVnd && status.Status == "Pending")
+            {
+                target.PaymentLinkId = status.PaymentLinkId;
+                target.CheckoutUrl = status.CheckoutUrl ?? "";
+                target.Status = "PENDING";
+            }
+            return Task.CompletedTask;
+        }
     }
 }

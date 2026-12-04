@@ -4,7 +4,8 @@ using FluentValidation;
 namespace FarmMonitoring.Application.Features.Sync;
 
 public sealed record SyncRecordRequest(string? SensorNodeCode, string? ChannelCode, string? SourceRecordKey,
-    JsonElement? Value, string? MeasuredAt, string? CollectedAt, string? QualityStatus);
+    JsonElement? Value, string? MeasuredAt, string? CollectedAt, string? QualityStatus,
+    OfflineCollectionEvidence? OfflineEvidence = null);
 public sealed record CollectionResultRequest(int SensorNodeId, string? Status, int AttemptNo, int RecordsReceived,
     DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string? ErrorCode, string? ErrorMessage);
 public sealed record UnresolvedRecordRequest(string? SensorNodeCode, string? SourceRecordKey, JsonElement? Payload);

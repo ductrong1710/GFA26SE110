@@ -19,6 +19,10 @@ public sealed class InstallationReport
     public bool? Approved { get; set; }
     public string? PaperworkJson { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
+    public int? FieldTripId { get; set; }
+    public bool? FieldComplete { get; set; }
+    public DateTimeOffset? ProposedReturnVisitAt { get; set; }
+    public string? FieldSnapshotJson { get; set; }
     public List<InstalledDeviceCheck> Devices { get; set; } = [];
     public List<EvidenceImage> Images { get; set; } = [];
 }

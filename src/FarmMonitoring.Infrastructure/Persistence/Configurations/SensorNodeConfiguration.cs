@@ -15,6 +15,8 @@ public sealed class SensorNodeConfiguration : IEntityTypeConfiguration<SensorNod
         b.Property(x => x.CommissionedAt).HasColumnName("commissioned_at").HasColumnType("timestamp with time zone");
         b.Property(x => x.WarrantyUntil).HasColumnName("warranty_until").HasColumnType("timestamp with time zone");
         b.Property(x => x.WarrantyNotes).HasColumnName("warranty_notes").HasMaxLength(2000);
+
+        b.HasOne<RentalSupplement>().WithMany().HasForeignKey(x => x.PendingRentalSupplementId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
         b.Property(x => x.ZoneId).HasColumnName("zone_id");
         b.Property(x => x.DeviceCode).HasColumnName("device_code").HasMaxLength(100).IsRequired();

@@ -108,7 +108,8 @@ public sealed class GatewayCredentialTests(ApiFactory factory)
         using var human = await Login();
         var key = (await Create(human, gateway.Id)).GetProperty("apiKey").GetString()!;
         using var device = Device(gateway.Code, key);
-        Assert.Equal(HttpStatusCode.OK, (await Sync(device, gateway.Id)).StatusCode);
+        // The key is valid, but an unleased UAV Gateway must not collect operational data.
+        Assert.Equal(HttpStatusCode.Forbidden, (await Sync(device, gateway.Id)).StatusCode);
         int missionId;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -154,7 +155,7 @@ public sealed class GatewayCredentialTests(ApiFactory factory)
         using var human = await Login();
         var key = (await Create(human, gateway.Id)).GetProperty("apiKey").GetString()!;
         using var device = Device(gateway.Code, key);
-        Assert.Equal(HttpStatusCode.OK, (await Sync(device, gateway.Id)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Sync(device, gateway.Id)).StatusCode);
         for (var i = 0; i < 2; i++)
             Assert.Equal(HttpStatusCode.NoContent, (await human.DeleteAsync(Path(gateway.Id))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Sync(device, gateway.Id)).StatusCode);
@@ -186,7 +187,7 @@ public sealed class GatewayCredentialTests(ApiFactory factory)
         using var oldDevice = Device(gateway.Code, previous);
         using var newDevice = Device(gateway.Code, key);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Sync(oldDevice, gateway.Id)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Sync(newDevice, gateway.Id)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Sync(newDevice, gateway.Id)).StatusCode);
         await using var scope = factory.Services.CreateAsyncScope();
         var rows = await scope.ServiceProvider.GetRequiredService<AppDbContext>().GatewayCredentials.Where(x => x.GatewayId == gateway.Id).ToListAsync();
         Assert.Equal(2, rows.Count);
@@ -340,7 +341,9 @@ public sealed class GatewayCredentialTests(ApiFactory factory)
         Assert.Empty(await db.GatewayCredentials.ToListAsync());
         Assert.True(await db.Gateways.AnyAsync(x => x.Id == gateway.Id && x.Code == "existing-gateway"));
         var upgraded = await db.Gateways.SingleAsync(x => x.Id == gateway.Id);
-        Assert.Equal("ESP32", upgraded.GatewayType);
+        Assert.Equal("UNCLASSIFIED", upgraded.GatewayType);
+        Assert.Equal("ESP32", upgraded.HardwareType);
+        Assert.Equal("ESP32", upgraded.LegacyGatewayType);
         Assert.Null(upgraded.SerialNumber); Assert.Null(upgraded.Manufacturer); Assert.Null(upgraded.CommissionedAt); Assert.Null(upgraded.WarrantyUntil);
         var columns = await db.Database.SqlQueryRaw<string>("SELECT column_name AS \"Value\" FROM information_schema.columns WHERE table_name='gateway_credentials'").ToArrayAsync();
         Assert.DoesNotContain("api_key", columns);

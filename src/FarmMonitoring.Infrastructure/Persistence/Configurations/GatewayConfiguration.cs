@@ -23,6 +23,9 @@ public sealed class GatewayConfiguration : IEntityTypeConfiguration<Gateway>
         b.Property(x => x.Code).HasColumnName("code").HasMaxLength(100).IsRequired();
         b.Property(x => x.Name).HasColumnName("name").HasMaxLength(150).IsRequired();
         b.Property(x => x.GatewayType).HasColumnName("gateway_type").HasMaxLength(50).IsRequired().IsConcurrencyToken();
+        b.Property(x => x.HardwareType).HasColumnName("hardware_type").HasMaxLength(50);
+        b.Property(x => x.HardwareModel).HasColumnName("hardware_model").HasMaxLength(150);
+        b.Property(x => x.LegacyGatewayType).HasColumnName("legacy_gateway_type").HasMaxLength(50);
         b.Property(x => x.Status).HasColumnName("status").HasMaxLength(50).IsRequired();
         b.Property(x => x.UavId).HasColumnName("uav_id").IsConcurrencyToken();
         b.Property(x => x.BatteryPercent).HasColumnName("battery_percent").HasPrecision(5, 2);

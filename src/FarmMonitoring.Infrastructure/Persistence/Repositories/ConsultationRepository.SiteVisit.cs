@@ -1,5 +1,6 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 public sealed partial class ConsultationRepository : ISiteVisitRepository
 {
     public async Task<T> WithVisitAsync<T>(int id, int actor, VisitAccess access, bool write,
-        Func<Consultation, List<SiteVisitProposal>, bool, T> action, CancellationToken ct)
+        Func<Consultation, List<SiteVisitProposal>, bool, T> action, CancellationToken ct, Func<Task>? beforeMutation = null,
+        Func<Consultation, List<SiteVisitProposal>, Task>? beforeChannelChange = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var user = await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actor} FOR SHARE").SingleOrDefaultAsync(ct);
@@ -26,12 +28,53 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
             .OrderBy(x => x.Revision).ToListAsync(ct);
         if (admin && revisions.LastOrDefault()?.Payment is { } payment)
             await db.Entry(payment).Reference(x => x.Bill).LoadAsync(ct);
+        await LoadProcessingHistoryAsync(lead, ct);
+        var processingVersion = lead.ProcessingVersion;
+            var historyCount = lead.History.Count;
+        var previousChannel = lead.Channel;
         var count = revisions.Count;
         var previousReview = revisions.LastOrDefault()?.ReviewStatus;
         var previousSchedule = revisions.LastOrDefault()?.ScheduledAt;
+        var previousDeparture = revisions.LastOrDefault()?.DepartedAt;
+        var previousReturn = revisions.LastOrDefault()?.ReturnedAt;
+        var previousIssue = revisions.LastOrDefault()?.WorkIssue;
+        if (beforeMutation is not null) await beforeMutation();
+        if (beforeChannelChange is not null)
+        {
+            if (await TechnicalReportLockedAsync(id, ct) || await db.FarmSurveys.AnyAsync(s => s.ConsultationId == id, ct))
+                throw new ConflictException("Không thể đổi hình thức sau khi đã ghi nhận hoặc gửi báo cáo khảo sát.");
+            await beforeChannelChange(lead, revisions);
+        }
         var result = action(lead, revisions, admin);
+            if (lead.History.Skip(historyCount).Any(x => x.Action == ConsultationAction.SITE_VISIT_ARRIVED))
+                await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Kỹ sư đã đến trang trại",
+                    $"Yêu cầu tư vấn #{id}: kỹ sư đã xác nhận đến trang trại; đang chờ bắt đầu khảo sát.",
+                    lead.History.Last(x => x.Action == ConsultationAction.SITE_VISIT_ARRIVED).CreatedAt, ct);
         if (write)
         {
+            var current = revisions.LastOrDefault();
+            if (lead.EngineerId is int engineerIdForSchedule && current is { ProposedAt: { } appointment })
+            {
+                var departing = previousDeparture == null && current.DepartedAt != null;
+                var returning = previousReturn == null && current.ReturnedAt != null;
+                var reserving = revisions.Count > count || previousReview != "APPROVED" && current.ReviewStatus == "APPROVED" ||
+                    previousSchedule == null && current.ScheduledAt != null;
+                if (departing || returning || reserving)
+                    await LockEngineerCalendarAsync(engineerIdForSchedule, ct);
+                if (departing && await db.Set<SiteVisitProposal>().AnyAsync(p => p.Id == current.Id && p.AffectedAt != null, ct))
+                    throw new ConflictException("Lịch công tác bị ảnh hưởng. Hãy chờ Admin xử lý lịch.");
+                if (departing || reserving)
+                    await RequireAvailableEngineerAsync(id, engineerIdForSchedule, current.WorkStartAt ?? appointment,
+                        current.ExpectedReturnAt ?? appointment, departing, ct);
+                if (returning)
+                    await MarkAffectedVisitsAsync(id, engineerIdForSchedule, current.ReturnedAt!.Value, ct);
+            }
+            if (current?.WorkIssue is { } issue && issue != previousIssue)
+                await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Công tác tại vườn bị gián đoạn",
+                    $"Yêu cầu #{id}: {issue}", lead.UpdatedAt!.Value, ct);
+
+            if ((processingVersion != lead.ProcessingVersion || previousChannel != lead.Channel && revisions.Count == 0 || revisions.Count > count) && await TechnicalReportLockedAsync(id, ct))
+                throw new ConflictException("Không thể thay đổi hình thức vì báo cáo khảo sát đã được gửi Admin.");
             if (revisions.Count > count)
             {
                 db.Add(revisions[^1]);
@@ -40,9 +83,14 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
             }
             else if (lead.EngineerId is int assigned && previousSchedule == null && revisions.LastOrDefault()?.ScheduledAt != null)
             {
-                var appointment = revisions[^1].ProposedAt!.Value.ToOffset(TimeSpan.FromHours(7));
+                var scheduledAppointment = revisions[^1].ProposedAt!.Value.ToOffset(TimeSpan.FromHours(7));
                 await WorkflowNotifications.AddForUserAsync(db, assigned, "Đã chốt lịch tư vấn tại vườn",
-                    $"Yêu cầu #{id}: {appointment:dd/MM/yyyy HH:mm} (giờ Việt Nam). Mở yêu cầu để xem địa chỉ và lộ trình.", lead.UpdatedAt!.Value, ct);
+                    $"Yêu cầu #{id}: {scheduledAppointment:dd/MM/yyyy HH:mm} (giờ Việt Nam). Mở yêu cầu để xem địa chỉ và lộ trình.", lead.UpdatedAt!.Value, ct);
+            }
+            else if (lead.EngineerId is int engineerId && previousReview != "RESCHEDULE_REQUESTED" && current?.ReviewStatus == "RESCHEDULE_REQUESTED")
+            {
+                await WorkflowNotifications.AddForUserAsync(db, engineerId, "Yêu cầu hẹn lại lịch tư vấn tại vườn",
+                    $"Yêu cầu #{id}: hãy liên hệ khách hàng để thống nhất giờ hẹn mới và báo lại kết quả.", lead.UpdatedAt!.Value, ct);
             }
             else if (lead.EngineerId is int assignedForReview && previousReview == "PENDING" && revisions[^1].ReviewStatus != previousReview)
             {
@@ -50,9 +98,157 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
                 await WorkflowNotifications.AddForUserAsync(db, assignedForReview, approved ? "Báo cáo tư vấn đã được duyệt" : "Báo cáo tư vấn cần chỉnh sửa",
                     $"Mở yêu cầu tư vấn #{id} để xem kết quả duyệt và link thanh toán nếu có.", lead.UpdatedAt!.Value, ct);
             }
+            if (previousReturn is null && current?.ReturnedAt is { } returnedAt)
+                await db.Set<RentalAdjustment>().Where(x => x.ConsultationId == id && x.Status == RentalAdjustmentStatus.WAITING_RETURN)
+                    .ExecuteUpdateAsync(update => update.SetProperty(x => x.Status, RentalAdjustmentStatus.WAITING_ASSIGNMENT)
+                        .SetProperty(x => x.UpdatedAt, returnedAt), ct);
             await db.SaveChangesAsync(ct);
         }
+        if (result is SiteVisitState { CanChangeProcessingChannel: true } state &&
+            (await TechnicalReportLockedAsync(id, ct) || await db.FarmSurveys.AnyAsync(s => s.ConsultationId == id, ct)))
+            result = (T)(object)(state with { CanChangeProcessingChannel = false });
         await transaction.CommitAsync(ct);
         return result;
     }
+    private Task LockEngineerCalendarAsync(int engineerId, CancellationToken ct)
+    {
+        var lockKey = $"site-visit-engineer:{engineerId}";
+        return db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
+    }
+
+    private static DateTimeOffset VietnamDayStart(DateTimeOffset time) =>
+        new DateTimeOffset(time.ToOffset(TimeSpan.FromHours(7)).Date, TimeSpan.FromHours(7)).ToUniversalTime();
+
+    private IQueryable<SiteVisitProposal> EngineerVisits(int engineerId) =>
+        db.Set<SiteVisitProposal>().Where(p => p.Channel == "ON_SITE" &&
+            (p.WorkEngineerId ?? p.Consultation.EngineerId) == engineerId);
+
+    private IQueryable<SiteVisitProposal> ReservedVisits(int engineerId)
+    {
+        var proposals = db.Set<SiteVisitProposal>();
+        var now = clock.GetUtcNow();
+        return EngineerVisits(engineerId).Where(p => (p.Consultation.Status == ConsultationStatus.IN_PROGRESS ||
+            p.Consultation.Status == ConsultationStatus.PENDING_ACCEPTANCE) &&
+            (p.ReviewStatus == "PENDING" || p.ReviewStatus == "APPROVED" ||
+             p.ReviewStatus == "RESCHEDULE_REQUESTED" && p.Consultation.Status == ConsultationStatus.PENDING_ACCEPTANCE) &&
+            (p.ScheduledAt != null || p.AmountVnd == 0 || p.PaymentDeadlineAt == null || p.PaymentDeadlineAt > now ||
+             p.Payment != null || p.InheritedPaymentProposalId != null || p.PayOsTransactions.Any(t =>
+                t.Status == "CREATING" || t.Status == "PENDING" || t.Status == "RECONCILIATION_REQUIRED")) &&
+            !proposals.Any(later => later.ConsultationId == p.ConsultationId && later.Revision > p.Revision));
+    }
+
+    private async Task RequireAvailableEngineerAsync(int consultationId, int engineerId,
+        DateTimeOffset start, DateTimeOffset end, bool departing, CancellationToken ct)
+    {
+        if (await EngineerCalendarConflictAsync(consultationId, engineerId, start, end, departing, ct) is { } reason)
+            throw new ConflictException(reason);
+    }
+
+    private async Task<string?> EngineerCalendarConflictAsync(int consultationId, int engineerId,
+        DateTimeOffset start, DateTimeOffset end, bool departing, CancellationToken ct)
+    {
+        var firstDay = VietnamDayStart(start);
+        var afterLastDay = VietnamDayStart(end).AddDays(1);
+        var overlaps = await ReservedVisits(engineerId).AnyAsync(p => p.ConsultationId != consultationId &&
+            p.ReturnedAt == null && p.WorkStatus != "COMPLETED" &&
+            (p.ExpectedReturnAt ?? p.ProposedAt) >= firstDay && (p.WorkStartAt ?? p.ProposedAt) < afterLastDay, ct);
+        var actualConflict = await EngineerVisits(engineerId).AnyAsync(p =>
+            p.DepartedAt != null && (p.ReturnedAt != null || p.WorkStatus == "COMPLETED"
+                ? p.DepartedAt < afterLastDay && (p.ReturnedAt ?? p.SurveyCompletedAt ?? p.DepartedAt) >= firstDay
+                : p.ConsultationId != consultationId && departing), ct);
+        return overlaps || actualConflict
+            ? "Bạn đã có lịch công tác tại vườn trong khoảng thời gian này. Vui lòng lựa chọn ngày khảo sát khác."
+            : null;
+    }
+
+    public async Task<IReadOnlyList<SiteVisitCalendarItem>> CalendarAsync(int engineerId, DateTimeOffset from, DateTimeOffset to,
+        CancellationToken ct)
+    {
+        if (!await ActiveEngineers().AnyAsync(x => x.Id == engineerId, ct))
+            throw AccessDeniedException.OutsideScope();
+        var now = clock.GetUtcNow();
+        var reserved = ReservedVisits(engineerId).Select(p => p.Id);
+        var proposals = db.Set<SiteVisitProposal>();
+        var visits = await EngineerVisits(engineerId).AsNoTracking()
+            .Where(p => p.ProposedAt.HasValue && (p.DepartedAt.HasValue || reserved.Contains(p.Id) ||
+                p.AffectedAt.HasValue && p.ReviewStatus == "RESCHEDULE_REQUESTED" &&
+                !proposals.Any(later => later.ConsultationId == p.ConsultationId && later.Revision > p.Revision)) &&
+                (p.DepartedAt ?? p.WorkStartAt ?? p.ProposedAt) < to &&
+                (p.ReturnedAt ?? (p.DepartedAt != null && p.WorkStatus != "COMPLETED" &&
+                    (p.ExpectedReturnAt ?? p.ProposedAt) < now ? now : p.ExpectedReturnAt ?? p.ProposedAt)) >= from)
+            .OrderBy(p => p.ProposedAt)
+            .Select(p => new { Visit = p, p.Consultation.CustomerName, p.Consultation.FarmLocation,
+                Paid = p.Payment != null || p.InheritedPaymentProposalId != null }).ToListAsync(ct);
+        return visits.Select(row =>
+        {
+            var p = row.Visit;
+            var appointment = p.ProposedAt!.Value;
+            var start = p.DepartedAt ?? p.WorkStartAt ?? appointment;
+            var end = p.ReturnedAt ?? p.ExpectedReturnAt ?? p.SurveyCompletedAt ?? appointment;
+            if (p.DepartedAt.HasValue && p.ReturnedAt is null && p.WorkStatus != "COMPLETED" && end < now)
+                end = now;
+            var status = p.ReturnedAt.HasValue || p.WorkStatus == "COMPLETED" ? "COMPLETED"
+                : p.DepartedAt.HasValue ? "IN_PROGRESS"
+                : p.AffectedAt.HasValue ? "AFFECTED"
+                : p.ScheduledAt.HasValue ? "SCHEDULED"
+                : p.ReviewStatus == "PENDING" ? "PENDING_REVIEW"
+                : p.AmountVnd > 0 && !row.Paid ? "PENDING_PAYMENT" : "PENDING_SCHEDULE";
+            return new SiteVisitCalendarItem(p.ConsultationId, p.Revision, row.CustomerName, p.GardenAddress ?? row.FarmLocation,
+                p.OfficeLabel, appointment, start, end < start ? start : end, p.WorkStartAt, p.ExpectedReturnAt, p.ReturnedAt, status);
+        }).ToArray();
+    }
+
+    public async Task MarkOverdueVisitsAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var day = VietnamDayStart(now);
+        var active = await db.Set<SiteVisitProposal>().AsNoTracking()
+            .Where(p => p.Channel == "ON_SITE" && p.DepartedAt < day && p.ReturnedAt == null &&
+                p.WorkStatus != "COMPLETED" && (p.WorkEngineerId ?? p.Consultation.EngineerId) != null)
+            .Select(p => new { p.ConsultationId, EngineerId = (p.WorkEngineerId ?? p.Consultation.EngineerId)!.Value })
+            .Distinct().ToArrayAsync(ct);
+        foreach (var trip in active)
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await LockEngineerCalendarAsync(trip.EngineerId, ct);
+            if (!await EngineerVisits(trip.EngineerId).AnyAsync(p => p.ConsultationId == trip.ConsultationId &&
+                p.DepartedAt < day && p.ReturnedAt == null && p.WorkStatus != "COMPLETED", ct))
+                continue;
+            await MarkAffectedVisitsAsync(trip.ConsultationId, trip.EngineerId, now, ct);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+    }
+
+    private async Task MarkAffectedVisitsAsync(int sourceId, int engineerId, DateTimeOffset now, CancellationToken ct)
+    {
+        var day = VietnamDayStart(now);
+        var tomorrow = day.AddDays(1);
+        var affected = await ReservedVisits(engineerId).Where(p => p.ConsultationId != sourceId &&
+            p.DepartedAt == null && p.AffectedAt == null &&
+            (p.WorkStartAt ?? p.ProposedAt) < tomorrow && (p.ExpectedReturnAt ?? p.ProposedAt) >= day).ToListAsync(ct);
+        foreach (var visit in affected)
+        {
+            visit.AffectedAt = now;
+            var message = $"Yêu cầu #{visit.ConsultationId}: lịch khảo sát bị ảnh hưởng bởi chuyến công tác trước.";
+            await WorkflowNotifications.AddForUserAsync(db, engineerId, "Lịch công tác bị ảnh hưởng", message, now, ct);
+            await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Lịch công tác bị ảnh hưởng", message, now, ct);
+        }
+    }
+
+    private async Task LoadProcessingHistoryAsync(Consultation lead, CancellationToken ct)
+    {
+        await db.Entry(lead).Collection(x => x.History).Query()
+            .Where(x => x.Action == ConsultationAction.PROCESSING_CHANNEL_SELECTED || x.Action == ConsultationAction.SITE_VISIT_COMPLETED ||
+                x.Action == ConsultationAction.SURVEY_RECORDED ||
+                x.Action == ConsultationAction.SITE_VISIT_DEPARTED || x.Action == ConsultationAction.SITE_VISIT_ARRIVED ||
+                x.Action == ConsultationAction.SURVEY_REPORT_SUBMITTED || x.Action == ConsultationAction.SURVEY_REPORT_APPROVED || x.Action == ConsultationAction.SURVEY_REPORT_RETURNED ||
+                x.Action == ConsultationAction.SITE_VISIT_SURVEY_STARTED ||
+                x.Action == ConsultationAction.INSTALLATION_SUBMITTED || x.Action == ConsultationAction.INSTALLATION_APPROVED ||
+                x.Action == ConsultationAction.INSTALLATION_RETURNED)
+            .OrderBy(x => x.Id).LoadAsync(ct);
+    }
+
+    private Task<bool> TechnicalReportLockedAsync(int id, CancellationToken ct) =>
+        db.Set<OnlineConsultationReport>().AnyAsync(x => x.ConsultationId == id && x.Status != OnlineReportStatus.Draft, ct);
 }

@@ -83,16 +83,24 @@ public class ReportTests(ApiFactory factory)
                 Zone = new Zone { Name = "Report zone", Farm = farm, CreatedAt = now } };
             var channel = new SensorChannel { ChannelCode = "temperature", SensorNode = node, CreatedAt = now,
                 SensorType = new SensorType { Code = Guid.NewGuid().ToString("N"), Name = "Temperature", Unit = "C" } };
+            db.SensorChannels.Add(channel);
+            await db.SaveChangesAsync();
             var mission = new Mission { Name = "Report mission", Farm = farm, Status = MissionStatus.COMPLETED, CreatedAt = now,
                 StartedAt = now.AddMinutes(-5), CompletedAt = now, CreatedByUserId = await db.Users.Where(x => x.Email == "owner@example.com").Select(x => x.Id).SingleAsync(),
                 Targets = [new MissionTarget { SensorNode = node, Status = MissionTargetStatus.COLLECTED }] };
+            var ownerId = mission.CreatedByUserId;
             db.Missions.Add(mission);
-            foreach (var value in new[] { 10m, 14m }) db.SensorReadings.Add(new SensorReading { SensorChannel = channel, Mission = mission, SourceRecordKey = Guid.NewGuid().ToString("N"),
-                Value = value, MeasuredAt = now.AddMinutes(-1), CollectedAt = now, ReceivedAt = now });
-            db.SensorReadings.Add(new SensorReading { SensorChannel = channel, Mission = mission, SourceRecordKey = Guid.NewGuid().ToString("N"),
-                Value = 100m, IsValid = false, ValidationError = "Test invalid measurement", MeasuredAt = now.AddMinutes(-1), CollectedAt = now, ReceivedAt = now });
+            foreach (var value in new[] { 10m, 14m }) db.SensorReadings.Add(new SensorReading { SensorChannel = channel, Mission = mission, Purpose = SensorReadingPurpose.Operational, SourceRecordKey = Guid.NewGuid().ToString("N"),
+                Value = value, MeasuredAt = now.AddMinutes(-1), CollectedAt = now, ReceivedAt = now,
+                HistoricalFarmId = farm.Id, HistoricalZoneId = node.Zone.Id, HistoricalOwnerId = ownerId, HistoricalSensorNodeId = node.Id,
+                HistoricalChannelCode = channel.ChannelCode, HistoricalEntitlementSource = "Mf02", HistoricalEntitlementStartsAt = now.AddDays(-1), HistoricalEntitlementEndsAt = now.AddDays(30) });
+            db.SensorReadings.Add(new SensorReading { SensorChannel = channel, Mission = mission, Purpose = SensorReadingPurpose.Operational, SourceRecordKey = Guid.NewGuid().ToString("N"),
+                Value = 100m, IsValid = false, ValidationError = "Test invalid measurement", MeasuredAt = now.AddMinutes(-1), CollectedAt = now, ReceivedAt = now,
+                HistoricalFarmId = farm.Id, HistoricalZoneId = node.Zone.Id, HistoricalOwnerId = ownerId, HistoricalSensorNodeId = node.Id,
+                HistoricalChannelCode = channel.ChannelCode, HistoricalEntitlementSource = "Mf02", HistoricalEntitlementStartsAt = now.AddDays(-1), HistoricalEntitlementEndsAt = now.AddDays(30) });
             db.Alerts.AddRange(new Alert { AlertType = AlertType.MISSION_ERROR, Severity = AlertSeverity.CRITICAL, Mission = mission, Message = "Mission issue", OpenedAt = now },
-                new Alert { AlertType = AlertType.SENSOR_THRESHOLD, Severity = AlertSeverity.WARNING, SensorNode = node, SensorChannel = channel, Message = "Sensor issue", OpenedAt = now });
+                new Alert { AlertType = AlertType.SENSOR_THRESHOLD, Severity = AlertSeverity.WARNING, SensorNode = node, SensorChannel = channel, Message = "Sensor issue", OpenedAt = now,
+                    HistoricalFarmId = farm.Id, HistoricalZoneId = node.Zone.Id, HistoricalOwnerId = ownerId });
             await db.SaveChangesAsync();
             await factory.AssignFarmAsync(farm.Id, "owner@example.com", "engineer@example.com");
             farmId = farm.Id; missionId = mission.Id; farmCount = await db.Farms.CountAsync();

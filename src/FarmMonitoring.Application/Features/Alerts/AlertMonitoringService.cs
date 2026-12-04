@@ -1,4 +1,6 @@
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Application.Features.Rentals;
+using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Domain.Entities;
 
 namespace FarmMonitoring.Application.Features.Alerts;
@@ -14,6 +16,7 @@ public enum MonitoringResource { SensorChannel, Gateway, Uav }
 public sealed record SensorMonitor(SensorThreshold Threshold, DateTimeOffset? LatestValidReadingAt);
 
 public sealed class AlertMonitoringService(IAlertMonitoringRepository monitoring, IAlertRepository repository,
+    IGatewaySensorRegistrationRepository registrations, IRentalEntitlementService entitlements,
     AlertService alerts, MonitoringSettings settings, TimeProvider clock)
 {
     public async Task RunOnceAsync(CancellationToken ct)
@@ -38,11 +41,21 @@ public sealed class AlertMonitoringService(IAlertMonitoringRepository monitoring
                                 var node = threshold.SensorChannel.SensorNode;
                                 var latest = monitor.LatestValidReadingAt ?? threshold.SensorChannel.CreatedAt;
                                 if (threshold.DataTimeoutMinutes is int timeout && now - latest > TimeSpan.FromMinutes(timeout))
+                                {
+                                    var scope = await SensorScopeAsync(node.Zone.FarmId, node.ZoneId, id,
+                                        RentalEntitlementResource.SensorChannel, now, ct);
                                     await alerts.RaiseAsync(new(AlertType.SENSOR_DATA_TIMEOUT, AlertSeverity.WARNING, node.Id, id, null, null, null,
-                                        "Sensor channel has not reported valid data within its configured timeout.", null), ct);
+                                        "Sensor channel has not reported valid data within its configured timeout.", null,
+                                        scope?.FarmId, scope?.ZoneId, scope?.OwnerId), ct);
+                                }
                                 if (threshold.LowBatteryPercent is decimal minimum && node.BatteryPercent < minimum)
+                                {
+                                    var scope = await SensorScopeAsync(node.Zone.FarmId, node.ZoneId, node.Id,
+                                        RentalEntitlementResource.SensorNode, now, ct);
                                     await alerts.RaiseAsync(new(AlertType.SENSOR_LOW_BATTERY, AlertSeverity.WARNING, node.Id, null, null, null, null,
-                                        "Sensor battery is below its configured threshold.", node.BatteryPercent), ct);
+                                        "Sensor battery is below its configured threshold.", node.BatteryPercent,
+                                        scope?.FarmId, scope?.ZoneId, scope?.OwnerId), ct);
+                                }
                             }
                         }
                         else if (resource == MonitoringResource.Gateway)
@@ -71,5 +84,16 @@ public sealed class AlertMonitoringService(IAlertMonitoringRepository monitoring
                 after = ids[^1];
             }
         }
+    }
+
+    private async Task<(int FarmId, int ZoneId, int OwnerId)?> SensorScopeAsync(int farmId, int zoneId,
+        int resourceId, RentalEntitlementResource resource, DateTimeOffset at, CancellationToken ct)
+    {
+        foreach (var ownerId in await registrations.FarmOwnerIdsAsync(farmId, ct))
+        {
+            var decision = await entitlements.AuthorizeAsync(new(farmId, ownerId, resource, resourceId, zoneId, at), ct);
+            if (decision.Allowed) return (farmId, zoneId, ownerId);
+        }
+        return null;
     }
 }

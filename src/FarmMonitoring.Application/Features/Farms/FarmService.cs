@@ -17,12 +17,37 @@ public sealed class FarmService(FarmAccessService access, IFarmRepository reposi
     public async Task<PagedResult<ZoneResponse>> ListZonesAsync(int farmId, PageQuery query, CancellationToken ct)
     {
         await pageValidator.ValidateAndThrowAsync(query, ct);
-        await RequireFarmAsync(farmId, ct);
-        return await repository.ListZonesAsync(farmId, query, ct);
+        var farm = await RequireFarmAsync(farmId, ct);
+        var zones = await repository.ListZonesAsync(farmId, query, ct);
+        return await HideReferenceForOwnerAsync(farm, ct)
+            ? zones with { Items = zones.Items.Select(HideZoneReference).ToArray() } : zones;
     }
 
-    public async Task<FarmResponse> GetFarmAsync(int id, CancellationToken ct) => ToResponse(await RequireFarmAsync(id, ct));
-    public async Task<ZoneResponse> GetZoneAsync(int id, CancellationToken ct) => ToResponse(await RequireZoneAsync(id, ct));
+    public async Task<FarmResponse> GetFarmAsync(int id, CancellationToken ct)
+    {
+        var farm = await RequireFarmAsync(id, ct);
+        var state = await repository.BoundaryPolicyAsync(id, ct);
+        var response = ToResponse(farm);
+        var isReference = !farm.IsActive && state.Reference;
+        return isReference && !(await access.GetScopeAsync(ct)).IsAdministrator
+            ? response with { Boundary = null, Latitude = null, Longitude = null }
+            : response with { BoundaryReference = isReference, BoundaryReadOnly = state.Locked };
+    }
+
+    public async Task<ZoneResponse> GetZoneAsync(int id, CancellationToken ct)
+    {
+        var zone = await RequireZoneAsync(id, ct);
+        var farm = await RequireFarmAsync(zone.FarmId, ct);
+        var response = ToResponse(zone);
+        return await HideReferenceForOwnerAsync(farm, ct) ? HideZoneReference(response) : response;
+    }
+
+    private async Task<bool> HideReferenceForOwnerAsync(Farm farm, CancellationToken ct) =>
+        !farm.IsActive && !(await access.GetScopeAsync(ct)).IsAdministrator &&
+        (await repository.BoundaryPolicyAsync(farm.Id, ct)).Reference;
+
+    private static ZoneResponse HideZoneReference(ZoneResponse zone) =>
+        zone with { Boundary = null, CenterLatitude = null, CenterLongitude = null };
 
     public async Task<FarmResponse> CreateFarmAsync(FarmRequest request, CancellationToken ct)
     {
@@ -41,10 +66,20 @@ public sealed class FarmService(FarmAccessService access, IFarmRepository reposi
     {
         await farmValidator.ValidateAndThrowAsync(request, ct);
         var farm = await RequireFarmAsync(id, ct);
-        if (request.Boundary is not null)
-            foreach (var boundary in await repository.GetZoneBoundariesAsync(id, ct))
-                BoundaryGeometry.EnsureInside(BoundaryGeometry.Deserialize(boundary), request.Boundary);
-        Apply(farm, request);
+        var policy = await repository.BoundaryPolicyAsync(id, ct);
+        GuardBoundary(policy.Locked, farm.BoundaryGeoJson, request.Boundary);
+        if (policy.Locked)
+        {
+            farm.Name = request.Name.Trim();
+            farm.Description = request.Description;
+        }
+        else
+        {
+            if (request.Boundary is not null)
+                foreach (var boundary in await repository.GetZoneBoundariesAsync(id, ct))
+                    BoundaryGeometry.EnsureInside(BoundaryGeometry.Deserialize(boundary), request.Boundary);
+            Apply(farm, request);
+        }
         farm.UpdatedAt = clock.GetUtcNow();
         await repository.SaveAsync(ct);
         return ToResponse(farm);
@@ -54,6 +89,8 @@ public sealed class FarmService(FarmAccessService access, IFarmRepository reposi
     {
         await statusValidator.ValidateAndThrowAsync(request, ct);
         var farm = await RequireFarmAsync(id, ct);
+        if (request.IsActive == true && !farm.IsActive && (await repository.BoundaryPolicyAsync(id, ct)).Reference)
+            throw new ConflictException("Trang trại chỉ được kích hoạt sau khi hoàn tất quy trình nghiệm thu và kích hoạt hợp đồng.");
         farm.IsActive = request.IsActive!.Value;
         farm.UpdatedAt = clock.GetUtcNow();
         await repository.SaveAsync(ct);
@@ -77,11 +114,28 @@ public sealed class FarmService(FarmAccessService access, IFarmRepository reposi
         await zoneValidator.ValidateAndThrowAsync(request, ct);
         var zone = await RequireZoneAsync(id, ct);
         var farm = await RequireFarmAsync(zone.FarmId, ct);
-        BoundaryGeometry.EnsureInside(request.Boundary, BoundaryGeometry.Deserialize(farm.BoundaryGeoJson));
-        Apply(zone, request);
+        var policy = await repository.BoundaryPolicyAsync(farm.Id, ct);
+        var locked = policy.Locked || await repository.IsExpansionZoneAsync(zone.Id, ct);
+        GuardBoundary(locked, zone.BoundaryGeoJson, request.Boundary);
+        if (locked)
+        {
+            zone.Name = request.Name.Trim();
+            zone.Description = request.Description;
+        }
+        else
+        {
+            BoundaryGeometry.EnsureInside(request.Boundary, BoundaryGeometry.Deserialize(farm.BoundaryGeoJson));
+            Apply(zone, request);
+        }
         zone.UpdatedAt = clock.GetUtcNow();
         await repository.SaveAsync(ct);
         return ToResponse(zone);
+    }
+
+    private static void GuardBoundary(bool locked, string? stored, BoundaryPolygon? requested)
+    {
+        if (locked && BoundaryGeometry.Serialize(BoundaryGeometry.Deserialize(stored)) != BoundaryGeometry.Serialize(requested))
+            throw new ConflictException("Ranh giới thuộc quy trình lắp đặt và nghiệm thu, không thể chỉnh sửa trực tiếp.");
     }
 
     private async Task<Farm> RequireFarmAsync(int id, CancellationToken ct)

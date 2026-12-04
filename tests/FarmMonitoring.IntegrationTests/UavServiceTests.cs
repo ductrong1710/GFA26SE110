@@ -47,6 +47,7 @@ public partial class UavServiceTests(ApiFactory factory)
         db.Add(node); db.Add(gateway); await db.SaveChangesAsync();
         await factory.AssignFarmAsync(farm.Id, "owner@example.com");
         await factory.SeedRentalAsync(farm.Id, uav.Id, gateway.Id);
+        await factory.SeedSensorGatewayRegistrationAsync(farm.Id, node.Id, gateway.Id);
         return new(farm.Id, zone.Id, node.Id, uav.Id, gateway.Id,
             await db.Users.Where(x => x.Email == "engineer@example.com").Select(x => x.Id).SingleAsync(),
             await db.RentalContracts.Where(x => x.FarmId == farm.Id).Select(x => x.Id).SingleAsync(),

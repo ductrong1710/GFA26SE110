@@ -5,6 +5,8 @@ using System.Text.Json;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;
@@ -12,6 +14,12 @@ namespace FarmMonitoring.IntegrationTests;
 [Collection("PostgreSQL Auth")]
 public class EquipmentTests(ApiFactory factory)
 {
+    private const string BeforePreservation = "20261128120000_SiteVisitReturnJourney";
+    private const string Preservation = "20261128121000_PreserveGatewayHardwareTypes";
+    private const string Normalization = "20261128122510_NormalizeGatewayTypes";
+    private const string BeforeSeparation = "20261201020122_CropConversionEstimateResponses";
+    private const string Separation = "20261201020200_SeparateGatewayHardwareMetadata";
+
     private async Task<HttpClient> Login(string email)
     {
         var client = factory.CreateApiClient();
@@ -58,14 +66,19 @@ public class EquipmentTests(ApiFactory factory)
         using var admin = await Login("admin@example.com");
         var prefix = Guid.NewGuid().ToString("N");
         var uav = await Id(await admin.PostAsJsonAsync("/api/uavs", new { code = prefix, name = "UAV", status = "OFFLINE" }));
-        var mobile = new { code = prefix + "-mobile", name = "Mobile", gatewayType = "UAV_GATEWAY", uavId = uav, status = "OFFLINE" };
-        var fixedGateway = new { code = prefix + "-sensor", name = "Fixed", gatewayType = "SENSOR_GATEWAY", uavId = (int?)null, status = "OFFLINE" };
+        var mobile = new { code = prefix + "-mobile", name = "Mobile", gatewayType = "UAV_GATEWAY",
+            hardwareType = "RASPBERRY_PI", hardwareModel = " Raspberry Pi Zero 2 W ", uavId = uav, status = "OFFLINE" };
+        var fixedGateway = new { code = prefix + "-sensor", name = "Fixed", gatewayType = "SENSOR_GATEWAY",
+            hardwareType = "RASPBERRY_PI", uavId = (int?)null, status = "OFFLINE" };
         var mobileId = await Id(await admin.PostAsJsonAsync("/api/gateways", mobile));
         var sensorId = await Id(await admin.PostAsJsonAsync("/api/gateways", fixedGateway));
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/gateways", fixedGateway with { uavId = uav })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/gateways", fixedGateway with { gatewayType = "ESP32" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/gateways", fixedGateway with { hardwareType = "UAV_GATEWAY" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync("/api/gateways?gatewayType=ESP32")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/gateways/{sensorId}/assign-uav", new { uavId = uav })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.PostAsJsonAsync($"/api/gateways/{sensorId}/flight-tests",
+            new { requestKey = "fixed-gateway" })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync($"/api/gateways/{mobileId}",
             fixedGateway with { code = mobile.code })).StatusCode);
         foreach (var (type, id) in new[] { ("UAV_GATEWAY", mobileId), ("SENSOR_GATEWAY", sensorId) })
@@ -75,7 +88,15 @@ public class EquipmentTests(ApiFactory factory)
             var item = Assert.Single(page.GetProperty("data").EnumerateArray());
             Assert.Equal(id, item.GetProperty("id").GetInt32());
             Assert.Equal(type, item.GetProperty("gatewayType").GetString());
+            Assert.Equal("RASPBERRY_PI", item.GetProperty("hardwareType").GetString());
         }
+        (await admin.PostAsJsonAsync($"/api/gateways/{mobileId}/assign-uav", new { uavId = (int?)null })).EnsureSuccessStatusCode();
+        var update = await admin.PutAsJsonAsync($"/api/gateways/{mobileId}", new { mobile.code, mobile.name, mobile.status, gatewayType = "SENSOR_GATEWAY" });
+        update.EnsureSuccessStatusCode();
+        var detail = (await admin.GetFromJsonAsync<JsonElement>($"/api/gateways/{mobileId}")).GetProperty("data");
+        Assert.Equal("SENSOR_GATEWAY", detail.GetProperty("gatewayType").GetString());
+        Assert.Equal("RASPBERRY_PI", detail.GetProperty("hardwareType").GetString());
+        Assert.Equal("Raspberry Pi Zero 2 W", detail.GetProperty("hardwareModel").GetString());
     }
 
     [Fact]
@@ -100,8 +121,10 @@ public class EquipmentTests(ApiFactory factory)
         Assert.Equal(id, (await db.Missions.AsNoTracking().SingleAsync(x => x.Id == mission.Id)).GatewayId);
     }
 
-    [Fact]
-    public async Task Migration_keeps_gateway_identity_and_distinguishes_flight_evidence_from_hardware()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Migration_keeps_gateway_identity_and_distinguishes_flight_evidence_from_hardware(bool useScript)
     {
         await using var upgrading = new ApiFactory { InitialMigration = "20261119160021_Mf02AssetsAndUavServices" };
         await upgrading.InitializeAsync();
@@ -109,29 +132,123 @@ public class EquipmentTests(ApiFactory factory)
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = DateTimeOffset.UtcNow;
         var uav = new Uav { Code = "legacy-uav", Name = "Legacy UAV", CreatedAt = now };
-        var flying = new Gateway { Code = "mobile", Name = "Mobile", GatewayType = "ESP32", Uav = uav, CreatedAt = now };
-        var sensor = new Gateway { Code = "fixed", Name = "Fixed", GatewayType = "Sensor Gateway", CreatedAt = now };
-        var unknown = new Gateway { Code = "unknown", Name = "Unconfirmed", GatewayType = "RASPBERRY_PI", CreatedAt = now };
-        var conflict = new Gateway { Code = "conflict", Name = "Review", GatewayType = "SENSOR_GATEWAY", Uav = uav, CreatedAt = now };
-        var detached = new Gateway { Code = "detached", Name = "Historical mission", GatewayType = "Raspberry Pi", CreatedAt = now };
+        db.Uavs.Add(uav);
+        await db.SaveChangesAsync();
+        var flying = await AddHistoricalGatewayAsync(db, "mobile", "ESP32", uav.Id);
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE gateways SET serial_number = {"LEGACY-ESP32-001"} WHERE id = {flying}");
+        var sensor = await AddHistoricalGatewayAsync(db, "fixed", "Sensor Gateway");
+        var unknown = await AddHistoricalGatewayAsync(db, "unknown", "RASPBERRY_PI");
+        var conflict = await AddHistoricalGatewayAsync(db, "conflict", "SENSOR_GATEWAY", uav.Id);
+        var detached = await AddHistoricalGatewayAsync(db, "detached", "Raspberry Pi");
+        var other = await AddHistoricalGatewayAsync(db, "other", "Board revision X");
+        var esp8266 = await AddHistoricalGatewayAsync(db, "esp8266", "ESP8266");
+        var computer = await AddHistoricalGatewayAsync(db, "computer", "Mobile Computer");
         var mission = new Mission { Name = "Historical flight", Farm = new Farm { Name = "Test farm", CreatedAt = now },
-            Gateway = detached, CreatedByUserId = await db.Users.Select(x => x.Id).FirstAsync(), Status = MissionStatus.COMPLETED, CreatedAt = now };
+            GatewayId = detached, CreatedByUserId = await db.Users.Select(x => x.Id).FirstAsync(), Status = MissionStatus.COMPLETED, CreatedAt = now };
         db.Missions.Add(mission);
-        var credential = new GatewayCredential { Gateway = detached, KeyHash = new string('A', 64), CreatedAt = now };
+        var credential = new GatewayCredential { GatewayId = detached, KeyHash = new string('A', 64), CreatedAt = now };
         db.GatewayCredentials.Add(credential);
-        db.Gateways.AddRange(flying, sensor, unknown, conflict);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
-        await db.Database.MigrateAsync();
-        var types = await db.Gateways.ToDictionaryAsync(x => x.Id, x => x.GatewayType);
-        Assert.Equal("UAV_GATEWAY", types[flying.Id]);
-        Assert.Equal("SENSOR_GATEWAY", types[sensor.Id]);
-        Assert.Equal("RASPBERRY_PI", types[unknown.Id]);
-        Assert.Equal("REVIEW: SENSOR_GATEWAY", types[conflict.Id]);
-        Assert.Equal("UAV_GATEWAY", types[detached.Id]);
-        Assert.Equal(detached.Id, (await db.Missions.SingleAsync(x => x.Id == mission.Id)).GatewayId);
-        Assert.True(await db.GatewayCredentials.AnyAsync(x => x.Id == credential.Id && x.GatewayId == detached.Id && x.KeyHash == credential.KeyHash));
-        Assert.Equal(uav.Id, (await db.Gateways.SingleAsync(x => x.Id == conflict.Id)).UavId);
+        await ApplyB1Async(db, useScript);
+        var rows = await db.Gateways.ToDictionaryAsync(x => x.Id);
+        AssertGateway(rows[flying], "UAV_GATEWAY", "ESP32");
+        AssertGateway(rows[sensor], "SENSOR_GATEWAY", null);
+        AssertGateway(rows[unknown], "UNCLASSIFIED", "RASPBERRY_PI", "RASPBERRY_PI");
+        AssertGateway(rows[conflict], "UNCLASSIFIED", null, "REVIEW: SENSOR_GATEWAY");
+        AssertGateway(rows[detached], "UAV_GATEWAY", "RASPBERRY_PI");
+        AssertGateway(rows[other], "UNCLASSIFIED", null, "Board revision X");
+        AssertGateway(rows[esp8266], "UNCLASSIFIED", "ESP8266", "ESP8266");
+        AssertGateway(rows[computer], "UNCLASSIFIED", "MOBILE_COMPUTER", "Mobile Computer");
+        Assert.Equal("LEGACY-ESP32-001", rows[flying].SerialNumber);
+        Assert.Equal(uav.Id, rows[flying].UavId);
+        Assert.Equal(detached, (await db.Missions.SingleAsync(x => x.Id == mission.Id)).GatewayId);
+        Assert.True(await db.GatewayCredentials.AnyAsync(x => x.Id == credential.Id && x.GatewayId == detached && x.KeyHash == credential.KeyHash));
+        Assert.Equal(uav.Id, rows[conflict].UavId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task B1_upgrade_after_normalization_only_recovers_hardware_with_remaining_evidence(bool useScript)
+    {
+        await using var upgrading = new ApiFactory { InitialMigration = BeforePreservation };
+        await upgrading.InitializeAsync();
+        await using var scope = upgrading.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var knownRole = await AddHistoricalGatewayAsync(db, "already-normalized", "UAV_GATEWAY");
+        var knownHardware = await AddHistoricalGatewayAsync(db, "not-normalized", "ESP8266");
+        var historicalScript = db.GetService<IMigrator>().GenerateScript(Preservation, Normalization, MigrationsSqlGenerationOptions.NoTransactions);
+        await db.Database.ExecuteSqlRawAsync(historicalScript);
+        await ApplyB1Async(db, useScript);
+        var rows = await db.Gateways.ToDictionaryAsync(x => x.Id);
+        AssertGateway(rows[knownRole], "UAV_GATEWAY", null);
+        AssertGateway(rows[knownHardware], "UNCLASSIFIED", "ESP8266", "ESP8266");
+    }
+
+    [Fact]
+    public async Task B1_idempotent_migration_ranges_apply_and_replay_from_a_new_database()
+    {
+        await using var fresh = new ApiFactory { InitialMigration = Migration.InitialDatabase, SeedAccounts = false };
+        await fresh.InitializeAsync();
+        await using var scope = fresh.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Empty(await db.Database.GetAppliedMigrationsAsync());
+        await ApplyB1Async(db, useScript: true);
+        Assert.Empty(await db.Gateways.ToListAsync());
+    }
+
+    private static async Task ApplyB1Async(AppDbContext db, bool useScript)
+    {
+        if (!useScript)
+            await db.Database.MigrateAsync();
+        else
+        {
+            var migrator = db.GetService<IMigrator>();
+            if (!(await db.Database.GetAppliedMigrationsAsync()).Contains(BeforePreservation))
+                await migrator.MigrateAsync(BeforePreservation);
+            // Historical role migrations fail when wrapped in a PostgreSQL idempotent block.
+            await ReplayMigrationRangeAsync(db, migrator, BeforePreservation, Normalization);
+            await migrator.MigrateAsync(BeforeSeparation);
+            await ReplayMigrationRangeAsync(db, migrator, BeforeSeparation, Separation);
+            // Replay the historical B1 range, then apply any newer additive migrations.
+            await migrator.MigrateAsync();
+        }
+
+        Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
+    }
+
+    private static async Task ReplayMigrationRangeAsync(AppDbContext db, IMigrator migrator, string from, string to)
+    {
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = migrator.GenerateScript(from, to, MigrationsSqlGenerationOptions.Idempotent);
+            await command.ExecuteNonQueryAsync();
+            await command.ExecuteNonQueryAsync();
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    private static async Task<int> AddHistoricalGatewayAsync(AppDbContext db, string code, string gatewayType, int? uavId = null)
+    {
+        var ids = db.Database.SqlQuery<int>($"""
+            INSERT INTO gateways (code, name, gateway_type, status, uav_id, created_at)
+            VALUES ({code}, {code}, {gatewayType}, 'OFFLINE', {uavId}, {DateTimeOffset.UtcNow})
+            RETURNING id AS "Value"
+            """);
+        return await ids.AsAsyncEnumerable().FirstAsync();
+    }
+
+    private static void AssertGateway(Gateway gateway, string role, string? hardware, string? legacyType = null)
+    {
+        Assert.Equal(role, gateway.GatewayType);
+        Assert.Equal(hardware, gateway.HardwareType);
+        Assert.Equal(legacyType, gateway.LegacyGatewayType);
     }
 
     [Fact]

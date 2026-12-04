@@ -33,7 +33,7 @@ if (forwardedHeadersEnabled)
     });
 }
 
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
 builder.Services.AddApiServices();
 builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
 {

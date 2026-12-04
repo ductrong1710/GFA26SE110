@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
+using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,7 +17,7 @@ namespace FarmMonitoring.IntegrationTests;
 public sealed class DeviceMissionTests : IAsyncLifetime
 {
     private readonly ApiFactory factory = new();
-    private int gatewayId, otherGatewayId, farmId, sensorId, uavId;
+    private int gatewayId, otherGatewayId, sensorGatewayId, farmId, sensorId, uavId;
     private HttpClient human = null!, administrator = null!, device = null!;
     public async Task InitializeAsync()
     {
@@ -41,6 +42,7 @@ public sealed class DeviceMissionTests : IAsyncLifetime
         human.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.GetProperty("accessToken").GetString());
         await factory.AssignFarmAsync(farmId, "owner@example.com");
         await factory.SeedRentalAsync(farmId, uavId, gatewayId);
+        sensorGatewayId = await factory.SeedSensorGatewayRegistrationAsync(farmId, sensorId, gatewayId);
         administrator = factory.CreateApiClient();
         var adminLogin = await Data(await administrator.PostAsJsonAsync("/api/auth/login", new { email = "admin@example.com", password = "Test-password-123!" }));
         administrator.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminLogin.GetProperty("accessToken").GetString());
@@ -50,6 +52,58 @@ public sealed class DeviceMissionTests : IAsyncLifetime
     }
     public async Task DisposeAsync() { human?.Dispose(); device?.Dispose(); await factory.DisposeAsync(); }
     private string Root => $"/api/device/gateways/{gatewayId}/missions";
+
+    [Fact]
+    public async Task Collection_target_api_requires_gateway_credential_and_current_farm_rental()
+    {
+        var response = await device.GetAsync($"/api/device/gateways/{gatewayId}/collection-targets");
+        var data = await Data(response);
+        var target = Assert.Single(data.EnumerateArray());
+        Assert.Equal(sensorGatewayId, target.GetProperty("sensorGatewayId").GetInt32());
+        Assert.Equal(sensorId, target.GetProperty("sensorNodeId").GetInt32());
+
+        var registrationPath = $"/api/gateways/{gatewayId}/sensor-gateways";
+        int unconfiguredGatewayId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var unconfigured = new Gateway { Code = "unconfigured-sensor-gateway", Name = "No installation Zone", GatewayType = GatewayTypes.Sensor,
+                Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
+            db.Gateways.Add(unconfigured);
+            await db.SaveChangesAsync();
+            unconfiguredGatewayId = unconfigured.Id;
+        }
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await administrator.PostAsJsonAsync(registrationPath, new { sensorGatewayId = unconfiguredGatewayId, sensorNodeId = sensorId })).StatusCode);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.False(await db.GatewaySensorRegistrations.AnyAsync(x => x.SensorGatewayId == unconfiguredGatewayId));
+        }
+        var duplicate = await administrator.PostAsJsonAsync(registrationPath, new { sensorGatewayId, sensorNodeId = sensorId });
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        var mission = await Data(await human.PostAsJsonAsync("/api/missions", Plan()));
+        var missionId = mission.GetProperty("id").GetInt32();
+        var start = DateTimeOffset.UtcNow.AddMinutes(5);
+        await Data(await human.PostAsJsonAsync($"/api/missions/{missionId}/schedule",
+            new { scheduledStartAt = start, scheduledEndAt = start.AddMinutes(10) }));
+        await Data(await administrator.DeleteAsync($"{registrationPath}/{sensorGatewayId}"));
+        Assert.Empty((await Data(await device.GetAsync($"/api/device/gateways/{gatewayId}/collection-targets"))).EnumerateArray());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await device.GetAsync(Root + "/next")).StatusCode);
+        await Data(await administrator.PostAsJsonAsync(registrationPath, new { sensorGatewayId, sensorNodeId = sensorId }));
+        Assert.Equal(missionId, (await Data(await device.GetAsync(Root + "/next"))).GetProperty("id").GetInt32());
+        var history = await Data(await administrator.GetAsync(registrationPath + "?includeHistory=true"));
+        Assert.Equal(2, history.GetArrayLength());
+        Assert.Single(history.EnumerateArray(), x => x.GetProperty("revokedAt").ValueKind == JsonValueKind.Null);
+
+        using var anonymous = factory.CreateApiClient();
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await anonymous.GetAsync($"/api/device/gateways/{gatewayId}/collection-targets")).StatusCode);
+
+        var mismatch = await device.GetAsync($"/api/device/gateways/{otherGatewayId}/collection-targets");
+        Assert.Equal(HttpStatusCode.Forbidden, mismatch.StatusCode);
+    }
+
     private async Task<(int Id, int Revision)> LaunchMission()
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -114,6 +168,77 @@ public sealed class DeviceMissionTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/api/missions/{id}/launch")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await human.PostAsJsonAsync($"{Root}/{id}/launch/ready", new { session, planRevision = revision })).StatusCode);
     }
+
+    [Fact]
+    public async Task Registration_revoked_after_download_and_launch_ready_denies_launch_consume()
+    {
+        var (id, revision) = await LaunchMission();
+        var session = new string('c', 32);
+        var request = new { session, planRevision = revision };
+        var approve = new { session, planRevision = revision, confirmAircraftReady = true, confirmAreaClear = true };
+        Assert.Equal("AWAITING_CONFIRMATION", (await Data(await device.PostAsJsonAsync($"{Root}/{id}/launch/ready", request)))
+            .GetProperty("state").GetString());
+        await Data(await human.PostAsJsonAsync($"/api/missions/{id}/launch/approve", approve));
+
+        // The mission is already downloaded and Launch Ready was approved. Revoking the target
+        // between these calls must be checked again at the atomic consume/start transition.
+        await Data(await administrator.DeleteAsync($"/api/gateways/{gatewayId}/sensor-gateways/{sensorGatewayId}"));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Missions.Where(x => x.Id == id).ExecuteUpdateAsync(x => x
+                .SetProperty(m => m.ScheduledStartAt, DateTimeOffset.UtcNow.AddSeconds(-2)));
+        }
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await device.PostAsJsonAsync($"{Root}/{id}/launch/consume", request)).StatusCode);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var mission = await db.Missions.SingleAsync(x => x.Id == id);
+            Assert.Equal(MissionStatus.SCHEDULED, mission.Status);
+            Assert.Null(mission.LaunchConsumedAt);
+            Assert.Null(mission.StartedAt);
+            Assert.DoesNotContain(await db.MissionLogs.Where(x => x.MissionId == id).ToArrayAsync(), x => x.LogType == "STARTED");
+            Assert.True(await db.GatewaySensorRegistrations.AnyAsync(x => x.SensorGatewayId == sensorGatewayId && x.RevokedAt != null));
+        }
+    }
+
+    [Fact]
+    public async Task Farm_rental_expiry_after_download_denies_launch_consume_and_start()
+    {
+        var (id, revision) = await LaunchMission();
+        var session = new string('e', 32);
+        var request = new { session, planRevision = revision };
+        var approve = new { session, planRevision = revision, confirmAircraftReady = true, confirmAreaClear = true };
+        Assert.Equal("AWAITING_CONFIRMATION", (await Data(await device.PostAsJsonAsync($"{Root}/{id}/launch/ready", request)))
+            .GetProperty("state").GetString());
+        await Data(await human.PostAsJsonAsync($"/api/missions/{id}/launch/approve", approve));
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var expiredAt = DateTimeOffset.UtcNow.AddSeconds(-2);
+            await db.RentalContracts.Where(x => x.FarmId == farmId)
+                .ExecuteUpdateAsync(x => x.SetProperty(r => r.EndAt, expiredAt));
+            await db.Missions.Where(x => x.Id == id)
+                .ExecuteUpdateAsync(x => x.SetProperty(m => m.ScheduledStartAt, expiredAt));
+        }
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await device.PostAsJsonAsync($"{Root}/{id}/launch/consume", request)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await human.PostAsJsonAsync($"/api/missions/{id}/start", new { })).StatusCode);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var mission = await db.Missions.SingleAsync(x => x.Id == id);
+            Assert.Equal(MissionStatus.SCHEDULED, mission.Status);
+            Assert.Null(mission.LaunchConsumedAt);
+            Assert.Null(mission.StartedAt);
+            Assert.DoesNotContain(await db.MissionLogs.Where(x => x.MissionId == id).ToArrayAsync(), x => x.LogType == "STARTED");
+        }
+    }
     private object Plan(int waypointSequence = 2) => new {
         name = "Autonomous mission", farmId, gatewayId, uavId, sensorNodeIds = new[] { sensorId },
         targetAssignments = new[] { new { sensorNodeId = sensorId, waypointSequenceNo = waypointSequence, sequenceNo = 1 } },
@@ -157,8 +282,10 @@ public sealed class DeviceMissionTests : IAsyncLifetime
         Assert.True(json.GetProperty("success").GetBoolean());
         return json.GetProperty("data");
     }
-    [Fact]
-    public async Task Fixed_gateway_cannot_create_schedule_download_or_execute_a_flight()
+    [Theory]
+    [InlineData(GatewayTypes.Sensor)]
+    [InlineData("UNCLASSIFIED")]
+    public async Task Non_uav_gateway_cannot_create_schedule_download_or_execute_a_flight(string role)
     {
         var draft = (await Data(await human.PostAsJsonAsync("/api/missions", Plan()))).GetProperty("id").GetInt32();
         var scheduled = await Scheduled();
@@ -166,7 +293,7 @@ public sealed class DeviceMissionTests : IAsyncLifetime
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Gateways.Where(x => x.Id == gatewayId).ExecuteUpdateAsync(set => set
-            .SetProperty(g => g.UavId, (int?)null).SetProperty(g => g.GatewayType, GatewayTypes.Sensor));
+            .SetProperty(g => g.UavId, g => role == GatewayTypes.Sensor ? null : g.UavId).SetProperty(g => g.GatewayType, role));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await human.PostAsJsonAsync("/api/missions", Plan())).StatusCode);
         var start = DateTimeOffset.UtcNow.AddHours(3);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await human.PostAsJsonAsync($"/api/missions/{draft}/schedule",
@@ -310,7 +437,11 @@ public sealed class DeviceMissionTests : IAsyncLifetime
         var sync = new { batchKey = "mission-batch", missionId = id,
             records = new[] { new { sensorNodeCode = "SENSOR-001", channelCode = "temperature", sourceRecordKey = "reading-1", value = 25, measuredAt = measured, collectedAt = measured.AddSeconds(1) } },
             collectionResults = new[] { new { sensorNodeId = sensorId, status = "SUCCESS", attemptNo = 1, recordsReceived = 1 } } };
-        for (var i = 0; i < 2; i++) Assert.Equal(1, (await Data(await device.PostAsJsonAsync($"/api/device/gateways/{gatewayId}/sync", sync))).GetProperty("accepted").GetInt32());
+        for (var i = 0; i < 2; i++)
+        {
+            var synced = await Data(await device.PostAsJsonAsync($"/api/device/gateways/{gatewayId}/sync", sync));
+            Assert.True(1 == synced.GetProperty("accepted").GetInt32(), synced.ToString());
+        }
         foreach (var response in await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => device.PostAsJsonAsync($"{Root}/{id}/complete", new { })))) await Data(response);
         await using var finalScope = factory.Services.CreateAsyncScope();
         var finalDb = finalScope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -470,7 +601,9 @@ public sealed class DeviceMissionTests : IAsyncLifetime
         });
         var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).AddInterceptors(interceptor).Options;
         await using var db = new AppDbContext(options);
-        var mission = await new MissionRepository(db).GetNextScheduledForGatewayAsync(gatewayId, CancellationToken.None);
+        var mission = await new MissionRepository(db, new RentalEntitlementService(new RentalEntitlementRepository(db)),
+                new GatewaySensorRegistrationRepository(db))
+            .GetNextScheduledForGatewayAsync(gatewayId, CancellationToken.None);
         Assert.True(interceptor.Updated);
         Assert.NotNull(mission);
         Assert.Equal(MissionStatus.SCHEDULED, mission.Status);

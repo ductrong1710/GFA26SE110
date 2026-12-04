@@ -24,10 +24,15 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 Điền `ConnectionStrings__DefaultConnection` bằng thông tin PostgreSQL của bạn. Sinh khóa JWT riêng và lưu vào `Jwt__SecretKey` theo lệnh trong [README](../README.md#local-environment-configuration). API và EF tự đọc file này. Biến môi trường do hệ điều hành hoặc CI cấp có ưu tiên cao hơn.
 
 ```powershell
+```
+
+API không tự chạy migration khi startup. Với database đã có dữ liệu, trước khi chạy lệnh cập nhật bên dưới, xác minh migration hiện tại, backup và thử nâng cấp trên PostgreSQL tạm/bản sao. Chỉ cập nhật database thật sau khi chủ database xác nhận.
+
+```powershell
 dotnet ef database update --project src/FarmMonitoring.Infrastructure --startup-project src/FarmMonitoring.Api
 ```
 
-Chạy lại `dotnet ef database update` sau khi pull bản có migration mới. API không tự chạy migration khi khởi động. Migration `RemoveLegacyVnpay` xóa dữ liệu thanh toán VNPAY cũ. Khi nâng cấp một database đã có dữ liệu, kiểm tra đúng môi trường đích và sao lưu trước.
+Chạy lại `dotnet ef database update` sau khi pull bản có migration mới. Migration `RemoveLegacyVnpay` xóa dữ liệu thanh toán VNPAY cũ; các migration đã có thể thay đổi schema/dữ liệu theo phần `Up` của từng migration. Khi nâng cấp một database đã có dữ liệu, kiểm tra đúng môi trường đích và sao lưu trước.
 
 ## 3. Tạo Admin test và chạy API
 
@@ -46,7 +51,7 @@ Mở `https://localhost:7043/swagger` để kiểm tra API. Sau lần seed thàn
 
 Backend vẫn chạy khi chưa có khóa PayOS. Ba giá trị `ClientId`, `ApiKey` và `ChecksumKey` chỉ cần khi thử tạo link thanh toán. Lấy chúng từ kênh PayOS dành cho thử nghiệm. Nếu cần chia sẻ quyền truy cập với đồng đội, dùng kho mật khẩu hoặc kênh chia sẻ secret riêng.
 
-Điền ba khóa trong `.env` dưới nhóm `PayOS__`. Điền `PayOS__ReturnUrl` và `PayOS__CancelUrl` bằng URL HTTPS dẫn về trang trạng thái thanh toán của frontend. Khởi động lại API sau khi sửa. Với Docker, truyền file riêng cho môi trường triển khai bằng `docker run --env-file`.
+Với API chạy trực tiếp, cấu hình ba khóa và URL HTTPS trong `.env`/user secrets. Với Docker Compose, credentials được đọc từ user secrets đã mount; ReturnUrl/CancelUrl được tạo từ `PUBLIC_BASE_URL`. Để đổi callback theo Quick Tunnel, cập nhật URL HTTPS này trong `.env`, kiểm tra giao dịch đang mở, rồi recreate riêng API. Không dùng URL HTTP localhost khi PayOS credentials đã được bật.
 
 Nếu cần PayOS gửi webhook vào máy local, dùng địa chỉ HTTPS công khai trỏ đến môi trường thử nghiệm và đăng ký endpoint `/api/payments/payos/webhook` cho kênh PayOS đó. URL localhost chỉ dùng để trình duyệt quay về frontend. Xem [API.md](../API.md) để biết hợp đồng hiện tại. Các kiểm thử PayOS dùng client giả lập.
 
@@ -59,3 +64,52 @@ Trên Windows, sau khi restore, dùng script sau để chạy các bài kiểm t
 ```
 
 Điều chỉnh đường dẫn theo nơi cài PostgreSQL. GitHub Actions chạy [Backend CI](../.github/workflows/backend-ci.yml) khi push hoặc mở pull request vào `BackEnd`.
+
+## 6. Chạy stack Docker Desktop đã hợp nhất
+
+Compose hiện có bốn service: `api`, `web`, `proxy` và `cloudflared`. PostgreSQL vẫn chạy trên Windows host; API trong container kết nối qua `host.docker.internal:5432`. Tạo `.env` từ `.env.example`, điền DB/JWT và `PUBLIC_BASE_URL`; PayOS/SMTP credentials của Compose được đọc từ Development User Secrets đã mount. Không đưa credentials vào Git.
+
+Trước lần chạy đầu sau khi pull, kiểm tra migration của đúng database. API không tự migrate. Nếu có migration đang chờ, sao lưu database và thử trên bản sao PostgreSQL; chỉ cập nhật database thật sau khi người quản lý database xác nhận.
+
+Từ thư mục chứa `compose.yaml`:
+
+```powershell
+docker compose config --quiet
+docker compose up -d
+docker compose ps
+```
+
+Mở `http://localhost:8081`. Sau khi có thay đổi source cần build image mới:
+
+```powershell
+docker compose build api web
+docker compose up -d
+```
+
+Chỉ chạy bước `up -d` sau khi database đã ở migration tương thích với source mới; việc đổi image không tự cập nhật database. `uav_videos` và `data_protection_keys` là named volumes. Không dùng `docker compose down -v` để xử lý lỗi thông thường.
+
+### Cloudflare Quick Tunnel và PayOS
+
+`cloudflared` chuyển tiếp đến `proxy`; không recreate tunnel chỉ để kiểm tra website local. Nếu cần tạo URL Quick Tunnel mới, trước tiên xác nhận không có giao dịch đang chờ, sau đó mới recreate riêng tunnel và đọc URL từ log:
+
+```powershell
+docker compose up -d --force-recreate --no-deps cloudflared
+docker compose logs --tail=100 cloudflared
+```
+
+Gán URL HTTPS mới vào `PUBLIC_BASE_URL`, rồi build/recreate API để nhận CORS, ReturnUrl, CancelUrl và consultation URL mới. Webhook PayOS phải được cập nhật riêng trong tài khoản PayOS cho endpoint `/api/payments/payos/webhook`; không dùng HTTP localhost cho callback khi PayOS credentials đang bật. Không tạo giao dịch thật để smoke test.
+
+### Theo dõi và cập nhật database
+
+```powershell
+docker compose logs --tail=100 api proxy web
+docker compose logs --tail=100 cloudflared
+```
+
+Khi cần nâng migration cho database có dữ liệu: dừng trước bước apply, kiểm tra target, tạo full backup riêng (ví dụ `pg_dump -h localhost -p 5432 -U postgres -d UAV -Fc -f .\UAV-before-migration.dump`), thử migration trên bản sao, rồi yêu cầu chủ database xác nhận. Chỉ sau xác nhận mới chạy:
+
+```powershell
+dotnet ef database update --project src/FarmMonitoring.Infrastructure --startup-project src/FarmMonitoring.Api --configuration Release
+```
+
+Không chạy lệnh migration này khi `.env` hoặc biến môi trường có thể trỏ sang database thật mà chưa có backup và xác nhận.

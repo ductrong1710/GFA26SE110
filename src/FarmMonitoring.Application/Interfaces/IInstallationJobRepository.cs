@@ -5,9 +5,12 @@ namespace FarmMonitoring.Application.Interfaces;
 
 public interface IInstallationJobRepository
 {
-    Task<PagedResult<JobSummary>> ListAsync(int actorId, PageQuery query, CancellationToken ct);
+    Task<PagedResult<JobSummary>> ListAsync(int actorId, InstallationJobListQuery query, CancellationToken ct);
     Task<PagedResult<TechnicianOption>> TechniciansAsync(int actorId, PageQuery query, CancellationToken ct);
     Task<JobDetail> GetAsync(int id, int actorId, CancellationToken ct);
+    Task<InstallationTripPlan> PreviewTripAsync(int requestId, int actorId, InstallationTripRequest request, CancellationToken ct);
     Task<int> AssignAsync(int id, bool create, int actorId, JobAssignmentRequest request, DateTimeOffset now, CancellationToken ct);
     Task StartAsync(int id, int actorId, int expectedRevision, DateTimeOffset now, CancellationToken ct);
+    Task RespondAsync(int id, int actorId, JobResponseRequest request, DateTimeOffset now, CancellationToken ct);
+    Task ExpireAssignmentsAsync(DateTimeOffset now, CancellationToken ct);
 }

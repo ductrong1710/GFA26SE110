@@ -9,6 +9,8 @@ public sealed class SensorNode
     public DateTimeOffset? WarrantyUntil { get; set; }
     public string? WarrantyNotes { get; set; }
 
+
+    public int? PendingRentalSupplementId { get; set; }
     public int ZoneId { get; set; }
     public Zone Zone { get; set; } = null!;
     public string DeviceCode { get; set; } = "";

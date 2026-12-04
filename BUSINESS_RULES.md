@@ -1,5 +1,23 @@
 # BUSINESS_RULES.md
 
+### Site visit departure progress
+
+`work_status` may be null on legacy revisions. GET derives the effective state from saved timestamps without writing. For a scheduled, eligible revision, `WorkStartAt = ProposedAt - (PreparationDurationSeconds + DrivingDurationSeconds)` is the earliest allowed departure. `canDepart` and `canDepartReason` use the same server-time rule as POST depart; when the stored start is absent, the API recomputes it only if all formula inputs exist. A trip already in progress is not checked retroactively. The flow is `WAITING_DEPARTURE → TRAVELING → ARRIVED → SURVEYING → COMPLETED`. `ARRIVED` is derived from `ArrivedAt` with no `SurveyStartedAt`, so the stored work-status check constraint and existing schema need no change. Arrival records evidence and a timestamp only; a separate engineer action starts survey time. First successful report submission and completion are saved in one transaction. Completed or superseded revisions are never reinitialized.
+
+### Báo cáo khảo sát và đề xuất kỹ thuật
+
+Báo cáo chi phí tại vườn mới dùng biểu phí một chiều `ROAD-40-65-100-v3`. Dưới 40 km miễn phí, từ 40 đến 65 km là 100.000 đồng, trên 65 đến 100 km là 200.000 đồng. Trên 100 km cộng 3.000 đồng cho mỗi kilômét vượt mốc theo khoảng cách thực tế, làm tròn kết quả tiền đến đồng gần nhất. Kết quả OSRM, giá trị điều chỉnh và lý do/nguồn tham khảo được lưu theo phiên bản. Hẹn lại chỉ đổi ngày giữ nguyên tuyến và phí đã duyệt.
+
+Hình thức đăng ký ban đầu giữ nguyên. Dùng hình thức này nếu khách giữ lựa chọn. Khi khách muốn đổi, AE được giao cập nhật hình thức đang áp dụng và ghi lịch sử. Không có lượt duyệt hình thức riêng. Có thể đổi trước khi gửi đề xuất. Từ tại vườn sang online còn được phép khi thu hồi đề xuất chờ duyệt kèm lý do, sau khi đề xuất bị trả, sau khi duyệt nhưng chưa nhận phí, hoặc khi chuyến miễn phí đã chốt nhưng chưa xuất phát. Thu hồi giữ thông tin duyệt và chốt trong phiên bản cũ, vô hiệu hóa phiên bản và giải phóng lịch.
+
+Chỉ đổi sau khi xác minh chưa nhận tiền và đóng link PayOS còn mở nếu có. Tiền đã nhận, giao dịch chưa rõ, AE đã xuất phát, dữ liệu khảo sát thực tế đã ghi hoặc báo cáo kỹ thuật đã gửi đều khóa đổi. Dữ liệu thực địa chỉ ghi khi lịch đã duyệt, đã chốt, đủ điều kiện thanh toán, AE đã đến nơi có ảnh xác nhận và đã bắt đầu khảo sát. Các điều kiện đến nơi chỉ áp dụng cho dữ liệu thực địa.
+
+Báo cáo của AE được giao đi qua Draft → Pending → Approved hoặc Returned. Khi lưu sau Returned, hệ thống tạo revision kế tiếp từ nội dung AE sao chép và chỉnh sửa. Bản đã gửi khóa nội dung. Quyết định của Admin áp dụng trên revision đã nộp và người lập không thể tự phê duyệt. Gửi và xử lý báo cáo tạo thông báo qua workflow hiện có.
+
+Trong phương án thuê theo Zone, chức năng đo trong danh mục lấy từ loại thiết bị kho. Bộ lọc chỉ thay đổi thiết bị hiển thị. Trường giám sát cũ được lưu theo báo cáo và không đặt điều kiện độ phủ cho phương án thuê theo Zone. Khi gửi, hệ thống kiểm tra tổng số lượng các Zone và chốt định danh kho, định danh nội dung cho thuê, tên, SKU, chức năng đo và giá. Khi duyệt, hệ thống kiểm tra lại tồn khả dụng, giữ nguyên snapshot và không phát sinh giao dịch kho.
+
+Polygon farm và zone là ranh giới dự kiến. Zone có thể thiếu polygon hoặc dùng diện tích khai báo. Các polygon zone phải nằm trong farm nếu có ranh giới farm. Các zone được chung biên và không chồng lấn diện tích. Nhu cầu độ ẩm, ánh sáng, nhiệt độ là thông số đo theo zone. Phê duyệt kết thúc luồng báo cáo kỹ thuật miễn phí, không tạo tài khoản, thiết bị, yêu cầu lắp đặt hay giao dịch.
+
 The dated phase-checkpoint sections preserve implementation history. Later workflow sections supersede their pending-work notes. Current workflow evidence is recorded in [Current functional evidence](docs/superpowers/plans/2026-11-04-srs-current-evidence.md), including installation approval, rental activation, service closure, maintenance, crop support and crop seasons.
 
 An Administrator may explicitly reopen CLOSED service work with a fresh revision, future appointment, active technician and reason. The affected device or its recorded replacement must still be assigned under a non-ended rental. Reopening records REOPENED and returns the job to ASSIGNED and its incident to OPEN without changing approved reports. Further work requires a new service plan, report, owner confirmation and administrator approval.
@@ -1111,12 +1129,43 @@ An owner must be the recorded mission creator and a current member of its farm t
 
 ### MF-01: pre-survey travel charge
 
-The nullable consultation channel preserves legacy leads. ONLINE is free. For ON_SITE the assigned engineer submits an immutable itinerary, fee and appointment revision. Admin approves it or returns it with a reason. Zero-fee visits still require approval and a separate scheduling decision; no payment row is created. Positive fees require an exact, verified external receipt for the current revision before scheduling. Confirmed receipts and finalized appointments block automatic amendments pending administrator reconciliation. The survey write checks the latest schedule before first-save assignment under the consultation row lock. Site-visit receipts do not confirm rental payments, proposal deposits or installation dossiers. See the MF-01 section in API.md for thresholds, manual quotes above 150 km, permissions, examples and rollout.
+The nullable consultation channel preserves legacy leads. ONLINE is free. For ON_SITE the assigned engineer submits an immutable itinerary, fee and appointment revision. Admin approves it or returns it with a reason. Approval also schedules zero-fee visits; no payment row is created. Positive fees require an exact, verified external receipt for the current revision before scheduling. Confirmed receipts block a change to online. A free appointment can be withdrawn before departure. Writing field survey data checks the latest approved schedule, verified payment when required, arrival evidence and the survey start under the consultation row lock. Site-visit receipts do not confirm rental payments, proposal deposits or installation dossiers. See the MF-01 section in API.md for tariff thresholds, permissions and examples.
 
 ### MF-01 PayOS payment
 
-PayOS SDK 2.1.1 xử lý thanh toán thật cho phí di chuyển tại vườn đã được duyệt; không áp dụng cho cọc lắp đặt hay tiền thuê. Admin tạo link; khách thanh toán công khai. Chỉ Webhook có chữ ký hợp lệ hoặc thao tác đối soát Admin mới xác nhận giao dịch. Return URL không phải bằng chứng thanh toán. Admin vẫn chốt lịch riêng. Online/0đ không tạo giao dịch. Kết quả chưa rõ, kể cả hết hạn hoặc revision cũ, khóa thu tiếp và chốt lịch cho đến khi đối soát có người kiểm tra.
-Admin phân công tư vấn thủ công. Danh sách kỹ sư đang hoạt động sắp theo tải hồ sơ đã gán và còn mở. Backend khóa bản ghi kỹ sư khi gán để kiểm tra tối đa 10 hồ sơ. Kỹ sư xin trả hồ sơ phải ghi lý do. Admin duyệt sẽ đưa hồ sơ về chờ phân công và chặn gán cùng hồ sơ lại cho kỹ sư đó. Khi từ chối, phân công giữ nguyên.
+Chính sách `DRIVING-2026-11-v1` đề xuất 1, 2, 3, 4 hoặc 5 ngày theo thời gian lái ô tô một chiều đến 5, 8, 12, 18 hoặc trên 18 giờ. AE xác nhận từ 1 đến 7 ngày và phải có lý do nếu điều chỉnh. Hạn theo ngày Việt Nam bằng ngày đến vườn trừ số ngày xác nhận. Revision lưu khoảng cách, thời gian, đề xuất, xác nhận, lý do và phiên bản quy tắc. Hẹn lại cùng tuyến giữ snapshot và tính lại hạn. Chế độ định tuyến hiện tắt mặc định trong khi hạn link theo ngày chờ xác minh với payOS.
+
+Khi giờ hẹn của báo giá tại vườn đã duyệt và chưa thanh toán đã qua, Admin có thể yêu cầu kỹ sư phụ trách hẹn lại, sau khi đối soát xong mọi đơn PayOS chưa rõ kết quả. Kỹ sư liên hệ khách và gửi giờ hẹn mới trong một phiên bản báo cáo giữ nguyên phí và lộ trình. Admin duyệt phiên bản mới trước khi tạo link thanh toán.
+
+PayOS SDK 2.1.1 xử lý thanh toán thật cho phí di chuyển tại vườn đã được duyệt; không áp dụng cho cọc lắp đặt hay tiền thuê. Admin tạo link; khách thanh toán công khai. Chỉ Webhook có chữ ký hợp lệ hoặc thao tác đối soát Admin mới xác nhận giao dịch. Return URL không phải bằng chứng thanh toán. Admin chốt lịch riêng với chuyến có phí. Chuyến 0 đồng chốt ngay khi duyệt. Online và chuyến 0 đồng không tạo giao dịch. Kết quả chưa rõ, kể cả hết hạn hoặc revision cũ, khóa thu tiếp và chốt lịch cho đến khi đối soát có người kiểm tra.
+Admin phân công tư vấn thủ công. Danh sách kỹ sư đang hoạt động sắp theo tải hồ sơ đã gán và còn mở. Backend khóa bản ghi kỹ sư khi gán để kiểm tra tối đa 10 hồ sơ.
+
+FarmOwner đang hoạt động có thể gửi yêu cầu tư vấn cho vườn mới từ tài khoản của mình. Backend lấy tên và email từ tài khoản, tự gắn chủ hồ sơ và chưa tạo Farm hoặc Zone. Số điện thoại được gợi ý từ hồ sơ mới nhất có số hợp lệ và đã gắn với chính OwnerId của khách. Hồ sơ công khai chưa gắn chủ không được dùng để tra số, kể cả khi trùng tên hoặc email. Khách có thể sửa số gợi ý và phải nhập số nếu chưa có. Số gửi lên dùng cùng quy tắc kiểm tra với form công khai và chỉ lưu vào hồ sơ mới. FarmOwner chỉ đọc hồ sơ có OwnerId của mình. Thuê bổ sung, mở rộng Zone và chuyển đổi cây trồng tiếp tục dùng quy trình riêng.
+
+Admin tiếp nhận và phân công, không hủy trực tiếp hồ sơ NEW. AE gửi yêu cầu kết thúc có lý do nếu khách không còn nhu cầu và Admin duyệt hoặc từ chối. Sau khi AE hoàn thành tư vấn, Admin liên hệ khách hàng. Hạn 5 giờ tính từ mỗi lần giao việc đến khi AE tiếp nhận hoặc từ chối.
+
+Hồ sơ chưa có lịch hẹn không kiểm tra lịch khi phân công lần đầu. Với khảo sát tại vườn, hệ thống kiểm tra lúc AE đề xuất, Admin duyệt và chốt lịch. Mỗi AE có tối đa một chuyến mỗi ngày theo giờ Việt Nam, có tính tới thời gian đi và về và quy định chuyến chưa hoàn thành. Với hồ sơ đã có lịch cần giao lại, danh sách AE trả lý do vướng lịch và Backend kiểm tra lại trong transaction khi giao.
+
+AE được phân công có thể xin trả hồ sơ hoặc yêu cầu kết thúc tư vấn khi khách hàng không còn nhu cầu thuê. Cả hai yêu cầu cần lý do và quyết định của Admin. Mỗi hồ sơ chỉ có một yêu cầu chờ duyệt. Duyệt trả sẽ đưa hồ sơ về chờ phân công và chặn gán lại cho AE vừa trả. Xác nhận kết thúc chuyển hồ sơ sang `CANCELLED`, giải phóng tải công việc và giữ người phụ trách để xem lại hồ sơ. Từ chối giữ nguyên hồ sơ.
+
+Yêu cầu chỉ áp dụng khi tư vấn còn hiệu lực. Báo cáo đang chờ duyệt hoặc đã duyệt, hồ sơ đã chuyển giai đoạn, chuyến công tác chưa kết thúc và giao dịch phí khảo sát chưa được đối soát đều chặn thao tác. Hồ sơ đã thanh toán phí khảo sát cũng không đủ điều kiện yêu cầu kết thúc tư vấn. Backend kiểm tra lại điều kiện dưới khóa hồ sơ khi Admin duyệt.
+
+B06.8.3 xác định nhiệm vụ AE hoàn thành tự động khi Admin duyệt báo cáo trực tuyến. Với tư vấn tại vườn, cần thêm xác nhận đã về trụ sở, bất kể thứ tự. Chuyến công tác lịch sử đủ điều kiện tiếp tục được đọc theo mốc và sự kiện hoàn thành khảo sát đã lưu. B06.5.1 giữ nhánh phân công và chỉnh báo cáo điều chỉnh riêng.
+
+### Thời gian khảo sát và thanh toán tại vườn
+
+**AE-HOURS-v1.** Hạn nghiệp vụ bằng giờ hẹn trừ thời gian lái xe một chiều gốc từ OSRM và số giờ chuẩn bị do AE nhập. AE bắt buộc nhập số giờ dương. Không có bảng đề xuất, giá trị mặc định, thời gian đệm hay phân loại theo ngày. Link mới dùng hạn nghiệp vụ dưới dạng Unix giây, với giới hạn kỹ thuật của PayOS. Nếu lịch không còn khả thi sau khi đã thu tiền, Admin yêu cầu hẹn lại và AE gửi revision mới cùng tuyến, giá và biên nhận đã có.
+
+Giờ rời trụ sở dự kiến bằng giờ hẹn trừ thời gian lái xe chiều đi. Giờ về dự kiến bằng giờ hẹn cộng thời lượng khảo sát và thời gian lái xe chiều về. AE có thể xuất phát muộn khi các điều kiện khác vẫn hợp lệ. Hệ thống giữ giờ xuất phát thực tế và hiển thị tình trạng trễ, không tự hủy lịch hoặc yêu cầu duyệt lại.
+
+# B06.2 — Tiền đặt cọc thuê thiết bị
+
+Chính sách đặt cọc được quản lý theo phiên bản, Admin cập nhật với lý do và expected version; tỷ lệ từ 0,01% đến 100%. Khi khởi tạo giữ kho cho phương án đã duyệt, hệ thống chụp tổng tiền thuê và phí CropFlex từ DeviceProposal snapshot. Tiền cọc là tổng tiền thuê nhân tỷ lệ, làm tròn VNĐ midpoint away from zero; thanh toán lần đầu bằng tiền cọc cộng 100% phí CropFlex, phần còn lại bằng tiền thuê trừ tiền cọc. Hạn mức hỗ trợ CropFlex không phải khoản phải trả. Snapshot theo hold không đổi khi chính sách cập nhật; khởi tạo lặp lại không tính lại.
+
+### B06.3 — Thanh toán cọc qua PayOS
+
+Sau transaction duyệt báo cáo tạo phương án, hold và snapshot cọc đã commit, PayOS tạo link riêng theo orderCode dùng chung. Số tiền là `initial_payment_vnd` trong snapshot; thời hạn 48 giờ được lưu lần tạo link đầu và retry không gia hạn. Mỗi proposal chỉ có một giao dịch hoạt động. Timeout hoặc lỗi khóa tạo đơn mới cho đến khi Admin đối soát. Chỉ webhook đã xác minh chữ ký hoặc kết quả truy vấn PayOS khớp orderCode, link ID, số tiền, phương án và hold tạm thời mới xác nhận thành công. Xác nhận chuyển giao dịch SUCCEEDED, hold CONFIRMED và proposal DEPOSIT_CONFIRMED nguyên tử; lặp webhook không lặp thay đổi. Redirect không phải bằng chứng thanh toán.
+
 # MF-02 service rules (2026-11-19)
 
 - Owner requests are scoped by current farm membership and requester identity. Assigned Technician/FarmEngineer can only read/work their service, not general farm/Mission APIs. Admin publishes quotes, records external receipts and schedules; operator is independent of requester and scheduler.
@@ -1131,4 +1180,50 @@ Admin phân công tư vấn thủ công. Danh sách kỹ sư đang hoạt độn
 - An Admin chooses a business role independently of hardware. A Raspberry Pi or ESP32 can serve either role. A UAV gateway may await assignment. A fixed sensor gateway has no aircraft and cannot execute flight or flight-test commands.
 - Both roles use the gateway's individual credential for heartbeat and offline batch synchronization. A fixed gateway is a collector. Sensor nodes remain the measurement sources.
 - A missionless batch is authorized using the gateway rental and the farm of each sensor's current zone. Check the same scope for timestamped readings and raw unresolved records. A mission-bound batch is authorized against the assigned flight gateway, farm, optional zone and target list to support delayed upload after landing.
-- Preserve hardware labels without sufficient evidence for migration. An Admin reviews the inventory and resolves conflicting assignments before changing a gateway role. Human edits do not refresh gateway presence.
+- A gateway may have a hardware family and model recorded independently of its role. Historical labels that do not establish a role remain available to the Admin in the legacy field. The Admin reviews the inventory and resolves conflicting assignments before confirming a role. Human edits do not refresh gateway presence.
+# B2.2.3.1 — Quyền Sync và mục đích số đo
+
+- Official Sync yêu cầu UAV Gateway cấp Farm còn quyền thuê, active registration giữa UAV Gateway → Sensor Gateway → SensorNode, đúng Farm/Zone và quyền hiện hành của từng SensorChannel. Sensor Gateway vật lý không được nhận diện bằng chứng từ payload Sync hiện tại; việc chứng minh nguồn tại thiết bị còn phụ thuộc hợp đồng IoT/firmware.
+- Mission không mở rộng quyền cho mọi channel của target Node. Registration và entitlement SensorChannel vẫn được kiểm tra tại lúc nhận. Batch tiếp tục xử lý theo từng record; quyền hợp lệ của record này không làm record chưa có quyền được chấp nhận.
+- Batch key + payload hash giữ idempotency. Record chỉ được trả Duplicate nếu bản ghi lưu đã là Operational và không gắn InstallationJob; TEST/legacy record cùng source key không bị đổi mục đích.
+- `SensorReading.Purpose=Operational` do Backend đặt sau khi kiểm chứng quyền. `InstallationTest` phải có `InstallationJobId`; client không có field để yêu cầu chế độ TEST. Activation không đổi purpose.
+- Installation field-work/admin review/customer acceptance dùng cùng quy trình và snapshot hiện có. Field work/acceptance chỉ ghép InstallationTest cùng InstallationJob; dữ liệu Operational sau cấu hình vẫn được đọc để hỗ trợ thiết bị vận hành cũ. Acceptance khóa latest theo thời điểm tạo report đã duyệt.
+- Dashboard, history, latest, comparison, crop support, alerts, Mission transfer và sensor report chỉ đọc Operational. Purpose NULL được bảo lưu nhưng không xuất hiện như số liệu vận hành chính thức.
+- Trạng thái trước B2.2.3.2: upload offline sau khi quyền hết hạn bị từ chối vì chưa có bằng chứng thời gian tin cậy; quy tắc đó được thay bằng chính sách kiểm chứng theo thời điểm thu thập bên dưới.
+
+## B2.2.3.2 — Offline collection and delayed Sync
+
+- Gateway must obtain a short-lived Backend time anchor and a Mission-scoped offline grant while online and before operational collection. The grant lists only currently entitled and registered SensorChannels and is bounded by Mission schedule, rental rights and a 24-hour maximum.
+- Offline evidence derives per-record `CollectedAt` from signed server anchor UTC plus elapsed monotonic time from the same boot session. A record's measurement time (`MeasuredAt`), Gateway collection time (`CollectedAt`) and Backend receipt time (`ReceivedAt`) remain distinct. Backend does not replace them during retry or delayed upload.
+- Delayed upload is evaluated at proven collection time, not upload time. A channel collected before its entitlement/registration revocation can be accepted after upload if the complete evidence and historical authorization validate. A collection after expiry/revocation is rejected. This does not make an expired Zone operational again, and other still-entitled Zones are evaluated independently per record.
+- Missing, altered, mismatched or out-of-scope offline proof cannot enter Operational readings. A batch can contain independently accepted/rejected records; clients must inspect item outcomes. Same batch replay returns its stored response; a matching source key on a new batch is duplicate only when the persisted content and evidence match.
+- Backend HMAC and boot-session/monotonic evidence provide integrity and consistency checks, not absolute trusted time against compromised firmware, OS, or hardware. The current API is Mission-bound and single-Zone per Mission model; this work does not implement multi-Zone Missions.
+- Backend implementation does not claim firmware persistence or power-loss recovery. Raspberry Pi SQLite/outbox durability, save-before-ACK, restart behavior, monotonic clock integration and ESP8266 queue/ACK behavior require IoT implementation and physical verification. See B2.2.3.2 in `HANDOVER_MF02_BACKEND_DELTA.md`.
+
+## B2.2.4 — Lịch sử số đo và quyền truy cập theo snapshot
+
+- Quyền ghi Operational được kiểm tra theo thời điểm thu thập đã được Backend xác minh. Quyền đọc lịch sử là quyền riêng: hợp đồng/Zone có thể hết hạn nhưng khách hàng vẫn xem record thuộc entitlement lịch sử của mình khi membership Farm còn hiệu lực.
+- Backend tự ghi snapshot owner, Farm, Zone, SensorNode, serial/channel và khoảng entitlement từ quyết định entitlement đã xác minh. Client/gateway không được tự khai báo các trường này để quyết định quyền.
+- Đổi vị trí/registration hoặc cho khách hàng khác thuê lại thiết bị không chuyển nguồn gốc record cũ. Upload Offline Sync muộn dùng entitlement snapshot đã ký trong grant và thời điểm thu thập đã xác minh; không dùng thời điểm nhận hoặc thiết bị hiện tại để gán chủ sở hữu.
+- FarmOwner chỉ xem Operational data có HistoricalOwnerId khớp và Farm vẫn được gán cho tài khoản. Bỏ membership sẽ thu hồi quyền đọc. Hết hạn thuê không tự xóa membership hoặc dữ liệu. Admin được kiểm tra dữ liệu Operational legacy thiếu snapshot qua quan hệ hiện tại; khách hàng không được suy quyền từ vị trí hiện tại.
+- Dữ liệu `Purpose=NULL` giữ nguyên nhưng không được tự coi là Operational/InstallationTest; không backfill hoặc xóa trong B2.2.4. `InstallationTest` tiếp tục tách theo job.
+- Snapshot hỗ trợ lịch sử khi thuê thêm/Zone mở rộng, hết hạn, thu hồi hoặc thay cảm biến; các workflow gia hạn/chấm dứt hợp đồng và thay thế thiết bị đầy đủ vẫn thuộc các phạm vi sau.
+- Dashboard/history/latest/comparison/report/alerts/crop-support phải lọc theo scope lịch sử và membership ở Backend. Frontend chỉ trình bày phạm vi được API trả về, không tự phân quyền.
+
+## MF01 — Báo cáo lắp đặt và nghiệm thu khách hàng (đã thống nhất; chưa triển khai Frontend)
+
+- KTV hoàn thành lắp đặt/kiểm tra, ghi nhận thiết bị thực tế, serial, vị trí, kết nối và kết quả đo; Backend lưu sự kiện/timestamp từ thao tác công việc và snapshot báo cáo. Không yêu cầu KTV nhập lại thủ công toàn bộ mốc thời gian khi gửi báo cáo.
+- Admin kiểm tra và duyệt/trả báo cáo KTV. Duyệt báo cáo là điều kiện trước nghiệm thu khách hàng; xác nhận của khách hàng là bước riêng và không được bỏ qua thứ tự này. Theo dõi KTV đã bắt đầu trở về/đã về công ty là tiến độ chuyến công tác riêng.
+- Định hướng màn hình chi tiết công việc Admin có bốn nhóm: (1) tiến độ/timestamp thực tế; (2) thiết bị, serial, vị trí và liên kết Gateway; (3) kết quả kiểm thử và trạng thái theo thiết bị; (4) báo cáo, ảnh, sự cố và ghi chú. Nội dung này là yêu cầu giao diện, chưa có nghĩa Frontend đã được sửa.
+- Sau khi Admin duyệt, Backend/API chỉ cung cấp cho đúng khách hàng phần kết quả kiểm thử và số đo thuộc snapshot đã duyệt để khách hàng xác nhận hoặc từ chối trên màn hình nghiệm thu riêng. Không đưa thời gian nội bộ KTV, ghi chú Admin, đối soát kho hoặc toàn bộ báo cáo nội bộ cho khách hàng. Phân quyền phải ở Backend/API, không dựa riêng vào ẩn tab/UI.
+- Tận dụng API nghiệm thu và `InstallationReport.FieldSnapshotJson` hiện có; không tạo endpoint hay payload mới trong tài liệu này. API acceptance hiện có cần tiếp tục giữ nguyên snapshot; số đo đến muộn không được thay đổi bằng chứng của báo cáo đã duyệt.
+- Ví dụ thuê bổ sung 2 cảm biến: trong phiên nghiệm thu hợp lệ KTV/Admin/khách hàng được xem kết quả của cả 7 cảm biến sau khi Admin duyệt; dashboard Operational trước activation chỉ có 5 cảm biến đang được quyền. Sau activation, 7 cảm biến đủ quyền Operational; bản ghi `InstallationTest` vẫn nằm trong hồ sơ/job và không được tự đổi thành `Operational`.
+- Phân kỳ: B3 cấp quyền kiểm thử tạm thời và tiếp nhận TEST thực tế; B7 tích hợp giao diện với API/component hiện có; B9.3 hoàn thiện audit luồng lắp đặt, thời gian, báo cáo và nghiệm thu MF01; B10 xử lý chức năng UAV/firmware tương ứng. Các phần này chưa hoàn thành trong B2.2.3.1.
+
+### B9.1.3 — Đề xuất và dữ liệu thực tế
+
+SKU được phân loại bằng thuộc tính nghiệp vụ của danh mục kho. Dữ liệu điểm và liên kết trong báo cáo là phương án dự kiến. Dữ liệu xác nhận của KTV được lưu riêng và việc đọc báo cáo AE không cấp quyền thu thập. Checklist của báo cáo mới có mục xác nhận lại thông tin AE đã ghi, ranh giới, vị trí thiết bị và kết nối dự kiến. KTV có thể xác nhận giữ nguyên và nhập lý do khi khác. GPS gốc và điểm xác nhận được lưu riêng. Kết quả thực tế khác đáng kể tiếp tục qua cơ chế xét duyệt sai lệch hiện có.
+
+Tính thiết bị dùng chung cấp Farm một lần theo thời hạn Zone dài nhất vẫn đang chờ triển khai. Duyệt báo cáo giữ số lượng khả dụng ngay, kể cả khi AE chưa về công ty. Hạn thanh toán chỉ có hiệu lực khi có link. PayOS nhận hạn tuyệt đối 48 giờ tính từ lúc bắt đầu lượt tạo link, và hệ thống ghi hạn hiệu lực đó vào phiếu giữ kho khi link được xác nhận. Retry hoặc gửi lại link hiện tại dùng cùng hạn.
+
+Worker nhắc Admin tạo link khi đã giữ kho 12 giờ mà chưa có link và nhắc Admin liên hệ khách khi link còn tối đa 12 giờ, kèm giờ hết hạn thực tế. Chậm tạo link hoặc kết quả PayOS chưa xác định vẫn giữ kho. Với link hết hạn hoặc khách từ chối, phải đối soát và xác nhận link đã đóng, chưa thanh toán, trước khi giải phóng kho. Thanh toán thành công tiếp tục giữ thiết bị để lắp đặt.

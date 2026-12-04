@@ -87,7 +87,8 @@ public class HumanRoleTests(ApiFactory factory)
         device.DefaultRequestHeaders.Add("X-Gateway-Code", "role-matrix-gateway");
         device.DefaultRequestHeaders.Add("X-Api-Key", factory.DeviceKey);
         (await device.PostAsJsonAsync("/api/device/telemetry", telemetry)).EnsureSuccessStatusCode();
-        (await device.PostAsJsonAsync($"/api/device/gateways/{gatewayId}/sync", sync)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await device.PostAsJsonAsync($"/api/device/gateways/{gatewayId}/sync", sync)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await device.GetAsync("/api/farms")).StatusCode);
     }
 

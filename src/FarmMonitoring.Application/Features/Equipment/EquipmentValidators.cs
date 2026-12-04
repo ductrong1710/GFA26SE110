@@ -33,6 +33,9 @@ public sealed class GatewayValidator : AbstractValidator<GatewayRequest>
         RuleFor(x => x.Name).NotEmpty().MaximumLength(150).OverridePropertyName("name");
         RuleFor(x => x.GatewayType).Must(GatewayTypes.IsSupported)
             .WithMessage("Choose UAV_GATEWAY or SENSOR_GATEWAY.").OverridePropertyName("gatewayType");
+        RuleFor(x => x.HardwareType).Must(x => x is null || GatewayHardwareTypes.IsSupported(x))
+            .WithMessage("Choose RASPBERRY_PI, ESP32, ESP8266, MOBILE_COMPUTER or OTHER.").OverridePropertyName("hardwareType");
+        RuleFor(x => x.HardwareModel).MaximumLength(150).OverridePropertyName("hardwareModel");
         RuleFor(x => x.Status).NotEmpty().MaximumLength(50).OverridePropertyName("status");
         RuleFor(x => x.UavId).GreaterThan(0).OverridePropertyName("uavId");
         RuleFor(x => x.UavId).Null().When(x => x.GatewayType == GatewayTypes.Sensor)

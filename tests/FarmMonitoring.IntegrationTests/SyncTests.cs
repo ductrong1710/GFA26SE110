@@ -37,6 +37,15 @@ public class SyncTests(ApiFactory factory)
             missionId = mission.Id; gatewayId = gateway.Id; nodeId = node.Id; channelId = channel.Id; nodeCode = node.DeviceCode;
             zoneId = node.ZoneId; typeId = channel.SensorTypeId;
         }
+        await factory.SeedRentalAsync(farmId, null, gatewayId);
+        await using (var rentalScope = factory.Services.CreateAsyncScope())
+        {
+            var db = rentalScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var contract = await db.RentalContracts.SingleAsync(x => x.FarmId == farmId);
+            contract.StartAt = DateTimeOffset.UtcNow.AddMinutes(-3);
+            await db.SaveChangesAsync();
+        }
+        var sensorGatewayId = await factory.SeedSensorGatewayRegistrationAsync(farmId, nodeId, gatewayId);
         await factory.SeedDeviceCredentialAsync(gatewayId);
         using var device = factory.CreateApiClient();
         device.DefaultRequestHeaders.Add("X-Gateway-Code", "sync-gateway");
@@ -49,7 +58,7 @@ public class SyncTests(ApiFactory factory)
         var response = await device.PostAsJsonAsync(path, batch);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var first = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
-        Assert.Equal(1, first.GetProperty("accepted").GetInt32());
+        Assert.True(1 == first.GetProperty("accepted").GetInt32(), first.ToString());
         Assert.Equal(2, first.GetProperty("rejected").GetInt32());
         var retry = await device.PostAsJsonAsync(path, batch);
         retry.EnsureSuccessStatusCode();
@@ -64,6 +73,19 @@ public class SyncTests(ApiFactory factory)
             var data = (await outcome.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
             Assert.Equal(1, data.GetProperty("accepted").GetInt32());
             Assert.Equal(1, data.GetProperty("duplicates").GetInt32());
+        }
+        await using (var provenanceScope = factory.Services.CreateAsyncScope())
+        {
+            var db = provenanceScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var reading = await db.SensorReadings.SingleAsync(x => x.SourceRecordKey == "r4");
+            var expectedOwnerId = await db.RentalContracts.Where(x => x.FarmId == farmId).Select(x => x.OwnerId).SingleAsync();
+            Assert.Equal(farmId, reading.HistoricalFarmId);
+            Assert.Equal(zoneId, reading.HistoricalZoneId);
+            Assert.Equal(expectedOwnerId, reading.HistoricalOwnerId);
+            Assert.Equal(nodeId, reading.HistoricalSensorNodeId);
+            Assert.Equal("temperature", reading.HistoricalChannelCode);
+            Assert.NotNull(reading.HistoricalEntitlementStartsAt);
+            Assert.NotNull(reading.HistoricalEntitlementEndsAt);
         }
         using var human = factory.CreateApiClient();
         var login = await human.PostAsJsonAsync("/api/auth/login", new { email = "owner@example.com", password = "Test-password-123!" });
@@ -103,7 +125,7 @@ public class SyncTests(ApiFactory factory)
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var gateway = new Gateway { Code = "sync-gateway-2", Name = "Second sync gateway", GatewayType = GatewayTypes.Sensor, Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
+            var gateway = new Gateway { Code = "sync-gateway-2", Name = "Second sync gateway", GatewayType = GatewayTypes.Uav, Status = "ONLINE", CreatedAt = DateTimeOffset.UtcNow };
             db.Gateways.Add(gateway);
             await db.SaveChangesAsync();
             secondGateway = gateway.Id;
@@ -115,21 +137,18 @@ public class SyncTests(ApiFactory factory)
         foreach (var (client, id) in new[] { (device, gatewayId), (secondDevice, secondGateway) })
             (await client.PostAsync($"/api/device/gateways/{id}/heartbeat", null)).EnsureSuccessStatusCode();
 
-        // Even a valid credential cannot write or archive a known sensor outside its assigned farm.
+        // Device credential without a Farm rental is denied before per-record processing.
         var unresolved = new { sensorNodeCode = nodeCode, sourceRecordKey = nodeCode + "-7",
             payload = new { deviceCode = nodeCode, recordId = nodeCode + "-7", sequence = 7 } };
         var scopedBatch = new { batchKey = "assignment-retry", records = new[] { Record("permission-test", nodeCode, 20m) }, unresolvedRecords = new[] { unresolved } };
         var sensorPath = $"/api/device/gateways/{secondGateway}/sync";
         async Task<JsonElement> SendScopedBatch() =>
             (await (await secondDevice.PostAsJsonAsync(sensorPath, scopedBatch)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
-        var denied = await SendScopedBatch();
-        Assert.Equal(1, denied.GetProperty("rejected").GetInt32());
-        Assert.Equal("REJECTED", denied.GetProperty("unresolvedRecords")[0].GetProperty("status").GetString());
-        await factory.SeedRentalAsync(farmId, null, gatewayId);
+        Assert.Equal(HttpStatusCode.Forbidden, (await secondDevice.PostAsJsonAsync(sensorPath, scopedBatch)).StatusCode);
         await factory.SeedRentalAsync(farmId, null, secondGateway);
         var permitted = await SendScopedBatch();
-        Assert.Equal(1, permitted.GetProperty("accepted").GetInt32());
-        Assert.Equal("ACCEPTED", permitted.GetProperty("unresolvedRecords")[0].GetProperty("status").GetString());
+        Assert.Equal(1, permitted.GetProperty("rejected").GetInt32());
+        Assert.Equal("REJECTED", permitted.GetProperty("unresolvedRecords")[0].GetProperty("status").GetString());
         // A valid rental on farm A must never authorize farm B.
         string foreignCode = Guid.NewGuid().ToString("N");
         await using (var scope = factory.Services.CreateAsyncScope())
@@ -155,7 +174,57 @@ public class SyncTests(ApiFactory factory)
             var data = (await crossResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
             accepted += data.GetProperty("accepted").GetInt32(); duplicates += data.GetProperty("duplicates").GetInt32();
         }
-        Assert.Equal(1, accepted); Assert.Equal(1, duplicates);
+        Assert.Equal(1, accepted); Assert.Equal(0, duplicates);
+
+        int installationJobId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            installationJobId = await db.RentalContracts.Where(x => x.FarmId == farmId &&
+                x.Devices.Any(d => d.GatewayId == gatewayId)).Select(x => x.InstallationJobId).SingleAsync();
+            db.SensorReadings.Add(new SensorReading { SensorChannelId = channelId, GatewayId = gatewayId,
+                MissionId = missionId, InstallationJobId = installationJobId, Purpose = SensorReadingPurpose.InstallationTest,
+                SourceRecordKey = "test-only-key", Value = 30m, MeasuredAt = measuredAt, CollectedAt = measuredAt.AddSeconds(1),
+                ReceivedAt = DateTimeOffset.UtcNow, QualityStatus = "VALID" });
+            db.SensorReadings.Add(new SensorReading { SensorChannelId = channelId, GatewayId = gatewayId,
+                SourceRecordKey = "legacy-unknown-purpose", Value = 88m, MeasuredAt = measuredAt, CollectedAt = measuredAt.AddSeconds(1),
+                ReceivedAt = DateTimeOffset.UtcNow, QualityStatus = "VALID" });
+            await db.SaveChangesAsync();
+        }
+        var replayOfTest = await device.PostAsJsonAsync(path, new { batchKey = "cannot-reclassify-test",
+            missionId, records = new[] { Record("test-only-key", nodeCode, 30m) } });
+        replayOfTest.EnsureSuccessStatusCode();
+        Assert.Equal(1, (await replayOfTest.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("rejected").GetInt32());
+        var isolatedHistory = await human.GetFromJsonAsync<JsonElement>($"/api/sensor-channels/{channelId}/history");
+        Assert.Equal(4, isolatedHistory.GetProperty("pagination").GetProperty("totalItems").GetInt32());
+        var isolatedLatest = (await human.GetFromJsonAsync<JsonElement>($"/api/sensor-nodes/{nodeId}/latest")).GetProperty("data");
+        Assert.Equal(25m, isolatedLatest[0].GetProperty("reading").GetProperty("value").GetDecimal());
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(SensorReadingPurpose.InstallationTest,
+                (await db.SensorReadings.SingleAsync(x => x.SourceRecordKey == "test-only-key")).Purpose);
+            var legacy = await db.SensorReadings.AsNoTracking().SingleAsync(x => x.SourceRecordKey == "legacy-unknown-purpose");
+            Assert.Null(legacy.Purpose);
+            Assert.Equal(88m, legacy.Value);
+            // PostgreSQL timestamptz stores microseconds; the fixture clock may have 100 ns ticks.
+            Assert.InRange(Math.Abs((legacy.MeasuredAt - measuredAt).Ticks), 0, 9);
+            Assert.InRange(Math.Abs((legacy.CollectedAt - measuredAt.AddSeconds(1)).Ticks), 0, 9);
+        }
+        var selfDeclaredTest = await device.PostAsJsonAsync(path, new { batchKey = "client-cannot-select-test-purpose",
+            missionId, purpose = "InstallationTest", installationJobId,
+            records = new[] { Record("client-declared-test", nodeCode, 24m) } });
+        selfDeclaredTest.EnsureSuccessStatusCode();
+        Assert.Equal(1, (await selfDeclaredTest.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("data").GetProperty("accepted").GetInt32());
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var saved = await db.SensorReadings.SingleAsync(x => x.SourceRecordKey == "client-declared-test");
+            Assert.Equal(SensorReadingPurpose.Operational, saved.Purpose);
+            Assert.Null(saved.InstallationJobId);
+        }
+
         var malformedText = await device.PostAsJsonAsync(path, new { batchKey = "malformed-text", missionId, records = new object[]
         {
             Record("safe", nodeCode, 21m), Record("bad\0key", nodeCode, 20m), Record("bad-node", "bad\0node", 20m),
@@ -167,5 +236,19 @@ public class SyncTests(ApiFactory factory)
         Assert.Equal(3, malformed.GetProperty("rejected").GetInt32());
         Assert.Equal("REJECTED", malformed.GetProperty("collectionResults")[0].GetProperty("status").GetString());
         Assert.Equal(HttpStatusCode.OK, (await human.GetAsync($"/api/zones/compare?zoneIds={zoneId}&sensorTypeId={typeId}&to=0001-01-01T00:00:00Z")).StatusCode);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var registration = await db.GatewaySensorRegistrations.SingleAsync(x =>
+                x.UavGatewayId == gatewayId && x.SensorGatewayId == sensorGatewayId && x.SensorNodeId == nodeId);
+            registration.RevokedAt = DateTimeOffset.UtcNow;
+            registration.RevokedByUserId = await db.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
+            await db.SaveChangesAsync();
+        }
+        var afterRevocation = await device.PostAsJsonAsync(path, new { batchKey = "after-registration-revoke", missionId,
+            records = new[] { Record("revoked-registration", nodeCode, 26m) } });
+        afterRevocation.EnsureSuccessStatusCode();
+        Assert.Equal(1, (await afterRevocation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("rejected").GetInt32());
     }
 }

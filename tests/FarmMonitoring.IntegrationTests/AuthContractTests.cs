@@ -41,6 +41,22 @@ public class AuthContractTests(ApiFactory factory)
         using var client = development.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         var spec = await client.GetFromJsonAsync<JsonElement>("/swagger/v1/swagger.json");
         var paths = spec.GetProperty("paths");
+        var schemas = spec.GetProperty("components").GetProperty("schemas");
+        foreach (var (path, schema) in new[]
+        {
+            ("/api/electronic-rentals", "ElectronicRentalRepository.View"),
+            ("/api/rental-supplements", "RentalSupplementRepository.View")
+        })
+        {
+            Assert.True(schemas.TryGetProperty(schema, out _));
+            var responseSchema = paths.GetProperty(path).GetProperty("get").GetProperty("responses").GetProperty("200")
+                .GetProperty("content").GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString();
+            const string prefix = "#/components/schemas/";
+            Assert.StartsWith(prefix, responseSchema);
+            var itemSchema = schemas.GetProperty(responseSchema![prefix.Length..]).GetProperty("properties").GetProperty("data")
+                .GetProperty("items").GetProperty("$ref").GetString();
+            Assert.Equal(prefix + schema, itemSchema);
+        }
         foreach (var path in new[] { "/api/auth/login", "/api/auth/refresh", "/api/auth/logout", "/api/auth/me" })
             Assert.True(paths.TryGetProperty(path, out _));
         Assert.False(paths.TryGetProperty("/api/auth/register", out _));

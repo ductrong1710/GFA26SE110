@@ -22,6 +22,10 @@ public sealed class Alert
     public Mission? Mission { get; set; }
     public string Message { get; set; } = "";
     public decimal? TriggeredValue { get; set; }
+    // Sensor alerts inherit the immutable provenance of the reading that raised them.
+    public int? HistoricalFarmId { get; set; }
+    public int? HistoricalZoneId { get; set; }
+    public int? HistoricalOwnerId { get; set; }
     public DateTimeOffset OpenedAt { get; set; }
     public DateTimeOffset? AcknowledgedAt { get; set; }
     public DateTimeOffset? ClosedAt { get; set; }
@@ -52,6 +56,8 @@ public sealed class Notification
     public string Message { get; set; } = "";
     public NotificationStatus Status { get; set; }
     public DateTimeOffset? SentAt { get; set; }
+    public int? EmailAttempts { get; set; }
+    public DateTimeOffset? NextEmailAttemptAt { get; set; }
     public string? ErrorMessage { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

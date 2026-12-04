@@ -21,8 +21,8 @@ public sealed class OperationsController(OperationsService repository, ICurrentU
     public async Task<object> Calendar(DateTimeOffset from, DateTimeOffset to, int? technicianId, CancellationToken ct)
     { Period(from,to); return ApiResponse<object>.Ok(await repository.CalendarAsync(Actor,from,to,technicianId,ct)); }
     [HttpGet("available-technicians")]
-    public async Task<object> Available(DateTimeOffset from, DateTimeOffset to, string? excludeType, int? excludeId, CancellationToken ct)
-    { Period(from,to); return ApiResponse<object>.Ok(await repository.AvailableAsync(Actor,from,to,excludeType,excludeId,ct)); }
+    public async Task<object> Available(DateTimeOffset from, DateTimeOffset to, string? excludeType, int? excludeId, CancellationToken ct, bool installationTrip = false)
+    { Period(from,to); return ApiResponse<object>.Ok(await repository.AvailableAsync(Actor,from,to,excludeType,excludeId,ct,installationTrip)); }
     [HttpGet("dashboard")]
     public async Task<object> Dashboard(DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
     { Period(from,to); return ApiResponse<object>.Ok(await repository.DashboardAsync(Actor,from,to,ct)); }

@@ -15,6 +15,8 @@ public sealed class ServiceReplacementTests(ApiFactory factory)
     { Assert.True(response.IsSuccessStatusCode,await response.Content.ReadAsStringAsync()); return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data"); }
     private async Task<HttpClient> Login(string email)
     { var client=factory.CreateApiClient();var data=await Data(await client.PostAsJsonAsync("/api/auth/login",new{email,password="Test-password-123!"}));client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",data.GetProperty("accessToken").GetString());return client; }
+    private async Task RefreshAuthorization(HttpClient client,string email)
+    { using var fresh=await Login(email);client.DefaultRequestHeaders.Authorization=fresh.DefaultRequestHeaders.Authorization; }
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -33,14 +35,20 @@ public sealed class ServiceReplacementTests(ApiFactory factory)
         var job=new ServiceJob{RentalDeviceAssignmentId=old.Id,TechnicianId=techId,Status=ServiceJobStatus.IN_PROGRESS,Type=ServiceJobType.REPAIR,ScheduledAt=DateTimeOffset.UtcNow,ScheduledEndAt=DateTimeOffset.UtcNow.AddHours(2),CreatedAt=DateTimeOffset.UtcNow};db.ServiceJobs.Add(job);await db.SaveChangesAsync();
         var path=$"/api/operations/service-jobs/{job.Id}/plans";
         object Plan(int revision,int? sensorId,int? gatewayId,int? uavId=null)=>new{expectedRevision=revision,note="Replacement method",sensorNodeId=sensorId,gatewayId,uavId,lines=Array.Empty<object>()};
+        // Access tokens use the production 15-minute lifetime. Refresh test actors after DB setup
+        // so suite scheduling and slow test hosts cannot make this test depend on execution order.
+        await RefreshAuthorization(tech,email);
         Assert.Equal(HttpStatusCode.UnprocessableEntity,(await tech.PostAsJsonAsync(path,Plan(1,null,null,uav.Id))).StatusCode);
         if(sensor)Assert.Equal(HttpStatusCode.Conflict,(await tech.PostAsJsonAsync(path,Plan(1,nodes[2].Id,null))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await tech.PostAsJsonAsync(path,Plan(1,sensor?nodes[0].Id:null,sensor?null:oldGateway.Id))).StatusCode);
         var payload=Plan(1,sensor?nodes[1].Id:null,sensor?null:nextGateway.Id);var attempts=await Task.WhenAll(tech.PostAsJsonAsync(path,payload),tech.PostAsJsonAsync(path,payload));Assert.Single(attempts,x=>x.IsSuccessStatusCode);Assert.Single(attempts,x=>x.StatusCode==HttpStatusCode.Conflict);
         var planId=(await Data(attempts.Single(x=>x.IsSuccessStatusCode)))[0].GetProperty("id").GetInt32();
         Assert.Null((await db.RentalDeviceAssignments.AsNoTracking().SingleAsync(x=>x.Id==old.Id)).ReturnedAt);
+        await RefreshAuthorization(admin,"admin@example.com");
         await Data(await admin.PostAsJsonAsync($"/api/operations/service-plans/{planId}/review",new{expectedRevision=2,approve=false,note="Select revised method"}));
+        await RefreshAuthorization(tech,email);
         await Data(await tech.PostAsJsonAsync(path,Plan(3,sensor?nodes[1].Id:null,sensor?null:nextGateway.Id)));
+        await RefreshAuthorization(tech,email);
         Assert.Equal(HttpStatusCode.Conflict,(await tech.PostAsJsonAsync($"/api/service-jobs/{job.Id}/replacements",new{expectedRevision=4,sensorNodeId=sensor?nodes[1].Id:(int?)null,gatewayId=sensor?null:(int?)nextGateway.Id,oldDeviceRetrieved=true,note="Legacy immediate write forbidden"})).StatusCode);
     }
 }

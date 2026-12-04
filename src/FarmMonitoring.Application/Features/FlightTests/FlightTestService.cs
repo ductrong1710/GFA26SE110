@@ -58,7 +58,11 @@ public sealed class FlightTestService(IFlightTestRepository repository, FarmAcce
         Authenticate(gatewayId,authenticatedGateway);
         return await repository.InTransactionAsync(async () => {
             var test=await Require(gatewayId,id,ct);
-            if (test.Status==FlightTestStatus.CLAIMED) return Response(test);
+            if (test.Status==FlightTestStatus.CLAIMED)
+            {
+                await RequireUavGatewayAsync(gatewayId, ct);
+                return Response(test);
+            }
             if (test.Status!=FlightTestStatus.QUEUED || test.ExpiresAt<=clock.GetUtcNow()) throw new ConflictException("Flight test is not claimable.");
             await EnsureAvailable(gatewayId,test.UavId,id,ct);
             test.Status=FlightTestStatus.CLAIMED; test.ClaimedAt=clock.GetUtcNow(); await repository.SaveAsync(ct); return Response(test);
@@ -95,11 +99,17 @@ public sealed class FlightTestService(IFlightTestRepository repository, FarmAcce
     }
     private async Task EnsureAvailable(int gatewayId,int uavId,int excludingId,CancellationToken ct)
     {
-        var gateway=await repository.GatewayAsync(gatewayId,ct) ?? throw new NotFoundException("Gateway not found.");
+        var gateway = await RequireUavGatewayAsync(gatewayId, ct);
         var uav=await repository.UavAsync(uavId,ct) ?? throw new NotFoundException("UAV not found.");
-        if (gateway.GatewayType != GatewayTypes.Uav) throw new BusinessRuleException("Flight tests require a UAV gateway.");
         if (!gateway.IsActive || !uav.IsActive || gateway.UavId!=uavId) throw new BusinessRuleException("Equipment is inactive or reassigned.");
         if (await repository.HasConflictAsync(gatewayId,uavId,excludingId,clock.GetUtcNow(),ct)) throw new ConflictException("Equipment is reserved.");
+    }
+    private async Task<Gateway> RequireUavGatewayAsync(int gatewayId, CancellationToken ct)
+    {
+        var gateway = await repository.GatewayAsync(gatewayId, ct) ?? throw new NotFoundException("Gateway not found.");
+        if (gateway.GatewayType != GatewayTypes.Uav)
+            throw new BusinessRuleException("Flight tests require a UAV gateway.");
+        return gateway;
     }
     private static void Authenticate(int gatewayId,int authenticated) { if (gatewayId!=authenticated) throw new AccessDeniedException("Gateway identity mismatch."); }
     private async Task<FlightTest> Require(int gatewayId,int id,CancellationToken ct) { var test=await repository.FindAsync(id,ct) ?? throw new NotFoundException("Flight test not found."); if(test.GatewayId!=gatewayId) throw new AccessDeniedException("Gateway identity mismatch."); return test; }

@@ -1,4 +1,6 @@
 using FarmMonitoring.Application.Features.Rentals;
+using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Infrastructure.Persistence.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -18,6 +20,20 @@ public sealed class RentalExpirationWorker(IServiceScopeFactory scopes, RentalEx
                 {
                     await using var scope = scopes.CreateAsyncScope();
                     await scope.ServiceProvider.GetRequiredService<RentalExpirationService>().RunOnceAsync(stoppingToken);
+                    await using var depositScope = scopes.CreateAsyncScope();
+                    await depositScope.ServiceProvider.GetRequiredService<ConsultationRepository>()
+                        .ProcessRentalDepositDeadlinesAsync(depositScope.ServiceProvider.GetRequiredService<IPayOsClient>(),
+                            depositScope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow(), stoppingToken);
+                    await using var balanceScope = scopes.CreateAsyncScope();
+                    await balanceScope.ServiceProvider.GetRequiredService<ElectronicRentalRepository>()
+                        .ProcessDeadlinesAsync(balanceScope.ServiceProvider.GetRequiredService<IPayOsClient>(), stoppingToken);
+                    await using var expansionScope = scopes.CreateAsyncScope();
+                    await expansionScope.ServiceProvider.GetRequiredService<ZoneExpansionRepository>().ExpireAsync(stoppingToken);
+                    await using var conversionScope = scopes.CreateAsyncScope();
+                    await conversionScope.ServiceProvider.GetRequiredService<CropConversionRepository>().ExpireAsync(stoppingToken);
+                    await using var supplementScope = scopes.CreateAsyncScope();
+                    await supplementScope.ServiceProvider.GetRequiredService<RentalSupplementRepository>()
+                        .ProcessDeadlinesAsync(supplementScope.ServiceProvider.GetRequiredService<IPayOsClient>(), stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                 catch (Exception ex) { logger.LogError(ex, "Rental expiration processing failed; retrying next interval."); }

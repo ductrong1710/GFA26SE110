@@ -15,6 +15,13 @@ public sealed partial class MaintenanceScheduleRepository
         await FlightReservation.LockAsync(db, ct);
         var schedule = await db.MaintenanceSchedules.SingleOrDefaultAsync(x => x.Id == id, ct);
         if (schedule is null || !schedule.Enabled || schedule.NextDueAt > now || schedule.Revision == int.MaxValue) return 0;
+        if (schedule.ElectronicRentalZoneId is int zoneId)
+        {
+            var sent = await ProcessZoneReminderAsync(schedule, zoneId, now, ct);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return sent;
+        }
         var candidates = db.RentalDeviceAssignments.Include(x => x.Contract).Where(x => x.ReturnedAt == null && x.Contract.Status != RentalStatus.ENDED);
         if (schedule.RentalDeviceAssignmentId is int original)
         {
@@ -28,6 +35,8 @@ public sealed partial class MaintenanceScheduleRepository
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = ANY ({users}) ORDER BY id FOR UPDATE").ToArrayAsync(ct);
         schedule = await LockAsync(id, schedule.Revision, ct);
         if (!await HasRole(schedule.TechnicianId, RoleNames.Technician, ct)) return 0;
+        if (await db.Set<InstallationTrip>().AnyAsync(x => x.TechnicianId == schedule.TechnicianId &&
+            x.DepartedAt != null && x.ReturnedAt == null, ct)) return 0;
         var eligible = new List<RentalDeviceAssignment>();
         foreach (var assignment in assignments)
         {
@@ -60,5 +69,39 @@ public sealed partial class MaintenanceScheduleRepository
         schedule.Revision++; schedule.UpdatedAt = now;
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         return created;
+    }
+
+    private async Task<int> ProcessZoneReminderAsync(MaintenanceSchedule schedule, int zoneId, DateTimeOffset now, CancellationToken ct)
+    {
+        var zone = await db.Set<ElectronicRentalZone>().Include(x => x.Rental).ThenInclude(x => x.RentalContract)
+            .SingleAsync(x => x.Id == zoneId, ct);
+        var interval = schedule.IntervalMonths!.Value;
+        var expansion = await db.Set<RentalZoneExpansion>().AnyAsync(x => x.ZoneId == zone.ZoneId && x.ActivatedAt != null, ct);
+        bool InTerm(int value) => expansion ? ElectronicRentalRepository.CalendarMonths(zone.StartsAt, value) < zone.EndsAt : value < zone.Months;
+        var month = interval;
+        while (InTerm(month) && ElectronicRentalRepository.CalendarMonths(zone.StartsAt, month).AddDays(-7) < schedule.NextDueAt)
+            month += interval;
+        var sent = 0;
+        for (; InTerm(month); month += interval)
+        {
+            var due = ElectronicRentalRepository.CalendarMonths(zone.StartsAt, month);
+            if (due.AddDays(-7) > now) break;
+            if (due <= now || zone.Rental.RentalContract is not { Status: RentalStatus.ACTIVE } contract) continue;
+            if (await db.MaintenanceOccurrences.AnyAsync(x => x.ScheduleId == schedule.Id && x.DueAt == due, ct)) continue;
+            db.MaintenanceOccurrences.Add(new MaintenanceOccurrence { ScheduleId = schedule.Id, DueAt = due,
+                Policy = schedule.Policy, CreatedAt = now });
+            var admins = await WorkflowNotifications.RecipientsForRoleAsync(db, RoleNames.FarmAdministrator, ct);
+            var name = await db.Zones.Where(x => x.Id == zone.ZoneId).Select(x => x.Name).SingleAsync(ct);
+            foreach (var recipient in admins.Append(contract.OwnerId).Distinct())
+                db.Notifications.Add(new Notification { UserId = recipient, Channel = NotificationChannel.WEB, Status = NotificationStatus.UNREAD,
+                    Subject = "Nhắc lịch bảo dưỡng thiết bị", Message = $"Khu vực {name} dự kiến bảo dưỡng ngày {due.AddHours(7):dd/MM/yyyy}.",
+                    CreatedAt = now });
+            sent++;
+        }
+        schedule.Enabled = InTerm(month);
+        if (schedule.Enabled) schedule.NextDueAt = ElectronicRentalRepository.CalendarMonths(zone.StartsAt, month).AddDays(-7);
+        schedule.Revision++;
+        schedule.UpdatedAt = now;
+        return sent;
     }
 }

@@ -8,13 +8,47 @@ public sealed record ProposalRequest(int ExpectedRevision, int SurveyId, int Ren
     string? Notes, ProposalLineRequest[] Lines);
 public sealed record ProposalConfirmationRequest(string Note);
 public sealed record ProposalSummary(int Id, int Revision, int SurveyId, string Status, DateTimeOffset CreatedAt);
-public sealed record ProposalLineResponse(int Id, int SurveyZoneId, string DeviceType, int Quantity, string InstallationLocation = "", int? PublicContentId = null,
-    int? PriceRevision = null, decimal? MonthlyRentVnd = null, string? ProductName = null);
-public sealed record ProposalResponse(int Id, int ConsultationId, int SurveyId, int Revision, int RentalMonths,
-    DateTimeOffset RequestedInstallationAt, string? Notes, string Status, int CreatedByUserId, DateTimeOffset CreatedAt,
+public sealed record ProposalLineResponse(int Id, int? SurveyZoneId, string DeviceType, int Quantity, string InstallationLocation = "", int? PublicContentId = null,
+    int? PriceRevision = null, decimal? MonthlyRentVnd = null, string? ProductName = null, string EquipmentScope = "ZONE");
+public sealed record ApprovedRentalDevice(OnlineReportDeviceRecommendation Snapshot, decimal TermTotalVnd);
+public sealed record ApprovedRentalFarm(int RentalMonths, decimal MonthlyRentalVnd, decimal RentalTotalVnd,
+    IReadOnlyList<ApprovedRentalDevice> Devices);
+public sealed record ApprovedRentalZone(Guid SourceZoneKey, int SurveyZoneId, string Name, int? RentalMonths,
+    decimal MonthlyRentalVnd, decimal RentalTotalVnd, ZoneCropFlexSnapshot? CropFlex, IReadOnlyList<ApprovedRentalDevice> Devices)
+{
+    public long CropFlexFeeVnd => CropFlex?.EnrollmentFeeVnd ?? 0;
+    public decimal TotalVnd => RentalTotalVnd + CropFlexFeeVnd;
+}
+
+public sealed record RentalDepositOverview(string? HoldStatus, string PaymentStatus, int? RateBps,
+    long? RentalVnd, long? CropFlexFeeVnd, long? DepositVnd, long? InitialPaymentVnd, long? RemainingVnd);
+
+public sealed record RentalHoldItem(int InventoryDeviceTypeId, string? Sku, int Quantity);
+public sealed record RentalHoldDetail(int Id, string Status, DateTimeOffset CreatedAt, DateTimeOffset? ExpiresAt,
+    DateTimeOffset? ConfirmedAt, DateTimeOffset? ReleasedAt, string? ReleaseReason, IReadOnlyList<RentalHoldItem> Lines);
+public sealed record RentalPaymentHistory(int? HoldId, long OrderCode, long AmountVnd, string Status,
+    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? PaidAt, DateTimeOffset? VerifiedAt);
+public sealed record RequestRentalAdjustment(string? Reason, bool CustomerConfirmed);
+public sealed record RentalAdjustmentView(int Id, int SourceProposalId, int SourceReportId, string Reason, string AdminName,
+    DateTimeOffset RequestedAt, DateTimeOffset UpdatedAt, string Status, int? DraftReportId = null,
+    int? OriginalEngineerId = null, string? OriginalEngineerName = null);
+
+public sealed record RentalPaymentDetails(RentalDepositOverview? DepositOverview, int? CurrentHoldId,
+    PayOsCheckout? CurrentCheckout, IReadOnlyList<RentalHoldDetail> Holds, IReadOnlyList<RentalPaymentHistory> Transactions,
+    FarmMonitoring.Application.Interfaces.RentalEmailOverview? Email = null, RentalAdjustmentView? Adjustment = null, bool CanRequestAdjustment = false, bool BlockedByPriorPayment = false);
+
+public sealed record ProposalResponse(int Id, int ConsultationId, int SurveyId, int Revision, int? RentalMonths,
+    DateTimeOffset? RequestedInstallationAt, string? Notes, string Status, int CreatedByUserId, DateTimeOffset CreatedAt,
     int? PlanConfirmedByUserId, DateTimeOffset? PlanConfirmedAt, string? PlanConfirmationNote,
     int? DepositConfirmedByUserId, DateTimeOffset? DepositConfirmedAt, string? DepositConfirmationNote, IReadOnlyList<ProposalLineResponse> Lines,
-    IReadOnlyList<EvidenceImageData> DepositBills, DateTimeOffset? DossierSubmittedAt, string? DossierReviewNote, string? DossierCustomerName, string? DossierCustomerEmail);
+    IReadOnlyList<EvidenceImageData> DepositBills, DateTimeOffset? DossierSubmittedAt, string? DossierReviewNote, string? DossierCustomerName, string? DossierCustomerEmail,
+    int? SourceReportId = null, int? SourceReportRevision = null, IReadOnlyList<ApprovedRentalZone>? Zones = null, RentalDepositOverview? DepositOverview = null,
+    ApprovedRentalFarm? FarmEquipment = null)
+{
+    public decimal? RentalTotalVnd => Zones?.Sum(zone => zone.RentalTotalVnd) + (FarmEquipment?.RentalTotalVnd ?? 0);
+    public decimal? CropFlexFeeVnd => Zones?.Sum(zone => (decimal)zone.CropFlexFeeVnd);
+    public decimal? TotalVnd => Zones?.Sum(zone => zone.TotalVnd) + (FarmEquipment?.RentalTotalVnd ?? 0);
+}
 public sealed record InstallationRequestResponse(int Id, int ProposalId, int FarmId, int OwnerId, string Status, DateTimeOffset SubmittedAt);
 
 public sealed class ProposalValidator : AbstractValidator<ProposalRequest>

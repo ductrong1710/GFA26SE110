@@ -21,10 +21,21 @@ public sealed class PublicContentConfiguration : IEntityTypeConfiguration<Public
         b.Property(x => x.Body).HasColumnName("body").HasMaxLength(4000);
         b.Property(x => x.EstimatedMonthlyRentVnd).HasColumnName("estimated_monthly_rent_vnd").HasPrecision(18, 2);
         b.Property(x => x.ReplacementPriceVnd).HasColumnName("replacement_price_vnd").HasPrecision(18, 2);
+        b.Property(x => x.Sku).HasColumnName("sku").HasMaxLength(64);
+        b.Property(x => x.Model).HasColumnName("model").HasMaxLength(120);
+        b.Property(x => x.MeasurementsJson).HasColumnName("measurements_json").HasColumnType("jsonb");
+        b.Property(x => x.TechnicalSpecifications).HasColumnName("technical_specifications").HasMaxLength(2000);
+        b.Property(x => x.SpecificationsConfirmedAt).HasColumnName("specifications_confirmed_at");
+        b.Property(x => x.AllowRental).HasColumnName("allow_rental").HasDefaultValue(false);
+        b.Property(x => x.Available).HasColumnName("available").HasDefaultValue(true);
         b.Property(x => x.ImageType).HasColumnName("image_type").HasMaxLength(20);
         b.Property(x => x.Image).HasColumnName("image");
         b.Property(x => x.Published).HasColumnName("published");
         b.Property(x => x.Revision).HasColumnName("revision").IsConcurrencyToken();
         b.HasIndex(x => new { x.Published, x.Id });
+        b.Property(x => x.InventoryDeviceTypeId).HasColumnName("inventory_device_type_id");
+        b.HasIndex(x => x.InventoryDeviceTypeId).IsUnique();
+        b.HasOne<InventoryDeviceType>().WithMany().HasForeignKey(x => x.InventoryDeviceTypeId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.Sku).IsUnique().HasFilter("kind = 'DEVICE' AND sku IS NOT NULL");
     }
 }

@@ -15,15 +15,62 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
     public async Task<ConsultationReceipt> SubmitAsync(SubmitConsultationRequest request, CancellationToken ct)
     {
         await submitValidator.ValidateAndThrowAsync(request, ct);
+        return await SaveSubmissionAsync(request, null, ct);
+    }
+
+    public async Task<ConsultationReceipt> SubmitNewGardenAsync(SubmitNewGardenConsultationRequest request, CancellationToken ct)
+    {
+        var owner = await RequireOwnerAsync(ct);
+        var submission = new SubmitConsultationRequest(owner.FullName, request.Phone ?? "", owner.Email, request.FarmLocation,
+            request.FarmArea, request.ServiceNeed, request.Content, request.CropType, request.PreferredChannel);
+        await submitValidator.ValidateAndThrowAsync(submission, ct);
+        return await SaveSubmissionAsync(submission, owner.Id, ct);
+    }
+
+    public async Task<OwnerConsultationContact> GetNewGardenContactAsync(CancellationToken ct)
+    {
+        var owner = await RequireOwnerAsync(ct);
+        await foreach (var phone in repository.OwnerContactPhones(owner.Id).WithCancellation(ct))
+            if (SubmitConsultationValidator.IsValidPhone(phone))
+                return new(owner.FullName, owner.Email, phone.Trim());
+        return new(owner.FullName, owner.Email, null);
+    }
+
+    public async Task<PagedResult<OwnerConsultation>> ListOwnAsync(PageQuery query, CancellationToken ct)
+    {
+        var owner = await RequireOwnerAsync(ct);
+        await pageValidator.ValidateAndThrowAsync(query, ct);
+        return await repository.OwnerConsultationsAsync(owner.Id, query, ct);
+    }
+
+    public async Task<OwnerConsultation> GetOwnAsync(int id, CancellationToken ct)
+    {
+        var owner = await RequireOwnerAsync(ct);
+        return await repository.OwnerConsultationAsync(owner.Id, id, ct)
+            ?? throw new NotFoundException("Consultation not found.");
+    }
+
+    private async Task<User> RequireOwnerAsync(CancellationToken ct)
+    {
+        var id = current.UserId ?? throw new AuthException("Authentication required.");
+        var user = await users.GetUserByIdAsync(id, ct);
+        if (user is not { IsActive: true } || !user.UserRoles.Any(x => x.Role.Name == RoleNames.FarmOwner))
+            throw AccessDeniedException.OutsideScope();
+        return user;
+    }
+
+    private async Task<ConsultationReceipt> SaveSubmissionAsync(SubmitConsultationRequest request, int? ownerId, CancellationToken ct)
+    {
         var consultation = new Consultation
         {
+            OwnerId = ownerId,
             CustomerName = request.CustomerName.Trim(), Phone = request.Phone.Trim(),
             Email = request.Email!.Trim(), CropType = request.CropType!.Trim(), PreferredChannel = request.PreferredChannel,
             FarmLocation = request.FarmLocation.Trim(), FarmArea = request.FarmArea,
             ServiceNeed = request.ServiceNeed.Trim(), Content = request.Content.Trim(),
             Status = ConsultationStatus.NEW, CreatedAt = clock.GetUtcNow()
         };
-        consultation.History.Add(new() { Action = ConsultationAction.SUBMITTED, Status = consultation.Status, CreatedAt = consultation.CreatedAt });
+        consultation.History.Add(new() { Action = ConsultationAction.SUBMITTED, UserId = ownerId, Status = consultation.Status, CreatedAt = consultation.CreatedAt });
         await repository.CreateAsync(consultation, ct);
         return new(consultation.Id, consultation.Status.ToString());
     }
@@ -69,18 +116,40 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
             assignment = new(start.Item.Id, status, start.Item.CreatedAt, start.Item.CreatedAt + ConsultationAssignmentAttempt.ResponseWindow,
                 outcome?.CreatedAt, outcome?.Notes, Name(start.Assigned));
         }
+        var adjustment = await repository.GetRentalAdjustmentAsync(id, ct);
+        var pendingReplace = actor.Admin && row.Status == ConsultationStatus.PENDING_ACCEPTANCE &&
+            assignment is { Status: "PENDING_ACCEPTANCE" } && assignment.ResponseDeadline > clock.GetUtcNow();
+        var canAssign = actor.Admin && adjustment == null &&
+            (row.Status != ConsultationStatus.PENDING_ACCEPTANCE || pendingReplace) &&
+            await repository.OrdinaryAssignmentBlockAsync(row, ct) == null;
+        var taskCompleted = await repository.IsEngineerTaskCompletedAsync(id, ct);
+        var lastRequest = history.LastOrDefault(x => x.Item.Action is
+            ConsultationAction.RETURN_REQUESTED or ConsultationAction.RETURN_APPROVED or ConsultationAction.RETURN_REJECTED or
+            ConsultationAction.CANCEL_REQUESTED or ConsultationAction.CANCEL_APPROVED or ConsultationAction.CANCEL_REJECTED)?.Item;
+        var pendingRequest = lastRequest is { Action: ConsultationAction.RETURN_REQUESTED or ConsultationAction.CANCEL_REQUESTED } &&
+            lastRequest.UserId == row.EngineerId ? lastRequest : null;
+        var canSubmitRequest = !actor.Admin && pendingRequest == null;
+        var canReturn = canSubmitRequest &&
+            await repository.AssignmentRequestBlockAsync(row, taskCompleted, false, ct) == null;
+        var canCancel = canSubmitRequest &&
+            await repository.AssignmentRequestBlockAsync(row, taskCompleted, true, ct) == null;
+        var canApproveRequest = actor.Admin && pendingRequest != null &&
+            await repository.AssignmentRequestBlockAsync(row, taskCompleted, pendingRequest.Action == ConsultationAction.CANCEL_REQUESTED, ct) == null;
         return new(row.Id, row.CustomerName, row.Phone, row.Email, row.FarmLocation, row.FarmArea,
             row.ServiceNeed, row.Content, row.Status.ToString(), row.EngineerId, row.CreatedAt,
             history.Where(x => actor.Admin || !IsAssignmentHistory(x.Item.Action))
             .Select(x => new ConsultationHistoryResponse(x.Item.Id, x.Item.UserId, x.Item.Action.ToString(),
                 x.Item.Status.ToString(), x.Item.Notes, x.Item.ContactResult, x.Item.NextAction, x.Item.CreatedAt,
                 Name(x.Item.UserId), Name(x.Previous), Name(x.Assigned), Name(x.Owner))).ToArray(),
-            row.OwnerId, row.FarmId, row.Channel, row.CropType, row.PreferredChannel, Name(row.EngineerId), assignment);
+            row.OwnerId, row.FarmId, row.ProcessingChannel, row.CropType, row.PreferredChannel, Name(row.EngineerId), assignment,
+            pendingReplace && canAssign, adjustment, canAssign,
+            taskCompleted, canReturn, canCancel, canApproveRequest, await repository.GetZoneExpansionIdAsync(id, ct),
+            await repository.GetCropConversionIdAsync(id, ct));
     }
 
     private static bool IsAssignmentHistory(ConsultationAction action) => action is
         ConsultationAction.ASSIGNED or ConsultationAction.REASSIGNED or ConsultationAction.CLAIMED or
-        ConsultationAction.ASSIGNMENT_ACCEPTED or ConsultationAction.ASSIGNMENT_REJECTED or ConsultationAction.ASSIGNMENT_EXPIRED;
+        ConsultationAction.ASSIGNMENT_ACCEPTED or ConsultationAction.ASSIGNMENT_REJECTED or ConsultationAction.ASSIGNMENT_EXPIRED or ConsultationAction.ASSIGNMENT_REPLACED;
 
     // Assignment and binding events store their related IDs in historical notes.
     private static int? ReadHistoryId(ConsultationHistory item, ConsultationAction action, string pattern) =>
@@ -97,8 +166,8 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
     {
         var engineer = await RequireEngineerAsync(ct);
         if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Length > 1000 || request.Reason.Contains('\0'))
-            throw new ValidationException("Nhập lý do trả hồ sơ, tối đa 1.000 ký tự.");
-        await repository.RequestReturnAsync(id, engineer, request.Reason.Trim(), clock.GetUtcNow(), ct);
+            throw new ValidationException("Nhập lý do yêu cầu, tối đa 1.000 ký tự.");
+        await repository.RequestReturnAsync(id, engineer, request.Reason.Trim(), request.CancelConsultation, clock.GetUtcNow(), ct);
         return await GetAsync(id, ct);
     }
 
@@ -106,19 +175,8 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
     {
         var actor = await RequireReaderAsync(ct);
         if (!actor.Admin) throw new AccessDeniedException("Administrator access required.");
-        if (request.RequestId <= 0) throw new ValidationException("Chọn yêu cầu trả hồ sơ cần xử lý.");
+        if (request.RequestId <= 0) throw new ValidationException("Chọn yêu cầu cần xử lý.");
         await repository.ReviewReturnAsync(id, actor.Id, request, clock.GetUtcNow(), ct);
-        return await GetAsync(id, ct);
-    }
-
-    public async Task<ConsultationResponse> CloseAsync(int id, CloseConsultationRequest request, CancellationToken ct)
-    {
-        var engineer = await RequireEngineerAsync(ct);
-        if (request.Status is not ("COMPLETED" or "CANCELLED")) throw new ValidationException("Chọn hoàn thành hoặc hủy hồ sơ.");
-        if (request.Reason?.Length > 1000 || request.Reason?.Contains('\0') == true)
-            throw new ValidationException("Ghi chú tối đa 1.000 ký tự.");
-        var status = request.Status == "COMPLETED" ? ConsultationStatus.COMPLETED : ConsultationStatus.CANCELLED;
-        await repository.CloseAsync(id, engineer, status, Optional(request.Reason), clock.GetUtcNow(), ct);
         return await GetAsync(id, ct);
     }
 
@@ -126,8 +184,12 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
     {
         var actor = await RequireReaderAsync(ct);
         if (!actor.Admin) throw new AccessDeniedException("Administrator access required.");
-        if (request.EngineerId <= 0) throw new ValidationException("A positive engineerId is required.");
-        await repository.AssignAsync(id, actor.Id, request, ct);
+        if (request.EngineerId <= 0)
+            throw new ValidationException("Vui lòng chọn kỹ sư cần phân công.");
+        var reason = Optional(request.ReplacementReason);
+        if (reason?.Length > 1000 || reason?.Contains('\0') == true)
+            throw new ValidationException("Lý do phân công lại tối đa 1.000 ký tự.");
+        await repository.AssignAsync(id, actor.Id, request with { ReplacementReason = reason }, ct);
         return await GetAsync(id, ct);
     }
 

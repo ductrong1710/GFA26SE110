@@ -32,6 +32,8 @@ public sealed class GatewayCredentialRepository(AppDbContext db) : IGatewayCrede
         {
             active.IsActive = false;
             active.RevokedAt = credential.CreatedAt;
+            await db.OfflineCollectionGrants.Where(x => x.GatewayId == gatewayId && x.RevokedAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevokedAt, credential.CreatedAt), ct);
             // Free the partial unique index before inserting its replacement, within the same transaction.
             await db.SaveChangesAsync(ct);
         }
@@ -47,6 +49,8 @@ public sealed class GatewayCredentialRepository(AppDbContext db) : IGatewayCrede
         await LockGatewayAsync(gatewayId, ct);
         await db.GatewayCredentials.Where(x => x.GatewayId == gatewayId && x.IsActive)
             .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsActive, false).SetProperty(x => x.RevokedAt, revokedAt), ct);
+        await db.OfflineCollectionGrants.Where(x => x.GatewayId == gatewayId && x.RevokedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevokedAt, revokedAt), ct);
         await transaction.CommitAsync(ct);
     }
 

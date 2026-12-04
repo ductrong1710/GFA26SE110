@@ -27,6 +27,23 @@ public sealed class ConsultationsController(ConsultationService service) : Contr
     public async Task<ActionResult<ApiPageResponse<ConsultationSummary>>> List([FromQuery] ConsultationQuery query, CancellationToken ct) =>
         Ok(ApiPageResponse<ConsultationSummary>.From(await service.ListAsync(query, ct)));
 
+    [HttpPost("my/new-garden")]
+    [RequestSizeLimit(32768)]
+    public async Task<ActionResult<ApiResponse<ConsultationReceipt>>> SubmitNewGarden(SubmitNewGardenConsultationRequest request, CancellationToken ct) =>
+        StatusCode(StatusCodes.Status201Created, ApiResponse<ConsultationReceipt>.Ok(await service.SubmitNewGardenAsync(request, ct)));
+
+    [HttpGet("my/new-garden/contact")]
+    public async Task<ActionResult<ApiResponse<OwnerConsultationContact>>> GetNewGardenContact(CancellationToken ct) =>
+        Ok(ApiResponse<OwnerConsultationContact>.Ok(await service.GetNewGardenContactAsync(ct)));
+
+    [HttpGet("my")]
+    public async Task<ActionResult<ApiPageResponse<OwnerConsultation>>> ListOwn([FromQuery] PageQuery query, CancellationToken ct) =>
+        Ok(ApiPageResponse<OwnerConsultation>.From(await service.ListOwnAsync(query, ct)));
+
+    [HttpGet("my/{id:int}")]
+    public async Task<ActionResult<ApiResponse<OwnerConsultation>>> GetOwn(int id, CancellationToken ct) =>
+        Ok(ApiResponse<OwnerConsultation>.Ok(await service.GetOwnAsync(id, ct)));
+
     [HttpGet("{id:int}")]
     [Authorize(Policy = AccessPolicies.ReadConsultations)]
     public async Task<ActionResult<ApiResponse<ConsultationResponse>>> Get(int id, CancellationToken ct) =>
@@ -46,11 +63,6 @@ public sealed class ConsultationsController(ConsultationService service) : Contr
     [Authorize(Policy = AccessPolicies.ManageUsers)]
     public async Task<ActionResult<ApiResponse<ConsultationResponse>>> ReviewReturn(int id, ConsultationReturnDecision request, CancellationToken ct) =>
         Ok(ApiResponse<ConsultationResponse>.Ok(await service.ReviewReturnAsync(id, request, ct)));
-
-    [HttpPost("{id:int}/close")]
-    [Authorize(Policy = AccessPolicies.ProcessConsultations)]
-    public async Task<ActionResult<ApiResponse<ConsultationResponse>>> Close(int id, CloseConsultationRequest request, CancellationToken ct) =>
-        Ok(ApiResponse<ConsultationResponse>.Ok(await service.CloseAsync(id, request, ct)));
 
     [HttpPost("{id:int}/assign")]
     [Authorize(Policy = AccessPolicies.ManageUsers)]

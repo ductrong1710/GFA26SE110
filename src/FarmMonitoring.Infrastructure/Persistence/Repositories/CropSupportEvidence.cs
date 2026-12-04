@@ -61,12 +61,11 @@ public sealed partial class CropSupportRepository
     public async Task<PagedResult<CropSupportAlert>> AlertsAsync(int id, int actorId, CropEvidenceQuery query, CancellationToken ct)
     {
         var report = await EvidenceReportAsync(id, actorId, ct);
-        var channels = db.SensorChannels.Where(c => c.SensorNode.Zone.FarmId == report.FarmId &&
-            (report.ZoneId == null || c.SensorNode.ZoneId == report.ZoneId) &&
-            db.Set<CropConditionSensor>().Any(s => s.ReportId == id && s.SensorChannelId == c.Id));
-        if (query.SensorChannelId is int channel) channels = channels.Where(c => c.Id == channel);
-        var rows = db.Alerts.AsNoTracking().Where(a => a.SensorChannelId != null && channels.Any(c => c.Id == a.SensorChannelId)
-            || a.SensorChannelId == null && a.SensorNodeId != null && channels.Any(c => c.SensorNodeId == a.SensorNodeId));
+        var channelIds = db.Set<CropConditionSensor>().Where(s => s.ReportId == id).Select(s => s.SensorChannelId);
+        if (query.SensorChannelId is int channel) channelIds = channelIds.Where(x => x == channel);
+        var rows = db.Alerts.AsNoTracking().Where(a => a.SensorChannelId != null && channelIds.Contains(a.SensorChannelId.Value) &&
+            a.HistoricalOwnerId == report.ReporterId && a.HistoricalFarmId == report.FarmId &&
+            (report.ZoneId == null || a.HistoricalZoneId == report.ZoneId));
         var (from, to) = CropObservationTime.Window(query, report.ObservedAt);
         if (from.HasValue) rows = rows.Where(a => a.OpenedAt >= from && a.OpenedAt <= to);
         var count = await rows.CountAsync(ct);

@@ -58,8 +58,6 @@ public sealed class FarmScopeSecurityTests : IAsyncLifetime
                 Status = MissionStatus.PENDING, CreatedAt = now, Targets = [new MissionTarget { SensorNode = node, SequenceNo = 1 }],
                 Waypoints = [new MissionWaypoint { SequenceNo = 1, LocalX = 0, LocalY = 0 }] };
             db.Missions.Add(missions[i]);
-            db.SensorReadings.Add(new SensorReading { SensorChannel = channels[i], Mission = missions[i], Gateway = gateway, SourceRecordKey = "scope-reading", Value = i == 0 ? 11 : 999,
-                MeasuredAt = now, CollectedAt = now, ReceivedAt = now });
             db.SensorThresholds.Add(new SensorThreshold { SensorChannel = channels[i], MaxValue = 40, IsEnabled = true, CreatedAt = now });
             alerts[i] = new Alert { SensorChannel = channels[i], SensorNode = node, Mission = missions[i], AlertType = AlertType.SENSOR_THRESHOLD, Severity = AlertSeverity.WARNING, Message = "Alert " + i, OpenedAt = now };
             db.Alerts.Add(alerts[i]);
@@ -69,6 +67,17 @@ public sealed class FarmScopeSecurityTests : IAsyncLifetime
         var global = new Alert { AlertType = AlertType.UAV_LOW_BATTERY, Severity = AlertSeverity.WARNING, Message = "Global equipment", OpenedAt = now };
         db.Alerts.Add(global);
         await db.SaveChangesAsync(); globalAlertId = global.Id;
+        db.SensorReadings.Add(new SensorReading { SensorChannelId = channels[0].Id, MissionId = missions[0].Id,
+            GatewayId = missions[0].GatewayId, Purpose = SensorReadingPurpose.Operational, SourceRecordKey = "scope-reading",
+            Value = 11, MeasuredAt = now, CollectedAt = now, ReceivedAt = now,
+            HistoricalFarmId = farms[0].Id, HistoricalZoneId = channels[0].SensorNode.ZoneId,
+            HistoricalOwnerId = ownerId, HistoricalSensorNodeId = channels[0].SensorNodeId,
+            HistoricalChannelCode = channels[0].ChannelCode, HistoricalEntitlementSource = "Mf01",
+            HistoricalEntitlementStartsAt = now.AddDays(-1), HistoricalEntitlementEndsAt = now.AddDays(30) });
+        db.SensorReadings.Add(new SensorReading { SensorChannelId = channels[1].Id, MissionId = missions[1].Id,
+            GatewayId = missions[1].GatewayId, Purpose = SensorReadingPurpose.Operational, SourceRecordKey = "scope-reading",
+            Value = 999, MeasuredAt = now, CollectedAt = now, ReceivedAt = now });
+        await db.SaveChangesAsync();
         await factory.SeedDeviceCredentialAsync(missions[0].GatewayId!.Value);
         await Status(HttpStatusCode.Created, await admin.PostAsJsonAsync($"/api/farms/{farms[0].Id}/members", new { userId = ownerId }));
         // Historical engineer memberships must not grant general farm access after the SRS role change.
@@ -149,7 +158,8 @@ public sealed class FarmScopeSecurityTests : IAsyncLifetime
             ("/api/missions", "id", missions[0].Id), ("/api/alerts", "id", alerts[0].Id), ("/api/sensor-readings", "sensorChannelId", channels[0].Id) })
         {
             var response = await human.GetFromJsonAsync<JsonElement>(path + "?pageSize=1");
-            Assert.Equal(1, response.GetProperty("pagination").GetProperty("totalItems").GetInt32());
+            Assert.True(1 == response.GetProperty("pagination").GetProperty("totalItems").GetInt32(),
+                $"{path}: {response.GetProperty("pagination").GetProperty("totalItems").GetInt32()} items; {response}");
             Assert.Equal(allowedId, Assert.Single(response.GetProperty("data").EnumerateArray()).GetProperty(idName).GetInt32());
         }
         Assert.Empty((await Data(await human.GetAsync("/api/farms?search=Scope%20farm%201"))).EnumerateArray());
@@ -338,7 +348,8 @@ public sealed class FarmScopeSecurityTests : IAsyncLifetime
         var telemetry = new { missionId = missions[0].Id, gatewayId = missions[0].GatewayId, recordedAt = DateTimeOffset.UtcNow, batteryPercent = 50 };
         await Status(HttpStatusCode.Created, await device.PostAsJsonAsync("/api/device/telemetry", telemetry));
         var sync = new { batchKey = Guid.NewGuid().ToString("N"), records = Array.Empty<object>() };
-        (await device.PostAsJsonAsync($"/api/device/gateways/{missions[0].GatewayId}/sync", sync)).EnsureSuccessStatusCode();
+        // Telemetry authentication is independent of human membership; Operational Sync still requires a current Farm owner entitlement.
+        await Status(HttpStatusCode.Forbidden, await device.PostAsJsonAsync($"/api/device/gateways/{missions[0].GatewayId}/sync", sync));
         foreach (var human in new[] { admin, owner, engineer })
         {
             await Status(HttpStatusCode.Unauthorized, await human.PostAsJsonAsync("/api/device/telemetry", telemetry));

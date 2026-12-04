@@ -1,5 +1,9 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using FarmMonitoring.Domain.Entities;
+using FarmMonitoring.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;
 
@@ -31,5 +35,26 @@ internal static class ConsultationTestAssignment
             .GetProperty("assignment").GetProperty("id").GetInt32();
         using var accepted = await engineer.PostAsJsonAsync(lead + "/assignment-response", new { assignmentId = id, accept = true });
         Assert.True(accepted.IsSuccessStatusCode, await accepted.Content.ReadAsStringAsync());
+    }
+
+    // Downstream tests start after the AE has begun the field survey. SiteVisitTests covers the transitions.
+    internal static async Task SeedStartedSurveyVisitAsync(ApiFactory factory, int consultationId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var lead = await db.Consultations.SingleAsync(x => x.Id == consultationId);
+        var engineerId = lead.EngineerId ?? throw new InvalidOperationException("Assign the consultation first.");
+        var now = DateTimeOffset.UtcNow;
+        lead.Channel = "ON_SITE";
+        db.Set<SiteVisitProposal>().Add(new()
+        {
+            ConsultationId = consultationId, Revision = 1, Channel = "ON_SITE", CreatedBy = engineerId,
+            CreatedAt = now.AddHours(-3), ProposedAt = now.AddMinutes(-5), AmountVnd = 0,
+            PricingMethod = "CALCULATED", ReviewStatus = "APPROVED", ReviewedAt = now.AddHours(-2),
+            ScheduledAt = now.AddHours(-2), DepartedAt = now.AddHours(-1), ArrivedAt = now.AddMinutes(-5),
+            SurveyStartedAt = now.AddMinutes(-4), WorkStatus = "SURVEYING", WorkEngineerId = engineerId,
+            ArrivalEvidenceJson = """[{"contentType":"image/png","dataBase64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII="}]"""
+        });
+        await db.SaveChangesAsync();
     }
 }

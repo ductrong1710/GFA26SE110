@@ -35,6 +35,12 @@ public sealed class DeviceProposalConfiguration : IEntityTypeConfiguration<Devic
         b.HasOne(x => x.CreatedByUser).WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.PlanConfirmedByUserId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.DepositConfirmedByUserId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.SourceReportId).HasColumnName("source_report_id");
+        b.Property(x => x.SourceReportRevision).HasColumnName("source_report_revision");
+        b.Property(x => x.ApprovedRentalZonesJson).HasColumnName("approved_rental_zones_json").HasColumnType("jsonb");
+        b.Property(x => x.ApprovedRentalFarmJson).HasColumnName("approved_rental_farm_json").HasColumnType("jsonb");
+        b.HasOne<OnlineConsultationReport>().WithMany().HasForeignKey(x => x.SourceReportId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.SourceReportId).IsUnique();
         b.HasIndex(x => new { x.ConsultationId, x.Revision }).IsUnique();
     }
 }
@@ -42,10 +48,13 @@ public sealed class ProposalLineConfiguration : IEntityTypeConfiguration<Proposa
 {
     public void Configure(EntityTypeBuilder<ProposalLine> b)
     {
-        b.ToTable("proposal_lines"); b.HasKey(x => x.Id);
+        b.ToTable("proposal_lines", t => t.HasCheckConstraint("ck_proposal_line_equipment_scope",
+            "(equipment_scope = 'ZONE' AND survey_zone_id IS NOT NULL) OR (equipment_scope = 'FARM' AND survey_zone_id IS NULL)"));
+        b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
         b.Property(x => x.ProposalId).HasColumnName("proposal_id");
         b.Property(x => x.SurveyZoneId).HasColumnName("survey_zone_id");
+        b.Property(x => x.EquipmentScope).HasColumnName("equipment_scope").HasMaxLength(4).HasDefaultValue("ZONE");
         b.Property(x => x.DeviceType).HasColumnName("device_type").HasMaxLength(150).IsRequired();
         b.Property(x => x.Quantity).HasColumnName("quantity");
         b.Property(x => x.PublicContentId).HasColumnName("public_content_id");
@@ -62,10 +71,18 @@ public sealed class InstallationRequestConfiguration : IEntityTypeConfiguration<
 {
     public void Configure(EntityTypeBuilder<InstallationRequest> b)
     {
-        b.ToTable("installation_requests"); b.HasKey(x => x.Id);
+        b.ToTable("installation_requests", t => t.HasCheckConstraint("ck_installation_request_source",
+            "num_nonnulls(proposal_id, rental_supplement_id, crop_conversion_estimate_id) = 1")); b.HasKey(x => x.Id);
+        b.Property(x => x.CropConversionEstimateId).HasColumnName("crop_conversion_estimate_id");
+        b.HasOne(x => x.CropConversionEstimate).WithMany().HasForeignKey(x => x.CropConversionEstimateId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.CropConversionEstimateId).IsUnique();
+        b.Property(x => x.RentalSupplementId).HasColumnName("rental_supplement_id");
+        b.HasOne(x => x.RentalSupplement).WithMany().HasForeignKey(x => x.RentalSupplementId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.RentalSupplementId).IsUnique();
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
         b.Property(x => x.ProposalId).HasColumnName("proposal_id");
         b.Property(x => x.FarmId).HasColumnName("farm_id");
+        b.Property(x => x.SurveyZoneLinksJson).HasColumnName("survey_zone_links_json").HasColumnType("jsonb");
         b.Property(x => x.OwnerId).HasColumnName("owner_id");
         b.Property(x => x.SubmittedByUserId).HasColumnName("submitted_by_user_id");
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(30);

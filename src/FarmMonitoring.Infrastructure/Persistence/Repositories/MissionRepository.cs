@@ -1,6 +1,8 @@
 using FarmMonitoring.Application.Features.Farms;
+using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Missions;
+using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
@@ -8,7 +10,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class MissionRepository(AppDbContext db) : IMissionRepository
+public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService entitlements,
+    IGatewaySensorRegistrationRepository gatewayRegistrations) : IMissionRepository
 {
     public async Task EnsureNoServicePlanChangeAsync(int missionId, CancellationToken ct)
     {
@@ -19,7 +22,7 @@ public sealed class MissionRepository(AppDbContext db) : IMissionRepository
     {
         var collected = await db.CollectionAttempts.Where(x => x.MissionId == missionId).GroupBy(x => x.MissionId)
             .Select(group => (long?)group.Sum(x => (long)x.RecordsReceived)).SingleOrDefaultAsync(ct);
-        var readings = db.SensorReadings.Where(x => x.MissionId == missionId);
+        var readings = db.SensorReadings.Where(x => x.MissionId == missionId && x.Purpose == SensorReadingPurpose.Operational);
         var synced = await readings.LongCountAsync(ct);
         var last = await readings.MaxAsync(x => (DateTimeOffset?)x.ReceivedAt, ct);
         return new(collected, synced, last);
@@ -27,15 +30,54 @@ public sealed class MissionRepository(AppDbContext db) : IMissionRepository
     public async Task EnsureRentalAsync(Mission mission, DateTimeOffset now, CancellationToken ct)
     {
         if (mission.UavId is null && mission.GatewayId is null) return;
-        var end = mission.ScheduledEndAt > now ? mission.ScheduledEndAt.Value : now;
-        var devices = db.RentalDeviceAssignments.Where(x => x.ReturnedAt == null && x.Contract.FarmId == mission.FarmId &&
-            x.Contract.OwnerId == mission.CreatedByUserId &&
-            x.Contract.Status == RentalStatus.ACTIVE && x.Contract.StartAt <= now && x.Contract.EndAt > now && x.Contract.EndAt >= end &&
-            db.UserFarms.Any(f => f.FarmId == mission.FarmId && f.UserId == x.Contract.OwnerId && f.User.IsActive &&
-                f.User.UserRoles.Any(r => r.Role.Name == FarmMonitoring.Domain.Constants.RoleNames.FarmOwner)));
-        if (mission.UavId is int uav && !await devices.AnyAsync(x => x.UavId == uav, ct) ||
-            mission.GatewayId is int gateway && !await devices.AnyAsync(x => x.GatewayId == gateway, ct))
-            throw new BusinessRuleException("Selected UAV and gateway require an active rental belonging to the mission owner on this farm and covering the mission period.");
+        var start = mission.ScheduledStartAt is { } scheduledStart && scheduledStart > now ? scheduledStart : now;
+        var end = mission.ScheduledEndAt is { } scheduledEnd && scheduledEnd > now ? scheduledEnd : now;
+        async Task Require(RentalEntitlementResource resource, int id, int? zoneId = null)
+        {
+            var decision = await entitlements.AuthorizeAsync(new(mission.FarmId, mission.CreatedByUserId, resource, id, zoneId, now), ct);
+            if (!decision.Allowed || decision.EffectiveFrom is null || decision.EffectiveFrom > start ||
+                decision.EffectiveUntil is null || decision.EffectiveUntil < end)
+                throw new BusinessRuleException($"Mission {resource} rental entitlement is inactive or does not cover its scheduled period ({decision.ReasonCode}).");
+        }
+
+        if (mission.UavId is int uav) await Require(RentalEntitlementResource.Uav, uav);
+        if (mission.GatewayId is int gateway) await Require(RentalEntitlementResource.UavGateway, gateway);
+
+        var targetIds = mission.Targets.Select(x => x.SensorNodeId).Distinct().ToArray();
+        if (targetIds.Length == 0) return;
+        var targetZones = await db.SensorNodes.Where(x => targetIds.Contains(x.Id))
+            .Select(x => new { x.Id, x.ZoneId }).ToDictionaryAsync(x => x.Id, x => x.ZoneId, ct);
+        if (targetZones.Count != targetIds.Length)
+            throw new BusinessRuleException("Every mission target must still exist in its rental Zone.");
+
+        // Draft missions may be prepared before installation registration. A scheduled mission must
+        // have an active explicit Gateway -> Sensor Gateway -> SensorNode mapping for every target.
+        if (mission.ScheduledStartAt is not null && mission.GatewayId is int uavGatewayId)
+        {
+            var registeredNodeIds = await db.GatewaySensorRegistrations.AsNoTracking()
+                .Where(x => x.UavGatewayId == uavGatewayId && x.RevokedAt == null && targetIds.Contains(x.SensorNodeId))
+                .Select(x => x.SensorNodeId).Distinct().ToArrayAsync(ct);
+            if (registeredNodeIds.Length != targetIds.Length)
+                throw new BusinessRuleException("Every scheduled mission target must be mapped to a currently registered Sensor Gateway.");
+
+            var registrations = await db.GatewaySensorRegistrations.AsNoTracking()
+                .Where(x => x.UavGatewayId == uavGatewayId && x.RevokedAt == null && targetIds.Contains(x.SensorNodeId))
+                .Select(x => new { x.SensorGatewayId, x.SensorNodeId }).ToArrayAsync(ct);
+            foreach (var registration in registrations)
+            {
+                if (!await gatewayRegistrations.IsSensorGatewayInstalledInZoneAsync(registration.SensorGatewayId,
+                        mission.FarmId, targetZones[registration.SensorNodeId], ct))
+                    throw new BusinessRuleException("Every scheduled target must use a Sensor Gateway installed in the same Farm and Zone with an approved, issued serial.");
+                await Require(RentalEntitlementResource.SensorGateway, registration.SensorGatewayId,
+                    targetZones[registration.SensorNodeId]);
+                await Require(RentalEntitlementResource.SensorNode, registration.SensorNodeId,
+                    targetZones[registration.SensorNodeId]);
+            }
+        }
+        else if (mission.ScheduledStartAt is not null)
+        {
+            throw new BusinessRuleException("A scheduled mission requires its UAV Gateway.");
+        }
     }
     public async Task<T> InTransactionAsync<T>(Func<Task<T>> action, CancellationToken ct)
     {

@@ -12,6 +12,9 @@ public sealed class Gateway
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public string GatewayType { get; set; } = "";
+    public string? HardwareType { get; set; }
+    public string? HardwareModel { get; set; }
+    public string? LegacyGatewayType { get; set; }
     public string Status { get; set; } = "";
     public int? UavId { get; set; }
     public Uav? Uav { get; set; }

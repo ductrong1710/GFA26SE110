@@ -1,17 +1,25 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.PublicInformation;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using FarmMonitoring.Domain.Entities;
 using System.Linq.Expressions;
+using System.Text.Json;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock) : IPublicContentRepository
 {
+    private const string ExistingDevicePost = "Thiết bị này đã có bài đăng sản phẩm. Vui lòng chỉnh sửa bài đăng hiện có.";
     public PublicContentRepository(AppDbContext db) : this(db,TimeProvider.System) { }
-    private static readonly Expression<Func<PublicContent, ManagedEntry>> Summary = x =>
-        new ManagedEntry(x.Id, x.Kind.ToString(), x.Title, x.Body, x.EstimatedMonthlyRentVnd, x.ImageType != null, x.Published, x.Revision,
-            x.Kind == PublicContentKind.COMPONENT ? x.ReplacementPriceVnd : null);
+    private Expression<Func<PublicContent, ManagedEntry>> Summary => x =>
+        new ManagedEntry(x.Id, x.Kind.ToString(), x.Title, x.Body, x.EstimatedMonthlyRentVnd,
+            x.Kind == PublicContentKind.DEVICE && x.InventoryDeviceTypeId != null
+                ? db.Set<InventoryDeviceType>().Any(t => t.Id == x.InventoryDeviceTypeId && t.ImageType != null)
+                : x.ImageType != null, x.Published, x.Revision,
+            x.Kind == PublicContentKind.COMPONENT ? x.ReplacementPriceVnd : null, x.Sku, x.Model, x.MeasurementsJson,
+            x.Kind == PublicContentKind.DEVICE ? db.Set<InventoryDeviceType>().Where(t => t.Id == x.InventoryDeviceTypeId)
+                .Select(t => t.TechnicalSpecifications).FirstOrDefault() : x.TechnicalSpecifications, x.AllowRental, x.Available);
     public async Task<PagedResult<ManagedEntry>> ManagedAsync(PageQuery page, PublicContentKind? kind, CancellationToken ct)
     {
         var rows = db.PublicContent.AsNoTracking();
@@ -41,12 +49,36 @@ public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock)
     public async Task<ManagedEntry> SaveAsync(int? id, PublicContentRequest request, PublicContentKind kind, EvidenceImage? image, CancellationToken ct)
     {
         var row = id.HasValue ? await CurrentAsync(id.Value, request.ExpectedRevision, ct) : new PublicContent();
+        var typeId = request.InventoryDeviceTypeId ?? row.InventoryDeviceTypeId;
+        if (kind == PublicContentKind.DEVICE && (typeId is null || row.InventoryDeviceTypeId.HasValue && typeId != row.InventoryDeviceTypeId))
+            throw new FluentValidation.ValidationException("Chọn thiết bị trong danh mục kho. Không đổi loại thiết bị của sản phẩm đã đăng.");
+        var type = kind == PublicContentKind.DEVICE
+            ? await db.Set<InventoryDeviceType>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == typeId, ct)
+                ?? throw new NotFoundException("Không tìm thấy loại thiết bị trong kho.")
+            : null;
+        if (!id.HasValue && type is not null)
+        {
+            if (await db.PublicContent.AnyAsync(post => post.InventoryDeviceTypeId == type.Id, ct))
+                throw new ConflictException(ExistingDevicePost);
+            if (!type.Active || string.IsNullOrWhiteSpace(type.Sku) ||
+                !await db.Set<InventoryDevice>().AnyAsync(device => device.ProductId == type.Id && device.Status == InventoryDeviceStatus.Available, ct))
+                throw new ConflictException("Loại thiết bị đang không có hàng khả dụng để đăng sản phẩm mới.");
+        }
         if (!id.HasValue) db.PublicContent.Add(row);
         row.Kind = kind;
-        row.Title = request.Title.Trim();
+        row.InventoryDeviceTypeId = type?.Id;
+        row.Title = type?.Title ?? request.Title.Trim();
         row.Body = request.Body.Trim();
         row.EstimatedMonthlyRentVnd = request.EstimatedMonthlyRentVnd;
         row.ReplacementPriceVnd = kind == PublicContentKind.COMPONENT ? request.ReplacementPriceVnd : null;
+        row.Sku = type?.Sku;
+        row.Model = kind == PublicContentKind.DEVICE ? row.Model : null;
+        row.MeasurementsJson = type?.MeasurementsJson;
+        if (kind != PublicContentKind.DEVICE)
+        {
+            row.AllowRental = false;
+            row.Available = true;
+        }
         if (image != null || request.RemoveImage)
         {
             row.Image = image?.Content;
@@ -54,9 +86,26 @@ public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock)
         }
         return await CommitAsync(row, ct);
     }
-    public async Task<ManagedEntry> PublishAsync(int id, int revision, bool publish, CancellationToken ct)
+    public async Task<ManagedEntry> PublishAsync(int id, int revision, bool publish, CancellationToken ct, bool confirmSpecifications = false)
     {
         var row = await CurrentAsync(id, revision, ct);
+        if (publish && row.Kind == PublicContentKind.DEVICE)
+        {
+            var type = await db.Set<InventoryDeviceType>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == row.InventoryDeviceTypeId, ct);
+            if (type is null || string.IsNullOrWhiteSpace(type.TechnicalSpecifications) ||
+                JsonSerializer.Deserialize<string[]>(type.MeasurementsJson ?? "[]") is not { Length: > 0 })
+                throw new ConflictException("Bổ sung chức năng đo và thông số kỹ thuật trong Quản lý kho trước khi công khai.");
+            if (!confirmSpecifications)
+                throw new ConflictException("Xác nhận đã đối chiếu thông số với tài liệu kỹ thuật của nhà cung cấp.");
+            row.SpecificationsConfirmedAt = clock.GetUtcNow();
+            if (type is not { Active: true, ImageType: not null } ||
+                string.IsNullOrWhiteSpace(row.Body) || row.EstimatedMonthlyRentVnd is not > 0 ||
+                decimal.Truncate(row.EstimatedMonthlyRentVnd.Value) != row.EstimatedMonthlyRentVnd.Value ||
+                !await db.Set<InventoryDevice>().AnyAsync(d => d.ProductId == type.Id && d.Status == InventoryDeviceStatus.Available, ct))
+                throw new ConflictException("Cần thiết bị đang hoạt động, có hàng khả dụng, ảnh trong kho, mô tả và giá thuê hợp lệ trước khi công khai.");
+            row.Available = true;
+            row.AllowRental = true;
+        }
         if (row.Published == publish) throw new ConflictException("Content already has the requested publication status.");
         row.Published = publish;
         return await CommitAsync(row, ct);
@@ -68,11 +117,15 @@ public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock)
             await db.SaveChangesAsync(ct);
             db.Set<PublicPriceVersion>().Add(new() { PublicContentId=row.Id,Revision=row.Revision,Title=row.Title,MonthlyRentVnd=row.EstimatedMonthlyRentVnd,
                 ReplacementPriceVnd=row.ReplacementPriceVnd,Published=row.Published,RecordedAt=clock.GetUtcNow() });
-            await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
+            await db.SaveChangesAsync(ct);
+            var summary = await db.PublicContent.AsNoTracking().Where(item => item.Id == row.Id).Select(Summary).SingleAsync(ct);
+            await transaction.CommitAsync(ct);
+            return summary;
         }
         catch (DbUpdateConcurrencyException) { throw new ConflictException("Reload the current content revision."); }
-        return new(row.Id, row.Kind.ToString(), row.Title, row.Body, row.EstimatedMonthlyRentVnd, row.ImageType != null, row.Published, row.Revision,
-            row.Kind == PublicContentKind.COMPONENT ? row.ReplacementPriceVnd : null);
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_public_content_sku" or "IX_public_content_inventory_device_type_id" })
+        { throw new ConflictException(ExistingDevicePost); }
     }
     public async Task<PagedResult<PublicEntry>> PublishedAsync(PageQuery page, CancellationToken ct)
     {
@@ -85,24 +138,49 @@ public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock)
     }
 
     public async Task<IReadOnlyList<PublicEntry>> PublishedAsync(PublicContentKind kind, CancellationToken ct) =>
-        await db.PublicContent.AsNoTracking().Where(x => x.Published && x.Kind == kind).OrderBy(x => x.Id)
-            .Select(x => new PublicEntry(x.Id, x.Kind.ToString(), x.Title, x.Body, x.EstimatedMonthlyRentVnd,
-                x.ImageType != null, x.Kind == PublicContentKind.COMPONENT ? x.ReplacementPriceVnd : null, x.Revision)).ToArrayAsync(ct);
+        await PublishedEntries(db.PublicContent.AsNoTracking().Where(x => x.Published && x.Kind == kind).OrderBy(x => x.Id))
+            .ToArrayAsync(ct);
+
+    public Task<PublicEntry?> PublishedDeviceAsync(int id, CancellationToken ct) =>
+        PublishedEntries(db.PublicContent.AsNoTracking().Where(x => x.Id == id && x.Published && x.Kind == PublicContentKind.DEVICE))
+            .SingleOrDefaultAsync(ct);
+
+    private IQueryable<PublicEntry> PublishedEntries(IQueryable<PublicContent> entries)
+    {
+        var balances = RentalStock.Balances(db);
+        return from x in entries
+        let available = balances.Where(balance => balance.TypeId == x.InventoryDeviceTypeId)
+            .Select(balance => (int?)balance.Available).FirstOrDefault() ?? 0
+        select new PublicEntry(x.Id, x.Kind.ToString(), x.Title, x.Body, x.EstimatedMonthlyRentVnd,
+                x.Kind == PublicContentKind.DEVICE && x.InventoryDeviceTypeId != null
+                    ? db.Set<InventoryDeviceType>().Any(t => t.Id == x.InventoryDeviceTypeId && t.ImageType != null)
+                    : x.ImageType != null, x.Kind == PublicContentKind.COMPONENT ? x.ReplacementPriceVnd : null, x.Revision,
+                x.Sku, x.Model, x.MeasurementsJson,
+                x.Kind == PublicContentKind.DEVICE ? db.Set<InventoryDeviceType>().Where(t => t.Id == x.InventoryDeviceTypeId)
+                    .Select(t => t.TechnicalSpecifications).FirstOrDefault() : x.TechnicalSpecifications, x.AllowRental, x.Available,
+                x.Kind != PublicContentKind.DEVICE ? null : !x.Available || !x.AllowRental || !(x.EstimatedMonthlyRentVnd > 0) ? "STOPPED" :
+                available > 0 ? "IN_STOCK" : "OUT_OF_STOCK",
+                x.Kind == PublicContentKind.DEVICE ? available : null);
+    }
 
     private async Task<PagedResult<PublicEntry>> PublishedAsync(PageQuery page, PublicContentKind? kind, CancellationToken ct)
     {
         var published = db.PublicContent.AsNoTracking().Where(x => x.Published);
+        published = published.Where(x => x.Kind != PublicContentKind.DEVICE || (x.Available && x.AllowRental && x.EstimatedMonthlyRentVnd > 0));
         published = kind.HasValue
             ? published.Where(x => x.Kind == kind.Value)
             : published.Where(x => x.Kind != PublicContentKind.CONTACT);
         var total = await published.CountAsync(ct);
-        var entries = await published.OrderBy(x => x.Id).Skip((page.Page - 1) * page.PageSize).Take(page.PageSize)
-            .Select(x => new PublicEntry(x.Id, x.Kind.ToString(), x.Title, x.Body, x.EstimatedMonthlyRentVnd, x.ImageType != null,
-                x.Kind == PublicContentKind.COMPONENT ? x.ReplacementPriceVnd : null, x.Revision))
+        var entries = await PublishedEntries(published.OrderBy(x => x.Id).Skip((page.Page - 1) * page.PageSize).Take(page.PageSize))
             .ToArrayAsync(ct);
         return new(entries, total, page.Page, page.PageSize);
     }
     public Task<PublicImage?> PublishedImageAsync(int id, CancellationToken ct) =>
-        db.PublicContent.AsNoTracking().Where(x => x.Id == id && x.Published && x.ImageType != null)
-            .Select(x => new PublicImage(x.ImageType!, x.Image!)).SingleOrDefaultAsync(ct);
+        (from product in db.PublicContent.AsNoTracking()
+         join type in db.Set<InventoryDeviceType>() on product.InventoryDeviceTypeId equals (int?)type.Id into types
+         from type in types.DefaultIfEmpty()
+         where product.Id == id && product.Published && product.Kind == PublicContentKind.DEVICE
+             && (product.InventoryDeviceTypeId == null ? product.ImageType != null : type.ImageType != null)
+         select new PublicImage((product.InventoryDeviceTypeId == null ? product.ImageType : type.ImageType)!,
+             (product.InventoryDeviceTypeId == null ? product.Image : type.Image)!)).SingleOrDefaultAsync(ct);
 }

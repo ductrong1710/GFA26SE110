@@ -1,9 +1,13 @@
 using FarmMonitoring.Application.Features.Consultations;
+using FarmMonitoring.Application.Features.TechnicalFees;
+using FarmMonitoring.Application.Features.CropFlex;
 using FarmMonitoring.Application.Features.PublicInformation;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Application.Features.CropSeasons;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Application.Features.Alerts;
+using FarmMonitoring.Application.Features.Equipment;
+using FarmMonitoring.Application.Features.Sync;
 using FarmMonitoring.Infrastructure.BackgroundJobs;
 using FarmMonitoring.Infrastructure.Authentication;
 using FarmMonitoring.Infrastructure.Persistence;
@@ -18,7 +22,7 @@ namespace FarmMonitoring.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, bool development = false)
     {
         services.AddOptions<DatabaseOptions>()
             .Configure(options => options.ConnectionString = configuration.GetConnectionString("DefaultConnection") ?? "")
@@ -38,17 +42,26 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordResetQueue>(provider => provider.GetRequiredService<PasswordResetQueue>());
         services.AddHostedService<PasswordResetWorker>();
         services.AddScoped<IUserRepository, UserRepository>();
-        services.AddScoped<ISiteVisitRepository, ConsultationRepository>();
+        services.AddSingleton(new BoundaryRuntimeOptions(development));
+        services.AddScoped<ConsultationRepository>();
+        services.AddScoped<ISiteVisitRepository>(provider => provider.GetRequiredService<ConsultationRepository>());
         services.AddOptions<PayOsSettings>().Bind(configuration.GetSection("PayOS"))
             .Validate(x => x.IsValid(), "Configure PayOS__ClientId, PayOS__ApiKey and PayOS__ChecksumKey together. Checkout also requires HTTPS PayOS__ReturnUrl and PayOS__CancelUrl.")
             .ValidateOnStart();
         services.AddSingleton<IPayOsClient, PayOsSdkClient>();
-        services.AddScoped<IPayOsRepository, ConsultationRepository>();
+        services.AddScoped<IPayOsRepository>(provider => provider.GetRequiredService<ConsultationRepository>());
+        services.AddScoped<FarmMonitoring.Application.Features.Consultations.IOnlineReportRepository>(
+            provider => provider.GetRequiredService<ConsultationRepository>());
         services.AddScoped<PayOsService>();
         services.AddScoped<SiteVisitService>();
         services.AddScoped(_ => configuration.GetSection("SiteVisitPricing").Get<SiteVisitPricingSettings>() ?? new SiteVisitPricingSettings());
         services.AddScoped<SiteVisitPricing>();
-        services.AddScoped<IConsultationRepository, ConsultationRepository>();
+        services.AddScoped<ITravelFeePolicies, TravelFeePolicyRepository>();
+        services.AddScoped<ITechnicalFeePolicies, TechnicalFeePolicyRepository>();
+        services.AddScoped<IRentalDepositPolicies, RentalDepositPolicyRepository>();
+        services.AddScoped<CropFlexPolicyRepository>();
+        services.AddScoped<ICropFlexPolicies>(provider => provider.GetRequiredService<CropFlexPolicyRepository>());
+        services.AddScoped<IConsultationRepository>(provider => provider.GetRequiredService<ConsultationRepository>());
         services.AddHostedService<ConsultationAssignmentWorker>();
         services.AddScoped<IProposalRepository, ProposalRepository>();
         services.AddScoped<IInstallationDossierRepository, InstallationDossierRepository>();
@@ -58,9 +71,16 @@ public static class DependencyInjection
         services.AddScoped<IInstallationJobRepository, InstallationJobRepository>();
         services.AddScoped<IInstallationReportRepository, InstallationReportRepository>();
         services.AddScoped<IInstallationDeviceRepository, InstallationDeviceRepository>();
+        services.AddScoped<FarmMonitoring.Application.Features.Installations.IInstallationStockRepository, InstallationStockRepository>();
+        services.AddScoped<FarmMonitoring.Application.Features.Installations.IInstallationFieldRepository, InstallationFieldRepository>();
         services.AddScoped<IRentalRepository, RentalRepository>();
+        services.AddScoped<IRentalEntitlementRepository, RentalEntitlementRepository>();
+        services.AddScoped<IRentalEntitlementService, RentalEntitlementService>();
+        services.AddScoped<ElectronicRentalRepository>();
+        services.AddScoped<RentalSupplementRepository>();
         services.AddScoped<IDeviceIncidentRepository, DeviceIncidentRepository>();
         services.AddScoped<IPublicContentRepository, PublicContentRepository>();
+        services.AddScoped<IInventoryRepository, InventoryRepository>();
         services.AddScoped<ICropSupportRepository, CropSupportRepository>();
         services.AddScoped<ICropSeasonRepository, CropSeasonRepository>();
         services.AddScoped<IServiceJobRepository, ServiceJobRepository>();
@@ -79,12 +99,17 @@ public static class DependencyInjection
                 "Rental expiration interval, warning days or batch size is invalid.").ValidateOnStart();
         services.AddSingleton(provider => provider.GetRequiredService<IOptions<RentalExpirationSettings>>().Value);
         services.AddScoped<RentalExpirationService>();
+        services.AddScoped<ZoneExpansionRepository>();
+        services.AddScoped<CropConversionRepository>();
+        services.AddScoped<FarmMonitoring.Application.Features.Rentals.ICropConversionRepository>(s => s.GetRequiredService<CropConversionRepository>());
+        services.AddScoped<FarmMonitoring.Application.Features.Rentals.IZoneExpansionRepository>(s => s.GetRequiredService<ZoneExpansionRepository>());
         services.AddHostedService<RentalExpirationWorker>();
         services.AddScoped<IFarmAccessRepository, FarmAccessRepository>();
         services.AddScoped<IFarmRepository, FarmRepository>();
         services.AddScoped<ISensorRepository, SensorRepository>();
         services.AddScoped<IEquipmentRepository, EquipmentRepository>();
         services.AddScoped<IGatewayCredentialRepository, GatewayCredentialRepository>();
+        services.AddScoped<IGatewaySensorRegistrationRepository, GatewaySensorRegistrationRepository>();
         services.AddScoped<IThresholdRepository, ThresholdRepository>();
         services.AddScoped<IMissionRepository, MissionRepository>();
         services.AddScoped<IUavServiceRepository, UavServiceRepository>();
@@ -96,6 +121,8 @@ public static class DependencyInjection
         services.AddScoped<IFlightTestRepository, FlightTestRepository>();
         services.AddScoped<ITelemetryRepository, TelemetryRepository>();
         services.AddScoped<ISyncRepository, SyncRepository>();
+        services.AddScoped<IOfflineCollectionRepository, OfflineCollectionRepository>();
+        services.AddSingleton<IOfflineSyncCryptography, OfflineSyncCryptography>();
         services.AddScoped<ISensorDataRepository, SensorDataRepository>();
         services.AddScoped<IAlertRepository, AlertRepository>();
         services.AddScoped<IReportRepository, ReportRepository>();
@@ -112,6 +139,7 @@ public static class DependencyInjection
         services.AddOptions<SmtpOptions>().Bind(configuration.GetSection("Email"))
             .Validate(x => x.IsValid(), "Enabled email requires SMTP host, port, sender address and paired credentials.").ValidateOnStart();
         services.AddScoped<IEmailSender, SmtpEmailSender>();
+        services.AddScoped<IRentalPaymentEmailService, RentalPaymentEmailService>();
         services.AddScoped<IEmailDeliveryRepository, EmailDeliveryRepository>();
         services.AddScoped<EmailDeliveryService>();
         services.AddHostedService<EmailDeliveryWorker>();

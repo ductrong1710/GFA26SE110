@@ -8,7 +8,7 @@ using Npgsql;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class FarmAccessRepository(AppDbContext db) : IFarmAccessRepository
+public sealed class FarmAccessRepository(AppDbContext db, TimeProvider clock) : IFarmAccessRepository
 {
     public Task<bool> IsUserAssignedToFarmAsync(int userId, int farmId, CancellationToken ct) =>
         FarmAccessQuery.AssignedFarmIds(db, userId).ContainsAsync(farmId, ct);
@@ -16,23 +16,52 @@ public sealed class FarmAccessRepository(AppDbContext db) : IFarmAccessRepositor
     public Task<int[]> GetAccessibleFarmIdsAsync(FarmAccessScope scope, CancellationToken ct) =>
         (scope.IsAdministrator ? db.Farms.Select(x => x.Id) : FarmAccessQuery.AssignedFarmIds(db, scope.UserId)).Order().ToArrayAsync(ct);
 
-    public Task<ResourceFarmReference[]> ResolveManyAsync(FarmResource resource, int[] ids, CancellationToken ct) => resource switch
+    public Task<bool> HasHistoricalSensorReadAccessAsync(int userId, FarmResource resource, int id, CancellationToken ct)
     {
-        FarmResource.Zone => db.Zones.Where(x => ids.Contains(x.Id)).Select(x => new ResourceFarmReference(x.Id, x.FarmId)).ToArrayAsync(ct),
-        FarmResource.SensorNode => db.SensorNodes.Where(x => ids.Contains(x.Id)).Select(x => new ResourceFarmReference(x.Id, x.Zone.FarmId)).ToArrayAsync(ct),
-        _ => throw new ArgumentOutOfRangeException(nameof(resource))
-    };
+        var rows = db.SensorReadings.AsNoTracking().Where(x => x.Purpose == SensorReadingPurpose.Operational &&
+            x.HistoricalOwnerId == userId && x.HistoricalFarmId != null && x.HistoricalZoneId != null &&
+            FarmAccessQuery.AssignedFarmIds(db, userId).Contains(x.HistoricalFarmId.Value));
+        return resource switch
+        {
+            FarmResource.Farm => rows.AnyAsync(x => x.HistoricalFarmId == id, ct),
+            FarmResource.Zone => rows.AnyAsync(x => x.HistoricalZoneId == id, ct),
+            FarmResource.SensorNode => rows.AnyAsync(x => x.HistoricalSensorNodeId == id, ct),
+            FarmResource.SensorChannel => rows.AnyAsync(x => x.SensorChannelId == id, ct),
+            _ => Task.FromResult(false)
+        };
+    }
 
-    public Task<ResourceFarm?> ResolveAsync(FarmResource resource, int id, CancellationToken ct) => resource switch
+    public Task<ResourceFarmReference[]> ResolveManyAsync(FarmResource resource, int[] ids, CancellationToken ct)
     {
-        FarmResource.Farm => db.Farms.Where(x => x.Id == id).Select(x => new ResourceFarm(x.Id)).SingleOrDefaultAsync(ct),
-        FarmResource.Zone => db.Zones.Where(x => x.Id == id).Select(x => new ResourceFarm(x.FarmId)).SingleOrDefaultAsync(ct),
-        FarmResource.SensorNode => db.SensorNodes.Where(x => x.Id == id).Select(x => new ResourceFarm(x.Zone.FarmId)).SingleOrDefaultAsync(ct),
-        FarmResource.SensorChannel => db.SensorChannels.Where(x => x.Id == id).Select(x => new ResourceFarm(x.SensorNode.Zone.FarmId)).SingleOrDefaultAsync(ct),
-        FarmResource.Mission => db.Missions.Where(x => x.Id == id).Select(x => new ResourceFarm(x.FarmId, x.CreatedByUserId)).SingleOrDefaultAsync(ct),
-        FarmResource.Alert => db.Alerts.Where(x => x.Id == id).Select(FarmAccessQuery.AlertFarm).Select(x => new ResourceFarm(x)).SingleOrDefaultAsync(ct),
-        _ => throw new ArgumentOutOfRangeException(nameof(resource))
-    };
+        var expired = FarmAccessQuery.ExpiredElectronicZoneIds(db, clock.GetUtcNow());
+        var pending = FarmAccessQuery.PendingExpansionZoneIds(db);
+        return resource switch
+        {
+            FarmResource.Zone => db.Zones.Where(x => ids.Contains(x.Id)).Select(x => new ResourceFarmReference(x.Id, x.FarmId, expired.Contains(x.Id), pending.Contains(x.Id))).ToArrayAsync(ct),
+            FarmResource.SensorNode => db.SensorNodes.Where(x => ids.Contains(x.Id)).Select(x => new ResourceFarmReference(x.Id, x.Zone.FarmId, expired.Contains(x.ZoneId) || x.PendingRentalSupplementId != null, pending.Contains(x.ZoneId))).ToArrayAsync(ct),
+            _ => throw new ArgumentOutOfRangeException(nameof(resource))
+        };
+    }
+
+    public Task<ResourceFarm?> ResolveAsync(FarmResource resource, int id, CancellationToken ct)
+    {
+        var expired = FarmAccessQuery.ExpiredElectronicZoneIds(db, clock.GetUtcNow());
+        var pending = FarmAccessQuery.PendingExpansionZoneIds(db);
+        return resource switch
+        {
+            FarmResource.Farm => db.Farms.Where(x => x.Id == id).Select(x => new ResourceFarm(x.Id, null, false)).SingleOrDefaultAsync(ct),
+            FarmResource.Zone => db.Zones.Where(x => x.Id == id).Select(x => new ResourceFarm(x.FarmId, null, expired.Contains(x.Id), pending.Contains(x.Id))).SingleOrDefaultAsync(ct),
+            FarmResource.SensorNode => db.SensorNodes.Where(x => x.Id == id).Select(x => new ResourceFarm(x.Zone.FarmId, null, expired.Contains(x.ZoneId) || x.PendingRentalSupplementId != null, pending.Contains(x.ZoneId))).SingleOrDefaultAsync(ct),
+            FarmResource.SensorChannel => db.SensorChannels.Where(x => x.Id == id).Select(x => new ResourceFarm(x.SensorNode.Zone.FarmId, null, expired.Contains(x.SensorNode.ZoneId) || x.PendingRentalSupplementId != null, pending.Contains(x.SensorNode.ZoneId))).SingleOrDefaultAsync(ct),
+            FarmResource.Mission => db.Missions.Where(x => x.Id == id).Select(x => new ResourceFarm(x.FarmId, x.CreatedByUserId, false)).SingleOrDefaultAsync(ct),
+            FarmResource.Alert => FarmAccessQuery.OperationalAlerts(db).Where(x => x.Id == id).Select(x => new ResourceFarm(
+                x.SensorChannel != null || x.SensorNode != null
+                    ? x.HistoricalFarmId ?? (x.SensorChannel != null ? x.SensorChannel.SensorNode.Zone.FarmId : x.SensorNode!.Zone.FarmId)
+                    : x.Mission != null ? x.Mission.FarmId : null,
+                x.HistoricalOwnerId, false)).SingleOrDefaultAsync(ct),
+            _ => throw new ArgumentOutOfRangeException(nameof(resource))
+        };
+    }
 
     public async Task<PagedResult<FarmMemberResponse>> MembersAsync(int farmId, PageQuery query, CancellationToken ct)
     {

@@ -12,6 +12,11 @@ namespace FarmMonitoring.Api.Controllers;
 [Authorize]
 public sealed class SiteVisitsController(SiteVisitService service) : ControllerBase
 {
+    [HttpGet("/api/consultations/site-visit-calendar")]
+    [Authorize(Policy = AccessPolicies.ProcessConsultations)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<SiteVisitCalendarItem>>>> Calendar(int year, int month, CancellationToken ct) =>
+        Ok(ApiResponse<IReadOnlyList<SiteVisitCalendarItem>>.Ok(await service.CalendarAsync(year, month, ct)));
+
     [HttpGet("/api/site-visit-offices")]
     [Authorize(Policy = AccessPolicies.ManageUsers)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<SiteVisitOffice>>>> Offices(CancellationToken ct) =>
@@ -21,6 +26,11 @@ public sealed class SiteVisitsController(SiteVisitService service) : ControllerB
     [Authorize(Policy = AccessPolicies.ManageUsers)]
     public async Task<ActionResult<ApiResponse<SiteVisitOffice>>> CreateOffice(CreateSiteVisitOfficeRequest request, CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created, ApiResponse<SiteVisitOffice>.Ok(await service.AddOfficeAsync(request, ct)));
+
+    [HttpPut("/api/site-visit-offices/{officeId:int}")]
+    [Authorize(Policy = AccessPolicies.ManageUsers)]
+    public async Task<ActionResult<ApiResponse<SiteVisitOffice>>> UpdateOffice(int officeId, CreateSiteVisitOfficeRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<SiteVisitOffice>.Ok(await service.SaveOfficeAsync(officeId, request, ct)));
 
     [HttpPut("/api/consultations/{id:int}/channel")]
     [Authorize(Policy = AccessPolicies.ProcessConsultations)]
@@ -53,6 +63,37 @@ public sealed class SiteVisitsController(SiteVisitService service) : ControllerB
     [RequestSizeLimit(16000000)]
     public async Task<ActionResult<ApiResponse<SiteVisitState>>> Confirm(int id, SiteVisitConfirmRequest request, CancellationToken ct) =>
         Ok(ApiResponse<SiteVisitState>.Ok(await service.ConfirmAsync(id, request, ct)));
+
+    [HttpPost("complete")]
+    [Authorize(Policy = AccessPolicies.ProcessConsultations)]
+    public async Task<ActionResult<ApiResponse<SiteVisitState>>> Complete(int id, SiteVisitCompleteRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<SiteVisitState>.Ok(await service.CompleteAsync(id, request, ct)));
+
+    [HttpPost("depart")]
+    [Authorize(Policy = AccessPolicies.ProcessConsultations)]
+    public async Task<ActionResult<ApiResponse<SiteVisitState>>> Depart(int id, SiteVisitDepartRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<SiteVisitState>.Ok(await service.DepartAsync(id, request, ct)));
+
+    [HttpPost("arrive")]
+    [Authorize(Policy = AccessPolicies.ProcessConsultations)]
+    [RequestSizeLimit(16000000)]
+    public async Task<ActionResult<ApiResponse<SiteVisitState>>> Arrive(int id, SiteVisitArriveRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<SiteVisitState>.Ok(await service.ArriveAsync(id, request, ct)));
+
+    [HttpPost("start-survey")]
+    [Authorize(Policy = AccessPolicies.ProcessConsultations)]
+    public async Task<ActionResult<ApiResponse<SiteVisitState>>> StartSurvey(int id, SiteVisitStartSurveyRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<SiteVisitState>.Ok(await service.StartSurveyAsync(id, request, ct)));
+
+    [HttpPost("start-return")]
+    [Authorize(Policy = AccessPolicies.ProcessConsultations)]
+    public async Task<ActionResult<ApiResponse<SiteVisitState>>> StartReturn(int id, SiteVisitCompleteRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<SiteVisitState>.Ok(await service.ReturnAsync(id, request, false, ct)));
+
+    [HttpPost("finish-return")]
+    [Authorize(Policy = AccessPolicies.ProcessConsultations)]
+    public async Task<ActionResult<ApiResponse<SiteVisitState>>> FinishReturn(int id, SiteVisitCompleteRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<SiteVisitState>.Ok(await service.ReturnAsync(id, request, true, ct)));
 
     [HttpPost("schedule")]
     [Authorize(Policy = AccessPolicies.ManageUsers)]

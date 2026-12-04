@@ -10,3 +10,4 @@
 **/.env
 **/.env.*
 **/appsettings.Production.json
+!.env.example

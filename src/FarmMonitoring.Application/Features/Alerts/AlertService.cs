@@ -16,7 +16,8 @@ public sealed class AlertService(FarmAccessService access, IAlertRepository repo
         if (threshold is not { IsEnabled: true } || !threshold.SensorChannel.IsActive || !threshold.SensorChannel.SensorNode.IsActive) return;
         if ((threshold.MinValue.HasValue && reading.Value < threshold.MinValue) || (threshold.MaxValue.HasValue && reading.Value > threshold.MaxValue))
             await RaiseAsync(new(AlertType.SENSOR_THRESHOLD, AlertSeverity.WARNING, threshold.SensorChannel.SensorNodeId,
-                reading.SensorChannelId, reading.GatewayId, null, reading.MissionId, "Sensor value is outside the configured threshold.", reading.Value), ct);
+                reading.SensorChannelId, reading.GatewayId, null, reading.MissionId, "Sensor value is outside the configured threshold.", reading.Value,
+                reading.HistoricalFarmId, reading.HistoricalZoneId, reading.HistoricalOwnerId), ct);
     }
     public async Task RaiseAsync(AlertSignal signal, CancellationToken ct)
     {
@@ -27,6 +28,7 @@ public sealed class AlertService(FarmAccessService access, IAlertRepository repo
         var alert = new Alert { AlertType = signal.Type, Severity = signal.Severity, SensorNodeId = signal.SensorNodeId,
             SensorChannelId = signal.SensorChannelId, GatewayId = signal.GatewayId, UavId = signal.UavId, MissionId = signal.MissionId,
             Message = signal.Message, TriggeredValue = signal.Value, OpenedAt = now,
+            HistoricalFarmId = signal.HistoricalFarmId, HistoricalZoneId = signal.HistoricalZoneId, HistoricalOwnerId = signal.HistoricalOwnerId,
             History = [new AlertHistory { Action = AlertAction.CREATED, Note = signal.Message, CreatedAt = now }] };
         repository.Add(alert);
         foreach (var userId in await repository.RecipientsAsync(signal, ct))
@@ -41,9 +43,9 @@ public sealed class AlertService(FarmAccessService access, IAlertRepository repo
     public async Task<PagedResult<AlertResponse>> ListAsync(AlertQuery query, CancellationToken ct)
     {
         await queries.ValidateAndThrowAsync(query, ct);
-        await access.CheckFilterAsync(FarmResource.Farm, query.FarmId, ct);
-        await access.CheckFilterAsync(FarmResource.Zone, query.ZoneId, ct);
-        await access.CheckFilterAsync(FarmResource.SensorNode, query.SensorNodeId, ct);
+        if (query.FarmId is int farmId) await access.EnsureHistoricalSensorReadAsync(FarmResource.Farm, farmId, ct);
+        if (query.ZoneId is int zoneId) await access.EnsureHistoricalSensorReadAsync(FarmResource.Zone, zoneId, ct);
+        if (query.SensorNodeId is int nodeId) await access.EnsureHistoricalSensorReadAsync(FarmResource.SensorNode, nodeId, ct);
         await access.CheckFilterAsync(FarmResource.Mission, query.MissionId, ct);
         return await repository.ListAsync(query, await access.GetScopeAsync(ct), ct);
     }

@@ -35,6 +35,7 @@ public class MissionTests(ApiFactory factory)
         await db.SaveChangesAsync();
         await factory.AssignFarmAsync(farm.Id, "owner@example.com");
         await factory.SeedRentalAsync(farm.Id, uav.Id, gateway.Id);
+        await factory.SeedSensorGatewayRegistrationAsync(farm.Id, node.Id, gateway.Id);
         return (farm.Id, node.Id, uav.Id, gateway.Id);
     }
 
@@ -274,6 +275,7 @@ public class MissionTests(ApiFactory factory)
                 db.SensorNodes.Add(node);
                 await db.SaveChangesAsync();
                 sensorIds.Add(node.Id);
+                await factory.SeedSensorGatewayRegistrationAsync(setup.farm, node.Id, setup.gateway);
             }
         }
         var created = await Data(await op.PostAsJsonAsync("/api/missions", new

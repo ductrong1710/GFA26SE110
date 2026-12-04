@@ -27,10 +27,15 @@ public sealed class CropSupportApiTests(ApiFactory factory)
         var created = await owner.PostAsJsonAsync("/api/crop-condition-reports", new { farmId = farm.Id, zoneId = zone.Id, crop = "Rice", description = "Spots", observedAt = now.ToString("O"), sensorChannelIds = new[] { channel.Id } }); created.EnsureSuccessStatusCode();
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt32(); var path = $"/api/crop-condition-reports/{id}";
         (await engineer.PostAsync($"{path}/claim", null)).EnsureSuccessStatusCode();
-        foreach (var days in new[] { -10, -2, -1, 2 }) db.SensorReadings.Add(new SensorReading { SensorChannelId = channel.Id, SourceRecordKey = Guid.NewGuid().ToString(),
-            Value = days == -1 ? 0 : 25, IsValid = days != -2, QualityStatus = days == -2 ? "ERROR" : null, MeasuredAt = now.AddDays(days), CollectedAt = now.AddDays(days).AddMinutes(1), ReceivedAt = now.AddDays(days).AddMinutes(2) });
-        db.Alerts.AddRange(new Alert { SensorChannelId = channel.Id, Message = "Within window", OpenedAt = now, AlertType = AlertType.SENSOR_THRESHOLD },
-            new Alert { SensorChannelId = channel.Id, Message = "Outside window", OpenedAt = now.AddDays(-10), AlertType = AlertType.SENSOR_THRESHOLD });
+        var ownerId = await db.Users.Where(x => x.Email == "owner@example.com").Select(x => x.Id).SingleAsync();
+        foreach (var days in new[] { -10, -2, -1, 2 }) db.SensorReadings.Add(new SensorReading { SensorChannelId = channel.Id, Purpose = SensorReadingPurpose.Operational, SourceRecordKey = Guid.NewGuid().ToString(),
+            Value = days == -1 ? 0 : 25, IsValid = days != -2, QualityStatus = days == -2 ? "ERROR" : null, MeasuredAt = now.AddDays(days), CollectedAt = now.AddDays(days).AddMinutes(1), ReceivedAt = now.AddDays(days).AddMinutes(2),
+            HistoricalFarmId = farm.Id, HistoricalZoneId = zone.Id, HistoricalOwnerId = ownerId, HistoricalSensorNodeId = channel.SensorNodeId,
+            HistoricalChannelCode = channel.ChannelCode, HistoricalEntitlementSource = "Mf02", HistoricalEntitlementStartsAt = now.AddDays(-30), HistoricalEntitlementEndsAt = now.AddDays(30) });
+        db.Alerts.AddRange(new Alert { SensorChannelId = channel.Id, Message = "Within window", OpenedAt = now, AlertType = AlertType.SENSOR_THRESHOLD,
+                HistoricalFarmId = farm.Id, HistoricalZoneId = zone.Id, HistoricalOwnerId = ownerId },
+            new Alert { SensorChannelId = channel.Id, Message = "Outside window", OpenedAt = now.AddDays(-10), AlertType = AlertType.SENSOR_THRESHOLD,
+                HistoricalFarmId = farm.Id, HistoricalZoneId = zone.Id, HistoricalOwnerId = ownerId });
         await db.SaveChangesAsync();
         var first = await engineer.GetFromJsonAsync<JsonElement>($"{path}/sensor-readings?pageSize=1");
         var reading = Assert.Single(first.GetProperty("data").EnumerateArray()); Assert.Equal(0, reading.GetProperty("value").GetDecimal()); Assert.True(reading.GetProperty("isValid").GetBoolean());
@@ -265,8 +270,12 @@ public sealed class CropSupportApiTests(ApiFactory factory)
         Assert.Equal("NEW", detail.GetProperty("status").GetString()); Assert.Single(detail.GetProperty("images").EnumerateArray());
         Assert.Equal(channel.Id, Assert.Single(detail.GetProperty("sensorChannelIds").EnumerateArray()).GetInt32());
         Assert.Equal("SUBMITTED", Assert.Single(detail.GetProperty("updates").EnumerateArray()).GetProperty("action").GetString());
-        db.SensorReadings.Add(new SensorReading { SensorChannelId = channel.Id, SourceRecordKey = $"crop-{Guid.NewGuid():N}", Value = 27,
-            MeasuredAt = DateTimeOffset.UtcNow, CollectedAt = DateTimeOffset.UtcNow, ReceivedAt = DateTimeOffset.UtcNow });
+        var ownerId = await db.Users.Where(x => x.Email == "owner@example.com").Select(x => x.Id).SingleAsync();
+        var collectedAt = DateTimeOffset.UtcNow;
+        db.SensorReadings.Add(new SensorReading { SensorChannelId = channel.Id, Purpose = SensorReadingPurpose.Operational, SourceRecordKey = $"crop-{Guid.NewGuid():N}", Value = 27,
+            MeasuredAt = collectedAt, CollectedAt = collectedAt, ReceivedAt = collectedAt,
+            HistoricalFarmId = farm.Id, HistoricalZoneId = zone.Id, HistoricalOwnerId = ownerId, HistoricalSensorNodeId = channel.SensorNodeId,
+            HistoricalChannelCode = channel.ChannelCode, HistoricalEntitlementSource = "Mf02", HistoricalEntitlementStartsAt = collectedAt.AddDays(-1), HistoricalEntitlementEndsAt = collectedAt.AddDays(30) });
         await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync($"{path}/{id}/sensor-readings")).StatusCode);
         (await engineer.PostAsync($"{path}/{id}/claim", null)).EnsureSuccessStatusCode();
@@ -275,7 +284,7 @@ public sealed class CropSupportApiTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, (await engineer.GetAsync($"{path}/{id}/sensor-readings?pageSize=0")).StatusCode);
         channel.SensorNode.ZoneId = otherZone.Id; await db.SaveChangesAsync();
         var moved = await engineer.GetFromJsonAsync<JsonElement>($"{path}/{id}/sensor-readings");
-        Assert.Empty(moved.GetProperty("data").EnumerateArray());
+        Assert.Equal(27, Assert.Single(moved!.GetProperty("data").EnumerateArray()).GetProperty("value").GetDecimal());
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsJsonAsync(path, Body(farm.Id, sensors: [channel.Id]))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await engineer.GetAsync($"{path}/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"{path}/{id}")).StatusCode);

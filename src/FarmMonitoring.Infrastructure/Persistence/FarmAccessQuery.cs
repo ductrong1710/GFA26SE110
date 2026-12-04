@@ -27,6 +27,59 @@ internal static class FarmAccessQuery
         x.UserId == userId && x.User.IsActive && x.User.UserRoles.Any(r =>
             r.Role.Name == RoleNames.FarmOwner)).Select(x => x.FarmId);
 
+    public static IQueryable<RentalInstalledSerial> ElectronicEquipment(AppDbContext db, FarmAccessScope scope, DateTimeOffset now)
+    {
+        var farms = AssignedFarmIds(db, scope.UserId);
+        return db.Set<ElectronicRentalZone>().Where(x => x.StartsAt <= now && x.EndsAt > now &&
+                x.Rental.RentalContract!.Status == RentalStatus.ACTIVE &&
+                (scope.IsAdministrator || x.Rental.RentalContract.OwnerId == scope.UserId &&
+                    farms.Contains(x.Rental.RentalContract.FarmId)))
+            .SelectMany(x => x.Serials).Where(x => x.Setup.ReleasedAt == null);
+    }
+
+    // UAVs and UAV gateways have a direct MF01 Farm association. Old MF01 rows are also read
+    // through their former Zone association for backward compatibility, but only the main
+    // contract controls their entitlement and listing.
+    public static IQueryable<ElectronicRentalFarmSerial> ElectronicFarmSerials(AppDbContext db, FarmAccessScope scope, DateTimeOffset now)
+    {
+        var farms = AssignedFarmIds(db, scope.UserId);
+        return db.Set<ElectronicRentalFarmSerial>().Where(x => x.Rental.ActivatedAt != null &&
+                x.Rental.RentalContract != null && x.Rental.RentalContract.Status == RentalStatus.ACTIVE &&
+                x.Rental.RentalContract.StartAt <= now && x.Rental.RentalContract.EndAt > now &&
+                x.Rental.Request!.Farm.IsActive &&
+                (scope.IsAdministrator || x.Rental.RentalContract.OwnerId == scope.UserId &&
+                    farms.Contains(x.Rental.RentalContract.FarmId)))
+            .Where(x => x.Setup.ReleasedAt == null && x.Setup.FunctionalCheck &&
+                x.Setup.StockSerial.ReleasedAt == null && x.Setup.StockSerial.Device.Status == InventoryDeviceStatus.Issued &&
+                (x.Setup.UavId != null || x.Setup.GatewayId != null && db.Gateways.Any(g =>
+                    g.Id == x.Setup.GatewayId && g.GatewayType == "UAV_GATEWAY")));
+    }
+
+    public static IQueryable<RentalInstalledSerial> ElectronicFarmLegacySerials(AppDbContext db, FarmAccessScope scope, DateTimeOffset now)
+    {
+        var farms = AssignedFarmIds(db, scope.UserId);
+        var activeTerms = db.Set<ElectronicRentalZone>().Where(x => x.Rental.ActivatedAt != null &&
+                x.Rental.RentalContract != null && x.Rental.RentalContract.Status == RentalStatus.ACTIVE &&
+                x.Rental.RentalContract.StartAt <= now && x.Rental.RentalContract.EndAt > now &&
+                x.Rental.Request!.Farm.IsActive &&
+                (scope.IsAdministrator || x.Rental.RentalContract.OwnerId == scope.UserId &&
+                    farms.Contains(x.Rental.RentalContract.FarmId)));
+        return from term in activeTerms
+               from serial in term.Serials
+               where serial.Setup.ReleasedAt == null && serial.Setup.FunctionalCheck &&
+                   serial.Setup.StockSerial.ReleasedAt == null && serial.Setup.StockSerial.Device.Status == InventoryDeviceStatus.Issued &&
+                   (serial.Setup.UavId != null || serial.Setup.GatewayId != null && db.Gateways.Any(g =>
+                       g.Id == serial.Setup.GatewayId && g.GatewayType == "UAV_GATEWAY"))
+               select serial;
+    }
+
+    public static IQueryable<int> PendingExpansionZoneIds(AppDbContext db) => db.Set<RentalZoneExpansion>()
+        .Where(x => x.ZoneId != null && x.ActivatedAt == null).Select(x => x.ZoneId!.Value);
+
+    public static IQueryable<int> ExpiredElectronicZoneIds(AppDbContext db, DateTimeOffset now) =>
+        db.Set<ElectronicRentalZone>().Where(x => x.EndsAt <= now
+            || x.Rental.RentalContract!.Status == RentalStatus.ENDED).Select(x => x.ZoneId);
+
     // Compose an expression tree so membership restriction is translated into SQL before pagination/aggregation.
     public static IQueryable<T> ForFarms<T>(this IQueryable<T> rows, AppDbContext db, FarmAccessScope scope, Expression<Func<T, int?>> farm)
     {
@@ -38,8 +91,29 @@ internal static class FarmAccessQuery
         return rows.Where(Expression.Lambda<Func<T, bool>>(Expression.AndAlso(present, contains), farm.Parameters));
     }
 
+    public static IQueryable<Alert> OperationalAlerts(AppDbContext db)
+    {
+        var pending = PendingExpansionZoneIds(db);
+        return db.Alerts.Where(x => x.HistoricalZoneId != null
+            ? !pending.Contains(x.HistoricalZoneId.Value)
+            : (x.SensorNode == null || !pending.Contains(x.SensorNode.ZoneId)) &&
+              (x.SensorChannel == null || !pending.Contains(x.SensorChannel.SensorNode.ZoneId)));
+    }
+
+    public static IQueryable<Alert> VisibleAlerts(AppDbContext db, FarmAccessScope scope)
+    {
+        var rows = OperationalAlerts(db);
+        if (scope.IsAdministrator) return rows;
+        var farms = AssignedFarmIds(db, scope.UserId);
+        return rows.Where(x => x.SensorChannel != null || x.SensorNode != null
+            ? x.HistoricalOwnerId == scope.UserId && x.HistoricalFarmId != null && farms.Contains(x.HistoricalFarmId.Value) ||
+                x.HistoricalOwnerId == null &&
+                farms.Contains(x.SensorChannel != null ? x.SensorChannel.SensorNode.Zone.FarmId : x.SensorNode!.Zone.FarmId)
+            : x.Mission != null && farms.Contains(x.Mission.FarmId));
+    }
+
     // All alert queries and resource checks use the same deterministic association.
-    public static readonly Expression<Func<Alert, int?>> AlertFarm = x => x.SensorChannel != null
-        ? x.SensorChannel.SensorNode.Zone.FarmId : x.SensorNode != null ? x.SensorNode.Zone.FarmId
+    public static readonly Expression<Func<Alert, int?>> AlertFarm = x => x.SensorChannel != null || x.SensorNode != null
+        ? x.HistoricalFarmId ?? (x.SensorChannel != null ? x.SensorChannel.SensorNode.Zone.FarmId : x.SensorNode!.Zone.FarmId)
         : x.Mission != null ? x.Mission.FarmId : null;
 }

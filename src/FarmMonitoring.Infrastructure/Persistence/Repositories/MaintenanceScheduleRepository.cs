@@ -32,7 +32,7 @@ public sealed partial class MaintenanceScheduleRepository(AppDbContext db) : IMa
     public async Task<PagedResult<MaintenanceScheduleResponse>> ListAsync(int actorId, PageQuery query, CancellationToken ct)
     {
         await RequireAdmin(actorId, ct);
-        var rows = db.MaintenanceSchedules.AsNoTracking();
+        var rows = db.MaintenanceSchedules.AsNoTracking().Where(x => x.ElectronicRentalZoneId == null);
         if (!string.IsNullOrWhiteSpace(query.Search)) rows = rows.Where(x => x.Policy.Contains(query.Search));
         var count = await rows.CountAsync(ct);
         var items = await rows.OrderBy(x => x.NextDueAt).ThenBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(ct);
@@ -79,6 +79,7 @@ public sealed partial class MaintenanceScheduleRepository(AppDbContext db) : IMa
             row = new() { CreatedById = actorId, CreatedAt = now };
             db.MaintenanceSchedules.Add(row);
         }
+        if (row.ElectronicRentalZoneId.HasValue) throw new ConflictException("Lịch bảo dưỡng theo hợp đồng không chỉnh sửa tại đây.");
         if (request.RentalDeviceAssignmentId is int assignmentId)
         {
             assignmentId = await CurrentAssignmentIdAsync(assignmentId, ct);

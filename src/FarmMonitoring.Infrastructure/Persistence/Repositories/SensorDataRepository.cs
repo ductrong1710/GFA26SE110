@@ -10,8 +10,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed class SensorDataRepository(AppDbContext db) : ISensorDataRepository
 {
-    public async Task<PagedResult<ArchivedRecordResponse>> UnresolvedAsync(int nodeId, PageQuery query, CancellationToken ct)
+    public async Task<PagedResult<ArchivedRecordResponse>> UnresolvedAsync(int nodeId, PageQuery query, FarmAccessScope scope, CancellationToken ct)
     {
+        if (!scope.IsAdministrator) return new([], 0, query.Page, query.PageSize);
         var rows = db.ArchivedSensorRecords.AsNoTracking().Where(x => x.SensorNodeId == nodeId);
         var count = await rows.CountAsync(ct);
         var items = await rows.OrderByDescending(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(ct);
@@ -19,16 +20,30 @@ public sealed class SensorDataRepository(AppDbContext db) : ISensorDataRepositor
             System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(x.PayloadJson), x.ReceivedAt)).ToArray(), count, query.Page, query.PageSize);
     }
     private static readonly Expression<Func<SensorReading, ReadingResponse>> Projection = x => new(x.Id, x.SensorChannelId,
-        x.SensorChannel.SensorNodeId, x.SensorChannel.ChannelCode, x.SensorChannel.SensorType.Unit, x.GatewayId, x.MissionId,
-        x.SourceRecordKey, x.Value, x.MeasuredAt, x.CollectedAt, x.ReceivedAt, x.QualityStatus, x.IsValid, x.ValidationError);
+        x.HistoricalSensorNodeId ?? x.SensorChannel.SensorNodeId, x.HistoricalChannelCode ?? x.SensorChannel.ChannelCode, x.SensorChannel.SensorType.Unit, x.GatewayId, x.MissionId,
+        x.SourceRecordKey, x.Value, x.MeasuredAt, x.CollectedAt, x.ReceivedAt, x.QualityStatus, x.IsValid, x.ValidationError,
+        x.TimeVerificationStatus, x.TimeUncertaintyMilliseconds);
     public async Task<PagedResult<ReadingResponse>> ListAsync(ReadingQuery query, int? channelId, FarmAccessScope scope, CancellationToken ct)
     {
-        var rows = db.SensorReadings.AsNoTracking().ForFarms(db, scope, x => x.SensorChannel.SensorNode.Zone.FarmId);
+        var pending = FarmAccessQuery.PendingExpansionZoneIds(db);
+        var rows = db.SensorReadings.AsNoTracking().Where(x => x.Purpose == SensorReadingPurpose.Operational);
+        if (scope.IsAdministrator)
+            rows = rows.Where(x => x.HistoricalFarmId == null ? !pending.Contains(x.SensorChannel.SensorNode.ZoneId) :
+                x.HistoricalZoneId == null || !pending.Contains(x.HistoricalZoneId.Value));
+        else
+            rows = rows.Where(x => x.HistoricalOwnerId == scope.UserId && x.HistoricalFarmId != null && x.HistoricalZoneId != null &&
+                FarmAccessQuery.AssignedFarmIds(db, scope.UserId).Contains(x.HistoricalFarmId.Value));
         var channel = channelId ?? query.SensorChannelId;
         if (channel.HasValue) rows = rows.Where(x => x.SensorChannelId == channel);
-        if (query.SensorNodeId.HasValue) rows = rows.Where(x => x.SensorChannel.SensorNodeId == query.SensorNodeId);
-        if (query.FarmId.HasValue) rows = rows.Where(x => x.SensorChannel.SensorNode.Zone.FarmId == query.FarmId);
-        if (query.ZoneId.HasValue) rows = rows.Where(x => x.SensorChannel.SensorNode.ZoneId == query.ZoneId);
+        if (query.SensorNodeId.HasValue) rows = scope.IsAdministrator
+            ? rows.Where(x => (x.HistoricalSensorNodeId ?? x.SensorChannel.SensorNodeId) == query.SensorNodeId)
+            : rows.Where(x => x.HistoricalSensorNodeId == query.SensorNodeId);
+        if (query.FarmId.HasValue) rows = scope.IsAdministrator
+            ? rows.Where(x => (x.HistoricalFarmId ?? x.SensorChannel.SensorNode.Zone.FarmId) == query.FarmId)
+            : rows.Where(x => x.HistoricalFarmId == query.FarmId);
+        if (query.ZoneId.HasValue) rows = scope.IsAdministrator
+            ? rows.Where(x => (x.HistoricalZoneId ?? x.SensorChannel.SensorNode.ZoneId) == query.ZoneId)
+            : rows.Where(x => x.HistoricalZoneId == query.ZoneId);
         if (query.MissionId.HasValue) rows = rows.Where(x => x.MissionId == query.MissionId);
         if (query.From.HasValue) { var from = query.From.Value.ToUniversalTime(); rows = rows.Where(x => x.MeasuredAt >= from); }
         if (query.To.HasValue) { var to = query.To.Value.ToUniversalTime(); rows = rows.Where(x => x.MeasuredAt <= to); }
@@ -36,12 +51,26 @@ public sealed class SensorDataRepository(AppDbContext db) : ISensorDataRepositor
         var items = await rows.OrderByDescending(x => x.MeasuredAt).ThenByDescending(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).Select(Projection).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
-    public async Task<IReadOnlyList<LatestChannelResponse>> LatestAsync(int nodeId, CancellationToken ct)
+    public async Task<IReadOnlyList<LatestChannelResponse>> LatestAsync(int nodeId, FarmAccessScope scope, CancellationToken ct)
     {
-        var channels = await db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId).OrderBy(x => x.Id)
+        if (!scope.IsAdministrator)
+        {
+            var owned = await db.SensorReadings.AsNoTracking().Where(x => x.HistoricalOwnerId == scope.UserId &&
+                    x.HistoricalFarmId != null && FarmAccessQuery.AssignedFarmIds(db, scope.UserId).Contains(x.HistoricalFarmId.Value) &&
+                    x.HistoricalSensorNodeId == nodeId && x.Purpose == SensorReadingPurpose.Operational && x.IsValid &&
+                    !db.SensorReadings.Any(other => other.HistoricalOwnerId == scope.UserId && other.HistoricalSensorNodeId == nodeId &&
+                        other.HistoricalFarmId != null && FarmAccessQuery.AssignedFarmIds(db, scope.UserId).Contains(other.HistoricalFarmId.Value) &&
+                        other.HistoricalChannelCode == x.HistoricalChannelCode && other.Purpose == SensorReadingPurpose.Operational && other.IsValid &&
+                        (other.MeasuredAt > x.MeasuredAt || other.MeasuredAt == x.MeasuredAt && other.Id > x.Id)))
+                .OrderBy(x => x.SensorChannelId).Select(Projection).ToArrayAsync(ct);
+            return owned.Select(x => new LatestChannelResponse(x.SensorChannelId, x.ChannelCode, x.Unit, x)).ToArray();
+        }
+        var channels = await db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId && x.PendingRentalSupplementId == null).OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.ChannelCode, x.SensorType.Unit }).ToArrayAsync(ct);
         var readings = await db.SensorReadings.AsNoTracking().Where(x => x.SensorChannel.SensorNodeId == nodeId && x.IsValid &&
+            x.Purpose == SensorReadingPurpose.Operational &&
             !db.SensorReadings.Any(other => other.SensorChannelId == x.SensorChannelId && other.IsValid &&
+                other.Purpose == SensorReadingPurpose.Operational &&
                 (other.MeasuredAt > x.MeasuredAt || (other.MeasuredAt == x.MeasuredAt && other.Id > x.Id)))).Select(Projection).ToArrayAsync(ct);
         return channels.Select(x => new LatestChannelResponse(x.Id, x.ChannelCode, x.Unit, readings.SingleOrDefault(r => r.SensorChannelId == x.Id))).ToArray();
     }
@@ -53,14 +82,20 @@ public sealed class SensorDataRepository(AppDbContext db) : ISensorDataRepositor
             .Select(x => new CollectionAttemptResponse(x.Id, x.MissionId, x.MissionTargetId, x.GatewayId, x.AttemptNo, x.StartedAt, x.FinishedAt, x.Status, x.RecordsReceived, x.ErrorCode, x.ErrorMessage)).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
-    public async Task<IReadOnlyList<ZoneComparisonResponse>> CompareAsync(int[] zoneIds, int typeId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    public async Task<IReadOnlyList<ZoneComparisonResponse>> CompareAsync(int[] zoneIds, int typeId, DateTimeOffset from, DateTimeOffset to, FarmAccessScope scope, CancellationToken ct)
     {
         var type = await db.SensorTypes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == typeId, ct) ?? throw new NotFoundException("Sensor type not found.");
         var zones = await db.Zones.AsNoTracking().Where(x => zoneIds.Contains(x.Id)).OrderBy(x => x.Id).Select(x => new { x.Id, x.Name }).ToArrayAsync(ct);
         if (zones.Length != zoneIds.Length) throw new NotFoundException("A selected zone was not found.");
-        var summaries = await db.SensorReadings.AsNoTracking().Where(x => x.IsValid && x.SensorChannel.SensorTypeId == typeId
-            && zoneIds.Contains(x.SensorChannel.SensorNode.ZoneId) && x.MeasuredAt >= from && x.MeasuredAt <= to)
-            .GroupBy(x => x.SensorChannel.SensorNode.ZoneId).Select(g => new { ZoneId = g.Key, Count = g.LongCount(), Min = g.Min(x => x.Value), Max = g.Max(x => x.Value), Average = g.Average(x => x.Value) }).ToArrayAsync(ct);
+        var readings = db.SensorReadings.AsNoTracking().Where(x => x.IsValid && x.Purpose == SensorReadingPurpose.Operational &&
+            x.SensorChannel.SensorTypeId == typeId && x.MeasuredAt >= from && x.MeasuredAt <= to);
+        if (scope.IsAdministrator)
+            readings = readings.Where(x => zoneIds.Contains(x.HistoricalZoneId ?? x.SensorChannel.SensorNode.ZoneId));
+        else
+            readings = readings.Where(x => x.HistoricalOwnerId == scope.UserId && x.HistoricalZoneId != null && zoneIds.Contains(x.HistoricalZoneId.Value) &&
+                x.HistoricalFarmId != null && FarmAccessQuery.AssignedFarmIds(db, scope.UserId).Contains(x.HistoricalFarmId.Value));
+        var summaries = await readings.GroupBy(x => scope.IsAdministrator ? x.HistoricalZoneId ?? x.SensorChannel.SensorNode.ZoneId : x.HistoricalZoneId!.Value)
+            .Select(g => new { ZoneId = g.Key, Count = g.LongCount(), Min = g.Min(x => x.Value), Max = g.Max(x => x.Value), Average = g.Average(x => x.Value) }).ToArrayAsync(ct);
         return zones.Select(z => { var s = summaries.SingleOrDefault(x => x.ZoneId == z.Id); return new ZoneComparisonResponse(z.Id, z.Name, typeId, type.Unit, from, to, s?.Count ?? 0, s?.Min, s?.Max, s?.Average); }).ToArray();
     }
 }

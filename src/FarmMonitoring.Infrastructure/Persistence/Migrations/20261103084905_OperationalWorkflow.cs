@@ -256,11 +256,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                 principalTable: "public_content",
                 principalColumn: "id",
                 onDelete: ReferentialAction.Restrict);
-            migrationBuilder.Sql("UPDATE installation_jobs SET scheduled_end_at = scheduled_at + interval '2 hours'");
-            migrationBuilder.Sql("UPDATE service_jobs SET scheduled_end_at = scheduled_at + interval '2 hours'");
-            migrationBuilder.Sql("UPDATE installation_job_history SET scheduled_end_at = scheduled_at + interval '2 hours'");
-            migrationBuilder.Sql("UPDATE service_job_history SET scheduled_end_at = scheduled_at + interval '2 hours'");
-            migrationBuilder.Sql("INSERT INTO public_price_versions (public_content_id,revision,title,monthly_rent_vnd,replacement_price_vnd,recorded_at,published) SELECT id,revision,title,estimated_monthly_rent_vnd,replacement_price_vnd,CURRENT_TIMESTAMP,published FROM public_content");
+            migrationBuilder.Sql("UPDATE installation_jobs SET scheduled_end_at = scheduled_at + interval '2 hours';");
+            migrationBuilder.Sql("UPDATE service_jobs SET scheduled_end_at = scheduled_at + interval '2 hours';");
+            migrationBuilder.Sql("UPDATE installation_job_history SET scheduled_end_at = scheduled_at + interval '2 hours';");
+            migrationBuilder.Sql("UPDATE service_job_history SET scheduled_end_at = scheduled_at + interval '2 hours';");
+            migrationBuilder.Sql("INSERT INTO public_price_versions (public_content_id,revision,title,monthly_rent_vnd,replacement_price_vnd,recorded_at,published) SELECT id,revision,title,estimated_monthly_rent_vnd,replacement_price_vnd,CURRENT_TIMESTAMP,published FROM public_content;");
         }
 
         /// <inheritdoc />

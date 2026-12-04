@@ -48,8 +48,29 @@ public static class BoundaryGeometry
             throw Invalid("Zone boundary must be completely inside the farm boundary.");
     }
 
+    public static bool InteriorsOverlap(BoundaryPolygon? first, BoundaryPolygon? second) =>
+        first is not null && second is not null && Shape(first).Relate(Shape(second), "T********");
+
+    public static bool SameArea(BoundaryPolygon first, BoundaryPolygon second) => Shape(first).EqualsTopologically(Shape(second));
+
     private static Polygon Shape(BoundaryPolygon value) =>
         new(new LinearRing(Normalize(value)!.Coordinates[0].Select(p => new Coordinate(p[0], p[1])).ToArray()));
+
+    public static bool Covers(BoundaryPolygon boundary, decimal latitude, decimal longitude) =>
+        Shape(boundary).Covers(new Point((double)longitude, (double)latitude));
+
+    public static double? AreaSquareMeters(BoundaryPolygon? boundary)
+    {
+        if (boundary is null) return null;
+        const double radians = Math.PI / 180;
+        const double radius = 6371008.8;
+        var ring = boundary.Coordinates[0];
+        double sum = 0;
+        for (var i = 0; i < ring.Length - 1; i++)
+            sum += (ring[i + 1][0] - ring[i][0]) * radians *
+                (Math.Sin(ring[i][1] * radians) + Math.Sin(ring[i + 1][1] * radians));
+        return Math.Abs(sum) * radius * radius / 2;
+    }
 
     public static string? Serialize(BoundaryPolygon? value) =>
         value is null ? null : JsonSerializer.Serialize(Normalize(value), JsonOptions);

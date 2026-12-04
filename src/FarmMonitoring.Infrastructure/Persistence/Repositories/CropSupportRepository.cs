@@ -37,8 +37,9 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
         }
         var rows = db.SensorReadings.AsNoTracking().Where(reading => reports.Any(report =>
             report.Sensors.Any(sensor => sensor.SensorChannelId == reading.SensorChannelId) &&
-            reading.SensorChannel.SensorNode.Zone.FarmId == report.FarmId &&
-            (report.ZoneId == null || reading.SensorChannel.SensorNode.ZoneId == report.ZoneId)));
+            reading.HistoricalFarmId == report.FarmId && reading.HistoricalOwnerId == report.ReporterId &&
+            (report.ZoneId == null || reading.HistoricalZoneId == report.ZoneId)) &&
+            reading.Purpose == SensorReadingPurpose.Operational && reading.HistoricalFarmId != null && reading.HistoricalZoneId != null);
         if (query.SensorChannelId is int channel) rows = rows.Where(x => x.SensorChannelId == channel);
         if (from.HasValue) rows = rows.Where(x => x.MeasuredAt >= from && x.MeasuredAt <= to);
         var count = await rows.CountAsync(ct);
