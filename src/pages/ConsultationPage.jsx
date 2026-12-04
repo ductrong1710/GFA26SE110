@@ -1,12 +1,17 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { api } from '../services/api'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
+import Breadcrumb from '../components/Breadcrumb'
 import '../styles/app-ui.css'
 import '../styles/management.css'
 
 export default function ConsultationPage() {
-  const [values, setValues] = useState({ customerName: '', phone: '', email: '', farmLocation: '', farmArea: '', serviceNeed: '', content: '', cropType: '', preferredChannel: '' })
+  const { state } = useLocation()
+  const title = typeof state?.deviceTitle === 'string' ? state.deviceTitle.trim().slice(0, 200) : ''
+  const [values, setValues] = useState(() => ({ customerName: '', phone: '', email: '', farmLocation: '', farmArea: '',
+    serviceNeed: '', content: title ? `Thiết bị quan tâm: ${title}` : '', cropType: '', preferredChannel: '' }))
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [receipt, setReceipt] = useState(null)
@@ -36,7 +41,8 @@ export default function ConsultationPage() {
     <SiteHeader innerPage />
     <main className="app-ui consultation-page">
       <div className="consultation-page-inner">
-        <h1>Yêu cầu tư vấn</h1>
+        <Breadcrumb parents={[{ to: '/', label: 'Trang chủ' }]} current="Yêu cầu tư vấn" />
+        <h1 className="app-ui-sr-only">Yêu cầu tư vấn</h1>
         {receipt ? <p className="management-success consultation-success" role="status">Đã nhận yêu cầu #{receipt.id}. Nhân viên tư vấn sẽ liên hệ qua số điện thoại hoặc email bạn đã cung cấp.</p> :
           <form aria-label="Yêu cầu tư vấn" className="management-form consultation-form" onSubmit={submit}>
             <fieldset disabled={pending} className="consultation-fields">
