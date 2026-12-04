@@ -91,7 +91,7 @@ Modify MissionLifecycle/MissionService/DeviceMissionService/launch validation, E
 
 ## Phase 6 — incidents, repair, replacement and scheduled maintenance
 
-New `Features/TechnicalSupport`, DeviceIncident/TechnicalSupportRequest/ServiceJob/ServiceReport/ServiceComponent/MaintenanceSchedule/history, scheduler and contextual queries; frontend incidents, jobs, reports and schedules.
+New `Features/Maintenance` (originally `Features/TechnicalSupport`), DeviceIncident/TechnicalSupportRequest/ServiceJob/ServiceReport/ServiceComponent/MaintenanceSchedule/history, scheduler and contextual queries; frontend incidents, jobs, reports and schedules.
 
 - [ ] Flow 4 tests first: authorized assigned device -> incident -> admin assignment -> technician work -> owner confirmation -> admin close.
 - [ ] Diagnose/work/components/tests/images, rework/report versions and replacement links preserving old device/assignment history.
