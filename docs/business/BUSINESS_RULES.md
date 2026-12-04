@@ -1237,3 +1237,13 @@ Worker nhắc Admin tạo link khi đã giữ kho 12 giờ mà chưa có link v�
 ## B9.3.1 — Xử lý kết quả kiểm thử lắp đặt
 
 KTV được phân công ghi nhận sửa chữa, thay spare đúng SKU đã xuất hoặc chưa khắc phục từ kết quả đã đồng bộ mới nhất. Thiếu dữ liệu chưa xác định hư hỏng vật lý. Sửa chữa và ghi nhận chưa khắc phục giữ nguyên serial và trạng thái kho. Nếu trực tiếp xác nhận hư hỏng, KTV có thể đưa thiết bị vào quy trình bàn giao và cấp bổ sung hiện có. Thay spare dùng luồng quản lý thiết bị lỗi, giữ vị trí dự kiến và yêu cầu xác nhận lại vị trí, đấu nối. Lần kiểm thử tiếp theo đánh giá toàn Farm theo snapshot riêng. KTV có thể dùng báo cáo chưa hoàn thành hiện có khi chưa khắc phục được.
+
+## B9.3.1 Slice 4 — Installation report and acceptance
+
+Tested installations can be reported as complete only after confirming the actual equipment, required site checks and boundary, and passing the latest full-Farm test on the current acknowledged configuration. Report submissions preserve a versioned copy of the evidence. Admin may review the submitted report while the technician returns from site. Returning a report for corrections keeps the previous version.
+
+The customer sees the approved test evidence for actual devices assigned to the Farm and Zones. Customer rejection continues through the existing resolution flow. Acceptance of a tested installation does not activate the rental automatically. Legacy acceptance rules remain applicable to legacy installations.
+
+KTV xác nhận từng serial khi về trụ sở. Spare chưa dùng và còn tốt được trả kho. Thiết bị hỏng mang về chờ kiểm tra. Thiết bị chưa thu hồi tiếp tục giữ ngoài tồn khả dụng. Thiết bị đang lắp tại Farm không xuất hiện trong danh sách hoàn trả. Admin chỉ đưa thiết bị đã hoàn trả do hỏng vào kho khả dụng sau khi ghi kết quả kiểm tra đạt.
+
+Với nhiệm vụ đã kiểm thử bằng InstallationTest, chuyến bổ sung phải được xếp sau khi chuyến trước đã về. KTV không nhận serial bổ sung trước mốc bắt đầu chuẩn bị và không được xếp thêm chuyến onsite trong cùng ngày theo giờ Việt Nam. Nhu cầu số lượng bổ sung vẫn lấy từ sự cố đã được giữ kho qua luồng báo cáo chưa hoàn thành. Admin tiếp tục duyệt xuất serial theo quy trình hiện có.
