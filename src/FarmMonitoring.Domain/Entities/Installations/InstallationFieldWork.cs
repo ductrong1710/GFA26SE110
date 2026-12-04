@@ -34,14 +34,15 @@ public sealed class InstallationDeviceSetup
     public int? SensorNodeId { get; set; }
     public int? GatewayId { get; set; }
     public int? UavId { get; set; }
-    public decimal Latitude { get; set; }
-    public decimal Longitude { get; set; }
+    public decimal? Latitude { get; set; }
+    public decimal? Longitude { get; set; }
     public decimal? RawGpsLatitude { get; set; }
     public decimal? RawGpsLongitude { get; set; }
     public string? PositionAdjustmentReason { get; set; }
     public Guid? ProposedPointKey { get; set; }
     public string Notes { get; set; } = "";
     public bool FunctionalCheck { get; set; }
+    public int? ConfirmedByUserId { get; set; }
     public DateTimeOffset ConfiguredAt { get; set; }
     public DateTimeOffset? ReleasedAt { get; set; }
     public List<InstallationChannelBinding> Channels { get; set; } = [];
@@ -61,6 +62,7 @@ public sealed class InstallationDeviceFault
     public int TripId { get; set; }
     public int StockSerialId { get; set; }
     public int? ReplacementStockSerialId { get; set; }
+    public Guid? ProposedPointKey { get; set; }
     public int? ProposalLineId { get; set; }
     public int? RentalSupplementLineId { get; set; }
     public int LineKey => ProposalLineId ?? -RentalSupplementLineId!.Value;

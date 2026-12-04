@@ -103,9 +103,10 @@ public sealed partial class ElectronicRentalRepository
                 if (actual is not null)
                 {
                     var boundary = actual.Zones.Single(x => x.ZoneId == zoneId).Shape.Boundary!;
-                    if (installed.Any(setup => !equipment.Any(device => device.SerialId == setup.StockSerialId &&
+                    if (installed.Any(setup => setup.Latitude is not decimal lat || setup.Longitude is not decimal lng ||
+                        !equipment.Any(device => device.SerialId == setup.StockSerialId &&
                         device.Latitude == setup.Latitude && device.Longitude == setup.Longitude) ||
-                        !BoundaryGeometry.Covers(boundary, setup.Latitude, setup.Longitude))) return false;
+                        !BoundaryGeometry.Covers(boundary, lat, lng))) return false;
                     boundariesToPublish.Add((operationalZone, boundary));
                 }
                 terms.Add(new ElectronicRentalZone

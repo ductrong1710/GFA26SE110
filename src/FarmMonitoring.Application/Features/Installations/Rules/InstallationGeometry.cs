@@ -24,8 +24,9 @@ public sealed record InstallationGeometry(int FarmId, InstallationBoundary? Farm
 }
 public sealed record InstallationSurveyGeometry(int FarmId, string FarmName, string? Address, BoundaryPolygon? Boundary,
     double? AreaM2, decimal? Latitude, decimal? Longitude, FieldZone[] Zones, bool FarmReadOnly = false, SurveyDevicePointReference[]? ProposedDevicePoints = null);
-public sealed record SurveyDevicePointReference(Guid Key, int ZoneId, int ProposalLineId, string? Sku,
-    decimal Latitude, decimal Longitude, Guid? SensorGatewayKey);
+public sealed record SurveyDevicePointReference(Guid Key, int? ZoneId, int ProposalLineId, string? Sku,
+    decimal? Latitude, decimal? Longitude, Guid? SensorGatewayKey, string EquipmentScope = "ZONE", string? Name = null,
+    Guid? UavLandingPointKey = null);
 
 public static class InstallationGeometryValidation
 {

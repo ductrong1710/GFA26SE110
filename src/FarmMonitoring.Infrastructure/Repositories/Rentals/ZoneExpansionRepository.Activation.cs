@@ -66,7 +66,8 @@ public sealed partial class ZoneExpansionRepository
             if (serialIds.Length != expected.Values.Sum() || serialIds.Distinct().Count() != setups.Length ||
                 !setups.GroupBy(x => x.StockSerial.Device.ProductId).ToDictionary(g => g.Key, g => g.Count())
                     .OrderBy(x => x.Key).SequenceEqual(expected.OrderBy(x => x.Key)) ||
-                setups.Any(x => !BoundaryGeometry.Covers(shape.Boundary!, x.Latitude, x.Longitude) ||
+                setups.Any(x => x.Latitude is not decimal lat || x.Longitude is not decimal lng ||
+                    !BoundaryGeometry.Covers(shape.Boundary!, lat, lng) ||
                     !selected.Any(d => d.SerialId == x.StockSerialId && d.Latitude == x.Latitude && d.Longitude == x.Longitude)))
                 throw new ConflictException("Thiết bị lắp đặt không khớp phiên bản đã nghiệm thu.");
             var end = snapshot.Term.End == SupplementRent.VietnamDate(contract.EndAt) ? contract.EndAt :
