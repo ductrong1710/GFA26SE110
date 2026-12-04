@@ -28,7 +28,8 @@ function createFetchAdapter(fetcher) {
         body: config.data,
         signal: controller.signal,
       })
-      const data = response.status === 204 ? null : await response.json()
+      const data = response.status === 204 ? null : config.responseType === 'blob' && response.ok
+        ? await response.blob() : await response.json()
       const result = { data, status: response.status, statusText: response.statusText, headers: {}, config, request: null }
       if (!config.validateStatus || config.validateStatus(response.status)) return result
       throw new AxiosError(`Request failed with status code ${response.status}`, undefined, config, null, result)
@@ -80,6 +81,7 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
       throw error
     }
     if (config._toastEnabled) showToast('success', config._toastMessage)
+    if (config.responseType === 'blob' && data instanceof Blob) return data
     return data?.pagination ? { items: data.data ?? [], pagination: data.pagination } : data?.data
   }, async error => {
     const config = error.config
@@ -117,7 +119,7 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
     throw new ApiError(message, status, payload?.errors ?? [])
   })
 
-  async function send(path, { method = 'GET', body, query, signal, auth = true, retry = true, bearer, toast = !['GET', 'HEAD'].includes(method.toUpperCase()) && auth, toastMessage = 'Thao tác đã hoàn tất.' } = {}) {
+  async function send(path, { method = 'GET', body, query, signal, auth = true, retry = true, bearer, responseType, toast = !['GET', 'HEAD'].includes(method.toUpperCase()) && auth, toastMessage = 'Thao tác đã hoàn tất.' } = {}) {
     const params = Object.fromEntries(Object.entries(query ?? {}).filter(([, value]) => value !== undefined && value !== null && value !== ''))
     return client.request({
       url: path,
@@ -125,6 +127,7 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
       data: body,
       params,
       signal,
+      responseType,
       _auth: auth,
       _retryCount: retry ? 0 : 1,
       _bearer: bearer,

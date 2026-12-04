@@ -1,6 +1,7 @@
 import { toast } from 'react-toastify'
 
-export function showToast(type, message) {
+export function showToast(type, message, options) {
   if (!message) return
-  toast[type](message)
+  if (options === undefined) toast[type](message)
+  else toast[type](message, options)
 }
