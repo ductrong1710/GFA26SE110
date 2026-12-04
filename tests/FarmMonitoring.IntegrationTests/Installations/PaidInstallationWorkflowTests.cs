@@ -1076,6 +1076,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             new FieldSetup(await Revision(), "sensor", "b13-" + code, 9.83m, 105.83m, [new("soil_moisture", "b13-channel")], true, null));
         Assert.True(configured.StatusCode == HttpStatusCode.NoContent, await configured.Content.ReadAsStringAsync());
         var channel = await db.SensorChannels.AsNoTracking().SingleAsync(x => x.ChannelCode == "b13-channel" && x.SensorNode.ZoneId == newZoneId);
+        await db.SensorNodes.Where(x => x.Id == channel.SensorNodeId).ExecuteUpdateAsync(update => update.SetProperty(x => x.Longitude, 105.85m));
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"/api/sensor-channels/{channel.Id}/history")).StatusCode);
         var gateway = await db.Gateways.Where(x => x.Code == code + "-fresh").Select(x => x.Id).SingleAsync();
         var now = DateTimeOffset.UtcNow;
@@ -1230,6 +1231,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             Assert.Equal("Activated", updated.GetProperty("status").GetString());
             Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/api/zones/" + newZoneId)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/sensor-channels/{channel.Id}/history")).StatusCode);
+            Assert.Equal(105.83m, await db.SensorNodes.Where(x => x.Id == channel.SensorNodeId).Select(x => x.Longitude).SingleAsync());
             var pdf = await owner.GetByteArrayAsync(pdfPath);
             Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(pdf, 0, 5));
             Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pdf)),

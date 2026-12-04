@@ -1,4 +1,5 @@
 using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.PublicInformation;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
@@ -26,7 +27,8 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
                 select new StockProduct(product.Id, type.Sku, type.Title, product.Model, product.EstimatedMonthlyRentVnd,
                     type.MeasurementsJson, product.Revision, 0,
                     balance.Available,
-                    0, 0, type.ImageType != null, null, product.Id, null, type.TechnicalSpecifications, type.Id, 0, type.DeploymentRole)).ToArrayAsync(ct);
+                    0, 0, type.ImageType != null, null, product.Id, null, type.TechnicalSpecifications, type.Id, 0, type.DeploymentRole,
+                    type.DriverCode, type.SensorBoardCode)).ToArrayAsync(ct);
         return StockProducts(types).ToArrayAsync(ct);
     }
 
@@ -52,7 +54,8 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
             devices.Count(d => d.ProductId == x.Id && d.Status == InventoryDeviceStatus.Retired), x.ImageType != null,
             devices.Where(d => d.ProductId == x.Id).Sum(d => d.PurchasePrice),
             products.Where(p => p.InventoryDeviceTypeId == x.Id).Select(p => (int?)p.Id).FirstOrDefault(),
-            products.Where(p => p.InventoryDeviceTypeId == x.Id).Select(p => (bool?)p.Published).FirstOrDefault(), x.TechnicalSpecifications, null, balance.Held, x.DeploymentRole);
+            products.Where(p => p.InventoryDeviceTypeId == x.Id).Select(p => (bool?)p.Published).FirstOrDefault(), x.TechnicalSpecifications,
+            null, balance.Held, x.DeploymentRole, x.DriverCode, x.SensorBoardCode);
     }
 
     public async Task<PagedResult<InventoryDevice>> DevicesAsync(int productId, string? search, InventoryDeviceStatus? status,
@@ -87,9 +90,10 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
         if (string.IsNullOrEmpty(title) || title.Length > 200 || request.Measurements is not { Length: <= 30 } ||
             request.Measurements.Any(value => string.IsNullOrWhiteSpace(value) || value.Length > 150))
             throw new ValidationException("Nhập tên thiết bị và tối đa 30 chức năng đo hợp lệ.");
-        var measurements = JsonSerializer.Serialize(NormalizeMeasurements(request.Measurements));
         var image = request.Image is null ? null : EvidenceImages.Decode([request.Image]).Single();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (request.DriverCode is not null || request.SensorBoardCode is not null) await FlightReservation.LockAsync(db, ct);
+        await RentalStock.LockTypesAsync(db, [id], ct);
         var type = await db.Set<InventoryDeviceType>().FindAsync([id], ct)
             ?? throw new NotFoundException("Không tìm thấy loại thiết bị trong kho.");
         if (request.DeploymentRole is { } role)
@@ -98,6 +102,12 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
                 throw new ValidationException("Chọn loại nghiệp vụ hợp lệ cho SKU.");
             type.DeploymentRole = role.Length == 0 ? null : role;
         }
+        var oldProfile = (type.DriverCode, type.SensorBoardCode);
+        if (request.DriverCode is not null) type.DriverCode = CatalogCode(request.DriverCode);
+        if (request.SensorBoardCode is not null) type.SensorBoardCode = CatalogCode(request.SensorBoardCode);
+        InstallationHardwareCatalog.ValidateSku(type.DeploymentRole, type.DriverCode, type.SensorBoardCode);
+        var driver = InstallationHardwareCatalog.Driver(type.DriverCode);
+        var measurements = JsonSerializer.Serialize(NormalizeMeasurements(driver?.Measurements.ToArray() ?? request.Measurements));
         type.Title = title;
         type.MeasurementsJson = measurements;
         if (request.TechnicalSpecifications is not null)
@@ -112,10 +122,29 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
             type.ImageType = image.ContentType;
         }
         await db.SaveChangesAsync(ct);
+        if (oldProfile != (type.DriverCode, type.SensorBoardCode)) await InvalidateInstallationHardwareAsync(id, ct);
         await db.PublicContent.Where(product => product.InventoryDeviceTypeId == id).ExecuteUpdateAsync(update => update
             .SetProperty(product => product.Title, title).SetProperty(product => product.MeasurementsJson, measurements), ct);
         await transaction.CommitAsync(ct);
     }
+
+    private Task InvalidateInstallationHardwareAsync(int typeId, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE installation_gateway_configurations AS config
+            SET "HardwareInvalidatedAt" = {clock.GetUtcNow()}
+            WHERE config."SupersededAt" IS NULL AND config."HardwareInvalidatedAt" IS NULL
+              AND EXISTS (
+                SELECT 1
+                FROM installation_device_setups AS setup
+                JOIN installation_stock_serials AS serial ON serial."Id" = setup."StockSerialId"
+                JOIN inventory_devices AS device ON device."Id" = serial."InventoryDeviceId"
+                WHERE device."ProductId" = {typeId} AND (
+                    setup."Id" = config."SensorGatewaySetupId" OR
+                    config."PayloadJson" @> jsonb_build_object('sensors',
+                        jsonb_build_array(jsonb_build_object('setupId', setup."Id")))
+                )
+              )
+            """, ct);
 
     public async Task<PagedResult<StockEvent>> HistoryAsync(string? search, PageQuery page, CancellationToken ct)
     {
@@ -194,6 +223,8 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
         var skus = entries.Select(x => x.Sku.Trim().ToUpperInvariant()).Distinct().ToArray();
         var products = await db.Set<InventoryDeviceType>().Where(x => x.Sku != null && skus.Contains(x.Sku))
             .ToDictionaryAsync(x => x.Sku!, ct);
+        await RentalStock.LockTypesAsync(db, products.Values.Select(x => x.Id).ToArray(), ct);
+        foreach (var type in products.Values) await db.Entry(type).ReloadAsync(ct);
         if (newType && products.Count > 0)
             throw new ConflictException("SKU đã có trong kho. Chọn Nhập thêm thiết bị đã có.");
         foreach (var group in entries.GroupBy(x => NormalizeSku(x.Sku)))
@@ -205,8 +236,13 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
                 continue;
             }
             var image = EvidenceImages.Decode([group.First(x => x.Image is not null).Image!]).Single();
+            var driverCode = group.Select(x => CatalogCode(x.DriverCode)).OfType<string>().FirstOrDefault();
+            var boardCode = group.Select(x => CatalogCode(x.SensorBoardCode)).OfType<string>().FirstOrDefault();
             var type = new InventoryDeviceType { Sku = group.Key, Title = group.First(x => !string.IsNullOrWhiteSpace(x.Title)).Title!.Trim().Normalize(),
-                MeasurementsJson = JsonSerializer.Serialize(NormalizeMeasurements(group.FirstOrDefault(x => x.Measurements is not null)?.Measurements)),
+                DriverCode = driverCode, SensorBoardCode = boardCode,
+                DeploymentRole = driverCode is not null ? "SENSOR" : boardCode is not null ? "SENSOR_GATEWAY" : null,
+                MeasurementsJson = JsonSerializer.Serialize(NormalizeMeasurements(
+                    InstallationHardwareCatalog.Driver(driverCode)?.Measurements.ToArray() ?? group.FirstOrDefault(x => x.Measurements is not null)?.Measurements)),
                 TechnicalSpecifications = group.Select(x => NormalizeSpecifications(x.TechnicalSpecifications)).FirstOrDefault(x => x is not null),
                 Image = image.Content, ImageType = image.ContentType };
             db.Add(type);
@@ -242,6 +278,7 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
     }
 
     private static string NormalizeSku(string sku) => sku.Trim().ToUpperInvariant();
+    private static string? CatalogCode(string? code) => string.IsNullOrWhiteSpace(code) ? null : code.Trim();
     private static string? NormalizeSpecifications(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim().Normalize().ReplaceLineEndings("\n");
 
@@ -252,6 +289,12 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
 
     private static string? ValidateType(IEnumerable<StockEntry> entries, InventoryDeviceType? current)
     {
+        var drivers = entries.Select(x => CatalogCode(x.DriverCode)).OfType<string>().Distinct().ToArray();
+        var boards = entries.Select(x => CatalogCode(x.SensorBoardCode)).OfType<string>().Distinct().ToArray();
+        if (drivers.Length > 1 || boards.Length > 1 || drivers.Length + boards.Length > 1 ||
+            drivers.Any(code => InstallationHardwareCatalog.Driver(code) is null || current is not null && code != current.DriverCode) ||
+            boards.Any(code => InstallationHardwareCatalog.Board(code) is null || current is not null && code != current.SensorBoardCode))
+            return "Driver hoặc profile board không hợp lệ hoặc mâu thuẫn trong cùng SKU.";
         var specifications = entries.Select(x => NormalizeSpecifications(x.TechnicalSpecifications))
             .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
         if (specifications.Any(x => x.Length > 2000)) return "Thông số kỹ thuật tối đa 2.000 ký tự.";
@@ -259,6 +302,10 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
             return "Thông số kỹ thuật mâu thuẫn trong cùng SKU hoặc khác dữ liệu kho. Hãy kiểm tra lại.";
         var titles = entries.Where(x => !string.IsNullOrWhiteSpace(x.Title)).Select(x => x.Title!.Trim().Normalize()).Distinct().ToArray();
         var measurements = entries.Where(x => x.Measurements is not null).Select(x => NormalizeMeasurements(x.Measurements)).ToArray();
+        var driver = InstallationHardwareCatalog.Driver(current?.DriverCode ?? drivers.SingleOrDefault());
+        if (driver is not null && measurements.Any(values => !values.SequenceEqual(
+                NormalizeMeasurements(driver.Measurements.ToArray()), StringComparer.OrdinalIgnoreCase)))
+            return "Chức năng đo trong phiếu không khớp catalog driver của SKU.";
         var images = entries.Where(x => x.Image is not null).Select(x => x.Image!).Distinct().ToArray();
         if (titles.Any(x => x.Length > 200) || titles.Length > 1 || (current is not null && titles.Any(x => x != current.Title)))
             return "Tên thiết bị mâu thuẫn trong cùng SKU.";

@@ -62,7 +62,7 @@ public sealed partial class ConsultationRepository
 
     private static OnlineReportContent WithoutAdjustableFields(OnlineReportContent content) => content with
     {
-        DraftStep = null, DraftSavedAt = null, DraftEditor = null, RentalPricesConfirmed = false,
+        DraftStep = null, DraftSavedAt = null, DraftEditor = null, RentalPricesConfirmed = false, DevicePoints = null,
         Zones = content.Zones.Select(zone => zone with { DeviceRecommendations = null, RentalMonths = null,
             MonthlyRentalTotalVnd = null, EstimatedRentalTotalVnd = null, CropFlex = null, CropFlexSnapshot = null }).ToArray()
     };
@@ -83,7 +83,8 @@ public sealed partial class ConsultationRepository
                              where ids.Contains(post.Id) && post.Published && post.Available && post.AllowRental &&
                                 post.Kind == PublicContentKind.DEVICE && post.EstimatedMonthlyRentVnd > 0 && type.Active
                              select new OnlineReportDeviceRecommendation(post.Id, 1, null, type.Title, post.Revision,
-                                 post.EstimatedMonthlyRentVnd, type.Sku, type.MeasurementsJson, type.TechnicalSpecifications, type.Id))
+                                 post.EstimatedMonthlyRentVnd, type.Sku, type.MeasurementsJson, type.TechnicalSpecifications, type.Id,
+                                 type.DeploymentRole, type.DriverCode, type.SensorBoardCode))
                              .ToDictionaryAsync(x => x.PublicContentId!.Value, ct);
         var zones = new List<OnlineReportZone>();
         var previewPolicy = draft.Zones.Where((zone, index) => zone.CropFlex is { PackageCode: not "NONE" } &&
@@ -138,7 +139,7 @@ public sealed partial class ConsultationRepository
                     throw RentalStock.Shortage(product.ProductName ?? "Thiết bị", product.Sku, quantity, available);
             }
         }
-        var result = source with { Zones = zones.ToArray(), DraftStep = draft.DraftStep,
+        var result = source with { Zones = zones.ToArray(), DevicePoints = draft.DevicePoints ?? previous.DevicePoints, DraftStep = draft.DraftStep,
             DraftSavedAt = draft.DraftSavedAt, DraftEditor = null, RentalPricesConfirmed = false };
         if (!confirmCurrentPrices) return result;
         if (result.Zones.Length == 0 || result.Zones.Any(zone => zone.DeviceRecommendations is not { Length: > 0 }))

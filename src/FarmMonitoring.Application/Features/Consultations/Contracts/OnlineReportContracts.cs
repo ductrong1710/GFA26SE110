@@ -59,7 +59,8 @@ public sealed class CropFlexVersionConflict() : Exception("Chính sách CropFlex
 
 public sealed record OnlineReportDeviceRecommendation(int? PublicContentId, int Quantity, string? InstallationLocation,
     string? ProductName = null, int? PriceRevision = null, decimal? MonthlyRentVnd = null, string? Sku = null,
-    string? MeasurementsJson = null, string? TechnicalSpecifications = null, int? InventoryDeviceTypeId = null, string? DeploymentRole = null);
+    string? MeasurementsJson = null, string? TechnicalSpecifications = null, int? InventoryDeviceTypeId = null, string? DeploymentRole = null,
+    string? DriverCode = null, string? SensorBoardCode = null);
 
 public sealed record SaveOnlineReport(int ExpectedVersion, OnlineReportContent Content, int? ExpectedProcessingVersion = null, bool ConfirmCurrentPrices = false);
 public sealed record OnlineReportVersion(int ExpectedVersion, int? ExpectedProcessingVersion = null);

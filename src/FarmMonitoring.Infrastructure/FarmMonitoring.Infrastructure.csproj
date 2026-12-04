@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="FarmMonitoring.IntegrationTests" />
     <ProjectReference Include="../FarmMonitoring.Application/FarmMonitoring.Application.csproj" />
     <ProjectReference Include="../FarmMonitoring.Domain/FarmMonitoring.Domain.csproj" />
   </ItemGroup>

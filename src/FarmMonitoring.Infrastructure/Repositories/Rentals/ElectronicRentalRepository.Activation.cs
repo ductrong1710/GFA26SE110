@@ -118,11 +118,11 @@ public sealed partial class ElectronicRentalRepository
                 });
             }
             var nodeLocations = setups.Where(x => x.SensorNodeId.HasValue).GroupBy(x => x.SensorNodeId!.Value)
-                .ToDictionary(group => group.Key, group => group.Select(x => (x.ZoneId, x.Latitude, x.Longitude)).Distinct().ToArray());
+                .ToDictionary(group => group.Key, group => group.Select(x => x.ZoneId).Distinct().ToArray());
             var nodeIds = nodeLocations.Keys.ToArray();
             var nodes = actual is null ? [] : await db.SensorNodes.Where(x => nodeIds.Contains(x.Id)).ToArrayAsync(ct);
             if (actual is not null && (nodes.Length != nodeIds.Length || nodes.Any(node =>
-                nodeLocations[node.Id].Length != 1 || nodeLocations[node.Id][0].ZoneId != node.ZoneId))) return false;
+                nodeLocations[node.Id].Length != 1 || nodeLocations[node.Id][0] != node.ZoneId))) return false;
             var end = terms.Max(x => x.EndsAt);
             var rentalContract = new RentalContract
             {
@@ -144,13 +144,7 @@ public sealed partial class ElectronicRentalRepository
                     (zone.CenterLatitude, zone.CenterLongitude) = BoundaryGeometry.Center(boundary);
                     zone.UpdatedAt = now;
                 }
-                foreach (var node in nodes)
-                {
-                    var location = nodeLocations[node.Id][0];
-                    node.Latitude = location.Latitude;
-                    node.Longitude = location.Longitude;
-                    node.UpdatedAt = now;
-                }
+                await InstalledNodeLocations.PublishAsync(db, setups, nodes, now, ct);
             }
             rental.RentalContract = rentalContract;
             rental.Zones.AddRange(terms);

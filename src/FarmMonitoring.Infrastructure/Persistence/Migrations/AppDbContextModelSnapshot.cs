@@ -2420,8 +2420,78 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_installation_setup_equipment_scope", "(\"EquipmentScope\" = 'ZONE' AND \"ZoneId\" IS NOT NULL AND \"FarmId\" IS NULL) OR (\"EquipmentScope\" = 'FARM' AND \"ZoneId\" IS NULL AND \"FarmId\" IS NOT NULL AND \"SensorNodeId\" IS NULL)");
 
-                            t.HasCheckConstraint("ck_installation_setup_identity", "num_nonnulls(\"SensorNodeId\", \"GatewayId\", \"UavId\") = 1");
+                            t.HasCheckConstraint("ck_installation_setup_identity", "num_nonnulls(\"SensorNodeId\", \"GatewayId\", \"UavId\") = 1 OR (\"EquipmentScope\" = 'ZONE' AND NOT \"FunctionalCheck\" AND num_nonnulls(\"SensorNodeId\", \"GatewayId\", \"UavId\") = 0)");
                         });
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationGatewayConfiguration", b =>
+                {
+                    b.Property<DateTimeOffset?>("HardwareInvalidatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("JobId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("RegistrationId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("SavedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SavedByUserId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("SensorGatewayAcknowledgedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SensorGatewaySetupId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("UavGatewayAcknowledgedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UavGatewaySetupId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RegistrationId");
+
+                    b.HasIndex("SavedByUserId");
+
+                    b.HasIndex("SensorGatewaySetupId");
+
+                    b.HasIndex("UavGatewaySetupId");
+
+                    b.HasIndex("JobId", "RegistrationId")
+                        .IsUnique()
+                        .HasFilter("\"SupersededAt\" IS NULL");
+
+                    b.HasIndex("JobId", "SensorGatewaySetupId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("installation_gateway_configurations", (string)null);
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationJob", b =>
@@ -3085,6 +3155,10 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)");
 
+                    b.Property<string>("DriverCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.Property<byte[]>("Image")
                         .HasColumnType("bytea");
 
@@ -3094,6 +3168,10 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("MeasurementsJson")
                         .HasColumnType("jsonb");
+
+                    b.Property<string>("SensorBoardCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
 
                     b.Property<string>("Sku")
                         .HasMaxLength(64)
@@ -8340,6 +8418,48 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("StockSerial");
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationGatewayConfiguration", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.InstallationJob", "Job")
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.GatewaySensorRegistration", "Registration")
+                        .WithMany()
+                        .HasForeignKey("RegistrationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("SavedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.InstallationDeviceSetup", "SensorGatewaySetup")
+                        .WithMany()
+                        .HasForeignKey("SensorGatewaySetupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.InstallationDeviceSetup", "UavGatewaySetup")
+                        .WithMany()
+                        .HasForeignKey("UavGatewaySetupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_installation_gateway_configurations_installation_device_se~1");
+
+                    b.Navigation("Job");
+
+                    b.Navigation("Registration");
+
+                    b.Navigation("SensorGatewaySetup");
+
+                    b.Navigation("UavGatewaySetup");
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationJob", b =>

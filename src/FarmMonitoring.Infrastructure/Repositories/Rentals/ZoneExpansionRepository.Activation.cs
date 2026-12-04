@@ -82,14 +82,9 @@ public sealed partial class ZoneExpansionRepository
             zone.BoundaryGeoJson = BoundaryGeometry.Serialize(shape.Boundary);
             (zone.CenterLatitude, zone.CenterLongitude) = BoundaryGeometry.Center(shape.Boundary!);
             zone.UpdatedAt = now;
-            var nodes = setups.Where(x => x.SensorNodeId.HasValue).GroupBy(x => x.SensorNodeId!.Value)
-                .ToDictionary(g => g.Key, g => g.Select(x => (x.Latitude, x.Longitude)).Distinct().Single());
-            var nodeIds = nodes.Keys.ToArray();
-            foreach (var node in await store.SensorNodes.Where(x => x.ZoneId == zoneId && nodeIds.Contains(x.Id)).ToArrayAsync(ct))
-            {
-                (node.Latitude, node.Longitude) = nodes[node.Id];
-                node.UpdatedAt = now;
-            }
+            var nodeIds = setups.Where(x => x.SensorNodeId.HasValue).Select(x => x.SensorNodeId!.Value).Distinct().ToArray();
+            var nodes = await store.SensorNodes.Where(x => x.ZoneId == zoneId && nodeIds.Contains(x.Id)).ToArrayAsync(ct);
+            await InstalledNodeLocations.PublishAsync(store, setups, nodes, now, ct);
             var term = new ElectronicRentalZone
             {
                 ElectronicRentalId = row.ElectronicRentalId, ZoneId = zoneId, SurveyZoneId = surveyZoneId,

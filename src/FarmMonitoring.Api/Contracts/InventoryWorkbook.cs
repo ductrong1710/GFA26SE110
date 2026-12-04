@@ -12,7 +12,8 @@ internal static class InventoryWorkbook
     private const string SheetName = "Nhập kho";
     private static readonly string[] LegacyHeaders = ["Hình ảnh", "Tên thiết bị", "Mã loại thiết bị (SKU)", "Chức năng đo",
         "Mã thiết bị", "Giá nhập (VNĐ)", "Mã lô", "Nhà cung cấp", "Ngày nhập", "Ghi chú"];
-    private static readonly string[] Headers = [.. LegacyHeaders[..4], "Thông số kỹ thuật", "Mã serial", .. LegacyHeaders[5..]];
+    private static readonly string[] PreviousHeaders = [.. LegacyHeaders[..4], "Thông số kỹ thuật", "Mã serial", .. LegacyHeaders[5..]];
+    private static readonly string[] Headers = [.. PreviousHeaders, "Driver cảm biến", "Profile board Sensor Gateway"];
 
     public static byte[] Template()
     {
@@ -30,6 +31,8 @@ internal static class InventoryWorkbook
         sheet.Column(10).Style.NumberFormat.Format = "yyyy-mm-dd";
         sheet.Columns(1, Headers.Length).Width = 20;
         sheet.Column(5).Width = 42;
+        sheet.Columns(12, 13).Style.NumberFormat.Format = "@";
+        sheet.Columns(12, 13).Width = 27;
         using var output = new MemoryStream();
         workbook.SaveAs(output);
         return output.ToArray();
@@ -50,7 +53,8 @@ internal static class InventoryWorkbook
             var columnCount = sheet.LastColumnUsed()?.ColumnNumber() ?? 0;
             var headers = Enumerable.Range(1, columnCount).Select(i => sheet.Cell(1, i).GetString()).ToArray();
             var legacy = LegacyHeaders.SequenceEqual(headers);
-            if (!legacy && !Headers.SequenceEqual(headers))
+            var hardwareColumns = Headers.SequenceEqual(headers);
+            if (!legacy && !hardwareColumns && !PreviousHeaders.SequenceEqual(headers))
                 throw new ValidationException("Sheet Nhập kho hoặc tên cột không khớp tệp mẫu.");
             var pictures = sheet.Pictures.ToLookup(picture => picture.TopLeftCell.Address.RowNumber);
             if (sheet.Pictures.Any(picture => picture.TopLeftCell.Address.ColumnNumber != 1 ||
@@ -109,7 +113,8 @@ internal static class InventoryWorkbook
                 }
                 entries.Add(new(cells[2].GetString(), cells[4].GetString(), price, Optional(cells[6]), Optional(cells[7]),
                     date, Optional(cells[9]), row.RowNumber(), Optional(cells[1]),
-                    Optional(cells[3])?.Split(';'), rowPictures.SingleOrDefault(), legacy ? null : Optional(allCells[4])));
+                    Optional(cells[3])?.Split(';'), rowPictures.SingleOrDefault(), legacy ? null : Optional(allCells[4]),
+                    hardwareColumns ? Optional(allCells[11]) : null, hardwareColumns ? Optional(allCells[12]) : null));
             }
             if (entries.Count + errors.Count == 0) throw new ValidationException("Tệp Excel chưa có thiết bị.");
             return (entries.ToArray(), errors.ToArray());

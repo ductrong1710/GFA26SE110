@@ -1,0 +1,342 @@
+using System.Security.Cryptography;
+using System.Text;
+using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.Equipment;
+using FarmMonitoring.Application.Features.Farms;
+using FarmMonitoring.Application.Features.Installations;
+using FarmMonitoring.Application.Features.Rentals;
+using FarmMonitoring.Domain.Constants;
+using FarmMonitoring.Domain.Entities;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+
+namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
+
+public sealed partial class InstallationFieldRepository
+{
+    private DbSet<InstallationGatewayConfiguration> Configurations => db.Set<InstallationGatewayConfiguration>();
+
+    private sealed record ConnectionAsset(InstallationDeviceSetup Setup, FieldConnectionAsset View);
+
+    private IQueryable<InstallationDeviceSetup> ConnectionSetups(int farmId) => Setups.Where(setup =>
+        setup.ReleasedAt == null && setup.StockSerial.ReleasedAt == null &&
+        setup.StockSerial.Report.Status == InstallationStockReportStatus.Approved &&
+        setup.StockSerial.Device.Status == InventoryDeviceStatus.Issued &&
+        setup.StockSerial.Report.Job.InstallationRequest.FarmId == farmId &&
+        (setup.FarmId == farmId || db.Zones.Any(zone => zone.Id == setup.ZoneId && zone.FarmId == farmId)) &&
+        Trips.Any(trip => trip.Id == setup.TripId && trip.JobId == setup.StockSerial.Report.JobId));
+
+    private async Task<ConnectionAsset[]> ConnectionAssetsAsync(Scope scope, Layout layout, DateTimeOffset now, CancellationToken ct)
+    {
+        var jobId = scope.Job.Id;
+        var allowFarm = CanConfigureFarm(scope) || scope.Admin && farmRentalTesting?.Enabled == true && scope.Expansion is null;
+        var reuse = scope.Expansion is not null || scope.Request.RentalSupplementId is not null;
+        var trip = await Trips.AsNoTracking().Where(x => x.JobId == jobId).OrderByDescending(x => x.Number).FirstOrDefaultAsync(ct);
+        if (layout.Survey is not null)
+            layout = WithActualGeometry(layout, Draft(trip?.ReportDraftJson)?.Geometry ?? (await LatestSnapshotAsync(jobId, ct))?.ActualGeometry);
+        var setups = await ConnectionSetups(scope.Request.FarmId).Include(x => x.StockSerial).ThenInclude(x => x.Device)
+            .Include(x => x.StockSerial.Report).Include(x => x.Channels)
+            .Where(x => x.StockSerial.Report.JobId == jobId && (x.ZoneId != null || allowFarm) || reuse && x.StockSerial.Report.JobId != jobId &&
+                x.GatewayId != null && db.Gateways.Any(g => g.Id == x.GatewayId && g.GatewayType == GatewayTypes.Uav && g.IsActive))
+            .OrderBy(x => x.StockSerialId).ToArrayAsync(ct);
+        var gatewayIds = setups.Where(x => x.GatewayId.HasValue).Select(x => x.GatewayId!.Value).Distinct().ToArray();
+        var uavIds = setups.Where(x => x.UavId.HasValue).Select(x => x.UavId!.Value).Distinct().ToArray();
+        var gateways = await db.Gateways.Where(x => gatewayIds.Contains(x.Id) && x.IsActive)
+            .ToDictionaryAsync(x => x.Id, ct);
+        var activeUavs = await db.Uavs.Where(x => uavIds.Contains(x.Id) && x.IsActive)
+            .Select(x => x.Id).ToArrayAsync(ct);
+        var typeIds = setups.Select(x => x.StockSerial.Device.ProductId).Distinct().ToArray();
+        var types = await db.Set<InventoryDeviceType>().Where(x => typeIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var pointLines = layout.Survey?.ProposedDevicePoints?.Select(point => point.ProposalLineId).ToHashSet() ?? [];
+        var assets = new List<ConnectionAsset>();
+        foreach (var setup in setups)
+        {
+            var serial = setup.StockSerial;
+            var type = types[serial.Device.ProductId];
+            var local = serial.Report.JobId == jobId;
+            var line = local ? layout.Lines.SingleOrDefault(x => x.Id == serial.LineKey) : null;
+            if (local && (line is null || line.TypeId != type.Id || line.ZoneId != setup.ZoneId ||
+                pointLines.Contains(line.Id) && !setup.ProposedPointKey.HasValue)) continue;
+            var gateway = setup.GatewayId is int id ? gateways.GetValueOrDefault(id) : null;
+            var driver = InstallationHardwareCatalog.Driver(type.DriverCode);
+            if (!local && (gateway is null || !await CanReuseGatewayAsync(scope.Request, gateway.Id, now, ct))) continue;
+            var kind = gateway?.GatewayType switch
+            {
+                GatewayTypes.Uav => "UAV_GATEWAY",
+                GatewayTypes.Sensor => "SENSOR_GATEWAY",
+                _ when setup.UavId is int uav && activeUavs.Contains(uav) => "UAV",
+                _ when setup.GatewayId is null && setup.UavId is null && (driver is not null || line?.Measurements.Length > 0) => "SENSOR",
+                _ => null,
+            };
+            if (kind is null || line?.DeploymentRole is { } role && kind != role) continue;
+            var boundary = setup.ZoneId is int zoneId ? layout.Zones.SingleOrDefault(zone => zone.Id == zoneId)?.Boundary : layout.Farm;
+            if (local && kind != "UAV_GATEWAY" && (boundary is null || setup.Latitude is not decimal lat ||
+                setup.Longitude is not decimal lng || !BoundaryGeometry.Covers(boundary, lat, lng))) continue;
+            var mountedOn = gateway?.UavId is int mounted
+                ? setups.SingleOrDefault(x => x.UavId == mounted && x.StockSerial.Report.JobId == jobId)?.StockSerialId : null;
+            assets.Add(new(setup, new(serial.Id, serial.Device.DeviceCode, type.Sku, type.Title, kind,
+                kind is "UAV" or "UAV_GATEWAY" ? null : setup.ZoneId, setup.Latitude, setup.Longitude,
+                mountedOn, driver?.Measurements.ToArray() ?? line?.Measurements ?? [], type.DriverCode, type.SensorBoardCode)));
+        }
+        return [.. assets];
+    }
+
+    private async Task<bool> CanReuseGatewayAsync(InstallationRequest request, int gatewayId, DateTimeOffset now, CancellationToken ct) =>
+        (await entitlements.AuthorizeAsync(new(request.FarmId, request.OwnerId, RentalEntitlementResource.UavGateway,
+            gatewayId, null, now), ct)).Allowed;
+
+    private static ConnectionAsset ConnectionAssetFor(ConnectionAsset[] assets, int serialId, string kind) =>
+        assets.SingleOrDefault(asset => asset.View.SerialId == serialId && asset.View.Kind == kind)
+        ?? throw new ConflictException("Serial chưa được xác nhận, sai loại thiết bị hoặc nằm ngoài phạm vi công việc.");
+
+    public async Task<FieldConnectionView> ConnectionsAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct)
+    {
+        var scope = await ScopeAsync(jobId, actor, false, ct);
+        var assets = await ConnectionAssetsAsync(scope, await LayoutAsync(scope, ct), now, ct);
+        var rows = await Configurations.AsNoTracking().Include(x => x.Registration).ThenInclude(x => x.UavGateway)
+            .Where(x => x.JobId == jobId && x.SupersededAt == null &&
+            x.Registration.RevokedAt == null).OrderBy(x => x.Id).ToArrayAsync(ct);
+        var setupIds = assets.Select(x => x.Setup.Id).ToHashSet();
+        var profiles = assets.ToDictionary(x => x.Setup.Id, x => (x.View.DriverCode, x.View.SensorBoardCode));
+        var views = rows.Select(row => (row, view: ConfigurationView(row))).Where(x =>
+            setupIds.Contains(x.row.SensorGatewaySetupId) && setupIds.Contains(x.row.UavGatewaySetupId) &&
+            x.row.Registration.UavGateway.UavId == x.view.Configuration.MountedUavId &&
+            x.view.Configuration.Sensors.All(sensor => setupIds.Contains(sensor.SetupId)))
+            .Select(x => x.row.HardwareInvalidatedAt is null && ConfigurationProfilesMatch(x.view.Configuration, x.row.SensorGatewaySetupId, profiles) ? x.view :
+                x.view with { UavGatewayAcknowledgedAt = null, SensorGatewayAcknowledgedAt = null, RequiresReview = true }).ToArray();
+        var trip = await Trips.Where(x => x.JobId == jobId).OrderByDescending(x => x.Number).FirstOrDefaultAsync(ct);
+        return new(assets.Select(x => x.View).ToArray(), views, scope.Technician &&
+            trip is { InstallationStartedAt: not null, InstallationCompletedAt: null });
+    }
+
+    public async Task AssignFieldUavAsync(int jobId, int actor, FieldUavAssignment input, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await FlightReservation.LockAsync(db, ct);
+        var scope = await ScopeAsync(jobId, actor, true, ct);
+        Require(scope, false, input.ExpectedRevision);
+        await RequireInstallationAsync(jobId, ct);
+        var assets = await ConnectionAssetsAsync(scope, await LayoutAsync(scope, ct), now, ct);
+        var uav = ConnectionAssetFor(assets, input.UavSerialId, "UAV").Setup;
+        var mounted = ConnectionAssetFor(assets, input.UavGatewaySerialId, "UAV_GATEWAY").Setup;
+        if (uav.StockSerial.Report.JobId != jobId || mounted.StockSerial.Report.JobId != jobId)
+            throw new ConflictException("Chỉ xác nhận ghép UAV và UAV Gateway đã xuất cho công việc hiện tại.");
+        var uavId = uav.UavId!.Value;
+        var gateway = await db.Gateways.SingleAsync(x => x.Id == mounted.GatewayId, ct);
+        if (gateway.UavId == uavId) return;
+        if (gateway.UavId.HasValue || await db.Gateways.AnyAsync(x => x.Id != gateway.Id && x.UavId == uavId && x.IsActive, ct))
+            throw new ConflictException("UAV hoặc UAV Gateway đã có thiết bị được gắn.");
+        if (await FlightReservation.Active(db, now).AnyAsync(x => x.GatewayId == gateway.Id || x.UavId == uavId, ct) ||
+            await db.Missions.AnyAsync(x => (x.GatewayId == gateway.Id || x.UavId == uavId) &&
+                (x.Status == MissionStatus.SCHEDULED || x.Status == MissionStatus.RUNNING), ct))
+            throw new ConflictException("UAV hoặc UAV Gateway đang được giữ cho lượt bay.");
+        db.Set<AssetHistory>().Add(EquipmentService.ApplyUavAssignment(gateway, uavId, actor, now)!);
+        scope.Job.Revision++;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task<FieldConfigurationVersion> SaveClusterAsync(int jobId, int serialId, int actor, FieldClusterInput input,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        if (input.Sensors is not { Length: <= 1000 } || input.Sensors.Any(x => x is null || x.Channels is not { Length: > 0 and <= 100 } ||
+            x.Channels.Any(channel => channel is null || channel.MeasurementCode?.Trim() is not { Length: > 0 and <= 100 } ||
+                channel.ChannelCode?.Trim() is not { Length: > 0 and <= 100 } || channel.ChannelCode.Any(char.IsControl))) ||
+            input.Sensors.Select(x => x.SerialId).Distinct().Count() != input.Sensors.Length)
+            throw new ValidationException("Cần serial và mã kênh hợp lệ.");
+        var channelCodes = input.Sensors.SelectMany(x => x.Channels).Select(x => x.ChannelCode.Trim()).ToArray();
+        if (channelCodes.Distinct(StringComparer.Ordinal).Count() != channelCodes.Length)
+            throw new ValidationException("Mã kênh phải riêng biệt trong cùng Sensor Gateway.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await FlightReservation.LockAsync(db, ct);
+        var scope = await ScopeAsync(jobId, actor, true, ct);
+        Require(scope, false, input.ExpectedRevision);
+        await RequireInstallationAsync(jobId, ct);
+        var layout = await LayoutAsync(scope, ct);
+        var assets = await ConnectionAssetsAsync(scope, layout, now, ct);
+        var sensorGateway = ConnectionAssetFor(assets, serialId, "SENSOR_GATEWAY");
+        var uavGateway = ConnectionAssetFor(assets, input.UavGatewaySerialId, "UAV_GATEWAY");
+        if (sensorGateway.Setup.ZoneId is not int zoneId || sensorGateway.Setup.Latitude is not decimal latitude ||
+            sensorGateway.Setup.Longitude is not decimal longitude || sensorGateway.Setup.StockSerial.Report.JobId != jobId)
+            throw new ConflictException("Sensor Gateway phải có vị trí đã xác nhận trong Zone của công việc.");
+        var uavGatewayId = uavGateway.Setup.GatewayId!.Value;
+        var sensorGatewayId = sensorGateway.Setup.GatewayId!.Value;
+        var mountedUavId = await db.Gateways.Where(x => x.Id == uavGatewayId && x.Uav != null && x.Uav.IsActive)
+            .Select(x => x.UavId).SingleOrDefaultAsync(ct)
+            ?? throw new ConflictException("Hãy xác nhận UAV Gateway đã gắn với UAV hoạt động trước.");
+
+        var selections = input.Sensors.OrderBy(x => x.SerialId).Select(x =>
+            (asset: ConnectionAssetFor(assets, x.SerialId, "SENSOR"), channels: x.Channels
+                .Select(c => c with { MeasurementCode = c.MeasurementCode.Trim(), ChannelCode = c.ChannelCode.Trim() })
+                .OrderBy(c => c.MeasurementCode, StringComparer.Ordinal).ToArray())).ToArray();
+        if (selections.Any(x => x.asset.Setup.ZoneId != zoneId || x.asset.Setup.Latitude is null || x.asset.Setup.Longitude is null ||
+            x.asset.Setup.StockSerial.Report.JobId != jobId))
+            throw new ConflictException("Các cảm biến phải được xác nhận trong cùng Zone với Sensor Gateway.");
+        var board = InstallationHardwareCatalog.Board(sensorGateway.View.SensorBoardCode);
+        var occupied = new HashSet<string>(StringComparer.Ordinal);
+        var chosenPins = input.Sensors.ToDictionary(x => x.SerialId, x => x.SignalPin?.Trim());
+        foreach (var (asset, channels) in selections)
+        {
+            var driver = InstallationHardwareCatalog.Driver(asset.View.DriverCode);
+            var pin = chosenPins[asset.View.SerialId];
+            if (driver is null)
+            {
+                if (pin is not null || channels.Any(x => x.Pin is not null))
+                    throw new ValidationException("Chỉ cấu hình chân cho SKU đã có driver.");
+                continue;
+            }
+            if (!channels.Select(x => x.MeasurementCode).Order(StringComparer.Ordinal)
+                    .SequenceEqual(driver.Measurements.Order(StringComparer.Ordinal)))
+                throw new ValidationException("Các chức năng đo phải khớp đầy đủ với driver của SKU.");
+            InstallationHardwareCatalog.ValidateSignalPin(driver, board, pin, occupied);
+            if (channels.Any(x => x.Pin is not null && x.Pin != pin))
+                throw new ValidationException("Các kênh của một cảm biến phải dùng cùng chân tín hiệu.");
+        }
+        var previous = await Configurations.Include(x => x.Registration).Where(x =>
+            x.JobId == jobId && x.Registration.SensorGatewayId == sensorGatewayId).OrderByDescending(x => x.Version).FirstOrDefaultAsync(ct);
+        var selectedIds = selections.Select(x => x.asset.View.SerialId).ToHashSet();
+        var other = await Configurations.AsNoTracking().Where(x => x.JobId == jobId && x.SupersededAt == null &&
+            x.Registration.SensorGatewayId != sensorGatewayId && x.Registration.RevokedAt == null &&
+            x.SensorGatewaySetup.ReleasedAt == null && x.UavGatewaySetup.ReleasedAt == null)
+            .Select(x => x.PayloadJson).ToArrayAsync(ct);
+        if (other.SelectMany(json => Read<FieldClusterConfiguration>(json).Sensors).Any(sensor => selectedIds.Contains(sensor.SerialId)))
+            throw new ConflictException("Cảm biến đã được chọn cho Sensor Gateway khác trong công việc.");
+
+        var existing = await db.GatewaySensorRegistrations.Include(x => x.SensorNode).SingleOrDefaultAsync(
+            x => x.SensorGatewayId == sensorGatewayId && x.RevokedAt == null, ct);
+        if (existing is not null && (existing.SensorNode.ZoneId != zoneId || !existing.SensorNode.IsActive ||
+            existing.UavGatewayId != uavGatewayId && existing.Id != previous?.RegistrationId))
+            throw new ConflictException("Sensor Gateway đang có liên kết khác còn hiệu lực.");
+        var node = existing?.SensorNode ?? new SensorNode
+        {
+            DeviceCode = $"MF01-SG-{sensorGatewayId}", Name = sensorGateway.View.Name, ZoneId = zoneId, IsActive = true,
+            Status = "OFFLINE", CreatedAt = now, PendingRentalSupplementId = scope.Request.RentalSupplementId,
+        };
+        if (existing is null && await db.SensorNodes.AnyAsync(x => x.DeviceCode == node.DeviceCode, ct))
+            throw new ConflictException("Mã Node của Sensor Gateway đang được sử dụng.");
+
+        var payload = new FieldClusterConfiguration(scope.Request.FarmId, zoneId, mountedUavId, uavGateway.View.SerialId, uavGateway.View.Serial,
+            serialId, sensorGateway.View.Serial, sensorGateway.View.Sku, node.DeviceCode, latitude, longitude,
+            selections.Length > 0 && selections.All(x => x.asset.View.DriverCode is not null),
+            selections.Select(x => new FieldClusterSensor(x.asset.Setup.Id, x.asset.View.SerialId, x.asset.View.Serial,
+                x.asset.View.Sku, x.asset.View.DriverCode, x.asset.Setup.Latitude!.Value, x.asset.Setup.Longitude!.Value,
+                x.channels.Select(channel => channel with { Pin = null }).ToArray(), chosenPins[x.asset.View.SerialId])).ToArray(), board?.Code);
+        var json = Write(payload);
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))).ToLowerInvariant();
+        if (previous is { SupersededAt: null, HardwareInvalidatedAt: null } && previous.Registration.RevokedAt is null && previous.PayloadHash == hash &&
+            previous.SensorGatewaySetupId == sensorGateway.Setup.Id && previous.UavGatewaySetupId == uavGateway.Setup.Id)
+            return ConfigurationView(previous);
+
+        node.Latitude = latitude;
+        node.Longitude = longitude;
+        if (existing is null) db.SensorNodes.Add(node);
+        if (existing is not null && existing.UavGatewayId != uavGatewayId)
+        {
+            existing.RevokedAt = now;
+            existing.RevokedByUserId = actor;
+        }
+        if (previous is { SupersededAt: null }) previous.SupersededAt = now;
+        var previousSetupIds = previous is null ? [] : Read<FieldClusterConfiguration>(previous.PayloadJson).Sensors.Select(x => x.SetupId).ToArray();
+        var chosenSetupIds = selections.Select(x => x.asset.Setup.Id).ToHashSet();
+        foreach (var asset in assets.Where(x => chosenSetupIds.Contains(x.Setup.Id) || previousSetupIds.Contains(x.Setup.Id)))
+        {
+            foreach (var binding in asset.Setup.Channels.Where(binding => binding.ReleasedAt == null)) binding.ReleasedAt = now;
+            asset.Setup.FunctionalCheck = false;
+            if (!chosenSetupIds.Contains(asset.Setup.Id)) asset.Setup.SensorNodeId = null;
+        }
+        await db.SaveChangesAsync(ct);
+        var registration = await RecordGatewaySensorRegistrationAsync(scope, jobId, zoneId, sensorGatewayId, uavGatewayId, node.Id, actor, now, ct);
+        foreach (var (asset, channels) in selections)
+        {
+            var line = layout.Lines.Single(x => x.Id == asset.Setup.StockSerial.LineKey);
+            await BindSensorAsync(asset.Setup, line with { Measurements = asset.View.Measurements }, node.DeviceCode,
+                channels.Select(x => new FieldChannel(x.MeasurementCode, x.ChannelCode)).ToArray(),
+                now, scope.Request.RentalSupplementId, ct, node);
+        }
+        var row = new InstallationGatewayConfiguration
+        {
+            JobId = jobId, Registration = registration, SensorGatewaySetupId = sensorGateway.Setup.Id, UavGatewaySetupId = uavGateway.Setup.Id,
+            Version = (previous?.Version ?? 0) + 1, PayloadJson = json, PayloadHash = hash, SavedByUserId = actor, SavedAt = now,
+        };
+        Configurations.Add(row);
+        scope.Job.Revision++;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return ConfigurationView(row);
+    }
+
+    private IQueryable<InstallationGatewayConfiguration> DeviceConfigurationRows(int gatewayId)
+    {
+        var allowFarm = farmRentalTesting?.Enabled == true;
+        return Configurations.Include(x => x.Job).ThenInclude(job => job.InstallationRequest)
+            .Include(x => x.Registration).ThenInclude(x => x.UavGateway)
+            .Include(x => x.UavGatewaySetup).ThenInclude(x => x.StockSerial).ThenInclude(x => x.Report)
+            .Where(row => row.SupersededAt == null && row.Registration.RevokedAt == null &&
+                (row.Registration.SensorGatewayId == gatewayId || row.Registration.UavGatewayId == gatewayId) &&
+                row.Registration.SensorGateway.IsActive && row.Registration.UavGateway.IsActive && row.Registration.SensorNode.IsActive &&
+                row.SensorGatewaySetup.ReleasedAt == null && row.UavGatewaySetup.ReleasedAt == null &&
+                (row.UavGatewaySetup.ZoneId != null || row.UavGatewaySetup.StockSerial.Report.JobId != row.JobId || allowFarm) &&
+                row.Registration.UavGateway.UavId != null && db.Uavs.Any(u => u.Id == row.Registration.UavGateway.UavId && u.IsActive) &&
+                row.Job.Status == InstallationJobStatus.IN_PROGRESS &&
+                Trips.Any(trip => trip.JobId == row.JobId && trip.InstallationStartedAt != null && trip.InstallationCompletedAt == null));
+    }
+
+    private async Task<bool> ConfigurationCurrentAsync(InstallationGatewayConfiguration row, DateTimeOffset now, CancellationToken ct)
+    {
+        if (row.HardwareInvalidatedAt.HasValue) return false;
+        var request = row.Job.InstallationRequest;
+        if (row.UavGatewaySetup.StockSerial.Report.JobId != row.JobId &&
+            !await CanReuseGatewayAsync(request, row.Registration.UavGatewayId, now, ct)) return false;
+        var payload = Read<FieldClusterConfiguration>(row.PayloadJson);
+        if (row.Registration.UavGateway.UavId != payload.MountedUavId) return false;
+        var sensors = payload.Sensors.Select(x => x.SetupId).ToArray();
+        var ids = sensors.Append(row.SensorGatewaySetupId).Append(row.UavGatewaySetupId).ToArray();
+        var installed = ConnectionSetups(request.FarmId);
+        var profiles = await installed.Where(x => ids.Contains(x.Id))
+            .Join(db.Set<InventoryDeviceType>(), setup => setup.StockSerial.Device.ProductId, type => type.Id,
+                (setup, type) => new { setup.Id, type.DriverCode, type.SensorBoardCode })
+            .ToDictionaryAsync(x => x.Id, x => (x.DriverCode, x.SensorBoardCode), ct);
+        return profiles.Count == ids.Length && ConfigurationProfilesMatch(payload, row.SensorGatewaySetupId, profiles) &&
+            await installed.CountAsync(x => sensors.Contains(x.Id) && x.SensorNodeId == row.Registration.SensorNodeId, ct) == sensors.Length;
+    }
+
+    private static bool ConfigurationProfilesMatch(FieldClusterConfiguration configuration, int gatewaySetupId,
+        IReadOnlyDictionary<int, (string? DriverCode, string? SensorBoardCode)> profiles) =>
+        profiles[gatewaySetupId].SensorBoardCode == configuration.SensorBoardCode &&
+        configuration.Sensors.All(sensor => profiles[sensor.SetupId].DriverCode == sensor.DriverCode);
+
+    public async Task<FieldConfigurationVersion[]> DeviceConfigurationsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct)
+    {
+        var rows = await DeviceConfigurationRows(gatewayId).AsNoTracking().OrderBy(x => x.Id).ToArrayAsync(ct);
+        var active = new List<FieldConfigurationVersion>();
+        foreach (var row in rows)
+            if (await ConfigurationCurrentAsync(row, now, ct)) active.Add(ConfigurationView(row));
+        return [.. active];
+    }
+
+    public async Task<FieldConfigurationVersion> AcknowledgeConfigurationAsync(int gatewayId, int configurationId,
+        FieldConfigurationAcknowledgement input, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await FlightReservation.LockAsync(db, ct);
+        var jobId = await DeviceConfigurationRows(gatewayId).Where(x => x.Id == configurationId)
+            .Select(x => (int?)x.JobId).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Configuration is unavailable for this gateway.");
+        await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {jobId} FOR UPDATE").LoadAsync(ct);
+        var row = await DeviceConfigurationRows(gatewayId).SingleOrDefaultAsync(x => x.Id == configurationId, ct)
+            ?? throw new NotFoundException("Configuration is unavailable for this gateway.");
+        if (input.Version != row.Version || !string.Equals(input.Hash, row.PayloadHash, StringComparison.Ordinal) ||
+            !await ConfigurationCurrentAsync(row, now, ct))
+            throw new ConflictException("Configuration version is no longer current.");
+        if (row.Registration.UavGatewayId == gatewayId) row.UavGatewayAcknowledgedAt ??= now;
+        else row.SensorGatewayAcknowledgedAt ??= now;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return ConfigurationView(row);
+    }
+
+    private static FieldConfigurationVersion ConfigurationView(InstallationGatewayConfiguration row) =>
+        new(row.Id, row.JobId, row.Version, row.PayloadHash, Read<FieldClusterConfiguration>(row.PayloadJson), row.SavedAt,
+            row.UavGatewayAcknowledgedAt, row.SensorGatewayAcknowledgedAt);
+}

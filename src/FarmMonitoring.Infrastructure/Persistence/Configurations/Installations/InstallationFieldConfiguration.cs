@@ -27,7 +27,8 @@ public sealed class InstallationDeviceSetupConfiguration : IEntityTypeConfigurat
         b.ToTable("installation_device_setups", t =>
         {
             t.HasCheckConstraint("ck_installation_setup_identity",
-                "num_nonnulls(\"SensorNodeId\", \"GatewayId\", \"UavId\") = 1");
+                "num_nonnulls(\"SensorNodeId\", \"GatewayId\", \"UavId\") = 1 OR " +
+                "(\"EquipmentScope\" = 'ZONE' AND NOT \"FunctionalCheck\" AND num_nonnulls(\"SensorNodeId\", \"GatewayId\", \"UavId\") = 0)");
             t.HasCheckConstraint("ck_installation_setup_equipment_scope",
                 "(\"EquipmentScope\" = 'ZONE' AND \"ZoneId\" IS NOT NULL AND \"FarmId\" IS NULL) OR " +
                 "(\"EquipmentScope\" = 'FARM' AND \"ZoneId\" IS NULL AND \"FarmId\" IS NOT NULL AND \"SensorNodeId\" IS NULL)");
@@ -54,6 +55,23 @@ public sealed class InstallationDeviceSetupConfiguration : IEntityTypeConfigurat
         b.Property(x => x.RawGpsLongitude).HasPrecision(10, 7);
         b.Property(x => x.PositionAdjustmentReason).HasMaxLength(1000);
         b.Property(x => x.Notes).HasMaxLength(2000);
+    }
+}
+
+public sealed class InstallationGatewayConfigurationMapping : IEntityTypeConfiguration<InstallationGatewayConfiguration>
+{
+    public void Configure(EntityTypeBuilder<InstallationGatewayConfiguration> b)
+    {
+        b.ToTable("installation_gateway_configurations");
+        b.HasIndex(x => new { x.JobId, x.SensorGatewaySetupId, x.Version }).IsUnique();
+        b.HasIndex(x => new { x.JobId, x.RegistrationId }).IsUnique().HasFilter("\"SupersededAt\" IS NULL");
+        b.HasOne(x => x.Job).WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Registration).WithMany().HasForeignKey(x => x.RegistrationId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.SensorGatewaySetup).WithMany().HasForeignKey(x => x.SensorGatewaySetupId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.UavGatewaySetup).WithMany().HasForeignKey(x => x.UavGatewaySetupId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.SavedByUserId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.PayloadJson).HasColumnType("jsonb");
+        b.Property(x => x.PayloadHash).HasMaxLength(64);
     }
 }
 

@@ -1,5 +1,6 @@
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Features.Farms;
+using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.Installations;
 using FluentValidation;
 
@@ -32,6 +33,34 @@ public sealed class B913ProposalPlacementTests
             { DevicePoints = [report.DevicePoints![0], report.DevicePoints[1] with { SensorGatewayKey = Guid.NewGuid() }] }));
         ProposedDevicePlacement.Validate(report with
             { DevicePoints = [report.DevicePoints![0], report.DevicePoints[1] with { SensorGatewayKey = null }] });
+    }
+
+    [Fact]
+    public void CapacitiesAreCheckedPerZoneAndPerAssignedGateway()
+    {
+        var report = Report();
+        var zone = report.Zones[0];
+        var gateway = zone.DeviceRecommendations![0] with { SensorBoardCode = InstallationHardwareCatalog.NodeMcu };
+        var soil = zone.DeviceRecommendations![1] with { DriverCode = InstallationHardwareCatalog.SoilMoistureAnalog };
+        var dht = new OnlineReportDeviceRecommendation(3, 5, null, DeploymentRole: "SENSOR", DriverCode: InstallationHardwareCatalog.Dht11);
+        OnlineReportContent Plan(params OnlineReportDeviceRecommendation[] lines) =>
+            report with { Zones = [zone with { DeviceRecommendations = lines }] };
+        SensorConnectionPlanning.Validate(Plan(gateway, soil, dht));
+        Assert.Throws<ValidationException>(() => SensorConnectionPlanning.Validate(Plan(soil)));
+        Assert.Throws<ValidationException>(() => SensorConnectionPlanning.Validate(Plan(gateway, soil with { Quantity = 2 })));
+        Assert.Throws<ValidationException>(() => SensorConnectionPlanning.Validate(Plan(gateway, dht with { Quantity = 6 })));
+        var evenlyDistributable = Plan(gateway with { Quantity = 3 }, soil with { Quantity = 3 });
+        SensorConnectionPlanning.Validate(evenlyDistributable);
+        Assert.Throws<ValidationException>(() => SensorConnectionPlanning.Validate(evenlyDistributable with
+        {
+            DevicePoints = [.. report.DevicePoints!, report.DevicePoints![1] with { Key = Guid.NewGuid() }]
+        }));
+        Assert.Throws<ValidationException>(() => SensorConnectionPlanning.Validate(evenlyDistributable with
+        {
+            Zones = [zone with { DeviceRecommendations = [soil] },
+                zone with { Key = Guid.NewGuid(), DeviceRecommendations = [gateway] }]
+        }));
+        SensorConnectionPlanning.Validate(report);
     }
 
     [Fact]

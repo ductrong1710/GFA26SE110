@@ -16,6 +16,21 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
 {
     private int Actor => user.UserId ?? throw new AuthException("Cần đăng nhập.");
 
+    [HttpGet("connections")]
+    public async Task<ApiResponse<FieldConnectionView>> Connections(int jobId, CancellationToken ct) =>
+        ApiResponse<FieldConnectionView>.Ok(await field.ConnectionsAsync(jobId, Actor, clock.GetUtcNow(), ct));
+
+    [HttpPut("connections/assign-uav")]
+    public async Task<IActionResult> AssignUav(int jobId, FieldUavAssignment request, CancellationToken ct)
+    {
+        await field.AssignFieldUavAsync(jobId, Actor, request, clock.GetUtcNow(), ct);
+        return NoContent();
+    }
+
+    [HttpPut("connections/sensor-gateways/{serialId:int}")]
+    public async Task<ApiResponse<FieldConfigurationVersion>> SaveCluster(int jobId, int serialId, FieldClusterInput request, CancellationToken ct) =>
+        ApiResponse<FieldConfigurationVersion>.Ok(await field.SaveClusterAsync(jobId, serialId, Actor, request, clock.GetUtcNow(), ct));
+
     [HttpGet]
     public async Task<ApiResponse<FieldWorkView>> Get(int jobId, CancellationToken ct) =>
         ApiResponse<FieldWorkView>.Ok(await field.GetAsync(jobId, Actor, clock.GetUtcNow(), ct));

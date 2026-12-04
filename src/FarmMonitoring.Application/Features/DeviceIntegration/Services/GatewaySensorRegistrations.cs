@@ -11,12 +11,13 @@ public sealed record GatewaySensorRegistrationResponse(int Id, int UavGatewayId,
     int SensorNodeId, string SensorNodeCode, int FarmId, int ZoneId, DateTimeOffset RegisteredAt,
     DateTimeOffset? RevokedAt, int RegisteredByUserId, int? RevokedByUserId);
 public sealed record CollectionTargetResponse(int SensorGatewayId, string SensorGatewayCode,
-    int SensorNodeId, string SensorNodeCode, int FarmId, int ZoneId);
+    int SensorNodeId, string SensorNodeCode, int FarmId, int ZoneId, decimal? Latitude = null, decimal? Longitude = null);
 
 public sealed record GatewaySensorRegistrationContext(int Id, int UavGatewayId, string UavGatewayType, bool UavGatewayActive,
     int SensorGatewayId, string SensorGatewayCode, string SensorGatewayType, bool SensorGatewayActive,
     int SensorNodeId, string SensorNodeCode, bool SensorNodeActive, int FarmId, int ZoneId,
-    DateTimeOffset RegisteredAt, DateTimeOffset? RevokedAt, int RegisteredByUserId, int? RevokedByUserId);
+    DateTimeOffset RegisteredAt, DateTimeOffset? RevokedAt, int RegisteredByUserId, int? RevokedByUserId,
+    decimal? NodeLatitude = null, decimal? NodeLongitude = null);
 
 public interface IGatewaySensorRegistrationRepository
 {
@@ -105,7 +106,8 @@ public sealed class GatewaySensorRegistrationService(IGatewaySensorRegistrationR
             if (link.UavGatewayType != "UAV_GATEWAY" || !link.UavGatewayActive ||
                 link.SensorGatewayType != "SENSOR_GATEWAY" || !link.SensorGatewayActive || !link.SensorNodeActive) continue;
             if (await HasCurrentRightsAsync(link, now, ct))
-                result.Add(new(link.SensorGatewayId, link.SensorGatewayCode, link.SensorNodeId, link.SensorNodeCode, link.FarmId, link.ZoneId));
+                result.Add(new(link.SensorGatewayId, link.SensorGatewayCode, link.SensorNodeId, link.SensorNodeCode,
+                    link.FarmId, link.ZoneId, link.NodeLatitude, link.NodeLongitude));
         }
         return result;
     }
