@@ -1171,3 +1171,5 @@ Migration `20261204173637_B913InstallationDriverCatalog` thêm `DriverCode` và 
 ## B9.3.1 — Lưu trữ lần kiểm thử lắp đặt
 
 Migration `20261204195214_B931InstallationTestAttempts` thêm bảng `installation_test_attempts` với khóa ngoại RESTRICT đến công việc, Farm và người thực hiện. Cặp `InstallationJobId` và `Number` là duy nhất. `ExecutionId` cũng là duy nhất. Bảng lưu mốc chuẩn bị, bắt đầu và kết thúc chuyến bay, trạng thái, deadline đồng bộ có chỉ mục, snapshot và nhật ký đồng bộ dạng JSONB cùng trường kết quả nullable. Tầng lưu trữ khóa dòng khi cập nhật lifecycle. JSON lưu dấu thời gian bắt đầu lịch sử từng yêu cầu để giữ nguyên deadline qua lần tải lại. Migration chỉ thêm cấu trúc lưu trữ mới.
+
+Slice 3 bổ sung `tripId` và mảng `remediations` tương thích ngược trong `ResultsJson`. Mỗi thao tác lưu request ID, serial, người thực hiện, thời điểm UTC, lý do, nội dung sửa, ảnh tùy chọn và ID/hash cấu hình gốc. Thao tác thay thế và chuyển trạng thái kho dùng chung transaction với nhật ký lần thử. Cấu hình sau thay thế được lưu theo version/hash hiện có và xuất hiện trong snapshot lần thử mới. Không cần migration.

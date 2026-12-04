@@ -1233,3 +1233,7 @@ SKU được phân loại bằng thuộc tính nghiệp vụ của danh mục kh
 Tính thiết bị dùng chung cấp Farm một lần theo thời hạn Zone dài nhất vẫn đang chờ triển khai. Duyệt báo cáo giữ số lượng khả dụng ngay, kể cả khi AE chưa về công ty. Hạn thanh toán chỉ có hiệu lực khi có link. PayOS nhận hạn tuyệt đối 48 giờ tính từ lúc bắt đầu lượt tạo link, và hệ thống ghi hạn hiệu lực đó vào phiếu giữ kho khi link được xác nhận. Retry hoặc gửi lại link hiện tại dùng cùng hạn.
 
 Worker nhắc Admin tạo link khi đã giữ kho 12 giờ mà chưa có link và nhắc Admin liên hệ khách khi link còn tối đa 12 giờ, kèm giờ hết hạn thực tế. Chậm tạo link hoặc kết quả PayOS chưa xác định vẫn giữ kho. Với link hết hạn hoặc khách từ chối, phải đối soát và xác nhận link đã đóng, chưa thanh toán, trước khi giải phóng kho. Thanh toán thành công tiếp tục giữ thiết bị để lắp đặt.
+
+## B9.3.1 — Xử lý kết quả kiểm thử lắp đặt
+
+KTV được phân công ghi nhận sửa chữa, thay spare đúng SKU đã xuất hoặc chưa khắc phục từ kết quả đã đồng bộ mới nhất. Thiếu dữ liệu chưa xác định hư hỏng vật lý. Sửa chữa và ghi nhận chưa khắc phục giữ nguyên serial và trạng thái kho. Nếu trực tiếp xác nhận hư hỏng, KTV có thể đưa thiết bị vào quy trình bàn giao và cấp bổ sung hiện có. Thay spare dùng luồng quản lý thiết bị lỗi, giữ vị trí dự kiến và yêu cầu xác nhận lại vị trí, đấu nối. Lần kiểm thử tiếp theo đánh giá toàn Farm theo snapshot riêng. KTV có thể dùng báo cáo chưa hoàn thành hiện có khi chưa khắc phục được.
