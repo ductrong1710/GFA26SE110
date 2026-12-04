@@ -19,6 +19,52 @@ namespace FarmMonitoring.IntegrationTests;
 public sealed class RentalEntitlementTests(ApiFactory factory)
 {
     [Fact]
+    public async Task InstallationTestDeadlineSurvivesNewContextsAndRejectsLateCompletion()
+    {
+        var fixture = await SeedMf01FarmGraphAsync();
+        var at = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        var request = Guid.NewGuid();
+        int id;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var attempt = new InstallationTestAttempt
+            {
+                InstallationJobId = fixture.JobId, FarmId = fixture.FarmId, TechnicianId = fixture.AdminId,
+                Number = 1, ExecutionId = Guid.NewGuid(), PreparedAt = at, SnapshotJson = "{}"
+            };
+            db.Add(attempt);
+            await db.SaveChangesAsync();
+            id = attempt.Id;
+        }
+        async Task<bool> Transition(Func<InstallationTestAttempt, InstallationTestLifecycle, bool> operation)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            return await new InstallationTestAttemptStore(scope.ServiceProvider.GetRequiredService<AppDbContext>())
+                .TransitionAsync(id, operation, default);
+        }
+        Assert.True(await Transition((_, lifecycle) => lifecycle.RecordFlightStart(at)));
+        Assert.True(await Transition((_, lifecycle) => lifecycle.RecordFlightEnd(request, at)));
+        var began = at.AddMinutes(5);
+        Assert.False(await Transition((_, lifecycle) => lifecycle.ExpireSync(began)));
+        Assert.True(await Transition((_, lifecycle) => lifecycle.BeginSync(request, began)));
+        Assert.True(await Transition((_, lifecycle) => lifecycle.BeginSync(request, began.AddSeconds(60))));
+        var due = began.AddSeconds(120);
+        var outcomes = await Task.WhenAll(
+            Transition((_, lifecycle) => lifecycle.ExpireSync(due)),
+            Transition((_, lifecycle) => lifecycle.RecordVerifiedSyncOutcome(request, true, due)));
+        Assert.True(outcomes[0]);
+        Assert.False(outcomes[1]);
+        Assert.True(await Transition((_, lifecycle) =>
+        {
+            Assert.Equal(InstallationTestState.RetryAvailable, lifecycle.State);
+            Assert.Equal(0, lifecycle.RetriesUsed);
+            Assert.InRange(Assert.Single(lifecycle.Requests).DeadlineAt!.Value, due.AddMilliseconds(-1), due);
+            return true;
+        }));
+    }
+
+    [Fact]
     public async Task Equipment_scope_upgrade_preserves_legacy_links_and_rejects_invalid_scope()
     {
         await using var isolated = new ApiFactory();

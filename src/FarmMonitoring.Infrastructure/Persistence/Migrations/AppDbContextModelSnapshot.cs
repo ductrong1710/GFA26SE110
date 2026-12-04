@@ -2426,14 +2426,14 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationGatewayConfiguration", b =>
                 {
-                    b.Property<DateTimeOffset?>("HardwareInvalidatedAt")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset?>("HardwareInvalidatedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("JobId")
                         .HasColumnType("integer");
@@ -2937,6 +2937,80 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_installation_stock_spare_quantity", "\"Quantity\" > 0");
                         });
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationTestAttempt", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("FarmId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("FlightEndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("FlightStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("InstallationJobId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("PreparedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ResultsJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTimeOffset?>("SyncDeadlineAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SyncHistoryJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("TechnicianId")
+                        .HasColumnType("integer");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExecutionId")
+                        .IsUnique();
+
+                    b.HasIndex("FarmId");
+
+                    b.HasIndex("SyncDeadlineAt");
+
+                    b.HasIndex("TechnicianId");
+
+                    b.HasIndex("InstallationJobId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("installation_test_attempts", (string)null);
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationTrip", b =>
@@ -8666,6 +8740,27 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Report");
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationTestAttempt", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.Farm", null)
+                        .WithMany()
+                        .HasForeignKey("FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.InstallationJob", null)
+                        .WithMany()
+                        .HasForeignKey("InstallationJobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("TechnicianId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationTrip", b =>

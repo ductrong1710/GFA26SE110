@@ -104,6 +104,8 @@ public static class DependencyInjection
         services.AddScoped<FarmMonitoring.Application.Features.Rentals.ICropConversionRepository>(s => s.GetRequiredService<CropConversionRepository>());
         services.AddScoped<FarmMonitoring.Application.Features.Rentals.IZoneExpansionRepository>(s => s.GetRequiredService<ZoneExpansionRepository>());
         services.AddHostedService<RentalExpirationWorker>();
+        services.AddScoped<InstallationTestAttemptStore>();
+        services.AddHostedService<InstallationTestDeadlineWorker>();
         services.AddScoped<IFarmAccessRepository, FarmAccessRepository>();
         services.AddScoped<IFarmRepository, FarmRepository>();
         services.AddScoped<ISensorRepository, SensorRepository>();
