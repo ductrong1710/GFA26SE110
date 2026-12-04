@@ -1,91 +1,36 @@
 # Farm Monitoring backend
 
-For a fresh checkout, see [Chạy backend SmartFarm sau khi pull](docs/development/RUN_BACKEND_LOCAL.md).
+For a fresh checkout, see [Chạy backend SmartFarm sau khi pull](docs/RUN_BACKEND_LOCAL.md).
 
-ASP.NET Core backend for authentication/users, farms/zones, sensors, UAVs/gateways, missions, telemetry, offline synchronization, thresholds, alerts/notifications and reports. Start with [agent instructions](AGENTS.md), the [feature map](docs/architecture/FEATURE_MAP.md) and the [API contract](docs/api/API.md).
-
-## Technology stack
-
-.NET 10 / ASP.NET Core Web API, EF Core with Npgsql and PostgreSQL 18, FluentValidation,
-JWT and independent device API keys, Swagger/OpenAPI, payOS, xUnit, and FFmpeg/ffprobe for MP4 verification.
+ASP.NET Core backend for authentication/users, farms/zones, sensors, UAVs/gateways, missions, telemetry, offline synchronization, thresholds, alerts/notifications and reports. Current contracts are maintained in AGENTS.md, ARCHITECTURE.md, DATABASE.md, API.md and BUSINESS_RULES.md.
 
 ## Structure
 
 ```text
-BackEnd/
-  AGENTS.md                      Agent instructions stay at the root
-  README.md                      Project entry point
-  .config/ .github/ scripts/     Tooling, CI and test scripts
-  docs/
-    architecture/ api/ business/ devices/ development/ prompts/ archive/
-    superpowers/                Existing design and plan history
-  src/
-    FarmMonitoring.Api/
-      Controllers/<Feature>/    HTTP endpoints; shared Contracts and Authorization
-    FarmMonitoring.Application/
-      Features/<Feature>/       Use cases and feature-owned interfaces
-      Common/                   Exceptions, pagination and shared utilities/interfaces
-    FarmMonitoring.Domain/
-      Entities/<Feature>/       Existing entities and their colocated enums
-      Common/ Constants/        Shared rules/evidence and constants
-    FarmMonitoring.Infrastructure/
-      Repositories/<Feature>/
-      Persistence/              DbContext, Configurations/<Feature>, Seeders, Migrations
-      Integrations/             Payments/PayOs, Email, Media
-      Authentication/ BackgroundJobs/ Configuration/ Options/ DependencyInjection/
-  tests/
-    FarmMonitoring.UnitTests/<Feature>/
-    FarmMonitoring.IntegrationTests/<Feature>/
+src/
+  FarmMonitoring.Domain/          Entities and role constants
+  FarmMonitoring.Application/     Business services, DTOs, validators, interfaces
+  FarmMonitoring.Infrastructure/  PostgreSQL, EF mappings/migrations, JWT, hashing, seed
+  FarmMonitoring.Api/             Controllers, middleware, configuration, Swagger
+tests/
+  FarmMonitoring.UnitTests/
+  FarmMonitoring.IntegrationTests/
+scripts/Test-Postgres.ps1          Isolated Windows PostgreSQL test runner
 ```
 
-Domain has no external dependencies. Application references Domain. Infrastructure implements
-Application interfaces. API references Application and Infrastructure for startup/composition.
-Project locations and dependency direction are unchanged.
-
-## Find code by feature
-
-Use the [cross-layer feature map](docs/architecture/FEATURE_MAP.md). For example, mission HTTP
-endpoints are in `Controllers/Missions`, use cases in `Features/Missions`, mission entities in
-`Entities/Missions`, and persistence in `Repositories/Missions`. Device-facing mission, sync,
-heartbeat and telemetry endpoints belong to `DeviceIntegration`. Human asset/credential
-management belongs to `Equipment`; sensor catalogs belong to `Sensors`.
-
-Larger Application features use Services, Contracts, Interfaces, Validators and Rules folders
-only where files exist. Small features stay flat. Existing namespaces are intentionally retained
-for compatibility, so use paths or symbol search rather than inferring namespaces from folders.
-Keep compound files together; shared types are linked in the feature map.
-
-## Documentation
-
-- [Architecture](docs/architecture/ARCHITECTURE.md) and [database](docs/architecture/DATABASE.md)
-- [API contract](docs/api/API.md) and [frontend integration](docs/api/FRONTEND_API_INTEGRATION.md)
-- [Business rules](docs/business/BUSINESS_RULES.md), [MF-02](docs/business/MF02.md), [MF-04](docs/business/MF04.md)
-- [Run locally](docs/development/RUN_BACKEND_LOCAL.md), [CI](docs/development/CI.md), [refactor report](docs/development/BACKEND_REFACTOR_REPORT.md)
-- [Device mission contract](docs/devices/DEVICE_MISSION_IMPLEMENTATION.md), [gateway credentials](docs/devices/GATEWAY_CREDENTIAL_IMPLEMENTATION.md)
-- [Gateway environment handoff](docs/devices/GATEWAY-ENV-HANDOFF.md) and [flight-test runbook](docs/devices/FLIGHT_TEST_RUNBOOK.md)
-- [Design/spec history](docs/superpowers/) and [historical flow notes](docs/archive/BE_FLOW_CHANGES_2026-11-03.txt)
-
-## Frontend and device integration
-
-React/Vite uses the existing `/api` JSON envelope, JWT access/refresh tokens, pagination and
-role/farm policies. Raspberry Pi uses `X-Gateway-Code` and `X-Api-Key` for heartbeat, mission
-download, launch ready/consume, lifecycle, sync and telemetry. ESP8266 exchanges authenticated
-measurements and acknowledgements with the gateway; it does not access PostgreSQL directly.
-Folder organization does not change URLs, headers, DTOs, batch keys or record identities.
-See the API/device documents above for the complete contracts.
+Domain has no external dependencies. Application references Domain. Infrastructure implements Application interfaces. API uses Infrastructure only for startup/composition.
 
 ## Continuous integration
 
 [Backend CI](.github/workflows/backend-ci.yml) restores, builds and tests the solution
 with an isolated PostgreSQL 18 service on pushes and pull requests to `BackEnd`.
-See [CI setup and test reports](docs/development/CI.md).
+See [CI setup and test reports](docs/CI.md).
 
 ## Prerequisites
 
 - .NET 10 SDK (`global.json` allows installed .NET 10 feature bands).
 - PostgreSQL (verified with PostgreSQL 18).
 - PowerShell 7 for the optional Windows test-cluster script.
-- FFmpeg/ffprobe on PATH for video integration tests, matching CI. The API can instead use `UavVideos__FfprobePath` for its configured verifier.
 
 On this workstation the SDK is installed at `C:\Program Files\dotnet\dotnet.exe`. If `dotnet` is not found, add that directory to the current shell's PATH:
 
@@ -178,7 +123,7 @@ Authentication uses Bearer tokens; cross-origin cookies/credentials are not enab
 
 `CorsTests` verifies preflight against `/api/farms`, denied origins, configurable
 production origins and CORS headers on authentication failures. See
-[the integration report](docs/api/FRONTEND_API_INTEGRATION.md) for current frontend coverage
+[the integration report](FRONTEND_API_INTEGRATION.md) for current frontend coverage
 and browser verification status.
 
 ## Auth endpoints and Swagger walkthrough
@@ -284,17 +229,14 @@ The script uses a random localhost port and random test password, restricts the 
 Alternatively supply `TEST_POSTGRES_CONNECTION` pointing to a dedicated test server/database with CREATEDB permission, then run:
 
 ```powershell
-dotnet restore FarmMonitoring.slnx
-dotnet build FarmMonitoring.slnx --no-restore
-dotnet test FarmMonitoring.slnx --no-build
-dotnet build FarmMonitoring.slnx -c Release
+dotnet restore
+dotnet build --no-restore
+dotnet test --no-build
 ```
 
 Integration tests intentionally fail with a setup message when `TEST_POSTGRES_CONNECTION` is missing; they are not silently skipped. Tests use real PostgreSQL and apply the actual migration, not EF InMemory or SQLite. EF/Npgsql may log a missing migration-history table probe on a brand-new database before creating it; the migration and test outcome determine success.
 
-Latest folder-refactor verification (2026-12-04): **474 tests passed** (216 unit + 258 PostgreSQL integration) in Release; Debug/Release builds have zero warnings/errors. Controller/OpenAPI, DI, EF model and all source bytes match the baseline. See the [refactor report](docs/development/BACKEND_REFACTOR_REPORT.md) for commands and limitations.
-
-Historical verified result (2026-10-07): **143 tests passed** (48 unit + 95 integration), with zero build warnings/errors. Integration coverage includes token expiry while waiting on a real PostgreSQL row lock. An error log from the deliberately failing repository is expected in the generic-500 response test.
+Verified result (2026-10-07): **143 tests passed** (48 unit + 95 integration), with zero build warnings/errors. Integration coverage includes token expiry while waiting on a real PostgreSQL row lock. An error log from the deliberately failing repository is expected in the generic-500 response test.
 
 Migration checks:
 
@@ -303,7 +245,7 @@ dotnet ef migrations has-pending-model-changes --project src/FarmMonitoring.Infr
 dotnet ef migrations script --idempotent --project src/FarmMonitoring.Infrastructure --startup-project src/FarmMonitoring.Api
 ```
 
-For AI-assisted changes, start with [AGENTS.md](AGENTS.md), then read the [architecture](docs/architecture/ARCHITECTURE.md), [API](docs/api/API.md), [database](docs/architecture/DATABASE.md) and [business rules](docs/business/BUSINESS_RULES.md) for the affected area. Retained dated reports and docs/superpowers plans provide implementation context, not current role contracts; check their claims against current code and tests.
+For AI-assisted changes, start with AGENTS.md, then read ARCHITECTURE.md, API.md, DATABASE.md and BUSINESS_RULES.md for the affected area. Retained dated reports and docs/superpowers plans provide implementation context, not current role contracts; check their claims against current code and tests.
 
 
 ## Farm-level access control
