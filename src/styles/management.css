@@ -135,6 +135,60 @@
 .installation-connection-dialog > header, .installation-connection-dialog > footer { flex-shrink: 0; }
 .installation-connection-dialog footer p { flex-basis: 100%; margin: 0; }
 .installation-connection-status { display: grid; gap: 6px; padding-inline-start: 20px; }
+.installation-test-zone {
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  padding: 12px;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+.installation-test-panel > .app-ui-card-header { align-items: center; gap: 8px; }
+.installation-test-panel > .app-ui-card-body { padding-block-start: 8px; }
+.installation-test-panel h3 { margin: 0; }
+.installation-test-attempt { margin-block: 0 12px; color: var(--ui-muted); }
+.installation-test-overview {
+  display: grid; gap: 12px; padding-block: 12px; border-block: 1px solid var(--ui-border);
+}
+.installation-test-overview p { margin: 0; }
+.installation-test-status-column, .installation-test-metrics { display: grid; align-content: start; gap: 8px; min-width: 0; }
+.installation-test-metrics:empty { display: none; }
+.installation-test-panel section > h3 { margin-block-start: 14px; }
+.installation-test-zone > summary { font-weight: 650; }
+.installation-work-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block: 8px; }
+.installation-work-nav [aria-current="page"] { border-color: var(--app-primary); color: var(--app-primary); font-weight: 700; }
+.installation-test-overview progress { width: 100%; accent-color: var(--app-primary); }
+.installation-test-overview progress::-webkit-progress-bar { background: var(--ui-border); border-radius: 8px; }
+.installation-test-overview progress::-webkit-progress-value { background: var(--app-primary); border-radius: 8px; }
+.installation-test-status { display: flex; gap: 8px; align-items: center; font-weight: 650; }
+.installation-test-count strong, .installation-test-timing strong {
+  font-size: clamp(1.65rem, 4vw, 2.25rem); line-height: 1.15; font-variant-numeric: tabular-nums;
+}
+.installation-test-timing { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.installation-test-sensors > li { border-top: 1px solid var(--ui-border); padding-block: 8px; overflow-wrap: anywhere; }
+.installation-test-device-header, .installation-test-device-heading { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: baseline; }
+.installation-test-device-header { justify-content: space-between; }
+.installation-test-needs-check { color: var(--ui-danger); font-weight: 650; }
+.installation-test-sensors > li > p, .installation-test-map > p { margin-block: 4px; }
+.installation-test-identifier summary { cursor: pointer; width: fit-content; min-height: 32px; align-content: center; }
+.installation-test-identifier > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-block-end: 4px; }
+.installation-test-identifier code { overflow-wrap: anywhere; }
+.installation-test-history-list, .installation-test-map { padding: 16px; }
+.installation-test-history-list li + li { margin-top: 12px; }
+.installation-test-history-list button { text-align: start; white-space: normal; }
+.installation-test-map .boundary-map { height: min(43dvh, 420px); margin-block-start: 8px; }
+.installation-test-map-dialog { overflow-wrap: anywhere; }
+.installation-test-map-dialog > header h2 { min-width: 0; }
+.installation-test-map-dialog > header button { flex-shrink: 0; }
+@media (min-width: 768px) {
+  .installation-test-overview:has(.installation-test-metrics:not(:empty)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
+  .installation-test-sensors { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+}
+@media (max-width: 767px) {
+  .installation-job-heading.app-ui-page-header { align-items: center; gap: 6px 12px; }
+  .installation-job-heading.app-ui-page-header > .app-ui-actions { width: auto; }
+  .installation-work-nav .app-ui-button, .installation-test-panel .app-ui-button { min-height: 44px; }
+  .installation-test-identifier summary { min-height: 44px; }
+}
 .pricing-history-detail { min-width: 0; overflow-wrap: anywhere; }
 .app-ui-data-table.crop-flex-table table { min-width: 480px; }
 .crop-flex-notes { list-style: disc; padding-inline-start: 20px; }

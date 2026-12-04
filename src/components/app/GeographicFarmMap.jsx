@@ -54,7 +54,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
       for (const detail of point.details) {
         popup.append(document.createElement('br'), label(detail))
       }
-      pin.bindPopup(popup)
+      pin.bindPopup(popup, { autoPan: point.popupAutoPan ?? true })
       const element = pin.getElement()
       element?.setAttribute('tabindex', '0')
       element?.setAttribute('role', 'button')
@@ -75,11 +75,21 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
       if (completed.length > 1) L.polyline(completed, { color: '#176346', weight: 3 }).addTo(group)
     }
     const bounds = placement?.focusBoundary ? L.geoJSON(placement.focusBoundary).getBounds() : group.getBounds()
-    const fitPadding = placement && map.getSize().x < 480
-      ? { paddingTopLeft: [25, 25], paddingBottomRight: [25, 88] }
-      : { padding: [25, 25] }
-    if (bounds.isValid()) map.fitBounds(bounds, { ...fitPadding, maxZoom: 18 })
-    const observer = new ResizeObserver(() => map.invalidateSize())
+    let fitted = false
+    function fitVisibleMap() {
+      const size = map.getSize()
+      if (fitted || !size.x || !size.y || !bounds.isValid()) return
+      const fitPadding = placement && size.x < 480
+        ? { paddingTopLeft: [25, 25], paddingBottomRight: [25, 88] }
+        : { padding: [25, 25] }
+      map.fitBounds(bounds, { ...fitPadding, maxZoom: 18 })
+      fitted = true
+    }
+    fitVisibleMap()
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize()
+      fitVisibleMap()
+    })
     observer.observe(container.current)
     return () => { observer.disconnect(); map.remove(); mapRef.current = null }
   }, [farm, zones, nodes, mission, selectedZoneId, onSelect, acceptance, reference, placement])

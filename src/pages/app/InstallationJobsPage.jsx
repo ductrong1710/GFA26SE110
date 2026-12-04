@@ -95,6 +95,8 @@ function InstallationJobDetail({ jobId }) {
   const calendar = useApiQuery(`installation-calendar:${calendarStart}`, signal => api.request('/api/operations/calendar', { signal,
     query: { from: calendarStart, to: new Date(Date.parse(calendarStart) + 7 * 86400000).toISOString() } }), showCalendar)
   const paidJob = Boolean(selected?.acceptanceDeadlineAt)
+  const fieldSection = paidJob && can(P.INSTALLATIONS_WORK) && selected?.trip &&
+    ['devices', 'tests', 'issues', 'reports'].includes(params.get('work'))
   const waiting = selected?.status === 'PENDING_ACCEPTANCE'
   const timeLeft = Math.max(0, Math.ceil((Date.parse(selected?.acceptanceDeadlineAt) - now) / 1000))
   const allowResponse = waiting && selected.technicianId === user?.id && can(P.INSTALLATIONS_WORK) && timeLeft > 0
@@ -127,10 +129,13 @@ function InstallationJobDetail({ jobId }) {
     } catch (err) { setError(err.message) }
     finally { setPending(false) }
   }
-  return <><Breadcrumb parents={[{ to: jobRoute + (params.size ? '?' + params : ''), label: 'Công việc lắp đặt' }]} current={'Nhiệm vụ #' + jobId} />
-    <PageHeader title={'Nhiệm vụ lắp đặt #' + jobId} actions={selected && <StatusBadge status={selected.status} label={labels[selected.status]} />} />
+  return <><Breadcrumb parents={[{ to: jobRoute + (params.size ? '?' + params : ''), label: 'Công việc lắp đặt' }]} current="Chi tiết" />
+    <PageHeader className={fieldSection ? 'installation-job-heading' : undefined} title={'Nhiệm vụ lắp đặt #' + jobId} actions={selected && <>
+      {fieldSection && params.get('work') !== 'tests' && <span>{selected.farmName}</span>}
+      <StatusBadge status={selected.status} label={labels[selected.status]} />
+    </>} />
     <ApiState vietnamese {...query} />{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {(can(P.INSTALLATIONS_WORK) || can(P.INSTALLATIONS_REVIEW)) && <details onToggle={event => setShowCalendar(event.currentTarget.open)}>
+    {!fieldSection && (can(P.INSTALLATIONS_WORK) || can(P.INSTALLATIONS_REVIEW)) && <details onToggle={event => setShowCalendar(event.currentTarget.open)}>
       <summary>Lịch công tác KTV · 7 ngày tới</summary>
       <ApiState vietnamese {...calendar} />
       {calendar.data && <DataTable caption="Lịch công tác KTV" rows={[...calendar.data.installations, ...calendar.data.services]
@@ -142,7 +147,7 @@ function InstallationJobDetail({ jobId }) {
         { key: 'workEndAt', header: 'Kết thúc công tác', render: displayVietnameseTime },
       ]} />}
     </details>}
-    {selected && <SectionCard title="Thông tin lắp đặt">
+    {selected && !fieldSection && <SectionCard title="Thông tin lắp đặt">
       {selected.hasCustomerAcceptance && can(P.INSTALLATION_ACCEPTANCE_VIEW) &&
         <Link className="app-ui-button" to={jobRoute + '/' + selected.id + '/acceptance'}>Xem kết quả lắp đặt</Link>}
       {paidJob ? <p>Kỹ thuật viên {selected.technicianName ?? '#' + selected.technicianId} · Lịch lắp đặt {displayVietnameseTime(selected.scheduledAt)} đến {displayVietnameseTime(selected.scheduledEndAt)}</p>
