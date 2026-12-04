@@ -4,7 +4,7 @@ import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { displayVietnameseTime as time } from '../../utils/display'
 import ApiState from '../../components/app/ApiState'
-import { FieldReportContent } from '../../components/app/InstallationFieldWork'
+import { FieldReportContent, ReportVersionList } from '../../components/app/InstallationFieldWork'
 import InstallationReports from '../../components/app/InstallationReports'
 import { DataTable, FilterBar, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
 
@@ -111,6 +111,9 @@ export function InstallationReportAdminDetailPage() {
 }
 
 function FieldReportDetail({ path, jobId, reportId, params }) {
+  const [reportParams, setReportParams] = useSearchParams()
+  const sections = [['progress', 'Tiến độ'], ['devices', 'Thiết bị'], ['tests', 'Kết quả kiểm thử'], ['reports', 'Báo cáo']]
+  const area = sections.some(([key]) => key === reportParams.get('view')) ? reportParams.get('view') : 'reports'
   const view = useApiQuery(path, signal => api.request(path, { signal }))
   const detailPath = path + '/reports/' + reportId
   const detail = useApiQuery(detailPath, signal => api.request(detailPath, { signal }))
@@ -134,7 +137,7 @@ function FieldReportDetail({ path, jobId, reportId, params }) {
     if (!canReview || !decision || pending) return
     setPending(true); setError('')
     try {
-      await api.request(path + '/reports/review', { method: 'POST', retry: false, body: {
+      await api.request(path + '/reports/review', { method: 'POST', retry: false, toast: false, body: {
         reportId: row.report.id, expectedRevision: decision.revision, accept: decision.accept, reason,
       } })
       setNotice(decision.accept ? 'Đã duyệt báo cáo.' : 'Đã trả lại báo cáo để chỉnh sửa.')
@@ -148,9 +151,20 @@ function FieldReportDetail({ path, jobId, reportId, params }) {
     <ApiState vietnamese {...view} /><ApiState vietnamese {...detail} />
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
-    {row && <SectionCard title={'Báo cáo phiên bản ' + row.report.revision}>
-      <FieldReportContent data={row} serverTime={current?.serverTime ?? row.report.createdAt} />
-      {canReview && (decision ? <form className="management-form" onSubmit={review}>
+    {row && <><p><strong>Nhiệm vụ #{jobId} · {row.farmName || 'Trang trại'} · Phiên bản {row.report.revision}</strong>
+      {' · '}{reports[row.report.status]}{row.report.technicianId && ' · KTV #' + row.report.technicianId}</p>
+    <nav className="app-ui installation-work-nav" aria-label="Nội dung báo cáo">
+      {sections.map(([key, text]) => <button type="button" key={key} className={button}
+        aria-current={key === area ? 'page' : undefined} onClick={() => setReportParams(previous => {
+          const next = new URLSearchParams(previous)
+          next.set('view', key)
+          return next
+        })}>{text}</button>)}
+    </nav><SectionCard title={(sections.find(([key]) => key === area)?.[1] ?? 'Báo cáo') + ' · Phiên bản ' + row.report.revision}>
+      <FieldReportContent data={row} serverTime={current?.serverTime ?? row.report.createdAt} area={area} />
+      {area === 'progress' && current?.trips.find(trip => trip.id === row.trip.id)?.returnedAt &&
+        <p>Đã xác nhận về trụ sở {time(current.trips.find(trip => trip.id === row.trip.id).returnedAt)}</p>}
+      {area === 'reports' && canReview && (decision ? <form className="management-form" onSubmit={review}>
         <label>{decision.accept ? 'Ghi chú xử lý' : 'Lý do yêu cầu chỉnh sửa'}
           <textarea value={reason} onChange={event => setReason(event.target.value)} maxLength={2000} required={!decision.accept} />
         </label>
@@ -163,12 +177,9 @@ function FieldReportDetail({ path, jobId, reportId, params }) {
           onClick={() => start(true)}>{row.report.complete ? 'Duyệt kỹ thuật' : 'Xác nhận và xử lý bổ sung'}</button>
         <button className={button} type="button" onClick={() => start(false)}>Yêu cầu chỉnh sửa</button>
       </div>)}
-    </SectionCard>}
-    {current?.reports.length > 0 && <SectionCard title="Lịch sử phiên bản"><DataTable vietnamese rows={current.reports} columns={[
-      { key: 'revision', header: 'Phiên bản' }, { key: 'createdAt', header: 'Thời điểm gửi', render: time },
-      { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={reports[value]} /> },
-      { key: 'action', header: 'Thao tác', render: (_, record) => String(record.id) === reportId ? 'Đang xem' :
-        <Link className={button} to={withQuery(reportPath(jobId, record.id), params)}>Xem phiên bản</Link> },
-    ]} /></SectionCard>}
+    </SectionCard></>}
+    {current?.reports.length > 0 && <SectionCard title="Lịch sử phiên bản"><ReportVersionList rows={current.reports}
+      action={record => String(record.id) === reportId ? <span aria-current="page">Đang xem</span> :
+        <Link className={button} to={withQuery(reportPath(jobId, record.id), params)}>Xem phiên bản</Link>} /></SectionCard>}
   </>
 }

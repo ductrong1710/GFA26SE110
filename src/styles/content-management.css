@@ -250,3 +250,16 @@
   .content-editor-form .management-form { padding: 18px; }
   .quick-contact-grid { grid-template-columns: minmax(0, 1fr); }
 }
+.inventory-physical-cards { display: none; }
+@media (max-width: 900px) {
+  .inventory-physical-table { display: none; }
+  .inventory-physical-cards { display: grid; gap: 12px; }
+  .inventory-physical-cards article {
+    min-width: 0;
+    padding: 14px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-sm);
+    overflow-wrap: anywhere;
+  }
+  .inventory-physical-cards .app-ui-actions { flex-wrap: wrap; }
+}

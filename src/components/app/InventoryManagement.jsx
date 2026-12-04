@@ -11,9 +11,10 @@ import Breadcrumb from '../Breadcrumb'
 import ManagementDialog from './ManagementDialog'
 import CatalogProductImage from './CatalogProductImage'
 import EvidenceImages from './EvidenceImages'
+import { DeviceIdentifier } from './InstallationTests'
 
 const root = '/api/admin/inventory'
-const statusLabels = { Available: 'Khả dụng', Damaged: 'Hư hỏng', Retired: 'Ngừng sử dụng', Issued: 'Đã xuất kho' }
+const statusLabels = { Available: 'Khả dụng', Damaged: 'Lỗi · Chờ kiểm tra', Retired: 'Ngừng sử dụng', Issued: 'Đã xuất kho', WaitingRepair: 'Chờ sửa chữa' }
 const statusLabel = value => statusLabels[value] ?? Object.values(statusLabels)[value] ?? '—'
 const pageSize = 10
 const measurementsList = json => {
@@ -467,6 +468,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
   const [editing, setEditing] = useState(null)
   const [editingType, setEditingType] = useState(null)
   const [receiptId, setReceiptId] = useState(null)
+  const [historySerial, setHistorySerial] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const query = { page, pageSize, search, status, batch, date }
@@ -475,6 +477,8 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
   historyOnly || Boolean(selected))
   const receipt = useApiQuery('stock-receipt:' + receiptId, signal =>
     api.request(root + '/imports/' + receiptId, { signal }), Boolean(receiptId))
+  const deviceHistory = useApiQuery('stock-movements:' + historySerial, signal =>
+    api.request(root + '/history', { query: { search: historySerial, pageSize: 20 }, signal }), Boolean(historySerial))
   const products = stock.data ?? []
   const product = products.find(entry => entry.id === selected)
   const totals = products.reduce((sum, entry) => ({
@@ -492,11 +496,17 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
       await api.put(root + '/devices/' + editing.id + '/status', {
         expectedStatus: typeof editing.status === 'number' ? editing.status : Object.keys(statusLabels).indexOf(editing.status),
         status: Number(values.get('status')), reason: values.get('reason'),
+        inspectionPassed: values.get('inspectionPassed') === 'on',
       })
       setEditing(null); reload()
     } catch (cause) { setError(cause.message) }
     finally { setSaving(false) }
   }
+  const deviceActions = row => <div className="app-ui-actions">
+    {![statusLabels.Retired, statusLabels.Issued].includes(statusLabel(row.status)) &&
+      <button className="app-ui-button" onClick={() => setEditing(row)}>{[statusLabels.Damaged, statusLabels.WaitingRepair].includes(statusLabel(row.status)) ? 'Xử lý thiết bị lỗi' : 'Đổi trạng thái'}</button>}
+    <button className="app-ui-button" onClick={() => setHistorySerial(row.deviceCode)}>Lịch sử</button>
+  </div>
   const columns = historyOnly ? [
     { key: 'id', header: 'Phiếu nhập', render: id => '#' + id },
     { key: 'createdAt', header: 'Thời gian', render: value => displayVietnameseTime(value) },
@@ -511,8 +521,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     { key: 'deviceCode', header: 'Mã serial' }, { key: 'purchasePrice', header: 'Giá nhập', render: value => value == null ? '—' : formatVnd(value) },
     { key: 'batchCode', header: 'Mã lô' }, { key: 'supplier', header: 'Nhà cung cấp' }, { key: 'importDate', header: 'Ngày nhập' },
     { key: 'status', header: 'Trạng thái', render: statusLabel }, { key: 'note', header: 'Ghi chú' },
-    { key: 'actions', header: 'Thao tác', render: (_, row) => ![statusLabels.Retired, statusLabels.Issued].includes(statusLabel(row.status)) &&
-      <button className="app-ui-button" onClick={() => setEditing(row)}>Đổi trạng thái</button> },
+    { key: 'actions', header: 'Thao tác', render: (_, row) => deviceActions(row) },
   ] : [
     { key: 'order', header: 'STT', align: 'center', render: (_, row) => visible.indexOf(row) + 1 },
     { key: 'title', header: 'Thiết bị', render: (title, row) => <div className="inventory-stock-device">
@@ -616,11 +625,22 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         <label>Ngày nhập<input type="date" value={date} onChange={event => { setDate(event.target.value); setPage(1) }} /></label>
       </div>
     </>}
-    <DataTable vietnamese className={listing ? 'inventory-stock-table' : undefined}
+    <div className={selected ? 'inventory-physical-table' : undefined}><DataTable vietnamese className={listing ? 'inventory-stock-table' : undefined}
       caption={historyOnly ? 'Lịch sử kho' : selected ? 'Thiết bị vật lý' : 'Tồn kho thiết bị'} columns={columns}
       rows={historyOnly || selected ? list.data?.items ?? [] : visible.slice((page - 1) * pageSize, page * pageSize)}
       loading={(historyOnly || selected ? list : stock).loading} error={(historyOnly || selected ? list : stock).error?.message}
-      errorAction={<button className="app-ui-button" onClick={reload}>Thử lại</button>} />
+      errorAction={<button className="app-ui-button" onClick={reload}>Thử lại</button>} /></div>
+    {selected && <div className="inventory-physical-cards">
+      {list.loading ? <p role="status">Đang tải thiết bị…</p> : list.error ? <div role="alert">
+        <p>{list.error.message}</p><button className="app-ui-button" onClick={reload}>Thử lại</button>
+      </div> : !list.data?.items.length ? <p>Không tìm thấy thiết bị.</p> : list.data.items.map(row =>
+        <article key={row.id} aria-label={row.deviceCode}>
+          <strong>{product?.title}</strong>
+          <DeviceIdentifier label="Serial" value={row.deviceCode} />
+          <p><span>{statusLabel(row.status)}</span> · Ngày nhập {row.importDate || '—'}</p>
+          {deviceActions(row)}
+        </article>)}
+    </div>}
     <TablePagination page={page} totalItems={historyOnly || selected ? list.data?.pagination.totalItems ?? 0 : visible.length}
       totalPages={historyOnly || selected ? list.data?.pagination.totalPages ?? 1 : Math.ceil(visible.length / pageSize)}
       pageSize={pageSize} onPageChange={setPage} itemLabel={listing ? 'loại thiết bị' : undefined} />
@@ -639,14 +659,32 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         columns={[{ key: 'deviceCode', header: 'Mã thiết bị' }, { key: 'batchCode', header: 'Mã lô' },
           { key: 'purchasePrice', header: 'Giá nhập', render: value => value == null ? '—' : formatVnd(value) }]} />
     </ManagementDialog>}
-    {editing && <ManagementDialog title={'Đổi trạng thái ' + editing.deviceCode} onClose={() => { if (!saving) { setEditing(null); setError('') } }}>
+    {historySerial && <ManagementDialog title="Lịch sử thiết bị" onClose={() => setHistorySerial(null)}>
+      <DeviceIdentifier label="Serial" value={historySerial} />
+      <DataTable vietnamese rows={(deviceHistory.data?.items ?? []).filter(row => row.deviceCode === historySerial)}
+        loading={deviceHistory.loading} error={deviceHistory.error?.message} columns={[
+          { key: 'createdAt', header: 'Thời điểm', render: value => displayVietnameseTime(value) },
+          { key: 'status', header: 'Trạng thái', render: statusLabel },
+          { key: 'reason', header: 'Nội dung' },
+          { key: 'source', header: 'Nơi sử dụng và nguyên nhân', render: (_, row) =>
+            <>{[row.farmName, row.zoneName].filter(Boolean).join(' · ')}{row.faultReason && <p>{row.faultReason}</p>}</> },
+          { key: 'installationJobId', header: 'Nhiệm vụ', render: value => value == null ? '—' :
+            <Link to={'/app/installation-jobs/' + value}>Nhiệm vụ #{value}</Link> },
+        ]} />
+    </ManagementDialog>}
+    {editing && <ManagementDialog title="Xử lý trạng thái thiết bị" onClose={() => { if (!saving) { setEditing(null); setError('') } }}>
+      <DeviceIdentifier label="Serial" value={editing.deviceCode} />
       <form className="management-form" onSubmit={changeStatus}>
         <fieldset className="management-form" disabled={saving}><legend>Trạng thái mới</legend>
           <label>Trạng thái<select name="status" required defaultValue="">
             <option value="">Chọn trạng thái</option>{Object.values(statusLabels).map((label, index) =>
-              label !== statusLabel(editing.status) && label !== statusLabels.Issued && <option key={label} value={index}>{label}</option>)}
+              label !== statusLabel(editing.status) && label !== statusLabels.Issued &&
+              (label !== statusLabels.WaitingRepair || statusLabel(editing.status) === statusLabels.Damaged) &&
+              <option key={label} value={index}>{index === 0 ? 'Xác nhận kiểm tra đạt' : index === 4 ? 'Chuyển sửa chữa' : label}</option>)}
           </select></label>
-          <label>Lý do<textarea name="reason" required maxLength={1000} /></label>
+          <label>Kết quả kiểm tra hoặc nội dung xử lý<textarea name="reason" required maxLength={970} /></label>
+          {[statusLabels.Damaged, statusLabels.WaitingRepair].includes(statusLabel(editing.status)) &&
+            <label style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}><input type="checkbox" name="inspectionPassed" /> Đã kiểm tra thiết bị và xác nhận hoạt động tốt</label>}
           {error && <p role="alert">{error}</p>}
           <button className="app-ui-button app-ui-button--primary">Lưu trạng thái</button>
         </fieldset>

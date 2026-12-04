@@ -95,7 +95,7 @@ function InstallationJobDetail({ jobId }) {
   const calendar = useApiQuery(`installation-calendar:${calendarStart}`, signal => api.request('/api/operations/calendar', { signal,
     query: { from: calendarStart, to: new Date(Date.parse(calendarStart) + 7 * 86400000).toISOString() } }), showCalendar)
   const paidJob = Boolean(selected?.acceptanceDeadlineAt)
-  const fieldSection = paidJob && can(P.INSTALLATIONS_WORK) && selected?.trip &&
+  const fieldSection = paidJob && (can(P.INSTALLATIONS_WORK) || can(P.INSTALLATIONS_REVIEW)) && selected?.trip &&
     ['devices', 'tests', 'issues', 'reports'].includes(params.get('work'))
   const waiting = selected?.status === 'PENDING_ACCEPTANCE'
   const timeLeft = Math.max(0, Math.ceil((Date.parse(selected?.acceptanceDeadlineAt) - now) / 1000))

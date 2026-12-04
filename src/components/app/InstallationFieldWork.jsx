@@ -13,6 +13,7 @@ import InstallationBoundaryEditor, { InstallationBoundarySummary } from './Insta
 import InstallationPlacementMap from './InstallationPlacementMap'
 import InstallationConnections from './InstallationConnections'
 import InstallationTests, { DeviceIdentifier, displaySerial } from './InstallationTests'
+import { measurementLabels } from '../../services/api/installationHardware'
 import InstallationRemediation from './InstallationRemediation'
 import SensorLocationMap from './SensorLocationMap'
 import SiteVisitRouteMap, { routeDistance } from './SiteVisitRouteMap'
@@ -41,6 +42,7 @@ export default function InstallationFieldWork({ job, onChanged }) {
   const [replacement, setReplacement] = useState(null)
   const [openingReplacement, setOpeningReplacement] = useState(false)
   const [connectionMessage, setConnectionMessage] = useState('')
+  const [returnResult, setReturnResult] = useState(null)
   const [params, setParams] = useSearchParams()
   const requested = params.get('work')
   const [opened, setOpened] = useState(() => new Set(requested ? [requested] : []))
@@ -51,6 +53,9 @@ export default function InstallationFieldWork({ job, onChanged }) {
   const report = useApiQuery(path + '/reports/' + reportId, signal => api.request(path + '/reports/' + reportId, { signal }), reportId != null)
   const view = query.data
   const trip = view?.trips.at(-1)
+  const basisReportId = view?.canReview && requested === 'tests' ? view.reports[0]?.id : null
+  const basisPath = path + '/reports/' + basisReportId
+  const basisReport = useApiQuery(basisPath, signal => api.request(basisPath, { signal }), basisReportId != null)
 
   function open(type, data) {
     setError('')
@@ -75,6 +80,7 @@ export default function InstallationFieldWork({ job, onChanged }) {
         method, retry: false, toast: !confirmingReplacement, body: { ...data, expectedRevision: dialog?.revision ?? view.revision },
       })
       if (dialog?.type === 'boundary') boundaryWorkspace.current = { modes: boundaryWorkspace.current.modes }
+      if (pathname === '/trip/finish-return') setReturnResult({ tripId: trip.id, rows: data.stockReturns })
       setDialog(null)
       query.reload()
       onChanged()
@@ -98,27 +104,32 @@ export default function InstallationFieldWork({ job, onChanged }) {
   const waiting = view.faults.filter(fault => !fault.replacementSerial && fault.requested && !fault.reserved)
   const latest = view.reports[0]
   const spares = view.devices.filter(device => device.lineId == null)
-  const groups = [['progress', 'Tiến độ'], ...(trip.departedAt || trip.arrivedAt || view.status === 'READY_TO_TRAVEL'
+  const groups = view.canReview ? [['progress', 'Tiến độ'], ['devices', 'Thiết bị'], ['tests', 'Kết quả kiểm thử'], ['reports', 'Báo cáo']] :
+    [['progress', 'Tiến độ'], ...(trip.departedAt || trip.arrivedAt || view.status === 'READY_TO_TRAVEL'
     ? [['devices', 'Thiết bị']] : []), ...(trip.installationStartedAt ? [['tests', 'Kiểm thử']] : []),
     ['issues', 'Sự cố và dự phòng'], ['reports', 'Báo cáo']]
   const group = groups.some(([id]) => id === requested) ? requested : 'progress'
-  const show = key => view.canReview || group === key
+  const show = key => group === (view.canReview && key === 'issues' ? 'devices' : key)
 
   return <>
     <ApiState vietnamese {...query} />
-    {!view.canReview && <nav className="app-ui installation-work-nav" aria-label="Khu vực công việc lắp đặt">
+    <nav className="app-ui installation-work-nav" aria-label="Khu vực công việc lắp đặt">
       {groups.map(([id, label]) => <button key={id} type="button" className={button} aria-current={show(id) ? 'page' : undefined}
         onClick={() => setParams(previous => {
           const updated = new URLSearchParams(previous)
           updated.set('work', id)
           return updated
         })}>{label}</button>)}
-    </nav>}
+    </nav>
     {show('progress') &&
     <SectionCard title="Chuyến công tác" actions={view.canWork && next && (
       <button type="button" className={primary} onClick={() => open(next)}>{actions[next]}</button>
     )}>
       <TripProgress trip={trip} serverTime={view.serverTime} />
+      {returnResult?.tripId === trip.id && <p role="status">Đã xác nhận về trụ sở.
+        {' '}{returnResult.rows.filter(row => row.condition === 'good').length} spare đã trả,
+        {' '}{returnResult.rows.filter(row => row.condition === 'damaged').length} thiết bị chờ kiểm tra,
+        {' '}{returnResult.rows.filter(row => row.condition === 'missing').length} chưa thu hồi.</p>}
       {view.trips.length > 1 && <details><summary>Lịch sử chuyến công tác</summary>
         {view.trips.slice(0, -1).map(previous => <TripProgress key={previous.id} trip={previous} serverTime={view.serverTime} archived />)}
       </details>}
@@ -172,7 +183,12 @@ export default function InstallationFieldWork({ job, onChanged }) {
       savedMessage={connectionMessage}
       onSaved={message => { setConnectionMessage(message); query.reload(); onChanged() }} />
     </div>}
-    {trip.installationStartedAt && (show('tests') || opened.has('tests')) && <div hidden={!show('tests')}>
+    {view.canReview && show('tests') && <SectionCard title="Kết quả kiểm thử của báo cáo">
+      <ApiState vietnamese {...basisReport} />
+      {basisReport.data ? <ReportTestEvidence tests={basisReport.data.tests} basisId={basisReport.data.basisTestId} /> :
+        basisReportId == null && <p>Chưa có phiên bản báo cáo để đối chiếu kết quả.</p>}
+    </SectionCard>}
+    {!view.canReview && trip.installationStartedAt && (show('tests') || opened.has('tests')) && <div hidden={!show('tests')}>
       <InstallationTests jobId={job.id} revision={view.revision}
         canWork={edit} farmName={view.surveyGeometry?.farmName ?? job.farmName} farmBoundary={view.farmBoundary}
         activeSensors={new Set(view.devices.filter(device => device.positionConfirmed).map(device => device.serialId))}
@@ -232,18 +248,30 @@ export default function InstallationFieldWork({ job, onChanged }) {
     </SectionCard>}
 
     {show('reports') && <SectionCard title="Báo cáo theo chuyến" actions={view.canWork && reportable &&
-      <button className={primary} type="button" disabled={view.canComplete && missingVerification} onClick={() => open('report')}>Lập báo cáo lắp đặt</button>}>
+      <button className={primary} type="button" disabled={view.reportReadiness?.canSubmit === false || view.canComplete && missingVerification}
+        onClick={() => open('report')}>{view.status === 'REWORK' ? 'Chỉnh sửa và gửi lại báo cáo' :
+          view.canComplete ? 'Lập báo cáo hoàn thành' : 'Lập báo cáo chưa hoàn thành'}</button>}>
+      {view.status === 'REWORK' && latest?.reviewNote && <p role="status"><strong>Admin yêu cầu chỉnh sửa</strong> · {latest.reviewNote}</p>}
+      {view.reportReadiness && <>
+        <p><strong>{view.canComplete ? 'Đủ điều kiện báo cáo hoàn thành' : view.reportReadiness.reason}</strong></p>
+        <dl className="farm-detail-grid">
+          <div><dt>Đã xác nhận lắp đặt</dt><dd>{view.reportReadiness.installed}/{view.requirements.reduce((total, row) => total + row.quantity, 0)} thiết bị</dd></div>
+          <div><dt>Kiểm thử toàn Farm</dt><dd>{view.reportReadiness.total != null
+            ? view.reportReadiness.passed + '/' + view.reportReadiness.total + ' cảm biến đạt' : 'Chưa có kết quả'}</dd></div>
+        </dl>
+        {view.reportReadiness.unresolved > 0 && <p><strong>{view.reportReadiness.unresolved} cảm biến chưa đạt trong lần kiểm thử mới nhất</strong></p>}
+        <details><summary>Lịch sử xử lý sự cố</summary>
+          <p>Sửa chữa {view.reportReadiness.repairs} · Thay thế {view.reportReadiness.replacements}
+            {' · Từng ghi nhận chưa khắc phục '}{view.reportReadiness.historicalUnresolved ?? 0}</p>
+        </details>
+        {view.canWork && view.reportReadiness.workArea && <button className={button} type="button"
+          onClick={() => goToWork(view.reportReadiness.workArea)}>{view.reportReadiness.workArea === 'tests' ? 'Mở kiểm thử' : 'Mở thiết bị'}</button>}
+      </>}
       {view.canWork && reportable && view.canComplete && missingVerification && <p role="status">Hoàn tất các mục xác minh bắt buộc trước khi gửi báo cáo hoàn chỉnh.</p>}
-      {view.reports.length ? <DataTable vietnamese rows={view.reports} columns={[
-        { key: 'revision', header: 'Phiên bản' },
-        { key: 'tripId', header: 'Chuyến', render: id => view.trips.find(item => item.id === id)?.number },
-        { key: 'complete', header: 'Kết quả', render: complete => complete ? 'Hoàn thành' : 'Chưa hoàn thành' },
-        { key: 'createdAt', header: 'Thời điểm gửi', render: time },
-        { key: 'status', header: 'Trạng thái', render: (status, row) => <>{reportStatus[status]}{row.reviewNote && <p>{row.reviewNote}</p>}</> },
-        { key: 'details', header: 'Thao tác', render: (_, row) =>
-          view.canReview ? <Link className={button} to={'/app/installation-reports/' + job.id + '/' + row.id}>Xem báo cáo</Link>
-            : <button className={button} type="button" onClick={() => setReportId(row.id)}>Xem báo cáo</button> },
-      ]} /> : <p>Chưa có báo cáo đã gửi.</p>}
+      {view.reports.length ? <ReportVersionList rows={view.reports} trips={view.trips} action={row =>
+        view.canReview ? <Link className={button} to={'/app/installation-reports/' + job.id + '/' + row.id}>Xem báo cáo</Link>
+          : <button className={button} type="button" onClick={() => setReportId(row.id)}>Xem báo cáo</button>} />
+        : <p>Chưa có báo cáo đã gửi.</p>}
     </SectionCard>}
 
     {reportId != null && !dialog && <ManagementDialog title="Báo cáo lắp đặt" onClose={() => setReportId(null)} closeLabel="Đóng">
@@ -263,28 +291,135 @@ export default function InstallationFieldWork({ job, onChanged }) {
         complete: false, ...view.draft, verification: [result],
       }, 'PUT')} />
     </ManagementDialog>}
-    {dialog && !['boundary', 'verification'].includes(dialog.type) && <FieldDialog key={dialog.type + ':' + (dialog.data?.serialId ?? '')} {...{ dialog, view, pending, error, change }}
+    {dialog?.type === 'finish-return' && <StockReturnDialog rows={view.stockReturns ?? []} retained={view.stockRetainedAtFarm ?? 0} {...{ job, pending, error }}
+      save={stockReturns => change('/trip/finish-return', { stockReturns })} close={() => setDialog(null)} />}
+    {dialog && !['boundary', 'verification', 'finish-return'].includes(dialog.type) && <FieldDialog key={dialog.type + ':' + (dialog.data?.serialId ?? '')} {...{ dialog, view, pending, error, change }}
       close={() => setDialog(null)} />}
   </>
 }
 
-export function FieldReportContent({ data, serverTime }) {
+const stockReturnLabels = { good: 'Mang về, còn tốt', damaged: 'Mang về, bị hỏng', missing: 'Chưa thu hồi' }
+
+export function ReportVersionList({ rows, trips, action }) {
+  return <ul className="app-ui-actions" style={{ listStyle: 'none', padding: 0 }}>
+    {rows.map(row => <li key={row.id}>
+      <strong>Phiên bản {row.revision}</strong>
+      <p>{trips && 'Chuyến ' + (trips.find(item => item.id === row.tripId)?.number ?? '—') + ' · '}{time(row.createdAt)}</p>
+      <p>{row.complete ? 'Hoàn thành' : 'Chưa hoàn thành'} · {reportStatus[row.status]}</p>
+      {row.reviewNote && <p>{row.reviewNote}</p>}
+      {action(row)}
+    </li>)}
+  </ul>
+}
+
+function StockReturnDialog({ rows, retained, job, pending, error, save, close }) {
+  const [conditions, setConditions] = useState({})
+  const [reasons, setReasons] = useState({})
+  const needsReason = row => row.condition !== 'damaged' && conditions[row.serialId] === 'damaged'
+  return <ManagementDialog title="Xác nhận đã về trụ sở" closeLabel="Đóng" onClose={close} closeDisabled={pending}>
+    <form className="management-form" onSubmit={event => {
+      event.preventDefault()
+      save(rows.map(row => ({ serialId: row.serialId, condition: conditions[row.serialId], reason: reasons[row.serialId] })))
+    }}>
+      <p>Nhiệm vụ #{job.id}{job.farmName && ' · ' + job.farmName}</p>
+      <dl className="farm-detail-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px 16px' }}>
+        <div><dt>Serial đã xuất cần đối soát</dt><dd>{rows.length + retained}</dd></div>
+        <div><dt>Giữ tại Farm</dt><dd>{retained}</dd></div>
+        {Object.entries(stockReturnLabels).map(([key, label]) => <div key={key}><dt>{label}</dt>
+          <dd>{rows.filter(row => conditions[row.serialId] === key).length}</dd></div>)}
+      </dl>
+      {rows.length ? <p>Chọn tình trạng thực tế của từng thiết bị khi về trụ sở.</p> : <p>Chuyến này không có thiết bị cần đối soát.</p>}
+      {Object.keys(stockReturnLabels).map(key => {
+        const candidates = rows.filter(row => row.condition === key)
+        return candidates.length > 0 && <fieldset key={key}>
+          <legend>{key === 'good' ? 'Spare chưa sử dụng' : key === 'damaged' ? 'Thiết bị đã báo lỗi' : 'Thiết bị chính chưa lắp'}</legend>
+          {candidates.map(row => <div key={row.serialId}><DeviceIdentifier label="Serial" value={row.serial} /><label>{row.name}
+            <select required value={conditions[row.serialId] ?? ''} onChange={event => setConditions(previous => ({
+              ...previous, [row.serialId]: event.target.value,
+            }))}>
+              <option value="">Xác nhận tình trạng</option>
+              {key === 'good' && <option value="good">{stockReturnLabels.good}</option>}
+              <option value="damaged">{stockReturnLabels.damaged}</option>
+              <option value="missing">{stockReturnLabels.missing}</option>
+            </select>
+          </label>
+          {needsReason(row) && <label>Nguyên nhân hỏng<textarea required maxLength={900} value={reasons[row.serialId] ?? ''}
+            onChange={event => setReasons(previous => ({ ...previous, [row.serialId]: event.target.value }))} /></label>}
+          </div>)}
+        </fieldset>
+      })}
+      {error && <p role="alert">{error}</p>}
+      <div className="app-ui-actions">
+        <button type="button" className={button} onClick={close} disabled={pending}>Hủy</button>
+        <button className={primary} disabled={pending || rows.some(row => !conditions[row.serialId] || needsReason(row) && !reasons[row.serialId]?.trim())}>Xác nhận về và hoàn trả</button>
+      </div>
+    </form>
+  </ManagementDialog>
+}
+
+export function FieldReportContent({ data, serverTime, area = 'all' }) {
+  const showArea = value => area === 'all' || area === value
   return <>
+    {showArea('reports') && <>
+    {data.farmName && <p>{data.farmName}</p>}
     <p>{data.report.complete ? 'Lắp đặt hoàn thành' : 'Lắp đặt chưa hoàn thành'} · {reportStatus[data.report.status]}</p>
+    {data.report.technicianId && <p>KTV #{data.report.technicianId} · {time(data.report.createdAt)}</p>}
     <p>{data.report.notes}</p>
     {data.report.reason && <p>Nguyên nhân: {data.report.reason}</p>}
     {data.report.reviewNote && <p>Ghi chú xử lý: {data.report.reviewNote}</p>}
     {data.report.proposedReturnVisitAt && <p>Lịch quay lại dự kiến {time(data.report.proposedReturnVisitAt)}</p>}
-    <TripProgress trip={data.trip} serverTime={serverTime} archived />
+    <h3>Ảnh đến trang trại</h3><EvidenceImages vietnamese images={data.arrivalImages} />
+    <h3>Ảnh lắp đặt</h3><EvidenceImages vietnamese images={data.images} />
+    {data.tests?.some(test => test.remediations?.length) && <details>
+      <summary>Lịch sử xử lý sự cố</summary>
+      {data.tests.flatMap(test => (test.remediations ?? []).map(item => <div key={item.requestId}>
+        <p>Lần {test.number} · {item.action === 'repair' ? 'Sửa chữa' : item.action === 'replace' ? 'Thay thế' : 'Chưa khắc phục'} · {time(item.createdAt)}</p>
+        <DeviceIdentifier label="Serial" value={item.serial} />
+        <DeviceIdentifier label="Serial thay thế" value={item.replacementSerial} />
+        <p>{item.reason}</p>{item.repairNotes && <p>{item.repairNotes}</p>}
+        {item.retestNumber && <p>Kiểm thử lại lần {item.retestNumber} · {item.retestStatus === 'Verified' ? 'Đạt' : 'Chưa đạt'}</p>}
+        <EvidenceImages vietnamese images={item.images} />
+      </div>))}
+    </details>}</>}
+    {showArea('progress') && <TripProgress trip={data.trip} serverTime={serverTime} archived />}
+    {showArea('devices') && <>
     {data.surveyGeometry && <InstallationBoundarySummary survey={data.surveyGeometry} geometry={data.actualGeometry} devices={data.devices} />}
     {data.verification && <><h3>Xác minh thông tin khảo sát</h3><VerificationTable verification={data.verification} /></>}
     <DeviceGroups {...data} />
     <h3>Dự phòng chưa sử dụng khi lập báo cáo</h3>
     <SpareSummary devices={data.devices} />
     <FaultList faults={data.faults} />
-    <h3>Ảnh đến trang trại</h3><EvidenceImages vietnamese images={data.arrivalImages} />
-    <h3>Ảnh lắp đặt</h3><EvidenceImages vietnamese images={data.images} />
+    </>}
+    {showArea('tests') && <ReportTestEvidence tests={data.tests} basisId={data.basisTestId} />}
   </>
+}
+
+function ReportTestEvidence({ tests, basisId }) {
+  if (!tests?.length) return <p>Phiên bản báo cáo này chưa có dữ liệu từ lần kiểm thử toàn Farm.</p>
+  return <>{tests.map(test => {
+    const result = test.results ?? []
+    return <details key={test.id} open={test.id === basisId ? true : undefined}>
+      <summary>Lần {test.number}{test.id === basisId && ' · Căn cứ báo cáo'} · {
+        result.length ? result.filter(row => row.status === 'Passed').length + '/' + result.length + ' đạt' : 'Chưa có kết quả'}</summary>
+      {test.snapshot.zones.map(zone => {
+        const sensors = result.filter(row => row.target.zoneId === zone.id)
+        return <details key={zone.id}><summary>{zone.name} · {sensors.filter(row => row.status === 'Passed').length}/{sensors.length} đạt</summary>
+          {test.snapshot.configurations.filter(version => version.configuration.zoneId === zone.id).map(version => <div key={version.id}>
+            <DeviceIdentifier label="Sensor Gateway" value={version.configuration.sensorGatewaySerial} />
+            <p>Phiên bản cấu hình {version.version} · UAV Gateway {version.uavGatewayAcknowledgedAt ? 'đã ACK' : 'chưa ACK'} · Sensor Gateway {version.sensorGatewayAcknowledgedAt ? 'đã ACK' : 'chưa ACK'}</p>
+            {version.configuration.sensors.map(sensor => {
+              const entry = sensors.find(row => row.target.setupId === sensor.setupId)
+              return <div key={sensor.setupId}>
+                <DeviceIdentifier label={test.snapshot.channels.find(channel => channel.serialId === sensor.serialId)?.deviceName ?? 'Cảm biến'} value={sensor.serial} />
+                {entry && <p>{entry.status === 'Passed' ? 'Đạt' : 'Chưa đạt'} · {
+                  entry.target.measurements.map(item => measurementLabels[item.measurementCode] ?? item.measurementCode).join(', ')}</p>}
+              </div>
+            })}
+          </div>)}
+        </details>
+      })}
+    </details>
+  })}</>
 }
 
 function useServerTime(serverTime, active) {
