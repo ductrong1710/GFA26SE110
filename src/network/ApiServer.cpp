@@ -2,6 +2,7 @@
 #include "Credentials.h"
 #include "protocol/MeasurementCodec.h"
 #include "protocol/JsonSafety.h"
+#include "protocol/DriverManifest.h"
 #include "ErrorCodes.h"
 #include "Logger.h"
 #include <ESP8266WiFi.h>
@@ -13,8 +14,23 @@ void ApiServer::begin() {
     server_.on("/api/node/ack",HTTP_POST,[this]() { if (authenticate() && body()) ack(); });
     server_.on("/api/node/health",HTTP_GET,[this]() { if (authenticate()) health(); });
     server_.on("/api/node/time",HTTP_POST,[this]() { if (authenticate() && body()) setTime(); });
+    server_.on("/api/node/drivers",HTTP_GET,[this]() { if (authenticate()) drivers(); });
     server_.onNotFound([this]() { error(404,"NOT_FOUND","Endpoint not found"); });
     server_.begin(); Logger::log("API","HTTP server started on port 80");
+}
+void ApiServer::drivers() {
+    // Metadata is built on demand; do not enlarge every existing response buffer.
+    DynamicJsonDocument manifest(DriverManifest::CAPACITY);
+    if (!DriverManifest::build(manifest, drivers_)) {
+        error(500, ErrorCodes::INTERNAL_ERROR, "Driver manifest capacity exceeded"); return;
+    }
+    String output;
+    if (!output.reserve(measureJson(manifest))) {
+        error(503, ErrorCodes::INTERNAL_ERROR, "Insufficient memory for driver manifest"); return;
+    }
+    serializeJson(manifest, output);
+    server_.sendHeader("Cache-Control", "no-store");
+    server_.send(200, "application/json", output);
 }
 bool ApiServer::authenticate() {
     bool valid = true;

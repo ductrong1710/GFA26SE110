@@ -16,7 +16,7 @@ private:
     TimeManager time_;
     WiFiManager wifi_;
     GatewayClient gateway_{wifi_};
-    ApiServer api_{queue_,time_};
+    ApiServer api_{queue_,time_,sensors_.drivers()};
     uint32_t lastSample_ = 0;
     uint32_t lastDhtLog_ = 0;
     RetryTimer maintenance_;

@@ -134,24 +134,24 @@ $pio = "$env:USERPROFILE/.platformio/penv/Scripts/platformio.exe"
 & "$env:USERPROFILE/.platformio/penv/Scripts/python.exe" tests/run_host.py
 ```
 
-The existing Windows host runner requires toolchain-gccmingw32 in PlatformIO packages and ArduinoJson downloaded by the demo environment build. It discovers all `tests/host/*_test.cpp`: currently **8 executables** (including flash_partition_test, which exits silently on success). No Unity/native PlatformIO test environment was added; `tests/run_host.py` remains the authoritative host suite. There is no `build_src_filter` override; PlatformIO recursively compiles all 9 firmware .cpp files under src. `-Isrc` permits qualified module headers in both application code and the generated bounded web-server library.
+The existing Windows host runner requires toolchain-gccmingw32 in PlatformIO packages and ArduinoJson downloaded by the demo environment build. It discovers all `tests/host/*_test.cpp`: currently **14 executions from 11 test sources** (8 existing tests plus 3 driver/API tests compiled in demo and physical modes; flash_partition_test exits silently on success). No Unity/native PlatformIO test environment was added; `tests/run_host.py` remains the authoritative host suite. There is no `build_src_filter` override; PlatformIO recursively compiles all 13 firmware .cpp files under src. `-Isrc` permits qualified module headers in both application code and the generated bounded web-server library.
 
 Use [hardware acceptance procedures](docs/deployment/TESTING.md) only when explicitly performing supervised board checks. Current firmware is DHT11 GPIO4/D2 plus soil A0; older implementation evidence can mention DHT22. No hardware checks were executed in Phase 3. Do not run uploadfs or erase an established node; the existing blank-partition-only initialization behavior was preserved.
 
 ## Project tree and file inventory
 
-All files below were created for this implementation. No pre-existing source file
-was modified; the master prompt, ESP32 and backend were unchanged. The pre-existing
-deleted root AGENTS/API/ARCHITECTURE/BUSINESS_RULES/DATABASE documents were preserved
-as found, not restored. Build-generated files are excluded from this tree.
+Current source layout after IoT Phases 3 and 4 is shown below. Historical implementation details remain in the linked reports. Build-generated files are excluded from this tree.
 
 ```text
 src/
   main.cpp
   app/NodeApp.{h,cpp}
   sensors/SensorManager.{h,cpp}, SensorMath.h
+  drivers/ISensorDriver.h, DriverDescriptor.h, DriverRegistry.{h,cpp}
+  drivers/dht/Dht11Driver.{h,cpp}
+  drivers/soil/SoilMoistureDriver.{h,cpp}
   network/ApiServer.{h,cpp}, GatewayClient.{h,cpp}, WiFiManager.{h,cpp}, HttpBounds.h
-  protocol/MeasurementCodec.h, GatewayProtocol.h, JsonSafety.h
+  protocol/MeasurementCodec.h, GatewayProtocol.h, JsonSafety.h, DriverManifest.{h,cpp}
   storage/StorageManager.{h,cpp}, MeasurementQueue.{h,cpp}, RecordStore.h, FlashPartitionCheck.h
   time/TimeManager.{h,cpp}
 include/                       # shared Config, Credentials, Secrets, Models, errors/logging/retry
@@ -190,3 +190,16 @@ docs/architecture/, protocol/, deployment/, development/, superpowers/
   Upgrading that pinned core requires re-review; unmatched patch sites fail the build.
 - CRC detects accidental corruption; it is not cryptographic authentication. Failed
   committed storage requires manual recovery; firmware never formats away evidence.
+
+## IoT Phase 4: Driver Registry
+
+`SensorManager` reads the compiled DHT11 and SOIL_MOISTURE drivers through one registry.
+`GET /api/node/drivers` uses the same device/gateway authentication as existing routes.
+It describes supported drivers, their enabled state, configuration schema and last health;
+it does not read sensors or acknowledge records. Demo firmware is explicitly labelled.
+Firmware metadata version is now 1.1.0. Existing measurement keys and LittleFS layout are unchanged.
+
+- [Driver manifest contract and adding a driver](docs/protocol/DRIVER_MANIFEST.md)
+- [Phase 4 report and verification](docs/development/SENSOR_DRIVER_REGISTRY_REPORT.md)
+
+No runtime configuration endpoint, Backend catalog or Pi manifest synchronization has been added.

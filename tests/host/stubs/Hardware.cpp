@@ -1,0 +1,13 @@
+#include "Arduino.h"
+#include "DHT.h"
+#include "ESP8266WiFi.h"
+#include "ESP8266WebServer.h"
+namespace HardwareStub {
+int adc = 575, adcReads = 0, randomReads = 0, lastAnalogPin = -1;
+float temperature = 28.5f, humidity = 65.0f;
+int dhtBegins = 0, dhtReads = 0, dhtPin = -1, dhtType = -1;
+}
+SerialStub Serial;
+WiFiStub WiFi;
+EspStub ESP;
+ESP8266WebServer* ESP8266WebServer::instance = nullptr;

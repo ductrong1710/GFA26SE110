@@ -1,17 +1,12 @@
 #pragma once
-#include "Models.h"
-#include "Config.h"
-#if !DEMO_MODE
-#include <DHT.h>
-#endif
+#include "drivers/DriverRegistry.h"
 class SensorManager {
 public:
     bool begin();
     SensorReading readSensors();
     void logDhtReading();
     void logSoilReading();
+    const DriverRegistry& drivers() const { return drivers_; }
 private:
-#if !DEMO_MODE
-    DHT dht_{Config::DHT_PIN, DHT11};
-#endif
+    DriverRegistry drivers_;
 };
