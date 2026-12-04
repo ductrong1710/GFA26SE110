@@ -1,34 +1,134 @@
-import { parseVietnamDateTime, vietnamDateTimeInput } from '../../utils/display'
+import { displayVietnameseTime, parseVietnamDateTime, vietnamDateTimeInput } from '../../utils/display'
 import { useState } from 'react'
 import { api } from '../../services/api'
 import { listAll } from '../../services/api/resources'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import ApiState from './ApiState'
 
-export default function JobAssignmentForm({ requestId, job, onSaved }) {
-  const [values, setValues] = useState({ technicianId: job?.technicianId ?? '', scheduledAt: vietnamDateTimeInput(job?.scheduledAt), note: '' })
+const duration = seconds => Number.isFinite(seconds) && seconds >= 0
+  ? `${Math.floor(seconds / 60)} phút ${seconds % 60} giây` : '—'
+const asHours = minutes => minutes == null ? '' : String(Number((minutes / 60).toFixed(8))).replace('.', ',')
+
+function asMinutes(input) {
+  const value = input.trim()
+  if (!/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(value)) return null
+  const minutes = Number(value.replace(',', '.')) * 60
+  const rounded = Math.round(minutes)
+  return rounded <= 2147483647 && Math.abs(minutes - rounded) <= 0.000001 ? rounded : null
+}
+
+export function InstallationTripTimes({ trip }) {
+  return <dl>
+    <dt>Trụ sở</dt><dd>{trip.officeName}</dd>
+    <dt>Di chuyển chiều đi</dt><dd>{duration(trip.outboundSeconds)}</dd>
+    <dt>Di chuyển chiều về</dt><dd>{duration(trip.returnSeconds)}</dd>
+    <dt>Xuất phát sớm nhất</dt><dd>{displayVietnameseTime(trip.earliestDepartureAt)}</dd>
+    <dt>Xuất phát muộn nhất</dt><dd>{displayVietnameseTime(trip.latestDepartureAt)}</dd>
+    <dt>Hoàn thành dự kiến</dt><dd>{displayVietnameseTime(trip.expectedCompletionAt)}</dd>
+    <dt>Về trụ sở dự kiến</dt><dd>{displayVietnameseTime(trip.expectedReturnAt)}</dd>
+  </dl>
+}
+
+export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcceptance = false, vietnamese = false,
+  requestedInstallationAt = job?.requestedInstallationAt, supplement = false }) {
+  const label = (vi, en) => vietnamese ? vi : en
+  const suggested = Date.parse(requestedInstallationAt) > Date.now() ? requestedInstallationAt : null
+  const initialStart = supplement ? suggested : job?.scheduledAt ?? (requiresAcceptance ? suggested : null)
+  const [values, setValues] = useState({ technicianId: job?.technicianId ?? '', scheduledAt: vietnamDateTimeInput(initialStart),
+    officeCode: job?.trip?.officeCode ?? '', preparationHours: asHours(job?.trip?.preparationMinutes),
+    installationHours: asHours(job?.trip?.installationMinutes), note: '' })
   const [pending, setPending] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
+  const [preview, setPreview] = useState(null)
   const [error, setError] = useState('')
-  const technicians = useApiQuery('installation-technicians', signal => listAll('/api/installation-jobs/technicians', {}, signal))
+  const from = parseVietnamDateTime(values.scheduledAt)
+  const preparationMinutes = asMinutes(values.preparationHours)
+  const installationMinutes = asMinutes(values.installationHours)
+  const validTrip = Boolean(values.officeCode && +from > Date.now() && preparationMinutes !== null && installationMinutes > 0)
+  const trip = validTrip ? { officeCode: values.officeCode, appointmentAt: from.toISOString(),
+    preparationMinutes, installationMinutes } : null
+  const tripKey = JSON.stringify(trip)
+  const plan = validTrip && preview?.key === tripKey ? preview.plan : null
+  const offices = useApiQuery('installation-offices', signal => api.request('/api/site-visit-offices', { signal }), requiresAcceptance)
+  const technicians = useApiQuery('installation-technicians', signal => listAll('/api/installation-jobs/technicians', {}, signal), !requiresAcceptance)
+  const availability = useApiQuery(`installation-availability:${job?.id ?? requestId}:${plan?.earliestDepartureAt}:${plan?.expectedReturnAt}`, signal =>
+    api.request('/api/operations/available-technicians', { signal, query: { from: plan.earliestDepartureAt, to: plan.expectedReturnAt,
+      installationTrip: true, ...(job && { excludeType: 'INSTALLATION', excludeId: job.id }) } }), requiresAcceptance && Boolean(plan))
+  const options = availability.data?.technicians
+  const validTechnician = !requiresAcceptance || options?.some(item => String(item.id) === String(values.technicianId))
+  async function previewTrip() {
+    if (!trip || previewing) return
+    setPreviewing(true); setError(''); setPreview(null)
+    try {
+      const result = await api.request(`/api/installation-requests/${requestId ?? job.installationRequestId}/trip-preview`, {
+        method: 'POST', retry: false, body: trip,
+      })
+      setPreview({ key: tripKey, plan: result })
+    } catch (err) { setError(err.message) } finally { setPreviewing(false) }
+  }
   async function save(event) {
-    event.preventDefault(); if (pending) return
+    event.preventDefault(); if (pending || (requiresAcceptance && (!plan || !validTechnician || availability.loading))) return
     setPending(true); setError('')
     try {
+      if (supplement) {
+        await api.request('/api/installation-jobs/' + job.id + '/field-work/trip/schedule', {
+          method: 'POST', retry: false, body: { expectedRevision: job.revision, trip },
+          toastMessage: 'Đã lập lịch chuyến lắp đặt bổ sung.',
+        })
+        onSaved()
+        return
+      }
       const row = await api.request(job ? `/api/installation-jobs/${job.id}/assignment` : `/api/installation-requests/${requestId}/jobs`, {
-        method: 'POST', toastMessage: 'Technician assigned successfully.', body: { expectedRevision: job?.revision ?? 0, technicianId: Number(values.technicianId), scheduledAt: parseVietnamDateTime(values.scheduledAt).toISOString(), note: values.note },
+        method: 'POST', toastMessage: requiresAcceptance ? 'Đã phân công. Chờ kỹ thuật viên tiếp nhận.' : label('Đã phân công kỹ thuật viên.', 'Technician assigned successfully.'),
+        body: { expectedRevision: job?.revision ?? 0, technicianId: Number(values.technicianId), scheduledAt: from.toISOString(),
+          ...(requiresAcceptance && { trip }), note: values.note },
       })
       onSaved(row)
-    } catch (err) { setError(err.message) } finally { setPending(false) }
+    } catch (err) {
+      setError(vietnamese && !requiresAcceptance ? 'Không thể lưu phân công. Hãy kiểm tra lịch và kỹ thuật viên.' : err.message)
+    } finally { setPending(false) }
   }
   const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
-  return <form className="management-form" onSubmit={save} aria-label="Installation assignment">
-    <ApiState loading={technicians.loading} error={technicians.error} />
-    <fieldset disabled={pending} className="management-form"><legend>{job ? 'Reassign or reschedule' : 'Schedule installation'}</legend>
-      <label>Technician<select required {...field('technicianId')}><option value="">Choose active technician</option>
+  if (requiresAcceptance) return <form className="management-form" onSubmit={save} aria-label="Lập lịch và phân công kỹ thuật viên">
+    <p>Lịch khách đề nghị {displayVietnameseTime(requestedInstallationAt)}</p>
+    <ApiState vietnamese {...offices} />
+    <ApiState vietnamese {...availability} />
+    <fieldset disabled={pending || previewing} className="management-form">
+      <label>Trụ sở<select required {...field('officeCode')}>
+        <option value="">Chọn trụ sở</option>
+        {(offices.data ?? []).filter(office => office.coordinates).map(office => <option key={office.code} value={office.code}>{office.label}</option>)}
+      </select></label>
+      <label>Giờ hẹn lắp đặt<input type="datetime-local" required {...field('scheduledAt')} /></label>
+      <label>Thời gian chuẩn bị (giờ)<input inputMode="decimal" placeholder="Ví dụ 0,5" required
+        aria-invalid={Boolean(values.preparationHours && preparationMinutes === null)} {...field('preparationHours')} /></label>
+      <label>Thời gian lắp đặt dự kiến (giờ)<input inputMode="decimal" placeholder="Ví dụ 1,5" required
+        aria-invalid={Boolean(values.installationHours && !(installationMinutes > 0))} {...field('installationHours')} /></label>
+      {((values.preparationHours && preparationMinutes === null) || (values.installationHours && !(installationMinutes > 0))) &&
+        <p role="alert">Nhập số giờ quy đổi được sang phút nguyên. Thời gian chuẩn bị có thể bằng 0 và thời gian lắp đặt phải lớn hơn 0.</p>}
+      <button type="button" className="app-ui-button" disabled={!validTrip} onClick={previewTrip}>{previewing ? 'Đang tính tuyến…' : 'Tính lịch công tác'}</button>
+      {plan && <InstallationTripTimes trip={plan} />}
+      {!supplement && <label>Kỹ thuật viên<select required disabled={!plan || availability.loading} {...field('technicianId')}>
+        <option value="">Chọn kỹ thuật viên có lịch phù hợp</option>
+        {(options ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}
+      </select></label>}
+      {plan && !availability.loading && options?.length === 0 && <p>Không có kỹ thuật viên rảnh trong khoảng này.</p>}
+      {supplement && plan && !availability.loading && !validTechnician && <p>Kỹ thuật viên phụ trách bận trong khung giờ này.</p>}
+      {!supplement && <label>Ghi chú nhiệm vụ<textarea required maxLength={2000} {...field('note')} /></label>}
+      <button className="app-ui-button" disabled={!plan || !validTechnician || availability.loading || !!availability.error}>
+        {supplement ? 'Xác nhận lịch bổ sung' : job ? 'Lưu phân công lại' : 'Phân công KTV'}
+      </button>
+    </fieldset>{error && <p role="alert">{error}</p>}
+  </form>
+  return <form className="management-form" onSubmit={save} aria-label={label('Lập lịch và phân công kỹ thuật viên', 'Installation assignment')}>
+    <ApiState vietnamese={vietnamese} loading={technicians.loading} error={technicians.error &&
+      (vietnamese ? { message: 'Không thể tải danh sách kỹ thuật viên.' } : technicians.error)} />
+    <fieldset disabled={pending} className="management-form"><legend>{job ? label('Phân công lại hoặc đổi lịch', 'Reassign or reschedule') : label('Lập lịch lắp đặt', 'Schedule installation')}</legend>
+      <label>{label('Kỹ thuật viên', 'Technician')}<select required {...field('technicianId')}><option value="">{label('Chọn kỹ thuật viên', 'Choose active technician')}</option>
         {(technicians.data ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}</select></label>
-      <label>Appointment<input type="datetime-local" required {...field('scheduledAt')} /></label>
-      <label>Assignment note<textarea required maxLength={2000} {...field('note')} /></label>
-      <button type="submit" className="app-ui-button" disabled={technicians.loading || !!technicians.error}>{job ? 'Save assignment' : 'Create installation job'}</button>
+      <label>{label('Giờ hẹn lắp đặt', 'Appointment')}<input type="datetime-local" required {...field('scheduledAt')} /></label>
+      <label>{label('Ghi chú nhiệm vụ', 'Assignment note')}<textarea required maxLength={2000} {...field('note')} /></label>
+      <button type="submit" className="app-ui-button" disabled={technicians.loading || !!technicians.error}>
+        {job ? label('Lưu phân công', 'Save assignment') : label('Phân công kỹ thuật viên', 'Create installation job')}</button>
     </fieldset>{error && <p role="alert">{error}</p>}
   </form>
 }
