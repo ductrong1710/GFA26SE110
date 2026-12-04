@@ -15,17 +15,6 @@ def store(tmp_path):
     result.close()
 
 
-class Safety:
-    def __init__(self):
-        self.stream = []
-        self.fail_off = False
-
-    def set_stream(self, enabled):
-        self.stream.append(enabled)
-        if not enabled and self.fail_off:
-            raise OSError('streamoff failed')
-
-
 class Process:
     stdin = None
 
@@ -42,29 +31,40 @@ class Process:
         pass
 
 
-def recorder(store, tmp_path, safety=None, **options):
+def test_missing_source_fails_before_capture_or_persistence(store, tmp_path):
+    from unittest.mock import Mock
+    from gateway.video import VideoError, VideoRecorder
+    launcher = Mock()
+    rec = VideoRecorder(store, tmp_path / 'clips', launcher=launcher, min_free_bytes=0)
+    assert rec.start(1) is None
+    with pytest.raises(VideoError, match='^VIDEO_SOURCE_NOT_CONFIGURED$'):
+        rec.start(1, requested=True)
+    launcher.assert_not_called()
+    assert not (tmp_path / 'clips').exists()
+    assert not store.query('SELECT * FROM videos')
+
+
+def recorder(store, tmp_path, **options):
     from gateway.video import VideoRecorder
     def launch(args, **kwargs):
+        assert args[args.index('-i') + 1] == 'synthetic.h264'
         assert store.query('SELECT state FROM videos')[0]['state'] == 'RECORDING'
         Path(args[-1]).write_bytes(b'video-data')
         return Process()
-    return VideoRecorder(store, tmp_path / 'clips', safety or Safety(), launcher=launch,
+    return VideoRecorder(store, tmp_path / 'clips', input_url='synthetic.h264', launcher=launch,
                          probe=lambda path: {'codec': 'h264', 'durationSeconds': 1.0, 'width': 960, 'height': 720},
                          min_free_bytes=0, monitor_interval=options.pop('monitor_interval', 60), **options)
 
 
-def test_opt_out_does_not_create_stream_or_files(store, tmp_path):
-    safety = Safety()
-    rec = recorder(store, tmp_path, safety)
+def test_opt_out_does_not_create_capture_or_files(store, tmp_path):
+    rec = recorder(store, tmp_path)
     assert rec.start(1) is None
     assert not (tmp_path / 'clips').exists()
-    assert not safety.stream
     assert not store.query('SELECT * FROM videos')
 
 
-def test_record_finalize_metadata_and_stream_shutdown(store, tmp_path):
-    safety = Safety()
-    rec = recorder(store, tmp_path, safety)
+def test_record_finalize_metadata(store, tmp_path):
+    rec = recorder(store, tmp_path)
     media_id = rec.start(1, requested=True)
     assert rec.stop() == media_id
     row = store.query('SELECT * FROM videos')[0]
@@ -73,7 +73,6 @@ def test_record_finalize_metadata_and_stream_shutdown(store, tmp_path):
     metadata = json.loads(row['metadata'])
     assert metadata['sha256'] == hashlib.sha256(b'video-data').hexdigest()
     assert metadata['totalBytes'] == 10
-    assert safety.stream == [True, False]
 
 
 def test_recovery_quarantines_interrupted_file_without_upload(store, tmp_path):
@@ -85,26 +84,13 @@ def test_recovery_quarantines_interrupted_file_without_upload(store, tmp_path):
     assert path.read_bytes() == b'partial'
 
 
-def test_stream_stop_failure_keeps_finalized_file(store, tmp_path):
-    safety = Safety()
-    rec = recorder(store, tmp_path, safety)
-    rec.start(1, requested=True)
-    safety.fail_off = True
-    with pytest.raises(Exception, match='stream'):
-        rec.stop()
-    row = store.query('SELECT * FROM videos')[0]
-    assert row['state'] == 'FINALIZED'
-    assert row['error']
-
-
-def test_quota_blocks_capture_without_stream(store, tmp_path):
-    safety = Safety()
-    rec = recorder(store, tmp_path, safety, max_bytes=1)
+def test_quota_blocks_capture_before_persisting(store, tmp_path):
+    rec = recorder(store, tmp_path, max_bytes=1)
     (tmp_path / 'clips').mkdir()
     (tmp_path / 'clips' / 'existing.mp4').write_bytes(b'full')
     with pytest.raises(Exception, match='quota'):
         rec.start(1, requested=True)
-    assert not safety.stream
+    assert not store.query('SELECT * FROM videos')
 
 
 def media_client(url):
@@ -168,8 +154,7 @@ def test_changed_file_is_quarantined_before_network(store, tmp_path):
 
 
 def test_quota_monitor_stops_and_quarantines_partial_video(store, tmp_path):
-    safety = Safety()
-    rec = recorder(store, tmp_path, safety, max_bytes=5, monitor_interval=.01)
+    rec = recorder(store, tmp_path, max_bytes=5, monitor_interval=.01)
     rec.start(1, requested=True)
     deadline = time.monotonic() + 2
     while store.query('SELECT state FROM videos')[0]['state'] in ('RECORDING', 'FINALIZING') and time.monotonic() < deadline:
@@ -177,7 +162,6 @@ def test_quota_monitor_stops_and_quarantines_partial_video(store, tmp_path):
     row = store.query('SELECT * FROM videos')[0]
     assert row['state'] == 'QUARANTINED'
     assert Path(row['path']).read_bytes() == b'video-data'
-    assert safety.stream == [True, False]
     assert store.query('SELECT state FROM missions')[0]['state'] == 'COMPLETED'
 
 

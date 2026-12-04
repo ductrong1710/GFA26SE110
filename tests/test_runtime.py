@@ -19,7 +19,7 @@ def config(tmp_path, monkeypatch, **changes):
 
 def test_safe_defaults_and_secrets_not_in_repr(tmp_path, monkeypatch):
     cfg = config(tmp_path,monkeypatch)
-    assert cfg.ground_test and cfg.battery_min == 25
+    assert cfg.ground_test and cfg.dry_run
     assert "fake-device-key" not in repr(cfg)
     assert "dummy-node" not in repr(cfg)
     monkeypatch.setenv("GROUND_TEST_MODE","maybe")
@@ -54,9 +54,10 @@ def test_gps_log_every_three_seconds_including_missing_fix(tmp_path, monkeypatch
 
 def test_wrong_network_or_same_radio_refused(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
-        config(tmp_path,monkeypatch,sensor_interface="wlan0")
+        config(tmp_path,monkeypatch,network_profile="full_online",sensor_interface="eth0",
+               wan_interface="eth0",wan_ip="10.0.0.2")
     with pytest.raises(ValueError):
-        config(tmp_path,monkeypatch,sensor_ip="192.168.10.2")
+        config(tmp_path,monkeypatch,sensor_ip="10.0.0.2")
 
 def test_wrong_kernel_route_refused():
     with pytest.raises(OSError):
@@ -70,7 +71,7 @@ def test_service_tick_never_consumes_or_takes_off(tmp_path,monkeypatch):
         runtime.backend.heartbeat = Mock()
         runtime.tick()
         runtime.engine.launch.assert_not_called()
-        assert runtime.safety._device is None
+        assert runtime.safety.snapshot()["status"] == "AIRCRAFT_CONTROLLER_NOT_CONFIGURED"
     finally:
         runtime.close()
 
@@ -110,28 +111,6 @@ def test_ground_bench_records_only_a_mission_that_requests_video(tmp_path,monkey
     runtime.safety.takeoff.assert_not_called()
 
 
-def test_aircraft_reconciliation_clears_recovery_only_after_ground_evidence(tmp_path, monkeypatch):
-    from gateway.main import Aircraft
-    aircraft = Aircraft(config(tmp_path, monkeypatch))
-    aircraft._device = Mock(airborne_possible=True)
-    aircraft.recover()
-    aircraft._device.confirm_ground.side_effect = RuntimeError('stale')
-    with pytest.raises(RuntimeError):
-        aircraft.confirm_ground()
-    assert aircraft.airborne_possible
-    aircraft._device.confirm_ground.side_effect = lambda: setattr(aircraft._device,'airborne_possible',False)
-    aircraft.confirm_ground()
-    assert not aircraft.airborne_possible
-
-
-def test_system_clock_must_be_synchronized_before_flight(tmp_path,monkeypatch):
-    from gateway.main import Aircraft, MissionError
-    aircraft = Aircraft(config(tmp_path,monkeypatch))
-    aircraft._device = Mock()
-    monkeypatch.setattr('gateway.main.clock_is_synced',lambda:False)
-    with pytest.raises(MissionError):
-        aircraft.preflight()
-    aircraft._device.preflight.assert_not_called()
 
 
 def test_service_restart_with_flight_intent_retains_recovery_without_udp(tmp_path,monkeypatch):
@@ -143,7 +122,7 @@ def test_service_restart_with_flight_intent_retains_recovery_without_udp(tmp_pat
     try:
         runtime.tick()
         assert runtime.store.query('SELECT state FROM missions')[0][0] == 'RECOVERY_REQUIRED'
-        assert runtime.safety.airborne_possible and runtime.safety._device is None
+        assert runtime.safety.airborne_possible and runtime.safety.snapshot()["status"] == "AIRCRAFT_CONTROLLER_NOT_CONFIGURED"
     finally:
         runtime.close()
 
@@ -159,7 +138,7 @@ def test_waiting_mission_does_not_stop_offline_ground_collection(tmp_path, monke
         runtime.collector.collect = Mock()
         runtime.tick()
         runtime.collector.collect.assert_called_once_with('SENSOR-001')
-        assert runtime.safety._device is None
+        assert runtime.safety.snapshot()["status"] == "AIRCRAFT_CONTROLLER_NOT_CONFIGURED"
         assert runtime.store.query('SELECT state FROM missions')[0][0] == state
     finally:
         runtime.close()
@@ -169,7 +148,7 @@ def test_diagnose_command_does_not_open_runtime_or_database(tmp_path, monkeypatc
     config(tmp_path, monkeypatch)
     runtime = Mock(side_effect=AssertionError('diagnose must not start runtime'))
     monkeypatch.setattr('gateway.main.Runtime', runtime)
-    monkeypatch.setattr('gateway.main.diagnose', lambda *args: {'launchConnectivity': 'BLOCKED'})
+    monkeypatch.setattr('gateway.main.diagnose', lambda *args: {'launchConnectivity': 'BLOCKED', 'groundConnectivity': 'BLOCKED'})
     assert main(['--config', str(tmp_path/'config.json'), 'diagnose']) == 1
     assert json.loads(capsys.readouterr().out)['launchConnectivity'] == 'BLOCKED'
     assert not (tmp_path/'gateway.db').exists()
@@ -181,7 +160,7 @@ def test_dry_run_dispatch_never_opens_physical_runtime(tmp_path, monkeypatch):
     runtime = Mock(side_effect=AssertionError('Physical runtime must stay closed'))
     monkeypatch.setattr('gateway.main.Runtime', runtime)
     assert main(['--config', str(tmp_path/'missing.json'), 'dry-run']) == 0
-    run.assert_called_once_with(gps_approach=True)
+    run.assert_called_once_with(dry_run=True)
     runtime.assert_not_called()
 
 

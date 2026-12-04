@@ -6,6 +6,7 @@ import math
 import os
 from pathlib import Path
 import re
+import warnings
 from urllib.parse import urlsplit
 from .gps import GpsSettings
 from .sensors import WifiSettings
@@ -64,7 +65,7 @@ class NavigationSettings:
 
     def __post_init__(self):
         if self.use_gps_altitude is not False:
-            raise ValueError('USE_GPS_ALTITUDE must remain false; use Tello height/ToF')
+            raise ValueError('USE_GPS_ALTITUDE must remain false; aircraft altitude control is not configured')
         for value in (self.gps_error_budget_m, self.wifi_reliable_range_m, self.safety_margin_m):
             if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
                 raise ValueError('navigation distance budgets must be finite and positive')
@@ -85,12 +86,9 @@ class Settings:
     sensor_interface: str
     sensor_ip: str
     sensor_subnet: str
-    tello_interface: str
-    tello_ip: str
     wan_interface: str | None
     wan_ip: str | None
     ground_test: bool
-    battery_min: int
     media_contract_enabled: bool
     db_max_bytes: int
     video_max_bytes: int
@@ -109,55 +107,58 @@ class Settings:
         values = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(values,dict):
             raise ValueError("configuration must be an object")
+        for key in ('tello_interface', 'tello_ip', 'battery_min'):
+            if key in values or key.upper() in env:
+                warnings.warn(key + ' is deprecated and ignored; no aircraft controller is configured',
+                              DeprecationWarning, stacklevel=2)
+                values.pop(key, None)
         _overrides(values, env, {
             'GROUND_TEST_MODE': ('ground_test', _boolean), 'DRY_RUN': ('dry_run', _boolean),
             'NETWORK_PROFILE': ('network_profile', str),
-            **{name.upper(): (name, str) for name in ('sensor_interface', 'sensor_ip', 'sensor_subnet',
-                                                   'tello_interface', 'tello_ip')},
+            **{name.upper(): (name, str) for name in ('sensor_interface', 'sensor_ip', 'sensor_subnet')},
             'WAN_INTERFACE': ('wan_interface', lambda value: value or None),
             'WAN_IP': ('wan_ip', lambda value: value or None),
         })
         root = urlsplit(values["backend_url"])
         if root.scheme != "https" or not root.hostname or root.username or root.password or root.query or root.fragment or root.path not in ("","/"):
             raise ValueError("use the HTTPS backend origin")
-        for key in ("gateway_id","uav_id","battery_min","min_free_bytes","video_max_bytes","db_max_bytes"):
+        for key in ("gateway_id","uav_id","min_free_bytes","video_max_bytes","db_max_bytes"):
             if type(values[key]) is not int or values[key] < 1:
                 raise ValueError("invalid configuration field " + key)
-        if not 25 <= values["battery_min"] <= 100:
-            raise ValueError("battery_min must be 25–100")
         if not isinstance(values["gateway_code"],str) or not re.fullmatch(r"[!-~]{1,100}",values["gateway_code"]):
             raise ValueError("invalid gateway code")
-        interfaces = [values.get(k+"_interface") for k in ("sensor","tello","wan")]
+        interfaces = [values.get(k+"_interface") for k in ("sensor","wan")]
         profile = values.setdefault('network_profile',
-            'two_interface_offline' if interfaces[2] is None and values.get('wan_ip') is None else
-            'shared_infrastructure' if interfaces[0] == interfaces[2] else 'full_online')
-        if profile not in ('full_online', 'two_interface_offline', 'shared_infrastructure'):
+            'sensor_offline' if interfaces[1] is None and values.get('wan_ip') is None else
+            'shared_infrastructure' if interfaces[0] == interfaces[1] else 'full_online')
+        if profile == 'two_interface_offline':
+            warnings.warn('two_interface_offline is deprecated; use sensor_offline',
+                          DeprecationWarning, stacklevel=2)
+            profile = values['network_profile'] = 'sensor_offline'
+        if profile not in ('full_online', 'sensor_offline', 'shared_infrastructure'):
             raise ValueError('invalid network_profile')
-        offline = profile == 'two_interface_offline'
+        offline = profile == 'sensor_offline'
         if offline:
-            if interfaces[2] is not None or values.get('wan_ip') is not None:
+            if interfaces[1] is not None or values.get('wan_ip') is not None:
                 raise ValueError('offline profile requires null WAN interface and address')
             values['wan_interface'] = values['wan_ip'] = None
-        elif interfaces[2] is None or values.get('wan_ip') is None:
+        elif interfaces[1] is None or values.get('wan_ip') is None:
             raise ValueError('online profile requires a WAN interface and address')
-        if profile == 'full_online' and len(set(interfaces)) != 3:
-            raise ValueError('full_online requires three exclusive interfaces')
-        if profile == 'shared_infrastructure' and (interfaces[0] != interfaces[2] or
+        if profile == 'full_online' and interfaces[0] == interfaces[1]:
+            raise ValueError('full_online requires separate sensor and WAN interfaces')
+        if profile == 'shared_infrastructure' and (interfaces[0] != interfaces[1] or
                                                    values['sensor_ip'] != values['wan_ip']):
             raise ValueError('shared_infrastructure requires the same sensor/WAN interface and address')
-        if (interfaces[1] in (interfaces[0], interfaces[2]) or
-                not all(isinstance(i, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}",i)
-                        for i in (interfaces[:2] if offline else interfaces))):
-            raise ValueError("Tello requires an exclusive network interface")
+        if not all(isinstance(i, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}",i)
+                   for i in (interfaces[:1] if offline else interfaces)):
+            raise ValueError("invalid network interface")
         sensor_net = IPv4Network(values["sensor_subnet"])
-        tello_net = IPv4Network("192.168.10.0/24")
-        sensor,tello = (IPv4Address(values[k+"_ip"]) for k in ("sensor","tello"))
+        sensor = IPv4Address(values['sensor_ip'])
         wan = None if offline else IPv4Address(values['wan_ip'])
-        if (sensor_net.overlaps(tello_net) or sensor not in sensor_net or tello not in tello_net or
-                (wan is not None and (wan in tello_net or (wan in sensor_net and interfaces[0] != interfaces[2])))
+        if (sensor not in sensor_net or
+                (wan is not None and wan in sensor_net and interfaces[0] != interfaces[1])
                 or sensor in (sensor_net.network_address,sensor_net.broadcast_address)
-                or wan in (sensor_net.network_address,sensor_net.broadcast_address)
-                or tello in (tello_net.network_address,tello_net.broadcast_address,IPv4Address("192.168.10.1"))):
+                or wan in (sensor_net.network_address,sensor_net.broadcast_address)):
             raise ValueError("network source address mismatch")
         values.setdefault('dry_run', True)
         for key in ("media_contract_enabled","ground_test", "dry_run"):
@@ -210,6 +211,11 @@ class Settings:
             if not private or bind != sensor or not any(sensor_net.subnet_of(IPv4Network(net))
                         for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
                 raise ValueError('UDP GPS bind/subnet must match the private sensor network')
+        for key in ('max_radius_m', 'sample_count', 'max_steps'):
+            if key in gps:
+                warnings.warn('gps.' + key + ' is deprecated and ignored; GPS flight correction was removed',
+                              DeprecationWarning, stacklevel=2)
+                gps.pop(key)
         values['gps'] = GpsSettings(**gps)
         values['wifi'] = WifiSettings(**_overrides(values.get('wifi', {}), env, {
             'WIFI_STABLE_SECONDS': ('stable_seconds', float),

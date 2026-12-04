@@ -1,3 +1,5 @@
+> Historical pre-Phase-1 report. Tello flight/navigation instructions and results below describe retired code, not current capabilities. Use [current README](../README.md), [deployment](deployment.md) and [safety](flight-safety.md). Preserved for traceability.
+
 # Ground-station API compatibility review
 
 Reviewed the existing `origin/BackEnd` contracts at `7774fd8` and `origin/FrontEnd` at `687d5ab`. The Raspberry Pi remains the registered `UAV_GATEWAY`; the ESP32 GPS transmitter is a private peripheral, not a backend gateway or sensor node.

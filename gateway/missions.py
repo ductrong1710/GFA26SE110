@@ -2,14 +2,13 @@
 
 import copy
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+import math
 import json
 import logging
 import secrets
 import threading
-import time
 from .http import HttpError
-from .gps import GpsError
+from .aircraft import AircraftUnavailable
 
 
 LOG = logging.getLogger(__name__)
@@ -25,16 +24,14 @@ def _integer(value, minimum=1):
     return value
 
 
-def _cm(value):
-    if type(value) not in (float, int):
-        raise MissionError("numeric local coordinates required")
+def _number(value):
     try:
-        cm = Decimal(str(value)) * 100
-        if not cm.is_finite() or abs(cm) > 10000 or cm != cm.to_integral_value():
-            raise MissionError("whole centimeters within 100 meters required")
-        return int(cm)
-    except InvalidOperation as exc:
-        raise MissionError("invalid coordinate") from exc
+        valid = type(value) in (float, int) and math.isfinite(value)
+    except OverflowError:
+        valid = False
+    if not valid:
+        raise MissionError("finite numeric waypoint value required")
+    return value
 
 
 def validate_plan(plan, gateway_id):
@@ -57,10 +54,10 @@ def validate_plan(plan, gateway_id):
     except (KeyError, ValueError, TypeError, AttributeError) as exc:
         raise MissionError("valid UTC-aware mission schedule required") from exc
     waypoints, targets = result.get("waypoints"), result.get("targets")
-    if not isinstance(waypoints, list) or not 1 <= len(waypoints) <= 16:
-        raise MissionError("one to sixteen waypoints required")
-    if not isinstance(targets, list) or not 1 <= len(targets) <= 8:
-        raise MissionError("one to eight collection targets required")
+    if not isinstance(waypoints, list) or not 1 <= len(waypoints) <= 1000:
+        raise MissionError("one to 1000 waypoints required")
+    if not isinstance(targets, list) or not 1 <= len(targets) <= 1000:
+        raise MissionError("one to 1000 collection targets required")
     ids, sequences = set(), set()
     for waypoint in waypoints:
         if not isinstance(waypoint, dict):
@@ -70,19 +67,24 @@ def validate_plan(plan, gateway_id):
             raise MissionError("duplicate waypoint identity or sequence")
         ids.add(ident)
         sequences.add(sequence)
-        _cm(waypoint.get("localX"))
-        _cm(waypoint.get("localY"))
-        if not 80 <= _cm(waypoint.get("altitudeM")) <= 120:
-            raise MissionError("altitude must be 80 to 120 centimeters")
-        hold = waypoint.get("plannedHoldSeconds")
-        hold = 0 if hold is None else _integer(hold, 0)
-        if hold > 30:
-            raise MissionError("hold exceeds thirty seconds")
-        waypoint["plannedHoldSeconds"] = hold
-        action = waypoint.get("actionType")
-        if action not in ("MOVE", "HOLD", "COLLECT", "WAIT", "COLLECT_SENSOR"):
-            raise MissionError("unsupported waypoint action")
-        waypoint["actionType"] = {"WAIT": "HOLD", "COLLECT_SENSOR": "COLLECT"}.get(action, action)
+        # Validate the downloaded envelope, not a flight envelope for an unknown aircraft.
+        local = (waypoint.get('localX'), waypoint.get('localY'))
+        geo = (waypoint.get('latitude'), waypoint.get('longitude'))
+        if any(v is not None for v in local):
+            for value in local:
+                _number(value)
+        elif not all(v is not None for v in geo):
+            raise MissionError('waypoint coordinates required')
+        if any(v is not None for v in geo):
+            if not -90 <= _number(geo[0]) <= 90 or not -180 <= _number(geo[1]) <= 180:
+                raise MissionError('invalid geographic waypoint')
+        if _number(waypoint.get('altitudeM')) < 0:
+            raise MissionError('negative altitude')
+        hold = waypoint.get('plannedHoldSeconds')
+        waypoint['plannedHoldSeconds'] = 0 if hold is None else _integer(hold, 0)
+        action = waypoint.get('actionType')
+        if not isinstance(action, str) or not action or len(action) > 50 or any(ord(c) < 32 for c in action):
+            raise MissionError('invalid waypoint action')
     node_ids, codes = set(), set()
     for target in targets:
         if not isinstance(target, dict):
@@ -98,42 +100,10 @@ def validate_plan(plan, gateway_id):
         codes.add(code)
     for waypoint in waypoints:
         has_target = any(t["waypointId"] == waypoint["id"] for t in targets)
-        if has_target != (waypoint["actionType"] == "COLLECT"):
+        if has_target != (waypoint["actionType"] in ("COLLECT", "COLLECT_SENSOR")):
             raise MissionError("targets must map exactly to COLLECT waypoints")
     result["waypoints"].sort(key=lambda w: w["sequenceNo"])
-    plan_route(result)
     return result
-
-
-def plan_route(plan):
-    route = []
-
-    def axis(delta, positive, negative, waypoint_id):
-        remaining = abs(delta)
-        if 0 < remaining < 20:
-            raise MissionError("route axis is below SDK minimum")
-        while remaining:
-            segment = min(remaining, 100)
-            if 0 < remaining - segment < 20:
-                segment = remaining - 20
-            route.append(("move", (positive if delta > 0 else negative, segment), waypoint_id))
-            remaining -= segment
-
-    x = y = 0
-    waypoints = sorted(plan["waypoints"], key=lambda w: w["sequenceNo"])
-    for waypoint in waypoints:
-        ident = waypoint["id"]
-        nx, ny = _cm(waypoint["localX"]), _cm(waypoint["localY"])
-        route.append(("altitude", _cm(waypoint["altitudeM"]), ident))
-        axis(nx - x, "forward", "back", ident)
-        axis(ny - y, "right", "left", ident)
-        route.append(("waypoint", waypoint["plannedHoldSeconds"], ident))
-        x, y = nx, ny
-    axis(-x, "forward", "back", ident)
-    axis(-y, "right", "left", ident)
-    if len(route) > 128:
-        raise MissionError("route exceeds 128 steps including return")
-    return route
 
 
 class MissionEngine:
@@ -141,7 +111,6 @@ class MissionEngine:
         self.store, self.backend, self.safety = store, backend, safety
         self.collector, self.video = collector, video
         self.uav_id = uav_id
-        self.gps_navigation = None  # Local opt-in for this process/mission; never restored on reboot.
         self.session = secrets.token_hex(16)
         self._lock = threading.RLock()
 
@@ -222,8 +191,6 @@ class MissionEngine:
             plan = self._validate(json.loads(row["plan"]))
             self.safety.prepare()
             self.safety.preflight()
-            if self.gps_navigation:
-                self.gps_navigation.preflight(plan)
             self.store.check_space()
             try:
                 response = self._launch_request(row, "ready")
@@ -252,8 +219,6 @@ class MissionEngine:
                 raise MissionError("backend launch is not approved and due")
             self.store.check_space()
             self.safety.preflight()
-            if self.gps_navigation:
-                self.gps_navigation.preflight(plan)
             self._state(row["id"], "CONSUME_INTENT", expected="READY")
             try:
                 if self._launch_request(row, "consume").get("state") != "START_ACCEPTED":
@@ -267,129 +232,11 @@ class MissionEngine:
             return self._execute(plan)
 
     def _execute(self, plan):
-        mission_id = plan["id"]
-        owner = f"mission:{mission_id}"
-        schedule_end = datetime.fromisoformat(plan['scheduledEndAt'].replace('Z', '+00:00')).timestamp()
-
-        def guard():
-            if time.time() >= schedule_end:
-                raise MissionError("mission schedule expired")
-            self.safety.hold(owner, 0)
-            if self.gps_navigation:
-                self.gps_navigation.guard()
-
-        def link(targets, deadline):
-            guard()
-            self._state(mission_id, "CONNECTING_GATEWAY")
-            return all(self.collector.link_ready(t['deviceCode'], deadline=deadline, guard=guard) is True for t in targets)
-
-        result = {"status": "COMPLETED", "failureReason": None, "completedWaypoints": 0}
-        try:
-            self._state(mission_id, "PREPARING_TELLO")
-            self.safety.preflight()
-            if self.gps_navigation:
-                self.gps_navigation.preflight(plan)
-                self.safety.set_position_guard(self.gps_navigation.guard)
-            if time.time() >= schedule_end:
-                raise MissionError('mission schedule expired before takeoff')
-            self._state(mission_id, "TAKEOFF_INTENT")
-            self.safety.takeoff(owner, operator_confirmed=True)
-            self._state(mission_id, "EXECUTING")
-            if self.video:
-                try:
-                    self.video.start(mission_id, requested=plan.get("recordVideo") is True)
-                except Exception:
-                    pass  # The recorder persists its own capture failure.
-            route = plan_route(plan)
-            if self.gps_navigation:
-                route = []
-                for w in plan['waypoints']:
-                    route.extend([('altitude', _cm(w['altitudeM']), w['id']),
-                                  ('gps', (w['localX'], w['localY']), w['id']),
-                                  ('waypoint', w['plannedHoldSeconds'], w['id'])])
-                route.append(('return', (0, 0), plan['waypoints'][-1]['id']))
-            for kind, value, waypoint_id in route:
-                self.store.check_space()
-                guard()
-                targets = [t for t in plan['targets'] if t['waypointId'] == waypoint_id]
-                if kind == "altitude":
-                    self.safety.altitude(owner, value)
-                elif kind == "move":
-                    self.safety.move(owner, *value)
-                elif kind in ('gps', 'return'):
-                    self._state(mission_id, 'RETURNING' if kind == 'return' else 'NAVIGATING')
-                    probe = (lambda deadline: link(targets, deadline)) if targets and kind != 'return' else None
-                    self.gps_navigation.goto(owner, value, plan, connected=probe)
-                else:
-                    self.safety.hold(owner, value)
-                    sample = self.safety.snapshot()
-                    waypoint = next(w for w in plan["waypoints"] if w["id"] == waypoint_id)
-                    telemetry = {"missionId": mission_id, "gatewayId": plan["gatewayId"], "uavId": plan["uavId"],
-                                 "recordedAt": datetime.now(timezone.utc).isoformat(), "currentWaypointNo": waypoint["sequenceNo"],
-                                 "latitude": None, "longitude": None, "localX": None, "localY": None,
-                                 "altitudeM": sample["h"]/100, "batteryPercent": sample["bat"],
-                                 "flightStatus": "APPROACHING_GATEWAY" if self.gps_navigation else "AT_WAYPOINT"}
-                    if self.gps_navigation and self.gps_navigation.receiver.cfg.source in ('UAV', 'UAV_LINK'):
-                        fix = self.gps_navigation.guard()
-                        telemetry.update(latitude=fix.latitude, longitude=fix.longitude,
-                                         recordedAt=datetime.fromtimestamp(fix.epoch, timezone.utc).isoformat())
-                        x, y = self.gps_navigation.position(fix)
-                        telemetry.update(localX=round(x, 3), localY=round(y, 3))
-                    self.store.execute("INSERT INTO telemetry(mission_id,payload) VALUES(?,?)", (mission_id, json.dumps(telemetry)))
-                    for target in plan["targets"]:
-                        if target["waypointId"] != waypoint_id:
-                            continue
-                        count, status = 0, "FAILED"
-                        try:
-                            if self.collector is None:
-                                raise MissionError("sensor collector unavailable")
-                            timeout = getattr(getattr(self.collector, 'wifi', None), 'data_timeout_seconds', 30)
-                            if type(timeout) not in (int, float):
-                                timeout = 30
-                            deadline = time.monotonic()+min(timeout, max(0, schedule_end-time.time()))
-                            if self.gps_navigation:
-                                self._state(mission_id, 'SCANNING_WIFI', target['deviceCode'])
-                                while not link([target], deadline):
-                                    guard()
-                                    if time.monotonic() >= deadline:
-                                        raise MissionError('Target gateway unavailable within connection deadline')
-                                    time.sleep(min(.1, max(0, deadline-time.monotonic())))
-                            self._state(mission_id, 'COLLECTING_DATA', target['deviceCode'])
-                            count = self.collector.collect(target["deviceCode"], mission_id=mission_id, deadline=deadline)
-                            _integer(count, 0)
-                            guard()
-                            self._state(mission_id, 'COLLECTION_COMPLETED', json.dumps(dict(gatewayId=target['deviceCode'], records=count)))
-                            status = "SUCCESS"
-                        except (OSError, ValueError, RuntimeError) as error:
-                            LOG.warning("COLLECTION_FAILED mission=%s gateway=%s reason=%s", mission_id, target['deviceCode'], error)
-                            result.update(status="FAILED", failureReason="SENSOR_COLLECTION_FAILED")
-                        self._outcome(mission_id, target["sensorNodeId"], count, status)
-                    result["completedWaypoints"] += 1
-        except GpsError as error:
-            LOG.warning("GPS_NAVIGATION_FAILED mission=%s reason=%s", mission_id, error)
-            result.update(status="FAILED", failureReason="GPS_NAVIGATION_FAILED")
-        except Exception as error:
-            LOG.warning("MISSION_FAILED mission=%s reason=%s", mission_id, error)
-            result.update(status="FAILED", failureReason="FLIGHT_OR_STORAGE_FAILURE")
-        finally:
-            if self.safety.airborne_possible:
-                try:
-                    self._state(mission_id, "LANDING")
-                finally:
-                    try:
-                        self.safety.land(owner)
-                    except Exception:
-                        self._state(mission_id, "RECOVERY_REQUIRED", "landing not confirmed")
-                        raise MissionError("landing unconfirmed; retain aircraft link")
-            if self.gps_navigation:
-                self.safety.set_position_guard(None)
-            if self.video:
-                try:
-                    self.video.stop()
-                except Exception:
-                    pass  # Optional recording cannot block the durable mission result.
-        self._finish(plan, result)
-        return result
+        # No replacement aircraft executor exists. If a consume was ever accepted,
+        # retain uncertainty; never manufacture completed waypoints or a landing.
+        self.safety.recover()
+        self._state(plan['id'], 'RECOVERY_REQUIRED', 'AIRCRAFT_CONTROLLER_NOT_CONFIGURED')
+        raise AircraftUnavailable()
 
     def _finish(self, plan, result):
         mission_id = plan["id"]

@@ -73,12 +73,12 @@ def test_derived_radius_and_explicit_smaller_radius(tmp_path, monkeypatch):
     assert Settings.load(path).navigation.collection_radius_m == 10
 
 
-def test_shared_sensor_wan_allowed_but_tello_exclusive(tmp_path, monkeypatch):
+def test_shared_sensor_wan_requires_matching_interface_and_address(tmp_path, monkeypatch):
     path = config_file(tmp_path, monkeypatch, network_profile='shared_infrastructure',
                        wan_interface='wlan1', wan_ip='192.168.4.1')
     assert Settings.load(path).sensor_interface == Settings.load(path).wan_interface
-    for changes in ({'wan_interface': 'wlan0'}, {'wan_ip': '192.168.10.2'},
-                    {'tello_interface': 'wlan1'}):
+    for changes in ({'wan_interface': 'wlan0'}, {'wan_ip': '192.168.4.2'}):
+        changes['network_profile'] = 'shared_infrastructure'
         path = config_file(tmp_path, monkeypatch, **changes)
         with pytest.raises(ValueError):
             Settings.load(path)
@@ -100,7 +100,7 @@ def test_bad_environment_syntax_does_not_expose_secret(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('profile,interface,address', [
-    ('two_interface_offline', None, None),
+    ('sensor_offline', None, None),
     ('full_online', 'usb0', '10.9.0.2'),
     ('shared_infrastructure', 'wlan1', '192.168.4.1'),
 ])
@@ -150,7 +150,6 @@ def test_udp_environment_secret_and_sensor_binding(tmp_path, monkeypatch):
 @pytest.mark.parametrize('changes', [
     {'source': 'GATEWAY'}, {'bind_host': '0.0.0.0'}, {'bind_host': '127.0.0.1'},
     {'bind_host': '192.168.4.2'}, {'device_id': ''}, {'udp_port': 80},
-    {'udp_port': 8889}, {'udp_port': 8890}, {'udp_port': 11111},
 ])
 def test_enabled_udp_rejects_unsafe_configuration(tmp_path, monkeypatch, changes):
     monkeypatch.setenv('GPS_SHARED_SECRET', 'a-test-secret-with-at-least-32-bytes')
@@ -172,3 +171,41 @@ def test_disabled_udp_does_not_require_secret(tmp_path, monkeypatch):
     cfg = Settings.load(config_file(tmp_path, monkeypatch,
                                    gps={'enabled': False, 'source': 'UAV_LINK', 'transport': 'udp'}))
     assert cfg.gps.shared_secret == ''
+
+
+@pytest.mark.parametrize('profile,wan_interface,wan_ip', [
+    ('sensor_offline', None, None), ('full_online', 'wlan0', '192.168.10.2'),
+])
+def test_ground_configuration_needs_no_aircraft_fields(tmp_path, monkeypatch, profile, wan_interface, wan_ip):
+    path = config_file(tmp_path, monkeypatch, network_profile=profile,
+                       wan_interface=wan_interface, wan_ip=wan_ip)
+    values = json.loads(path.read_text())
+    for key in ('tello_interface', 'tello_ip', 'battery_min'):
+        values.pop(key, None)
+    path.write_text(json.dumps(values))
+    cfg = Settings.load(path)
+    assert cfg.wan_interface == wan_interface and cfg.wan_ip == wan_ip
+
+
+def test_legacy_aircraft_settings_are_discarded_with_deprecation(tmp_path, monkeypatch):
+    path = config_file(tmp_path, monkeypatch, network_profile='two_interface_offline',
+                       tello_interface='wlan1', tello_ip='not-an-address', battery_min=0)
+    with pytest.warns(DeprecationWarning, match='deprecated'):
+        cfg = Settings.load(path)
+    assert cfg.network_profile == 'sensor_offline'
+    assert cfg.wan_interface is None
+
+
+def test_sensor_network_does_not_reserve_old_aircraft_subnet(tmp_path, monkeypatch):
+    path = config_file(tmp_path, monkeypatch, network_profile='sensor_offline',
+                       sensor_ip='192.168.10.1', sensor_subnet='192.168.10.0/24')
+    assert Settings.load(path).sensor_ip == '192.168.10.1'
+
+
+def test_legacy_gps_controller_settings_are_ignored(tmp_path, monkeypatch):
+    path = config_file(tmp_path, monkeypatch,
+                       gps={'max_radius_m': 5, 'sample_count': 3, 'max_steps': 20})
+    with pytest.warns(DeprecationWarning, match='GPS flight correction was removed'):
+        cfg = Settings.load(path)
+    assert not hasattr(cfg.gps, 'max_steps')
+    assert not cfg.gps.enabled

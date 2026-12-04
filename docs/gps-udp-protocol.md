@@ -1,6 +1,6 @@
 # ESP32 GPS UDP v1
 
-This is a GPS peripheral link. Pi retains the Backend gateway identity and all flight authority. ESP32 never registers as a sensor or Backend gateway. UDP destination defaults to 192.168.4.1:5005. GPS stays disabled by default. Serial remains supported; UDP is selected explicitly with source UAV_LINK.
+This is a GPS peripheral link. Pi retains the Backend gateway identity; no aircraft controller is currently configured. ESP32 never registers as a sensor or Backend gateway. UDP destination defaults to 192.168.4.1:5005. GPS stays disabled by default. Serial remains supported; UDP is selected explicitly with source UAV_LINK.
 
 ## Envelope and signing
 

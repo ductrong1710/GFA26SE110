@@ -1,3 +1,5 @@
+> Historical pre-Phase-1 report. Tello flight/navigation instructions and results below describe retired code, not current capabilities. Use [current README](../README.md), [deployment](deployment.md) and [safety](flight-safety.md). Preserved for traceability.
+
 # Bàn giao GPS và tiếp cận Gateway Sensor — 2026-11-30
 
 Triển khai tại gốc repo trên nhánh local `pi`, dựa trên `RaspberryPi` commit `755dd16`. Không chuyển code vào thư mục con. Backend đối chiếu: `7774fd8`; FrontEnd: `687d5ab`. Kiểm tra thêm firmware `origin/ESP6288` và `origin/ESP32`. Bản thay đổi này không sửa API Backend, FrontEnd hoặc firmware, không thêm dependency runtime và không cần migration SQLite.

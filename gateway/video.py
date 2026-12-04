@@ -40,12 +40,12 @@ def probe_video(path):
 
 
 class VideoRecorder:
-    def __init__(self, store, directory, safety, *, launcher=subprocess.Popen, probe=probe_video,
+    def __init__(self, store, directory, *, launcher=subprocess.Popen, probe=probe_video,
                  max_bytes=512 * 1024 * 1024, min_free_bytes=128 * 1024 * 1024,
-                 input_url='udp://0.0.0.0:11111?fifo_size=4096&overrun_nonfatal=1', monitor_interval=1):
+                 input_url=None, monitor_interval=1):
         if max_bytes <= 0 or min_free_bytes < 0 or monitor_interval <= 0:
             raise ValueError('Invalid video storage limits')
-        self.store, self.directory, self.safety = store, Path(directory).resolve(), safety
+        self.store, self.directory = store, Path(directory).resolve()
         self.launcher, self.probe = launcher, probe
         self.max_bytes, self.min_free_bytes = max_bytes, min_free_bytes
         self.input_url, self.monitor_interval = input_url, monitor_interval
@@ -69,6 +69,8 @@ class VideoRecorder:
         with self._lock:
             if self._id is not None:
                 raise VideoError('A recording is already active')
+            if not self.input_url:
+                raise VideoError('VIDEO_SOURCE_NOT_CONFIGURED')
             self.directory.mkdir(parents=True, exist_ok=True)
             self.check_quota()
             metadata = {'startedAt': _utc(), 'contentType': 'video/mp4'}
@@ -77,7 +79,6 @@ class VideoRecorder:
                                           (mission_id, 'RECORDING', json.dumps(metadata), str(path)))
             self._id = media_id
             try:
-                self.safety.set_stream(True)
                 self._process = self.launcher(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-n',
                     '-f', 'h264', '-i', self.input_url, '-map', '0:v:0', '-c:v', 'copy',
                     '-movflags', '+frag_keyframe+empty_moov', '-f', 'mp4', str(path)],
@@ -86,10 +87,6 @@ class VideoRecorder:
                 self.store.execute('UPDATE videos SET state=?,error=? WHERE id=?',
                                    ('QUARANTINED', 'Capture startup failed', media_id))
                 self._id = None
-                try:
-                    self.safety.set_stream(False)
-                except Exception:
-                    pass
                 raise
             self._finished = threading.Event()
             threading.Thread(target=self._monitor, args=(self._finished,), daemon=True, name='video-quota').start()
@@ -140,7 +137,7 @@ class VideoRecorder:
                 return None
             media_id, process = self._id, self._process
             self._finished.set()
-            failure, stream_failure = None, None
+            failure = None
             try:
                 self.store.execute('UPDATE videos SET state=? WHERE id=?', ('FINALIZING', media_id))
                 if process.stdin is not None:
@@ -156,10 +153,6 @@ class VideoRecorder:
                     process.kill()
                     process.wait(timeout=5)
             finally:
-                try:
-                    self.safety.set_stream(False)
-                except Exception as exc:
-                    stream_failure = exc
                 self._id, self._process = None, None
                 if process.stdin is not None:
                     try:
@@ -177,16 +170,14 @@ class VideoRecorder:
                     failure = exc
             state = 'QUARANTINED' if failure or reason else 'FINALIZED'
             error = reason or ('Capture finalization failed' if failure else None)
-            if stream_failure:
-                error = (error + '. ' if error else '') + 'Video stream shutdown failed'
             if not path.exists():
                 renamed = path.with_name(path.name.replace('.partial.mp4', '.mp4'))
                 if renamed.exists():
                     path = renamed
             self.store.execute('UPDATE videos SET state=?,path=?,metadata=?,error=? WHERE id=?',
                                (state, str(path), json.dumps(metadata), error, media_id))
-            if failure or stream_failure:
-                raise VideoError(error) from (failure or stream_failure)
+            if failure:
+                raise VideoError(error) from failure
             return media_id
 
     def recover(self):

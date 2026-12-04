@@ -1,3 +1,7 @@
+> Phase 1 scope update (05/12/2026): the Pi no longer has a Tello/aircraft executor. Production readiness/consume and ground-evidence reconciliation are blocked with AIRCRAFT_CONTROLLER_NOT_CONFIGURED; download/cancellation/results and persisted contracts remain. Backend/Frontend/ESP code is unchanged. The historical comparison below uses older source snapshots. Current audit pins: BackEnd `46700742aca9e3d0604e16deadb77153e5de5f73`, FrontEnd `778ae60f06e981b7ce6bfb23f47ecad712a075a9`, ESP6288 `19a489e60838bc2f5a999d25c95b4ccf4038b6f4`, Pi base `20314e3b195a0d2a3deb04a7cad4963eade0f701`.
+>
+> Known existing integration gaps: Pi still uses trusted_nodes and legacy record/unresolved synchronization, without collection-targets, time-anchor/offline grant or configuration provisioning clients. Current Backend authorization may reject operational data; mock acceptance does not bypass this. Driver/provisioning/offline integration belongs to later phases. No new API, schema, gateway credentials or firmware protocol was introduced here.
+
 # Compatibility audit (updated 2026-11-20)
 
 Source snapshots fetched from https://github.com/ductrong1710/GFA26SE110:

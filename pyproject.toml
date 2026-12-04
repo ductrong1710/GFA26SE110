@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gfa26se110-pi-gateway"
 version = "0.1.0"
-description = "Offline Raspberry Pi sensor and Tello gateway"
+description = "Offline Raspberry Pi sensor gateway"
 requires-python = ">=3.11"
 dependencies = []
 

@@ -1,3 +1,5 @@
+> Historical verification runs below predate IoT Phase 1. They are not current flight capabilities or a hardware acceptance claim. The current Phase 1 evidence and changed test inventory are recorded in `D:/Learning/SEP/docs/development/IOT_PHASE_1_REPORT.md`; ground commands are described in [README](../README.md). Tello-specific tests/simulations have been retired; shared GPS, sensor, lifecycle, persistence and video tests remain.
+
 # Verification and acceptance status
 
 ## ESP32 GPS UDP / Pi ground station — 2026-12-01

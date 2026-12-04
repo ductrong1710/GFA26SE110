@@ -20,13 +20,9 @@ def test_real_h264_udp_capture_finalize_and_upload(tmp_path):
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as port:
         port.bind(('127.0.0.1',0))
         address = f'udp://127.0.0.1:{port.getsockname()[1]}'
-    stream_commands = []
-    class Safety:
-        def set_stream(self, enabled):
-            stream_commands.append(enabled)
     store = Store(tmp_path/'state.db',min_free_bytes=0)
     store.execute("INSERT INTO missions VALUES (1,'{}',1,'COMPLETED',NULL,'2026-01-01')")
-    capture = VideoRecorder(store,tmp_path/'video',Safety(),input_url=address,
+    capture = VideoRecorder(store,tmp_path/'video',input_url=address,
                             min_free_bytes=0)
     sender = None
     try:
@@ -50,7 +46,6 @@ def test_real_h264_udp_capture_finalize_and_upload(tmp_path):
         assert (metadata['codec'],metadata['width'],metadata['height']) == ('h264',320,240)
         assert metadata['durationSeconds'] > 0
         assert metadata['sha256'] == hashlib.sha256(content).hexdigest()
-        assert stream_commands == [True,False]
         with MediaServer() as server:
             uploader = VideoUploader(store,MediaClient(server.url,'GW-1','test-only'),
                                      contract_enabled=True)

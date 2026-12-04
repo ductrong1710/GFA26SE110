@@ -78,7 +78,7 @@ def test_capture_failure_does_not_prevent_sensor_http_sync(tmp_path):
         registry.register(sensor.headers, sensor.registration, '127.0.0.1')
         with serving(mock_server(sensor.request)) as sensor_url, serving(mock_server(remote.request)) as backend_url:
             assert Collector(store, registry, LoopbackSensorHttp(sensor_url)).collect('SENSOR-001', mission_id=7) == 2
-            recorder = VideoRecorder(store, tmp_path/'video', Mock(), min_free_bytes=0,
+            recorder = VideoRecorder(store, tmp_path/'video', input_url='synthetic.h264', min_free_bytes=0,
                                      launcher=Mock(side_effect=OSError('FFmpeg unavailable')))
             with pytest.raises(OSError):
                 recorder.start(7, requested=True)

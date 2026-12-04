@@ -1,3 +1,5 @@
+> Historical pre-Phase-1 report. Tello flight/navigation instructions and results below describe retired code, not current capabilities. Use [current README](../README.md), [deployment](deployment.md) and [safety](flight-safety.md). Preserved for traceability.
+
 # Bàn giao ESP32 GPS transmitter + Raspberry Pi ground station
 
 Ngày 2026-12-01. Không push, merge, force-push, flash thiết bị hoặc kích hoạt bay.

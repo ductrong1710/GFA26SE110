@@ -1,3 +1,5 @@
+> Historical pre-Phase-1 report. Tello flight/navigation instructions and results below describe retired code, not current capabilities. Use [current README](../README.md), [deployment](deployment.md) and [safety](flight-safety.md). Preserved for traceability.
+
 # MF-02 Pi gateway handoff — 2026-11-20
 
 Work remains on `RaspberryPi`, at the repository root as requested after the user's directory move. No backend, frontend or firmware source was changed in this Pi task. No schema change is needed; SQLite version 2 and its immutable outbox remain compatible with existing data.

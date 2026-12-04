@@ -1,12 +1,14 @@
+> Phase 1 update (05/12/2026): capture is unconfigured, Tello stream removed; storage/recovery and proposed upload queue retained. Phase 0 audit of BackEnd `46700742aca9e3d0604e16deadb77153e5de5f73` still found no device-media API/recordVideo contract. The older contract rationale below is retained; do not enable automatic upload.
+
 # Mission video and resumable upload
 
 **Gateway capture and proposed automatic device API.** Rechecked 2026-11-20 against BackEnd `109e862` plus local MF-02 changes. Current human service APIs support manual MP4 upload and scoped playback, but `DeviceMissionResponse` still has no `recordVideo` and `/api/device/missions/{id}/media` does not exist. Keep `media_contract_enabled=false`. This gateway exercises the proposed transport against `mocks/media.py`, a loopback-only HTTP service that holds fixtures in memory. Do not enable it merely because the manual human upload API is present.
 
 ## Capture on the Pi
 
-A proposed `recordVideo` boolean on the human and device mission DTOs defaults to false when absent. An enabled mission calls `VideoRecorder.start(mission_id, requested=True)` with the single flight-safety owner. SQLite records intent before `streamon` or FFmpeg launch. FFmpeg listens for the Tello H.264 stream on UDP 11111, copies the compressed stream into a fragmented MP4 and uses a `.partial.mp4` filename. For hardware deployment select the Tello-facing local IP and restrict inbound UDP 11111 to the aircraft. Install both `ffmpeg` and `ffprobe` on the Pi. Keep camera start, capture failure and finalization independent from flight safety and mission outcomes.
+The proposed recordVideo flag remains false when absent. Runtime has no capture provider; requested capture raises `VIDEO_SOURCE_NOT_CONFIGURED` before opening a process, creating media rows or files. The recorder no longer sends SDK stream commands or defaults to an aircraft UDP port. No CSI integration was added.
 
-On normal stop the recorder closes the capture process, calls `streamoff`, inspects H.264 codec, dimensions and duration, flushes the file, calculates SHA-256 and atomically renames it. On Linux it also flushes the directory before committing `FINALIZED`. The monitor checks video directory size, free-space reserve, database space and recorder process health. An interruption or quota stop sets `QUARANTINED` and retains the partial file for manual inspection. Startup `recover()` also reconciles a crash between rename and database commit. Local retention includes confirmed uploads. An operator must free space by archiving verified clips. Recording stops when the quota is reached.
+The retained recorder accepts an explicitly supplied H.264 source for fixtures, launches FFmpeg after persisting intent, finalizes/probes/hash-checks MP4, fsyncs/renames before FINALIZED, enforces quota and quarantines interruptions. Upload sessions and existing files remain separate from sensor results. The current CLI provides no source setting; actual capture awaits the camera phase. Synthetic FFmpeg testing requires both ffmpeg and ffprobe; fixture tests alone do not validate camera hardware.
 
 ## Proposed transport
 
@@ -27,7 +29,7 @@ All responses echo `id`, `missionId`, `clientMediaId`, `sha256`, `totalBytes`, `
 2. Persist media metadata and resumable sessions, store binary files separately, and advertise the supported contract to the operator. Report capture failure separately from upload progress and sensor collection success. Apply upload size limits and verify actual media before exposing it.
 3. Connect completed device uploads to MF-02 service metadata and its existing scoped playback/short-lived-token workflow. Resolve Mission/service association explicitly and expose device upload progress; a sensor Mission ID is not a UAV service ID.
 
-`tests/test_video.py` exercises a local SQLite database, a fake capture process and the HTTP mock. Physical Tello capture, camera timing, SD write durability and deployed Backend/Web playback require separate acceptance checks.
+`tests/test_video.py` exercises a local SQLite database, a fake capture process and the HTTP mock. Physical camera capture, camera timing, SD write durability and deployed Backend/Web playback require separate acceptance checks.
 
 ## Manual MF-02 handoff
 

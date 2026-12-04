@@ -6,7 +6,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from gateway.missions import MissionEngine, MissionError, plan_route, validate_plan
+from gateway.missions import MissionEngine, MissionError, validate_plan
 
 
 FIXTURE_NOW = datetime.now(timezone.utc)
@@ -21,30 +21,6 @@ def mission():
             "targets": [{"id": 5, "sensorNodeId": 8, "deviceCode": "NODE-8", "waypointId": 10}]}
 
 
-def test_gps_failure_before_consume_never_takes_off():
-    from unittest.mock import Mock
-    from gateway.gps import GpsError
-    eng, store, backend, safety = engine()
-    eng.download()
-    eng.gps_navigation = Mock()
-    eng.gps_navigation.preflight.side_effect = GpsError('No calibration')
-    with pytest.raises(GpsError):
-        eng.launch(True)
-    assert not any(path.endswith('/consume') for _, path, _ in backend.calls)
-    assert 'takeoff' not in safety.actions
-
-
-def test_gps_route_returns_to_origin_without_inverse_nominal_moves():
-    from unittest.mock import Mock
-    eng, store, backend, safety = engine()
-    eng.download()
-    eng.gps_navigation = Mock()
-    eng.launch(True)
-    calls = eng.gps_navigation.goto.call_args_list
-    assert [call.args[1] for call in calls] == [(1.1, .2), (0, 0)]
-    assert not any(isinstance(action, tuple) and action[0] in ('forward', 'back', 'right', 'left')
-                   for action in safety.actions)
-    assert 'land' in safety.actions
 
 
 class MemoryStore:
@@ -152,26 +128,11 @@ def engine():
     return MissionEngine(store, backend, safety), store, backend, safety
 
 
-def test_schedule_expired_during_preflight_never_takes_off():
-    eng, store, backend, safety = engine()
-    eng.download()
-    plan = mission()
-    plan['scheduledEndAt'] = (datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat()
-    result = eng._execute(plan)
-    assert result['status'] == 'FAILED'
-    assert 'takeoff' not in safety.actions
 
 
-def test_route_redistributes_short_tail_and_returns_home():
-    route = plan_route(validate_plan(mission(), 2))
-    assert route == [("altitude", 100, 10), ("move", ("forward", 90), 10),
-                     ("move", ("forward", 20), 10), ("move", ("right", 20), 10),
-                     ("waypoint", 0, 10), ("move", ("back", 90), 10),
-                     ("move", ("back", 20), 10), ("move", ("left", 20), 10)]
-
-
-@pytest.mark.parametrize("field,value", [("localX", .1), ("localX", 1.001),
-    ("localX", float("nan")), ("localX", True), ("altitudeM", 1.21), ("plannedHoldSeconds", 31)])
+@pytest.mark.parametrize("field,value", [("localX", float("nan")),
+    ("localX", True), ("localX", 10**400), ("altitudeM", -1), ("plannedHoldSeconds", -1),
+    ("latitude", 91), ("actionType", "COLLECT\0")])
 def test_unsafe_plan_rejected_without_mutating_input(field, value):
     plan = mission()
     plan["waypoints"][0][field] = value
@@ -246,27 +207,6 @@ def test_reboot_possible_flight_cannot_resume_route():
     assert store.query("SELECT state FROM missions")[0][0] == "RECOVERY_REQUIRED"
 
 
-def test_execution_persists_collection_and_result_after_landing():
-    eng, store, backend, safety = engine()
-
-    class Collector:
-        def collect(self, device_code, mission_id=None, *, deadline=None):
-            assert (device_code, mission_id) == ("NODE-8", 7)
-            return 2
-
-    eng.collector = Collector()
-    eng.download()
-    result = eng.launch(operator_confirmed=True)
-    assert result["status"] == "COMPLETED"
-    assert safety.actions[-1] == "land"
-    assert store.query("SELECT state FROM missions")[0][0] == "RESULT_PENDING"
-    outcome = json.loads(store.query("SELECT payload FROM collection_attempts")[0][0])
-    assert outcome == {"sensorNodeId": 8, "attemptNo": 1, "recordsReceived": 2, "status": "SUCCESS"}
-    assert store.query("SELECT COUNT(*) FROM telemetry")[0][0] == 1
-    telemetry = json.loads(store.query("SELECT payload FROM telemetry")[0][0])
-    assert (telemetry["missionId"], telemetry["currentWaypointNo"], telemetry["altitudeM"]) == (7, 1, 1.)
-    assert telemetry["localX"] is None
-
 
 def test_cancelled_or_replaced_unconsumed_plan_does_not_block_next_mission():
     eng, store, backend, safety = engine()
@@ -340,23 +280,6 @@ def test_reconciliation_requires_inspection_and_durable_recovery():
     assert json.loads(store.query("SELECT payload FROM collection_attempts")[0][0])["status"] == "SKIPPED"
 
 
-def test_camera_failure_does_not_change_collection_or_delay_land():
-    eng, store, backend, safety = engine()
-    class Collector:
-        def collect(self, device_code, mission_id=None, *, deadline=None):
-            return 1
-    class Camera:
-        def start(self, mission_id, requested=False):
-            assert requested is True
-            raise OSError("capture unavailable")
-        def stop(self):
-            assert not safety.airborne_possible
-    eng.collector, eng.video = Collector(), Camera()
-    eng.download()
-    plan = mission() | {"recordVideo": True}
-    store.execute("UPDATE missions SET plan=?", (json.dumps(plan),))
-    assert eng.launch(True)["status"] == "COMPLETED"
-
 
 def test_changed_revision_redownloads_without_consuming():
     from gateway.http import HttpError
@@ -375,3 +298,18 @@ def test_changed_revision_redownloads_without_consuming():
     assert eng.ready()["state"] == "PLAN_CHANGED_DOWNLOAD_AGAIN"
     assert store.query("SELECT plan_revision FROM missions")[0][0] == 5
     assert not any(path.endswith("/consume") for _, path, _ in backend.calls)
+
+
+def test_accepted_consume_cannot_fabricate_execution_without_controller():
+    from gateway.aircraft import AircraftUnavailable
+    eng, store, backend, safety = engine()
+    eng.download()
+    with pytest.raises(AircraftUnavailable, match="AIRCRAFT_CONTROLLER_NOT_CONFIGURED"):
+        eng.launch(operator_confirmed=True)
+    assert sum(path.endswith("/consume") for _, path, _ in backend.calls) == 1
+    assert safety.airborne_possible
+    assert store.query("SELECT state FROM missions")[0][0] == "RECOVERY_REQUIRED"
+    assert store.query("SELECT result FROM missions")[0][0] is None
+    assert not store.query("SELECT * FROM collection_attempts")
+    assert not store.query("SELECT * FROM telemetry")
+    assert safety.actions == ["prepare", "preflight", "preflight"]

@@ -1,4 +1,4 @@
-"""Run the offline service, bench checks, or one explicitly confirmed mission."""
+"""Run ground collection, diagnostics and durable delivery; aircraft control is unavailable."""
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -9,14 +9,16 @@ import os
 from pathlib import Path
 import signal
 import sqlite3
+import sys
 import threading
 import time
 
 from .backend import BackendClient, ResultWorker, SyncWorker, TelemetryWorker
 from .config import Settings
 from .missions import MissionEngine, MissionError
-from .gps import GpsNavigator, NmeaReceiver
-from .network import RoutedHttp, check_route, clock_is_synced, diagnose, read_sensor_rssi
+from .gps import NmeaReceiver
+from .network import RoutedHttp, clock_is_synced, diagnose, read_sensor_rssi
+from .aircraft import SafetyController as Aircraft, NOT_CONFIGURED
 from .sensors import Collector, RegistrationRegistry, make_server
 from .storage import Store
 from .video import VideoRecorder, VideoUploader, MediaClient
@@ -41,53 +43,6 @@ def exclusive(directory):
         yield
 
 
-class Aircraft:
-    """Permit service startup while the aircraft and its interface are offline."""
-    def __init__(self,settings):
-        self.settings = settings
-        self.ground_test = settings.ground_test or settings.dry_run
-        self._device = None
-        self._recovery = False
-
-    @property
-    def airborne_possible(self):
-        return self._recovery or bool(self._device and self._device.airborne_possible)
-
-    def open(self):
-        if self._device is None:
-            from .tello import SafetyController
-            cfg = self.settings
-            check_route("192.168.10.1",cfg.tello_interface,cfg.tello_ip)
-            self._device = SafetyController(cfg.tello_ip,ground_test=self.ground_test,
-                                           min_battery=cfg.battery_min, interface=cfg.tello_interface)
-            if self._recovery:
-                self._device.recover()
-        return self._device
-
-    def recover(self):
-        self._recovery = True
-        if self._device:
-            self._device.recover()
-
-    def confirm_ground(self):
-        self.open().confirm_ground()
-        self._recovery = False
-
-    def preflight(self):
-        if not clock_is_synced():
-            raise MissionError('synchronized system clock required for launch')
-        self.open().preflight()
-
-    def __getattr__(self,name):
-        if name.startswith("_"):
-            raise AttributeError(name)
-        return getattr(self.open(),name)
-
-    def close(self):
-        if self._device:
-            self._device.close()
-
-
 class Runtime:
     def __init__(self,cfg,*,service=True):
         self.cfg = cfg
@@ -102,8 +57,7 @@ class Runtime:
                                    rssi_source=lambda node: read_sensor_rssi(cfg.sensor_interface, node['ip']))
         wan = RoutedHttp(cfg.wan_interface,cfg.wan_ip,timeout=4)
         self.backend = BackendClient(cfg.backend_url,cfg.gateway_id,cfg.gateway_code,cfg.api_key,wan)
-        self.recorder = VideoRecorder(self.store,cfg.data_dir/"video",self.safety,
-            input_url=f"udp://0.0.0.0:11111?localaddr={cfg.tello_ip}&sources=192.168.10.1&fifo_size=4096&overrun_nonfatal=1",
+        self.recorder = VideoRecorder(self.store,cfg.data_dir/"video",
             max_bytes=cfg.video_max_bytes,min_free_bytes=cfg.min_free_bytes)
         media_client = MediaClient(cfg.backend_url,cfg.gateway_code,cfg.api_key,wan)
         self.uploader = VideoUploader(self.store,media_client,contract_enabled=cfg.media_contract_enabled)
@@ -134,8 +88,8 @@ class Runtime:
             failures = min(failures+1,6)
             LOG.warning("%s delayed (%s)",name,type(exc).__name__)
             if name == 'heartbeat':
-                LOG.warning('Backend unavailable: scheduled launch needs live ready/consume; '
-                            'ground collection continues. Run diagnose to check WAN/authentication.')
+                LOG.warning('Backend unavailable: ground collection continues. '
+                            'Run diagnose to check WAN/authentication; aircraft controller is not configured.')
         else:
             failures = 0
         self._schedule[name] = (now+min(300,interval*2**failures), failures)
@@ -210,7 +164,7 @@ class Runtime:
 
 
 def status(store):
-    report = {}
+    report = {'aircraft': NOT_CONFIGURED}
     for table,key in (("missions","state"),("telemetry","state"),("videos","state"),("outbox","state"),("measurements","synced")):
         report[table] = {row[0]:row[1] for row in store.query(f"SELECT {key},COUNT(*) FROM {table} GROUP BY {key}")}
     return report
@@ -231,11 +185,6 @@ def main(argv=None):
         sub = subs.add_parser(action)
         sub.add_argument("mission_id",type=int)
         sub.add_argument("--confirm",required=True,help="exact local confirmation phrase from README")
-        if action == 'flight':
-            sub.add_argument('--gps', action='store_true', help='opt into GPS correction for this mission only')
-            sub.add_argument('--heading-deg', type=float, help='measured true-north bearing of mission forward axis')
-            sub.add_argument('--yaw-sign', type=int, choices=(-1, 1), help='verified sign of clockwise yaw change')
-            sub.add_argument('--gps-error-m', type=float, help='measured position error, at least 2.5m')
     retry = subs.add_parser("retry-held")
     retry.add_argument("outbox_id",type=int)
     retry.add_argument('--kind',choices=('outbox','telemetry','video'),default='outbox')
@@ -245,8 +194,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.action in (None,"simulate","dry-run"):
         from mocks.demo import run
-        run(gps_approach=args.action == "dry-run")
+        run(dry_run=args.action == "dry-run")
         return 0
+    if args.action == 'flight':
+        print(NOT_CONFIGURED, file=sys.stderr)
+        return 2
     logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(message)s")
     cfg = Settings.load(args.config)
     if args.action == 'diagnose':
@@ -254,7 +206,7 @@ def main(argv=None):
                                 RoutedHttp(cfg.wan_interface,cfg.wan_ip,timeout=4))
         report = diagnose(cfg,backend)
         print(json.dumps(report,indent=2))
-        return 0 if report['launchConnectivity'] == 'AVAILABLE' else 1
+        return 0 if report.get('groundConnectivity') == 'AVAILABLE' else 1
     if args.action in ("status","backup"):
         store = Store(cfg.data_dir/"gateway.db",cfg.db_max_bytes,cfg.min_free_bytes)
         try:
@@ -291,7 +243,6 @@ def main(argv=None):
                         raise ValueError('ground video requires a persisted mission with recordVideo=true')
                 if runtime.safety.airborne_possible:
                     raise MissionError('resolve recovery before ground testing')
-                runtime.safety.prepare()
                 print(json.dumps(runtime.safety.snapshot()))
                 if args.video_mission is not None:
                     try:
@@ -299,32 +250,6 @@ def main(argv=None):
                         time.sleep(args.seconds)
                     finally:
                         runtime.recorder.stop()
-            elif args.action == "flight":
-                if cfg.dry_run or cfg.ground_test or args.confirm != f"FLY {args.mission_id}":
-                    parser.error("flight requires DRY_RUN=false, ground test disabled and matching operator confirmation; use dry-run for ground simulation")
-                runtime.listen()
-                plan = runtime.engine.download()
-                if not plan or plan["id"] != args.mission_id:
-                    raise MissionError("selected mission does not match the downloaded plan")
-                if args.gps:
-                    runtime.gps.start()
-                    runtime.start_gps_log()
-                    navigation = GpsNavigator(runtime.gps,runtime.safety,runtime.store, approach_radius_m=cfg.navigation.collection_radius_m)
-                    LOG.info("WAITING_GPS mission=%s", plan['id'])
-                    navigation.calibrate(plan,args.heading_deg,args.yaw_sign,args.gps_error_m)
-                    LOG.info("GPS_READY mission=%s", plan['id'])
-                    runtime.engine.gps_navigation = navigation
-                deadline = time.monotonic()+660
-                while time.monotonic() < deadline:
-                    response = runtime.engine.ready()
-                    if response["state"] == "READY_TO_START":
-                        print(json.dumps(runtime.engine.launch(operator_confirmed=True)))
-                        break
-                    if response["state"] not in ("AWAITING_CONFIRMATION","WAITING_FOR_TIME","WAITING_FOR_GATEWAY"):
-                        raise MissionError("mission is no longer eligible")
-                    time.sleep(5)
-                else:
-                    raise MissionError("no fresh launch approval in operator window")
             else:
                 runtime.listen()
                 runtime.start_gps_log()

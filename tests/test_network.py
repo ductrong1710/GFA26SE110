@@ -13,7 +13,6 @@ from gateway import network
 
 def settings():
     return SimpleNamespace(sensor_interface='ap0', sensor_ip='10.42.0.1', sensor_subnet='10.42.0.0/24',
-                           tello_interface='drone0', tello_ip='192.168.10.7',
                            wan_interface='usb0', wan_ip='10.9.0.3', backend_url='https://backend.example')
 
 
@@ -35,8 +34,10 @@ def test_diagnose_uses_configured_addresses_without_aircraft_commands():
     backend = Mock()
     run = Mock(side_effect=runner)
     result = network.diagnose(settings(), backend, run=run, resolve=resolver)
-    assert all(result[role]['status'] == 'OK' for role in ('sensor', 'tello', 'wan', 'backend'))
-    assert result['launchConnectivity'] == 'AVAILABLE'
+    assert all(result[role]['status'] == 'OK' for role in ('sensor', 'wan', 'backend'))
+    assert result['groundConnectivity'] == 'AVAILABLE'
+    assert result['aircraft']['status'] == 'AIRCRAFT_CONTROLLER_NOT_CONFIGURED'
+    assert result['launchConnectivity'] == 'BLOCKED'
     assert any(call.args[0] == ['ip', '-j', '-4', 'route', 'get', '10.42.0.2', 'from', '10.42.0.1']
                for call in run.call_args_list)
     backend.heartbeat.assert_called_once_with()
@@ -60,6 +61,7 @@ def test_wan_failure_preserves_sensor_diagnostic_and_blocks_launch(failure, stat
     assert result['wan']['status'] == status
     assert result['backend']['status'] == 'NOT_CHECKED'
     assert result['launchConnectivity'] == 'BLOCKED'
+    assert result['groundConnectivity'] == 'BLOCKED'
     backend.heartbeat.assert_not_called()
 
 
@@ -139,9 +141,9 @@ def test_offline_http_rejects_before_dns_or_connection(monkeypatch):
     request.assert_not_called()
 
 
-def test_offline_diagnose_keeps_sensor_and_tello_without_backend_dns():
+def test_offline_diagnose_keeps_ground_collection_without_backend_dns():
     cfg = settings()
-    cfg.network_profile = 'two_interface_offline'
+    cfg.network_profile = 'sensor_offline'
     cfg.wan_interface = cfg.wan_ip = None
     backend, resolve = Mock(), Mock(side_effect=AssertionError('offline must not resolve'))
     def run(command, **kwargs):
@@ -150,10 +152,27 @@ def test_offline_diagnose_keeps_sensor_and_tello_without_backend_dns():
                                    'Supported interface modes:\n\t * managed\n\t * AP\n')
         return runner(command, **kwargs)
     result = network.diagnose(cfg, backend, run=run, resolve=resolve)
-    assert result['sensor']['status'] == result['tello']['status'] == 'OK'
+    assert result['sensor']['status'] == 'OK'
+    assert result['groundConnectivity'] == 'AVAILABLE'
+    assert result['aircraft']['status'] == 'AIRCRAFT_CONTROLLER_NOT_CONFIGURED'
     assert result['wan']['status'] == 'OFFLINE' and result['launchConnectivity'] == 'BLOCKED'
     backend.heartbeat.assert_not_called()
     resolve.assert_not_called()
+
+
+def test_offline_diagnose_blocks_ground_readiness_when_ap_unavailable():
+    cfg = settings()
+    cfg.network_profile = 'sensor_offline'
+    cfg.wan_interface = cfg.wan_ip = None
+    def unavailable(command, **kwargs):
+        if command[0] == 'iw':
+            raise OSError('iw not installed')
+        return runner(command, **kwargs)
+    result = network.diagnose(cfg, Mock(), run=unavailable, resolve=resolver)
+    assert result['sensor']['status'] == 'OK'
+    assert result['sensorAp']['status'] == 'AP_DIAGNOSTIC_UNAVAILABLE'
+    assert result['groundConnectivity'] == 'BLOCKED'
+    assert result['launchConnectivity'] == 'BLOCKED'
 
 
 @pytest.mark.parametrize('modes,status', [('* managed\n * AP\n', 'OK'),

@@ -1,9 +1,8 @@
-"""Bounded NMEA input and mission-frame navigation; all motion stays in SafetyController."""
-from dataclasses import dataclass, asdict, field
+"""Bounded NMEA input, position math and authenticated GPS transport."""
+from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv4Network
 from collections import deque
 from datetime import datetime, timezone
-import json
 import math
 import os
 import re
@@ -34,9 +33,6 @@ class GpsSettings:
     heartbeat_timeout_s: float = 7.
     max_age_s: float = 3.
     max_hdop: float = 4.
-    max_radius_m: float = 20.
-    sample_count: int = 3
-    max_steps: int = 32
     min_satellites: int = 4
     preferred_satellites: int = 5
     min_fix_quality: int = 1
@@ -56,7 +52,7 @@ class GpsSettings:
             if (self.source != 'UAV_LINK' or not address.is_private or address.is_unspecified
                     or address.is_multicast or address.is_link_local
                     or type(self.udp_port) is not int or not 0 <= self.udp_port <= 65535
-                    or self.udp_port in (80, 8889, 8890, 11111)
+                    or self.udp_port == 80
                     or self.udp_port == 0 and not address.is_loopback
                     or not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', self.device_id)
                     or not re.fullmatch(r'[A-Z][A-Z0-9_]*', self.secret_env)
@@ -75,16 +71,14 @@ class GpsSettings:
                 or self.transport == 'serial' and (not isinstance(self.port, str) or not self.port.startswith('/dev/')
                     or type(self.baud) is not int or self.baud not in (4800, 9600, 19200, 38400, 57600, 115200))
                 or self.source not in ('GATEWAY', 'UAV', 'UAV_LINK')
-                or type(self.sample_count) is not int or not 3 <= self.sample_count <= 10
-                or type(self.max_steps) is not int or not 1 <= self.max_steps <= 128
                 or type(self.require_3d_fix) is not bool
                 or type(self.min_satellites) is not int or not 4 <= self.min_satellites <= 64
                 or type(self.preferred_satellites) is not int or not self.min_satellites <= self.preferred_satellites <= 64
                 or type(self.min_fix_quality) is not int or not 1 <= self.min_fix_quality <= 5
                 or type(self.filter_window_size) is not int or not 1 <= self.filter_window_size <= 21
                 or self.filter_window_size % 2 != 1):
-            raise ValueError('Invalid GPS UART/source/sample/step configuration')
-        for value, low, high in ((self.max_age_s, .2, 3), (self.max_hdop, .5, 10), (self.max_radius_m, 5, 100),
+            raise ValueError('Invalid GPS UART/source/filter configuration')
+        for value, low, high in ((self.max_age_s, .2, 3), (self.max_hdop, .5, 10),
                                  (self.preferred_hdop, .5, 10), (self.stable_seconds, 0, 120),
                                  (self.max_speed_mps, .1, 30), (self.jump_base_m, 0, 20),
                                  (self.jump_speed_mps, .1, 30)):
@@ -465,143 +459,3 @@ class NmeaReceiver:
         if self._fd is not None:
             os.close(self._fd)
             self._fd = None
-
-
-class GpsNavigator:
-    def __init__(self, receiver, safety, store, *, approach_radius_m=15):
-        self.receiver, self.safety, self.store = receiver, safety, store
-        if type(approach_radius_m) not in (int, float) or not math.isfinite(approach_radius_m) or approach_radius_m <= 0:
-            raise ValueError('Approach radius must be finite and positive')
-        self.approach_radius_m = approach_radius_m
-        self.calibration = None
-        self.steps = 0
-
-    def calibrate(self, plan, heading_deg, yaw_sign, measured_error_m):
-        cfg = self.receiver.cfg
-        self.calibration = None
-        if not cfg.enabled or cfg.source not in ('UAV', 'UAV_LINK'):
-            raise GpsError('Aircraft correction requires an enabled UAV GPS source, not gateway GPS')
-        if (type(heading_deg) not in (float, int) or not math.isfinite(heading_deg) or not 0 <= heading_deg < 360
-                or type(yaw_sign) is not int or yaw_sign not in (-1, 1)
-                or type(measured_error_m) not in (float, int) or not math.isfinite(measured_error_m)
-                or not 2.5 <= measured_error_m < cfg.max_radius_m/2):
-            raise GpsError('True heading, verified yaw sign and measured GPS error >=2.5m are required')
-        with self.receiver._condition:
-            self.receiver.wait_ready()
-            fault_count = self.receiver.fault_count
-        self.safety.prepare()
-        self.safety.preflight()
-        after, measured_after, fixes = time.monotonic(), time.time(), []
-        for _ in range(cfg.sample_count):
-            fix = self.receiver.next_fix(after, measured_after=measured_after)
-            fixes.append(fix)
-            after = fix.received
-        lat = sum(f.latitude for f in fixes)/len(fixes)
-        lon = sum(f.longitude for f in fixes)/len(fixes)
-        spread = max(math.hypot(*local_position(f.latitude, f.longitude, lat, lon, heading_deg)) for f in fixes)
-        if spread > measured_error_m:
-            raise GpsError('GPS calibration samples exceed measured error')
-        error = measured_error_m+spread
-        if error >= cfg.max_radius_m/2:
-            raise GpsError('GPS uncertainty leaves insufficient flight range')
-        if any(math.hypot(w['localX'], w['localY'])+error+1 > cfg.max_radius_m for w in plan['waypoints']):
-            raise GpsError('GPS plan exceeds configured flight range including uncertainty')
-        yaw = self.safety.yaw_after(after)
-        with self.receiver._condition:
-            self.receiver.snapshot(require_stable=True)
-            if self.receiver.fault_count != fault_count:
-                raise GpsError('GPS session/fix changed during calibration')
-            self.calibration = dict(missionId=plan['id'], planRevision=plan['planRevision'],
-                                    latitude=lat, longitude=lon, headingDeg=heading_deg,
-                                    yaw0=yaw, yawSign=yaw_sign, errorM=error,
-                                    source=cfg.source, calibratedAt=time.time(), faultCount=fault_count)
-        self._journal('GPS_CALIBRATED', self.calibration)
-
-    def _journal(self, state, details):
-        self.store.execute('INSERT INTO recovery_journal(mission_id,state,details,created_at) VALUES(?,?,?,?)',
-                           (self.calibration['missionId'], state, json.dumps(details, allow_nan=False),
-                            datetime.now(timezone.utc).isoformat()))
-
-    def preflight(self, plan):
-        cal = self.calibration
-        if (cal is None or (cal['missionId'], cal['planRevision']) != (plan['id'], plan['planRevision'])
-                or not 0 <= time.time()-cal['calibratedAt'] <= 120):
-            raise GpsError('Missing, expired or different-revision GPS calibration')
-        fix = self.guard()
-        if math.hypot(*self.position(fix)) > cal['errorM']:
-            raise GpsError('Aircraft moved from calibrated departure origin')
-        self.safety.yaw_after(0)
-
-    def position(self, fix):
-        cal = self.calibration
-        return local_position(fix.latitude, fix.longitude, cal['latitude'], cal['longitude'], cal['headingDeg'])
-
-    def guard(self):
-        fix = self.receiver.snapshot()
-        if self.receiver.fault_count != self.calibration['faultCount']:
-            raise GpsError('GPS fault since calibration')
-        raw = local_position(fix.raw_latitude if fix.raw_latitude is not None else fix.latitude,
-                             fix.raw_longitude if fix.raw_longitude is not None else fix.longitude,
-                             self.calibration['latitude'], self.calibration['longitude'], self.calibration['headingDeg'])
-        if max(math.hypot(*self.position(fix)), math.hypot(*raw))+self.calibration['errorM'] >= self.receiver.cfg.max_radius_m:
-            raise GpsError('GPS flight range exceeded')
-        return fix
-
-    def goto(self, owner, target, plan, *, connected=None):
-        cal, cfg = self.calibration, self.receiver.cfg
-        if cal is None:
-            raise GpsError('GPS calibration missing')
-        deadline = min(time.monotonic()+60, time.monotonic()+
-                       datetime.fromisoformat(plan['scheduledEndAt'].replace('Z', '+00:00')).timestamp()-time.time())
-        after, measured_after = time.monotonic(), time.time()
-        target_lat, target_lon = geographic_position(*target, cal['latitude'], cal['longitude'], cal['headingDeg'])
-        radius = self.approach_radius_m if connected is not None else cal['errorM']
-        while time.monotonic() < deadline:
-            fix = self.guard()
-            self.safety.hold(owner, 0)
-            distance = haversine_distance(fix.latitude, fix.longitude, target_lat, target_lon)
-            self._journal('GPS_APPROACH', dict(distanceM=distance, radiusM=radius, fix=asdict(fix)))
-            if connected is not None and connected(deadline):
-                self.guard()
-                self.safety.hold(owner, 0)
-                self._journal('GATEWAY_CONNECTED', dict(target=target, distanceM=distance))
-                return 'CONNECTED'
-            # Arrival is a place to wait for the link, never a collection result.
-            if connected is not None and distance <= radius:
-                self._journal('APPROACHING_GATEWAY', dict(target=target, distanceM=distance, radiusM=radius))
-                return 'IN_RADIUS'
-            observations = []
-            for _ in range(cfg.sample_count):
-                fix = self.receiver.next_fix(after, min(cfg.max_age_s, max(0, deadline-time.monotonic())),
-                                             measured_after=measured_after)
-                x, y = self.position(fix)
-                if math.hypot(x, y)+cal['errorM'] >= cfg.max_radius_m:
-                    raise GpsError('GPS flight range exceeded')
-                observations.append((target[0]-x, target[1]-y))
-                after = fix.received
-            self.guard()
-            yaw = self.safety.yaw_after(after)
-            self.safety.hold(owner, 0)  # A watchdog landing cannot be mistaken for waypoint arrival.
-            if time.monotonic() >= deadline:
-                break
-            lengths = [math.hypot(*v) for v in observations]
-            if all(length <= radius for length in lengths):
-                self._journal('GPS_ARRIVED_WITHIN_ERROR', dict(target=target, fix=asdict(fix), errorM=cal['errorM']))
-                return 'IN_RADIUS'
-            dx, dy = (sum(v[i] for v in observations)/len(observations) for i in (0, 1))
-            if not all(length > radius for length in lengths) or any(a*dx+b*dy <= 0 for a, b in observations):
-                continue  # No command from inconsistent/noisy samples.
-            delta = cal['yawSign']*((yaw-cal['yaw0']+180)%360-180)
-            forward, right = body_vector(dx, dy, delta)
-            axis, value = ('forward', forward) if abs(forward) >= abs(right) else ('right', right)
-            cm = min(100, int(abs(value)*100), max(20, int((min(lengths)-radius)*100)))
-            if cm < 20 or self.steps >= min(cfg.max_steps, 128-2*len(plan['waypoints'])-1):
-                raise GpsError('GPS correction step/command budget exhausted')
-            if math.hypot(x, y)+cm/100+cal['errorM'] >= cfg.max_radius_m:
-                raise GpsError('GPS correction would exceed flight range')
-            direction = axis if value >= 0 else {'forward': 'back', 'right': 'left'}[axis]
-            self.steps += 1
-            self._journal('GPS_MOVE_INTENT', dict(direction=direction, cm=cm, yaw=yaw, fix=asdict(fix), target=target))
-            self.safety.move(owner, direction, cm)
-            after, measured_after = time.monotonic(), time.time()
-        raise GpsError('GPS convergence/schedule timeout')

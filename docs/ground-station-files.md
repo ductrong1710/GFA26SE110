@@ -1,3 +1,5 @@
+> Historical pre-Phase-1 report. Tello flight/navigation instructions and results below describe retired code, not current capabilities. Use [current README](../README.md), [deployment](deployment.md) and [safety](flight-safety.md). Preserved for traceability.
+
 # Danh sách file theo worktree — 2026-12-01
 
 Pi có cả các thay đổi chưa commit từ nhiệm vụ GPS/Wi-Fi trước; archive trước UDP được giữ riêng. Danh sách dưới đây phản ánh toàn bộ diff hiện tại để review, không khẳng định mọi dòng đều mới ở lần refactor này.

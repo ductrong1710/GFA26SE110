@@ -79,9 +79,9 @@ def ap_capability(interface, *, run=subprocess.run):
 
 
 def diagnose(cfg, backend, *, run=subprocess.run, resolve=socket.getaddrinfo):
-    """Ground-only route/heartbeat checks; never sends a Tello command or consumes launch."""
+    """Ground-only route/heartbeat checks; never opens an aircraft or consumes launch."""
     report = {}
-    for role in ('sensor', 'tello', 'wan'):
+    for role in ('sensor', 'wan'):
         interface, source = getattr(cfg, role+'_interface'), getattr(cfg, role+'_ip')
         entry = report[role] = {'interface': interface, 'source': source, 'status': 'OK'}
         if role == 'wan' and interface is None and source is None:
@@ -99,8 +99,6 @@ def diagnose(cfg, backend, *, run=subprocess.run, resolve=socket.getaddrinfo):
             continue
         if role == 'sensor':
             destinations = [str(next(ip for ip in IPv4Network(cfg.sensor_subnet).hosts() if str(ip) != source))]
-        elif role == 'tello':
-            destinations = ['192.168.10.1']
         else:
             try:
                 destinations = sorted({row[4][0] for row in resolve(urlsplit(cfg.backend_url).hostname,
@@ -114,7 +112,7 @@ def diagnose(cfg, backend, *, run=subprocess.run, resolve=socket.getaddrinfo):
             for destination in destinations:
                 check_route(destination, interface, source, run)
         except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError):
-            entry.update(status='ROUTE_MISMATCH', hint='Check route/source; Tello must not replace the WAN default.')
+            entry.update(status='ROUTE_MISMATCH', hint='Check the configured interface, source address and WAN default route.')
     report['backend'] = {'status': 'NOT_CHECKED'}
     if report['wan']['status'] == 'OK':
         try:
@@ -126,17 +124,20 @@ def diagnose(cfg, backend, *, run=subprocess.run, resolve=socket.getaddrinfo):
             report['backend']['status'] = 'UNREACHABLE'
         except (ValueError, TypeError, KeyError):
             report['backend']['status'] = 'INVALID_RESPONSE'
-    report['launchConnectivity'] = ('AVAILABLE' if all(report[r]['status'] == 'OK'
-                                      for r in ('sensor', 'tello', 'wan', 'backend')) else 'BLOCKED')
+    report['aircraft'] = {'status': 'AIRCRAFT_CONTROLLER_NOT_CONFIGURED'}
+    report['launchConnectivity'] = 'BLOCKED'
+    ground_ready = (report['sensor']['status'] == 'OK' and
+                    (report['wan']['status'] == 'OFFLINE' or
+                     report['wan']['status'] == report['backend']['status'] == 'OK'))
     profile = getattr(cfg, 'network_profile', None)
-    if profile in ('two_interface_offline', 'full_online'):
+    if profile in ('sensor_offline', 'two_interface_offline', 'full_online'):
         report['sensorAp'] = ap_capability(cfg.sensor_interface, run=run)
         if report['sensorAp']['status'] != 'OK':
-            report['launchConnectivity'] = 'BLOCKED'
+            ground_ready = False
     elif profile == 'shared_infrastructure':
         report['sensorAp'] = {'status': 'NOT_REQUIRED', 'hint': 'External infrastructure supplies Wi-Fi; verify ESP8266 gateway address.'}
-    report['note'] = ('Routes are not flight permission or proof of sensor/Tello reachability. '
-                      'Scheduled launch requires live backend ready/consume and owner approval. '
+    report['groundConnectivity'] = 'AVAILABLE' if ground_ready else 'BLOCKED'
+    report['note'] = ('Routes are not proof of sensor reachability. No aircraft controller is configured. '
                       'Ground sensor collection can continue without WAN when its AP is available.')
     return report
 

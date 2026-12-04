@@ -98,8 +98,7 @@ def test_coordinate_and_body_sign_conventions():
     assert body_vector(0, 4, -90) == pytest.approx((-4, 0), abs=1e-9)
 
 
-@pytest.mark.parametrize('changes', [{'baud': 123}, {'source': 'unknown'}, {'max_radius_m': 101},
-                                    {'sample_count': 1}, {'enabled': 'true'}, {'max_steps': 129}])
+@pytest.mark.parametrize('changes', [{'baud': 123}, {'source': 'unknown'}, {'enabled': 'true'}])
 def test_invalid_gps_settings_are_rejected(changes):
     with pytest.raises(ValueError):
         GpsSettings(**changes)
