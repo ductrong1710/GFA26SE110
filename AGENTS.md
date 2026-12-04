@@ -319,6 +319,13 @@ timestamp with time zone
 
 Do not store local timezone-dependent timestamps as plain strings.
 
+### 6.5 Project Language
+
+- Use English for source code identifiers and Git commit messages.
+- In all unit, integration, and E2E tests, use English for test names, descriptions, technical comments, assertion messages, and logs emitted by tests.
+- Preserve Vietnamese UI text, business messages, and localized test data where application behavior requires them, including expected values in assertions.
+- Write reports and explanations to the project owner in Vietnamese.
+
 ---
 
 ## 7. Entity Framework Core Rules

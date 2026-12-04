@@ -14,8 +14,14 @@ using Microsoft.Extensions.DependencyInjection;
 namespace FarmMonitoring.IntegrationTests;
 
 [Collection("PostgreSQL Auth")]
-public sealed class SiteVisitTests(ApiFactory factory)
+public sealed class SiteVisitTests : IAsyncLifetime
 {
+    // Other workflows persist offices in the shared fixture. Each visit test owns its office catalog.
+    private readonly ApiFactory factory = new();
+
+    public Task InitializeAsync() => factory.InitializeAsync();
+    public Task DisposeAsync() => factory.DisposeAsync().AsTask();
+
     private const string Office = "OFFICE_1";
     private const string Maps = "https://maps.app.goo.gl/example";
     private const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=";
@@ -1171,27 +1177,21 @@ public sealed class SiteVisitTests(ApiFactory factory)
         await Expect(HttpStatusCode.BadRequest, admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Trụ sở", mapsUrl = "https://example.com" }));
         await Expect(HttpStatusCode.BadRequest, admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Trụ sở", mapsUrl = "https://www.google.com/maps/@10,105,15z" }));
 
-        await using var scope = factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        try
-        {
-            var first = await Data(admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Chi nhánh A", mapsUrl = officeUrl }));
-            Assert.Equal(10.1m, first.GetProperty("coordinates").GetProperty("latitude").GetDecimal());
-            await Data(admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Chi nhánh B", mapsUrl = "https://maps.google.com/?q=10.2,105.2" }));
-            await Data(admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Chi nhánh C", mapsUrl = "https://maps.google.com/?q=10.3,105.3" }));
-            Assert.Equal(3, (await Data(engineer.GetAsync(path))).GetProperty("offices").GetArrayLength());
-            var officeCode = first.GetProperty("code").GetString();
-            var preview = await Data(engineer.PostAsJsonAsync(path + "/fee-preview", new { officeCode, distanceKm = 45 }));
-            Assert.Equal(100000, preview.GetProperty("amountVnd").GetInt64());
-            var state = await Data(Proposal(engineer, path, 0, 45, Version(preview), officeCode: officeCode));
-            var report = state.GetProperty("current");
-            Assert.Equal("Chi nhánh A", report.GetProperty("officeLabel").GetString());
-            Assert.Equal(officeUrl, report.GetProperty("officeMapsUrl").GetString());
-        }
-        finally
-        {
-            await db.Set<FarmMonitoring.Domain.Entities.SiteVisitOfficeLocation>().ExecuteDeleteAsync();
-        }
+        var first = await Data(admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Chi nhánh A", mapsUrl = officeUrl }));
+        Assert.Equal(10.1m, first.GetProperty("coordinates").GetProperty("latitude").GetDecimal());
+        var second = await Data(admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Chi nhánh B", mapsUrl = "https://maps.google.com/?q=10.2,105.2" }));
+        var third = await Data(admin.PostAsJsonAsync("/api/site-visit-offices", new { name = "Chi nhánh C", mapsUrl = "https://maps.google.com/?q=10.3,105.3" }));
+        var offices = (await Data(engineer.GetAsync(path))).GetProperty("offices");
+        Assert.Equal(3, offices.GetArrayLength());
+        Assert.Equal(new[] { first, second, third }.Select(office => office.GetProperty("id").GetInt32()).Order(),
+            offices.EnumerateArray().Select(office => office.GetProperty("id").GetInt32()).Order());
+        var officeCode = first.GetProperty("code").GetString();
+        var preview = await Data(engineer.PostAsJsonAsync(path + "/fee-preview", new { officeCode, distanceKm = 45 }));
+        Assert.Equal(100000, preview.GetProperty("amountVnd").GetInt64());
+        var state = await Data(Proposal(engineer, path, 0, 45, Version(preview), officeCode: officeCode));
+        var report = state.GetProperty("current");
+        Assert.Equal("Chi nhánh A", report.GetProperty("officeLabel").GetString());
+        Assert.Equal(officeUrl, report.GetProperty("officeMapsUrl").GetString());
     }
 
     [Fact]
