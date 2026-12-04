@@ -26,9 +26,19 @@ const stateLabel = attempt => attempt.state === 'Synchronized'
   ? passedCount(attempt) === sensorCount(attempt) && sensorCount(attempt) > 0 ? 'Kiểm thử đạt' : 'Kiểm thử chưa đạt'
   : attempt.state === 'Syncing' ? attempt.deadlineAt ? 'Đang đồng bộ' : 'Đang chờ kết nối' : states[attempt.state]
 
-const shortIdentifier = value => value.length > 22 ? value.slice(0, 8) + '…' + value.slice(-8) : value
+export const shortIdentifier = value => value.length > 22 ? value.slice(0, 8) + '…' + value.slice(-8) : value
+export function displaySerial(value, serials) {
+  const compact = shortIdentifier(value)
+  return serials.some(other => other !== value && shortIdentifier(other) === compact) ? value : compact
+}
 
-function DeviceIdentifier({ label, value, ambiguous = false }) {
+export function measurementGaps(result) {
+  return result?.target.measurements.filter(measurement =>
+    !result.observations.some(row => row.channelId === measurement.channelId && row.isValid !== false))
+    .map(row => measurementLabels[row.measurementCode] ?? row.measurementCode) ?? []
+}
+
+export function DeviceIdentifier({ label, value, ambiguous = false }) {
   const [feedback, setFeedback] = useState('')
   if (!value) return null
   const preview = ambiguous ? value : shortIdentifier(value)
@@ -50,21 +60,12 @@ function DeviceIdentifier({ label, value, ambiguous = false }) {
   </details>
 }
 
-export default function InstallationTests({ jobId, revision, canWork, farmName, farmBoundary }) {
+export default function InstallationTests({ jobId, revision, canWork, farmName, farmBoundary, activeSensors, onRemediate, onReport }) {
   const path = '/api/installation-jobs/' + jobId + '/field-work/tests'
   const query = useApiQuery(path, signal => api.request(path, { signal, toast: false }), true, 3000)
   const [selected, setSelected] = useState('')
   const [history, setHistory] = useState(false)
   const [location, setLocation] = useState(null)
-  const locationMap = useMemo(() => location && ({
-    farm: { boundary: location.farmBoundary },
-    zones: location.zone ? [location.zone] : [],
-    nodes: [],
-    placement: { points: [{
-      latitude: location.sensor.latitude, longitude: location.sensor.longitude, actual: true,
-      name: location.name || 'Cảm biến', label: 'Serial ' + location.sensor.serial, popupAutoPan: false, details: [],
-    }] },
-  }), [location])
   const [now, setNow] = useState(Date.now)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
@@ -77,8 +78,9 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
   const passed = result?.filter(item => item.status === 'Passed').length ?? 0
   const total = attempt ? sensorCount(attempt) : 0
   const deadline = attempt?.deadlineAt
-  const canPrepare = canWork && latest && !attempts.some(item => active.includes(item.state))
-  const canRetry = canWork && latest && attempt?.state === 'RetryAvailable' && attempt.retriesUsed < 3
+  const canPrepare = canWork && latest && (!attempt || !active.includes(attempt.state) ||
+    (attempt.state === 'RetryAvailable' && attempt.fromCurrentTrip === false))
+  const canRetry = canWork && latest && attempt?.state === 'RetryAvailable' && attempt.fromCurrentTrip !== false && attempt.retriesUsed < 3
 
   useEffect(() => {
     if (!deadline) return
@@ -124,6 +126,8 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
   const status = attempt?.state === 'Syncing'
     ? deadline ? 'Đang đồng bộ' : attempt.retriesUsed > 0
       ? 'Đang chờ Raspberry Pi xử lý yêu cầu đồng bộ lại' : 'Đang chờ Raspberry Pi kết nối Internet và bắt đầu đồng bộ'
+    : attempt?.state === 'RetryAvailable' && attempt.fromCurrentTrip === false
+      ? 'Đồng bộ thất bại ở chuyến trước'
     : attempt?.state === 'Synchronized'
       ? stateLabel(attempt)
       : states[attempt?.state]
@@ -164,6 +168,10 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
         </div>
         {needsCheck && validLocation && <button type="button" className="app-ui-button" onClick={() =>
           setLocation({ sensor, zone, name, farmBoundary, reason: labels[entry?.status], gateway: item.configuration.sensorGatewaySerial })}>Xem vị trí</button>}
+        {needsCheck && canWork && latest && attempt.state === 'Synchronized' && attempt.fromCurrentTrip !== false && activeSensors.has(sensor.serialId) &&
+          !attempt.remediations?.some(item => item.serialId === sensor.serialId && (item.action !== 'unresolved' || item.confirmedDamaged)) &&
+          <button type="button" className="app-ui-button" onClick={() => onRemediate({ attemptId: attempt.id, number: attempt.number,
+            farmName: attempt.snapshot.farmName, sensor, zone, name, gateway })}>Xử lý sự cố</button>}
       </div>
       <DeviceIdentifier label="Serial" value={sensor.serial} ambiguous={ambiguousIdentifier(sensor.serial, row => row.sensor.serial)} />
       <DeviceIdentifier label="Sensor Gateway" value={gateway}
@@ -196,12 +204,16 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
       {deadline && <div className="installation-test-timing"><strong role="timer">{duration(remaining)}</strong>
         <span>Thời gian còn lại{maximum != null && ' · Tối đa ' + duration(maximum)}</span></div>}
       {['RetryAvailable', 'SyncFailed'].includes(attempt.state) && <p>Kiểm tra kết nối Internet.</p>}
-      {allPassed && <p>Có thể chuyển sang lập báo cáo khi đủ điều kiện.</p>}
+      {allPassed && latest && attempt.resultCurrent !== false &&
+        <button type="button" className="app-ui-button app-ui-button--primary" onClick={onReport}>Chuyển sang báo cáo</button>}
+      {attempt.state === 'Synchronized' && latest && attempt.resultCurrent === false &&
+        <p>Đã có thay đổi sau lần thử. Kiểm thử lại toàn Farm để xác nhận cấu hình hiện tại.</p>}
       </div>
       <div className="installation-test-metrics">
       {attempt.state === 'Syncing' && <><p>Đã nhận dữ liệu từ <strong>{received}/{total}</strong> cảm biến.</p>
         <progress aria-label="Tiến độ nhận dữ liệu" value={received} max={total || 1} /></>}
-      {!result && (!waiting || attempt.retriesUsed > 0) && <p>Đã dùng {attempt.retriesUsed}/3 lượt đồng bộ lại · Còn {3 - attempt.retriesUsed} lượt</p>}
+      {!result && (deadline || attempt.retriesUsed > 0 || ['RetryAvailable', 'SyncFailed'].includes(attempt.state)) &&
+        <p>Đã dùng {attempt.retriesUsed}/3 lượt đồng bộ lại · Còn {3 - attempt.retriesUsed} lượt</p>}
       {result && <><p className="installation-test-count"><strong>{passed}/{total}</strong> đạt{!allPassed && <span className="installation-test-needs-check"> · {total - passed} chưa đạt</span>}</p>
         <progress aria-label="Tỷ lệ cảm biến đạt" value={passed} max={total || 1} /></>}
       {!failed.length && controls}
@@ -226,8 +238,22 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
         <p>{displayVietnameseTime(item.flightStartedAt ?? item.preparedAt)}</p>
       </li>)}</ul>
     </ManagementDialog>}
-    {location && <ManagementDialog title={'Vị trí cảm biến'}
-      className="installation-test-map-dialog" closeLabel="Quay lại kết quả" onClose={() => setLocation(null)}>
+    {location && <SensorResultMap location={location} onClose={() => setLocation(null)} />}
+  </SectionCard>
+}
+
+export function SensorResultMap({ location, onClose, closeLabel = 'Quay lại kết quả' }) {
+  const locationMap = useMemo(() => location && ({
+    farm: { boundary: location.farmBoundary },
+    zones: location.zone ? [location.zone] : [],
+    nodes: [],
+    placement: { points: [{
+      latitude: location.sensor.latitude, longitude: location.sensor.longitude, actual: true,
+      name: location.name || 'Cảm biến', label: 'Serial ' + location.sensor.serial, popupAutoPan: false, details: [],
+    }] },
+  }), [location])
+  return <ManagementDialog title={'Vị trí cảm biến'}
+      className="installation-test-map-dialog" closeLabel={closeLabel} onClose={onClose}>
       <div className="installation-test-map">
         <p><strong>{location.name || 'Cảm biến'}</strong>{location.zone?.name && ' · ' + location.zone.name}</p>
         <p className="installation-test-needs-check">{location.reason}</p>
@@ -236,6 +262,5 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
         <DeviceIdentifier label="Sensor Gateway" value={location.gateway} />
         <FarmZoneMap {...locationMap} acceptance />
       </div>
-    </ManagementDialog>}
-  </SectionCard>
+    </ManagementDialog>
 }

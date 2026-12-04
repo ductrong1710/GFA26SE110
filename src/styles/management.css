@@ -134,6 +134,24 @@
 .installation-connection-dialog > form { min-height: 0; overflow-y: auto; }
 .installation-connection-dialog > header, .installation-connection-dialog > footer { flex-shrink: 0; }
 .installation-connection-dialog footer p { flex-basis: 100%; margin: 0; }
+.installation-connection-context { overflow-wrap: anywhere; }
+.installation-connection-context p { margin: 0 0 4px; color: var(--ui-muted); }
+.installation-pin-capacity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.installation-pin-capacity > div { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px; }
+.installation-pin-capacity meter { grid-column: 1 / -1; width: 100%; height: 8px; }
+.installation-pin-capacity meter::-webkit-meter-bar { background: var(--ui-border); border: 0; border-radius: 4px; }
+.installation-pin-capacity meter::-webkit-meter-optimum-value { background: var(--ui-primary); }
+.management-form .installation-pin-editor { min-inline-size: 0; border: 0; border-top: 1px solid var(--ui-border); padding: 8px 0 0; border-radius: 0; overflow-wrap: anywhere; }
+.installation-pin-editor legend { font-weight: 650; max-width: 100%; }
+.installation-pin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; margin-block: 10px; }
+.installation-pin-grid .app-ui-button { display: grid; width: 100%; height: 100%; min-height: 46px; place-content: center; gap: 2px; padding-inline: 6px; white-space: normal; }
+.installation-pin-grid .app-ui-button[aria-pressed="true"] { color: var(--ui-primary); border-color: var(--ui-primary); background: var(--ui-success-bg); }
+.installation-pin-grid .app-ui-button:disabled { cursor: not-allowed; }
+@media (max-width: 540px) {
+  .management-dialog.installation-connection-dialog[open] { width: 100%; max-width: 100%; max-height: calc(100dvh - 12px); }
+  .installation-connection-dialog > footer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .installation-connection-dialog > footer button { min-height: 44px; }
+}
 .installation-connection-status { display: grid; gap: 6px; padding-inline-start: 20px; }
 .installation-test-zone {
   border: 1px solid var(--ui-border);
@@ -179,6 +197,20 @@
 .installation-test-map-dialog { overflow-wrap: anywhere; }
 .installation-test-map-dialog > header h2 { min-width: 0; }
 .installation-test-map-dialog > header button { flex-shrink: 0; }
+.installation-remediation-form.management-form { max-width: 44rem; padding: 12px 0 0; }
+.installation-remediation-picker.management-form { padding: 0 0 8px; }
+.installation-remediation-picker select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.installation-remediation-identifiers { display: flex; flex-wrap: wrap; column-gap: 16px; }
+.installation-remediation-form .installation-remediation-check { display: flex; align-items: start; gap: 8px; }
+.installation-remediation-form .installation-remediation-check input { width: auto; margin-top: 3px; }
+.installation-remediation-notes { display: grid; gap: 12px; }
+@media (min-width: 1024px) {
+  .installation-remediation-notes:has(> label + label) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.installation-remediation-history { margin-block-start: 16px; }
+.installation-remediation-history li { padding-block: 8px; border-block-start: 1px solid var(--ui-border); }
+.installation-remediation-history summary { cursor: pointer; overflow-wrap: anywhere; }
+.installation-remediation-summary { display: block; }
 @media (min-width: 768px) {
   .installation-test-overview:has(.installation-test-metrics:not(:empty)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
   .installation-test-sensors { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }

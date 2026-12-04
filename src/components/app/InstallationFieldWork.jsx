@@ -12,7 +12,8 @@ import ManagementDialog from './ManagementDialog'
 import InstallationBoundaryEditor, { InstallationBoundarySummary } from './InstallationBoundaries'
 import InstallationPlacementMap from './InstallationPlacementMap'
 import InstallationConnections from './InstallationConnections'
-import InstallationTests from './InstallationTests'
+import InstallationTests, { DeviceIdentifier, displaySerial } from './InstallationTests'
+import InstallationRemediation from './InstallationRemediation'
 import SensorLocationMap from './SensorLocationMap'
 import SiteVisitRouteMap, { routeDistance } from './SiteVisitRouteMap'
 import { DataTable, SectionCard, StatusBadge } from './ui'
@@ -35,6 +36,11 @@ export default function InstallationFieldWork({ job, onChanged }) {
   const [error, setError] = useState('')
   const [reportId, setReportId] = useState(null)
   const [selectedZone, setSelectedZone] = useState('')
+  const [remediation, setRemediation] = useState(null)
+  const [remediationSaved, setRemediationSaved] = useState(false)
+  const [replacement, setReplacement] = useState(null)
+  const [openingReplacement, setOpeningReplacement] = useState(false)
+  const [connectionMessage, setConnectionMessage] = useState('')
   const [params, setParams] = useSearchParams()
   const requested = params.get('work')
   const [opened, setOpened] = useState(() => new Set(requested ? [requested] : []))
@@ -51,13 +57,22 @@ export default function InstallationFieldWork({ job, onChanged }) {
     setDialog({ type, data, revision: view.revision })
   }
 
+  function goToWork(area) {
+    setParams(previous => {
+      const updated = new URLSearchParams(previous)
+      updated.set('work', area)
+      return updated
+    })
+  }
+
   async function change(pathname, data = {}, method = 'POST') {
     if (pending) return
     setPending(true)
     setError('')
     try {
+      const confirmingReplacement = dialog?.type === 'setup' && replacement?.replacementSerialId === dialog.data?.serialId
       await api.request(path + pathname, {
-        method, retry: false, body: { ...data, expectedRevision: dialog?.revision ?? view.revision },
+        method, retry: false, toast: !confirmingReplacement, body: { ...data, expectedRevision: dialog?.revision ?? view.revision },
       })
       if (dialog?.type === 'boundary') boundaryWorkspace.current = { modes: boundaryWorkspace.current.modes }
       setDialog(null)
@@ -110,6 +125,17 @@ export default function InstallationFieldWork({ job, onChanged }) {
     </SectionCard>}
 
     {show('devices') && <>
+    {replacement && <SectionCard title="Xác nhận thiết bị thay thế">
+      <DeviceIdentifier label="Serial mới" value={replacement.replacementSerial} />
+      <p>Xác nhận vị trí và đấu nối trước khi kiểm thử lại.</p>
+      <button type="button" className={button} disabled={!edit || !view.devices.some(device => device.serialId === replacement.replacementSerialId)}
+        onClick={() => open('setup', view.devices.find(device => device.serialId === replacement.replacementSerialId))}>Xác nhận vị trí</button>
+      {view.devices.some(device => device.serialId === replacement.replacementSerialId && device.positionConfirmed) && <>
+        <p>Đã xác nhận vị trí serial mới.</p>
+        <button type="button" className={button} onClick={() => setOpeningReplacement(true)}>Xác nhận kết nối</button>
+      </>}
+      <button type="button" className={button} onClick={() => goToWork('tests')}>Quay lại kiểm thử</button>
+    </SectionCard>}
     {view.requiresActualBoundary && view.canWork && reportable && <SectionCard title="Thiết lập ranh giới thực tế"
       actions={<button className={primary} type="button" onClick={() => open('boundary')}>Chỉnh sửa ranh giới thực tế</button>}>
       <InstallationBoundarySummary survey={view.surveyGeometry} geometry={view.actualGeometry} showMap={false} />
@@ -140,13 +166,47 @@ export default function InstallationFieldWork({ job, onChanged }) {
     {trip.installationStartedAt && (show('devices') || opened.has('devices')) && <div hidden={!show('devices')}>
       <InstallationConnections jobId={job.id} revision={view.revision}
       farmName={view.surveyGeometry?.farmName ?? job.farmName} zones={view.zones} selectedZone={selectedZone}
-      onSaved={() => { query.reload(); onChanged() }} />
+      replacementGateway={replacement?.gateway}
+      replacementSerialId={replacement?.replacementSerialId}
+      openReplacement={openingReplacement && show('devices')} onCloseReplacement={() => setOpeningReplacement(false)}
+      savedMessage={connectionMessage}
+      onSaved={message => { setConnectionMessage(message); query.reload(); onChanged() }} />
     </div>}
     {trip.installationStartedAt && (show('tests') || opened.has('tests')) && <div hidden={!show('tests')}>
       <InstallationTests jobId={job.id} revision={view.revision}
-        canWork={edit} farmName={view.surveyGeometry?.farmName ?? job.farmName} farmBoundary={view.farmBoundary} />
+        canWork={edit} farmName={view.surveyGeometry?.farmName ?? job.farmName} farmBoundary={view.farmBoundary}
+        activeSensors={new Set(view.devices.filter(device => device.positionConfirmed).map(device => device.serialId))}
+        onReport={() => goToWork('reports')}
+        onRemediate={target => {
+          setRemediationSaved(false)
+          setRemediation(target)
+          setParams(previous => {
+            const updated = new URLSearchParams(previous)
+            updated.set('work', 'issues')
+            return updated
+          })
+        }} />
     </div>}
 
+    {trip.installationStartedAt && (show('issues') || remediation) && <div hidden={!show('issues')}>
+      {remediationSaved && <p role="status">Đã lưu xử lý sự cố.</p>}
+      {replacement && <div className="app-ui">
+        <DeviceIdentifier label="Serial mới" value={replacement.replacementSerial} />
+        <p>Cần xác nhận lại cấu hình.</p>
+        <button type="button" className={button} onClick={() => {
+          setSelectedZone(String(replacement.zoneId ?? ''))
+          goToWork('devices')
+        }}>Xác nhận vị trí và kết nối</button>
+      </div>}
+      <InstallationRemediation jobId={job.id} revision={view.revision} canWork={edit} visible={show('issues')}
+        target={remediation} onSelect={setRemediation} devices={view.devices} spares={spares} farmBoundary={view.farmBoundary}
+        onSaved={(entry, zoneId, gateway) => {
+          if (entry?.replacementSerialId) setReplacement({ ...entry, zoneId, gateway })
+          setRemediationSaved(true)
+          query.reload()
+          onChanged()
+        }} />
+    </div>}
     {show('issues') &&
     <SectionCard title="Thiết bị dự phòng, thiết bị lỗi và cấp bổ sung">
       {!view.canReview && edit && <details><summary>Chọn thiết bị cần báo lỗi</summary>
@@ -154,7 +214,9 @@ export default function InstallationFieldWork({ job, onChanged }) {
       </details>}
       <h3>Thiết bị dự phòng còn lại</h3>
       {spares.length ? <DataTable vietnamese rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
-        { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Serial' },
+        { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' },
+        { key: 'serial', header: 'Serial', render: serial => <DeviceIdentifier label="Serial" value={serial}
+          ambiguous={displaySerial(serial, spares.map(spare => spare.serial)) === serial} /> },
         { key: 'receipt', header: 'Hoàn kho', render: (_, row) => view.canReview && view.trips.some(x => x.returnedAt) &&
           <button className={button} type="button" onClick={() => open('receive', row)}>Xác nhận đã nhận lại</button> },
       ]} /> : <p>Không còn thiết bị dự phòng đã xuất.</p>}
@@ -393,6 +455,7 @@ function FieldDialog({ dialog, view, change, close, pending, error }) {
     : ['UAV_GATEWAY', 'SENSOR_GATEWAY'].includes(data?.deploymentRole) ? 'gateway'
       : data?.measurements?.length ? 'sensor' : ''
   const [kind, setKind] = useState(declaredKind || (data?.gatewayType ? 'gateway' : ''))
+  const spares = type === 'fault' ? view.devices.filter(row => row.lineId == null && row.typeId === data.typeId) : []
   const positionOnly = kind === 'sensor' && !view.remoteSetupSerialIds?.includes(data?.serialId)
   const [channels, setChannels] = useState(() => Object.fromEntries((data?.readings ?? []).map(x => [x.measurementCode, x.channelCode])))
   const zone = view.zones.find(item => item.id === data?.zoneId)
@@ -471,11 +534,12 @@ function FieldDialog({ dialog, view, change, close, pending, error }) {
         {outside && <p role="alert">Vị trí xác nhận nằm ngoài {isFarm ? 'Farm' : 'Zone'}.</p>}</>}
         {!isFarm && !positionOnly && <label><input type="checkbox" checked={functional} onChange={e => setFunctional(e.target.checked)} /> Đã kiểm tra hoạt động tại chỗ</label>}
       </>}
-      {type === 'fault' && <label>Dự phòng cùng SKU<select value={replacement} onChange={e => setReplacement(e.target.value)}>
+      {type === 'fault' && <><label>Dự phòng cùng SKU<select value={replacement} onChange={e => setReplacement(e.target.value)}>
         <option value="">Cần cấp bổ sung</option>
-        {view.devices.filter(row => row.lineId == null && row.typeId === data.typeId).map(row =>
-          <option key={row.serialId} value={row.serialId}>{row.serial}</option>)}
-      </select></label>}
+        {spares.map(row => <option key={row.serialId} value={row.serialId}>
+          {row.name} · {displaySerial(row.serial, spares.map(spare => spare.serial))}
+        </option>)}
+      </select></label><DeviceIdentifier label="Serial dự phòng đã chọn" value={spares.find(row => String(row.serialId) === replacement)?.serial} /></>}
       {type === 'report' && <>
         <p>{view.canComplete ? 'Kết quả: Lắp đặt hoàn thành' : 'Kết quả: Lắp đặt chưa hoàn thành'}</p>
         {!view.canComplete && <label>Lịch quay lại dự kiến<input type="datetime-local" required value={date} onChange={e => setDate(e.target.value)} /></label>}

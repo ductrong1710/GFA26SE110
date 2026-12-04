@@ -1,27 +1,54 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { measurementLabels, useInstallationHardware } from '../../services/api/installationHardware'
 import ApiState from './ApiState'
 import ManagementDialog from './ManagementDialog'
 import { SectionCard } from './ui'
+import { DeviceIdentifier, shortIdentifier } from './InstallationTests'
 
 const button = 'app-ui-button'
 const primary = button + ' app-ui-button--primary'
 const label = asset => [asset.name, asset.sku, 'Serial ' + asset.serial].filter(Boolean).join(' · ')
+const eligibleForCluster = asset => asset.canConnectSensors ?? (asset.mountedOnUavSerialId != null)
 
-export default function InstallationConnections({ jobId, revision, farmName, zones, selectedZone, onSaved }) {
+export default function InstallationConnections({ jobId, revision, farmName, zones, selectedZone, replacementGateway,
+  replacementSerialId, openReplacement, onCloseReplacement, savedMessage, onSaved }) {
   const path = '/api/installation-jobs/' + jobId + '/field-work/connections'
   const query = useApiQuery(path + ':' + revision, signal => api.request(path, { signal }), true, 8000)
-  const [dialog, setDialog] = useState(null)
-  const hardware = useInstallationHardware(dialog?.type === 'cluster')
+  const [manualDialog, setDialog] = useState(null)
   const view = query.data
   const uavs = view?.assets.filter(asset => asset.kind === 'UAV') ?? []
   const uavGateways = view?.assets.filter(asset => asset.kind === 'UAV_GATEWAY') ?? []
+  const clusterGateways = uavGateways.filter(eligibleForCluster)
+  const currentRevision = view?.revision ?? revision
   const visibleZones = selectedZone ? zones.filter(zone => String(zone.id) === selectedZone) : zones
+  const replacementAsset = openReplacement && view?.canEdit && clusterGateways.length > 0 &&
+    view.assets.find(asset => asset.kind === 'SENSOR_GATEWAY' && asset.serial === replacementGateway)
+  function cluster(gateway, zone) {
+    const current = view.configurations.find(item => item.configuration.sensorGatewaySerialId === gateway.serialId)
+    const assigned = new Set(view.configurations.flatMap(item => item.configuration.sensors.map(sensor => sensor.serialId)))
+    const available = view.assets.filter(asset => asset.zoneId === zone.id && asset.kind === 'SENSOR' &&
+      (!assigned.has(asset.serialId) || current?.configuration.sensors.some(sensor => sensor.serialId === asset.serialId)))
+    return { type: 'cluster', gateway, available, current, revision: currentRevision, farmName, zoneName: zone.name,
+      preferredSerialId: gateway.serial === replacementGateway ? replacementSerialId : undefined }
+  }
+  const replacementZone = replacementAsset && zones.find(zone => zone.id === replacementAsset.zoneId)
+  const replacementDialog = replacementZone ? cluster(replacementAsset, replacementZone) : null
+  const readyReplacement = replacementDialog?.available.some(asset => asset.serialId === replacementSerialId)
+  const dialog = manualDialog ?? (readyReplacement ? replacementDialog : null)
+  const hardware = useInstallationHardware(dialog?.type === 'cluster')
+  function closeDialog(refresh = false) {
+    setDialog(null)
+    if (openReplacement) onCloseReplacement()
+    if (refresh) query.reload()
+  }
 
   return <SectionCard title="Kết nối thiết bị">
     <ApiState vietnamese {...query} />
+    {savedMessage && <p role="status">{savedMessage}</p>}
+    {openReplacement && view && !readyReplacement &&
+      <p role="status">Đang chờ Sensor Gateway và vị trí đã xác nhận cho thiết bị thay thế.</p>}
     {view && <>
       {farmName && <h3>{farmName}</h3>}
       {!selectedZone && (uavs.length > 0 || uavGateways.length > 0) && <div>
@@ -34,7 +61,7 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
               : 'Chưa có cặp UAV trong công việc này'}</li>
           })}</ul>
         {view.canEdit && uavs.length > 0 && uavGateways.length > 0 &&
-          <button className={button} type="button" onClick={() => setDialog({ type: 'uav', revision })}>Xác nhận gắn UAV Gateway</button>}
+          <button className={button} type="button" onClick={() => setDialog({ type: 'uav', revision: currentRevision })}>Xác nhận gắn UAV Gateway</button>}
       </div>}
       {visibleZones.map(zone => {
         const gateways = view.assets.filter(asset => asset.zoneId === zone.id && asset.kind === 'SENSOR_GATEWAY')
@@ -44,15 +71,14 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
           <h3>{zone.name}</h3>
           {gateways.length === 0 && <p>Chưa có Sensor Gateway đã xác nhận vị trí.</p>}
           {gateways.map(gateway => {
-            const current = view.configurations.find(item => item.configuration.sensorGatewaySerialId === gateway.serialId)
-            const available = sensors.filter(asset => !assigned.has(asset.serialId) ||
-              current?.configuration.sensors.some(sensor => sensor.serialId === asset.serialId))
+            const configuration = cluster(gateway, zone)
+            const current = configuration.current
             return <section key={gateway.serialId} className="app-ui-section-card app-ui-card-body" aria-label={label(gateway)}>
               <h4>{label(gateway)}</h4>
               {gateway.latitude != null && <p>Vị trí gateway {gateway.latitude}, {gateway.longitude}</p>}
               {current ? <ConfigurationSummary version={current} /> : <p>Chưa cấu hình.</p>}
-              {view.canEdit && uavGateways.length > 0 &&
-                <button type="button" className={button} onClick={() => setDialog({ type: 'cluster', gateway, available, current, revision, farmName, zoneName: zone.name })}>
+              {view.canEdit && clusterGateways.length > 0 &&
+                <button type="button" className={button} onClick={() => setDialog(configuration)}>
                   {current ? 'Sửa cấu hình' : 'Cấu hình cảm biến'}
                 </button>}
             </section>
@@ -63,8 +89,10 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
         </section>
       })}
     </>}
-    {dialog && <ConnectionDialog {...{ dialog, path, uavs, uavGateways, hardware }} close={() => setDialog(null)}
-      onSaved={() => { setDialog(null); query.reload(); onSaved() }} />}
+    {dialog && <ConnectionDialog dialog={dialog} path={path} uavs={uavs} hardware={hardware}
+      uavGateways={dialog.type === 'cluster' ? clusterGateways : uavGateways} close={closeDialog}
+      currentRevision={currentRevision}
+      onSaved={message => { closeDialog(); onSaved(message) }} />}
   </SectionCard>
 }
 
@@ -89,7 +117,8 @@ function ConfigurationSummary({ version }) {
   </>
 }
 
-function ConnectionDialog({ dialog, path, uavs, uavGateways, hardware, close, onSaved }) {
+function ConnectionDialog({ dialog: initialDialog, path, uavs, uavGateways, hardware, close, onSaved, currentRevision }) {
+  const [dialog] = useState(initialDialog)
   const existing = dialog.current?.configuration
   const [uav, setUav] = useState('')
   const [uavGateway, setUavGateway] = useState(existing?.uavGatewaySerialId ?? '')
@@ -101,12 +130,21 @@ function ConnectionDialog({ dialog, path, uavs, uavGateways, hardware, close, on
   const invalid = dialog.available?.some(asset => asset.serialId in pins && asset.driverCode &&
     (!optionsFor(asset).some(pin => pin.code === pins[asset.serialId]) || ownerOf(pins[asset.serialId], asset.serialId)))
   const [pending, setPending] = useState(false)
+  const saving = useRef(false)
   const [error, setError] = useState('')
   const pairing = dialog.type === 'uav'
-  const title = pairing ? 'Xác nhận gắn UAV Gateway' : 'Cấu hình cảm biến theo Sensor Gateway'
+  const soleGateway = !pairing && uavGateways.length === 1 ? uavGateways[0] : null
+  const selectedGateway = soleGateway?.serialId ?? uavGateways.find(gateway => String(gateway.serialId) === String(uavGateway))?.serialId ?? ''
+  const stale = currentRevision !== dialog.revision
+  const [conflict, setConflict] = useState(false)
+  const blocked = pending || stale || conflict || invalid || !selectedGateway || (pairing && !uav)
+  const title = pairing ? 'Xác nhận gắn UAV Gateway' : 'Cấu hình cảm biến'
+  const sensors = dialog.available ?? []
+  const [focusedSensor, setFocusedSensor] = useState(dialog.preferredSerialId ?? sensors[0]?.serialId)
+  const focused = sensors.find(asset => asset.serialId === focusedSensor)
   const select = (title, value, setValue, assets) => <label>{title}<select required value={value} onChange={event => setValue(event.target.value)}>
-    <option value="">Chọn serial</option>
-    {assets.map(asset => <option key={asset.serialId} value={asset.serialId}>{label(asset)}</option>)}
+    <option value="">Chọn thiết bị</option>
+    {assets.map(asset => <option key={asset.serialId} value={asset.serialId}>{asset.name} · {displaySerial(asset, assets)}</option>)}
   </select></label>
 
   function toggle(asset, checked) {
@@ -114,7 +152,7 @@ function ConnectionDialog({ dialog, path, uavs, uavGateways, hardware, close, on
       const next = { ...current }
       if (checked) {
         const options = optionsFor(asset)
-        const automatic = driverFor(asset)?.signal === 'ANALOG' && options.length === 1
+        const automatic = options.length === 1
         if (automatic && Object.values(current).includes(options[0].code)) return current
         next[asset.serialId] = automatic ? options[0].code : ''
       }
@@ -125,77 +163,116 @@ function ConnectionDialog({ dialog, path, uavs, uavGateways, hardware, close, on
 
   async function save(event) {
     event.preventDefault()
-    if (pending || invalid || !uavGateway || pairing && !uav) return
+    if (saving.current || blocked) return
+    saving.current = true
     setPending(true)
     setError('')
     try {
-      const body = { expectedRevision: dialog.revision, uavGatewaySerialId: Number(uavGateway) }
+      const body = { expectedRevision: dialog.revision, uavGatewaySerialId: Number(selectedGateway) }
       if (pairing) body.uavSerialId = Number(uav)
       else body.sensors = dialog.available.filter(asset => asset.serialId in pins).map(asset => ({
         serialId: asset.serialId,
         ...(asset.driverCode ? { signalPin: pins[asset.serialId] || null } : {}),
       }))
       await api.request(path + (pairing ? '/assign-uav' : '/sensor-gateways/' + dialog.gateway.serialId),
-        { method: 'PUT', retry: false, body })
-      onSaved()
-    } catch (failure) { setError(failure.message) }
-    finally { setPending(false) }
+        { method: 'PUT', retry: false, toast: false, body })
+      onSaved(pairing ? 'Đã xác nhận gắn UAV Gateway.' : 'Đã lưu cấu hình kết nối.')
+    } catch (failure) {
+      if (failure.status === 409 && failure.message?.includes('Nhiệm vụ đã thay đổi')) {
+        setConflict(true)
+      } else setError(failure.message)
+    }
+    finally { saving.current = false; setPending(false) }
   }
 
-  return <ManagementDialog title={title} className="installation-connection-dialog" onClose={close} closeLabel="Đóng" closeDisabled={pending}>
+  const cancel = () => close(stale || conflict)
+  return <ManagementDialog title={title} className="installation-connection-dialog" onClose={cancel} closeLabel="Đóng" closeDisabled={pending}>
     <form id="installation-connection-form" className="management-form" noValidate onSubmit={save}>
-      {pairing ? select('UAV', uav, setUav, uavs) : <p>{label(dialog.gateway)}</p>}
-      {select('UAV Gateway', uavGateway, setUavGateway, uavGateways)}
-      {!pairing && <>
+      {pairing ? select('UAV', uav, setUav, uavs) : <div className="installation-connection-context">
         <p>{[dialog.farmName, dialog.zoneName].filter(Boolean).join(' · ')}</p>
-        {dialog.gateway.sensorBoardCode && <p>Board {board?.label ?? dialog.gateway.sensorBoardCode}</p>}
+        <strong>{dialog.gateway.name}</strong>
+        <DeviceIdentifier label="Serial Sensor Gateway" value={dialog.gateway.serial} />
+      </div>}
+      {soleGateway ? <div><strong>UAV Gateway · {soleGateway.name}</strong>
+        <DeviceIdentifier label="Serial UAV Gateway" value={soleGateway.serial} /></div>
+        : select('UAV Gateway', selectedGateway, setUavGateway, uavGateways)}
+      {!pairing && <>
+        {hardware.loading && <p role="status">Đang tải cấu hình chân…</p>}
         {dialog.available.some(asset => asset.driverCode) && hardware.error && <p role="alert">Chưa tải được catalog chân. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
-        {board && <ul className="installation-connection-status">{['ANALOG', 'DIGITAL'].map(signal => {
+        {board && <div className="installation-pin-capacity">{['ANALOG', 'DIGITAL'].map(signal => {
           const options = board.pins.filter(pin => pin.signal === signal)
           const used = options.filter(pin => ownerOf(pin.code))
-          return <li key={signal}>{signal === 'ANALOG' ? 'Analog' : 'Digital'} · {used.length}/{options.length} chân đã dùng
-            <ul><li>Còn trống · {options.filter(pin => !ownerOf(pin.code)).map(pin => pin.label).join(', ') || 'Không còn'}</li>
-              <li>Đã dùng · {used.map(pin => pin.label + ' (' + ownerOf(pin.code).serial + ')').join(', ') || 'Chưa có'}</li></ul>
-          </li>
-        })}</ul>}
-        {dialog.available.map(asset => {
+          const name = signal === 'ANALOG' ? 'Analog' : 'Digital'
+          return <div key={signal}><span>{name}</span> <strong>{used.length}/{options.length}</strong>
+            {options.length > 0 && <meter aria-label={'Chân ' + name + ' đã dùng'} min={0} max={options.length} value={used.length} />}
+          </div>
+        })}</div>}
+        {sensors.length > 1 && <label>Cảm biến<select value={focusedSensor} onChange={event => setFocusedSensor(Number(event.target.value))}>
+          {sensors.map(asset => <option key={asset.serialId} value={asset.serialId}>
+            {asset.name} · {displaySerial(asset, sensors)}{asset.serialId in pins ? ' · ' + (pins[asset.serialId] || 'Đã chọn') : ''}
+          </option>)}
+        </select></label>}
+        {!focused && <p>Chưa có cảm biến đã xác nhận vị trí để cấu hình.</p>}
+        {focused && [focused].map(asset => {
           const driver = driverFor(asset)
           const options = optionsFor(asset)
           const selected = asset.serialId in pins
-          const analog = driver?.signal === 'ANALOG' && options.length === 1
-          const occupiedBy = analog && ownerOf(options[0].code, asset.serialId)
-          return <fieldset key={asset.serialId}>
-            <legend>{label(asset)}</legend>
+          const automatic = options.length === 1
+          const occupiedBy = automatic && ownerOf(options[0].code, asset.serialId)
+          return <fieldset className="installation-pin-editor" key={asset.serialId}>
+            <legend>{asset.name}</legend>
+            <DeviceIdentifier label="Serial" value={asset.serial} />
             <label className="management-check"><input type="checkbox" checked={selected}
               disabled={pending || !selected && Boolean(occupiedBy || asset.driverCode && !options.length)}
               onChange={event => toggle(asset, event.target.checked)} /> Kết nối cảm biến này</label>
-            {occupiedBy && <p>{options[0].label} đang dùng bởi serial {occupiedBy.serial}. Chọn Sensor Gateway khác.</p>}
+            {occupiedBy && <div><p>{options[0].label} đang được sử dụng.</p>
+              <DeviceIdentifier label={occupiedBy.name} value={occupiedBy.serial} /></div>}
             {asset.driverCode && !options.length && <p>Chưa có chân tương thích. Kiểm tra profile board hoặc tải lại catalog.</p>}
             {selected && <>
               {asset.driverCode ? <>
-                <p>Driver {driver?.label ?? asset.driverCode}</p>
-                {analog ? <p>Chân tín hiệu · {options[0].label}</p> : <label>Chân tín hiệu<select value={pins[asset.serialId] ?? ''}
-                  onChange={event => setPins(current => ({ ...current, [asset.serialId]: event.target.value }))}>
-                  <option value="">Chọn chân</option>
+                {automatic ? <p>Chân tín hiệu · {options[0].label}</p> : <div role="group" aria-label="Chân tín hiệu" className="installation-pin-grid">
                   {options.map(pin => {
                     const owner = ownerOf(pin.code, asset.serialId)
-                    return <option key={pin.code} value={pin.code} disabled={Boolean(owner)}>{pin.label}{owner && ' · Đang dùng bởi ' + owner.serial}</option>
+                    const selectedPin = pins[asset.serialId] === pin.code
+                    return <div key={pin.code}><button type="button" className={button} aria-pressed={selectedPin}
+                      aria-label={pin.label} disabled={pending || Boolean(owner)}
+                      onClick={() => setPins(current => ({ ...current, [asset.serialId]: pin.code }))}>
+                      <strong>{pin.label}</strong><span>{owner ? 'Đã dùng' : selectedPin ? 'Đang chọn' : 'Còn trống'}</span>
+                    </button></div>
                   })}
-                </select></label>}
+                </div>}
               </> : <p>SKU legacy · Giữ chức năng đo của hồ sơ.</p>}
             </>}
-            <p>{asset.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>
+            <details><summary>Thông tin kỹ thuật</summary>
+              {asset.sku && <DeviceIdentifier label="SKU" value={asset.sku} />}
+              {dialog.gateway.sensorBoardCode && <p>Board {board?.label ?? dialog.gateway.sensorBoardCode}</p>}
+              {driver && <p>Driver {driver.label ?? asset.driverCode}</p>}
+              <p>{asset.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>
+            </details>
           </fieldset>
         })}
+        {board && <details><summary>Thiết bị đang dùng chân</summary>
+          {board.pins.filter(pin => ownerOf(pin.code)).map(pin => {
+            const owner = ownerOf(pin.code)
+            return <DeviceIdentifier key={pin.code} label={pin.label + ' · ' + owner.name} value={owner.serial} />
+          })}
+          {!board.pins.some(pin => ownerOf(pin.code)) && <p>Chưa có chân được sử dụng.</p>}
+        </details>}
       </>}
       {error && <p role="alert">{error}</p>}
     </form>
       <footer>
+      {(stale || conflict) && <p role="status">Nhiệm vụ đã thay đổi. Hãy đóng và mở lại cấu hình để xem dữ liệu mới.</p>}
       {invalid && <p role="status">Mỗi cảm biến đã chọn cần một chân tương thích và chưa được dùng.</p>}
-      <button type="button" className={button} disabled={pending} onClick={close}>Hủy</button>
-      <button form="installation-connection-form" className={primary} disabled={pending || invalid || !uavGateway || pairing && !uav}>
+      <button type="button" className={button} disabled={pending} onClick={cancel}>Hủy</button>
+      <button form="installation-connection-form" className={primary} disabled={blocked}>
         {pairing ? 'Lưu xác nhận gắn' : 'Lưu cấu hình'}
       </button>
       </footer>
   </ManagementDialog>
+}
+
+function displaySerial(asset, assets) {
+  const compact = shortIdentifier(asset.serial)
+  return assets.some(other => other.serial !== asset.serial && shortIdentifier(other.serial) === compact) ? asset.serial : compact
 }

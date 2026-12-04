@@ -43,11 +43,13 @@ for (const width of [390, 768, 1440]) {
       devices: rows.map(row => ({ ...row, typeId: row.lineId, measurements: row.serialId === 3 ? ['soil_moisture'] : [], readings: [], positionConfirmed: false })),
     }
     const submissions = []
+    let configurationAttempts = 0
     const driverCode = width === 768 ? null : 'SOIL_MOISTURE_ANALOG'
     const topology = {
       canEdit: true,
       assets: [...rows.map(row => ({ ...row, kind: row.deploymentRole, driverCode: row.serialId === 3 ? driverCode : null,
         measurements: row.serialId === 3 ? ['soil_moisture'] : [] })),
+        ...(driverCode ? [{ ...rows[2], serialId: 6, serial: 'S-102', kind: 'SENSOR', driverCode, measurements: ['soil_moisture'] }] : []),
         { serialId: 5, kind: 'SENSOR_GATEWAY', name: 'Sensor Gateway A', sku: 'SG-01', serial: 'SG-102', zoneId: 10,
           latitude: 10.7015, longitude: 106.8025, measurements: [], sensorBoardCode: 'NODEMCU_V2_ESP12E' }],
       configurations: [],
@@ -79,6 +81,10 @@ for (const width of [390, 768, 1440]) {
         expect(body).toEqual({ expectedRevision: view.revision, uavGatewaySerialId: 2, sensors: [
           { serialId: 3, ...(driverCode && { signalPin: 'A0' }) },
         ] })
+        if (++configurationAttempts === 1 && width === 390) {
+          view.revision++
+          return route.fulfill({ status: 409, json: { success: false, message: 'Nhiệm vụ đã thay đổi. Hãy tải lại.' } })
+        }
         const saved = { id: 1, version: 1, configuration: { sensorGatewaySerialId: 5, uavGatewaySerial: 'UG-101',
           nodeCode: 'MF01-SG-5', wiringValidated: Boolean(driverCode), sensors: [{ ...rows[2], ...points[2], ...body.sensors[0], driverCode,
             channels: [{ measurementCode: 'soil_moisture', channelCode: 'mf01-3-soil_moisture' }] }] } }
@@ -91,7 +97,7 @@ for (const width of [390, 768, 1440]) {
           { code: 'GPIO4', label: 'D2 · GPIO4', signal: 'DIGITAL' }] }] }
       const data = url.pathname === '/api/installations/hardware-catalog' ? hardware
         : url.pathname === '/api/auth/me' ? user : url.pathname.endsWith('/field-work') ? view
-        : url.pathname.endsWith('/field-work/connections') ? topology : url.pathname === '/api/installation-jobs/41' ? job : []
+        : url.pathname.endsWith('/field-work/connections') ? { ...topology, revision: view.revision } : url.pathname === '/api/installation-jobs/41' ? job : []
       return route.fulfill({ json: { success: true, data } })
     })
     await page.goto('/app/installation-jobs/41?work=reports')
@@ -150,15 +156,40 @@ for (const width of [390, 768, 1440]) {
     await expect(connections.getByText(/Đã ghi nhận gắn trên UAV-101/)).toBeVisible()
     await focus.selectOption('10')
     await connections.getByRole('button', { name: 'Cấu hình cảm biến' }).click()
-    await dialog.getByRole('combobox', { name: 'UAV Gateway', exact: true }).selectOption('2')
+    await expect(dialog.getByRole('combobox', { name: 'UAV Gateway', exact: true })).toHaveCount(0)
+    await expect(dialog.locator('summary[aria-label="Serial UAV Gateway UG-101"]')).toBeVisible()
     await dialog.getByLabel('Kết nối cảm biến này').check()
     if (driverCode) await expect(dialog.getByText('Chân tín hiệu · A0 · Analog')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Lưu cấu hình', exact: true }).scrollIntoViewIfNeeded()
+    await expect(dialog.getByRole('button', { name: 'Lưu cấu hình', exact: true })).toBeInViewport()
+    await page.screenshot({ path: testInfo.outputPath('sensor-gateway-dialog-' + width + '.png') })
     await expect(dialog.getByLabel('Chân tín hiệu')).toHaveCount(0)
     await expect(dialog.getByLabel(/Mã kênh/)).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Lưu cấu hình' }).click()
+    if (width === 390) {
+      await expect(dialog.getByText(/Hãy đóng và mở lại cấu hình/)).toBeVisible()
+      await expect(dialog.getByRole('button', { name: 'Lưu cấu hình' })).toBeDisabled()
+      await expect(dialog.getByLabel('Kết nối cảm biến này')).toBeChecked()
+      await expect(page.locator('.Toastify__toast--error')).toHaveCount(0)
+      await dialog.getByRole('button', { name: 'Đóng', exact: true }).click()
+      await connections.getByRole('button', { name: 'Cấu hình cảm biến' }).click()
+      await dialog.getByLabel('Kết nối cảm biến này').check()
+      await dialog.getByRole('button', { name: 'Lưu cấu hình' }).click()
+      await expect.poll(() => configurationAttempts).toBe(2)
+    }
+    await expect(connections.getByText('Đã lưu cấu hình kết nối.', { exact: true })).toHaveCount(1)
     await expect(connections.getByText(driverCode ? /Phiên bản 1 đã lưu · Chân hợp lệ theo catalog/ : /Phiên bản 1 đã lưu · Chưa xác minh đấu nối phần cứng/)).toBeVisible()
     await expect(connections.getByText('Chưa có xác nhận thiết bị đã áp dụng cấu hình.')).toBeVisible()
     await expect(connections.getByText(/Sensor Gateway chưa báo nhận/)).toBeVisible()
+    if (driverCode) {
+      await connections.getByRole('button', { name: 'Sửa cấu hình', exact: true }).click()
+      await dialog.getByRole('combobox', { name: 'Cảm biến', exact: true }).selectOption('6')
+      await expect(dialog.getByText('A0 · Analog đang được sử dụng.')).toBeVisible()
+      await expect(dialog.getByLabel('Kết nối cảm biến này')).toBeDisabled()
+      await dialog.getByText('Thiết bị đang dùng chân', { exact: true }).click()
+      await expect(dialog.locator('summary[aria-label^="A0"][aria-label$="S-101"]')).toBeVisible()
+      await dialog.getByRole('button', { name: 'Đóng', exact: true }).click()
+    }
     await expect(page.locator('.Toastify__toast')).toHaveCount(0, { timeout: 12000 })
     await connections.screenshot({ path: testInfo.outputPath('installation-connections-' + width + '.png') })
     await focus.selectOption('')

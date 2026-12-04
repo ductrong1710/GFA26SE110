@@ -194,6 +194,8 @@ function InstallationJobDetail({ jobId }) {
       <StockPreparation job={selected} onChanged={fresh => setSelected({ ...selected, status: fresh.jobStatus, revision: fresh.jobRevision })} />}
     {paidJob && selected.trip && (can(P.INSTALLATIONS_REVIEW) || can(P.INSTALLATIONS_WORK) && selected.technicianId === user?.id) &&
       !['DECLINED', 'ACCEPTANCE_EXPIRED', 'PENDING_ACCEPTANCE'].includes(selected.status) &&
-      <InstallationFieldWork job={selected} onChanged={query.reload} />}
+      <InstallationFieldWork job={selected} onChanged={() => {
+        api.request('/api/installation-jobs/' + jobId, { toast: false }).then(setSelected, () => {})
+      }} />}
   </>
 }
