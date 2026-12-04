@@ -19,6 +19,8 @@ namespace FarmMonitoring.IntegrationTests;
 
 public sealed class OnlineConsultationReportTests : IAsyncLifetime
 {
+    private sealed record LegacyProposal(int Id, int? RentalMonths, int? SourceReportId, string Status);
+
     private readonly ApiFactory factory = new() { EnableFarmRentalTesting = true };
 
     public Task InitializeAsync() => factory.InitializeAsync();
@@ -1044,10 +1046,14 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             .Select(row => row.ContentJson).SingleAsync();
 
         await db.GetService<IMigrator>().MigrateAsync("20261130045817_ApprovedSurveyRentalProposals");
-        var legacy = await db.DeviceProposals.AsNoTracking().SingleAsync();
+        // The current DeviceProposal mapping includes columns that do not exist at this checkpoint.
+        var legacy = await db.Database.SqlQuery<LegacyProposal>($"""
+            SELECT id AS "Id", rental_months AS "RentalMonths", source_report_id AS "SourceReportId", status AS "Status"
+            FROM device_proposals
+            """).SingleAsync();
         Assert.Equal(6, legacy.RentalMonths);
         Assert.Null(legacy.SourceReportId);
-        Assert.Equal(ProposalStatus.DRAFT, legacy.Status);
+        Assert.Equal(nameof(ProposalStatus.DRAFT), legacy.Status);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync();
         Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
@@ -1055,7 +1061,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Equal(legacy.Id, migratedLegacy.Id);
         Assert.Equal(legacy.RentalMonths, migratedLegacy.RentalMonths);
         Assert.Equal(legacy.SourceReportId, migratedLegacy.SourceReportId);
-        Assert.Equal(legacy.Status, migratedLegacy.Status);
+        Assert.Equal(legacy.Status, migratedLegacy.Status.ToString());
         Assert.Equal(original, await db.Set<OnlineConsultationReport>().Where(row => row.Id == report.Id)
             .Select(row => row.ContentJson).SingleAsync());
 
