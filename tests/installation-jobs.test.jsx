@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
-import InstallationJobsPage from '../src/pages/app/InstallationJobsPage'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import InstallationJobsPage, { InstallationJobDetailPage } from '../src/pages/app/InstallationJobsPage'
 import JobAssignmentForm from '../src/components/app/JobAssignmentForm'
 import { api } from '../src/services/api'
 import { PERMISSIONS as P } from '../src/config/permissions'
@@ -14,10 +14,13 @@ it('starts assigned work with the displayed revision', async () => {
   const row = { id: 3, installationRequestId: 8, technicianId: 9, revision: 2, status: 'ASSIGNED', farmName: 'Rice farm', lines: [], history: [] }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => options.method === 'POST'
     ? { ...row, revision: 3, status: 'IN_PROGRESS' } : path.endsWith('/3') ? row : { items: [row], pagination: { totalItems: 1 } })
-  render(<InstallationJobsPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Open job #3' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Start installation' }))
-  expect(await screen.findByText('Installation work started.')).toBeTruthy()
+  render(<Routes>
+    <Route path="/" element={<InstallationJobsPage />} />
+    <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
+  </Routes>)
+  fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Bắt đầu lắp đặt' }))
+  expect(await screen.findByText('Đã bắt đầu lắp đặt.')).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/start', { method: 'POST', body: { expectedRevision: 2 } })
 })
 
