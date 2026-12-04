@@ -1103,3 +1103,60 @@ Danh sách Digital là các chân được chọn cho phương án, loại các 
 **Đối chiếu source chỉ đọc.** ESP8266 tại `19a489e60838bc2f5a999d25c95b4ccf4038b6f4` dùng một đối tượng DHT11 cố định trên D2/GPIO4 và đọc thô `analogRead(A0)`. Tài liệu recovery ghi nhận DHT có số đo trong lượt thử, còn độ ẩm đất chưa cho kết quả hợp lệ. Raspberry Pi tại `755dd16600a4381165b6451f329c2e2f3d117da2` đọc `temperature`, `humidity` và `soilMoisture` ở dạng phẳng, theo danh sách `trusted_nodes`. Chưa có xử lý cấu hình động nhiều DHT11, mã driver theo SKU, phiên bản/hash hoặc xác nhận áp dụng trong hai source đối chiếu.
 
 **Việc cần làm trong firmware MF02.** Raspberry Pi và ESP8266 tích hợp nhận cấu hình qua phạm vi credential/registration đã có, đối chiếu định danh và `version/hash`, lưu và trả ACK nhận theo API. Cần chốt cơ chế phân phối từ UAV Gateway đến Sensor Gateway, lưu bền vững phiên bản đã nhận, kiểm tra board và chân trước khi áp dụng, xử lý phiên bản cũ và lỗi khi thay cấu hình. ESP8266 cần quản lý mỗi DHT11 theo một GPIO với hai giá trị đo, ánh xạ kết quả theo `channelCode`, giữ một A0 và sử dụng dữ liệu hiệu chuẩn thực tế. Raspberry Pi cần giữ nguyên định danh serial/kênh và thời điểm thu trong quá trình chuyển dữ liệu. Tín hiệu xác nhận đã áp dụng và kết quả đọc được cần thiết kế riêng, rồi kiểm tra trên đúng board, ADC/module, Raspberry Pi và UAV trước khi báo thành công. Backend hiện có ACK nhận phiên bản và kiểm tra tương thích theo catalog. Khi Admin đổi profile hoặc driver, phiên bản liên quan mất hiệu lực nhận và KTV phải lưu lại để sinh phiên bản mới.
+#### B9.3.1 — Đánh giá dữ liệu theo lần kiểm thử
+
+Slice 2 bổ sung quy tắc lifecycle nội bộ. Chuẩn bị, xác nhận bắt đầu bay và xác nhận kết thúc bay là ba bước riêng. Xác nhận kết thúc mới tạo yêu cầu đồng bộ tự động số 0. Đồng bộ thất bại mới cho phép KTV yêu cầu đồng bộ lại, tối đa ba lần trong cùng lần bay. Mỗi yêu cầu có ID riêng, trạng thái và thời điểm. Gửi lại cùng ID không dùng thêm lượt. Kết quả đã đóng do hết lượt không được mở lại bằng thông báo muộn.
+
+Tích hợp hiện hành được mô tả ở các mục deadline và API bên dưới. KTV chỉ yêu cầu đồng bộ lại sau khi Backend ghi nhận thất bại. Raspberry Pi cần cung cấp định danh mẫu chung cho các phép đo của cùng một DHT11 và giữ dữ liệu chưa được xác nhận trong outbox.
+
+- Hiện trạng tiếp nhận. Sync và offline grant hiện hành dành cho Mission Operational. Schema số đo đã có `purpose` và `installation_job_id`, nhưng chưa có định danh lần thử để phân biệt thử lại trong cùng công việc. Bộ lọc lịch sử Operational giữ nguyên.
+- Slice đánh giá nội bộ. `InstallationTestEvaluation` nhận phạm vi lần thử và snapshot các kênh cần kiểm tra theo serial, Zone và Sensor Gateway. Chỉ dùng số đo đúng lần, đúng kênh và trong cửa sổ đo của lần đó. DHT11 phải có đủ phép đo trên cùng một mẫu do tầng tích hợp xác minh. Khi dữ liệu chưa đủ và kết quả chưa đóng, trạng thái vẫn là chờ dữ liệu. Bộ đánh giá giữ giá trị gốc, không quy đổi tín hiệu đất và không suy diễn chất lượng vật lý.
+- Phần còn thiếu. Chưa có lifecycle lưu từng lần, định danh mẫu được xác minh qua grant/sync, quyền ghi dữ liệu kiểm thử trước activation, xử lý và báo cáo theo từng lần, hay màn KTV/Admin dành cho kết quả kiểm thử. Chưa có API mới và chưa có thay đổi schema. Dữ liệu của lần cũ cần giữ association với chính lần đó khi đồng bộ muộn. Cần chốt tín hiệu kết thúc đồng bộ và cách đóng lần còn thiếu dữ liệu trước khi gắn bộ đánh giá vào báo cáo hoàn thành.
+- Pixhawk, Home Point, waypoint và firmware nằm ở phần tích hợp tiếp theo. Unit test chỉ dùng dữ liệu fixture và không xác nhận kết nối hoặc chuyến bay vật lý.
+
+#### B9.3.1 — Deadline đồng bộ đã xác nhận
+
+- Yêu cầu đang chờ Raspberry Pi bắt đầu chưa có deadline. Có thể hướng dẫn KTV kiểm tra Wi-Fi hoặc hotspot trong trạng thái này. Backend chưa đủ căn cứ kết luận Raspberry Pi mất Internet.
+- Khi nhận xác nhận bắt đầu hợp lệ, Backend tính và lưu deadline, mặc định **120 giây**. Thời gian chờ kết nối không tính vào deadline. Xác nhận bắt đầu lặp và dữ liệu từng phần không gia hạn deadline. Hoàn tất tại hoặc sau deadline không thể đổi yêu cầu thành thành công.
+- Tầng lưu trữ dùng `installation_test_attempts` với mã thực thi, số thứ tự theo công việc, các mốc bay, snapshot JSON, lịch sử đồng bộ JSON, deadline hiện hành và kết quả. Cập nhật trạng thái dùng khóa dòng PostgreSQL để nhất quán giữa worker hết hạn và cập nhật kết quả. Worker quét deadline mỗi 5 giây.
+- Giữ tối đa ba yêu cầu đồng bộ lại do KTV tạo. Lần tự động không dùng lượt. Yêu cầu đang chờ không tự sinh thêm lượt. Raspberry Pi vẫn cần xác thực đúng gateway, định danh lần thử và yêu cầu, gửi biên nhận cùng định danh mẫu, và giữ outbox đến khi được xác nhận. Chưa xác nhận trên thiết bị thật.
+
+#### B9.3.1 — API KTV và Raspberry Pi
+
+Snapshot kênh trả thêm `deviceName` và `unit` khi có metadata phù hợp. Kênh độ ẩm đất giữ đơn vị trống cho đến khi xác minh ý nghĩa giá trị từ firmware. Thay đổi hiển thị này không yêu cầu Raspberry Pi gửi thêm trường hoặc sửa logic đồng bộ.
+
+- KTV được phân công chuẩn bị trên toàn bộ các Zone của hồ sơ lắp đặt ban đầu. Snapshot chỉ nhận cấu hình hiện hành có dây chân hợp lệ và đủ ACK, chứa phiên bản/hash, vị trí và serial, Node, kênh cùng gateway. Hiện một lần bay gắn với một UAV Gateway và có thể có nhiều Sensor Gateway ở nhiều Zone. Công việc mở rộng/bổ sung chưa sử dụng thử toàn Farm vì snapshot của công việc đó chỉ bao phủ phần bổ sung.
+- Raspberry Pi dùng credential gateway để poll `GET /api/device/installation-tests` và gửi sự kiện qua `POST /api/device/installation-tests/{attemptId}/events`. Khi mất Internet, giữ mốc bay và mẫu gốc trong outbox rồi gửi theo đúng thứ tự khi kết nối lại. Tín hiệu bay đến từ UAV Gateway được xác thực. Cần MF02 nối tín hiệu này với bằng chứng của thiết bị bay thực tế. Payload và lỗi thực tế ghi trong `docs/api/API.md`.
+- Gửi lại dữ liệu chưa nhận biên nhận theo đúng execution, request và sensor snapshot. Không đổi mã bản ghi khi gửi lại. Khi hoàn tất, gửi tập ID biên nhận của cả lần bay, bao gồm dữ liệu đã được nhận trước lần retry. Hệ thống đánh giá bằng dữ liệu đã ghi nhận và không chuyển dữ liệu sang Operational. Không dùng Mission thương mại, offline grant Operational hay quota khách hàng cho contract này.
+- `InstallationTest:SyncTimeoutSeconds` cấu hình thời lượng, mặc định 120 giây từ `sync-start`. KTV yêu cầu tối đa ba lượt retry. Yêu cầu chờ gateway bắt đầu chưa có deadline. Lưu cấu hình mới và thay thiết bị bị chặn trong các trạng thái chuẩn bị, đang bay và đang đồng bộ.
+- Giao diện KTV có lịch sử theo lần bay, trạng thái chờ kết nối, deadline, retry và kết quả theo Zone, Sensor Gateway và serial. Backend giữ cổng báo cáo hoàn thành của hồ sơ đã tham gia test đến slice báo cáo. Home Point, waypoint, MAVLink, firmware và kiểm chứng phần cứng tiếp tục nằm ngoài slice.
+
+## Wi-Fi Provisioning and Internet Connectivity
+
+**Trạng thái** — Yêu cầu handover để MF02 nghiên cứu, triển khai và kiểm chứng trên Raspberry Pi Zero 2 W gắn trên UAV.
+
+### Mục tiêu và lựa chọn phần mềm
+
+KTV và FarmOwner tự cấu hình Internet bằng trình duyệt trên điện thoại. Thao tác thực hiện khi Raspberry Pi vẫn gắn trên UAV, không cần màn hình, bàn phím, chuột, terminal, sửa source hoặc nhờ lập trình viên mỗi khi đổi mạng.
+
+Ưu tiên phần mềm mã nguồn mở có trang cấu hình Wi-Fi qua trình duyệt. MF02 tự chọn và kiểm chứng tương thích với hệ điều hành, NetworkManager và kiến trúc IoT hiện tại. Chỉ phát triển thêm phần mà giải pháp có sẵn chưa đáp ứng. Việc chọn thư viện cụ thể phụ thuộc kết quả kiểm chứng.
+
+### Luồng cấu hình và bàn giao
+
+1. Raspberry Pi cung cấp mạng Wi-Fi nội bộ và trang cấu hình truy cập được bằng trình duyệt khi chưa có Internet. KTV hoặc FarmOwner kết nối điện thoại vào mạng nội bộ và mở trang.
+2. Người dùng nhập tên mạng và mật khẩu. Raspberry Pi lưu cấu hình, tự kết nối khi mạng khả dụng và cho phép thêm, sửa, xóa nhiều mạng đã lưu.
+3. Kiểm chứng trường hợp dùng chính điện thoại vừa cấu hình để phát hotspot sau đó. Nếu kết nối thất bại, người dùng phải có cách vào lại trang nội bộ để sửa hoặc chọn mạng khác.
+4. KTV có thể dùng hotspot của mình khi lắp đặt. Sau bàn giao, FarmOwner có thể thêm hotspot Samsung và iPhone, rồi tự cập nhật khi đổi điện thoại hoặc đổi mật khẩu.
+
+### Thu thập dữ liệu và bảo mật
+
+- Kiểm chứng chuyển đổi giữa Wi-Fi nội bộ để giao tiếp với Sensor Gateway ESP8266 và mạng Internet để giao tiếp, đồng bộ với Backend. Ưu tiên dùng phần cứng hiện tại. Module 4G và USB Wi-Fi là tùy chọn.
+- Chỉ cho phép thay đổi cấu hình mạng khi UAV ở mặt đất và không thực hiện chuyến bay. Việc chuyển mạng phải bảo toàn quá trình thu thập đang thực hiện. Dữ liệu chưa được xác nhận đồng bộ phải lưu an toàn khi mất Internet hoặc chuyển mạng.
+- Bảo vệ quyền truy cập trang cấu hình để người lạ không thể đổi mạng. Mật khẩu Wi-Fi chỉ phục vụ kết nối tại thiết bị, không gửi lên Backend SmartFarm, ghi vào log hoặc commit vào repository.
+- Có thao tác xóa mạng của KTV khi bàn giao và xóa mạng của khách hàng cũ khi thu hồi UAV.
+
+### Liên quan đến InstallationTest
+
+MF02 cần kiểm chứng thời điểm Raspberry Pi chuyển sang Internet sau chuyến bay, thời điểm bắt đầu đồng bộ, cách báo thành công hoặc thất bại và cách nhận yêu cầu đồng bộ lại từ Backend. Cần kiểm tra riêng tình huống Raspberry Pi mất Internet nên không thể phản hồi, đồng thời đo thời gian chuyển mạng và đồng bộ thực tế. Timeout đồng bộ vẫn chờ kết quả kiểm chứng.
+
+Giữ tối đa **3 lượt đồng bộ lại do KTV yêu cầu cho mỗi lần bay thử**. Lần đồng bộ tự động ban đầu không tính vào ba lượt này.

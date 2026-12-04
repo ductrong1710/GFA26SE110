@@ -16,6 +16,18 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
 {
     private int Actor => user.UserId ?? throw new AuthException("Cần đăng nhập.");
 
+    [HttpGet("tests")]
+    public async Task<ApiResponse<InstallationTestView[]>> Tests(int jobId, CancellationToken ct) =>
+        ApiResponse<InstallationTestView[]>.Ok(await field.TestsAsync(jobId, Actor, ct));
+
+    [HttpPost("tests")]
+    public async Task<ApiResponse<InstallationTestView>> PrepareTest(int jobId, PrepareInstallationTest input, CancellationToken ct) =>
+        ApiResponse<InstallationTestView>.Ok(await field.PrepareTestAsync(jobId, Actor, input, clock.GetUtcNow(), ct));
+
+    [HttpPost("tests/{attemptId:int}/retry")]
+    public async Task<ApiResponse<InstallationTestView>> RetryTest(int jobId, int attemptId, RetryInstallationTest input, CancellationToken ct) =>
+        ApiResponse<InstallationTestView>.Ok(await field.RetryTestAsync(jobId, attemptId, Actor, input.RequestId, clock.GetUtcNow(), ct));
+
     [HttpGet("connections")]
     public async Task<ApiResponse<FieldConnectionView>> Connections(int jobId, CancellationToken ct) =>
         ApiResponse<FieldConnectionView>.Ok(await field.ConnectionsAsync(jobId, Actor, clock.GetUtcNow(), ct));
