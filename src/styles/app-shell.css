@@ -1,11 +1,13 @@
+html:has(.app-shell), body:has(.app-shell) { overflow: hidden; }
+
 .app-shell {
   --app-sidebar-width: 256px;
   --app-primary: #176346;
   --app-ink: #18342b;
   --app-muted: #74827b;
   --app-border: #e4eae6;
-  height: 100vh;
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
   overflow: hidden;
   color: var(--app-ink);
   background: #f5f7f6;
@@ -162,6 +164,16 @@
   .app-main { padding-block: 20px; }
   .app-breadcrumb-slot { padding-block-start: 12px; }
   .app-placeholder { min-height: 210px; padding: 24px; }
+  .app-workspace:has(.installation-job-heading) .app-topbar {
+    min-height: 0; padding-block: 8px; row-gap: 6px;
+  }
+  .app-workspace:has(.installation-job-heading) .app-topbar-actions > .app-popover-anchor:not(.app-account-anchor) { top: 8px; }
+  .app-workspace:has(.installation-job-heading) .app-connection { margin-top: 0; }
+  .app-workspace:has(.installation-job-heading) .app-main { padding-block-start: 10px; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .app-topbar .app-search { flex: 1 1 0; width: auto; min-width: 0; }
+  .app-topbar-actions { flex-shrink: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .app-sidebar, .app-nav-link { transition: none; }

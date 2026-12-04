@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { displayVietnameseTime as time, parseVietnamDateTime, vietnamDateTimeInput } from '../../utils/display'
@@ -12,6 +12,7 @@ import ManagementDialog from './ManagementDialog'
 import InstallationBoundaryEditor, { InstallationBoundarySummary } from './InstallationBoundaries'
 import InstallationPlacementMap from './InstallationPlacementMap'
 import InstallationConnections from './InstallationConnections'
+import InstallationTests from './InstallationTests'
 import SensorLocationMap from './SensorLocationMap'
 import SiteVisitRouteMap, { routeDistance } from './SiteVisitRouteMap'
 import { DataTable, SectionCard, StatusBadge } from './ui'
@@ -34,6 +35,12 @@ export default function InstallationFieldWork({ job, onChanged }) {
   const [error, setError] = useState('')
   const [reportId, setReportId] = useState(null)
   const [selectedZone, setSelectedZone] = useState('')
+  const [params, setParams] = useSearchParams()
+  const requested = params.get('work')
+  const [opened, setOpened] = useState(() => new Set(requested ? [requested] : []))
+  useEffect(() => {
+    if (requested) setOpened(previous => previous.has(requested) ? previous : new Set([...previous, requested]))
+  }, [requested])
   const boundaryWorkspace = useRef({})
   const report = useApiQuery(path + '/reports/' + reportId, signal => api.request(path + '/reports/' + reportId, { signal }), reportId != null)
   const view = query.data
@@ -76,9 +83,23 @@ export default function InstallationFieldWork({ job, onChanged }) {
   const waiting = view.faults.filter(fault => !fault.replacementSerial && fault.requested && !fault.reserved)
   const latest = view.reports[0]
   const spares = view.devices.filter(device => device.lineId == null)
+  const groups = [['progress', 'Tiến độ'], ...(trip.departedAt || trip.arrivedAt || view.status === 'READY_TO_TRAVEL'
+    ? [['devices', 'Thiết bị']] : []), ...(trip.installationStartedAt ? [['tests', 'Kiểm thử']] : []),
+    ['issues', 'Sự cố và dự phòng'], ['reports', 'Báo cáo']]
+  const group = groups.some(([id]) => id === requested) ? requested : 'progress'
+  const show = key => view.canReview || group === key
 
   return <>
     <ApiState vietnamese {...query} />
+    {!view.canReview && <nav className="app-ui installation-work-nav" aria-label="Khu vực công việc lắp đặt">
+      {groups.map(([id, label]) => <button key={id} type="button" className={button} aria-current={show(id) ? 'page' : undefined}
+        onClick={() => setParams(previous => {
+          const updated = new URLSearchParams(previous)
+          updated.set('work', id)
+          return updated
+        })}>{label}</button>)}
+    </nav>}
+    {show('progress') &&
     <SectionCard title="Chuyến công tác" actions={view.canWork && next && (
       <button type="button" className={primary} onClick={() => open(next)}>{actions[next]}</button>
     )}>
@@ -86,8 +107,9 @@ export default function InstallationFieldWork({ job, onChanged }) {
       {view.trips.length > 1 && <details><summary>Lịch sử chuyến công tác</summary>
         {view.trips.slice(0, -1).map(previous => <TripProgress key={previous.id} trip={previous} serverTime={view.serverTime} archived />)}
       </details>}
-    </SectionCard>
+    </SectionCard>}
 
+    {show('devices') && <>
     {view.requiresActualBoundary && view.canWork && reportable && <SectionCard title="Thiết lập ranh giới thực tế"
       actions={<button className={primary} type="button" onClick={() => open('boundary')}>Chỉnh sửa ranh giới thực tế</button>}>
       <InstallationBoundarySummary survey={view.surveyGeometry} geometry={view.actualGeometry} showMap={false} />
@@ -100,7 +122,8 @@ export default function InstallationFieldWork({ job, onChanged }) {
     </SectionCard>}
 
     {(view.status === 'READY_TO_TRAVEL' || trip.departedAt) && <SectionCard title="Bản đồ lắp đặt">
-      <p>Nhiệm vụ #{job.id} · {view.surveyGeometry?.farmName ?? job.farmName}</p>
+      {(view.canReview || !job.farmName || (view.surveyGeometry?.farmName && view.surveyGeometry.farmName !== job.farmName)) &&
+        <p>{view.surveyGeometry?.farmName ?? job.farmName}</p>}
       <label className="management-form">Phạm vi hiển thị<select value={selectedZone} onChange={event => setSelectedZone(event.target.value)}>
         <option value="">Toàn Farm</option>
         {view.zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
@@ -108,18 +131,27 @@ export default function InstallationFieldWork({ job, onChanged }) {
       <InstallationPlacementMap view={view} selectedZone={selectedZone} />
     </SectionCard>}
 
-    {trip.arrivedAt && <SectionCard title="Thiết bị lắp đặt" actions={view.canWork && reportable &&
-      <button className={primary} type="button" disabled={view.canComplete && missingVerification} onClick={() => open('report')}>Lập báo cáo lắp đặt</button>}>
-      {view.canWork && reportable && view.canComplete && missingVerification && <p role="status">Hoàn tất các mục xác minh bắt buộc trước khi gửi báo cáo hoàn chỉnh.</p>}
+    {trip.arrivedAt && <SectionCard title="Thiết bị lắp đặt">
       <DeviceGroups {...view} selectedZone={selectedZone} onSetup={edit || view.remoteSetupSerialIds != null ? device => open('setup', device) : undefined}
         onFault={edit ? device => open('fault', device) : undefined} />
     </SectionCard>}
 
-    {trip.installationStartedAt && <InstallationConnections jobId={job.id} revision={view.revision}
+    </>}
+    {trip.installationStartedAt && (show('devices') || opened.has('devices')) && <div hidden={!show('devices')}>
+      <InstallationConnections jobId={job.id} revision={view.revision}
       farmName={view.surveyGeometry?.farmName ?? job.farmName} zones={view.zones} selectedZone={selectedZone}
-      onSaved={() => { query.reload(); onChanged() }} />}
+      onSaved={() => { query.reload(); onChanged() }} />
+    </div>}
+    {trip.installationStartedAt && (show('tests') || opened.has('tests')) && <div hidden={!show('tests')}>
+      <InstallationTests jobId={job.id} revision={view.revision}
+        canWork={edit} farmName={view.surveyGeometry?.farmName ?? job.farmName} farmBoundary={view.farmBoundary} />
+    </div>}
 
+    {show('issues') &&
     <SectionCard title="Thiết bị dự phòng, thiết bị lỗi và cấp bổ sung">
+      {!view.canReview && edit && <details><summary>Chọn thiết bị cần báo lỗi</summary>
+        <DeviceGroups {...view} selectedZone="" onFault={device => open('fault', device)} />
+      </details>}
       <h3>Thiết bị dự phòng còn lại</h3>
       {spares.length ? <DataTable vietnamese rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
         { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Serial' },
@@ -135,9 +167,11 @@ export default function InstallationFieldWork({ job, onChanged }) {
           <JobAssignmentForm key={view.revision} job={{ ...job, revision: view.revision }} requiresAcceptance vietnamese supplement
             requestedInstallationAt={latest?.proposedReturnVisitAt} onSaved={() => { query.reload(); onChanged() }} />
         </details>}
-    </SectionCard>
+    </SectionCard>}
 
-    <SectionCard title="Báo cáo theo chuyến">
+    {show('reports') && <SectionCard title="Báo cáo theo chuyến" actions={view.canWork && reportable &&
+      <button className={primary} type="button" disabled={view.canComplete && missingVerification} onClick={() => open('report')}>Lập báo cáo lắp đặt</button>}>
+      {view.canWork && reportable && view.canComplete && missingVerification && <p role="status">Hoàn tất các mục xác minh bắt buộc trước khi gửi báo cáo hoàn chỉnh.</p>}
       {view.reports.length ? <DataTable vietnamese rows={view.reports} columns={[
         { key: 'revision', header: 'Phiên bản' },
         { key: 'tripId', header: 'Chuyến', render: id => view.trips.find(item => item.id === id)?.number },
@@ -148,7 +182,7 @@ export default function InstallationFieldWork({ job, onChanged }) {
           view.canReview ? <Link className={button} to={'/app/installation-reports/' + job.id + '/' + row.id}>Xem báo cáo</Link>
             : <button className={button} type="button" onClick={() => setReportId(row.id)}>Xem báo cáo</button> },
       ]} /> : <p>Chưa có báo cáo đã gửi.</p>}
-    </SectionCard>
+    </SectionCard>}
 
     {reportId != null && !dialog && <ManagementDialog title="Báo cáo lắp đặt" onClose={() => setReportId(null)} closeLabel="Đóng">
       <ApiState vietnamese {...report} />
