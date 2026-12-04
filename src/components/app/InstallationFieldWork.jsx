@@ -11,6 +11,7 @@ import JobAssignmentForm, { InstallationTripTimes } from './JobAssignmentForm'
 import ManagementDialog from './ManagementDialog'
 import InstallationBoundaryEditor, { InstallationBoundarySummary } from './InstallationBoundaries'
 import InstallationPlacementMap from './InstallationPlacementMap'
+import InstallationConnections from './InstallationConnections'
 import SensorLocationMap from './SensorLocationMap'
 import SiteVisitRouteMap, { routeDistance } from './SiteVisitRouteMap'
 import { DataTable, SectionCard, StatusBadge } from './ui'
@@ -113,6 +114,9 @@ export default function InstallationFieldWork({ job, onChanged }) {
       <DeviceGroups {...view} selectedZone={selectedZone} onSetup={edit || view.remoteSetupSerialIds != null ? device => open('setup', device) : undefined}
         onFault={edit ? device => open('fault', device) : undefined} />
     </SectionCard>}
+
+    {trip.installationStartedAt && <InstallationConnections jobId={job.id} revision={view.revision}
+      zones={view.zones} selectedZone={selectedZone} onSaved={() => { query.reload(); onChanged() }} />}
 
     <SectionCard title="Thiết bị dự phòng, thiết bị lỗi và cấp bổ sung">
       <h3>Thiết bị dự phòng còn lại</h3>
@@ -350,9 +354,11 @@ function FieldDialog({ dialog, view, change, close, pending, error }) {
   const [positionReason, setPositionReason] = useState(data?.positionAdjustmentReason ?? '')
   const [hardware, setHardware] = useState(data?.hardwareCode ?? '')
   const [functional, setFunctional] = useState(false)
-  const declaredKind = data?.measurements?.length ? 'sensor' : data?.deploymentRole === 'UAV' ? 'uav'
-    : ['UAV_GATEWAY', 'SENSOR_GATEWAY'].includes(data?.deploymentRole) ? 'gateway' : ''
+  const declaredKind = data?.deploymentRole === 'UAV' ? 'uav'
+    : ['UAV_GATEWAY', 'SENSOR_GATEWAY'].includes(data?.deploymentRole) ? 'gateway'
+      : data?.measurements?.length ? 'sensor' : ''
   const [kind, setKind] = useState(declaredKind || (data?.gatewayType ? 'gateway' : ''))
+  const positionOnly = kind === 'sensor' && !view.remoteSetupSerialIds?.includes(data?.serialId)
   const [channels, setChannels] = useState(() => Object.fromEntries((data?.readings ?? []).map(x => [x.measurementCode, x.channelCode])))
   const zone = view.zones.find(item => item.id === data?.zoneId)
   const boundary = isFarm ? view.farmBoundary : zone?.boundary
@@ -368,8 +374,8 @@ function FieldDialog({ dialog, view, change, close, pending, error }) {
     setRawGps(raw)
     if (boundary && isPointInsidePolygon(raw, boundary)) setPoint(raw)
   }
-  const readySetup = kind && hardware.trim() && (mountedGateway || hasPoint && boundary && !outside && (!positionAdjusted || positionReason.trim())) &&
-    (!linePoints.length || proposedPointKey) && (data?.measurements ?? []).every(code => channels[code]?.trim())
+  const readySetup = kind && (positionOnly || hardware.trim()) && (mountedGateway || hasPoint && boundary && !outside && (!positionAdjusted || positionReason.trim())) &&
+    (!linePoints.length || proposedPointKey) && (positionOnly || (data?.measurements ?? []).every(code => channels[code]?.trim()))
   const title = actions[type] ?? ({
     setup: 'Xác nhận thiết bị lắp đặt', report: 'Báo cáo lắp đặt', fault: 'Báo lỗi và thay thế thiết bị',
     receive: 'Xác nhận nhận lại thiết bị',
@@ -379,9 +385,9 @@ function FieldDialog({ dialog, view, change, close, pending, error }) {
   const submit = event => {
     event.preventDefault()
     if (type === 'setup') return change('/devices/' + data.serialId, {
-      kind, hardwareCode: hardware, latitude: mountedGateway ? null : Number(point.latitude),
-      longitude: mountedGateway ? null : Number(point.longitude), notes, functionalCheck: functional,
-      channels: data.measurements.map(code => ({ measurementCode: code, channelCode: channels[code] })),
+      kind, hardwareCode: positionOnly ? null : hardware, latitude: mountedGateway ? null : Number(point.latitude),
+      longitude: mountedGateway ? null : Number(point.longitude), notes, functionalCheck: !positionOnly && functional,
+      channels: positionOnly ? [] : data.measurements.map(code => ({ measurementCode: code, channelCode: channels[code] })),
       rawGpsLatitude: rawGps?.latitude, rawGpsLongitude: rawGps?.longitude, positionAdjustmentReason: positionReason, proposedPointKey: proposedPointKey || undefined,
     }, 'PUT')
     if (type === 'fault') return change('/devices/' + data.serialId + '/faults', { reason, images, replacementSerialId: replacement ? Number(replacement) : null })
@@ -396,8 +402,9 @@ function FieldDialog({ dialog, view, change, close, pending, error }) {
         {!declaredKind && <label>Loại phần cứng<select required value={kind} onChange={e => setKind(e.target.value)}>
           <option value="">Chọn loại phần cứng đã đăng ký</option><option value="gateway">Gateway</option><option value="uav">UAV</option>
         </select></label>}
-        <label>Mã nhận diện IoT<input required maxLength={100} value={hardware} onChange={e => setHardware(e.target.value)} /></label>
-        {data.measurements.map(code => <label key={code}>Mã kênh · {code}<input required maxLength={100} value={channels[code] ?? ''}
+        {positionOnly ? <p>Lưu vị trí trước, sau đó chọn Sensor Gateway và kênh trong phần Kết nối thiết bị.</p> :
+          <label>Mã nhận diện IoT<input required maxLength={100} value={hardware} onChange={e => setHardware(e.target.value)} /></label>}
+        {!positionOnly && data.measurements.map(code => <label key={code}>Mã kênh · {code}<input required maxLength={100} value={channels[code] ?? ''}
           onChange={e => setChannels(old => ({ ...old, [code]: e.target.value }))} /></label>)}
         {linePoints.length > 0 && <label>Điểm AE đề xuất<select value={proposedPointKey} required
           onChange={event => setProposedPointKey(event.target.value)} disabled={Boolean(data?.proposedPointKey)}>
@@ -427,7 +434,7 @@ function FieldDialog({ dialog, view, change, close, pending, error }) {
         {positionAdjusted && <label>Lý do điều chỉnh vị trí<textarea required maxLength={1000} value={positionReason}
           onChange={event => setPositionReason(event.target.value)} /></label>}
         {outside && <p role="alert">Vị trí xác nhận nằm ngoài {isFarm ? 'Farm' : 'Zone'}.</p>}</>}
-        {!isFarm && <label><input type="checkbox" checked={functional} onChange={e => setFunctional(e.target.checked)} /> Đã kiểm tra hoạt động tại chỗ</label>}
+        {!isFarm && !positionOnly && <label><input type="checkbox" checked={functional} onChange={e => setFunctional(e.target.checked)} /> Đã kiểm tra hoạt động tại chỗ</label>}
       </>}
       {type === 'fault' && <label>Dự phòng cùng SKU<select value={replacement} onChange={e => setReplacement(e.target.value)}>
         <option value="">Cần cấp bổ sung</option>
