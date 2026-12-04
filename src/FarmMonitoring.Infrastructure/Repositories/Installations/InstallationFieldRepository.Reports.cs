@@ -44,6 +44,7 @@ public sealed partial class InstallationFieldRepository
             throw new ValidationException("Ghi chú và nguyên nhân tối đa 4.000 ký tự.");
         var images = Images(input.Images);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (submit) await FlightReservation.LockAsync(db, ct);
         var scope = await ScopeAsync(jobId, actor, true, ct);
         Require(scope, false, input.ExpectedRevision);
         var job = scope.Job;
@@ -80,9 +81,9 @@ public sealed partial class InstallationFieldRepository
                 (device.ZoneId is int zoneId ? layout.Zones.SingleOrDefault(x => x.Id == zoneId)?.Boundary : layout.Farm) is { } boundary &&
                 !BoundaryGeometry.Covers(boundary, lat, lng)))
                 throw new ValidationException("Có thiết bị nằm ngoài ranh giới thực tế. Hãy cập nhật vị trí trước khi gửi.");
-            var complete = Complete(layout, devices, actual);
-            var testState = await db.Set<InstallationTestAttempt>().Where(attempt => attempt.InstallationJobId == jobId)
-                .OrderByDescending(attempt => attempt.Number).Select(attempt => (InstallationTestState?)attempt.State).FirstOrDefaultAsync(ct);
+            var attempt = await LatestTestAsync(jobId, ct);
+            var complete = Complete(layout, devices, actual) && await TestPermitsCompletionAsync(attempt, now, ct);
+            var testState = attempt?.State;
             if (testState is InstallationTestState.Prepared or InstallationTestState.Flying or InstallationTestState.Syncing ||
                 testState.HasValue && normalized.Complete)
                 throw new ConflictException("Lần kiểm thử chưa đóng hoặc chưa được tích hợp với báo cáo hoàn thành.");

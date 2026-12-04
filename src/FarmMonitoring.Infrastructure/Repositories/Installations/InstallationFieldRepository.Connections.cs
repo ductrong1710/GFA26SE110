@@ -40,9 +40,10 @@ public sealed partial class InstallationFieldRepository
                 x.GatewayId != null && db.Gateways.Any(g => g.Id == x.GatewayId && g.GatewayType == GatewayTypes.Uav && g.IsActive))
             .OrderBy(x => x.StockSerialId).ToArrayAsync(ct);
         var gatewayIds = setups.Where(x => x.GatewayId.HasValue).Select(x => x.GatewayId!.Value).Distinct().ToArray();
-        var uavIds = setups.Where(x => x.UavId.HasValue).Select(x => x.UavId!.Value).Distinct().ToArray();
         var gateways = await db.Gateways.Where(x => gatewayIds.Contains(x.Id) && x.IsActive)
             .ToDictionaryAsync(x => x.Id, ct);
+        var uavIds = setups.Select(x => x.UavId).Concat(gateways.Values.Select(x => x.UavId))
+            .OfType<int>().Distinct().ToArray();
         var activeUavs = await db.Uavs.Where(x => uavIds.Contains(x.Id) && x.IsActive)
             .Select(x => x.Id).ToArrayAsync(ct);
         var typeIds = setups.Select(x => x.StockSerial.Device.ProductId).Distinct().ToArray();
@@ -76,7 +77,8 @@ public sealed partial class InstallationFieldRepository
                 ? setups.SingleOrDefault(x => x.UavId == mounted && x.StockSerial.Report.JobId == jobId)?.StockSerialId : null;
             assets.Add(new(setup, new(serial.Id, serial.Device.DeviceCode, type.Sku, type.Title, kind,
                 kind is "UAV" or "UAV_GATEWAY" ? null : setup.ZoneId, setup.Latitude, setup.Longitude,
-                mountedOn, driver?.Measurements.ToArray() ?? line?.Measurements ?? [], type.DriverCode, type.SensorBoardCode)));
+                mountedOn, driver?.Measurements.ToArray() ?? line?.Measurements ?? [], type.DriverCode, type.SensorBoardCode,
+                kind == "UAV_GATEWAY" && gateway?.UavId is int mountedUav && activeUavs.Contains(mountedUav))));
         }
         return [.. assets];
     }
@@ -91,6 +93,7 @@ public sealed partial class InstallationFieldRepository
 
     public async Task<FieldConnectionView> ConnectionsAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct)
     {
+        await using var snapshot = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         var scope = await ScopeAsync(jobId, actor, false, ct);
         var assets = await ConnectionAssetsAsync(scope, await LayoutAsync(scope, ct), now, ct);
         var rows = await Configurations.AsNoTracking().Include(x => x.Registration).ThenInclude(x => x.UavGateway)
@@ -106,7 +109,7 @@ public sealed partial class InstallationFieldRepository
                 x.view with { UavGatewayAcknowledgedAt = null, SensorGatewayAcknowledgedAt = null, RequiresReview = true }).ToArray();
         var trip = await Trips.Where(x => x.JobId == jobId).OrderByDescending(x => x.Number).FirstOrDefaultAsync(ct);
         return new(assets.Select(x => x.View).ToArray(), views, scope.Technician &&
-            trip is { InstallationStartedAt: not null, InstallationCompletedAt: null });
+            trip is { InstallationStartedAt: not null, InstallationCompletedAt: null }, scope.Job.Revision);
     }
 
     public async Task AssignFieldUavAsync(int jobId, int actor, FieldUavAssignment input, DateTimeOffset now, CancellationToken ct)

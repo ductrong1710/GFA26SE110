@@ -18,7 +18,7 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
 
     [HttpGet("tests")]
     public async Task<ApiResponse<InstallationTestView[]>> Tests(int jobId, CancellationToken ct) =>
-        ApiResponse<InstallationTestView[]>.Ok(await field.TestsAsync(jobId, Actor, ct));
+        ApiResponse<InstallationTestView[]>.Ok(await field.TestsAsync(jobId, Actor, clock.GetUtcNow(), ct));
 
     [HttpPost("tests")]
     public async Task<ApiResponse<InstallationTestView>> PrepareTest(int jobId, PrepareInstallationTest input, CancellationToken ct) =>
@@ -27,6 +27,16 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
     [HttpPost("tests/{attemptId:int}/retry")]
     public async Task<ApiResponse<InstallationTestView>> RetryTest(int jobId, int attemptId, RetryInstallationTest input, CancellationToken ct) =>
         ApiResponse<InstallationTestView>.Ok(await field.RetryTestAsync(jobId, attemptId, Actor, input.RequestId, clock.GetUtcNow(), ct));
+
+    [HttpPost("tests/{attemptId:int}/sensors/{serialId:int}/remediations")]
+    public async Task<ApiResponse<InstallationTestRemediation>> RemediateTest(int jobId, int attemptId, int serialId,
+        InstallationTestRemediationInput input, CancellationToken ct) =>
+        ApiResponse<InstallationTestRemediation>.Ok(
+            await field.RemediateTestAsync(jobId, attemptId, serialId, Actor, input, clock.GetUtcNow(), ct));
+
+    [HttpGet("tests/{attemptId:int}/remediations/{requestId:guid}")]
+    public async Task<ApiResponse<InstallationTestRemediation>> RemediationDetail(int jobId, int attemptId, Guid requestId, CancellationToken ct) =>
+        ApiResponse<InstallationTestRemediation>.Ok(await field.RemediationDetailAsync(jobId, attemptId, requestId, Actor, ct));
 
     [HttpGet("connections")]
     public async Task<ApiResponse<FieldConnectionView>> Connections(int jobId, CancellationToken ct) =>

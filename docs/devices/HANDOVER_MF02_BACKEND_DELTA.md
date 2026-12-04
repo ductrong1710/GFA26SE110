@@ -1160,3 +1160,12 @@ KTV và FarmOwner tự cấu hình Internet bằng trình duyệt trên điện 
 MF02 cần kiểm chứng thời điểm Raspberry Pi chuyển sang Internet sau chuyến bay, thời điểm bắt đầu đồng bộ, cách báo thành công hoặc thất bại và cách nhận yêu cầu đồng bộ lại từ Backend. Cần kiểm tra riêng tình huống Raspberry Pi mất Internet nên không thể phản hồi, đồng thời đo thời gian chuyển mạng và đồng bộ thực tế. Timeout đồng bộ vẫn chờ kết quả kiểm chứng.
 
 Giữ tối đa **3 lượt đồng bộ lại do KTV yêu cầu cho mỗi lần bay thử**. Lần đồng bộ tự động ban đầu không tính vào ba lượt này.
+
+### B9.3.1 Slice 3 — Sửa chữa, thay serial và kiểm thử lại
+
+- KTV ghi nhận sửa chữa, thay spare hoặc chưa khắc phục theo kết quả đã đồng bộ mới nhất. Nhật ký gắn với attempt và cấu hình gốc. API sự kiện thiết bị giữ nguyên hợp đồng.
+- Sửa chữa giữ nguyên serial. Nếu có thay đổi vị trí hoặc đấu nối, KTV xác nhận lại qua MF01. Thay spare giữ lịch sử serial cũ, serial mới và vị trí AE đề xuất. KTV xác nhận lại vị trí và kết nối. Cấu hình mới có version/hash mới và cần ACK từ cả Sensor Gateway và UAV Gateway.
+- Lần bay thử mới dùng snapshot toàn Farm mới. Thiết bị gửi version/hash, serial, mã kênh và execution ID tương ứng. Mẫu hay serial cũ không dùng cho lần mới. Dữ liệu kiểm thử giữ riêng với Operational.
+- Backend đối chiếu serial đã xử lý với kết quả của lần đồng bộ thành công mới hơn trong Zone tương ứng. Lần đang chuẩn bị, đang bay hoặc đồng bộ thất bại không xác nhận thao tác xử lý. Các trường trạng thái này chỉ phục vụ API dành cho người dùng.
+- API cấu hình dành cho KTV trả revision cùng snapshot cấu hình và đánh dấu UAV Gateway có thể chọn. Các trường này không thuộc payload thiết bị. Quy tắc version/hash, ACK và API thiết bị giữ nguyên.
+- Deadline, tối đa ba lượt đồng bộ lại và guard Farm giữ nguyên. Kiểm chứng trên thiết bị thật tiếp tục thuộc MF02.
