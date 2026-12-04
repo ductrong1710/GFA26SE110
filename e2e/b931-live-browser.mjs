@@ -4,15 +4,17 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const { B931_API_ORIGIN: backend, B931_TECH_EMAIL: email, B931_FIXTURE_PASSWORD: password,
-  B931_JOB_ID: jobId, B931_BROWSER_OUTPUT: output, B931_BROWSER_PHASE: phase = 'remediate' } = process.env
-const frontend = 'http://127.0.0.1:5193'
+  B931_JOB_ID: jobId, B931_BROWSER_OUTPUT: output, B931_BROWSER_PHASE: phase = 'remediate',
+  B931_REPORT_ID: reportId, B931_STOCK_PRODUCT: stockProduct, B931_STOCK_SERIAL: stockSerial } = process.env
+const port = Number(process.env.B931_BROWSER_PORT ?? 5193)
+const frontend = 'http://127.0.0.1:' + port
 const jobPath = '/app/installation-jobs/' + jobId
 if (!backend || !email || !password || !jobId || !output) throw new Error('Missing isolated installation browser fixture configuration.')
 await mkdir(output, { recursive: true })
 const server = await preview({
   configFile: false,
   build: { outDir: join(output, 'web') },
-  preview: { host: '127.0.0.1', port: 5193, strictPort: true, proxy: {
+  preview: { host: '127.0.0.1', port, strictPort: true, proxy: {
     '/api': { target: backend, changeOrigin: true },
   } },
 })
@@ -24,6 +26,8 @@ try {
     const context = await browser.newContext({ viewport: { width, height: 850 }, isMobile: width === 390, hasTouch: width === 390 })
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: frontend })
     const page = await context.newPage()
+    const pageErrors = []
+    page.on('pageerror', error => pageErrors.push(error.message))
     await page.goto(frontend + '/dang-nhap')
     await page.locator('input[name="email"]').fill(email)
     await page.locator('input[name="password"]').fill(password)
@@ -33,9 +37,149 @@ try {
     const isTile = url => ['services.arcgisonline.com', 'tile.openstreetmap.org'].includes(new URL(url).hostname)
     page.on('response', response => { if (isTile(response.url())) tileOutcomes.add(String(response.status())) })
     page.on('requestfailed', request => { if (isTile(request.url())) tileOutcomes.add(request.failure()?.errorText) })
-    await page.goto(frontend + jobPath + '?work=tests')
+    if (phase === 'shortage-stock-early' || phase === 'shortage-stock-issue') {
+      await page.goto(frontend + jobPath)
+      const stock = page.getByRole('region', { name: 'Chuẩn bị thiết bị', exact: true })
+      await stock.getByLabel('Serial 1', { exact: true }).fill(stockSerial)
+      await stock.getByRole('button', { name: 'Kiểm tra', exact: true }).click()
+      if (phase === 'shortage-stock-early') {
+        await expect(stock.getByRole('alert')).toHaveText(/Chưa đến thời gian chuẩn bị/)
+      } else {
+        await expect(stock.getByRole('status').filter({ hasText: 'Serial hợp lệ' })).toBeVisible()
+      }
+      await page.screenshot({ path: join(output, phase + '-' + width + '.png') })
+      if (phase === 'shortage-stock-issue' && width === 390) {
+        await stock.getByRole('button', { name: 'Gửi đề nghị xuất kho' }).click()
+        const dialog = page.getByRole('dialog')
+        await dialog.getByRole('button', { name: 'Xác nhận gửi' }).click()
+        await expect(dialog).toBeHidden()
+      }
+      await context.close()
+      continue
+    }
+    if (phase === 'return') {
+      await page.goto(frontend + jobPath)
+      await page.getByRole('button', { name: 'Xác nhận đã về trụ sở', exact: true }).click()
+      const dialog = page.getByRole('dialog')
+      await expect(dialog.getByText('Giữ tại Farm', { exact: true })).toBeVisible()
+      await expect(dialog.getByRole('button', { name: 'Xác nhận về và hoàn trả' })).toBeDisabled()
+      for (const select of await dialog.locator('select').all()) {
+        const options = await select.locator('option').evaluateAll(items => items.map(option => option.value))
+        await select.selectOption(options.includes('good') ? 'good' : 'damaged')
+      }
+      for (const reason of await dialog.getByLabel('Nguyên nhân hỏng').all()) await reason.fill('Damaged connector')
+      await page.screenshot({ path: join(output, 'technician-stock-return-' + width + '.png') })
+      if (width === 390) {
+        await dialog.getByRole('button', { name: 'Xác nhận về và hoàn trả' }).click()
+        await expect(page.getByRole('status').filter({ hasText: 'thiết bị chờ kiểm tra' })).toBeVisible()
+      }
+      await context.close()
+      continue
+    }
+    if (phase === 'warehouse') {
+      await page.goto(frontend + '/app/inventory/' + stockProduct)
+      await page.getByRole('searchbox', { name: 'Tìm theo mã serial' }).fill(stockSerial)
+      const damaged = width > 900 ? page.getByRole('row').filter({ hasText: stockSerial }) :
+        page.getByRole('article', { name: stockSerial, exact: true })
+      await expect(damaged.getByText('Lỗi · Chờ kiểm tra', { exact: true })).toBeVisible()
+      if (width <= 900) {
+        expect(await damaged.evaluate(card => card.scrollWidth <= card.clientWidth)).toBe(true)
+        await damaged.getByRole('button', { name: 'Xử lý thiết bị lỗi' }).scrollIntoViewIfNeeded()
+      }
+      await damaged.getByRole('button', { name: 'Lịch sử' }).click()
+      const history = page.getByRole('dialog', { name: 'Lịch sử thiết bị' })
+      await expect(history.getByRole('link', { name: 'Nhiệm vụ #' + jobId }).first()).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(history).toBeHidden()
+      await page.screenshot({ path: join(output, 'admin-warehouse-' + width + '.png'), fullPage: true })
+      await damaged.getByRole('button', { name: 'Xử lý thiết bị lỗi' }).click()
+      const dialog = page.getByRole('dialog')
+      await expect(dialog.getByRole('heading', { name: 'Xử lý trạng thái thiết bị' })).toBeVisible()
+      await dialog.locator('select[name="status"]').selectOption('0')
+      await dialog.getByLabel('Kết quả kiểm tra hoặc nội dung xử lý').fill('Verified the replacement connector and test readings')
+      await dialog.getByLabel('Đã kiểm tra thiết bị và xác nhận hoạt động tốt').check()
+      await page.screenshot({ path: join(output, 'admin-inspection-' + width + '.png') })
+      if (width === 390) {
+        await dialog.getByRole('button', { name: 'Lưu trạng thái' }).click()
+        await expect(damaged.getByText('Khả dụng', { exact: true })).toBeVisible()
+      }
+      expect(pageErrors).toEqual([])
+      await context.close()
+      continue
+    }
+    if (phase === 'review') {
+      await page.goto(frontend + '/app/installation-reports/' + jobId + '/' + reportId)
+      const navigation = page.getByRole('navigation', { name: 'Nội dung báo cáo' })
+      await expect(navigation.getByRole('button')).toHaveCount(4)
+      await navigation.getByRole('button', { name: 'Kết quả kiểm thử', exact: true }).click()
+      await expect(page.getByText(/Căn cứ báo cáo.*4\/4 đạt/)).toBeVisible()
+      await page.screenshot({ path: join(output, 'admin-report-' + width + '.png') })
+      await navigation.getByRole('button', { name: 'Báo cáo', exact: true }).click()
+      if (width === 390) {
+        await page.getByRole('button', { name: 'Duyệt kỹ thuật', exact: true }).click()
+        await page.getByRole('button', { name: 'Xác nhận', exact: true }).click()
+        await expect(page.getByRole('status').filter({ hasText: 'Đã duyệt báo cáo' })).toBeVisible()
+      }
+      await context.close()
+      continue
+    }
+    if (phase === 'acceptance' || phase === 'dispute') {
+      await page.goto(frontend + jobPath + '/acceptance')
+      await expect(page.getByText('4/4 cảm biến đạt', { exact: true })).toBeVisible()
+      await expect(page.getByText('9/9 thiết bị đã lắp', { exact: true })).toBeVisible()
+      await expect(page.getByText('Thiết bị dùng chung cấp Farm', { exact: true })).toBeVisible()
+      await page.screenshot({ path: join(output, 'owner-' + phase + '-' + width + '.png'), fullPage: true })
+      if (width === 390) {
+        if (phase === 'dispute') {
+          await page.getByRole('button', { name: 'Chưa đồng ý nghiệm thu', exact: true }).click()
+          const dialog = page.getByRole('dialog')
+          await dialog.getByLabel('Vấn đề khác liên quan đến lắp đặt').check()
+          await dialog.getByLabel('Lý do chưa đồng ý nghiệm thu').fill('Please verify sensor position')
+          await dialog.getByRole('button', { name: 'Gửi phản ánh', exact: true }).click()
+          await expect(page.getByRole('status').filter({ hasText: 'Đã gửi phản ánh nghiệm thu' })).toBeVisible()
+          await context.close()
+          continue
+        }
+        await page.getByRole('button', { name: 'Xác nhận nghiệm thu', exact: true }).click()
+        const dialog = page.getByRole('dialog')
+        await dialog.getByRole('checkbox').check()
+        await dialog.getByRole('button', { name: 'Xác nhận nghiệm thu', exact: true }).click()
+        await expect(page.getByRole('status').filter({ hasText: 'Đã xác nhận nghiệm thu' })).toBeVisible()
+      }
+      expect(pageErrors).toEqual([])
+      await context.close()
+      continue
+    }
+    const reportPhase = ['report', 'shortage-report', 'shortage-complete'].includes(phase)
+    await page.goto(frontend + jobPath + (reportPhase ? '?work=reports' : '?work=tests'))
     const sections = page.getByRole('navigation', { name: 'Khu vực công việc lắp đặt' })
     const test = page.getByRole('region', { name: 'Kiểm thử lắp đặt', exact: true })
+    if (reportPhase) {
+      const report = page.getByRole('region', { name: 'Báo cáo theo chuyến', exact: true })
+      await expect(report.getByText(phase === 'shortage-report' ? '3/4 cảm biến đạt' : 'Đủ điều kiện báo cáo hoàn thành')).toBeVisible()
+      await page.screenshot({ path: join(output, (phase === 'report' ? 'technician-report' : phase) + '-' + width + '.png') })
+      if (width === 390) {
+        const action = phase === 'report' ? 'Chỉnh sửa và gửi lại báo cáo' :
+          phase === 'shortage-report' ? 'Lập báo cáo chưa hoàn thành' : 'Lập báo cáo hoàn thành'
+        await report.getByRole('button', { name: action, exact: true }).click()
+        const dialog = page.getByRole('dialog')
+        await dialog.getByLabel('Ghi chú', { exact: true }).fill(phase === 'shortage-report' ? 'Cần cấp bổ sung cảm biến.' : 'Đã kiểm thử đủ cảm biến.')
+        if (phase === 'shortage-report') {
+          await dialog.getByLabel('Lý do', { exact: true }).fill('Thiếu thiết bị dự phòng cùng SKU.')
+          const next = new Date(Date.now() + 32 * 60 * 60 * 1000).toISOString().slice(0, 16)
+          await dialog.getByLabel('Lịch quay lại dự kiến').fill(next)
+        }
+        await dialog.locator('input[type="file"]').setInputFiles({
+          name: 'fixture.png', mimeType: 'image/png',
+          buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=', 'base64'),
+        })
+        await dialog.getByRole('button', { name: 'Gửi báo cáo', exact: true }).click()
+        await expect(dialog).toBeHidden()
+        await expect(report.getByText('Chờ Admin xử lý').first()).toBeVisible()
+      }
+      await context.close()
+      continue
+    }
     if (phase === 'prepare') {
       await test.getByRole('button', { name: 'Chuẩn bị lần kiểm thử toàn Farm' }).click()
       await expect(test.getByRole('status').filter({ hasText: 'Đã chuẩn bị' })).toBeVisible()
@@ -135,7 +279,9 @@ try {
     await page.screenshot({ path: join(output, 'live-wiring-' + width + '.png') })
     await sharedGateway.getByRole('button', { name: 'Đóng', exact: true }).click()
     await sections.getByRole('button', { name: 'Báo cáo', exact: true }).click()
-    await expect(page.getByRole('region', { name: 'Báo cáo theo chuyến', exact: true })).toBeVisible()
+    const partialReport = page.getByRole('region', { name: 'Báo cáo theo chuyến', exact: true })
+    await expect(partialReport.getByRole('button', { name: 'Lập báo cáo chưa hoàn thành' })).toBeVisible()
+    await page.screenshot({ path: join(output, 'technician-partial-report-' + width + '.png') })
     await sections.getByRole('button', { name: 'Kiểm thử', exact: true }).click()
     await expect(test.getByText(/2\/4 đạt/)).toBeVisible()
     await failed.getByRole('button', { name: 'Xử lý sự cố' }).click()

@@ -123,16 +123,17 @@ function QuantityRequest({ view, path, onSaved }) {
 }
 
 function StockPreparationForm({ view, path, onSaved, fixedSpares = false }) {
+  const report = view.supplement && view.report?.status === 'Approved' ? null : view.report
   const [main, setMain] = useState(() => view.requirements.map(line => ({
     proposalLineId: line.lineId, typeId: line.typeId, serials: Array.from({ length: line.quantity }, (_, i) =>
-      view.report?.entries.find(x => x.proposalLineId === line.lineId)?.serials[i] ?? ''),
+      report?.entries.find(x => x.proposalLineId === line.lineId)?.serials[i] ?? ''),
   })))
-  const [spares, setSpares] = useState(() => fixedSpares
+  const [spares, setSpares] = useState(() => view.supplement ? [] : fixedSpares
     ? (view.report?.spareQuantities ?? []).map(item => ({ ...item, proposalLineId: null,
       serials: Array.from({ length: item.quantity }, (_, index) =>
         view.report?.entries.find(entry => entry.proposalLineId == null && entry.typeId === item.typeId)?.serials[index] ?? '') }))
     : view.report?.entries.filter(x => x.proposalLineId == null) ?? [])
-  const [note, setNote] = useState(view.report?.note ?? '')
+  const [note, setNote] = useState(report?.note ?? '')
   const [checks, setChecks] = useState({})
   const [pending, setPending] = useState(false)
   const [checking, setChecking] = useState({})
