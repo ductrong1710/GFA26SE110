@@ -1604,6 +1604,15 @@ Danh sách quản trị `GET /api/consultations` trả thêm `ownerId` (null n�
 
 ### Kết nối hiện trường
 
+### B9.3.1 — Kiểm thử lắp đặt
+
+Snapshot kênh có thể chứa `unit` từ metadata loại đo và `deviceName` tại thời điểm chuẩn bị lần thử. Bản ghi lịch sử đã lưu trước thay đổi có thể thiếu cả hai. Với `soil_moisture`, Backend để `unit` trống cho đến khi xác minh ý nghĩa giá trị firmware, kể cả khi danh mục có đơn vị phần trăm.
+
+- `GET /api/installation-jobs/{jobId}/field-work/tests` trả các lần kiểm thử, mới nhất trước, cho KTV được giao hoặc Admin. `POST` cùng đường dẫn nhận `{executionId, expectedRevision}` từ KTV và chuẩn bị lần thử. `POST /tests/{attemptId}/retry` nhận `{requestId}`; client gửi lại cùng ID để tránh dùng thêm lượt. Trạng thái không phù hợp trả 409.
+- `GET /api/device/installation-tests` liệt kê lần còn xử lý của UAV Gateway được giao, dùng credential thiết bị hiện có. `POST /api/device/installation-tests/{attemptId}/events` nhận `{executionId, action, requestId?, occurredAt?, records?, receiptKeys?}`. Các action gồm `flight-start`, `flight-end`, `sync-start`, `records`, `sync-complete`, `sync-failed`. `flight-end` cần ID yêu cầu tự động. Có thể gửi mốc bay UTC sau khi kết nối lại, theo thứ tự bắt đầu rồi kết thúc. Mốc phải nằm giữa thời điểm chuẩn bị và thời điểm Backend nhận.
+- `records` gửi `{key, configurationId, configurationHash, serialId, channelCode, sampleKey, value, measuredAt}` và nhận `{attempt, receiptKeys}`. ID kênh và mục đích được xác định trong phạm vi InstallationTest từ snapshot. Cùng key và nội dung được nhận lại; key trùng khác nội dung bị từ chối. `sync-complete` phải gửi tập key khớp toàn bộ biên nhận đã lưu của lần bay. Backend đánh giá các mẫu số đo sau khi đối chiếu. Hai phép đo của DHT11 cần chung `sampleKey`. Dữ liệu kiểm thử được giữ riêng trong bản ghi lần thử.
+- Yêu cầu chưa bắt đầu chưa có deadline. `sync-start` tính deadline tại Backend theo `InstallationTest:SyncTimeoutSeconds` mặc định 120. Mã lần thử hoặc gateway sai trả 403. Snapshot, yêu cầu, dữ liệu hoặc deadline mâu thuẫn trả 409. Đánh giá chưa nối vào báo cáo hoàn thành cho nhiệm vụ đã tham gia kiểm thử.
+
 - GET `/api/installations/hardware-catalog` trả `drivers` với tín hiệu và phép đo, cùng `boards` với mã chân và tín hiệu. Admin gán `driverCode` cho SKU `SENSOR` và `sensorBoardCode` cho SKU `SENSOR_GATEWAY` qua API nhập kho hoặc cập nhật SKU. Excel hỗ trợ hai cột mã mới và tiếp tục đọc mẫu cũ. Để trống cột phép đo khi tạo SKU theo driver, hoặc điền đúng phép đo của driver. `GET /api/consultations/rental-catalog` và danh mục kho trả hai mã này.
 - Submit/approve báo cáo khảo sát kiểm tra chân theo SKU hiện tại, từng Zone và các điểm đã gán cho gateway. Bản nháp chấp nhận dữ liệu còn thiếu khả năng kết nối.
 - PUT `/field-work/connections/sensor-gateways/{serialId}` nhận mỗi cảm biến với `serialId`, `signalPin` và `channels`. `signalPin` bắt buộc cho SKU có driver, các kênh của một serial chia sẻ chân này. Khi driver hoặc board của SKU thay đổi, GET phía KTV trả `requiresReview` và bỏ ACK hiệu lực khỏi bản đọc. GET phía thiết bị chỉ trả phiên bản có hiệu lực. Phiên bản mới cần ACK mới từ từng gateway.

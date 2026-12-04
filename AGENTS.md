@@ -694,6 +694,8 @@ Use configuration/environment variables or development user secrets.
 
 ## 18. Change Discipline
 
+After each business slice that changes Frontend, review its actual workflow in a desktop and mobile browser before proposing a commit or push. Exercise valid and invalid input, loading, empty, error and disabled states. Check navigation, breadcrumbs, Farm/Zone/InstallationJob context, history and back navigation, responsive layout, readability, and consistency with Backend behavior. Check for manual fields that Backend already supplies. Capture screenshots and fix and verify findings within the slice. Backend-only slices do not require Frontend browser review.
+
 Before changing code:
 
 1. inspect relevant existing code
