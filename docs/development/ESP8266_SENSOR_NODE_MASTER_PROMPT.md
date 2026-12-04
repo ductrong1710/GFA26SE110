@@ -1,3 +1,5 @@
+> Historical implementation/verification reference. Original source paths and test counts below predate the Phase 3 organization. See [current README](../../README.md) and the Phase 3 refactor report for current layout/results. No new hardware claim is made by this refactor.
+
 # ESP8266 Sensor Node — Master Coding Prompt
 
 You are a senior Embedded/IoT engineer.

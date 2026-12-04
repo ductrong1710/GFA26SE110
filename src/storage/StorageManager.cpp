@@ -1,7 +1,7 @@
-#include "StorageManager.h"
+#include "storage/StorageManager.h"
 #include <LittleFS.h>
 #include <flash_hal.h>
-#include "FlashPartitionCheck.h"
+#include "storage/FlashPartitionCheck.h"
 #include "Logger.h"
 bool StorageManager::begin() {
     LittleFSConfig options;

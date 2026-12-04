@@ -10,8 +10,8 @@ BUILD = ROOT / 'tests/host/build'
 BUILD.mkdir(exist_ok=True)
 for source in sorted((ROOT / 'tests/host').glob('*_test.cpp')):
     target = BUILD / (source.stem + '.exe')
-    extra = [str(ROOT / 'src/MeasurementQueue.cpp')] if source.stem == 'queue_test' else []
-    if source.stem == 'time_test': extra = [str(ROOT / 'src/TimeManager.cpp')]
+    extra = [str(ROOT / 'src/storage/MeasurementQueue.cpp')] if source.stem == 'queue_test' else []
+    if source.stem == 'time_test': extra = [str(ROOT / 'src/time/TimeManager.cpp')]
     subprocess.run([str(GCC), '-std=c++17', '-Wall', '-Wextra', '-Werror',
                     '-I' + str(ROOT / 'include'), '-I' + str(ROOT / 'src'),
                     '-I' + str(ROOT / '.pio/libdeps/nodemcuv2/ArduinoJson/src'),

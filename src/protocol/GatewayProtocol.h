@@ -1,5 +1,5 @@
 #pragma once
-#include "MeasurementCodec.h"
+#include "protocol/MeasurementCodec.h"
 namespace GatewayProtocol {
 inline bool registered(JsonDocument& doc) {
     return doc["success"].is<bool>() && doc["success"].as<bool>() &&

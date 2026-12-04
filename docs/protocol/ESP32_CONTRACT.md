@@ -1,6 +1,8 @@
+> Phase 3 compatibility note: the table below preserves the original ESP32 gateway contract reference. The current Pi implementation at `gateway/sensors/collection.py` retains the same node HTTP identity/registration/read/time/ACK contract. This firmware refactor changes include paths only; neither Pi nor ESP32 code was edited. Whole-chain physical compatibility has not been re-tested.
+
 # Contract verified against the workspace ESP32 implementation
 
-Inspected without modifying ESP32: src/ApiServer.cpp, SensorNodeClient.cpp,
+Inspected without modifying ESP32: src/network/ApiServer.cpp, SensorNodeClient.cpp,
 CollectionManager.cpp, GatewayMeasurement.cpp, BoundedHttp.cpp,
 include/Config.h and include/Secrets.example.h on 2026-10-01.
 

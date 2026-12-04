@@ -1,24 +1,24 @@
 # ESP8266 Sensor Node
 
 Firmware for **UAV-Assisted IoT Platform for Farm Monitoring and Sensor Data Collection**.
-The node samples sensors, stores measurements in LittleFS, joins the ESP32 UAV_GATEWAY
-AP when available, and exposes records for collection. Only an authenticated exact-ID
+The node samples sensors, stores measurements in LittleFS, joins the configured UAV_GATEWAY
+AP (the Pi gateway in the current architecture) when available, and exposes records for collection. Only an authenticated exact-ID
 ACK transitions a measurement out of PENDING. A GET, registration, timeout or lost
 connection never ACKs data.
 
 The `nodemcuv2` environment uses **DEMO_MODE=true**. The current default environment,
 `nodemcuv2_physical`, uses physical sensors (currently DHT11).
-Initial implementation verification is recorded in [verification evidence](docs/VERIFICATION.md).
+Initial implementation verification is recorded in [verification evidence](docs/development/VERIFICATION.md).
 The 2026-10-02 COM3 LittleFS fix and hardware checks are documented in
-[LittleFS recovery](docs/LITTLEFS_RECOVERY.md). See the
-[hardware acceptance procedures](docs/TESTING.md) for broader integration tests.
+[LittleFS recovery](docs/deployment/LITTLEFS_RECOVERY.md). See the
+[hardware acceptance procedures](docs/deployment/TESTING.md) for broader integration tests.
 
-## Phase implementation
+## Historical implementation checkpoints
 
 | Phase | Implementation |
 |---|---|
 | 1 — Bootstrap + LittleFS | Pinned PlatformIO ESP8266 project, serial logger, configuration and ignored credentials, mount with blank-partition-only first-use initialization. |
-| 2 — SensorManager + DEMO_MODE | Periodic sampling, simulated temperature/humidity/soil values, isolated DHT22 and analog input drivers, unavailable fields are null. |
+| 2 — SensorManager + DEMO_MODE | Periodic sampling, simulated temperature/humidity/soil values, isolated DHT11 and analog input drivers, unavailable fields are null. |
 | 3 — Persistent queue | Checksummed per-record files, atomic publication and ACK rename, persistent block-reserved sequences, bounded sorted index, reboot recovery and storage-full protection. |
 | 4 — Local REST API | All five routes, device authentication, strict bounded JSON, oldest-first batches, idempotent exact-ID ACKs and real health data. |
 | 5 — Gateway Wi-Fi | STA association/reconnect state machine; acquisition continues offline; credentials are not repeatedly written to SDK flash. |
@@ -28,7 +28,7 @@ The 2026-10-02 COM3 LittleFS fix and hardware checks are documented in
 
 Every phase was built successfully before implementation continued to the next.
 The master prompt was read completely before changes. ESP32 sources were inspected
-before the API/Wi-Fi phases; [contract differences](docs/ESP32_CONTRACT.md) are recorded.
+before the API/Wi-Fi phases; [contract differences](docs/protocol/ESP32_CONTRACT.md) are recorded.
 
 ## Architecture and data safety
 
@@ -74,7 +74,7 @@ fresh, provision a new deviceCode and matching gateway credential entry.
 
 ## Board and configuration
 
-The exact board was not supplied. `nodemcuv2` is a **provisional compile target** for
+The current project target is NodeMCU ESP8266; the exact connected board and flash layout were not verified during this refactor. `nodemcuv2` is a **provisional compile target** for
 NodeMCU 1.0 / ESP-12E with 4 MB flash and a 1 MB LittleFS partition. Confirm your
 actual board and flash size before upload; adjust board and linker partition in
 platformio.ini if necessary. This is not a claim that your hardware is NodeMCU.
@@ -124,45 +124,19 @@ and makes authenticated node endpoints reject requests. Sampling and storage sti
 run. Tokens/passwords, registration response bodies and incoming request bodies
 are never printed. Do not enable upstream HTTP debug logging in a secret-bearing build.
 
-## Exact commands (PowerShell)
+## Build and host verification (PowerShell)
 
-Use the installed PlatformIO executable below; `pio` is equivalent if it is on PATH.
-Set COM_PORT to the actual port printed by `device list` (the value below is an
-example, not detected hardware).
+Run from this repository root. These commands compile/test only; they do not open a serial port, flash firmware or format/upload LittleFS.
 
 ```powershell
-Set-Location 'D:\Learning\SEP\Code\ESP8266\esp8266-sensor-node'
-$pio = "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe"
-& $pio device list
-$COM_PORT = 'COM5' # REPLACE with the detected port
-
-# Build DEMO_MODE=true
-& $pio run -e nodemcuv2
-
-# NEW/EMPTY board only: provision LittleFS ONCE (erases the filesystem)
-& $pio run -e nodemcuv2 -t uploadfs --upload-port $COM_PORT
-
-# Upload firmware; normal firmware updates do not upload a filesystem image
-& $pio run -e nodemcuv2 -t upload --upload-port $COM_PORT
-
-# Serial Monitor; Ctrl+C exits
-& $pio device monitor --port $COM_PORT --baud 115200
-
-# Physical DHT22/soil build and upload, only after demo integration succeeds
-& $pio run -e nodemcuv2_physical
-& $pio run -e nodemcuv2_physical -t upload --upload-port $COM_PORT
-
-# Clean default build
-& $pio run -e nodemcuv2 -t clean
-& $pio run -e nodemcuv2
-
-# Host tests (PlatformIO libraries must first have been downloaded by a build)
-& $pio pkg install --global --tool 'platformio/toolchain-gccmingw32'
-& "$env:USERPROFILE\.platformio\penv\Scripts\python.exe" tests/run_host.py
+$pio = "$env:USERPROFILE/.platformio/penv/Scripts/platformio.exe"
+& $pio run -e nodemcuv2 -e nodemcuv2_physical
+& "$env:USERPROFILE/.platformio/penv/Scripts/python.exe" tests/run_host.py
 ```
 
-See [TESTING.md](docs/TESTING.md) for demo, reboot, ACK-loss, ESP32 integration,
-DHT22 and soil-moisture tests, exact expected log patterns and hardware TODOs.
+The existing Windows host runner requires toolchain-gccmingw32 in PlatformIO packages and ArduinoJson downloaded by the demo environment build. It discovers all `tests/host/*_test.cpp`: currently **8 executables** (including flash_partition_test, which exits silently on success). No Unity/native PlatformIO test environment was added; `tests/run_host.py` remains the authoritative host suite. There is no `build_src_filter` override; PlatformIO recursively compiles all 9 firmware .cpp files under src. `-Isrc` permits qualified module headers in both application code and the generated bounded web-server library.
+
+Use [hardware acceptance procedures](docs/deployment/TESTING.md) only when explicitly performing supervised board checks. Current firmware is DHT11 GPIO4/D2 plus soil A0; older implementation evidence can mention DHT22. No hardware checks were executed in Phase 3. Do not run uploadfs or erase an established node; the existing blank-partition-only initialization behavior was preserved.
 
 ## Project tree and file inventory
 
@@ -172,55 +146,23 @@ deleted root AGENTS/API/ARCHITECTURE/BUSINESS_RULES/DATABASE documents were pres
 as found, not restored. Build-generated files are excluded from this tree.
 
 ```text
-esp8266-sensor-node/
-├── .gitignore
-├── platformio.ini
-├── README.md
-├── data/bootstrap.txt
-├── docs/
-│   ├── IMPLEMENTATION_PLAN.md
-│   ├── ESP32_CONTRACT.md
-│   ├── TESTING.md
-│   └── VERIFICATION.md
-├── include/
-│   ├── Config.h
-│   ├── Credentials.h
-│   ├── Secrets.example.h
-│   ├── Secrets.h                 local, ignored; empty values
-│   ├── Models.h
-│   ├── MeasurementCodec.h
-│   ├── RecordStore.h
-│   ├── ErrorCodes.h
-│   ├── Logger.h
-│   ├── SensorMath.h
-│   ├── RetryTimer.h
-│   ├── JsonSafety.h
-│   ├── HttpBounds.h
-│   └── GatewayProtocol.h
-├── src/
-│   ├── main.cpp
-│   ├── NodeApp.h / NodeApp.cpp
-│   ├── SensorManager.h / SensorManager.cpp
-│   ├── StorageManager.h / StorageManager.cpp
-│   ├── MeasurementQueue.h / MeasurementQueue.cpp
-│   ├── ApiServer.h / ApiServer.cpp
-│   ├── WiFiManager.h / WiFiManager.cpp
-│   ├── GatewayClient.h / GatewayClient.cpp
-│   └── TimeManager.h / TimeManager.cpp
-├── scripts/bound_webserver.py
-├── tools/node_acceptance.py
-└── tests/
-    ├── run_host.py
-    └── host/
-        ├── MemoryStore.h
-        ├── gateway_test.cpp
-        ├── http_bounds_test.cpp
-        ├── json_test.cpp
-        ├── queue_test.cpp
-        ├── retry_test.cpp
-        ├── sensor_test.cpp
-        └── time_test.cpp
+src/
+  main.cpp
+  app/NodeApp.{h,cpp}
+  sensors/SensorManager.{h,cpp}, SensorMath.h
+  network/ApiServer.{h,cpp}, GatewayClient.{h,cpp}, WiFiManager.{h,cpp}, HttpBounds.h
+  protocol/MeasurementCodec.h, GatewayProtocol.h, JsonSafety.h
+  storage/StorageManager.{h,cpp}, MeasurementQueue.{h,cpp}, RecordStore.h, FlashPartitionCheck.h
+  time/TimeManager.{h,cpp}
+include/                       # shared Config, Credentials, Secrets, Models, errors/logging/retry
+scripts/bound_webserver.py      # build-local bounded parser patch
+tests/run_host.py, host/        # portable tests + memory storage fixture
+tools/node_acceptance.py        # explicit physical-board acceptance tool
+docs/architecture/, protocol/, deployment/, development/, superpowers/
 ```
+
+[FEATURE_MAP](docs/architecture/FEATURE_MAP.md) lists feature ownership and tests. [ESP8266_REFACTOR_REPORT](docs/development/ESP8266_REFACTOR_REPORT.md) contains the Phase 3 old/new path mapping and actual build/test comparison. The umbrella IoT roadmap remains in workspace `D:/Learning/SEP/docs/development/IOT_IMPLEMENTATION_PROGRESS.md`. This phase changes organization only: no driver registry, dynamic configuration or protocol change.
+
 
 ## Known limitations
 

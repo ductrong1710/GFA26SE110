@@ -1,10 +1,10 @@
 #pragma once
-#include "StorageManager.h"
-#include "SensorManager.h"
-#include "MeasurementQueue.h"
-#include "ApiServer.h"
-#include "WiFiManager.h"
-#include "GatewayClient.h"
+#include "storage/StorageManager.h"
+#include "sensors/SensorManager.h"
+#include "storage/MeasurementQueue.h"
+#include "network/ApiServer.h"
+#include "network/WiFiManager.h"
+#include "network/GatewayClient.h"
 class NodeApp {
 public:
     void begin();

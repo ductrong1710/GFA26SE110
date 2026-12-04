@@ -1,7 +1,7 @@
-#include "ApiServer.h"
+#include "network/ApiServer.h"
 #include "Credentials.h"
-#include "MeasurementCodec.h"
-#include "JsonSafety.h"
+#include "protocol/MeasurementCodec.h"
+#include "protocol/JsonSafety.h"
 #include "ErrorCodes.h"
 #include "Logger.h"
 #include <ESP8266WiFi.h>

@@ -1,8 +1,8 @@
 #pragma once
 #include <ESP8266WebServer.h>
 #include <ArduinoJson.h>
-#include "MeasurementQueue.h"
-#include "TimeManager.h"
+#include "storage/MeasurementQueue.h"
+#include "time/TimeManager.h"
 class ApiServer {
 public:
     ApiServer(MeasurementQueue& queue, TimeManager& time) : queue_(queue), time_(time) {}

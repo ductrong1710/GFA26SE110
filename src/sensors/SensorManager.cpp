@@ -1,5 +1,5 @@
-#include "SensorManager.h"
-#include "SensorMath.h"
+#include "sensors/SensorManager.h"
+#include "sensors/SensorMath.h"
 #include "Logger.h"
 bool SensorManager::begin() {
 #if DEMO_MODE

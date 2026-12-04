@@ -26,7 +26,7 @@ shutil.copytree(source, destination / 'src', dirs_exist_ok=True)
     'license': 'LGPL-2.1-or-later'
 }), encoding='utf-8')
 parser = (source / 'Parsing-impl.h').read_text(encoding='utf-8')
-parser = replace_once(parser, '#include <Arduino.h>', '#include <Arduino.h>\n#include "HttpBounds.h"\n#include "Config.h"')
+parser = replace_once(parser, '#include <Arduino.h>', '#include <Arduino.h>\n#include "network/HttpBounds.h"\n#include "Config.h"')
 parser = replace_once(parser,
     '  S2Stream dataStream(data);\n  return client.sendSize(dataStream, maxLength, timeout_ms) == maxLength;',
     '''  if (maxLength > Config::MAX_API_BODY_BYTES) return false;

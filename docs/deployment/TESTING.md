@@ -8,7 +8,7 @@ the commands in README.md. Keep captures free of passwords/tokens.
 ## 1. DEMO_MODE and local API
 
 1. Keep DEMO_MODE=true. Optionally change SENSOR_READ_INTERVAL_MS to 5000 for testing.
-2. Provision LittleFS with uploadfs only on a NEW/EMPTY board. Upload normal firmware
+2. Do not run uploadfs on an established node. The existing firmware initializes only a verified entirely blank partition on first use. Upload normal firmware
    and open the serial monitor at 115200 baud. Subsequent firmware uploads must not
    include uploadfs. Wait one sampling interval for the first saved record.
 3. For isolated API/reboot tests, turn off the ESP32 and use a temporary ordinary AP
@@ -93,7 +93,7 @@ the commands in README.md. Keep captures free of passwords/tokens.
   watchdog reset, missed responsiveness or gateway timeout at intended batch size.
   Static build RAM percentages do not establish runtime heap or stack margins.
 
-## 4. Real DHT22 test
+## 4. Real DHT11 test
 
 1. Complete the DEMO end-to-end test first. Power off before wiring. Confirm the actual
    sensor/module pin labels and supply specification.
@@ -109,7 +109,7 @@ the commands in README.md. Keep captures free of passwords/tokens.
    gateway or an isolated test AP. Temperature/humidity should be finite and plausible;
    unavailable channels remain null. Compare against a reference instrument.
 6. Disconnect DHT DATA and wait for another interval. The node must stay alive, log the
-   DHT22 warning and record failed fields as null; other installed sensors still work.
+   DHT11 warning and record failed fields as null; other installed sensors still work.
 7. Reconnect and verify recovery. Keep at least 2000ms between samples (default 60000ms).
 
 ## 5. Real soil-moisture test
@@ -123,7 +123,7 @@ the commands in README.md. Keep captures free of passwords/tokens.
    scaling circuit. Power the module according to its datasheet. There is one ADC;
    do not add a second direct analog battery input.
 3. Set SOIL_ENABLED=true and build/upload `nodemcuv2_physical`. Set DHT_ENABLED=false
-   if DHT22 is not present. Use stable power and inspect several new samples.
+   if DHT11 is not present. Use stable power and inspect several new samples.
 4. Determine dry/wet ADC readings using a temporary diagnostic measurement or debug
    inspection of analogRead(A0). Set SOIL_DRY_ADC and SOIL_WET_ADC to your measured
    endpoints. Defaults 800/350 are placeholders, not a physical calibration.
@@ -176,7 +176,7 @@ Expected failure/configuration messages include:
 [ERROR] Storage full; pending records preserved, sample not stored
 [ERROR] Measurement not stored; storage/sequence error
 [SENSOR] Physical sensor mode
-[WARN] DHT22 read failed; unavailable fields are null
+[WARN] DHT11 read failed; unavailable fields are null
 [WARN] Soil ADC invalid; field is null
 ```
 
@@ -186,7 +186,7 @@ Expected failure/configuration messages include:
 - Provision identities/secrets in both devices; run the real demo collection and ACK-loss tests.
 - Validate physical LittleFS power-cut recovery, filesystem-full behavior and flash endurance.
 - Measure free heap, maximum usable stack, full-batch latency and long-duration stability.
-- Confirm DHT22 module wiring/pull-up and sensor accuracy; calibrate soil ADC and voltage scaling.
+- Confirm DHT11 module wiring/pull-up and sensor accuracy; calibrate soil ADC and voltage scaling.
 - Choose real light/pH/water-level/battery hardware before adding their drivers.
 - Select sampling interval/storage capacity for the required UAV revisit interval.
 - Verify gateway clock availability, clock drift and future handling of unsynchronized readings.

@@ -1,7 +1,7 @@
 #pragma once
 #include "Config.h"
 #include "Models.h"
-#include "RecordStore.h"
+#include "storage/RecordStore.h"
 #include <ArduinoJson.h>
 enum class SaveResult { Saved, Full, Error, SequenceExhausted };
 enum class AckResult { Acked, NotPending, Error };

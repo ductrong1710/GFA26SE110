@@ -1,9 +1,9 @@
-#include "GatewayClient.h"
+#include "network/GatewayClient.h"
 #include <ESP8266HTTPClient.h>
 #include "Config.h"
 #include "Credentials.h"
-#include "GatewayProtocol.h"
-#include "JsonSafety.h"
+#include "protocol/GatewayProtocol.h"
+#include "protocol/JsonSafety.h"
 #include "Logger.h"
 
 namespace {

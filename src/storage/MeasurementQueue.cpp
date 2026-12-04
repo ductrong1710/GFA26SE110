@@ -1,5 +1,5 @@
-#include "MeasurementQueue.h"
-#include "MeasurementCodec.h"
+#include "storage/MeasurementQueue.h"
+#include "protocol/MeasurementCodec.h"
 #include <algorithm>
 #include <stdlib.h>
 

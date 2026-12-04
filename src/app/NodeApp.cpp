@@ -1,4 +1,4 @@
-#include "NodeApp.h"
+#include "app/NodeApp.h"
 #include "Logger.h"
 void NodeApp::begin() {
     Serial.begin(Config::SERIAL_BAUD_RATE);
