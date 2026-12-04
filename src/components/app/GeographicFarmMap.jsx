@@ -6,19 +6,21 @@ import '../../styles/boundary-map.css'
 import CurrentLocationControl from './CurrentLocationControl'
 import { validateLatitude, validateLongitude } from '../../utils/geo'
 
-export default function GeographicFarmMap({ farm, zones = [], nodes = [], mission, selectedZoneId, onSelect, acceptance = false, reference }) {
+export default function GeographicFarmMap({ farm, zones = [], nodes = [], mission, selectedZoneId, onSelect, acceptance = false, reference, placement }) {
   const container = useRef(null)
   const mapRef = useRef(null)
   useEffect(() => {
-    const map = L.map(container.current).setView([10.7777, 106.8053], 15)
+    const map = L.map(container.current, placement ? { zoomSnap: 0.25, zoomAnimation: false } : undefined).setView([10.7777, 106.8053], 15)
     mapRef.current = map
-    addMapTiles(map, { vietnamese: acceptance })
+    addMapTiles(map, { vietnamese: acceptance, unavailableMessage: placement ? 'Không tải được lớp nền.' : undefined })
     const group = L.featureGroup().addTo(map)
+    const surveyOutlines = []
     const zoneColors = ['#176346', '#246cb1', '#8744a5', '#9d591a', '#a43456']
     if (reference) {
       const outline = { color: '#616e78', dashArray: '7 6', fillOpacity: 0, weight: 2 }
       const boundaries = [reference.boundary, ...reference.zones.map(zone => zone.boundary)]
-      boundaries.filter(Boolean).forEach(boundary => L.geoJSON(boundary, { style: outline, interactive: false }).addTo(group))
+      boundaries.filter(Boolean).forEach(boundary =>
+        surveyOutlines.push(L.geoJSON(boundary, { style: outline, interactive: false }).addTo(group)))
     }
     const label = text => { const element = document.createElement('span'); element.textContent = text; return element }
     const marker = (record, color) => {
@@ -34,10 +36,36 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
       } }).addTo(group).bindTooltip(label(zone.name)) : marker(zone, '#176346')
       if (layer && onSelect) layer.on('click', () => onSelect(zone.id))
     })
+    if (placement) surveyOutlines.forEach(layer => layer.bringToFront())
     nodes.filter(node => zones.some(zone => zone.id === node.zoneId)).forEach(node => {
       const layer = marker(node, acceptance ? '#176346' : !node.isActive ? '#718078' : node.status === 'ONLINE' ? '#176346' : '#b42318')
       if (acceptance && layer) layer.bindPopup(label(node.name + ' · Serial ' + node.serial))
     })
+    for (const point of placement?.points ?? []) {
+      const color = point.actual ? '#176346' : '#245b91'
+      const pin = L.circleMarker([point.latitude, point.longitude], {
+        radius: point.actual ? 6 : 11, color, fillColor: color, fillOpacity: point.actual ? 1 : 0,
+        weight: point.actual ? 2 : 3, dashArray: point.actual ? undefined : '4 3',
+      }).addTo(group)
+      const popup = document.createElement('div')
+      const title = document.createElement('strong')
+      title.textContent = point.name
+      popup.append(title)
+      for (const detail of point.details) {
+        popup.append(document.createElement('br'), label(detail))
+      }
+      pin.bindPopup(popup)
+      const element = pin.getElement()
+      element?.setAttribute('tabindex', '0')
+      element?.setAttribute('role', 'button')
+      element?.setAttribute('aria-label', point.label)
+      element?.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          pin.openPopup()
+        }
+      })
+    }
     const targets = mission?.targets?.map(target => nodes.find(node => node.id === target.sensorNodeId)) ?? []
     // Do not bridge missing locations with an invented route segment.
     if (targets.length > 1 && targets.every(node => node && validateLatitude(node.latitude) && validateLongitude(node.longitude))) {
@@ -46,15 +74,19 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
       const completed = route.slice(0, mission?.progress?.collectedTargets ?? 0)
       if (completed.length > 1) L.polyline(completed, { color: '#176346', weight: 3 }).addTo(group)
     }
-    if (group.getBounds().isValid()) map.fitBounds(group.getBounds(), { padding: [25, 25], maxZoom: 18 })
+    const bounds = placement?.focusBoundary ? L.geoJSON(placement.focusBoundary).getBounds() : group.getBounds()
+    const fitPadding = placement && map.getSize().x < 480
+      ? { paddingTopLeft: [25, 25], paddingBottomRight: [25, 88] }
+      : { padding: [25, 25] }
+    if (bounds.isValid()) map.fitBounds(bounds, { ...fitPadding, maxZoom: 18 })
     const observer = new ResizeObserver(() => map.invalidateSize())
     observer.observe(container.current)
     return () => { observer.disconnect(); map.remove(); mapRef.current = null }
-  }, [farm, zones, nodes, mission, selectedZoneId, onSelect, acceptance, reference])
-  return <div>
+  }, [farm, zones, nodes, mission, selectedZoneId, onSelect, acceptance, reference, placement])
+  return <div className={placement ? 'installation-placement-map' : undefined}>
     {!acceptance && <CurrentLocationControl mapRef={mapRef} />}
-    <div className="boundary-map" ref={container} aria-label={acceptance ? 'Bản đồ vị trí thiết bị đã lắp đặt' : 'Farm geographic map'} />
-    <p>{acceptance ? 'Chọn một điểm để xem tên thiết bị và serial.' : 'Recorded geographic locations. Records without boundaries appear as center points when available.'}</p>
+    <div className="boundary-map" ref={container} aria-label={placement ? 'Bản đồ đối chiếu vị trí lắp đặt' : acceptance ? 'Bản đồ vị trí thiết bị đã lắp đặt' : 'Farm geographic map'} />
+    {!placement && <p>{acceptance ? 'Chọn một điểm để xem tên thiết bị và serial.' : 'Recorded geographic locations. Records without boundaries appear as center points when available.'}</p>}
     {onSelect && <div className="boundary-actions" aria-label={acceptance ? 'Chọn Zone' : 'Select zone'}>{zones.map(zone =>
       <button type="button" className="app-ui-button" key={zone.id} aria-pressed={zone.id === selectedZoneId} onClick={() => onSelect(zone.id)}>{zone.name}</button>)}</div>}
   </div>

@@ -10,7 +10,7 @@ const point = (lat, lng) => lat !== '' && lat != null && lng !== '' && lng != nu
   Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180
   ? [Number(lat), Number(lng)] : null
 
-export default function SensorLocationMap({ latitude, longitude, farm, zone, onChange, disabled, vietnamese = false }) {
+export default function SensorLocationMap({ latitude, longitude, farm, zone, onChange, onLocation, disabled, vietnamese = false }) {
   const tr = (vi, en) => vietnamese ? vi : en
   const container = useRef(null)
   const mapRef = useRef(null)
@@ -18,11 +18,11 @@ export default function SensorLocationMap({ latitude, longitude, farm, zone, onC
   const handler = useRef(null)
   const boundaryKey = JSON.stringify([farm?.boundary, zone?.boundary])
   const boundaries = useMemo(() => JSON.parse(boundaryKey), [boundaryKey])
-  useEffect(() => { handler.current = { onChange, disabled } })
+  useEffect(() => { handler.current = { onChange, disabled, vietnamese } })
   useEffect(() => {
-    const map = L.map(container.current, { pmIgnore: true }).setView([10.7777, 106.8053], 16)
+    const map = L.map(container.current, { pmIgnore: true, zoomAnimation: false }).setView([10.7777, 106.8053], 16)
     mapRef.current = map
-    addMapTiles(map)
+    addMapTiles(map, { vietnamese: handler.current.vietnamese })
     map.on('click', ({ latlng }) => {
       if (!handler.current.disabled) handler.current.onChange({
         latitude: Number(latlng.lat.toFixed(7)), longitude: Number(latlng.wrap().lng.toFixed(7)),
@@ -68,7 +68,7 @@ export default function SensorLocationMap({ latitude, longitude, farm, zone, onC
     <h3>{tr('Vị trí thiết bị', 'Sensor location')}</h3>
     <p>{tr('Chọn vị trí trên bản đồ, dùng GPS hoặc nhập tọa độ.', 'Click the map to select the sensor position, or enter Latitude and Longitude in the form. Current location centers the map; click to confirm the sensor position.')}</p>
     <CurrentLocationControl mapRef={mapRef} vietnamese={vietnamese}
-      onLocation={vietnamese && !disabled ? onChange : undefined} />
+      onLocation={vietnamese && !disabled ? onLocation ?? onChange : undefined} />
     <div className="boundary-map" ref={container} aria-label={tr('Bản đồ vị trí thiết bị', 'Sensor location map')} />
     <p>{tr('Nét liền xanh là ranh giới trang trại. Nét đứt vàng là ranh giới khu vực.', 'Farm: solid green outline · Selected zone: dashed amber outline. Boundaries are read-only.')}</p>
     {!farm?.boundary && <p>{tr('Trang trại chưa có ranh giới được ghi nhận.', 'The selected farm has no recorded boundary.')}</p>}

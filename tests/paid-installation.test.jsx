@@ -45,6 +45,7 @@ it('accepts a pending assignment using its revision and does not offer to start 
     acceptanceDeadlineAt: new Date(Date.now() + 600000).toISOString() }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
     if (options.method === 'POST') { row.status = 'ACCEPTED'; return null }
+    if (path.endsWith('/stock-preparation')) return { jobId: row.id, jobRevision: row.revision, jobStatus: row.status, requirements: [], types: [], history: [] }
     return path.endsWith('/3') ? { ...row } : { items: [{ ...row }], pagination: { totalItems: 1 } }
   })
   render(<MemoryRouter><Routes>

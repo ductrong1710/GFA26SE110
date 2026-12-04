@@ -15,7 +15,7 @@ const area = value => value == null ? 'Chưa ghi nhận' : (value / 10000).toLoc
 const noAction = () => {}
 const emptyShape = { boundary: null, method: '', confirmedOnSite: false, points: [] }
 
-export function InstallationBoundarySummary({ survey, geometry, devices = [] }) {
+export function InstallationBoundarySummary({ survey, geometry, devices = [], showMap = true }) {
   const [showReference, setShowReference] = useState(true)
   const [showActual, setShowActual] = useState(true)
   const actual = geometry?.zones ?? []
@@ -35,12 +35,12 @@ export function InstallationBoundarySummary({ survey, geometry, devices = [] }) 
   ]
   return <>
     <p>{survey.farmName}{survey.address && ' · ' + survey.address}</p>
-    <label className="management-check"><input type="checkbox" checked={showReference}
+    {showMap && <><label className="management-check"><input type="checkbox" checked={showReference}
       onChange={event => setShowReference(event.target.checked)} /> Ranh giới AE hoặc Farm chính thức (nét đứt)</label>
     <label className="management-check"><input type="checkbox" checked={showActual}
       onChange={event => setShowActual(event.target.checked)} /> Ranh giới thực tế KTV (nét liền)</label>
     {(map.farm.boundary || map.zones.some(zone => zone.boundary) || map.nodes.length ||
-      map.reference && (map.reference.boundary || map.reference.zones.some(zone => zone.boundary))) && <FarmZoneMap {...map} acceptance />}
+      map.reference && (map.reference.boundary || map.reference.zones.some(zone => zone.boundary))) && <FarmZoneMap {...map} acceptance />}</>}
     <ul>{rows.map(({ name, recorded, shape, reference, key }) => <li key={key}>
       <strong>{name}</strong> · Khảo sát {area(recorded)} · Thực tế {area(shape?.areaM2)}
       {recorded != null && shape?.areaM2 != null && <> · Chênh lệch {(shape.areaM2 - recorded).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} m²

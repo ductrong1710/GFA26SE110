@@ -1,0 +1,113 @@
+import { expect, test } from '@playwright/test'
+
+const polygon = (west, south, east, north) => ({
+  type: 'Polygon', coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]],
+})
+const farm = polygon(106.8, 10.7, 106.81, 10.71)
+const zones = [
+  { id: 10, name: 'Zone Bắc', boundary: polygon(106.801, 10.701, 106.804, 10.704) },
+  { id: 11, name: 'Zone Nam', boundary: polygon(106.805, 10.701, 106.809, 10.704) },
+]
+const rows = [
+  { serialId: 1, lineId: 1, zoneId: null, equipmentScope: 'FARM', deploymentRole: 'UAV', name: 'UAV khảo sát', sku: 'UAV-01', serial: 'UAV-101' },
+  { serialId: 2, lineId: 2, zoneId: null, equipmentScope: 'FARM', deploymentRole: 'UAV_GATEWAY', name: 'UAV Gateway', sku: 'UG-01', serial: 'UG-101' },
+  { serialId: 3, lineId: 3, zoneId: 10, equipmentScope: 'ZONE', deploymentRole: 'SENSOR', name: 'Cảm biến độ ẩm', sku: 'S-01', serial: 'S-101' },
+  { serialId: 4, lineId: 4, zoneId: 11, equipmentScope: 'ZONE', deploymentRole: 'SENSOR_GATEWAY', name: 'Sensor Gateway', sku: 'SG-01', serial: 'SG-101' },
+]
+const points = [
+  { key: 'landing', latitude: 10.706, longitude: 106.805 },
+  { key: 'mount', latitude: null, longitude: null, uavLandingPointKey: 'landing' },
+  { key: 'north', latitude: 10.702, longitude: 106.802 },
+  { key: 'south', latitude: 10.702, longitude: 106.807 },
+].map((point, index) => ({ ...rows[index], ...point, proposalLineId: rows[index].lineId }))
+const timestamp = '2026-12-04T08:00:00Z'
+const user = { id: 8, fullName: 'KTV thử nghiệm', roles: ['Technician'] }
+const trip = { id: 1, number: 1, departedAt: timestamp, arrivedAt: timestamp, installationStartedAt: timestamp,
+  plan: { appointmentAt: timestamp, expectedReturnAt: '2026-12-04T10:00:00Z', outboundMeters: 1500, returnMeters: 1500 } }
+
+for (const width of [390, 768, 1440]) {
+  test('technician compares approved positions and confirms equipment at ' + width, async ({ page }, testInfo) => {
+    test.setTimeout(45000)
+    const pageErrors = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+    await page.setViewportSize({ width, height: 900 })
+    const origin = new URL(testInfo.project.use.baseURL).origin
+    await page.context().grantPermissions(['geolocation'], { origin })
+    await page.context().setGeolocation({ latitude: 10.698, longitude: 106.802 })
+    const job = { id: 41, status: 'IN_PROGRESS', technicianId: user.id, history: [], lines: [], trip,
+      farmName: 'Vườn Thanh Bình', acceptanceDeadlineAt: timestamp, scheduledAt: timestamp, scheduledEndAt: timestamp }
+    const view = {
+      revision: 8, status: 'IN_PROGRESS', canWork: true, canConfigureFarm: true, serverTime: timestamp, trips: [trip],
+      zones, farmBoundary: farm, faults: [], reports: [], surveyGeometry: { farmName: job.farmName, boundary: farm, zones, proposedDevicePoints: points },
+      requirements: rows.map(row => ({ lineId: row.lineId, zoneId: row.zoneId, name: row.name, sku: row.sku, quantity: 1, equipmentScope: row.equipmentScope })),
+      devices: rows.map(row => ({ ...row, typeId: row.lineId, measurements: row.serialId === 3 ? ['soil_moisture'] : [], readings: [], positionConfirmed: false })),
+    }
+    const submissions = []
+    await page.addInitScript(value => localStorage.setItem('smartfarm.api.session',
+      JSON.stringify({ user: value, accessToken: 'fixture', refreshToken: 'fixture' })), user)
+    await page.route(/^https:\/\/(?:services\.arcgisonline\.com|tile\.openstreetmap\.org)\//, route => route.abort())
+    await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+      const url = new URL(route.request().url())
+      if (route.request().method() === 'PUT' && url.pathname.includes('/field-work/devices/')) {
+        const body = route.request().postDataJSON()
+        const id = Number(url.pathname.split('/').at(-1))
+        submissions.push({ id, body })
+        if (id === 3 && submissions.filter(item => item.id === 3).length === 1)
+          return route.fulfill({ status: 409, json: { success: false, message: 'Nhiệm vụ đã thay đổi. Hãy tải lại.' } })
+        const device = view.devices.find(row => row.serialId === id)
+        Object.assign(device, body, { positionConfirmed: true, confirmedAt: timestamp, confirmedByUserId: user.id })
+        view.revision += 1
+        return route.fulfill({ status: 204 })
+      }
+      const data = url.pathname === '/api/auth/me' ? user : url.pathname.endsWith('/field-work') ? view
+        : url.pathname === '/api/installation-jobs/41' ? job : []
+      return route.fulfill({ json: { success: true, data } })
+    })
+    await page.goto('/app/installation-jobs/41')
+    const mapCard = page.getByRole('region', { name: 'Bản đồ lắp đặt', exact: true })
+    await expect(mapCard.getByText('Nhiệm vụ #41 · Vườn Thanh Bình')).toBeVisible()
+    const focus = mapCard.getByLabel('Phạm vi hiển thị')
+    const showProposal = (name) => mapCard.getByRole('button', { name })
+    await expect(showProposal('AE đề xuất · UAV khảo sát')).toBeVisible()
+    await showProposal('AE đề xuất · UAV khảo sát').press('Enter')
+    await expect(mapCard.locator('.leaflet-popup-content')).toContainText('UAV Gateway')
+    await expect(mapCard.locator('.leaflet-popup-content')).toContainText('SKU UAV-01')
+    await focus.selectOption('10')
+    await expect(showProposal('AE đề xuất · Sensor Gateway')).toHaveCount(0)
+    const north = page.getByRole('region', { name: 'Zone Bắc', exact: true })
+    await north.getByRole('button', { name: 'Xác nhận lắp đặt' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Mã nhận diện IoT').fill('node-north')
+    await dialog.getByLabel('Mã kênh · soil_moisture').fill('humidity')
+    const submit = dialog.getByRole('button', { name: 'Xác nhận', exact: true })
+    await expect(submit).toBeDisabled()
+    await dialog.getByLabel('Điểm AE đề xuất').selectOption('north')
+    await dialog.getByRole('button', { name: 'Dùng tọa độ đề xuất' }).click()
+    await dialog.getByRole('button', { name: 'Vị trí hiện tại', exact: true }).click()
+    await expect(dialog.getByText(/GPS gốc nằm ngoài ranh giới/)).toBeVisible()
+    await expect(submit).toBeDisabled()
+    await dialog.getByLabel('Lý do điều chỉnh vị trí').fill('GPS nằm ngoài Zone, giữ điểm AE')
+    await submit.click()
+    await expect(dialog.getByRole('alert')).toContainText('Nhiệm vụ đã thay đổi')
+    await expect(dialog.getByLabel('Lý do điều chỉnh vị trí')).toHaveValue('GPS nằm ngoài Zone, giữ điểm AE')
+    await submit.click()
+    await expect(dialog).toHaveCount(0)
+    expect(submissions.at(-1).body).toMatchObject({ proposedPointKey: 'north', rawGpsLatitude: 10.698, latitude: 10.702 })
+    await expect(mapCard.getByRole('button', { name: 'Thực tế · Cảm biến độ ẩm · S-101' })).toBeVisible()
+    await focus.selectOption('')
+    const gatewayRow = page.getByRole('row').filter({ hasText: 'UG-101' })
+    await gatewayRow.getByRole('button', { name: 'Xác nhận lắp đặt' }).click()
+    await dialog.getByLabel('Mã nhận diện IoT').fill('uav-gateway')
+    await dialog.getByLabel('Điểm AE đề xuất').selectOption('mount')
+    await expect(dialog.getByLabel('Vĩ độ')).toHaveCount(0)
+    await submit.click()
+    await expect(dialog).toHaveCount(0)
+    expect(submissions.at(-1).body).toMatchObject({ kind: 'gateway', proposedPointKey: 'mount', latitude: null, longitude: null })
+    await expect(gatewayRow.getByText('Đã xác nhận', { exact: true })).toBeVisible()
+    await expect(page.locator('.Toastify__toast--error')).toHaveCount(0, { timeout: 10000 })
+    await mapCard.scrollIntoViewIfNeeded()
+    await mapCard.screenshot({ path: testInfo.outputPath('installation-map-' + width + '.png') })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    expect(pageErrors).toEqual([])
+  })
+}
