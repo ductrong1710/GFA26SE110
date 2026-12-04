@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
+import { measurementLabels, useInstallationHardware } from '../../services/api/installationHardware'
 import { formatVnd, displayVietnameseTime } from '../../utils/display'
 import { showToast } from '../../utils/toast'
 import { DataTable, FilterBar, TablePagination } from './ui'
@@ -146,6 +147,13 @@ function AddDeviceDialog({ product, onClose, onSaved }) {
   </ManagementDialog>
 }
 
+function HardwareProfileField({ label, options, value, onChange, disabled = false }) {
+  return <label>{label}<select value={value} onChange={event => onChange(event.target.value)} disabled={disabled}>
+    <option value="">Chưa cấu hình</option>
+    {options.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
+  </select></label>
+}
+
 function ImportDialog({ products, productId, locked = false, onClose, onSaved }) {
   const [mode, setMode] = useState(locked || products.some(product => product.sku) ? 'manual' : 'excel')
   const [sku, setSku] = useState(products.find(product => product.id === productId)?.sku ?? '')
@@ -155,6 +163,12 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
   const [readingImage, setReadingImage] = useState(false)
   const [measurement, setMeasurement] = useState('')
   const [measurements, setMeasurements] = useState([])
+  const [driverCode, setDriverCode] = useState('')
+  const [sensorBoardCode, setSensorBoardCode] = useState('')
+  const hardware = useInstallationHardware(newType && mode === 'manual')
+  const drivers = hardware.data?.drivers ?? []
+  const boards = hardware.data?.boards ?? []
+  const driver = drivers.find(item => item.code === driverCode)
   const [deviceCode, setDeviceCode] = useState('')
   const [price, setPrice] = useState('')
   const [file, setFile] = useState(null)
@@ -173,7 +187,8 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
     const values = new FormData(event.currentTarget)
     run(async () => {
       await api.post(root + '/imports', { newType, entries: [{ sku, deviceCode,
-        ...(newType ? { sku: values.get('newSku'), title: values.get('title'), measurements,
+        ...(newType ? { sku: values.get('newSku'), title: values.get('title'), measurements: driver?.measurements ?? (sensorBoardCode ? [] : measurements),
+          driverCode: driverCode || null, sensorBoardCode: sensorBoardCode || null,
           technicalSpecifications: values.get('technicalSpecifications'), image: images[0] } : {}),
         purchasePrice: price === '' ? null : Number(price), batchCode: values.get('batchCode') || null,
         supplier: values.get('supplier') || null, importDate: values.get('importDate') || null, note: values.get('note') || null }] })
@@ -228,7 +243,11 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
           <label>Tên thiết bị<input name="title" required maxLength={200} /></label>
           <label>Mã loại thiết bị (SKU)<input name="newSku" required maxLength={64} /></label>
           </div>
-          <div className="inventory-import-measure">
+          {hardware.error && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
+          <HardwareProfileField label="Driver cảm biến" options={drivers} value={driverCode} onChange={value => { setDriverCode(value); if (value) setSensorBoardCode('') }} />
+          <HardwareProfileField label="Profile board Sensor Gateway" options={boards} value={sensorBoardCode} onChange={value => { setSensorBoardCode(value); if (value) setDriverCode('') }} />
+          {driver && <p>Chức năng đo theo driver: {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>}
+          {!driverCode && !sensorBoardCode && <><div className="inventory-import-measure">
           <label>Chức năng đo<input value={measurement} maxLength={150} onChange={event => setMeasurement(event.target.value)} /></label>
           <button type="button" className="app-ui-button" disabled={!measurement.trim()} onClick={() => {
             setMeasurements(values => [...new Set([...values, measurement.trim()])]); setMeasurement('')
@@ -236,7 +255,7 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
           <div className="app-ui-actions">
           {measurements.map(value => <button key={value} type="button" className="app-ui-button"
             onClick={() => setMeasurements(values => values.filter(item => item !== value))}>{value} ×</button>)}
-          </div>
+          </div></>}
           <EvidenceImages vietnamese inventoryPhoto maxImages={1} images={images} onChange={setImages} onBusyChange={setReadingImage} />
           <label>Thông số kỹ thuật<textarea name="technicalSpecifications" rows={4} maxLength={2000}
             placeholder="Nhập dải đo, độ chính xác hoặc điều kiện sử dụng theo tài liệu nhà cung cấp" /></label>
@@ -299,6 +318,13 @@ function EditInventoryType({ product, onClose, onSaved }) {
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState('')
   const [title, setTitle] = useState(product.title)
+  const [deploymentRole, setDeploymentRole] = useState(product.deploymentRole ?? '')
+  const [driverCode, setDriverCode] = useState(product.driverCode ?? '')
+  const [sensorBoardCode, setSensorBoardCode] = useState(product.sensorBoardCode ?? '')
+  const hardware = useInstallationHardware()
+  const drivers = hardware.data?.drivers ?? []
+  const boards = hardware.data?.boards ?? []
+  const driver = deploymentRole === 'SENSOR' ? drivers.find(item => item.code === driverCode) : null
   const inputRef = useRef(null)
   const pending = useRef(false)
   const [saving, setSaving] = useState(false)
@@ -340,9 +366,11 @@ function EditInventoryType({ product, onClose, onSaved }) {
       }) : null
       await api.put(root + '/products/' + product.id, {
         title: title.trim(),
-        measurements: fields.get('measurements').split(';').map(value => value.trim()).filter(Boolean),
+        measurements: driver?.measurements ?? (fields.get('measurements') ?? measurementsList(product.measurementsJson).join(';')).split(';').map(value => value.trim()).filter(Boolean),
         technicalSpecifications: fields.get('technicalSpecifications'),
-        deploymentRole: fields.get('deploymentRole'),
+        deploymentRole,
+        driverCode: deploymentRole === 'SENSOR' ? driverCode : '',
+        sensorBoardCode: deploymentRole === 'SENSOR_GATEWAY' ? sensorBoardCode : '',
         image,
       })
       onSaved()
@@ -383,9 +411,7 @@ function EditInventoryType({ product, onClose, onSaved }) {
         </span></label>
         <label>Tên thiết bị<input name="title" value={title} onChange={event => setTitle(event.target.value)}
           required maxLength={200} disabled={saving} /></label>
-        <label>Chức năng đo<textarea name="measurements" rows={4} defaultValue={JSON.parse(product.measurementsJson ?? '[]').join('; ')}
-          placeholder="Ví dụ: Nhiệt độ không khí; Độ ẩm không khí" disabled={saving} /></label>
-        <label>Loại nghiệp vụ<select name="deploymentRole" defaultValue={product.deploymentRole ?? ''} disabled={saving}>
+        <label>Loại nghiệp vụ<select name="deploymentRole" value={deploymentRole} onChange={event => setDeploymentRole(event.target.value)} disabled={saving}>
           <option value="">Chưa phân loại</option>
           <option value="UAV">UAV</option>
           <option value="UAV_GATEWAY">UAV Gateway</option>
@@ -393,6 +419,12 @@ function EditInventoryType({ product, onClose, onSaved }) {
           <option value="SENSOR">Cảm biến</option>
           <option value="OTHER">Thiết bị khác</option>
         </select></label>
+        {hardware.error && ['SENSOR', 'SENSOR_GATEWAY'].includes(deploymentRole) && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
+        {deploymentRole === 'SENSOR' && <HardwareProfileField label="Driver cảm biến" options={drivers} value={driverCode} onChange={setDriverCode} disabled={saving || !drivers.length} />}
+        {deploymentRole === 'SENSOR_GATEWAY' && <HardwareProfileField label="Profile board Sensor Gateway" options={boards} value={sensorBoardCode} onChange={setSensorBoardCode} disabled={saving || !boards.length} />}
+        {deploymentRole === 'SENSOR' && driverCode ? <p>Chức năng đo theo driver: {(driver?.measurements ?? measurementsList(product.measurementsJson)).map(code => measurementLabels[code] ?? code).join(' · ')}</p> :
+          <label>Chức năng đo<textarea name="measurements" rows={4} defaultValue={measurementsList(product.measurementsJson).join('; ')}
+            placeholder="Ví dụ: Nhiệt độ không khí; Độ ẩm không khí" disabled={saving} /></label>}
         <label>Thông số kỹ thuật<textarea name="technicalSpecifications" rows={4} maxLength={2000}
           defaultValue={product.technicalSpecifications ?? ''} disabled={saving} /></label>
         {error && <p role="alert">{error}</p>}

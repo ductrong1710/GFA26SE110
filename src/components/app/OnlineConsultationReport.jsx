@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { featureCollection, intersect, polygon } from '@turf/turf'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
+import { useInstallationHardware } from '../../services/api/installationHardware'
 import { calculatePolygonArea, isPointInsidePolygon, isPolygonInsidePolygon } from '../../utils/geo'
 import { displayVietnameseTime as time, formatVnd as formatLegacyVnd, vietnamDateTimeInput } from '../../utils/display'
 import ApiState from './ApiState'
@@ -24,6 +25,50 @@ import '../../styles/online-consultation-report.css'
 
 export const reportStatus = { Draft: 'Bản nháp', Pending: 'Chờ phê duyệt', Returned: 'Yêu cầu chỉnh sửa', Approved: 'Đã phê duyệt' }
 const formatVnd = value => formatLegacyVnd(value).replace(/\s*VNĐ$/, ' ₫')
+
+function ZoneConnectionWarnings({ zone, devicePoints, products, hardware }) {
+  const lines = (zone.deviceRecommendations ?? []).map(item => {
+    const product = products.get(item.publicContentId)
+    return { ...item, driverCode: product ? product.driverCode : item.driverCode,
+      sensorBoardCode: product ? product.sensorBoardCode : item.sensorBoardCode,
+      deploymentRole: product ? product.deploymentRole : item.deploymentRole }
+  })
+  const hasLegacy = lines.some(line => line.deploymentRole === 'SENSOR' && !line.driverCode)
+  const planned = lines.filter(line => line.driverCode)
+  if (!planned.length && !hasLegacy) return null
+  const drivers = hardware.data?.drivers ?? []
+  const boards = hardware.data?.boards ?? []
+  const productById = new Map(lines.map(line => [line.publicContentId, line]))
+  const points = (devicePoints ?? []).filter(point => point.zoneKey === zone.key)
+  const pointByKey = new Map(points.map(point => [point.key, point]))
+  const capacity = (line, signal) => boards.find(board => board.code === line?.sensorBoardCode)?.pins
+    .filter(pin => pin.signal === signal).length ?? 0
+  const signalFor = line => drivers.find(driver => driver.code === line?.driverCode)?.signal
+  const warnings = ['ANALOG', 'DIGITAL'].flatMap(signal => {
+    const required = planned.filter(line => signalFor(line) === signal).reduce((sum, line) => sum + line.quantity, 0)
+    const available = lines.filter(line => line.deploymentRole === 'SENSOR_GATEWAY')
+      .reduce((sum, line) => sum + line.quantity * capacity(line, signal), 0)
+    const assigned = new Map()
+    for (const point of points) {
+      if (!point.sensorGatewayKey || signalFor(productById.get(point.publicContentId)) !== signal) continue
+      assigned.set(point.sensorGatewayKey, (assigned.get(point.sensorGatewayKey) ?? 0) + 1)
+    }
+    const signalLabel = signal === 'ANALOG' ? 'Analog (A0)' : 'Digital'
+    const result = []
+    if (required > available) result.push(`Cần ${required} chân ${signalLabel}, có ${available} chân theo profile board.`)
+    if ([...assigned].some(([key, count]) => {
+      const line = productById.get(pointByKey.get(key)?.publicContentId)
+      return line?.deploymentRole !== 'SENSOR_GATEWAY' || count > capacity(line, signal)
+    })) result.push(`Có Sensor Gateway được gán vượt số chân ${signalLabel}.`)
+    return result
+  })
+  if (planned.length && !drivers.length) warnings.push('Chưa tải được catalog để kiểm tra chân kết nối.')
+  if (hasLegacy) warnings.push('Có SKU cảm biến chưa cài driver. Kiểm tra với Admin để xác định số chân cần dùng.')
+  if (!warnings.length) return null
+  return <ReportWarning><strong>{zone.name} · Kiểm tra kết nối</strong>
+    <ul>{warnings.map(message => <li key={message}>{message}</li>)}</ul>
+  </ReportWarning>
+}
 const monitoring = { MOISTURE: 'Độ ẩm đất', AIR_HUMIDITY: 'Độ ẩm không khí', TEMPERATURE: 'Nhiệt độ không khí', LIGHT: 'Ánh sáng' }
 const legacyMeasurements = { MOISTURE: 'soil_moisture', AIR_HUMIDITY: 'air_humidity', TEMPERATURE: 'air_temperature' }
 const measurementLabels = Object.fromEntries(Object.entries(legacyMeasurements).map(([legacy, code]) => [code, monitoring[legacy]]))
@@ -611,6 +656,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     const products = await api.request('/api/admin/inventory/products', { signal })
     return products.filter(product => product.publicContentId).map(product => ({ ...product, id: product.publicContentId }))
   }, true, 30_000)
+  const hardware = useInstallationHardware(Boolean(editable && !admin))
   const [form, setForm] = useState(null)
   const policyPath = '/api/consultations/' + row.id + '/crop-flex-policy'
   const policyQuery = useApiQuery(policyPath, signal => api.request(policyPath, { signal, toast: false }), Boolean(form && editable && !admin))
@@ -1224,7 +1270,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
       }
       if (!submit || unsavedDraft || !saved || !saved.content.rentalPlanVersion || saved.status === 'Returned' || saved.content.draftEditor ||
           form.images.length !== (saved.content.images?.length ?? 0)) {
-        const content = adjustment ? { ...saved.content, draftStep: step, draftEditor: null,
+        const content = adjustment ? { ...saved.content, draftStep: step, draftEditor: null, devicePoints: form.devicePoints,
           zones: saved.content.zones.map((base, index) => ({
             ...base, deviceRecommendations: (confirmedPricing ?? form).zones[index].deviceRecommendations,
             rentalMonths: number(form.zones[index].rentalMonths), cropFlex: (confirmedPricing ?? form).zones[index].cropFlex,
@@ -1383,6 +1429,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
   const recommendationDetails = product => ({
     inventoryDeviceTypeId: product.inventoryDeviceTypeId, productName: product.title, sku: product.sku,
     measurementsJson: product.measurementsJson, technicalSpecifications: product.technicalSpecifications,
+    deploymentRole: product.deploymentRole, driverCode: product.driverCode, sensorBoardCode: product.sensorBoardCode,
     priceRevision: product.revision, monthlyRentVnd: product.estimatedMonthlyRentVnd,
   })
   const refreshRecommendationPrice = (recommendations, index, product) => recommendations.map((entry, i) => i === index
@@ -1883,6 +1930,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
                   <small className="online-field-error" role="alert">{fieldErrors.rentalMonths || rentalMonthsError}</small>}
               </label>}
               <p>{(zoneDraft.deviceRecommendations ?? []).reduce((sum, item) => sum + item.quantity, 0)} thiết bị · {formatVnd(monthlyRental(zoneDraft))}/tháng · Tổng dự kiến: {formatVnd(periodRental(zoneDraft))}</p>
+              <ZoneConnectionWarnings zone={zoneDraft} devicePoints={form.devicePoints} products={catalogById} hardware={hardware} />
             </fieldset>
             {fieldErrors.devices && <p role="alert">{fieldErrors.devices}</p>}
             {paidCropFlex(zoneDraft.cropFlex) && !selectedDevices.some(item => item.quantity > 0) && <ReportWarning>
@@ -1929,7 +1977,10 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
       {adjustment && step === 2 && <AdjustmentComparison source={sourceReport}
         content={adjustmentPricing ?? form} adjustment={adjustment} preview />}
       {adjustment && step === 2 && !adjustmentPricing && <p role="alert">Kiểm tra thiết bị còn cung cấp và chính sách CropFlex trước khi xác nhận giá.</p>}
-      {!adjustment && !form.isCropConversion && !form.isZoneExpansion && step === 2 && form.zones.length > 0 && <section className="report-review-section">
+      {!form.isCropConversion && step === 2 && form.zones.length > 0 &&
+        ((!adjustment && !form.isZoneExpansion) || form.devicePoints?.length > 0 || form.zones.some(zone =>
+          (zone.deviceRecommendations ?? []).some(item => ['SENSOR', 'SENSOR_GATEWAY'].includes(
+            catalogById.get(item.publicContentId)?.deploymentRole ?? item.deploymentRole)))) && <section className="report-review-section">
         <label>Zone để đặt thiết bị<select value={form.zones.some(zone => zone.key === placementZone) ? placementZone : form.zones[0].key}
           onChange={event => setPlacementZone(event.target.value)}>
           {form.zones.map(zone => <option key={zone.key} value={zone.key}>{zone.name}</option>)}
@@ -1938,6 +1989,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
           zoneKey={form.zones.some(zone => zone.key === placementZone) ? placementZone : form.zones[0].key}
           onChange={devicePoints => update(content => ({ ...content, devicePoints }))} />
       </section>}
+      {step === 2 && form.zones.map(zone => <ZoneConnectionWarnings key={zone.key} zone={zone} devicePoints={form.devicePoints} products={catalogById} hardware={hardware} />)}
       {step === 2 && <ReportReview row={row} record={latest} content={form} surveyChannel={surveyChannel} products={catalog.data ?? []} />}
       {!adjustment && step === 2 && stalePolicy && <p role="alert">Cần xác nhận chính sách CropFlex trước khi gửi. <button type="button" onClick={() => setComparisonPolicy(policy)}>Đối chiếu chính sách</button></p>}
       {!adjustment && step === 2 && paidZones.length > 0 && !policy && <p role="status">Chưa xác thực được chính sách CropFlex. <button type="button" onClick={policyQuery.reload}>Thử lại</button></p>}
