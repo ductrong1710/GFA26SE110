@@ -4,7 +4,8 @@ import { api } from '../services/api'
 
 const labels = {
   SUCCEEDED: 'PayOS đã xác nhận thanh toán thành công.',
-  FAILED: 'Giao dịch chưa hoàn tất. Bạn có thể quay lại link thanh toán hoặc liên hệ nhân viên tư vấn.',
+  FAILED: 'Giao dịch chưa hoàn tất. Bạn có thể quay lại link thanh toán hoặc liên hệ quản trị viên.',
+  CANCELLED: 'Link đặt cọc đã được hủy. Vui lòng liên hệ nhân viên tư vấn để được hỗ trợ.',
   EXPIRED: 'Link thanh toán đã hết hạn. Vui lòng liên hệ nhân viên tư vấn để được hỗ trợ.',
   RECONCILIATION_REQUIRED: 'Chưa xác định được kết quả thanh toán. Nhân viên hỗ trợ sẽ kiểm tra giao dịch.',
   PENDING: 'Đang chờ PayOS xác nhận giao dịch.',
