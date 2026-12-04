@@ -36,6 +36,17 @@ public sealed partial class InstallationFieldRepository
         var last = await LatestTripAsync(jobId, ct);
         if (job.Status != InstallationJobStatus.WAITING_SUPPLEMENT || last.ReturnedAt is null || plan.EarliestDepartureAt <= now)
             throw new ConflictException("Cần báo cáo chưa hoàn thành đã xác nhận, chuyến trước đã về và lịch hẹn mới còn hiệu lực.");
+        if (await TestAttempts.AnyAsync(row => row.InstallationJobId == jobId, ct))
+        {
+            var local = plan.AppointmentAt.ToOffset(TimeSpan.FromHours(7));
+            var day = new DateTimeOffset(local.Date, local.Offset).ToUniversalTime();
+            var end = day.AddDays(1);
+            if (await Trips.AnyAsync(trip => trip.TechnicianId == technician && trip.DepartedAt >= day && trip.DepartedAt < end, ct) ||
+                await db.InstallationJobs.AnyAsync(other => other.Id != jobId && other.TechnicianId == technician &&
+                    other.TripStartAt != null && other.ScheduledAt >= day && other.ScheduledAt < end &&
+                    other.Status != InstallationJobStatus.DECLINED && other.Status != InstallationJobStatus.ACCEPTANCE_EXPIRED, ct))
+                throw new ConflictException("Kỹ thuật viên đã có chuyến lắp đặt tại hiện trường trong ngày.");
+        }
         var missing = await Faults.Where(x => x.ReplacementStockSerialId == null &&
                 Trips.Any(t => t.Id == x.TripId && t.JobId == jobId)).ToArrayAsync(ct);
         if (missing.Any(x => x.SupplementReservedAt == null))
