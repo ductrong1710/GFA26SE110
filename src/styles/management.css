@@ -114,6 +114,20 @@
 .management-cell-subtitle { display: block; margin-top: 4px; color: var(--ui-muted); font-size: 11px; }
 .management-page .app-ui-data-table tr[data-clickable='true'] { cursor: pointer; }
 .management-page .app-ui-data-table .app-ui-status-badge { white-space: nowrap; max-width: none; }
+.app-ui-data-table.service-pricing-tariff table { min-width: 0; table-layout: fixed; overflow-wrap: anywhere; }
+.service-pricing-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--ui-border); }
+.service-pricing-tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 10px 14px; color: var(--ui-text); font: inherit; cursor: pointer; }
+.service-pricing-tabs button[aria-selected="true"] { border-bottom-color: var(--ui-primary); color: var(--ui-primary); font-weight: 650; }
+[id^="pricing-panel-"]:not([hidden]) { display: grid; gap: 24px; min-width: 0; }
+.app-ui-data-table.technical-fee-rates table { min-width: 0; table-layout: fixed; overflow-wrap: anywhere; }
+.technical-fee-preview { display: grid; gap: 6px; margin: 0; }
+.technical-fee-preview div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.technical-fee-preview dd { margin: 0; font-weight: 650; }
+.management-dialog.crop-flex-dialog { width: min(760px, calc(100vw - 32px)); }
+.management-dialog.pricing-history-dialog { width: min(760px, calc(100vw - 32px)); }
+.pricing-history-detail { min-width: 0; overflow-wrap: anywhere; }
+.app-ui-data-table.crop-flex-table table { min-width: 480px; }
+.crop-flex-notes { list-style: disc; padding-inline-start: 20px; }
 .management-success, .management-error { margin: 0; padding: 12px 16px; border-radius: 8px; font-size: 13px; overflow-wrap: anywhere; }
 .management-success { background: var(--ui-success-bg); color: var(--ui-primary); }
 .management-error { background: var(--ui-danger-bg); color: var(--ui-danger); }
@@ -263,3 +277,20 @@
 .settings-actions { display: flex; justify-content: flex-end; gap: 12px; }
 @media (max-width: 800px) { .management-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .settings-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 540px) { .management-detail-grid { grid-template-columns: minmax(0, 1fr); } .management-drawer-body, .management-form { padding: 18px; } .management-dialog > header, .management-dialog footer { padding: 16px 18px; } .settings-thresholds > div { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .settings-thresholds strong { grid-column: 1 / -1; } .settings-actions { flex-wrap: wrap; } }
+
+.consultation-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+
+.consultation-archive {
+  margin-block: 1rem;
+}
+
+.consultation-archive > summary {
+  cursor: pointer;
+  padding-block: 0.5rem;
+}
