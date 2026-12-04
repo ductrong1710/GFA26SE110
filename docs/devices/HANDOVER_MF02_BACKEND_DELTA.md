@@ -1169,3 +1169,16 @@ Giữ tối đa **3 lượt đồng bộ lại do KTV yêu cầu cho mỗi lần
 - Backend đối chiếu serial đã xử lý với kết quả của lần đồng bộ thành công mới hơn trong Zone tương ứng. Lần đang chuẩn bị, đang bay hoặc đồng bộ thất bại không xác nhận thao tác xử lý. Các trường trạng thái này chỉ phục vụ API dành cho người dùng.
 - API cấu hình dành cho KTV trả revision cùng snapshot cấu hình và đánh dấu UAV Gateway có thể chọn. Các trường này không thuộc payload thiết bị. Quy tắc version/hash, ACK và API thiết bị giữ nguyên.
 - Deadline, tối đa ba lượt đồng bộ lại và guard Farm giữ nguyên. Kiểm chứng trên thiết bị thật tiếp tục thuộc MF02.
+
+### B9.3.1 Slice 4 — Báo cáo và nghiệm thu
+
+- Báo cáo lắp đặt lưu snapshot kết quả và lịch sử kiểm thử, cấu hình đã ACK và lịch sử xử lý. Backend đối chiếu lần thử mới nhất với cấu hình hiện tại lúc KTV gửi và Admin duyệt. API thiết bị và hợp đồng version/hash, ACK, retry, deadline giữ nguyên.
+- Sau duyệt, API nghiệm thu chỉ trả thiết bị bàn giao và số đo đã kiểm thử theo phiên bản báo cáo. Không trả lịch sử nội bộ, cấu hình, biên nhận hoặc thông tin kho. Quyền thu thập Operational vẫn theo luồng thanh toán và kích hoạt hiện có.
+
+### Thông tin UAV do thành viên phụ trách cung cấp
+
+- **Đã thống nhất:** UAV tự lắp sử dụng Flight Controller Pixhawk 6C chạy ArduPilot. Vị trí cất cánh linh hoạt, không yêu cầu Home Point cố định.
+- **Chờ kiểm chứng:** Phương thức kết nối Raspberry Pi với Pixhawk, khả năng đọc Home Point từ ArduPilot, và khả năng nhận biết UAV kết thúc chuyến bay và đã hạ cánh để tự bắt đầu đồng bộ. Thành viên phụ trách cho biết có thể thực hiện về lý thuyết, hiện chưa build và thử phần cứng.
+- Slice 4 tiếp tục dùng hợp đồng kiểm thử và Raspberry Pi mock hiện có. Giao thức MAVLink, Home Point, telemetry, nhận biết kết thúc chuyến bay và điều khiển chuyến bay chưa được thiết kế trong slice này.
+
+Final Fix: Slice 4 keeps the same device polling, synchronization, acknowledgement and sample-identity contracts. Warehouse reconciliation is performed through the assigned technician’s trip endpoint and does not trigger a device command. Report completion still requires the latest valid full-Farm result on the acknowledged configuration. Historical actions remain auditable separately from current failures.

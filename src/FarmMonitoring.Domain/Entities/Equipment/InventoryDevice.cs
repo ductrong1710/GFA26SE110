@@ -1,6 +1,6 @@
 namespace FarmMonitoring.Domain.Entities;
 
-public enum InventoryDeviceStatus { Available, Damaged, Retired, Issued }
+public enum InventoryDeviceStatus { Available, Damaged, Retired, Issued, WaitingRepair }
 
 public sealed class InventoryDeviceType
 {

@@ -81,15 +81,22 @@ public sealed partial class InstallationFieldRepository
         var row = (roundId.HasValue ? rounds.SingleOrDefault(x => x.Id == roundId) : latest)
             ?? throw new NotFoundException("Chưa có lượt nghiệm thu cho hồ sơ này.");
         var report = await db.InstallationReports.AsNoTracking().Include(x => x.Images).SingleAsync(x => x.Id == row.ReportId, ct);
+        if (report.FieldComplete != true || report.Approved != true || report.Revision != row.ReportRevision)
+            throw new NotFoundException("Chưa có báo cáo đã duyệt để nghiệm thu.");
         var snapshot = Read<ReportSnapshot>(report.FieldSnapshotJson!);
-        var main = snapshot.Devices.Where(IsMain).ToArray();
+        var test = snapshot.Tests?.SingleOrDefault(test => test.Id == snapshot.BasisTestId);
+        var main = snapshot.Devices.Where(device => IsMain(device) || test is not null && device.LineId.HasValue).ToArray();
         var newest = row.Id == latest?.Id;
         var canDecide = access.Owner && newest && row.Outcome == InstallationAcceptanceOutcome.Open &&
             access.Job.Status == InstallationJobStatus.AWAITING_CUSTOMER_ACCEPTANCE;
         var canResolve = access.Admin && newest && row.Outcome == InstallationAcceptanceOutcome.Disputed && row.Resolution is null &&
             access.Job.Status == InstallationJobStatus.AWAITING_ACCEPTANCE_RESOLUTION;
         var req = access.Request;
-        var devices = await AcceptanceDevicesAsync(req.FarmId, report.JobId, main, report.CreatedAt, ct);
+        var devices = test is null ? await AcceptanceDevicesAsync(req.FarmId, report.JobId, main, report.CreatedAt, ct)
+            : main.Select(device => new AcceptanceDevice(device.SerialId, device.LineId!.Value, device.ZoneId, device.Name,
+                device.Serial, device.Measurements, device.Latitude, device.Longitude,
+                device.Measurements.Length == 0 ? device.PositionConfirmed : device.Passed,
+                device.Readings.Select(reading => reading with { ChannelCode = "" }).ToArray(), [], device.Sku)).ToArray();
         var zones = snapshot.Zones;
         if (snapshot.GeometryVersion == 0 && zones.Any(x => x.DeclaredAreaHa is null))
         {
@@ -104,7 +111,8 @@ public sealed partial class InstallationFieldRepository
             snapshot.Requirements, devices, EvidenceImages.Encode(report.Images).ToArray(),
             row.ImagesJson is null ? [] : Read<EvidenceImageData[]>(row.ImagesJson), req.RentalSupplementId,
             snapshot.ActualGeometry?.Farm?.AreaM2, snapshot.ActualGeometry is not null,
-            (await ZoneExpansionRepository.ForProposalAsync(db, req.ProposalId, ct))?.Id);
+            (await ZoneExpansionRepository.ForProposalAsync(db, req.ProposalId, ct))?.Id,
+            test?.Results?.Count(result => result.Status == InstallationTestSensorStatus.Passed), test?.Results?.Length);
     }
 
     private async Task<AcceptanceDevice[]> AcceptanceDevicesAsync(int farmId, int jobId, FieldDevice[] main,
@@ -157,7 +165,9 @@ public sealed partial class InstallationFieldRepository
             report.FieldTripId is null || report.FieldComplete != true || report.Approved != true ||
             await Acceptances.AnyAsync(x => x.JobId == jobId && x.Outcome == InstallationAcceptanceOutcome.Disputed && x.Resolution == null, ct))
             throw new ConflictException("Lượt nghiệm thu đã xử lý hoặc báo cáo đã thay đổi. Hãy tải lại.");
-        var main = Read<ReportSnapshot>(report.FieldSnapshotJson!).Devices.Where(IsMain).Select(x => x.SerialId).ToHashSet();
+        var snapshot = Read<ReportSnapshot>(report.FieldSnapshotJson!);
+        var main = snapshot.Devices.Where(device => IsMain(device) || snapshot.BasisTestId.HasValue && device.LineId.HasValue)
+            .Select(device => device.SerialId).ToHashSet();
         if (serials.Any(id => !main.Contains(id)))
             throw new ValidationException("Thiết bị phản ánh phải thuộc phiên bản báo cáo đang nghiệm thu.");
 
@@ -212,7 +222,7 @@ public sealed partial class InstallationFieldRepository
                 $"Hợp đồng HĐ-{rental.Id} đã đủ điều kiện thanh toán số tiền thuê còn lại.", now);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        if (rental is { BalanceVnd: 0 } && rental.AcceptanceId == row.Id)
+        if (snapshot.BasisTestId is null && rental is { BalanceVnd: 0 } && rental.AcceptanceId == row.Id)
         {
             await transaction.DisposeAsync();
             await ElectronicRentalRepository.TryActivateAsync(db, rental.Id, now, ct);

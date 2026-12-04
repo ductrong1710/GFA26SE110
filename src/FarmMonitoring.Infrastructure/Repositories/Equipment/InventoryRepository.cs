@@ -50,7 +50,7 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
             x.MeasurementsJson, 0,
             devices.Count(d => d.ProductId == x.Id),
             balance.Available,
-            devices.Count(d => d.ProductId == x.Id && d.Status == InventoryDeviceStatus.Damaged),
+            devices.Count(d => d.ProductId == x.Id && (d.Status == InventoryDeviceStatus.Damaged || d.Status == InventoryDeviceStatus.WaitingRepair)),
             devices.Count(d => d.ProductId == x.Id && d.Status == InventoryDeviceStatus.Retired), x.ImageType != null,
             devices.Where(d => d.ProductId == x.Id).Sum(d => d.PurchasePrice),
             products.Where(p => p.InventoryDeviceTypeId == x.Id).Select(p => (int?)p.Id).FirstOrDefault(),
@@ -153,7 +153,21 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
         var count = await query.CountAsync(ct);
         var items = await query.OrderByDescending(x => x.Id).Skip((page.Page - 1) * page.PageSize).Take(page.PageSize)
             .Select(x => new StockEvent(x.Id, x.Device.StockImportId, x.Device.DeviceCode, x.ActorId, x.CreatedAt,
-                x.PreviousStatus, x.Status, x.Reason)).ToArrayAsync(ct);
+                x.PreviousStatus, x.Status, x.Reason,
+                db.Set<InstallationStockReport>().Where(report => report.Id == x.InstallationStockReportId)
+                    .Select(report => (int?)report.JobId).FirstOrDefault(),
+                db.Set<InstallationStockReport>().Where(report => report.Id == x.InstallationStockReportId)
+                    .Select(report => report.Job.InstallationRequest.Farm.Name).FirstOrDefault(),
+                (from serial in db.Set<InstallationStockSerial>()
+                 join setup in db.Set<InstallationDeviceSetup>() on serial.Id equals setup.StockSerialId
+                 join zone in db.Zones on setup.ZoneId equals (int?)zone.Id
+                 where serial.ReportId == x.InstallationStockReportId && serial.InventoryDeviceId == x.Device.Id
+                 orderby setup.Id descending
+                 select zone.Name).FirstOrDefault(),
+                (from serial in db.Set<InstallationStockSerial>()
+                 join fault in db.Set<InstallationDeviceFault>() on serial.Id equals fault.StockSerialId
+                 where serial.ReportId == x.InstallationStockReportId && serial.InventoryDeviceId == x.Device.Id
+                 select fault.Reason).FirstOrDefault())).ToArrayAsync(ct);
         return new(items, count, page.Page, page.PageSize);
     }
 
@@ -323,8 +337,8 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
 
     public async Task ChangeStatusAsync(int id, StockStatusRequest request, int actorId, CancellationToken ct)
     {
-        if (request.Status is not (InventoryDeviceStatus.Available or InventoryDeviceStatus.Damaged or InventoryDeviceStatus.Retired) ||
-            string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Length > 1000)
+        if (request.Status is not (InventoryDeviceStatus.Available or InventoryDeviceStatus.Damaged or InventoryDeviceStatus.Retired or InventoryDeviceStatus.WaitingRepair) ||
+            string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Length > (request.InspectionPassed ? 970 : 1000))
             throw new ValidationException("Trạng thái hoặc lý do không hợp lệ.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var typeId = await db.Set<InventoryDevice>().Where(device => device.Id == id)
@@ -338,6 +352,14 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
             throw new ConflictException("Thiết bị đang được giữ hoặc đã xuất cho công việc lắp đặt.");
         if (device.Status != request.ExpectedStatus || device.Status == request.Status || device.Status == InventoryDeviceStatus.Retired)
             throw new ConflictException("Không thể chuyển trạng thái thiết bị. Vui lòng tải lại dữ liệu.");
+        var source = await db.Set<InstallationStockSerial>().Where(row => row.InventoryDeviceId == id && row.ReleasedAt != null)
+            .OrderByDescending(row => row.ReleasedAt).Select(row => (int?)row.ReportId).FirstOrDefaultAsync(ct);
+        if (request.Status == InventoryDeviceStatus.WaitingRepair && device.Status != InventoryDeviceStatus.Damaged)
+            throw new ConflictException("Chỉ thiết bị lỗi đang chờ kiểm tra mới được chuyển sang chờ sửa chữa.");
+        if (request.Status == InventoryDeviceStatus.Available &&
+            (device.Status is InventoryDeviceStatus.WaitingRepair or InventoryDeviceStatus.Damaged) &&
+            !request.InspectionPassed)
+            throw new ConflictException("Xác nhận thiết bị đã kiểm tra hoạt động tốt và ghi nội dung kiểm tra trước khi nhập lại kho.");
         if (device.Status == InventoryDeviceStatus.Available)
         {
             var balance = await RentalStock.Balances(db).SingleAsync(row => row.TypeId == typeId, ct);
@@ -345,7 +367,9 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
                 throw new ConflictException($"Không thể giảm tồn {type.Title} (SKU {type.Sku}): đang giữ {balance.Held}, khả dụng 0.");
         }
         db.Add(new StockMovement { Device = device, ActorId = actorId, CreatedAt = clock.GetUtcNow(),
-            PreviousStatus = device.Status, Status = request.Status, Reason = request.Reason.Trim() });
+            InstallationStockReportId = source, PreviousStatus = device.Status, Status = request.Status,
+            Reason = request.InspectionPassed && request.Status == InventoryDeviceStatus.Available
+                ? "Kiểm tra hoạt động đạt: " + request.Reason.Trim() : request.Reason.Trim() });
         device.Status = request.Status;
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { throw new ConflictException("Trạng thái đã thay đổi. Vui lòng tải lại dữ liệu."); }

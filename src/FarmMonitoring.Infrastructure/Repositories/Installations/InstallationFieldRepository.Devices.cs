@@ -458,6 +458,51 @@ public sealed partial class InstallationFieldRepository
         serial.Device.Status = status;
     }
 
+    private IQueryable<InstallationStockSerial> StockReturnQuery(int jobId, InstallationTrip trip) =>
+        ApprovedSerials(jobId).Where(serial => serial.ReleasedAt == null &&
+            (!Setups.Any(setup => setup.StockSerialId == serial.Id && setup.ReleasedAt == null)) &&
+            (Faults.Any(fault => fault.StockSerialId == serial.Id && fault.TripId == trip.Id) ||
+             (serial.Report.TripId == trip.Id || serial.Report.TripId == null && trip.Number == 1) &&
+             serial.Device.Status == InventoryDeviceStatus.Issued));
+
+    private async Task FinishStockReturnAsync(int jobId, InstallationTrip trip, FieldStockReturn[]? returns,
+        int actor, DateTimeOffset now, CancellationToken ct)
+    {
+        var candidates = await StockReturnQuery(jobId, trip).Include(row => row.Device).ToArrayAsync(ct);
+        // Older clients only record the trip milestone. They never release warehouse stock.
+        returns ??= candidates.Select(row => new FieldStockReturn(row.Id, "missing")).ToArray();
+        var byId = candidates.ToDictionary(row => row.Id);
+        if (returns.Length != candidates.Length || returns.Select(row => row.SerialId).Distinct().Count() != returns.Length ||
+            returns.Any(row => !byId.ContainsKey(row.SerialId) || row.Condition is not ("good" or "damaged" or "missing")))
+            throw new ValidationException("Xác nhận tình trạng từng serial trong danh sách thiết bị mang về.");
+        if (candidates.Length == 0) return;
+        await RentalStock.LockTypesAsync(db, candidates.Select(row => row.Device.ProductId).Distinct().ToArray(), ct);
+        var available = new HashSet<int>();
+        foreach (var entry in returns)
+        {
+            var serial = byId[entry.SerialId];
+            var reason = entry.Reason?.Trim();
+            if (reason?.Length > 900 || entry.Condition == "damaged" &&
+                serial.Device.Status != InventoryDeviceStatus.Damaged && string.IsNullOrEmpty(reason))
+                throw new ValidationException("Nhập nguyên nhân cho thiết bị mới phát hiện hỏng, tối đa 900 ký tự.");
+            if (entry.Condition == "good" && (serial.LineKey != null || serial.Device.Status != InventoryDeviceStatus.Issued))
+                throw new ConflictException("Chỉ spare chưa sử dụng và còn tốt được hoàn về kho khả dụng.");
+            if (entry.Condition == "missing")
+            {
+                Move(serial, actor, serial.Device.Status, "Chưa hoàn trả khi xác nhận về trụ sở.", now);
+                continue;
+            }
+            serial.ReleasedAt = now;
+            var good = entry.Condition == "good";
+            Move(serial, actor, good ? InventoryDeviceStatus.Available : InventoryDeviceStatus.Damaged,
+                good ? "KTV đã hoàn trả spare còn tốt." : "KTV đã hoàn trả thiết bị hỏng, chờ kiểm tra." +
+                    (string.IsNullOrEmpty(reason) ? "" : " " + reason), now);
+            if (good) available.Add(serial.Device.ProductId);
+        }
+        await db.SaveChangesAsync(ct);
+        if (available.Count > 0) await RentalStock.GrantInstallationSupplementsAsync(db, available.ToArray(), now, ct);
+    }
+
     public async Task ReceiveStockAsync(int jobId, int serialId, int actor, FieldVersion input, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

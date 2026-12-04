@@ -31,6 +31,8 @@ internal sealed class InstallationStockRepository(AppDbContext db, TimeProvider 
         EnsureEditable(job);
         var plan = await PreparationAsync(job, ct);
         RequireType(plan, request.ProposalLineId, request.TypeId);
+        if (await TestedSupplementOpensAtAsync(plan, ct) is { } opensAt && clock.GetUtcNow() < opensAt)
+            return new(false, "Chưa đến thời gian chuẩn bị và nhận thiết bị theo lịch.");
         if (RequiresQuantityApproval(plan) && (SerialEntryOpensAt(plan) is not DateTimeOffset opens ||
             clock.GetUtcNow() < opens || !await Reports.AnyAsync(x => x.JobId == jobId &&
                 x.Status == InstallationStockReportStatus.QuantityApproved && x.HoldId == plan.Hold.Id, ct)))
@@ -108,6 +110,11 @@ internal sealed class InstallationStockRepository(AppDbContext db, TimeProvider 
         RequiresQuantityApproval(plan) && plan.Job.TripPlanJson is { } json
             ? JsonSerializer.Deserialize<InstallationTripPlan>(json, Json)?.EarliestDepartureAt : null;
 
+    private async Task<DateTimeOffset?> TestedSupplementOpensAtAsync(Preparation plan, CancellationToken ct) =>
+        plan.SupplementTripId.HasValue && await db.Set<InstallationTestAttempt>()
+            .AnyAsync(row => row.InstallationJobId == plan.Job.Id, ct)
+            ? plan.Job.TripStartAt : null;
+
     public async Task<StockPreparationView> SaveAsync(int jobId, int actor, SaveStockPreparation request, bool submit,
         DateTimeOffset now, CancellationToken ct)
     {
@@ -124,6 +131,8 @@ internal sealed class InstallationStockRepository(AppDbContext db, TimeProvider 
         if (job.Revision != request.ExpectedRevision)
             throw new ConflictException("Nhiệm vụ đã thay đổi. Hãy tải lại trước khi lưu.");
         var plan = await PreparationAsync(job, ct);
+        if (await TestedSupplementOpensAtAsync(plan, ct) is { } opensAt && now < opensAt)
+            throw new ConflictException("Chưa đến thời gian chuẩn bị và nhận thiết bị theo lịch.");
         var entries = request.Entries.Select(x => x with
         {
             Serials = x.Serials.Select(code => code.Trim()).ToArray(), Reason = x.Reason?.Trim()
@@ -502,7 +511,7 @@ internal sealed class InstallationStockRepository(AppDbContext db, TimeProvider 
         var history = reports.Where(x => x.Report.SubmittedAt != null).Select(x => new StockPreparationHistory(x.Report.Id, x.Report.Version,
             x.Report.Status.ToString(), x.Report.SubmittedAt, x.Report.ReviewedAt, x.ReviewedBy, x.Report.ReviewReason)).ToArray();
         return new(job.Id, job.Revision, job.Status.CurrentStatus().ToString(), plan.FarmName, name, plan.Requirements, catalog, current,
-            history, plan.SupplementTripId.HasValue, SerialEntryOpensAt(plan));
+            history, plan.SupplementTripId.HasValue, SerialEntryOpensAt(plan) ?? await TestedSupplementOpensAtAsync(plan, ct));
     }
 
     private async Task<InstallationJob> TechnicianJobAsync(int id, int actor, bool write, CancellationToken ct)

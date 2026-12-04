@@ -3,7 +3,9 @@ using FarmMonitoring.Application.Features.Farms;
 
 namespace FarmMonitoring.Application.Features.Installations;
 
-public sealed record FieldVersion(int ExpectedRevision, EvidenceImageData[]? Images = null);
+public sealed record FieldVersion(int ExpectedRevision, EvidenceImageData[]? Images = null, FieldStockReturn[]? StockReturns = null);
+public sealed record FieldStockReturn(int SerialId, string Condition, string? Reason = null);
+public sealed record FieldStockReturnCandidate(int SerialId, string Serial, string Name, string? Sku, string Condition);
 public sealed record FieldChannel(string MeasurementCode, string ChannelCode);
 public sealed record FieldSetup(int ExpectedRevision, string Kind, string? HardwareCode, decimal? Latitude, decimal? Longitude,
     FieldChannel[]? Channels, bool FunctionalCheck, string? Notes, int? UavGatewayId = null, int? SensorGatewayId = null,
@@ -27,17 +29,22 @@ public sealed record FieldRequirement(int LineId, int? ZoneId, int Quantity, str
 public sealed record FieldFaultView(int SerialId, int LineId, string Serial, string? ReplacementSerial, string Reason, DateTimeOffset CreatedAt,
     EvidenceImageData[]? Images, int TypeId, string? Sku, bool NeedsReceipt, bool Requested, bool Reserved);
 public sealed record FieldReportView(int Id, int TripId, int Revision, bool Complete, string Notes, string? Reason,
-    DateTimeOffset? ProposedReturnVisitAt, string Status, string? ReviewNote, DateTimeOffset CreatedAt);
+    DateTimeOffset? ProposedReturnVisitAt, string Status, string? ReviewNote, DateTimeOffset CreatedAt,
+    int? TechnicianId = null, DateTimeOffset? ReviewedAt = null);
+public sealed record FieldReportReadiness(string? Reason, string? WorkArea, int Installed, int? Passed, int? Total,
+    int Repairs, int Replacements, int Unresolved, bool CanSubmit = true, int HistoricalUnresolved = 0);
 public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bool CanReview, DateTimeOffset ServerTime,
     IReadOnlyList<FieldTripView> Trips, IReadOnlyList<FieldZone> Zones, BoundaryPolygon? FarmBoundary,
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<FieldDevice> Devices, IReadOnlyList<FieldFaultView> Faults, IReadOnlyList<FieldReportView> Reports,
     FieldReportInput? Draft, bool CanComplete, int[]? RemoteSetupSerialIds = null,
     bool RequiresActualBoundary = false, InstallationGeometry? ActualGeometry = null, InstallationSurveyGeometry? SurveyGeometry = null,
-    SurveyVerificationView? Verification = null, bool CanConfigureFarm = false);
+    SurveyVerificationView? Verification = null, bool CanConfigureFarm = false, FieldReportReadiness? ReportReadiness = null,
+    FieldStockReturnCandidate[]? StockReturns = null, int StockRetainedAtFarm = 0);
 public sealed record FieldReportDetail(FieldReportView Report, FieldTripView Trip, IReadOnlyList<FieldZone> Zones,
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<FieldDevice> Devices, IReadOnlyList<FieldFaultView> Faults,
     EvidenceImageData[] Images, EvidenceImageData[] ArrivalImages, BoundaryPolygon? FarmBoundary = null,
-    InstallationGeometry? ActualGeometry = null, InstallationSurveyGeometry? SurveyGeometry = null, SurveyVerificationView? Verification = null);
+    InstallationGeometry? ActualGeometry = null, InstallationSurveyGeometry? SurveyGeometry = null, SurveyVerificationView? Verification = null,
+    InstallationTestView[]? Tests = null, int? BasisTestId = null, string? FarmName = null);
 
 public interface IInstallationFieldRepository
 {
