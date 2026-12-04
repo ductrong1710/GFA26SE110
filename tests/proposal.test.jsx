@@ -6,16 +6,21 @@ import { api } from '../src/services/api'
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 it('creates a proposal against the selected survey and its zone', async () => {
+  let saved
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
     if (path === '/api/public-devices') return [
       { id: 12, kind: 'DEVICE', title: 'Soil probe', estimatedMonthlyRentVnd: 0 },
       { id: 13, kind: 'DEVICE', title: 'Unpriced device', estimatedMonthlyRentVnd: null },
       { id: 14, kind: 'COMPONENT', title: 'Spare board', replacementPriceVnd: 50 },
     ]
-    if (options.method === 'POST') return { id: 7, revision: 1, status: 'DRAFT', ...options.body }
+    if (options.method === 'POST') {
+      saved = { id: 7, revision: 1, status: 'DRAFT', ...options.body }
+      return saved
+    }
+    if (path.endsWith('/proposals/7')) return saved
     if (path.endsWith('/surveys/3')) return { id: 3, revision: 1, zones: [{ id: 5, name: 'North' }] }
     if (path.endsWith('/surveys')) return { items: [{ id: 3, revision: 1, farmName: 'Rice farm' }], pagination: { totalItems: 1 } }
-    return { items: [], pagination: { totalItems: 0 } }
+    return { items: saved ? [saved] : [], pagination: { totalItems: saved ? 1 : 0 } }
   })
   render(<ProposalPanel consultationId={42} editable />)
   fireEvent.click(await screen.findByRole('button', { name: 'Lập phương án' }))
@@ -42,7 +47,10 @@ it.each([true, false])('submits the confirmed installation dossier (linked custo
   let row = { id: 7, revision: 1, surveyId: 3, rentalMonths: 6, status: 'DRAFT', lines: [] }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
     if (options.method === 'POST') {
-      if (path === '/api/installation-dossiers/7/submit') return { proposalId: 7, status: 'WAITING_ADMIN' }
+      if (path === '/api/installation-dossiers/7/submit') {
+        row = { ...row, status: 'WAITING_ADMIN', depositBills: options.body.bills }
+        return { proposalId: 7, status: row.status }
+      }
       row = { ...row, status: path.endsWith('/confirm-plan') ? 'PLAN_CONFIRMED' : 'DEPOSIT_CONFIRMED' }
       return row
     }
@@ -77,4 +85,34 @@ it('keeps owner proposal details read-only', async () => {
   expect(screen.queryByRole('button', { name: 'Lập phương án' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Gửi yêu cầu lắp đặt' })).toBeNull()
   expect(screen.queryByLabelText('Minh chứng hoặc mã tham chiếu xác nhận')).toBeNull()
+})
+
+it('keeps older revisions read-only even if their saved status could show a confirmation', async () => {
+  const older = { id: 7, revision: 1, status: 'DRAFT', lines: [] }
+  const newest = { id: 8, revision: 2, status: 'DRAFT', lines: [] }
+  vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/7') ? older :
+    { items: [newest, older], pagination: { totalItems: 2 } })
+  render(<ProposalPanel consultationId={42} editable />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản phương án 1' }))
+  await screen.findByRole('region', { name: 'Chi tiết phương án' })
+  expect(screen.queryByLabelText('Minh chứng hoặc mã tham chiếu xác nhận')).toBeNull()
+})
+
+it.each([false, true])('shows approved zone totals without legacy actions (editable: %s)', async editable => {
+  const row = { id: 7, revision: 1, status: 'WAITING_DEPOSIT', surveyId: 3, sourceReportId: 9, sourceReportRevision: 2,
+    rentalTotalVnd: 108000, cropFlexFeeVnd: 10000, totalVnd: 118000, zones: [
+      { sourceZoneKey: 'north', name: 'Zone Bắc', rentalMonths: 3, monthlyRentalVnd: 12000, rentalTotalVnd: 36000,
+        cropFlexFeeVnd: 0, totalVnd: 36000, devices: [] },
+      { sourceZoneKey: 'south', name: 'Zone Nam', rentalMonths: 6, monthlyRentalVnd: 12000, rentalTotalVnd: 72000,
+        cropFlexFeeVnd: 10000, totalVnd: 82000, cropFlex: { packageCode: 'BASIC', supportLimitVnd: 30000 }, devices: [] },
+    ] }
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/7') ? row : { items: [row] })
+  render(<ProposalPanel consultationId={42} editable={editable} canConfirmDeposit focusLatest />)
+  expect(await screen.findByText('Tổng chi phí thuê')).toBeTruthy()
+  expect(screen.getByText(/118[.\s]000/)).toBeTruthy()
+  expect(screen.getByText(/Zone Bắc/)).toBeTruthy()
+  expect(screen.getByText(/Zone Nam/)).toBeTruthy()
+  expect(screen.getByText('Chờ xử lý đặt cọc', { selector: 'section > span' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Lập phương án|Chuẩn bị phiên bản mới|khách hàng xác nhận|tiền đặt cọc|Gửi yêu cầu lắp đặt/i })).toBeNull()
+  expect(request.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
 })

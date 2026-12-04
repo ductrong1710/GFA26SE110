@@ -14,6 +14,7 @@ const row = { id: 6, installationJobId: 3, farmId: 8, ownerId: 9, revision: 2, s
   history: [{ id: 1, action: 'ACTIVATED', userId: 1, note: 'Agreement confirmed', createdAt: '2026-01-01T00:00:00Z' }] }
 function mockRental(detail = row) {
   return vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
+    if (path === '/api/electronic-rentals') return []
     if (options.method === 'POST') return { ...detail, revision: detail.revision + 1, status: path.endsWith('/end') ? 'ENDED' : 'ACTIVE' }
     return path.endsWith('/6') ? detail : { items: [detail], pagination: { totalItems: 1 } }
   })
@@ -66,6 +67,7 @@ it('records the agreed start in Vietnam time with the current draft revision', a
 it('preserves an extension agreement when a concurrent change rejects it', async () => {
   const request = mockRental()
   request.mockImplementation(async (path, options = {}) => {
+    if (path === '/api/electronic-rentals') return []
     if (options.method === 'POST') throw new Error('Contract changed. Reload the latest revision.')
     return path.endsWith('/6') ? row : { items: [row], pagination: { totalItems: 1 } }
   })
