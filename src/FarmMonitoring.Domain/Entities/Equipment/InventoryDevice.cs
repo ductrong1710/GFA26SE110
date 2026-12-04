@@ -8,6 +8,8 @@ public sealed class InventoryDeviceType
     public string? Sku { get; set; }
     public string Title { get; set; } = "";
     public string? DeploymentRole { get; set; }
+    public string? DriverCode { get; set; }
+    public string? SensorBoardCode { get; set; }
     public string? MeasurementsJson { get; set; }
     public string? TechnicalSpecifications { get; set; }
     public byte[]? Image { get; set; }

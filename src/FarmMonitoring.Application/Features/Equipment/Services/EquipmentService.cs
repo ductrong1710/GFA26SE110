@@ -117,13 +117,23 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
         var gateway = await RequireGatewayAsync(id, ct);
         if (gateway.GatewayType != GatewayTypes.Uav)
             throw new ConflictException("Only a UAV gateway can use the UAV assignment operation.");
-        if (gateway.UavId != request.UavId)
-            History(gateway, request.UavId == null ? "UNASSIGNED" : gateway.UavId == null ? "ASSIGNED" : "TRANSFERRED",
-                $"Assigned UAV: {gateway.UavId?.ToString() ?? "none"} → {request.UavId?.ToString() ?? "none"}.");
-        gateway.UavId = request.UavId;
-        gateway.UpdatedAt = clock.GetUtcNow();
+        if (ApplyUavAssignment(gateway, request.UavId, Actor, clock.GetUtcNow()) is { } history)
+            repository.AddHistory(history);
         await repository.SaveAsync(ct);
         return ToResponse(gateway);
+    }
+
+    public static AssetHistory? ApplyUavAssignment(Gateway gateway, int? uavId, int actor, DateTimeOffset now)
+    {
+        var previous = gateway.UavId;
+        gateway.UavId = uavId;
+        gateway.UpdatedAt = now;
+        return previous == uavId ? null : new AssetHistory
+        {
+            Gateway = gateway, ActorId = actor, CreatedAt = now,
+            Action = uavId is null ? "UNASSIGNED" : previous is null ? "ASSIGNED" : "TRANSFERRED",
+            Note = $"Assigned UAV: {previous?.ToString() ?? "none"} → {uavId?.ToString() ?? "none"}."
+        };
     }
     public async Task<IReadOnlyList<AssetHistoryResponse>> HistoryAsync(int id, bool uav, CancellationToken ct)
     {

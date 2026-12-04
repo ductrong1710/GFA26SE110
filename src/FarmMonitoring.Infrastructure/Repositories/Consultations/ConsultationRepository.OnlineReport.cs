@@ -179,6 +179,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             if (submittedContent.RentalPlanVersion > 0 || submittedContent.Zones.Any(zone => zone.CropFlex is not null))
                 submittedContent = await CaptureCropFlexAsync(submittedContent, ct);
             if (submittedContent.VerificationVersion > 0) ProposedDevicePlacement.Validate(submittedContent);
+            SensorConnectionPlanning.Validate(submittedContent);
             if (submittedContent.FarmDevices is not null)
                 submittedContent = await CaptureFarmDeviceProposalAsync(submittedContent, ct, requireComplete: true);
             row.ContentJson = JsonSerializer.Serialize(TechnicalContent(submittedContent, (adjustment is null ? channel : submittedContent.SurveyChannel)!), ReportJson);
@@ -217,8 +218,11 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             if (row is not { Status: OnlineReportStatus.Pending } || review is null)
                 throw new ConflictException("Chỉ có thể xử lý báo cáo đang chờ duyệt.");
             if (row.EngineerId == actor) throw AccessDeniedException.OutsideScope();
-            if (review.Approve && ReadContent(row) is { RentalPlanVersion: > 0 } approvedContent)
-                await EnsureApprovedStockAsync(approvedContent, ct);
+            if (review.Approve && ReadContent(row) is { } approvedContent)
+            {
+                if (approvedContent.RentalPlanVersion > 0) await EnsureApprovedStockAsync(approvedContent, ct);
+                else SensorConnectionPlanning.Validate(await CaptureLegacyHardwareAsync(approvedContent, ct));
+            }
             row.Status = review.Approve ? OnlineReportStatus.Approved : OnlineReportStatus.Returned;
             row.ReviewerId = actor;
             row.ReviewedAt = now;
@@ -551,7 +555,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
     {
         if (content.RentalPlanVersion > 0) return await CaptureZoneRentalPlansAsync(content, ct, expansion);
         var ids = content.Zones.SelectMany(zone => zone.DeviceRecommendations ?? []).Where(x => x.PublicContentId.HasValue).Select(x => x.PublicContentId!.Value).Distinct().ToArray();
-        if (ids.Length == 0) return content;
+        if (ids.Length == 0) return await CaptureLegacyHardwareAsync(content, ct);
         var products = await db.PublicContent.AsNoTracking().Where(x => ids.Contains(x.Id) && x.Published && x.Available && x.AllowRental &&
             x.Kind == PublicContentKind.DEVICE && x.EstimatedMonthlyRentVnd > 0).ToDictionaryAsync(x => x.Id, ct);
         if (products.Count != ids.Length)
@@ -563,11 +567,31 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
                 item.MonthlyRentVnd is decimal snapshot && snapshot != product.EstimatedMonthlyRentVnd)
                 throw new ConflictException("Giá thuê đã thay đổi. Hãy kiểm tra và xác nhận giá mới trước khi lưu hoặc gửi báo cáo.");
         }
-        return content with { Zones = content.Zones.Select(zone => zone with
+        return await CaptureLegacyHardwareAsync(content with { Zones = content.Zones.Select(zone => zone with
         {
             DeviceRecommendations = (zone.DeviceRecommendations ?? []).Select(item => item.PublicContentId is int id && products.TryGetValue(id, out var product)
                 ? item with { ProductName = product.Title, PriceRevision = product.Revision, MonthlyRentVnd = product.EstimatedMonthlyRentVnd }
                 : item).ToArray()
+        }).ToArray() }, ct);
+    }
+
+    private async Task<OnlineReportContent> CaptureLegacyHardwareAsync(OnlineReportContent content, CancellationToken ct)
+    {
+        var ids = content.Zones.SelectMany(zone => zone.DeviceRecommendations ?? [])
+            .Select(item => item.PublicContentId).OfType<int>().Distinct().ToArray();
+        var profiles = await (from post in db.PublicContent.AsNoTracking()
+            join type in db.Set<InventoryDeviceType>() on post.InventoryDeviceTypeId equals (int?)type.Id
+            where ids.Contains(post.Id)
+            select new { post.Id, type.DeploymentRole, type.DriverCode, type.SensorBoardCode })
+            .ToDictionaryAsync(x => x.Id, ct);
+        return content with { Zones = content.Zones.Select(zone => zone with
+        {
+            DeviceRecommendations = (zone.DeviceRecommendations ?? []).Select(item =>
+            {
+                var profile = item.PublicContentId is int id ? profiles.GetValueOrDefault(id) : null;
+                return item with { DeploymentRole = profile?.DeploymentRole ?? item.DeploymentRole,
+                    DriverCode = profile?.DriverCode, SensorBoardCode = profile?.SensorBoardCode };
+            }).ToArray()
         }).ToArray() };
     }
 
@@ -619,7 +643,8 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             where ids.Contains(post.Id) && post.Published && post.Available && post.AllowRental &&
                 post.Kind == PublicContentKind.DEVICE && post.EstimatedMonthlyRentVnd > 0 && type.Active
             select new { post.Id, post.Revision, post.EstimatedMonthlyRentVnd, TypeId = type.Id,
-                type.Title, type.Sku, type.MeasurementsJson, type.TechnicalSpecifications, type.DeploymentRole })
+                type.Title, type.Sku, type.MeasurementsJson, type.TechnicalSpecifications, type.DeploymentRole,
+                type.DriverCode, type.SensorBoardCode })
             .ToDictionaryAsync(x => x.Id, ct);
         if (products.Count != ids.Length)
             throw new FluentValidation.ValidationException("Một hoặc nhiều sản phẩm đề xuất đã ngừng cung cấp.");
@@ -652,7 +677,8 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
                 SafeRentalAmount(product.EstimatedMonthlyRentVnd!.Value, zone.Name);
                 captured.Add(item with { ProductName = product.Title, Sku = product.Sku, MeasurementsJson = product.MeasurementsJson,
                     PriceRevision = product.Revision, MonthlyRentVnd = product.EstimatedMonthlyRentVnd,
-                    TechnicalSpecifications = product.TechnicalSpecifications, InventoryDeviceTypeId = product.TypeId, DeploymentRole = product.DeploymentRole });
+                    TechnicalSpecifications = product.TechnicalSpecifications, InventoryDeviceTypeId = product.TypeId, DeploymentRole = product.DeploymentRole,
+                    DriverCode = product.DriverCode, SensorBoardCode = product.SensorBoardCode });
             }
             var monthly = captured.Sum(x => x.Quantity * x.MonthlyRentVnd!.Value);
             zones.Add(zone with { DeviceRecommendations = captured.ToArray(), MonthlyRentalTotalVnd = SafeRentalAmount(monthly, zone.Name),
@@ -750,6 +776,16 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         foreach (var item in recommendations)
             if (item.PublicContentId is not int id || !eligible.TryGetValue(id, out var typeId) || typeId != item.InventoryDeviceTypeId)
                 throw new ConflictException($"{item.ProductName} đã ngừng cung cấp hoặc đổi loại thiết bị. Hãy yêu cầu chỉnh sửa báo cáo.");
+        var typeIds = recommendations.Concat(content.FarmDevices?.Devices ?? [])
+            .Select(item => item.InventoryDeviceTypeId).OfType<int>().Distinct().ToArray();
+        var hardware = (await RentalStock.LockTypesAsync(db, typeIds, ct)).ToDictionary(type => type.Id);
+        foreach (var item in recommendations)
+        {
+            var type = hardware[item.InventoryDeviceTypeId!.Value];
+            if (item.DriverCode != type.DriverCode || item.SensorBoardCode != type.SensorBoardCode)
+                throw new ConflictException($"Driver hoặc profile board của {item.ProductName} đã thay đổi. Hãy yêu cầu chỉnh sửa báo cáo.");
+        }
+        SensorConnectionPlanning.Validate(content);
     }
 
     private async Task<bool> AuthorizeReportAsync(int actor, Consultation lead, bool write, bool review, CancellationToken ct)

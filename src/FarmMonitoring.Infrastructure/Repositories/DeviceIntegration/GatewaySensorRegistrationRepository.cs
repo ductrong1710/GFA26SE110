@@ -23,7 +23,7 @@ public sealed class GatewaySensorRegistrationRepository(AppDbContext db) : IGate
         return new(link?.Id ?? 0, uavGatewayId, uavGateway.GatewayType, uavGateway.IsActive, sensorGateway.Id, sensorGateway.Code,
             sensorGateway.GatewayType, sensorGateway.IsActive, node.Id, node.DeviceCode, node.IsActive,
             node.Zone.FarmId, node.ZoneId, link?.RegisteredAt ?? default, link?.RevokedAt,
-            link?.RegisteredByUserId ?? 0, link?.RevokedByUserId);
+            link?.RegisteredByUserId ?? 0, link?.RevokedByUserId, node.Latitude, node.Longitude);
     }
 
     public async Task<GatewaySensorRegistrationContext?> FindActiveAsync(int uavGatewayId, int sensorGatewayId, CancellationToken ct)
@@ -55,7 +55,7 @@ public sealed class GatewaySensorRegistrationRepository(AppDbContext db) : IGate
             x.Id, x.UavGatewayId, x.UavGateway.GatewayType, x.UavGateway.IsActive,
             x.SensorGatewayId, x.SensorGateway.Code, x.SensorGateway.GatewayType, x.SensorGateway.IsActive,
             x.SensorNodeId, x.SensorNode.DeviceCode, x.SensorNode.IsActive, x.SensorNode.Zone.FarmId, x.SensorNode.ZoneId,
-            x.RegisteredAt, x.RevokedAt, x.RegisteredByUserId, x.RevokedByUserId)).ToArrayAsync(ct);
+            x.RegisteredAt, x.RevokedAt, x.RegisteredByUserId, x.RevokedByUserId, x.SensorNode.Latitude, x.SensorNode.Longitude)).ToArrayAsync(ct);
     }
 
     public Task<bool> IsActiveUavGatewayAsync(int gatewayId, CancellationToken ct) =>

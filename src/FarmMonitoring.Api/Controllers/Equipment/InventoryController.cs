@@ -129,7 +129,8 @@ public sealed class ConsultationRentalCatalogController(IInventoryRepository inv
         var rows = await inventory.ProductsAsync(true, ct);
         return ApiResponse<RentalCatalogProduct[]>.Ok(rows.Select(x => new RentalCatalogProduct(x.Id, x.Sku, x.Title,
             x.Model, x.EstimatedMonthlyRentVnd, x.MeasurementsJson, x.Revision, x.AvailableQuantity, x.HasImage,
-            x.TechnicalSpecifications, x.InventoryDeviceTypeId, x.PublicContentId, x.DeploymentRole)).ToArray());
+            x.TechnicalSpecifications, x.InventoryDeviceTypeId, x.PublicContentId, x.DeploymentRole,
+            x.DriverCode, x.SensorBoardCode)).ToArray());
     }
 
     [HttpGet("{id:int}/image")]

@@ -5,7 +5,7 @@ namespace FarmMonitoring.Application.Features.Installations;
 
 public sealed record FieldVersion(int ExpectedRevision, EvidenceImageData[]? Images = null);
 public sealed record FieldChannel(string MeasurementCode, string ChannelCode);
-public sealed record FieldSetup(int ExpectedRevision, string Kind, string HardwareCode, decimal? Latitude, decimal? Longitude,
+public sealed record FieldSetup(int ExpectedRevision, string Kind, string? HardwareCode, decimal? Latitude, decimal? Longitude,
     FieldChannel[]? Channels, bool FunctionalCheck, string? Notes, int? UavGatewayId = null, int? SensorGatewayId = null,
     decimal? RawGpsLatitude = null, decimal? RawGpsLongitude = null, string? PositionAdjustmentReason = null, Guid? ProposedPointKey = null);
 public sealed record FieldFault(int ExpectedRevision, int? ReplacementSerialId, string Reason, EvidenceImageData[]? Images);
@@ -41,6 +41,12 @@ public sealed record FieldReportDetail(FieldReportView Report, FieldTripView Tri
 
 public interface IInstallationFieldRepository
 {
+    Task<FieldConnectionView> ConnectionsAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct);
+    Task AssignFieldUavAsync(int jobId, int actor, FieldUavAssignment input, DateTimeOffset now, CancellationToken ct);
+    Task<FieldConfigurationVersion> SaveClusterAsync(int jobId, int serialId, int actor, FieldClusterInput input, DateTimeOffset now, CancellationToken ct);
+    Task<FieldConfigurationVersion[]> DeviceConfigurationsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct);
+    Task<FieldConfigurationVersion> AcknowledgeConfigurationAsync(int gatewayId, int configurationId,
+        FieldConfigurationAcknowledgement input, DateTimeOffset now, CancellationToken ct);
     Task<IReadOnlyList<AcceptanceSummary>> ListAcceptancesAsync(int actor, int? farmId, CancellationToken ct);
     Task<AcceptanceView> GetAcceptanceAsync(int jobId, int actor, int? roundId, CancellationToken ct);
     Task DecideAcceptanceAsync(int jobId, int actor, AcceptanceDecision request, DateTimeOffset now, CancellationToken ct);

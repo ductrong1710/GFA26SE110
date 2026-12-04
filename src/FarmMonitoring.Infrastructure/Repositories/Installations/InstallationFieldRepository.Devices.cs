@@ -15,7 +15,11 @@ public sealed partial class InstallationFieldRepository
     public async Task ConfigureAsync(int jobId, int serialId, int actor, FieldSetup input, DateTimeOffset now, CancellationToken ct)
     {
         var hardware = input.HardwareCode?.Trim();
-        if (hardware is not { Length: > 0 and <= 100 } || input.Latitude.HasValue != input.Longitude.HasValue || input.Latitude is < -90 or > 90 ||
+        var placementOnly = input.Kind == "sensor" && string.IsNullOrEmpty(hardware) &&
+            (input.Channels?.Length ?? 0) == 0 && !input.FunctionalCheck &&
+            input.UavGatewayId is null && input.SensorGatewayId is null;
+        if ((!placementOnly && hardware is not { Length: > 0 and <= 100 }) ||
+            input.Latitude.HasValue != input.Longitude.HasValue || input.Latitude is < -90 or > 90 ||
             input.Longitude is < -180 or > 180 || input.Notes?.Length > 2000 ||
             input.Kind is not ("sensor" or "gateway" or "uav"))
             throw new ValidationException("Kiểm tra mã phần cứng, loại thiết bị, tọa độ và ghi chú.");
@@ -46,6 +50,12 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Serial đã được báo lỗi.");
         var line = layout.Lines.Single(x => x.Id == serial.LineKey);
         if (line.TypeId != serial.Device.ProductId) throw new ConflictException("Serial sai SKU của dòng phương án.");
+        var hasDriver = input.Kind == "sensor" && await db.Set<InventoryDeviceType>().AnyAsync(
+            x => x.Id == line.TypeId && x.DriverCode != null, ct);
+        if (hasDriver && !placementOnly)
+            throw new ValidationException("Cấu hình driver và chân tín hiệu trong mục kết nối Sensor Gateway.");
+        if (placementOnly && !hasDriver && line.Measurements.Length == 0)
+            throw new ValidationException("Thiết bị này cần mã phần cứng đã đăng ký.");
         var farm = !line.ZoneId.HasValue;
         if (farm && !CanConfigureFarm(scope))
             throw new ConflictException("Chưa hỗ trợ xác nhận cấu hình và liên kết serial thiết bị cấp Farm.");
@@ -115,18 +125,21 @@ public sealed partial class InstallationFieldRepository
             if (previous is not null) await db.SaveChangesAsync(ct);
             if (input.Kind == "sensor")
             {
-                await BindSensorAsync(setup, line, hardware, input.Channels ?? [], now, scope.Request.RentalSupplementId, ct);
-                if (input.UavGatewayId is int uavGatewayId && input.SensorGatewayId is int sensorGatewayId)
-                    await RecordGatewaySensorRegistrationAsync(scope, jobId, line.ZoneId!.Value, sensorGatewayId, uavGatewayId,
-                        setup.SensorNodeId!.Value, actor, now, ct);
+                if (!placementOnly)
+                {
+                    await BindSensorAsync(setup, line, hardware!, input.Channels ?? [], now, scope.Request.RentalSupplementId, ct);
+                    if (input.UavGatewayId is int uavGatewayId && input.SensorGatewayId is int sensorGatewayId)
+                        await RecordGatewaySensorRegistrationAsync(scope, jobId, line.ZoneId!.Value, sensorGatewayId, uavGatewayId,
+                            setup.SensorNodeId!.Value, actor, now, ct);
+                }
             }
             else
             {
-                await BindEquipmentAsync(setup, line, input.Kind, hardware, ct);
+                await BindEquipmentAsync(setup, line, input.Kind, hardware!, ct);
                 if (!farm && scope.Request.RentalSupplementId is null) db.InstallationDeviceAllocations.Add(new InstallationDeviceAllocation
                 {
                     JobId = jobId, ProposalLineId = line.Id, GatewayId = setup.GatewayId, UavId = setup.UavId,
-                    Code = hardware, Name = line.Name, AllocatedByUserId = actor, AllocatedAt = now
+                    Code = hardware!, Name = line.Name, AllocatedByUserId = actor, AllocatedAt = now
                 });
             }
             Setups.Add(setup);
@@ -148,7 +161,7 @@ public sealed partial class InstallationFieldRepository
             ApprovedSerials(jobId).Any(serial => serial.Id == fault.ReplacementStockSerialId && serial.ReleasedAt == null &&
                 serial.Device.Status == InventoryDeviceStatus.Issued));
 
-    private async Task RecordGatewaySensorRegistrationAsync(Scope scope, int jobId, int zoneId,
+    private async Task<GatewaySensorRegistration> RecordGatewaySensorRegistrationAsync(Scope scope, int jobId, int zoneId,
         int sensorGatewayId, int uavGatewayId, int sensorNodeId, int actor, DateTimeOffset now, CancellationToken ct)
     {
         // This write is available only through an assigned technician's installation work.
@@ -179,24 +192,18 @@ public sealed partial class InstallationFieldRepository
         if (!installedSensorGateway)
             throw new ConflictException("Sensor Gateway must have an approved, issued installation serial in the SensorNode Zone.");
 
-        var installedUavGatewayInJob = await Setups.AnyAsync(x => x.GatewayId == uavGatewayId && x.ReleasedAt == null &&
-            x.StockSerial.Report.JobId == jobId && db.Set<InstallationTrip>().Any(t => t.Id == x.TripId && t.JobId == jobId) &&
-            db.Zones.Any(zone => zone.Id == x.ZoneId && zone.FarmId == scope.Request.FarmId) &&
-            x.StockSerial.Report.Status == InstallationStockReportStatus.Approved &&
-            x.StockSerial.ReleasedAt == null && x.StockSerial.Device.Status == InventoryDeviceStatus.Issued, ct);
+        var farm = ConnectionSetups(scope.Request.FarmId);
+        var allowFarm = CanConfigureFarm(scope);
+        var installedUavGatewayInJob = await farm.AnyAsync(x => x.GatewayId == uavGatewayId &&
+            x.StockSerial.Report.JobId == jobId && (x.ZoneId != null || allowFarm), ct);
         var installedExistingUavGateway = false;
         if (!installedUavGatewayInJob && (scope.Expansion is not null || scope.Request.RentalSupplementId is not null))
         {
             var farmEntitlement = await entitlements.AuthorizeAsync(new(scope.Request.FarmId, scope.Request.OwnerId,
                 RentalEntitlementResource.UavGateway, uavGatewayId, null, now), ct);
             if (farmEntitlement.Allowed)
-                installedExistingUavGateway = await Setups.AnyAsync(x => x.GatewayId == uavGatewayId && x.ReleasedAt == null &&
-                    x.StockSerial.Report.JobId != jobId &&
-                    x.StockSerial.Report.Job.InstallationRequest.FarmId == scope.Request.FarmId &&
-                    db.Set<InstallationTrip>().Any(t => t.Id == x.TripId && t.JobId == x.StockSerial.Report.JobId) &&
-                    db.Zones.Any(zone => zone.Id == x.ZoneId && zone.FarmId == scope.Request.FarmId) &&
-                    x.StockSerial.Report.Status == InstallationStockReportStatus.Approved &&
-                    x.StockSerial.ReleasedAt == null && x.StockSerial.Device.Status == InventoryDeviceStatus.Issued, ct);
+                installedExistingUavGateway = await farm.AnyAsync(x => x.GatewayId == uavGatewayId &&
+                    x.StockSerial.Report.JobId != jobId, ct);
         }
         if (!installedUavGatewayInJob && !installedExistingUavGateway)
             throw new ConflictException("UAV Gateway must have an approved, issued installation serial in the same Farm.");
@@ -206,19 +213,21 @@ public sealed partial class InstallationFieldRepository
         if (active is not null)
         {
             if (active.UavGatewayId == uavGatewayId && active.SensorGatewayId == sensorGatewayId && active.SensorNodeId == sensorNodeId)
-                return; // Retrying an unchanged installation configuration is idempotent.
+                return active;
             throw new ConflictException("Sensor Gateway or SensorNode already has a different active UAV Gateway registration.");
         }
 
-        db.GatewaySensorRegistrations.Add(new GatewaySensorRegistration
+        var registration = new GatewaySensorRegistration
         {
             UavGatewayId = uavGatewayId, SensorGatewayId = sensorGatewayId, SensorNodeId = sensorNodeId,
             RegisteredAt = now, RegisteredByUserId = actor
-        });
+        };
+        db.GatewaySensorRegistrations.Add(registration);
+        return registration;
     }
 
     private async Task BindSensorAsync(InstallationDeviceSetup setup, Line line, string hardware, FieldChannel[] picks,
-        DateTimeOffset now, int? supplement, CancellationToken ct)
+        DateTimeOffset now, int? supplement, CancellationToken ct, SensorNode? assignedNode = null)
     {
         if (setup.ZoneId is not int zoneId || setup.EquipmentScope != "ZONE")
             throw new ValidationException("Thiết bị cảm biến phải được lắp đặt trong Zone.");
@@ -228,7 +237,7 @@ public sealed partial class InstallationFieldRepository
             picks.Select(x => x.ChannelCode.Trim()).Distinct(StringComparer.Ordinal).Count() != picks.Length)
             throw new ValidationException("Chọn một mã kênh riêng cho từng chức năng đo đã duyệt.");
         var types = await db.Set<SensorType>().ToArrayAsync(ct);
-        var node = await db.SensorNodes.SingleOrDefaultAsync(x => x.DeviceCode == hardware, ct);
+        var node = assignedNode ?? await db.SensorNodes.SingleOrDefaultAsync(x => x.DeviceCode == hardware, ct);
         if (node is null)
         {
             node = new SensorNode
@@ -274,7 +283,8 @@ public sealed partial class InstallationFieldRepository
 
     private async Task BindEquipmentAsync(InstallationDeviceSetup setup, Line line, string kind, string hardware, CancellationToken ct)
     {
-        if (line.Measurements.Length > 0) throw new ValidationException("SKU này phải cấu hình theo node và kênh đo.");
+        if (line.Measurements.Length > 0 && line.DeploymentRole is not ("UAV" or "UAV_GATEWAY" or "SENSOR_GATEWAY"))
+            throw new ValidationException("SKU này phải cấu hình theo node và kênh đo.");
         if (kind == "gateway")
         {
             var requiredType = line.DeploymentRole switch { "UAV_GATEWAY" => GatewayTypes.Uav, "SENSOR_GATEWAY" => GatewayTypes.Sensor, _ => null };

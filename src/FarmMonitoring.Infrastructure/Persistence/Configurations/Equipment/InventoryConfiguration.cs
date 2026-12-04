@@ -14,6 +14,8 @@ internal sealed class InventoryConfiguration : IEntityTypeConfiguration<Inventor
         builder.HasIndex(x => x.Sku).IsUnique().HasDatabaseName("ux_inventory_type_sku");
         builder.Property(x => x.Title).HasMaxLength(200);
         builder.Property(x => x.DeploymentRole).HasMaxLength(24);
+        builder.Property(x => x.DriverCode).HasMaxLength(40);
+        builder.Property(x => x.SensorBoardCode).HasMaxLength(40);
         builder.Property(x => x.MeasurementsJson).HasColumnType("jsonb");
         builder.Property(x => x.TechnicalSpecifications).HasMaxLength(2000);
         builder.Property(x => x.ImageType).HasMaxLength(20);

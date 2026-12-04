@@ -12,6 +12,51 @@ public sealed class InventoryApiTests(ApiFactory factory)
     private const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=";
 
     [Fact]
+    public async Task ManualAndExcelImportsDeriveMeasurementsFromSkuDriver()
+    {
+        using var admin = factory.CreateApiClient();
+        var login = await Data(await admin.PostAsJsonAsync("/api/auth/login",
+            new { email = "admin@example.com", password = "Test-password-123!" }));
+        admin.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
+        var dhtSku = "DHT-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
+        var soilSku = "SOIL-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
+        await Data(await admin.PostAsJsonAsync(Root + "/imports", new
+        {
+            newType = true, entries = new[] { new { sku = dhtSku, deviceCode = dhtSku, title = "DHT11", driverCode = "DHT11",
+                image = new { contentType = "image/png", dataBase64 = Png } } }
+        }));
+
+        var template = await admin.GetByteArrayAsync(Root + "/imports/template");
+        async Task<HttpResponseMessage> Upload(string? measurement)
+        {
+            using var workbook = new XLWorkbook(new MemoryStream(template));
+            var sheet = workbook.Worksheet("Nhập kho");
+            sheet.Cell("B2").Value = "Soil moisture";
+            sheet.Cell("C2").Value = soilSku;
+            if (measurement is not null) sheet.Cell("D2").Value = measurement;
+            sheet.Cell("F2").Value = soilSku;
+            sheet.Cell("L2").Value = "SOIL_MOISTURE_ANALOG";
+            using var image = new MemoryStream(Convert.FromBase64String(Png));
+            sheet.AddPicture(image).MoveTo(sheet.Cell("A2"));
+            using var stream = new MemoryStream();
+            workbook.SaveAs(stream);
+            using var form = new MultipartFormDataContent();
+            form.Add(new ByteArrayContent(stream.ToArray()), "file", "NhapKho.xlsx");
+            return await admin.PostAsync(Root + "/imports/excel", form);
+        }
+        using (var invalid = await Upload("air_temperature")) Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        await Data(await Upload(null));
+
+        var products = (await Data(await admin.GetAsync(Root + "/products"))).EnumerateArray().ToArray();
+        var dht = Assert.Single(products, type => type.GetProperty("sku").GetString() == dhtSku);
+        var soil = Assert.Single(products, type => type.GetProperty("sku").GetString() == soilSku);
+        Assert.Equal("DHT11", dht.GetProperty("driverCode").GetString());
+        Assert.Equal(new[] { "air_humidity", "air_temperature" }, JsonSerializer.Deserialize<string[]>(dht.GetProperty("measurementsJson").GetString()!));
+        Assert.Equal("SOIL_MOISTURE_ANALOG", soil.GetProperty("driverCode").GetString());
+        Assert.Equal(new[] { "soil_moisture" }, JsonSerializer.Deserialize<string[]>(soil.GetProperty("measurementsJson").GetString()!));
+    }
+
+    [Fact]
     public async Task ManualReceiptAcceptsExactlyOneDevice()
     {
         using var admin = factory.CreateApiClient();

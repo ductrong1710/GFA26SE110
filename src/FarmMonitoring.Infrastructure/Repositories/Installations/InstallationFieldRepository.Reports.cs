@@ -80,9 +80,6 @@ public sealed partial class InstallationFieldRepository
                 (device.ZoneId is int zoneId ? layout.Zones.SingleOrDefault(x => x.Id == zoneId)?.Boundary : layout.Farm) is { } boundary &&
                 !BoundaryGeometry.Covers(boundary, lat, lng)))
                 throw new ValidationException("Có thiết bị nằm ngoài ranh giới thực tế. Hãy cập nhật vị trí trước khi gửi.");
-            if (actual is not null && devices.Where(x => x.SensorNodeId.HasValue).GroupBy(x => x.SensorNodeId)
-                .Any(group => group.Select(x => (x.Latitude, x.Longitude)).Distinct().Count() > 1))
-                throw new ValidationException("Các thiết bị dùng chung một node phải ghi cùng vị trí lắp đặt.");
             var complete = Complete(layout, devices, actual);
             if (normalized.Complete != complete)
                 throw new ConflictException(complete ? "Tất cả thiết bị đã đạt. Hãy gửi báo cáo hoàn thành." :
