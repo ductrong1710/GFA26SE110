@@ -2269,6 +2269,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<int?>("ProposalLineId")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("ProposedPointKey")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasMaxLength(2000)
@@ -2322,6 +2325,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("ConfiguredAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("ConfirmedByUserId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("EquipmentScope")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -2338,11 +2344,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<int?>("GatewayId")
                         .HasColumnType("integer");
 
-                    b.Property<decimal>("Latitude")
+                    b.Property<decimal?>("Latitude")
                         .HasPrecision(10, 7)
                         .HasColumnType("numeric(10,7)");
 
-                    b.Property<decimal>("Longitude")
+                    b.Property<decimal?>("Longitude")
                         .HasPrecision(10, 7)
                         .HasColumnType("numeric(10,7)");
 
@@ -2386,6 +2392,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ConfirmedByUserId");
+
                     b.HasIndex("FarmId");
 
                     b.HasIndex("GatewayId")
@@ -2408,6 +2416,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.ToTable("installation_device_setups", null, t =>
                         {
+                            t.HasCheckConstraint("ck_installation_setup_coordinates", "num_nonnulls(\"Latitude\", \"Longitude\") = 2 OR (\"EquipmentScope\" = 'FARM' AND \"GatewayId\" IS NOT NULL AND num_nonnulls(\"Latitude\", \"Longitude\", \"RawGpsLatitude\", \"RawGpsLongitude\") = 0)");
+
                             t.HasCheckConstraint("ck_installation_setup_equipment_scope", "(\"EquipmentScope\" = 'ZONE' AND \"ZoneId\" IS NOT NULL AND \"FarmId\" IS NULL) OR (\"EquipmentScope\" = 'FARM' AND \"ZoneId\" IS NULL AND \"FarmId\" IS NOT NULL AND \"SensorNodeId\" IS NULL)");
 
                             t.HasCheckConstraint("ck_installation_setup_identity", "num_nonnulls(\"SensorNodeId\", \"GatewayId\", \"UavId\") = 1");
@@ -8287,6 +8297,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationDeviceSetup", b =>
                 {
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ConfirmedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("FarmMonitoring.Domain.Entities.Farm", null)
                         .WithMany()
                         .HasForeignKey("FarmId")

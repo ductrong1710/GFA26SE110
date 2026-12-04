@@ -76,8 +76,8 @@ public sealed partial class InstallationFieldRepository
         if (submit)
         {
             var devices = await DevicesAsync(scope, layout, ct);
-            if (actual is not null && devices.Any(device => device.ZoneId is int zoneId && device.Latitude is decimal lat &&
-                device.Longitude is decimal lng && layout.Zones.SingleOrDefault(x => x.Id == zoneId)?.Boundary is { } boundary &&
+            if (actual is not null && devices.Any(device => device.Latitude is decimal lat && device.Longitude is decimal lng &&
+                (device.ZoneId is int zoneId ? layout.Zones.SingleOrDefault(x => x.Id == zoneId)?.Boundary : layout.Farm) is { } boundary &&
                 !BoundaryGeometry.Covers(boundary, lat, lng)))
                 throw new ValidationException("Có thiết bị nằm ngoài ranh giới thực tế. Hãy cập nhật vị trí trước khi gửi.");
             if (actual is not null && devices.Where(x => x.SensorNodeId.HasValue).GroupBy(x => x.SensorNodeId)

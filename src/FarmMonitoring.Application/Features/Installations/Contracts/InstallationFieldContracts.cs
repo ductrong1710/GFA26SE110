@@ -5,7 +5,7 @@ namespace FarmMonitoring.Application.Features.Installations;
 
 public sealed record FieldVersion(int ExpectedRevision, EvidenceImageData[]? Images = null);
 public sealed record FieldChannel(string MeasurementCode, string ChannelCode);
-public sealed record FieldSetup(int ExpectedRevision, string Kind, string HardwareCode, decimal Latitude, decimal Longitude,
+public sealed record FieldSetup(int ExpectedRevision, string Kind, string HardwareCode, decimal? Latitude, decimal? Longitude,
     FieldChannel[]? Channels, bool FunctionalCheck, string? Notes, int? UavGatewayId = null, int? SensorGatewayId = null,
     decimal? RawGpsLatitude = null, decimal? RawGpsLongitude = null, string? PositionAdjustmentReason = null, Guid? ProposedPointKey = null);
 public sealed record FieldFault(int ExpectedRevision, int? ReplacementSerialId, string Reason, EvidenceImageData[]? Images);
@@ -20,7 +20,8 @@ public sealed record FieldDevice(int SerialId, int? LineId, int? ZoneId, int Typ
     string[] Measurements, string? HardwareCode, decimal? Latitude, decimal? Longitude, bool Passed,
     IReadOnlyList<FieldReading> Readings, string? Notes, int? SensorNodeId = null,
     decimal? RawGpsLatitude = null, decimal? RawGpsLongitude = null, string? PositionAdjustmentReason = null, string? DeploymentRole = null,
-    int? GatewayId = null, string? GatewayType = null, int? UavGatewayId = null, int? SensorGatewayId = null, Guid? ProposedPointKey = null);
+    int? GatewayId = null, string? GatewayType = null, int? UavGatewayId = null, int? SensorGatewayId = null, Guid? ProposedPointKey = null,
+    string EquipmentScope = "ZONE", int? ConfirmedByUserId = null, DateTimeOffset? ConfirmedAt = null, bool PositionConfirmed = false);
 public sealed record FieldZone(int Id, string Name, string? Crop, BoundaryPolygon? Boundary, decimal? DeclaredAreaHa = null, double? SurveyAreaM2 = null, double? ActualAreaM2 = null);
 public sealed record FieldRequirement(int LineId, int? ZoneId, int Quantity, string Name, string? Sku, string EquipmentScope = "ZONE");
 public sealed record FieldFaultView(int SerialId, int LineId, string Serial, string? ReplacementSerial, string Reason, DateTimeOffset CreatedAt,
@@ -32,7 +33,7 @@ public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bo
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<FieldDevice> Devices, IReadOnlyList<FieldFaultView> Faults, IReadOnlyList<FieldReportView> Reports,
     FieldReportInput? Draft, bool CanComplete, int[]? RemoteSetupSerialIds = null,
     bool RequiresActualBoundary = false, InstallationGeometry? ActualGeometry = null, InstallationSurveyGeometry? SurveyGeometry = null,
-    SurveyVerificationView? Verification = null);
+    SurveyVerificationView? Verification = null, bool CanConfigureFarm = false);
 public sealed record FieldReportDetail(FieldReportView Report, FieldTripView Trip, IReadOnlyList<FieldZone> Zones,
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<FieldDevice> Devices, IReadOnlyList<FieldFaultView> Faults,
     EvidenceImageData[] Images, EvidenceImageData[] ArrivalImages, BoundaryPolygon? FarmBoundary = null,

@@ -31,6 +31,10 @@ public sealed class InstallationDeviceSetupConfiguration : IEntityTypeConfigurat
             t.HasCheckConstraint("ck_installation_setup_equipment_scope",
                 "(\"EquipmentScope\" = 'ZONE' AND \"ZoneId\" IS NOT NULL AND \"FarmId\" IS NULL) OR " +
                 "(\"EquipmentScope\" = 'FARM' AND \"ZoneId\" IS NULL AND \"FarmId\" IS NOT NULL AND \"SensorNodeId\" IS NULL)");
+            t.HasCheckConstraint("ck_installation_setup_coordinates",
+                "num_nonnulls(\"Latitude\", \"Longitude\") = 2 OR " +
+                "(\"EquipmentScope\" = 'FARM' AND \"GatewayId\" IS NOT NULL AND " +
+                "num_nonnulls(\"Latitude\", \"Longitude\", \"RawGpsLatitude\", \"RawGpsLongitude\") = 0)");
         });
         b.Property(x => x.EquipmentScope).HasMaxLength(4).HasDefaultValue("ZONE");
         b.HasOne<Farm>().WithMany().HasForeignKey(x => x.FarmId).OnDelete(DeleteBehavior.Restrict);
@@ -43,6 +47,7 @@ public sealed class InstallationDeviceSetupConfiguration : IEntityTypeConfigurat
         b.HasOne<SensorNode>().WithMany().HasForeignKey(x => x.SensorNodeId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Gateway>().WithMany().HasForeignKey(x => x.GatewayId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Uav>().WithMany().HasForeignKey(x => x.UavId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.ConfirmedByUserId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Latitude).HasPrecision(10, 7);
         b.Property(x => x.Longitude).HasPrecision(10, 7);
         b.Property(x => x.RawGpsLatitude).HasPrecision(10, 7);

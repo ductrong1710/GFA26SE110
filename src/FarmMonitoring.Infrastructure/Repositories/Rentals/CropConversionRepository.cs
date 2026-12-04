@@ -116,7 +116,7 @@ public sealed partial class CropConversionRepository(AppDbContext db, TimeProvid
                 monthly, supplemental?.StartDate is DateOnly start
                     ? new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime()
                     : term.StartsAt, term.EndsAt, term.ElectronicRentalId, x.RentalSupplementId,
-                x.SensorNodeId, x.Channels, x.Latitude, x.Longitude, signedLine is null ? expansionId : null);
+                x.SensorNodeId, x.Channels, x.Latitude!.Value, x.Longitude!.Value, signedLine is null ? expansionId : null);
         }).ToArray();
     }
 

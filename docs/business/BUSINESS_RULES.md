@@ -1222,6 +1222,10 @@ Sau transaction duyệt báo cáo tạo phương án, hold và snapshot cọc đ
 
 ### B9.1.3 — Đề xuất và dữ liệu thực tế
 
+Khi dòng thiết bị có điểm trong phương án AE đã duyệt, mỗi serial chính đã xuất phải đối chiếu một điểm của đúng dòng SKU và phạm vi. Một điểm chỉ dành cho một serial còn hiệu lực. Spare chưa sử dụng không cần điểm. Khi dùng spare hợp lệ, điểm chuyển theo dòng thiết bị, thông tin xác nhận trước đó ở lại với serial lỗi và KTV xác nhận lại serial thay thế. Hồ sơ chưa có điểm AE vẫn lưu vị trí thực tế.
+
+Vị trí xác nhận nằm trong ranh giới thực tế của Zone hoặc Farm tương ứng. Có thể lưu GPS gốc ngoài ranh giới nếu vị trí xác nhận hợp lệ và có lý do điều chỉnh. UAV cấp Farm lưu điểm cất/hạ cánh. UAV Gateway cấp Farm lưu tham chiếu lượt gắn tới điểm của UAV và không có tọa độ riêng. Xác nhận hiện trường cho thiết bị cấp Farm chỉ khả dụng trong fixture cô lập.
+
 SKU được phân loại bằng thuộc tính nghiệp vụ của danh mục kho. Dữ liệu điểm và liên kết trong báo cáo là phương án dự kiến. Dữ liệu xác nhận của KTV được lưu riêng và việc đọc báo cáo AE không cấp quyền thu thập. Checklist của báo cáo mới có mục xác nhận lại thông tin AE đã ghi, ranh giới, vị trí thiết bị và kết nối dự kiến. KTV có thể xác nhận giữ nguyên và nhập lý do khi khác. GPS gốc và điểm xác nhận được lưu riêng. Kết quả thực tế khác đáng kể tiếp tục qua cơ chế xét duyệt sai lệch hiện có.
 
 Tính thiết bị dùng chung cấp Farm một lần theo thời hạn Zone dài nhất vẫn đang chờ triển khai. Duyệt báo cáo giữ số lượng khả dụng ngay, kể cả khi AE chưa về công ty. Hạn thanh toán chỉ có hiệu lực khi có link. PayOS nhận hạn tuyệt đối 48 giờ tính từ lúc bắt đầu lượt tạo link, và hệ thống ghi hạn hiệu lực đó vào phiếu giữ kho khi link được xác nhận. Retry hoặc gửi lại link hiện tại dùng cùng hạn.
