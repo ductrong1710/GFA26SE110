@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from gateway.http import HttpClient
+from gateway.network.http import HttpClient
 
 
 @contextmanager

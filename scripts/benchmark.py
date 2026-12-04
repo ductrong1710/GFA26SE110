@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 import time
 import tracemalloc
 
-from gateway.backend import SyncWorker
-from gateway.storage import Store
+from gateway.backend.delivery import SyncWorker
+from gateway.storage.database import Store
 
 
 class Receiver:

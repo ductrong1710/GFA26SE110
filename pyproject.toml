@@ -19,7 +19,7 @@ pi-gateway = "gateway.main:main"
 include = ["gateway*", "mocks*"]
 
 [tool.setuptools.package-data]
-gateway = ["migrations/*.sql"]
+"gateway.storage" = ["migrations/*.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

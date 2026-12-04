@@ -2,7 +2,7 @@
 
 Ground gateway for GFA26SE110, branch `pi`, with code at the repository root. The current hardware target is Raspberry Pi 4 Model B 4 GB running Raspberry Pi OS Lite 64-bit. Runtime uses Python 3.11+, SQLite WAL and bounded HTTP/UDP from the standard library.
 
-**IoT roadmap Phase 1:** DJI Tello SDK, flight correction, route execution and video stream control have been removed. No replacement aircraft controller exists. Flight commands return `AIRCRAFT_CONTROLLER_NOT_CONFIGURED`; neither configuration flags nor an approved Backend plan enable flight. CSI camera integration belongs to a later phase.
+**Current scope: IoT roadmap Phase 2, feature-based organization.** Phase 1 behavior remains: DJI Tello SDK, flight correction, route execution and video stream control have been removed. No replacement aircraft controller exists. Flight commands return `AIRCRAFT_CONTROLLER_NOT_CONFIGURED`; neither configuration flags nor an approved Backend plan enable flight. CSI camera integration belongs to a later phase.
 
 ## Local verification
 
@@ -45,11 +45,34 @@ Physical ground commands take `--config /etc/pi-gateway/gateway.json` before the
 
 ## Documentation
 
-- [Architecture](docs/architecture.md) and [safety/recovery](docs/flight-safety.md)
-- [Deployment, configuration and systemd](docs/deployment.md)
-- [GPS receiver](docs/gps.md) and [UDP wire protocol](docs/gps-udp-protocol.md)
-- [Sensor contract](docs/sensor-contract.md) and [Backend integration](docs/backend-integration.md)
-- [Compatibility](docs/compatibility.md) and [video storage/proposed API](docs/video-contract.md)
-- [Verification](docs/verification.md) and [ground hardware checklist](docs/hardware-checklist.md)
+- [Architecture](docs/architecture/architecture.md) and [safety/recovery](docs/hardware/flight-safety.md)
+- [Deployment, configuration and systemd](docs/deployment/deployment.md)
+- [GPS receiver](docs/hardware/gps.md) and [UDP wire protocol](docs/api/gps-udp-protocol.md)
+- [Sensor contract](docs/api/sensor-contract.md) and [Backend integration](docs/api/backend-integration.md)
+- [Compatibility](docs/architecture/compatibility.md) and [video storage/proposed API](docs/api/video-contract.md)
+- [Verification](docs/testing/verification.md) and [ground hardware checklist](docs/hardware/hardware-checklist.md)
 
-Earlier handoff reports are preserved with historical banners. Workspace-wide roadmap/progress lives at `D:/Learning/SEP/docs/development/IOT_IMPLEMENTATION_PROGRESS.md`; current Phase 1 report is `D:/Learning/SEP/docs/development/IOT_PHASE_1_REPORT.md`. Backend/Frontend/ESP branches were not edited in this phase.
+Earlier handoff reports are preserved with historical banners. Workspace-wide roadmap/progress lives at `D:/Learning/SEP/docs/development/IOT_IMPLEMENTATION_PROGRESS.md`; Phase 1 historical report is `D:/Learning/SEP/docs/development/IOT_PHASE_1_REPORT.md`. Current [Phase 2 refactor report](docs/development/PI_REFACTOR_REPORT.md) and [feature map](docs/architecture/FEATURE_MAP.md) describe the source layout. Backend/Frontend/ESP branches were not edited in this phase.
+
+## Find code by feature
+
+```text
+gateway/
+  main.py                    # unchanged CLI/module entrypoint
+  core/                      # configuration and worker runtime
+  backend/                   # device API client, sync/result/telemetry delivery
+  sensors/                   # registration, trusted identity, collection and ACK
+  missions/                  # validation, lifecycle, durable recovery
+  aircraft/                  # explicit unavailable controller boundary
+  navigation/                # GPS parser, math and authenticated UDP input
+  network/                   # bounded HTTP and Linux route/AP diagnostics
+  storage/                   # SQLite database and unchanged SQL migrations
+  video/                     # existing media storage/probing/upload queue
+mocks/                       # loopback sensor/Backend/GPS/media fixtures
+tests/                       # feature suites, helpers, integration and shared fixtures
+docs/                        # architecture, api, hardware, deployment, testing, development
+```
+
+Use [FEATURE_MAP](docs/architecture/FEATURE_MAP.md) for exact file/test paths. Implementations use explicit feature-module imports; package exports retain common imports such as `from gateway.storage import Store`. Module paths `gateway.config`, `gateway.gps`, `gateway.gps_udp` and `gateway.http` have moved; local scripts must use their mapped locations. There are no sys.modules aliases or parallel legacy implementation files. Config names, CLI/systemd entrypoint, database runtime path and HTTP contracts are unchanged.
+
+Run the full test suite from the repository root. A feature can be checked alone, e.g. `python -m pytest tests/navigation -q`. Build a distributable wheel using `python -m pip wheel . --no-deps --wheel-dir dist`. When updating an existing checkout, keep a backup of generated build artifacts outside the project before rebuilding so stale pre-refactor modules cannot enter the wheel. Do not copy a working `.env`, database or venv into a package.

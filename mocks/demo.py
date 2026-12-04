@@ -4,12 +4,12 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from gateway.aircraft import AircraftUnavailable, SafetyController, NOT_CONFIGURED
-from gateway.backend import BackendClient, ResultWorker, SyncWorker
-from gateway.http import UnsentError
-from gateway.missions import MissionEngine
-from gateway.sensors import Collector, RegistrationRegistry, make_server
-from gateway.storage import Store
+from gateway.aircraft.safety import AircraftUnavailable, SafetyController, NOT_CONFIGURED
+from gateway.backend.delivery import BackendClient, ResultWorker, SyncWorker
+from gateway.network.http import UnsentError
+from gateway.missions.engine import MissionEngine
+from gateway.sensors.collection import Collector, RegistrationRegistry, make_server
+from gateway.storage.database import Store
 from mocks.backend import BackendMock
 from mocks.sensor import SensorMock, LoopbackSensorHttp, mock_server, serving
 
