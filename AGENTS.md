@@ -48,10 +48,10 @@ backend/
 │   ├── FarmMonitoring.UnitTests/
 │   └── FarmMonitoring.IntegrationTests/
 ├── AGENTS.md
-├── ARCHITECTURE.md
-├── DATABASE.md
-├── API.md
-└── BUSINESS_RULES.md
+└── docs/
+    ├── architecture/      ARCHITECTURE.md, DATABASE.md, FEATURE_MAP.md
+    ├── api/               API.md
+    └── business/          BUSINESS_RULES.md
 ```
 
 Dependency direction:
@@ -121,24 +121,8 @@ Typical contents:
 
 ```text
 Application/
-├── Interfaces/
-├── DTOs/
-├── Features/
-│   ├── Auth/
-│   ├── Users/
-│   ├── Farms/
-│   ├── Zones/
-│   ├── Sensors/
-│   ├── UAVs/
-│   ├── Gateways/
-│   ├── Missions/
-│   ├── Telemetry/
-│   ├── SensorData/
-│   ├── Alerts/
-│   └── Reports/
-├── Validators/
-├── Mappings/
-└── Common/
+├── Features/<Feature>/   Services, Contracts, Interfaces, Rules, Validators where needed
+└── Common/               Exceptions, Interfaces, Pagination, Utilities
 ```
 
 Application defines interfaces for repositories and infrastructure services.
@@ -165,15 +149,14 @@ Contains implementation details:
 
 ```text
 Infrastructure/
-├── Persistence/
-│   ├── AppDbContext.cs
-│   ├── Configurations/
-│   ├── Repositories/
-│   └── Migrations/
+├── Persistence/          AppDbContext, Configurations/<Feature>, Seeders, Migrations
+├── Repositories/<Feature>/
 ├── Authentication/
-├── Email/
+├── Integrations/         Payments/PayOs, Email, Media
 ├── BackgroundJobs/
-└── Services/
+├── Configuration/
+├── Options/
+└── DependencyInjection/
 ```
 
 Infrastructure responsibilities:
@@ -543,7 +526,7 @@ FAILED
 CANCELLED
 ```
 
-Do not invent extra mission states without updating `BUSINESS_RULES.md`.
+Do not invent extra mission states without updating `docs/business/BUSINESS_RULES.md`.
 
 ---
 
@@ -708,29 +691,29 @@ Before changing code:
 
 1. inspect relevant existing code
 2. inspect `AGENTS.md`
-3. inspect `ARCHITECTURE.md`
-4. inspect `DATABASE.md` for DB changes
-5. inspect `API.md` for endpoint changes
-6. inspect `BUSINESS_RULES.md` for domain behavior
+3. inspect `docs/architecture/ARCHITECTURE.md`
+4. inspect `docs/architecture/DATABASE.md` for DB changes
+5. inspect `docs/api/API.md` for endpoint changes
+6. inspect `docs/business/BUSINESS_RULES.md` for domain behavior
 
 When changing the database:
 
 - update entity
 - update EF configuration
 - create migration
-- update `DATABASE.md`
+- update `docs/architecture/DATABASE.md`
 - update affected tests
 
 When changing an API:
 
 - update controller/contract
-- update `API.md`
+- update `docs/api/API.md`
 - update Swagger behavior
 - update tests
 
 When changing business behavior:
 
-- update `BUSINESS_RULES.md`
+- update `docs/business/BUSINESS_RULES.md`
 - update tests
 
 ---
@@ -790,3 +773,12 @@ Engineer/Technician work uses assignment-scoped workflow APIs. Rental assignment
 ### Mission ownership on shared farms
 
 An owner must be the recorded mission creator and a current member of its farm to read a mission, its launch state, results, telemetry or collection attempts. The same scope applies to mission filters, lists, mission reports and dashboard counts. Admin reads across owners. A device support request may only link a mission created by the reporting owner.
+
+## Feature folder organization
+
+Use [FEATURE_MAP](docs/architecture/FEATURE_MAP.md) to find the owning feature across layers.
+Keep shared HTTP contracts in API Contracts and shared application interfaces in Common/Interfaces.
+Existing C# namespaces remain intentionally stable after the 2026-12-04 folder-only refactor;
+moving a file does not require renaming types, regenerating migrations or changing API schemas.
+Keep feature-owned repository interfaces with their Application feature and implementations in
+Infrastructure Repositories/<Feature>. Do not split compound files merely to mirror folders.
