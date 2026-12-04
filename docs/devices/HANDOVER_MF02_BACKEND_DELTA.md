@@ -1087,6 +1087,10 @@ try {
 
 #### Catalog driver và chân hiện trường
 
+Màn KTV gửi danh sách `{serialId, signalPin?}` tới PUT `/field-work/connections/sensor-gateways/{serialId}`. Khi bỏ trường `channels`, Backend lấy phép đo từ SKU và driver, dùng lại mã từ binding hiện có hoặc phiên bản cũ của serial trên cùng Sensor Gateway, rồi mới sinh mã mới. Mã mới có dạng `mf01-<id dòng serial xuất kho>-<mã phép đo>`. Phép đo legacy ngoài catalog dùng hậu tố SHA-256 ổn định của mã phép đo đã chuẩn hóa. Client cũ có thể gửi `channels` rõ ràng theo hợp đồng hiện hành. Dữ liệu đọc cấu hình vẫn chứa serial, driver, một chân tín hiệu trên mỗi cảm biến và từng cặp `measurementCode/channelCode`.
+
+Đổi chân hoặc lưu lại cùng cấu hình không đổi mã kênh. Serial xuất kho thay thế nhận định danh mới nếu chưa có binding tương ứng. Các kênh lịch sử vẫn thuộc Node và hồ sơ cũ. DHT11 có hai mã kênh cho hai phép đo cùng một chân. Một đầu dò đất dùng A0 và một mã kênh. Version/hash tiếp tục bao gồm payload đã chuẩn hóa sau khi sinh kênh. ACK và quyền thu thập dùng hành vi hiện hành. Firmware vẫn cần áp dụng ánh xạ này khi xử lý dữ liệu thật.
+
 Đọc catalog qua GET `/api/installations/hardware-catalog`. Backend quản lý driver và profile board theo SKU. Profile `NODEMCU_V2_ESP12E` dựa trên target NodeMCU 1.0 / ESP-12E `nodemcuv2_physical` trong branch `origin/ESP6288`. Mã PCB, revision, sơ đồ chia áp ADC và module cảm biến của thiết bị thực tế cần được xác nhận tại lab.
 
 | Driver | Tín hiệu | Chân dùng trong phương án | Kênh đo |

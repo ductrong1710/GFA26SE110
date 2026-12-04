@@ -1667,8 +1667,15 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             Dht(northSensors[1], "b", "GPIO4"))).StatusCode);
         var dhtA = Dht(northSensors[0], "a", "GPIO4");
         Assert.Equal(HttpStatusCode.BadRequest, (await Save(northGateways[0], dhtA with
-            { Channels = [dhtA.Channels[0], dhtA.Channels[1] with { Pin = "GPIO5" }] })).StatusCode);
-        var digital = await Saved(northGateways[0], dhtA, Dht(northSensors[1], "b", "GPIO5"));
+            { Channels = [dhtA.Channels![0], dhtA.Channels[1] with { Pin = "GPIO5" }] })).StatusCode);
+        var firstAutomatic = new FieldClusterSensorInput(northSensors[0].SerialId, SignalPin: "GPIO4");
+        var secondAutomatic = new FieldClusterSensorInput(northSensors[1].SerialId, SignalPin: "GPIO5");
+        Assert.Equal(HttpStatusCode.BadRequest, (await Save(northGateways[0], firstAutomatic,
+            secondAutomatic with { SignalPin = "GPIO4" })).StatusCode);
+        var digital = await Saved(northGateways[0], firstAutomatic, secondAutomatic);
+        var unchanged = (await Read(await Save(northGateways[0], firstAutomatic, secondAutomatic)))
+            .Deserialize<FieldConfigurationVersion>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal((digital.Version, digital.Hash), (unchanged.Version, unchanged.Hash));
         Assert.Equal(analog.Version + 1, digital.Version);
         Assert.True(digital.Configuration.WiringValidated);
         Assert.Equal("GPIO4", Assert.Single(digital.Configuration.Sensors, sensor => sensor.SerialId == northSensors[0].SerialId).SignalPin);
@@ -1677,6 +1684,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         {
             Assert.Equal("DHT11", sensor.DriverCode);
             Assert.Equal(2, sensor.Channels.Length);
+            Assert.All(sensor.Channels, channel => Assert.Equal($"mf01-{sensor.SerialId}-{channel.MeasurementCode}", channel.ChannelCode));
         });
         Assert.Null(digital.SensorGatewayAcknowledgedAt);
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(path + "/reports", new FieldReportInput(revision,
