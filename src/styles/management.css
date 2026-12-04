@@ -125,6 +125,16 @@
 .technical-fee-preview dd { margin: 0; font-weight: 650; }
 .management-dialog.crop-flex-dialog { width: min(760px, calc(100vw - 32px)); }
 .management-dialog.pricing-history-dialog { width: min(760px, calc(100vw - 32px)); }
+.management-dialog.installation-connection-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, calc(100vw - 32px));
+  overflow: hidden;
+}
+.installation-connection-dialog > form { min-height: 0; overflow-y: auto; }
+.installation-connection-dialog > header, .installation-connection-dialog > footer { flex-shrink: 0; }
+.installation-connection-dialog footer p { flex-basis: 100%; margin: 0; }
+.installation-connection-status { display: grid; gap: 6px; padding-inline-start: 20px; }
 .pricing-history-detail { min-width: 0; overflow-wrap: anywhere; }
 .app-ui-data-table.crop-flex-table table { min-width: 480px; }
 .crop-flex-notes { list-style: disc; padding-inline-start: 20px; }

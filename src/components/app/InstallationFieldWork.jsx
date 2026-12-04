@@ -116,7 +116,8 @@ export default function InstallationFieldWork({ job, onChanged }) {
     </SectionCard>}
 
     {trip.installationStartedAt && <InstallationConnections jobId={job.id} revision={view.revision}
-      zones={view.zones} selectedZone={selectedZone} onSaved={() => { query.reload(); onChanged() }} />}
+      farmName={view.surveyGeometry?.farmName ?? job.farmName} zones={view.zones} selectedZone={selectedZone}
+      onSaved={() => { query.reload(); onChanged() }} />}
 
     <SectionCard title="Thiết bị dự phòng, thiết bị lỗi và cấp bổ sung">
       <h3>Thiết bị dự phòng còn lại</h3>
