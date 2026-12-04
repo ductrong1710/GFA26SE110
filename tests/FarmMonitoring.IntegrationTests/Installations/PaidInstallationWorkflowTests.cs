@@ -880,7 +880,9 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         var lead = "/api/consultations/" + consultationId;
         var reportPath = lead + "/online-report";
         await ConsultationTestAssignment.AssignAsync(admin, engineer, lead);
-        await ReadAsync(await engineer.PutAsJsonAsync(lead + "/channel", new { channel = "ONLINE", expectedRevision = 0 }));
+        var processing = await ReadAsync(await engineer.PutAsJsonAsync(lead + "/channel",
+            new { channel = "ONLINE", expectedRevision = 0 }));
+        var processingVersion = processing.GetProperty("processingVersion").GetInt32();
         var item = await OnlineConsultationReportTests.ImportTestProduct(admin, verifying ? 2 : 1);
         var policy = await ReadAsync(await engineer.GetAsync(lead + "/crop-flex-policy"));
         var newShape = new BoundaryPolygon("Polygon", [[[105.81, 9.81], [105.84, 9.81], [105.84, 9.84], [105.81, 9.84], [105.81, 9.81]]]);
@@ -890,11 +892,15 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             CropFlex: new("STANDARD", policy.GetProperty("policyVersionId").GetInt32()));
         var content = OnlineConsultationReportTests.CompleteFixture(new OnlineReportContent("Không sử dụng tên nhập tay",
             "", 1, "ha", "Mít", null, null, null, "CUSTOMER", null, null, null, [zone]));
-        Assert.Equal(HttpStatusCode.Conflict, (await engineer.PutAsJsonAsync(reportPath + "/draft",
-            new SaveOnlineReport(0, content with { Boundary = wrongShape }))).StatusCode);
-        var saved = await ReadAsync(await engineer.PutAsJsonAsync(reportPath + "/draft", new SaveOnlineReport(0, content)));
+        using var invalidBoundary = await engineer.PutAsJsonAsync(reportPath + "/draft",
+            new SaveOnlineReport(0, content with { Boundary = wrongShape }, processingVersion));
+        Assert.Equal(HttpStatusCode.Conflict, invalidBoundary.StatusCode);
+        var error = await invalidBoundary.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Không thể chỉnh sửa ranh giới trang trại trong hồ sơ Zone mới.", error.GetProperty("message").GetString());
+        var saved = await ReadAsync(await engineer.PutAsJsonAsync(reportPath + "/draft",
+            new SaveOnlineReport(0, content, processingVersion)));
         var submitted = await ReadAsync(await engineer.PostAsJsonAsync(reportPath + "/submit",
-            new OnlineReportVersion(saved.GetProperty("version").GetInt32())));
+            new OnlineReportVersion(saved.GetProperty("version").GetInt32(), processingVersion)));
         await ReadAsync(await admin.PostAsJsonAsync(reportPath + "/review",
             new ReviewOnlineReport(submitted.GetProperty("version").GetInt32(), true, null)));
 
