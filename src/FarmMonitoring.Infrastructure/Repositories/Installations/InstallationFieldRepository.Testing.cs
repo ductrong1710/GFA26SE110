@@ -282,7 +282,8 @@ public sealed partial class InstallationFieldRepository
         TestAttempts.AsNoTracking().Where(attempt => attempt.InstallationJobId == jobId)
             .OrderByDescending(attempt => attempt.Number).FirstOrDefaultAsync(ct);
 
-    private async Task<bool> TestPermitsCompletionAsync(InstallationTestAttempt? attempt, DateTimeOffset now, CancellationToken ct)
+    private async Task<bool> TestPermitsCompletionAsync(InstallationTestAttempt? attempt, DateTimeOffset now, CancellationToken ct,
+        bool requireOpenInstallation = true)
     {
         if (attempt is null) return true;
         var evidence = Evidence(attempt);
@@ -291,7 +292,7 @@ public sealed partial class InstallationFieldRepository
             return false;
         if (!IsFromTrip(attempt, await LatestTripAsync(attempt.InstallationJobId, ct))) return false;
         var snapshot = Read<InstallationTestSnapshot>(attempt.SnapshotJson);
-        return await TestSnapshotCurrentAsync(attempt, snapshot, snapshot.GatewayId, now, ct);
+        return await TestSnapshotCurrentAsync(attempt, snapshot, snapshot.GatewayId, now, ct, requireOpenInstallation);
     }
 
     public async Task<InstallationTestDeviceResponse> TestDeviceEventAsync(int gatewayId, int attemptId,
@@ -375,15 +376,16 @@ public sealed partial class InstallationFieldRepository
     }
 
     private async Task<bool> TestSnapshotCurrentAsync(InstallationTestAttempt attempt, InstallationTestSnapshot snapshot,
-        int gatewayId, DateTimeOffset now, CancellationToken ct)
+        int gatewayId, DateTimeOffset now, CancellationToken ct, bool requireOpenInstallation = true)
     {
-        var rows = await DeviceConfigurationRows(gatewayId).Where(row => row.JobId == attempt.InstallationJobId &&
+        var rows = await DeviceConfigurationRows(gatewayId, requireOpenInstallation).Where(row => row.JobId == attempt.InstallationJobId &&
             row.Registration.UavGatewayId == gatewayId).AsNoTracking().ToArrayAsync(ct);
         if (rows.Length != snapshot.Configurations.Length ||
             await db.InstallationJobs.AnyAsync(job => job.Id == attempt.InstallationJobId && job.TechnicianId != attempt.TechnicianId, ct))
             return false;
         foreach (var row in rows)
-            if (!snapshot.Configurations.Any(version => version.Id == row.Id && version.Hash == row.PayloadHash) ||
+            if (row.UavGatewayAcknowledgedAt is null || row.SensorGatewayAcknowledgedAt is null ||
+                !snapshot.Configurations.Any(version => version.Id == row.Id && version.Hash == row.PayloadHash) ||
                 !await ConfigurationCurrentAsync(row, now, ct)) return false;
         return true;
     }

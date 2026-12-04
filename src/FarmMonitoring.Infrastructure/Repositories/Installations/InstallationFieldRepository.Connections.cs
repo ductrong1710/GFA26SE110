@@ -293,7 +293,7 @@ public sealed partial class InstallationFieldRepository
         return ConfigurationView(row);
     }
 
-    private IQueryable<InstallationGatewayConfiguration> DeviceConfigurationRows(int gatewayId)
+    private IQueryable<InstallationGatewayConfiguration> DeviceConfigurationRows(int gatewayId, bool requireOpenInstallation = true)
     {
         var allowFarm = farmRentalTesting?.Enabled == true;
         return Configurations.Include(x => x.Job).ThenInclude(job => job.InstallationRequest)
@@ -305,8 +305,8 @@ public sealed partial class InstallationFieldRepository
                 row.SensorGatewaySetup.ReleasedAt == null && row.UavGatewaySetup.ReleasedAt == null &&
                 (row.UavGatewaySetup.ZoneId != null || row.UavGatewaySetup.StockSerial.Report.JobId != row.JobId || allowFarm) &&
                 row.Registration.UavGateway.UavId != null && db.Uavs.Any(u => u.Id == row.Registration.UavGateway.UavId && u.IsActive) &&
-                row.Job.Status == InstallationJobStatus.IN_PROGRESS &&
-                Trips.Any(trip => trip.JobId == row.JobId && trip.InstallationStartedAt != null && trip.InstallationCompletedAt == null));
+                (!requireOpenInstallation || row.Job.Status == InstallationJobStatus.IN_PROGRESS &&
+                Trips.Any(trip => trip.JobId == row.JobId && trip.InstallationStartedAt != null && trip.InstallationCompletedAt == null)));
     }
 
     private async Task<bool> ConfigurationCurrentAsync(InstallationGatewayConfiguration row, DateTimeOffset now, CancellationToken ct)

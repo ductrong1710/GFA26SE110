@@ -11,11 +11,13 @@ public sealed record AcceptanceRound(int Id, int ReportId, int ReportRevision, s
     int? DecidedById, DateTimeOffset? DecidedAt, string? ConfirmationText, string? Note, int[] SerialIds, bool OtherIssue,
     string? Resolution, int? ResolvedById, DateTimeOffset? ResolvedAt, string? ResolutionNote);
 public sealed record AcceptanceChannel(int Id, string Code, string Name, string? Unit, DateTimeOffset Since, decimal? Value, DateTimeOffset? MeasuredAt);
-public sealed record AcceptanceDevice(int SerialId, int LineId, int ZoneId, string Name, string Serial, string[] Measurements,
-    decimal? Latitude, decimal? Longitude, bool Passed, IReadOnlyList<FieldReading> CheckedReadings, IReadOnlyList<AcceptanceChannel> Latest);
+public sealed record AcceptanceDevice(int SerialId, int LineId, int? ZoneId, string Name, string Serial, string[] Measurements,
+    decimal? Latitude, decimal? Longitude, bool Passed, IReadOnlyList<FieldReading> CheckedReadings, IReadOnlyList<AcceptanceChannel> Latest,
+    string? Sku = null);
 public sealed record AcceptanceView(int JobId, int RequestId, int JobRevision, string JobStatus, string FarmName, string Address,
     string CustomerName, BoundaryPolygon? FarmBoundary, DateTimeOffset? CompletedAt, DateTimeOffset? ReviewedAt, bool CanDecide,
     bool CanResolve, AcceptanceRound Round, IReadOnlyList<AcceptanceRound> History, IReadOnlyList<FieldZone> Zones,
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<AcceptanceDevice> Devices,
     EvidenceImageData[] InstallationImages, EvidenceImageData[] ComplaintImages, int? RentalSupplementId = null,
-    double? FarmAreaM2 = null, bool HasActualGeometry = false, int? ZoneExpansionId = null);
+    double? FarmAreaM2 = null, bool HasActualGeometry = false, int? ZoneExpansionId = null,
+    int? TestPassed = null, int? TestTotal = null);

@@ -193,6 +193,9 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
                     trip.ReturnStartedAt = now;
                     break;
                 case "finish-return" when trip.ReturnStartedAt != null && trip.ReturnedAt == null:
+                    if (trip.TechnicianId != actor)
+                        throw new ConflictException("Chỉ kỹ thuật viên của chuyến công tác được xác nhận trở về.");
+                    await FinishStockReturnAsync(jobId, trip, request.StockReturns, actor, now, ct);
                     trip.ReturnedAt = now;
                     break;
                 default:
@@ -226,12 +229,32 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         var verifying = scope.Technician && scope.Job.Status is InstallationJobStatus.IN_PROGRESS or InstallationJobStatus.REWORK;
         var verification = layout.Checks is { Length: > 0 } checks && (verifying || stored?.Verification is not null)
             ? SurveyVerification.View(checks, draft?.Verification ?? stored?.Verification?.Results ?? [], actual, layout.Survey) : null;
+        var attempt = await LatestTestAsync(jobId, ct);
+        var block = await ReportBlockAsync(required ? layout : layout with { Survey = null }, devices, actual, verification,
+            attempt, now, ct, review: scope.Job.Status == InstallationJobStatus.REWORK);
+        var attempts = attempt is null ? [] : await TestAttempts.AsNoTracking().Where(row => row.InstallationJobId == jobId).ToArrayAsync(ct);
+        var result = attempt is null ? null : Evidence(attempt).Results;
+        var entries = attempts.SelectMany(row => Evidence(row).Remediations ?? []).ToArray();
+        var reporting = attempt?.State is not (InstallationTestState.Prepared or InstallationTestState.Flying or InstallationTestState.Syncing);
+        var readiness = new FieldReportReadiness(reporting ? block.Reason : "Chờ lần kiểm thử đang thực hiện kết thúc.",
+            reporting ? block.WorkArea : "tests", devices.Count(device => device.PositionConfirmed),
+            result?.Count(row => row.Status == InstallationTestSensorStatus.Passed), result?.Length,
+            entries.Count(entry => entry.Action == "repair"), entries.Count(entry => entry.Action == "replace"),
+            result?.Count(row => row.Status != InstallationTestSensorStatus.Passed) ?? 0, reporting,
+            entries.Count(entry => entry.Action == "unresolved"));
+        var stockReturns = trips.LastOrDefault() is { ReturnStartedAt: not null, ReturnedAt: null } returning
+            ? await StockReturnQuery(jobId, returning).Select(row => new FieldStockReturnCandidate(
+                row.Id, row.Device.DeviceCode, db.Set<InventoryDeviceType>().Where(type => type.Id == row.Device.ProductId)
+                    .Select(type => type.Title).Single(), db.Set<InventoryDeviceType>().Where(type => type.Id == row.Device.ProductId)
+                    .Select(type => type.Sku).Single(), row.Device.Status == InventoryDeviceStatus.Damaged ? "damaged" :
+                    row.ProposalLineId == null && row.RentalSupplementLineId == null ? "good" : "missing")).ToArrayAsync(ct) : null;
+        var retained = stockReturns is null ? 0 : await ApprovedSerials(jobId).CountAsync(row =>
+            row.ReleasedAt == null && Setups.Any(setup => setup.StockSerialId == row.Id && setup.ReleasedAt == null), ct);
         return new(scope.Job.Revision, scope.Job.Status.CurrentStatus().ToString(), scope.Technician, scope.Admin, now,
             tripViews, layout.Zones, layout.Farm, Requirements(layout), devices, faults.Select(x => x with { Images = null }).ToArray(),
-            reports.Select(ReportView).ToArray(), draft?.Report, Complete(required ? layout : layout with { Survey = null }, devices, actual)
-                && await TestPermitsCompletionAsync(await LatestTestAsync(jobId, ct), now, ct),
+            reports.Select(ReportView).ToArray(), draft?.Report, block.Reason is null,
             remote is null ? null : remote.OtherIssue ? devices.Where(IsMain).Select(x => x.SerialId).ToArray() : remote.AffectedSerialIds,
-            required, actual, layout.Survey, verification, CanConfigureFarm(scope));
+            required, actual, layout.Survey, verification, CanConfigureFarm(scope), readiness, stockReturns, retained);
     }
 
     private bool CanConfigureFarm(Scope scope) =>

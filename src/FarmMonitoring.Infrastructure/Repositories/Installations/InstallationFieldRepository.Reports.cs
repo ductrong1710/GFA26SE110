@@ -12,7 +12,8 @@ public sealed partial class InstallationFieldRepository
 {
     private sealed record ReportSnapshot(FieldZone[] Zones, FieldRequirement[] Requirements, FieldDevice[] Devices, FieldFaultView[] Faults,
         BoundaryPolygon? FarmBoundary = null, InstallationGeometry? ActualGeometry = null, InstallationSurveyGeometry? SurveyGeometry = null,
-        int GeometryVersion = 0, SurveyVerificationView? Verification = null);
+        int GeometryVersion = 0, SurveyVerificationView? Verification = null, InstallationTestView[]? Tests = null,
+        int? BasisTestId = null, string? FarmName = null, FieldTripView? Trip = null);
 
     private static bool Complete(Layout layout, FieldDevice[] devices, InstallationGeometry? actual) => layout.Lines.Length != 0 &&
         (layout.Survey is null || actual?.CompleteFor(layout.Zones.Select(x => x.Id)) == true) &&
@@ -22,7 +23,8 @@ public sealed partial class InstallationFieldRepository
 
     private static FieldReportView ReportView(InstallationReport report) => new(report.Id, report.FieldTripId!.Value, report.Revision,
         report.FieldComplete!.Value, report.Notes, report.Issues, report.ProposedReturnVisitAt,
-        report.Approved switch { true => Approved, false => Returned, _ => Pending }, report.ReviewNote, report.CreatedAt);
+        report.Approved switch { true => Approved, false => Returned, _ => Pending }, report.ReviewNote, report.CreatedAt,
+        report.TechnicianId, report.ReviewedAt);
 
     public async Task<FieldReportDetail> ReportAsync(int jobId, int reportId, int actor, CancellationToken ct)
     {
@@ -32,10 +34,58 @@ public sealed partial class InstallationFieldRepository
             ?? throw new NotFoundException("Không tìm thấy báo cáo của nhiệm vụ.");
         var trip = await Trips.AsNoTracking().SingleAsync(x => x.Id == row.FieldTripId, ct);
         var snapshot = Read<ReportSnapshot>(row.FieldSnapshotJson!);
-        return new(ReportView(row), TripView(trip), snapshot.Zones, snapshot.Requirements, snapshot.Devices, snapshot.Faults,
+        return new(ReportView(row), snapshot.Trip ?? TripView(trip), snapshot.Zones, snapshot.Requirements, snapshot.Devices, snapshot.Faults,
             EvidenceImages.Encode(row.Images).ToArray(),
             trip.ArrivalImagesJson is { } json ? Read<EvidenceImageData[]>(json) : [], snapshot.FarmBoundary,
-            snapshot.ActualGeometry, snapshot.SurveyGeometry, snapshot.Verification);
+            snapshot.ActualGeometry, snapshot.SurveyGeometry, snapshot.Verification, snapshot.Tests, snapshot.BasisTestId, snapshot.FarmName);
+    }
+
+    private async Task<(string? Reason, string? WorkArea)> ReportBlockAsync(Layout layout, FieldDevice[] devices,
+        InstallationGeometry? actual, SurveyVerificationView? verification, InstallationTestAttempt? attempt,
+        DateTimeOffset now, CancellationToken ct, bool review = false)
+    {
+        if (attempt is null && !layout.Lines.Any(line => line.ZoneId is null))
+            return Complete(layout, devices, actual) ? (null, null) : ("Thiết bị chưa đủ hoặc chưa đạt kiểm tra tại chỗ.", "devices");
+        if (layout.Lines.Length == 0 || layout.Survey is not null && actual?.CompleteFor(layout.Zones.Select(zone => zone.Id)) != true ||
+            layout.Lines.Any(line => devices.Count(device => device.LineId == line.Id && device.TypeId == line.TypeId &&
+                device.ZoneId == line.ZoneId && device.PositionConfirmed) != line.Quantity))
+            return ("Xác nhận đủ thiết bị và ranh giới thực tế trong tab Thiết bị.", "devices");
+        if (layout.Checks?.Any(check => check.Required && verification?.Results.Any(result => result.Id == check.Id) != true) == true)
+            return ("Hoàn tất các mục xác minh bắt buộc trong tab Thiết bị.", "devices");
+        if (!await TestPermitsCompletionAsync(attempt, now, ct, requireOpenInstallation: !review) || attempt is null)
+            return ("Cần lần kiểm thử toàn Farm mới nhất đạt đầy đủ trên cấu hình hiện tại. Kiểm tra vị trí, đấu nối và ACK, rồi mở tab Kiểm thử.", "tests");
+        return (null, null);
+    }
+
+    private static FieldDevice[] ReportDevices(FieldDevice[] devices, InstallationTestView? basis)
+    {
+        if (basis?.Results is not { } results) return devices;
+        var sensors = basis.Snapshot.Configurations.SelectMany(version => version.Configuration.Sensors)
+            .ToDictionary(sensor => sensor.SerialId);
+        var bySetup = results.ToDictionary(result => result.Target.SetupId);
+        var channels = basis.Snapshot.Channels.ToDictionary(channel => channel.Id);
+        return devices.Select(device =>
+        {
+            if (!sensors.TryGetValue(device.SerialId, out var sensor) || !bySetup.TryGetValue(sensor.SetupId, out var result) ||
+                !device.PositionConfirmed) return device;
+            var valid = result.Observations.Where(row => row.IsValid).ToArray();
+            IEnumerable<InstallationTestObservation> observations = valid;
+            if (result.Status == InstallationTestSensorStatus.Passed)
+                observations = valid.GroupBy(row => row.SampleKey, StringComparer.Ordinal)
+                    .Where(sample => !string.IsNullOrWhiteSpace(sample.Key) &&
+                        sample.Select(row => row.ChannelId).Distinct().Count() == result.Target.Measurements.Count)
+                    .OrderByDescending(sample => sample.Max(row => row.MeasuredAt)).FirstOrDefault() ?? observations;
+            var readings = result.Target.Measurements.Select(measurement =>
+            {
+                var channel = channels[measurement.ChannelId];
+                var reading = observations.Where(row => row.ChannelId == channel.Id)
+                    .OrderByDescending(row => row.MeasuredAt).FirstOrDefault();
+                return new FieldReading(measurement.MeasurementCode, measurement.MeasurementCode, channel.Unit, channel.Code,
+                    reading?.Value, reading?.MeasuredAt);
+            }).ToArray();
+            return device with { Passed = result.Status == InstallationTestSensorStatus.Passed, Readings = readings,
+                Measurements = result.Target.Measurements.Select(item => item.MeasurementCode).ToArray() };
+        }).ToArray();
     }
 
     public async Task SaveReportAsync(int jobId, int actor, FieldReportInput input, bool submit, DateTimeOffset now, CancellationToken ct)
@@ -82,27 +132,39 @@ public sealed partial class InstallationFieldRepository
                 !BoundaryGeometry.Covers(boundary, lat, lng)))
                 throw new ValidationException("Có thiết bị nằm ngoài ranh giới thực tế. Hãy cập nhật vị trí trước khi gửi.");
             var attempt = await LatestTestAsync(jobId, ct);
-            var complete = Complete(layout, devices, actual) && await TestPermitsCompletionAsync(attempt, now, ct);
+            var block = await ReportBlockAsync(layout, devices, actual, verification, attempt, now, ct,
+                review: job.Status == InstallationJobStatus.REWORK);
+            var complete = block.Reason is null;
             var testState = attempt?.State;
-            if (testState is InstallationTestState.Prepared or InstallationTestState.Flying or InstallationTestState.Syncing ||
-                testState.HasValue && normalized.Complete)
-                throw new ConflictException("Lần kiểm thử chưa đóng hoặc chưa được tích hợp với báo cáo hoàn thành.");
+            if (testState is InstallationTestState.Prepared or InstallationTestState.Flying or InstallationTestState.Syncing)
+                throw new ConflictException("Lần kiểm thử đang thực hiện. Hãy kiểm tra trạng thái trong tab Kiểm thử.");
             if (normalized.Complete != complete)
                 throw new ConflictException(complete ? "Tất cả thiết bị đã đạt. Hãy gửi báo cáo hoàn thành." :
-                    "Thiết bị chưa đủ hoặc chưa đạt. Chỉ có thể gửi báo cáo chưa hoàn thành.");
+                    block.Reason!);
             if (complete && checks.Any(x => x.Required && verification!.Results.All(r => r.Id != x.Id)))
                 throw new ConflictException("Còn mục xác minh bắt buộc chưa xử lý. Hãy lưu kết quả trước khi gửi báo cáo hoàn chỉnh.");
             if (images.Length == 0 || (!complete && (string.IsNullOrWhiteSpace(normalized.Reason) || normalized.ProposedReturnVisitAt is null)))
                 throw new ValidationException("Cần ảnh lắp đặt. Báo cáo chưa hoàn thành cần lý do và lịch quay lại dự kiến.");
             var faults = await FaultViewsAsync(jobId, ct);
+            var tests = attempt is null ? null : await TestsAsync(jobId, actor, now, ct);
+            var evidenceRows = tests is null ? [] : await TestAttempts.AsNoTracking().Where(row => row.InstallationJobId == jobId).ToArrayAsync(ct);
+            var evidence = tests?.Select(test => test with
+            {
+                Remediations = (test.Remediations ?? []).Select(summary => summary with
+                {
+                    Images = Evidence(evidenceRows.Single(row => row.Id == test.Id)).Remediations!
+                        .Single(item => item.RequestId == summary.RequestId).Images
+                }).ToArray()
+            }).ToArray();
             trip.InstallationCompletedAt ??= now;
             db.InstallationReports.Add(new InstallationReport
             {
                 JobId = jobId, FieldTripId = trip.Id, TechnicianId = actor, Revision = revision + 1, CreatedAt = now,
                 CompletedAt = trip.InstallationCompletedAt, Notes = normalized.Notes ?? "", Issues = normalized.Reason,
                 FieldComplete = complete, ProposedReturnVisitAt = complete ? null : normalized.ProposedReturnVisitAt?.ToUniversalTime(),
-                FieldSnapshotJson = Write(new ReportSnapshot(layout.Zones, Requirements(layout), devices, faults,
-                    layout.Farm, actual, layout.Survey, GeometryVersion: 1, Verification: verification)), Images = EvidenceImages.Decode(images)
+                FieldSnapshotJson = Write(new ReportSnapshot(layout.Zones, Requirements(layout), ReportDevices(devices, tests?.FirstOrDefault()), faults,
+                    layout.Farm, actual, layout.Survey, GeometryVersion: 1, Verification: verification, Tests: evidence,
+                    BasisTestId: attempt?.Id, FarmName: scope.Request.Farm.Name, Trip: TripView(trip))), Images = EvidenceImages.Decode(images)
             });
             trip.ReportDraftJson = null;
             job.Status = InstallationJobStatus.REPORT_SUBMITTED;
@@ -121,6 +183,7 @@ public sealed partial class InstallationFieldRepository
         if (note?.Length > 2000 || !input.Accept && string.IsNullOrEmpty(note))
             throw new ValidationException("Nhập lý do yêu cầu chỉnh sửa, tối đa 2.000 ký tự.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await FlightReservation.LockAsync(db, ct);
         var scope = await ScopeAsync(jobId, actor, true, ct);
         Require(scope, true, input.ExpectedRevision);
         var row = await db.InstallationReports.Where(x => x.JobId == jobId && x.FieldTripId != null)
@@ -129,6 +192,16 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Báo cáo này không còn chờ xử lý.");
         var snapshot = Snapshot(row.FieldSnapshotJson);
         var geometry = snapshot?.ActualGeometry;
+        if (input.Accept && row.FieldComplete == true && snapshot?.BasisTestId is int basisId)
+        {
+            var attempt = await LatestTestAsync(jobId, ct);
+            var layout = await LayoutAsync(scope, ct);
+            if (layout.Survey is not null) layout = WithActualGeometry(layout, geometry);
+            var devices = await DevicesAsync(scope, layout, ct);
+            if (attempt?.Id != basisId || (await ReportBlockAsync(layout, devices, geometry, snapshot.Verification,
+                    attempt, now, ct, review: true)).Reason is { })
+                throw new ConflictException("Kết quả kiểm thử của báo cáo đã mất hiệu lực. Hãy yêu cầu KTV kiểm thử lại.");
+        }
         if (input.Accept && snapshot?.Verification?.Results.Any(x =>
                 x.Outcome == "DIFFERENT" && x.Impact is "SCOPE" or "INSTALLATION" or "OPERATION" ||
                 x.Outcome == "UNAVAILABLE" && x.Impact is "INSTALLATION" or "OPERATION") == true)
