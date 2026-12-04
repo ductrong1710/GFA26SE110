@@ -50,6 +50,7 @@ function MissionMonitor({ data }) {
   const [actionError, setActionError] = useState('')
   const [resuming, setResuming] = useState(false)
   const { mission, farm, uav, gateway, progress, rows, waypoints, telemetry, currentWaypoint } = data
+  const transfer = operations.results?.dataTransfer ?? mission.dataTransfer
   const detail = rows.find(({ id }) => id === detailId)
   const manage = can(PERMISSIONS.MISSIONS_MANAGE)
   const statuses = allowedMissionStatuses(mission, operations)
@@ -71,7 +72,7 @@ function MissionMonitor({ data }) {
       <ProgressBar label={`Sensor Targets ${progress.collectedTargets}/${progress.totalTargets}`} value={progress.collectedTargets} max={progress.totalTargets} />
       <ProgressBar label="Collection Success rate" value={data.successRate} tone="info" />
       <p className="mission-muted">Successful attempts / finished attempts. Retries count; pending collections do not.</p>
-      <p className="mission-muted">{telemetry ? `Position recorded ${displayTime(telemetry.recordedAt)}` : 'No live position stream is connected.'}</p>
+      <p className="mission-muted">{telemetry ? `Telemetry recorded ${displayTime(telemetry.recordedAt)}. Recorded data does not confirm the current aircraft position or GPS link.` : 'No recorded telemetry is available.'}</p>
       {mission.failureReason && <p className="mission-error">{mission.failureReason}</p>}
       {manage && <div className="monitor-operator-actions">{statuses.length > 0 && <button className="app-ui-button" onClick={() => setDialog('status')}>Update Mission Status</button>}<small>Record observations only. No flight commands are sent.</small></div>}
     </SectionCard></div>
@@ -84,7 +85,12 @@ function MissionMonitor({ data }) {
         { key: 'lastError', header: 'Last Error', render: (error, row) => error ? <div><span>{error.errorCode}</span>{row.errorRecovered && <small className="monitor-cell-subtitle">Recovered on retry</small>}<button className="monitor-link monitor-cell-subtitle" onClick={() => setDetailId(row.id)}>View Error Reason</button></div> : row.status === 'FAILED' ? <button className="monitor-link" onClick={() => setDetailId(row.id)}>View Error Reason</button> : 'None recorded' },
       ]} emptyState={<EmptyState title="No sensor targets" description="Resume the draft to select sensors for this mission." />} />
     </SectionCard>
-    <SectionCard title="Collected measurements" description="Sensor readings received for this mission.">
+    <SectionCard title="Server synchronization" description="Collection at the gateway and synchronization to the server are separate steps.">
+      {transfer ? <dl><dt>Gateway-reported collected records (includes retries)</dt><dd>{transfer.collectedRecords ?? 'No collection report received'}</dd>
+        <dt>Unique readings synchronized to server</dt><dd>{transfer.syncedRecords}</dd>
+        <dt>Last server receipt</dt><dd>{displayTime(transfer.lastSyncedAt)}</dd></dl> : <p>Transfer metrics unavailable.</p>}
+    </SectionCard>
+    <SectionCard title="Synchronized measurements" description="Only sensor readings persisted on the server are shown here.">
       <DataTable caption="Mission sensor readings" rows={operations.readings ?? []} columns={[
         { key: 'measuredAt', header: 'Measured at', render: displayTime },
         { key: 'sensorNodeId', header: 'Sensor', render: id => operations.sensorNodes.find(n => n.id === id)?.deviceCode ?? `#${id}` },

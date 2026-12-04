@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { seedMonitoringRental } from './monitoring-rental'
 
 test('owner reads synchronized measurements and compares sensors while admin maintains threshold history', async ({ browser, page, request }) => {
   const base = process.env.E2E_API_URL
@@ -9,8 +10,9 @@ test('owner reads synchronized measurements and compares sensors while admin mai
     expect(response.ok(), path + ' ' + response.status()).toBeTruthy()
     return (await response.json()).data
   }
-  const adminPassword = '123456'
-  token = (await post('/api/auth/login', { email: 'admin@sep.local', password: adminPassword })).accessToken
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD
+  const adminSession = await post('/api/auth/login', { email: process.env.SEED_ADMIN_EMAIL, password: adminPassword })
+  token = adminSession.accessToken
   const password = process.env.SEED_ADMIN_PASSWORD
   const owner = await post('/api/users', { email: 'monitoring-owner@example.com', fullName: 'Monitoring owner', password, roles: ['FarmOwner'] })
   const farm = await post('/api/farms', { name: 'Sensor comparison farm' })
@@ -24,7 +26,8 @@ test('owner reads synchronized measurements and compares sensors while admin mai
     await post('/api/sensor-nodes/' + node.id + '/channels', { sensorTypeId: type.id, channelCode: 'temperature', name: 'Temperature' })
     devices.push({ id: node.id, code, value, zoneName })
   }
-  const gateway = await post('/api/gateways', { code: 'MONITOR-GATEWAY', name: 'Monitoring gateway', gatewayType: 'ESP32', status: 'ONLINE' })
+  const gateway = await post('/api/gateways', { code: 'MONITOR-GATEWAY', name: 'Monitoring gateway', gatewayType: 'SENSOR_GATEWAY', status: 'ONLINE' })
+  seedMonitoringRental(farm.id, owner.id, adminSession.user.id, gateway.id)
   const credential = await post('/api/gateways/' + gateway.id + '/credential')
   const measuredAt = new Date(Date.now() - 180000).toISOString()
   const response = await request.post(base + '/api/device/gateways/' + gateway.id + '/sync', {
@@ -88,7 +91,7 @@ test('owner reads synchronized measurements and compares sensors while admin mai
   }
   const admin = await browser.newPage({ baseURL: 'http://127.0.0.1:5179' })
   try {
-    await login(admin, 'admin@sep.local', adminPassword)
+    await login(admin, process.env.SEED_ADMIN_EMAIL, adminPassword)
     await admin.goto('/app/sensors/' + devices[0].id)
     await admin.getByRole('button', { name: 'Configure Threshold' }).click()
     await admin.getByLabel('Maximum', { exact: true }).fill('35')

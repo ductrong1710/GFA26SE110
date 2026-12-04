@@ -7,19 +7,22 @@ import { listAll } from '../services/api/resources'
 import { api } from '../services/api'
 import { nodeView, gatewayView, missionView, equipmentRequest, missionRequest } from '../services/api/adapters'
 import { emptyMissionPlan, planFromMission, validateMissionPlan } from '../services/api/planning'
+import { GATEWAY_LABELS, UAV_GATEWAY } from '../services/api/selectors'
 
 const empty = { sensorNodes: [], uavs: [], gateways: [], missions: [], missionTargets: [], missionWaypoints: [], missionLogs: [], collectionAttempts: [], telemetry: [], syncBatches: [], sensorChannels: [], sensorTypes: [], latestReadings: [], readings: [] }
 export default function ApiOperationsProvider({ children }) {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const { user, activeRole } = useAuth()
   const sensorId = pathname.match(/^\/app\/sensors\/(\d+)$/)?.[1]
   const missionId = pathname.match(/^\/app\/missions\/(\d+)$/)?.[1]
   const category = pathname.includes('/sensors') ? 'sensors' : pathname.includes('/devices') ? 'devices' : pathname.includes('/missions') ? 'missions' : pathname.includes('/farms') ? 'farms' : 'none'
-  const query = useApiQuery(`operations:${user?.id}:${activeRole}:${category}:${sensorId ?? ''}:${missionId ?? ''}`, async signal => {
+  const filterType = new URLSearchParams(search).get('gatewayType')
+  const gatewayType = pathname === '/app/missions/create' ? UAV_GATEWAY : category === 'devices' && Object.hasOwn(GATEWAY_LABELS, filterType) ? filterType : undefined
+  const query = useApiQuery(`operations:${user?.id}:${activeRole}:${category}:${sensorId ?? ''}:${missionId ?? ''}:${gatewayType ?? ''}`, async signal => {
     const state = { ...empty }
     if (['sensors', 'farms', 'missions'].includes(category)) state.sensorNodes = (await listAll('/api/sensor-nodes', {}, signal)).map(nodeView)
     if (['devices', 'missions'].includes(category)) {
-      const [uavs, gateways, missions] = await Promise.all([listAll('/api/uavs', {}, signal), listAll('/api/gateways', {}, signal), listAll('/api/missions', {}, signal)])
+      const [uavs, gateways, missions] = await Promise.all([listAll('/api/uavs', {}, signal), listAll('/api/gateways', { gatewayType }, signal), listAll('/api/missions', {}, signal)])
       Object.assign(state, { uavs, gateways: gateways.map(gatewayView), missions: missions.map(missionView) })
     }
     if (sensorId) {
@@ -51,6 +54,9 @@ export default function ApiOperationsProvider({ children }) {
   const savePlannedMission = async (workspace, draft) => {
     const plan = missionWizard.plan
     const uav = operations.uavs.find(u => u.id === Number(plan.uavId))
+    if (plan.gatewayId && !operations.gateways.some(gateway => gateway.id === Number(plan.gatewayId) && gateway.gatewayType === UAV_GATEWAY)) {
+      throw new Error('Choose a UAV Gateway for this mission.')
+    }
     if (!draft) { const errors = validateMissionPlan(plan, operations, workspace).flat(); if (errors.length) throw new Error(errors.join(' ')) }
     const request = draft && !plan.points.length ? { ...missionRequest({ ...plan, sensorIds: [] }, uav), sensorNodeIds: plan.sensorIds, targetAssignments: null } : missionRequest(plan, uav)
     const result = plan.missionId ? await api.put(`/api/missions/${plan.missionId}`, request)

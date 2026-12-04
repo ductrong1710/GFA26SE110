@@ -18,20 +18,7 @@ jobs:
   mf04-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: auth_test
-          POSTGRES_PASSWORD: isolated_ci_only
-          POSTGRES_DB: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U auth_test -d postgres"
-          --health-interval 10s --health-timeout 5s --health-retries 10
     env:
-      TEST_POSTGRES_CONNECTION: Host=127.0.0.1;Port=5432;Database=postgres;Username=auth_test;Password=isolated_ci_only
-      ConnectionStrings__DefaultConnection: Host=127.0.0.1;Port=5432;Database=postgres;Username=auth_test;Password=isolated_ci_only
       ASPNETCORE_ENVIRONMENT: Development
       DOTNET_ENVIRONMENT: Development
       Jwt__Issuer: BrowserTests
@@ -67,6 +54,18 @@ jobs:
       - name: Set disposable credentials and record tested backend
         shell: bash
         run: |
+          pg_password=$(openssl rand -hex 32)
+          echo "::add-mask::$pg_password"
+          docker run -d --rm --name browser-postgres -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=auth_test -e POSTGRES_PASSWORD="$pg_password" postgres:18
+          for attempt in $(seq 1 30); do
+            if docker exec browser-postgres pg_isready -h 127.0.0.1 -U auth_test -d postgres; then break; fi
+            sleep 1
+          done
+          docker exec browser-postgres pg_isready -h 127.0.0.1 -U auth_test -d postgres
+          conn="Host=127.0.0.1;Port=5432;Database=postgres;Username=auth_test;Password=$pg_password"
+          echo "TEST_POSTGRES_CONNECTION=$conn" >> "$GITHUB_ENV"
+          echo "ConnectionStrings__DefaultConnection=$conn" >> "$GITHUB_ENV"
           echo "Jwt__SecretKey=$(openssl rand -base64 48 | tr -d '\n')" >> "$GITHUB_ENV"
           echo "SEED_ADMIN_PASSWORD=Browser-$(openssl rand -hex 16)-1!" >> "$GITHUB_ENV"
           echo "Backend commit: $(git -C BackEnd rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
@@ -102,6 +101,7 @@ jobs:
         shell: bash
         run: |
           if [ -n "$MF04_API_PID" ]; then kill "$MF04_API_PID" || true; fi
+          docker stop browser-postgres >/dev/null 2>&1 || true
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4

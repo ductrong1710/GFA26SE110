@@ -6,6 +6,9 @@ import 'react-toastify/dist/ReactToastify.css'
 import './index.css'
 import App from './App.jsx'
 import { AuthProvider } from './context/AuthProvider'
+import { APP_NAME } from './config/api'
+
+if (APP_NAME) document.title = APP_NAME
 
 const router = createBrowserRouter([{ path: '*', element: <>
   <AuthProvider><App /></AuthProvider>

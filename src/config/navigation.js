@@ -4,6 +4,7 @@ import { ROLES } from './roles.js'
 export const navigation = [
   { path: '/app/dashboard', label: 'Dashboard', icon: 'grid', group: 'Workspace', permissions: [P.DASHBOARD_VIEW] },
   { path: '/app/payments', label: 'Quản lý thanh toán', icon: 'report', group: 'Workspace', permissions: [P.USERS_MANAGE] },
+  { path: '/app/uav-services', label: 'Dịch vụ UAV', icon: 'drone', group: 'Operations', permissions: [P.UAV_SERVICES_VIEW] },
   { path: '/app/consultations', label: 'Tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_VIEW] },
   { path: '/app/my-consultations', label: 'Yêu cầu tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_OWN] },
   { path: '/app/site-visit-calendar', label: 'Lịch công tác', icon: 'route', group: 'Workspace', permissions: [P.SITE_VISIT_CALENDAR] },

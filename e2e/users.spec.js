@@ -6,8 +6,8 @@ test('administrator creates, edits, changes roles and locks a user', async ({ pa
   const email = 'role-change@example.test'
   const password = process.env.SEED_ADMIN_PASSWORD
   await page.goto('/dang-nhap')
-  await page.getByLabel('Email', { exact: true }).fill('admin@sep.local')
-  await page.locator('input[name=password]').fill('123456')
+  await page.getByLabel('Email', { exact: true }).fill(process.env.SEED_ADMIN_EMAIL)
+  await page.locator('input[name=password]').fill(process.env.SEED_ADMIN_PASSWORD)
   await page.locator('button[type=submit]').click()
   await expect(page).toHaveURL(/\/app\/dashboard$/)
   await page.goto('/app/users')
@@ -21,8 +21,7 @@ test('administrator creates, edits, changes roles and locks a user', async ({ pa
   await row.getByRole('button', { name: 'Edit Orchard inspector' }).click()
   await dialog.getByLabel('Name', { exact: true }).fill('Dock technician')
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
-  await row.getByRole('button', { name: 'Assign role to Dock technician' }).click()
-  await dialog.getByLabel('Farm Owner').uncheck()
+  await row.getByRole('button', { name: 'Edit Dock technician' }).click()
   await dialog.getByLabel('Technician', { exact: true }).check()
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(row.getByText('Technician', { exact: true })).toBeVisible()

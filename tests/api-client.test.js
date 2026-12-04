@@ -10,6 +10,16 @@ const response = (data, status = 200) => new Response(status === 204 ? null : JS
 const tokens = (token = 'first') => ({ accessToken: token, refreshToken: `refresh-${token}`, user: { id: 1, fullName: 'Test', email: 'test@example.com', roles: ['FarmOwner'] } })
 const setup = (fetch) => { const session = createSession(); return { session, api: createApiClient({ baseUrl: 'https://api.example', session, fetch }) } }
 
+test('a video upload can extend its timeout without changing the default for other requests', async () => {
+  const api = createApiClient({ baseUrl: 'https://api.example', session: createSession(), timeout: 5,
+    fetch: (_url, { signal }) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve(response({ success: true, data: 'uploaded' })), 30)
+      signal.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')) }, { once: true })
+    }) })
+  assert.equal(await api.request('/api/uav-services/1/videos', { method: 'POST', timeout: 1000, toast: false }), 'uploaded')
+  await assert.rejects(api.get('/api/farms'), { message: 'Unable to complete the request. Please try again.' })
+})
+
 test('login stores backend tokens and roles; failed login does not create a session', async () => {
   const { api, session } = setup(async (url, options) => {
     assert.equal(url, 'https://api.example/api/auth/login')

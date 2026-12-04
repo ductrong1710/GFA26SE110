@@ -12,3 +12,14 @@ test('technician identity does not inherit retired operator or global administra
   assert.equal(normalizeUser({ roles: ['Technician'] }).activeRole, ROLES.TECHNICIAN)
   assert.equal(normalizeUser({ roles: ['UavDeviceOperator'] }).activeRole, null)
 })
+
+test('UAV service operators receive only scoped service work permissions', () => {
+  for (const role of [ROLES.TECHNICIAN, ROLES.AGRICULTURAL_ENGINEER]) {
+    assert.equal(hasBackendPermission(role, P.UAV_SERVICES_VIEW), true)
+    assert.equal(hasBackendPermission(role, P.UAV_SERVICES_WORK), true)
+    for (const permission of [P.UAV_SERVICES_MANAGE, P.UAV_SERVICES_CREATE, P.UAV_SERVICES_ACCEPT, P.MISSIONS_MANAGE, P.FARMS_VIEW])
+      assert.equal(hasBackendPermission(role, permission), false)
+  }
+  assert.equal(hasBackendPermission(ROLES.ADMINISTRATOR, P.UAV_SERVICES_MANAGE), true)
+  assert.equal(hasBackendPermission(ROLES.FARM_OWNER, P.UAV_SERVICES_ACCEPT), true)
+})

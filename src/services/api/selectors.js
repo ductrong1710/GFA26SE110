@@ -1,6 +1,13 @@
 export const SENSOR_PROTOCOLS = []
 export const UAV_PLATFORMS = []
-export const GATEWAY_TYPES = ['RASPBERRY_PI', 'ESP32', 'MOBILE_COMPUTER']
+export const UAV_GATEWAY = 'UAV_GATEWAY'
+export const SENSOR_GATEWAY = 'SENSOR_GATEWAY'
+export const GATEWAY_LABELS = { [UAV_GATEWAY]: 'UAV Gateway', [SENSOR_GATEWAY]: 'Sensor Gateway' }
+export function assignedUavLabel(gateway, uavs) {
+  if (gateway.gatewayType === SENSOR_GATEWAY) return 'Not applicable'
+  if (!gateway.uavId) return 'Unassigned'
+  return uavs.find(uav => uav.id === gateway.uavId)?.code ?? `UAV #${gateway.uavId}`
+}
 export function deviceAssignmentLocked(kind, id, missions = []) { return missions.some(m => ['RUNNING', 'SCHEDULED'].includes(m.status) && (kind === 'uav' ? m.uavId === id : m.gatewayId === id)) }
 export function getOperationalSensor(node, workspace) {
   const zone = workspace.zones.find(z => z.id === node.zoneId)

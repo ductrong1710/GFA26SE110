@@ -9,10 +9,14 @@ mock records into production pages.
 CI runs lint, tests and the production build on pushes and pull requests to
 `FrontEnd`. See [CI details](docs/CI.md).
 
-Copy `.env.example` to `.env.local`, set `VITE_API_BASE_URL` to the backend API
-origin (the development default is `https://localhost:7043`), and start the
-backend with its PostgreSQL configuration. Trust the local HTTPS certificate
-and allow the frontend origin in the backend CORS policy. Then run:
+Copy `.env.example` to `.env` (PowerShell: `Copy-Item .env.example .env`). Keep any existing local configuration.
+Set `VITE_API_BASE_URL` to the backend origin, for example `https://localhost:7043`; the app appends `/api` to this base.
+Leave it blank for a same-origin deployment. Trailing slashes are removed.
+`VITE_API_TIMEOUT` is the positive request timeout in milliseconds (10000 by default).
+`VITE_APP_NAME` overrides the browser tab title. Vite embeds these public settings at build time.
+Keep JWT signing keys, payment credentials, database passwords and gateway keys on the server or device.
+Existing environment variables take precedence over Vite's local files. Restart Vite or rebuild after changing them.
+Start the backend. With the default same-origin setup, Vite proxies /api to VITE_API_PROXY_TARGET. Set that target if the backend uses a different port. If using an explicit cross-origin API URL, trust the backend HTTPS certificate and allow the frontend origin in its CORS policy. Then run:
 
 ```sh
 npm ci
@@ -46,6 +50,17 @@ the backend integration does not support it.
 
 The fixtures in `src/data/mock/` remain for isolated unit tests and data-shape
 checks only. They are not imported by the authenticated application pages.
+
+### Register and classify a gateway
+
+In **Devices → Gateways**, select **Register Gateway**. Choose **UAV Gateway** for a mobile collector
+that can accompany an aircraft, or **Sensor Gateway** for a fixed collector. Enter its code and name,
+then save. UAV assignment is optional. Switching to Sensor Gateway clears that assignment. Both
+types support optional battery and firmware details, credentials, heartbeat and sensor collection.
+Manage farm assignment through the existing rental contract. The inventory can filter by gateway
+type; **Details** shows the rental farm, observed status and last contact. Use **Edit** to confirm
+an older gateway marked **Needs classification**. Mission creation offers UAV Gateways matching
+the selected UAV, active farm rental and existing mission constraints.
 
 ## Project structure
 
@@ -101,7 +116,7 @@ On Windows, install PostgreSQL, the .NET SDK/EF tooling and Microsoft Edge, then
 npm run test:e2e
 ```
 
-The PostgreSQL harness creates a fresh loopback cluster and builds the backend. It detects PostgreSQL in `PATH` or a standard Windows installation directory. For a non-standard installation, set `POSTGRES_BIN` to the directory containing `initdb.exe` and `pg_ctl.exe` before running the command. The browser runner migrates only the disposable database and starts the actual API on 5189 and Vite on 5179. The full suite also receives password-recovery email through a temporary loopback SMTP mailbox on 5190; it does not send external email. These ports must be free. Fixture accounts/farms are prepared through API using the retained sample-admin migration; business actions use browser forms and separate role sessions. Cleanup stops API/Vite/PostgreSQL and removes the temporary mailbox. Application databases are untouched.
+The PostgreSQL harness creates a fresh loopback cluster and builds the backend. It detects PostgreSQL in `PATH` or a standard Windows installation directory. For a non-standard installation, set `POSTGRES_BIN` to the directory containing `initdb.exe` and `pg_ctl.exe` before running the command. The browser runner migrates only the disposable database and starts the actual API on 5189 and Vite on 5179. The full suite also receives password-recovery email through a temporary loopback SMTP mailbox on 5190; it does not send external email. These ports must be free. The harness generates temporary administrator credentials for the development seeder. The monitoring scenario seeds a rental in the disposable database for its fixed gateway. Business actions use the real API and separate browser sessions. Cleanup stops API/Vite/PostgreSQL and removes the temporary mailbox. Application databases are untouched.
 
 Edge is the default browser. Set `E2E_BROWSER` to `chrome` or `firefox` to run the same suite in another browser. Install Playwright Firefox with `npx playwright install firefox`; Chrome and Edge use the installed browser channels. Set `E2E_BROWSER_EXECUTABLE` only when using a separately installed compatible browser binary. For example, before running the command above:
 

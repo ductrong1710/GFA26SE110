@@ -36,6 +36,7 @@ $settings = @{
     E2E_API_URL = 'http://127.0.0.1:5189'
     PayOS__ReturnUrl = 'http://127.0.0.1:5179'
     PayOS__CancelUrl = 'http://127.0.0.1:5179'
+    E2E_PSQL = (Join-Path $PostgresBin 'psql.exe')
     RentalExpiration__Enabled = 'true'
     RentalExpiration__IntervalSeconds = '1'
 }

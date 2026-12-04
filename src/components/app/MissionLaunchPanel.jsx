@@ -44,8 +44,11 @@ export default function MissionLaunchPanel({ missionId, planRevision, canManage 
   return <SectionCard title="Scheduled flight launch">
     <p role="status">{launch ? labels[launch.state] ?? launch.state : 'Loading launch readiness…'}</p>
     {launch && <p>Scheduled: {displayTime(launch.scheduledStartAt)} · Start deadline: {displayTime(launch.expiresAt)}</p>}
-    <p>Keep the laptop connected to Internet Wi-Fi or its hotspot. Confirm within 10 minutes before departure. The gateway switches to Tello automatically after accepting the launch.</p>
-    <p>While connected to Tello, the gateway cannot receive an immediate stop command from this web page. Keep the aircraft in sight and the local landing control accessible.</p>
+    <p>Keep the laptop connected to the Internet. Confirm within 10 minutes before departure.</p>
+    <p>If using a Raspberry Pi ground station, keep one Wi-Fi interface connected to Tello and a separate Pi access point for ESP32 GPS and ESP8266 sensors. Online operation needs an independent Internet connection. Do not switch these interfaces during flight.</p>
+    <p>With only the two Wi-Fi interfaces and no Internet connection, local GPS and sensor storage can continue, but mission launch must be rejected if backend approval or launch acceptance is unavailable. Pending records synchronize after Internet access returns.</p>
+    <p>Legacy single-radio gateways may switch to Tello after accepting a launch; follow the deployed gateway's network profile.</p>
+    <p>This web page does not provide an immediate aircraft stop command. Keep the aircraft in sight and the local landing control accessible.</p>
     {(query.error || error) && <p role="alert">{error || query.error.message}</p>}
     {launch && planRevision !== launch.planRevision && <p role="status">The mission plan changed. Waiting for the updated route before confirmation.</p>}
     {canManage && planRevision === launch?.planRevision && launch?.state === 'AWAITING_CONFIRMATION' && <form className="monitor-report-form" onSubmit={confirm}>

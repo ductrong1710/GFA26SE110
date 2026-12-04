@@ -42,6 +42,7 @@ import NotFoundPage from './pages/NotFoundPage'
 import { appRoutes } from './config/appRoutes'
 import './App.css'
 
+const UavServicesPage = lazy(() => import('./pages/app/UavServicesPage'))
 const MissionDetailPage = lazy(() => import('./pages/app/MissionDetailPage'))
 const SensorDataPage = lazy(() => import('./pages/app/SensorDataPage'))
 const ReportsPage = lazy(() => import('./pages/app/ReportsPage'))
@@ -59,7 +60,7 @@ const RentalSupplementsPage = lazy(() => import('./pages/app/RentalSupplements')
 const RentalContractsPage = lazy(() => import('./pages/app/RentalContractsPage'))
 const ElectronicRentalDetailPage = lazy(() => import('./pages/app/ElectronicRentals'))
 
-const applicationPages = { 'my-consultations': <OwnerConsultationsPage />, 'my-consultations/new': <NewGardenConsultation />,
+const applicationPages = { 'uav-services': <UavServicesPage />, 'my-consultations': <OwnerConsultationsPage />, 'my-consultations/new': <NewGardenConsultation />,
   'my-consultations/:id': <OwnerConsultationDetail />,
   'installation-reports': <InstallationReportsAdminPage />, 'installation-reports/:jobId/:reportId': <InstallationReportAdminDetailPage />,
   'installation-acceptances': <InstallationAcceptanceAdminListPage />, 'installation-acceptances/:jobId': <InstallationAcceptancePage adminList />,

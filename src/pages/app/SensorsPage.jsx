@@ -1,6 +1,6 @@
 import ApiState from '../../components/app/ApiState'
 import { useState } from 'react'
-import { Link, useNavigate, useOutletContext } from 'react-router-dom'
+import { Link, useOutletContext } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useOperations } from '../../context/OperationsContext'
 import { PERMISSIONS } from '../../config/permissions'
@@ -9,18 +9,20 @@ import { getOperationalSensor } from '../../services/api/selectors'
 import { displayTime } from '../../utils/display'
 import { PageHeader, DataTable, FilterBar, StatusBadge, BatteryIndicator } from '../../components/app/ui'
 import EquipmentDialog from '../../components/app/EquipmentDialog'
+import AssetHistoryDialog from '../../components/app/AssetHistoryDialog'
+import AssetMetadata from '../../components/app/AssetMetadata'
 import '../../styles/operations.css'
 
 export default function SensorsPage() {
   const { operations, changeOperations, loading, error, reload } = useOperations()
   const { farmWorkspace, currentFarm } = useOutletContext()
   const { can } = useAuth()
-  const navigate = useNavigate()
   const manage = can(PERMISSIONS.SENSORS_MANAGE)
   const create = manage || can(PERMISSIONS.SENSORS_CREATE)
   const [filters, setFilters] = useState({ farm: '', zone: '', status: '', protocol: '', search: '' })
   const [dialog, setDialog] = useState(null)
   const [notice, setNotice] = useState('')
+  const [history, setHistory] = useState(null)
   const rows = operations.sensorNodes.map((node) => getOperationalSensor(node, farmWorkspace)).filter((node) =>
     (!filters.farm || node.farm?.id === Number(filters.farm)) && (!filters.zone || node.zoneId === Number(filters.zone))
     && (!filters.status || node.displayStatus === filters.status) && (!filters.protocol || node.protocol === filters.protocol)
@@ -38,14 +40,17 @@ export default function SensorsPage() {
       {select('status', 'Status', [['ONLINE', 'Online'], ['OFFLINE', 'Offline'], ['INACTIVE', 'Disabled']])}{select('protocol', 'Protocol', SENSOR_PROTOCOLS.map((value) => [value, value]))}
       <label>Search<input type="search" value={filters.search} placeholder="Code, name, MAC or serial" onChange={(event) => setFilters({ ...filters, search: event.target.value })} /></label>
     </FilterBar>
-    <DataTable caption="Sensor nodes" rows={rows} onRowClick={(node) => navigate(`/app/sensors/${node.id}`)} columns={[
+    <DataTable caption="Sensor nodes" rows={rows} columns={[
       { key: 'deviceCode', header: 'Device Code', render: (code, row) => <Link className="operations-link" to={`/app/sensors/${row.id}`}>{code}</Link> },
-      { key: 'name', header: 'Name' }, { key: 'zone', header: 'Zone', render: (zone) => zone?.name ?? 'Unassigned' }, { key: 'protocol', header: 'Protocol' },
+      { key: 'name', header: 'Name' }, { key: 'farm', header: 'Farm', render: farm => farm?.name ?? 'Unassigned' }, { key: 'zone', header: 'Zone', render: (zone) => zone?.name ?? 'Unassigned' }, { key: 'protocol', header: 'Protocol' },
+      { key: 'asset', header: 'Asset / warranty', render: (_, row) => <><AssetMetadata record={row} />{manage && <button type="button" onClick={() => setHistory(row)}>History</button>}</> },
+      { key: 'rental', header: 'Rental', render: rental => rental ? <><StatusBadge status={rental.status} /><p>Farm #{rental.farmId} · {displayTime(rental.endAt)}</p></> : 'Not assigned to a rental' },
       { key: 'batteryPercent', header: 'Battery', render: (value) => <BatteryIndicator value={value} /> }, { key: 'displayStatus', header: 'Status', render: (status) => <StatusBadge status={status} label={status === 'INACTIVE' ? 'Disabled' : undefined} /> },
       { key: 'lastSeenAt', header: 'Last Seen', render: displayTime }, { key: 'lastCollectedAt', header: 'Last Collected', render: displayTime },
       { key: 'actions', header: 'Actions', render: (_, row) => manage ? <div className="management-row-actions"><button onClick={() => open(row)}>Edit Sensor</button><button onClick={() => open(row, 'assign')}>Assign to Zone</button><button onClick={() => open(row, 'toggle')}>{row.isActive ? 'Disable' : 'Enable'}</button></div> : <Link className="operations-link" to={`/app/sensors/${row.id}`}>View</Link> },
     ]} clientPageSize={10} footer={`${rows.length} of ${operations.sensorNodes.length} sensors`} />
     {dialog && (manage || (create && !dialog.record)) && <EquipmentDialog kind="sensor" {...dialog} workspace={farmWorkspace} operations={operations} currentFarm={currentFarm} onSave={save} onClose={() => setDialog(null)} />}
+    {manage && history && <AssetHistoryDialog kind="sensor" record={history} onClose={() => setHistory(null)} />}
   </div>
 }
 
