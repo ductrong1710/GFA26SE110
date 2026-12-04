@@ -10,7 +10,8 @@ public sealed record StockEntry(string Sku, string DeviceCode, decimal? Purchase
     string? DriverCode = null, string? SensorBoardCode = null);
 public sealed record StockImportRow(int Row, StockEntry? Entry, string? Error);
 public sealed record StockImportRequest(StockEntry[] Entries, bool NewType = false);
-public sealed record StockStatusRequest(InventoryDeviceStatus Status, InventoryDeviceStatus ExpectedStatus, string Reason);
+public sealed record StockStatusRequest(InventoryDeviceStatus Status, InventoryDeviceStatus ExpectedStatus, string Reason,
+    bool InspectionPassed = false);
 public sealed record UpdateInventoryTypeRequest(string Title, string[] Measurements, EvidenceImageData? Image, string? TechnicalSpecifications = null,
     string? DeploymentRole = null, string? DriverCode = null, string? SensorBoardCode = null);
 public sealed record StockProduct(int Id, string? Sku, string Title, string? Model, decimal? EstimatedMonthlyRentVnd,
@@ -23,7 +24,8 @@ public sealed record RentalCatalogProduct(int Id, string? Sku, string Title, str
     int? InventoryDeviceTypeId = null, int? PublicContentId = null, string? DeploymentRole = null,
     string? DriverCode = null, string? SensorBoardCode = null);
 public sealed record StockEvent(int Id, int StockImportId, string DeviceCode, int ActorId, DateTimeOffset CreatedAt,
-    InventoryDeviceStatus? PreviousStatus, InventoryDeviceStatus Status, string? Reason);
+    InventoryDeviceStatus? PreviousStatus, InventoryDeviceStatus Status, string? Reason, int? InstallationJobId = null,
+    string? FarmName = null, string? ZoneName = null, string? FaultReason = null);
 public sealed record StockReceipt(int Id, int ActorId, DateTimeOffset CreatedAt, string? SourceFile,
     int Quantity, decimal? PurchaseTotal, InventoryDevice[] Devices);
 public sealed record StockReceiptSummary(int Id, int ActorId, DateTimeOffset CreatedAt, string? SourceFile, int Quantity, decimal? PurchaseTotal);
