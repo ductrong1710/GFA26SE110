@@ -15,8 +15,8 @@ const agreement = {
   status: 'WAITING_SIGNATURE', canConfirm: true, canCheckout: false,
 }
 
-function renderAgreement(state) {
-  const request = vi.spyOn(api, 'request').mockImplementation(async url => url.endsWith('/payments') ? [] : state)
+function renderAgreement(state, payments = []) {
+  const request = vi.spyOn(api, 'request').mockImplementation(async url => url.endsWith('/payments') ? payments : state)
   render(<MemoryRouter initialEntries={['/app/rental-contracts/electronic/18']}>
     <Routes><Route path="/app/rental-contracts/electronic/:contractId" element={<ElectronicRentalDetailPage />} /></Routes>
   </MemoryRouter>)
@@ -35,15 +35,47 @@ it('requires consent and submits the published version and hash', async () => {
   const dialog = screen.getByRole('dialog')
   fireEvent.click(within(dialog).getByRole('button', { name: 'Đồng ý và xác nhận' }))
   await waitFor(() => expect(request).toHaveBeenCalledWith(path + '/confirm', {
-    method: 'POST', toastMessage: 'Đã ký hợp đồng thành công.', body: { version: 1, sha256: 'published-hash', agreed: true },
+    method: 'POST', retry: false, toastMessage: 'Đã ký hợp đồng thành công.', body: { version: 1, sha256: 'published-hash', agreed: true },
   }))
 })
 
-it('offers checkout when the backend allows payment after acceptance', async () => {
-  const request = renderAgreement({ ...agreement, canConfirm: false, canCheckout: true,
-    status: 'WAITING_BALANCE', acceptanceId: 12, jobId: 7 })
-  const checkout = await screen.findByRole('button', { name: 'Tạo link thanh toán' })
+it('allows only an eligible administrator to retry a failed balance checkout', async () => {
+  const request = renderAgreement({ ...agreement, admin: true, canConfirm: false, canCheckout: true,
+    status: 'WAITING_BALANCE', paymentStage: 'LINK_CREATION_FAILED', acceptanceId: 12, jobId: 7 })
+  const checkout = await screen.findByRole('button', { name: 'Cấp lại link thanh toán' })
   expect(screen.getByRole('link', { name: 'Xem biên bản nghiệm thu' }).getAttribute('href')).toBe('/app/installation-jobs/7/acceptance?round=12')
   fireEvent.click(checkout)
-  await waitFor(() => expect(request).toHaveBeenCalledWith(path + '/checkout', { method: 'POST', body: undefined }))
+  await waitFor(() => expect(request).toHaveBeenCalledWith(path + '/checkout', { method: 'POST', retry: false, body: undefined }))
+})
+
+it('lets the owner open the live balance link without checkout or cancellation actions', async () => {
+  const expiresAt = new Date(Date.now() + 60_000).toISOString()
+  renderAgreement({ ...agreement, admin: false, canConfirm: false, canCheckout: true, canCancel: true,
+    acceptanceId: 12, status: 'WAITING_BALANCE', paymentStage: 'PENDING' }, [
+      { orderCode: 51, amountVnd: 115500, status: 'PENDING', actualLinkExpiresAt: expiresAt, checkoutUrl: 'https://checkout.invalid/51' },
+    ])
+  expect(await screen.findByRole('link', { name: 'Mở link thanh toán' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Cấp lại link thanh toán' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Hủy hợp đồng' })).toBeNull()
+})
+
+it('requires a meaningful cancellation reason and posts the selected contact outcome', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  const request = renderAgreement({ ...agreement, admin: true, canConfirm: false, canCancel: true,
+    acceptanceId: 12, status: 'WAITING_BALANCE', paymentStage: 'EXPIRED' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Hủy hợp đồng' }))
+  const dialog = within(screen.getByRole('dialog'))
+  fireEvent.change(dialog.getByLabelText('Kết quả liên hệ'), { target: { value: 'UNREACHABLE' } })
+  const reason = dialog.getByLabelText('Lý do hủy')
+  const form = reason.form
+  fireEvent.change(reason, { target: { value: '   ' } })
+  fireEvent.submit(form)
+  expect(dialog.getByRole('alert').textContent).toMatch(/lý do hủy/)
+  expect(request.mock.calls.some(([url]) => url.endsWith('/cancel'))).toBe(false)
+  fireEvent.change(reason, { target: { value: '  No response after repeated contact  ' } })
+  fireEvent.submit(form)
+  await waitFor(() => expect(request).toHaveBeenCalledWith(path + '/cancel', expect.objectContaining({
+    body: { contactOutcome: 'UNREACHABLE', reason: 'No response after repeated contact' },
+  })))
 })

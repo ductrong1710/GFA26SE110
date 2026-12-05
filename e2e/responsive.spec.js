@@ -215,7 +215,12 @@ test('Admin payment management opens the selected rental and site visit attempts
         currentCheckout: { orderCode: 22, checkoutUrl: 'https://payos.invalid/current' },
       },
     }[pathname] ?? []
-    return route.fulfill({ json: { success: true, data, pagination: pathname === '/api/notifications' ? { totalPages: 1 } : undefined } })
+    if (pathname === '/api/notifications')
+      return route.fulfill({ json: { success: true, data: {
+        items: searchParams.get('summary') === 'true' ? [] : data,
+        unreadCount: data.length, nextCursor: null,
+      } } })
+    return route.fulfill({ json: { success: true, data } })
   })
   await page.goto('/app/consultations/42')
   await page.getByRole('link', { name: 'Quản lý thanh toán', exact: true }).click()
@@ -269,11 +274,11 @@ test('Admin payment management opens the selected rental and site visit attempts
 
   await page.setViewportSize({ width: 1440, height: 900 })
   for (const order of [22, 12]) {
-    const trigger = page.getByRole('button', { name: /^Notifications/ })
+    const trigger = page.getByRole('button', { name: /^Thông báo/ })
     if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click()
-    const notification = page.getByRole('region', { name: 'Notifications' }).getByRole('listitem')
+    const notification = page.getByRole('region', { name: 'Thông báo' }).getByRole('listitem')
       .filter({ hasText: 'giao dịch #' + order })
-    await notification.getByRole('link', { name: 'Xem thanh toán' }).click()
+    await notification.getByRole('link').first().click()
     await expect(page).toHaveURL(new RegExp('/app/payments/rental-deposits/42/' + (order === 12 ? 8 : 7) + '[?]orderCode=' + order + '$'))
     if (order === 12) {
       await expect(page.getByRole('heading', { name: 'Giao dịch lịch sử #12' })).toBeVisible()
