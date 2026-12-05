@@ -11,6 +11,17 @@ test('Owner season journal → Admin assignment → Engineer advice → follow-u
   }
   // The disposable database includes the explicitly retained sample-admin migration.
   const admin = await post('/api/auth/login', { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD })
+  const inboxPath = '/api/notifications?feed=true&summary=true'
+  async function unreadCount(token) {
+    const response = await request.get(api + inboxPath, { headers: { Authorization: `Bearer ${token}` } })
+    expect(response.ok(), 'The notification summary endpoint must be available').toBeTruthy()
+    const { data } = await response.json()
+    expect(data, 'The checked-out Backend must support the B9.4.2 notification feed contract')
+      .toMatchObject({ items: [], unreadCount: expect.any(Number) })
+    return data.unreadCount
+  }
+  await unreadCount(admin.accessToken)
+
   const owner = await post('/api/users', { email: 'browser-owner@example.com', fullName: 'Browser Owner', password, roles: ['FarmOwner'] }, admin.accessToken)
   const assigned = await post('/api/users', { email: 'browser-engineer@example.com', fullName: 'Browser Engineer', password, roles: ['FarmEngineer'] }, admin.accessToken)
   const farm = await post('/api/farms', { name: 'Browser rice farm' }, admin.accessToken)
@@ -113,12 +124,21 @@ test('Owner season journal → Admin assignment → Engineer advice → follow-u
     await page.getByRole('button', { name: 'Thông báo, có thông báo chưa đọc', exact: true }).click()
     const notifications = page.getByRole('region', { name: 'Thông báo', exact: true })
     await expect(notifications.getByRole('listitem').first()).toBeVisible()
-    const read = page.waitForResponse(response => response.request().method() === 'PATCH' && /\/api\/notifications\/\d+\/read$/.test(response.url()))
+    const previousUnread = await unreadCount(ownerAuth.accessToken)
+    const read = page.waitForResponse(response => response.request().method() === 'PATCH' &&
+      /\/api\/notifications\/\d+\/read$/.test(response.url()), { timeout: 10_000 })
     await notifications.locator('.notification-row[data-unread=true]').first().click()
     expect((await read).ok()).toBeTruthy()
+    await expect.poll(() => unreadCount(ownerAuth.accessToken)).toBe(previousUnread - 1)
     await notifications.getByRole('button', { name: 'Tùy chọn thông báo' }).click()
     await expect(page.getByRole('menuitem', { name: 'Đánh dấu tất cả là đã đọc', exact: true })).toBeEnabled()
-    await page.getByRole('menuitem', { name: 'Đánh dấu tất cả là đã đọc', exact: true }).click()
+    const [bulkRead] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'PATCH' &&
+        response.url().endsWith('/api/notifications/read'), { timeout: 10_000 }),
+      page.getByRole('menuitem', { name: 'Đánh dấu tất cả là đã đọc', exact: true }).click(),
+    ])
+    expect(bulkRead.ok()).toBeTruthy()
+    await expect.poll(() => unreadCount(ownerAuth.accessToken)).toBe(0)
     await expect(page.getByRole('button', { name: 'Thông báo', exact: true })).toBeVisible()
     await page.reload()
     await page.getByRole('button', { name: 'Thông báo', exact: true }).click()
