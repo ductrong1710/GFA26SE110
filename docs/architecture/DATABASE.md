@@ -807,6 +807,8 @@ REOPENED
 
 ## 5.23 notifications
 
+Nullable `navigation_path` stores the internal destination for new web rental payment notifications separately from `message`. Older messages are interpreted at read time. Email delivery content retains its existing format.
+
 ```text
 id                  int PK identity
 alert_id            int FK alerts(id) NULL
@@ -1183,3 +1185,10 @@ Warehouse return reuses `installation_stock_serials.ReleasedAt` and `stock_movem
 Migration `B941RentalTenantReview` adds nullable `electronic_rentals.TenantProfileJson` and revocation timestamp, actor ID and reason on `rental_documents`. The existing document version key and PDF hashes remain intact. The contact record is separate from login credentials and the approved financial snapshot.
 
 Migration `B941RentalVideoPolicyVersion` records `rental_terms_versions.VideoPolicyVersion`. Existing versions retain policy 0. Terms saved after this change use policy 1. Existing issued document content, hashes and signatures stay in the original records.
+
+## B9.4.2 — Rental payment lifecycle metadata
+
+B942RentalPaymentLifecycle adds the cancellation/retrieval snapshot to electronic_rentals, the opt-in non-payment clause flag to rental_terms_versions and one-time expiry/late-payment notification markers to payos_transactions. Existing term versions default to no forfeiture clause. The rental stores at most one pending retrieval snapshot and references the original signed document and installed serials.
+
+
+`B942CheckoutRecovery` adds nullable timestamps `device_proposals.deposit_configuration_failed_at` and `electronic_rentals.BalanceConfigurationFailedAt`. These record a checkout configuration failure without inserting a provider transaction. Approved proposals and recorded acceptances are the durable sources for identifying a missing first attempt. Reserved orders retain their existing identifiers for PayOS reconciliation.

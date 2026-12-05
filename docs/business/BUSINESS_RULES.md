@@ -1253,3 +1253,27 @@ Với nhiệm vụ đã kiểm thử bằng InstallationTest, chuyến bổ sung
 Khách bổ sung thông tin bên thuê sau khi được liên kết hồ sơ đã đặt cọc. Admin duyệt hoặc yêu cầu chỉnh sửa có lý do. Chỉ phát hành PDF khi thông tin đã duyệt. Thu hồi bản chưa ký giữ lịch sử và đưa hồ sơ về bước chỉnh sửa. Khách ký bản hiện hành bằng tài khoản, phiên bản, SHA-256 và xác nhận đồng ý. Bản đã ký được bảo toàn. Ngày thuê thực tế hiển thị trên website khi có hiệu lực.
 
 Phiên bản điều khoản mới ghi nhận 3 chuyến thu thập dữ liệu mỗi ngày lúc 08:00, 12:00 và 16:00 giờ Việt Nam trong thời hạn thuê. Quay tổng quan miễn phí đi kèm tối đa 21 chuyến trong 7 ngày liên tiếp đầu từ ngày kích hoạt Farm, áp dụng một lần cho mỗi Farm. Video miễn phí lưu 30 ngày, video chuyến bay mua theo yêu cầu lưu 90 ngày tính từ ngày quay. Hợp đồng đã phát hành giữ nội dung và phiên bản; bản chưa ký có thể thu hồi và phát hành lại theo quy trình hiện hành.
+
+## B9.4.2 — Checkout, overdue decisions and retrieval
+
+Duyệt phương án giữ số lượng trước khi tạo link đặt cọc. Đối soát hết hạn giữ nguyên lượt giữ kho, Admin tiếp tục dùng lượt giữ hiện có hoặc hủy hợp lệ mới giải phóng kho. Các lượt hết hạn theo quy tắc cũ có thể phải giữ kho lại. Nghiệm thu hợp lệ tự tạo link đợt 2 hoặc kích hoạt nếu số dư bằng 0. Tạo link lỗi giữ nguyên kết quả đã duyệt và báo Admin; tạo lại phải kiểm tra giao dịch cũ.
+
+Admin chỉ hủy hợp đồng đã ký chưa kích hoạt sau khi hết hạn và bảo đảm PayOS chưa thu tiền. Áp dụng chính sách không hoàn tiền cọc và CropFlex theo phiên bản hợp đồng đã ký có điều khoản tương ứng. Hợp đồng cũ hoặc khoản thu muộn cần xử lý tài chính thủ công. Khi hủy, lưu yêu cầu thu hồi và serial; việc tháo, bàn giao và hoàn kho thuộc B9.8.
+
+
+The worker recovers a missing first checkout from the approved proposal or accepted rental. When a provider order was reserved and the creation result is uncertain, the worker looks up that same order. A confirmed checkout configuration failure is recorded on the proposal or rental and alerts the Admin once. A configured Admin retry clears the marker when reserving a real order. The existing stock hold and the approval or acceptance remain valid.
+
+### Release sequence after B9.4.2
+
+1. Complete B9.4.2 Notification UI and final verification.
+2. Commit and push the B9.4.2 code, pass CI and merge both pull requests.
+3. Complete B9.4.2-DOC, the detailed MF01 business specification for the capstone submission.
+4. Commit and push the MF01 documentation, pass CI and merge the documentation pull request.
+5. Complete B9.4.3 for Docker deployment and live Gmail and PayOS verification.
+6. Complete three-sheet inventory Excel import and DriverCode.
+7. Complete B9.5 CropFlex.
+8. Continue the agreed roadmap.
+
+### B9.4.3 — Docker deployment and live payment and email verification
+
+Begin after the B9.4.2 code and B9.4.2-DOC pull requests have passed CI and merged. Synchronize the Backend and Frontend baselines, back up the database, verify and apply migrations while preserving data, then build and deploy Docker. Verify Cloudflare Tunnel, PUBLIC_BASE_URL and the PayOS webhook. Verify live Gmail SMTP, automatic deposit email, Admin resend and balance email. Check valid, expired, altered and replaced PayOS checkout links. With a test dossier approved by the project owner, verify a live payment, webhook processing, status updates and contract activation. Fix and verify any findings. After B9.4.3 passes and the project owner confirms, proceed to three-sheet inventory Excel import and DriverCode, followed by B9.5 CropFlex. The broader screen redesign remains after B9.5.
