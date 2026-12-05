@@ -1736,7 +1736,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task B941_Preserves_thirty_and_forty_percent_deposit_snapshots_through_checkout_and_contracts()
+    public async Task B941_Payment_schedule_uses_frozen_rates_through_checkout_and_contracts()
     {
         if (Environment.GetEnvironmentVariable("B941_BROWSER_SCRIPT") is not { Length: > 0 } script) return;
         var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider();
@@ -1774,23 +1774,27 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(0, provider.Creates);
 
         var a = await ConfirmQuote("A", 0);
+        var thirtyFive = await ReadAsync(await admin.PutAsJsonAsync(policyPath,
+            new UpdateRentalDepositPolicy(thirty.GetProperty("id").GetInt32(), 3500, "Set the intermediate rate")));
+        var middle = await ConfirmQuote("Rate35", 0);
         var forty = await ReadAsync(await admin.PutAsJsonAsync(policyPath,
-            new UpdateRentalDepositPolicy(thirty.GetProperty("id").GetInt32(), 4000, "Set the new rate")));
+            new UpdateRentalDepositPolicy(thirtyFive.GetProperty("id").GetInt32(), 4000, "Set the new rate")));
         Assert.Equal(4000, forty.GetProperty("rateBps").GetInt32());
         var b = await ConfirmQuote("B", 0);
-        var flex = await ConfirmQuote("CropFlex", 500000);
-        Assert.Equal(3, provider.Creates);
+        var flex = await ConfirmQuote("CropFlex", 429000);
+        Assert.Equal(4, provider.Creates);
 
         foreach (var (name, plan, rate, deposit, remaining, fee) in new[]
         {
-            ("A", a, 3000, 3000000L, 7000000L, 0L),
-            ("B", b, 4000, 4000000L, 6000000L, 0L),
-            ("CropFlex", flex, 4000, 4000000L, 6000000L, 500000L)
+            ("A", a, 3000, 6687000L, 15603000L, 0L),
+            ("Rate35", middle, 3500, 7801500L, 14488500L, 0L),
+            ("B", b, 4000, 8916000L, 13374000L, 0L),
+            ("CropFlex", flex, 4000, 8916000L, 13374000L, 429000L)
         })
         {
             var quote = await ReadAsync(await admin.GetAsync(plan.Path));
-            Assert.Equal(10000000, quote.GetProperty("rentalTotalVnd").GetInt64());
-            Assert.Equal(10000000, quote.GetProperty("zones").EnumerateArray().Sum(zone => zone.GetProperty("rentalTotalVnd").GetInt64()));
+            Assert.Equal(22290000, quote.GetProperty("rentalTotalVnd").GetInt64());
+            Assert.Equal(22290000, quote.GetProperty("zones").EnumerateArray().Sum(zone => zone.GetProperty("rentalTotalVnd").GetInt64()));
             var snapshot = quote.GetProperty("depositOverview");
             Assert.Equal(rate, snapshot.GetProperty("rateBps").GetInt32());
             Assert.Equal(deposit, snapshot.GetProperty("depositVnd").GetInt64());
@@ -1821,7 +1825,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             foreach (var key in new[] { "rateBps", "depositVnd", "initialPaymentVnd", "remainingVnd", "cropFlexFeeVnd" })
                 Assert.Equal(snapshot.GetProperty(key).GetInt64(), after.GetProperty(key).GetInt64());
             Assert.True((await ReadAsync(await admin.GetAsync(gatePath))).GetProperty("canAssign").GetBoolean());
-            Console.WriteLine($"Option {name}: rental=10000000 VND; rate={rate} bps; deposit={deposit}; CropFlex={fee}; checkout={deposit + fee}; remaining={remaining}.");
+            Console.WriteLine($"Option {name}: rental=22290000 VND; rate={rate} bps; deposit={deposit}; CropFlex={fee}; checkout={deposit + fee}; remaining={remaining}.");
         }
     }
 
@@ -1840,8 +1844,55 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(0, browser.ExitCode);
     }
 
+    [Fact]
+    public async Task B941_New_video_terms_leave_signed_legacy_documents_unchanged()
+    {
+        using var admin = await LoginAsync("admin@example.com");
+        using var owner = await LoginAsync("owner@example.com");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        async Task<int> ConfirmDossier()
+        {
+            var (proposalId, _, _) = await SeedPaidAsync("owner@example.com");
+            var dossier = await ReadAsync(await admin.PostAsJsonAsync($"/api/installation-dossiers/{proposalId}/confirm-paid", new ConfirmPaidDossier(1)));
+            return dossier.GetProperty("installationRequestId").GetInt32();
+        }
+
+        var legacyPath = await PublishAndSignAsync(admin, owner, await ConfirmDossier(), afterTermsSaved: async () =>
+        {
+            // Reproduce a terms version that predates the video-policy migration.
+            var version = await db.Set<RentalTermsVersion>().OrderByDescending(row => row.Id).FirstAsync();
+            version.VideoPolicyVersion = 0;
+            await db.SaveChangesAsync();
+        });
+        var legacyInfo = (await ReadAsync(await owner.GetAsync(legacyPath))).GetProperty("document");
+        var legacyBytes = await owner.GetByteArrayAsync(legacyPath + "/documents/1");
+        var legacyTermsId = legacyInfo.GetProperty("termsVersionId").GetInt32();
+        var currentPath = await PublishAndSignAsync(admin, owner, await ConfirmDossier());
+        var currentInfo = (await ReadAsync(await owner.GetAsync(currentPath))).GetProperty("document");
+        var currentTermsId = currentInfo.GetProperty("termsVersionId").GetInt32();
+        Assert.NotEqual(legacyTermsId, currentTermsId);
+        Assert.Equal(RentalTermsVersion.FirstWeekVideoPolicy, await db.Set<RentalTermsVersion>().Where(row => row.Id == currentTermsId)
+            .Select(row => row.VideoPolicyVersion).SingleAsync());
+        var legacy = await db.Set<RentalDocument>().AsNoTracking().SingleAsync(row => row.TermsVersionId == legacyTermsId);
+        var current = await db.Set<RentalDocument>().AsNoTracking().SingleAsync(row => row.TermsVersionId == currentTermsId);
+        Assert.DoesNotContain("tối đa 21 video miễn phí", legacy.Content);
+        Assert.Contains("08:00, 12:00 và 16:00", current.Content);
+        Assert.Contains("7 ngày liên tiếp đầu tiên", current.Content);
+        Assert.Contains("tối đa 21 video miễn phí", current.Content);
+        Assert.Contains("Từ ngày thứ 8", current.Content);
+        Assert.Contains("Dịch vụ UAV trả phí duy nhất là mua thêm chuyến bay theo yêu cầu", current.Content);
+        Assert.Contains("Video miễn phí lưu 30 ngày và video chuyến bay trả phí lưu 90 ngày", current.Content);
+        Assert.Equal(legacyBytes, await owner.GetByteArrayAsync(legacyPath + "/documents/1"));
+        Assert.Equal(legacyInfo.GetProperty("sha256").GetString(),
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(legacyBytes)));
+        Assert.Equal(legacyInfo.GetProperty("acceptedAt").GetString(),
+            (await ReadAsync(await owner.GetAsync(legacyPath))).GetProperty("document").GetProperty("acceptedAt").GetString());
+    }
+
     internal static async Task<string> PublishAndSignAsync(HttpClient admin, HttpClient owner, int requestId, HttpClient? outsider = null,
-        HttpStatusCode outsiderStatus = HttpStatusCode.Forbidden, bool replaceUnsigned = false)
+        HttpStatusCode outsiderStatus = HttpStatusCode.Forbidden, bool replaceUnsigned = false, Func<Task>? afterTermsSaved = null)
     {
         var gate = await ReadAsync(await admin.GetAsync($"/api/electronic-rentals/assignment/{requestId}"));
         var endpoint = "/api/electronic-rentals/" + gate.GetProperty("contractId").GetInt32();
@@ -1859,6 +1910,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 7.8. Hồ sơ điện tử. Bên thuê xem nội dung hợp đồng trước khi xác nhận. Hệ thống lưu phiên bản, mã xác thực nội dung và thời điểm xác nhận để đối chiếu.
                 """
         })).StatusCode);
+        if (afterTermsSaved is not null) await afterTermsSaved();
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(endpoint + "/publish", null)).StatusCode);
         var tenant = new { name = "Nguyễn Văn Kiểm Thử", identityNumber = "000000000001",
             phone = "0900000000", email = "tenant-fixture@example.test", address = "Địa chỉ kiểm thử, Cần Thơ" };
@@ -2214,7 +2266,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             proposal.PlanConfirmedByUserId = adminId;
             proposal.RentalMonths = 4;
             var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-            var zoneRent = scenario.SharedFarm ? 4000000 : 5000000;
+            var zoneRent = scenario.SharedFarm ? 4000000 : 11145000;
             ZoneCropFlexSnapshot? flex = scenario.CropFlex == 0 ? null : new("STANDARD", null, null, 1000, 3000, 1,
                 zoneRent, scenario.CropFlex, 1500000, zoneRent + scenario.CropFlex);
             var zoneDevice = new OnlineReportDeviceRecommendation(null, 1, "Trong vườn", "Cảm biến",
