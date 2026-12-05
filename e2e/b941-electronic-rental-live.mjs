@@ -102,11 +102,15 @@ try {
   const approved = (await (await owner.request.get(origin + api + '/tenant', { headers })).json()).data
   expect(approved.details.identityNumber).toBe('••••••••0001')
   expect(approved.reason ?? null).toBeNull()
-  if (financialCase) {
-    const expected = { A: [3000000, 7000000, 0], B: [4000000, 6000000, 0], CropFlex: [4000000, 6000000, 500000] }[financialCase]
+  const financial = {
+    A: [6687000, 15603000, 0, 30], Rate35: [7801500, 14488500, 0, 35],
+    B: [8916000, 13374000, 0, 40], CropFlex: [8916000, 13374000, 429000, 40],
+  }[financialCase]
+  if (financial) {
+    const expected = financial.slice(0, 3)
     expect([contract.depositVnd, contract.balanceVnd, contract.cropFlexVnd]).toEqual(expected)
-    expect(contract.rentalVnd).toBe(10000000)
-    expect(contract.snapshot.zones.reduce((total, zone) => total + zone.rentalTotalVnd, 0)).toBe(10000000)
+    expect(contract.rentalVnd).toBe(22290000)
+    expect(contract.snapshot.zones.reduce((total, zone) => total + zone.rentalTotalVnd, 0)).toBe(22290000)
   }
   const old = contract.document
   const finance = owner.getByRole('region', { name: 'Giá trị hợp đồng' })
@@ -135,29 +139,37 @@ try {
   await expect(owner.getByText('••••••••0001', { exact: true })).toBeVisible()
   const pdf = '/documents/2'
   const before = await (await owner.request.get(origin + api + pdf, { headers })).body()
-  if (financialCase) {
-    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
-    const pdfTask = getDocument({ data: new Uint8Array(before), isEvalSupported: false })
-    try {
-      const document = await pdfTask.promise
-      const pages = []
-      for (let index = 1; index <= document.numPages; index++) {
-        const content = await (await document.getPage(index)).getTextContent()
-        pages.push(content.items.filter(item => 'str' in item).map(item => item.str).join(' '))
-      }
-      const pdfText = pages.join(' ').replace(/\s+/g, ' ')
-      for (const [label, amount] of [
-        ['Tổng tiền thuê', contract.rentalVnd], ['Phí CropFlex đã thanh toán', contract.cropFlexVnd],
-        ['Tổng giá trị', contract.rentalVnd + contract.cropFlexVnd], ['Tiền cọc đã thanh toán', contract.depositVnd],
-        ['Tiền thuê còn lại sau nghiệm thu', contract.balanceVnd],
-      ]) {
-        expect(pdfText, 'The financial row in the issued PDF must match the contract snapshot')
-          .toContain(label + ' ' + amount.toLocaleString('vi-VN') + ' VNĐ')
-      }
-      await writeFile(join(output, 'option-' + financialCase + '.pdf'), before)
-    } finally {
-      await pdfTask.destroy()
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const pdfTask = getDocument({ data: new Uint8Array(before), isEvalSupported: false })
+  try {
+    const document = await pdfTask.promise
+    const pages = []
+    for (let index = 1; index <= document.numPages; index++) {
+      const content = await (await document.getPage(index)).getTextContent()
+      const text = content.items.filter(item => 'str' in item).map(item => item.str).join(' ').replace(/\s+/g, ' ')
+      expect(text.replace(/Trang \d+\/\d+/g, '').trim(), 'Every page must contain document content').not.toBe('')
+      pages.push(text)
     }
+    const paymentPage = pages.find(text => text.includes('Tiến độ thanh toán theo thỏa thuận'))
+    expect(paymentPage, 'The note must stay with the payment schedule').toContain('Trạng thái thanh toán thực tế')
+    const text = paymentPage.replace(/\s+/g, ' ')
+    const { depositVnd: deposit, cropFlexVnd: fee, balanceVnd: balance, rentalVnd: rental } = contract
+    const rate = financial?.[3] ?? 30
+    const rows = fee > 0
+      ? [['Tổng tiền thuê', rental], ['Phí CropFlex', fee], ['Tổng giá trị hợp đồng', rental + fee],
+        ['Tiền đặt cọc (' + rate + '%)', deposit], ['Phí CropFlex thanh toán đợt đầu', fee],
+        ['Tổng thanh toán đợt 1', deposit + fee]]
+      : [['Tổng giá trị hợp đồng', rental], ['Thanh toán đợt 1 – Đặt cọc (' + rate + '%)', deposit]]
+    rows.push(['Thanh toán đợt 2 – Sau nghiệm thu', balance])
+    for (const [label, amount] of rows) {
+      expect(text, 'The issued PDF payment row must match the contract snapshot')
+        .toContain(label + ' ' + amount.toLocaleString('vi-VN') + ' VNĐ')
+    }
+    if (!fee) expect(text).not.toContain('CropFlex')
+    expect(text).not.toContain('Tiền thuê còn lại sau nghiệm thu')
+    if (financial) await writeFile(join(output, 'option-' + financialCase + '.pdf'), before)
+  } finally {
+    await pdfTask.destroy()
   }
   const equipment = owner.locator('.rental-equipment-group')
   expect(await equipment.count()).toBeGreaterThan(0)
