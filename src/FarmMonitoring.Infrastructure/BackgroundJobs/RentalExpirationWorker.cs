@@ -1,3 +1,4 @@
+using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Infrastructure.Persistence.Repositories;
@@ -21,9 +22,12 @@ public sealed class RentalExpirationWorker(IServiceScopeFactory scopes, RentalEx
                     await using var scope = scopes.CreateAsyncScope();
                     await scope.ServiceProvider.GetRequiredService<RentalExpirationService>().RunOnceAsync(stoppingToken);
                     await using var depositScope = scopes.CreateAsyncScope();
-                    await depositScope.ServiceProvider.GetRequiredService<ConsultationRepository>()
-                        .ProcessRentalDepositDeadlinesAsync(depositScope.ServiceProvider.GetRequiredService<IPayOsClient>(),
-                            depositScope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow(), stoppingToken);
+                    var deposits = depositScope.ServiceProvider.GetRequiredService<ConsultationRepository>();
+                    var provider = depositScope.ServiceProvider.GetRequiredService<IPayOsClient>();
+                    var now = depositScope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
+                    await deposits.RecoverRentalDepositsAsync(depositScope.ServiceProvider.GetRequiredService<PayOsService>(),
+                        provider, now, stoppingToken);
+                    await deposits.ProcessRentalDepositDeadlinesAsync(provider, now, stoppingToken);
                     await using var balanceScope = scopes.CreateAsyncScope();
                     await balanceScope.ServiceProvider.GetRequiredService<ElectronicRentalRepository>()
                         .ProcessDeadlinesAsync(balanceScope.ServiceProvider.GetRequiredService<IPayOsClient>(), stoppingToken);

@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class InstallationFieldRepository(AppDbContext db, IInstallationJobRepository jobs,
-    IRentalEntitlementService entitlements, FarmRentalTestingOptions? farmRentalTesting = null) : IInstallationFieldRepository
+    IRentalEntitlementService entitlements, IPayOsClient payOs, ElectronicRentalRepository rentals, FarmRentalTestingOptions? farmRentalTesting = null) : IInstallationFieldRepository
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private DbSet<InstallationTrip> Trips => db.Set<InstallationTrip>();

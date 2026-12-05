@@ -21,6 +21,7 @@ public sealed class DeviceProposal
     public ProposalStatus Status { get; set; }
     public int? PlanConfirmedByUserId { get; set; }
     public DateTimeOffset? PlanConfirmedAt { get; set; }
+    public DateTimeOffset? DepositConfigurationFailedAt { get; set; }
     public string? PlanConfirmationNote { get; set; }
     public int? DepositConfirmedByUserId { get; set; }
     public DateTimeOffset? DepositConfirmedAt { get; set; }

@@ -54,6 +54,7 @@ public sealed class Notification
     public NotificationChannel Channel { get; set; }
     public string? Subject { get; set; }
     public string Message { get; set; } = "";
+    public string? NavigationPath { get; set; }
     public NotificationStatus Status { get; set; }
     public DateTimeOffset? SentAt { get; set; }
     public int? EmailAttempts { get; set; }

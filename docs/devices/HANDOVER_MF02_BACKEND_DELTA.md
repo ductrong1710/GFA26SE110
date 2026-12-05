@@ -1399,3 +1399,16 @@ Sau khi thanh toán thành công:
 - Không tự động hoàn tiền chỉ vì thời gian bay thực tế ngắn hơn dự kiến.
 
 Các trường hợp không thể thực hiện chuyến bay sau thanh toán, hủy chuyến, đổi lịch hoặc hoàn tiền cần tiếp tục thống nhất ở MF02. Không tự quyết định chính sách.
+
+### B9.4.2 — Quyền thiết bị khi kích hoạt và hủy trước kích hoạt
+
+- Backend kiểm tra cọc, số dư, bản ký, nghiệm thu và báo cáo được duyệt trước khi cấp liên kết thiết bị. Snapshot có thiết bị dùng chung Farm phải có kết quả InstallationTest đồng bộ, đối chiếu riêng SKU/serial UAV, UAV Gateway cấp Farm và thiết bị mỗi Zone. EndAt của Farm lấy mốc Zone xa nhất; quyền thiết bị Zone hết theo kỳ của Zone đó.
+- InstallationTest giữ đường dẫn, cấu hình và dữ liệu kiểm thử hiện có. Kích hoạt không chép kết quả InstallationTest vào dữ liệu Operational, không xuất kho lượt hai. Farm rental guard production giữ nguyên.
+- API chi tiết hợp đồng bổ sung farmEndsAt, paymentStage, canCancel. Hủy trước kích hoạt sinh CANCELLED_AWAITING_RETRIEVAL, khóa checkout và kích hoạt, giữ danh sách serial ở Farm cho B9.8. Phân công, di chuyển, kiểm kê và hoàn kho tiếp tục ở B9.8.
+- Triển khai lịch video, lưu video, Google Drive và chuyến trả phí vẫn thuộc B10/MF02.
+
+### B9.4.2 Fix & Verify — Kiểm chứng quyền sau kích hoạt
+
+- Kiểm thử PostgreSQL cách ly thực hiện InstallationTest qua API thiết bị mô phỏng trên một Farm có UAV, UAV Gateway và ba Zone thuê 3, 6 và 9 tháng. Hai ca đi qua thanh toán số dư và số dư 0. Kiểm tra trước/sau kích hoạt và các mốc hết hạn cho thấy collection targets chỉ mở đúng Zone còn hiệu lực. Ca thiếu setup UAV chặn kích hoạt, giữ kết quả thanh toán và cho phép thử kích hoạt lại sau khi dữ liệu được khôi phục.
+- Khi nghiệm thu dùng InstallationTest, Backend kiểm tra lần đồng bộ làm căn cứ, thiết bị đã xác nhận vị trí và khớp snapshot thuê. Trong transaction kích hoạt, Backend công nhận kiểm tra chức năng trên các setup đã xác minh để áp dụng quyền MF02. Dữ liệu đo InstallationTest vẫn giữ mục đích InstallationTest. Backend không dùng dữ liệu này thay cho lần thu thập Operational.
+- API collection targets và API đồng bộ InstallationTest giữ nguyên request/response. API thanh toán có thêm trạng thái tạo link chưa thực hiện và lỗi cấu hình lưu trên hồ sơ. PayOS được mô phỏng. Chưa kiểm chứng UAV, Raspberry Pi hoặc cảm biến vật lý. Farm rental guard production, Google Drive, chính sách lưu video và các phụ thuộc B9.8/B10 giữ theo handover hiện có.

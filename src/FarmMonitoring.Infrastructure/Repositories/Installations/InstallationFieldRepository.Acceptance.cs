@@ -222,10 +222,13 @@ public sealed partial class InstallationFieldRepository
                 $"Hợp đồng HĐ-{rental.Id} đã đủ điều kiện thanh toán số tiền thuê còn lại.", now);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        if (snapshot.BasisTestId is null && rental is { BalanceVnd: 0 } && rental.AcceptanceId == row.Id)
+        if (rental is not null && rental.AcceptanceId == row.Id)
         {
             await transaction.DisposeAsync();
-            await ElectronicRentalRepository.TryActivateAsync(db, rental.Id, now, ct);
+            if (rental.BalanceVnd == 0)
+                await ElectronicRentalRepository.TryActivateAsync(db, rental.Id, now, ct);
+            else
+                await rentals.TryCheckoutAfterAcceptanceAsync(actor, rental.Id, payOs, ct);
         }
     }
 

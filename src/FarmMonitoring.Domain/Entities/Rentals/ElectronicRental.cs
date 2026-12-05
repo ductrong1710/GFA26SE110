@@ -12,6 +12,7 @@ public sealed class ElectronicRental
     public long BalanceVnd { get; set; }
     public string SnapshotJson { get; set; } = "";
     public string? TenantProfileJson { get; set; }
+    public string? CancellationJson { get; set; }
     public int? RequestId { get; set; }
     public InstallationRequest? Request { get; set; }
     public int? AcceptanceId { get; set; }
@@ -19,6 +20,7 @@ public sealed class ElectronicRental
     public RentalContract? RentalContract { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? BalanceVerifiedAt { get; set; }
+    public DateTimeOffset? BalanceConfigurationFailedAt { get; set; }
     public DateTimeOffset? ActivatedAt { get; set; }
     public DateTimeOffset? WarrantyEndsAt { get; set; }
     public byte[]? ActivationPdf { get; set; }
@@ -32,6 +34,7 @@ public sealed class RentalTermsVersion
     public const int FirstWeekVideoPolicy = 1;
 
     public int VideoPolicyVersion { get; set; }
+    public bool NonPaymentForfeiture { get; set; }
     public int Id { get; set; }
     public string Company { get; set; } = "";
     public string Address { get; set; } = "";

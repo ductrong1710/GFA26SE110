@@ -99,6 +99,11 @@ public sealed class ElectronicRentalsController(ElectronicRentalRepository renta
     public async Task<IActionResult> Reconcile(int id, long orderCode, CancellationToken ct) =>
         Ok(ApiResponse<object>.Ok(await rentals.ReconcileAsync(Actor, id, orderCode, payOs, ct)));
 
+    [HttpPost("{id:int}/cancel")]
+    [Authorize(Policy = AccessPolicies.ManageUsers)]
+    public async Task<IActionResult> Cancel(int id, ElectronicRentalRepository.CancelInput input, CancellationToken ct) =>
+        Ok(ApiResponse<object>.Ok(await rentals.CancelAsync(Actor, id, input, payOs, ct)));
+
     [HttpPost("{id:int}/activate")]
     public async Task<IActionResult> Activate(int id, CancellationToken ct)
     {

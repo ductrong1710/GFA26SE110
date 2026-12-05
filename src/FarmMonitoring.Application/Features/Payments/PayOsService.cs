@@ -16,12 +16,22 @@ public sealed record PaymentListItem(long OrderCode, int ConsultationId, int? Re
     DateTimeOffset ExpiresAt, int? ElectronicRentalId = null, int? ZoneExpansionId = null);
 
 public sealed record PayOsCheckout(long OrderCode, string PaymentLinkId, string CheckoutUrl, string QrCode, string Status, DateTimeOffset ExpiresAt);
-public sealed record PayOsTransactionView(long OrderCode, string? PaymentLinkId, long AmountVnd, string Status, string CheckoutUrl, string? QrCode, DateTimeOffset ExpiresAt, DateTimeOffset? PaidAt, long? ProviderAmountVnd, string? ProviderCode, string? ProviderReference);
+public sealed record PayOsTransactionView(long OrderCode, string? PaymentLinkId, long AmountVnd, string Status, string CheckoutUrl, string? QrCode, DateTimeOffset ExpiresAt, DateTimeOffset? PaidAt, long? ProviderAmountVnd, string? ProviderCode, string? ProviderReference, DateTimeOffset? ActualLinkExpiresAt = null);
 public sealed record CancelRentalRequest(bool CustomerDeclined, string? Reason);
 public sealed record PayOsAck(int Error, string Message, object? Data);
 
-public sealed class PayOsService(IPayOsRepository repository, IPayOsClient client, ICurrentUser user, TimeProvider clock)
+public sealed class PayOsService(IPayOsRepository repository, IPayOsClient client, ICurrentUser user, TimeProvider clock, IRentalPaymentEmailService? rentalEmail = null)
 {
+    public static readonly TimeSpan RentalLinkLifetime = TimeSpan.FromHours(48);
+
+    public static void ValidateRentalLink(PayOsLinkResult link, DateTimeOffset requestedExpiry, DateTimeOffset now)
+    {
+        if (link.ExpiresAt > requestedExpiry || (link.ExpiresAt ?? requestedExpiry) <= now ||
+            string.IsNullOrWhiteSpace(link.PaymentLinkId) || !Uri.TryCreate(link.CheckoutUrl, UriKind.Absolute, out var url) ||
+            url.Scheme != Uri.UriSchemeHttps)
+            throw new ConflictException("Link PayOS không hợp lệ hoặc cần được đối soát.");
+    }
+
     public static bool IsUnresolved(FarmMonitoring.Domain.Entities.PayOsTransaction x) => x.Status is "CREATING" or "PENDING" or "RECONCILIATION_REQUIRED";
     public static string DisplayStatus(FarmMonitoring.Domain.Entities.PayOsTransaction x, DateTimeOffset now) =>
         x.Status == "PENDING" && x.ExpiresAt <= now ? "RECONCILIATION_REQUIRED" : x.Status;
@@ -49,18 +59,22 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
         }
     }
 
-    public async Task<PayOsCheckout?> CheckoutRentalDepositAsync(int consultationId, int proposalId, CancellationToken ct)
+    public Task<PayOsCheckout?> CheckoutRentalDepositAsync(int consultationId, int proposalId, CancellationToken ct) =>
+        CheckoutRentalDepositAsync(consultationId, proposalId, user.UserId ?? throw new AuthException("Authentication required."), false, ct);
+
+    private async Task<PayOsCheckout?> CheckoutRentalDepositAsync(int consultationId, int proposalId, int actor,
+        bool firstOnly, CancellationToken ct)
     {
         if (await repository.HasSupersededPaymentAsync(consultationId, ct))
             throw new ConflictException("Cần đối soát khoản thanh toán của phương án đã thay thế.");
         if (!client.IsConfigured)
         {
-            await repository.NotifyRentalLinkFailureAsync(consultationId, ct);
+            await repository.RecordDepositConfigurationFailureAsync(consultationId, proposalId, clock.GetUtcNow(), ct);
             throw new BusinessRuleException("PayOS is not configured.");
         }
-        var actor = user.UserId ?? throw new AuthException("Authentication required.");
         var now = clock.GetUtcNow();
         var previous = await repository.CurrentRentalAttemptAsync(proposalId, ct);
+        if (firstOnly && previous is not null) return null;
         if (previous?.RentalProposal is { } proposal &&
             (proposal.ConsultationId != consultationId || proposal.Status is FarmMonitoring.Domain.Entities.ProposalStatus.WAITING_CUSTOMER_RESPONSE or FarmMonitoring.Domain.Entities.ProposalStatus.CANCELLED or FarmMonitoring.Domain.Entities.ProposalStatus.SUPERSEDED))
             throw new ConflictException("Phương án không còn chờ đặt cọc.");
@@ -72,24 +86,34 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
             if (previous is { Status: "SUCCEEDED" }) return CheckoutView(previous);
             if (previous is { Status: "PENDING" } && previous.ExpiresAt > now && !string.IsNullOrWhiteSpace(previous.CheckoutUrl))
                 return CheckoutView(previous);
-            if (provider.Status is "Pending" or "Paid" || previous is { Status: "RECONCILIATION_REQUIRED" or "CREATING" })
+            if (!IsInactiveUnpaid(provider, previous!.OrderCode, previous.PaymentLinkId, previous.AmountVnd) ||
+                previous.Status is "RECONCILIATION_REQUIRED" or "CREATING")
                 throw new ConflictException("PayOS chưa xác minh được giao dịch trước đó. Chưa tạo link mới.");
         }
-        var (row, created) = await repository.ReserveRentalDepositAsync(consultationId, proposalId, actor, now, ct);
+        var (row, created) = await repository.ReserveRentalDepositAsync(consultationId, proposalId, actor, now, ct, firstOnly);
         if (!created) return CheckoutView(row);
         try
         {
             var requestedExpiry = row.ExpiresAt;
             var link = await client.CreatePaymentLinkAsync(row.OrderCode, row.AmountVnd, $"TCDT-{row.OrderCode}",
                 row.PublicStatusToken!, requestedExpiry, ct);
-            if (link.ExpiresAt > requestedExpiry)
-                throw new ConflictException("PayOS trả thời hạn vượt quá 48 giờ; giao dịch cần đối soát.");
+            ValidateRentalLink(link, requestedExpiry, clock.GetUtcNow());
             await repository.SaveLinkAsync(row.OrderCode, link.PaymentLinkId, link.CheckoutUrl, link.QrCode,
                 link.ExpiresAt == requestedExpiry ? null : link.ExpiresAt, ct);
             if (await repository.HasSupersededPaymentAsync(consultationId, ct))
             {
                 await ProtectCurrentRentalCheckoutAsync(row.OrderCode, ct);
                 throw new ConflictException("Cần đối soát khoản thanh toán của phương án đã thay thế.");
+            }
+            if (rentalEmail is not null)
+            {
+                try
+                {
+                    await rentalEmail.SendAsync(consultationId, proposalId, actor,
+                        new(row.OrderCode, Guid.ParseExact(row.PublicStatusToken![..32], "N"), null), ct);
+                }
+                catch (ConflictException) { }
+                catch (BusinessRuleException) { }
             }
             return new(row.OrderCode, link.PaymentLinkId, link.CheckoutUrl, link.QrCode, "PENDING", link.ExpiresAt ?? requestedExpiry);
         }
@@ -116,8 +140,18 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
     public async Task TryCheckoutApprovedRentalAsync(int consultationId, CancellationToken ct)
     {
         var proposalId = await repository.FindApprovedRentalProposalIdAsync(consultationId, ct);
-        if (proposalId is null) return;
-        await TryCheckoutRentalDepositAsync(consultationId, proposalId.Value, ct);
+        if (proposalId is null || await repository.LatestRentalAttemptAsync(proposalId.Value, ct) is not null) return;
+        await RecoverFirstRentalDepositAsync(consultationId, proposalId.Value,
+            user.UserId ?? throw new AuthException("Authentication required."), ct);
+    }
+
+    public async Task RecoverFirstRentalDepositAsync(int consultationId, int proposalId, int actor, CancellationToken ct)
+    {
+        try { await CheckoutRentalDepositAsync(consultationId, proposalId, actor, true, ct); }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Approval and stock reservation are already committed.
+        }
     }
 
     public async Task TryCheckoutRentalDepositAsync(int consultationId, int proposalId, CancellationToken ct)
@@ -182,6 +216,24 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
             verified.Add(attempt.OrderCode, status);
         }
         await repository.ChangeRentalLifecycleAsync(consultationId, proposalId, actor, cancellationReason, verified, clock.GetUtcNow(), ct, adjustmentReason);
+    }
+
+    public static async Task<PayOsProviderStatus?> TryReadInterruptedCheckoutAsync(IPayOsClient provider, long orderCode,
+        long amount, CancellationToken ct)
+    {
+        try
+        {
+            var proof = await provider.GetPaymentStatusAsync(orderCode, ct);
+            if (proof.OrderCode != orderCode || proof.AmountVnd != amount) return null;
+            if (proof.Status == "Pending" && (string.IsNullOrWhiteSpace(proof.PaymentLinkId) ||
+                !Uri.TryCreate(proof.CheckoutUrl, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps))
+                return null;
+            return proof;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     public static async Task<PayOsProviderStatus> VerifyRentalLinkAsync(IPayOsClient client, long order, string? link, long amount,

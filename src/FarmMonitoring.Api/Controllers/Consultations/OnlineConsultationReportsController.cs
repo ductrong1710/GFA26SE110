@@ -111,6 +111,10 @@ public sealed class OnlineConsultationReportsController(OnlineReportService serv
 
     [HttpPost("review")]
     [Authorize(Policy = AccessPolicies.ManageUsers)]
-    public async Task<ApiResponse<OnlineReportResponse>> Review(int id, ReviewOnlineReport request, CancellationToken ct) =>
-        ApiResponse<OnlineReportResponse>.Ok(await service.ReviewAsync(id, request, ct));
+    public async Task<ApiResponse<OnlineReportResponse>> Review(int id, ReviewOnlineReport request, CancellationToken ct)
+    {
+        var result = await service.ReviewAsync(id, request, ct);
+        if (request.Approve) await payOs.TryCheckoutApprovedRentalAsync(id, ct);
+        return ApiResponse<OnlineReportResponse>.Ok(result);
+    }
 }

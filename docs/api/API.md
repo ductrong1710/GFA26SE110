@@ -1653,3 +1653,23 @@ Under `/api/electronic-rentals/{id}`, GET `/tenant` is available only to the sco
 
 For approved tenant details, GET `/tenant` masks the identity number except for the last four digits. The full value remains in the published PDF and follows its existing document access rules. Pending reviews and returned details retain the fields needed for review or correction.
 The Admin terms endpoint reports `videoPolicyVersion`. Saving terms creates a new version with the first-week video policy. Older versions keep their original policy; saving terms does not replace an issued PDF. To apply a new version to an unsigned contract, revoke the issued version, complete tenant review again and publish a new PDF.
+
+## B9.4.2 — Rental payment lifecycle
+
+Approval of the online rental report starts the initial deposit checkout. Acceptance of a signed rental starts the initial balance checkout or attempts activation for a zero balance. These actions commit the approval or acceptance before calling PayOS. An administrator uses the existing deposit resume/retry actions or POST /api/electronic-rentals/{id}/checkout to renew a verified inactive checkout. FarmOwner balance checkout requests receive 403. The balance payment response includes actualLinkExpiresAt only when checkout details exist.
+
+GET /api/electronic-rentals/{id} includes farmEndsAt, paymentStage, canCancel and the scoped checkout capability. POST /api/electronic-rentals/{id}/cancel accepts contactOutcome (DECLINED or UNREACHABLE) and reason. The operation verifies inactive unpaid PayOS attempts before recording CANCELLED_AWAITING_RETRIEVAL. The Admin detail includes the retrieval snapshot and financial review indicator. Issued serials and signed documents remain in place.
+
+
+For an approved deposit dossier, the deposit-payment details endpoint exposes `depositOverview.paymentStatus`. `NOT_CREATED` means checkout has not been reserved, `CREATING` is a reserved order awaiting a provider result, `LINK_UNCONFIRMED` requires reconciliation, and `LINK_CREATION_FAILED` records unavailable checkout configuration. The equivalent balance `paymentStage` reports `NOT_CREATED` after acceptance when the positive balance has no attempt, `CREATING`, `RECONCILIATION_REQUIRED`, or `LINK_CREATION_FAILED`. The existing Admin retry actions remain in use. A configuration failure has no order code, QR or link deadline.
+
+Payment notices link to the Admin deposit detail or the scoped electronic rental detail. Reminder timing uses the current checkout's provider deadline minus 12 hours. Deadline processing reconciles with PayOS before reporting expiry. When verification is unavailable, the notice asks for reconciliation. A replacement link has its own reminder and expiry markers. Failed link creation has no active deadline. Expiring a deposit link leaves its stock hold in place.
+
+Notification list and mark-read responses expose a separate navigationPath for supported rental payment routes. New web notifications persist the destination separately from display text. The API projects older stored messages into display text and a scoped destination without changing their history. Destination endpoints retain their existing access checks.
+
+The notification panel calls `GET /api/notifications?feed=true`. The response data contains `items` (at most ten), `unreadCount` for the authenticated user's entire web inbox, and a nullable `nextCursor`. Pass the cursor's `beforeCreatedAt` and `beforeId` as query parameters for the next page. Order is newest creation time first, then highest ID. `unreadOnly=true` filters before pagination. `summary=true` returns only the unread count and an empty items array. Requests without `feed=true` retain the existing response and page parameters.
+`PATCH /api/notifications/read` marks all web notifications of the authenticated user as read in one operation and returns the number updated.
+
+For the full notification page, `term` searches subject, message and internal reference data across the inbox. Vietnamese accents and letter case are optional. `group` matches one workflow category and can be combined with `term` and `unreadOnly`. The categories are consultation, payment, contract, installation, device and crop. The unread count remains account-wide. `PATCH /api/notifications/{id}/unread` restores unread status for an owned web notification with the same ownership checks as the read action.
+
+To run the notification browser fixture, set `B942_SCROLL_VERIFY=1` in the test process and run `scripts/Test-Postgres.ps1 -Configuration Release -PaidBrowserTests`. The runner uses a disposable database and PayOS mock.

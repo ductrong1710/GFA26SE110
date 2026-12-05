@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using FarmMonitoring.IntegrationTests;
@@ -23,6 +24,8 @@ var reprice = Environment.GetEnvironmentVariable("E2E_REPRICE_FIXTURE") == "1";
 var rejectFirstCheckout = reprice && Environment.GetEnvironmentVariable("E2E_ADJUST_FIXTURE") == "1";
 var payOs = new BrowserPayOsMock(rejectFirstCheckout);
 var online = Environment.GetEnvironmentVariable("E2E_ONLINE_FIXTURE") == "1";
+var notificationScroll = Environment.GetEnvironmentVariable("B942_SCROLL_VERIFY") == "1";
+if (notificationScroll) await SeedNotificationInboxAsync(factory.Services);
 var expectedAmount = reprice ? 150_000 : 100_000;
 var expectedTariff = reprice ? "TRAVEL-2" : "ROAD-40-65-100-v3";
 using var app = factory.WithWebHostBuilder(builder =>
@@ -44,13 +47,13 @@ Console.WriteLine($"Paid E2E PostgreSQL 127.0.0.1:{source.Port}/{database}, migr
 var runner = new ProcessStartInfo("node") { WorkingDirectory = args[0] };
 foreach (var arg in new[] { "node_modules/@playwright/test/cli.js", "test", "--config", args[1], "--reporter", "list",
     "--output", Path.Combine(args[0], ".local", "paid-browser-" + database),
-    online ? "online-consultation-postgres.spec.js" : "onsite-rental-report.spec.js" })
+    notificationScroll ? "b942-notification-scroll-live.spec.js" : online ? "online-consultation-postgres.spec.js" : "onsite-rental-report.spec.js" })
     runner.ArgumentList.Add(arg);
 runner.Environment["E2E_PAID_FIXTURE"] = "1";
 runner.Environment["E2E_TEST_DATABASE"] = database;
 using var browser = Process.Start(runner)!;
 await browser.WaitForExitAsync();
-if (browser.ExitCode != 0) return browser.ExitCode;
+if (browser.ExitCode != 0 || notificationScroll) return browser.ExitCode;
 await using var scope = app.Services.CreateAsyncScope();
 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 if (online)
@@ -100,6 +103,31 @@ if (proposal.AmountVnd != expectedAmount || proposal.Revision != 2 || previous.R
     throw new InvalidOperationException("The paid snapshot, checkout amount, or receipt links did not match.");
 Console.WriteLine($"PASS: expired order retained, one {expectedAmount} VND receipt linked to revision 2, trip completed.");
 return 0;
+
+static async Task SeedNotificationInboxAsync(IServiceProvider services)
+{
+    await using var scope = services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var passwords = scope.ServiceProvider.GetRequiredService<IPasswordService>();
+    var now = DateTimeOffset.UtcNow;
+    var kinds = new[] { "Nhắc hạn thanh toán", "Đặt cọc hết hạn", "Cần đối soát",
+        "Đã thanh toán", "Phân công nhiệm vụ", "Nghiệm thu hồ sơ", "Nhắc kiểm tra hồ sơ" };
+    foreach (var (alias, roleName) in new[] { ("admin", RoleNames.FarmAdministrator), ("engineer", RoleNames.FarmEngineer),
+        ("technician", RoleNames.Technician), ("owner", RoleNames.FarmOwner) })
+    {
+        var role = await db.Roles.SingleAsync(x => x.Name == roleName);
+        var account = new User { Email = $"scroll-{alias}@example.test", FullName = "Tài khoản kiểm thử",
+            IsActive = true, CreatedAt = now };
+        account.PasswordHash = passwords.Hash(account, "Test-password-123!");
+        account.UserRoles.Add(new UserRole { RoleId = role.Id });
+        for (var i = 1; i <= 35; i++)
+            db.Notifications.Add(new Notification { User = account, Channel = NotificationChannel.WEB,
+                Status = i % 5 == 0 ? NotificationStatus.READ : NotificationStatus.UNREAD,
+                CreatedAt = now.AddHours(i > 27 ? -3 : -36).AddMinutes(i * 2), Subject = $"{kinds[(i - 1) % kinds.Length]} #{i}",
+                Message = "Hồ sơ HĐ-42 · 115,500 VNĐ · hạn 2026-12-05 15:31:54Z. Mở hồ sơ: /api/internal" });
+    }
+    await db.SaveChangesAsync();
+}
 
 sealed class FiftyKmRoute(bool asymmetric) : ISiteVisitRoutingClient
 {

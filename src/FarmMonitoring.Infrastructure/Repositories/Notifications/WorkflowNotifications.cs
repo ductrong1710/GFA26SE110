@@ -1,3 +1,4 @@
+using FarmMonitoring.Application.Features.Alerts;
 using FarmMonitoring.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -33,8 +34,13 @@ internal static class WorkflowNotifications
             AddChannel(db, userId, channel, subject, message, now, retryEmail);
     }
     private static void AddChannel(AppDbContext db, int userId, NotificationChannel channel, string subject, string message,
-        DateTimeOffset now, bool retryEmail) =>
-        db.Notifications.Add(new() { UserId = userId, Channel = channel, Subject = subject, Message = message,
-            Status = channel == NotificationChannel.WEB ? NotificationStatus.UNREAD : NotificationStatus.PENDING, CreatedAt = now,
-            EmailAttempts = retryEmail && channel == NotificationChannel.EMAIL ? 0 : null });
+        DateTimeOffset now, bool retryEmail)
+    {
+        var (displayMessage, path) = channel == NotificationChannel.WEB
+            ? AlertService.SplitLegacyNotificationRoute(message)
+            : (message, null);
+        db.Notifications.Add(new() { UserId = userId, Channel = channel, Subject = subject, Message = displayMessage,
+            NavigationPath = path, Status = channel == NotificationChannel.WEB ? NotificationStatus.UNREAD : NotificationStatus.PENDING,
+            CreatedAt = now, EmailAttempts = retryEmail && channel == NotificationChannel.EMAIL ? 0 : null });
+    }
 }

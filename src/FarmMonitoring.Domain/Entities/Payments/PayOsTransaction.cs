@@ -22,6 +22,8 @@ public sealed class PayOsTransaction
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? RentalReminderAt { get; set; }
+    public DateTimeOffset? RentalExpiryNotifiedAt { get; set; }
+    public DateTimeOffset? LatePaymentNoticeAt { get; set; }
     public DateTimeOffset? PaidAt { get; set; }
     public DateTimeOffset? VerifiedAt { get; set; }
     public string? ProviderReference { get; set; }
