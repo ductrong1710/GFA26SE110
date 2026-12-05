@@ -60,7 +60,9 @@ const RentalSupplementsPage = lazy(() => import('./pages/app/RentalSupplements')
 const RentalContractsPage = lazy(() => import('./pages/app/RentalContractsPage'))
 const ElectronicRentalDetailPage = lazy(() => import('./pages/app/ElectronicRentals'))
 
-const applicationPages = { 'uav-services': <UavServicesPage />, 'my-consultations': <OwnerConsultationsPage />, 'my-consultations/new': <NewGardenConsultation />,
+const NotificationsPage = lazy(() => import('./pages/app/NotificationsPage'))
+
+const applicationPages = { notifications: <NotificationsPage />, 'uav-services': <UavServicesPage />, 'my-consultations': <OwnerConsultationsPage />, 'my-consultations/new': <NewGardenConsultation />,
   'my-consultations/:id': <OwnerConsultationDetail />,
   'installation-reports': <InstallationReportsAdminPage />, 'installation-reports/:jobId/:reportId': <InstallationReportAdminDetailPage />,
   'installation-acceptances': <InstallationAcceptanceAdminListPage />, 'installation-acceptances/:jobId': <InstallationAcceptancePage adminList />,

@@ -182,8 +182,77 @@ html:has(.app-shell), body:has(.app-shell) { overflow: hidden; }
 .app-notification-trigger { position: relative; }
 .app-notification-dot { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: #dc2626; border: 2px solid #fff; }
 .app-notification-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.app-notification-panel { max-height: min(70vh, 560px); overflow-y: auto; }
-.app-notification-panel li { padding: 12px 8px; border-bottom: 1px solid #e5e7eb; overflow-wrap: anywhere; }
-.app-notification-panel li.is-unread { background: #f0fdf4; border-left: 3px solid #15803d; }
-.app-notification-panel li p { margin: 6px 0; }
-.app-notification-panel li small { display: block; margin-bottom: 6px; }
+.app-notification-panel {
+  display: flex; flex-direction: column; width: min(390px, calc(100vw - 24px));
+  max-height: min(660px, calc(100dvh - 112px)); padding: 14px; overflow: hidden;
+}
+.app-notification-panel h2 { font-size: 1.25rem; }
+.app-notification-panel > :not(.notification-scroll) { flex-shrink: 0; }
+.notification-filters { display: flex; gap: 8px; margin-block: 10px; }
+.notification-scroll {
+  min-height: 0; overflow-y: auto; overscroll-behavior-y: contain;
+  --notification-scroll-thumb: #648476;
+  --notification-scroll-track: #e4eee8;
+  scrollbar-width: thin; scrollbar-color: var(--notification-scroll-thumb) var(--notification-scroll-track);
+}
+
+/* An explicit native track keeps Edge's scrollbar visible while the list overflows. */
+@supports selector(::-webkit-scrollbar) {
+  .notification-scroll { scrollbar-width: auto; scrollbar-color: auto; }
+  .notification-scroll::-webkit-scrollbar { width: 8px; }
+  .notification-scroll::-webkit-scrollbar-track {
+    background: var(--notification-scroll-track); border-radius: 999px;
+  }
+  .notification-scroll::-webkit-scrollbar-thumb {
+    background: var(--notification-scroll-thumb); border-radius: 999px;
+  }
+}
+
+@media (forced-colors: active) {
+  .notification-scroll { --notification-scroll-thumb: ButtonText; --notification-scroll-track: Canvas; }
+}
+.notification-scroll ul { list-style: none; margin: 0; padding: 0 4px 0 0; }
+.app-notification-panel li { padding: 2px 0; }
+.notification-list-feedback {
+  display: flex; justify-content: center; align-items: center; gap: 8px;
+  margin: 0; padding: 12px 4px; text-align: center; color: #426251; font-size: .82rem;
+}
+.notification-skeleton { display: grid; gap: 10px; padding: 9px 8px; }
+.notification-tail { height: 1px; }
+.app-notification-panel h3 { font-size: .85rem; margin: 10px 0 4px; color: var(--app-muted); }
+.notification-row { width: 100%; display: grid; grid-template-columns: 36px minmax(0,1fr) 8px; gap: 10px; align-items: start; padding: 9px; border-radius: 9px; text-align: left; color: inherit; text-decoration: none; }
+.notification-row[data-unread="true"], .notification-row:hover { background: #edf7ef; }
+.notification-copy { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.notification-copy time { color: #38644d; font-size: .78rem; }
+.notification-symbol { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: #e8eee9; color: #355845; }
+.notification-symbol[data-kind="payment"], .notification-symbol[data-kind="paid"] { background: #e7f4ec; color: #13613b; }
+.notification-symbol[data-kind="alert"], .notification-symbol[data-kind="expired"] { background: #fff0df; color: #933e14; }
+.notification-symbol[data-kind="contract"], .notification-symbol[data-kind="assignment"] { background: #e9effa; color: #354c87; }
+.notification-symbol[data-kind="installation"], .notification-symbol[data-kind="acceptance"] { background: #f0eafa; color: #63478b; }
+.notification-symbol[data-kind="reconcile"] { background: #f4eafb; color: #6a3982; }
+.notification-symbol[data-kind="reminder"] { background: #fff5d4; color: #715313; }
+.notification-unread { margin-top: 4px; }
+.notification-related { margin-inline-start: 55px; font-size: .8rem; }
+.notification-all { margin-top: 10px; width: 100%; }
+@media (max-width: 540px) { .app-notification-panel { position: fixed; inset: 66px 12px auto; width: auto; max-height: min(660px, calc(100dvh - 78px)); } }
+
+.notification-page { max-width: 820px; margin-inline: auto; padding-bottom: 18px; }
+.notification-page-heading {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px;
+}
+.notification-page-heading h1.ant-typography { color: var(--app-ink); margin: 0; font-size: clamp(24px, 4vw, 30px); }
+.notification-page-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(175px, auto); gap: 10px; margin-bottom: 16px; }
+.notification-page-filters .ant-segmented { justify-self: start; }
+.notification-page-list { border: 1px solid var(--app-border); border-radius: 12px; background: white; padding: 12px; }
+.notification-page-list ul { list-style: none; padding: 0; margin: 0; }
+.notification-page-list h3 { margin: 12px 4px 6px; color: #405d50; font-size: .875rem; }
+.notification-page-list li { margin-bottom: 4px; }
+.notification-page-list .notification-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px; }
+.notification-page-list .notification-entry > .ant-btn { margin-top: 4px; }
+.notification-page-list .notification-row:not([data-unread="true"]):not(:hover) { background: #f6f8f7; }
+.notification-page-list .notification-row:disabled { opacity: 1; color: inherit; }
+.app-notification-panel a.notification-all { display: grid; place-items: center; }
+@media (max-width: 540px) {
+  .notification-page-filters { grid-template-columns: minmax(0, 1fr); }
+  .notification-page-list { padding: 8px; }
+}
