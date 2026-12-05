@@ -10,6 +10,7 @@ using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
+using FarmMonitoring.Infrastructure.Persistence.Repositories;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -63,7 +64,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.False(await HasPolicyColumnAsync());
         await migrator.MigrateAsync(policy);
         Assert.True(await HasPolicyColumnAsync());
-        var terms = await db.Set<RentalTermsVersion>().AsNoTracking().SingleAsync();
+        var terms = await db.Set<RentalTermsVersion>().AsNoTracking()
+            .Select(row => new { row.Id, row.Company, row.Terms, row.AuthorId, row.VideoPolicyVersion }).SingleAsync();
         Assert.Equal(0, terms.VideoPolicyVersion);
         Assert.Equal("Legacy company", terms.Company);
         Assert.Equal("Legacy terms", terms.Terms);
@@ -73,6 +75,49 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.False(await HasPolicyColumnAsync());
         Assert.Equal(terms.Id, await db.Set<RentalTermsVersion>().Select(x => x.Id).SingleAsync());
         Assert.Equal("Legacy terms", await db.Set<RentalTermsVersion>().Select(x => x.Terms).SingleAsync());
+    }
+
+    [Fact]
+    public async Task B942_lifecycle_migration_preserves_existing_terms_without_retroactive_forfeiture()
+    {
+        const string previous = "20261205050627_B941RentalVideoPolicyVersion";
+        const string next = "20261205070336_B942RentalPaymentLifecycle";
+        await using var historical = new ApiFactory { InitialMigration = previous };
+        await historical.InitializeAsync();
+        await using var scope = historical.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var author = await db.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
+        Assert.Equal(1, await MigrationCheckpoint.InsertLegacyRentalTermsAsync(db, "Legacy company", "Legacy terms", author));
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(next);
+        var terms = await db.Set<RentalTermsVersion>().AsNoTracking().SingleAsync();
+        Assert.False(terms.NonPaymentForfeiture);
+        Assert.Equal("Legacy terms", terms.Terms);
+        await migrator.MigrateAsync(previous);
+        Assert.Equal("Legacy terms", await db.Set<RentalTermsVersion>().Select(row => row.Terms).SingleAsync());
+    }
+
+    [Fact]
+    public async Task B942_checkout_recovery_migration_adds_and_removes_configuration_failure_markers()
+    {
+        const string previous = "20261205070336_B942RentalPaymentLifecycle";
+        const string next = "20261205075423_B942CheckoutRecovery";
+        await using var historical = new ApiFactory { InitialMigration = previous };
+        await historical.InitializeAsync();
+        await using var scope = historical.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Task<int> Columns() => db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM information_schema.columns
+            WHERE table_schema = 'public' AND (
+                (table_name = 'device_proposals' AND column_name = 'deposit_configuration_failed_at')
+                OR (table_name = 'electronic_rentals' AND column_name = 'BalanceConfigurationFailedAt'))
+            """).SingleAsync();
+        var migrator = db.GetService<IMigrator>();
+        Assert.Equal(0, await Columns());
+        await migrator.MigrateAsync(next);
+        Assert.Equal(2, await Columns());
+        await migrator.MigrateAsync(previous);
+        Assert.Equal(0, await Columns());
     }
 
     [Fact]
@@ -252,15 +297,36 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     public Task B2_2_2_rental_supplement_reuses_farm_gateway_without_affecting_existing_registration(int scenario) =>
         RunFieldWorkflowAsync(true, prepaid: true, supplement: true, rentalSupplementGatewayScenario: scenario);
 
+    [Fact]
+    public Task B942_zero_balance_acceptance_with_synchronized_test_basis_activates_without_checkout() =>
+        RunFieldWorkflowAsync(true, prepaid: true, withTestBasis: true);
+
+    [Theory]
+    [InlineData("DECLINED", true)]
+    [InlineData("UNREACHABLE", false)]
+    public Task B942_cancels_expired_signed_rental_and_preserves_retrieval_inventory(string contactOutcome, bool newTerms) =>
+        RunFieldWorkflowAsync(true, cancellationOutcome: contactOutcome, cancellationWithNewTerms: newTerms);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task B942_balance_exposes_configuration_failure_or_recovers_same_checkout(bool loseResponse) =>
+        RunFieldWorkflowAsync(true, balanceRecovery: loseResponse ? "LostResponse" : "Unconfigured");
+
     private async Task RunFieldWorkflowAsync(bool customerAcceptance, bool prepaid = false, bool supplement = false, bool zeroService = false,
         string? edge = null, bool expansion = false, bool registerGatewayDuringConfiguration = false,
         bool registerGatewayDuringExpansion = false, int rentalSupplementGatewayScenario = 0,
-        bool conflictingCustomerDecision = false, bool stopAfterDecisionRace = false)
+        bool conflictingCustomerDecision = false, bool stopAfterDecisionRace = false,
+        string? cancellationOutcome = null, bool cancellationWithNewTerms = true, bool withTestBasis = false, string? balanceRecovery = null)
     {
         var code = Guid.NewGuid().ToString("N");
         const string ownerEmail = "owner@example.com";
         var (proposalId, zoneId, holdId) = await SeedPaidAsync(ownerEmail, prepaid: prepaid, months: prepaid ? 9 : 3);
-        var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider();
+        var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider
+        {
+            IsConfigured = balanceRecovery != "Unconfigured",
+            LoseFirstResponse = balanceRecovery == "LostResponse"
+        };
         var clock = new TestClock();
         using var routed = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
@@ -316,9 +382,16 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         {
             BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false
         }));
-        var contract = await PublishAndSignAsync(admin, signingOwner, requestId, other);
+        var contract = await PublishAndSignAsync(admin, signingOwner, requestId, other, afterTermsSaved: cancellationWithNewTerms ? null : async () =>
+        {
+            await using var termsScope = factory.Services.CreateAsyncScope();
+            var termsDb = termsScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var version = await termsDb.Set<RentalTermsVersion>().OrderByDescending(x => x.Id).FirstAsync();
+            version.NonPaymentForfeiture = false;
+            await termsDb.SaveChangesAsync();
+        });
         var originalPdf = await signingOwner.GetByteArrayAsync(contract + "/documents/1");
-        Assert.Equal(HttpStatusCode.Conflict, (await signingOwner.PostAsync(contract + "/checkout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await signingOwner.PostAsync(contract + "/checkout", null)).StatusCode);
         var job = await ReadAsync(await admin.PostAsJsonAsync($"/api/installation-requests/{requestId}/jobs",
             assignmentRequest));
         var jobId = job.GetProperty("id").GetInt32();
@@ -547,7 +620,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             return;
         }
 
-        using var owner = await LoginAsync(ownerEmail);
+        using var owner = await LoginAsync(ownerEmail, routed.CreateClient(new WebApplicationFactoryClientOptions
+        { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false }));
         var outsiderEmail = "b10-other-" + code + "@example.test";
         await ReadAsync(await admin.PostAsJsonAsync("/api/users", new
         {
@@ -638,6 +712,32 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         await finalDb.SensorNodes.Where(x => x.DeviceCode == code).ExecuteUpdateAsync(set => set.SetProperty(x => x.Longitude, 106.05m));
         freshRound = fresh.GetProperty("round");
         current = new AcceptanceDecision(freshRound.GetProperty("id").GetInt32(), freshRound.GetProperty("reportRevision").GetInt32(), true, null);
+        if (withTestBasis)
+        {
+            // Seed synchronized evidence at the activation boundary, after the approved field report exists.
+            var setup = await finalDb.Set<InstallationDeviceSetup>().Where(x => x.StockSerial.Report.JobId == jobId && x.ReleasedAt == null)
+                .Select(x => new { x.Id, x.ZoneId, x.StockSerial.Device.DeviceCode }).FirstAsync();
+            var farm = await finalDb.InstallationJobs.Where(x => x.Id == jobId)
+                .Select(x => x.InstallationRequest.FarmId).SingleAsync();
+            var techIdForTest = await finalDb.InstallationJobs.Where(x => x.Id == jobId).Select(x => x.TechnicianId).SingleAsync();
+            var attempt = new InstallationTestAttempt
+            {
+                InstallationJobId = jobId, FarmId = farm, TechnicianId = techIdForTest, Number = 1, ExecutionId = Guid.NewGuid(),
+                PreparedAt = DateTimeOffset.UtcNow, State = InstallationTestState.Synchronized, SnapshotJson = "{}",
+                ResultsJson = JsonSerializer.Serialize(new
+                {
+                    results = new[] { new InstallationTestSensorResult(new(setup.Id, setup.DeviceCode, setup.ZoneId!.Value, 1, []),
+                        InstallationTestSensorStatus.Passed, []) }
+                }, json)
+            };
+            finalDb.Add(attempt);
+            await finalDb.SaveChangesAsync();
+            var currentReport = await finalDb.InstallationReports.SingleAsync(x => x.Id == onsiteReport);
+            var contents = System.Text.Json.Nodes.JsonNode.Parse(currentReport.FieldSnapshotJson!)!.AsObject();
+            contents["basisTestId"] = attempt.Id;
+            currentReport.FieldSnapshotJson = contents.ToJsonString();
+            await finalDb.SaveChangesAsync();
+        }
         var competingDecision = conflictingCustomerDecision
             ? current with { Agree = false, Note = "Cần kiểm tra lại thiết bị", OtherIssue = true }
             : current;
@@ -658,7 +758,49 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             var activatedContractId = electronicRental.RentalContractId!.Value;
             Assert.Equal(1, await finalDb.Set<RentalHistory>().CountAsync(x => x.ContractId == activatedContractId && x.Action == "ACTIVATED"));
         }
+        if (withTestBasis)
+        {
+            Assert.NotNull(electronicRental.ActivatedAt);
+            Assert.Empty((await ReadAsync(await owner.GetAsync(contract + "/payments"))).EnumerateArray());
+            Assert.Equal(originalPdf, await owner.GetByteArrayAsync(contract + "/documents/1"));
+            return;
+        }
         if (stopAfterDecisionRace) return;
+        if (balanceRecovery is not null)
+        {
+            var before = await ReadAsync(await signingOwner.GetAsync(contract));
+            var deadlines = finalScope.ServiceProvider.GetRequiredService<ElectronicRentalRepository>();
+            var attempts = finalDb.Set<PayOsTransaction>().Where(x => x.ElectronicRentalId == electronicRental.Id);
+            if (balanceRecovery == "LostResponse")
+            {
+                var first = await attempts.AsNoTracking().SingleAsync();
+                Assert.Equal("RECONCILIATION_REQUIRED", before.GetProperty("paymentStage").GetString());
+                await attempts.ExecuteUpdateAsync(s => s.SetProperty(x => x.CreatedAt, DateTimeOffset.UtcNow.AddMinutes(-5)));
+                await deadlines.ProcessDeadlinesAsync(provider, default);
+                await deadlines.ProcessDeadlinesAsync(provider, default);
+                var recovered = await attempts.AsNoTracking().SingleAsync();
+                Assert.Equal(first.OrderCode, recovered.OrderCode);
+                Assert.Equal("PENDING", recovered.Status);
+                Assert.Equal(1, provider.Creates);
+            }
+            else
+            {
+                Assert.Equal("LINK_CREATION_FAILED", before.GetProperty("paymentStage").GetString());
+                Assert.True((await ReadAsync(await admin.GetAsync(contract))).GetProperty("canCheckout").GetBoolean());
+                Assert.Empty(await attempts.AsNoTracking().ToArrayAsync());
+                Assert.Equal(0, provider.Creates);
+                var adminId = await finalDb.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
+                var notices = finalDb.Notifications.Where(x => x.UserId == adminId && x.Message.Contains($"HĐ-{electronicRental.Id}"));
+                Assert.Equal(1, await notices.CountAsync(x => x.Subject == "Chưa tạo được link thanh toán tiền thuê"));
+                clock.FixedUtcNow = DateTimeOffset.UtcNow.AddHours(12);
+                var controlled = new ElectronicRentalRepository(finalDb, clock);
+                await controlled.ProcessDeadlinesAsync(provider, default);
+                await controlled.ProcessDeadlinesAsync(provider, default);
+                Assert.Equal(1, await notices.CountAsync(x => x.Subject == "Chưa tạo được link thanh toán tiền thuê"));
+                Assert.False(await notices.AnyAsync(x => x.Subject == "Nhắc thanh toán tiền thuê còn lại"));
+            }
+            return;
+        }
         Assert.Equal("AWAITING_RENTAL_BALANCE", (await Work()).GetProperty("status").GetString());
         Assert.Equal(prepaid ? 1 : 0, await finalDb.Set<RentalContract>().CountAsync(x => x.InstallationJobId == jobId));
         var farmId = fresh.GetProperty("requestId").GetInt32();
@@ -667,23 +809,91 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(3, await finalDb.Notifications.CountAsync(x => x.Subject == "Mời nghiệm thu lắp đặt" && x.Message.StartsWith(messagePrefix)));
         if (prepaid)
         {
-            Assert.Equal(HttpStatusCode.Conflict, (await signingOwner.PostAsync(contract + "/checkout", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await signingOwner.PostAsync(contract + "/checkout", null)).StatusCode);
             Assert.Empty((await ReadAsync(await signingOwner.GetAsync(contract + "/payments"))).EnumerateArray());
         }
         else
         {
-            var checkout = await ReadAsync(await signingOwner.PostAsync(contract + "/checkout", null));
+            var checkout = Assert.Single((await ReadAsync(await signingOwner.GetAsync(contract + "/payments"))).EnumerateArray());
+            Assert.Equal("PENDING", checkout.GetProperty("status").GetString());
             var staleOrder = checkout.GetProperty("orderCode").GetInt64();
+            if (cancellationOutcome is not null)
+            {
+                var request = new { contactOutcome = cancellationOutcome, reason = "Customer contact outcome recorded" };
+                Assert.Equal(HttpStatusCode.Forbidden, (await signingOwner.PostAsJsonAsync(contract + "/cancel", request)).StatusCode);
+                Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(contract + "/cancel", request)).StatusCode);
+                var moves = await finalDb.Set<StockMovement>().CountAsync();
+                await finalDb.Set<PayOsTransaction>().Where(x => x.OrderCode == staleOrder)
+                    .ExecuteUpdateAsync(set => set.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddHours(11)));
+                var adminNoticeId = await finalDb.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
+                var deadlines = finalScope.ServiceProvider.GetRequiredService<ElectronicRentalRepository>();
+                await deadlines.ProcessDeadlinesAsync(provider, default);
+                await deadlines.ProcessDeadlinesAsync(provider, default);
+                Assert.Equal(1, await finalDb.Notifications.CountAsync(x => x.UserId == adminNoticeId && x.Subject == "Nhắc thanh toán tiền thuê còn lại" &&
+                    x.Message.Contains($"HĐ-{contract.Split('/').Last()}")));
+                await finalDb.Set<PayOsTransaction>().Where(x => x.OrderCode == staleOrder)
+                    .ExecuteUpdateAsync(set => set.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+                await deadlines.ProcessDeadlinesAsync(provider, default);
+                await deadlines.ProcessDeadlinesAsync(provider, default);
+                Assert.Equal("WAITING_BALANCE", (await ReadAsync(await owner.GetAsync(contract))).GetProperty("status").GetString());
+                if (cancellationWithNewTerms)
+                {
+                    var renewal = await ReadAsync(await admin.PostAsync(contract + "/checkout", null));
+                    var renewedOrder = renewal.GetProperty("orderCode").GetInt64();
+                    var deadline = renewal.GetProperty("actualLinkExpiresAt").GetDateTimeOffset();
+                    Assert.NotEqual(staleOrder, renewedOrder);
+                    var noticePrefix = $"HĐ-{contract.Split('/').Last()}";
+                    Task<int> Count(string subject) => finalDb.Notifications.CountAsync(x =>
+                        x.UserId == adminNoticeId && x.Subject == subject && x.Message.Contains(noticePrefix));
+                    const string reminder = "Nhắc thanh toán tiền thuê còn lại";
+                    const string expiry = "Link thanh toán tiền thuê đã hết hạn";
+                    var reminded = await Count(reminder);
+                    var expired = await Count(expiry);
+                    var controlled = new ElectronicRentalRepository(finalDb, clock);
+                    clock.FixedUtcNow = deadline.AddHours(-12).AddSeconds(-1);
+                    await controlled.ProcessDeadlinesAsync(provider, default);
+                    Assert.Equal(reminded, await Count(reminder));
+                    clock.FixedUtcNow = deadline.AddHours(-12);
+                    for (var retry = 0; retry < 2; retry++) await controlled.ProcessDeadlinesAsync(provider, default);
+                    Assert.Equal(reminded + 1, await Count(reminder));
+                    var cancellations = provider.Cancellations;
+                    clock.FixedUtcNow = deadline;
+                    for (var retry = 0; retry < 2; retry++) await controlled.ProcessDeadlinesAsync(provider, default);
+                    Assert.Equal(cancellations + 1, provider.Cancellations);
+                    Assert.Equal(expired + 1, await Count(expiry));
+                    Assert.Equal(reminded + 1, await Count(reminder));
+                    await finalDb.Set<PayOsTransaction>().Where(x => x.OrderCode == renewedOrder)
+                        .ExecuteUpdateAsync(set => set.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+                }
+                var cancellation = await ReadAsync(await admin.PostAsJsonAsync(contract + "/cancel", request));
+                var repeatedCancellation = await ReadAsync(await admin.PostAsJsonAsync(contract + "/cancel", request));
+                Assert.Equal(cancellation.GetProperty("retrievalRequestId").GetInt32(), repeatedCancellation.GetProperty("retrievalRequestId").GetInt32());
+                Assert.NotEmpty(cancellation.GetProperty("serials").EnumerateArray());
+                Assert.Equal(cancellationWithNewTerms, cancellation.GetProperty("forfeitureApplies").GetBoolean());
+                Assert.Equal(!cancellationWithNewTerms, cancellation.GetProperty("financialReviewRequired").GetBoolean());
+                Assert.Equal(moves, await finalDb.Set<StockMovement>().CountAsync());
+                var late = new PayOsVerifiedWebhook(true, "00", staleOrder, 115500, checkout.GetProperty("paymentLinkId").GetString()!,
+                    "b942-late", DateTimeOffset.UtcNow.ToString("O"));
+                for (var retry = 0; retry < 2; retry++)
+                    Assert.Equal(HttpStatusCode.OK, (await owner.PostAsJsonAsync("/api/payments/payos/webhook", late, new JsonSerializerOptions())).StatusCode);
+                Assert.Equal("CANCELLED_AWAITING_RETRIEVAL", (await ReadAsync(await owner.GetAsync(contract))).GetProperty("status").GetString());
+                Assert.False(await finalDb.Set<ElectronicRental>().AnyAsync(x => x.ProposalId == proposalId && x.ActivatedAt != null));
+                Assert.Equal(115500, await finalDb.Set<PayOsTransaction>().Where(x => x.OrderCode == staleOrder)
+                    .Select(x => x.ProviderAmountVnd).SingleAsync());
+                Assert.Equal(originalPdf, await owner.GetByteArrayAsync(contract + "/documents/1"));
+                Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(contract + "/activate", null)).StatusCode);
+                return;
+            }
             await finalDb.Set<PayOsTransaction>().Where(x => x.OrderCode == staleOrder)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
-            Assert.Equal(HttpStatusCode.Conflict, (await signingOwner.PostAsync(contract + "/checkout", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await signingOwner.PostAsync(contract + "/checkout", null)).StatusCode);
             var unresolved = await ReadAsync(await signingOwner.PostAsync(contract + "/payments/" + staleOrder + "/reconcile", null));
             Assert.Equal("RECONCILIATION_REQUIRED", unresolved.GetProperty("status").GetString());
             await provider.CancelPaymentLinkAsync(staleOrder, default);
             var cancelled = await ReadAsync(await admin.PostAsync($"/api/payments/payos/{staleOrder}/reconcile", null));
             Assert.Equal("FAILED", cancelled.GetProperty("status").GetString());
-            checkout = await ReadAsync(await signingOwner.PostAsync(contract + "/checkout", null));
-            var repeated = await ReadAsync(await signingOwner.PostAsync(contract + "/checkout", null));
+            checkout = await ReadAsync(await admin.PostAsync(contract + "/checkout", null));
+            var repeated = await ReadAsync(await admin.PostAsync(contract + "/checkout", null));
             var order = checkout.GetProperty("orderCode").GetInt64();
             Assert.NotEqual(staleOrder, order);
             Assert.Equal(order, repeated.GetProperty("orderCode").GetInt64());
@@ -700,7 +910,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             Assert.Equal("ACTIVATION_REQUIRED", (await ReadAsync(await signingOwner.GetAsync(contract))).GetProperty("status").GetString());
             Assert.Equal(BoundaryGeometry.Serialize(referenceZone), await finalDb.Zones.Where(x => x.Id == assignedZone).Select(x => x.BoundaryGeoJson).SingleAsync());
             Assert.Equal(106.05m, await finalDb.SensorNodes.Where(x => x.DeviceCode == code).Select(x => x.Longitude).SingleAsync());
-            Assert.Equal(HttpStatusCode.Conflict, (await signingOwner.PostAsync(contract + "/checkout", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await signingOwner.PostAsync(contract + "/checkout", null)).StatusCode);
             await issuedSetup.ExecuteUpdateAsync(setters => setters.SetProperty(x => x.FunctionalCheck, true));
             for (var retry = 0; retry < 2; retry++)
                 Assert.Equal(HttpStatusCode.NoContent, (await signingOwner.PostAsync(contract + "/activate", null)).StatusCode);

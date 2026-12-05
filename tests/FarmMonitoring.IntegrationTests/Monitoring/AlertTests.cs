@@ -45,14 +45,17 @@ public class AlertTests(ApiFactory factory)
         await using var monitored = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
             configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Monitoring:Enabled"] = "true", ["Monitoring:IntervalSeconds"] = "1" })));
         using var client = monitored.CreateClient();
-        var count = 0;
-        for (var attempt = 0; attempt < 30 && count < 2; attempt++)
+        (int Sensor, int Gateway, int Uav) observed = default;
+        for (var attempt = 0; attempt < 30 && observed != (2, 2, 1); attempt++)
         {
             await Task.Delay(200);
             await using var scope = factory.Services.CreateAsyncScope();
-            count = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Alerts.CountAsync(x => x.SensorNodeId == activeNode);
+            var alerts = scope.ServiceProvider.GetRequiredService<AppDbContext>().Alerts;
+            observed = (await alerts.CountAsync(x => x.SensorNodeId == activeNode),
+                await alerts.CountAsync(x => x.GatewayId == gatewayId),
+                await alerts.CountAsync(x => x.UavId == uavId));
         }
-        Assert.Equal(2, count);
+        Assert.Equal((2, 2, 1), observed);
         await Task.Delay(1200);
         await using var finalScope = factory.Services.CreateAsyncScope();
         var finalDb = finalScope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -61,6 +64,104 @@ public class AlertTests(ApiFactory factory)
         Assert.Equal(2, await finalDb.Alerts.CountAsync(x => x.GatewayId == gatewayId));
         Assert.Equal(1, await finalDb.Alerts.CountAsync(x => x.UavId == uavId));
     }
+
+    [Fact]
+    public async Task Notification_feed_keeps_a_stable_cursor_and_marks_unloaded_rows_only_for_the_actor()
+    {
+        const string email = "notification-feed@example.test";
+        const string otherEmail = "other-notification-feed@example.test";
+        int[] expected;
+        int otherId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var passwords = scope.ServiceProvider.GetRequiredService<FarmMonitoring.Application.Interfaces.IPasswordService>();
+            var role = await db.Roles.SingleAsync(x => x.Name == RoleNames.FarmOwner);
+            var time = new DateTimeOffset(2026, 12, 5, 15, 31, 54, TimeSpan.Zero);
+            User Account(string address)
+            {
+                var user = new User { Email = address, FullName = "Notification test", IsActive = true, CreatedAt = time };
+                user.PasswordHash = passwords.Hash(user, "Test-password-123!");
+                user.UserRoles.Add(new UserRole { RoleId = role.Id });
+                return user;
+            }
+            var actor = Account(email);
+            var other = Account(otherEmail);
+            var rows = Enumerable.Range(1, 35).Select(i => new Notification
+            {
+                User = actor, Channel = NotificationChannel.WEB, CreatedAt = time,
+                Status = i % 5 == 0 ? NotificationStatus.READ : NotificationStatus.UNREAD,
+                Subject = i == 1 ? "Thanh toán thiết bị" : $"Fixture {i}",
+                Message = i == 1 ? "Đặt cọc hồ sơ HĐ-592." : "Notification fixture."
+            }).ToArray();
+            var privateRow = new Notification { User = other, Channel = NotificationChannel.WEB, CreatedAt = time,
+                Status = NotificationStatus.UNREAD, Subject = "Other account", Message = "Private fixture." };
+            db.Notifications.AddRange(rows);
+            db.Notifications.Add(privateRow);
+            await db.SaveChangesAsync();
+            expected = rows.Select(x => x.Id).OrderDescending().ToArray();
+            otherId = privateRow.Id;
+        }
+
+        using var client = await Login(email);
+        using var outsider = await Login(otherEmail);
+        const string url = "/api/notifications?feed=true";
+        async Task<JsonElement> Page(string suffix = "") =>
+            (await client.GetFromJsonAsync<JsonElement>(url + suffix)).GetProperty("data");
+        var first = await Page();
+        Assert.Equal(28, first.GetProperty("unreadCount").GetInt32());
+        var page = first;
+        var observed = new List<int>();
+        foreach (var count in new[] { 10, 10, 10, 5 })
+        {
+            var items = page.GetProperty("items").EnumerateArray().ToArray();
+            Assert.Equal(count, items.Length);
+            observed.AddRange(items.Select(x => x.GetProperty("id").GetInt32()));
+            var cursor = page.GetProperty("nextCursor");
+            if (cursor.ValueKind != JsonValueKind.Null)
+            {
+                if (observed.Count == 10)
+                {
+                    await using var scope = factory.Services.CreateAsyncScope();
+                    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                    var actorId = await db.Users.Where(x => x.Email == email).Select(x => x.Id).SingleAsync();
+                    db.Notifications.Add(new Notification { UserId = actorId, Channel = NotificationChannel.WEB,
+                        Status = NotificationStatus.UNREAD, CreatedAt = DateTimeOffset.Parse("2026-12-06T00:00:00Z"),
+                        Subject = "New item", Message = "New notification fixture." });
+                    await db.SaveChangesAsync();
+                }
+                var timestamp = Uri.EscapeDataString(cursor.GetProperty("beforeCreatedAt").GetString()!);
+                page = await Page($"&beforeCreatedAt={timestamp}&beforeId={cursor.GetProperty("beforeId").GetInt32()}");
+            }
+        }
+        Assert.Equal(expected, observed);
+        Assert.Equal(JsonValueKind.Null, page.GetProperty("nextCursor").ValueKind);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(url + "&beforeId=1")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsync($"/api/notifications/{otherId}/read", null)).StatusCode);
+        foreach (var term in new[] { "đặt cọc hồ sơ hđ-592", "dat coc ho so hd-592", "thanh toan thiet bi" })
+        {
+            var result = await Page("&unreadOnly=true&group=payment&term=" + Uri.EscapeDataString(term));
+            var match = Assert.Single(result.GetProperty("items").EnumerateArray());
+            Assert.Equal(expected[^1], match.GetProperty("id").GetInt32());
+        }
+        Assert.Empty((await Page("&group=contract&term=hd-592")).GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsync($"/api/notifications/{otherId}/unread", null)).StatusCode);
+        var unread = await Page("&unreadOnly=true");
+        Assert.Equal(29, unread.GetProperty("unreadCount").GetInt32());
+        Assert.All(unread.GetProperty("items").EnumerateArray(), x => Assert.Equal("UNREAD", x.GetProperty("status").GetString()));
+        var bulk = await client.PatchAsync("/api/notifications/read", null);
+        bulk.EnsureSuccessStatusCode();
+        Assert.Equal(29, (await bulk.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetInt32());
+        Assert.Empty((await Page("&unreadOnly=true")).GetProperty("items").EnumerateArray());
+        var restored = await client.PatchAsync($"/api/notifications/{expected[^1]}/unread", null);
+        restored.EnsureSuccessStatusCode();
+        var nowUnread = await Page("&unreadOnly=true&group=payment");
+        Assert.Equal(1, nowUnread.GetProperty("unreadCount").GetInt32());
+        Assert.Equal(expected[^1], Assert.Single(nowUnread.GetProperty("items").EnumerateArray()).GetProperty("id").GetInt32());
+        var privateFeed = (await outsider.GetFromJsonAsync<JsonElement>(url + "&summary=true")).GetProperty("data");
+        Assert.Equal(1, privateFeed.GetProperty("unreadCount").GetInt32());
+    }
+
 
     private async Task<HttpClient> Login(string email)
     {
