@@ -10,11 +10,11 @@ import AppIcon from './AppIcon'
 
 export default function AppTopbar({ menuButtonRef, drawerOpen, onOpenMenu }) {
   const { user, logout, activeRole, activeRoleLabel, canAny } = useAuth()
-  const notifications = useNotifications(user.id, activeRole)
   const navigate = useNavigate()
   const location = useLocation()
   const [query, setQuery] = useState('')
   const [popover, setPopover] = useState(null)
+  const notifications = useNotifications(user.id, activeRole, popover === 'notifications')
   const [lastLocationKey, setLastLocationKey] = useState(location.key)
   const [online, setOnline] = useState(() => navigator.onLine)
   const searchRef = useRef(null)
@@ -88,9 +88,9 @@ export default function AppTopbar({ menuButtonRef, drawerOpen, onOpenMenu }) {
         <span className="app-status-dot" />{!online ? 'Offline' : 'Backend account'}
       </div>
       <div className="app-popover-anchor">
-        <button ref={notificationRef} type="button" className="app-icon-button app-notification-trigger" aria-label={notifications.hasUnread ? "Notifications, unread notifications" : "Notifications"} aria-expanded={popover === 'notifications'}
+        <button ref={notificationRef} type="button" className="app-icon-button app-notification-trigger" aria-label={notifications.hasUnread ? "Thông báo, có thông báo chưa đọc" : "Thông báo"} aria-expanded={popover === 'notifications'}
           aria-controls="app-notifications" onClick={() => setPopover(popover === 'notifications' ? null : 'notifications')}><AppIcon name="alert" />{notifications.hasUnread && <span className="app-notification-dot" aria-hidden="true" />}</button>
-        {popover === 'notifications' && <section id="app-notifications" className="app-popover app-notification-panel" aria-label="Notifications">
+        {popover === 'notifications' && <section id="app-notifications" className="app-popover app-notification-panel" aria-label="Thông báo">
           <NotificationsPanel notifications={notifications} canViewInstallations={canAny([P.INSTALLATIONS_VIEW])}
             canViewAcceptance={canAny([P.INSTALLATION_ACCEPTANCE_VIEW])} />
         </section>}

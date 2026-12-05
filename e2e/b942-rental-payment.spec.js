@@ -1,0 +1,124 @@
+import { expect, test } from '@playwright/test'
+
+const root = '/api/electronic-rentals/42'
+const route = '/app/rental-contracts/electronic/42'
+const serial = 'FARM-UAV-GATEWAY-' + '0123456789'.repeat(8)
+const device = { snapshot: { sku: 'S1', productName: 'Cảm biến', quantity: 2, monthlyRentVnd: 200_000 } }
+const zones = [3, 6, 9].map((rentalMonths, index) => ({
+  surveyZoneId: index + 1, name: 'Zone ' + 'ABC'[index], rentalMonths, rentalTotalVnd: 400_000 * rentalMonths, devices: [device],
+}))
+const startsAt = '2026-07-01T08:00:00Z'
+const periods = zones.map((zone, index) => ({
+  surveyZoneId: zone.surveyZoneId, startsAt, endsAt: ['2026-10-01', '2027-01-01', '2027-04-01'][index] + 'T08:00:00Z',
+  maintenanceDates: index ? ['2026-10-01T08:00:00Z'] : [],
+}))
+
+for (const width of [1440, 768, 390]) {
+  test('renders balance, overdue actions, retrieval and active terms at ' + width, async ({ browser }, testInfo) => {
+    let stage = 'PENDING'
+    let activated = false
+    let paid = false
+    let cancelled = false
+    let zero = false
+    let cancellations = 0
+    const contexts = []
+    async function open(admin) {
+      const context = await browser.newContext({ viewport: { width, height: 940 } })
+      contexts.push(context)
+      const page = await context.newPage()
+      const user = { id: admin ? 1 : 2, fullName: admin ? 'Admin kiểm thử' : 'Chủ Farm A', roles: [admin ? 'FarmAdministrator' : 'FarmOwner'] }
+      await page.addInitScript(actor => localStorage.setItem('smartfarm.api.session',
+        JSON.stringify({ user: actor, accessToken: 'fixture', refreshToken: 'fixture' })), user)
+      await page.route(/^https?:\/\/[^/]+\/api\//, async intercepted => {
+        const path = new URL(intercepted.request().url()).pathname
+        if (path === root + '/cancel') {
+          cancellations++
+          expect(intercepted.request().postDataJSON()).toEqual({ contactOutcome: 'UNREACHABLE', reason: 'Contact attempts recorded' })
+          cancelled = true
+        }
+        if (path === root + '/checkout') stage = 'PENDING'
+        if (path === root + '/activate') activated = true
+        const expiresAt = new Date(Date.now() + 120_000).toISOString()
+        const data = path === '/api/auth/me' ? user : path === root ? {
+          id: 42, jobId: 7, acceptanceId: 12, admin, document: { version: 1, acceptedAt: startsAt },
+          status: cancelled ? 'CANCELLED_AWAITING_RETRIEVAL' : activated ? 'ACTIVE' : paid ? 'ACTIVATION_REQUIRED' : 'WAITING_BALANCE',
+          paymentStage: stage, canCheckout: admin && ['EXPIRED', 'LINK_CREATION_FAILED'].includes(stage),
+          canCancel: admin && !cancelled && stage === 'EXPIRED', balanceVnd: zero ? 0 : 5_000_000, balanceVerifiedAt: paid ? startsAt : null,
+          rentalVnd: 8_000_000, depositVnd: 3_000_000, cropFlexVnd: 750_000,
+          snapshot: { farmName: 'Farm A', address: 'Cần Thơ', customerName: 'Chủ Farm A', zones, surveyZones: [],
+            farmEquipment: { rentalMonths: 9, rentalTotalVnd: 800_000, devices: [device] } },
+          activatedAt: activated ? startsAt : null, warrantyEndsAt: '2026-07-08T08:00:00Z',
+          farmEndsAt: activated ? periods.at(-1).endsAt : null, zonePeriods: activated ? periods : [],
+          cancellation: admin && cancelled ? { retrievalRequestId: 42, cancelledAt: startsAt, reason: 'Contact attempts recorded',
+            contactOutcome: 'UNREACHABLE', forfeitureApplies: false, financialReviewRequired: true, serials: [
+              { equipmentScope: 'FARM', stockSerialId: 22, serial }, { zoneId: 1, equipmentScope: 'ZONE', stockSerialId: 23, serial: 'SENSOR-101' },
+            ] } : null,
+        } : path === root + '/payments' && !zero && stage !== 'LINK_CREATION_FAILED' ? [
+          { orderCode: 69, amountVnd: 5_000_000, status: paid ? 'SUCCEEDED' : stage, checkoutUrl: 'https://checkout.invalid/69', actualLinkExpiresAt: expiresAt },
+        ] : path === '/api/installation-acceptances/7' ? { zones: [{ id: 1, name: 'Zone A' }], devices: [] } : []
+        await intercepted.fulfill({ json: { success: true, data,
+          pagination: new URL(intercepted.request().url()).searchParams.has('page')
+            ? { page: 1, pageSize: 20, totalPages: 1, totalItems: 0 } : undefined } })
+      })
+      await page.goto(route)
+      return page
+    }
+    async function capture(page, name) {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+      await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(name + '-' + width + '.png') })
+    }
+    try {
+      const owner = await open(false)
+      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toBeVisible()
+      await owner.reload()
+      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toBeVisible()
+      await capture(owner, 'owner-balance')
+      stage = 'EXPIRED'
+      await owner.reload()
+      await expect(owner.getByText('Vui lòng liên hệ Admin để được hỗ trợ thanh toán.')).toBeVisible()
+      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+      await expect(owner.getByRole('button', { name: /Cấp lại link|Hủy hợp đồng/ })).toHaveCount(0)
+      stage = 'LINK_CREATION_FAILED'
+      const admin = await open(true)
+      await admin.getByRole('button', { name: 'Cấp lại link thanh toán' }).click()
+      await expect(admin.getByRole('link', { name: 'Mở link thanh toán' })).toBeVisible()
+      stage = 'EXPIRED'
+      await admin.reload()
+      await admin.getByRole('button', { name: 'Hủy hợp đồng' }).click()
+      await admin.getByLabel('Kết quả liên hệ').selectOption('UNREACHABLE')
+      const confirm = admin.getByRole('button', { name: 'Xác nhận hủy' })
+      await confirm.click()
+      expect(cancellations).toBe(0)
+      await admin.getByLabel('Lý do hủy').fill('Contact attempts recorded')
+      await capture(admin, 'admin-cancel')
+      await confirm.click()
+      await expect(admin.getByRole('heading', { name: 'Đã hủy – Chờ thu hồi thiết bị' })).toBeVisible()
+      await admin.getByText('Thiết bị dùng chung cấp Farm · 1 thiết bị').click()
+      await expect(admin.getByText(serial, { exact: true })).toBeVisible()
+      await expect(admin.getByText('Cần Admin xử lý tài chính.')).toBeVisible()
+      await capture(admin, 'admin-retrieval')
+
+      cancelled = false
+      stage = 'SUCCEEDED'
+      paid = true
+      await owner.reload()
+      await expect(owner.getByText(/Bạn không cần thanh toán lại/)).toBeVisible()
+      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+      await owner.getByRole('button', { name: 'Thử kích hoạt lại' }).click()
+      await expect(owner.getByText('Hết hạn toàn Farm')).toBeVisible()
+      await owner.getByText('Zone C', { exact: true }).click()
+      await expect(owner.locator('details').filter({ has: owner.getByText('Zone C', { exact: true }) }).getByText(/Thời hạn từ.*01\/04\/2027/)).toBeVisible()
+      await capture(owner, 'owner-active')
+
+      paid = false
+      activated = false
+      zero = true
+      stage = 'NOT_CREATED'
+      await owner.reload()
+      await expect(owner.getByText(/Số dư 0/)).toBeVisible()
+      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+    } finally {
+      await Promise.all(contexts.map(context => context.close()))
+    }
+  })
+}

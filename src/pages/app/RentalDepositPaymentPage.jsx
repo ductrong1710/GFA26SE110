@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { QRCode } from 'antd'
+import RentalPaymentLink, { rentalPaymentLabels as paymentLabels, usePaymentRemaining } from '../../components/app/RentalPaymentLink'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import ApiState from '../../components/app/ApiState'
@@ -9,12 +9,6 @@ import { PageHeader, SectionCard, StatusBadge } from '../../components/app/ui'
 import { displayVietnameseTime, formatVnd } from '../../utils/display'
 import '../../styles/consultation-detail.css'
 
-const paymentLabels = {
-  NOT_CREATED: 'Chưa tạo link', PENDING: 'Chờ thanh toán', CREATING: 'Đang tạo link',
-  FAILED: 'Tạo link thất bại', LINK_UNCONFIRMED: 'Chưa xác nhận tạo link · Cần đối soát',
-  RECONCILIATION_REQUIRED: 'Cần đối soát', SUCCEEDED: 'Đã thanh toán',
-  EXPIRED: 'Đã hết hạn', CANCELLED: 'Đã hủy',
-}
 const holdLabels = { Temporary: 'Giữ tạm thời', Confirmed: 'Đã xác nhận giữ kho', Released: 'Đã giải phóng kho' }
 const proposalLabels = {
   WAITING_DEPOSIT: 'Chờ đặt cọc', WAITING_CUSTOMER_RESPONSE: 'Chờ phản hồi khách hàng',
@@ -38,13 +32,6 @@ function Facts({ fields }) {
     <div key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></div>)}</dl>
 }
 
-function countdown(seconds) {
-  const days = Math.floor(seconds / 86400)
-  const time = [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
-    .map(value => String(value).padStart(2, '0')).join(':')
-  return days ? `${days} ngày ${time}` : time
-}
-
 export default function RentalDepositPaymentPage() {
   const { consultationId, proposalId } = useParams()
   return <RentalDepositPayment key={consultationId + ':' + proposalId} consultationId={consultationId} proposalId={proposalId} />
@@ -61,7 +48,6 @@ function RentalDepositPayment({ consultationId, proposalId }) {
   const details = useApiQuery(paymentPath, signal => api.request(paymentPath + '/details', { signal }), true, 5000)
   const proposal = useApiQuery(proposalPath, signal => api.request(proposalPath, { signal }), Boolean(details.data), 5000)
   const consultation = useApiQuery(base, signal => api.request(base, { signal }), Boolean(details.data), 5000)
-  const [now, setNow] = useState(Date.now)
   const [dialog, setDialog] = useState(null)
   const [emailDraft, setEmailDraft] = useState(null)
   const [confirmUncertain, setConfirmUncertain] = useState(false)
@@ -84,10 +70,9 @@ function RentalDepositPayment({ consultationId, proposalId }) {
   const payment = data?.depositOverview
   const paymentStatus = payment?.paymentStatus ?? 'NOT_CREATED'
   const checkout = data?.currentCheckout
-  const deadline = transaction?.expiresAt ? Date.parse(transaction.expiresAt) : null
-  const remaining = deadline == null ? null : Math.max(0, Math.ceil((deadline - now) / 1000))
+  const remaining = usePaymentRemaining(checkout?.expiresAt, details.reload)
   const unresolved = data?.transactions.find(item => item.status === 'RECONCILIATION_REQUIRED' ||
-    item.status === 'PENDING' && Date.parse(item.expiresAt) <= now)
+    item.status === 'PENDING' && (!checkout || remaining === 0) && item.orderCode === transaction?.orderCode)
   const paid = plan?.status === 'DEPOSIT_CONFIRMED' || data?.transactions.some(item => item.status === 'SUCCEEDED' || item.paidAt)
   const cancelled = plan?.status === 'CANCELLED' || customer?.status === 'CANCELLED'
   const superseded = plan?.status === 'SUPERSEDED'
@@ -125,27 +110,15 @@ function RentalDepositPayment({ consultationId, proposalId }) {
   const rate = policy.data?.rateBps
   const estimate = Number.isInteger(rate) && rate > 0 && rate <= 10000 && Number.isSafeInteger(plan?.rentalTotalVnd)
     ? Number((BigInt(plan.rentalTotalVnd) * BigInt(rate) + 5000n) / 10000n) : null
-  const retry = safe && !waiting && stock?.status === 'Temporary' && ['FAILED', 'NOT_CREATED'].includes(paymentStatus)
-  const canResume = safe && waiting && stock?.status === 'Released'
-  const canCancel = safe && (waiting || currentLink || ['FAILED', 'NOT_CREATED', 'CANCELLED', 'EXPIRED'].includes(paymentStatus))
+  const retry = safe && !waiting && stock?.status === 'Temporary' && ['FAILED', 'LINK_CREATION_FAILED'].includes(paymentStatus)
+  const canResume = safe && waiting && ['Temporary', 'Released'].includes(stock?.status)
+  const canCancel = safe && (waiting || currentLink || ['FAILED', 'LINK_CREATION_FAILED', 'CANCELLED', 'EXPIRED'].includes(paymentStatus))
   const canAdjust = actionable && !creating && data?.canRequestAdjustment
   const reconcileOrder = (actionable || superseded || data?.blockedByPriorPayment) && !creating
     ? (superseded && historical ? selected.orderCode : unresolved?.orderCode ?? transaction?.orderCode ??
       (superseded ? data?.transactions[0]?.orderCode : null)) : null
   const cancellation = customer?.history?.findLast(item => item.action === 'RENTAL_CANCELLED')
-  const refreshedExpiry = useRef(null)
   const reloadDetails = details.reload
-  const runningCountdown = Boolean(transaction?.status === 'PENDING' && deadline)
-  useEffect(() => {
-    if (!runningCountdown) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [runningCountdown])
-  useEffect(() => {
-    if (!runningCountdown || remaining !== 0 || refreshedExpiry.current === transaction.orderCode) return
-    refreshedExpiry.current = transaction.orderCode
-    reloadDetails()
-  }, [runningCountdown, remaining, transaction?.orderCode, reloadDetails])
 
   function closeDialog() {
     if (inFlight.current) return
@@ -209,7 +182,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
   </li>)
   const status = cancelled ? 'Đã hủy phương án' : paid ? 'Đã thanh toán'
     : unresolved ? paymentLabels[unresolved.status === 'PENDING' ? 'RECONCILIATION_REQUIRED' : paymentStatus === 'LINK_UNCONFIRMED' ? paymentStatus : unresolved.status]
-      : superseded ? 'Link thanh toán không còn hiệu lực' : waiting ? 'Chờ phản hồi khách hàng' : paymentLabels[paymentStatus] ?? paymentStatus
+      : superseded ? 'Link thanh toán không còn hiệu lực' : paymentLabels[paymentStatus] ?? paymentStatus
 
   return <div className="app-ui consultation-dashboard rental-deposit-payment">
     <PageHeader title={plan?.id ? `Chi tiết thanh toán đặt cọc #${plan.id}` : 'Chi tiết thanh toán đặt cọc'}
@@ -237,9 +210,10 @@ function RentalDepositPayment({ consultationId, proposalId }) {
       <div className="consultation-dashboard__overview">
         <SectionCard title="Thông tin hồ sơ"><Facts fields={[
           ['Mã hồ sơ', '#' + consultationId], ['Mã phương án', '#' + proposalId],
-          ['Khách hàng', customer.customerName], ['Số điện thoại', customer.phone], ['Email', customer.email],
+          ['Khách hàng', customer.customerName], ['Số điện thoại', customer.phone],
           ['Trạng thái phương án', proposalLabels[plan.status] ?? plan.status],
-          ['Trạng thái thanh toán', <StatusBadge status={cancelled ? 'CANCELLED' : paid ? 'SUCCEEDED' : paymentStatus} label={status} />],
+          ['Trạng thái thanh toán', <StatusBadge status={cancelled ? 'CANCELLED' : paid ? 'SUCCEEDED' : paymentStatus === 'LINK_CREATION_FAILED' ? 'FAILED' :
+            unresolved || paymentStatus === 'EXPIRED' ? 'WARNING' : paymentStatus} label={status} />],
         ]} /></SectionCard>
         <SectionCard title="Chi phí đặt cọc" footer={<div className="app-ui-actions">
           <Link to={back + '/survey/' + plan.sourceReportId}>Xem báo cáo đã duyệt</Link>
@@ -247,10 +221,10 @@ function RentalDepositPayment({ consultationId, proposalId }) {
         </div>}>
           <Facts fields={[
             ['Tổng tiền thuê thiết bị', formatVnd(payment?.rentalVnd ?? plan.rentalTotalVnd)],
-            ['Tổng phí CropFlex', formatVnd(payment?.cropFlexFeeVnd ?? plan.cropFlexFeeVnd)],
+            ...((payment?.cropFlexFeeVnd ?? plan.cropFlexFeeVnd) > 0 ? [['Phí CropFlex', formatVnd(payment?.cropFlexFeeVnd ?? plan.cropFlexFeeVnd)]] : []),
             ['Tỷ lệ đặt cọc', payment?.rateBps == null ? 'Chưa xác lập' : (payment.rateBps / 100).toLocaleString('vi-VN') + '%'],
             ['Tiền đặt cọc', formatVnd(payment?.depositVnd)],
-            ['Thanh toán lần đầu', <strong>{formatVnd(payment?.initialPaymentVnd)}</strong>],
+            ['Thanh toán lần đầu', <strong className="rental-deposit-total">{formatVnd(payment?.initialPaymentVnd)}</strong>],
             ['Tiền thuê còn lại', formatVnd(payment?.remainingVnd)],
           ]} />
         </SectionCard>
@@ -265,16 +239,12 @@ function RentalDepositPayment({ consultationId, proposalId }) {
         {data.blockedByPriorPayment && <p role="alert">Cần đối soát khoản thanh toán của phương án đã thay thế trước khi dùng link đặt cọc.</p>}
         {transaction && <Facts fields={[
           ['Mã giao dịch', transaction.orderCode], ['Thời điểm tạo giao dịch', date(transaction.createdAt)],
-          ['Hạn thanh toán', date(transaction.expiresAt)],
           ...(paid ? [['Số tiền đã thanh toán', formatVnd(transaction.amountVnd)], ['Thời điểm thanh toán', date(transaction.paidAt)]] : []),
         ]} />}
-        {runningCountdown && !paid && !cancelled && <p>
-          {remaining > 0 ? 'Còn lại ' + countdown(remaining) : 'Đã đến hạn. Đang chờ xác minh trạng thái thanh toán.'}
-          {remaining > 0 && remaining <= 43200 && <strong> · Link còn tối đa 12 giờ</strong>}
-        </p>}
-        {waiting && stock?.status === 'Released' && <p>Link cũ đã hết hiệu lực. Kho đã được giải phóng.</p>}
+        {waiting && stock?.status === 'Temporary' && <p className="rental-deposit-retained"><strong>Thiết bị vẫn được giữ cho phương án này.</strong> Link cũ đã hết hiệu lực.</p>}
+        {['NOT_CREATED', 'CREATING'].includes(paymentStatus) && !legacy && <p role="status">Hệ thống đang chuẩn bị link thanh toán đợt 1.</p>}
         {unresolved && !paid && !cancelled && <p>Cần kiểm tra với PayOS trước khi thực hiện thao tác khác.</p>}
-        {currentLink && <div className="consultation-payment__checkout">
+        {currentLink && <RentalPaymentLink link={currentLink} remaining={remaining}>
           <div className="consultation-payment__link">
             <label>Link thanh toán<input readOnly value={currentLink.checkoutUrl} onFocus={event => event.currentTarget.select()} /></label>
             <div className="app-ui-actions">
@@ -283,16 +253,13 @@ function RentalDepositPayment({ consultationId, proposalId }) {
                 try { await navigator.clipboard.writeText(currentLink.checkoutUrl); setMessage('Đã sao chép link.') }
                 catch { setMessage('Hãy sao chép link từ ô phía trên.') }
               }}>Sao chép link</button>
-              {!busy && <a className="app-ui-button" href={currentLink.checkoutUrl} target="_blank" rel="noreferrer"
-                onClick={event => { if (Date.parse(currentLink.expiresAt) <= Date.now()) event.preventDefault() }}>Mở link thanh toán</a>}
             </div>
           </div>
-          {currentLink.qrCode && <figure><QRCode value={currentLink.qrCode} size={176} /><figcaption>Mã QR PayOS</figcaption></figure>}
-        </div>}
+        </RentalPaymentLink>}
         <div className="app-ui-actions">
           {reconcileOrder && <button type="button" className="app-ui-button" disabled={busy} onClick={() => act('reconcile')}>Kiểm tra thanh toán với PayOS</button>}
-          {retry && <button type="button" className="app-ui-button" disabled={busy} onClick={() => act('retry')}>{paymentStatus === 'NOT_CREATED' ? 'Tạo link thanh toán' : 'Thử tạo lại link'}</button>}
-          {canResume && <button type="button" className="app-ui-button" disabled={busy} onClick={() => setDialog('resume')}>Tiếp tục thuê</button>}
+          {retry && <button type="button" className="app-ui-button" disabled={busy} onClick={() => act('retry')}>Thử tạo lại link</button>}
+          {canResume && <button type="button" className="app-ui-button" disabled={busy} onClick={() => setDialog('resume')}>Cấp lại link đặt cọc</button>}
 
 
         </div>
@@ -353,7 +320,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
         <Facts fields={[
           ['Khách hàng', customer?.customerName], ['Mã hồ sơ', '#' + consultationId],
           ['Email người nhận', email?.recipient], ['Tổng số tiền cần thanh toán', formatVnd(payment?.initialPaymentVnd)],
-          ['Thời hạn còn lại', remaining == null ? '—' : countdown(remaining)],
+          ['Thời hạn còn lại', remaining == null ? '—' : Math.ceil(remaining / 60) + ' phút'],
         ]} />
         <p>Hệ thống sẽ gửi link thanh toán hiện tại đến email khách hàng. Việc gửi email không làm thay đổi thời hạn thanh toán.</p>
         {email?.status === 'UNKNOWN' && <label><input type="checkbox" checked={confirmUncertain} disabled={busy}

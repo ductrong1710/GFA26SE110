@@ -13,6 +13,7 @@ const expectedModules = {
   AGRICULTURAL_ENGINEER: ['dashboard', 'uav-services', 'consultations', 'site-visit-calendar', 'installation-requests', 'installation-jobs', 'rental-contracts', 'crop-support'],
 }
 const contextualRouteRoles = {
+  notifications: HUMAN_ROLES,
   'missions/create': [ROLES.FARM_OWNER],
   'sensor-data/compare-zones': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR],
   'zone-expansions/:id': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR, ROLES.AGRICULTURAL_ENGINEER],

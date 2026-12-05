@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import InstallationAcceptancePage from '../src/pages/app/InstallationAcceptancePage'
 import { api } from '../src/services/api'
@@ -18,7 +18,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 function view(revision, outcome = 'Open') {
   const round = { id: revision, reportRevision: revision, outcome, serialIds: [] }
   return { requestId: 3, farmName: 'Vườn mẫu', customerName: 'Chủ vườn', address: 'Địa chỉ mẫu',
-    jobStatus: outcome === 'Accepted' ? 'AWAITING_CONTRACT_CONFIRMATION' : 'AWAITING_CUSTOMER_ACCEPTANCE',
+    jobStatus: outcome === 'Accepted' ? 'AWAITING_RENTAL_BALANCE' : 'AWAITING_CUSTOMER_ACCEPTANCE',
     canDecide: outcome === 'Open', round, history: [round], zones: [], devices: [], requirements: [],
     installationImages: [], complaintImages: [] }
 }
@@ -41,10 +41,14 @@ async function confirm() {
 it('requires consent and submits the report version before showing the result', async () => {
   let state = view(5)
   vi.spyOn(api, 'get').mockImplementation(async () => state)
-  const action = vi.spyOn(api, 'request').mockImplementation(async () => { state = view(5, 'Accepted') })
+  const action = vi.spyOn(api, 'request').mockImplementation(async url => {
+    if (url === '/api/electronic-rentals') return [{ id: 42, requestId: 3 }]
+    state = view(5, 'Accepted')
+  })
   showPage()
   await confirm()
-  expect(await screen.findByText('Đã nghiệm thu. Chờ xác nhận hợp đồng.')).toBeTruthy()
+  const contract = await screen.findByRole('link', { name: 'Xem hợp đồng và tình trạng thanh toán' })
+  await waitFor(() => expect(contract.getAttribute('href')).toBe('/app/rental-contracts/electronic/42'))
   expect(screen.queryByRole('button', { name: 'Xác nhận nghiệm thu' })).toBeNull()
   expect(action).toHaveBeenCalledWith('/api/installation-acceptances/7/decision',
     expect.objectContaining({ method: 'POST', body: expect.objectContaining({ roundId: 5, reportRevision: 5, agree: true }) }))

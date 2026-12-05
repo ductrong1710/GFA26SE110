@@ -1,6 +1,7 @@
 import { PERMISSIONS as P } from './permissions.js'
 
 export const appRoutes = [
+  { path: 'notifications', title: 'Thông báo', permissions: [P.DASHBOARD_VIEW] },
   { path: 'uav-services', title: 'Dịch vụ UAV', permissions: [P.UAV_SERVICES_VIEW] },
   { path: 'crop-seasons', title: 'Mùa vụ', permissions: [P.CROP_SEASONS_VIEW] },
   { path: 'crop-support', title: 'Hỗ trợ cây trồng', permissions: [P.CROP_SUPPORT_VIEW] },
