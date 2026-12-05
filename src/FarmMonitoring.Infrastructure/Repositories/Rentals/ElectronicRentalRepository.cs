@@ -121,6 +121,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         {
             Company = input.Company.Trim(), Address = input.Address.Trim(), TaxId = input.TaxId.Trim(),
             Representative = input.Representative.Trim(), Contact = input.Contact.Trim(), Terms = input.Terms.Trim(),
+            VideoPolicyVersion = RentalTermsVersion.FirstWeekVideoPolicy,
             AuthorId = user, CreatedAt = clock.GetUtcNow()
         };
         db.Add(version);
@@ -189,15 +190,43 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
                 body.AppendLine($"CropFlex {package.PackageCode}: {Money(package.EnrollmentFeeVnd)} | Tỷ lệ {package.SupportRateBps / 100m}% | Hạn mức {Money(package.SupportLimitVnd)}");
             body.AppendLine($"Tổng khu vực: {Money(zone.TotalVnd)}");
         }
-        tables.Add(new("Tổng hợp chi phí", ["Khoản mục", "Số tiền"], [350, 153],
-            [["Tổng tiền thuê", Money(rental.RentalVnd)], ["Phí CropFlex đã thanh toán", Money(rental.CropFlexVnd)],
-             ["Tổng giá trị", Money(rental.RentalVnd + rental.CropFlexVnd)], ["Tiền cọc đã thanh toán", Money(rental.DepositVnd)],
-             ["Tiền thuê còn lại sau nghiệm thu", Money(rental.BalanceVnd)]], KeepTogether: true));
+        var rateBps = await (from payment in db.Set<PayOsTransaction>()
+                             join deposit in db.Set<RentalDeposit>() on payment.RentalStockHoldId equals (int?)deposit.HoldId
+                             where payment.Id == rental.DepositTransactionId && deposit.RentalVnd == rental.RentalVnd &&
+                                 deposit.DepositVnd == rental.DepositVnd && deposit.CropFlexFeeVnd == rental.CropFlexVnd &&
+                                 deposit.RemainingVnd == rental.BalanceVnd
+                             select (int?)deposit.RateBps).SingleOrDefaultAsync(ct);
+        var rateLabel = rateBps is int rate
+            ? " (" + (rate / 100m).ToString("0.##", CultureInfo.GetCultureInfo("vi-VN")) + "%)" : "";
+        var firstPayment = rental.DepositVnd + rental.CropFlexVnd;
+        var total = rental.RentalVnd + rental.CropFlexVnd;
+        string[][] paymentRows = rental.CropFlexVnd > 0
+            ? [["Tổng tiền thuê", Money(rental.RentalVnd)], ["Phí CropFlex", Money(rental.CropFlexVnd)],
+               ["Tổng giá trị hợp đồng", Money(total)], ["Tiền đặt cọc" + rateLabel, Money(rental.DepositVnd)],
+               ["Phí CropFlex thanh toán đợt đầu", Money(rental.CropFlexVnd)], ["Tổng thanh toán đợt 1", Money(firstPayment)],
+               ["Thanh toán đợt 2 – Sau nghiệm thu", Money(rental.BalanceVnd)]]
+            : [["Tổng giá trị hợp đồng", Money(total)],
+               ["Thanh toán đợt 1 – Đặt cọc" + rateLabel, Money(rental.DepositVnd)],
+               ["Thanh toán đợt 2 – Sau nghiệm thu", Money(rental.BalanceVnd)]];
+        tables.Add(new("Tiến độ thanh toán theo thỏa thuận", ["Khoản mục", "Số tiền"], [350, 153], paymentRows,
+            KeepTogether: true, Note: "Các khoản tiền trên thể hiện tiến độ thanh toán theo thỏa thuận tại thời điểm ký hợp đồng. Trạng thái thanh toán thực tế được cập nhật trên hệ thống SmartFarm."));
         body.AppendLine().AppendLine("ĐIỀU 3. THANH TOÁN VÀ XÁC NHẬN ĐIỆN TỬ")
-            .AppendLine("Các khoản thanh toán được ghi tại bảng tổng hợp chi phí. Bên thuê xác nhận hợp đồng qua tài khoản trên website.")
-            .AppendLine().AppendLine("ĐIỀU 4. QUYỀN SỬ DỤNG IoT, UAV VÀ DỮ LIỆU")
-            .AppendLine("Khách được sử dụng thiết bị và xem dữ liệu IoT trong phạm vi thuê. Ba chuyến bay định kỳ miễn phí mỗi ngày lúc 08:00, 12:00 và 16:00 giờ Việt Nam, kết hợp thu thập dữ liệu cảm biến và quay video tổng quan Farm.")
-            .AppendLine("Chuyến bay bổ sung được báo giá riêng. Video định kỳ lưu 30 ngày, video trả phí lưu 90 ngày. Khách có thể tải trước hạn. Hệ thống tự xóa video hết hạn. Dữ liệu cảm biến giữ theo quy định phân quyền lịch sử hiện hành.")
+            .AppendLine("Tiến độ thanh toán gồm đợt đặt cọc (kèm phí CropFlex nếu đăng ký) và đợt thanh toán sau nghiệm thu. Chi tiết từng đợt được ghi trong bảng tiến độ thanh toán theo thỏa thuận. Bên thuê xác nhận hợp đồng qua tài khoản trên website.")
+            .AppendLine().AppendLine("ĐIỀU 4. QUYỀN SỬ DỤNG IoT, UAV VÀ DỮ LIỆU");
+        if (terms.VideoPolicyVersion == RentalTermsVersion.FirstWeekVideoPolicy)
+        {
+            body.AppendLine("Khách được sử dụng thiết bị và xem dữ liệu IoT trong phạm vi thuê. Trong suốt thời hạn thuê hợp lệ, Farm có 3 chuyến bay thu thập dữ liệu cảm biến mỗi ngày, lúc 08:00, 12:00 và 16:00 giờ Việt Nam.")
+                .AppendLine("Mỗi Farm được quay video tổng quan miễn phí trong 7 ngày liên tiếp đầu tiên, tính ngày chính thức kích hoạt thuê Farm là ngày thứ nhất theo giờ Việt Nam. UAV kết hợp quay video với 3 chuyến thu thập dữ liệu định kỳ mỗi ngày, tối đa 21 video miễn phí.")
+                .AppendLine("Từ ngày thứ 8, các chuyến định kỳ chỉ thu thập dữ liệu cảm biến. Quyền lợi 7 ngày áp dụng một lần theo Farm và không được chọn ngày hoặc cấp lại theo tháng, Zone, thiết bị, khách hàng, gia hạn, thuê bổ sung, bổ sung Zone hay chuyển đổi cây trồng.")
+                .AppendLine("Dịch vụ UAV trả phí duy nhất là mua thêm chuyến bay theo yêu cầu, có báo giá riêng. Khách cần video ngoài thời gian miễn phí có thể mua thêm chuyến bay theo yêu cầu.")
+                .AppendLine("Video miễn phí lưu 30 ngày và video chuyến bay trả phí lưu 90 ngày kể từ ngày quay. Khách có thể tải video trong thời hạn lưu trữ. Hệ thống tự xóa tệp video hết hạn và giữ dữ liệu cảm biến, lịch sử chuyến bay, thanh toán cùng hồ sơ nghiệp vụ liên quan.");
+        }
+        else
+        {
+            body.AppendLine("Khách được sử dụng thiết bị và xem dữ liệu IoT trong phạm vi thuê. Ba chuyến bay định kỳ miễn phí mỗi ngày lúc 08:00, 12:00 và 16:00 giờ Việt Nam, kết hợp thu thập dữ liệu cảm biến và quay video tổng quan Farm.")
+                .AppendLine("Chuyến bay bổ sung được báo giá riêng. Video định kỳ lưu 30 ngày, video trả phí lưu 90 ngày. Khách có thể tải trước hạn. Hệ thống tự xóa video hết hạn. Dữ liệu cảm biến giữ theo quy định phân quyền lịch sử hiện hành.");
+        }
+        body
             .AppendLine().AppendLine("ĐIỀU 5. BẢO HÀNH VÀ BẢO TRÌ")
             .AppendLine("Bảo hành một đổi một trong 7 ngày từ khi kích hoạt đối với lỗi kỹ thuật không do khách gây ra. Sau 7 ngày, doanh nghiệp tiếp tục sửa chữa hoặc thay thế miễn phí lỗi kỹ thuật thuộc trách nhiệm doanh nghiệp trong thời hạn thuê.")
             .AppendLine("Bảo trì định kỳ 3 tháng/lần. Khách chịu trách nhiệm đối với thiết bị hỏng hoặc mất do lỗi của mình.")

@@ -31,6 +31,7 @@ public sealed class RentalTermsVersionConfiguration : IEntityTypeConfiguration<R
     public void Configure(EntityTypeBuilder<RentalTermsVersion> b)
     {
         b.ToTable("rental_terms_versions");
+        b.Property(x => x.VideoPolicyVersion).HasDefaultValue(0);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Restrict);
     }
 }

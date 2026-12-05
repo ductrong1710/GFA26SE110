@@ -7,7 +7,7 @@ namespace FarmMonitoring.Infrastructure;
 
 public static class ElectronicRentalPdf
 {
-    public sealed record Table(string Name, string[] Headers, double[] Widths, string[][] Rows, bool KeepTogether = false);
+    public sealed record Table(string Name, string[] Headers, double[] Widths, string[][] Rows, bool KeepTogether = false, string? Note = null);
     private static readonly Lazy<XFont> Font = new(() =>
     {
         GlobalFontSettings.FontResolver = new VietnameseFontResolver();
@@ -111,7 +111,9 @@ public static class ElectronicRentalPdf
                     ? table.Rows.Sum(row => row.Select((value, index) => Wrap(value, drawing!, font,
                         table.Widths[index] - 10).Count()).Max() * lineHeight + padding)
                     : lineHeight + padding;
-                if (y + titleHeight + headerHeight + minimumRowsHeight > 769) NewPage();
+                var noteLines = table.Note is { } note ? Wrap(note, drawing!, font).ToArray() : [];
+                var noteHeight = noteLines.Length == 0 ? 0 : 6 + noteLines.Length * 14;
+                if (y + titleHeight + headerHeight + minimumRowsHeight + noteHeight > 769) NewPage();
                 StartTable(false);
                 foreach (var row in table.Rows)
                 {
@@ -137,6 +139,12 @@ public static class ElectronicRentalPdf
                         DrawRow(cells, start, count, false);
                         start += count;
                     }
+                }
+                if (noteLines.Length > 0) y += 6;
+                foreach (var line in noteLines)
+                {
+                    drawing!.DrawString(line, font, XBrushes.Black, 46, y + 10);
+                    y += 14;
                 }
                 y += 15;
             }

@@ -29,6 +29,9 @@ public sealed class ElectronicRental
 
 public sealed class RentalTermsVersion
 {
+    public const int FirstWeekVideoPolicy = 1;
+
+    public int VideoPolicyVersion { get; set; }
     public int Id { get; set; }
     public string Company { get; set; } = "";
     public string Address { get; set; } = "";
