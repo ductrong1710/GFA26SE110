@@ -67,6 +67,9 @@ public sealed partial class InstallationDossierRepository
         electronic.Request = installation;
         proposal.Status = ProposalStatus.SUBMITTED;
         await db.SaveChangesAsync(ct);
+        await WorkflowNotifications.AddForUserAsync(db, owner.Id, "Bổ sung thông tin bên thuê",
+            $"Mở hồ sơ HĐ-{electronic.Id} tại /app/rental-contracts/electronic/{electronic.Id}.", now, ct);
+        await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new(id, proposal.Status.ToString(), installation.Id);
     }

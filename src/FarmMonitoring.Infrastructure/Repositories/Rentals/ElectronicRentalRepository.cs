@@ -16,9 +16,12 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
     public const string Consent = "Tôi xác nhận đã đọc, hiểu và đồng ý với toàn bộ nội dung và điều khoản của hợp đồng thuê thiết bị.";
     public sealed record TermsInput(string Company, string Address, string TaxId, string Representative, string Contact, string Terms);
     public sealed record Confirmation(int Version, string Sha256, bool Agreed);
-    public sealed record SurveyZoneSnapshot(Guid Key, string? Crop, decimal? DeclaredAreaHa, double? PolygonAreaM2);
+    public sealed record SurveyZoneSnapshot(Guid Key, string? Crop, decimal? DeclaredAreaHa, double? PolygonAreaM2,
+        FarmMonitoring.Application.Features.Farms.BoundaryPolygon? Boundary = null);
     public sealed record Snapshot(string FarmName, string Address, string CustomerName, string? Email,
-        ApprovedRentalZone[] Zones, SurveyZoneSnapshot[] SurveyZones, ApprovedRentalFarm? FarmEquipment = null);
+        ApprovedRentalZone[] Zones, SurveyZoneSnapshot[] SurveyZones, ApprovedRentalFarm? FarmEquipment = null,
+        double? Latitude = null, double? Longitude = null,
+        FarmMonitoring.Application.Features.Farms.BoundaryPolygon? Boundary = null);
     public sealed record DocumentInfo(int Version, int TermsVersionId, string Sha256, DateTimeOffset PublishedAt, DateTimeOffset? AcceptedAt);
     public sealed record ZonePeriod(int SurveyZoneId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, DateTimeOffset[] MaintenanceDates);
     public sealed record View(int Id, int ProposalId, int? RequestId, int? JobId, int? AcceptanceId, Snapshot Snapshot,
@@ -53,7 +56,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         var rentals = await Scope(actor).AsNoTracking()
             .OrderByDescending(x => x.Id).ToArrayAsync(ct);
         var ids = rentals.Select(x => x.Id).ToArray();
-        var documents = await db.Set<RentalDocument>().AsNoTracking().Where(x => ids.Contains(x.ElectronicRentalId))
+        var documents = await db.Set<RentalDocument>().AsNoTracking().Where(x => ids.Contains(x.ElectronicRentalId) && x.RevokedAt == null)
             .Select(x => new RentalDocument { ElectronicRentalId = x.ElectronicRentalId, Version = x.Version, TermsVersionId = x.TermsVersionId,
                 Sha256 = x.Sha256, PublishedAt = x.PublishedAt, AcceptedAt = x.AcceptedAt }).ToArrayAsync(ct);
         var byRental = documents.ToLookup(x => x.ElectronicRentalId);
@@ -131,10 +134,12 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         if (!actor.Admin) throw AccessDeniedException.OutsideScope();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var rental = await AccessAsync(actor, id, true, ct);
-        if (rental.Documents.Count > 0) return;
+        if (Latest(rental) is not null) return;
         if (rental.Request is null || rental.Request.SurveyZoneLinksJson is null)
             throw new ConflictException("Cần xác nhận hồ sơ đã thanh toán và liên kết tài khoản, trang trại.");
         await ValidateDepositAsync(rental, ct);
+        if (Profile(rental) is not { Status: "APPROVED" } approved)
+            throw new ConflictException("Cần duyệt thông tin bên thuê trước khi phát hành hợp đồng.");
         var terms = await TermsAsync(user, ct) ?? throw new ConflictException("Cần cấu hình thông tin doanh nghiệp và điều khoản.");
         var snapshot = ReadSnapshot(rental);
         var owner = await db.Users.Where(x => x.Id == rental.Request.OwnerId && x.IsActive &&
@@ -145,22 +150,30 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         if (string.IsNullOrWhiteSpace(snapshot.FarmName) || string.IsNullOrWhiteSpace(snapshot.Address) ||
             string.IsNullOrWhiteSpace(owner.FullName) || string.IsNullOrWhiteSpace(owner.Email))
             throw new ConflictException("Thông tin bắt buộc của khách hàng hoặc trang trại còn thiếu.");
+        var version = (rental.Documents.Select(row => row.Version).DefaultIfEmpty().Max()) + 1;
+        var tenant = approved.Details;
         var body = new StringBuilder()
-            .AppendLine($"Mã HĐ-{id} • Phiên bản 1 • Điều khoản phiên bản {terms.Id}")
+            .AppendLine($"Mã HĐ-{id} • Phiên bản {version} • Điều khoản phiên bản {terms.Id}")
+            .AppendLine().AppendLine("ĐIỀU 1. THÔNG TIN CÁC BÊN")
             .AppendLine($"Bên cung cấp: {terms.Company} | MST: {terms.TaxId}")
             .AppendLine($"Địa chỉ: {terms.Address} | Đại diện: {terms.Representative} | Liên hệ: {terms.Contact}")
-            .AppendLine($"Bên thuê: {owner.FullName} | {owner.Email}")
+            .AppendLine($"Bên thuê: {tenant.Name} | CCCD: {tenant.IdentityNumber}")
+            .AppendLine($"Liên hệ: {tenant.Phone} | {tenant.Email} | {tenant.Address}")
+            .AppendLine().AppendLine("ĐIỀU 2. PHẠM VI VÀ THỜI HẠN THUÊ")
             .AppendLine($"Trang trại: {snapshot.FarmName} | {snapshot.Address}")
-            .AppendLine($"Thời hạn hợp đồng: {snapshot.Zones.Max(x => x.RentalMonths)} tháng kể từ ngày kích hoạt.");
+            .AppendLine("Thời gian thuê từng Zone bắt đầu khi nghiệm thu thành công, thanh toán đầy đủ và đáp ứng điều kiện kích hoạt.");
+        if (snapshot.Latitude is double latitude && snapshot.Longitude is double longitude)
+            body.AppendLine(FormattableString.Invariant($"Bản đồ Farm: https://www.google.com/maps?q={latitude},{longitude}"));
+        var tables = new List<ElectronicRentalPdf.Table>();
+        var equipmentColumns = new[] { "Thiết bị", "SKU", "SL", "Đơn giá/tháng", "Thời hạn", "Thành tiền" };
+        double[] equipmentWidths = [143, 83, 30, 86, 62, 99];
         if (snapshot.FarmEquipment is { } shared)
         {
             body.AppendLine().AppendLine($"Thiết bị dùng chung cấp Farm • {shared.RentalMonths} tháng")
                 .AppendLine($"Tiền thuê mỗi tháng: {Money(shared.MonthlyRentalVnd)} | Cả kỳ: {Money(shared.RentalTotalVnd)}");
-            foreach (var line in shared.Devices)
-            {
-                var item = line.Snapshot;
-                body.AppendLine($"• {item.ProductName} | SKU {item.Sku} | SL {item.Quantity} | {Money(line.TermTotalVnd)} cả kỳ");
-            }
+            tables.Add(new("Thiết bị dùng chung cấp Farm", equipmentColumns, equipmentWidths, shared.Devices.Select(line =>
+                new[] { line.Snapshot.ProductName ?? "Thiết bị", line.Snapshot.Sku ?? "—", line.Snapshot.Quantity.ToString(),
+                    Money(line.Snapshot.MonthlyRentVnd ?? 0), $"{shared.RentalMonths} tháng", Money(line.TermTotalVnd) }).ToArray()));
         }
         foreach (var zone in snapshot.Zones)
         {
@@ -168,21 +181,34 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
             body.AppendLine().AppendLine($"Khu vực {zone.Name} • {zone.RentalMonths} tháng")
                 .AppendLine($"Cây trồng: {surveyed?.Crop ?? "Chưa ghi nhận"} | Diện tích: {Area(surveyed)}")
                 .AppendLine($"Tiền thuê mỗi tháng: {Money(zone.MonthlyRentalVnd)} | Cả kỳ: {Money(zone.RentalTotalVnd)}");
-            foreach (var item in zone.Devices.Select(x => x.Snapshot))
-                body.AppendLine($"• {item.ProductName} | SKU {item.Sku} | SL {item.Quantity} | {Money(item.MonthlyRentVnd ?? 0)}/tháng/thiết bị");
+            tables.Add(new($"Thiết bị — {zone.Name}", equipmentColumns, equipmentWidths, zone.Devices.Select(line =>
+                new[] { line.Snapshot.ProductName ?? "Thiết bị", line.Snapshot.Sku ?? "—", line.Snapshot.Quantity.ToString(),
+                    Money(line.Snapshot.MonthlyRentVnd ?? 0), $"{zone.RentalMonths} tháng",
+                    Money(line.TermTotalVnd) }).ToArray()));
             if (zone.CropFlex is { } package)
                 body.AppendLine($"CropFlex {package.PackageCode}: {Money(package.EnrollmentFeeVnd)} | Tỷ lệ {package.SupportRateBps / 100m}% | Hạn mức {Money(package.SupportLimitVnd)}");
             body.AppendLine($"Tổng khu vực: {Money(zone.TotalVnd)}");
         }
-        body.AppendLine().AppendLine($"Tổng giá trị: {Money(rental.RentalVnd + rental.CropFlexVnd)}")
-            .AppendLine($"Đã trả cọc: {Money(rental.DepositVnd)} | Đã trả phí CropFlex: {Money(rental.CropFlexVnd)}")
-            .AppendLine($"Tiền thuê còn lại sau nghiệm thu: {Money(rental.BalanceVnd)}")
-            .AppendLine("Xác nhận điện tử qua tài khoản trên website.")
-            .AppendLine().AppendLine(terms.Terms);
+        tables.Add(new("Tổng hợp chi phí", ["Khoản mục", "Số tiền"], [350, 153],
+            [["Tổng tiền thuê", Money(rental.RentalVnd)], ["Phí CropFlex đã thanh toán", Money(rental.CropFlexVnd)],
+             ["Tổng giá trị", Money(rental.RentalVnd + rental.CropFlexVnd)], ["Tiền cọc đã thanh toán", Money(rental.DepositVnd)],
+             ["Tiền thuê còn lại sau nghiệm thu", Money(rental.BalanceVnd)]], KeepTogether: true));
+        body.AppendLine().AppendLine("ĐIỀU 3. THANH TOÁN VÀ XÁC NHẬN ĐIỆN TỬ")
+            .AppendLine("Các khoản thanh toán được ghi tại bảng tổng hợp chi phí. Bên thuê xác nhận hợp đồng qua tài khoản trên website.")
+            .AppendLine().AppendLine("ĐIỀU 4. QUYỀN SỬ DỤNG IoT, UAV VÀ DỮ LIỆU")
+            .AppendLine("Khách được sử dụng thiết bị và xem dữ liệu IoT trong phạm vi thuê. Ba chuyến bay định kỳ miễn phí mỗi ngày lúc 08:00, 12:00 và 16:00 giờ Việt Nam, kết hợp thu thập dữ liệu cảm biến và quay video tổng quan Farm.")
+            .AppendLine("Chuyến bay bổ sung được báo giá riêng. Video định kỳ lưu 30 ngày, video trả phí lưu 90 ngày. Khách có thể tải trước hạn. Hệ thống tự xóa video hết hạn. Dữ liệu cảm biến giữ theo quy định phân quyền lịch sử hiện hành.")
+            .AppendLine().AppendLine("ĐIỀU 5. BẢO HÀNH VÀ BẢO TRÌ")
+            .AppendLine("Bảo hành một đổi một trong 7 ngày từ khi kích hoạt đối với lỗi kỹ thuật không do khách gây ra. Sau 7 ngày, doanh nghiệp tiếp tục sửa chữa hoặc thay thế miễn phí lỗi kỹ thuật thuộc trách nhiệm doanh nghiệp trong thời hạn thuê.")
+            .AppendLine("Bảo trì định kỳ 3 tháng/lần. Khách chịu trách nhiệm đối với thiết bị hỏng hoặc mất do lỗi của mình.")
+            .AppendLine().AppendLine("ĐIỀU 6. PHẠM VI VÀ KẾT THÚC THUÊ")
+            .AppendLine("Thuê thêm thiết bị, bổ sung Zone và gia hạn thực hiện theo thỏa thuận được xác nhận. Khi kết thúc thuê, các bên phối hợp bàn giao và thu hồi thiết bị theo điều khoản hợp đồng.")
+            .AppendLine().AppendLine("ĐIỀU 7. ĐIỀU KHOẢN ĐÃ CẤU HÌNH").AppendLine(terms.Terms);
         var content = body.ToString();
-        var pdf = ElectronicRentalPdf.Generate("HỢP ĐỒNG THUÊ THIẾT BỊ IOT", content);
-        rental.Documents.Add(new RentalDocument { TermsVersionId = terms.Id, Version = 1, Content = content,
+        var pdf = ElectronicRentalPdf.Generate("HỢP ĐỒNG THUÊ THIẾT BỊ VÀ DỊCH VỤ SMARTFARM", content, tables);
+        rental.Documents.Add(new RentalDocument { TermsVersionId = terms.Id, Version = version, Content = content,
             Pdf = pdf, Sha256 = Convert.ToHexString(SHA256.HashData(pdf)), PublishedAt = clock.GetUtcNow() });
+        await NotifyTenantAsync(rental, "Hợp đồng đã sẵn sàng để ký", clock.GetUtcNow(), ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
     }
@@ -226,8 +252,9 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
 
     public async Task<byte[]> DocumentAsync(int user, int id, int version, bool confirmation, CancellationToken ct)
     {
-        var rental = await AccessAsync(await ActorAsync(user, ct), id, false, ct);
-        var doc = rental.Documents.SingleOrDefault(x => x.Version == version);
+        var actor = await ActorAsync(user, ct);
+        var rental = await AccessAsync(actor, id, false, ct);
+        var doc = rental.Documents.SingleOrDefault(x => x.Version == version && (actor.Admin || x.RevokedAt == null));
         return (confirmation ? doc?.ConfirmationPdf : doc?.Pdf) ?? throw new NotFoundException("Tài liệu chưa được phát hành.");
     }
 
@@ -237,7 +264,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
             throw new ConflictException("Cần kiểm tra giao dịch đặt cọc trước khi tiếp tục.");
     }
 
-    private static RentalDocument? Latest(ElectronicRental rental) => rental.Documents.MaxBy(x => x.Version);
+    private static RentalDocument? Latest(ElectronicRental rental) => rental.Documents.Where(x => x.RevokedAt == null).MaxBy(x => x.Version);
     private static Snapshot ReadSnapshot(ElectronicRental rental) =>
         JsonSerializer.Deserialize<Snapshot>(rental.SnapshotJson, ElectronicRentalFlow.Json)!;
     private static string Money(decimal amount) => amount.ToString("N0", CultureInfo.GetCultureInfo("vi-VN")) + " VNĐ";
@@ -247,18 +274,20 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
     private View ToView(ElectronicRental rental, Actor actor, InstallationJob? job, bool configured)
     {
         var doc = Latest(rental);
+        var profileStatus = Profile(rental)?.Status;
         var status = rental.ActivatedAt.HasValue
             ? CalendarMonths(rental.ActivatedAt.Value, ReadSnapshot(rental).Zones.Max(x => x.RentalMonths ?? 0)) <= clock.GetUtcNow() ? "EXPIRED" : "ACTIVE"
             : rental.BalanceVerifiedAt.HasValue || rental is { BalanceVnd: 0, AcceptanceId: not null } ? "ACTIVATION_REQUIRED"
             : rental.AcceptanceId.HasValue ? "WAITING_BALANCE"
-            : doc is null ? "WAITING_DOCUMENT"
+            : doc is null ? rental.RequestId is null || profileStatus == "APPROVED" ? "WAITING_DOCUMENT"
+                : profileStatus == "PENDING" ? "WAITING_TENANT_REVIEW" : profileStatus == "RETURNED" ? "TENANT_RETURNED" : "WAITING_TENANT"
             : doc.AcceptedAt is null ? "WAITING_SIGNATURE"
             : job is null ? "WAITING_INSTALLATION"
             : job.Status == InstallationJobStatus.AWAITING_CUSTOMER_ACCEPTANCE ? "WAITING_ACCEPTANCE"
             : job.Status == InstallationJobStatus.AWAITING_ACCEPTANCE_RESOLUTION ? "ACCEPTANCE_DISPUTED" : "INSTALLING";
         return new(rental.Id, rental.ProposalId, rental.RequestId, job?.Id, rental.AcceptanceId, ReadSnapshot(rental),
             rental.RentalVnd, rental.DepositVnd, rental.CropFlexVnd, rental.BalanceVnd, status, actor.Admin,
-            actor.Admin && doc is null && rental.RequestId.HasValue && configured, !actor.Admin && doc is { AcceptedAt: null },
+            actor.Admin && doc is null && rental.RequestId.HasValue && configured && Profile(rental)?.Status == "APPROVED", !actor.Admin && doc is { AcceptedAt: null },
             !actor.Admin && status == "WAITING_BALANCE" && rental.BalanceVnd > 0,
             doc is null ? null : new(doc.Version, doc.TermsVersionId, doc.Sha256, doc.PublishedAt, doc.AcceptedAt),
             rental.BalanceVerifiedAt, rental.ActivatedAt, rental.WarrantyEndsAt,

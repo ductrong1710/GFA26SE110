@@ -1451,6 +1451,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<string>("TenantProfileJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<DateTimeOffset?>("WarrantyEndsAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -4691,6 +4694,15 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("PublishedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RevocationReason")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("RevokedById")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Sha256")
                         .IsRequired()

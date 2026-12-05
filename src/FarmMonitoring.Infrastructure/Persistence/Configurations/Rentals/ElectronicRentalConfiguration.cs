@@ -19,6 +19,7 @@ public sealed class ElectronicRentalConfiguration : IEntityTypeConfiguration<Ele
         b.HasOne<InstallationAcceptance>().WithMany().HasForeignKey(x => x.AcceptanceId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<PayOsTransaction>().WithMany().HasForeignKey(x => x.DepositTransactionId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.SnapshotJson).HasColumnType("jsonb");
+        b.Property(x => x.TenantProfileJson).HasColumnType("jsonb");
         b.HasMany(x => x.Documents).WithOne().HasForeignKey(x => x.ElectronicRentalId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Zones).WithOne(x => x.Rental).HasForeignKey(x => x.ElectronicRentalId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.FarmSerials).WithOne(x => x.Rental).HasForeignKey(x => x.ElectronicRentalId).OnDelete(DeleteBehavior.Restrict);

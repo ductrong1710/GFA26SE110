@@ -1247,3 +1247,7 @@ The customer sees the approved test evidence for actual devices assigned to the 
 KTV xác nhận từng serial khi về trụ sở. Spare chưa dùng và còn tốt được trả kho. Thiết bị hỏng mang về chờ kiểm tra. Thiết bị chưa thu hồi tiếp tục giữ ngoài tồn khả dụng. Thiết bị đang lắp tại Farm không xuất hiện trong danh sách hoàn trả. Admin chỉ đưa thiết bị đã hoàn trả do hỏng vào kho khả dụng sau khi ghi kết quả kiểm tra đạt.
 
 Với nhiệm vụ đã kiểm thử bằng InstallationTest, chuyến bổ sung phải được xếp sau khi chuyến trước đã về. KTV không nhận serial bổ sung trước mốc bắt đầu chuẩn bị và không được xếp thêm chuyến onsite trong cùng ngày theo giờ Việt Nam. Nhu cầu số lượng bổ sung vẫn lấy từ sự cố đã được giữ kho qua luồng báo cáo chưa hoàn thành. Admin tiếp tục duyệt xuất serial theo quy trình hiện có.
+
+## B9.4.1 — Thông tin bên thuê và phát hành hợp đồng
+
+Khách bổ sung thông tin bên thuê sau khi được liên kết hồ sơ đã đặt cọc. Admin duyệt hoặc yêu cầu chỉnh sửa có lý do. Chỉ phát hành PDF khi thông tin đã duyệt. Thu hồi bản chưa ký giữ lịch sử và đưa hồ sơ về bước chỉnh sửa. Khách ký bản hiện hành bằng tài khoản, phiên bản, SHA-256 và xác nhận đồng ý. Bản đã ký được bảo toàn. Ngày thuê thực tế hiển thị trên website khi có hiệu lực.

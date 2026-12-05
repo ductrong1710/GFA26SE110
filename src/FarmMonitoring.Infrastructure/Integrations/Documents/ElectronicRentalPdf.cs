@@ -7,30 +7,46 @@ namespace FarmMonitoring.Infrastructure;
 
 public static class ElectronicRentalPdf
 {
+    public sealed record Table(string Name, string[] Headers, double[] Widths, string[][] Rows, bool KeepTogether = false);
     private static readonly Lazy<XFont> Font = new(() =>
     {
         GlobalFontSettings.FontResolver = new VietnameseFontResolver();
         return new XFont("Rental", 10);
     });
 
-    public static byte[] Generate(string title, string text)
+    public static byte[] Generate(string title, string text, IReadOnlyList<Table>? tables = null)
     {
         using var document = new PdfDocument();
         document.Info.Title = title;
         var font = Font.Value;
         using var measurement = XGraphics.FromPdfPage(AddPage(document));
-        var lines = Wrap(title + "\n\n" + text, measurement, font).ToArray();
-        var pages = lines.Chunk(48).ToArray();
+        var lines = Wrap(text.TrimEnd(), measurement, font).ToArray();
+        var pages = lines.Chunk(46).ToArray();
+        var headingFont = new XFont("Rental", 14);
+        var accent = new XSolidBrush(XColor.FromArgb(22, 69, 52));
+        var separator = new XPen(XColor.FromArgb(198, 214, 206), 0.8);
         for (var index = 0; index < pages.Length; index++)
         {
             var page = index == 0 ? document.Pages[0] : AddPage(document);
             using var gfx = index == 0 ? null : XGraphics.FromPdfPage(page);
             var drawing = gfx ?? measurement;
+            drawing.DrawString(title, headingFont, accent, 46, 47);
+            drawing.DrawLine(separator, 46, 58, 549, 58);
             for (var line = 0; line < pages[index].Length; line++)
-                drawing.DrawString(pages[index][line], font, XBrushes.Black, 46, 48 + line * 15);
-            drawing.DrawString($"Trang {index + 1}/{pages.Length}", font, XBrushes.Black, 46, 804);
+            {
+                var content = pages[index][line];
+                var heading = content.Length > 0 && content.Any(char.IsLetter) && !content.Any(char.IsLower);
+                drawing.DrawString(content, font, heading ? accent : XBrushes.Black, 46, 79 + line * 15);
+            }
         }
         measurement.Dispose();
+        DrawTables(document, tables ?? [], font, headingFont, accent, separator);
+        for (var index = 0; index < document.PageCount; index++)
+        {
+            using var drawing = XGraphics.FromPdfPage(document.Pages[index], XGraphicsPdfPageOptions.Append);
+            drawing.DrawLine(separator, 46, 787, 549, 787);
+            drawing.DrawString($"Trang {index + 1}/{document.PageCount}", font, XBrushes.Black, 46, 804);
+        }
         using var output = new MemoryStream();
         document.Save(output, false);
         return output.ToArray();
@@ -43,7 +59,92 @@ public static class ElectronicRentalPdf
         return page;
     }
 
-    private static IEnumerable<string> Wrap(string text, XGraphics gfx, XFont font)
+    private static void DrawTables(PdfDocument document, IReadOnlyList<Table> tables, XFont font,
+        XFont heading, XBrush ink, XPen border)
+    {
+        if (tables.Count == 0) return;
+        XGraphics? drawing = null;
+        double y = 0;
+        void NewPage()
+        {
+            drawing?.Dispose();
+            drawing = XGraphics.FromPdfPage(AddPage(document));
+            drawing.DrawString("PHỤ LỤC THIẾT BỊ VÀ CHI PHÍ", heading, ink, 46, 47);
+            y = 66;
+        }
+        try
+        {
+            NewPage();
+            foreach (var table in tables)
+            {
+                var lineHeight = table.KeepTogether ? 12 : 13;
+                var padding = table.KeepTogether ? 5 : 8;
+                var headers = table.Headers.Select((value, index) =>
+                    Wrap(value, drawing!, font, table.Widths[index] - 10).ToArray()).ToArray();
+                var headerLines = headers.Max(cell => cell.Length);
+                var headerHeight = headerLines * lineHeight + padding;
+                void DrawRow(string[][] cells, int start, int count, bool header)
+                {
+                    var x = 46d;
+                    var height = count * lineHeight + padding;
+                    for (var column = 0; column < cells.Length; column++)
+                    {
+                        var width = table.Widths[column];
+                        drawing!.DrawRectangle(border, header ? XBrushes.Honeydew : XBrushes.White, x, y, width, height);
+                        for (var line = 0; line < count && start + line < cells[column].Length; line++)
+                            drawing.DrawString(cells[column][start + line], font, ink, x + 5, y + padding / 2d + 10 + line * lineHeight);
+                        x += width;
+                    }
+                    y += height;
+                }
+                void StartTable(bool continued)
+                {
+                    foreach (var line in Wrap(table.Name + (continued ? " (tiếp theo)" : ""), drawing!, font))
+                    {
+                        drawing!.DrawString(line, font, ink, 46, y + 12);
+                        y += 16;
+                    }
+                    DrawRow(headers, 0, headerLines, true);
+                }
+                var titleHeight = Wrap(table.Name, drawing!, font).Count() * 16;
+                var minimumRowsHeight = table.KeepTogether
+                    ? table.Rows.Sum(row => row.Select((value, index) => Wrap(value, drawing!, font,
+                        table.Widths[index] - 10).Count()).Max() * lineHeight + padding)
+                    : lineHeight + padding;
+                if (y + titleHeight + headerHeight + minimumRowsHeight > 769) NewPage();
+                StartTable(false);
+                foreach (var row in table.Rows)
+                {
+                    var cells = row.Select((value, index) =>
+                        Wrap(value, drawing!, font, table.Widths[index] - 10).ToArray()).ToArray();
+                    var lineCount = cells.Max(cell => cell.Length);
+                    var fullRowHeight = lineCount * lineHeight + padding;
+                    if (y + fullRowHeight > 769 && fullRowHeight <= 640)
+                    {
+                        NewPage();
+                        StartTable(true);
+                    }
+                    for (var start = 0; start < lineCount;)
+                    {
+                        var capacity = (int)((769 - y - padding) / lineHeight);
+                        if (capacity <= 0)
+                        {
+                            NewPage();
+                            StartTable(true);
+                            continue;
+                        }
+                        var count = Math.Min(capacity, lineCount - start);
+                        DrawRow(cells, start, count, false);
+                        start += count;
+                    }
+                }
+                y += 15;
+            }
+        }
+        finally { drawing?.Dispose(); }
+    }
+
+    private static IEnumerable<string> Wrap(string text, XGraphics gfx, XFont font, double width = 500)
     {
         foreach (var paragraph in text.Normalize(NormalizationForm.FormC).Replace("\r", "").Split('\n'))
         {
@@ -51,13 +152,13 @@ public static class ElectronicRentalPdf
             foreach (var word in paragraph.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
                 var candidate = line.Length == 0 ? word : $"{line} {word}";
-                if (gfx.MeasureString(candidate, font).Width <= 500) { line = candidate; continue; }
+                if (gfx.MeasureString(candidate, font).Width <= width) { line = candidate; continue; }
                 if (line.Length > 0) yield return line;
                 line = "";
                 foreach (var character in word.EnumerateRunes())
                 {
                     var next = line + character;
-                    if (gfx.MeasureString(next, font).Width > 500) { yield return line; line = ""; }
+                    if (gfx.MeasureString(next, font).Width > width) { yield return line; line = ""; }
                     line += character;
                 }
             }
