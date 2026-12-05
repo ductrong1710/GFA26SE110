@@ -53,8 +53,8 @@ internal static class ElectronicRentalFlow
             CreatedAt = now,
             SnapshotJson = JsonSerializer.Serialize(new
             {
-                source.FarmName, source.Address, customer.CustomerName, customer.Email, Zones = zones, FarmEquipment = farm,
-                SurveyZones = source.Zones.Select(x => new { x.Key, x.Crop, x.DeclaredAreaHa, x.PolygonAreaM2 })
+                source.FarmName, source.Address, source.Latitude, source.Longitude, source.Boundary, customer.CustomerName, customer.Email, Zones = zones, FarmEquipment = farm,
+                SurveyZones = source.Zones.Select(x => new { x.Key, x.Crop, x.DeclaredAreaHa, x.PolygonAreaM2, x.Boundary })
             }, Json)
         };
         db.Add(rental);
@@ -79,7 +79,7 @@ internal static class ElectronicRentalFlow
             .SingleOrDefaultAsync(x => x.RequestId == requestId, ct);
 
     internal static bool IsSigned(ElectronicRental? rental) =>
-        rental?.Documents.OrderByDescending(x => x.Version).FirstOrDefault()?.AcceptedAt is not null;
+        rental?.Documents.Where(x => x.RevokedAt == null).MaxBy(x => x.Version)?.AcceptedAt is not null;
 
     internal static async Task RequireSignedAsync(AppDbContext db, int requestId, CancellationToken ct)
     {

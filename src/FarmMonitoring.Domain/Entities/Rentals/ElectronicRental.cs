@@ -11,6 +11,7 @@ public sealed class ElectronicRental
     public long CropFlexVnd { get; set; }
     public long BalanceVnd { get; set; }
     public string SnapshotJson { get; set; } = "";
+    public string? TenantProfileJson { get; set; }
     public int? RequestId { get; set; }
     public InstallationRequest? Request { get; set; }
     public int? AcceptanceId { get; set; }
@@ -53,6 +54,9 @@ public sealed class RentalDocument
     public DateTimeOffset? AcceptedAt { get; set; }
     public string? Agreement { get; set; }
     public byte[]? ConfirmationPdf { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public int? RevokedById { get; set; }
+    public string? RevocationReason { get; set; }
 }
 
 public sealed class ElectronicRentalZone

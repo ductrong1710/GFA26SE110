@@ -153,7 +153,7 @@ public sealed partial class ElectronicRentalRepository
             rental.Request.Farm.IsActive = true;
             rental.ActivatedAt = now;
             rental.WarrantyEndsAt = now.AddDays(7);
-            rental.ActivationPdf = ElectronicRentalPdf.Generate("XÁC NHẬN KÍCH HOẠT DỊCH VỤ",
+            if (rental.TenantProfileJson is null) rental.ActivationPdf = ElectronicRentalPdf.Generate("XÁC NHẬN KÍCH HOẠT DỊCH VỤ",
                 $"Mã HĐ-{id}\nKích hoạt: {LocalDate(now)}\nHết hạn: {LocalDate(end)}\nBảo hành đến: {LocalDate(rental.WarrantyEndsAt.Value)}\n" +
                 string.Join("\n", terms.Select(x => $"{snapshot.Zones.Single(z => z.SurveyZoneId == x.SurveyZoneId).Name}: {LocalDate(x.StartsAt)} – {LocalDate(x.EndsAt)}")));
             await db.SaveChangesAsync(ct);

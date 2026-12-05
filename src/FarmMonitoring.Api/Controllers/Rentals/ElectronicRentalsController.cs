@@ -44,6 +44,35 @@ public sealed class ElectronicRentalsController(ElectronicRentalRepository renta
         return NoContent();
     }
 
+    [HttpGet("{id:int}/tenant")]
+    public async Task<ApiResponse<ElectronicRentalRepository.TenantProfile?>> Tenant(int id, CancellationToken ct) =>
+        ApiResponse<ElectronicRentalRepository.TenantProfile?>.Ok(await rentals.TenantAsync(Actor, id, ct));
+
+    [HttpPost("{id:int}/tenant")]
+    public async Task<IActionResult> SaveTenant(int id, ElectronicRentalRepository.TenantInput input, CancellationToken ct)
+    {
+        await rentals.SaveTenantAsync(Actor, id, input, ct);
+        return NoContent();
+    }
+
+    [HttpPost("{id:int}/tenant/review")]
+    public async Task<IActionResult> ReviewTenant(int id, ElectronicRentalRepository.TenantReview input, CancellationToken ct)
+    {
+        await rentals.ReviewTenantAsync(Actor, id, input, ct);
+        return NoContent();
+    }
+
+    [HttpPost("{id:int}/revoke")]
+    public async Task<IActionResult> Revoke(int id, ElectronicRentalRepository.DocumentRevocation input, CancellationToken ct)
+    {
+        await rentals.RevokeAsync(Actor, id, input, ct);
+        return NoContent();
+    }
+
+    [HttpGet("{id:int}/document-history")]
+    public async Task<ApiResponse<ElectronicRentalRepository.DocumentHistory[]>> DocumentHistory(int id, CancellationToken ct) =>
+        ApiResponse<ElectronicRentalRepository.DocumentHistory[]>.Ok(await rentals.DocumentHistoryAsync(Actor, id, ct));
+
     [HttpPost("{id:int}/confirm")]
     public async Task<IActionResult> Confirm(int id, ElectronicRentalRepository.Confirmation input, CancellationToken ct)
     {
