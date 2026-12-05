@@ -27,7 +27,7 @@ it('requires consent and submits the published version and hash', async () => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
   const request = renderAgreement(agreement)
-  const button = await screen.findByRole('button', { name: 'Xác nhận hợp đồng' })
+  const button = await screen.findByRole('button', { name: 'Xác nhận ký hợp đồng' })
   expect(button.disabled).toBe(true)
   expect(screen.queryByRole('button', { name: 'Tạo link thanh toán' })).toBeNull()
   fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận đã đọc/ }))
@@ -35,7 +35,7 @@ it('requires consent and submits the published version and hash', async () => {
   const dialog = screen.getByRole('dialog')
   fireEvent.click(within(dialog).getByRole('button', { name: 'Đồng ý và xác nhận' }))
   await waitFor(() => expect(request).toHaveBeenCalledWith(path + '/confirm', {
-    method: 'POST', body: { version: 1, sha256: 'published-hash', agreed: true },
+    method: 'POST', toastMessage: 'Đã ký hợp đồng thành công.', body: { version: 1, sha256: 'published-hash', agreed: true },
   }))
 })
 
