@@ -1,0 +1,69 @@
+.electronic-rental-detail { display: grid; gap: 16px; }
+
+.rental-stepper, .rental-finance {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 0;
+}
+.rental-stepper { list-style: none; }
+.rental-stepper li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  color: var(--ui-muted);
+}
+.rental-stepper li > span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ui-subtle);
+}
+.rental-stepper li[data-complete="true"] > span { background: #e5f2eb; color: #205e43; }
+.rental-stepper li[aria-current="step"] { border-color: #28714f; background: #f0f8f3; color: #174b37; font-weight: 700; }
+.rental-stepper li[aria-current="step"] > span { background: #205e43; color: white; }
+
+.management-form.rental-tenant-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.rental-tenant-address { grid-column: 1 / -1; }
+.rental-correction {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-inline-start: 4px solid #a96719;
+  background: #fff5e7;
+  color: #623b13;
+  border-radius: 6px;
+}
+.rental-correction p { margin: 4px 0 0; }
+
+.rental-finance > div { min-width: 0; padding: 10px; border: 1px solid var(--ui-border); border-radius: 8px; }
+.rental-finance dd { margin: 4px 0 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.rental-finance-total { background: #f0f8f3; color: #174b37; }
+.rental-finance-total dd { font-size: 1.1em; font-weight: 700; }
+
+@media (max-width: 900px) {
+  .rental-stepper, .rental-finance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .management-form.rental-tenant-form { grid-template-columns: minmax(0, 1fr); }
+}
+
+.rental-equipment-group { border: 1px solid var(--ui-border); border-radius: 8px; padding: 10px 12px; overflow-wrap: anywhere; }
+.rental-equipment-group + .rental-equipment-group { margin-top: 8px; }
+.rental-equipment-group summary { cursor: pointer; }
+.rental-equipment-group summary span { display: block; margin-inline-start: 16px; color: var(--ui-muted); }
+.rental-document-actions, .rental-pdf-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-block: 8px; }
+.management-form label.rental-consent { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; cursor: pointer; }
+.management-form .rental-consent input { flex: 0 0 auto; width: auto; min-height: 0; margin: 2px 0 0; }
+.management-dialog.rental-pdf-dialog { width: min(1040px, calc(100vw - 16px)); max-width: none; max-height: calc(100dvh - 16px); }
+.rental-pdf-page { display: block; width: 100%; height: auto; background: white; }
+.rental-pdf-page[hidden] { display: none; }
+
+
+.rental-pdf-scroll { overflow: auto; }
+.rental-pdf-scroll[data-zoom="true"] .rental-pdf-page { width: max(760px, 140%); max-width: none; }
