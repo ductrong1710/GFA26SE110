@@ -3743,6 +3743,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("message");
 
+                    b.Property<string>("NavigationPath")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("navigation_path");
+
                     b.Property<DateTimeOffset?>("NextEmailAttemptAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("next_email_attempt_at");

@@ -1,5 +1,8 @@
 using FarmMonitoring.Application.Features.Farms;
 using System.Linq.Expressions;
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Alerts;
 using FarmMonitoring.Application.Interfaces;
@@ -104,13 +107,81 @@ public sealed class AlertRepository(AppDbContext db) : IAlertRepository
         if (!string.IsNullOrWhiteSpace(query.Search)) rows = rows.Where(x => x.Message.Contains(query.Search.Trim()));
         var count = await rows.CountAsync(ct);
         var items = await rows.OrderByDescending(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
-            .Select(x => new NotificationResponse(x.Id, x.AlertId, x.Channel.ToString(), x.Subject, x.Message, x.Status.ToString(), x.SentAt, x.CreatedAt)).ToArrayAsync(ct);
+            .Select(x => new NotificationResponse(x.Id, x.AlertId, x.Channel.ToString(), x.Subject, x.Message, x.Status.ToString(), x.SentAt, x.CreatedAt, x.NavigationPath)).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
-    public async Task<Notification?> ReadNotificationAsync(int userId, int id, CancellationToken ct)
+    public async Task<NotificationFeed> NotificationFeedAsync(int userId, NotificationFeedQuery query, CancellationToken ct)
+    {
+        const int pageSize = 10;
+        var rows = db.Notifications.AsNoTracking().Where(x => x.UserId == userId && x.Channel == NotificationChannel.WEB);
+        var unread = rows.Where(x => x.Status != NotificationStatus.READ);
+        var unreadCount = await unread.CountAsync(ct);
+        if (query.Summary) return new([], unreadCount, null);
+
+        if (query.UnreadOnly) rows = unread;
+        if (!string.IsNullOrWhiteSpace(query.Term))
+        {
+            var pattern = VietnameseSearchPattern(query.Term);
+            rows = rows.Where(x => Regex.IsMatch((x.Subject ?? "") + " " + x.Message + " " + (x.NavigationPath ?? ""),
+                pattern, RegexOptions.IgnoreCase));
+        }
+
+        rows = query.Group switch
+        {
+            "consultation" => rows.Where(x => Regex.IsMatch(x.Subject ?? "", "tư vấn|khảo sát|báo giá", RegexOptions.IgnoreCase)),
+            "payment" => rows.Where(x => Regex.IsMatch(x.Subject ?? "", "thanh toán|[đĐ]ặt cọc|PayOS|đối soát|khoản thu", RegexOptions.IgnoreCase)),
+            "contract" => rows.Where(x => Regex.IsMatch(x.Subject ?? "", "hợp đồng|bên thuê|thuê bổ sung", RegexOptions.IgnoreCase)),
+            "installation" => rows.Where(x => Regex.IsMatch(x.Subject ?? "", "lắp đặt|nghiệm thu|installation|xuất kho", RegexOptions.IgnoreCase)),
+            "device" => rows.Where(x => x.AlertId != null || Regex.IsMatch(x.Subject ?? "", "sự cố|cảm biến|bảo trì|cảnh báo|thu hồi|gateway", RegexOptions.IgnoreCase)),
+            "crop" => rows.Where(x => Regex.IsMatch(x.Subject ?? "", "cây trồng|mùa vụ|CropFlex", RegexOptions.IgnoreCase)),
+            _ => rows
+        };
+        if (query.BeforeCreatedAt is { } timestamp && query.BeforeId is { } id)
+        {
+            var before = timestamp.ToUniversalTime();
+            rows = rows.Where(x => x.CreatedAt < before || (x.CreatedAt == before && x.Id < id));
+        }
+
+        var items = await rows.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
+            .Take(pageSize + 1)
+            .Select(x => new NotificationResponse(x.Id, x.AlertId, x.Channel.ToString(), x.Subject, x.Message,
+                x.Status.ToString(), x.SentAt, x.CreatedAt, x.NavigationPath)).ToArrayAsync(ct);
+        return items.Length <= pageSize
+            ? new(items, unreadCount, null)
+            : new(items[..pageSize], unreadCount, new(items[pageSize - 1].CreatedAt, items[pageSize - 1].Id));
+    }
+
+    private static string VietnameseSearchPattern(string term)
+    {
+        var pattern = new StringBuilder();
+        foreach (var character in term.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD))
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark) continue;
+            pattern.Append(character switch
+            {
+                'a' => "[aàáảãạăằắẳẵặâầấẩẫậAÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬ]",
+                'e' => "[eèéẻẽẹêềếểễệEÈÉẺẼẸÊỀẾỂỄỆ]",
+                'i' => "[iìíỉĩịIÌÍỈĨỊ]",
+                'o' => "[oòóỏõọôồốổỗộơờớởỡợOÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢ]",
+                'u' => "[uùúủũụưừứửữựUÙÚỦŨỤƯỪỨỬỮỰ]",
+                'y' => "[yỳýỷỹỵYỲÝỶỸỴ]",
+                'd' or 'đ' => "[dđDĐ]",
+                _ when char.IsWhiteSpace(character) => "[[:space:]]+",
+                _ => Regex.Escape(character.ToString())
+            });
+        }
+        return pattern.ToString();
+    }
+
+    public Task<int> ReadAllNotificationsAsync(int userId, CancellationToken ct) =>
+        db.Notifications.Where(x => x.UserId == userId && x.Channel == NotificationChannel.WEB && x.Status != NotificationStatus.READ)
+            .ExecuteUpdateAsync(update => update.SetProperty(x => x.Status, NotificationStatus.READ), ct);
+
+    public async Task<Notification?> SetNotificationReadAsync(int userId, int id, bool read, CancellationToken ct)
     {
         var rows = db.Notifications.Where(x => x.UserId == userId && x.Id == id && x.Channel == NotificationChannel.WEB);
-        await rows.ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Status, NotificationStatus.READ), ct);
+        var status = read ? NotificationStatus.READ : NotificationStatus.UNREAD;
+        await rows.ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Status, status), ct);
         return await rows.AsNoTracking().SingleOrDefaultAsync(ct);
     }
 }

@@ -16,6 +16,7 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
         b.Property(x => x.Channel).HasColumnName("channel").HasConversion<string>().HasMaxLength(50).IsRequired();
         b.Property(x => x.Subject).HasColumnName("subject").HasMaxLength(255);
         b.Property(x => x.Message).HasColumnName("message").HasColumnType("text").IsRequired();
+        b.Property(x => x.NavigationPath).HasColumnName("navigation_path").HasMaxLength(255);
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(50).IsRequired();
         b.Property(x => x.SentAt).HasColumnName("sent_at");
         b.Property(x => x.EmailAttempts).HasColumnName("email_attempts");

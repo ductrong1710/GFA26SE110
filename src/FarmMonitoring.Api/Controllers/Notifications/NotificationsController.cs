@@ -19,9 +19,21 @@ public sealed class NotificationsController(AlertService alerts) : ControllerBas
 {
     private int Actor => int.Parse(User.FindFirst("sub")!.Value, CultureInfo.InvariantCulture);
     [HttpGet]
-    public async Task<ActionResult<ApiPageResponse<NotificationResponse>>> List([FromQuery] NotificationQuery query, CancellationToken ct) =>
-        Ok(ApiPageResponse<NotificationResponse>.From(await alerts.NotificationsAsync(Actor, query, ct)));
+    public async Task<ActionResult<ApiPageResponse<NotificationResponse>>> List([FromQuery] NotificationQuery query,
+        [FromQuery] bool feed, [FromQuery] NotificationFeedQuery feedQuery, CancellationToken ct)
+    {
+        if (feed) return Ok(ApiResponse<NotificationFeed>.Ok(await alerts.NotificationFeedAsync(Actor, feedQuery, ct)));
+        return Ok(ApiPageResponse<NotificationResponse>.From(await alerts.NotificationsAsync(Actor, query, ct)));
+    }
+
+    [HttpPatch("read")]
+    public async Task<ActionResult<ApiResponse<int>>> ReadAll(CancellationToken ct) =>
+        Ok(ApiResponse<int>.Ok(await alerts.ReadAllNotificationsAsync(Actor, ct)));
     [HttpPatch("{id:int}/read")]
     public async Task<ActionResult<ApiResponse<NotificationResponse>>> Read(int id, CancellationToken ct) =>
-        Ok(ApiResponse<NotificationResponse>.Ok(await alerts.ReadAsync(Actor, id, ct)));
+        Ok(ApiResponse<NotificationResponse>.Ok(await alerts.ReadAsync(Actor, id, true, ct)));
+
+    [HttpPatch("{id:int}/unread")]
+    public async Task<ActionResult<ApiResponse<NotificationResponse>>> Unread(int id, CancellationToken ct) =>
+        Ok(ApiResponse<NotificationResponse>.Ok(await alerts.ReadAsync(Actor, id, false, ct)));
 }
