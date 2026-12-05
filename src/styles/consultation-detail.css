@@ -1473,4 +1473,5 @@
 @media (max-width: 640px) {
   .consultation-sections { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
   .consultation-sections button { flex: 0 0 auto; min-height: 44px; }
-}
+}.rental-deposit-total { font-size: 1.35rem; }
+.rental-deposit-retained { padding: .75rem 1rem; border: 1px solid var(--ui-border); border-radius: .5rem; }

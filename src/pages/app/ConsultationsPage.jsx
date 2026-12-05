@@ -601,7 +601,8 @@ const rentalPaymentLabels = {
   SUCCEEDED: 'Đã thanh toán',
   EXPIRED: 'Link đã hết hạn',
   CANCELLED: 'Link đã hủy',
-  NOT_CREATED: 'Chưa tạo link thanh toán',
+  NOT_CREATED: 'Đang chuẩn bị tạo link thanh toán',
+  LINK_CREATION_FAILED: 'Tạo link thất bại',
 }
 const rentalHoldLabels = { Temporary: 'Đang giữ tạm thời', Confirmed: 'Đã xác nhận giữ kho', Released: 'Đã giải phóng kho' }
 
