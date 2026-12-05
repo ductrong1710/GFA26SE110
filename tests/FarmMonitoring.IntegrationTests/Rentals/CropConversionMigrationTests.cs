@@ -602,8 +602,7 @@ public sealed class CropConversionMigrationTests
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await MigrationCheckpoint.AssertAppliedAsync(db, 87);
         var users = await db.Users.AsNoTracking().OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync();
-        db.Add(new RentalTermsVersion { Company = "Fixture B14", Terms = "Fixture", AuthorId = users[0], CreatedAt = DateTimeOffset.UtcNow });
-        await db.SaveChangesAsync();
+        Assert.Equal(1, await MigrationCheckpoint.InsertLegacyRentalTermsAsync(db, "Fixture B14", "Fixture", users[0]));
         var migrator = db.GetService<IMigrator>();
         var sql = migrator.GenerateScript(baseline, migration);
         Assert.DoesNotContain("DROP TABLE", sql, StringComparison.OrdinalIgnoreCase);

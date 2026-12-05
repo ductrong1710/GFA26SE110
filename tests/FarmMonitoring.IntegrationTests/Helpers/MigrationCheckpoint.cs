@@ -13,6 +13,14 @@ internal static class MigrationCheckpoint
         "20261128122510_NormalizeGatewayTypes"
     ];
 
+    // A current EF INSERT uses RETURNING for VideoPolicyVersion, which is absent on older schemas.
+    public static Task<int> InsertLegacyRentalTermsAsync(AppDbContext db, string company, string terms, int authorId) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO rental_terms_versions
+                ("Company", "Address", "TaxId", "Representative", "Contact", "Terms", "AuthorId", "CreatedAt")
+            VALUES ({company}, '', '', '', '', {terms}, {authorId}, {DateTimeOffset.UtcNow})
+            """);
+
     public static async Task AssertAppliedAsync(AppDbContext db, int originalLocalCount)
     {
         var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();

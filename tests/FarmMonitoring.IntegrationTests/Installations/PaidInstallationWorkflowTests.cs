@@ -32,13 +32,47 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         await MigrationCheckpoint.AssertAppliedAsync(db, 85);
         var before = await db.Users.AsNoTracking().OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync();
         var admin = await db.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
-        db.Add(new RentalTermsVersion { Company = "AgriSky fixture", AuthorId = admin, CreatedAt = DateTimeOffset.UtcNow, Terms = "Phiên bản 1" });
-        await db.SaveChangesAsync();
+        Assert.Equal(1, await MigrationCheckpoint.InsertLegacyRentalTermsAsync(db, "AgriSky fixture", "Phiên bản 1", admin));
         await db.GetService<IMigrator>().MigrateAsync("20261130220235_RentalEquipmentSupplements");
         await MigrationCheckpoint.AssertAppliedAsync(db, 86);
         Assert.Equal(before, await db.Users.AsNoTracking().OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync());
         Assert.Equal("AgriSky fixture", await db.Set<RentalTermsVersion>().Select(x => x.Company).SingleAsync());
         Assert.Empty(await db.Set<RentalSupplement>().ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task B941_Video_policy_column_is_added_with_legacy_default_and_removed_on_downgrade()
+    {
+        const string previous = "20261205001146_B941RentalTenantReview";
+        const string policy = "20261205050627_B941RentalVideoPolicyVersion";
+        await using var historical = new ApiFactory { InitialMigration = previous };
+        await historical.InitializeAsync();
+        await using var scope = historical.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var admin = await db.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
+        Assert.Equal(1, await MigrationCheckpoint.InsertLegacyRentalTermsAsync(db, "Legacy company", "Legacy terms", admin));
+
+        Task<bool> HasPolicyColumnAsync() => db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (
+                SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+                    AND table_name = 'rental_terms_versions' AND column_name = 'VideoPolicyVersion'
+            ) AS "Value"
+            """).SingleAsync();
+
+        var migrator = db.GetService<IMigrator>();
+        Assert.False(await HasPolicyColumnAsync());
+        await migrator.MigrateAsync(policy);
+        Assert.True(await HasPolicyColumnAsync());
+        var terms = await db.Set<RentalTermsVersion>().AsNoTracking().SingleAsync();
+        Assert.Equal(0, terms.VideoPolicyVersion);
+        Assert.Equal("Legacy company", terms.Company);
+        Assert.Equal("Legacy terms", terms.Terms);
+        Assert.Equal(admin, terms.AuthorId);
+
+        await migrator.MigrateAsync(previous);
+        Assert.False(await HasPolicyColumnAsync());
+        Assert.Equal(terms.Id, await db.Set<RentalTermsVersion>().Select(x => x.Id).SingleAsync());
+        Assert.Equal("Legacy terms", await db.Set<RentalTermsVersion>().Select(x => x.Terms).SingleAsync());
     }
 
     [Fact]

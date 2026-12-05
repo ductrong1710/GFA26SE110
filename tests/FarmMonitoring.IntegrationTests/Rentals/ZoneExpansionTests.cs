@@ -23,8 +23,7 @@ public sealed class ZoneExpansionTests
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await MigrationCheckpoint.AssertAppliedAsync(db, 86);
         var users = await db.Users.AsNoTracking().OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync();
-        db.Add(new RentalTermsVersion { Company = "Fixture", Terms = "Phiên bản 1", AuthorId = users[0], CreatedAt = DateTimeOffset.UtcNow });
-        await db.SaveChangesAsync();
+        Assert.Equal(1, await MigrationCheckpoint.InsertLegacyRentalTermsAsync(db, "Fixture", "Phiên bản 1", users[0]));
         var migrator = db.GetService<IMigrator>();
         var sql = migrator.GenerateScript(old, migration);
         Assert.DoesNotContain("DROP TABLE", sql, StringComparison.OrdinalIgnoreCase);
