@@ -32,6 +32,9 @@ export default function NotificationsPanel({ notifications, canViewInstallations
     {!loading && !error && !latest.length && <p>No notifications yet.</p>}
     <ul>{visible.map(n => {
       const consultationId = consultationLink(n)
+      const contractId = ['Bổ sung thông tin bên thuê', 'Cần chỉnh sửa thông tin bên thuê', 'Hợp đồng đã sẵn sàng để ký',
+        'Hợp đồng đang được cập nhật'].includes(n.subject)
+        ? n.message?.match(/^Mở hồ sơ HĐ-([1-9][0-9]*)\b/)?.[1] : null
       const conversionId = ['Có báo giá dự kiến chuyển đổi cây trồng', 'Khách hàng đã từ chối báo giá chuyển đổi',
         'Yêu cầu chuyển đổi cây trồng đã đóng'].includes(n.subject)
         ? n.message?.match(/^Mở yêu cầu chuyển đổi #([1-9][0-9]*)\b/)?.[1] : null
@@ -56,6 +59,7 @@ export default function NotificationsPanel({ notifications, canViewInstallations
         <strong>{n.subject ?? n.channel}</strong><p>{n.message}</p>
         <small>{displayTime(n.createdAt)} · {n.status}</small>
         {consultationId && <p><Link to={`/app/consultations/${consultationId}`}>Xem chi tiết tư vấn</Link></p>}
+        {contractId && <p><Link to={`/app/rental-contracts/electronic/${contractId}`}>Mở hợp đồng</Link></p>}
         {conversionId && <p><Link to={`/app/crop-conversions/${conversionId}`}>Xem hồ sơ chuyển đổi cây trồng</Link></p>}
         {paymentLink && <p><Link to={paymentLink}>Xem thanh toán</Link></p>}
         {stockRequestId && <p><Link to={`/app/inventory/stock-requests/${stockRequestId}`}>Xem yêu cầu xuất kho</Link></p>}
