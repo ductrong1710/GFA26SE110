@@ -21,7 +21,7 @@ public sealed partial class ConsultationRepository : IPayOsRepository
             .Include(x => x.RentalProposal).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
 
     public async Task<(PayOsTransaction Transaction, bool Created)> ReserveRentalDepositAsync(int consultationId, int proposalId,
-        int actor, DateTimeOffset now, CancellationToken ct)
+        int actor, DateTimeOffset now, CancellationToken ct, bool firstOnly = false)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var lead = await LockAsync(consultationId, ct);
@@ -45,12 +45,16 @@ public sealed partial class ConsultationRepository : IPayOsRepository
         var existing = await db.Set<PayOsTransaction>().Where(x => x.PaymentType == "RENTAL_DEPOSIT" &&
                 x.RentalProposalId == proposalId && x.RentalStockHoldId == hold.Id)
             .OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+        if (firstOnly && proposal.DepositConfigurationFailedAt != null)
+            throw new ConflictException("Chỉ Admin có thể tạo lại link sau khi lần tạo đầu tiên thất bại.");
+        if (firstOnly && existing is not null) return (existing, false);
         if (existing is { Status: "PENDING" } && existing.ExpiresAt > now && !string.IsNullOrWhiteSpace(existing.CheckoutUrl))
         {
             await tx.CommitAsync(ct);
             return (existing, false);
         }
-        if (existing is { PaymentLinkId: not null } && existing.ExpiresAt <= now)
+        if (existing is { PaymentLinkId: not null } && existing.ExpiresAt <= now &&
+            existing.Status is not ("EXPIRED" or "FAILED" or "CANCELLED"))
             throw new ConflictException("Link đặt cọc đã đến hạn. Phương án cần được đối soát.");
         if (existing is { Status: "CREATING" or "RECONCILIATION_REQUIRED" })
             throw new ConflictException("Giao dịch đặt cọc trước đó cần đối soát trước khi tạo link khác.");
@@ -58,17 +62,37 @@ public sealed partial class ConsultationRepository : IPayOsRepository
         var row = new PayOsTransaction { OrderCode = orderCode, PaymentType = "RENTAL_DEPOSIT", RentalProposalId = proposalId,
             RentalStockHoldId = hold.Id, AmountVnd = deposit.InitialPaymentVnd,
             PublicStatusToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
-            CreatedAt = now, ExpiresAt = now.AddHours(48), CreatedBy = actor, Status = "CREATING" };
+            CreatedAt = now, ExpiresAt = now.Add(PayOsService.RentalLinkLifetime), CreatedBy = actor, Status = "CREATING" };
+        proposal.DepositConfigurationFailedAt = null;
         db.Add(row);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return (row, true);
     }
 
-    public async Task NotifyRentalLinkFailureAsync(int consultationId, CancellationToken ct)
+    public async Task RecordDepositConfigurationFailureAsync(int consultationId, int proposalId, DateTimeOffset now, CancellationToken ct)
     {
-        await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Chưa tạo được link đặt cọc thuê thiết bị",
-            $"Yêu cầu tư vấn #{consultationId}: giao dịch PayOS cần được đối soát trước khi thử lại.", DateTimeOffset.UtcNow, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockAsync(consultationId, ct);
+        var updated = await db.DeviceProposals.Where(x => x.Id == proposalId && x.ConsultationId == consultationId &&
+            x.Status == ProposalStatus.WAITING_DEPOSIT && x.DepositConfigurationFailedAt == null &&
+            !db.Set<PayOsTransaction>().Any(p => p.RentalProposalId == x.Id &&
+                (p.Status == "CREATING" || p.Status == "PENDING" || p.Status == "RECONCILIATION_REQUIRED" || p.Status == "SUCCEEDED")))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.DepositConfigurationFailedAt, now), ct);
+        if (updated == 1) await NotifyRentalLinkFailureAsync(consultationId, ct, proposalId);
+        await transaction.CommitAsync(ct);
+    }
+
+    public Task NotifyRentalLinkFailureAsync(int consultationId, CancellationToken ct) =>
+        NotifyRentalLinkFailureAsync(consultationId, ct, null);
+
+    private async Task NotifyRentalLinkFailureAsync(int consultationId, CancellationToken ct, int? proposalId)
+    {
+        proposalId ??= await FindApprovedRentalProposalIdAsync(consultationId, ct);
+        var path = proposalId is int id ? $" Mở /app/payments/rental-deposits/{consultationId}/{id}." : "";
+        foreach (var admin in await WorkflowNotifications.RecipientsForRoleAsync(db, RoleNames.FarmAdministrator, ct))
+            await WorkflowNotifications.AddWebForUserAsync(db, admin, "Chưa tạo được link đặt cọc thuê thiết bị",
+                $"Yêu cầu tư vấn #{consultationId}. Giao dịch PayOS cần được đối soát trước khi thử lại.{path}", DateTimeOffset.UtcNow, ct);
         await db.SaveChangesAsync(ct);
     }
 
@@ -323,7 +347,8 @@ public sealed partial class ConsultationRepository : IPayOsRepository
         {
             row.PaymentLinkId ??= provider.PaymentLinkId;
             row.CheckoutUrl = string.IsNullOrWhiteSpace(row.CheckoutUrl) ? provider.CheckoutUrl ?? "" : row.CheckoutUrl;
-            if (provider.Status == "Pending" && row.ExpiresAt > verifiedAt)
+            if (provider.Status == "Pending" && row.ExpiresAt > verifiedAt &&
+                row.Status is "CREATING" or "RECONCILIATION_REQUIRED" or "PENDING")
             {
                 row.Status = "PENDING";
                 row.VerifiedAt = verifiedAt;
@@ -334,21 +359,34 @@ public sealed partial class ConsultationRepository : IPayOsRepository
         }
         if (reconciliationStatus is not (null or "Paid" or "Pending"))
         {
+            var interruptedCreationFailed = row.Status == "CREATING" && row.PaymentLinkId is null && reconciliationStatus == "Failed";
             row.Status = reconciliationStatus switch { "Cancelled" or "Failed" => "FAILED", "Expired" => "EXPIRED", _ => "RECONCILIATION_REQUIRED" };
             row.VerifiedAt = verifiedAt;
+            if (interruptedCreationFailed) await NotifyRentalLinkFailureAsync(info.ConsultationId, ct);
             await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return true;
         }
         DateTimeOffset paidAt = default;
         var valid = webhook.Success && webhook.Code == "00" && webhook.Amount == row.AmountVnd &&
             row.PaymentLinkId == webhook.PaymentLinkId && hold is { Status: RentalStockHoldStatus.Temporary } &&
-            proposal.Status == ProposalStatus.WAITING_DEPOSIT && TryParseProviderDateTime(webhook.TransactionDateTime, out paidAt) &&
+            (proposal.Status == ProposalStatus.WAITING_DEPOSIT || proposal.Status == ProposalStatus.WAITING_CUSTOMER_RESPONSE && reconciliationStatus == "Paid") &&
+            !await RentalAttempts(proposal.Id).AnyAsync(x => x.Id > row.Id && (x.Status == "PENDING" || x.Status == "CREATING" || x.Status == "RECONCILIATION_REQUIRED"), ct) && TryParseProviderDateTime(webhook.TransactionDateTime, out paidAt) &&
             paidAt >= row.CreatedAt.AddMinutes(-2) && paidAt <= row.ExpiresAt.AddDays(1) &&
             (provider is null || provider.Status == "Paid" && provider.OrderCode == row.OrderCode &&
                 provider.AmountVnd == row.AmountVnd && provider.AmountPaid == row.AmountVnd && provider.PaymentLinkId == row.PaymentLinkId);
         if (!valid)
         {
             if (webhook.Success && webhook.Code == "00" || reconciliationStatus == "Paid")
-            { row.Status = "RECONCILIATION_REQUIRED"; row.VerifiedAt = verifiedAt; }
+            {
+                if (!await RentalAttempts(proposal.Id).AnyAsync(x => x.Id != row.Id && (x.Status == "PENDING" || x.Status == "CREATING" || x.Status == "RECONCILIATION_REQUIRED"), ct))
+                    row.Status = "RECONCILIATION_REQUIRED";
+                row.VerifiedAt = verifiedAt;
+                if (row.LatePaymentNoticeAt is null)
+                {
+                    row.LatePaymentNoticeAt = verifiedAt;
+                    await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Cần đối soát đặt cọc",
+                        $"Yêu cầu tư vấn #{info.ConsultationId}: PayOS báo thu tiền giao dịch #{row.OrderCode}, cần xác minh.", verifiedAt, ct);
+                }
+            }
             await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); return true;
         }
         row.Status = "SUCCEEDED"; row.VerifiedAt = verifiedAt; row.PaidAt = paidAt.ToUniversalTime();

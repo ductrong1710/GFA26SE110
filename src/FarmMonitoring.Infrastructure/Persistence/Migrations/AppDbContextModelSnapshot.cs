@@ -1300,6 +1300,10 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("deposit_bills_json");
 
+                    b.Property<DateTimeOffset?>("DepositConfigurationFailedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deposit_configuration_failed_at");
+
                     b.Property<string>("DepositConfirmationNote")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
@@ -1417,11 +1421,17 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<byte[]>("ActivationPdf")
                         .HasColumnType("bytea");
 
+                    b.Property<DateTimeOffset?>("BalanceConfigurationFailedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset?>("BalanceVerifiedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<long>("BalanceVnd")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("CancellationJson")
+                        .HasColumnType("jsonb");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -3964,6 +3974,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("LatePaymentNoticeAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<long>("OrderCode")
                         .HasColumnType("bigint");
 
@@ -4008,6 +4021,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<string>("QrCode")
                         .HasMaxLength(4096)
                         .HasColumnType("character varying(4096)");
+
+                    b.Property<DateTimeOffset?>("RentalExpiryNotifiedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int?>("RentalProposalId")
                         .HasColumnType("integer");
@@ -5179,6 +5195,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("NonPaymentForfeiture")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Representative")
                         .IsRequired()

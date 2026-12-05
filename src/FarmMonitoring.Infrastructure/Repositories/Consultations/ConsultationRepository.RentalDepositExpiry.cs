@@ -1,3 +1,4 @@
+using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
@@ -7,19 +8,32 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class ConsultationRepository
 {
+    public async Task RecoverRentalDepositsAsync(PayOsService checkout, IPayOsClient provider, DateTimeOffset now, CancellationToken ct)
+    {
+        var cutoff = now.AddMinutes(-2);
+        var missing = await db.DeviceProposals.AsNoTracking()
+            .Where(x => x.Status == ProposalStatus.WAITING_DEPOSIT && x.SourceReportId != null
+                && x.PlanConfirmedAt <= cutoff && x.PlanConfirmedByUserId != null && x.DepositConfigurationFailedAt == null
+                && !db.Set<PayOsTransaction>().Any(p => p.PaymentType == "RENTAL_DEPOSIT" && p.RentalProposalId == x.Id))
+            .OrderBy(x => x.Id).Take(20)
+            .Select(x => new { x.Id, x.ConsultationId, Actor = x.PlanConfirmedByUserId!.Value }).ToArrayAsync(ct);
+        foreach (var proposal in missing)
+            await checkout.RecoverFirstRentalDepositAsync(proposal.ConsultationId, proposal.Id, proposal.Actor, ct);
+
+        if (!provider.IsConfigured) return;
+        var interrupted = await db.Set<PayOsTransaction>().AsNoTracking()
+            .Where(x => x.PaymentType == "RENTAL_DEPOSIT" && x.PaymentLinkId == null && x.CreatedAt <= cutoff &&
+                (x.Status == "CREATING" || x.Status == "RECONCILIATION_REQUIRED"))
+            .OrderBy(x => x.VerifiedAt ?? x.CreatedAt).Take(20).ToArrayAsync(ct);
+        foreach (var attempt in interrupted)
+        {
+            var proof = await PayOsService.TryReadInterruptedCheckoutAsync(provider, attempt.OrderCode, attempt.AmountVnd, ct);
+            if (proof is not null) await ApplyReconciliationAsync(attempt.OrderCode, proof, now, ct);
+        }
+    }
+
     public async Task ProcessRentalDepositDeadlinesAsync(IPayOsClient client, DateTimeOffset now, CancellationToken ct)
     {
-
-        var overdueApprovals = await db.Set<RentalStockHold>().AsNoTracking()
-            .Where(hold => hold.DeviceProposalId != null && hold.Status == RentalStockHoldStatus.Temporary &&
-                hold.CreatedAt <= now.AddHours(-12) && hold.Proposal.SourceReportId != null &&
-                hold.Proposal.Status == ProposalStatus.WAITING_DEPOSIT &&
-                !db.Set<PayOsTransaction>().Any(row => row.RentalStockHoldId == hold.Id &&
-                    row.PaymentLinkId != null && row.CheckoutUrl != ""))
-            .Select(hold => new { hold.Id, hold.Proposal.ConsultationId })
-            .ToArrayAsync(ct);
-        foreach (var approval in overdueApprovals)
-            await NotifyMissingRentalLinkAsync(approval.ConsultationId, approval.Id, now, ct);
 
         var candidates = await db.Set<PayOsTransaction>().AsNoTracking()
             .Where(row => row.PaymentType == "RENTAL_DEPOSIT" && row.PaymentLinkId != null && row.CheckoutUrl != "" &&
@@ -64,29 +78,6 @@ public sealed partial class ConsultationRepository
         }
     }
 
-    private async Task NotifyMissingRentalLinkAsync(int consultationId, int holdId, DateTimeOffset now, CancellationToken ct)
-    {
-        const string subject = "Yêu cầu tạo link thanh toán";
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var lead = await LockAsync(consultationId, ct);
-        var hold = await db.Set<RentalStockHold>().AsNoTracking().Include(x => x.Proposal)
-            .SingleAsync(x => x.Id == holdId, ct);
-        if (hold.Status != RentalStockHoldStatus.Temporary || hold.Proposal.Status != ProposalStatus.WAITING_DEPOSIT ||
-            await db.Set<PayOsTransaction>().AnyAsync(row => row.RentalStockHoldId == holdId &&
-                row.PaymentLinkId != null && row.CheckoutUrl != "", ct))
-            return;
-
-        var prefix = $"Yêu cầu tư vấn #{consultationId}.";
-        if (await db.Notifications.AnyAsync(x => x.Subject == subject && x.CreatedAt >= hold.CreatedAt &&
-            x.Message.StartsWith(prefix), ct))
-            return;
-
-        await NotifyRentalDeadlineAsync(consultationId, subject,
-            $"Phương án thuê của khách hàng {lead.CustomerName} (#{lead.Id}) đã được duyệt hơn 12 giờ nhưng chưa có link thanh toán. Thiết bị vẫn đang được giữ trong kho. Vui lòng liên hệ khách hàng và tạo link thanh toán đặt cọc.", now, ct);
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-    }
-
     private static bool Matches(PayOsProviderStatus provider, long order, string link, long amount) =>
         provider.OrderCode == order && provider.PaymentLinkId == link && provider.AmountVnd == amount;
 
@@ -114,7 +105,7 @@ public sealed partial class ConsultationRepository
                 return;
             row.RentalReminderAt = now;
             await NotifyRentalDeadlineAsync(lead.Id, "Nhắc khách hàng thanh toán đặt cọc",
-                $"Link thanh toán của khách hàng {lead.CustomerName} (#{lead.Id}) sắp hết hạn. Hệ thống chưa ghi nhận thanh toán thành công. Vui lòng liên hệ khách hàng để nhắc thanh toán và xác nhận nhu cầu tiếp tục thuê thiết bị. Hết hạn lúc {row.ExpiresAt.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy HH:mm} (giờ Việt Nam).", now, ct);
+                $"Link thanh toán của khách hàng {lead.CustomerName} (#{lead.Id}) sắp hết hạn. Hệ thống chưa ghi nhận thanh toán thành công. Vui lòng liên hệ khách hàng để nhắc thanh toán và xác nhận nhu cầu tiếp tục thuê thiết bị. Số tiền {row.AmountVnd:N0} VNĐ. Mở /app/payments/rental-deposits/{lead.Id}/{proposal.Id}. Hết hạn lúc {row.ExpiresAt.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy HH:mm} (giờ Việt Nam).", now, ct);
         }
         else if (row.ExpiresAt <= now)
         {
@@ -124,14 +115,20 @@ public sealed partial class ConsultationRepository
             {
                 row.Status = "EXPIRED";
                 row.VerifiedAt = now;
-                hold.Status = RentalStockHoldStatus.Released;
-                hold.ReleasedAt = now;
-                hold.ReleaseReason = "PayOS confirmed an inactive unpaid link.";
                 proposal.Status = ProposalStatus.WAITING_CUSTOMER_RESPONSE;
-                await NotifyRentalDeadlineAsync(lead.Id, "Đặt cọc hết hạn, đã giải phóng kho",
-                    "Link đã hết hiệu lực và chưa thanh toán. Kho đã được giải phóng, hồ sơ chờ phản hồi khách hàng.", now, ct);
+                await NotifyRentalDeadlineAsync(lead.Id, "Đặt cọc hết hạn, chờ xử lý",
+                    $"Link đã hết hiệu lực và chưa thanh toán. Thiết bị vẫn được giữ trong kho. Mở /app/payments/rental-deposits/{lead.Id}/{proposal.Id}.", now, ct);
             }
-            else row.Status = "RECONCILIATION_REQUIRED";
+            else
+            {
+                row.Status = "RECONCILIATION_REQUIRED";
+                if (row.RentalExpiryNotifiedAt is null)
+                {
+                    row.RentalExpiryNotifiedAt = now;
+                    await NotifyRentalDeadlineAsync(lead.Id, "Cần đối soát đặt cọc hết hạn",
+                        $"Giao dịch #{row.OrderCode}, {row.AmountVnd:N0} VNĐ chưa được xác minh. Thiết bị vẫn được giữ trong kho. Mở /app/payments/rental-deposits/{lead.Id}/{proposal.Id}.", now, ct);
+                }
+            }
         }
 
         await db.SaveChangesAsync(ct);
@@ -141,7 +138,6 @@ public sealed partial class ConsultationRepository
     private async Task NotifyRentalDeadlineAsync(int consultationId, string subject, string message, DateTimeOffset now, CancellationToken ct)
     {
         foreach (var admin in await WorkflowNotifications.RecipientsForRoleAsync(db, RoleNames.FarmAdministrator, ct))
-            db.Notifications.Add(new() { UserId = admin, Channel = NotificationChannel.WEB, Status = NotificationStatus.UNREAD,
-                Subject = subject, Message = $"Yêu cầu tư vấn #{consultationId}. {message}", CreatedAt = now });
+            await WorkflowNotifications.AddWebForUserAsync(db, admin, subject, $"Yêu cầu tư vấn #{consultationId}. {message}", now, ct);
     }
 }

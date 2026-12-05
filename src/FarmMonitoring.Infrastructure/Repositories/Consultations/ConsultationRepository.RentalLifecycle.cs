@@ -55,14 +55,36 @@ public sealed partial class ConsultationRepository
             throw new ConflictException("Không thể thay đổi phương án đã xác nhận giữ kho.");
         if (resume)
         {
-            if (holds.Length == 0 || holds.Any(hold => hold.Status != RentalStockHoldStatus.Released))
-                throw new ConflictException("Lượt giữ cũ chưa được giải phóng.");
-            var original = await db.Set<RentalDeposit>().AsNoTracking().SingleAsync(row => row.HoldId == holds[0].Id, ct);
-            var zones = JsonSerializer.Deserialize<ApprovedRentalZone[]>(proposal.ApprovedRentalZonesJson!, ReportJson)!;
-            var hold = await RentalStock.HoldAsync(db, proposal, zones, now, ct, ReadApprovedFarmEquipment(proposal));
-            db.Add(new RentalDeposit { Hold = hold, PolicyVersionId = original.PolicyVersionId, RateBps = original.RateBps,
-                RentalVnd = original.RentalVnd, CropFlexFeeVnd = original.CropFlexFeeVnd, DepositVnd = original.DepositVnd,
-                InitialPaymentVnd = original.InitialPaymentVnd, RemainingVnd = original.RemainingVnd, CreatedAt = now });
+            if (holds.Length == 0) throw new ConflictException("Phương án chưa có lượt giữ kho.");
+            var retained = holds.SingleOrDefault(hold => hold.Status == RentalStockHoldStatus.Temporary);
+            if (retained is not null)
+            {
+                var lines = await db.Set<RentalStockHoldLine>().Where(row => row.HoldId == retained.Id).ToArrayAsync(ct);
+                if (lines.Length == 0 || lines.Any(line => line.Quantity <= 0) ||
+                    !await db.Set<RentalDeposit>().AnyAsync(row => row.HoldId == retained.Id, ct))
+                    throw new ConflictException("Lượt giữ kho hiện tại không hợp lệ.");
+                var ids = lines.Select(x => x.InventoryDeviceTypeId).Distinct().ToArray();
+                var types = await RentalStock.LockTypesAsync(db, ids, ct);
+                var balances = await RentalStock.Balances(db).Where(x => ids.Contains(x.TypeId)).ToArrayAsync(ct);
+                foreach (var line in lines)
+                {
+                    var type = types.Single(x => x.Id == line.InventoryDeviceTypeId);
+                    var shelf = type.Active ? await db.Set<InventoryDevice>().CountAsync(x =>
+                        x.ProductId == type.Id && x.Status == InventoryDeviceStatus.Available, ct) : 0;
+                    var other = Math.Max(0, balances.Single(x => x.TypeId == type.Id).Held - line.Quantity);
+                    var available = Math.Max(0, shelf - other);
+                    if (available < line.Quantity) throw RentalStock.Shortage(type.Title, type.Sku, line.Quantity, available);
+                }
+            }
+            else
+            {
+                var original = await db.Set<RentalDeposit>().AsNoTracking().SingleAsync(row => row.HoldId == holds[0].Id, ct);
+                var zones = JsonSerializer.Deserialize<ApprovedRentalZone[]>(proposal.ApprovedRentalZonesJson!, ReportJson)!;
+                var hold = await RentalStock.HoldAsync(db, proposal, zones, now, ct, ReadApprovedFarmEquipment(proposal));
+                db.Add(new RentalDeposit { Hold = hold, PolicyVersionId = original.PolicyVersionId, RateBps = original.RateBps,
+                    RentalVnd = original.RentalVnd, CropFlexFeeVnd = original.CropFlexFeeVnd, DepositVnd = original.DepositVnd,
+                    InitialPaymentVnd = original.InitialPaymentVnd, RemainingVnd = original.RemainingVnd, CreatedAt = now });
+            }
             proposal.Status = ProposalStatus.WAITING_DEPOSIT;
         }
         else
