@@ -1177,3 +1177,7 @@ Slice 3 bổ sung `tripId` và mảng `remediations` tương thích ngược tro
 Slice 4 mở rộng `InstallationReport.FieldSnapshotJson` với dữ liệu chuyến công tác lúc gửi, Farm, các lần kiểm thử, lần làm căn cứ và lịch sử xử lý. Các trường mới là tùy chọn khi đọc JSON lịch sử. Không cần migration hoặc backfill. Nghiệm thu mới chỉ chiếu dữ liệu đã duyệt từ snapshot.
 
 Warehouse return reuses `installation_stock_serials.ReleasedAt` and `stock_movements`. The trip milestone and the serial changes are committed in one transaction. Outstanding serials remain unreleased. `WaitingRepair` is persisted through the existing string status mapping, which does not require a schema change.
+
+## B9.4.1 — Tenant review and document revocation
+
+Migration `B941RentalTenantReview` adds nullable `electronic_rentals.TenantProfileJson` and revocation timestamp, actor ID and reason on `rental_documents`. The existing document version key and PDF hashes remain intact. The contact record is separate from login credentials and the approved financial snapshot.

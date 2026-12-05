@@ -1646,3 +1646,9 @@ KTV dùng JWT và quyền theo công việc cho GET `/api/installation-jobs/{job
 The field-work return preview includes `stockRetainedAtFarm` for issued serials with an active setup. The authenticated inventory movement history includes `farmName`, `zoneName` and `faultReason` when the related installation records have those values. Farm-level equipment has no Zone. Any damaged serial must have a passing inspection and a written result before becoming available.
 
 For a follow-up trip on a job with an InstallationTest attempt, stock preparation returns `serialEntryOpensAt`. An early serial check returns `valid: false`, and an early stock submission returns 409. Scheduling the follow-up requires the previous trip to be closed and a day without another on-site installation for the technician.
+
+## B9.4.1 — Electronic rental tenant review
+
+Under `/api/electronic-rentals/{id}`, GET `/tenant` is available only to the scoped Admin or FarmOwner. POST `/tenant` submits contact name, 12-digit identity number, phone, email and address for the assigned FarmOwner. POST `/tenant/review` requires Admin, the current `revision`, `approve` and a mandatory reason on return. POST `/publish` requires approved details. Admin POST `/revoke` takes `version` and `reason`, closes the active unsigned PDF and returns tenant details for correction. GET `/document-history` is Admin-only. A revoked version cannot be signed or fetched by the owner. Contract lists omit the identity number.
+
+For approved tenant details, GET `/tenant` masks the identity number except for the last four digits. The full value remains in the published PDF and follows its existing document access rules. Pending reviews and returned details retain the fields needed for review or correction.

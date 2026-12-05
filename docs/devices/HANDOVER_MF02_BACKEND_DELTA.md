@@ -1182,3 +1182,9 @@ Giữ tối đa **3 lượt đồng bộ lại do KTV yêu cầu cho mỗi lần
 - Slice 4 tiếp tục dùng hợp đồng kiểm thử và Raspberry Pi mock hiện có. Giao thức MAVLink, Home Point, telemetry, nhận biết kết thúc chuyến bay và điều khiển chuyến bay chưa được thiết kế trong slice này.
 
 Final Fix: Slice 4 keeps the same device polling, synchronization, acknowledgement and sample-identity contracts. Warehouse reconciliation is performed through the assigned technician’s trip endpoint and does not trigger a device command. Report completion still requires the latest valid full-Farm result on the acknowledged configuration. Historical actions remain auditable separately from current failures.
+
+### B9.4.1 — Audit lưu trữ video và yêu cầu B10
+
+- Source hiện có: `Infrastructure/Integrations/Media/UavVideoStorage.cs` lưu MP4 trên thư mục riêng `App_Data/uav-videos` theo cấu hình, mặc định tối đa 100 MiB mỗi tệp. `UavServiceService.UploadAsync` lưu kích thước và thời hạn mặc định 30 ngày. `UavServicesController.Playback` cấp URL phát 5 phút qua token bảo vệ, endpoint content kiểm tra lại quyền theo dịch vụ và thời hạn, hỗ trợ HTTP Range. Đây là luồng phát nội dung, chưa thấy tuyến tải tệp riêng. Có xóa tệp khi upload thất bại; chưa thấy worker xóa video hết hạn hoặc quota tổng. Không tìm thấy tích hợp Google Drive trong luồng hiện tại.
+- B10 cần lưu video trên Google Drive để FarmOwner xem và tải theo Farm được phép, hiển thị ngày hết hạn và tự động xóa video hết hạn. Lịch định kỳ 08:00, 12:00 và 16:00 giờ Việt Nam, mỗi chuyến vừa thu dữ liệu cảm biến vừa quay video Farm. Video định kỳ miễn phí lưu 30 ngày, video trả phí lưu 90 ngày. Chính sách video không xóa dữ liệu cảm biến.
+- B9.4.1 chỉ ghi nhận quyền lợi trong hợp đồng và handover. Tích hợp Drive, lịch bay và dọn video thuộc B10. Giữ nguyên các giới hạn phần cứng chờ xác minh ở các mục trên.
