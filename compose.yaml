@@ -19,6 +19,13 @@ services:
       PayOS__CancelUrl: ${PUBLIC_BASE_URL:-http://localhost:8081}/payments/payos/cancel
       RentalExpiration__Enabled: "${RENTAL_EXPIRATION_ENABLED:-true}"
       Email__ConsultationAppUrl: ${PUBLIC_BASE_URL:-http://localhost:8081}
+      Email__Enabled: ${Email__Enabled:-false}
+      Email__Host: ${Email__Host:-}
+      Email__Port: ${Email__Port:-587}
+      Email__FromAddress: ${Email__FromAddress:-}
+      Email__EnableSsl: ${Email__EnableSsl:-true}
+      Email__Username: ${Email__Username:-}
+      Email__Password: ${Email__Password:-}
       Cors__AllowedOrigins__0: ${PUBLIC_BASE_URL:-http://localhost:8081}
       HttpsRedirection__Enabled: "false"
       ForwardedHeaders__Enabled: "false"
