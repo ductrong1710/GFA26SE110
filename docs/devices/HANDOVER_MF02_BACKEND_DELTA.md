@@ -1186,5 +1186,216 @@ Final Fix: Slice 4 keeps the same device polling, synchronization, acknowledgeme
 ### B9.4.1 — Audit lưu trữ video và yêu cầu B10
 
 - Source hiện có: `Infrastructure/Integrations/Media/UavVideoStorage.cs` lưu MP4 trên thư mục riêng `App_Data/uav-videos` theo cấu hình, mặc định tối đa 100 MiB mỗi tệp. `UavServiceService.UploadAsync` lưu kích thước và thời hạn mặc định 30 ngày. `UavServicesController.Playback` cấp URL phát 5 phút qua token bảo vệ, endpoint content kiểm tra lại quyền theo dịch vụ và thời hạn, hỗ trợ HTTP Range. Đây là luồng phát nội dung, chưa thấy tuyến tải tệp riêng. Có xóa tệp khi upload thất bại; chưa thấy worker xóa video hết hạn hoặc quota tổng. Không tìm thấy tích hợp Google Drive trong luồng hiện tại.
-- B10 cần lưu video trên Google Drive để FarmOwner xem và tải theo Farm được phép, hiển thị ngày hết hạn và tự động xóa video hết hạn. Lịch định kỳ 08:00, 12:00 và 16:00 giờ Việt Nam, mỗi chuyến vừa thu dữ liệu cảm biến vừa quay video Farm. Video định kỳ miễn phí lưu 30 ngày, video trả phí lưu 90 ngày. Chính sách video không xóa dữ liệu cảm biến.
-- B9.4.1 chỉ ghi nhận quyền lợi trong hợp đồng và handover. Tích hợp Drive, lịch bay và dọn video thuộc B10. Giữ nguyên các giới hạn phần cứng chờ xác minh ở các mục trên.
+- Trong suốt thời hạn thuê hợp lệ, Farm có 3 chuyến thu thập dữ liệu cảm biến mỗi ngày lúc 08:00, 12:00 và 16:00 giờ Việt Nam. Chỉ trong 7 ngày liên tiếp đầu tiên kể từ ngày chính thức kích hoạt thuê Farm, các chuyến này kết hợp quay video tổng quan miễn phí, tối đa 21 video. Ví dụ kích hoạt ngày 10/12 thì hết ngày 16/12 là hết ưu đãi; từ ngày 17/12 các chuyến định kỳ chỉ thu dữ liệu cảm biến.
+- Áp dụng một lần theo Farm. Không chọn ngày, không cấp lại theo tháng, Zone, thiết bị, chủ Farm, gia hạn, thuê bổ sung thiết bị, bổ sung Zone hoặc chuyển đổi cây trồng.
+- Dịch vụ UAV trả phí duy nhất là mua thêm chuyến bay theo yêu cầu. Không bán riêng quyền quay trong chuyến định kỳ, gói video tháng, ngày video miễn phí bổ sung hoặc nâng cấp trả phí chuyến định kỳ.
+- MF02/B10 triển khai Google Drive, xem và tải xuống theo quyền Farm, hiển thị thời hạn và xóa tự động tệp hết hạn. Thời hạn tính từ ngày quay: 30 ngày với video miễn phí và 90 ngày với chuyến bay trả phí. Giữ dữ liệu cảm biến, lịch sử chuyến bay, thanh toán và hồ sơ liên quan khi xóa tệp. Xác định dung lượng, quota và phương thức tích hợp Drive khi triển khai.
+
+### B9.4.1 — Thiết kế MF02 cho chuyến bay trả phí theo yêu cầu
+
+Đây là thiết kế nghiệp vụ bàn giao. API mua chuyến bay, tính giá, thực thi quyền lợi, lập lịch, Drive và kiểm chứng phần cứng thuộc phạm vi MF02. Giữ nguyên các giới hạn phần cứng ở trên.
+
+#### Các hình thức bay
+
+Một dịch vụ mua thêm chuyến bay theo yêu cầu hỗ trợ ba hình thức:
+
+**A. Quay tổng quan Farm**
+
+- Phạm vi là toàn bộ Farm thuộc quyền sử dụng hợp lệ của khách hàng.
+- Sử dụng diện tích Farm đã được xác nhận trong hệ thống.
+- Tính giá theo diện tích Farm.
+
+**B. Quay theo vùng**
+
+- Khách hàng khoanh vùng cần quay trên bản đồ.
+- Backend tính diện tích polygon khách hàng lựa chọn.
+- Kiểm tra phạm vi nằm trong khu vực khách hàng có quyền sử dụng hợp lệ.
+- Tính giá theo diện tích vùng được chọn.
+
+**C. Quay theo điểm**
+
+- Khách hàng chọn vị trí cần quan sát trên bản đồ.
+- Khách hàng đăng ký thời lượng quan sát tại điểm.
+- Tính giá theo khoảng cách di chuyển dự kiến và thời lượng quan sát đăng ký trước.
+
+Không bổ sung hình thức quay tổng quan nhiều góc máy đã loại bỏ trước đây.
+
+#### Nguyên tắc tính giá
+
+Sử dụng mô hình giá mở cửa tương tự dịch vụ xe công nghệ.
+
+Giá mở cửa đã bao gồm một định mức sử dụng ban đầu.
+
+Chỉ tính thêm tiền đối với phần vượt định mức.
+
+Không cộng phí trên toàn bộ diện tích hoặc khoảng cách ngay từ đơn vị đầu tiên nếu phần đó đã nằm trong giá mở cửa.
+
+Không sử dụng thời gian bay thực tế sau khi hoàn thành chuyến bay để tính lại giá.
+
+Khách hàng phải biết số tiền trước khi thanh toán.
+
+#### Công thức quay tổng quan và quay theo vùng
+
+Ký hiệu:
+
+- A: Diện tích cần quay, đơn vị m².
+- A0: Diện tích đã bao gồm trong giá mở cửa.
+- P0: Giá mở cửa.
+- U: Đơn vị diện tích tính phí bổ sung.
+- R: Đơn giá cho mỗi đơn vị diện tích bổ sung.
+
+Công thức đề xuất:
+
+ExcessArea = max(0, A - A0)
+
+TotalPrice = P0 + (ExcessArea / U) × R
+
+Ví dụ minh họa:
+
+- Giá mở cửa: 30.000 VND.
+- Bao gồm 1.000 m² đầu tiên.
+- Đơn giá vượt mức: 10.000 VND/1.000 m².
+
+Kết quả:
+
+- 500 m²: 30.000 VND.
+- 1.000 m²: 30.000 VND.
+- 1.500 m²: 35.000 VND.
+- 2.000 m²: 40.000 VND.
+- 3.000 m²: 50.000 VND.
+- 5.000 m²: 70.000 VND.
+
+Công thức minh họa tính tỷ lệ theo phần diện tích thực tế vượt mức, không mặc định làm tròn lên thành từng block 1.000 m².
+
+Đơn giá và định mức trên chỉ là ví dụ thiết kế, không phải giá kinh doanh chính thức.
+
+#### Công thức quay theo điểm
+
+Ký hiệu:
+
+- P0: Giá mở cửa.
+- D: Tổng khoảng cách di chuyển dự kiến đi và về.
+- D0: Khoảng cách đã bao gồm trong giá mở cửa.
+- Rd: Đơn giá khoảng cách vượt mức.
+- T: Thời lượng quan sát khách đăng ký trước.
+- T0: Thời lượng quan sát đã bao gồm trong giá mở cửa.
+- Rt: Đơn giá thời lượng quan sát vượt mức.
+
+Công thức đề xuất:
+
+ExcessDistance = max(0, D - D0)
+
+ExcessDuration = max(0, T - T0)
+
+TotalPrice = P0 + ExcessDistance × Rd + ExcessDuration × Rt
+
+Ví dụ minh họa:
+
+- Giá mở cửa: 30.000 VND.
+- Bao gồm 500 m di chuyển và 2 phút quan sát.
+- Khoảng cách vượt mức: 20 VND/m.
+- Thời lượng quan sát vượt mức: 5.000 VND/phút.
+
+Khách hàng yêu cầu chuyến bay có tổng khoảng cách dự kiến đi và về là 800 m, thời lượng quan sát 5 phút:
+
+- Giá mở cửa: 30.000 VND.
+- Khoảng cách vượt mức: 300 × 20 = 6.000 VND.
+- Thời lượng vượt mức: 3 × 5.000 = 15.000 VND.
+- Tổng tiền: 51.000 VND.
+
+Khoảng cách sử dụng để báo giá phải được xác định trước khi thanh toán.
+
+Do UAV hỗ trợ vị trí cất cánh linh hoạt và Home Point thực tế chưa được kiểm chứng trên phần cứng, cần ghi rõ phương pháp xác định điểm tham chiếu báo giá và đường bay dự kiến là vấn đề tích hợp cần thống nhất ở MF02.
+
+Không bắt buộc UAV phải cất cánh tại một tọa độ cố định chỉ để phục vụ tính giá.
+
+#### Cấu hình giá dịch vụ
+
+Thiết kế cho phép Admin quản lý trong khu vực Cấu hình giá dịch vụ hiện có.
+
+Các thông số cần hỗ trợ:
+
+- Giá mở cửa.
+- Diện tích bao gồm.
+- Đơn vị diện tích tính phí.
+- Đơn giá diện tích vượt mức.
+- Khoảng cách bao gồm.
+- Đơn giá khoảng cách vượt mức.
+- Thời lượng quan sát bao gồm.
+- Đơn giá thời lượng quan sát vượt mức.
+- Phiên bản và thời điểm hiệu lực của chính sách giá.
+
+Cho phép cấu hình phù hợp với từng hình thức bay.
+
+Backend là nguồn tính giá chính thức, không tin tưởng số tiền do Frontend gửi lên.
+
+Ghi nhận đề xuất tính tiền theo tỷ lệ phần vượt mức và làm tròn số tiền cuối cùng đến đơn vị VND; quy tắc làm tròn chính thức cần thống nhất khi triển khai MF02.
+
+Không hardcode các mức giá minh họa vào source code.
+
+#### Phân biệt tính giá và kiểm tra khả năng bay
+
+Tính giá:
+
+- Dựa trên diện tích, khoảng cách dự kiến và thời lượng quan sát đăng ký.
+- Mục đích là xác định số tiền khách hàng phải thanh toán trước.
+
+Kiểm tra khả năng thực hiện:
+
+- Tạo đường bay dự kiến.
+- Tính quãng đường bay.
+- Ước tính thời gian bay.
+- Kiểm tra phạm vi quyền sử dụng và xung đột lịch bay.
+- Kiểm tra khả năng thực hiện theo thông số UAV khi đã được xác nhận.
+
+Không sử dụng thời gian bay thực tế làm căn cứ tính lại giá.
+
+Không tự đặt tốc độ bay, độ cao, thời lượng pin, khoảng cách an toàn hoặc giới hạn kỹ thuật chưa được xác nhận trên phần cứng.
+
+#### Luồng mua chuyến bay
+
+Thiết kế nghiệp vụ dự kiến:
+
+1. Khách hàng chọn Farm.
+2. Chọn hình thức bay.
+3. Chọn phạm vi hoặc điểm quan sát tương ứng.
+4. Chọn ngày giờ thực hiện.
+5. Nhập thời lượng quan sát nếu hình thức bay yêu cầu.
+6. Backend kiểm tra quyền sử dụng, phạm vi, lịch và khả năng thực hiện theo các điều kiện đã xác nhận.
+7. Backend tính giá và trả về chi tiết báo giá.
+8. Khách hàng xem và xác nhận báo giá.
+9. Thanh toán qua PayOS.
+10. Sau khi xác minh thanh toán thành công, hệ thống cấp quyền thực hiện chuyến bay đã mua.
+11. UAV thực hiện chuyến bay theo lịch và phạm vi đã mua.
+12. Đồng bộ kết quả và video.
+13. Khách hàng xem hoặc tải video trong thời hạn 90 ngày.
+
+Không yêu cầu Admin duyệt thủ công từng chuyến bay thông thường.
+
+Không triển khai ví tiền hoặc gói nạp tiền.
+
+#### Snapshot báo giá và thanh toán
+
+Thiết kế lưu snapshot gồm:
+
+- Farm và hình thức bay.
+- Phạm vi polygon hoặc điểm quan sát.
+- Diện tích tính giá.
+- Khoảng cách dự kiến tính giá.
+- Thời lượng quan sát đăng ký.
+- Giá mở cửa.
+- Các định mức đã bao gồm.
+- Các đơn giá vượt mức.
+- Phiên bản chính sách giá.
+- Chi tiết thành tiền.
+- Tổng tiền thanh toán.
+- Ngày giờ thực hiện.
+- Thông tin liên kết giao dịch PayOS.
+
+Sau khi thanh toán thành công:
+
+- Không thay đổi giá do Admin cập nhật bảng giá.
+- Không tự động thu thêm tiền nếu thời gian bay thực tế dài hơn dự kiến.
+- Không tự động hoàn tiền chỉ vì thời gian bay thực tế ngắn hơn dự kiến.
+
+Các trường hợp không thể thực hiện chuyến bay sau thanh toán, hủy chuyến, đổi lịch hoặc hoàn tiền cần tiếp tục thống nhất ở MF02. Không tự quyết định chính sách.

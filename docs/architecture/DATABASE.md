@@ -1181,3 +1181,5 @@ Warehouse return reuses `installation_stock_serials.ReleasedAt` and `stock_movem
 ## B9.4.1 — Tenant review and document revocation
 
 Migration `B941RentalTenantReview` adds nullable `electronic_rentals.TenantProfileJson` and revocation timestamp, actor ID and reason on `rental_documents`. The existing document version key and PDF hashes remain intact. The contact record is separate from login credentials and the approved financial snapshot.
+
+Migration `B941RentalVideoPolicyVersion` records `rental_terms_versions.VideoPolicyVersion`. Existing versions retain policy 0. Terms saved after this change use policy 1. Existing issued document content, hashes and signatures stay in the original records.

@@ -1251,3 +1251,5 @@ Với nhiệm vụ đã kiểm thử bằng InstallationTest, chuyến bổ sung
 ## B9.4.1 — Thông tin bên thuê và phát hành hợp đồng
 
 Khách bổ sung thông tin bên thuê sau khi được liên kết hồ sơ đã đặt cọc. Admin duyệt hoặc yêu cầu chỉnh sửa có lý do. Chỉ phát hành PDF khi thông tin đã duyệt. Thu hồi bản chưa ký giữ lịch sử và đưa hồ sơ về bước chỉnh sửa. Khách ký bản hiện hành bằng tài khoản, phiên bản, SHA-256 và xác nhận đồng ý. Bản đã ký được bảo toàn. Ngày thuê thực tế hiển thị trên website khi có hiệu lực.
+
+Phiên bản điều khoản mới ghi nhận 3 chuyến thu thập dữ liệu mỗi ngày lúc 08:00, 12:00 và 16:00 giờ Việt Nam trong thời hạn thuê. Quay tổng quan miễn phí đi kèm tối đa 21 chuyến trong 7 ngày liên tiếp đầu từ ngày kích hoạt Farm, áp dụng một lần cho mỗi Farm. Video miễn phí lưu 30 ngày, video chuyến bay mua theo yêu cầu lưu 90 ngày tính từ ngày quay. Hợp đồng đã phát hành giữ nội dung và phiên bản; bản chưa ký có thể thu hồi và phát hành lại theo quy trình hiện hành.
