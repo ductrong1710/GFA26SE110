@@ -60,6 +60,14 @@ jobs:
       - name: Build
         run: dotnet build FarmMonitoring.slnx --configuration Release --no-restore
 
+      - name: Validate EF migration snapshot
+        env:
+          ConnectionStrings__DefaultConnection: Host=127.0.0.1;Port=1;Database=smartfarm_design_only
+        run: |
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes --configuration Release --no-build \
+            --project src/FarmMonitoring.Infrastructure --startup-project src/FarmMonitoring.Api --context AppDbContext
+
       - name: Run unit and PostgreSQL integration tests
         run: >-
           dotnet test FarmMonitoring.slnx
