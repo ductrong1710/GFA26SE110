@@ -2,11 +2,21 @@ namespace FarmMonitoring.Domain.Entities;
 
 public enum InventoryDeviceStatus { Available, Damaged, Retired, Issued, WaitingRepair }
 
+public sealed class InventoryCategory
+{
+    public int Id { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
 public sealed class InventoryDeviceType
 {
     public int Id { get; set; }
     public string? Sku { get; set; }
     public string Title { get; set; } = "";
+    public int? CategoryId { get; set; }
+    public InventoryCategory? Category { get; set; }
+    public string? Description { get; set; }
     public string? DeploymentRole { get; set; }
     public string? DriverCode { get; set; }
     public string? SensorBoardCode { get; set; }
@@ -37,6 +47,8 @@ public sealed class StockImport
     public int ActorId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public string? SourceFile { get; set; }
+    public string? Code { get; set; }
+    public string? WorkbookHash { get; set; }
     public ICollection<InventoryDevice> Devices { get; set; } = [];
 }
 

@@ -43,7 +43,8 @@ public sealed class AlertHistory
     public DateTimeOffset CreatedAt { get; set; }
 }
 public enum NotificationChannel { WEB, EMAIL }
-public enum NotificationStatus { UNREAD, READ, PENDING, SENT, FAILED }
+public enum NotificationStatus { UNREAD, READ, PENDING, SENT, FAILED, SENDING }
+public enum NotificationEmailKind { ACCOUNT_SETUP, PASSWORD_RECOVERY }
 public sealed class Notification
 {
     public int Id { get; set; }
@@ -60,5 +61,6 @@ public sealed class Notification
     public int? EmailAttempts { get; set; }
     public DateTimeOffset? NextEmailAttemptAt { get; set; }
     public string? ErrorMessage { get; set; }
+    public NotificationEmailKind? EmailKind { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

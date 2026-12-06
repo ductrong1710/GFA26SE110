@@ -313,11 +313,19 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     public Task B942_balance_exposes_configuration_failure_or_recovers_same_checkout(bool loseResponse) =>
         RunFieldWorkflowAsync(true, balanceRecovery: loseResponse ? "LostResponse" : "Unconfigured");
 
+    public async Task<(int JobId, int ContractId)> PrepareBrowserAcceptanceAsync()
+    {
+        (int JobId, int ContractId)? fixture = null;
+        await RunFieldWorkflowAsync(true, beforeCustomerAcceptance: (jobId, contractId) => fixture = (jobId, contractId));
+        return fixture ?? throw new InvalidOperationException("Expected a rental awaiting customer acceptance.");
+    }
+
     private async Task RunFieldWorkflowAsync(bool customerAcceptance, bool prepaid = false, bool supplement = false, bool zeroService = false,
         string? edge = null, bool expansion = false, bool registerGatewayDuringConfiguration = false,
         bool registerGatewayDuringExpansion = false, int rentalSupplementGatewayScenario = 0,
         bool conflictingCustomerDecision = false, bool stopAfterDecisionRace = false,
-        string? cancellationOutcome = null, bool cancellationWithNewTerms = true, bool withTestBasis = false, string? balanceRecovery = null)
+        string? cancellationOutcome = null, bool cancellationWithNewTerms = true, bool withTestBasis = false, string? balanceRecovery = null,
+        Action<int, int>? beforeCustomerAcceptance = null)
     {
         var code = Guid.NewGuid().ToString("N");
         const string ownerEmail = "owner@example.com";
@@ -623,7 +631,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         using var owner = await LoginAsync(ownerEmail, routed.CreateClient(new WebApplicationFactoryClientOptions
         { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false }));
         var outsiderEmail = "b10-other-" + code + "@example.test";
-        await ReadAsync(await admin.PostAsJsonAsync("/api/users", new
+        await ReadAsync(await factory.CreateFixtureUserAsync(admin, new
         {
             email = outsiderEmail, fullName = "Chủ trại khác", password = "Test-password-123!", roles = new[] { "FarmOwner" }
         }));
@@ -651,6 +659,13 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(25m, initial.GetProperty("devices")[0].GetProperty("latest")[0].GetProperty("value").GetDecimal());
         Assert.DoesNotContain("hardwareCode", initial.GetRawText());
         Assert.DoesNotContain("Đủ thiết bị", initial.GetRawText());
+        if (beforeCustomerAcceptance is not null)
+        {
+            var contractId = await finalDb.Set<ElectronicRental>().Where(rental => rental.ProposalId == proposalId)
+                .Select(rental => rental.Id).SingleAsync();
+            beforeCustomerAcceptance(jobId, contractId);
+            return;
+        }
         var confirmation = new AcceptanceDecision(initialId, initialReportRevision, true, null);
         Assert.Equal(HttpStatusCode.Forbidden, (await otherOwner.PostAsJsonAsync(acceptance + "/decision", confirmation)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync(acceptance + "/decision", confirmation)).StatusCode);
@@ -2271,6 +2286,16 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         var requestId = first.GetProperty("installationRequestId").GetInt32();
         Assert.Equal(requestId, repeat.GetProperty("installationRequestId").GetInt32());
         Assert.Equal(1, await db.InstallationRequests.CountAsync(x => x.ProposalId == valid));
+        var newOwner = await db.InstallationRequests.Where(x => x.Id == requestId).Select(x => x.Owner).SingleAsync();
+        Assert.Equal((tag + "@example.test").ToLowerInvariant(), newOwner.Email);
+        var mailbox = await factory.DeliverPendingEmailAsync();
+        await factory.DeliverPendingEmailAsync();
+        var mail = Assert.Single(mailbox.Messages, x => x.Recipient == newOwner.Email && x.Subject == "Bổ sung thông tin bên thuê");
+        Assert.Contains("/app/rental-contracts/electronic/", mail.Body);
+        var notification = await db.Notifications.AsNoTracking().SingleAsync(x => x.Id == mail.NotificationId);
+        Assert.Equal(newOwner.Id, notification.UserId);
+        Assert.Equal(NotificationStatus.SENT, notification.Status);
+        Assert.NotNull(notification.SentAt);
         var farmId = await db.InstallationRequests.Where(x => x.Id == requestId).Select(x => x.FarmId).SingleAsync();
         Assert.Equal(1, await db.Zones.CountAsync(x => x.FarmId == farmId));
         var page1 = Assert.Single((await Queue("&status=PENDING&pageSize=1&page=1")).EnumerateArray());
@@ -2354,13 +2379,12 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(start.AddHours(1), plan.ExpectedCompletionAt);
         Assert.Equal(expectedReturn, plan.ExpectedReturnAt);
         var legacyAssignment = new JobAssignmentRequest(techId, start, "Thông tin thi công");
-        await using (var ownerScope = factory.Services.CreateAsyncScope())
-        {
-            var ownerDb = ownerScope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var account = await ownerDb.Users.SingleAsync(x => x.Email == prospectiveEmail);
-            account.PasswordHash = ownerScope.ServiceProvider.GetRequiredService<IPasswordService>().Hash(account, "Test-password-123!");
-            await ownerDb.SaveChangesAsync();
-        }
+        var mailbox = await factory.DeliverPendingEmailAsync();
+        var welcome = Assert.Single(mailbox.Messages, mail => mail.Recipient == prospectiveEmail &&
+            mail.Subject == "Chào mừng bạn đến với SmartFarm");
+        using (var reset = await admin.PostAsJsonAsync("/api/auth/reset-password",
+            new { token = AccountProvisioningTests.SetupToken(welcome), newPassword = "Test-password-123!" }))
+            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
         using var newOwner = await LoginAsync(prospectiveEmail);
         await PublishAndSignAsync(admin, newOwner, requestId);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.PostAsJsonAsync(jobsPath, legacyAssignment)).StatusCode);
@@ -2388,10 +2412,14 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Contains(calendar.GetProperty("installations").EnumerateArray(), x => x.GetProperty("id").GetInt32() == jobId);
         var (oldFarm, ownerBefore) = await SeedExistingFarmAsync();
         var (secondProposal, secondZone, _) = await SeedPaidAsync("owner@example.com", oldFarm, ownerBefore);
+        var beforeOwnerMail = mailbox.Messages.Count(x => x.Recipient == "owner@example.com" && x.Subject == "Bổ sung thông tin bên thuê");
         var second = await ReadAsync(await admin.PostAsJsonAsync($"/api/installation-dossiers/{secondProposal}/confirm-paid",
             input));
         var secondId = second.GetProperty("installationRequestId").GetInt32();
         using var existingOwner = await LoginAsync("owner@example.com");
+        await factory.DeliverPendingEmailAsync();
+        Assert.DoesNotContain(mailbox.Messages, x => x.Recipient == "owner@example.com" && x.Subject == "Chào mừng bạn đến với SmartFarm");
+        Assert.Equal(beforeOwnerMail + 1, mailbox.Messages.Count(x => x.Recipient == "owner@example.com" && x.Subject == "Bổ sung thông tin bên thuê"));
         await PublishAndSignAsync(admin, existingOwner, secondId);
         var overlapsOnlyInTravel = start.AddHours(1).AddMinutes(40);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(
@@ -2552,7 +2580,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     private async Task<(int Id, HttpClient Client)> TechnicianAsync(HttpClient admin)
     {
         var email = $"b072-tech-{Guid.NewGuid():N}@example.test";
-        var account = await ReadAsync(await admin.PostAsJsonAsync("/api/users", new
+        var account = await ReadAsync(await factory.CreateFixtureUserAsync(admin, new
         {
             email, fullName = "Kỹ thuật viên B07", password = "Test-password-123!", roles = new[] { "Technician" }
         }));

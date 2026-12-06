@@ -1228,9 +1228,21 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(150)")
                         .HasColumnName("device_code");
 
+                    b.Property<int?>("ElectronicRentalId")
+                        .HasColumnType("integer")
+                        .HasColumnName("electronic_rental_id");
+
                     b.Property<int>("FarmId")
                         .HasColumnType("integer")
                         .HasColumnName("farm_id");
+
+                    b.Property<int?>("InstallationSetupId")
+                        .HasColumnType("integer")
+                        .HasColumnName("installation_setup_id");
+
+                    b.Property<int?>("InstalledZoneId")
+                        .HasColumnType("integer")
+                        .HasColumnName("installed_zone_id");
 
                     b.Property<int?>("MissionId")
                         .HasColumnType("integer")
@@ -1256,6 +1268,12 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ElectronicRentalId");
+
+                    b.HasIndex("InstallationSetupId");
+
+                    b.HasIndex("InstalledZoneId");
+
                     b.HasIndex("MissionId");
 
                     b.HasIndex("RentalDeviceAssignmentId");
@@ -1264,7 +1282,10 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("FarmId", "Id");
 
-                    b.ToTable("device_incidents", (string)null);
+                    b.ToTable("device_incidents", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_device_incidents_equipment_source", "(electronic_rental_id IS NULL AND installation_setup_id IS NULL AND installed_zone_id IS NULL) OR (electronic_rental_id IS NOT NULL AND installation_setup_id IS NOT NULL AND rental_device_assignment_id IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.DeviceProposal", b =>
@@ -3171,6 +3192,36 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.InventoryCategory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("code");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_inventory_category_code");
+
+                    b.ToTable("inventory_categories", (string)null);
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.InventoryDevice", b =>
                 {
                     b.Property<int>("Id")
@@ -3238,9 +3289,18 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Active")
                         .HasColumnType("boolean");
 
+                    b.Property<int?>("CategoryId")
+                        .HasColumnType("integer")
+                        .HasColumnName("category_id");
+
                     b.Property<string>("DeploymentRole")
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("description");
 
                     b.Property<string>("DriverCode")
                         .HasMaxLength(40)
@@ -3274,6 +3334,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(200)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
 
                     b.HasIndex("Sku")
                         .IsUnique()
@@ -3733,6 +3795,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<int?>("EmailAttempts")
                         .HasColumnType("integer")
                         .HasColumnName("email_attempts");
+
+                    b.Property<string>("EmailKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("email_kind");
 
                     b.Property<string>("ErrorMessage")
                         .HasColumnType("text")
@@ -5957,7 +6024,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("incident_id");
 
-                    b.Property<int>("RentalDeviceAssignmentId")
+                    b.Property<int?>("RentalDeviceAssignmentId")
                         .HasColumnType("integer")
                         .HasColumnName("rental_device_assignment_id");
 
@@ -5998,7 +6065,10 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TechnicianId", "Status", "ScheduledAt");
 
-                    b.ToTable("service_jobs", (string)null);
+                    b.ToTable("service_jobs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_service_jobs_equipment_source", "rental_device_assignment_id IS NOT NULL OR incident_id IS NOT NULL");
+                        });
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceJobHistory", b =>
@@ -6089,7 +6159,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("note");
 
-                    b.Property<int>("OldAssignmentId")
+                    b.Property<int?>("OldAssignmentId")
                         .HasColumnType("integer")
                         .HasColumnName("old_assignment_id");
 
@@ -6158,7 +6228,10 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("status IN ('PROPOSED','APPROVED','EXECUTED') AND uav_id IS NOT NULL");
 
-                    b.ToTable("service_plans", (string)null);
+                    b.ToTable("service_plans", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_service_plans_replacement_assignment", "old_assignment_id IS NOT NULL OR num_nonnulls(sensor_node_id, uav_id, gateway_id) = 0");
+                        });
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceReport", b =>
@@ -6602,6 +6675,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<int>("ActorId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Code")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("code");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -6609,9 +6687,20 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<string>("WorkbookHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("workbook_hash");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ActorId");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stock_import_code");
+
+                    b.HasIndex("WorkbookHash");
 
                     b.ToTable("stock_imports", (string)null);
                 });
@@ -7531,6 +7620,20 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(0)
                         .HasColumnName("password_version");
 
+                    b.Property<int?>("RecoveryCodeFailures")
+                        .HasColumnType("integer")
+                        .HasColumnName("recovery_code_failures");
+
+                    b.Property<DateTimeOffset?>("RecoveryFailureWindowStartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recovery_failure_window_started_at");
+
+                    b.Property<int>("RecoveryWindowFailures")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("recovery_window_failures");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -8084,11 +8187,26 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.DeviceIncident", b =>
                 {
+                    b.HasOne("FarmMonitoring.Domain.Entities.ElectronicRental", "ElectronicRental")
+                        .WithMany()
+                        .HasForeignKey("ElectronicRentalId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("FarmMonitoring.Domain.Entities.Farm", null)
                         .WithMany()
                         .HasForeignKey("FarmId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.InstallationDeviceSetup", "InstallationSetup")
+                        .WithMany()
+                        .HasForeignKey("InstallationSetupId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.Zone", "InstalledZone")
+                        .WithMany()
+                        .HasForeignKey("InstalledZoneId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FarmMonitoring.Domain.Entities.Mission", null)
                         .WithMany()
@@ -8105,6 +8223,12 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ReporterId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("ElectronicRental");
+
+                    b.Navigation("InstallationSetup");
+
+                    b.Navigation("InstalledZone");
 
                     b.Navigation("RentalDeviceAssignment");
                 });
@@ -8868,6 +8992,16 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.InventoryDeviceType", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.InventoryCategory", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Category");
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.MaintenanceOccurrence", b =>
                 {
                     b.HasOne("FarmMonitoring.Domain.Entities.ServiceJob", null)
@@ -9028,7 +9162,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FarmMonitoring.Domain.Entities.User", "User")
-                        .WithMany()
+                        .WithMany("Notifications")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
@@ -9712,8 +9846,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasOne("FarmMonitoring.Domain.Entities.RentalDeviceAssignment", "RentalDeviceAssignment")
                         .WithMany()
                         .HasForeignKey("RentalDeviceAssignmentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FarmMonitoring.Domain.Entities.User", null)
                         .WithMany()
@@ -9765,8 +9898,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasOne("FarmMonitoring.Domain.Entities.RentalDeviceAssignment", null)
                         .WithMany()
                         .HasForeignKey("OldAssignmentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FarmMonitoring.Domain.Entities.User", null)
                         .WithMany()
@@ -10330,6 +10462,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.User", b =>
                 {
+                    b.Navigation("Notifications");
+
                     b.Navigation("UserFarms");
 
                     b.Navigation("UserRoles");

@@ -43,7 +43,6 @@ public sealed class CreateUserValidator : AbstractValidator<CreateUserRequest>
     public CreateUserValidator()
     {
         RuleFor(x => new UpdateUserRequest(x.Email, x.FullName)).SetValidator(new UpdateUserValidator());
-        RuleFor(x => x.Password).NotEmpty().MinimumLength(6).MaximumLength(1024).OverridePropertyName("password");
         RuleFor(x => new UserRolesRequest(x.Roles)).SetValidator(new UserRolesValidator());
     }
 }

@@ -43,9 +43,19 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
             .Select(x => new { x.Id, Type = "INSTALLATION", x.TechnicianId, x.ScheduledAt, x.TripStartAt, x.TripEndAt,
                 EndAt = x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2),
                 Status = x.Status.CurrentStatus().ToString(), x.InstallationRequest.FarmId, FarmName = x.InstallationRequest.Farm.Name, Address = x.InstallationRequest.ProposalId == null ? x.InstallationRequest.Farm.Description : x.InstallationRequest.Proposal.Survey.FarmLocation, Customer = x.InstallationRequest.ProposalId == null ? x.InstallationRequest.Owner.FullName : x.InstallationRequest.Proposal.Consultation.CustomerName, Phone = x.InstallationRequest.ProposalId == null ? null : x.InstallationRequest.Proposal.Consultation.Phone, x.Revision }).ToArrayAsync(ct);
-        var services = await db.ServiceJobs.AsNoTracking().Where(x => (!technicianId.HasValue || x.TechnicianId == technicianId) && x.ScheduledAt < to &&
-            (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > from)
-            .Select(x => new { x.Id, Type = x.Type.ToString(), x.TechnicianId, x.ScheduledAt, EndAt = x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2), Status = x.Status.ToString(), x.RentalDeviceAssignment.Contract.FarmId, FarmName = x.RentalDeviceAssignment.Contract.InstallationJob.InstallationRequest.Farm.Name, Address = x.RentalDeviceAssignment.Contract.InstallationJob.InstallationRequest.Proposal.Survey.FarmLocation, Customer = x.RentalDeviceAssignment.Contract.InstallationJob.InstallationRequest.Proposal.Consultation.CustomerName, Phone = x.RentalDeviceAssignment.Contract.InstallationJob.InstallationRequest.Proposal.Consultation.Phone, x.Revision }).ToArrayAsync(ct);
+        var periodStart = from;
+        var services = await (from x in db.ServiceJobs.AsNoTracking()
+            where (!technicianId.HasValue || x.TechnicianId == technicianId) && x.ScheduledAt < to &&
+                (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > periodStart
+            join contract in db.RentalContracts on
+                (x.RentalDeviceAssignmentId != null ? x.RentalDeviceAssignment!.ContractId : x.Incident!.ElectronicRental!.RentalContractId) equals (int?)contract.Id
+            let request = contract.InstallationJob.InstallationRequest
+            select new { x.Id, Type = x.Type.ToString(), x.TechnicianId, x.ScheduledAt,
+                EndAt = x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2),
+                Status = x.Status.ToString(), contract.FarmId, FarmName = request.Farm.Name,
+                Address = request.ProposalId == null ? request.Farm.Description : request.Proposal.Survey.FarmLocation,
+                Customer = request.ProposalId == null ? request.Owner.FullName : request.Proposal.Consultation.CustomerName,
+                Phone = request.ProposalId == null ? null : request.Proposal.Consultation.Phone, x.Revision }).ToArrayAsync(ct);
         return new { From = from, To = to, TravelBufferMinutes = 30, Installations = installations, Services = services };
     }
     public async Task<object> AvailableAsync(int actor, DateTimeOffset from, DateTimeOffset to, string? excludeType, int? excludeId, CancellationToken ct,
@@ -83,13 +93,25 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
         if (!(await Roles(actor,ct)).Contains(RoleNames.Technician) || job.TechnicianId != actor) throw new AccessDeniedException("Assigned technician required.");
         if (job.Status is not (ServiceJobStatus.IN_PROGRESS or ServiceJobStatus.REWORK)) throw new ConflictException("Start work before proposing a plan.");
         if (await db.ServicePlans.AnyAsync(x => x.JobId == jobId && x.Status != ServicePlanStatus.REJECTED && x.Status != ServicePlanStatus.APPLIED,ct)) throw new ConflictException("This job already has a pending plan.");
-        var old = await db.RentalDeviceAssignments.Include(x => x.Contract).SingleAsync(x => x.Id == job.RentalDeviceAssignmentId,ct);
-        var successor = await db.ServiceDeviceReplacements.Where(x => x.JobId == jobId).OrderByDescending(x => x.Id).Select(x => (int?)x.NewAssignmentId).FirstOrDefaultAsync(ct);
-        if (successor.HasValue) old = await db.RentalDeviceAssignments.Include(x => x.Contract).SingleAsync(x => x.Id == successor,ct);
-        if (old.ReturnedAt != null || old.Contract.Status == RentalStatus.ENDED) throw new ConflictException("Equipment is no longer assigned.");
+        RentalDeviceAssignment? old = null;
+        if (job.RentalDeviceAssignmentId is null)
+        {
+            if (targetCount != 0) throw new BusinessRuleException("Công việc này chỉ hỗ trợ sửa thiết bị theo hợp đồng điện tử.");
+            await ServiceJobRental.CheckInstalledEquipmentAsync(db, job, clock.GetUtcNow(), ct);
+        }
+        else
+        {
+            var successor = await db.ServiceDeviceReplacements.Where(x => x.JobId == jobId).OrderByDescending(x => x.Id)
+                .Select(x => (int?)x.NewAssignmentId).FirstOrDefaultAsync(ct);
+            var currentAssignmentId = successor ?? job.RentalDeviceAssignmentId;
+            old = await db.RentalDeviceAssignments.Include(x => x.Contract).SingleAsync(x => x.Id == currentAssignmentId, ct);
+            if (old.ReturnedAt != null || old.Contract.Status == RentalStatus.ENDED) throw new ConflictException("Equipment is no longer assigned.");
+        }
         if (targetCount == 1)
         {
-            await CropConversionRepository.GuardReplacementAsync(db, old.Id, ct);
+            if (!await ReportableRentalEquipment.UnclaimedLegacyDevices(db).AnyAsync(x => x.Id == old!.Id, ct))
+                throw new ConflictException("Thiết bị không còn đủ điều kiện thay theo hồ sơ thuê cũ.");
+            await CropConversionRepository.GuardReplacementAsync(db, old!.Id, ct);
             if (old.SensorNodeId.HasValue != request.SensorNodeId.HasValue || old.UavId.HasValue != request.UavId.HasValue || old.GatewayId.HasValue != request.GatewayId.HasValue) throw new BusinessRuleException("Replacement must have the same device type.");
             var eligible = request.SensorNodeId is int s ? await db.SensorNodes.AnyAsync(x => x.Id == s && x.IsActive && x.Zone.FarmId == old.Contract.FarmId,ct)
                 : request.UavId is int u ? await db.Uavs.AnyAsync(x => x.Id == u && x.IsActive,ct) : await db.Gateways.AnyAsync(x => x.Id == request.GatewayId && x.IsActive,ct);
@@ -102,7 +124,7 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
             var price = await db.PublicContent.AsNoTracking().SingleOrDefaultAsync(x => x.Id == line.PublicContentId && x.Kind == PublicContentKind.COMPONENT && x.Published && x.ReplacementPriceVnd != null,ct) ?? throw new BusinessRuleException("Choose a published replacement price.");
             prices.Add(new(price.Id,price.Revision,price.Title,line.Quantity,price.ReplacementPriceVnd!.Value,line.Warranty,line.Reason.Trim()));
         }
-        var plan = new ServicePlan { JobId = jobId, OldAssignmentId = old.Id, TechnicianId = actor, SensorNodeId = request.SensorNodeId, UavId = request.UavId, GatewayId = request.GatewayId,
+        var plan = new ServicePlan { JobId = jobId, OldAssignmentId = old?.Id, TechnicianId = actor, SensorNodeId = request.SensorNodeId, UavId = request.UavId, GatewayId = request.GatewayId,
             Note = request.Note.Trim(), CreatedAt = clock.GetUtcNow(), PriceLinesJson = JsonSerializer.Serialize(prices), TotalVnd = prices.Sum(x => x.TotalVnd) };
         if (plan.TotalVnd >= 10000000000000000m) throw new ValidationException("Total exceeds supported amount.");
         db.ServicePlans.Add(plan); job.Revision++;
@@ -110,8 +132,11 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
         await WorkflowNotifications.AddForRoleAsync(db,RoleNames.FarmAdministrator,"Service plan awaiting approval",$"Review service plan for job #{jobId}.",clock.GetUtcNow(),ct);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return await PlansAsync(actor,jobId,ct);
     }
-    private Task<bool> ReservedAsync(int? sensor, int? uav, int? gateway, CancellationToken ct) => db.InstallationDeviceAllocations.AnyAsync(x => x.ReleasedAt == null &&
-        (sensor != null && x.SensorNodeId == sensor || uav != null && x.UavId == uav || gateway != null && x.GatewayId == gateway),ct);
+    private async Task<bool> ReservedAsync(int? sensor, int? uav, int? gateway, CancellationToken ct) =>
+        await db.InstallationDeviceAllocations.AnyAsync(x => x.ReleasedAt == null &&
+            (sensor != null && x.SensorNodeId == sensor || uav != null && x.UavId == uav || gateway != null && x.GatewayId == gateway), ct) ||
+        await FarmAccessQuery.Mf01ClaimedSetups(db).AnyAsync(x => x.ReleasedAt == null &&
+            (sensor != null && x.SensorNodeId == sensor || uav != null && x.UavId == uav || gateway != null && x.GatewayId == gateway), ct);
     public async Task<object> ReviewAsync(int actor, int planId, ReviewServicePlan request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Note) || request.Note.Length > 2000) throw new ValidationException("Review note required.");

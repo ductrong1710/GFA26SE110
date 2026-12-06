@@ -71,7 +71,8 @@ public sealed class CorsTests
             builder.UseEnvironment("Production");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=cors_unused",
+                ["ConnectionStrings:DefaultConnection"] = "Host=127.0.0.1;Port=1;Database=farm_auth_tests_cors_unused;Username=auth_test",
+                ["MaintenanceScheduler:Enabled"] = "false", ["RentalExpiration:Enabled"] = "false",
                 ["Jwt:Issuer"] = "Cors.Tests", ["Jwt:Audience"] = "Cors.Tests.Client",
                 ["Jwt:SecretKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)),
                 ["Cors:AllowedOrigins:0"] = origin,

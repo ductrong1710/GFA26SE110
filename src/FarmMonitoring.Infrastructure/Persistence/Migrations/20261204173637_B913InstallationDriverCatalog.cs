@@ -35,7 +35,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                 VALUES ('air_temperature', 'Air temperature', '°C'),
                        ('air_humidity', 'Air humidity', '%'),
                        ('soil_moisture', 'Soil moisture', '%')
-                ON CONFLICT (code) DO NOTHING
+                ON CONFLICT (code) DO NOTHING;
                 """);
         }
 

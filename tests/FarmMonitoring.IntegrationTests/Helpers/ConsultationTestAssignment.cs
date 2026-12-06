@@ -9,10 +9,10 @@ namespace FarmMonitoring.IntegrationTests;
 
 internal static class ConsultationTestAssignment
 {
-    internal static async Task<string> CreateEngineerAsync(HttpClient admin)
+    internal static async Task<string> CreateEngineerAsync(ApiFactory factory, HttpClient admin)
     {
         var email = $"consultation-{Guid.NewGuid():N}@example.com";
-        using var response = await admin.PostAsJsonAsync("/api/users",
+        using var response = await factory.CreateFixtureUserAsync(admin,
             new { email, fullName = "Consultation engineer", password = "Test-password-123!", roles = new[] { "FarmEngineer" } });
         response.EnsureSuccessStatusCode();
         return email;

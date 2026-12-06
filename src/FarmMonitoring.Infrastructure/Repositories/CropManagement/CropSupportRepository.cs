@@ -116,12 +116,17 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
                         throw new ConflictException("An engineer must request a device referral first.");
                     var incident = await incidents.GetAsync(incidentId, actorId, ct);
                     if (incident.FarmId != row.FarmId) throw new BusinessRuleException("Incident must belong to the report farm.");
-                    var device = await db.RentalDeviceAssignments.Where(x => x.Id == incident.RentalDeviceAssignmentId)
-                        .Select(x => new { x.SensorNodeId }).SingleOrDefaultAsync(ct);
-                    if (device?.SensorNodeId is int nodeId && !await db.SensorNodes.AnyAsync(x => x.Id == nodeId &&
+                    var node = await db.DeviceIncidents.Where(x => x.Id == incidentId)
+                        .Select(x => x.InstallationSetupId != null ? x.InstallationSetup!.SensorNodeId :
+                            x.RentalDeviceAssignment == null ? null : x.RentalDeviceAssignment.SensorNodeId).SingleAsync(ct);
+                    if (incident.InstalledDevice?.ZoneId is int installedZoneId && row.ZoneId is int reportZoneId && installedZoneId != reportZoneId)
+                        throw new BusinessRuleException("Incident device must match the report zone.");
+                    if (node is int nodeId && !await db.SensorNodes.AnyAsync(x => x.Id == nodeId &&
                         x.Zone.FarmId == row.FarmId && (row.ZoneId == null || x.ZoneId == row.ZoneId) &&
                         (!db.Set<CropConditionSensor>().Any(s => s.ReportId == id) || db.SensorChannels.Any(c => c.SensorNodeId == nodeId &&
-                            db.Set<CropConditionSensor>().Any(s => s.ReportId == id && s.SensorChannelId == c.Id))), ct))
+                            db.Set<CropConditionSensor>().Any(s => s.ReportId == id && s.SensorChannelId == c.Id) &&
+                            (incident.InstalledDevice == null || db.Set<InstallationChannelBinding>().Any(b => b.SensorChannelId == c.Id &&
+                                db.DeviceIncidents.Any(i => i.Id == incidentId && i.InstallationSetupId == b.SetupId))))), ct))
                         throw new BusinessRuleException("Incident device must match the report zone and attached channels.");
                 }
                 break;

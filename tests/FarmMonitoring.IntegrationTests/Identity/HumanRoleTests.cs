@@ -33,7 +33,7 @@ public class HumanRoleTests(ApiFactory factory)
         var (admin, _) = await Login("admin@example.com");
         using var adminClient = admin;
         var email = role == "FarmAdministrator" ? "admin@example.com" : $"matrix-{Guid.NewGuid():N}@example.com";
-        var created = role == "FarmAdministrator" ? null : await admin.PostAsJsonAsync("/api/users", new { email, fullName = role, password = "Test-password-123!", roles = new[] { role } });
+        var created = role == "FarmAdministrator" ? null : await factory.CreateFixtureUserAsync(admin, new { email, fullName = role, password = "Test-password-123!", roles = new[] { role } });
         if (created is not null) Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var (client, login) = await Login(email);
         using var human = client;
@@ -99,7 +99,7 @@ public class HumanRoleTests(ApiFactory factory)
     {
         var (client, data) = await Login("admin@example.com");
         using var admin = client;
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/users", new { email = "invalid-role@example.com", fullName = "Invalid", password = "Test-password-123!", roles = new[] { role } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await factory.CreateFixtureUserAsync(admin, new { email = "invalid-role@example.com", fullName = "Invalid", password = "Test-password-123!", roles = new[] { role } })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync($"/api/users/{data.GetProperty("user").GetProperty("id").GetInt32()}/roles", new { roles = new[] { role } })).StatusCode);
     }
 
@@ -109,7 +109,7 @@ public class HumanRoleTests(ApiFactory factory)
         var (admin, _) = await Login("admin@example.com");
         using var administrator = admin;
         var email = $"removed-{Guid.NewGuid():N}@example.com";
-        var created = await admin.PostAsJsonAsync("/api/users", new { email, fullName = "Removed role", password = "Test-password-123!", roles = new[] { "FarmOwner" } });
+        var created = await factory.CreateFixtureUserAsync(admin, new { email, fullName = "Removed role", password = "Test-password-123!", roles = new[] { "FarmOwner" } });
         created.EnsureSuccessStatusCode();
         var (client, login) = await Login(email);
         using var user = client;

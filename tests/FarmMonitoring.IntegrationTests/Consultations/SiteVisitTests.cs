@@ -47,7 +47,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
             if (isolatedEngineerEmail == null)
             {
                 using var admin = await Login("admin@example.com");
-                isolatedEngineerEmail = await ConsultationTestAssignment.CreateEngineerAsync(admin);
+                isolatedEngineerEmail = await ConsultationTestAssignment.CreateEngineerAsync(factory, admin);
             }
             email = isolatedEngineerEmail;
         }
@@ -441,7 +441,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
             }
 
             await RejectedQuote(ae, anotherOffice.GetProperty("code").GetString());
-            using var secondEngineer = await Login(await ConsultationTestAssignment.CreateEngineerAsync(admin));
+            using var secondEngineer = await Login(await ConsultationTestAssignment.CreateEngineerAsync(factory, admin));
             using var routedSecondEngineer = app.CreateClient();
             routedSecondEngineer.DefaultRequestHeaders.Authorization = secondEngineer.DefaultRequestHeaders.Authorization;
             await using (var fixtureScope = factory.Services.CreateAsyncScope())
@@ -613,7 +613,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
         Assert.Contains("đã có lịch công tác", (await blocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
         Assert.Equal(0, (await Data(ae.GetAsync(overlapping + "/site-visit"))).GetProperty("revision").GetInt32());
 
-        isolatedEngineerEmail = await ConsultationTestAssignment.CreateEngineerAsync(admin);
+        isolatedEngineerEmail = await ConsultationTestAssignment.CreateEngineerAsync(factory, admin);
         using var another = await Login(isolatedEngineerEmail);
         var independent = await Lead("ON_SITE");
         await Data(Submit(another, independent, appointment.AddHours(1)));
@@ -728,11 +728,11 @@ public sealed class SiteVisitTests : IAsyncLifetime
     {
         using var admin = await Login("admin@example.com");
         using var assigned = await Login("engineer@example.com");
-        using var unassigned = await Login(await ConsultationTestAssignment.CreateEngineerAsync(admin));
+        using var unassigned = await Login(await ConsultationTestAssignment.CreateEngineerAsync(factory, admin));
         using var owner = await Login("owner@example.com");
         using var guest = factory.CreateApiClient();
         var technicianEmail = $"site-technician-{Guid.NewGuid():N}@example.com";
-        await Data(admin.PostAsJsonAsync("/api/users", new
+        await Data(factory.CreateFixtureUserAsync(admin, new
         {
             email = technicianEmail, fullName = "Test technician", password = "Test-password-123!", roles = new[] { "Technician" }
         }));
@@ -839,7 +839,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
         };
 
         var technicianEmail = $"tariff-technician-{Guid.NewGuid():N}@example.com";
-        await Data(admin.PostAsJsonAsync("/api/users", new
+        await Data(factory.CreateFixtureUserAsync(admin, new
         {
             email = technicianEmail, fullName = "Travel fee fixture", password = "Test-password-123!", roles = new[] { "Technician" }
         }));
@@ -1737,7 +1737,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
         using var admin = await Login("admin@example.com");
         var lead = await Lead("ON_SITE"); var path = lead + "/site-visit";
         var outsiderEmail = $"outside-{Guid.NewGuid():N}@example.com";
-        await Data(admin.PostAsJsonAsync("/api/users",new {email=outsiderEmail,fullName="Other engineer", password="Test-password-123!",roles=new[]{"FarmEngineer"}}));
+        await Data(factory.CreateFixtureUserAsync(admin,new {email=outsiderEmail,fullName="Other engineer", password="Test-password-123!",roles=new[]{"FarmEngineer"}}));
         using var outsider = await Login(outsiderEmail);
         await Expect(HttpStatusCode.Forbidden, outsider.GetAsync(path));
         await Expect(HttpStatusCode.Forbidden, Proposal(outsider,path,0,45,"unused"));
@@ -1773,7 +1773,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
         await Expect(HttpStatusCode.Forbidden, owner.GetAsync(path));
         await Expect(HttpStatusCode.Unauthorized, guest.GetAsync(path));
         var technicianEmail = $"receipt-technician-{Guid.NewGuid():N}@example.com";
-        await Data(admin.PostAsJsonAsync("/api/users", new
+        await Data(factory.CreateFixtureUserAsync(admin, new
         {
             email = technicianEmail, fullName = "Receipt fixture", password = "Test-password-123!", roles = new[] { "Technician" }
         }));

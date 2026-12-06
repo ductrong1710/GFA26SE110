@@ -270,14 +270,16 @@ Auth required.
 | Endpoint | Authentication | JSON body |
 |---|---|---|
 | POST `/api/auth/forgot-password` | Public | `{"email":"owner@example.com"}` |
-| POST `/api/auth/reset-password` | Public | `{"token":"<token from email>","newPassword":"<12–1024 characters>"}` |
-| POST `/api/auth/change-password` | Bearer JWT | `{"currentPassword":"<current password>","newPassword":"<12–1024 characters>"}` |
+| POST `/api/auth/reset-password` | Public | Mã khôi phục: `{"email":"owner@example.test","token":"001234","newPassword":"<6–1024 ký tự>"}`. Link thiết lập hoặc mã dài còn hạn: `{"token":"<64 ký tự hex>","newPassword":"<6–1024 ký tự>"}` |
+| POST `/api/auth/change-password` | Bearer JWT | `{"currentPassword":"<current password>","newPassword":"<6–1024 characters>"}` |
 
 Successful responses use the standard `success/data/message` envelope with HTTP 200. Forgot-password queues the address without looking up the account or waiting for SMTP; it always returns the same message for eligible, unknown, inactive, throttled accounts and failed email delivery. It never returns the token. Invalid input, an invalid/expired/used reset token or an incorrect current password returns 400; missing/revoked authentication returns 401.
 
 The background queue holds at most 100 addresses in memory. A server restart drops unprocessed requests; overload also drops requests with the same generic response. Users can request again if an email does not arrive. No raw reset token is stored in a queue/database/log. Delivery failures and queue overload emit generic operational warnings without account or token details.
 
-Reset tokens are random, single-use, expire after 15 minutes and are delivered as a token in a plain-text email. A later eligible request replaces the previous token. At most one email is attempted per account per 60 seconds. No password is changed by requesting a token. SMTP must be configured using the existing `Email:Enabled`, `Host`, `Port`, `FromAddress`, `EnableSsl`, `Username`, `Password` settings; `TimeoutSeconds` bounds delivery. Disabled or unavailable SMTP does not expose account existence in the public response. Credentials belong in environment variables/user secrets.
+Mã khôi phục mới có đúng 6 chữ số ASCII, truyền dưới dạng chuỗi để giữ số 0 ở đầu. Mã chỉ dùng một lần, hết hạn sau 15 phút và mất hiệu lực sau 5 lần xác minh sai. Mã mới thay mã hoặc link trước đó. Mỗi tài khoản nhận tối đa 3 lượt cấp trong 60 phút, cách nhau ít nhất 60 giây. Sau 10 lần sai trong một giờ kể từ lần sai đầu tiên, hệ thống tạm dừng cấp và xác minh mã số trên tài khoản đến hết cửa sổ đó. Đăng nhập bằng mật khẩu vẫn khả dụng. Link thiết lập tiếp tục dùng token 64 ký tự hex, có hạn 24 giờ từ lúc tạo tài khoản. Mã dài đã phát hành vẫn dùng được đến hạn gốc hoặc đến khi bị thay thế. Bản HTML và văn bản thuần dùng cùng mã hoặc link.
+
+Hai tuyến công khai có giới hạn riêng theo IP trong cửa sổ trượt 5 phút, tối đa 30 yêu cầu cấp mã và 100 yêu cầu xác minh. Khi vượt giới hạn IP, API trả HTTP 429 với thông báo chung. Trong Docker, Caddy lấy địa chỉ khách từ `CF-Connecting-IP` trên kết nối của cloudflared đã cấu hình. Caddy ghi đè `X-Forwarded-For` bằng một địa chỉ và Backend chỉ nhận header đó từ địa chỉ Caddy đã cấu hình. Kết nối trực tiếp dùng địa chỉ của đầu bên kia. Giới hạn theo tài khoản vẫn áp dụng độc lập.
 
 Successful reset/change revokes all existing refresh tokens, invalidates previously issued access JWTs, and invalidates outstanding reset tokens. The user must sign in again. Each authenticated request checks the JWT password version against the account. Pre-migration tokens are version zero and remain valid until a password change or their normal expiry.
 
@@ -310,8 +312,11 @@ supported non-administrator role; profile and role changes are saved together.
 Omitting `roles` leaves current roles unchanged. The separate role endpoint
 remains administrator-only for its existing role-management behavior.
 
-Admin-created user passwords must be 6-1024 characters. Password reset and
-change endpoints retain their separate 12-character minimum.
+`POST /api/users` accepts `email`, `fullName` and exactly one supported non-administrator role in `roles`.
+The server creates a random initial credential and returns HTTP 201 with the user profile.
+Older request bodies with a `password` member are accepted, and the server ignores that member.
+The account's setup email uses the public HTTPS origin configured by `PUBLIC_BASE_URL`.
+Email delivery happens after the account transaction commits.
 
 ---
 
@@ -1229,7 +1234,7 @@ readiness and approval. Local explicit device start remains supported separately
 
 
 
-User creation (`POST /api/users`) requires one or more distinct supported non-administrator roles in `roles`.
+User creation (`POST /api/users`) requires exactly one supported non-administrator role in `roles`.
 Missing/null, empty, duplicate or unsupported roles are rejected with HTTP 400.
 The existing prohibition on creating FarmAdministrator accounts remains.
 
@@ -1347,7 +1352,9 @@ GET `/api/uavs` and `/api/gateways` filter Owner rows before count/pagination to
 Mission note POST optionally accepts `images: [{ contentType, dataBase64 }]`, using the existing limit of five PNG/JPEG images, two MiB each and a20MiB request ceiling. Images and note are committed atomically. Mission log list adds `imageCount`, not image bytes. `GET /api/missions/{id}/notes/{noteId}/images` returns the evidence array under current mission read authorization, checks the note belongs to this mission, and disables response caching. Unknown/mismatched note returns404; loss of farm access returns403. Existing result counts and lifecycle are unchanged.
 
 ### Device incident intake
-GET /api/device-incidents lists scoped incidents with standard pagination; GET /{id} returns evidence and reporter. POST accepts rentalDeviceAssignmentId, required description (max4000), optional missionId and optional bounded images; returns201 OPEN. Only current FarmOwner linked to the assignment contract and farm may submit; expired unreturned devices remain reportable. Returned/ENDED assignments reject new reports. Admin reads all, Owner reads linked current-farm incidents including historical returned-device reports; Technician/Engineer general access denied. Optional mission must belong to the farm and reference the affected UAV/gateway/target sensor. Evidence, report and active-admin WEB/EMAIL notifications commit atomically. Reads disable caching. No arbitrary incident status endpoint; service job processing uses the assignment and report actions below.
+`GET /api/device-incidents/reportable-contracts` returns a paginated list for the current FarmOwner with contract `id`, `farmId`, `farmName`, `status` and nullable `electronicRentalId`. `GET /api/device-incidents/reportable-contracts/{id}/devices` returns the device selection for that contract. For MF01, each entry uses the stock serial ID and includes the catalog name, SKU, serial, device status, Farm and optional Zone. Farm-scoped UAVs and UAV gateways use the main rental period. Other hardware also requires a current Zone term. Released equipment and expired or unactivated MF01 contracts are ineligible. Offline or faulty hardware remains reportable while still rented. Eligible legacy entries use the assignment ID.
+
+`GET /api/device-incidents` lists scoped incidents. `GET /api/device-incidents/{id}` returns evidence and reporter. `POST /api/device-incidents` accepts `rentalContractId` with `stockSerialId` for MF01, `rentalDeviceAssignmentId` for a legacy rental, or `farmId` for a report without identified equipment. For MF01, supplied `farmId` or `zoneId` must match the installation. Supply a description (max 4,000), optional `missionId` and bounded images. Only the current FarmOwner can submit. If supplied, the mission must belong to the reporter and farm and include the affected equipment. Legacy expired rentals may still report unreturned equipment; the legacy path cannot report equipment claimed by MF01. Success is `201 OPEN`. Report and active-admin notifications commit together. Incident and service job detail include `installedDevice` for MF01 with contract, stock serial, Farm and optional Zone.
 
 ### Service job assignment and start
 `POST /api/device-incidents/{id}/jobs` creates one service job per incident for an Administrator: type MAINTENANCE/REPAIR, active technicianId, future scheduledAt, required note<=2000, expectedRevision0. `GET /api/service-jobs` and `GET /{id}` are scoped to Admin, currently assigned Technician, or linked current FarmOwner. Detail supplies incident description/image evidence and installation location, not unrestricted farm/rental records. Engineer access denied. `POST /{id}/assignment` requires Admin and current expectedRevision, retains service type and assignment history, resets to ASSIGNED; `POST /{id}/start` requires assigned active Technician/current revision and transitions ASSIGNED->IN_PROGRESS. Assignment/reschedule notifies technician and eligible linked owner. There is no arbitrary status PATCH; reports and acceptance use the dedicated actions below.
@@ -1368,6 +1375,8 @@ GET `/api/service-jobs/{id}/replacement-options` is paginated/searchable and lim
 The immediate replacement endpoint returns 409. The assigned technician proposes a replacement through `POST /api/operations/service-jobs/{jobId}/plans`. Admin reviews the plan, the technician records execution with signed evidence and submits the report, and the linked owner confirms operation. Final Admin approval applies the exchange and closes the job in one transaction. The successor allocation retains the contract and installation location. The old device is retrieved and deactivated. The job exposes its current device and ordered replacement history.
 
 A report's nullable `replacement` identifies the most recent exchange captured by that report. An inspection after reopening can reference the same historical exchange as the prior report. Only an approved plan with a new physical target adds a replacement row. Earlier reports retain their saved references.
+
+The physical replacement workflow applies to legacy assignments. For an MF01 incident, replacement options are empty and a plan with a physical replacement target returns 422. MF01 in-place repair uses the same plan, execution, signed handover, confirmation and approval endpoints.
 
 ### Maintenance schedule administration
 Admin-only `GET /api/maintenance-schedules` supports page/pageSize and policy search; `GET /{id}` returns the schedule and creator/updater metadata. `POST` creates (expectedRevision0); `PUT /{id}` edits using current expectedRevision. Body: exactly one of `rentalDeviceAssignmentId` or `deviceType` (SENSOR/GATEWAY/UAV), required policy<=2000, intervalDays1..3650, future nextDueAt, active technicianId, enabled and expectedRevision. Eligibility follows recorded replacement successors while retaining the original schedule assignment. A current successor that has been returned, an ended contract, or missing active farm/current linked Owner is ineligible. `POST /{id}/disable` takes expectedRevision, works without rescheduling an overdue date and retains all history. No hard-delete endpoint. Stale revisions return409; invalid request400; ineligible technician/assignment422; missing schedule/assignment404. Current roles are checked on every operation, including when using an older JWT. Due processing is provided by the maintenance scheduler described below; frontend management remains pending.
@@ -1617,7 +1626,17 @@ Snapshot kênh có thể chứa `unit` từ metadata loại đo và `deviceName`
 - Mỗi mục lịch sử có `retestStatus` và `retestNumber` nếu đã có lần kiểm thử phù hợp. Backend đối chiếu serial và kết quả từ snapshot của lần đồng bộ thành công mới hơn. `GET /api/installation-jobs/{jobId}/field-work/tests/{attemptId}/remediations/{requestId}` tải chi tiết và ảnh theo quyền truy cập nhiệm vụ.
 - `GET /api/installation-jobs/{jobId}/field-work/connections` trả `revision` cùng snapshot tài sản và cấu hình để UI gửi chính revision đã mở khi lưu. Tài sản UAV Gateway có `canConnectSensors` khi đã gắn với UAV đang hoạt động và nằm trong phạm vi cấu hình trả về. Backend vẫn kiểm tra lại quyền, revision và thiết bị trong transaction ghi.
 
-- GET `/api/installations/hardware-catalog` trả `drivers` với tín hiệu và phép đo, cùng `boards` với mã chân và tín hiệu. Admin gán `driverCode` cho SKU `SENSOR` và `sensorBoardCode` cho SKU `SENSOR_GATEWAY` qua API nhập kho hoặc cập nhật SKU. Excel hỗ trợ hai cột mã mới và tiếp tục đọc mẫu cũ. Để trống cột phép đo khi tạo SKU theo driver, hoặc điền đúng phép đo của driver. `GET /api/consultations/rental-catalog` và danh mục kho trả hai mã này.
+- GET `/api/installations/hardware-catalog` trả `drivers` với tín hiệu và phép đo, cùng `boards` với mã chân và tín hiệu. Admin gán `driverCode` cho SKU `SENSOR` và `sensorBoardCode` cho SKU `SENSOR_GATEWAY` qua API nhập kho hoặc cập nhật SKU. Workbook ba sheet dùng DriverCode và BoardProfile tại `San_Pham`. Để trống cột phép đo khi tạo SKU theo driver, hoặc điền đúng phép đo của driver. `GET /api/consultations/rental-catalog` và danh mục kho trả hai mã này.
+
+### Inventory workbook
+
+Under `/api/admin/inventory/imports`, `GET /template` streams the current three-sheet XLSX. `POST /excel/preview` and `POST /excel` accept a multipart form with `file` up to 1.5 MB. Both routes require FarmAdministrator. The workbook must have `Danh_Muc`, `San_Pham` and `Nhap_Kho_Serial` with at most 500 data rows per sheet. Category and SKU codes can refer to stored records. New SKUs require a PNG or JPEG anchored in column D on the SKU row. Headers and catalog fields come from the template.
+
+An imported `UAV`, `UAV_GATEWAY` or `SENSOR_GATEWAY` can be published with validated technical specifications and an empty measurement list. Sensors and legacy SKUs still require measurements. Confirming publication still requires an active SKU, in-stock equipment, an image, a description and a valid rental price.
+
+The template uses the installation hardware catalog for both dropdowns. The generated formula in `San_Pham` column G displays measurements for the selected DriverCode. Import accepts the generated formula in its original cell and derives measurements from the server catalog. It does not read formula results or trust the workbook's lookup data. Older workbooks can still use the existing blank or matching text value.
+
+Preview exposes `categories`, `products`, `serials`, `issues: [{sheet,row,column,message}]`, `totalDevices`, `validDevices` and `totalPurchaseValue`. Confirmation validates again under a transaction, then returns `{receipts: [{id,code,quantity}], alreadyImported}`. A workbook with any validation issue returns 400. A concurrent conflicting write may return 409. Repeating an identical file returns the saved receipts. Manual `POST /imports` keeps the single-entry contract.
 - Submit/approve báo cáo khảo sát kiểm tra chân theo SKU hiện tại, từng Zone và các điểm đã gán cho gateway. Bản nháp chấp nhận dữ liệu còn thiếu khả năng kết nối.
 - PUT `/field-work/connections/sensor-gateways/{serialId}` nhận mỗi cảm biến với `serialId`, `signalPin` và `channels`. `signalPin` bắt buộc cho SKU có driver, các kênh của một serial chia sẻ chân này. Khi driver hoặc board của SKU thay đổi, GET phía KTV trả `requiresReview` và bỏ ACK hiệu lực khỏi bản đọc. GET phía thiết bị chỉ trả phiên bản có hiệu lực. Phiên bản mới cần ACK mới từ từng gateway.
 

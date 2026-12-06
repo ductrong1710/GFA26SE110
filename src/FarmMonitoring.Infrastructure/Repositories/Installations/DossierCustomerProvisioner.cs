@@ -1,5 +1,5 @@
-using System.Security.Cryptography;
 using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.Auth;
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 // Called only inside the reviewing administrator's locked dossier transaction.
-public sealed class DossierCustomerProvisioner(AppDbContext db, IPasswordService passwords)
+public sealed class DossierCustomerProvisioner(AppDbContext db, AccountProvisioning provisioning)
 {
     public async Task EnsureAsync(Consultation consultation, DeviceProposal proposal, int administratorId,
         DateTimeOffset now, CancellationToken ct)
@@ -54,8 +54,7 @@ public sealed class DossierCustomerProvisioner(AppDbContext db, IPasswordService
         if (user is null)
         {
             user = new User { Email = email, FullName = name, CreatedAt = now };
-            // No password is shared with the engineer. The owner can set one through password recovery.
-            user.PasswordHash = passwords.Hash(user, Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
+            provisioning.Prepare(user);
             user.UserRoles.Add(new UserRole { RoleId = await db.Roles.Where(x => x.Name == RoleNames.FarmOwner).Select(x => x.Id).SingleAsync(ct) });
             db.Users.Add(user);
         }

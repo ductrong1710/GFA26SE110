@@ -14,8 +14,8 @@ public sealed class DevelopmentAdminSeeder(AppDbContext db, IPasswordService pas
             return;
         if (string.IsNullOrWhiteSpace(email) || email.Trim().Length > 255
             || !new EmailAddressAttribute().IsValid(email.Trim()) || string.IsNullOrWhiteSpace(password)
-            || password.Length is < 12 or > 1024)
-            throw new InvalidOperationException("Development admin seed requires a valid email and a password of 12 to 1024 characters.");
+            || password.Length is < PasswordPolicy.MinimumLength or > PasswordPolicy.MaximumLength)
+            throw new InvalidOperationException($"Khởi tạo Admin Development yêu cầu email hợp lệ. {PasswordPolicy.LengthMessage}");
 
         // Serialize optional bootstrap across simultaneous development instances.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

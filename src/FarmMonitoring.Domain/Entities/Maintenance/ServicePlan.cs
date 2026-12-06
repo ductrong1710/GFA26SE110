@@ -6,7 +6,7 @@ public sealed class ServicePlan
     public int Id { get; set; }
     public int JobId { get; set; }
     public ServiceJob Job { get; set; } = null!;
-    public int OldAssignmentId { get; set; }
+    public int? OldAssignmentId { get; set; }
     public int? SensorNodeId { get; set; }
     public int? UavId { get; set; }
     public int? GatewayId { get; set; }

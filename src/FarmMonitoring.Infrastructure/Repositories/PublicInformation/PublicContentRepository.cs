@@ -92,9 +92,11 @@ public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock)
         if (publish && row.Kind == PublicContentKind.DEVICE)
         {
             var type = await db.Set<InventoryDeviceType>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == row.InventoryDeviceTypeId, ct);
-            if (type is null || string.IsNullOrWhiteSpace(type.TechnicalSpecifications) ||
+            if (type is null || string.IsNullOrWhiteSpace(type.TechnicalSpecifications))
+                throw new ConflictException("Bổ sung thông số kỹ thuật trong Quản lý kho trước khi công khai.");
+            if (type.DeploymentRole is not ("UAV" or "UAV_GATEWAY" or "SENSOR_GATEWAY") &&
                 JsonSerializer.Deserialize<string[]>(type.MeasurementsJson ?? "[]") is not { Length: > 0 })
-                throw new ConflictException("Bổ sung chức năng đo và thông số kỹ thuật trong Quản lý kho trước khi công khai.");
+                throw new ConflictException("Bổ sung chức năng đo trong Quản lý kho trước khi công khai.");
             if (!confirmSpecifications)
                 throw new ConflictException("Xác nhận đã đối chiếu thông số với tài liệu kỹ thuật của nhà cung cấp.");
             row.SpecificationsConfirmedAt = clock.GetUtcNow();

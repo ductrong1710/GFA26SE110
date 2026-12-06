@@ -8,8 +8,8 @@ public sealed class ServiceJob
     public int Id { get; set; }
     public int? IncidentId { get; set; }
     public DeviceIncident? Incident { get; set; }
-    public int RentalDeviceAssignmentId { get; set; }
-    public RentalDeviceAssignment RentalDeviceAssignment { get; set; } = null!;
+    public int? RentalDeviceAssignmentId { get; set; }
+    public RentalDeviceAssignment? RentalDeviceAssignment { get; set; }
     public ServiceJobType Type { get; set; }
     public int TechnicianId { get; set; }
     public DateTimeOffset ScheduledAt { get; set; }

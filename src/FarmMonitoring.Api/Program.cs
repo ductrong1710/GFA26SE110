@@ -2,9 +2,12 @@ using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Api.Extensions;
 using FarmMonitoring.Api.Middleware;
 using FarmMonitoring.Infrastructure;
+using FarmMonitoring.Infrastructure.BackgroundJobs;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Net;
+using System.Threading.RateLimiting;
 
 var local = EnvironmentFile.Read(EnvironmentFile.FindApiDirectory());
 var localEnvironment = local.GetValueOrDefault("DOTNET_ENVIRONMENT") ?? local.GetValueOrDefault("ASPNETCORE_ENVIRONMENT");
@@ -15,26 +18,65 @@ if (localEnvironment is not null && Environment.GetEnvironmentVariable("DOTNET_E
     args = [$"--environment={localEnvironment}", .. args];
 
 var builder = WebApplication.CreateBuilder(args);
-EnvironmentFile.AddTo(builder.Configuration, local);
-
-var forwardedHeadersEnabled = builder.Configuration.GetValue<bool>("ForwardedHeaders:Enabled");
-if (forwardedHeadersEnabled)
+var testing = SmtpEmailSender.IsTestProcess(builder.Environment);
+if (testing)
 {
-    var trustedProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
-    if (trustedProxies.Length == 0)
-        throw new InvalidOperationException("ForwardedHeaders:KnownProxies must contain at least one trusted proxy address when forwarded headers are enabled.");
-
-    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    foreach (var key in local.Keys.Where(key => key.StartsWith("Email:", StringComparison.OrdinalIgnoreCase)
+        || key.StartsWith("PayOS:", StringComparison.OrdinalIgnoreCase)
+        || key.StartsWith("ConnectionStrings:", StringComparison.OrdinalIgnoreCase)).ToArray())
+        local.Remove(key);
+}
+EnvironmentFile.AddTo(builder.Configuration, local);
+if (testing)
+{
+    var smtpPort = Environment.GetEnvironmentVariable("SMARTFARM_TEST_SMTP_PORT");
+    if (smtpPort is not null && (!int.TryParse(smtpPort, out var port) || port is < 1 or > 65535))
+        throw new InvalidOperationException("SMARTFARM_TEST_SMTP_PORT must identify the local test mailbox.");
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     {
-        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+        ["Email:Enabled"] = smtpPort is null ? "false" : "true",
+        ["Email:WorkerEnabled"] = smtpPort is null ? "false" : "true",
+        ["Email:Host"] = "127.0.0.1", ["Email:Port"] = smtpPort ?? "1",
+        ["Email:FromAddress"] = "farm@example.test", ["Email:EnableSsl"] = "false",
+        ["Email:Username"] = "", ["Email:Password"] = "",
+        ["Email:IntervalSeconds"] = "1", ["Email:BatchSize"] = "50", ["Email:TimeoutSeconds"] = "5",
+        ["Email:ConsultationAppUrl"] = smtpPort is null ? "" : "http://127.0.0.1:5179",
+        ["Email:AllowLoopbackAccountSetup"] = "true"
+    });
+    builder.Services.PostConfigure<PayOsSettings>(options =>
+    {
+        options.ClientId = "";
+        options.ApiKey = "";
+        options.ChecksumKey = "";
+    });
+    builder.Services.AddOptions<DatabaseOptions>().Validate(
+        options => options.IsTestConnection(), "Testing requires a dedicated loopback PostgreSQL database.");
+}
+
+builder.Services.AddOptions<ForwardedHeadersOptions>()
+    .Configure<IConfiguration>((options, configuration) =>
+    {
+        if (!configuration.GetValue<bool>("ForwardedHeaders:Enabled")) return;
+        var trustedProxies = configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+        if (trustedProxies.Length == 0)
+            throw new InvalidOperationException("ForwardedHeaders:KnownProxies must contain at least one trusted proxy address when forwarded headers are enabled.");
+
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
         options.ForwardLimit = 1;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
         foreach (var proxy in trustedProxies)
             options.KnownProxies.Add(IPAddress.Parse(proxy));
     });
-}
 
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
 builder.Services.AddApiServices();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("recovery-issue", context => RecoveryIpLimit(context, 30));
+    options.AddPolicy("recovery-verify", context => RecoveryIpLimit(context, 100));
+});
 builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
 {
     var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
@@ -44,7 +86,15 @@ builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
 }));
 
 var app = builder.Build();
-if (forwardedHeadersEnabled) app.UseForwardedHeaders();
+if (testing && Guid.TryParseExact(Environment.GetEnvironmentVariable("SMARTFARM_TEST_RUN_ID"), "N", out var testRunId))
+{
+    app.Use(async (context, next) =>
+    {
+        context.Response.Headers["X-SmartFarm-Test-Run"] = testRunId.ToString("N");
+        await next(context);
+    });
+}
+if (app.Configuration.GetValue<bool>("ForwardedHeaders:Enabled")) app.UseForwardedHeaders();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseStatusCodePages(async context =>
 {
@@ -54,6 +104,7 @@ app.UseStatusCodePages(async context =>
         404 => "Resource not found.",
         405 => "Method not allowed.",
         415 => "Unsupported media type.",
+        429 => "Có quá nhiều yêu cầu. Vui lòng thử lại sau.",
         _ => "Request failed."
     }));
 });
@@ -69,9 +120,23 @@ if (builder.Configuration.GetValue<bool?>("HttpsRedirection:Enabled") ?? !app.En
     app.UseHttpsRedirection();
 app.UseRouting();
 app.UseCors("Frontend");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.Run();
+
+static RateLimitPartition<string> RecoveryIpLimit(HttpContext context, int limit)
+{
+    var address = context.Connection.RemoteIpAddress;
+    if (address?.IsIPv4MappedToIPv6 == true) address = address.MapToIPv4();
+    return RateLimitPartition.GetSlidingWindowLimiter(address?.ToString() ?? "unknown", _ => new()
+    {
+        PermitLimit = limit,
+        Window = TimeSpan.FromMinutes(5),
+        SegmentsPerWindow = 5,
+        QueueLimit = 0
+    });
+}
 
 public partial class Program;

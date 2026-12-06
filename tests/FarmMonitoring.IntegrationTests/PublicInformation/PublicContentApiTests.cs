@@ -98,11 +98,13 @@ public sealed class PublicContentApiTests(ApiFactory factory)
         var template = await client.GetByteArrayAsync("/api/admin/inventory/imports/template");
         using (var workbook = new XLWorkbook(new MemoryStream(template)))
         {
-            var sheet = workbook.Worksheet("Nhập kho");
+            var sheet = workbook.Worksheet("Nhap_Kho_Serial");
             for (var index = 0; index < 10; index++)
             {
+                sheet.Cell(index + 2, 1).Value = "RECEIPT-" + sku;
+                sheet.Cell(index + 2, 2).Value = "2026-01-01";
                 sheet.Cell(index + 2, 3).Value = sku;
-                sheet.Cell(index + 2, 6).Value = sku + "-EXCEL-" + index;
+                sheet.Cell(index + 2, 4).Value = sku + "-EXCEL-" + index;
             }
             using var stream = new MemoryStream();
             workbook.SaveAs(stream);
@@ -145,6 +147,65 @@ public sealed class PublicContentApiTests(ApiFactory factory)
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             Assert.Equal(5, await db.Set<PublicPriceVersion>().CountAsync(version => version.PublicContentId == id));
+        }
+    }
+
+    [Fact]
+    public async Task PublishesImportedGatewaysAndUavWithoutSensorMeasurements()
+    {
+        using var client = factory.CreateApiClient();
+        using var login = await client.PostAsJsonAsync("/api/auth/login",
+            new { email = "admin@example.com", password = "Test-password-123!" });
+        login.EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization = new("Bearer",
+            (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("accessToken").GetString());
+        const string inventory = "/api/admin/inventory";
+        const string catalog = "/api/admin/public-devices";
+        var prefix = Guid.NewGuid().ToString("N").ToUpperInvariant();
+        var roles = new[] { "UAV", "UAV_GATEWAY", "SENSOR_GATEWAY" };
+        using var workbook = new XLWorkbook(new MemoryStream(await client.GetByteArrayAsync(inventory + "/imports/template")));
+        workbook.Worksheet("Danh_Muc").Cell("A2").Value = prefix;
+        workbook.Worksheet("Danh_Muc").Cell("B2").Value = "Imported equipment";
+        var products = workbook.Worksheet("San_Pham");
+        var serials = workbook.Worksheet("Nhap_Kho_Serial");
+        for (var index = 0; index < roles.Length; index++)
+        {
+            var row = index + 2;
+            var sku = prefix + "-" + roles[index];
+            products.Cell(row, 1).Value = sku;
+            products.Cell(row, 2).Value = prefix;
+            products.Cell(row, 3).Value = roles[index];
+            products.Cell(row, 8).Value = "Manufacturer specifications";
+            products.Cell(row, 9).Value = roles[index];
+            if (roles[index] == "SENSOR_GATEWAY") products.Cell(row, 10).Value = "NODEMCU_V2_ESP12E";
+            using var picture = new MemoryStream(Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII="));
+            products.AddPicture(picture).MoveTo(products.Cell(row, 4));
+            serials.Cell(row, 1).Value = prefix;
+            serials.Cell(row, 2).Value = "2026-01-01";
+            serials.Cell(row, 3).Value = sku;
+            serials.Cell(row, 4).Value = sku + "-01";
+        }
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(stream.ToArray()), "file", "NhapKho.xlsx");
+        using var imported = await client.PostAsync(inventory + "/imports/excel", form);
+        imported.EnsureSuccessStatusCode();
+        var stock = (await client.GetFromJsonAsync<JsonElement>(inventory + "/products")).GetProperty("data");
+        foreach (var role in roles)
+        {
+            var type = Assert.Single(stock.EnumerateArray(), x => x.GetProperty("sku").GetString() == prefix + "-" + role);
+            using var draft = await client.PostAsJsonAsync(catalog, new
+            {
+                expectedRevision = 0, inventoryDeviceTypeId = type.GetProperty("id").GetInt32(),
+                title = role, body = "Rental hardware", estimatedMonthlyRentVnd = 10000
+            });
+            draft.EnsureSuccessStatusCode();
+            var id = (await draft.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt32();
+            using var published = await client.PostAsJsonAsync($"{catalog}/{id}/publish",
+                new { expectedRevision = 1, confirmSpecifications = true });
+            Assert.True(published.IsSuccessStatusCode, await published.Content.ReadAsStringAsync());
         }
     }
 

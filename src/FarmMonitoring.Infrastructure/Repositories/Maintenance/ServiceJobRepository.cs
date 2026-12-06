@@ -18,36 +18,45 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
         if (!admin && !technician && !owner) throw new AccessDeniedException("Service job access denied.");
         var farms = FarmAccessQuery.AssignedFarmIds(db, actor);
         return db.ServiceJobs.AsNoTracking().Where(x => admin || technician && x.TechnicianId == actor ||
-            owner && x.RentalDeviceAssignment.Contract.OwnerId == actor && farms.Contains(x.RentalDeviceAssignment.Contract.FarmId));
+            owner && (x.RentalDeviceAssignmentId != null
+                ? x.RentalDeviceAssignment!.Contract.OwnerId == actor && farms.Contains(x.RentalDeviceAssignment.Contract.FarmId)
+                : x.Incident!.ElectronicRental!.RentalContract!.OwnerId == actor && farms.Contains(x.Incident.FarmId)));
     }
     public async Task<PagedResult<ServiceJobSummary>> ListAsync(int actorId, PageQuery query, CancellationToken ct)
     {
         var rows = await ScopeAsync(actorId, ct);
         var count = await rows.CountAsync(ct);
         var items = await rows.OrderBy(x => x.ScheduledAt).ThenBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
-            .Select(x => new ServiceJobSummary(x.Id, x.IncidentId, x.RentalDeviceAssignment.Contract.FarmId, x.RentalDeviceAssignment.Code, x.Type.ToString(), x.TechnicianId, x.ScheduledAt, x.Status.ToString(), x.Revision)).ToArrayAsync(ct);
+            .Select(x => new ServiceJobSummary(x.Id, x.IncidentId,
+                x.RentalDeviceAssignmentId != null ? x.RentalDeviceAssignment!.Contract.FarmId : x.Incident!.FarmId,
+                x.RentalDeviceAssignmentId != null ? x.RentalDeviceAssignment!.Code : x.Incident!.DeviceCode,
+                x.Type.ToString(), x.TechnicianId, x.ScheduledAt, x.Status.ToString(), x.Revision)).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
     public async Task<ServiceJobDetail> GetAsync(int id, int actorId, CancellationToken ct)
     {
         var rows = await ScopeAsync(actorId, ct);
         var row = await rows.Include(x => x.Replacements).Include(x => x.History).Include(x => x.Incident).ThenInclude(x => x!.Images)
-            .Include(x => x.RentalDeviceAssignment).ThenInclude(x => x.Contract).AsSplitQuery().SingleOrDefaultAsync(x => x.Id == id, ct);
+            .Include(x => x.RentalDeviceAssignment).ThenInclude(x => x!.Contract).AsSplitQuery().SingleOrDefaultAsync(x => x.Id == id, ct);
         if (row is null)
         {
             if (await db.ServiceJobs.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
             throw new NotFoundException("Service job not found.");
         }
-        return new(row.Id, row.IncidentId, row.RentalDeviceAssignment.Contract.FarmId, row.RentalDeviceAssignment.Code, row.Type.ToString(), row.TechnicianId, row.ScheduledAt, row.Status.ToString(), row.Revision,
-            row.Incident?.Description ?? "Preventive maintenance", row.RentalDeviceAssignment.InstallationLocation, EvidenceImages.Encode(row.Incident?.Images ?? []),
+        var legacy = row.RentalDeviceAssignment;
+        var installed = legacy is null ? await ReportableRentalEquipment.IncidentDeviceAsync(db, row.IncidentId!.Value, ct) : null;
+        var code = legacy?.Code ?? row.Incident!.DeviceCode;
+        return new(row.Id, row.IncidentId, legacy?.Contract.FarmId ?? row.Incident!.FarmId, code, row.Type.ToString(), row.TechnicianId, row.ScheduledAt, row.Status.ToString(), row.Revision,
+            row.Incident?.Description ?? "Preventive maintenance", legacy?.InstallationLocation ?? installed?.ZoneName ?? installed?.FarmName ?? "",
+            EvidenceImages.Encode(row.Incident?.Images ?? []),
             row.History.OrderBy(x => x.Id).Select(x => new ServiceHistoryResponse(x.Id, x.Action.ToString(), x.UserId, x.TechnicianId, x.ScheduledAt, x.Note, x.CreatedAt)).ToArray(),
-            row.Replacements.OrderByDescending(x => x.Id).FirstOrDefault()?.NewDeviceCode ?? row.RentalDeviceAssignment.Code,
-            row.Replacements.OrderBy(x => x.Id).Select(ServiceReplacementResponse.From).ToArray());
+            row.Replacements.OrderByDescending(x => x.Id).FirstOrDefault()?.NewDeviceCode ?? code,
+            row.Replacements.OrderBy(x => x.Id).Select(ServiceReplacementResponse.From).ToArray(), installed);
     }
     public async Task<int> AssignAsync(int id, bool create, int actorId, ServiceJobAssignmentRequest request, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (request.Reopen) await FlightReservation.LockAsync(db, ct);
+        if (create || request.Reopen) await FlightReservation.LockAsync(db, ct);
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({actorId}, {request.TechnicianId}) ORDER BY id FOR UPDATE").ToArrayAsync(ct);
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Administrator access required.");
         if (!(await RolesAsync(request.TechnicianId, ct)).Contains(RoleNames.Technician)) throw new BusinessRuleException("Choose an active Technician.");
@@ -59,9 +68,22 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
                 ?? throw new NotFoundException("Device incident not found.");
             if (request.ExpectedRevision != 0) throw new ConflictException("A new service job has no prior revision.");
             if (await db.ServiceJobs.AnyAsync(x => x.IncidentId == id, ct)) throw new ConflictException("This incident already has a service job.");
-            var assignmentId = incident.RentalDeviceAssignmentId ?? request.RentalDeviceAssignmentId ?? throw new BusinessRuleException("Identify the affected farm device before creating a service job.");
-            if (!await db.RentalDeviceAssignments.AnyAsync(x => x.Id == assignmentId && x.Contract.FarmId == incident.FarmId && x.ReturnedAt == null && x.Contract.Status != RentalStatus.ENDED,ct))
-                throw new BusinessRuleException("Choose current equipment in the reported farm.");
+            int? assignmentId = null;
+            if (incident.ElectronicRentalId is not null)
+            {
+                if (request.RentalDeviceAssignmentId is not null)
+                    throw new BusinessRuleException("Không thể đổi thiết bị đã ghi nhận trong yêu cầu.");
+                await ReportableRentalEquipment.RequireCurrentAsync(db, incident, now, ct);
+            }
+            else
+            {
+                assignmentId = incident.RentalDeviceAssignmentId ?? request.RentalDeviceAssignmentId ??
+                    throw new BusinessRuleException("Identify the affected farm device before creating a service job.");
+                if (!await ReportableRentalEquipment.UnclaimedLegacyDevices(db).AnyAsync(x => x.Id == assignmentId &&
+                        x.Contract.FarmId == incident.FarmId && x.Contract.Status != RentalStatus.ENDED &&
+                        !db.Set<ElectronicRental>().Any(r => r.RentalContractId == x.ContractId), ct))
+                    throw new BusinessRuleException("Choose current equipment in the reported farm.");
+            }
             job = new() { Incident = incident, IncidentId = id, RentalDeviceAssignmentId = assignmentId, Type = Enum.Parse<ServiceJobType>(request.Type), CreatedAt = now };
             db.ServiceJobs.Add(job);
         }
@@ -72,10 +94,15 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
             if (request.Reopen)
             {
                 if (job.Status != ServiceJobStatus.CLOSED) throw new ConflictException("Only a closed job can be reopened.");
-                var successor = await db.ServiceDeviceReplacements.Where(x => x.JobId == id).OrderByDescending(x => x.Id).Select(x => (int?)x.NewAssignmentId).FirstOrDefaultAsync(ct);
-                var currentAssignment = successor ?? job.RentalDeviceAssignmentId;
-                if (!await db.RentalDeviceAssignments.AnyAsync(x => x.Id == currentAssignment && x.ReturnedAt == null && x.Contract.Status != RentalStatus.ENDED, ct))
-                    throw new ConflictException("The affected equipment is no longer assigned.");
+                if (job.RentalDeviceAssignmentId is null)
+                    await ServiceJobRental.CheckInstalledEquipmentAsync(db, job, now, ct);
+                else
+                {
+                    var successor = await db.ServiceDeviceReplacements.Where(x => x.JobId == id).OrderByDescending(x => x.Id).Select(x => (int?)x.NewAssignmentId).FirstOrDefaultAsync(ct);
+                    var currentAssignment = successor ?? job.RentalDeviceAssignmentId;
+                    if (!await db.RentalDeviceAssignments.AnyAsync(x => x.Id == currentAssignment && x.ReturnedAt == null && x.Contract.Status != RentalStatus.ENDED, ct))
+                        throw new ConflictException("The affected equipment is no longer assigned.");
+                }
                 if (job.IncidentId is int incidentId)
                 {
                     var incident = await db.DeviceIncidents.SingleAsync(x => x.Id == incidentId, ct);
@@ -96,10 +123,8 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
         await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, "Service job assigned", $"Service job #{job.Id} is assigned for {job.ScheduledAt:u}.", now, ct);
         if (previousTechnician != 0 && previousTechnician != job.TechnicianId)
             await WorkflowNotifications.AddForUserAsync(db, previousTechnician, "Service assignment changed", $"Service job #{job.Id} is no longer assigned to you.", now, ct);
-        var assignment = await db.RentalDeviceAssignments.Include(x => x.Contract).SingleAsync(x => x.Id == job.RentalDeviceAssignmentId, ct);
-        var ownerId = assignment.Contract.OwnerId;
-        if (await FarmAccessQuery.AssignedFarmIds(db, ownerId).ContainsAsync(assignment.Contract.FarmId, ct))
-            await WorkflowNotifications.AddForUserAsync(db, ownerId, "Device service scheduled", $"Service job #{job.Id} is scheduled for {job.ScheduledAt:u}.", now, ct);
+        var contract = await ServiceJobRental.ContractFor(db, job.Id).SingleAsync(ct);
+        await ServiceJobRental.NotifyOwnerAsync(db, contract, "Device service scheduled", $"Service job #{job.Id} is scheduled for {job.ScheduledAt:u}.", now, ct);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return job.Id;
     }
     public async Task StartAsync(int id, int actorId, int expectedRevision, DateTimeOffset now, CancellationToken ct)
@@ -110,6 +135,7 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
         var job = await LockAsync(id, ct);
         if (job.TechnicianId != actorId) throw new AccessDeniedException("Only the assigned Technician can start this job.");
         if (job.Revision != expectedRevision || job.Status != ServiceJobStatus.ASSIGNED) throw new ConflictException("Service job changed or already started.");
+        await ServiceJobRental.CheckInstalledEquipmentAsync(db, job, now, ct);
         job.Status = ServiceJobStatus.IN_PROGRESS; job.Revision++;
         History(job, ServiceJobAction.STARTED, actorId, "Service work started.", now);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);

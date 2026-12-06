@@ -63,6 +63,20 @@ public sealed class MaintenanceDueTests(ApiFactory factory)
         Assert.Equal(2, await db.Notifications.CountAsync(x => x.UserId == tech.Id && x.Subject == "Maintenance due"));
         Assert.Equal(2, await db.Notifications.CountAsync(x => x.UserId == owner.Id && x.Subject == "Maintenance due" && x.Message == $"Scheduled maintenance is due for device {assignment.Code}. Job #{job.Id}: {schedule.Policy}"));
         Assert.Equal(0, await Run());
+        var mailbox = await factory.DeliverPendingEmailAsync();
+        await factory.DeliverPendingEmailAsync();
+        var notices = await db.Notifications.AsNoTracking().Where(x => x.Channel == NotificationChannel.EMAIL
+            && x.Subject == "Maintenance due" && x.Message.Contains($"Job #{job.Id}:")).ToArrayAsync();
+        Assert.Equal(2, notices.Length);
+        var delivered = mailbox.Messages.Where(x => x.Subject == "Maintenance due" && x.Body.Contains($"Job #{job.Id}:")).ToArray();
+        Assert.Equal(new[] { owner.Email, tech.Email }.Order(), delivered.Select(x => x.Recipient).Order());
+        Assert.All(notices, notice =>
+        {
+            Assert.Equal(NotificationStatus.SENT, notice.Status);
+            Assert.NotNull(notice.SentAt);
+            var mail = Assert.Single(delivered, x => x.NotificationId == notice.Id);
+            Assert.Equal($"Scheduled maintenance is due for device {assignment.Code}. Job #{job.Id}: {schedule.Policy}", mail.Body);
+        });
         await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextDueAt, due).SetProperty(x => x.Enabled, false));
         Assert.Equal(0, await Run());
         await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Enabled, true));

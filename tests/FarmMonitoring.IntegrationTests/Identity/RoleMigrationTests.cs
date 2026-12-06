@@ -21,7 +21,8 @@ public class RoleMigrationTests
         await factory.InitializeAsync();
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var owner = await db.Users.SingleAsync(x => x.Email == "owner@example.com");
+        var owner = await db.Users.Where(x => x.Email == "owner@example.com")
+            .Select(x => new { x.Id, x.Email, x.PasswordHash }).SingleAsync();
         var hash = owner.PasswordHash;
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM user_roles WHERE user_id = {owner.Id}");
         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO user_roles (user_id, role_id) VALUES ({owner.Id}, 5)");

@@ -51,7 +51,7 @@ public class MissionTests(ApiFactory factory)
         var setup = await Setup();
         using var admin = await Login("admin@example.com");
         var email = $"co-owner-{Guid.NewGuid():N}@example.com";
-        (await admin.PostAsJsonAsync("/api/users", new { email, fullName = "Second owner", password = "Test-password-123!", roles = new[] { "FarmOwner" } })).EnsureSuccessStatusCode();
+        (await factory.CreateFixtureUserAsync(admin, new { email, fullName = "Second owner", password = "Test-password-123!", roles = new[] { "FarmOwner" } })).EnsureSuccessStatusCode();
         await factory.AssignFarmAsync(setup.farm, email);
         using var secondOwner = await Login(email);
         (await secondOwner.GetAsync($"/api/farms/{setup.farm}")).EnsureSuccessStatusCode();

@@ -151,7 +151,7 @@ public partial class UavServiceTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(Route(row, "/quotes"), Quote(row, setup))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync("/api/uav-services/operators")).StatusCode);
         var other = "service-owner-" + Guid.NewGuid().ToString("N") + "@example.com";
-        await Post(admin, "/api/users", new { email = other, fullName = "Co-owner", password = "Test-password-123!", roles = new[] { "FarmOwner" } });
+        await factory.CreateFixtureUserAsync(admin, new { email = other, fullName = "Co-owner", password = "Test-password-123!", roles = new[] { "FarmOwner" } });
         using var outsider = await Login(other);
         Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync("/api/uav-services", new { farmId = setup.Farm, type = "VIDEO", desiredStartAt = setup.Start, desiredEndAt = setup.End })).StatusCode);
         await factory.AssignFarmAsync(setup.Farm, other);
