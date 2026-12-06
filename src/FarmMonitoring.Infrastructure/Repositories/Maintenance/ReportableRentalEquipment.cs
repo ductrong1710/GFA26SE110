@@ -15,7 +15,7 @@ internal static class ReportableRentalEquipment
         var farms = FarmAccessQuery.AssignedFarmIds(db, ownerId);
         return db.RentalContracts.AsNoTracking().Where(x =>
             x.OwnerId == ownerId && farms.Contains(x.FarmId) && x.InstallationJob.InstallationRequest.Farm.IsActive &&
-            (x.Status == RentalStatus.ACTIVE || x.Status == RentalStatus.EXPIRED) &&
+            x.Status != RentalStatus.ENDED &&
             !db.Set<ElectronicRental>().Any(r => r.RentalContractId == x.Id));
     }
 
