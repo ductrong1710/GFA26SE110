@@ -1,8 +1,18 @@
+{
+	servers {
+		trusted_proxies static 172.29.253.3/32
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
 :80 {
 	encode zstd gzip
 
 	handle /api/* {
-		reverse_proxy api:8080
+		reverse_proxy api:8080 {
+			header_up X-Forwarded-For {client_ip}
+			header_up -CF-Connecting-IP
+		}
 	}
 
 	handle {

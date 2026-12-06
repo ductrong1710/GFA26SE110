@@ -64,7 +64,7 @@ public sealed class ConsultationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync("/api/consultations/my/2147483647")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync($"/api/consultations/my/{id}")).StatusCode);
         const string otherEmail = "other-garden-owner@example.com";
-        (await admin.PostAsJsonAsync("/api/users", new { email = otherEmail, fullName = "Other garden owner",
+        (await factory.CreateFixtureUserAsync(admin, new { email = otherEmail, fullName = "Other garden owner",
             password = "Test-password-123!", roles = new[] { "FarmOwner" } })).EnsureSuccessStatusCode();
         using var otherOwner = await Login(otherEmail);
         Assert.Equal(JsonValueKind.Null, (await Contact(otherOwner)).GetProperty("phone").ValueKind);
@@ -147,7 +147,7 @@ public sealed class ConsultationTests : IAsyncLifetime
         using var admin = await Login("admin@example.com");
         using var visitor = factory.CreateApiClient();
         var email = $"capacity-{Guid.NewGuid():N}@example.com";
-        using var created = await admin.PostAsJsonAsync("/api/users",
+        using var created = await factory.CreateFixtureUserAsync(admin,
             new { email, fullName = "Capacity engineer", password = "Test-password-123!", roles = new[] { "FarmEngineer" } });
         created.EnsureSuccessStatusCode();
         using var engineer = await Login(email);
@@ -223,7 +223,7 @@ public sealed class ConsultationTests : IAsyncLifetime
     {
         using var admin = await Login("admin@example.com");
         var email = $"consultant-{Guid.NewGuid():N}@example.com";
-        (await admin.PostAsJsonAsync("/api/users", new { email, fullName = "Second engineer", password = "Test-password-123!", roles = new[] { "FarmEngineer" } })).EnsureSuccessStatusCode();
+        (await factory.CreateFixtureUserAsync(admin, new { email, fullName = "Second engineer", password = "Test-password-123!", roles = new[] { "FarmEngineer" } })).EnsureSuccessStatusCode();
         using var first = await Login("engineer@example.com");
         using var second = await Login(email);
         using var visitor = factory.CreateApiClient();
@@ -271,8 +271,8 @@ public sealed class ConsultationTests : IAsyncLifetime
     public async Task Pending_replacement_and_rejection_are_distinct_and_manual_assignment_preserves_candidate_order()
     {
         using var admin = await Login("admin@example.com");
-        using var first = await Login(await ConsultationTestAssignment.CreateEngineerAsync(admin));
-        using var second = await Login(await ConsultationTestAssignment.CreateEngineerAsync(admin));
+        using var first = await Login(await ConsultationTestAssignment.CreateEngineerAsync(factory, admin));
+        using var second = await Login(await ConsultationTestAssignment.CreateEngineerAsync(factory, admin));
         using var visitor = factory.CreateApiClient();
         var firstId = await ConsultationTestAssignment.EngineerIdAsync(first);
         var secondId = await ConsultationTestAssignment.EngineerIdAsync(second);
@@ -399,8 +399,8 @@ public sealed class ConsultationTests : IAsyncLifetime
     public async Task Assignment_expires_once_while_engineer_responds_and_can_be_assigned_again()
     {
         using var admin = await Login("admin@example.com");
-        using var first = await Login(await ConsultationTestAssignment.CreateEngineerAsync(admin));
-        using var second = await Login(await ConsultationTestAssignment.CreateEngineerAsync(admin));
+        using var first = await Login(await ConsultationTestAssignment.CreateEngineerAsync(factory, admin));
+        using var second = await Login(await ConsultationTestAssignment.CreateEngineerAsync(factory, admin));
         using var visitor = factory.CreateApiClient();
         using var submitted = await visitor.PostAsJsonAsync("/api/consultations", new
         {
@@ -652,7 +652,7 @@ public sealed class ConsultationTests : IAsyncLifetime
         Assert.Equal("APPROVED", (await admin.GetFromJsonAsync<JsonElement>(requestPath)).GetProperty("data").GetProperty("status").GetString());
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/installation-requests/{newId}/return", new { note = "Already reviewed" })).StatusCode);
         var technicianEmail = $"install-tech-{Guid.NewGuid():N}@example.com";
-        var technicianResult = await admin.PostAsJsonAsync("/api/users", new { email = technicianEmail, fullName = "Installation technician", password = "Test-password-123!", roles = new[] { "Technician" } });
+        var technicianResult = await factory.CreateFixtureUserAsync(admin, new { email = technicianEmail, fullName = "Installation technician", password = "Test-password-123!", roles = new[] { "Technician" } });
         technicianResult.EnsureSuccessStatusCode();
         var technicianId = (await technicianResult.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt32();
         using var technician = await Login(technicianEmail);
@@ -675,7 +675,7 @@ public sealed class ConsultationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, (await technician.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = 1 })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobPath + "/assignment", new { expectedRevision = 1, technicianId, scheduledAt = appointment, note = "Stale assignment" })).StatusCode);
         var secondEmail = $"install-tech-{Guid.NewGuid():N}@example.com";
-        var secondTechResult = await admin.PostAsJsonAsync("/api/users", new { email = secondEmail, fullName = "Replacement technician", password = "Test-password-123!", roles = new[] { "Technician" } });
+        var secondTechResult = await factory.CreateFixtureUserAsync(admin, new { email = secondEmail, fullName = "Replacement technician", password = "Test-password-123!", roles = new[] { "Technician" } });
         secondTechResult.EnsureSuccessStatusCode();
         var secondTechId = (await secondTechResult.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt32();
         using var secondTech = await Login(secondEmail);

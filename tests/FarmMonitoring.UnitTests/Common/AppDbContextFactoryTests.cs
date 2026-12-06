@@ -16,7 +16,8 @@ public sealed class AppDbContextFactoryTests : IDisposable
 
     public AppDbContextFactoryTests()
     {
-        foreach (var name in new[] { "ConnectionStrings__DefaultConnection", "DOTNET_ENVIRONMENT", "ASPNETCORE_ENVIRONMENT" })
+        foreach (var name in new[] { "ConnectionStrings__DefaultConnection", "DOTNET_ENVIRONMENT", "ASPNETCORE_ENVIRONMENT",
+            "SMARTFARM_AUTOMATED_TEST", "TEST_POSTGRES_CONNECTION" })
         {
             previous[name] = Environment.GetEnvironmentVariable(name);
             Environment.SetEnvironmentVariable(name, null);
@@ -51,10 +52,10 @@ public sealed class AppDbContextFactoryTests : IDisposable
     public void Environment_specific_settings_override_base_settings()
     {
         Settings("appsettings.json", "base_db");
-        Settings("appsettings.Testing.json", "test_db");
-        Environment.SetEnvironmentVariable("DOTNET_ENVIRONMENT", "Testing");
+        Settings("appsettings.Staging.json", "staging_db");
+        Environment.SetEnvironmentVariable("DOTNET_ENVIRONMENT", "Staging");
         using var db = new AppDbContextFactory().CreateDbContext([]);
-        Assert.Contains("Database=test_db", db.Database.GetConnectionString());
+        Assert.Contains("Database=staging_db", db.Database.GetConnectionString());
     }
 
     [Fact]
@@ -81,6 +82,19 @@ public sealed class AppDbContextFactoryTests : IDisposable
         Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", "Password=do-not-echo");
         var error = Assert.Throws<InvalidOperationException>(() => new AppDbContextFactory().CreateDbContext([]));
         Assert.DoesNotContain("do-not-echo", error.ToString());
+    }
+
+    [Fact]
+    public void Test_migration_requires_the_disposable_cluster_and_ignores_inherited_database_settings()
+    {
+        Environment.SetEnvironmentVariable("SMARTFARM_AUTOMATED_TEST", "1");
+        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", "Host=127.0.0.1;Database=UAV");
+        Assert.Throws<InvalidOperationException>(() => new AppDbContextFactory().CreateDbContext([]));
+        Environment.SetEnvironmentVariable("TEST_POSTGRES_CONNECTION", "Host=127.0.0.1;Port=5432;Database=UAV;Username=auth_test");
+        Assert.Throws<InvalidOperationException>(() => new AppDbContextFactory().CreateDbContext([]));
+        Environment.SetEnvironmentVariable("TEST_POSTGRES_CONNECTION", "Host=127.0.0.1;Port=5199;Database=postgres;Username=auth_test");
+        using var db = new AppDbContextFactory().CreateDbContext([]);
+        Assert.Contains("Database=postgres", db.Database.GetConnectionString());
     }
 
     private void Settings(string name, string database) => File.WriteAllText(Path.Combine(ApiDirectory, name),

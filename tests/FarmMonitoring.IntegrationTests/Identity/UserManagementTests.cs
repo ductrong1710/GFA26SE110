@@ -27,7 +27,7 @@ public class UserManagementTests(ApiFactory factory)
     {
         using var admin = await Login();
         var email = $"managed-{Guid.NewGuid():N}@example.com";
-        var created = await admin.PostAsJsonAsync("/api/users", new { email = email.ToUpperInvariant(), fullName = "New Owner", password = "Test-password-123!", roles = new[] { "FarmOwner" } });
+        var created = await factory.CreateFixtureUserAsync(admin, new { email = email.ToUpperInvariant(), fullName = "New Owner", password = "Test-password-123!", roles = new[] { "FarmOwner" } });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var body = await created.Content.ReadFromJsonAsync<JsonElement>();
         var user = body.GetProperty("data");
@@ -74,8 +74,8 @@ public class UserManagementTests(ApiFactory factory)
     public async Task Management_validates_input_duplicates_and_missing_resources()
     {
         using var admin = await Login();
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/users", new { email = "bad", fullName = "", password = "short", roles = new[] { "unknown" } })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/users", new { email = "ADMIN@example.com", fullName = "Duplicate", password = "Test-password-123!", roles = new[] { "FarmOwner" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await factory.CreateFixtureUserAsync(admin, new { email = "bad", fullName = "", password = "short", roles = new[] { "unknown" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await factory.CreateFixtureUserAsync(admin, new { email = "ADMIN@example.com", fullName = "Duplicate", password = "Test-password-123!", roles = new[] { "FarmOwner" } })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync("/api/users/2147483647")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync("/api/users?page=0")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync("/api/users?pageSize=101")).StatusCode);
@@ -103,7 +103,7 @@ public class UserManagementTests(ApiFactory factory)
     {
         using var admin = await Login();
         var email = $"temporary-admin-{Guid.NewGuid():N}@example.com";
-        var created = await admin.PostAsJsonAsync("/api/users", new { email, fullName = "Temporary Admin", password = "Test-password-123!", roles = new[] { "FarmOwner" } });
+        var created = await factory.CreateFixtureUserAsync(admin, new { email, fullName = "Temporary Admin", password = "Test-password-123!", roles = new[] { "FarmOwner" } });
         created.EnsureSuccessStatusCode();
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt32();
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync($"/api/users/{id}/roles", new { roles = new[] { "FarmAdministrator" } })).StatusCode);
@@ -120,7 +120,7 @@ public class UserManagementTests(ApiFactory factory)
         using var admin = await Login();
         var email = $"concurrent-{Guid.NewGuid():N}@example.com";
         var responses = await Task.WhenAll(new[] { email, email.ToUpperInvariant() }.Select(x =>
-            admin.PostAsJsonAsync("/api/users", new { email = x, fullName = "Concurrent", password = "Test-password-123!", roles = new[] { "FarmOwner" } })));
+            factory.CreateFixtureUserAsync(admin, new { email = x, fullName = "Concurrent", password = "Test-password-123!", roles = new[] { "FarmOwner" } })));
         Assert.Single(responses, x => x.StatusCode == HttpStatusCode.Created);
         Assert.Single(responses, x => x.StatusCode == HttpStatusCode.Conflict);
     }
@@ -129,7 +129,7 @@ public class UserManagementTests(ApiFactory factory)
     public async Task Concurrent_role_replacements_do_not_merge_privileges()
     {
         using var admin = await Login();
-        var created = await admin.PostAsJsonAsync("/api/users", new { email = $"role-race-{Guid.NewGuid():N}@example.com", fullName = "Role Race", password = "Test-password-123!", roles = new[] { "FarmEngineer" } });
+        var created = await factory.CreateFixtureUserAsync(admin, new { email = $"role-race-{Guid.NewGuid():N}@example.com", fullName = "Role Race", password = "Test-password-123!", roles = new[] { "FarmEngineer" } });
         created.EnsureSuccessStatusCode();
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetInt32();
         await using var connection = new NpgsqlConnection(factory.ConnectionString);

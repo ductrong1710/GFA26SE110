@@ -1,3 +1,4 @@
+using FarmMonitoring.Domain.Constants;
 using FluentValidation;
 
 namespace FarmMonitoring.Application.Features.Auth;
@@ -9,7 +10,7 @@ public sealed class LoginRequestValidator : AbstractValidator<LoginRequest>
         RuleFor(x => x.Email).Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(255)
             .Must(email => new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email.Trim()))
             .WithMessage("A valid email address is required.").OverridePropertyName("email");
-        RuleFor(x => x.Password).NotEmpty().MaximumLength(1024).OverridePropertyName("password");
+        RuleFor(x => x.Password).NotEmpty().MaximumLength(PasswordPolicy.MaximumLength).OverridePropertyName("password");
     }
 }
 

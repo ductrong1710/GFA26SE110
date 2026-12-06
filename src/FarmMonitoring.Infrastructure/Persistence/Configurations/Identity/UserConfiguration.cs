@@ -19,6 +19,9 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         b.HasIndex(x => x.PasswordResetHash).IsUnique();
         b.Property(x => x.PasswordResetExpiresAt).HasColumnName("password_reset_expires_at");
         b.Property(x => x.PasswordResetRequestedAt).HasColumnName("password_reset_requested_at");
+        b.Property(x => x.RecoveryCodeFailures).HasColumnName("recovery_code_failures");
+        b.Property(x => x.RecoveryFailureWindowStartedAt).HasColumnName("recovery_failure_window_started_at");
+        b.Property(x => x.RecoveryWindowFailures).HasColumnName("recovery_window_failures").HasDefaultValue(0);
         b.Property(x => x.FullName).HasColumnName("full_name").HasMaxLength(150).IsRequired();
         b.Property(x => x.IsActive).HasColumnName("is_active").HasDefaultValue(true);
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone");

@@ -48,7 +48,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path + "/email", email)).StatusCode);
         using var admin = await Login("admin@example.com");
         var technicianEmail = $"email-tech-{Guid.NewGuid():N}@example.test";
-        using var created = await admin.PostAsJsonAsync("/api/users", new
+        using var created = await factory.CreateFixtureUserAsync(admin, new
         {
             email = technicianEmail, fullName = "Email fixture technician",
             password = "Test-password-123!", roles = new[] { "Technician" }
@@ -1054,7 +1054,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         using var admin = await Login("admin@example.com");
         using var engineer = await Login("engineer@example.com");
         var otherEmail = $"adjust-other-{Guid.NewGuid():N}@example.test";
-        using var create = await admin.PostAsJsonAsync("/api/users", new { email = otherEmail, fullName = otherEmail,
+        using var create = await factory.CreateFixtureUserAsync(admin, new { email = otherEmail, fullName = otherEmail,
             password = "Test-password-123!", roles = new[] { "FarmEngineer" } });
         Assert.True(create.IsSuccessStatusCode);
         using var other = await Login(otherEmail);
@@ -1549,12 +1549,15 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         await Assert.ThrowsAsync<ConflictException>(() => lateService.CheckoutRentalDepositAsync(id, current.Id, default));
     }
 
+    public static IPayOsClient CreateBrowserCheckoutProvider() => new AdjustedCheckoutProvider { ReflectVerifiedWebhook = true };
+
     internal sealed class AdjustedCheckoutProvider : IPayOsClient
     {
         private readonly Dictionary<long, PayOsProviderStatus> orders = [];
         public Action? BeforeLinkResponse { get; set; }
         public bool FailFirst { get; init; }
         public bool LoseFirstResponse { get; init; }
+        public bool ReflectVerifiedWebhook { get; init; }
         public bool IsConfigured { get; init; } = true;
         public int Creates { get; private set; }
         public int Cancellations { get; private set; }
@@ -1586,8 +1589,19 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             return Task.CompletedTask;
         }
 
-        public Task<PayOsVerifiedWebhook> VerifyWebhookAsync(string rawJson, CancellationToken ct) =>
-            Task.FromResult(JsonSerializer.Deserialize<PayOsVerifiedWebhook>(rawJson)!);
+        public Task<PayOsVerifiedWebhook> VerifyWebhookAsync(string rawJson, CancellationToken ct)
+        {
+            var callback = JsonSerializer.Deserialize<PayOsVerifiedWebhook>(rawJson)!;
+            if (ReflectVerifiedWebhook && callback.Success && callback.Code == "00" &&
+                orders.TryGetValue(callback.OrderCode, out var order) && order.Status == "Pending" &&
+                order.PaymentLinkId == callback.PaymentLinkId && order.AmountVnd == callback.Amount)
+                orders[callback.OrderCode] = order with
+                {
+                    Status = "Paid", AmountPaid = callback.Amount, Reference = callback.Reference,
+                    TransactionDateTime = callback.TransactionDateTime
+                };
+            return Task.FromResult(callback);
+        }
     }
 
     private async Task<HttpClient> Login(string email)

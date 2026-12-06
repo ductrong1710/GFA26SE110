@@ -32,7 +32,8 @@ public sealed class ConsultationAddressSearchTests
             builder.UseEnvironment("Testing");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=unused_consultation_search",
+                ["ConnectionStrings:DefaultConnection"] = "Host=127.0.0.1;Port=1;Database=farm_auth_tests_search_unused;Username=auth_test",
+                ["RentalExpiration:Enabled"] = "false",
                 ["Jwt:Issuer"] = TestScheme, ["Jwt:Audience"] = TestScheme,
                 ["Jwt:SecretKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)),
                 ["ConsultationGeocoding:PhotonSearchUrl"] = "https://photon.example/api/",

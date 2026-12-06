@@ -43,8 +43,9 @@ public sealed class EnvironmentFileTests : IDisposable
         var jwt = services.GetRequiredService<IOptions<JwtOptions>>().Value;
         Assert.Equal("user-secrets-fallback", jwt.Audience);
         Assert.Equal(signingKey, jwt.SecretKey);
-        Assert.Equal("literal=key#suffix", services.GetRequiredService<IOptions<PayOsSettings>>().Value.ApiKey);
-        Assert.True(services.GetRequiredService<IPayOsClient>().IsConfigured);
+        var payOs = services.GetRequiredService<IOptions<PayOsSettings>>().Value;
+        Assert.Equal("literal=key#suffix", payOs.ApiKey);
+        Assert.True(payOs.IsConfigured);
     }
 
     [Fact]
@@ -53,6 +54,22 @@ public sealed class EnvironmentFileTests : IDisposable
         var config = Load("PayOS__ReturnUrl=https://example.test/return\nPayOS__CancelUrl=https://example.test/cancel");
         using var services = new ServiceCollection().AddInfrastructure(config).BuildServiceProvider();
         Assert.False(services.GetRequiredService<IPayOsClient>().IsConfigured);
+    }
+
+    [Fact]
+    public async Task Configured_payment_adapter_refuses_network_operations_in_testing()
+    {
+        var settings = Options.Create(new PayOsSettings
+        {
+            ClientId = "fixture", ApiKey = "fixture", ChecksumKey = "fixture",
+            ReturnUrl = "https://example.test/return", CancelUrl = "https://example.test/cancel"
+        });
+        var environment = new TestEnvironment();
+        var adapter = new PayOsSdkClient(settings, environment: environment);
+        Assert.False(adapter.IsConfigured);
+        var status = await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.GetPaymentStatusAsync(1, default));
+        Assert.Equal("Test payments require a PayOS mock.", status.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.CancelPaymentLinkAsync(1, default));
     }
 
     [Fact]
@@ -89,5 +106,14 @@ public sealed class EnvironmentFileTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+
+    private sealed class TestEnvironment : Microsoft.Extensions.Hosting.IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Testing";
+        public string ApplicationName { get; set; } = "FarmMonitoring.UnitTests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
+            new Microsoft.Extensions.FileProviders.NullFileProvider();
     }
 }

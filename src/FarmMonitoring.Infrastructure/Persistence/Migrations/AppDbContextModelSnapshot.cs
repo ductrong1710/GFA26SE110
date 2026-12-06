@@ -3734,6 +3734,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("email_attempts");
 
+                    b.Property<string>("EmailKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("email_kind");
+
                     b.Property<string>("ErrorMessage")
                         .HasColumnType("text")
                         .HasColumnName("error_message");
@@ -7531,6 +7536,20 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(0)
                         .HasColumnName("password_version");
 
+                    b.Property<int?>("RecoveryCodeFailures")
+                        .HasColumnType("integer")
+                        .HasColumnName("recovery_code_failures");
+
+                    b.Property<DateTimeOffset?>("RecoveryFailureWindowStartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recovery_failure_window_started_at");
+
+                    b.Property<int>("RecoveryWindowFailures")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("recovery_window_failures");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -9028,7 +9047,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FarmMonitoring.Domain.Entities.User", "User")
-                        .WithMany()
+                        .WithMany("Notifications")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
@@ -10330,6 +10349,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.User", b =>
                 {
+                    b.Navigation("Notifications");
+
                     b.Navigation("UserFarms");
 
                     b.Navigation("UserRoles");

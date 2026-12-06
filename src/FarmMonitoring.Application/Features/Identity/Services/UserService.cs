@@ -1,11 +1,12 @@
 using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.Auth;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 
 namespace FarmMonitoring.Application.Features.Users;
 
-public sealed class UserService(IUserRepository repository, IPasswordService passwords, TimeProvider clock,
+public sealed class UserService(IUserRepository repository, AccountProvisioning provisioning, TimeProvider clock,
     IValidator<CreateUserRequest> createValidator, IValidator<UpdateUserRequest> updateValidator,
     IValidator<UserStatusRequest> statusValidator, IValidator<UserRolesRequest> rolesValidator,
     IValidator<PageQuery> pageValidator)
@@ -22,7 +23,7 @@ public sealed class UserService(IUserRepository repository, IPasswordService pas
     {
         await createValidator.ValidateAndThrowAsync(request, ct);
         var user = new User { Email = NormalizeEmail(request.Email), FullName = request.FullName.Trim(), CreatedAt = clock.GetUtcNow() };
-        user.PasswordHash = passwords.Hash(user, request.Password);
+        provisioning.Prepare(user);
         foreach (var role in await repository.GetRolesAsync(request.Roles, ct))
             user.UserRoles.Add(new UserRole { RoleId = role.Id, Role = role });
         repository.Add(user);

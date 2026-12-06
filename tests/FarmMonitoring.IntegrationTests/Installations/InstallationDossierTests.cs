@@ -23,7 +23,7 @@ public sealed class InstallationDossierTests(ApiFactory factory)
             if (isolatedEngineerEmail == null)
             {
                 using var admin = await Login("admin@example.com");
-                isolatedEngineerEmail = await ConsultationTestAssignment.CreateEngineerAsync(admin);
+                isolatedEngineerEmail = await ConsultationTestAssignment.CreateEngineerAsync(factory, admin);
             }
             email = isolatedEngineerEmail;
         }
@@ -128,7 +128,7 @@ public sealed class InstallationDossierTests(ApiFactory factory)
         Assert.Equal(requestId, ready[0].GetProperty("id").GetInt32());
         Assert.Equal(lead.CustomerName, ready[0].GetProperty("customerName").GetString());
         // Existing assignment API is available immediately after this one approval.
-        var technician = await Data(await admin.PostAsJsonAsync("/api/users", new { email = $"tech-{Guid.NewGuid():N}@example.com", fullName = "Technician", password = "Test-password-123!", roles = new[] { "Technician" } }));
+        var technician = await Data(await factory.CreateFixtureUserAsync(admin, new { email = $"tech-{Guid.NewGuid():N}@example.com", fullName = "Technician", password = "Test-password-123!", roles = new[] { "Technician" } }));
         var job = await Data(await admin.PostAsJsonAsync($"/api/installation-requests/{requestId}/jobs", new {
             technicianId = technician.GetProperty("id").GetInt32(), scheduledAt = DateTimeOffset.UtcNow.AddDays(11), note = "Install approved garden"
         }));
@@ -149,7 +149,7 @@ public sealed class InstallationDossierTests(ApiFactory factory)
         using var engineer = await Login("engineer@example.com"); using var admin = await Login("admin@example.com"); using var owner = await Login("owner@example.com");
         var setup = await Prepare(engineer); var path = $"/api/installation-dossiers/{setup.Proposal}";
         var email = $"other-{Guid.NewGuid():N}@example.com";
-        await Data(await admin.PostAsJsonAsync("/api/users", new { email, fullName = "Other engineer", password = "Test-password-123!", roles = new[] { "FarmEngineer" } }));
+        await Data(await factory.CreateFixtureUserAsync(admin, new { email, fullName = "Other engineer", password = "Test-password-123!", roles = new[] { "FarmEngineer" } }));
         using var other = await Login(email);
         Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsJsonAsync(path + "/submit", Submission("owner@example.com"))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path + "/submit", Submission("owner@example.com"))).StatusCode);

@@ -4,6 +4,8 @@ using System.Text.Json;
 using PayOS;
 using PayOS.Models.V2.PaymentRequests;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Hosting;
+using FarmMonitoring.Infrastructure.BackgroundJobs;
 
 namespace FarmMonitoring.Infrastructure;
 
@@ -31,13 +33,16 @@ public sealed class PayOsSettings
     private static bool IsHttps(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 }
 
-public sealed class PayOsSdkClient(IOptions<PayOsSettings> options, ILogger<PayOsSdkClient>? logger = null) : IPayOsClient
+public sealed class PayOsSdkClient(IOptions<PayOsSettings> options, ILogger<PayOsSdkClient>? logger = null,
+    IHostEnvironment? environment = null) : IPayOsClient
 {
     private readonly PayOsSettings settings = options.Value;
-    public bool IsConfigured => settings.IsConfigured;
+    public bool IsConfigured => !SmtpEmailSender.IsTestProcess(environment) && settings.IsConfigured;
 
-    private PayOSClient Client()
+    private PayOSClient Client(bool offlineVerification = false)
     {
+        if (!offlineVerification && SmtpEmailSender.IsTestProcess(environment))
+            throw new InvalidOperationException("Test payments require a PayOS mock.");
         if (string.IsNullOrWhiteSpace(settings.ClientId) || string.IsNullOrWhiteSpace(settings.ApiKey) || string.IsNullOrWhiteSpace(settings.ChecksumKey))
             throw new InvalidOperationException("PayOS credentials are not configured.");
         return new PayOSClient(new PayOSOptions { ClientId = settings.ClientId, ApiKey = settings.ApiKey, ChecksumKey = settings.ChecksumKey });
@@ -69,7 +74,7 @@ public sealed class PayOsSdkClient(IOptions<PayOsSettings> options, ILogger<PayO
         PayOS.Models.Webhooks.WebhookData webhook;
         try
         {
-            webhook = await Client().Webhooks.VerifyAsync(rawJson);
+            webhook = await Client(offlineVerification: true).Webhooks.VerifyAsync(rawJson);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

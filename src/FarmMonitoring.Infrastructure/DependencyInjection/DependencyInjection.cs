@@ -1,4 +1,5 @@
 using FarmMonitoring.Application.Features.Consultations;
+using FarmMonitoring.Application.Features.Auth;
 using FarmMonitoring.Application.Features.TechnicalFees;
 using FarmMonitoring.Application.Features.CropFlex;
 using FarmMonitoring.Application.Features.PublicInformation;
@@ -38,6 +39,9 @@ public static class DependencyInjection
             options.UseNpgsql(provider.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString));
         services.AddScoped<IAuthRepository, AuthRepository>();
         services.AddScoped<IPasswordRecoveryRepository, PasswordRecoveryRepository>();
+        services.AddScoped<AccountProvisioning>();
+        services.AddSingleton<IAccountSetupToken, AccountSetupToken>();
+        services.AddSingleton<IRecoveryCodeHasher, RecoveryCodeHasher>();
         services.AddSingleton<PasswordResetQueue>();
         services.AddSingleton<IPasswordResetQueue>(provider => provider.GetRequiredService<PasswordResetQueue>());
         services.AddHostedService<PasswordResetWorker>();

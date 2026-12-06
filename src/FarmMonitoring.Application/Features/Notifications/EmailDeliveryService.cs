@@ -1,4 +1,7 @@
+using System.Net.Mail;
+using FarmMonitoring.Application.Features.Auth;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 
 namespace FarmMonitoring.Application.Features.Alerts;
@@ -6,6 +9,7 @@ namespace FarmMonitoring.Application.Features.Alerts;
 public sealed class EmailDeliverySettings
 {
     public string? ConsultationAppUrl { get; set; }
+    public bool AllowLoopbackAccountSetup { get; set; }
     public bool Enabled { get; set; }
     public bool WorkerEnabled { get; set; } = true;
     public int IntervalSeconds { get; set; } = 30;
@@ -13,11 +17,22 @@ public sealed class EmailDeliverySettings
     public int TimeoutSeconds { get; set; } = 30;
 }
 
-public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IEmailSender sender, EmailDeliverySettings settings, TimeProvider clock)
+public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IEmailSender sender, EmailDeliverySettings settings,
+    TimeProvider clock, IAccountSetupToken? setupTokens = null)
 {
     public async Task RunOnceAsync(CancellationToken ct)
     {
         if (!settings.Enabled) return;
+        if (setupTokens is not null)
+        {
+            for (var i = 0; i < settings.BatchSize; i++)
+            {
+                var now = clock.GetUtcNow();
+                var notice = await repository.ClaimAccountSetupAsync(now, now.AddSeconds(settings.TimeoutSeconds + 30), ct);
+                if (notice is null) break;
+                await DeliverSetupAsync(notice, setupTokens, ct);
+            }
+        }
         for (var i = 0; i < settings.BatchSize; i++)
         {
             var processed = await repository.ProcessNextAsync(async notification =>
@@ -55,5 +70,54 @@ public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IE
             }, ct);
             if (!processed) break;
         }
+    }
+
+    private async Task DeliverSetupAsync(Notification notice, IAccountSetupToken tokens, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var user = notice.User;
+        var token = tokens.Create(user);
+        var attempts = notice.EmailAttempts ?? 0;
+        var role = user.UserRoles.Count == 1 ? user.UserRoles.Single().Role.Name : null;
+        var status = NotificationStatus.FAILED;
+        DateTimeOffset? retryAt = null;
+        string? error = "The account setup link has expired or been replaced.";
+        if (user.IsActive && user.PasswordResetExpiresAt > now && user.PasswordResetHash == AccountProvisioning.Hash(token)
+            && role is RoleNames.FarmEngineer or RoleNames.Technician or RoleNames.FarmOwner)
+        {
+            if (!Uri.TryCreate(settings.ConsultationAppUrl, UriKind.Absolute, out var site)
+                || !string.IsNullOrEmpty(site.UserInfo) || !string.IsNullOrEmpty(site.Query) || !string.IsNullOrEmpty(site.Fragment)
+                || !(site.Scheme == Uri.UriSchemeHttps && !site.IsLoopback ||
+                    settings.AllowLoopbackAccountSetup && site.Scheme == Uri.UriSchemeHttp && site.IsLoopback))
+                error = "A public HTTPS application URL is required for account setup.";
+            else
+            {
+                var link = new Uri(site, "/dat-lai-mat-khau#setup=" + token);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
+                attempts++;
+                try
+                {
+                    await sender.SendAsync(AccountEmailTemplates.Setup(notice.Id, user.Email, user.FullName, role, link, now.Year), timeout.Token);
+                    status = NotificationStatus.SENT;
+                    error = null;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (SmtpException ex) when ((int)ex.StatusCode is >= 400 and <= 599)
+                {
+                    error = "The email server rejected the account setup message.";
+                    if (attempts <= 3)
+                    {
+                        status = NotificationStatus.PENDING;
+                        retryAt = now.AddMinutes(1 << (attempts - 1));
+                    }
+                }
+                catch (Exception)
+                {
+                    error = "Account setup email delivery could not be confirmed.";
+                }
+            }
+        }
+        await repository.FinishAccountEmailAsync(notice.Id, status, clock.GetUtcNow(), error, attempts, retryAt, ct);
     }
 }

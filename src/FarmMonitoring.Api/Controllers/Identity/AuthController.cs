@@ -4,6 +4,7 @@ using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace FarmMonitoring.Api.Controllers;
 
@@ -14,19 +15,23 @@ namespace FarmMonitoring.Api.Controllers;
 public sealed class AuthController(AuthService auth, PasswordRecoveryService passwords) : ControllerBase
 {
     [HttpPost("forgot-password")]
+    [EnableRateLimiting("recovery-issue")]
+    [ProducesResponseType<ApiError>(StatusCodes.Status429TooManyRequests)]
     [AllowAnonymous]
     public async Task<ActionResult<ApiResponse<object>>> ForgotPassword(ForgotPasswordRequest request, CancellationToken ct)
     {
         await passwords.ForgotAsync(request, ct);
-        return Ok(ApiResponse<object>.Ok(new { }, "If the account is eligible, password reset instructions will be sent."));
+        return Ok(ApiResponse<object>.Ok(new { }, "Yêu cầu đã được tiếp nhận. Nếu tài khoản đủ điều kiện, hệ thống sẽ gửi mã khôi phục."));
     }
 
     [HttpPost("reset-password")]
+    [EnableRateLimiting("recovery-verify")]
+    [ProducesResponseType<ApiError>(StatusCodes.Status429TooManyRequests)]
     [AllowAnonymous]
     public async Task<ActionResult<ApiResponse<object>>> ResetPassword(ResetPasswordRequest request, CancellationToken ct)
     {
         await passwords.ResetAsync(request, ct);
-        return Ok(ApiResponse<object>.Ok(new { }, "Password reset. Sign in again."));
+        return Ok(ApiResponse<object>.Ok(new { }, "Đã đặt lại mật khẩu. Vui lòng đăng nhập lại."));
     }
 
     [HttpPost("change-password")]
