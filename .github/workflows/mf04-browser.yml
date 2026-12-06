@@ -27,6 +27,7 @@ jobs:
       Monitoring__Enabled: 'false'
       SMARTFARM_AUTOMATED_TEST: '1'
       SMARTFARM_TEST_SMTP_PORT: '5190'
+      TEST_POSTGRES_PORT: '55432'
       MaintenanceScheduler__Enabled: 'false'
       RentalExpiration__Enabled: 'false'
       Cors__AllowedOrigins__0: http://127.0.0.1:5179
@@ -58,14 +59,14 @@ jobs:
         run: |
           pg_password=$(openssl rand -hex 32)
           echo "::add-mask::$pg_password"
-          docker run -d --rm --name browser-postgres -p 127.0.0.1:5432:5432 \
+          docker run -d --rm --name browser-postgres -p "127.0.0.1:${TEST_POSTGRES_PORT}:5432" \
             -e POSTGRES_USER=auth_test -e POSTGRES_PASSWORD="$pg_password" postgres:18
           for attempt in $(seq 1 30); do
             if docker exec browser-postgres pg_isready -h 127.0.0.1 -U auth_test -d postgres; then break; fi
             sleep 1
           done
           docker exec browser-postgres pg_isready -h 127.0.0.1 -U auth_test -d postgres
-          conn="Host=127.0.0.1;Port=5432;Database=postgres;Username=auth_test;Password=$pg_password"
+          conn="Host=127.0.0.1;Port=${TEST_POSTGRES_PORT};Database=postgres;Username=auth_test;Password=$pg_password"
           echo "TEST_POSTGRES_CONNECTION=$conn" >> "$GITHUB_ENV"
           echo "ConnectionStrings__DefaultConnection=$conn" >> "$GITHUB_ENV"
           echo "Jwt__SecretKey=$(openssl rand -base64 48 | tr -d '\n')" >> "$GITHUB_ENV"
