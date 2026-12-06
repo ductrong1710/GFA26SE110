@@ -42,8 +42,7 @@ jobs:
       - name: Check out backend contract
         uses: actions/checkout@v6
         with:
-          # This same-repository release PR depends on the Backend PR's account setup contract.
-          ref: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/installation-consulting' && 'feature/mf01-rental-workflow' || 'BackEnd' }}
+          ref: BackEnd
           path: BackEnd
           persist-credentials: false
       - uses: actions/setup-node@v4
