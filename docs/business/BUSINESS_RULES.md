@@ -1187,7 +1187,7 @@ The worker recovers a missing first checkout from the approved proposal or accep
 4. Commit and push the MF01 documentation, pass CI and merge the documentation pull request.
 5. B9.4.3 đã triển khai cấp tài khoản, khôi phục mật khẩu và sửa tại chỗ MF03. Đã kiểm thử PayOS mock và callback mẫu lúc đăng ký webhook. Giao dịch thật và giao thư đến hộp Gmail thật tiếp tục xác minh riêng.
 6. B9.4.4 đã đưa workbook ba sheet, DriverCode và BoardProfile vào bản chạy Docker. Kiểm chứng thiết bị và firmware vật lý thuộc luồng lắp đặt.
-7. Complete B9.5 CropFlex.
+7. B9.5 nối quyết định báo giá dự kiến với công tác MF01, nghiệm thu, quyết toán và thanh toán riêng cho chuyển cây.
 8. Continue the agreed roadmap.
 
 ### B9.4.3–B9.4.4 · Điều kiện triển khai và xác minh
@@ -1195,3 +1195,54 @@ The worker recovers a missing first checkout from the approved proposal or accep
 Xác minh migration trên PostgreSQL cô lập, sao lưu database UAV và kiểm tra phục hồi trước khi áp dụng migration nghiệp vụ. Sau khi cập nhật origin công khai, xác minh đường dẫn HTTPS, return/cancel URL, email và callback đăng ký webhook. Callback đăng ký chứng minh Backend nhận và xác thực được thông điệp của nhà cung cấp. Khi có giao dịch thật do người dùng thực hiện, đối chiếu riêng đơn hàng, tiền đã thu và điều kiện kích hoạt hợp đồng.
 
 Kiểm thử tự động và thao tác trình duyệt do Codex thực hiện dùng TestMailbox hoặc SMTP giả trên loopback, PostgreSQL cô lập khi có ghi và PayOS mock cho luồng thanh toán. Điều này áp dụng cho email phát sinh từ worker. Xác minh API và database đúng lượt chạy trước khi nhập dữ liệu. Khi thiếu môi trường cô lập, dừng kiểm thử. Với Docker nghiệp vụ, localhost:8081 hoặc Tunnel, kiểm tra chỉ đọc. Gửi Gmail thật chỉ khi có cho phép rõ ràng. Xem [mức triển khai và kiểm chứng](MF01_BUSINESS_WORKFLOWS.md#kiem-chung-b943-b944).
+
+### B9.5 · Thực hiện và quyết toán chuyển cây
+
+**Trạng thái.** IMPLEMENTED cho nhánh có và không cần công tác, khóa phương án và bảo vệ Gateway dùng chung. TESTED trên PostgreSQL cô lập và browser với PayOS mock. Bằng chứng firmware/phần cứng thật ở mức UNVERIFIED. [Đối chiếu MF01 Bước 26](MF01_BUSINESS_WORKFLOWS.md#buoc-26)
+
+Khi Owner chấp nhận báo giá dự kiến, cây hiện hành vẫn lấy từ lần chuyển đổi hoàn tất mới nhất trong kỳ thuê. Với phương án không cần công tác, Admin công bố kết quả theo số tiền của báo giá đã duyệt. Khi giữ nguyên thiết bị và thực tế không phát sinh chênh lệch hoặc phí hợp lệ, quyết toán là 0 VNĐ. Bảng giá hiện hành chưa quy định phí cấu hình từ xa. Một báo giá hợp lệ có số tiền dương cần xác nhận và thanh toán theo quy trình B9.5.
+
+Phương án có công tác sử dụng nhiệm vụ lắp đặt MF01. Admin phân công theo lịch KTV, trụ sở và thời hạn báo giá. KTV gửi số lượng và dự phòng để Admin duyệt, sau đó ghi serial và gửi duyệt xuất kho. KTV nộp báo cáo có minh chứng. Admin duyệt báo cáo và Owner nghiệm thu hoặc phản ánh để xử lý lại. Sau khi KTV về trụ sở, Admin chốt quyết toán dựa trên báo cáo, ngày thực hiện, phạm vi và đơn giá đã chốt.
+
+**Khóa phương án sau xuất kho.** Backend khóa phương án từ khi Owner chấp nhận hoặc kho duyệt xuất serial. Sau khi KTV nhận thiết bị vật lý, Backend từ chối sửa SKU hoặc số lượng đã chốt. Nếu cần loại thiết bị khác, KTV báo trở ngại cho Admin. Không tự đổi hoặc duyệt lại phương án thương mại, sinh báo giá mới, điều chỉnh tiền cọc hay sửa hợp đồng thuê lần đầu đã ký. Trả serial không mở lại phương án.
+
+**Ngoại lệ thiết bị lỗi.** KTV có thể sửa hoặc dùng serial dự phòng cùng SKU đã được phê duyệt và xuất đúng công tác MF01. Dùng spare hợp lệ không cần duyệt lại phương án thuê. Hồ sơ giữ sự cố, serial lỗi, cách xử lý, serial thay thế và kết quả kiểm thử lại. Nếu thiếu thiết bị hoặc kiểm thử chưa đạt, KTV báo cáo chưa hoàn thành để Admin xử lý. Thiết bị đã xuất tiếp tục được theo dõi đến khi KTV về HQ, bàn giao và kho kiểm tra. Các bước công tác dùng giới hạn lịch, duyệt kho hai bước, pickup gate và nghiệm thu MF01 hiện hành. [Khóa phương án](../../src/FarmMonitoring.Infrastructure/Repositories/Rentals/CropConversionRepository.Estimates.cs) · [Xử lý thiết bị lỗi](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Devices.cs)
+
+Phương án di chuyển, thay hoặc gỡ thiết bị phải giữ Gateway và các liên kết còn phục vụ Zone khác đang thuê hợp lệ. Backend đối chiếu quyền thuê và liên kết thiết bị khi lập hoặc chấp nhận phương án, lập lịch, lưu cấu hình, xử lý báo cáo và trước khi quyết toán hoặc hoàn tất. Khi có xung đột, KTV ghi nhận công tác chưa hoàn tất và Admin xử lý theo quy trình hiện hành.
+
+Quyết toán lưu phiên bản, hash, số tiền, phạm vi thực hiện và xác nhận của Owner. Bản thay đổi cần Owner xác nhận lại. Owner thanh toán khoản dương bằng loại giao dịch `CROP_CONVERSION` độc lập. Khoản 0 VNĐ đi qua bước xác nhận phù hợp và lưu chứng từ. Chênh lệch giảm có thông báo đối chiếu tài chính. PDF xác nhận quyết toán liên kết hợp đồng gốc và lưu riêng. Nội dung PDF thuê đã ký được giữ theo phiên bản đã ký.
+
+Backend hoàn tất và ghi hiệu lực khi đủ điều kiện nghiệm thu, xác nhận và thanh toán. Cùng giao dịch hoàn tất, Backend ghi hạn mức CropFlex thực dùng, hoàn phần hạn mức còn dư và đối chiếu serial cùng quyền thiết bị.
+
+Giới hạn CropFlex tính bằng tiền. Báo giá chưa chấp nhận hết hạn thông báo Owner và Admin. Báo giá đã chấp nhận chờ thực hiện tới cuối ngày dự kiến theo giờ Việt Nam hoặc hết kỳ thuê, lấy mốc sớm hơn. Hạn xử lý báo cáo và xác nhận quyết toán tối đa 48 giờ, chặn theo kỳ thuê. Công tác chưa khởi hành với kho chưa bàn giao serial có thể đóng sau khi kiểm tra giao dịch. Khi đã khởi hành, kho đã bàn giao thiết bị hoặc giao dịch còn cần đối soát, hồ sơ quá hạn chuyển ngoại lệ. Giao dịch và lượt giữ được xử lý theo kết quả đối chiếu.
+
+### B9.7 · Gia hạn hợp đồng điện tử theo Zone
+
+- Owner đề nghị theo tháng hoặc ngày khi Zone còn hạn. Admin duyệt báo giá và Owner xác nhận trước khi tạo PayOS. Sau hạn, Admin ghi lý do hỗ trợ và gửi link 24 giờ sau khi liên hệ khách. Thiết bị phải còn đủ điều kiện.
+- Dùng đơn giá đã chốt, làm tròn VNĐ theo công thức thuê hiện có. Tài sản chung cấp Farm chỉ tính phần thời gian chưa được trả. Các đề nghị có tài sản chung được tuần tự hóa theo hợp đồng. Thiếu căn cứ giá thì chặn. Cọc, phí lắp đặt, CropFlex và ưu đãi video tiếp tục theo hợp đồng hiện có.
+- Worker nhắc trong cửa sổ bảy ngày trước hạn, chống trùng theo Zone, mốc hết hạn và người nhận. Kỳ mới có mốc nhắc riêng. Quyền thuê vẫn theo kỳ cũ khi chờ thanh toán hoặc đối soát.
+- Giao dịch `RENTAL_RENEWAL` chỉ áp dụng sau xác minh đúng và đủ. Trả hợp lệ trước hạn nhưng webhook báo chậm vẫn hoàn tất. Trả muộn, sai, thiếu hoặc chưa rõ phải qua đối soát hoặc xử lý ngoại lệ có lịch sử. Không tự hoàn tiền.
+- Kỳ trước hạn nối từ mốc cũ. Kỳ sau gián đoạn bắt đầu từ lúc xác nhận. Lưu kỳ hiệu lực, phụ lục, giao dịch và lịch sử. Giữ PDF đã ký. Quyền Mission và IoT kiểm theo Zone/Farm tại mốc tương ứng.
+- B9.8 dùng guard B9.7 khi lập lịch, xuất phát, bắt đầu tháo và ghi nhận tháo serial. Gia hạn đã xác minh có thể hủy lịch chưa xuất phát. Với lịch đã xuất phát, Backend kiểm lại trước khi cho tháo. Admin cần hủy lịch xung đột trước khi tạo link hỗ trợ sau hạn. Khi đã bắt đầu tháo, việc gia hạn xung đột chuyển sang xử lý ngoại lệ theo B9.7.
+
+### B9.8 · Thu hồi khi Zone hết hạn hoặc hợp đồng điện tử đã hủy
+
+**Backend và Frontend.** Màn Thu hồi thiết bị xác định phạm vi từ serial còn lắp, kỳ thuê hiện hành và snapshot hủy hợp lệ. Chuyến công tác dùng chung lịch, lộ trình OSRM, giới hạn theo ngày và mốc về HQ của MF01. Chuyến bay với firmware và phần cứng thật là UNVERIFIED.
+
+1. Khi một Zone hết hạn, dừng quyền thu thập dữ liệu mới trong Zone theo hợp đồng. Các Zone còn hạn tiếp tục hoạt động. Giữ liên kết hợp lệ, SensorNode, Channel, cấu hình và số đo lịch sử. Mission vận hành chỉ truy cập các Zone còn quyền. Dữ liệu offline có bằng chứng hợp lệ trước khi hết hạn vẫn theo quy tắc kiểm quyền tại thời điểm thu.
+2. Admin lập hoặc tiếp nhận hồ sơ, đối chiếu thiết bị theo liên kết thực tế rồi xếp lịch và phân công KTV. KTV thu hồi thiết bị riêng của Zone hết hạn và ghi từng serial thu được, hỏng, thiếu hoặc chưa thu. Giữ Sensor Gateway nếu còn Zone đang thuê phụ thuộc vào Gateway đó. Gateway chỉ phục vụ Zone hết hạn được đưa vào phạm vi thu hồi nếu đủ điều kiện. Giữ UAV/UAV Gateway cấp Farm khi còn Zone thuê hợp lệ. Kho chỉ nhập khả dụng sau khi KTV thực tế về HQ, bàn giao và serial đạt kiểm tra.
+3. Sau khi tháo và ghi serial, nếu Farm còn Zone hoạt động, KTV được bay kiểm tra kỹ thuật chỉ trong các Zone còn hạn, bằng UAV/Gateway còn quyền. Kiểm tra xung đột lịch bay, quyền Mission/UAV, an toàn và trạng thái thiết bị. KTV đánh giá kết nối và mẫu cảm biến, khắc phục trong phạm vi công tác và kiểm tra lại nếu cần. Lưu kết quả, sự cố và bằng chứng firmware vào hồ sơ thu hồi. Nếu không thể bay, thiếu bằng chứng hợp lệ hoặc kiểm tra chưa đạt, ghi chưa hoàn thành và báo Admin. Chuyến kiểm tra miễn phí, không tạo khoản thu hoặc giao dịch PayOS, không trừ ba chuyến định kỳ 08:00, 12:00 và 16:00 giờ Việt Nam. Thiết kế chuyến mua thêm theo yêu cầu tiếp tục thuộc B10/MF02.
+4. Khi Farm không còn Zone hoạt động, thu hồi toàn bộ thiết bị thuê còn lại đủ điều kiện, gồm UAV/UAV Gateway theo hợp đồng. Không yêu cầu bay kiểm tra Zone đã hết hạn. Thiết bị đã thu hồi kết thúc quyền vận hành và dữ liệu lịch sử tiếp tục được lưu.
+
+Admin duyệt báo cáo hoặc trả cho KTV bổ sung. Serial đã tháo tiếp tục ở trạng thái kho `Issued` đến khi Admin xác nhận tiếp nhận sau khi KTV về HQ, rồi kiểm kê riêng từng serial. Thiết bị đạt chuyển `Available`, hỏng chuyển `WaitingRepair`. Lượt kiểm kê lặp không sinh thêm bút toán kho. Trạng thái `Incomplete` cần ghi phương án cho các serial còn thiếu hoặc chưa thu. Serial đó vẫn có thể được đưa vào chuyến sau nếu còn đủ điều kiện.
+
+Xem [luồng MF01 Bước 29](MF01_BUSINESS_WORKFLOWS.md#buoc-29) và [bàn giao chuyến bay kiểm tra MF02](../devices/HANDOVER_MF02_BACKEND_DELTA.md#b98-mf02-bay-kiem-tra).
+
+### B9.9 · Thiếu thiết bị và chuyến lắp đặt bổ sung MF01
+
+- Backend chốt phạm vi thiếu trong snapshot báo cáo chưa hoàn thành, theo Farm hoặc Zone, SKU và dòng phương án đã duyệt. Thiết bị phải đang lắp, đúng vị trí và đạt kiểm tra áp dụng. Cảm biến thuộc bộ kiểm thử Farm phải có kết quả trên cấu hình hiện hành đã ACK. Mỗi vị trí chỉ tính một lần, kể cả từng thay serial. KTV không nhập số lượng bắt buộc.
+- Admin duyệt báo cáo rồi xếp chuyến trong cùng nhiệm vụ, với KTV cũ và giờ hẹn đã thống nhất. Chuyến trước phải về HQ. Nếu giờ không khả thi, trả lịch có lý do để KTV xác nhận lại với khách. Lượt kiểm thử một phần cung cấp bằng chứng cho báo cáo chưa hoàn thành. Nghiệm thu vẫn cần lần kiểm thử toàn Farm mới nhất đạt và Admin duyệt báo cáo hoàn thành.
+- Phiếu số lượng và phiếu serial là hai lần duyệt riêng. Kho phải đủ cho phạm vi chính và spare đề nghị; phiếu được duyệt toàn bộ. Spare cần lý do và chỉ dùng cùng SKU, còn tốt, chưa sử dụng và đã cấp đúng chuyến. Chỉ cấp serial sau khi đến khung giờ nhận tại HQ. Mỗi lần về HQ cập nhật theo serial đã bàn giao và tình trạng thực tế; thiết bị hỏng hoặc thiếu không tăng tồn khả dụng.
+- B9.5 lưu PDF quyết toán chuyển cây và xác nhận của FarmOwner. B9.6 lưu phiếu xác nhận thuê bổ sung theo phiên bản chính thức. Cả hai truy xuất được từ hợp đồng điện tử gốc và giữ nguyên bản đã ký. Ý nghĩa chữ ký/phụ lục pháp lý ở B9.6 cần quyết định nghiệp vụ riêng nếu sau này yêu cầu.
+
+Xem [Bước 20 trong luồng MF01](MF01_BUSINESS_WORKFLOWS.md#buoc-20).

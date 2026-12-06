@@ -8,7 +8,7 @@ Tài liệu này mô tả hợp đồng Backend hiện hành và các phần MF0
 - **Sai lệch cần xử lý:** Backend còn nhánh kiểm tra Mission theo model Tello trong TelloMissionRules và các điểm gọi. Cần xác định phạm vi tương thích trước khi thay bằng kiểm tra phù hợp với thiết kế Pixhawk/ArduPilot trong B10/MF02.
 - **Đã triển khai trong ứng dụng:** quyền theo Farm/Zone và serial, đăng ký quan hệ gateway, nhận cấu hình hiện trường, ACK, InstallationTest và tiếp nhận dữ liệu, phân biệt InstallationTest với Operational, quyền xem dữ liệu lịch sử theo bằng chứng sở hữu.
 - **Giới hạn:** Farm rental guard còn đóng. Không suy từ fixture hoặc Raspberry Pi mock rằng UAV và firmware thật đã hoạt động.
-- **Roadmap:** B9.4.3 đã kiểm thử PayOS mock và xác minh callback mẫu từ đăng ký webhook. Giao dịch PayOS thật còn chờ người dùng kiểm chứng. B9.7 xử lý gia hạn. B9.8 điều phối và hoàn tất thu hồi vật lý. B10/MF02 xử lý Mission nhiều Zone, lập lịch bay, firmware, phần cứng, video và các tích hợp UAV.
+- **Roadmap:** B9.4.3 đã kiểm thử PayOS mock và xác minh callback mẫu từ đăng ký webhook. Giao dịch PayOS thật còn chờ người dùng kiểm chứng. B9.7 xử lý gia hạn. B9.8 đã có Backend và màn thu hồi, hoàn kho và [bay kiểm tra sau thu hồi Zone](#b98-mf02-bay-kiem-tra). B10/MF02 xử lý Mission nhiều Zone, lập lịch bay, firmware, phần cứng, video và các tích hợp UAV.
 
 ## Đăng ký thiết bị, collection targets và quyền Mission
 
@@ -297,7 +297,7 @@ Màn KTV gửi danh sách `{serialId, signalPin?}` tới PUT `/field-work/connec
 | Driver | Tín hiệu | Chân dùng trong phương án | Kênh đo |
 | --- | --- | --- | --- |
 | `DHT11` | Digital | D1/GPIO5, D2/GPIO4, D5/GPIO14, D6/GPIO12, D7/GPIO13 | `air_temperature` và `air_humidity` dùng chung chân của một DHT11 |
-| `SOIL_MOISTURE_ANALOG` | Analog AO | A0, một cảm biến trên mỗi ESP8266 | `soil_moisture` |
+| `SOIL_MOISTURE` | Analog AO | A0, một cảm biến trên mỗi ESP8266 | `soil_moisture` |
 
 Danh sách Digital là các chân được chọn cho phương án, loại các chân boot strap, UART, flash và GPIO16. ADC trên chip ESP8266 có dải đầu vào 0–1,0 V. Dải tại đầu A0 của board phụ thuộc mạch chia áp của chính board. Đối chiếu schematic hoặc đo dải AO của module với A0 của board cụ thể trước khi đấu. Đo hai mốc khô và ướt với đất, nguồn và module thực tế. Các giá trị `800/350` trong source là mặc định thử nghiệm. Catalog giữ mã phép đo, chưa có phép chuyển giá trị ADC sang phần trăm đã được xác minh.
 
@@ -388,6 +388,8 @@ Kiểm chứng tại B10/MF02: kết nối Raspberry Pi với Pixhawk qua giao t
 - Áp dụng một lần theo Farm. Không chọn ngày, không cấp lại theo tháng, Zone, thiết bị, chủ Farm, gia hạn, thuê bổ sung thiết bị, bổ sung Zone hoặc chuyển đổi cây trồng.
 - Dịch vụ UAV trả phí duy nhất là mua thêm chuyến bay theo yêu cầu. Không bán riêng quyền quay trong chuyến định kỳ, gói video tháng, ngày video miễn phí bổ sung hoặc nâng cấp trả phí chuyến định kỳ.
 - MF02/B10 triển khai Google Drive, xem và tải xuống theo quyền Farm, hiển thị thời hạn và xóa tự động tệp hết hạn. Thời hạn tính từ ngày quay: 30 ngày với video miễn phí và 90 ngày với chuyến bay trả phí. Giữ dữ liệu cảm biến, lịch sử chuyến bay, thanh toán và hồ sơ liên quan khi xóa tệp. Xác định dung lượng, quota và phương thức tích hợp Drive khi triển khai.
+
+<a id="mf02-chuyen-bay-tra-phi"></a>
 
 ## Chuyến bay trả phí theo yêu cầu (B10/MF02)
 
@@ -606,3 +608,138 @@ Các trường hợp không thể thực hiện chuyến bay sau thanh toán, h�
 - InstallationTest giữ đường dẫn, cấu hình và dữ liệu kiểm thử hiện có. Kích hoạt không chép kết quả InstallationTest vào dữ liệu Operational, không xuất kho lượt hai. Farm rental guard production giữ nguyên.
 - API chi tiết hợp đồng bổ sung farmEndsAt, paymentStage, canCancel. Hủy trước kích hoạt sinh CANCELLED_AWAITING_RETRIEVAL, khóa checkout và kích hoạt, giữ danh sách serial ở Farm cho B9.8. Phân công, di chuyển, kiểm kê và hoàn kho tiếp tục ở B9.8.
 - Triển khai lịch video, lưu video, Google Drive và chuyến trả phí vẫn thuộc B10/MF02.
+
+## Xác minh danh mục phần cứng và firmware trước tích hợp chính thức
+
+Đối chiếu source ngày 07/12/2026 trên Backend `2d936f6` và Frontend `d5a2271`. Đợt này đọc thêm các nhánh thiết bị trên GitHub. Trọng xác nhận nhánh, commit, build và cấu hình thực tế đang chạy trên từng thiết bị. Hai nhánh Pi có phạm vi khác nhau. `RaspberryPi` còn code Tello. Nhánh `pi` đã bỏ bộ điều khiển bay Tello. [ESP6288 `5548086`](https://github.com/ductrong1710/GFA26SE110/tree/5548086f21ec85c36211ec586a8077cd68bdb54c) · [RaspberryPi `755dd16`](https://github.com/ductrong1710/GFA26SE110/tree/755dd16600a4381165b6451f329c2e2f3d117da2) · [pi `cdb8d30`](https://github.com/ductrong1710/GFA26SE110/tree/cdb8d307c76b2a6073bf2044df120f5e5a161dd6) · [ESP32 `4e313ba`](https://github.com/ductrong1710/GFA26SE110/tree/4e313ba43d9ab2ca2a445e52b0e5daafea261ae6)
+
+`IMPLEMENTED` có code cho phạm vi ghi trong bảng. `PARTIALLY_IMPLEMENTED` có một phần của luồng. `PENDING` còn bước chưa có trong source đã đọc. `UNVERIFIED` thiếu bằng chứng về bản đang chạy, thiết bị thật hoặc khả năng tương thích. Build, host test, mock và integration test chỉ cung cấp bằng chứng phần mềm.
+
+### A. Danh mục thiết bị Trọng cần xác nhận
+
+Trọng ghi một dòng cho mỗi model hoặc revision thực tế và ghi số lượng theo loại. Mỗi dòng cần có tên, model, revision, vai trò, SKU hoặc loại SKU, DriverCode/BoardProfile nếu áp dụng, thông số và chức năng liên quan, nhánh/commit/build firmware, trạng thái kiểm thử thật, thiết bị hoặc serial mẫu, ngày/người kiểm tra, đường dẫn bằng chứng và thông tin còn thiếu. Ví dụ SKU trong Excel và thiết bị trong fixture chỉ dùng để minh họa.
+
+| Nhóm và vai trò | SKU/profile đối chiếu | Cần xác nhận và bằng chứng |
+| --- | --- | --- |
+| UAV và linh kiện bay | `UAV` cho bộ UAV. Ghi linh kiện thuộc bộ hay có SKU riêng theo cách quản lý thực tế. | Xác nhận model/revision Flight Controller, ArduPilot, GPS, ESC, động cơ, nguồn, pin và các module đi kèm. Thiết kế nêu Pixhawk 6C. Đối chiếu nhãn, firmware và danh mục linh kiện với biên bản lab. **UNVERIFIED**. |
+| UAV Gateway | `UAV_GATEWAY` | Xác nhận Raspberry Pi Zero 2 W, revision, hệ điều hành, nguồn, lưu trữ, kết nối vật lý và giao thức thực với Pixhawk 6C. Ghi nguồn GPS/telemetry, sơ đồ kết nối và log giao tiếp theo build. **UNVERIFIED**. |
+| Sensor Gateway | `SENSOR_GATEWAY` và BoardProfile đã đối chiếu | Xác nhận model, PCB, chip/module, pinout, nguồn, dải A0 và số cảm biến có thể đấu đồng thời. Đính kèm ảnh bo, schematic hoặc pinout và log kiểm tra. **UNVERIFIED**. |
+| Cảm biến | `SENSOR` và DriverCode theo model | Kiểm số loại và số lượng, module, nguồn, giao thức, tín hiệu, phép đo, đơn vị, dải và hiệu chuẩn. Đính kèm thông số, ảnh module, mẫu đọc thật và giá trị tham chiếu. **UNVERIFIED**. |
+| Thiết bị bổ sung | Đề xuất SKU/loại phù hợp vai trò thực tế | Liệt kê thiết bị hoặc phụ kiện thực sự dùng mà Backend chưa có, chức năng và lý do cần quản lý riêng. Đính kèm nhận dạng và đề nghị mapping catalog. **UNVERIFIED**. |
+
+### B. DriverCode, BoardProfile và mã kênh
+
+| Mã Backend | Source đã đối chiếu | Trọng cần xác nhận |
+| --- | --- | --- |
+| `DHT11` | Driver **IMPLEMENTED** trên ESP8266. Backend khai báo Digital với `air_temperature` và `air_humidity`. Manifest dùng `TEMPERATURE`/`HUMIDITY`, payload dùng `temperature`/`humidity`. Registry hiện có một instance DHT11. | Xác nhận module, chân và nguồn, bản driver, khả năng đọc thật và tương thích API. Đối chiếu °C, độ ẩm tương đối %, hai giá trị cùng mẫu và hai kênh của đúng serial. Ghi nhu cầu thêm instance/driver nếu cấu hình thực tế khác. |
+| `SOIL_MOISTURE` | Tích hợp **PARTIALLY_IMPLEMENTED**. Mã driver đã thống nhất với manifest ESP8266. Payload firmware dùng `soilMoisture` và manifest ghi đơn vị `%`. Catalog Backend giữ phép đo `soil_moisture`. Mốc ADC mặc định thuộc cấu hình thử. | Xác nhận đầu dò có thật, tín hiệu, dải AO/A0 và hiệu chuẩn đo được. Phân biệt giá trị ADC thô với giá trị đã quy đổi, đối chiếu đơn vị/format và chứng minh Backend nhận đúng mã kênh. |
+| `NODEMCU_V2_ESP12E` | Backend tham chiếu pin profile từ target `nodemcuv2`. `nodemcuv2_physical` trong `platformio.ini` là target build. PCB triển khai **UNVERIFIED**. | **Người dùng chưa xác nhận đây là board chính thức.** Trọng xác nhận NodeMCU V2/ESP-12E có đúng với bo thực tế. Nếu khác, cung cấp tên, revision PCB, chip, sơ đồ chân, nguồn, dải ADC và cấu hình build để thống nhất profile. |
+
+Người dùng đã chốt `SOIL_MOISTURE` thay `SOIL_MOISTURE_ANALOG` để thống nhất DriverCode Backend và firmware. Catalog, mẫu Excel và dữ liệu SKU mới dùng mã chuẩn. Migration `20261207090000_NormalizeSoilMoistureDriverCode` chuẩn hóa mã trên SKU cũ. Form và Excel cũ vẫn được tiếp nhận theo mã tương đương. Cấu hình đã lưu và báo cáo lịch sử giữ payload, version/hash và ACK gốc. Backend coi hai mã là cùng driver khi đối chiếu với SKU, nên việc đổi tên không làm mất hiệu lực của cấu hình cũ. Trọng vẫn cần đối chiếu firmware đang chạy, wiring, phép đo, đơn vị và ánh xạ `channelCode` bằng mẫu thật.
+
+Với các đề xuất đổi driver/profile khác, Backend/Frontend rà ảnh hưởng tới SKU, serial đã nhập, phiên bản cấu hình, ACK, binding Channel, entitlement và dữ liệu lịch sử. `InvalidateInstallationHardwareAsync` xử lý cấu hình ảnh hưởng khi thay đổi driver/profile của SKU. Các cấu hình đó cần được kiểm tra lại theo vòng đời lắp đặt. [Catalog](../../src/FarmMonitoring.Application/Features/Equipment/Contracts/InstallationHardwareCatalog.cs) · [Cập nhật SKU](../../src/FarmMonitoring.Infrastructure/Repositories/Equipment/InventoryRepository.cs) · [Manifest ESP8266](https://github.com/ductrong1710/GFA26SE110/blob/5548086f21ec85c36211ec586a8077cd68bdb54c/docs/protocol/DRIVER_MANIFEST.md)
+
+### C. Ma trận công việc firmware
+
+| Chức năng | Backend hiện có | Firmware hiện có | Còn thiếu | Trọng cần làm |
+| --- | --- | --- | --- | --- |
+| Nhận và áp dụng cấu hình | **IMPLEMENTED** cho KTV lưu cấu hình theo serial, board, driver, chân và kênh. GET `/api/device/installation-configurations` trả bản hiện hành cho gateway đúng phạm vi. | **PENDING** client của API này trong các nhánh Pi/ESP8266 đã đọc. ESP có manifest cục bộ và driver từ build. Pi dùng `trusted_nodes`. | Phân phối, lưu và áp dụng cấu hình theo từng Sensor Gateway. | Chốt đường truyền Pi ↔ ESP, kiểm danh tính, board, chân và tập kênh. Chứng minh áp dụng qua reboot, có lỗi rõ khi cấu hình không tương thích. |
+| Version/hash và ACK | **IMPLEMENTED** cho ACK nhận cấu hình riêng của mỗi gateway qua `/api/device/installation-configurations/{id}/acknowledge`. | **PENDING** cho ACK cấu hình MF01. ESP có `/api/node/ack` cho bản ghi đo. | Thiếu ACK nhận từ thiết bị thực và bằng chứng đã áp dụng. | Kiểm phiên bản mới/cũ, hash sai, reboot và retry. Tách ACK nhận cấu hình, xác nhận áp dụng và ACK bản ghi đo. |
+| Sensor Gateway, Sensor Node, Channel | **IMPLEMENTED** cho field-work/registration theo Farm/Zone. `collection-targets` trả target cấp Node được phép. | **PARTIALLY_IMPLEMENTED**. Pi đăng ký và thu theo `deviceCode` và allowlist cục bộ. | Chưa nối allowlist và ánh xạ serial/kênh với registration và hạn quyền hiện hành. | Kiểm đúng Farm/Zone, gateway, Node và serial/kênh. Kiểm thu hồi, hết hạn và các target còn quyền. |
+| DriverCode, GPIO và mã phép đo | **IMPLEMENTED** cho loại tín hiệu/chân/xung đột và binding kênh theo serial. `SyncService` tra đúng NodeCode và `channelCode`. | **PARTIALLY_IMPLEMENTED**. ESP có registry DHT11/soil. Pi dùng field phẳng làm `channelCode`. | Pi chưa đối chiếu field với mã kênh MF01 có thể sinh dạng `mf01-<id dòng serial>-<mã phép đo>`. | Lập mapping driver/serial/pin/phép đo sang mã kênh snapshot. Kiểm hai kênh DHT11 cùng mẫu và ca thay serial. |
+| Đọc vật lý | **IMPLEMENTED** phần tiếp nhận và lưu số đo theo quyền và kênh. | Driver có trong source. Module, wiring, hiệu chuẩn và dữ liệu thật **UNVERIFIED**. | Thiếu bằng chứng đọc đạt với board/module chính thức. | Kiểm mẫu thật, lỗi đọc và nhiều cảm biến. Ghi phép đo, đơn vị, dải và giá trị tham chiếu. |
+| ESP8266 → Pi | Backend có registration và kênh đích. | **IMPLEMENTED** ở source cho đọc node data, commit SQLite rồi ACK theo ID. | Độ ổn định mạng, mất ACK và độ bền trên thiết bị thật **UNVERIFIED**. | So payload nguồn với record đã commit, thử mất ACK và xác nhận gửi lại cùng ID. |
+| Pi → Backend và InstallationTest | **IMPLEMENTED** cho sync có quyền Operational và phản hồi từng item. Có poll/events InstallationTest theo attempt/execution với snapshot và deadline riêng. | **PARTIALLY_IMPLEMENTED**. Pi có sync client và outbox, xử lý `ACCEPTED`/`DUPLICATE`. Chưa thấy client `collection-targets` hoặc InstallationTest trong các nhánh Pi đã đọc. | Thiếu tích hợp quyền/kênh MF01 và chuỗi InstallationTest với execution, retry và biên nhận đúng. | Đối chiếu với API cô lập. Kiểm batch retry, lỗi từng item và mẫu TEST/Operational vào đúng luồng. |
+| Giữ serial/kênh và thời gian | **IMPLEMENTED** cho `sourceRecordKey`, `measuredAt`, `collectedAt` và `ReceivedAt` do server gán, giữ lịch sử theo quyền. | **PARTIALLY_IMPLEMENTED**. ESP tạo `recordId`/sequence và giờ đo khi đã đồng bộ giờ. Pi lưu payload gốc và giờ thu đầu tiên, gửi unresolved khi thiếu dữ liệu/giờ. | Chưa chứng minh mapping MF01 và timestamp còn đúng sau retry, reboot hoặc đổi cấu hình. | Đối chiếu giờ đo/thu/nhận và ID trên cùng mẫu qua từng lớp. Kiểm khi đồng hồ chưa đồng bộ và khi đổi serial. |
+| Mất mạng, outbox, mất nguồn | **IMPLEMENTED** cho anchor/grant, proof theo record và quyền tại thời điểm thu. | **PARTIALLY_IMPLEMENTED**. ESP có LittleFS queue, Pi có SQLite/outbox và retry. Chưa thấy client anchor/grant/proof hiện hành. | Thiếu offline proof và recovery theo boot session. Độ bền thật **UNVERIFIED**. | Dùng checklist offline đã bàn giao. Đo mất nguồn quanh commit/ACK, WAN quay lại, replay nguyên batch, expiry/revoke và xử lý từng item. |
+| Mission UAV/Pixhawk | **IMPLEMENTED** cho device Mission, tải, launch ready/consume và kiểm quyền hiện hành. Mission nhiều Zone và lịch tự động **PENDING**. | **PARTIALLY_IMPLEMENTED**. Pi có Mission client và journal. `RaspberryPi` còn Tello. `pi` báo `AIRCRAFT_CONTROLLER_NOT_CONFIGURED`. Chưa thấy adapter Pixhawk/MAVLink. | Giao tiếp thực, Home Point, telemetry, bằng chứng hạ cánh và tương thích end-to-end **UNVERIFIED**. | Chốt nhánh và thiết bị đích. Đối chiếu an toàn, trạng thái, revision, quyền và bằng chứng tại lab trước khi đề xuất kiểm thử bay. |
+| An toàn, credential, Wi-Fi | **IMPLEMENTED** cho tách JWT/device auth, phạm vi gateway/Farm/Zone, kiểm quyền và version. | **PARTIALLY_IMPLEMENTED**. Pi có device headers, registry và network profile. ESP xác thực API node. Provisioning Wi-Fi qua trình duyệt và cấp/thu hồi credential thực tế **UNVERIFIED**. | Thiếu xác nhận vòng đời credential và chuyển mạng bảo toàn dữ liệu. | Kiểm quyền sai phạm vi, revoke/replay, AP/hotspot và phục hồi Internet ở mặt đất. Loại mật khẩu, API key, token khỏi bằng chứng bàn giao. |
+
+Căn cứ [field-work](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Connections.cs), [API cấu hình và ACK](../../src/FarmMonitoring.Api/Controllers/DeviceIntegration/InstallationGatewayConfigurationsController.cs), [SyncService](../../src/FarmMonitoring.Application/Features/DeviceIntegration/Services/SyncService.cs), [device Mission](../../src/FarmMonitoring.Api/Controllers/DeviceIntegration/DeviceMissionsController.cs), [ESP node API](https://github.com/ductrong1710/GFA26SE110/blob/5548086f21ec85c36211ec586a8077cd68bdb54c/src/network/ApiServer.cpp), [Pi thu thập](https://github.com/ductrong1710/GFA26SE110/blob/cdb8d307c76b2a6073bf2044df120f5e5a161dd6/gateway/sensors/collection.py), [Pi sync](https://github.com/ductrong1710/GFA26SE110/blob/cdb8d307c76b2a6073bf2044df120f5e5a161dd6/gateway/backend/delivery.py) và [phạm vi flight Pi](https://github.com/ductrong1710/GFA26SE110/blob/cdb8d307c76b2a6073bf2044df120f5e5a161dd6/docs/architecture/architecture.md).
+
+### D. DriverCode trên giao diện nhập kho
+
+**CHƯA XÁC MINH TRÊN MÔI TRƯỜNG CHẠY.** Source giải thích DriverCode xuất hiện ở đâu. Chưa có bằng chứng về màn đang mở, build Docker đang phục vụ hoặc response trong lần người dùng gặp lỗi.
+
+| Kiểm tra | Hành vi trong source |
+| --- | --- |
+| Catalog API | `GET /api/installations/hardware-catalog` trả `ApiResponse` với `data.drivers[]` gồm `code`, `label`, `signal`, `measurements[]` và `data.boards[]` gồm `code`, `label`, `pins[]` với `code`, `label`, `signal`. Nguồn là `InstallationHardwareCatalog.Options`. |
+| Quyền | Catalog yêu cầu Bearer JWT theo `OperationalUser` gồm Admin, AE, FarmOwner và KTV còn hiệu lực. Tải mẫu, preview và xác nhận nhập dưới `/api/admin/inventory` yêu cầu `ManageUsers` của Admin. |
+| File mẫu | `GET /api/admin/inventory/imports/template` sinh Excel từ cùng `InstallationHardwareCatalog.Options`. Dropdown cột F `DriverCode` và J `BoardProfile` ở `San_Pham` lấy vùng tên `InventoryDrivers`/`InventoryBoards`. Backend kiểm mã và tính phép đo khi preview/xác nhận. |
+| Nhập tay và sửa SKU | `useInstallationHardware` gọi catalog. Hộp nhập tay tải khi tạo SKU mới. Màn sửa SKU hiện driver cho `SENSOR` và profile cho `SENSOR_GATEWAY`. Dropdown hiện `label` và lưu `code`. |
+| Nhập Excel và preview | Tab Excel gọi tải mẫu, `POST .../imports/excel/preview` và `POST .../imports/excel`. Tab này không dùng GET catalog để dựng dropdown trên web. Cột `DriverCode`/`BoardProfile` lấy từ `preview.products` tại tab `San_Pham`. Nếu workbook chỉ có serial của SKU sẵn có, tab sản phẩm có thể trống vì API preview chỉ trả dòng có trong sheet sản phẩm. |
+
+**Checklist Backend/Frontend kiểm tra trên Docker**
+
+- [ ] Ghi nhận đúng origin, route, tab, vai trò, image/commit của `api` và `web`, và proxy `/api`. Mở DevTools trên origin đang phục vụ. Khi ghi bằng chứng, bỏ JWT, API key và cookie.
+- [ ] Đăng nhập Admin, kiểm GET catalog. Nếu `200`, đối chiếu hai mảng trong `data` với catalog. Với `401/403`, kiểm đăng nhập/quyền. Với `404` hoặc HTML, kiểm version và proxy. Nếu response đúng, đối chiếu dữ liệu hook và điều kiện render.
+- [ ] Thử Nhập tay → tạo SKU mới và Sửa SKU → `SENSOR`/`SENSOR_GATEWAY`. Kiểm request catalog, trạng thái tải/lỗi và label so với code lưu. Tải lại mẫu Excel từ đúng stack, kiểm ba sheet, dropdown cột F/J và named ranges.
+- [ ] Dùng môi trường kiểm thử cô lập để preview file có dòng ở `San_Pham` và file chỉ thêm serial cho SKU có sẵn. Đối chiếu `products[].driverCode`/`boardProfile`, cột preview và lỗi theo sheet/dòng/cột. Hỏng route, danh mục, mẫu hoặc response thuộc Backend. Hỏng hook, dropdown hoặc hiển thị thuộc Frontend. Trọng cung cấp bằng chứng thiết bị/driver/profile và xử lý firmware tương thích.
+
+Căn cứ [catalog controller](../../src/FarmMonitoring.Api/Controllers/Installations/InstallationHardwareCatalogController.cs), [InventoryController](../../src/FarmMonitoring.Api/Controllers/Equipment/InventoryController.cs), [mẫu Excel](../../src/FarmMonitoring.Api/Contracts/InventoryThreeSheetWorkbook.cs), [hook catalog](https://github.com/ductrong1710/GFA26SE110/blob/d5a2271296c33c482db22f71788b89f5c4d66fd9/src/services/api/installationHardware.js), [nhập tay/sửa SKU](https://github.com/ductrong1710/GFA26SE110/blob/d5a2271296c33c482db22f71788b89f5c4d66fd9/src/components/app/InventoryManagement.jsx) và [preview Excel](https://github.com/ductrong1710/GFA26SE110/blob/d5a2271296c33c482db22f71788b89f5c4d66fd9/src/components/app/InventoryWorkbookImport.jsx).
+
+### E. Tiêu chí hoàn thành nhập kho và sẵn sàng lắp đặt
+
+| Mốc | Checklist xác nhận | Phụ trách và bằng chứng |
+| --- | --- | --- |
+| **Mốc 1 — Hoàn thành nhập kho** | Danh mục và loại SKU khớp phần cứng thực tế. Mỗi SKU quản lý metadata dùng chung, mỗi serial là một thiết bị. Dòng `SENSOR` trong `San_Pham` cần DriverCode hợp lệ, dòng `SENSOR_GATEWAY` cần BoardProfile hợp lệ. Loại khác để trống trường không áp dụng. Nếu chưa có profile đúng, chốt catalog trước khi nhập dòng cần profile. | Trọng xác minh nhận dạng/mapping. Admin kho và Backend đối chiếu SKU, serial và catalog trước khi xác nhận. |
+| **Mốc 1 — Kiểm tệp, preview và tồn** | `.xlsx` có đúng `Danh_Muc`, `San_Pham`, `Nhap_Kho_Serial`. Preview chỉ đúng lỗi theo sheet/dòng/cột, gồm mã ngoài catalog, sai loại, SKU hoặc serial không hợp lệ/trùng. Xác nhận kiểm lại dữ liệu, lưu phiếu và serial ở `Available`. Gửi lại chính file không tăng tồn lần nữa. Kiểm không sinh Node, Channel, gateway registration hay kích hoạt thiết bị từ nhập kho. | Backend/Frontend và Admin kho lưu kết quả preview, phiếu, serial và tồn. `InventoryApiTests` có ca danh mục, driver theo SKU và số lượng khả dụng. |
+| **Mốc 2 — Sẵn sàng lắp đặt IoT** | Phần cứng, nguồn, chân, driver/profile, đơn vị và phép đo đã được xác nhận. Firmware thật nhận và áp dụng cấu hình, giữ đúng identity/version/hash/ACK. Kiểm thiết bị thật qua thu dữ liệu, retry, quyền, InstallationTest và đồng bộ. | Trọng bàn giao ảnh/schematic, commit/build, wiring và log ESP → Pi → Backend đã làm sạch. KTV và Backend/Frontend đối chiếu kết quả lắp đặt đúng workflow. Thiếu bằng chứng thật thì ghi **UNVERIFIED**. |
+
+Mốc 1 có thể hoàn thành khi dữ liệu nhập kho hợp lệ và khớp thiết bị vật lý, kể cả khi công việc MF02 khác còn mở. `Available` thể hiện khả dụng trong kho. Chỉ đánh dấu sẵn sàng lắp đặt IoT khi đạt Mốc 2 cho cấu hình thực tế. [Import và validation](../../src/FarmMonitoring.Infrastructure/Repositories/Equipment/InventoryRepository.Workbook.cs) · [Trạng thái serial](../../src/FarmMonitoring.Infrastructure/Repositories/Equipment/InventoryRepository.cs) · [Kiểm thử nhập kho](../../tests/FarmMonitoring.IntegrationTests/Equipment/InventoryApiTests.cs)
+
+### B9.5 · Tác động chuyển đổi cây trồng
+
+**IMPLEMENTED / TESTED trong phần mềm.** Hai nhánh chuyển cây đã hoàn tất trên PostgreSQL cô lập với PayOS mock. Backend khóa SKU và số lượng sau khi Owner chấp nhận hoặc kho duyệt xuất serial. KTV có thể dùng spare cùng SKU đã xuất hợp lệ theo công tác hiện có. Quyết toán chuyển cây tách khỏi khoản cọc và hợp đồng thuê đã ký. [Luồng MF01 B9.5](../business/MF01_BUSINESS_WORKFLOWS.md#buoc-26)
+
+Backend B9.5 sử dụng nhiệm vụ lắp đặt MF01 cho công tác chuyển cây. Node và kênh tạo cho công tác được giữ ở trạng thái chờ quyền. Khi hồ sơ đủ điều kiện hoàn tất, Backend ghi liên kết Zone/serial có thời điểm hiệu lực, kết thúc binding đã thu hồi và giữ lịch sử cấu hình. Cấu hình theo công tác dùng version/hash và ACK của gateway. Bản thử nghiệm cảm biến sử dụng đồng bộ số đo theo giao thức MF01. Việc xác nhận báo giá hoặc quyết toán riêng lẻ không cấp quyền vận hành.
+
+**UNVERIFIED trên thiết bị thật.** Kiểm thử trình duyệt dùng thiết bị và PayOS mock. Việc xác minh firmware, phần cứng thật, DriverCode, BoardProfile và GPIO vẫn thực hiện theo checklist của Trọng ở trên.
+
+Backend kiểm tra thiết bị chịu tác động theo Zone và đối chiếu Gateway cùng các liên kết còn hiệu lực. Nếu Gateway đang phục vụ Zone khác còn thuê hợp lệ, phương án gỡ, thay hoặc di chuyển có tác động tới Gateway bị chặn. KTV có thể báo cáo trở ngại qua công tác MF01. Luồng xử lý lỗi cho phép thay serial dự phòng cùng SKU đã cấp, lưu serial trước và sau, và kiểm lại cấu hình theo version/hash, ACK và số đo.
+
+### B9.7 · Quyền thiết bị sau gia hạn Zone
+
+**Backend — IMPLEMENTED / TESTED trong phần mềm.** Backend ghi kỳ mới và tính lại hạn hợp đồng chung từ các kỳ Zone. Quyền thiết bị riêng theo cả Zone và Farm. UAV/UAV Gateway dùng mốc hợp đồng chung và bị chặn trong khoảng toàn Farm đã hết quyền. Giữ lịch sử Mission, ACK, Gateway registration, cấu hình và số đo. Gia hạn giữ lịch sử và quyền kiểm tra hiện hành của Mission. [Kiểm thử quyền B9.7](../../tests/FarmMonitoring.IntegrationTests/Rentals/RentalRenewalTests.cs)
+
+**Bàn giao B9.8 — Backend.** B9.8 dùng guard B9.7 trong transaction lập lịch và lúc KTV bắt đầu tháo. Link hỗ trợ còn chờ hoặc giao dịch cần đối soát giữ chặn. Khi xác minh gia hạn thành công, lịch chưa xuất phát bị hủy nếu xung đột phạm vi. Giữ thiết bị dùng chung khi Farm còn Zone hợp lệ.
+
+**Trọng / firmware MF02 — UNVERIFIED.** Kiểm Gateway và Mission thật với một Zone được gia hạn và Zone khác hết hạn, quyền trong khoảng gián đoạn, đồng bộ dữ liệu trước và sau kỳ mới, ACK/version/hash và quy trình kiểm tra sau thu hồi. Dùng quyền Backend và thời điểm hiệu lực khi lập Mission, giữ dữ liệu cũ và thử ca gửi lại. Firmware hiện hành tiếp tục theo checklist phần cứng đã bàn giao.
+
+### B9.8 · Tích hợp khi thu hồi Zone
+
+**Backend nền tảng đã IMPLEMENTED / TESTED trong phần mềm.** Quyền theo Farm/Zone và kỳ thuê kiểm lúc xác định collection targets. Khi Zone hết hạn, Backend chặn thu mới ở Zone đó và vẫn trả target của Zone còn quyền. Có đăng ký Gateway, device Mission kiểm quyền, InstallationTest, ACK cấu hình và đồng bộ dữ liệu. Dữ liệu lịch sử và dữ liệu offline thu hợp lệ theo chính sách hiện hành tiếp tục được giữ. [Kiểm thử collection targets theo Zone](../../tests/FarmMonitoring.IntegrationTests/Rentals/RentalEntitlementTests.cs) · [Luồng thiết bị Mission](../../src/FarmMonitoring.Api/Controllers/DeviceIntegration/DeviceMissionsController.cs)
+
+**Thu hồi theo Zone — Backend.** Đối chiếu liên kết và serial thực tế. Sensor Gateway mà Zone còn thuê phụ thuộc được giữ lại, cùng UAV/UAV Gateway cấp Farm. Sau khi KTV xác nhận tháo, Backend kết thúc setup, Channel binding và trạng thái cấu hình bị ảnh hưởng theo đúng phạm vi. Version/hash, ACK và số đo cũ được lưu. Kho thao tác riêng sau khi KTV về HQ. [MF01 Bước 29](../business/MF01_BUSINESS_WORKFLOWS.md#buoc-29)
+
+<a id="b98-mf02-bay-kiem-tra"></a>
+
+#### Chuyến bay kiểm tra kỹ thuật sau thu hồi Zone
+
+**Nghiệp vụ.** Sau khi tháo serial của Zone hết hạn, KTV lập chuyến kiểm tra miễn phí cho các Zone còn quyền trên mạng UAV Gateway dùng chung. KTV đánh giá kết nối và số đo, khắc phục trong phạm vi công tác rồi lập lại Mission khi cần. Chuyến bay không qua PayOS và không trừ ba chuyến định kỳ 08:00, 12:00 và 16:00 giờ Việt Nam. [Luồng MF01 29.1](../business/MF01_BUSINESS_WORKFLOWS.md#b98-bay-kiem-tra) · [Chuyến bay trả phí theo yêu cầu](#mf02-chuyen-bay-tra-phi)
+
+**Backend MF01/MF02 — tích hợp B9.8**
+
+1. Xác định tập Zone còn hiệu lực, quyền UAV và các Gateway, SensorNode, Channel được phép thu. Kiểm xung đột lịch bay, quyền Mission, an toàn và tình trạng thiết bị trước khi cho phép bay.
+2. `RENTAL_RETRIEVAL_CHECK` dùng bảng Mission, hàng đợi thiết bị và khóa FlightReservation hiện có. KTV được phân công lập và xác nhận an toàn, quyền tài nguyên lấy từ kỳ Zone đang hoạt động. Gateway tải và ACK kế hoạch, báo sẵn sàng rồi nhận xác nhận cất cánh theo revision và boot session. Chuyến B9.8 yêu cầu phiên xác nhận trực tuyến trước khi bắt đầu.
+3. Gateway gửi trạng thái và đồng bộ như Mission vận hành. Duyệt báo cáo cần Mission hoàn thành sau lần tháo cuối cùng, đủ kết quả thu và số đo hợp lệ của các node đăng ký. Thiếu bằng chứng hoặc có lỗi vẫn chặn duyệt và lưu lần thử. Khi KTV đã về HQ, Admin có thể xếp lượt bay lại trên cùng hồ sơ.
+4. Ghi nhận chuyến kiểm tra theo công tác thu hồi, ngoài nghiệp vụ mua thêm, thanh toán và hạn mức định kỳ.
+
+**Trọng / firmware MF02 — PENDING IMPLEMENTATION / VERIFICATION**
+
+- [ ] Chốt nhánh, commit và build thực tế. Kiểm Raspberry Pi Zero 2 W có thể nhận đúng yêu cầu bay kiểm tra hay cần bổ sung client. Xác minh gửi và nhận Mission với Pixhawk/ArduPilot trên thiết bị đích và ghi lại trạng thái chuyến bay.
+- [ ] Kiểm Gateway dùng chung sau khi tháo thiết bị của Zone hết hạn. Chỉ thu dữ liệu từ Sensor Gateway, Node và kênh của Zone còn quyền. Đối chiếu cấu hình áp dụng, version/hash, ACK, serial, `channelCode` và số đo trước và sau khi khắc phục.
+- [ ] Đồng bộ số đo, trạng thái chuyến bay và bằng chứng về Backend. Kiểm mất kết nối, retry, lỗi thiết bị, thiếu ACK, thiếu số đo và không thể bay. Chứng minh hồ sơ giữ trạng thái chưa đạt khi thiếu bằng chứng hợp lệ và lưu riêng từng lần kiểm tra lại.
+- [ ] Bàn giao log đối chiếu trên đúng firmware và phần cứng thật, gồm Raspberry Pi, Pixhawk và Sensor Gateway/Node theo cấu hình thực tế. Checklist phần cứng, BoardProfile, GPIO và quyết định chuẩn hóa `SOIL_MOISTURE` ở trên tiếp tục áp dụng.
+
+**Kiểm thử phần mềm.** Ca tích hợp PostgreSQL dùng Gateway mô phỏng qua API thiết bị để tải kế hoạch, xác nhận phiên cất cánh, ghi thất bại, lập lượt bay lại sau khi KTV về HQ, đồng bộ số đo và duyệt báo cáo. Kiểm thử xác nhận Zone hết hạn bị loại và chuyến kỹ thuật không sinh yêu cầu dịch vụ hay giao dịch PayOS. [Kiểm thử thu hồi](../../tests/FarmMonitoring.IntegrationTests/Rentals/RentalRetrievalTests.cs)
+
+**Bằng chứng bay thật — UNVERIFIED.** Trọng cần ghi log từ firmware và phần cứng đích theo checklist trên.
+
+### B9.9 · Kiểm thử lắp đặt khi thiếu thiết bị hoặc đổi serial
+
+**Backend.** KTV có thể đồng bộ lần thử một phần từ cấu hình hiện hành đã được Sensor Gateway và UAV Gateway ACK để chứng minh phần thiết bị đã lắp đạt. Kết quả một phần được lưu theo lần thử và không mở nghiệm thu. Khi thay serial, KTV cập nhật mapping, lấy ACK của version/hash mới rồi kiểm thử lại. Báo cáo hoàn thành cần lần thử toàn Farm hợp lệ. Các API thiết bị, BoardProfile và GPIO dùng quy tắc hiện hành.
+
+**Kiểm thử phần mềm.** Kịch bản Playwright trên PostgreSQL cô lập dùng API thiết bị để đồng bộ thiếu dữ liệu, lưu sửa chữa, thay spare, ACK cấu hình mới, đồng bộ một phần và kiểm thử toàn Farm sau chuyến bổ sung. FarmOwner nghiệm thu điện tử và dùng PayOS mock. Hồi quy B9.8 gửi số đo từ các kênh gắn với thiết bị đang có quyền của Zone còn hạn. Quyết định mở bộ thiết bị dùng chung cấp Farm ở môi trường vận hành vẫn thuộc giai đoạn triển khai phần cứng.
+
+**Trọng / firmware MF02 — chờ xác minh trên thiết bị thật.** Xác minh hai Gateway tải và ACK đúng cấu hình sau khi thay serial, ngừng nhận dữ liệu từ thiết bị cũ, gửi đúng kênh của serial mới và đồng bộ một phần khi còn thiếu cảm biến. Kiểm tiếp lần bay toàn Farm, ánh xạ Zone, số đo và retry. Ghi nhánh, phiên bản firmware, serial phần cứng, version/hash, ACK và log đồng bộ. Giữ các mục phần cứng và pin ở trên cho lần kiểm chứng thực tế.

@@ -7,6 +7,10 @@ Baseline của bản đặc tả trước đợt rà soát này là Backend `da5
 - DESIGNED_NOT_IMPLEMENTED: thiết kế đã ghi nhận, chưa triển khai.
 - PENDING_VERIFICATION: còn chờ kiểm chứng phần cứng, dịch vụ hoặc runtime.
 - OPEN_DECISION: cần quyết định nghiệp vụ.
+- TESTED — Có bằng chứng kiểm thử cho phạm vi được nêu. Nhãn này bổ sung cho trạng thái triển khai.
+- DESIGNED — Nghiệp vụ đã được xác nhận. Tương ứng `DESIGNED_NOT_IMPLEMENTED` khi ghi cho chức năng chưa có code.
+- PENDING — Phần việc còn chờ thực hiện.
+- UNVERIFIED — Chưa có bằng chứng trên firmware hoặc phần cứng thật.
 
 **Vai trò và thuật ngữ.** Admin điều phối và duyệt hồ sơ. AE là kỹ sư nông nghiệp. KTV thực hiện công tác kỹ thuật. FarmOwner là chủ vườn có tài khoản. Farm là vườn, Zone là vùng trong vườn. SKU là mã loại thiết bị, serial nhận diện từng thiết bị. Giữ kho dành trước số lượng, còn xuất kho chỉ định serial. Snapshot là dữ liệu được chốt tại một thời điểm và giữ để đối chiếu.
 
@@ -112,10 +116,10 @@ Xem [MF01-UC-029](#uc-029) để kiểm quyền đọc, cursor và retry fronten
 
 - [MF01-UC-021 · Đợt 2, kích hoạt và hủy trước kích hoạt](#uc-021) · FarmOwner/Admin/PayOS/Worker · IMPLEMENTED
 - [MF01-UC-022 · Quyền thuê và quyền lợi UAV/video](#uc-022) · FarmOwner/MF02 · PARTIALLY_IMPLEMENTED
-- [MF01-UC-023 · CropFlex và chuyển đổi cây](#uc-023) · FarmOwner/AE/Admin · PARTIALLY_IMPLEMENTED
+- [MF01-UC-023 · CropFlex và chuyển đổi cây](#uc-023) · FarmOwner/AE/Admin/KTV · IMPLEMENTED / TESTED (phần mềm)
 - [MF01-UC-024 · Thuê bổ sung trong Zone](#uc-024) · FarmOwner/Admin/KTV · PARTIALLY_IMPLEMENTED
 - [MF01-UC-025 · Mở rộng Zone](#uc-025) · FarmOwner/AE/Admin/KTV · PARTIALLY_IMPLEMENTED
-- [MF01-UC-026 · Gia hạn thuê](#uc-026) · FarmOwner/Admin · OPEN_DECISION
+- [MF01-UC-026 · Gia hạn hợp đồng điện tử](#uc-026) · FarmOwner/Admin · IMPLEMENTED
 - [MF01-UC-027 · Hết hạn và thu hồi](#uc-027) · Admin/KTV · PARTIALLY_IMPLEMENTED
 - [MF01-UC-028 · Bảo trì, bảo hành và MF03](#uc-028) · FarmOwner/Admin/KTV · PARTIALLY_IMPLEMENTED
 - [MF01-UC-029 · Thông báo, email và lịch sử](#uc-029) · Admin/AE/KTV/FarmOwner/Worker · IMPLEMENTED
@@ -1951,6 +1955,15 @@ Ghi lý do để Admin kết nối xử lý; chưa tạo căn cứ kích hoạt.
 
 Admin giữ revision cũ và ghi điều cần bổ sung. KTV cập nhật báo cáo, kiểm thử lại nếu thiết bị hoặc cấu hình đổi rồi gửi revision mới.
 
+##### Luồng thay thế 20.3 · Thiếu thiết bị, hẹn quay lại (B9.9)
+
+1. KTV mở **Sự cố và dự phòng**, lọc theo Zone và chọn thiết bị thực tế. Thẻ hiển thị ảnh danh mục nếu có, tên, SKU, serial, vị trí đã xác nhận và trạng thái kiểm tra. KTV mô tả lỗi rồi lưu sửa tại chỗ, thay spare đã được duyệt cùng SKU hoặc ghi chưa xử lý. Ảnh sự cố có thể đính kèm. Sau sửa hoặc thay, KTV cập nhật vị trí/cấu hình cần thiết và kiểm thử lại. Lịch sử lưu từng lần thử và liên kết serial cũ với serial thay.
+2. KTV thống nhất giờ quay lại với khách rồi gửi báo cáo chưa hoàn thành cùng lý do và ảnh hiện trường. Backend lưu kết quả theo Zone, SKU và dòng phương án. Số lượng thiếu bằng số được duyệt trừ số đang lắp đạt hợp lệ, tối thiểu bằng 0. Ví dụ phương án có 5 cảm biến, 3 đạt từ đầu và spare thay thành công 1 vị trí thì còn thiếu 1. Serial hỏng, đã tháo, chưa lắp, chưa đạt hoặc đã trả HQ không được tính.
+3. Admin kiểm báo cáo, lịch sử kiểm thử và số cần lắp. Khi duyệt, lịch vẫn dùng KTV cũ và đúng giờ hẹn trên báo cáo. Backend kiểm tra lịch bận, giới hạn công tác trong ngày và các khung giờ chuẩn bị, di chuyển, thực hiện, về HQ. Chuyến trước phải xác nhận về HQ. Nếu không thể dùng giờ đã thống nhất, Admin yêu cầu KTV xác nhận lại với khách. Báo cáo và giờ đề xuất trước đó vẫn lưu theo revision.
+4. Khối lượng bắt buộc lấy từ báo cáo đã duyệt. KTV có thể đề nghị spare theo SKU, số lượng và lý do. Admin duyệt cả phiếu số lượng nếu kho đủ. Đến giờ được nhận tại HQ, KTV ghi serial thực tế và gửi phiếu để Admin duyệt lần hai. Chỉ serial được cấp cho chuyến mới dùng được. Backend kiểm tra kho và lịch trước lúc xuất phát.
+5. KTV lắp phần còn thiếu, cập nhật cấu hình liên quan rồi kiểm thử lại toàn Farm trước khi gửi báo cáo hoàn thành. Có thể mở thêm chuyến khi vẫn chưa đạt. Admin duyệt báo cáo hoàn thành, FarmOwner nghiệm thu điện tử và tiếp tục thanh toán/kích hoạt theo luồng hợp đồng hiện hành.
+6. Khi về HQ, KTV đối chiếu số serial giữ tại Farm, trả tốt, hỏng hoặc thiếu. Serial thiếu giữ ngoài danh sách cấp chuyến tiếp theo cho đến khi xử lý thực tế. Serial hỏng không chuyển khả dụng. Bút toán hoàn kho phát sinh theo serial đã bàn giao hợp lệ.
+
 ##### Luồng ngoại lệ 20.3 · Khách mở bản chưa duyệt
 
 Không hiển thị kết quả nội bộ khi chưa đủ quyền. Chỉ mời khách theo bản đã duyệt và đủ điều kiện, tham chiếu đúng nhiệm vụ.
@@ -2398,11 +2411,11 @@ Kích hoạt áp dụng theo phạm vi hợp đồng đã nghiệm thu và thanh
 
 ### MF01-UC-023 · CropFlex và chuyển đổi cây
 
-**Phân loại** PARTIALLY_IMPLEMENTED\
-**Tác nhân chính và phối hợp** FarmOwner/AE/Admin\
+**Phân loại** IMPLEMENTED / TESTED cho hai nhánh B9.5 Phase 2. UNVERIFIED trên phần cứng thật.\
+**Tác nhân chính và phối hợp** FarmOwner/AE/Admin/KTV\
 **Mục đích, trigger và tiền điều kiện** Farm/Zone hợp lệ, chính sách/gói được chụp.\
-**Dữ liệu đầu vào** Phí gói, tỷ lệ hỗ trợ, hạn mức, số lượt, thay đổi thiết bị và kỳ còn lại.\
-**Kết quả và điều kiện kết thúc** Báo giá → chờ quyết định → chấp nhận/từ chối/hết hạn.
+**Dữ liệu đầu vào** Phí gói, tỷ lệ hỗ trợ, hạn mức tiền, thay đổi thiết bị và kỳ còn lại.\
+**Kết quả và điều kiện kết thúc** Báo giá chờ quyết định. Hồ sơ được chấp nhận có thể đến `Completed` sau quyết toán và các điều kiện nghiệm thu, xác nhận, thanh toán tương ứng. Trường hợp từ chối hoặc hết hạn đi theo luồng riêng.
 
 <a id="buoc-26"></a>
 
@@ -2420,7 +2433,11 @@ Loại cây, gói CropFlex snapshot, thiết bị cần giữ/thay, tiền thuê
 2. AE đề xuất xử lý từng nhóm thiết bị.
 3. Admin kiểm giá, hạn và các lượt giữ.
 4. Owner quyết định trên báo giá hiện hành.
-5. Nếu tiếp tục, hoàn tất lắp đặt, kiểm thử và thanh toán theo workflow tương ứng.
+5. Với phương án không cần công tác, Admin công bố kết quả theo báo giá đã chấp nhận. FarmOwner xác nhận đúng phiên bản/hash. Nếu phải trả 0 VNĐ, Backend ghi `Completed` và thời điểm hiệu lực, không tạo link PayOS. Khoản dương đã duyệt đi qua thanh toán riêng B9.5. Nhánh này không tạo công tác hoặc cấp serial.
+6. Với phương án có công tác, Admin lập lịch MF01. KTV tiếp nhận việc, qua hai bước duyệt kho và điều kiện bàn giao thiết bị trước khi đi. KTV thực hiện, kiểm thử và nộp báo cáo. Admin duyệt báo cáo để FarmOwner nghiệm thu. KTV bàn giao thiết bị cần trả khi về trụ sở (HQ). Sau khi KTV về HQ và đủ điều kiện, Admin công bố quyết toán theo phạm vi đã chốt.
+7. FarmOwner xác nhận quyết toán khi cần và thanh toán khoản dương qua PayOS `CROP_CONVERSION`. Với quyết toán đầu tiên có giá giữ nguyên và toàn bộ thiết bị được giữ lại, Backend có thể dùng xác nhận nghiệm thu đã lưu. Khi đủ điều kiện, Backend ghi `Completed`, cập nhật cây và quyền thiết bị, ghi `Consumed` cho hạn mức thực dùng và giải phóng phần giữ còn dư.
+
+B9.5 Phase 2 thay thế ghi chú trước đây rằng nhánh có công tác còn chờ nối lịch, kho, nghiệm thu, quyết toán và thanh toán. Bằng chứng phần mềm nằm trong mục Đối chiếu của Bước 26.
 
 ##### Luồng thay thế 26.1 · Từ chối hoặc hết hạn báo giá
 
@@ -2438,7 +2455,17 @@ Không tự tạo khoản hoàn; giữ snapshot để xử lý theo chính sách
 
 **Điểm vào và thao tác.** Owner yêu cầu chuyển trên hồ sơ đủ điều kiện. AE lập phương án giữ, chuyển, thay hoặc thêm thiết bị; Admin xem báo giá và mức hỗ trợ.
 
-**Dữ liệu, trạng thái và bàn giao.** Giữ hàng/hạn mức theo gói và báo giá hiện hành. Khách quyết định trước công tác và thanh toán. Phần phạm vi B9.5 còn triển khai hoặc kiểm chứng tiếp.
+**Dữ liệu, trạng thái và bàn giao.** Giữ hàng và hạn mức theo báo giá hiện hành. Khi có công tác và Owner chấp nhận, hồ sơ tạo yêu cầu lắp đặt MF01 theo báo giá. Admin lập lịch, KTV nhận việc, gửi số lượng và serial để kho duyệt, thực hiện và nộp báo cáo. Admin duyệt để Owner nghiệm thu. Sau khi KTV về trụ sở, Admin chốt quyết toán theo báo cáo và phạm vi đã nghiệm thu.
+
+**Khóa phương án sau xuất kho.** Backend khóa phương án từ khi Owner chấp nhận hoặc kho duyệt xuất serial cho công tác. Khi KTV đã nhận thiết bị, mọi yêu cầu sửa SKU hoặc số lượng vượt phạm vi bị từ chối. Phát hiện cần loại thiết bị khác không kích hoạt luồng đổi phương án thương mại, báo giá mới, điều chỉnh tiền cọc hoặc sửa hợp đồng thuê lần đầu đã ký. Trả serial không mở lại phương án.
+
+**Thiết bị lỗi sau xuất kho.** KTV có thể sửa hoặc dùng serial dự phòng cùng SKU đã được duyệt xuất hợp lệ cho đúng công tác MF01. Spare hợp lệ không cần duyệt lại phương án thuê. KTV lưu sự cố, serial lỗi, cách xử lý, serial thay thế và kết quả kiểm thử lại. Nếu thiếu thiết bị, kiểm thử chưa đạt hoặc phát hiện Gateway đang phục vụ Zone khác còn quyền, KTV báo cáo chưa hoàn thành để Admin xử lý. Serial đã cấp được theo dõi đến khi KTV về HQ, bàn giao và kho kiểm tra. Áp dụng lịch hiện trường, hai bước duyệt kho và pickup gate tại [Bước 14–15](#buoc-14), xử lý sự cố tại [Bước 18](#buoc-18) và về HQ tại [Bước 19](#buoc-19).
+
+**Truy xuất chứng từ từ hợp đồng điện tử.** Mục **Chuyển đổi cây trồng** dẫn đến hồ sơ B9.5 và PDF quyết toán theo phiên bản sau hoàn tất. Mục **Thuê bổ sung thiết bị** dẫn đến hồ sơ B9.6 và phiếu xác nhận theo phiên bản đã chốt, kèm SHA-256 nếu đã phát hành. PDF hợp đồng gốc đã ký được giữ nguyên.
+
+**Nhánh đã chấp nhận.** Backend kiểm lại ngày hoàn thành dự kiến khi Owner chấp nhận. Hạn thực hiện là cuối ngày dự kiến theo giờ Việt Nam, chặn theo kỳ thuê. Với nhánh không có công tác, Admin công bố kết quả theo chi phí hợp lệ trên báo giá và Owner xác nhận. Với công tác, Owner nghiệm thu rồi xem quyết toán theo các kết quả thực tế trong phạm vi SKU và số lượng đã chấp nhận. Quyết toán lưu phiên bản/hash để xác nhận. Nếu số tiền dương, Owner thanh toán qua giao dịch riêng `CROP_CONVERSION`. Khoản 0 VNĐ đi qua xác nhận và lưu chứng từ. Việc cập nhật cây, hiệu lực serial, quyền thiết bị và CropFlex thực dùng diễn ra ở bước hoàn tất.
+
+**Quá hạn.** Khi công tác chưa khởi hành, kho chưa bàn giao serial và giao dịch đã rõ, hồ sơ có thể đóng với lượt giữ được giải phóng. Nếu đã khởi hành, đã xuất serial hoặc còn giao dịch cần đối soát, hồ sơ chuyển `Exception`. Owner và Admin nhận thông báo. Serials đã cấp vẫn theo luồng trả kho của nhiệm vụ.
 
 **Lưu ý xử lý.** Hết hạn, từ chối hay thiếu hạn mức: xử lý lượt giữ đúng trạng thái. Chênh âm không tự hoàn. Không lấy tỷ lệ CropFlex làm tỷ lệ cọc.
 
@@ -2482,7 +2509,9 @@ Backend chặn phân công lại nếu chuyến đang đi, đang khảo sát, ch
 
 Backend chặn việc đóng báo giá nếu thao tác đó cần giải phóng giữ kho và hạn mức khi đã có báo cáo cấp thiết bị. Admin kiểm tra trạng thái công tác và kho.
 
-**Đối chiếu.** `/api/crop-conversions`, `CropConversionRepository.Estimates.cs`, `CropConversionRepository.Responses.cs` và `CropFlexCalculator.cs`. Có mã test `CropFlexTests.cs`, `CropConversionPricingTests.cs`, `CropFlexPolicyTests.cs` và `CropConversionMigrationTests.cs`. Phiên bản chính sách đang áp dụng và luồng B9.5 xuyên suốt tại runtime cần kiểm chứng riêng.
+**Đối chiếu triển khai.** `RequireCommercialScopeEditableAsync` khóa phương án và `ApplyFaultAsync` kiểm serial dự phòng đã xuất đúng SKU/công tác. `CropConversionInstallation` bảo vệ Gateway dùng chung. `CompleteResultAsync` ghi hoàn tất và hạn mức thực dùng. [Khóa phương án](../../src/FarmMonitoring.Infrastructure/Repositories/Rentals/CropConversionRepository.Estimates.cs) · [Sự cố thiết bị](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Devices.cs) · [Quyết toán](../../src/FarmMonitoring.Infrastructure/Repositories/Rentals/CropConversionRepository.Results.cs)
+
+**Đối chiếu kiểm thử.** `CropConversionMigrationTests.cs` và `e2e/public-consultation.spec.js` xác nhận hai nhánh đến `Completed` trên PostgreSQL cô lập với PayOS mock. E2E kiểm cả sửa SKU/số lượng bị từ chối, từ chối serial ngoài công tác, dùng spare cùng SKU, ACK và sync giả lập, nghiệm thu, thanh toán và ghi CropFlex thực dùng. Bài PostgreSQL kiểm thêm chặn gỡ, thay hoặc di chuyển Gateway còn phục vụ Zone có quyền. Phiên bản chính sách đang áp dụng và phần cứng thật cần kiểm chứng riêng. [Kiểm thử Backend](../../tests/FarmMonitoring.IntegrationTests/Rentals/CropConversionMigrationTests.cs)
 #### Tóm tắt bàn giao trong Use Case
 
 1. Khách đề nghị chuyển, AE tư vấn thiết bị giữ/di chuyển/thu hồi/thay/bổ sung, Admin lập báo giá có hạn, giữ kho và hạn mức hợp lệ.
@@ -2497,15 +2526,17 @@ Từ chối/hết hạn giải phóng các lượt giữ đủ điều kiện; b
 - **Hạn mức không đủ.** Tính hỗ trợ theo trần còn lại và hiển thị số khách trả; xử lý giữ hạn mức theo báo giá hiện hành.
 - **Có nghiệp vụ cạnh tranh.** Chặn thao tác xung đột; Admin kiểm tra hồ sơ đang giữ kho/hạn mức.
 - **Chênh tiền thuê âm.** Tính chênh bằng 0, không tạo khoản hoàn chỉ từ chênh lệch.
-- Luồng B9.5 xuyên suốt còn cần kiểm chứng.
+- **Gateway phục vụ Zone khác còn hạn.** Chặn phương án gỡ, thay hoặc di chuyển thiết bị ảnh hưởng Gateway. Nếu phát hiện khi đã làm việc, lưu công tác chưa hoàn tất và chuyển Admin xử lý.
 
 #### MF01-BR-023 · Quy tắc và chuyển trạng thái
 
 Phí gói khác tiền cọc, hỗ trợ áp lên phần đủ điều kiện, bị chặn bởi hạn mức còn lại. [Công thức ba gói, snapshot và xử lý sau từ chối](#buoc-26) được mô tả ở Bước 26.
 
+Giới hạn hiện hành tính theo số tiền. Quy tắc đếm lượt, nếu bổ sung trong tương lai, cần được xác nhận riêng.
+
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|
-| Farm/Zone hợp lệ, chính sách/gói được chụp | FarmOwner/AE/Admin thực hiện luồng và thỏa kiểm tra | Báo giá → chờ quyết định → chấp nhận/từ chối/hết hạn |
+| Farm/Zone hợp lệ, chính sách/gói được chụp | FarmOwner/AE/Admin/KTV thực hiện luồng và thỏa kiểm tra | Báo giá → chờ quyết định → chấp nhận/từ chối/hết hạn. Nhánh đã chấp nhận tiếp tục đến `Completed` khi đủ điều kiện |
 
 **Ví dụ** Nếu khoản đủ hỗ trợ 1 triệu và hạn mức còn 600 nghìn, hỗ trợ không vượt 600 nghìn.
 
@@ -2686,19 +2717,19 @@ Dùng bản báo cáo và nghiệm thu hiện hành khi kích hoạt Zone. Ranh 
 
 ### MF01-UC-026 · Gia hạn thuê (B9.7)
 
-**Phạm vi B9.7.** Chưa xác nhận luồng gia hạn xuyên suốt. Việc xử lý sau hết hạn hoặc khi đã xếp lịch thu hồi thuộc quyết định nghiệp vụ B9.7.
+**Phạm vi B9.7.** Gia hạn từng Zone của hợp đồng điện tử đã kích hoạt bằng báo giá, thanh toán và phụ lục riêng. Thiết bị đã lắp tiếp tục được dùng nếu đủ điều kiện. Lịch và công tác thu hồi thực địa theo [Bước 29](#buoc-29).
 
-**Phân loại** OPEN_DECISION\
+**Phân loại** IMPLEMENTED / TESTED trong phần mềm cho luồng Owner, Admin, PayOS mock, kỳ thuê và nhắc hạn.\
 **Tác nhân chính và phối hợp** FarmOwner/Admin\
-**Mục đích, trigger và tiền điều kiện** Cần kéo dài một Zone hoặc thiết bị.\
+**Mục đích, trigger và tiền điều kiện** Gia hạn Zone đủ điều kiện của hợp đồng điện tử.\
 **Dữ liệu đầu vào** Kỳ hiện tại, thời gian đề nghị, giá và việc thu hồi đã xếp.\
-**Kết quả và điều kiện kết thúc** Chưa xác nhận enum cho gia hạn.
+**Kết quả và điều kiện kết thúc** Kỳ thuê thay đổi khi thanh toán được xác minh. Yêu cầu từ chối, đóng hoặc ngoại lệ vẫn giữ lịch sử.
 
 <a id="buoc-27"></a>
 
 #### Bước 27 · Gia hạn
 
-**Bối cảnh, đối tượng và điều kiện bắt đầu.** Khách muốn tăng kỳ thuê. Quy trình sau hết hạn còn OPEN_DECISION.
+**Bối cảnh, đối tượng và điều kiện bắt đầu.** Worker nhắc từng Zone trong cửa sổ bảy ngày trước hạn. Mỗi người nhận chỉ có một nhắc cho mỗi mốc kỳ thuê. Owner nhận liên kết gia hạn đúng Zone. Admin nhận thông tin chủ thuê và trạng thái yêu cầu.
 
 ##### Thông tin đầu vào
 
@@ -2706,28 +2737,27 @@ Kỳ hiện tại, kỳ đề nghị, phí và tình trạng thu hồi cần xá
 
 ##### Trình tự thao tác
 
-1. Ghi đề nghị của khách.
-2. Xem mốc Zone/Farm và quyền hiện hành.
-3. Đối chiếu tình trạng thiết bị, tài chính và lịch thu hồi.
-4. Chỉ xử lý sau khi có quy tắc áp dụng phù hợp.
+1. Owner chọn Zone đang còn hạn và thời lượng theo tháng/ngày. Backend kiểm quyền và thiết bị còn hợp lệ rồi lập báo giá có phiên bản/hash từ đơn giá đã chốt.
+2. Admin duyệt hoặc từ chối. Owner xác nhận báo giá đã duyệt rồi mở link PayOS. Hạn nghiệp vụ là giờ kết thúc kỳ Zone.
+3. PayOS xác minh tiền đúng, đủ và trả trước hạn. Hệ thống nối kỳ mới từ mốc cũ, đồng bộ hạn Farm và quyền thiết bị, lưu phụ lục và thông báo. Bằng chứng trả trước hạn vẫn được dùng nếu webhook đến chậm.
 
-##### Luồng thay thế 27.1 · Xin trước hết hạn
+##### Luồng thay thế 27.1 · Admin hỗ trợ sau hết hạn
 
-Ghi thời điểm yêu cầu và kiểm việc gia hạn tương ứng với kỳ còn lại.
+Admin liên hệ khách ngoài hệ thống. Khách đồng ý thì Admin chọn Zone, ghi thời lượng và lý do, rồi tạo link 24 giờ. Nếu khách không đồng ý, Admin tiếp tục quy trình thu hồi B9.8. Khi nhận thanh toán hợp lệ trong hạn, kỳ mới bắt đầu từ lúc xác nhận. Quyền IoT vẫn bị chặn trong khoảng gián đoạn.
 
-##### Luồng ngoại lệ 27.1 · Đã xếp thu hồi hoặc hết hạn
+##### Luồng ngoại lệ 27.1 · Đối soát, thanh toán trễ và thu hồi
 
-Chờ quyết định, không tự mở quyền hay phục hồi tuyến bay.
+Backend đối soát trước khi đóng yêu cầu. Chưa trả và PayOS đã xác nhận thì đóng. Giao dịch chưa rõ giữ chờ đối soát. Trả muộn, thiếu hoặc sai báo giá chuyển Admin. Admin có thể xác nhận kỳ mới khi khoản trả đã được xác minh đúng, đủ và thiết bị còn hợp lệ, hoặc đóng ngoại lệ có lý do. Không tự hoàn tiền hoặc mở lại quyền hồi tố. B9.8 sẽ nối guard B9.7 vào thao tác bắt đầu thu hồi và kiểm tra lịch đã xếp hoặc thiết bị đã tháo.
 
 ##### Điểm xử lý bổ sung · Phân biệt gia hạn hợp đồng và làm mới lượt báo giá
 
-Nếu đã hết hạn hoặc xếp thu hồi, cần quyết định nghiệp vụ trước khi thay ngày thuê hoặc lịch KTV. [Chi tiết MF01-UC-026](#uc-026).
+Gia hạn dùng giao dịch `RENTAL_RENEWAL` riêng. Phát hành lại báo giá mở rộng Zone và cấp lại link trả tiền thuê ban đầu tiếp tục theo hồ sơ tương ứng.
 
 ##### Kết quả và bàn giao
 
 **Điểm vào và thao tác.** Khách có nhu cầu trước hoặc sau ngày hết hạn. Admin cần xem kỳ, lịch thu hồi, thiết bị và quyền.
 
-**Dữ liệu, trạng thái và bàn giao.** Chỉ cập nhật theo điều kiện và giá đã được thống nhất. Nhánh sau hết hạn hoặc đã lên lịch thu hồi còn OPEN_DECISION.
+**Dữ liệu, trạng thái và bàn giao.** Yêu cầu đi qua chờ duyệt, chờ Owner xác nhận, chờ thanh toán hoặc đối soát. Lưu trạng thái cuối, kỳ cũ, kỳ mới, người xử lý, giao dịch và PDF phụ lục. Hợp đồng gốc đã ký giữ theo phiên bản cũ.
 
 **Lưu ý xử lý.** Không dùng gia hạn làm căn cứ tự mở tuyến bay hoặc reset video.
 
@@ -2739,20 +2769,22 @@ Nếu đã hết hạn hoặc xếp thu hồi, cần quyết định nghiệp v�
 
 #### MF01-UC-026-A01 · Luồng thay thế
 
-Sau hết hạn, xem riêng dữ liệu và thiết bị thực tế trước khi quyết định cho gia hạn hay tạo hồ sơ mới.
+Sau hết hạn thực hiện Luồng 27.1. Thiết bị đã tháo hoặc thu hồi chuyển quy trình thuê hoặc lắp được xác nhận.
 
 #### MF01-UC-026-E01 · Luồng ngoại lệ
 
-- **Đã lên lịch thu hồi.** Giữ lịch và kỳ thuê hiện tại cho đến khi có quyết định B9.7.
+- **Đã lên lịch thu hồi.** Thiết kế B9.8 yêu cầu xử lý lịch trước khi tạo đề nghị hỗ trợ. Guard B9.7 giữ thu hồi khi còn link hoặc giao dịch hỗ trợ chưa được xử lý dứt điểm.
 - **Tuyến bay chưa an toàn khi xét lại phạm vi.** Xác minh thực tế; không tự khôi phục quyền bay.
 
 #### MF01-BR-026 · Quy tắc và chuyển trạng thái
 
-Không reset quyền video; cách tính theo ngày/tháng và hậu quả với Farm, chuyến thu hồi chưa đủ căn cứ để coi là runtime.
+Tính theo đơn giá đã chốt và phần thời gian Farm dùng chung chưa được chi trả, làm tròn VNĐ theo công thức thuê hiện có. Không thu cọc lần nữa, tự đổi CropFlex hoặc cấp lại ưu đãi video.
 
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|
-| Cần kéo dài một Zone hoặc thiết bị | FarmOwner/Admin thực hiện luồng và thỏa kiểm tra | Chưa xác nhận enum cho gia hạn |
+| Zone còn hạn | Owner đề nghị, Admin duyệt, Owner xác nhận, PayOS được xác minh | Kỳ mới nối từ mốc cũ |
+| Zone hết hạn | Admin hỗ trợ và PayOS xác minh khoản trả đúng hạn | Kỳ mới tính từ lúc xác nhận |
+| Không rõ hoặc trả muộn | Đối soát, Admin xử lý ngoại lệ | Quyền chỉ mở khi đủ bằng chứng và điều kiện gia hạn |
 
 **Ví dụ** Zone A xin thêm 1 tháng, cần quyết định quyền nếu đã xếp thu hồi.
 
@@ -2760,27 +2792,29 @@ Không reset quyền video; cách tính theo ngày/tháng và hậu quả với 
 
 #### Xử lý và đối chiếu bổ sung · Phân biệt gia hạn hợp đồng và làm mới lượt báo giá
 
-Đối chiếu kỳ hiện tại của Zone và lịch thu hồi trước khi xử lý yêu cầu. Thao tác RenewAsync của API Zone expansion không chứng minh có gia hạn kỳ thuê hợp đồng. Chưa dùng hành vi mở rộng Zone thay cho gia hạn. Giữ mở quyết định xử lý hợp đồng đã hết hạn hoặc đã phân công thu hồi.
+Đối chiếu kỳ hiện tại và thiết bị trước khi xử lý. Zone Expansion và gia hạn hợp đồng giấy giữ API riêng. B9.7 có guard giữ thu hồi. Việc lập, hủy lịch và bắt đầu chuyến thu hồi vẫn thuộc B9.8.
 
-**Căn cứ kiểm tra source.** ZoneExpansionsController, RentalExpirationWorker, RentalConfiguration; màn hình hợp đồng và Zone expansion; ZoneExpansionTests.cs, dashboard-rentals.test.jsx là bằng chứng luồng liền kề, chưa phải kiểm thử gia hạn.
+**Căn cứ kiểm tra.** PostgreSQL cô lập kiểm nhắc hạn chống trùng, cập nhật Zone/Farm sau thanh toán, đối soát chưa thanh toán, giao dịch bất định, sai hoặc trễ và lịch sử quyền qua khoảng gián đoạn. E2E `public-consultation.spec.js` dùng PayOS mock cho Owner trước hạn và Admin hỗ trợ 24 giờ sau hạn. [API gia hạn](../../src/FarmMonitoring.Api/Controllers/Rentals/RentalRenewalsController.cs) · [Luồng B9.7](../../src/FarmMonitoring.Infrastructure/Repositories/Rentals/RentalRenewalRepository.cs) · [Kiểm thử PostgreSQL](../../tests/FarmMonitoring.IntegrationTests/Rentals/RentalRenewalTests.cs)
 
 <a id="uc-027"></a>
 
 ### MF01-UC-027 · Hết hạn và thu hồi (B9.8)
 
-**Phạm vi B9.8.** B9.4.2 đã ghi nhận yêu cầu thu hồi và danh sách serial khi hủy đủ điều kiện. Điều phối, tháo, kiểm kê và hoàn kho là phần tiếp tục ở B9.8.
+**Phạm vi B9.8.** Backend và Frontend xử lý phạm vi Zone, snapshot hủy hợp lệ, công tác KTV, tháo, báo cáo, kiểm kê và bay kiểm tra. Firmware và phần cứng thật ở trạng thái UNVERIFIED.
 
 **Phân loại** PARTIALLY_IMPLEMENTED\
 **Tác nhân chính và phối hợp** Admin/KTV\
 **Mục đích, trigger và tiền điều kiện** Zone/Farm hết hạn hoặc hủy hợp đồng đã lắp.\
 **Dữ liệu đầu vào** Hồ sơ, lịch, phạm vi và danh sách serial cần thu.\
-**Kết quả và điều kiện kết thúc** Hủy có yêu cầu thu hồi → B9.8 xử lý vật lý.
+**Kết quả và điều kiện kết thúc.** Hủy đủ điều kiện tạo yêu cầu thu hồi. Admin theo dõi công tác, kết quả kiểm tra nếu có và bàn giao từng serial tại HQ.
 
 <a id="buoc-29"></a>
 
 #### Bước 29 · Thu hồi, kiểm tra và nhập lại
 
-**Bối cảnh, đối tượng và điều kiện bắt đầu.** Có yêu cầu thu hồi hoặc căn cứ kết thúc phạm vi thuê. Phần vận hành vật lý còn PLANNED hoặc chưa kiểm chứng xuyên suốt.
+**Bối cảnh, đối tượng và điều kiện bắt đầu.** Admin vào **Thu hồi thiết bị** từ menu hoặc hợp đồng điện tử. Backend lấy kỳ thuê theo Zone, serial còn lắp và thiết bị dùng chung. Hồ sơ đã hủy hợp lệ cung cấp snapshot serial cho cùng màn hình.
+
+**Kiểm thử phần mềm.** PostgreSQL cô lập kiểm tra quyền theo Zone, xung đột gia hạn, lịch công tác, serial hỏng hoặc chưa thu, kiểm kê lặp và bay kiểm tra lại sau khi KTV về HQ. Playwright chạy hai hồ sơ đến `Completed`. Hồ sơ đầu thu hồi một Zone và bay kiểm tra Zone còn thuê qua Gateway mô phỏng. Hồ sơ sau thu hồi và kiểm kê cả UAV/Gateway dùng chung khi Farm đã hết hạn. [Kiểm thử PostgreSQL](../../tests/FarmMonitoring.IntegrationTests/Rentals/RentalRetrievalTests.cs)
 
 ##### Thông tin đầu vào
 
@@ -2788,15 +2822,28 @@ Snapshot serial, Farm/Zone, lịch, mốc thực thu và tình trạng từng th
 
 ##### Trình tự thao tác
 
-1. Admin đối chiếu phạm vi.
-2. Theo thiết kế giao KTV và lịch thực địa.
-3. KTV tháo và kiểm kê theo serial.
-4. Xác nhận về và kiểm tốt/hỏng/thiếu.
-5. Cập nhật khả dụng khi có đủ bằng chứng thực thu và kiểm tra.
+1. Khi Zone hết hạn, Backend chặn thu thập dữ liệu mới trong Zone đó theo hợp đồng. Các Zone khác còn hiệu lực tiếp tục hoạt động. Lịch sử IoT và dữ liệu offline có bằng chứng thu hợp lệ trước khi hết hạn tiếp tục theo chính sách quyền hiện có.
+2. Admin lập hoặc tiếp nhận hồ sơ thu hồi, đối chiếu quyền hiện hành, liên kết thực tế, phạm vi và snapshot serial, rồi xếp lịch và phân công KTV. Áp dụng giới hạn một công tác onsite/ngày cho mỗi AE/KTV theo giờ Việt Nam. [Quy tắc công tác MF01](#uc-014)
+3. KTV đến Farm, tháo thiết bị riêng của Zone hết hạn và ghi từng serial thực thu, hỏng, thiếu hoặc chưa thu. Giữ Sensor Gateway nếu Zone còn quyền phụ thuộc vào nó. Sensor Gateway chỉ còn phục vụ Zone đã hết hạn được đưa vào phạm vi thu hồi khi đủ điều kiện. UAV và UAV Gateway cấp Farm giữ lại khi Farm còn Zone thuê hợp lệ. Giữ các Gateway registration, SensorNode, Channel và dữ liệu lịch sử.
+4. Nếu Farm còn Zone hoạt động, KTV có thể bay kiểm tra kỹ thuật sau thu hồi theo Luồng 29.1. Nếu toàn bộ Zone hết hạn, thực hiện Luồng 29.2.
+5. KTV gửi báo cáo gồm thời gian, từng serial, ngoại lệ, ảnh và kết quả Mission. Admin có thể trả báo cáo để bổ sung hoặc duyệt. KTV ghi riêng lúc rời Farm và lúc về HQ.
+6. Sau khi về HQ và duyệt báo cáo, Admin tiếp nhận từng serial rồi kiểm kê. Serial tốt vào tồn khả dụng, serial hỏng vào chờ sửa chữa. Hoàn tất nếu đã xử lý đủ serial. Một chuyến còn thiếu kết thúc ở `Incomplete` sau khi Admin ghi phương án tiếp tục.
+
+<a id="b98-bay-kiem-tra"></a>
 
 ##### Luồng thay thế 29.1 · Thu hồi riêng một Zone
 
-Bộ dùng chung giữ lại khi Farm còn quyền.
+Khi Zone A hết hạn và Zone B còn hạn, KTV thu thiết bị riêng của A, giữ Gateway mà B đang dùng và giữ UAV/UAV Gateway cấp Farm. Backend yêu cầu kiểm tra các Zone đang hoạt động có cảm biến đăng ký qua UAV Gateway dùng chung sau khi thực tế tháo serial của Zone.
+
+1. KTV kiểm danh sách Zone còn thuê hợp lệ. Backend kiểm xung đột lịch bay, quyền Mission/UAV/Gateway, trạng thái thiết bị và điều kiện an toàn trước khi cho phép bay.
+2. UAV chỉ thu dữ liệu cảm biến và Gateway hợp lệ của các Zone còn quyền. KTV xem kết quả, đánh giá kết nối và dữ liệu. Nếu có thể, KTV khắc phục trong phạm vi công tác được giao rồi kiểm tra lại.
+3. Từng lần bay được lưu bằng Mission `RENTAL_RETRIEVAL_CHECK` gắn với chuyến thu hồi. Duyệt yêu cầu Mission hoàn thành từ Gateway và số đo vận hành hợp lệ được đồng bộ sau tháo. Nếu không thể bay hoặc kết quả thiếu hay chưa đạt, dùng Luồng ngoại lệ 29.4.
+
+Đây là chuyến kiểm tra kỹ thuật miễn phí, không tạo khoản thu hoặc giao dịch PayOS và không trừ ba chuyến định kỳ lúc 08:00, 12:00 và 16:00 giờ Việt Nam. Dịch vụ mua thêm chuyến bay theo yêu cầu vẫn thuộc thiết kế B10/MF02. [Handover chuyến bay kiểm tra](../devices/HANDOVER_MF02_BACKEND_DELTA.md#b98-mf02-bay-kiem-tra)
+
+##### Luồng thay thế 29.2 · Thu hồi khi toàn bộ Zone hết hạn
+
+Thu thiết bị riêng và thiết bị dùng chung đủ điều kiện, gồm UAV/UAV Gateway theo hợp đồng. Kết thúc quyền vận hành của thiết bị đã thu hồi, giữ lịch sử cấu hình và số đo. Không bay kiểm tra các Zone đã hết hạn.
 
 ##### Luồng ngoại lệ 29.1 · Thiếu hoặc chưa thu
 
@@ -2808,7 +2855,11 @@ Chờ kết quả kiểm tra hoặc sửa chữa trước khi nhập lại khả
 
 ##### Luồng ngoại lệ 29.3 · Thu hồi còn thiếu hoặc hỏng
 
-KTV đối chiếu từng serial đã thu, ghi tình trạng. Thiết bị hỏng chờ xác nhận kiểm tra, serial chưa thu không tăng tồn khả dụng. Hoàn tất quy trình vật lý vẫn thuộc phạm vi B9.8.
+KTV đối chiếu từng serial đã thu và ghi tình trạng. Admin kiểm kê thiết bị hỏng vào `WaitingRepair`. Serial chưa thu vẫn giữ liên kết lắp đặt và có thể được lập chuyến tiếp theo.
+
+##### Luồng ngoại lệ 29.4 · Không thể bay hoặc thiết bị không phản hồi
+
+KTV ghi lý do, bằng chứng và nộp báo cáo. Admin trả báo cáo nếu kết quả chưa đạt. Nếu KTV còn tại Farm, kiểm tra lại trong khung giờ công tác. Nếu đã về HQ, Admin có thể xếp một lượt công tác bay kiểm tra lại trên cùng hồ sơ, giữ nguyên lịch sử chuyến trước và các serial đã tháo. Thiếu phản hồi, ACK hoặc số đo hợp lệ tiếp tục chặn duyệt. Quyền Mission vận hành vẫn theo Zone còn hạn.
 
 ##### Điểm xử lý bổ sung · Tách yêu cầu thu hồi khỏi chuyến thu hồi
 
@@ -2818,7 +2869,7 @@ Yêu cầu thu hồi chưa đồng nghĩa đã nhận serial vào kho. Thiết b
 
 **Điểm vào và thao tác.** Admin dựa vào hồ sơ, phạm vi hết hạn/hủy và danh sách serial thực tế để tổ chức thu hồi theo B9.8.
 
-**Dữ liệu, trạng thái và bàn giao.** Phần đã có là ghi yêu cầu thu hồi khi hủy. Luồng thực địa đầy đủ theo thiết kế cần phân công, lịch, tháo, kiểm kê, về kho và kiểm tình trạng.
+**Dữ liệu, trạng thái và bàn giao.** Snapshot hủy và quyền theo từng kỳ dẫn vào B9.8. Lịch dùng `installation_trips`. Lịch sử báo cáo, kết quả serial, bàn giao và kiểm kê gắn với chuyến thu hồi.
 
 **Lưu ý xử lý.** Chưa thu hoặc thiếu/hỏng không vào khả dụng. Không thu thiết bị dùng chung của Zone còn quyền. Lịch sử hợp đồng, thuê và serial vẫn giữ.
 
@@ -2837,25 +2888,27 @@ Yêu cầu thu hồi chưa đồng nghĩa đã nhận serial vào kho. Thiết b
 #### Tóm tắt bàn giao trong Use Case
 
 1. Backend ghi yêu cầu thu hồi khi hủy hợp lệ.
-2. Theo thiết kế B9.8, Admin giao KTV; KTV tháo và kiểm từng serial, xác nhận về, kiểm tình trạng rồi mới cập nhật khả dụng.
+2. Theo B9.8, Admin giao KTV. KTV tháo theo serial và xác nhận về HQ. Admin tiếp nhận, kiểm kê rồi cập nhật kho.
 
 #### MF01-UC-027-A01 · Luồng thay thế
 
-Điều phối thu hồi riêng Zone hết hạn; thiết bị chung tiếp tục nếu Farm còn quyền.
+Thu hồi riêng Zone hết hạn và kiểm tra kỹ thuật tùy điều kiện theo [Luồng 29.1](#buoc-29). Khi tất cả Zone hết hạn, xử lý serial dùng chung đủ điều kiện theo Luồng 29.2.
 
 #### MF01-UC-027-E01 · Luồng ngoại lệ
 
 - **Thiết bị hỏng.** Ghi tình trạng riêng, chuyển kiểm tra, chưa tăng tồn khả dụng.
 - **Thiết bị thất lạc.** Lưu serial và bằng chứng, chuyển xác minh; chưa ghi nhận hoàn kho.
 - **Thiết bị chưa thu.** Để trạng thái chưa hoàn và theo dõi chuyến thu tiếp theo trong B9.8.
+- **Kiểm tra kỹ thuật chưa đạt.** Ghi kết quả và lý do vào công tác để Admin theo dõi khắc phục, giữ bằng chứng riêng với InstallationTest ban đầu.
 
 #### MF01-BR-027 · Quy tắc và chuyển trạng thái
 
-Reuse quy trình thu hồi theo thiết kế; tạo yêu cầu chưa chứng minh đã hoàn tất lịch, tháo và hoàn kho.
+Yêu cầu thu hồi khi hủy là đầu vào cho B9.8. Hết hạn Zone chặn thu mới theo quyền và là căn cứ để lập chuyến theo serial thực tế.
 
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|
-| Zone/Farm hết hạn hoặc hủy hợp đồng đã lắp | Admin/KTV thực hiện luồng và thỏa kiểm tra | Hủy có yêu cầu thu hồi → B9.8 xử lý vật lý |
+| Hủy hợp đồng chưa kích hoạt và đủ điều kiện | Backend xử lý hủy | Tạo yêu cầu thu hồi kèm snapshot serial theo luồng hiện có |
+| Zone/Farm hết hạn hoặc có yêu cầu thu hồi | Admin/KTV xử lý theo B9.8 | Lập chuyến, tháo theo phạm vi, kiểm tra khi có Zone phù hợp và bàn giao tại HQ |
 
 **Ví dụ** A hết, không thu UAV nếu B/C còn hoạt động.
 
@@ -2863,9 +2916,9 @@ Reuse quy trình thu hồi theo thiết kế; tạo yêu cầu chưa chứng min
 
 #### Xử lý và đối chiếu bổ sung · Tách yêu cầu thu hồi khỏi chuyến thu hồi
 
-Hủy trước kích hoạt tạo yêu cầu và snapshot serial cần thu hồi. Nếu không xác định được serial, chặn xử lý để Admin đối chiếu thiết bị đã lắp. Quy trình B9.8 cần xác nhận điều phối, tháo, kiểm từng serial và hoàn kho. Khi chỉ thu hồi một Zone, cần phân biệt thiết bị Zone và thiết bị Farm còn phục vụ Zone khác. Quy trình trả spare sau lắp có thể tham khảo, chưa phải bằng chứng hoàn tất thu hồi hợp đồng.
+Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm lại tình trạng lắp và kho trước khi lập chuyến. Quyết định tháo kết thúc liên kết vận hành liên quan. Chỉ ở bước kiểm kê HQ mới ghi bút toán kho. Thiết bị Farm còn phục vụ Zone khác được giữ lại.
 
-**Căn cứ kiểm tra source.** ElectronicRentalRepository.Cancellation, RentalExpirationWorker; dữ liệu hủy và thiết bị lắp; API hợp đồng; ElectronicRentals.jsx; PaidInstallationWorkflowTests.cs, rental-contracts.test.jsx với khâu hủy; chưa xác minh B9.8 toàn trình.
+**Căn cứ kiểm tra source.** `ElectronicRentalRepository.Cancellation` là đầu vào hủy. `RentalRetrievalRepository` kiểm quyền và lập lịch, các phần `.Field` và `.Flights` xử lý báo cáo, HQ, sổ kho và Mission kỹ thuật. [Source tạo yêu cầu khi hủy](../../src/FarmMonitoring.Infrastructure/Repositories/Rentals/ElectronicRentalRepository.Cancellation.cs) · [Kiểm thử thu hồi](../../tests/FarmMonitoring.IntegrationTests/Rentals/RentalRetrievalTests.cs)
 
 <a id="uc-028"></a>
 
@@ -2997,11 +3050,11 @@ Bảng này chỉ rõ phần đã có trong hành trình, nội dung được b�
 | Nghiệm thu | [Bước 20](#buoc-20) tách Admin kiểm báo cáo, khách từ chối, điều chỉnh và nghiệm thu lại | `InstallationReportsController.cs`, `InstallationAcceptanceController.cs`. [UC-019](#uc-019) |
 | Thanh toán còn lại | [Bước 21–22](#buoc-21) tách tạo link, đối soát, cấp lại, kích hoạt và số tiền 0 | `ElectronicRentalRepository.Payments.cs`, `ElectronicRentalRepository.Activation.cs`. Checkout thật thuộc B9.4.3 |
 | Hủy trước kích hoạt | [Bước 28](#buoc-28) tách hủy có lý do, giữ bản ký và tạo yêu cầu thu hồi | `ElectronicRentalRepository.Cancellation.cs`. Không hoàn cọc và phí CropFlex khi điều khoản tương ứng có trong bản đã ký |
-| CropFlex | [Bước 26](#buoc-26) bổ sung công thức từng gói, số tiền chuyển cây, giữ hạn mức và tư vấn lại sau từ chối | `CropFlexCalculator.cs`, `CropConversionRepository.Responses.cs`, `CropFlexPolicyTests.cs`. Kiểm toàn trình B9.5 còn mở |
+| CropFlex | [Bước 26](#buoc-26) mô tả phí, hạn mức, báo giá và hoàn tất hai nhánh | `CropFlexCalculator.cs`, `CropConversionMigrationTests.cs`, `e2e/public-consultation.spec.js`. E2E dùng PostgreSQL cô lập và PayOS mock |
 | Thuê bổ sung | [Bước 24](#buoc-24) phân biệt kỳ tính bổ sung, phạm vi kiểm thử và thời điểm cấp quyền | `RentalSupplementRepository.Payments.cs`. [UC-024](#uc-024). Phải kiểm riêng phạm vi Farm được guard |
 | Bổ sung Zone | [Bước 25](#buoc-25) phân biệt khảo sát, báo giá, phụ lục, kỳ Zone mới và phụ thuộc thiết bị Farm | `ZoneExpansionRepository.Payments.cs`. [UC-025](#uc-025) |
-| Gia hạn | [Bước 27](#buoc-27) tách kỳ Zone, thời hạn và lịch thu hồi đã xếp | [UC-026](#uc-026). Cách xử lý sau hết hạn hoặc đã lên lịch thu hồi cần chốt |
-| Thu hồi | [Bước 29](#buoc-29) tách thu hồi từng Zone/toàn Farm, kiểm kê từng serial, lỗi/mất và hoàn kho | [UC-027](#uc-027). Tạo yêu cầu khi hủy đã có. B9.8 cần kiểm chứng toàn trình thu hồi |
+| Gia hạn | [Bước 27](#buoc-27) tách kỳ Zone, trước/sau hạn, thanh toán, đối soát và phụ lục | [UC-026](#uc-026). Lịch và công tác thu hồi thực địa tiếp tục thuộc B9.8 |
+| Thu hồi | [Bước 29](#buoc-29) tách thu hồi từng Zone/toàn Farm, chuyến kiểm tra kỹ thuật, kiểm kê từng serial và hoàn kho | [UC-027](#uc-027). Backend và màn Admin/KTV dùng chung lịch và kho MF01. Xác minh firmware thật theo handover MF02 |
 | Thông báo | [UC-029](#uc-029) mô tả sự kiện, quyền xem, link và lịch sử thông báo/email | `WorkflowNotifications.cs`, `NotificationsController.cs`, `notifications.test.jsx`, `b942-notification-scroll-live.spec.js` |
 | MF02 | [UC-016](#uc-016), [UC-017](#uc-017) tách driver, pin, ACK, quyền thử và quyền vận hành | `InstallationGatewayConfigurationsController.cs` và [handover MF02](../devices/HANDOVER_MF02_BACKEND_DELTA.md). Kiểm tương thích firmware và dữ liệu thật còn mở |
 ## Đối chiếu, tích hợp MF02 và tình huống Farm A
@@ -3024,7 +3077,7 @@ Bảng này chỉ rõ phần đã có trong hành trình, nội dung được b�
 - **Giá tuyến hiện hành.** `SiteVisitPricing.cs` định nghĩa `ROAD-40-65-100-v3`: <40 km miễn phí; 40–65 km inclusive 100.000 ₫; >65–100 km 200.000 ₫; >100 km 200.000 ₫ + 3.000 ₫/km vượt, làm tròn VNĐ. 165 km = 395.000 ₫. Đường về chỉ phục vụ lịch. Nếu không xác định được tuyến/giá thì giữ dữ liệu khảo sát, chưa xác nhận phí cho đến khi có dữ liệu hoặc điều chỉnh có căn cứ.
 - **PARTIALLY_IMPLEMENTED — Farm dùng chung.** Hỗ trợ placement và test có phạm vi Farm, nhưng Farm rental guard vẫn đóng. Các ca fixture đi qua guard không chứng minh luồng production đã mở.
 - **PENDING_VERIFICATION — MF02/video.** Điều khoản 7 ngày/21 video và lưu 30/90 ngày đã vào hợp đồng. Lịch thật, lưu Google Drive, xử lý xóa, video trả phí, hạ cánh, waypoint, Home Point, Wi-Fi và đồng bộ ngoài vườn còn đối chiếu theo handover.
-- **Các mốc còn mở.** B9.7 xử lý gia hạn, gồm quyết định đối với hợp đồng hết hạn hoặc đã xếp thu hồi. B9.8 tiếp tục điều phối, tháo, kiểm kê và hoàn kho. B9.4.2 đã tạo yêu cầu thu hồi khi hủy. Cần xác minh phiên bản chính sách CropFlex ở môi trường vận hành. Nếu bản hợp đồng đã ký thiếu điều khoản không hoàn tương ứng, hồ sơ đi qua xử lý tài chính thủ công.
+- **Các mốc còn mở.** Trọng xác minh bay kiểm tra B9.8 và cập nhật chứng cứ firmware/phần cứng trong handover MF02. Cần xác minh phiên bản chính sách CropFlex ở môi trường vận hành. Nếu bản hợp đồng đã ký thiếu điều khoản không hoàn tương ứng, hồ sơ đi qua xử lý tài chính thủ công.
 
 <a id="kiem-chung-b943-b944"></a>
 
@@ -3088,11 +3141,11 @@ Cột Backend chỉ điểm bắt đầu đọc logic. API chính xác xem [API]
 | [UC-020](#uc-020) / BR-020 | KTV/Admin | `Báo cáo hoặc Admin duyệt báo cáo không trả kho; giữ lịch sử serial.` | `Spare tốt → Available, lỗi → chờ kiểm tra theo bản ghi kho` | IMPLEMENTED |
 | [UC-021](#uc-021) / BR-021 | FarmOwner/Admin/PayOS/Worker | `Điều khoản không hoàn cọc và CropFlex áp dụng theo PDF/phiên bản điều khoản đã ký; bản cũ không hồi tố, tài chính xử lý thủ công. Khi hủy chỉ tạo yêu cầu thu hồi serial.` | `Checkout PENDING → SUCCEEDED/EXPIRED, ký chưa kích hoạt → kích hoạt hoặc hủy chờ thu hồi` | IMPLEMENTED |
 | [UC-022](#uc-022) / BR-022 | FarmOwner/MF02 | `Lịch thu thập định kỳ đã chốt vào 08:00, 12:00 và 16:00 giờ Việt Nam. Quay tổng quan miễn phí trong 7 ngày đầu, tối đa 21 video/Farm. Lưu video miễn phí 30 ngày và video trả phí 90 ngày; xóa file hết hạn bảo toàn lịch sử. Bộ lập lịch, thực thi UAV và tích hợp lưu trữ video thuộc B10/MF02.` | `Zone hết hiệu lực → chặn thu mới theo scope, hợp đồng và lịch sử giữ` | PARTIALLY_IMPLEMENTED |
-| [UC-023](#uc-023) / BR-023 | FarmOwner/AE/Admin | `Phí gói khác tiền cọc, hỗ trợ áp lên phần đủ điều kiện, bị chặn bởi hạn mức còn lại. [Công thức ba gói, snapshot và xử lý sau từ chối](#buoc-26) được mô tả ở Bước 26.` | `Báo giá → chờ quyết định → chấp nhận/từ chối/hết hạn` | PARTIALLY_IMPLEMENTED |
+| [UC-023](#uc-023) / BR-023 | FarmOwner/AE/Admin/KTV | Phí gói khác tiền cọc. Hỗ trợ bị chặn bởi hạn mức tiền còn lại. Phương án đã chấp nhận hoặc đã xuất serial được khóa. [Công thức và snapshot tại Bước 26](#buoc-26) | Báo giá → chấp nhận và quyết toán đến `Completed`, hoặc từ chối/hết hạn | IMPLEMENTED / TESTED (phần mềm) |
 | [UC-024](#uc-024) / BR-024 | FarmOwner/Admin/KTV | `Tiền theo kỳ còn lại; không kéo dài Zone hoặc reset quyền video; chứng từ bổ sung tách hợp đồng chính.` | `Yêu cầu → báo giá → lắp/kiểm → nghiệm thu → thanh toán và quyền bổ sung` | PARTIALLY_IMPLEMENTED |
 | [UC-025](#uc-025) / BR-025 | FarmOwner/AE/Admin/KTV | `Không tự gia hạn Farm, không reset video. Zone mới giới hạn theo Farm theo thiết kế đã chốt.` | `Báo giá → lắp → nghiệm thu → công bố đủ điều kiện` | PARTIALLY_IMPLEMENTED |
-| [UC-026](#uc-026) / BR-026 | FarmOwner/Admin | `Không reset quyền video; cách tính theo ngày/tháng và hậu quả với Farm, chuyến thu hồi chưa đủ căn cứ để coi là runtime.` | `Chưa xác nhận enum cho gia hạn` | OPEN_DECISION |
-| [UC-027](#uc-027) / BR-027 | Admin/KTV | `Reuse quy trình thu hồi theo thiết kế; tạo yêu cầu chưa chứng minh đã hoàn tất lịch, tháo và hoàn kho.` | `Hủy có yêu cầu thu hồi → B9.8 xử lý vật lý` | PARTIALLY_IMPLEMENTED |
+| [UC-026](#uc-026) / BR-026 | FarmOwner/Admin | Gia hạn Zone theo giá đã chốt. Giữ cọc, CropFlex và quyền lợi video theo hợp đồng. | Đề nghị → báo giá và thanh toán → kỳ mới sau xác minh | IMPLEMENTED |
+| [UC-027](#uc-027) / BR-027 | Admin/KTV | Kiểm quyền theo từng Zone. Giữ Gateway còn phục vụ Zone hợp lệ. Kho nhận serial đủ điều kiện sau khi KTV về HQ | Lịch, bằng chứng serial, báo cáo, Mission kỹ thuật và kiểm kê | Backend và Frontend B9.8. Phần cứng thật UNVERIFIED |
 | [UC-028](#uc-028) / BR-028 | FarmOwner/Admin/KTV | `Đổi lỗi 7 ngày đầu, sửa/thay miễn phí khi thuộc công ty, bảo trì chu kỳ 3 tháng theo điều khoản; không thu phí di chuyển theo trường hợp đã thống nhất.` | `Sự cố → công việc dịch vụ → xử lý và lịch sử` | PARTIALLY_IMPLEMENTED |
 | [UC-029](#uc-029) / BR-029 | Admin/AE/KTV/FarmOwner/Worker | `Không xóa lịch sử; nhắc/expiry phát theo lượt link hiệu lực, đối soát trước khi thông báo. Gmail thật chưa nghiệm thu.` | `UNREAD ↔ READ, email PENDING/SENT/FAILED` | IMPLEMENTED |
 
@@ -3100,7 +3153,7 @@ Cột Backend chỉ điểm bắt đầu đọc logic. API chính xác xem [API]
 
 - **Tư vấn, lịch và giữ kho**: `ConsultationTests.cs`, `OnlineConsultationReportTests.cs`, `PayOsRentalDepositTests.cs`. Kiểm phân công đồng thời, phạm vi hồ sơ, điều chỉnh và thanh toán mock.
 - **Hợp đồng, lắp đặt và kích hoạt**: `PaidInstallationWorkflowTests.cs` và fixture Edge `b942-deposit-live.spec.js`, `b942-balance-live.spec.js`. Chạy API và PostgreSQL cô lập, lưu bằng chứng cho trạng thái nghiệp vụ, không thay cho kết nối dịch vụ thật.
-- **CropFlex, mở rộng và quyền**: `CropConversionMigrationTests.cs`, `ZoneExpansionTests.cs`, `RentalEntitlementTests.cs`. Migration/fixture chỉ chứng minh trường hợp có bài kiểm cụ thể, không chứng minh B9.5 hoàn tất.
+- **CropFlex, mở rộng và quyền.** `CropConversionMigrationTests.cs`, `ZoneExpansionTests.cs`, `RentalEntitlementTests.cs`. Phase 2 có thêm E2E cho cả hai nhánh chuyển cây đến `Completed` với PostgreSQL cô lập và PayOS mock. Mức bằng chứng phần cứng vẫn là UNVERIFIED.
 - **Thông báo**: `AlertTests.cs` và `b942-notification-scroll-live.spec.js`. Kiểm ownership, cursor, tìm kiếm tiếng Việt, đọc toàn bộ, menu và Edge ở 1440/768/390 px.
 
 ### Danh mục chuyển trạng thái kỹ thuật
@@ -3136,4 +3189,4 @@ Các hàng UC/BR trong ma trận dẫn thẳng vào quy tắc gắn theo từng 
 - Lập danh mục từng nhánh A/E riêng cho các UC đang gom nhiều nhánh; xác nhận điểm rẽ và điểm quay lại bằng method/test tương ứng.
 - Bổ sung tên entity, bảng và API chính xác cho từng UC ngoài nhóm API đã liệt kê, kèm phương thức và điều kiện cạnh tranh.
 - Lập ma trận sự kiện thông báo theo producer với người nhận, lỗi, retry và khóa chống trùng; xác minh các sự kiện chưa có producer rõ.
-- Đối chiếu seed/snapshot từng gói CropFlex, công thức quy đổi và số lượt. Kiểm chứng tích hợp phần cứng theo tài liệu bàn giao và quy trình hoàn kho ở B9.8.
+- Đối chiếu seed/snapshot từng gói CropFlex và công thức quy đổi. Hạn mức hiện hành tính bằng tiền. Quy tắc đếm lượt cần quyết định riêng nếu phát sinh. Kiểm chứng bay sau thu hồi trên phần cứng theo handover MF02.

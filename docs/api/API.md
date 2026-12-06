@@ -1695,3 +1695,60 @@ The notification panel calls `GET /api/notifications?feed=true`. The response da
 For the full notification page, `term` searches subject, message and internal reference data across the inbox. Vietnamese accents and letter case are optional. `group` matches one workflow category and can be combined with `term` and `unreadOnly`. The categories are consultation, payment, contract, installation, device and crop. The unread count remains account-wide. `PATCH /api/notifications/{id}/unread` restores unread status for an owned web notification with the same ownership checks as the read action.
 
 To run the notification browser fixture, set `B942_SCROLL_VERIFY=1` in the test process and run `scripts/Test-Postgres.ps1 -Configuration Release -PaidBrowserTests`. The runner uses a disposable database and PayOS mock.
+
+## CropFlex and crop conversion
+
+`GET /api/installations/hardware-catalog` and the three-sheet inventory workbook expose `SOIL_MOISTURE` for the analog `soil_moisture` driver. Manual imports, SKU updates and Excel preview/import accept the legacy spelling `SOIL_MOISTURE_ANALOG` and normalize the stored SKU code. Previously saved installation configuration payloads preserve their original version/hash and acknowledgement.
+
+Crop conversion detail at `GET /api/crop-conversions/{id}` includes links to the shared installation job and acceptance, action capabilities, settlement history, deadline and exceptions. The settlement snapshot includes its accepted estimate, pricing, approved field report and acceptance when applicable, equipment and the actual actions reported.
+
+| Route | Role and input | Effect |
+| --- | --- | --- |
+| `POST /api/crop-conversions/{id}/result` | Admin. `{version, sha256, note, expectedResultVersion?}` uses the **accepted estimate** version and hash. Reissue requires the latest result version. | Publishes settlement for an eligible no-work conversion or a completed and accepted work report. |
+| `POST /api/crop-conversions/{id}/result/confirm` | FarmOwner with current Farm access. `{version, sha256, agreed}` uses the **settlement** version and hash. | Records consent and advances to `AwaitingPayment` for positive amounts or completes a zero-amount settlement. Identical consent may be retried. |
+| `GET /api/crop-conversions/{id}/payments` | FarmOwner or Admin. | Lists scoped PayOS attempts. |
+| `POST /api/crop-conversions/{id}/payments/checkout` | FarmOwner. | Reserves or reuses the checkout for the confirmed positive settlement. |
+| `POST /api/crop-conversions/{id}/payments/{orderCode}/reconcile` | FarmOwner or Admin. | Checks the provider result for an order belonging to the conversion. |
+| `GET /api/crop-conversions/{id}/settlements/{version}/pdf` | FarmOwner or Admin. | Downloads the completed settlement PDF. |
+| `POST /api/crop-conversions/{id}/execution/resume` | Admin. `{estimateVersion, note}`. | Resumes an exception after reconciliation while the rental is still in effect and its approved term matches. |
+
+An out-of-scope write returns `403`. Changed version/hash, expired result or inactive rental terms return `409`. The existing PayOS webhook routes `CROP_CONVERSION` by order code and verifies provider amount, link and payment time. Unsettled attempts remain visible for reconciliation.
+
+Crop conversion reuses trip preview, assignment, stock preparation, field work and acceptance routes. The field report adds `cropActions` with `setupId`, `note` and new coordinates for relocation. The field view includes `cropRequirements` for the affected equipment.
+
+After estimate acceptance or approved serial issue, commercial scope changes return `409`. The existing installation fault and retest flow accepts an eligible issued spare of the same SKU from the same job and records both serials. Remove, replace or relocation actions that would affect a Gateway serving another active Zone return `409`. The field-work flow still accepts an incomplete report so the technician can record the blocker for Admin.
+
+## B9.7 · Electronic rental renewals
+
+Base `/api/electronic-rentals/{rentalId}/renewals`. Admin and the current FarmOwner can read scoped Zones, eligibility, quote versions, deadline, payment state and history. The contract response includes `zonePeriods[].zoneId` for the operational Zone.
+
+- `POST` takes `{ zoneId, months, days, reason? }`. Owner submits before expiry. Admin creates an assisted request after expiry with a required reason.
+- `POST /{id}/review` takes Admin's `{ version, hash, approve, note? }`. A rejection requires a reason. `POST /{id}/confirm` takes the Owner's `{ version, hash, agreed }` for an approved pre-expiry request.
+- `POST /{id}/checkout` reserves the dedicated PayOS order. Admin issues the assisted link with a 24-hour business deadline. The current Zone end caps an Owner checkout.
+- `POST /{id}/reconcile` checks provider evidence. `POST /{id}/cancel` verifies existing payment before closing. Only Admin can cancel an assisted request.
+- `POST /{id}/resolve` takes Admin's `{ complete, reason }` for a financial exception. A new period requires a verified payment for the exact amount and an eligible Zone.
+- `GET /{id}/appendix` downloads the generated PDF after completion.
+
+The PayOS webhook routes by the reserved `RENTAL_RENEWAL` order. Unconfirmed payments leave entitlement at its current end. Ineligible transitions return `409`.
+
+## B9.8 · Electronic rental equipment retrieval
+
+All paths below use the `/api/rental-retrievals` prefix. Admin can see all retrievals. Only the assigned technician can inspect or modify field work as a technician. FarmOwner and AE use the existing rental and device entitlement APIs.
+
+- `GET /` returns the current Admin queue and role-scoped work list. `GET /rentals/{rental}` resolves Zone terms, blocking renewals, real serial scope, retained equipment, booked equipment and removals.
+- `POST /rentals/{rental}/plan?work={id}` accepts `{ officeCode, appointmentAt, preparationMinutes, installationMinutes }`. It uses MF01 routing to return travel and on-site windows plus each technician's scheduling eligibility. Omit `work` for a new trip.
+- `POST /rentals/{rental}` and `PUT /rentals/{rental}/{id}/schedule` accept `{ technicianId, zoneIds, includeShared, trip, revision }`. Admin may change a scheduled, unstarted trip while keeping the original serial scope.
+- `GET /{id}` returns the trip, item outcomes, required flight Zones, linked Missions, audit revisions and available actions. `GET /{id}/items/{item}/image` returns the inventory image when present.
+- `POST /{id}/actions/{action}` takes `{ revision, note?, images? }`. Technician actions include `depart`, `arrive` with photo, `start`, `abort` before physical work, `submit`, `start-return` and `finish-return`. Admin actions include `cancel`, `revise`, `approve` and `complete`.
+- `PUT /{id}/items/{item}/outcome` takes `{ revision, outcome, note?, images? }`. Outcomes are `Removed`, `Damaged`, `Missing` and `Unable`. `POST /{id}/items/{item}/receive` confirms actual HQ receipt; `POST /{id}/items/{item}/inspect` takes `{ revision, condition, note? }` and posts one movement to the existing inventory history. Valid conditions are `Available` and `WaitingRepair`.
+- `GET /{id}/flight-equipment/{zone}` returns eligible shared UAV/Gateway options and registered targets. `POST /{id}/flights` takes the standard Mission plan and returns the Mission ID. Multiple Missions can cover a Zone's registered targets. `GET/POST /{id}/flights/{mission}/launch` use the existing plan revision, boot session and safety confirmation. `POST /{id}/flights/{mission}/cancel` cancels an unstarted technical flight. Device commands and telemetry use the normal MF02 endpoints.
+- `POST /{id}/flight-revisit` takes `{ revision, technicianId, trip }`. Admin may schedule another on-site flight check after requesting a report revision and a confirmed return to HQ. The response from `GET /{id}` includes previous visits.
+
+The server rechecks scope, role, revision and renewal state before modifying a trip. Missing equipment cannot be received or inspected. Inspection retries with the same confirmed condition do not post a second movement.
+
+## B9.9 · MF01 installation follow-up visits
+
+- Under `/api/installation-jobs/{jobId}/field-work`, `GET /` includes `supplementScope` when the job has a scoped incomplete report. `GET /reports/{reportId}` includes the immutable `shortages` per approved line, Zone and SKU, alongside fault history and test evidence. Each entry has `required`, `passed` and `missing`. A partial test snapshot uses `isPartial` and cannot authorize a complete report.
+- `GET /devices/{serialId}/image` returns the catalog image for a serial in the job's scope. `POST /trip/revise-schedule` takes `{ expectedRevision, reportId, accept: false, reason }`. Admin can return an approved incomplete report for the assigned technician to confirm a new time. The existing `POST /trip/schedule` requires the agreed time and a confirmed return to HQ for managed follow-up visits.
+- The existing installation stock preparation endpoints return trip-specific `requirements`, `requiresQuantityApproval`, `serialEntryOpensAt` and `serverTime`. KTV requests quantities, then submits actual serials after quantity approval and the HQ pickup time. Admin reviews each stage via `POST /api/admin/inventory/stock-requests/{id}/review`. Departure rechecks the approved serial counts for the outstanding equipment. The field work view labels each return candidate and signals whether a confirmed good return is allowed.
+- `GET /api/crop-conversions?electronicRentalId={id}` filters the caller's authorized queue by original electronic rental. The authorized `GET /api/crop-conversions/{id}/settlements/{version}/pdf` serves the stored completion PDF. The existing B9.6 response exposes `finalQuote.pdfSha256` for the recorded confirmation, available at `GET /api/rental-supplements/{id}/documents/{version}`.
