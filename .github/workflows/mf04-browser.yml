@@ -91,12 +91,14 @@ jobs:
         shell: bash
         run: |
           node e2e/test-mailbox.js > "$RUNNER_TEMP/mf04-smtp.log" 2>&1 &
-          echo "MF04_SMTP_PID=$!" >> "$GITHUB_ENV"
+          mailbox_pid=$!
+          echo "MF04_SMTP_PID=$mailbox_pid" >> "$GITHUB_ENV"
           for attempt in $(seq 1 40); do
             if [ -f "$E2E_MAILBOX/ready" ]; then exit 0; fi
-            kill -0 "$MF04_SMTP_PID" 2>/dev/null || break
+            kill -0 "$mailbox_pid" 2>/dev/null || break
             sleep 0.25
           done
+          cat "$RUNNER_TEMP/mf04-smtp.log"
           exit 1
       - name: Start API
         working-directory: BackEnd/src/FarmMonitoring.Api
