@@ -791,3 +791,14 @@ Existing C# namespaces remain intentionally stable after the 2026-12-04 folder-o
 moving a file does not require renaming types, regenerating migrations or changing API schemas.
 Keep feature-owned repository interfaces with their Application feature and implementations in
 Infrastructure Repositories/<Feature>. Do not split compound files merely to mirror folders.
+
+## MF01 workflow documentation
+
+For every business change, audit the current workflow and its documentation, implement the user-approved design, and verify the affected behavior. Maintain the complete MF01 workflow specification in a single Markdown file. Update the relevant use cases in [MF01 workflow specification](docs/business/MF01_BUSINESS_WORKFLOWS.md), Business Rules and API documentation as applicable, and the existing MF02 handover when integration is affected. Mark replaced rules as superseded and record implementation status and verification evidence. Complete these updates before committing or pushing. A roadmap or changelog entry does not replace the workflow specification.
+
+For each workflow, document the participants, prerequisites, verified field requirements, numbered main flow, and each distinct alternative or exception with its recovery, data effects, and next step. Record implementation gaps and technical evidence separately from operational behavior.
+### Cách ly email kiểm thử
+
+- Mọi kiểm thử do Codex thực hiện, kể cả thao tác thủ công bằng trình duyệt, dùng fake sender, API mock hoặc SMTP giả trên loopback không TLS và không xác thực. Áp dụng cả với worker. Bỏ qua cấu hình SMTP nghiệp vụ từ `.env`, User Secrets và biến môi trường kế thừa. Chỉ dùng địa chỉ hư cấu thuộc miền dành riêng như `example.test`.
+- Bất kỳ ca nào ghi dữ liệu đều phải dùng API và database kiểm thử riêng. Xác minh runner, database và mailbox theo [hướng dẫn kiểm thử](docs/development/RUN_BACKEND_LOCAL.md#5-kiểm-thử-trước-khi-push) trước khi thao tác. Nếu môi trường cách ly chưa sẵn sàng, dừng và báo cáo.
+- Coi `localhost:8081`, Cloudflare Tunnel và Backend Docker đang phục vụ người dùng là môi trường nghiệp vụ. Chỉ chẩn đoán ở chế độ đọc, tránh cả các thao tác gián tiếp kích hoạt worker hoặc email. Chỉ kiểm thử Gmail thật khi người dùng cho phép rõ ràng và xác nhận người nhận.

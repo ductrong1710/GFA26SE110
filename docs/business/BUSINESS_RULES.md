@@ -14,44 +14,30 @@ Chỉ đổi sau khi xác minh chưa nhận tiền và đóng link PayOS còn m�
 
 Báo cáo của AE được giao đi qua Draft → Pending → Approved hoặc Returned. Khi lưu sau Returned, hệ thống tạo revision kế tiếp từ nội dung AE sao chép và chỉnh sửa. Bản đã gửi khóa nội dung. Quyết định của Admin áp dụng trên revision đã nộp và người lập không thể tự phê duyệt. Gửi và xử lý báo cáo tạo thông báo qua workflow hiện có.
 
-Trong phương án thuê theo Zone, chức năng đo trong danh mục lấy từ loại thiết bị kho. Bộ lọc chỉ thay đổi thiết bị hiển thị. Trường giám sát cũ được lưu theo báo cáo và không đặt điều kiện độ phủ cho phương án thuê theo Zone. Khi gửi, hệ thống kiểm tra tổng số lượng các Zone và chốt định danh kho, định danh nội dung cho thuê, tên, SKU, chức năng đo và giá. Khi duyệt, hệ thống kiểm tra lại tồn khả dụng, giữ nguyên snapshot và không phát sinh giao dịch kho.
+Trong phương án thuê theo Zone, chức năng đo trong danh mục lấy từ loại thiết bị kho. Bộ lọc chỉ thay đổi thiết bị hiển thị. Trường giám sát cũ được lưu theo báo cáo và không đặt điều kiện độ phủ cho phương án thuê theo Zone. Khi gửi, hệ thống kiểm tra tổng số lượng các Zone và chốt định danh kho, định danh nội dung cho thuê, tên, SKU, chức năng đo và giá. Khi duyệt phương án thuê, hệ thống kiểm tra lại tồn khả dụng và lưu lượng giữ theo SKU cùng snapshot. Chưa xuất kho theo serial tại bước này.
 
 Polygon farm và zone là ranh giới dự kiến. Zone có thể thiếu polygon hoặc dùng diện tích khai báo. Các polygon zone phải nằm trong farm nếu có ranh giới farm. Các zone được chung biên và không chồng lấn diện tích. Nhu cầu độ ẩm, ánh sáng, nhiệt độ là thông số đo theo zone. Phê duyệt kết thúc luồng báo cáo kỹ thuật miễn phí, không tạo tài khoản, thiết bị, yêu cầu lắp đặt hay giao dịch.
 
-The dated phase-checkpoint sections preserve implementation history. Later workflow sections supersede their pending-work notes. Current workflow evidence is recorded in [Current functional evidence](../superpowers/plans/2026-11-04-srs-current-evidence.md), including installation approval, rental activation, service closure, maintenance, crop support and crop seasons.
 
 An Administrator may explicitly reopen CLOSED service work with a fresh revision, future appointment, active technician and reason. The affected device or its recorded replacement must still be assigned under a non-ended rental. Reopening records REOPENED and returns the job to ASSIGNED and its incident to OPEN without changing approved reports. Further work requires a new service plan, report, owner confirmation and administrator approval.
 
-### External consultation dossier — 2026-11-03
+### Lắp đặt MF01 và công tác dịch vụ MF03
 
-Consultation, device agreement and travel-deposit payment happen outside the system.
-The engineer records the customer, garden, agreed devices/period/appointment and bill.
-The engineer submits customer details without granting account or farm access. On approval, Admin creates or reuses an eligible owner account and creates its farm/membership when the consultation was not previously linked. The binding and approved installation are committed together. Returning the dossier does not create an account.
-Existing administrator, engineer, mixed-role or inactive accounts cannot be reused as
-customers by this operation. Account creation does not reveal or overwrite passwords.
-Pending dossiers cannot be superseded by edits; returned versions and bills remain
-available for audit. The latest revision and latest survey must be used. Final approval
-is serialized and creates exactly one approved installation request before assignment.
-Record plan and deposit confirmations before dossier submission. Submitting a bill preserves both confirmation records.
+MF01: KTV gửi báo cáo lắp đặt; Admin duyệt hoặc trả báo cáo có lý do. Sau khi Admin duyệt báo cáo hoàn chỉnh, đúng khách hàng mới được nghiệm thu. Nghiệm thu hợp lệ mở thanh toán phần còn lại. Hợp đồng kích hoạt khi đủ điều kiện và xác minh đã trả đủ; nếu số dư bằng 0, kích hoạt khi đủ điều kiện mà không tạo khoản thu. Duyệt báo cáo tách biệt với xác nhận KTV về trụ sở và hoàn kho. Xem [UC-019](MF01_BUSINESS_WORKFLOWS.md#uc-019) và [UC-021](MF01_BUSINESS_WORKFLOWS.md#uc-021).
 
+MF03 đọc serial từ liên kết lắp đặt của hợp đồng điện tử MF01 đã kích hoạt. Chủ hợp đồng phải còn quyền tại nông trại, hợp đồng còn hạn và nếu là thiết bị Zone thì kỳ thuê Zone còn hiệu lực. UAV và UAV Gateway dùng kỳ thuê cấp Farm. Thiết bị yếu, lỗi hoặc mất kết nối vẫn báo được nếu serial còn thuộc hợp đồng. Việc báo sự cố không cấp quyền bay, thu thập dữ liệu hoặc điều khiển thiết bị. Nhánh báo bằng dữ liệu thuê cũ vẫn áp dụng cho thiết bị chưa trả đủ điều kiện và không có liên kết MF01 chồng lấn.
 
-### Operational workflow — 2026-11-03 (supersedes earlier conflicting checkpoints)
+MF03 tiếp tục dùng phương án sửa tại chỗ, biên bản có chữ ký, kiểm tra kết nối/vận hành, xác nhận của chủ vườn và duyệt của Admin. Đổi thiết bị theo mô hình gán cũ chỉ áp dụng cho hồ sơ thuê cũ. Người dùng quyết định tạm hoãn đổi serial MF01 sau kích hoạt trong bản chốt B9.4.3 và B9.4.4. Luồng cũ tiếp tục chặn yêu cầu đổi thiết bị của hợp đồng điện tử MF01. Quy tắc đã duyệt cho đợt triển khai sau yêu cầu đổi cùng SKU, giữ nguyên hợp đồng và giá, kiểm thử trước khi chuyển quyền, và chỉ nhận lại thiết bị lỗi khi KTV đã thực tế mang về kho.
 
-Public consultation forms are contact leads. Admin monitors contact lists/counts;
-no shifts, missing-claim KPI or Admin dispatch for these leads. External quick links
-do not create tracked contacts. Engineer context may be established by first saved
-survey/follow-up without a claim. New surveys discard age and proposed equipment
-position; technicians record the actual surveyed installation position.
+Thay bảo hành cùng SKU theo hợp đồng điện tử giữ nguyên thời hạn và giá thuê. Admin duyệt số lượng trước khi KTV nhận kho, rồi duyệt serial trước khi xuất. Chỉ chuyển quyền khi thiết bị mới đã kiểm thử đạt và yêu cầu được duyệt hoàn thành. Giữ nguyên dữ liệu đo và lịch sử serial cũ. Thiết bị lỗi chờ kiểm tra kho sau khi thực tế mang về trụ sở. Các văn bản này mô tả quy tắc đã thống nhất. API hiện vẫn giới hạn MF03 trên hợp đồng điện tử ở phương án sửa tại chỗ.
 
-Assignment duration defaults to 2h, max24h; 30-minute travel buffer applies across
-open installation/service jobs. Admin may change technician/appointment with audit
-and notifications. Scheduled maintenance keeps its configured technician, finds a
-free slot, then creates assigned work. These are explicit scheduling assumptions,
-not route planning, shift hours or leave management.
+### Nhập kho bằng workbook
 
-Installation and service reports require signed paper evidence. The linked Farm Owner must confirm the latest report before Admin can approve it. Admin can return a submitted report for rework.
-Installation approval creates a draft with a suggested start on the next Vietnam calendar day. Admin can confirm or change the start within the handover day or later. A confirmed draft activates when due. Until then, or until Admin explicitly activates a due draft, rented UAVs cannot be used for missions. Catalog price edits never mutate snapshotted proposal/service prices.
-Rental total is the initial agreed period, not received revenue or renewal totals.
+Admin dùng ba sheet `Danh_Muc`, `San_Pham` và `Nhap_Kho_Serial`. Danh mục liên kết SKU, còn mã phiếu liên kết các serial có cùng ngày nhập. Serial nhập hợp lệ vào trạng thái Available. Giá nhập ghi cho từng serial và độc lập với giá thuê công khai. Phép đo của SKU cảm biến lấy từ DriverCode trong catalog. Sensor Gateway cần BoardProfile hợp lệ.
+
+Xem trước không ghi dữ liệu. Lỗi phải ghi tên sheet, dòng và cột. Khi xác nhận, Backend đọc lại workbook, khóa các SKU liên quan, kiểm tra trùng và lưu toàn bộ danh mục, SKU, phiếu, serial cùng biến động kho trong một giao dịch. Tệp giống hệt một lần nhập thành công trả lại các phiếu cũ. Mọi xung đột với danh mục, SKU hoặc serial đã tồn tại cần xử lý trước khi xác nhận.
+
+Sai lệch cần xử lý: nhánh báo cáo lắp đặt ngoài luồng hồ sơ đã thanh toán vẫn còn điều kiện OWNER_CONFIRMED trước duyệt trong InstallationReportRepository và InstallationReports.jsx. Cần thống nhất phạm vi hồ sơ phải chuyển sang luồng hiện hành trước khi sửa. MF03 là quy trình dịch vụ riêng: ServiceReportRepository yêu cầu chủ vườn xác nhận vận hành và có biên bản bàn giao trước khi Admin duyệt.
 
 ServicePlan lifecycle: PROPOSED -> APPROVED -> EXECUTED -> APPLIED, or PROPOSED ->
 REJECTED. Admin reviews before work; final report approval commits the equipment
@@ -98,8 +84,7 @@ set contact time. Stored administrative status remains separate from computed
 connectivity, including existing error monitoring. Heartbeat requires device credentials
 and matching route identity; it only writes last_seen_at and does not acquire or
 release flight reservations. Firmware attempts heartbeat every 30 seconds when
-Internet is available and flight/collection work is safe; Tello operation can cause
-expected OFFLINE periods. Dashboard and gateway device reports use the same 90-second rule.
+Internet connectivity and flight safety are assessed separately.
 
 ## 1. Project Scope
 
@@ -200,7 +185,7 @@ A duplicate reading must not be inserted again.
 
 ## 6. Gateway Rules
 
-A mobile gateway can be ESP32, Raspberry Pi, or another approved device.
+Gateway roles are assigned independently of hardware. The MF02 target uses Raspberry Pi Zero 2 W on the UAV and ESP8266 as Sensor Gateway.
 
 Responsibilities:
 
@@ -377,7 +362,7 @@ Do not allow transitions out of a terminal state unless a future explicit reopen
 To create a mission:
 
 1. farm must exist and be active
-2. creator must have ManageMissions permission (FarmAdministrator or FarmOwner)
+2. creator must have ManageMissions permission (FarmOwner); Mission ownership and rental entitlement are checked separately
 3. selected sensors must exist
 4. selected sensors must belong to the selected farm
 5. duplicate target sensor IDs are not allowed
@@ -714,9 +699,17 @@ Passwords:
 - never plaintext
 - always hashed
 
-Password recovery uses a cryptographically random token emailed to the active account. Only its SHA-256 hash is stored; it expires after 15 minutes and is consumed atomically once. Resending after a 60-second cooldown invalidates the earlier token. Public responses do not disclose account existence or email delivery outcome. Requesting recovery never changes the password.
+Yêu cầu quên mật khẩu trả phản hồi chung và được xử lý qua hàng đợi. Tài khoản đang hoạt động có thể nhận mã ngẫu nhiên gồm 6 chữ số, kể cả số 0 đầu. Backend chỉ lưu HMAC gắn với tài khoản. Mã có hạn 15 phút, dùng một lần và mất hiệu lực sau 5 lần nhập sai. Mỗi tài khoản có tối đa 3 lượt cấp trong một giờ, cách nhau ít nhất 60 giây. Sau tổng cộng 10 lần nhập sai trong một giờ, việc cấp và xác minh mã số tạm dừng đến hết cửa sổ. Bộ đếm theo tài khoản giữ nguyên khi gửi lại, còn đăng nhập bằng mật khẩu vẫn khả dụng. Backend có giới hạn theo IP bổ sung. Phản hồi tiếp nhận không xác nhận thư đã gửi.
 
-Changing one's password requires a valid human JWT and the current password. Reset and change require a new password of 12–1024 characters and invalidate all old access/refresh sessions and outstanding reset tokens. Concurrent resets cannot both succeed. Account password versions also reject tokens issued concurrently using stale credentials.
+Khi Admin cấp tài khoản Kỹ sư nông nghiệp (AE), Kỹ thuật viên (KTV) hoặc Chủ nông trại, Backend sinh ngẫu nhiên mật khẩu ban đầu, lưu hash và ghi một thông báo email cùng giao dịch tạo tài khoản. Quy tắc này cũng áp dụng cho FarmOwner mới khi Admin xác nhận hồ sơ đã thanh toán. FarmOwner hiện có tiếp tục dùng mật khẩu hiện hành và vẫn nhận thông báo bổ sung thông tin bên thuê theo hồ sơ.
+
+Email chào mừng gửi liên kết thiết lập mật khẩu một lần, có hiệu lực 24 giờ từ lúc cấp tài khoản. Link dùng HTTPS từ `PUBLIC_BASE_URL` của stack và mở lại màn đặt mật khẩu hiện có. Email khôi phục và gửi lại dùng chung mẫu, kèm mã có hạn 15 phút. Các email đều có HTML UTF-8 và nội dung văn bản thay thế. Mã hoặc token thô chỉ dùng để gửi, xác thực và hiển thị trong thư. Lịch sử lưu trạng thái, thời điểm gửi và lỗi đã rút gọn.
+
+Token thiết lập và mã dài đã phát hành vẫn dùng được theo hạn gốc. Trên màn khôi phục, người dùng có thể dán nguyên mã dài cũ. Mã 6 chữ số mới luôn được xác minh cùng email của tài khoản.
+
+Tài khoản và trạng thái thanh toán được lưu trước khi gửi email. Worker có thể thử lại khi SMTP xác nhận từ chối thư, với khoảng chờ 1, 2 và 4 phút. Nếu kết quả gửi không xác định, giữ trạng thái lỗi để tránh gửi trùng. Khi thư không đến hoặc link hết hạn, người dùng dùng **Quên mật khẩu**. Một mã khôi phục mới thay thế link hoặc mã trước đó.
+
+Changing one's password requires a valid human JWT and the current password. Reset and change require a new password of 6–1024 characters and invalidate all old access/refresh sessions and outstanding reset tokens. Concurrent resets cannot both succeed. Account password versions also reject tokens issued concurrently using stale credentials.
 
 Admin user creation cannot assign `FarmAdministrator`, alone or combined with other roles. This restriction is enforced in backend validation; the separate role-update operation and seeded administrator accounts retain their existing rules.
 
@@ -914,14 +907,14 @@ Response conventions: 401 without valid authentication; 403 for denied role/farm
   Other invalid/terminal transitions remain conflicts, including a web cancel
   that wins the lock before device start.
 - Local and GPS coordinates remain supported; backend altitude validation uses
-  the numeric storage range, not a fixed 40 cm ceiling. ESP32 performs final
+  the numeric storage range. The device performs final
   configurable flight-safety validation and local execution.
 
 New databases require explicit administrator bootstrap via configured Development seed credentials. Administrators from older deployments should rotate the historical sample password or deactivate that account.
 
 ## Gateway credential rules
 
-- ManageDevices remains FarmAdministrator/FarmOwner; gateway catalog access is global under the existing policy, not an invented farm ownership relationship.
+- ManageDevices is restricted to FarmAdministrator. FarmOwner reads of UAV and Gateway catalogs use separate read authorization and are scoped to eligible rental assignments.
 - Create and rotate require an active gateway. There is at most one active credential per gateway; duplicate creation is a conflict.
 - Rotation atomically revokes the old key. Revocation is soft/idempotent and remains available on an inactive gateway.
 - API keys have at least 256 bits of entropy; only SHA-256 hashes and an 8-character identification prefix persist. Raw keys are returned once at issuance, never retrievable later.
@@ -931,7 +924,7 @@ New databases require explicit administrator bootstrap via configured Developmen
 
 An admin may request an independent gateway/UAV flight test, executed by firmware:
 reach1m, hold continuously3seconds, land with telemetry confirmation. The backend
-queues and records it; it never sends Tello UDP flight commands itself.
+queues and records it; the gateway and flight controller are responsible for physical execution.
 Only the current active FarmAdministrator role creates/reads these requests.
 Device authentication separately restricts claim/result to the assigned gateway.
 
@@ -949,39 +942,6 @@ RECOVERY_REQUIRED. Existing mission statuses and sensor records are unchanged.
 ## Geographic boundary rules
 
 Farm/Zone boundaries are optional simple polygons with one exterior ring. Validate longitude/latitude ranges, distinct vertices, positive area and non-intersection. Close the ring before persistence. Boundary coordinates are longitude-first; center fields are calculated as the mean of distinct vertices, matching Turf.centroid. Zone polygons must be covered by the parent polygon when present; shared edges are allowed. A Farm update cannot exclude an existing child boundary. Legacy center-only records remain valid. This feature does not enforce sensor or mission geofences.
-# Tello mission readiness
-
-UAV models containing `Tello` (case insensitive) use the ESP32 `mission_flight` planning limits at schedule and start, including scheduled create/update: local coordinates in meters (no GPS conversion), ±100m bounds, whole-centimeter precision, 1–16 waypoints, 1–8 targets, 0.8–1.2m required altitude (nominal 1m), 0–30s hold, and MOVE/HOLD/COLLECT actions. Normalize WAIT to HOLD and COLLECT_SENSOR to COLLECT; omitted action/hold become MOVE/0. Every target maps to COLLECT and every COLLECT has targets. Generic UAV rules are unchanged.
-
-Validate axis movements including automatic return to takeoff origin: zero is allowed, nonzero must be at least 0.2m. Limit routes to 128 steps, counting two markers per waypoint and axis segments up to 1m, including return. This is plan compatibility validation only; firmware owns flight execution, altitude control, return and landing.
-
-Tello device starts require a prior download acknowledgment. Lost start responses/reboots may retry `/downloaded` after RUNNING only when the same gateway's existing DOWNLOADED log proves a prior acknowledgment; this does not append another log or change timestamps/status. Scheduled first acknowledgments and existing idempotent start behavior remain intact.
-
-
-### Tello local start
-
-Tello missions enter RUNNING through the assigned gateway after its download
-acknowledgment. Human start is rejected; scheduling alone never launches the UAV.
-This preserves the scheduled download queue until the gateway explicitly starts.
-
-## Scheduled launch with operator confirmation
-The web can authorize the assigned gateway to begin a Tello mission without changing
-laptop Wi-Fi. This authorization is not a direct flight command: the gateway owns
-preflight checks and flight control. Confirmation is tied to the downloaded plan revision
-and current device boot session, requires fresh readiness, and is allowed from 10 minutes
-before schedule until min(start + 60 seconds, end). No approval, stale session, early
-consume or expired window permits flight. An expired mission is cancelled on the next
-device readiness report with MISSED_LAUNCH_WINDOW. No automatic late catch-up occurs.
-Concurrent consumes serialize with other reservations and transitions; exactly one
-returns START_ACCEPTED. A reboot/lost consume response requires reconciliation and must
-never replay takeoff. RUNNING indicates accepted execution, not observed physical flight.
-While the gateway connects to Tello it cannot receive an immediate web stop command.
-
-
-
-
-
-
 User creation (`POST /api/users`) requires one or more distinct supported non-administrator roles in `roles`.
 Missing/null, empty, duplicate or unsupported roles are rejected with HTTP 400.
 The existing prohibition on creating FarmAdministrator accounts remains.
@@ -994,62 +954,18 @@ The existing prohibition on creating FarmAdministrator accounts remains.
 - A recovered flight test requires gateway-confirmed landing and unchanged original
   failure evidence before releasing its reservation as FAILED.
 
-### Updated SRS role migration (2026-10-28)
+### Tiếp nhận tư vấn, phân công và duyệt phương án MF01
 
-Migration `20261028065024_UpdatedOperationalRoles` adds Technician without converting legacy operator accounts. Legacy role rows and memberships remain inert audit data. Only explicit administrator assignment grants Technician. Downgrade preserves assigned Technician rows; re-upgrade is idempotent. No application database migration has been run by this task.
+- Khách gửi yêu cầu; Admin phân công AE. AE tiếp nhận hoặc từ chối trong 5 giờ. Hệ thống kiểm tối đa 10 hồ sơ theo quy tắc tính tải khi giao. Hồ sơ mới chưa cấp quyền tài khoản, Farm hoặc thiết bị. Xem [UC-001](MF01_BUSINESS_WORKFLOWS.md#uc-001) và [UC-002](MF01_BUSINESS_WORKFLOWS.md#uc-002).
+- AE lập khảo sát/phương án theo quyền được giao; bản đã gửi giữ theo phiên bản và yêu cầu sửa phải áp dụng đúng bản. Admin duyệt phương án và giữ kho theo SKU. Xem [UC-004](MF01_BUSINESS_WORKFLOWS.md#uc-004) và [UC-005](MF01_BUSINESS_WORKFLOWS.md#uc-005).
+- Chỉ xác nhận đặt cọc theo kết quả PayOS đã xác thực hoặc đối soát đúng mã giao dịch, link, số tiền và phương án. Sau xác nhận cọc, Admin xác minh hồ sơ, cấp hoặc liên kết đúng tài khoản và Farm. Xem [UC-007](MF01_BUSINESS_WORKFLOWS.md#uc-007) và [UC-009](MF01_BUSINESS_WORKFLOWS.md#uc-009).
 
-Engineer/Technician job context and rental-based device scoping remain pending subsequent phases; the current generic farm API intentionally denies these roles. Device credentials are preserved.
-
-### Consultation intake and follow-up (Phase 2, partial)
-`POST /api/consultations` is anonymous and returns only `{ id, status }` in the data envelope. Contact name/phone, farm location, service need and content are required; email and farm area (hectares) are optional. Submission persists NEW plus history and queues WEB/EMAIL notifications for active Agricultural Engineers atomically.
-
-Agricultural Engineers use `GET /api/consultations?inbox=true` for unassigned summaries or the default list for their own work, with standard paging/search. Summaries omit contact fields. `POST /api/consultations/{id}/claim` atomically assigns the current engineer and transitions NEW to IN_PROGRESS; a competing/repeated claim returns 409. Detail GET and `POST /api/consultations/{id}/follow-ups` require the assigned current engineer. Follow-up body contains required `notes`, `contactResult`, `nextAction`; events append rather than replacing earlier notes. No unrestricted status PATCH exists.
-
-Literal statuses, claim-based routing, field length limits and optional area in hectares are implementation assumptions where SRS does not specify them. Survey/proposal/deposit/submission are described in the later checkpoints below; consultation cancellation/completion remain pending. A submitted consultation grants no farm/account/rental privileges.
-
-### Farm survey revisions (Phase 2, partial)
-The assigned Agricultural Engineer records a survey with POST `/api/consultations/{id}/surveys`. Body: `expectedRevision` (0 initially), `farmName`, `farmLocation`, optional `farmArea` in hectares, `monitoringNeeds`, optional `notes`, and 1–100 relational `zones`. Each zone has `name`, optional `crop`, optional `cropAgeDays`, optional `symptoms`, and required `installationLocation`. Optional unknown values stay null; zero crop age is distinct from unknown.
-
-GET on the collection returns paged revision summaries, newest first. GET `/{surveyId}` returns a specific immutable revision. Every save appends a revision and consultation history event in one transaction. A stale expectedRevision returns 409 without overwriting history. Writes require an IN_PROGRESS consultation and its assigned active Engineer; owner identity is not inferred from a public email or phone. Admin/owner contextual survey reads and linkage are described below; survey image uploads remain pending. Existing farm/zone inventory is not created or modified by recording a survey.
-
-Implementation assumptions: survey revisions are snapshots per consultation, area uses hectares, crop age uses days, zone names are unique within a revision. These units and limits are not prescribed literally by the SRS. SRS optional survey images remain an open requirement, not represented by arbitrary external URLs.
-
-### Consultation customer/farm binding and survey sharing
-Administrator may read consultation summaries/details through the existing GET endpoints, but cannot claim work, record surveys or add engineer follow-up solely by holding the administrator role. PUT `/api/consultations/{id}/customer-farm` accepts `{ ownerId, farmId }`, requires an active FarmOwner with current membership in that farm, and appends CUSTOMER_BOUND history. Binding is only permitted during IN_PROGRESS. Repeating the same binding is idempotent; changing an existing binding returns 409 to prevent sharing earlier customer records with a different account. This one-time binding is an implementation assumption until a separately authorized correction flow is specified.
-
-GET `/api/farms/{farmId}/survey-consultations` returns paginated linked consultation summaries; owners see only their own linked records and must retain current farm membership. GET consultation survey list/detail permits Admin, assigned Engineer, or explicitly linked Owner with current membership. Owner access does not include internal consultation contact/follow-up details and never permits survey edits. Public email/phone values grant no account or farm access. Admin performs binding in the consultation detail UI; Admin/Owner access shared surveys from the farm page.
-
-Migration `20261028122649_ConsultationCustomerFarm` adds nullable owner/farm references with RESTRICT foreign keys and owner/farm index. Existing requests remain unbound. No application database migration was executed. Survey images and installation review/jobs remain pending; proposal/deposit/submission are described below.
-
-### Device proposals and installation submission (Phase 2 checkpoint)
-GET `/api/consultations/{id}/proposals` (paged newest first) and `/{proposalId}` allow Administrator, assigned Engineer, or linked Owner retaining current farm membership. POST collection requires assigned Engineer and body `{ expectedRevision, surveyId, rentalMonths, requestedInstallationAt, notes, lines: [{ surveyZoneId, deviceType, quantity, installationLocation }] }`. Each save appends an immutable revision; survey and all referenced zones must belong to this consultation. A stale expectedRevision returns 409.
-
-POST `/{proposalId}/confirm-plan` records customer agreement by the assigned Engineer. POST `/{proposalId}/confirm-deposit` records external deposit confirmation by that Engineer or Administrator. Both require `{ note }` evidence/reference; no payment gateway is involved. Transitions are DRAFT -> PLAN_CONFIRMED -> DEPOSIT_CONFIRMED -> SUBMITTED; confirmation/submission requires the newest proposal and newest survey. Earlier versions and confirmation history remain intact. A revision does not inherit confirmations.
-
-POST `/{proposalId}/submit-installation` requires assigned Engineer, confirmed plan/deposit, a linked currently authorized Owner/farm, an active farm and future requested installation time. Creates a separate SUBMITTED installation request and administrator WEB/EMAIL notifications atomically. Duplicate submission returns 409. Admin review/assignment and downstream rental activation are still pending Phase 3/4, not implied by submission.
-
-Assumptions where the SRS gives no literal limits: rental duration 1–120 months, 1–100 relational proposal lines, quantity 1–10000, confirmation note required up to 2000 characters. Device type is a descriptive proposal value; inventory assignment occurs in the later installation/rental workflow. No application database migration has been run.
-
-### Installation request review
-GET `/api/installation-requests` returns paginated scoped summaries: all for Administrator, assigned consultation requests for Engineer, linked requests for Owner with current farm membership. GET `/{id}` includes submitted proposal devices, rental duration, requested appointment, plan/deposit confirmation evidence and review decision. Technician has no request access merely through the technician role.
-POST `/{id}/approve` or `/{id}/return` requires Administrator and `{ note }` (nonblank, max 2000). Only SUBMITTED may transition to APPROVED or RETURNED. Approval rechecks confirmed proposal evidence, future requested appointment, active farm and current owner membership. Approval authorizes scheduling only; it creates neither a job nor a rental. Return and approval both retain reviewer/time/note, append consultation history, and notify the submitting engineer through WEB/EMAIL.
-A returned request remains immutable history. The assigned engineer creates a new proposal revision, records plan/deposit confirmations for that revision, and submits a separate request. Existing pending/approved requests block duplicate submissions. Repeated or conflicting review returns 409. All review writes serialize on the consultation/request; authorization is rechecked from current database roles.
-Implementation assumption: review notes are required for approval as well as return. SRS explicitly requires a return reason and does not prescribe literal enum names or note length. Technician assignment/report/owner confirmation/final approval remain Phase 3 follow-up work.
-
-### Installation job assignment and work queue
-POST `/api/installation-requests/{id}/jobs` requires current Administrator, an APPROVED request, active Technician and future appointment; body `{ technicianId, scheduledAt, note }`. There is at most one job per request. GET `/api/installation-jobs/technicians` is an administrator-only paginated list of active technician IDs/names. GET `/api/installation-jobs` returns scoped paginated jobs; GET `/{id}` includes the submitted survey location, proposed device lines and append-only job history. Admin sees all; Engineer requires assigned consultation; Owner requires linked identity/current farm membership; Technician requires current assignment. Job access never grants general farm access or exposes deposit/contact records.
-POST `/api/installation-jobs/{id}/assignment` requires Admin and `{ expectedRevision, technicianId, scheduledAt, note }`; changes assignment/appointment on ASSIGNED or IN_PROGRESS work, resets ASSIGNED, advances revision and preserves previous events. POST `/{id}/start` requires current assigned Technician and `{ expectedRevision }`, changes ASSIGNED to IN_PROGRESS and advances revision. Stale revisions and invalid transitions return 409; nonassigned technicians return 403. Assignment checks current role/status under ordered user locks and serializes job mutations. Notifications inform the assigned technician, displaced technician and linked owner when appointment/assignment changes.
-Implementation assumptions: appointment is a single UTC instant (no duration or invented calendar conflict policy); reassignment/rescheduling resets work to ASSIGNED and requires technician start again. Starting before the appointment is allowed because SRS specifies no start-time window. Notes required, max 2000. Reports, checks, evidence images, owner confirmation and final Admin approval remain pending; IN_PROGRESS is not completion or rental activation.
-
-### Installation report versions and handover decisions (backend checkpoint)
-GET `/api/installation-jobs/{jobId}/reports` and `/reports/{id}` use the same current job read scope. POST `/reports` requires current assigned Technician, IN_PROGRESS/REWORK and expected job revision. Body: `{ expectedRevision, notes, issues?, devices: [{ proposalLineId, sensorNodeId?, uavId?, gatewayId?, installationLocation, accessoriesChecked, connectivityPassed, operationPassed, testResults }] }`. Each device row references exactly one registered active asset, each physical device appears once, and every proposed line quantity must be covered. Sensor nodes must belong to the job farm. Outcomes are required booleans (omitted is invalid); failed checks require issue details. Persisted reports/checks are immutable revisions; report submission changes job to REPORT_SUBMITTED and notifies Owner/Admin.
-POST `/confirm-handover`, `/approve`, `/return` take `{ expectedRevision, reportId, note }` and require the latest report and current job revision. Linked current FarmOwner confirms REPORT_SUBMITTED -> OWNER_CONFIRMED. Admin approves OWNER_CONFIRMED -> APPROVED only if all checks pass, or returns REPORT_SUBMITTED/OWNER_CONFIRMED -> REWORK with reason. Decisions and confirmations retain actor/time/note on the precise report; subsequent report versions do not inherit confirmation. All changes append job history and queue notifications transactionally. Approval does not activate rental.
-Assumptions: all three checks apply to every reported device; up to 1000 checks per report; issues are descriptive, failed checks are the mechanical approval gate. Device types are the proposal's free-text descriptions, not a new catalogue taxonomy. UAV/gateway exclusivity and actual farm assignment are still required in the rental phase. Secure images, a technician asset-selection/report-entry UI, broader concurrency/negative regression cases and live browser E2E remain incomplete; this checkpoint is not full UC11–13 completion.
+**Sai lệch source cần rà soát.** ProposalsController còn confirm-deposit cho phương án không có báo cáo nguồn; ProposalRepository từ chối thao tác nếu phương án được sinh từ báo cáo đã duyệt. Đặt cọc MF01 hiện hành đi qua PayOS. Cần quyết định cách xử lý các hồ sơ còn dùng nhánh nhập xác nhận ngoài PayOS.
 
 ### Administrator device allocation and technician report entry
 PUT `/api/installation-jobs/{id}/devices` requires current Admin and `{ expectedRevision, note, devices: [{ proposalLineId, sensorNodeId?, uavId?, gatewayId? }] }`. Exactly one typed active registered device per entry, no duplicate physical devices, exact proposal quantities, sensor farm scope. Only ASSIGNED/IN_PROGRESS/REWORK accept changes. Prior active allocation records receive released_at, new rows retain device code/name snapshots and allocating actor/time; job revision/history advance atomically. Filtered unique indexes prevent overlapping active allocations across jobs, including concurrent requests; conflicts return 409 and roll back replacement.
 GET the same route uses current job read scope and exposes only current allocated device names/codes/typed IDs. Technician report submission must exactly match this allocation, closing the earlier broad UAV/gateway input eligibility. Frontend admin selects from existing registered catalogs (sensors filtered to farm), technician form loads only job allocation and requires explicit accessory/connectivity/operation results, locations, evidence and notes. Failed checks require issues. Successful submission returns to persisted job/report state; errors keep draft values. No arbitrary device-ID entry in the technician form.
-Reservations are retained after installation approval for the upcoming rental lifecycle; rental activation/return/replacement must integrate these records before Phase 4 is complete. Existing pre-allocation reports remain historical but new submissions require explicit allocation. No automatic inferred device assignment or production database migration occurs.
+Installed serials remain linked to the job and contract. Activation does not issue stock again. Physical retrieval follows B9.8.
 
 Proposal capacity correction: device quantities now have a per-line maximum of 1000 and a total proposal maximum of 1000, matching allocation/report limits. This replaces the earlier 10000-per-line assumption and prevents an accepted proposal becoming impossible to report. Tests cover single-line overflow and aggregate overflow; SRS does not prescribe these numerical limits.
 
@@ -1057,12 +973,12 @@ Proposal capacity correction: device quantities now have a per-line maximum of 1
 Survey and installation report images are optional, immutable per revision and readable only with their parent record. Implementation limits (not SRS-prescribed): five PNG/JPEG images, two MiB each. No SVG, arbitrary external URLs or public storage paths. Backend validates declared MIME, file signatures and base64/size/count; it does not transcode or perform image-content analysis. Owner confirmation and administrator review apply to the exact report including its image evidence.
 
 ### Rental assumptions and expiration processing
-Statuses DRAFT → ACTIVE → EXPIRED → ENDED are implementation choices for SRS UC14/15, BR30–33. Admin explicitly activates within the agreed period. An externally confirmed extension of ACTIVE/EXPIRED contracts reactivates only with valid current owner/farm/device assignments. DRAFT may be ended with explicit physical return confirmation; no contract/device deletion occurs. Ending requires confirmation for all devices; partial retrieval is not modeled here.
+Hợp đồng điện tử MF01 tự kích hoạt khi có nghiệm thu hợp lệ, đủ điều kiện và đã xác minh thanh toán toàn bộ. Nếu số dư bằng 0, hệ thống thử kích hoạt ngay sau nghiệm thu, không tạo link. API kích hoạt cho Admin vẫn tồn tại để thử lại và kiểm cùng điều kiện, không bắt buộc trong luồng chuẩn. Gia hạn xử lý tại B9.7. Thu hồi vật lý và hoàn kho xử lý tại B9.8.
 `RentalExpiration` settings: Enabled=true, IntervalSeconds=3600, WarningDays=7, BatchSize=100 by default. Bounds: interval1–86400 seconds, warning0–365 days, batch1–1000. Worker queues WEB/EMAIL notices to eligible linked owner and Admin; repeated processing for the same end date is idempotent. Read status is effectively EXPIRED at end time even before a worker tick. Reserved equipment remains unavailable until retrieval. Mission rental gating and replacement workflow are subsequent required phases, not provided by expiration status alone.
 
 ### Rental eligibility for UAV mission operations
 The active rental must belong to the mission creator, including validation during gateway download/readiness/start. Farm membership alone does not authorize use of another owner's rental. Only the mission creator may edit, schedule, change status, add notes, or approve launch; other members of the same farm cannot perform these actions. Existing read access is still farm-scoped and requires a separate ownership-scope audit.
-Selecting a UAV/gateway in a mission plan, scheduling, starting, confirming a Tello launch, accepting gateway readiness and first download acknowledgment requires unreturned equipment assigned by an ACTIVE rental to the mission farm. Rental must have started, must not be expired at the current time, and must cover the scheduled mission end. Linked rental owner must retain active FarmOwner membership. Incomplete drafts with no selected UAV or gateway may still be saved; they cannot be scheduled or launched without eligible equipment.
+Selecting a UAV/gateway in a mission plan, scheduling, starting, confirming launch, accepting gateway readiness and first download acknowledgment requires unreturned equipment assigned by an ACTIVE rental to the mission farm. Rental must have started, must not be expired at the current time, and must cover the scheduled mission end. Linked rental owner must retain active FarmOwner membership. Incomplete drafts with no selected UAV or gateway may still be saved; they cannot be scheduled or launched without eligible equipment.
 Rental changes and expiration processing share the existing flight reservation transaction lock with mission operations. Explicit equipment retrieval is rejected while an affected mission is RUNNING or a flight test is active/recovery-required. Rental expiry does not block cancellation, completion, failure reports, telemetry or offline backlog synchronization; safe terminal/ingestion paths preserve existing validation. Equipment catalog scope/UI filtering remains a separate Phase5 requirement.
 
 ### Rental equipment UI and catalog
@@ -1076,7 +992,7 @@ Device incident intake uses the rental assignment identity to preserve the devic
 
 ServiceJob is separate from InstallationJob. MAINTENANCE/REPAIR and ASSIGNED/IN_PROGRESS are implementation literals for initial service scheduling. Admin changes assignment/appointment with optimistic revision; current role and target Technician eligibility are locked before mutation, incident lock serializes duplicate creation. Reassignment revokes the previous Technician's job access immediately and preserves action/actor/technician/appointment/note/time history. Starting work does not assert repair success or change rental/device state. Service reports, Owner confirmation and Admin acceptance follow the service result rules below.
 
-Service report results extend ServiceJob through REPORT_SUBMITTED -> OWNER_CONFIRMED -> CLOSED; Admin return from either review state yields REWORK. These codes implement SRS3.6's submission, operation confirmation and final review steps. Submission requires current assigned Technician and IN_PROGRESS/REWORK. Each report permanently records cause, work, components, explicit pass/fail checks, test details, notes, images and author/time. Only the linked current Owner with farm access confirms the latest submitted version; Admin closure additionally requires both test checks to pass. Failed checks may be submitted and retained for diagnosis/rework but cannot produce successful closure. All writes lock actor/job, validate expectedRevision and atomically store history/notifications. Rework assignment resets ASSIGNED; submitted/confirmed reports cannot be silently reassigned. Returned reports retain original confirmations/decisions and remain readable to current job participants; correction is a new report with fresh confirmation. SRS does not define exact text bounds:4000 for cause/work/components/notes,2000 for tests/decisions are implementation limits. Physical replacement uses the rules below; preventive scheduling remains pending.
+Service report results extend ServiceJob through REPORT_SUBMITTED -> OWNER_CONFIRMED -> CLOSED; Admin return from either review state yields REWORK. These codes implement SRS3.6's submission, operation confirmation and final review steps. Submission requires current assigned Technician and IN_PROGRESS/REWORK. Each report permanently records cause, work, components, explicit pass/fail checks, test details, notes, images and author/time. Only the linked current Owner with farm access confirms the latest submitted version; Admin closure additionally requires both test checks to pass. Failed checks may be submitted and retained for diagnosis/rework but cannot produce successful closure. All writes lock actor/job, validate expectedRevision and atomically store history/notifications. Rework assignment resets ASSIGNED; submitted/confirmed reports cannot be silently reassigned. Returned reports retain original confirmations/decisions and remain readable to current job participants; correction is a new report with fresh confirmation. SRS does not define exact text bounds:4000 for cause/work/components/notes,2000 for tests/decisions are implementation limits. Physical replacement uses the rules below.
 
 ### Incident resolution after service approval
 A newly reported incident is OPEN. Successful Admin approval of its linked service job marks that incident RESOLVED in the same transaction as the report decision, CLOSED job, audit history and notifications. Confirmation alone, rejected approval and rework do not resolve it. Another incident involving the same device remains independent. OPEN/RESOLVED are implementation literals because SRS3.6 does not prescribe incident status codes. Closure actor/time/note remain in the linked report and job history; there is no arbitrary incident status PATCH or reopening action.
@@ -1084,13 +1000,13 @@ A newly reported incident is OPEN. Successful Admin approval of its linked servi
 ### Replacement lineage and current rental equipment
 The assigned Technician proposes and executes an approved service plan. Admin approval of the owner-confirmed report applies any planned physical exchange, preserving the old incident, allocation and rental identities. The successor belongs to the same contract and original installation line. Each exchange retains immutable device codes, assigned Technician, approving Admin, time and note. Reports retain the latest exchange recorded for that report, including an earlier exchange when subsequent service only inspects the device.
 Serialize replacement using the shared flight/rental advisory lock before actor/job/contract locks; prohibit old/new equipment in RUNNING missions or active/recovery flight tests, and prohibit target devices already allocated or rented. Include running mission targets when replacing sensors. Require same device kind, active target and same-farm sensors. Preserve unique physical reservations; concurrent reservation failure rolls back old retrieval/deactivation as well as new rows. Increment both job and contract revisions and record histories/notifications in the same transaction.
-Operational assumption: retrieved failed equipment becomes inactive, requiring deliberate Admin reactivation after repair. This is not hard deletion and does not remove historical readings or reports. Rental extension/activation validates current unreturned devices; ending a contract checks/retrieves only current devices and preserves earlier ReturnedAt/ReleasedAt values from exchanges. Contract period is unchanged by replacement. Preventive maintenance scheduling remains pending.
+Operational assumption: retrieved failed equipment becomes inactive, requiring deliberate Admin reactivation after repair. This is not hard deletion and does not remove historical readings or reports. Rental extension/activation validates current unreturned devices; ending a contract checks/retrieves only current devices and preserves earlier ReturnedAt/ReleasedAt values from exchanges. Contract period is unchanged by replacement.
 
 ### Service work independent of incidents
-Every service job has a direct rental device assignment; an incident is optional. Current Owner/farm membership and assigned-Technician access apply equally to incident and independent work. Replacement uses the latest successor assignment or the job's original assignment. Report acceptance and notifications use the contract owner; final approval resolves a linked incident only when present. Preventive work must not fabricate an incident. This establishes the job lifecycle prerequisite; maintenance schedule CRUD and automatic due-job creation remain pending.
+Every service job has a direct rental device assignment; an incident is optional. Current Owner/farm membership and assigned-Technician access apply equally to incident and independent work. Replacement uses the latest successor assignment or the job's original assignment. Report acceptance and notifications use the contract owner; final approval resolves a linked incident only when present. Preventive work must not fabricate an incident.
 
 ### Maintenance schedule administration
-Only a current active Administrator manages maintenance schedules. Writes recheck current Admin/Technician roles under user locks and serialize schedule revision changes; concurrent edits at one revision have a single winner. A specific assignment must remain unreturned under a non-ended rental, with active farm/current linked Owner. Device-type schedules are policy configuration; actual device eligibility must be checked when due work is generated. Admin can disable overdue schedules without selecting a new date or an active replacement technician. No hard deletion or incident fabrication. Scheduling does not itself create jobs or notifications yet; the due worker remains pending.
+Only a current active Administrator manages maintenance schedules. Writes recheck current Admin/Technician roles under user locks and serialize schedule revision changes; concurrent edits at one revision have a single winner. A specific assignment must remain unreturned under a non-ended rental, with active farm/current linked Owner. Device-type schedules are policy configuration; actual device eligibility must be checked when due work is generated. Admin can disable overdue schedules without selecting a new date or an active replacement technician. No hard deletion or incident fabrication. The due worker creates eligible jobs and notifications.
 
 ### Maintenance scheduler implementation
 The scheduler now creates due work atomically with occurrence records and responsible-user notifications. It uses the shared flight/rental advisory lock, user locks and schedule revision/row lock to serialize with schedule edits, rental end and replacement. Due eligibility is rechecked rather than trusting configuration-time membership. Type schedules expand eligible current assignments; specific scopes follow retained replacement lineage. No eligible targets/inactive Technician leave the original due date unchanged. One current visit per eligible assignment covers missed periods; next date remains anchored to the configured cadence. Occurrence uniqueness plus transaction rollback prevents duplicates. Service history explicitly names automatic scheduling and attributes its configuration to the recorded Admin; the worker does not create a synthetic user or incident. Recipients are deduplicated by user ID, so an Owner who is also the assigned Technician receives one WEB and one EMAIL notification per job. Regression covers forced notification-write rollback and retry, replacement-successor selection, worker disabling and continuation after a failed schedule. Frontend, hosted configuration validation and browser-chain evidence remain pending for full UC29 verification.
@@ -1133,11 +1049,9 @@ The nullable consultation channel preserves legacy leads. ONLINE is free. For ON
 
 ### MF-01 PayOS payment
 
-Chính sách `DRIVING-2026-11-v1` đề xuất 1, 2, 3, 4 hoặc 5 ngày theo thời gian lái ô tô một chiều đến 5, 8, 12, 18 hoặc trên 18 giờ. AE xác nhận từ 1 đến 7 ngày và phải có lý do nếu điều chỉnh. Hạn theo ngày Việt Nam bằng ngày đến vườn trừ số ngày xác nhận. Revision lưu khoảng cách, thời gian, đề xuất, xác nhận, lý do và phiên bản quy tắc. Hẹn lại cùng tuyến giữ snapshot và tính lại hạn. Chế độ định tuyến hiện tắt mặc định trong khi hạn link theo ngày chờ xác minh với payOS.
-
 Khi giờ hẹn của báo giá tại vườn đã duyệt và chưa thanh toán đã qua, Admin có thể yêu cầu kỹ sư phụ trách hẹn lại, sau khi đối soát xong mọi đơn PayOS chưa rõ kết quả. Kỹ sư liên hệ khách và gửi giờ hẹn mới trong một phiên bản báo cáo giữ nguyên phí và lộ trình. Admin duyệt phiên bản mới trước khi tạo link thanh toán.
 
-PayOS SDK 2.1.1 xử lý thanh toán thật cho phí di chuyển tại vườn đã được duyệt; không áp dụng cho cọc lắp đặt hay tiền thuê. Admin tạo link; khách thanh toán công khai. Chỉ Webhook có chữ ký hợp lệ hoặc thao tác đối soát Admin mới xác nhận giao dịch. Return URL không phải bằng chứng thanh toán. Admin chốt lịch riêng với chuyến có phí. Chuyến 0 đồng chốt ngay khi duyệt. Online và chuyến 0 đồng không tạo giao dịch. Kết quả chưa rõ, kể cả hết hạn hoặc revision cũ, khóa thu tiếp và chốt lịch cho đến khi đối soát có người kiểm tra.
+Trong luồng này, PayOS thu phí di chuyển tại vườn đã duyệt. Luồng cọc và thanh toán phần còn lại xem B06.3 và B9.4.2. Admin tạo link; khách thanh toán công khai. Chỉ Webhook có chữ ký hợp lệ hoặc thao tác đối soát Admin mới xác nhận giao dịch. Return URL không phải bằng chứng thanh toán. Admin chốt lịch riêng với chuyến có phí. Chuyến 0 đồng chốt ngay khi duyệt. Online và chuyến 0 đồng không tạo giao dịch. Kết quả chưa rõ, kể cả hết hạn hoặc revision cũ, khóa thu tiếp và chốt lịch cho đến khi đối soát có người kiểm tra.
 Admin phân công tư vấn thủ công. Danh sách kỹ sư đang hoạt động sắp theo tải hồ sơ đã gán và còn mở. Backend khóa bản ghi kỹ sư khi gán để kiểm tra tối đa 10 hồ sơ.
 
 FarmOwner đang hoạt động có thể gửi yêu cầu tư vấn cho vườn mới từ tài khoản của mình. Backend lấy tên và email từ tài khoản, tự gắn chủ hồ sơ và chưa tạo Farm hoặc Zone. Số điện thoại được gợi ý từ hồ sơ mới nhất có số hợp lệ và đã gắn với chính OwnerId của khách. Hồ sơ công khai chưa gắn chủ không được dùng để tra số, kể cả khi trùng tên hoặc email. Khách có thể sửa số gợi ý và phải nhập số nếu chưa có. Số gửi lên dùng cùng quy tắc kiểm tra với form công khai và chỉ lưu vào hồ sơ mới. FarmOwner chỉ đọc hồ sơ có OwnerId của mình. Thuê bổ sung, mở rộng Zone và chuyển đổi cây trồng tiếp tục dùng quy trình riêng.
@@ -1177,7 +1091,7 @@ Sau transaction duyệt báo cáo tạo phương án, hold và snapshot cọc đ
 
 ## Gateway roles and collection scope
 
-- An Admin chooses a business role independently of hardware. A Raspberry Pi or ESP32 can serve either role. A UAV gateway may await assignment. A fixed sensor gateway has no aircraft and cannot execute flight or flight-test commands.
+- An Admin chooses a business role independently of hardware. Hardware metadata alone does not assign the business role. A UAV gateway may await assignment. A fixed sensor gateway has no aircraft and cannot execute flight or flight-test commands.
 - Both roles use the gateway's individual credential for heartbeat and offline batch synchronization. A fixed gateway is a collector. Sensor nodes remain the measurement sources.
 - A missionless batch is authorized using the gateway rental and the farm of each sensor's current zone. Check the same scope for timestamped readings and raw unresolved records. A mission-bound batch is authorized against the assigned flight gateway, farm, optional zone and target list to support delayed upload after landing.
 - A gateway may have a hardware family and model recorded independently of its role. Historical labels that do not establish a role remain available to the Admin in the legacy field. The Admin reviews the inventory and resolves conflicting assignments before confirming a role. Human edits do not refresh gateway presence.
@@ -1210,15 +1124,15 @@ Sau transaction duyệt báo cáo tạo phương án, hold và snapshot cọc đ
 - Snapshot hỗ trợ lịch sử khi thuê thêm/Zone mở rộng, hết hạn, thu hồi hoặc thay cảm biến; các workflow gia hạn/chấm dứt hợp đồng và thay thế thiết bị đầy đủ vẫn thuộc các phạm vi sau.
 - Dashboard/history/latest/comparison/report/alerts/crop-support phải lọc theo scope lịch sử và membership ở Backend. Frontend chỉ trình bày phạm vi được API trả về, không tự phân quyền.
 
-## MF01 — Báo cáo lắp đặt và nghiệm thu khách hàng (đã thống nhất; chưa triển khai Frontend)
+## MF01 — Báo cáo lắp đặt và nghiệm thu khách hàng
 
 - KTV hoàn thành lắp đặt/kiểm tra, ghi nhận thiết bị thực tế, serial, vị trí, kết nối và kết quả đo; Backend lưu sự kiện/timestamp từ thao tác công việc và snapshot báo cáo. Không yêu cầu KTV nhập lại thủ công toàn bộ mốc thời gian khi gửi báo cáo.
 - Admin kiểm tra và duyệt/trả báo cáo KTV. Duyệt báo cáo là điều kiện trước nghiệm thu khách hàng; xác nhận của khách hàng là bước riêng và không được bỏ qua thứ tự này. Theo dõi KTV đã bắt đầu trở về/đã về công ty là tiến độ chuyến công tác riêng.
-- Định hướng màn hình chi tiết công việc Admin có bốn nhóm: (1) tiến độ/timestamp thực tế; (2) thiết bị, serial, vị trí và liên kết Gateway; (3) kết quả kiểm thử và trạng thái theo thiết bị; (4) báo cáo, ảnh, sự cố và ghi chú. Nội dung này là yêu cầu giao diện, chưa có nghĩa Frontend đã được sửa.
+- Định hướng màn hình chi tiết công việc Admin có bốn nhóm: (1) tiến độ/timestamp thực tế; (2) thiết bị, serial, vị trí và liên kết Gateway; (3) kết quả kiểm thử và trạng thái theo thiết bị; (4) báo cáo, ảnh, sự cố và ghi chú. Xem luồng Admin và màn nghiệm thu Owner tại [UC-019](MF01_BUSINESS_WORKFLOWS.md#uc-019).
 - Sau khi Admin duyệt, Backend/API chỉ cung cấp cho đúng khách hàng phần kết quả kiểm thử và số đo thuộc snapshot đã duyệt để khách hàng xác nhận hoặc từ chối trên màn hình nghiệm thu riêng. Không đưa thời gian nội bộ KTV, ghi chú Admin, đối soát kho hoặc toàn bộ báo cáo nội bộ cho khách hàng. Phân quyền phải ở Backend/API, không dựa riêng vào ẩn tab/UI.
 - Tận dụng API nghiệm thu và `InstallationReport.FieldSnapshotJson` hiện có; không tạo endpoint hay payload mới trong tài liệu này. API acceptance hiện có cần tiếp tục giữ nguyên snapshot; số đo đến muộn không được thay đổi bằng chứng của báo cáo đã duyệt.
 - Ví dụ thuê bổ sung 2 cảm biến: trong phiên nghiệm thu hợp lệ KTV/Admin/khách hàng được xem kết quả của cả 7 cảm biến sau khi Admin duyệt; dashboard Operational trước activation chỉ có 5 cảm biến đang được quyền. Sau activation, 7 cảm biến đủ quyền Operational; bản ghi `InstallationTest` vẫn nằm trong hồ sơ/job và không được tự đổi thành `Operational`.
-- Phân kỳ: B3 cấp quyền kiểm thử tạm thời và tiếp nhận TEST thực tế; B7 tích hợp giao diện với API/component hiện có; B9.3 hoàn thiện audit luồng lắp đặt, thời gian, báo cáo và nghiệm thu MF01; B10 xử lý chức năng UAV/firmware tương ứng. Các phần này chưa hoàn thành trong B2.2.3.1.
+- B9.3 cung cấp luồng kiểm thử, báo cáo và nghiệm thu MF01. Kiểm chứng UAV và firmware thật tiếp tục ở B10/MF02.
 
 ### B9.1.3 — Đề xuất và dữ liệu thực tế
 
@@ -1232,7 +1146,7 @@ SKU được phân loại bằng thuộc tính nghiệp vụ của danh mục kh
 
 Tính thiết bị dùng chung cấp Farm một lần theo thời hạn Zone dài nhất vẫn đang chờ triển khai. Duyệt báo cáo giữ số lượng khả dụng ngay, kể cả khi AE chưa về công ty. Hạn thanh toán chỉ có hiệu lực khi có link. PayOS nhận hạn tuyệt đối 48 giờ tính từ lúc bắt đầu lượt tạo link, và hệ thống ghi hạn hiệu lực đó vào phiếu giữ kho khi link được xác nhận. Retry hoặc gửi lại link hiện tại dùng cùng hạn.
 
-Worker nhắc Admin tạo link khi đã giữ kho 12 giờ mà chưa có link và nhắc Admin liên hệ khách khi link còn tối đa 12 giờ, kèm giờ hết hạn thực tế. Chậm tạo link hoặc kết quả PayOS chưa xác định vẫn giữ kho. Với link hết hạn hoặc khách từ chối, phải đối soát và xác nhận link đã đóng, chưa thanh toán, trước khi giải phóng kho. Thanh toán thành công tiếp tục giữ thiết bị để lắp đặt.
+Nếu tạo link đặt cọc thất bại, hệ thống thông báo ngay cho Admin và không phát sinh nhắc hạn. Nếu tạo link thành công và khách chưa thanh toán, hệ thống nhắc Admin trước thời điểm hết hạn thực tế của link 12 giờ. Khi link hết hạn, hệ thống đối soát PayOS và tiếp tục giữ kho cho đến khi Admin xử lý hợp lệ. Nếu PayOS xác nhận đã thanh toán, giữ thiết bị để lắp đặt. Nếu khách từ chối, chỉ giải phóng kho sau khi đã đối soát, xác nhận link đã đóng, chưa thu tiền và Admin xử lý hủy hợp lệ.
 
 ## B9.3.1 — Xử lý kết quả kiểm thử lắp đặt
 
@@ -1242,7 +1156,7 @@ KTV được phân công ghi nhận sửa chữa, thay spare đúng SKU đã xu�
 
 Tested installations can be reported as complete only after confirming the actual equipment, required site checks and boundary, and passing the latest full-Farm test on the current acknowledged configuration. Report submissions preserve a versioned copy of the evidence. Admin may review the submitted report while the technician returns from site. Returning a report for corrections keeps the previous version.
 
-The customer sees the approved test evidence for actual devices assigned to the Farm and Zones. Customer rejection continues through the existing resolution flow. Acceptance of a tested installation does not activate the rental automatically. Legacy acceptance rules remain applicable to legacy installations.
+The customer sees the approved test evidence for actual devices assigned to the Farm and Zones. Customer rejection continues through the existing resolution flow. Valid acceptance initiates balance checkout when payment remains due. When the balance is zero, or after verified payment covers the balance, the Backend attempts activation subject to the same eligibility checks.
 
 KTV xác nhận từng serial khi về trụ sở. Spare chưa dùng và còn tốt được trả kho. Thiết bị hỏng mang về chờ kiểm tra. Thiết bị chưa thu hồi tiếp tục giữ ngoài tồn khả dụng. Thiết bị đang lắp tại Farm không xuất hiện trong danh sách hoàn trả. Admin chỉ đưa thiết bị đã hoàn trả do hỏng vào kho khả dụng sau khi ghi kết quả kiểm tra đạt.
 
@@ -1256,7 +1170,7 @@ Phiên bản điều khoản mới ghi nhận 3 chuyến thu thập dữ liệu 
 
 ## B9.4.2 — Checkout, overdue decisions and retrieval
 
-Duyệt phương án giữ số lượng trước khi tạo link đặt cọc. Đối soát hết hạn giữ nguyên lượt giữ kho, Admin tiếp tục dùng lượt giữ hiện có hoặc hủy hợp lệ mới giải phóng kho. Các lượt hết hạn theo quy tắc cũ có thể phải giữ kho lại. Nghiệm thu hợp lệ tự tạo link đợt 2 hoặc kích hoạt nếu số dư bằng 0. Tạo link lỗi giữ nguyên kết quả đã duyệt và báo Admin; tạo lại phải kiểm tra giao dịch cũ.
+Duyệt phương án giữ số lượng trước khi tạo link đặt cọc. Đối soát hết hạn giữ nguyên lượt giữ kho, Admin tiếp tục dùng lượt giữ hiện có hoặc hủy hợp lệ mới giải phóng kho. Nghiệm thu hợp lệ tự tạo link đợt 2 hoặc kích hoạt nếu số dư bằng 0. Tạo link lỗi giữ nguyên kết quả đã duyệt và báo Admin; tạo lại phải kiểm tra giao dịch cũ.
 
 Admin chỉ hủy hợp đồng đã ký chưa kích hoạt sau khi hết hạn và bảo đảm PayOS chưa thu tiền. Áp dụng chính sách không hoàn tiền cọc và CropFlex theo phiên bản hợp đồng đã ký có điều khoản tương ứng. Hợp đồng cũ hoặc khoản thu muộn cần xử lý tài chính thủ công. Khi hủy, lưu yêu cầu thu hồi và serial; việc tháo, bàn giao và hoàn kho thuộc B9.8.
 
@@ -1276,4 +1190,4 @@ The worker recovers a missing first checkout from the approved proposal or accep
 
 ### B9.4.3 — Docker deployment and live payment and email verification
 
-Begin after the B9.4.2 code and B9.4.2-DOC pull requests have passed CI and merged. Synchronize the Backend and Frontend baselines, back up the database, verify and apply migrations while preserving data, then build and deploy Docker. Verify Cloudflare Tunnel, PUBLIC_BASE_URL and the PayOS webhook. Verify live Gmail SMTP, automatic deposit email, Admin resend and balance email. Check valid, expired, altered and replaced PayOS checkout links. With a test dossier approved by the project owner, verify a live payment, webhook processing, status updates and contract activation. Fix and verify any findings. After B9.4.3 passes and the project owner confirms, proceed to three-sheet inventory Excel import and DriverCode, followed by B9.5 CropFlex. The broader screen redesign remains after B9.5.
+Xác minh migration trên PostgreSQL cô lập, sao lưu database UAV và kiểm tra phục hồi trước khi áp dụng migration nghiệp vụ. Kiểm tra Cloudflare Tunnel, PUBLIC_BASE_URL và webhook PayOS sau khi cập nhật. Dùng TestMailbox hoặc SMTP loopback, PostgreSQL cô lập và PayOS mock cho kiểm thử tự động. Người dùng xác nhận và tự thực hiện thanh toán thật, sau đó đối chiếu webhook, trạng thái thu tiền và kích hoạt hợp đồng. Xem [kết quả kiểm thử và triển khai B9.4.3 + B9.4.4](MF01_BUSINESS_WORKFLOWS.md#kiem-tra-day-du) trong đặc tả MF01.
