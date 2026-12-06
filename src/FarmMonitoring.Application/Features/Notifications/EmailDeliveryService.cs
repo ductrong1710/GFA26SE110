@@ -47,7 +47,8 @@ public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IE
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
                 try
                 {
-                    await sender.SendAsync(new(notification.Id, notification.User.Email, notification.Subject ?? "Farm monitoring alert", notification.Message), timeout.Token);
+                    await sender.SendAsync(new(notification.Id, notification.User.Email, notification.Subject ?? "Farm monitoring alert",
+                        BuildNotificationBody(notification.Message)), timeout.Token);
                     notification.Status = NotificationStatus.SENT;
                     notification.SentAt = clock.GetUtcNow();
                     notification.ErrorMessage = null;
@@ -70,6 +71,16 @@ public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IE
             }, ct);
             if (!processed) break;
         }
+    }
+
+    private string BuildNotificationBody(string message)
+    {
+        var (text, path) = AlertService.SplitLegacyNotificationRoute(message);
+        if (path is null || !Uri.TryCreate(settings.ConsultationAppUrl, UriKind.Absolute, out var site)
+            || site.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(site.UserInfo))
+            return message;
+
+        return $"{text}\n\nMở hồ sơ: {new Uri(site, path).AbsoluteUri}";
     }
 
     private async Task DeliverSetupAsync(Notification notice, IAccountSetupToken tokens, CancellationToken ct)
