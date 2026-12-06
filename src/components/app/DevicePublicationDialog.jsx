@@ -83,8 +83,9 @@ export default function DevicePublicationDialog({ entry, stock, measureLabels, o
   const pageCount = Math.max(1, Math.ceil(matches.length / pageSize))
   const currentPage = Math.min(page, pageCount)
   const specifications = selected?.technicalSpecifications?.trim()
+  const needsMeasurements = !['UAV', 'UAV_GATEWAY', 'SENSOR_GATEWAY'].includes(selected?.deploymentRole)
   const hasMeasurements = Boolean(selected && measureLabels(selected.measurementsJson) !== '—')
-  const missingTechnicalData = [!hasMeasurements && 'chức năng đo', !specifications && 'thông số kỹ thuật'].filter(Boolean).join(' và ')
+  const missingTechnicalData = [needsMeasurements && !hasMeasurements && 'chức năng đo', !specifications && 'thông số kỹ thuật'].filter(Boolean).join(' và ')
   const hasTechnicalData = !missingTechnicalData
   const canPublish = Boolean(selected?.hasImage && selected.availableQuantity > 0 && hasTechnicalData && confirmedSpecs === specifications)
   const close = () => { if (!pending.current) onClose() }

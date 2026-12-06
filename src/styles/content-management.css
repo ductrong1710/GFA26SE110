@@ -132,8 +132,13 @@
 .content-edit-panel .management-form { padding: 22px; }
 .content-edit-panel .management-form > button { justify-self: start; }
 .management-dialog.content-editor-dialog { width: min(760px, calc(100vw - 32px)); }
-.management-dialog.inventory-import-dialog { width: min(800px, calc(100vw - 32px)); }
+.management-dialog.inventory-import-dialog { width: min(800px, calc(100vw - 32px)); overflow-x: hidden; }
 .inventory-import-dialog > .content-category-filters { padding-inline: 20px; }
+.inventory-workbook-form { grid-template-columns: minmax(0, 1fr); }
+.inventory-workbook-tabs, .inventory-workbook-form .app-ui-data-table { min-width: 0; overflow: hidden; }
+.inventory-workbook-form .app-ui-table-scroll { position: relative; }
+.inventory-workbook-form .app-ui-data-table table { min-width: 100%; width: max-content; }
+.inventory-workbook-form .app-ui-data-table td { max-width: 240px; overflow-wrap: anywhere; }
 .inventory-import-grid, .inventory-import-photo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .inventory-import-grid > label, .inventory-import-measure > label { display: grid; gap: 6px; min-width: 0; }
 .inventory-import-measure { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
