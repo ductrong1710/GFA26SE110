@@ -1120,19 +1120,22 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             Zones = [new() { Name = "North", InstallationLocation = "North" }] };
         db.FarmSurveys.Add(survey);
         var inventoryType = new InventoryDeviceType { Title = "Historical sensor", Sku = "HIST-B061" };
-        var import = new StockImport
-        {
-            ActorId = admin, CreatedAt = reviewedAt,
-            Devices = [new() { DeviceCode = "HIST-B061-001", Status = InventoryDeviceStatus.Available }]
-        };
         // Seed the historical schema without referencing columns added in later migrations.
         inventoryType.Id = (await db.Database.SqlQuery<int>($"""
             INSERT INTO inventory_device_types ("Title", "Sku", "Active")
             VALUES ({inventoryType.Title}, {inventoryType.Sku}, true)
             RETURNING "Id"
             """).ToListAsync()).Single();
-        import.Devices.Single().ProductId = inventoryType.Id;
-        db.Add(import);
+        var importId = (await db.Database.SqlQuery<int>($"""
+            INSERT INTO stock_imports ("ActorId", "CreatedAt")
+            VALUES ({admin}, {reviewedAt})
+            RETURNING "Id"
+            """).ToListAsync()).Single();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO inventory_devices ("ProductId", "StockImportId", "DeviceCode", "ImportDate", "Status")
+            VALUES ({inventoryType.Id}, {importId}, {"HIST-B061-001"}, {DateOnly.FromDateTime(reviewedAt.UtcDateTime)},
+                {nameof(InventoryDeviceStatus.Available)})
+            """);
         var product = new PublicContent { Title = inventoryType.Title, Body = "Historical fixture", Published = true,
             AllowRental = true, InventoryDeviceTypeId = inventoryType.Id, EstimatedMonthlyRentVnd = 12000,
             Kind = PublicContentKind.DEVICE };

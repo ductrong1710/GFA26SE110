@@ -160,9 +160,13 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         await Data(await admin.PostAsJsonAsync(path + "/approve",
             new { expectedRevision = 6, reportId, note = "Paper documents verified" }));
         var rental=await db.RentalContracts.AsNoTracking().SingleAsync(x=>x.InstallationJobId==jobId);Assert.Equal(OperationalRules.RentalStart(report.GetProperty("completedAt").GetDateTimeOffset()),rental.StartAt);
+        Assert.Equal(RentalStatus.DRAFT, rental.Status);
         var detail=await Data(await admin.GetAsync($"/api/rental-contracts/{rental.Id}"));Assert.Equal(3000000,detail.GetProperty("totalRentVnd").GetDecimal());
         await Data(await admin.GetAsync($"/api/operations/calendar?from={from}&to={to}"));
-        var incident=await Data(await owner.PostAsJsonAsync("/api/device-incidents",new{rentalDeviceAssignmentId=(await db.RentalDeviceAssignments.SingleAsync(x=>x.ContractId==rental.Id)).Id,description="No data"}));
+        var assignmentId = await db.RentalDeviceAssignments.Where(x => x.ContractId == rental.Id).Select(x => x.Id).SingleAsync();
+        var reportable = await Data(await owner.GetAsync($"/api/device-incidents/reportable-contracts/{rental.Id}/devices"));
+        Assert.Equal(assignmentId, Assert.Single(reportable.GetProperty("devices").EnumerateArray()).GetProperty("id").GetInt32());
+        var incident = await Data(await owner.PostAsJsonAsync("/api/device-incidents", new { rentalDeviceAssignmentId = assignmentId, description = "No data" }));
         // Use a separate open appointment to verify cross-type overlap, then a free technician.
         var blocked= new ServiceJob{RentalDeviceAssignmentId=(await db.RentalDeviceAssignments.SingleAsync(x=>x.ContractId==rental.Id)).Id,TechnicianId=techIds[0],ScheduledAt=start,ScheduledEndAt=end,CreatedAt=DateTimeOffset.UtcNow};db.ServiceJobs.Add(blocked);await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Conflict,(await admin.PostAsJsonAsync($"/api/device-incidents/{incident.GetProperty("id").GetInt32()}/jobs",new{type="REPAIR",technicianId=techIds[0],scheduledAt=start,note="Overlapping visit"})).StatusCode);
