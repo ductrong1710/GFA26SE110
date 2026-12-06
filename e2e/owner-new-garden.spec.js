@@ -1,3 +1,4 @@
+import { completeFixtureAccount } from './account-mail.js'
 import { expect, test } from '@playwright/test'
 
 test('FarmOwner submits and revisits a new garden while Admin and AE keep their own workspace', async ({ page, browser, request }) => {
@@ -17,7 +18,8 @@ test('FarmOwner submits and revisits a new garden while Admin and AE keep their 
   const auth = account => ({ Authorization: 'Bearer ' + account.accessToken })
   const admin = await login(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD)
   async function account(email, fullName, role) {
-    const id = (await call('POST', '/api/users', { email, fullName, password, roles: [role] }, auth(admin))).data.id
+    const id = (await call('POST', '/api/users', { email, fullName, roles: [role] }, auth(admin))).data.id
+    await completeFixtureAccount(email, password)
     return { id, session: await login(email, password) }
   }
   const owner = await account('garden-owner@example.test', 'Chủ vườn kiểm thử', 'FarmOwner')
@@ -87,7 +89,7 @@ test('FarmOwner submits and revisits a new garden while Admin and AE keep their 
   await adminView.getByRole('link', { name: 'Xem chi tiết' }).click()
   await expect(adminView.getByRole('button', { name: 'Phân công AE' })).toHaveAttribute('aria-pressed', 'true')
   await adminView.getByRole('button', { name: 'Tổng quan' }).click()
-  await expect(adminView.getByText('Vườn phía tây', { exact: true })).toBeVisible()
+  await expect(adminView.getByRole('definition').filter({ hasText: /^Vườn phía tây$/ })).toBeVisible()
   await call('POST', '/api/consultations/' + second + '/assign', { engineerId: engineer.id }, adminHeaders)
   const ae = await openAs(engineer.session, '/app/consultations/' + second)
   await expect(ae.getByRole('heading', { name: 'Phản hồi công việc' })).toBeVisible()

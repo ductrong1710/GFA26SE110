@@ -1,3 +1,4 @@
+import { postFixtureAccount } from './account-mail.js'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { publishRentalFixture, verifyRentalReport } from './rental-report-flow.js'
@@ -35,9 +36,9 @@ test('AE và Admin xử lý tư vấn trực tuyến trên PostgreSQL', async ({
     await page.goto(path)
   }
 
-  const admin = await login('admin@sep.local', '123456')
+  const admin = await login(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD)
   const adminHeaders = { Authorization: 'Bearer ' + admin.accessToken }
-  const createdEngineer = await json(await request.post(origin + '/api/users', {
+  const createdEngineer = await json(await postFixtureAccount(request, origin + '/api/users', {
     headers: adminHeaders, data: { email, fullName: 'Kỹ sư trực tuyến', password, roles: ['FarmEngineer'] },
   }))
   const engineer = await login(email, password)
@@ -69,23 +70,28 @@ test('AE và Admin xử lý tư vấn trực tuyến trên PostgreSQL', async ({
   await json(await request.post(origin + '/api/consultations/' + id + '/assign', { headers: adminHeaders, data: { engineerId: createdEngineer.id } }))
   await openAs(engineer, path)
   await page.getByRole('button', { name: 'Chấp nhận', exact: true }).click()
-  await page.getByRole('button', { name: 'Đổi hình thức', exact: true }).click()
-  await page.getByRole('radio', { name: 'Tư vấn trực tuyến' }).check()
-  await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click()
   const reportApi = origin + '/api/consultations/' + id + '/online-report'
   const engineerHeaders = { Authorization: 'Bearer ' + engineer.accessToken }
+  const surveyTab = () => page.getByRole('button', { name: 'Khảo sát và báo cáo', exact: true }).click()
+  const visitTab = () => page.getByRole('button', { name: 'Liên hệ và lịch khảo sát', exact: true }).click()
   expect(await json(await request.get(reportApi, { headers: engineerHeaders }))).toEqual([])
+  await surveyTab()
   await page.getByRole('link', { name: 'Tạo báo cáo khảo sát' }).scrollIntoViewIfNeeded()
   await evidence('01-truc-tuyen')
+  await visitTab()
   await page.getByRole('button', { name: 'Đổi hình thức', exact: true }).click()
   await expect(page.getByRole('radio', { name: 'Tư vấn trực tuyến' })).toBeChecked()
   await expect(page.getByRole('button', { name: 'Xác nhận thay đổi' })).toBeDisabled()
   await page.getByRole('button', { name: 'Đóng hộp thoại' }).click()
+  await surveyTab()
   await expect(page.getByRole('link', { name: 'Tạo báo cáo khảo sát' })).toBeVisible()
+  await visitTab()
   await page.getByRole('button', { name: 'Đổi hình thức', exact: true }).click()
   await page.getByRole('radio', { name: 'Tư vấn tại vườn' }).check()
   await page.getByRole('button', { name: 'Hủy', exact: true }).click()
+  await surveyTab()
   await expect(page.getByRole('link', { name: 'Tạo báo cáo khảo sát' })).toBeVisible()
+  await visitTab()
   await page.getByRole('button', { name: 'Đổi hình thức', exact: true }).click()
   await page.getByRole('radio', { name: 'Tư vấn tại vườn' }).check()
   await evidence('03-doi-hinh-thuc')
@@ -95,7 +101,7 @@ test('AE và Admin xử lý tư vấn trực tuyến trên PostgreSQL', async ({
   await page.reload()
   await expect(page.getByRole('region', { name: 'Báo cáo chi phí và lịch khảo sát' })).toBeVisible()
   expect(await json(await request.get(origin + '/api/consultations/' + id, { headers: engineerHeaders })))
-    .toMatchObject({ channel: 'ONLINE', preferredChannel: 'ONLINE' })
+    .toMatchObject({ channel: 'ON_SITE', preferredChannel: 'ONLINE' })
   await page.getByRole('button', { name: 'Đổi hình thức', exact: true }).click()
   await page.getByRole('radio', { name: 'Tư vấn trực tuyến' }).check()
   await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click()
@@ -108,6 +114,7 @@ test('AE và Admin xử lý tư vấn trực tuyến trên PostgreSQL', async ({
     json(await request.fetch(origin + '/api' + resource, { headers: account ? auth(account) : {}, method, data }))
   await expect.poll(async () => (await read(engineer, visit)).processingChannel).toBe('ONLINE')
   expect(await read(engineer, apiPath)).toMatchObject({ status: 'IN_PROGRESS', engineerId: createdEngineer.id })
+  await surveyTab()
   await expect(page.getByRole('link', { name: 'Tạo báo cáo khảo sát' })).toHaveAttribute('href', path + '/survey/edit')
   await page.getByRole('link', { name: 'Tạo báo cáo khảo sát' }).click()
   await expect(page).toHaveURL(/\/survey\/edit$/)
@@ -121,6 +128,7 @@ test('AE và Admin xử lý tư vấn trực tuyến trên PostgreSQL', async ({
   await expect(farmName).toHaveValue('Nháp đã lưu')
   await back.click()
   await dialog.getByRole('button', { name: 'Lưu nháp và thoát' }).click()
+  await surveyTab()
   await expect(page.getByRole('link', { name: 'Tiếp tục lập báo cáo' })).toBeVisible()
   const [prior] = await read(engineer, apiPath + '/online-report')
   expect(prior.content.farmName).toBe('Nháp đã lưu')
@@ -148,6 +156,7 @@ test('AE và Admin xử lý tư vấn trực tuyến trên PostgreSQL', async ({
   const [savedAgain] = await read(engineer, apiPath + '/online-report')
   expect(savedAgain.content.farmName).toBe('Nháp thử lại thành công')
   const changeChannel = async (name, channel) => {
+    await visitTab()
     await page.getByRole('button', { name: 'Đổi hình thức', exact: true }).click()
     await page.getByRole('radio', { name }).check()
     await page.getByRole('button', { name: 'Xác nhận thay đổi' }).click()

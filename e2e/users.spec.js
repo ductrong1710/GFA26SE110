@@ -1,9 +1,14 @@
 import { expect, test } from '@playwright/test'
+import { completeFixtureAccount } from './account-mail.js'
+import { captureAccountScreen } from './account-evidence.js'
 
-test('administrator creates, edits, changes roles and locks a user', async ({ page, request }) => {
+test.use({ actionTimeout: 10000, trace: 'off', screenshot: 'off' })
+
+for (const width of [1440, 768, 390]) test(`administrator creates, edits and locks a user at ${width}px`, async ({ page, request }) => {
+  await page.setViewportSize({ width, height: 844 })
   const api = process.env.E2E_API_URL
   if (api !== 'http://127.0.0.1:5189' || !process.env.TEST_POSTGRES_CONNECTION) throw new Error('Use the disposable PostgreSQL harness.')
-  const email = 'role-change@example.test'
+  const email = `role-change-${width}@example.test`
   const password = process.env.SEED_ADMIN_PASSWORD
   await page.goto('/dang-nhap')
   await page.getByLabel('Email', { exact: true }).fill(process.env.SEED_ADMIN_EMAIL)
@@ -11,13 +16,21 @@ test('administrator creates, edits, changes roles and locks a user', async ({ pa
   await page.locator('button[type=submit]').click()
   await expect(page).toHaveURL(/\/app\/dashboard$/)
   await page.goto('/app/users')
+  await expect(page.getByRole('heading', { name: 'Users & Roles' })).toBeVisible()
+  await captureAccountScreen(page, 'admin-users', [width])
   await page.getByRole('button', { name: '+ Add User' }).click()
   const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await captureAccountScreen(page, 'admin-create-user', [width])
   await dialog.getByLabel('Name', { exact: true }).fill('Orchard inspector')
   await dialog.getByLabel('Email', { exact: true }).fill(email)
-  await dialog.getByLabel('Initial password').fill(password)
+  await expect(dialog.getByText(/Liên kết thiết lập mật khẩu/)).toBeVisible()
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await page.getByRole('searchbox', { name: 'Search users' }).fill(email)
   const row = page.getByRole('row').filter({ hasText: email })
+  await expect(row).toBeVisible()
+  await completeFixtureAccount(email, password)
   await row.getByRole('button', { name: 'Edit Orchard inspector' }).click()
   await dialog.getByLabel('Name', { exact: true }).fill('Dock technician')
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()

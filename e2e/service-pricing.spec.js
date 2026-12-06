@@ -1,12 +1,13 @@
+import { postFixtureAccount } from './account-mail.js'
 import { expect, test } from '@playwright/test'
 
-test('Admin áp dụng biểu phí mới và đọc lại phiên bản lịch sử', async ({ page, request, browser }, testInfo) => {
+test('Admin publishes a travel tariff and reopens its previous version', async ({ page, request, browser }, testInfo) => {
   const origin = process.env.E2E_API_URL
   if (origin !== 'http://127.0.0.1:5189' || !/^Host=127\.0\.0\.1;Port=(?!5432;)[0-9]+;Database=postgres;Username=auth_test;/.test(process.env.TEST_POSTGRES_CONNECTION ?? '')) {
     throw new Error('Expected the isolated PostgreSQL browser fixture')
   }
   const session = await request.post(origin + '/api/auth/login', {
-    data: { email: 'admin@sep.local', password: '123456' },
+    data: { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD },
   })
   expect(session.ok()).toBe(true)
   const { data: account } = await session.json()
@@ -94,8 +95,11 @@ test('Admin áp dụng biểu phí mới và đọc lại phiên bản lịch s�
   const previous = history.getByRole('row', { name: /ROAD-40-65-100-v3/ })
   await expect(previous).toContainText('Đã thay thế')
   await previous.getByRole('button', { name: 'Xem chi tiết' }).click()
-  await expect(page.getByRole('dialog', { name: 'Biểu phí ROAD-40-65-100-v3' })).toContainText('100.000 đ')
-  await expect(page.getByRole('dialog', { name: 'Biểu phí ROAD-40-65-100-v3' }).getByRole('spinbutton')).toHaveCount(0)
+  const previousPolicy = page.getByRole('dialog', { name: 'ROAD-40-65-100-v3', exact: true })
+  const firstTier = previousPolicy.getByRole('row', { name: /Mức phí thứ nhất/ })
+  await expect(firstTier.getByRole('cell', { name: '100.000', exact: true })).toBeVisible()
+  await expect(firstTier.getByRole('cell', { name: 'VNĐ', exact: true })).toBeVisible()
+  await expect(previousPolicy.getByRole('spinbutton')).toHaveCount(0)
   await page.keyboard.press('Escape')
   const main = page.locator('#app-main')
   await main.evaluate(element => element.scrollTo(0, 0))
@@ -148,11 +152,11 @@ test('Các vai trò ngoài Admin không có mục quản lý biểu phí', async
     expect(response.ok()).toBe(true)
     return (await response.json()).data
   }
-  const admin = await login('admin@sep.local', '123456')
+  const admin = await login(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD)
   for (const role of ['FarmEngineer', 'Technician', 'FarmOwner']) {
     const email = role.toLowerCase() + '-' + Date.now() + '@example.test'
     const password = 'Test-password-123!'
-    const created = await request.post(api + '/api/users', {
+    const created = await postFixtureAccount(request, api + '/api/users', {
       headers: { Authorization: 'Bearer ' + admin.accessToken },
       data: { email, password, fullName: 'Menu test ' + role, roles: [role] },
     })

@@ -1,20 +1,22 @@
 import { expect } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import { cropFlexEnrollment } from '../src/utils/cropFlex.js'
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII='
 
-export async function publishRentalFixture({ admin, read, write, suffix, monthlyRent = 12000 }) {
+export async function publishRentalFixture({ admin, read, write, suffix, monthlyRent = 12000, title = 'DHT11 kiểm thử ' + suffix, fromInventory = false }) {
   const sku = 'REPORT-' + suffix
-  const title = 'DHT11 kiểm thử ' + suffix
-  await write(admin, '/admin/inventory/imports', { entries: [{ sku, deviceCode: sku + '-01', title,
-    measurements: ['air_temperature', 'air_humidity'], technicalSpecifications: 'Fixture DHT11',
-    image: { contentType: 'image/png', dataBase64: png } }] })
-  await write(admin, '/admin/inventory/imports', { entries: [{ sku, deviceCode: sku + '-02' }] })
+  if (!fromInventory) {
+    await write(admin, '/admin/inventory/imports', { entries: [{ sku, deviceCode: sku + '-01', title,
+      measurements: ['air_temperature', 'air_humidity'], technicalSpecifications: 'Fixture DHT11',
+      image: { contentType: 'image/png', dataBase64: png } }] })
+    await write(admin, '/admin/inventory/imports', { entries: [{ sku, deviceCode: sku + '-02' }] })
+  }
   const type = (await read(admin, '/admin/inventory/products')).find(item => item.sku === sku)
   const stock = await read(admin, '/admin/inventory/products/' + type.id + '/devices')
   const stockPath = '/admin/inventory/devices/' + stock[0].id + '/status'
   const setStock = (expectedStatus, status) => write(admin, stockPath,
-    { expectedStatus, status, reason: 'Kiểm thử biến động tồn kho' }, 'PUT')
+    { expectedStatus, status, inspectionPassed: status === 0, reason: 'Kiểm thử biến động tồn kho và xác nhận thiết bị hoạt động tốt khi nhập lại' }, 'PUT')
   const product = await write(admin, '/admin/public-devices', { expectedRevision: 0, inventoryDeviceTypeId: type.id,
     title: type.title, body: 'Thiết bị dùng cho bài kiểm thử', estimatedMonthlyRentVnd: monthlyRent, allowRental: true })
   await write(admin, '/admin/public-devices/' + product.id + '/publish', { expectedRevision: 1, confirmSpecifications: true })
@@ -22,10 +24,14 @@ export async function publishRentalFixture({ admin, read, write, suffix, monthly
 }
 
 export async function verifyRentalReport({ ae, admin, engineer, request, api, path, detail, visit, version,
-  auth, read, open, onSite, work, transition, rental, secondaryRental, beforeReturn, checkAssignment, returnOrder, afterEarlyReturn }) {
+  auth, read, open, onSite, work, transition, rental, secondaryRental, gateway, farmKit,
+  beforeReturn, checkAssignment, returnOrder, afterEarlyReturn }) {
   const { sku, title, type, product, setStock } = rental
   const quantityLabel = 'Số lượng ' + title
+  const firstZoneTotal = gateway ? 168000 : 144000
+  const gatewayQuantity = dialog => dialog.getByLabel('Số lượng ' + gateway.title, { exact: true })
   const button = name => ae.getByRole('button', { name, exact: true })
+  await button('Khảo sát và báo cáo').click()
   await ae.getByRole('link', { name: onSite ? 'Tạo báo cáo khảo sát' : 'Tiếp tục lập báo cáo' }).click()
   await ae.getByLabel('Tên trang trại').fill('Vườn kiểm thử báo cáo')
   await ae.getByLabel('Cây trồng chính').fill('Mít')
@@ -57,26 +63,30 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   await zone.getByLabel('Tuổi cây hoặc giai đoạn sinh trưởng').fill('Trưởng thành')
   await zone.getByLabel('Mô tả khu vực').fill('Gần lối đi')
   await zone.getByLabel('Tình trạng cây trồng').fill('Tốt')
-  await zone.getByLabel('Nguồn điện', { exact: true }).selectOption('GRID')
+  await zone.getByRole('combobox', { name: 'Nguồn điện', exact: true }).selectOption('GRID')
   await zone.getByLabel('Diện tích dự kiến (ha)').fill('1')
   await zone.getByLabel('Ghi chú kỹ thuật').fill('Đặt cạnh luống thử.')
-  const quantity = zone.getByLabel(quantityLabel)
+  const quantity = zone.getByLabel(quantityLabel, { exact: true })
   await quantity.fill('2')
   for (const measurement of ['Nhiệt độ không khí', 'Độ ẩm không khí']) {
     await zone.getByRole('button', { name: 'Lọc thiết bị phù hợp' }).click()
     await zone.locator('[popover]').getByRole('button', { name: measurement, exact: true }).click()
     await expect(quantity).toHaveValue('2')
   }
+  if (gateway) {
+    await zone.getByRole('button', { name: 'Bỏ lọc', exact: true }).click()
+    await gatewayQuantity(zone).fill('1')
+  }
   await zone.getByLabel('Thời hạn thuê dự kiến (tháng)').fill('6')
-  await expect(zone.getByText(/Tổng dự kiến: 144.000/)).toBeVisible()
+  await expect(zone.getByText('Tổng dự kiến: ' + firstZoneTotal.toLocaleString('vi-VN'), { exact: false })).toBeVisible()
   const policy = await read(engineer, path + '/crop-flex-policy')
-  const enrollment = cropFlexEnrollment(144000, policy.standard)
+  const enrollment = cropFlexEnrollment(firstZoneTotal, policy.standard)
   const standard = dialog => dialog.getByRole('radio', { name: /^CropFlex Standard/ })
   await standard(zone).check()
   await button('Lưu khu vực').click()
   await button('Thêm khu vực').click()
   await ae.getByRole('button', { name: /tạo zone thủ công/i }).click()
-  await expect(zone.getByLabel(quantityLabel)).toHaveAttribute('max', '0')
+  await expect(zone.getByLabel(quantityLabel, { exact: true })).toHaveAttribute('max', '0')
   if (onSite) {
     await zone.getByRole('button', { name: 'Hủy', exact: true }).click()
   } else {
@@ -85,18 +95,19 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
     await zone.getByLabel('Tuổi cây hoặc giai đoạn sinh trưởng').fill('Trưởng thành')
     await zone.getByLabel('Mô tả khu vực').fill('Cuối vườn')
     await zone.getByLabel('Tình trạng cây trồng').fill('Tốt')
-    await zone.getByLabel('Nguồn điện', { exact: true }).selectOption('GRID')
+    await zone.getByRole('combobox', { name: 'Nguồn điện', exact: true }).selectOption('GRID')
     await zone.getByLabel('Diện tích dự kiến (ha)').fill('0.5')
     await zone.getByLabel('Ghi chú kỹ thuật').fill('Theo dõi bằng dữ liệu sẵn có.')
-    await zone.getByLabel('Số lượng ' + secondaryRental.title).fill('1')
+    await zone.getByLabel('Số lượng ' + secondaryRental.title, { exact: true }).fill('1')
+    if (gateway) await gatewayQuantity(zone).fill('1')
     await zone.getByLabel('Thời hạn thuê dự kiến (tháng)').fill('6')
     await button('Lưu khu vực').click()
   }
   await ae.locator('.online-zone-row').filter({ hasText: 'Zone tại vườn' }).click()
   await button('Chỉnh sửa thông tin').click()
   const edit = ae.getByRole('dialog', { name: 'Chỉnh sửa thông tin khu vực' })
-  await expect(edit.getByLabel(quantityLabel)).toHaveAttribute('max', '2')
-  await expect(edit.getByLabel(quantityLabel)).toHaveValue('2')
+  await expect(edit.getByLabel(quantityLabel, { exact: true })).toHaveAttribute('max', '2')
+  await expect(edit.getByLabel(quantityLabel, { exact: true })).toHaveValue('2')
   await expect(standard(edit)).toBeChecked()
   await edit.getByRole('button', { name: 'Hủy', exact: true }).click()
   await button('Tiếp tục').click()
@@ -106,12 +117,48 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
     const [saved] = await reports(engineer)
     return { status: saved?.status, zones: saved?.content.zones.length }
   }).toEqual({ status: 'Draft', zones: onSite ? 1 : 2 })
-  const [draft] = await reports(engineer)
+  let [draft] = await reports(engineer)
   const draftZone = draft.content.zones[0]
   expect(draftZone.cropFlex).toMatchObject({ packageCode: 'STANDARD', policyVersionId: policy.policyVersionId })
-  expect(draftZone.deviceRecommendations).toHaveLength(1)
+  expect(draftZone.deviceRecommendations).toHaveLength(gateway ? 2 : 1)
   expect(draftZone.deviceRecommendations[0]).toMatchObject({ inventoryDeviceTypeId: type.id, publicContentId: product.id,
     quantity: 2, sku, monthlyRentVnd: 12000 })
+  if (gateway) {
+    // Typed inventory requires a proposed location for every unit. Save the surveyed coordinates through the normal draft API.
+    const corners = draft.content.boundary.coordinates[0].slice(0, 3)
+    const centerOfFarm = corners[0].map((_, axis) => corners.reduce((sum, point) => sum + point[axis], 0) / corners.length)
+    const devicePoints = []
+    const zones = draft.content.zones.map((zone, index) => {
+      const origin = corners[index]
+      const ring = corners.map(point => point.map((coordinate, axis) =>
+        origin[axis] * 0.59 + coordinate * 0.36 + centerOfFarm[axis] * 0.05))
+      const center = ring[0].map((_, axis) => ring.reduce((sum, point) => sum + point[axis], 0) / ring.length)
+      const gatewayKey = randomUUID()
+      for (const item of zone.deviceRecommendations) {
+        for (let unit = 0; unit < item.quantity; unit++) {
+          const isGateway = item.publicContentId === gateway.product.id
+          const [longitude, latitude] = isGateway ? center : center.map((coordinate, axis) =>
+            coordinate + (ring[unit % ring.length][axis] - coordinate) * 0.2)
+          devicePoints.push({ key: isGateway ? gatewayKey : randomUUID(), zoneKey: zone.key,
+            publicContentId: item.publicContentId, latitude, longitude, sensorGatewayKey: isGateway ? null : gatewayKey })
+        }
+      }
+      return { ...zone, boundary: { type: 'Polygon', coordinates: [[...ring, ring[0]]] }, boundaryMethod: 'DRAWN' }
+    })
+    const [longitude, latitude] = centerOfFarm
+    const landingKey = randomUUID()
+    const farmDevices = farmKit && {
+      devices: farmKit.map(fixture => ({ publicContentId: fixture.product.id, quantity: 1 })),
+      landingPoints: [{ key: landingKey, publicContentId: farmKit[0].product.id, latitude, longitude }],
+      gatewayMounts: [{ publicContentId: farmKit[1].product.id, uavLandingPointKey: landingKey }],
+    }
+    const saved = await request.put(api + '/api' + path + '/online-report/draft', {
+      headers: auth(engineer), data: { expectedVersion: draft.version, expectedProcessingVersion: version,
+        content: { ...draft.content, zones, devicePoints, ...(farmDevices && { farmDevices }) } },
+    })
+    expect(saved.ok(), await saved.text()).toBe(true)
+    draft = (await saved.json()).data
+  }
   await ae.reload()
   await expect(ae.getByText('Vườn kiểm thử báo cáo', { exact: true })).toBeVisible()
   await setStock(0, 1)
@@ -123,13 +170,18 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   await setStock(1, 0)
   const submit = async () => {
     await button('Gửi Admin phê duyệt').click()
+    const submitted = ae.waitForResponse(response => response.url().endsWith('/online-report/submit') && response.request().method() === 'POST')
     await button('Xác nhận gửi báo cáo').click()
-    await expect(ae.getByRole('link', { name: 'Xem báo cáo', exact: true })).toBeVisible()
+    const response = await submitted
+    expect(response.ok(), await response.text()).toBe(true)
+    await expect.poll(async () => (await reports(engineer))[0]?.status, { timeout: 20000 }).toBe('Pending')
+    await expect(ae.getByRole('link', { name: 'Xem báo cáo', exact: true })).toBeVisible({ timeout: 20000 })
   }
   await submit()
   if (onSite) await expect.poll(work).toBe('WAITING_RETURN')
   await checkAssignment?.('Pending')
   const reviewer = await open(admin)
+  await reviewer.getByRole('button', { name: 'Khảo sát', exact: true }).click()
   await reviewer.getByRole('link', { name: 'Xem chi tiết báo cáo' }).click()
   await reviewer.getByRole('button', { name: 'Trả lại báo cáo' }).click()
   await reviewer.getByLabel('Lý do chỉnh sửa').fill('Bổ sung ghi chú tại vườn.')
@@ -141,6 +193,7 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   expect(await read(admin, path + '/proposals')).toHaveLength(0)
   await ae.reload()
   if (onSite && returnOrder !== 'after-approval') {
+    await button('Liên hệ và lịch khảo sát').click()
     await transition('Bắt đầu quay về')
     await expect.poll(work).toBe('RETURNING')
     await checkAssignment?.('RETURNING')
@@ -150,6 +203,7 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
       await afterEarlyReturn?.()
     }
   }
+  await button('Khảo sát và báo cáo').click()
   await ae.getByRole('link', { name: 'Chỉnh sửa báo cáo' }).click()
   const confirmation = ae.getByRole('dialog', { name: 'Chính sách CropFlex đã thay đổi' })
   await confirmation.getByRole('button', { name: 'Xác nhận chính sách mới' }).click()
@@ -173,6 +227,7 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   await expect(approvalDialog.getByRole('alert')).toContainText(sku)
   await setStock(1, 0)
   await reviewer.goto(detail)
+  await reviewer.getByRole('button', { name: 'Khảo sát', exact: true }).click()
   await reviewer.getByRole('link', { name: 'Xem chi tiết báo cáo' }).click()
   await reviewer.getByRole('button', { name: 'Phê duyệt báo cáo' }).click()
   const approval = reviewer.waitForResponse(r => r.url().endsWith('/online-report/review') && r.request().method() === 'POST')
@@ -189,10 +244,15 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   expect(approved.content.farmName).toBe('Vườn kiểm thử đã bổ sung')
   expect(returned.status).toBe('Returned')
   await reviewer.goto(detail + '/survey/' + approved.id)
-  await expect(reviewer.getByRole('combobox', { name: 'Lịch sử phiên bản' }).locator('option')).toHaveCount(2)
+  await reviewer.getByRole('button', { name: 'Lịch sử báo cáo', exact: true }).click()
+  const versions = reviewer.getByRole('table', { name: 'Lịch sử báo cáo' })
+  await expect(versions.getByRole('link', { name: 'Phiên bản 2' })).toBeVisible()
+  await versions.getByRole('link', { name: 'Phiên bản 1' }).click()
+  await expect(reviewer).toHaveURL(new RegExp('/survey/' + returned.id + '$'))
+  await expect(reviewer.getByText('Bổ sung ghi chú tại vườn.', { exact: false }).first()).toBeVisible()
   const snapshot = {
     packageCode: 'STANDARD', policyVersionId: policy.policyVersionId, policyVersionCode: policy.policyVersionCode,
-    rentalBaseVnd: 144000, enrollmentFeeVnd: enrollment.packageFee, supportLimitVnd: enrollment.supportLimit, zoneTotalVnd: enrollment.zoneTotal,
+    rentalBaseVnd: firstZoneTotal, enrollmentFeeVnd: enrollment.packageFee, supportLimitVnd: enrollment.supportLimit, zoneTotalVnd: enrollment.zoneTotal,
   }
   expect(approved.content.zones[0].cropFlexSnapshot).toMatchObject(snapshot)
   expect(returned.content.zones[0].cropFlexSnapshot).toEqual(approved.content.zones[0].cropFlexSnapshot)
@@ -204,17 +264,22 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
     expect(approved.content.zones).toHaveLength(2)
     expect(await read(engineer, visit)).toMatchObject({ channel: 'ONLINE', current: null, history: [] })
   }
-  expect(approved.content.zones[0]).toMatchObject({ key: draftZone.key, rentalMonths: 6, estimatedRentalTotalVnd: 144000,
-    deviceRecommendations: [{ inventoryDeviceTypeId: type.id, publicContentId: product.id, quantity: 2, sku,
-      monthlyRentVnd: 12000, measurementsJson: draftZone.deviceRecommendations[0].measurementsJson }] })
+  expect(approved.content.zones[0]).toMatchObject({ key: draftZone.key, rentalMonths: 6, estimatedRentalTotalVnd: firstZoneTotal })
+  const expectedDevices = [{ inventoryDeviceTypeId: type.id, publicContentId: product.id, quantity: 2, sku,
+    monthlyRentVnd: 12000, measurementsJson: draftZone.deviceRecommendations[0].measurementsJson }]
+  if (gateway) expectedDevices.push({ inventoryDeviceTypeId: gateway.type.id, publicContentId: gateway.product.id,
+    quantity: 1, sku: gateway.sku, monthlyRentVnd: 4000 })
+  expect(approved.content.zones[0].deviceRecommendations).toMatchObject(expectedDevices)
   if (onSite && returnOrder !== 'before-approval') {
     if (returnOrder === 'after-approval') {
       await ae.goto(detail)
+      await button('Liên hệ và lịch khảo sát').click()
       await transition('Bắt đầu quay về')
       await expect.poll(work).toBe('RETURNING')
       await checkAssignment?.('RETURNING')
     }
     await beforeReturn?.(approved)
+    await button('Liên hệ và lịch khảo sát').click()
     await transition('Xác nhận đã về trụ sở')
     await expect.poll(work).toBe('COMPLETED')
   }

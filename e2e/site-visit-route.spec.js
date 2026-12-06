@@ -78,8 +78,7 @@ for (const priceChanged of [false, true]) test(priceChanged ? 'AE xác nhận b�
     await route.fulfill({ json: { success: true, data,
       ...(['/api/notifications', '/api/farms'].includes(path) ? { pagination: { totalPages: 1 } } : {}) } })
   })
-  await page.route('https://photon.komoot.io/api/**', route => route.fulfill({
-    headers: { 'Access-Control-Allow-Origin': '*' },
+  await page.route('**/__e2e__/geocoder?*', route => route.fulfill({
     json: { features: [{ properties: { name: 'Vườn thử', street: 'Đường thử', city: 'Cần Thơ', country: 'Việt Nam' },
       geometry: { coordinates: [106.85, 10.92] } }] },
   }))
@@ -259,7 +258,7 @@ test('Admin xem kết quả áp dụng và phí lịch sử ở chế độ ch�
     await route.fulfill({ json: { success: true, data,
       ...(['/api/notifications', '/api/farms'].includes(path) ? { pagination: { totalPages: 1 } } : {}) } })
   })
-  await page.goto('/app/consultations/42')
+  await page.goto('/app/consultations/42?section=visit')
   const countdown = page.getByRole('timer', { name: 'Còn lại đến hạn thanh toán' })
   await expect(countdown).toHaveText('01:59:59')
   await page.clock.runFor(1000)

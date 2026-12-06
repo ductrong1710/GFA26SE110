@@ -9,7 +9,7 @@ async function mockWorkspace(page, role) {
   await page.addInitScript(account => localStorage.setItem('smartfarm.api.session',
     JSON.stringify({ user: account, accessToken: 'fixture', refreshToken: 'fixture' })), user)
   const requests = []
-  await page.route('**/api/**', route => {
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
     const path = new URL(route.request().url()).pathname
     requests.push(path)
     expect(route.request().method()).toBe('GET')
@@ -75,7 +75,9 @@ test('Header giữ tiêu đề Tư vấn trên trang hồ sơ và báo cáo kh�
   await page.goto('/app/consultations/42/survey/7', { waitUntil: 'domcontentloaded' })
   await expect(header.getByRole('heading', { name: 'Tư vấn', exact: true })).toBeVisible()
   await expect(trail.locator('[aria-current="page"]')).toContainText('Báo cáo khảo sát')
-  await trail.locator('a[href="/app/consultations/42"]').click()
+  const back = trail.getByRole('link', { name: /Chi tiết tư vấn #42/ })
+  await expect(back).toHaveAttribute('href', '/app/consultations/42?section=survey')
+  await back.click()
   await expect(trail.locator('[aria-current="page"]')).toHaveText('Chi tiết tư vấn #42')
   await expect(header.getByRole('heading', { name: 'Tư vấn', exact: true })).toBeVisible()
   await trail.getByRole('link', { name: 'Tư vấn', exact: true }).click()
