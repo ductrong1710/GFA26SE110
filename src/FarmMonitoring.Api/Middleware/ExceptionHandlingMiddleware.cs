@@ -31,7 +31,8 @@ public sealed class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Ex
                 SiteVisitMapLinkException map => (StatusCodes.Status400BadRequest, ApiError.Create(context, map.Message)),
                 ValidationException validation => (StatusCodes.Status400BadRequest,
                     ApiError.Create(context, (context.Request.Path.Value?.Contains("/online-report/", StringComparison.OrdinalIgnoreCase) == true ||
-                        context.Request.Path.Value?.Contains("/field-work/", StringComparison.OrdinalIgnoreCase) == true)
+                        context.Request.Path.Value?.Contains("/field-work/", StringComparison.OrdinalIgnoreCase) == true ||
+                        context.Request.Path.StartsWithSegments("/api/admin/inventory/imports/excel"))
                         ? validation.Errors.FirstOrDefault()?.ErrorMessage ?? validation.Message
                         : validation.Errors.FirstOrDefault(error => error.PropertyName is "returnRoute" or "cropFlex" or "rentalTotal")?.ErrorMessage ?? "Validation failed.", validation.Errors
                         .Select(x => ValidationField(context, x)).ToArray())),

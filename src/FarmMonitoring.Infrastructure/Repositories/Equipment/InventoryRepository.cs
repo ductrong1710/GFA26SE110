@@ -10,7 +10,7 @@ using System.Text.Json;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : IInventoryRepository
+public sealed partial class InventoryRepository(AppDbContext db, TimeProvider clock) : IInventoryRepository
 {
     public Task<StockProduct[]> ProductsAsync(bool rentableOnly, CancellationToken ct)
     {
@@ -175,11 +175,12 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
     {
         var query = db.Set<StockImport>().AsNoTracking();
         if (!string.IsNullOrWhiteSpace(page.Search))
-            query = query.Where(receipt => receipt.Devices.Any(device => device.DeviceCode.Contains(page.Search)));
+            query = query.Where(receipt => receipt.Code != null && receipt.Code.Contains(page.Search) ||
+                receipt.Devices.Any(device => device.DeviceCode.Contains(page.Search)));
         var count = await query.CountAsync(ct);
         var items = await query.OrderByDescending(x => x.Id).Skip((page.Page - 1) * page.PageSize).Take(page.PageSize)
             .Select(x => new StockReceiptSummary(x.Id, x.ActorId, x.CreatedAt, x.SourceFile, x.Devices.Count,
-                x.Devices.Any(d => d.PurchasePrice.HasValue) ? x.Devices.Sum(d => d.PurchasePrice) : null)).ToArrayAsync(ct);
+                x.Devices.Any(d => d.PurchasePrice.HasValue) ? x.Devices.Sum(d => d.PurchasePrice) : null, x.Code)).ToArrayAsync(ct);
         return new(items, count, page.Page, page.PageSize);
     }
 
@@ -189,7 +190,7 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
             ?? throw new NotFoundException("Không tìm thấy phiếu nhập kho.");
         var devices = receipt.Devices.OrderBy(x => x.Id).ToArray();
         var total = devices.Any(x => x.PurchasePrice.HasValue) ? devices.Sum(x => x.PurchasePrice) : null;
-        return new(receipt.Id, receipt.ActorId, receipt.CreatedAt, receipt.SourceFile, devices.Length, total, devices);
+        return new(receipt.Id, receipt.ActorId, receipt.CreatedAt, receipt.SourceFile, devices.Length, total, devices, receipt.Code);
     }
 
     public async Task<StockImportRow[]> PreviewAsync(StockEntry[] entries, CancellationToken ct)
@@ -273,11 +274,8 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
         {
             var entry = entries[i];
             var productId = products[NormalizeSku(entry.Sku)].Id;
-            var device = new InventoryDevice { ProductId = productId, DeviceCode = entry.DeviceCode,
-                PurchasePrice = entry.PurchasePrice, BatchCode = entry.BatchCode, Supplier = entry.Supplier,
-                ImportDate = entry.ImportDate ?? today, Note = entry.Note, Status = InventoryDeviceStatus.Available };
-            receipt.Devices.Add(device);
-            db.Add(new StockMovement { Device = device, ActorId = actorId, CreatedAt = now, Status = device.Status });
+            AddReceivedDevice(receipt, productId, entry.DeviceCode, entry.ImportDate ?? today,
+                entry.PurchasePrice, entry.BatchCode, entry.Supplier, entry.Note);
         }
         db.Add(receipt);
         try { await db.SaveChangesAsync(ct); }
@@ -289,6 +287,18 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
         await RentalStock.GrantInstallationSupplementsAsync(db, typeIds, now, ct);
         await transaction.CommitAsync(ct);
         return receipt.Id;
+    }
+
+    private void AddReceivedDevice(StockImport receipt, int productId, string serial, DateOnly date,
+        decimal? price, string? batch, string? supplier, string? note)
+    {
+        var device = new InventoryDevice
+        {
+            ProductId = productId, DeviceCode = serial, ImportDate = date, PurchasePrice = price, BatchCode = batch,
+            Supplier = supplier, Note = note, Status = InventoryDeviceStatus.Available
+        };
+        receipt.Devices.Add(device);
+        db.Add(new StockMovement { Device = device, ActorId = receipt.ActorId, CreatedAt = receipt.CreatedAt, Status = device.Status });
     }
 
     private static string NormalizeSku(string sku) => sku.Trim().ToUpperInvariant();
