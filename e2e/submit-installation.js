@@ -1,23 +1,33 @@
+import { postFixtureAccount } from './account-mail.js'
 import { installAndActivate } from './install-and-activate'
 import { expect } from '@playwright/test'
+import { publishRentalFixture } from './rental-report-flow.js'
 
 export async function submitInstallation(browser, request, adminPage, consultationId) {
   const api = process.env.E2E_API_URL
   const password = process.env.SEED_ADMIN_PASSWORD
   const login = await request.post(api + '/api/auth/login', { data: { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD } })
   expect(login.ok()).toBeTruthy()
-  const { accessToken } = (await login.json()).data
+  const account = (await login.json()).data
+  const { accessToken } = account
   async function seed(path, data) {
-    const response = await request.post(api + path, { data, headers: { Authorization: 'Bearer ' + accessToken } })
-    expect(response.ok(), path).toBeTruthy()
+    const options = { data, headers: { Authorization: 'Bearer ' + accessToken } }
+    const response = path === '/api/users' ? await postFixtureAccount(request, api + path, options) : await request.post(api + path, options)
+    expect(response.ok(), path + ' ' + await response.text()).toBeTruthy()
     return (await response.json()).data
   }
   const engineer = await seed('/api/users', { email: 'survey-engineer@example.com', fullName: 'Survey Engineer', password, roles: ['FarmEngineer'] })
   const owner = await seed('/api/users', { email: 'survey-owner@example.com', fullName: 'Survey Owner', password, roles: ['FarmOwner'] })
   const farm = await seed('/api/farms', { name: 'Consultation orchard', latitude: 10.5, longitude: 105.7 })
   async function publishProduct(title, estimatedMonthlyRentVnd) {
-    const product = await seed('/api/admin/public-devices', { expectedRevision: 0, kind: 'DEVICE', title, body: title, estimatedMonthlyRentVnd })
-    await seed(`/api/admin/public-devices/${product.id}/publish`, { expectedRevision: product.revision })
+    const read = async (_, path) => {
+      const result = await request.get(api + '/api' + path, { headers: { Authorization: 'Bearer ' + accessToken } })
+      expect(result.ok(), path + ' ' + await result.text()).toBe(true)
+      return (await result.json()).data
+    }
+    const { product } = await publishRentalFixture({ admin: account, read,
+      write: (_, path, data) => seed('/api' + path, data),
+      suffix: title.toUpperCase().replaceAll(' ', '-') + '-' + consultationId, title, monthlyRent: estimatedMonthlyRentVnd })
     return String(product.id)
   }
   const uavProduct = await publishProduct('Orchard UAV rental', 900000)
@@ -28,17 +38,19 @@ export async function submitInstallation(browser, request, adminPage, consultati
   try {
     const page = await context.newPage()
     await adminPage.goto('/app/consultations/' + consultationId)
-    await adminPage.getByRole('button', { name: 'Mở danh sách phân công' }).click()
-    await adminPage.getByRole('button', { name: 'Gán cho ' + engineer.fullName, exact: true }).click()
-    await expect(adminPage.getByText('Chờ kỹ sư tiếp nhận', { exact: true })).toBeVisible()
+    await adminPage.getByRole('button', { name: 'Phân công', exact: true }).click()
+    const assignment = adminPage.getByRole('dialog')
+    await assignment.getByRole('radio', { name: new RegExp(engineer.fullName) }).check()
+    await assignment.getByRole('button', { name: 'Phân công', exact: true }).click()
+    await expect(adminPage.getByText('Chờ kỹ sư tiếp nhận', { exact: true }).first()).toBeVisible()
     await page.goto('/dang-nhap')
     await page.getByLabel('Email', { exact: true }).fill(engineer.email)
     await page.locator('input[name=password]').fill(password)
     await page.locator('button[type=submit]').click()
     await page.getByRole('link', { name: 'Tư vấn', exact: true }).click()
     await page.locator(`a[href="/app/consultations/${consultationId}"]`).click()
-    await page.getByRole('button', { name: 'Tiếp nhận', exact: true }).click()
-    await expect(page.getByText('Đang xử lý', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Chấp nhận', exact: true }).click()
+    await expect(page.getByText('Đang xử lý', { exact: true }).first()).toBeVisible()
     await page.getByRole('button', { name: 'Ghi nhận khách chọn tư vấn trực tuyến' }).click()
     await page.getByLabel('Ghi chú', { exact: true }).fill('Reached customer by phone')
     await page.getByLabel('Kết quả liên hệ').fill('Confirmed orchard visit')

@@ -1,3 +1,4 @@
+import { completeFixtureAccount } from './account-mail.js'
 import { expect, test } from '@playwright/test'
 import { publishRentalFixture } from './rental-report-flow'
 
@@ -14,10 +15,11 @@ test('supplemental CropFlex confirms two Zones once and reopens Approved on Post
   }
   const read = (account, path) => write(account, path, undefined, 'GET')
   const login = (email, password) => write(null, '/auth/login', { email, password })
-  const admin = await login('admin@sep.local', '123456')
+  const admin = await login(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD)
   const email = 'cropflex-extra-' + Date.now() + '@example.test'
   const password = 'Browser-test-password-321!'
-  const engineer = await write(admin, '/users', { email, password, fullName: 'AE CropFlex', roles: ['FarmEngineer'] })
+  const engineer = await write(admin, '/users', { email, fullName: 'AE CropFlex', roles: ['FarmEngineer'] })
+  await completeFixtureAccount(email, password)
   let ae = await login(email, password)
   const consultation = await write(null, '/consultations', {
     customerName: 'Kiểm thử CropFlex', phone: '0901234567', email: 'cropflex-customer@example.test',
@@ -27,7 +29,7 @@ test('supplemental CropFlex confirms two Zones once and reopens Approved on Post
   const path = '/consultations/' + consultation.id
   const assigned = await write(admin, path + '/assign', { engineerId: engineer.id })
   await write(ae, path + '/assignment-response', { assignmentId: assigned.assignment.id, accept: true })
-  await write(ae, path + '/channel', { channel: 'ONLINE', expectedRevision: 0 }, 'PUT')
+  expect((await read(ae, path + '/site-visit')).processingChannel).toBe('ONLINE')
   const rental = await publishRentalFixture({ admin, read, write, suffix: String(consultation.id), monthlyRent: 500000 })
   await write(admin, '/admin/inventory/imports', { entries: [{ sku: rental.sku, deviceCode: rental.sku + '-03' }] })
   const [catalog] = (await read(ae, '/consultations/rental-catalog')).filter(item => item.id === rental.product.id)
@@ -60,15 +62,23 @@ test('supplemental CropFlex confirms two Zones once and reopens Approved on Post
   await page.route(url => url.hostname !== '127.0.0.1', route => route.abort())
   await page.goto('/app' + path + '/survey/edit')
   const comparison = page.getByRole('dialog', { name: 'Chính sách CropFlex đã thay đổi' })
-  for (const pattern of [/300\.000.*600\.000/, /360\.000.*720\.000/, /600\.000.*1\.800\.000/, /720\.000.*2\.160\.000/, /\+180\.000/]) {
-    await expect(comparison.getByText(pattern).last()).toBeVisible()
+  const fmt = value => value.toLocaleString('vi-VN') + ' ₫'
+  const savedFees = [policy.basic, policy.standard].map(terms => 6000000 * terms.packageRateBps / 10000)
+  for (const [index, terms] of [policy.basic, policy.standard].entries()) {
+    const fee = savedFees[index]
+    await expect(comparison.getByText(`Phí ${fmt(fee)} · Hạn mức ${fmt(fee * terms.supportMultiplier)}`, { exact: false })).toBeVisible()
   }
+  await expect(comparison.getByText('Phí 360.000 ₫ · Hạn mức 720.000 ₫', { exact: false })).toBeVisible()
+  await expect(comparison.getByText('Phí 720.000 ₫ · Hạn mức 2.160.000 ₫', { exact: false })).toBeVisible()
+  const difference = 1080000 - savedFees.reduce((total, fee) => total + fee, 0)
+  await expect(comparison.getByText('Tổng chênh lệch phí của khu vực đã lưu', { exact: false }))
+    .toContainText((difference > 0 ? '+' : '') + fmt(difference))
   await expect(comparison.getByRole('heading', { name: 'Zone 3' })).toHaveCount(0)
   await comparison.getByRole('button', { name: 'Xác nhận chính sách mới' }).click()
   await expect(page.getByText(/Tổng phí đăng ký CropFlex.*1\.080\.000/)).toBeVisible()
   await page.getByRole('link', { name: /Quay lại/ }).first().click()
   await page.getByRole('button', { name: 'Lưu nháp và thoát' }).click()
-  await expect(page).toHaveURL(new RegExp(path + '$'))
+  await expect(page).toHaveURL('/app' + path + '?section=survey')
   const [saved] = await read(ae, reportPath)
   expect(saved.content.zones.map(zone => zone.cropFlex.policyVersionId)).toEqual([second.id, second.id, null])
   expect(saved.content.zones.map(zone => zone.deviceRecommendations)).toEqual(report.content.zones.map(zone => zone.deviceRecommendations))
@@ -94,6 +104,7 @@ test('supplemental CropFlex confirms two Zones once and reopens Approved on Post
   await reviewer.addInitScript(account => localStorage.setItem('smartfarm.api.session', JSON.stringify(account)), admin)
   await reviewer.route(url => url.hostname !== '127.0.0.1', route => route.abort())
   await reviewer.goto(new URL('/app' + path + '/survey/' + approved.id, page.url()).href)
+  await reviewer.getByRole('button', { name: 'Phương án thuê', exact: true }).click()
   await expect(reviewer.getByText(/Tổng chi phí dự kiến.*14\.580\.000/)).toBeVisible()
   await reviewer.getByRole('button', { name: 'Xem thiết bị · Zone 2' }).click()
   await expect(reviewer.locator('.report-review-zone-body')).toContainText('2.160.000 ₫')
@@ -167,7 +178,7 @@ test('CropFlex selection, draft restore and policy comparison in the existing Zo
   await expect(popup.getByText(/Phí đăng ký 10%/)).toBeVisible()
   await popup.getByLabel('Số lượng DHT11').fill('1')
   await expect(standard).toBeDisabled()
-  await popup.getByLabel('Thời hạn thuê dự kiến (tháng)').selectOption('12')
+  await popup.getByLabel('Thời hạn thuê dự kiến (tháng)').fill('12')
   await radio(/^CropFlex Basic/).check()
   await radio(/^CropFlex Premium/).check()
   await radio('Không đăng ký CropFlex').check()
@@ -227,5 +238,5 @@ test('CropFlex selection, draft restore and policy comparison in the existing Zo
   await expect.poll(() => submits).toBe(2)
   await expect(page.getByText('Gửi báo cáo thành công', { exact: true })).toHaveCount(1)
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page).toHaveURL(/\/app\/consultations\/946$/)
+  await expect(page).toHaveURL('/app/consultations/946?section=survey')
 })

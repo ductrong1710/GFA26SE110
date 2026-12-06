@@ -4,6 +4,7 @@ dist-ssr/
 test-results/
 playwright-report/
 .git/
+.local/
 .env
 .env.*
 !.env.example

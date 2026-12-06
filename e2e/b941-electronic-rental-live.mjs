@@ -4,6 +4,7 @@ import { chromium, expect } from '@playwright/test'
 import { preview } from 'vite'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { assertIsolatedApi, restrictBrowserApi } from './test-isolation.js'
 
 const { B941_FINANCIAL_CASE: financialCase, B941_BACKEND: backend, B941_CONTRACT: id, B941_WIDTH: widthText, B941_PDF_OUTPUT: output } = process.env
 const width = Number(widthText)
@@ -11,6 +12,7 @@ const port = 5218
 const origin = 'http://127.0.0.1:' + port
 const path = '/app/rental-contracts/electronic/' + id
 const api = '/api/electronic-rentals/' + id
+await assertIsolatedApi(backend)
 await mkdir(output, { recursive: true })
 const server = await preview({ configFile: false, build: { outDir: join(output, 'web') },
   preview: { host: '127.0.0.1', port, strictPort: true, proxy: { '/api': { target: backend, changeOrigin: true } } } })
@@ -18,7 +20,8 @@ let browser
 try {
   browser = await chromium.launch({ channel: 'msedge' })
   async function open(email) {
-    const context = await browser.newContext({ viewport: { width, height: 950 } })
+    const context = await browser.newContext({ viewport: { width, height: 950 }, serviceWorkers: 'block' })
+    await restrictBrowserApi(context, origin, backend)
     const page = await context.newPage()
     await page.goto(origin + '/dang-nhap')
     await page.locator('input[name="email"]').fill(email)

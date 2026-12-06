@@ -1,17 +1,19 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { assertIsolatedApi } from './test-isolation.js'
+import { publishRentalFixture } from './rental-report-flow.js'
 
-test('shows the shared notification panel to engineers and technicians', async ({ browser, request }, testInfo) => {
+test('shows the shared notification panel to engineers and technicians', async ({ browser, request, baseURL }, testInfo) => {
   const origin = process.env.E2E_API_URL
   test.skip(process.env.B942_STAFF_NOTICES !== '1' || origin !== 'http://127.0.0.1:5191', 'Requires the isolated notification fixture.')
   for (const role of ['engineer', 'technician']) {
     const response = await request.post(origin + '/api/auth/login', {
-      data: { email: role + '@example.com', password: 'Test-password-123!' },
+      data: { email: 'staff-' + role + '@example.test', password: 'Test-password-123!' },
     })
     expect(response.ok()).toBe(true)
     const session = (await response.json()).data
-    const context = await browser.newContext()
+    const context = await browser.newContext({ baseURL })
     try {
       const page = await context.newPage()
       await page.addInitScript(value => localStorage.setItem('smartfarm.api.session', JSON.stringify(value)), session)
@@ -38,15 +40,62 @@ test('shows the shared notification panel to engineers and technicians', async (
   }
 })
 
-test('approves an online rental, observes automatic checkout and retains stock on expiry', async ({ browser, request }, testInfo) => {
-  const seed = process.env.B942_DEPOSIT_0
+test('approves an online rental, observes automatic checkout and retains stock on expiry', async ({ browser, request, baseURL }, testInfo) => {
   const origin = process.env.E2E_API_URL
-  test.skip(!/^\d+:\d+$/.test(seed ?? '') || origin !== 'http://127.0.0.1:5191', 'Requires the isolated B9.4.2 HTTP fixture.')
+  const fromHarness = process.env.B942_DEPOSIT_FIXTURE === '1'
+  const suppliedSeeds = [process.env.B942_DEPOSIT_0, process.env.B942_DEPOSIT_1]
+  test.skip(origin !== 'http://127.0.0.1:5191' ||
+    (!fromHarness && !suppliedSeeds.every(value => /^\d+:\d+$/.test(value ?? ''))), 'Requires the isolated deposit fixture.')
+  await assertIsolatedApi(origin)
   const login = await request.post(origin + '/api/auth/login', { data: { email: 'admin@example.com', password: 'Test-password-123!' } })
   expect(login.ok()).toBe(true)
   const session = (await login.json()).data
   const headers = { Authorization: 'Bearer ' + session.accessToken }
-  const context = await browser.newContext({ viewport: { width: 1440, height: 940 } })
+  async function seedReports() {
+    const aeLogin = await request.post(origin + '/api/auth/login', {
+      data: { email: 'engineer@example.com', password: 'Test-password-123!' },
+    })
+    expect(aeLogin.ok()).toBe(true)
+    const { data: engineer } = await aeLogin.json()
+    const write = async (account, path, data, method = 'POST') => {
+      const response = await request.fetch(origin + '/api' + path, { method, data,
+        headers: account ? { Authorization: 'Bearer ' + account.accessToken } : {} })
+      expect(response.ok(), method + ' ' + path + ' ' + await response.text()).toBe(true)
+      return response.status() === 204 ? null : (await response.json()).data
+    }
+    const read = (account, path) => write(account, path, undefined, 'GET')
+    const rental = await publishRentalFixture({ admin: session, read, write, suffix: 'DEPOSIT', monthlyRent: 25000 })
+    const seeds = []
+    for (const index of [0, 1]) {
+      const { id } = await write(null, '/consultations', { customerName: 'Khách đặt cọc ' + (index + 1),
+        phone: '0901234567', email: `deposit-${index}@example.test`, farmLocation: 'Cần Thơ', farmArea: 3,
+        cropType: 'Lúa', preferredChannel: 'ONLINE', serviceNeed: 'Theo dõi độ ẩm', content: 'Tư vấn tại trang trại' })
+      const visit = '/consultations/' + id
+      const assignment = await write(session, visit + '/assign', { engineerId: engineer.user.id })
+      await write(engineer, visit + '/assignment-response', { assignmentId: assignment.assignment.id, accept: true })
+      const { processingVersion } = await read(engineer, visit + '/site-visit')
+      const saved = await write(engineer, visit + '/online-report/draft', {
+        expectedVersion: 0, expectedProcessingVersion: processingVersion,
+        content: { farmName: 'Vườn thử đặt cọc', address: 'Cần Thơ', declaredArea: 3, areaUnit: 'ha',
+          crop: 'Lúa', description: 'Vườn đang canh tác', monitoringNeeds: 'Nhiệt độ và độ ẩm', verification: 'CUSTOMER',
+          requestedInstallationAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+          boundary: { type: 'Polygon', coordinates: [[[106.8, 10.7], [106.81, 10.7], [106.8, 10.71], [106.8, 10.7]]] },
+          zones: [{ key: crypto.randomUUID(), name: 'Zone A', declaredAreaHa: 1, crop: 'Lúa', growth: 'Đẻ nhánh',
+            description: 'Luống thấp', cropCondition: 'Sinh trưởng tốt', power: 'GRID', notes: 'Kiểm tra theo định kỳ',
+            verification: 'UNVERIFIED', rentalMonths: 3, deviceRecommendations: [{
+              publicContentId: rental.product.id, quantity: 1, monthlyRentVnd: 25000, priceRevision: 2,
+            }] }],
+        },
+      }, 'PUT')
+      const submitted = await write(engineer, visit + '/online-report/submit', {
+        expectedVersion: saved.version, expectedProcessingVersion: processingVersion,
+      })
+      seeds.push(id + ':' + submitted.id)
+    }
+    return seeds
+  }
+  const [firstSeed, secondSeed] = fromHarness ? await seedReports() : suppliedSeeds
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 940 } })
   const page = await context.newPage()
   await page.addInitScript(value => localStorage.setItem('smartfarm.api.session', JSON.stringify(value)), session)
   async function approve(value) {
@@ -102,7 +151,7 @@ test('approves an online rental, observes automatic checkout and retains stock o
     }
   }
   try {
-    const first = await approve(seed)
+    const first = await approve(firstSeed)
     const link = page.getByRole('link', { name: 'Mở link thanh toán' })
     await expect(link).toBeVisible()
     const old = await link.getAttribute('href')
@@ -133,7 +182,7 @@ test('approves an online rental, observes automatic checkout and retains stock o
     const after = await request.get(origin + first + '/deposit-payment/details', { headers })
     expect((await after.json()).data.currentHoldId).toBe(retained)
 
-    const second = await approve(process.env.B942_DEPOSIT_1)
+    const second = await approve(secondSeed)
     if (process.env.B942_NOTICE_VERIFY === '1')
       await openNotice('Chưa tạo được link đặt cọc thuê thiết bị', 'deposit-checkout-failed-notice')
     await expect(link).toHaveCount(0)

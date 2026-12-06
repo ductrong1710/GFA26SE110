@@ -1,3 +1,4 @@
+import { completeFixtureAccount } from './account-mail.js'
 import { test, expect } from '@playwright/test'
 
 test('owner records cultivation and compares completed harvest results', async ({ page, request }) => {
@@ -10,7 +11,8 @@ test('owner records cultivation and compares completed harvest results', async (
   }
   const admin = await post('/api/auth/login', { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD })
   const password = process.env.SEED_ADMIN_PASSWORD
-  const owner = await post('/api/users', { email: 'season-owner@example.com', password, fullName: 'Season Owner', roles: ['FarmOwner'] }, admin.accessToken)
+  const owner = await post('/api/users', { email: 'season-owner@example.com', fullName: 'Season Owner', roles: ['FarmOwner'] }, admin.accessToken)
+  await completeFixtureAccount('season-owner@example.com', password)
   const farm = await post('/api/farms', { name: 'Season farm' }, admin.accessToken)
   await post(`/api/farms/${farm.id}/members`, { userId: owner.id }, admin.accessToken)
   await page.goto('/dang-nhap')

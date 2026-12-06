@@ -2,6 +2,7 @@ import { chromium, expect } from '@playwright/test'
 import { preview } from 'vite'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { assertIsolatedApi, restrictBrowserApi } from './test-isolation.js'
 
 const { B931_API_ORIGIN: backend, B931_TECH_EMAIL: email, B931_FIXTURE_PASSWORD: password,
   B931_JOB_ID: jobId, B931_BROWSER_OUTPUT: output, B931_BROWSER_PHASE: phase = 'remediate',
@@ -10,6 +11,7 @@ const port = Number(process.env.B931_BROWSER_PORT ?? 5193)
 const frontend = 'http://127.0.0.1:' + port
 const jobPath = '/app/installation-jobs/' + jobId
 if (!backend || !email || !password || !jobId || !output) throw new Error('Missing isolated installation browser fixture configuration.')
+await assertIsolatedApi(backend)
 await mkdir(output, { recursive: true })
 const server = await preview({
   configFile: false,
@@ -23,7 +25,9 @@ try {
   await expect.poll(() => fetch(frontend).then(response => response.ok, () => false)).toBe(true)
   browser = await chromium.launch({ channel: 'msedge' })
   for (const width of phase === 'prepare' ? [390] : [1440, 768, 390]) {
-    const context = await browser.newContext({ viewport: { width, height: 850 }, isMobile: width === 390, hasTouch: width === 390 })
+    const context = await browser.newContext({ viewport: { width, height: 850 }, isMobile: width === 390,
+      hasTouch: width === 390, serviceWorkers: 'block' })
+    await restrictBrowserApi(context, frontend, backend)
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: frontend })
     const page = await context.newPage()
     const pageErrors = []

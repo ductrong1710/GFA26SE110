@@ -259,6 +259,7 @@ function ConsultationDetail({ id }) {
     ...(!pendingResponse ? [['history', 'Lịch sử xử lý']] : []),
   ]
   const landing = hash === '#approved-rental-proposal' ? 'proposal'
+    : hash.startsWith('#report-verify-') ? 'survey'
     : new URLSearchParams(search).get('step') === 'assignment' || pendingResponse ||
       admin && ['NEW', 'NEEDS_REASSIGNMENT', 'PENDING_ACCEPTANCE'].includes(row?.status) ? 'assignment'
     : !admin && inProgress ? 'visit' : 'overview'

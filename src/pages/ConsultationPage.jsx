@@ -38,7 +38,7 @@ export default function ConsultationPage() {
     } catch (err) { setError(err.message) } finally { setPending(false) }
   }
   return <>
-    <SiteHeader innerPage />
+    <SiteHeader />
     <main className="app-ui consultation-page">
       <div className="consultation-page-inner">
         <Breadcrumb parents={[{ to: '/', label: 'Trang chủ' }]} current="Yêu cầu tư vấn" />

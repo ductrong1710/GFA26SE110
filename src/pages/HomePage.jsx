@@ -6,11 +6,12 @@ import SensorBand from '../components/SensorBand'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import WorkflowSection from '../components/WorkflowSection'
+import '../styles/homepage-hero.css'
 
 export default function HomePage() {
   return (
     <>
-      <SiteHeader />
+      <SiteHeader homepage />
       <main>
         <HeroSection />
         <SensorBand />

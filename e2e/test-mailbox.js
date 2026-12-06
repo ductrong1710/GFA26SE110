@@ -1,11 +1,16 @@
 import { createServer } from 'node:net'
 import { createInterface } from 'node:readline'
-import { mkdtempSync, writeFileSync, rmSync, rmdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { once } from 'node:events'
 
-async function receive(socket, mailbox) {
+const directory = process.env.E2E_MAILBOX
+const port = Number(process.env.SMARTFARM_TEST_SMTP_PORT)
+if (process.env.SMARTFARM_AUTOMATED_TEST !== '1' || port !== 5190 || !directory) {
+  throw new Error('Start the mailbox through the disposable browser harness.')
+}
+
+let sequence = 0
+async function receive(socket) {
   socket.setTimeout(15000, () => socket.destroy())
   socket.write('220 localhost test mailbox\r\n')
   let recipient = false
@@ -15,38 +20,35 @@ async function receive(socket, mailbox) {
   for await (const line of lines) {
     if (message && line !== '.') { message.push(line); continue }
     if (message) {
-      if (recipient && message.includes('Subject: Reset your Farm Monitoring password')) {
-        writeFileSync(mailbox, message.join('\n'), { mode: 0o600 })
-      }
+      const name = String(++sequence).padStart(8, '0') + '.eml'
+      const temporary = join(directory, name + '.tmp')
+      writeFileSync(temporary, message.join('\n'), { mode: 0o600, flag: 'wx' })
+      renameSync(temporary, join(directory, name))
       message = undefined
+      recipient = false
     } else if (line === 'DATA') {
+      if (!recipient) { socket.write('503 Recipient required\r\n'); continue }
       message = []
       socket.write('354 Send message\r\n')
       continue
     } else if (line === 'QUIT') {
       socket.end('221 Bye\r\n')
       return
-    } else if (line.startsWith('RCPT TO:')) {
-      recipient = line.toLowerCase() === 'rcpt to:<password-browser@example.com>'
+    } else if (/^(MAIL FROM:|RSET$)/i.test(line)) {
+      recipient = false
+    } else if (/^RCPT TO:/i.test(line)) {
+      if (!/^RCPT TO:<[^<>@\s]+@(?:example\.com|[a-z0-9.-]+\.test)>$/i.test(line)) {
+        socket.write('550 Use a reserved fixture address\r\n')
+        continue
+      }
+      recipient = true
+    } else if (!/^(EHLO |HELO |NOOP$)/i.test(line)) {
+      socket.write('502 Command unavailable\r\n')
+      continue
     }
     socket.write('250 OK\r\n')
   }
 }
 
-export default async function setup() {
-  if (process.env.Email__Enabled !== 'true') return
-  if (process.env.Email__Host !== '127.0.0.1' || process.env.E2E_API_URL !== 'http://127.0.0.1:5189') throw new Error('Use the disposable browser harness.')
-  const directory = mkdtempSync(join(tmpdir(), 'farm-browser-mail-'))
-  const mailbox = join(directory, 'password.eml')
-  process.env.E2E_RESET_MAIL = mailbox
-  const server = createServer(socket => { receive(socket, mailbox).catch(() => socket.destroy()) })
-  const cleanup = () => { rmSync(mailbox, { force: true }); rmdirSync(directory) }
-  try {
-    server.listen(Number(process.env.Email__Port), '127.0.0.1')
-    await once(server, 'listening')
-  } catch (error) { cleanup(); throw error }
-  return async () => {
-    await new Promise(resolve => server.close(resolve))
-    cleanup()
-  }
-}
+const server = createServer(socket => { receive(socket).catch(() => socket.destroy()) })
+server.listen(port, '127.0.0.1', () => writeFileSync(join(directory, 'ready'), '', { flag: 'wx' }))

@@ -1,3 +1,4 @@
+import { completeFixtureAccount } from './account-mail.js'
 import { test, expect } from '@playwright/test'
 
 test('Owner season journal → Admin assignment → Engineer advice → follow-up → closure → review → reopen', async ({ browser, request }) => {
@@ -22,8 +23,9 @@ test('Owner season journal → Admin assignment → Engineer advice → follow-u
   }
   await unreadCount(admin.accessToken)
 
-  const owner = await post('/api/users', { email: 'browser-owner@example.com', fullName: 'Browser Owner', password, roles: ['FarmOwner'] }, admin.accessToken)
-  const assigned = await post('/api/users', { email: 'browser-engineer@example.com', fullName: 'Browser Engineer', password, roles: ['FarmEngineer'] }, admin.accessToken)
+  const owner = await post('/api/users', { email: 'browser-owner@example.com', fullName: 'Browser Owner', roles: ['FarmOwner'] }, admin.accessToken)
+  const assigned = await post('/api/users', { email: 'browser-engineer@example.com', fullName: 'Browser Engineer', roles: ['FarmEngineer'] }, admin.accessToken)
+  await Promise.all(['browser-owner@example.com', 'browser-engineer@example.com'].map(email => completeFixtureAccount(email, password)))
   const farm = await post('/api/farms', { name: 'Browser rice farm' }, admin.accessToken)
   await post(`/api/farms/${farm.id}/members`, { userId: owner.id }, admin.accessToken)
   async function login(email, loginPassword = password) {

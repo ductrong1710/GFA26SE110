@@ -1,12 +1,14 @@
 import { expect, test } from '@playwright/test'
 
-test('Biểu phí kỹ thuật trên PostgreSQL cách ly', async ({ page, request, browser, baseURL }, info) => {
+test('Admin manages technical fees on isolated PostgreSQL', async ({ page, request, browser, baseURL }, info) => {
   const api = process.env.E2E_API_URL
   if (api !== 'http://127.0.0.1:5189' ||
     !/^Host=127\.0\.0\.1;Port=(?!5432;)\d+;Database=postgres;Username=auth_test;/.test(process.env.TEST_POSTGRES_CONNECTION ?? '')) {
     throw new Error('Expected isolated PostgreSQL fixture')
   }
-  const login = await request.post(api + '/api/auth/login', { data: { email: 'admin@sep.local', password: '123456' } })
+  const login = await request.post(api + '/api/auth/login', {
+    data: { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD },
+  })
   expect(login.ok()).toBe(true)
   const { data: session } = await login.json()
   const setup = async target => {
@@ -24,7 +26,8 @@ test('Biểu phí kỹ thuật trên PostgreSQL cách ly', async ({ page, reques
   }
 
   await setup(page)
-  await expect(page.getByRole('tab')).toHaveCount(3)
+  await expect(page.getByRole('tab')).toHaveCount(4)
+  await expect(page.getByRole('tab', { name: 'Đặt cọc thuê thiết bị', exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Biểu phí di chuyển' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('table', { name: 'Biểu phí đang áp dụng' })).toBeVisible()
   await technical(page).click()
@@ -96,8 +99,10 @@ test('Biểu phí kỹ thuật trên PostgreSQL cách ly', async ({ page, reques
   const old = history.getByRole('row', { name: /TECH-1/ })
   await expect(old).toContainText('Đã thay thế')
   await old.getByRole('button', { name: 'Xem chi tiết' }).click()
-  const detail = page.getByRole('dialog', { name: 'Biểu phí kỹ thuật TECH-1' })
-  await expect(detail).toContainText('15.000 VNĐ')
+  const detail = page.getByRole('dialog', { name: 'TECH-1', exact: true })
+  const removalFee = detail.getByRole('row', { name: /^Tháo thiết bị/ })
+  await expect(removalFee.getByRole('cell', { name: '15.000', exact: true })).toBeVisible()
+  await expect(removalFee.getByRole('cell', { name: /^VNĐ\// })).toBeVisible()
   await expect(detail.getByRole('textbox')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 390, height: 844 })

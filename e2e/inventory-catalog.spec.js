@@ -1,13 +1,14 @@
+import { postFixtureAccount } from './account-mail.js'
 import { expect, test } from '@playwright/test'
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=', 'base64')
 
 test.use({ actionTimeout: 10000 })
 
-test('Admin chỉnh sửa danh mục kho, Homepage và AE dùng dữ liệu cùng SKU', async ({ page, request, browser }) => {
+test('Inventory, Homepage and rental survey use the same SKU', async ({ page, request, browser }) => {
   const origin = process.env.E2E_API_URL
   test.skip(origin !== 'http://127.0.0.1:5189' || !process.env.TEST_POSTGRES_CONNECTION, 'Cần PostgreSQL tạm')
-  const login = await request.post(origin + '/api/auth/login', { data: { email: 'admin@sep.local', password: '123456' } })
+  const login = await request.post(origin + '/api/auth/login', { data: { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD } })
   expect(login.ok()).toBeTruthy()
   const { data: account } = await login.json()
   const headers = { Authorization: 'Bearer ' + account.accessToken }
@@ -213,7 +214,7 @@ test('Admin chỉnh sửa danh mục kho, Homepage và AE dùng dữ liệu cùn
 
   const email = sku.toLowerCase() + '@example.test'
   const password = 'Isolated-test-2026!'
-  const created = await request.post(origin + '/api/users', { headers, data: {
+  const created = await postFixtureAccount(request, origin + '/api/users', { headers, data: {
     email, password, fullName: 'Kỹ sư kiểm thử', roles: ['FarmEngineer'],
   } })
   expect(created.ok(), await created.text()).toBeTruthy()
@@ -238,6 +239,7 @@ test('Admin chỉnh sửa danh mục kho, Homepage và AE dùng dữ liệu cùn
     const submit = async () => {
       await button('Gửi Admin phê duyệt').click()
       await button('Xác nhận gửi báo cáo').click()
+      await button('Khảo sát và báo cáo').click()
       await expect(ae.getByRole('link', { name: 'Xem báo cáo', exact: true })).toBeVisible()
     }
     await ae.addInitScript(account => {
@@ -252,9 +254,15 @@ test('Admin chỉnh sửa danh mục kho, Homepage và AE dùng dữ liệu cùn
     await ae.getByRole('button', { name: 'Chấp nhận', exact: true }).click()
     await ae.getByRole('button', { name: 'Đổi hình thức', exact: true }).click()
     await ae.getByRole('radio', { name: 'Tư vấn trực tuyến' }).check()
-    await ae.getByRole('button', { name: 'Xác nhận thay đổi' }).click()
+    await expect(ae.getByRole('button', { name: 'Xác nhận thay đổi' })).toBeDisabled()
+    await ae.getByRole('dialog').getByRole('button', { name: 'Hủy', exact: true }).click()
+    await button('Khảo sát và báo cáo').click()
     await ae.getByRole('link', { name: 'Tạo báo cáo khảo sát' }).click()
     await ae.getByLabel('Tên trang trại').fill('Trang trại kiểm thử')
+    await ae.getByLabel('Cây trồng chính').fill('Cà phê')
+    await ae.getByLabel('Tình trạng trang trại').fill('Đang hoạt động')
+    await ae.getByLabel('Nhu cầu giám sát', { exact: true }).fill('Theo dõi độ pH')
+    await ae.getByLabel('Thời gian lắp đặt mong muốn').fill(new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 16))
     await button('Tiếp tục').click()
     await button('Vẽ ranh giới trang trại').click()
     const map = ae.locator('.online-report-grid > .online-report-map .online-report-leaflet')
@@ -265,12 +273,17 @@ test('Admin chỉnh sửa danh mục kho, Homepage và AE dùng dữ liệu cùn
     await ae.getByRole('button', { name: /tạo zone thủ công/i }).click()
     const zone = ae.getByRole('dialog', { name: 'Thiết lập khu vực canh tác' })
     await zone.getByLabel('Tên khu vực').fill('Zone kiểm thử')
+    await zone.getByLabel('Loại cây trồng').fill('Cà phê')
+    await zone.getByLabel('Tuổi cây hoặc giai đoạn sinh trưởng').fill('Trưởng thành')
+    await zone.getByLabel('Mô tả khu vực').fill('Vườn phía nam')
+    await zone.getByLabel('Tình trạng cây trồng').fill('Đang sinh trưởng')
+    await zone.getByRole('combobox', { name: 'Nguồn điện', exact: true }).selectOption('GRID')
     const option = zone.locator('.online-rental-product').filter({ hasText: 'Cảm biến đã đổi tên' })
     await expect(option).toHaveCount(1)
     await expect.poll(() => option.locator('img').evaluate(image => image.naturalWidth)).toBe(12)
     await zone.getByRole('button', { name: 'Tăng Cảm biến đã đổi tên' }).click()
     await expect(zone.getByRole('button', { name: 'Tăng Cảm biến đã đổi tên' })).toBeDisabled()
-    await zone.getByLabel('Thời hạn thuê dự kiến (tháng)').selectOption('6')
+    await zone.getByLabel('Thời hạn thuê dự kiến (tháng)').fill('6')
     await expect(zone).toContainText(/90[.\s]000/)
     await zone.getByLabel('Diện tích dự kiến (ha)').fill('1')
     await zone.getByLabel('Ghi chú kỹ thuật').fill('Đặt cạnh luống cây để theo dõi định kỳ.')
@@ -284,10 +297,12 @@ test('Admin chỉnh sửa danh mục kho, Homepage và AE dùng dữ liệu cùn
     await submit()
 
     await page.goto('/app/consultations/' + consultation.id)
+    await page.getByRole('button', { name: 'Khảo sát', exact: true }).click()
     await page.getByRole('link', { name: 'Xem chi tiết báo cáo' }).click()
     await page.getByRole('button', { name: 'Trả lại báo cáo' }).click()
     await page.getByLabel('Lý do chỉnh sửa').fill('Bổ sung ghi chú cho Zone kiểm thử.')
     await page.getByRole('dialog', { name: 'Yêu cầu chỉnh sửa' }).getByRole('button', { name: 'Xác nhận', exact: true }).click()
+    await page.getByRole('button', { name: 'Khảo sát', exact: true }).click()
     await expect(page.getByText(/Yêu cầu chỉnh sửa/).first()).toBeVisible()
     await ae.reload()
     await ae.getByRole('link', { name: 'Chỉnh sửa báo cáo' }).click()
@@ -297,13 +312,22 @@ test('Admin chỉnh sửa danh mục kho, Homepage và AE dùng dữ liệu cùn
     await ae.close()
   }
   await page.goto('/app/consultations/' + consultation.id)
+  await page.getByRole('button', { name: 'Khảo sát', exact: true }).click()
   await page.getByRole('link', { name: 'Xem chi tiết báo cáo' }).click()
   await page.getByRole('button', { name: 'Phê duyệt báo cáo' }).click()
   await page.getByRole('dialog', { name: 'Xác nhận phê duyệt' }).getByRole('button', { name: 'Xác nhận', exact: true }).click()
   await expect(page.getByText(/Đã phê duyệt/).first()).toBeVisible()
   const publicCatalog = await request.get(origin + '/api/public-devices')
   const { data: publicProducts } = await publicCatalog.json()
-  expect(publicProducts.find(product => product.sku === sku)?.availableQuantity).toBe(1)
+  expect(publicProducts.find(product => product.sku === sku)?.availableQuantity).toBe(0)
+  const proposals = await request.get(origin + '/api/consultations/' + consultation.id + '/proposals', { headers })
+  expect(proposals.ok()).toBe(true)
+  const [proposal] = (await proposals.json()).data
+  const deposit = await request.get(origin + '/api/consultations/' + consultation.id +
+    '/proposals/' + proposal.id + '/deposit-payment/details', { headers })
+  expect(deposit.ok()).toBe(true)
+  const { data: payment } = await deposit.json()
+  expect(payment.holds.find(hold => hold.id === payment.currentHoldId)).toMatchObject({ status: 'Temporary' })
   await page.goto('/app/inventory')
   await page.getByLabel('Tìm theo SKU, tên hoặc chức năng đo').fill(sku)
   await row.getByRole('link', { name: 'Xem chi tiết' }).click()
@@ -332,17 +356,17 @@ test('Admin chỉnh sửa danh mục kho, Homepage và AE dùng dữ liệu cùn
   await expect(page.getByRole('table', { name: 'Thiết bị vật lý' })).toContainText('001-' + sku)
   await expect(page.locator('.inventory-detail-stats')).toContainText('28.000')
   const detailAfterImport = (await (await request.get(origin + '/api/public-devices/' + published.id)).json()).data
-  expect(detailAfterImport).toMatchObject({ id: published.id, availableQuantity: 2,
+  expect(detailAfterImport).toMatchObject({ id: published.id, availableQuantity: 1,
     estimatedMonthlyRentVnd: published.estimatedMonthlyRentVnd, body: published.body })
   const aeCatalog = (await (await request.get(origin + '/api/consultations/rental-catalog', {
     headers: { Authorization: 'Bearer ' + engineerAccount.accessToken },
   })).json()).data
-  expect(aeCatalog.find(product => product.id === published.id)?.availableQuantity).toBe(2)
+  expect(aeCatalog.find(product => product.id === published.id)?.availableQuantity).toBe(1)
   await page.goto('/')
-  await expect(page.locator('.homepage-equipment-card').filter({ hasText: 'Cảm biến đã đổi tên' })).toContainText('Còn 2 thiết bị')
+  await expect(page.locator('.homepage-equipment-card').filter({ hasText: 'Cảm biến đã đổi tên' })).toContainText('Còn 1 thiết bị')
   for (const role of ['FarmOwner', 'Technician']) {
     const email = `${role.toLowerCase()}-${sku.toLowerCase()}@example.test`
-    const created = await request.post(origin + '/api/users', { headers, data: { email, password, fullName: role, roles: [role] } })
+    const created = await postFixtureAccount(request, origin + '/api/users', { headers, data: { email, password, fullName: role, roles: [role] } })
     expect(created.ok(), await created.text()).toBeTruthy()
     const login = await request.post(origin + '/api/auth/login', { data: { email, password } })
     expect(login.ok()).toBeTruthy()

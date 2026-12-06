@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test'
+import { assertIsolatedApi } from './test-isolation.js'
 
-test('checks live owner balance, administrator renewal and overdue cancellation', async ({ browser, request }, testInfo) => {
+test('checks live owner balance, administrator renewal and overdue cancellation', async ({ browser, request, baseURL }, testInfo) => {
   const contract = process.env.B942_BALANCE_CONTRACT
   const origin = process.env.E2E_API_URL
   test.skip(!/^\d+$/.test(contract ?? '') || origin !== 'http://127.0.0.1:5191', 'Requires the isolated B9.4.2 HTTP fixture.')
+  await assertIsolatedApi(origin)
   const route = '/app/rental-contracts/electronic/' + contract
   const api = '/api/electronic-rentals/' + contract
   const contexts = []
@@ -11,7 +13,7 @@ test('checks live owner balance, administrator renewal and overdue cancellation'
     const response = await request.post(origin + '/api/auth/login', { data: { email, password: 'Test-password-123!' } })
     expect(response.ok()).toBe(true)
     const session = (await response.json()).data
-    const context = await browser.newContext({ viewport: { width: 1440, height: 940 } })
+    const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 940 } })
     contexts.push(context)
     const page = await context.newPage()
     await page.addInitScript(value => localStorage.setItem('smartfarm.api.session', JSON.stringify(value)), session)

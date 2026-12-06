@@ -44,6 +44,8 @@ export default function ServiceJobsPage() {
     {pending && <p role="status">Loading service job…</p>}{error && <p role="alert">{error}</p>}
     {selected && <SectionCard title={`Service job #${selected.id}`} actions={<StatusBadge status={selected.status} />}>
       <p>{selected.type} · {selected.deviceCode} · Farm #{selected.farmId}</p><p>{selected.installationLocation}</p>
+      {selected.installedDevice && <p>{selected.installedDevice.name} · {selected.installedDevice.sku} · {selected.installedDevice.serial} · {selected.installedDevice.farmName}
+        {' · '}{selected.installedDevice.zoneName || 'Cấp nông trại'} · Hợp đồng #{selected.installedDevice.rentalContractId}</p>}
       <p>Current device: {selected.currentDeviceCode ?? selected.deviceCode}</p>
       {selected.replacements?.length > 0 && <section aria-label="Device replacement history"><h3>Replacement history</h3><ol>{selected.replacements.map(item => <li key={item.id}>
         <strong>{item.oldDeviceCode} → {item.newDeviceCode}</strong> · {displayTime(item.createdAt)} · Technician #{item.technicianId}<p>{item.note}</p>

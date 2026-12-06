@@ -1,13 +1,15 @@
 import { expect, test } from '@playwright/test'
 
-test('Quản trị chính sách CropFlex trên PostgreSQL cách ly', async ({ page, request, browser, baseURL }, info) => {
+test('Admin manages CropFlex policies on isolated PostgreSQL', async ({ page, request, browser, baseURL }, info) => {
   const api = process.env.E2E_API_URL
   if (api !== 'http://127.0.0.1:5189' ||
     !/^Host=127\.0\.0\.1;Port=(?!5432;)\d+;Database=postgres;Username=auth_test;/.test(process.env.TEST_POSTGRES_CONNECTION ?? '')) {
     throw new Error('Expected isolated PostgreSQL fixture')
   }
   const endpoint = api + '/api/admin/crop-flex-policies/current'
-  const login = await request.post(api + '/api/auth/login', { data: { email: 'admin@sep.local', password: '123456' } })
+  const login = await request.post(api + '/api/auth/login', {
+    data: { email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD },
+  })
   expect(login.ok()).toBe(true)
   const { data: session } = await login.json()
   const headers = { Authorization: 'Bearer ' + session.accessToken }
@@ -30,7 +32,8 @@ test('Quản trị chính sách CropFlex trên PostgreSQL cách ly', async ({ pa
     return (await response.json()).data
   }
   await setup(page)
-  await expect(page.getByRole('tab')).toHaveCount(3)
+  await expect(page.getByRole('tab')).toHaveCount(4)
+  await expect(page.getByRole('tab', { name: 'Đặt cọc thuê thiết bị' })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Biểu phí di chuyển' })).toHaveAttribute('aria-selected', 'true')
   const loading = page.waitForResponse(response => response.url().endsWith('/api/admin/crop-flex-policies') && response.ok())
   await tab(page).click()
@@ -106,8 +109,10 @@ test('Quản trị chính sách CropFlex trên PostgreSQL cách ly', async ({ pa
   await expect(history.getByRole('row', { name: /CROPFLEX-2/ })).toContainText('Đang áp dụng')
   const old = history.getByRole('row', { name: /CROPFLEX-1/ })
   await old.getByRole('button', { name: 'Xem chi tiết' }).click()
-  const detail = page.getByRole('dialog', { name: 'Chính sách CROPFLEX-1' })
-  await expect(detail.getByRole('row')).toHaveCount(4)
+  const detail = page.getByRole('dialog', { name: 'CROPFLEX-1', exact: true })
+  const snapshot = detail.getByRole('table', { name: 'Thông số phiên bản' })
+  await expect(snapshot.locator('tbody tr')).toHaveCount(9)
+  await expect(snapshot.getByRole('row', { name: /CropFlex Basic.*Tỷ lệ phí đăng ký/ })).toContainText('5')
   await expect(detail.getByRole('textbox')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 390, height: 844 })

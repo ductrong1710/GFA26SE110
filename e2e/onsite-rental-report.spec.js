@@ -1,10 +1,14 @@
+import { completeFixtureAccount } from './account-mail.js'
 import { execFileSync } from 'node:child_process'
+import { renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { publishRentalFixture, verifyRentalReport } from './rental-report-flow.js'
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII='
 
-const paid = process.env.E2E_PAID_FIXTURE === '1'
+const routedFixture = process.env.E2E_PAID_FIXTURE === '1'
+const paid = routedFixture && process.env.E2E_FREE_VISIT_FIXTURE !== '1'
 const reprice = paid && process.env.E2E_REPRICE_FIXTURE === '1'
 const adjust = reprice && process.env.E2E_ADJUST_FIXTURE === '1'
 const amount = reprice ? 150000 : 100000
@@ -12,12 +16,21 @@ const amountLabel = reprice ? '150.000 đ' : '100.000 đ'
 const tariffVersion = reprice ? 'TRAVEL-2' : 'ROAD-40-65-100-v3'
 const appliedMeters = adjust ? 52000 : 50000
 
-test(paid ? 'Tư vấn tại vườn 50 km, thanh toán mock và hoàn tất khảo sát' : 'Khảo sát tại vườn, lưu phương án thuê và duyệt khi AE đang quay về', async ({ browser, request, baseURL }) => {
+test.use({ actionTimeout: 12000 })
+
+test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock' : 'completes a free site visit and approves a rental survey during the return trip', async ({ browser, request, baseURL }) => {
   const api = process.env.E2E_API_URL
   const connection = /^Host=127\.0\.0\.1;Port=(\d+);Database=postgres;Username=auth_test;Password=([^;]+);/.exec(process.env.TEST_POSTGRES_CONNECTION ?? '')
-  test.skip(api !== (paid ? 'http://127.0.0.1:5191' : 'http://127.0.0.1:5189') || !connection, 'Cần PostgreSQL cách ly')
-  const database = paid ? process.env.E2E_TEST_DATABASE : 'postgres'
-  if (paid && !/^farm_auth_tests_[0-9a-f]{16}$/.test(database ?? '')) throw new Error('Expected a disposable paid fixture database')
+  test.skip(!routedFixture || api !== 'http://127.0.0.1:5191' || !connection, 'Requires the isolated routing and test-clock fixture')
+  const database = process.env.E2E_TEST_DATABASE
+  if (!/^farm_auth_tests_[0-9a-f]{16}$/.test(database ?? '')) throw new Error('Expected a disposable routing fixture database')
+  function advanceWorkflow(instant) {
+    const file = join(process.env.E2E_MAILBOX, 'workflow-clock.txt')
+    if (file !== process.env.E2E_PAID_CLOCK_FILE || !Number.isSafeInteger(instant))
+      throw new Error('Expected the current disposable PayOS fixture clock')
+    writeFileSync(file + '.next', String(instant))
+    renameSync(file + '.next', file)
+  }
   const sql = statement => execFileSync(process.env.CONSULTATION_TEST_PSQL ?? 'psql',
     ['-XAt', '-h', '127.0.0.1', '-p', connection[1], '-U', 'auth_test', '-d', database, '-v', 'ON_ERROR_STOP=1', '-c', statement],
     { env: { ...process.env, PGPASSWORD: connection[2] }, windowsHide: true })
@@ -27,14 +40,15 @@ test(paid ? 'Tư vấn tại vườn 50 km, thanh toán mock và hoàn tất kh�
     return response.status() === 204 ? null : (await response.json()).data
   }
   const login = (email, password) => call('/auth/login', { method: 'POST', data: { email, password } })
-  const admin = await login('admin@sep.local', '123456')
+  const admin = await login(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD)
   const auth = account => ({ Authorization: 'Bearer ' + account.accessToken })
   const write = (account, path, data, method = 'POST') => call(path, { method, headers: auth(account), data })
   const read = (account, path) => call(path, { headers: auth(account) })
   const suffix = Date.now()
   const email = 'field-' + suffix + '@example.test'
   const password = 'Fixture-password-123!'
-  const user = await write(admin, '/users', { email, password, fullName: 'AE tại vườn', roles: ['FarmEngineer'] })
+  const user = await write(admin, '/users', { email, fullName: 'AE tại vườn', roles: ['FarmEngineer'] })
+  await completeFixtureAccount(email, password)
   const engineer = await login(email, password)
   const rental = await publishRentalFixture({ admin, read, write, suffix })
   const createLead = (name, channel) => call('/consultations', { method: 'POST', data: {
@@ -42,15 +56,16 @@ test(paid ? 'Tư vấn tại vườn 50 km, thanh toán mock và hoàn tất kh�
     farmLocation: 'Cần Thơ', farmArea: 3, cropType: 'Cà phê', preferredChannel: channel,
     serviceNeed: 'Giám sát', content: 'Cần tư vấn',
   } })
-  const lead = await createLead('Khách kiểm thử', 'ON_SITE')
+  const lead = await createLead('Khách kiểm thử', 'ONLINE')
   const path = '/consultations/' + lead.id
   const detail = '/app' + path
   const visit = path + '/site-visit'
   await write(admin, path + '/assign', { engineerId: user.id })
   const alternateEmail = 'alternate-' + suffix + '@example.test'
   const alternateUser = paid && await write(admin, '/users', {
-    email: alternateEmail, password, fullName: 'AE không phụ trách', roles: ['FarmEngineer'],
+    email: alternateEmail, fullName: 'AE không phụ trách', roles: ['FarmEngineer'],
   })
+  if (alternateUser) await completeFixtureAccount(alternateEmail, password)
   const checkAssignment = paid ? async stage => {
     const state = await read(admin, path)
     expect(state.canAssignNormally, stage).toBe(false)
@@ -66,7 +81,7 @@ test(paid ? 'Tư vấn tại vườn 50 km, thanh toán mock và hoàn tất kh�
     const page = await browser.newPage({ baseURL, viewport: { width: 1920, height: 1080 } })
     await page.addInitScript(session => localStorage.setItem('smartfarm.api.session', JSON.stringify(session)), account)
     await page.route(url => url.origin !== new URL(baseURL).origin, route => route.abort())
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15000 })
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 })
     return page
   }
   const candidate = async id => (await read(admin, '/consultations/' + id + '/assignment-candidates'))
@@ -75,14 +90,17 @@ test(paid ? 'Tư vấn tại vườn 50 km, thanh toán mock và hoàn tất kh�
   let sameDayLead
   let officeCode
   if (paid) {
+    const workloadLeads = []
     for (let n = 0; n < 8; n++) {
       const extra = await createLead('Tải thử ' + n, n === 0 ? 'ON_SITE' : 'ONLINE')
       await write(admin, '/consultations/' + extra.id + '/assign', { engineerId: user.id })
+      workloadLeads.push(extra)
       if (n === 0) sameDayLead = extra
     }
     const tenth = await createLead('Hồ sơ thứ mười', 'ONLINE')
     expect(await candidate(tenth.id)).toMatchObject({ openCount: 9, canAssign: true })
     await write(admin, '/consultations/' + tenth.id + '/assign', { engineerId: user.id })
+    workloadLeads.push(tenth)
     capacityProbe = await createLead('Hồ sơ thứ mười một', 'ONLINE')
     expect(await candidate(capacityProbe.id)).toMatchObject({ openCount: 10, canAssign: false })
     const countPage = await open(admin, '/app/consultations/' + capacityProbe.id)
@@ -94,6 +112,12 @@ test(paid ? 'Tư vấn tại vườn 50 km, thanh toán mock và hoàn tất kh�
       headers: auth(admin), data: { engineerId: user.id },
     })
     expect(denied.status()).toBe(409)
+    // Keep the workload active when the fixture clock advances past assignment deadlines.
+    for (const workloadLead of workloadLeads) {
+      const workloadPath = '/consultations/' + workloadLead.id
+      const { assignment } = await read(engineer, workloadPath)
+      await write(engineer, workloadPath + '/assignment-response', { assignmentId: assignment.id, accept: true })
+    }
   }
   const ae = await open(engineer)
   const button = name => ae.getByRole('button', { name, exact: true })
@@ -198,6 +222,7 @@ test(paid ? 'Tư vấn tại vườn 50 km, thanh toán mock và hoàn tất kh�
     }
     expect(pending.route.appliedDistanceMeters).toBe(appliedMeters)
     const operator = await open(admin)
+    await operator.getByRole('button', { name: 'Lịch khảo sát', exact: true }).click()
     await expect(operator.getByText(amountLabel, { exact: true }).first()).toBeVisible()
     await operator.getByRole('button', { name: 'Duyệt báo giá', exact: true }).click()
     await expect.poll(async () => (await read(admin, visit)).current?.reviewStatus).toBe('APPROVED')
@@ -224,15 +249,12 @@ test(paid ? 'Tư vấn tại vườn 50 km, thanh toán mock và hoàn tất kh�
       ...policy.tariff, expectedVersion: policy.id, firstTierVnd: reprice ? 160000 : 150000, changeReason: 'Kiểm thử bảo toàn giá',
     }, 'PUT')
     expect(await read(admin, '/payments/payos/' + checkout.orderCode)).toMatchObject({ amountVnd: amount, status: 'PENDING' })
-    expect(Number.isSafeInteger(lead.id)).toBe(true)
-    sql(`UPDATE site_visit_proposals SET "ProposedAt" = now() - interval '5 minutes',
-      "PaymentDeadlineAt" = now() - interval '10 minutes' WHERE "ConsultationId" = ${lead.id} AND "Revision" = 1;
-      UPDATE payos_transactions SET "ExpiresAt" = now() - interval '1 minute'
-      WHERE "ProposalId" IN (SELECT "Id" FROM site_visit_proposals WHERE "ConsultationId" = ${lead.id})`)
+    const expiredAt = Math.max(Date.parse(checkout.expiresAt), Date.parse(pending.paymentDeadlineAt)) + 60_000
+    advanceWorkflow(expiredAt)
     expect(await write(admin, '/payments/payos/' + checkout.orderCode + '/reconcile', {})).toMatchObject({ status: 'EXPIRED' })
     await write(admin, visit + '/review', { expectedRevision: 1, decision: 'REQUEST_RESCHEDULE' })
     const revised = (await write(engineer, visit + '/proposals', { expectedRevision: 1, expectedProcessingVersion: version,
-      proposedAt: new Date(Date.now() + 7 * 86400000).toISOString(), preparationHours: 1, surveyDurationMinutes: 60 })).current
+      proposedAt: new Date(expiredAt + 2 * 86400000).toISOString(), preparationHours: 1, surveyDurationMinutes: 60 })).current
     expect(revised).toMatchObject({ revision: 2, amountVnd: amount, tariffVersion: pending.tariffVersion })
     expect(revised.route).toEqual(pending.route)
     await write(admin, visit + '/review', { expectedRevision: 2, decision: 'APPROVE' })
@@ -254,26 +276,33 @@ test(paid ? 'Tư vấn tại vườn 50 km, thanh toán mock và hoàn tất kh�
     await write(admin, visit + '/schedule', { expectedRevision: 2 })
     await operator.close()
   } else {
-    const fee = await write(engineer, visit + '/fee-preview', { officeCode: 'OFFICE_1', distanceKm: 1 })
-    expect(fee.amountVnd).toBe(0)
+    const office = await write(admin, '/site-visit-offices', {
+      name: 'Trụ sở kiểm thử miễn phí', mapsUrl: 'https://maps.google.com/?q=10.1,105.1',
+    })
+    const fee = await write(engineer, visit + '/fee-preview', {
+      officeCode: office.code, destination: { latitude: 10.25, longitude: 106.75 },
+    })
+    expect(fee).toMatchObject({ status: 'CALCULATED', amountVnd: 0, routeDistanceMeters: 30000 })
     await write(engineer, visit + '/proposals', { expectedRevision: 0, expectedProcessingVersion: version,
-      channel: 'ON_SITE', officeCode: 'OFFICE_1', distanceKm: 1, mapsUrl: 'https://www.google.com/maps?q=10,106',
+      channel: 'ON_SITE', officeCode: office.code, quoteId: fee.quoteId, destination: fee.route.destination,
       proposedAt: new Date(Date.now() + 5 * 86400000).toISOString(), pricingVersion: fee.pricingVersion,
-      gardenAddress: 'Cần Thơ', reason: 'Khảo sát thực tế' })
+      preparationHours: 1, surveyDurationMinutes: 60, gardenAddress: 'Cần Thơ', reason: 'Khảo sát thực tế' })
     await write(admin, visit + '/review', { expectedRevision: 1, decision: 'APPROVE' })
   }
-  expect((await read(engineer, visit)).current.scheduledAt).toBeTruthy()
+  const scheduled = (await read(engineer, visit)).current
+  expect(scheduled.scheduledAt).toBeTruthy()
   expect(Number.isSafeInteger(lead.id)).toBe(true)
-  // Move the fixture's departure clock into the past. All workflow transitions still go through the API.
-  sql(`UPDATE site_visit_proposals SET "WorkStartAt" = now() - interval '1 hour'
-    WHERE "ConsultationId" = ${lead.id} AND "Revision" = ${paid ? 2 : 1}`)
+  advanceWorkflow(Date.parse(scheduled.workStartAt) + 60_000)
   const work = async () => (await read(engineer, visit)).current.workStatus
   await ae.reload()
+  await button('Liên hệ và lịch khảo sát').click()
   const transition = async (label, confirmation = 'Xác nhận') => {
     await button(label).click()
     await ae.getByRole('dialog').getByRole('button', { name: confirmation, exact: true }).click()
   }
+  await button('Khảo sát và báo cáo').click()
   await expect(ae.getByRole('link', { name: 'Tạo báo cáo khảo sát' })).toHaveCount(0)
+  await button('Liên hệ và lịch khảo sát').click()
   await transition('Bắt đầu di chuyển')
   await expect.poll(work).toBe('TRAVELING')
   await checkAssignment?.('TRAVELING')
@@ -317,8 +346,6 @@ test(paid ? 'Tư vấn tại vườn 50 km, thanh toán mock và hoàn tất kh�
     expect(snapshot()).toBe(before)
     const sameDayPath = '/consultations/' + sameDayLead.id
     const sameDayVisit = sameDayPath + '/site-visit'
-    const sameDayAssignment = (await read(engineer, sameDayPath)).assignment
-    await write(engineer, sameDayPath + '/assignment-response', { assignmentId: sameDayAssignment.id, accept: true })
     await write(engineer, sameDayPath + '/channel', {
       channel: 'ON_SITE', expectedRevision: 0, expectedProcessingVersion: 0,
     }, 'PUT')

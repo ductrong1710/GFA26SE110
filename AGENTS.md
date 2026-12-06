@@ -16,3 +16,14 @@
 - Trong mọi Unit Test, Integration Test và E2E Test, dùng tiếng Anh cho tên test, mô tả, chú thích kỹ thuật, thông báo assertion và log do test tạo ra.
 - Giữ nguyên văn bản giao diện, thông báo nghiệp vụ và dữ liệu kiểm thử bằng tiếng Việt khi hành vi ứng dụng yêu cầu, kể cả giá trị kỳ vọng trong assertion.
 - Viết báo cáo và giải thích gửi chủ dự án bằng tiếng Việt.
+
+## Duy trì đặc tả nghiệp vụ MF01
+
+Khi thay đổi nghiệp vụ, audit quy trình và tài liệu đang dùng, thực hiện theo thiết kế đã xác nhận rồi kiểm thử. Cập nhật đặc tả MF01 tương ứng trong Backend tại `docs/business/MF01_BUSINESS_WORKFLOWS.md`, Business Rules và API documentation nếu liên quan. Cập nhật handover MF02 hiện có nếu thay đổi ảnh hưởng tích hợp. Đánh dấu quy tắc bị thay thế, ghi trạng thái triển khai và mức kiểm chứng trước khi commit hoặc push. Changelog và roadmap chỉ ghi tiến độ. Duy trì toàn bộ đặc tả MF01 trong đúng một file Markdown tại đường dẫn Backend nêu trên. Không tách chương thành file riêng hoặc tạo bản sao ở Frontend.
+
+Mỗi bước ghi rõ đối tượng, tiền điều kiện, trường biểu mẫu và validation thực tế, luồng chính đánh số và từng luồng thay thế hoặc ngoại lệ. Mỗi ngoại lệ ghi rõ thông báo, người xử lý, tác động dữ liệu và bước tiếp nối. Ghi riêng giới hạn triển khai và nguồn truy vết.
+### Cách ly email kiểm thử
+
+- Áp dụng cách ly SMTP cho Unit Test, Integration Test, E2E và mọi thao tác kiểm thử trình duyệt do Codex thực hiện. Dùng API mock, TestMailbox hoặc SMTP giả trên loopback không TLS và không xác thực, kể cả khi email phát sinh từ worker. Dùng địa chỉ hư cấu thuộc miền dành riêng như `example.test`.
+- Dùng [harness kiểm thử trình duyệt](README.md#browser-verification-with-a-disposable-database) khi cần API thật. Trước khi thử luồng ghi dữ liệu, xác minh trình duyệt trỏ đến API và database tạm của đúng lượt chạy. Nếu thiếu môi trường an toàn, dừng và báo cáo.
+- Xem `localhost:8081`, Cloudflare Tunnel và Backend Docker đang phục vụ người dùng là môi trường nghiệp vụ. Chỉ chẩn đoán ở chế độ đọc, kể cả khi URL là localhost. Chỉ thử Gmail thật khi người dùng cho phép rõ ràng và xác nhận người nhận.
