@@ -162,7 +162,7 @@ Xem [MF01-UC-029](#uc-029) để kiểm quyền đọc, cursor và retry fronten
 
 ##### Trình tự thao tác
 
-1. Khách mở **Yêu cầu tư vấn** trên website SmartFarm.
+1. Khách dùng nút **Tư vấn thiết bị** trên Video Hero hoặc mục **Tư vấn** ở Header để mở biểu mẫu công khai. Nút **Đăng nhập** vẫn dành cho khách đã có tài khoản. Hai lối vào tư vấn dùng cùng quy trình tiếp nhận dưới đây.
 2. Khách nhập họ tên, số điện thoại và email để nhân viên liên hệ.
 3. Khách nhập vị trí, diện tích và loại cây để AE hiểu bối cảnh vườn.
 4. Khách nhập dịch vụ muốn được tư vấn và mô tả nhu cầu.
@@ -731,15 +731,18 @@ Admin duyệt đúng revision. Nếu tồn không đủ tại thời điểm duy
 
 #### Nhập kho qua Excel
 
-1. Admin tải mẫu. Backend tạo `Danh_Muc` cho mã và tên danh mục, `San_Pham` cho SKU, danh mục, tên, ảnh, mô tả, driver, phép đo, thông số, loại thiết bị và board profile, cùng `Nhap_Kho_Serial` cho mã phiếu, ngày, SKU, serial, giá nhập, lô, nhà cung cấp và ghi chú.
-2. Admin điền một dòng cho mỗi danh mục và SKU mới, một dòng cho mỗi serial. Có thể tham chiếu trực tiếp SKU đang hoạt động trong kho. Các serial cùng mã phiếu phải cùng ngày nhập. Ảnh sản phẩm PNG/JPEG đặt trên cột D của `San_Pham`. Dropdown driver và board lấy từ catalog lúc tải mẫu.
-3. Admin tải lên và xem trước theo ba tab. Backend đánh dấu danh mục và SKU đã có, tính số serial hợp lệ và tổng giá nhập của các dòng hợp lệ. Preview chỉ đọc.
-4. Khi Admin xác nhận, Backend kiểm tra lại và lưu trong một giao dịch. Các bước công khai SKU, định giá cho thuê, giữ hàng và duyệt xuất kho thực hiện riêng. Nhập thủ công vẫn nhận một serial mỗi phiếu.
+1. Admin mở kho → Nhập Excel → **Tải Excel mẫu**. Mẫu ba sheet thay mẫu một sheet. `Danh_Muc` khai báo mã, tên danh mục. `San_Pham` khai báo SKU, danh mục, tên, ảnh, mô tả, DriverCode, phép đo, thông số, loại thiết bị và BoardProfile. `Nhap_Kho_Serial` khai báo mã phiếu, ngày, SKU, serial, giá nhập, lô, nhà cung cấp và ghi chú.
+2. Admin điền một dòng cho mỗi danh mục hoặc SKU mới và mỗi serial. Có thể dùng mã danh mục đã có, hoặc nhập serial theo SKU đang hoạt động mà không cần lặp lại dòng SKU. Các serial cùng mã phiếu dùng cùng ngày, ngày nhập không ở tương lai theo giờ Việt Nam. Giá nhập là số nguyên VND. Với SKU mới, chèn ảnh PNG/JPEG dạng đặt trên ô, neo vào cột D cùng dòng SKU.
+3. Admin chọn loại thiết bị, sau đó chọn DriverCode cho `SENSOR` hoặc BoardProfile cho `SENSOR_GATEWAY`. Các vai trò khác để trống hai mã. Dropdown lấy từ catalog Backend khi tải mẫu. Công thức trên sheet hiển thị chức năng đo theo driver, còn hệ thống suy ra danh sách đo từ catalog khi xác thực. Nếu nhập tay danh sách đo, giá trị phải khớp driver. Mọi serial của SKU dùng chung driver, board và thông số.
+4. Với tệp `.xlsx` hợp lệ tối đa 1.500.000 byte và 500 dòng dữ liệu mỗi sheet, Admin bấm **Kiểm tra dữ liệu**. Màn hình hiện ba tab, đánh dấu dữ liệu đã tồn tại, hiện lỗi theo sheet/dòng/cột và đếm số serial hợp lệ cùng tổng giá nhập tương ứng. Preview chỉ đọc và nút xác nhận bị khóa khi có lỗi hoặc không có serial hợp lệ.
+5. Admin xác nhận đúng tệp đã xem. Backend đọc lại tệp, khóa dữ liệu liên quan, kiểm tra lại theo tồn kho hiện tại và tạo tất cả phiếu trong một giao dịch. Mỗi mã phiếu tạo một phiếu, mỗi serial mới vào `Available` và có biến động nhập kho. Màn hình trả mã phiếu, số lượng và cho phép mở chi tiết để đối chiếu lịch sử.
+6. Admin liên kết nội dung công khai với SKU, nhập mô tả, giá thuê nguyên dương và xác nhận đã đối chiếu thông số kỹ thuật. Công khai cần SKU hoạt động, ảnh kho và ít nhất một serial `Available`. UAV, UAV Gateway và Sensor Gateway được công khai với danh sách đo rỗng nếu đủ điều kiện khác. Cảm biến và các SKU còn lại cần chức năng đo. Giữ hàng, phê duyệt xuất serial, lắp đặt và cấp quyền theo các bước sau. Nhập thủ công vẫn nhận một serial cho mỗi lần nhập.
 
 #### MF01-UC-006-E01 · Luồng ngoại lệ
 
-- **Sai cấu trúc, dữ liệu, ảnh hoặc tham chiếu.** Backend trả tên sheet, dòng, cột và nguyên nhân. Admin sửa tệp và xem trước lại. Mẫu một sheet đã được thay bằng mẫu mới.
-- **Serial hoặc mã phiếu trùng.** Backend từ chối toàn bộ workbook. Nếu Admin gửi lại đúng tệp đã nhập thành công, hệ thống trả các phiếu cũ. Dữ liệu danh mục và SKU xung đột cũng cần sửa trong tệp trước khi xác nhận lại.
+- **Mẫu cũ, tệp hỏng hoặc sai cấu trúc.** API từ chối tệp không đọc được hoặc không đúng giới hạn. Nếu đọc được nhưng dữ liệu, ảnh hay tham chiếu sai, preview chỉ rõ vị trí. Admin dùng mẫu hiện hành, sửa tệp rồi kiểm tra lại. Chưa có phiếu hoặc serial nào được ghi.
+- **Danh mục hoặc SKU đã có.** Dùng lại khi thông tin khớp. Workbook có thể gán danh mục cho SKU cũ chưa có danh mục. Các thay đổi thông tin khác đi qua chỉnh sửa SKU tương ứng. Dòng serial trùng, mã phiếu đã dùng hoặc dữ liệu xung đột chặn toàn bộ tệp.
+- **Gửi lại hoặc tồn kho thay đổi giữa hai bước.** Gửi lại cùng tệp qua endpoint xác nhận trả các phiếu đã nhập với `alreadyImported` và giữ nguyên tồn. Tệp khác dùng lại mã phiếu/serial gặp lỗi kiểm tra. Nếu ghi đồng thời gây xung đột, API yêu cầu kiểm tra lại, giao dịch đang thực hiện được hoàn tác.
 
 #### MF01-BR-006 · Quy tắc và chuyển trạng thái
 
@@ -986,11 +989,11 @@ Email và thông tin nhận diện lấy từ hồ sơ; quyết định liên k�
 
 ##### Trình tự thao tác
 
-1. Admin mở hồ sơ đã xác nhận tiền.
-2. Admin kiểm tên và email so với hồ sơ.
-3. Backend liên kết FarmOwner hiện có hoặc tạo FarmOwner mới với mật khẩu ngẫu nhiên được lưu dưới dạng hash.
-4. Khi tạo mới, Backend xếp một email chào mừng với link thiết lập một lần, có hạn 24 giờ, và gửi thông báo **Bổ sung thông tin bên thuê** theo quy trình hiện hành.
-5. Chủ mới mở link, chọn mật khẩu ít nhất 6 ký tự, đăng nhập và tiếp tục bổ sung bên thuê.
+1. Admin mở hồ sơ chờ xác nhận. Backend kiểm phương án hiện hành, đúng revision báo cáo đã duyệt và đúng một giao dịch cọc đã xác minh. Giao dịch phải khớp số tiền, có giữ kho `Confirmed` và không còn lượt cần đối soát. Xem [UC-007](#uc-007) về tiền cọc và giữ kho.
+2. Admin đối chiếu tên, email, nông trại và các Zone dự kiến. Màn hình hiển thị khả năng liên kết tài khoản `NEW`, `EXISTING` hoặc `BLOCKED`. Khi xác nhận, Backend kiểm lại khách và điều kiện ở trong giao dịch có khóa hồ sơ.
+3. Backend dùng FarmOwner đang hoạt động có đúng vai trò FarmOwner, hoặc tạo FarmOwner mới theo họ tên/email. Thông tin khởi tạo chỉ tồn tại dưới dạng hash của giá trị ngẫu nhiên. Email không chứa mật khẩu tạm. Backend lưu Farm, liên kết FarmOwner, các Zone theo khảo sát và yêu cầu lắp đặt `APPROVED`. Phương án sang `SUBMITTED`, yêu cầu gắn vào hợp đồng điện tử và hồ sơ hiển thị `CONFIRMED`.
+4. Tài khoản mới có một thông báo email thiết lập `PENDING` được lưu cùng giao dịch. Sau commit, worker gửi email HTML và văn bản thuần có họ tên, email đăng nhập, vai trò tiếng Việt, năm tại thời điểm tạo thư và link một lần có hạn 24 giờ từ lúc cấp. Tài khoản mới và hiện có đều nhận thông báo nghiệp vụ **Bổ sung thông tin bên thuê** khi hồ sơ được xác nhận.
+5. Chủ mới mở link, nhập và xác nhận mật khẩu 6–1024 ký tự, đăng nhập lại rồi tiếp tục bước 10. Tài khoản hiện có đăng nhập bằng mật khẩu của mình. Hồ sơ trước kích hoạt cho phép hoàn thành thông tin và ký hợp đồng, còn quyền vận hành IoT/UAV theo [UC-022](#uc-022).
 
 ##### Luồng thay thế 09.1 · Đã có tài khoản
 
@@ -1002,7 +1005,7 @@ Không cấp/liên kết theo hồ sơ đó; Admin quay lại đối soát bư�
 
 ##### Luồng ngoại lệ 09.2 · Không đủ căn cứ liên kết
 
-Admin xác minh chủ hồ sơ trước khi tiếp tục, tránh gán sang tài khoản khác.
+Email sai, tài khoản đã khóa, vai trò khác hoặc nhiều vai trò đều ngăn dùng tài khoản đó để xác nhận. Admin đối chiếu khách, sửa dữ liệu hợp lệ hoặc trả hồ sơ theo thẩm quyền. Không tạo Farm/Zone hoặc cấp tài khoản dở dang. Xác nhận lại hồ sơ đã liên kết hợp lệ trả yêu cầu lắp đặt có sẵn.
 
 ##### Điểm xử lý bổ sung · Tài khoản trùng hoặc chưa nhận email
 
@@ -1044,9 +1047,18 @@ Tài khoản có quyền vào hồ sơ chưa kích hoạt; quyền IoT/UAV chín
 
 **Tham chiếu** `InstallationDossierRepository.Paid.cs`, Frontend `installation-requests/proposals/:proposalId`, [API](../api/API.md), [database](../architecture/DATABASE.md), [quy tắc](BUSINESS_RULES.md), [ma trận kiểm thử](#ma-tran-truy-vet).
 
-#### Xử lý và đối chiếu bổ sung · Tài khoản trùng hoặc chưa nhận email
+#### Cấp tài khoản từ Quản lý người dùng
 
-Admin xác nhận đúng tài khoản và Farm trước khi cấp hoặc liên kết. Thông tin chưa khớp thì xác minh chủ vườn trước khi tiếp tục. Nếu email thiết lập không đến hoặc link hết hạn, FarmOwner dùng **Quên mật khẩu**. Mã 6 chữ số được xác minh cùng email, có hạn 15 phút và thay thế link hoặc mã trước đó. Sau 5 lần nhập sai, khách cần yêu cầu mã mới và chờ nếu còn trong thời gian giới hạn cấp mã. Lỗi SMTP được lưu riêng trong lịch sử email. Tài khoản, hồ sơ và giao dịch đã xác nhận vẫn có hiệu lực. Xem [quy tắc khôi phục mật khẩu](BUSINESS_RULES.md#27-authentication-rules).
+1. Admin tạo người dùng với tên, email và đúng một vai trò AE, KTV hoặc FarmOwner. Địa chỉ trùng hoặc vai trò không hợp lệ làm yêu cầu thất bại. Quy trình này không cấp thêm Admin và không nhận mật khẩu do người cấp nhập.
+2. Backend trả hồ sơ người dùng đã tạo và để worker xử lý email thiết lập như trên. Quyền truy cập từng Farm hoặc hồ sơ vẫn phải được gán theo nghiệp vụ tương ứng. Khi chỉnh hồ sơ tồn tại, đổi tên/email hoặc vai trò theo quyền quản trị không tự cấp lại link thiết lập.
+
+#### Khôi phục, gửi lại và đổi mật khẩu
+
+1. Khi link đã dùng, quá hạn hoặc thư thiết lập chưa tới, FarmOwner chọn **Quên mật khẩu**, nhập email và gửi yêu cầu. Giao diện chỉ báo đã tiếp nhận nếu API trả 200. Worker xử lý tài khoản sau đó, phát mã 6 chữ số dùng một lần, còn hạn 15 phút. Lần cấp mã thành công làm mất hiệu lực link hoặc mã trước.
+2. Tại **Đặt lại mật khẩu**, người dùng nhập mã, mật khẩu mới và xác nhận. Màn hình mở ở trạng thái bình thường, kiểm tra ô đã sửa và kiểm tra toàn bộ khi bấm nút đặt lại. Lỗi biến mất khi sửa hợp lệ. **Gửi lại mã** là thao tác riêng, dùng email của yêu cầu đang có, đếm chờ 60 giây và không kiểm tra các ô mật khẩu.
+3. Sau 5 lần xác minh sai, mã hiện tại hết hiệu lực và người dùng cần yêu cầu mã mới. Nếu chạm hạn cấp mã, hạn xác minh theo tài khoản hoặc giới hạn IP, chờ theo quy tắc hiện hành. Mã sai, hết hạn hoặc đã dùng nhận cùng thông báo lỗi. Mã dài 64 ký tự đã cấp trước khi chuyển sang sáu số còn dùng theo hạn gốc hoặc đến khi bị thay thế.
+4. Sau khi đặt lại thành công, tất cả phiên cũ và mã/link đang có bị thu hồi, người dùng quay về đăng nhập. Người dùng đã đăng nhập vào **Đổi mật khẩu**, nhập mật khẩu hiện tại, mật khẩu mới và xác nhận. Lỗi hiển thị sau khi gửi biểu mẫu và tự hết khi trường tương ứng được sửa hợp lệ. Đổi thành công cũng yêu cầu đăng nhập lại.
+5. Khi không nhận thư, Admin đối chiếu trạng thái giao nhận, SMTP và URL công khai. Lỗi gửi không hoàn tác tài khoản, giữ kho hay giao dịch cọc. SMTP chấp nhận thư chỉ xác nhận server đã nhận gửi, còn tình trạng tại hộp thư người dùng cần đối chiếu riêng. Giới hạn cấp mã và xử lý lỗi giao nhận xem [quy tắc xác thực](BUSINESS_RULES.md#27-authentication-rules) và [UC-029](#uc-029).
 
 **Căn cứ kiểm tra source.** InstallationDossierRepository.Paid, DossierCustomerProvisioner; hồ sơ lắp đặt và quan hệ Owner/Farm; InstallationDossiersController; PaidInstallationDossier.jsx; PaidInstallationWorkflowTests.cs, paid-installation.test.jsx.
 
@@ -2865,34 +2877,41 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial cần thu hồi
 **Dữ liệu đầu vào** Thiết bị, trách nhiệm, lịch và kết quả kiểm tra.\
 **Kết quả và điều kiện kết thúc** Sự cố → công việc dịch vụ → xử lý và lịch sử.
 
-**Tích hợp hiện tại.** MF03 lấy hợp đồng đủ điều kiện và serial đang thuê từ MF01 khi chủ vườn mở biểu mẫu. Thiết bị cấp Farm dùng kỳ hạn chung. Thiết bị cấp Zone dùng cả kỳ hạn chung và kỳ thuê của Zone. Khi gửi, Backend kiểm tra lại quyền hiện tại và lưu liên kết hợp đồng, setup lắp đặt và Zone nếu có. Admin và KTV truy xuất thiết bị từ yêu cầu đó trong suốt quá trình sửa chữa.
+**Tích hợp hiện tại.** Trước thay đổi này, ca có thiết bị dựa vào assignment của hợp đồng giấy. Với hợp đồng điện tử MF01, biểu mẫu nay lấy hợp đồng đủ điều kiện và serial từ lắp đặt MF01. Backend dùng liên kết đó cho toàn bộ việc sửa tại chỗ. Thiết bị cấp Farm dùng kỳ hạn chung. Thiết bị cấp Zone dùng cả kỳ hạn chung và kỳ thuê của Zone. Luồng giấy vẫn hoạt động đối với thiết bị đã bàn giao, chưa trả và chưa được MF01 giữ quyền.
 
 #### Luồng chính
 
-1. Chủ vườn báo sự cố hoặc Admin xem công việc đến kỳ bảo trì. Hồ sơ xác định thiết bị và phạm vi Farm/Zone.
-2. Admin kiểm tra điều khoản áp dụng và lịch KTV, lập hoặc duyệt phương án công việc. Nếu chưa rõ trách nhiệm hay căn cứ tính phí, xác minh trước khi chốt.
-3. KTV được giao thực hiện phương án, ghi tình trạng và sửa thiết bị trong phạm vi đã duyệt. Hồ sơ thuê cũ vẫn hỗ trợ thay thiết bị theo quy trình đã có. Giữ bằng chứng đã thực hiện và bàn giao theo quy trình MF03.
-4. KTV kiểm tra kết nối và vận hành sau khi xử lý, nộp báo cáo. Nếu chưa đạt, xử lý tiếp hoặc đi theo nhánh chỉnh sửa.
-5. Chủ vườn xác nhận vận hành theo quyền. Admin duyệt đúng báo cáo hiện hành khi đủ bằng chứng. Hệ thống lưu lịch sử công việc và thiết bị.
+1. FarmOwner mở **Báo sự cố**, chọn hợp đồng MF01 đang hiệu lực và thiết bị thuộc hợp đồng. Kiểm tra tên, SKU, serial và phạm vi. Nhập mô tả tối đa 4.000 ký tự, đính kèm ảnh hoặc Mission nếu có. Mission phải do người báo lập, thuộc cùng Farm và có thiết bị được chọn. Khi gửi, Backend kiểm lại chủ hợp đồng, quyền Farm, kỳ thuê, serial chưa thu hồi và phạm vi Zone. Sự cố `OPEN` giữ hợp đồng điện tử, setup lắp đặt và Zone nếu có. Admin nhận thông báo.
+2. Admin đọc sự cố, chọn loại `REPAIR` hoặc `MAINTENANCE`, KTV đang hoạt động, lịch tương lai và ghi chú. Hệ thống kiểm tra trùng lịch và chỉ tạo một công việc cho sự cố. Công việc vào `ASSIGNED`, thông báo cho KTV và chủ hợp đồng. Admin/KTV xem đúng thiết bị từ hồ sơ sự cố.
+3. KTV được giao bấm bắt đầu để chuyển `IN_PROGRESS`, rồi lập phương án gồm ghi chú và các dòng chi phí nếu có. Với sửa tại chỗ, để trống thiết bị thay. Admin duyệt hoặc từ chối phương án `PROPOSED`. KTV chỉ ghi thực hiện phương án `APPROVED`, đính kèm thỏa thuận có chữ ký và chuyển phương án sang `EXECUTED`.
+4. Sau sửa, KTV kiểm tra kết nối và vận hành. Nộp nguyên nhân, công việc, linh kiện, kết quả kiểm thử, ghi chú, hai cờ đạt/không đạt và biên bản bàn giao có chữ ký. Hệ thống lưu phiên bản báo cáo, chuyển công việc sang `REPORT_SUBMITTED` và gửi yêu cầu xác nhận cho chủ hợp đồng.
+5. Chủ hợp đồng còn quyền ở Farm xác nhận vận hành của báo cáo mới nhất. Công việc chuyển `OWNER_CONFIRMED`. Admin duyệt phiên bản này khi đủ xác nhận, biên bản và hai kiểm tra đều đạt. Hệ thống ghi lịch sử, gửi thông báo, chuyển công việc `CLOSED` và sự cố `RESOLVED` trong cùng giao dịch. Serial, quyền thuê, cấu hình và lịch sử đo vẫn gắn với thiết bị đã sửa.
 
 #### MF01-UC-028-A01 · Luồng thay thế
 
-Lỗi thuộc công ty xử lý theo điều khoản, trường hợp khách gây hư/mất chuyển xác minh trách nhiệm và chi phí.
-
-Với hợp đồng điện tử, ứng dụng hiện xử lý sửa tại chỗ. Luồng thay serial sau kích hoạt cần quy trình xuất/thu hồi kho, chuyển quyền sang serial mới và cập nhật cấu hình, đăng ký thiết bị hoặc kênh đo liên quan.
+- **Thiết bị thuộc hợp đồng giấy.** Dùng assignment đã bàn giao, chưa trả, hợp đồng chưa `ENDED` và không trùng thiết bị do MF01 quản lý. Thiết bị giấy có thể báo ngay khi đã bàn giao dù kỳ thuê bắt đầu ngày hôm sau, hoặc sau hết hạn khi còn chờ trả. Giữ quy trình thay thiết bị legacy.
+- **Chưa xác định thiết bị.** Chủ vườn báo theo Farm. Admin phải xác định assignment hợp lệ của Farm trước khi tạo công việc qua nhánh này.
+- **Bảo trì định kỳ.** Worker xử lý lịch đủ điều kiện trên assignment legacy, tạo công việc `MAINTENANCE`, lịch sử kỳ xử lý và thông báo đến hạn. Nếu chưa có thiết bị đủ điều kiện hoặc KTV không hoạt động, lịch vẫn quá hạn để Admin xử lý. Đây là luồng khác với việc chủ vườn báo sự cố trên serial MF01.
+- **Chi phí và trách nhiệm.** Điều khoản bảo hành, lỗi công ty hoặc trường hợp khách gây hư/mất là căn cứ để Admin duyệt phương án. Hệ thống lưu các dòng chi phí được đưa vào phương án, không tự quyết trách nhiệm dựa trên sự cố.
 
 #### MF01-UC-028-E01 · Luồng ngoại lệ
 
-- **Thiết bị mất phản hồi.** Ghi sự cố để kiểm tra. Quyền thuê không tự mất; thiết bị khỏe tiếp tục hoạt động nếu đủ điều kiện.
-- **Chưa đủ căn cứ tính phí.** Admin xác minh điều kiện bảo hành hoặc phương án dịch vụ trước khi chốt.
+- **Mất phản hồi hoặc báo lỗi thiết bị.** Chủ vườn vẫn báo được thiết bị còn thuộc hợp đồng. Mất kết nối không thu hồi quyền của thiết bị khác. Nếu danh sách cũ đã hết quyền hoặc serial đã thu hồi, tải lại hợp đồng và chọn phạm vi còn đủ điều kiện. Backend từ chối yêu cầu sai quyền hoặc sai thiết bị.
+- **Lịch bận hoặc phiên bản đã thay đổi.** Admin chọn lịch/KTV khả dụng. Khi gặp xung đột revision, người thao tác tải lại hồ sơ và xác minh đúng báo cáo hiện hành trước khi gửi lại. Quyết định chưa hợp lệ không ghi đè lịch sử.
+- **Thiếu chữ ký hoặc kiểm tra không đạt.** KTV bổ sung bằng chứng bắt buộc. Báo cáo có cờ không đạt vẫn được nộp để lưu hiện trạng. Admin trả báo cáo kèm lý do để công việc sang `REWORK`. KTV xử lý và nộp revision mới, chủ hợp đồng xác nhận lại revision đó. Sự cố vẫn mở cho đến lần duyệt đủ điều kiện.
+- **Yêu cầu đổi serial MF01 sau kích hoạt.** Danh sách thiết bị thay rỗng; gửi phương án có thiết bị thay bị từ chối. Chức năng đang tạm hoãn đến khi có quy trình xuất/thu hồi, kiểm thử serial mới và chuyển entitlement, gateway, channel có kiểm soát.
 
 #### MF01-BR-028 · Quy tắc và chuyển trạng thái
 
-Đổi lỗi 7 ngày đầu, sửa/thay miễn phí khi thuộc công ty, bảo trì chu kỳ 3 tháng theo điều khoản; không thu phí di chuyển theo trường hợp đã thống nhất.
+Điều khoản đổi lỗi 7 ngày đầu, sửa/thay miễn phí khi thuộc công ty, bảo trì chu kỳ 3 tháng và phí di chuyển là căn cứ xử lý theo hợp đồng. Bản hiện tại triển khai báo sự cố và sửa tại chỗ cho MF01. Thực thi đổi serial MF01 sau kích hoạt tạm hoãn.
 
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|
-| Báo sự cố hoặc tới kỳ bảo trì | FarmOwner/Admin/KTV thực hiện luồng và thỏa kiểm tra | Sự cố → công việc dịch vụ → xử lý và lịch sử |
+| Thiết bị đủ điều kiện | FarmOwner gửi sự cố, Admin giao KTV | Sự cố `OPEN`, công việc `ASSIGNED` |
+| `ASSIGNED` | KTV bắt đầu rồi thực hiện phương án đã duyệt | `IN_PROGRESS`, phương án `EXECUTED` |
+| `IN_PROGRESS` hoặc `REWORK` | KTV nộp báo cáo, FarmOwner xác nhận đúng phiên bản | `REPORT_SUBMITTED` rồi `OWNER_CONFIRMED` |
+| `REPORT_SUBMITTED` hoặc `OWNER_CONFIRMED` | Admin trả kèm lý do | `REWORK`, sự cố `OPEN` |
+| `OWNER_CONFIRMED` | Admin duyệt báo cáo đủ bằng chứng và hai kiểm tra đạt | `CLOSED`, sự cố `RESOLVED` |
 
 **Ví dụ** Zone B mất một sensor, quyền các sensor khác vẫn tồn tại.
 
@@ -2916,11 +2935,11 @@ KTV được giao nộp báo cáo sau khi phương án dịch vụ đã thực h
 
 #### Luồng chính
 
-1. Khi có sự kiện nghiệp vụ, SmartFarm ghi thông báo cho người nhận tương ứng. Email thanh toán đi qua luồng giao nhận riêng và có lịch sử gửi.
+1. Khi có sự kiện nghiệp vụ, SmartFarm ghi thông báo cho người nhận tương ứng. Thông báo email thiết lập tài khoản hoặc nghiệp vụ có hàng đợi và trạng thái giao nhận, còn email checkout gửi link cho lượt thanh toán đủ điều kiện. Thư khôi phục gửi mã cho đúng email đăng nhập. Họ tên và dữ liệu xác thực trong hai mẫu tài khoản lấy từ hồ sơ và quá trình tạo thư.
 2. Người dùng mở khung thông báo hoặc trang Xem tất cả thông báo. Hệ thống chỉ lấy thông báo của tài khoản hiện tại. Danh sách tải thêm theo trang; bộ lọc và tìm kiếm xác định tập kết quả đang xem.
 3. Người dùng xem một thông báo, đánh dấu đã đọc hoặc đổi lại chưa đọc. Hệ thống cập nhật trạng thái và số chưa đọc. Thao tác đánh dấu tất cả áp dụng cả những mục chưa tải lên màn hình.
 4. Nếu thông báo có đích, người dùng mở hồ sơ nghiệp vụ. Màn hình đích kiểm lại quyền và hiển thị trạng thái hiện hành của hồ sơ.
-5. Nếu khách cần nhận lại email thanh toán, Admin kiểm tra link còn hiệu lực và gửi lại link hiện hành. Thao tác gửi hoặc đọc thông báo không ghi nhận thanh toán.
+5. Nếu khách cần nhận lại email thanh toán, người có quyền trên hồ sơ kiểm tra link còn hiệu lực rồi dùng thao tác gửi lại theo luồng thanh toán đó. Email checkout dẫn đến link do PayOS cấp. URL quay về/hủy và link hồ sơ Smart Farm dùng `PUBLIC_BASE_URL` trong Docker. Hệ thống chỉ ghi nhận thanh toán từ callback đã xác minh hoặc đối soát hợp lệ, kể cả khi người dùng đã quay lại từ PayOS.
 
 #### MF01-UC-029-A01 · Luồng thay thế
 
@@ -2928,13 +2947,14 @@ Cuộn lỗi giữ dữ liệu, thử lại; thay bộ lọc hủy request cũ. 
 
 #### MF01-UC-029-E01 · Luồng ngoại lệ
 
-- **Gửi email lỗi.** Ghi lịch sử giao nhận và thử gửi lại theo thao tác được phép.
+- **Gửi email lỗi hoặc không đến hộp thư.** Kiểm tra `PENDING`, `SENDING`, `SENT`, `FAILED` và số lần thử. Worker chỉ hẹn thử lại email thiết lập theo nhánh SMTP được hỗ trợ trong khi link còn hiệu lực. Email mã khôi phục báo lỗi khi không xác nhận được việc gửi, người dùng yêu cầu mã mới sau thời gian chờ. Bản ghi tiếp nhận HTTP và trạng thái SMTP không thể dùng làm bằng chứng thư đã vào hộp thư.
+- **Thiếu URL HTTPS công khai.** Email thiết lập không gửi được link không hợp lệ. Người quản trị kiểm tra origin đã cấu hình và lịch sử gửi. Email thông báo cũ chỉ chuyển đường dẫn nội bộ đã nhận diện thành link tuyệt đối khi có origin HTTPS phù hợp.
 - **Link hết hạn hoặc đã thay thế.** Chưa gửi lại link đó; kiểm tra lượt thanh toán hiện hành.
 - **Người dùng thao tác thông báo của người khác.** Từ chối và giữ nguyên trạng thái đã đọc.
 
 #### MF01-BR-029 · Quy tắc và chuyển trạng thái
 
-Không xóa lịch sử; nhắc/expiry phát theo lượt link hiệu lực, đối soát trước khi thông báo. Gmail thật chưa nghiệm thu.
+Giữ lịch sử giao nhận. Thông báo nhắc và hết hạn gắn với lượt link hiện hành. Bằng chứng B9.4.3 về mẫu thư, người nhận và trạng thái đến từ TestMailbox hoặc SMTP loopback. Việc giao thư Gmail thật đến hộp thư đích chưa được nghiệm thu trong ca kiểm thử tự động.
 
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|
@@ -3003,12 +3023,19 @@ Bảng này chỉ rõ phần đã có trong hành trình, nội dung được b�
 
 - **Giá tuyến hiện hành.** `SiteVisitPricing.cs` định nghĩa `ROAD-40-65-100-v3`: <40 km miễn phí; 40–65 km inclusive 100.000 ₫; >65–100 km 200.000 ₫; >100 km 200.000 ₫ + 3.000 ₫/km vượt, làm tròn VNĐ. 165 km = 395.000 ₫. Đường về chỉ phục vụ lịch. Nếu không xác định được tuyến/giá thì giữ dữ liệu khảo sát, chưa xác nhận phí cho đến khi có dữ liệu hoặc điều chỉnh có căn cứ.
 - **PARTIALLY_IMPLEMENTED — Farm dùng chung.** Hỗ trợ placement và test có phạm vi Farm, nhưng Farm rental guard vẫn đóng. Các ca fixture đi qua guard không chứng minh luồng production đã mở.
-- **Đã triển khai Excel ba sheet.** Dropdown DriverCode và BoardProfile dùng cùng catalog phần cứng với form SKU. Cột Chức năng đo trong mẫu tự hiện theo DriverCode. Preview và xác nhận lấy phép đo từ catalog Backend. Kiểm chứng phần cứng vật lý vẫn thuộc luồng hiện trường.
-- **Tạm hoãn theo quyết định của người dùng.** Thay serial MF01 qua MF03 sau kích hoạt giữ điều kiện chặn hiện hành. Báo sự cố và sửa tại chỗ tiếp tục áp dụng cho hợp đồng điện tử MF01.
-- **Bằng chứng kiểm thử.** Ca Edge `public-consultation.spec.js` giữ cùng hồ sơ từ nhập kho, tư vấn, cọc, ký, xuất kho và lắp đặt qua ACK cấu hình, đồng bộ kết quả kiểm thử Farm, nghiệm thu, số dư và tự kích hoạt. Ca xác nhận quyền thuê của chủ vườn, collection targets của gateway rồi đóng sự cố MF03 bằng sửa tại chỗ. Ca sử dụng PostgreSQL cô lập, TestMailbox, PayOS mock, độ trễ và dữ liệu thiết bị giả lập. Guard Farm bên ngoài fixture và phần kiểm chứng phần cứng vẫn tách riêng.
-- **Trạng thái triển khai.** Docker đã chạy phiên bản có nhập kho Excel ba sheet. PayOS đã chấp nhận đăng ký webhook và Backend đã xác thực, phản hồi HTTP 200 cho callback mẫu lúc đăng ký. Các bước thanh toán cọc và số dư đã kiểm thử bằng PayOS mock. Giao dịch PayOS thật và phần cứng UAV/IoT vẫn chờ xác minh.
 - **PENDING_VERIFICATION — MF02/video.** Điều khoản 7 ngày/21 video và lưu 30/90 ngày đã vào hợp đồng. Lịch thật, lưu Google Drive, xử lý xóa, video trả phí, hạ cánh, waypoint, Home Point, Wi-Fi và đồng bộ ngoài vườn còn đối chiếu theo handover.
 - **Các mốc còn mở.** B9.7 xử lý gia hạn, gồm quyết định đối với hợp đồng hết hạn hoặc đã xếp thu hồi. B9.8 tiếp tục điều phối, tháo, kiểm kê và hoàn kho. B9.4.2 đã tạo yêu cầu thu hồi khi hủy. Cần xác minh phiên bản chính sách CropFlex ở môi trường vận hành. Nếu bản hợp đồng đã ký thiếu điều khoản không hoàn tương ứng, hồ sơ đi qua xử lý tài chính thủ công.
+
+<a id="kiem-chung-b943-b944"></a>
+
+### Mức triển khai và kiểm chứng B9.4.3–B9.4.4
+
+| Nghiệp vụ | Đã triển khai | Đã kiểm chứng | Tạm hoãn hoặc còn xác minh |
+|---|---|---|---|
+| [Nhập kho](#uc-006) | Mẫu ba sheet, preview, lưu nguyên tử, lặp cùng tệp trả phiếu cũ, catalog động. Bản có Excel ba sheet đã chạy trên Docker. | `InventoryApiTests.cs`, `inventory-catalog.spec.js` và ca E2E cùng hồ sơ bắt đầu bằng nhập kho. | Tương thích điện, driver và pin trên phần cứng thật thuộc bước lắp đặt. |
+| [Cấp tài khoản và mật khẩu](#uc-009) | Cấp hoặc liên kết sau đối soát, thiết lập một lần, mã khôi phục sáu số, gửi lại và đổi mật khẩu. | `AccountProvisioningTests.cs`, `PasswordTests.cs`, `EmailTests.cs` và `password.spec.js` dùng SMTP giả hoặc TestMailbox. | Giao thư Gmail vào hộp thư thật chưa được nghiệm thu qua các ca cô lập. |
+| [Cọc](#uc-007), [lắp đặt](#buoc-15) và [số dư](#uc-021) | Chuỗi nghiệp vụ giữ kho, hợp đồng điện tử, lắp đặt, nghiệm thu và kích hoạt. Docker đã đăng ký webhook, xác thực và trả HTTP 200 cho callback mẫu đăng ký. | Ca Edge `public-consultation.spec.js` đi từ một hồ sơ tư vấn qua cọc, ký, xuất kho, gán và ACK cấu hình, gửi dữ liệu kiểm thử, nghiệm thu, số dư, kích hoạt và đọc quyền của chủ vườn/gateway. PostgreSQL cô lập, PayOS mock và thiết bị giả lập. | Giao dịch PayOS thật và bốn thiết bị thật chưa được xác minh. Production vẫn áp dụng Farm rental guard. Chỉ fixture dùng cấu hình kiểm thử cho ca bốn thiết bị. |
+| [MF03](#uc-028) | Báo sự cố từ hợp đồng điện tử MF01 và sửa tại chỗ. Tương thích báo trên hợp đồng giấy đã bàn giao. | Ca Edge trên cùng hồ sơ đóng công việc bằng sửa tại chỗ. `DeviceIncidentTests.cs` và `OperationalWorkflowTests.cs` kiểm quyền và nhánh hồ sơ giấy. | Thay serial MF01 qua MF03 sau kích hoạt tạm hoãn. |
 
 ### Giao tiếp MF01 và MF02
 

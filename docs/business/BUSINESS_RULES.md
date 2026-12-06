@@ -27,17 +27,19 @@ MF01: KTV gửi báo cáo lắp đặt; Admin duyệt hoặc trả báo cáo có
 
 MF03 đọc serial từ liên kết lắp đặt của hợp đồng điện tử MF01 đã kích hoạt. Chủ hợp đồng phải còn quyền tại nông trại, hợp đồng còn hạn và nếu là thiết bị Zone thì kỳ thuê Zone còn hiệu lực. UAV và UAV Gateway dùng kỳ thuê cấp Farm. Thiết bị yếu, lỗi hoặc mất kết nối vẫn báo được nếu serial còn thuộc hợp đồng. Việc báo sự cố không cấp quyền bay, thu thập dữ liệu hoặc điều khiển thiết bị. Nhánh báo bằng dữ liệu thuê cũ vẫn áp dụng cho thiết bị chưa trả đủ điều kiện và không có liên kết MF01 chồng lấn.
 
-MF03 tiếp tục dùng phương án sửa tại chỗ, biên bản có chữ ký, kiểm tra kết nối/vận hành, xác nhận của chủ vườn và duyệt của Admin. Đổi thiết bị theo mô hình gán cũ chỉ áp dụng cho hồ sơ thuê cũ. Người dùng quyết định tạm hoãn đổi serial MF01 sau kích hoạt trong bản chốt B9.4.3 và B9.4.4. Luồng cũ tiếp tục chặn yêu cầu đổi thiết bị của hợp đồng điện tử MF01. Quy tắc đã duyệt cho đợt triển khai sau yêu cầu đổi cùng SKU, giữ nguyên hợp đồng và giá, kiểm thử trước khi chuyển quyền, và chỉ nhận lại thiết bị lỗi khi KTV đã thực tế mang về kho.
+Nhánh hợp đồng giấy cho phép báo thiết bị sau bàn giao đã duyệt kể cả khi hợp đồng còn `DRAFT` đến ngày bắt đầu, hoặc đã hết hạn nhưng thiết bị chưa trả. Hợp đồng đã `ENDED`, thiết bị đã trả, allocation đã giải phóng và thiết bị thuộc liên kết MF01 đều bị loại. Nhánh này không cấp quyền vận hành trước ngày bắt đầu thuê.
 
-Thay bảo hành cùng SKU theo hợp đồng điện tử giữ nguyên thời hạn và giá thuê. Admin duyệt số lượng trước khi KTV nhận kho, rồi duyệt serial trước khi xuất. Chỉ chuyển quyền khi thiết bị mới đã kiểm thử đạt và yêu cầu được duyệt hoàn thành. Giữ nguyên dữ liệu đo và lịch sử serial cũ. Thiết bị lỗi chờ kiểm tra kho sau khi thực tế mang về trụ sở. Các văn bản này mô tả quy tắc đã thống nhất. API hiện vẫn giới hạn MF03 trên hợp đồng điện tử ở phương án sửa tại chỗ.
+MF03 sửa tại chỗ dùng phương án do KTV được giao đề xuất, Admin duyệt, thỏa thuận và biên bản có chữ ký, hai kết quả kiểm tra kết nối/vận hành, xác nhận của chủ hợp đồng và quyết định của Admin trên revision hiện tại. Khi duyệt, công việc `CLOSED` và sự cố `RESOLVED` được ghi cùng nhau. Lịch bảo trì định kỳ trên assignment legacy có worker riêng. Xem [MF01-UC-028](MF01_BUSINESS_WORKFLOWS.md#uc-028).
+
+**Thiết kế tạm hoãn.** Đổi serial MF01 sau kích hoạt sẽ cần giữ cùng SKU, hợp đồng, giá và kỳ thuê. Admin duyệt số lượng và serial xuất kho. Chỉ chuyển quyền sau khi kiểm thử đạt, giữ lịch sử đo và nhận thiết bị lỗi khi KTV đã mang thực tế về kho. Hiện API từ chối phương án thay thiết bị qua MF03 cho hợp đồng điện tử. Quy trình đổi thiết bị trên hợp đồng giấy tiếp tục dùng assignment legacy.
 
 ### Nhập kho bằng workbook
 
-Admin dùng ba sheet `Danh_Muc`, `San_Pham` và `Nhap_Kho_Serial`. Danh mục liên kết SKU, còn mã phiếu liên kết các serial có cùng ngày nhập. Serial nhập hợp lệ vào trạng thái Available. Giá nhập ghi cho từng serial và độc lập với giá thuê công khai. Phép đo của SKU cảm biến lấy từ DriverCode trong catalog. Sensor Gateway cần BoardProfile hợp lệ.
+Mẫu một sheet được thay bằng `Danh_Muc`, `San_Pham` và `Nhap_Kho_Serial` cho Admin. Danh mục liên kết SKU, còn mã phiếu nhóm các serial có cùng ngày nhập. Serial nhập hợp lệ vào `Available`. Giá nhập ghi trên từng serial và độc lập với giá thuê công khai. Phép đo của SKU cảm biến lấy từ DriverCode trong catalog, Sensor Gateway cần BoardProfile hợp lệ. Dòng tham chiếu SKU tồn tại không đổi driver, BoardProfile, phép đo hay các thuộc tính đã xác nhận của SKU.
 
 Xem trước không ghi dữ liệu. Lỗi phải ghi tên sheet, dòng và cột. Khi xác nhận, Backend đọc lại workbook, khóa các SKU liên quan, kiểm tra trùng và lưu toàn bộ danh mục, SKU, phiếu, serial cùng biến động kho trong một giao dịch. Tệp giống hệt một lần nhập thành công trả lại các phiếu cũ. Mọi xung đột với danh mục, SKU hoặc serial đã tồn tại cần xử lý trước khi xác nhận.
 
-Sai lệch cần xử lý: nhánh báo cáo lắp đặt ngoài luồng hồ sơ đã thanh toán vẫn còn điều kiện OWNER_CONFIRMED trước duyệt trong InstallationReportRepository và InstallationReports.jsx. Cần thống nhất phạm vi hồ sơ phải chuyển sang luồng hiện hành trước khi sửa. MF03 là quy trình dịch vụ riêng: ServiceReportRepository yêu cầu chủ vườn xác nhận vận hành và có biên bản bàn giao trước khi Admin duyệt.
+Hợp đồng giấy vẫn theo nhánh lắp đặt legacy với `OWNER_CONFIRMED` trước khi Admin duyệt. Với hồ sơ điện tử MF01 đã thanh toán cọc, Admin duyệt báo cáo hoàn chỉnh trước khi chủ hợp đồng nghiệm thu. MF03 dùng xác nhận vận hành của chủ hợp đồng trước khi Admin đóng công việc dịch vụ.
 
 ServicePlan lifecycle: PROPOSED -> APPROVED -> EXECUTED -> APPLIED, or PROPOSED ->
 REJECTED. Admin reviews before work; final report approval commits the equipment
@@ -699,15 +701,15 @@ Passwords:
 - never plaintext
 - always hashed
 
-Yêu cầu quên mật khẩu trả phản hồi chung và được xử lý qua hàng đợi. Tài khoản đang hoạt động có thể nhận mã ngẫu nhiên gồm 6 chữ số, kể cả số 0 đầu. Backend chỉ lưu HMAC gắn với tài khoản. Mã có hạn 15 phút, dùng một lần và mất hiệu lực sau 5 lần nhập sai. Mỗi tài khoản có tối đa 3 lượt cấp trong một giờ, cách nhau ít nhất 60 giây. Sau tổng cộng 10 lần nhập sai trong một giờ, việc cấp và xác minh mã số tạm dừng đến hết cửa sổ. Bộ đếm theo tài khoản giữ nguyên khi gửi lại, còn đăng nhập bằng mật khẩu vẫn khả dụng. Backend có giới hạn theo IP bổ sung. Phản hồi tiếp nhận không xác nhận thư đã gửi.
+Yêu cầu quên mật khẩu hợp lệ về định dạng trả phản hồi chung và được xử lý qua hàng đợi. Tài khoản đang hoạt động có thể nhận mã ngẫu nhiên gồm 6 chữ số, kể cả số 0 đầu. Backend chỉ lưu HMAC gắn với tài khoản. Mã có hạn 15 phút, dùng một lần và mất hiệu lực sau 5 lần nhập sai. Mỗi tài khoản có tối đa 3 lượt cấp trong một giờ, cách nhau ít nhất 60 giây. Sau 10 lần xác minh mã sai trong một giờ tính từ lần sai đầu của cửa sổ, việc cấp và xác minh mã số tạm dừng đến hết cửa sổ. Bộ đếm theo tài khoản giữ nguyên khi gửi lại, còn đăng nhập bằng mật khẩu vẫn khả dụng. API áp dụng thêm giới hạn trượt 30 yêu cầu cấp và 100 yêu cầu xác minh theo IP trong 5 phút. Vượt giới hạn IP nhận 429. Phản hồi tiếp nhận không xác nhận thư đã gửi.
 
 Khi Admin cấp tài khoản Kỹ sư nông nghiệp (AE), Kỹ thuật viên (KTV) hoặc Chủ nông trại, Backend sinh ngẫu nhiên mật khẩu ban đầu, lưu hash và ghi một thông báo email cùng giao dịch tạo tài khoản. Quy tắc này cũng áp dụng cho FarmOwner mới khi Admin xác nhận hồ sơ đã thanh toán. FarmOwner hiện có tiếp tục dùng mật khẩu hiện hành và vẫn nhận thông báo bổ sung thông tin bên thuê theo hồ sơ.
 
-Email chào mừng gửi liên kết thiết lập mật khẩu một lần, có hiệu lực 24 giờ từ lúc cấp tài khoản. Link dùng HTTPS từ `PUBLIC_BASE_URL` của stack và mở lại màn đặt mật khẩu hiện có. Email khôi phục và gửi lại dùng chung mẫu, kèm mã có hạn 15 phút. Các email đều có HTML UTF-8 và nội dung văn bản thay thế. Mã hoặc token thô chỉ dùng để gửi, xác thực và hiển thị trong thư. Lịch sử lưu trạng thái, thời điểm gửi và lỗi đã rút gọn.
+Email chào mừng gửi link thiết lập một lần có hạn 24 giờ từ lúc cấp. Link dùng HTTPS từ `PUBLIC_BASE_URL` của stack và mở màn thiết lập mật khẩu. Email dùng họ tên, địa chỉ và vai trò thực của người nhận. Email khôi phục và gửi lại dùng chung mẫu, có họ tên thực, mã và thời hạn 15 phút. Cả hai có HTML UTF-8, văn bản thuần và năm theo thời điểm tạo thư. Lịch sử lưu trạng thái, thời điểm gửi và lỗi đã rút gọn. Mật khẩu, mã hoặc token thô không nằm trong lịch sử.
 
 Token thiết lập và mã dài đã phát hành vẫn dùng được theo hạn gốc. Trên màn khôi phục, người dùng có thể dán nguyên mã dài cũ. Mã 6 chữ số mới luôn được xác minh cùng email của tài khoản.
 
-Tài khoản và trạng thái thanh toán được lưu trước khi gửi email. Worker có thể thử lại khi SMTP xác nhận từ chối thư, với khoảng chờ 1, 2 và 4 phút. Nếu kết quả gửi không xác định, giữ trạng thái lỗi để tránh gửi trùng. Khi thư không đến hoặc link hết hạn, người dùng dùng **Quên mật khẩu**. Một mã khôi phục mới thay thế link hoặc mã trước đó.
+Tài khoản và trạng thái thanh toán được lưu trước khi gửi email. Worker email thiết lập có thể thử lại khi SMTP xác nhận từ chối thư, với khoảng chờ 1, 2 và 4 phút, nếu link còn dùng được. Kết quả không xác định chuyển sang lỗi để tránh gửi trùng. Thư mã khôi phục được thử gửi một lần cho lượt cấp. Khi thư không đến hoặc link hết hạn, người dùng dùng **Quên mật khẩu** để yêu cầu mã mới sau thời gian chờ. Mã mới thay link hoặc mã trước đó.
 
 Changing one's password requires a valid human JWT and the current password. Reset and change require a new password of 6–1024 characters and invalidate all old access/refresh sessions and outstanding reset tokens. Concurrent resets cannot both succeed. Account password versions also reject tokens issued concurrently using stale credentials.
 
@@ -1183,11 +1185,13 @@ The worker recovers a missing first checkout from the approved proposal or accep
 2. Commit and push the B9.4.2 code, pass CI and merge both pull requests.
 3. Complete B9.4.2-DOC, the detailed MF01 business specification for the capstone submission.
 4. Commit and push the MF01 documentation, pass CI and merge the documentation pull request.
-5. Complete B9.4.3 for Docker deployment and live Gmail and PayOS verification.
-6. Complete three-sheet inventory Excel import and DriverCode.
+5. B9.4.3 đã triển khai cấp tài khoản, khôi phục mật khẩu và sửa tại chỗ MF03. Đã kiểm thử PayOS mock và callback mẫu lúc đăng ký webhook. Giao dịch thật và giao thư đến hộp Gmail thật tiếp tục xác minh riêng.
+6. B9.4.4 đã đưa workbook ba sheet, DriverCode và BoardProfile vào bản chạy Docker. Kiểm chứng thiết bị và firmware vật lý thuộc luồng lắp đặt.
 7. Complete B9.5 CropFlex.
 8. Continue the agreed roadmap.
 
-### B9.4.3 — Docker deployment and live payment and email verification
+### B9.4.3–B9.4.4 · Điều kiện triển khai và xác minh
 
-Xác minh migration trên PostgreSQL cô lập, sao lưu database UAV và kiểm tra phục hồi trước khi áp dụng migration nghiệp vụ. Kiểm tra Cloudflare Tunnel, PUBLIC_BASE_URL và webhook PayOS sau khi cập nhật. Dùng TestMailbox hoặc SMTP loopback, PostgreSQL cô lập và PayOS mock cho kiểm thử tự động. Người dùng xác nhận và tự thực hiện thanh toán thật, sau đó đối chiếu webhook, trạng thái thu tiền và kích hoạt hợp đồng. Xem [kết quả kiểm thử và triển khai B9.4.3 + B9.4.4](MF01_BUSINESS_WORKFLOWS.md#kiem-tra-day-du) trong đặc tả MF01.
+Xác minh migration trên PostgreSQL cô lập, sao lưu database UAV và kiểm tra phục hồi trước khi áp dụng migration nghiệp vụ. Sau khi cập nhật origin công khai, xác minh đường dẫn HTTPS, return/cancel URL, email và callback đăng ký webhook. Callback đăng ký chứng minh Backend nhận và xác thực được thông điệp của nhà cung cấp. Khi có giao dịch thật do người dùng thực hiện, đối chiếu riêng đơn hàng, tiền đã thu và điều kiện kích hoạt hợp đồng.
+
+Kiểm thử tự động và thao tác trình duyệt do Codex thực hiện dùng TestMailbox hoặc SMTP giả trên loopback, PostgreSQL cô lập khi có ghi và PayOS mock cho luồng thanh toán. Điều này áp dụng cho email phát sinh từ worker. Xác minh API và database đúng lượt chạy trước khi nhập dữ liệu. Khi thiếu môi trường cô lập, dừng kiểm thử. Với Docker nghiệp vụ, localhost:8081 hoặc Tunnel, kiểm tra chỉ đọc. Gửi Gmail thật chỉ khi có cho phép rõ ràng. Xem [mức triển khai và kiểm chứng](MF01_BUSINESS_WORKFLOWS.md#kiem-chung-b943-b944).
