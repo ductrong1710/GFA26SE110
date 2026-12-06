@@ -15,7 +15,7 @@ export default function EquipmentPage() {
   const totalPages = Math.ceil(devices.length / pageSize)
   const visibleDevices = devices.slice((page - 1) * pageSize, page * pageSize)
   return <div className="equipment-page">
-    <SiteHeader innerPage />
+    <SiteHeader />
     <main>
       <section className="equipment-page-intro page-width" aria-labelledby="equipment-page-title">
         <Breadcrumb parents={[{ to: '/', label: 'Trang chủ' }]} current="Thiết bị" />

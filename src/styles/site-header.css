@@ -1,0 +1,171 @@
+html:has(.public-header) {
+  --home-forest: #07503f;
+  --home-cream: #f1efdf;
+  --home-sage: #b8c9a9;
+  --public-header-rgb: 0 89 76;
+  --public-header-height: 76px;
+  --public-header-ink: #fff;
+}
+
+html:has(.home-header) {
+  /* Keep the existing spacing inside the video Hero. */
+  --home-gutter: clamp(18px, 6vw, 132px);
+  --home-header-height: 110px;
+  scroll-padding-top: calc(var(--home-header-measured, var(--public-header-height)) + 16px);
+  scroll-behavior: auto;
+}
+
+#root .public-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  isolation: isolate;
+  color: var(--public-header-ink);
+  background-color: rgb(var(--public-header-rgb));
+}
+
+#root .public-header.home-header {
+  --home-header-opacity: 0;
+  position: fixed;
+  inset: 0 0 auto;
+  background-color: rgb(var(--public-header-rgb) / var(--home-header-opacity));
+}
+
+.home-header::before {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: clamp(150px, 20svh, 220px);
+  background: linear-gradient(to bottom, rgb(7 32 24 / 78%), rgb(7 32 24 / 66%) 64px, rgb(7 32 24 / 27%) 110px, transparent);
+  content: '';
+  pointer-events: none;
+  opacity: calc(1 - var(--home-header-opacity));
+}
+
+.public-header-inner {
+  min-height: var(--public-header-height);
+  padding-inline: max(6%, calc((100vw - 1200px) / 2));
+}
+
+#root .public-header .wordmark {
+  flex: none;
+  padding: 8px 13px;
+  color: var(--public-header-ink);
+  font-size: 16px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.public-header .wordmark-mark i {
+  background-color: var(--public-header-ink);
+}
+
+.public-header-nav {
+  gap: clamp(20px, 3vw, 42px);
+}
+
+#root .public-header-nav a {
+  position: relative;
+  color: var(--public-header-ink);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.public-header-nav a::after {
+  position: absolute;
+  inset: auto 25% -7px;
+  height: 2px;
+  background: currentColor;
+  content: '';
+  transform: scaleX(0);
+  transition: transform 250ms ease;
+}
+
+.public-header-nav a:is([aria-current], :hover, :focus-visible)::after {
+  transform: scaleX(1);
+}
+
+#root .public-header .public-header-toggle {
+  display: none;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+}
+
+#root .public-header .public-header-login {
+  height: 40px;
+  padding-inline: 15px;
+  color: var(--home-forest);
+  background-color: var(--home-cream);
+  border-color: var(--home-cream);
+  font-size: 13px;
+  box-shadow: none;
+  transition: transform 250ms ease, background-color 300ms ease, border-color 300ms ease, color 300ms ease;
+}
+
+#root .public-header .public-header-login:is(:hover, :active) {
+  background-color: var(--home-sage);
+  border-color: var(--home-sage);
+}
+
+#root .public-header .public-header-login:hover {
+  transform: translateY(-2px);
+}
+
+#root .public-header .public-header-login:active {
+  transform: scale(.98);
+}
+
+#root .public-header :is(a, button):focus-visible {
+  outline: 2px solid var(--public-header-ink);
+  outline-offset: 4px;
+}
+
+.public-nav-drawer :is(a, button, [role='menuitem']):focus-visible {
+  outline: 2px solid #07503f;
+  outline-offset: 2px;
+}
+
+.public-nav-drawer .ant-menu-item a {
+  display: block;
+}
+
+@media (992px <= width <= 1120px) {
+  html:has(.home-header) {
+    --home-gutter: 4vw;
+  }
+}
+
+@media (width < 992px) {
+  html:has(.home-header) {
+    --home-header-height: 96px;
+  }
+
+  #root .public-header .public-header-nav {
+    display: none;
+  }
+
+  #root .public-header .public-header-toggle {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 680px) {
+  html:has(.public-header) {
+    --public-header-height: 66px;
+  }
+}
+
+@media (max-width: 600px) {
+  html:has(.home-header) {
+    --home-header-height: 80px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #root .public-header .public-header-login:is(:hover, :active) {
+    transform: none;
+  }
+}

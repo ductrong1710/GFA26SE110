@@ -8,5 +8,5 @@ export default function NotFoundPage({ application = false }) {
     <Link to={application ? '/app/dashboard' : '/'}>{application ? 'Về tổng quan' : 'Trở về trang chủ'}</Link>
   </section>
 
-  return application ? content : <><SiteHeader innerPage /><main>{content}</main><SiteFooter innerPage /></>
+  return application ? content : <><SiteHeader /><main>{content}</main><SiteFooter innerPage /></>
 }

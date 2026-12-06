@@ -25,7 +25,7 @@ export default function EquipmentDetailPage() {
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [id])
 
   return <div className="equipment-page">
-    <SiteHeader innerPage />
+    <SiteHeader />
     <main className="equipment-detail">
       <Breadcrumb parents={[{ to: '/', label: 'Trang chủ' }, { to: '/thiet-bi', label: 'Thiết bị' }]}
         current={data?.title ?? 'Chi tiết thiết bị'} />
