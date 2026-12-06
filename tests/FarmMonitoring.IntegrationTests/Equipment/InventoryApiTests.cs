@@ -2,6 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ClosedXML.Excel;
+using FarmMonitoring.Domain.Entities;
+using FarmMonitoring.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;
 
@@ -18,6 +24,12 @@ public sealed class InventoryApiTests(ApiFactory factory)
         var login = await Data(await admin.PostAsJsonAsync("/api/auth/login",
             new { email = "admin@example.com", password = "Test-password-123!" }));
         admin.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
+        var catalog = await Data(await admin.GetAsync("/api/installations/hardware-catalog"));
+        var drivers = catalog.GetProperty("drivers").EnumerateArray().ToArray();
+        var soilDriver = Assert.Single(drivers, driver => driver.GetProperty("code").GetString() == "SOIL_MOISTURE");
+        Assert.Equal("ANALOG", soilDriver.GetProperty("signal").GetString());
+        Assert.Equal("soil_moisture", Assert.Single(soilDriver.GetProperty("measurements").EnumerateArray()).GetString());
+        Assert.DoesNotContain(drivers, driver => driver.GetProperty("code").GetString() == "SOIL_MOISTURE_ANALOG");
         var dhtSku = "DHT-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
         var soilSku = "SOIL-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
         await Data(await admin.PostAsJsonAsync(Root + "/imports", new
@@ -27,37 +39,78 @@ public sealed class InventoryApiTests(ApiFactory factory)
         }));
 
         var template = await admin.GetByteArrayAsync(Root + "/imports/template");
-        async Task<HttpResponseMessage> Upload(string? measurement)
+        async Task<HttpResponseMessage> Upload(string? measurement, bool preview = false, bool legacy = false)
         {
             using var workbook = new XLWorkbook(new MemoryStream(template));
-            Product(workbook, 2, soilSku, "Soil moisture", "SOIL_MOISTURE_ANALOG");
+            Product(workbook, 2, soilSku, "Soil moisture", "SOIL_MOISTURE");
             var productsSheet = workbook.Worksheet("San_Pham");
             Assert.Equal("soil_moisture", productsSheet.Cell("G2").GetString());
+            var driverRange = Assert.Single(workbook.DefinedNames.Single(x => x.Name == "InventoryDrivers").Ranges);
+            Assert.Contains(driverRange.Cells(), cell => cell.GetString() == "SOIL_MOISTURE");
+            Assert.DoesNotContain(driverRange.Cells(), cell => cell.GetString() == "SOIL_MOISTURE_ANALOG");
             if (measurement is not null)
                 productsSheet.Cell("G2").Value = measurement;
             else
             {
                 var catalogRow = Assert.Single(productsSheet.Column("P").CellsUsed(),
-                    cell => cell.GetString() == "SOIL_MOISTURE_ANALOG").Address.RowNumber;
+                    cell => cell.GetString() == "SOIL_MOISTURE").Address.RowNumber;
                 productsSheet.Cell(catalogRow, 17).Value = "air_temperature";
             }
-            SerialRow(workbook, 2, soilSku, soilSku, soilSku);
+            if (legacy) productsSheet.Cell("F2").Value = "SOIL_MOISTURE_ANALOG";
+            var receipt = legacy ? soilSku + "-OLD" : soilSku;
+            SerialRow(workbook, 2, soilSku, receipt, receipt);
             using var stream = new MemoryStream();
             workbook.SaveAs(stream);
             using var form = new MultipartFormDataContent();
             form.Add(new ByteArrayContent(stream.ToArray()), "file", "NhapKho.xlsx");
-            return await admin.PostAsync(Root + "/imports/excel", form);
+            return await admin.PostAsync(Root + "/imports/excel" + (preview ? "/preview" : ""), form);
         }
         using (var invalid = await Upload("air_temperature")) Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        var preview = await Data(await Upload(null, preview: true));
+        Assert.Empty(preview.GetProperty("issues").EnumerateArray());
+        Assert.Equal("SOIL_MOISTURE", Assert.Single(preview.GetProperty("products").EnumerateArray()).GetProperty("driverCode").GetString());
         await Data(await Upload(null));
+        var legacyPreview = await Data(await Upload(null, preview: true, legacy: true));
+        Assert.Empty(legacyPreview.GetProperty("issues").EnumerateArray());
+        Assert.Equal("SOIL_MOISTURE", Assert.Single(legacyPreview.GetProperty("products").EnumerateArray()).GetProperty("driverCode").GetString());
+        await Data(await Upload(null, legacy: true));
 
         var products = (await Data(await admin.GetAsync(Root + "/products"))).EnumerateArray().ToArray();
         var dht = Assert.Single(products, type => type.GetProperty("sku").GetString() == dhtSku);
         var soil = Assert.Single(products, type => type.GetProperty("sku").GetString() == soilSku);
         Assert.Equal("DHT11", dht.GetProperty("driverCode").GetString());
         Assert.Equal(new[] { "air_humidity", "air_temperature" }, JsonSerializer.Deserialize<string[]>(dht.GetProperty("measurementsJson").GetString()!));
-        Assert.Equal("SOIL_MOISTURE_ANALOG", soil.GetProperty("driverCode").GetString());
+        Assert.Equal("SOIL_MOISTURE", soil.GetProperty("driverCode").GetString());
         Assert.Equal(new[] { "soil_moisture" }, JsonSerializer.Deserialize<string[]>(soil.GetProperty("measurementsJson").GetString()!));
+    }
+
+    [Fact]
+    public async Task UpgradesLegacySoilSkuWithoutChangingOtherHardware()
+    {
+        const string previous = "20261206145950_B944InventoryThreeSheet";
+        const string target = "20261207090000_NormalizeSoilMoistureDriverCode";
+        await using var historical = new ApiFactory { InitialMigration = previous, SeedAccounts = false };
+        await historical.InitializeAsync();
+        await using var scope = historical.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO inventory_device_types ("Sku", "Title", "Active", "DeploymentRole", "DriverCode", "SensorBoardCode", "MeasurementsJson")
+            VALUES ('SOIL-LEGACY', 'Existing probe', TRUE, 'SENSOR', 'SOIL_MOISTURE_ANALOG', NULL, '["soil_moisture"]'),
+                   ('DHT-UNCHANGED', 'Air sensor', TRUE, 'SENSOR', 'DHT11', NULL, NULL),
+                   ('BOARD-UNCHANGED', 'Sensor gateway', TRUE, 'SENSOR_GATEWAY', NULL, 'NODEMCU_V2_ESP12E', NULL)
+            """);
+
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(target);
+        var rows = await db.Set<InventoryDeviceType>().AsNoTracking().Where(x => x.Sku != null)
+            .ToDictionaryAsync(x => x.Sku!);
+        Assert.Equal("SOIL_MOISTURE", rows["SOIL-LEGACY"].DriverCode);
+        Assert.Equal("[\"soil_moisture\"]", rows["SOIL-LEGACY"].MeasurementsJson);
+        Assert.Equal("DHT11", rows["DHT-UNCHANGED"].DriverCode);
+        Assert.Equal("NODEMCU_V2_ESP12E", rows["BOARD-UNCHANGED"].SensorBoardCode);
+        await migrator.MigrateAsync(previous);
+        Assert.Equal("SOIL_MOISTURE_ANALOG", await db.Set<InventoryDeviceType>().Where(x => x.Sku == "SOIL-LEGACY")
+            .Select(x => x.DriverCode).SingleAsync());
     }
 
     [Fact]
@@ -212,7 +265,7 @@ public sealed class InventoryApiTests(ApiFactory factory)
             if (first)
             {
                 Product(workbook, 2, air, "Cảm biến DHT11");
-                Product(workbook, 3, soil, "Cảm biến độ ẩm đất", "SOIL_MOISTURE_ANALOG");
+                Product(workbook, 3, soil, "Cảm biến độ ẩm đất", "SOIL_MOISTURE");
             }
             using var output = new MemoryStream();
             workbook.SaveAs(output);

@@ -17,6 +17,8 @@ public sealed class MissionLifecycle(IMissionRepository repository, TimeProvider
     {
         if (!MissionRules.CanTransition(mission.Status, status))
             throw new ConflictException($"Cannot change mission from {mission.Status} to {status}.");
+        if (mission.RentalRetrievalId != null && status == MissionStatus.COMPLETED && (gatewayId is null || request.ManualCompletion))
+            throw new ConflictException("Chuyến bay kỹ thuật cần kết quả xác thực từ Gateway.");
         if (request.ManualCompletion && (status != MissionStatus.COMPLETED || userId == null || gatewayId != null ||
             string.IsNullOrWhiteSpace(request.Note)))
             throw new ValidationException("Manual completion requires an operator statement and an authenticated human completion action.");
@@ -99,7 +101,7 @@ public sealed class MissionLifecycle(IMissionRepository repository, TimeProvider
     public Task ValidateRental(Mission mission, CancellationToken ct) => repository.EnsureRentalAsync(mission, clock.GetUtcNow(), ct);
     public async Task CheckOverlap(Mission mission, bool starting, CancellationToken ct)
     {
-        var scope = currentUser.UserId.HasValue ? await access.GetScopeAsync(ct) : null;
+        var scope = mission.RentalRetrievalId is null && currentUser.UserId.HasValue ? await access.GetScopeAsync(ct) : null;
         var conflicts = await repository.ReservationConflictsAsync(mission, starting, scope, ct);
         if (conflicts.Count > 0)
             throw new ConflictException("The UAV or gateway is already reserved. " + string.Join("; ", conflicts));

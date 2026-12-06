@@ -186,7 +186,8 @@ public sealed partial class InventoryRepository
             Issue("DriverCode", "Cảm biến cần driver trong catalog. Các loại khác để trống.");
         if (row.DeploymentRole == "SENSOR_GATEWAY" ? InstallationHardwareCatalog.Board(row.BoardProfile) is null : row.BoardProfile is not null)
             Issue("BoardProfile", "Sensor Gateway cần profile board trong catalog. Các loại khác để trống.");
-        if (current is not null && current.DriverCode != row.DriverCode) Issue("DriverCode", "Driver khác SKU hiện tại.");
+        if (current is not null && InstallationHardwareCatalog.CanonicalDriverCode(current.DriverCode) != row.DriverCode)
+            Issue("DriverCode", "Driver khác SKU hiện tại.");
         if (current is not null && current.SensorBoardCode != row.BoardProfile) Issue("BoardProfile", "Profile board khác SKU hiện tại.");
         if (row.Measurements is { } raw && !NormalizeMeasurements(raw).SequenceEqual(MeasurementsFor(row), StringComparer.OrdinalIgnoreCase))
             Issue("Chức năng đo", "Chức năng đo cảm biến phải khớp driver.");

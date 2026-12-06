@@ -13,24 +13,30 @@ using Microsoft.EntityFrameworkCore;
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class InstallationFieldRepository(AppDbContext db, IInstallationJobRepository jobs,
-    IRentalEntitlementService entitlements, IPayOsClient payOs, ElectronicRentalRepository rentals, FarmRentalTestingOptions? farmRentalTesting = null) : IInstallationFieldRepository
+    IRentalEntitlementService entitlements, IPayOsClient payOs, ElectronicRentalRepository rentals, TimeProvider clock,
+    FarmRentalTestingOptions? farmRentalTesting = null) : IInstallationFieldRepository
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private DbSet<InstallationTrip> Trips => db.Set<InstallationTrip>();
     private DbSet<InstallationDeviceSetup> Setups => db.Set<InstallationDeviceSetup>();
     private DbSet<InstallationDeviceFault> Faults => db.Set<InstallationDeviceFault>();
 
-    private sealed record Scope(InstallationJob Job, InstallationRequest Request, bool Technician, bool Admin, RentalZoneExpansion? Expansion = null);
+    private sealed record Scope(InstallationJob Job, InstallationRequest Request, bool Technician, bool Admin,
+        RentalZoneExpansion? Expansion = null, CropConversionInstallation.Work? Crop = null);
     private sealed record Line(int Id, int? ZoneId, int TypeId, int Quantity, string[] Measurements, string Name, string? Sku, string? DeploymentRole = null, int? PublicContentId = null);
-    private sealed record Layout(Line[] Lines, FieldZone[] Zones, BoundaryPolygon? Farm, InstallationSurveyGeometry? Survey = null, SurveyCheck[]? Checks = null);
+    private sealed record Layout(Line[] Lines, FieldZone[] Zones, BoundaryPolygon? Farm, InstallationSurveyGeometry? Survey = null,
+        SurveyCheck[]? Checks = null, CropConversionInstallation.Work? Crop = null);
     private const string Pending = "PENDING";
     private const string Approved = "APPROVED";
     private const string Returned = "RETURNED";
 
-    private async Task<Scope> ScopeAsync(int jobId, int actor, bool write, CancellationToken ct)
+    private async Task<Scope> ScopeAsync(int jobId, int actor, bool write, CancellationToken ct, bool returning = false)
     {
         if (write)
+        {
             await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actor} FOR UPDATE").LoadAsync(ct);
+            await CropConversionInstallation.LockForJobAsync(db, jobId, ct);
+        }
         var roles = await db.UserRoles.Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
         var job = await (write
                 ? db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {jobId} FOR UPDATE")
@@ -42,10 +48,13 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         var request = await db.InstallationRequests.AsNoTracking().Include(x => x.Farm)
             .Include(x => x.Proposal).ThenInclude(x => x.Lines)
             .SingleAsync(x => x.Id == job.InstallationRequestId, ct);
-        if ((request.SurveyZoneLinksJson is null && request.RentalSupplementId is null) || job.TripPlanJson is null)
+        if ((request.SurveyZoneLinksJson is null && request.RentalSupplementId is null && request.CropConversionEstimateId is null) || job.TripPlanJson is null)
             throw new ConflictException("Nhiệm vụ này thuộc luồng lắp đặt lịch sử.");
         var expansion = await ZoneExpansionRepository.ForProposalAsync(db, request.ProposalId, ct);
-        return new(job, request, technician, admin, expansion);
+        var crop = request.CropConversionEstimateId.HasValue ? await CropConversionInstallation.LoadAsync(db, request, ct) : null;
+        if (write && crop is not null && !returning)
+            CropConversionInstallation.RequireReady(crop, clock.GetUtcNow());
+        return new(job, request, technician, admin, expansion, crop);
     }
 
     private static void Require(Scope scope, bool admin, int revision)
@@ -57,6 +66,24 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
     private async Task<Layout> LayoutAsync(Scope scope, CancellationToken ct)
     {
         var request = scope.Request;
+        if (request.CropConversionEstimateId.HasValue)
+        {
+            var crop = scope.Crop ?? await CropConversionInstallation.LoadAsync(db, request, ct);
+            var zone = await db.Zones.AsNoTracking().SingleAsync(x => x.Id == crop.Conversion.ZoneId && x.FarmId == request.FarmId, ct);
+            var typeIds = crop.NewEquipment.Select(x => x.Item.NewDevice!.TypeId).Distinct().ToArray();
+            var types = await db.Set<InventoryDeviceType>().Where(x => typeIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+            var cropLines = crop.NewEquipment.Select(x =>
+            {
+                var item = x.Item.NewDevice!;
+                var type = types[item.TypeId];
+                return new Line(x.Key, zone.Id, item.TypeId, x.Item.Quantity,
+                    Read<string[]>(type.MeasurementsJson ?? "[]").Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                    item.Name, item.Sku, type.DeploymentRole, item.ProductId);
+            }).ToArray();
+            return new(cropLines, [new FieldZone(zone.Id, zone.Name, crop.Conversion.RequestedCrop,
+                BoundaryGeometry.Deserialize(zone.BoundaryGeoJson))], BoundaryGeometry.Deserialize(request.Farm.BoundaryGeoJson),
+                Crop: crop);
+        }
         if (request.RentalSupplementId is int supplement)
         {
             var sourceRow = await db.Set<RentalSupplement>().AsNoTracking().Include(x => x.RentalZone)
@@ -153,17 +180,32 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
     public async Task TransitionAsync(int jobId, int actor, string action, FieldVersion request, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var scope = await ScopeAsync(jobId, actor, true, ct);
+        var scope = await ScopeAsync(jobId, actor, true, ct, returning: action is "start-return" or "finish-return");
         Require(scope, false, request.ExpectedRevision);
         var job = scope.Job;
         if (action == "depart")
         {
+            if (scope.Crop is not null)
+                await TechnicianCalendar.EnsureCropWorkDayAsync(db, actor, now, jobId, now, ct);
+            var emptyCropStock = scope.Crop is { NewEquipment.Length: 0 } &&
+                await db.Set<InstallationStockReport>().AnyAsync(x => x.JobId == jobId && x.Status == InstallationStockReportStatus.Approved &&
+                    x.Serials.All(s => s.ReleasedAt != null || s.Device.Status != InventoryDeviceStatus.Issued), ct);
             if (job.Status.CurrentStatus() != InstallationJobStatus.READY_TO_TRAVEL ||
-                !await ApprovedSerials(job.Id).AnyAsync(x => x.ReleasedAt == null && x.Device.Status == InventoryDeviceStatus.Issued, ct))
+                !emptyCropStock && !await ApprovedSerials(job.Id).AnyAsync(x => x.ReleasedAt == null && x.Device.Status == InventoryDeviceStatus.Issued, ct))
                 throw new ConflictException("Nhiệm vụ chưa được duyệt xuất kho.");
             if (await Trips.AnyAsync(x => x.TechnicianId == actor && x.DepartedAt != null && x.ReturnedAt == null, ct))
                 throw new ConflictException("Kỹ thuật viên còn chuyến công tác chưa về trụ sở.");
             var trip = await Trips.SingleOrDefaultAsync(x => x.JobId == jobId && x.ReturnedAt == null, ct);
+            if (trip?.SupplementSourceReportId != null)
+            {
+                await RequireSupplementStockAsync(trip, ct);
+                var plan = Read<InstallationTripPlan>(trip.PlanJson);
+                if (now < plan.EarliestDepartureAt || now >= plan.ExpectedReturnAt ||
+                    await TechnicianCalendar.BusyAsync(db, actor, now, plan.ExpectedReturnAt, job.Id, null, ct, now,
+                        true, fieldAppointment: plan.AppointmentAt))
+                    throw new ConflictException("Chưa đến giờ xuất phát, chuyến đã quá giờ hoặc lịch KTV bị trùng.");
+                await TechnicianCalendar.EnsureCropWorkDayAsync(db, actor, plan.AppointmentAt, job.Id, now, ct, retrievalWork: true);
+            }
             if (trip is null)
             {
                 var previous = await Trips.Where(x => x.JobId == jobId).MaxAsync(x => (int?)x.Number, ct) ?? 0;
@@ -186,11 +228,16 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
                     job.Status = InstallationJobStatus.AT_FARM;
                     break;
                 case "start-installation" when trip.ArrivedAt != null && trip.InstallationStartedAt == null:
+                    if (trip.SupplementSourceReportId != null && now < Read<InstallationTripPlan>(trip.PlanJson).AppointmentAt)
+                        throw new ConflictException("Chưa đến giờ hẹn quay lại đã xác nhận.");
                     trip.InstallationStartedAt = now;
                     job.Status = InstallationJobStatus.IN_PROGRESS;
                     break;
-                case "start-return" when trip.InstallationCompletedAt != null && trip.ReturnStartedAt == null:
+                case "start-return" when trip.ReturnStartedAt == null && (trip.InstallationCompletedAt != null ||
+                        scope.Crop is { } work && !CropConversionInstallation.IsReady(work, now) && trip.DepartedAt != null):
                     trip.ReturnStartedAt = now;
+                    if (trip.InstallationCompletedAt is null)
+                        job.Status = InstallationJobStatus.WAITING_SUPPLEMENT;
                     break;
                 case "finish-return" when trip.ReturnStartedAt != null && trip.ReturnedAt == null:
                     if (trip.TechnicianId != actor)
@@ -222,7 +269,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         var actual = draft?.Geometry ?? stored?.ActualGeometry;
         if (required) layout = WithActualGeometry(layout, actual);
         var devices = await DevicesAsync(scope, layout, ct);
-        var faults = await FaultViewsAsync(jobId, ct);
+        var faults = await FaultViewsAsync(jobId, ct, layout);
         var remote = scope.Technician ? await RemoteResolutionAsync(scope.Job, ct) : null;
         var tripViews = trips.Length > 0 ? trips.Select(TripView).ToArray() :
             [new FieldTripView(0, 1, Read<InstallationTripPlan>(scope.Job.TripPlanJson!), null, null, null, null, null, null)];
@@ -231,7 +278,10 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             ? SurveyVerification.View(checks, draft?.Verification ?? stored?.Verification?.Results ?? [], actual, layout.Survey) : null;
         var attempt = await LatestTestAsync(jobId, ct);
         var block = await ReportBlockAsync(required ? layout : layout with { Survey = null }, devices, actual, verification,
-            attempt, now, ct, review: scope.Job.Status == InstallationJobStatus.REWORK);
+            attempt, now, ct, review: scope.Job.Status == InstallationJobStatus.REWORK,
+            cropActions: draft?.Report.CropActions ?? stored?.CropActions);
+        if (scope.Crop is null && scope.Expansion is null && scope.Request.RentalSupplementId is null)
+            devices = await EvaluateFieldResultsAsync(devices, attempt, ct);
         var attempts = attempt is null ? [] : await TestAttempts.AsNoTracking().Where(row => row.InstallationJobId == jobId).ToArrayAsync(ct);
         var result = attempt is null ? null : Evidence(attempt).Results;
         var entries = attempts.SelectMany(row => Evidence(row).Remediations ?? []).ToArray();
@@ -242,19 +292,33 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             entries.Count(entry => entry.Action == "repair"), entries.Count(entry => entry.Action == "replace"),
             result?.Count(row => row.Status != InstallationTestSensorStatus.Passed) ?? 0, reporting,
             entries.Count(entry => entry.Action == "unresolved"));
-        var stockReturns = trips.LastOrDefault() is { ReturnStartedAt: not null, ReturnedAt: null } returning
+        var returning = trips.LastOrDefault();
+        var canReturnUnusedMain = returning is not null && reports.FirstOrDefault(row => row.FieldTripId == returning.Id &&
+            row.FieldComplete == false && row.Approved != false) is { } incomplete && Snapshot(incomplete.FieldSnapshotJson)?.Shortages is not null;
+        var stockReturns = returning is { ReturnStartedAt: not null, ReturnedAt: null }
             ? await StockReturnQuery(jobId, returning).Select(row => new FieldStockReturnCandidate(
                 row.Id, row.Device.DeviceCode, db.Set<InventoryDeviceType>().Where(type => type.Id == row.Device.ProductId)
                     .Select(type => type.Title).Single(), db.Set<InventoryDeviceType>().Where(type => type.Id == row.Device.ProductId)
                     .Select(type => type.Sku).Single(), row.Device.Status == InventoryDeviceStatus.Damaged ? "damaged" :
-                    row.ProposalLineId == null && row.RentalSupplementLineId == null ? "good" : "missing")).ToArrayAsync(ct) : null;
+                    row.ProposalLineId == null && row.RentalSupplementLineId == null && row.CropConversionLineNo == null ? "good" : "missing",
+                row.Device.Status == InventoryDeviceStatus.Issued && (canReturnUnusedMain ||
+                    row.ProposalLineId == null && row.RentalSupplementLineId == null && row.CropConversionLineNo == null))).ToArrayAsync(ct) : null;
         var retained = stockReturns is null ? 0 : await ApprovedSerials(jobId).CountAsync(row =>
             row.ReleasedAt == null && Setups.Any(setup => setup.StockSerialId == row.Id && setup.ReleasedAt == null), ct);
+        var cropReturns = scope.Admin && layout.Crop?.Conversion.Status == CropConversionStatus.Completed
+            ? await CropReturns(scope).Select(row => new FieldStockReturnCandidate(
+                row.Id, row.Device.DeviceCode, db.Set<InventoryDeviceType>().Where(type => type.Id == row.Device.ProductId)
+                    .Select(type => type.Title).Single(),
+                db.Set<InventoryDeviceType>().Where(type => type.Id == row.Device.ProductId).Select(type => type.Sku).Single(),
+                "missing")).ToArrayAsync(ct) : null;
+        var canReturnAfterExpiry = scope.Technician && layout.Crop is { } currentCrop &&
+            !CropConversionInstallation.IsReady(currentCrop, now) && trips.LastOrDefault() is { DepartedAt: not null, ReturnedAt: null };
         return new(scope.Job.Revision, scope.Job.Status.CurrentStatus().ToString(), scope.Technician, scope.Admin, now,
             tripViews, layout.Zones, layout.Farm, Requirements(layout), devices, faults.Select(x => x with { Images = null }).ToArray(),
             reports.Select(ReportView).ToArray(), draft?.Report, block.Reason is null,
             remote is null ? null : remote.OtherIssue ? devices.Where(IsMain).Select(x => x.SerialId).ToArray() : remote.AffectedSerialIds,
-            required, actual, layout.Survey, verification, CanConfigureFarm(scope), readiness, stockReturns, retained);
+            required, actual, layout.Survey, verification, CanConfigureFarm(scope), readiness, stockReturns, retained,
+            layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages);
     }
 
     private bool CanConfigureFarm(Scope scope) =>
@@ -285,5 +349,6 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         .Select(x => x.FieldSnapshotJson).FirstOrDefaultAsync(ct));
 
     private static FieldRequirement[] Requirements(Layout layout) => layout.Lines
-        .Select(x => new FieldRequirement(x.Id, x.ZoneId, x.Quantity, x.Name, x.Sku, x.ZoneId.HasValue ? "ZONE" : "FARM")).ToArray();
+        .Select(x => new FieldRequirement(x.Id, x.ZoneId, x.Quantity, x.Name, x.Sku, x.ZoneId.HasValue ? "ZONE" : "FARM",
+            x.TypeId)).ToArray();
 }

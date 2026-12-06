@@ -180,18 +180,21 @@ public sealed partial class ConsultationRepository : IPayOsRepository
     {
         var now = DateTimeOffset.UtcNow;
         var rows = db.Set<PayOsTransaction>().AsNoTracking()
-            .Where(x => x.PaymentType == "SITE_VISIT" || x.PaymentType == "RENTAL_DEPOSIT" || x.PaymentType == "RENTAL_BALANCE" || x.PaymentType == ZoneExpansionRepository.PaymentType)
+            .Where(x => x.PaymentType == "SITE_VISIT" || x.PaymentType == "RENTAL_DEPOSIT" || x.PaymentType == "RENTAL_BALANCE" ||
+                x.PaymentType == ZoneExpansionRepository.PaymentType || x.PaymentType == CropConversionRepository.PaymentType)
             .Select(x => new {
-                x.Id, x.OrderCode, x.PaymentType, x.AmountVnd, x.CreatedAt, x.PaidAt, x.ExpiresAt, x.RentalProposalId, x.ElectronicRentalId,
+                x.Id, x.OrderCode, x.PaymentType, x.AmountVnd, x.CreatedAt, x.PaidAt, x.ExpiresAt, x.RentalProposalId, x.ElectronicRentalId, x.CropConversionId,
                 ZoneExpansionId = x.ZoneExpansionQuoteId == null ? null : (int?)db.Set<RentalZoneExpansionQuote>().Where(q => q.Id == x.ZoneExpansionQuoteId).Select(q => q.ExpansionId).FirstOrDefault(),
                 Status = x.Status == "PENDING" && x.ExpiresAt <= now ||
                     x.PaymentType == "RENTAL_BALANCE" && x.Status != "SUCCEEDED" && x.ProviderCode == "00"
                     ? "RECONCILIATION_REQUIRED" : x.Status,
                 ConsultationId = x.PaymentType == "SITE_VISIT" ? x.Proposal.ConsultationId
                     : x.PaymentType == "RENTAL_BALANCE" ? x.ElectronicRental!.Proposal.ConsultationId
+                    : x.CropConversionId != null ? db.Set<CropConversion>().Where(c => c.Id == x.CropConversionId).Select(c => c.ConsultationId).FirstOrDefault()
                     : x.ZoneExpansionQuoteId != null ? db.Set<RentalZoneExpansionQuote>().Where(q => q.Id == x.ZoneExpansionQuoteId).Select(q => q.Expansion.ConsultationId).FirstOrDefault() : x.RentalProposal!.ConsultationId,
                 CustomerName = x.PaymentType == "SITE_VISIT" ? x.Proposal.Consultation.CustomerName
                     : x.PaymentType == "RENTAL_BALANCE" ? x.ElectronicRental!.Proposal.Consultation.CustomerName
+                    : x.CropConversionId != null ? db.Set<CropConversion>().Where(c => c.Id == x.CropConversionId).Select(c => c.Consultation.CustomerName).FirstOrDefault()!
                     : x.ZoneExpansionQuoteId != null ? db.Set<RentalZoneExpansionQuote>().Where(q => q.Id == x.ZoneExpansionQuoteId).Select(q => q.Expansion.Consultation.CustomerName).FirstOrDefault()! : x.RentalProposal!.Consultation.CustomerName
             });
         if (query.OrderCode is long order) rows = rows.Where(x => x.OrderCode == order);
@@ -207,7 +210,7 @@ public sealed partial class ConsultationRepository : IPayOsRepository
         var items = await rows.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(x => new PaymentListItem(x.OrderCode, x.ConsultationId, x.RentalProposalId, x.CustomerName,
-                x.PaymentType, x.AmountVnd, x.Status, x.CreatedAt, x.PaidAt, x.ExpiresAt, x.ElectronicRentalId, x.ZoneExpansionId)).ToArrayAsync(ct);
+                x.PaymentType, x.AmountVnd, x.Status, x.CreatedAt, x.PaidAt, x.ExpiresAt, x.ElectronicRentalId, x.ZoneExpansionId, x.CropConversionId)).ToArrayAsync(ct);
         return new(items, total, query.Page, query.PageSize);
     }
 
@@ -256,7 +259,8 @@ public sealed partial class ConsultationRepository : IPayOsRepository
         var row = await db.Set<PayOsTransaction>().AsNoTracking().Include(x => x.Proposal).ThenInclude(x => x!.Consultation)
             .Include(x => x.RentalProposal).ThenInclude(x => x!.Consultation).SingleOrDefaultAsync(x => x.OrderCode == orderCode, ct);
         if (row is null) return null;
-        if (row.PaymentType is "RENTAL_BALANCE" or RentalSupplementRepository.ServicePaymentType or RentalSupplementRepository.RentPaymentType or ZoneExpansionRepository.PaymentType)
+        if (row.PaymentType is "RENTAL_BALANCE" or RentalSupplementRepository.ServicePaymentType or RentalSupplementRepository.RentPaymentType
+            or ZoneExpansionRepository.PaymentType or CropConversionRepository.PaymentType or RentalRenewalRepository.PaymentType)
         {
             if (!administrator) throw AccessDeniedException.OutsideScope();
             return row;
@@ -409,9 +413,33 @@ public sealed partial class ConsultationRepository : IPayOsRepository
     {
         var transaction = await db.Set<PayOsTransaction>().AsNoTracking().Where(x => x.OrderCode == webhook.OrderCode)
             .Select(x => new { x.PaymentType, x.ElectronicRentalId, x.RentalSupplementQuoteId, x.RentalSupplementFinalQuoteId, x.ZoneExpansionQuoteId,
-                ConsultationId = x.ElectronicRentalId != null || x.RentalSupplementQuoteId != null || x.RentalSupplementFinalQuoteId != null || x.ZoneExpansionQuoteId != null ? (int?)null
+                x.CropConversionId, x.RentalRenewalId, x.AmountVnd,
+                ConsultationId = x.ElectronicRentalId != null || x.RentalSupplementQuoteId != null || x.RentalSupplementFinalQuoteId != null || x.ZoneExpansionQuoteId != null || x.CropConversionId != null || x.RentalRenewalId != null ? (int?)null
                     : x.PaymentType == "RENTAL_DEPOSIT" ? x.RentalProposal!.ConsultationId : x.Proposal!.ConsultationId })
             .SingleOrDefaultAsync(ct);
+        if (transaction?.RentalRenewalId is int renewal)
+        {
+            PayOsProviderStatus? proof = null;
+            if (conversionPaymentProvider is { IsConfigured: true } && webhook.Success && webhook.Code == "00")
+            {
+                try
+                {
+                    var status = await conversionPaymentProvider.GetPaymentStatusAsync(webhook.OrderCode, ct);
+                    if (status.OrderCode == webhook.OrderCode && status.PaymentLinkId == webhook.PaymentLinkId)
+                        proof = status;
+                }
+                catch (Exception) when (!ct.IsCancellationRequested) { }
+            }
+            return await RentalRenewalRepository.ApplyProofAsync(db, renewal, webhook.OrderCode, proof, verifiedAt, ct);
+        }
+        if (transaction?.CropConversionId is int conversion)
+        {
+            PayOsProviderStatus? proof = null;
+            if (conversionPaymentProvider is { IsConfigured: true } && webhook.Success && webhook.Code == "00")
+                proof = await PayOsService.TryReadInterruptedCheckoutAsync(conversionPaymentProvider, webhook.OrderCode,
+                    transaction.AmountVnd, ct);
+            return await CropConversionRepository.ApplyPaymentAsync(db, conversion, webhook, proof, verifiedAt, ct);
+        }
         if (transaction?.ZoneExpansionQuoteId is int expansionQuote)
             return await ZoneExpansionRepository.ApplyPaymentAsync(db, expansionQuote, webhook, null, verifiedAt, ct);
         if (transaction?.PaymentType == "RENTAL_DEPOSIT")
@@ -493,9 +521,20 @@ public sealed partial class ConsultationRepository : IPayOsRepository
 
     public async Task ApplyReconciliationAsync(long orderCode, PayOsProviderStatus status, DateTimeOffset verifiedAt, CancellationToken ct)
     {
-        var expansionQuote = await db.Set<PayOsTransaction>().Where(x => x.OrderCode == orderCode)
-            .Select(x => x.ZoneExpansionQuoteId).SingleOrDefaultAsync(ct);
-        if (expansionQuote is int expansion)
+        var target = await db.Set<PayOsTransaction>().Where(x => x.OrderCode == orderCode)
+            .Select(x => new { x.ZoneExpansionQuoteId, x.CropConversionId, x.RentalRenewalId }).SingleOrDefaultAsync(ct);
+        if (target?.RentalRenewalId is int renewal)
+        {
+            await RentalRenewalRepository.ApplyProofAsync(db, renewal, orderCode, status, verifiedAt, ct);
+            return;
+        }
+        if (target?.CropConversionId is int conversion)
+        {
+            await CropConversionRepository.ApplyPaymentAsync(db, conversion,
+                ElectronicRentalRepository.ProviderCallback(orderCode, status), status, verifiedAt, ct);
+            return;
+        }
+        if (target?.ZoneExpansionQuoteId is int expansion)
         {
             await ZoneExpansionRepository.ApplyPaymentAsync(db, expansion,
                 ElectronicRentalRepository.ProviderCallback(orderCode, status), status, verifiedAt, ct);

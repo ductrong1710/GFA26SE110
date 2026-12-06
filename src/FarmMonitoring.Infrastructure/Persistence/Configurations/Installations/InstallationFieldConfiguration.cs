@@ -8,11 +8,17 @@ public sealed class InstallationTripConfiguration : IEntityTypeConfiguration<Ins
 {
     public void Configure(EntityTypeBuilder<InstallationTrip> b)
     {
-        b.ToTable("installation_trips");
+        b.ToTable("installation_trips", t => t.HasCheckConstraint("ck_installation_trip_source",
+            "num_nonnulls(\"JobId\", \"RentalRetrievalId\") = 1"));
         b.HasIndex(x => new { x.JobId, x.Number }).IsUnique();
         b.HasIndex(x => x.JobId).IsUnique().HasFilter("\"ReturnedAt\" IS NULL");
         b.HasIndex(x => x.TechnicianId).IsUnique().HasFilter("\"DepartedAt\" IS NOT NULL AND \"ReturnedAt\" IS NULL");
         b.HasOne(x => x.Job).WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<RentalZoneRetrieval>().WithMany().HasForeignKey(x => x.RentalRetrievalId)
+            .OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.RentalRetrievalId, x.Number }).IsUnique();
+        b.HasIndex(x => x.SupplementSourceReportId).IsUnique();
+        b.HasOne<InstallationReport>().WithMany().HasForeignKey(x => x.SupplementSourceReportId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.TechnicianId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.PlanJson).HasColumnType("jsonb");
         b.Property(x => x.ArrivalImagesJson).HasColumnType("jsonb");
@@ -91,7 +97,7 @@ public sealed class InstallationDeviceFaultConfiguration : IEntityTypeConfigurat
     public void Configure(EntityTypeBuilder<InstallationDeviceFault> b)
     {
         b.ToTable("installation_device_faults", t => t.HasCheckConstraint("ck_installation_device_fault_source",
-            """num_nonnulls("ProposalLineId","RentalSupplementLineId") = 1"""));
+            """num_nonnulls("ProposalLineId","RentalSupplementLineId","CropConversionLineNo") = 1 AND ("CropConversionLineNo" IS NULL OR "CropConversionLineNo" > 0)"""));
         b.Ignore(x => x.LineKey);
         b.HasOne<RentalSupplementLine>().WithMany().HasForeignKey(x => x.RentalSupplementLineId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.StockSerialId).IsUnique();
@@ -99,6 +105,7 @@ public sealed class InstallationDeviceFaultConfiguration : IEntityTypeConfigurat
         b.HasOne<InstallationStockSerial>().WithMany().HasForeignKey(x => x.ReplacementStockSerialId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<InstallationTrip>().WithMany().HasForeignKey(x => x.TripId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<ProposalLine>().WithMany().HasForeignKey(x => x.ProposalLineId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.ReportedByUserId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Reason).HasMaxLength(2000);
         b.Property(x => x.ImagesJson).HasColumnType("jsonb");
     }

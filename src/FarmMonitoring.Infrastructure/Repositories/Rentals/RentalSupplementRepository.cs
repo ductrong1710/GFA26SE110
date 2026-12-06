@@ -178,6 +178,8 @@ public sealed partial class RentalSupplementRepository(AppDbContext db, TimeProv
         var now = clock.GetUtcNow();
         var zone = await ActiveZones(actor, now).SingleOrDefaultAsync(x => x.ZoneId == input.ZoneId, ct)
             ?? throw new ConflictException("Khu vực không thuộc hợp đồng đang hiệu lực của bạn.");
+        if (await RentalRenewalRepository.HasOpenForZoneAsync(db, input.ZoneId, ct))
+            throw new ConflictException("Zone còn yêu cầu gia hạn đang xử lý.");
         if (await CropConversionRepository.OpenForZone(db, input.ZoneId).AnyAsync(ct))
             throw new ConflictException("Khu vực đang có yêu cầu chuyển đổi cây trồng chưa kết thúc.");
         var selected = await CatalogAsync(input.Lines, true, ct);

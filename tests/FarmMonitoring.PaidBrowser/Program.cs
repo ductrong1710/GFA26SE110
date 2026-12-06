@@ -164,7 +164,7 @@ var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 if (publicConsultation)
 {
     var checkout = await db.Set<PayOsTransaction>().AsNoTracking().SingleAsync(x => x.PaymentType == "RENTAL_DEPOSIT");
-    var request = await db.Set<InstallationRequest>().AsNoTracking().SingleAsync();
+    var request = await db.Set<InstallationRequest>().AsNoTracking().SingleAsync(x => x.ProposalId != null);
     if (checkout.PaymentType != "RENTAL_DEPOSIT" || checkout.Status != "SUCCEEDED" ||
         checkout.VerifiedAt is null || checkout.RentalProposalId != request.ProposalId ||
         await db.Set<SiteVisitProposal>().AnyAsync() ||

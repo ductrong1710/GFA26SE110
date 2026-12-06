@@ -23,7 +23,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         double? Latitude = null, double? Longitude = null,
         FarmMonitoring.Application.Features.Farms.BoundaryPolygon? Boundary = null);
     public sealed record DocumentInfo(int Version, int TermsVersionId, string Sha256, DateTimeOffset PublishedAt, DateTimeOffset? AcceptedAt);
-    public sealed record ZonePeriod(int SurveyZoneId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, DateTimeOffset[] MaintenanceDates);
+    public sealed record ZonePeriod(int SurveyZoneId, DateTimeOffset StartsAt, DateTimeOffset EndsAt,
+        DateTimeOffset[] MaintenanceDates, int ZoneId);
     public sealed record View(int Id, int ProposalId, int? RequestId, int? JobId, int? AcceptanceId, Snapshot Snapshot,
         long RentalVnd, long DepositVnd, long CropFlexVnd, long BalanceVnd, string Status, bool Admin,
         bool CanPublish, bool CanConfirm, bool CanCheckout, DocumentInfo? Document, DateTimeOffset? BalanceVerifiedAt,
@@ -322,9 +323,10 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
     {
         var doc = Latest(rental);
         var profileStatus = Profile(rental)?.Status;
+        var farmEndsAt = rental.Zones.Count == 0 ? (DateTimeOffset?)null : rental.Zones.Max(x => x.EndsAt);
         var status = rental.CancellationJson is not null ? "CANCELLED_AWAITING_RETRIEVAL"
             : rental.ActivatedAt.HasValue
-            ? CalendarMonths(rental.ActivatedAt.Value, ReadSnapshot(rental).Zones.Max(x => x.RentalMonths ?? 0)) <= clock.GetUtcNow() ? "EXPIRED" : "ACTIVE"
+            ? farmEndsAt <= clock.GetUtcNow() || farmEndsAt is null ? "EXPIRED" : "ACTIVE"
             : rental.BalanceVerifiedAt.HasValue || rental is { BalanceVnd: 0, AcceptanceId: not null } ? "ACTIVATION_REQUIRED"
             : rental.AcceptanceId.HasValue ? "WAITING_BALANCE"
             : doc is null ? rental.RequestId is null || profileStatus == "APPROVED" ? "WAITING_DOCUMENT"
@@ -340,8 +342,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
             doc is null ? null : new(doc.Version, doc.TermsVersionId, doc.Sha256, doc.PublishedAt, doc.AcceptedAt),
             rental.BalanceVerifiedAt, rental.ActivatedAt, rental.WarrantyEndsAt,
             rental.Zones.Select(x => new ZonePeriod(x.SurveyZoneId, x.StartsAt, x.EndsAt,
-                Enumerable.Range(1, (x.Months - 1) / 3).Select(n => CalendarMonths(x.StartsAt, n * 3)).ToArray())).ToArray(),
-            rental.Zones.Count == 0 ? null : rental.Zones.Max(x => x.EndsAt),
+                Enumerable.Range(1, (x.Months - 1) / 3).Select(n => CalendarMonths(x.StartsAt, n * 3)).ToArray(), x.ZoneId)).ToArray(),
+            farmEndsAt,
             actor.Admin && rental.CancellationJson is { } cancellation ? ReadCancellation(cancellation) : null);
     }
 }

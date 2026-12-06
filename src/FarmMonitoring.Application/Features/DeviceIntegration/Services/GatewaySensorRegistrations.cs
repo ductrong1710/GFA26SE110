@@ -21,6 +21,7 @@ public sealed record GatewaySensorRegistrationContext(int Id, int UavGatewayId, 
 
 public interface IGatewaySensorRegistrationRepository
 {
+    Task<T> InTransactionAsync<T>(Func<Task<T>> action, CancellationToken ct);
     Task<GatewaySensorRegistrationContext?> ResolveAsync(int uavGatewayId, int sensorGatewayId, int sensorNodeId, CancellationToken ct);
     Task<GatewaySensorRegistrationContext?> FindActiveAsync(int uavGatewayId, int sensorGatewayId, CancellationToken ct);
     Task<bool> HasActiveSensorGatewayRegistrationAsync(int sensorGatewayId, CancellationToken ct);
@@ -39,7 +40,8 @@ public sealed class GatewaySensorRegistrationService(IGatewaySensorRegistrationR
 {
     private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
 
-    public async Task<GatewaySensorRegistrationResponse> RegisterAsync(int uavGatewayId, RegisterSensorGatewayRequest request, CancellationToken ct)
+    public Task<GatewaySensorRegistrationResponse> RegisterAsync(int uavGatewayId, RegisterSensorGatewayRequest request, CancellationToken ct) =>
+        repository.InTransactionAsync(async () =>
     {
         var context = await repository.ResolveAsync(uavGatewayId, request.SensorGatewayId, request.SensorNodeId, ct)
             ?? throw new NotFoundException("Gateway or SensorNode not found.");
@@ -61,9 +63,10 @@ public sealed class GatewaySensorRegistrationService(IGatewaySensorRegistrationR
         await repository.AddAsync(row, ct);
         await repository.SaveAsync(ct);
         return ToResponse(context with { Id = row.Id, RegisteredAt = now, RegisteredByUserId = Actor });
-    }
+    }, ct);
 
-    public async Task<GatewaySensorRegistrationResponse> RevokeAsync(int uavGatewayId, int sensorGatewayId, CancellationToken ct)
+    public Task<GatewaySensorRegistrationResponse> RevokeAsync(int uavGatewayId, int sensorGatewayId, CancellationToken ct) =>
+        repository.InTransactionAsync(async () =>
     {
         var currentLink = await repository.FindActiveAsync(uavGatewayId, sensorGatewayId, ct)
             ?? throw new NotFoundException("Active Sensor Gateway registration not found.");
@@ -72,7 +75,7 @@ public sealed class GatewaySensorRegistrationService(IGatewaySensorRegistrationR
         await repository.RevokeAsync(currentLink, actor, at, ct);
         await repository.SaveAsync(ct);
         return ToResponse(currentLink with { RevokedAt = at, RevokedByUserId = actor });
-    }
+    }, ct);
 
     public async Task<IReadOnlyList<GatewaySensorRegistrationResponse>> ListAsync(int uavGatewayId, bool includeHistory, CancellationToken ct)
     {

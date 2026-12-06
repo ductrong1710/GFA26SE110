@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class CropConversionRepository(AppDbContext db, TimeProvider clock, ISiteVisitRepository offices,
-    ISiteVisitRoutingClient routing, ITravelFeePolicies travel, ITechnicalFeePolicies technical) : ICropConversionRepository
+    ISiteVisitRoutingClient routing, ITravelFeePolicies travel, ITechnicalFeePolicies technical, IPayOsClient provider) : ICropConversionRepository
 {
     internal static IQueryable<CropConversion> OpenForZone(AppDbContext db, int zoneId) =>
         db.Set<CropConversion>().Where(x => x.ZoneId == zoneId &&
@@ -72,9 +72,12 @@ public sealed partial class CropConversionRepository(AppDbContext db, TimeProvid
     private Task<CropFlexHistory[]> HistoryAsync(int rentalZoneId, CancellationToken ct) =>
         db.Set<CropFlexAllocation>().AsNoTracking().Where(x => x.Conversion.RentalZoneId == rentalZoneId)
             .OrderByDescending(x => x.Id).Select(x => new CropFlexHistory(x.ConversionId, x.QuoteVersion,
-                x.Status.ToString(), x.AmountVnd, x.CreatedAt, x.SettledAt)).ToArrayAsync(ct);
+                x.Status.ToString(), x.AmountVnd, x.CreatedAt, x.SettledAt, x.ReleasedAmountVnd)).ToArrayAsync(ct);
 
-    private async Task<CropConversionDevice[]> DevicesAsync(ElectronicRentalZone term, CancellationToken ct)
+    private Task<CropConversionDevice[]> DevicesAsync(ElectronicRentalZone term, CancellationToken ct) =>
+        RentalDevicesAsync(db, term, ct);
+
+    internal static async Task<CropConversionDevice[]> RentalDevicesAsync(AppDbContext db, ElectronicRentalZone term, CancellationToken ct)
     {
         var expansionId = await db.Set<RentalZoneExpansion>().AsNoTracking().Where(x => x.ZoneId == term.ZoneId &&
             x.ElectronicRentalId == term.ElectronicRentalId && x.ActivatedAt != null).Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
@@ -85,9 +88,10 @@ public sealed partial class CropConversionRepository(AppDbContext db, TimeProvid
             orderby link.SetupId
             select new
             {
-                link.SetupId, link.RentalSupplementId,
+                link.SetupId, link.RentalSupplementId, link.EffectiveAt,
                 Serial = link.Setup.StockSerial.Device.DeviceCode, type.Sku, type.Title, link.Setup.StockSerial.ProposalLineId,
-                link.Setup.StockSerial.RentalSupplementLineId,
+                link.Setup.StockSerial.RentalSupplementLineId, link.Setup.StockSerial.CropConversionLineNo,
+                link.Setup.StockSerial.Report.Job.InstallationRequest.CropConversionEstimateId,
                 link.Setup.SensorNodeId, link.Setup.Latitude, link.Setup.Longitude,
                 Channels = link.Setup.Channels.Where(x => x.ReleasedAt == null).OrderBy(x => x.SensorChannelId).Select(x => x.SensorChannelId).ToArray()
             }).ToArrayAsync(ct);
@@ -103,6 +107,9 @@ public sealed partial class CropConversionRepository(AppDbContext db, TimeProvid
             supplementIds.Contains(x.RequestId) && x.ConfirmationPdf != null)
             .Select(x => new RentalSupplementFinalQuote { RequestId = x.RequestId, SnapshotJson = x.SnapshotJson })
             .ToDictionaryAsync(x => x.RequestId, RentalSupplementRepository.ReadFinal, ct);
+        var estimateIds = serials.Select(x => x.CropConversionEstimateId).OfType<int>().Distinct().ToArray();
+        var conversions = await db.Set<CropConversionEstimate>().AsNoTracking().Where(x => estimateIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, ReadEstimate, ct);
 
         return serials.Select(x =>
         {
@@ -111,11 +118,14 @@ public sealed partial class CropConversionRepository(AppDbContext db, TimeProvid
             var line = x.RentalSupplementLineId is int supplementalLineId ? supplementalLines.GetValueOrDefault(supplementalLineId) : null;
             var signedLine = line is not null && line.RequestId == x.RentalSupplementId
                 ? supplemental?.Lines.SingleOrDefault(item => item.ProductId == line.ProductId) : null;
-            var monthly = initialLine?.MonthlyRentVnd ?? signedLine?.MonthlyRentVnd;
-            return new CropConversionDevice(x.SetupId, x.Serial, signedLine?.Sku ?? x.Sku, initialLine?.ProductName ?? signedLine?.Title ?? x.Title,
-                monthly, supplemental?.StartDate is DateOnly start
+            var converted = x.CropConversionEstimateId is int estimateId && x.CropConversionLineNo is int lineNo
+                ? conversions[estimateId].Plan.Items.ElementAtOrDefault(lineNo - 1)?.NewDevice : null;
+            var monthly = initialLine?.MonthlyRentVnd ?? signedLine?.MonthlyRentVnd ?? converted?.MonthlyRentVnd;
+            return new CropConversionDevice(x.SetupId, x.Serial, signedLine?.Sku ?? converted?.Sku ?? x.Sku,
+                initialLine?.ProductName ?? signedLine?.Title ?? converted?.Name ?? x.Title,
+                monthly, x.EffectiveAt ?? (supplemental?.StartDate is DateOnly start
                     ? new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime()
-                    : term.StartsAt, term.EndsAt, term.ElectronicRentalId, x.RentalSupplementId,
+                    : term.StartsAt), term.EndsAt, term.ElectronicRentalId, x.RentalSupplementId,
                 x.SensorNodeId, x.Channels, x.Latitude!.Value, x.Longitude!.Value, signedLine is null ? expansionId : null);
         }).ToArray();
     }
@@ -154,6 +164,8 @@ public sealed partial class CropConversionRepository(AppDbContext db, TimeProvid
         var now = clock.GetUtcNow();
         var term = await EligibleZones(actor, zoneId, now).Include(x => x.Rental).ThenInclude(x => x.RentalContract)
             .SingleOrDefaultAsync(ct) ?? throw new ConflictException("Khu vực không thuộc hợp đồng đang hiệu lực của bạn.");
+        if (await RentalRenewalRepository.HasOpenForZoneAsync(db, zoneId, ct))
+            throw new ConflictException("Zone còn yêu cầu gia hạn đang xử lý.");
         if (await OpenForZone(db, zoneId).AnyAsync(ct) || await OpenSupplements(zoneId).AnyAsync(ct) ||
             await HasReplacementConflictAsync(zoneId, ct))
             throw new ConflictException("Khu vực đang có yêu cầu thay đổi thiết bị chưa kết thúc.");
@@ -210,19 +222,22 @@ public sealed partial class CropConversionRepository(AppDbContext db, TimeProvid
     private IQueryable<CropConversionView> Project(IQueryable<CropConversion> source) =>
         from x in source
         join zone in db.Zones on x.ZoneId equals zone.Id
+        orderby x.Id descending
         select new CropConversionView(x.Id, x.ConsultationId, x.ZoneId, zone.Name, zone.Farm.Name,
-            x.PreviousCrop, x.RequestedCrop, x.RequestedDate, x.Notes, x.Status.ToString(), x.CreatedAt, x.CancellationReason);
+            x.PreviousCrop, x.RequestedCrop, x.RequestedDate, x.Notes, x.Status.ToString(), x.CreatedAt, x.CancellationReason,
+            x.RentalZone.ElectronicRentalId);
 
-    public async Task<CropConversionView[]> ListAsync(int actor, int? consultationId, CancellationToken ct) =>
-        await Project((await ScopeAsync(actor, ct)).Where(x => consultationId == null || consultationId == x.ConsultationId))
-            .OrderByDescending(x => x.Id).ToArrayAsync(ct);
+    public async Task<CropConversionView[]> ListAsync(int actor, int? consultationId, CancellationToken ct, int? electronicRentalId = null) =>
+        await Project((await ScopeAsync(actor, ct)).Where(x => (consultationId == null || consultationId == x.ConsultationId) &&
+                (electronicRentalId == null || x.RentalZone.ElectronicRentalId == electronicRentalId)))
+            .ToArrayAsync(ct);
 
     public async Task<CropConversionDetail> GetAsync(int actor, int id, CancellationToken ct)
     {
         var scoped = (await ScopeAsync(actor, ct)).Where(x => x.Id == id);
         var view = await Project(scoped).SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException("Không tìm thấy yêu cầu chuyển đổi cây trồng.");
-        var conversion = await scoped.Include(x => x.RentalZone).ThenInclude(x => x.Rental).Include(x => x.Consultation)
+        var conversion = await scoped.Include(x => x.RentalZone).ThenInclude(x => x.Rental).ThenInclude(x => x.RentalContract).Include(x => x.Consultation)
             .ThenInclude(x => x.Engineer).SingleAsync(ct);
         var term = conversion.RentalZone;
         var boundaries = await db.Zones.Where(x => x.Id == view.ZoneId).Select(x => new
@@ -243,23 +258,57 @@ public sealed partial class CropConversionRepository(AppDbContext db, TimeProvid
         var estimate = estimates.FirstOrDefault();
         var execution = estimate is null ? null : await db.InstallationRequests.Where(x => x.CropConversionEstimateId == estimate.Id)
             .Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
+        var jobId = execution is null ? null : await db.InstallationJobs.Where(x => x.InstallationRequestId == execution)
+            .Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
+        var settlements = isAdmin || hasOwnerAccess ? await db.Set<CropConversionSettlement>().AsNoTracking()
+            .Where(x => x.ConversionId == id).OrderByDescending(x => x.Version)
+            .Select(x => new { x.Version, x.Sha256, x.SnapshotJson, x.PublishedAt, x.AcceptedAt, x.PdfSha256 }).ToArrayAsync(ct) : [];
+        var result = ResultView(conversion);
+        var history = settlements.Select(x => new CropConversionResultView(x.Version, x.Sha256,
+            JsonSerializer.Deserialize<CropConversionResultSnapshot>(x.SnapshotJson, Json)!,
+            x.PublishedAt, x.Version == result?.Version ? conversion.CompletedAt : null, x.AcceptedAt, x.PdfSha256)).ToArray();
+        if (history.Length > 0 && history[0].Version == result?.Version) result = history[0];
         var surveyId = staff ? await db.Set<OnlineConsultationReport>().Where(x => x.ConsultationId == conversion.ConsultationId &&
             x.Status == OnlineReportStatus.Approved).OrderByDescending(x => x.Revision).Select(x => (int?)x.Id).FirstOrDefaultAsync(ct) : null;
         var canResolve = isAdmin && conversion.Status == CropConversionStatus.EstimateDeclined;
+        var deadline = conversion.ExecutionDeadlineAt;
+        if (deadline is null && estimate is { Status: CropConversionEstimateStatus.Accepted } &&
+            conversion.Status is CropConversionStatus.ReadyForFieldWork or CropConversionStatus.ReadyWithoutFieldWork)
+            deadline = ExecutionDeadline(ReadEstimate(estimate).Plan);
+        var now = clock.GetUtcNow();
+        var settlementOpen = conversion.Status is CropConversionStatus.AwaitingOwnerResult or CropConversionStatus.AwaitingPayment;
+        var hasPayment = (settlementOpen || conversion.Status == CropConversionStatus.Exception) && await OpenPayments(db, id).AnyAsync(ct);
+        var canCancelExecution = (hasOwnerAccess || isAdmin) && estimate is not null &&
+            (conversion.Status is CropConversionStatus.ReadyForFieldWork or CropConversionStatus.ReadyWithoutFieldWork ||
+             settlementOpen || isAdmin && conversion.Status == CropConversionStatus.Exception) &&
+            !hasPayment && !await HasPhysicalWorkAsync(estimate.Id, ct);
         return new(view, BoundaryGeometry.Deserialize(boundaries.Farm), BoundaryGeometry.Deserialize(boundaries.Zone),
             await DevicesAsync(term, ct), await BalanceAsync(term, ct), await HistoryAsync(term.Id, ct),
             plan is null ? null : PlanView(plan), estimate is null ? null : EstimateView(estimate, execution, staff),
             isEngineer && CanWorkPlan(conversion) && (plan is null || plan.Version == await db.Set<CropConversionPlan>()
                 .Where(x => x.ConversionId == id).MaxAsync(x => (int?)x.Version, ct)),
             canResolve || isAdmin && conversion.Status is CropConversionStatus.PlanReview or CropConversionStatus.EstimateExpired,
-            hasOwnerAccess && estimate is { Status: CropConversionEstimateStatus.Offered } && estimate.ExpiresAt > clock.GetUtcNow(),
+            hasOwnerAccess && estimate is { Status: CropConversionEstimateStatus.Offered } && estimate.ExpiresAt > now,
             canResolve || isAdmin && conversion.Status == CropConversionStatus.Reconsulting ||
             (hasOwnerAccess || isAdmin) && conversion.Status is CropConversionStatus.Planning or CropConversionStatus.PlanReview
-                or CropConversionStatus.EstimateOffered or CropConversionStatus.EstimateExpired
-                or CropConversionStatus.ReadyForFieldWork or CropConversionStatus.ReadyWithoutFieldWork,
+                or CropConversionStatus.EstimateOffered or CropConversionStatus.EstimateExpired || canCancelExecution,
             estimates.Select(x => EstimateView(x, x.Id == estimate?.Id ? execution : null, staff)).ToArray(),
             plans.Select(PlanView).ToArray(), canResolve, staff ? conversion.Consultation.Engineer?.FullName : null, surveyId,
-            staff ? estimates.FirstOrDefault(x => x.ResponseAction == CropConversionResponseAction.Reconsult)?.ResponseNote : null);
+            staff ? estimates.FirstOrDefault(x => x.ResponseAction == CropConversionResponseAction.Reconsult)?.ResponseNote : null,
+            result,
+            isAdmin && deadline > now && (conversion.Status == CropConversionStatus.ReadyWithoutFieldWork ||
+                conversion.Status == CropConversionStatus.AwaitingSettlement && await db.Set<InstallationTrip>()
+                    .AnyAsync(x => x.JobId == jobId && x.ReturnedAt != null &&
+                        !db.Set<InstallationTrip>().Any(next => next.JobId == x.JobId && next.Number > x.Number), ct)),
+            hasOwnerAccess && conversion.Status == CropConversionStatus.AwaitingOwnerResult && deadline > now,
+            deadline, conversion.ExecutionIssue, jobId,
+            isAdmin && conversion.Status == CropConversionStatus.ReadyForFieldWork && execution.HasValue && jobId is null && deadline > now,
+            hasOwnerAccess && conversion.Status == CropConversionStatus.AwaitingPayment && deadline > now, history,
+            jobId.HasValue && await db.Set<InstallationAcceptance>().AnyAsync(x => x.JobId == jobId, ct),
+            isAdmin && settlementOpen && !hasPayment && deadline > now && result is not null,
+            isAdmin && conversion.Status == CropConversionStatus.Exception && !hasPayment &&
+                estimate is { Status: CropConversionEstimateStatus.Accepted } && EndOfTerm(term) > now &&
+                term.Rental.RentalContract!.Status == RentalStatus.ACTIVE);
     }
 
     public async Task<CropConversionPrice> PreviewAsync(int actor, int id, CropConversionPreviewInput input, CancellationToken ct)
@@ -312,6 +361,7 @@ public sealed partial class CropConversionRepository(AppDbContext db, TimeProvid
             return new CropConversionPlanItem(x.Action, before, product is null ? null : new(product.ProductId,
                 product.TypeId, product.Sku!, product.Title, product.PriceRevision, product.MonthlyRentVnd), x.Quantity, x.Reason?.Trim());
         }).ToArray();
+        await CropConversionInstallation.RequireZoneEquipmentAsync(db, request.ZoneId, CropConversionInstallation.AffectedSetups(items), now, ct);
         var lines = items.Select(x => new CropConversionPriceLine(x.Before?.SetupId, x.Before?.MonthlyRentVnd,
             x.Action, x.NewDevice?.MonthlyRentVnd, x.Quantity)).ToArray();
         var rates = await technical.CurrentAsync(ct);

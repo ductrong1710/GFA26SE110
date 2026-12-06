@@ -30,14 +30,18 @@ public sealed partial class InstallationFieldRepository
     {
         var jobId = scope.Job.Id;
         var allowFarm = CanConfigureFarm(scope) || scope.Admin && farmRentalTesting?.Enabled == true && scope.Expansion is null;
-        var reuse = scope.Expansion is not null || scope.Request.RentalSupplementId is not null;
+        var reuse = scope.Expansion is not null || scope.Request.RentalSupplementId is not null || scope.Crop is not null;
+        var retained = scope.Crop?.Plan.Items.Where(x => x.Before is not null &&
+                x.Action is CropConversionAction.Keep or CropConversionAction.Relocate)
+            .Select(x => x.Before!.SetupId).ToArray() ?? [];
         var trip = await Trips.AsNoTracking().Where(x => x.JobId == jobId).OrderByDescending(x => x.Number).FirstOrDefaultAsync(ct);
         if (layout.Survey is not null)
             layout = WithActualGeometry(layout, Draft(trip?.ReportDraftJson)?.Geometry ?? (await LatestSnapshotAsync(jobId, ct))?.ActualGeometry);
         var setups = await ConnectionSetups(scope.Request.FarmId).Include(x => x.StockSerial).ThenInclude(x => x.Device)
             .Include(x => x.StockSerial.Report).Include(x => x.Channels)
             .Where(x => x.StockSerial.Report.JobId == jobId && (x.ZoneId != null || allowFarm) || reuse && x.StockSerial.Report.JobId != jobId &&
-                x.GatewayId != null && db.Gateways.Any(g => g.Id == x.GatewayId && g.GatewayType == GatewayTypes.Uav && g.IsActive))
+                (retained.Contains(x.Id) || x.GatewayId != null &&
+                    db.Gateways.Any(g => g.Id == x.GatewayId && g.GatewayType == GatewayTypes.Uav && g.IsActive)))
             .OrderBy(x => x.StockSerialId).ToArrayAsync(ct);
         var gatewayIds = setups.Where(x => x.GatewayId.HasValue).Select(x => x.GatewayId!.Value).Distinct().ToArray();
         var gateways = await db.Gateways.Where(x => gatewayIds.Contains(x.Id) && x.IsActive)
@@ -60,7 +64,10 @@ public sealed partial class InstallationFieldRepository
                 pointLines.Contains(line.Id) && !setup.ProposedPointKey.HasValue)) continue;
             var gateway = setup.GatewayId is int id ? gateways.GetValueOrDefault(id) : null;
             var driver = InstallationHardwareCatalog.Driver(type.DriverCode);
-            if (!local && (gateway is null || !await CanReuseGatewayAsync(scope.Request, gateway.Id, now, ct))) continue;
+            var retainedInZone = !local && retained.Contains(setup.Id) && scope.Crop is { } crop &&
+                setup.ZoneId == crop.Conversion.ZoneId && await db.Set<RentalInstalledSerial>().AnyAsync(x =>
+                    x.RentalZoneId == crop.Conversion.RentalZoneId && x.SetupId == setup.Id, ct);
+            if (!local && !retainedInZone && (gateway is null || !await CanReuseGatewayAsync(scope.Request, gateway.Id, now, ct))) continue;
             var kind = gateway?.GatewayType switch
             {
                 GatewayTypes.Uav => "UAV_GATEWAY",
@@ -78,7 +85,7 @@ public sealed partial class InstallationFieldRepository
             assets.Add(new(setup, new(serial.Id, serial.Device.DeviceCode, type.Sku, type.Title, kind,
                 kind is "UAV" or "UAV_GATEWAY" ? null : setup.ZoneId, setup.Latitude, setup.Longitude,
                 mountedOn, driver?.Measurements.ToArray() ?? line?.Measurements ?? [], type.DriverCode, type.SensorBoardCode,
-                kind == "UAV_GATEWAY" && gateway?.UavId is int mountedUav && activeUavs.Contains(mountedUav))));
+                kind == "UAV_GATEWAY" && gateway?.UavId is int mountedUav && activeUavs.Contains(mountedUav), retainedInZone)));
         }
         return [.. assets];
     }
@@ -155,18 +162,43 @@ public sealed partial class InstallationFieldRepository
         Require(scope, false, input.ExpectedRevision);
         await RequireInstallationAsync(jobId, ct);
         await RequireNoTestInProgressAsync(jobId, ct);
+        if (scope.Crop is { } crop)
+            await CropConversionInstallation.RequireZoneEquipmentAsync(db, crop.Conversion.ZoneId,
+                CropConversionInstallation.AffectedSetups(crop.Plan.Items), now, ct);
         var layout = await LayoutAsync(scope, ct);
         var assets = await ConnectionAssetsAsync(scope, layout, now, ct);
         var sensorGateway = ConnectionAssetFor(assets, serialId, "SENSOR_GATEWAY");
         var uavGateway = ConnectionAssetFor(assets, input.UavGatewaySerialId, "UAV_GATEWAY");
+        var reuseSensorGateway = scope.Crop is not null && sensorGateway.View.ExistingRental;
         if (sensorGateway.Setup.ZoneId is not int zoneId || sensorGateway.Setup.Latitude is not decimal latitude ||
-            sensorGateway.Setup.Longitude is not decimal longitude || sensorGateway.Setup.StockSerial.Report.JobId != jobId)
+            sensorGateway.Setup.Longitude is not decimal longitude || !reuseSensorGateway && sensorGateway.Setup.StockSerial.Report.JobId != jobId)
             throw new ConflictException("Sensor Gateway phải có vị trí đã xác nhận trong Zone của công việc.");
         var uavGatewayId = uavGateway.Setup.GatewayId!.Value;
         var sensorGatewayId = sensorGateway.Setup.GatewayId!.Value;
         var mountedUavId = await db.Gateways.Where(x => x.Id == uavGatewayId && x.Uav != null && x.Uav.IsActive)
             .Select(x => x.UavId).SingleOrDefaultAsync(ct)
             ?? throw new ConflictException("Hãy xác nhận UAV Gateway đã gắn với UAV hoạt động trước.");
+        var baseline = reuseSensorGateway ? await Configurations.AsNoTracking()
+            .Where(x => x.JobId != jobId && x.Registration.SensorGatewayId == sensorGatewayId &&
+                x.Registration.UavGatewayId == uavGatewayId && x.Registration.RevokedAt == null && x.SupersededAt == null &&
+                x.HardwareInvalidatedAt == null && x.UavGatewayAcknowledgedAt != null && x.SensorGatewayAcknowledgedAt != null)
+            .OrderByDescending(x => x.Id).Select(x => new { x.PayloadJson, x.Version }).FirstOrDefaultAsync(ct) : null;
+        if (reuseSensorGateway && baseline is null)
+            throw new ConflictException("Sensor Gateway đang thuê cần cấu hình đã ACK và giữ nguyên cặp gateway để thực hiện chuyển đổi.");
+        var retainedSetupIds = assets.Where(x => x.View.ExistingRental).Select(x => x.Setup.Id).ToHashSet();
+        var cropDraftActions = scope.Crop is null ? [] :
+            Draft((await LatestTripAsync(jobId, ct)).ReportDraftJson)?.Report.CropActions ?? [];
+        var measuredPositions = cropDraftActions.Where(x => x.Latitude.HasValue && x.Longitude.HasValue)
+            .ToDictionary(x => x.SetupId);
+        if (measuredPositions.TryGetValue(sensorGateway.Setup.Id, out var movedGateway))
+        {
+            latitude = movedGateway.Latitude!.Value;
+            longitude = movedGateway.Longitude!.Value;
+        }
+        var retainedSensors = baseline is null ? [] : Read<FieldClusterConfiguration>(baseline.PayloadJson).Sensors
+            .Where(x => retainedSetupIds.Contains(x.SetupId))
+            .Select(x => measuredPositions.TryGetValue(x.SetupId, out var movedSensor)
+                ? x with { Latitude = movedSensor.Latitude!.Value, Longitude = movedSensor.Longitude!.Value } : x).ToArray();
 
         var history = input.Sensors.Any(x => x.Channels is null) ? await Configurations.AsNoTracking()
             .Where(x => x.JobId == jobId && x.Registration.SensorGatewayId == sensorGatewayId)
@@ -194,7 +226,8 @@ public sealed partial class InstallationFieldRepository
                 .Select(c => c with { MeasurementCode = c.MeasurementCode.Trim(), ChannelCode = c.ChannelCode.Trim() })
                 .OrderBy(c => c.MeasurementCode, StringComparer.Ordinal).ToArray());
         }).ToArray();
-        var channelCodes = selections.SelectMany(x => x.channels).Select(x => x.ChannelCode).ToArray();
+        var channelCodes = selections.SelectMany(x => x.channels).Concat(retainedSensors.SelectMany(x => x.Channels))
+            .Select(x => x.ChannelCode).ToArray();
         if (channelCodes.Distinct(StringComparer.Ordinal).Count() != channelCodes.Length)
             throw new ValidationException("Mã kênh phải riêng biệt trong cùng Sensor Gateway.");
         if (selections.Any(x => x.asset.Setup.ZoneId != zoneId || x.asset.Setup.Latitude is null || x.asset.Setup.Longitude is null ||
@@ -202,6 +235,9 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Các cảm biến phải được xác nhận trong cùng Zone với Sensor Gateway.");
         var board = InstallationHardwareCatalog.Board(sensorGateway.View.SensorBoardCode);
         var occupied = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var sensor in retainedSensors)
+            InstallationHardwareCatalog.ValidateSignalPin(InstallationHardwareCatalog.Driver(sensor.DriverCode)
+                ?? throw new ConflictException("Thiếu driver của cảm biến đang thuê."), board, sensor.SignalPin, occupied);
         var chosenPins = input.Sensors.ToDictionary(x => x.SerialId, x => x.SignalPin?.Trim());
         foreach (var (asset, channels) in selections)
         {
@@ -233,30 +269,45 @@ public sealed partial class InstallationFieldRepository
         var existing = await db.GatewaySensorRegistrations.Include(x => x.SensorNode).SingleOrDefaultAsync(
             x => x.SensorGatewayId == sensorGatewayId && x.RevokedAt == null, ct);
         if (existing is not null && (existing.SensorNode.ZoneId != zoneId || !existing.SensorNode.IsActive ||
+            scope.Crop is not null && !reuseSensorGateway && existing.SensorNode.PendingCropConversionId != scope.Crop.Conversion.Id ||
             existing.UavGatewayId != uavGatewayId && existing.Id != previous?.RegistrationId))
             throw new ConflictException("Sensor Gateway đang có liên kết khác còn hiệu lực.");
         var node = existing?.SensorNode ?? new SensorNode
         {
             DeviceCode = $"MF01-SG-{sensorGatewayId}", Name = sensorGateway.View.Name, ZoneId = zoneId, IsActive = true,
             Status = "OFFLINE", CreatedAt = now, PendingRentalSupplementId = scope.Request.RentalSupplementId,
+            PendingCropConversionId = scope.Crop?.Conversion.Id,
         };
         if (existing is null && await db.SensorNodes.AnyAsync(x => x.DeviceCode == node.DeviceCode, ct))
             throw new ConflictException("Mã Node của Sensor Gateway đang được sử dụng.");
 
         var payload = new FieldClusterConfiguration(scope.Request.FarmId, zoneId, mountedUavId, uavGateway.View.SerialId, uavGateway.View.Serial,
             serialId, sensorGateway.View.Serial, sensorGateway.View.Sku, node.DeviceCode, latitude, longitude,
-            selections.Length > 0 && selections.All(x => x.asset.View.DriverCode is not null),
-            selections.Select(x => new FieldClusterSensor(x.asset.Setup.Id, x.asset.View.SerialId, x.asset.View.Serial,
+            selections.Length + retainedSensors.Length > 0 && selections.All(x => x.asset.View.DriverCode is not null),
+            [.. retainedSensors, .. selections.Select(x => new FieldClusterSensor(x.asset.Setup.Id, x.asset.View.SerialId, x.asset.View.Serial,
                 x.asset.View.Sku, x.asset.View.DriverCode, x.asset.Setup.Latitude!.Value, x.asset.Setup.Longitude!.Value,
-                x.channels.Select(channel => channel with { Pin = null }).ToArray(), chosenPins[x.asset.View.SerialId])).ToArray(), board?.Code);
+                x.channels.Select(channel => channel with { Pin = null }).ToArray(), chosenPins[x.asset.View.SerialId]))], board?.Code);
         var json = Write(payload);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))).ToLowerInvariant();
-        if (previous is { SupersededAt: null, HardwareInvalidatedAt: null } && previous.Registration.RevokedAt is null && previous.PayloadHash == hash &&
+        if (previous is { SupersededAt: null, HardwareInvalidatedAt: null } && previous.Registration.RevokedAt is null &&
             previous.SensorGatewaySetupId == sensorGateway.Setup.Id && previous.UavGatewaySetupId == uavGateway.Setup.Id)
-            return ConfigurationView(previous);
+        {
+            var saved = Read<FieldClusterConfiguration>(previous.PayloadJson);
+            var comparable = saved with
+            {
+                Sensors = saved.Sensors.Select(sensor => sensor with
+                {
+                    DriverCode = InstallationHardwareCatalog.CanonicalDriverCode(sensor.DriverCode)
+                }).ToArray()
+            };
+            if (previous.PayloadHash == hash || Write(comparable) == json) return ConfigurationView(previous);
+        }
 
-        node.Latitude = latitude;
-        node.Longitude = longitude;
+        if (!reuseSensorGateway)
+        {
+            node.Latitude = latitude;
+            node.Longitude = longitude;
+        }
         if (existing is null) db.SensorNodes.Add(node);
         if (existing is not null && existing.UavGatewayId != uavGatewayId)
         {
@@ -266,25 +317,28 @@ public sealed partial class InstallationFieldRepository
         if (previous is { SupersededAt: null }) previous.SupersededAt = now;
         var previousSetupIds = previous is null ? [] : Read<FieldClusterConfiguration>(previous.PayloadJson).Sensors.Select(x => x.SetupId).ToArray();
         var chosenSetupIds = selections.Select(x => x.asset.Setup.Id).ToHashSet();
-        foreach (var asset in assets.Where(x => chosenSetupIds.Contains(x.Setup.Id) || previousSetupIds.Contains(x.Setup.Id)))
+        foreach (var asset in assets.Where(x => !x.View.ExistingRental &&
+                     (chosenSetupIds.Contains(x.Setup.Id) || previousSetupIds.Contains(x.Setup.Id))))
         {
             foreach (var binding in asset.Setup.Channels.Where(binding => binding.ReleasedAt == null)) binding.ReleasedAt = now;
             asset.Setup.FunctionalCheck = false;
             if (!chosenSetupIds.Contains(asset.Setup.Id)) asset.Setup.SensorNodeId = null;
         }
         await db.SaveChangesAsync(ct);
-        var registration = await RecordGatewaySensorRegistrationAsync(scope, jobId, zoneId, sensorGatewayId, uavGatewayId, node.Id, actor, now, ct);
+        var registration = reuseSensorGateway && existing?.UavGatewayId == uavGatewayId ? existing :
+            await RecordGatewaySensorRegistrationAsync(scope, jobId, zoneId, sensorGatewayId, uavGatewayId, node.Id, actor, now, ct);
         foreach (var (asset, channels) in selections)
         {
             var line = layout.Lines.Single(x => x.Id == asset.Setup.StockSerial.LineKey);
             await BindSensorAsync(asset.Setup, line with { Measurements = asset.View.Measurements }, node.DeviceCode,
                 channels.Select(x => new FieldChannel(x.MeasurementCode, x.ChannelCode)).ToArray(),
-                now, scope.Request.RentalSupplementId, ct, node);
+                now, scope.Request.RentalSupplementId, ct, node, scope.Crop?.Conversion.Id, allowRentedNode: reuseSensorGateway);
         }
         var row = new InstallationGatewayConfiguration
         {
             JobId = jobId, Registration = registration, SensorGatewaySetupId = sensorGateway.Setup.Id, UavGatewaySetupId = uavGateway.Setup.Id,
-            Version = (previous?.Version ?? 0) + 1, PayloadJson = json, PayloadHash = hash, SavedByUserId = actor, SavedAt = now,
+            Version = Math.Max(previous?.Version ?? 0, baseline?.Version ?? 0) + 1,
+            PayloadJson = json, PayloadHash = hash, SavedByUserId = actor, SavedAt = now,
         };
         Configurations.Add(row);
         scope.Job.Revision++;
@@ -331,7 +385,8 @@ public sealed partial class InstallationFieldRepository
     private static bool ConfigurationProfilesMatch(FieldClusterConfiguration configuration, int gatewaySetupId,
         IReadOnlyDictionary<int, (string? DriverCode, string? SensorBoardCode)> profiles) =>
         profiles[gatewaySetupId].SensorBoardCode == configuration.SensorBoardCode &&
-        configuration.Sensors.All(sensor => profiles[sensor.SetupId].DriverCode == sensor.DriverCode);
+        configuration.Sensors.All(sensor => InstallationHardwareCatalog.CanonicalDriverCode(profiles[sensor.SetupId].DriverCode) ==
+            InstallationHardwareCatalog.CanonicalDriverCode(sensor.DriverCode));
 
     private static string AutomaticChannelCode(int serialId, string measurement)
     {

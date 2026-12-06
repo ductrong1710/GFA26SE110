@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService entitlements,
-    IGatewaySensorRegistrationRepository gatewayRegistrations) : IMissionRepository
+    IGatewaySensorRegistrationRepository gatewayRegistrations, TimeProvider? clock = null) : IMissionRepository
 {
     public async Task EnsureNoServicePlanChangeAsync(int missionId, CancellationToken ct)
     {
@@ -32,9 +32,11 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
         if (mission.UavId is null && mission.GatewayId is null) return;
         var start = mission.ScheduledStartAt is { } scheduledStart && scheduledStart > now ? scheduledStart : now;
         var end = mission.ScheduledEndAt is { } scheduledEnd && scheduledEnd > now ? scheduledEnd : now;
+        var entitlementUser = mission.RentalRetrievalId is null ? mission.CreatedByUserId :
+            await RentalRetrievalRepository.RequireFlightTermAsync(db, mission, now, ct);
         async Task Require(RentalEntitlementResource resource, int id, int? zoneId = null)
         {
-            var decision = await entitlements.AuthorizeAsync(new(mission.FarmId, mission.CreatedByUserId, resource, id, zoneId, now), ct);
+            var decision = await entitlements.AuthorizeAsync(new(mission.FarmId, entitlementUser, resource, id, zoneId, now), ct);
             if (!decision.Allowed || decision.EffectiveFrom is null || decision.EffectiveFrom > start ||
                 decision.EffectiveUntil is null || decision.EffectiveUntil < end)
                 throw new BusinessRuleException($"Mission {resource} rental entitlement is inactive or does not cover its scheduled period ({decision.ReasonCode}).");
@@ -117,7 +119,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
         {
             if (mission.Uav is not { IsActive: true } || mission.Gateway?.UavId is int assigned && assigned != mission.UavId)
                 throw new BusinessRuleException("Scheduled flight equipment is inactive or reassigned.");
-            await EnsureRentalAsync(mission, DateTimeOffset.UtcNow, ct);
+            await EnsureRentalAsync(mission, (clock ?? TimeProvider.System).GetUtcNow(), ct);
         }
         await snapshot.CommitAsync(ct);
         return mission;

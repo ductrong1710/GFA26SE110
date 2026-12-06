@@ -15,6 +15,8 @@ public sealed class MissionConfiguration : IEntityTypeConfiguration<Mission>
         });
         b.HasKey(x => x.Id);
         b.Property(x => x.PlanRevision).HasColumnName("plan_revision");
+        b.Property(x => x.RentalRetrievalId).HasColumnName("rental_retrieval_id");
+        b.HasOne<RentalZoneRetrieval>().WithMany().HasForeignKey(x => x.RentalRetrievalId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.LaunchSession).HasColumnName("launch_session").HasMaxLength(32);
         b.Property(x => x.LaunchReadyAt).HasColumnName("launch_ready_at");
         b.Property(x => x.LaunchApprovedAt).HasColumnName("launch_approved_at");

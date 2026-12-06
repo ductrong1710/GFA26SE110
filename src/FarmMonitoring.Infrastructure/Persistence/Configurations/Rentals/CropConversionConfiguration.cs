@@ -16,11 +16,17 @@ public sealed class CropConversionConfiguration : IEntityTypeConfiguration<CropC
         b.Property(x => x.RequestedCrop).HasMaxLength(150);
         b.Property(x => x.Notes).HasMaxLength(2000);
         b.Property(x => x.CancellationReason).HasMaxLength(2000);
+        b.Property(x => x.ExecutionIssue).HasMaxLength(2000);
+        b.Property(x => x.ResultHash).HasMaxLength(64);
+        b.HasIndex(x => x.ExecutionDeadlineAt)
+            .HasFilter(""" "Status" IN ('ReadyForFieldWork', 'ReadyWithoutFieldWork', 'AwaitingOwnerResult', 'AwaitingSettlement', 'AwaitingPayment') """);
         b.HasOne(x => x.Consultation).WithMany().HasForeignKey(x => x.ConsultationId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.RentalZone).WithMany().HasForeignKey(x => x.RentalZoneId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Zone>().WithMany().HasForeignKey(x => x.ZoneId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.CancelledById).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.ResultPublishedById).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.CompletedById).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

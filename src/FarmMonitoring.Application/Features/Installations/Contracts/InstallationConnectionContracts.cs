@@ -13,7 +13,7 @@ public sealed record FieldClusterChannelInput(string MeasurementCode, string Cha
 
 public sealed record FieldConnectionAsset(int SerialId, string Serial, string? Sku, string Name, string Kind, int? ZoneId,
     decimal? Latitude, decimal? Longitude, int? MountedOnUavSerialId, string[] Measurements,
-    string? DriverCode = null, string? SensorBoardCode = null, bool CanConnectSensors = false);
+    string? DriverCode = null, string? SensorBoardCode = null, bool CanConnectSensors = false, bool ExistingRental = false);
 public sealed record FieldConnectionView(FieldConnectionAsset[] Assets, FieldConfigurationVersion[] Configurations, bool CanEdit, int Revision);
 public sealed record FieldClusterSensor(int SetupId, int SerialId, string Serial, string? Sku, string? DriverCode,
     decimal Latitude, decimal Longitude, FieldClusterChannelInput[] Channels, string? SignalPin = null);

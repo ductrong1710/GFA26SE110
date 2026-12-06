@@ -22,7 +22,9 @@ public sealed partial class CropConversionRepository
             FarmAccessQuery.AssignedFarmIds(db, actor).Contains(x.Consultation.FarmId!.Value) &&
             db.UserRoles.Any(r => r.UserId == actor && r.User.IsActive && r.Role.Name == RoleNames.FarmOwner), ct);
 
-    private async Task<CropConversion> LockAsync(int id, CancellationToken ct)
+    private Task<CropConversion> LockAsync(int id, CancellationToken ct) => LockAsync(db, id, ct);
+
+    private static async Task<CropConversion> LockAsync(AppDbContext db, int id, CancellationToken ct)
     {
         var zoneId = await db.Set<CropConversion>().Where(x => x.Id == id).Select(x => (int?)x.ZoneId).SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException("Không tìm thấy yêu cầu chuyển đổi cây trồng.");
@@ -104,7 +106,7 @@ public sealed partial class CropConversionRepository
     private static CropConversionPlanSnapshot ReadPlan(CropConversionPlan plan) =>
         JsonSerializer.Deserialize<CropConversionPlanSnapshot>(plan.SnapshotJson, Json)!;
 
-    private static CropConversionEstimateSnapshot ReadEstimate(CropConversionEstimate estimate) =>
+    internal static CropConversionEstimateSnapshot ReadEstimate(CropConversionEstimate estimate) =>
         JsonSerializer.Deserialize<CropConversionEstimateSnapshot>(estimate.SnapshotJson, Json)!;
 
     private static CropConversionPlanView PlanView(CropConversionPlan plan) =>
@@ -134,6 +136,7 @@ public sealed partial class CropConversionRepository
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var row = await LockAsync(id, ct);
         if (!await IsAssignedEngineerAsync(actor, id, ct)) throw AccessDeniedException.OutsideScope();
+        await RequireCommercialScopeEditableAsync(row.Id, ct);
         var prior = await LatestPlanAsync(id, ct);
         if (!CanWorkPlan(row) ||
             input.ExpectedVersion != (prior?.Version ?? 0))
@@ -161,6 +164,7 @@ public sealed partial class CropConversionRepository
         if (!CanWorkPlan(row) || plan?.Version != version ||
             plan is not { Status: CropConversionPlanStatus.Draft } || plan.AuthorId != actor)
             throw new ConflictException("Chỉ gửi được bản nháp mới nhất của bạn.");
+        await RequireCommercialScopeEditableAsync(row.Id, ct);
         var now = clock.GetUtcNow();
         await RequireUnchangedPlanAsync(row, plan, ct);
         plan.Status = CropConversionPlanStatus.Submitted;
@@ -233,6 +237,7 @@ public sealed partial class CropConversionRepository
                 latest.Version != input.EstimateVersion) ||
             input.EstimateVersion.HasValue && latest?.Version != input.EstimateVersion)
             throw new ConflictException("Phiên bản phương án không còn chờ xử lý.");
+        await RequireCommercialScopeEditableAsync(row.Id, ct);
         var now = clock.GetUtcNow();
         if (!input.Approve)
         {
@@ -301,8 +306,12 @@ public sealed partial class CropConversionRepository
             estimate.ExpiresAt <= now)
             throw new ConflictException("Báo giá đã hết hiệu lực hoặc đã đóng.");
         var snapshot = ReadEstimate(estimate);
+        await CropConversionInstallation.RequireZoneEquipmentAsync(db, row.ZoneId,
+            CropConversionInstallation.AffectedSetups(snapshot.Plan.Items), now, ct);
         if (EndOfTerm(term) != snapshot.Plan.ZoneEndsAt)
             throw new ConflictException("Thời hạn thuê đã thay đổi. Liên hệ Admin để lập lại báo giá.");
+        if (snapshot.Plan.Input.CompletionDate < SupplementRent.VietnamDate(now))
+            throw new ConflictException("Ngày hoàn thành dự kiến đã qua. Liên hệ Admin để lập lại báo giá.");
         var demand = Demand(snapshot.Plan);
         var hold = await HoldAsync(estimate, ct);
         if (demand.Count == 0 ? hold is not null :
@@ -322,13 +331,21 @@ public sealed partial class CropConversionRepository
         estimate.AcceptedById = actor;
         estimate.AcceptedAt = now;
         estimate.Consent = snapshot.Consent;
+        row.ExecutionDeadlineAt = ExecutionDeadline(snapshot.Plan);
         row.Status = snapshot.Plan.RequiresFieldWork ? CropConversionStatus.ReadyForFieldWork : CropConversionStatus.ReadyWithoutFieldWork;
         if (snapshot.Plan.RequiresFieldWork)
+        {
+            if (hold is null)
+                estimate.Hold = new RentalStockHold
+                {
+                    CropConversionId = id, Status = RentalStockHoldStatus.Confirmed, CreatedAt = now, ConfirmedAt = now
+                };
             db.InstallationRequests.Add(new InstallationRequest
             {
                 CropConversionEstimateId = estimate.Id, FarmId = row.Consultation.FarmId!.Value,
                 OwnerId = actor, SubmittedByUserId = actor, SubmittedAt = now, Status = InstallationRequestStatus.APPROVED
             });
+        }
         await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Khách hàng đã xác nhận báo giá chuyển đổi",
             $"Yêu cầu #{id}, báo giá phiên bản {estimate.Version}.", now, ct);
         await db.SaveChangesAsync(ct);
@@ -352,13 +369,16 @@ public sealed partial class CropConversionRepository
             throw AccessDeniedException.OutsideScope();
         if (row.Status is not (CropConversionStatus.Planning or CropConversionStatus.PlanReview or CropConversionStatus.EstimateOffered
             or CropConversionStatus.EstimateExpired or CropConversionStatus.ReadyForFieldWork or CropConversionStatus.ReadyWithoutFieldWork
-            or CropConversionStatus.EstimateDeclined or CropConversionStatus.Reconsulting))
+            or CropConversionStatus.EstimateDeclined or CropConversionStatus.Reconsulting or CropConversionStatus.AwaitingOwnerResult
+            or CropConversionStatus.AwaitingPayment or CropConversionStatus.Exception) || row.Status == CropConversionStatus.Exception && !admin)
             throw new ConflictException("Yêu cầu không còn ở giai đoạn có thể hủy trước khi thực hiện.");
         var now = clock.GetUtcNow();
         var estimate = await LatestEstimateAsync(id, ct);
         if (input.ExpectedStatus is not null && input.ExpectedStatus != row.Status.ToString() ||
             input.EstimateVersion.HasValue && input.EstimateVersion != estimate?.Version)
             throw new ConflictException("Hồ sơ hoặc báo giá đã thay đổi. Vui lòng tải lại.");
+        if (await OpenPayments(db, id).AnyAsync(ct))
+            throw new ConflictException("Cần đối soát giao dịch trước khi hủy.");
         if (estimate is { Status: CropConversionEstimateStatus.Offered or CropConversionEstimateStatus.Accepted })
             await CloseEstimateAsync(row, estimate, CropConversionEstimateStatus.Cancelled, reason, now, ct);
         if (estimate is { Status: CropConversionEstimateStatus.Declined, ResponseAction: null })
@@ -369,6 +389,7 @@ public sealed partial class CropConversionRepository
             row.Consultation.Status = ConsultationStatus.COMPLETED;
         }
         row.Status = CropConversionStatus.Cancelled;
+        row.ExecutionDeadlineAt = null;
         row.CancellationReason = reason;
         row.CancelledAt = now;
         row.CancelledById = actor;
@@ -382,6 +403,7 @@ public sealed partial class CropConversionRepository
     public async Task ExpireAsync(CancellationToken ct)
     {
         var cutoff = clock.GetUtcNow();
+        await ReconcileDuePaymentsAsync(cutoff, ct);
         var ids = await db.Set<CropConversionEstimate>().AsNoTracking().Where(x => x.Status == CropConversionEstimateStatus.Offered && x.ExpiresAt <= cutoff)
             .OrderBy(x => x.ExpiresAt).Select(x => x.ConversionId).Take(100).ToArrayAsync(ct);
         foreach (var id in ids)
@@ -394,11 +416,57 @@ public sealed partial class CropConversionRepository
                 estimate is not { Status: CropConversionEstimateStatus.Offered } || estimate.ExpiresAt > now) continue;
             await CloseEstimateAsync(row, estimate, CropConversionEstimateStatus.Expired, "Hết hạn xác nhận báo giá.", now, ct);
             row.Status = CropConversionStatus.EstimateExpired;
-            await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Báo giá chuyển đổi đã hết hạn",
-                $"Yêu cầu #{id}, báo giá phiên bản {estimate.Version}.", now, ct);
+            await NotifyDeadlineAsync(row, "Báo giá chuyển đổi đã hết hạn", now, ct);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
+        var accepted = await db.Set<CropConversion>().AsNoTracking().Where(x =>
+            (x.Status == CropConversionStatus.ReadyForFieldWork || x.Status == CropConversionStatus.ReadyWithoutFieldWork ||
+                x.Status == CropConversionStatus.AwaitingOwnerResult || x.Status == CropConversionStatus.AwaitingPayment ||
+                x.Status == CropConversionStatus.AwaitingSettlement) &&
+            (x.ExecutionDeadlineAt == null || x.ExecutionDeadlineAt <= cutoff || x.RentalZone.EndsAt <= cutoff ||
+                x.RentalZone.Rental.RentalContract!.EndAt <= cutoff ||
+                x.RentalZone.Rental.RentalContract.Status != RentalStatus.ACTIVE))
+            .OrderBy(x => x.ExecutionDeadlineAt).ThenBy(x => x.Id).Select(x => x.Id).Take(100).ToArrayAsync(ct);
+        foreach (var id in accepted)
+            await ExpireAcceptedAsync(id, ct);
+    }
+
+    private async Task ExpireAcceptedAsync(int id, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var row = await LockAsync(id, ct);
+        var estimate = await LatestEstimateAsync(id, ct);
+        if (row.Status is not (CropConversionStatus.ReadyForFieldWork or CropConversionStatus.ReadyWithoutFieldWork or
+            CropConversionStatus.AwaitingOwnerResult or CropConversionStatus.AwaitingPayment or CropConversionStatus.AwaitingSettlement) ||
+            estimate is not { Status: CropConversionEstimateStatus.Accepted }) return;
+        var now = clock.GetUtcNow();
+        var term = await db.Set<ElectronicRentalZone>().AsNoTracking().Include(x => x.Rental).ThenInclude(x => x.RentalContract)
+            .SingleAsync(x => x.Id == row.RentalZoneId, ct);
+        row.ExecutionDeadlineAt ??= ExecutionDeadline(ReadEstimate(estimate).Plan);
+        if (row.ExecutionDeadlineAt <= now || EndOfTerm(term) <= now || term.Rental.RentalContract!.Status != RentalStatus.ACTIVE)
+        {
+            var hasWork = await HasPhysicalWorkAsync(estimate.Id, ct);
+            var hasUnresolvedPayment = await OpenPayments(db, id).AnyAsync(ct);
+            if (hasWork || hasUnresolvedPayment)
+            {
+                row.Status = CropConversionStatus.Exception;
+                row.ExecutionIssue = "Đã quá hạn và còn công tác, thao tác kho hoặc giao dịch thanh toán cần đối chiếu.";
+                await NotifyDeadlineAsync(row, "Chuyển đổi cây trồng quá hạn cần xử lý", now, ct);
+            }
+            else
+            {
+                const string reason = "Đã quá hạn thực hiện hoặc xác nhận kết quả chuyển đổi.";
+                await CloseEstimateAsync(row, estimate, CropConversionEstimateStatus.Expired, reason, now, ct);
+                row.Status = CropConversionStatus.Cancelled;
+                row.CancelledAt = now;
+                row.CancellationReason = reason;
+                row.ExecutionDeadlineAt = null;
+                await NotifyDeadlineAsync(row, "Yêu cầu chuyển đổi đã đóng do quá hạn", now, ct);
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
     private async Task CloseEstimateAsync(CropConversion row, CropConversionEstimate estimate, CropConversionEstimateStatus status,
@@ -407,10 +475,33 @@ public sealed partial class CropConversionRepository
         var installation = await db.InstallationRequests.FromSqlInterpolated(
             $"SELECT * FROM installation_requests WHERE crop_conversion_estimate_id = {estimate.Id} FOR UPDATE").SingleOrDefaultAsync(ct);
         var hold = await HoldAsync(estimate, ct);
-        if (installation is not null && await db.InstallationJobs.AnyAsync(x => x.InstallationRequestId == installation.Id, ct) ||
-            hold is not null && await db.Set<InstallationStockReport>().AnyAsync(x => x.HoldId == hold.Id, ct))
-            throw new ConflictException("Đã phát sinh nhiệm vụ hoặc thao tác kho. Cần xử lý qua luồng hủy công việc.");
-        if (installation is not null) installation.Status = InstallationRequestStatus.CANCELLED;
+        if (await HasPhysicalWorkAsync(estimate.Id, ct))
+            throw new ConflictException("Công tác đã khởi hành hoặc kho đã bàn giao thiết bị. Cần đối chiếu và xử lý công tác.");
+        if (installation is not null)
+        {
+            installation.Status = InstallationRequestStatus.CANCELLED;
+            var job = await db.InstallationJobs.SingleOrDefaultAsync(x => x.InstallationRequestId == installation.Id, ct);
+            if (job is not null)
+            {
+                job.Status = InstallationJobStatus.DECLINED;
+                job.Revision++;
+                var reports = await db.Set<InstallationStockReport>().Include(x => x.Serials).ThenInclude(x => x.Device)
+                    .Where(x => x.JobId == job.Id && (x.Status == InstallationStockReportStatus.Draft ||
+                        x.Status == InstallationStockReportStatus.Pending || x.Status == InstallationStockReportStatus.QuantityPending ||
+                        x.Status == InstallationStockReportStatus.QuantityApproved)).ToArrayAsync(ct);
+                var types = reports.SelectMany(x => x.Serials).Select(x => x.Device.ProductId)
+                    .Concat(hold?.Lines.Select(x => x.InventoryDeviceTypeId) ?? []).Distinct().ToArray();
+                await RentalStock.LockTypesAsync(db, types, ct);
+                foreach (var report in reports)
+                {
+                    report.Status = InstallationStockReportStatus.Discarded;
+                    report.ReviewedAt = now;
+                    foreach (var serial in report.Serials.Where(x => x.ReleasedAt == null)) serial.ReleasedAt = now;
+                }
+                await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, "Đã hủy công tác chuyển đổi",
+                    $"Công tác #{job.Id} của hồ sơ chuyển đổi #{row.Id} đã đóng.", now, ct);
+            }
+        }
         if (hold is not null)
         {
             await RentalStock.LockTypesAsync(db, hold.Lines.Select(x => x.InventoryDeviceTypeId).ToArray(), ct);
@@ -422,5 +513,53 @@ public sealed partial class CropConversionRepository
         estimate.Status = status;
         estimate.CloseReason = reason;
         estimate.ClosedAt = now;
+    }
+
+    private Task<bool> HasPhysicalWorkAsync(int estimateId, CancellationToken ct) =>
+        db.InstallationJobs.AnyAsync(job => job.InstallationRequest.CropConversionEstimateId == estimateId &&
+            (db.Set<InstallationTrip>().Any(trip => trip.JobId == job.Id && trip.DepartedAt != null) ||
+             db.Set<InstallationStockReport>().Any(report => report.JobId == job.Id &&
+                report.Status == InstallationStockReportStatus.Approved && report.Serials.Any())), ct);
+
+    private async Task RequireCommercialScopeEditableAsync(int conversionId, CancellationToken ct)
+    {
+        if (await db.Set<CropConversionEstimate>().AnyAsync(estimate => estimate.ConversionId == conversionId &&
+            (estimate.AcceptedAt != null || db.Set<InstallationStockReport>().Any(report =>
+                report.Job.InstallationRequest.CropConversionEstimateId == estimate.Id &&
+                report.Status == InstallationStockReportStatus.Approved && report.Serials.Any())), ct))
+            throw new ConflictException("Phương án đã chấp nhận hoặc đã xuất serial. Giữ nguyên SKU và số lượng thiết bị.");
+    }
+
+    public async Task ResumeExecutionAsync(int actor, int id, CropConversionResumption input, CancellationToken ct)
+    {
+        if (!await HasRoleAsync(actor, RoleNames.FarmAdministrator, ct)) throw AccessDeniedException.OutsideScope();
+        if (input.Note?.Trim() is not { Length: > 0 and <= 2000 } note || note.Contains('\0'))
+            throw new BusinessRuleException("Nhập kết quả đối chiếu để tiếp tục xử lý.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var row = await LockAsync(id, ct);
+        var estimate = await LatestEstimateAsync(id, ct);
+        if (row.Status != CropConversionStatus.Exception || estimate is not { Status: CropConversionEstimateStatus.Accepted } ||
+            estimate.Version != input.EstimateVersion || await OpenPayments(db, id).AnyAsync(ct))
+            throw new ConflictException("Hồ sơ đã đổi hoặc còn giao dịch cần đối soát.");
+        var now = clock.GetUtcNow();
+        var term = await RequireTermAsync(row, now, ct);
+        var plan = ReadEstimate(estimate).Plan;
+        if (EndOfTerm(term) != plan.ZoneEndsAt)
+            throw new ConflictException("Kỳ thuê thay đổi so với báo giá đã duyệt.");
+        var acceptedWork = plan.RequiresFieldWork && await db.Set<InstallationAcceptance>().AnyAsync(x =>
+            x.Job.InstallationRequest.CropConversionEstimateId == estimate.Id && x.Outcome == InstallationAcceptanceOutcome.Accepted &&
+            x.DecidedById == row.OwnerId, ct);
+        row.Status = !plan.RequiresFieldWork ? CropConversionStatus.ReadyWithoutFieldWork :
+            acceptedWork ? CropConversionStatus.AwaitingSettlement : CropConversionStatus.ReadyForFieldWork;
+        row.ExecutionDeadlineAt = ResultDeadline(now, EndOfTerm(term));
+        row.ExecutionIssue = null;
+        db.Add(new RentalHistory
+        {
+            ContractId = term.Rental.RentalContract!.Id, Action = "CROP_CONVERSION_RESUMED", UserId = actor,
+            CreatedAt = now, StartAt = now, EndAt = row.ExecutionDeadlineAt.Value, Note = $"Yêu cầu #{id} · {note}"
+        });
+        await NotifyDeadlineAsync(row, "Đã tiếp tục xử lý chuyển đổi cây trồng", now, ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
 }

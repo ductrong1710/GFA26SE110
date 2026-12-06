@@ -102,8 +102,9 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
                 throw new ValidationException("Chọn loại nghiệp vụ hợp lệ cho SKU.");
             type.DeploymentRole = role.Length == 0 ? null : role;
         }
-        var oldProfile = (type.DriverCode, type.SensorBoardCode);
-        if (request.DriverCode is not null) type.DriverCode = CatalogCode(request.DriverCode);
+        var oldProfile = (InstallationHardwareCatalog.CanonicalDriverCode(type.DriverCode), type.SensorBoardCode);
+        if (request.DriverCode is not null)
+            type.DriverCode = InstallationHardwareCatalog.CanonicalDriverCode(CatalogCode(request.DriverCode));
         if (request.SensorBoardCode is not null) type.SensorBoardCode = CatalogCode(request.SensorBoardCode);
         InstallationHardwareCatalog.ValidateSku(type.DeploymentRole, type.DriverCode, type.SensorBoardCode);
         var driver = InstallationHardwareCatalog.Driver(type.DriverCode);
@@ -122,7 +123,8 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
             type.ImageType = image.ContentType;
         }
         await db.SaveChangesAsync(ct);
-        if (oldProfile != (type.DriverCode, type.SensorBoardCode)) await InvalidateInstallationHardwareAsync(id, ct);
+        if (oldProfile != (InstallationHardwareCatalog.CanonicalDriverCode(type.DriverCode), type.SensorBoardCode))
+            await InvalidateInstallationHardwareAsync(id, ct);
         await db.PublicContent.Where(product => product.InventoryDeviceTypeId == id).ExecuteUpdateAsync(update => update
             .SetProperty(product => product.Title, title).SetProperty(product => product.MeasurementsJson, measurements), ct);
         await transaction.CommitAsync(ct);
@@ -251,7 +253,8 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
                 continue;
             }
             var image = EvidenceImages.Decode([group.First(x => x.Image is not null).Image!]).Single();
-            var driverCode = group.Select(x => CatalogCode(x.DriverCode)).OfType<string>().FirstOrDefault();
+            var driverCode = group.Select(x => InstallationHardwareCatalog.CanonicalDriverCode(CatalogCode(x.DriverCode)))
+                .OfType<string>().FirstOrDefault();
             var boardCode = group.Select(x => CatalogCode(x.SensorBoardCode)).OfType<string>().FirstOrDefault();
             var type = new InventoryDeviceType { Sku = group.Key, Title = group.First(x => !string.IsNullOrWhiteSpace(x.Title)).Title!.Trim().Normalize(),
                 DriverCode = driverCode, SensorBoardCode = boardCode,
@@ -313,10 +316,12 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
 
     private static string? ValidateType(IEnumerable<StockEntry> entries, InventoryDeviceType? current)
     {
-        var drivers = entries.Select(x => CatalogCode(x.DriverCode)).OfType<string>().Distinct().ToArray();
+        var drivers = entries.Select(x => InstallationHardwareCatalog.CanonicalDriverCode(CatalogCode(x.DriverCode)))
+            .OfType<string>().Distinct().ToArray();
         var boards = entries.Select(x => CatalogCode(x.SensorBoardCode)).OfType<string>().Distinct().ToArray();
         if (drivers.Length > 1 || boards.Length > 1 || drivers.Length + boards.Length > 1 ||
-            drivers.Any(code => InstallationHardwareCatalog.Driver(code) is null || current is not null && code != current.DriverCode) ||
+            drivers.Any(code => InstallationHardwareCatalog.Driver(code) is null ||
+                current is not null && code != InstallationHardwareCatalog.CanonicalDriverCode(current.DriverCode)) ||
             boards.Any(code => InstallationHardwareCatalog.Board(code) is null || current is not null && code != current.SensorBoardCode))
             return "Driver hoặc profile board không hợp lệ hoặc mâu thuẫn trong cùng SKU.";
         var specifications = entries.Select(x => NormalizeSpecifications(x.TechnicalSpecifications))

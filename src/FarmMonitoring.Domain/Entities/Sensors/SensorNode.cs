@@ -11,6 +11,7 @@ public sealed class SensorNode
 
 
     public int? PendingRentalSupplementId { get; set; }
+    public int? PendingCropConversionId { get; set; }
     public int ZoneId { get; set; }
     public Zone Zone { get; set; } = null!;
     public string DeviceCode { get; set; } = "";

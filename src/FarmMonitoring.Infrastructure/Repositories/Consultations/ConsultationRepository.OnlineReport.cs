@@ -3,6 +3,7 @@ using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Features.CropFlex;
+using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Domain.Constants;
@@ -782,7 +783,8 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         foreach (var item in recommendations)
         {
             var type = hardware[item.InventoryDeviceTypeId!.Value];
-            if (item.DriverCode != type.DriverCode || item.SensorBoardCode != type.SensorBoardCode)
+            if (InstallationHardwareCatalog.CanonicalDriverCode(item.DriverCode) !=
+                InstallationHardwareCatalog.CanonicalDriverCode(type.DriverCode) || item.SensorBoardCode != type.SensorBoardCode)
                 throw new ConflictException($"Driver hoặc profile board của {item.ProductName} đã thay đổi. Hãy yêu cầu chỉnh sửa báo cáo.");
         }
         SensorConnectionPlanning.Validate(content);

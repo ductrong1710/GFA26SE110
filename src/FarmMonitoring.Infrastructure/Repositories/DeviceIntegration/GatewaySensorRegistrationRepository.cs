@@ -10,6 +10,15 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed class GatewaySensorRegistrationRepository(AppDbContext db) : IGatewaySensorRegistrationRepository
 {
+    public async Task<T> InTransactionAsync<T>(Func<Task<T>> action, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await FlightReservation.LockAsync(db, ct);
+        var result = await action();
+        await tx.CommitAsync(ct);
+        return result;
+    }
+
     public async Task<GatewaySensorRegistrationContext?> ResolveAsync(int uavGatewayId, int sensorGatewayId, int sensorNodeId, CancellationToken ct)
     {
         var uavGateway = await db.Gateways.AsNoTracking().SingleOrDefaultAsync(x => x.Id == uavGatewayId, ct);

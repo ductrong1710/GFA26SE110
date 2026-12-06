@@ -474,7 +474,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 var inventoryTypes = db.Set<InventoryDeviceType>();
                 var sensorSku = inventoryTypes.Where(type => type.Id == sensorType);
                 var roleBefore = await sensorSku.Select(type => type.DeploymentRole).SingleAsync();
-                await sensorSku.ExecuteUpdateAsync(update => update.SetProperty(type => type.DriverCode, "SOIL_MOISTURE_ANALOG")
+                await sensorSku.ExecuteUpdateAsync(update => update.SetProperty(type => type.DriverCode, "SOIL_MOISTURE")
                     .SetProperty(type => type.DeploymentRole, "SENSOR"));
                 var gatewaySku = inventoryTypes.Where(type => type.Id == plannedGatewayType);
                 await gatewaySku.ExecuteUpdateAsync(update => update.SetProperty(type => type.SensorBoardCode, "NODEMCU_V2_ESP12E"));
@@ -1732,7 +1732,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             })).StatusCode);
 
         await SetHardware(northGateways[0], "SENSOR_GATEWAY", "", "NODEMCU_V2_ESP12E");
-        await SetHardware(northSensors[0], "SENSOR", "SOIL_MOISTURE_ANALOG", "");
+        await SetHardware(northSensors[0], "SENSOR", "SOIL_MOISTURE", "");
         Assert.Equal(northSensors[0].TypeId, northSensors[1].TypeId);
         FieldClusterSensorInput Soil(FieldDevice row, string channel) =>
             new(row.SerialId, [new("soil_moisture", channel)], "A0");
@@ -1740,16 +1740,36 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             Soil(northSensors[0], "probe-a"), Soil(northSensors[1], "probe-b"))).StatusCode);
         var analog = await Saved(northGateways[0], Soil(northSensors[0], "probe-a"));
         Assert.True(analog.Configuration.WiringValidated);
-        Assert.Equal("A0", Assert.Single(analog.Configuration.Sensors).SignalPin);
+        var configuredSoil = Assert.Single(analog.Configuration.Sensors);
+        Assert.Equal("A0", configuredSoil.SignalPin);
+        Assert.Equal("SOIL_MOISTURE", configuredSoil.DriverCode);
         var analogAck = new FieldConfigurationAcknowledgement(analog.Version, analog.Hash);
         var analogPath = configurations + $"/{analog.Id}/acknowledge";
         Assert.NotEqual(JsonValueKind.Null,
             (await Read(await firstSensorGateway.PostAsJsonAsync(analogPath, analogAck))).GetProperty("sensorGatewayAcknowledgedAt").ValueKind);
 
+        // Represent a configuration already published and acknowledged before the SKU rename.
+        var savedAnalog = db.Set<InstallationGatewayConfiguration>().Where(x => x.Id == analog.Id);
+        var legacy = (await savedAnalog.Select(x => x.PayloadJson).SingleAsync())
+            .Replace("\"SOIL_MOISTURE\"", "\"SOIL_MOISTURE_ANALOG\"", StringComparison.Ordinal);
+        var legacyHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(legacy))).ToLowerInvariant();
+        Assert.Equal(1, await savedAnalog.ExecuteUpdateAsync(set => set.SetProperty(x => x.PayloadJson, legacy)
+            .SetProperty(x => x.PayloadHash, legacyHash)));
+        analogAck = analogAck with { Hash = legacyHash };
+        var retained = Assert.Single((await Read(await firstSensorGateway.GetAsync(configurations))).EnumerateArray());
+        Assert.Equal(legacyHash, retained.GetProperty("hash").GetString());
+        Assert.NotEqual(JsonValueKind.Null, retained.GetProperty("sensorGatewayAcknowledgedAt").ValueKind);
+        var savedAgain = (await Read(await Save(northGateways[0], Soil(northSensors[0], "probe-a"))))
+            .Deserialize<FieldConfigurationVersion>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal((analog.Version, legacyHash), (savedAgain.Version, savedAgain.Hash));
+        Assert.NotNull(savedAgain.SensorGatewayAcknowledgedAt);
+        Assert.Equal(legacy, await savedAnalog.Select(x => x.PayloadJson).SingleAsync());
+
         await SetHardware(northSensors[0], "SENSOR", "DHT11", "");
         Assert.Equal(HttpStatusCode.Conflict, (await firstSensorGateway.PostAsJsonAsync(analogPath, analogAck)).StatusCode);
         Assert.Empty((await Read(await firstSensorGateway.GetAsync(configurations))).EnumerateArray());
-        await SetHardware(northSensors[0], "SENSOR", "SOIL_MOISTURE_ANALOG", "");
+        await SetHardware(northSensors[0], "SENSOR", "SOIL_MOISTURE", "");
         Assert.Equal(HttpStatusCode.Conflict, (await firstSensorGateway.PostAsJsonAsync(analogPath, analogAck)).StatusCode);
         await SetHardware(northSensors[0], "SENSOR", "DHT11", "");
         Assert.Equal(2, await db.SensorTypes.CountAsync(type => type.Code == "air_temperature" || type.Code == "air_humidity"));

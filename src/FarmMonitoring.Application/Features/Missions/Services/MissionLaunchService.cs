@@ -21,11 +21,25 @@ public sealed class MissionLaunchService(IMissionRepository repository, FarmAcce
     }
 
     public Task<MissionLaunchResponse> ApproveAsync(int id, ApproveMissionLaunchRequest request, int actor, CancellationToken ct) =>
+        ApproveAsync(id, request, actor, null, ct);
+
+    public async Task<MissionLaunchResponse> GetRetrievalAsync(int id, int retrieval, int actor, CancellationToken ct)
+    {
+        var mission = await repository.FindAsync(id, false, ct) ?? throw new NotFoundException("Không tìm thấy chuyến bay.");
+        if (mission.RentalRetrievalId != retrieval || mission.CreatedByUserId != actor) throw AccessDeniedException.OutsideScope();
+        return View(mission);
+    }
+
+    public Task<MissionLaunchResponse> ApproveRetrievalAsync(int id, int retrieval, ApproveMissionLaunchRequest request,
+        int actor, CancellationToken ct) => ApproveAsync(id, request, actor, retrieval, ct);
+
+    private Task<MissionLaunchResponse> ApproveAsync(int id, ApproveMissionLaunchRequest request, int actor,
+        int? retrieval, CancellationToken ct) =>
         repository.InTransactionAsync(async () =>
         {
             var m = await repository.FindAsync(id, true, ct) ?? throw new NotFoundException("Mission not found.");
-            await access.EnsureFarmAccessAsync(m.FarmId, ct);
-            if (m.CreatedByUserId != actor)
+            if (retrieval is null) await access.EnsureFarmAccessAsync(m.FarmId, ct);
+            if (m.RentalRetrievalId != retrieval || m.CreatedByUserId != actor)
                 throw new AccessDeniedException("Only the mission owner can approve launch.");
             if (m.Gateway is not { IsActive: true, GatewayType: GatewayTypes.Uav })
                 throw new BusinessRuleException("Launch approval requires an active UAV gateway.");
@@ -34,7 +48,7 @@ public sealed class MissionLaunchService(IMissionRepository repository, FarmAcce
             if (!request.ConfirmAircraftReady || !request.ConfirmAreaClear)
                 throw new ValidationException("Confirm the aircraft is ready on the ground and the flight area is clear.");
             var now = clock.GetUtcNow();
-            if (!TelloMissionRules.Applies(m) || m.Status != MissionStatus.SCHEDULED ||
+            if (!MissionLaunchRules.RequiresGatewayConfirmation(m) || m.Status != MissionStatus.SCHEDULED ||
                 m.ScheduledStartAt is null || now < m.ScheduledStartAt.Value.AddMinutes(-10) || now >= MissionLaunchRules.ExpiresAt(m))
                 throw new ConflictException("Confirm within 10 minutes before the scheduled start and before the launch window expires.");
             if (MissionLaunchRules.State(m, now) is not ("AWAITING_CONFIRMATION" or "WAITING_FOR_TIME" or "READY_TO_START"))
@@ -60,8 +74,8 @@ public sealed class MissionLaunchService(IMissionRepository repository, FarmAcce
             if (request.PlanRevision != m.PlanRevision) throw new ConflictException("PLAN_CHANGED_DOWNLOAD_AGAIN");
             if (m.Status != MissionStatus.SCHEDULED || m.LaunchConsumedAt.HasValue)
                 return View(m); // A consumed launch is never returned as executable, even on retry.
-            if (!TelloMissionRules.Applies(m) || !await repository.HasDeviceLogAsync(id, gatewayId, "DOWNLOADED", ct))
-                throw new ConflictException("A downloaded Tello mission is required.");
+            if (!MissionLaunchRules.RequiresGatewayConfirmation(m) || !await repository.HasDeviceLogAsync(id, gatewayId, "DOWNLOADED", ct))
+                throw new ConflictException("Gateway must acknowledge downloading the launch plan.");
             var now = clock.GetUtcNow();
             if (consume)
             {

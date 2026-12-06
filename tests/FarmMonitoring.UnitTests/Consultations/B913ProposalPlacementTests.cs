@@ -41,7 +41,7 @@ public sealed class B913ProposalPlacementTests
         var report = Report();
         var zone = report.Zones[0];
         var gateway = zone.DeviceRecommendations![0] with { SensorBoardCode = InstallationHardwareCatalog.NodeMcu };
-        var soil = zone.DeviceRecommendations![1] with { DriverCode = InstallationHardwareCatalog.SoilMoistureAnalog };
+        var soil = zone.DeviceRecommendations![1] with { DriverCode = InstallationHardwareCatalog.SoilMoisture };
         var dht = new OnlineReportDeviceRecommendation(3, 5, null, DeploymentRole: "SENSOR", DriverCode: InstallationHardwareCatalog.Dht11);
         OnlineReportContent Plan(params OnlineReportDeviceRecommendation[] lines) =>
             report with { Zones = [zone with { DeviceRecommendations = lines }] };

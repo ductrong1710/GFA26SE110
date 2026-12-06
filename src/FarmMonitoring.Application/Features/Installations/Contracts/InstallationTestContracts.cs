@@ -19,7 +19,7 @@ public sealed record InstallationTestRecord(string Key, int ConfigurationId, str
 public sealed record InstallationTestChannel(int Id, int ConfigurationId, int SerialId, string Code, string Measurement,
     string? Unit = null, string? DeviceName = null);
 public sealed record InstallationTestSnapshot(int GatewayId, string FarmName, FieldZone[] Zones,
-    FieldConfigurationVersion[] Configurations, InstallationTestChannel[] Channels);
+    FieldConfigurationVersion[] Configurations, InstallationTestChannel[] Channels, bool IsPartial = false);
 public sealed record InstallationTestView(int Id, int Number, Guid ExecutionId, InstallationTestState State,
     DateTimeOffset PreparedAt, DateTimeOffset? FlightStartedAt, DateTimeOffset? FlightEndedAt,
     DateTimeOffset? DeadlineAt, int RetriesUsed, InstallationTestSnapshot Snapshot,
