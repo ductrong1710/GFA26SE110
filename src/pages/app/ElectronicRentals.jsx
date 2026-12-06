@@ -14,6 +14,8 @@ import { displayVietnameseTime, formatVnd } from '../../utils/display'
 
 import { ZoneExpansionLinks } from './ZoneExpansion'
 import { RentalSupplementLinks } from './RentalSupplements'
+import { RentalCropConversionLinks } from './CropConversions'
+import RentalRenewals, { zoneRenewalStatus } from './RentalRenewals'
 import '../../styles/electronic-rental.css'
 
 const loadPdf = (url, signal) => api.request(url, { signal, responseType: 'blob' })
@@ -29,7 +31,7 @@ const labels = {
   WAITING_INSTALLATION: 'Chờ lắp đặt', INSTALLING: 'Đang triển khai', WAITING_ACCEPTANCE: 'Chờ nghiệm thu',
   ACCEPTANCE_DISPUTED: 'Chờ xử lý phản ánh nghiệm thu', WAITING_BALANCE: 'Chờ thanh toán tiền thuê còn lại',
   ACTIVATION_REQUIRED: 'Cần xử lý kích hoạt', ACTIVE: 'Đang hiệu lực', EXPIRED: 'Hết hạn',
-  CANCELLED_AWAITING_RETRIEVAL: 'Đã hủy – Chờ thu hồi thiết bị',
+  CANCELLED_AWAITING_RETRIEVAL: 'Đã hủy',
 }
 const termsFields = {
   company: 'Tên doanh nghiệp', address: 'Địa chỉ', taxId: 'Mã số thuế',
@@ -84,7 +86,7 @@ function ContractProgress({ row }) {
         <span aria-hidden="true">{complete ? '✓' : index + 1}</span>{label}
       </li>)}
     </ol>
-    {cancelled && <p role="status">Quy trình thuê đã dừng. Thiết bị đang chờ thu hồi.</p>}
+    {cancelled && <p role="status">Quy trình thuê đã dừng.</p>}
   </>
 }
 
@@ -107,7 +109,14 @@ export function ElectronicRentalList() {
         { key: 'paid', header: 'Đã thanh toán', render: (_, row) => formatVnd(row.depositVnd + row.cropFlexVnd + (row.balanceVerifiedAt ? row.balanceVnd : 0)) },
         { key: 'balanceVnd', header: 'Còn phải thanh toán', render: (value, row) => formatVnd(row.balanceVerifiedAt ? 0 : value) },
         { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={labels[value]} /> },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button" to={path + '/' + row.id}>Xem chi tiết</Link> },
+        { key: 'action', header: 'Thao tác', render: (_, row) => {
+          const due = row.admin && row.zonePeriods?.filter(term => zoneRenewalStatus(term.endsAt) !== 'Còn hạn')
+          const detail = path + '/' + row.id
+          return <div className="rental-document-actions">
+            <Link className="app-ui-button" to={detail}>Xem chi tiết</Link>
+            {due?.length > 0 && <Link to={detail + '?renewZone=' + due[0].zoneId}>{due.length} Zone cần theo dõi</Link>}
+          </div>
+        } },
       ]} footer={count > pageSize && <TablePagination page={page} totalItems={count} totalPages={Math.ceil(count / pageSize)}
         pageSize={pageSize} onPageChange={setPage} label="Phân trang hợp đồng" itemLabel="hợp đồng" />} />
   </SectionCard>
@@ -296,7 +305,11 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           return <EquipmentGroup key={zone.surveyZoneId} title={zone.name} group={zone} {...{ survey, period, status }} admin={row.admin} />
         })}
       </SectionCard>
-      {row.activatedAt && <><RentalSupplementLinks contractId={row.id} /><ZoneExpansionLinks contractId={row.id} /></>}
+      {row.admin && (row.activatedAt || row.cancellation) && <div className="rental-document-actions">
+        <Link className={actionButton} to={'/app/rental-retrievals?rental=' + contractId}>Xem phạm vi thu hồi</Link>
+      </div>}
+      {row.activatedAt && <><RentalRenewals endpoint={endpoint} file={file} reloadContract={query.reload} />
+        <RentalCropConversionLinks contractId={row.id} /><RentalSupplementLinks contractId={row.id} /><ZoneExpansionLinks contractId={row.id} /></>}
       <SectionCard title="Tài liệu hợp đồng">
         {pdfPath ? <>
           <p>Hợp đồng thuê thiết bị IoT.pdf · HĐ-{contractId} · Phiên bản {row.document.version}</p>
@@ -378,7 +391,7 @@ function RentalRetrieval({ row, acceptance }) {
       {info.forfeitureApplies && <p>Theo hợp đồng đã ký, các khoản cọc và phí CropFlex đã thu không được hoàn lại.</p>}
       {info.financialReviewRequired && <p role="status">Cần Admin xử lý tài chính.</p>}
       <h3>Thông tin thu hồi</h3>
-      <p>Yêu cầu thu hồi #{info.retrievalRequestId} · {row.snapshot.farmName} · Chờ thu hồi</p>
+      <p>Phạm vi ghi lúc hủy · Yêu cầu #{info.retrievalRequestId} · {row.snapshot.farmName}</p>
       {[...groups].map(([zoneId, devices]) => <details key={zoneId ?? 'unknown'} className="rental-equipment-group">
         <summary>{zoneId === 'FARM' ? 'Thiết bị dùng chung cấp Farm' :
           acceptance?.zones?.find(zone => zone.id === zoneId)?.name ?? 'Zone #' + (zoneId ?? '—')} · {devices.length} thiết bị</summary>

@@ -8,8 +8,8 @@ import { appRoutes } from '../src/config/appRoutes.js'
 
 const expectedModules = {
   FARM_OWNER: ['dashboard', 'uav-services', 'my-consultations', 'installation-requests', 'installation-jobs', 'rental-contracts', 'rental-supplements', 'crop-conversions', 'service-jobs', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports'],
-  ADMINISTRATOR: ['dashboard', 'payments', 'uav-services', 'consultations', 'installation-requests', 'installation-jobs', 'installation-reports', 'installation-acceptances', 'rental-contracts', 'rental-supplements', 'crop-conversions', 'service-jobs', 'maintenance-schedules', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports', 'service-pricing', 'site-visit-offices', 'users', 'inventory', 'settings'],
-  TECHNICIAN: ['dashboard', 'uav-services', 'installation-jobs', 'service-jobs'],
+  ADMINISTRATOR: ['dashboard', 'payments', 'uav-services', 'consultations', 'installation-requests', 'installation-jobs', 'installation-reports', 'installation-acceptances', 'rental-retrievals', 'rental-contracts', 'rental-supplements', 'crop-conversions', 'service-jobs', 'maintenance-schedules', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports', 'service-pricing', 'site-visit-offices', 'users', 'inventory', 'settings'],
+  TECHNICIAN: ['dashboard', 'uav-services', 'installation-jobs', 'rental-retrievals', 'service-jobs'],
   AGRICULTURAL_ENGINEER: ['dashboard', 'uav-services', 'consultations', 'site-visit-calendar', 'installation-requests', 'installation-jobs', 'rental-contracts', 'crop-support'],
 }
 const contextualRouteRoles = {

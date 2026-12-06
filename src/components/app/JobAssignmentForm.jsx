@@ -30,7 +30,7 @@ export function InstallationTripTimes({ trip }) {
 }
 
 export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcceptance = false, vietnamese = false,
-  requestedInstallationAt = job?.requestedInstallationAt, supplement = false }) {
+  requestedInstallationAt = job?.requestedInstallationAt, supplement = false, lockAppointment = false }) {
   const label = (vi, en) => vietnamese ? vi : en
   const suggested = Date.parse(requestedInstallationAt) > Date.now() ? requestedInstallationAt : null
   const initialStart = supplement ? suggested : job?.scheduledAt ?? (requiresAcceptance ? suggested : null)
@@ -41,7 +41,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
   const [previewing, setPreviewing] = useState(false)
   const [preview, setPreview] = useState(null)
   const [error, setError] = useState('')
-  const from = parseVietnamDateTime(values.scheduledAt)
+  const from = lockAppointment && suggested ? new Date(suggested) : parseVietnamDateTime(values.scheduledAt)
   const preparationMinutes = asMinutes(values.preparationHours)
   const installationMinutes = asMinutes(values.installationHours)
   const validTrip = Boolean(values.officeCode && +from > Date.now() && preparationMinutes !== null && installationMinutes > 0)
@@ -90,7 +90,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
   }
   const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
   if (requiresAcceptance) return <form className="management-form" onSubmit={save} aria-label="Lập lịch và phân công kỹ thuật viên">
-    <p>Lịch khách đề nghị {displayVietnameseTime(requestedInstallationAt)}</p>
+    <p>{lockAppointment ? 'Lịch KTV đã thống nhất với khách' : 'Lịch khách đề nghị'} {displayVietnameseTime(requestedInstallationAt)}</p>
     <ApiState vietnamese {...offices} />
     <ApiState vietnamese {...availability} />
     <fieldset disabled={pending || previewing} className="management-form">
@@ -98,7 +98,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
         <option value="">Chọn trụ sở</option>
         {(offices.data ?? []).filter(office => office.coordinates).map(office => <option key={office.code} value={office.code}>{office.label}</option>)}
       </select></label>
-      <label>Giờ hẹn lắp đặt<input type="datetime-local" required {...field('scheduledAt')} /></label>
+      <label>Giờ hẹn lắp đặt<input type="datetime-local" required readOnly={lockAppointment} {...field('scheduledAt')} /></label>
       <label>Thời gian chuẩn bị (giờ)<input inputMode="decimal" placeholder="Ví dụ 0,5" required
         aria-invalid={Boolean(values.preparationHours && preparationMinutes === null)} {...field('preparationHours')} /></label>
       <label>Thời gian lắp đặt dự kiến (giờ)<input inputMode="decimal" placeholder="Ví dụ 1,5" required

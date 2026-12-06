@@ -1,0 +1,100 @@
+.retrieval-page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.retrieval-list,
+.retrieval-timeline {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+
+.retrieval-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px 16px;
+  align-items: baseline;
+  border-bottom: 1px solid #e2e8e4;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+
+.retrieval-timeline {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
+  gap: 12px;
+}
+
+.retrieval-timeline li,
+.retrieval-device {
+  border: 1px solid #e2e8e4;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.retrieval-timeline li span {
+  display: block;
+  color: #52635c;
+  margin-top: 3px;
+}
+
+.retrieval-page details {
+  margin: 12px 0;
+}
+
+.retrieval-page summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.retrieval-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+
+.retrieval-form,
+.retrieval-device {
+  margin: 12px 0;
+}
+
+.retrieval-form fieldset {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #e2e8e4;
+  border-radius: 8px;
+}
+
+.retrieval-device {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.retrieval-device h3,
+.retrieval-device p {
+  margin: 0 0 6px;
+}
+
+.retrieval-photo {
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.retrieval-muted {
+  color: #52635c;
+}
+
+.retrieval-flight {
+  padding: 10px 0;
+  border-bottom: 1px solid #e2e8e4;
+}
+
+@media (max-width: 580px) {
+  .retrieval-list li {
+    grid-template-columns: 1fr;
+  }
+}

@@ -176,7 +176,7 @@ export default function NotificationsPanel({ notifications, canViewInstallations
         ? `/app/payments/rental-deposits/${consultationId}/${rental[1]}?orderCode=${rental[2]}`
         : visit ? `/app/payments/site-visits/${consultationId}/${visit[1]}` : null))
       const consultation = consultationId && '/app/consultations/' + consultationId
-      const apiPath = /^\/app\/(?:payments\/rental-deposits\/\d+\/\d+|rental-contracts\/electronic\/\d+)$/.test(n.navigationPath ?? '') ? n.navigationPath : null
+      const apiPath = /^\/app\/(?:payments\/rental-deposits\/\d+\/\d+|rental-contracts\/electronic\/\d+(?:\?renewZone=\d+)?)$/.test(n.navigationPath ?? '') ? n.navigationPath : null
       const target = apiPath || paymentLink || ((balancePath || contractId) && '/app/rental-contracts/electronic/' + (balancePath || contractId))
         || (conversionId && '/app/crop-conversions/' + conversionId)
         || (stockRequestId && '/app/inventory/stock-requests/' + stockRequestId)

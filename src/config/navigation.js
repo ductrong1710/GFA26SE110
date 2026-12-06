@@ -10,6 +10,7 @@ export const navigation = [
   { path: '/app/site-visit-calendar', label: 'Lịch công tác', icon: 'route', group: 'Workspace', permissions: [P.SITE_VISIT_CALENDAR] },
   { path: '/app/installation-requests', label: 'Yêu cầu lắp đặt', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATIONS_VIEW] },
   { path: '/app/installation-jobs', label: 'Công việc lắp đặt', icon: 'mission', group: 'Operations', permissions: [P.INSTALLATION_JOBS_VIEW] },
+  { path: '/app/rental-retrievals', label: 'Thu hồi thiết bị', icon: 'route', group: 'Operations', permissions: [P.RENTAL_RETRIEVALS] },
   { path: '/app/rental-contracts', label: 'Hợp đồng thuê', icon: 'report', group: 'Operations', permissions: [P.RENTALS_VIEW] },
   { path: '/app/rental-supplements', label: 'Thuê bổ sung thiết bị', icon: 'report', group: 'Operations', permissions: [P.RENTAL_SUPPLEMENTS] },
   { path: '/app/crop-conversions', label: 'Chuyển đổi cây trồng', icon: 'report', group: 'Operations', permissions: [P.RENTAL_SUPPLEMENTS] },

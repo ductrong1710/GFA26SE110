@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { featureCollection, intersect, polygon } from '@turf/turf'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
-import { useInstallationHardware } from '../../services/api/installationHardware'
+import { findInstallationDriver, useInstallationHardware } from '../../services/api/installationHardware'
 import { calculatePolygonArea, isPointInsidePolygon, isPolygonInsidePolygon } from '../../utils/geo'
 import { displayVietnameseTime as time, formatVnd as formatLegacyVnd, vietnamDateTimeInput } from '../../utils/display'
 import ApiState from './ApiState'
@@ -43,7 +43,7 @@ function ZoneConnectionWarnings({ zone, devicePoints, products, hardware }) {
   const pointByKey = new Map(points.map(point => [point.key, point]))
   const capacity = (line, signal) => boards.find(board => board.code === line?.sensorBoardCode)?.pins
     .filter(pin => pin.signal === signal).length ?? 0
-  const signalFor = line => drivers.find(driver => driver.code === line?.driverCode)?.signal
+  const signalFor = line => findInstallationDriver(drivers, line?.driverCode)?.signal
   const warnings = ['ANALOG', 'DIGITAL'].flatMap(signal => {
     const required = planned.filter(line => signalFor(line) === signal).reduce((sum, line) => sum + line.quantity, 0)
     const available = lines.filter(line => line.deploymentRole === 'SENSOR_GATEWAY')

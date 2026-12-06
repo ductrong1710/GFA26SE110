@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 const hardware = {
   drivers: [
     { code: 'DHT11', label: 'DHT11', signal: 'DIGITAL', measurements: ['air_temperature', 'air_humidity'] },
-    { code: 'SOIL_MOISTURE_ANALOG', label: 'Độ ẩm đất dạng điện trở', signal: 'ANALOG', measurements: ['soil_moisture'] },
+    { code: 'SOIL_MOISTURE', label: 'Độ ẩm đất dạng điện trở', signal: 'ANALOG', measurements: ['soil_moisture'] },
   ],
   boards: [{ code: 'NODEMCU_V2_ESP12E', label: 'NodeMCU', pins: [{ code: 'A0', label: 'A0', signal: 'ANALOG' }] }],
 }
@@ -39,7 +39,7 @@ for (const width of [390, 1440]) {
     const dialog = page.getByRole('dialog', { name: 'Nhập kho' })
     await dialog.getByRole('button', { name: 'Nhập thủ công' }).click()
     const driver = dialog.getByLabel('Driver cảm biến')
-    await driver.selectOption('SOIL_MOISTURE_ANALOG')
+    await driver.selectOption('SOIL_MOISTURE')
     await expect(dialog.getByText('Chức năng đo theo driver: Độ ẩm đất', { exact: true })).toBeVisible()
     await driver.selectOption('DHT11')
     await expect(dialog.getByText(/Nhiệt độ không khí · Độ ẩm không khí/)).toBeVisible()
@@ -60,7 +60,8 @@ for (const width of [390, 1440]) {
     const channel = width === 390 ? 'ON_SITE' : 'ONLINE'
     const products = [
       { id: 8, title: 'Điều phối cảm biến', deploymentRole: 'SENSOR_GATEWAY', sensorBoardCode: 'NODEMCU_V2_ESP12E', measurementsJson: '[]' },
-      { id: 9, title: 'Đầu dò ẩm đất', deploymentRole: 'SENSOR', driverCode: 'SOIL_MOISTURE_ANALOG', measurementsJson: '["soil_moisture"]' },
+      { id: 9, title: 'Đầu dò ẩm đất', deploymentRole: 'SENSOR',
+        driverCode: width === 390 ? 'SOIL_MOISTURE_ANALOG' : 'SOIL_MOISTURE', measurementsJson: '["soil_moisture"]' },
     ].map(product => ({ ...product, revision: 1, inventoryDeviceTypeId: product.id, availableQuantity: 9, estimatedMonthlyRentVnd: 25000 }))
     const recommendation = (publicContentId, quantity) => ({ publicContentId, quantity, priceRevision: 1, monthlyRentVnd: 25000 })
     const zone = { key, name: 'Zone A', crop: 'Mít', power: 'GRID', verification: 'CUSTOMER', rentalMonths: 3, declaredAreaHa: 0.2,

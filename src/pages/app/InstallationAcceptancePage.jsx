@@ -82,14 +82,19 @@ export default function InstallationAcceptancePage({ adminList = false }) {
         </div>}
         {view.canResolve && <button type="button" className={primary} onClick={() => setDialog('resolve')}>Xử lý phản ánh</button>}
         {isHistory && <button type="button" className={button} onClick={reloadLatest}>Xem lượt mới nhất</button>}
-        {(view.canDecide || view.jobStatus === 'AWAITING_CONTRACT_CONFIRMATION') && !isHistory &&
+        {!view.cropConversionId && (view.canDecide || view.jobStatus === 'AWAITING_CONTRACT_CONFIRMATION') && !isHistory &&
           <p>Sau khi nghiệm thu, hoàn tất xác nhận hợp đồng và thanh toán phần còn lại nếu có để kích hoạt quyền thuê.</p>}
-        {view.jobStatus === 'AWAITING_RENTAL_BALANCE' && !isHistory && <p role="status">Đã nghiệm thu. {view.zoneExpansionId
+        {view.jobStatus === 'AWAITING_RENTAL_BALANCE' && !isHistory && <p role="status">Đã nghiệm thu. {view.cropConversionId
+          ? <Link to={'/app/crop-conversions/' + view.cropConversionId}>Xem quyết toán chuyển cây</Link> : view.zoneExpansionId
           ? <Link to={'/app/zone-expansions/' + view.zoneExpansionId}>Xem báo giá chính thức thuê cho Zone mới</Link>
           : view.rentalSupplementId
           ? <Link to={'/app/rental-supplements/' + view.rentalSupplementId}>Xem yêu cầu thuê bổ sung và thanh toán</Link>
           : <AcceptanceRentalLink jobId={view.jobId} requestId={view.requestId} />}.</p>}
       </SectionCard>
+      {view.cropActions?.length > 0 && <SectionCard title="Kết quả trên thiết bị hiện hữu">
+        <ul>{view.cropActions.map(action => <li key={action.setupId}>Thiết bị #{action.setupId} · {action.note}
+          {action.latitude != null && ' · ' + action.latitude + ', ' + action.longitude}</li>)}</ul>
+      </SectionCard>}
       {view.devices.some(device => device.zoneId == null) && <SectionCard title="Thiết bị dùng chung cấp Farm">
         <ul>{view.devices.filter(device => device.zoneId == null).map(device => <li key={device.serialId}>
           <strong>{device.name}</strong>
