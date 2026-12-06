@@ -26,7 +26,7 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
     {
         using var admin=await Login("admin@example.com"); using var owner=await Login("owner@example.com");
         var email=$"workflow-{Guid.NewGuid():N}@example.com";
-        var tech=await Data(await admin.PostAsJsonAsync("/api/users",new {email,fullName="Workflow technician",password="Test-password-123!",roles=new[]{"Technician"}}));
+        var tech=await Data(await factory.CreateFixtureUserAsync(admin,new {email,fullName="Workflow technician",password="Test-password-123!",roles=new[]{"Technician"}}));
         var techId=tech.GetProperty("id").GetInt32(); using var technician=await Login(email);
         await using var scope=factory.Services.CreateAsyncScope(); var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var farm=new Farm{Name="Workflow farm",CreatedAt=DateTimeOffset.UtcNow};
@@ -114,7 +114,7 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
     {
         using var admin=await Login("admin@example.com");using var engineer=await Login("engineer@example.com");using var owner=await Login("owner@example.com");using var guest=factory.CreateApiClient();
         var techIds=new List<int>();var emails=new List<string>();
-        for(var i=0;i<2;i++) {var email=$"install-flow-{Guid.NewGuid():N}@example.com";emails.Add(email);techIds.Add((await Data(await admin.PostAsJsonAsync("/api/users",new{email,fullName="Installation technician",password="Test-password-123!",roles=new[]{"Technician"}}))).GetProperty("id").GetInt32());}
+        for(var i=0;i<2;i++) {var email=$"install-flow-{Guid.NewGuid():N}@example.com";emails.Add(email);techIds.Add((await Data(await factory.CreateFixtureUserAsync(admin,new{email,fullName="Installation technician",password="Test-password-123!",roles=new[]{"Technician"}}))).GetProperty("id").GetInt32());}
         using var tech=await Login(emails[1]);
         await using var scope=factory.Services.CreateAsyncScope();var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var farm=new Farm{Name="Paper installation farm",CreatedAt=DateTimeOffset.UtcNow};var uav=new Uav{Code=Guid.NewGuid().ToString("N"),Name="Installed UAV",CreatedAt=DateTimeOffset.UtcNow};db.Farms.Add(farm);db.Uavs.Add(uav);await db.SaveChangesAsync();await factory.AssignFarmAsync(farm.Id,"owner@example.com");

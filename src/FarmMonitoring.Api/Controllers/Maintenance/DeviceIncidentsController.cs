@@ -18,6 +18,14 @@ public sealed class DeviceIncidentsController(DeviceIncidentService service) : C
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ApiResponse<DeviceIncidentDetail>>> Get(int id, CancellationToken ct)
         => Ok(ApiResponse<DeviceIncidentDetail>.Ok(await service.GetAsync(id, ct)));
+    [HttpGet("reportable-contracts")]
+    [Authorize(Policy = AccessPolicies.SubmitDeviceIncidents)]
+    public async Task<ActionResult<ApiPageResponse<ReportableContract>>> ReportableContracts([FromQuery] PageQuery query, CancellationToken ct)
+        => Ok(ApiPageResponse<ReportableContract>.From(await service.ReportableContractsAsync(query, ct)));
+    [HttpGet("reportable-contracts/{id:int}/devices")]
+    [Authorize(Policy = AccessPolicies.SubmitDeviceIncidents)]
+    public async Task<ActionResult<ApiResponse<ReportableContractDevices>>> ReportableDevices(int id, CancellationToken ct)
+        => Ok(ApiResponse<ReportableContractDevices>.Ok(await service.ReportableDevicesAsync(id, ct)));
     [HttpPost]
     [Authorize(Policy = AccessPolicies.SubmitDeviceIncidents)]
     [RequestSizeLimit(20 * 1024 * 1024)]

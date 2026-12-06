@@ -26,6 +26,8 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
 
     private readonly ApiFactory factory = new() { EnableFarmRentalTesting = true };
 
+    public ApiFactory BrowserFixtureFactory => factory;
+
     public Task InitializeAsync() => factory.InitializeAsync();
     public Task DisposeAsync() => factory.DisposeAsync().AsTask();
 
@@ -94,7 +96,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
     public async Task CropFlexSupplementalChecksKeepPricesStockAndApprovedSnapshotIndependent()
     {
         using var admin = await Login("admin@example.com");
-        using var ae = await Login(await ConsultationTestAssignment.CreateEngineerAsync(admin));
+        using var ae = await Login(await ConsultationTestAssignment.CreateEngineerAsync(factory, admin));
         using var guest = factory.CreateApiClient();
         var receipt = await Read(await guest.PostAsJsonAsync("/api/consultations", new {
             customerName = "Khách kiểm thử", phone = "0901234567", email = "cropflex-extra@example.com",
@@ -229,11 +231,11 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         using var owner = await Login("owner@example.com");
         using var guest = factory.CreateApiClient();
         var email = $"unassigned-cropflex-{Guid.NewGuid():N}@example.com";
-        await Read(await admin.PostAsJsonAsync("/api/users",
+        await Read(await factory.CreateFixtureUserAsync(admin,
             new { email, fullName = "Unassigned engineer", password = "Test-password-123!", roles = new[] { "FarmEngineer" } }));
         using var other = await Login(email);
         var technicianEmail = $"tech-cropflex-{Guid.NewGuid():N}@example.com";
-        await Read(await admin.PostAsJsonAsync("/api/users", new { email = technicianEmail, fullName = "CropFlex Technician",
+        await Read(await factory.CreateFixtureUserAsync(admin, new { email = technicianEmail, fullName = "CropFlex Technician",
             password = "Test-password-123!", roles = new[] { "Technician" } }));
         using var technician = await Login(technicianEmail);
         var receipt = await Read(await guest.PostAsJsonAsync("/api/consultations", new
@@ -361,7 +363,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         using var engineer = await Login("engineer@example.com");
         using var visitor = factory.CreateApiClient();
         var email = $"online-report-{Guid.NewGuid():N}@example.com";
-        await Read(await admin.PostAsJsonAsync("/api/users",
+        await Read(await factory.CreateFixtureUserAsync(admin,
             new { email, fullName = "Unassigned engineer", password = "Test-password-123!", roles = new[] { "FarmEngineer" } }));
         using var other = await Login(email);
 
@@ -571,9 +573,10 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             {
                 Assert.Equal(HttpStatusCode.OK, (await ownerClient.PostAsJsonAsync("/api/auth/forgot-password", new { email = ownerEmail })).StatusCode);
                 Assert.True(await mail.Received.WaitAsync(TimeSpan.FromSeconds(5)));
-                var token = Assert.Single(mail.Messages).Body.Split('\n').Last().Trim();
+                var token = PasswordTests.RecoveryCode(Assert.Single(mail.Messages));
+                Assert.Equal(6, token.Length);
                 const string password = "FarmOwner-recovery-test-456!";
-                Assert.Equal(HttpStatusCode.OK, (await ownerClient.PostAsJsonAsync("/api/auth/reset-password", new { token, newPassword = password })).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await ownerClient.PostAsJsonAsync("/api/auth/reset-password", new { email = ownerEmail, token, newPassword = password })).StatusCode);
                 var account = await Read(await ownerClient.PostAsJsonAsync("/api/auth/login", new { email = ownerEmail, password }));
                 ownerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", account.GetProperty("accessToken").GetString());
             }
@@ -906,7 +909,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
     public async Task OnSiteReportReachesAdminBeforeEngineerReturns(int distanceKm, bool paid, bool returnFirst)
     {
         using var admin = await Login("admin@example.com");
-        var assignedEngineerEmail = await ConsultationTestAssignment.CreateEngineerAsync(admin);
+        var assignedEngineerEmail = await ConsultationTestAssignment.CreateEngineerAsync(factory, admin);
         using var signedInEngineer = await Login(assignedEngineerEmail);
         using var routed = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
             services.AddSingleton<ISiteVisitRoutingClient>(new ReportTestRoute(distanceKm))));
@@ -1102,6 +1105,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         await using var scope = historical.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var users = await db.Users.Where(user => user.Email == "admin@example.com" || user.Email == "engineer@example.com")
+            .Select(user => new { user.Email, user.Id })
             .ToDictionaryAsync(user => user.Email, user => user.Id);
         var admin = users["admin@example.com"];
         var engineer = users["engineer@example.com"];
@@ -1115,7 +1119,6 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             FarmLocation = "Field", MonitoringNeeds = "Monitoring", CreatedAt = reviewedAt,
             Zones = [new() { Name = "North", InstallationLocation = "North" }] };
         db.FarmSurveys.Add(survey);
-        using var adminClient = await Login("admin@example.com", historical);
         var inventoryType = new InventoryDeviceType { Title = "Historical sensor", Sku = "HIST-B061" };
         var import = new StockImport
         {
@@ -1195,6 +1198,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         var preserved = await db.DeviceProposals.AsNoTracking().SingleAsync(row => row.Id == rental.Id);
         Assert.Equal(rental.ApprovedRentalZonesJson, preserved.ApprovedRentalZonesJson);
         Assert.Equal(rental.Status, preserved.Status);
+        using var adminClient = await Login("admin@example.com", historical);
         using var engineerClient = await Login("engineer@example.com", historical);
         var holdPath = $"/api/consultations/{lead.Id}/proposals/{rental.Id}/stock-hold";
         Assert.Equal(HttpStatusCode.Forbidden, (await engineerClient.PostAsync(holdPath, null)).StatusCode);
@@ -1387,7 +1391,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("B931_BROWSER_SCRIPT"))) host.UseKestrel(0);
         using var admin = await Login("admin@example.com", host);
         var email = $"farm-stock-{Guid.NewGuid():N}@example.test";
-        var technician = await Read(await admin.PostAsJsonAsync("/api/users",
+        var technician = await Read(await factory.CreateFixtureUserAsync(admin,
             new { email, fullName = "KTV kho Farm", password = "Test-password-123!", roles = new[] { "Technician" } }));
         using var tech = await Login(email, host);
         var office = new SiteVisitOfficeLocation { Name = "Kho thử", Latitude = 10, Longitude = 105, MapsUrl = "https://maps.google.com" };
@@ -2369,6 +2373,130 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         }
         finally { testClock.FixedUtcNow = originalTime; }
         Assert.False(await db.SensorReadings.AnyAsync(x => x.InstallationJobId == jobId && x.Purpose != SensorReadingPurpose.InstallationTest));
+        await VerifyElectronicRentalRepairAsync(host, owner, admin, db, activated, testClock);
+    }
+
+    private async Task VerifyElectronicRentalRepairAsync(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> host,
+        HttpClient owner, HttpClient admin, AppDbContext db, ElectronicRental rental,
+        PaidInstallationWorkflowTests.TestClock clock)
+    {
+        const string incidents = "/api/device-incidents";
+        const string reportable = incidents + "/reportable-contracts";
+        var contract = rental.RentalContract!;
+        var contracts = await Read(await owner.GetAsync(reportable));
+        var listed = Assert.Single(contracts.EnumerateArray(), row => row.GetProperty("electronicRentalId").ValueKind == JsonValueKind.Number &&
+            row.GetProperty("electronicRentalId").GetInt32() == rental.Id);
+        Assert.Equal(contract.Id, listed.GetProperty("id").GetInt32());
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(reportable)).StatusCode);
+        var devicesPath = $"{reportable}/{contract.Id}/devices";
+        async Task<JsonElement[]> Devices(HttpClient client) =>
+            (await Read(await client.GetAsync(devicesPath))).GetProperty("devices").EnumerateArray().ToArray();
+        var devices = await Devices(owner);
+        Assert.Equal(devices.Length, devices.Select(x => x.GetProperty("id").GetInt32()).Distinct().Count());
+        foreach (var kind in new[] { "UAV", "UAV_GATEWAY" })
+        {
+            var shared = Assert.Single(devices, x => x.GetProperty("kind").GetString() == kind);
+            Assert.Equal(JsonValueKind.Null, shared.GetProperty("zoneId").ValueKind);
+        }
+        foreach (var zone in rental.Zones)
+        {
+            var inZone = devices.Where(x => x.GetProperty("zoneId").ValueKind == JsonValueKind.Number &&
+                x.GetProperty("zoneId").GetInt32() == zone.ZoneId).ToArray();
+            Assert.Contains(inZone, x => x.GetProperty("kind").GetString() == "SENSOR");
+            Assert.Contains(inZone, x => x.GetProperty("kind").GetString() == "SENSOR_GATEWAY");
+        }
+
+        var selected = Assert.Single(devices, x => x.GetProperty("kind").GetString() == "UAV");
+        var otherZone = rental.Zones.MinBy(x => x.EndsAt)!;
+        var zoneDevice = devices.First(x => x.GetProperty("zoneId").ValueKind == JsonValueKind.Number &&
+            x.GetProperty("zoneId").GetInt32() == otherZone.ZoneId);
+        var serial = selected.GetProperty("serial").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(selected.GetProperty("name").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(selected.GetProperty("sku").GetString()));
+        var input = new { rentalContractId = contract.Id, stockSerialId = selected.GetProperty("id").GetInt32(),
+            farmId = contract.FarmId, zoneId = (int?)null, description = "UAV offline during inspection" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(incidents, input with { rentalContractId = int.MaxValue })).StatusCode);
+        var unlinkedSerial = await db.Set<InstallationStockSerial>().Where(x => x.Report.JobId != contract.InstallationJobId &&
+                x.Report.Status == InstallationStockReportStatus.Approved && x.ReleasedAt == null)
+            .Select(x => x.Id).FirstAsync();
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsJsonAsync(incidents, input with { stockSerialId = unlinkedSerial })).StatusCode);
+        var returnedSerial = await db.Set<InstallationDeviceSetup>().Where(x =>
+                x.StockSerial.Report.JobId == contract.InstallationJobId && x.ReleasedAt != null)
+            .Select(x => x.StockSerialId).FirstAsync();
+        Assert.DoesNotContain(devices, x => x.GetProperty("id").GetInt32() == returnedSerial);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsJsonAsync(incidents, input with { stockSerialId = returnedSerial })).StatusCode);
+        var otherOwnerEmail = $"other-farm-owner-{Guid.NewGuid():N}@example.test";
+        await Read(await factory.CreateFixtureUserAsync(admin, new { email = otherOwnerEmail,
+            fullName = "Other farm owner", password = "Test-password-123!", roles = new[] { "FarmOwner" } }));
+        using var otherOwner = await Login(otherOwnerEmail, host);
+        Assert.Empty((await Read(await otherOwner.GetAsync(reportable))).EnumerateArray());
+        Assert.Equal(HttpStatusCode.Forbidden, (await otherOwner.GetAsync(devicesPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await otherOwner.PostAsJsonAsync(incidents, input)).StatusCode);
+        foreach (var invalid in new[] { input with { stockSerialId = int.MaxValue }, input with { farmId = int.MaxValue },
+                     input with { zoneId = otherZone.ZoneId }, input with { stockSerialId = zoneDevice.GetProperty("id").GetInt32(), zoneId = int.MaxValue } })
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsJsonAsync(incidents, invalid)).StatusCode);
+        var fixedTime = clock.FixedUtcNow;
+        var now = clock.GetUtcNow();
+        try
+        {
+            clock.FixedUtcNow = otherZone.EndsAt.AddSeconds(1);
+            using var duringZoneExpiry = await Login("owner@example.com", host);
+            Assert.DoesNotContain(await Devices(duringZoneExpiry), x => x.GetProperty("id").GetInt32() == zoneDevice.GetProperty("id").GetInt32());
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await duringZoneExpiry.PostAsJsonAsync(incidents,
+                input with { stockSerialId = zoneDevice.GetProperty("id").GetInt32() })).StatusCode);
+            clock.FixedUtcNow = contract.EndAt.AddSeconds(1);
+            using var duringContractExpiry = await Login("owner@example.com", host);
+            Assert.Equal(HttpStatusCode.Forbidden, (await duringContractExpiry.GetAsync(devicesPath)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await duringContractExpiry.PostAsJsonAsync(incidents, input)).StatusCode);
+        }
+        finally { clock.FixedUtcNow = fixedTime; }
+
+        var uavId = selected.GetProperty("uavId").GetInt32();
+        var inventoryMovements = await db.Set<StockMovement>().CountAsync();
+        await db.Uavs.Where(x => x.Id == uavId).ExecuteUpdateAsync(x => x.SetProperty(u => u.Status, "OFFLINE").SetProperty(u => u.IsActive, false));
+        Assert.Equal("OFFLINE", (await Devices(owner)).Single(x => x.GetProperty("id").GetInt32() == input.stockSerialId).GetProperty("status").GetString());
+        var incident = await Read(await owner.PostAsJsonAsync(incidents, input));
+        var incidentId = incident.GetProperty("id").GetInt32();
+        Assert.Equal(JsonValueKind.Null, incident.GetProperty("rentalDeviceAssignmentId").ValueKind);
+        Assert.Equal(serial, (await Read(await admin.GetAsync($"{incidents}/{incidentId}"))).GetProperty("installedDevice").GetProperty("serial").GetString());
+        var technicianEmail = $"farm-repair-{Guid.NewGuid():N}@example.test";
+        var technicianAccount = await Read(await factory.CreateFixtureUserAsync(admin, new { email = technicianEmail,
+            fullName = "KTV sửa chữa Farm", password = "Test-password-123!", roles = new[] { "Technician" } }));
+        using var technician = await Login(technicianEmail, host);
+        var technicianId = technicianAccount.GetProperty("id").GetInt32();
+        var job = await Read(await admin.PostAsJsonAsync($"{incidents}/{incidentId}/jobs",
+            new { type = "REPAIR", technicianId, scheduledAt = now.AddDays(12), note = "Inspect power connector" }));
+        var jobId = job.GetProperty("id").GetInt32();
+        var jobPath = $"/api/service-jobs/{jobId}";
+        Assert.Equal(serial, (await Read(await technician.GetAsync(jobPath))).GetProperty("installedDevice").GetProperty("serial").GetString());
+        Assert.Empty((await Read(await technician.GetAsync(jobPath + "/replacement-options"))).EnumerateArray());
+        Assert.Contains((await Read(await owner.GetAsync("/api/service-jobs"))).EnumerateArray(), x => x.GetProperty("id").GetInt32() == jobId);
+        await Read(await technician.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = 1 }));
+        var plansPath = $"/api/operations/service-jobs/{jobId}/plans";
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await technician.PostAsJsonAsync(plansPath,
+            new { expectedRevision = 2, note = "Request serial replacement", uavId, lines = Array.Empty<object>() })).StatusCode);
+        var plan = (await Read(await technician.PostAsJsonAsync(plansPath,
+            new { expectedRevision = 2, note = "Repair connector in place", lines = Array.Empty<object>() })))[0];
+        var planPath = $"/api/operations/service-plans/{plan.GetProperty("id").GetInt32()}";
+        await Read(await admin.PostAsJsonAsync(planPath + "/review", new { expectedRevision = 3, approve = true, note = "Approved in-place repair" }));
+        const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=";
+        var evidence = new[] { new EvidenceImageData("image/png", png) };
+        await Read(await technician.PostAsJsonAsync(planPath + "/execute", new { expectedRevision = 4, signedAgreement = evidence }));
+        var report = await Read(await technician.PostAsJsonAsync(jobPath + "/reports", new { expectedRevision = 5, signedHandover = evidence,
+            cause = "Loose connector", work = "Reseated connector", components = "None", testResults = "Bench checks passed",
+            notes = "In-place repair", connectivityPassed = true, operationPassed = true, images = evidence }));
+        var reportId = report.GetProperty("id").GetInt32();
+        await Read(await owner.PostAsJsonAsync(jobPath + "/confirm-operation", new { expectedRevision = 6, reportId, note = "Verified" }));
+        var closed = await Read(await admin.PostAsJsonAsync(jobPath + "/approve", new { expectedRevision = 7, reportId, note = "Accepted" }));
+        Assert.Equal("CLOSED", closed.GetProperty("status").GetString());
+        Assert.Equal("RESOLVED", (await Read(await owner.GetAsync($"{incidents}/{incidentId}"))).GetProperty("status").GetString());
+        Assert.Empty(await db.ServiceDeviceReplacements.AsNoTracking().Where(x => x.JobId == jobId).ToArrayAsync());
+        Assert.Empty(await db.RentalDeviceAssignments.AsNoTracking().Where(x => x.ContractId == contract.Id).ToArrayAsync());
+        Assert.Equal(rental.FarmSerials.Count, await db.Set<ElectronicRentalFarmSerial>().CountAsync(x => x.ElectronicRentalId == rental.Id));
+        Assert.Equal(inventoryMovements, await db.Set<StockMovement>().CountAsync());
+        Assert.Equal(devices.Select(x => x.GetProperty("id").GetInt32()).Order(),
+            (await Devices(owner)).Select(x => x.GetProperty("id").GetInt32()).Order());
+        Assert.NotNull(await db.Set<ElectronicRental>().Where(x => x.Id == rental.Id).Select(x => x.ActivatedAt).SingleAsync());
     }
 
     private async Task VerifyTestReportAcceptanceAsync(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> host,

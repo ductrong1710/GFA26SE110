@@ -8,7 +8,9 @@ public sealed class ServiceJobConfiguration : IEntityTypeConfiguration<ServiceJo
 {
     public void Configure(EntityTypeBuilder<ServiceJob> b)
     {
-        b.ToTable("service_jobs"); b.HasKey(x => x.Id);
+        b.ToTable("service_jobs", t => t.HasCheckConstraint("ck_service_jobs_equipment_source",
+            "rental_device_assignment_id IS NOT NULL OR incident_id IS NOT NULL"));
+        b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
         b.Property(x => x.IncidentId).HasColumnName("incident_id");
         b.Property(x => x.RentalDeviceAssignmentId).HasColumnName("rental_device_assignment_id");

@@ -7,7 +7,9 @@ public sealed class ServicePlanConfiguration : IEntityTypeConfiguration<ServiceP
 {
     public void Configure(EntityTypeBuilder<ServicePlan> b)
     {
-        b.ToTable("service_plans"); b.HasKey(x => x.Id);
+        b.ToTable("service_plans", t => t.HasCheckConstraint("ck_service_plans_replacement_assignment",
+            "old_assignment_id IS NOT NULL OR num_nonnulls(sensor_node_id, uav_id, gateway_id) = 0"));
+        b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
         b.Property(x => x.JobId).HasColumnName("job_id");
         b.Property(x => x.OldAssignmentId).HasColumnName("old_assignment_id");

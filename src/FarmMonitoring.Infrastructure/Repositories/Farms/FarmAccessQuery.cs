@@ -27,6 +27,24 @@ internal static class FarmAccessQuery
         x.UserId == userId && x.User.IsActive && x.User.UserRoles.Any(r =>
             r.Role.Name == RoleNames.FarmOwner)).Select(x => x.FarmId);
 
+    public static IQueryable<ElectronicRental> ActiveElectronicRentals(AppDbContext db, FarmAccessScope scope, DateTimeOffset now)
+    {
+        var farms = AssignedFarmIds(db, scope.UserId);
+        return db.Set<ElectronicRental>().Where(x => x.ActivatedAt != null &&
+            x.RentalContract != null && x.RentalContract.Status == RentalStatus.ACTIVE &&
+            x.RentalContract.StartAt <= now && now < x.RentalContract.EndAt && x.Request!.Farm.IsActive &&
+            (scope.IsAdministrator || x.RentalContract.OwnerId == scope.UserId && farms.Contains(x.RentalContract.FarmId)));
+    }
+
+    public static IQueryable<InstallationDeviceSetup> Mf01ClaimedSetups(AppDbContext db) =>
+        db.Set<InstallationDeviceSetup>().Where(s =>
+            db.Set<ElectronicRentalFarmSerial>().Any(x => x.SetupId == s.Id) ||
+            db.Set<RentalInstalledSerial>().Any(x => x.SetupId == s.Id) ||
+            s.StockSerial.ReleasedAt == null &&
+                (s.StockSerial.Report.Job.InstallationRequest.RentalSupplementId != null ||
+                 db.Set<ElectronicRental>().Any(r => r.ProposalId == s.StockSerial.Report.Job.InstallationRequest.ProposalId) ||
+                 db.Set<RentalZoneExpansion>().Any(e => e.ProposalId == s.StockSerial.Report.Job.InstallationRequest.ProposalId)));
+
     public static IQueryable<RentalInstalledSerial> ElectronicEquipment(AppDbContext db, FarmAccessScope scope, DateTimeOffset now)
     {
         var farms = AssignedFarmIds(db, scope.UserId);
@@ -42,13 +60,8 @@ internal static class FarmAccessQuery
     // contract controls their entitlement and listing.
     public static IQueryable<ElectronicRentalFarmSerial> ElectronicFarmSerials(AppDbContext db, FarmAccessScope scope, DateTimeOffset now)
     {
-        var farms = AssignedFarmIds(db, scope.UserId);
-        return db.Set<ElectronicRentalFarmSerial>().Where(x => x.Rental.ActivatedAt != null &&
-                x.Rental.RentalContract != null && x.Rental.RentalContract.Status == RentalStatus.ACTIVE &&
-                x.Rental.RentalContract.StartAt <= now && x.Rental.RentalContract.EndAt > now &&
-                x.Rental.Request!.Farm.IsActive &&
-                (scope.IsAdministrator || x.Rental.RentalContract.OwnerId == scope.UserId &&
-                    farms.Contains(x.Rental.RentalContract.FarmId)))
+        var active = ActiveElectronicRentals(db, scope, now);
+        return db.Set<ElectronicRentalFarmSerial>().Where(x => active.Any(r => r.Id == x.ElectronicRentalId))
             .Where(x => x.Setup.ReleasedAt == null && x.Setup.FunctionalCheck &&
                 x.Setup.StockSerial.ReleasedAt == null && x.Setup.StockSerial.Device.Status == InventoryDeviceStatus.Issued &&
                 (x.Setup.UavId != null || x.Setup.GatewayId != null && db.Gateways.Any(g =>
@@ -57,13 +70,8 @@ internal static class FarmAccessQuery
 
     public static IQueryable<RentalInstalledSerial> ElectronicFarmLegacySerials(AppDbContext db, FarmAccessScope scope, DateTimeOffset now)
     {
-        var farms = AssignedFarmIds(db, scope.UserId);
-        var activeTerms = db.Set<ElectronicRentalZone>().Where(x => x.Rental.ActivatedAt != null &&
-                x.Rental.RentalContract != null && x.Rental.RentalContract.Status == RentalStatus.ACTIVE &&
-                x.Rental.RentalContract.StartAt <= now && x.Rental.RentalContract.EndAt > now &&
-                x.Rental.Request!.Farm.IsActive &&
-                (scope.IsAdministrator || x.Rental.RentalContract.OwnerId == scope.UserId &&
-                    farms.Contains(x.Rental.RentalContract.FarmId)));
+        var active = ActiveElectronicRentals(db, scope, now);
+        var activeTerms = db.Set<ElectronicRentalZone>().Where(x => active.Any(r => r.Id == x.ElectronicRentalId));
         return from term in activeTerms
                from serial in term.Serials
                where serial.Setup.ReleasedAt == null && serial.Setup.FunctionalCheck &&

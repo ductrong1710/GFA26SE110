@@ -58,7 +58,7 @@ public class DeviceIncidentTests(ApiFactory factory)
         Assert.Equal(png, incident.GetProperty("images")[0].GetProperty("dataBase64").GetString());
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"/api/device-incidents/{id}")).StatusCode);
         var email = $"service-{Guid.NewGuid():N}@example.com";
-        var tech = await Data(await admin.PostAsJsonAsync("/api/users", new { email, fullName = "Service technician", password = "Test-password-123!", roles = new[] { "Technician" } }));
+        var tech = await Data(await factory.CreateFixtureUserAsync(admin, new { email, fullName = "Service technician", password = "Test-password-123!", roles = new[] { "Technician" } }));
         var techId = tech.GetProperty("id").GetInt32();
         using var technician = await Login(email);
         var appointment = DateTimeOffset.UtcNow.AddDays(1);
@@ -76,7 +76,7 @@ public class DeviceIncidentTests(ApiFactory factory)
         Assert.Equal("IN_PROGRESS", startedJob.GetProperty("status").GetString());
         Assert.Equal(HttpStatusCode.Conflict, (await technician.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = 1 })).StatusCode);
         var secondEmail = $"service-{Guid.NewGuid():N}@example.com";
-        var secondTech = await Data(await admin.PostAsJsonAsync("/api/users", new { email = secondEmail, fullName = "Replacement technician", password = "Test-password-123!", roles = new[] { "Technician" } }));
+        var secondTech = await Data(await factory.CreateFixtureUserAsync(admin, new { email = secondEmail, fullName = "Replacement technician", password = "Test-password-123!", roles = new[] { "Technician" } }));
         var secondId = secondTech.GetProperty("id").GetInt32();
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobPath + "/assignment", new { type = "REPAIR", technicianId = secondId, scheduledAt = appointment, note = "Stale revision", expectedRevision = 1 })).StatusCode);
         var reassigned = await Data(await admin.PostAsJsonAsync(jobPath + "/assignment", new { type = "REPAIR", technicianId = secondId, scheduledAt = appointment, note = "Rescheduled with replacement technician", expectedRevision = 2 }));

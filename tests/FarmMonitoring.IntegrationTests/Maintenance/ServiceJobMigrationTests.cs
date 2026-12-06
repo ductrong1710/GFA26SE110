@@ -25,15 +25,17 @@ public class ServiceJobMigrationTests
         gateway.Id = await db.Database.SqlQuery<int>($"INSERT INTO gateways (code,name,gateway_type,status,is_active,created_at) VALUES ({gateway.Code},{gateway.Name},{gateway.GatewayType},'ONLINE',true,{gateway.CreatedAt}) RETURNING id AS \"Value\"").AsAsyncEnumerable().FirstAsync();
         await factory.AssignFarmAsync(farm.Id, "owner@example.com"); await factory.SeedRentalAsync(farm.Id, uav.Id, gateway.Id);
         var assignment = await db.RentalDeviceAssignments.SingleAsync(x => x.UavId == uav.Id);
-        var admin = await db.Users.SingleAsync(x => x.Email == "admin@example.com");
-        var incident = new DeviceIncident { FarmId = farm.Id, RentalDeviceAssignmentId = assignment.Id, DeviceCode = assignment.Code, ReporterId = admin.Id, Description = "Historical fault", ReportedAt = DateTimeOffset.UtcNow };
-        db.DeviceIncidents.Add(incident); await db.SaveChangesAsync();
+        var adminId = await db.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
         var now = DateTimeOffset.UtcNow;
-        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO service_jobs (incident_id,type,technician_id,scheduled_at,status,revision,created_at) VALUES ({incident.Id}, 'REPAIR', {admin.Id}, {now}, 'IN_PROGRESS', 7, {now})");
+        var incidentId = await db.Database.SqlQuery<int>($"""
+            INSERT INTO device_incidents (farm_id,rental_device_assignment_id,device_code,reporter_id,description,reported_at,status)
+            VALUES ({farm.Id},{assignment.Id},{assignment.Code},{adminId},'Historical fault',{now},'OPEN') RETURNING id AS "Value"
+            """).AsAsyncEnumerable().FirstAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO service_jobs (incident_id,type,technician_id,scheduled_at,status,revision,created_at) VALUES ({incidentId}, 'REPAIR', {adminId}, {now}, 'IN_PROGRESS', 7, {now})");
         var migrator = db.GetService<IMigrator>(); await migrator.MigrateAsync();
-        var job = await db.ServiceJobs.SingleAsync(x => x.IncidentId == incident.Id);
+        var job = await db.ServiceJobs.SingleAsync(x => x.IncidentId == incidentId);
         Assert.Equal(assignment.Id, job.RentalDeviceAssignmentId); Assert.Equal(7, job.Revision); Assert.Equal(ServiceJobStatus.IN_PROGRESS, job.Status);
-        db.ServiceJobs.Add(new ServiceJob { RentalDeviceAssignmentId = assignment.Id, Type = ServiceJobType.MAINTENANCE, TechnicianId = admin.Id, ScheduledAt = now, CreatedAt = now });
+        db.ServiceJobs.Add(new ServiceJob { RentalDeviceAssignmentId = assignment.Id, Type = ServiceJobType.MAINTENANCE, TechnicianId = adminId, ScheduledAt = now, CreatedAt = now });
         await db.SaveChangesAsync();
         await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(previous));
         Assert.Equal(2, await db.ServiceJobs.CountAsync());
