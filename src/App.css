@@ -919,3 +919,25 @@
   .consultation-page .consultation-fields { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .consultation-page .consultation-field-wide { grid-column: auto; }
 }
+
+@media (max-width: 680px) {
+  .account-screen.account-screen--recovery {
+    display: block;
+    min-height: 100svh;
+    height: auto;
+    overflow: visible;
+  }
+  .account-screen--recovery .account-card {
+    height: auto;
+    grid-template-rows: clamp(140px, 25svh, 220px) auto;
+  }
+  .account-screen--recovery .account-card .account-form-panel {
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+    padding: 18px 20px 28px;
+  }
+  .account-screen--recovery .account-card .account-brand-group { position: static; }
+}

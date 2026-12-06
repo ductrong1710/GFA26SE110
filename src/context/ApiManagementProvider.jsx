@@ -21,7 +21,7 @@ export default function ApiManagementProvider({ children }) {
       if (values.roles.some(role => !USER_ASSIGNABLE_ROLES.includes(role))) {
         throw new Error(`Only ${USER_ASSIGNABLE_ROLES.map(role => role === ROLES.FARM_OWNER ? 'Farm Owner' : role === ROLES.TECHNICIAN ? 'Technician' : 'Agricultural Engineer').join(' and ')} roles can be assigned from this page.`)
       }
-      if (!id) await api.post('/api/users', { email: values.email, fullName: values.fullName, password: values.password, roles: toBackendRoles(values.roles) })
+      if (!id) await api.post('/api/users', { email: values.email, fullName: values.fullName, roles: toBackendRoles(values.roles) })
       else if (mode === 'status') await api.patch(`/api/users/${id}/status`, { isActive: values.status === 'ACTIVE' })
       else await api.put(`/api/users/${id}`, { email: values.email, fullName: values.fullName, roles: toBackendRoles(values.roles) })
       users.reload()
