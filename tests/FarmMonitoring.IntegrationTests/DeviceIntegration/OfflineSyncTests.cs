@@ -225,6 +225,16 @@ public sealed class OfflineSyncTests(ApiFactory factory)
 
         var recovered = await device.GetFromJsonAsync<JsonElement>($"/api/device/gateways/{gatewayId}/offline-grants/{grantId}");
         Assert.Equal(grantToken, recovered.GetProperty("data").GetProperty("grantToken").GetString());
+        Assert.Single(recovered.GetProperty("data").GetProperty("scopeRevocations").EnumerateArray());
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.Missions.SingleAsync(x => x.Id == missionId)).PlanRevision++;
+            await db.SaveChangesAsync();
+        }
+        var changedPlan = await device.GetFromJsonAsync<JsonElement>($"/api/device/gateways/{gatewayId}/offline-grants/{grantId}");
+        Assert.False(changedPlan.GetProperty("data").GetProperty("collectionAllowed").GetBoolean());
+        Assert.Equal(grantToken, changedPlan.GetProperty("data").GetProperty("grantToken").GetString());
     }
 
 }

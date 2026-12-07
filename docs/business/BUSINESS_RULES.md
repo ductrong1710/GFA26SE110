@@ -1,5 +1,9 @@
 # BUSINESS_RULES.md
 
+## Phase 11 — Physical identity for dynamic measurements
+
+Measurement v2 chỉ được thu và đồng bộ theo cặp SensorChannel đang cấu hình và serial cảm biến thuộc operational InstallationChannelBinding, trong phạm vi registration/rental/farm/zone hiện hữu. Desired configuration SAVED hoặc APPLIED không cấp thêm quyền. Backend đóng băng serial/setup thực khi ghi lịch sử; không dùng serial Node thay cho physical instance của v2. Unknown channel, sai serial và raw unresolved v2 ngoài binding đều bị từ chối. Dữ liệu v1 và batch đã lưu tiếp tục tương thích; không đổi ID/payload khi retry. Chi tiết: [Dynamic measurement protocol](../devices/DYNAMIC_MEASUREMENT_PROTOCOL.md).
+
 ### Site visit departure progress
 
 `work_status` may be null on legacy revisions. GET derives the effective state from saved timestamps without writing. For a scheduled, eligible revision, `WorkStartAt = ProposedAt - (PreparationDurationSeconds + DrivingDurationSeconds)` is the earliest allowed departure. `canDepart` and `canDepartReason` use the same server-time rule as POST depart; when the stored start is absent, the API recomputes it only if all formula inputs exist. A trip already in progress is not checked retroactively. The flow is `WAITING_DEPARTURE → TRAVELING → ARRIVED → SURVEYING → COMPLETED`. `ARRIVED` is derived from `ArrivedAt` with no `SurveyStartedAt`, so the stored work-status check constraint and existing schema need no change. Arrival records evidence and a timestamp only; a separate engineer action starts survey time. First successful report submission and completion are saved in one transaction. Completed or superseded revisions are never reinitialized.
@@ -1253,3 +1257,24 @@ Với nhiệm vụ đã kiểm thử bằng InstallationTest, chuyến bổ sung
 Khách bổ sung thông tin bên thuê sau khi được liên kết hồ sơ đã đặt cọc. Admin duyệt hoặc yêu cầu chỉnh sửa có lý do. Chỉ phát hành PDF khi thông tin đã duyệt. Thu hồi bản chưa ký giữ lịch sử và đưa hồ sơ về bước chỉnh sửa. Khách ký bản hiện hành bằng tài khoản, phiên bản, SHA-256 và xác nhận đồng ý. Bản đã ký được bảo toàn. Ngày thuê thực tế hiển thị trên website khi có hiệu lực.
 
 Phiên bản điều khoản mới ghi nhận 3 chuyến thu thập dữ liệu mỗi ngày lúc 08:00, 12:00 và 16:00 giờ Việt Nam trong thời hạn thuê. Quay tổng quan miễn phí đi kèm tối đa 21 chuyến trong 7 ngày liên tiếp đầu từ ngày kích hoạt Farm, áp dụng một lần cho mỗi Farm. Video miễn phí lưu 30 ngày, video chuyến bay mua theo yêu cầu lưu 90 ngày tính từ ngày quay. Hợp đồng đã phát hành giữ nội dung và phiên bản; bản chưa ký có thể thu hồi và phát hành lại theo quy trình hiện hành.
+
+## IoT Phase 5 — Driver publication and capability observations
+
+Only a current FarmAdministrator publishes a reviewed firmware manifest with an artifact/source reference. Gateway credentials permit observations only, never global publication or lifecycle updates. An unreported published release remains visible to Admin; a reported but unpublished capability remains a separate untrusted observation. Hash matching is not hardware attestation.
+
+Board+firmware releases are immutable and version advancement is numeric major.minor.patch. Changed metadata requires appropriate new firmware/driver versions; stale reports cannot replace newer observations. ACTIVE/DEPRECATED is scoped to a published driver entry, with expectedRevision, actor/reason/time audit; no hard delete of history and no implicit disable/reconfigure of deployed nodes. A relayed sensor report requires active gateways, correct UAV_GATEWAY/SENSOR_GATEWAY roles and a current registration; it grants no rental or collection entitlement. No SensorInstance, inventory type link, provisioning or new measurement protocol is introduced.
+
+See [DRIVER_CATALOG](../devices/DRIVER_CATALOG.md) for schema limits, API semantics and operational procedure.
+# Phase 7 — Chọn driver firmware cho kho (05/12/2026)
+
+Admin chọn đúng bản driver đã phát hành theo board/firmware ở cấp SKU, không chọn theo từng serial. SKU cảm biến mới có thể chưa có binding; không suy diễn từ tên, chức năng đo hoặc driver lắp đặt cũ. Lựa chọn mới chỉ nhận ACTIVE; DEPRECATED vẫn được giữ/hiển thị trong lịch sử SKU và không cản nhập thêm serial cùng SKU. Đổi binding phải cập nhật SKU, không thông qua phiếu nhập serial. Preview Excel không giữ chỗ cho driver: confirm kiểm tra lại trạng thái trong transaction.
+
+Giữ hai implementation theo quyết định C4–C5: DriverCode/Profile board của catalog lắp đặt hiện hữu không tự ánh xạ với FirmwareDriverId của catalog động. Binding firmware không đồng nghĩa đã kiểm tra tương thích phần cứng ngoài thực tế, không thay WiringValidated, không tự cấu hình channel/GPIO hay kích hoạt vận hành. Thiết bị chưa có cấu hình vận hành hợp lệ tiếp tục bị chặn bởi quy trình lắp đặt hiện hành.
+
+## IoT Phase 9 — Cấu hình mong muốn
+
+Một Sensor Gateway ↔ một Node active; nhiều serial cảm biến, nhiều channels. KTV được giao chỉ lưu trong lúc lắp đặt với SKU/driver/capability phù hợp. SAVED không đồng nghĩa applied/operational/rental entitlement. Không ghi đè ownership hay readings cũ; mỗi thay đổi tạo snapshot bất biến, Admin chỉ đọc. Xem [quy tắc validation](../devices/DYNAMIC_SENSOR_CONFIGURATION.md).
+
+## IoT Phase 10 — Applied configuration
+
+Chỉ gateway được cấp đúng Farm/job, gắn UAV active và registration hiện hành được nhận latest desired revision trong chuyến lắp đặt đang mở. ACK kiểm tra lại toàn bộ scope/version/hash/identity; lỗi hoặc timeout không tự thành APPLIED. Receipt APPLIED chỉ được ghi sau Pi xác thực node đã commit cấu hình; retry không thu thập hay ghi receipt lần hai. ERROR được giữ lịch sử và có thể chuyển APPLIED; không hạ APPLIED về ERROR. Quyền vận hành, rental và legacy installation ACK không được suy ra từ receipt này. Firmware v1 từ chối channel tùy ý hoặc nhiều sensor cùng driver thay vì tự ánh xạ. Xem [protocol và giới hạn](../devices/PROVISIONING_PROTOCOL.md).

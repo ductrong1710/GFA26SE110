@@ -9,16 +9,19 @@ public sealed record OfflineGrantRequest(int MissionId, string TimeAnchorToken);
 public sealed record OfflineChannelScope(int SensorGatewayId, int SensorNodeId, string SensorNodeCode,
     int SensorChannelId, string ChannelCode, int FarmId, int ZoneId, int RegistrationId,
     DateTimeOffset RegisteredAt, DateTimeOffset? RegistrationRevokedAt,
-    DateTimeOffset ValidFrom, DateTimeOffset ValidUntil);
+    DateTimeOffset ValidFrom, DateTimeOffset ValidUntil,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? SensorInstanceCode = null);
 public sealed record OfflineEntitlementSnapshot(int SensorChannelId, int FarmId, int ZoneId, int OwnerId,
     string Source, int? ContractId, int? SetupId, int? SerialId,
-    DateTimeOffset ValidFrom, DateTimeOffset ValidUntil, string? SensorSerial = null);
+    DateTimeOffset ValidFrom, DateTimeOffset ValidUntil, string? SensorSerial = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? SensorInstanceCode = null);
 public sealed record OfflineScopeRevocation(int RegistrationId, DateTimeOffset RevokedAt);
 public sealed record OfflineGrantResponse(string GrantToken, string ProofKey, Guid GrantId, int GatewayId,
     int MissionId, int FarmId, Guid BootSessionId, Guid TimeAnchorId, DateTimeOffset AnchorServerReceivedAt,
     DateTimeOffset AnchorServerSentAt, DateTimeOffset AnchorUtc,
     DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, int PlanRevision, string LaunchSession,
-    IReadOnlyList<OfflineChannelScope> Channels);
+    IReadOnlyList<OfflineChannelScope> Channels, DateTimeOffset? RevokedAt = null,
+    IReadOnlyList<OfflineScopeRevocation>? ScopeRevocations = null, bool CollectionAllowed = true);
 public sealed record OfflineCollectionEvidence(Guid BootSessionId, Guid TimeAnchorId, string GrantToken, long ElapsedMilliseconds,
     int ObservedRoundTripMilliseconds, string Proof);
 public sealed record OfflineProofInput(Guid GrantId, int GatewayId, int MissionId, Guid BootSessionId,

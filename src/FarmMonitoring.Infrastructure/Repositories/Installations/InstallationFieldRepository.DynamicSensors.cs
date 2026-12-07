@@ -1,0 +1,145 @@
+using System.Text.Json;
+using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.Installations;
+using FarmMonitoring.Domain.Entities;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+
+namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
+
+public sealed partial class InstallationFieldRepository
+{
+    private sealed record DynamicContext(InstallationDeviceSetup GatewaySetup, GatewaySensorRegistration? Registration,
+        GatewayDriverReport? Report, DynamicSensorOption[] Options, string? BlockedReason);
+
+    private async Task<DynamicContext> DynamicContextAsync(Scope scope, int serialId, DateTimeOffset now, CancellationToken ct)
+    {
+        var setups = await ConnectionSetups(scope.Request.FarmId).AsNoTracking().Include(x => x.StockSerial).ThenInclude(x => x.Device)
+            .Where(x => x.StockSerial.Report.JobId == scope.Job.Id).ToArrayAsync(ct);
+        var gatewaySetup = setups.SingleOrDefault(x => x.StockSerialId == serialId && x.GatewayId != null)
+            ?? throw new NotFoundException("Sensor Gateway serial không thuộc công việc hoặc đã thu hồi.");
+        var gateway = await db.Gateways.AsNoTracking().SingleOrDefaultAsync(x => x.Id == gatewaySetup.GatewayId &&
+            x.GatewayType == "SENSOR_GATEWAY" && x.IsActive, ct);
+        if (gateway is null || gatewaySetup.ZoneId is null) throw new ConflictException("Sensor Gateway chưa có Zone hợp lệ.");
+        var registration = await db.GatewaySensorRegistrations.AsNoTracking().Include(x => x.SensorNode).Include(x => x.SensorGateway)
+            .Include(x => x.UavGateway).SingleOrDefaultAsync(x => x.SensorGatewayId == gateway.Id && x.RevokedAt == null, ct);
+        var identityValid = registration is not null && registration.SensorNode.IsActive &&
+            registration.SensorNode.ZoneId == gatewaySetup.ZoneId && registration.UavGateway.IsActive && registration.UavGateway.GatewayType == "UAV_GATEWAY";
+        var report = identityValid ? await db.Set<GatewayDriverReport>().AsNoTracking()
+            .Where(x => x.SourceGatewayId == gateway.Id && x.GatewayId == registration!.UavGatewayId)
+            .OrderByDescending(x => x.LastReportedAt).FirstOrDefaultAsync(ct) : null;
+        string? blocked = !identityValid ? "Chưa có liên kết Sensor Gateway/Node hợp lệ; hoàn thành bước identity trước." :
+            report is null || report.DemoMode || report.LastReportedAt > now || report.BoardType != "ESP8266"
+                ? "Cần capability ESP8266 thật, đúng gateway và firmware đã được báo cáo." : null;
+        var products = await db.Set<InventoryDeviceType>().AsNoTracking().Include(x => x.FirmwareDriver).ThenInclude(x => x!.Release)
+            .Where(x => setups.Select(s => s.StockSerial.Device.ProductId).Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var options = new List<DynamicSensorOption>();
+        foreach (var setup in setups.Where(x => x.ZoneId == gatewaySetup.ZoneId && x.GatewayId == null && x.UavId == null))
+        {
+            var product = products[setup.StockSerial.Device.ProductId];
+            if (product.DeploymentRole != "SENSOR" && product.FirmwareDriverId is null) continue;
+            var driver = product.FirmwareDriver;
+            var reason = blocked;
+            if (!product.Active || driver is null || driver.Status != "ACTIVE") reason ??= "SKU chưa có published firmware driver ACTIVE.";
+            else if (report is null || driver.Release.BoardType != report.BoardType || driver.Release.FirmwareVersion != report.FirmwareVersion ||
+                driver.Release.ManifestHash != report.ManifestHash) reason ??= "Driver không khớp capability/board/firmware của Sensor Gateway.";
+            if (setup.SensorNodeId is int nodeId && nodeId != registration?.SensorNodeId) reason ??= "Serial đang thuộc Node khác.";
+            options.Add(new(setup.StockSerialId, setup.Id, setup.StockSerial.Device.DeviceCode, product.Title,
+                driver?.Id, driver?.DriverCode, driver?.DriverVersion,
+                driver is null ? null : JsonSerializer.Deserialize<JsonElement>(driver.DefinitionJson), reason is null, reason));
+        }
+        return new(gatewaySetup, registration, report, options.OrderBy(x => x.SerialId).ToArray(), blocked);
+    }
+
+    private static DynamicSensorRevision DynamicView(SensorConfigurationRevision row) => new(row.Id, row.Version,
+        row.PayloadHash, "SAVED", row.SavedByUserId, row.SavedAt, Read<DynamicSensorPayload>(row.PayloadJson));
+
+    public async Task<DynamicSensorView> DynamicSensorsAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        var scope = await ScopeAsync(jobId, actor, false, ct);
+        var setup = await Setups.AsNoTracking().Where(x => x.StockSerialId == serialId && x.StockSerial.Report.JobId == jobId)
+            .OrderByDescending(x => x.ReleasedAt == null).ThenByDescending(x => x.Id).FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Serial không thuộc công việc.");
+        var history = await db.Set<SensorConfigurationRevision>().AsNoTracking()
+            .Where(x => x.JobId == jobId && x.SensorGatewaySetupId == setup.Id)
+            .OrderByDescending(x => x.Version).Take(50).ToArrayAsync(ct);
+        DynamicContext context;
+        try { context = await DynamicContextAsync(scope, serialId, now, ct); }
+        catch (Exception error) when (history.Length > 0 && error is NotFoundException or ConflictException)
+        {
+            var snapshot = DynamicView(history[0]).Configuration;
+            return new(scope.Job.Revision, false, "Chỉ xem lịch sử; binding hiện hành đã thay đổi hoặc thu hồi.",
+                snapshot.SensorNodeId, snapshot.SensorNodeCode, snapshot.BoardType, snapshot.FirmwareVersion, [], history.Select(DynamicView).ToArray());
+        }
+        var trip = await Trips.AsNoTracking().Where(x => x.JobId == jobId).OrderByDescending(x => x.Number).FirstOrDefaultAsync(ct);
+        return new(scope.Job.Revision, scope.Technician && trip is { InstallationStartedAt: not null, InstallationCompletedAt: null }
+            && context.BlockedReason is null, context.BlockedReason, context.Registration?.SensorNodeId,
+            context.Registration?.SensorNode.DeviceCode, context.Report?.BoardType, context.Report?.FirmwareVersion,
+            context.Options, history.Select(DynamicView).ToArray());
+    }
+
+    public async Task<DynamicSensorRevision> SaveDynamicSensorsAsync(int jobId, int serialId, int actor,
+        SaveDynamicSensors input, DateTimeOffset now, CancellationToken ct)
+    {
+        if (input.Sensors is not { Length: > 0 and <= 20 } || input.Sensors.Any(x => x is null) ||
+            input.Sensors.Select(x => x.SerialId).Distinct().Count() != input.Sensors.Length || input.ExpectedConfigurationVersion < 0 ||
+            input.MeasurementSchemaVersion is not (null or 1 or 2))
+            throw new ValidationException("Chọn 1–20 serial khác nhau và phiên bản hợp lệ.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Same order as inventory changes: catalog, flight reservations, then job/user.
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7040501)", ct);
+        await FlightReservation.LockAsync(db, ct);
+        var scope = await ScopeAsync(jobId, actor, true, ct);
+        if (!scope.Technician) throw AccessDeniedException.OutsideScope();
+        await RequireInstallationAsync(jobId, ct);
+        await RequireNoTestInProgressAsync(jobId, ct);
+        var context = await DynamicContextAsync(scope, serialId, now, ct);
+        if (context.BlockedReason is not null) throw new ConflictException(context.BlockedReason);
+        var registration = context.Registration!; var report = context.Report!;
+        var pins = new HashSet<string>(StringComparer.Ordinal); var channels = new HashSet<string>(StringComparer.Ordinal);
+        var sensors = new List<DynamicSensorSnapshot>();
+        foreach (var inputSensor in input.Sensors.OrderBy(x => x.SerialId))
+        {
+            var option = context.Options.SingleOrDefault(x => x.SerialId == inputSensor.SerialId);
+            if (option is not { Available: true, Definition: not null, DriverId: not null })
+                throw new ConflictException(option?.UnavailableReason ?? "Serial ngoài job/Zone hoặc chưa được xuất/nhận.");
+            DynamicSensorRules.Validate(inputSensor, option.Definition.Value, pins, channels);
+            var codes = inputSensor.Channels.Values.ToArray();
+            var existing = await db.SensorChannels.Where(x => x.SensorNodeId == registration.SensorNodeId && codes.Contains(x.ChannelCode))
+                .Select(x => x.Id).ToArrayAsync(ct);
+            if (existing.Length > 0 && await db.Set<InstallationChannelBinding>().AnyAsync(x => existing.Contains(x.SensorChannelId) &&
+                x.ReleasedAt == null && x.SetupId != option.SetupId, ct))
+                throw new ConflictException("Channel đang thuộc serial khác; không được ghi đè ownership.");
+            sensors.Add(new(option.SerialId, option.SetupId, option.Serial, option.DriverId.Value, option.DriverCode!, option.DriverVersion!,
+                inputSensor.Pins.ToDictionary(x => x.Key, x => DynamicSensorRules.Pin(x.Value)), inputSensor.Channels,
+                inputSensor.SamplingIntervalMs, inputSensor.Configuration));
+        }
+        var otherHeads = await db.Set<SensorConfigurationRevision>().AsNoTracking().Where(x => x.JobId == jobId &&
+            x.SensorGatewaySetupId != context.GatewaySetup.Id && Setups.Any(setup => setup.Id == x.SensorGatewaySetupId && setup.ReleasedAt == null) &&
+            !db.Set<SensorConfigurationRevision>().Any(newer =>
+                newer.JobId == x.JobId && newer.SensorGatewaySetupId == x.SensorGatewaySetupId && newer.Version > x.Version))
+            .Select(x => x.PayloadJson).ToArrayAsync(ct);
+        if (otherHeads.SelectMany(x => Read<DynamicSensorPayload>(x).Sensors).Any(x => sensors.Any(s => s.SerialId == x.SerialId)))
+            throw new ConflictException("Serial đã nằm trong bản cấu hình mới nhất của Gateway khác.");
+        var payload = new DynamicSensorPayload(1, scope.Request.FarmId, context.GatewaySetup.ZoneId!.Value,
+            registration.SensorGatewayId, registration.SensorGateway.Code, registration.SensorNodeId,
+            registration.SensorNode.DeviceCode, report.BoardType, report.FirmwareVersion, report.ManifestHash, sensors.ToArray(), input.MeasurementSchemaVersion);
+        var json = DynamicSensorRules.Canonical(JsonSerializer.SerializeToElement(payload, Json));
+        if (System.Text.Encoding.UTF8.GetByteCount(json) > 65536) throw new ValidationException("Cấu hình vượt 64 KiB.");
+        var hash = DynamicSensorRules.Hash(json);
+        var latest = await db.Set<SensorConfigurationRevision>().Where(x => x.JobId == jobId && x.SensorGatewaySetupId == context.GatewaySetup.Id)
+            .OrderByDescending(x => x.Version).FirstOrDefaultAsync(ct);
+        if (latest is not null && latest.PayloadHash == hash && latest.SavedByUserId == actor &&
+            input.ExpectedConfigurationVersion == latest.Version - 1) return DynamicView(latest);
+        Require(scope, false, input.ExpectedRevision);
+        if (input.ExpectedConfigurationVersion != (latest?.Version ?? 0)) throw new ConflictException("Cấu hình đã thay đổi. Tải lại phiên bản hiện hành.");
+        if (latest?.PayloadHash == hash) return DynamicView(latest);
+        var row = new SensorConfigurationRevision { JobId = jobId, SensorGatewaySetupId = context.GatewaySetup.Id,
+            SensorNodeId = registration.SensorNodeId, Version = (latest?.Version ?? 0) + 1, PayloadJson = json,
+            PayloadHash = hash, SavedByUserId = actor, SavedAt = now };
+        db.Add(row); scope.Job.Revision++;
+        await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
+        return DynamicView(row);
+    }
+}

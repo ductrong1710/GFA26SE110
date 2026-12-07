@@ -1,0 +1,115 @@
+using System.Text.Json;
+using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.Installations;
+using FarmMonitoring.Domain.Entities;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+
+namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
+
+public sealed partial class InstallationFieldRepository
+{
+    private static readonly string[] ProvisioningErrors = ["INVALID_PAYLOAD", "HASH_MISMATCH", "WRONG_TARGET",
+        "STALE_CONFIGURATION", "UNSUPPORTED_DRIVER", "UNSUPPORTED_CONFIGURATION", "PAYLOAD_TOO_LARGE",
+        "STORAGE_FAILURE", "APPLY_FAILED", "CAPABILITY_MISMATCH"];
+
+    private IQueryable<SensorConfigurationRevision> ProvisioningRows(int gatewayId) => db.Set<SensorConfigurationRevision>()
+        .Where(row => !db.Set<SensorConfigurationRevision>().Any(newer => newer.JobId == row.JobId &&
+            newer.SensorGatewaySetupId == row.SensorGatewaySetupId && newer.Version > row.Version) &&
+            db.InstallationJobs.Any(job => job.Id == row.JobId && job.Status == InstallationJobStatus.IN_PROGRESS) &&
+            Trips.Any(trip => trip.JobId == row.JobId && trip.InstallationStartedAt != null && trip.InstallationCompletedAt == null &&
+                !Trips.Any(newer => newer.JobId == trip.JobId && newer.Number > trip.Number)) &&
+            Setups.Any(setup => setup.Id == row.SensorGatewaySetupId && setup.ReleasedAt == null &&
+                db.GatewaySensorRegistrations.Any(reg => reg.SensorGatewayId == setup.GatewayId &&
+                    reg.UavGatewayId == gatewayId && reg.SensorNodeId == row.SensorNodeId && reg.RevokedAt == null &&
+                    reg.UavGateway.IsActive && reg.SensorGateway.IsActive && reg.SensorNode.IsActive)));
+
+    private async Task<bool> ProvisioningCurrentAsync(SensorConfigurationRevision row, int gatewayId, DateTimeOffset now, CancellationToken ct)
+    {
+        var job = await db.InstallationJobs.AsNoTracking().SingleAsync(x => x.Id == row.JobId, ct);
+        var request = await db.InstallationRequests.AsNoTracking().SingleAsync(x => x.Id == job.InstallationRequestId, ct);
+        if (!await db.Farms.AnyAsync(x => x.Id == request.FarmId && x.IsActive, ct)) return false;
+        var uavSetup = await ConnectionSetups(request.FarmId).AsNoTracking()
+            .Where(x => x.GatewayId == gatewayId).Select(x => new { x.StockSerial.Report.JobId }).SingleOrDefaultAsync(ct);
+        if (uavSetup is null || uavSetup.JobId != row.JobId && !await CanReuseGatewayAsync(request, gatewayId, now, ct)) return false;
+        if (!await db.Gateways.AnyAsync(x => x.Id == gatewayId && x.UavId != null &&
+            db.Uavs.Any(uav => uav.Id == x.UavId && uav.IsActive), ct)) return false;
+        var setup = await Setups.AsNoTracking().SingleAsync(x => x.Id == row.SensorGatewaySetupId, ct);
+        DynamicContext context;
+        try { context = await DynamicContextAsync(new(job, request, false, false), setup.StockSerialId, now, ct); }
+        catch (Exception e) when (e is ConflictException or NotFoundException) { return false; }
+        var payload = Read<DynamicSensorPayload>(row.PayloadJson);
+        return context.BlockedReason is null && context.Registration!.UavGatewayId == gatewayId &&
+            context.Registration.SensorNodeId == payload.SensorNodeId && context.Registration.SensorNode.DeviceCode == payload.SensorNodeCode &&
+            context.Registration.SensorGatewayId == payload.SensorGatewayId && context.Registration.SensorGateway.Code == payload.SensorGatewayCode &&
+            context.GatewaySetup.ZoneId == payload.ZoneId && request.FarmId == payload.FarmId &&
+            context.Report!.FirmwareVersion == payload.FirmwareVersion && context.Report.ManifestHash == payload.ManifestHash &&
+            payload.Sensors.All(sensor => context.Options.Any(option => option.Available && option.SetupId == sensor.SetupId &&
+                option.SerialId == sensor.SerialId && option.Serial == sensor.Serial && option.DriverId == sensor.DriverId &&
+                option.DriverCode == sensor.DriverCode && option.DriverVersion == sensor.DriverVersion));
+    }
+
+    private async Task<SensorProvisioningOffer> ProvisioningViewAsync(SensorConfigurationRevision row, int gatewayId, CancellationToken ct)
+    {
+        // JSONB does not preserve lexical whitespace. Recreate exactly the saved canonical byte sequence.
+        var json = DynamicSensorRules.Canonical(JsonSerializer.Deserialize<JsonElement>(row.PayloadJson));
+        if (DynamicSensorRules.Hash(json) != row.PayloadHash) throw new ConflictException("Configuration integrity check failed.");
+        var receipt = await db.Set<SensorProvisioningReceipt>().AsNoTracking()
+            .Where(x => x.ConfigurationId == row.Id && x.GatewayId == gatewayId).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+        return new(row.Id, row.JobId, row.Version, row.PayloadHash, json, receipt?.Status ?? "SAVED",
+            receipt?.ErrorCode ?? "", receipt?.AcknowledgedAt);
+    }
+
+    public async Task<SensorProvisioningOffer[]> SensorProvisioningAsync(int gatewayId, int afterId, DateTimeOffset now, CancellationToken ct)
+    {
+        if (afterId < 0) throw new ValidationException("afterId must be nonnegative.");
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        var rows = await ProvisioningRows(gatewayId).AsNoTracking().Where(x => x.Id > afterId).OrderBy(x => x.Id).ToArrayAsync(ct);
+        foreach (var row in rows)
+            if (await ProvisioningCurrentAsync(row, gatewayId, now, ct)) return [await ProvisioningViewAsync(row, gatewayId, ct)];
+        return [];
+    }
+
+    public async Task<SensorProvisioningOffer> AcknowledgeSensorProvisioningAsync(int gatewayId, int configurationId,
+        SensorProvisioningAck input, DateTimeOffset now, CancellationToken ct)
+    {
+        var error = input.ErrorCode ?? "";
+        if (input.Version <= 0 || input.PayloadHash is null ||
+            (input.Status != "APPLIED" && input.Status != "ERROR") ||
+            (input.Status == "APPLIED" ? error != "" : !ProvisioningErrors.Contains(error)))
+            throw new ValidationException("Invalid provisioning acknowledgement.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7040501)", ct);
+        await FlightReservation.LockAsync(db, ct);
+        var row = await ProvisioningRows(gatewayId).SingleOrDefaultAsync(x => x.Id == configurationId, ct)
+            ?? throw new NotFoundException("Configuration unavailable for this gateway.");
+        await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {row.JobId} FOR UPDATE").LoadAsync(ct);
+        // Revocation uses a row update, so serialize it with the final identity check and receipt insert.
+        await db.GatewaySensorRegistrations.FromSqlInterpolated($"SELECT * FROM gateway_sensor_registrations WHERE \"UavGatewayId\" = {gatewayId} AND \"SensorNodeId\" = {row.SensorNodeId} AND \"RevokedAt\" IS NULL FOR UPDATE").LoadAsync(ct);
+        if (!await ProvisioningRows(gatewayId).AnyAsync(x => x.Id == configurationId, ct) ||
+            !await ProvisioningCurrentAsync(row, gatewayId, now, ct)) throw new ConflictException("Configuration is no longer current.");
+        var payload = Read<DynamicSensorPayload>(row.PayloadJson);
+        if (input.Version != row.Version || input.PayloadHash != row.PayloadHash ||
+            input.SensorGatewayId != payload.SensorGatewayId || input.SensorNodeId != row.SensorNodeId)
+            throw new ConflictException("Configuration acknowledgement identity mismatch.");
+        var receipts = db.Set<SensorProvisioningReceipt>().Where(x => x.ConfigurationId == row.Id && x.GatewayId == gatewayId);
+        var view = await ProvisioningViewAsync(row, gatewayId, ct);
+        if (view.Status == "APPLIED" && input.Status != "APPLIED") throw new ConflictException("Applied configuration cannot be downgraded.");
+        var duplicate = await receipts.AsNoTracking().SingleOrDefaultAsync(x => x.Status == input.Status && x.ErrorCode == error, ct);
+        if (duplicate is not null)
+        {
+            await tx.CommitAsync(ct);
+            return view with { Status = duplicate.Status, ErrorCode = duplicate.ErrorCode, AcknowledgedAt = duplicate.AcknowledgedAt };
+        }
+        else
+        {
+            db.Add(new SensorProvisioningReceipt { ConfigurationId = row.Id, GatewayId = gatewayId,
+                SensorGatewayId = payload.SensorGatewayId, SensorNodeId = row.SensorNodeId, Version = row.Version,
+                PayloadHash = row.PayloadHash, Status = input.Status, ErrorCode = error, AcknowledgedAt = now });
+            await db.SaveChangesAsync(ct);
+        }
+        view = await ProvisioningViewAsync(row, gatewayId, ct);
+        await tx.CommitAsync(ct);
+        return view;
+    }
+}

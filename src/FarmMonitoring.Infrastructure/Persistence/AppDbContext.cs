@@ -5,6 +5,10 @@ namespace FarmMonitoring.Infrastructure.Persistence;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<DriverManifestRelease> DriverManifestReleases => Set<DriverManifestRelease>();
+    public DbSet<SensorDriverDefinition> SensorDriverDefinitions => Set<SensorDriverDefinition>();
+    public DbSet<GatewayDriverReport> GatewayDriverReports => Set<GatewayDriverReport>();
+    public DbSet<DriverCatalogAudit> DriverCatalogAudits => Set<DriverCatalogAudit>();
     public DbSet<ServicePlan> ServicePlans => Set<ServicePlan>();
     public DbSet<PublicContent> PublicContent => Set<PublicContent>();
     public DbSet<CropSeason> CropSeasons => Set<CropSeason>();

@@ -65,7 +65,8 @@ public sealed class UavServiceVideo
     public string Name { get; set; } = "";
     public long Bytes { get; set; }
     public double DurationSeconds { get; set; }
-    public int UploadedById { get; set; }
+    public int? UploadedById { get; set; }
+    public int? UploadedByGatewayId { get; set; }
     public DateTimeOffset UploadedAt { get; set; }
     public DateTimeOffset RetainUntil { get; set; }
 }

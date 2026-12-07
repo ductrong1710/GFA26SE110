@@ -49,6 +49,8 @@ public sealed class UavServiceConfiguration : IEntityTypeConfiguration<UavServic
         b.Property(x=>x.StorageKey).HasMaxLength(64); b.Property(x=>x.Name).HasMaxLength(200);
         b.HasOne<UavServiceRequest>().WithMany(x=>x.Videos).HasForeignKey(x=>x.RequestId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<User>().WithMany().HasForeignKey(x=>x.UploadedById).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Gateway>().WithMany().HasForeignKey(x=>x.UploadedByGatewayId).OnDelete(DeleteBehavior.Restrict);
+        b.ToTable("uav_service_videos",t=>t.HasCheckConstraint("ck_video_upload_actor","(uploaded_by_id IS NOT NULL) <> (uploaded_by_gateway_id IS NOT NULL)"));
         Columns(b);
     }
     public void Configure(EntityTypeBuilder<UavServiceHistory> b)

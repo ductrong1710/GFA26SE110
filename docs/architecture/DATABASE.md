@@ -1183,3 +1183,20 @@ Warehouse return reuses `installation_stock_serials.ReleasedAt` and `stock_movem
 Migration `B941RentalTenantReview` adds nullable `electronic_rentals.TenantProfileJson` and revocation timestamp, actor ID and reason on `rental_documents`. The existing document version key and PDF hashes remain intact. The contact record is separate from login credentials and the approved financial snapshot.
 
 Migration `B941RentalVideoPolicyVersion` records `rental_terms_versions.VideoPolicyVersion`. Existing versions retain policy 0. Terms saved after this change use policy 1. Existing issued document content, hashes and signatures stay in the original records.
+
+## IoT Phase 5 — Driver Catalog additive storage
+
+Migration `20261204232855_SensorDriverCatalog` adds only `driver_manifest_releases`, `sensor_driver_definitions`, `gateway_driver_reports`, `driver_catalog_audits`. Integer identity keys, snake_case columns, JSONB static metadata/audit snapshots and server timestamps. Releases are unique by board+firmware; definitions by release+driverCode; latest reports by reporting gateway+source gateway+board. Restrictive FKs preserve users/gateways/releases with history. Status/revision have check constraints. No existing table/column, seed or data conversion; no application database was migrated.
+
+Published metadata is immutable; lifecycle is per release entry, reports remain untrusted and history is append-only. All writes use a transaction and catalog advisory lock; duplicate requests do not create duplicate rows/audits. No down-migration on a populated deployment without a reviewed archival plan: EF Down drops only these new feature tables. See [contract and trust model](../devices/DRIVER_CATALOG.md).
+# Phase 7 — Inventory firmware binding (05/12/2026)
+
+Migration `20261205115333_InventoryFirmwareDriver` thêm nullable `inventory_device_types."FirmwareDriverId"`, index và FK đến `sensor_driver_definitions.id` với ON DELETE RESTRICT. Đây là liên kết ở SKU; bảng serial `inventory_devices` giữ nguyên và kế thừa qua ProductId. Dữ liệu cũ giữ NULL, không seed/backfill/đổi DriverCode. Mã driver, board và phiên bản được đọc qua bản định nghĩa/release đã phát hành; không sao chép sang serial. Migration chỉ được chạy trong PostgreSQL test cô lập khi triển khai Phase 7, chưa áp dụng DB ứng dụng.
+
+## IoT Phase 9 — Desired configuration history
+
+Bảng mới `sensor_configuration_revisions` lưu JSONB/hash/version theo job + Sensor Gateway setup; FK Restrict tới job/setup/node/actor, unique job/setup/version. Không sửa schema hoặc ownership hiện hành; migration additive `20261205235812_DynamicSensorConfiguration`. Xem [hợp đồng](../devices/DYNAMIC_SENSOR_CONFIGURATION.md).
+
+## IoT Phase 10 — Provisioning audit
+
+Migration `20261206054604_SecureSensorProvisioning` chỉ thêm `sensor_provisioning_receipts`. FK RESTRICT tới configuration/gateway/sensor gateway/node; version/hash, status APPLIED/ERROR, errorCode allowlist và acknowledgedAt UTC được lưu cùng actor gateway. Unique(configuration_id,gateway_id,status,error_code) chống receipt trùng. Check constraint bắt buộc version dương, APPLIED không error và ERROR có error. Không backfill/seed, không đổi desired revision, legacy config/ACK, registration, channels hoặc dữ liệu đo. Chỉ chạy migration trên PostgreSQL test cô lập trong tác vụ này. Chi tiết [protocol](../devices/PROVISIONING_PROTOCOL.md).

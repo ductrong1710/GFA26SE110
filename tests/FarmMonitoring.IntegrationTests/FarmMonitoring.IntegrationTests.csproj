@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup><None Update="Fixtures/esp8266-driver-manifest.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup><Using Include="Xunit" /></ItemGroup>
   <ItemGroup><None Update="Fixtures/mf02-test.mp4" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>

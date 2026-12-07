@@ -39,7 +39,8 @@ public sealed record RentalEntitlementEvidence(
     bool PendingActivation = false,
     int? ContractId = null,
     int? SetupId = null,
-    int? SerialId = null);
+    int? SerialId = null,
+    string? SensorInstanceCode = null);
 
 public sealed record RentalEntitlementFacts(
     bool FarmActive,
@@ -59,7 +60,8 @@ public sealed record RentalEntitlementDecision(
     int? SetupId = null,
     int? SerialId = null,
     DateTimeOffset? EffectiveFrom = null,
-    DateTimeOffset? EffectiveUntil = null);
+    DateTimeOffset? EffectiveUntil = null,
+    string? SensorInstanceCode = null);
 
 public interface IRentalEntitlementRepository
 {
@@ -110,6 +112,7 @@ public sealed class RentalEntitlementService(IRentalEntitlementRepository reposi
 
         var effectiveUntil = farmScoped ? grant.ContractEndsAt : grant.ZoneEndsAt ?? grant.ContractEndsAt;
         return new(true, "AUTHORIZED", grant.Source, grant.ContractId, farmScoped ? null : grant.ZoneId,
-            grant.SetupId, grant.SerialId, farmScoped ? grant.ContractStartsAt : grant.ZoneStartsAt ?? grant.ContractStartsAt, effectiveUntil);
+            grant.SetupId, grant.SerialId, farmScoped ? grant.ContractStartsAt : grant.ZoneStartsAt ?? grant.ContractStartsAt, effectiveUntil,
+            grant.SensorInstanceCode);
     }
 }

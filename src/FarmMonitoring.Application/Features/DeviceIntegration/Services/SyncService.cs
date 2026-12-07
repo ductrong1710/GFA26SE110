@@ -39,7 +39,8 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             SyncResponse? savedResponse = null;
             if (previous is not null)
             {
-                if (previous.PayloadHash != hash) throw new ConflictException("Batch key was already used for a different payload.");
+                if (previous.PayloadHash != hash && !MatchesPreEvidenceHash(request, previous.PayloadHash))
+                    throw new ConflictException("Batch key was already used for a different payload.");
                 savedResponse = JsonSerializer.Deserialize<SyncResponse>(previous.ResponseJson)!;
                 if (previous.Status == SyncBatchStatuses.Completed)
                 {
@@ -128,13 +129,35 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             string.IsNullOrWhiteSpace(request.SourceRecordKey) || request.SourceRecordKey.Length > 150 ||
             !SafeText(request.SensorNodeCode) || !SafeText(request.SourceRecordKey) || request.Payload is not { ValueKind: JsonValueKind.Object } p)
             return Reject("Valid sensor, source key and original object payload required.");
-        if (p.GetRawText().Length > 4096 || HasUnsupportedJsonText(p) || !p.TryGetProperty("deviceCode", out var device) || device.ValueKind != JsonValueKind.String || device.GetString() != request.SensorNodeCode ||
+        var version = p.TryGetProperty("schemaVersion", out var schema) ? schema.ValueKind == JsonValueKind.Number && schema.TryGetInt32(out var v) ? v : 0 : 1;
+        if (version is not (1 or 2) || p.GetRawText().Length > (version == 2 ? 16384 : 4096) || HasUnsupportedJsonText(p) || !p.TryGetProperty("deviceCode", out var device) || device.ValueKind != JsonValueKind.String || device.GetString() != request.SensorNodeCode ||
             !p.TryGetProperty("recordId", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != request.SourceRecordKey ||
             !p.TryGetProperty("sequence", out var seq) || seq.ValueKind != JsonValueKind.Number || !seq.TryGetUInt32(out var sequence) || sequence == 0 || request.SourceRecordKey != $"{request.SensorNodeCode}-{sequence}")
             return Reject("Original record identity is invalid.");
         var node = await repository.FindNodeAsync(request.SensorNodeCode, ct);
         if (node is null || !node.IsActive) return Reject("Sensor must exist and be active.");
         if (!CanCollect(node, mission, targetByNode)) return Reject("Sensor is outside the gateway's current registered rental scope.");
+        if (version == 2)
+        {
+            if (!p.TryGetProperty("measurements", out var points) || points.ValueKind != JsonValueKind.Array || points.GetArrayLength() is < 1 or > 32)
+                return Reject("Valid dynamic measurements are required.");
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var point in points.EnumerateArray())
+            {
+                if (point.ValueKind != JsonValueKind.Object ||
+                    !point.TryGetProperty("channelCode", out var code) || code.ValueKind != JsonValueKind.String ||
+                    !point.TryGetProperty("sensorInstanceCode", out var instance) || instance.ValueKind != JsonValueKind.String ||
+                    string.IsNullOrWhiteSpace(instance.GetString()) || !seen.Add(code.GetString()!) ||
+                    !(targetByNode[node.Id].Channels ?? []).Any(x => x.ChannelCode == code.GetString() && x.SensorInstanceCode == instance.GetString()))
+                    return Reject("Dynamic measurement is outside the authorized channel instance bindings.");
+                if (!point.TryGetProperty("qualityStatus", out var quality) || quality.ValueKind != JsonValueKind.String ||
+                    !point.TryGetProperty("value", out var value) ||
+                    !(quality.GetString() == "SENSOR_ERROR" && value.ValueKind == JsonValueKind.Null ||
+                      quality.GetString() == "VALID" && value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out var numeric) &&
+                      numeric is >= -999999999999.999999m and <= 999999999999.999999m))
+                    return Reject("Dynamic measurement quality and value do not match.");
+            }
+        }
         var existing = await repository.FindArchivedAsync(node.Id, request.SourceRecordKey, ct);
         if (existing is not null)
             return existing.MissionId == mission?.Id && JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(existing.PayloadJson), p)
@@ -151,8 +174,10 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
     {
         SyncRecordOutcome Rejected(string error) => new(index, SafeText(request?.SourceRecordKey) ? request?.SourceRecordKey : null, SyncOutcomeStatuses.Rejected, error);
         if (request is null) return Rejected("Record is required.");
-        if (!SafeText(request.SensorNodeCode) || !SafeText(request.ChannelCode) || !SafeText(request.SourceRecordKey) || !SafeText(request.QualityStatus))
+        if (!SafeText(request.SensorNodeCode) || !SafeText(request.ChannelCode) || !SafeText(request.SourceRecordKey) || !SafeText(request.QualityStatus) || !SafeText(request.SensorInstanceCode))
             return Rejected("Record contains an unsupported text character.");
+        if (request.SensorInstanceCode is not null && (string.IsNullOrWhiteSpace(request.SensorInstanceCode) || request.SensorInstanceCode.Length > 150))
+            return Rejected("Valid sensor instance code is required.");
         if (string.IsNullOrWhiteSpace(request.SensorNodeCode) || request.SensorNodeCode.Length > 100 || string.IsNullOrWhiteSpace(request.ChannelCode) || request.ChannelCode.Length > 100
             || string.IsNullOrWhiteSpace(request.SourceRecordKey) || request.SourceRecordKey.Length > 150) return Rejected("Valid sensor, channel and source record keys are required.");
         if (request.Value is not { ValueKind: JsonValueKind.Number } number || !number.TryGetDecimal(out var value) || value is < -999999999999.999999m or > 999999999999.999999m)
@@ -191,7 +216,8 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                     if (!decision.Allowed || decision.EffectiveFrom is not { } starts || decision.EffectiveUntil is not { } ends ||
                         submittedCollected < starts || submittedCollected >= ends) continue;
                     provenance = new(channel.Id, target.FarmId, target.ZoneId, ownerId, decision.Source?.ToString() ?? "UNKNOWN",
-                        decision.ContractId, decision.SetupId, decision.SerialId, starts, ends);
+                        decision.ContractId, decision.SetupId, decision.SerialId, starts, ends,
+                        decision.SensorInstanceCode ?? channel.SensorNode.SerialNumber, decision.SensorInstanceCode);
                     break;
                 }
                 channelEntitlements[channel.Id] = provenance;
@@ -202,6 +228,8 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         channelEntitlements.TryGetValue(channel.Id, out var onlineEntitlement);
         var verifiedEntitlement = offlineDecision?.Entitlement ?? onlineEntitlement;
         if (verifiedEntitlement is null) return Rejected("Historical entitlement provenance is unavailable.");
+        if (request.SensorInstanceCode is not null && request.SensorInstanceCode != verifiedEntitlement.SensorInstanceCode)
+            return Rejected("Sensor instance does not match the authorized channel binding.");
         var existing = await repository.FindReadingAsync(channel.Id, request.SourceRecordKey, ct);
         if (existing is not null)
             return existing.Purpose == SensorReadingPurpose.Operational && existing.InstallationJobId is null &&
@@ -209,6 +237,8 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                 existing.HistoricalFarmId == verifiedEntitlement.FarmId &&
                 existing.HistoricalZoneId == verifiedEntitlement.ZoneId &&
                 existing.HistoricalOwnerId == verifiedEntitlement.OwnerId &&
+                (request.SensorInstanceCode is null || existing.HistoricalSensorSerial == request.SensorInstanceCode &&
+                    existing.HistoricalSetupId == verifiedEntitlement.SetupId && existing.HistoricalSerialId == verifiedEntitlement.SerialId) &&
                 (offlineDecision is null || existing.OfflineGrantId == offlineDecision.GrantId &&
                     existing.CollectionElapsedMilliseconds == request.OfflineEvidence!.ElapsedMilliseconds &&
                     existing.TimeProofHash == offlineDecision.ProofHash)
@@ -276,6 +306,34 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             target.Status = request.Status switch { CollectionStatuses.Success => MissionTargetStatus.COLLECTED, CollectionStatuses.Skipped => MissionTargetStatus.SKIPPED, _ => MissionTargetStatus.FAILED };
         return new(index, request.SensorNodeId, request.AttemptNo, SyncOutcomeStatuses.Accepted, null);
     }
+    private static bool MatchesPreEvidenceHash(SyncRequest request, string savedHash)
+    {
+        if (request.Records.Any(x => x?.OfflineEvidence is not null || x?.SensorInstanceCode is not null)) return false;
+        // Only the exact pre-OfflineEvidence shape is accepted. Never rewrite an old
+        // batch's hash or ignore values, ordering, identities, or unresolved payloads.
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            foreach (var property in JsonSerializer.SerializeToElement(request).EnumerateObject())
+            {
+                if (property.Name != nameof(SyncRequest.Records)) { property.WriteTo(writer); continue; }
+                writer.WriteStartArray(property.Name);
+                foreach (var record in property.Value.EnumerateArray())
+                {
+                    if (record.ValueKind == JsonValueKind.Null) { writer.WriteNullValue(); continue; }
+                    writer.WriteStartObject();
+                    foreach (var field in record.EnumerateObject())
+                        if (field.Name != nameof(SyncRecordRequest.OfflineEvidence)) field.WriteTo(writer);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+            }
+            writer.WriteEndObject();
+        }
+        return Convert.ToHexString(SHA256.HashData(stream.ToArray())) == savedHash;
+    }
+
     private static bool ParseTime(string? text, out DateTimeOffset value)
     {
         value = default;

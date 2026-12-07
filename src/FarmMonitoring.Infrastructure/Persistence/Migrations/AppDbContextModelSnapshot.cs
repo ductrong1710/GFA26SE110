@@ -1267,6 +1267,105 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.ToTable("device_incidents", (string)null);
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.DeviceMediaChunk", b =>
+                {
+                    b.Property<int>("UploadId")
+                        .HasColumnType("integer")
+                        .HasColumnName("upload_id");
+
+                    b.Property<long>("Offset")
+                        .HasColumnType("bigint")
+                        .HasColumnName("offset");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("content");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sha256");
+
+                    b.HasKey("UploadId", "Offset");
+
+                    b.ToTable("device_media_chunks", (string)null);
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.DeviceMediaUpload", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ClientMediaId")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("client_media_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("GatewayId")
+                        .HasColumnType("integer")
+                        .HasColumnName("gateway_id");
+
+                    b.Property<string>("ManifestJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("manifest_json");
+
+                    b.Property<int>("MissionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("mission_id");
+
+                    b.Property<int>("PlanRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("plan_revision");
+
+                    b.Property<int>("ServiceId")
+                        .HasColumnType("integer")
+                        .HasColumnName("service_id");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sha256");
+
+                    b.Property<long>("TotalBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_bytes");
+
+                    b.Property<long>("UploadedBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("uploaded_bytes");
+
+                    b.Property<int?>("VideoId")
+                        .HasColumnType("integer")
+                        .HasColumnName("video_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MissionId");
+
+                    b.HasIndex("ServiceId");
+
+                    b.HasIndex("VideoId")
+                        .IsUnique();
+
+                    b.HasIndex("GatewayId", "MissionId", "ClientMediaId")
+                        .IsUnique();
+
+                    b.ToTable("device_media_uploads", (string)null);
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.DeviceProposal", b =>
                 {
                     b.Property<int>("Id")
@@ -1397,6 +1496,140 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("device_proposals", (string)null);
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.DriverCatalogAudit", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("action");
+
+                    b.Property<int?>("ActorUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("BoardType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("board_type");
+
+                    b.Property<string>("DriverCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("driver_code");
+
+                    b.Property<string>("FirmwareVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("firmware_version");
+
+                    b.Property<int?>("GatewayId")
+                        .HasColumnType("integer")
+                        .HasColumnName("gateway_id");
+
+                    b.Property<string>("ManifestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("manifest_hash");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("snapshot_json");
+
+                    b.Property<int?>("SourceGatewayId")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_gateway_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("At");
+
+                    b.HasIndex("GatewayId");
+
+                    b.HasIndex("SourceGatewayId");
+
+                    b.ToTable("driver_catalog_audits", (string)null);
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.DriverManifestRelease", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BoardType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("board_type");
+
+                    b.Property<string>("FirmwareVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("firmware_version");
+
+                    b.Property<string>("ManifestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("manifest_hash");
+
+                    b.Property<string>("ManifestJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("manifest_json");
+
+                    b.Property<DateTimeOffset>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<int>("PublishedByUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("published_by_user_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublishedByUserId");
+
+                    b.HasIndex("BoardType", "FirmwareVersion")
+                        .IsUnique();
+
+                    b.ToTable("driver_manifest_releases", (string)null);
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ElectronicRental", b =>
@@ -2009,6 +2242,66 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_gateway_credentials_state", "(is_active AND revoked_at IS NULL) OR (NOT is_active AND revoked_at IS NOT NULL)");
                         });
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.GatewayDriverReport", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BoardType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("board_type");
+
+                    b.Property<bool>("DemoMode")
+                        .HasColumnType("boolean")
+                        .HasColumnName("demo_mode");
+
+                    b.Property<string>("FirmwareVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("firmware_version");
+
+                    b.Property<int>("GatewayId")
+                        .HasColumnType("integer")
+                        .HasColumnName("gateway_id");
+
+                    b.Property<DateTimeOffset>("LastReportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_reported_at");
+
+                    b.Property<string>("ManifestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("manifest_hash");
+
+                    b.Property<string>("ManifestJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("manifest_json");
+
+                    b.Property<int>("SourceGatewayId")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_gateway_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceGatewayId");
+
+                    b.HasIndex("BoardType", "FirmwareVersion", "ManifestHash");
+
+                    b.HasIndex("GatewayId", "SourceGatewayId", "BoardType")
+                        .IsUnique();
+
+                    b.ToTable("gateway_driver_reports", (string)null);
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.GatewaySensorRegistration", b =>
@@ -3236,6 +3529,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
+                    b.Property<int?>("FirmwareDriverId")
+                        .HasColumnType("integer");
+
                     b.Property<byte[]>("Image")
                         .HasColumnType("bytea");
 
@@ -3264,6 +3560,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(200)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("FirmwareDriverId");
 
                     b.HasIndex("Sku")
                         .IsUnique()
@@ -5470,6 +5768,135 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.ToTable("sensor_channels", (string)null);
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.SensorConfigurationRevision", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("JobId")
+                        .HasColumnType("integer")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("payload_hash");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload_json");
+
+                    b.Property<DateTimeOffset>("SavedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("saved_at");
+
+                    b.Property<int>("SavedByUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("saved_by_user_id");
+
+                    b.Property<int>("SensorGatewaySetupId")
+                        .HasColumnType("integer")
+                        .HasColumnName("sensor_gateway_setup_id");
+
+                    b.Property<int>("SensorNodeId")
+                        .HasColumnType("integer")
+                        .HasColumnName("sensor_node_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SavedByUserId");
+
+                    b.HasIndex("SensorGatewaySetupId");
+
+                    b.HasIndex("SensorNodeId");
+
+                    b.HasIndex("JobId", "SensorGatewaySetupId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("sensor_configuration_revisions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_sensor_configuration_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.SensorDriverDefinition", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("definition_json");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("display_name");
+
+                    b.Property<string>("DriverCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("driver_code");
+
+                    b.Property<string>("DriverVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("driver_version");
+
+                    b.Property<string>("InterfaceType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("interface_type");
+
+                    b.Property<int>("ReleaseId")
+                        .HasColumnType("integer")
+                        .HasColumnName("release_id");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DriverCode");
+
+                    b.HasIndex("ReleaseId", "DriverCode")
+                        .IsUnique();
+
+                    b.ToTable("sensor_driver_definitions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_sensor_driver_revision", "revision > 0");
+
+                            t.HasCheckConstraint("ck_sensor_driver_status", "status IN ('ACTIVE','DEPRECATED')");
+                        });
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.SensorNode", b =>
                 {
                     b.Property<int>("Id")
@@ -5582,6 +6009,74 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.ToTable("sensor_nodes", null, t =>
                         {
                             t.HasCheckConstraint("CK_sensor_nodes_battery_percent", "battery_percent BETWEEN 0 AND 100");
+                        });
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.SensorProvisioningReceipt", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("acknowledged_at");
+
+                    b.Property<int>("ConfigurationId")
+                        .HasColumnType("integer")
+                        .HasColumnName("configuration_id");
+
+                    b.Property<string>("ErrorCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("error_code");
+
+                    b.Property<int>("GatewayId")
+                        .HasColumnType("integer")
+                        .HasColumnName("gateway_id");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("payload_hash");
+
+                    b.Property<int>("SensorGatewayId")
+                        .HasColumnType("integer")
+                        .HasColumnName("sensor_gateway_id");
+
+                    b.Property<int>("SensorNodeId")
+                        .HasColumnType("integer")
+                        .HasColumnName("sensor_node_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GatewayId");
+
+                    b.HasIndex("SensorGatewayId");
+
+                    b.HasIndex("SensorNodeId");
+
+                    b.HasIndex("ConfigurationId", "GatewayId", "Status", "ErrorCode")
+                        .IsUnique();
+
+                    b.ToTable("sensor_provisioning_receipts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_provisioning_receipt_status", "version > 0 AND ((status = 'APPLIED' AND error_code = '') OR (status = 'ERROR' AND error_code <> ''))");
                         });
                 });
 
@@ -7435,7 +7930,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("uploaded_at");
 
-                    b.Property<int>("UploadedById")
+                    b.Property<int?>("UploadedByGatewayId")
+                        .HasColumnType("integer")
+                        .HasColumnName("uploaded_by_gateway_id");
+
+                    b.Property<int?>("UploadedById")
                         .HasColumnType("integer")
                         .HasColumnName("uploaded_by_id");
 
@@ -7446,9 +7945,14 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasIndex("StorageKey")
                         .IsUnique();
 
+                    b.HasIndex("UploadedByGatewayId");
+
                     b.HasIndex("UploadedById");
 
-                    b.ToTable("uav_service_videos", (string)null);
+                    b.ToTable("uav_service_videos", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_video_upload_actor", "(uploaded_by_id IS NOT NULL) <> (uploaded_by_gateway_id IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.User", b =>
@@ -8085,6 +8589,41 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Navigation("RentalDeviceAssignment");
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.DeviceMediaChunk", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.DeviceMediaUpload", null)
+                        .WithMany()
+                        .HasForeignKey("UploadId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.DeviceMediaUpload", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.Gateway", null)
+                        .WithMany()
+                        .HasForeignKey("GatewayId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.Mission", null)
+                        .WithMany()
+                        .HasForeignKey("MissionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.UavServiceRequest", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.UavServiceVideo", null)
+                        .WithMany()
+                        .HasForeignKey("VideoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.DeviceProposal", b =>
                 {
                     b.HasOne("FarmMonitoring.Domain.Entities.Consultation", "Consultation")
@@ -8125,6 +8664,33 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Navigation("CreatedByUser");
 
                     b.Navigation("Survey");
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.DriverCatalogAudit", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.Gateway", null)
+                        .WithMany()
+                        .HasForeignKey("GatewayId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.Gateway", null)
+                        .WithMany()
+                        .HasForeignKey("SourceGatewayId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.DriverManifestRelease", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("PublishedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ElectronicRental", b =>
@@ -8314,6 +8880,21 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Navigation("CreatedByUser");
 
                     b.Navigation("Gateway");
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.GatewayDriverReport", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.Gateway", null)
+                        .WithMany()
+                        .HasForeignKey("GatewayId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.Gateway", null)
+                        .WithMany()
+                        .HasForeignKey("SourceGatewayId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.GatewaySensorRegistration", b =>
@@ -8842,6 +9423,16 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasForeignKey("StockImportId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.InventoryDeviceType", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.SensorDriverDefinition", "FirmwareDriver")
+                        .WithMany()
+                        .HasForeignKey("FirmwareDriverId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("FirmwareDriver");
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.MaintenanceOccurrence", b =>
@@ -9579,6 +10170,44 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Navigation("SensorType");
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.SensorConfigurationRevision", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.InstallationJob", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("SavedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.InstallationDeviceSetup", null)
+                        .WithMany()
+                        .HasForeignKey("SensorGatewaySetupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.SensorNode", null)
+                        .WithMany()
+                        .HasForeignKey("SensorNodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.SensorDriverDefinition", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.DriverManifestRelease", "Release")
+                        .WithMany("Drivers")
+                        .HasForeignKey("ReleaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Release");
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.SensorNode", b =>
                 {
                     b.HasOne("FarmMonitoring.Domain.Entities.RentalSupplement", null)
@@ -9593,6 +10222,33 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Zone");
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.SensorProvisioningReceipt", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.SensorConfigurationRevision", null)
+                        .WithMany()
+                        .HasForeignKey("ConfigurationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.Gateway", null)
+                        .WithMany()
+                        .HasForeignKey("GatewayId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.Gateway", null)
+                        .WithMany()
+                        .HasForeignKey("SensorGatewayId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.SensorNode", null)
+                        .WithMany()
+                        .HasForeignKey("SensorNodeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.SensorReading", b =>
@@ -10080,11 +10736,15 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("FarmMonitoring.Domain.Entities.Gateway", null)
+                        .WithMany()
+                        .HasForeignKey("UploadedByGatewayId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("FarmMonitoring.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UploadedById")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.UserFarm", b =>
@@ -10178,6 +10838,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.DeviceProposal", b =>
                 {
                     b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.DriverManifestRelease", b =>
+                {
+                    b.Navigation("Drivers");
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ElectronicRental", b =>

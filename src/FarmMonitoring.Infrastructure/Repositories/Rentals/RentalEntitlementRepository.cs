@@ -61,7 +61,8 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
                     db.SensorChannels.Any(sc => sc.Id == c.SensorChannelId && sc.PendingRentalSupplementId != null)),
             x.RentalZone.Rental.RentalContract!.Id,
             x.Setup.Id,
-            x.Setup.StockSerialId)).ToListAsync(ct);
+            x.Setup.StockSerialId,
+            request.Resource == RentalEntitlementResource.SensorChannel ? x.Setup.StockSerial.Device.DeviceCode : null)).ToListAsync(ct);
         facts.AddRange(activeMf01);
 
         var farmMf01Rows = db.Set<ElectronicRentalFarmSerial>().AsNoTracking().Where(x =>
@@ -92,7 +93,7 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
             false,
             x.Rental.RentalContract!.Id,
             x.Setup.Id,
-            x.Setup.StockSerialId)).ToListAsync(ct);
+            x.Setup.StockSerialId, null)).ToListAsync(ct);
         facts.AddRange(activeFarmMf01);
 
         // A pending setup also claims the asset; it cannot fall through to a broader legacy assignment.
@@ -138,7 +139,7 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
             request.Resource == RentalEntitlementResource.SensorNode || request.Resource == RentalEntitlementResource.SensorGateway ||
                 request.Resource == RentalEntitlementResource.SensorChannel ? zoneId : null,
             x.Contract.StartAt, x.Contract.EndAt, true, false, x.ContractId,
-            null, null)).ToListAsync(ct);
+            null, null, null)).ToListAsync(ct);
         facts.AddRange(mf02);
 
         var resourceFarmMatches = resourceExists && (farmScoped

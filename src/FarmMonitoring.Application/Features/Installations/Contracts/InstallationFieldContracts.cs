@@ -48,6 +48,8 @@ public sealed record FieldReportDetail(FieldReportView Report, FieldTripView Tri
 
 public interface IInstallationFieldRepository
 {
+    Task<SensorProvisioningOffer[]> SensorProvisioningAsync(int gatewayId, int afterId, DateTimeOffset now, CancellationToken ct);
+    Task<SensorProvisioningOffer> AcknowledgeSensorProvisioningAsync(int gatewayId, int configurationId, SensorProvisioningAck input, DateTimeOffset now, CancellationToken ct);
     Task<InstallationTestView[]> TestsAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct);
     Task<InstallationTestRemediation> RemediationDetailAsync(int jobId, int attemptId, Guid requestId, int actor, CancellationToken ct);
     Task<InstallationTestRemediation> RemediateTestAsync(int jobId, int attemptId, int serialId, int actor,
@@ -58,6 +60,8 @@ public interface IInstallationFieldRepository
     Task<InstallationTestDeviceResponse> TestDeviceEventAsync(int gatewayId, int attemptId, InstallationTestDeviceEvent input,
         TimeSpan timeout, DateTimeOffset now, CancellationToken ct);
     Task<FieldConnectionView> ConnectionsAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct);
+    Task<DynamicSensorView> DynamicSensorsAsync(int jobId, int serialId, int actor, DateTimeOffset now, CancellationToken ct);
+    Task<DynamicSensorRevision> SaveDynamicSensorsAsync(int jobId, int serialId, int actor, SaveDynamicSensors input, DateTimeOffset now, CancellationToken ct);
     Task AssignFieldUavAsync(int jobId, int actor, FieldUavAssignment input, DateTimeOffset now, CancellationToken ct);
     Task<FieldConfigurationVersion> SaveClusterAsync(int jobId, int serialId, int actor, FieldClusterInput input, DateTimeOffset now, CancellationToken ct);
     Task<FieldConfigurationVersion[]> DeviceConfigurationsAsync(int gatewayId, DateTimeOffset now, CancellationToken ct);

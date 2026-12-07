@@ -107,10 +107,11 @@ public sealed class OfflineCollectionService(IOfflineCollectionRepository reposi
                         if (validFrom >= validUntil || now >= validUntil) continue;
                         scopes.Add(new(target.SensorGatewayId, target.SensorNodeId, target.SensorNodeCode,
                             channel.Id, channel.ChannelCode, target.FarmId, target.ZoneId, link.Id,
-                            link.RegisteredAt, link.RevokedAt, validFrom, validUntil));
+                            link.RegisteredAt, link.RevokedAt, validFrom, validUntil, channelDecision.SensorInstanceCode));
                         entitlementSnapshots.Add(new(channel.Id, target.FarmId, target.ZoneId, ownerId,
                             channelDecision.Source?.ToString() ?? "UNKNOWN", channelDecision.ContractId,
-                            channelDecision.SetupId, channelDecision.SerialId, validFrom, validUntil, channel.SensorNode.SerialNumber));
+                            channelDecision.SetupId, channelDecision.SerialId, validFrom, validUntil,
+                            channelDecision.SensorInstanceCode ?? channel.SensorNode.SerialNumber, channelDecision.SensorInstanceCode));
                         break;
                     }
                 }
@@ -150,7 +151,15 @@ public sealed class OfflineCollectionService(IOfflineCollectionRepository reposi
         if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Gateway identity does not match the route.");
         var grant = await repository.FindAsync(grantId, ct) ?? throw new NotFoundException("Offline grant not found.");
         if (grant.GatewayId != gatewayId) throw new AccessDeniedException("Offline grant belongs to another Gateway.");
-        return ToResponse(grant);
+        var mission = await missions.FindAsync(grant.MissionId, false, ct);
+        var current = mission is not null && mission.GatewayId == gatewayId && mission.FarmId == grant.FarmId &&
+            mission.PlanRevision == grant.PlanRevision && mission.LaunchSession == grant.LaunchSession &&
+            mission.CompletedAt is null && mission.Status is MissionStatus.SCHEDULED or MissionStatus.RUNNING &&
+            await repository.IsGatewayActiveUavAsync(gatewayId, ct);
+        // Recovery still returns immutable evidence for delayed uploads. This flag
+        // describes only whether the current grant may authorize NEW collection.
+        var response = ToResponse(grant);
+        return response with { CollectionAllowed = response.CollectionAllowed && current };
     }
 
     public async Task<OfflineEvidenceDecision> VerifyEvidenceAsync(OfflineEvidenceContext input, CancellationToken ct)
@@ -229,7 +238,9 @@ public sealed class OfflineCollectionService(IOfflineCollectionRepository reposi
             grant.Id, grant.GatewayId, grant.MissionId, grant.FarmId, grant.BootSessionId,
             grant.TimeAnchorId, grant.AnchorServerReceivedAt, grant.AnchorServerSentAt, grant.AnchorUtc,
             grant.IssuedAt, grant.ExpiresAt, grant.PlanRevision,
-            grant.LaunchSession, scopes);
+            grant.LaunchSession, scopes, grant.RevokedAt,
+            JsonSerializer.Deserialize<OfflineScopeRevocation[]>(grant.ScopeRevocationsJson, JsonOptions) ?? [],
+            grant.RevokedAt is null && clock.GetUtcNow() < grant.ExpiresAt);
     }
 
     private static OfflineEvidenceDecision Reject(string reason) => new(false, reason);

@@ -33,6 +33,8 @@ public static class DependencyInjection
             .Validate(x => x.IsValid(), "Configure Jwt__SecretKey with a unique signing key of at least 32 UTF-8 bytes, Jwt__Issuer and Jwt__Audience, access lifetime 1-60 minutes and refresh lifetime 1-90 days.")
             .ValidateOnStart();
         services.AddSingleton(TimeProvider.System);
+        services.AddScoped<FarmMonitoring.Application.Features.DeviceIntegration.DriverCatalog.IDriverCatalogRepository, DriverCatalogRepository>();
+        services.AddScoped<FarmMonitoring.Application.Features.DeviceIntegration.DriverCatalog.DriverCatalogService>();
         services.AddScoped<IDeviceAuthenticator, DeviceAuthenticator>();
         services.AddDbContext<AppDbContext>((provider, options) =>
             options.UseNpgsql(provider.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString));
@@ -115,6 +117,8 @@ public static class DependencyInjection
         services.AddScoped<IThresholdRepository, ThresholdRepository>();
         services.AddScoped<IMissionRepository, MissionRepository>();
         services.AddScoped<IUavServiceRepository, UavServiceRepository>();
+        services.AddScoped<FarmMonitoring.Application.Features.DeviceMedia.IDeviceMediaRepository,DeviceMediaRepository>();
+        services.AddScoped<FarmMonitoring.Application.Features.DeviceMedia.DeviceMediaService>();
         services.AddScoped<FarmMonitoring.Application.Features.UavServices.UavServiceService>();
         services.AddOptions<UavVideoSettings>().Bind(configuration.GetSection("UavVideos"))
             .Validate(x => !string.IsNullOrWhiteSpace(x.Root) && !string.IsNullOrWhiteSpace(x.FfprobePath) && x.MaxBytes is > 0 and <= 104857600 && x.RetentionDays is >= 1 and <= 3650 && x.ProbeTimeoutSeconds is >= 1 and <= 600,"Invalid private UAV video storage settings.").ValidateOnStart();

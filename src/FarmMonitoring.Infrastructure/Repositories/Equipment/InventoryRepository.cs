@@ -55,7 +55,11 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
             devices.Where(d => d.ProductId == x.Id).Sum(d => d.PurchasePrice),
             products.Where(p => p.InventoryDeviceTypeId == x.Id).Select(p => (int?)p.Id).FirstOrDefault(),
             products.Where(p => p.InventoryDeviceTypeId == x.Id).Select(p => (bool?)p.Published).FirstOrDefault(), x.TechnicalSpecifications,
-            null, balance.Held, x.DeploymentRole, x.DriverCode, x.SensorBoardCode);
+            null, balance.Held, x.DeploymentRole, x.DriverCode, x.SensorBoardCode, x.FirmwareDriverId,
+            x.FirmwareDriver == null ? null : new InventoryFirmwareDriver(x.FirmwareDriver.Id,
+                x.FirmwareDriver.DriverCode, x.FirmwareDriver.DriverVersion, x.FirmwareDriver.Release.BoardType,
+                x.FirmwareDriver.Release.FirmwareVersion, x.FirmwareDriver.DisplayName,
+                x.FirmwareDriver.InterfaceType, x.FirmwareDriver.Status));
     }
 
     public async Task<PagedResult<InventoryDevice>> DevicesAsync(int productId, string? search, InventoryDeviceStatus? status,
@@ -92,6 +96,7 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
             throw new ValidationException("Nhập tên thiết bị và tối đa 30 chức năng đo hợp lệ.");
         var image = request.Image is null ? null : EvidenceImages.Decode([request.Image]).Single();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockFirmwareCatalogAsync(ct);
         if (request.DriverCode is not null || request.SensorBoardCode is not null) await FlightReservation.LockAsync(db, ct);
         await RentalStock.LockTypesAsync(db, [id], ct);
         var type = await db.Set<InventoryDeviceType>().FindAsync([id], ct)
@@ -106,6 +111,13 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
         if (request.DriverCode is not null) type.DriverCode = CatalogCode(request.DriverCode);
         if (request.SensorBoardCode is not null) type.SensorBoardCode = CatalogCode(request.SensorBoardCode);
         InstallationHardwareCatalog.ValidateSku(type.DeploymentRole, type.DriverCode, type.SensorBoardCode);
+        var firmwareId = request.FirmwareDriverId == 0 ? null : request.FirmwareDriverId ?? type.FirmwareDriverId;
+        if (request.FirmwareDriverId < 0 || firmwareId.HasValue && type.DeploymentRole != "SENSOR")
+            throw new ValidationException("Driver firmware chỉ áp dụng cho SKU cảm biến.");
+        if (firmwareId.HasValue && firmwareId != type.FirmwareDriverId &&
+            !await db.SensorDriverDefinitions.AnyAsync(x => x.Id == firmwareId && x.Status == "ACTIVE", ct))
+            throw new ValidationException("Chọn driver firmware đã phát hành và đang ACTIVE.");
+        type.FirmwareDriverId = firmwareId;
         var driver = InstallationHardwareCatalog.Driver(type.DriverCode);
         var measurements = JsonSerializer.Serialize(NormalizeMeasurements(driver?.Measurements.ToArray() ?? request.Measurements));
         type.Title = title;
@@ -203,8 +215,10 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
         var codeList = codes.Keys.ToArray();
         var products = await db.Set<InventoryDeviceType>().AsNoTracking().Where(x => x.Sku != null && skus.Contains(x.Sku))
             .ToDictionaryAsync(x => x.Sku!, ct);
+        var firmware = await FirmwareSelectionsAsync(entries, ct);
         var groupErrors = entries.Where(x => !string.IsNullOrWhiteSpace(x?.Sku)).GroupBy(x => NormalizeSku(x.Sku))
-            .ToDictionary(group => group.Key, group => ValidateType(group, products.GetValueOrDefault(group.Key)));
+            .ToDictionary(group => group.Key, group => ValidateType(group, products.GetValueOrDefault(group.Key)) ??
+                ValidateFirmware(group, products.GetValueOrDefault(group.Key), firmware));
         var existing = await db.Set<InventoryDevice>().AsNoTracking().Where(x => codeList.Contains(x.DeviceCode))
             .Select(x => x.DeviceCode).ToListAsync(ct);
         return entries.Select((entry, index) =>
@@ -228,6 +242,7 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
     public async Task<int> ImportAsync(StockEntry[] entries, int actorId, CancellationToken ct, string? sourceFile = null, bool newType = false)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockFirmwareCatalogAsync(ct);
         var preview = await PreviewAsync(entries, ct);
         var invalid = preview.FirstOrDefault(x => x.Error != null);
         if (invalid is not null)
@@ -239,22 +254,24 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
             .ToDictionaryAsync(x => x.Sku!, ct);
         await RentalStock.LockTypesAsync(db, products.Values.Select(x => x.Id).ToArray(), ct);
         foreach (var type in products.Values) await db.Entry(type).ReloadAsync(ct);
+        var firmware = await FirmwareSelectionsAsync(entries, ct);
         if (newType && products.Count > 0)
             throw new ConflictException("SKU đã có trong kho. Chọn Nhập thêm thiết bị đã có.");
         foreach (var group in entries.GroupBy(x => NormalizeSku(x.Sku)))
         {
             if (products.TryGetValue(group.Key, out var existingType))
             {
-                var error = ValidateType(group, existingType);
+                var error = ValidateType(group, existingType) ?? ValidateFirmware(group, existingType, firmware);
                 if (error is not null) throw new ValidationException(error);
                 continue;
             }
             var image = EvidenceImages.Decode([group.First(x => x.Image is not null).Image!]).Single();
             var driverCode = group.Select(x => CatalogCode(x.DriverCode)).OfType<string>().FirstOrDefault();
             var boardCode = group.Select(x => CatalogCode(x.SensorBoardCode)).OfType<string>().FirstOrDefault();
+            var firmwareId = group.Select(x => x.FirmwareDriverId).FirstOrDefault(x => x > 0);
             var type = new InventoryDeviceType { Sku = group.Key, Title = group.First(x => !string.IsNullOrWhiteSpace(x.Title)).Title!.Trim().Normalize(),
-                DriverCode = driverCode, SensorBoardCode = boardCode,
-                DeploymentRole = driverCode is not null ? "SENSOR" : boardCode is not null ? "SENSOR_GATEWAY" : null,
+                DriverCode = driverCode, SensorBoardCode = boardCode, FirmwareDriverId = firmwareId,
+                DeploymentRole = driverCode is not null || firmwareId.HasValue ? "SENSOR" : boardCode is not null ? "SENSOR_GATEWAY" : null,
                 MeasurementsJson = JsonSerializer.Serialize(NormalizeMeasurements(
                     InstallationHardwareCatalog.Driver(driverCode)?.Measurements.ToArray() ?? group.FirstOrDefault(x => x.Measurements is not null)?.Measurements)),
                 TechnicalSpecifications = group.Select(x => NormalizeSpecifications(x.TechnicalSpecifications)).FirstOrDefault(x => x is not null),
@@ -292,6 +309,30 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
     }
 
     private static string NormalizeSku(string sku) => sku.Trim().ToUpperInvariant();
+    // Same transaction lock as publication/deprecation in DriverCatalogRepository.
+    private Task LockFirmwareCatalogAsync(CancellationToken ct) =>
+        db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7040501)", ct);
+
+    private Task<Dictionary<int, string>> FirmwareSelectionsAsync(StockEntry[] entries, CancellationToken ct)
+    {
+        var ids = entries.Where(x => x is not null).Select(x => x.FirmwareDriverId).OfType<int>().Distinct().ToArray();
+        return db.SensorDriverDefinitions.AsNoTracking().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Status, ct);
+    }
+
+    private static string? ValidateFirmware(IEnumerable<StockEntry> entries, InventoryDeviceType? current,
+        IReadOnlyDictionary<int, string> statuses)
+    {
+        var ids = entries.Select(x => x.FirmwareDriverId).OfType<int>().Distinct().ToArray();
+        if (ids.Length == 0) return null; // Existing serials inherit SKU; legacy data stays unconfigured.
+        if (ids.Length > 1 || ids[0] <= 0 || current is not null && ids[0] != current.FirmwareDriverId)
+            return "Driver firmware mâu thuẫn trong SKU. Đổi driver tại thông tin loại thiết bị, không đổi theo serial.";
+        if (entries.Any(x => CatalogCode(x.SensorBoardCode) is not null) ||
+            current is not null && current.DeploymentRole != "SENSOR")
+            return "Driver firmware chỉ áp dụng cho SKU cảm biến.";
+        if (!statuses.TryGetValue(ids[0], out var status) || current is null && status != "ACTIVE")
+            return "Chọn driver firmware đã phát hành và đang ACTIVE.";
+        return null;
+    }
     private static string? CatalogCode(string? code) => string.IsNullOrWhiteSpace(code) ? null : code.Trim();
     private static string? NormalizeSpecifications(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim().Normalize().ReplaceLineEndings("\n");

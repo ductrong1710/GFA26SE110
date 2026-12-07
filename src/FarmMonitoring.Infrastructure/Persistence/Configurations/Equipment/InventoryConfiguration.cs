@@ -16,6 +16,8 @@ internal sealed class InventoryConfiguration : IEntityTypeConfiguration<Inventor
         builder.Property(x => x.DeploymentRole).HasMaxLength(24);
         builder.Property(x => x.DriverCode).HasMaxLength(40);
         builder.Property(x => x.SensorBoardCode).HasMaxLength(40);
+        builder.HasOne(x => x.FirmwareDriver).WithMany().HasForeignKey(x => x.FirmwareDriverId)
+            .OnDelete(DeleteBehavior.Restrict);
         builder.Property(x => x.MeasurementsJson).HasColumnType("jsonb");
         builder.Property(x => x.TechnicalSpecifications).HasMaxLength(2000);
         builder.Property(x => x.ImageType).HasMaxLength(20);

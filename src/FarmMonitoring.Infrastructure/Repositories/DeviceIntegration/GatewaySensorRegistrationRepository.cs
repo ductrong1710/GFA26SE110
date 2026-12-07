@@ -51,11 +51,16 @@ public sealed class GatewaySensorRegistrationRepository(AppDbContext db) : IGate
     {
         var query = db.GatewaySensorRegistrations.AsNoTracking().Where(x => x.UavGatewayId == uavGatewayId);
         if (activeOnly) query = query.Where(x => x.RevokedAt == null);
-        return await query.OrderBy(x => x.Id).Select(x => new GatewaySensorRegistrationContext(
+        var links = await query.OrderBy(x => x.Id).Select(x => new GatewaySensorRegistrationContext(
             x.Id, x.UavGatewayId, x.UavGateway.GatewayType, x.UavGateway.IsActive,
             x.SensorGatewayId, x.SensorGateway.Code, x.SensorGateway.GatewayType, x.SensorGateway.IsActive,
             x.SensorNodeId, x.SensorNode.DeviceCode, x.SensorNode.IsActive, x.SensorNode.Zone.FarmId, x.SensorNode.ZoneId,
-            x.RegisteredAt, x.RevokedAt, x.RegisteredByUserId, x.RevokedByUserId, x.SensorNode.Latitude, x.SensorNode.Longitude)).ToArrayAsync(ct);
+            x.RegisteredAt, x.RevokedAt, x.RegisteredByUserId, x.RevokedByUserId, x.SensorNode.Latitude, x.SensorNode.Longitude, null)).ToArrayAsync(ct);
+        var nodeIds = links.Select(x => x.SensorNodeId).Distinct().ToArray();
+        var channels = await db.SensorChannels.AsNoTracking().Where(x => nodeIds.Contains(x.SensorNodeId) && x.IsActive)
+            .OrderBy(x => x.Id).Select(x => new { x.SensorNodeId, x.Id, x.ChannelCode }).ToArrayAsync(ct);
+        return links.Select(link => link with { Channels = channels.Where(x => x.SensorNodeId == link.SensorNodeId)
+            .Select(x => new CollectionChannelResponse(x.Id, x.ChannelCode)).ToArray() }).ToArray();
     }
 
     public Task<bool> IsActiveUavGatewayAsync(int gatewayId, CancellationToken ct) =>

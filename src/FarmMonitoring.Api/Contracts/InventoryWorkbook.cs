@@ -13,7 +13,8 @@ internal static class InventoryWorkbook
     private static readonly string[] LegacyHeaders = ["Hình ảnh", "Tên thiết bị", "Mã loại thiết bị (SKU)", "Chức năng đo",
         "Mã thiết bị", "Giá nhập (VNĐ)", "Mã lô", "Nhà cung cấp", "Ngày nhập", "Ghi chú"];
     private static readonly string[] PreviousHeaders = [.. LegacyHeaders[..4], "Thông số kỹ thuật", "Mã serial", .. LegacyHeaders[5..]];
-    private static readonly string[] Headers = [.. PreviousHeaders, "Driver cảm biến", "Profile board Sensor Gateway"];
+    private static readonly string[] HardwareHeaders = [.. PreviousHeaders, "Driver cảm biến", "Profile board Sensor Gateway"];
+    private static readonly string[] Headers = [.. HardwareHeaders, "FirmwareDriverId"];
 
     public static byte[] Template()
     {
@@ -53,7 +54,8 @@ internal static class InventoryWorkbook
             var columnCount = sheet.LastColumnUsed()?.ColumnNumber() ?? 0;
             var headers = Enumerable.Range(1, columnCount).Select(i => sheet.Cell(1, i).GetString()).ToArray();
             var legacy = LegacyHeaders.SequenceEqual(headers);
-            var hardwareColumns = Headers.SequenceEqual(headers);
+            var firmwareColumn = Headers.SequenceEqual(headers);
+            var hardwareColumns = firmwareColumn || HardwareHeaders.SequenceEqual(headers);
             if (!legacy && !hardwareColumns && !PreviousHeaders.SequenceEqual(headers))
                 throw new ValidationException("Sheet Nhập kho hoặc tên cột không khớp tệp mẫu.");
             var pictures = sheet.Pictures.ToLookup(picture => picture.TopLeftCell.Address.RowNumber);
@@ -106,6 +108,16 @@ internal static class InventoryWorkbook
                     return new EvidenceImageData(bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71 }) ? "image/png" : "image/jpeg",
                         Convert.ToBase64String(bytes));
                 }).Distinct().ToArray();
+                int? firmwareId = null;
+                if (firmwareColumn && !allCells[13].IsEmpty())
+                {
+                    if (!int.TryParse(allCells[13].GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0)
+                    {
+                        errors.Add(new(row.RowNumber(), null, "FirmwareDriverId phải là ID nguyên dương từ catalog đã phát hành."));
+                        continue;
+                    }
+                    firmwareId = id;
+                }
                 if (rowPictures.Length > 1)
                 {
                     errors.Add(new(row.RowNumber(), null, "Chỉ đặt một ảnh đại diện trên mỗi dòng."));
@@ -114,7 +126,7 @@ internal static class InventoryWorkbook
                 entries.Add(new(cells[2].GetString(), cells[4].GetString(), price, Optional(cells[6]), Optional(cells[7]),
                     date, Optional(cells[9]), row.RowNumber(), Optional(cells[1]),
                     Optional(cells[3])?.Split(';'), rowPictures.SingleOrDefault(), legacy ? null : Optional(allCells[4]),
-                    hardwareColumns ? Optional(allCells[11]) : null, hardwareColumns ? Optional(allCells[12]) : null));
+                    hardwareColumns ? Optional(allCells[11]) : null, hardwareColumns ? Optional(allCells[12]) : null, firmwareId));
             }
             if (entries.Count + errors.Count == 0) throw new ValidationException("Tệp Excel chưa có thiết bị.");
             return (entries.ToArray(), errors.ToArray());

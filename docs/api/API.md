@@ -1580,7 +1580,13 @@ Backend derives `CollectedAt` from signed anchor UTC plus elapsed monotonic mill
 
 For delayed upload, Backend checks signature, grant and scope immutability, boot session, Mission plan/launch session, channel/Zone/Farm, measured-time proof, bounded RTT uncertainty, registration validity and each entitlement at derived collection time. Scope uncertainty must fit wholly inside validity. Registration or grant revocation rejects later collection while preserving evidence collected before revocation. Accepted offline readings are Operational with `OFFLINE_GRANT_HMAC` and uncertainty metadata; ordinary online readings remain `CLIENT_REPORTED`. Exact same-batch retry returns its cached response; matching source record in another batch returns `DUPLICATE`.
 
-Firmware/physical-clock adaptation is not included or verified. The grant/key can support an authorized offline process, but cannot prove correct time if the Gateway software or device clock is compromised.
+Phase12 bổ sung metadata response grant: `revokedAt`, `scopeRevocations: [{registrationId,revokedAt}]` và `collectionAllowed`. GET recovery giữ nguyên token/key/scope để gửi dữ liệu lịch sử; `collectionAllowed=false` khi grant hết hạn/thu hồi, mission không còn cùng gateway/farm/revision/launch session, mission đã kết thúc hoặc UAV gateway không active. Đây không phải quyền cất cánh. Client phải kiểm tra cả cờ này và thời hạn/revocation từng channel; refresh thất bại do mất WAN không kéo dài hạn grant.
+
+Channel scope có `sensorInstanceCode` tùy chọn lấy từ entitlement đã xác minh. Null không được serialize để giữ scope/hash của grant cũ. Pi v2 chỉ thu khi physical instance khớp scope; grant legacy không có serial tiếp tục dùng cho v1. Không thay route, headers xác thực, trạng thái mission hoặc schema PostgreSQL.
+
+Retry batch legacy trước khi DTO có `OfflineEvidence` được so thêm SHA256 của đúng serialization cũ, chỉ khi không có evidence hoặc sensor instance mới. Không bỏ kiểm tra hash, không đổi hash đã lưu; đổi giá trị/identity/payload vẫn conflict. Cross-language C#/Python có 6 vector canonical proof độc lập. Pi lưu anchor/grant theo boot, đóng băng evidence trước ACK và giữ outbox sau reboot; không dùng monotonic boot cũ cho thu mới. Record không có thời gian hợp lệ vẫn đi unresolved, không tạo timestamp giả.
+
+Clock/RTT, mất nguồn và readiness trên phần cứng chưa được kiểm chứng. The grant/key can support an authorized offline process, but cannot prove correct time if the Gateway software or device clock is compromised.
 # B9.1.1 — Tư vấn vườn mới cho FarmOwner
 
 Các route dưới đây yêu cầu JWT và tài khoản FarmOwner đang hoạt động. Form công khai vẫn gọi `POST /api/consultations`.
@@ -1653,3 +1659,45 @@ Under `/api/electronic-rentals/{id}`, GET `/tenant` is available only to the sco
 
 For approved tenant details, GET `/tenant` masks the identity number except for the last four digits. The full value remains in the published PDF and follows its existing document access rules. Pending reviews and returned details retain the fields needed for review or correction.
 The Admin terms endpoint reports `videoPolicyVersion`. Saving terms creates a new version with the first-week video policy. Older versions keep their original policy; saving terms does not replace an issued PDF. To apply a new version to an unsigned contract, revoke the issued version, complete tenant review again and publish a new PDF.
+
+## IoT Phase 5 — Sensor Driver Catalog
+
+Admin JWT/ManageDevices: GET `/api/admin/sensor-drivers`, GET `/{driverCode}`, POST `/manifests`, PATCH `/{driverCode}/status`, GET `/reports/latest`, GET `/audit/events` under that root. DeviceKey: PUT `/api/device/gateways/{gatewayId}/driver-catalog`. Device reports never publish trusted catalog entries. Static capability hashes and immutable numeric firmware versions prevent duplicate or stale replacement; driver lifecycle uses expectedRevision. Published releases are visible offline.
+
+See [DRIVER_CATALOG](../devices/DRIVER_CATALOG.md) for complete request/response shapes, validation limits, authorization, trusted Admin publication, source registration, idempotency, demo and rollback constraints. No Pi synchronization/provisioning endpoint is implied. Existing node/channel/registration/collection APIs remain unchanged.
+# Phase 7 — Driver firmware ở cấp SKU (05/12/2026)
+
+Catalog động và profile lắp đặt cũ là hai hợp đồng riêng. `driverCode`/`sensorBoardCode` hiện hữu không đổi. Không suy diễn mã giữa hai catalog, không đổi dữ liệu SKU cũ. `firmwareDriverId` là ID bản định nghĩa đã phát hành tại `GET /api/admin/sensor-drivers`, xác định chính xác DriverCode + DriverVersion + BoardType + FirmwareVersion; không phải Serial, ChannelCode hoặc GPIO.
+
+- `GET /api/admin/inventory/products` và `/publication-candidates`: thêm `firmwareDriverId: number | null`, `firmwareDriver: { id, driverCode, driverVersion, boardType, firmwareVersion, displayName, interfaceType, status } | null`.
+- `POST /api/admin/inventory/imports`: mỗi entry có `firmwareDriverId` tùy chọn. SKU mới nhận ID dương, đã phát hành, ACTIVE và được phân loại SENSOR. Không kết hợp với profile Sensor Gateway. Các dòng cùng SKU phải dùng cùng ID; bỏ trống kế thừa lựa chọn chung. SKU đã có không được thay binding qua nhập serial. ID explicit khác SKU bị từ chối.
+- `PUT /api/admin/inventory/products/{id}`: `firmwareDriverId` bỏ qua/null giữ binding, `0` xóa binding, ID dương thay binding. Binding mới yêu cầu ACTIVE; SKU phải có `deploymentRole: "SENSOR"`. Có thể giữ binding đã DEPRECATED để cập nhật thông tin khác. Chuyển vai trò khỏi SENSOR phải xóa binding trong cùng request.
+- Excel template thêm cột cuối `FirmwareDriverId` (cột N). Nhận ID nguyên dương hoặc ô trống; không nhận công thức. Các template 10/11/13 cột trước vẫn hợp lệ. Preview trả lỗi theo dòng; confirm kiểm tra lại catalog trong transaction, không tin kết quả preview cũ. Nếu driver bị deprecated sau preview thì SKU mới bị từ chối khi confirm.
+- Giữ policy Admin hiện hành, envelope và mã lỗi 400/401/403/409. Catalog và inventory dùng chung transaction advisory lock khi ghi để tuần tự hóa với deprecation. Receipt, serial và SKU vẫn được ghi nguyên tử; không phát sinh endpoint vận hành thiết bị ở Phase 7.
+
+Ví dụ tạo SKU (ID 91 chỉ là dữ liệu minh họa, phải lấy từ API của môi trường):
+
+```json
+{"newType":true,"entries":[{"sku":"SENSOR-MODEL-A","deviceCode":"SERIAL-001","title":"Cảm biến mẫu","firmwareDriverId":91,"image":{"contentType":"image/png","dataBase64":"<ảnh hợp lệ>"}}]}
+```
+
+Nhập tiếp serial giữ binding: `{"entries":[{"sku":"SENSOR-MODEL-A","deviceCode":"SERIAL-002"}]}`. Khi đổi binding qua PUT, gửi đủ `title`, `measurements` theo hợp đồng cũ cùng `deploymentRole: "SENSOR"` và `firmwareDriverId` mới. Response GET trả mã/phiên bản từ catalog, không sao chép metadata vào từng serial.
+
+Binding firmware chỉ mô tả khả năng phần mềm. Không tự ánh xạ sang profile lắp đặt cũ, không cấu hình GPIO/kênh và không cấp quyền tự động vận hành. Các bước wiring, phân công, registration và xác nhận hiện hữu vẫn bắt buộc. Runtime provisioning thuộc phase sau.
+
+## IoT Phase 9 — Dynamic sensor configuration
+
+GET/PUT `/api/installation-jobs/{jobId}/field-work/sensor-configurations/{serialId}` dùng JWT, assignment KTV, expectedRevision và expectedConfigurationVersion. Snapshot immutable SAVED chưa áp dụng, không đổi legacy configuration hoặc quyền vận hành. Hợp đồng, ví dụ và lỗi: [Dynamic Sensor Configuration](../devices/DYNAMIC_SENSOR_CONFIGURATION.md).
+
+## IoT Phase 10 — Secure device provisioning
+
+DeviceKey GET `/api/device/gateways/{gatewayId}/sensor-configurations?afterId=0` và POST `.../{configurationId}/ack` cung cấp revision hiện hành và ghi nhận kết quả APPLIED/ERROR có audit/idempotency. Không thay thế endpoint legacy hoặc cấp quyền collection. Xem [Provisioning protocol](../devices/PROVISIONING_PROTOCOL.md) cho DTO, authorization, lỗi, hash, giới hạn firmware và rotation.
+
+### Phase 11 — Dynamic measurement v2
+
+Configuration PUT nhận tùy chọn `measurementSchemaVersion: 2` (thiếu giữ v1). Collection targets bổ sung `channels[{sensorChannelId,channelCode,sensorInstanceCode}]`; sync record bổ sung `sensorInstanceCode` tùy chọn, kiểm tra theo physical binding và entitlement thực tế. Không đổi route/authentication; không tạo channel/quyền từ APPLIED. Raw unresolved v2 tối đa16KiB, kiểm tra từng channel/serial; batch cũ giữ nguyên hash. Xem [Dynamic measurement protocol](../devices/DYNAMIC_MEASUREMENT_PROTOCOL.md) cho ví dụ, giới hạn, lịch sử và rollout.
+
+
+## Phase13 — CSI device video (MF-02)
+
+DeviceKey-only policy, resumable media sessions, chunk upload and completion live under `/api/device/missions/{missionId}/media`. Camera permission derives from a scheduled BOTH service/current Mission and rental scope; completion still requires Mission COMPLETED. Human manual upload and scoped playback are unchanged. Read [DEVICE_MEDIA](../devices/DEVICE_MEDIA.md) for DTOs, limits, migration, concurrency, retries and deployment checks.

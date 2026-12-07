@@ -10,6 +10,8 @@ public sealed class InventoryDeviceType
     public string? DeploymentRole { get; set; }
     public string? DriverCode { get; set; }
     public string? SensorBoardCode { get; set; }
+    public int? FirmwareDriverId { get; set; }
+    public SensorDriverDefinition? FirmwareDriver { get; set; }
     public string? MeasurementsJson { get; set; }
     public string? TechnicalSpecifications { get; set; }
     public byte[]? Image { get; set; }

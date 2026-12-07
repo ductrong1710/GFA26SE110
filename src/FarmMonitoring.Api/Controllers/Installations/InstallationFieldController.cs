@@ -42,6 +42,15 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
     public async Task<ApiResponse<FieldConnectionView>> Connections(int jobId, CancellationToken ct) =>
         ApiResponse<FieldConnectionView>.Ok(await field.ConnectionsAsync(jobId, Actor, clock.GetUtcNow(), ct));
 
+    [HttpGet("sensor-configurations/{serialId:int}")]
+    public async Task<ApiResponse<DynamicSensorView>> DynamicSensors(int jobId, int serialId, CancellationToken ct) =>
+        ApiResponse<DynamicSensorView>.Ok(await field.DynamicSensorsAsync(jobId, serialId, Actor, clock.GetUtcNow(), ct));
+
+    [HttpPut("sensor-configurations/{serialId:int}")]
+    [RequestSizeLimit(73728)]
+    public async Task<ApiResponse<DynamicSensorRevision>> SaveDynamicSensors(int jobId, int serialId, SaveDynamicSensors request, CancellationToken ct) =>
+        ApiResponse<DynamicSensorRevision>.Ok(await field.SaveDynamicSensorsAsync(jobId, serialId, Actor, request, clock.GetUtcNow(), ct));
+
     [HttpPut("connections/assign-uav")]
     public async Task<IActionResult> AssignUav(int jobId, FieldUavAssignment request, CancellationToken ct)
     {

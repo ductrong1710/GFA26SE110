@@ -39,3 +39,16 @@ Baseline `ecb68ca68edc9a3305f44a3c9bc24ab17ef3ef71`. Đường dẫn là vị tr
 Tra bảng từ controller → Application service/interface → repository → entity/configuration → test. Dùng symbol search khi namespace cũ khác đường dẫn. File mới chọn nhóm theo trách nhiệm chính, không theo số MF. Chỉ tạo Services/Contracts/Interfaces/Validators/Rules khi nhóm đủ lớn và có file thực tế. Không thay API/model chỉ để đồng nhất namespace.
 
 Xem [báo cáo refactor](../development/BACKEND_REFACTOR_REPORT.md) và [README](../../README.md).
+
+## Driver Catalog (IoT Phase 5)
+
+DeviceIntegration owns [API controllers](../../src/FarmMonitoring.Api/Controllers/DeviceIntegration/DriverCatalogController.cs), [Application contracts/rules/service](../../src/FarmMonitoring.Application/Features/DeviceIntegration/DriverCatalog/), [Domain records](../../src/FarmMonitoring.Domain/Entities/DeviceIntegration/DriverCatalog.cs), [repository](../../src/FarmMonitoring.Infrastructure/Repositories/DeviceIntegration/DriverCatalogRepository.cs), [mapping](../../src/FarmMonitoring.Infrastructure/Persistence/Configurations/DeviceIntegration/DriverCatalogConfiguration.cs), [unit tests](../../tests/FarmMonitoring.UnitTests/DeviceIntegration/DriverCatalogTests.cs) and [PostgreSQL API tests](../../tests/FarmMonitoring.IntegrationTests/DeviceIntegration/DriverCatalogApiTests.cs). Trust/API documentation: [DRIVER_CATALOG](../devices/DRIVER_CATALOG.md).
+
+## Phase 9 — Dynamic sensor configuration
+
+Feature Installations: `InstallationFieldController` → `DynamicSensorContracts` / `DynamicSensorRules` → `InstallationFieldRepository.DynamicSensors` → `SensorConfigurationRevision`. Tests: `DynamicSensorRulesTests`, `DynamicSensorConfigurationTests`. Hướng dẫn: [Dynamic sensor configuration](../devices/DYNAMIC_SENSOR_CONFIGURATION.md).
+
+
+## Phase13 — Device media
+
+DeviceIntegration API: `DeviceMediaController` → Application `DeviceMediaService`/`IDeviceMediaRepository` → Infrastructure `Repositories/UavServices/DeviceMediaRepository`, `DeviceMediaConfiguration` → Domain `DeviceMediaUpload`/`DeviceMediaChunk`, gateway-attributed `UavServiceVideo`. Tests: `DeviceMediaValidationTests`, `DeviceMediaTests`; protocol: [DEVICE_MEDIA](../devices/DEVICE_MEDIA.md). Existing UavServices playback is reused.
