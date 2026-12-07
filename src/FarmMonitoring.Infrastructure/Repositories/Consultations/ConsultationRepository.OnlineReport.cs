@@ -179,7 +179,8 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             submittedContent = await CaptureRecommendationProductsAsync(submittedContent, ct, expansion);
             if (submittedContent.RentalPlanVersion > 0 || submittedContent.Zones.Any(zone => zone.CropFlex is not null))
                 submittedContent = await CaptureCropFlexAsync(submittedContent, ct);
-            if (submittedContent.VerificationVersion > 0) ProposedDevicePlacement.Validate(submittedContent);
+            if (submittedContent.VerificationVersion > 0)
+                ProposedDevicePlacement.Validate(submittedContent, requireCompletePlacement: false);
             SensorConnectionPlanning.Validate(submittedContent);
             if (submittedContent.FarmDevices is not null)
                 submittedContent = await CaptureFarmDeviceProposalAsync(submittedContent, ct, requireComplete: true);
@@ -519,7 +520,8 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         if (content.FarmDevices is { Devices.Length: > 0 } farm)
         {
             shared = RentalDepositCalculator.PriceFarmAssets(zones, farm.Devices);
-            ProposedDevicePlacement.ValidateFarmAssets(shared, farm.LandingPoints, farm.GatewayMounts);
+            if (farm.LandingPoints.Length > 0 || farm.GatewayMounts.Length > 0)
+                ProposedDevicePlacement.ValidateFarmAssets(shared, farm.LandingPoints, farm.GatewayMounts);
             foreach (var line in shared.Devices)
             {
                 var item = line.Snapshot;
