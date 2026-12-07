@@ -2,16 +2,16 @@ import { completeFixtureAccount, postFixtureAccount } from './account-mail.js'
 import { publishRentalFixture, verifyRentalReport } from './rental-report-flow.js'
 import { expect, test } from '@playwright/test'
 import { assertIsolatedApi, restrictBrowserApi } from './test-isolation.js'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { verifyRepair } from './complete-service.js'
 import { verifyZoneRetrieval } from './zone-retrieval-flow.js'
 import { verifyInstallationReturnVisit } from './installation-return-visit.js'
 
 // This long scenario explicitly captures checkpoints. Streaming trace archives can race multiple contexts on Windows.
-test.use({ actionTimeout: 15000, trace: 'off' })
+test.use({ actionTimeout: 15000, navigationTimeout: 30000, trace: 'off' })
 
-test('activates the public Farm rental, repairs a device, settles crop conversions, renews and retrieves by Zone', async ({ page: admin, browser, request, baseURL }, testInfo) => {
+test('activates the public Farm rental, declines a supplement, repairs a device, converts crops, renews and retrieves by Zone', async ({ page: admin, browser, request, baseURL }, testInfo) => {
   test.setTimeout(420000)
   const api = process.env.E2E_API_URL
   if (api !== 'http://127.0.0.1:5191' || process.env.E2E_PUBLIC_CONSULTATION_FIXTURE !== '1' ||
@@ -365,6 +365,8 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       const zoneId = (await Promise.all([...new Set(placed.devices.map(device => device.zoneId).filter(Boolean))]
         .map(id => read(owner, '/crop-conversions/zones/' + id + '/eligibility')))).find(zone => zone.cropFlex.limitVnd > 0)?.zoneId
       expect(zoneId).toBeTruthy()
+      await test.step('Owner declines the supplement after opening mock checkout', () =>
+        verifyDeclinedSupplement({ read, write, adminAccount, owner, ownerPage, zoneId, officeCode: office.code, rental, testInfo }))
       await verifyNoWorkConversion({ read, write, admin, adminAccount, engineer, owner, ownerPage, zoneId, testInfo })
       await verifyFieldConversion({ api, request, data, read, write, admin, adminAccount, engineer, owner, ownerPage,
         technician, officeCode: office.code, zoneId, image, testInfo, placed, gatewayCredentials, rental })
@@ -375,16 +377,21 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       expect(await read(owner, '/crop-conversions?electronicRentalId=2147483647')).toEqual([])
       await ownerPage.goto('/app/rental-contracts/electronic/' + contractId)
       await expect(ownerPage.getByRole('link', { name: 'Chuyển cây #' + conversions[0].id + ' · ' + conversions[0].zone })).toBeVisible()
-      await verifyRentalRenewal({ api, request, data, read, admin, adminAccount, owner, ownerPage, contract, zoneId, testInfo })
-      await verifyDeclinedConversion({ read, write, adminAccount, engineer, owner, ownerPage, zoneId })
-      await verifyAssistedRenewal({ api, request, data, read, admin, adminAccount, owner, ownerPage, contract, zoneId })
+      await test.step('Owner renews the active Zone', () =>
+        verifyRentalRenewal({ api, request, data, read, admin, adminAccount, owner, ownerPage, contract, zoneId, testInfo }))
+      await test.step('Owner declines a new crop conversion', () =>
+        verifyDeclinedConversion({ read, write, adminAccount, engineer, owner, ownerPage, zoneId }))
+      await test.step('Admin assists the expired Zone renewal', () =>
+        verifyAssistedRenewal({ api, request, data, read, admin, adminAccount, owner, ownerPage, contract, zoneId }))
       const otherZone = (await read(adminAccount, contract)).zonePeriods.find(term => term.zoneId !== zoneId)
       const sharedGateway = placed.devices.find(device => device.deploymentRole === 'UAV_GATEWAY')
-      await verifyZoneRetrieval({ api, browser, baseURL, request, data, read, admin, adminAccount, technician, contract,
-        zoneId: otherZone.zoneId, checkZoneId: zoneId, owner, gateway: hardware.get(sharedGateway.serialId),
-        gatewayHeaders: gatewayCredentials.get(sharedGateway.serialId), officeCode: office.code, image, testInfo })
-      await verifyZoneRetrieval({ api, browser, baseURL, read, admin, adminAccount, technician, contract, zoneId,
-        officeCode: office.code, image, testInfo })
+      await test.step('Retrieve the expired Zone and preserve the shared Gateway', () =>
+        verifyZoneRetrieval({ api, browser, baseURL, request, data, read, admin, adminAccount, technician, contract,
+          zoneId: otherZone.zoneId, checkZoneId: zoneId, owner, gateway: hardware.get(sharedGateway.serialId),
+          gatewayHeaders: gatewayCredentials.get(sharedGateway.serialId), officeCode: office.code, image, testInfo }))
+      await test.step('Retrieve the final Zone after its term ends', () =>
+        verifyZoneRetrieval({ api, browser, baseURL, read, admin, adminAccount, technician, contract, zoneId,
+          officeCode: office.code, image, testInfo }))
     } finally {
       await ownerContext.close()
     }
@@ -451,10 +458,10 @@ async function verifyAssistedRenewal({ api, request, data, read, admin, adminAcc
   await admin.clock.setFixedTime(now)
   await ownerPage.clock.setFixedTime(now)
   const screen = '/app/rental-contracts/electronic/' + contract.split('/').at(-1) + '?renewZone=' + expired.zoneId
-  await ownerPage.goto(screen)
+  await ownerPage.goto(screen, { waitUntil: 'domcontentloaded' })
   await expect(ownerPage.getByRole('heading', { name: 'Gia hạn thuê theo Zone' })).toBeVisible()
   await expect(ownerPage.getByRole('button', { name: 'Hỗ trợ gia hạn sau hạn' })).toHaveCount(0)
-  await admin.goto(screen)
+  await admin.goto(screen, { waitUntil: 'domcontentloaded' })
   await admin.getByRole('button', { name: 'Hỗ trợ gia hạn sau hạn' }).click()
   const dialog = admin.getByRole('dialog')
   await dialog.getByLabel('Thời lượng gia hạn').fill('1')
@@ -520,10 +527,50 @@ async function offerConversion({ read, write, adminAccount, engineer, owner, zon
 const vietnamDay = value => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh',
   year: 'numeric', month: '2-digit', day: '2-digit' }).format(value)
 
+const fixtureTime = async () => Number(await readFile(process.env.E2E_PAID_CLOCK_FILE, 'utf8'))
+
+async function verifyDeclinedSupplement({ read, write, adminAccount, owner, ownerPage, zoneId, officeCode, rental, testInfo }) {
+  const requests = '/rental-supplements'
+  const eligibility = requests + '/zones/' + zoneId + '/eligibility'
+  const input = { zoneId, revision: 0, lines: [{ productId: rental.product.id, quantity: 1 }] }
+  await write(adminAccount, '/admin/inventory/imports', { entries: [{ sku: rental.sku, deviceCode: rental.sku + '-B911' }] })
+  const id = await write(owner, requests, input)
+  const path = requests + '/' + id
+  await write(adminAccount, path + '/quotes', {
+    revision: (await read(adminAccount, path)).revision, officeCode,
+    estimatedCompletion: new Date(await fixtureTime() + 6 * 86400000).toISOString(), configurationRequired: true,
+  })
+  await ownerPage.goto('/app' + path)
+  await ownerPage.getByRole('checkbox', { name: /Tôi đồng ý với thiết bị/ }).check()
+  await ownerPage.getByRole('button', { name: 'Đồng ý báo phí' }).click()
+  await ownerPage.getByRole('button', { name: 'Thanh toán phí dịch vụ' }).click()
+  const payLink = ownerPage.getByRole('link', { name: 'Mở trang thanh toán' })
+  await expect(payLink).toBeVisible()
+  expect(new URL(await payLink.getAttribute('href')).hostname).toBe('payos.invalid')
+  const reason = 'Đã điều chỉnh kế hoạch thuê thiết bị.'
+  await ownerPage.getByRole('button', { name: 'Từ chối báo giá' }).click()
+  const dialog = ownerPage.getByRole('dialog', { name: 'Từ chối báo giá thuê bổ sung' })
+  await dialog.getByLabel('Lý do từ chối (không bắt buộc)').fill(reason)
+  for (const width of [390, 768, 1440]) {
+    await ownerPage.setViewportSize({ width, height: 920 })
+    await expect(dialog.getByRole('button', { name: 'Xác nhận từ chối' })).toBeVisible()
+    expect(await ownerPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await ownerPage.screenshot({ path: testInfo.outputPath('supplement-decline-' + width + '.png'), animations: 'disabled' })
+  }
+  await dialog.getByRole('button', { name: 'Xác nhận từ chối' }).click()
+  await expect(ownerPage.getByText('Đã hủy', { exact: true })).toBeVisible()
+  await expect(ownerPage.getByText(reason, { exact: false }).first()).toBeVisible()
+  await expect(payLink).toHaveCount(0)
+  const row = await read(owner, path)
+  expect(row.installationRequestId).toBeNull()
+  expect(row.quotes[0]).toMatchObject({ declineReason: reason })
+  expect((await read(owner, eligibility)).openRequestId).toBeNull()
+}
+
 async function verifyNoWorkConversion({ read, write, admin, adminAccount, engineer, owner, ownerPage, zoneId, testInfo }) {
   const crop = 'Dưa lưới kiểm thử'
   const { before, path, zonePath } = await offerConversion({ read, write, adminAccount, engineer, owner, zoneId, crop,
-    completionDate: vietnamDay(Date.now() + 86400000) })
+    completionDate: vietnamDay(await fixtureTime() + 86400000) })
   await ownerPage.goto('/app' + path)
   await ownerPage.getByRole('checkbox', { name: /Tôi đồng ý với phương án/ }).check()
   await ownerPage.getByRole('button', { name: 'Xác nhận báo giá dự kiến' }).click()
@@ -561,7 +608,7 @@ async function verifyNoWorkConversion({ read, write, admin, adminAccount, engine
 async function verifyDeclinedConversion({ read, write, adminAccount, engineer, owner, ownerPage, zoneId }) {
   const crop = 'Cây thử từ chối'
   const { before, path, zonePath } = await offerConversion({ read, write, adminAccount, engineer, owner, zoneId, crop,
-    completionDate: vietnamDay(Date.now() + 72 * 3600000) })
+    completionDate: vietnamDay(await fixtureTime() + 72 * 3600000) })
   await ownerPage.goto('/app' + path)
   await ownerPage.getByRole('button', { name: 'Từ chối báo giá', exact: true }).click()
   const dialog = ownerPage.getByRole('dialog', { name: 'Từ chối báo giá' })
@@ -578,7 +625,7 @@ async function verifyFieldConversion({ api, request, data, read, write, admin, a
   const zoneBefore = await read(owner, '/crop-conversions/zones/' + zoneId + '/eligibility')
   const target = zoneBefore.devices.find(device => device.sensorNodeId)
   expect(target).toBeTruthy()
-  const appointment = new Date(Date.now() + 48 * 3600000)
+  const appointment = new Date(await fixtureTime() + 48 * 3600000)
   const crop = 'Dưa leo công tác'
   const newSerial = rental.sku + '-CROP'
   const spareSerial = newSerial + '-SPARE'

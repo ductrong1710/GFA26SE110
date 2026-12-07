@@ -26,12 +26,14 @@ it('starts assigned work with the displayed revision', async () => {
 
 it('assigns an active technician and converts the agreed appointment to UTC', async () => {
   vi.spyOn(api, 'get').mockResolvedValue({ items: [{ id: 9, fullName: 'Technician Linh' }], pagination: { totalItems: 1, totalPages: 1 } })
-  const request = vi.spyOn(api, 'request').mockResolvedValue({ id: 3 })
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/available-technicians')
+    ? { technicians: [{ id: 9, fullName: 'Technician Linh' }], unavailableTechnicians: [] } : { id: 3 })
   const saved = vi.fn()
   render(<JobAssignmentForm requestId={8} onSaved={saved} />)
   await screen.findByRole('option', { name: 'Technician Linh' })
   fireEvent.change(screen.getByLabelText('Technician'), { target: { value: '9' } })
   fireEvent.change(screen.getByLabelText('Appointment'), { target: { value: '2030-01-15T09:00' } })
+  await screen.findByRole('option', { name: 'Technician Linh' })
   fireEvent.change(screen.getByLabelText('Assignment note'), { target: { value: 'Customer agreed' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create installation job' }))
   await vi.waitFor(() => expect(saved).toHaveBeenCalledWith({ id: 3 }))

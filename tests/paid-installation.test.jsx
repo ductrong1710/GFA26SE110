@@ -113,7 +113,8 @@ it('uses the OSRM plan window for availability and sends only the trip inputs on
   fireEvent.click(screen.getByRole('button', { name: 'Tính lịch công tác' }))
   await screen.findByRole('option', { name: 'KTV A' })
   expect(request).toHaveBeenCalledWith('/api/operations/available-technicians', expect.objectContaining({
-    query: { from: plan.earliestDepartureAt, to: plan.expectedReturnAt, installationTrip: true },
+    query: { from: plan.earliestDepartureAt, to: plan.expectedReturnAt, installationTrip: true,
+      fieldAppointment: '2090-01-12T03:00:00.000Z' },
   }))
   fireEvent.change(screen.getByLabelText('Kỹ thuật viên'), { target: { value: '9' } })
   fireEvent.change(screen.getByLabelText('Ghi chú nhiệm vụ'), { target: { value: 'Đã thống nhất với khách' } })

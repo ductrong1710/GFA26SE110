@@ -1,11 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import RentalSupplementsPage from '../src/pages/app/RentalSupplements'
 import { api } from '../src/services/api'
 
 vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: () => false }) }))
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+})
 
 const endpoint = '/api/rental-supplements/5'
 const request = { id: 5, revision: 3, status: 'WaitingRentalConfirmation',
@@ -41,4 +46,37 @@ it('offers the official PDF only once the backend returns it', async () => {
   show({ ...request, status: 'Activated', finalQuote: { ...request.finalQuote, hasDocument: true } })
   expect(await screen.findByRole('button', { name: 'Tải phiếu xác nhận thuê bổ sung' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Thanh toán tiền thuê' })).toBeNull()
+})
+
+it('declines the current estimate with its revision and removes payment access after the saved decision', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  const quote = { version: 2, sha256: 'estimate-hash', expiresAt: '2090-06-01T00:00:00Z',
+    price: { office: 'Trụ sở A', chargedMeters: 2100, estimatedCompletion: '2090-05-30T00:00:00Z',
+      lines: [], travelVnd: 20000, installationVnd: 20000, configurationVnd: 20000,
+      serviceVnd: 60000, estimatedRent: { amountVnd: 210968 } } }
+  let row = { ...request, status: 'WaitingServicePayment', quotes: [quote], finalQuote: null }
+  const http = show(row)
+  const checkout = { status: 'PENDING', orderCode: 120, amountVnd: 60000,
+    expiresAt: quote.expiresAt, checkoutUrl: 'https://payos.invalid/order' }
+  http.mockImplementation(async path => {
+    if (path.endsWith('/payments')) return [checkout]
+    if (path.endsWith('/decline')) {
+      row = { ...row, status: 'Exception', revision: 4,
+        quotes: [{ ...quote, declinedAt: '2090-05-27T00:00:00Z', declineReason: 'Đổi kế hoạch' }] }
+    }
+    return row
+  })
+  expect(await screen.findByRole('link', { name: 'Mở trang thanh toán' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Từ chối báo giá' }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText('Lý do từ chối (không bắt buộc)'), { target: { value: 'Đổi kế hoạch' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận từ chối' }))
+  await waitFor(() => expect(http).toHaveBeenCalledWith(endpoint + '/decline', {
+    method: 'POST', body: { revision: 3, version: 2, sha256: 'estimate-hash', reason: 'Đổi kế hoạch' },
+  }))
+  expect(await screen.findByText(/Đã từ chối.*Đổi kế hoạch/)).toBeTruthy()
+  expect(await screen.findByRole('button', { name: 'Kiểm tra thanh toán với PayOS' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'Mở trang thanh toán' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Từ chối báo giá' })).toBeNull()
 })
