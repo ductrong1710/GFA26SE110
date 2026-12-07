@@ -461,8 +461,8 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         OnlineReportContent content, FarmSurvey survey, int actor, DateTimeOffset now, CancellationToken ct, bool holdStock = false, int? expectedDepositPolicyVersionId = null,
         RentalZoneExpansion? expansion = null)
     {
-        if (content.FarmDevices is { Devices.Length: > 0 } && (farmRentalTesting?.Enabled != true || expansion is not null))
-            throw new ConflictException("Luồng duyệt phương án có thiết bị cấp Farm chỉ khả dụng trong kiểm thử cô lập.");
+        if (content.FarmDevices is { Devices.Length: > 0 } && expansion is not null)
+            throw new ConflictException("Phương án mở rộng Zone không được bổ sung thiết bị dùng chung cấp Farm.");
 
         var proposal = new DeviceProposal
         {
@@ -520,8 +520,6 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         if (content.FarmDevices is { Devices.Length: > 0 } farm)
         {
             shared = RentalDepositCalculator.PriceFarmAssets(zones, farm.Devices);
-            if (farm.LandingPoints.Length > 0 || farm.GatewayMounts.Length > 0)
-                ProposedDevicePlacement.ValidateFarmAssets(shared, farm.LandingPoints, farm.GatewayMounts);
             foreach (var line in shared.Devices)
             {
                 var item = line.Snapshot;
@@ -771,16 +769,16 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
     private async Task EnsureApprovedStockAsync(OnlineReportContent content, CancellationToken ct)
     {
         var recommendations = content.Zones.SelectMany(zone => zone.DeviceRecommendations ?? []).ToArray();
-        var ids = recommendations.Select(item => item.PublicContentId).Distinct().ToArray();
+        var allDevices = recommendations.Concat(content.FarmDevices?.Devices ?? []).ToArray();
+        var ids = allDevices.Select(item => item.PublicContentId).Distinct().ToArray();
         var eligible = await db.PublicContent.AsNoTracking()
             .Where(x => ids.Contains(x.Id) && x.Kind == PublicContentKind.DEVICE && x.Published && x.Available &&
                 x.AllowRental && x.EstimatedMonthlyRentVnd > 0 && x.InventoryDeviceTypeId != null)
             .ToDictionaryAsync(product => product.Id, product => product.InventoryDeviceTypeId, ct);
-        foreach (var item in recommendations)
+        foreach (var item in allDevices)
             if (item.PublicContentId is not int id || !eligible.TryGetValue(id, out var typeId) || typeId != item.InventoryDeviceTypeId)
                 throw new ConflictException($"{item.ProductName} đã ngừng cung cấp hoặc đổi loại thiết bị. Hãy yêu cầu chỉnh sửa báo cáo.");
-        var typeIds = recommendations.Concat(content.FarmDevices?.Devices ?? [])
-            .Select(item => item.InventoryDeviceTypeId).OfType<int>().Distinct().ToArray();
+        var typeIds = allDevices.Select(item => item.InventoryDeviceTypeId).OfType<int>().Distinct().ToArray();
         var hardware = (await RentalStock.LockTypesAsync(db, typeIds, ct)).ToDictionary(type => type.Id);
         foreach (var item in recommendations)
         {

@@ -458,7 +458,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             var saved = await Read(await engineer.PutAsJsonAsync(path + "/draft",
                 new SaveOnlineReport(0, content with
                 {
-                    FarmDevices = new([uav, gateway], [landing], [mount]),
+                    FarmDevices = checkPlacement ? new([uav, gateway], [landing], [mount]) : new([uav, gateway], [], []),
                     Zones = [content.Zones[0] with { CropFlex = cropFlex }, .. content.Zones.Skip(1)]
                 })));
             var submitVersion = new OnlineReportVersion(saved.GetProperty("version").GetInt32());
@@ -489,7 +489,10 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             var farm = submitted.GetProperty("content").GetProperty("farmDevices");
             Assert.Equal(verifyActivation is null ? 6 : 9, farm.GetProperty("pricing").GetProperty("rentalMonths").GetInt32());
             Assert.Equal(verifyActivation is null ? 144000m : 216000m, farm.GetProperty("pricing").GetProperty("rentalTotalVnd").GetDecimal());
-            Assert.Equal(landing.Key, farm.GetProperty("gatewayMounts")[0].GetProperty("uavLandingPointKey").GetGuid());
+            if (checkPlacement)
+                Assert.Equal(landing.Key, farm.GetProperty("gatewayMounts")[0].GetProperty("uavLandingPointKey").GetGuid());
+            else
+                Assert.Equal(0, farm.GetProperty("gatewayMounts").GetArrayLength());
             var review = new ReviewOnlineReport(submitted.GetProperty("version").GetInt32(), true, null);
             if (checkPlacement)
             {
@@ -499,13 +502,12 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 Assert.Equal(HttpStatusCode.Conflict, staleHardware.StatusCode);
                 Assert.Contains("profile board", await staleHardware.Content.ReadAsStringAsync());
                 await gatewaySku.ExecuteUpdateAsync(update => update.SetProperty(type => type.SensorBoardCode, (string?)null));
-                using var guardedHost = factory.WithWebHostBuilder(builder =>
-                    builder.ConfigureServices(services => services.AddSingleton(new FarmRentalTestingOptions(false))));
-                using var guardedAdmin = await Login("admin@example.com", guardedHost);
-                Assert.Equal(HttpStatusCode.Conflict, (await guardedAdmin.PostAsJsonAsync(path + "/review", review)).StatusCode);
             }
-            await Read(await admin.PostAsJsonAsync(path + "/review", review));
-            Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/review", review)).StatusCode);
+            using var standardHost = factory.WithWebHostBuilder(builder =>
+                builder.ConfigureServices(services => services.AddSingleton(new FarmRentalTestingOptions(false))));
+            using var standardAdmin = await Login("admin@example.com", standardHost);
+            await Read(await standardAdmin.PostAsJsonAsync(path + "/review", review));
+            Assert.Equal(HttpStatusCode.Conflict, (await standardAdmin.PostAsJsonAsync(path + "/review", review)).StatusCode);
             var plan = await db.DeviceProposals.Include(proposal => proposal.Lines).SingleAsync(proposal => proposal.ConsultationId == id);
             Assert.Equal(2, plan.Lines.Count(line => line.EquipmentScope == "FARM" && line.SurveyZoneId is null));
             Assert.Equal(verifyActivation is not null ? 6 : checkPlacement ? 4 : 2, plan.Lines.Count(line => line.EquipmentScope == "ZONE" && line.SurveyZoneId.HasValue));

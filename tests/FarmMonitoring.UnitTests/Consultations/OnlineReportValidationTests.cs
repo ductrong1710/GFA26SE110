@@ -74,7 +74,7 @@ public sealed class OnlineReportValidationTests
         {
             SurveyChannel = "ON_SITE", Description = null, VerificationVersion = 1
         };
-        OnlineReportSubmissionValidation.EnsureComplete(report, DateTimeOffset.UtcNow);
+        OnlineReportService.Validate(report, true);
         Assert.DoesNotContain(SurveyVerification.Build(report), item => item.Id == "farm:conditions");
         Assert.Contains(SurveyVerification.Build(report with { Description = "Existing conditions" }),
             item => item.Id == "farm:conditions");
