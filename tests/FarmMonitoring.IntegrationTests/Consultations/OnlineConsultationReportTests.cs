@@ -513,11 +513,21 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 Assert.Contains("profile board", await staleHardware.Content.ReadAsStringAsync());
                 await gatewaySku.ExecuteUpdateAsync(update => update.SetProperty(type => type.SensorBoardCode, (string?)null));
             }
-            using var standardHost = factory.WithWebHostBuilder(builder =>
-                builder.ConfigureServices(services => services.AddSingleton(new FarmRentalTestingOptions(false))));
+            var checkoutMailbox = new ReceiptMailbox();
+            using var standardHost = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            {
+                services.AddSingleton(new FarmRentalTestingOptions(false));
+                services.AddSingleton<IPayOsClient>(paymentProvider);
+                services.AddSingleton<IEmailSender>(checkoutMailbox);
+            }));
             using var standardAdmin = await Login("admin@example.com", standardHost);
             await Read(await standardAdmin.PostAsJsonAsync(path + "/review", review));
             Assert.Equal(HttpStatusCode.Conflict, (await standardAdmin.PostAsJsonAsync(path + "/review", review)).StatusCode);
+            var checkoutEmail = Assert.Single(checkoutMailbox.Messages);
+            Assert.Equal(onlineCheckout ? "online-customer@example.com" : "owner@example.com", checkoutEmail.Recipient);
+            Assert.Contains("Installation UAV", checkoutEmail.HtmlBody);
+            Assert.Contains("Zone B", checkoutEmail.HtmlBody);
+            Assert.Contains("Thanh toán đặt cọc", checkoutEmail.HtmlBody);
             var plan = await db.DeviceProposals.Include(proposal => proposal.Lines).SingleAsync(proposal => proposal.ConsultationId == id);
             Assert.Equal(2, plan.Lines.Count(line => line.EquipmentScope == "FARM" && line.SurveyZoneId is null));
             Assert.Equal(verifyActivation is not null ? 6 : checkPlacement ? 4 : 2, plan.Lines.Count(line => line.EquipmentScope == "ZONE" && line.SurveyZoneId.HasValue));
