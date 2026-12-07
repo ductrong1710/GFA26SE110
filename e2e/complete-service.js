@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { restrictBrowserApi } from './test-isolation.js'
 import { vietnamDateTimeInput } from '../src/utils/display.js'
 
@@ -108,7 +108,8 @@ export async function verifyRepair({ browser, request, baseURL, origin, owner, s
     await screenshot(admin.page, '04-admin', detail.getByRole('heading'))
     await admin.page.getByLabel('Technician').selectOption(String(technician.user.id))
     const clock = Number(await readFile(process.env.E2E_PAID_CLOCK_FILE, 'utf8'))
-    await admin.page.getByLabel('Appointment').fill(vietnamDateTimeInput(new Date(clock + 14 * 86400000).toISOString()))
+    const appointment = new Date(clock + 86400000)
+    await admin.page.getByLabel('Appointment').fill(vietnamDateTimeInput(appointment.toISOString()))
     await admin.page.getByLabel('Assignment note').fill('Kiểm tra nguồn UAV tại Farm và sửa đầu nối.')
     await admin.page.getByRole('button', { name: 'Create service job' }).click()
     const receipt = admin.page.getByText(/Service job #\d+ created/)
@@ -120,6 +121,7 @@ export async function verifyRepair({ browser, request, baseURL, origin, owner, s
     await owner.goto('/app/dashboard')
     await admin.page.goto('/app/dashboard')
     await technician.page.goto('/app/dashboard')
+    await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(appointment.getTime()))
     await completeService(owner, admin.page, technician.page, jobId, 1, 'Loose power connector', 'Reseat and check the power connector')
     await owner.goto('/app/device-incidents')
     await owner.getByRole('button', { name: 'Open incident #' + incidentId, exact: true }).click()
