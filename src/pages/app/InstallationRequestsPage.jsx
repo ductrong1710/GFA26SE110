@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Tabs } from 'antd'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
@@ -154,7 +155,7 @@ export function InstallationRequestDetailPage() {
 }
 
 function InstallationRequestDetail({ requestId }) {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const { can } = useAuth()
   const [note, setNote] = useState('')
   const [pending, setPending] = useState(false)
@@ -171,7 +172,12 @@ function InstallationRequestDetail({ requestId }) {
   const contractGate = useApiQuery('installation-contract:' + requestId,
     signal => api.request('/api/electronic-rentals/assignment/' + requestId, { signal }),
     reviewer && Boolean(request?.requiresAcceptance) && !request.cropConversionEstimateId && !assignment, 5000)
-  const backPath = withFilters(listPath, params)
+  const listFilters = new URLSearchParams(params)
+  listFilters.delete('section')
+  const backPath = withFilters(listPath, listFilters)
+  const section = params.get('section')
+  const activeTab = ['assignment', 'records', 'history'].includes(section) ? section
+    : request?.status === 'SUBMITTED' || request?.status === 'RETURNED' ? 'records' : 'assignment'
   const jobStatus = job?.status ?? assignment?.status
   const needsContract = request?.requiresAcceptance && !request.cropConversionEstimateId && !assignment && !contractGate.data?.canAssign
   const contractPending = reviewer && needsContract
@@ -218,7 +224,13 @@ function InstallationRequestDetail({ requestId }) {
           ['Trang trại', request.farmName ?? ('#' + request.farmId)], ['Địa chỉ', request.farmLocation],
         ]} />
       </DetailCard>
-      <div className="installation-request-workspace">
+      <Tabs className="installation-request-tabs" activeKey={activeTab} animated={false} destroyOnHidden={false}
+        onChange={key => setParams(previous => {
+          const next = new URLSearchParams(previous)
+          next.set('section', key)
+          return next
+        })} items={[
+        { key: 'assignment', label: 'Lịch và phân công', children: <div className="installation-request-workspace">
         <DetailCard className="installation-request-assignment" title="Nội dung phân công" icon="clipboardList">
           <ApiState vietnamese {...jobQuery} error={errorText(jobQuery.error, 'Không thể tải thông tin phân công.')} />
           {contractPending && <p>{contractGate.error?.message ?? (contractGate.loading ? 'Đang kiểm tra điều kiện triển khai…' : request.zoneExpansionId ? 'Cần xác nhận báo giá dự kiến và giữ kho hợp lệ.' : 'Khách hàng cần xác nhận hợp đồng trước khi phân công.')}
@@ -262,15 +274,16 @@ function InstallationRequestDetail({ requestId }) {
             </ol>
           </DetailCard>
         </div>
-      </div>
-      <DetailCard title="Lịch sử phân công" icon="history">
+      </div> },
+      { key: 'history', label: 'Lịch sử', children: <DetailCard title="Lịch sử phân công" icon="history">
         {job?.history?.length ? <DataTable vietnamese caption="Lịch sử phân công" rows={job.history} columns={[
           { key: 'action', header: 'Thao tác', render: value => actions[value] ?? 'Cập nhật nhiệm vụ' },
           { key: 'createdAt', header: 'Thời điểm', render: date },
           { key: 'technicianId', header: 'Kỹ thuật viên', render: value => value ? '#' + value : '—' },
           { key: 'scheduledAt', header: 'Lịch lắp đặt', render: date }, { key: 'note', header: 'Ghi chú' },
         ]} /> : !jobQuery.loading && !jobQuery.error && <div className="installation-request-empty"><Icon name="clipboardList" size={26} />Chưa có lịch sử phân công.</div>}
-      </DetailCard>
+      </DetailCard> },
+      { key: 'records', label: 'Hồ sơ và thiết bị', children: <div className="installation-request-tab-content">
       <div className="installation-request-records">
         <DetailCard title="Khách hàng và hồ sơ" icon="phone"><Facts fields={[
           ['Họ và tên', request.customerName ?? ('#' + request.ownerId)], ['Số điện thoại', request.phone], ['Email', request.email],
@@ -316,6 +329,8 @@ function InstallationRequestDetail({ requestId }) {
         </form>}
         {error && <p role="alert">{error}</p>}
       </DetailCard>}
+      </div> },
+      ]} />
     </>}
   </div>
 }

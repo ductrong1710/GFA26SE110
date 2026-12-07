@@ -1,11 +1,12 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import InstallationRequestsPage, { InstallationRequestDetailPage, LegacyInstallationDossiersPage } from '../src/pages/app/InstallationRequestsPage'
 import { api } from '../src/services/api'
 
 vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: () => true }) }))
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+beforeEach(() => vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }))
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function render(path = '/app/installation-requests') {
   return renderComponent(<MemoryRouter initialEntries={[path]}><Routes>
     <Route path="/app/installation-requests" element={<InstallationRequestsPage />} />
@@ -70,4 +71,8 @@ it('shows the assigned technician, recorded schedule and current work stage on t
   expect(screen.getByText('1,5 giờ')).toBeTruthy()
   expect(screen.getByText('Thực hiện').closest('li').getAttribute('aria-current')).toBe('step')
   expect(screen.queryByRole('button', { name: 'Phân công KTV' })).toBeNull()
+  fireEvent.click(screen.getByRole('tab', { name: 'Lịch sử' }))
+  expect(await screen.findByText('Chưa có lịch sử phân công.')).toBeTruthy()
+  expect(screen.queryByRole('region', { name: 'Người thực hiện' })).toBeNull()
+  expect(screen.getByRole('link', { name: 'Quay lại' }).getAttribute('href')).toBe('/app/installation-requests')
 })

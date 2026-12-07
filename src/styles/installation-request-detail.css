@@ -6,6 +6,9 @@
 }
 
 .installation-request-detail > .smartfarm-breadcrumb { margin: 0; }
+.installation-request-tab-content { display: grid; gap: var(--request-gap); }
+.installation-request-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { color: var(--ui-primary); font-weight: 700; }
+.installation-request-tabs .ant-tabs-ink-bar { background: var(--ui-primary); }
 .installation-request-detail > .installation-request-heading { align-items: center; }
 .installation-request-heading > .app-ui-actions { gap: 10px; }
 .installation-request-heading .app-ui-button { white-space: nowrap; }
