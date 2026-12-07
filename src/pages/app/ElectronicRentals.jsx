@@ -1,6 +1,6 @@
 import Icon from '../../components/Icon'
 import RentalPdfPreview from './RentalPdfPreview'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import RentalPaymentLink, { rentalPaymentLabels, usePaymentRemaining } from '../../components/app/RentalPaymentLink'
 import { api } from '../../services/api'
@@ -159,6 +159,7 @@ export default function ElectronicRentalDetailPage() {
 function ElectronicRentalDetail({ contractId, orderCode }) {
   const { state } = useLocation()
   const endpoint = root + '/' + contractId
+  const signatureDescriptionId = useId()
   const [confirmed, setConfirmed] = useState(false)
   const [dialog, setDialog] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
@@ -214,6 +215,9 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
   const canRetry = row?.admin && row.canCheckout && !cancelled && !historical && !pay.loading && !pay.error &&
     ['LINK_CREATION_FAILED', 'FAILED', 'EXPIRED'].includes(stage)
   const pdfPath = row?.document && '/documents/' + row.document.version
+  function closeSignatureDialog() {
+    if (!busy) setDialog(false)
+  }
   return <div className="app-ui electronic-rental-detail" data-ui>
     <PageHeader title={orderCode ? 'Chi tiết thanh toán tiền thuê' : 'Chi tiết hợp đồng HĐ-' + contractId}
       breadcrumbs={[orderCode ? { to: state?.paymentList ?? '/app/payments', label: 'Quản lý thanh toán' }
@@ -360,12 +364,25 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
         </div>
       </form>
     </ManagementDialog>}
-    {dialog && row?.canConfirm && <ManagementDialog title="Xác nhận ký hợp đồng" closeLabel="Đóng" onClose={() => setDialog(false)} closeDisabled={busy}>
-      <p>Bạn đồng ý với phiên bản {row.document.version} của hợp đồng HĐ-{contractId}?</p>
+    {dialog && row?.canConfirm && <ManagementDialog className="rental-signature-dialog" title={<>
+      <span className="rental-signature-dialog__icon" aria-hidden="true">
+        <Icon name="report" size={34} />
+        <Icon name="check" size={18} className="rental-signature-dialog__check" />
+      </span>
+      <span>Xác nhận ký hợp đồng</span>
+    </>} aria-describedby={signatureDescriptionId} closeLabel="Đóng" closeIcon={<Icon name="close" size={24} />}
+      onClose={closeSignatureDialog} closeDisabled={busy}>
+      <p id={signatureDescriptionId}>Bạn đồng ý với phiên bản {row.document.version} của hợp đồng <strong>HĐ-{contractId}</strong>?</p>
       {error && <p role="alert">{error}</p>}
-      <button className={primaryButton} type="button" disabled={busy || !confirmed} onClick={() => run('/confirm', {
-        version: row.document.version, sha256: row.document.sha256, agreed: confirmed,
-      })}>Đồng ý và xác nhận</button>
+      <footer>
+        <button className={actionButton} type="button" disabled={busy} onClick={closeSignatureDialog}>Hủy</button>
+        <button className={primaryButton} type="button" disabled={busy || !confirmed} onClick={() => run('/confirm', {
+          version: row.document.version, sha256: row.document.sha256, agreed: confirmed,
+        })}>
+          <Icon name="edit" size={20} />
+          {busy ? 'Đang xác nhận…' : 'Đồng ý và xác nhận'}
+        </button>
+      </footer>
     </ManagementDialog>}
   </div>
 }
