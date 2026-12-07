@@ -444,11 +444,8 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
             if (status == "TRAVELING") return;
             if (status != "WAITING_DEPARTURE")
                 throw new ConflictException("Công tác không ở trạng thái chờ xuất phát.");
-            if (CanDepartReason(lead, proposal, revisions, false, now, status) is { } reason)
+            if (CanDepartReason(lead, proposal, revisions, false, status) is { } reason)
                 throw new ConflictException(reason);
-            if (!SiteVisitLeadTimePolicy.TryResolveWorkStartAt(proposal, out var workStartAt))
-                throw new ConflictException("Không đủ dữ liệu thời gian chuẩn bị và OSRM để xác định thời điểm được phép xuất phát.");
-            if (now < workStartAt) throw new ConflictException("Chưa đến thời điểm được phép bắt đầu di chuyển.");
             proposal.WorkStatus = "TRAVELING";
             proposal.DepartedAt = now;
             proposal.WorkEngineerId = Actor;
@@ -576,7 +573,7 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
         proposal?.WorkStatus == "SURVEYING" && lead.Status == ConsultationStatus.IN_PROGRESS && lead.ProcessingChannel == "ON_SITE";
 
     private static string? CanDepartReason(Consultation lead, SiteVisitProposal proposal, List<SiteVisitProposal> revisions,
-        bool admin, DateTimeOffset now, string? status)
+        bool admin, string? status)
     {
         if (admin) return "Chỉ kỹ sư được phân công mới có thể bắt đầu di chuyển.";
         if (proposal.AffectedAt.HasValue) return "Lịch công tác bị ảnh hưởng. Hãy chờ Admin xử lý lịch.";
@@ -584,9 +581,8 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
         if (status != "WAITING_DEPARTURE") return "Công tác không ở trạng thái chờ xuất phát.";
         if (!HasUnstartedEligibleWork(lead, proposal, revisions))
             return "Cần có lịch ON_SITE đã duyệt, đã chốt và đã thanh toán nếu có phí.";
-        if (!SiteVisitLeadTimePolicy.TryResolveWorkStartAt(proposal, out var workStartAt))
-            return "Không đủ dữ liệu thời gian chuẩn bị và OSRM để xác định thời điểm được phép xuất phát.";
-        if (now < workStartAt) return "Chưa đến thời điểm được phép bắt đầu di chuyển.";
+        if (!SiteVisitLeadTimePolicy.TryResolveWorkStartAt(proposal, out _))
+            return "Không đủ dữ liệu thời gian chuẩn bị và OSRM để xác định mốc công tác.";
         return null;
     }
 
@@ -664,7 +660,7 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
                 r.VerifiedAt, admin && r.Bill != null ? JsonSerializer.Deserialize<EvidenceImageData[]>(r.Bill.ImagesJson) : null, r.Source);
             var workStatus = EffectiveWorkStatus(lead, p, revisions);
             var resolvedWorkStartAt = SiteVisitLeadTimePolicy.TryResolveWorkStartAt(p, out var startAt) ? startAt : (DateTimeOffset?)null;
-            var departureReason = CanDepartReason(lead, p, revisions, admin, serverNow, workStatus);
+            var departureReason = CanDepartReason(lead, p, revisions, admin, workStatus);
             var expectedDepartureAt = SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(p, out var expectedDeparture)
                 ? expectedDeparture : (DateTimeOffset?)null;
             return new SiteVisitSnapshot(p.Revision, p.Channel, p.OfficeCode, p.OfficeLabel, p.DistanceKm, p.MapsUrl, p.ProposedAt,

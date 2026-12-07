@@ -1529,7 +1529,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Departure_is_blocked_before_work_start_and_get_returns_the_same_reason()
+    public async Task Departure_is_allowed_before_work_start_for_a_scheduled_paid_visit()
     {
         using var engineer = await Login("engineer@example.com");
         using var admin = await Login("admin@example.com");
@@ -1537,13 +1537,12 @@ public sealed class SiteVisitTests : IAsyncLifetime
 
         var current = (await Data(engineer.GetAsync(path))).GetProperty("current");
         Assert.Equal("WAITING_DEPARTURE", current.GetProperty("workStatus").GetString());
-        Assert.False(current.GetProperty("canDepart").GetBoolean());
-        var reason = current.GetProperty("canDepartReason").GetString();
-        Assert.Contains("Chưa đến thời điểm", reason);
-        await Expect(HttpStatusCode.Conflict, Depart(engineer, path, 1));
-        var unchanged = (await Data(engineer.GetAsync(path))).GetProperty("current");
-        Assert.Equal(reason, unchanged.GetProperty("canDepartReason").GetString());
-        Assert.Equal(JsonValueKind.Null, unchanged.GetProperty("departedAt").ValueKind);
+        Assert.True(current.GetProperty("canDepart").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, current.GetProperty("canDepartReason").ValueKind);
+
+        var started = (await Data(Depart(engineer, path, 1))).GetProperty("current");
+        Assert.Equal("TRAVELING", started.GetProperty("workStatus").GetString());
+        Assert.True(started.GetProperty("departedAt").GetDateTimeOffset() < current.GetProperty("workStartAt").GetDateTimeOffset());
     }
 
     [Fact]
