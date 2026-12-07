@@ -160,6 +160,8 @@ it('loads the farm marker and recalculates the route on office changes without s
     }))
     if (path.endsWith('/route-preview')) return { destination, route: options.query?.officeCode
       ? { distanceMeters: options.query.officeCode === 'A1' ? 12000 : 20000, durationSeconds: 1200 } : null }
+    if (path.endsWith('/trip-preview')) return { officeName: 'A2', appointmentAt: options.body.appointmentAt }
+    if (path.endsWith('/available-technicians')) return { technicians: [{ id: 2, fullName: 'KTV sẵn sàng' }] }
     return null
   })
   render(<JobAssignmentForm compact requestId={12} requiresAcceptance />)
@@ -171,4 +173,12 @@ it('loads the farm marker and recalculates the route on office changes without s
   fireEvent.change(office, { target: { value: 'A2' } })
   expect(await screen.findByText(/20 km/)).toBeTruthy()
   expect(request.mock.calls.some(([url]) => url.endsWith('/trip-preview'))).toBe(false)
+  expect(screen.queryByRole('button', { name: 'Tính lịch công tác' })).toBeNull()
+  fireEvent.change(screen.getByLabelText('Giờ hẹn lắp đặt'), { target: { value: '2090-01-12T11:00' } })
+  fireEvent.change(screen.getByLabelText('Thời gian chuẩn bị'), { target: { value: '0030' } })
+  fireEvent.change(screen.getByLabelText('Thời gian lắp đặt dự kiến'), { target: { value: '0130' } })
+  expect(await screen.findByRole('option', { name: 'KTV sẵn sàng' })).toBeTruthy()
+  expect(request).toHaveBeenCalledWith('/api/installation-requests/12/trip-preview', expect.objectContaining({
+    body: { officeCode: 'A2', appointmentAt: '2090-01-12T04:00:00.000Z', preparationMinutes: 30, installationMinutes: 90 },
+  }))
 })

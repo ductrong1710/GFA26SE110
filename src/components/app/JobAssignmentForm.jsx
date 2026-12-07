@@ -54,7 +54,14 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
   const trip = validTrip ? { officeCode: values.officeCode, appointmentAt: from.toISOString(),
     preparationMinutes, installationMinutes } : null
   const tripKey = JSON.stringify(trip)
-  const plan = validTrip && preview?.key === tripKey ? preview.plan : null
+  const autoPlan = useApiQuery('installation-trip:' + JSON.stringify([requestId, job?.id, tripKey]),
+    async signal => {
+      await new Promise(resolve => setTimeout(resolve, 350))
+      signal.throwIfAborted()
+      return api.request(`/api/installation-requests/${requestId ?? job.installationRequestId}/trip-preview`,
+        { method: 'POST', retry: false, toast: false, body: trip, signal })
+    }, Boolean(compact && requiresAcceptance && validTrip))
+  const plan = compact ? autoPlan.data : validTrip && preview?.key === tripKey ? preview.plan : null
   const offices = useApiQuery('installation-offices', signal => api.request('/api/site-visit-offices', { signal }), requiresAcceptance)
   const destinationPreview = useApiQuery(JSON.stringify(['installation-destination', requestId]),
     signal => api.request('/api/installation-requests/' + requestId + '/route-preview', { signal, toast: false }),
@@ -157,17 +164,19 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
         {compact ? <section aria-label="Tuyến đường và lịch công tác" className="installation-assignment-planning">
           <div className="installation-assignment-controls">
             <div className="installation-assignment-schedule">{scheduleFields}</div>
-            <div className="installation-assignment-actions">{previewButton}</div>
+            {(farmAddress || destination) && <div className="installation-assignment-destination"><strong>Điểm đến (B)</strong>
+              {farmAddress && !/^https:\/\/maps\.app\.goo\.gl\/[\w-]+\/?$/.test(farmAddress) && <span>{farmAddress}</span>}
+              <a className="app-ui-button" href={/^https:\/\/maps\.app\.goo\.gl\/[\w-]+\/?$/.test(farmAddress)
+                ? farmAddress : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(
+                  destination ? `${destination.latitude},${destination.longitude}` : farmAddress)}
+                target="_blank" rel="noreferrer">Mở Google Maps <Icon name="arrow" size={15} /></a>
+            </div>}
+            <ApiState vietnamese {...autoPlan} />
           </div>
           <div className="installation-assignment-map">
-            {farmAddress && <div className="installation-assignment-destination"><strong>Điểm đến (B)</strong>
-              {/^https:\/\/maps\.app\.goo\.gl\/[\w-]+\/?$/.test(farmAddress)
-                ? <a href={farmAddress} target="_blank" rel="noreferrer">Xem địa chỉ trên Google Maps <Icon name="arrow" size={15} /></a>
-                : <span>{farmAddress}</span>}
-            </div>}
             <ApiState vietnamese {...destinationPreview} />
             <ApiState vietnamese {...routePreview} />
-            {road && <p role="status">Chiều đi · {routeDistance(road.distanceMeters)} · {routeDuration(road.durationSeconds)}</p>}
+            {road && <p className="installation-assignment-map-summary" role="status">Chiều đi · {routeDistance(road.distanceMeters)} · {routeDuration(road.durationSeconds)}</p>}
             <SiteVisitRouteMap readOnly compact origin={office?.coordinates}
               destination={destination} route={road ? { systemRoute: road } : undefined} />
           </div>
@@ -177,7 +186,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
         {!compact && previewButton}
         {plan && (compact ? <div className="installation-assignment-route"><InstallationTripTimes trip={plan} /></div> : <InstallationTripTimes trip={plan} />)}
         {!supplement && <label>Kỹ thuật viên<select required disabled={!plan || availability.loading} {...field('technicianId')}>
-          <option value="">{compact && !plan ? 'Tính lịch công tác để chọn kỹ thuật viên' : 'Chọn kỹ thuật viên có lịch phù hợp'}</option>
+          <option value="">{compact && !plan ? 'Nhập đủ thông tin lịch và thời lượng' : 'Chọn kỹ thuật viên có lịch phù hợp'}</option>
           {selectedConflict && <option value={selectedConflict.id} disabled>{selectedConflict.fullName} · Đang bận</option>}
           {(options ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}
         </select></label>}

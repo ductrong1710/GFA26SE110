@@ -97,7 +97,7 @@
 .installation-assignment-controls { display: grid; gap: 12px; min-width: 0; }
 .installation-assignment-destination { display: grid; gap: 3px; overflow-wrap: anywhere; }
 .installation-assignment-map { min-width: 0; min-height: 280px; background: var(--ui-page); border: 1px solid var(--ui-border); border-radius: 9px; overflow: hidden; }
-.installation-assignment-map > p { margin: 0; min-height: 280px; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--ui-muted); }
+.installation-assignment-map > p { margin: 0; padding: 10px 12px; color: var(--ui-muted); }
 .installation-assignment-schedule > p { grid-column: 1 / -1; margin: 0; color: var(--ui-warning); }
 .installation-request-detail .installation-assignment-compact label { gap: 4px; font-weight: 600; }
 .installation-request-detail .installation-assignment-compact :is(input, select, textarea) { font-weight: 400; }
@@ -148,8 +148,7 @@
 .installation-request-summary-actions { display: flex; justify-content: flex-end; grid-column: 1 / -1; gap: 8px; padding: 0 0 12px; }
 .installation-request-sheet .installation-request-assignment { border: 0; }
 .installation-request-sheet .installation-request-assignment > .app-ui-card-body { padding-inline: 0; }
-.installation-assignment-map .installation-assignment-destination { padding: 12px; }
-.installation-assignment-destination a { display: inline-flex; align-items: center; gap: 4px; }
+.installation-assignment-destination a { justify-self: start; }
 @media (min-width: 821px) {
   .installation-request-detail .installation-assignment-compact fieldset:has(.installation-assignment-planning) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); align-items: start; }
   .installation-assignment-planning { display: contents !important; }
