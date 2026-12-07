@@ -66,6 +66,9 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
                 if (departing || reserving)
                     await RequireAvailableEngineerAsync(id, engineerIdForSchedule, current.WorkStartAt ?? appointment,
                         current.ExpectedReturnAt ?? appointment, departing, ct);
+                if (departing && current.DepartedAt is { } actual &&
+                    VietnamDayStart(actual) != VietnamDayStart(current.WorkStartAt ?? appointment))
+                    await RequireAvailableEngineerAsync(id, engineerIdForSchedule, actual, actual, true, ct);
                 if (returning)
                     await MarkAffectedVisitsAsync(id, engineerIdForSchedule, current.ReturnedAt!.Value, ct);
             }
@@ -110,24 +113,24 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
         await transaction.CommitAsync(ct);
         return result;
     }
-    private Task LockEngineerCalendarAsync(int engineerId, CancellationToken ct)
-    {
-        var lockKey = $"site-visit-engineer:{engineerId}";
-        return db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
-    }
+    private Task LockEngineerCalendarAsync(int engineerId, CancellationToken ct) =>
+        TechnicianCalendar.LockEmployeeAsync(db, engineerId, ct);
 
     private static DateTimeOffset VietnamDayStart(DateTimeOffset time) =>
-        new DateTimeOffset(time.ToOffset(TimeSpan.FromHours(7)).Date, TimeSpan.FromHours(7)).ToUniversalTime();
+        TechnicianCalendar.FieldDayStart(time);
 
-    private IQueryable<SiteVisitProposal> EngineerVisits(int engineerId) =>
-        db.Set<SiteVisitProposal>().Where(p => p.Channel == "ON_SITE" &&
+    internal static IQueryable<SiteVisitProposal> EngineerVisits(AppDbContext store, int engineerId) =>
+        store.Set<SiteVisitProposal>().Where(p => p.Channel == "ON_SITE" &&
             (p.WorkEngineerId ?? p.Consultation.EngineerId) == engineerId);
 
-    private IQueryable<SiteVisitProposal> ReservedVisits(int engineerId)
+    private IQueryable<SiteVisitProposal> EngineerVisits(int engineerId) => EngineerVisits(db, engineerId);
+
+    private IQueryable<SiteVisitProposal> ReservedVisits(int engineerId) => ReservedVisits(db, engineerId, clock.GetUtcNow());
+
+    internal static IQueryable<SiteVisitProposal> ReservedVisits(AppDbContext store, int engineerId, DateTimeOffset now)
     {
-        var proposals = db.Set<SiteVisitProposal>();
-        var now = clock.GetUtcNow();
-        return EngineerVisits(engineerId).Where(p => (p.Consultation.Status == ConsultationStatus.IN_PROGRESS ||
+        var proposals = store.Set<SiteVisitProposal>();
+        return EngineerVisits(store, engineerId).Where(p => (p.Consultation.Status == ConsultationStatus.IN_PROGRESS ||
             p.Consultation.Status == ConsultationStatus.PENDING_ACCEPTANCE) &&
             (p.ReviewStatus == "PENDING" || p.ReviewStatus == "APPROVED" ||
              p.ReviewStatus == "RESCHEDULE_REQUESTED" && p.Consultation.Status == ConsultationStatus.PENDING_ACCEPTANCE) &&
@@ -156,9 +159,10 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
             p.DepartedAt != null && (p.ReturnedAt != null || p.WorkStatus == "COMPLETED"
                 ? p.DepartedAt < afterLastDay && (p.ReturnedAt ?? p.SurveyCompletedAt ?? p.DepartedAt) >= firstDay
                 : p.ConsultationId != consultationId && departing), ct);
-        return overlaps || actualConflict
-            ? "Bạn đã có lịch công tác tại vườn trong khoảng thời gian này. Vui lòng lựa chọn ngày khảo sát khác."
-            : null;
+        if (overlaps || actualConflict)
+            return "Bạn đã có lịch công tác tại vườn trong khoảng thời gian này. Vui lòng lựa chọn ngày khảo sát khác.";
+        return await TechnicianCalendar.ConflictAsync(db, engineerId, start, end, null, null, ct, clock.GetUtcNow(),
+            installationTrip: true, includeConsultations: false);
     }
 
     public async Task<IReadOnlyList<SiteVisitCalendarItem>> CalendarAsync(int engineerId, DateTimeOffset from, DateTimeOffset to,

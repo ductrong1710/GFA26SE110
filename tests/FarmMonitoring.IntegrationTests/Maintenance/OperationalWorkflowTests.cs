@@ -143,7 +143,9 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         await Data(await engineer.PostAsJsonAsync(basePath + "/confirm-deposit", new { note = "Deposit receipt verified" }));
         await Data(await engineer.PostAsJsonAsync($"/api/installation-dossiers/{proposalId}/submit",new{expectedRevision=1,note="Customer agreed and deposited externally",bills=new[]{Image}}));
         var request=await Data(await admin.PostAsJsonAsync($"/api/installation-dossiers/{proposalId}/review",new{expectedRevision=1,approve=true,note="Farm and bill checked"}));var requestId=request.GetProperty("installationRequestId").GetInt32();
-        var start=DateTimeOffset.UtcNow.AddDays(2);var end=start.AddHours(2);
+        var vietnamOffset = TimeSpan.FromHours(7);
+        var start = new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(vietnamOffset).Date.AddDays(2).AddHours(9), vietnamOffset).ToUniversalTime();
+        var end = start.AddHours(2);
         var job=await Data(await admin.PostAsJsonAsync($"/api/installation-requests/{requestId}/jobs",new{technicianId=techIds[0],scheduledAt=start,scheduledEndAt=end,note="Visit"}));var jobId=job.GetProperty("id").GetInt32();var path=$"/api/installation-jobs/{jobId}";
         var from=Uri.EscapeDataString(start.ToString("O"));var to=Uri.EscapeDataString(end.ToString("O"));var available=await Data(await admin.GetAsync($"/api/operations/available-technicians?from={from}&to={to}"));Assert.DoesNotContain(available.GetProperty("technicians").EnumerateArray(),x=>x.GetProperty("id").GetInt32()==techIds[0]);
         await Data(await admin.PostAsJsonAsync(path+"/assignment",new{expectedRevision=1,technicianId=techIds[1],scheduledAt=start,scheduledEndAt=end,note="Original technician unexpectedly busy"}));
@@ -170,6 +172,22 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         // Use a separate open appointment to verify cross-type overlap, then a free technician.
         var blocked= new ServiceJob{RentalDeviceAssignmentId=(await db.RentalDeviceAssignments.SingleAsync(x=>x.ContractId==rental.Id)).Id,TechnicianId=techIds[0],ScheduledAt=start,ScheduledEndAt=end,CreatedAt=DateTimeOffset.UtcNow};db.ServiceJobs.Add(blocked);await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Conflict,(await admin.PostAsJsonAsync($"/api/device-incidents/{incident.GetProperty("id").GetInt32()}/jobs",new{type="REPAIR",technicianId=techIds[0],scheduledAt=start,note="Overlapping visit"})).StatusCode);
+        var previous = await db.Set<DeviceProposal>().AsNoTracking().SingleAsync(p => p.Id == proposalId);
+        var installation = new InstallationRequest { FarmId = farm.Id, OwnerId = ownerId, SubmittedByUserId = ownerId,
+            SubmittedAt = DateTimeOffset.UtcNow, Status = InstallationRequestStatus.APPROVED,
+            Proposal = new DeviceProposal { ConsultationId = previous.ConsultationId, SurveyId = previous.SurveyId,
+                CreatedByUserId = previous.CreatedByUserId, Revision = previous.Revision + 1,
+                CreatedAt = DateTimeOffset.UtcNow, Status = ProposalStatus.DEPOSIT_CONFIRMED } };
+        db.Add(installation);
+        await db.SaveChangesAsync();
+        var installationPath = $"/api/installation-requests/{installation.Id}/jobs";
+        var servicePath = $"/api/device-incidents/{incident.GetProperty("id").GetInt32()}/jobs";
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(installationPath,
+            new { technicianId = techIds[0], scheduledAt = start.AddHours(6), note = "Same day as a service" })).StatusCode);
+        await Data(await admin.PostAsJsonAsync(installationPath,
+            new { technicianId = techIds[0], scheduledAt = start.AddDays(1).AddHours(6), note = "Installation the next day" }));
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(servicePath,
+            new { type = "REPAIR", technicianId = techIds[0], scheduledAt = start.AddDays(1), note = "Same day as installation" })).StatusCode);
     }
     [Fact]
     public async Task Anonymous_leads_are_visible_without_claim_and_unknown_device_report_needs_no_serial()

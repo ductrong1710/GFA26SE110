@@ -6,70 +6,88 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 internal static class TechnicianCalendar
 {
-    // Assignment writers lock the technician row before testing both job tables.
-    public static async Task<bool> BusyAsync(AppDbContext db, int technicianId, DateTimeOffset start, DateTimeOffset end,
+    private static readonly TimeZoneInfo Vietnam = TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
+    internal const string FieldDayConflict = "Kỹ thuật viên đã có một công tác hiện trường trong ngày theo giờ Việt Nam.";
+
+    internal static Task LockEmployeeAsync(AppDbContext db, int employeeId, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(74611003, {employeeId})", ct);
+
+    internal static DateTimeOffset ActualWorkEnd(DateTimeOffset startedAt, DateTimeOffset scheduledAt, DateTimeOffset scheduledEndAt) =>
+        startedAt + (scheduledEndAt > scheduledAt ? scheduledEndAt - scheduledAt : TimeSpan.FromHours(2));
+
+    public static async Task<string?> ConflictAsync(AppDbContext db, int technicianId, DateTimeOffset start, DateTimeOffset end,
         int? installationId, int? serviceId, CancellationToken ct, DateTimeOffset? currentTime = null,
-        bool installationTrip = false, int? retrievalId = null, DateTimeOffset? fieldAppointment = null)
+        bool installationTrip = false, int? retrievalId = null, DateTimeOffset? fieldAppointment = null, bool includeConsultations = true)
     {
+        start = start.ToUniversalTime();
+        end = end.ToUniversalTime();
         var buffer = installationTrip ? TimeSpan.Zero : OperationalRules.TravelBuffer;
         var lower = start - buffer;
         var upper = end + buffer;
         var now = currentTime ?? DateTimeOffset.UtcNow;
         var day = FieldDayStart(fieldAppointment ?? start);
         var dayEnd = day.AddDays(1);
-        return await db.Set<InstallationTrip>().AnyAsync(x => x.TechnicianId == technicianId &&
+        var trips = db.Set<InstallationTrip>().Where(x => x.TechnicianId == technicianId);
+        if (await trips.AnyAsync(x =>
             (x.RentalRetrievalId != null ? x.RentalRetrievalId != retrievalId : x.JobId != installationId) &&
-            x.DepartedAt != null && x.ReturnedAt == null && x.DepartedAt < end, ct) ||
+            x.DepartedAt != null && x.ReturnedAt == null, ct) ||
+            includeConsultations && await ConsultationRepository.EngineerVisits(db, technicianId)
+                .AnyAsync(x => x.DepartedAt != null && x.ReturnedAt == null && x.WorkStatus != "COMPLETED", ct))
+            return "Kỹ thuật viên còn chuyến chưa xác nhận về HQ.";
+
+        var installations = ReservedInstallations(db, technicianId, now).Where(x => x.Id != installationId);
+        var services = db.ServiceJobs.Where(x => x.TechnicianId == technicianId && x.Id != serviceId);
+        if (await trips.AnyAsync(x => x.DepartedAt < dayEnd && x.ReturnedAt >= day, ct) ||
+            await db.Set<InstallationJobHistory>().AnyAsync(x => x.TechnicianId == technicianId && x.JobId != installationId &&
+                x.Action == InstallationJobAction.STARTED && x.CreatedAt >= day && x.CreatedAt < dayEnd, ct) ||
+            await db.Set<ServiceJobHistory>().AnyAsync(x => x.TechnicianId == technicianId && x.JobId != serviceId &&
+                x.Action == ServiceJobAction.STARTED && x.CreatedAt >= day && x.CreatedAt < dayEnd, ct) ||
+            await installations.AnyAsync(x => x.ScheduledAt >= day && x.ScheduledAt < dayEnd, ct) ||
             await db.Set<RentalZoneRetrieval>().AnyAsync(x => x.Id != retrievalId && x.Trip.TechnicianId == technicianId &&
-                x.Status == RentalRetrievalStatus.Scheduled && (x.TripEndAt > start && x.TripStartAt < end ||
-                    x.AppointmentAt >= day && x.AppointmentAt < dayEnd), ct) ||
-            await db.Set<InstallationTrip>().AnyAsync(x => x.TechnicianId == technicianId && x.RentalRetrievalId != null &&
-                (x.RentalRetrievalId != retrievalId || x.ReturnedAt != null) && x.DepartedAt >= day && x.DepartedAt < dayEnd, ct) ||
-            await db.InstallationJobs.AnyAsync(x => x.TechnicianId == technicianId && x.Id != installationId &&
+                x.Status == RentalRetrievalStatus.Scheduled && x.AppointmentAt >= day && x.AppointmentAt < dayEnd, ct) ||
+            await services.AnyAsync(x => x.ScheduledAt >= day && x.ScheduledAt < dayEnd &&
+                (x.Status != ServiceJobStatus.CLOSED || x.History.Any(h => h.Action == ServiceJobAction.STARTED)), ct) ||
+            includeConsultations && await ConsultationRepository.EngineerVisits(db, technicianId).AnyAsync(x =>
+                x.DepartedAt < dayEnd && (x.ReturnedAt ?? (x.WorkStatus == "COMPLETED" ? x.SurveyCompletedAt : null)) >= day, ct) ||
+            includeConsultations && await ConsultationRepository.ReservedVisits(db, technicianId, now).AnyAsync(x =>
+                x.ReturnedAt == null && x.WorkStatus != "COMPLETED" &&
+                (x.ExpectedReturnAt ?? x.ProposedAt) >= day && (x.WorkStartAt ?? x.ProposedAt) < dayEnd, ct))
+            return FieldDayConflict;
+
+        var overlaps = await db.Set<RentalZoneRetrieval>().AnyAsync(x => x.Id != retrievalId && x.Trip.TechnicianId == technicianId &&
+                x.Status == RentalRetrievalStatus.Scheduled && x.TripEndAt > start && x.TripStartAt < end, ct) ||
+            await installations.AnyAsync(x => x.TripStartAt != null
+                ? x.TripStartAt < end && x.TripEndAt > start
+                : x.ScheduledAt < upper && (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > lower, ct) ||
+            await services.AnyAsync(x => x.Status != ServiceJobStatus.CLOSED && x.ScheduledAt < upper &&
+                (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > lower, ct) ||
+            includeConsultations && await ConsultationRepository.ReservedVisits(db, technicianId, now).AnyAsync(x =>
+                x.ReturnedAt == null && x.WorkStatus != "COMPLETED" &&
+                (x.ExpectedReturnAt ?? x.ProposedAt) > start && (x.WorkStartAt ?? x.ProposedAt) < end, ct);
+        return overlaps ? "Kỹ thuật viên có lịch trùng trong khoảng công tác dự kiến." : null;
+    }
+
+    internal static IQueryable<InstallationJob> ReservedInstallations(AppDbContext db, int technicianId, DateTimeOffset now) =>
+        db.InstallationJobs.Where(x => x.TechnicianId == technicianId &&
             x.Status != InstallationJobStatus.APPROVED && x.Status != InstallationJobStatus.DECLINED &&
             x.Status != InstallationJobStatus.ACCEPTANCE_EXPIRED &&
-            !db.Set<InstallationTrip>().Any(t => t.JobId == x.Id && t.ReturnedAt != null &&
-                !db.Set<InstallationTrip>().Any(later => later.JobId == x.Id && later.Number > t.Number)) &&
             (x.Status != InstallationJobStatus.PENDING_ACCEPTANCE || x.AcceptanceDeadlineAt > now) &&
-            (x.TripStartAt != null
-                ? x.TripStartAt < end && x.TripEndAt > start
-                : x.ScheduledAt < upper && (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > lower), ct) ||
-            await db.ServiceJobs.AnyAsync(x => x.TechnicianId == technicianId && x.Id != serviceId &&
-            x.Status != ServiceJobStatus.CLOSED && x.ScheduledAt < upper &&
-            (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > lower, ct);
-    }
-    public static async Task EnsureCropWorkDayAsync(AppDbContext db, int technicianId, DateTimeOffset appointment,
-        int? installationId, DateTimeOffset now, CancellationToken ct, int? retrievalId = null, bool retrievalWork = false)
-    {
-        var start = FieldDayStart(appointment);
-        var end = start.AddDays(1);
-        if (await db.Set<InstallationTrip>().AnyAsync(x => x.TechnicianId == technicianId &&
-                (x.RentalRetrievalId == null || x.RentalRetrievalId != retrievalId || x.ReturnedAt != null) &&
-                x.DepartedAt >= start && x.DepartedAt < end, ct) ||
-            await db.Set<RentalZoneRetrieval>().AnyAsync(x => x.Id != retrievalId && x.Trip.TechnicianId == technicianId &&
-                x.Status != RentalRetrievalStatus.Cancelled && x.AppointmentAt >= start && x.AppointmentAt < end, ct) ||
-            await db.InstallationJobs.AnyAsync(x => x.TechnicianId == technicianId && x.Id != installationId &&
-                (retrievalWork || x.TripStartAt != null) && x.ScheduledAt >= start && x.ScheduledAt < end &&
-                x.Status != InstallationJobStatus.DECLINED && x.Status != InstallationJobStatus.ACCEPTANCE_EXPIRED &&
-                (x.Status != InstallationJobStatus.PENDING_ACCEPTANCE || x.AcceptanceDeadlineAt > now), ct) ||
-            await db.ServiceJobs.AnyAsync(x => x.TechnicianId == technicianId &&
-                x.ScheduledAt >= start && x.ScheduledAt < end, ct))
-            throw new ConflictException("Kỹ thuật viên đã có một công tác hiện trường trong ngày.");
-    }
+            !db.Set<InstallationTrip>().Any(t => t.JobId == x.Id && t.ReturnedAt != null &&
+                !db.Set<InstallationTrip>().Any(later => later.JobId == x.Id && later.Number > t.Number)));
 
     public static async Task EnsureFreeAsync(AppDbContext db, int technicianId, DateTimeOffset start, DateTimeOffset end,
         int? installationId, int? serviceId, CancellationToken ct, DateTimeOffset? now = null, bool installationTrip = false,
-        DateTimeOffset? fieldAppointment = null)
+        DateTimeOffset? fieldAppointment = null, int? retrievalId = null)
     {
-        if (await BusyAsync(db, technicianId, start, end, installationId, serviceId, ct, now, installationTrip, fieldAppointment: fieldAppointment))
-            throw new ConflictException(installationTrip
-                ? "Kỹ thuật viên có lịch trùng trong khoảng công tác lắp đặt dự kiến."
-                : "Technician has an overlapping installation/service appointment.");
+        await LockEmployeeAsync(db, technicianId, ct);
+        if (await ConflictAsync(db, technicianId, start, end, installationId, serviceId, ct, now,
+            installationTrip, retrievalId, fieldAppointment) is { } reason)
+            throw new ConflictException(reason);
     }
 
-    private static DateTimeOffset FieldDayStart(DateTimeOffset time)
+    internal static DateTimeOffset FieldDayStart(DateTimeOffset time)
     {
-        var local = time.ToOffset(TimeSpan.FromHours(7));
-        return new DateTimeOffset(local.Date, local.Offset).ToUniversalTime();
+        var date = TimeZoneInfo.ConvertTime(time, Vietnam).Date;
+        return TimeZoneInfo.ConvertTimeToUtc(date, Vietnam);
     }
 }

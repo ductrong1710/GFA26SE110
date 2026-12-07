@@ -57,7 +57,7 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (create || request.Reopen) await FlightReservation.LockAsync(db, ct);
-        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({actorId}, {request.TechnicianId}) ORDER BY id FOR UPDATE").ToArrayAsync(ct);
+        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({actorId}, {request.TechnicianId}) ORDER BY id FOR NO KEY UPDATE").ToArrayAsync(ct);
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Administrator access required.");
         if (!(await RolesAsync(request.TechnicianId, ct)).Contains(RoleNames.Technician)) throw new BusinessRuleException("Choose an active Technician.");
         ServiceJob job;
@@ -130,11 +130,13 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
     public async Task StartAsync(int id, int actorId, int expectedRevision, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
+        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR NO KEY UPDATE").ToArrayAsync(ct);
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.Technician)) throw new AccessDeniedException("Technician access required.");
         var job = await LockAsync(id, ct);
         if (job.TechnicianId != actorId) throw new AccessDeniedException("Only the assigned Technician can start this job.");
         if (job.Revision != expectedRevision || job.Status != ServiceJobStatus.ASSIGNED) throw new ConflictException("Service job changed or already started.");
+        var workEnd = TechnicianCalendar.ActualWorkEnd(now, job.ScheduledAt, job.ScheduledEndAt);
+        await TechnicianCalendar.EnsureFreeAsync(db, actorId, now, workEnd, null, job.Id, ct, now);
         await ServiceJobRental.CheckInstalledEquipmentAsync(db, job, now, ct);
         job.Status = ServiceJobStatus.IN_PROGRESS; job.Revision++;
         History(job, ServiceJobAction.STARTED, actorId, "Service work started.", now);

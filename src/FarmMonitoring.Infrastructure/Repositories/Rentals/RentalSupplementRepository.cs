@@ -24,6 +24,7 @@ public sealed partial class RentalSupplementRepository(AppDbContext db, TimeProv
     public sealed record QuoteInput(int Revision, string OfficeCode, DateTimeOffset EstimatedCompletion,
         bool ConfigurationRequired, decimal? AdjustedDistanceKm, string? AdjustmentReason);
     public sealed record DecisionInput(int Version, string Sha256, bool Accepted);
+    public sealed record DeclineInput(int Revision, int Version, string Sha256, string? Reason);
     public sealed record Line(int ProductId, string Title, string? Sku, int TypeId, int Quantity,
         decimal MonthlyRentVnd, int PriceRevision, int Available, string? MeasurementsJson);
     public sealed record QuoteSnapshot(string OfficeCode, string Office, decimal OsrmMeters, decimal ChargedMeters,
@@ -31,7 +32,7 @@ public sealed partial class RentalSupplementRepository(AppDbContext db, TimeProv
         DateTimeOffset ZoneEndsAt, Line[] Lines, long TravelVnd, long InstallationVnd, long ConfigurationVnd, long ServiceVnd,
         SupplementRent.Price EstimatedRent);
     public sealed record QuoteView(int Version, string Sha256, DateTimeOffset ExpiresAt, DateTimeOffset? AcceptedAt,
-        bool HasDocument, QuoteSnapshot Price);
+        bool HasDocument, QuoteSnapshot Price, DateTimeOffset? DeclinedAt = null, string? DeclineReason = null);
     public sealed record ZoneView(int ZoneId, int ContractId, string Farm, string Zone, string? Crop,
         DateTimeOffset EndsAt, int? OpenRequestId);
     public sealed record View(int Id, int Revision, string Status, string? ReviewReason, ZoneView Zone, string Customer,
@@ -131,7 +132,7 @@ public sealed partial class RentalSupplementRepository(AppDbContext db, TimeProv
         return new(row.Id, row.Revision, row.Status.ToString(), row.ReviewReason, await ZoneViewAsync(row.RentalZone, ct), owner,
             await CatalogAsync(row.Lines.Select(x => new LineInput(x.ProductId, x.Quantity)).ToArray(), false, ct),
             row.Quotes.OrderByDescending(x => x.Version).Select(x => new QuoteView(x.Version, x.Sha256, x.ExpiresAt,
-                x.AcceptedAt, false, ReadQuote(x))).ToArray(), admin, installation, job?.Id, job?.Status.ToString(),
+                x.AcceptedAt, false, ReadQuote(x), x.DeclinedAt, x.DeclineReason)).ToArray(), admin, installation, job?.Id, job?.Status.ToString(),
             row.AcceptanceId, final is null ? null : ToFinalView(final));
     }
 

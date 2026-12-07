@@ -231,7 +231,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         }
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Stable user ordering serializes eligibility changes without opposing user locks.
-        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({actorId}, {request.TechnicianId}) ORDER BY id FOR UPDATE").ToArrayAsync(ct);
+        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({actorId}, {request.TechnicianId}) ORDER BY id FOR NO KEY UPDATE").ToArrayAsync(ct);
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Administrator access required.");
         if (!(await RolesAsync(request.TechnicianId, ct)).Contains(RoleNames.Technician)) throw new BusinessRuleException("Choose an active Technician.");
         InstallationJob job;
@@ -283,8 +283,6 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         var end = trip?.ExpectedCompletionAt ?? (request.ScheduledEndAt ?? request.ScheduledAt.AddHours(2)).ToUniversalTime();
         await TechnicianCalendar.EnsureFreeAsync(db, request.TechnicianId, workStart, trip?.ExpectedReturnAt ?? end,
             create ? null : job.Id, null, ct, now, trip is not null, request.ScheduledAt);
-        if (cropConversion)
-            await TechnicianCalendar.EnsureCropWorkDayAsync(db, request.TechnicianId, request.ScheduledAt, create ? null : job.Id, now, ct);
         job.ScheduledEndAt = end;
         job.TripStartAt = trip?.EarliestDepartureAt;
         job.TripEndAt = trip?.ExpectedReturnAt;
@@ -309,7 +307,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
     public async Task RespondAsync(int id, int actorId, JobResponseRequest request, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
+        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR NO KEY UPDATE").ToArrayAsync(ct);
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.Technician))
             throw new AccessDeniedException("Cần tài khoản kỹ thuật viên đang hoạt động.");
         await CropConversionInstallation.LockForJobAsync(db, id, ct);
@@ -325,8 +323,6 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
             throw new ConflictException("Nhiệm vụ đã quá hạn tiếp nhận.");
         if (request.Accept == true)
         {
-            if (assignment.CropConversionEstimateId.HasValue)
-                await TechnicianCalendar.EnsureCropWorkDayAsync(db, actorId, job.ScheduledAt, job.Id, now, ct);
             await TechnicianCalendar.EnsureFreeAsync(db, actorId, job.TripStartAt ?? job.ScheduledAt,
                 job.TripEndAt ?? job.ScheduledEndAt, job.Id, null, ct, now, job.TripStartAt.HasValue, job.ScheduledAt);
             job.Status = InstallationJobStatus.ACCEPTED;
@@ -375,11 +371,13 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
     public async Task StartAsync(int id, int actorId, int expectedRevision, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
+        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR NO KEY UPDATE").ToArrayAsync(ct);
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.Technician)) throw new AccessDeniedException("Technician access required.");
         var job = await LockAsync(id, ct);
         if (job.TechnicianId != actorId) throw new AccessDeniedException("Only the assigned Technician can start this job.");
         if (job.Revision != expectedRevision || job.Status != InstallationJobStatus.ASSIGNED) throw new ConflictException("Job changed or already started.");
+        var workEnd = TechnicianCalendar.ActualWorkEnd(now, job.ScheduledAt, job.ScheduledEndAt);
+        await TechnicianCalendar.EnsureFreeAsync(db, actorId, now, workEnd, job.Id, null, ct, now);
         job.Status = InstallationJobStatus.IN_PROGRESS; job.Revision++;
         History(job, InstallationJobAction.STARTED, actorId, "Installation work started.", now);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);

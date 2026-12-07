@@ -1570,6 +1570,16 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         public int Creates { get; private set; }
         public int Cancellations { get; private set; }
 
+        public void Observe(long orderCode, string status, DateTimeOffset paidAt)
+        {
+            var order = orders[orderCode];
+            orders[orderCode] = order with
+            {
+                Status = status, AmountPaid = status == "Paid" ? order.AmountVnd : 0,
+                Reference = "test-provider-observation", TransactionDateTime = paidAt.ToString("O")
+            };
+        }
+
         public Task<PayOsLinkResult> CreatePaymentLinkAsync(long orderCode, long amountVnd, string description,
             string publicStatusToken, DateTimeOffset expiresAt, CancellationToken ct)
         {

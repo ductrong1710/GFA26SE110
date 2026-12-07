@@ -53,7 +53,7 @@ public sealed partial class InstallationFieldRepository
         var plan = await jobs.PreviewTripAsync(preview.Job.InstallationRequestId, actor, input.Trip, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var technician = preview.Job.TechnicianId;
-        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({technician}, {actor}) ORDER BY id FOR UPDATE").LoadAsync(ct);
+        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({technician}, {actor}) ORDER BY id FOR NO KEY UPDATE").LoadAsync(ct);
         var scope = await ScopeAsync(jobId, actor, true, ct);
         Require(scope, true, input.ExpectedRevision);
         var job = scope.Job;
@@ -66,16 +66,12 @@ public sealed partial class InstallationFieldRepository
         if (scopeRows is not null && (approved!.ProposedReturnVisitAt is not { } agreedAt ||
             TestTimestamp(agreedAt) != TestTimestamp(plan.AppointmentAt)))
             throw new ConflictException("Giờ hẹn phải khớp báo cáo đã duyệt. Cần xác nhận lại lịch với KTV và khách hàng nếu giờ đã thay đổi.");
-        if (scopeRows is not null || await TestAttempts.AnyAsync(row => row.InstallationJobId == jobId, ct))
-            await TechnicianCalendar.EnsureCropWorkDayAsync(db, technician, plan.AppointmentAt, jobId, now, ct, retrievalWork: true);
         var missing = await Faults.Where(x => x.ReplacementStockSerialId == null &&
                 Trips.Any(t => t.Id == x.TripId && t.JobId == jobId)).ToArrayAsync(ct);
         if (scopeRows is null && missing.Any(x => x.SupplementReservedAt == null))
             throw new ConflictException("Kho chưa giữ đủ thiết bị bổ sung.");
         await TechnicianCalendar.EnsureFreeAsync(db, job.TechnicianId, plan.EarliestDepartureAt, plan.ExpectedReturnAt,
-            jobId, null, ct, now, true);
-        if (scope.Crop is not null)
-            await TechnicianCalendar.EnsureCropWorkDayAsync(db, job.TechnicianId, plan.AppointmentAt, jobId, now, ct);
+            jobId, null, ct, now, true, plan.AppointmentAt);
         Trips.Add(new InstallationTrip { JobId = jobId, TechnicianId = job.TechnicianId, Number = last.Number + 1, PlanJson = Write(plan),
             SupplementSourceReportId = scopeRows is null ? null : approved!.Id });
         job.TripPlanJson = Write(plan);
@@ -110,8 +106,10 @@ public sealed partial class InstallationFieldRepository
     public async Task WarnOverrunsAsync(DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await WarnOvernightConflictsAsync(now, ct);
+        var day = TechnicianCalendar.FieldDayStart(now);
         var active = await Trips.Include(x => x.Job).Where(x => x.DepartedAt != null && x.ReturnedAt == null &&
-            x.JobId != null && x.Job!.TripEndAt < now && !x.OverrunNotified).ToArrayAsync(ct);
+            x.DepartedAt >= day && x.JobId != null && x.Job!.TripEndAt < now && !x.OverrunNotified).ToArrayAsync(ct);
         foreach (var trip in active)
         {
             var technician = trip.TechnicianId;
@@ -148,5 +146,58 @@ public sealed partial class InstallationFieldRepository
         }
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    private async Task WarnOvernightConflictsAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var day = TechnicianCalendar.FieldDayStart(now);
+        var overnight = await Trips.AsNoTracking()
+            .Where(t => t.DepartedAt < day && t.ReturnedAt == null)
+            .Select(t => new { t.Id, t.JobId, t.RentalRetrievalId, t.TechnicianId })
+            .ToArrayAsync(ct);
+        if (overnight.Length == 0) return;
+
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(74611002)", ct);
+        var admins = await WorkflowNotifications.RecipientsForRoleAsync(db, RoleNames.FarmAdministrator, ct);
+        foreach (var trip in overnight)
+        {
+            if (!await Trips.AnyAsync(t => t.Id == trip.Id && t.ReturnedAt == null, ct)) continue;
+            var installations = await TechnicianCalendar.ReservedInstallations(db, trip.TechnicianId, now)
+                .Where(j => j.Id != trip.JobId && j.ScheduledAt >= day &&
+                    !Trips.Any(t => t.JobId == j.Id && t.DepartedAt != null && t.ReturnedAt == null))
+                .Select(j => new { j.Id, j.ScheduledAt }).ToArrayAsync(ct);
+            var retrievals = await db.Set<RentalZoneRetrieval>()
+                .Where(j => j.Id != trip.RentalRetrievalId && j.Trip.TechnicianId == trip.TechnicianId &&
+                    j.Status == RentalRetrievalStatus.Scheduled && j.Trip.DepartedAt == null &&
+                    j.AppointmentAt >= day)
+                .Select(j => new { j.Id, ScheduledAt = j.AppointmentAt }).ToArrayAsync(ct);
+            var services = await db.ServiceJobs
+                .Where(j => j.TechnicianId == trip.TechnicianId && j.Status == ServiceJobStatus.ASSIGNED &&
+                    j.ScheduledAt >= day)
+                .Select(j => new { j.Id, j.ScheduledAt }).ToArrayAsync(ct);
+            var siteVisits = await ConsultationRepository.ReservedVisits(db, trip.TechnicianId, now)
+                .Where(j => j.DepartedAt == null && j.ScheduledAt != null && j.ProposedAt >= day)
+                .Select(j => new { j.ConsultationId, ScheduledAt = j.ProposedAt!.Value }).ToArrayAsync(ct);
+            var affected = installations.Select(j => (j.ScheduledAt, Path: $"/app/installation-jobs/{j.Id}", Name: $"lắp đặt #{j.Id}"))
+                .Concat(retrievals.Select(j => (j.ScheduledAt, Path: $"/app/rental-retrievals/{j.Id}", Name: $"thu hồi #{j.Id}")))
+                .Concat(services.Select(j => (j.ScheduledAt, Path: $"/app/service-jobs?jobId={j.Id}", Name: $"dịch vụ #{j.Id}")))
+                .Concat(siteVisits.Select(j => (j.ScheduledAt, Path: $"/app/consultations/{j.ConsultationId}", Name: $"khảo sát #{j.ConsultationId}")))
+                .OrderBy(j => j.ScheduledAt).ToArray();
+            if (affected.Length == 0) continue;
+
+            var technician = await db.Users.Where(u => u.Id == trip.TechnicianId).Select(u => u.FullName).SingleAsync(ct);
+            var source = trip.JobId is int jobId ? $"lắp đặt #{jobId}" : $"thu hồi #{trip.RentalRetrievalId}";
+            var subject = $"Công tác qua đêm · chuyến #{trip.Id}";
+            foreach (var item in affected)
+            {
+                var at = item.ScheduledAt.ToOffset(TimeSpan.FromHours(7));
+                var message = $"KTV {technician} chưa về HQ sau chuyến {source}. Lịch {item.Name} lúc {at:HH:mm dd/MM/yyyy} bị ảnh hưởng.";
+                var notified = await db.Notifications.Where(n => n.Channel == NotificationChannel.WEB && n.Subject == subject &&
+                        n.NavigationPath == item.Path && n.Message == message && admins.Contains(n.UserId))
+                    .Select(n => n.UserId).ToArrayAsync(ct);
+                foreach (var admin in admins.Except(notified))
+                    await WorkflowNotifications.AddWebForUserAsync(db, admin, subject, message, now, ct, item.Path);
+            }
+        }
     }
 }

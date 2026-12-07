@@ -40,6 +40,8 @@ public sealed class RentalSupplementConfiguration :
         b.HasOne(x => x.Hold).WithMany().HasForeignKey(x => x.HoldId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.TermsVersion).WithMany().HasForeignKey(x => x.TermsVersionId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.AcceptedById).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.DeclinedById).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.DeclineReason).HasMaxLength(1000);
     }
 
     public void Configure(EntityTypeBuilder<RentalSupplementFinalQuote> b)

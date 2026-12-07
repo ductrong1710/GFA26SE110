@@ -646,6 +646,30 @@ public sealed class SiteVisitTests : IAsyncLifetime
     }
 
 
+    [Fact]
+    public async Task B911_simultaneous_onsite_proposals_for_an_engineer_reserve_only_one_visit()
+    {
+        using var engineer = await Login("engineer@example.com");
+        var first = await Lead("ON_SITE") + "/site-visit";
+        var second = await Lead("ON_SITE") + "/site-visit";
+        var day = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).Date.AddDays(10);
+        var morning = new DateTimeOffset(day.AddHours(9), TimeSpan.FromHours(7)).ToUniversalTime();
+        var firstFee = Version(await Data(Preview(engineer, first, 1)));
+        var secondFee = Version(await Data(Preview(engineer, second, 1)));
+
+        var responses = await Task.WhenAll(
+            Proposal(engineer, first, 0, 1, firstFee, proposedAt: morning),
+            Proposal(engineer, second, 0, 1, secondFee, proposedAt: morning.AddHours(6)));
+        Assert.Single(responses, response => response.IsSuccessStatusCode);
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
+        foreach (var response in responses) response.Dispose();
+
+        var firstView = await Data(engineer.GetAsync(first));
+        var secondView = await Data(engineer.GetAsync(second));
+        Assert.Equal(new[] { 0, 1 }, new[] { firstView.GetProperty("revision").GetInt32(),
+            secondView.GetProperty("revision").GetInt32() }.Order().ToArray());
+    }
+
     [Theory]
     [InlineData("PENDING", "Expired")]
     [InlineData("RECONCILIATION_REQUIRED", "Failed")]

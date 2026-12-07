@@ -150,9 +150,12 @@ public sealed partial class RentalRetrievalRepository
                         .OrderByDescending(x => x.Number).FirstAsync(ct);
                 break;
             case "depart":
-                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {actor} FOR UPDATE", ct);
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {actor} FOR NO KEY UPDATE", ct);
                 await RequireScopeAsync(row, now, ct);
-                await RequireTechnicianAsync(actor, Read<InstallationTripPlan>(trip.PlanJson), now, row.Id, ct);
+                var plan = Read<InstallationTripPlan>(trip.PlanJson);
+                await RequireTechnicianAsync(actor, plan, now, row.Id, ct);
+                if (TechnicianCalendar.FieldDayStart(now) != TechnicianCalendar.FieldDayStart(plan.AppointmentAt))
+                    await TechnicianCalendar.EnsureFreeAsync(db, actor, now, now, null, null, ct, now, true, now, row.Id);
                 trip.DepartedAt = now;
                 break;
             case "arrive":

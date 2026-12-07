@@ -156,6 +156,7 @@ public sealed partial class ZoneExpansionRepository
             var row = await LockAsync(store, id, ct);
             var quote = await store.Set<RentalZoneExpansionQuote>().SingleAsync(q => q.Id == quoteId, ct);
             var payment = await Attempts(store, id).SingleAsync(x => x.OrderCode == callback.OrderCode, ct);
+            if (providerStatus is null && payment.WebhookReceivedAt is null) payment.WebhookReceivedAt = now;
             if (payment.Status == "SUCCEEDED")
             {
                 activate = row.Status == ZoneExpansionStatus.Paid;
@@ -199,7 +200,9 @@ public sealed partial class ZoneExpansionRepository
                 if (row.Status != ZoneExpansionStatus.Activated)
                 {
                     row.Status = activate ? ZoneExpansionStatus.Paid : ZoneExpansionStatus.Exception;
-                    row.Note = activate ? null : "Giao dịch cần đối soát do thời điểm, báo giá hoặc điều kiện thuê không còn phù hợp.";
+                    row.Note = activate ? null : verified && paid <= payment.ExpiresAt && now >= quote.ExpiresAt
+                        ? "PayOS ghi nhận thanh toán đúng hạn. Xác minh đến sau khi báo giá hết hiệu lực; cần Admin đối soát."
+                        : "Giao dịch cần đối soát do thời điểm, báo giá hoặc điều kiện thuê không còn phù hợp.";
                     if (!activate) await NotifyAdminAsync(store, row, now, ct);
                 }
             }
