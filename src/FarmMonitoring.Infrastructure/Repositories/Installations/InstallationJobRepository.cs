@@ -173,7 +173,14 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
                 x.Id == source.Proposal.SourceReportId && x.Revision == source.Proposal.SourceReportRevision && x.Status == OnlineReportStatus.Approved, ct)
                 ?? throw new ConflictException("Không tìm thấy báo cáo khảo sát đã duyệt.");
             var survey = ConsultationRepository.ReadContent(report);
-            destination = survey.Latitude is >= -90 and <= 90 && survey.Longitude is >= -180 and <= 180
+            var visitRouteJson = await db.Set<SiteVisitProposal>().AsNoTracking()
+                .Where(visit => visit.ConsultationId == source.Proposal.ConsultationId
+                    && visit.Channel == "ON_SITE" && visit.ReviewStatus == "APPROVED" && visit.RouteSnapshotJson != null)
+                .OrderByDescending(visit => visit.Revision).Select(visit => visit.RouteSnapshotJson).FirstOrDefaultAsync(ct);
+            var visitDestination = visitRouteJson is null ? null
+                : JsonSerializer.Deserialize<SiteVisitRouteSnapshot>(visitRouteJson, TripJson)?.Destination;
+            destination = visitDestination is { IsValid: true } ? visitDestination
+                : survey.Latitude is >= -90 and <= 90 && survey.Longitude is >= -180 and <= 180
                 ? new SiteVisitCoordinates((decimal)survey.Latitude.Value, (decimal)survey.Longitude.Value) : null;
             if (destination is not { IsValid: true } && survey.Boundary is { } boundary)
             {
@@ -196,8 +203,11 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         if (office?.Coordinates is not { IsValid: true } origin)
             throw new BusinessRuleException("Trụ sở đã chọn chưa có tọa độ hợp lệ.");
 
-        var outbound = await routing.FindAsync(origin, destination, ct);
-        var inbound = await routing.FindAsync(destination, origin, ct);
+        var outboundTask = routing.FindAsync(origin, destination, ct);
+        var inboundTask = routing.FindAsync(destination, origin, ct);
+        await Task.WhenAll(outboundTask, inboundTask);
+        var outbound = await outboundTask;
+        var inbound = await inboundTask;
         if (outbound.DurationSeconds is < 0 or > int.MaxValue || inbound.DurationSeconds is < 0 or > int.MaxValue)
             throw new BusinessRuleException("OSRM trả thời gian di chuyển không hợp lệ.");
         var outboundSeconds = (int)decimal.Ceiling(outbound.DurationSeconds);
