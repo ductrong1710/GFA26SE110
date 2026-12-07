@@ -4,6 +4,7 @@ import { api } from '../../services/api'
 import { listAll } from '../../services/api/resources'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import ApiState from './ApiState'
+import Icon from '../Icon'
 
 const duration = seconds => Number.isFinite(seconds) && seconds >= 0
   ? `${Math.floor(seconds / 60)} phút ${seconds % 60} giây` : '—'
@@ -30,7 +31,7 @@ export function InstallationTripTimes({ trip }) {
 }
 
 export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcceptance = false, vietnamese = false,
-  requestedInstallationAt = job?.requestedInstallationAt, supplement = false, lockAppointment = false }) {
+  requestedInstallationAt = job?.requestedInstallationAt, supplement = false, lockAppointment = false, compact = false }) {
   const label = (vi, en) => vietnamese ? vi : en
   const now = Date.now()
   const suggested = Date.parse(requestedInstallationAt) > now ? requestedInstallationAt : null
@@ -106,11 +107,9 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
     } finally { setPending(false) }
   }
   const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
-  if (requiresAcceptance) return <form className="management-form" onSubmit={save} aria-label="Lập lịch và phân công kỹ thuật viên">
-    <p>{lockAppointment ? 'Lịch KTV đã thống nhất với khách' : supplement ? 'Lịch khách đề nghị' : 'Lịch đề nghị từ báo cáo AE'} {displayVietnameseTime(requestedInstallationAt)}</p>
-    <ApiState vietnamese {...offices} />
-    <ApiState vietnamese {...availability} />
-    <fieldset disabled={pending || previewing} className="management-form">
+  const formClass = compact ? 'management-form installation-assignment-compact' : 'management-form'
+  if (requiresAcceptance) {
+    const scheduleFields = <>
       <label>Trụ sở<select required {...field('officeCode')}>
         <option value="">Chọn trụ sở</option>
         {(offices.data ?? []).filter(office => office.coordinates).map(office => <option key={office.code} value={office.code}>{office.label}</option>)}
@@ -125,26 +124,43 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
         aria-invalid={Boolean(values.preparationHours && preparationMinutes === null)} {...field('preparationHours')} /></label>
       <label>Thời gian lắp đặt dự kiến (giờ)<input inputMode="decimal" placeholder="Ví dụ 1,5" required
         aria-invalid={Boolean(values.installationHours && !(installationMinutes > 0))} {...field('installationHours')} /></label>
-      {((values.preparationHours && preparationMinutes === null) || (values.installationHours && !(installationMinutes > 0))) &&
-        <p role="alert">Nhập số giờ quy đổi được sang phút nguyên. Thời gian chuẩn bị có thể bằng 0 và thời gian lắp đặt phải lớn hơn 0.</p>}
-      <button type="button" className="app-ui-button" disabled={!validTrip} onClick={previewTrip}>{previewing ? 'Đang tính tuyến…' : 'Tính lịch công tác'}</button>
-      {plan && <InstallationTripTimes trip={plan} />}
-      {!supplement && <label>Kỹ thuật viên<select required disabled={!plan || availability.loading} {...field('technicianId')}>
-        <option value="">Chọn kỹ thuật viên có lịch phù hợp</option>
-        {selectedConflict && <option value={selectedConflict.id} disabled>{selectedConflict.fullName} · Đang bận</option>}
-        {(options ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}
-      </select></label>}
-      {conflict}
-      {excluded}
-      {plan && !availability.loading && options?.length === 0 && <p>Không có kỹ thuật viên rảnh trong khoảng này.</p>}
-      {supplement && plan && !availability.loading && !validTechnician && <p>Kỹ thuật viên phụ trách bận trong khung giờ này.</p>}
-      {!supplement && <label>Ghi chú nhiệm vụ<textarea required maxLength={2000} {...field('note')} /></label>}
-      <button className="app-ui-button" disabled={!plan || !validTechnician || availability.loading || !!availability.error}>
-        {supplement ? 'Xác nhận lịch bổ sung' : job ? 'Lưu phân công lại' : 'Phân công KTV'}
-      </button>
-    </fieldset>{error && <p role="alert">{error}</p>}
-  </form>
-  return <form className="management-form" onSubmit={save} aria-label={label('Lập lịch và phân công kỹ thuật viên', 'Installation assignment')}>
+    </>
+    const previewButton = <button type="button" className="app-ui-button" disabled={!validTrip || previewing} onClick={previewTrip}>
+      {compact && <Icon name="clock3" size={17} />}{previewing ? 'Đang tính tuyến…' : 'Tính lịch công tác'}
+    </button>
+    const noteField = <label>Ghi chú nhiệm vụ<textarea required maxLength={2000} rows={compact ? 3 : undefined}
+      placeholder={compact ? 'Nhập nội dung phân công hoặc lưu ý cho kỹ thuật viên' : undefined} {...field('note')} /></label>
+    const assignButton = <button type="submit" className={compact ? 'app-ui-button app-ui-button--primary' : 'app-ui-button'}
+      disabled={!plan || !validTechnician || availability.loading || !!availability.error}>
+      {compact && <Icon name="userCheck" size={17} />}{supplement ? 'Xác nhận lịch bổ sung' : job ? 'Lưu phân công lại' : 'Phân công KTV'}
+    </button>
+    return <form className={formClass} onSubmit={save} aria-label="Lập lịch và phân công kỹ thuật viên">
+      {!compact && <p>{lockAppointment ? 'Lịch KTV đã thống nhất với khách' : supplement ? 'Lịch khách đề nghị' : 'Lịch đề nghị từ báo cáo AE'} {displayVietnameseTime(requestedInstallationAt)}</p>}
+      <ApiState vietnamese {...offices} />
+      <ApiState vietnamese {...availability} />
+      <fieldset disabled={pending || previewing} className="management-form">
+        {compact ? <div className="installation-assignment-schedule">{scheduleFields}</div> : scheduleFields}
+        {((values.preparationHours && preparationMinutes === null) || (values.installationHours && !(installationMinutes > 0))) &&
+          <p role="alert">Nhập số giờ quy đổi được sang phút nguyên. Thời gian chuẩn bị có thể bằng 0 và thời gian lắp đặt phải lớn hơn 0.</p>}
+        {!compact && previewButton}
+        {plan && (compact ? <div className="installation-assignment-route"><InstallationTripTimes trip={plan} /></div> : <InstallationTripTimes trip={plan} />)}
+        {!supplement && <label>Kỹ thuật viên<select required disabled={!plan || availability.loading} {...field('technicianId')}>
+          <option value="">{compact && !plan ? 'Tính lịch công tác để chọn kỹ thuật viên' : 'Chọn kỹ thuật viên có lịch phù hợp'}</option>
+          {selectedConflict && <option value={selectedConflict.id} disabled>{selectedConflict.fullName} · Đang bận</option>}
+          {(options ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}
+        </select></label>}
+        {conflict}
+        {excluded}
+        {plan && !availability.loading && options?.length === 0 && <p>Không có kỹ thuật viên rảnh trong khoảng này.</p>}
+        {supplement && plan && !availability.loading && !validTechnician && <p>Kỹ thuật viên phụ trách bận trong khung giờ này.</p>}
+        {!supplement && (compact ? <div className="installation-assignment-note">{noteField}
+          <span aria-hidden="true">{values.note.length}/2000</span>
+        </div> : noteField)}
+        {compact ? <div className="installation-assignment-actions">{previewButton}{assignButton}</div> : assignButton}
+      </fieldset>{error && <p role="alert">{error}</p>}
+    </form>
+  }
+  return <form className={formClass} onSubmit={save} aria-label={label('Lập lịch và phân công kỹ thuật viên', 'Installation assignment')}>
     <ApiState vietnamese={vietnamese} loading={technicians.loading} error={technicians.error &&
       (vietnamese ? { message: 'Không thể tải danh sách kỹ thuật viên.' } : technicians.error)} />
     {appointment && <ApiState vietnamese={vietnamese} {...availability} />}

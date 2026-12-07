@@ -24,6 +24,7 @@ it('shows submitted evidence and returns a request with its correction reason', 
   fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết yêu cầu #8' }))
   await screen.findByText('Bank receipt checked')
   expect(screen.getByRole('link', { name: 'Yêu cầu lắp đặt' }).getAttribute('href')).toBe(list)
+  expect(screen.getByRole('link', { name: 'Quay lại' }).getAttribute('href')).toBe(list)
   fireEvent.change(screen.getByLabelText('Ghi chú duyệt hoặc lý do trả lại'), { target: { value: 'Clarify location' } })
   fireEvent.click(screen.getByRole('button', { name: 'Trả lại để chỉnh sửa' }))
   expect(await screen.findByText('Đã trả yêu cầu để chỉnh sửa.')).toBeTruthy()
@@ -55,4 +56,18 @@ it('redirects an old requestId query to the detail and keeps list filters', asyn
   render('/app/installation-requests?requestId=8&status=SUBMITTED&page=2')
   expect(await screen.findByRole('heading', { name: 'Chi tiết yêu cầu #8' })).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Yêu cầu lắp đặt' }).getAttribute('href')).toBe('/app/installation-requests?status=SUBMITTED&page=2')
+})
+
+it('shows the assigned technician, recorded schedule and current work stage on the request', async () => {
+  const job = { id: 7, status: 'TRAVELING', technicianName: 'Nguyễn Minh An', scheduledAt: '2090-01-12T03:00:00Z',
+    trip: { preparationMinutes: 30, installationMinutes: 90 }, history: [] }
+  const request = { id: 8, farmName: 'Trang trại A', status: 'APPROVED', requiresAcceptance: true,
+    assignment: { id: job.id, technicianName: job.technicianName } }
+  vi.spyOn(api, 'request').mockImplementation(async path => path === '/api/installation-jobs/7' ? job : request)
+  render('/app/installation-requests/8')
+  expect((await screen.findByRole('link', { name: 'Xem công việc' })).getAttribute('href')).toBe('/app/installation-jobs/7')
+  expect(await screen.findByText('Giờ hẹn đã lưu')).toBeTruthy()
+  expect(screen.getByText('1,5 giờ')).toBeTruthy()
+  expect(screen.getByText('Thực hiện').closest('li').getAttribute('aria-current')).toBe('step')
+  expect(screen.queryByRole('button', { name: 'Phân công KTV' })).toBeNull()
 })
