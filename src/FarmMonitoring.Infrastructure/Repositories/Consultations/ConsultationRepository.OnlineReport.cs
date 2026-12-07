@@ -818,7 +818,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
                 farmMarks.Any(x => x is not ("boundary" or "address" or "crop" or "monitoring" or "conditions"))) ||
             content.Zones.Concat(new[] { editor?.Zone, editor?.DrawingZone }.OfType<OnlineReportZone>()).Any(zone =>
             zone.VerifiedChecks is { Length: > 0 } marks && (channel != "ON_SITE" || marks.Distinct().Count() != marks.Length ||
-                marks.Any(x => x is not ("boundary" or "crop-type" or "growth" or "description" or "crop" or "power" or "terrain")))))
+                marks.Any(x => x is not ("boundary" or "name" or "crop-type" or "growth" or "description" or "crop" or "power" or "terrain")))))
             throw new FluentValidation.ValidationException("Chỉ đánh dấu các mục được hỗ trợ khi khảo sát tại vườn.");
         return content with { SurveyChannel = channel };
     }
@@ -893,6 +893,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
     {
         var content = ReadContent(row);
         return new(row.Id, row.ConsultationId, row.Revision, row.Version, row.Status.ToString(), row.EngineerId, name,
-            row.CreatedAt, row.SubmittedAt, row.ReviewerId, row.ReviewedAt, row.ReviewNote, content, SurveyVerification.Build(content));
+            row.CreatedAt, row.SubmittedAt, row.ReviewerId, row.ReviewedAt, row.ReviewNote, content,
+            SurveyVerification.Build(content, includeSurveyZoneNames: true));
     }
 }

@@ -17,7 +17,8 @@ public static class SurveyVerification
 {
     public static string ZoneKey(Guid key, string kind) => $"zone:{key:D}:{kind}";
 
-    public static SurveyCheck[] Build(OnlineReportContent report, IReadOnlyDictionary<Guid, int>? zoneIds = null)
+    public static SurveyCheck[] Build(OnlineReportContent report, IReadOnlyDictionary<Guid, int>? zoneIds = null,
+        bool includeSurveyZoneNames = false)
     {
         List<SurveyCheck> list = [];
         void Add(string id, string scope, string kind, string title, string? value, bool required, bool verified = false, int? zoneId = null)
@@ -45,10 +46,14 @@ public static class SurveyVerification
             if (zoneIds is not null && !zoneIds.ContainsKey(zone.Key)) continue;
             int? id = zoneIds?[zone.Key];
             var verified = report.SurveyChannel == "ON_SITE" ? zone.VerifiedChecks ?? [] : [];
+            var observed = onSite && zone.Verification == "ON_SITE_OBSERVED";
+            bool ZoneVerified(string kind, string? value) => !string.IsNullOrWhiteSpace(value) &&
+                (verified.Contains(kind) || (observed && kind is ("name" or "crop-type" or "growth" or "description" or "crop")));
             void Zone(string kind, string title, string? value, bool required = true)
-                => Add(ZoneKey(zone.Key, kind), zone.Name, kind, title, value, required,
-                    !string.IsNullOrWhiteSpace(value) && verified.Contains(kind), id);
+                => Add(ZoneKey(zone.Key, kind), zone.Name, kind, title, value, required, ZoneVerified(kind, value), id);
             Zone("boundary", "Ranh giới và diện tích", BoundaryValue(zone.Boundary));
+            if (onSite && includeSurveyZoneNames)
+                Zone("name", "Tên khu vực", zone.Name);
             if (report.VerificationVersion > 0)
             {
                 Zone("crop-type", "Cây trồng", zone.Crop);
@@ -62,7 +67,7 @@ public static class SurveyVerification
                 {
                     "GRID" => "Có điện lưới", "NO_GRID" => "Không có điện lưới", _ => null
                 });
-            if (zone.DeviceRecommendations?.Length > 0)
+            if (zone.DeviceRecommendations?.Length > 0 && (!onSite || !includeSurveyZoneNames || !string.IsNullOrWhiteSpace(zone.Terrain)))
                 Zone("terrain", "Địa hình lắp đặt", zone.Terrain);
             if (!string.IsNullOrWhiteSpace(zone.ToVerify))
                 Zone("additional", zone.ToVerify, null);

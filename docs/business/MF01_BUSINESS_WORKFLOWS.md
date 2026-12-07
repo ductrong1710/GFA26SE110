@@ -554,6 +554,7 @@ Sai lệch ảnh hưởng phạm vi quay về xác minh hoặc điều chỉnh p
 
 1. AE nhập thông tin khách cung cấp và vẽ ranh giới, kiểm Zone trong Farm và chồng lấn; lưu bản nháp rồi gửi Admin.
 2. Với khảo sát tại vườn phải đủ điều kiện đến và bắt đầu.
+   Khi AE lưu nguồn **Đã quan sát, kiểm tra thực tế tại vườn** cho khu vực, tổng quan đánh dấu tên, loại cây trồng, giai đoạn sinh trưởng, mô tả và tình trạng cây trồng đã xác minh nếu từng mục có dữ liệu.
    Trong bản nháp khảo sát tại vườn, AE có thể đánh dấu từng mục thông tin trang trại và khu vực có dữ liệu là **Đã xác minh** hoặc **Chưa xác minh**. Tổng quan hiển thị trạng thái từ bản nháp ngay khi xem lại và từ dữ liệu đã lưu khi mở báo cáo. Nếu AE sửa giá trị đã đánh dấu, mục đó cần được xác minh lại. Kết quả của kỹ thuật viên ở bước lắp đặt vẫn ghi nhận riêng.
 3. KTV đối chiếu thực địa ở giai đoạn lắp.
 
