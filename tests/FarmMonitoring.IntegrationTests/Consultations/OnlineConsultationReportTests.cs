@@ -527,6 +527,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             Assert.Equal(onlineCheckout ? "online-customer@example.com" : "owner@example.com", checkoutEmail.Recipient);
             Assert.Contains("Installation UAV", checkoutEmail.HtmlBody);
             Assert.Contains("Zone B", checkoutEmail.HtmlBody);
+            Assert.Contains("Giá/tháng", checkoutEmail.HtmlBody);
             Assert.Contains("Thanh toán đặt cọc", checkoutEmail.HtmlBody);
             var plan = await db.DeviceProposals.Include(proposal => proposal.Lines).SingleAsync(proposal => proposal.ConsultationId == id);
             Assert.Equal(2, plan.Lines.Count(line => line.EquipmentScope == "FARM" && line.SurveyZoneId is null));
