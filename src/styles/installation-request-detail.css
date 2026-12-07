@@ -143,3 +143,17 @@
   .installation-request-context .installation-request-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .installation-request-steps li { font-size: 12px; }
 }
+.installation-request-sheet { display: grid; min-width: 0; gap: 16px; padding: clamp(12px, 2vw, 24px); border: 1px solid var(--ui-border); border-radius: 14px; background: var(--ui-card); }
+.installation-request-sheet .installation-request-summary { border: 0; border-bottom: 1px solid var(--ui-border); border-radius: 0; }
+.installation-request-summary-actions { display: flex; justify-content: flex-end; grid-column: 1 / -1; gap: 8px; padding: 0 0 12px; }
+.installation-request-sheet .installation-request-assignment { border: 0; }
+.installation-request-sheet .installation-request-assignment > .app-ui-card-body { padding-inline: 0; }
+.installation-assignment-map .installation-assignment-destination { padding: 12px; }
+.installation-assignment-destination a { display: inline-flex; align-items: center; gap: 4px; }
+@media (min-width: 821px) {
+  .installation-request-detail .installation-assignment-compact fieldset:has(.installation-assignment-planning) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); align-items: start; }
+  .installation-assignment-planning { display: contents !important; }
+  .installation-assignment-compact fieldset:has(.installation-assignment-planning) > :not(.installation-assignment-planning) { grid-column: 1; }
+  .installation-assignment-planning .installation-assignment-map { grid-column: 2; grid-row: 1 / span 10; }
+  .installation-assignment-schedule > label { align-self: stretch; align-content: space-between; }
+}

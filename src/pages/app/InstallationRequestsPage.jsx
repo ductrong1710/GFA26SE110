@@ -132,8 +132,6 @@ const assignmentSteps = [
     'AWAITING_CUSTOMER_ACCEPTANCE', 'AWAITING_ACCEPTANCE_RESOLUTION']],
   ['Hoàn thành', ['APPROVED', 'OWNER_CONFIRMED', 'AWAITING_CONTRACT_CONFIRMATION', 'AWAITING_RENTAL_BALANCE']],
 ]
-const formatHours = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
-const hours = minutes => minutes == null ? null : formatHours.format(minutes / 60) + ' giờ'
 
 export function PaidInstallationRequestPage() {
   const { proposalId } = useParams()
@@ -209,20 +207,39 @@ function InstallationRequestDetail({ requestId }) {
   return <div className="app-ui installation-request-detail">
     <Breadcrumb parents={[{ to: backPath, label: 'Yêu cầu lắp đặt' }]} current={title} />
     <PageHeader className="installation-request-heading" title={title} actions={<>
-      {request && badge(request.status, status)}
       <Link className="app-ui-button" to={backPath}><Icon name="arrowLeft" size={17} /> Quay lại</Link>
     </>} />
     {!validId(requestId) && <p role="alert">Mã yêu cầu lắp đặt không hợp lệ.</p>}
     <ApiState vietnamese {...query} error={errorText(query.error, 'Không thể tải chi tiết yêu cầu lắp đặt.')} />
     {notice && <p role="status">{notice}</p>}
-    {request && <>
+    {request && <div className="installation-request-sheet">
+      <section aria-label="Trạng thái công việc">
+        <ol className="installation-request-steps">
+          {assignmentSteps.map(([label], index) => <li key={label} aria-current={currentStep === index ? 'step' : undefined}
+            data-complete={index < currentStep}><span className="installation-request-step-dot" aria-hidden="true" /><span>{label}</span></li>)}
+        </ol>
+      </section>
       <DetailCard className="installation-request-summary" title="Thông tin yêu cầu" icon="report">
         <Facts fields={[
-          ['Mã yêu cầu', '#' + request.id],
           ['Loại công việc', request.zoneExpansionId ? 'Lắp đặt khu vực mới' : request.rentalSupplementId
             ? 'Lắp đặt thiết bị bổ sung' : request.cropConversionId ? 'Lắp đặt khi chuyển đổi cây trồng' : 'Lắp đặt thiết bị'],
-          ['Trang trại', request.farmName ?? ('#' + request.farmId)], ['Địa chỉ', request.farmLocation],
+          ['Trang trại', request.farmName ?? ('#' + request.farmId)],
+          ['Phân công', technicianName || 'Chưa phân công kỹ thuật viên'],
+          ['Trạng thái', badge(request.status, status)],
         ]} />
+        <div className="installation-request-summary-actions">
+          {canAssign && <a className="app-ui-button app-ui-button--primary" href="#installation-assignment"
+            onClick={event => {
+              event.preventDefault()
+              if (activeTab !== 'assignment') setParams(previous => {
+                const next = new URLSearchParams(previous)
+                next.set('section', 'assignment')
+                return next
+              })
+              else document.getElementById('installation-assignment')?.focus()
+            }}>Phân công KTV</a>}
+          {assignment?.id && can(P.INSTALLATION_JOBS_VIEW) && <Link className="app-ui-button" to={'/app/installation-jobs/' + assignment.id}>Xem công việc</Link>}
+        </div>
       </DetailCard>
       <Tabs className="installation-request-tabs" activeKey={activeTab} animated={false} destroyOnHidden={false}
         onChange={key => setParams(previous => {
@@ -231,12 +248,14 @@ function InstallationRequestDetail({ requestId }) {
           return next
         })} items={[
         { key: 'assignment', label: 'Lịch và phân công', children: <div className="installation-request-workspace">
-        <DetailCard className="installation-request-assignment" title="Nội dung phân công" icon="clipboardList">
+        <DetailCard id="installation-assignment" tabIndex={-1} className="installation-request-assignment" title="Nội dung phân công" icon="clipboardList">
           <ApiState vietnamese {...jobQuery} error={errorText(jobQuery.error, 'Không thể tải thông tin phân công.')} />
           {contractPending && <p>{contractGate.error?.message ?? (contractGate.loading ? 'Đang kiểm tra điều kiện triển khai…' : request.zoneExpansionId ? 'Cần xác nhận báo giá dự kiến và giữ kho hợp lệ.' : 'Khách hàng cần xác nhận hợp đồng trước khi phân công.')}
             {contractGate.data?.contractId && <> <Link to={'/app/rental-contracts/electronic/' + contractGate.data.contractId}>Xem hợp đồng</Link></>}</p>}
-          {job?.trip && <details className="installation-request-saved-trip">
-            <summary>Lịch công tác đã lưu</summary><InstallationTripTimes trip={job.trip} />
+          {job && <details className="installation-request-saved-trip">
+            <summary>Lịch công tác đã lưu</summary>
+            <Facts fields={[['Giờ hẹn đã lưu', date(job.scheduledAt)], ['Hạn tiếp nhận', date(job.acceptanceDeadlineAt)]]} />
+            {job.trip && <InstallationTripTimes trip={job.trip} />}
           </details>}
           {canAssign && <JobAssignmentForm key={job ? job.id + ':' + job.revision : request.id} requestId={request.id} job={job}
             vietnamese compact farmAddress={request.farmLocation} requiresAcceptance={request.requiresAcceptance}
@@ -246,35 +265,6 @@ function InstallationRequestDetail({ requestId }) {
               ? 'Yêu cầu cần được duyệt trước khi phân công.' : 'Chưa có nội dung phân công.'}
           </p>}
         </DetailCard>
-        <div className="installation-request-context">
-          <DetailCard title="Người thực hiện" icon="userCheck">
-            <div className="installation-request-assignee">
-              <span className="installation-request-avatar" aria-hidden="true">{technicianName
-                ? technicianName.split(/\s+/).slice(-2).map(part => part[0]).join('').toUpperCase()
-                : <Icon name="userCheck" size={22} />}</span>
-              <div><strong>{technicianName || 'Chưa phân công kỹ thuật viên'}</strong>
-                {technicianName && <p>{labels[jobStatus] ?? 'Kỹ thuật viên'}</p>}</div>
-              {assignment?.id && can(P.INSTALLATION_JOBS_VIEW) && <Link className="app-ui-button" to={'/app/installation-jobs/' + assignment.id}>
-                Xem công việc <Icon name="arrowRight" size={16} />
-              </Link>}
-            </div>
-          </DetailCard>
-          <DetailCard title="Thời hạn phân công" icon="clock3">
-            <Facts fields={[
-              ['Lịch đề nghị từ báo cáo AE', date(request.requestedInstallationAt)],
-              ['Thời gian chuẩn bị', hours(job?.trip?.preparationMinutes)],
-              ['Thời gian lắp đặt', hours(job?.trip?.installationMinutes)],
-              ...(job?.scheduledAt ? [['Giờ hẹn đã lưu', date(job.scheduledAt)]] : []),
-              ...(job?.acceptanceDeadlineAt ? [['Hạn tiếp nhận', date(job.acceptanceDeadlineAt)]] : []),
-            ]} />
-          </DetailCard>
-          <DetailCard title="Trạng thái công việc" icon="check">
-            <ol className="installation-request-steps">
-              {assignmentSteps.map(([label], index) => <li key={label} aria-current={currentStep === index ? 'step' : undefined}
-                data-complete={index < currentStep}><span className="installation-request-step-dot" aria-hidden="true" /><span>{label}</span></li>)}
-            </ol>
-          </DetailCard>
-        </div>
       </div> },
       { key: 'history', label: 'Lịch sử', children: <DetailCard title="Lịch sử phân công" icon="history">
         {job?.history?.length ? <DataTable vietnamese caption="Lịch sử phân công" rows={job.history} columns={[
@@ -332,7 +322,7 @@ function InstallationRequestDetail({ requestId }) {
       </DetailCard>}
       </div> },
       ]} />
-    </>}
+    </div>}
   </div>
 }
 

@@ -5,7 +5,7 @@ import { listAll } from '../../services/api/resources'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import ApiState from './ApiState'
 import Icon from '../Icon'
-import SiteVisitRouteMap from './SiteVisitRouteMap'
+import SiteVisitRouteMap, { routeDistance, routeDuration } from './SiteVisitRouteMap'
 
 const duration = seconds => Number.isFinite(seconds) && seconds >= 0
   ? `${Math.floor(seconds / 60)} phút ${seconds % 60} giây` : '—'
@@ -56,6 +56,13 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
   const tripKey = JSON.stringify(trip)
   const plan = validTrip && preview?.key === tripKey ? preview.plan : null
   const offices = useApiQuery('installation-offices', signal => api.request('/api/site-visit-offices', { signal }), requiresAcceptance)
+  const destinationPreview = useApiQuery(JSON.stringify(['installation-destination', requestId]),
+    signal => api.request('/api/installation-requests/' + requestId + '/route-preview', { signal, toast: false }),
+    Boolean(compact && requiresAcceptance && requestId))
+  const routePreview = useApiQuery(JSON.stringify(['installation-route', requestId, values.officeCode]),
+    signal => api.request('/api/installation-requests/' + requestId + '/route-preview',
+      { signal, query: { officeCode: values.officeCode }, toast: false }),
+    Boolean(compact && requiresAcceptance && requestId && values.officeCode))
   const appointment = plan ? (plan.appointmentAt ?? trip.appointmentAt)
     : !requiresAcceptance && futureAppointment ? from.toISOString() : null
   const end = plan?.expectedReturnAt ?? (appointment ? new Date(Date.parse(appointment) + 7200000).toISOString() : null)
@@ -115,10 +122,8 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
   const formClass = compact ? 'management-form installation-assignment-compact' : 'management-form'
   if (requiresAcceptance) {
     const office = offices.data?.find(item => item.code === values.officeCode)
-    const geometry = plan?.outboundGeometry
-    const endpoint = geometry?.at(-1)
-    const route = geometry?.length >= 2 && { systemRoute: { geometry,
-      distanceMeters: plan.outboundMeters, durationSeconds: plan.outboundSeconds } }
+    const road = routePreview.data?.route
+    const destination = routePreview.data?.destination ?? destinationPreview.data?.destination
     const scheduleFields = <>
       <label>Trụ sở<select required {...field('officeCode')}>
         <option value="">Chọn trụ sở</option>
@@ -130,9 +135,9 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       {expiredAppointment && <p id={appointmentWarningId} role="status">
         Giờ hẹn đã qua. Chọn giờ mới trong tương lai để tính lịch công tác.
       </p>}
-      <label>Thời gian chuẩn bị (HH:MM)<input inputMode="numeric" placeholder="00:30" required
+      <label>Thời gian chuẩn bị<input inputMode="numeric" placeholder="00:30" required
         aria-invalid={Boolean(values.preparationHours && preparationMinutes === null)} {...durationField('preparationHours')} /></label>
-      <label>Thời gian lắp đặt dự kiến (HH:MM)<input inputMode="numeric" placeholder="01:30" required
+      <label>Thời gian lắp đặt dự kiến<input inputMode="numeric" placeholder="01:30" required
         aria-invalid={Boolean(values.installationHours && !(installationMinutes > 0))} {...durationField('installationHours')} /></label>
     </>
     const previewButton = <button type="button" className="app-ui-button" disabled={!validTrip || previewing} onClick={previewTrip}>
@@ -151,18 +156,20 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       <fieldset disabled={pending || previewing} className="management-form">
         {compact ? <section aria-label="Tuyến đường và lịch công tác" className="installation-assignment-planning">
           <div className="installation-assignment-controls">
+            <div className="installation-assignment-schedule">{scheduleFields}</div>
+            <div className="installation-assignment-actions">{previewButton}</div>
+          </div>
+          <div className="installation-assignment-map">
             {farmAddress && <div className="installation-assignment-destination"><strong>Điểm đến (B)</strong>
               {/^https:\/\/maps\.app\.goo\.gl\/[\w-]+\/?$/.test(farmAddress)
                 ? <a href={farmAddress} target="_blank" rel="noreferrer">Xem địa chỉ trên Google Maps <Icon name="arrow" size={15} /></a>
                 : <span>{farmAddress}</span>}
             </div>}
-            <div className="installation-assignment-schedule">{scheduleFields}</div>
-            <div className="installation-assignment-actions">{previewButton}</div>
-          </div>
-          <div className="installation-assignment-map">
-            {office?.coordinates ? <SiteVisitRouteMap readOnly compact origin={office.coordinates}
-              destination={endpoint && { latitude: endpoint[1], longitude: endpoint[0] }} route={route || undefined} />
-              : <p>Chọn trụ sở để xem bản đồ tuyến đường.</p>}
+            <ApiState vietnamese {...destinationPreview} />
+            <ApiState vietnamese {...routePreview} />
+            {road && <p role="status">Chiều đi · {routeDistance(road.distanceMeters)} · {routeDuration(road.durationSeconds)}</p>}
+            <SiteVisitRouteMap readOnly compact origin={office?.coordinates}
+              destination={destination} route={road ? { systemRoute: road } : undefined} />
           </div>
         </section> : scheduleFields}
         {((values.preparationHours && preparationMinutes === null) || (values.installationHours && !(installationMinutes > 0))) &&

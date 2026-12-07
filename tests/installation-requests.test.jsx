@@ -68,7 +68,7 @@ it('shows the assigned technician, recorded schedule and current work stage on t
   render('/app/installation-requests/8')
   expect((await screen.findByRole('link', { name: 'Xem công việc' })).getAttribute('href')).toBe('/app/installation-jobs/7')
   expect(await screen.findByText('Giờ hẹn đã lưu')).toBeTruthy()
-  expect(screen.getByText('1,5 giờ')).toBeTruthy()
+  expect(screen.getByText('Nguyễn Minh An')).toBeTruthy()
   expect(screen.getByText('Thực hiện').closest('li').getAttribute('aria-current')).toBe('step')
   expect(screen.queryByRole('button', { name: 'Phân công KTV' })).toBeNull()
   fireEvent.click(screen.getByRole('tab', { name: 'Lịch sử' }))
