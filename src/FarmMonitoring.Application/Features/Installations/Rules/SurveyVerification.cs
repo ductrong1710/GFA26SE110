@@ -23,18 +23,22 @@ public static class SurveyVerification
         void Add(string id, string scope, string kind, string title, string? value, bool required, bool verified = false, int? zoneId = null)
             => list.Add(new(id, scope, kind, title, value, (required && !verified) || (report.VerificationVersion > 0 && verified), verified, zoneId, report.VerificationVersion > 0));
 
-        Add("farm:boundary", "Trang trại", "boundary", "Ranh giới và diện tích", BoundaryValue(report.Boundary), !report.IsZoneExpansion);
+        var onSite = report.SurveyChannel == "ON_SITE";
+        void Farm(string kind, string title, string? value, bool required = true, bool legacyVerified = false) =>
+            Add($"farm:{kind}", "Trang trại", kind, title, value, required,
+                onSite && !string.IsNullOrWhiteSpace(value) && (report.VerifiedFarmChecks?.Contains(kind) ?? legacyVerified));
+
+        Farm("boundary", "Ranh giới và diện tích", BoundaryValue(report.Boundary), !report.IsZoneExpansion);
         var checkFarmConditions = report.SurveyChannel != "ON_SITE" || report.IsCropConversion || !string.IsNullOrWhiteSpace(report.Description);
         if (checkFarmConditions && !report.IsZoneExpansion && report.Verification is ("ESTIMATED" or "UNVERIFIED"))
-            Add("farm:conditions", "Trang trại", "conditions", "Tình trạng trang trại", report.Description, true);
+            Farm("conditions", "Tình trạng trang trại", report.Description);
         if (report.VerificationVersion > 0)
         {
-            Add("farm:address", "Trang trại", "address", "Địa chỉ", report.Address, true);
-            Add("farm:crop", "Trang trại", "crop", "Cây trồng chính", report.Crop, true);
-            Add("farm:monitoring", "Trang trại", "monitoring", "Nhu cầu giám sát", report.MonitoringNeeds, true);
+            Farm("address", "Địa chỉ", report.Address);
+            Farm("crop", "Cây trồng chính", report.Crop);
+            Farm("monitoring", "Nhu cầu giám sát", report.MonitoringNeeds);
             if (checkFarmConditions && report.Verification is not ("ESTIMATED" or "UNVERIFIED"))
-                Add("farm:conditions", "Trang trại", "conditions", "Tình trạng trang trại", report.Description, true,
-                    report.SurveyChannel == "ON_SITE" && report.Verification == "ON_SITE_OBSERVED");
+                Farm("conditions", "Tình trạng trang trại", report.Description, legacyVerified: report.Verification == "ON_SITE_OBSERVED");
         }
         foreach (var zone in report.Zones)
         {

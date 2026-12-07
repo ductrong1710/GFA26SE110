@@ -813,10 +813,13 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             content.FieldClosure is not null || editor?.FieldBoundary is not null || HasFieldZone(editor?.Zone) ||
             HasFieldZone(editor?.DrawingZone) || HasFieldMetadata(editor?.BoundaryEdit?.Points) || content.Zones.Any(HasFieldZone)))
             throw new FluentValidation.ValidationException("Nguồn khảo sát thực tế chỉ được sử dụng sau khi hoàn thành khảo sát tại vườn.");
-        if (content.Zones.Concat(new[] { editor?.Zone, editor?.DrawingZone }.OfType<OnlineReportZone>()).Any(zone =>
+        if (content.VerifiedFarmChecks is { Length: > 0 } farmMarks && (channel != "ON_SITE" ||
+                farmMarks.Distinct().Count() != farmMarks.Length ||
+                farmMarks.Any(x => x is not ("boundary" or "address" or "crop" or "monitoring" or "conditions"))) ||
+            content.Zones.Concat(new[] { editor?.Zone, editor?.DrawingZone }.OfType<OnlineReportZone>()).Any(zone =>
             zone.VerifiedChecks is { Length: > 0 } marks && (channel != "ON_SITE" || marks.Distinct().Count() != marks.Length ||
-                marks.Any(x => x is not ("crop" or "power" or "terrain")))))
-            throw new FluentValidation.ValidationException("Chỉ xác minh từng mục canh tác, nguồn điện và địa hình khi khảo sát tại vườn.");
+                marks.Any(x => x is not ("boundary" or "crop-type" or "growth" or "description" or "crop" or "power" or "terrain")))))
+            throw new FluentValidation.ValidationException("Chỉ đánh dấu các mục được hỗ trợ khi khảo sát tại vườn.");
         return content with { SurveyChannel = channel };
     }
 
