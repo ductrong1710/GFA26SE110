@@ -9,14 +9,6 @@
 .installation-request-tab-content { display: grid; gap: var(--request-gap); }
 .installation-request-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { color: var(--ui-primary); font-weight: 700; }
 .installation-request-tabs .ant-tabs-ink-bar { background: var(--ui-primary); }
-.installation-request-detail > .installation-request-heading { align-items: center; }
-.installation-request-heading > .app-ui-actions { gap: 10px; }
-.installation-request-heading .app-ui-button { white-space: nowrap; }
-.installation-request-heading .app-ui-status-badge { min-height: 36px; padding-inline: 12px; }
-.installation-request-heading [data-status='READY_TO_ASSIGN'] {
-  --ui-tone: var(--ui-warning);
-  --ui-tone-bg: var(--ui-warning-bg);
-}
 
 .installation-request-detail .app-ui-section-card { border-radius: 12px; }
 .installation-request-detail .app-ui-card-header {
@@ -126,7 +118,6 @@
   .installation-assignment-planning, .installation-request-context { grid-template-columns: minmax(0, 1fr); }
   .installation-request-workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'assignment' 'context'; }
   .installation-request-records { grid-template-columns: minmax(0, 1fr); }
-  .installation-request-heading > .app-ui-actions { width: auto; }
 }
 
 @media (max-width: 520px) {

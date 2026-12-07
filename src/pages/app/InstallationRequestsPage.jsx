@@ -207,9 +207,7 @@ function InstallationRequestDetail({ requestId }) {
 
   return <div className="app-ui installation-request-detail">
     <Breadcrumb parents={[{ to: backPath, label: 'Yêu cầu lắp đặt' }]} current={title} />
-    <PageHeader className="installation-request-heading" title={title} actions={<>
-      <Link className="app-ui-button" to={backPath}><Icon name="arrowLeft" size={17} /> Quay lại</Link>
-    </>} />
+    <PageHeader className="installation-request-heading" title={title} />
     {!validId(requestId) && <p role="alert">Mã yêu cầu lắp đặt không hợp lệ.</p>}
     <ApiState vietnamese {...query} error={errorText(query.error, 'Không thể tải chi tiết yêu cầu lắp đặt.')} />
     {notice && <p role="status">{notice}</p>}
