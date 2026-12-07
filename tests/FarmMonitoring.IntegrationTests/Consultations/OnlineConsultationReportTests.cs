@@ -522,9 +522,8 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             await using var paymentScope = factory.Services.CreateAsyncScope();
             var checkoutService = new PayOsService(paymentScope.ServiceProvider.GetRequiredService<IPayOsRepository>(),
                 paymentProvider, new PayOsRentalDepositTests.Actor(adminId), TimeProvider.System);
-            var checkout = verifyActivation is null
-                ? Assert.IsType<PayOsCheckout>(await checkoutService.CheckoutRentalDepositAsync(id, plan.Id, default))
-                : await checkoutService.RentalDepositCheckoutViewAsync(id, plan.Id, default);
+            // Approval runs on the standard host. Create the payment attempt on the isolated payment fixture.
+            var checkout = Assert.IsType<PayOsCheckout>(await checkoutService.CheckoutRentalDepositAsync(id, plan.Id, default));
             var callback = JsonSerializer.Serialize(new PayOsVerifiedWebhook(true, "00", checkout.OrderCode, amount.InitialPaymentVnd,
                 checkout.PaymentLinkId, "farm-rental-payment", DateTimeOffset.UtcNow.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)));
             if (paymentHost is null)
