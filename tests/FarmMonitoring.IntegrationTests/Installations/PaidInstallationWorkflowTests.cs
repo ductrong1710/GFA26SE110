@@ -2275,6 +2275,51 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             (await ReadAsync(await owner.GetAsync(legacyPath))).GetProperty("document").GetProperty("acceptedAt").GetString());
     }
 
+    [Fact]
+    public async Task SmartFarmDefaultsAreInitializedOnceAndPublishedAsAnImmutableVersion()
+    {
+        using var admin = await LoginAsync("admin@example.com");
+        using var owner = await LoginAsync("owner@example.com");
+        const string terms = "/api/electronic-rentals/terms";
+        using var denied = await owner.PostAsync(terms + "/initialize", null);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var ownerHistory = await owner.GetAsync(terms + "/history");
+        Assert.Equal(HttpStatusCode.Forbidden, ownerHistory.StatusCode);
+        var initialized = await Task.WhenAll(Enumerable.Range(0, 2)
+            .Select(async _ => (await ReadAsync(await admin.PostAsync(terms + "/initialize", null))).GetInt32()));
+        Assert.Equal(initialized[0], initialized[1]);
+        var version = await ReadAsync(await admin.GetAsync(terms + "/" + initialized[0]));
+        var content = version.GetProperty("terms").GetString()!;
+        Assert.Equal("0000000000", version.GetProperty("taxId").GetString());
+        Assert.Equal(19, System.Text.RegularExpressions.Regex.Matches(content, @"(?m)^Điều \d+\.").Count);
+        Assert.Contains("Mọi thay đổi phát sinh sau đó", content);
+        Assert.Single((await ReadAsync(await admin.GetAsync(terms + "/history"))).EnumerateArray());
+
+        var (proposalId, _, _) = await SeedPaidAsync("owner@example.com");
+        var dossier = await ReadAsync(await admin.PostAsJsonAsync($"/api/installation-dossiers/{proposalId}/confirm-paid", new ConfirmPaidDossier(1)));
+        var requestId = dossier.GetProperty("installationRequestId").GetInt32();
+        var gate = await ReadAsync(await admin.GetAsync($"/api/electronic-rentals/assignment/{requestId}"));
+        var endpoint = "/api/electronic-rentals/" + gate.GetProperty("contractId").GetInt32();
+        var tenant = new { name = "Nguyễn Văn Kiểm Thử", identityNumber = "000000000001",
+            phone = "0900000000", email = "tenant-fixture@example.test", address = "Cần Thơ" };
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync(endpoint + "/tenant", tenant)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(endpoint + "/tenant/review", new { revision = 1, approve = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(endpoint + "/publish", null)).StatusCode);
+        var published = (await ReadAsync(await admin.GetAsync(endpoint))).GetProperty("document");
+        Assert.Equal(initialized[0], published.GetProperty("termsVersionId").GetInt32());
+        var pdf = await owner.GetByteArrayAsync(endpoint + "/documents/1");
+        Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(pdf, 0, 5));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<RentalDocument>().SingleAsync();
+        Assert.Contains(content, stored.Content);
+
+        var revised = await ReadAsync(await admin.PostAsJsonAsync(terms, new { company = "SmartFarm phiên bản sau", address = "Cần Thơ",
+            taxId = "0000000000", representative = "Đại diện kiểm thử", contact = "test@example.test", terms = content }));
+        Assert.Equal(revised.GetInt32(), (await ReadAsync(await admin.PostAsync(terms + "/initialize", null))).GetInt32());
+        Assert.Equal(pdf, await owner.GetByteArrayAsync(endpoint + "/documents/1"));
+        Assert.Equal(2, (await ReadAsync(await admin.GetAsync(terms + "/history"))).GetArrayLength());
+    }
+
     internal static async Task<string> PublishAndSignAsync(HttpClient admin, HttpClient owner, int requestId, HttpClient? outsider = null,
         HttpStatusCode outsiderStatus = HttpStatusCode.Forbidden, bool replaceUnsigned = false, Func<Task>? afterTermsSaved = null)
     {

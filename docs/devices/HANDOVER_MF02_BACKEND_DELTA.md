@@ -762,3 +762,9 @@ Backend kiểm tra thiết bị chịu tác động theo Zone và đối chiếu
 MF01 có thể duyệt báo cáo chứa UAV và UAV Gateway cấp trang trại, đồng thời tạo phương án, giữ tồn theo SKU và ghi nhận tiền cọc trong cùng giao dịch. Các dòng cấp trang trại có `EquipmentScope = FARM` và `SurveyZoneId = null`. Điểm lắp đặt, serial, phân công KTV và kết quả kiểm thử lắp đặt thuộc các bước sau.
 
 Phương án có thiết bị cấp Farm giữ tồn 48 giờ kể từ khi duyệt và gửi link PayOS đến email trên hồ sơ, kể cả khi khách chưa có tài khoản. Khi PayOS xác nhận đã hết hạn và chưa thu tiền, tồn tạm được giải phóng. Giao dịch chưa xác minh vẫn chờ đối soát. Webhook hợp lệ xác nhận giữ tồn và xếp hàng gửi biên nhận một lần theo giao dịch. Admin tiếp tục xác nhận hồ sơ đã đặt cọc để cấp tài khoản FarmOwner nếu cần và chuyển sang quy trình lắp đặt. Quyền thao tác thực địa MF02 áp dụng theo luồng lắp đặt hiện hành.
+
+### Điều khoản mặc định MF01 V1.0
+
+Admin khởi tạo hồ sơ và 19 điều khoản qua `POST /api/electronic-rentals/terms/initialize`. Khi đã có phiên bản, thao tác này trả phiên bản hiện hành. `GET /api/electronic-rentals/terms/history` và `GET /api/electronic-rentals/terms/{version}` phục vụ xem bản lưu. Các PDF tiếp tục dùng snapshot và ID phiên bản được ghi tại thời điểm phát hành.
+
+Bộ điều khoản ghi ba chuyến UAV mỗi ngày, video miễn phí tối đa 21 video trong bảy ngày đầu, lưu video 30 hoặc 90 ngày và mua thêm chuyến bay. Việc khởi tạo bộ điều khoản không kích hoạt lịch bay, ghi video, lưu trữ hoặc thanh toán dịch vụ UAV. Phần tích hợp vận hành UAV và lưu trữ tiếp tục theo phạm vi MF02/B10. Bảo hành và lịch bảo trì lấy mốc từ luồng kích hoạt hiện hành. Thu hồi từng Zone dùng quy trình B9.8 hiện có.

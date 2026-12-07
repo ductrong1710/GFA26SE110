@@ -15,6 +15,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
 {
     public const string Consent = "Tôi xác nhận đã đọc, hiểu và đồng ý với toàn bộ nội dung và điều khoản của hợp đồng thuê thiết bị.";
     public sealed record TermsInput(string Company, string Address, string TaxId, string Representative, string Contact, string Terms);
+    public sealed record TermsHistoryItem(int Id, int AuthorId, DateTimeOffset CreatedAt);
     public sealed record Confirmation(int Version, string Sha256, bool Agreed);
     public sealed record SurveyZoneSnapshot(Guid Key, string? Crop, decimal? DeclaredAreaHa, double? PolygonAreaM2,
         FarmMonitoring.Application.Features.Farms.BoundaryPolygon? Boundary = null);
@@ -132,6 +133,49 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
     public async Task<int> SaveTermsAsync(int user, TermsInput input, CancellationToken ct)
     {
         if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockTermsAsync(ct);
+        var id = await InsertTermsAsync(user, input, ct);
+        await transaction.CommitAsync(ct);
+        return id;
+    }
+
+    public async Task<int> InitializeTermsAsync(int user, CancellationToken ct)
+    {
+        if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockTermsAsync(ct);
+        var current = await db.Set<RentalTermsVersion>().MaxAsync(x => (int?)x.Id, ct);
+        if (current is int currentId) return currentId;
+        using var stream = typeof(ElectronicRentalRepository).Assembly.GetManifestResourceStream("SmartFarm.Rental.Terms.V1.txt")
+            ?? throw new InvalidOperationException("Không tìm thấy tài liệu điều khoản SmartFarm MF01 V1.0.");
+        using var reader = new StreamReader(stream);
+        var content = await reader.ReadToEndAsync(ct);
+        var id = await InsertTermsAsync(user, new("Công ty TNHH Công nghệ Nông nghiệp SmartFarm",
+            "TP. Hồ Chí Minh, Việt Nam", "0000000000", "Hoàng Nhật Lệ · Giám đốc", "farm.vn2026@gmail.com", content), ct);
+        await transaction.CommitAsync(ct);
+        return id;
+    }
+
+    public async Task<TermsHistoryItem[]> TermsHistoryAsync(int user, CancellationToken ct)
+    {
+        if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
+        return await db.Set<RentalTermsVersion>().AsNoTracking().OrderByDescending(x => x.Id)
+            .Select(x => new TermsHistoryItem(x.Id, x.AuthorId, x.CreatedAt)).ToArrayAsync(ct);
+    }
+
+    public async Task<RentalTermsVersion> TermsVersionAsync(int user, int version, CancellationToken ct)
+    {
+        if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
+        return await db.Set<RentalTermsVersion>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == version, ct)
+            ?? throw new NotFoundException("Không tìm thấy phiên bản điều khoản.");
+    }
+
+    private Task<int> LockTermsAsync(CancellationToken ct) =>
+        db.Database.ExecuteSqlRawAsync("LOCK TABLE rental_terms_versions IN SHARE ROW EXCLUSIVE MODE", ct);
+
+    private async Task<int> InsertTermsAsync(int user, TermsInput input, CancellationToken ct)
+    {
         var fields = new[] { input.Company, input.Address, input.TaxId, input.Representative, input.Contact };
         if (fields.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 300) || string.IsNullOrWhiteSpace(input.Terms) || input.Terms.Length > 32000)
             throw new ValidationException("Nhập đầy đủ thông tin doanh nghiệp và điều khoản đã được phê duyệt.");

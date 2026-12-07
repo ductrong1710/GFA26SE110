@@ -2,6 +2,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="FarmMonitoring.IntegrationTests" />
     <EmbeddedResource Include="Integrations/Email/SmartFarmLogo.png" LogicalName="SmartFarm.Email.Logo.png" />
+    <EmbeddedResource Include="Integrations/Documents/SmartFarmRentalTermsV1.txt" LogicalName="SmartFarm.Rental.Terms.V1.txt" />
     <ProjectReference Include="../FarmMonitoring.Application/FarmMonitoring.Application.csproj" />
     <ProjectReference Include="../FarmMonitoring.Domain/FarmMonitoring.Domain.csproj" />
   </ItemGroup>

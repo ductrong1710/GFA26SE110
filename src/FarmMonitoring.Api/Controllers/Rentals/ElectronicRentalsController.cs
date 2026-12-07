@@ -37,6 +37,18 @@ public sealed class ElectronicRentalsController(ElectronicRentalRepository renta
     public async Task<ApiResponse<int>> SaveTerms(ElectronicRentalRepository.TermsInput input, CancellationToken ct) =>
         ApiResponse<int>.Ok(await rentals.SaveTermsAsync(Actor, input, ct));
 
+    [HttpPost("terms/initialize")]
+    public async Task<ApiResponse<int>> InitializeTerms(CancellationToken ct) =>
+        ApiResponse<int>.Ok(await rentals.InitializeTermsAsync(Actor, ct));
+
+    [HttpGet("terms/history")]
+    public async Task<ApiResponse<ElectronicRentalRepository.TermsHistoryItem[]>> TermsHistory(CancellationToken ct) =>
+        ApiResponse<ElectronicRentalRepository.TermsHistoryItem[]>.Ok(await rentals.TermsHistoryAsync(Actor, ct));
+
+    [HttpGet("terms/{version:int}")]
+    public async Task<ApiResponse<RentalTermsVersion>> TermsVersion(int version, CancellationToken ct) =>
+        ApiResponse<RentalTermsVersion>.Ok(await rentals.TermsVersionAsync(Actor, version, ct));
+
     [HttpPost("{id:int}/publish")]
     public async Task<IActionResult> Publish(int id, CancellationToken ct)
     {

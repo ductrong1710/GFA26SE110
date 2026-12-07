@@ -1,0 +1,296 @@
+Bộ điều khoản mặc định SmartFarm MF01 · V1.0
+
+Điều 1. Đối tượng và phạm vi hợp đồng
+
+Bên A là Công ty TNHH Công nghệ Nông nghiệp SmartFarm, đơn vị cung cấp dịch vụ cho thuê thiết bị và giải pháp giám sát nông nghiệp thông minh.
+
+Bên B là khách hàng thuê thiết bị và sử dụng dịch vụ SmartFarm.
+
+Bên A cung cấp thiết bị IoT, UAV, thiết bị kết nối, dịch vụ lắp đặt, thu thập dữ liệu, giám sát nông nghiệp và các dịch vụ bổ sung theo phương án thuê đã được hai bên xác nhận.
+
+Phạm vi cung cấp được xác định theo thông tin trang trại, khu vực canh tác, danh sách thiết bị và dịch vụ ghi nhận trong hợp đồng.
+
+Điều 2. Danh sách thiết bị và phạm vi sử dụng
+
+Thiết bị thuê được phân thành hai nhóm:
+
+1. Thiết bị dùng chung cấp trang trại, bao gồm UAV, UAV Gateway và các thiết bị dùng chung khác theo phương án thuê.
+2. Thiết bị theo từng khu vực canh tác, bao gồm Sensor Gateway, cảm biến và các thiết bị tương ứng với nhu cầu giám sát của từng Zone.
+
+Danh sách thiết bị, số lượng, đơn giá, thời hạn thuê và thành tiền được thể hiện trong nội dung hợp đồng.
+
+Thiết bị dùng chung cấp Farm không được tính trùng chi phí theo số lượng Zone.
+
+Quyền sở hữu thiết bị vẫn thuộc Bên A trong suốt thời gian thuê.
+
+Bên B được quyền sử dụng thiết bị và dịch vụ trong phạm vi hợp đồng còn hiệu lực.
+
+Điều 3. Giá trị hợp đồng và phương thức thanh toán
+
+Giá trị hợp đồng được xác định dựa trên danh sách thiết bị, số lượng, đơn giá thuê, thời gian thuê và các dịch vụ bổ sung đã được xác nhận.
+
+Thanh toán được chia thành hai đợt:
+
+Đợt 1 – Thanh toán đặt cọc
+
+- Thanh toán 30% tổng giá trị thuê thiết bị.
+- Thanh toán 100% phí CropFlex nếu có đăng ký.
+- Thời hạn thanh toán mặc định là 48 giờ kể từ khi phương án thuê được phê duyệt.
+
+Bên B nhận thông tin phương án thuê và đường dẫn thanh toán qua email.
+
+Đợt 2 – Thanh toán phần còn lại
+
+- Thanh toán 70% giá trị thuê thiết bị còn lại sau khi hoàn thành nghiệm thu lắp đặt.
+
+Thanh toán được thực hiện thông qua phương thức thanh toán do hệ thống cung cấp.
+
+Giao dịch chỉ được xác nhận thành công sau khi hệ thống kiểm tra và xác minh kết quả thanh toán.
+
+Các trường hợp thanh toán sai số tiền, thanh toán muộn hoặc giao dịch không xác định được xử lý theo quy trình đối soát của Bên A.
+
+Điều 4. Thời hạn thuê và hiệu lực sử dụng dịch vụ
+
+Thời hạn thuê được xác định theo phương án thuê và thông tin ghi nhận trong hợp đồng.
+
+Thời điểm xác nhận hợp đồng điện tử không mặc nhiên là thời điểm bắt đầu tính thời gian thuê.
+
+Thời gian thuê và quyền sử dụng dịch vụ được kích hoạt sau khi đáp ứng đầy đủ các điều kiện nghiệm thu, thanh toán và kích hoạt theo quy trình SmartFarm.
+
+Mỗi Zone có thể có thời hạn thuê riêng.
+
+Việc gia hạn hoặc bổ sung khu vực canh tác không tự động thay đổi thời hạn thuê của các Zone khác.
+
+Điều 5. Lắp đặt, kiểm tra và nghiệm thu
+
+Bên A chịu trách nhiệm bố trí kỹ thuật viên thực hiện lắp đặt theo phương án đã được xác nhận.
+
+Bên B phối hợp cung cấp quyền tiếp cận trang trại và điều kiện cần thiết để thực hiện lắp đặt.
+
+Sau khi lắp đặt, Bên A thực hiện kiểm tra hoạt động thiết bị, kết nối và khả năng thu thập dữ liệu.
+
+Trường hợp thiết bị không hoạt động đúng yêu cầu, Bên A thực hiện sửa chữa, thay thế hoặc bố trí chuyến lắp đặt bổ sung nếu cần thiết.
+
+Kết quả nghiệm thu được ghi nhận trên hệ thống SmartFarm.
+
+Bên B thực hiện xác nhận nghiệm thu theo quy trình được cung cấp.
+
+Điều 6. Dịch vụ giám sát và thu thập dữ liệu IoT
+
+Bên A cung cấp dịch vụ thu thập và hiển thị dữ liệu từ các thiết bị cảm biến thuộc phạm vi thuê của Bên B.
+
+Các thông số giám sát phụ thuộc vào loại cảm biến thực tế được thuê và lắp đặt.
+
+Bên B được truy cập dữ liệu thông qua tài khoản SmartFarm được cấp.
+
+Khi thiết bị gặp lỗi hoặc không thể truyền dữ liệu, hệ thống ghi nhận tình trạng gián đoạn.
+
+Việc một thiết bị gặp lỗi không làm mất quyền sử dụng dịch vụ của các thiết bị khác còn hoạt động và còn thời hạn thuê.
+
+Dữ liệu lịch sử được bảo toàn theo chính sách lưu trữ của hệ thống.
+
+Điều 7. Dịch vụ UAV
+
+Bên A cung cấp dịch vụ UAV trong phạm vi phương án thuê đã được xác nhận.
+
+7.1. Lịch bay định kỳ
+
+Hệ thống cung cấp 3 chuyến bay định kỳ mỗi ngày tại các khung giờ:
+
+- 08:00.
+- 12:00.
+- 16:00.
+
+Chuyến bay phục vụ việc thu thập dữ liệu và giám sát trang trại.
+
+Hoạt động bay phải đáp ứng điều kiện an toàn, thời tiết, tình trạng thiết bị và các điều kiện vận hành cần thiết.
+
+7.2. Video tổng quan miễn phí
+
+Bên B được cung cấp video tổng quan miễn phí trong 7 ngày đầu sử dụng dịch vụ.
+
+Số lượng tối đa là 21 video cho mỗi Farm trong thời gian miễn phí.
+
+Không nhân số lượng video miễn phí theo số Zone.
+
+7.3. Lưu trữ video
+
+- Video thuộc dịch vụ miễn phí được lưu trữ trong 30 ngày.
+- Video thuộc dịch vụ trả phí được lưu trữ trong 90 ngày.
+
+7.4. Dịch vụ UAV bổ sung
+
+Bên B có thể đăng ký mua thêm chuyến bay hoặc sử dụng dịch vụ UAV theo yêu cầu.
+
+Các dịch vụ bổ sung được tính phí theo chính sách giá tại thời điểm đăng ký.
+
+Không tự đặt giá chuyến bay hoặc giá video nếu Backend chưa có chính sách giá được xác nhận.
+
+Điều 8. Dịch vụ CropFlex
+
+CropFlex là dịch vụ hỗ trợ thay đổi loại cây trồng trong khu vực canh tác theo phạm vi gói dịch vụ đã đăng ký.
+
+Bên B thanh toán toàn bộ phí CropFlex cùng đợt thanh toán đặt cọc.
+
+Quyền sử dụng CropFlex được ghi nhận theo gói dịch vụ đã mua.
+
+Khi Bên B yêu cầu chuyển đổi cây trồng, Bên A đánh giá lại nhu cầu thiết bị và điều kiện giám sát.
+
+Trường hợp không cần thay đổi thiết bị hoặc phát sinh công tác, hệ thống xử lý theo phương án chuyển đổi tương ứng.
+
+Trường hợp cần bổ sung, thay thế thiết bị hoặc thực hiện công tác tại trang trại, các chi phí phát sinh được xác định theo phương án chuyển đổi đã được phê duyệt.
+
+Việc sử dụng CropFlex không tự động gia hạn thời gian thuê thiết bị.
+
+Điều 9. Bảo hành, sửa chữa và thay thế thiết bị
+
+9.1. Chính sách bảo hành 7 ngày đầu
+
+Trong 7 ngày đầu kể từ khi thiết bị được nghiệm thu và đưa vào sử dụng, Bên A áp dụng chính sách một đổi một đối với thiết bị phát sinh lỗi kỹ thuật thuộc phạm vi bảo hành.
+
+9.2. Hỗ trợ sau thời gian bảo hành 7 ngày
+
+Sau thời gian trên, trong thời hạn thuê còn hiệu lực, Bên A tiếp tục hỗ trợ kiểm tra, sửa chữa hoặc thay thế thiết bị gặp lỗi kỹ thuật.
+
+Không được hiểu rằng hết 7 ngày thì Bên B mất quyền được hỗ trợ thiết bị lỗi.
+
+9.3. Xử lý thiết bị lỗi
+
+Bên B thông báo tình trạng thiết bị lỗi thông qua hệ thống hoặc kênh hỗ trợ của Bên A.
+
+Bên A thực hiện kiểm tra, chẩn đoán, sửa chữa hoặc thay thế theo quy trình bảo trì và xử lý sự cố.
+
+Không thu phí công tác đối với trường hợp xử lý lỗi kỹ thuật thuộc phạm vi dịch vụ đã thống nhất.
+
+Không tự bổ sung mức phạt hoặc phí bồi thường chưa được xác nhận.
+
+Điều 10. Bảo trì định kỳ
+
+Bên A thực hiện bảo trì thiết bị định kỳ 3 tháng một lần trong thời gian thuê còn hiệu lực.
+
+Nội dung bảo trì bao gồm kiểm tra tình trạng thiết bị, kết nối, khả năng thu thập dữ liệu và các điều kiện vận hành liên quan.
+
+Bên B phối hợp cung cấp điều kiện tiếp cận trang trại để Bên A thực hiện bảo trì.
+
+Lịch bảo trì được bố trí theo quy trình vận hành của hệ thống.
+
+Điều 11. Quyền và nghĩa vụ của Bên A
+
+Bên A có trách nhiệm:
+
+- Cung cấp thiết bị và dịch vụ theo phương án đã được xác nhận.
+- Thực hiện lắp đặt, kiểm tra và nghiệm thu.
+- Cung cấp tài khoản truy cập hệ thống.
+- Hỗ trợ vận hành, bảo hành và bảo trì.
+- Tiếp nhận và xử lý các sự cố kỹ thuật.
+- Thông báo các vấn đề ảnh hưởng đến việc cung cấp dịch vụ.
+- Bảo mật thông tin khách hàng và dữ liệu thuộc phạm vi quản lý.
+- Thực hiện thu hồi thiết bị khi kết thúc thời hạn thuê theo quy trình đã thống nhất.
+
+Bên A có quyền quản lý, kiểm tra và thu hồi thiết bị thuộc quyền sở hữu của mình theo điều kiện hợp đồng.
+
+Điều 12. Quyền và nghĩa vụ của Bên B
+
+Bên B có quyền:
+
+- Sử dụng thiết bị và dịch vụ trong phạm vi thuê.
+- Truy cập dữ liệu giám sát thuộc trang trại của mình.
+- Yêu cầu hỗ trợ khi thiết bị gặp lỗi.
+- Đăng ký gia hạn, thuê bổ sung hoặc sử dụng dịch vụ bổ sung.
+- Xem và lưu trữ tài liệu hợp đồng điện tử.
+
+Bên B có trách nhiệm:
+
+- Thanh toán đầy đủ theo phương án đã xác nhận.
+- Sử dụng và bảo quản thiết bị đúng mục đích.
+- Không tự ý tháo dỡ, di chuyển hoặc thay đổi cấu hình thiết bị làm ảnh hưởng đến hoạt động hệ thống.
+- Thông báo khi phát hiện thiết bị hư hỏng hoặc hoạt động bất thường.
+- Phối hợp thực hiện lắp đặt, bảo trì và thu hồi thiết bị.
+- Bảo mật thông tin đăng nhập tài khoản SmartFarm.
+
+Điều 13. Thuê bổ sung, bổ sung Zone và thay đổi phương án
+
+Trong thời gian hợp đồng còn hiệu lực, Bên B có thể yêu cầu:
+
+- Thuê bổ sung thiết bị.
+- Bổ sung khu vực canh tác.
+- Chuyển đổi loại cây trồng theo CropFlex.
+- Đăng ký dịch vụ bổ sung.
+
+Các yêu cầu được xử lý theo quy trình đánh giá, phê duyệt, thanh toán và triển khai tương ứng.
+
+Nội dung thay đổi được ghi nhận bằng phụ lục hợp đồng hoặc tài liệu điện tử phù hợp với nghiệp vụ hiện có.
+
+Không chỉnh sửa trực tiếp nội dung hợp đồng gốc đã được xác nhận.
+
+Điều 14. Gia hạn hợp đồng
+
+Bên B có thể thực hiện gia hạn điện tử đối với từng Zone.
+
+Hệ thống thông báo cho Bên B và Admin trước 7 ngày khi Zone sắp hết hạn.
+
+Chi phí gia hạn được xác định theo phương án gia hạn và chính sách giá thuê đã thống nhất.
+
+Gia hạn không yêu cầu đặt cọc mới và không tự động mua thêm CropFlex.
+
+Thời hạn thuê chỉ được cập nhật sau khi giao dịch gia hạn được xác nhận thành công.
+
+Hệ thống không tự động kéo dài quyền sử dụng dịch vụ khi khách hàng chưa thanh toán.
+
+Việc gia hạn sau khi hết hạn được xử lý theo quy trình gia hạn muộn hiện có của SmartFarm.
+
+Điều 15. Hết hạn hợp đồng và thu hồi thiết bị
+
+Khi một Zone hết hạn và không được gia hạn, quyền sử dụng dịch vụ của Zone đó kết thúc theo quy trình hệ thống.
+
+Bên A thực hiện thu hồi thiết bị thuộc Zone hết hạn.
+
+Các Zone khác còn thời hạn thuê tiếp tục được cung cấp dịch vụ.
+
+Thiết bị dùng chung cấp Farm không được thu hồi nếu vẫn cần thiết để phục vụ các Zone còn hiệu lực.
+
+Việc thu hồi thiết bị được thực hiện bởi kỹ thuật viên được phân công và ghi nhận trên hệ thống.
+
+Thiết bị chỉ được cập nhật trạng thái kho theo quy trình bàn giao, kiểm tra và xác nhận quay về.
+
+Dữ liệu lịch sử không bị xóa chỉ vì Zone hoặc hợp đồng hết hạn.
+
+Điều 16. Bảo mật thông tin và dữ liệu
+
+Hai bên có trách nhiệm bảo mật thông tin tài khoản, thông tin liên hệ, thông tin trang trại và dữ liệu phát sinh trong quá trình sử dụng dịch vụ.
+
+Bên A sử dụng thông tin và dữ liệu trong phạm vi cần thiết để cung cấp, vận hành và hỗ trợ dịch vụ.
+
+Bên B có trách nhiệm bảo vệ thông tin đăng nhập và thông báo khi phát hiện truy cập bất thường.
+
+Quyền truy cập dữ liệu được kiểm soát theo vai trò, phạm vi trang trại và quyền sử dụng dịch vụ.
+
+Điều 17. Sự kiện ảnh hưởng đến việc cung cấp dịch vụ
+
+Trường hợp xảy ra thời tiết bất lợi, thiên tai, sự cố kết nối, mất điện, điều kiện bay không an toàn hoặc các sự kiện ngoài khả năng kiểm soát hợp lý, hoạt động cung cấp dịch vụ có thể bị gián đoạn.
+
+Bên A có trách nhiệm ghi nhận tình trạng và phối hợp với Bên B để xử lý hoặc bố trí lại hoạt động khi điều kiện cho phép.
+
+Không tự bổ sung chính sách hoàn tiền, miễn trừ trách nhiệm tuyệt đối hoặc mức bồi thường chưa được thống nhất.
+
+Điều 18. Giải quyết tranh chấp
+
+Các vấn đề phát sinh trong quá trình thực hiện hợp đồng được ưu tiên giải quyết thông qua trao đổi và thương lượng giữa hai bên.
+
+Thông tin phương án thuê, lịch sử thanh toán, biên bản nghiệm thu, lịch sử xác nhận và các tài liệu điện tử liên quan được sử dụng để đối chiếu.
+
+Trường hợp không thể thống nhất, việc giải quyết được thực hiện theo quy định pháp luật áp dụng.
+
+Điều 19. Xác nhận và hiệu lực hợp đồng điện tử
+
+Hợp đồng được tạo và lưu trữ dưới dạng điện tử trên hệ thống SmartFarm.
+
+Bên B thực hiện xác nhận nội dung hợp đồng và điều khoản thông qua tài khoản được cấp.
+
+Hệ thống ghi nhận thông tin người xác nhận, thời điểm xác nhận, phiên bản tài liệu và các dữ liệu xác thực theo cơ chế Backend hiện có.
+
+Hợp đồng đã phát hành và xác nhận phải được bảo toàn nội dung.
+
+Mọi thay đổi phát sinh sau đó được ghi nhận bằng tài liệu hoặc phụ lục tương ứng.
+
+Thời điểm phát hành, xác nhận hợp đồng và kích hoạt thời gian thuê được quản lý riêng biệt theo nghiệp vụ MF01 hiện có.
