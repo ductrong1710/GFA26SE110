@@ -8,14 +8,14 @@ import Icon from '../Icon'
 
 const duration = seconds => Number.isFinite(seconds) && seconds >= 0
   ? `${Math.floor(seconds / 60)} phút ${seconds % 60} giây` : '—'
-const asHours = minutes => minutes == null ? '' : String(Number((minutes / 60).toFixed(8))).replace('.', ',')
+const asHours = minutes => minutes == null ? ''
+  : `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 
 function asMinutes(input) {
-  const value = input.trim()
-  if (!/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(value)) return null
-  const minutes = Number(value.replace(',', '.')) * 60
-  const rounded = Math.round(minutes)
-  return rounded <= 2147483647 && Math.abs(minutes - rounded) <= 0.000001 ? rounded : null
+  const match = /^(\d+):([0-5]\d)$/.exec(input)
+  if (!match) return null
+  const minutes = Number(match[1]) * 60 + Number(match[2])
+  return minutes <= 2147483647 ? minutes : null
 }
 
 export function InstallationTripTimes({ trip }) {
@@ -107,6 +107,10 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
     } finally { setPending(false) }
   }
   const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
+  const durationField = name => ({ value: values[name], onChange: event => {
+    const value = event.target.value.replace(/[^\d:]/g, '')
+    setValues(previous => ({ ...previous, [name]: value.replace(/^(\d{2})(\d{2})$/, '$1:$2') }))
+  } })
   const formClass = compact ? 'management-form installation-assignment-compact' : 'management-form'
   if (requiresAcceptance) {
     const scheduleFields = <>
@@ -120,10 +124,10 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       {expiredAppointment && <p id={appointmentWarningId} role="status">
         Giờ hẹn đã qua. Chọn giờ mới trong tương lai để tính lịch công tác.
       </p>}
-      <label>Thời gian chuẩn bị (giờ)<input inputMode="decimal" placeholder="Ví dụ 0,5" required
-        aria-invalid={Boolean(values.preparationHours && preparationMinutes === null)} {...field('preparationHours')} /></label>
-      <label>Thời gian lắp đặt dự kiến (giờ)<input inputMode="decimal" placeholder="Ví dụ 1,5" required
-        aria-invalid={Boolean(values.installationHours && !(installationMinutes > 0))} {...field('installationHours')} /></label>
+      <label>Thời gian chuẩn bị (HH:MM)<input inputMode="numeric" placeholder="00:30" required
+        aria-invalid={Boolean(values.preparationHours && preparationMinutes === null)} {...durationField('preparationHours')} /></label>
+      <label>Thời gian lắp đặt dự kiến (HH:MM)<input inputMode="numeric" placeholder="01:30" required
+        aria-invalid={Boolean(values.installationHours && !(installationMinutes > 0))} {...durationField('installationHours')} /></label>
     </>
     const previewButton = <button type="button" className="app-ui-button" disabled={!validTrip || previewing} onClick={previewTrip}>
       {compact && <Icon name="clock3" size={17} />}{previewing ? 'Đang tính tuyến…' : 'Tính lịch công tác'}
@@ -141,7 +145,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       <fieldset disabled={pending || previewing} className="management-form">
         {compact ? <div className="installation-assignment-schedule">{scheduleFields}</div> : scheduleFields}
         {((values.preparationHours && preparationMinutes === null) || (values.installationHours && !(installationMinutes > 0))) &&
-          <p role="alert">Nhập số giờ quy đổi được sang phút nguyên. Thời gian chuẩn bị có thể bằng 0 và thời gian lắp đặt phải lớn hơn 0.</p>}
+          <p role="alert">Nhập thời lượng theo dạng HH:MM, phút từ 00 đến 59. Thời gian lắp đặt phải lớn hơn 00:00.</p>}
         {!compact && previewButton}
         {plan && (compact ? <div className="installation-assignment-route"><InstallationTripTimes trip={plan} /></div> : <InstallationTripTimes trip={plan} />)}
         {!supplement && <label>Kỹ thuật viên<select required disabled={!plan || availability.loading} {...field('technicianId')}>
