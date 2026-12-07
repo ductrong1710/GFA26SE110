@@ -11,6 +11,7 @@ import Breadcrumb from '../Breadcrumb'
 import ManagementDialog from './ManagementDialog'
 import CatalogProductImage from './CatalogProductImage'
 import EvidenceImages from './EvidenceImages'
+import FirmwareDriverField from './FirmwareDriverField'
 import { DeviceIdentifier } from './InstallationTests'
 
 const root = '/api/admin/inventory'
@@ -165,6 +166,7 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
   const [measurement, setMeasurement] = useState('')
   const [measurements, setMeasurements] = useState([])
   const [driverCode, setDriverCode] = useState('')
+  const [firmwareDriverId, setFirmwareDriverId] = useState(0)
   const [sensorBoardCode, setSensorBoardCode] = useState('')
   const hardware = useInstallationHardware(newType && mode === 'manual')
   const drivers = hardware.data?.drivers ?? []
@@ -185,11 +187,16 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
   }
   const submit = event => {
     event.preventDefault()
+    if (newType && firmwareDriverId && sensorBoardCode) {
+      setError('Driver firmware chỉ áp dụng cho cảm biến, không áp dụng cho Sensor Gateway.')
+      return
+    }
     const values = new FormData(event.currentTarget)
     run(async () => {
       await api.post(root + '/imports', { newType, entries: [{ sku, deviceCode,
         ...(newType ? { sku: values.get('newSku'), title: values.get('title'), measurements: driver?.measurements ?? (sensorBoardCode ? [] : measurements),
           driverCode: driverCode || null, sensorBoardCode: sensorBoardCode || null,
+          firmwareDriverId: firmwareDriverId || null,
           technicalSpecifications: values.get('technicalSpecifications'), image: images[0] } : {}),
         purchasePrice: price === '' ? null : Number(price), batchCode: values.get('batchCode') || null,
         supplier: values.get('supplier') || null, importDate: values.get('importDate') || null, note: values.get('note') || null }] })
@@ -247,6 +254,7 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
           {hardware.error && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
           <HardwareProfileField label="Driver cảm biến" options={drivers} value={driverCode} onChange={value => { setDriverCode(value); if (value) setSensorBoardCode('') }} />
           <HardwareProfileField label="Profile board Sensor Gateway" options={boards} value={sensorBoardCode} onChange={value => { setSensorBoardCode(value); if (value) setDriverCode('') }} />
+          <FirmwareDriverField value={firmwareDriverId} onChange={setFirmwareDriverId} compatible={!sensorBoardCode} disabled={busy} />
           {driver && <p>Chức năng đo theo driver: {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>}
           {!driverCode && !sensorBoardCode && <><div className="inventory-import-measure">
           <label>Chức năng đo<input value={measurement} maxLength={150} onChange={event => setMeasurement(event.target.value)} /></label>
@@ -283,6 +291,10 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
       </fieldset>
     </form> : <div className="management-form">
       <button className="app-ui-button" disabled={busy} onClick={download}>Tải Excel mẫu</button>
+      <details><summary>Tra cứu driver firmware cho Excel</summary>
+        <FirmwareDriverField value={firmwareDriverId} onChange={setFirmwareDriverId} disabled={busy} />
+        <p>Điền ID đã chọn vào cột FirmwareDriverId. SKU có sẵn để trống để kế thừa; không đổi driver theo serial. Các cột driver lắp đặt cũ vẫn giữ riêng.</p>
+      </details>
       <p>Mỗi dòng là một thiết bị. Trong Excel, chọn Chèn ảnh → Đặt trên ô (Place over Cells) và đặt góc trên trái của ảnh vào cột A cùng dòng có SKU. Kiểu Đặt trong ô (Place in Cell) chưa được hỗ trợ. Phân cách chức năng đo bằng dấu chấm phẩy. Tối đa 500 dòng và 1,5 MB.</p>
       <label>Tệp Excel<input type="file" accept=".xlsx" disabled={busy} onChange={event => { setFile(event.target.files[0]); setPreview(null) }} /></label>
       <button className="app-ui-button" disabled={!file || busy} onClick={() => excel(false)}>Kiểm tra dữ liệu</button>
@@ -302,6 +314,7 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
         <DataTable vietnamese clientPageSize={10} caption="Xem trước phiếu nhập Excel" rows={preview.map(row => ({ ...row, id: row.row }))}
           columns={[{ key: 'row', header: 'Dòng' }, { key: 'sku', header: 'SKU', render: (_, row) => row.entry?.sku },
             { key: 'code', header: 'Mã thiết bị', render: (_, row) => row.entry?.deviceCode },
+            { key: 'firmware', header: 'Driver firmware ID', render: (_, row) => row.entry?.firmwareDriverId ?? 'Kế thừa SKU / chưa cấu hình' },
             { key: 'price', header: 'Giá nhập', render: (_, row) => row.entry?.purchasePrice == null ? '—' : formatVnd(row.entry.purchasePrice) },
             { key: 'batch', header: 'Mã lô', render: (_, row) => row.entry?.batchCode },
             { key: 'supplier', header: 'Nhà cung cấp', render: (_, row) => row.entry?.supplier },
@@ -321,6 +334,7 @@ function EditInventoryType({ product, onClose, onSaved }) {
   const [title, setTitle] = useState(product.title)
   const [deploymentRole, setDeploymentRole] = useState(product.deploymentRole ?? '')
   const [driverCode, setDriverCode] = useState(product.driverCode ?? '')
+  const [firmwareDriverId, setFirmwareDriverId] = useState(product.firmwareDriverId ?? 0)
   const [sensorBoardCode, setSensorBoardCode] = useState(product.sensorBoardCode ?? '')
   const hardware = useInstallationHardware()
   const drivers = hardware.data?.drivers ?? []
@@ -354,6 +368,10 @@ function EditInventoryType({ product, onClose, onSaved }) {
   async function save(event) {
     event.preventDefault()
     if (pending.current || !title.trim()) return
+    if (firmwareDriverId && deploymentRole !== 'SENSOR') {
+      setError('Bỏ liên kết driver firmware trước khi đổi sang loại khác.')
+      return
+    }
     const fields = new FormData(event.currentTarget)
     pending.current = true
     setSaving(true)
@@ -372,6 +390,7 @@ function EditInventoryType({ product, onClose, onSaved }) {
         deploymentRole,
         driverCode: deploymentRole === 'SENSOR' ? driverCode : '',
         sensorBoardCode: deploymentRole === 'SENSOR_GATEWAY' ? sensorBoardCode : '',
+        firmwareDriverId,
         image,
       })
       onSaved()
@@ -423,6 +442,8 @@ function EditInventoryType({ product, onClose, onSaved }) {
         {hardware.error && ['SENSOR', 'SENSOR_GATEWAY'].includes(deploymentRole) && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
         {deploymentRole === 'SENSOR' && <HardwareProfileField label="Driver cảm biến" options={drivers} value={driverCode} onChange={setDriverCode} disabled={saving || !drivers.length} />}
         {deploymentRole === 'SENSOR_GATEWAY' && <HardwareProfileField label="Profile board Sensor Gateway" options={boards} value={sensorBoardCode} onChange={setSensorBoardCode} disabled={saving || !boards.length} />}
+        {(deploymentRole === 'SENSOR' || firmwareDriverId > 0) && <FirmwareDriverField value={firmwareDriverId}
+          current={product.firmwareDriver} onChange={setFirmwareDriverId} compatible={deploymentRole === 'SENSOR'} disabled={saving} />}
         {deploymentRole === 'SENSOR' && driverCode ? <p>Chức năng đo theo driver: {(driver?.measurements ?? measurementsList(product.measurementsJson)).map(code => measurementLabels[code] ?? code).join(' · ')}</p> :
           <label>Chức năng đo<textarea name="measurements" rows={4} defaultValue={measurementsList(product.measurementsJson).join('; ')}
             placeholder="Ví dụ: Nhiệt độ không khí; Độ ẩm không khí" disabled={saving} /></label>}
@@ -565,6 +586,9 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         </div>
       </header>
       <InventorySpecifications key={product.id} text={product.technicalSpecifications} />
+      <p>Driver firmware của SKU: {product.firmwareDriver
+        ? `${product.firmwareDriver.driverCode} · ${product.firmwareDriver.boardType} · FW ${product.firmwareDriver.firmwareVersion} / driver ${product.firmwareDriver.driverVersion} · ${product.firmwareDriver.status === 'DEPRECATED' ? 'Ngừng chọn mới' : 'Đã phát hành'}`
+        : 'Chưa cấu hình'}.</p>
       <dl className="inventory-detail-stats">
         <div><dt>Tổng thiết bị</dt><dd>{product.total}</dd></div>
         <div><dt>Đang giữ</dt><dd>{product.heldQuantity ?? 0}</dd></div>

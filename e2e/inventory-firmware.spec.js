@@ -1,0 +1,93 @@
+import { expect, test } from '@playwright/test'
+
+const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=', 'base64')
+const driver = { id: 91, driverCode: 'NEW_FIRMWARE_DRIVER', driverVersion: '1.0.0', boardType: 'TEST_BOARD', firmwareVersion: '2.0.0', displayName: 'Cảm biến kiểm thử', status: 'ACTIVE' }
+
+for (const width of [1440, 768, 390]) {
+  test('Admin selects SKU firmware, retries safely and inherits it for serials at ' + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 })
+    const user = { id: 1, fullName: 'Admin kiểm thử', roles: ['FarmAdministrator'] }
+    await page.addInitScript(user => localStorage.setItem('smartfarm.api.session', JSON.stringify({ user, accessToken: 'fixture', refreshToken: 'fixture' })), user)
+    let products = []
+    let catalogState = 'error'
+    let importFails = true
+    let submitted
+    await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+      const request = route.request()
+      const url = new URL(request.url())
+      const path = url.pathname
+      const ok = data => route.fulfill({ json: { success: true, data } })
+      if (path === '/api/auth/me') return ok(user)
+      if (path === '/api/installations/hardware-catalog') return ok({ drivers: [], boards: [] })
+      if (path === '/api/admin/sensor-drivers') {
+        if (catalogState === 'error') return route.fulfill({ status: 503, json: { success: false, message: 'Catalog unavailable' } })
+        return route.fulfill({ json: { success: true, data: catalogState === 'empty' ? [] : [{ ...driver, status: catalogState === 'deprecated' ? 'DEPRECATED' : 'ACTIVE' }], pagination: { page: 1, totalPages: 1, totalCount: 1, pageSize: 100 } } })
+      }
+      if (path === '/api/admin/inventory/products') return ok(products)
+      if (path === '/api/admin/inventory/imports' && request.method() === 'POST') {
+        submitted = request.postDataJSON()
+        if (importFails) return route.fulfill({ status: 409, json: { success: false, message: 'Please retry import' } })
+        products = [{ id: 1, sku: 'TEST-SKU', title: 'Test sensor', deploymentRole: 'SENSOR', driverCode: null,
+          firmwareDriverId: 91, firmwareDriver: driver, total: 1, availableQuantity: 1, measurementsJson: '[]' }]
+        return ok(1)
+      }
+      if (path === '/api/admin/inventory/products/1' && request.method() === 'PUT') {
+        submitted = request.postDataJSON()
+        return route.fulfill({ status: 409, json: { success: false, message: 'Revision changed' } })
+      }
+      if (path.endsWith('/devices')) return route.fulfill({ json: { success: true, data: [], pagination: { page: 1, totalPages: 1, totalCount: 0 } } })
+      return ok([])
+    })
+    await page.goto('/app/inventory')
+    await page.getByRole('button', { name: 'Nhập kho', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Nhập kho', exact: true })
+    await dialog.getByRole('button', { name: 'Nhập thủ công' }).click()
+    await expect(dialog.getByText(/Không tải được catalog driver/)).toBeVisible()
+    await dialog.getByLabel('Tên thiết bị').fill('Test sensor')
+    await dialog.getByLabel('Mã loại thiết bị (SKU)').fill('TEST-SKU')
+    await dialog.getByLabel('Mã serial', { exact: true }).fill('TEST-001')
+    catalogState = 'empty'
+    await dialog.getByRole('button', { name: 'Tải lại catalog driver' }).click()
+    await expect(dialog.getByText(/Chưa có driver được phát hành/)).toBeVisible()
+    catalogState = 'active'
+    await dialog.getByRole('button', { name: 'Tải lại catalog driver' }).click()
+    await dialog.getByLabel('Driver IoT tương thích').selectOption('91')
+    await dialog.getByLabel('Driver IoT tương thích').scrollIntoViewIfNeeded()
+    await dialog.screenshot({ path: info.outputPath('driver-selection-' + width + '.png') })
+    await dialog.locator('input[type=file]').setInputFiles({ name: 'test.png', mimeType: 'image/png', buffer: image })
+    await dialog.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
+    await expect(dialog.getByText('Please retry import', { exact: true })).toBeVisible()
+    await expect(dialog.getByLabel('Tên thiết bị')).toHaveValue('Test sensor')
+    await expect(dialog.getByLabel('Driver IoT tương thích')).toHaveValue('91')
+    expect(submitted.entries[0]).toMatchObject({ firmwareDriverId: 91, driverCode: null })
+    await dialog.screenshot({ path: info.outputPath('create-retry-' + width + '.png') })
+    importFails = false
+    await dialog.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
+    await expect(dialog).toHaveCount(0)
+    catalogState = 'deprecated'
+    await page.getByRole('button', { name: 'Chỉnh sửa', exact: true }).click()
+    const edit = page.getByRole('dialog', { name: 'Chỉnh sửa loại thiết bị' })
+    await expect(edit.getByText(/Driver đã ngừng chọn mới/)).toBeVisible()
+    await edit.getByLabel('Tên thiết bị').fill('Retained draft')
+    await edit.getByRole('button', { name: 'Lưu thay đổi' }).click()
+    await expect(edit.getByText('Revision changed', { exact: true })).toBeVisible()
+    await expect(edit.getByLabel('Tên thiết bị')).toHaveValue('Retained draft')
+    await edit.getByLabel('Loại nghiệp vụ').selectOption('UAV')
+    await edit.getByRole('button', { name: 'Lưu thay đổi' }).click()
+    await expect(edit.getByText('Bỏ liên kết driver firmware trước khi đổi sang loại khác.', { exact: true })).toBeVisible()
+    await edit.getByText('Bỏ liên kết driver firmware trước khi đổi sang loại khác.', { exact: true }).scrollIntoViewIfNeeded()
+    await edit.screenshot({ path: info.outputPath('edit-incompatible-' + width + '.png') })
+    await edit.getByRole('button', { name: 'Hủy', exact: true }).click()
+    await page.getByRole('link', { name: 'Xem chi tiết', exact: true }).click()
+    await page.getByRole('button', { name: 'Nhập thêm thiết bị', exact: true }).click()
+    const serial = page.getByRole('dialog', { name: 'Nhập thêm thiết bị' })
+    await expect(serial.getByLabel('Driver IoT tương thích')).toHaveCount(0)
+    await serial.getByLabel('Mã serial').fill('TEST-002')
+    await serial.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
+    await expect.poll(() => submitted.entries?.[0]?.deviceCode).toBe('TEST-002')
+    expect(submitted.entries[0].firmwareDriverId).toBeUndefined()
+    await page.getByRole('navigation', { name: 'Đường dẫn' }).getByRole('link', { name: 'Quản lý kho' }).click()
+    await expect(page).toHaveURL(/\/app\/inventory$/)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}

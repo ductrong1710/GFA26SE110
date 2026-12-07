@@ -4,6 +4,7 @@ import { useApiQuery } from '../../services/api/useApiQuery'
 import { measurementLabels, useInstallationHardware } from '../../services/api/installationHardware'
 import ApiState from './ApiState'
 import ManagementDialog from './ManagementDialog'
+import DynamicSensorConfiguration from './DynamicSensorConfiguration'
 import { SectionCard } from './ui'
 import { DeviceIdentifier, shortIdentifier } from './InstallationTests'
 
@@ -17,6 +18,7 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
   const path = '/api/installation-jobs/' + jobId + '/field-work/connections'
   const query = useApiQuery(path + ':' + revision, signal => api.request(path, { signal }), true, 8000)
   const [manualDialog, setDialog] = useState(null)
+  const [dynamicGateway, setDynamicGateway] = useState(null)
   const view = query.data
   const uavs = view?.assets.filter(asset => asset.kind === 'UAV') ?? []
   const uavGateways = view?.assets.filter(asset => asset.kind === 'UAV_GATEWAY') ?? []
@@ -77,6 +79,7 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
               <h4>{label(gateway)}</h4>
               {gateway.latitude != null && <p>Vị trí gateway {gateway.latitude}, {gateway.longitude}</p>}
               {current ? <ConfigurationSummary version={current} /> : <p>Chưa cấu hình.</p>}
+              <button type="button" className={button} onClick={() => setDynamicGateway({ gateway, zoneName: zone.name })}>Cấu hình firmware cảm biến</button>
               {view.canEdit && clusterGateways.length > 0 &&
                 <button type="button" className={button} onClick={() => setDialog(configuration)}>
                   {current ? 'Sửa cấu hình' : 'Cấu hình cảm biến'}
@@ -93,6 +96,8 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
       uavGateways={dialog.type === 'cluster' ? clusterGateways : uavGateways} close={closeDialog}
       currentRevision={currentRevision}
       onSaved={message => { closeDialog(); onSaved(message) }} />}
+    {dynamicGateway && <DynamicSensorConfiguration jobId={jobId} farmName={farmName} {...dynamicGateway}
+      onClose={() => setDynamicGateway(null)} onSaved={query.reload} />}
   </SectionCard>
 }
 
