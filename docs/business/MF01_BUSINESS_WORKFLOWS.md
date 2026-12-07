@@ -1292,12 +1292,12 @@ Admin chỉ thu hồi phiên bản hiện hành chưa ký và phải ghi lý do.
 
 ##### Thông tin đầu vào
 
-KTV, thời điểm hẹn, tuyến trụ sở/Farm, chuẩn bị và thời gian làm việc, nhập theo nhiệm vụ.
+KTV, thời điểm hẹn, tuyến trụ sở/Farm, chuẩn bị và thời gian làm việc theo nhiệm vụ. Với hồ sơ thuê thiết bị, giờ hẹn mặc định lấy từ `requestedInstallationAt`. Backend lấy trường này từ phương án tạo khi duyệt báo cáo AE. Khi phân công lại, form giữ giờ của công việc hiện có.
 
 ##### Trình tự thao tác
 
 1. Admin mở yêu cầu lắp từ danh sách hoặc bấm **Chuyển đến yêu cầu lắp đặt** ở phần tổng quan hợp đồng điện tử. Frontend dùng `requestId` của hợp đồng để mở đúng hồ sơ.
-2. Admin chọn người và lịch.
+2. Admin kiểm tra giờ hẹn đã điền từ báo cáo AE, lập lịch công tác rồi chọn KTV có lịch phù hợp.
 3. Backend kiểm lịch cùng trạng thái hợp đồng.
 4. Backend ghi phân công và thông báo.
 5. KTV mở việc và phản hồi.
@@ -1313,6 +1313,10 @@ Chặn giao việc, Owner quay lại bước ký.
 ##### Luồng ngoại lệ 12.2 · Cùng ngày hoặc chuyến trước chưa về
 
 Admin dời lịch hoặc đổi người; không tự xếp hai chuyến.
+
+##### Luồng ngoại lệ 12.3 · Giờ hẹn đã qua
+
+Form vẫn hiển thị giờ gốc và thông báo cần chọn giờ mới. Admin chốt lại giờ trong tương lai trước khi tính lịch công tác và phân công. Việc mở form hoặc sửa giờ trong form chưa thay đổi báo cáo AE hay lịch đã lưu.
 
 ##### Điểm xử lý bổ sung · Chặn phân công trước khi đủ điều kiện
 
@@ -1360,6 +1364,8 @@ Lịch và tiếp nhận không thay thế yêu cầu cấp kho; chưa ký ngăn
 Nếu hợp đồng điện tử chưa ký, Admin quay về hồ sơ hợp đồng. Nếu lịch KTV xung đột, đổi ngày hoặc chọn KTV khác trước khi giao. Việc giao KTV chưa cấp quyền nhận serial; chuyển sang duyệt kho.
 
 **Căn cứ kiểm tra source.** InstallationJobRepository, ElectronicRentalFlow; InstallationJobConfiguration; InstallationJobsController; InstallationJobsPage.jsx; PaidInstallationWorkflowTests.cs, installation-jobs.test.jsx.
+
+**TESTED** bằng `paid-installation.test.jsx` và Edge 1440/768/390 px với API giả lập. Đã đối chiếu giờ từ báo cáo theo múi giờ Việt Nam, chặn giờ đã qua và xác minh API tính lịch nhận giờ hợp lệ ở dạng UTC.
 
 <a id="uc-013"></a>
 
