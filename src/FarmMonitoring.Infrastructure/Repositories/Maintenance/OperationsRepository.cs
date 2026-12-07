@@ -34,6 +34,8 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
         if (!admin && !roles.Contains(RoleNames.Technician)) throw new AccessDeniedException("Calendar access denied.");
         if (!admin && technicianId.HasValue && technicianId != actor) throw new AccessDeniedException("Own calendar only.");
         technicianId = admin ? technicianId : actor;
+        from = from.ToUniversalTime();
+        to = to.ToUniversalTime();
         var now = clock.GetUtcNow();
         var installations = await db.InstallationJobs.AsNoTracking().Where(x => (!technicianId.HasValue || x.TechnicianId == technicianId) &&
             (x.TripStartAt ?? x.ScheduledAt) < to &&
@@ -59,17 +61,24 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
         return new { From = from, To = to, TravelBufferMinutes = 30, Installations = installations, Services = services };
     }
     public async Task<object> AvailableAsync(int actor, DateTimeOffset from, DateTimeOffset to, string? excludeType, int? excludeId, CancellationToken ct,
-        bool installationTrip = false)
+        bool installationTrip = false, DateTimeOffset? fieldAppointment = null)
     {
         await Admin(actor,ct);
         if ((!installationTrip && to - from > TimeSpan.FromHours(24)) || excludeType is not (null or "INSTALLATION" or "SERVICE")) throw new ValidationException("Invalid appointment or excluded job type.");
         var techs = await db.Users.AsNoTracking().Where(x => x.IsActive && x.UserRoles.Any(r => r.Role.Name == RoleNames.Technician))
             .OrderBy(x => x.FullName).ThenBy(x => x.Id).Select(x => new { x.Id, x.FullName }).ToArrayAsync(ct);
         var free = new List<object>();
+        var unavailable = new List<object>();
         var now = clock.GetUtcNow();
         foreach (var tech in techs)
-            if (!await TechnicianCalendar.BusyAsync(db,tech.Id,from,to,excludeType == "INSTALLATION" ? excludeId : null,excludeType == "SERVICE" ? excludeId : null,ct,now,installationTrip)) free.Add(tech);
-        return new { From = from, To = to, Recommended = free.FirstOrDefault(), Technicians = free };
+        {
+            var reason = await TechnicianCalendar.ConflictAsync(db, tech.Id, from, to,
+                excludeType == "INSTALLATION" ? excludeId : null, excludeType == "SERVICE" ? excludeId : null,
+                ct, now, installationTrip, fieldAppointment: fieldAppointment);
+            if (reason is null) free.Add(tech);
+            else unavailable.Add(new { tech.Id, tech.FullName, Reason = reason });
+        }
+        return new { From = from, To = to, Recommended = free.FirstOrDefault(), Technicians = free, UnavailableTechnicians = unavailable };
     }
     public async Task<object> LeadsAsync(int actor, DateTimeOffset from, DateTimeOffset to, PageQuery query, CancellationToken ct)
     {

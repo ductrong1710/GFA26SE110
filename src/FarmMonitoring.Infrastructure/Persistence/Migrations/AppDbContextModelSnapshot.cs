@@ -4575,6 +4575,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("VerifiedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("WebhookReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int?>("ZoneExpansionQuoteId")
                         .HasColumnType("integer");
 
@@ -5921,6 +5924,16 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<string>("Consent")
                         .HasColumnType("text");
 
+                    b.Property<string>("DeclineReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset?>("DeclinedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("DeclinedById")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -5948,6 +5961,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AcceptedById");
+
+                    b.HasIndex("DeclinedById");
 
                     b.HasIndex("HoldId");
 
@@ -10854,6 +10869,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasOne("FarmMonitoring.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("AcceptedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("DeclinedById")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FarmMonitoring.Domain.Entities.RentalStockHold", "Hold")

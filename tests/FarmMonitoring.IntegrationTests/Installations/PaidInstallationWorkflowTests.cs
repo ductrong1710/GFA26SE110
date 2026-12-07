@@ -263,6 +263,14 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     public Task B12_Stops_activation_when_paid_at_the_wrong_time(string edge) =>
         RunFieldWorkflowAsync(true, true, true, false, edge);
 
+    [Theory]
+    [InlineData("decline-no-order")]
+    [InlineData("decline-open")]
+    [InlineData("decline-paid")]
+    [InlineData("decline-unknown")]
+    public Task B911_owner_declines_only_releasing_stock_after_verified_nonpayment(string edge) =>
+        RunFieldWorkflowAsync(true, prepaid: true, supplement: true, edge: edge);
+
     internal sealed class TestClock : TimeProvider
     {
         public DateTimeOffset? FixedUtcNow { get; set; }
@@ -278,6 +286,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     [Fact]
     public Task B133_saves_verification_and_only_publishes_the_approved_snapshot() =>
         RunFieldWorkflowAsync(true, prepaid: true, expansion: true, edge: "zone-verification");
+
+    [Fact]
+    public Task B911_does_not_publish_a_changed_rental_boundary_after_serial_issue() =>
+        RunFieldWorkflowAsync(true, prepaid: true, expansion: true, edge: "zone-boundary");
 
     [Fact]
     public Task B133_equipment_supplement_does_not_create_a_new_survey_checklist() =>
@@ -717,6 +729,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             new AcceptanceResolution(current.RoundId, await Revision(), "OnSite", "Đối chiếu vị trí tại trang trại"))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/trip/schedule",
             new FieldSchedule(await Revision(), trip with { AppointmentAt = appointment.AddDays(2) }))).StatusCode);
+        clock.FixedUtcNow = appointment.AddDays(2);
         Assert.Equal(HttpStatusCode.NoContent, await Action("depart"));
         Assert.Equal(HttpStatusCode.NoContent, await Action("arrive", [image]));
         Assert.Equal(HttpStatusCode.NoContent, await Action("start-installation"));
@@ -1023,8 +1036,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 existingUavGatewaySerialId = uavSerial.Id;
             }
             await VerifyZoneExpansionAsync(finalDb, admin, signingOwner, otherOwner, expansionEngineer, tech, techId, trip,
-                farmKey, zoneTerm, code, image, contract, originalPdf, clock, CreateRoutedClient, edge == "zone-late", edge == "zone-verification",
-                registerGatewayDuringExpansion, existingUavGatewayId, existingSensorGatewayId, existingUavGatewaySerialId);
+                farmKey, zoneTerm, code, image, contract, originalPdf, clock, CreateRoutedClient, edge == "zone-late",
+                edge is "zone-verification" or "zone-boundary",
+                registerGatewayDuringExpansion, existingUavGatewayId, existingSensorGatewayId, existingUavGatewaySerialId,
+                verifyChangedBoundary: edge == "zone-boundary");
             return;
         }
         if (!supplement)
@@ -1047,7 +1062,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, await Action("start-return"));
         Assert.Equal(HttpStatusCode.NoContent, await Action("finish-return"));
         await VerifyRentalSupplementAsync(finalDb, admin, signingOwner, otherOwner, tech, techId, trip, zoneTerm, typeId, code, image,
-            zeroService, edge, clock, CreateRoutedClient, rentalSupplementGatewayScenario);
+            zeroService, edge, clock, CreateRoutedClient, rentalSupplementGatewayScenario, provider);
     }
 
     private static async Task VerifyGatewayMetadataPreservesStockSetupAsync(AppDbContext db, HttpClient admin, int stockSerialId, string code)
@@ -1125,7 +1140,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         HttpClient outsider, HttpClient engineer, HttpClient tech, int techId, InstallationTripRequest trip,
         int farmId, ElectronicRentalZone oldZone, string code, EvidenceImageData image, string contractPath,
         byte[] originalPdf, TestClock clock, Func<HttpClient> createDeviceClient, bool late, bool verifying, bool registerExistingGateway = false,
-        int? existingUavGatewayId = null, int? existingSensorGatewayId = null, int? existingUavGatewaySerialId = null)
+        int? existingUavGatewayId = null, int? existingSensorGatewayId = null, int? existingUavGatewaySerialId = null,
+        bool verifyChangedBoundary = false)
     {
         const string root = "/api/zone-expansions";
         var path = root + "/farms/" + farmId;
@@ -1221,6 +1237,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             new SaveStockPreparation(await Revision(), [new(lineId, equipment.ProductId, [equipment.DeviceCode])], null)))).GetProperty("report");
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/admin/inventory/stock-requests/{stockReport.GetProperty("id").GetInt32()}/review",
             new ReviewStockPreparation(stockReport.GetProperty("version").GetInt32(), true, null))).StatusCode);
+        clock.FixedUtcNow = availability.AppointmentAt.ToUniversalTime();
         foreach (var step in new[] { "depart", "arrive", "start-installation" })
             Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + "/trip/" + step,
                 new FieldVersion(await Revision(), step == "arrive" ? [image] : null))).StatusCode);
@@ -1333,6 +1350,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 new SaveStockPreparation(await Revision(), [new(lineId, equipment.ProductId, [equipment.DeviceCode])], null)))).GetProperty("report");
             Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/admin/inventory/stock-requests/{replacement.GetProperty("id").GetInt32()}/review",
                 new ReviewStockPreparation(replacement.GetProperty("version").GetInt32(), true, null))).StatusCode);
+            clock.FixedUtcNow = availability.AppointmentAt.AddDays(1).ToUniversalTime();
             foreach (var step in new[] { "depart", "arrive", "start-installation" })
                 Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + "/trip/" + step,
                     new FieldVersion(await Revision(), step == "arrive" ? [image] : null))).StatusCode);
@@ -1386,7 +1404,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             Assert.Equal(HttpStatusCode.BadRequest, await SaveChecks(new VerificationInput("farm:conditions", "VERIFIED", "Ngoài phạm vi")));
         }
         var submittedChecks = zoneChecks.Select(check => check.GetProperty("id").GetString() == power.GetProperty("id").GetString()
-            ? Result(check, "DIFFERENT", "Không có điện", "Kiểm tra tại tủ điện", verifying ? "OPERATION" : "NONE") with { Images = [image] }
+            ? Result(check, "DIFFERENT", "Không có điện", "Kiểm tra tại tủ điện", verifying && !verifyChangedBoundary ? "OPERATION" : "NONE") with { Images = [image] }
             : check.GetProperty("id").GetString() == terrain.GetProperty("id").GetString()
                 ? Result(check, "UNAVAILABLE", null, "Chưa quan sát được", "NONE")
                 : Result(check, "VERIFIED", "Khớp tại thực địa")).ToArray();
@@ -1403,23 +1421,40 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 x => x.GetProperty("id").GetString() == power.GetProperty("id").GetString());
         }
         else Assert.Equal(JsonValueKind.Null, reportBefore.GetProperty("approvedVerification").ValueKind);
+        var publishedBoundary = await db.Zones.Where(z => z.Id == newZoneId).Select(z => z.BoundaryGeoJson).SingleAsync();
+        if (verifyChangedBoundary)
+        {
+            var narrower = new BoundaryPolygon("Polygon", [[[105.822, 9.822], [105.835, 9.822], [105.835, 9.835], [105.822, 9.835], [105.822, 9.822]]]);
+            Assert.Equal(HttpStatusCode.NoContent, (await Save(geometry with { Zones = [new(newZoneId, new(narrower, "MANUAL", true))],
+                ChangesAgreedScope = true, Discrepancy = "Boundary adjustment changes the agreed scope." })).StatusCode);
+        }
         Assert.Equal(HttpStatusCode.NoContent, await Submit());
         var reportId = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();
         if (verifying)
         {
             var returnedId = reportId;
-            Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(field + "/reports/review",
-                new FieldDecision(await Revision(), reportId, true, null))).StatusCode);
+            using var blockedReview = await admin.PostAsJsonAsync(field + "/reports/review",
+                new FieldDecision(await Revision(), reportId, true, null));
+            Assert.Equal(HttpStatusCode.Conflict, blockedReview.StatusCode);
+            if (verifyChangedBoundary)
+            {
+                Assert.Contains("phạm vi thuê", (await blockedReview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+                Assert.Equal(publishedBoundary, await db.Zones.Where(z => z.Id == newZoneId).Select(z => z.BoundaryGeoJson).SingleAsync());
+                Assert.Equal(estimate.GetProperty("sha256").GetString(),
+                    (await ReadAsync(await owner.GetAsync(viewPath))).GetProperty("estimate").GetProperty("sha256").GetString());
+                Assert.Equal(InventoryDeviceStatus.Issued, await db.Set<InventoryDevice>().Where(d => d.Id == equipment.Id).Select(d => d.Status).SingleAsync());
+            }
             Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/reports/review",
                 new FieldDecision(await Revision(), reportId, false, "Kiểm tra nguồn điện"))).StatusCode);
             Assert.Equal("REWORK", (await Work()).GetProperty("status").GetString());
+            if (verifyChangedBoundary) Assert.Equal(HttpStatusCode.NoContent, (await Save(geometry)).StatusCode);
             Assert.Equal(HttpStatusCode.NoContent, await SaveChecks(Result(power, "DIFFERENT", "Đã bố trí nguồn thay thế", "Kiểm tra lại", "NONE")));
             Assert.Equal(HttpStatusCode.NoContent, await Submit());
             reportId = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();
             Assert.NotEqual(returnedId, reportId);
             var previous = await ReadAsync(await admin.GetAsync(field + "/reports/" + returnedId));
             Assert.Contains(previous.GetProperty("verification").GetProperty("results").EnumerateArray(),
-                x => x.GetProperty("outcome").GetString() == "DIFFERENT" && x.GetProperty("impact").GetString() == "OPERATION");
+                x => x.GetProperty("outcome").GetString() == "DIFFERENT" && x.GetProperty("impact").GetString() == (verifyChangedBoundary ? "SCOPE" : "OPERATION"));
         }
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/reports/review",
             new FieldDecision(await Revision(), reportId, true, null))).StatusCode);
@@ -1433,6 +1468,23 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         var round = accepted.GetProperty("round");
         Assert.Equal(reportId, round.GetProperty("reportId").GetInt32());
         if (verifying) return;
+        int? reconciliationZoneId = null;
+        if (registerExistingGateway)
+        {
+            var sibling = new Zone { FarmId = farmId, Name = "Sibling zone awaiting reconciliation", CreatedAt = clock.GetUtcNow() };
+            db.Zones.Add(sibling);
+            await db.SaveChangesAsync();
+            var term = new ElectronicRentalZone { ElectronicRentalId = oldZone.ElectronicRentalId, ZoneId = sibling.Id,
+                SurveyZoneId = oldZone.SurveyZoneId, StartsAt = clock.GetUtcNow().AddDays(-30),
+                EndsAt = clock.GetUtcNow().AddHours(-1), Months = 1 };
+            var ownerId = await db.Set<ElectronicRental>().Where(r => r.Id == oldZone.ElectronicRentalId)
+                .Select(r => r.RentalContract!.OwnerId).SingleAsync();
+            db.Add(new RentalRenewal { ElectronicRentalId = oldZone.ElectronicRentalId, RentalZone = term, OwnerId = ownerId,
+                CreatedById = techId, CreatedAt = clock.GetUtcNow(), OldEndsAt = term.EndsAt,
+                Status = RentalRenewalStatus.PaymentReconciliation, Assisted = true, Days = 5, AmountVnd = 99_000, QuoteJson = "{}" });
+            await db.SaveChangesAsync();
+            reconciliationZoneId = sibling.Id;
+        }
         Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync(acceptance + "/decision", new AcceptanceDecision(
             round.GetProperty("id").GetInt32(), round.GetProperty("reportRevision").GetInt32(), true, null))).StatusCode);
         Assert.Equal("FinalQuote", (await ReadAsync(await owner.GetAsync(viewPath))).GetProperty("status").GetString());
@@ -1514,6 +1566,18 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 await db.Set<RentalZoneExpansionQuote>().Where(x => x.Id == paid.ZoneExpansionQuoteId).Select(x => x.AppendixSha256).SingleAsync());
             Assert.Equal(1, await db.Set<ElectronicRentalZone>().CountAsync(x => x.ElectronicRentalId == oldZone.ElectronicRentalId && x.ZoneId == newZoneId));
             Assert.Equal(BoundaryGeometry.Serialize(actualShape), await db.Zones.Where(x => x.Id == newZoneId).Select(x => x.BoundaryGeoJson).SingleAsync());
+            if (reconciliationZoneId is int siblingId)
+            {
+                var retrieval = await ReadAsync(await admin.GetAsync($"/api/rental-retrievals/rentals/{oldZone.ElectronicRentalId}"));
+                var sibling = Assert.Single(retrieval.GetProperty("zones").EnumerateArray(), z => z.GetProperty("zoneId").GetInt32() == siblingId);
+                Assert.Equal("PaymentReconciliation", sibling.GetProperty("renewalStatus").GetString());
+                Assert.False(sibling.GetProperty("eligible").GetBoolean());
+                var setupId = await db.Set<InstallationDeviceSetup>().Where(s => s.StockSerialId == existingUavGatewaySerialId)
+                    .Select(s => s.Id).SingleAsync();
+                Assert.Contains(retrieval.GetProperty("protected").EnumerateArray(), item => item.GetProperty("setupId").GetInt32() == setupId);
+                Assert.DoesNotContain(retrieval.GetProperty("eligible").EnumerateArray(), item => item.GetProperty("setupId").GetInt32() == setupId);
+                Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/api/zones/" + oldZone.ZoneId)).StatusCode);
+            }
         }
         Assert.Equal(InventoryDeviceStatus.Issued, await db.Set<InventoryDevice>().Where(x => x.Id == equipment.Id).Select(x => x.Status).SingleAsync());
 
@@ -1593,7 +1657,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     private async Task VerifyRentalSupplementAsync(AppDbContext db, HttpClient admin, HttpClient owner, HttpClient outsider,
         HttpClient tech, int techId, InstallationTripRequest trip, ElectronicRentalZone zone,
         int typeId, string code, EvidenceImageData image, bool zeroService, string? edge, TestClock clock,
-        Func<HttpClient> createDeviceClient, int gatewayScenario = 0)
+        Func<HttpClient> createDeviceClient, int gatewayScenario, PayOsRentalDepositTests.AdjustedCheckoutProvider provider)
     {
         const string root = "/api/rental-supplements";
         var existingGateways = gatewayScenario == 0 ? null : await SeedExistingSupplementGatewayAsync(db, zone, techId, code);
@@ -1657,6 +1721,45 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         var quote = row.GetProperty("quotes")[0];
         Assert.Equal(JsonValueKind.Null, row.GetProperty("installationRequestId").ValueKind);
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(path + "/documents/1")).StatusCode);
+        if (edge is "decline-no-order" or "decline-open" or "decline-paid" or "decline-unknown")
+        {
+            long? order = null;
+            if (edge != "decline-no-order")
+            {
+                Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync(path + "/confirm",
+                    new { version = 1, sha256 = quote.GetProperty("sha256").GetString(), accepted = true })).StatusCode);
+                var checkout = await ReadAsync(await owner.PostAsync(path + "/checkout", null));
+                order = checkout.GetProperty("orderCode").GetInt64();
+                if (edge is "decline-paid" or "decline-unknown")
+                    provider.Observe(order.Value, edge == "decline-paid" ? "Paid" : "Unknown", clock.GetUtcNow());
+                row = await View();
+            }
+            var cancellationCount = provider.Cancellations;
+            var decline = new { revision = row.GetProperty("revision").GetInt32(), version = 1,
+                sha256 = quote.GetProperty("sha256").GetString(), reason = "No further equipment needed." };
+            Assert.False((await outsider.PostAsJsonAsync(path + "/decline", decline)).IsSuccessStatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(path + "/decline", decline with { revision = 0 })).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync(path + "/decline", decline)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync(path + "/decline", decline)).StatusCode);
+            var resolved = await View();
+            var safeToRelease = edge is "decline-no-order" or "decline-open";
+            Assert.Equal(safeToRelease ? "Cancelled" : "Exception", resolved.GetProperty("status").GetString());
+            Assert.Equal(decline.reason, resolved.GetProperty("quotes")[0].GetProperty("declineReason").GetString());
+            Assert.Equal(cancellationCount + (edge == "decline-open" ? 1 : 0), provider.Cancellations);
+            Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync(path + "/checkout", null)).StatusCode);
+            Assert.False(await db.InstallationRequests.AnyAsync(r => r.RentalSupplementId == id));
+            var hold = await db.Set<RentalStockHold>().AsNoTracking().SingleAsync(h => h.RentalSupplementId == id);
+            Assert.Equal(safeToRelease ? RentalStockHoldStatus.Released : RentalStockHoldStatus.Temporary, hold.Status);
+            Assert.Equal(safeToRelease, hold.ReleasedAt.HasValue);
+            if (order.HasValue)
+            {
+                var payment = await db.Set<PayOsTransaction>().AsNoTracking().SingleAsync(p => p.OrderCode == order);
+                Assert.Equal(edge == "decline-paid", payment.PaidAt.HasValue);
+            }
+            using var newRequest = await owner.PostAsJsonAsync(root, input);
+            Assert.Equal(safeToRelease ? HttpStatusCode.OK : HttpStatusCode.Conflict, newRequest.StatusCode);
+            return;
+        }
         Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync(path + "/confirm",
             new { version = 1, sha256 = quote.GetProperty("sha256").GetString(), accepted = true })).StatusCode);
         async Task Pay(string action, long expected, Action? beforeWebhook = null)
@@ -1703,6 +1806,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             new SaveStockPreparation(await Revision(), stockEntries, null)))).GetProperty("report");
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/admin/inventory/stock-requests/{report.GetProperty("id").GetInt32()}/review",
             new ReviewStockPreparation(report.GetProperty("version").GetInt32(), true, null))).StatusCode);
+        clock.FixedUtcNow = plan.AppointmentAt.ToUniversalTime();
         foreach (var step in new[] { "depart", "arrive", "start-installation" })
             Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + "/trip/" + step,
                 new FieldVersion(await Revision(), step == "arrive" ? [image] : null))).StatusCode);
@@ -2384,7 +2488,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal("CONFIRMED", (await ReadAsync(await admin.GetAsync(dossier + "/paid"))).GetProperty("status").GetString());
         Assert.True((await ReadAsync(await admin.GetAsync($"/api/installation-requests/{requestId}"))).GetProperty("requiresAcceptance").GetBoolean());
 
-        var start = DateTimeOffset.UtcNow.AddHours(2);
+        var vietnam = TimeSpan.FromHours(7);
+        var start = new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(vietnam).Date.AddDays(1).AddHours(10), vietnam);
         var officeCode = await SeedOfficeAsync();
         var trip = new InstallationTripRequest(officeCode, start, 15, 60);
         var earliest = start.AddMinutes(-35);
@@ -2413,7 +2518,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         var job = await ReadAsync(await admin.PostAsJsonAsync(jobsPath, assignment));
         var jobId = job.GetProperty("id").GetInt32();
         Assert.Equal("PENDING_ACCEPTANCE", job.GetProperty("status").GetString());
-        Assert.Equal(earliest.ToUnixTimeSeconds(), job.GetProperty("acceptanceDeadlineAt").GetDateTimeOffset().ToUnixTimeSeconds());
+        Assert.InRange(job.GetProperty("acceptanceDeadlineAt").GetDateTimeOffset(),
+            DateTimeOffset.UtcNow.AddHours(5).AddMinutes(-2), DateTimeOffset.UtcNow.AddHours(5));
         var route = $"/api/installation-jobs/{jobId}";
         Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(route)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsJsonAsync(route + "/assignment-response", new JobResponseRequest(1, true, null))).StatusCode);
@@ -2428,7 +2534,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             .Any(x => x.GetProperty("id").GetInt32() == techId);
         Assert.False(await FreeAsync());
         Assert.False(await FreeAsync(expectedReturn.AddMinutes(-5), expectedReturn));
-        Assert.True(await FreeAsync(expectedReturn, expectedReturn.AddMinutes(10)));
+        Assert.False(await FreeAsync(expectedReturn, expectedReturn.AddMinutes(10)));
+        Assert.True(await FreeAsync(expectedReturn.AddDays(1), expectedReturn.AddDays(1).AddMinutes(10)));
         var calendar = await ReadAsync(await assigned.GetAsync($"/api/operations/calendar?from={Uri.EscapeDataString(earliest.ToString("O"))}&to={Uri.EscapeDataString(earliest.AddMinutes(5).ToString("O"))}"));
         Assert.Contains(calendar.GetProperty("installations").EnumerateArray(), x => x.GetProperty("id").GetInt32() == jobId);
         var (oldFarm, ownerBefore) = await SeedExistingFarmAsync();
@@ -2447,6 +2554,11 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             $"/api/installation-requests/{secondId}/jobs",
             assignment with { ScheduledAt = overlapsOnlyInTravel, Trip = trip with { AppointmentAt = overlapsOnlyInTravel } })).StatusCode);
         var adjacent = expectedReturn.AddMinutes(35);
+        using var sameDay = await admin.PostAsJsonAsync($"/api/installation-requests/{secondId}/jobs",
+            assignment with { ScheduledAt = adjacent, Trip = trip with { AppointmentAt = adjacent } });
+        Assert.Equal(HttpStatusCode.Conflict, sameDay.StatusCode);
+        Assert.Contains("trong ngày", (await sameDay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+        adjacent = adjacent.AddDays(1);
         var adjacentJob = await ReadAsync(await admin.PostAsJsonAsync($"/api/installation-requests/{secondId}/jobs",
             assignment with { ScheduledAt = adjacent, Trip = trip with { AppointmentAt = adjacent } }));
         Assert.Equal("PENDING_ACCEPTANCE", adjacentJob.GetProperty("status").GetString());
@@ -2464,7 +2576,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         await using (var clockScope = factory.Services.CreateAsyncScope())
         {
             var jobs = clockScope.ServiceProvider.GetRequiredService<IInstallationJobRepository>();
-            await jobs.ExpireAssignmentsAsync(earliest.AddSeconds(1), default);
+            await jobs.ExpireAssignmentsAsync(earliest.AddSeconds(1).ToUniversalTime(), default);
         }
         Assert.True(await FreeAsync());
         Assert.Equal(HttpStatusCode.Conflict, (await assigned.PostAsJsonAsync(route + "/assignment-response", new JobResponseRequest(revision, true, null))).StatusCode);
@@ -2495,6 +2607,79 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(1, await db.Set<RentalStockHold>().CountAsync(x => x.DeviceProposalId == proposalId));
         Assert.Equal(1, await db.Set<RentalStockHoldLine>().Where(x => x.HoldId == holdId).Select(x => x.Quantity).SingleAsync());
         Assert.False(await db.Set<InstallationDeviceAllocation>().AnyAsync(x => x.JobId == jobId));
+    }
+
+    [Fact]
+    public async Task B911_calendar_serializes_parallel_assignments_and_warns_once_per_affected_job()
+    {
+        using var admin = await LoginAsync("admin@example.com");
+        var (techId, technician) = await TechnicianAsync(admin);
+        var (otherTechId, otherTechnician) = await TechnicianAsync(admin);
+        using var tech = technician;
+        using var other = otherTechnician;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var owner = await db.Users.SingleAsync(u => u.Email == "owner@example.com");
+        var engineer = await db.Users.SingleAsync(u => u.Email == "engineer@example.com");
+        var farm = new Farm { Name = "Calendar fixture", IsActive = true, CreatedAt = DateTimeOffset.UtcNow };
+        var lead = new Consultation { CustomerName = "Calendar fixture", Email = owner.Email, FarmId = null,
+            OwnerId = owner.Id, EngineerId = engineer.Id, CreatedAt = DateTimeOffset.UtcNow };
+        var survey = new FarmSurvey { Consultation = lead, EngineerId = engineer.Id, FarmName = farm.Name,
+            FarmLocation = "Cần Thơ", CreatedAt = DateTimeOffset.UtcNow, Revision = 1 };
+        var requests = Enumerable.Range(1, 6).Select(revision => new InstallationRequest
+        {
+            Farm = farm, OwnerId = owner.Id, SubmittedByUserId = owner.Id, SubmittedAt = DateTimeOffset.UtcNow,
+            Status = InstallationRequestStatus.APPROVED,
+            Proposal = new DeviceProposal { Consultation = lead, Survey = survey, CreatedByUserId = engineer.Id,
+                CreatedAt = DateTimeOffset.UtcNow, Revision = revision, Status = ProposalStatus.DEPOSIT_CONFIRMED }
+        }).ToArray();
+        db.AddRange(requests);
+        await db.SaveChangesAsync();
+
+        var zone = TimeSpan.FromHours(7);
+        var day = new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(zone).Date.AddDays(3), zone).ToUniversalTime();
+        var race = await Task.WhenAll(requests.Take(2).Select((request, index) =>
+            admin.PostAsJsonAsync($"/api/installation-requests/{request.Id}/jobs",
+                new JobAssignmentRequest(techId, day.AddHours(9 + index * 6), "Calendar fixture"))));
+        Assert.Single(race, response => response.StatusCode == HttpStatusCode.Created);
+        Assert.Single(race, response => response.StatusCode == HttpStatusCode.Conflict);
+        var first = await db.InstallationJobs.AsNoTracking().SingleAsync(j => j.TechnicianId == techId);
+        db.AddRange(new InstallationTrip { JobId = first.Id, TechnicianId = techId, Number = 1, PlanJson = "{}",
+                DepartedAt = day.AddHours(9) },
+            new InstallationJob { InstallationRequest = requests[2], TechnicianId = otherTechId, ScheduledAt = day,
+                ScheduledEndAt = day.AddHours(2), Status = InstallationJobStatus.IN_PROGRESS, CreatedAt = day.AddDays(-2) });
+        await db.SaveChangesAsync();
+        var noConflictJob = await db.InstallationJobs.SingleAsync(j => j.TechnicianId == otherTechId);
+        db.Add(new InstallationTrip { JobId = noConflictJob.Id, TechnicianId = otherTechId, Number = 1, PlanJson = "{}",
+            DepartedAt = day.AddHours(9) });
+        var bookings = requests.Skip(3).Take(2).Select((request, index) => new InstallationJob
+        {
+            InstallationRequest = request, TechnicianId = techId, ScheduledAt = day.AddDays(1 + index).AddHours(9),
+            ScheduledEndAt = day.AddDays(1 + index).AddHours(11), Status = InstallationJobStatus.ASSIGNED, CreatedAt = day.AddDays(-2)
+        }).ToArray();
+        db.AddRange(bookings);
+        await db.SaveChangesAsync();
+        using var stillAway = await admin.PostAsJsonAsync($"/api/installation-requests/{requests[5].Id}/jobs",
+            new JobAssignmentRequest(techId, day.AddDays(2).AddHours(10), "Calendar fixture"));
+        Assert.Equal(HttpStatusCode.Conflict, stillAway.StatusCode);
+        Assert.Contains("chưa xác nhận về HQ", (await stillAway.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+
+        var adminId = await db.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
+        var checkAt = day.AddDays(1).AddMinutes(1);
+        async Task RunWorkerAsync()
+        {
+            await using var worker = factory.Services.CreateAsyncScope();
+            await worker.ServiceProvider.GetRequiredService<IInstallationFieldRepository>().WarnOverrunsAsync(checkAt, default);
+        }
+        await Task.WhenAll(RunWorkerAsync(), RunWorkerAsync());
+        await RunWorkerAsync();
+        var notices = await db.Notifications.AsNoTracking().Where(n => n.Subject!.StartsWith("Công tác qua đêm") &&
+            n.UserId == adminId && n.Channel == NotificationChannel.WEB).ToArrayAsync();
+        Assert.Equal(bookings.Select(j => $"/app/installation-jobs/{j.Id}").Order(), notices.Select(n => n.NavigationPath).Order());
+        Assert.All(notices, notice => Assert.Contains($"lắp đặt #{first.Id}", notice.Message));
+        Assert.Null(await db.Set<InstallationTrip>().Where(t => t.JobId == first.Id).Select(t => t.ReturnedAt).SingleAsync());
+        var bookingIds = bookings.Select(b => b.Id).ToArray();
+        Assert.Equal(2, await db.InstallationJobs.CountAsync(j => bookingIds.Contains(j.Id) && j.Status == InstallationJobStatus.ASSIGNED));
     }
 
     private async Task<(int ProposalId, int ZoneId, int HoldId)> SeedPaidAsync(string email, int? farmId = null, int? ownerId = null,

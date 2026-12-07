@@ -34,7 +34,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
     {
         if (write)
         {
-            await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actor} FOR UPDATE").LoadAsync(ct);
+            await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actor} FOR NO KEY UPDATE").LoadAsync(ct);
             await CropConversionInstallation.LockForJobAsync(db, jobId, ct);
         }
         var roles = await db.UserRoles.Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
@@ -185,8 +185,6 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         var job = scope.Job;
         if (action == "depart")
         {
-            if (scope.Crop is not null)
-                await TechnicianCalendar.EnsureCropWorkDayAsync(db, actor, now, jobId, now, ct);
             var emptyCropStock = scope.Crop is { NewEquipment.Length: 0 } &&
                 await db.Set<InstallationStockReport>().AnyAsync(x => x.JobId == jobId && x.Status == InstallationStockReportStatus.Approved &&
                     x.Serials.All(s => s.ReleasedAt != null || s.Device.Status != InventoryDeviceStatus.Issued), ct);
@@ -196,16 +194,17 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             if (await Trips.AnyAsync(x => x.TechnicianId == actor && x.DepartedAt != null && x.ReturnedAt == null, ct))
                 throw new ConflictException("Kỹ thuật viên còn chuyến công tác chưa về trụ sở.");
             var trip = await Trips.SingleOrDefaultAsync(x => x.JobId == jobId && x.ReturnedAt == null, ct);
+            var plan = Read<InstallationTripPlan>(trip?.PlanJson ?? job.TripPlanJson!);
             if (trip?.SupplementSourceReportId != null)
             {
                 await RequireSupplementStockAsync(trip, ct);
-                var plan = Read<InstallationTripPlan>(trip.PlanJson);
-                if (now < plan.EarliestDepartureAt || now >= plan.ExpectedReturnAt ||
-                    await TechnicianCalendar.BusyAsync(db, actor, now, plan.ExpectedReturnAt, job.Id, null, ct, now,
-                        true, fieldAppointment: plan.AppointmentAt))
-                    throw new ConflictException("Chưa đến giờ xuất phát, chuyến đã quá giờ hoặc lịch KTV bị trùng.");
-                await TechnicianCalendar.EnsureCropWorkDayAsync(db, actor, plan.AppointmentAt, job.Id, now, ct, retrievalWork: true);
+                if (now < plan.EarliestDepartureAt || now >= plan.ExpectedReturnAt)
+                    throw new ConflictException("Chưa đến giờ xuất phát hoặc chuyến đã quá giờ.");
             }
+            await TechnicianCalendar.EnsureFreeAsync(db, actor, now, plan.ExpectedReturnAt > now ? plan.ExpectedReturnAt : now,
+                job.Id, null, ct, now, true, plan.AppointmentAt);
+            if (TechnicianCalendar.FieldDayStart(now) != TechnicianCalendar.FieldDayStart(plan.AppointmentAt))
+                await TechnicianCalendar.EnsureFreeAsync(db, actor, now, now, job.Id, null, ct, now, true, now);
             if (trip is null)
             {
                 var previous = await Trips.Where(x => x.JobId == jobId).MaxAsync(x => (int?)x.Number, ct) ?? 0;

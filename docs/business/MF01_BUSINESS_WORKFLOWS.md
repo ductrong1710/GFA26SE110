@@ -1577,6 +1577,14 @@ Mỗi người một chuyến onsite/ngày theo giờ Việt Nam; online không 
 
 Khi chuyến trước chưa xác nhận về, chưa thể mở chuyến bổ sung. Sau khi đã về và có báo cáo chưa hoàn thành hợp lệ, kiểm tra giờ khởi hành tương lai, lịch onsite và lượng giữ bổ sung. Nếu xung đột, thay ngày/KTV theo thao tác được phép trước khi cấp hàng.
 
+**B9.11 · Lịch thực địa và điều phối.** Backend kiểm một chuyến mỗi ngày theo `Asia/Ho_Chi_Minh` cùng với khoảng giờ bận. Khóa lịch theo nhân viên trong transaction phân công, nhận việc hoặc xuất phát để hai yêu cầu cùng lúc không vượt giới hạn. Áp dụng cho khảo sát onsite, lắp đặt, các chuyến B9.5/B9.6/B9.9, bổ sung Zone, thu hồi và công tác dùng chung lịch. Tư vấn online được loại khỏi truy vấn onsite. Admin thấy lý do KTV bận và giữ thông tin đã nhập để đổi ngày hoặc người. Lịch đã hoàn thành giữ lịch sử.
+
+Khi lịch bảo trì tự động tạo nhiều chuyến cho cùng KTV, sau khi đặt một chuyến, worker bắt đầu tìm lịch cho thiết bị kế tiếp từ ngày Việt Nam tiếp theo.
+
+Khi bắt đầu lắp đặt hoặc sửa chữa theo luồng cũ, Backend kiểm ngày xuất phát thực tế và dùng thời lượng đã đặt để tính khoảng cần rảnh kể từ lúc bắt đầu.
+
+**Chuyến KTV qua đêm.** Worker duyệt các lịch đã đặt từ khi sang ngày Việt Nam mới. Mỗi nhiệm vụ bị ảnh hưởng từ ngày hiện tại trở đi có thông báo riêng cho Admin, kèm KTV, chuyến chưa về và liên kết nhiệm vụ. Lượt chạy lại kiểm thông báo đã ghi, kể cả sau khi đọc. Khi không có lịch bị ảnh hưởng thì không có cảnh báo xung đột. Admin quyết định đổi lịch hoặc người theo quyền hiện hành. Mốc về HQ do KTV xác nhận thực tế.
+
 **Căn cứ kiểm tra source.** InstallationFieldRepository.Supplements và TechnicianCalendar; InstallationJobConfiguration; InstallationFieldController; InstallationFieldWork.jsx; PaidInstallationWorkflowTests.cs, installation-jobs.test.jsx.
 
 <a id="uc-015"></a>
@@ -2623,6 +2631,10 @@ Tiền theo kỳ còn lại; không kéo dài Zone hoặc reset quyền video; c
 #### Xử lý và đối chiếu bổ sung · Báo phí thuê hết hiệu lực hoặc thiết bị lệch nghiệm thu
 
 Sau nghiệm thu, lập phí thuê theo kỳ Zone còn lại từ thông tin đã xác nhận. Nếu chi phí sang phiên bản/ngày khác, khách xem và xác nhận lại. Khi link cũ còn chưa đối soát, dừng lập khoản thu mới. Nếu serial không khớp báo phí hoặc Zone hết hạn, đưa hồ sơ về kiểm tra trước khi cấp quyền. Các thiết bị đang dùng giữ quyền hiện có theo kỳ thuê.
+
+**B9.11 · FarmOwner từ chối báo phí dự kiến.** FarmOwner xem đúng phiên bản còn hiệu lực, chọn từ chối và xác nhận với lý do tùy chọn. Backend đối chiếu quyền, revision và SHA-256, lưu người và thời điểm trên bản báo phí. Quyết định khóa checkout và luồng tạo công tác. Nếu không có giao dịch, hoặc PayOS xác nhận chưa thu và link đã hết hiệu lực, Backend nhả hold tạm và đóng `Cancelled` một lần. Zone có thể nhận yêu cầu mới. Khi đã nhận tiền hoặc chưa xác minh được, giữ hồ sơ `Exception` cùng hold và thông báo Admin. Lý do từ chối vẫn truy xuất được cùng các báo phí cũ.
+
+**Điểm bàn giao cần quyết định.** Xử lý cuối cùng sau khi đã nhận tiền tiếp tục theo quy trình đối soát hiện hành và cần quyết định tài chính của dự án. Trường hợp cần đổi kỳ, xử lý công tác đã có serial hoặc thay chứng từ chờ thiết kế riêng. Quy tắc xác nhận, kiểm thử và cấp quyền của B9.6 và bổ sung Zone tiếp tục giữ các điều kiện hiện hành.
 
 **Căn cứ kiểm tra source.** RentalSupplementRepository.Finalization/Payments, SupplementRent; RentalSupplementConfiguration; RentalSupplementsController; RentalSupplements.jsx; SupplementRentTests.cs, rental-supplements.test.jsx.
 

@@ -1,6 +1,7 @@
 using FarmMonitoring.Api.Authorization;
 using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Infrastructure.Persistence.Repositories;
 using FluentValidation;
@@ -65,6 +66,18 @@ public sealed class RentalSupplementsController(RentalSupplementRepository reque
     [HttpGet("{id:int}/documents/{version:int}")]
     public async Task<IActionResult> Document(int id, int version, CancellationToken ct) =>
         File(await requests.DocumentAsync(Actor, id, version, ct), "application/pdf", $"thue-bo-sung-{id}-v{version}.pdf");
+
+    [HttpPost("{id:int}/decline")]
+    public async Task<IActionResult> Decline(int id, RentalSupplementRepository.DeclineInput input, CancellationToken ct)
+    {
+        await requests.DeclineAsync(Actor, id, input, payOs, ct);
+        return NoContent();
+    }
+
+    [HttpGet("{id:int}/exception-evidence")]
+    [Authorize(Policy = AccessPolicies.ReviewInstallations)]
+    public async Task<ApiResponse<RentalExceptionEvidence>> ExceptionEvidence(int id, CancellationToken ct) =>
+        ApiResponse<RentalExceptionEvidence>.Ok(await requests.ExceptionEvidenceAsync(id, Actor, ct));
 
     [HttpGet("{id:int}/payments")]
     public async Task<IActionResult> Payments(int id, CancellationToken ct) =>

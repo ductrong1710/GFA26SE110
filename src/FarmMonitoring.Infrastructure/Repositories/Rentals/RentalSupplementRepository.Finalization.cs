@@ -159,6 +159,7 @@ public sealed partial class RentalSupplementRepository
             await db.Entry(request).ReloadAsync(ct);
             var row = await FinalAttempts(db, request.Id).SingleAsync(x => x.OrderCode == callback.OrderCode, ct);
             await db.Entry(row).ReloadAsync(ct);
+            if (provider is null && row.WebhookReceivedAt is null) row.WebhookReceivedAt = now;
             if (row.Status == "SUCCEEDED") finalize = request.Status == RentalSupplementStatus.Finalizing;
             else if (provider is not null && PayOsService.IsInactiveUnpaid(provider, row.OrderCode, row.PaymentLinkId, row.AmountVnd))
             {
@@ -191,7 +192,9 @@ public sealed partial class RentalSupplementRepository
                 }
                 else if (!other) row.Status = "RECONCILIATION_REQUIRED";
                 request.Status = finalize ? RentalSupplementStatus.Finalizing : RentalSupplementStatus.Exception;
-                request.ReviewReason = finalize ? null : "Giao dịch tiền thuê cần Admin đối soát vì ngày hoặc số tiền chưa khớp.";
+                request.ReviewReason = finalize ? null : row.PaidAt <= row.ExpiresAt && quote.ExpiresAt <= now
+                    ? "PayOS ghi nhận thanh toán đúng hạn. Xác minh đến sau khi báo phí hết hiệu lực; cần Admin đối soát."
+                    : "Giao dịch tiền thuê cần Admin đối soát vì thời điểm, báo phí hoặc số tiền chưa khớp.";
                 if (!finalize) await NotifyExceptionAsync(db, request, now, ct);
                 request.Revision++;
             }

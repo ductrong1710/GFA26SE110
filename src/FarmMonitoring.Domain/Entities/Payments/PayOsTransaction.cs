@@ -29,6 +29,7 @@ public sealed class PayOsTransaction
     public DateTimeOffset? LatePaymentNoticeAt { get; set; }
     public DateTimeOffset? PaidAt { get; set; }
     public DateTimeOffset? VerifiedAt { get; set; }
+    public DateTimeOffset? WebhookReceivedAt { get; set; }
     public string? ProviderReference { get; set; }
     public string? ProviderPaymentLinkId { get; set; }
     public string? ProviderCode { get; set; }

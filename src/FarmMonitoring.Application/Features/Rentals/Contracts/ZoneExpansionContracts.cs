@@ -24,6 +24,7 @@ public interface IZoneExpansionRepository
     Task<ZoneExpansionEligibility> EligibilityAsync(int actor, int farmId, CancellationToken ct);
     Task<int> CreateAsync(int actor, int farmId, ZoneExpansionRequest input, CancellationToken ct);
     Task<ZoneExpansionView> GetAsync(int id, int actor, CancellationToken ct);
+    Task<RentalExceptionEvidence> ExceptionEvidenceAsync(int id, int actor, CancellationToken ct);
     Task<ZoneExpansionView?> ForConsultationAsync(int id, int actor, CancellationToken ct);
     Task<ZoneExpansionListItem[]> ListAsync(int actor, int? farmId, int? contractId, CancellationToken ct);
     Task DecideAsync(int id, int actor, ZoneExpansionDecision input, bool final, CancellationToken ct);

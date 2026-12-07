@@ -73,6 +73,11 @@ public sealed class ZoneExpansionsController(IZoneExpansionRepository source, IC
     public async Task<ApiResponse<object[]>> Payments(int id, CancellationToken ct) =>
         ApiResponse<object[]>.Ok(await source.PaymentsAsync(id, Actor, ct));
 
+    [HttpGet("{id:int}/exception-evidence")]
+    [Authorize(Policy = AccessPolicies.ReviewInstallations)]
+    public async Task<ApiResponse<RentalExceptionEvidence>> ExceptionEvidence(int id, CancellationToken ct) =>
+        ApiResponse<RentalExceptionEvidence>.Ok(await source.ExceptionEvidenceAsync(id, Actor, ct));
+
     [HttpPost("{id:int}/payments/{order:long}/reconcile")]
     public async Task<IActionResult> Reconcile(int id, long order, CancellationToken ct)
     {
