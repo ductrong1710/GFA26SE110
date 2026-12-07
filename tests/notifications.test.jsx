@@ -117,6 +117,20 @@ test('links a published crop conversion estimate to the correct customer account
   expect(screen.getByRole('link', { name: /Có báo giá/ }).getAttribute('href')).toBe('/app/crop-conversions/17')
 })
 
+test.each([
+  ['Khách hàng đã xác nhận hợp đồng', 'Hợp đồng HĐ-18 đã được xác nhận qua website.', null, '/18#tong-quan-hop-dong'],
+  ['Chờ kiểm tra thông tin bên thuê', 'Hồ sơ HĐ-24 đã gửi thông tin.', null, '/24#thong-tin-ben-thue'],
+  ['Khách hàng đã xác nhận hợp đồng', 'Hợp đồng đã được xác nhận.', '/app/rental-contracts/electronic/36', '/36#tong-quan-hop-dong'],
+])('opens the corresponding contract section for %s', (subject, message, navigationPath, suffix) => {
+  const notice = { ...rows[0], subject, message, navigationPath }
+  const markRead = vi.fn()
+  render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null, markRead }} /></MemoryRouter>)
+  const link = screen.getByRole('link', { name: new RegExp(subject) })
+  expect(link.getAttribute('href')).toBe('/app/rental-contracts/electronic' + suffix)
+  fireEvent.click(link)
+  expect(markRead).toHaveBeenCalledWith(notice.id)
+})
+
 test.each(['Nhắc khách hàng thanh toán đặt cọc', 'Chưa tạo được link đặt cọc thuê thiết bị',
   'Đặt cọc hết hạn, chờ xử lý', 'Cần đối soát đặt cọc hết hạn'])('links %s to the matching deposit', subject => {
   const latest = [

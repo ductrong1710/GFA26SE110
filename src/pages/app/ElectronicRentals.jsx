@@ -1,6 +1,6 @@
 import Icon from '../../components/Icon'
 import RentalPdfPreview from './RentalPdfPreview'
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import RentalPaymentLink, { rentalPaymentLabels, usePaymentRemaining } from '../../components/app/RentalPaymentLink'
 import { api } from '../../services/api'
@@ -157,7 +157,8 @@ export default function ElectronicRentalDetailPage() {
 }
 
 function ElectronicRentalDetail({ contractId, orderCode }) {
-  const { state } = useLocation()
+  const { state, hash, key } = useLocation()
+  const { can } = useAuth()
   const endpoint = root + '/' + contractId
   const signatureDescriptionId = useId()
   const [confirmed, setConfirmed] = useState(false)
@@ -178,6 +179,17 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
   const acceptance = useApiQuery(acceptancePath + ':' + row?.acceptanceId,
     signal => api.request(acceptancePath, { signal, query: { roundId: row.acceptanceId } }),
     Boolean(acceptancePath && row?.acceptanceId && row?.admin && row?.cancellation))
+  const sectionReady = Boolean(row && (hash === '#tong-quan-hop-dong' || (hash === '#thong-tin-ben-thue' && row.requestId)))
+  useEffect(() => {
+    if (!sectionReady) return
+    const frame = requestAnimationFrame(() => {
+      const section = document.getElementById(hash.slice(1))
+      section?.focus({ preventScroll: true })
+      section?.scrollIntoView({ block: 'start' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [hash, key, sectionReady])
+
   async function run(action, body) {
     setBusy(true); setError(''); setCancelError('')
     try {
@@ -226,7 +238,12 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
     <ApiState vietnamese {...query} />
     {error && <p role="alert">{error}</p>}
     {row && <>
-      <SectionCard title={row.snapshot.farmName} actions={<StatusBadge status={row.status} label={labels[row.status]} />}>
+      <SectionCard id="tong-quan-hop-dong" tabIndex={-1} title={row.snapshot.farmName}
+        actions={<StatusBadge status={row.status} label={labels[row.status]} />}
+        footer={!orderCode && row.requestId && can(P.INSTALLATIONS_VIEW) ? <Link className={primaryButton}
+          to={'/app/installation-requests/' + row.requestId}>
+          Chuyển đến yêu cầu lắp đặt <Icon name="arrowRight" size={16} />
+        </Link> : null}>
         <p>HĐ-{row.id} · {row.snapshot.address}</p>
         <ContractProgress row={row} />
       </SectionCard>
@@ -259,7 +276,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
         </details>}
       </SectionCard>}
       {cancelled && <RentalRetrieval row={row} acceptance={acceptance.data} />}
-      {row.requestId && <SectionCard title="Thông tin bên thuê">
+      {row.requestId && <SectionCard id="thong-tin-ben-thue" tabIndex={-1} title="Thông tin bên thuê">
         <ApiState vietnamese {...tenant} />
         {tenant.data?.details && <TenantDetails key={contractId + ':' + tenant.data.revision + ':' + tenant.data.status}
           profile={tenant.data} admin={row.admin} locked={Boolean(row.document)}

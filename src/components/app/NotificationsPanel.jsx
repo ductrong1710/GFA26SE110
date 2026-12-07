@@ -57,6 +57,11 @@ function relativeTime(value) {
   return Math.floor(minutes / 1440) + ' ngày trước'
 }
 
+const rentalNotificationSections = new Map([
+  ['Khách hàng đã xác nhận hợp đồng', 'tong-quan-hop-dong'],
+  ['Chờ kiểm tra thông tin bên thuê', 'thong-tin-ben-thue'],
+])
+
 function consultationLink(notification) {
   if (['Yêu cầu tạo link thanh toán', 'Nhắc khách hàng thanh toán đặt cọc', 'Đặt cọc hết hạn, chờ xử lý', 'Cần đối soát đặt cọc hết hạn'].includes(notification.subject))
     return notification.message?.match(/^Yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
@@ -152,7 +157,10 @@ export default function NotificationsPanel({ notifications, canViewInstallations
         'Hợp đồng đã hủy, chờ thu hồi', 'Hợp đồng đã hủy, cần xử lý tài chính', 'Khoản thu sau khi hủy hợp đồng',
         'Hợp đồng đã kích hoạt'].includes(n.subject)
         ? n.message?.match(/\bHĐ-([1-9]\d*)\b/)?.[1] : null
-      const contractId = ['Bổ sung thông tin bên thuê', 'Cần chỉnh sửa thông tin bên thuê', 'Hợp đồng đã sẵn sàng để ký',
+      const rentalSection = rentalNotificationSections.get(n.subject)
+      const contractId = rentalSection
+        ? n.message?.match(/\bHĐ-([1-9]\d*)\b/)?.[1]
+        : ['Bổ sung thông tin bên thuê', 'Cần chỉnh sửa thông tin bên thuê', 'Hợp đồng đã sẵn sàng để ký',
         'Hợp đồng đang được cập nhật'].includes(n.subject)
         ? n.message?.match(/^Mở hồ sơ HĐ-([1-9][0-9]*)\b/)?.[1] : null
       const conversionId = ['Có báo giá dự kiến chuyển đổi cây trồng', 'Khách hàng đã từ chối báo giá chuyển đổi',
@@ -183,6 +191,8 @@ export default function NotificationsPanel({ notifications, canViewInstallations
         || (acceptanceJobId && '/app/installation-jobs/' + acceptanceJobId + '/acceptance')
         || (stockJobId && '/app/installation-jobs/' + stockJobId)
         || (installationRequestId && canViewInstallations && '/app/installation-requests/' + installationRequestId) || consultation
+      const destination = rentalSection && target && target.startsWith('/app/rental-contracts/electronic/')
+        ? target + '#' + rentalSection : target
       const unread = n.status !== 'READ'
       const group = groupFor(n.createdAt)
       const previous = visible[index - 1]
@@ -199,7 +209,7 @@ export default function NotificationsPanel({ notifications, canViewInstallations
       return <li key={n.id}>
         {(!previous || groupFor(previous.createdAt) !== group) && <h3>{group}</h3>}
         <div className="notification-entry">
-        {target ? <Link className="notification-row" data-unread={unread} to={target} onClick={mark}>{contents}</Link>
+        {destination ? <Link className="notification-row" data-unread={unread} to={destination} onClick={mark}>{contents}</Link>
           : <button className="notification-row" data-unread={unread} type="button" disabled={!unread || pending !== null} onClick={mark}>{contents}</button>}
         {fullPage && <Dropdown trigger={['click']} menu={{ items: [{
           key: 'read-state', label: unread ? 'Đánh dấu đã đọc' : 'Đánh dấu chưa đọc',
