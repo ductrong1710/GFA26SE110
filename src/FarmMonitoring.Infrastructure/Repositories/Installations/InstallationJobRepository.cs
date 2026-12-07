@@ -173,14 +173,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
                 x.Id == source.Proposal.SourceReportId && x.Revision == source.Proposal.SourceReportRevision && x.Status == OnlineReportStatus.Approved, ct)
                 ?? throw new ConflictException("Không tìm thấy báo cáo khảo sát đã duyệt.");
             var survey = ConsultationRepository.ReadContent(report);
-            var visitRouteJson = await db.Set<SiteVisitProposal>().AsNoTracking()
-                .Where(visit => visit.ConsultationId == source.Proposal.ConsultationId
-                    && visit.Channel == "ON_SITE" && visit.ReviewStatus == "APPROVED" && visit.RouteSnapshotJson != null)
-                .OrderByDescending(visit => visit.Revision).Select(visit => visit.RouteSnapshotJson).FirstOrDefaultAsync(ct);
-            var visitDestination = visitRouteJson is null ? null
-                : JsonSerializer.Deserialize<SiteVisitRouteSnapshot>(visitRouteJson, TripJson)?.Destination;
-            destination = visitDestination is { IsValid: true } ? visitDestination
-                : survey.Latitude is >= -90 and <= 90 && survey.Longitude is >= -180 and <= 180
+            destination = survey.Latitude is >= -90 and <= 90 && survey.Longitude is >= -180 and <= 180
                 ? new SiteVisitCoordinates((decimal)survey.Latitude.Value, (decimal)survey.Longitude.Value) : null;
             if (destination is not { IsValid: true } && survey.Boundary is { } boundary)
             {
