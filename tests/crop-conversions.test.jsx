@@ -4,11 +4,12 @@ import { afterEach, expect, test, vi } from 'vitest'
 import CropConversionsPage, { CropConversionZoneAction } from '../src/pages/app/CropConversions'
 import { api } from '../src/services/api'
 
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: () => false }) }))
+const access = vi.hoisted(() => ({ can: vi.fn(() => false) }))
+vi.mock('../src/context/AuthContext', () => ({ useAuth: () => access }))
 vi.mock('../src/components/app/ManagementDialog', () => ({
   default: ({ title, children }) => <section aria-label={title}>{children}</section>,
 }))
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); access.can.mockReset().mockReturnValue(false) })
 
 const zone = {
   zoneId: 7, zone: 'Zone 7', farm: 'AgriSky', rentalId: 4, crop: 'Cà chua', endsAt: '2027-02-01T00:00:00Z',
@@ -128,6 +129,69 @@ test('owner must agree before sending the current estimate version and hash', as
   await waitFor(() => expect(request).toHaveBeenCalledWith(route + '/estimate/confirm', expect.objectContaining({
     method: 'POST', body: { version: 2, sha256: 'fixture-hash', agreed: true },
   })))
+})
+
+test('owner can confirm a published result with its own hash after reviewing the zero amount', async () => {
+  const result = { version: 2, sha256: 'result-hash', snapshot: {
+    requestedCrop: 'Dưa leo', note: 'Giữ nguyên thiết bị', customerPayableVnd: 0, supportUsedVnd: 0,
+  } }
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => {
+    if (path === route) return detail({ result, canConfirmResult: true })
+    if (path === route + '/result/confirm') return null
+    throw new Error('Unexpected route: ' + path)
+  })
+  renderDetail()
+  const button = await screen.findByRole('button', { name: 'Xác nhận kết quả' })
+  expect(button.disabled).toBe(true)
+  expect(screen.getByText('Giữ nguyên thiết bị')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Ghi nhận kết quả chuyển đổi' })).toBeNull()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Tôi đồng ý với kết quả chuyển đổi đã ghi nhận.' }))
+  fireEvent.click(button)
+  await waitFor(() => expect(request).toHaveBeenCalledWith(route + '/result/confirm', expect.objectContaining({
+    method: 'POST', body: { version: 2, sha256: 'result-hash', agreed: true },
+  })))
+})
+
+test('only shows crop checkout after approval and keeps uncertain attempts in reconciliation', async () => {
+  access.can.mockImplementation(permission => permission === 'installations.confirm')
+  let status = 'AwaitingOwnerResult'
+  let current
+  const result = { version: 4, sha256: 'settlement-hash', snapshot: {
+    requestedCrop: 'Dưa leo', note: 'Đã nghiệm thu', customerPayableVnd: 45000, supportUsedVnd: 10000,
+  } }
+  const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
+    if (path === route) return detail({
+      request: { ...detail().request, status }, result, canConfirmResult: status === 'AwaitingOwnerResult',
+      canPay: status === 'AwaitingPayment',
+    })
+    if (path === route + '/payments') return current ? [current] : []
+    if (path === route + '/result/confirm' && options.method === 'POST') { status = 'AwaitingPayment'; return null }
+    if (path === route + '/payments/checkout') {
+      current = { orderCode: '50001', amountVnd: 45000, status: 'RECONCILIATION_REQUIRED' }
+      return current
+    }
+    if (path === route + '/payments/50001/reconcile') return null
+    throw new Error('Unexpected route: ' + path)
+  })
+  renderDetail()
+  const accept = await screen.findByRole('button', { name: 'Xác nhận kết quả' })
+  expect(screen.queryByRole('button', { name: 'Tạo giao dịch PayOS' })).toBeNull()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Tôi đồng ý với kết quả chuyển đổi đã ghi nhận.' }))
+  fireEvent.click(accept)
+  fireEvent.click(await screen.findByRole('button', { name: 'Tạo giao dịch PayOS' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra giao dịch' }))
+  await waitFor(() => expect(request).toHaveBeenCalledWith(route + '/payments/50001/reconcile', expect.objectContaining({ method: 'POST' })))
+  expect(screen.queryByRole('link', { name: 'Thanh toán qua PayOS' })).toBeNull()
+})
+
+test('admin opens the shared assignment screen only when the conversion can be scheduled', async () => {
+  const estimate = { version: 2, status: 'Accepted', sha256: 'estimate-hash', installationRequestId: 42,
+    snapshot: { planVersion: 4, plan: snapshot, expiresAt: '2027-01-17T08:00:00Z' } }
+  vi.spyOn(api, 'request').mockResolvedValue(detail({ estimate, canSchedule: true }))
+  renderDetail()
+  expect((await screen.findByRole('link', { name: 'Lập lịch và phân công KTV' })).getAttribute('href'))
+    .toBe('/app/installation-requests/42')
+  expect(screen.queryByRole('link', { name: 'Mở trang nghiệm thu' })).toBeNull()
 })
 
 test('owner sends reason category, explanation and exact version when declining', async () => {

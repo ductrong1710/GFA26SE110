@@ -3,6 +3,7 @@ import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { displayVietnameseTime } from '../../utils/display'
 import ApiState from './ApiState'
+import CatalogProductImage from './CatalogProductImage'
 import EvidenceImages from './EvidenceImages'
 import { DeviceIdentifier, SensorResultMap, displaySerial, measurementGaps, shortIdentifier } from './InstallationTests'
 import { SectionCard } from './ui'
@@ -13,10 +14,11 @@ const retestLabels = { Pending: 'Chờ kiểm thử lại', Unresolved: 'Chưa k
 
 export default function InstallationRemediation({ jobId, revision, canWork, visible, target, onSelect, devices, spares, onSaved, farmBoundary }) {
   const path = '/api/installation-jobs/' + jobId + '/field-work/tests'
+  const [zoneId, setZoneId] = useState('')
   const query = useApiQuery(path + ':remediation', signal => api.request(path, { signal, toast: false }), visible)
   const attempts = Array.isArray(query.data) ? query.data : []
   const latest = attempts[0]
-  const active = new Set(devices.filter(device => device.positionConfirmed).map(device => device.serialId))
+  const active = new Map(devices.filter(device => device.positionConfirmed).map(device => [device.serialId, device]))
   const candidates = latest?.state === 'Synchronized' && latest.fromCurrentTrip !== false ? latest.snapshot.configurations.flatMap(({ configuration }) =>
     configuration.sensors.filter(sensor => active.has(sensor.serialId) && latest.results?.some(result =>
       result.target.setupId === sensor.setupId && !['Passed', 'WaitingForData'].includes(result.status)) &&
@@ -25,7 +27,7 @@ export default function InstallationRemediation({ jobId, revision, canWork, visi
       zone: latest.snapshot.zones.find(zone => zone.id === configuration.zoneId),
       name: latest.snapshot.channels?.find(channel => channel.serialId === sensor.serialId)?.deviceName ?? sensor.sku,
       gateway: configuration.sensorGatewaySerial,
-      result: latest.results.find(result => result.target.setupId === sensor.setupId),
+      result: latest.results.find(result => result.target.setupId === sensor.setupId), device: active.get(sensor.serialId),
     }))) : []
   const history = attempts.flatMap(attempt => (attempt.remediations ?? []).map(item => {
     const configuration = attempt.snapshot.configurations.find(version => version.id === item.configurationId)?.configuration
@@ -34,26 +36,41 @@ export default function InstallationRemediation({ jobId, revision, canWork, visi
       zone: attempt.snapshot.zones.find(zone => zone.id === configuration?.zoneId)?.name }
   }))
   const selected = target && candidates.find(item => item.attemptId === target.attemptId && item.sensor.serialId === target.sensor.serialId)
+  const visibleCandidates = candidates.filter(item => !zoneId || String(item.zone?.id) === zoneId || item === selected)
   return <SectionCard title="Xử lý kết quả kiểm thử">
     <ApiState vietnamese {...query} />
     {query.data != null && !candidates.length && <p>{history.some(item => item.retestStatus === 'Pending')
       ? 'Có thiết bị đang chờ kết quả kiểm thử lại.'
       : latest?.state === 'Synchronized' ? 'Không có cảm biến mới cần xử lý. Xem lịch sử bên dưới nếu đã ghi nhận sự cố.'
         : 'Chưa có kết quả đồng bộ để xác định cảm biến cần xử lý.'}</p>}
-    {canWork && candidates.length > 0 && <div className="management-form installation-remediation-form installation-remediation-picker"><label>Thiết bị cần xử lý
-      <select value={selected?.sensor.serialId ?? ''} onChange={event =>
-        onSelect(candidates.find(item => String(item.sensor.serialId) === event.target.value) ?? null)}>
-        <option value="">Chọn cảm biến</option>
-        {candidates.map(item => <option key={item.sensor.serialId} value={item.sensor.serialId}>
-          {item.name} · {item.zone?.name} · {displaySerial(item.sensor.serial, candidates.map(other => other.sensor.serial))}
-        </option>)}
-      </select>
-    </label></div>}
+    {canWork && candidates.length > 0 && <div className="management-form installation-remediation-form installation-remediation-picker">
+      <label>Zone kiểm thử<select value={zoneId} onChange={event => { setZoneId(event.target.value); onSelect(null) }}>
+        <option value="">Tất cả Zone</option>
+        {[...new Map(candidates.filter(item => item.zone).map(item => [item.zone.id, item.zone.name]))].map(([id, name]) =>
+          <option key={id} value={id}>{name}</option>)}
+      </select></label>
+      <ul className="installation-remediation-devices" aria-label="Thiết bị cần xử lý">
+        {visibleCandidates.map(item => <li key={item.sensor.serialId}>
+          <button type="button" className="app-ui-button" aria-pressed={item === selected} onClick={() => onSelect(item)}>
+            <CatalogProductImage product={{ ...item.device, id: item.sensor.serialId }}
+              imagePath={path.replace(/\/tests$/, '/devices/') + item.sensor.serialId + '/image'} />
+            <span>
+              <strong>{item.name}</strong>
+              <small>{item.zone?.name} · SKU {item.sensor.sku} · Serial {item.sensor.serial}</small>
+              <small>{reasons[item.result.status] ?? item.result.status}
+                {item.device.positionConfirmed && ' · ' + item.sensor.latitude + ', ' + item.sensor.longitude}</small>
+            </span>
+          </button>
+        </li>)}
+      </ul>
+    </div>}
     {canWork && target && (selected || query.data == null) && <RemediationForm
       key={target.attemptId + ':' + target.sensor.serialId} target={selected ?? target} path={path} revision={revision} farmBoundary={farmBoundary}
       ready={Boolean(selected)} unresolvedRecorded={latest?.remediations?.some(item =>
         item.serialId === target.sensor.serialId && item.action === 'unresolved')}
-      spares={spares.filter(item => item.sku && item.sku === target.sensor.sku)}
+      spares={[...spares, ...devices.filter(item => item.serialId !== target.sensor.serialId && item.isSupplementReplacement &&
+        item.lineId != null && item.lineId === active.get(target.sensor.serialId)?.lineId)]
+        .filter(item => item.sku && item.sku === target.sensor.sku)}
       onSaved={entry => { onSelect(null); onSaved(entry, selected?.zone?.id, selected?.gateway) }} />}
     {history.length > 0 && <section className="installation-remediation-history" aria-label="Lịch sử xử lý">
       <h3>Lịch sử xử lý</h3>
@@ -124,7 +141,10 @@ function RemediationForm({ target, path, revision, ready, unresolvedRecorded, sp
   const positioned = Number.isFinite(target.sensor.latitude) && Number.isFinite(target.sensor.longitude)
   return <><form className="management-form installation-remediation-form" onSubmit={save}>
     <div>
+      {target.device?.hasImage && <CatalogProductImage product={{ ...target.device, id: target.sensor.serialId }}
+        imagePath={path.replace(/\/tests$/, '/devices/') + target.sensor.serialId + '/image'} />}
       <strong>{target.name}</strong>
+      {target.sensor.sku && <p>SKU {target.sensor.sku}</p>}
       <p>Lần {target.number} · {target.farmName} · {target.zone?.name}</p>
       <div className="installation-remediation-identifiers">
         <DeviceIdentifier label="Serial" value={target.sensor.serial} />

@@ -248,7 +248,13 @@ function Detail({ id }) {
         </>}
         {!row.admin && row.status === 'WaitingRentalPayment' && quoteCurrent && !blocked &&
           <button type="button" disabled={busy} onClick={() => run('/rent-checkout')}>Thanh toán tiền thuê</button>}
-        {final.hasDocument && <button type="button" onClick={() => download(final.version)}>Tải phiếu thuê bổ sung</button>}
+        {final.hasDocument && <>
+          <button type="button" onClick={() => download(final.version)}>Tải phiếu xác nhận thuê bổ sung</button>
+          {final.pdfSha256 && <details><summary>Thông tin chứng từ</summary>
+            <p>Phiên bản {final.version} · Xác nhận {date(final.acceptedAt)}</p>
+            <p style={{ overflowWrap: 'anywhere' }}>SHA-256 PDF {final.pdfSha256}</p>
+          </details>}
+        </>}
       </SectionCard>}
       {current && <SectionCard title="Thanh toán PayOS">
         <p>Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)} · {paymentStatusLabels[current.status]}</p>

@@ -29,7 +29,7 @@ it('confirms the official rent revision before offering checkout or a PDF', asyn
   const confirm = await screen.findByRole('button', { name: 'Xác nhận chi phí thuê' })
   expect(confirm.disabled).toBe(true)
   expect(screen.queryByRole('button', { name: 'Thanh toán tiền thuê' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Tải phiếu thuê bổ sung' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tải phiếu xác nhận thuê bổ sung' })).toBeNull()
   fireEvent.click(screen.getByRole('checkbox'))
   fireEvent.click(confirm)
   await waitFor(() => expect(http).toHaveBeenCalledWith(endpoint + '/confirm-final', {
@@ -39,6 +39,6 @@ it('confirms the official rent revision before offering checkout or a PDF', asyn
 
 it('offers the official PDF only once the backend returns it', async () => {
   show({ ...request, status: 'Activated', finalQuote: { ...request.finalQuote, hasDocument: true } })
-  expect(await screen.findByRole('button', { name: 'Tải phiếu thuê bổ sung' })).toBeTruthy()
+  expect(await screen.findByRole('button', { name: 'Tải phiếu xác nhận thuê bổ sung' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Thanh toán tiền thuê' })).toBeNull()
 })

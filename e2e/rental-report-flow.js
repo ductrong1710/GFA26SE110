@@ -13,6 +13,13 @@ export async function publishRentalFixture({ admin, read, write, suffix, monthly
     await write(admin, '/admin/inventory/imports', { entries: [{ sku, deviceCode: sku + '-02' }] })
   }
   const type = (await read(admin, '/admin/inventory/products')).find(item => item.sku === sku)
+  if (fromInventory && type.deploymentRole === 'SENSOR') {
+    await write(admin, '/admin/inventory/products/' + type.id, {
+      title: type.title, measurements: JSON.parse(type.measurementsJson), technicalSpecifications: type.technicalSpecifications,
+      deploymentRole: type.deploymentRole, driverCode: type.driverCode, sensorBoardCode: type.sensorBoardCode,
+      image: { contentType: 'image/png', dataBase64: png },
+    }, 'PUT')
+  }
   const stock = await read(admin, '/admin/inventory/products/' + type.id + '/devices')
   const stockPath = '/admin/inventory/devices/' + stock[0].id + '/status'
   const setStock = (expectedStatus, status) => write(admin, stockPath,

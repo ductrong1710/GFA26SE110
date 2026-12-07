@@ -15,7 +15,9 @@ const endpoint = '/api/crop-conversions'
 const statuses = { Consulting: 'Đang tư vấn và khảo sát', Planning: 'Chờ phương án thiết bị',
   PlanReview: 'Chờ duyệt phương án', EstimateOffered: 'Chờ xác nhận báo giá dự kiến', EstimateExpired: 'Báo giá đã hết hạn',
   EstimateDeclined: 'Khách từ chối – Chờ xử lý', Reconsulting: 'Đang tư vấn lại',
-  ReadyForFieldWork: 'Sẵn sàng lập lịch thực hiện', ReadyWithoutFieldWork: 'Sẵn sàng xử lý không cần công tác',
+  ReadyForFieldWork: 'Chờ xử lý công tác', ReadyWithoutFieldWork: 'Chờ Admin ghi nhận kết quả',
+  AwaitingOwnerResult: 'Chờ chủ vườn xác nhận kết quả',
+  AwaitingSettlement: 'Chờ Admin chốt quyết toán', AwaitingPayment: 'Chờ thanh toán chuyển cây',
   Completed: 'Đã hoàn tất', Cancelled: 'Đã hủy', Exception: 'Cần xử lý ngoại lệ' }
 const planStatuses = { Draft: 'Bản nháp', Submitted: 'Chờ duyệt', Returned: 'Cần chỉnh sửa', Approved: 'Đã duyệt' }
 const estimateStatuses = { Offered: 'Chờ xác nhận', Accepted: 'Đã xác nhận', Expired: 'Đã hết hạn', Cancelled: 'Đã hủy', Declined: 'Đã từ chối' }
@@ -199,7 +201,7 @@ function PlanEditor({ detail, reload }) {
   </SectionCard>
 }
 
-function PlanPrice({ price }) {
+function PlanPrice({ price, final = false }) {
   return <dl className="farm-detail-grid" aria-live="polite">
         <div><dt>Giá trị thuê cũ</dt><dd>{formatVnd(price.oldRentalVnd)}</dd></div>
         <div><dt>Giá trị thuê mới</dt><dd>{formatVnd(price.newRentalVnd)}</dd></div>
@@ -207,8 +209,8 @@ function PlanPrice({ price }) {
         <div><dt>Phí di chuyển</dt><dd>{formatVnd(price.roadFeeVnd)}</dd></div>
         <div><dt>Phí kỹ thuật</dt><dd>{formatVnd(price.technicalFeeVnd)}</dd></div>
         <div><dt>CropFlex hỗ trợ</dt><dd>{formatVnd(price.cost.supportAmount)}</dd></div>
-        <div><dt>Khách dự kiến thanh toán</dt><dd>{formatVnd(price.cost.customerPayable)}</dd></div>
-        <div><dt>Hạn mức dự kiến còn lại</dt><dd>{formatVnd(price.cost.remainingSupportLimit)}</dd></div>
+        {!final && <div><dt>Khách dự kiến thanh toán</dt><dd>{formatVnd(price.cost.customerPayable)}</dd></div>}
+        {!final && <div><dt>Hạn mức dự kiến còn lại</dt><dd>{formatVnd(price.cost.remainingSupportLimit)}</dd></div>}
       </dl>
 }
 
@@ -233,7 +235,8 @@ function PlanItems({ snapshot }) {
 }
 
 function ConversionDecisions({ detail, reload }) {
-  const { request, plan, estimate, canReviewPlan, canConfirmEstimate, canCancel, canResolveDecline } = detail
+  const { request, plan, estimate, result, canReviewPlan, canConfirmEstimate, canCancel, canResolveDecline,
+    canPublishResult, canConfirmResult, canReissueSettlement, canResumeExecution } = detail
   const [dialog, setDialog] = useState(null)
   const [agreed, setAgreed] = useState(false)
   const [reason, setReason] = useState('')
@@ -275,10 +278,48 @@ function ConversionDecisions({ detail, reload }) {
     if (dialog === 'decline') void apply('/estimate/decline', { version: estimate.version, sha256: estimate.sha256, category, reason })
     if (dialog === 'reconsult') void apply('/estimate/reconsult', { version: estimate.version, note: reason })
     if (dialog === 'renew' && reissuePrice) void apply('/plan/review', { ...reissueInput(), expectedPrice: reissuePrice })
+    if (dialog === 'result') void apply('/result', { version: estimate.version, sha256: estimate.sha256,
+      note: reason.trim(), expectedResultVersion: result?.version })
+    if (dialog === 'resume') void apply('/execution/resume', { estimateVersion: estimate.version, note: reason.trim() })
   }
   const dialogTitle = { return: 'Trả lại phương án', cancel: canResolveDecline ? 'Đóng hồ sơ' : 'Hủy yêu cầu chuyển đổi',
-    decline: 'Từ chối báo giá', reconsult: 'Yêu cầu tư vấn lại', renew: 'Phát hành báo giá mới' }[dialog]
+    decline: 'Từ chối báo giá', reconsult: 'Yêu cầu tư vấn lại', renew: 'Phát hành báo giá mới',
+    resume: 'Tiếp tục công tác chuyển đổi', result: request.status === 'AwaitingSettlement' ? 'Chốt quyết toán chuyển đổi'
+      : canReissueSettlement ? 'Phát hành lại quyết toán' : 'Ghi nhận kết quả chuyển đổi' }[dialog]
   return <>
+    {canResumeExecution && <SectionCard title="Xử lý ngoại lệ">
+      <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy} onClick={() => open('resume')}>Tiếp tục xử lý</button>
+    </SectionCard>}
+    {(result || canPublishResult) && <SectionCard title="Kết quả chuyển đổi cây trồng">
+      {result && <dl className="farm-detail-grid">
+        <div><dt>Phiên bản quyết toán</dt><dd>{result.version}</dd></div>
+        <div><dt>Cây trồng sau chuyển đổi</dt><dd>{result.snapshot.requestedCrop}</dd></div>
+        <div><dt>Kết quả thực hiện</dt><dd>{result.snapshot.note}</dd></div>
+        <div><dt>Phải thanh toán</dt><dd>{formatVnd(result.snapshot.customerPayableVnd)}</dd></div>
+        <div><dt>{result.completedAt ? 'Hỗ trợ đã sử dụng' : 'Hỗ trợ dự kiến ghi nhận'}</dt><dd>{formatVnd(result.snapshot.supportUsedVnd)}</dd></div>
+        {result.completedAt && <div><dt>Có hiệu lực từ</dt><dd>{displayVietnameseTime(result.completedAt)}</dd></div>}
+      </dl>}
+      {result?.snapshot.price && <PlanPrice price={result.snapshot.price} final />}
+      {result?.snapshot.rentalDecreaseVnd > 0 &&
+        <p>Chênh lệch tiền thuê giảm cần đối chiếu {formatVnd(result.snapshot.rentalDecreaseVnd)}.</p>}
+      {result?.snapshot.devices?.length > 0 && <ul>{result.snapshot.devices.map(device =>
+        <li key={device.stockSerialId}>{device.name} · {device.sku} · Serial {device.serial}</li>)}</ul>}
+      {result?.snapshot.actions?.length > 0 && <ul>{result.snapshot.actions.map(action =>
+        <li key={action.setupId}>Thiết bị #{action.setupId} · {action.note}
+          {action.latitude != null && ' · ' + action.latitude + ', ' + action.longitude}</li>)}</ul>}
+      {canPublishResult && <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy}
+        onClick={() => open('result')}>{request.status === 'AwaitingSettlement' ? 'Chốt quyết toán chuyển đổi' : 'Ghi nhận kết quả chuyển đổi'}</button>}
+      {canReissueSettlement && <button type="button" className="app-ui-button" disabled={busy}
+        onClick={() => open('result')}>Phát hành lại quyết toán</button>}
+      {result && canConfirmResult && <form className="management-form" onSubmit={event => {
+        event.preventDefault()
+        if (agreed) void apply('/result/confirm', { version: result.version, sha256: result.sha256, agreed })
+      }}>
+        <label className="management-check"><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} />
+          Tôi đồng ý với kết quả chuyển đổi đã ghi nhận.</label>
+        <button type="submit" className="app-ui-button app-ui-button--primary" disabled={busy || !agreed}>Xác nhận kết quả</button>
+      </form>}
+    </SectionCard>}
     {plan && !detail.canEditPlan && <SectionCard title={'Phương án chuyển đổi · Phiên bản ' + plan.version}>
       <StatusBadge status={plan.status} label={planStatuses[plan.status]} />
       {plan.reviewReason && <p>{plan.reviewReason}</p>}
@@ -301,7 +342,8 @@ function ConversionDecisions({ detail, reload }) {
         event.preventDefault()
         if (agreed) void apply('/estimate/confirm', { version: estimate.version, sha256: estimate.sha256, agreed })
       }}>
-        <label><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} /> {estimate.snapshot.consent}</label>
+        <label className="management-check"><input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} />
+          {estimate.snapshot.consent}</label>
         <button className="app-ui-button app-ui-button--primary" type="submit" disabled={!agreed || busy}>Xác nhận báo giá dự kiến</button>
       </form>
       <button className="app-ui-button" type="button" disabled={busy} onClick={() => open('decline')}>Từ chối báo giá</button></>}
@@ -333,7 +375,8 @@ function ConversionDecisions({ detail, reload }) {
           <button type="button" className="app-ui-button" disabled={busy || !completionDate} onClick={previewReissue}>Tính lại chi phí</button>
           {reissuePrice && <PlanPrice price={reissuePrice} />}
         </>
-          : <label>{dialog === 'decline' ? 'Giải thích chi tiết' : dialog === 'reconsult' ? 'Nội dung cần tư vấn lại' : 'Lý do'}
+          : <label>{dialog === 'decline' ? 'Giải thích chi tiết' : dialog === 'reconsult' ? 'Nội dung cần tư vấn lại'
+            : dialog === 'result' ? 'Kết quả thực hiện' : 'Lý do'}
             <textarea required maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} /></label>}
         {error && <p role="alert">{error}</p>}
         <button type="submit" className="app-ui-button app-ui-button--primary"
@@ -344,6 +387,65 @@ function ConversionDecisions({ detail, reload }) {
       </form>
     </ManagementDialog>}
   </>
+}
+
+const paymentLabels = { CREATING: 'Đang tạo giao dịch', PENDING: 'Chờ thanh toán', SUCCEEDED: 'Đã thanh toán',
+  FAILED: 'Giao dịch đã đóng', RECONCILIATION_REQUIRED: 'Cần đối soát' }
+
+function CropSettlementPayments({ detail, reload }) {
+  const path = endpoint + '/' + detail.request.id
+  const payments = useApiQuery(path + '/payments', signal => api.request(path + '/payments', { signal }), true, 5000)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const current = payments.data?.[0]
+  const canCreate = detail.canPay && payments.data && (!current || current.status === 'FAILED')
+  async function update(suffix) {
+    setBusy(true); setError('')
+    try {
+      await api.request(path + '/payments/' + suffix, { method: 'POST', retry: false, toast: false })
+    } catch (e) { setError(e.message) }
+    finally { setBusy(false); payments.reload(); reload() }
+  }
+  async function download(version) {
+    setError('')
+    try {
+      const pdf = await api.request(path + '/settlements/' + version + '/pdf', { responseType: 'blob' })
+      const url = URL.createObjectURL(pdf)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'chuyen-cay-' + detail.request.id + '-v' + version + '.pdf'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (e) { setError(e.message) }
+  }
+  return <SectionCard title="Thanh toán và chứng từ">
+    {error && <p role="alert">{error}</p>}
+    <ApiState vietnamese {...payments} />
+    {canCreate && <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy}
+      onClick={() => update('checkout')}>Tạo giao dịch PayOS</button>}
+    {detail.canPay && current?.status === 'PENDING' && current.checkoutUrl &&
+      <a className="app-ui-button app-ui-button--primary" href={current.checkoutUrl} target="_blank" rel="noreferrer">Thanh toán qua PayOS</a>}
+    {current && ['CREATING', 'PENDING', 'RECONCILIATION_REQUIRED'].includes(current.status) &&
+      <button type="button" className="app-ui-button" disabled={busy}
+        onClick={() => update(current.orderCode + '/reconcile')}>Kiểm tra giao dịch</button>}
+    {current && <dl className="farm-detail-grid">
+      <div><dt>Mã giao dịch</dt><dd>{current.orderCode}</dd></div>
+      <div><dt>Số tiền</dt><dd>{formatVnd(current.amountVnd)}</dd></div>
+      <div><dt>Trạng thái thanh toán</dt><dd>{paymentLabels[current.status] ?? current.status}</dd></div>
+    </dl>}
+    {payments.data?.length > 1 && <details>
+      <summary>Giao dịch trước</summary>
+      <ul>{payments.data.slice(1).map(row => <li key={row.orderCode}>
+        {row.orderCode} · {formatVnd(row.amountVnd)} · {paymentLabels[row.status] ?? row.status}
+      </li>)}</ul>
+    </details>}
+    {detail.result?.snapshot.customerPayableVnd === 0 && <p>Số tiền phải trả 0 VNĐ.</p>}
+    {(detail.settlementHistory ?? []).map(row => <p key={row.version}>
+      Phiên bản {row.version} · {displayVietnameseTime(row.publishedAt)} · {formatVnd(row.snapshot.customerPayableVnd)}
+      {row.acceptedAt && ' · Đã xác nhận'}
+      {row.pdfSha256 && <> · <button type="button" className="app-ui-button" onClick={() => download(row.version)}>Tải chứng từ PDF</button></>}
+    </p>)}
+  </SectionCard>
 }
 
 function EstimateDetails({ estimate }) {
@@ -455,11 +557,24 @@ export function CropConversionSurveyEditor({ detail, row, draft, editorHandle, p
   </SectionCard>
 }
 
+export function RentalCropConversionLinks({ contractId }) {
+  const query = useApiQuery('contract-crop-conversions:' + contractId,
+    signal => api.request(endpoint, { signal, query: { electronicRentalId: contractId } }), Boolean(contractId))
+  if (!query.data?.length && !query.error) return null
+  return <SectionCard title="Chuyển đổi cây trồng của hợp đồng">
+    <ApiState vietnamese {...query} />
+    <ul>{(query.data ?? []).map(row => <li key={row.id}>
+      <Link to={cropConversionPath(row.id)}>Chuyển cây #{row.id} · {row.zone}</Link>
+      {' · '}{row.requestedCrop} · {statuses[row.status] ?? row.status}
+    </li>)}</ul>
+  </SectionCard>
+}
+
 export default function CropConversionsPage() {
   const { id } = useParams()
   const { can } = useAuth()
   const path = endpoint + (id ? '/' + id : '')
-  const result = useApiQuery(path, signal => api.request(path, { signal }))
+  const result = useApiQuery(path, signal => api.request(path, { signal }), true, id ? 5000 : undefined)
   const detail = id ? result.data : null
   const row = detail?.request
   const columns = [
@@ -475,18 +590,33 @@ export default function CropConversionsPage() {
     <ApiState vietnamese {...result} />
     {row && <SectionCard title={row.farm + ' · ' + row.zone} actions={<StatusBadge status={row.status} label={statuses[row.status]} />}>
       <dl className="farm-detail-grid">
-        <div><dt>Cây trồng hiện tại</dt><dd>{row.previousCrop}</dd></div>
+        <div><dt>Cây trồng trước chuyển đổi</dt><dd>{row.previousCrop}</dd></div>
         <div><dt>Cây trồng đề nghị</dt><dd>{row.requestedCrop}</dd></div>
-        <div><dt>Ngày chuyển đổi đề nghị</dt><dd>{date(row.requestedDate)}</dd></div>
-        <div><dt>Ghi chú</dt><dd>{row.notes || 'Không có'}</dd></div>
+        {row.requestedDate && <div><dt>Ngày chuyển đổi đề nghị</dt><dd>{date(row.requestedDate)}</dd></div>}
+        {row.notes && <div><dt>Ghi chú</dt><dd>{row.notes}</dd></div>}
         {row.cancellationReason && <div><dt>Lý do hủy</dt><dd>{row.cancellationReason}</dd></div>}
+        {detail.executionDeadlineAt && row.status !== 'Exception' &&
+          <div><dt>Hạn xử lý</dt><dd>{displayVietnameseTime(detail.executionDeadlineAt)}</dd></div>}
       </dl>
+      {detail.executionIssue && <p role="alert">{detail.executionIssue}</p>}
+      {!!row.electronicRentalId && can(PERMISSIONS.RENTALS_VIEW) &&
+        <p><Link to={'/app/rental-contracts/electronic/' + row.electronicRentalId}>Hợp đồng điện tử HĐ-{row.electronicRentalId}</Link></p>}
       {can(PERMISSIONS.CONSULTATIONS_VIEW) && <Link to={'/app/consultations/' + row.consultationId}>Xem hồ sơ tư vấn #{row.consultationId}</Link>}
       {detail.engineerName && <p>AE phụ trách · {detail.engineerName}</p>}
       {detail.reconsultationNote && <p>Nội dung tư vấn lại · {detail.reconsultationNote}</p>}
       {detail.approvedSurveyReportId && <p><Link to={`/app/consultations/${row.consultationId}/survey/${detail.approvedSurveyReportId}`}>Xem báo cáo khảo sát đã duyệt</Link></p>}
+      {detail.canSchedule && <p><Link className="app-ui-button app-ui-button--primary"
+        to={'/app/installation-requests/' + detail.estimate.installationRequestId}>Lập lịch và phân công KTV</Link></p>}
+      {detail.installationJobId && can(PERMISSIONS.INSTALLATIONS_REVIEW) && <p>
+        <Link to={'/app/installation-jobs/' + detail.installationJobId}>Theo dõi công tác KTV</Link></p>}
+      {detail.installationJobId && can(PERMISSIONS.INSTALLATIONS_CONFIRM) && detail.canOpenAcceptance && <p>
+        <Link to={'/app/installation-jobs/' + detail.installationJobId + '/acceptance'}>Mở trang nghiệm thu</Link></p>}
     </SectionCard>}
     {detail && <>
+      {(detail.result || detail.canPublishResult) && <ConversionDecisions key={row.id + ':' + row.status}
+        detail={detail} reload={result.reload} />}
+      {detail.result && (can(PERMISSIONS.INSTALLATIONS_CONFIRM) || can(PERMISSIONS.INSTALLATIONS_REVIEW)) &&
+        <CropSettlementPayments detail={detail} reload={result.reload} />}
       <SectionCard title="Ranh giới đang vận hành"><Boundaries detail={detail} /></SectionCard>
       <SectionCard title="Thiết bị đang thuê"><DeviceList devices={detail.devices} /></SectionCard>
       <SectionCard title="Quyền lợi và lịch sử CropFlex">
@@ -494,10 +624,12 @@ export default function CropConversionsPage() {
         <DataTable vietnamese caption="Lịch sử CropFlex" rows={detail.history} rowKey={item => item.requestId + ':' + item.quoteVersion}
           columns={[{ key: 'requestId', header: 'Yêu cầu' }, { key: 'quoteVersion', header: 'Phiên bản' },
             { key: 'amountVnd', header: 'Số tiền', render: value => formatVnd(value) },
+            { key: 'releasedAmountVnd', header: 'Phần đã giải phóng', render: value => value ? formatVnd(value) : '—' },
             { key: 'status', header: 'Trạng thái', render: value => ({ Held: 'Đang giữ', Released: 'Đã giải phóng', Consumed: 'Đã sử dụng' })[value] }]} />
       </SectionCard>
       {detail.canEditPlan && <PlanEditor key={row.id + ':' + (detail.plan?.version ?? 0)} detail={detail} reload={result.reload} />}
-      <ConversionDecisions key={row.id + ':' + (detail.estimate?.version ?? 0)} detail={detail} reload={result.reload} />
+      {!detail.result && !detail.canPublishResult && <ConversionDecisions key={row.id + ':' + (detail.estimate?.version ?? 0)}
+        detail={detail} reload={result.reload} />}
     </>}
     {!id && result.data && <DataTable vietnamese caption="Yêu cầu chuyển đổi cây trồng" clientPageSize={10} columns={columns} rows={result.data} />}
   </div>
