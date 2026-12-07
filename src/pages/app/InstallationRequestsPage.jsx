@@ -239,7 +239,8 @@ function InstallationRequestDetail({ requestId }) {
             <summary>Lịch công tác đã lưu</summary><InstallationTripTimes trip={job.trip} />
           </details>}
           {canAssign && <JobAssignmentForm key={job ? job.id + ':' + job.revision : request.id} requestId={request.id} job={job}
-            vietnamese compact requiresAcceptance={request.requiresAcceptance} requestedInstallationAt={request.requestedInstallationAt} onSaved={assignmentSaved} />}
+            vietnamese compact farmAddress={request.farmLocation} requiresAcceptance={request.requiresAcceptance}
+            requestedInstallationAt={request.requestedInstallationAt} onSaved={assignmentSaved} />}
           {!job?.trip && !canAssign && !contractPending && !jobQuery.loading && !jobQuery.error && <p>
             {job ? labels[jobStatus] ?? 'Đã ghi nhận phân công.' : reviewer && request.status !== 'APPROVED'
               ? 'Yêu cầu cần được duyệt trước khi phân công.' : 'Chưa có nội dung phân công.'}

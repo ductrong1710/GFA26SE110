@@ -5,6 +5,7 @@ import { listAll } from '../../services/api/resources'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import ApiState from './ApiState'
 import Icon from '../Icon'
+import SiteVisitRouteMap from './SiteVisitRouteMap'
 
 const duration = seconds => Number.isFinite(seconds) && seconds >= 0
   ? `${Math.floor(seconds / 60)} phút ${seconds % 60} giây` : '—'
@@ -31,7 +32,7 @@ export function InstallationTripTimes({ trip }) {
 }
 
 export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcceptance = false, vietnamese = false,
-  requestedInstallationAt = job?.requestedInstallationAt, supplement = false, lockAppointment = false, compact = false }) {
+  requestedInstallationAt = job?.requestedInstallationAt, supplement = false, lockAppointment = false, compact = false, farmAddress }) {
   const label = (vi, en) => vietnamese ? vi : en
   const now = Date.now()
   const suggested = Date.parse(requestedInstallationAt) > now ? requestedInstallationAt : null
@@ -113,6 +114,11 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
   } })
   const formClass = compact ? 'management-form installation-assignment-compact' : 'management-form'
   if (requiresAcceptance) {
+    const office = offices.data?.find(item => item.code === values.officeCode)
+    const geometry = plan?.outboundGeometry
+    const endpoint = geometry?.at(-1)
+    const route = geometry?.length >= 2 && { systemRoute: { geometry,
+      distanceMeters: plan.outboundMeters, durationSeconds: plan.outboundSeconds } }
     const scheduleFields = <>
       <label>Trụ sở<select required {...field('officeCode')}>
         <option value="">Chọn trụ sở</option>
@@ -143,7 +149,22 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       <ApiState vietnamese {...offices} />
       <ApiState vietnamese {...availability} />
       <fieldset disabled={pending || previewing} className="management-form">
-        {compact ? <div className="installation-assignment-schedule">{scheduleFields}</div> : scheduleFields}
+        {compact ? <section aria-label="Tuyến đường và lịch công tác" className="installation-assignment-planning">
+          <div className="installation-assignment-controls">
+            {farmAddress && <div className="installation-assignment-destination"><strong>Điểm đến (B)</strong>
+              {/^https:\/\/maps\.app\.goo\.gl\/[\w-]+\/?$/.test(farmAddress)
+                ? <a href={farmAddress} target="_blank" rel="noreferrer">Xem địa chỉ trên Google Maps <Icon name="arrow" size={15} /></a>
+                : <span>{farmAddress}</span>}
+            </div>}
+            <div className="installation-assignment-schedule">{scheduleFields}</div>
+            <div className="installation-assignment-actions">{previewButton}</div>
+          </div>
+          <div className="installation-assignment-map">
+            {office?.coordinates ? <SiteVisitRouteMap readOnly compact origin={office.coordinates}
+              destination={endpoint && { latitude: endpoint[1], longitude: endpoint[0] }} route={route || undefined} />
+              : <p>Chọn trụ sở để xem bản đồ tuyến đường.</p>}
+          </div>
+        </section> : scheduleFields}
         {((values.preparationHours && preparationMinutes === null) || (values.installationHours && !(installationMinutes > 0))) &&
           <p role="alert">Nhập thời lượng theo dạng HH:MM, phút từ 00 đến 59. Thời gian lắp đặt phải lớn hơn 00:00.</p>}
         {!compact && previewButton}
@@ -160,7 +181,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
         {!supplement && (compact ? <div className="installation-assignment-note">{noteField}
           <span aria-hidden="true">{values.note.length}/2000</span>
         </div> : noteField)}
-        {compact ? <div className="installation-assignment-actions">{previewButton}{assignButton}</div> : assignButton}
+        {compact ? <div className="installation-assignment-actions">{assignButton}</div> : assignButton}
       </fieldset>{error && <p role="alert">{error}</p>}
     </form>
   }
