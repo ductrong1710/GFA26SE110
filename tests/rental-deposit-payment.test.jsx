@@ -73,7 +73,7 @@ it.each(['LINK', 'STOCK', 'ACCEPTED'])('resumes with %s and displays the verifie
     if (result === 'STOCK') throw new Error('Kho không đủ DHT11 (SKU D1): cần 2, khả dụng 1, thiếu 1.')
     return result === 'LINK' ? { checkoutUrl: 'https://payos.invalid/new' } : { linkCreated: false }
   })
-  fireEvent.click(await screen.findByRole('button', { name: 'Tiếp tục thuê' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Cấp lại link đặt cọc' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xác nhận tiếp tục' }))
   expect(request).toHaveBeenCalledWith('/api/consultations/42/proposals/7/resume-rental', expect.objectContaining({ method: 'POST', retry: false }))
   const text = result === 'LINK' ? 'Đã có link thanh toán.' : result === 'STOCK'
@@ -107,7 +107,7 @@ it.each([['SUCCEEDED', 'DEPOSIT_CONFIRMED'], ['CANCELLED', 'CANCELLED']])('keeps
   fixture(payment, status)
   await screen.findByRole('heading', { name: 'Giữ kho' })
   expect(screen.queryByRole('button', { name: 'Hủy phương án thuê' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Tiếp tục thuê' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Cấp lại link đặt cọc' })).toBeNull()
   expect(screen.queryByRole('link', { name: 'Mở link thanh toán' })).toBeNull()
   if (payment === 'CANCELLED') expect(screen.getByText('Admin thử')).toBeTruthy()
 })

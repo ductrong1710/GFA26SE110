@@ -1,6 +1,7 @@
 import { PERMISSIONS as P } from './permissions.js'
 
 export const appRoutes = [
+  { path: 'notifications', title: 'Thông báo', permissions: [P.DASHBOARD_VIEW] },
   { path: 'uav-services', title: 'Dịch vụ UAV', permissions: [P.UAV_SERVICES_VIEW] },
   { path: 'crop-seasons', title: 'Mùa vụ', permissions: [P.CROP_SEASONS_VIEW] },
   { path: 'crop-support', title: 'Hỗ trợ cây trồng', permissions: [P.CROP_SUPPORT_VIEW] },
@@ -8,6 +9,8 @@ export const appRoutes = [
   { path: 'service-jobs', title: 'Công việc dịch vụ', permissions: [P.SERVICE_JOBS_VIEW] },
   { path: 'device-incidents', title: 'Sự cố thiết bị', permissions: [P.INCIDENTS_VIEW] },
   { path: 'rental-contracts', title: 'Hợp đồng thuê', permissions: [P.RENTALS_VIEW] },
+  { path: 'rental-retrievals', title: 'Thu hồi thiết bị', permissions: [P.RENTAL_RETRIEVALS] },
+  { path: 'rental-retrievals/:id', title: 'Chi tiết chuyến thu hồi', permissions: [P.RENTAL_RETRIEVALS] },
   { path: 'zone-expansions/:id', title: 'Thuê cho Zone mới', permissions: [P.RENTALS_VIEW, P.CONSULTATIONS_VIEW, P.INSTALLATIONS_REVIEW] },
   { path: 'rental-supplements', title: 'Thuê bổ sung thiết bị', permissions: [P.RENTAL_SUPPLEMENTS] },
   { path: 'crop-conversions', title: 'Chuyển đổi cây trồng', permissions: [P.RENTAL_SUPPLEMENTS, P.CONSULTATIONS_VIEW] },

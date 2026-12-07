@@ -1,9 +1,13 @@
 import { test, expect } from '@playwright/test'
-import { seedMonitoringRental } from './monitoring-rental'
+import { assertIsolatedApi } from './test-isolation.js'
 
-test('owner reads synchronized measurements and compares sensors while admin maintains threshold history', async ({ browser, page, request }) => {
+test('owner reads synchronized measurements and compares sensors while admin maintains threshold history', async ({ browser, page, request, baseURL }) => {
   const base = process.env.E2E_API_URL
-  if (base !== 'http://127.0.0.1:5189' || !process.env.TEST_POSTGRES_CONNECTION) throw new Error('Use the disposable PostgreSQL browser harness.')
+  test.skip(base !== 'http://127.0.0.1:5191' || !process.env.E2E_MONITORING_TOPOLOGY, 'Requires the isolated monitoring topology')
+  await assertIsolatedApi(base)
+  const { farm, type, gateway, devices } = JSON.parse(process.env.E2E_MONITORING_TOPOLOGY)
+  const owner = { email: process.env.E2E_MONITORING_OWNER }
+  const password = process.env.E2E_MONITORING_OWNER_PASSWORD
   let token
   async function post(path, data) {
     const response = await request.post(base + path, { data, headers: token ? { Authorization: 'Bearer ' + token } : {} })
@@ -13,21 +17,7 @@ test('owner reads synchronized measurements and compares sensors while admin mai
   const adminPassword = process.env.SEED_ADMIN_PASSWORD
   const adminSession = await post('/api/auth/login', { email: process.env.SEED_ADMIN_EMAIL, password: adminPassword })
   token = adminSession.accessToken
-  const password = process.env.SEED_ADMIN_PASSWORD
-  const owner = await post('/api/users', { email: 'monitoring-owner@example.com', fullName: 'Monitoring owner', password, roles: ['FarmOwner'] })
-  const farm = await post('/api/farms', { name: 'Sensor comparison farm' })
-  await post('/api/farms/' + farm.id + '/members', { userId: owner.id })
-  const type = await post('/api/sensor-types', { code: 'BROWSER-TEMP', name: 'Orchard temperature', unit: 'C' })
   const unknownUnit = await post('/api/sensor-types', { code: 'BROWSER-RAW', name: 'Unspecified unit' })
-  const devices = []
-  for (const [code, value, zoneName] of [['SOUTH-1', 21, 'South orchard'], ['NORTH-1', 27, 'North orchard']]) {
-    const zone = await post('/api/farms/' + farm.id + '/zones', { name: zoneName })
-    const node = await post('/api/sensor-nodes', { zoneId: zone.id, deviceCode: code, name: code + ' thermometer', status: 'ONLINE' })
-    await post('/api/sensor-nodes/' + node.id + '/channels', { sensorTypeId: type.id, channelCode: 'temperature', name: 'Temperature' })
-    devices.push({ id: node.id, code, value, zoneName })
-  }
-  const gateway = await post('/api/gateways', { code: 'MONITOR-GATEWAY', name: 'Monitoring gateway', gatewayType: 'SENSOR_GATEWAY', status: 'ONLINE' })
-  seedMonitoringRental(farm.id, owner.id, adminSession.user.id, gateway.id)
   const credential = await post('/api/gateways/' + gateway.id + '/credential')
   const measuredAt = new Date(Date.now() - 180000).toISOString()
   const response = await request.post(base + '/api/device/gateways/' + gateway.id + '/sync', {
@@ -35,7 +25,8 @@ test('owner reads synchronized measurements and compares sensors while admin mai
     data: { batchKey: 'browser-temperature', records: devices.map(d => ({ sensorNodeCode: d.code, channelCode: 'temperature',
       sourceRecordKey: d.code + '-reading', measuredAt, collectedAt: measuredAt, value: d.value })) },
   })
-  expect(response.ok()).toBeTruthy()
+  expect(response.ok(), await response.text()).toBeTruthy()
+  expect((await response.json()).data.accepted).toBe(devices.length)
   async function login(tab, email, secret) {
     await tab.goto('/dang-nhap')
     await tab.getByLabel('Email', { exact: true }).fill(email)
@@ -63,20 +54,22 @@ test('owner reads synchronized measurements and compares sensors while admin mai
   await expect(page.getByRole('table', { name: 'Channel history' }).getByRole('cell', { name: '21', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Configure Threshold' })).toHaveCount(0)
   for (let i = 1; i <= 18; i++) await post('/api/farms/' + farm.id + '/zones', { name: 'Additional orchard ' + i })
+  const unitlessComparison = await request.get(base + '/api/zones/compare', {
+    headers: { Authorization: 'Bearer ' + token }, params: { zoneIds: quietZone.id, sensorTypeId: unknownUnit.id },
+  })
+  expect(unitlessComparison.status()).toBe(200)
+  expect((await unitlessComparison.json()).data).toEqual([expect.objectContaining({
+    zoneId: quietZone.id, sensorTypeId: unknownUnit.id, unit: null, readingCount: 0,
+  })])
+  await page.goto('/app/sensor-data/compare-zones')
+  await page.getByLabel('Sensor Type').selectOption(String(unknownUnit.id))
+  await expect(page.getByRole('alert').filter({ hasText: 'Only measurements of the same type and unit can be compared.' })).toBeVisible()
+  await expect(page.getByRole('table', { name: 'Sensor comparison summary' })).toHaveCount(0)
   const lastBatch = page.waitForResponse(res => {
     const url = new URL(res.url())
     return url.pathname === '/api/zones/compare' && url.searchParams.get('sensorTypeId') === String(type.id) &&
       url.searchParams.get('zoneIds')?.split(',').length === 1
   })
-  const invalidComparison = await request.get(base + '/api/zones/compare', {
-    headers: { Authorization: 'Bearer ' + token }, params: { zoneIds: quietZone.id, sensorTypeId: unknownUnit.id },
-  })
-  expect(invalidComparison.status()).toBe(422)
-  expect((await invalidComparison.json()).message).toBe('Only measurements of the same type and unit can be compared.')
-  await page.goto('/app/sensor-data/compare-zones')
-  await page.getByLabel('Sensor Type').selectOption(String(unknownUnit.id))
-  await expect(page.getByRole('alert').filter({ hasText: 'Only measurements of the same type and unit can be compared.' })).toBeVisible()
-  await expect(page.getByRole('table', { name: 'Sensor comparison summary' })).toHaveCount(0)
   await page.getByRole('combobox', { name: 'Sensor Type' }).selectOption(String(type.id))
   expect((await lastBatch).ok()).toBeTruthy()
   await expect(page.getByRole('table', { name: 'Zone comparison summary' }).getByRole('row')).toHaveCount(22)
@@ -89,7 +82,7 @@ test('owner reads synchronized measurements and compares sensors while admin mai
     await expect(row.getByRole('cell', { name: String(d.value), exact: true })).toHaveCount(3)
     await expect(row.getByRole('cell', { name: '1', exact: true })).toBeVisible()
   }
-  const admin = await browser.newPage({ baseURL: 'http://127.0.0.1:5179' })
+  const admin = await browser.newPage({ baseURL })
   try {
     await login(admin, process.env.SEED_ADMIN_EMAIL, adminPassword)
     await admin.goto('/app/sensors/' + devices[0].id)

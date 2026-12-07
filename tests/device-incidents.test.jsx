@@ -9,12 +9,15 @@ const auth = vi.hoisted(() => ({ owner: true, manage: false }))
 vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: permission => auth.owner && permission === P.INCIDENTS_CREATE || auth.manage && permission === P.SERVICE_JOBS_MANAGE }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); auth.owner = true; auth.manage = false })
 const incident = { id: 1, farmId: 8, rentalDeviceAssignmentId: 44, deviceCode: 'SN-42', description: 'No signal', reportedAt: '2026-10-29T00:00:00Z', status: 'OPEN', reporterId: 9, missionId: null, images: [{ contentType: 'image/png', dataBase64: 'aGVsbG8=' }] }
+const reportable = '/api/device-incidents/reportable-contracts'
+const legacyDevice = { id: 44, uavId: 2, serial: 'SN-42', name: 'UAV', installationLocation: 'Canal edge', farmId: 8, kind: 'LEGACY' }
+const sent = 'Đã gửi báo cáo sự cố.'
 function mockApi(fail = false) {
   return vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
-    if (options.method === 'POST') { if (fail) throw new Error('Device is no longer assigned.'); return incident }
+    if (options.method === 'POST') { if (fail) throw Object.assign(new Error('Device is no longer assigned.'), { status: 422 }); return incident }
     if (path === '/api/missions/12') return { id: 12, name: 'Failed flight', status: 'FAILED', farm: { id: 8 }, uav: { id: 2 } }
-    if (path === '/api/rental-contracts') return { items: [{ id: 6, farmId: 8, status: 'EXPIRED' }, { id: 7, farmId: 8, status: 'ENDED' }], pagination: { totalItems: 2 } }
-    if (path === '/api/rental-contracts/6') return { id: 6, farmId: 8, status: 'EXPIRED', devices: [{ id: 44, uavId: 2, code: 'SN-42', name: 'UAV', installationLocation: 'Canal edge', returnedAt: null }, { id: 45, code: 'RETURNED', returnedAt: '2026-01-01' }] }
+    if (path === reportable) return { items: [{ id: 6, farmId: 8, farmName: 'North', status: 'EXPIRED' }], pagination: { totalPages: 1 } }
+    if (path === reportable + '/6/devices') return { farmId: 8, devices: [legacyDevice] }
     if (path === '/api/device-incidents/1') return incident
     return { items: [incident], pagination: { totalItems: 1 } }
   })
@@ -42,14 +45,14 @@ async function fill() {
 it('submits the rental assignment identity, including expired rentals, and displays saved evidence', async () => {
   const request = mockApi(); mount(); await fill()
   fireEvent.click(screen.getByRole('button', { name: 'Report incident' }))
-  await screen.findByText('Incident reported.')
-  expect(request).toHaveBeenCalledWith('/api/device-incidents', { method: 'POST', toastMessage: 'Device issue reported successfully.', body: { rentalDeviceAssignmentId: 44, description: 'No signal', images: [] } })
+  await screen.findByText(sent)
+  expect(request).toHaveBeenCalledWith('/api/device-incidents', { method: 'POST', toast: false, body: { rentalDeviceAssignmentId: 44, description: 'No signal', images: [] } })
   expect(screen.getByAltText('Evidence image 1').src).toBe('data:image/png;base64,aGVsbG8=')
 })
 it('keeps the owner draft after rejection', async () => {
   mockApi(true); mount(); await fill()
   fireEvent.click(screen.getByRole('button', { name: 'Report incident' }))
-  expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Device is no longer assigned.')
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Không thể gửi báo cáo với thiết bị đã chọn. Vui lòng kiểm tra hợp đồng, thiết bị và nội dung báo cáo.')
   expect(screen.getByLabelText('Incident description').value).toBe('No signal')
   expect(screen.getByLabelText('Assigned device').value).toBe('44')
 })
@@ -58,31 +61,31 @@ it('lets administrators read incident details without reporting or rental lookup
   fireEvent.click(await screen.findByRole('button', { name: 'Open incident #1' }))
   expect(await screen.findByAltText('Evidence image 1')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Report incident' })).toBeNull()
-  expect(request.mock.calls.some(([path]) => path.startsWith('/api/rental-contracts'))).toBe(false)
+  expect(request.mock.calls.some(([path]) => path.startsWith(reportable))).toBe(false)
 })
 it('includes a linked mission in the submitted incident', async () => {
   const request = mockApi(); mount('/app/device-incidents?missionId=12'); await fill()
   expect(await screen.findByText(/Failed flight/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Report incident' }))
-  await screen.findByText('Incident reported.')
-  expect(request).toHaveBeenCalledWith('/api/device-incidents', { method: 'POST', toastMessage: 'Device issue reported successfully.', body: { rentalDeviceAssignmentId: 44, description: 'No signal', images: [], missionId: 12 } })
+  await screen.findByText(sent)
+  expect(request).toHaveBeenCalledWith('/api/device-incidents', { method: 'POST', toast: false, body: { rentalDeviceAssignmentId: 44, description: 'No signal', images: [], missionId: 12 } })
 })
 it('allows reporting a sensor targeted by the linked mission', async () => {
   const request = mockApi(); const normal = request.getMockImplementation()
   request.mockImplementation((path, options) => {
     if (path === '/api/missions/12') return Promise.resolve({ id: 12, name: 'Failed collection', farm: { id: 8 }, targets: [{ sensorNodeId: 5 }] })
-    if (path === '/api/rental-contracts/6') return Promise.resolve({ id: 6, farmId: 8, status: 'ACTIVE', devices: [{ id: 44, sensorNodeId: 5, code: 'SN-42', name: 'Sensor', returnedAt: null }] })
+    if (path === reportable + '/6/devices') return Promise.resolve({ farmId: 8, devices: [{ ...legacyDevice, uavId: null, sensorNodeId: 5, name: 'Sensor' }] })
     return normal(path, options)
   })
   mount('/app/device-incidents?missionId=12'); await fill()
   fireEvent.click(screen.getByRole('button', { name: 'Report incident' }))
-  await screen.findByText('Incident reported.')
+  await screen.findByText(sent)
 })
 it('blocks submission when the linked mission cannot be read', async () => {
   const request = mockApi(); const normal = request.getMockImplementation()
   request.mockImplementation((path, options) => path === '/api/missions/12' ? Promise.reject(new Error('Mission access denied')) : normal(path, options))
   mount('/app/device-incidents?missionId=12'); await fill()
-  expect(await screen.findByText('Mission access denied')).toBeTruthy()
+  expect(await screen.findByText('Không tải được nhiệm vụ liên kết.')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Report incident' }).disabled).toBe(true)
   expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(0)
 })
@@ -92,6 +95,29 @@ it('waits for images before submitting their encoded data', async () => {
   expect(screen.getByRole('button', { name: 'Report incident' }).disabled).toBe(true)
   await screen.findByAltText('Evidence image 1')
   fireEvent.click(screen.getByRole('button', { name: 'Report incident' }))
-  await screen.findByText('Incident reported.')
-  expect(request).toHaveBeenCalledWith('/api/device-incidents', { method: 'POST', toastMessage: 'Device issue reported successfully.', body: { rentalDeviceAssignmentId: 44, description: 'No signal', images: [{ contentType: 'image/png', dataBase64: btoa('photo') }] } })
+  await screen.findByText(sent)
+  expect(request).toHaveBeenCalledWith('/api/device-incidents', { method: 'POST', toast: false, body: { rentalDeviceAssignmentId: 44, description: 'No signal', images: [{ contentType: 'image/png', dataBase64: btoa('photo') }] } })
+})
+
+it('submits the canonical stock serial and clears device selection when switching contracts', async () => {
+  const request = mockApi(); const normal = request.getMockImplementation()
+  request.mockImplementation((path, options) => {
+    if (path === reportable) return Promise.resolve({ items: [
+      { id: 6, farmId: 8, farmName: 'North', status: 'ACTIVE' },
+      { id: 9, farmId: 8, farmName: 'North', status: 'ACTIVE', electronicRentalId: 12 },
+    ], pagination: { totalPages: 1 } })
+    if (path === reportable + '/9/devices') return Promise.resolve({ farmId: 8, electronicRentalId: 12, devices: [
+      { id: 44, name: 'Cảm biến đất', sku: 'M-1', serial: 'MF01-S44', farmId: 8, zoneId: 5, zoneName: 'Zone A', kind: 'SENSOR', status: 'OFFLINE' },
+    ] })
+    return normal(path, options)
+  })
+  mount(); await fill()
+  fireEvent.change(screen.getByLabelText('Rental contract'), { target: { value: '9' } })
+  await screen.findByRole('option', { name: /Cảm biến đất · MF01-S44 · M-1 · Khu vực Zone A/ })
+  expect(screen.getByLabelText('Assigned device').value).toBe('')
+  fireEvent.change(screen.getByLabelText('Assigned device'), { target: { value: '44' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Report incident' }))
+  await screen.findByText(sent)
+  expect(request).toHaveBeenCalledWith('/api/device-incidents', { method: 'POST', toast: false,
+    body: { rentalContractId: 9, stockSerialId: 44, description: 'No signal', images: [] } })
 })

@@ -19,6 +19,15 @@ const outcome = { Open: 'Chờ nghiệm thu', Disputed: 'Chưa đồng ý nghi�
 const resolution = { Remote: 'Kiểm tra và chỉnh sửa từ xa', OnSite: 'Xử lý tại trang trại' }
 const button = 'app-ui-button'
 const primary = button + ' app-ui-button--primary'
+function AcceptanceRentalLink({ jobId, requestId }) {
+  const contracts = useApiQuery('acceptance-rental:' + jobId,
+    signal => api.request('/api/electronic-rentals', { signal }), Boolean(requestId))
+  const rental = contracts.data?.find(row => row.requestId === requestId)
+  return <Link to={rental ? '/app/rental-contracts/electronic/' + rental.id : '/app/rental-contracts'}>
+    Xem hợp đồng và tình trạng thanh toán
+  </Link>
+}
+
 const consent = 'Tôi xác nhận đã kiểm tra kết quả lắp đặt thiết bị tại trang trại và đồng ý nghiệm thu kết quả lắp đặt.'
 export const acceptancePath = jobId => '/app/installation-jobs/' + jobId + '/acceptance'
 
@@ -73,14 +82,19 @@ export default function InstallationAcceptancePage({ adminList = false }) {
         </div>}
         {view.canResolve && <button type="button" className={primary} onClick={() => setDialog('resolve')}>Xử lý phản ánh</button>}
         {isHistory && <button type="button" className={button} onClick={reloadLatest}>Xem lượt mới nhất</button>}
-        {(view.canDecide || view.jobStatus === 'AWAITING_CONTRACT_CONFIRMATION') && !isHistory &&
+        {!view.cropConversionId && (view.canDecide || view.jobStatus === 'AWAITING_CONTRACT_CONFIRMATION') && !isHistory &&
           <p>Sau khi nghiệm thu, hoàn tất xác nhận hợp đồng và thanh toán phần còn lại nếu có để kích hoạt quyền thuê.</p>}
-        {view.jobStatus === 'AWAITING_RENTAL_BALANCE' && !isHistory && <p role="status">Đã nghiệm thu. {view.zoneExpansionId
+        {view.jobStatus === 'AWAITING_RENTAL_BALANCE' && !isHistory && <p role="status">Đã nghiệm thu. {view.cropConversionId
+          ? <Link to={'/app/crop-conversions/' + view.cropConversionId}>Xem quyết toán chuyển cây</Link> : view.zoneExpansionId
           ? <Link to={'/app/zone-expansions/' + view.zoneExpansionId}>Xem báo giá chính thức thuê cho Zone mới</Link>
           : view.rentalSupplementId
           ? <Link to={'/app/rental-supplements/' + view.rentalSupplementId}>Xem yêu cầu thuê bổ sung và thanh toán</Link>
-          : <Link to="/app/rental-contracts">Xem hợp đồng và tình trạng thanh toán</Link>}.</p>}
+          : <AcceptanceRentalLink jobId={view.jobId} requestId={view.requestId} />}.</p>}
       </SectionCard>
+      {view.cropActions?.length > 0 && <SectionCard title="Kết quả trên thiết bị hiện hữu">
+        <ul>{view.cropActions.map(action => <li key={action.setupId}>Thiết bị #{action.setupId} · {action.note}
+          {action.latitude != null && ' · ' + action.latitude + ', ' + action.longitude}</li>)}</ul>
+      </SectionCard>}
       {view.devices.some(device => device.zoneId == null) && <SectionCard title="Thiết bị dùng chung cấp Farm">
         <ul>{view.devices.filter(device => device.zoneId == null).map(device => <li key={device.serialId}>
           <strong>{device.name}</strong>

@@ -1,24 +1,97 @@
-import Icon from './Icon'
+import { Button, ConfigProvider, Flex, Typography } from 'antd'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import videoSource from '../assets/homepage/smartfarm-fields.mp4'
+import posterSource from '../assets/homepage/smartfarm-fields-poster.webp'
 import ConsultationButton from './ConsultationButton'
+import Icon from './Icon'
+
+const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
+
+function subscribeToMotionPreference(onChange) {
+  const query = window.matchMedia?.(reducedMotionQuery)
+  query?.addEventListener?.('change', onChange)
+  return () => query?.removeEventListener?.('change', onChange)
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia?.(reducedMotionQuery).matches ?? true
+}
+
+const heroTheme = {
+  token: { fontFamily: 'inherit' },
+  components: {
+    Button: {
+      controlHeight: 48,
+      defaultBg: '#F1EFDF',
+      defaultBorderColor: '#F1EFDF',
+      defaultColor: '#07503F',
+      defaultHoverBg: '#B8C9A9',
+      defaultHoverBorderColor: '#B8C9A9',
+      defaultHoverColor: '#07503F',
+      defaultActiveBg: '#B8C9A9',
+      defaultActiveBorderColor: '#B8C9A9',
+      defaultActiveColor: '#07503F',
+      defaultShadow: 'none',
+      fontWeight: 600,
+    },
+  },
+}
+
+function HeroVideo() {
+  const [ready, setReady] = useState(false)
+  const videoRef = useRef(null)
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || !window.IntersectionObserver) return
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) video.pause()
+      else if (video.paused && !video.error) video.play().catch(() => {})
+    })
+    observer.observe(video)
+    return () => observer.disconnect()
+  }, [])
+
+  return <video
+    ref={videoRef}
+    className="home-hero-video"
+    data-ready={ready}
+    src={videoSource}
+    poster={posterSource}
+    autoPlay
+    muted
+    loop
+    playsInline
+    preload="metadata"
+    aria-hidden="true"
+    onPlaying={() => setReady(true)}
+    onError={() => setReady(false)}
+  />
+}
 
 export default function HeroSection() {
+  const reduceMotion = useSyncExternalStore(subscribeToMotionPreference, prefersReducedMotion, () => true)
   return (
-    <section className="hero-section" id="home">
-      <div className="hero-image" />
-      <video className="hero-video" autoPlay muted loop playsInline preload="auto" poster="https://images.unsplash.com/photo-1686683189848-31dc37ae4ed4?auto=format&fit=crop&w=1200&q=75" aria-hidden="true">
-        <source src="https://videos.pexels.com/video-files/6984744/6984744-sd_960_540_30fps.mp4" type="video/mp4" />
-      </video>
-      <div className="hero-shade" />
-      <div className="hero-copy">
-        <span className="eyebrow hero-eyebrow">NÔNG NGHIỆP KẾT NỐI · DỮ LIỆU TỪ TRÊN CAO</span>
-        <h1>Nông trại khỏe,<br /><em>tương lai xanh.</em></h1>
-        <p>Kết nối cảm biến, dữ liệu và những chuyến bay UAV để chăm sóc từng tấc đất tốt hơn.</p>
-        <div className="hero-actions">
-          <ConsultationButton className="hero-pill hero-pill-primary" />
-          <a className="hero-pill hero-pill-secondary" href="#how-it-works">Xem cách hoạt động <Icon name="arrow" size={15} /></a>
-        </div>
-      </div>
-      <a className="scroll-cue" href="#sensor-band"><span>CUỘN ĐỂ KHÁM PHÁ</span><i /></a>
-    </section>
+    <ConfigProvider theme={heroTheme} wave={{ disabled: true }}>
+      <section className="home-hero" id="home" aria-labelledby="home-hero-title">
+        <img className="home-hero-poster" src={posterSource} alt="" fetchPriority="high" width="1920" height="1080" />
+        <Flex vertical justify="center" className="home-hero-copy">
+          <Typography.Title id="home-hero-title" className="home-hero-title">
+            <span className="home-hero-line">Hiểu đồng ruộng,</span>{' '}
+            <em className="home-hero-line">chủ động canh tác.</em>
+          </Typography.Title>
+          <Typography.Paragraph className="home-hero-intro">
+            Smart Farm kết nối cảm biến IoT và dữ liệu từ UAV để theo dõi điều kiện đồng ruộng và đưa ra quyết định canh tác.
+          </Typography.Paragraph>
+          <Flex className="home-hero-actions" gap={12} wrap>
+            <ConsultationButton className="home-hero-cta" pill />
+            <Button className="home-hero-cta home-hero-outline" shape="round" href="#how-it-works">Xem cách hoạt động</Button>
+          </Flex>
+        </Flex>
+        <div className="home-hero-scrim" aria-hidden="true" />
+        <a className="home-hero-scroll" href="#sensor-band">Cuộn để khám phá <Icon name="down" size={18} /></a>
+        {!reduceMotion && <HeroVideo />}
+      </section>
+    </ConfigProvider>
   )
 }

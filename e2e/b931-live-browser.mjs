@@ -2,6 +2,7 @@ import { chromium, expect } from '@playwright/test'
 import { preview } from 'vite'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { assertIsolatedApi, restrictBrowserApi } from './test-isolation.js'
 
 const { B931_API_ORIGIN: backend, B931_TECH_EMAIL: email, B931_FIXTURE_PASSWORD: password,
   B931_JOB_ID: jobId, B931_BROWSER_OUTPUT: output, B931_BROWSER_PHASE: phase = 'remediate',
@@ -10,6 +11,7 @@ const port = Number(process.env.B931_BROWSER_PORT ?? 5193)
 const frontend = 'http://127.0.0.1:' + port
 const jobPath = '/app/installation-jobs/' + jobId
 if (!backend || !email || !password || !jobId || !output) throw new Error('Missing isolated installation browser fixture configuration.')
+await assertIsolatedApi(backend)
 await mkdir(output, { recursive: true })
 const server = await preview({
   configFile: false,
@@ -23,7 +25,9 @@ try {
   await expect.poll(() => fetch(frontend).then(response => response.ok, () => false)).toBe(true)
   browser = await chromium.launch({ channel: 'msedge' })
   for (const width of phase === 'prepare' ? [390] : [1440, 768, 390]) {
-    const context = await browser.newContext({ viewport: { width, height: 850 }, isMobile: width === 390, hasTouch: width === 390 })
+    const context = await browser.newContext({ viewport: { width, height: 850 }, isMobile: width === 390,
+      hasTouch: width === 390, serviceWorkers: 'block' })
+    await restrictBrowserApi(context, frontend, backend)
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: frontend })
     const page = await context.newPage()
     const pageErrors = []
@@ -287,8 +291,9 @@ try {
     await failed.getByRole('button', { name: 'Xử lý sự cố' }).click()
     await expect(page).toHaveURL(/work=issues$/)
     const remediation = page.getByRole('region', { name: 'Xử lý kết quả kiểm thử' })
-    await expect(remediation.getByLabel('Thiết bị cần xử lý').locator('option:checked')).toContainText('DHT11')
-    await expect(remediation.getByText('Không nhận dữ liệu', { exact: false })).toBeVisible()
+    const deviceCards = remediation.getByRole('list', { name: 'Thiết bị cần xử lý' }).getByRole('button')
+    await expect(deviceCards.filter({ has: page.locator('strong', { hasText: 'DHT11' }) }).first()).toHaveAttribute('aria-pressed', 'true')
+    await expect(remediation.getByText('Không nhận dữ liệu', { exact: false }).last()).toBeVisible()
     await remediation.getByRole('button', { name: 'Xem vị trí', exact: true }).click()
     await page.getByRole('dialog', { name: 'Vị trí cảm biến' }).getByRole('button', { name: 'Quay lại xử lý' }).click()
     await expect(remediation.getByRole('button', { name: 'Lưu xử lý' })).toBeDisabled()
@@ -316,8 +321,7 @@ try {
       await remediation.getByRole('button', { name: 'Lưu xử lý' }).click()
       await expect(remediation.getByRole('region', { name: 'Lịch sử xử lý' })).toContainText('Chưa khắc phục được')
       await page.screenshot({ path: join(output, 'live-unresolved-' + width + '.png') })
-      const sensor = remediation.getByLabel('Thiết bị cần xử lý')
-      await sensor.selectOption({ index: 2 })
+      await deviceCards.nth(1).click()
       await remediation.getByLabel('Mô tả lỗi thực tế').fill('Loose sensor connection')
       await remediation.getByLabel('Nội dung đã sửa chữa').fill('Reseated the sensor connector')
       await remediation.getByRole('button', { name: 'Lưu xử lý' }).click()
@@ -327,7 +331,7 @@ try {
       await repairHistory.click()
       await expect(remediation.getByText('Reseated the sensor connector')).toBeVisible()
       await repairHistory.click()
-      await sensor.selectOption({ index: 1 })
+      await deviceCards.first().click()
       await remediation.getByLabel('Phương án xử lý').selectOption('replace')
       await remediation.getByLabel('Mô tả lỗi thực tế').fill('Damaged sensor lead')
       await spare.selectOption({ index: 1 })

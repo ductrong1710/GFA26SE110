@@ -79,7 +79,8 @@ export default function StockPreparation({ job, onChanged }) {
   const path = '/api/installation-jobs/' + job.id + '/stock-preparation'
   const query = useApiQuery(path, signal => api.request(path, { signal }), true, 8000)
   const view = query.data
-  const requiresQuantities = view?.requirements.some(line => line.equipmentScope === 'FARM') && !view.supplement
+  const requiresQuantities = view?.requiresQuantityApproval ??
+    (view?.requirements.some(line => line.equipmentScope === 'FARM') && !view.supplement)
   function saved(fresh) { query.replaceData(fresh); onChanged(fresh) }
   return <SectionCard title="Chuẩn bị thiết bị" actions={view?.report &&
     <StatusBadge status={view.report.status} label={status(view.report.status)} />}>
@@ -128,11 +129,11 @@ function StockPreparationForm({ view, path, onSaved, fixedSpares = false }) {
     proposalLineId: line.lineId, typeId: line.typeId, serials: Array.from({ length: line.quantity }, (_, i) =>
       report?.entries.find(x => x.proposalLineId === line.lineId)?.serials[i] ?? ''),
   })))
-  const [spares, setSpares] = useState(() => view.supplement ? [] : fixedSpares
+  const [spares, setSpares] = useState(() => fixedSpares
     ? (view.report?.spareQuantities ?? []).map(item => ({ ...item, proposalLineId: null,
       serials: Array.from({ length: item.quantity }, (_, index) =>
         view.report?.entries.find(entry => entry.proposalLineId == null && entry.typeId === item.typeId)?.serials[index] ?? '') }))
-    : view.report?.entries.filter(x => x.proposalLineId == null) ?? [])
+    : view.supplement ? [] : view.report?.entries.filter(x => x.proposalLineId == null) ?? [])
   const [note, setNote] = useState(report?.note ?? '')
   const [checks, setChecks] = useState({})
   const [pending, setPending] = useState(false)
@@ -220,11 +221,14 @@ function StockPreparationForm({ view, path, onSaved, fixedSpares = false }) {
   }
 
   const summary = <p>Chính đã nhập {filledMain}/{totalMain} · Dự phòng {spareCount} · Tổng đề nghị xuất {totalMain + spareCount}</p>
+  const waitingForPickup = view.serialEntryOpensAt && view.serverTime &&
+    Date.parse(view.serverTime) < Date.parse(view.serialEntryOpensAt)
   return <>
     {view.report?.reviewReason && <p role="alert">Lý do cần chỉnh sửa: {view.report.reviewReason}</p>}
     {view.serialEntryOpensAt && <p>Giờ bắt đầu nhận thiết bị theo lịch {time(view.serialEntryOpensAt)}</p>}
-    <p>Đến kho lấy thiết bị và nhập serial trên từng thiết bị trước khi gửi đề nghị xuất kho.</p>
-    <fieldset disabled={pending} className="management-form">
+    <p>{waitingForPickup ? 'Chưa đến giờ nhận thiết bị tại kho HQ.' :
+      'Đến kho lấy thiết bị và nhập serial trên từng thiết bị trước khi gửi đề nghị xuất kho.'}</p>
+    <fieldset disabled={pending || waitingForPickup} className="management-form">
       {[...new Map(view.requirements.map(line => [line.zoneId, line.zoneName]))].map(([id, name]) =>
         <details key={id} open><summary>{name}</summary>
           {view.requirements.filter(line => line.zoneId === id).map(line => {
@@ -237,7 +241,7 @@ function StockPreparationForm({ view, path, onSaved, fixedSpares = false }) {
             </SectionCard>
           })}
         </details>)}
-      {!view.supplement && <SectionCard title="Thiết bị dự phòng">
+      {(!view.supplement || fixedSpares) && <SectionCard title="Thiết bị dự phòng">
         {!fixedSpares && <div className="app-ui-actions">
           <button className="app-ui-button" type="button" aria-pressed={!addSpare && !spares.length} onClick={() => {
             setAddSpare(false); setSpares([])

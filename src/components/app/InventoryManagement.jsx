@@ -12,6 +12,7 @@ import ManagementDialog from './ManagementDialog'
 import CatalogProductImage from './CatalogProductImage'
 import EvidenceImages from './EvidenceImages'
 import FirmwareDriverField from './FirmwareDriverField'
+import InventoryWorkbookImport from './InventoryWorkbookImport'
 import { DeviceIdentifier } from './InstallationTests'
 
 const root = '/api/admin/inventory'
@@ -157,6 +158,7 @@ function HardwareProfileField({ label, options, value, onChange, disabled = fals
 }
 
 function ImportDialog({ products, productId, locked = false, onClose, onSaved }) {
+  const [excelSaved, setExcelSaved] = useState(false)
   const [mode, setMode] = useState(locked || products.some(product => product.sku) ? 'manual' : 'excel')
   const [sku, setSku] = useState(products.find(product => product.id === productId)?.sku ?? '')
   const [productSearch, setProductSearch] = useState('')
@@ -174,8 +176,6 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
   const driver = drivers.find(item => item.code === driverCode)
   const [deviceCode, setDeviceCode] = useState('')
   const [price, setPrice] = useState('')
-  const [file, setFile] = useState(null)
-  const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const product = products.find(entry => entry.sku === sku)
@@ -203,38 +203,7 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
       onSaved()
     })
   }
-  const excel = confirm => run(async () => {
-    const body = new FormData()
-    body.append('file', file)
-    const result = await api.request(root + '/imports/excel' + (confirm ? '' : '/preview'), { method: 'POST', body, toast: confirm })
-    if (confirm) onSaved()
-    else setPreview(result)
-  })
-  const groups = new Map()
-  for (const row of preview ?? []) {
-    const entry = row.entry
-    if (!entry?.sku) continue
-    const sku = entry.sku.trim().toUpperCase()
-    const current = products.find(product => product.sku === sku)
-    const group = groups.get(sku) ?? { id: sku, current, title: current?.title, measurements: current ? measurementsText(current.measurementsJson) : '',
-      imported: 0, value: 0, photo: null }
-    group.title ||= entry.title
-    group.measurements ||= entry.measurements?.join(' · ')
-    group.technicalSpecifications = current ? current.technicalSpecifications : group.technicalSpecifications || entry.technicalSpecifications
-    group.photo ||= entry.image
-    if (!row.error) { group.imported++; group.value += entry.purchasePrice ?? 0 }
-    groups.set(sku, group)
-  }
-  const download = () => run(async () => {
-    const blob = await api.request(root + '/imports/template', { responseType: 'blob' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'NhapKho.xlsx'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  })
-  return <ManagementDialog className="inventory-import-dialog" title="Nhập kho" closeLabel="Đóng hộp thoại" closeDisabled={busy} onClose={() => { if (!busy) onClose() }}>
+  return <ManagementDialog className="inventory-import-dialog" title="Nhập kho" closeLabel="Đóng hộp thoại" closeDisabled={busy} onClose={excelSaved ? onSaved : onClose}>
     <div className="content-category-filters" aria-label="Phương thức nhập">
       <button type="button" disabled={busy} aria-pressed={mode === 'manual'} onClick={() => { setMode('manual'); setError('') }}>Nhập thủ công</button>
       {!locked && <button type="button" disabled={busy} aria-pressed={mode === 'excel'} onClick={() => { setMode('excel'); setError('') }}>Nhập Excel</button>}
@@ -289,41 +258,7 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
         <label>Ghi chú<textarea name="note" maxLength={1000} /></label>
         <button className="app-ui-button app-ui-button--primary" disabled={(newType ? readingImage || !images.length : !sku) || !deviceCode.trim()}>Xác nhận nhập kho</button>
       </fieldset>
-    </form> : <div className="management-form">
-      <button className="app-ui-button" disabled={busy} onClick={download}>Tải Excel mẫu</button>
-      <details><summary>Tra cứu driver firmware cho Excel</summary>
-        <FirmwareDriverField value={firmwareDriverId} onChange={setFirmwareDriverId} disabled={busy} />
-        <p>Điền ID đã chọn vào cột FirmwareDriverId. SKU có sẵn để trống để kế thừa; không đổi driver theo serial. Các cột driver lắp đặt cũ vẫn giữ riêng.</p>
-      </details>
-      <p>Mỗi dòng là một thiết bị. Trong Excel, chọn Chèn ảnh → Đặt trên ô (Place over Cells) và đặt góc trên trái của ảnh vào cột A cùng dòng có SKU. Kiểu Đặt trong ô (Place in Cell) chưa được hỗ trợ. Phân cách chức năng đo bằng dấu chấm phẩy. Tối đa 500 dòng và 1,5 MB.</p>
-      <label>Tệp Excel<input type="file" accept=".xlsx" disabled={busy} onChange={event => { setFile(event.target.files[0]); setPreview(null) }} /></label>
-      <button className="app-ui-button" disabled={!file || busy} onClick={() => excel(false)}>Kiểm tra dữ liệu</button>
-      {preview && <>
-        <p>{file.name} · {preview.filter(row => !row.error).length} thiết bị hợp lệ · {preview.filter(row => row.error).length} dòng lỗi</p>
-        <DataTable vietnamese clientPageSize={10} caption="Tổng hợp theo SKU" rows={[...groups.values()]} columns={[
-          { key: 'photo', header: 'Ảnh', render: (photo, row) => row.current?.hasImage ? <CatalogProductImage inventory product={row.current} /> :
-            photo && <img alt="" width="56" height="56" src={`data:${photo.contentType};base64,${photo.dataBase64}`} /> },
-          { key: 'title', header: 'Thiết bị' }, { key: 'id', header: 'SKU' }, { key: 'measurements', header: 'Chức năng đo' },
-          { key: 'technicalSpecifications', header: 'Thông số kỹ thuật', render: value => <span className="inventory-specifications-text">{value || '—'}</span> },
-          { key: 'current', header: 'Tồn hiện tại', render: current => current?.total ?? 0 },
-          { key: 'imported', header: 'Nhập thêm' },
-          { key: 'expected', header: 'Tồn dự kiến', render: (_, row) => (row.current?.total ?? 0) + row.imported },
-          { key: 'value', header: 'Giá trị nhập', render: value => formatVnd(value) },
-          { key: 'action', header: 'Kết quả', render: (_, row) => row.current ? (row.photo ? 'Cộng dồn · giữ ảnh hiện tại' : 'Cộng dồn') : 'Tạo loại mới' },
-        ]} />
-        <DataTable vietnamese clientPageSize={10} caption="Xem trước phiếu nhập Excel" rows={preview.map(row => ({ ...row, id: row.row }))}
-          columns={[{ key: 'row', header: 'Dòng' }, { key: 'sku', header: 'SKU', render: (_, row) => row.entry?.sku },
-            { key: 'code', header: 'Mã thiết bị', render: (_, row) => row.entry?.deviceCode },
-            { key: 'firmware', header: 'Driver firmware ID', render: (_, row) => row.entry?.firmwareDriverId ?? 'Kế thừa SKU / chưa cấu hình' },
-            { key: 'price', header: 'Giá nhập', render: (_, row) => row.entry?.purchasePrice == null ? '—' : formatVnd(row.entry.purchasePrice) },
-            { key: 'batch', header: 'Mã lô', render: (_, row) => row.entry?.batchCode },
-            { key: 'supplier', header: 'Nhà cung cấp', render: (_, row) => row.entry?.supplier },
-            { key: 'date', header: 'Ngày nhập', render: (_, row) => row.entry?.importDate },
-            { key: 'note', header: 'Ghi chú', render: (_, row) => row.entry?.note },
-            { key: 'error', header: 'Kết quả', render: (value) => value ?? 'Hợp lệ' }]} />
-        <button className="app-ui-button app-ui-button--primary" disabled={busy || !preview.length || preview.some(row => row.error)} onClick={() => excel(true)}>Xác nhận nhập kho</button>
-      </>}
-    </div>}
+    </form> : <InventoryWorkbookImport run={run} busy={busy} onImported={() => setExcelSaved(true)} onSaved={onSaved} />}
     {error && <p role="alert">{error}</p>}
   </ManagementDialog>
 }
@@ -529,7 +464,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     <button className="app-ui-button" onClick={() => setHistorySerial(row.deviceCode)}>Lịch sử</button>
   </div>
   const columns = historyOnly ? [
-    { key: 'id', header: 'Phiếu nhập', render: id => '#' + id },
+    { key: 'id', header: 'Phiếu nhập', render: (id, row) => row.code || '#' + id },
     { key: 'createdAt', header: 'Thời gian', render: value => displayVietnameseTime(value) },
     { key: 'actorId', header: 'Người thực hiện' },
     { key: 'sourceFile', header: 'Hình thức', render: value => value ? 'Excel' : 'Thủ công' },

@@ -12,7 +12,8 @@ export const paymentStatusLabels = {
   CREATING: 'Đang tạo link', SUCCEEDED: 'Đã thanh toán', FAILED: 'Tạo link thất bại',
   RECONCILIATION_REQUIRED: 'Cần đối soát', EXPIRED: 'Hết hạn', CANCELLED: 'Đã hủy',
 }
-const paymentTypes = { SITE_VISIT: 'Phí tư vấn tại vườn', RENTAL_DEPOSIT: 'Đặt cọc thuê thiết bị', RENTAL_BALANCE: 'Thanh toán tiền thuê còn lại', ZONE_EXPANSION_RENT: 'Thuê cho Zone mới' }
+const paymentTypes = { SITE_VISIT: 'Phí tư vấn tại vườn', RENTAL_DEPOSIT: 'Đặt cọc thuê thiết bị', RENTAL_BALANCE: 'Thanh toán tiền thuê còn lại',
+  ZONE_EXPANSION_RENT: 'Thuê cho Zone mới', CROP_CONVERSION: 'Quyết toán chuyển cây' }
 const transactionStatuses = ['CREATING', 'PENDING', 'SUCCEEDED', 'FAILED', 'RECONCILIATION_REQUIRED', 'EXPIRED', 'CANCELLED']
 const date = value => value ? displayVietnameseTime(value) : '—'
 
@@ -66,6 +67,7 @@ export default function PaymentsPage() {
             : row.paymentType === 'RENTAL_BALANCE'
               ? `/app/payments/rental-balances/${row.electronicRentalId}/${row.orderCode}`
               : row.zoneExpansionId ? `/app/zone-expansions/${row.zoneExpansionId}`
+                : row.cropConversionId ? `/app/crop-conversions/${row.cropConversionId}`
                 : `/app/payments/site-visits/${row.consultationId}/${row.orderCode}`}>Xem chi tiết</Link> },
       ]} footer={pagination && <TablePagination page={page} {...pagination} onPageChange={value => change('page', value)}
         disabled={query.loading} label="Phân trang giao dịch" itemLabel="giao dịch" />} />

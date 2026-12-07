@@ -1,8 +1,8 @@
 import Icon from '../../components/Icon'
 import RentalPdfPreview from './RentalPdfPreview'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { QRCode } from 'antd'
+import RentalPaymentLink, { rentalPaymentLabels, usePaymentRemaining } from '../../components/app/RentalPaymentLink'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { useAuth } from '../../context/AuthContext'
@@ -11,9 +11,11 @@ import ApiState from '../../components/app/ApiState'
 import ManagementDialog from '../../components/app/ManagementDialog'
 import { DataTable, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
 import { displayVietnameseTime, formatVnd } from '../../utils/display'
-import { paymentStatusLabels } from './PaymentsPage'
+
 import { ZoneExpansionLinks } from './ZoneExpansion'
 import { RentalSupplementLinks } from './RentalSupplements'
+import { RentalCropConversionLinks } from './CropConversions'
+import RentalRenewals, { zoneRenewalStatus } from './RentalRenewals'
 import '../../styles/electronic-rental.css'
 
 const loadPdf = (url, signal) => api.request(url, { signal, responseType: 'blob' })
@@ -29,18 +31,63 @@ const labels = {
   WAITING_INSTALLATION: 'Chờ lắp đặt', INSTALLING: 'Đang triển khai', WAITING_ACCEPTANCE: 'Chờ nghiệm thu',
   ACCEPTANCE_DISPUTED: 'Chờ xử lý phản ánh nghiệm thu', WAITING_BALANCE: 'Chờ thanh toán tiền thuê còn lại',
   ACTIVATION_REQUIRED: 'Cần xử lý kích hoạt', ACTIVE: 'Đang hiệu lực', EXPIRED: 'Hết hạn',
+  CANCELLED_AWAITING_RETRIEVAL: 'Đã hủy',
 }
 const termsFields = {
   company: 'Tên doanh nghiệp', address: 'Địa chỉ', taxId: 'Mã số thuế',
   representative: 'Người đại diện', contact: 'Thông tin liên hệ', terms: 'Điều khoản hợp đồng đã được phê duyệt',
 }
 
-function EquipmentGroup({ title, group, children }) {
+const rentalDate = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' })
+const dateOnly = value => value ? rentalDate.format(new Date(value)) : '—'
+
+function EquipmentGroup({ title, group, survey, period, status, admin }) {
   const count = group.devices.reduce((total, { snapshot }) => total + snapshot.quantity, 0)
   return <details className="rental-equipment-group">
-    <summary><strong>{title}</strong><span>{count} thiết bị · {group.rentalMonths} tháng · {formatVnd(group.rentalTotalVnd)}</span></summary>
-    {children}
+    <summary>
+      <strong>{title}</strong>
+      <span>{[survey?.crop, survey?.declaredAreaHa != null && survey.declaredAreaHa + ' ha', count + ' thiết bị'].filter(Boolean).join(' · ')}</span>
+      <span>{status} · {group.rentalMonths} tháng · {formatVnd(group.rentalTotalVnd)}</span>
+      {period && <span>{dateOnly(period.startsAt)} – {dateOnly(period.endsAt)}</span>}
+    </summary>
+    <ul className="rental-equipment-items">{group.devices.map(({ snapshot: device, termTotalVnd }, index) =>
+      <li key={device.sku + ':' + index}>
+        <strong>{device.productName}</strong>
+        <span>{({ UAV: 'UAV', UAV_GATEWAY: 'UAV Gateway' })[device.deploymentRole]} {device.quantity} thiết bị · {formatVnd(device.monthlyRentVnd)}/tháng</span>
+        {termTotalVnd != null && <span>Tiền thuê {formatVnd(termTotalVnd)}</span>}
+        {admin && device.sku && <small>SKU {device.sku}</small>}
+      </li>)}</ul>
+    {group.cropFlex && <dl className="rental-finance">
+      <div><dt>CropFlex {group.cropFlex.packageCode}</dt><dd>Phí {formatVnd(group.cropFlex.enrollmentFeeVnd)}</dd></div>
+      <div><dt>Hạn mức hỗ trợ</dt><dd>{formatVnd(group.cropFlex.supportLimitVnd)}</dd></div>
+    </dl>}
+    {period && <p>Thời hạn từ {displayVietnameseTime(period.startsAt)} đến {displayVietnameseTime(period.endsAt)}</p>}
+    {period?.maintenanceDates?.length > 0 && <p>Bảo trì dự kiến {period.maintenanceDates.map(displayVietnameseTime).join(' · ')}</p>}
   </details>
+}
+
+function ContractProgress({ row }) {
+  const signed = Boolean(row.document?.acceptedAt)
+  const cancelled = row.status === 'CANCELLED_AWAITING_RETRIEVAL'
+  const installationComplete = Boolean(row.acceptanceId || ['WAITING_ACCEPTANCE', 'ACCEPTANCE_DISPUTED'].includes(row.status))
+  const steps = [
+    ['Đặt cọc', Boolean(row.requestId || row.document)], ['Bổ sung thông tin', Boolean(row.document || ['WAITING_TENANT_REVIEW', 'WAITING_DOCUMENT'].includes(row.status))],
+    ['Admin kiểm tra', Boolean(row.document || row.status === 'WAITING_DOCUMENT')], ['Ký hợp đồng', signed],
+    ['Lắp đặt', installationComplete], ['Nghiệm thu', Boolean(row.acceptanceId)],
+    [row.acceptanceId && row.balanceVnd === 0 ? 'Không cần thanh toán thêm' : 'Thanh toán đợt 2',
+      Boolean(row.balanceVerifiedAt || row.acceptanceId && row.balanceVnd === 0)],
+    ['Kích hoạt thuê', Boolean(row.activatedAt)],
+  ]
+  const current = steps.findIndex(([, complete]) => !complete)
+  return <>
+    <ol aria-label="Tiến trình hợp đồng" className="rental-stepper rental-stepper--lifecycle">
+      {steps.map(([label, complete], index) => <li key={index} data-complete={complete}
+        aria-current={!cancelled && index === current ? 'step' : undefined}>
+        <span aria-hidden="true">{complete ? '✓' : index + 1}</span>{label}
+      </li>)}
+    </ol>
+    {cancelled && <p role="status">Quy trình thuê đã dừng.</p>}
+  </>
 }
 
 export function ElectronicRentalList() {
@@ -62,7 +109,14 @@ export function ElectronicRentalList() {
         { key: 'paid', header: 'Đã thanh toán', render: (_, row) => formatVnd(row.depositVnd + row.cropFlexVnd + (row.balanceVerifiedAt ? row.balanceVnd : 0)) },
         { key: 'balanceVnd', header: 'Còn phải thanh toán', render: (value, row) => formatVnd(row.balanceVerifiedAt ? 0 : value) },
         { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={labels[value]} /> },
-        { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button" to={path + '/' + row.id}>Xem chi tiết</Link> },
+        { key: 'action', header: 'Thao tác', render: (_, row) => {
+          const due = row.admin && row.zonePeriods?.filter(term => zoneRenewalStatus(term.endsAt) !== 'Còn hạn')
+          const detail = path + '/' + row.id
+          return <div className="rental-document-actions">
+            <Link className="app-ui-button" to={detail}>Xem chi tiết</Link>
+            {due?.length > 0 && <Link to={detail + '?renewZone=' + due[0].zoneId}>{due.length} Zone cần theo dõi</Link>}
+          </div>
+        } },
       ]} footer={count > pageSize && <TablePagination page={page} totalItems={count} totalPages={Math.ceil(count / pageSize)}
         pageSize={pageSize} onPageChange={setPage} label="Phân trang hợp đồng" itemLabel="hợp đồng" />} />
   </SectionCard>
@@ -76,7 +130,7 @@ function TermsDialog({ close }) {
   const fields = Object.fromEntries(Object.keys(termsFields).map(key => [key, edits[key] ?? query.data?.[key] ?? '']))
   async function save(event) {
     event.preventDefault()
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setCancelError('')
     try {
       await api.request(root + '/terms', { method: 'POST', body: fields })
       close()
@@ -97,43 +151,45 @@ function TermsDialog({ close }) {
   </ManagementDialog>
 }
 
-function LinkCountdown({ expiresAt }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  const seconds = Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000))
-  const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-    .map(value => String(value).padStart(2, '0')).join(':')
-  return <p>{seconds ? 'Còn lại ' + time : 'Đã đến hạn. Đang chờ xác minh trạng thái thanh toán.'}</p>
-}
-
 export default function ElectronicRentalDetailPage() {
   const { contractId, orderCode } = useParams()
+  return <ElectronicRentalDetail key={contractId + ':' + (orderCode ?? '')} {...{ contractId, orderCode }} />
+}
+
+function ElectronicRentalDetail({ contractId, orderCode }) {
   const { state } = useLocation()
   const endpoint = root + '/' + contractId
   const [confirmed, setConfirmed] = useState(false)
   const [dialog, setDialog] = useState(false)
+  const [cancelOpen, setCancelOpen] = useState(false)
+  const [cancelError, setCancelError] = useState('')
+  const [cancelReason, setCancelReason] = useState('')
+  const [contactOutcome, setContactOutcome] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState(null)
-  const query = useApiQuery(endpoint, signal => api.request(endpoint, { signal }))
+  const query = useApiQuery(endpoint, signal => api.request(endpoint, { signal }), true, 5000)
   const pay = useApiQuery(endpoint + '/payments', signal => api.request(endpoint + '/payments', { signal }), Boolean(query.data), 5000)
   const row = query.data
   const tenant = useApiQuery(endpoint + '/tenant', signal => api.request(endpoint + '/tenant', { signal }), Boolean(row?.requestId))
   const versions = useApiQuery(endpoint + '/document-history', signal => api.request(endpoint + '/document-history', { signal }), Boolean(row?.admin))
-  useEffect(() => {
-    if (pay.data?.some(x => x.status === 'SUCCEEDED') && row?.status === 'WAITING_BALANCE') query.reload()
-  }, [pay.data, row?.status, query.reload])
+  const acceptancePath = row?.jobId ? '/api/installation-acceptances/' + row.jobId : null
+  const acceptance = useApiQuery(acceptancePath + ':' + row?.acceptanceId,
+    signal => api.request(acceptancePath, { signal, query: { roundId: row.acceptanceId } }),
+    Boolean(acceptancePath && row?.acceptanceId && row?.admin && row?.cancellation))
   async function run(action, body) {
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setCancelError('')
     try {
-      await api.request(endpoint + action, { method: 'POST', body,
+      await api.request(endpoint + action, { method: 'POST', body, retry: false,
         ...(action === '/confirm' && { toastMessage: 'Đã ký hợp đồng thành công.' }),
       })
-      query.reload(); pay.reload(); tenant.reload(); versions.reload(); setDialog(false)
-    } catch (err) { setError(err.message) } finally { setBusy(false) }
+      tenant.reload(); versions.reload(); setDialog(false); setCancelOpen(false)
+    } catch (err) {
+      if (action === '/cancel') setCancelError(err.message)
+      else setError(err.message)
+    } finally {
+      query.reload(); pay.reload(); setBusy(false)
+    }
   }
   async function file(action, name, reportError = setError) {
     setError('')
@@ -147,10 +203,17 @@ export default function ElectronicRentalDetailPage() {
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (err) { reportError(err.message) }
   }
-  const current = orderCode ? pay.data?.find(x => String(x.orderCode) === orderCode) : pay.data?.[0]
+  const latest = pay.data?.[0]
+  const current = orderCode ? pay.data?.find(x => String(x.orderCode) === orderCode) : latest
+  const historical = Boolean(orderCode && String(latest?.orderCode) !== orderCode)
+  const cancelled = row?.status === 'CANCELLED_AWAITING_RETRIEVAL'
+  const stage = historical ? current?.status : row?.paymentStage ?? current?.status
+  const expiresAt = !cancelled && !row?.balanceVerifiedAt && row?.balanceVnd > 0 &&
+    !historical && stage === 'PENDING' && current?.status === 'PENDING' ? current.actualLinkExpiresAt : null
+  const remaining = usePaymentRemaining(expiresAt, query.reload)
+  const canRetry = row?.admin && row.canCheckout && !cancelled && !historical && !pay.loading && !pay.error &&
+    ['LINK_CREATION_FAILED', 'FAILED', 'EXPIRED'].includes(stage)
   const pdfPath = row?.document && '/documents/' + row.document.version
-  const step = row?.document ? 3 : ['WAITING_TENANT_REVIEW', 'WAITING_DOCUMENT'].includes(row?.status) && row?.requestId
-    ? 2 : row?.requestId ? 1 : 0
   return <div className="app-ui electronic-rental-detail" data-ui>
     <PageHeader title={orderCode ? 'Chi tiết thanh toán tiền thuê' : 'Chi tiết hợp đồng HĐ-' + contractId}
       breadcrumbs={[orderCode ? { to: state?.paymentList ?? '/app/payments', label: 'Quản lý thanh toán' }
@@ -161,14 +224,37 @@ export default function ElectronicRentalDetailPage() {
     {row && <>
       <SectionCard title={row.snapshot.farmName} actions={<StatusBadge status={row.status} label={labels[row.status]} />}>
         <p>HĐ-{row.id} · {row.snapshot.address}</p>
-        <ol aria-label="Tiến trình hợp đồng" className="rental-stepper">
-          {['Đặt cọc', 'Bổ sung thông tin', 'Admin kiểm tra', 'Ký hợp đồng'].map((label, index) =>
-            <li key={label} data-complete={step > index || Boolean(row.document?.acceptedAt)}
-              aria-current={step === index && !row.document?.acceptedAt ? 'step' : undefined}>
-              <span aria-hidden="true">{step > index || row.document?.acceptedAt ? '✓' : index + 1}</span>{label}
-            </li>)}
-        </ol>
+        <ContractProgress row={row} />
       </SectionCard>
+      {(row.acceptanceId || current || row.canCancel) && <SectionCard title="Thanh toán đợt 2 · Tiền thuê còn lại">
+        <ApiState vietnamese {...pay} />
+        {historical && !current && !pay.loading && <p role="alert">Không tìm thấy giao dịch được chọn.</p>}
+        {stage && !cancelled && <StatusBadge status={stage} label={rentalPaymentLabels[stage] ?? stage} />}
+        {!cancelled && row.balanceVnd === 0 && <p role="status">{row.activatedAt ? 'Hợp đồng đã kích hoạt.' :
+          'Số dư 0 ₫. Hệ thống đang xử lý kích hoạt.'}</p>}
+        {!cancelled && row.balanceVerifiedAt && <p role="status">Đã ghi nhận {formatVnd(row.balanceVnd)}. Bạn không cần thanh toán lại.</p>}
+        {!cancelled && !row.admin && ['EXPIRED', 'LINK_CREATION_FAILED', 'RECONCILIATION_REQUIRED'].includes(stage) &&
+          <p>Vui lòng liên hệ Admin để được hỗ trợ thanh toán.</p>}
+        {current && <p className="rental-payment-reference">Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)}
+          {current.paidAt && ' · ' + displayVietnameseTime(current.paidAt)}</p>}
+        {expiresAt && current.checkoutUrl && <RentalPaymentLink link={{ ...current, expiresAt }} remaining={remaining} />}
+        {remaining === 0 && <p role="status">Đã đến hạn. Đang tải trạng thái thanh toán mới nhất.</p>}
+        <div className="app-ui-actions">
+          {!cancelled && current && ['PENDING', 'CREATING', 'RECONCILIATION_REQUIRED'].includes(current.status) &&
+            <button className={actionButton} type="button" disabled={busy}
+              onClick={() => run('/payments/' + current.orderCode + '/reconcile')}>Kiểm tra thanh toán với PayOS</button>}
+          {canRetry && <button className={actionButton} type="button" disabled={busy} onClick={() => run('/checkout')}>Cấp lại link thanh toán</button>}
+          {row.status === 'ACTIVATION_REQUIRED' && <button className={actionButton} type="button" disabled={busy} onClick={() => run('/activate')}>Thử kích hoạt lại</button>}
+          {row.admin && row.canCancel && !historical && <button className={actionButton + ' app-ui-button--danger'} type="button" disabled={busy}
+            onClick={() => { setCancelError(''); setCancelReason(''); setContactOutcome(''); setCancelOpen(true) }}>Hủy hợp đồng</button>}
+        </div>
+        {pay.data?.length > 0 && <details className="rental-equipment-group">
+          <summary>Lịch sử giao dịch</summary>
+          <ul>{pay.data.map(payment => <li key={payment.orderCode}>#{payment.orderCode} · {formatVnd(payment.amountVnd)} · {rentalPaymentLabels[payment.status] ?? payment.status}
+            {payment.actualLinkExpiresAt && ' · Hạn link ' + displayVietnameseTime(payment.actualLinkExpiresAt)}</li>)}</ul>
+        </details>}
+      </SectionCard>}
+      {cancelled && <RentalRetrieval row={row} acceptance={acceptance.data} />}
       {row.requestId && <SectionCard title="Thông tin bên thuê">
         <ApiState vietnamese {...tenant} />
         {tenant.data?.details && <TenantDetails key={contractId + ':' + tenant.data.revision + ':' + tenant.data.status}
@@ -196,32 +282,34 @@ export default function ElectronicRentalDetailPage() {
           <div className="rental-finance-total"><dt>Tổng giá trị hợp đồng</dt><dd>{formatVnd(row.rentalVnd + row.cropFlexVnd)}</dd></div>
           <div><dt>Đã thanh toán cọc</dt><dd>{formatVnd(row.depositVnd)}</dd></div>
           <div><dt>Đã thanh toán CropFlex</dt><dd>{formatVnd(row.cropFlexVnd)}</dd></div>
-          <div className="rental-finance-total"><dt>Tiền thuê còn lại</dt><dd>{formatVnd(row.balanceVerifiedAt ? 0 : row.balanceVnd)}</dd></div>
+          <div className="rental-finance-total"><dt>{cancelled ? 'Tiền thuê chưa thanh toán khi hủy' : 'Tiền thuê còn lại'}</dt><dd>{formatVnd(row.balanceVerifiedAt ? 0 : row.balanceVnd)}</dd></div>
         </dl>
-        {!row.balanceVerifiedAt && row.balanceVnd > 0 && <p>Thanh toán tiền thuê còn lại sau khi nghiệm thu lắp đặt.</p>}
-        {row.acceptanceId && <Link to={'/app/installation-jobs/' + row.jobId + '/acceptance?round=' + row.acceptanceId}>Xem biên bản nghiệm thu</Link>}
-        {row.activatedAt && <p>Kích hoạt lúc {displayVietnameseTime(row.activatedAt)} · Bảo hành đến {displayVietnameseTime(row.warrantyEndsAt)}</p>}
+        {!cancelled && !row.acceptanceId && !row.balanceVerifiedAt && row.balanceVnd > 0 && <p>Thanh toán tiền thuê còn lại sau khi nghiệm thu lắp đặt.</p>}
+        {row.acceptanceId && row.jobId && <Link to={'/app/installation-jobs/' + row.jobId + '/acceptance?round=' + row.acceptanceId}>Xem biên bản nghiệm thu</Link>}
+        {row.activatedAt && <div className="rental-finance">
+          <div><strong>Bắt đầu thuê</strong><p>{displayVietnameseTime(row.activatedAt)}</p></div>
+          <div><strong>Hết hạn toàn Farm</strong><p>{displayVietnameseTime(row.farmEndsAt)}</p></div>
+          <div><strong>Bảo hành đến</strong><p>{displayVietnameseTime(row.warrantyEndsAt)}</p></div>
+        </div>}
         {row.document?.acceptedAt && !row.activatedAt && !row.acceptanceId &&
           <p>{row.jobId ? 'Đã xác nhận hợp đồng · Đang chờ hoàn tất lắp đặt' : 'Đã xác nhận hợp đồng · Đang chờ phân công kỹ thuật viên'}</p>}
       </SectionCard>
       <SectionCard title="Danh sách thiết bị">
-        {row.snapshot.farmEquipment && <EquipmentGroup title="Thiết bị dùng chung cấp Farm" group={row.snapshot.farmEquipment}>
-          <ul>{row.snapshot.farmEquipment.devices.map(({ snapshot: device }, index) =>
-            <li key={device.sku + ':' + index}>{device.productName} ({device.sku}) × {device.quantity} · {formatVnd(device.monthlyRentVnd)}/tháng/thiết bị</li>)}</ul>
-        </EquipmentGroup>}
+        {row.snapshot.farmEquipment && <EquipmentGroup title="Thiết bị dùng chung cấp Farm" group={row.snapshot.farmEquipment}
+          status={labels[row.status]} admin={row.admin}
+          period={row.activatedAt && row.farmEndsAt ? { startsAt: row.activatedAt, endsAt: row.farmEndsAt } : null} />}
         {row.snapshot.zones.map(zone => {
           const survey = row.snapshot.surveyZones.find(x => x.key === zone.sourceZoneKey)
           const period = row.zonePeriods?.find(x => x.surveyZoneId === zone.surveyZoneId)
-          return <EquipmentGroup key={zone.surveyZoneId} title={zone.name} group={zone}>
-            {(survey?.crop || survey?.declaredAreaHa != null) && <p>{[survey.crop, survey.declaredAreaHa != null && survey.declaredAreaHa + ' ha'].filter(Boolean).join(' · ')}</p>}
-            <ul>{zone.devices.map(({ snapshot: d }, index) => <li key={d.sku + ':' + index}>{d.productName} ({d.sku}) × {d.quantity} · {formatVnd(d.monthlyRentVnd)}/tháng/thiết bị</li>)}</ul>
-            {zone.cropFlex && <p>CropFlex {zone.cropFlex.packageCode} · Phí {formatVnd(zone.cropFlex.enrollmentFeeVnd)} · Hạn mức {formatVnd(zone.cropFlex.supportLimitVnd)}</p>}
-            {period && <p>Thời hạn từ {displayVietnameseTime(period.startsAt)} đến {displayVietnameseTime(period.endsAt)}</p>}
-            {period?.maintenanceDates.length > 0 && <p>Bảo dưỡng dự kiến {period.maintenanceDates.map(displayVietnameseTime).join(' · ')}</p>}
-          </EquipmentGroup>
+          const status = period ? (Date.parse(period.endsAt) <= Date.now() ? 'Đã hết kỳ thuê' : 'Đang thuê') : labels[row.status]
+          return <EquipmentGroup key={zone.surveyZoneId} title={zone.name} group={zone} {...{ survey, period, status }} admin={row.admin} />
         })}
       </SectionCard>
-      {row.activatedAt && <><RentalSupplementLinks contractId={row.id} /><ZoneExpansionLinks contractId={row.id} /></>}
+      {row.admin && (row.activatedAt || row.cancellation) && <div className="rental-document-actions">
+        <Link className={actionButton} to={'/app/rental-retrievals?rental=' + contractId}>Xem phạm vi thu hồi</Link>
+      </div>}
+      {row.activatedAt && <><RentalRenewals endpoint={endpoint} file={file} reloadContract={query.reload} />
+        <RentalCropConversionLinks contractId={row.id} /><RentalSupplementLinks contractId={row.id} /><ZoneExpansionLinks contractId={row.id} /></>}
       <SectionCard title="Tài liệu hợp đồng">
         {pdfPath ? <>
           <p>Hợp đồng thuê thiết bị IoT.pdf · HĐ-{contractId} · Phiên bản {row.document.version}</p>
@@ -240,29 +328,38 @@ export default function ElectronicRentalDetailPage() {
           <button className={primaryButton} type="button" disabled={!confirmed || busy} onClick={() => setDialog(true)}>Xác nhận ký hợp đồng</button>
         </div>}
       </SectionCard>
-      {(row.acceptanceId || current) && <SectionCard title="Thanh toán tiền thuê còn lại">
-        <ApiState vietnamese {...pay} />
-        {current && <>
-          <p>Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)} · {paymentStatusLabels[current.status]}</p>
-          {current.paymentLinkId && <p>Mã link PayOS {current.paymentLinkId}</p>}
-          {current.paidAt && <p>Thanh toán lúc {displayVietnameseTime(current.paidAt)}{current.providerReference && ' · Tham chiếu ' + current.providerReference}</p>}
-          {current.status === 'PENDING' && <>
-            {current.qrCode && <QRCode value={current.qrCode} size={176} />}
-            <p>Hiệu lực đến {displayVietnameseTime(current.expiresAt)}</p>
-            <LinkCountdown expiresAt={current.expiresAt} />
-            {current.checkoutUrl && <a href={current.checkoutUrl} target="_blank" rel="noreferrer">Mở trang thanh toán</a>}
-          </>}
-          {['PENDING', 'CREATING', 'RECONCILIATION_REQUIRED'].includes(current.status) &&
-            <button type="button" disabled={busy} onClick={() => run('/payments/' + current.orderCode + '/reconcile')}>Kiểm tra thanh toán với PayOS</button>}
-        </>}
-        {row.canCheckout && !pay.loading && !pay.error &&
-          (!current || ['EXPIRED', 'FAILED'].includes(current.status)) && <button type="button" disabled={busy} onClick={() => run('/checkout')}>Tạo link thanh toán</button>}
-        {row.status === 'ACTIVATION_REQUIRED' && <button type="button" disabled={busy} onClick={() => run('/activate')}>Thử kích hoạt lại</button>}
-        {pay.data?.length > 0 && <ul>{pay.data.map(payment => <li key={payment.orderCode}>#{payment.orderCode} · {formatVnd(payment.amountVnd)} · {paymentStatusLabels[payment.status]}</li>)}</ul>}
-      </SectionCard>}
     </>}
     {preview && <RentalPdfPreview key={endpoint + preview} url={endpoint + preview} load={loadPdf}
       download={reportError => file(preview, 'hop-dong-' + contractId + '.pdf', reportError)} onClose={() => setPreview(null)} />}
+    {cancelOpen && row?.admin && <ManagementDialog title="Hủy hợp đồng" closeLabel="Đóng hộp thoại" closeDisabled={busy}
+      onClose={() => { if (!busy) setCancelOpen(false) }}>
+      <form className="management-form" onSubmit={event => {
+        event.preventDefault()
+        const reason = cancelReason.trim()
+        if (!reason || !['DECLINED', 'UNREACHABLE'].includes(contactOutcome)) {
+          setCancelError('Chọn kết quả liên hệ và nhập lý do hủy.')
+          return
+        }
+        if (row.canCancel && !busy) void run('/cancel', { contactOutcome, reason })
+      }}>
+        <div className="rental-cancellation-context">
+          <strong>HĐ-{row.id} · {row.snapshot.customerName} · {row.snapshot.farmName}</strong>
+          <p>Tiền thuê chưa thanh toán <strong>{formatVnd(row.balanceVnd)}</strong> · {rentalPaymentLabels[stage] ?? stage}</p>
+          <p>Hệ thống sẽ đối soát PayOS trước khi hủy. Thiết bị tại Farm chuyển sang chờ thu hồi. Chính sách tài chính áp dụng theo bản hợp đồng đã ký.</p>
+        </div>
+        {cancelError && <p role="alert">{cancelError}</p>}
+        <label>Kết quả liên hệ<select name="contactOutcome" required value={contactOutcome} onChange={event => setContactOutcome(event.target.value)}>
+          <option value="" disabled>Chọn kết quả</option>
+          <option value="DECLINED">Khách không còn nhu cầu thanh toán</option>
+          <option value="UNREACHABLE">Không liên hệ được khách</option>
+        </select></label>
+        <label>Lý do hủy<textarea name="reason" required maxLength={1000} value={cancelReason} onChange={event => setCancelReason(event.target.value)} /></label>
+        <div className="app-ui-actions">
+          <button className={actionButton} type="button" disabled={busy} onClick={() => setCancelOpen(false)}>Quay lại</button>
+          <button className={actionButton + ' app-ui-button--danger'} disabled={busy || !row.canCancel}>Xác nhận hủy</button>
+        </div>
+      </form>
+    </ManagementDialog>}
     {dialog && row?.canConfirm && <ManagementDialog title="Xác nhận ký hợp đồng" closeLabel="Đóng" onClose={() => setDialog(false)} closeDisabled={busy}>
       <p>Bạn đồng ý với phiên bản {row.document.version} của hợp đồng HĐ-{contractId}?</p>
       {error && <p role="alert">{error}</p>}
@@ -271,6 +368,40 @@ export default function ElectronicRentalDetailPage() {
       })}>Đồng ý và xác nhận</button>
     </ManagementDialog>}
   </div>
+}
+
+function RentalRetrieval({ row, acceptance }) {
+  const info = row.cancellation
+  const groups = Map.groupBy(info?.serials ?? [], device => device.equipmentScope === 'FARM' ? 'FARM' : device.zoneId)
+  return <SectionCard title="Đã hủy – Chờ thu hồi thiết bị">
+    <p>Thiết bị đang chờ thu hồi tại {row.snapshot.farmName}.</p>
+    {info && <>
+      <h3>Thông tin hủy</h3>
+      <dl className="rental-finance">
+        <div><dt>Thời điểm hủy</dt><dd>{displayVietnameseTime(info.cancelledAt)}</dd></div>
+        <div><dt>Kết quả liên hệ</dt><dd>{info.contactOutcome === 'DECLINED' ? 'Khách không còn nhu cầu thanh toán' : 'Không liên hệ được khách'}</dd></div>
+        <div><dt>Lý do hủy</dt><dd className="rental-payment-reference">{info.reason}</dd></div>
+      </dl>
+      <h3>Thông tin tài chính</h3>
+      <dl className="rental-finance">
+        <div><dt>Tiền thuê chưa thanh toán</dt><dd>{formatVnd(row.balanceVnd)}</dd></div>
+        <div><dt>Tiền cọc đã thu</dt><dd>{formatVnd(info.depositVnd)}</dd></div>
+        {info.cropFlexVnd > 0 && <div><dt>Phí CropFlex đã thu</dt><dd>{formatVnd(info.cropFlexVnd)}</dd></div>}
+      </dl>
+      {info.forfeitureApplies && <p>Theo hợp đồng đã ký, các khoản cọc và phí CropFlex đã thu không được hoàn lại.</p>}
+      {info.financialReviewRequired && <p role="status">Cần Admin xử lý tài chính.</p>}
+      <h3>Thông tin thu hồi</h3>
+      <p>Phạm vi ghi lúc hủy · Yêu cầu #{info.retrievalRequestId} · {row.snapshot.farmName}</p>
+      {[...groups].map(([zoneId, devices]) => <details key={zoneId ?? 'unknown'} className="rental-equipment-group">
+        <summary>{zoneId === 'FARM' ? 'Thiết bị dùng chung cấp Farm' :
+          acceptance?.zones?.find(zone => zone.id === zoneId)?.name ?? 'Zone #' + (zoneId ?? '—')} · {devices.length} thiết bị</summary>
+        <ul>{devices.map(device => {
+          const name = acceptance?.devices?.find(item => item.serialId === device.stockSerialId)?.name
+          return <li key={device.stockSerialId}>{name && <>{name} · </>}Serial <strong className="rental-payment-reference">{device.serial}</strong></li>
+        })}</ul>
+      </details>)}
+    </>}
+  </SectionCard>
 }
 
 const tenantFields = [

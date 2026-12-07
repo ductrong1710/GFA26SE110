@@ -11,7 +11,8 @@ import { ROLES } from '../src/config/roles'
 import { api } from '../src/services/api'
 
 vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ activeRole: ROLES.ADMINISTRATOR, can: () => true }) }))
-vi.mock('../src/components/app/InstallationFieldWork', () => ({
+vi.mock('../src/components/app/InstallationFieldWork', async importOriginal => ({
+  ...await importOriginal(),
   default: () => null,
   FieldReportContent: ({ data }) => <p>{data.report.notes}</p>,
 }))

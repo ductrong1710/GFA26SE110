@@ -4,6 +4,63 @@ const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQ
 const driver = { id: 91, driverCode: 'NEW_FIRMWARE_DRIVER', driverVersion: '1.0.0', boardType: 'TEST_BOARD', firmwareVersion: '2.0.0', displayName: 'Cảm biến kiểm thử', status: 'ACTIVE' }
 
 for (const width of [1440, 768, 390]) {
+  test('Three-sheet preview keeps firmware binding and the selected workbook after import failure at ' + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 })
+    const user = { id: 1, fullName: 'Admin kiểm thử', roles: ['FarmAdministrator'] }
+    await page.addInitScript(user => localStorage.setItem('smartfarm.api.session', JSON.stringify({ user, accessToken: 'fixture', refreshToken: 'fixture' })), user)
+    let posts = 0
+    let failed = false
+    const preview = {
+      categories: [{ row: 2, code: 'SENSOR', name: 'Sensors', exists: false }],
+      products: [{ row: 2, sku: 'TEST-SKU', categoryCode: 'SENSOR', title: 'Test sensor', deploymentRole: 'SENSOR',
+        driverCode: 'DHT11', firmwareDriverId: 91, measurements: ['TEMPERATURE'], exists: false }],
+      serials: [{ row: 2, receiptCode: 'RECEIPT-TEST', importDate: '2026-12-01', sku: 'TEST-SKU', serial: 'TEST-001', purchasePrice: 10000 }],
+      issues: [], validDevices: 1, totalDevices: 1, totalPurchaseValue: 10000,
+    }
+    await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+      const request = route.request()
+      const path = new URL(request.url()).pathname
+      const ok = data => route.fulfill({ json: { success: true, data } })
+      if (request.method() === 'POST') posts++
+      if (path === '/api/auth/me') return ok(user)
+      if (path === '/api/admin/sensor-drivers') return route.fulfill({ json: { success: true, data: [driver], pagination: { page: 1, totalPages: 1 } } })
+      if (path.endsWith('/excel/preview')) return ok(preview)
+      if (path.endsWith('/excel')) {
+        expect(request.postData()).toContain('firmware-workbook.xlsx')
+        if (!failed) {
+          failed = true
+          return route.fulfill({ status: 409, json: { success: false, message: 'Workbook changed; retry import' } })
+        }
+        return ok({ alreadyImported: false, receipts: [{ id: 1, code: 'RECEIPT-TEST', quantity: 1 }] })
+      }
+      return ok([])
+    })
+    await page.goto('/app/inventory')
+    await page.getByRole('button', { name: 'Nhập kho', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Nhập kho', exact: true })
+    await dialog.getByText('Tra cứu driver firmware cho Excel', { exact: true }).click()
+    await dialog.getByLabel('Driver IoT tương thích').selectOption('91')
+    await expect(dialog.getByText(/ID 91/)).toBeVisible()
+    expect(posts).toBe(0)
+    await dialog.getByLabel('Tệp Excel').setInputFiles({ name: 'firmware-workbook.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from('mock workbook; API parser is tested in Backend integration tests') })
+    await dialog.getByRole('button', { name: 'Kiểm tra dữ liệu', exact: true }).click()
+    await dialog.getByRole('tab', { name: 'San_Pham', exact: true }).click()
+    await expect(dialog.getByRole('columnheader', { name: 'FirmwareDriverId', exact: true })).toBeVisible()
+    await expect(dialog.getByRole('cell', { name: '91', exact: true })).toBeVisible()
+    await dialog.screenshot({ path: info.outputPath('workbook-binding-' + width + '.png') })
+    await dialog.getByRole('button', { name: 'Xác nhận nhập kho', exact: true }).click()
+    await expect(dialog.getByText('Workbook changed; retry import', { exact: true })).toBeVisible()
+    await expect(dialog.getByLabel('Tệp Excel')).toHaveValue(/firmware-workbook.xlsx$/)
+    await expect(dialog.getByLabel('Driver IoT tương thích')).toHaveValue('91')
+    await dialog.screenshot({ path: info.outputPath('workbook-retry-' + width + '.png') })
+    await dialog.getByRole('button', { name: 'Xác nhận nhập kho', exact: true }).click()
+    await expect(dialog.getByText('Đã nhập kho thành công.', { exact: true })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Hoàn tất', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(posts).toBe(3)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+
   test('Admin selects SKU firmware, retries safely and inherits it for serials at ' + width, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 })
     const user = { id: 1, fullName: 'Admin kiểm thử', roles: ['FarmAdministrator'] }

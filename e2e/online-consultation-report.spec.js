@@ -20,7 +20,11 @@ test('collects, edits and reviews confirmed boundaries on the survey route', asy
       : path === '/api/auth/me' ? user
       : path.endsWith('/rental-catalog') ? [{ id: 9, title: 'DHT11', measurementsJson: '["air_humidity"]',
         inventoryDeviceTypeId: 4, availableQuantity: 2, estimatedMonthlyRentVnd: 12000 }]
-      : path.endsWith('/site-visit') ? { channel: 'ON_SITE', revision: 1, current: { workStatus: 'SURVEYING' } }
+      : path.endsWith('/site-visit') ? { channel: 'ON_SITE', revision: 1, current: {
+        workStatus: 'SURVEYING', reviewStatus: 'APPROVED', amountVnd: 0, scheduledAt: '2026-11-28T01:00:00Z',
+        arrivedAt: '2026-11-28T01:00:00Z', surveyStartedAt: '2026-11-28T01:01:00Z',
+        arrivalImages: [{ contentType: 'image/png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=' }],
+      } }
       : path === '/api/consultations/945' ? { id: 945, engineerId: 4, status: 'IN_PROGRESS', farmLocation: 'Cần Thơ', history: [] } : []
     return route.fulfill({ json: { success: true, data } })
   })
@@ -145,7 +149,9 @@ test('collects, edits and reviews confirmed boundaries on the survey route', asy
   await zoneDialog.getByRole('button', { name: 'Đóng hộp thoại' }).click()
   await button('Tiếp tục chỉnh sửa khu vực').click()
   await expect(zoneDialog.getByLabel('Tên khu vực')).toHaveValue('Zone A')
-  await expect(zoneDialog.getByLabel('Địa hình', { exact: true })).toHaveCount(0)
+  const terrain = zoneDialog.getByRole('checkbox', { name: 'Địa hình', exact: true })
+  await expect(terrain).toBeDisabled()
+  await expect(terrain).not.toBeChecked()
   const description = zoneDialog.getByLabel('Mô tả khu vực')
   await expect(description).toHaveAttribute('placeholder', 'Ví dụ: Khu phía bắc, địa hình dốc nhẹ, gần đường nội bộ và mương nước.')
   const growth = zoneDialog.getByLabel('Tuổi cây hoặc giai đoạn sinh trưởng')
@@ -452,7 +458,7 @@ test('Admin reviews the selected snapshot with read-only geometry and rental pri
     farmName: 'Phiên bản 1', surveyChannel: 'ONLINE', address: 'Cần Thơ', declaredArea: 0.4, areaUnit: 'ha',
     verification: 'CUSTOMER', boundary: polygon(105, 10, 0.01), zones: [
       { key: 'zone-a', name: 'Zone A lịch sử', boundary: polygon(105.001, 10.001, 0.002), fieldPoints: null,
-        power: 'UNKNOWN', terrain: 'Dốc về phía mương', toVerify: 'Đối chiếu mương tưới', rentalMonths: 3,
+        power: 'UNKNOWN', terrain: 'Dốc về phía mương', notes: 'Đối chiếu mương tưới', rentalMonths: 3,
         deviceRecommendations: [{ publicContentId: 5, productName: 'Cảm biến snapshot', sku: 'S5', quantity: 2, monthlyRentVnd: 10000 }] },
       { key: 'zone-b', name: 'Zone B lịch sử', boundary: polygon(105.004, 10.001, 0.002), fieldPoints: null,
         power: 'GRID', rentalMonths: 6,
@@ -472,16 +478,21 @@ test('Admin reviews the selected snapshot with read-only geometry and rental pri
     const path = new URL(route.request().url()).pathname
     if (path.endsWith('/review')) latest = { ...latest, status: 'Approved', version: 4 }
     const data = path.endsWith('/review') ? latest : path.endsWith('/online-report') ? [latest, history]
+      : path.endsWith('/rental-deposit-policies/current') ? { id: 1, rateBps: 3000 }
       : path === '/api/consultations/42' ? row : path === '/api/auth/me' ? user : []
     return route.fulfill({ json: { success: true, data } })
   })
   await page.route(url => url.origin !== origin, route => route.abort())
   await page.goto('/app/consultations/42/survey/12')
   await expect(page.getByText('Phiên bản 1', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Thông tin Zone', exact: true }).click()
   await expect(page.getByText('Tọa độ · Zone A lịch sử (3 điểm)')).toBeVisible()
+  const map = page.locator('.report-review .online-report-leaflet')
+  const zoneB = map.locator('[data-report-boundary="zone-b"]')
+  const zoneBounds = await zoneB.boundingBox()
+  await zoneB.click({ position: { x: zoneBounds.width * 0.25, y: zoneBounds.height * 0.75 } })
   const zoneCoordinates = page.getByText('Tọa độ · Zone B lịch sử (3 điểm)')
   await expect(zoneCoordinates).toBeVisible()
-  const map = page.locator('.report-review .online-report-leaflet')
   const farm = map.locator('[data-report-boundary="farm"]')
   await expect(farm).toBeAttached()
   const viewport = await map.boundingBox()
@@ -493,12 +504,15 @@ test('Admin reviews the selected snapshot with read-only geometry and rental pri
   expect(afterOpen.width).toBeCloseTo(outline.width)
   expect(afterOpen.height).toBeCloseTo(outline.height)
   await expect(page.getByText('Chưa xác định phương thức').first()).toBeVisible()
-  await expect(page.getByText('Đối chiếu mương tưới')).toBeVisible()
   await page.getByRole('button', { name: 'Zone A lịch sử', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Zone A lịch sử' })).toContainText('Dốc về phía mương')
+  await expect(page.getByRole('dialog', { name: 'Zone A lịch sử' })).toContainText('Đối chiếu mương tưới')
   await page.getByRole('button', { name: 'Đóng hộp thoại' }).click()
+  await page.getByRole('button', { name: 'Phương án thuê', exact: true }).click()
   const skuTable = page.getByRole('table', { name: 'Tổng hợp thiết bị theo SKU' })
-  await expect(skuTable.getByRole('row').nth(1)).toContainText('S5Cảm biến snapshot3')
+  const sku = skuTable.getByRole('row').filter({ hasText: 'Cảm biến snapshot' })
+  await expect(sku.getByRole('cell', { name: 'S5', exact: true })).toBeVisible()
+  await expect(sku.getByRole('cell', { name: '3', exact: true })).toBeVisible()
   await expect(page.getByText('120.000 ₫').first()).toBeVisible()
   await page.getByRole('button', { name: 'Xem thiết bị · Zone A lịch sử' }).click()
   await expect(page.locator('.report-review-zone-body')).toContainText('Cảm biến snapshot')
@@ -506,7 +520,9 @@ test('Admin reviews the selected snapshot with read-only geometry and rental pri
   await expect(page.getByRole('button', { name: 'Lưu nháp' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Vẽ ranh giới trang trại' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Phê duyệt báo cáo' })).toHaveCount(0)
-  await page.getByRole('combobox', { name: 'Lịch sử phiên bản' }).selectOption('13')
+  await page.getByRole('button', { name: 'Lịch sử báo cáo', exact: true }).click()
+  await page.getByRole('link', { name: 'Phiên bản 2', exact: true }).click()
+  await page.getByRole('button', { name: 'Thông tin Zone', exact: true }).click()
   await expect(page.getByText('Tọa độ · Zone mới (3 điểm)')).toBeVisible()
   await expect(page.getByText('Địa hình lắp đặt', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Zone mới', exact: true }).click()
@@ -514,6 +530,7 @@ test('Admin reviews the selected snapshot with read-only geometry and rental pri
   await expect(details).toContainText('Gần mương nước.')
   await expect(details.getByText('Địa hình', { exact: true })).toHaveCount(0)
   await details.getByRole('button', { name: 'Đóng hộp thoại' }).click()
+  await page.getByRole('button', { name: 'Phương án thuê', exact: true }).click()
   await page.getByRole('button', { name: 'Xem thiết bị · Zone mới' }).click()
   const snapshotDetails = page.locator('.report-review-zone-body')
   await expect(snapshotDetails).toContainText('CROPFLEX-1')
@@ -665,7 +682,8 @@ test('Admin compares an adjustment and approves only after reloading the changed
   await page.goto('/app/consultations/42/survey/13')
   await expect(page.getByRole('heading', { name: 'Báo cáo điều chỉnh phương án thuê' })).toBeVisible()
   await expect(page.getByText('Báo cáo nguồn #12 · Phiên bản 1')).toBeVisible()
-  await expect(page.getByLabel('Lịch sử phiên bản')).toHaveValue('13')
+  await expect(page).toHaveURL('/app/consultations/42/survey/13')
+  await expect(page.getByRole('button', { name: 'Lịch sử báo cáo', exact: true })).toBeVisible()
   const comparison = page.getByRole('table', { name: 'Phương án nguồn và phương án điều chỉnh' })
   for (const text of ['3 tháng', '5 tháng', 'DHT11 × 1', 'DHT11 × 2', '25.000 ₫', '30.000 ₫', 'CROPFLEX-2', '90.000 ₫'])
     await expect(comparison).toContainText(text)

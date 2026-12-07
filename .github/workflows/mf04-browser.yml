@@ -25,11 +25,13 @@ jobs:
       Jwt__Audience: BrowserTests
       SEED_ADMIN_EMAIL: browser-admin@example.com
       Monitoring__Enabled: 'false'
-      Email__Enabled: 'false'
+      SMARTFARM_AUTOMATED_TEST: '1'
+      SMARTFARM_TEST_SMTP_PORT: '5190'
+      TEST_POSTGRES_PORT: '55432'
       MaintenanceScheduler__Enabled: 'false'
       RentalExpiration__Enabled: 'false'
       Cors__AllowedOrigins__0: http://127.0.0.1:5179
-      VITE_API_BASE_URL: http://127.0.0.1:5189
+      VITE_API_PROXY_TARGET: http://127.0.0.1:5189
       E2E_API_URL: http://127.0.0.1:5189
       E2E_BROWSER: chrome
     steps:
@@ -56,18 +58,20 @@ jobs:
         run: |
           pg_password=$(openssl rand -hex 32)
           echo "::add-mask::$pg_password"
-          docker run -d --rm --name browser-postgres -p 127.0.0.1:5432:5432 \
+          docker run -d --rm --name browser-postgres -p "127.0.0.1:${TEST_POSTGRES_PORT}:5432" \
             -e POSTGRES_USER=auth_test -e POSTGRES_PASSWORD="$pg_password" postgres:18
           for attempt in $(seq 1 30); do
             if docker exec browser-postgres pg_isready -h 127.0.0.1 -U auth_test -d postgres; then break; fi
             sleep 1
           done
           docker exec browser-postgres pg_isready -h 127.0.0.1 -U auth_test -d postgres
-          conn="Host=127.0.0.1;Port=5432;Database=postgres;Username=auth_test;Password=$pg_password"
+          conn="Host=127.0.0.1;Port=${TEST_POSTGRES_PORT};Database=postgres;Username=auth_test;Password=$pg_password"
           echo "TEST_POSTGRES_CONNECTION=$conn" >> "$GITHUB_ENV"
           echo "ConnectionStrings__DefaultConnection=$conn" >> "$GITHUB_ENV"
           echo "Jwt__SecretKey=$(openssl rand -base64 48 | tr -d '\n')" >> "$GITHUB_ENV"
           echo "SEED_ADMIN_PASSWORD=Browser-$(openssl rand -hex 16)-1!" >> "$GITHUB_ENV"
+          echo "SMARTFARM_TEST_RUN_ID=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "E2E_MAILBOX=$(mktemp -d "$RUNNER_TEMP/mf04-mail.XXXXXXXX")" >> "$GITHUB_ENV"
           echo "Backend commit: $(git -C BackEnd rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
       - name: Install browser and frontend dependencies
         working-directory: FrontEnd
@@ -81,6 +85,20 @@ jobs:
           dotnet build src/FarmMonitoring.Api --configuration Release
           dotnet tool restore
           dotnet ef database update --project src/FarmMonitoring.Infrastructure --startup-project src/FarmMonitoring.Api --configuration Release --no-build
+      - name: Start loopback SMTP mailbox
+        working-directory: FrontEnd
+        shell: bash
+        run: |
+          node e2e/test-mailbox.js > "$RUNNER_TEMP/mf04-smtp.log" 2>&1 &
+          mailbox_pid=$!
+          echo "MF04_SMTP_PID=$mailbox_pid" >> "$GITHUB_ENV"
+          for attempt in $(seq 1 40); do
+            if [ -f "$E2E_MAILBOX/ready" ]; then exit 0; fi
+            kill -0 "$mailbox_pid" 2>/dev/null || break
+            sleep 0.25
+          done
+          cat "$RUNNER_TEMP/mf04-smtp.log"
+          exit 1
       - name: Start API
         working-directory: BackEnd/src/FarmMonitoring.Api
         shell: bash
@@ -101,6 +119,7 @@ jobs:
         shell: bash
         run: |
           if [ -n "$MF04_API_PID" ]; then kill "$MF04_API_PID" || true; fi
+          if [ -n "$MF04_SMTP_PID" ]; then kill "$MF04_SMTP_PID" || true; fi
           docker stop browser-postgres >/dev/null 2>&1 || true
       - name: Upload browser evidence
         if: always()

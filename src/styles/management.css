@@ -200,6 +200,11 @@
 .installation-remediation-form.management-form { max-width: 44rem; padding: 12px 0 0; }
 .installation-remediation-picker.management-form { padding: 0 0 8px; }
 .installation-remediation-picker select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.installation-remediation-devices { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.installation-remediation-devices button { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; }
+.installation-remediation-devices button[aria-pressed="true"] { border-color: currentColor; }
+.installation-remediation-devices span { min-width: 0; overflow-wrap: anywhere; }
+.installation-remediation-devices small { display: block; }
 .installation-remediation-identifiers { display: flex; flex-wrap: wrap; column-gap: 16px; }
 .installation-remediation-form .installation-remediation-check { display: flex; align-items: start; gap: 8px; }
 .installation-remediation-form .installation-remediation-check input { width: auto; margin-top: 3px; }

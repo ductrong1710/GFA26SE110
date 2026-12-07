@@ -196,6 +196,7 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
     {attempt && <>
       <p className="installation-test-attempt">Lần {attempt.number} · {attempt.snapshot.farmName}
         {' · '}{displayVietnameseTime(attempt.flightStartedAt ?? attempt.preparedAt)}{!latest && ' · Đang xem lịch sử'}</p>
+      {attempt.snapshot.isPartial && <p>Lần thử một phần chỉ xác nhận các thiết bị đã cấu hình. Cần kiểm thử toàn Farm trước khi báo cáo hoàn thành.</p>}
       <div className="installation-test-overview">
       <div className="installation-test-status-column">
       <h3 className="installation-test-status" role="status">{(allPassed || waiting) && <Icon name={allPassed ? 'check' : 'sensor'} size={20} />}

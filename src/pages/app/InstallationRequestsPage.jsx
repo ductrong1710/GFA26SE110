@@ -153,7 +153,7 @@ function InstallationRequestDetail({ requestId }) {
   const reviewer = can(P.INSTALLATIONS_REVIEW)
   const contractGate = useApiQuery('installation-contract:' + requestId,
     signal => api.request('/api/electronic-rentals/assignment/' + requestId, { signal }),
-    reviewer && Boolean(request?.requiresAcceptance) && !assignment, 5000)
+    reviewer && Boolean(request?.requiresAcceptance) && !request.cropConversionEstimateId && !assignment, 5000)
 
   async function review(event) {
     event.preventDefault()
@@ -177,7 +177,7 @@ function InstallationRequestDetail({ requestId }) {
   return <div className="consultation-dashboard">
     <Breadcrumb parents={[{ to: withFilters(listPath, params), label: 'Yêu cầu lắp đặt' }]} current={title} />
     <PageHeader title={title} actions={request && badge(request.status, job?.status ?? assignment?.status ??
-      (!request.zoneExpansionId && request.requiresAcceptance && !assignment && !contractGate.data?.canAssign ? 'WAITING_CONTRACT_SIGNATURE' : null))} />
+      (!request.zoneExpansionId && !request.cropConversionEstimateId && request.requiresAcceptance && !assignment && !contractGate.data?.canAssign ? 'WAITING_CONTRACT_SIGNATURE' : null))} />
     {!validId(requestId) && <p role="alert">Mã yêu cầu lắp đặt không hợp lệ.</p>}
     <ApiState vietnamese {...query} error={errorText(query.error, 'Không thể tải chi tiết yêu cầu lắp đặt.')} />
     {notice && <p role="status">{notice}</p>}
@@ -192,11 +192,13 @@ function InstallationRequestDetail({ requestId }) {
             ? ['Thuê cho Zone mới', <Link to={'/app/zone-expansions/' + request.zoneExpansionId}>#{request.zoneExpansionId}</Link>]
             : request.rentalSupplementId
             ? ['Yêu cầu thuê bổ sung', <Link to={'/app/rental-supplements/' + request.rentalSupplementId}>#{request.rentalSupplementId}</Link>]
+            : request.cropConversionId ? ['Chuyển đổi cây trồng', <Link to={'/app/crop-conversions/' + request.cropConversionId}>#{request.cropConversionId}</Link>]
             : ['Hồ sơ tư vấn', can(P.CONSULTATIONS_VIEW)
               ? <Link to={'/app/consultations/' + request.consultationId}>Tư vấn #{request.consultationId}</Link> : '#' + request.consultationId],
         ]} /></SectionCard>
         <SectionCard title="Xác nhận thanh toán">
-          {request.zoneExpansionId ? <p>Thanh toán tiền thuê sau khi khách hàng nghiệm thu và xác nhận báo giá chính thức.</p> : request.payment ? <Facts fields={[
+          {request.cropConversionId ? <p>Quyết toán trên hồ sơ chuyển cây sau khi nghiệm thu.</p>
+            : request.zoneExpansionId ? <p>Thanh toán tiền thuê sau khi khách hàng nghiệm thu và xác nhận báo giá chính thức.</p> : request.payment ? <Facts fields={[
             ['Trạng thái', 'Đã thanh toán qua PayOS'], ['Số tiền đã thanh toán', formatVnd(request.payment.amountPaidVnd)],
             ['Mã giao dịch', request.payment.orderCode], ['Thời điểm thanh toán', date(request.payment.paidAt)],
           ]} /> : <>
@@ -225,11 +227,11 @@ function InstallationRequestDetail({ requestId }) {
               ['Hạn tiếp nhận', date(job.acceptanceDeadlineAt)]]} />
             {job.trip && <InstallationTripTimes trip={job.trip} />}
           </>}
-          {reviewer && request.requiresAcceptance && !assignment && !contractGate.data?.canAssign &&
+          {reviewer && request.requiresAcceptance && !request.cropConversionEstimateId && !assignment && !contractGate.data?.canAssign &&
             <p>{contractGate.error?.message ?? (contractGate.loading ? 'Đang kiểm tra điều kiện triển khai…' : request.zoneExpansionId ? 'Cần xác nhận báo giá dự kiến và giữ kho hợp lệ.' : 'Khách hàng cần xác nhận hợp đồng trước khi phân công.')}
               {contractGate.data?.contractId && <> <Link to={'/app/rental-contracts/electronic/' + contractGate.data.contractId}>Xem hợp đồng</Link></>}</p>}
           {reviewer && request.status === 'APPROVED' && (assignment ? job && assignable.includes(job.status)
-            : !request.requiresAcceptance || contractGate.data?.canAssign) &&
+            : request.cropConversionEstimateId || !request.requiresAcceptance || contractGate.data?.canAssign) &&
             <JobAssignmentForm key={job ? job.id + ':' + job.revision : request.id} requestId={request.id} job={job}
               vietnamese requiresAcceptance={request.requiresAcceptance} requestedInstallationAt={request.requestedInstallationAt} onSaved={assignmentSaved} />}
           {!reviewer && !assignment && <p>Chưa phân công kỹ thuật viên.</p>}

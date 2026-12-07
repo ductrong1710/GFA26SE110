@@ -5,10 +5,16 @@ import { defineConfig, loadEnv } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
-  const env = loadEnv(mode, process.cwd(), '')
-  const apiTarget = env.VITE_API_PROXY_TARGET || 'https://localhost:7043'
+  const testing = process.env.SMARTFARM_AUTOMATED_TEST === '1'
+  const env = testing ? {} : loadEnv(mode, process.cwd(), '')
+  const apiTarget = testing ? process.env.E2E_API_URL : env.VITE_API_PROXY_TARGET || 'https://localhost:7043'
+  if (testing && (!['http://127.0.0.1:5189', 'http://127.0.0.1:5191'].includes(apiTarget) ||
+      process.env.VITE_API_BASE_URL || process.env.VITE_API_PROXY_TARGET !== apiTarget)) {
+    throw new Error('Vite tests require the disposable loopback API.')
+  }
 
   return {
+    ...(testing && { envDir: false }),
     plugins: [
       react(),
       tailwindcss(),

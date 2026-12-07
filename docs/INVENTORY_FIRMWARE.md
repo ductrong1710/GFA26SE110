@@ -8,7 +8,7 @@ Màn hình: `/app/inventory`, tạo loại thiết bị mới hoặc chỉnh s�
 2. Tạo SKU, chọn driver firmware phù hợp; ảnh, tên và serial đầu tiên theo form kho hiện tại. Có thể để chưa cấu hình khi chưa có driver.
 3. Các serial nhập thêm kế thừa binding của SKU. Đổi binding tại **Chỉnh sửa loại thiết bị**, không trong form serial.
 4. Driver DEPRECATED vẫn hiện với trạng thái ngừng chọn mới; binding cũ được giữ. API kiểm tra lại khi lưu. Khi lỗi, form giữ nội dung để sửa/thử lại.
-5. Excel mẫu thêm `FirmwareDriverId` ở cột N. Mở **Tra cứu driver firmware cho Excel**, lấy ID hiện bên dưới lựa chọn. SKU mới dùng cùng ID cho các dòng; có thể chỉ điền trên một dòng. SKU có sẵn để trống để kế thừa. Preview/confirm đều do Backend xác thực; confirm có thể từ chối nếu driver vừa bị deprecated.
+5. Mẫu Excel hiện hành có ba sheet `Danh_Muc`, `San_Pham`, `Nhap_Kho_Serial`. `FirmwareDriverId` ở cột K của `San_Pham`, một dòng mỗi SKU. Mở **Tra cứu driver firmware cho Excel**, lấy ID hiện bên dưới lựa chọn rồi tự điền vào workbook; việc chọn chỉ tra cứu và không tự gửi form. SKU có sẵn để trống để kế thừa. Preview tab `San_Pham` hiện binding, các serial kế thừa cùng SKU. Preview/confirm đều do Backend xác thực; confirm có thể từ chối nếu driver vừa bị deprecated. Khi lỗi, giữ file/bản xem trước để sửa hoặc thử lại. Mẫu ba sheet thiếu K vẫn được đọc; mẫu một sheet/cột N cũ đã được thay thế.
 
 ## Hợp đồng
 

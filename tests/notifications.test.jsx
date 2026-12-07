@@ -5,58 +5,101 @@ import { useNotifications } from '../src/services/api/useNotifications'
 import NotificationsPanel from '../src/components/app/NotificationsPanel'
 import { api } from '../src/services/api'
 import { showToast } from '../src/utils/toast'
-import { listAll } from '../src/services/api/resources'
-vi.mock('../src/services/api', () => ({ api: { request: vi.fn() } }))
+
+vi.mock('../src/services/api', () => ({ api: { request: vi.fn(), get: vi.fn() } }))
 vi.mock('../src/utils/toast', () => ({ showToast: vi.fn() }))
-vi.mock('../src/services/api/resources', () => ({ listAll: vi.fn() }))
+
 const rows = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, subject: `Notice ${i + 1}`,
   message: 'Message', createdAt: `2026-10-${20 + i}T00:00:00Z`, status: i === 0 ? 'UNREAD' : 'READ' }))
-beforeEach(() => { listAll.mockResolvedValue(rows); api.request.mockResolvedValue(null) })
-afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers() })
-test('older unread notifications can be viewed and marked individually', async () => {
-  const { result } = renderHook(() => useNotifications(1, 'ADMINISTRATOR'))
-  await waitFor(() => expect(result.current.loading).toBe(false))
-  expect(result.current.hasUnread).toBe(true)
-  render(<NotificationsPanel notifications={result.current} />)
-  expect(screen.getAllByRole('listitem')).toHaveLength(5)
-  expect(screen.queryByText('Notice 1')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Older notifications' }))
-  expect(screen.getByText('Notice 1')).toBeTruthy()
-  listAll.mockResolvedValue(rows.map(n => ({ ...n, status: 'READ' })))
-  fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
-  await waitFor(() => expect(result.current.hasUnread).toBe(false))
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  vi.stubGlobal('matchMedia', vi.fn(query => ({
+    matches: false, media: query, addListener() {}, removeListener() {},
+    addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true },
+  })))
+  api.get.mockImplementation(async (_, query) => query.summary
+    ? { unreadCount: 1 } : { items: rows, nextCursor: null })
+  api.request.mockResolvedValue(null)
+})
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
+
+test('requests the first ten and appends the next cursor page without duplicates', async () => {
+  const cursor = { beforeCreatedAt: rows[4].createdAt, beforeId: rows[4].id }
+  api.get.mockImplementation(async (_, query) => query.summary ? { unreadCount: 1 }
+    : query.beforeId ? { items: rows.slice(4), nextCursor: null }
+      : { items: rows.slice(0, 5), nextCursor: cursor })
+  const { result } = renderHook(() => useNotifications(1, 'ADMINISTRATOR', true))
+  await waitFor(() => expect(result.current.items).toHaveLength(5))
+  act(() => { result.current.loadMore(); result.current.loadMore() })
+  await waitFor(() => expect(result.current.items).toHaveLength(7))
+  expect(api.get.mock.calls.filter(([, q]) => q.beforeId)).toHaveLength(1)
+  expect(result.current.cursor).toBeNull()
+  await act(async () => { await result.current.markRead(1) })
+  expect(result.current.items[0].status).toBe('READ')
   expect(api.request).toHaveBeenCalledWith('/api/notifications/1/read', { method: 'PATCH', toast: false })
 })
-test('read all marks every unread record and reports failures without clearing the badge', async () => {
-  listAll.mockResolvedValue(rows.map(n => ({ ...n, status: 'UNREAD' })))
-  const { result } = renderHook(() => useNotifications(1, 'ADMINISTRATOR'))
+
+test('preserves loaded items on failure and retries the same cursor', async () => {
+  const cursor = { beforeCreatedAt: rows[0].createdAt, beforeId: rows[0].id }
+  let attempt = 0
+  api.get.mockImplementation(async (_, query) => {
+    if (query.summary) return { unreadCount: 1 }
+    if (!query.beforeId) return { items: rows.slice(0, 1), nextCursor: cursor }
+    if (++attempt === 1) throw new Error('Failed cursor request')
+    return { items: rows.slice(1), nextCursor: null }
+  })
+  const { result } = renderHook(() => useNotifications(1, 'ADMINISTRATOR', true))
+  await waitFor(() => expect(result.current.cursor).toEqual(cursor))
+  act(() => result.current.loadMore())
+  await waitFor(() => expect(result.current.error).toBe(true))
+  expect(result.current.items).toEqual(rows.slice(0, 1))
+  act(() => result.current.retry())
+  await waitFor(() => expect(result.current.items).toEqual(rows))
+})
+
+test('ignores a late response when the server-side unread filter changes', async () => {
+  let resolveOld
+  api.get.mockImplementation(async (_, query) => {
+    if (query.summary) return { unreadCount: 1 }
+    if (query.unreadOnly) return { items: rows.slice(0, 1), nextCursor: null }
+    return new Promise(resolve => { resolveOld = resolve })
+  })
+  const { result } = renderHook(() => useNotifications(1, 'ADMINISTRATOR', true))
+  act(() => result.current.setUnreadOnly(true))
+  await waitFor(() => expect(result.current.items).toEqual(rows.slice(0, 1)))
+  await act(async () => resolveOld({ items: rows, nextCursor: null }))
+  expect(result.current.items).toEqual(rows.slice(0, 1))
+})
+
+test('marks all records with a single server mutation and reports failures', async () => {
+  const { result } = renderHook(() => useNotifications(1, 'ADMINISTRATOR', true))
   await waitFor(() => expect(result.current.hasUnread).toBe(true))
   await act(async () => { await result.current.markRead() })
-  expect(api.request).toHaveBeenCalledTimes(7)
-  for (const [, options] of api.request.mock.calls) expect(options.toast).toBe(false)
-  expect(showToast).toHaveBeenCalledTimes(1)
-  expect(showToast).toHaveBeenCalledWith('success', expect.any(String))
+  expect(api.request).toHaveBeenCalledExactlyOnceWith('/api/notifications/read', { method: 'PATCH', toast: false })
+  expect(showToast).toHaveBeenCalledExactlyOnceWith('success', expect.any(String))
   showToast.mockClear()
   api.request.mockRejectedValueOnce(new Error('Cannot update notifications'))
   await act(async () => { await result.current.markRead() })
   expect(result.current.mutationError).toBe('Cannot update notifications')
   expect(showToast).not.toHaveBeenCalled()
-  expect(result.current.hasUnread).toBe(true)
 })
-test('polls while the dropdown is closed and updates unread status', async () => {
+
+test('polls only the unread summary while the dropdown is closed', async () => {
   vi.useFakeTimers()
-  listAll.mockResolvedValueOnce([]).mockResolvedValue(rows)
+  api.get.mockResolvedValueOnce({ unreadCount: 0 }).mockResolvedValue({ unreadCount: 20 })
   const { result } = renderHook(() => useNotifications(1, 'ADMINISTRATOR'))
   await act(async () => {})
   expect(result.current.hasUnread).toBe(false)
   await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
-  expect(result.current.hasUnread).toBe(true)
+  expect(result.current.unreadCount).toBe(20)
+  expect(api.get.mock.calls.every(([, query]) => query.summary)).toBe(true)
 })
+
 
 test.each(['Yêu cầu tạo link thanh toán', 'Nhắc khách hàng thanh toán đặt cọc'])('links %s to the consultation', subject => {
   const notice = { id: 12, subject, message: 'Yêu cầu tư vấn #42. Nội dung nhắc Admin.' }
   render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
-  expect(screen.getByRole('link', { name: 'Xem chi tiết tư vấn' }).getAttribute('href')).toBe('/app/consultations/42')
+  expect(screen.getByRole('link', { name: /tư vấn|đặt cọc/i }).getAttribute('href')).toBe('/app/consultations/42')
 })
 
 test('links the successful payment to the consultation and exact order', () => {
@@ -64,12 +107,46 @@ test('links the successful payment to the consultation and exact order', () => {
     message: 'Yêu cầu tư vấn #42: Khách hàng Nguyễn Văn A đã thanh toán đặt cọc thuê thiết bị 66.000 VNĐ lúc 30/11/2026 15:00 (UTC+7). Phương án #7, giao dịch #22.' }
   render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
   expect(screen.getByRole('link', { name: 'Xem chi tiết tư vấn' }).getAttribute('href')).toBe('/app/consultations/42')
-  expect(screen.getByRole('link', { name: 'Xem thanh toán' }).getAttribute('href')).toBe('/app/payments/rental-deposits/42/7?orderCode=22')
+  expect(screen.getByRole('link', { name: /Khách hàng đã đặt cọc/i }).getAttribute('href')).toBe('/app/payments/rental-deposits/42/7?orderCode=22')
 })
 
 test('links a published crop conversion estimate to the correct customer account page', () => {
   const notice = { ...rows[0], subject: 'Có báo giá dự kiến chuyển đổi cây trồng',
     message: 'Mở yêu cầu chuyển đổi #17 để xem báo giá phiên bản 2.' }
   render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
-  expect(screen.getByRole('link', { name: 'Xem hồ sơ chuyển đổi cây trồng' }).getAttribute('href')).toBe('/app/crop-conversions/17')
+  expect(screen.getByRole('link', { name: /Có báo giá/ }).getAttribute('href')).toBe('/app/crop-conversions/17')
+})
+
+test.each(['Nhắc khách hàng thanh toán đặt cọc', 'Chưa tạo được link đặt cọc thuê thiết bị',
+  'Đặt cọc hết hạn, chờ xử lý', 'Cần đối soát đặt cọc hết hạn'])('links %s to the matching deposit', subject => {
+  const latest = [
+    { ...rows[0], subject,
+      message: 'Yêu cầu tư vấn #42. Mở /app/payments/rental-deposits/42/7. Hết hạn lúc 15:00.' },
+    { ...rows[1], subject: 'Link thanh toán tiền thuê đã hết hạn',
+      message: 'Khách thử · HĐ-18 · đợt 2. /app/rental-contracts/electronic/18' },
+  ]
+  render(<MemoryRouter><NotificationsPanel notifications={{ latest, pending: null }} /></MemoryRouter>)
+  expect(screen.getByRole('link', { name: /đặt cọc/i }).getAttribute('href')).toBe('/app/payments/rental-deposits/42/7')
+  expect(screen.getByRole('link', { name: /Link thanh toán tiền thuê đã hết hạn/ }).getAttribute('href')).toBe('/app/rental-contracts/electronic/18')
+})
+
+test('requests the unread filter and marks a destination row as read', () => {
+  const markRead = vi.fn()
+  const setUnreadOnly = vi.fn()
+  const latest = [
+    { ...rows[0], subject: 'Cần đối soát', message: 'Kiểm tra trước khi tiếp tục.',
+      navigationPath: '/app/payments/rental-deposits/42/7' },
+    { ...rows[1], subject: 'Đã xem', message: 'Mở /app/rental-contracts/electronic/18.' },
+  ]
+  render(<MemoryRouter><NotificationsPanel notifications={{ latest, hasUnread: true, pending: null, markRead, setUnreadOnly }} /></MemoryRouter>)
+  expect(screen.queryByText(/\/app\//)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Chưa đọc' }))
+  expect(setUnreadOnly).toHaveBeenCalledWith(true)
+  const notice = screen.getByRole('link', { name: /Cần đối soát/ })
+  expect(notice.getAttribute('href')).toBe('/app/payments/rental-deposits/42/7')
+  fireEvent.click(notice)
+  expect(markRead).toHaveBeenCalledWith(rows[0].id)
+  fireEvent.click(screen.getByRole('button', { name: 'Tùy chọn thông báo' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Đánh dấu tất cả là đã đọc' }))
+  expect(markRead).toHaveBeenLastCalledWith()
 })

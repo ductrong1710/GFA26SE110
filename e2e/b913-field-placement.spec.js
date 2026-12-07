@@ -44,7 +44,7 @@ for (const width of [390, 768, 1440]) {
     }
     const submissions = []
     let configurationAttempts = 0
-    const driverCode = width === 768 ? null : 'SOIL_MOISTURE_ANALOG'
+    const driverCode = width === 768 ? null : 'SOIL_MOISTURE'
     const topology = {
       canEdit: true,
       assets: [...rows.map(row => ({ ...row, kind: row.deploymentRole, driverCode: row.serialId === 3 ? driverCode : null,
@@ -92,7 +92,7 @@ for (const width of [390, 768, 1440]) {
         view.revision += 1
         return route.fulfill({ json: { success: true, data: saved } })
       }
-      const hardware = { drivers: [{ code: 'SOIL_MOISTURE_ANALOG', label: 'Cảm biến độ ẩm đất', signal: 'ANALOG' }],
+      const hardware = { drivers: [{ code: 'SOIL_MOISTURE', label: 'Cảm biến độ ẩm đất', signal: 'ANALOG' }],
         boards: [{ code: 'NODEMCU_V2_ESP12E', label: 'NodeMCU', pins: [{ code: 'A0', label: 'A0 · Analog', signal: 'ANALOG' },
           { code: 'GPIO4', label: 'D2 · GPIO4', signal: 'DIGITAL' }] }] }
       const data = url.pathname === '/api/installations/hardware-catalog' ? hardware

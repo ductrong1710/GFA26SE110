@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
-import { measurementLabels, useInstallationHardware } from '../../services/api/installationHardware'
+import { findInstallationDriver, measurementLabels, useInstallationHardware } from '../../services/api/installationHardware'
 import ApiState from './ApiState'
 import ManagementDialog from './ManagementDialog'
 import DynamicSensorConfiguration from './DynamicSensorConfiguration'
@@ -30,7 +30,7 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
   function cluster(gateway, zone) {
     const current = view.configurations.find(item => item.configuration.sensorGatewaySerialId === gateway.serialId)
     const assigned = new Set(view.configurations.flatMap(item => item.configuration.sensors.map(sensor => sensor.serialId)))
-    const available = view.assets.filter(asset => asset.zoneId === zone.id && asset.kind === 'SENSOR' &&
+    const available = view.assets.filter(asset => asset.zoneId === zone.id && asset.kind === 'SENSOR' && !asset.existingRental &&
       (!assigned.has(asset.serialId) || current?.configuration.sensors.some(sensor => sensor.serialId === asset.serialId)))
     return { type: 'cluster', gateway, available, current, revision: currentRevision, farmName, zoneName: zone.name,
       preferredSerialId: gateway.serial === replacementGateway ? replacementSerialId : undefined }
@@ -129,7 +129,7 @@ function ConnectionDialog({ dialog: initialDialog, path, uavs, uavGateways, hard
   const [uavGateway, setUavGateway] = useState(existing?.uavGatewaySerialId ?? '')
   const [pins, setPins] = useState(() => Object.fromEntries((existing?.sensors ?? []).map(sensor => [sensor.serialId, sensor.signalPin ?? ''])))
   const board = hardware.data?.boards?.find(item => item.code === dialog.gateway?.sensorBoardCode)
-  const driverFor = asset => hardware.data?.drivers?.find(item => item.code === asset.driverCode)
+  const driverFor = asset => findInstallationDriver(hardware.data?.drivers, asset.driverCode)
   const optionsFor = asset => board?.pins.filter(pin => pin.signal === driverFor(asset)?.signal) ?? []
   const ownerOf = (code, serialId) => dialog.available?.find(asset => asset.serialId !== serialId && pins[asset.serialId] === code)
   const invalid = dialog.available?.some(asset => asset.serialId in pins && asset.driverCode &&
@@ -197,6 +197,7 @@ function ConnectionDialog({ dialog: initialDialog, path, uavs, uavGateways, hard
         <p>{[dialog.farmName, dialog.zoneName].filter(Boolean).join(' · ')}</p>
         <strong>{dialog.gateway.name}</strong>
         <DeviceIdentifier label="Serial Sensor Gateway" value={dialog.gateway.serial} />
+        {dialog.gateway.existingRental && <p>Các cảm biến đang thuê thuộc phương án giữ nguyên được giữ lại trong cấu hình.</p>}
       </div>}
       {soleGateway ? <div><strong>UAV Gateway · {soleGateway.name}</strong>
         <DeviceIdentifier label="Serial UAV Gateway" value={soleGateway.serial} /></div>

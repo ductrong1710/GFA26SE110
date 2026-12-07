@@ -1,3 +1,4 @@
+import { completeFixtureAccount } from './account-mail.js'
 import { execFileSync } from 'node:child_process'
 import { expect, test as base } from '@playwright/test'
 
@@ -49,11 +50,12 @@ async function setup(request, code, finishReturn = false, pending = false) {
   }
   const login = (email, password) => call('/auth/login', null, { email, password })
   // The disposable cluster applies the sample administrator migration.
-  const admin = await login('admin@sep.local', '123456')
+  const admin = await login(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD)
   async function engineer(label) {
     const email = `${code}-${label}-${Date.now()}@example.test`
     const password = 'Affected-visit-fixture-321!'
-    await call('/users', admin, { email, password, fullName: `${code} ${label}`, roles: ['FarmEngineer'] })
+    await call('/users', admin, { email, fullName: `${code} ${label}`, roles: ['FarmEngineer'] })
+    await completeFixtureAccount(email, password)
     return login(email, password)
   }
   async function lead(owner) {
@@ -124,10 +126,12 @@ async function setup(request, code, finishReturn = false, pending = false) {
 
 async function requestReschedule(openAs, fixture) {
   const { admin, original, replacement, target, call, current, notified } = fixture
-  const adminPage = await openAs(admin, target.url)
+  const adminPage = await openAs(admin, target.url + '?section=visit')
   const changeEngineer = { engineerId: replacement.user.id, expectedEngineerId: original.user.id }
   await expect(adminPage.getByRole('button', { name: 'Yêu cầu kỹ sư hẹn lại' })).toBeVisible()
+  await adminPage.getByRole('button', { name: 'Phân công AE', exact: true }).click()
   await expect(adminPage.getByRole('button', { name: 'Phân công lại', exact: true })).toHaveCount(0)
+  await adminPage.getByRole('button', { name: 'Lịch khảo sát', exact: true }).click()
   await call(target.path + '/assign', admin, changeEngineer, 409)
   await call(target.visit + '/proposals', admin, { expectedRevision: 1, proposedAt: fixture.date(72) }, 403)
   await adminPage.getByRole('button', { name: 'Yêu cầu kỹ sư hẹn lại' }).click()
@@ -210,6 +214,7 @@ test('BE13 · khách từ chối, Admin đổi AE và giữ giờ hẹn cùng ph
   expect(await readLead()).toMatchObject({ status: 'NEEDS_REASSIGNMENT', engineerId: null })
 
   await adminPage.reload()
+  await adminPage.getByRole('button', { name: 'Phân công AE', exact: true }).click()
   await adminPage.getByRole('button', { name: 'Phân công lại', exact: true }).click()
   const assignmentDialog = adminPage.getByRole('dialog')
   await assignmentDialog.getByRole('radio', { name: /BE13 replacement/ }).check()
@@ -262,11 +267,14 @@ test('FIX01–03, FIX09 · chặn đổi AE và giữ nguyên dữ liệu khi ch
   await expect(adminPage.getByRole('button', { name: 'Yêu cầu kỹ sư hẹn lại' })).toHaveCount(0)
   const approve = adminPage.getByRole('button', { name: 'Duyệt báo giá' })
   await expect(approve).toBeVisible()
+  await adminPage.getByRole('button', { name: 'Phân công AE', exact: true }).click()
   await expect(adminPage.getByRole('button', { name: 'Phân công lại', exact: true })).toHaveCount(0)
+  await adminPage.getByRole('button', { name: 'Lịch khảo sát', exact: true }).click()
   await approve.click()
   await expect.poll(async () => (await f.current()).reviewStatus).toBe('APPROVED')
   expect((await f.current()).scheduledAt).toBeNull()
   await assertBlocked()
+  await adminPage.getByRole('button', { name: 'Phân công AE', exact: true }).click()
   await expect(adminPage.getByRole('button', { name: 'Phân công lại', exact: true })).toHaveCount(0)
 })
 
@@ -276,7 +284,9 @@ test('FIX05, FIX07, FIX08 · cho hẹn lại lịch PENDING bị ảnh hưởng 
   await requestReschedule(openAs, f)
   const ordinary = await f.lead(f.original)
   const adminPage = await openAs(f.admin, ordinary.url)
+  await adminPage.getByRole('button', { name: 'Phân công AE', exact: true }).click()
   await expect(adminPage.getByRole('button', { name: 'Phân công lại', exact: true })).toBeVisible()
+  await adminPage.getByRole('button', { name: 'Lịch khảo sát', exact: true }).click()
   await expect(adminPage.getByRole('button', { name: 'Yêu cầu kỹ sư hẹn lại' })).toHaveCount(0)
   await f.call(ordinary.path + '/assign', f.admin, {
     engineerId: f.replacement.user.id, expectedEngineerId: f.original.user.id,

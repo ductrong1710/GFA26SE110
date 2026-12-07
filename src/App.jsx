@@ -59,8 +59,11 @@ const ZoneExpansionPage = lazy(() => import('./pages/app/ZoneExpansion'))
 const RentalSupplementsPage = lazy(() => import('./pages/app/RentalSupplements'))
 const RentalContractsPage = lazy(() => import('./pages/app/RentalContractsPage'))
 const ElectronicRentalDetailPage = lazy(() => import('./pages/app/ElectronicRentals'))
+const RentalRetrievalsPage = lazy(() => import('./pages/app/RentalRetrievals'))
 
-const applicationPages = { 'uav-services': <UavServicesPage />, 'my-consultations': <OwnerConsultationsPage />, 'my-consultations/new': <NewGardenConsultation />,
+const NotificationsPage = lazy(() => import('./pages/app/NotificationsPage'))
+
+const applicationPages = { notifications: <NotificationsPage />, 'uav-services': <UavServicesPage />, 'my-consultations': <OwnerConsultationsPage />, 'my-consultations/new': <NewGardenConsultation />,
   'my-consultations/:id': <OwnerConsultationDetail />,
   'installation-reports': <InstallationReportsAdminPage />, 'installation-reports/:jobId/:reportId': <InstallationReportAdminDetailPage />,
   'installation-acceptances': <InstallationAcceptanceAdminListPage />, 'installation-acceptances/:jobId': <InstallationAcceptancePage adminList />,
@@ -92,7 +95,8 @@ export default function App() {
               ? <InstallationAcceptancePage /> : path.startsWith('rental-supplements')
                 ? <RentalSupplementsPage /> : path.startsWith('zone-expansions/')
                   ? <ZoneExpansionPage /> : path.startsWith('crop-conversions')
-                  ? <CropConversionsPage /> : path.startsWith('rental-contracts/electronic/') || path.startsWith('payments/rental-balances/')
+                  ? <CropConversionsPage /> : path.startsWith('rental-retrievals')
+                  ? <RentalRetrievalsPage /> : path.startsWith('rental-contracts/electronic/') || path.startsWith('payments/rental-balances/')
                 ? <ElectronicRentalDetailPage /> : applicationPages[path] ?? <NotFoundPage application />}</Suspense></ProtectedRoute>
           } />)}
           <Route path="*" element={<NotFoundPage application />} />

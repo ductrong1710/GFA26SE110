@@ -2,13 +2,17 @@ import { expect, test } from '@playwright/test'
 
 const detail = '/app/consultations/943'
 const edit = detail + '/survey/edit'
+const surveySection = detail + '?section=survey'
 const farmRing = [[106.70, 10.72], [106.72, 10.72], [106.72, 10.74], [106.70, 10.72]]
 const zoneKey = '698616eb-51ac-4ebb-954a-cf34103e2b51'
 const content = {
   farmName: 'Vườn kiểm thử', address: 'Cần Thơ', declaredArea: 3, areaUnit: 'ha', verification: 'CUSTOMER',
+  crop: 'Cà phê', description: 'Vườn đang hoạt động', monitoringNeeds: 'Theo dõi độ ẩm',
+  requestedInstallationAt: new Date(Date.now() + 7 * 86400000).toISOString(),
   boundary: { type: 'Polygon', coordinates: [farmRing] }, latitude: 10.73, longitude: 106.71,
   notes: '', images: [], draftStep: 2, rentalPlanVersion: 1,
   zones: [{ key: zoneKey, name: 'Khu cà phê', declaredAreaHa: 1, power: 'UNKNOWN', verification: 'UNVERIFIED',
+    crop: 'Cà phê', growth: 'Trưởng thành', description: 'Khu gần lối vào', cropCondition: 'Đang sinh trưởng',
     monitoring: ['air_temperature'], notes: 'Theo dõi nhiệt độ', toVerify: 'Kiểm tra nguồn điện', rentalMonths: 3,
     deviceRecommendations: [{ publicContentId: 9, quantity: 2, monthlyRentVnd: 25000, productName: 'DHT11' }] }],
 }
@@ -49,7 +53,10 @@ async function scenario(page, baseURL, { channel = 'ONLINE', reports = [], actor
     if (path === '/api/consultations/944') return respond(null, 404)
     if (path.endsWith('/site-visit')) return respond({ processingChannel: channel, processingVersion: 2, revision: 1,
       current: channel === 'ON_SITE' ? { channel, workStatus: state.workStatus, reviewStatus: 'APPROVED',
-        scheduledAt: '2026-11-28T01:00:00Z', proposedAt: '2026-11-28T01:00:00Z' } : null })
+        amountVnd: 0, scheduledAt: '2026-11-28T01:00:00Z', proposedAt: '2026-11-28T01:00:00Z',
+        arrivedAt: '2026-11-28T01:00:00Z', surveyStartedAt: '2026-11-28T01:01:00Z',
+        arrivalImages: [{ contentType: 'image/png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=' }] } : null })
+    if (path === '/api/admin/rental-deposit-policies/current') return respond({ id: 1, rateBps: 3000 })
     if (path.endsWith('/rental-catalog') || path.endsWith('/inventory/products')) return respond([sensor])
     if (path.endsWith('/online-report')) return respond(isAdmin ? state.reports.filter(item => item.status !== 'Draft') : state.reports)
     if (method === 'PUT' && path.endsWith('/online-report/draft')) {
@@ -68,6 +75,7 @@ async function scenario(page, baseURL, { channel = 'ONLINE', reports = [], actor
     }
     if (path.endsWith('/online-report/submit')) {
       expect(request.postDataJSON().expectedVersion).toBe(latest.version)
+      latest.version++
       latest.status = 'Pending'
       latest.submittedAt = '2026-11-28T01:10:00Z'
       if (channel === 'ON_SITE') state.workStatus = 'WAITING_RETURN'
@@ -77,6 +85,7 @@ async function scenario(page, baseURL, { channel = 'ONLINE', reports = [], actor
       const { approve, note, expectedVersion } = request.postDataJSON()
       expect(expectedVersion).toBe(latest.version)
       state.reviewRequest = { approve, note, expectedVersion }
+      latest.version++
       latest.status = approve ? 'Approved' : 'Returned'
       latest.reviewNote = note
       latest.reviewedAt = '2026-11-28T01:20:00Z'
@@ -224,7 +233,7 @@ test('định vị toàn bộ Farm và Zone trên bản đồ chỉnh sửa và 
   await page.setViewportSize({ width: 1440, height: 940 })
   await page.goto(edit)
 
-  const section = page.getByRole('region', { name: 'Bản đồ trang trại' })
+  const section = page.getByRole('region', { name: 'Bản đồ trang trại' }).first()
   const map = section.locator('.online-report-leaflet')
   const focus = section.getByRole('button', { name: 'Định vị trang trại', exact: true })
   const zoomOut = section.getByRole('button', { name: 'Thu nhỏ', exact: true })
@@ -292,6 +301,7 @@ test('định vị toàn bộ Farm và Zone trên bản đồ chỉnh sửa và 
 test('AE mở route từ card, lưu tại chỗ, khôi phục khi reload và rời trang an toàn', async ({ page, baseURL }) => {
   const state = await scenario(page, baseURL)
   await page.goto(detail)
+  await page.getByRole('button', { name: 'Khảo sát và báo cáo', exact: true }).click()
   await page.getByRole('link', { name: 'Tạo báo cáo khảo sát' }).click()
   await expect(page).toHaveURL(edit)
   const name = page.getByLabel('Tên trang trại')
@@ -317,7 +327,7 @@ test('AE mở route từ card, lưu tại chỗ, khôi phục khi reload và r�
   await expect(exit.getByRole('alert')).toBeVisible()
   state.failSave = false
   await exit.getByRole('button', { name: 'Lưu nháp và thoát' }).click()
-  await expect(page).toHaveURL(detail)
+  await expect(page).toHaveURL(surveySection)
   await expect(page.getByText('Bước 1/3')).toBeVisible()
   await page.getByRole('link', { name: 'Tiếp tục lập báo cáo' }).click()
   await expect(name).toHaveValue('Vườn mới')
@@ -394,7 +404,7 @@ test('wizard lưu và mở lại polygon đang vẽ và popup Zone trên route r
   await expect(quantity).toHaveAttribute('max', '30')
   await expect(zone.getByLabel('Số lượng Cảm biến đất')).toHaveCount(0)
   await quantity.fill('2')
-  await duration.selectOption('6')
+  await duration.fill('6')
   await quantity.fill('31')
   await expect(quantity).toHaveValue('2')
   await filter.click()
@@ -457,14 +467,16 @@ for (const channel of ['ONLINE', 'ON_SITE']) {
     const state = await scenario(page, baseURL, { channel, reports: [{ id: 71, revision: 1, version: 5, status: 'Draft',
       engineerName: engineer.fullName, content: { ...content, surveyChannel: channel } }] })
     await page.goto(edit)
-    await expect(page.locator('.report-review-total')).toContainText('150.000')
+    await expect(page.locator('p.report-review-total').filter({ hasText: 'Tổng chi phí thuê dự kiến' })).toContainText('150.000')
     await page.getByRole('button', { name: 'Gửi Admin phê duyệt' }).click()
     await page.getByRole('button', { name: 'Xác nhận gửi báo cáo' }).click()
-    await expect(page).toHaveURL(detail)
+    await expect(page).toHaveURL(surveySection)
     await expect(page.getByText('Chờ Admin phê duyệt', { exact: true })).toBeVisible()
     if (channel === 'ON_SITE') {
       expect(state.workStatus).toBe('WAITING_RETURN')
+      await page.getByRole('button', { name: 'Liên hệ và lịch khảo sát', exact: true }).click()
       await expect(page.getByRole('button', { name: 'Bắt đầu quay về' })).toBeVisible()
+      await page.getByRole('button', { name: 'Khảo sát và báo cáo', exact: true }).click()
     }
     await page.getByRole('link', { name: 'Xem báo cáo', exact: true }).click()
     await expect(page).toHaveURL(detail + '/survey/71')
@@ -477,18 +489,21 @@ for (const channel of ['ONLINE', 'ON_SITE']) {
 test('Admin dùng route xem đúng revision, xử lý legacy hash và trả báo cáo', async ({ page, baseURL, browser }) => {
   const state = await scenario(page, baseURL, { actor: admin, reports: [
     { id: 73, revision: 2, version: 6, status: 'Pending', engineerName: engineer.fullName,
-      content: { ...content, surveyChannel: 'ONLINE' } },
+      content: { ...content, surveyChannel: 'ONLINE' },
+      surveyChecks: [{ id: 'zone-power', scope: 'Khu cà phê', title: 'Kiểm tra nguồn điện', required: true }] },
     { id: 72, revision: 1, version: 3, status: 'Returned', reviewNote: 'Lý do cũ', engineerName: engineer.fullName,
       content: { ...content, farmName: 'Vườn phiên bản trước', surveyChannel: 'ONLINE' } },
   ] })
   await page.goto(detail + '#report-verify-' + zoneKey)
   await expect(page).toHaveURL(detail + '/survey/73#report-verify-' + zoneKey)
   await expect(page.locator('#report-verify-' + zoneKey)).toBeInViewport()
-  await page.getByLabel('Lịch sử phiên bản').selectOption('72')
+  await page.getByRole('button', { name: 'Lịch sử báo cáo', exact: true }).click()
+  await page.getByRole('link', { name: 'Phiên bản 1' }).click()
   await expect(page).toHaveURL(detail + '/survey/72')
   await expect(page.getByText('Vườn phiên bản trước', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Phê duyệt báo cáo' })).toHaveCount(0)
-  await page.getByLabel('Lịch sử phiên bản').selectOption('73')
+  await page.getByRole('button', { name: 'Lịch sử báo cáo', exact: true }).click()
+  await page.getByRole('link', { name: 'Phiên bản 2' }).click()
   await page.getByRole('button', { name: 'Trả lại báo cáo', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Yêu cầu chỉnh sửa' })
   const reason = 'Kiểm tra lại nguồn điện'
@@ -496,10 +511,11 @@ test('Admin dùng route xem đúng revision, xử lý legacy hash và trả báo
   await expect(dialog).toBeVisible()
   await dialog.getByRole('textbox', { name: 'Lý do chỉnh sửa' }).fill(reason)
   await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click()
-  await expect(page).toHaveURL(detail)
+  await expect(page).toHaveURL(surveySection)
   expect(state.reviewRequest).toEqual({ approve: false, note: reason, expectedVersion: 6 })
   expect(state.reports[0].status).toBe('Returned')
   await expect(dialog).toHaveCount(0)
+  await page.getByRole('button', { name: 'Khảo sát', exact: true }).click()
   await expect(page.getByText('Lý do trả lại · ' + reason, { exact: true })).toBeVisible()
   await page.goto(edit)
   await expect(page.getByRole('alert')).toContainText('không có quyền')
@@ -509,6 +525,7 @@ test('Admin dùng route xem đúng revision, xử lý legacy hash và trả báo
   try {
     const engineerState = await scenario(engineerPage, baseURL, { reports: state.reports })
     await engineerPage.goto(detail)
+    await engineerPage.getByRole('button', { name: 'Khảo sát và báo cáo', exact: true }).click()
     await expect(engineerPage.getByText('Lý do trả lại · ' + reason, { exact: true })).toBeVisible()
     await engineerPage.getByRole('link', { name: 'Chỉnh sửa báo cáo' }).click()
     await expect(engineerPage).toHaveURL(edit)
@@ -521,7 +538,7 @@ test('Admin dùng route xem đúng revision, xử lý legacy hash và trả báo
     await next.click()
     await engineerPage.getByRole('button', { name: 'Gửi Admin phê duyệt' }).click()
     await engineerPage.getByRole('button', { name: 'Xác nhận gửi báo cáo' }).click()
-    await expect(engineerPage).toHaveURL(detail)
+    await expect(engineerPage).toHaveURL(surveySection)
     expect(engineerState.reports[0]).toMatchObject({
       revision: 3, status: 'Pending', content: { farmName: 'Vườn đã chỉnh sửa' },
     })
@@ -545,22 +562,25 @@ test('AE gửi lại thành revision mới, Admin duyệt và AE chỉ được 
     engineerName: engineer.fullName, content: { ...content, surveyChannel: 'ONLINE' } }
   const state = await scenario(page, baseURL, { reports: [previous] })
   await page.goto(detail)
+  await page.getByRole('button', { name: 'Khảo sát và báo cáo', exact: true }).click()
   await page.getByRole('link', { name: 'Chỉnh sửa báo cáo' }).click()
   await page.getByRole('button', { name: 'Gửi Admin phê duyệt' }).click()
   await page.getByRole('button', { name: 'Xác nhận gửi báo cáo' }).click()
-  await expect(page).toHaveURL(detail)
+  await expect(page).toHaveURL(surveySection)
   expect(state.reports.map(row => [row.id, row.status])).toEqual([[76, 'Pending'], [75, 'Returned']])
 
   const adminPage = await browser.newPage({ baseURL, ignoreHTTPSErrors: true })
   const adminState = await scenario(adminPage, baseURL, { reports: state.reports, actor: admin })
   await adminPage.goto(detail)
+  await adminPage.getByRole('button', { name: 'Khảo sát', exact: true }).click()
   await adminPage.getByRole('link', { name: 'Xem chi tiết báo cáo' }).click()
   await adminPage.getByRole('button', { name: 'Phê duyệt báo cáo' }).click()
   await adminPage.getByRole('dialog', { name: 'Xác nhận phê duyệt' }).getByRole('button', { name: 'Xác nhận', exact: true }).click()
-  await expect(adminPage).toHaveURL(detail)
+  await expect(adminPage).toHaveURL(surveySection)
   expect(adminState.reports[0].status).toBe('Approved')
   await adminPage.close()
   await page.reload()
+  await page.getByRole('button', { name: 'Khảo sát và báo cáo', exact: true }).click()
   await expect(page.getByText('Đã phê duyệt', { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Chỉnh sửa báo cáo' })).toHaveCount(0)
   await page.goto(edit)
