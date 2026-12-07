@@ -151,7 +151,8 @@ public static class DependencyInjection
         services.AddOptions<SmtpOptions>().Bind(configuration.GetSection("Email"))
             .Validate(x => x.IsValid(), "Enabled email requires SMTP host, port, sender address and paired credentials.").ValidateOnStart();
         services.AddScoped<IEmailSender, SmtpEmailSender>();
-        services.AddScoped<IRentalPaymentEmailService, RentalPaymentEmailService>();
+        services.AddScoped<RentalPaymentEmailService>();
+        services.AddScoped<IRentalPaymentEmailService>(sp => sp.GetRequiredService<RentalPaymentEmailService>());
         services.AddScoped<IEmailDeliveryRepository, EmailDeliveryRepository>();
         services.AddScoped<EmailDeliveryService>();
         services.AddHostedService<EmailDeliveryWorker>();

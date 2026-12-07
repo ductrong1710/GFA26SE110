@@ -22,6 +22,16 @@ namespace FarmMonitoring.IntegrationTests;
 
 public sealed class OnlineConsultationReportTests : IAsyncLifetime
 {
+    private sealed class ReceiptMailbox : IEmailSender
+    {
+        public List<EmailMessage> Messages { get; } = [];
+        public Task SendAsync(EmailMessage message, CancellationToken ct)
+        {
+            Messages.Add(message);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed record LegacyProposal(int Id, int? RentalMonths, int? SourceReportId, string Status);
 
     private readonly ApiFactory factory = new() { EnableFarmRentalTesting = true };
@@ -538,6 +548,13 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                     Assert.Equal(HttpStatusCode.OK, (await payOs.PostAsync("/api/payments/payos/webhook",
                         new StringContent(callback, System.Text.Encoding.UTF8, "application/json"))).StatusCode);
             }
+            var mailbox = new ReceiptMailbox();
+            var receiptDelivery = new FarmMonitoring.Infrastructure.BackgroundJobs.RentalPaymentEmailService(db, mailbox, new(), TimeProvider.System);
+            await receiptDelivery.DeliverReceiptsAsync(default);
+            await receiptDelivery.DeliverReceiptsAsync(default);
+            var receiptEmail = Assert.Single(mailbox.Messages);
+            Assert.Equal(onlineCheckout ? "online-customer@example.com" : "owner@example.com", receiptEmail.Recipient);
+            Assert.Contains(amount.InitialPaymentVnd.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")), receiptEmail.Body);
             var contract = await db.Set<ElectronicRental>().AsNoTracking().SingleAsync(row => row.ProposalId == plan.Id);
             Assert.Null(contract.ActivatedAt);
             Assert.Equal(amount.RemainingVnd, contract.BalanceVnd);

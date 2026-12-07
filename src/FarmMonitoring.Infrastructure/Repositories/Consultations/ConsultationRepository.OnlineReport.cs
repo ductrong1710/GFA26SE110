@@ -543,6 +543,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             if (expectedDepositPolicyVersionId is int expected && policy.Id != expected)
                 throw new ConflictException("Chính sách đặt cọc đã thay đổi. Tải lại số tiền dự kiến trước khi duyệt.");
             var hold = await RentalStock.HoldAsync(db, proposal, zones, now, ct, shared);
+            if (shared is not null) hold.ExpiresAt = now.Add(PayOsService.RentalLinkLifetime);
             var deposit = RentalDepositCalculator.Establish(policy, zones, now, shared);
             deposit.Hold = hold;
             db.Add(deposit);
