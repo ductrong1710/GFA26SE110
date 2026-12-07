@@ -69,6 +69,8 @@ public sealed class DeviceMissionService(IMissionRepository repository, MissionL
                     throw new ConflictException("Mission already failed with a different reason.");
                 return State(mission);
             }
+            if (status == MissionStatus.RUNNING && mission.RentalRetrievalId != null)
+                throw new ConflictException("The technical flight must start through the approved gateway launch session.");
             await lifecycle.ChangeStatusAsync(mission, status, request, null, gatewayId, ct);
             await repository.SaveAsync(ct);
             return State(mission);

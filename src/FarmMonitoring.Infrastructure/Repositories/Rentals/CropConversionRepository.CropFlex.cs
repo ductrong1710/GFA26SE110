@@ -50,21 +50,30 @@ public sealed partial class CropConversionRepository
     }
 
     // Called by finalization in its transaction after validating the final quote and completion.
-    internal async Task ConsumeAllocationAsync(int id, int version, long amount, DateTimeOffset now, CancellationToken ct)
+    private static async Task ConsumeAllocationAsync(AppDbContext db, CropConversion conversion, int version, long amount, DateTimeOffset now, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("CropFlex settlement requires a transaction.");
-        var conversion = await LockAsync(id, ct);
+        var id = conversion.Id;
         if (conversion.Status != CropConversionStatus.Completed)
             throw new ConflictException("Chỉ ghi nhận sử dụng CropFlex khi yêu cầu hoàn tất.");
         var prior = await db.Set<CropFlexAllocation>().SingleOrDefaultAsync(x =>
             x.ConversionId == id && x.Status == CropFlexAllocationStatus.Consumed, ct);
         if (prior?.QuoteVersion == version && prior.AmountVnd == amount) return;
         if (prior is not null) throw new ConflictException("Yêu cầu đã ghi nhận sử dụng CropFlex.");
-        await RequireAllocationAsync(id, version, amount, ct);
-        if (await HeldAllocationAsync(id, ct) is { } held)
+        var held = await db.Set<CropFlexAllocation>().SingleOrDefaultAsync(x =>
+            x.ConversionId == id && x.Status == CropFlexAllocationStatus.Held, ct);
+        if (amount < 0 || (held is null ? amount != 0 : held.QuoteVersion != version || held.AmountVnd < amount))
+            throw new ConflictException("Khoản giữ CropFlex không khớp báo giá.");
+        if (held is not null)
         {
-            held.Status = CropFlexAllocationStatus.Consumed;
-            held.SettledAt = now;
+            if (amount == 0) ReleaseAllocation(held, now);
+            else
+            {
+                held.ReleasedAmountVnd = held.AmountVnd - amount;
+                held.AmountVnd = amount;
+                held.Status = CropFlexAllocationStatus.Consumed;
+                held.SettledAt = now;
+            }
         }
     }
 }

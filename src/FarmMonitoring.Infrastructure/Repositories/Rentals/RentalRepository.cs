@@ -148,7 +148,13 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             History(rental, "ACTIVATED", null, "Automatically activated at agreed rental start.", now);
             await NotifyAsync(rental, "Rental activated", now, ct);
         }
-        var due = await db.RentalContracts.FromSqlInterpolated($"SELECT * FROM rental_contracts WHERE status = 'ACTIVE' AND end_at <= {warningAt} AND (end_at <= {now} OR warned_for_end_at IS DISTINCT FROM end_at) ORDER BY end_at, id LIMIT {batchSize} FOR UPDATE SKIP LOCKED").ToArrayAsync(ct);
+        var due = await db.RentalContracts.FromSqlInterpolated($"""
+            SELECT r.* FROM rental_contracts r
+            WHERE r.status = 'ACTIVE' AND r.end_at <= {warningAt}
+              AND (r.end_at <= {now} OR (r.warned_for_end_at IS DISTINCT FROM r.end_at
+                   AND NOT EXISTS (SELECT 1 FROM electronic_rentals e WHERE e."RentalContractId" = r.id)))
+            ORDER BY r.end_at, r.id LIMIT {batchSize} FOR UPDATE SKIP LOCKED
+            """).ToArrayAsync(ct);
         foreach (var rental in due)
         {
             if (rental.EndAt <= now)

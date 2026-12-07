@@ -2,6 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ClosedXML.Excel;
+using FarmMonitoring.Domain.Entities;
+using FarmMonitoring.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;
 
@@ -18,6 +24,12 @@ public sealed class InventoryApiTests(ApiFactory factory)
         var login = await Data(await admin.PostAsJsonAsync("/api/auth/login",
             new { email = "admin@example.com", password = "Test-password-123!" }));
         admin.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
+        var catalog = await Data(await admin.GetAsync("/api/installations/hardware-catalog"));
+        var drivers = catalog.GetProperty("drivers").EnumerateArray().ToArray();
+        var soilDriver = Assert.Single(drivers, driver => driver.GetProperty("code").GetString() == "SOIL_MOISTURE");
+        Assert.Equal("ANALOG", soilDriver.GetProperty("signal").GetString());
+        Assert.Equal("soil_moisture", Assert.Single(soilDriver.GetProperty("measurements").EnumerateArray()).GetString());
+        Assert.DoesNotContain(drivers, driver => driver.GetProperty("code").GetString() == "SOIL_MOISTURE_ANALOG");
         var dhtSku = "DHT-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
         var soilSku = "SOIL-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
         await Data(await admin.PostAsJsonAsync(Root + "/imports", new
@@ -27,33 +39,78 @@ public sealed class InventoryApiTests(ApiFactory factory)
         }));
 
         var template = await admin.GetByteArrayAsync(Root + "/imports/template");
-        async Task<HttpResponseMessage> Upload(string? measurement)
+        async Task<HttpResponseMessage> Upload(string? measurement, bool preview = false, bool legacy = false)
         {
             using var workbook = new XLWorkbook(new MemoryStream(template));
-            var sheet = workbook.Worksheet("Nhập kho");
-            sheet.Cell("B2").Value = "Soil moisture";
-            sheet.Cell("C2").Value = soilSku;
-            if (measurement is not null) sheet.Cell("D2").Value = measurement;
-            sheet.Cell("F2").Value = soilSku;
-            sheet.Cell("L2").Value = "SOIL_MOISTURE_ANALOG";
-            using var image = new MemoryStream(Convert.FromBase64String(Png));
-            sheet.AddPicture(image).MoveTo(sheet.Cell("A2"));
+            Product(workbook, 2, soilSku, "Soil moisture", "SOIL_MOISTURE");
+            var productsSheet = workbook.Worksheet("San_Pham");
+            Assert.Equal("soil_moisture", productsSheet.Cell("G2").GetString());
+            var driverRange = Assert.Single(workbook.DefinedNames.Single(x => x.Name == "InventoryDrivers").Ranges);
+            Assert.Contains(driverRange.Cells(), cell => cell.GetString() == "SOIL_MOISTURE");
+            Assert.DoesNotContain(driverRange.Cells(), cell => cell.GetString() == "SOIL_MOISTURE_ANALOG");
+            if (measurement is not null)
+                productsSheet.Cell("G2").Value = measurement;
+            else
+            {
+                var catalogRow = Assert.Single(productsSheet.Column("P").CellsUsed(),
+                    cell => cell.GetString() == "SOIL_MOISTURE").Address.RowNumber;
+                productsSheet.Cell(catalogRow, 17).Value = "air_temperature";
+            }
+            if (legacy) productsSheet.Cell("F2").Value = "SOIL_MOISTURE_ANALOG";
+            var receipt = legacy ? soilSku + "-OLD" : soilSku;
+            SerialRow(workbook, 2, soilSku, receipt, receipt);
             using var stream = new MemoryStream();
             workbook.SaveAs(stream);
             using var form = new MultipartFormDataContent();
             form.Add(new ByteArrayContent(stream.ToArray()), "file", "NhapKho.xlsx");
-            return await admin.PostAsync(Root + "/imports/excel", form);
+            return await admin.PostAsync(Root + "/imports/excel" + (preview ? "/preview" : ""), form);
         }
         using (var invalid = await Upload("air_temperature")) Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        var preview = await Data(await Upload(null, preview: true));
+        Assert.Empty(preview.GetProperty("issues").EnumerateArray());
+        Assert.Equal("SOIL_MOISTURE", Assert.Single(preview.GetProperty("products").EnumerateArray()).GetProperty("driverCode").GetString());
         await Data(await Upload(null));
+        var legacyPreview = await Data(await Upload(null, preview: true, legacy: true));
+        Assert.Empty(legacyPreview.GetProperty("issues").EnumerateArray());
+        Assert.Equal("SOIL_MOISTURE", Assert.Single(legacyPreview.GetProperty("products").EnumerateArray()).GetProperty("driverCode").GetString());
+        await Data(await Upload(null, legacy: true));
 
         var products = (await Data(await admin.GetAsync(Root + "/products"))).EnumerateArray().ToArray();
         var dht = Assert.Single(products, type => type.GetProperty("sku").GetString() == dhtSku);
         var soil = Assert.Single(products, type => type.GetProperty("sku").GetString() == soilSku);
         Assert.Equal("DHT11", dht.GetProperty("driverCode").GetString());
         Assert.Equal(new[] { "air_humidity", "air_temperature" }, JsonSerializer.Deserialize<string[]>(dht.GetProperty("measurementsJson").GetString()!));
-        Assert.Equal("SOIL_MOISTURE_ANALOG", soil.GetProperty("driverCode").GetString());
+        Assert.Equal("SOIL_MOISTURE", soil.GetProperty("driverCode").GetString());
         Assert.Equal(new[] { "soil_moisture" }, JsonSerializer.Deserialize<string[]>(soil.GetProperty("measurementsJson").GetString()!));
+    }
+
+    [Fact]
+    public async Task UpgradesLegacySoilSkuWithoutChangingOtherHardware()
+    {
+        const string previous = "20261206145950_B944InventoryThreeSheet";
+        const string target = "20261207090000_NormalizeSoilMoistureDriverCode";
+        await using var historical = new ApiFactory { InitialMigration = previous, SeedAccounts = false };
+        await historical.InitializeAsync();
+        await using var scope = historical.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO inventory_device_types ("Sku", "Title", "Active", "DeploymentRole", "DriverCode", "SensorBoardCode", "MeasurementsJson")
+            VALUES ('SOIL-LEGACY', 'Existing probe', TRUE, 'SENSOR', 'SOIL_MOISTURE_ANALOG', NULL, '["soil_moisture"]'),
+                   ('DHT-UNCHANGED', 'Air sensor', TRUE, 'SENSOR', 'DHT11', NULL, NULL),
+                   ('BOARD-UNCHANGED', 'Sensor gateway', TRUE, 'SENSOR_GATEWAY', NULL, 'NODEMCU_V2_ESP12E', NULL)
+            """);
+
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(target);
+        var rows = await db.Set<InventoryDeviceType>().AsNoTracking().Where(x => x.Sku != null)
+            .ToDictionaryAsync(x => x.Sku!);
+        Assert.Equal("SOIL_MOISTURE", rows["SOIL-LEGACY"].DriverCode);
+        Assert.Equal("[\"soil_moisture\"]", rows["SOIL-LEGACY"].MeasurementsJson);
+        Assert.Equal("DHT11", rows["DHT-UNCHANGED"].DriverCode);
+        Assert.Equal("NODEMCU_V2_ESP12E", rows["BOARD-UNCHANGED"].SensorBoardCode);
+        await migrator.MigrateAsync(previous);
+        Assert.Equal("SOIL_MOISTURE_ANALOG", await db.Set<InventoryDeviceType>().Where(x => x.Sku == "SOIL-LEGACY")
+            .Select(x => x.DriverCode).SingleAsync());
     }
 
     [Fact]
@@ -90,20 +147,13 @@ public sealed class InventoryApiTests(ApiFactory factory)
         admin.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
         var sku = Guid.NewGuid().ToString("N").ToUpperInvariant();
         var template = await admin.GetByteArrayAsync(Root + "/imports/template");
-        byte[] Workbook(Action<IXLWorksheet>? change = null)
+        byte[] Workbook(Action<XLWorkbook>? change = null)
         {
             using var workbook = new XLWorkbook(new MemoryStream(template));
-            var sheet = workbook.Worksheet("Nhập kho");
-            using var image = new MemoryStream(Convert.FromBase64String(Png));
-            sheet.AddPicture(image).MoveTo(sheet.Cell("A2"));
-            sheet.Cell("B2").Value = "Thiết bị kiểm thử";
-            sheet.Cell("C2").Value = sku;
-            sheet.Cell("D2").Value = "Cường độ ánh sáng";
-            sheet.Cell("E2").Value = "Dải đo kiểm thử\nĐiều kiện sử dụng";
-            sheet.Cell("F2").Value = "001-" + sku;
-            sheet.Cell("C3").Value = sku;
-            sheet.Cell("F3").Value = "002-" + sku;
-            change?.Invoke(sheet);
+            Product(workbook, 2, sku, "Thiết bị kiểm thử");
+            SerialRow(workbook, 2, sku, "001-" + sku, sku);
+            SerialRow(workbook, 3, sku, "002-" + sku, sku);
+            change?.Invoke(workbook);
             using var output = new MemoryStream();
             workbook.SaveAs(output);
             return output.ToArray();
@@ -119,25 +169,35 @@ public sealed class InventoryApiTests(ApiFactory factory)
             var catalog = await Data(await admin.GetAsync(Root + "/products"));
             return catalog.EnumerateArray().SingleOrDefault(row => row.GetProperty("sku").GetString() == sku);
         }
-        Action<IXLWorksheet>[] invalid =
+        Action<XLWorkbook>[] invalid =
         [
-            sheet => sheet.Cell("F3").Clear(),
-            sheet => sheet.Cell("F3").Value = "001-" + sku,
-            sheet => sheet.Cell("G3").Value = -1,
-            sheet => sheet.Cell("G3").Value = "không hợp lệ",
-            sheet => sheet.Cell("J3").Value = "không hợp lệ",
-            sheet => sheet.Cell("J3").Value = "2099-01-01",
-            sheet => sheet.Cell("D3").Value = "Độ ẩm đất",
-            sheet => sheet.Cell("E3").Value = "Thông số khác",
-            sheet => sheet.Cell("A3").Value = "https://example.test/image.png",
-            sheet => sheet.Cell("G3").FormulaA1 = "1+1"
+            book => book.Worksheet("Nhap_Kho_Serial").Cell("D3").Clear(),
+            book => book.Worksheet("Nhap_Kho_Serial").Cell("D3").Value = "001-" + sku,
+            book => book.Worksheet("Nhap_Kho_Serial").Cell("E3").Value = -1,
+            book => book.Worksheet("Nhap_Kho_Serial").Cell("E3").Value = "không hợp lệ",
+            book => book.Worksheet("Nhap_Kho_Serial").Cell("B3").Value = "không hợp lệ",
+            book => book.Worksheet("Nhap_Kho_Serial").Cell("B3").Value = "2099-01-01",
+            book => book.Worksheet("Nhap_Kho_Serial").Cell("C3").Value = "MISSING-SKU",
+            book => book.Worksheet("San_Pham").Cell("B2").Value = "MISSING-CATEGORY",
+            book => book.Worksheet("San_Pham").Cell("F2").Value = "INVALID-DRIVER",
+            book => book.Worksheet("San_Pham").Cell("J2").Value = "INVALID-BOARD",
+            book => book.Worksheet("San_Pham").Cell("D2").Value = "https://example.test/image.png",
+            book => book.Worksheet("Nhap_Kho_Serial").Cell("E3").FormulaA1 = "1+1",
+            book => book.Worksheet("San_Pham").Cell("G2").FormulaA1 = "\"air_temperature\"",
+            book => book.Worksheet("San_Pham").Delete(),
+            book => Product(book, 3, sku, "SKU trùng")
         ];
         foreach (var change in invalid)
         {
             var bytes = Workbook(change);
             var preview = await Data(await Upload(bytes, preview: true));
-            Assert.Contains(preview.EnumerateArray(), row => row.GetProperty("row").GetInt32() == 3 &&
-                row.GetProperty("error").ValueKind == JsonValueKind.String);
+            Assert.All(preview.GetProperty("issues").EnumerateArray(), issue =>
+            {
+                Assert.True(issue.GetProperty("row").GetInt32() >= 1);
+                Assert.False(string.IsNullOrWhiteSpace(issue.GetProperty("sheet").GetString()));
+                Assert.False(string.IsNullOrWhiteSpace(issue.GetProperty("column").GetString()));
+            });
+            Assert.NotEmpty(preview.GetProperty("issues").EnumerateArray());
             using var rejected = await Upload(bytes);
             Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
             Assert.Equal(JsonValueKind.Undefined, (await FindType()).ValueKind);
@@ -145,25 +205,36 @@ public sealed class InventoryApiTests(ApiFactory factory)
         var valid = Workbook();
         await Data(await Upload(valid, preview: true));
         Assert.Equal(JsonValueKind.Undefined, (await FindType()).ValueKind);
+        var stale = Workbook(book =>
+        {
+            SerialRow(book, 2, sku, "003-" + sku, "LATER-" + sku);
+            SerialRow(book, 3, sku, "001-" + sku, "LATER-" + sku);
+        });
+        var initialStalePreview = await Data(await Upload(stale, preview: true));
+        Assert.Empty(initialStalePreview.GetProperty("issues").EnumerateArray());
+        Assert.Equal(2, initialStalePreview.GetProperty("validDevices").GetInt32());
         var results = await Task.WhenAll(Upload(valid), Upload(valid));
-        Assert.Single(results, response => response.IsSuccessStatusCode);
+        var imported = await Task.WhenAll(results.Select(Data));
+        Assert.Single(imported, row => row.GetProperty("alreadyImported").GetBoolean());
+        Assert.Equal(imported[0].GetProperty("receipts")[0].GetProperty("id").GetInt32(),
+            imported[1].GetProperty("receipts")[0].GetProperty("id").GetInt32());
         Assert.All(results, response => response.Dispose());
         Assert.Equal(2, (await FindType()).GetProperty("total").GetInt32());
-        using var retry = await Upload(valid);
-        Assert.Equal(HttpStatusCode.BadRequest, retry.StatusCode);
+        Assert.True((await Data(await Upload(valid))).GetProperty("alreadyImported").GetBoolean());
+        using var rejectedAfterPreview = await Upload(stale);
+        Assert.Equal(HttpStatusCode.BadRequest, rejectedAfterPreview.StatusCode);
+        Assert.Equal(2, (await FindType()).GetProperty("total").GetInt32());
+        var stalePreview = await Data(await Upload(stale, preview: true));
+        Assert.Contains(stalePreview.GetProperty("issues").EnumerateArray(), issue => issue.GetProperty("column").GetString() == "Serial");
 
         var newSku = sku + "-NEW";
-        using var secondImage = new MemoryStream(Convert.FromBase64String(Png));
-        var mixed = Workbook(sheet =>
+        var mixed = Workbook(book =>
         {
-            sheet.Cell("F2").Value = "003-" + sku;
-            sheet.Cell("C3").Value = newSku;
-            sheet.Cell("B3").Value = "Thiết bị cùng phiếu";
-            sheet.Cell("D3").Value = "Độ dẫn điện";
-            sheet.Cell("F3").Value = "004-" + sku;
-            sheet.AddPicture(secondImage).MoveTo(sheet.Cell("A3"));
+            Product(book, 3, newSku, "Thiết bị cùng phiếu", categoryRow: 3);
+            SerialRow(book, 2, sku, "003-" + sku, "SECOND-" + sku);
+            SerialRow(book, 3, newSku, "004-" + sku, "THIRD-" + sku);
         });
-        await Data(await Upload(mixed));
+        Assert.Equal(2, (await Data(await Upload(mixed))).GetProperty("receipts").GetArrayLength());
         Assert.Equal(3, (await FindType()).GetProperty("total").GetInt32());
         var catalog = await Data(await admin.GetAsync(Root + "/products"));
         var added = Assert.Single(catalog.EnumerateArray(), row => row.GetProperty("sku").GetString() == newSku);
@@ -184,31 +255,23 @@ public sealed class InventoryApiTests(ApiFactory factory)
         async Task<int> Upload(bool first)
         {
             using var workbook = new XLWorkbook(new MemoryStream(template));
-            var sheet = workbook.Worksheet("Nhập kho");
-            using var airImage = new MemoryStream(Convert.FromBase64String(Png));
-            using var soilImage = new MemoryStream(Convert.FromBase64String(Png));
             var count = first ? 80 : 20;
             for (var index = 0; index < count; index++)
             {
                 var row = index + 2;
-                sheet.Cell(row, 3).Value = index < 30 ? air : soil;
-                sheet.Cell(row, 6).Value = $"{prefix}-{(first ? 0 : 1)}-{index:000}";
-                sheet.Cell(row, 7).Value = first ? index < 30 ? 25000 : 30000 : 28000;
+                SerialRow(workbook, row, index < 30 ? air : soil, $"{prefix}-{(first ? 0 : 1)}-{index:000}",
+                    prefix + (first ? "-01" : "-02"), first ? index < 30 ? 25000 : 30000 : 28000);
             }
             if (first)
             {
-                sheet.Cell("B2").Value = "Cảm biến DHT11";
-                sheet.Cell("D2").Value = "Nhiệt độ không khí; Độ ẩm không khí";
-                sheet.Cell("B32").Value = "Cảm biến độ ẩm đất";
-                sheet.Cell("D32").Value = "Độ ẩm đất";
-                sheet.AddPicture(airImage).MoveTo(sheet.Cell("A2"));
-                sheet.AddPicture(soilImage).MoveTo(sheet.Cell("A32"));
+                Product(workbook, 2, air, "Cảm biến DHT11");
+                Product(workbook, 3, soil, "Cảm biến độ ẩm đất", "SOIL_MOISTURE");
             }
             using var output = new MemoryStream();
             workbook.SaveAs(output);
             using var form = new MultipartFormDataContent();
             form.Add(new ByteArrayContent(output.ToArray()), "file", "NhapKho.xlsx");
-            return (await Data(await admin.PostAsync(Root + "/imports/excel", form))).GetInt32();
+            return (await Data(await admin.PostAsync(Root + "/imports/excel", form))).GetProperty("receipts")[0].GetProperty("id").GetInt32();
         }
 
         var firstReceipt = await Upload(true);
@@ -265,17 +328,14 @@ public sealed class InventoryApiTests(ApiFactory factory)
         }
         var template = await admin.GetByteArrayAsync(Root + "/imports/template");
         using var workbook = new XLWorkbook(new MemoryStream(template));
-        Assert.Single(workbook.Worksheets);
-        var sheet = workbook.Worksheet("Nhập kho");
-        Assert.Equal("@", sheet.Cell("F2").Style.NumberFormat.Format);
-        sheet.Cell("B3").Value = "Monitor";
-        sheet.Cell("C3").Value = sku;
-        sheet.Cell("D3").Value = "Độ pH đất; Nhiệt độ đất";
-        sheet.Cell("E3").Value = "Dải đo kiểm thử";
-        sheet.Cell("F3").Value = "000" + sku;
-        sheet.Cell("G3").Value = 25000;
+        Assert.Equal(new[] { "Danh_Muc", "San_Pham", "Nhap_Kho_Serial" }, workbook.Worksheets.Select(x => x.Name));
+        Assert.NotNull(workbook.DefinedNames.SingleOrDefault(x => x.Name == "InventoryDrivers"));
+        Assert.NotNull(workbook.DefinedNames.SingleOrDefault(x => x.Name == "InventoryBoards"));
+        Assert.Equal("@", workbook.Worksheet("Nhap_Kho_Serial").Cell("D2").Style.NumberFormat.Format);
+        Product(workbook, 3, sku.ToUpperInvariant(), "Monitor", null, "OTHER", specifications: "Dải đo kiểm thử");
+        workbook.Worksheet("San_Pham").Cell("G3").Value = "Độ pH đất; Nhiệt độ đất";
+        SerialRow(workbook, 3, sku, "000" + sku, sku, 25000);
         using var image = new MemoryStream(Convert.FromBase64String(Png));
-        sheet.AddPicture(image).MoveTo(sheet.Cell("A3"));
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         async Task<HttpResponseMessage> Excel(string suffix)
@@ -290,12 +350,12 @@ public sealed class InventoryApiTests(ApiFactory factory)
             return catalog.EnumerateArray().SingleOrDefault(x => x.GetProperty("sku").GetString() == sku.ToUpperInvariant());
         }
         async Task<int> Available() => (await Type()).GetProperty("availableQuantity").GetInt32();
-        var preview = (await Data(await Excel("/preview")))[0];
-        Assert.Equal(3, preview.GetProperty("row").GetInt32());
-        Assert.Equal(JsonValueKind.Null, preview.GetProperty("error").ValueKind);
+        var preview = await Data(await Excel("/preview"));
+        Assert.Equal(3, preview.GetProperty("serials")[0].GetProperty("row").GetInt32());
+        Assert.Empty(preview.GetProperty("issues").EnumerateArray());
         Assert.Equal(JsonValueKind.Undefined, (await Type()).ValueKind);
         var receipt = await Data(await Excel(""));
-        Assert.True(receipt.GetInt32() > 0);
+        Assert.True(receipt.GetProperty("receipts")[0].GetProperty("id").GetInt32() > 0);
         Assert.Equal(1, await Available());
         var typeId = (await Type()).GetProperty("id").GetInt32();
         Assert.Equal(image.ToArray(), await admin.GetByteArrayAsync(Root + $"/products/{typeId}/image"));
@@ -332,7 +392,7 @@ public sealed class InventoryApiTests(ApiFactory factory)
         Assert.Equal(typeId, offered.GetProperty("inventoryDeviceTypeId").GetInt32());
         Assert.Equal(image.ToArray(), await engineer.GetByteArrayAsync($"/api/consultations/rental-catalog/{id}/image"));
         Assert.Equal("IN_STOCK", await Supply());
-        Assert.Equal(HttpStatusCode.BadRequest, (await Excel("")).StatusCode);
+        Assert.True((await Data(await Excel(""))).GetProperty("alreadyImported").GetBoolean());
         var device = Assert.Single((await Data(await admin.GetAsync(Root + $"/products/{typeId}/devices"))).EnumerateArray());
         Assert.Equal("000" + sku, device.GetProperty("deviceCode").GetString());
         var deviceId = device.GetProperty("id").GetInt32();
@@ -344,6 +404,36 @@ public sealed class InventoryApiTests(ApiFactory factory)
         await Data(await admin.PostAsJsonAsync($"/api/admin/public-devices/{id}/unpublish", new { expectedRevision = 2 }));
         var publicCatalog = await Data(await visitor.GetAsync(publicPath));
         Assert.DoesNotContain(publicCatalog.EnumerateArray(), item => item.GetProperty("id").GetInt32() == id);
+    }
+
+    private static void Product(XLWorkbook workbook, int row, string sku, string title, string? driver = "DHT11",
+        string role = "SENSOR", int categoryRow = 2, string specifications = "Dải đo kiểm thử\nĐiều kiện sử dụng")
+    {
+        var category = workbook.Worksheet("Danh_Muc");
+        if (category.Cell(categoryRow, 1).IsEmpty())
+        {
+            category.Cell(categoryRow, 1).Value = "CAT-" + sku;
+            category.Cell(categoryRow, 2).Value = "Danh mục kiểm thử";
+        }
+        var product = workbook.Worksheet("San_Pham");
+        product.Cell(row, 1).Value = sku;
+        product.Cell(row, 2).Value = category.Cell(categoryRow, 1).GetString();
+        product.Cell(row, 3).Value = title;
+        using var image = new MemoryStream(Convert.FromBase64String(Png));
+        product.AddPicture(image).MoveTo(product.Cell(row, 4));
+        if (driver is not null) product.Cell(row, 6).Value = driver;
+        product.Cell(row, 8).Value = specifications;
+        product.Cell(row, 9).Value = role;
+    }
+
+    private static void SerialRow(XLWorkbook workbook, int row, string sku, string serial, string receipt, int? price = null)
+    {
+        var sheet = workbook.Worksheet("Nhap_Kho_Serial");
+        sheet.Cell(row, 1).Value = receipt;
+        sheet.Cell(row, 2).Value = "2026-01-01";
+        sheet.Cell(row, 3).Value = sku;
+        sheet.Cell(row, 4).Value = serial;
+        if (price.HasValue) sheet.Cell(row, 5).Value = price.Value;
     }
 
     private static async Task<JsonElement> Data(HttpResponseMessage response)

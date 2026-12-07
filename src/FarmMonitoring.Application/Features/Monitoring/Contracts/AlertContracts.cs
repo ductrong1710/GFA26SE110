@@ -26,7 +26,18 @@ public sealed class NotificationQuery : PageQuery
 {
     public int? AlertId { get; init; }
 }
-public sealed record NotificationResponse(int Id, int? AlertId, string Channel, string? Subject, string Message, string Status, DateTimeOffset? SentAt, DateTimeOffset CreatedAt);
+public sealed class NotificationFeedQuery
+{
+    public bool UnreadOnly { get; init; }
+    public bool Summary { get; init; }
+    public string? Term { get; init; }
+    public string? Group { get; init; }
+    public DateTimeOffset? BeforeCreatedAt { get; init; }
+    public int? BeforeId { get; init; }
+}
+public sealed record NotificationCursor(DateTimeOffset BeforeCreatedAt, int BeforeId);
+public sealed record NotificationFeed(IReadOnlyList<NotificationResponse> Items, int UnreadCount, NotificationCursor? NextCursor);
+public sealed record NotificationResponse(int Id, int? AlertId, string Channel, string? Subject, string Message, string Status, DateTimeOffset? SentAt, DateTimeOffset CreatedAt, string? NavigationPath = null);
 public sealed record AlertSignal(AlertType Type, AlertSeverity Severity, int? SensorNodeId, int? SensorChannelId,
     int? GatewayId, int? UavId, int? MissionId, string Message, decimal? Value,
     int? HistoricalFarmId = null, int? HistoricalZoneId = null, int? HistoricalOwnerId = null);

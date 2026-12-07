@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Installations;
+using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Features.Farms;
 using FluentValidation;
 using FarmMonitoring.Domain.Constants;
@@ -11,7 +12,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class ElectronicRentalRepository
 {
-    private sealed record AcceptedEquipment(FieldDevice[] Devices, InstallationGeometry? ActualGeometry = null, int GeometryVersion = 0);
+    private sealed record ActivationTestEvidence(InstallationTestSensorResult[]? Results, InstallationTestRemediation[]? Remediations);
+    private sealed record AcceptedEquipment(FieldDevice[] Devices, InstallationGeometry? ActualGeometry = null, int GeometryVersion = 0, int? BasisTestId = null);
 
     private static async Task<InstallationAcceptance> RequireAcceptedAsync(AppDbContext db, ElectronicRental rental, CancellationToken ct)
     {
@@ -57,8 +59,9 @@ public sealed partial class ElectronicRentalRepository
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM electronic_rentals WHERE id = {id} FOR UPDATE", ct);
             var rental = await db.Set<ElectronicRental>().Include(x => x.Proposal).Include(x => x.Documents)
                 .Include(x => x.Request).ThenInclude(x => x!.Farm).SingleAsync(x => x.Id == id, ct);
+            await db.Entry(rental).ReloadAsync(ct);
             if (rental.ActivatedAt.HasValue) return true;
-            if (rental.Request is null || rental.BalanceVnd < 0 || rental.BalanceVnd > 0 && rental.BalanceVerifiedAt is null) return false;
+            if (rental.CancellationJson is not null || rental.Request is null || rental.BalanceVnd < 0 || rental.BalanceVnd > 0 && rental.BalanceVerifiedAt is null) return false;
             if (!await ElectronicRentalFlow.HasVerifiedDepositAsync(db, rental, ct) ||
                 await BalanceAttempts(db, id).AnyAsync(x => x.Status != "SUCCEEDED" &&
                     (x.ProviderCode == "00" || x.Status == "RECONCILIATION_REQUIRED" || x.Status == "PENDING" || x.Status == "CREATING"), ct) ||
@@ -69,6 +72,22 @@ public sealed partial class ElectronicRentalRepository
             var snapshot = ReadSnapshot(rental);
             var zoneLinks = JsonSerializer.Deserialize<Dictionary<int, int>>(rental.Request.SurveyZoneLinksJson!, ElectronicRentalFlow.Json)!;
             var report = JsonSerializer.Deserialize<AcceptedEquipment>(acceptance.Report.FieldSnapshotJson!, ElectronicRentalFlow.Json)!;
+            if (snapshot.FarmEquipment is not null && report.BasisTestId is null) return false;
+            HashSet<int>? verifiedSensorSetups = null;
+            InstallationTestSnapshot? farmTest = null;
+            if (report.BasisTestId is int basisId)
+            {
+                var latest = await db.Set<InstallationTestAttempt>().AsNoTracking()
+                    .Where(x => x.InstallationJobId == acceptance.JobId).OrderByDescending(x => x.Number).FirstOrDefaultAsync(ct);
+                if (latest?.Id != basisId || latest.FarmId != rental.Request.FarmId ||
+                    latest.State != InstallationTestState.Synchronized || latest.ResultsJson is null) return false;
+                var evidence = JsonSerializer.Deserialize<ActivationTestEvidence>(latest.ResultsJson, ElectronicRentalFlow.Json);
+                if (evidence?.Results is not { Length: > 0 } results || evidence.Remediations is { Length: > 0 } ||
+                    results.Any(result => result.Status != InstallationTestSensorStatus.Passed)) return false;
+                verifiedSensorSetups = results.Select(result => result.Target.SetupId).ToHashSet();
+                if (snapshot.FarmEquipment is not null)
+                    farmTest = JsonSerializer.Deserialize<InstallationTestSnapshot>(latest.SnapshotJson, ElectronicRentalFlow.Json);
+            }
             var actual = report.ActualGeometry;
             if (report.GeometryVersion > 0 || actual is not null)
             {
@@ -77,25 +96,66 @@ public sealed partial class ElectronicRentalRepository
                     !actual.ReadyFor(zoneLinks.Values)) return false;
                 InstallationGeometryValidation.ValidateTopology(actual.Farm!.Boundary, actual.Zones);
             }
-            var equipment = report.Devices.Where(x => x.LineId.HasValue && x.ZoneId.HasValue && x.Passed).ToArray();
+            var equipment = report.Devices.Where(x => x.LineId.HasValue && (x.ZoneId.HasValue || x.EquipmentScope == "FARM") &&
+                (verifiedSensorSetups is null ? x.Passed : x.PositionConfirmed)).ToArray();
             var serialIds = equipment.Select(x => x.SerialId).ToArray();
             var setups = await db.Set<InstallationDeviceSetup>().Include(x => x.StockSerial).ThenInclude(x => x.Device)
-                .Where(x => serialIds.Contains(x.StockSerialId) && x.ReleasedAt == null && x.FunctionalCheck &&
+                .Where(x => serialIds.Contains(x.StockSerialId) && x.ReleasedAt == null &&
+                    (verifiedSensorSetups != null || x.FunctionalCheck) &&
                     x.StockSerial.Report.JobId == acceptance.JobId && x.StockSerial.Report.Status == InstallationStockReportStatus.Approved &&
                     x.StockSerial.ReleasedAt == null && x.StockSerial.Device.Status == InventoryDeviceStatus.Issued).ToArrayAsync(ct);
-            if (equipment.Length != snapshot.Zones.Sum(x => x.Devices.Sum(d => d.Snapshot.Quantity)) || equipment.Length != setups.Length)
+            var farmDevices = snapshot.FarmEquipment?.Devices ?? [];
+            if (serialIds.Distinct().Count() != serialIds.Length ||
+                equipment.Length != snapshot.Zones.Sum(x => x.Devices.Sum(d => d.Snapshot.Quantity)) + farmDevices.Sum(d => d.Snapshot.Quantity) ||
+                equipment.Length != setups.Length) return false;
+            if (verifiedSensorSetups is not null &&
+                !verifiedSensorSetups.SetEquals(setups.Where(x => x.SensorNodeId.HasValue &&
+                    equipment.Any(d => d.SerialId == x.StockSerialId && d.Passed)).Select(x => x.Id)))
                 return false;
             var uavGatewayIds = await db.Gateways.Where(x => x.GatewayType == "UAV_GATEWAY").Select(x => x.Id).ToHashSetAsync(ct);
-            var farmAssetSetupIds = setups.Where(x => x.UavId != null || x.GatewayId is int gatewayId && uavGatewayIds.Contains(gatewayId))
-                .Select(x => x.Id).ToHashSet();
+            var shared = setups.Where(x => x.EquipmentScope == "FARM").ToArray();
+            var sharedTypeIds = shared.Select(x => x.StockSerial.Device.ProductId).Distinct().ToArray();
+            var sharedSkus = await db.Set<InventoryDeviceType>().Where(x => sharedTypeIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Sku, ct);
+            if (shared.Any(x => x.FarmId != rental.Request.FarmId || x.ZoneId != null ||
+                    !equipment.Any(d => d.SerialId == x.StockSerialId && d.EquipmentScope == "FARM" && d.ZoneId == null &&
+                        d.TypeId == x.StockSerial.Device.ProductId && d.Sku == sharedSkus.GetValueOrDefault(x.StockSerial.Device.ProductId))) ||
+                !MatchesAssets(farmDevices, shared, sharedSkus)) return false;
+            foreach (var line in farmDevices)
+            {
+                var assigned = shared.Where(x => x.StockSerial.Device.ProductId == line.Snapshot.InventoryDeviceTypeId).ToArray();
+                if (line.Snapshot.DeploymentRole is not ("UAV" or "UAV_GATEWAY") ||
+                    (line.Snapshot.DeploymentRole == "UAV" ? assigned.Any(x => x.UavId == null || x.GatewayId != null)
+                        : assigned.Any(x => x.UavId != null || x.GatewayId is not int gatewayId || !uavGatewayIds.Contains(gatewayId))))
+                    return false;
+            }
+            var stockTypeIds = setups.Select(x => x.StockSerial.Device.ProductId).Distinct().ToArray();
+            var stockTypes = await db.Set<InventoryDeviceType>().Where(x => stockTypeIds.Contains(x.Id))
+                .ToDictionaryAsync(x => x.Id, x => new { x.Sku, x.DeploymentRole }, ct);
+            if (snapshot.FarmEquipment is not null && (farmTest is null ||
+                !shared.Any(setup => setup.GatewayId == farmTest.GatewayId) ||
+                !farmTest.Zones.Select(zone => zone.Id).Order().SequenceEqual(zoneLinks.Values.Order()))) return false;
+            var farmAssetSetupIds = setups.Where(x => x.EquipmentScope == "FARM" || x.UavId != null ||
+                    x.GatewayId is int gatewayId && uavGatewayIds.Contains(gatewayId)).Select(x => x.Id).ToHashSet();
             var boundariesToPublish = new List<(Zone Zone, BoundaryPolygon Boundary)>();
             var terms = new List<ElectronicRentalZone>();
             foreach (var zone in snapshot.Zones)
             {
                 if (!zoneLinks.TryGetValue(zone.SurveyZoneId, out var zoneId) || zone.RentalMonths is not int months ||
                     await db.Zones.SingleOrDefaultAsync(x => x.Id == zoneId && x.FarmId == rental.Request.FarmId, ct) is not { } operationalZone) return false;
-                var installed = setups.Where(x => x.ZoneId == zoneId && equipment.Any(d => d.SerialId == x.StockSerialId && d.ZoneId == zoneId)).ToArray();
+                var installed = setups.Where(x => x.EquipmentScope == "ZONE" && x.ZoneId == zoneId &&
+                    equipment.Any(d => d.SerialId == x.StockSerialId && d.ZoneId == zoneId && d.EquipmentScope == "ZONE")).ToArray();
                 if (installed.Length != zone.Devices.Sum(x => x.Snapshot.Quantity)) return false;
+                if (verifiedSensorSetups is not null && installed.Any(setup =>
+                    {
+                        var typeId = setup.StockSerial.Device.ProductId;
+                        var catalog = stockTypes[typeId];
+                        var device = equipment.Single(x => x.SerialId == setup.StockSerialId);
+                        return device.ZoneId != zoneId || device.TypeId != typeId || device.Sku != catalog.Sku ||
+                            !zone.Devices.Any(line => line.Snapshot.InventoryDeviceTypeId == typeId &&
+                                line.Snapshot.Sku == device.Sku && line.Snapshot.DeploymentRole == device.DeploymentRole) ||
+                            (device.DeploymentRole == "SENSOR_GATEWAY" && (setup.GatewayId is null || uavGatewayIds.Contains(setup.GatewayId.Value))) ||
+                            (device.DeploymentRole == "SENSOR" && !verifiedSensorSetups.Contains(setup.Id));
+                    })) return false;
                 var expectedCounts = zone.Devices.GroupBy(x => x.Snapshot.InventoryDeviceTypeId)
                     .ToDictionary(x => x.Key ?? 0, x => x.Sum(d => d.Snapshot.Quantity));
                 if (expectedCounts.ContainsKey(0) || installed.GroupBy(x => x.StockSerial.Device.ProductId)
@@ -146,6 +206,11 @@ public sealed partial class ElectronicRentalRepository
                 }
                 await InstalledNodeLocations.PublishAsync(db, setups, nodes, now, ct);
             }
+            if (verifiedSensorSetups is not null)
+            {
+                // The approved field report and its synchronized test are the functional check for these setups.
+                foreach (var setup in setups) setup.FunctionalCheck = true;
+            }
             rental.RentalContract = rentalContract;
             rental.Zones.AddRange(terms);
             rental.FarmSerials.AddRange(setups.Where(x => farmAssetSetupIds.Contains(x.Id))
@@ -174,6 +239,15 @@ public sealed partial class ElectronicRentalRepository
             db.ChangeTracker.Clear();
             return false;
         }
+    }
+
+    private static bool MatchesAssets(IEnumerable<ApprovedRentalDevice> expected, InstallationDeviceSetup[] actual, IReadOnlyDictionary<int, string?> sharedSkus)
+    {
+        var quantities = expected.GroupBy(x => (x.Snapshot.InventoryDeviceTypeId, x.Snapshot.Sku))
+            .ToDictionary(x => x.Key, x => x.Sum(d => d.Snapshot.Quantity));
+        return !quantities.Keys.Any(x => x.InventoryDeviceTypeId is null) && actual.Length == quantities.Values.Sum() &&
+            actual.GroupBy(x => ((int?)x.StockSerial.Device.ProductId, sharedSkus.GetValueOrDefault(x.StockSerial.Device.ProductId)))
+                .All(group => quantities.GetValueOrDefault(group.Key) == group.Count());
     }
 
     internal static DateTimeOffset CalendarMonths(DateTimeOffset start, int months) =>

@@ -23,6 +23,10 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
             return new(farm, owner?.IsActive == true, ownerOfFarm, false, false, []);
         var facts = new List<RentalEntitlementEvidence>();
         var farmScoped = request.Resource is RentalEntitlementResource.Uav or RentalEntitlementResource.UavGateway;
+        var gaps = db.Set<RentalRenewal>().Where(x => x.Status == RentalRenewalStatus.Completed &&
+            x.OldEndsAt <= request.At && x.EffectiveFrom > request.At);
+        var farmWithRights = db.Set<ElectronicRentalZone>().Where(z => z.StartsAt <= request.At && z.EndsAt > request.At &&
+            !gaps.Any(gap => gap.RentalZoneId == z.Id)).Select(z => z.ElectronicRentalId);
         var mf01Rows = from rentalZone in db.Set<ElectronicRentalZone>().AsNoTracking()
                        from installed in rentalZone.Serials
                        let setup = installed.Setup
@@ -33,12 +37,16 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
                            rentalZone.Rental.RentalContract.FarmId == request.FarmId &&
                            rentalZone.Rental.RentalContract.OwnerId == request.OwnerId &&
                            rentalZone.Rental.RentalContract.InstallationJob.InstallationRequest.Farm.IsActive &&
+                           (farmScoped
+                               ? !gaps.Any(gap => gap.ElectronicRentalId == rentalZone.ElectronicRentalId) ||
+                                 farmWithRights.Contains(rentalZone.ElectronicRentalId)
+                               : !gaps.Any(gap => gap.RentalZoneId == rentalZone.Id)) &&
                            (request.Resource == RentalEntitlementResource.Uav && setup.UavId == request.ResourceId ||
                             (request.Resource == RentalEntitlementResource.UavGateway || request.Resource == RentalEntitlementResource.SensorGateway) && setup.GatewayId == request.ResourceId ||
                             request.Resource == RentalEntitlementResource.SensorNode && setup.SensorNodeId == request.ResourceId ||
                             request.Resource == RentalEntitlementResource.SensorChannel && setup.Channels.Any(c => c.SensorChannelId == request.ResourceId && c.ReleasedAt == null) ||
                             request.Resource == RentalEntitlementResource.DeviceSerial && setup.StockSerialId == request.ResourceId)
-                       select new { RentalZone = rentalZone, Setup = setup };
+                       select new { RentalZone = rentalZone, Setup = setup, installed.EffectiveAt };
 
         var activeMf01 = await mf01Rows.Select(x => new RentalEntitlementEvidence(
             RentalEntitlementSource.Mf01,
@@ -53,12 +61,12 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
             x.Setup.FunctionalCheck,
             x.Setup.StockSerial.Device.Status == InventoryDeviceStatus.Issued,
             x.RentalZone.ZoneId,
-            x.RentalZone.StartsAt,
+            x.EffectiveAt ?? x.RentalZone.StartsAt,
             x.RentalZone.EndsAt,
             request.Resource != RentalEntitlementResource.SensorChannel || x.Setup.Channels.Any(c => c.SensorChannelId == request.ResourceId && c.ReleasedAt == null &&
                 db.SensorChannels.Any(sc => sc.Id == c.SensorChannelId && sc.IsActive)),
             request.Resource == RentalEntitlementResource.SensorChannel && x.Setup.Channels.Any(c => c.SensorChannelId == request.ResourceId &&
-                    db.SensorChannels.Any(sc => sc.Id == c.SensorChannelId && sc.PendingRentalSupplementId != null)),
+                    db.SensorChannels.Any(sc => sc.Id == c.SensorChannelId && (sc.PendingRentalSupplementId != null || sc.PendingCropConversionId != null))),
             x.RentalZone.Rental.RentalContract!.Id,
             x.Setup.Id,
             x.Setup.StockSerialId,
@@ -67,6 +75,7 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
 
         var farmMf01Rows = db.Set<ElectronicRentalFarmSerial>().AsNoTracking().Where(x =>
             x.Rental.ActivatedAt != null && x.Rental.RentalContract != null &&
+            (!gaps.Any(gap => gap.ElectronicRentalId == x.ElectronicRentalId) || farmWithRights.Contains(x.ElectronicRentalId)) &&
             (x.Rental.RentalContract.Status == RentalStatus.ACTIVE || x.Rental.RentalContract.Status == RentalStatus.EXPIRED && x.Rental.RentalContract.EndAt <= now) &&
             x.Rental.RentalContract.FarmId == request.FarmId &&
             x.Rental.RentalContract.OwnerId == request.OwnerId && x.Rental.Request!.Farm.IsActive &&
@@ -105,6 +114,7 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
              request.Resource == RentalEntitlementResource.SensorChannel && s.Channels.Any(c => c.SensorChannelId == request.ResourceId) ||
              request.Resource == RentalEntitlementResource.DeviceSerial && s.StockSerialId == request.ResourceId) &&
             (s.StockSerial.Report.Job.InstallationRequest.RentalSupplementId != null ||
+             s.StockSerial.Report.Job.InstallationRequest.CropConversionEstimateId != null ||
              db.Set<ElectronicRental>().Any(r => r.ProposalId == s.StockSerial.Report.Job.InstallationRequest.ProposalId) ||
              db.Set<RentalZoneExpansion>().Any(e => e.ProposalId == s.StockSerial.Report.Job.InstallationRequest.ProposalId)), ct);
         var linkedZoneMf01Claim = await (from rentalZone in db.Set<ElectronicRentalZone>()
@@ -150,9 +160,10 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
             : zoneId is int z && await db.Zones.AnyAsync(x => x.Id == z && x.FarmId == request.FarmId, ct));
 
         var pendingNode = request.Resource == RentalEntitlementResource.SensorNode
-            ? await db.SensorNodes.AnyAsync(x => x.Id == request.ResourceId && x.PendingRentalSupplementId != null, ct)
+            ? await db.SensorNodes.AnyAsync(x => x.Id == request.ResourceId && (x.PendingRentalSupplementId != null || x.PendingCropConversionId != null), ct)
             : request.Resource == RentalEntitlementResource.SensorChannel
-                ? await db.SensorChannels.AnyAsync(x => x.Id == request.ResourceId && (x.PendingRentalSupplementId != null || x.SensorNode.PendingRentalSupplementId != null), ct)
+                ? await db.SensorChannels.AnyAsync(x => x.Id == request.ResourceId && (x.PendingRentalSupplementId != null ||
+                    x.SensorNode.PendingRentalSupplementId != null || x.PendingCropConversionId != null || x.SensorNode.PendingCropConversionId != null), ct)
                 : false;
         return new(farm, owner?.IsActive == true, ownerOfFarm, resourceFarmMatches,
             pendingMf01Claim || linkedMf01Claim || pendingNode, facts, zoneId);

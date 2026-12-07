@@ -26,7 +26,7 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
     {
         using var admin=await Login("admin@example.com"); using var owner=await Login("owner@example.com");
         var email=$"workflow-{Guid.NewGuid():N}@example.com";
-        var tech=await Data(await admin.PostAsJsonAsync("/api/users",new {email,fullName="Workflow technician",password="Test-password-123!",roles=new[]{"Technician"}}));
+        var tech=await Data(await factory.CreateFixtureUserAsync(admin,new {email,fullName="Workflow technician",password="Test-password-123!",roles=new[]{"Technician"}}));
         var techId=tech.GetProperty("id").GetInt32(); using var technician=await Login(email);
         await using var scope=factory.Services.CreateAsyncScope(); var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var farm=new Farm{Name="Workflow farm",CreatedAt=DateTimeOffset.UtcNow};
@@ -114,7 +114,7 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
     {
         using var admin=await Login("admin@example.com");using var engineer=await Login("engineer@example.com");using var owner=await Login("owner@example.com");using var guest=factory.CreateApiClient();
         var techIds=new List<int>();var emails=new List<string>();
-        for(var i=0;i<2;i++) {var email=$"install-flow-{Guid.NewGuid():N}@example.com";emails.Add(email);techIds.Add((await Data(await admin.PostAsJsonAsync("/api/users",new{email,fullName="Installation technician",password="Test-password-123!",roles=new[]{"Technician"}}))).GetProperty("id").GetInt32());}
+        for(var i=0;i<2;i++) {var email=$"install-flow-{Guid.NewGuid():N}@example.com";emails.Add(email);techIds.Add((await Data(await factory.CreateFixtureUserAsync(admin,new{email,fullName="Installation technician",password="Test-password-123!",roles=new[]{"Technician"}}))).GetProperty("id").GetInt32());}
         using var tech=await Login(emails[1]);
         await using var scope=factory.Services.CreateAsyncScope();var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var farm=new Farm{Name="Paper installation farm",CreatedAt=DateTimeOffset.UtcNow};var uav=new Uav{Code=Guid.NewGuid().ToString("N"),Name="Installed UAV",CreatedAt=DateTimeOffset.UtcNow};db.Farms.Add(farm);db.Uavs.Add(uav);await db.SaveChangesAsync();await factory.AssignFarmAsync(farm.Id,"owner@example.com");
@@ -160,9 +160,13 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         await Data(await admin.PostAsJsonAsync(path + "/approve",
             new { expectedRevision = 6, reportId, note = "Paper documents verified" }));
         var rental=await db.RentalContracts.AsNoTracking().SingleAsync(x=>x.InstallationJobId==jobId);Assert.Equal(OperationalRules.RentalStart(report.GetProperty("completedAt").GetDateTimeOffset()),rental.StartAt);
+        Assert.Equal(RentalStatus.DRAFT, rental.Status);
         var detail=await Data(await admin.GetAsync($"/api/rental-contracts/{rental.Id}"));Assert.Equal(3000000,detail.GetProperty("totalRentVnd").GetDecimal());
         await Data(await admin.GetAsync($"/api/operations/calendar?from={from}&to={to}"));
-        var incident=await Data(await owner.PostAsJsonAsync("/api/device-incidents",new{rentalDeviceAssignmentId=(await db.RentalDeviceAssignments.SingleAsync(x=>x.ContractId==rental.Id)).Id,description="No data"}));
+        var assignmentId = await db.RentalDeviceAssignments.Where(x => x.ContractId == rental.Id).Select(x => x.Id).SingleAsync();
+        var reportable = await Data(await owner.GetAsync($"/api/device-incidents/reportable-contracts/{rental.Id}/devices"));
+        Assert.Equal(assignmentId, Assert.Single(reportable.GetProperty("devices").EnumerateArray()).GetProperty("id").GetInt32());
+        var incident = await Data(await owner.PostAsJsonAsync("/api/device-incidents", new { rentalDeviceAssignmentId = assignmentId, description = "No data" }));
         // Use a separate open appointment to verify cross-type overlap, then a free technician.
         var blocked= new ServiceJob{RentalDeviceAssignmentId=(await db.RentalDeviceAssignments.SingleAsync(x=>x.ContractId==rental.Id)).Id,TechnicianId=techIds[0],ScheduledAt=start,ScheduledEndAt=end,CreatedAt=DateTimeOffset.UtcNow};db.ServiceJobs.Add(blocked);await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Conflict,(await admin.PostAsJsonAsync($"/api/device-incidents/{incident.GetProperty("id").GetInt32()}/jobs",new{type="REPAIR",technicianId=techIds[0],scheduledAt=start,note="Overlapping visit"})).StatusCode);

@@ -50,7 +50,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                 }
             }
             if (mission is { Status: MissionStatus.PENDING } || mission is { Status: MissionStatus.SCHEDULED } &&
-                request.Records.Any(x => x?.OfflineEvidence is null))
+                (mission.RentalRetrievalId != null || request.Records.Any(x => x?.OfflineEvidence is null)))
                 throw new BusinessRuleException("Collection requires a mission that has started.");
             var now = clock.GetUtcNow();
             IReadOnlyList<CollectionTargetResponse> authorizedTargets = [];

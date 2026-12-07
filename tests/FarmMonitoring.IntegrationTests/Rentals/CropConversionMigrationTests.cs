@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
+using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
@@ -22,7 +23,8 @@ public sealed class CropConversionMigrationTests
     [Fact]
     public async Task Serializes_intake_on_a_zone_and_keeps_legacy_rental_and_payment_separate()
     {
-        await using var factory = new ApiFactory();
+        var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider { ReflectVerifiedWebhook = true };
+        await using var factory = new ApiFactory { PaymentProvider = provider };
         await factory.InitializeAsync();
         await using var seed = factory.Services.CreateAsyncScope();
         var db = seed.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -158,10 +160,184 @@ public sealed class CropConversionMigrationTests
         var noWorkReady = await drafts.GetAsync(owner.Id, id, default);
         Assert.Equal("ReadyWithoutFieldWork", noWorkReady.Request.Status);
         Assert.Null(noWorkReady.Estimate!.InstallationRequestId);
+        var beforeResult = await drafts.EligibilityAsync(owner.Id, first.Id, default);
+        Assert.Equal(noWorkReady.Request.PreviousCrop, beforeResult!.Crop);
+        var resultInput = new CropConversionResultInput(noWorkEstimate.Version, noWorkEstimate.Sha256, "Giữ nguyên thiết bị và kết nối");
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineerClient.PostAsJsonAsync(path + "/result", resultInput)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await adminClient.PostAsJsonAsync(path + "/result", resultInput)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await adminClient.PostAsJsonAsync(path + "/result", resultInput)).StatusCode);
+        var resultReady = await drafts.GetAsync(owner.Id, id, default);
+        Assert.Equal("AwaitingOwnerResult", resultReady.Request.Status);
+        Assert.True(resultReady.CanConfirmResult);
+        Assert.Equal(beforeResult.Crop, (await drafts.EligibilityAsync(owner.Id, first.Id, default))!.Crop);
+        var result = Assert.IsType<CropConversionResultView>(resultReady.Result);
+        Assert.Equal(0, result.Snapshot.CustomerPayableVnd);
+        Assert.Equal(0, result.Snapshot.SupportUsedVnd);
+        var confirmResult = new CropConversionEstimateConsent(result.Version, result.Sha256, true);
+        Assert.Equal(HttpStatusCode.Conflict, (await ownerClient.PostAsJsonAsync(path + "/result/confirm",
+            confirmResult with { Sha256 = noWorkEstimate.Sha256 })).StatusCode);
+        var decisions = await Task.WhenAll(
+            ownerClient.PostAsJsonAsync(path + "/result/confirm", confirmResult),
+            ownerClient.PostAsJsonAsync(path + "/result/confirm", confirmResult));
+        Assert.All(decisions, response => Assert.Equal(HttpStatusCode.NoContent, response.StatusCode));
+        var completed = await drafts.GetAsync(owner.Id, id, default);
+        Assert.Equal("Completed", completed.Request.Status);
+        Assert.NotNull(completed.Result!.CompletedAt);
+        var current = await drafts.EligibilityAsync(owner.Id, first.Id, default);
+        Assert.Equal(completed.Request.RequestedCrop, current!.Crop);
+        Assert.Null(current.OpenRequestId);
+        Assert.False(await db.InstallationRequests.AnyAsync(x => x.CropConversionEstimate!.ConversionId == id));
+        Assert.Equal(1, await db.Set<PayOsTransaction>().CountAsync());
         Assert.Equal(1, await db.Set<RentalStockHold>().CountAsync());
         Assert.Empty(await db.Set<CropFlexAllocation>().ToArrayAsync());
 
         await VerifyFieldWorkAsync(fieldId);
+        await VerifyNoWorkWithApprovedAmountAsync();
+        await VerifyExpiredTripCanReturnAsync();
+
+        async Task VerifyExpiredTripCanReturnAsync()
+        {
+            var technician = new User
+            {
+                Email = "crop-trip-return@example.test", FullName = "KTV hoàn kho", IsActive = true,
+                PasswordHash = "fixture", CreatedAt = now
+            };
+            technician.UserRoles.Add(new UserRole { RoleId = await db.Set<Role>().Where(x => x.Name == "Technician").Select(x => x.Id).SingleAsync() });
+            db.Add(technician);
+            await db.SaveChangesAsync();
+            var conversionId = await drafts.CreateAsync(owner.Id, first.Id, new("Chuyển cây dừng công tác", null, null), default);
+            var conversion = await db.Set<CropConversion>().SingleAsync(x => x.Id == conversionId);
+            var prior = await db.Set<CropConversionEstimate>().AsNoTracking().Include(x => x.Plan)
+                .Where(x => x.ConversionId == fieldId).OrderByDescending(x => x.Version).FirstAsync();
+            var priorSnapshot = CropConversionRepository.ReadEstimate(prior);
+            var basis = priorSnapshot.Plan with
+            {
+                PreviousCrop = conversion.PreviousCrop, RequestedCrop = conversion.RequestedCrop,
+                ZoneEndsAt = rental.Zones[0].EndsAt, Items = [], CountBefore = 0, CountAfter = 0,
+                Input = priorSnapshot.Plan.Input with { ConfigureZone = true, Lines = [] }
+            };
+            var snapshotJson = JsonSerializer.Serialize(priorSnapshot with { Plan = basis, PlanVersion = 1, Version = 1 },
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            var planned = new CropConversionPlan
+            {
+                ConversionId = conversionId, AuthorId = engineer.Id, SurveyReportId = prior.Plan.SurveyReportId, Version = 1,
+                Status = CropConversionPlanStatus.Approved, SnapshotJson = prior.Plan.SnapshotJson, CreatedAt = now.AddDays(-1)
+            };
+            var estimate = new CropConversionEstimate
+            {
+                Plan = planned, ConversionId = conversionId, Version = 1, Status = CropConversionEstimateStatus.Accepted,
+                AcceptedAt = now.AddDays(-1), AcceptedById = owner.Id, CreatedAt = now.AddDays(-1), ExpiresAt = now.AddHours(-2),
+                SnapshotJson = snapshotJson, Sha256 = ZoneExpansionRepository.Hash(snapshotJson),
+                Hold = new RentalStockHold { CropConversionId = conversionId, Status = RentalStockHoldStatus.Confirmed, CreatedAt = now.AddDays(-1) }
+            };
+            conversion.Status = CropConversionStatus.Exception;
+            conversion.ExecutionDeadlineAt = now.AddMinutes(-1);
+            var request = new InstallationRequest { CropConversionEstimate = estimate, Farm = farm, Owner = owner,
+                SubmittedByUser = owner, SubmittedAt = now.AddDays(-1), Status = InstallationRequestStatus.APPROVED };
+            var tripPlan = new InstallationTripPlan("OFFICE_1", "Trụ sở", 15, 60, 600, 600, now.AddHours(-3), now.AddHours(-2),
+                now.AddHours(-1), now.AddMinutes(-1), now.AddMinutes(10));
+            var tripJson = JsonSerializer.Serialize(tripPlan, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            var installation = new InstallationJob
+            {
+                InstallationRequest = request, TechnicianId = technician.Id, CreatedAt = now.AddDays(-1),
+                ScheduledAt = tripPlan.AppointmentAt, ScheduledEndAt = tripPlan.ExpectedCompletionAt, TripPlanJson = tripJson,
+                Status = InstallationJobStatus.IN_PROGRESS
+            };
+            db.Add(installation);
+            var trip = new InstallationTrip { Job = installation, TechnicianId = technician.Id, PlanJson = tripJson, Number = 1,
+                DepartedAt = now.AddHours(-2), ArrivedAt = now.AddHours(-1), InstallationStartedAt = now.AddHours(-1) };
+            db.Add(trip);
+            await db.SaveChangesAsync();
+            await using var workScope = factory.Services.CreateAsyncScope();
+            var work = workScope.ServiceProvider.GetRequiredService<IInstallationFieldRepository>();
+            Assert.True((await work.GetAsync(installation.Id, technician.Id, now, default)).CanReturnFromException);
+            await work.TransitionAsync(installation.Id, technician.Id, "start-return", new(installation.Revision), now, default);
+            var returning = await work.GetAsync(installation.Id, technician.Id, now, default);
+            await work.TransitionAsync(installation.Id, technician.Id, "finish-return", new(returning.Revision), now.AddMinutes(1), default);
+            var done = await work.GetAsync(installation.Id, technician.Id, now.AddMinutes(1), default);
+            Assert.NotNull(done.Trips.Single().ReturnedAt);
+            Assert.Null(done.Trips.Single().InstallationCompletedAt);
+            Assert.Equal("WAITING_SUPPLEMENT", done.Status);
+            Assert.Equal(CropConversionStatus.Exception, await db.Set<CropConversion>().Where(x => x.Id == conversionId).Select(x => x.Status).SingleAsync());
+            Assert.Equal(RentalStockHoldStatus.Confirmed, await db.Set<RentalStockHold>().Where(x => x.CropConversionId == conversionId).Select(x => x.Status).SingleAsync());
+        }
+
+        async Task VerifyNoWorkWithApprovedAmountAsync()
+        {
+            const long approvedAmount = 50000;
+            var paidId = await drafts.CreateAsync(owner.Id, first.Id, new("Chuyển cây có phí đã duyệt", null, null), default);
+            var row = await db.Set<CropConversion>().SingleAsync(x => x.Id == paidId);
+            var basis = await db.Set<CropConversionPlan>().AsNoTracking().SingleAsync(x =>
+                x.ConversionId == id && x.Version == noWorkEstimate.Snapshot.PlanVersion);
+            var plan = new CropConversionPlan
+            {
+                ConversionId = paidId, Version = 1, AuthorId = basis.AuthorId, SurveyReportId = basis.SurveyReportId,
+                Status = CropConversionPlanStatus.Approved, CreatedAt = now, SnapshotJson = basis.SnapshotJson
+            };
+            var original = noWorkEstimate.Snapshot.Plan;
+            // Model an approved pricing snapshot. Current catalog pricing for unchanged equipment naturally returns zero.
+            var priced = original.Price with { NewRentalVnd = approvedAmount, Cost = original.Price.Cost with
+            {
+                RentalDifference = approvedAmount, CustomerPayable = approvedAmount, EligibleCost = approvedAmount
+            } };
+            var snapshot = noWorkEstimate.Snapshot with
+            {
+                PlanVersion = 1, Version = 1, Plan = original with { Price = priced, RequestedCrop = row.RequestedCrop }
+            };
+            var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            var acceptedEstimate = new CropConversionEstimate
+            {
+                ConversionId = paidId, Plan = plan, Version = 1, Status = CropConversionEstimateStatus.Accepted,
+                AcceptedAt = now, AcceptedById = owner.Id, CreatedAt = now, ExpiresAt = rental.Zones[0].EndsAt,
+                SnapshotJson = json, Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json)))
+            };
+            db.Add(acceptedEstimate);
+            row.Status = CropConversionStatus.ReadyWithoutFieldWork;
+            row.ExecutionDeadlineAt = now.AddHours(2);
+            await db.SaveChangesAsync();
+            var paidPath = "/api/crop-conversions/" + paidId;
+            var publish = new CropConversionResultInput(1, acceptedEstimate.Sha256, "Chênh lệch tiền thuê đã duyệt.");
+            Assert.Equal(HttpStatusCode.NoContent, (await adminClient.PostAsJsonAsync(paidPath + "/result", publish)).StatusCode);
+            using var premature = await ownerClient.PostAsync(paidPath + "/payments/checkout", null);
+            Assert.Equal(HttpStatusCode.Conflict, premature.StatusCode);
+            var published = (await drafts.GetAsync(owner.Id, paidId, default)).Result!;
+            Assert.Equal(approvedAmount, published.Snapshot.CustomerPayableVnd);
+            var republish = publish with { Note = "Chênh lệch thuê theo báo giá và biên bản đã duyệt.", ExpectedResultVersion = published.Version };
+            Assert.Equal(HttpStatusCode.NoContent, (await adminClient.PostAsJsonAsync(paidPath + "/result", republish)).StatusCode);
+            var revised = (await drafts.GetAsync(owner.Id, paidId, default)).Result!;
+            Assert.NotEqual(published.Sha256, revised.Sha256);
+            Assert.Equal(published.Version + 1, revised.Version);
+            Assert.Equal(HttpStatusCode.Conflict, (await ownerClient.PostAsJsonAsync(paidPath + "/result/confirm",
+                new CropConversionEstimateConsent(published.Version, published.Sha256, true))).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await ownerClient.PostAsJsonAsync(paidPath + "/result/confirm",
+                new CropConversionEstimateConsent(revised.Version, revised.Sha256, true))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await adminClient.PostAsync(paidPath + "/payments/checkout", null)).StatusCode);
+            var paymentPath = paidPath + "/payments";
+            var payment = await JsonAsync(await ownerClient.PostAsync(paymentPath + "/checkout", null));
+            var repeat = await JsonAsync(await ownerClient.PostAsync(paymentPath + "/checkout", null));
+            Assert.Equal(1, provider.Creates);
+            Assert.Equal(payment.GetProperty("orderCode").GetString(), repeat.GetProperty("orderCode").GetString());
+            Assert.Equal("AwaitingPayment", (await drafts.GetAsync(owner.Id, paidId, default)).Request.Status);
+            Assert.Equal(completed.Request.RequestedCrop, (await drafts.EligibilityAsync(owner.Id, first.Id, default))!.Crop);
+            using var webhook = factory.CreateApiClient();
+            var callback = new PayOsVerifiedWebhook(true, "00", long.Parse(payment.GetProperty("orderCode").GetString()!),
+                approvedAmount, payment.GetProperty("paymentLinkId").GetString()!, "crop-fixture", DateTimeOffset.UtcNow.ToString("O"));
+            var providerPath = "/api/payments/payos/webhook";
+            Assert.Equal(HttpStatusCode.OK, (await webhook.PostAsJsonAsync(providerPath, callback with { Amount = approvedAmount + 1 },
+                new JsonSerializerOptions())).StatusCode);
+            Assert.Equal("AwaitingPayment", (await drafts.GetAsync(owner.Id, paidId, default)).Request.Status);
+            Assert.Equal(HttpStatusCode.OK, (await webhook.PostAsJsonAsync(providerPath, callback, new JsonSerializerOptions())).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await webhook.PostAsJsonAsync(providerPath, callback, new JsonSerializerOptions())).StatusCode);
+            var after = await drafts.GetAsync(owner.Id, paidId, default);
+            Assert.Equal("Completed", after.Request.Status);
+            Assert.Equal(2, after.SettlementHistory!.Length);
+            var transaction = await db.Set<PayOsTransaction>().AsNoTracking().SingleAsync(x => x.CropConversionId == paidId);
+            Assert.Equal("SUCCEEDED", transaction.Status);
+            Assert.Equal("CROP_CONVERSION", transaction.PaymentType);
+            Assert.Null(transaction.ElectronicRentalId);
+            Assert.Null(transaction.RentalProposalId);
+            Assert.False(await db.InstallationRequests.AnyAsync(x => x.CropConversionEstimate!.ConversionId == paidId));
+        }
 
         async Task VerifyFieldWorkAsync(int conversionId)
         {
@@ -220,6 +396,41 @@ public sealed class CropConversionMigrationTests
             var ownerActor = owner.Id;
             var adminActor = admin.Id;
             var engineerActor = engineer.Id;
+            var mobile = new Gateway { Code = "B95-SHARED", Name = "Shared Gateway", GatewayType = "UAV_GATEWAY", Status = "ONLINE", CreatedAt = now };
+            var stationary = new Gateway { Code = "B95-OTHER-ZONE", Name = "Sensor Gateway", GatewayType = "SENSOR_GATEWAY", Status = "ONLINE", CreatedAt = now };
+            var otherNode = new SensorNode { ZoneId = first.Id, DeviceCode = "B95-OTHER-NODE", Name = "Sensor", Status = "ONLINE", CreatedAt = now };
+            var shared = new GatewaySensorRegistration
+            {
+                UavGateway = mobile, SensorGateway = stationary, SensorNode = otherNode,
+                RegisteredAt = now, RegisteredByUserId = adminActor
+            };
+            db.Add(shared);
+            await db.SaveChangesAsync();
+            setup.SensorNodeId = null;
+            setup.GatewayId = mobile.Id;
+            await db.SaveChangesAsync();
+            foreach (var action in new[] { CropConversionAction.Remove, CropConversionAction.Replace, CropConversionAction.Relocate })
+            {
+                var affected = action == CropConversionAction.Replace ? replace : keep with { Action = action };
+                var conflict = await Assert.ThrowsAsync<ConflictException>(() => RunAsync(repo =>
+                    repo.PreviewAsync(engineerActor, conversionId, ready with { Lines = [affected] }, default)));
+                Assert.Equal(CropConversionInstallation.SharedGatewayConflict, conflict.Message);
+            }
+            var candidate = (await RunAsync(repo => repo.GetAsync(ownerActor, conversionId, default))).Devices;
+            Assert.Contains(candidate, device => device.SetupId == setup.Id);
+            Assert.Null(await db.GatewaySensorRegistrations.Where(x => x.Id == shared.Id).Select(x => x.RevokedAt).SingleAsync());
+            Assert.Equal(0, (await RunAsync(repo => repo.PreviewAsync(engineerActor, conversionId, ready with { Lines = [keep] }, default))).Cost.CustomerPayable);
+            var previousEnd = rental.Zones[0].EndsAt;
+            rental.Zones[0].EndsAt = now.AddSeconds(-1);
+            await db.SaveChangesAsync();
+            await RunAsync(repo => repo.PreviewAsync(engineerActor, conversionId, ready, default));
+            rental.Zones[0].EndsAt = previousEnd;
+            shared.RevokedAt = now;
+            await db.SaveChangesAsync();
+            await RunAsync(repo => repo.PreviewAsync(engineerActor, conversionId, ready, default));
+            setup.GatewayId = null;
+            setup.SensorNodeId = node.Id;
+            await db.SaveChangesAsync();
             var inventory = seed.ServiceProvider.GetRequiredService<IInventoryRepository>();
             Assert.Contains(await inventory.ProductsAsync(true, default), item => item.Id == product.Id && item.AvailableQuantity == 1);
             foreach (var invalid in new[] { new[] { keep, keep }, [keep with { SetupId = -1 }], Array.Empty<CropConversionPlanLine>() })
@@ -271,6 +482,8 @@ public sealed class CropConversionMigrationTests
             Assert.Equal("EstimateExpired", (await RunAsync(repo => repo.GetAsync(ownerActor, conversionId, default))).Request.Status);
             Assert.Equal(RentalStockHoldStatus.Released, await db.Set<RentalStockHold>().Where(x => x.CropConversionId == conversionId).Select(x => x.Status).SingleAsync());
             Assert.Equal(CropFlexAllocationStatus.Released, await db.Set<CropFlexAllocation>().Where(x => x.ConversionId == conversionId).Select(x => x.Status).SingleAsync());
+            Assert.True(await db.Notifications.AnyAsync(x => x.UserId == ownerActor && x.Channel == NotificationChannel.WEB &&
+                x.Subject == "Báo giá chuyển đổi đã hết hạn"));
             Assert.Contains(await inventory.ProductsAsync(true, default), item => item.Id == product.Id && item.AvailableQuantity == 1);
             await ReviewAsync(feasible.Version, true);
             var renewal = (await RunAsync(repo => repo.GetAsync(ownerActor, conversionId, default))).Estimate!;
@@ -289,12 +502,22 @@ public sealed class CropConversionMigrationTests
             Assert.Equal(farm.Id, installation.FarmId);
             Assert.False(await db.InstallationJobs.AnyAsync(x => x.InstallationRequestId == installation.Id));
             var jobs = seed.ServiceProvider.GetRequiredService<IInstallationJobRepository>();
+            var appointment = DateTimeOffset.UtcNow.AddHours(4);
+            var tripPlan = await jobs.PreviewTripAsync(installation.Id, adminActor,
+                new(ready.OfficeCode!, appointment, 30, 60), default);
+            Assert.Equal(ready.OfficeCode, tripPlan.OfficeCode);
+            Assert.Equal(appointment, tripPlan.AppointmentAt);
+            Assert.True(tripPlan.EarliestDepartureAt < appointment && tripPlan.ExpectedCompletionAt < accepted.ExecutionDeadlineAt);
             await Assert.ThrowsAsync<ConflictException>(() => jobs.PreviewTripAsync(installation.Id, adminActor,
-                new(ready.OfficeCode!, DateTimeOffset.UtcNow.AddDays(1), 30, 60), default));
+                new("WRONG", appointment, 30, 60), default));
+            await Assert.ThrowsAsync<ConflictException>(() => jobs.PreviewTripAsync(installation.Id, adminActor,
+                new(ready.OfficeCode!, accepted.ExecutionDeadlineAt!.Value, 30, 60), default));
             Assert.Equal(1, await db.Set<PayOsTransaction>().CountAsync());
             Assert.Equal(1, await db.Set<RentalStockHold>().CountAsync(x => x.CropConversionId == conversionId && x.Status == RentalStockHoldStatus.Confirmed));
             Assert.Equal(1, await db.Set<CropFlexAllocation>().CountAsync(x => x.ConversionId == conversionId && x.Status == CropFlexAllocationStatus.Held));
-            await MutateAsync(repo => repo.CancelAsync(ownerActor, conversionId, new("Không thực hiện"), default));
+            clock.Now = accepted.ExecutionDeadlineAt!.Value;
+            await MutateAsync(repo => repo.ExpireAsync(default));
+            Assert.Equal("Cancelled", (await RunAsync(repo => repo.GetAsync(ownerActor, conversionId, default))).Request.Status);
             Assert.Equal(InstallationRequestStatus.CANCELLED, await db.InstallationRequests.Where(x => x.Id == installation.Id).Select(x => x.Status).SingleAsync());
             Assert.Equal(2, await db.Set<CropFlexAllocation>().CountAsync(x => x.ConversionId == conversionId && x.Status == CropFlexAllocationStatus.Released));
             Assert.Equal(2, await db.Set<RentalStockHold>().CountAsync(x => x.CropConversionId == conversionId && x.Status == RentalStockHoldStatus.Released));
@@ -418,6 +641,27 @@ public sealed class CropConversionMigrationTests
             Assert.Equal(didAccept, await db.Set<RentalStockHold>().AnyAsync(x => x.CropConversionId == raceId && x.Status == RentalStockHoldStatus.Confirmed));
             Assert.Equal(didAccept, await db.Set<CropFlexAllocation>().AnyAsync(x => x.ConversionId == raceId && x.Status == CropFlexAllocationStatus.Held));
             await MutateAsync(repo => repo.CancelAsync(adminActor, raceId, new("Hoàn tất ca kiểm tra"), default));
+
+            var staleId = await RunAsync(repo => repo.CreateAsync(ownerActor, second.Id, new("Khổ qua", null, null), default));
+            var stale = await db.Set<CropConversion>().Include(x => x.Consultation).SingleAsync(x => x.Id == staleId);
+            stale.Status = CropConversionStatus.Planning;
+            stale.Consultation.EngineerId = engineerActor;
+            db.Add(new OnlineConsultationReport { ConsultationId = stale.ConsultationId, EngineerId = engineerActor, Revision = 1,
+                Version = 3, Status = OnlineReportStatus.Approved, ContentJson = originalReport.ContentJson, CreatedAt = clock.Now });
+            await db.SaveChangesAsync();
+            var stalePlan = await RunAsync(repo => repo.SavePlanAsync(engineerActor, staleId, new(0,
+                input with { CompletionDate = SupplementRent.VietnamDate(clock.Now) }), default));
+            await MutateAsync(repo => repo.SubmitPlanAsync(engineerActor, staleId, stalePlan.Version, default));
+            await MutateAsync(repo => repo.ReviewPlanAsync(adminActor, staleId, new(stalePlan.Version, true, null), default));
+            var staleOffer = (await RunAsync(repo => repo.GetAsync(ownerActor, staleId, default))).Estimate!;
+            clock.Now = clock.Now.AddDays(1);
+            Assert.True(clock.Now < staleOffer.Snapshot.ExpiresAt);
+            await Assert.ThrowsAsync<ConflictException>(() => MutateAsync(repo => repo.ConfirmEstimateAsync(ownerActor, staleId,
+                new(staleOffer.Version, staleOffer.Sha256, true), default)));
+            Assert.Equal("EstimateOffered", (await RunAsync(repo => repo.GetAsync(ownerActor, staleId, default))).Request.Status);
+            clock.Now = staleOffer.Snapshot.ExpiresAt;
+            await MutateAsync(repo => repo.ExpireAsync(default));
+            await MutateAsync(repo => repo.CancelAsync(adminActor, staleId, new("Đóng báo giá hết hạn"), default));
 
             var supplemental = new RentalSupplement { RentalZoneId = rental.Zones[1].Id, OwnerId = ownerActor,
                 Status = RentalSupplementStatus.Activated, CreatedAt = start, ActivatedAt = start,
@@ -613,7 +857,7 @@ public sealed class CropConversionMigrationTests
         Assert.Equal(users, await db.Users.AsNoTracking().OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync());
         Assert.Equal("Fixture B14", await db.Set<RentalTermsVersion>().Select(x => x.Company).SingleAsync());
         Assert.Equal(0, await db.Set<CropConversion>().CountAsync());
-        Assert.Empty(await db.Set<CropFlexAllocation>().AsNoTracking().ToArrayAsync());
+        Assert.Equal(0, await db.Set<CropFlexAllocation>().CountAsync());
         const string estimates = "20261201005745_CropConversionPlansAndEstimates";
         var estimatesSql = migrator.GenerateScript(migration, estimates);
         Assert.DoesNotContain("DROP TABLE", estimatesSql, StringComparison.OrdinalIgnoreCase);
@@ -631,6 +875,13 @@ public sealed class CropConversionMigrationTests
         using var client = factory.CreateApiClient();
         using var response = await client.GetAsync("/api/crop-conversions");
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        const string phaseOne = "20261206191635_B95CropConversionResult";
+        const string phaseTwo = "20261206194525_B95CropConversionSettlement";
+        await migrator.MigrateAsync(phaseOne);
+        await migrator.MigrateAsync(phaseTwo);
+        Assert.Empty(await db.Set<CropConversionSettlement>().AsNoTracking().ToArrayAsync());
+        await migrator.MigrateAsync(phaseOne);
+        Assert.Equal(users, await db.Users.AsNoTracking().OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync());
         await migrator.MigrateAsync(baseline);
         await MigrationCheckpoint.AssertAppliedAsync(db, 87);
         Assert.Equal("Fixture B14", await db.Set<RentalTermsVersion>().Select(x => x.Company).SingleAsync());

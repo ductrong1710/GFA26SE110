@@ -40,8 +40,8 @@ public sealed class ServiceReportRepository(AppDbContext db, ServiceReplacementR
         };
         db.ServiceReports.Add(report); job.Status = ServiceJobStatus.REPORT_SUBMITTED; job.Revision++;
         History(job, ServiceJobAction.REPORT_SUBMITTED, actorId, $"Service report revision {report.Revision} submitted.", now);
-        var assignment = await AssignmentAsync(job, ct);
-        await NotifyOwnerAsync(assignment, "Service operation confirmation required", $"Review the latest report for service job #{jobId}.", now, ct);
+        var contract = await ServiceJobRental.ContractFor(db, job.Id).SingleAsync(ct);
+        await ServiceJobRental.NotifyOwnerAsync(db, contract, "Service operation confirmation required", $"Review the latest report for service job #{jobId}.", now, ct);
         await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Service report submitted", $"Service job #{jobId} awaits operation confirmation and review.", now, ct);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return report;
     }
@@ -51,11 +51,11 @@ public sealed class ServiceReportRepository(AppDbContext db, ServiceReplacementR
         await FlightReservation.LockAsync(db,ct);
         var roles = await LockActorAsync(actorId, ct);
         var job = await LockJobAsync(jobId, ct);
-        var assignment = await AssignmentAsync(job, ct);
+        var contract = await ServiceJobRental.ContractFor(db, job.Id).SingleAsync(ct);
         if (action == "confirm-operation")
         {
-            if (!roles.Contains(RoleNames.FarmOwner) || assignment.Contract.OwnerId != actorId ||
-                !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(assignment.Contract.FarmId, ct))
+            if (!roles.Contains(RoleNames.FarmOwner) || contract.OwnerId != actorId ||
+                !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(contract.FarmId, ct))
                 throw new AccessDeniedException("Linked Farm Owner access required.");
         }
         else if (!roles.Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Administrator access required.");
@@ -85,19 +85,12 @@ public sealed class ServiceReportRepository(AppDbContext db, ServiceReplacementR
             if (action == "approve" && job.IncidentId is int incidentId)
                 (await db.DeviceIncidents.SingleAsync(x => x.Id == incidentId, ct)).Status = DeviceIncidentStatus.RESOLVED;
             await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, action == "approve" ? "Service job closed" : "Service rework required", $"Review the decision for service job #{jobId}.", now, ct);
-            await NotifyOwnerAsync(assignment, "Service review decision", $"Review the decision for service job #{jobId}.", now, ct);
+            await ServiceJobRental.NotifyOwnerAsync(db, contract, "Service review decision", $"Review the decision for service job #{jobId}.", now, ct);
         }
         job.Revision++;
         History(job, action == "confirm-operation" ? ServiceJobAction.OWNER_CONFIRMED : action == "approve" ? ServiceJobAction.CLOSED : ServiceJobAction.RETURNED,
             actorId, $"Report #{report.Id}: {request.Note.Trim()}", now);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
-    }
-    private Task<RentalDeviceAssignment> AssignmentAsync(ServiceJob job, CancellationToken ct) => db.RentalDeviceAssignments.Include(x => x.Contract).SingleAsync(x => x.Id == job.RentalDeviceAssignmentId, ct);
-    private async Task NotifyOwnerAsync(RentalDeviceAssignment assignment, string title, string message, DateTimeOffset now, CancellationToken ct)
-    {
-        var ownerId = assignment.Contract.OwnerId;
-        if (await FarmAccessQuery.AssignedFarmIds(db, ownerId).ContainsAsync(assignment.Contract.FarmId, ct))
-            await WorkflowNotifications.AddForUserAsync(db, ownerId, title, message, now, ct);
     }
     private async Task<string[]> LockActorAsync(int id, CancellationToken ct)
     {

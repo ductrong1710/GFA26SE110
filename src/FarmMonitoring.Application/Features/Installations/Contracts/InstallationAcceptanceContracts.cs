@@ -20,4 +20,4 @@ public sealed record AcceptanceView(int JobId, int RequestId, int JobRevision, s
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<AcceptanceDevice> Devices,
     EvidenceImageData[] InstallationImages, EvidenceImageData[] ComplaintImages, int? RentalSupplementId = null,
     double? FarmAreaM2 = null, bool HasActualGeometry = false, int? ZoneExpansionId = null,
-    int? TestPassed = null, int? TestTotal = null);
+    int? TestPassed = null, int? TestTotal = null, int? CropConversionId = null, CropFieldAction[]? CropActions = null);

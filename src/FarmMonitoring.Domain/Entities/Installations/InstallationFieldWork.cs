@@ -3,8 +3,10 @@ namespace FarmMonitoring.Domain.Entities;
 public sealed class InstallationTrip
 {
     public int Id { get; set; }
-    public int JobId { get; set; }
-    public InstallationJob Job { get; set; } = null!;
+    public int? JobId { get; set; }
+    public InstallationJob? Job { get; set; }
+    public int? RentalRetrievalId { get; set; }
+    public int? SupplementSourceReportId { get; set; }
     public int Number { get; set; }
     public int TechnicianId { get; set; }
     public string PlanJson { get; set; } = "{}";
@@ -65,10 +67,12 @@ public sealed class InstallationDeviceFault
     public Guid? ProposedPointKey { get; set; }
     public int? ProposalLineId { get; set; }
     public int? RentalSupplementLineId { get; set; }
-    public int LineKey => ProposalLineId ?? -RentalSupplementLineId!.Value;
+    public int? CropConversionLineNo { get; set; }
+    public int LineKey => ProposalLineId ?? -(RentalSupplementLineId ?? CropConversionLineNo!.Value);
     public string Reason { get; set; } = "";
     public string? ImagesJson { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public int? ReportedByUserId { get; set; }
     public DateTimeOffset? SupplementRequestedAt { get; set; }
     public DateTimeOffset? SupplementReservedAt { get; set; }
 }

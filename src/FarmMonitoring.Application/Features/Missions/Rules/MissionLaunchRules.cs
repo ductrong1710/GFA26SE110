@@ -4,6 +4,9 @@ namespace FarmMonitoring.Application.Features.Missions;
 
 public static class MissionLaunchRules
 {
+    public static bool RequiresGatewayConfirmation(Mission mission) =>
+        mission.RentalRetrievalId != null || TelloMissionRules.Applies(mission);
+
     public static DateTimeOffset? ExpiresAt(Mission m) => m.ScheduledStartAt is { } start && m.ScheduledEndAt is { } end
         ? (start.AddSeconds(60) < end ? start.AddSeconds(60) : end) : null;
 

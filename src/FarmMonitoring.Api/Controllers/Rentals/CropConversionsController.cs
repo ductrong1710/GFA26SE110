@@ -25,8 +25,8 @@ public sealed class CropConversionsController(ICropConversionRepository source, 
         ApiResponse<int>.Ok(await source.CreateAsync(Actor, zoneId, input, ct));
 
     [HttpGet]
-    public async Task<ApiResponse<CropConversionView[]>> List(int? consultationId, CancellationToken ct) =>
-        ApiResponse<CropConversionView[]>.Ok(await source.ListAsync(Actor, consultationId, ct));
+    public async Task<ApiResponse<CropConversionView[]>> List(int? consultationId, int? electronicRentalId, CancellationToken ct) =>
+        ApiResponse<CropConversionView[]>.Ok(await source.ListAsync(Actor, consultationId, ct, electronicRentalId));
 
     [HttpGet("{id:int}")]
     public async Task<ApiResponse<CropConversionDetail>> Get(int id, CancellationToken ct) =>
@@ -85,4 +85,44 @@ public sealed class CropConversionsController(ICropConversionRepository source, 
     [HttpPost("{id:int}/estimate/reissue-preview")]
     public async Task<ApiResponse<CropConversionPrice>> PreviewReissue(int id, CropConversionPlanDecision input, CancellationToken ct) =>
         ApiResponse<CropConversionPrice>.Ok(await source.PreviewReissueAsync(Actor, id, input, ct));
+
+    [HttpPost("{id:int}/result")]
+    public async Task<IActionResult> PublishResult(int id, CropConversionResultInput input, CancellationToken ct)
+    {
+        await source.PublishResultAsync(Actor, id, input, ct);
+        return NoContent();
+    }
+
+    [HttpPost("{id:int}/result/confirm")]
+    public async Task<IActionResult> ConfirmResult(int id, CropConversionEstimateConsent input, CancellationToken ct)
+    {
+        await source.ConfirmResultAsync(Actor, id, input, ct);
+        return NoContent();
+    }
+
+    [HttpGet("{id:int}/payments")]
+    public async Task<ApiResponse<object[]>> Payments(int id, CancellationToken ct) =>
+        ApiResponse<object[]>.Ok(await source.PaymentsAsync(Actor, id, ct));
+
+    [HttpPost("{id:int}/payments/checkout")]
+    public async Task<ApiResponse<object>> Checkout(int id, CancellationToken ct) =>
+        ApiResponse<object>.Ok(await source.CheckoutAsync(Actor, id, ct));
+
+    [HttpPost("{id:int}/payments/{orderCode:long}/reconcile")]
+    public async Task<IActionResult> Reconcile(int id, long orderCode, CancellationToken ct)
+    {
+        await source.ReconcileAsync(Actor, id, orderCode, ct);
+        return NoContent();
+    }
+
+    [HttpGet("{id:int}/settlements/{version:int}/pdf")]
+    public async Task<IActionResult> SettlementPdf(int id, int version, CancellationToken ct) =>
+        File(await source.SettlementPdfAsync(Actor, id, version, ct), "application/pdf", $"chuyen-cay-{id}-v{version}.pdf");
+
+    [HttpPost("{id:int}/execution/resume")]
+    public async Task<IActionResult> ResumeExecution(int id, CropConversionResumption input, CancellationToken ct)
+    {
+        await source.ResumeExecutionAsync(Actor, id, input, ct);
+        return NoContent();
+    }
 }

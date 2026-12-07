@@ -58,7 +58,7 @@ public partial class UavServiceTests
         Assert.Equal(bytes[..32],await content.Content.ReadAsByteArrayAsync());
         Assert.Equal(HttpStatusCode.Forbidden,(await anonymous.GetAsync(Route(row,$"/videos/{videoId}/content?token=invalid"))).StatusCode);
         var strangerEmail = $"video-other-{Guid.NewGuid():N}@example.com";
-        await Post(admin,"/api/users",new { email = strangerEmail,fullName = "Other farm owner",password = "Test-password-123!",roles = new[] { "FarmOwner" } });
+        await factory.CreateFixtureUserAsync(admin,new { email = strangerEmail,fullName = "Other farm owner",password = "Test-password-123!",roles = new[] { "FarmOwner" } });
         using var stranger = await Login(strangerEmail);
         Assert.Equal(HttpStatusCode.Forbidden,(await stranger.PostAsJsonAsync(tokenRoute,new { })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,(await owner.PostAsJsonAsync(Route(row,"/acceptance"),new { expectedRevision = Revision(row),decision = "REJECTED" })).StatusCode);

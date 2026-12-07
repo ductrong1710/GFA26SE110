@@ -19,11 +19,19 @@ services:
       PayOS__CancelUrl: ${PUBLIC_BASE_URL:-http://localhost:8081}/payments/payos/cancel
       RentalExpiration__Enabled: "${RENTAL_EXPIRATION_ENABLED:-true}"
       Email__ConsultationAppUrl: ${PUBLIC_BASE_URL:-http://localhost:8081}
+      Email__Enabled: ${Email__Enabled:-false}
+      Email__Host: ${Email__Host:-}
+      Email__Port: ${Email__Port:-587}
+      Email__FromAddress: ${Email__FromAddress:-}
+      Email__EnableSsl: ${Email__EnableSsl:-true}
+      Email__Username: ${Email__Username:-}
+      Email__Password: ${Email__Password:-}
       Cors__AllowedOrigins__0: ${PUBLIC_BASE_URL:-http://localhost:8081}
       HttpsRedirection__Enabled: "false"
-      ForwardedHeaders__Enabled: "false"
-      SEED_ADMIN_EMAIL: ""
-      SEED_ADMIN_PASSWORD: ""
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__KnownProxies__0: 172.29.253.2
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
     volumes:
       - type: bind
         source: ${APPDATA:?APPDATA environment variable is required}/Microsoft/UserSecrets/FarmMonitoring-Api-Development
@@ -33,7 +41,9 @@ services:
       - uav_videos:/app/App_Data/uav-videos
     extra_hosts:
       - host.docker.internal:host-gateway
-    networks: [app]
+    networks:
+      ingress:
+        ipv4_address: 172.29.253.4
     restart: unless-stopped
 
   web:
@@ -50,19 +60,29 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on: [api, web]
-    networks: [app]
+    networks:
+      app:
+      ingress:
+        ipv4_address: 172.29.253.2
     restart: unless-stopped
 
   cloudflared:
     image: cloudflare/cloudflared:latest
     command: ["tunnel", "--no-autoupdate", "--url", "http://proxy:80"]
     depends_on: [proxy]
-    networks: [app]
+    networks:
+      ingress:
+        ipv4_address: 172.29.253.3
     restart: unless-stopped
 
 networks:
   app:
     driver: bridge
+  ingress:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.253.0/29
 
 volumes:
   data_protection_keys:

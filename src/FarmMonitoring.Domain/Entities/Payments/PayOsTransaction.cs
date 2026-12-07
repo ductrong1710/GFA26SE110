@@ -14,6 +14,9 @@ public sealed class PayOsTransaction
     public int? RentalSupplementQuoteId { get; set; }
     public int? RentalSupplementFinalQuoteId { get; set; }
     public int? ZoneExpansionQuoteId { get; set; }
+    public int? RentalRenewalId { get; set; }
+    public int? CropConversionId { get; set; }
+    public string? CropConversionResultHash { get; set; }
     public ElectronicRental? ElectronicRental { get; set; }
     public long AmountVnd { get; set; }
     public string CheckoutUrl { get; set; } = "";
@@ -22,6 +25,8 @@ public sealed class PayOsTransaction
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? RentalReminderAt { get; set; }
+    public DateTimeOffset? RentalExpiryNotifiedAt { get; set; }
+    public DateTimeOffset? LatePaymentNoticeAt { get; set; }
     public DateTimeOffset? PaidAt { get; set; }
     public DateTimeOffset? VerifiedAt { get; set; }
     public string? ProviderReference { get; set; }

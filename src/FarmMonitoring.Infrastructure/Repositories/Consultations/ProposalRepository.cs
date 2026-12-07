@@ -30,12 +30,13 @@ public sealed class ProposalRepository(AppDbContext db) : IProposalRepository
             select new
             {
                 h.Status,
+                ConfigurationFailed = db.DeviceProposals.Any(x => x.Id == proposalId && x.DepositConfigurationFailedAt != null),
                 Deposit = deposit,
                 Payment = db.Set<PayOsTransaction>().Where(x => x.RentalStockHoldId == h.Id && x.PaymentType == "RENTAL_DEPOSIT")
                     .OrderByDescending(x => x.Id).Select(x => new { x.Status, x.PaymentLinkId, x.CheckoutUrl }).FirstOrDefault()
             }).SingleOrDefaultAsync(ct);
         if (data is null) return null;
-        var paymentStatus = data.Payment?.Status ?? "NOT_CREATED";
+        var paymentStatus = data.ConfigurationFailed ? "LINK_CREATION_FAILED" : data.Payment?.Status ?? "NOT_CREATED";
         if (data.Payment is { Status: "RECONCILIATION_REQUIRED", PaymentLinkId: null, CheckoutUrl: "" })
             paymentStatus = "LINK_UNCONFIRMED";
         return new(data.Status.ToString(), paymentStatus, data.Deposit?.RateBps, data.Deposit?.RentalVnd,

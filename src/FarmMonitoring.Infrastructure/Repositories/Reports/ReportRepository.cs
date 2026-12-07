@@ -30,7 +30,7 @@ public sealed class ReportRepository(AppDbContext db, TimeProvider clock, Rental
         if (!scope.IsAdministrator || farmId.HasValue) gatewayRows = gatewayRows.Where(x => rentals.Any(r => r.GatewayId == x.Id));
         var farms = await farmRows.CountAsync(ct);
         var unpublished = FarmAccessQuery.PendingExpansionZoneIds(db);
-        var sensors = await db.SensorNodes.Where(x => farmIds.Contains(x.Zone.FarmId) && x.PendingRentalSupplementId == null && !unpublished.Contains(x.ZoneId)).GroupBy(x => 1).Select(g => new DeviceCounts(g.Count(),
+        var sensors = await db.SensorNodes.Where(x => farmIds.Contains(x.Zone.FarmId) && x.PendingRentalSupplementId == null && x.PendingCropConversionId == null && !unpublished.Contains(x.ZoneId)).GroupBy(x => 1).Select(g => new DeviceCounts(g.Count(),
             g.Count(x => x.IsActive && x.Status.ToUpper() == "ONLINE"), g.Count(x => x.IsActive && x.Status.ToUpper() == "OFFLINE"),
             g.Count(x => x.IsActive && x.Status.ToUpper() != "ONLINE" && x.Status.ToUpper() != "OFFLINE"), g.Count(x => !x.IsActive)))
             .SingleOrDefaultAsync(ct) ?? new(0, 0, 0, 0, 0);
@@ -65,7 +65,8 @@ public sealed class ReportRepository(AppDbContext db, TimeProvider clock, Rental
                 x.CreatedAt >= from && x.CreatedAt <= now)
             .GroupBy(x => new { Date = DateOnly.FromDateTime(x.CreatedAt.UtcDateTime), x.Action })
             .Select(g => new DashboardHistoryRow(g.Key.Date, "INSTALLATION_" + g.Key.Action.ToString(), g.Count())).ToListAsync(ct));
-        rows.AddRange(await db.Set<ServiceJobHistory>().Where(x => farms.Contains(x.Job.RentalDeviceAssignment.Contract.FarmId) &&
+        rows.AddRange(await db.Set<ServiceJobHistory>().Where(x => farms.Contains(x.Job.RentalDeviceAssignmentId != null
+                    ? x.Job.RentalDeviceAssignment!.Contract.FarmId : x.Job.Incident!.FarmId) &&
                 x.CreatedAt >= from && x.CreatedAt <= now)
             .GroupBy(x => new { Date = DateOnly.FromDateTime(x.CreatedAt.UtcDateTime), x.Job.Type, x.Action })
             .Select(g => new DashboardHistoryRow(g.Key.Date, g.Key.Type.ToString() + "_" + g.Key.Action.ToString(), g.Count())).ToListAsync(ct));
@@ -78,7 +79,8 @@ public sealed class ReportRepository(AppDbContext db, TimeProvider clock, Rental
         var warningAt = now.AddDays(rentalSettings.WarningDays);
         var installations = await db.InstallationJobs.CountAsync(x => farmIds.Contains(x.InstallationRequest.FarmId) &&
             (scope.IsAdministrator || x.InstallationRequest.OwnerId == scope.UserId) && x.Status != InstallationJobStatus.APPROVED, ct);
-        var serviceCounts = await db.ServiceJobs.Where(x => contracts.Any(c => c.Id == x.RentalDeviceAssignment.ContractId) && x.Status != ServiceJobStatus.CLOSED)
+        var serviceCounts = await db.ServiceJobs.Where(x => contracts.Any(c => c.Id == (x.RentalDeviceAssignmentId != null
+                ? x.RentalDeviceAssignment!.ContractId : x.Incident!.ElectronicRental!.RentalContractId)) && x.Status != ServiceJobStatus.CLOSED)
             .GroupBy(x => x.Type).Select(g => new { Type = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Type, x => x.Count, ct);
         var seasons = db.CropSeasons.Where(x => farmIds.Contains(x.FarmId) && (scope.IsAdministrator || x.OwnerId == scope.UserId));
         var recent = await db.CultivationActivities.Where(x => seasons.Any(s => s.Id == x.SeasonId))
@@ -152,7 +154,7 @@ public sealed class ReportRepository(AppDbContext db, TimeProvider clock, Rental
     {
         var unpublished = FarmAccessQuery.PendingExpansionZoneIds(db);
         var sensorRows = db.SensorNodes.AsNoTracking().ForFarms(db, scope, x => x.Zone.FarmId)
-            .Where(x => x.PendingRentalSupplementId == null && !unpublished.Contains(x.ZoneId));
+            .Where(x => x.PendingRentalSupplementId == null && x.PendingCropConversionId == null && !unpublished.Contains(x.ZoneId));
         var rentals = FarmAccessQuery.RentalAssignments(db, scope);
         if (query.FarmId.HasValue)
         {

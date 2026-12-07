@@ -19,10 +19,11 @@ public class AdminSeedTests
         await db.UserRoles.ExecuteDeleteAsync();
         await db.Users.ExecuteDeleteAsync();
         var seed = scope.ServiceProvider.GetRequiredService<DevelopmentAdminSeeder>();
-        await seed.SeedAsync("  FIRST@EXAMPLE.COM ", "First-test-password!", default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => seed.SeedAsync("first@example.com", "Ab1!x", default));
+        await seed.SeedAsync("  FIRST@EXAMPLE.COM ", "Ab1!xy", default);
         var user = await db.Users.Include(x => x.UserRoles).ThenInclude(x => x.Role).SingleAsync();
         Assert.Equal("first@example.com", user.Email);
-        Assert.True(scope.ServiceProvider.GetRequiredService<IPasswordService>().Verify(user, "First-test-password!").Succeeded);
+        Assert.True(scope.ServiceProvider.GetRequiredService<IPasswordService>().Verify(user, "Ab1!xy").Succeeded);
         Assert.Equal("FarmAdministrator", Assert.Single(user.UserRoles).Role.Name);
         var hash = user.PasswordHash;
         await seed.SeedAsync("first@example.com", "A-different-password!", default);

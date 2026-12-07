@@ -113,6 +113,8 @@ The current baseline contains 24 tables, including the new `user_farms` assignme
 
 Migration `PasswordRecovery` adds `users.password_version` (integer, default 0), nullable `password_reset_hash` (varchar 64, unique index), `password_reset_expires_at` and `password_reset_requested_at` (timestamptz), and `refresh_tokens.password_version` (integer, default 0). It preserves all existing accounts/password hashes. The current reset token hash is stored on its user; no plaintext token/password is persisted. Password replacement locks the user row, increments its version, clears reset credentials and revokes refresh tokens in one transaction. The version is also an EF concurrency token to prevent a concurrent login rehash overwriting a password change.
 
+Migration `20261205213059_B943SixDigitRecovery` bổ sung `recovery_code_failures` nullable, `recovery_failure_window_started_at` nullable và `recovery_window_failures` mặc định 0. Giá trị `recovery_code_failures` khác null nhận diện mã sáu chữ số. `password_reset_hash` lưu HMAC-SHA256 dẫn xuất bằng khóa ký hiện hành với mục đích riêng, gắn với ID và email của tài khoản. Token dài đã phát hành giữ hash và thời hạn gốc. Backend khóa hàng người dùng khi cấp mã, đếm lần nhập sai hoặc đổi mật khẩu. Giới hạn cấp mã trong một giờ dựa trên các bản ghi `PASSWORD_RECOVERY` đã ghi trong cùng giao dịch. Lượt cấp mới giữ bộ đếm sai theo giờ.
+
 1. `users`
 2. `roles`
 3. `user_roles`
@@ -807,6 +809,10 @@ REOPENED
 
 ## 5.23 notifications
 
+Nullable `navigation_path` stores the internal destination for new web rental payment notifications separately from `message`. Older messages are interpreted at read time. Nullable `email_kind` identifies `ACCOUNT_SETUP` and `PASSWORD_RECOVERY` rows; existing email rows retain a null value. These rows store delivery history without including a raw token, code or password in `message`. Workers commit `SENDING` before SMTP and use `next_email_attempt_at` as a lease or retry timestamp. A stale `SENDING` row becomes `FAILED` without resending. The user row stores only the reset hash and its expiry.
+
+Rolling back the account-email migration marks its pending or in-progress emails as failed before dropping the discriminator, so an older worker cannot send their placeholder text.
+
 ```text
 id                  int PK identity
 alert_id            int FK alerts(id) NULL
@@ -815,6 +821,7 @@ channel             varchar(50) NOT NULL
 subject             varchar(255) NULL
 message             text NOT NULL
 status              varchar(50) NOT NULL
+email_kind          varchar(32) NULL
 sent_at             timestamptz NULL
 error_message       text NULL
 created_at          timestamptz NOT NULL
@@ -1081,6 +1088,8 @@ Migration `20261029111406_MissionNoteEvidence` adds nullable `evidence_images.mi
 
 Migration20261029113616_DeviceIncidents adds device_incidents referencing farm, rental_device_assignment, reporter and optional mission with RESTRICT FKs and farm/id index. EvidenceImage gains incident_id and extends exactly-one-parent validation; image size/type constraints remain unchanged. No application database was migrated.
 
+Migration `20261206125533_B943Mf01DeviceIncidents` adds restrictive foreign keys from `device_incidents` to `electronic_rentals`, `installation_device_setups` and the optional installed Zone. An electronic rental incident requires a matched setup and excludes the legacy assignment reference. The original serial is preserved in `device_code`. Its service job references the incident, while legacy and independent preventive jobs retain the required source assignment. The same service plan stores repair evidence and pricing. Plans that carry a legacy replacement target still require a legacy assignment. The migration leaves existing rows intact. A downgrade fails when MF01 incidents exist so their references and histories remain recoverable.
+
 Migration20261029114933_ServiceJobAssignments adds service_jobs and service_job_history with incident, technician and actor RESTRICT FKs, unique incident job, technician/status/appointment index and immutable assignment/start history. No application database migration applied. Current incident-backed service jobs do not yet represent independent preventive schedule occurrences; a later migration will add that required source relationship.
 
 Migration `20261029165058_ServiceReportVersions` creates service_reports with integer identity, unique (job_id,revision), bounded evidence fields, explicit connectivity/operation booleans, submission/confirmation/review actor and UTC times. All report relationships use RESTRICT. EvidenceImage adds indexed nullable service_report_id and extends exactly-one-parent validation; existing image content limits remain unchanged. Each new report is immutable work evidence; review fields are set once by guarded transitions. Downgrade removes report data and cannot restore the earlier image constraint while service-only images exist; do not use downgrade to retain production history. No application database migration applied.
@@ -1168,6 +1177,8 @@ Migration `20261204160833_B913FieldPlacementConfirmation` cho phép bỏ cặp t
 Migration `20261204170639_B913InstallationGatewayConfigurations` thêm `installation_gateway_configurations` để lưu các phiên bản cấu hình, quan hệ với công việc/registration/setup gateway, JSON cấu hình, hash, người lưu, thời điểm thay thế và ACK nhận của từng gateway. Mỗi registration trong một công việc có tối đa một bản chưa bị thay thế. Ràng buộc identity hiện cho phép setup Zone chưa có Node/Gateway/UAV khi chưa đánh dấu FunctionalCheck, để lưu vị trí cảm biến trước khi gắn Node. Dữ liệu cũ được giữ nguyên. Rollback schema cũ cần xử lý các setup vị trí còn chưa gắn Node trước khi đưa lại ràng buộc ban đầu.
 
 Migration `20261204173637_B913InstallationDriverCatalog` thêm `DriverCode` và `SensorBoardCode` nullable vào `inventory_device_types`. Hai trường thuộc SKU và để null trên dữ liệu legacy. `HardwareInvalidatedAt` trong `installation_gateway_configurations` giữ mốc mất hiệu lực do sửa profile SKU. Hai mốc ACK cũ tiếp tục tồn tại trong lịch sử. Payload JSON có `sensorBoardCode` và một `signalPin` trên mỗi sensor, còn tọa độ từng serial tiếp tục lưu trong `installation_device_setups`. Migration bổ sung ba mã loại đo chuẩn nếu còn thiếu, giữ các định nghĩa đã có. Downgrade giữ các mã đo để bảo toàn liên kết kênh và lịch sử dữ liệu.
+
+Câu SQL seed ba mã loại đo kết thúc bằng dấu chấm phẩy để script EF có thể chạy trực tiếp bằng `psql`. Giữ nguyên ID migration và các giá trị seed đã áp dụng.
 ## B9.3.1 — Lưu trữ lần kiểm thử lắp đặt
 
 Migration `20261204195214_B931InstallationTestAttempts` thêm bảng `installation_test_attempts` với khóa ngoại RESTRICT đến công việc, Farm và người thực hiện. Cặp `InstallationJobId` và `Number` là duy nhất. `ExecutionId` cũng là duy nhất. Bảng lưu mốc chuẩn bị, bắt đầu và kết thúc chuyến bay, trạng thái, deadline đồng bộ có chỉ mục, snapshot và nhật ký đồng bộ dạng JSONB cùng trường kết quả nullable. Tầng lưu trữ khóa dòng khi cập nhật lifecycle. JSON lưu dấu thời gian bắt đầu lịch sử từng yêu cầu để giữ nguyên deadline qua lần tải lại. Migration chỉ thêm cấu trúc lưu trữ mới.
@@ -1200,3 +1211,58 @@ Bảng mới `sensor_configuration_revisions` lưu JSONB/hash/version theo job +
 ## IoT Phase 10 — Provisioning audit
 
 Migration `20261206054604_SecureSensorProvisioning` chỉ thêm `sensor_provisioning_receipts`. FK RESTRICT tới configuration/gateway/sensor gateway/node; version/hash, status APPLIED/ERROR, errorCode allowlist và acknowledgedAt UTC được lưu cùng actor gateway. Unique(configuration_id,gateway_id,status,error_code) chống receipt trùng. Check constraint bắt buộc version dương, APPLIED không error và ERROR có error. Không backfill/seed, không đổi desired revision, legacy config/ACK, registration, channels hoặc dữ liệu đo. Chỉ chạy migration trên PostgreSQL test cô lập trong tác vụ này. Chi tiết [protocol](../devices/PROVISIONING_PROTOCOL.md).
+
+## B9.4.2 — Rental payment lifecycle metadata
+
+B942RentalPaymentLifecycle adds the cancellation/retrieval snapshot to electronic_rentals, the opt-in non-payment clause flag to rental_terms_versions and one-time expiry/late-payment notification markers to payos_transactions. Existing term versions default to no forfeiture clause. The rental stores at most one pending retrieval snapshot and references the original signed document and installed serials.
+
+
+`B942CheckoutRecovery` adds nullable timestamps `device_proposals.deposit_configuration_failed_at` and `electronic_rentals.BalanceConfigurationFailedAt`. These record a checkout configuration failure without inserting a provider transaction. Approved proposals and recorded acceptances are the durable sources for identifying a missing first attempt. Reserved orders retain their existing identifiers for PayOS reconciliation.
+
+## B9.7 — Electronic rental renewals
+
+Migration `20261207100000_B97ElectronicRentalRenewals` adds `rental_renewals`, `rental_renewal_reminders` and the nullable unique `payos_transactions.RentalRenewalId` foreign key. The payment constraint binds `RENTAL_RENEWAL` to a single request and excludes links to other payment targets.
+
+Each request links to the electronic rental and Zone term and stores actor, old end, requested months/days, quote JSON/version/hash, approval, consent, deadline, issue, completion and appendix PDF/hash. The state/end index supports expiry processing. A filtered unique index prevents competing active renewal requests on a Zone. Work affecting the shared Farm term is serialized under the electronic rental row lock. Reminder deduplication uses `(RentalZoneId, EndsAt, RecipientId)`.
+
+Completion updates the current Zone end and the maximum Farm end and appends a contract history event. The old end and the confirmed start preserve any lapse for time-based device entitlement. Signed PDFs, original snapshots and prior device history stay in their original records.
+
+## B9.4.3 — Account email and MF01 incidents
+
+Migration `20261205201656_B943AccountEmailDelivery` adds nullable `notifications.email_kind` (`varchar(32)`). `ACCOUNT_SETUP` and `PASSWORD_RECOVERY` have their own delivery handling. Existing generic notifications keep a null discriminator. The worker claims due setup notices using row locks and `SKIP LOCKED`, sets `SENDING` with a deadline in `next_email_attempt_at` and writes the result to the existing status, attempt count, sent timestamp and short error fields. Interrupted account sends past their deadline become `FAILED`. Rollback marks pending and sending account notices `FAILED` before removing the discriminator.
+
+Account creation saves the initial password hash, one-time setup token hash and setup notice in the same transaction. The notice stores only delivery metadata and generic subject/body. It does not carry the raw link, recovery code or initial password. The recovery request queue is in memory. When a worker issues a code, it locks the user, replaces the reset hash and expiry, and records a `PASSWORD_RECOVERY` notice in `SENDING` in the same transaction. The hourly issuance limit counts recent recovery notices, including failed deliveries.
+
+Migration `20261205213059_B943SixDigitRecovery` adds nullable `users.recovery_code_failures` and `recovery_failure_window_started_at`, and required `recovery_window_failures` with default 0. The per-code field starts at 0 for a numeric code and stays null for setup links or legacy long tokens so they remain readable through their original expiry. The reset hash is account-bound for numeric codes. Successful reset or authenticated change locks the user, replaces the password hash, increments the existing password version, clears reset credentials and revokes existing refresh tokens in one transaction.
+
+Migration `20261206125533_B943Mf01DeviceIncidents` adds nullable `device_incidents.electronic_rental_id`, `installation_setup_id` and `installed_zone_id`. Each new reference is indexed and uses a restricted FK. An electronic incident requires both the electronic rental and installation setup, may carry a Zone, and has no legacy assignment. Legacy or unidentified-device incidents keep all three new references null.
+
+`service_jobs.rental_device_assignment_id` becomes nullable. A service job requires either the legacy assignment or an incident, through which an MF01 job resolves its equipment and contract. `service_plans.old_assignment_id` becomes nullable for in-place plans. A plan targeting a replacement sensor, UAV or gateway still requires the old assignment. Existing assignments and reports remain linked. Downgrade is blocked while electronic-rental incidents exist because that history cannot be represented by the earlier schema.
+
+## B9.4.4 — Inventory workbook imports
+
+Migration `20261206145950_B944InventoryThreeSheet` adds `inventory_categories` with an identity key, unique normalized `code` (64 characters) and `name` (200 characters). `inventory_device_types.category_id` is nullable with an indexed restricted FK. `description` is nullable and bounded to 2,000 characters. The hardware driver and board columns remain on the SKU from `20261204173637_B913InstallationDriverCatalog`. Serial rows reference the SKU and retain their individual import date, price and stock history. Existing SKU and serial rows persist.
+
+`stock_imports.code` has a unique index and is nullable for manual or historical imports. `stock_imports.workbook_hash` stores the SHA-256 of uploaded bytes and has a nonunique index because one workbook can create several receipts. Confirmation uses a database transaction and locks relevant SKUs, checks for receipts with the same file hash, and inserts new category, SKU, receipt, `Available` serial and stock movement rows atomically. Existing SKU metadata is reused, with category assignment allowed for a previously uncategorized SKU. Downgrade removes the workbook fields and catalog categories while leaving legacy inventory, receipts, serials and movements in their existing tables.
+
+## B9.5 — Crop conversion result and soil driver code
+
+`20261206194525_B95CropConversionSettlement` adds versioned `crop_conversion_settlements` with an accepted-estimate reference, optional installation acceptance, immutable JSON/hash, Owner consent and a separate PDF. It extends the execution deadline index and adds a distinct PayOS transaction source with a partial unique index for open or succeeded attempts. CropFlex allocation records the amount released from a partly used hold. Installed serials can reference the approved crop estimate through their stock report/job and record their effective date. Pending crop nodes/channels are quarantined until settlement. The migration supplies empty stock holds for accepted field-work conversions with no new equipment.
+
+`20261206191635_B95CropConversionResult` adds a nullable execution deadline, exception reason, result snapshot/hash, publishing actor/time and completion actor/time to `crop_conversions`. User references use restricted FKs. The deadline index covers the two accepted branches and the pending Owner confirmation state. Status changes lock the Zone. Each no-work conversion publishes one immutable result based on the accepted version. Its completion determines current crop without rewriting the original survey, signed rental or installation history. Downgrade is blocked when result or exception history exists.
+
+`20261207090000_NormalizeSoilMoistureDriverCode` is a data-only migration on `inventory_device_types."DriverCode"` from `SOIL_MOISTURE_ANALOG` to `SOIL_MOISTURE`. The inverse restores the old code for rollback. Configuration payloads and consultation snapshots are compared with the alias in application logic and retain their historical bytes. Measurement code, signal type, board profile and pin validation retain their existing contracts.
+
+## B9.8 · Equipment retrieval per rental Zone
+
+`20261207110000_B98RentalZoneRetrieval` adds `rental_zone_retrievals` for electronic rental, Farm, owner, schedule, lifecycle and concurrency revision. `rental_retrieval_items` references the exact installation setup and Zone, with a partial unique index for an open obligation on each setup. `rental_retrieval_events` stores the actor, timestamp, revision and evidence with a unique key per revision. The existing `installation_trips` table accepts either an installation job or a retrieval source. Its in-transit technician uniqueness applies across both.
+
+`missions.rental_retrieval_id` can link a technical Mission to its retrieval. The link uses a restricted FK. Inspection records reference the existing `stock_movements` table and preserve the installation, rental, renewal, configuration and measurement histories. The migration runs after B9.7 and prevents downgrade when retrieval history exists.
+
+`20261207113000_B98RetrievalFlightRevisit` adds the active trip reference, backfills it for existing retrievals and changes the trip uniqueness to retrieval plus visit number. A subsequent visit preserves the original on-site removal, HQ return and stock obligations. Downgrade is blocked once a repeat visit exists.
+
+## B9.9 · MF01 installation follow-up scope
+
+`20261207120000_Mf01ReturnVisitScope` adds `installation_trips."SupplementSourceReportId"` as a nullable unique reference to the approved incomplete report. Shortages per approved line, Zone and SKU remain in the report's `FieldSnapshotJson`. Later report revisions leave the previous snapshot intact. `installation_device_faults."ReportedByUserId"` stores a restricted reference to the reporting technician. `installation_stock_serials."FieldUnavailableAt"` records an unaccounted serial so a later visit cannot select it as usable. Older rows keep null values and remain readable. Downgrade is blocked once these columns contain history.
+
+Quantity and serial approvals reuse the installation stock report, rental stock hold and inventory movement tables. B9.5 and B9.6 reuse their stored documents and document hashes.

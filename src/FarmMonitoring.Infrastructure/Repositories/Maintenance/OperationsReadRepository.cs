@@ -50,7 +50,10 @@ public sealed partial class OperationsRepository
         return new { Total = await rows.CountAsync(ct), query.Page, query.PageSize, Assignments = assignments,
             Installations = await db.Set<InstallationJobHistory>().AsNoTracking().Where(x => installationIds.Contains(x.JobId)).OrderBy(x => x.CreatedAt)
                 .Select(x => new {x.JobId,Action=x.Action.ToString(),x.UserId,x.TechnicianId,x.CreatedAt,x.Note}).ToArrayAsync(ct),
-            Reports = await db.ServiceReports.AsNoTracking().Where(x => ids.Contains(x.Job.RentalDeviceAssignmentId) || x.Replacement != null && (ids.Contains(x.Replacement.OldAssignmentId) || ids.Contains(x.Replacement.NewAssignmentId)))
+            Reports = await db.ServiceReports.AsNoTracking().Where(x =>
+                    x.Job.RentalDeviceAssignmentId != null && ids.Contains(x.Job.RentalDeviceAssignmentId.Value) ||
+                    x.Job.Incident!.InstallationSetupId != null && x.Job.Incident.DeviceCode == code ||
+                    x.Replacement != null && (ids.Contains(x.Replacement.OldAssignmentId) || ids.Contains(x.Replacement.NewAssignmentId)))
                 .OrderByDescending(x => x.CreatedAt).Select(x => new {x.Id,x.JobId,x.TechnicianId,x.CreatedAt,x.Cause,x.Work,x.Components,x.TestResults,x.ConnectivityPassed,x.OperationPassed,x.ConfirmedAt,x.Approved,x.ReviewedAt,x.ReviewNote}).ToArrayAsync(ct),
             Replacements = await db.ServiceDeviceReplacements.AsNoTracking().Where(x => x.OldDeviceCode == code || x.NewDeviceCode == code).OrderBy(x => x.CreatedAt)
                 .Select(x => new {x.Id,x.JobId,x.OldDeviceCode,x.NewDeviceCode,x.TechnicianId,x.CreatedAt,x.Note}).ToArrayAsync(ct)
@@ -63,7 +66,13 @@ public sealed partial class OperationsRepository
         if (jobType == "service")
         {
             var service = await Job(actor,jobId,false,ct);
-            farmId = (await db.RentalDeviceAssignments.Include(x => x.Contract).SingleAsync(x => x.Id == service.RentalDeviceAssignmentId,ct)).Contract.FarmId;
+            if (service.RentalDeviceAssignmentId is null)
+            {
+                var installed = await ReportableRentalEquipment.IncidentDeviceAsync(db, service.IncidentId!.Value, ct);
+                return new { Total = installed is null ? 0 : 1, query.Page, query.PageSize,
+                    Items = query.Page == 1 && installed is not null ? new[] { installed } : [] };
+            }
+            farmId = await ServiceJobRental.ContractFor(db, jobId).Select(x => x.FarmId).SingleAsync(ct);
         }
         else if (jobType == "installation")
         {

@@ -5,7 +5,9 @@ using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
+using FarmMonitoring.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;
@@ -80,7 +82,27 @@ public sealed class PayOsPaymentTests(ApiFactory factory)
             now.AddHours(7).AddSeconds(-5).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
         await using var staleScope = factory.Services.CreateAsyncScope();
         var staleReconcile = staleScope.ServiceProvider.GetRequiredService<IPayOsRepository>();
+        var unmatched = webhook with { OrderCode = long.MaxValue };
+        Assert.False(await Apply(factory, unmatched, now));
         Assert.Equal("PENDING", (await staleReconcile.FindAsync(orderCode, 0, true, default))!.Status);
+
+        Assert.True(await Apply(factory, webhook with { PaymentLinkId = "another-checkout" }, now));
+        Assert.True(await Apply(factory, webhook with { Amount = webhook.Amount - 1 }, now));
+        Assert.Equal("RECONCILIATION_REQUIRED", (await staleReconcile.FindAsync(orderCode, 0, true, default))!.Status);
+        var beforeMatch = staleScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.False(await beforeMatch.Set<SiteVisitPayment>().AnyAsync(x => x.ProposalId == proposalId));
+
+        var faultOptions = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString)
+            .AddInterceptors(new InterruptBeforeCommit()).Options;
+        await using (var interruptedDb = new AppDbContext(faultOptions))
+        {
+            var interrupted = new ConsultationRepository(interruptedDb, TimeProvider.System,
+                new CropFlexPolicyRepository(interruptedDb, TimeProvider.System));
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => interrupted.ApplyVerifiedAsync(webhook, now, default));
+            Assert.Equal("Simulated payment commit interruption.", error.Message);
+        }
+        Assert.Equal("RECONCILIATION_REQUIRED", (await staleReconcile.FindAsync(orderCode, 0, true, default))!.Status);
+        Assert.False(await beforeMatch.Set<SiteVisitPayment>().AnyAsync(x => x.ProposalId == proposalId));
 
         await using var reconcileScope = factory.Services.CreateAsyncScope();
         var reconcile = reconcileScope.ServiceProvider.GetRequiredService<IPayOsRepository>();
@@ -176,6 +198,12 @@ public sealed class PayOsPaymentTests(ApiFactory factory)
         await using var verifyScope = factory.Services.CreateAsyncScope();
         var dbForVerification = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Equal(2, await dbForVerification.Set<PayOsTransaction>().CountAsync(x => x.ProposalId == first.ProposalId));
+    }
+
+    private sealed class InterruptBeforeCommit : SaveChangesInterceptor
+    {
+        public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result,
+            CancellationToken cancellationToken = default) => throw new InvalidOperationException("Simulated payment commit interruption.");
     }
 
     private static async Task<bool> Apply(ApiFactory factory, PayOsVerifiedWebhook webhook, DateTimeOffset now)

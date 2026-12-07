@@ -10,7 +10,7 @@ using System.Text.Json;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : IInventoryRepository
+public sealed partial class InventoryRepository(AppDbContext db, TimeProvider clock) : IInventoryRepository
 {
     public Task<StockProduct[]> ProductsAsync(bool rentableOnly, CancellationToken ct)
     {
@@ -107,8 +107,9 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
                 throw new ValidationException("Chọn loại nghiệp vụ hợp lệ cho SKU.");
             type.DeploymentRole = role.Length == 0 ? null : role;
         }
-        var oldProfile = (type.DriverCode, type.SensorBoardCode);
-        if (request.DriverCode is not null) type.DriverCode = CatalogCode(request.DriverCode);
+        var oldProfile = (InstallationHardwareCatalog.CanonicalDriverCode(type.DriverCode), type.SensorBoardCode);
+        if (request.DriverCode is not null)
+            type.DriverCode = InstallationHardwareCatalog.CanonicalDriverCode(CatalogCode(request.DriverCode));
         if (request.SensorBoardCode is not null) type.SensorBoardCode = CatalogCode(request.SensorBoardCode);
         InstallationHardwareCatalog.ValidateSku(type.DeploymentRole, type.DriverCode, type.SensorBoardCode);
         var firmwareId = request.FirmwareDriverId == 0 ? null : request.FirmwareDriverId ?? type.FirmwareDriverId;
@@ -134,7 +135,8 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
             type.ImageType = image.ContentType;
         }
         await db.SaveChangesAsync(ct);
-        if (oldProfile != (type.DriverCode, type.SensorBoardCode)) await InvalidateInstallationHardwareAsync(id, ct);
+        if (oldProfile != (InstallationHardwareCatalog.CanonicalDriverCode(type.DriverCode), type.SensorBoardCode))
+            await InvalidateInstallationHardwareAsync(id, ct);
         await db.PublicContent.Where(product => product.InventoryDeviceTypeId == id).ExecuteUpdateAsync(update => update
             .SetProperty(product => product.Title, title).SetProperty(product => product.MeasurementsJson, measurements), ct);
         await transaction.CommitAsync(ct);
@@ -187,11 +189,12 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
     {
         var query = db.Set<StockImport>().AsNoTracking();
         if (!string.IsNullOrWhiteSpace(page.Search))
-            query = query.Where(receipt => receipt.Devices.Any(device => device.DeviceCode.Contains(page.Search)));
+            query = query.Where(receipt => receipt.Code != null && receipt.Code.Contains(page.Search) ||
+                receipt.Devices.Any(device => device.DeviceCode.Contains(page.Search)));
         var count = await query.CountAsync(ct);
         var items = await query.OrderByDescending(x => x.Id).Skip((page.Page - 1) * page.PageSize).Take(page.PageSize)
             .Select(x => new StockReceiptSummary(x.Id, x.ActorId, x.CreatedAt, x.SourceFile, x.Devices.Count,
-                x.Devices.Any(d => d.PurchasePrice.HasValue) ? x.Devices.Sum(d => d.PurchasePrice) : null)).ToArrayAsync(ct);
+                x.Devices.Any(d => d.PurchasePrice.HasValue) ? x.Devices.Sum(d => d.PurchasePrice) : null, x.Code)).ToArrayAsync(ct);
         return new(items, count, page.Page, page.PageSize);
     }
 
@@ -201,7 +204,7 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
             ?? throw new NotFoundException("Không tìm thấy phiếu nhập kho.");
         var devices = receipt.Devices.OrderBy(x => x.Id).ToArray();
         var total = devices.Any(x => x.PurchasePrice.HasValue) ? devices.Sum(x => x.PurchasePrice) : null;
-        return new(receipt.Id, receipt.ActorId, receipt.CreatedAt, receipt.SourceFile, devices.Length, total, devices);
+        return new(receipt.Id, receipt.ActorId, receipt.CreatedAt, receipt.SourceFile, devices.Length, total, devices, receipt.Code);
     }
 
     public async Task<StockImportRow[]> PreviewAsync(StockEntry[] entries, CancellationToken ct)
@@ -266,7 +269,8 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
                 continue;
             }
             var image = EvidenceImages.Decode([group.First(x => x.Image is not null).Image!]).Single();
-            var driverCode = group.Select(x => CatalogCode(x.DriverCode)).OfType<string>().FirstOrDefault();
+            var driverCode = group.Select(x => InstallationHardwareCatalog.CanonicalDriverCode(CatalogCode(x.DriverCode)))
+                .OfType<string>().FirstOrDefault();
             var boardCode = group.Select(x => CatalogCode(x.SensorBoardCode)).OfType<string>().FirstOrDefault();
             var firmwareId = group.Select(x => x.FirmwareDriverId).FirstOrDefault(x => x > 0);
             var type = new InventoryDeviceType { Sku = group.Key, Title = group.First(x => !string.IsNullOrWhiteSpace(x.Title)).Title!.Trim().Normalize(),
@@ -290,11 +294,8 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
         {
             var entry = entries[i];
             var productId = products[NormalizeSku(entry.Sku)].Id;
-            var device = new InventoryDevice { ProductId = productId, DeviceCode = entry.DeviceCode,
-                PurchasePrice = entry.PurchasePrice, BatchCode = entry.BatchCode, Supplier = entry.Supplier,
-                ImportDate = entry.ImportDate ?? today, Note = entry.Note, Status = InventoryDeviceStatus.Available };
-            receipt.Devices.Add(device);
-            db.Add(new StockMovement { Device = device, ActorId = actorId, CreatedAt = now, Status = device.Status });
+            AddReceivedDevice(receipt, productId, entry.DeviceCode, entry.ImportDate ?? today,
+                entry.PurchasePrice, entry.BatchCode, entry.Supplier, entry.Note);
         }
         db.Add(receipt);
         try { await db.SaveChangesAsync(ct); }
@@ -306,6 +307,18 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
         await RentalStock.GrantInstallationSupplementsAsync(db, typeIds, now, ct);
         await transaction.CommitAsync(ct);
         return receipt.Id;
+    }
+
+    private void AddReceivedDevice(StockImport receipt, int productId, string serial, DateOnly date,
+        decimal? price, string? batch, string? supplier, string? note)
+    {
+        var device = new InventoryDevice
+        {
+            ProductId = productId, DeviceCode = serial, ImportDate = date, PurchasePrice = price, BatchCode = batch,
+            Supplier = supplier, Note = note, Status = InventoryDeviceStatus.Available
+        };
+        receipt.Devices.Add(device);
+        db.Add(new StockMovement { Device = device, ActorId = receipt.ActorId, CreatedAt = receipt.CreatedAt, Status = device.Status });
     }
 
     private static string NormalizeSku(string sku) => sku.Trim().ToUpperInvariant();
@@ -344,10 +357,12 @@ public sealed class InventoryRepository(AppDbContext db, TimeProvider clock) : I
 
     private static string? ValidateType(IEnumerable<StockEntry> entries, InventoryDeviceType? current)
     {
-        var drivers = entries.Select(x => CatalogCode(x.DriverCode)).OfType<string>().Distinct().ToArray();
+        var drivers = entries.Select(x => InstallationHardwareCatalog.CanonicalDriverCode(CatalogCode(x.DriverCode)))
+            .OfType<string>().Distinct().ToArray();
         var boards = entries.Select(x => CatalogCode(x.SensorBoardCode)).OfType<string>().Distinct().ToArray();
         if (drivers.Length > 1 || boards.Length > 1 || drivers.Length + boards.Length > 1 ||
-            drivers.Any(code => InstallationHardwareCatalog.Driver(code) is null || current is not null && code != current.DriverCode) ||
+            drivers.Any(code => InstallationHardwareCatalog.Driver(code) is null ||
+                current is not null && code != InstallationHardwareCatalog.CanonicalDriverCode(current.DriverCode)) ||
             boards.Any(code => InstallationHardwareCatalog.Board(code) is null || current is not null && code != current.SensorBoardCode))
             return "Driver hoặc profile board không hợp lệ hoặc mâu thuẫn trong cùng SKU.";
         var specifications = entries.Select(x => NormalizeSpecifications(x.TechnicalSpecifications))

@@ -1,6 +1,6 @@
 namespace FarmMonitoring.Domain.Entities;
 
-public enum CropConversionStatus { Consulting, Planning, Completed, Cancelled, Exception, PlanReview, EstimateOffered, EstimateExpired, ReadyForFieldWork, ReadyWithoutFieldWork, EstimateDeclined, Reconsulting }
+public enum CropConversionStatus { Consulting, Planning, Completed, Cancelled, Exception, PlanReview, EstimateOffered, EstimateExpired, ReadyForFieldWork, ReadyWithoutFieldWork, EstimateDeclined, Reconsulting, AwaitingOwnerResult, AwaitingPayment, AwaitingSettlement }
 public enum CropFlexAllocationStatus { Held, Released, Consumed }
 public enum CropConversionPlanStatus { Draft, Submitted, Returned, Approved }
 public enum CropConversionEstimateStatus { Offered, Accepted, Expired, Cancelled, Declined }
@@ -24,6 +24,15 @@ public sealed class CropConversion
     public string? CancellationReason { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }
     public int? CancelledById { get; set; }
+    public DateTimeOffset? ExecutionDeadlineAt { get; set; }
+    public DateTimeOffset? ResultPublishedAt { get; set; }
+    public int? ResultPublishedById { get; set; }
+    public string? ResultSnapshotJson { get; set; }
+    public string? ResultHash { get; set; }
+    public DateTimeOffset? ResultAcceptedAt { get; set; }
+    public DateTimeOffset? CompletedAt { get; set; }
+    public int? CompletedById { get; set; }
+    public string? ExecutionIssue { get; set; }
 }
 
 public sealed class CropFlexAllocation
@@ -36,6 +45,25 @@ public sealed class CropFlexAllocation
     public CropFlexAllocationStatus Status { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? SettledAt { get; set; }
+    public long ReleasedAmountVnd { get; set; }
+}
+
+public sealed class CropConversionSettlement
+{
+    public int Id { get; set; }
+    public int ConversionId { get; set; }
+    public int EstimateId { get; set; }
+    public int? AcceptanceId { get; set; }
+    public int Version { get; set; }
+    public string Sha256 { get; set; } = "";
+    public string SnapshotJson { get; set; } = "";
+    public int PublishedById { get; set; }
+    public DateTimeOffset PublishedAt { get; set; }
+    public int? AcceptedById { get; set; }
+    public DateTimeOffset? AcceptedAt { get; set; }
+    public string? Consent { get; set; }
+    public byte[]? ConfirmationPdf { get; set; }
+    public string? PdfSha256 { get; set; }
 }
 
 public sealed class CropConversionPlan

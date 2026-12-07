@@ -40,6 +40,8 @@ public sealed class InstallationStockSerial
     public InventoryDevice Device { get; set; } = null!;
     public int? ProposalLineId { get; set; }
     public int? RentalSupplementLineId { get; set; }
-    public int? LineKey => ProposalLineId ?? -RentalSupplementLineId;
+    public int? CropConversionLineNo { get; set; }
+    public int? LineKey => ProposalLineId ?? -RentalSupplementLineId ?? -CropConversionLineNo;
     public DateTimeOffset? ReleasedAt { get; set; }
+    public DateTimeOffset? FieldUnavailableAt { get; set; }
 }

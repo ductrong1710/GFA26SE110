@@ -7,5 +7,7 @@ public interface IDeviceIncidentRepository
 {
     Task<PagedResult<DeviceIncidentSummary>> ListAsync(int actorId, PageQuery query, CancellationToken ct);
     Task<DeviceIncidentDetail> GetAsync(int id, int actorId, CancellationToken ct);
+    Task<PagedResult<ReportableContract>> ReportableContractsAsync(int actorId, PageQuery query, DateTimeOffset now, CancellationToken ct);
+    Task<ReportableContractDevices> ReportableDevicesAsync(int actorId, int contractId, DateTimeOffset now, CancellationToken ct);
     Task<int> CreateAsync(int actorId, CreateDeviceIncidentRequest request, List<EvidenceImage> images, DateTimeOffset now, CancellationToken ct);
 }

@@ -33,7 +33,7 @@ public sealed class MaintenanceScheduleApiTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.Unauthorized, (await visitor.GetAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(path)).StatusCode);
         var email = $"schedule-tech-{Guid.NewGuid():N}@example.com";
-        var tech = await Data(await admin.PostAsJsonAsync("/api/users", new { email, fullName = "Schedule technician", password = "Test-password-123!", roles = new[] { "Technician" } }));
+        var tech = await Data(await factory.CreateFixtureUserAsync(admin, new { email, fullName = "Schedule technician", password = "Test-password-123!", roles = new[] { "Technician" } }));
         using var technician = await Login(email);
         var request = new MaintenanceScheduleRequest(null, "UAV", "Quarterly service", 90, DateTimeOffset.UtcNow.AddDays(1), tech.GetProperty("id").GetInt32(), true, 0);
         Assert.Equal(HttpStatusCode.Forbidden, (await technician.PostAsJsonAsync(path, request)).StatusCode);
@@ -69,7 +69,7 @@ public sealed class MaintenanceScheduleApiTests(ApiFactory factory)
     {
         using var admin = await Login("admin@example.com");
         var email = $"device-schedule-{Guid.NewGuid():N}@example.com";
-        var tech = await Data(await admin.PostAsJsonAsync("/api/users", new { email, fullName = "Device technician", password = "Test-password-123!", roles = new[] { "Technician" } }));
+        var tech = await Data(await factory.CreateFixtureUserAsync(admin, new { email, fullName = "Device technician", password = "Test-password-123!", roles = new[] { "Technician" } }));
         await using var scope = factory.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = DateTimeOffset.UtcNow;
         var farm = new Farm { Name = "Maintenance scope", CreatedAt = now };

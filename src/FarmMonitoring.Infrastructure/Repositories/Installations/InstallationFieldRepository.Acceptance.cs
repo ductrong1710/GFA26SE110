@@ -19,11 +19,15 @@ public sealed partial class InstallationFieldRepository
     private async Task<AcceptanceAccess> AcceptanceAccessAsync(int jobId, int actor, bool write, CancellationToken ct)
     {
         if (write)
+        {
             await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actor} FOR UPDATE").LoadAsync(ct);
+            await CropConversionInstallation.LockForJobAsync(db, jobId, ct);
+        }
         var job = await (write ? db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {jobId} FOR UPDATE")
                 : db.InstallationJobs.AsNoTracking()).SingleOrDefaultAsync(x => x.Id == jobId, ct)
             ?? throw new NotFoundException("Không tìm thấy nhiệm vụ lắp đặt.");
-        var request = await db.InstallationRequests.AsNoTracking().Include(x => x.Farm).Include(x => x.Owner).Include(x => x.Proposal)
+        var request = await db.InstallationRequests.AsNoTracking().Include(x => x.CropConversionEstimate)
+            .Include(x => x.Farm).Include(x => x.Owner).Include(x => x.Proposal)
             .ThenInclude(x => x.Consultation).Include(x => x.Proposal).ThenInclude(x => x.Lines)
             .SingleAsync(x => x.Id == job.InstallationRequestId, ct);
         var roles = await db.UserRoles.Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
@@ -32,7 +36,10 @@ public sealed partial class InstallationFieldRepository
         var admin = roles.Contains(RoleNames.FarmAdministrator);
         var technician = roles.Contains(RoleNames.Technician) && job.TechnicianId == actor;
         if (!owner && !admin && !technician) throw AccessDeniedException.OutsideScope();
-        if (request.SurveyZoneLinksJson is null && request.RentalSupplementId is null) throw new NotFoundException("Hồ sơ này dùng quy trình nghiệm thu lịch sử.");
+        if (request.SurveyZoneLinksJson is null && request.RentalSupplementId is null && request.CropConversionEstimateId is null)
+            throw new NotFoundException("Hồ sơ này dùng quy trình nghiệm thu lịch sử.");
+        if (write && request.CropConversionEstimateId.HasValue)
+            CropConversionInstallation.RequireReady(await CropConversionInstallation.LoadAsync(db, request, ct), clock.GetUtcNow());
         return new(job, request, owner, admin);
     }
 
@@ -112,7 +119,8 @@ public sealed partial class InstallationFieldRepository
             row.ImagesJson is null ? [] : Read<EvidenceImageData[]>(row.ImagesJson), req.RentalSupplementId,
             snapshot.ActualGeometry?.Farm?.AreaM2, snapshot.ActualGeometry is not null,
             (await ZoneExpansionRepository.ForProposalAsync(db, req.ProposalId, ct))?.Id,
-            test?.Results?.Count(result => result.Status == InstallationTestSensorStatus.Passed), test?.Results?.Length);
+            test?.Results?.Count(result => result.Status == InstallationTestSensorStatus.Passed), test?.Results?.Length,
+            req.CropConversionEstimate?.ConversionId, snapshot.CropActions);
     }
 
     private async Task<AcceptanceDevice[]> AcceptanceDevicesAsync(int farmId, int jobId, FieldDevice[] main,
@@ -173,7 +181,14 @@ public sealed partial class InstallationFieldRepository
 
         ElectronicRental? rental = null;
         var expansion = await ZoneExpansionRepository.ForProposalAsync(db, access.Request.ProposalId, ct);
-        if (input.Agree && expansion is not null)
+        var isCrop = access.Request.CropConversionEstimateId is not null;
+        if (input.Agree && isCrop)
+        {
+            var conversion = await db.Set<CropConversionEstimate>().Where(x => x.Id == access.Request.CropConversionEstimateId)
+                .Select(x => x.Conversion).SingleAsync(ct);
+            conversion.Status = CropConversionStatus.AwaitingSettlement;
+        }
+        else if (input.Agree && expansion is not null)
         {
             expansion = await ZoneExpansionRepository.LockAsync(db, expansion.Id, ct);
             await ZoneExpansionRepository.RequireInstallationAsync(db, expansion, now, ct);
@@ -208,11 +223,13 @@ public sealed partial class InstallationFieldRepository
         row.AffectedSerialIds = serials;
         row.ImagesJson = Write(photos);
         access.Job.Status = !input.Agree ? InstallationJobStatus.AWAITING_ACCEPTANCE_RESOLUTION
-            : expansion is not null || rental?.AcceptanceId == row.Id || access.Request.RentalSupplementId.HasValue ? InstallationJobStatus.AWAITING_RENTAL_BALANCE : InstallationJobStatus.AWAITING_CONTRACT_CONFIRMATION;
+            : isCrop || expansion is not null || rental?.AcceptanceId == row.Id || access.Request.RentalSupplementId.HasValue
+                ? InstallationJobStatus.AWAITING_RENTAL_BALANCE : InstallationJobStatus.AWAITING_CONTRACT_CONFIRMATION;
         access.Job.Revision++;
         var admins = await WorkflowNotifications.RecipientsForRoleAsync(db, RoleNames.FarmAdministrator, ct);
         NotifyAcceptance(admins, jobId, input.Agree ? "Khách hàng đã nghiệm thu lắp đặt" : Complaint,
-            input.Agree ? expansion is not null ? "Khách hàng đã nghiệm thu Zone mới. Chờ báo giá chính thức."
+            input.Agree ? isCrop ? "Khách hàng đã nghiệm thu công tác chuyển cây. Chờ chốt chi phí."
+                : expansion is not null ? "Khách hàng đã nghiệm thu Zone mới. Chờ báo giá chính thức."
                 : rental?.AcceptanceId == row.Id
                 ? "Khách hàng đã nghiệm thu. Mở hợp đồng để theo dõi thanh toán và kích hoạt dịch vụ."
                 : "Khách hàng đã nghiệm thu. Hồ sơ chờ xác nhận hợp đồng."
@@ -222,10 +239,13 @@ public sealed partial class InstallationFieldRepository
                 $"Hợp đồng HĐ-{rental.Id} đã đủ điều kiện thanh toán số tiền thuê còn lại.", now);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        if (snapshot.BasisTestId is null && rental is { BalanceVnd: 0 } && rental.AcceptanceId == row.Id)
+        if (rental is not null && rental.AcceptanceId == row.Id)
         {
             await transaction.DisposeAsync();
-            await ElectronicRentalRepository.TryActivateAsync(db, rental.Id, now, ct);
+            if (rental.BalanceVnd == 0)
+                await ElectronicRentalRepository.TryActivateAsync(db, rental.Id, now, ct);
+            else
+                await rentals.TryCheckoutAfterAcceptanceAsync(actor, rental.Id, payOs, ct);
         }
     }
 

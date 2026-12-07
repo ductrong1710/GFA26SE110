@@ -19,6 +19,7 @@ public sealed class DeviceProposalConfiguration : IEntityTypeConfiguration<Devic
         b.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(4000);
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(30);
         b.Property(x => x.PlanConfirmedByUserId).HasColumnName("plan_confirmed_by_user_id");
+        b.Property(x => x.DepositConfigurationFailedAt).HasColumnName("deposit_configuration_failed_at");
         b.Property(x => x.PlanConfirmedAt).HasColumnName("plan_confirmed_at");
         b.Property(x => x.PlanConfirmationNote).HasColumnName("plan_confirmation_note").HasMaxLength(2000);
         b.Property(x => x.DepositConfirmedByUserId).HasColumnName("deposit_confirmed_by_user_id");

@@ -205,7 +205,7 @@ public sealed class PayOsServiceTests
         public PayOsTransaction? RentalTransaction { get; private set; }
         public int WebhookCalls { get; private set; }
         public Task<int?> FindApprovedRentalProposalIdAsync(int consultationId, CancellationToken ct) => Task.FromResult<int?>(null);
-        public Task<(PayOsTransaction Transaction, bool Created)> ReserveRentalDepositAsync(int consultationId, int proposalId, int actor, DateTimeOffset now, CancellationToken ct)
+        public Task<(PayOsTransaction Transaction, bool Created)> ReserveRentalDepositAsync(int consultationId, int proposalId, int actor, DateTimeOffset now, CancellationToken ct, bool firstOnly = false)
         {
             if (RentalTransaction is not null) return Task.FromResult((RentalTransaction, false));
             RentalTransaction = new PayOsTransaction { OrderCode = 876543210, PaymentType = "RENTAL_DEPOSIT", RentalProposalId = proposalId,

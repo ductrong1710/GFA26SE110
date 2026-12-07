@@ -16,6 +16,7 @@ public static class MissionRules
 
 public sealed class Mission
 {
+    public int? RentalRetrievalId { get; set; }
     public int PlanRevision { get; set; }
     public string? LaunchSession { get; set; }
     public DateTimeOffset? LaunchReadyAt { get; set; }

@@ -38,7 +38,7 @@ public sealed class FarmAccessRepository(AppDbContext db, TimeProvider clock) : 
         return resource switch
         {
             FarmResource.Zone => db.Zones.Where(x => ids.Contains(x.Id)).Select(x => new ResourceFarmReference(x.Id, x.FarmId, expired.Contains(x.Id), pending.Contains(x.Id))).ToArrayAsync(ct),
-            FarmResource.SensorNode => db.SensorNodes.Where(x => ids.Contains(x.Id)).Select(x => new ResourceFarmReference(x.Id, x.Zone.FarmId, expired.Contains(x.ZoneId) || x.PendingRentalSupplementId != null, pending.Contains(x.ZoneId))).ToArrayAsync(ct),
+            FarmResource.SensorNode => db.SensorNodes.Where(x => ids.Contains(x.Id)).Select(x => new ResourceFarmReference(x.Id, x.Zone.FarmId, expired.Contains(x.ZoneId) || x.PendingRentalSupplementId != null || x.PendingCropConversionId != null, pending.Contains(x.ZoneId))).ToArrayAsync(ct),
             _ => throw new ArgumentOutOfRangeException(nameof(resource))
         };
     }
@@ -51,8 +51,8 @@ public sealed class FarmAccessRepository(AppDbContext db, TimeProvider clock) : 
         {
             FarmResource.Farm => db.Farms.Where(x => x.Id == id).Select(x => new ResourceFarm(x.Id, null, false)).SingleOrDefaultAsync(ct),
             FarmResource.Zone => db.Zones.Where(x => x.Id == id).Select(x => new ResourceFarm(x.FarmId, null, expired.Contains(x.Id), pending.Contains(x.Id))).SingleOrDefaultAsync(ct),
-            FarmResource.SensorNode => db.SensorNodes.Where(x => x.Id == id).Select(x => new ResourceFarm(x.Zone.FarmId, null, expired.Contains(x.ZoneId) || x.PendingRentalSupplementId != null, pending.Contains(x.ZoneId))).SingleOrDefaultAsync(ct),
-            FarmResource.SensorChannel => db.SensorChannels.Where(x => x.Id == id).Select(x => new ResourceFarm(x.SensorNode.Zone.FarmId, null, expired.Contains(x.SensorNode.ZoneId) || x.PendingRentalSupplementId != null, pending.Contains(x.SensorNode.ZoneId))).SingleOrDefaultAsync(ct),
+            FarmResource.SensorNode => db.SensorNodes.Where(x => x.Id == id).Select(x => new ResourceFarm(x.Zone.FarmId, null, expired.Contains(x.ZoneId) || x.PendingRentalSupplementId != null || x.PendingCropConversionId != null, pending.Contains(x.ZoneId))).SingleOrDefaultAsync(ct),
+            FarmResource.SensorChannel => db.SensorChannels.Where(x => x.Id == id).Select(x => new ResourceFarm(x.SensorNode.Zone.FarmId, null, expired.Contains(x.SensorNode.ZoneId) || x.PendingRentalSupplementId != null || x.PendingCropConversionId != null || x.SensorNode.PendingCropConversionId != null, pending.Contains(x.SensorNode.ZoneId))).SingleOrDefaultAsync(ct),
             FarmResource.Mission => db.Missions.Where(x => x.Id == id).Select(x => new ResourceFarm(x.FarmId, x.CreatedByUserId, false)).SingleOrDefaultAsync(ct),
             FarmResource.Alert => FarmAccessQuery.OperationalAlerts(db).Where(x => x.Id == id).Select(x => new ResourceFarm(
                 x.SensorChannel != null || x.SensorNode != null

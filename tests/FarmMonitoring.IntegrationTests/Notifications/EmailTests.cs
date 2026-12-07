@@ -13,6 +13,68 @@ namespace FarmMonitoring.IntegrationTests;
 [Collection("PostgreSQL Auth")]
 public class EmailTests(ApiFactory factory)
 {
+    [Fact]
+    public async Task Maintenance_email_uses_fixture_mailbox_even_with_external_smtp_configured()
+    {
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Email:Enabled"] = "true", ["Email:WorkerEnabled"] = "false",
+                ["Email:Host"] = "smtp.gmail.com", ["Email:FromAddress"] = "sender@example.test"
+            })));
+        await using var scope = host.Services.CreateAsyncScope();
+        var sender = Assert.IsType<TestMailbox>(scope.ServiceProvider.GetRequiredService<IEmailSender>());
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var user = await db.Users.FirstAsync(x => x.IsActive);
+        var notice = new Notification
+        {
+            UserId = user.Id, Channel = NotificationChannel.EMAIL, Subject = "Maintenance due",
+            Message = "Inspect fixture gateway.", Status = NotificationStatus.PENDING, CreatedAt = DateTimeOffset.UtcNow
+        };
+        db.Notifications.Add(notice);
+        await db.SaveChangesAsync();
+
+        await using var delivery = host.Services.CreateAsyncScope();
+        var service = delivery.ServiceProvider.GetRequiredService<EmailDeliveryService>();
+        await service.RunOnceAsync(default);
+        await service.RunOnceAsync(default);
+
+        var message = Assert.Single(sender.Messages, x => x.NotificationId == notice.Id);
+        Assert.Equal(user.Email, message.Recipient);
+        Assert.Equal(notice.Subject, message.Subject);
+        Assert.Equal(notice.Message, message.Body);
+        Assert.Equal(NotificationStatus.SENT, (await db.Notifications.AsNoTracking().SingleAsync(x => x.Id == notice.Id)).Status);
+    }
+
+    [Theory]
+    [InlineData("/app/rental-contracts/electronic/42")]
+    [InlineData("/app/payments/rental-deposits/18/52")]
+    public async Task PaymentNotificationEmailUsesConfiguredPublicHost(string path)
+    {
+        const string appUrl = "https://current-farm.example.test";
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var user = await db.Users.FirstAsync(x => x.IsActive);
+        var notice = new Notification
+        {
+            UserId = user.Id, Channel = NotificationChannel.EMAIL, Subject = "Payment is available",
+            Message = $"Payment is available. {path}", Status = NotificationStatus.PENDING,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+        db.Notifications.Add(notice);
+        await db.SaveChangesAsync();
+
+        await using var delivery = factory.Services.CreateAsyncScope();
+        var settings = new EmailDeliverySettings { Enabled = true, ConsultationAppUrl = appUrl };
+        var mailbox = new TestMailbox(settings);
+        var service = new EmailDeliveryService(delivery.ServiceProvider.GetRequiredService<IEmailDeliveryRepository>(),
+            mailbox, settings, TimeProvider.System);
+        await service.RunOnceAsync(default);
+
+        var message = Assert.Single(mailbox.Messages, item => item.NotificationId == notice.Id);
+        Assert.Equal($"Payment is available.\n\nMở hồ sơ: {appUrl}{path}", message.Body);
+    }
+
     private sealed class FakeSender : IEmailSender
     {
         public ConcurrentBag<int> Sent { get; } = [];

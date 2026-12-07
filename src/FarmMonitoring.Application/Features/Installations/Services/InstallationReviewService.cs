@@ -23,7 +23,8 @@ public sealed record InstallationDetail(int Id, int ConsultationId, int Proposal
     string? DepositConfirmationNote, int? ReviewedByUserId, DateTimeOffset? ReviewedAt, string? ReviewNote, IReadOnlyList<ProposalLineResponse> Lines,
     IReadOnlyList<EvidenceImageData> DepositBills, bool RequiresAcceptance, string CustomerName, string? Phone, string? Email,
     string FarmName, string FarmLocation, IReadOnlyList<InstallationZone> Zones, DateTimeOffset? DepositConfirmedAt,
-    DossierPayment? Payment, InstallationAssignment? Assignment, int? RentalSupplementId = null, int? ZoneExpansionId = null);
+    DossierPayment? Payment, InstallationAssignment? Assignment, int? RentalSupplementId = null, int? ZoneExpansionId = null,
+    int? CropConversionEstimateId = null, int? CropConversionId = null);
 
 public sealed class InstallationReviewValidator : AbstractValidator<InstallationReviewRequest>
 {
@@ -31,7 +32,8 @@ public sealed class InstallationReviewValidator : AbstractValidator<Installation
 }
 
 public sealed class InstallationReviewService(IInstallationRepository repository, ICurrentUser current, IAuthRepository users,
-    ConsultationService consultations, IValidator<PageQuery> pages, IValidator<InstallationReviewRequest> validator, TimeProvider clock)
+    ConsultationService consultations, IValidator<PageQuery> pages, IValidator<InstallationReviewRequest> validator, TimeProvider clock,
+    IFarmAccessRepository farmAccess)
 {
     private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
     public async Task<PagedResult<InstallationSummary>> ListAsync(InstallationRequestQuery query, CancellationToken ct)
@@ -91,15 +93,19 @@ public sealed class InstallationReviewService(IInstallationRepository repository
     public async Task<InstallationDetail> GetAsync(int id, CancellationToken ct)
     {
         var row = await repository.GetAsync(id, ct) ?? throw new NotFoundException("Installation request not found.");
-        if (row.RentalSupplementId is int supplement)
+        if (row.RentalSupplementId.HasValue || row.CropConversionEstimateId.HasValue)
         {
             var actor = await users.GetUserByIdAsync(Actor, ct);
-            if (actor is null || !actor.UserRoles.Any(x => x.Role.Name == RoleNames.FarmAdministrator) && row.OwnerId != Actor)
+            if (actor is not { IsActive: true } || !actor.UserRoles.Any(x => x.Role.Name == RoleNames.FarmAdministrator) &&
+                (row.OwnerId != Actor || row.CropConversionEstimateId.HasValue &&
+                    (!actor.UserRoles.Any(x => x.Role.Name == RoleNames.FarmOwner) ||
+                     !await farmAccess.IsUserAssignedToFarmAsync(Actor, row.FarmId, ct))))
                 throw AccessDeniedException.OutsideScope();
             var job = await repository.GetAssignmentAsync(id, ct);
             return new(row.Id, 0, 0, row.FarmId, row.OwnerId, row.Status.ToString(), row.SubmittedAt, null, null,
                 null, null, row.ReviewedByUserId, row.ReviewedAt, row.ReviewNote, [], [], true, row.Owner.FullName,
-                null, null, row.Farm.Name, row.Farm.Description ?? "", [], null, null, job, supplement);
+                null, null, row.Farm.Name, row.Farm.Description ?? "", [], null, null, job, row.RentalSupplementId,
+                CropConversionEstimateId: row.CropConversionEstimateId, CropConversionId: row.CropConversionEstimate?.ConversionId);
         }
         await consultations.EnsureRecordReadAsync(row.Proposal.ConsultationId, ct);
         var assignment = await repository.GetAssignmentAsync(id, ct);

@@ -23,7 +23,7 @@ public sealed class ServiceReplacementTests(ApiFactory factory)
     public async Task Plans_enforce_device_kind_farm_reservation_and_release_rejected_targets(bool sensor)
     {
         using var admin=await Login("admin@example.com");using var owner=await Login("owner@example.com");
-        var email=$"plan-kind-{Guid.NewGuid():N}@example.com";var techId=(await Data(await admin.PostAsJsonAsync("/api/users",new{email,fullName="Plan technician",password="Test-password-123!",roles=new[]{"Technician"}}))).GetProperty("id").GetInt32();using var tech=await Login(email);
+        var email=$"plan-kind-{Guid.NewGuid():N}@example.com";var techId=(await Data(await factory.CreateFixtureUserAsync(admin,new{email,fullName="Plan technician",password="Test-password-123!",roles=new[]{"Technician"}}))).GetProperty("id").GetInt32();using var tech=await Login(email);
         await using var scope=factory.Services.CreateAsyncScope();var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var farm=new Farm{Name="Typed plan farm",CreatedAt=DateTimeOffset.UtcNow};var other=new Farm{Name="Other farm",CreatedAt=DateTimeOffset.UtcNow};
         var uav=new Uav{Code=Guid.NewGuid().ToString("N"),Name="UAV",CreatedAt=DateTimeOffset.UtcNow};var oldGateway=new Gateway{Code=Guid.NewGuid().ToString("N"),Name="Old gateway",GatewayType="ESP32",CreatedAt=DateTimeOffset.UtcNow};var nextGateway=new Gateway{Code=Guid.NewGuid().ToString("N"),Name="New gateway",GatewayType="ESP32",CreatedAt=DateTimeOffset.UtcNow};

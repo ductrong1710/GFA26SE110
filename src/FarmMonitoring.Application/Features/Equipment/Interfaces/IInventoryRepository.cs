@@ -30,8 +30,8 @@ public sealed record StockEvent(int Id, int StockImportId, string DeviceCode, in
     InventoryDeviceStatus? PreviousStatus, InventoryDeviceStatus Status, string? Reason, int? InstallationJobId = null,
     string? FarmName = null, string? ZoneName = null, string? FaultReason = null);
 public sealed record StockReceipt(int Id, int ActorId, DateTimeOffset CreatedAt, string? SourceFile,
-    int Quantity, decimal? PurchaseTotal, InventoryDevice[] Devices);
-public sealed record StockReceiptSummary(int Id, int ActorId, DateTimeOffset CreatedAt, string? SourceFile, int Quantity, decimal? PurchaseTotal);
+    int Quantity, decimal? PurchaseTotal, InventoryDevice[] Devices, string? Code = null);
+public sealed record StockReceiptSummary(int Id, int ActorId, DateTimeOffset CreatedAt, string? SourceFile, int Quantity, decimal? PurchaseTotal, string? Code = null);
 
 public interface IInventoryRepository
 {
@@ -46,5 +46,7 @@ public interface IInventoryRepository
     Task<PagedResult<StockReceiptSummary>> ReceiptsAsync(PageQuery page, CancellationToken ct);
     Task<StockImportRow[]> PreviewAsync(StockEntry[] entries, CancellationToken ct);
     Task<int> ImportAsync(StockEntry[] entries, int actorId, CancellationToken ct, string? sourceFile = null, bool newType = false);
+    Task<InventoryWorkbookPreview> PreviewWorkbookAsync(InventoryWorkbookInput workbook, CancellationToken ct);
+    Task<InventoryWorkbookResult> ImportWorkbookAsync(InventoryWorkbookInput workbook, int actorId, string sourceFile, string workbookHash, CancellationToken ct);
     Task ChangeStatusAsync(int id, StockStatusRequest request, int actorId, CancellationToken ct);
 }

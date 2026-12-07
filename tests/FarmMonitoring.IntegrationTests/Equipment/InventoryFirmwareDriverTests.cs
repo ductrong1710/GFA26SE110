@@ -74,15 +74,24 @@ public sealed class InventoryFirmwareDriverTests(ApiFactory factory)
         byte[] Workbook(bool previous = false, bool mismatch = false)
         {
             using var book = new XLWorkbook(new MemoryStream(template));
-            var sheet = book.Worksheet("Nhập kho");
-            Assert.Equal("FirmwareDriverId", sheet.Cell("N1").GetString());
+            var categories = book.Worksheet("Danh_Muc");
+            categories.Cell("A2").Value = "SENSORS"; categories.Cell("B2").Value = "Sensors";
+            var sheet = book.Worksheet("San_Pham");
+            Assert.Equal("FirmwareDriverId", sheet.Cell("K1").GetString());
             using var picture = new MemoryStream(Convert.FromBase64String(Png));
-            sheet.AddPicture(picture).MoveTo(sheet.Cell("A2"));
-            sheet.Cell("B2").Value = "Excel sensor"; sheet.Cell("C2").Value = sku;
-            sheet.Cell("F2").Value = sku + "-1"; sheet.Cell("N2").Value = id;
-            sheet.Cell("C3").Value = sku; sheet.Cell("F3").Value = sku + "-2";
-            if (mismatch) sheet.Cell("N3").Value = int.MaxValue;
-            if (previous) sheet.Column(14).Delete();
+            sheet.AddPicture(picture).MoveTo(sheet.Cell("D2"));
+            sheet.Cell("A2").Value = sku; sheet.Cell("B2").Value = "SENSORS";
+            sheet.Cell("C2").Value = "Excel sensor"; sheet.Cell("F2").Value = "DHT11";
+            sheet.Cell("I2").Value = "SENSOR"; sheet.Cell("K2").Value = mismatch ? int.MaxValue : id;
+            var serials = book.Worksheet("Nhap_Kho_Serial");
+            for (var row = 2; row <= 3; row++)
+            {
+                serials.Cell(row,1).Value = "R-" + sku;
+                serials.Cell(row,2).Value = DateTime.UtcNow.Date;
+                serials.Cell(row,3).Value = sku; serials.Cell(row,4).Value = sku + "-" + (row-1);
+                serials.Cell(row,5).Value = 1000;
+            }
+            if (previous) { sheet.Cell("K1").Clear(); sheet.Cell("K2").Clear(); }
             using var output = new MemoryStream(); book.SaveAs(output); return output.ToArray();
         }
         async Task<HttpResponseMessage> Upload(byte[] bytes, bool preview)
@@ -92,8 +101,8 @@ public sealed class InventoryFirmwareDriverTests(ApiFactory factory)
             return await admin.PostAsync(Root + "/imports/excel" + (preview ? "/preview" : ""), form);
         }
         var valid = Workbook();
-        Assert.All((await Data(await Upload(valid, true))).EnumerateArray(), row => Assert.Equal(JsonValueKind.Null, row.GetProperty("error").ValueKind));
-        Assert.All((await Data(await Upload(Workbook(mismatch: true), true))).EnumerateArray(), row => Assert.Equal(JsonValueKind.String, row.GetProperty("error").ValueKind));
+        Assert.Empty((await Data(await Upload(valid, true))).GetProperty("issues").EnumerateArray());
+        Assert.Contains((await Data(await Upload(Workbook(mismatch: true), true))).GetProperty("issues").EnumerateArray(), row => row.GetProperty("column").GetString() == "FirmwareDriverId");
         var pendingSku = sku;
         sku = Guid.NewGuid().ToString("N");
         await Data(await Upload(Workbook(), false));

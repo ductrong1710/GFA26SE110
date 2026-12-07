@@ -23,11 +23,13 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         double? Latitude = null, double? Longitude = null,
         FarmMonitoring.Application.Features.Farms.BoundaryPolygon? Boundary = null);
     public sealed record DocumentInfo(int Version, int TermsVersionId, string Sha256, DateTimeOffset PublishedAt, DateTimeOffset? AcceptedAt);
-    public sealed record ZonePeriod(int SurveyZoneId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, DateTimeOffset[] MaintenanceDates);
+    public sealed record ZonePeriod(int SurveyZoneId, DateTimeOffset StartsAt, DateTimeOffset EndsAt,
+        DateTimeOffset[] MaintenanceDates, int ZoneId);
     public sealed record View(int Id, int ProposalId, int? RequestId, int? JobId, int? AcceptanceId, Snapshot Snapshot,
         long RentalVnd, long DepositVnd, long CropFlexVnd, long BalanceVnd, string Status, bool Admin,
         bool CanPublish, bool CanConfirm, bool CanCheckout, DocumentInfo? Document, DateTimeOffset? BalanceVerifiedAt,
-        DateTimeOffset? ActivatedAt, DateTimeOffset? WarrantyEndsAt, ZonePeriod[] ZonePeriods);
+        DateTimeOffset? ActivatedAt, DateTimeOffset? WarrantyEndsAt, ZonePeriod[] ZonePeriods,
+        DateTimeOffset? FarmEndsAt, RentalCancellation? Cancellation, bool CanCancel = false, string? PaymentStage = null);
     private sealed record Actor(int Id, bool Admin);
 
     private async Task<Actor> ActorAsync(int id, CancellationToken ct)
@@ -74,7 +76,23 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         var rental = await AccessAsync(actor, id, false, ct);
         await db.Entry(rental).Collection(x => x.Zones).LoadAsync(ct);
         var job = await db.InstallationJobs.AsNoTracking().FirstOrDefaultAsync(x => x.InstallationRequestId == rental.RequestId, ct);
-        return ToView(rental, actor, job, actor.Admin && await db.Set<RentalTermsVersion>().AnyAsync(ct));
+        var latest = await BalanceAttempts(db, id).AsNoTracking().OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+        var now = clock.GetUtcNow();
+        var view = ToView(rental, actor, job, actor.Admin && await db.Set<RentalTermsVersion>().AnyAsync(ct));
+        return view with
+        {
+            CanCancel = actor.Admin && EligibleForCancellation(rental, latest, now) && latest?.ProviderCode != "00",
+            PaymentStage = rental.BalanceConfigurationFailedAt != null || latest is { PaymentLinkId: null, Status: "FAILED" }
+                ? "LINK_CREATION_FAILED" : latest is not null ? PaymentView(latest, now).Status
+                : view.Status == "WAITING_BALANCE" && rental.BalanceVnd > 0 ? "NOT_CREATED" : null,
+            CanCheckout = view.CanCheckout && (rental.BalanceConfigurationFailedAt != null ||
+                latest is not null && latest.ProviderCode != "00" &&
+                (latest.Status is "FAILED" or "EXPIRED" or "RECONCILIATION_REQUIRED" ||
+                    latest.Status == "PENDING" && latest.ExpiresAt <= now)),
+            Cancellation = view.Cancellation is { } cancellation &&
+                await BalanceAttempts(db, id).AnyAsync(x => x.LatePaymentNoticeAt != null, ct)
+                ? cancellation with { FinancialReviewRequired = true } : view.Cancellation
+        };
     }
 
     public async Task<object> AssignmentAsync(int user, int requestId, CancellationToken ct)
@@ -121,7 +139,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         {
             Company = input.Company.Trim(), Address = input.Address.Trim(), TaxId = input.TaxId.Trim(),
             Representative = input.Representative.Trim(), Contact = input.Contact.Trim(), Terms = input.Terms.Trim(),
-            VideoPolicyVersion = RentalTermsVersion.FirstWeekVideoPolicy,
+            VideoPolicyVersion = RentalTermsVersion.FirstWeekVideoPolicy, NonPaymentForfeiture = true,
             AuthorId = user, CreatedAt = clock.GetUtcNow()
         };
         db.Add(version);
@@ -211,8 +229,9 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         tables.Add(new("Tiến độ thanh toán theo thỏa thuận", ["Khoản mục", "Số tiền"], [350, 153], paymentRows,
             KeepTogether: true, Note: "Các khoản tiền trên thể hiện tiến độ thanh toán theo thỏa thuận tại thời điểm ký hợp đồng. Trạng thái thanh toán thực tế được cập nhật trên hệ thống SmartFarm."));
         body.AppendLine().AppendLine("ĐIỀU 3. THANH TOÁN VÀ XÁC NHẬN ĐIỆN TỬ")
-            .AppendLine("Tiến độ thanh toán gồm đợt đặt cọc (kèm phí CropFlex nếu đăng ký) và đợt thanh toán sau nghiệm thu. Chi tiết từng đợt được ghi trong bảng tiến độ thanh toán theo thỏa thuận. Bên thuê xác nhận hợp đồng qua tài khoản trên website.")
-            .AppendLine().AppendLine("ĐIỀU 4. QUYỀN SỬ DỤNG IoT, UAV VÀ DỮ LIỆU");
+            .AppendLine("Tiến độ thanh toán gồm đợt đặt cọc (kèm phí CropFlex nếu đăng ký) và đợt thanh toán sau nghiệm thu. Chi tiết từng đợt được ghi trong bảng tiến độ thanh toán theo thỏa thuận. Bên thuê xác nhận hợp đồng qua tài khoản trên website.");
+        if (terms.NonPaymentForfeiture) body.AppendLine(NonPaymentClause);
+        body.AppendLine().AppendLine("ĐIỀU 4. QUYỀN SỬ DỤNG IoT, UAV VÀ DỮ LIỆU");
         if (terms.VideoPolicyVersion == RentalTermsVersion.FirstWeekVideoPolicy)
         {
             body.AppendLine("Khách được sử dụng thiết bị và xem dữ liệu IoT trong phạm vi thuê. Trong suốt thời hạn thuê hợp lệ, Farm có 3 chuyến bay thu thập dữ liệu cảm biến mỗi ngày, lúc 08:00, 12:00 và 16:00 giờ Việt Nam.")
@@ -304,8 +323,10 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
     {
         var doc = Latest(rental);
         var profileStatus = Profile(rental)?.Status;
-        var status = rental.ActivatedAt.HasValue
-            ? CalendarMonths(rental.ActivatedAt.Value, ReadSnapshot(rental).Zones.Max(x => x.RentalMonths ?? 0)) <= clock.GetUtcNow() ? "EXPIRED" : "ACTIVE"
+        var farmEndsAt = rental.Zones.Count == 0 ? (DateTimeOffset?)null : rental.Zones.Max(x => x.EndsAt);
+        var status = rental.CancellationJson is not null ? "CANCELLED_AWAITING_RETRIEVAL"
+            : rental.ActivatedAt.HasValue
+            ? farmEndsAt <= clock.GetUtcNow() || farmEndsAt is null ? "EXPIRED" : "ACTIVE"
             : rental.BalanceVerifiedAt.HasValue || rental is { BalanceVnd: 0, AcceptanceId: not null } ? "ACTIVATION_REQUIRED"
             : rental.AcceptanceId.HasValue ? "WAITING_BALANCE"
             : doc is null ? rental.RequestId is null || profileStatus == "APPROVED" ? "WAITING_DOCUMENT"
@@ -317,10 +338,12 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         return new(rental.Id, rental.ProposalId, rental.RequestId, job?.Id, rental.AcceptanceId, ReadSnapshot(rental),
             rental.RentalVnd, rental.DepositVnd, rental.CropFlexVnd, rental.BalanceVnd, status, actor.Admin,
             actor.Admin && doc is null && rental.RequestId.HasValue && configured && Profile(rental)?.Status == "APPROVED", !actor.Admin && doc is { AcceptedAt: null },
-            !actor.Admin && status == "WAITING_BALANCE" && rental.BalanceVnd > 0,
+            actor.Admin && status == "WAITING_BALANCE" && rental.BalanceVnd > 0,
             doc is null ? null : new(doc.Version, doc.TermsVersionId, doc.Sha256, doc.PublishedAt, doc.AcceptedAt),
             rental.BalanceVerifiedAt, rental.ActivatedAt, rental.WarrantyEndsAt,
             rental.Zones.Select(x => new ZonePeriod(x.SurveyZoneId, x.StartsAt, x.EndsAt,
-                Enumerable.Range(1, (x.Months - 1) / 3).Select(n => CalendarMonths(x.StartsAt, n * 3)).ToArray())).ToArray());
+                Enumerable.Range(1, (x.Months - 1) / 3).Select(n => CalendarMonths(x.StartsAt, n * 3)).ToArray(), x.ZoneId)).ToArray(),
+            farmEndsAt,
+            actor.Admin && rental.CancellationJson is { } cancellation ? ReadCancellation(cancellation) : null);
     }
 }

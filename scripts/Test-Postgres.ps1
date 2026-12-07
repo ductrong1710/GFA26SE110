@@ -3,19 +3,29 @@ param(
     [string]$Dotnet = 'dotnet',
     [string]$Configuration = 'Debug',
     [switch]$NoRestore,
+    [switch]$NoBuild,
     [string]$Filter,
+    [ValidateSet('FarmMonitoring.UnitTests', 'FarmMonitoring.IntegrationTests')][string]$TestProject,
+    [ValidateRange(0, 64)]
+    [int]$MaxParallelThreads,
     [ValidatePattern('^[a-zA-Z0-9_.-]+\.log$')][string]$LogName = 'test-latest.log',
     [switch]$BrowserTests,
+    [switch]$ManualBrowser,
     [switch]$PaidBrowserTests,
     [switch]$VerifyBackup,
-    [ValidatePattern('^[a-z0-9-]+\.spec\.js$')][string]$BrowserSpec
+    [ValidatePattern('^[a-z0-9-]+\.spec\.js$')][string[]]$BrowserSpec
 )
 
 $ErrorActionPreference = 'Stop'
 # pg_ctl status uses exit code 3 for a stopped server. Check native exit codes explicitly.
 $PSNativeCommandUseErrorActionPreference = $false
+if ($ManualBrowser -and ($BrowserTests -or $PaidBrowserTests -or $BrowserSpec -or $VerifyBackup)) {
+    throw 'Select manual browser mode without another browser runner, spec or backup verification.'
+}
 if ($VerifyBackup -and -not $BrowserTests) { throw 'VerifyBackup requires BrowserTests to populate the disposable database.' }
 if ($BrowserTests -and $PaidBrowserTests) { throw 'Select one browser runner.' }
+if ($TestProject -and ($BrowserTests -or $PaidBrowserTests -or $ManualBrowser)) { throw 'TestProject selects a .NET test project only.' }
+$testTarget = @(if ($TestProject) { "tests/$TestProject/$TestProject.csproj" })
 if (-not $PostgresBin) { $PostgresBin = $env:POSTGRES_BIN }
 if (-not $PostgresBin) {
     $initdbCommand = Get-Command initdb.exe -ErrorAction SilentlyContinue
@@ -51,6 +61,8 @@ $dataPath = Join-Path $runPath 'data'
 $passwordPath = Join-Path $runPath 'password.txt'
 $PostgresBin = (Resolve-Path -LiteralPath $PostgresBin).Path
 $pgCtl = Join-Path $PostgresBin 'pg_ctl.exe'
+$previousTestMarker = $env:SMARTFARM_AUTOMATED_TEST
+$previousDisposableCluster = $env:SMARTFARM_DISPOSABLE_POSTGRES_RUN
 $previousConnection = $env:TEST_POSTGRES_CONNECTION
 $previousTestPsql = $env:TEST_POSTGRES_PSQL
 $workspaceCreated = $false
@@ -103,6 +115,13 @@ function Stop-TestPostgres {
         $stopCode = $LASTEXITCODE
         $status = & $pgCtl -D $dataPath status 2>&1
         $statusCode = $LASTEXITCODE
+        if ($stopCode -ne 0 -and $statusCode -eq 0) {
+            # A test cluster waiting on a Windows shutdown checkpoint can be discarded.
+            $stop = & $pgCtl -D $dataPath -m immediate -w -t 15 stop 2>&1
+            $stopCode = $LASTEXITCODE
+            $status = & $pgCtl -D $dataPath status 2>&1
+            $statusCode = $LASTEXITCODE
+        }
         if ($stopCode -ne 0 -and $statusCode -ne 3) {
             throw "pg_ctl stop failed (exit $stopCode): $stop"
         }
@@ -162,19 +181,26 @@ try {
     }
     $serverStatus = & $pgCtl -D $dataPath status 2>&1
     if ($LASTEXITCODE -ne 0) { throw "PostgreSQL start failed: $serverStatus" }
+    $env:SMARTFARM_AUTOMATED_TEST = "1"
+    $env:SMARTFARM_DISPOSABLE_POSTGRES_RUN = "1"
     $env:TEST_POSTGRES_CONNECTION = "Host=127.0.0.1;Port=$port;Database=postgres;Username=auth_test;Password=$testPassword;Include Error Detail=false"
     $env:TEST_POSTGRES_PSQL = Join-Path $PostgresBin 'psql.exe'
     if (-not $NoRestore) {
-        & $Dotnet restore
+        & $Dotnet restore @testTarget
         if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed.' }
     }
-    & $Dotnet build --no-restore --configuration $Configuration
-    if ($LASTEXITCODE -ne 0) { throw 'dotnet build failed.' }
+    if (!$NoBuild) {
+        $buildTarget = @(if ($BrowserTests -or $ManualBrowser) { 'src/FarmMonitoring.Api' } else { $testTarget })
+        & $Dotnet build @buildTarget --no-restore --configuration $Configuration
+        if ($LASTEXITCODE -ne 0) { throw 'dotnet build failed.' }
+    }
     if ($PaidBrowserTests) {
         $frontend = (Resolve-Path '../../FE').Path
+        $paidMailbox = Join-Path $runPath 'mail'
+        New-Item -ItemType Directory -Path $paidMailbox | Out-Null
         $paidEnvironment = @{
             E2E_API_URL = 'http://127.0.0.1:5191'
-            VITE_API_PROXY_TARGET = 'http://127.0.0.1:5191'
+            E2E_MAILBOX = $paidMailbox
             CONSULTATION_TEST_PSQL = $env:TEST_POSTGRES_PSQL
             ASPNETCORE_TEST_CONTENTROOT_FARMMONITORING_API = Join-Path $backendRoot 'src/FarmMonitoring.Api'
             Email__Enabled = 'false'
@@ -187,12 +213,8 @@ try {
         }
         $paidArgs = @('run', '--project', 'tests/FarmMonitoring.PaidBrowser', '--configuration', $Configuration, '-p:NuGetAudit=false')
         if ($NoRestore) { $paidArgs += '--no-restore' }
+        if ($NoBuild) { $paidArgs += '--no-build' }
         try {
-            Push-Location $frontend
-            try {
-                npm run build
-                if ($LASTEXITCODE -ne 0) { throw 'Browser fixture FE build failed.' }
-            } finally { Pop-Location }
             & $Dotnet @paidArgs -- "$frontend" (Join-Path $frontend playwright.config.js)
             if ($LASTEXITCODE -ne 0) { throw 'Isolated PayOS-mock browser tests failed.' }
         } finally {
@@ -202,8 +224,8 @@ try {
         }
         return
     }
-    if ($BrowserTests) {
-        $browserArgs = @{ Configuration = $Configuration }
+    if ($BrowserTests -or $ManualBrowser) {
+        $browserArgs = @{ Configuration = $Configuration; Manual = $ManualBrowser; RunPath = $runPath }
         if ($BrowserSpec) { $browserArgs.Spec = $BrowserSpec }
         $browserScript = Join-Path $backendRoot '../../FE/scripts/Test-Browser.ps1'
         if (!(Test-Path $browserScript)) { $browserScript = Join-Path $backendRoot '../frontend/scripts/Test-Browser.ps1' }
@@ -239,7 +261,8 @@ SELECT sequencename, last_value FROM pg_sequences WHERE schemaname = 'public' OR
         return
     }
     $filterArguments = if ($Filter) { @('--filter', $Filter) } else { @() }
-    & $Dotnet test --no-build --configuration $Configuration --logger 'console;verbosity=normal' --logger trx @filterArguments *> (Join-Path $backendRoot ('.local/' + $LogName))
+    $runnerSettings = if ($MaxParallelThreads -gt 0) { @('--', "xUnit.MaxParallelThreads=$MaxParallelThreads") } else { @() }
+    & $Dotnet test @testTarget --no-build --configuration $Configuration --logger 'console;verbosity=normal' --logger trx @filterArguments @runnerSettings *> (Join-Path $backendRoot ('.local/' + $LogName))
     $testResult = $LASTEXITCODE
     Get-Content (Join-Path $backendRoot ('.local/' + $LogName)) -Tail 90
     if ($testResult -ne 0) { throw "dotnet test failed. See .local/$LogName and TestResults." }
@@ -249,6 +272,8 @@ catch {
     throw
 }
 finally {
+    $env:SMARTFARM_AUTOMATED_TEST = $previousTestMarker
+    $env:SMARTFARM_DISPOSABLE_POSTGRES_RUN = $previousDisposableCluster
     $env:TEST_POSTGRES_CONNECTION = $previousConnection
     $env:TEST_POSTGRES_PSQL = $previousTestPsql
     if ($locationPushed) { Pop-Location }
@@ -270,4 +295,5 @@ finally {
             }
         }
     }
+    if (!$runFailed) { $global:LASTEXITCODE = 0 }
 }

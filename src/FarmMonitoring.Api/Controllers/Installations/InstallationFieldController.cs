@@ -91,6 +91,13 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
         return NoContent();
     }
 
+    [HttpGet("devices/{serialId:int}/image")]
+    public async Task<IActionResult> DeviceImage(int jobId, int serialId, CancellationToken ct)
+    {
+        var image = await field.DevicePhotoAsync(jobId, serialId, Actor, ct);
+        return File(image.Bytes, image.ContentType);
+    }
+
     [HttpPost("devices/{serialId:int}/receive")]
     public async Task<IActionResult> Receive(int jobId, int serialId, FieldVersion request, CancellationToken ct)
     {
@@ -123,6 +130,13 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
     public async Task<IActionResult> Schedule(int jobId, FieldSchedule request, CancellationToken ct)
     {
         await field.ScheduleAsync(jobId, Actor, request, clock.GetUtcNow(), ct);
+        return NoContent();
+    }
+
+    [HttpPost("trip/revise-schedule")]
+    public async Task<IActionResult> ReviseSchedule(int jobId, FieldDecision request, CancellationToken ct)
+    {
+        await field.ReturnSupplementScheduleAsync(jobId, Actor, request, clock.GetUtcNow(), ct);
         return NoContent();
     }
 }

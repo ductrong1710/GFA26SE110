@@ -1,3 +1,4 @@
+using FarmMonitoring.Application.Features.Alerts;
 using FarmMonitoring.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,10 +18,11 @@ internal static class WorkflowNotifications
     public static Task<int[]> RecipientsForRoleAsync(AppDbContext db, string role, CancellationToken ct) =>
         db.Users.Where(x => x.IsActive && x.UserRoles.Any(r => r.Role.Name == role)).Select(x => x.Id).ToArrayAsync(ct);
 
-    public static async Task AddWebForUserAsync(AppDbContext db, int userId, string subject, string message, DateTimeOffset now, CancellationToken ct)
+    public static async Task AddWebForUserAsync(AppDbContext db, int userId, string subject, string message, DateTimeOffset now,
+        CancellationToken ct, string? navigationPath = null)
     {
         if (await db.Users.AnyAsync(x => x.Id == userId && x.IsActive, ct))
-            AddChannel(db, userId, NotificationChannel.WEB, subject, message, now, false);
+            AddChannel(db, userId, NotificationChannel.WEB, subject, message, now, false, navigationPath);
     }
 
     public static void AddForUsers(AppDbContext db, IEnumerable<int> ids, string subject, string message, DateTimeOffset now, bool retryEmail = false)
@@ -33,8 +35,13 @@ internal static class WorkflowNotifications
             AddChannel(db, userId, channel, subject, message, now, retryEmail);
     }
     private static void AddChannel(AppDbContext db, int userId, NotificationChannel channel, string subject, string message,
-        DateTimeOffset now, bool retryEmail) =>
-        db.Notifications.Add(new() { UserId = userId, Channel = channel, Subject = subject, Message = message,
-            Status = channel == NotificationChannel.WEB ? NotificationStatus.UNREAD : NotificationStatus.PENDING, CreatedAt = now,
-            EmailAttempts = retryEmail && channel == NotificationChannel.EMAIL ? 0 : null });
+        DateTimeOffset now, bool retryEmail, string? navigationPath = null)
+    {
+        var (displayMessage, path) = channel == NotificationChannel.WEB && navigationPath is null
+            ? AlertService.SplitLegacyNotificationRoute(message)
+            : (message, navigationPath);
+        db.Notifications.Add(new() { UserId = userId, Channel = channel, Subject = subject, Message = displayMessage,
+            NavigationPath = path, Status = channel == NotificationChannel.WEB ? NotificationStatus.UNREAD : NotificationStatus.PENDING,
+            CreatedAt = now, EmailAttempts = retryEmail && channel == NotificationChannel.EMAIL ? 0 : null });
+    }
 }

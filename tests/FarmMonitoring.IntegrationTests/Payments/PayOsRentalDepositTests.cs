@@ -48,7 +48,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path + "/email", email)).StatusCode);
         using var admin = await Login("admin@example.com");
         var technicianEmail = $"email-tech-{Guid.NewGuid():N}@example.test";
-        using var created = await admin.PostAsJsonAsync("/api/users", new
+        using var created = await factory.CreateFixtureUserAsync(admin, new
         {
             email = technicianEmail, fullName = "Email fixture technician",
             password = "Test-password-123!", roles = new[] { "Technician" }
@@ -94,6 +94,9 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
     [Theory]
     [InlineData("Paid")]
     [InlineData("PaidOnly")]
+    [InlineData("RecoverMissingCheckout")]
+    [InlineData("RecoverLostCheckout")]
+    [InlineData("RecoverUnconfiguredCheckout")]
     [InlineData("Expired")]
     [InlineData("Pending")]
     [InlineData("Unknown")]
@@ -162,6 +165,11 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             await db.SaveChangesAsync();
             reportId = report.Id;
             proposal.SourceReportId = reportId;
+            if (outcome.StartsWith("Recover", StringComparison.Ordinal))
+            {
+                proposal.PlanConfirmedAt = now.AddMinutes(-5);
+                proposal.PlanConfirmedByUserId = adminId;
+            }
             typeId = type.Id;
             if (outcome is "Expired" or "CancelActive")
                 db.Add(new PublicContent { InventoryDeviceTypeId = typeId, Kind = PublicContentKind.DEVICE,
@@ -191,6 +199,47 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             await db.SaveChangesAsync();
         }
         await CheckStock(0);
+        if (outcome.StartsWith("Recover", StringComparison.Ordinal))
+        {
+            var checkoutProvider = new AdjustedCheckoutProvider
+            {
+                IsConfigured = outcome != "RecoverUnconfiguredCheckout",
+                LoseFirstResponse = outcome == "RecoverLostCheckout"
+            };
+            async Task Worker()
+            {
+                await using var workerScope = factory.Services.CreateAsyncScope();
+                var repository = workerScope.ServiceProvider.GetRequiredService<ConsultationRepository>();
+                var checkoutService = new PayOsService(repository, checkoutProvider, new Actor(adminId), TimeProvider.System);
+                await repository.RecoverRentalDepositsAsync(checkoutService, checkoutProvider, now.AddMinutes(5), default);
+            }
+            if (outcome == "RecoverMissingCheckout")
+                await Task.WhenAll(Worker(), Worker());
+            else
+                await Worker();
+            await Worker();
+
+            await using var verification = factory.Services.CreateAsyncScope();
+            var db = verification.ServiceProvider.GetRequiredService<AppDbContext>();
+            var attempts = await db.Set<PayOsTransaction>().Where(x => x.RentalProposalId == proposalId).ToArrayAsync();
+            if (outcome == "RecoverUnconfiguredCheckout")
+            {
+                Assert.Empty(attempts);
+                Assert.Equal(0, checkoutProvider.Creates);
+                Assert.Equal(1, await NoticeCount("Chưa tạo được link đặt cọc thuê thiết bị"));
+                var overview = await verification.ServiceProvider.GetRequiredService<IProposalRepository>().GetDepositOverviewAsync(proposalId, default);
+                Assert.Equal("LINK_CREATION_FAILED", overview!.PaymentStatus);
+            }
+            else
+            {
+                var attempt = Assert.Single(attempts);
+                Assert.Equal("PENDING", attempt.Status);
+                Assert.False(string.IsNullOrWhiteSpace(attempt.CheckoutUrl));
+                Assert.Equal(1, checkoutProvider.Creates);
+            }
+            Assert.Equal(1, await db.Set<RentalStockHold>().CountAsync(x => x.DeviceProposalId == proposalId && x.Status == RentalStockHoldStatus.Temporary));
+            return;
+        }
         var provider = new DepositProvider { FailNew = outcome == "ResumeError" };
         async Task<PayOsCheckout?> Checkout()
         {
@@ -200,6 +249,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
                 .CheckoutRentalDepositAsync(consultationId, proposalId, default);
         }
         await Assert.ThrowsAsync<TimeoutException>(Checkout);
+        Assert.Equal(1, await NoticeCount("Chưa tạo được link đặt cọc thuê thiết bị"));
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -213,10 +263,10 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         Assert.Equal(0, await NoticeCount("Yêu cầu tạo link thanh toán"));
         await Task.WhenAll(RunDeadline(now.AddHours(12)), RunDeadline(now.AddHours(12)));
         Assert.Equal(0, await NoticeCount("Nhắc khách hàng thanh toán đặt cọc"));
-        Assert.Equal(1, await NoticeCount("Yêu cầu tạo link thanh toán"));
+        Assert.Equal(0, await NoticeCount("Yêu cầu tạo link thanh toán"));
         await RunDeadline(now.AddHours(50));
-        Assert.Equal(1, await NoticeCount("Yêu cầu tạo link thanh toán"));
-        Assert.Equal(0, await NoticeCount("Đặt cọc hết hạn, đã giải phóng kho"));
+        Assert.Equal(0, await NoticeCount("Yêu cầu tạo link thanh toán"));
+        Assert.Equal(0, await NoticeCount("Đặt cọc hết hạn, chờ xử lý"));
         await CheckStock(0);
 
         async Task<PayOsCheckout?> Resume()
@@ -353,7 +403,15 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             using var guest = factory.CreateApiClient();
             var publicStatus = await guest.GetAsync("/api/payments/payos/public/" + attempts[1].PublicStatusToken);
             Assert.Equal(HttpStatusCode.OK, publicStatus.StatusCode);
-            Assert.Contains("PENDING", await publicStatus.Content.ReadAsStringAsync());
+            var publicData = (await publicStatus.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+            Assert.Equal("PENDING", publicData.GetProperty("status").GetString());
+            Assert.Single(publicData.EnumerateObject());
+            var token = attempts[1].PublicStatusToken!;
+            var changed = (token[0] == 'a' ? "b" : "a") + token[1..];
+            Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync("/api/payments/payos/public/" + changed)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync("/api/payments/payos/public/invalid-token")).StatusCode);
+            var prior = await guest.GetFromJsonAsync<JsonElement>("/api/payments/payos/public/" + attempts[0].PublicStatusToken);
+            Assert.Equal("FAILED", prior.GetProperty("data").GetProperty("status").GetString());
         }
 
         async Task CheckStock(int expected)
@@ -396,11 +454,19 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             await using var scope = factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var prefix = $"Yêu cầu tư vấn #{consultationId}.";
-            return await db.Notifications.CountAsync(x => x.UserId == adminId && x.Subject == subject && x.Message.StartsWith(prefix));
+            var messages = await db.Notifications.Where(x => x.UserId == adminId && x.Subject == subject && x.Message.StartsWith(prefix))
+                .Select(x => new { x.Message, x.NavigationPath }).ToArrayAsync();
+            if (subject is "Chưa tạo được link đặt cọc thuê thiết bị" or "Nhắc khách hàng thanh toán đặt cọc" or "Đặt cọc hết hạn, chờ xử lý")
+                Assert.All(messages, notification =>
+                {
+                    Assert.Equal($"/app/payments/rental-deposits/{consultationId}/{proposalId}", notification.NavigationPath);
+                    Assert.DoesNotContain("/app/", notification.Message);
+                });
+            return messages.Length;
         }
 
         const string reminder = "Nhắc khách hàng thanh toán đặt cọc";
-        const string released = "Đặt cọc hết hạn, đã giải phóng kho";
+        const string released = "Đặt cọc hết hạn, chờ xử lý";
         if (outcome.StartsWith("Adjust", StringComparison.Ordinal))
         {
             if (outcome is "AdjustReturning" or "AdjustCompleted")
@@ -529,7 +595,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             provider.Outcome = "Expired";
             await RunDeadline(restored.ExpiresAt);
             await RunDeadline(restored.ExpiresAt.AddHours(24));
-            await CheckStock(1);
+            await CheckStock(0);
             if (outcome == "CancelExpired")
             {
                 await Cancel(cancel);
@@ -580,14 +646,15 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             var holds = await verify.Set<RentalStockHold>().Where(x => x.DeviceProposalId == proposalId).OrderBy(x => x.Id).ToArrayAsync();
             var orders = await verify.Set<PayOsTransaction>().Where(x => x.RentalProposalId == proposalId).OrderBy(x => x.Id).ToArrayAsync();
             Assert.Equal("EXPIRED", orders[1].Status);
-            Assert.Equal(outcome == "ResumeStock" ? 1 : 2, holds.Length);
+            Assert.Single(holds);
+            Assert.Equal(holdId, holds[0].Id);
             Assert.Equal(outcome == "ResumeStock" ? 2 : 3, orders.Length);
             if (outcome != "ResumeStock")
             {
-                var newDeposit = await verify.Set<RentalDeposit>().SingleAsync(x => x.HoldId == holds[1].Id);
+                var newDeposit = await verify.Set<RentalDeposit>().SingleAsync(x => x.HoldId == holds[0].Id);
                 Assert.Equal(3000, newDeposit.RateBps);
                 Assert.Equal(66000, newDeposit.InitialPaymentVnd);
-                Assert.Equal(RentalStockHoldStatus.Temporary, holds[1].Status);
+                Assert.Equal(RentalStockHoldStatus.Temporary, holds[0].Status);
                 Assert.Equal(outcome == "ResumeError" ? "RECONCILIATION_REQUIRED" : "PENDING", orders[2].Status);
                 Assert.Null(orders[2].RentalReminderAt);
                 if (outcome == "Resume")
@@ -663,7 +730,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         {
             await RunDeadline(restored.ExpiresAt);
             var releaseExpected = outcome is "Expired" or "Pending";
-            await CheckStock(releaseExpected ? 1 : 0);
+            await CheckStock(0);
             await RunDeadline(restored.ExpiresAt.AddMinutes(1));
             Assert.Equal(releaseExpected ? 1 : 0, await NoticeCount(released));
             Assert.Equal(outcome == "Pending" ? 1 : 0, provider.Cancellations);
@@ -683,7 +750,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
                     .ApplyVerifiedAsync(callback, restored.ExpiresAt.AddMinutes(2), default);
                 Assert.Equal("RECONCILIATION_REQUIRED", await db.Set<PayOsTransaction>()
                     .Where(x => x.OrderCode == orderCode).Select(x => x.Status).SingleAsync());
-                await CheckStock(1);
+                await CheckStock(0);
             }
             return;
         }
@@ -987,7 +1054,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         using var admin = await Login("admin@example.com");
         using var engineer = await Login("engineer@example.com");
         var otherEmail = $"adjust-other-{Guid.NewGuid():N}@example.test";
-        using var create = await admin.PostAsJsonAsync("/api/users", new { email = otherEmail, fullName = otherEmail,
+        using var create = await factory.CreateFixtureUserAsync(admin, new { email = otherEmail, fullName = otherEmail,
             password = "Test-password-123!", roles = new[] { "FarmEngineer" } });
         Assert.True(create.IsSuccessStatusCode);
         using var other = await Login(otherEmail);
@@ -1250,7 +1317,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             var uncertain = await db.Set<PayOsTransaction>().AsNoTracking().SingleAsync(x => x.RentalProposalId == current.Id);
             Assert.Equal("RECONCILIATION_REQUIRED", uncertain.Status);
             Assert.True(await db.Notifications.AnyAsync(x => x.UserId == adminId && x.Subject == "Chưa tạo được link đặt cọc thuê thiết bị" &&
-                x.Message.StartsWith($"Yêu cầu tư vấn #{id}:")));
+                x.Message.StartsWith($"Yêu cầu tư vấn #{id}.")));
             Assert.Equal(RentalStockHoldStatus.Temporary, hold.Status);
             await using var retryScope = factory.Services.CreateAsyncScope();
             var retry = new PayOsService(retryScope.ServiceProvider.GetRequiredService<IPayOsRepository>(), provider,
@@ -1315,7 +1382,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             var clock = new RentalEmailClock(attempt.ExpiresAt);
             var repository = late.ServiceProvider.GetRequiredService<ConsultationRepository>();
             await repository.ProcessRentalDepositDeadlinesAsync(provider, clock.GetUtcNow(), default);
-            Assert.Equal(RentalStockHoldStatus.Released, await db.Set<RentalStockHold>().Where(x => x.Id == hold.Id).Select(x => x.Status).SingleAsync());
+            Assert.Equal(RentalStockHoldStatus.Temporary, await db.Set<RentalStockHold>().Where(x => x.Id == hold.Id).Select(x => x.Status).SingleAsync());
             await using var resumeScope = factory.Services.CreateAsyncScope();
             var resume = new PayOsService(resumeScope.ServiceProvider.GetRequiredService<IPayOsRepository>(), provider, new Actor(adminId), clock);
             var requestStartedAt = clock.GetUtcNow();
@@ -1330,8 +1397,28 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             Assert.Equal(TimeSpan.FromHours(47).Add(TimeSpan.FromMinutes(45)), restarted.ExpiresAt - responseReceivedAt);
             Assert.NotEqual(attempt.OrderCode, restarted.OrderCode);
 
+            var reminderSubject = "Nhắc khách hàng thanh toán đặt cọc";
+            var expiredSubject = "Đặt cọc hết hạn, chờ xử lý";
+            Task<int> Notices(string subject) => db.Notifications.CountAsync(x => x.UserId == adminId && x.Subject == subject &&
+                x.NavigationPath == $"/app/payments/rental-deposits/{id}/{current.Id}");
+            var remindersBefore = await Notices(reminderSubject);
+            var expirationsBefore = await Notices(expiredSubject);
+            await repository.ProcessRentalDepositDeadlinesAsync(provider, restarted.ExpiresAt.AddHours(-12).AddSeconds(-1), default);
+            Assert.Equal(remindersBefore, await Notices(reminderSubject));
+            for (var iteration = 0; iteration < 2; iteration++)
+                await repository.ProcessRentalDepositDeadlinesAsync(provider, restarted.ExpiresAt.AddHours(-12), default);
+            Assert.Equal(remindersBefore + 1, await Notices(reminderSubject));
+            var providerCancellations = provider.Cancellations;
+            for (var iteration = 0; iteration < 2; iteration++)
+                await repository.ProcessRentalDepositDeadlinesAsync(provider, restarted.ExpiresAt, default);
+            Assert.Equal(providerCancellations + 1, provider.Cancellations);
+            Assert.Equal(expirationsBefore + 1, await Notices(expiredSubject));
+            Assert.Equal(remindersBefore + 1, await Notices(reminderSubject));
+            clock.Now = restarted.ExpiresAt;
+
             var resumedHold = await db.Set<RentalStockHold>().AsNoTracking()
-                .SingleAsync(x => x.DeviceProposalId == current.Id && x.Id != hold.Id);
+                .SingleAsync(x => x.DeviceProposalId == current.Id);
+            Assert.Equal(hold.Id, resumedHold.Id);
             var resumedDeposit = await db.Set<RentalDeposit>().AsNoTracking().SingleAsync(x => x.HoldId == resumedHold.Id);
             Assert.Equal(deposit.InitialPaymentVnd, resumedDeposit.InitialPaymentVnd);
             Assert.Equal(deposit.PolicyVersionId, resumedDeposit.PolicyVersionId);
@@ -1365,13 +1452,23 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             var remindersAt = attempt.ExpiresAt.AddHours(-12).AddSeconds(1);
             clock.Now = remindersAt;
             var settings = new FarmMonitoring.Application.Features.Rentals.RentalExpirationSettings { IntervalSeconds = 1 };
+            using var workerHost = factory.WithWebHostBuilder(builder =>
+                builder.ConfigureServices(configuration => configuration.AddSingleton<IPayOsClient>(provider)));
             var services = new ServiceCollection();
-            services.AddScoped(_ => factory.Services.CreateScope());
-            services.AddScoped(sp => sp.GetRequiredService<IServiceScope>().ServiceProvider.GetRequiredService<ConsultationRepository>());
-            services.AddScoped(sp => sp.GetRequiredService<IServiceScope>().ServiceProvider
-                .GetRequiredService<FarmMonitoring.Application.Features.Rentals.RentalExpirationService>());
+            services.AddScoped(_ => workerHost.Services.CreateScope());
+            void AddWorkerService<T>() where T : class => services.AddScoped(scope =>
+                scope.GetRequiredService<IServiceScope>().ServiceProvider.GetRequiredService<T>());
+            AddWorkerService<ConsultationRepository>();
+            AddWorkerService<FarmMonitoring.Application.Features.Rentals.RentalExpirationService>();
+            AddWorkerService<RentalRenewalRepository>();
+            AddWorkerService<ElectronicRentalRepository>();
+            AddWorkerService<ZoneExpansionRepository>();
+            AddWorkerService<CropConversionRepository>();
+            AddWorkerService<RentalSupplementRepository>();
             services.AddSingleton<IPayOsClient>(provider);
             services.AddSingleton<TimeProvider>(clock);
+            services.AddScoped(sp => new PayOsService(sp.GetRequiredService<ConsultationRepository>(),
+                sp.GetRequiredService<IPayOsClient>(), new Actor(adminId), sp.GetRequiredService<TimeProvider>()));
             await using var workerServices = services.BuildServiceProvider();
             async Task<int> CountReminders() => await db.Notifications.CountAsync(x => x.UserId == adminId &&
                 x.Subject == "Nhắc khách hàng thanh toán đặt cọc" && x.Message.StartsWith($"Yêu cầu tư vấn #{id}."));
@@ -1460,12 +1557,16 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         await Assert.ThrowsAsync<ConflictException>(() => lateService.CheckoutRentalDepositAsync(id, current.Id, default));
     }
 
+    public static IPayOsClient CreateBrowserCheckoutProvider() => new AdjustedCheckoutProvider { ReflectVerifiedWebhook = true };
+
     internal sealed class AdjustedCheckoutProvider : IPayOsClient
     {
         private readonly Dictionary<long, PayOsProviderStatus> orders = [];
         public Action? BeforeLinkResponse { get; set; }
         public bool FailFirst { get; init; }
-        public bool IsConfigured => true;
+        public bool LoseFirstResponse { get; init; }
+        public bool ReflectVerifiedWebhook { get; init; }
+        public bool IsConfigured { get; init; } = true;
         public int Creates { get; private set; }
         public int Cancellations { get; private set; }
 
@@ -1482,6 +1583,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             var url = "https://payos.invalid/" + link;
             orders.Add(orderCode, new("Pending", 0, link, "", "", orderCode, amountVnd, url));
             BeforeLinkResponse?.Invoke();
+            if (LoseFirstResponse && Creates == 1) throw new TimeoutException();
             return Task.FromResult(new PayOsLinkResult(link, url, "", expiresAt));
         }
 
@@ -1495,8 +1597,19 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             return Task.CompletedTask;
         }
 
-        public Task<PayOsVerifiedWebhook> VerifyWebhookAsync(string rawJson, CancellationToken ct) =>
-            Task.FromResult(JsonSerializer.Deserialize<PayOsVerifiedWebhook>(rawJson)!);
+        public Task<PayOsVerifiedWebhook> VerifyWebhookAsync(string rawJson, CancellationToken ct)
+        {
+            var callback = JsonSerializer.Deserialize<PayOsVerifiedWebhook>(rawJson)!;
+            if (ReflectVerifiedWebhook && callback.Success && callback.Code == "00" &&
+                orders.TryGetValue(callback.OrderCode, out var order) && order.Status == "Pending" &&
+                order.PaymentLinkId == callback.PaymentLinkId && order.AmountVnd == callback.Amount)
+                orders[callback.OrderCode] = order with
+                {
+                    Status = "Paid", AmountPaid = callback.Amount, Reference = callback.Reference,
+                    TransactionDateTime = callback.TransactionDateTime
+                };
+            return Task.FromResult(callback);
+        }
     }
 
     private async Task<HttpClient> Login(string email)

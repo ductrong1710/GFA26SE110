@@ -18,5 +18,7 @@ public interface IAlertRepository
     Task SaveAsync(CancellationToken ct);
     Task<PagedResult<AlertResponse>> ListAsync(AlertQuery query, FarmAccessScope scope, CancellationToken ct);
     Task<PagedResult<NotificationResponse>> NotificationsAsync(int userId, NotificationQuery query, CancellationToken ct);
-    Task<Notification?> ReadNotificationAsync(int userId, int id, CancellationToken ct);
+    Task<NotificationFeed> NotificationFeedAsync(int userId, NotificationFeedQuery query, CancellationToken ct);
+    Task<int> ReadAllNotificationsAsync(int userId, CancellationToken ct);
+    Task<Notification?> SetNotificationReadAsync(int userId, int id, bool read, CancellationToken ct);
 }

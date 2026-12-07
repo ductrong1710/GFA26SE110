@@ -36,11 +36,11 @@ Chạy lại `dotnet ef database update` sau khi pull bản có migration mới.
 
 ## 3. Tạo Admin test và chạy API
 
-Với database trống, đặt hai biến dưới đây trước lần chạy đầu tiên. Dùng địa chỉ và mật khẩu riêng cho môi trường test. Seeder chỉ tạo Admin đầu tiên, sau đó có thể đăng nhập để tạo tài khoản kỹ sư.
+Với database trống, cấu hình bootstrap trong môi trường Development trước khi chạy API. Seeder chỉ tạo Admin đầu tiên, không ghi đè tài khoản hoặc mật khẩu hiện có. Mật khẩu tối thiểu 6 ký tự và chỉ lưu cục bộ. Với Docker, sao chép .env.example sang .env nếu chưa có file, giữ SEED_ADMIN_EMAIL=admin@sep.local và điền SEED_ADMIN_PASSWORD trong .env. Compose truyền hai biến này vào API. Khi chạy API trực tiếp, đặt biến trong phiên terminal như dưới đây.
 
 ```powershell
-$env:SEED_ADMIN_EMAIL = 'admin@example.test'
-$env:SEED_ADMIN_PASSWORD = '<mat-khau-manh-danh-cho-test>'
+$env:SEED_ADMIN_EMAIL = 'admin@sep.local'
+$env:SEED_ADMIN_PASSWORD = '<mat-khau-cuc-bo-it-nhat-6-ky-tu>'
 dotnet dev-certs https --trust
 dotnet run --project src/FarmMonitoring.Api --launch-profile https
 ```
@@ -63,11 +63,25 @@ Trên Windows, sau khi restore, dùng script sau để chạy các bài kiểm t
 ./scripts/Test-Postgres.ps1 -PostgresBin 'C:/Program Files/PostgreSQL/18/bin' -Configuration Release -NoRestore
 ```
 
-Điều chỉnh đường dẫn theo nơi cài PostgreSQL. GitHub Actions chạy [Backend CI](../../.github/workflows/backend-ci.yml) khi push hoặc mở pull request vào `BackEnd`.
+Điều chỉnh đường dẫn theo nơi cài PostgreSQL. Runner tạo cụm tạm và đánh dấu tiến trình kiểm thử. Unit Test dùng test double. Integration Test và fixture trình duyệt PayOS dùng `TestMailbox`, kèm các ca SMTP trên loopback. EF sử dụng `TEST_POSTGRES_CONNECTION` khi chạy ở chế độ kiểm thử và từ chối database nghiệp vụ. GitHub Actions dùng cụm PostgreSQL riêng trong [Backend CI](../../.github/workflows/backend-ci.yml).
+
+Các ca kiểm tra upload video trên Windows cần `ffprobe`. Đặt `UavVideos__FfprobePath` cho tiến trình chạy test nếu binary chưa có trong `PATH`. Có thể dùng `-TestProject FarmMonitoring.IntegrationTests` cùng `-Filter` để chạy riêng ca tích hợp. Với Edge, chọn các file bằng `-BrowserSpec` và đặt `E2E_BUILD_PREVIEW=1` để phục vụ bản build Frontend riêng trên loopback.
+
+### Cách ly SMTP và kiểm thử trình duyệt
+
+- Với Playwright, chạy `./scripts/Test-Postgres.ps1 -Configuration Release -BrowserTests`. Có thể thêm `-BrowserSpec password.spec.js` để thử riêng khôi phục mật khẩu. Với thao tác thủ công, dùng `./scripts/Test-Postgres.ps1 -Configuration Release -ManualBrowser`, rồi mở `http://127.0.0.1:5179` sau khi runner báo sẵn sàng.
+- Ca `password.spec.js` kiểm tra link thiết lập, mã khôi phục, gửi lại mã và các phần MIME. Đặt `E2E_EMAIL_PREVIEW_DIR` vào thư mục cục bộ khi cần xuất bốn ảnh email desktop và mobile. Đặt `E2E_ACCOUNT_EVIDENCE_DIR` khi cần chụp màn đăng nhập, khôi phục và thiết lập mật khẩu, hoặc màn quản lý người dùng từ `users.spec.js`. Ảnh email dùng dữ liệu kiểm thử và thay mã, token bằng giá trị minh họa. Ảnh biểu mẫu được chụp trước khi nhập mật khẩu hoặc mã.
+- `SmtpTransportTests` kiểm tra envelope SMTP và tính duy nhất của `Message-ID` ngay cả khi hai database dùng lại cùng ID thông báo. Khi chẩn đoán Gmail, trạng thái `SENT` và thư trong mục Đã gửi chỉ xác nhận SMTP đã tiếp nhận. Đối chiếu `Message-ID` ở bên nhận và thư báo lỗi phân phối ở bên gửi để xác minh bước tiếp theo.
+- Dùng `./scripts/Test-PaidBrowser.ps1` cho kịch bản MF01 có PayOS mock. Fixture phục vụ bản build Frontend riêng trên loopback và điều chỉnh đồng hồ để kiểm tra hạn thanh toán và giờ xuất phát. Các bước nghiệp vụ đi qua UI và API kiểm thử. Khi chạy ở chế độ kiểm thử, adapter thanh toán từ chối mọi kết nối PayOS thật và bỏ qua credential kế thừa.
+- Một số ca Edge cần fixture riêng. Trước khi gọi `Test-PaidBrowser.ps1`, bật một biến cho ca cần chạy và xóa biến sau khi hoàn tất. `E2E_FREE_VISIT_FIXTURE` kiểm tra khảo sát trong vùng miễn phí bằng tuyến và đồng hồ giả lập. `E2E_SITE_VISIT_UI_FIXTURE` kiểm tra việc lưu thời gian chuẩn bị qua API cô lập. `E2E_MONITORING_FIXTURE` kiểm tra đồng bộ từ UAV Gateway với Sensor Gateway đã đăng ký. `B942_DEPOSIT_FIXTURE`, `B942_BALANCE_FIXTURE` và `B942_FARM_FIXTURE` lần lượt kiểm tra giữ kho khi link hết hạn, thanh toán sau nghiệm thu và hợp đồng Farm đã kích hoạt. Đặt biến tương ứng bằng `1`. Các fixture này dùng API loopback riêng ở cổng `5191` và tạo database mới cho từng lần chạy.
+- Đặt `E2E_PUBLIC_CONSULTATION_FIXTURE=1` khi chạy `Test-Postgres.ps1 -PaidBrowserTests` để kiểm tra một yêu cầu từ danh mục công khai qua tiếp nhận tư vấn online, báo cáo, PayOS mock và xác nhận hồ sơ lắp đặt. Phần nghiệm thu và kích hoạt được kiểm tra riêng qua `B942_BALANCE_FIXTURE` và `B942_FARM_FIXTURE`. Chạy `B942_FARM_FIXTURE=1` cùng `E2E_PUBLIC_REPAIR_AUDIT=1` để đối chiếu chỉ đọc danh sách hợp đồng và thiết bị có thể chọn trên màn báo sự cố MF03 sau khi Farm được kích hoạt.
+- Runner xác minh frontend và API thuộc lượt kiểm thử. API dùng `127.0.0.1:5189`. SMTP giả dùng `127.0.0.1:5190` và lưu từng thư, kể cả thư từ worker, vào mailbox tạm. Chỉ dùng địa chỉ hư cấu thuộc miền dành riêng, ưu tiên `example.test`. Khi cần đăng nhập thủ công hoặc kiểm nội dung thư, dùng file tài khoản thử và mailbox do runner báo. Giữ mã và mật khẩu ngoài ảnh, trace và báo cáo. Nhấn Enter để dừng dịch vụ và dọn dữ liệu tạm.
+- Backend ở chế độ kiểm thử vô hiệu hóa SMTP theo mặc định và chỉ bật transport loopback qua `SMARTFARM_TEST_SMTP_PORT` do runner cấp sau khi mailbox sẵn sàng. Thiết lập SMTP từ `.env`, User Secrets, biến môi trường nghiệp vụ hoặc dòng lệnh không được dùng. Transport từ chối host bên ngoài, hostname phải phân giải, TLS, thông tin xác thực và địa chỉ nhận thật trước khi kết nối. Nếu guard từ chối, mailbox vắng mặt hoặc API không khớp lượt chạy, dừng và báo cáo.
+- `localhost:8081`, Cloudflare Tunnel và Backend Docker đang phục vụ website là môi trường nghiệp vụ dùng Gmail. Để điều tra, chỉ đọc metadata Docker, log và database trong transaction chỉ đọc. Khi cần kiểm chứng nghiệp vụ ghi dữ liệu hoặc gửi thư, thực hiện trên harness. Chỉ kiểm thử Gmail thật khi người dùng cho phép rõ ràng và xác nhận người nhận.
 
 ## 6. Chạy stack Docker Desktop đã hợp nhất
 
-Compose hiện có bốn service: `api`, `web`, `proxy` và `cloudflared`. PostgreSQL vẫn chạy trên Windows host; API trong container kết nối qua `host.docker.internal:5432`. Tạo `.env` từ `.env.example`, điền DB/JWT và `PUBLIC_BASE_URL`; PayOS/SMTP credentials của Compose được đọc từ Development User Secrets đã mount. Không đưa credentials vào Git.
+Compose hiện có bốn service: `api`, `web`, `proxy` và `cloudflared`. PostgreSQL vẫn chạy trên Windows host; API trong container kết nối qua `host.docker.internal:5432`. Tạo `.env` từ `.env.example`, điền DB/JWT và `PUBLIC_BASE_URL`; Compose truyền bảy biến Email__* từ .env vào API. API đọc khóa PayOS từ Development User Secrets đã mount; URL return và cancel lấy từ PUBLIC_BASE_URL. Không đưa credentials vào Git.
 
 Trước lần chạy đầu sau khi pull, kiểm tra migration của đúng database. API không tự migrate. Nếu có migration đang chờ, sao lưu database và thử trên bản sao PostgreSQL; chỉ cập nhật database thật sau khi người quản lý database xác nhận.
 
@@ -90,14 +104,39 @@ Chỉ chạy bước `up -d` sau khi database đã ở migration tương thích 
 
 ### Cloudflare Quick Tunnel và PayOS
 
-`cloudflared` chuyển tiếp đến `proxy`; không recreate tunnel chỉ để kiểm tra website local. Nếu cần tạo URL Quick Tunnel mới, trước tiên xác nhận không có giao dịch đang chờ, sau đó mới recreate riêng tunnel và đọc URL từ log:
+Localhost và Quick Tunnel đi qua cùng Caddy, API, Web và database. Khởi động stack theo phần trên. Chỉ tạo lại Quick Tunnel khi cần URL mới. Kiểm tra các giao dịch đang chờ trước khi đổi URL checkout và webhook.
 
-```powershell
-docker compose up -d --force-recreate --no-deps cloudflared
-docker compose logs --tail=100 cloudflared
-```
+Mạng `ingress` nối Caddy tại `172.29.253.2`, cloudflared tại `172.29.253.3` và Backend tại `172.29.253.4`. Ba địa chỉ cố định bảo đảm Docker không cấp nhầm địa chỉ của Caddy khi khởi động Backend trước. Caddy chỉ nhận `CF-Connecting-IP` từ cloudflared, ghi đè `X-Forwarded-For` bằng địa chỉ khách đã xác định rồi loại bỏ `CF-Connecting-IP` trước khi chuyển tiếp. Backend chỉ tin một bước chuyển tiếp từ Caddy. Khi chạy trực tiếp, Backend dùng địa chỉ kết nối. Nếu subnet `172.29.253.0/29` trùng mạng hiện có, cập nhật đồng thời subnet và các địa chỉ tương ứng trong Compose, Caddyfile và cấu hình Backend.
 
-Gán URL HTTPS mới vào `PUBLIC_BASE_URL`, rồi build/recreate API để nhận CORS, ReturnUrl, CancelUrl và consultation URL mới. Webhook PayOS phải được cập nhật riêng trong tài khoản PayOS cho endpoint `/api/payments/payos/webhook`; không dùng HTTP localhost cho callback khi PayOS credentials đang bật. Không tạo giao dịch thật để smoke test.
+1. Tạo lại riêng tunnel và xem log:
+
+   ```powershell
+   docker compose up -d --no-deps --force-recreate cloudflared
+   docker compose logs --tail=100 cloudflared
+   ```
+
+   Lấy địa chỉ `https://<host>.trycloudflare.com` trong log. Kiểm tra log có `Registered tunnel connection` và mở URL trên trình duyệt. Container ở trạng thái Up chưa đủ để kết luận tunnel đã kết nối. Nếu log chỉ lặp `Unauthorized` và không còn đăng ký kết nối thành công, tạo lại riêng cloudflared để lấy Quick Tunnel mới. Hostname có thể đổi mỗi lần tạo lại tunnel.
+
+2. Đặt `PUBLIC_BASE_URL=https://<host>.trycloudflare.com` trong `.env` Backend, dùng URL gốc và bỏ dấu gạch chéo cuối. Kiểm tra cấu hình và tạo lại riêng API:
+
+   ```powershell
+   docker compose config --quiet
+   docker compose up -d --no-deps --force-recreate api
+   ```
+
+   Quy trình này cập nhật CORS, địa chỉ gốc của link thiết lập mật khẩu, link mở hồ sơ thanh toán trong email thông báo và PayOS return/cancel URL. Nếu thay cấu hình mạng hoặc Caddy, triển khai các service liên quan cùng nhau, rồi lấy hostname từ container cloudflared cuối cùng. Frontend gọi API cùng origin. Email khôi phục chứa mã để nhập trên website. Email đặt cọc dùng link checkout do PayOS cấp. Email thông báo số dư mở trang hợp đồng theo `PUBLIC_BASE_URL`.
+
+3. Mở [trang quản trị PayOS](https://my.payos.vn), chọn đúng kênh thanh toán thử nghiệm và cập nhật webhook thành `https://<host>.trycloudflare.com/api/payments/payos/webhook`. Dùng thao tác kiểm tra và lưu của PayOS. Làm lại khi hostname Quick Tunnel thay đổi. Không đăng ký URL localhost hoặc URL return/cancel làm webhook.
+
+4. Xác minh sau khi lưu. Mở cả `http://localhost:8081` và URL HTTPS. API bảo vệ như `/api/users` phải từ chối khi chưa đăng nhập. Với webhook, đối chiếu thời điểm PayOS kiểm tra với log API:
+
+   ```powershell
+   docker compose logs --since=5m api | Select-String 'PayOS webhook'
+   ```
+
+   Webhook chỉ chấp nhận POST. HTTP 405 khi mở bằng trình duyệt chỉ xác nhận route tồn tại. Payload chữ ký sai trả 400. Callback mẫu hợp lệ từ thao tác lưu của PayOS cần được Backend xác minh chữ ký và trả 200. Payload tự ký chỉ xác nhận khả năng nhận HTTPS và xử lý chữ ký tại Backend. Kiểm tra giao dịch thật là bước riêng.
+
+Nếu Quick Tunnel không truy cập được, kiểm tra đăng ký kết nối và hostname trong log cloudflared. Nếu HTTPS trả 502, kiểm tra Caddy, API và Web trong Compose. Nếu webhook trả 400, xác nhận đúng hostname, đúng kênh PayOS và checksum key khớp kênh bằng cách đối chiếu trong nơi lưu bí mật. Giữ validation chữ ký và tránh in payload, token hoặc thông tin xác thực ra log.
 
 ### Theo dõi và cập nhật database
 

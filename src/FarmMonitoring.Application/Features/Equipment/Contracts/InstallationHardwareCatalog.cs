@@ -13,13 +13,14 @@ public static class InstallationHardwareCatalog
     public const string Digital = "DIGITAL";
     public const string NodeMcu = "NODEMCU_V2_ESP12E";
     public const string Dht11 = "DHT11";
-    public const string SoilMoistureAnalog = "SOIL_MOISTURE_ANALOG";
+    public const string SoilMoisture = "SOIL_MOISTURE";
+    private const string LegacySoilMoisture = "SOIL_MOISTURE_ANALOG";
 
     public static InstallationHardwareOptions Options { get; } = new(
         Array.AsReadOnly(new InstallationSensorDriver[]
         {
             new(Dht11, "DHT11", Digital, Array.AsReadOnly(new[] { "air_temperature", "air_humidity" })),
-            new(SoilMoistureAnalog, "Độ ẩm đất dạng điện trở", Analog, Array.AsReadOnly(new[] { "soil_moisture" })),
+            new(SoilMoisture, "Độ ẩm đất dạng điện trở", Analog, Array.AsReadOnly(new[] { "soil_moisture" })),
         }),
         Array.AsReadOnly(new InstallationSensorBoard[]
         {
@@ -34,7 +35,10 @@ public static class InstallationHardwareCatalog
             })),
         }));
 
-    public static InstallationSensorDriver? Driver(string? code) => Options.Drivers.SingleOrDefault(x => x.Code == code);
+    public static string? CanonicalDriverCode(string? code) => code == LegacySoilMoisture ? SoilMoisture : code;
+
+    public static InstallationSensorDriver? Driver(string? code) =>
+        Options.Drivers.SingleOrDefault(x => x.Code == CanonicalDriverCode(code));
     public static InstallationSensorBoard? Board(string? code) => Options.Boards.SingleOrDefault(x => x.Code == code);
 
     public static void ValidateSku(string? role, string? driverCode, string? boardCode)

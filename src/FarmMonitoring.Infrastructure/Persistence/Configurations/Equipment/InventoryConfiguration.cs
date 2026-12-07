@@ -5,14 +5,27 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace FarmMonitoring.Infrastructure.Persistence.Configurations;
 
 internal sealed class InventoryConfiguration : IEntityTypeConfiguration<InventoryDevice>,
-    IEntityTypeConfiguration<StockImport>, IEntityTypeConfiguration<StockMovement>, IEntityTypeConfiguration<InventoryDeviceType>
+    IEntityTypeConfiguration<StockImport>, IEntityTypeConfiguration<StockMovement>, IEntityTypeConfiguration<InventoryDeviceType>,
+    IEntityTypeConfiguration<InventoryCategory>
 {
+    public void Configure(EntityTypeBuilder<InventoryCategory> builder)
+    {
+        builder.ToTable("inventory_categories");
+        builder.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+        builder.Property(x => x.Code).HasColumnName("code").HasMaxLength(64).IsRequired();
+        builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+        builder.HasIndex(x => x.Code).IsUnique().HasDatabaseName("ux_inventory_category_code");
+    }
+
     public void Configure(EntityTypeBuilder<InventoryDeviceType> builder)
     {
         builder.ToTable("inventory_device_types");
         builder.Property(x => x.Sku).HasMaxLength(64);
         builder.HasIndex(x => x.Sku).IsUnique().HasDatabaseName("ux_inventory_type_sku");
         builder.Property(x => x.Title).HasMaxLength(200);
+        builder.Property(x => x.CategoryId).HasColumnName("category_id");
+        builder.Property(x => x.Description).HasColumnName("description").HasMaxLength(2000);
+        builder.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
         builder.Property(x => x.DeploymentRole).HasMaxLength(24);
         builder.Property(x => x.DriverCode).HasMaxLength(40);
         builder.Property(x => x.SensorBoardCode).HasMaxLength(40);
@@ -41,6 +54,10 @@ internal sealed class InventoryConfiguration : IEntityTypeConfiguration<Inventor
     {
         builder.ToTable("stock_imports");
         builder.Property(x => x.SourceFile).HasMaxLength(255);
+        builder.Property(x => x.Code).HasColumnName("code").HasMaxLength(64);
+        builder.Property(x => x.WorkbookHash).HasColumnName("workbook_hash").HasMaxLength(64);
+        builder.HasIndex(x => x.Code).IsUnique().HasDatabaseName("ux_stock_import_code");
+        builder.HasIndex(x => x.WorkbookHash);
         builder.HasOne<User>().WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.Restrict);
         builder.HasMany(x => x.Devices).WithOne().HasForeignKey(x => x.StockImportId).OnDelete(DeleteBehavior.Restrict);
     }

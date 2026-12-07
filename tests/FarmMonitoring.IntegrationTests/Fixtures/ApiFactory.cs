@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using FarmMonitoring.Application.Features.Alerts;
+using FarmMonitoring.Application.Features.Auth;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Domain.Constants;
@@ -11,6 +13,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace FarmMonitoring.IntegrationTests;
@@ -18,15 +21,35 @@ namespace FarmMonitoring.IntegrationTests;
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private readonly string databaseName = "farm_auth_tests_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
-    private readonly string adminConnection = Environment.GetEnvironmentVariable("TEST_POSTGRES_CONNECTION")
-        ?? throw new InvalidOperationException("Set TEST_POSTGRES_CONNECTION to an isolated PostgreSQL server (database creation permission required), or use scripts/Test-Postgres.ps1.");
+    private readonly string adminConnection = GetTestConnection();
     public string SigningKey { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
     public string DeviceKey { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
     public bool SeedAccounts { get; init; } = true;
     public bool EnableFarmRentalTesting { get; init; }
+    public Action<EmailMessage>? EmailObserver { get; init; }
     public string? InitialMigration { get; init; }
+    public IPayOsClient? PaymentProvider { get; init; }
     private bool databaseCreated;
     public string ConnectionString => new NpgsqlConnectionStringBuilder(adminConnection) { Database = databaseName }.ConnectionString;
+
+    private static string GetTestConnection()
+    {
+        var options = new DatabaseOptions { ConnectionString = Environment.GetEnvironmentVariable("TEST_POSTGRES_CONNECTION") ?? "" };
+        if (!options.IsTestConnection(cluster: true))
+            throw new InvalidOperationException("Use scripts/Test-Postgres.ps1 or the dedicated CI PostgreSQL cluster.");
+        return options.ConnectionString;
+    }
+
+    internal async Task<TestMailbox> DeliverPendingEmailAsync()
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var mailbox = scope.ServiceProvider.GetRequiredService<TestMailbox>();
+        var delivery = new EmailDeliveryService(scope.ServiceProvider.GetRequiredService<IEmailDeliveryRepository>(),
+            mailbox, new EmailDeliverySettings { Enabled = true, BatchSize = 1000, ConsultationAppUrl = "https://smartfarm.example.test" },
+            TimeProvider.System, scope.ServiceProvider.GetRequiredService<IAccountSetupToken>());
+        await delivery.RunOnceAsync(default);
+        return mailbox;
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -46,12 +69,25 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             ["SiteVisitPricing:T2Km"] = "80",
             ["SiteVisitPricing:Offices:OFFICE_1"] = "Trụ sở 1",
             ["SiteVisitPricing:Offices:OFFICE_2"] = "Trụ sở 2",
-            ["MaintenanceScheduler:Enabled"] = "false"
+            ["MaintenanceScheduler:Enabled"] = "false",
+            ["Email:Enabled"] = "false",
+            ["Email:WorkerEnabled"] = "false",
+            ["Email:Host"] = "",
+            ["Email:Username"] = "",
+            ["Email:Password"] = ""
         }));
         builder.ConfigureServices(services =>
         {
             services.AddControllers().AddApplicationPart(typeof(RoleProbeController).Assembly);
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton(provider => new TestMailbox(provider.GetRequiredService<EmailDeliverySettings>()) { OnSend = EmailObserver });
+            services.AddSingleton<IEmailSender>(provider => provider.GetRequiredService<TestMailbox>());
             if (EnableFarmRentalTesting) services.AddSingleton(new FarmRentalTestingOptions(true));
+            if (PaymentProvider is not null)
+            {
+                services.RemoveAll<IPayOsClient>();
+                services.AddSingleton(PaymentProvider);
+            }
         });
     }
 
@@ -95,6 +131,13 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // other parallel ApiFactory instances while they are still using theirs.
         await using var databasePoolConnection = new NpgsqlConnection(ConnectionString);
         NpgsqlConnection.ClearPool(databasePoolConnection);
+        // The local harness deletes its private cluster after all tests finish.
+        // Deferring database removal avoids concurrent DROP DATABASE checkpoints on Windows.
+        if (Environment.GetEnvironmentVariable("SMARTFARM_DISPOSABLE_POSTGRES_RUN") == "1")
+        {
+            databaseCreated = false;
+            return;
+        }
         await using var connection = new NpgsqlConnection(adminConnection);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{databaseName}\" WITH (FORCE)", connection);
@@ -129,43 +172,43 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var owner = await db.Users.SingleAsync(x => x.Email == "owner@example.com");
-        var engineer = await db.Users.SingleAsync(x => x.Email == "engineer@example.com");
-        var admin = await db.Users.SingleAsync(x => x.Email == "admin@example.com");
+        var ownerId = await db.Users.Where(x => x.Email == "owner@example.com").Select(x => x.Id).SingleAsync();
+        var engineerId = await db.Users.Where(x => x.Email == "engineer@example.com").Select(x => x.Id).SingleAsync();
+        var adminId = await db.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
         var now = DateTimeOffset.UtcNow;
         var consultation = new Consultation { CustomerName = "Rental fixture", Phone = "0901234567", FarmLocation = "Test farm", ServiceNeed = "Monitoring", Content = "Test agreement",
-            FarmId = farmId, OwnerId = owner.Id, EngineerId = engineer.Id, CreatedAt = now, Status = ConsultationStatus.COMPLETED };
-        var survey = new FarmSurvey { Consultation = consultation, EngineerId = engineer.Id, Revision = 1, FarmName = "Test farm", FarmLocation = "Test", MonitoringNeeds = "Monitoring", CreatedAt = now };
+            FarmId = farmId, OwnerId = ownerId, EngineerId = engineerId, CreatedAt = now, Status = ConsultationStatus.COMPLETED };
+        var survey = new FarmSurvey { Consultation = consultation, EngineerId = engineerId, Revision = 1, FarmName = "Test farm", FarmLocation = "Test", MonitoringNeeds = "Monitoring", CreatedAt = now };
         var zone = new SurveyZone { Survey = survey, Name = "Installed", InstallationLocation = "Test field" };
-        var proposal = new DeviceProposal { Consultation = consultation, Survey = survey, Revision = 1, CreatedByUserId = engineer.Id, RentalMonths = 12, RequestedInstallationAt = now, CreatedAt = now, Status = ProposalStatus.SUBMITTED };
+        var proposal = new DeviceProposal { Consultation = consultation, Survey = survey, Revision = 1, CreatedByUserId = engineerId, RentalMonths = 12, RequestedInstallationAt = now, CreatedAt = now, Status = ProposalStatus.SUBMITTED };
         var line = new ProposalLine { Proposal = proposal, SurveyZone = zone, DeviceType = "UAV and gateway", Quantity = 2, InstallationLocation = "Test field" };
         proposal.Lines.Add(line);
-        var job = new InstallationJob { InstallationRequest = new InstallationRequest { Proposal = proposal, FarmId = farmId, OwnerId = owner.Id, SubmittedByUserId = engineer.Id, SubmittedAt = now, Status = InstallationRequestStatus.APPROVED },
-            TechnicianId = admin.Id, ScheduledAt = now, CreatedAt = now, Status = InstallationJobStatus.APPROVED };
+        var job = new InstallationJob { InstallationRequest = new InstallationRequest { Proposal = proposal, FarmId = farmId, OwnerId = ownerId, SubmittedByUserId = engineerId, SubmittedAt = now, Status = InstallationRequestStatus.APPROVED },
+            TechnicianId = adminId, ScheduledAt = now, CreatedAt = now, Status = InstallationJobStatus.APPROVED };
         if (InitialMigration is not null)
         {
             // Historical fixtures cannot insert columns introduced by the current model.
-            consultation.Id = await db.Database.SqlQuery<int>($"INSERT INTO consultations (customer_name,phone,farm_location,service_need,content,farm_id,owner_id,engineer_id,created_at,status) VALUES ({consultation.CustomerName},{consultation.Phone},{consultation.FarmLocation},{consultation.ServiceNeed},{consultation.Content},{farmId},{owner.Id},{engineer.Id},{now},'COMPLETED') RETURNING id AS \"Value\"").AsAsyncEnumerable().FirstAsync();
+            consultation.Id = await db.Database.SqlQuery<int>($"INSERT INTO consultations (customer_name,phone,farm_location,service_need,content,farm_id,owner_id,engineer_id,created_at,status) VALUES ({consultation.CustomerName},{consultation.Phone},{consultation.FarmLocation},{consultation.ServiceNeed},{consultation.Content},{farmId},{ownerId},{engineerId},{now},'COMPLETED') RETURNING id AS \"Value\"").AsAsyncEnumerable().FirstAsync();
             db.Attach(consultation);
             proposal.Lines.Clear();
             db.Set<SurveyZone>().Add(zone); await db.SaveChangesAsync();
-            proposal.Id = await db.Database.SqlQuery<int>($"INSERT INTO device_proposals (consultation_id,survey_id,revision,created_by_user_id,rental_months,requested_installation_at,status,created_at) VALUES ({consultation.Id},{survey.Id},1,{engineer.Id},12,{now},'SUBMITTED',{now}) RETURNING id AS \"Value\"").AsAsyncEnumerable().FirstAsync();
+            proposal.Id = await db.Database.SqlQuery<int>($"INSERT INTO device_proposals (consultation_id,survey_id,revision,created_by_user_id,rental_months,requested_installation_at,status,created_at) VALUES ({consultation.Id},{survey.Id},1,{engineerId},12,{now},'SUBMITTED',{now}) RETURNING id AS \"Value\"").AsAsyncEnumerable().FirstAsync();
             db.Attach(proposal);
             job.InstallationRequest.Id = await db.Database.SqlQuery<int>($"""
                 INSERT INTO installation_requests (proposal_id, farm_id, owner_id, submitted_by_user_id, submitted_at, status)
-                VALUES ({proposal.Id}, {farmId}, {owner.Id}, {engineer.Id}, {now}, 'APPROVED')
+                VALUES ({proposal.Id}, {farmId}, {ownerId}, {engineerId}, {now}, 'APPROVED')
                 RETURNING id AS "Value"
                 """).AsAsyncEnumerable().FirstAsync();
             line.Id = await db.Database.SqlQuery<int>($"INSERT INTO proposal_lines (proposal_id,survey_zone_id,device_type,quantity,installation_location) VALUES ({proposal.Id},{zone.Id},{line.DeviceType},{line.Quantity},{line.InstallationLocation}) RETURNING id AS \"Value\"").AsAsyncEnumerable().FirstAsync();
-            job.Id = await db.Database.SqlQuery<int>($"INSERT INTO installation_jobs (installation_request_id,technician_id,scheduled_at,status,revision,created_at) VALUES ({job.InstallationRequest.Id},{admin.Id},{now},'APPROVED',1,{now}) RETURNING id AS \"Value\"").AsAsyncEnumerable().FirstAsync();
+            job.Id = await db.Database.SqlQuery<int>($"INSERT INTO installation_jobs (installation_request_id,technician_id,scheduled_at,status,revision,created_at) VALUES ({job.InstallationRequest.Id},{adminId},{now},'APPROVED',1,{now}) RETURNING id AS \"Value\"").AsAsyncEnumerable().FirstAsync();
         }
         else { db.InstallationJobs.Add(job); await db.SaveChangesAsync(); }
         var allocations = new List<InstallationDeviceAllocation> {
-            new InstallationDeviceAllocation { JobId = job.Id, ProposalLineId = line.Id, GatewayId = gatewayId, Code = "fixture-gateway", Name = "Gateway", AllocatedByUserId = admin.Id, AllocatedAt = now } };
+            new InstallationDeviceAllocation { JobId = job.Id, ProposalLineId = line.Id, GatewayId = gatewayId, Code = "fixture-gateway", Name = "Gateway", AllocatedByUserId = adminId, AllocatedAt = now } };
         if (uavId.HasValue)
-            allocations.Add(new InstallationDeviceAllocation { JobId = job.Id, ProposalLineId = line.Id, UavId = uavId, Code = "fixture-uav", Name = "UAV", AllocatedByUserId = admin.Id, AllocatedAt = now });
+            allocations.Add(new InstallationDeviceAllocation { JobId = job.Id, ProposalLineId = line.Id, UavId = uavId, Code = "fixture-uav", Name = "UAV", AllocatedByUserId = adminId, AllocatedAt = now });
         db.InstallationDeviceAllocations.AddRange(allocations); await db.SaveChangesAsync();
-        db.RentalContracts.Add(new RentalContract { InstallationJobId = job.Id, FarmId = farmId, OwnerId = owner.Id, StartAt = now.AddDays(-1), EndAt = now.AddYears(1), Status = RentalStatus.ACTIVE, CreatedAt = now,
+        db.RentalContracts.Add(new RentalContract { InstallationJobId = job.Id, FarmId = farmId, OwnerId = ownerId, StartAt = now.AddDays(-1), EndAt = now.AddYears(1), Status = RentalStatus.ACTIVE, CreatedAt = now,
             Devices = allocations.Select(a => new RentalDeviceAssignment { InstallationAllocationId = a.Id, UavId = a.UavId, GatewayId = a.GatewayId, Code = a.Code, Name = a.Name, InstallationLocation = "Test field" }).ToList() });
         await db.SaveChangesAsync();
     }

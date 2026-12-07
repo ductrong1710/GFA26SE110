@@ -3,6 +3,7 @@ using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
+using System.Security.Cryptography;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -77,36 +78,44 @@ public sealed class InventoryController(IInventoryRepository inventory, ICurrent
     }
 
     [HttpGet("imports/template")]
-    public IActionResult Template() => File(InventoryWorkbook.Template(),
+    public IActionResult Template() => File(InventoryThreeSheetWorkbook.Template(),
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "NhapKho.xlsx");
 
     [HttpPost("imports/excel/preview")]
     [RequestSizeLimit(2 * 1024 * 1024)]
-    public async Task<ApiResponse<StockImportRow[]>> PreviewExcel(IFormFile file, CancellationToken ct)
+    public async Task<ApiResponse<InventoryWorkbookPreview>> PreviewExcel(IFormFile file, CancellationToken ct)
     {
-        var (entries, errors) = await ReadExcelAsync(file, ct);
-        var checkedRows = entries.Length == 0 ? [] : await inventory.PreviewAsync(entries, ct);
-        return ApiResponse<StockImportRow[]>.Ok(checkedRows.Concat(errors).OrderBy(x => x.Row).ToArray());
+        using var stream = await ReadExcelAsync(file, ct);
+        return ApiResponse<InventoryWorkbookPreview>.Ok(await inventory.PreviewWorkbookAsync(InventoryThreeSheetWorkbook.Read(stream), ct));
     }
 
     [HttpPost("imports/excel")]
     [RequestSizeLimit(2 * 1024 * 1024)]
-    public async Task<ApiResponse<int>> ConfirmExcel(IFormFile file, CancellationToken ct)
+    public async Task<ApiResponse<InventoryWorkbookResult>> ConfirmExcel(IFormFile file, CancellationToken ct)
     {
-        var (entries, errors) = await ReadExcelAsync(file, ct);
-        if (errors.Length > 0) throw new FluentValidation.ValidationException($"Dòng {errors[0].Row}: {errors[0].Error}");
-        return ApiResponse<int>.Ok(await inventory.ImportAsync(entries, current.UserId!.Value, ct, Path.GetFileName(file.FileName)));
+        using var stream = await ReadExcelAsync(file, ct);
+        var hash = Convert.ToHexString(SHA256.HashData(stream.GetBuffer().AsSpan(0, checked((int)stream.Length))));
+        return ApiResponse<InventoryWorkbookResult>.Ok(await inventory.ImportWorkbookAsync(InventoryThreeSheetWorkbook.Read(stream),
+            current.UserId!.Value, Path.GetFileName(file.FileName), hash, ct));
     }
 
-    private static async Task<(StockEntry[], StockImportRow[])> ReadExcelAsync(IFormFile file, CancellationToken ct)
+    private static async Task<MemoryStream> ReadExcelAsync(IFormFile file, CancellationToken ct)
     {
         if (file.Length is <= 0 or > 1_500_000 || file.FileName.Length > 255 ||
             !string.Equals(Path.GetExtension(file.FileName), ".xlsx", StringComparison.OrdinalIgnoreCase))
             throw new FluentValidation.ValidationException("Chọn một tệp .xlsx nhỏ hơn 1,5 MB.");
-        using var input = new MemoryStream();
-        await file.CopyToAsync(input, ct);
-        input.Position = 0;
-        return InventoryWorkbook.Read(input);
+        var input = new MemoryStream((int)file.Length);
+        try
+        {
+            await file.CopyToAsync(input, ct);
+            input.Position = 0;
+            return input;
+        }
+        catch
+        {
+            await input.DisposeAsync();
+            throw;
+        }
     }
 
     [HttpPut("devices/{id:int}/status")]

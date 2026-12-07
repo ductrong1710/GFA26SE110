@@ -33,6 +33,33 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
         }, ct);
     }
 
+    public Task<int> CreateRetrievalAsync(int retrievalId, MissionRequest request, int actor,
+        Func<CancellationToken, Task> authorize, CancellationToken ct) => repository.InTransactionAsync(async () =>
+    {
+        var workPlan = request with { Purpose = "RENTAL_RETRIEVAL_CHECK" };
+        await plans.ValidateAndThrowAsync(workPlan, ct);
+        await authorize(ct);
+        var mission = new Mission { RentalRetrievalId = retrievalId, CreatedByUserId = actor, CreatedAt = clock.GetUtcNow() };
+        await ApplyPlan(mission, workPlan, ct);
+        repository.Add(mission);
+        Log(mission, actor, "CREATED", $"Technical flight for rental retrieval #{retrievalId}.");
+        await repository.SaveAsync(ct);
+        return mission.Id;
+    }, ct);
+
+    public Task CancelRetrievalAsync(int id, int retrieval, int actor, string? reason, CancellationToken ct) =>
+        repository.InTransactionAsync(async () =>
+        {
+            var mission = await repository.FindAsync(id, true, ct) ?? throw new NotFoundException("Không tìm thấy chuyến bay.");
+            if (mission.RentalRetrievalId != retrieval || mission.CreatedByUserId != actor)
+                throw AccessDeniedException.OutsideScope();
+            if (mission.Status != MissionStatus.SCHEDULED)
+                throw new ConflictException("Chỉ hủy được chuyến bay chưa cất cánh.");
+            await lifecycle.ChangeStatusAsync(mission, MissionStatus.CANCELLED, new(null, null, reason, null), actor, null, ct);
+            await repository.SaveAsync(ct);
+            return true;
+        }, ct);
+
     public async Task<MissionResponse> UpdateAsync(int id, MissionRequest request, int actor, CancellationToken ct)
     {
         await plans.ValidateAndThrowAsync(request, ct);
@@ -52,13 +79,17 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
 
     private async Task ApplyPlan(Mission mission, MissionRequest request, CancellationToken ct)
     {
-        await access.EnsureFarmAccessAsync(request.FarmId, ct);
-        await access.CheckFilterAsync(FarmResource.Zone, request.ZoneId, ct);
-        await access.EnsureManyAsync(FarmResource.SensorNode, request.TargetSensorIds(), ct);
+        if (mission.RentalRetrievalId is null)
+        {
+            await access.EnsureFarmAccessAsync(request.FarmId, ct);
+            await access.CheckFilterAsync(FarmResource.Zone, request.ZoneId, ct);
+            await access.EnsureManyAsync(FarmResource.SensorNode, request.TargetSensorIds(), ct);
+        }
         // Validate and reserve resources before mutating the tracked plan or flushing child replacements.
         var candidate = new Mission
         {
-            Id = mission.Id, CreatedByUserId = mission.CreatedByUserId, Name = request.Name.Trim(), FarmId = request.FarmId, ZoneId = request.ZoneId,
+            Id = mission.Id, RentalRetrievalId = mission.RentalRetrievalId, CreatedByUserId = mission.CreatedByUserId,
+            Name = request.Name.Trim(), FarmId = request.FarmId, ZoneId = request.ZoneId,
             UavId = request.UavId, GatewayId = request.GatewayId, OperatorNotes = request.OperatorNotes?.Trim(),
             ScheduledStartAt = request.ScheduledStartAt?.ToUniversalTime(), ScheduledEndAt = request.ScheduledEndAt?.ToUniversalTime()
         };
@@ -165,7 +196,7 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
     {
         var mission = await repository.FindAsync(id, write, ct) ?? throw new NotFoundException("Mission not found.");
         await access.EnsureAsync(FarmResource.Mission, id, ct);
-        if (write && mission.CreatedByUserId != (await access.GetScopeAsync(ct)).UserId)
+        if (write && (mission.RentalRetrievalId != null || mission.CreatedByUserId != (await access.GetScopeAsync(ct)).UserId))
             throw new AccessDeniedException("Only the mission owner can change this mission.");
         return mission;
     }

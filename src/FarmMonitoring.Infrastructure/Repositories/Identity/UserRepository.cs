@@ -38,6 +38,12 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
 
     public async Task SaveWithRolesAsync(User user, IReadOnlyList<Role>? roles, CancellationToken ct)
     {
+        if (db.Entry(user).Property(x => x.Email).OriginalValue != user.Email)
+        {
+            user.PasswordResetHash = null;
+            user.PasswordResetExpiresAt = null;
+            user.RecoveryCodeFailures = null;
+        }
         if (roles is not null)
         {
             var removed = user.UserRoles.Where(existing => roles.All(role => role.Id != existing.RoleId)).ToArray();

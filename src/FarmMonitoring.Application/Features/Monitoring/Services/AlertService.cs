@@ -85,13 +85,43 @@ public sealed class AlertService(FarmAccessService access, IAlertRepository repo
     {
         await pages.ValidateAndThrowAsync(query, ct);
         if (query.AlertId <= 0) throw new ValidationException("Invalid alert ID.");
-        return await repository.NotificationsAsync(userId, query, ct);
+        var result = await repository.NotificationsAsync(userId, query, ct);
+        return result with { Items = result.Items.Select(DisplayNotification).ToArray() };
     }
-    public async Task<NotificationResponse> ReadAsync(int userId, int id, CancellationToken ct)
+    public async Task<NotificationFeed> NotificationFeedAsync(int userId, NotificationFeedQuery query, CancellationToken ct)
     {
-        var notification = await repository.ReadNotificationAsync(userId, id, ct) ?? throw new NotFoundException("Notification not found.");
-        return new(notification.Id, notification.AlertId, notification.Channel.ToString(), notification.Subject, notification.Message,
-            notification.Status.ToString(), notification.SentAt, notification.CreatedAt);
+        if (query.BeforeCreatedAt.HasValue != query.BeforeId.HasValue || query.BeforeId <= 0)
+            throw new ValidationException("Invalid notification cursor.");
+        if (query.Term?.Length > 120 || query.Group is not (null or "consultation" or "payment" or "contract" or "installation" or "device" or "crop"))
+            throw new ValidationException("Invalid notification filter.");
+        var feed = await repository.NotificationFeedAsync(userId, query, ct);
+        return feed with { Items = feed.Items.Select(DisplayNotification).ToArray() };
+    }
+
+    public Task<int> ReadAllNotificationsAsync(int userId, CancellationToken ct) =>
+        repository.ReadAllNotificationsAsync(userId, ct);
+
+    public async Task<NotificationResponse> ReadAsync(int userId, int id, bool read, CancellationToken ct)
+    {
+        var notification = await repository.SetNotificationReadAsync(userId, id, read, ct) ?? throw new NotFoundException("Notification not found.");
+        return DisplayNotification(new(notification.Id, notification.AlertId, notification.Channel.ToString(), notification.Subject,
+            notification.Message, notification.Status.ToString(), notification.SentAt, notification.CreatedAt, notification.NavigationPath));
+    }
+
+    private static NotificationResponse DisplayNotification(NotificationResponse notification)
+    {
+        if (notification.NavigationPath is not null) return notification;
+        var (message, path) = SplitLegacyNotificationRoute(notification.Message);
+        return notification with { Message = message, NavigationPath = path };
+    }
+
+    public static (string Message, string? Path) SplitLegacyNotificationRoute(string message)
+    {
+        var route = System.Text.RegularExpressions.Regex.Match(message,
+            @"(?:\s+Mở)?\s+(?<path>/app/(?:payments/rental-deposits/[1-9][0-9]*/[1-9][0-9]*|rental-contracts/electronic/[1-9][0-9]*))\b\.?");
+        return route.Success
+            ? (message.Remove(route.Index, route.Length).Trim(), route.Groups["path"].Value)
+            : (message, null);
     }
     public static AlertResponse Map(Alert x) => new(x.Id, x.AlertType.ToString(), x.Severity.ToString(), x.Status.ToString(), x.SensorNodeId,
         x.SensorChannelId, x.GatewayId, x.UavId, x.MissionId, x.Message, x.TriggeredValue, x.OpenedAt, x.AcknowledgedAt, x.ClosedAt,

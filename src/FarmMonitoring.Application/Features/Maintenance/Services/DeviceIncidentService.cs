@@ -4,15 +4,27 @@ using FluentValidation;
 
 namespace FarmMonitoring.Application.Features.TechnicalSupport;
 
-public sealed record CreateDeviceIncidentRequest(int? RentalDeviceAssignmentId, string Description, int? MissionId = null, EvidenceImageData[]? Images = null, int? FarmId = null);
+public sealed record CreateDeviceIncidentRequest(int? RentalDeviceAssignmentId, string Description, int? MissionId = null, EvidenceImageData[]? Images = null,
+    int? FarmId = null, int? RentalContractId = null, int? StockSerialId = null, int? ZoneId = null);
+public sealed record ReportableContract(int Id, int FarmId, string FarmName, string Status, int? ElectronicRentalId);
+public sealed record ReportableDevice(int Id, string Name, string? Sku, string Serial, string Status, int FarmId, string FarmName,
+    int? ZoneId, string? ZoneName, string Kind, int? UavId, int? GatewayId, int? SensorNodeId, string? InstallationLocation);
+public sealed record ReportableContractDevices(int FarmId, int? ElectronicRentalId, ReportableDevice[] Devices);
+public sealed record IncidentInstalledDevice(int RentalContractId, int ElectronicRentalId, int StockSerialId, string Name, string? Sku,
+    string Serial, string FarmName, int? ZoneId, string? ZoneName);
 public sealed record DeviceIncidentSummary(int Id, int FarmId, int? RentalDeviceAssignmentId, string DeviceCode, string Description, DateTimeOffset ReportedAt, string Status, int? MissionId);
-public sealed record DeviceIncidentDetail(int Id, int FarmId, int? RentalDeviceAssignmentId, string DeviceCode, string Description, DateTimeOffset ReportedAt, string Status, int? MissionId, int ReporterId, EvidenceImageData[] Images, int? ServiceJobId);
+public sealed record DeviceIncidentDetail(int Id, int FarmId, int? RentalDeviceAssignmentId, string DeviceCode, string Description, DateTimeOffset ReportedAt, string Status, int? MissionId, int ReporterId, EvidenceImageData[] Images, int? ServiceJobId, IncidentInstalledDevice? InstalledDevice = null);
 public sealed class CreateDeviceIncidentValidator : AbstractValidator<CreateDeviceIncidentRequest>
 {
     public CreateDeviceIncidentValidator()
     {
         RuleFor(x => x.RentalDeviceAssignmentId).GreaterThan(0).When(x => x.RentalDeviceAssignmentId.HasValue);
-        RuleFor(x => x.FarmId).NotNull().GreaterThan(0).When(x => !x.RentalDeviceAssignmentId.HasValue);
+        RuleFor(x => x.FarmId).NotNull().When(x => x.RentalDeviceAssignmentId is null && x.StockSerialId is null);
+        RuleFor(x => x.FarmId).GreaterThan(0);
+        RuleFor(x => x.ZoneId).GreaterThan(0);
+        RuleFor(x => x).Must(x => x.StockSerialId is null && x.RentalContractId is null && x.ZoneId is null ||
+            x.StockSerialId > 0 && x.RentalContractId > 0 && x.RentalDeviceAssignmentId is null)
+            .WithMessage("Hãy chọn đúng hợp đồng và thiết bị cần báo sự cố.");
         RuleFor(x => x.Description).NotEmpty().MaximumLength(4000);
         RuleFor(x => x.MissionId).GreaterThan(0).When(x => x.MissionId.HasValue);
     }
@@ -27,6 +39,13 @@ public sealed class DeviceIncidentService(IDeviceIncidentRepository repository, 
         return await repository.ListAsync(Actor, query, ct);
     }
     public Task<DeviceIncidentDetail> GetAsync(int id, CancellationToken ct) => repository.GetAsync(id, Actor, ct);
+    public async Task<PagedResult<ReportableContract>> ReportableContractsAsync(PageQuery query, CancellationToken ct)
+    {
+        await pages.ValidateAndThrowAsync(query, ct);
+        return await repository.ReportableContractsAsync(Actor, query, clock.GetUtcNow(), ct);
+    }
+    public Task<ReportableContractDevices> ReportableDevicesAsync(int contractId, CancellationToken ct) =>
+        repository.ReportableDevicesAsync(Actor, contractId, clock.GetUtcNow(), ct);
     public async Task<DeviceIncidentDetail> CreateAsync(CreateDeviceIncidentRequest request, CancellationToken ct)
     {
         await creates.ValidateAndThrowAsync(request, ct);

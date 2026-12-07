@@ -1,4 +1,5 @@
 using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Features.TechnicalSupport;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
@@ -34,8 +35,43 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
             throw new NotFoundException("Device incident not found.");
         }
         var jobId = await db.ServiceJobs.Where(x => x.IncidentId == id).Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
-        return new(row.Id, row.FarmId, row.RentalDeviceAssignmentId, row.DeviceCode, row.Description, row.ReportedAt, row.Status.ToString(), row.MissionId, row.ReporterId, EvidenceImages.Encode(row.Images), jobId);
+        var device = row.InstallationSetupId is null ? null : await ReportableRentalEquipment.IncidentDeviceAsync(db, row.Id, ct);
+        return new(row.Id, row.FarmId, row.RentalDeviceAssignmentId, row.DeviceCode, row.Description, row.ReportedAt, row.Status.ToString(), row.MissionId, row.ReporterId, EvidenceImages.Encode(row.Images), jobId, device);
     }
+    public async Task<PagedResult<ReportableContract>> ReportableContractsAsync(int actorId, PageQuery query, DateTimeOffset now, CancellationToken ct)
+    {
+        var electronic = FarmAccessQuery.ActiveElectronicRentals(db, new FarmAccessScope(actorId, false), now);
+        var legacy = ReportableRentalEquipment.LegacyContracts(db, actorId);
+        var devices = ReportableRentalEquipment.UnclaimedLegacyDevices(db);
+        var contracts = db.RentalContracts.AsNoTracking().Where(c => electronic.Any(x => x.RentalContractId == c.Id) ||
+            legacy.Any(x => x.Id == c.Id) && devices.Any(x => x.ContractId == c.Id));
+        var count = await contracts.CountAsync(ct);
+        var rows = await contracts.OrderByDescending(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
+            .Select(x => new ReportableContract(x.Id, x.FarmId, x.InstallationJob.InstallationRequest.Farm.Name, x.Status.ToString(),
+                electronic.Where(r => r.RentalContractId == x.Id).Select(r => (int?)r.Id).FirstOrDefault())).ToArrayAsync(ct);
+        return new(rows, count, query.Page, query.PageSize);
+    }
+
+    public async Task<ReportableContractDevices> ReportableDevicesAsync(int actorId, int contractId, DateTimeOffset now, CancellationToken ct)
+    {
+        var electronic = await FarmAccessQuery.ActiveElectronicRentals(db, new FarmAccessScope(actorId, false), now)
+            .Where(x => x.RentalContractId == contractId).Select(x => new { x.Id, x.RentalContract!.FarmId }).SingleOrDefaultAsync(ct);
+        if (electronic is not null)
+        {
+            var devices = await ReportableRentalEquipment.ElectronicDevices(db, actorId, contractId, now)
+                .OrderBy(x => x.ZoneId).ThenBy(x => x.StockSerialId).Select(x => x.Device).ToArrayAsync(ct);
+            return new(electronic.FarmId, electronic.Id, devices);
+        }
+
+        var contract = await ReportableRentalEquipment.LegacyContracts(db, actorId).Where(x => x.Id == contractId)
+            .Select(x => new { x.FarmId, FarmName = x.InstallationJob.InstallationRequest.Farm.Name }).SingleOrDefaultAsync(ct)
+            ?? throw new AccessDeniedException("Bạn không có quyền báo sự cố theo hợp đồng này.");
+        var legacy = await ReportableRentalEquipment.UnclaimedLegacyDevices(db).Where(x => x.ContractId == contractId)
+            .OrderBy(x => x.Id).Select(x => new ReportableDevice(x.Id, x.Name, null, x.Code, "", contract.FarmId, contract.FarmName,
+                null, null, "LEGACY", x.UavId, x.GatewayId, x.SensorNodeId, x.InstallationLocation)).ToArrayAsync(ct);
+        return new(contract.FarmId, null, legacy);
+    }
+
     public async Task<int> CreateAsync(int actorId, CreateDeviceIncidentRequest request, List<EvidenceImage> images, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -43,6 +79,27 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
         if (!await db.UserRoles.AnyAsync(x => x.UserId == actorId && x.User.IsActive && x.Role.Name == RoleNames.FarmOwner, ct))
             throw new AccessDeniedException("Farm Owner access required.");
+        if (request.RentalContractId is int contractId && request.StockSerialId is int serialId)
+        {
+            var rentals = FarmAccessQuery.ActiveElectronicRentals(db, new FarmAccessScope(actorId, false), now);
+            if (!await rentals.AnyAsync(x => x.RentalContractId == contractId, ct))
+                throw new AccessDeniedException("Bạn không có quyền báo sự cố theo hợp đồng này.");
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM rental_contracts WHERE id = {contractId} FOR UPDATE", ct);
+            var device = await ReportableRentalEquipment.ElectronicDevices(db, actorId, contractId, now)
+                .SingleOrDefaultAsync(x => x.StockSerialId == serialId, ct);
+            if (device is null || request.FarmId is int farm && farm != device.FarmId || request.ZoneId is int zone && zone != device.ZoneId)
+                throw new BusinessRuleException("Thiết bị không thuộc phạm vi thuê của hợp đồng này.");
+            await EnsureMissionAsync(request.MissionId, actorId, device.FarmId, device.Device.UavId, device.Device.GatewayId, device.Device.SensorNodeId, ct);
+            var incident = new DeviceIncident
+            {
+                FarmId = device.FarmId, ElectronicRentalId = device.ElectronicRentalId, InstallationSetupId = device.SetupId,
+                InstalledZoneId = device.ZoneId, DeviceCode = device.Device.Serial, ReporterId = actorId,
+                Description = request.Description.Trim(), ReportedAt = now, MissionId = request.MissionId, Images = images
+            };
+            var id = await SaveReportAsync(incident, ct);
+            await transaction.CommitAsync(ct);
+            return id;
+        }
         if (!request.RentalDeviceAssignmentId.HasValue)
         {
             if (request.FarmId is not int farmId || !await FarmAccessQuery.AssignedFarmIds(db,actorId).ContainsAsync(farmId,ct)) throw new AccessDeniedException("Choose your farm.");
@@ -53,25 +110,38 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
             await WorkflowNotifications.AddForRoleAsync(db,RoleNames.FarmAdministrator,"Device data issue reported",$"Incident #{unknown.Id} for farm #{farmId}; device identification required.",now,ct);
             await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return unknown.Id;
         }
-        var assignment = await db.RentalDeviceAssignments.Include(x => x.Contract).SingleOrDefaultAsync(x => x.Id == request.RentalDeviceAssignmentId, ct)
+        var assignment = await db.RentalDeviceAssignments.AsNoTracking().Include(x => x.Contract).SingleOrDefaultAsync(x => x.Id == request.RentalDeviceAssignmentId, ct)
             ?? throw new NotFoundException("Rental device assignment not found.");
         var rental = assignment.Contract;
-        if (rental.OwnerId != actorId || !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(rental.FarmId, ct))
+        if (rental.OwnerId != actorId || request.FarmId is int suppliedFarm && suppliedFarm != rental.FarmId ||
+            !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(rental.FarmId, ct))
             throw AccessDeniedException.OutsideScope();
-        if (assignment.ReturnedAt is not null || rental.Status == RentalStatus.ENDED)
-            throw new BusinessRuleException("Only unreturned assigned devices can be reported.");
-        if (request.MissionId is int missionId && !await db.Missions.AnyAsync(x => x.Id == missionId && x.CreatedByUserId == actorId && x.FarmId == rental.FarmId &&
-            (assignment.UavId != null && x.UavId == assignment.UavId || assignment.GatewayId != null && x.GatewayId == assignment.GatewayId ||
-             assignment.SensorNodeId != null && x.Targets.Any(t => t.SensorNodeId == assignment.SensorNodeId)), ct))
-            throw new BusinessRuleException("The linked mission must belong to this farm and include this device.");
+        if (!await ReportableRentalEquipment.LegacyContracts(db, actorId).AnyAsync(x => x.Id == rental.Id, ct) ||
+            !await ReportableRentalEquipment.UnclaimedLegacyDevices(db).AnyAsync(x => x.Id == assignment.Id, ct))
+            throw new BusinessRuleException("Thiết bị không còn đủ điều kiện báo sự cố qua hợp đồng này.");
+        await EnsureMissionAsync(request.MissionId, actorId, rental.FarmId, assignment.UavId, assignment.GatewayId, assignment.SensorNodeId, ct);
         var row = new DeviceIncident { FarmId = rental.FarmId, RentalDeviceAssignmentId = assignment.Id, DeviceCode = assignment.Code,
             ReporterId = actorId, Description = request.Description.Trim(), ReportedAt = now, MissionId = request.MissionId, Images = images };
+        var reportId = await SaveReportAsync(row, ct);
+        await transaction.CommitAsync(ct);
+        return reportId;
+    }
+
+    private async Task EnsureMissionAsync(int? missionId, int actorId, int farmId, int? uavId, int? gatewayId, int? nodeId, CancellationToken ct)
+    {
+        if (missionId.HasValue && !await db.Missions.AnyAsync(x => x.Id == missionId && x.CreatedByUserId == actorId && x.FarmId == farmId &&
+            (uavId != null && x.UavId == uavId || gatewayId != null && x.GatewayId == gatewayId ||
+             nodeId != null && x.Targets.Any(t => t.SensorNodeId == nodeId)), ct))
+            throw new BusinessRuleException("Nhiệm vụ liên kết phải thuộc cùng nông trại và có sử dụng thiết bị này.");
+    }
+
+    private async Task<int> SaveReportAsync(DeviceIncident row, CancellationToken ct)
+    {
         db.DeviceIncidents.Add(row);
         await db.SaveChangesAsync(ct);
         await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Device incident reported",
-            $"Device incident #{row.Id} for device {row.DeviceCode}, farm #{row.FarmId}.", now, ct);
+            $"Device incident #{row.Id} for device {row.DeviceCode}, farm #{row.FarmId}.", row.ReportedAt, ct);
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
         return row.Id;
     }
 }

@@ -5,6 +5,7 @@ public sealed class SensorChannel
     public int Id { get; set; }
 
     public int? PendingRentalSupplementId { get; set; }
+    public int? PendingCropConversionId { get; set; }
     public int SensorNodeId { get; set; }
     public SensorNode SensorNode { get; set; } = null!;
     public int SensorTypeId { get; set; }
