@@ -21,6 +21,8 @@ public sealed class RentalExpirationWorker(IServiceScopeFactory scopes, RentalEx
                 {
                     await using var scope = scopes.CreateAsyncScope();
                     await scope.ServiceProvider.GetRequiredService<RentalExpirationService>().RunOnceAsync(stoppingToken);
+                    await using var renewalScope = scopes.CreateAsyncScope();
+                    await renewalScope.ServiceProvider.GetRequiredService<RentalRenewalRepository>().ProcessDeadlinesAsync(stoppingToken);
                     await using var depositScope = scopes.CreateAsyncScope();
                     var deposits = depositScope.ServiceProvider.GetRequiredService<ConsultationRepository>();
                     var provider = depositScope.ServiceProvider.GetRequiredService<IPayOsClient>();

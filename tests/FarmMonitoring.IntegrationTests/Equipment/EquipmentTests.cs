@@ -143,12 +143,17 @@ public class EquipmentTests(ApiFactory factory)
         var other = await AddHistoricalGatewayAsync(db, "other", "Board revision X");
         var esp8266 = await AddHistoricalGatewayAsync(db, "esp8266", "ESP8266");
         var computer = await AddHistoricalGatewayAsync(db, "computer", "Mobile Computer");
-        var mission = new Mission { Name = "Historical flight", Farm = new Farm { Name = "Test farm", CreatedAt = now },
-            GatewayId = detached, CreatedByUserId = await db.Users.Select(x => x.Id).FirstAsync(), Status = MissionStatus.COMPLETED, CreatedAt = now };
-        db.Missions.Add(mission);
+        var farm = new Farm { Name = "Test farm", CreatedAt = now };
+        db.Farms.Add(farm);
         var credential = new GatewayCredential { GatewayId = detached, KeyHash = new string('A', 64), CreatedAt = now };
         db.GatewayCredentials.Add(credential);
         await db.SaveChangesAsync();
+        var actor = await db.Users.Select(x => x.Id).FirstAsync();
+        var missionId = Assert.Single(await db.Database.SqlQuery<int>($"""
+            INSERT INTO missions (farm_id, gateway_id, name, status, created_by_user_id, created_at)
+            VALUES ({farm.Id}, {detached}, 'Historical flight', 'COMPLETED', {actor}, {now})
+            RETURNING id AS "Value"
+            """).ToArrayAsync());
         db.ChangeTracker.Clear();
         await ApplyB1Async(db, useScript);
         var rows = await db.Gateways.ToDictionaryAsync(x => x.Id);
@@ -162,7 +167,7 @@ public class EquipmentTests(ApiFactory factory)
         AssertGateway(rows[computer], "UNCLASSIFIED", "MOBILE_COMPUTER", "Mobile Computer");
         Assert.Equal("LEGACY-ESP32-001", rows[flying].SerialNumber);
         Assert.Equal(uav.Id, rows[flying].UavId);
-        Assert.Equal(detached, (await db.Missions.SingleAsync(x => x.Id == mission.Id)).GatewayId);
+        Assert.Equal(detached, (await db.Missions.SingleAsync(x => x.Id == missionId)).GatewayId);
         Assert.True(await db.GatewayCredentials.AnyAsync(x => x.Id == credential.Id && x.GatewayId == detached && x.KeyHash == credential.KeyHash));
         Assert.Equal(uav.Id, rows[conflict].UavId);
     }

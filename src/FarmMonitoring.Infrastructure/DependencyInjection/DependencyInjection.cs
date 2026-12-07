@@ -81,6 +81,8 @@ public static class DependencyInjection
         services.AddScoped<IRentalEntitlementRepository, RentalEntitlementRepository>();
         services.AddScoped<IRentalEntitlementService, RentalEntitlementService>();
         services.AddScoped<ElectronicRentalRepository>();
+        services.AddScoped<RentalRenewalRepository>();
+        services.AddScoped<RentalRetrievalRepository>();
         services.AddScoped<RentalSupplementRepository>();
         services.AddScoped<IDeviceIncidentRepository, DeviceIncidentRepository>();
         services.AddScoped<IPublicContentRepository, PublicContentRepository>();

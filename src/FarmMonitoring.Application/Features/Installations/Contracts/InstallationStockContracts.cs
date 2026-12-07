@@ -20,7 +20,7 @@ public sealed record StockPreparationReport(int Id, int Version, string Status, 
 public sealed record StockPreparationView(int JobId, int JobRevision, string JobStatus, string FarmName, string TechnicianName,
     IReadOnlyList<StockPreparationRequirement> Requirements, IReadOnlyList<StockPreparationType> Types,
     StockPreparationReport? Report, IReadOnlyList<StockPreparationHistory> History, bool Supplement = false,
-    DateTimeOffset? SerialEntryOpensAt = null);
+    DateTimeOffset? SerialEntryOpensAt = null, bool RequiresQuantityApproval = false, DateTimeOffset? ServerTime = null);
 public sealed record StockPreparationSummary(int Id, int JobId, string TechnicianName, string FarmName, int MainCount, int SpareCount,
     DateTimeOffset? SubmittedAt, string Status);
 public sealed record StockPreparationPhoto(byte[] Bytes, string ContentType);

@@ -28,6 +28,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public bool EnableFarmRentalTesting { get; init; }
     public Action<EmailMessage>? EmailObserver { get; init; }
     public string? InitialMigration { get; init; }
+    public IPayOsClient? PaymentProvider { get; init; }
     private bool databaseCreated;
     public string ConnectionString => new NpgsqlConnectionStringBuilder(adminConnection) { Database = databaseName }.ConnectionString;
 
@@ -82,6 +83,11 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton(provider => new TestMailbox(provider.GetRequiredService<EmailDeliverySettings>()) { OnSend = EmailObserver });
             services.AddSingleton<IEmailSender>(provider => provider.GetRequiredService<TestMailbox>());
             if (EnableFarmRentalTesting) services.AddSingleton(new FarmRentalTestingOptions(true));
+            if (PaymentProvider is not null)
+            {
+                services.RemoveAll<IPayOsClient>();
+                services.AddSingleton(PaymentProvider);
+            }
         });
     }
 

@@ -35,7 +35,7 @@ internal sealed class InstallationStockReportConfiguration : IEntityTypeConfigur
     public void Configure(EntityTypeBuilder<InstallationStockSerial> b)
     {
         b.ToTable("installation_stock_serials", t => t.HasCheckConstraint("ck_installation_stock_serial_source",
-            """num_nonnulls("ProposalLineId","RentalSupplementLineId") <= 1"""));
+            """num_nonnulls("ProposalLineId","RentalSupplementLineId","CropConversionLineNo") <= 1 AND ("CropConversionLineNo" IS NULL OR "CropConversionLineNo" > 0)"""));
         b.Ignore(x => x.LineKey);
         b.HasOne<RentalSupplementLine>().WithMany().HasForeignKey(x => x.RentalSupplementLineId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.InventoryDeviceId).IsUnique().HasFilter("\"ReleasedAt\" IS NULL");

@@ -30,7 +30,7 @@ public sealed class InstallationReportRepository(AppDbContext db) : IInstallatio
         var completedAt = request.CompletedAt?.ToUniversalTime() ?? now;
         if (completedAt > now || completedAt < job.CreatedAt) throw new BusinessRuleException("Completion must be between job creation and now.");
         var installation = await db.InstallationRequests.Include(x => x.Proposal).ThenInclude(x => x.Lines).SingleAsync(x => x.Id == job.InstallationRequestId, ct);
-        if (installation.SurveyZoneLinksJson is not null || installation.RentalSupplementId.HasValue) throw new ConflictException("Dùng báo cáo chuyến công tác cho nhiệm vụ này.");
+        if (installation.SurveyZoneLinksJson is not null || installation.RentalSupplementId.HasValue || installation.CropConversionEstimateId.HasValue) throw new ConflictException("Dùng báo cáo chuyến công tác cho nhiệm vụ này.");
         var lines = installation.Proposal.Lines;
         var allocated = await db.InstallationDeviceAllocations.Where(x => x.JobId == jobId && x.ReleasedAt == null).ToArrayAsync(ct);
         if (allocated.Length != request.Devices.Length || request.Devices.Any(d => !allocated.Any(a => a.ProposalLineId == d.ProposalLineId && a.SensorNodeId == d.SensorNodeId && a.UavId == d.UavId && a.GatewayId == d.GatewayId)))
@@ -64,7 +64,7 @@ public sealed class InstallationReportRepository(AppDbContext db) : IInstallatio
         var roles = await LockActorAsync(actorId, ct);
         var job = await LockJobAsync(jobId, ct);
         var installation = await db.InstallationRequests.SingleAsync(x => x.Id == job.InstallationRequestId, ct);
-        if (installation.SurveyZoneLinksJson is not null || installation.RentalSupplementId.HasValue) throw new ConflictException("Dùng chức năng duyệt kỹ thuật của báo cáo chuyến công tác.");
+        if (installation.SurveyZoneLinksJson is not null || installation.RentalSupplementId.HasValue || installation.CropConversionEstimateId.HasValue) throw new ConflictException("Dùng chức năng duyệt kỹ thuật của báo cáo chuyến công tác.");
         if (action == "confirm-handover")
         {
             if (!roles.Contains(RoleNames.FarmOwner) || installation.OwnerId != actorId || !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(installation.FarmId, ct))

@@ -19,11 +19,11 @@ public sealed partial class RentalSupplementRepository
     public sealed record FinalSnapshot(int AcceptanceId, int JobId, int ContractId, int ZoneId, DateOnly StartDate,
         DateTimeOffset ZoneEndsAt, long ServiceVnd, SupplementRent.Price Rent, FieldDevice[] Devices, Line[] Lines);
     public sealed record FinalView(int Version, string Sha256, DateTimeOffset ExpiresAt, DateTimeOffset? AcceptedAt,
-        bool HasDocument, FinalSnapshot Price);
+        bool HasDocument, FinalSnapshot Price, string? PdfSha256 = null);
     private sealed record ReportSnapshot(FieldDevice[] Devices);
 
     private static FinalView ToFinalView(RentalSupplementFinalQuote row) =>
-        new(row.Version, row.Sha256, row.ExpiresAt, row.AcceptedAt, row.ConfirmationPdf is not null, ReadFinal(row));
+        new(row.Version, row.Sha256, row.ExpiresAt, row.AcceptedAt, row.ConfirmationPdf is not null, ReadFinal(row), row.PdfSha256);
 
     internal static FinalSnapshot ReadFinal(RentalSupplementFinalQuote row) =>
         JsonSerializer.Deserialize<FinalSnapshot>(row.SnapshotJson, Json)!;

@@ -15,7 +15,7 @@ public sealed partial class InstallationRepository
                        from job in assignments.DefaultIfEmpty()
                        join assignedUser in db.Users on job.TechnicianId equals assignedUser.Id into technicians
                        from technician in technicians.DefaultIfEmpty()
-                       where request.CropConversionEstimateId == null
+                       where request.CropConversionEstimateId == null || request.Status != InstallationRequestStatus.CANCELLED
                        let retry = request.Status == InstallationRequestStatus.RETURNED ||
                            job != null && (job.Status == InstallationJobStatus.DECLINED || job.Status == InstallationJobStatus.ACCEPTANCE_EXPIRED)
                        let waitingSignature = job == null && request.Status == InstallationRequestStatus.APPROVED &&

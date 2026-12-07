@@ -12,6 +12,7 @@ public sealed class SensorChannelConfiguration : IEntityTypeConfiguration<Sensor
         b.HasKey(x => x.Id);
 
         b.HasOne<RentalSupplement>().WithMany().HasForeignKey(x => x.PendingRentalSupplementId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<CropConversion>().WithMany().HasForeignKey(x => x.PendingCropConversionId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
         b.Property(x => x.SensorNodeId).HasColumnName("sensor_node_id");
         b.Property(x => x.SensorTypeId).HasColumnName("sensor_type_id");

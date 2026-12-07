@@ -23,8 +23,8 @@ internal static class RentalStock
                 (line.Hold.Status == RentalStockHoldStatus.Temporary || line.Hold.Status == RentalStockHoldStatus.Confirmed))
             .Sum(line => (int?)line.Quantity) ?? 0
         // Active main serials replace the matching quantity reservation. Pending serials still sit on the shelf.
-        let mainSerials = db.Set<InstallationStockSerial>().Count(line => line.ReleasedAt == null &&
-            line.Device.ProductId == type.Id && (line.ProposalLineId != null || line.RentalSupplementLineId != null) &&
+        let mainSerials = db.Set<InstallationStockSerial>().Count(line => line.ReleasedAt == null && line.FieldUnavailableAt == null &&
+            line.Device.ProductId == type.Id && (line.ProposalLineId != null || line.RentalSupplementLineId != null || line.CropConversionLineNo != null) &&
             !db.Set<InstallationDeviceFault>().Any(fault => fault.StockSerialId == line.Id) &&
             (line.Report.Hold.Status == RentalStockHoldStatus.Temporary || line.Report.Hold.Status == RentalStockHoldStatus.Confirmed))
         // A failed unit still consumes its original rental reservation until a replacement is granted.
@@ -40,7 +40,7 @@ internal static class RentalStock
                 line.Report.Hold.Status == RentalStockHoldStatus.Confirmed &&
                 !db.Set<InstallationStockReport>().Any(issued => issued.JobId == line.Report.JobId &&
                     (issued.Status == InstallationStockReportStatus.Pending || issued.Status == InstallationStockReportStatus.Approved) &&
-                    issued.TripId == null))
+                    issued.TripId == line.Report.TripId))
             .Sum(line => (int?)line.Quantity) ?? 0
         let held = quantityHeld - mainSerials - unreservedFaults + pendingSerials + spareQuantityHeld
         select new Balance { TypeId = type.Id, Held = held, Available = Math.Max(0, physical - held) };

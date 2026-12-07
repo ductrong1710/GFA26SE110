@@ -85,6 +85,7 @@ public sealed class RentalInstalledSerial
     public int RentalZoneId { get; set; }
     public int SetupId { get; set; }
     public int? RentalSupplementId { get; set; }
+    public DateTimeOffset? EffectiveAt { get; set; }
     public InstallationDeviceSetup Setup { get; set; } = null!;
 }
 

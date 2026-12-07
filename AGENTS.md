@@ -792,11 +792,16 @@ moving a file does not require renaming types, regenerating migrations or changi
 Keep feature-owned repository interfaces with their Application feature and implementations in
 Infrastructure Repositories/<Feature>. Do not split compound files merely to mirror folders.
 
-## MF01 workflow documentation
+## Workflow documentation for every code change
+
+Every Backend or Frontend task that adds or changes application code must check the relevant files under `docs/` in the same task. Before marking the task complete, update the existing documentation for each flow newly designed or changed, including its actor, prerequisites, main steps, exceptions, data effects and verification evidence. If the code does not change or introduce a workflow, record what was checked and why no workflow update was needed in the task report.
+
+Document dependent flows that another person or team still needs to design or implement in the relevant workflow or handover. Record the agreed scope, what remains open, the responsible person or role if known, the integration dependencies and the acceptance evidence expected. Use `DESIGNED` for agreed designs, `PENDING` for outstanding work or decisions and `UNVERIFIED` where real-world verification is missing. Use `IMPLEMENTED` only for behavior supported by code and `TESTED` only where there is test evidence.
 
 For every business change, audit the current workflow and its documentation, implement the user-approved design, and verify the affected behavior. Maintain the complete MF01 workflow specification in a single Markdown file. Update the relevant use cases in [MF01 workflow specification](docs/business/MF01_BUSINESS_WORKFLOWS.md), Business Rules and API documentation as applicable, and the existing MF02 handover when integration is affected. Mark replaced rules as superseded and record implementation status and verification evidence. Complete these updates before committing or pushing. A roadmap or changelog entry does not replace the workflow specification.
 
 For each workflow, document the participants, prerequisites, verified field requirements, numbered main flow, and each distinct alternative or exception with its recovery, data effects, and next step. Record implementation gaps and technical evidence separately from operational behavior.
+
 ### Cách ly email kiểm thử
 
 - Mọi kiểm thử do Codex thực hiện, kể cả thao tác thủ công bằng trình duyệt, dùng fake sender, API mock hoặc SMTP giả trên loopback không TLS và không xác thực. Áp dụng cả với worker. Bỏ qua cấu hình SMTP nghiệp vụ từ `.env`, User Secrets và biến môi trường kế thừa. Chỉ dùng địa chỉ hư cấu thuộc miền dành riêng như `example.test`.

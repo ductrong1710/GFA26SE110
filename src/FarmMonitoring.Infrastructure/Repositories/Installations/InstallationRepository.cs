@@ -14,7 +14,7 @@ public sealed partial class InstallationRepository(AppDbContext db) : IInstallat
     {
         var farms = FarmAccessQuery.AssignedFarmIds(db, actorId);
         var rows = from request in db.InstallationRequests.AsNoTracking()
-                   where request.CropConversionEstimateId == null && (admin || engineer && request.Proposal.Consultation.EngineerId == actorId ||
+                   where (admin || engineer && request.Proposal.Consultation.EngineerId == actorId ||
                        request.OwnerId == actorId && farms.Contains(request.FarmId))
                    join assignedJob in db.InstallationJobs on request.Id equals assignedJob.InstallationRequestId into jobs
                    from job in jobs.DefaultIfEmpty()
@@ -66,10 +66,11 @@ public sealed partial class InstallationRepository(AppDbContext db) : IInstallat
     }
     public Task<InstallationRequest?> GetAsync(int id, CancellationToken ct) => db.InstallationRequests.AsNoTracking()
         .Include(x => x.Farm).Include(x => x.Owner).Include(x => x.RentalSupplement).ThenInclude(x => x!.RentalZone)
+        .Include(x => x.CropConversionEstimate)
         .Include(x => x.Proposal).ThenInclude(x => x.Consultation)
         .Include(x => x.Proposal).ThenInclude(x => x.Survey)
         .Include(x => x.Proposal).ThenInclude(x => x.Lines).ThenInclude(x => x.SurveyZone)
-        .SingleOrDefaultAsync(x => x.Id == id && x.CropConversionEstimateId == null, ct);
+        .SingleOrDefaultAsync(x => x.Id == id, ct);
 
     public Task<InstallationAssignment?> GetAssignmentAsync(int id, CancellationToken ct) =>
         (from job in db.InstallationJobs.AsNoTracking()

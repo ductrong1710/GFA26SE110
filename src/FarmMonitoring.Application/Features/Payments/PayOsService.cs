@@ -13,7 +13,7 @@ public sealed class PaymentListQuery : PageQuery
 
 public sealed record PaymentListItem(long OrderCode, int ConsultationId, int? RentalProposalId, string CustomerName,
     string PaymentType, long AmountVnd, string Status, DateTimeOffset CreatedAt, DateTimeOffset? PaidAt,
-    DateTimeOffset ExpiresAt, int? ElectronicRentalId = null, int? ZoneExpansionId = null);
+    DateTimeOffset ExpiresAt, int? ElectronicRentalId = null, int? ZoneExpansionId = null, int? CropConversionId = null);
 
 public sealed record PayOsCheckout(long OrderCode, string PaymentLinkId, string CheckoutUrl, string QrCode, string Status, DateTimeOffset ExpiresAt);
 public sealed record PayOsTransactionView(long OrderCode, string? PaymentLinkId, long AmountVnd, string Status, string CheckoutUrl, string? QrCode, DateTimeOffset ExpiresAt, DateTimeOffset? PaidAt, long? ProviderAmountVnd, string? ProviderCode, string? ProviderReference, DateTimeOffset? ActualLinkExpiresAt = null);

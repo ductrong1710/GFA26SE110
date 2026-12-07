@@ -1202,6 +1202,14 @@ B942RentalPaymentLifecycle adds the cancellation/retrieval snapshot to electroni
 
 `B942CheckoutRecovery` adds nullable timestamps `device_proposals.deposit_configuration_failed_at` and `electronic_rentals.BalanceConfigurationFailedAt`. These record a checkout configuration failure without inserting a provider transaction. Approved proposals and recorded acceptances are the durable sources for identifying a missing first attempt. Reserved orders retain their existing identifiers for PayOS reconciliation.
 
+## B9.7 — Electronic rental renewals
+
+Migration `20261207100000_B97ElectronicRentalRenewals` adds `rental_renewals`, `rental_renewal_reminders` and the nullable unique `payos_transactions.RentalRenewalId` foreign key. The payment constraint binds `RENTAL_RENEWAL` to a single request and excludes links to other payment targets.
+
+Each request links to the electronic rental and Zone term and stores actor, old end, requested months/days, quote JSON/version/hash, approval, consent, deadline, issue, completion and appendix PDF/hash. The state/end index supports expiry processing. A filtered unique index prevents competing active renewal requests on a Zone. Work affecting the shared Farm term is serialized under the electronic rental row lock. Reminder deduplication uses `(RentalZoneId, EndsAt, RecipientId)`.
+
+Completion updates the current Zone end and the maximum Farm end and appends a contract history event. The old end and the confirmed start preserve any lapse for time-based device entitlement. Signed PDFs, original snapshots and prior device history stay in their original records.
+
 ## B9.4.3 — Account email and MF01 incidents
 
 Migration `20261205201656_B943AccountEmailDelivery` adds nullable `notifications.email_kind` (`varchar(32)`). `ACCOUNT_SETUP` and `PASSWORD_RECOVERY` have their own delivery handling. Existing generic notifications keep a null discriminator. The worker claims due setup notices using row locks and `SKIP LOCKED`, sets `SENDING` with a deadline in `next_email_attempt_at` and writes the result to the existing status, attempt count, sent timestamp and short error fields. Interrupted account sends past their deadline become `FAILED`. Rollback marks pending and sending account notices `FAILED` before removing the discriminator.
@@ -1219,3 +1227,25 @@ Migration `20261206125533_B943Mf01DeviceIncidents` adds nullable `device_inciden
 Migration `20261206145950_B944InventoryThreeSheet` adds `inventory_categories` with an identity key, unique normalized `code` (64 characters) and `name` (200 characters). `inventory_device_types.category_id` is nullable with an indexed restricted FK. `description` is nullable and bounded to 2,000 characters. The hardware driver and board columns remain on the SKU from `20261204173637_B913InstallationDriverCatalog`. Serial rows reference the SKU and retain their individual import date, price and stock history. Existing SKU and serial rows persist.
 
 `stock_imports.code` has a unique index and is nullable for manual or historical imports. `stock_imports.workbook_hash` stores the SHA-256 of uploaded bytes and has a nonunique index because one workbook can create several receipts. Confirmation uses a database transaction and locks relevant SKUs, checks for receipts with the same file hash, and inserts new category, SKU, receipt, `Available` serial and stock movement rows atomically. Existing SKU metadata is reused, with category assignment allowed for a previously uncategorized SKU. Downgrade removes the workbook fields and catalog categories while leaving legacy inventory, receipts, serials and movements in their existing tables.
+
+## B9.5 — Crop conversion result and soil driver code
+
+`20261206194525_B95CropConversionSettlement` adds versioned `crop_conversion_settlements` with an accepted-estimate reference, optional installation acceptance, immutable JSON/hash, Owner consent and a separate PDF. It extends the execution deadline index and adds a distinct PayOS transaction source with a partial unique index for open or succeeded attempts. CropFlex allocation records the amount released from a partly used hold. Installed serials can reference the approved crop estimate through their stock report/job and record their effective date. Pending crop nodes/channels are quarantined until settlement. The migration supplies empty stock holds for accepted field-work conversions with no new equipment.
+
+`20261206191635_B95CropConversionResult` adds a nullable execution deadline, exception reason, result snapshot/hash, publishing actor/time and completion actor/time to `crop_conversions`. User references use restricted FKs. The deadline index covers the two accepted branches and the pending Owner confirmation state. Status changes lock the Zone. Each no-work conversion publishes one immutable result based on the accepted version. Its completion determines current crop without rewriting the original survey, signed rental or installation history. Downgrade is blocked when result or exception history exists.
+
+`20261207090000_NormalizeSoilMoistureDriverCode` is a data-only migration on `inventory_device_types."DriverCode"` from `SOIL_MOISTURE_ANALOG` to `SOIL_MOISTURE`. The inverse restores the old code for rollback. Configuration payloads and consultation snapshots are compared with the alias in application logic and retain their historical bytes. Measurement code, signal type, board profile and pin validation retain their existing contracts.
+
+## B9.8 · Equipment retrieval per rental Zone
+
+`20261207110000_B98RentalZoneRetrieval` adds `rental_zone_retrievals` for electronic rental, Farm, owner, schedule, lifecycle and concurrency revision. `rental_retrieval_items` references the exact installation setup and Zone, with a partial unique index for an open obligation on each setup. `rental_retrieval_events` stores the actor, timestamp, revision and evidence with a unique key per revision. The existing `installation_trips` table accepts either an installation job or a retrieval source. Its in-transit technician uniqueness applies across both.
+
+`missions.rental_retrieval_id` can link a technical Mission to its retrieval. The link uses a restricted FK. Inspection records reference the existing `stock_movements` table and preserve the installation, rental, renewal, configuration and measurement histories. The migration runs after B9.7 and prevents downgrade when retrieval history exists.
+
+`20261207113000_B98RetrievalFlightRevisit` adds the active trip reference, backfills it for existing retrievals and changes the trip uniqueness to retrieval plus visit number. A subsequent visit preserves the original on-site removal, HQ return and stock obligations. Downgrade is blocked once a repeat visit exists.
+
+## B9.9 · MF01 installation follow-up scope
+
+`20261207120000_Mf01ReturnVisitScope` adds `installation_trips."SupplementSourceReportId"` as a nullable unique reference to the approved incomplete report. Shortages per approved line, Zone and SKU remain in the report's `FieldSnapshotJson`. Later report revisions leave the previous snapshot intact. `installation_device_faults."ReportedByUserId"` stores a restricted reference to the reporting technician. `installation_stock_serials."FieldUnavailableAt"` records an unaccounted serial so a later visit cannot select it as usable. Older rows keep null values and remain readable. Downgrade is blocked once these columns contain history.
+
+Quantity and serial approvals reuse the installation stock report, rental stock hold and inventory movement tables. B9.5 and B9.6 reuse their stored documents and document hashes.

@@ -56,7 +56,7 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
         if (!scope.IsAdministrator)
         {
             var expired = FarmAccessQuery.ExpiredElectronicZoneIds(db, now);
-            rows = rows.Where(x => !expired.Contains(x.ZoneId) && x.PendingRentalSupplementId == null);
+            rows = rows.Where(x => !expired.Contains(x.ZoneId) && x.PendingRentalSupplementId == null && x.PendingCropConversionId == null);
         }
         if (query.ZoneId is not null) rows = rows.Where(x => x.ZoneId == query.ZoneId);
         if (query.FarmId is not null) rows = rows.Where(x => x.Zone.FarmId == query.FarmId);
@@ -77,7 +77,7 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
     }
     public async Task<PagedResult<SensorChannelResponse>> ListChannelsAsync(int nodeId, PageQuery query, CancellationToken ct)
     {
-        var rows = db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId && x.PendingRentalSupplementId == null);
+        var rows = db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId && x.PendingRentalSupplementId == null && x.PendingCropConversionId == null);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var term = query.Search.Trim().ToLowerInvariant();

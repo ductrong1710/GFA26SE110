@@ -1,6 +1,7 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Features.Farms;
+using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
@@ -10,12 +11,13 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class InstallationFieldRepository
 {
-    private sealed record ReportSnapshot(FieldZone[] Zones, FieldRequirement[] Requirements, FieldDevice[] Devices, FieldFaultView[] Faults,
+    internal sealed record ReportSnapshot(FieldZone[] Zones, FieldRequirement[] Requirements, FieldDevice[] Devices, FieldFaultView[] Faults,
         BoundaryPolygon? FarmBoundary = null, InstallationGeometry? ActualGeometry = null, InstallationSurveyGeometry? SurveyGeometry = null,
         int GeometryVersion = 0, SurveyVerificationView? Verification = null, InstallationTestView[]? Tests = null,
-        int? BasisTestId = null, string? FarmName = null, FieldTripView? Trip = null);
+        int? BasisTestId = null, string? FarmName = null, FieldTripView? Trip = null, CropFieldAction[]? CropActions = null,
+        FieldShortage[]? Shortages = null);
 
-    private static bool Complete(Layout layout, FieldDevice[] devices, InstallationGeometry? actual) => layout.Lines.Length != 0 &&
+    private static bool Complete(Layout layout, FieldDevice[] devices, InstallationGeometry? actual) => (layout.Lines.Length != 0 || layout.Crop is not null) &&
         (layout.Survey is null || actual?.CompleteFor(layout.Zones.Select(x => x.Id)) == true) &&
         layout.Lines.All(line => devices.Count(x => x.LineId == line.Id && x.ZoneId == line.ZoneId &&
             x.TypeId == line.TypeId && x.Passed) == line.Quantity &&
@@ -37,13 +39,31 @@ public sealed partial class InstallationFieldRepository
         return new(ReportView(row), snapshot.Trip ?? TripView(trip), snapshot.Zones, snapshot.Requirements, snapshot.Devices, snapshot.Faults,
             EvidenceImages.Encode(row.Images).ToArray(),
             trip.ArrivalImagesJson is { } json ? Read<EvidenceImageData[]>(json) : [], snapshot.FarmBoundary,
-            snapshot.ActualGeometry, snapshot.SurveyGeometry, snapshot.Verification, snapshot.Tests, snapshot.BasisTestId, snapshot.FarmName);
+            snapshot.ActualGeometry, snapshot.SurveyGeometry, snapshot.Verification, snapshot.Tests, snapshot.BasisTestId,
+            snapshot.FarmName, snapshot.CropActions, snapshot.Shortages);
     }
 
     private async Task<(string? Reason, string? WorkArea)> ReportBlockAsync(Layout layout, FieldDevice[] devices,
         InstallationGeometry? actual, SurveyVerificationView? verification, InstallationTestAttempt? attempt,
-        DateTimeOffset now, CancellationToken ct, bool review = false)
+        DateTimeOffset now, CancellationToken ct, bool review = false, CropFieldAction[]? cropActions = null)
     {
+        if (layout.Crop is { } crop)
+        {
+            if (await CropConversionInstallation.HasSharedGatewayAsync(db, crop.Conversion.ZoneId,
+                CropConversionInstallation.AffectedSetups(crop.Plan.Items), now, ct))
+                return (CropConversionInstallation.SharedGatewayConflict, "devices");
+            if (CropRequirements(crop).Any(x => cropActions?.Any(action => action.SetupId == x.SetupId) != true))
+                return ("Xác nhận kết quả tháo, thay thế hoặc di chuyển từng thiết bị trong báo cáo.", "devices");
+            if (!await CropConfigurationReadyAsync(crop, devices, cropActions, ct))
+                return ("Cần cấu hình đúng phiên bản và ACK của Gateway cho thiết bị thuộc công tác.", "connections");
+            if ((crop.Plan.Input.ConfigureZone || devices.Any(x => x.LineId.HasValue && x.Measurements.Length > 0 && x.DeploymentRole == "SENSOR")) &&
+                (attempt is null || !await TestPermitsCompletionAsync(attempt, now, ct, requireOpenInstallation: !review)))
+                return ("Cần kết quả đồng bộ dữ liệu cảm biến hợp lệ từ lần kiểm thử công tác.", "tests");
+            var testedDevices = ReportDevices(devices, attempt is null ? null : TestView(attempt));
+            if (!Complete(layout, testedDevices, actual))
+                return ("Thiết bị chưa đủ hoặc chưa đạt kiểm tra tại chỗ.", "devices");
+            return (null, null);
+        }
         if (attempt is null && !layout.Lines.Any(line => line.ZoneId is null))
             return Complete(layout, devices, actual) ? (null, null) : ("Thiết bị chưa đủ hoặc chưa đạt kiểm tra tại chỗ.", "devices");
         if (layout.Lines.Length == 0 || layout.Survey is not null && actual?.CompleteFor(layout.Zones.Select(zone => zone.Id)) != true ||
@@ -57,6 +77,37 @@ public sealed partial class InstallationFieldRepository
         return (null, null);
     }
 
+    private async Task<FieldDevice[]> EvaluateFieldResultsAsync(FieldDevice[] devices, InstallationTestAttempt? attempt, CancellationToken ct)
+    {
+        if (attempt is null) return devices;
+        if (attempt.State != InstallationTestState.Synchronized)
+            return devices.Select(d => d with { Passed = false }).ToArray();
+        var basis = TestView(attempt);
+        if (basis.Snapshot.Configurations is not { Length: > 0 } configurations)
+            return devices.Select(d => d with { Passed = false }).ToArray();
+        var ids = configurations.Select(x => x.Id).ToArray();
+        var active = await db.Set<InstallationGatewayConfiguration>().Where(x => ids.Contains(x.Id) &&
+                x.HardwareInvalidatedAt == null && x.SupersededAt == null && x.SensorGatewayAcknowledgedAt != null &&
+                x.UavGatewayAcknowledgedAt != null).Select(x => x.Id).ToArrayAsync(ct);
+        var available = configurations.Where(c => active.Contains(c.Id)).ToArray();
+        var measured = ReportDevices(devices, basis);
+        var rework = (basis.Remediations ?? []).Where(r => r.Action != "unresolved" || r.ConfirmedDamaged)
+            .Select(r => r.SerialId).ToHashSet();
+        return measured.Select(device =>
+        {
+            var pass = device.PositionConfirmed && !rework.Contains(device.SerialId) && (device.DeploymentRole switch
+            {
+                "SENSOR" => device.Passed && available.Any(c => c.Configuration.Sensors.Any(s => s.SetupId == device.SetupId)),
+                "SENSOR_GATEWAY" => available.Any(c => c.Configuration.SensorGatewaySerialId == device.SerialId &&
+                    device.ConfirmedAt <= c.SavedAt),
+                "UAV_GATEWAY" => available.Any(c => c.Configuration.UavGatewaySerialId == device.SerialId && device.ConfirmedAt <= c.SavedAt),
+                "UAV" => available.Length != 0 && device.ConfirmedAt <= attempt.PreparedAt,
+                _ => device.Passed
+            });
+            return device with { Passed = pass };
+        }).ToArray();
+    }
+
     private static FieldDevice[] ReportDevices(FieldDevice[] devices, InstallationTestView? basis)
     {
         if (basis?.Results is not { } results) return devices;
@@ -67,6 +118,7 @@ public sealed partial class InstallationFieldRepository
         return devices.Select(device =>
         {
             if (!sensors.TryGetValue(device.SerialId, out var sensor) || !bySetup.TryGetValue(sensor.SetupId, out var result) ||
+                device.SetupId is int currentSetup && currentSetup != sensor.SetupId ||
                 !device.PositionConfirmed) return device;
             var valid = result.Observations.Where(row => row.IsValid).ToArray();
             IEnumerable<InstallationTestObservation> observations = valid;
@@ -111,7 +163,7 @@ public sealed partial class InstallationFieldRepository
         if (input.Geometry is not null && job.Status is not (InstallationJobStatus.IN_PROGRESS or InstallationJobStatus.REWORK))
             throw new ConflictException("Chỉ thiết lập ranh giới khi đã bắt đầu lắp đặt hoặc đang chỉnh sửa báo cáo.");
         if (input.Geometry is not null && layout.Survey is null)
-            throw new ValidationException("Thuê bổ sung sử dụng ranh giới đang vận hành.");
+            throw new ValidationException("Công tác sử dụng ranh giới đang vận hành.");
         if (submit && input.Geometry is not null)
             throw new ValidationException("Hãy lưu và kiểm tra lại ranh giới thực tế trước khi gửi báo cáo.");
         var actual = input.Geometry is { } geometry && layout.Survey is { } survey
@@ -124,6 +176,7 @@ public sealed partial class InstallationFieldRepository
             input.Verification, actor, now);
         var verification = checks.Length == 0 ? null : SurveyVerification.View(checks, results, actual, layout.Survey);
         if (layout.Survey is not null) layout = WithActualGeometry(layout, actual);
+        ValidateCropActions(layout, normalized.CropActions);
         if (submit)
         {
             var devices = await DevicesAsync(scope, layout, ct);
@@ -133,7 +186,7 @@ public sealed partial class InstallationFieldRepository
                 throw new ValidationException("Có thiết bị nằm ngoài ranh giới thực tế. Hãy cập nhật vị trí trước khi gửi.");
             var attempt = await LatestTestAsync(jobId, ct);
             var block = await ReportBlockAsync(layout, devices, actual, verification, attempt, now, ct,
-                review: job.Status == InstallationJobStatus.REWORK);
+                review: job.Status == InstallationJobStatus.REWORK, cropActions: normalized.CropActions);
             var complete = block.Reason is null;
             var testState = attempt?.State;
             if (testState is InstallationTestState.Prepared or InstallationTestState.Flying or InstallationTestState.Syncing)
@@ -145,7 +198,7 @@ public sealed partial class InstallationFieldRepository
                 throw new ConflictException("Còn mục xác minh bắt buộc chưa xử lý. Hãy lưu kết quả trước khi gửi báo cáo hoàn chỉnh.");
             if (images.Length == 0 || (!complete && (string.IsNullOrWhiteSpace(normalized.Reason) || normalized.ProposedReturnVisitAt is null)))
                 throw new ValidationException("Cần ảnh lắp đặt. Báo cáo chưa hoàn thành cần lý do và lịch quay lại dự kiến.");
-            var faults = await FaultViewsAsync(jobId, ct);
+            var faults = await FaultViewsAsync(jobId, ct, layout);
             var tests = attempt is null ? null : await TestsAsync(jobId, actor, now, ct);
             var evidenceRows = tests is null ? [] : await TestAttempts.AsNoTracking().Where(row => row.InstallationJobId == jobId).ToArrayAsync(ct);
             var evidence = tests?.Select(test => test with
@@ -156,15 +209,29 @@ public sealed partial class InstallationFieldRepository
                         .Single(item => item.RequestId == summary.RequestId).Images
                 }).ToArray()
             }).ToArray();
+            var requirements = Requirements(layout);
+            var useScope = scope.Crop is null && scope.Expansion is null && scope.Request.RentalSupplementId is null;
+            var reportedDevices = useScope ? await EvaluateFieldResultsAsync(devices, attempt, ct) :
+                ReportDevices(devices, tests?.FirstOrDefault());
+            var shortages = useScope && !complete
+                ? InstallationCompletionScope.CalculateShortages(requirements, reportedDevices) : null;
+            if (useScope && !complete && normalized.ProposedReturnVisitAt <= now)
+                throw new ValidationException("Giờ đề xuất quay lại phải còn ở tương lai.");
             trip.InstallationCompletedAt ??= now;
+            if (scope.Crop is { } crop)
+            {
+                var conversion = await db.Set<CropConversion>().SingleAsync(x => x.Id == crop.Conversion.Id, ct);
+                conversion.ExecutionDeadlineAt = CropConversionRepository.ResultDeadline(now, crop.Plan.ZoneEndsAt);
+            }
             db.InstallationReports.Add(new InstallationReport
             {
                 JobId = jobId, FieldTripId = trip.Id, TechnicianId = actor, Revision = revision + 1, CreatedAt = now,
                 CompletedAt = trip.InstallationCompletedAt, Notes = normalized.Notes ?? "", Issues = normalized.Reason,
                 FieldComplete = complete, ProposedReturnVisitAt = complete ? null : normalized.ProposedReturnVisitAt?.ToUniversalTime(),
-                FieldSnapshotJson = Write(new ReportSnapshot(layout.Zones, Requirements(layout), ReportDevices(devices, tests?.FirstOrDefault()), faults,
+                FieldSnapshotJson = Write(new ReportSnapshot(layout.Zones, requirements, reportedDevices, faults,
                     layout.Farm, actual, layout.Survey, GeometryVersion: 1, Verification: verification, Tests: evidence,
-                    BasisTestId: attempt?.Id, FarmName: scope.Request.Farm.Name, Trip: TripView(trip))), Images = EvidenceImages.Decode(images)
+                    BasisTestId: attempt?.Id, FarmName: scope.Request.Farm.Name, Trip: TripView(trip),
+                    CropActions: normalized.CropActions, Shortages: shortages)), Images = EvidenceImages.Decode(images)
             });
             trip.ReportDraftJson = null;
             job.Status = InstallationJobStatus.REPORT_SUBMITTED;
@@ -192,7 +259,16 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Báo cáo này không còn chờ xử lý.");
         var snapshot = Snapshot(row.FieldSnapshotJson);
         var geometry = snapshot?.ActualGeometry;
-        if (input.Accept && row.FieldComplete == true && snapshot?.BasisTestId is int basisId)
+        if (input.Accept && row.FieldComplete == true && scope.Crop is { })
+        {
+            var layout = await LayoutAsync(scope, ct);
+            ValidateCropActions(layout, snapshot?.CropActions);
+            var devices = await DevicesAsync(scope, layout, ct);
+            var block = await ReportBlockAsync(layout, devices, null, null, await LatestTestAsync(jobId, ct), now, ct,
+                review: true, cropActions: snapshot?.CropActions);
+            if (block.Reason is { } reason) throw new ConflictException(reason);
+        }
+        if (input.Accept && row.FieldComplete == true && scope.Crop is null && snapshot?.BasisTestId is int basisId)
         {
             var attempt = await LatestTestAsync(jobId, ct);
             var layout = await LayoutAsync(scope, ct);
@@ -208,7 +284,7 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Kết quả xác minh ảnh hưởng phạm vi thuê, lắp đặt hoặc vận hành. Hãy trả báo cáo để xử lý.");
         if (input.Accept && geometry?.ChangesAgreedScope == true)
             throw new ConflictException("Còn sai lệch phạm vi thuê. Hãy yêu cầu chỉnh sửa sau khi xử lý sai lệch.");
-        if (input.Accept && row.FieldComplete == true && scope.Request.RentalSupplementId is null)
+        if (input.Accept && row.FieldComplete == true && scope.Request.RentalSupplementId is null && scope.Crop is null)
         {
             var layout = await LayoutAsync(scope, ct);
             if (scope.Expansion is { } expansion)
@@ -225,7 +301,7 @@ public sealed partial class InstallationFieldRepository
         row.Approved = input.Accept;
         scope.Job.Status = !input.Accept ? InstallationJobStatus.REWORK : row.FieldComplete == true
             ? InstallationJobStatus.AWAITING_CUSTOMER_ACCEPTANCE : InstallationJobStatus.WAITING_SUPPLEMENT;
-        if (input.Accept && row.FieldComplete == false) await RequestSupplementsAsync(jobId, now, ct);
+        if (input.Accept && row.FieldComplete == false && snapshot?.Shortages is null) await RequestSupplementsAsync(jobId, now, ct);
         if (input.Accept && row.FieldComplete == true) await OpenAcceptanceAsync(scope, row, now, ct);
         scope.Job.Revision++;
         await WorkflowNotifications.AddForUserAsync(db, scope.Job.TechnicianId, "Báo cáo lắp đặt đã được xử lý",

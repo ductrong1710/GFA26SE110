@@ -30,7 +30,7 @@ public sealed class ReportRepository(AppDbContext db, TimeProvider clock, Rental
         if (!scope.IsAdministrator || farmId.HasValue) gatewayRows = gatewayRows.Where(x => rentals.Any(r => r.GatewayId == x.Id));
         var farms = await farmRows.CountAsync(ct);
         var unpublished = FarmAccessQuery.PendingExpansionZoneIds(db);
-        var sensors = await db.SensorNodes.Where(x => farmIds.Contains(x.Zone.FarmId) && x.PendingRentalSupplementId == null && !unpublished.Contains(x.ZoneId)).GroupBy(x => 1).Select(g => new DeviceCounts(g.Count(),
+        var sensors = await db.SensorNodes.Where(x => farmIds.Contains(x.Zone.FarmId) && x.PendingRentalSupplementId == null && x.PendingCropConversionId == null && !unpublished.Contains(x.ZoneId)).GroupBy(x => 1).Select(g => new DeviceCounts(g.Count(),
             g.Count(x => x.IsActive && x.Status.ToUpper() == "ONLINE"), g.Count(x => x.IsActive && x.Status.ToUpper() == "OFFLINE"),
             g.Count(x => x.IsActive && x.Status.ToUpper() != "ONLINE" && x.Status.ToUpper() != "OFFLINE"), g.Count(x => !x.IsActive)))
             .SingleOrDefaultAsync(ct) ?? new(0, 0, 0, 0, 0);
@@ -154,7 +154,7 @@ public sealed class ReportRepository(AppDbContext db, TimeProvider clock, Rental
     {
         var unpublished = FarmAccessQuery.PendingExpansionZoneIds(db);
         var sensorRows = db.SensorNodes.AsNoTracking().ForFarms(db, scope, x => x.Zone.FarmId)
-            .Where(x => x.PendingRentalSupplementId == null && !unpublished.Contains(x.ZoneId));
+            .Where(x => x.PendingRentalSupplementId == null && x.PendingCropConversionId == null && !unpublished.Contains(x.ZoneId));
         var rentals = FarmAccessQuery.RentalAssignments(db, scope);
         if (query.FarmId.HasValue)
         {

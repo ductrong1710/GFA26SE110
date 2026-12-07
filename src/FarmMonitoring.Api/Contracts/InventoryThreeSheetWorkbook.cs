@@ -131,7 +131,8 @@ internal static class InventoryThreeSheetWorkbook
                             Convert.ToBase64String(bytes));
                     }
                     productRows.Add(new(line, Key(row.Cell(1)), Key(row.Cell(2)), Value(row.Cell(3)) ?? "", image, Value(row.Cell(5)),
-                        Value(row.Cell(6)), Value(row.Cell(7))?.Split(';'), Value(row.Cell(8)), Value(row.Cell(9)), Value(row.Cell(10))));
+                        InstallationHardwareCatalog.CanonicalDriverCode(Value(row.Cell(6))), Value(row.Cell(7))?.Split(';'),
+                        Value(row.Cell(8)), Value(row.Cell(9)), Value(row.Cell(10))));
                 }
             }
 

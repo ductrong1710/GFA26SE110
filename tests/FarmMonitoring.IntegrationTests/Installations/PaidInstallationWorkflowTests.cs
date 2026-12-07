@@ -148,7 +148,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         await db.GetService<IMigrator>().MigrateAsync("20261130195422_InstallationFieldWork");
         await MigrationCheckpoint.AssertAppliedAsync(db, 83);
         Assert.Equal(users, await db.Users.AsNoTracking().OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync());
-        Assert.Empty(await db.Set<InstallationTrip>().ToArrayAsync());
+        Assert.Empty(await db.Set<InstallationTrip>().Select(x => x.Id).ToArrayAsync());
     }
 
     [Fact]
@@ -340,13 +340,14 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         {
             services.AddSingleton<ISiteVisitRoutingClient, AsymmetricRouting>();
             services.AddSingleton<IPayOsClient>(provider);
-            if (edge is not null) services.AddSingleton<TimeProvider>(clock);
+            services.AddSingleton<TimeProvider>(clock);
         }));
-        using var admin = await LoginAsync("admin@example.com", routed.CreateClient(new WebApplicationFactoryClientOptions
+        HttpClient CreateRoutedClient() => routed.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false
-        }));
-        var (techId, technician) = await TechnicianAsync(admin);
+        });
+        using var admin = await LoginAsync("admin@example.com", CreateRoutedClient());
+        var (techId, technician) = await TechnicianAsync(admin, CreateRoutedClient());
         var (_, outsider) = await TechnicianAsync(admin);
         using var tech = technician;
         using var other = outsider;
@@ -547,7 +548,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/reports/review",
             new FieldDecision(await Revision(), sent, true, null))).StatusCode);
         var fault = (await Work()).GetProperty("faults")[0];
-        Assert.True(fault.GetProperty("reserved").GetBoolean());
+        Assert.False(fault.GetProperty("reserved").GetBoolean());
+        Assert.Equal(1, Assert.Single((await Work()).GetProperty("supplementScope").EnumerateArray()).GetProperty("missing").GetInt32());
         var from = Uri.EscapeDataString(appointment.AddDays(2).ToString("O"));
         var to = Uri.EscapeDataString(appointment.AddDays(2).AddHours(1).ToString("O"));
         async Task<bool> Free() => (await ReadAsync(await admin.GetAsync($"/api/operations/available-technicians?from={from}&to={to}&installationTrip=true")))
@@ -560,6 +562,15 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(field + $"/devices/{serial}/receive", new FieldVersion(await Revision()))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/trip/schedule",
             new FieldSchedule(await Revision(), trip with { AppointmentAt = appointment.AddDays(1) }))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, await Action("depart"));
+        Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(stock + "/submit",
+            new SaveStockPreparation(await Revision(), [new(lineId, typeId, [code + "-replacement"])], null))).StatusCode);
+        var quantities = (await ReadAsync(await tech.PostAsJsonAsync(stock + "/quantities",
+            new RequestStockQuantities(await Revision(), [])))).GetProperty("report");
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/admin/inventory/stock-requests/{quantities.GetProperty("id").GetInt32()}/review",
+            new ReviewStockPreparation(quantities.GetProperty("version").GetInt32(), true, null))).StatusCode);
+        var newPlan = (await Work()).GetProperty("trips")[1].GetProperty("plan");
+        clock.FixedUtcNow = newPlan.GetProperty("earliestDepartureAt").GetDateTimeOffset().AddSeconds(1);
         var supplemental = await ReadAsync(await tech.PostAsJsonAsync(stock + "/submit",
             new SaveStockPreparation(await Revision(), [new(lineId, typeId, [code + "-replacement"])], null)));
         var supplementalReport = supplemental.GetProperty("report");
@@ -574,6 +585,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(code + "-replacement", updated.GetProperty("faults")[0].GetProperty("replacementSerial").GetString());
         Assert.Equal(HttpStatusCode.NoContent, await Action("depart"));
         Assert.Equal(HttpStatusCode.NoContent, await Action("arrive", [image]));
+        clock.FixedUtcNow = newPlan.GetProperty("appointmentAt").GetDateTimeOffset().AddSeconds(1);
         Assert.Equal(HttpStatusCode.NoContent, await Action("start-installation"));
         var replacement = updated.GetProperty("devices")[0].GetProperty("serialId").GetInt32();
         Assert.Equal(HttpStatusCode.Conflict, (await tech.PutAsJsonAsync(field + $"/devices/{serial}",
@@ -587,7 +599,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var nodeId = await db.SensorNodes.Where(x => x.DeviceCode == code).Select(x => x.Id).SingleAsync();
             var channelId = await db.Set<SensorChannel>().Where(x => x.SensorNodeId == nodeId).Select(x => x.Id).SingleAsync();
-            var now = DateTimeOffset.UtcNow;
+            var now = clock.GetUtcNow();
             var gateway = new Gateway { Code = code + "-" + key, Name = "Gateway test", GatewayType = "STATIONARY", Status = "ONLINE", CreatedAt = now };
             db.Add(new SensorReading { SensorChannelId = channelId, Gateway = gateway, Purpose = purpose,
                 InstallationJobId = purpose == SensorReadingPurpose.InstallationTest ? jobId : null, SourceRecordKey = key,
@@ -628,8 +640,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             return;
         }
 
-        using var owner = await LoginAsync(ownerEmail, routed.CreateClient(new WebApplicationFactoryClientOptions
-        { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false }));
+        var owner = signingOwner;
         var outsiderEmail = "b10-other-" + code + "@example.test";
         await ReadAsync(await factory.CreateFixtureUserAsync(admin, new
         {
@@ -918,7 +929,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             var issuedSetup = finalDb.Set<InstallationDeviceSetup>().Where(x => x.StockSerial.Report.JobId == jobId && x.ReleasedAt == null);
             await issuedSetup.ExecuteUpdateAsync(setters => setters.SetProperty(x => x.FunctionalCheck, false));
             var payment = new PayOsVerifiedWebhook(true, "00", order, 115500, checkout.GetProperty("paymentLinkId").GetString()!,
-                "b11-mock", DateTimeOffset.UtcNow.ToString("O"));
+                "b11-mock", clock.GetUtcNow().ToString("O"));
             for (var repeat = 0; repeat < 2; repeat++)
                 Assert.Equal(HttpStatusCode.OK, (await signingOwner.PostAsJsonAsync("/api/payments/payos/webhook", payment, new JsonSerializerOptions())).StatusCode);
             Assert.Equal(1, await finalDb.Set<PayOsTransaction>().CountAsync(x => x.OrderCode == order && x.Status == "SUCCEEDED"));
@@ -1012,7 +1023,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 existingUavGatewaySerialId = uavSerial.Id;
             }
             await VerifyZoneExpansionAsync(finalDb, admin, signingOwner, otherOwner, expansionEngineer, tech, techId, trip,
-                farmKey, zoneTerm, code, image, contract, originalPdf, clock, edge == "zone-late", edge == "zone-verification",
+                farmKey, zoneTerm, code, image, contract, originalPdf, clock, CreateRoutedClient, edge == "zone-late", edge == "zone-verification",
                 registerGatewayDuringExpansion, existingUavGatewayId, existingSensorGatewayId, existingUavGatewaySerialId);
             return;
         }
@@ -1036,7 +1047,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, await Action("start-return"));
         Assert.Equal(HttpStatusCode.NoContent, await Action("finish-return"));
         await VerifyRentalSupplementAsync(finalDb, admin, signingOwner, otherOwner, tech, techId, trip, zoneTerm, typeId, code, image,
-            zeroService, edge, clock, rentalSupplementGatewayScenario);
+            zeroService, edge, clock, CreateRoutedClient, rentalSupplementGatewayScenario);
     }
 
     private static async Task VerifyGatewayMetadataPreservesStockSetupAsync(AppDbContext db, HttpClient admin, int stockSerialId, string code)
@@ -1084,11 +1095,15 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(serial.Device.DeviceCode, persisted.StockSerial.Device.DeviceCode);
         Assert.Null(persisted.ReleasedAt);
 
-        // Re-create the pre-B1 schema after historical normalization, with an installed Gateway.
-        await db.GetService<IMigrator>().MigrateAsync("20261201020122_CropConversionEstimateResponses");
+        var rollback = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            db.GetService<IMigrator>().MigrateAsync("20261207113000_B98RetrievalFlightRevisit"));
+        Assert.Contains("MF01 return visit and field evidence", rollback.MessageText);
+
+        // Replay only the legacy Gateway migrations with their original input columns.
         await db.Database.ExecuteSqlRawAsync("""
-            ALTER TABLE gateways DROP COLUMN hardware_type;
-            DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261128121000_PreserveGatewayHardwareTypes';
+            ALTER TABLE gateways DROP COLUMN hardware_type, DROP COLUMN hardware_model, DROP COLUMN legacy_gateway_type;
+            DELETE FROM "__EFMigrationsHistory"
+            WHERE "MigrationId" IN ('20261128121000_PreserveGatewayHardwareTypes', '20261201020200_SeparateGatewayHardwareMetadata');
             """);
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE gateways SET gateway_type = {"ESP32"} WHERE id = {gatewayId}");
         await db.Database.MigrateAsync();
@@ -1109,7 +1124,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     private async Task VerifyZoneExpansionAsync(AppDbContext db, HttpClient admin, HttpClient owner,
         HttpClient outsider, HttpClient engineer, HttpClient tech, int techId, InstallationTripRequest trip,
         int farmId, ElectronicRentalZone oldZone, string code, EvidenceImageData image, string contractPath,
-        byte[] originalPdf, TestClock clock, bool late, bool verifying, bool registerExistingGateway = false,
+        byte[] originalPdf, TestClock clock, Func<HttpClient> createDeviceClient, bool late, bool verifying, bool registerExistingGateway = false,
         int? existingUavGatewayId = null, int? existingSensorGatewayId = null, int? existingUavGatewaySerialId = null)
     {
         const string root = "/api/zone-expansions";
@@ -1280,7 +1295,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 x.SensorGatewayId == newSensorGateway.Id && x.SensorNodeId == registration.SensorNodeId && x.RevokedAt == null));
 
             await factory.SeedDeviceCredentialAsync(existingUavGatewayId.Value);
-            using var device = factory.CreateApiClient();
+            using var device = createDeviceClient();
             var gatewayCode = await db.Gateways.Where(x => x.Id == existingUavGatewayId).Select(x => x.Code).SingleAsync();
             device.DefaultRequestHeaders.Add("X-Gateway-Code", gatewayCode);
             device.DefaultRequestHeaders.Add("X-Api-Key", factory.DeviceKey);
@@ -1340,7 +1355,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         await db.SensorNodes.Where(x => x.Id == channel.SensorNodeId).ExecuteUpdateAsync(update => update.SetProperty(x => x.Longitude, 105.85m));
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"/api/sensor-channels/{channel.Id}/history")).StatusCode);
         var gateway = await db.Gateways.Where(x => x.Code == code + "-fresh").Select(x => x.Id).SingleAsync();
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.GetUtcNow();
         db.Add(new SensorReading { SensorChannelId = channel.Id, GatewayId = gateway, Purpose = SensorReadingPurpose.Operational, SourceRecordKey = "fixture-" + code,
             Value = 15, MeasuredAt = now, CollectedAt = now, ReceivedAt = now, IsValid = true });
         await db.SaveChangesAsync();
@@ -1578,7 +1593,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     private async Task VerifyRentalSupplementAsync(AppDbContext db, HttpClient admin, HttpClient owner, HttpClient outsider,
         HttpClient tech, int techId, InstallationTripRequest trip, ElectronicRentalZone zone,
         int typeId, string code, EvidenceImageData image, bool zeroService, string? edge, TestClock clock,
-        int gatewayScenario = 0)
+        Func<HttpClient> createDeviceClient, int gatewayScenario = 0)
     {
         const string root = "/api/rental-supplements";
         var existingGateways = gatewayScenario == 0 ? null : await SeedExistingSupplementGatewayAsync(db, zone, techId, code);
@@ -1722,7 +1737,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 new FieldSetup(await Revision(), "gateway", newSensorGateway.Code, 10, 106, null, true, null));
             Assert.Equal(HttpStatusCode.NoContent, configuredGateway.StatusCode);
             await db.Gateways.Where(x => x.Id == newSensorGateway.Id)
-                .ExecuteUpdateAsync(set => set.SetProperty(x => x.LastSeenAt, DateTimeOffset.UtcNow.AddSeconds(1)));
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.LastSeenAt, clock.GetUtcNow().AddSeconds(1)));
             var nodeSetup = new FieldSetup(await Revision(), "sensor", code + "-supplement-node", 10, 106,
                 [new(code, "b12-channel")], true, null, existingGateways!.UavGatewayId, newSensorGateway.Id);
             var farmGateway = existingGateways ?? throw new InvalidOperationException("Expected existing Farm gateway fixture.");
@@ -1767,7 +1782,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 await db.Set<InstallationDeviceSetup>().Where(x => x.StockSerialId == serialId && x.ReleasedAt == null)
                 .Select(x => x.SensorNodeId).SingleAsync());
             await factory.SeedDeviceCredentialAsync(existingGateways.UavGatewayId);
-            using var deviceClient = factory.CreateApiClient();
+            using var deviceClient = createDeviceClient();
             deviceClient.DefaultRequestHeaders.Add("X-Gateway-Code", existingGateways.UavGatewayCode);
             deviceClient.DefaultRequestHeaders.Add("X-Api-Key", factory.DeviceKey);
             var beforeActivationTargets = (await ReadAsync(await deviceClient.GetAsync(
@@ -1785,7 +1800,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             }
         }
         var gatewayId = await db.Gateways.Where(x => x.Code == code + "-fresh").Select(x => x.Id).SingleAsync();
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.GetUtcNow();
         db.Add(new SensorReading { SensorChannelId = pending.Id, GatewayId = gatewayId, Purpose = SensorReadingPurpose.Operational, SourceRecordKey = "supplement-" + code,
             Value = 13, MeasuredAt = now, CollectedAt = now, ReceivedAt = now, IsValid = true });
         await db.SaveChangesAsync();
@@ -1853,7 +1868,13 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsync(path + "/retry-activation", null)).StatusCode);
         Assert.Equal("Activated", (await View()).GetProperty("status").GetString());
         Assert.Equal(officialBoundary, await db.Zones.Where(x => x.Id == zone.ZoneId).Select(x => x.BoundaryGeoJson).SingleAsync());
-        Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(await owner.GetByteArrayAsync(path + "/documents/1"), 0, 5));
+        var confirmationPdf = await owner.GetByteArrayAsync(path + "/documents/1");
+        Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(confirmationPdf, 0, 5));
+        var issuedQuote = (await View()).GetProperty("finalQuote");
+        Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(confirmationPdf)),
+            issuedQuote.GetProperty("pdfSha256").GetString());
+        Assert.Contains((await ReadAsync(await owner.GetAsync($"/api/rental-supplements/contract/{zone.ElectronicRentalId}"))).EnumerateArray(),
+            row => row.GetProperty("id").GetInt32() == id);
         Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(path + "/documents/1")).StatusCode);
         Assert.Equal(originalCounts, (await db.Farms.CountAsync(), await db.Zones.CountAsync(), await db.RentalContracts.CountAsync()));
         Assert.Equal(gatewayScenario == 2 ? 2 : 1,
@@ -1869,7 +1890,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 .CountAsync(x => x.Setup.GatewayId == existingGateways.UavGatewayId && x.Setup.ReleasedAt == null));
             Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/sensor-channels/{pending.Id}/history")).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"/api/sensor-channels/{oldChannelId}/history")).StatusCode);
-            using var finalDeviceClient = factory.CreateApiClient();
+            using var finalDeviceClient = createDeviceClient();
             finalDeviceClient.DefaultRequestHeaders.Add("X-Gateway-Code", existingGateways.UavGatewayCode);
             finalDeviceClient.DefaultRequestHeaders.Add("X-Api-Key", factory.DeviceKey);
             var afterActivationTargets = (await ReadAsync(await finalDeviceClient.GetAsync(
@@ -1891,7 +1912,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             };
             var mission = await ReadAsync(await owner.PostAsJsonAsync("/api/missions", missionPlan));
             var missionId = mission.GetProperty("id").GetInt32();
-            var scheduledStart = DateTimeOffset.UtcNow.AddMinutes(10);
+            var scheduledStart = clock.GetUtcNow().AddMinutes(10);
             using var missionSchedule = await owner.PostAsJsonAsync($"/api/missions/{missionId}/schedule",
                 new { scheduledStartAt = scheduledStart, scheduledEndAt = scheduledStart.AddMinutes(10) });
             Assert.True(missionSchedule.IsSuccessStatusCode,
@@ -2577,14 +2598,14 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         return (proposal.Id, zone.Id, hold.Id);
     }
 
-    private async Task<(int Id, HttpClient Client)> TechnicianAsync(HttpClient admin)
+    private async Task<(int Id, HttpClient Client)> TechnicianAsync(HttpClient admin, HttpClient? loginClient = null)
     {
         var email = $"b072-tech-{Guid.NewGuid():N}@example.test";
         var account = await ReadAsync(await factory.CreateFixtureUserAsync(admin, new
         {
             email, fullName = "Kỹ thuật viên B07", password = "Test-password-123!", roles = new[] { "Technician" }
         }));
-        return (account.GetProperty("id").GetInt32(), await LoginAsync(email));
+        return (account.GetProperty("id").GetInt32(), await LoginAsync(email, loginClient));
     }
 
     private async Task<string> SeedOfficeAsync()

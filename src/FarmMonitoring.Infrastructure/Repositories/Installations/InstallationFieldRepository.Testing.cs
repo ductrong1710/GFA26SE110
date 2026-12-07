@@ -172,7 +172,8 @@ public sealed partial class InstallationFieldRepository
             previous.FirstOrDefault() is { State: InstallationTestState.RetryAvailable } latest && IsFromTrip(latest, trip))
             throw new ConflictException("Chưa đủ điều kiện chuẩn bị lần kiểm thử toàn Farm mới.");
         var layout = await LayoutAsync(scope, ct);
-        layout = WithActualGeometry(layout, Draft(trip.ReportDraftJson)?.Geometry ?? (await LatestSnapshotAsync(jobId, ct))?.ActualGeometry);
+        if (layout.Survey is not null)
+            layout = WithActualGeometry(layout, Draft(trip.ReportDraftJson)?.Geometry ?? (await LatestSnapshotAsync(jobId, ct))?.ActualGeometry);
         var assets = await ConnectionAssetsAsync(scope, layout, now, ct);
         var gateways = assets.Where(x => x.View.Kind == "UAV_GATEWAY").ToArray();
         if (gateways.Length != 1 || gateways[0].Setup.GatewayId is not int gatewayId)
@@ -215,17 +216,19 @@ public sealed partial class InstallationFieldRepository
         var included = configurations.SelectMany(x => x.Configuration.Sensors).Select(x => x.SetupId)
             .Concat(rows.Select(x => x.SensorGatewaySetupId)).ToHashSet();
         var required = layout.Lines.Where(line => line.DeploymentRole is "SENSOR" or "SENSOR_GATEWAY" || line.Measurements.Length > 0).ToArray();
+        var counts = required.Select(line => (line.Quantity, TrueCount: assets.Count(asset => included.Contains(asset.Setup.Id) &&
+            asset.Setup.StockSerial.LineKey == line.Id && asset.Setup.ZoneId == line.ZoneId))).ToArray();
+        var partial = counts.Any(line => line.TrueCount < line.Quantity) ||
+            layout.Zones.Any(zone => configurations.All(config => config.Configuration.ZoneId != zone.Id));
         if (channels.Count == 0 || channels.Select(x => x.Id).Distinct().Count() != channels.Count ||
-            included.Any(id => assets.All(asset => asset.Setup.Id != id)) ||
-            required.Any(line => assets.Count(asset => included.Contains(asset.Setup.Id) &&
-                asset.Setup.StockSerial.LineKey == line.Id && asset.Setup.ZoneId == line.ZoneId) != line.Quantity) ||
-            layout.Zones.Any(zone => configurations.All(config => config.Configuration.ZoneId != zone.Id)))
-            throw new ConflictException("Cần cấu hình và xác nhận đầy đủ cảm biến, Sensor Gateway trong mọi Zone.");
+            included.Any(id => assets.All(asset => asset.Setup.Id != id)) || counts.Any(line => line.TrueCount > line.Quantity) ||
+            scope.Crop is not null && partial)
+            throw new ConflictException("Cần phạm vi kiểm thử hợp lệ, kết nối và ACK trước khi bay.");
         var attempt = new InstallationTestAttempt
         {
             InstallationJobId = jobId, FarmId = scope.Request.FarmId, TechnicianId = actor,
             Number = (previous.FirstOrDefault()?.Number ?? 0) + 1, ExecutionId = input.ExecutionId, PreparedAt = now,
-            SnapshotJson = Write(new InstallationTestSnapshot(gatewayId, scope.Request.Farm.Name, layout.Zones, [.. configurations], [.. channels])),
+            SnapshotJson = Write(new InstallationTestSnapshot(gatewayId, scope.Request.Farm.Name, layout.Zones, [.. configurations], [.. channels], partial)),
             ResultsJson = Write(new TestEvidence([], TripId: trip.Id))
         };
         db.Add(attempt);
@@ -292,7 +295,7 @@ public sealed partial class InstallationFieldRepository
             return false;
         if (!IsFromTrip(attempt, await LatestTripAsync(attempt.InstallationJobId, ct))) return false;
         var snapshot = Read<InstallationTestSnapshot>(attempt.SnapshotJson);
-        return await TestSnapshotCurrentAsync(attempt, snapshot, snapshot.GatewayId, now, ct, requireOpenInstallation);
+        return !snapshot.IsPartial && await TestSnapshotCurrentAsync(attempt, snapshot, snapshot.GatewayId, now, ct, requireOpenInstallation);
     }
 
     public async Task<InstallationTestDeviceResponse> TestDeviceEventAsync(int gatewayId, int attemptId,

@@ -65,7 +65,7 @@ public sealed class SensorDataRepository(AppDbContext db) : ISensorDataRepositor
                 .OrderBy(x => x.SensorChannelId).Select(Projection).ToArrayAsync(ct);
             return owned.Select(x => new LatestChannelResponse(x.SensorChannelId, x.ChannelCode, x.Unit, x)).ToArray();
         }
-        var channels = await db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId && x.PendingRentalSupplementId == null).OrderBy(x => x.Id)
+        var channels = await db.SensorChannels.AsNoTracking().Where(x => x.SensorNodeId == nodeId && x.PendingRentalSupplementId == null && x.PendingCropConversionId == null).OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.ChannelCode, x.SensorType.Unit }).ToArrayAsync(ct);
         var readings = await db.SensorReadings.AsNoTracking().Where(x => x.SensorChannel.SensorNodeId == nodeId && x.IsValid &&
             x.Purpose == SensorReadingPurpose.Operational &&
