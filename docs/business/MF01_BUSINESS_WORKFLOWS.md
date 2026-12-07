@@ -1296,7 +1296,7 @@ KTV, thời điểm hẹn, tuyến trụ sở/Farm, chuẩn bị và thời gian
 
 ##### Trình tự thao tác
 
-1. Admin mở yêu cầu lắp.
+1. Admin mở yêu cầu lắp từ danh sách hoặc bấm **Chuyển đến yêu cầu lắp đặt** ở phần tổng quan hợp đồng điện tử. Frontend dùng `requestId` của hợp đồng để mở đúng hồ sơ.
 2. Admin chọn người và lịch.
 3. Backend kiểm lịch cùng trạng thái hợp đồng.
 4. Backend ghi phân công và thông báo.
@@ -3040,6 +3040,10 @@ Giữ lịch sử giao nhận. Thông báo nhắc và hết hạn gắn với l�
 #### Xử lý và đối chiếu bổ sung · Thông báo theo đối tượng và link hiện hành
 
 Inbox xem dữ liệu theo tài khoản, có phân trang. Đánh dấu một mục và toàn bộ là hai hành vi riêng; trạng thái chưa đọc dùng dữ liệu Backend. Link thông báo đưa người nhận về hồ sơ, còn API đích kiểm quyền riêng. Khi gửi lại email thanh toán, xác định link hiện hành; lỗi SMTP thuộc lịch sử giao nhận, không cập nhật trạng thái đã thanh toán.
+
+Khi thông báo **Chờ kiểm tra thông tin bên thuê** hoặc **Khách hàng đã xác nhận hợp đồng** xuất hiện, Admin mở thông báo từ chuông hoặc trang **Thông báo**. Frontend đọc mã HĐ từ đích được cung cấp hoặc từ nội dung thông báo cũ. Thông báo kiểm tra thông tin mở mục **Bên B · Bên thuê dịch vụ**. Thông báo xác nhận chữ ký mở phần tổng quan hợp đồng. Khi hợp đồng có `requestId` và người dùng có quyền xem yêu cầu lắp đặt, nút **Chuyển đến yêu cầu lắp đặt** mở đúng hồ sơ tại `/app/installation-requests/:requestId`. Khi dữ liệu chưa có `requestId` hoặc thiếu quyền, nút được ẩn. Nếu thông báo không có mã hợp lệ, người nhận vẫn có thể đánh dấu đã đọc. Trang đích tải dữ liệu hiện hành. Khi người nhận mở thông báo chưa đọc, hệ thống cập nhật trạng thái thông báo thành đã đọc.
+
+**TESTED** bằng `notifications.test.jsx` và `electronic-rentals.test.jsx`, cùng Edge 1440/768/390 px với API giả lập. Đã kiểm tra mở từ chuông và trang thông báo, chuyển đúng mục khi đang ở cùng hợp đồng, tải lại, và mở hồ sơ lắp đặt có mã khác mã hợp đồng.
 
 **Căn cứ kiểm tra source.** NotificationsController, WorkflowNotifications, EmailDeliveryRepository; NotificationConfiguration và RentalPaymentEmailConfiguration; NotificationsPage.jsx, NotificationsPanel.jsx; notifications.test.jsx, EmailTests.cs và b942-notification-scroll-live.spec.js.
 
