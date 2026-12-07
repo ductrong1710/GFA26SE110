@@ -104,10 +104,11 @@ it('uses the OSRM plan window for availability and sends only the trip inputs on
     return { id: 10 }
   })
   const saved = vi.fn()
-  render(<MemoryRouter><JobAssignmentForm requestId={12} requiresAcceptance onSaved={saved} /></MemoryRouter>)
+  render(<MemoryRouter><JobAssignmentForm requestId={12} requiresAcceptance requestedInstallationAt="2090-01-12T03:00:00Z"
+    onSaved={saved} /></MemoryRouter>)
   await screen.findByRole('option', { name: 'Trụ sở A' })
   fireEvent.change(screen.getByLabelText('Trụ sở'), { target: { value: 'SITE_OFFICE_7' } })
-  fireEvent.change(screen.getByLabelText('Giờ hẹn lắp đặt'), { target: { value: '2090-01-12T10:00' } })
+  expect(screen.getByLabelText('Giờ hẹn lắp đặt').value).toBe('2090-01-12T10:00')
   fireEvent.change(screen.getByLabelText('Thời gian chuẩn bị (giờ)'), { target: { value: '0,5' } })
   fireEvent.change(screen.getByLabelText('Thời gian lắp đặt dự kiến (giờ)'), { target: { value: '1.5' } })
   fireEvent.click(screen.getByRole('button', { name: 'Tính lịch công tác' }))
@@ -125,4 +126,21 @@ it('uses the OSRM plan window for availability and sends only the trip inputs on
       note: 'Đã thống nhất với khách', trip: { officeCode: 'SITE_OFFICE_7', appointmentAt: '2090-01-12T03:00:00.000Z',
         preparationMinutes: 30, installationMinutes: 90 } },
   }))
+})
+
+it('keeps the expired report appointment visible until the administrator enters a future time', async () => {
+  vi.spyOn(api, 'request').mockResolvedValue([{ code: 'OFFICE_1', label: 'Trụ sở A', coordinates: { latitude: 10, longitude: 105 } }])
+  render(<JobAssignmentForm requestId={12} requiresAcceptance requestedInstallationAt="2020-01-12T03:00:00Z" />)
+  const appointment = screen.getByLabelText('Giờ hẹn lắp đặt')
+  const preview = screen.getByRole('button', { name: 'Tính lịch công tác' })
+  expect(appointment.value).toBe('2020-01-12T10:00')
+  expect(screen.getByText(/Giờ hẹn đã qua/)).toBeTruthy()
+  await screen.findByRole('option', { name: 'Trụ sở A' })
+  fireEvent.change(screen.getByLabelText('Trụ sở'), { target: { value: 'OFFICE_1' } })
+  fireEvent.change(screen.getByLabelText('Thời gian chuẩn bị (giờ)'), { target: { value: '0' } })
+  fireEvent.change(screen.getByLabelText('Thời gian lắp đặt dự kiến (giờ)'), { target: { value: '1' } })
+  expect(preview.disabled).toBe(true)
+  fireEvent.change(appointment, { target: { value: '2090-01-12T11:00' } })
+  expect(screen.queryByText(/Giờ hẹn đã qua/)).toBeNull()
+  expect(preview.disabled).toBe(false)
 })
