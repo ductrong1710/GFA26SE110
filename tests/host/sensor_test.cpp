@@ -1,4 +1,4 @@
-#include "SensorMath.h"
+#include "sensors/SensorMath.h"
 #include <assert.h>
 #include <stdio.h>
 int main() {

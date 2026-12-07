@@ -1,7 +1,7 @@
 #include <cassert>
 #include <cstring>
 #include <vector>
-#include "FlashPartitionCheck.h"
+#include "storage/FlashPartitionCheck.h"
 int main() {
     std::vector<unsigned char> flash(12288, 255);
     unsigned reads = 0;

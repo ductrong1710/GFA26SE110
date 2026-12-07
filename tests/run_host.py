@@ -2,18 +2,48 @@
 from pathlib import Path
 import os
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 GCC = Path.home() / '.platformio/packages/toolchain-gccmingw32/bin/g++.exe'
 os.environ['PATH'] = str(GCC.parent) + os.pathsep + os.environ['PATH']
 BUILD = ROOT / 'tests/host/build'
 BUILD.mkdir(exist_ok=True)
+BEARSSL = Path.home() / '.platformio/packages/framework-arduinoespressif8266/tools/sdk/ssl/bearssl'
+crypto_objects = []
+for relative in ['hash/sha2small.c', 'mac/hmac.c', 'codec/dec32be.c', 'codec/enc32be.c']:
+    source = BEARSSL / 'src' / relative
+    output = BUILD / (source.stem + '.o')
+    subprocess.run([str(GCC.with_name('gcc.exe')), '-std=c99', '-O2',
+                    '-I' + str(ROOT / 'tests/host/stubs'),
+                    '-I' + str(BEARSSL / 'inc'), '-I' + str(BEARSSL / 'src'),
+                    '-c', str(source), '-o', str(output)], check=True)
+    crypto_objects.append(str(output))
 for source in sorted((ROOT / 'tests/host').glob('*_test.cpp')):
+    if len(sys.argv) > 1 and source.stem not in sys.argv[1:]:
+        continue
     target = BUILD / (source.stem + '.exe')
-    extra = [str(ROOT / 'src/MeasurementQueue.cpp')] if source.stem == 'queue_test' else []
-    if source.stem == 'time_test': extra = [str(ROOT / 'src/TimeManager.cpp')]
-    subprocess.run([str(GCC), '-std=c++17', '-Wall', '-Wextra', '-Werror',
+    extra = [str(ROOT / 'src/storage/MeasurementQueue.cpp')] if source.stem == 'queue_test' else []
+    if source.stem == 'time_test': extra = [str(ROOT / 'src/time/TimeManager.cpp')]
+    flags = []
+    driver_test = source.stem.startswith(('driver_', 'provisioning_'))
+    if driver_test:
+        extra = [str(p) for p in sorted((ROOT / 'src/drivers').rglob('*.cpp'))]
+        extra += [str(ROOT / 'src/protocol/DriverManifest.cpp'), str(ROOT / 'src/sensors/SensorManager.cpp'), str(ROOT / 'tests/host/stubs/Hardware.cpp')]
+        flags = ['-I' + str(ROOT / 'tests/host/stubs')]
+    if source.stem in ('driver_api_test', 'provisioning_api_test'):
+        extra += [str(ROOT / path) for path in ['src/network/ApiServer.cpp',
+                  'src/storage/MeasurementQueue.cpp', 'src/time/TimeManager.cpp']]
+    if source.stem.startswith('provisioning_') or source.stem == 'driver_api_test':
+        extra += [str(ROOT / 'src/provisioning/ConfigurationManager.cpp'), *crypto_objects]
+        flags += ['-I' + str(BEARSSL / 'inc')]
+    modes = ['true', 'false'] if driver_test else [None]
+    for mode in modes:
+        output = target if mode is None else BUILD / (source.stem + ('_demo' if mode == 'true' else '_physical') + '.exe')
+        subprocess.run([str(GCC), '-std=c++17', '-Wall', '-Wextra', '-Werror', *flags,
+                    *(['-DDEMO_MODE=' + mode] if mode else []),
                     '-I' + str(ROOT / 'include'), '-I' + str(ROOT / 'src'),
                     '-I' + str(ROOT / '.pio/libdeps/nodemcuv2/ArduinoJson/src'),
-                    str(source), *extra, '-o', str(target)], check=True)
-    subprocess.run([str(target)], check=True)
+                    str(source), *extra, '-o', str(output)], check=True)
+        subprocess.run([str(output)], check=True)
+        print('PASS:', output.name, flush=True)

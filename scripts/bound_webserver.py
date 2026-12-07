@@ -26,10 +26,10 @@ shutil.copytree(source, destination / 'src', dirs_exist_ok=True)
     'license': 'LGPL-2.1-or-later'
 }), encoding='utf-8')
 parser = (source / 'Parsing-impl.h').read_text(encoding='utf-8')
-parser = replace_once(parser, '#include <Arduino.h>', '#include <Arduino.h>\n#include "HttpBounds.h"\n#include "Config.h"')
+parser = replace_once(parser, '#include <Arduino.h>', '#include <Arduino.h>\n#include "network/HttpBounds.h"\n#include "Config.h"')
 parser = replace_once(parser,
     '  S2Stream dataStream(data);\n  return client.sendSize(dataStream, maxLength, timeout_ms) == maxLength;',
-    '''  if (maxLength > Config::MAX_API_BODY_BYTES) return false;
+    '''  if (maxLength > Config::MAX_PROVISIONING_BODY_BYTES) return false;
   data = "";
   if (!data.reserve(maxLength)) return false;
   const uint32_t started = millis();
@@ -72,7 +72,9 @@ guard = '''      if (++nodeHeaderCount > 20 || headerName.equalsIgnoreCase("Tran
       if (headerName.equalsIgnoreCase("Content-Length")) {
         if (nodeLengthSeen) return nodeReject(400);
         nodeLengthSeen = true;
-        if (!HttpBounds::contentLength(headerValue.c_str(),Config::MAX_API_BODY_BYTES,nodeLength)) return nodeReject(413);
+        const size_t nodeBodyLimit = method == HTTP_PUT && _currentUri == F("/api/node/config")
+            ? Config::MAX_PROVISIONING_BODY_BYTES : Config::MAX_API_BODY_BYTES;
+        if (!HttpBounds::contentLength(headerValue.c_str(),nodeBodyLimit,nodeLength)) return nodeReject(413);
       }
 '''
 marker = '      headerValue.trim();\n'

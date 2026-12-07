@@ -1,5 +1,5 @@
 #pragma once
-#include "RecordStore.h"
+#include "storage/RecordStore.h"
 #include <map>
 #include <string>
 #include <cstring>

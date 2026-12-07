@@ -1,5 +1,5 @@
-#include "GatewayProtocol.h"
-#include "JsonSafety.h"
+#include "protocol/GatewayProtocol.h"
+#include "protocol/JsonSafety.h"
 #include <assert.h>
 #include <stdio.h>
 int main() {

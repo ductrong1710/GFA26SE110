@@ -1,0 +1,291 @@
+#include "network/ApiServer.h"
+#include "provisioning/Crypto.h"
+#include "MemoryStore.h"
+#include "Credentials.h"
+#include "ProvisioningSecret.h"
+#include <DHT.h>
+#include <ESP8266WiFi.h>
+#include <cassert>
+#include <cstdio>
+#include <stdexcept>
+#include <iostream>
+
+namespace {
+struct FaultStore : MemoryStore {
+    std::string failedWrite, failedRead, corruptRead, crashAfterWrite;
+    int writes = 0;
+    bool writeAtomic(const char* path, const char* data, size_t length) override {
+        ++writes;
+        if (failedWrite == path) return false;
+        const bool ok = MemoryStore::writeAtomic(path, data, length);
+        if (crashAfterWrite == path) throw std::runtime_error("power loss");
+        return ok;
+    }
+    ReadResult read(const char* path, char* out, size_t capacity, size_t& length) override {
+        if (failedRead == path) return ReadResult::Error;
+        const auto result = MemoryStore::read(path, out, capacity, length);
+        if (corruptRead == path && length) out[length - 1] ^= 1;
+        return result;
+    }
+};
+
+std::string payload(int pin = 5, int interval = 12000) {
+    DynamicJsonDocument doc(8192);
+    doc["schemaVersion"] = 1; doc["farmId"] = Config::FARM_ID; doc["zoneId"] = Config::ZONE_ID;
+    doc["sensorNodeId"] = Config::NODE_ID; doc["sensorNodeCode"] = Config::DEVICE_CODE;
+    doc["sensorGatewayId"] = 1; doc["sensorGatewayCode"] = "ESP32-001";
+    doc["boardType"] = "ESP8266"; doc["firmwareVersion"] = Config::FIRMWARE_VERSION;
+    doc["manifestHash"] = std::string(64, 'a');
+    auto sensors = doc.createNestedArray("sensors");
+    auto dht = sensors.createNestedObject();
+    dht["serialId"] = 10; dht["setupId"] = 20; dht["serial"] = "DHT-001";
+    dht["driverId"] = 1; dht["driverCode"] = "DHT11"; dht["driverVersion"] = "1.0.0";
+    dht["samplingIntervalMs"] = interval;
+    dht.createNestedObject("pins")["data"] = std::to_string(pin);
+    auto channels = dht.createNestedObject("channels");
+    channels["TEMPERATURE"] = "temperature"; channels["HUMIDITY"] = "humidity";
+    auto config = dht.createNestedObject("configuration");
+    config["enabled"] = true; config["pin"] = pin;
+    auto soil = sensors.createNestedObject();
+    soil["serialId"] = 11; soil["setupId"] = 20; soil["serial"] = "SOIL-001";
+    soil["driverId"] = 2; soil["driverCode"] = "SOIL_MOISTURE"; soil["driverVersion"] = "1.0.0";
+    soil["samplingIntervalMs"] = interval;
+    soil.createNestedObject("pins")["adc"] = "A0";
+    soil.createNestedObject("channels")["SOIL_MOISTURE"] = "soilMoisture";
+    config = soil.createNestedObject("configuration");
+    config["enabled"] = true; config["pin"] = "A0"; config["dryAdc"] = 900;
+    config["wetAdc"] = 300; config["disconnectedLow"] = 2; config["disconnectedHigh"] = 1021;
+    std::string output; serializeJson(doc, output); return output;
+}
+std::string envelope(int id, int version, const std::string& raw, const std::string& hash = "") {
+    DynamicJsonDocument doc(8192);
+    doc["schemaVersion"] = 1; doc["configurationId"] = id; doc["version"] = version;
+    doc["payloadHash"] = hash.empty() ? ProvisionCrypto::hash(raw) : hash; doc["payloadJson"] = raw;
+    std::string output; serializeJson(doc, output); return output;
+}
+std::string signature(const std::string& raw) {
+    DynamicJsonDocument doc(8192); assert(ConfigurationManager::decode(raw, doc));
+    return ProvisionCrypto::sign(NODE_PROVISIONING_SECRET, ConfigurationManager::requestMessage(doc.as<JsonVariantConst>(), std::string(32, 'a')));
+}
+void checkResponse(const ESP8266WebServer& http, const std::string& binding, const char* status, const char* error = "") {
+    assert(http.status == 200);
+    DynamicJsonDocument doc(2048); assert(!deserializeJson(doc, http.response.c_str()));
+    assert(doc["success"] == true && doc["status"] == status && doc["errorCode"] == error);
+    const std::string message = "RESPONSE\n" + binding + "\n" + std::to_string(doc["configurationId"].as<int>()) +
+        "\n" + std::to_string(doc["version"].as<int>()) + "\n" + doc["payloadHash"].as<const char*>() + "\n" + status + "\n" + error;
+    assert(ProvisionCrypto::equal(doc["signature"].as<const char*>(), ProvisionCrypto::sign(NODE_PROVISIONING_SECRET, message)));
+    assert(http.response.find(NODE_PROVISIONING_SECRET) == std::string::npos);
+    assert(http.responseHeaders.at("Cache-Control") == "no-store");
+}
+}
+
+int main(int argc, char**) {
+    if (argc > 1) {
+        // Line-oriented mock HTTP adapter for cross-language Pi/firmware protocol verification.
+        MemoryStore store; MeasurementQueue queue(store); assert(queue.begin());
+        DriverRegistry drivers; ConfigurationManager manager(store, drivers); assert(manager.begin());
+        TimeManager time; ApiServer api(queue, time, drivers, &manager); api.begin();
+        auto& http = *ESP8266WebServer::instance;
+        for (std::string line; std::getline(std::cin, line);) {
+            DynamicJsonDocument request(16384); assert(!deserializeJson(request, line));
+            http.headers.clear(); http.args.clear();
+            for (JsonPairConst header : request["headers"].as<JsonObjectConst>())
+                http.headers[header.key().c_str()] = header.value().as<const char*>();
+            if (!request["body"].isNull()) {
+                std::string body; serializeJson(request["body"], body); http.args["plain"] = body;
+                http.headers["Content-Type"] = "application/json";
+            }
+            if (request["sample"] == true) {
+                Measurement reading; assert(manager.sample(reading));
+                reading.uptimeMs = 1000; reading.timeSynced = true; reading.measuredAt = 1735689600;
+                assert(queue.append(reading) == SaveResult::Saved);
+            }
+            for (JsonPairConst argument : request["args"].as<JsonObjectConst>())
+                http.args[argument.key().c_str()] = argument.value().as<const char*>();
+            const char* path = request["path"] | "/api/node/config";
+            http.request(path, request["method"] == "PUT" ? HTTP_PUT : request["method"] == "POST" ? HTTP_POST : HTTP_GET);
+            DynamicJsonDocument response(16384); response["status"] = http.status; response["body"] = http.response.c_str();
+            std::string output; serializeJson(response, output); std::cout << output << std::endl;
+        }
+        return 0;
+    }
+    // Independent Python hashlib/hmac wire vector, including nonce, ordering and no terminal newline.
+    assert(signature(envelope(10, 1, "{\"schemaVersion\":1}")) ==
+        "133739a476974ede1091e80c7f2cf263f8971499fe79b00ee2254f65b6fd312b");
+    assert(ProvisionCrypto::hash("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    // RFC 4231 test case 1; uses the same BearSSL C sources as firmware.
+    assert(ProvisionCrypto::sign(std::string(20, '\x0b'), "Hi There") ==
+        "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
+    assert(!ProvisionCrypto::equal(std::string(64, 'a'), std::string(63, 'a') + "b"));
+
+    FaultStore store;
+    MeasurementQueue queue(store); assert(queue.begin());
+    Measurement historical; historical.reading.temperature = 27.5; historical.reading.soilMoisture = 42;
+    assert(queue.append(historical) == SaveResult::Saved);
+    const auto queueFiles = store.files;
+    DriverRegistry drivers; ConfigurationManager manager(store, drivers); assert(manager.begin());
+    TimeManager time; ApiServer api(queue, time, drivers, &manager); api.begin();
+    auto& http = *ESP8266WebServer::instance;
+    const std::string nonce(32, 'a');
+    http.request("/api/node/config"); assert(http.status == 401);
+    http.headers["X-Device-Code"] = Config::DEVICE_CODE;
+    http.headers["X-Device-Token"] = Secrets::DEVICE_SECRET;
+    http.headers["X-Provisioning-Nonce"] = nonce;
+    http.headers["X-Provisioning-Signature"] = std::string(64, '0');
+    http.request("/api/node/config"); assert(http.status == 401);
+    http.headers["X-Provisioning-Signature"] = ProvisionCrypto::sign(NODE_PROVISIONING_SECRET, std::string("GET\n") + Config::DEVICE_CODE + "\n" + nonce);
+    http.request("/api/node/config"); checkResponse(http, nonce, "NONE");
+
+    const auto first = envelope(10, 1, payload());
+    http.headers["Content-Type"] = "application/json";
+    http.args["plain"] = first;
+    http.headers["X-Provisioning-Signature"] = ProvisionCrypto::sign(Secrets::DEVICE_SECRET, "wrong key");
+    http.request("/api/node/config", HTTP_PUT); assert(http.status == 401);
+    assert(manager.current().id == 0 && store.files == queueFiles);
+    const auto firstSignature = signature(first);
+    http.headers["X-Provisioning-Signature"] = firstSignature;
+    ESP.freeHeap = 1000;
+    http.request("/api/node/config", HTTP_PUT); assert(http.status == 503);
+    assert(manager.current().id == 0 && store.files == queueFiles);
+    ESP.freeHeap = 40000;
+    http.request("/api/node/config", HTTP_PUT); checkResponse(http, firstSignature, "APPLIED");
+    assert(manager.current().id == 10 && manager.interval() == 12000);
+#if !DEMO_MODE
+    assert(HardwareStub::dhtPin == 5);
+    HardwareStub::adc = 600; assert(drivers.read().soilMoisture == 50);
+#endif
+    for (const auto& file : queueFiles) assert(store.files.at(file.first) == file.second);
+    const int writes = store.writes;
+    // Lost ACK retry must neither rewrite flash nor initialize drivers again.
+    const int begins = HardwareStub::dhtBegins;
+    http.request("/api/node/config", HTTP_PUT); checkResponse(http, firstSignature, "APPLIED");
+    assert(store.writes == writes && HardwareStub::dhtBegins == begins);
+    assert(manager.apply(envelope(9, 99, payload())).error == "STALE_CONFIGURATION");
+    assert(manager.apply(envelope(10, 2, payload())).error == "STALE_CONFIGURATION");
+    assert(manager.apply(envelope(10, 1, payload(12))).error == "STALE_CONFIGURATION");
+    assert(manager.apply(envelope(11, 2, payload(), std::string(64, '0'))).error == "HASH_MISMATCH");
+
+    DynamicJsonDocument changed(8192); assert(!deserializeJson(changed, payload()));
+    changed["sensorNodeCode"] = "OTHER";
+    std::string raw; serializeJson(changed, raw);
+    assert(manager.apply(envelope(11, 2, raw)).error == "WRONG_TARGET");
+    changed["sensorNodeCode"] = Config::DEVICE_CODE;
+    changed["sensors"][0]["channels"]["TEMPERATURE"] = "newTemperature";
+    raw.clear(); serializeJson(changed, raw);
+    assert(manager.apply(envelope(11, 2, raw)).status == "ERROR");
+    assert(manager.apply(envelope(11, 2, payload(0))).status == "ERROR");
+
+    const auto next = envelope(11, 2, payload(12, 22000));
+    const auto committed = store.files.at("/node-config.json");
+    for (const char* path : {"/node-config.staged", "/node-config.json"}) {
+        store.failedWrite = path;
+        assert(manager.apply(next).error == "STORAGE_FAILURE");
+        assert(store.files.at("/node-config.json") == committed);
+        assert(manager.current().id == 10 && manager.interval() == 12000 && manager.ready());
+#if !DEMO_MODE
+        assert(HardwareStub::dhtPin == 5);
+#endif
+        store.failedWrite.clear();
+    }
+    store.failedRead = "/node-config.staged";
+    assert(manager.apply(next).error == "STORAGE_FAILURE"); store.failedRead.clear();
+    store.corruptRead = "/node-config.staged";
+    assert(manager.apply(next).error == "STORAGE_FAILURE"); store.corruptRead.clear();
+    const auto available = store.available; store.available = 0;
+    assert(manager.apply(next).error == "STORAGE_FAILURE"); store.available = available;
+
+    // A power cut after staging leaves the last durable configuration active.
+    store.crashAfterWrite = "/node-config.staged";
+    try { manager.apply(next); assert(false); } catch (const std::runtime_error&) {}
+    store.crashAfterWrite.clear();
+    DriverRegistry recoveredDrivers; ConfigurationManager recovered(store, recoveredDrivers);
+    assert(recovered.begin() && recovered.current().id == 10 && recovered.interval() == 12000);
+    // A cut after the atomic commit but before ACK recovers the new config.
+    store.crashAfterWrite = "/node-config.json";
+    try { recovered.apply(next); assert(false); } catch (const std::runtime_error&) {}
+    store.crashAfterWrite.clear();
+    DriverRegistry finalDrivers; ConfigurationManager finalManager(store, finalDrivers);
+    assert(finalManager.begin() && finalManager.current().id == 11 && finalManager.interval() == 22000);
+    assert(finalManager.apply(next).status == "APPLIED");
+    assert(finalManager.apply(first).error == "STALE_CONFIGURATION");
+    for (const auto& file : queueFiles) assert(store.files.at(file.first) == file.second);
+    Measurement reread; assert(queue.readAt(0, reread));
+    assert(reread.sequence == historical.sequence && reread.reading.temperature == 27.5 && reread.reading.soilMoisture == 42);
+
+    // Explicit v2 remapping is accepted and legacy requests still reject it.
+    DynamicJsonDocument dynamic(8192); assert(!deserializeJson(dynamic, payload()));
+    dynamic["measurementSchemaVersion"] = 2;
+    dynamic["sensors"][0]["channels"]["TEMPERATURE"] = "canopyTemperature";
+    std::string dynamicRaw; serializeJson(dynamic, dynamicRaw);
+    assert(finalManager.apply(envelope(12, 3, dynamicRaw)).status == "APPLIED");
+
+    Measurement fresh; assert(finalManager.sample(fresh));
+    assert(fresh.schemaVersion == 2 && fresh.measurementCount == 3);
+    assert(fresh.configurationId == 12 && fresh.configurationVersion == 3);
+    assert(!strcmp(fresh.measurements[0].sensorInstanceCode, "DHT-001"));
+    assert(!strcmp(fresh.measurements[0].channelCode, "canopyTemperature"));
+    fresh.timeSynced = true; fresh.measuredAt = 1796392800; fresh.uptimeMs = 700;
+    assert(queue.append(fresh) == SaveResult::Saved);
+    const auto frozen = store.files.at("/pending/0000000002.rec");
+    dynamic["sensors"][0]["channels"]["TEMPERATURE"] = "newCanopy";
+    dynamicRaw.clear(); serializeJson(dynamic, dynamicRaw);
+    assert(finalManager.apply(envelope(13, 4, dynamicRaw)).status == "APPLIED");
+    assert(store.files.at("/pending/0000000002.rec") == frozen);
+    MeasurementQueue mixedRestart(store); assert(mixedRestart.begin() && mixedRestart.pendingCount() == 2);
+    assert(mixedRestart.readAt(0, reread) && reread.schemaVersion == 1 && reread.sequence == 1);
+    assert(mixedRestart.readAt(1, reread) && reread.schemaVersion == 2 && reread.sequence == 2);
+    assert(reread.configurationId == 12 && reread.measuredAt == 1796392800 && reread.uptimeMs == 700);
+    assert(!strcmp(reread.measurements[0].channelCode, "canopyTemperature"));
+    assert(finalManager.sample(fresh) && !strcmp(fresh.measurements[0].channelCode, "newCanopy"));
+    DriverRegistry dynamicDrivers; ConfigurationManager dynamicRestart(store, dynamicDrivers);
+    assert(dynamicRestart.begin() && dynamicRestart.sample(fresh) && fresh.configurationId == 13);
+    assert(!strcmp(fresh.measurements[0].channelCode, "newCanopy"));
+#if !DEMO_MODE
+    HardwareStub::temperature = NAN;
+    assert(dynamicRestart.sample(fresh) && isnan(fresh.measurements[0].value));
+#endif
+    // Same sensor serial cannot be reused across installed drivers; no ambiguous identity.
+    dynamic["sensors"][1]["serial"] = "DHT-001";
+    dynamicRaw.clear(); serializeJson(dynamic, dynamicRaw);
+    assert(dynamicRestart.apply(envelope(14, 5, dynamicRaw)).status == "ERROR");
+    dynamic["sensors"][1]["serial"] = "SOIL-001";
+    dynamic["sensors"][0]["channels"]["HUMIDITY"] = "newCanopy";
+    dynamicRaw.clear(); serializeJson(dynamic, dynamicRaw);
+    assert(dynamicRestart.apply(envelope(14, 5, dynamicRaw)).status == "ERROR");
+    dynamic["sensors"][0]["channels"]["HUMIDITY"] = "humidity";
+    dynamic["sensors"][1]["channels"]["SOIL_MOISTURE"] = "newCanopy";
+    dynamicRaw.clear(); serializeJson(dynamic, dynamicRaw);
+    assert(dynamicRestart.apply(envelope(14, 5, dynamicRaw)).status == "ERROR");
+    dynamic["sensors"][1]["channels"]["SOIL_MOISTURE"] = "soilMoisture";
+    dynamic["sensors"][0]["channels"]["UNCOMPILED"] = "another";
+    dynamicRaw.clear(); serializeJson(dynamic, dynamicRaw);
+    assert(dynamicRestart.apply(envelope(14, 5, dynamicRaw)).status == "ERROR");
+    // Known predecessor configuration restores physical settings, stays v1 and is never rewritten.
+    MemoryStore upgradeStore;
+    DynamicJsonDocument previous(8192); assert(!deserializeJson(previous, payload(12, 16000)));
+    previous["firmwareVersion"] = "1.2.0";
+    std::string previousRaw; serializeJson(previous, previousRaw);
+    const auto oldEnvelope = envelope(20, 1, previousRaw);
+    upgradeStore.files["/node-config.json"] = oldEnvelope;
+    DriverRegistry upgradeDrivers; ConfigurationManager upgrade(upgradeStore, upgradeDrivers);
+    assert(upgrade.begin() && upgrade.interval() == 16000);
+    assert(upgrade.sample(fresh) && fresh.schemaVersion == 1);
+    assert(upgradeStore.files.at("/node-config.json") == oldEnvelope);
+#if !DEMO_MODE
+    assert(HardwareStub::dhtPin == 12);
+#endif
+    assert(upgrade.apply(envelope(21, 2, previousRaw)).error == "CAPABILITY_MISMATCH");
+    previous["firmwareVersion"] = "9.9.9";
+    previousRaw.clear(); serializeJson(previous, previousRaw);
+    upgradeStore.files["/node-config.json"] = envelope(22, 3, previousRaw);
+    ConfigurationManager unknown(upgradeStore, upgradeDrivers); assert(!unknown.begin());
+
+    // A corrupt committed file is preserved, never formatted or reported applied.
+    store.files["/node-config.json"] = "corrupt";
+    ConfigurationManager corrupt(store, finalDrivers); assert(!corrupt.begin());
+    assert(!corrupt.ready() && corrupt.current().status == "ERROR");
+    assert(corrupt.apply(next).error == "STORAGE_FAILURE");
+    assert(store.files.at("/node-config.json") == "corrupt");
+    for (const auto& file : queueFiles) assert(store.files.at(file.first) == file.second);
+    puts("provisioning_api_test: crypto, auth, signed ACK, retry/replay, validation, faults, crash recovery and queue preservation passed");
+}

@@ -1,5 +1,6 @@
 .pio/
 include/Secrets.h
+include/ProvisioningSecret.h
 __pycache__/
 build-logs/
 tests/host/build/
