@@ -7,6 +7,7 @@ using FluentValidation;
 namespace FarmMonitoring.Application.Features.Installations;
 
 public sealed record InstallationTripRequest(string OfficeCode, DateTimeOffset AppointmentAt, int? PreparationMinutes, int? InstallationMinutes);
+public sealed record InstallationRoutePreview(SiteVisitCoordinates Destination, SiteVisitRoute? Route = null);
 public sealed record InstallationTripPlan(string OfficeCode, string OfficeName, int PreparationMinutes, int InstallationMinutes,
     int OutboundSeconds, int ReturnSeconds, DateTimeOffset EarliestDepartureAt, DateTimeOffset LatestDepartureAt,
     DateTimeOffset AppointmentAt, DateTimeOffset ExpectedCompletionAt, DateTimeOffset ExpectedReturnAt,
@@ -69,6 +70,9 @@ public sealed class InstallationJobService(IInstallationJobRepository repository
     public Task<JobDetail> GetAsync(int id, CancellationToken ct) => repository.GetAsync(id, Actor, ct);
     public Task<InstallationTripPlan> PreviewTripAsync(int requestId, InstallationTripRequest request, CancellationToken ct) =>
         repository.PreviewTripAsync(requestId, Actor, request, ct);
+
+    public Task<InstallationRoutePreview> PreviewRouteAsync(int requestId, string? officeCode, CancellationToken ct) =>
+        repository.PreviewRouteAsync(requestId, Actor, officeCode, ct);
     public async Task<JobDetail> AssignAsync(int id, bool create, JobAssignmentRequest request, CancellationToken ct)
     {
         await validator.ValidateAndThrowAsync(request, ct);
