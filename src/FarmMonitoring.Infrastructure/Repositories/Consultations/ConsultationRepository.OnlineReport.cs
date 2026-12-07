@@ -624,7 +624,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         {
             pricing = RentalDepositCalculator.PriceFarmAssets(content.Zones.Select(zone =>
                 new ApprovedRentalZone(zone.Key, 0, zone.Name, zone.RentalMonths, 0, 0, null, [])).ToArray(), devices);
-            if (requireComplete)
+            if (requireComplete && (farm.LandingPoints.Length > 0 || farm.GatewayMounts.Length > 0))
                 ProposedDevicePlacement.ValidateFarmAssets(pricing, farm.LandingPoints, farm.GatewayMounts);
         }
         return content with { FarmDevices = farm with { Devices = devices, Pricing = pricing } };
