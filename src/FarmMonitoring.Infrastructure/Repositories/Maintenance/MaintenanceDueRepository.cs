@@ -32,11 +32,14 @@ public sealed partial class MaintenanceScheduleRepository
             schedule.DeviceType == "UAV" && x.UavId != null || schedule.DeviceType == "GATEWAY" && x.GatewayId != null);
         var assignments = await candidates.OrderBy(x => x.Id).ToArrayAsync(ct);
         var users = assignments.Select(x => x.Contract.OwnerId).Append(schedule.TechnicianId).Distinct().Order().ToArray();
-        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = ANY ({users}) ORDER BY id FOR UPDATE").ToArrayAsync(ct);
+        await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = ANY ({users}) ORDER BY id FOR NO KEY UPDATE").ToArrayAsync(ct);
         schedule = await LockAsync(id, schedule.Revision, ct);
         if (!await HasRole(schedule.TechnicianId, RoleNames.Technician, ct)) return 0;
+        await TechnicianCalendar.LockEmployeeAsync(db, schedule.TechnicianId, ct);
         if (await db.Set<InstallationTrip>().AnyAsync(x => x.TechnicianId == schedule.TechnicianId &&
-            x.DepartedAt != null && x.ReturnedAt == null, ct)) return 0;
+            x.DepartedAt != null && x.ReturnedAt == null, ct) ||
+            await ConsultationRepository.EngineerVisits(db, schedule.TechnicianId)
+                .AnyAsync(x => x.DepartedAt != null && x.ReturnedAt == null && x.WorkStatus != "COMPLETED", ct)) return 0;
         var eligible = new List<RentalDeviceAssignment>();
         foreach (var assignment in assignments)
         {
@@ -46,13 +49,15 @@ public sealed partial class MaintenanceScheduleRepository
         if (eligible.Count == 0) return 0;
         var dueAt = schedule.NextDueAt;
         var created = 0;
+        var appointment = now;
         foreach (var assignment in eligible)
         {
             if (await db.MaintenanceOccurrences.AnyAsync(x => x.ScheduleId == id && x.DueAt == dueAt && x.RentalDeviceAssignmentId == assignment.Id, ct)) continue;
-            var appointment = now;
             // Preserve the configured technician; place each automatic visit in a free slot.
-            while (await TechnicianCalendar.BusyAsync(db, schedule.TechnicianId, appointment, appointment.AddHours(2), null, null, ct))
-                appointment = appointment.AddMinutes(30);
+            while (await TechnicianCalendar.ConflictAsync(db, schedule.TechnicianId, appointment, appointment.AddHours(2), null, null, ct, now) is { } conflict)
+                appointment = conflict == TechnicianCalendar.FieldDayConflict
+                    ? TechnicianCalendar.FieldDayStart(appointment).AddDays(1)
+                    : appointment.AddMinutes(30);
             var job = new ServiceJob { RentalDeviceAssignmentId = assignment.Id, Type = ServiceJobType.MAINTENANCE,
                 TechnicianId = schedule.TechnicianId, ScheduledAt = appointment, ScheduledEndAt = appointment.AddHours(2), CreatedAt = now };
             job.History.Add(new() { Action = ServiceJobAction.ASSIGNED, UserId = schedule.UpdatedById, TechnicianId = schedule.TechnicianId,
@@ -64,6 +69,7 @@ public sealed partial class MaintenanceScheduleRepository
             foreach (var recipientId in new[] { schedule.TechnicianId, assignment.Contract.OwnerId }.Distinct())
                 await WorkflowNotifications.AddForUserAsync(db, recipientId, "Maintenance due", message, now, ct);
             created++;
+            appointment = TechnicianCalendar.FieldDayStart(appointment).AddDays(1);
         }
         schedule.NextDueAt = MaintenanceRecurrence.After(dueAt, schedule.IntervalDays, now);
         schedule.Revision++; schedule.UpdatedAt = now;

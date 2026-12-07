@@ -194,6 +194,34 @@ public sealed class CropConversionMigrationTests
         await VerifyFieldWorkAsync(fieldId);
         await VerifyNoWorkWithApprovedAmountAsync();
         await VerifyExpiredTripCanReturnAsync();
+        await VerifyCrossFlowRequestRaceAsync();
+
+        async Task VerifyCrossFlowRequestRaceAsync()
+        {
+            var raceZone = new Zone { FarmId = farm.Id, Name = "Cross-flow race", CreatedAt = now };
+            db.Add(raceZone);
+            await db.SaveChangesAsync();
+            db.Add(new ElectronicRentalZone { ElectronicRentalId = rental.Id, ZoneId = raceZone.Id, SurveyZoneId = survey.Zones[0].Id,
+                StartsAt = start, EndsAt = end, Months = 2 });
+            var product = await db.PublicContent.SingleAsync(p => p.Available && p.AllowRental && p.Published);
+            var raceStock = new StockImport { ActorId = admin.Id, CreatedAt = now };
+            raceStock.Devices.Add(new InventoryDevice { ProductId = product.InventoryDeviceTypeId!.Value,
+                DeviceCode = "B911-RACE", Status = InventoryDeviceStatus.Available });
+            db.Add(raceStock);
+            await db.SaveChangesAsync();
+            var stockCount = await db.Set<RentalStockHold>().CountAsync();
+            var payCount = await db.Set<PayOsTransaction>().CountAsync();
+            var both = await Task.WhenAll(
+                ownerClient.PostAsJsonAsync($"/api/crop-conversions/zones/{raceZone.Id}", new CropConversionInput("Đậu bắp", null, null)),
+                ownerClient.PostAsJsonAsync("/api/rental-supplements", new RentalSupplementRepository.RequestInput(
+                    raceZone.Id, 0, [new(product.Id, 1)])));
+            Assert.Single(both, response => response.IsSuccessStatusCode);
+            Assert.Single(both, response => response.StatusCode == HttpStatusCode.Conflict);
+            Assert.Equal(1, await db.Set<CropConversion>().CountAsync(x => x.ZoneId == raceZone.Id) +
+                await db.Set<RentalSupplement>().CountAsync(x => x.RentalZone.ZoneId == raceZone.Id));
+            Assert.Equal(stockCount, await db.Set<RentalStockHold>().CountAsync());
+            Assert.Equal(payCount, await db.Set<PayOsTransaction>().CountAsync());
+        }
 
         async Task VerifyExpiredTripCanReturnAsync()
         {
@@ -515,6 +543,52 @@ public sealed class CropConversionMigrationTests
             Assert.Equal(1, await db.Set<PayOsTransaction>().CountAsync());
             Assert.Equal(1, await db.Set<RentalStockHold>().CountAsync(x => x.CropConversionId == conversionId && x.Status == RentalStockHoldStatus.Confirmed));
             Assert.Equal(1, await db.Set<CropFlexAllocation>().CountAsync(x => x.ConversionId == conversionId && x.Status == CropFlexAllocationStatus.Held));
+            await using (var issueScope = factory.Services.CreateAsyncScope())
+            {
+                var issueDb = issueScope.ServiceProvider.GetRequiredService<AppDbContext>();
+                await using var tx = await issueDb.Database.BeginTransactionAsync();
+                var cropHold = await issueDb.Set<RentalStockHold>().SingleAsync(h => h.CropConversionId == conversionId &&
+                    h.Status == RentalStockHoldStatus.Confirmed);
+                var issuedDevice = await issueDb.Set<InventoryDevice>().SingleAsync(d => d.Id == available.Id);
+                var issuedJob = new InstallationJob { InstallationRequestId = installation.Id, TechnicianId = engineerActor,
+                    CreatedAt = clock.Now, ScheduledAt = appointment, ScheduledEndAt = appointment.AddHours(2), Status = InstallationJobStatus.ACCEPTED };
+                var stock = new InstallationStockReport { Job = issuedJob, HoldId = cropHold.Id, TechnicianId = engineerActor,
+                    Version = 1, Status = InstallationStockReportStatus.Approved, ReviewedAt = clock.Now,
+                    Serials = [new InstallationStockSerial { Device = issuedDevice, CropConversionLineNo = 1 }] };
+                issuedDevice.Status = InventoryDeviceStatus.Issued;
+                issueDb.Add(stock);
+                await issueDb.SaveChangesAsync();
+                Assert.False(await CropConversionInstallation.HasSharedGatewayAsync(issueDb, second.Id, [setup.Id], clock.Now, default));
+
+                await issueDb.Set<ElectronicRentalZone>().Where(z => z.ZoneId == first.Id)
+                    .ExecuteUpdateAsync(update => update.SetProperty(z => z.EndsAt, clock.Now.AddDays(3)));
+                issueDb.Add(new GatewaySensorRegistration { UavGatewayId = mobile.Id, SensorGatewayId = stationary.Id,
+                    SensorNodeId = otherNode.Id, RegisteredAt = clock.Now.AddSeconds(1), RegisteredByUserId = adminActor });
+                var reading = new SensorReading
+                {
+                    SensorChannel = new SensorChannel { SensorNodeId = otherNode.Id, ChannelCode = "B14-TEMP",
+                        SensorType = new SensorType { Code = "B14-TEMP", Name = "Temperature" } },
+                    GatewayId = stationary.Id, Purpose = SensorReadingPurpose.Operational, SourceRecordKey = "B14-shared-gateway-history",
+                    Value = 27.5m, MeasuredAt = clock.Now, CollectedAt = clock.Now, ReceivedAt = clock.Now,
+                    HistoricalZoneId = first.Id, HistoricalFarmId = farm.Id, HistoricalOwnerId = ownerActor,
+                    HistoricalSensorNodeId = otherNode.Id,
+                };
+                issueDb.SensorReadings.Add(reading);
+                await issueDb.Set<InstallationDeviceSetup>().Where(s => s.Id == setup.Id)
+                    .ExecuteUpdateAsync(update => update.SetProperty(s => s.GatewayId, mobile.Id).SetProperty(s => s.SensorNodeId, (int?)null));
+                await issueDb.SaveChangesAsync();
+                var otherAt = clock.Now.AddSeconds(2);
+                var blocked = await Assert.ThrowsAsync<ConflictException>(() =>
+                    CropConversionInstallation.RequireZoneEquipmentAsync(issueDb, second.Id, [setup.Id], otherAt, default));
+                Assert.Equal(CropConversionInstallation.SharedGatewayConflict, blocked.Message);
+                Assert.True(await issueDb.GatewaySensorRegistrations.AnyAsync(r => r.SensorNodeId == otherNode.Id && r.RevokedAt == null));
+                var preserved = await issueDb.SensorReadings.AsNoTracking().SingleAsync(r => r.Id == reading.Id);
+                Assert.Equal((first.Id, 27.5m), (preserved.HistoricalZoneId, preserved.Value));
+                Assert.Equal(InventoryDeviceStatus.Issued, await issueDb.Set<InventoryDevice>().Where(d => d.Id == available.Id).Select(d => d.Status).SingleAsync());
+                Assert.Equal(RentalStockHoldStatus.Confirmed, await issueDb.Set<RentalStockHold>().Where(h => h.Id == cropHold.Id).Select(h => h.Status).SingleAsync());
+                Assert.Equal(1, await issueDb.Set<PayOsTransaction>().CountAsync());
+                await tx.RollbackAsync();
+            }
             clock.Now = accepted.ExecutionDeadlineAt!.Value;
             await MutateAsync(repo => repo.ExpireAsync(default));
             Assert.Equal("Cancelled", (await RunAsync(repo => repo.GetAsync(ownerActor, conversionId, default))).Request.Status);

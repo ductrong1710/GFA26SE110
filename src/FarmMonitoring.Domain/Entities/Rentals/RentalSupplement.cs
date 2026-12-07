@@ -44,6 +44,9 @@ public sealed class RentalSupplementQuote
     public int? AcceptedById { get; set; }
     public DateTimeOffset? AcceptedAt { get; set; }
     public string? Consent { get; set; }
+    public int? DeclinedById { get; set; }
+    public DateTimeOffset? DeclinedAt { get; set; }
+    public string? DeclineReason { get; set; }
 }
 
 public sealed class RentalSupplementFinalQuote

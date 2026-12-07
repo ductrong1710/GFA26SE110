@@ -62,6 +62,8 @@ public sealed partial class RentalSupplementRepository
 
     private async Task<PayOsTransactionView> CreateLinkAsync(PayOsTransaction attempt, IPayOsClient provider, CancellationToken ct)
     {
+        if (await HasDeclinedQuoteAsync(attempt, ct))
+            throw new ConflictException("FarmOwner đã từ chối báo phí. Không thể mở link thanh toán.");
         try
         {
             var link = await provider.CreatePaymentLinkAsync(attempt.OrderCode, attempt.AmountVnd, $"BS-{attempt.OrderCode}",
@@ -81,8 +83,15 @@ public sealed partial class RentalSupplementRepository
             throw new ConflictException("Chưa xác minh được link PayOS. Cần đối soát trước khi tạo lại.");
         }
         await db.Entry(attempt).ReloadAsync(ct);
+        if (await HasDeclinedQuoteAsync(attempt, ct))
+            throw new ConflictException("FarmOwner đã từ chối báo phí. Hệ thống đang đóng link thanh toán.");
         return PaymentView(attempt, clock.GetUtcNow());
     }
+
+    private Task<bool> HasDeclinedQuoteAsync(PayOsTransaction attempt, CancellationToken ct) =>
+        attempt.RentalSupplementQuoteId is int quoteId
+            ? db.Set<RentalSupplementQuote>().AnyAsync(x => x.Id == quoteId && x.DeclinedAt != null, ct)
+            : Task.FromResult(false);
 
     public async Task<PayOsTransactionView> ReconcileAsync(int actor, int id, long order, IPayOsClient provider, CancellationToken ct)
     {
@@ -95,13 +104,19 @@ public sealed partial class RentalSupplementRepository
             ?? throw new NotFoundException("Không tìm thấy giao dịch của yêu cầu thuê bổ sung.");
         if (payment.Status != "SUCCEEDED")
         {
-            var status = await provider.GetPaymentStatusAsync(order, ct);
+            var declined = payment.RentalSupplementQuoteId is int source && row.Quotes.Any(x => x.Id == source && x.DeclinedAt != null);
+            var status = declined
+                ? await PayOsService.VerifyRentalLinkAsync(provider, order, payment.PaymentLinkId, payment.AmountVnd, cancel: true, ct)
+                : await provider.GetPaymentStatusAsync(order, ct);
             var callback = ElectronicRentalRepository.ProviderCallback(order, status);
             if (payment.RentalSupplementFinalQuoteId is int final)
                 await ApplyRentPaymentAsync(db, final, callback, status, clock.GetUtcNow(), ct);
             else await ApplyPaymentAsync(db, payment.RentalSupplementQuoteId!.Value, callback, status, clock.GetUtcNow(), ct);
         }
-        await ExpireAsync(id, ct);
+        if (row.Quotes.MaxBy(x => x.Version) is { DeclinedAt: not null } quote)
+            await ResolveDeclineAsync(id, quote.Id, provider, ct);
+        else
+            await ExpireAsync(id, ct);
         payment = await db.Set<PayOsTransaction>().AsNoTracking().SingleAsync(x => x.Id == payment.Id, ct);
         return PaymentView(payment, clock.GetUtcNow());
     }
@@ -116,15 +131,28 @@ public sealed partial class RentalSupplementRepository
             .SingleAsync(x => x.Id == requestId, ct);
         await db.Entry(request).ReloadAsync(ct);
         var quote = request.Quotes.Single(x => x.Id == quoteId);
+        await db.Entry(quote).ReloadAsync(ct);
         var row = await ServiceAttempts(db, quoteId).SingleAsync(x => x.OrderCode == callback.OrderCode, ct);
         await db.Entry(row).ReloadAsync(ct);
-        if (row.Status == "SUCCEEDED") return true;
+        if (provider is null && row.WebhookReceivedAt is null) row.WebhookReceivedAt = now;
+        if (row.Status == "SUCCEEDED")
+        {
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return true;
+        }
+        // A checkout reserved before decline may still be waiting for PayOS to create the link.
+        if (quote.DeclinedAt.HasValue && row.Status == "CREATING" && provider?.Status == "Failed" &&
+            string.IsNullOrEmpty(provider.PaymentLinkId) && now < row.ExpiresAt)
+            return true;
         if (provider is not null && PayOsService.IsInactiveUnpaid(provider, row.OrderCode, row.PaymentLinkId, row.AmountVnd))
         {
             if (row.ProviderCode != "00") row.Status = provider.Status == "Expired" ? "EXPIRED" : "FAILED";
         }
         else if (callback.Success && callback.Code == "00")
         {
+            var previouslyReported = row.ProviderCode == "00" && row.ProviderAmountVnd == callback.Amount &&
+                row.ProviderPaymentLinkId == callback.PaymentLinkId && row.ProviderReference == callback.Reference;
             var identity = provider is not null && provider.Status == "Paid" && provider.OrderCode == row.OrderCode &&
                 provider.AmountVnd == row.AmountVnd && provider.AmountPaid == row.AmountVnd &&
                 (row.PaymentLinkId is null || provider.PaymentLinkId == row.PaymentLinkId);
@@ -135,13 +163,31 @@ public sealed partial class RentalSupplementRepository
             row.ProviderTransactionDateTime = callback.TransactionDateTime;
             var other = await ServiceAttempts(db, quoteId).AnyAsync(x => x.Id != row.Id && (x.Status == "PENDING" ||
                 x.Status == "CREATING" || x.Status == "RECONCILIATION_REQUIRED" || x.Status == "SUCCEEDED"), ct);
-            var valid = !other && request.Status == RentalSupplementStatus.WaitingServicePayment &&
-                quote.AcceptedAt.HasValue && now < request.RentalZone.EndsAt && callback.Amount == row.AmountVnd &&
+            var matches = quote.AcceptedAt.HasValue && callback.Amount == row.AmountVnd &&
                 callback.Amount == ReadQuote(quote).ServiceVnd && !string.IsNullOrWhiteSpace(callback.PaymentLinkId) &&
                 (row.PaymentLinkId == callback.PaymentLinkId || row.PaymentLinkId is null && identity) &&
                 (provider is null || identity) && ConsultationRepository.TryParseProviderDateTime(callback.TransactionDateTime, out var paid) &&
                 paid >= row.CreatedAt.AddMinutes(-2) && paid <= row.ExpiresAt && paid <= now.AddMinutes(5);
-            if (valid && await db.Set<RentalStockHold>().AnyAsync(x => x.Id == quote.HoldId && x.Status == RentalStockHoldStatus.Temporary, ct))
+            if (quote.DeclinedAt.HasValue)
+            {
+                row.Status = matches && (identity || request.Status != RentalSupplementStatus.Cancelled) ? "SUCCEEDED" : "RECONCILIATION_REQUIRED";
+                if (row.Status == "SUCCEEDED")
+                {
+                    ConsultationRepository.TryParseProviderDateTime(callback.TransactionDateTime, out var verifiedPaid);
+                    row.PaidAt = verifiedPaid.ToUniversalTime();
+                    row.PaymentLinkId ??= callback.PaymentLinkId;
+                }
+                // A completed decline must not reopen and conflict with a later request in the same Zone.
+                if (!previouslyReported)
+                {
+                    request.ReviewReason = "Có bằng chứng thanh toán trên báo phí đã từ chối. Admin cần đối soát.";
+                    request.Revision++;
+                    await NotifyExceptionAsync(db, request, now, ct);
+                }
+            }
+            else if (!other && matches && request.Status == RentalSupplementStatus.WaitingServicePayment &&
+                now < request.RentalZone.EndsAt &&
+                await db.Set<RentalStockHold>().AnyAsync(x => x.Id == quote.HoldId && x.Status == RentalStockHoldStatus.Temporary, ct))
             {
                 ConsultationRepository.TryParseProviderDateTime(callback.TransactionDateTime, out var verifiedPaid);
                 row.Status = "SUCCEEDED";
@@ -172,7 +218,7 @@ public sealed partial class RentalSupplementRepository
     {
         var now = clock.GetUtcNow();
         var due = await db.Set<RentalSupplementQuote>().AsNoTracking()
-            .Where(x => x.ExpiresAt <= now && x.Hold.Status == RentalStockHoldStatus.Temporary)
+            .Where(x => x.ExpiresAt <= now && x.DeclinedAt == null && x.Hold.Status == RentalStockHoldStatus.Temporary)
             .OrderBy(x => x.Id).Take(20).ToArrayAsync(ct);
         foreach (var quote in due)
         {
@@ -191,6 +237,16 @@ public sealed partial class RentalSupplementRepository
                 }
             }
             await ExpireAsync(quote.RequestId, ct);
+            db.ChangeTracker.Clear();
+        }
+
+        var declines = await db.Set<RentalSupplementQuote>().AsNoTracking()
+            .Where(x => x.DeclinedAt != null && x.Hold.Status == RentalStockHoldStatus.Temporary &&
+                !db.Set<PayOsTransaction>().Any(p => p.RentalSupplementQuoteId == x.Id && p.Status == "SUCCEEDED"))
+            .OrderBy(x => x.Id).Take(20).ToArrayAsync(ct);
+        foreach (var quote in declines)
+        {
+            await ResolveDeclineAsync(quote.RequestId, quote.Id, provider, ct);
             db.ChangeTracker.Clear();
         }
     }

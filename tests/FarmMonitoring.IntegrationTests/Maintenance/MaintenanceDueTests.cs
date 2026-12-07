@@ -124,6 +124,8 @@ public sealed class MaintenanceDueTests(ApiFactory factory)
         var notificationCount = await db.Notifications.CountAsync(x => x.UserId == tech.Id && x.Subject == "Maintenance due");
         Assert.Equal(1, await Run());
         Assert.Equal(notificationCount + 2, await db.Notifications.CountAsync(x => x.UserId == tech.Id && x.Subject == "Maintenance due"));
+        var appointments = await db.ServiceJobs.Where(x => x.TechnicianId == tech.Id).Select(x => x.ScheduledAt).ToArrayAsync();
+        Assert.Equal(appointments.Length, appointments.Select(x => x.ToOffset(TimeSpan.FromHours(7)).Date).Distinct().Count());
         await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Policy, "New future policy"));
         var repository = scope.ServiceProvider.GetRequiredService<IMaintenanceScheduleRepository>();
         var history = await repository.OccurrencesAsync(schedule.Id, admin.Id, new() { PageSize = 100 }, default);

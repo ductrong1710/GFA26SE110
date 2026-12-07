@@ -1246,3 +1246,9 @@ Xem [luồng MF01 Bước 29](MF01_BUSINESS_WORKFLOWS.md#buoc-29) và [bàn giao
 - B9.5 lưu PDF quyết toán chuyển cây và xác nhận của FarmOwner. B9.6 lưu phiếu xác nhận thuê bổ sung theo phiên bản chính thức. Cả hai truy xuất được từ hợp đồng điện tử gốc và giữ nguyên bản đã ký. Ý nghĩa chữ ký/phụ lục pháp lý ở B9.6 cần quyết định nghiệp vụ riêng nếu sau này yêu cầu.
 
 Xem [Bước 20 trong luồng MF01](MF01_BUSINESS_WORKFLOWS.md#buoc-20).
+
+### B9.11 · Lịch thực địa và từ chối báo phí thuê bổ sung
+
+- Mỗi nhân viên chỉ nhận một công tác thực địa trong ngày theo `Asia/Ho_Chi_Minh`, kể cả hai khung giờ không trùng. Khảo sát online nằm ngoài giới hạn này. Kiểm tra lại dưới khóa nhân viên khi ghi lịch và trước khi khởi hành. Chuyến qua ngày tiếp tục giữ trạng thái bận đến mốc về HQ thực tế.
+- Khi chuyến KTV chưa về sang ngày mới, Admin nhận thông báo web riêng cho từng lịch đã đặt bị ảnh hưởng từ ngày hiện tại trở đi. Lịch, người phụ trách và trạng thái di chuyển tiếp tục do người có quyền xác nhận.
+- FarmOwner có thể từ chối báo phí dự kiến B9.6 đã đối chiếu phiên bản. Giữ quyết định và lý do nếu có. Kho chỉ nhả hold tạm khi không có giao dịch hoặc PayOS đã xác nhận chưa thu tiền và link không còn hiệu lực. Hồ sơ khi đó đóng `Cancelled`. Nếu đã thu hoặc chưa rõ, giữ `Exception` và báo Admin đối soát. Quyết định từ chối không phát sinh quyền thuê, công tác hoặc giao dịch mới.

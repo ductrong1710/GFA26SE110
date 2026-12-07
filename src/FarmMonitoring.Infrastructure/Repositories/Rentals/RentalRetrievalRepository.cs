@@ -219,7 +219,7 @@ public sealed partial class RentalRetrievalRepository(AppDbContext db, TimeProvi
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockRentalAsync(db, rental, ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {input.TechnicianId} FOR UPDATE", ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {input.TechnicianId} FOR NO KEY UPDATE", ct);
         var now = clock.GetUtcNow();
         if (plan.EarliestDepartureAt <= now) throw new ConflictException("Đã quá giờ khởi hành dự kiến.");
         var scope = await ResolveScopeAsync(rental, now, work, ct);
@@ -270,7 +270,7 @@ public sealed partial class RentalRetrievalRepository(AppDbContext db, TimeProvi
         var plan = await PreviewPlanAsync(rental, actor, input.Trip, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var row = await LockWorkAsync(id, ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {input.TechnicianId} FOR UPDATE", ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM users WHERE id = {input.TechnicianId} FOR NO KEY UPDATE", ct);
         RequireRevision(row, input.Revision);
         var now = clock.GetUtcNow();
         if (row.Status != RentalRetrievalStatus.RevisionRequested || row.Trip.ReturnedAt == null || plan.EarliestDepartureAt <= now ||
@@ -305,10 +305,8 @@ public sealed partial class RentalRetrievalRepository(AppDbContext db, TimeProvi
         if (await db.Set<InstallationTrip>().AnyAsync(x => x.TechnicianId == technician &&
             (x.RentalRetrievalId == null || x.RentalRetrievalId != work) && x.DepartedAt != null && x.ReturnedAt == null, ct))
             throw new ConflictException("Kỹ thuật viên còn chuyến chưa xác nhận về HQ.");
-        await TechnicianCalendar.EnsureCropWorkDayAsync(db, technician, plan.AppointmentAt, null, now, ct, work, retrievalWork: true);
-        if (await TechnicianCalendar.BusyAsync(db, technician, plan.EarliestDepartureAt,
-            plan.ExpectedReturnAt, null, null, ct, now, true, work, plan.AppointmentAt))
-            throw new ConflictException("Kỹ thuật viên có lịch trùng trong khoảng công tác.");
+        await TechnicianCalendar.EnsureFreeAsync(db, technician, plan.EarliestDepartureAt,
+            plan.ExpectedReturnAt, null, null, ct, now, true, plan.AppointmentAt, work);
     }
 
     internal static async Task RequireRenewableAsync(AppDbContext store, int rental, int farm, int zone, bool creatingAssisted, CancellationToken ct)

@@ -21,8 +21,13 @@ public sealed class OperationsController(OperationsService repository, ICurrentU
     public async Task<object> Calendar(DateTimeOffset from, DateTimeOffset to, int? technicianId, CancellationToken ct)
     { Period(from,to); return ApiResponse<object>.Ok(await repository.CalendarAsync(Actor,from,to,technicianId,ct)); }
     [HttpGet("available-technicians")]
-    public async Task<object> Available(DateTimeOffset from, DateTimeOffset to, string? excludeType, int? excludeId, CancellationToken ct, bool installationTrip = false)
-    { Period(from,to); return ApiResponse<object>.Ok(await repository.AvailableAsync(Actor,from,to,excludeType,excludeId,ct,installationTrip)); }
+    public async Task<object> Available(DateTimeOffset from, DateTimeOffset to, string? excludeType, int? excludeId,
+        CancellationToken ct, bool installationTrip = false, DateTimeOffset? fieldAppointment = null)
+    {
+        Period(from, to);
+        if (fieldAppointment < from || fieldAppointment > to) throw new ValidationException("Giờ hẹn phải thuộc khoảng công tác.");
+        return ApiResponse<object>.Ok(await repository.AvailableAsync(Actor, from, to, excludeType, excludeId, ct, installationTrip, fieldAppointment));
+    }
     [HttpGet("dashboard")]
     public async Task<object> Dashboard(DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
     { Period(from,to); return ApiResponse<object>.Ok(await repository.DashboardAsync(Actor,from,to,ct)); }
