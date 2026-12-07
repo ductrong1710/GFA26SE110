@@ -24,14 +24,15 @@ public static class SurveyVerification
             => list.Add(new(id, scope, kind, title, value, (required && !verified) || (report.VerificationVersion > 0 && verified), verified, zoneId, report.VerificationVersion > 0));
 
         Add("farm:boundary", "Trang trại", "boundary", "Ranh giới và diện tích", BoundaryValue(report.Boundary), !report.IsZoneExpansion);
-        if (!report.IsZoneExpansion && report.Verification is "ESTIMATED" or "UNVERIFIED")
+        var checkFarmConditions = report.SurveyChannel != "ON_SITE" || report.IsCropConversion || !string.IsNullOrWhiteSpace(report.Description);
+        if (checkFarmConditions && !report.IsZoneExpansion && report.Verification is ("ESTIMATED" or "UNVERIFIED"))
             Add("farm:conditions", "Trang trại", "conditions", "Tình trạng trang trại", report.Description, true);
         if (report.VerificationVersion > 0)
         {
             Add("farm:address", "Trang trại", "address", "Địa chỉ", report.Address, true);
             Add("farm:crop", "Trang trại", "crop", "Cây trồng chính", report.Crop, true);
             Add("farm:monitoring", "Trang trại", "monitoring", "Nhu cầu giám sát", report.MonitoringNeeds, true);
-            if (report.Verification is not ("ESTIMATED" or "UNVERIFIED"))
+            if (checkFarmConditions && report.Verification is not ("ESTIMATED" or "UNVERIFIED"))
                 Add("farm:conditions", "Trang trại", "conditions", "Tình trạng trang trại", report.Description, true,
                     report.SurveyChannel == "ON_SITE" && report.Verification == "ON_SITE_OBSERVED");
         }

@@ -20,7 +20,8 @@ internal static class OnlineReportSubmissionValidation
         Check(report.AreaUnit is "ha" or "m2", "farm.areaUnit", "Chọn đơn vị diện tích hợp lệ.");
         Check(report.IsZoneExpansion || Entered(report.Crop), "farm.crop", "Chưa nhập cây trồng chính.");
         Check(ValidSource(report.Verification, onSite), "farm.verification", "Chọn nguồn thông tin phù hợp.");
-        Check(report.IsZoneExpansion || Entered(report.Description), "farm.description", "Chưa nhập tình trạng trang trại.");
+        Check(report.IsZoneExpansion || (onSite && !report.IsCropConversion) || Entered(report.Description),
+            "farm.description", "Chưa nhập tình trạng trang trại.");
         Check(report.IsZoneExpansion || Entered(report.MonitoringNeeds), "farm.monitoringNeeds", "Chưa nhập nhu cầu giám sát.");
         Check(report.IsCropConversion || report.RequestedInstallationAt > now, "farm.requestedInstallationAt",
             report.RequestedInstallationAt is null ? "Chưa chọn thời gian lắp đặt mong muốn." : "Chọn thời gian lắp đặt hợp lệ trong tương lai.");
