@@ -54,3 +54,39 @@ test('office form layout and skip link remain usable after saving', async ({ pag
   await page.reload()
   await expect(page.getByRole('cell', { name: 'Nhà văn hóa' })).toBeVisible()
 })
+
+test('office pagination keeps the current page on reload and clamps filtered results', async ({ page }) => {
+  const offices = Array.from({ length: 21 }, (_, index) => ({
+    code: 'office-' + index, id: index, label: 'Trụ sở ' + String(index + 1).padStart(2, '0'),
+    mapsUrl: 'https://www.google.com/maps?q=10,106',
+  }))
+  await page.addInitScript(() => {
+    const user = { id: 1, fullName: 'Quản trị viên', email: 'admin@example.test', roles: ['FarmAdministrator'] }
+    localStorage.setItem('smartfarm.api.session', JSON.stringify({ user, accessToken: 'test-access', refreshToken: 'test-refresh' }))
+  })
+  await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+    const path = new URL(route.request().url()).pathname
+    const data = path === '/api/auth/me'
+      ? { id: 1, fullName: 'Quản trị viên', email: 'admin@example.test', roles: ['FarmAdministrator'] }
+      : path === '/api/site-visit-offices' ? offices : []
+    await route.fulfill({ json: { success: true, data,
+      ...(['/api/farms', '/api/notifications'].includes(path) ? { pagination: { totalPages: 1, totalItems: 0 } } : {}),
+    } })
+  })
+  await page.goto('/app/site-visit-offices')
+  const paging = page.getByRole('navigation', { name: 'Phân trang trụ sở' })
+  const table = page.getByRole('table', { name: 'Danh sách trụ sở' })
+  await paging.getByRole('button', { name: 'Trang tiếp theo' }).click()
+  await expect(table.getByRole('cell', { name: 'Trụ sở 11', exact: true })).toBeVisible()
+  await page.reload()
+  await expect(paging.getByRole('button', { name: 'Trang 2', exact: true })).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('searchbox', { name: 'Tìm trụ sở' }).fill('trụ sở 21')
+  await expect(table.getByRole('row')).toHaveCount(2)
+  await expect(paging.getByRole('button', { name: 'Trang tiếp theo' })).toBeDisabled()
+  await page.getByRole('searchbox', { name: 'Tìm trụ sở' }).fill('Không khớp')
+  await expect(table.getByText('Chưa có dữ liệu')).toBeVisible()
+  await expect(paging).toHaveCount(0)
+  await page.goto('/app/site-visit-offices?page=99')
+  await expect(paging.getByRole('button', { name: 'Trang 3', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(page).toHaveURL(/page=3$/)
+})
