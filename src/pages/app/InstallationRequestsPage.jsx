@@ -115,8 +115,9 @@ export default function InstallationRequestsPage() {
 }
 
 function Facts({ fields }) {
-  return <dl className="installation-request-facts">{fields.map(([label, value]) =>
-    <div key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></div>)}</dl>
+  return <dl className="installation-request-facts">{fields.map(([label, value, icon]) =>
+    <div key={label}><dt>{label}</dt><dd>{icon && <span className="installation-request-fact-icon">
+      <Icon name={icon} size={15} /></span>}{value ?? '—'}</dd></div>)}</dl>
 }
 
 function DetailCard({ title, icon, ...props }) {
@@ -213,7 +214,7 @@ function InstallationRequestDetail({ requestId }) {
     <ApiState vietnamese {...query} error={errorText(query.error, 'Không thể tải chi tiết yêu cầu lắp đặt.')} />
     {notice && <p role="status">{notice}</p>}
     {request && <div className="installation-request-sheet">
-      <section aria-label="Trạng thái công việc">
+      <section className="installation-request-progress" aria-label="Trạng thái công việc">
         <ol className="installation-request-steps">
           {assignmentSteps.map(([label], index) => <li key={label} aria-current={currentStep === index ? 'step' : undefined}
             data-complete={index < currentStep}><span className="installation-request-step-dot" aria-hidden="true" /><span>{label}</span></li>)}
@@ -222,24 +223,23 @@ function InstallationRequestDetail({ requestId }) {
       <DetailCard className="installation-request-summary" title="Thông tin yêu cầu" icon="report">
         <Facts fields={[
           ['Loại công việc', request.zoneExpansionId ? 'Lắp đặt khu vực mới' : request.rentalSupplementId
-            ? 'Lắp đặt thiết bị bổ sung' : request.cropConversionId ? 'Lắp đặt khi chuyển đổi cây trồng' : 'Lắp đặt thiết bị'],
-          ['Trang trại', request.farmName ?? ('#' + request.farmId)],
-          ['Phân công', technicianName || 'Chưa phân công kỹ thuật viên'],
+            ? 'Lắp đặt thiết bị bổ sung' : request.cropConversionId ? 'Lắp đặt khi chuyển đổi cây trồng' : 'Lắp đặt thiết bị', 'settings'],
+          ['Trang trại', request.farmName ?? ('#' + request.farmId), 'home'],
+          ['Phân công', technicianName || 'Chưa phân công kỹ thuật viên', 'userCheck'],
           ['Trạng thái', badge(request.status, status)],
         ]} />
-        <div className="installation-request-summary-actions">
-          {canAssign && <a className="app-ui-button app-ui-button--primary" href="#installation-assignment"
+        {((canAssign && activeTab !== 'assignment') || (assignment?.id && can(P.INSTALLATION_JOBS_VIEW))) && <div className="installation-request-summary-actions">
+          {canAssign && activeTab !== 'assignment' && <a className="app-ui-button app-ui-button--primary" href="#installation-assignment"
             onClick={event => {
               event.preventDefault()
-              if (activeTab !== 'assignment') setParams(previous => {
+              setParams(previous => {
                 const next = new URLSearchParams(previous)
                 next.set('section', 'assignment')
                 return next
               })
-              else document.getElementById('installation-assignment')?.focus()
             }}>Phân công KTV</a>}
           {assignment?.id && can(P.INSTALLATION_JOBS_VIEW) && <Link className="app-ui-button" to={'/app/installation-jobs/' + assignment.id}>Xem công việc</Link>}
-        </div>
+        </div>}
       </DetailCard>
       <Tabs className="installation-request-tabs" activeKey={activeTab} animated={false} destroyOnHidden={false}
         onChange={key => setParams(previous => {
