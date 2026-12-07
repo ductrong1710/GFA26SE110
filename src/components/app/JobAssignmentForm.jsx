@@ -59,7 +59,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       await new Promise(resolve => setTimeout(resolve, 350))
       signal.throwIfAborted()
       return api.request(`/api/installation-requests/${requestId ?? job.installationRequestId}/trip-preview`,
-        { method: 'POST', retry: false, toast: false, body: trip, signal })
+        { method: 'POST', retry: false, toast: false, body: trip, signal, timeout: 16000 })
     }, Boolean(compact && requiresAcceptance && validTrip))
   const plan = compact ? autoPlan.data : validTrip && preview?.key === tripKey ? preview.plan : null
   const offices = useApiQuery('installation-offices', signal => api.request('/api/site-visit-offices', { signal }), requiresAcceptance)
@@ -68,7 +68,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
     Boolean(compact && requiresAcceptance && requestId))
   const routePreview = useApiQuery(JSON.stringify(['installation-route', requestId, values.officeCode]),
     signal => api.request('/api/installation-requests/' + requestId + '/route-preview',
-      { signal, query: { officeCode: values.officeCode }, toast: false }),
+      { signal, query: { officeCode: values.officeCode }, toast: false, timeout: 16000 }),
     Boolean(compact && requiresAcceptance && requestId && values.officeCode))
   const appointment = plan ? (plan.appointmentAt ?? trip.appointmentAt)
     : !requiresAcceptance && futureAppointment ? from.toISOString() : null
@@ -93,7 +93,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
     setPreviewing(true); setError(''); setPreview(null)
     try {
       const result = await api.request(`/api/installation-requests/${requestId ?? job.installationRequestId}/trip-preview`, {
-        method: 'POST', retry: false, body: trip,
+        method: 'POST', retry: false, body: trip, timeout: 16000,
       })
       setPreview({ key: tripKey, plan: result })
     } catch (err) { setError(err.message) } finally { setPreviewing(false) }
