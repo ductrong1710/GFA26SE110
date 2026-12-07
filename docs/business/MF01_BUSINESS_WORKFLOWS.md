@@ -1302,6 +1302,8 @@ KTV, thời điểm hẹn, tuyến trụ sở/Farm, chuẩn bị và thời gian
 4. Backend ghi phân công và thông báo.
 5. KTV mở việc và phản hồi.
 
+Trang chi tiết đặt **Thông tin yêu cầu** trên cùng và hiển thị **Người thực hiện**, **Thời hạn phân công** và **Trạng thái công việc** cạnh form **Nội dung phân công**. Trên điện thoại, form hiện ngay sau phần thông tin yêu cầu. Người xem có thể mở công việc lắp đặt đã liên kết nếu có quyền. Nút **Quay lại** giữ bộ lọc và trang của danh sách.
+
 ##### Luồng thay thế 12.1 · Đổi người hoặc lịch
 
 Admin chọn lịch hoặc người khác hợp lệ, giữ phân công cũ trong lịch sử.
@@ -1366,6 +1368,8 @@ Nếu hợp đồng điện tử chưa ký, Admin quay về hồ sơ hợp đồ
 **Căn cứ kiểm tra source.** InstallationJobRepository, ElectronicRentalFlow; InstallationJobConfiguration; InstallationJobsController; InstallationJobsPage.jsx; PaidInstallationWorkflowTests.cs, installation-jobs.test.jsx.
 
 **TESTED** bằng `paid-installation.test.jsx` và Edge 1440/768/390 px với API giả lập. Đã đối chiếu giờ từ báo cáo theo múi giờ Việt Nam, chặn giờ đã qua và xác minh API tính lịch nhận giờ hợp lệ ở dạng UTC.
+
+**TESTED** bố cục chi tiết bằng `installation-requests.test.jsx` và Edge 1440/768/390 px với API giả lập. Đã kiểm tra lịch hợp lệ, lỗi tính lịch và thử lại, cập nhật người thực hiện và lịch sử sau phân công, hồ sơ chờ ký, từ chối truy cập, tải hồ sơ và quay lại danh sách với bộ lọc cũ.
 
 <a id="uc-013"></a>
 
