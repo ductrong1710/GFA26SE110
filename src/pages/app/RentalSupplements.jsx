@@ -6,6 +6,7 @@ import { useApiQuery } from '../../services/api/useApiQuery'
 import ApiState from '../../components/app/ApiState'
 import CatalogProductImage from '../../components/app/CatalogProductImage'
 import ManagementDialog from '../../components/app/ManagementDialog'
+import RentalExceptionPanel from '../../components/app/RentalExceptionPanel'
 import { DataTable, FilterBar, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
 import { displayVietnameseTime, formatVnd, parseVietnamDateTime } from '../../utils/display'
 import { paymentStatusLabels } from './PaymentsPage'
@@ -181,6 +182,7 @@ function Detail({ id }) {
   const payments = useApiQuery(path + '/payments', signal => api.request(path + '/payments', { signal }), Boolean(result.data), 5000)
   const [edit, setEdit] = useState(false)
   const [agreed, setAgreed] = useState('')
+  const [decline, setDecline] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function run(action, body) {
@@ -188,6 +190,7 @@ function Detail({ id }) {
     try {
       await api.request(path + action, { method: 'POST', body })
       result.reload(); payments.reload()
+      return true
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
   async function download(version) {
@@ -203,6 +206,8 @@ function Detail({ id }) {
   const current = payments.data?.[0]
   const quoteCurrent = final && Date.parse(final.expiresAt) > Date.now()
   const blocked = ['CREATING', 'PENDING', 'RECONCILIATION_REQUIRED'].includes(current?.status)
+  const canDecline = row && !row.admin && ['Quoted', 'WaitingServicePayment'].includes(row.status)
+    && quote && !quote.declinedAt && Date.parse(quote.expiresAt) > Date.now()
   return <div className="app-ui">
     <PageHeader title={'Yêu cầu thuê bổ sung #' + id} breadcrumbs={[{ to: pagePath + (params.size ? '?' + params : ''), label: 'Thuê bổ sung thiết bị' }]} />
     <ApiState vietnamese {...result} />
@@ -222,6 +227,8 @@ function Detail({ id }) {
       </SectionCard>
       {edit && <RequestDialog zone={row.zone} prior={row} close={() => setEdit(false)} saved={() => { setEdit(false); result.reload() }} />}
       {row.admin && row.status === 'Submitted' && <AdminActions row={row} run={run} busy={busy} />}
+      {row.admin && ['Exception', 'Finalizing', 'Cancelled'].includes(row.status) &&
+        <RentalExceptionPanel path={path} status={row.status} revision={row.revision} busy={busy} onAction={run} />}
       {quote && <SectionCard title={'Báo phí dự kiến · phiên bản ' + quote.version}>
         <p>Cơ sở {quote.price.office} · {(quote.price.chargedMeters / 1000).toLocaleString('vi-VN')} km một chiều</p>
         <p>Dự kiến hoàn thành {date(quote.price.estimatedCompletion)} · Báo phí hết hạn {date(quote.expiresAt)}</p>
@@ -229,10 +236,13 @@ function Detail({ id }) {
         <p>Di chuyển {formatVnd(quote.price.travelVnd)} · Lắp đặt {formatVnd(quote.price.installationVnd)} · Cấu hình {formatVnd(quote.price.configurationVnd)}</p>
         <p>Đợt 1 {formatVnd(quote.price.serviceVnd)} · Tiền thuê tham khảo {formatVnd(quote.price.estimatedRent.amountVnd)} · Tổng dự kiến {formatVnd(quote.price.serviceVnd + quote.price.estimatedRent.amountVnd)}</p>
         {quote.acceptedAt && <p>Đã xác nhận {date(quote.acceptedAt)}</p>}
-        {!row.admin && row.status === 'Quoted' && <>
+        {quote.declinedAt && <p>Đã từ chối {date(quote.declinedAt)}{quote.declineReason && ' · ' + quote.declineReason}</p>}
+        {canDecline && row.status === 'Quoted' && <>
           <label><input type="checkbox" checked={agreed === quote.sha256} onChange={e => setAgreed(e.target.checked ? quote.sha256 : '')} /> {consent}</label>
-          <button type="button" disabled={busy || agreed !== quote.sha256} onClick={() => run('/confirm', { version: quote.version, sha256: quote.sha256, accepted: true })}>Xác nhận báo phí</button>
+          <button type="button" disabled={busy || agreed !== quote.sha256} onClick={() => run('/confirm', { version: quote.version, sha256: quote.sha256, accepted: true })}>Đồng ý báo phí</button>
         </>}
+        {canDecline && <button type="button" className="app-ui-button" disabled={busy}
+          onClick={() => setDecline({ revision: row.revision, version: quote.version, sha256: quote.sha256, reason: '' })}>Từ chối báo giá</button>}
         {!row.admin && row.status === 'WaitingServicePayment' && !blocked && <button type="button" disabled={busy} onClick={() => run('/checkout')}>Thanh toán phí dịch vụ</button>}
         {row.quotes.length > 1 && <details><summary>Lịch sử báo phí</summary><ul>{row.quotes.map(x => <li key={x.version}>Phiên bản {x.version} · Phí dịch vụ {formatVnd(x.price.serviceVnd)} · {x.acceptedAt ? date(x.acceptedAt) : 'Chưa xác nhận'}</li>)}</ul></details>}
       </SectionCard>}
@@ -258,7 +268,7 @@ function Detail({ id }) {
       </SectionCard>}
       {current && <SectionCard title="Thanh toán PayOS">
         <p>Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)} · {paymentStatusLabels[current.status]}</p>
-        {current.status === 'PENDING' && <>
+        {current.status === 'PENDING' && !quote?.declinedAt && <>
           <PaymentClock expiresAt={current.expiresAt} />
           {current.qrCode && <QRCode value={current.qrCode} size={176} />}
           {current.checkoutUrl && <p><a href={current.checkoutUrl} target="_blank" rel="noreferrer">Mở trang thanh toán</a></p>}
@@ -266,7 +276,19 @@ function Detail({ id }) {
         {blocked && <button type="button" disabled={busy} onClick={() => run('/payments/' + current.orderCode + '/reconcile')}>Kiểm tra thanh toán với PayOS</button>}
         <details><summary>Lịch sử thanh toán</summary><ul>{payments.data.map(x => <li key={x.orderCode}>#{x.orderCode} · {formatVnd(x.amountVnd)} · {paymentStatusLabels[x.status]}</li>)}</ul></details>
       </SectionCard>}
-      {row.status === 'Finalizing' && <button type="button" disabled={busy} onClick={() => run('/retry-activation')}>Thử hoàn tất và kích hoạt lại</button>}
+      {!row.admin && row.status === 'Finalizing' && <button type="button" disabled={busy} onClick={() => run('/retry-activation')}>Thử hoàn tất và kích hoạt lại</button>}
+      {decline && <ManagementDialog title="Từ chối báo giá thuê bổ sung" onClose={() => setDecline(null)} closeDisabled={busy}>
+        <form className="management-form" onSubmit={async event => {
+          event.preventDefault()
+          if (!busy && await run('/decline', decline)) setDecline(null)
+        }}>
+          <p>Hệ thống sẽ đối soát khoản thanh toán hiện có trước khi đóng hồ sơ.</p>
+          <label>Lý do từ chối (không bắt buộc)<textarea maxLength={1000} value={decline.reason}
+            onChange={event => setDecline({ ...decline, reason: event.target.value })} /></label>
+          {error && <p role="alert">{error}</p>}
+          <button type="submit" className="app-ui-button app-ui-button--primary" disabled={busy}>Xác nhận từ chối</button>
+        </form>
+      </ManagementDialog>}
     </>}
   </div>
 }

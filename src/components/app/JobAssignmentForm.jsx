@@ -50,12 +50,24 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
   const tripKey = JSON.stringify(trip)
   const plan = validTrip && preview?.key === tripKey ? preview.plan : null
   const offices = useApiQuery('installation-offices', signal => api.request('/api/site-visit-offices', { signal }), requiresAcceptance)
-  const technicians = useApiQuery('installation-technicians', signal => listAll('/api/installation-jobs/technicians', {}, signal), !requiresAcceptance)
-  const availability = useApiQuery(`installation-availability:${job?.id ?? requestId}:${plan?.earliestDepartureAt}:${plan?.expectedReturnAt}`, signal =>
-    api.request('/api/operations/available-technicians', { signal, query: { from: plan.earliestDepartureAt, to: plan.expectedReturnAt,
-      installationTrip: true, ...(job && { excludeType: 'INSTALLATION', excludeId: job.id }) } }), requiresAcceptance && Boolean(plan))
+  const appointment = plan ? (plan.appointmentAt ?? trip.appointmentAt)
+    : !requiresAcceptance && +from > Date.now() ? from.toISOString() : null
+  const end = plan?.expectedReturnAt ?? (appointment ? new Date(Date.parse(appointment) + 7200000).toISOString() : null)
+  const windowStart = plan?.earliestDepartureAt ?? appointment
+  const technicians = useApiQuery('installation-technicians', signal => listAll('/api/installation-jobs/technicians', {}, signal),
+    !requiresAcceptance && !appointment)
+  const availability = useApiQuery(`installation-availability:${job?.id ?? requestId}:${appointment}:${windowStart}:${end}`, signal =>
+    api.request('/api/operations/available-technicians', { signal, query: { from: windowStart, to: end,
+      fieldAppointment: appointment, installationTrip: requiresAcceptance, ...(job && { excludeType: 'INSTALLATION', excludeId: job.id }) } }),
+  Boolean(appointment && end))
   const options = availability.data?.technicians
-  const validTechnician = !requiresAcceptance || options?.some(item => String(item.id) === String(values.technicianId))
+  const blockedTechnicians = availability.data?.unavailableTechnicians ?? []
+  const validTechnician = options?.some(item => String(item.id) === String(values.technicianId))
+  const selectedConflict = blockedTechnicians.find(row => String(row.id) === String(values.technicianId))
+  const conflict = selectedConflict && <p role="status">{selectedConflict.fullName} · {selectedConflict.reason}</p>
+  const excluded = !supplement && blockedTechnicians.length > 0 && <details><summary>Kỹ thuật viên không khả dụng</summary>
+    <ul>{blockedTechnicians.map(row => <li key={row.id}>{row.fullName} · {row.reason}</li>)}</ul>
+  </details>
   async function previewTrip() {
     if (!trip || previewing) return
     setPreviewing(true); setError(''); setPreview(null)
@@ -67,7 +79,8 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
     } catch (err) { setError(err.message) } finally { setPreviewing(false) }
   }
   async function save(event) {
-    event.preventDefault(); if (pending || (requiresAcceptance && (!plan || !validTechnician || availability.loading))) return
+    event.preventDefault()
+    if (pending || !appointment || !validTechnician || availability.loading || requiresAcceptance && !plan) return
     setPending(true); setError('')
     try {
       if (supplement) {
@@ -85,7 +98,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       })
       onSaved(row)
     } catch (err) {
-      setError(vietnamese && !requiresAcceptance ? 'Không thể lưu phân công. Hãy kiểm tra lịch và kỹ thuật viên.' : err.message)
+      setError(err.message)
     } finally { setPending(false) }
   }
   const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
@@ -109,8 +122,11 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       {plan && <InstallationTripTimes trip={plan} />}
       {!supplement && <label>Kỹ thuật viên<select required disabled={!plan || availability.loading} {...field('technicianId')}>
         <option value="">Chọn kỹ thuật viên có lịch phù hợp</option>
+        {selectedConflict && <option value={selectedConflict.id} disabled>{selectedConflict.fullName} · Đang bận</option>}
         {(options ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}
       </select></label>}
+      {conflict}
+      {excluded}
       {plan && !availability.loading && options?.length === 0 && <p>Không có kỹ thuật viên rảnh trong khoảng này.</p>}
       {supplement && plan && !availability.loading && !validTechnician && <p>Kỹ thuật viên phụ trách bận trong khung giờ này.</p>}
       {!supplement && <label>Ghi chú nhiệm vụ<textarea required maxLength={2000} {...field('note')} /></label>}
@@ -122,12 +138,16 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
   return <form className="management-form" onSubmit={save} aria-label={label('Lập lịch và phân công kỹ thuật viên', 'Installation assignment')}>
     <ApiState vietnamese={vietnamese} loading={technicians.loading} error={technicians.error &&
       (vietnamese ? { message: 'Không thể tải danh sách kỹ thuật viên.' } : technicians.error)} />
+    {appointment && <ApiState vietnamese={vietnamese} {...availability} />}
     <fieldset disabled={pending} className="management-form"><legend>{job ? label('Phân công lại hoặc đổi lịch', 'Reassign or reschedule') : label('Lập lịch lắp đặt', 'Schedule installation')}</legend>
       <label>{label('Kỹ thuật viên', 'Technician')}<select required {...field('technicianId')}><option value="">{label('Chọn kỹ thuật viên', 'Choose active technician')}</option>
-        {(technicians.data ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}</select></label>
+        {selectedConflict && <option value={selectedConflict.id} disabled>{selectedConflict.fullName} · Đang bận</option>}
+        {((appointment ? options : technicians.data) ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}</select></label>
       <label>{label('Giờ hẹn lắp đặt', 'Appointment')}<input type="datetime-local" required {...field('scheduledAt')} /></label>
+      {conflict}
+      {excluded}
       <label>{label('Ghi chú nhiệm vụ', 'Assignment note')}<textarea required maxLength={2000} {...field('note')} /></label>
-      <button type="submit" className="app-ui-button" disabled={technicians.loading || !!technicians.error}>
+      <button type="submit" className="app-ui-button" disabled={!appointment || !validTechnician || availability.loading || !!availability.error}>
         {job ? label('Lưu phân công', 'Save assignment') : label('Phân công kỹ thuật viên', 'Create installation job')}</button>
     </fieldset>{error && <p role="alert">{error}</p>}
   </form>

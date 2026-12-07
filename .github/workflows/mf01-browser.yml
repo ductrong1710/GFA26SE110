@@ -14,11 +14,11 @@ concurrency:
 jobs:
   mf01-browser:
     name: MF01 browser with pinned Backend
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/installation-consulting'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/mf01-b911-fixes-frontend'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      MF01_BACKEND_SHA: b6fbaaa9e6705b541685afc9ac2d827a9d1c6539
+      MF01_BACKEND_SHA: ed7b42514ab0266d6ec3fd82ccc28b61ae3c5d88
       MF01_FRONTEND_SHA: ${{ github.event.pull_request.head.sha }}
       E2E_BROWSER: chrome
       E2E_PUBLIC_CONSULTATION_FIXTURE: '1'

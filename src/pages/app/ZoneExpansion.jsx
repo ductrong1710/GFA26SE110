@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext'
 import { PERMISSIONS } from '../../config/permissions'
 import ApiState from '../../components/app/ApiState'
 import ManagementDialog from '../../components/app/ManagementDialog'
+import RentalExceptionPanel from '../../components/app/RentalExceptionPanel'
 import { DataTable, PageHeader, SectionCard, StatusBadge } from '../../components/app/ui'
 import { displayVietnameseTime, formatVnd } from '../../utils/display'
 import { paymentStatusLabels } from './PaymentsPage'
@@ -180,6 +181,8 @@ export default function ZoneExpansionPage() {
           {row.jobId && can(PERMISSIONS.INSTALLATION_ACCEPTANCE_VIEW) && <li><Link to={'/app/installation-jobs/' + row.jobId + '/acceptance'}>Nghiệm thu lắp đặt</Link></li>}
         </ul>
       </SectionCard>
+      {admin && ['Exception', 'Paid', 'ContractExpired'].includes(row.status) &&
+        <RentalExceptionPanel path={path} status={row.status} busy={busy} onAction={act} />}
       {row.estimate && <Quote key={'e' + row.estimate.sha256} quote={row.estimate} allowDecision={row.isOwner && row.status === 'EstimatedQuote'} busy={busy} action={act} />}
       {admin && row.status === 'QuoteClosed' && <button className="app-ui-button" type="button" disabled={busy} onClick={() => act('/estimate')}>Kiểm tra tồn kho và lập lại báo giá</button>}
       {row.isOwner && ['FinalQuote', 'AwaitingPayment'].includes(row.status) && !finalCurrent && !problem &&
@@ -197,7 +200,6 @@ export default function ZoneExpansionPage() {
         </>}
         {current.status !== 'SUCCEEDED' && <button className="app-ui-button" type="button" disabled={busy} onClick={() => act('/payments/' + current.orderCode + '/reconcile')}>Kiểm tra trạng thái thanh toán</button>}
       </SectionCard>}
-      {admin && row.status === 'Paid' && <button className="app-ui-button" type="button" disabled={busy} onClick={() => act('/retry-activation')}>Thử lại kích hoạt Zone</button>}
     </>}
   </main>
 }
