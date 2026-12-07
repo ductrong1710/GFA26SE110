@@ -6,7 +6,6 @@ import { useAuth } from '../../context/AuthContext'
 import { PERMISSIONS as P } from '../../config/permissions'
 import { ROLES } from '../../config/roles'
 import ApiState from '../../components/app/ApiState'
-import JobAssignmentForm, { InstallationTripTimes } from '../../components/app/JobAssignmentForm'
 import InstallationReports from '../../components/app/InstallationReports'
 import InstallationReportForm from '../../components/app/InstallationReportForm'
 import InstallationDeviceAllocation from '../../components/app/InstallationDeviceAllocation'
@@ -87,13 +86,9 @@ function InstallationJobDetail({ jobId }) {
   const [declining, setDeclining] = useState(false)
   const [reason, setReason] = useState('')
   const [now, setNow] = useState(() => Date.now())
-  const [showCalendar, setShowCalendar] = useState(false)
-  const [calendarStart] = useState(() => new Date().toISOString())
   const query = useApiQuery('installation-job:' + jobId, signal => api.request('/api/installation-jobs/' + jobId, { signal }), true, 8000)
   const selected = query.data
   const setSelected = query.replaceData
-  const calendar = useApiQuery(`installation-calendar:${calendarStart}`, signal => api.request('/api/operations/calendar', { signal,
-    query: { from: calendarStart, to: new Date(Date.parse(calendarStart) + 7 * 86400000).toISOString() } }), showCalendar)
   const paidJob = Boolean(selected?.acceptanceDeadlineAt)
   const fieldSection = paidJob && (can(P.INSTALLATIONS_WORK) || can(P.INSTALLATIONS_REVIEW)) && selected?.trip &&
     ['devices', 'tests', 'issues', 'reports'].includes(params.get('work'))
@@ -124,7 +119,6 @@ function InstallationJobDetail({ jobId }) {
       if (accept) setSelected(await api.request(`/api/installation-jobs/${selected.id}`))
       else setSelected({ ...selected, status: 'DECLINED' })
       setDeclining(false)
-      calendar.reload()
       setNotice(accept ? 'Đã tiếp nhận nhiệm vụ. Chờ chuẩn bị thiết bị.' : 'Đã từ chối nhiệm vụ.')
     } catch (err) { setError(err.message) }
     finally { setPending(false) }
@@ -135,28 +129,16 @@ function InstallationJobDetail({ jobId }) {
       <StatusBadge status={selected.status} label={labels[selected.status]} />
     </>} />
     <ApiState vietnamese {...query} />{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {!fieldSection && (can(P.INSTALLATIONS_WORK) || can(P.INSTALLATIONS_REVIEW)) && <details onToggle={event => setShowCalendar(event.currentTarget.open)}>
-      <summary>Lịch công tác KTV · 7 ngày tới</summary>
-      <ApiState vietnamese {...calendar} />
-      {calendar.data && <DataTable caption="Lịch công tác KTV" rows={[...calendar.data.installations, ...calendar.data.services]
-        .filter(row => !['DECLINED', 'ACCEPTANCE_EXPIRED'].includes(row.status))
-        .map(row => ({ ...row, id: `${row.type}-${row.id}`, workStartAt: row.tripStartAt ?? row.scheduledAt,
-          workEndAt: row.tripEndAt ?? row.endAt }))} columns={[
-        { key: 'farmName', header: 'Trang trại' }, { key: 'technicianId', header: 'KTV' },
-        { key: 'workStartAt', header: 'Bắt đầu công tác', render: displayVietnameseTime },
-        { key: 'workEndAt', header: 'Kết thúc công tác', render: displayVietnameseTime },
-      ]} />}
-    </details>}
     {selected && !fieldSection && <SectionCard title="Thông tin lắp đặt">
       {selected.hasCustomerAcceptance && can(P.INSTALLATION_ACCEPTANCE_VIEW) &&
         <Link className="app-ui-button" to={jobRoute + '/' + selected.id + '/acceptance'}>Xem kết quả lắp đặt</Link>}
-      {paidJob ? <p>Kỹ thuật viên {selected.technicianName ?? '#' + selected.technicianId} · Lịch lắp đặt {displayVietnameseTime(selected.scheduledAt)} đến {displayVietnameseTime(selected.scheduledEndAt)}</p>
-        : <><h3>{selected.farmName}</h3><p>{selected.farmLocation}</p><p>Kỹ thuật viên {selected.technicianName ?? '#' + selected.technicianId} · Lịch lắp đặt {displayVietnameseTime(selected.scheduledAt)}</p></>}
-      {selected.trip && <InstallationTripTimes trip={selected.trip} />}
+      <h3>{selected.farmName}</h3>
+      <p><strong>Địa chỉ vườn</strong> · {/^https:\/\/maps\.app\.goo\.gl\/[\w-]+\/?$/.test(selected.farmLocation)
+        ? <a href={selected.farmLocation} target="_blank" rel="noreferrer">Mở Google Maps</a> : selected.farmLocation || '—'}</p>
+      <p>Kỹ thuật viên {selected.technicianName ?? '#' + selected.technicianId} · Lịch lắp đặt {displayVietnameseTime(selected.scheduledAt)}
+        {paidJob && selected.scheduledEndAt && <> đến {displayVietnameseTime(selected.scheduledEndAt)}</>}</p>
       {selected.survey ? <>
         <p>Khách hàng {selected.survey.customerName} · {selected.survey.phone}</p>
-        <h3>Dữ liệu khảo sát tham khảo</h3>
-        <InstallationSurveySnapshot survey={selected.survey} zones={selected.survey.zones} useReportMap />
         <p>Ghi chú nhiệm vụ {selected.history.findLast(item => ['ASSIGNED', 'REASSIGNED'].includes(item.action))?.note}</p>
       </> : <ul>{selected.lines.map(line => <li key={line.id}>{line.quantity} × {line.deviceType} · {line.installationLocation}</li>)}</ul>}
       {waiting && <>
@@ -176,9 +158,6 @@ function InstallationJobDetail({ jobId }) {
         </form>
       </ManagementDialog>}
       {can(P.INSTALLATIONS_WORK) && selected.technicianId === user?.id && selected.status === 'ASSIGNED' && <button disabled={pending} onClick={start}>Bắt đầu lắp đặt</button>}
-      {can(P.INSTALLATIONS_REVIEW) && ((!paidJob && ['ASSIGNED', 'IN_PROGRESS', 'REWORK'].includes(selected.status)) || acceptanceLabels[selected.status]) &&
-        <JobAssignmentForm key={`${selected.id}:${selected.revision}`} job={selected} requiresAcceptance={paidJob}
-          onSaved={row => { setSelected(row); calendar.reload(); setNotice(paidJob ? 'Đã cập nhật phân công.' : 'Assignment updated.'); setError('') }} />}
       <h3>Lịch sử nhiệm vụ</h3><ol>{selected.history.map(item => <li key={item.id}>
         <strong>{assignmentActions[item.action] ?? 'Cập nhật nhiệm vụ'}</strong> · {displayVietnameseTime(item.createdAt)}
         <p>KTV #{item.technicianId} · Lịch {displayVietnameseTime(item.scheduledAt)}</p><p>{item.note}</p></li>)}</ol>
@@ -188,6 +167,9 @@ function InstallationJobDetail({ jobId }) {
       {!paidJob && can(P.INSTALLATIONS_REVIEW) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK'].includes(selected.status) && <InstallationDeviceAllocation key={`devices:${selected.id}:${selected.revision}`} job={selected} onSaved={query.reload} />}
       {!paidJob && can(P.INSTALLATIONS_WORK) && selected.technicianId === user?.id && ['IN_PROGRESS', 'REWORK'].includes(selected.status) && <InstallationReportForm key={`report:${selected.id}:${selected.revision}`} job={selected} onSaved={query.reload} />}
       {can(P.RENTALS_MANAGE) && selected.status === 'APPROVED' && <p><Link to="/app/rental-contracts">Mở hợp đồng thuê</Link> để xác nhận ngày bắt đầu.</p>}
+    </SectionCard>}
+    {selected?.survey && !fieldSection && <SectionCard title="Báo cáo khảo sát và đề xuất thiết bị">
+      <InstallationSurveySnapshot survey={selected.survey} zones={selected.survey.zones} useReportMap />
     </SectionCard>}
     {selected && can(P.INSTALLATIONS_WORK) && selected.technicianId === user?.id &&
       ['ACCEPTED', 'STOCK_REVIEW', 'READY_TO_TRAVEL'].includes(selected.status) &&
