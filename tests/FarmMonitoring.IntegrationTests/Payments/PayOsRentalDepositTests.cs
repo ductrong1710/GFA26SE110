@@ -1452,11 +1452,19 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             var remindersAt = attempt.ExpiresAt.AddHours(-12).AddSeconds(1);
             clock.Now = remindersAt;
             var settings = new FarmMonitoring.Application.Features.Rentals.RentalExpirationSettings { IntervalSeconds = 1 };
+            using var workerHost = factory.WithWebHostBuilder(builder =>
+                builder.ConfigureServices(configuration => configuration.AddSingleton<IPayOsClient>(provider)));
             var services = new ServiceCollection();
-            services.AddScoped(_ => factory.Services.CreateScope());
-            services.AddScoped(sp => sp.GetRequiredService<IServiceScope>().ServiceProvider.GetRequiredService<ConsultationRepository>());
-            services.AddScoped(sp => sp.GetRequiredService<IServiceScope>().ServiceProvider
-                .GetRequiredService<FarmMonitoring.Application.Features.Rentals.RentalExpirationService>());
+            services.AddScoped(_ => workerHost.Services.CreateScope());
+            void AddWorkerService<T>() where T : class => services.AddScoped(scope =>
+                scope.GetRequiredService<IServiceScope>().ServiceProvider.GetRequiredService<T>());
+            AddWorkerService<ConsultationRepository>();
+            AddWorkerService<FarmMonitoring.Application.Features.Rentals.RentalExpirationService>();
+            AddWorkerService<RentalRenewalRepository>();
+            AddWorkerService<ElectronicRentalRepository>();
+            AddWorkerService<ZoneExpansionRepository>();
+            AddWorkerService<CropConversionRepository>();
+            AddWorkerService<RentalSupplementRepository>();
             services.AddSingleton<IPayOsClient>(provider);
             services.AddSingleton<TimeProvider>(clock);
             services.AddScoped(sp => new PayOsService(sp.GetRequiredService<ConsultationRepository>(),
