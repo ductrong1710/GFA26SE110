@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import SiteVisitOfficesPage from '../src/pages/app/SiteVisitOfficesPage'
 import { api } from '../src/services/api'
+import { MemoryRouter } from 'react-router-dom'
 
 const { toast } = vi.hoisted(() => ({ toast: vi.fn() }))
 vi.mock('../src/utils/toast', () => ({ showToast: toast }))
@@ -24,13 +25,14 @@ afterAll(() => {
 const mapsUrl = 'https://maps.app.goo.gl/TestPin'
 const nameField = scope => scope.getByRole('textbox', { name: /Tên trụ sở/ })
 const mapField = scope => scope.getByRole('textbox', { name: /Link Google Maps của trụ sở/ })
+const renderOffices = () => render(<MemoryRouter><SiteVisitOfficesPage /></MemoryRouter>)
 
 it('paginates the office catalog using the shared table controls', async () => {
   const rows = Array.from({ length: 11 }, (_, index) => ({
     id: index + 1, code: 'office-' + index, label: 'Trụ sở ' + (index + 1), mapsUrl,
   }))
   vi.spyOn(api, 'request').mockResolvedValue(rows)
-  render(<SiteVisitOfficesPage />)
+  renderOffices()
   expect(await screen.findByText('1–10 / 11')).toBeTruthy()
   expect(screen.queryByRole('cell', { name: 'Trụ sở 11' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Trang tiếp theo' }))
@@ -48,7 +50,7 @@ it('validates empty fields, pastes without submitting, and adds three offices wi
     return row
   })
   vi.stubGlobal('navigator', { clipboard: { readText: vi.fn().mockResolvedValue(mapsUrl) } })
-  const view = render(<SiteVisitOfficesPage />)
+  const view = renderOffices()
   await screen.findByText('0 trụ sở')
   const add = screen.getByRole('button', { name: 'Thêm trụ sở' })
   fireEvent.click(add)
@@ -74,7 +76,7 @@ it('validates empty fields, pastes without submitting, and adds three offices wi
   expect(screen.queryByText('Đã thêm trụ sở.')).toBeNull()
   expect(screen.getByText('3 trụ sở')).toBeTruthy()
   view.unmount()
-  render(<SiteVisitOfficesPage />)
+  renderOffices()
   expect(await screen.findByText('3 trụ sở')).toBeTruthy()
 })
 
@@ -86,7 +88,7 @@ it('edits in a separate modal and keeps both drafts after an API error', async (
     if (fail) throw new Error('Không xác định được điểm ghim.')
     return { ...row, label: options.body.name }
   })
-  render(<SiteVisitOfficesPage />)
+  renderOffices()
   await screen.findByText(row.label)
   const addForm = within(screen.getByRole('region', { name: 'Quản lý trụ sở' }))
   fireEvent.change(nameField(addForm), { target: { value: 'Đang nhập trụ sở khác' } })

@@ -1,14 +1,16 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { showToast } from '../../utils/toast'
 import GoogleMapLinkInput, { OpenGoogleMaps } from '../../components/app/GoogleMapLinkInput'
 import ManagementDialog from '../../components/app/ManagementDialog'
 import Icon from '../../components/Icon'
-import { DataTable, SectionCard } from '../../components/app/ui'
+import { DataTable, FilterBar, SectionCard, TablePagination } from '../../components/app/ui'
 import '../../styles/management.css'
 
 const endpoint = '/api/site-visit-offices'
+const pageSize = 10
 
 function OfficeForm({ office, onSaved, onCancel, onPendingChange }) {
   const [name, setName] = useState(office?.label ?? '')
@@ -70,8 +72,37 @@ function OfficeForm({ office, onSaved, onCancel, onPendingChange }) {
 export default function SiteVisitOfficesPage() {
   const [editing, setEditing] = useState(null)
   const [editingPending, setEditingPending] = useState(false)
+  const [params, setParams] = useSearchParams()
   const query = useApiQuery('site-visit-offices', signal => api.request(endpoint, { signal }))
-  const rows = query.data ?? []
+  const search = params.get('search') ?? ''
+  const requestedPage = Math.max(1, Number.parseInt(params.get('page'), 10) || 1)
+  const term = search.trim().toLocaleLowerCase('vi')
+  const rows = (query.data ?? []).filter(row => row.label.toLocaleLowerCase('vi').includes(term))
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize))
+  const page = Math.min(requestedPage, totalPages)
+
+  useEffect(() => {
+    if (!query.data || requestedPage === page) return
+    const next = new URLSearchParams(params)
+    if (page === 1) next.delete('page')
+    else next.set('page', String(page))
+    setParams(next, { replace: true })
+  }, [page, params, query.data, requestedPage, setParams])
+
+  function changePage(value) {
+    const next = new URLSearchParams(params)
+    if (value === 1) next.delete('page')
+    else next.set('page', String(value))
+    setParams(next)
+  }
+
+  function changeFilter(value) {
+    const next = new URLSearchParams(params)
+    if (value) next.set('search', value)
+    else next.delete('search')
+    next.delete('page')
+    setParams(next, { replace: true })
+  }
 
   function updateList(saved) {
     if (!query.data || !saved?.code) {
@@ -90,7 +121,12 @@ export default function SiteVisitOfficesPage() {
     </SectionCard>
     <SectionCard className="office-card" title="Danh sách trụ sở" description="Quản lý thông tin các trụ sở đã khai báo."
       actions={query.data && <span>{rows.length} trụ sở</span>}>
-      <DataTable vietnamese caption="Danh sách trụ sở" rowKey="code" rows={rows} loading={query.loading} clientPageSize={10}
+      <FilterBar label="Lọc danh sách trụ sở"><label>Tìm trụ sở<input type="search" value={search} maxLength={120}
+        onChange={event => changeFilter(event.target.value)} /></label></FilterBar>
+      <DataTable vietnamese caption="Danh sách trụ sở" rowKey="code" rows={rows.slice((page - 1) * pageSize, page * pageSize)}
+        loading={query.loading}
+        footer={rows.length > 0 && <TablePagination page={page} totalPages={totalPages} totalItems={rows.length} pageSize={pageSize}
+          label="Phân trang trụ sở" onPageChange={changePage} />}
         error={query.error?.message} errorAction={<button type="button" className="app-ui-button" onClick={query.reload}>Thử lại</button>}
         columns={[
           { key: 'label', header: 'Tên trụ sở' },
