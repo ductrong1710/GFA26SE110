@@ -1,63 +1,90 @@
-# Raspberry Pi Zero 2 W gateway
+# Raspberry Pi sensor gateway
 
-Python ground control station and sensor gateway for GFA26SE110. Aircraft ESP32/GPS supplies authenticated UDP position; the Pi retains Tello control and all mission/Backend responsibilities. Runtime uses Python 3.11+ standard libraries, SQLite WAL, bounded HTTP/UDP and FFmpeg for optional H.264 recording. Work lives at the repository root on the `pi` working branch (based on `RaspberryPi`; code remains at repository root).
+Ground gateway for GFA26SE110, branch `pi`, with code at the repository root. The current hardware target is Raspberry Pi 4 Model B 4 GB running Raspberry Pi OS Lite 64-bit. Runtime uses Python 3.11+, SQLite WAL and bounded HTTP/UDP from the standard library.
 
-The ESP32 GPS refactor is documented in [ground-station handoff](docs/ground-station-handoff.md), [UDP wire contract](docs/gps-udp-protocol.md), and [Backend/Frontend compatibility](docs/ground-station-api-review.md). GPS is disabled by default; the UDP example must be enabled explicitly. The default network profile has two radios and no WAN, so ground collection works offline but Backend launch approval/consume remains required.
+**Current scope: IoT roadmap Phase13, CSI capture/device video on the existing feature structure, including provisioning, dynamic measurements and opt-in offline grants.** DJI Tello SDK, flight correction, route execution and video stream control remain removed. No replacement aircraft controller exists. Flight commands return `AIRCRAFT_CONTROLLER_NOT_CONFIGURED`; neither configuration flags nor an approved Backend plan enable flight. Optional CSI recording uses an explicit ground command and fresh Backend policy; real camera hardware is not yet verified.
 
-## Run on a laptop
+Manifest synchronization is disabled by default. [Driver catalog setup and recovery](docs/api/driver-catalog.md) explains authenticated discovery, explicit source mapping and durable retry. Reports never publish trusted releases or authorize sensor collection. Existing installation catalog identifiers are retained.
 
-From this directory on Windows PowerShell:
+[Collection targets](docs/api/COLLECTION_TARGETS.md) adds mandatory online authorization before collection and mission preparation. Set the explicit Sensor Gateway mapping and WAN configuration. During WAN loss, registration and existing pending data remain available; new operational collection is blocked. Cached targets do not grant offline permission.
 
-```powershell
+## Local verification
+
+[Secure provisioning](docs/api/PROVISIONING_PROTOCOL.md) describes the opt-in relay, signed ESP configuration/ACK, durable retry and separate credential rotation. Existing v1 measurement/channel mappings remain fixed; unsupported desired configurations return an error instead of being reported applied.
+
+```sh
 python -m venv .venv
-.\.venv\Scripts\python -m pip install -e '.[test]'
-.\.venv\Scripts\python -m pytest -q
-.\.venv\Scripts\python -m gateway.main simulate
-.\.venv\Scripts\python -m gateway.main dry-run
+# Linux: .venv/bin/python; Windows: .venv/Scripts/python.exe
+python -m pip install -e '.[test]'
+python -m pytest -q
+python -m gateway.main simulate
+python -m gateway.main dry-run
 ```
 
-On Linux/macOS substitute `.venv/bin/python`. Calling `python -m gateway.main` with no arguments also runs simulation. The demonstration binds ephemeral loopback ports, registers a mock ESP8266, downloads a mission, observes owner-approval gating, executes UDP commands against a mock Tello, commits measurements before ACK, uploads per-channel readings and unresolved records, and reports the mission. It prints a JSON summary. Test fixtures contain local-only credentials.
+Use the venv interpreter for all commands. The demonstrations need no credentials: ephemeral loopback HTTP, mock ESP8266/Backend and temporary SQLite exercise registration, authenticated ground collection, save-before-ACK, WAN outage, immutable batch retry after database reopen and explicit cancellation of a downloaded plan. They do not execute a mission, generate aircraft telemetry or simulate successful flight. Mock Backend acceptance is not proof of compatibility with operational authorization on a deployed Backend.
 
-## Runtime modes
+## Commands
 
-| Mode | Entry point | Behavior |
-|---|---|---|
-| GPS collection dry run | `dry-run` | Synthetic NMEA, authenticated loopback sensor, mock aircraft; no physical device connection |
-| A Ground Simulation | `simulate` | Loopback HTTP/UDP and temporary SQLite |
-| B Ground Hardware Test | `bench` | SDK preparation and telemetry, ground mode forced; optional `--video-mission ID --seconds 10` for a persisted plan with `recordVideo=true` |
-| C Explicit Flight Test | `flight ID --confirm 'FLY ID'` | Requires flight configuration, operator confirmation, owner approval and one successful consume |
-| D Service | `service` | Registration, collection, download and background delivery, ground mode forced |
-| Network diagnosis | `diagnose` | Configured interface/address/route checks and authenticated Backend heartbeat; no aircraft commands |
+| Command | Current behavior |
+|---|---|
+| `simulate`, `dry-run` | Ground-only loopback demo; no physical network/device |
+| `service` | Sensor registration/collection, heartbeat, plan download and durable delivery; no launch |
+| `bench` | Reports controller unavailable without opening an aircraft connection |
+| `diagnose` | Checks configured sensor/WAN address, route, AP capability and Backend heartbeat; flight always blocked |
+| `gps-status` | Optional receiver position/quality; no aircraft control |
+| `status`, `backup /absolute/new.db` | Inspect state or make a consistent SQLite backup |
+| `cancel ID --reason TEXT` | Cancel an unconsumed local plan; service sends its persisted result |
+| `retry-held ID` | Retry the original held request after fixing its cause |
+| `flight ID --confirm 'FLY ID'` | Exit 2 with controller-not-configured before opening Runtime |
+| `reconcile ID --confirm 'LANDED ID'` | Retained recovery contract; unavailable controller cannot prove landing, so recovery stays blocked |
 
-Hardware commands require `--config /etc/pi-gateway/gateway.json` before the subcommand and private environment variables. Defaults are `DRY_RUN=true` and `GROUND_TEST_MODE=true`. `service` remains in ground mode even if an environment override enables flight for a separate explicit invocation. Stop the service before bench/flight/reconcile to release its process lock.
+Physical ground commands take `--config /etc/pi-gateway/gateway.json` before the command. Stop service before commands sharing its exclusive process lock. Keep `DRY_RUN=true`, `GROUND_TEST_MODE=true` and `media_contract_enabled=false`. `bench --video-mission ID` requires `recordVideo=true` but currently fails with `VIDEO_SOURCE_NOT_CONFIGURED`; there is no CLI capture source.
 
-Pi setup, NetworkManager AP, SSH, systemd, firewall and backup commands are in [deployment.md](docs/deployment.md). Configuration templates are `config/gateway.example.json` and `.env.example`. Use matching trusted sensor identity, token, farm and zone values. Provision backend gateway credentials and the seven literal channel codes before collection.
+## Preserved data contracts
 
-## Data and recovery
+- Sensor identity/token/farm/zone checks and SQLite commit before ACK remain unchanged.
+- Ground samples retain `missionId=null`, original measurement identity/time/payload and unresolved time handling.
+- Persisted outbox bodies/batch keys remain immutable; each returned identity/index is checked. Rejected data is retained.
+- Mission download/revision, launch approval/consume protocol and recovery journal remain; production readiness/consume cannot proceed without a controller. Existing uncertain launch/flight intent is never cleared automatically.
+- Pending telemetry/result delivery and video metadata/files/upload sessions remain readable. Phase12 adds SQLite migration003; existing migrations are unchanged.
+- GPS UART and authenticated ESP32 UDP input remain optional, with three-second local GPS logs. They no longer drive aircraft correction.
 
-For GY-NEO6MV2 UART setup, ground yaw checks, GPS source selection and the optional per-mission correction mode, see [GPS setup and validation](docs/gps.md). The loopback simulation includes separate legacy and GPS missions.
+## Documentation
 
-- Sensor registration replies use the ESP8266-compatible `Content-Length` envelope. Actual connection IP determines the node address.
-- Each batch commits to SQLite before sensor ACK. Source record identity, original payload, first mission association and collection time remain stable across retry.
-- Ground collection continues while a downloaded schedule waits, including during a WAN outage. These samples retain `missionId=null`; only collection during execution is assigned to that mission. Both registration and `/node/info` must match trusted farm/zone IDs.
-- Backend requests persist an immutable body and batch key. Every returned index and source identity is validated. Rejected records remain stored. Permanent transport/configuration errors enter `HELD`.
-- `timeSynced=false` data uses the existing unresolved-record archive. Gateway collection time never substitutes for measurement time.
-- Mission intent is durable before download acknowledgment, launch consume and takeoff. Ambiguous launch, command timeout and reboot during possible flight require recovery. Landing requires fresh stable telemetry.
-- Telemetry POST has no upstream idempotency key. Ambiguous delivery is retained as `UNCERTAIN` for review, preventing automatic duplicate insertion.
-- Optional video records only when the downloaded plan explicitly has `recordVideo=true`. It finalizes locally before entering a separate resumable upload queue. Uploads yield after four chunks to prioritize sensor synchronization.
+- [CSI camera, device upload, deployment and ground verification (Phase13)](docs/api/CAMERA_VIDEO.md). `CAMERA_ENABLED=false` and `media_contract_enabled=false` by default; explicit `camera-status` / `record-video` commands require configured hardware and fresh Backend policy. Service never starts capture or flight by itself.
 
-Inspect counts with `status`. Use `backup /absolute/new.db` for a consistent SQLite backup. `retry-held OUTBOX_ID` retries the original request after correcting its cause. `reconcile ID --confirm 'LANDED ID'` requires physical inspection plus stable telemetry. Review [flight-safety.md](docs/flight-safety.md) before hardware tests.
+- [Architecture](docs/architecture/architecture.md) and [safety/recovery](docs/hardware/flight-safety.md)
+- [Deployment, configuration and systemd](docs/deployment/deployment.md)
+- [GPS receiver](docs/hardware/gps.md) and [UDP wire protocol](docs/api/gps-udp-protocol.md)
+- [Sensor contract](docs/api/sensor-contract.md) and [Backend integration](docs/api/backend-integration.md)
+- [Compatibility](docs/architecture/compatibility.md) and [video storage/proposed API](docs/api/video-contract.md)
+- [Verification](docs/testing/verification.md) and [ground hardware checklist](docs/hardware/hardware-checklist.md)
 
-## Contracts and verification
+Earlier handoff reports are preserved with historical banners. Workspace-wide roadmap/progress lives at `D:/Learning/SEP/docs/development/IOT_IMPLEMENTATION_PROGRESS.md`; Phase 1 historical report is `D:/Learning/SEP/docs/development/IOT_PHASE_1_REPORT.md`. Current [Phase 2 refactor report](docs/development/PI_REFACTOR_REPORT.md) and [feature map](docs/architecture/FEATURE_MAP.md) describe the source layout. Backend/Frontend/ESP branches were not edited in this phase.
 
-- [Compatibility matrix and pinned source commits](docs/compatibility.md)
-- [Architecture and implementation phases](docs/architecture.md)
-- [Sensor contract](docs/sensor-contract.md)
-- [Backend integration](docs/backend-integration.md)
-- [Proposed video API and Backend/Web work](docs/video-contract.md)
-- [Verification results and remaining gates](docs/verification.md)
-- [GPS/Wi-Fi approach implementation and ground verification](docs/gps-approach-handoff.md)
-- [Hardware acceptance checklist](docs/hardware-checklist.md)
-- [MF-02 changes, Pi cutover and ESP32 rollback](docs/mf02-handoff.md)
+## Find code by feature
 
-The current local MF-02 BackEnd/FrontEnd work supports operator MP4 upload and scoped playback for UAV service requests. Device plans still lack `recordVideo`, and the proposed device media API is absent. Keep `media_contract_enabled=false`; camera/upload tests use fixtures and mocks, and finalized clips can be retrieved for manual operator upload as described in [video-contract.md](docs/video-contract.md). Hardware, microSD power-loss behavior, USB adapter compatibility and Pi resource consumption still require the checklist measurements.
+```text
+gateway/
+  main.py                    # unchanged CLI/module entrypoint
+  core/                      # configuration and worker runtime
+  backend/                   # device API client, sync/result/telemetry delivery
+  sensors/                   # registration, trusted identity, collection and ACK
+  missions/                  # validation, lifecycle, durable recovery
+  aircraft/                  # explicit unavailable controller boundary
+  navigation/                # GPS parser, math and authenticated UDP input
+  network/                   # bounded HTTP and Linux route/AP diagnostics
+  storage/                   # SQLite WAL and additive SQL migrations
+  video/                     # existing media storage/probing/upload queue
+mocks/                       # loopback sensor/Backend/GPS/media fixtures
+tests/                       # feature suites, helpers, integration and shared fixtures
+docs/                        # architecture, api, hardware, deployment, testing, development
+```
+
+Use [FEATURE_MAP](docs/architecture/FEATURE_MAP.md) for exact file/test paths. Implementations use explicit feature-module imports; package exports retain common imports such as `from gateway.storage import Store`. Module paths `gateway.config`, `gateway.gps`, `gateway.gps_udp` and `gateway.http` have moved; local scripts must use their mapped locations. There are no sys.modules aliases or parallel legacy implementation files. Config names, CLI/systemd entrypoint, database runtime path and HTTP contracts are unchanged.
+
+Phase11 supports mixed v1/v2 sensor records with current channel/physical-instance authorization and immutable sync batches. See [Dynamic measurements](docs/api/DYNAMIC_MEASUREMENTS.md). Enabling v2 is an explicit firmware1.3.0 configuration choice; it does not grant collection rights.
+
+Phase12 adds opt-in [offline collection with boot-bound grants](docs/api/OFFLINE_COLLECTION.md), frozen evidence and SQLite schema3. Default online behavior remains. Existing migrations001/002 are preserved; migration003 adds grant/evidence storage. A grant never grants flight permission, and real issuance still needs Backend-approved readiness unavailable from the current aircraft boundary.
+
+Run the full test suite from the repository root. A feature can be checked alone, e.g. `python -m pytest tests/navigation -q`. Build a distributable wheel using `python -m pip wheel . --no-deps --wheel-dir dist`. When updating an existing checkout, keep a backup of generated build artifacts outside the project before rebuilding so stale pre-refactor modules cannot enter the wheel. Do not copy a working `.env`, database or venv into a package.

@@ -1,0 +1,14 @@
+# Optional CSI access; install only after verifying nodes on the actual Pi image.
+# Apply the same sandbox to a one-shot record-video unit. No aircraft devices.
+[Service]
+SupplementaryGroups=video render
+PrivateDevices=false
+DevicePolicy=closed
+DeviceAllow=char-video4linux rw
+DeviceAllow=char-media rw
+DeviceAllow=/dev/vchiq rw
+DeviceAllow=/dev/dma_heap/linux,cma rw
+DeviceAllow=/dev/dma_heap/system rw
+MemoryHigh=384M
+MemoryMax=512M
+TasksMax=64

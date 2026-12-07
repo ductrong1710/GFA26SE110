@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from gateway.http import HttpClient
+from gateway.network.http import HttpClient
 
 
 @contextmanager
@@ -43,13 +43,13 @@ def mock_server(endpoint):
             self.end_headers()
             self.wfile.write(raw)
 
-        do_GET = do_POST = dispatch
+        do_GET = do_POST = do_PUT = dispatch
 
     return HTTPServer(("127.0.0.1", 0), Handler)
 
 
 class SensorMock:
-    device = {"deviceCode": "SENSOR-001", "token": "loopback-sensor-fixture", "farmId": 1, "zoneId": 2}
+    device = {"deviceCode": "SENSOR-001", "token": "loopback-sensor-fixture", "farmId": 1, "zoneId": 2, "sourceGatewayId": 12}
     headers = {"X-Device-Code": device["deviceCode"], "X-Device-Token": device["token"]}
     registration = {"deviceCode": device["deviceCode"], "farmId": 1, "zoneId": 2,
                     "firmwareVersion": "1.0.0", "deviceType": "ESP8266_SENSOR", "ipAddress": "127.0.0.1"}

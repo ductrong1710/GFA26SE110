@@ -4,7 +4,7 @@ import secrets
 import socket
 import time
 
-from gateway.gps_udp import decode_packet, encode_packet
+from gateway.navigation.gps_udp import decode_packet, encode_packet
 
 
 class MockGpsTransmitter:

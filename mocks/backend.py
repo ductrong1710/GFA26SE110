@@ -23,6 +23,8 @@ class BackendMock:
         self.status = "SCHEDULED"
         self.batches, self.readings, self.archives, self.attempts = {}, {}, {}, {}
         self.telemetry = []
+        self.collection_targets = [dict(sensorGatewayId=12, sensorGatewayCode='SG-12',
+            sensorNodeId=8, sensorNodeCode='SENSOR-001', farmId=1, zoneId=2)]
 
     def request(self, method, path, headers, body):
         if headers.get("X-Gateway-Code") != self.code or headers.get("X-Api-Key") != self.key:
@@ -34,6 +36,8 @@ class BackendMock:
             return ok({"gatewayId": 2, "status": "ONLINE", "lastSeenAt": datetime.now(timezone.utc).isoformat()})
         if method == "GET" and path == self.root + "/missions/next":
             return ok(self.plan if self.status == "SCHEDULED" else None)
+        if method == 'GET' and path == self.root + '/collection-targets':
+            return ok(self.collection_targets)
         if method != "POST":
             return 404, {"success": False}
         if path == self.root + "/missions/7/downloaded":

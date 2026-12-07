@@ -4,18 +4,18 @@
   "gateway_code": "GW-PI-TEST",
   "gateway_id": 1,
   "uav_id": 1,
-  "network_profile": "two_interface_offline",
+  "network_profile": "sensor_offline",
   "sensor_interface": "wlan1",
   "sensor_ip": "192.168.4.1",
   "sensor_subnet": "192.168.4.0/24",
-  "tello_interface": "wlan0",
-  "tello_ip": "192.168.10.2",
   "wan_interface": null,
   "wan_ip": null,
-  "battery_min": 25,
   "ground_test": true,
   "dry_run": true,
   "media_contract_enabled": false,
+  "driver_catalog_enabled": false,
+  "provisioning_enabled": false,
+  "collection_targets_refresh_seconds": 30,
   "db_max_bytes": 268435456,
   "video_max_bytes": 536870912,
   "min_free_bytes": 134217728,
@@ -38,10 +38,7 @@
     "require_3d_fix": true,
     "preferred_hdop": 3,
     "stable_seconds": 10,
-    "filter_window_size": 5,
-    "max_radius_m": 20.0,
-    "sample_count": 3,
-    "max_steps": 32
+    "filter_window_size": 5
   },
   "wifi": {
     "stable_seconds": 5,
@@ -63,7 +60,16 @@
       "deviceCode": "SENSOR-001",
       "farmId": 1,
       "zoneId": 1,
-      "token_env": "SENSOR_001_TOKEN"
+      "sourceGatewayId": 12,
+      "boardType": "ESP8266",
+      "token_env": "SENSOR_001_TOKEN",
+      "provisioning_secret_env": "SENSOR_001_PROVISIONING_SECRET"
     }
-  ]
+  ],
+  "camera_enabled": false,
+  "camera_executable": "rpicam-vid",
+  "camera_width": 1280,
+  "camera_height": 720,
+  "camera_fps": 24,
+  "camera_bitrate": 4000000
 }

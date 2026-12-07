@@ -15,20 +15,19 @@ import ipaddress, json, os, re, sys
 try:
     with open(sys.argv[1], encoding='utf-8') as stream:
         cfg = json.load(stream)
-    for key in ('network_profile', 'sensor_interface', 'sensor_ip', 'sensor_subnet', 'tello_interface', 'wan_interface'):
+    for key in ('network_profile', 'sensor_interface', 'sensor_ip', 'sensor_subnet', 'wan_interface'):
         if key.upper() in os.environ:
             cfg[key] = os.environ[key.upper()] or None
-    sensor, tello = cfg['sensor_interface'], cfg['tello_interface']
-    if not all(isinstance(name, str) and re.fullmatch(r'[a-zA-Z0-9_.-]{1,15}', name) for name in (sensor, tello)):
+    sensor = cfg['sensor_interface']
+    if not isinstance(sensor, str) or not re.fullmatch(r'[a-zA-Z0-9_.-]{1,15}', sensor):
         raise ValueError('invalid interface name')
-    if sensor == tello or sensor == cfg.get('wan_interface'):
-        raise ValueError('AP requires an exclusive sensor interface; never reconfigure Tello or shared WAN')
-    if cfg.get('network_profile') not in (None, 'two_interface_offline', 'full_online'):
+    if sensor == cfg.get('wan_interface'):
+        raise ValueError('AP requires an exclusive sensor interface; never reconfigure shared WAN')
+    if cfg.get('network_profile') not in (None, 'sensor_offline', 'two_interface_offline', 'full_online'):
         raise ValueError('shared infrastructure uses its external AP; do not create a Pi AP')
     net = ipaddress.IPv4Network(cfg['sensor_subnet'])
     address = ipaddress.IPv4Address(cfg['sensor_ip'])
     if (address not in net or address in (net.network_address, net.broadcast_address)
-            or net.overlaps(ipaddress.IPv4Network('192.168.10.0/24'))
             or not any(net.subnet_of(ipaddress.IPv4Network(private))
                        for private in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))):
         raise ValueError('invalid private AP address/subnet')
@@ -58,8 +57,8 @@ nmcli connection add type wifi ifname "$iface" con-name pi-gateway-ap ssid UAV_G
     wifi-sec.key-mgmt wpa-psk wifi-sec.psk-flags 2
 echo 'Enter the AP password at the nmcli prompt. Configure it on ESP32 and sensor nodes.'
 if ! nmcli --ask connection up pi-gateway-ap; then
-    echo 'AP activation failed. Inspect journalctl -u NetworkManager and the adapter driver. Tello settings were not changed.' >&2
+    echo 'AP activation failed. Inspect journalctl -u NetworkManager and the adapter driver.' >&2
     exit 1
 fi
 echo 'Password was not saved by this script. Use sudo nmtui to save it privately for boot.'
-echo 'This AP does not supply an Internet uplink. Keep the Tello profile never-default.'
+echo 'This AP does not supply an Internet uplink. Configure a separate verified WAN connection if needed.'
