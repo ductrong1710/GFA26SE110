@@ -47,6 +47,8 @@ MF03-18 dùng cùng số dư khả dụng và thứ tự khóa SKU với MF01. A
 
 Ở MF03-19, KTV đang phụ trách khai đủ serial khả dụng theo từng SKU đã duyệt. Một thiết bị chỉ được giữ cho một hồ sơ lắp đặt hoặc dịch vụ tại một thời điểm. Khi Admin trả danh sách kèm lý do, hệ thống nhả các serial và giữ lượng để KTV khai lại. Khi Admin duyệt xuất, một serial mất khả dụng sẽ chặn toàn phiếu. Khi tất cả hợp lệ, hệ thống kết thúc giữ lượng, chuyển thiết bị sang `Issued` và ghi một bút toán xuất trên mỗi serial trong cùng giao dịch. [Quy trình MF03-19](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-19)
 
+Admin hoặc KTV hiện phụ trách có thể hủy phiếu chưa xuất kèm lý do. Hủy phiếu và đóng việc trả toàn bộ lượng cùng serial chưa xuất về kho khả dụng. Khi đổi KTV, hệ thống trả danh sách đang chờ duyệt xuất, giải phóng serial và giữ lượng cho người mới. Hàng đã xuất cần đối soát theo chứng từ và hiện trạng khi đổi người hoặc đóng việc. [Quy trình MF03-20](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-20)
+
 **Thiết kế tạm hoãn.** Đổi serial MF01 sau kích hoạt sẽ cần giữ cùng SKU, hợp đồng, giá và kỳ thuê. Admin duyệt số lượng và serial xuất kho. Chỉ chuyển quyền sau khi kiểm thử đạt, giữ lịch sử đo và nhận thiết bị lỗi khi KTV đã mang thực tế về kho. Hiện API từ chối phương án thay thiết bị qua MF03 cho hợp đồng điện tử. Quy trình đổi thiết bị trên hợp đồng giấy tiếp tục dùng assignment legacy.
 
 ### Nhập kho bằng workbook

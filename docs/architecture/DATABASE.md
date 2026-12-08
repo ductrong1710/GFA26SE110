@@ -1301,3 +1301,9 @@ Migration `20261208093208_Mf03ServiceMaterials` adds five tables. All references
 | `service_material_serials` | Each selection references the exact version and product line, inventory device and selecting user. An inventory device may have one unreleased service claim at a time. Releasing it retains the selection history. |
 
 `stock_movements.service_material_serial_id` is optional. Its composite FK includes the existing device ID so a service movement can only name the selected device. A partial unique index permits one `Issued` movement per service selection. A movement can have an installation source, a service source or neither. The migration does not update existing stock rows. Downgrade requires empty service request history. [Migration](../../src/FarmMonitoring.Infrastructure/Persistence/Migrations/20261208093208_Mf03ServiceMaterials.cs) · [Migration and constraint tests](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialMigrationTests.cs)
+
+### MF03-20 · Service material dispositions
+
+`service_material_dispositions` records the terminal cancellation or first reconciliation flag per request. Its primary key is the request ID. The row records the kind, acting user, server time and reason. Closing and reassignment share the job lock used by stock issue. Cancelled requests cease contributing to held quantities. Issued requests retain their movement links and device history. A pending serial list returned on reassignment uses the existing versioned issue decision.
+
+On upgrade, requests on already closed jobs with a recorded closing action use that action's actor and time. The migration releases unissued selections and flags issued requests for physical reconciliation. Downgrade is guarded once disposition history exists. [Migration](../../src/FarmMonitoring.Infrastructure/Persistence/Migrations/20261208101253_Mf03MaterialDisposition.cs)

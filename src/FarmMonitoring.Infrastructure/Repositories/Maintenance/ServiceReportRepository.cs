@@ -78,6 +78,7 @@ public sealed class ServiceReportRepository(AppDbContext db, ServiceReplacementR
             if (action == "approve")
             {
                 await replacements.ApplyPendingAsync(jobId,actorId,now,ct);
+                await ServiceMaterialRepository.OnJobChangedAsync(db, jobId, actorId, now, closing: true, ct);
                 report.Replacement = await db.ServiceDeviceReplacements.Where(x => x.JobId == jobId).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
             }
             report.ReviewedByUserId = actorId; report.ReviewedAt = now; report.ReviewNote = request.Note.Trim(); report.Approved = action == "approve";

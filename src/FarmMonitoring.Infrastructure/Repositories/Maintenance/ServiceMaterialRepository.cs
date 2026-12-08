@@ -169,7 +169,10 @@ public sealed partial class ServiceMaterialRepository(AppDbContext db, TimeProvi
                         db.Set<ServiceMaterialDecision>().Where(d => d.RequestId == v.RequestId && d.Version == v.Version &&
                             d.Stage == ServiceMaterialReviewStage.Issue)
                             .Select(d => new MaterialQuantityDecision(d.Approved, d.Note, d.ReviewedById, d.ReviewedAt))
-                            .SingleOrDefault())).ToArray())).SingleOrDefaultAsync(ct)
+                            .SingleOrDefault())).ToArray(),
+                db.Set<ServiceMaterialDisposition>().Where(d => d.RequestId == h.Id)
+                    .Select(d => new MaterialDispositionResponse(d.Kind.ToString(), d.ActorId, d.RecordedAt, d.Reason))
+                    .SingleOrDefault())).SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException("Không tìm thấy phiếu vật tư trong công việc này.");
     }
 }

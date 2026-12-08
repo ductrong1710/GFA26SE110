@@ -3001,6 +3001,8 @@ KTV được giao nộp báo cáo sau khi phương án dịch vụ đã thực h
 
 KTV khai đủ serial theo từng SKU. Kho lắp đặt và kho dịch vụ cùng kiểm thiết bị đã có hồ sơ giữ. Admin trả danh sách sẽ giải phóng serial và giữ lượng đã duyệt cho lần khai lại. Admin duyệt thành công sẽ xuất toàn bộ thiết bị trên phiếu và ghi sổ kho. Việc gắn serial thay thế vào hợp đồng và chuyển quyền MF02 thuộc luồng thay thiết bị sau khi đến Farm. Hai KTV tranh cùng serial đã được kiểm qua HTTP. Nghiệm thu hai luồng MF01/MF03 chạy đồng thời thuộc MF03-23. [Trường, ngoại lệ và bằng chứng MF03-19](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-19)
 
+Khi hủy phiếu chưa xuất hoặc duyệt đóng việc, lượng giữ và serial chưa xuất được giải phóng trong giao dịch xử lý hồ sơ. Khi đổi KTV, người mới nhận quyền trên phiếu và khai lại danh sách serial đang chờ theo lượng đã duyệt. Đối với hàng đã xuất, Admin và KTV tra bút toán theo từng serial để đối soát hiện trạng trước khi xử lý nhập kho. [Quy trình và ngoại lệ MF03-20](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-20)
+
 <a id="uc-029"></a>
 
 ### MF01-UC-029 · Thông báo, email và lịch sử

@@ -341,10 +341,103 @@ public sealed class ServiceMaterialRequestTests : IAsyncLifetime
         Assert.False(await db.Set<StockMovement>().AnyAsync(m => m.ServiceMaterialSerialId != null));
     }
 
-    private async Task<string> ApproveQuantitiesAsync(HttpClient admin, HttpClient technician, int job, MaterialQuantity[] quantities)
+    [Fact]
+    public async Task Cancellation_releases_pending_serials_and_quantities_once_under_the_current_revision()
+    {
+        await SeedStockAsync();
+        using var admin = await LoginAsync(factory.SeedAdminEmail);
+        using var technician = await LoginAsync(TechnicianEmail);
+        using var other = await LoginAsync(NextTechnicianEmail);
+        var path = await ApproveQuantitiesAsync(admin, technician, jobId, [new(productId, 1)]);
+        var pending = await DataAsync(await technician.PostAsJsonAsync(path + "/serials",
+            new SelectMaterialSerials(1, [new(productId, "MF03-0")])));
+        var cancel = new CancelServiceMaterial(pending.GetProperty("revision").GetInt32(), "Không cần cấp vật tư.");
+        var url = path + "/cancel";
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsJsonAsync(url, cancel)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(url, cancel with { Reason = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await technician.PostAsJsonAsync(url, cancel with { ExpectedRevision = 1 })).StatusCode);
+        var replies = await Task.WhenAll(technician.PostAsJsonAsync(url, cancel), technician.PostAsJsonAsync(url, cancel));
+        var cancelled = await DataAsync(replies[0]);
+        Assert.Equal(cancelled.GetRawText(), (await DataAsync(replies[1])).GetRawText());
+        Assert.Equal("Cancelled", cancelled.GetProperty("status").GetString());
+        Assert.Equal(technicianId, cancelled.GetProperty("disposition").GetProperty("actorId").GetInt32());
+        Assert.Equal(cancel.Reason, cancelled.GetProperty("disposition").GetProperty("reason").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(url, cancel)).StatusCode);
+        var stock = (await DataAsync(await admin.GetAsync("/api/admin/inventory/products"))).EnumerateArray();
+        Assert.Equal(0, stock.Single(p => p.GetProperty("id").GetInt32() == productId).GetProperty("heldQuantity").GetInt32());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.NotNull((await db.Set<ServiceMaterialSerial>().SingleAsync()).ReleasedAt);
+        Assert.False(await db.Set<StockMovement>().AnyAsync());
+    }
+
+    [Fact]
+    public async Task Reassignment_returns_the_selection_and_closure_releases_only_unissued_materials()
+    {
+        await SeedStockAsync();
+        using var admin = await LoginAsync(factory.SeedAdminEmail);
+        using var technician = await LoginAsync(TechnicianEmail);
+        using var next = await LoginAsync(NextTechnicianEmail);
+        var farm = await new RentalEntitlementTests(factory).SeedMf01FarmGraphAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var setup = await db.Set<InstallationDeviceSetup>().SingleAsync(s => s.SensorNodeId == farm.ZoneBNodeId);
+        var job = await db.ServiceJobs.Include(j => j.Incident).SingleAsync(j => j.Id == jobId);
+        job.Incident!.FarmId = farm.FarmId;
+        job.Incident.ReporterId = farm.OwnerId;
+        job.Incident.ElectronicRentalId = farm.ElectronicRentalId;
+        job.Incident.InstallationSetupId = setup.Id;
+        job.Incident.InstalledZoneId = farm.ZoneBId;
+        (await db.Set<ElectronicRental>().FindAsync(farm.ElectronicRentalId))!.ActivatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+
+        var path = await ApproveQuantitiesAsync(admin, technician, jobId, [new(productId, 1)]);
+        var selection = new SelectMaterialSerials(1, [new(productId, "MF03-0")]);
+        await DataAsync(await technician.PostAsJsonAsync(path + "/serials", selection));
+        var jobPath = $"/api/service-jobs/{jobId}";
+        var assigned = await DataAsync(await admin.PostAsJsonAsync(jobPath + "/assignment", new
+        {
+            expectedRevision = job.Revision, type = job.Type.ToString(), technicianId = nextTechnicianId,
+            scheduledAt = DateTimeOffset.UtcNow.AddDays(2), note = "Bàn giao công việc."
+        }));
+        Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync(path)).StatusCode);
+        var returned = await DataAsync(await next.GetAsync(path));
+        Assert.Equal("IssueReturned", returned.GetProperty("status").GetString());
+        Assert.NotNull((await db.Set<ServiceMaterialSerial>().AsNoTracking().SingleAsync()).ReleasedAt);
+        await DataAsync(await next.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = assigned.GetProperty("revision").GetInt32() }));
+        await DataAsync(await next.PostAsJsonAsync(path + "/serials", selection with { ExpectedVersion = 2 }));
+        var issued = await DataAsync(await admin.PostAsJsonAsync(path + "/issue-review", new ReviewMaterialQuantity(2, true, null)));
+        Assert.Equal(HttpStatusCode.Conflict, (await next.PostAsJsonAsync(path + "/cancel",
+            new CancelServiceMaterial(issued.GetProperty("revision").GetInt32(), "Hủy sau xuất."))).StatusCode);
+        var pending = await ApproveQuantitiesAsync(admin, next, jobId, [new(secondProductId, 1)], "other-request");
+        await DataAsync(await next.PostAsJsonAsync(pending + "/serials", new SelectMaterialSerials(1, [new(secondProductId, "MF03-1")])));
+
+        // Stage an owner-confirmed report, then close through the ordinary Admin endpoint.
+        await db.Entry(job).ReloadAsync();
+        job.Status = ServiceJobStatus.OWNER_CONFIRMED;
+        var report = new ServiceReport { JobId = jobId, Revision = 1, TechnicianId = nextTechnicianId,
+            CreatedAt = DateTimeOffset.UtcNow, ConfirmedByUserId = farm.OwnerId, ConfirmedAt = DateTimeOffset.UtcNow,
+            PaperworkJson = "[]", ConnectivityPassed = true, OperationPassed = true };
+        db.Add(report);
+        await db.SaveChangesAsync();
+        await DataAsync(await admin.PostAsJsonAsync(jobPath + "/approve", new { expectedRevision = job.Revision, reportId = report.Id, note = "Đồng ý đóng việc." }));
+        var closed = await DataAsync(await next.GetAsync(pending));
+        Assert.Equal("Cancelled", closed.GetProperty("status").GetString());
+        Assert.Equal("JobClosedCancellation", closed.GetProperty("disposition").GetProperty("kind").GetString());
+        var reconciliation = await DataAsync(await admin.GetAsync(path));
+        Assert.Equal("Issued", reconciliation.GetProperty("status").GetString());
+        Assert.Equal("ReconciliationRequired", reconciliation.GetProperty("disposition").GetProperty("kind").GetString());
+        var movements = await db.Set<StockMovement>().Include(m => m.Device).Where(m => m.ServiceMaterialSerialId != null).ToArrayAsync();
+        Assert.Equal(InventoryDeviceStatus.Issued, Assert.Single(movements).Device.Status);
+        var stock = (await DataAsync(await admin.GetAsync("/api/admin/inventory/products"))).EnumerateArray();
+        Assert.Equal(0, stock.Single(p => p.GetProperty("id").GetInt32() == secondProductId).GetProperty("heldQuantity").GetInt32());
+        Assert.Equal(1, await db.Set<ServiceMaterialSerial>().CountAsync(s => s.ReleasedAt == null));
+    }
+
+    private async Task<string> ApproveQuantitiesAsync(HttpClient admin, HttpClient technician, int job, MaterialQuantity[] quantities, string requestId = "mobile-1")
     {
         var collection = $"/api/service-jobs/{job}/material-requests";
-        var created = await DataAsync(await technician.PostAsJsonAsync(collection, Request with { Lines = quantities }));
+        var created = await DataAsync(await technician.PostAsJsonAsync(collection, Request with { RequestId = requestId, Lines = quantities }));
         var path = collection + "/" + created.GetProperty("id").GetInt32();
         await DataAsync(await admin.PostAsJsonAsync(path + "/quantity-review", new ReviewMaterialQuantity(1, true, null)));
         return path;

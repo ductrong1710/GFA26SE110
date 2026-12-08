@@ -9,6 +9,8 @@ public abstract record ServiceMaterialProposal(string Reason, MaterialQuantity[]
 public sealed record CreateServiceMaterialRequest(string RequestId, string Reason, MaterialQuantity[] Lines) : ServiceMaterialProposal(Reason, Lines);
 public sealed record ReviseServiceMaterialRequest(int ExpectedVersion, string Reason, MaterialQuantity[] Lines) : ServiceMaterialProposal(Reason, Lines);
 public sealed record ReviewMaterialQuantity(int ExpectedVersion, bool? Approve, string? Reason);
+public sealed record CancelServiceMaterial(int ExpectedRevision, string Reason);
+public sealed record MaterialDispositionResponse(string Kind, int ActorId, DateTimeOffset RecordedAt, string Reason);
 public sealed record ServiceMaterialSummary(int Id, int JobId, string RequestId, int Revision, string Status);
 public sealed record MaterialSerialInput(int ProductId, string Serial);
 public sealed record SelectMaterialSerials(int ExpectedVersion, MaterialSerialInput[] Serials);
@@ -21,7 +23,17 @@ public sealed record ServiceMaterialVersionResponse(int Version, int SubmittedBy
     string Reason, IReadOnlyList<ServiceMaterialLineResponse> Lines, MaterialQuantityDecision? QuantityReview,
     MaterialQuantityDecision? IssueReview);
 public sealed record ServiceMaterialDetail(int Id, int JobId, string RequestId, int Revision, string Status,
-    IReadOnlyList<ServiceMaterialVersionResponse> Versions);
+    IReadOnlyList<ServiceMaterialVersionResponse> Versions, MaterialDispositionResponse? Disposition);
+
+public sealed class CancelServiceMaterialValidator : AbstractValidator<CancelServiceMaterial>
+{
+    public CancelServiceMaterialValidator()
+    {
+        RuleFor(x => x.ExpectedRevision).GreaterThan(0).WithMessage("Chọn phiên bản hiện tại của phiếu vật tư.");
+        RuleFor(x => x.Reason).NotEmpty().WithMessage("Nhập lý do hủy phiếu vật tư.")
+            .MaximumLength(2000).WithMessage("Lý do dài tối đa 2.000 ký tự.");
+    }
+}
 
 public abstract class ServiceMaterialProposalValidator<T> : AbstractValidator<T> where T : ServiceMaterialProposal
 {
@@ -82,9 +94,15 @@ public sealed class MaterialSerialValidator : AbstractValidator<SelectMaterialSe
 public sealed class ServiceMaterialService(IServiceMaterialRepository repository, ICurrentUser current,
     IValidator<CreateServiceMaterialRequest> requests, IValidator<PageQuery> pages,
     IValidator<ReviseServiceMaterialRequest> revisions, IValidator<ReviewMaterialQuantity> reviews,
-    IValidator<SelectMaterialSerials> serials)
+    IValidator<SelectMaterialSerials> serials, IValidator<CancelServiceMaterial> cancellations)
 {
     private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
+
+    public async Task<ServiceMaterialDetail> CancelAsync(int jobId, int id, CancelServiceMaterial request, CancellationToken ct)
+    {
+        await cancellations.ValidateAndThrowAsync(request, ct);
+        return await repository.CancelAsync(jobId, id, Actor, request with { Reason = request.Reason.Trim() }, ct);
+    }
 
     public async Task<(ServiceMaterialDetail Detail, bool Created)> SubmitAsync(int jobId, CreateServiceMaterialRequest request, CancellationToken ct)
     {

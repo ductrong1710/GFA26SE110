@@ -6,8 +6,22 @@ namespace FarmMonitoring.Infrastructure.Persistence.Configurations;
 
 internal sealed class ServiceMaterialConfiguration : IEntityTypeConfiguration<ServiceMaterialRequest>,
     IEntityTypeConfiguration<ServiceMaterialVersion>, IEntityTypeConfiguration<ServiceMaterialLine>,
-    IEntityTypeConfiguration<ServiceMaterialDecision>, IEntityTypeConfiguration<ServiceMaterialSerial>
+    IEntityTypeConfiguration<ServiceMaterialDecision>, IEntityTypeConfiguration<ServiceMaterialSerial>,
+    IEntityTypeConfiguration<ServiceMaterialDisposition>
 {
+    public void Configure(EntityTypeBuilder<ServiceMaterialDisposition> b)
+    {
+        b.ToTable("service_material_dispositions");
+        b.HasKey(x => x.RequestId);
+        b.Property(x => x.RequestId).HasColumnName("request_id").ValueGeneratedNever();
+        b.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(32);
+        b.Property(x => x.ActorId).HasColumnName("actor_id");
+        b.Property(x => x.RecordedAt).HasColumnName("recorded_at");
+        b.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(2000);
+        b.HasOne<ServiceMaterialRequest>().WithOne().HasForeignKey<ServiceMaterialDisposition>(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.Restrict);
+    }
+
     public void Configure(EntityTypeBuilder<ServiceMaterialRequest> b)
     {
         b.ToTable("service_material_requests", t => t.HasCheckConstraint("ck_service_material_request", "revision > 0 AND btrim(client_request_id) <> ''"));

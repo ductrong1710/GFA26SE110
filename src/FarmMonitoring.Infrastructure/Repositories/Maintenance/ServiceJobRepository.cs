@@ -115,6 +115,8 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
         var end = (request.ScheduledEndAt ?? request.ScheduledAt.AddHours(2)).ToUniversalTime();
         await TechnicianCalendar.EnsureFreeAsync(db, request.TechnicianId, request.ScheduledAt.ToUniversalTime(), end, null, create ? null : job.Id, ct);
         var previousTechnician = job.TechnicianId;
+        if (!create && previousTechnician != request.TechnicianId)
+            await ServiceMaterialRepository.OnJobChangedAsync(db, job.Id, actorId, now, closing: false, ct);
         job.ScheduledEndAt = end;
         job.TechnicianId = request.TechnicianId; job.ScheduledAt = request.ScheduledAt.ToUniversalTime(); job.Status = ServiceJobStatus.ASSIGNED;
         History(job, create ? ServiceJobAction.ASSIGNED : request.Reopen ? ServiceJobAction.REOPENED : ServiceJobAction.REASSIGNED, actorId, request.Note, now);

@@ -2,6 +2,16 @@ namespace FarmMonitoring.Domain.Entities;
 
 public enum ServiceMaterialStatus { QuantityPending, QuantityReturned, QuantityApproved, IssuePending, IssueReturned, Issued, Cancelled }
 public enum ServiceMaterialReviewStage { Quantity, Issue }
+public enum ServiceMaterialDispositionKind { ManualCancellation, JobClosedCancellation, ReconciliationRequired }
+
+public sealed class ServiceMaterialDisposition
+{
+    public int RequestId { get; set; }
+    public ServiceMaterialDispositionKind Kind { get; set; }
+    public int ActorId { get; set; }
+    public DateTimeOffset RecordedAt { get; set; }
+    public string Reason { get; set; } = "";
+}
 
 public sealed class ServiceMaterialRequest
 {
