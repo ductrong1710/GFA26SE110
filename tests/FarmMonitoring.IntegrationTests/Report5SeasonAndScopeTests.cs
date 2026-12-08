@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;
 
-[Collection("PostgreSQL Auth")]
+[Collection("PostgreSQL Report 5")]
 public sealed class Report5SeasonAndScopeTests(ApiFactory factory)
 {
     private static async Task<JsonElement> Data(HttpResponseMessage response)
