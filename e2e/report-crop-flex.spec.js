@@ -153,7 +153,12 @@ test('CropFlex selection, draft restore and policy comparison in the existing Zo
     const data = /\/(draft|submit)$/.test(path) ? draft : path.endsWith('/online-report') ? [draft]
       : path === '/api/auth/me' ? user
       : path.endsWith('/rental-catalog') ? [{ id: 9, title: 'DHT11', measurementsJson: '["air_humidity"]',
-        inventoryDeviceTypeId: 4, availableQuantity: 10, estimatedMonthlyRentVnd: 400000 }]
+        inventoryDeviceTypeId: 4, availableQuantity: 10, estimatedMonthlyRentVnd: 400000 },
+      ...['UAV', 'UAV_GATEWAY'].map((deploymentRole, index) => ({
+        id: 90 + index, inventoryDeviceTypeId: 90 + index, title: 'Farm ' + deploymentRole,
+        sku: 'FARM-' + deploymentRole, deploymentRole, revision: 1,
+        availableQuantity: 1, estimatedMonthlyRentVnd: 1000, measurementsJson: '[]',
+      }))]
       : path.endsWith('/crop-flex-policy') ? {
         policyVersionId: policyVersion, policyVersionCode: 'CROPFLEX-' + policyVersion,
         basic: { packageRateBps: 500, supportRateBps: 2000, supportMultiplier: 2 },
@@ -215,13 +220,15 @@ test('CropFlex selection, draft restore and policy comparison in the existing Zo
   await expect.poll(() => draft.content.zones[0]?.cropFlex?.policyVersionId).toBe(2)
   await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click()
   await expect(page.getByText(/Tổng phí đăng ký CropFlex.*576\.000/)).toBeVisible()
-  await expect(page.getByText(/Tổng chi phí dự kiến.*5\.376\.000/)).toBeVisible()
+  // The total also includes twelve months of the required shared UAV and gateway.
+  await expect(page.getByText(/Tổng chi phí dự kiến.*5\.400\.000/)).toBeVisible()
   await expect(page.getByText('Gửi báo cáo thành công', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Gửi quản trị viên phê duyệt' }).click()
   const validation = page.getByRole('alert').filter({ hasText: 'Báo cáo chưa đủ điều kiện gửi' })
   await expect(validation).toContainText('Chưa nhập nhu cầu giám sát')
   expect(submits).toBe(0)
-  await validation.getByRole('button', { name: 'Chỉnh sửa', exact: true }).click()
+  await validation.getByRole('listitem').filter({ hasText: 'Chưa nhập nhu cầu giám sát' })
+    .getByRole('button', { name: 'Chỉnh sửa', exact: true }).click()
   const monitoring = page.getByLabel('Nhu cầu giám sát', { exact: true })
   await expect(monitoring).toBeFocused()
   await monitoring.fill('Độ ẩm')

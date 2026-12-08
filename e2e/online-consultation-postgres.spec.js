@@ -73,7 +73,7 @@ test('AE và Admin xử lý tư vấn trực tuyến trên PostgreSQL', async ({
   const reportApi = origin + '/api/consultations/' + id + '/online-report'
   const engineerHeaders = { Authorization: 'Bearer ' + engineer.accessToken }
   const surveyTab = () => page.getByRole('button', { name: 'Khảo sát và báo cáo', exact: true }).click()
-  const visitTab = () => page.getByRole('button', { name: 'Liên hệ và lịch khảo sát', exact: true }).click()
+  const visitTab = () => page.getByRole('button', { name: 'Khảo sát và báo cáo', exact: true }).click()
   expect(await json(await request.get(reportApi, { headers: engineerHeaders }))).toEqual([])
   await surveyTab()
   await page.getByRole('link', { name: 'Tạo báo cáo khảo sát' }).scrollIntoViewIfNeeded()

@@ -51,3 +51,72 @@ The December 2026 CI repair aligns browser selectors and fixture expectations wi
 the existing UI. Backend's `docs/business/MF04.md`, the relevant MF01 workflow and
 API contracts were reviewed; these test-only changes do not introduce or change
 an application workflow.
+
+## Findings from the December 8, 2026 browser review
+
+The CI repair was verified independently of the broader browser suite. Frontend
+lint, Node/Vitest tests, build and MF04 browser acceptance passed on the repair PR.
+Backend's paired repair passed all 409 unit and 514 PostgreSQL integration tests.
+The PR descriptions record the tested commits and GitHub Actions runs.
+
+The broader review used Chromium headless, disposable PostgreSQL 18, a real API
+and loopback email. Mocked cases are identified separately from real API cases.
+For local runs, `E2E_BUILD_PREVIEW=1` and one Playwright worker avoid contention
+from repeatedly loading the development module graph. Close every manually
+created browser context in `finally`; otherwise prior pages continue polling
+while later scenarios run. Edge-specific rendering was not verified in this
+review.
+
+### Application regressions retained by the tests
+
+1. **Unsaved placement state is lost through browser history.** The three
+   history cases in `b913-field-placement.spec.js` reproduce this at 390, 768 and
+   1440 pixels. The placement route remounts `InstallationFieldWork`; `FieldDialog`
+   initializes from the saved API device rather than the unsaved point, original
+   GPS, adjustment reason and notes. Preserve draft state per account, job and
+   serial across route changes, and clear it on successful save or explicit
+   discard. Keep the revision/conflict and permission checks when restoring it.
+2. **An allowed onsite-proposal withdrawal is inaccessible.** The two engineer
+   cases in `consultation-b912.spec.js` reach an onsite proposal for which the API
+   exposes `canChangeProcessingChannel: true`, but `ConsultationsPage` hides both
+   the action and dialog whenever `hasSubmittedSiteVisit` is true. Reconcile that
+   gate with Backend's `BUSINESS_RULES.md`, API contract and
+   `B912_withdraws_visit_and_preserves_revision` integration coverage. Preserve the
+   required withdrawal reason, PayOS reconciliation and pre-departure restrictions.
+
+These five assertions remain enabled. Updating labels or removing a failing
+assertion would not repair either application behavior.
+
+### Legacy real-API fixtures still need shared Farm hardware
+
+`inventory-catalog`, `online-consultation-postgres` and the PostgreSQL case in
+`report-crop-flex` only publish sensor inventory. Current new-Farm reports require
+one available, published `UAV` and one `UAV_GATEWAY`. Update those fixtures through
+the inventory and public-device APIs before the report is submitted. Keep the
+sensor SKU, quantity, stock-conflict and CropFlex snapshot assertions.
+
+The JSON inventory-import entry does not set `deploymentRole`: set it through
+`PUT /api/admin/inventory/products/{id}`, or use the typed workbook fixture in
+Backend's `FarmMonitoring.PaidBrowser`. Publish the resulting products and verify
+their roles and availability in `/api/consultations/rental-catalog`.
+
+Shared Farm assets belong in `farmDevices.devices`, with quantity one per role.
+Current reports permit empty `landingPoints` and `gatewayMounts`; the technician
+records actual Farm equipment placement later. Keep Zone-specific point matching
+and gateway constraints distinct. A shared UAV has an actual Farm position; its
+mounted UAV Gateway has no independent GPS position or AE point.
+
+When adding shared assets to pricing fixtures, include their rent in the report
+total while retaining the original Zone CropFlex fee and policy assertions.
+The existing `verifyRentalReport` helper currently handles `farmKit` inside its
+optional Sensor Gateway branch; a standard fixture must also support adding the
+Farm pair when no Sensor Gateway is supplied.
+
+### Coverage in GitHub Actions
+
+The normal Frontend check runs Node/Vitest, and MF04 runs one three-role journey.
+The existing MF01 paired workflow is gated to the literal branch
+`feature/mf01-b911-fixes-frontend` and pins a separate older Backend commit. A green
+PR therefore does not imply all collected UI cases ran. Extend that workflow with
+an explicit tested Backend reference and the correct standard/paid fixture groups
+before treating the full browser suite as a required check.

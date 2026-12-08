@@ -66,7 +66,9 @@ test('consultation payment layout and archive at supported widths', async ({ pag
     await expect(page.locator('#app-main')).toHaveCSS('overflow', 'hidden')
     expect(await modal.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
     const groups = await modal.locator('.consultation-visit__detail-grid > section').all()
-    expect(groups).toHaveLength(4)
+    expect(groups).toHaveLength(3)
+    await expect(modal.locator('.consultation-visit__detail-grid > section > h3, .visit-report-schedule__heading > h3'))
+      .toHaveText(['Địa điểm khảo sát', 'Thời gian di chuyển', 'Lịch trình công tác dự kiến'])
     const [first, second] = await Promise.all(groups.slice(0, 2).map(group => group.boundingBox()))
     if (width === 390) {
       expect(second.y).toBeGreaterThan(first.y)
@@ -76,7 +78,7 @@ test('consultation payment layout and archive at supported widths', async ({ pag
       expect(first.y).toBeCloseTo(second.y, 0)
     }
     await expect(modal.getByText('156 km')).toBeVisible()
-    await expect(modal.getByRole('link', { name: 'Nông trại' })).toHaveAttribute('href', /google.com\/maps/)
+    await expect(modal.getByRole('link', { name: 'Xem trên Google Maps', exact: true })).toHaveAttribute('href', /google.com\/maps/)
     expect((await report.boundingBox()).height).toBeCloseTo(reportBounds.height, 0)
     if (width === 390) await modal.getByRole('button', { name: 'Đóng', exact: true }).click()
     else if (width === 768) await modal.getByRole('button', { name: 'Đóng hộp thoại' }).click()
@@ -90,11 +92,13 @@ test('consultation payment layout and archive at supported widths', async ({ pag
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await page.getByRole('button', { name: 'Lịch sử xử lý', exact: true }).click()
-    await page.locator('.consultation-archive summary').click()
+    await expect(page.getByRole('region', { name: 'Lịch sử xử lý', exact: true })
+      .getByRole('heading', { name: 'Lịch sử xử lý 50', exact: true })).toBeVisible()
     const timeline = page.getByRole('region', { name: 'Bản ghi xử lý' })
     await expect(timeline.locator('.consultation-history__timeline > li')).toHaveCount(50)
     expect(await timeline.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true)
-    await expect(timeline.locator('li').first()).toContainText(history[0].notes)
+    await expect(timeline.locator('li').first()).toContainText(history.at(-1).notes)
+    await expect(timeline.locator('li').last()).toContainText(history[0].notes)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   }
 })
@@ -134,7 +138,7 @@ for (const width of [390, 768, 1440]) {
     })
     const pendingDetail = page.waitForRequest(request => new URL(request.url()).pathname === '/api/consultations/42')
     await page.goto('/app/consultations/42', { waitUntil: 'domcontentloaded' })
-    const trigger = page.getByRole('button', { name: 'Phân công', exact: true })
+    const trigger = page.getByRole('button', { name: 'Phân công AE', exact: true })
     try {
       await pendingDetail
       await expect(trigger).toHaveCount(0)
@@ -225,7 +229,7 @@ for (const admin of [true, false]) {
     })
     await page.setViewportSize({ width: 390, height: 850 })
     await page.goto('/app/consultations/42')
-    if (admin) await page.getByRole('button', { name: 'Lịch khảo sát', exact: true }).click()
+    await page.getByRole('button', { name: admin ? 'Lịch khảo sát' : 'Khảo sát và báo cáo', exact: true }).click()
     const start = page.getByRole('button', { name: 'Bắt đầu quay về', exact: true })
     const finish = page.getByRole('button', { name: 'Xác nhận đã về trụ sở', exact: true })
     const confirm = () => page.getByRole('dialog').getByRole('button', { name: 'Xác nhận', exact: true }).click()
@@ -260,7 +264,7 @@ for (const admin of [true, false]) {
       await finish.click()
       await confirm()
     }
-    await expect(page.getByText('Đã hoàn thành nhiệm vụ', { exact: true })).toBeVisible()
+    if (!admin) await expect(page.getByText('Đã hoàn thành nhiệm vụ', { exact: true })).toBeVisible()
     if (admin) {
       const summary = page.getByText('Tiến độ công tác tại vườn · Đã hoàn thành công tác', { exact: true })
       await expect(summary).toBeVisible()
@@ -284,8 +288,7 @@ for (const admin of [true, false]) {
     } else {
       adjustment = { status: 'WAITING_ASSIGNMENT' }
       await page.reload()
-      await page.getByRole('button', { name: 'Phân công AE', exact: true }).click()
-      await page.getByRole('button', { name: 'Phân công kỹ sư', exact: true }).click()
+      await page.getByRole('button', { name: 'Phân công lại AE', exact: true }).click()
       await expect(page.getByRole('dialog')).toContainText('9/10')
     }
     expect(posts).toBe(admin ? 0 : 2)

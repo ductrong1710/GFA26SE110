@@ -7,6 +7,15 @@ const policy = {
   premium: { packageRateBps: 1500, supportRateBps: 10000, supportMultiplier: 3 },
 }
 const device = { publicContentId: 9, quantity: 1, monthlyRentVnd: 25000 }
+const farmProducts = [
+  { id: 91, title: 'UAV kiểm thử', sku: 'UAV-TEST', deploymentRole: 'UAV', revision: 1,
+    estimatedMonthlyRentVnd: 100000, availableQuantity: 2 },
+  { id: 92, title: 'Bộ thu trên thiết bị bay kiểm thử', sku: 'UAV-GATEWAY-TEST', deploymentRole: 'UAV_GATEWAY', revision: 1,
+    estimatedMonthlyRentVnd: 50000, availableQuantity: 2 },
+]
+const farmDevices = { devices: farmProducts.map(product => ({ publicContentId: product.id, productName: product.title,
+  sku: product.sku, deploymentRole: product.deploymentRole, quantity: 1,
+  priceRevision: product.revision, monthlyRentVnd: product.estimatedMonthlyRentVnd })), landingPoints: [], gatewayMounts: [] }
 const completeZone = { crop: 'Lúa', growth: 'Đẻ nhánh', description: 'Khu canh tác',
   cropCondition: 'Bình thường', notes: 'Không có', declaredAreaHa: 1, verification: 'UNVERIFIED',
   power: 'UNKNOWN', rentalMonths: 6, deviceRecommendations: [device], cropFlex: { packageCode: 'NONE' } }
@@ -32,13 +41,13 @@ async function setup(page, baseURL, zones, { farm = {}, rejection } = {}) {
       : path === '/api/consultations/946' ? { id: 946, engineerId: 4, status: 'IN_PROGRESS', processingChannel: 'ONLINE', history: [] }
       : path.endsWith('/site-visit') ? { channel: 'ONLINE' }
       : path.endsWith('/crop-flex-policy') ? policy
-      : path.endsWith('/rental-catalog') ? [{ id: 9, title: 'DHT11', availableQuantity: 10, estimatedMonthlyRentVnd: 25000 }]
+      : path.endsWith('/rental-catalog') ? [{ id: 9, title: 'DHT11', availableQuantity: 10, estimatedMonthlyRentVnd: 25000 }, ...farmProducts]
       : path.endsWith('/online-report') ? [{ id: 151, revision: 1, version: 1, status: 'Draft', content: {
         farmName: 'Vườn kiểm thử', address: 'Cần Thơ', areaUnit: 'ha', verification: 'CUSTOMER', draftStep: 2,
         rentalPlanVersion: 1, declaredArea: 3, crop: 'Lúa', description: 'Đất bằng', monitoringNeeds: 'Độ ẩm',
         requestedInstallationAt: new Date(Date.now() + 86400000).toISOString(),
         boundary: { type: 'Polygon', coordinates: [[[106, 10], [106.1, 10], [106, 10.1], [106, 10]]] },
-        zones, ...farm,
+        zones, farmDevices, ...farm,
       } }] : []
     return route.fulfill({ json: { success: true, data } })
   })
@@ -74,7 +83,7 @@ for (const width of [1440, 390]) {
     const popup = page.getByRole('dialog', { name: 'Chỉnh sửa thông tin khu vực' })
     async function edit(id, message, field) {
       await errors.locator('li').filter({ hasText: 'Zone ' + id }).filter({ hasText: message }).getByRole('button').click()
-      await expect(popup.getByLabel('Tên khu vực')).toHaveValue('Zone ' + id)
+      await expect(popup.getByRole('textbox', { name: 'Tên khu vực', exact: true })).toHaveValue('Zone ' + id)
       const target = popup.locator('[data-report-field="' + field + '"]')
       await expect(target).toBeFocused()
       await expect(target).toBeInViewport()

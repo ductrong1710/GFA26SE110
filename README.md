@@ -110,13 +110,15 @@ Administrators can manage `/app/maintenance-schedules`: create/edit/disable recu
 `/app/crop-support` is available to Owner, Agricultural Engineer and Admin. Owner submits farm/optional zone/crop/symptoms, bounded evidence images and up to50 attached sensor channels. Catalog loading follows all API pages; changing farm/zone clears incompatible sensor selections. Detail shows original evidence, communication history, status and paged live sensor context. Assigned Engineer can claim/request information/recommend/resolve; reporter Owner can reply while awaiting information; Admin monitors without processing controls. API checks remain authoritative. Failed writes preserve notes/images with explicit reload, and mutation/image-reading state disables competing controls. Uses real crop-support endpoints; no AI diagnosis or fabricated survey/job. The crop-support browser scenario exercises owner/engineer replies, recommendation, resolution and notification read state.
 
 ### Browser verification with a disposable database
-On Windows, install PostgreSQL, the .NET SDK/EF tooling and Microsoft Edge, then install frontend dependencies with `npm ci`. From the `FE` directory, run the complete browser suite with:
+On Windows, install PostgreSQL, the .NET SDK/EF tooling and Microsoft Edge, then install frontend dependencies with `npm ci`. From the `FE` directory, select a standard browser scenario, for example:
 
 ```powershell
-npm run test:e2e
+npm run test:e2e -- -BrowserSpec crop-support.spec.js
 ```
 
 The harness creates a disposable PostgreSQL cluster, builds the backend and starts Vite on 5179, the isolated API on 5189 and the local SMTP mailbox on 5190. These loopback ports must be free. For a non-standard PostgreSQL installation, set `POSTGRES_BIN` to the directory containing `initdb.exe` and `pg_ctl.exe`. Playwright verifies that the API belongs to the current run and rejects a development URL override.
+
+The collected browser tests use multiple fixture environments. The standard harness cannot run the paid/routing/monitoring scenarios that require `FarmMonitoring.PaidBrowser` on API 5191 and frontend 5192. Select standard specs with Backend's `-BrowserTests -BrowserSpec` parameters, and run each paid fixture separately with `-PaidBrowserTests` and its scenario flag. An unfiltered `npm run test:e2e` is not evidence that the complete browser suite passed. See [CI and browser fixture groups](docs/CI.md) for the separation, current findings and reporting requirements.
 
 For manual browser tests, run `./scripts/Test-Postgres.ps1 -Configuration Release -ManualBrowser` from the Backend repository and open the Vite URL after the runner reports readiness. Use the temporary mailbox for browser and worker email checks. The operational Docker stack at `localhost:8081` and the Cloudflare Tunnel are for read-only diagnosis during Codex testing. See the [Backend testing guide](https://github.com/ductrong1710/GFA26SE110/blob/BackEnd/docs/development/RUN_BACKEND_LOCAL.md#5-kiểm-thử-trước-khi-push) for SMTP isolation and cleanup.
 

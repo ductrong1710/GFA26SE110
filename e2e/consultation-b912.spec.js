@@ -48,10 +48,15 @@ for (const width of [390, 1440]) {
     await page.getByRole('link', { name: 'Công việc được giao', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Đề xuất chưa lưu' })).toBeVisible()
     await page.getByRole('button', { name: 'Rời hồ sơ' }).click()
-    await page.getByRole('row').filter({ hasText: 'Nguyễn Minh An' }).getByRole('link', { name: 'Xem chi tiết' }).click()
+    await page.getByRole('row').filter({ hasText: 'Nguyễn Minh An' }).getByRole('link', { name: 'Chi tiết', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Công việc tư vấn', exact: true })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Đường dẫn', exact: true }).getByText('Công việc tư vấn #42', { exact: true })).toBeVisible()
-    await expect(page.getByText('Đang dùng lựa chọn ban đầu của khách.')).toBeVisible()
+    await page.getByRole('button', { name: 'Khảo sát và báo cáo', exact: true }).click()
+    const channel = page.getByRole('region', { name: 'Hình thức tư vấn', exact: true })
+    for (const label of ['Hình thức khách hàng yêu cầu ban đầu', 'Hình thức tư vấn hiện tại']) {
+      const fact = channel.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) })
+      await expect(fact.locator('dd')).toHaveText('Tại vườn')
+    }
     await expect(notes).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Đổi hình thức' }).click()

@@ -16,7 +16,13 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
   test.skip(origin !== 'http://127.0.0.1:5189' || !psql || !connection, 'Requires the disposable browser database.')
   await assertIsolatedApi(origin)
   expect(new URL(baseURL).origin).toBe('http://127.0.0.1:5179')
-  const installationDate = localDate(new Date(Date.now() + 14 * 86400000).toISOString()) + 'T09:30'
+  // Keep unavailable external tiles from covering the boundary drawing surface.
+  await page.route(url => ['tile.openstreetmap.org', 'services.arcgisonline.com'].includes(url.hostname), route =>
+    route.fulfill({ contentType: 'image/svg+xml', body:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#e8efeb"/></svg>' }))
+  const installationDay = localDate(new Date(Date.now() + 14 * 86400000).toISOString())
+  const installationDate = installationDay.split('-').reverse().join('/') + ' 09:30'
+  const installationInstant = Date.parse(installationDay + 'T09:30:00+07:00')
   const email = 'draft-test-' + randomUUID() + '@example.test'
   const password = 'Draft-test-' + randomUUID() + '!'
   const endpoints = async (method, path, data, token) => {
@@ -80,6 +86,8 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
   await page.getByLabel('Tình trạng trang trại').fill('Thông tin do AE khảo sát')
   await page.getByLabel('Nhu cầu giám sát', { exact: true }).fill('Đo nhiệt độ thực tế')
   await page.getByLabel('Thời gian lắp đặt mong muốn').fill(installationDate)
+  await page.getByLabel('Thời gian lắp đặt mong muốn').press('Enter')
+  await expect(page.getByLabel('Thời gian lắp đặt mong muốn')).toHaveValue(installationDate)
   await page.locator('.online-report input[type=file]').setInputFiles({
     name: 'evidence.png', mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jBf0AAAAASUVORK5CYII=', 'base64'),
@@ -164,6 +172,7 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
       }
     }
     expect(Date.parse(returned.content.requestedInstallationAt)).toBe(Date.parse(requestedInstallationAt))
+    expect(Date.parse(returned.content.requestedInstallationAt)).toBe(installationInstant)
     expect(Date.parse(returned.content.draftSavedAt)).toBeGreaterThanOrEqual(draftSavedAt ? Date.parse(draftSavedAt) : 0)
     await page.getByRole('link', { name: /Quay lại chi tiết yêu cầu/ }).click()
     await expect(resume).toBeVisible()
@@ -206,19 +215,22 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
   await expect(map.locator('[data-report-boundary]')).toHaveCount(3)
   await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click()
   const review = page.locator('.report-review')
-  await expect(review.getByRole('table', { name: 'Tổng hợp khu vực' })).toContainText('Zone B')
-  const reviewMap = await review.locator('.online-report-leaflet').boundingBox()
+  await expect(review.locator('.report-review-zone-list')).toContainText('Zone B')
+  await review.getByRole('button', { name: 'Xem bản đồ trang trại', exact: true }).click()
+  const mapPreview = page.getByRole('dialog', { name: 'Bản đồ trang trại', exact: true })
+  const reviewMap = await mapPreview.locator('.online-report-leaflet').boundingBox()
   expect(reviewMap.height).toBeGreaterThanOrEqual(320)
   expect(reviewMap.height).toBeLessThanOrEqual(400)
-  await expect(review.locator('.leaflet-tooltip')).toHaveCount(0)
-  await review.getByRole('button', { name: 'Mở rộng bản đồ' }).click()
-  await expect(review.locator('.online-map-expanded')).toBeVisible()
-  await review.getByRole('button', { name: 'Thu gọn bản đồ' }).click()
+  await expect(mapPreview.locator('.leaflet-tooltip')).toHaveCount(0)
+  await mapPreview.getByRole('button', { name: 'Mở rộng bản đồ' }).click()
+  await expect(mapPreview.locator('.online-map-expanded')).toBeVisible()
+  await mapPreview.getByRole('button', { name: 'Thu gọn bản đồ' }).click()
+  await mapPreview.getByRole('button', { name: 'Đóng hộp thoại' }).click()
   await review.getByRole('button', { name: 'Xem ảnh minh chứng khảo sát 1' }).click()
   await expect(page.getByRole('dialog', { name: 'Ảnh minh chứng khảo sát 1' }).getByRole('img')).toBeVisible()
   await page.getByRole('button', { name: 'Đóng ảnh' }).click()
-  await review.getByRole('table', { name: 'Tổng hợp khu vực' }).getByRole('button', { name: 'Zone B', exact: true }).click()
-  const reviewZone = page.getByRole('dialog', { name: 'Zone B', exact: true })
+  await review.getByRole('button', { name: 'Xem chi tiết · Zone B', exact: true }).click()
+  const reviewZone = page.getByRole('dialog', { name: /^Zone B\b/ })
   await expect(reviewZone.getByText('Kiểm tra nhiệt độ giữa các hàng cây.', { exact: true })).toBeVisible()
   await reviewZone.getByRole('button', { name: 'Đóng hộp thoại' }).click()
   await expect(review.getByRole('table', { name: 'Tổng hợp thiết bị theo SKU' })).toContainText(rental.sku)
@@ -256,9 +268,11 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
   })
   await page.getByRole('button', { name: 'Hoàn tất ranh giới' }).click()
   await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click()
-  await review.getByRole('button', { name: 'Xem thiết bị · Zone B', exact: true }).click()
-  await expect(page.locator('.report-review-devices')).toContainText('DHT11')
-  await expect(page.locator('.report-review-devices').getByText('7', { exact: true })).toBeVisible()
+  await review.getByRole('button', { name: 'Xem chi tiết · Zone B', exact: true }).click()
+  await reviewZone.getByRole('tab', { name: 'Thiết bị & vị trí', exact: true }).click()
+  await expect(reviewZone.locator('.report-review-devices')).toContainText('DHT11')
+  await expect(reviewZone.locator('.report-review-devices').getByText('7', { exact: true })).toBeVisible()
+  await reviewZone.getByRole('button', { name: 'Đóng hộp thoại' }).click()
   await page.getByRole('button', { name: 'Quay lại chỉnh sửa' }).click()
   const addZoneButton = page.getByRole('button', { name: 'Thêm khu vực', exact: true })
   await addZoneButton.click()
@@ -274,7 +288,7 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
     position: { x: oldFarm.x - farmFrame.x + oldFarm.width * x, y: oldFarm.y - farmFrame.y + oldFarm.height * y },
   })
   await page.getByRole('button', { name: 'Hoàn tất ranh giới' }).click()
-  await expect(page.locator('.online-map-error')).toContainText('Khu vực B phải nằm trong ranh giới trang trại')
+  await expect(page.locator('.online-map-error')).toContainText('Zone B phải nằm trong ranh giới trang trại')
   await expect(map.locator('[data-report-boundary]')).toHaveCount(2)
   await page.getByRole('button', { name: 'Xóa ranh giới trang trại', exact: true }).click()
   await farmDelete.getByRole('button', { name: 'Xác nhận xóa' }).click()

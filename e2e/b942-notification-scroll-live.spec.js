@@ -175,7 +175,8 @@ for (const role of ['admin', 'engineer', 'technician', 'owner']) {
     await unread.click()
     await expect(rows).toHaveCount(10)
     if (role === 'admin') await expect(rows.first()).toContainText('Yêu cầu tư vấn mới')
-    const firstUnread = rows.first().getByRole('button')
+    // Consultation notices navigate; use the first in-place read action to keep this cursor page open.
+    const firstUnread = rows.getByRole('button').first()
     await firstUnread.click()
     await expect(rows).toHaveCount(9)
     if (role === 'admin') {

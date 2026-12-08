@@ -23,7 +23,7 @@ test('activates the public Farm rental, declines a supplement, repairs a device,
   await admin.getByLabel('Email', { exact: true }).fill(process.env.SEED_ADMIN_EMAIL)
   await admin.locator('input[name=password]').fill(process.env.SEED_ADMIN_PASSWORD)
   await admin.locator('button[type=submit]').click()
-  const search = admin.getByRole('searchbox', { name: 'Tìm trang chức năng' })
+  const search = admin.getByRole('searchbox', { name: 'Tìm kiếm trang trong không gian làm việc' })
   await search.fill('no-such-page-908')
   await expect(admin.getByRole('search').getByRole('status')).toHaveText('Không tìm thấy kết quả.')
   await search.press('Escape')
@@ -177,7 +177,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
     await aeContext.route(url => url.origin !== new URL(baseURL).origin, route => route.abort())
     const ae = await aeContext.newPage()
     await admin.goto(detail + '?section=assignment')
-    await admin.getByRole('button', { name: 'Phân công', exact: true }).click()
+    await admin.getByRole('button', { name: 'Phân công AE', exact: true }).click()
     const assignment = admin.getByRole('dialog')
     await assignment.getByRole('radio', { name: new RegExp(staff.fullName) }).check()
     await assignment.getByRole('button', { name: 'Phân công', exact: true }).click()
@@ -324,13 +324,23 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       },
     }, 'PUT')
     const unusedPoints = new Set(survey.proposedDevicePoints)
+    const farmCorners = survey.boundary.coordinates[0].slice(0, -1)
+    expect(farmCorners).toHaveLength(3)
+    const [farmLongitude, farmLatitude] = farmCorners[0].map((_, axis) =>
+      farmCorners.reduce((sum, point) => sum + point[axis], 0) / farmCorners.length)
+    expect(work.canConfigureFarm).toBe(true)
     const hardware = new Map()
     for (const device of work.devices) {
       if (device.lineId == null) continue
-      const point = [...unusedPoints].find(candidate => candidate.proposalLineId === device.lineId)
-      expect(point).toBeTruthy()
-      unusedPoints.delete(point)
       const role = device.deploymentRole
+      const isFarm = device.equipmentScope === 'FARM'
+      const point = isFarm ? null : [...unusedPoints].find(candidate =>
+        candidate.proposalLineId === device.lineId && candidate.zoneId === device.zoneId)
+      if (isFarm) expect(['UAV', 'UAV_GATEWAY']).toContain(role)
+      else {
+        expect(point, 'Each Zone serial must match its approved placement point').toBeTruthy()
+        unusedPoints.delete(point)
+      }
       const kind = role === 'UAV' ? 'uav' : role === 'SENSOR' ? 'sensor' : 'gateway'
       if (kind === 'uav') {
         hardware.set(device.serialId, await write(adminAccount, '/uavs', {
@@ -344,12 +354,32 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       await write(technician, field + '/devices/' + device.serialId, {
         expectedRevision: (await read(technician, field)).revision, kind,
         hardwareCode: kind === 'sensor' ? null : device.serial,
-        latitude: point.latitude, longitude: point.longitude, proposedPointKey: point.key, functionalCheck: false,
+        latitude: isFarm ? role === 'UAV' ? farmLatitude : null : point.latitude,
+        longitude: isFarm ? role === 'UAV' ? farmLongitude : null : point.longitude,
+        proposedPointKey: point?.key ?? null, functionalCheck: false,
       }, 'PUT')
     }
     const placed = await read(technician, field)
-    expect(placed.devices.filter(device => device.lineId != null)).toHaveLength(7)
-    expect(placed.devices.filter(device => device.lineId != null).every(device => device.positionConfirmed && device.proposedPointKey)).toBe(true)
+    const assignedDevices = placed.devices.filter(device => device.lineId != null)
+    expect(assignedDevices).toHaveLength(7)
+    expect(assignedDevices.every(device => device.positionConfirmed)).toBe(true)
+    expect(unusedPoints.size).toBe(0)
+    const zoneDevices = assignedDevices.filter(device => device.equipmentScope === 'ZONE')
+    expect(zoneDevices).toHaveLength(5)
+    for (const device of zoneDevices) {
+      const point = survey.proposedDevicePoints.find(candidate => candidate.key === device.proposedPointKey)
+      expect(point).toMatchObject({ proposalLineId: device.lineId, zoneId: device.zoneId })
+      expect(device.latitude).toBeCloseTo(point.latitude, 6)
+      expect(device.longitude).toBeCloseTo(point.longitude, 6)
+    }
+    const farmDevices = assignedDevices.filter(device => device.equipmentScope === 'FARM')
+    expect(farmDevices.map(device => device.deploymentRole).sort()).toEqual(['UAV', 'UAV_GATEWAY'])
+    expect(farmDevices.every(device => device.proposedPointKey == null)).toBe(true)
+    const farmUav = farmDevices.find(device => device.deploymentRole === 'UAV')
+    expect(farmUav.latitude).toBeCloseTo(farmLatitude, 6)
+    expect(farmUav.longitude).toBeCloseTo(farmLongitude, 6)
+    expect(farmDevices.find(device => device.deploymentRole === 'UAV_GATEWAY'))
+      .toMatchObject({ latitude: null, longitude: null })
     expect(placed.canComplete).toBe(false)
     const gatewayCredentials = await testAndActivateFarm({ api, request, data, read, write, auth, adminAccount, technician, owner, field,
       image, placed, hardware, job, contract, paymentReference: consultationId,
@@ -820,7 +850,7 @@ async function syncFieldSensors({ api, request, data, write, technician, field, 
   const receiptKeys = records.length ? (await send('records', syncId, { records })).receiptKeys : []
   expect(receiptKeys).toHaveLength(records.length)
   const synchronized = (await send('sync-complete', syncId, { receiptKeys })).attempt
-  expect(synchronized.state).toBe('Đã đồng bộ')
+  expect(synchronized.state).toBe('Synchronized')
   expect(synchronized.results).toHaveLength(sensors.length)
   for (const sensor of sensors) expect(synchronized.results.find(row => row.target.serial === sensor.serial)?.status)
     .toBe(omit.includes(sensor.serialId) ? 'NoData' : 'Passed')

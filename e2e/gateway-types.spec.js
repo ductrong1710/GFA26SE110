@@ -11,7 +11,7 @@ test('admin registers both gateway types and edits a fixed collector without a U
   for (const [type, code] of [['UAV_GATEWAY', 'BROWSER-FLIGHT'], ['SENSOR_GATEWAY', 'BROWSER-FIELD']]) {
     await page.getByRole('button', { name: '+ Đăng ký Bộ thu dữ liệu', exact: true }).click()
     const form = page.getByRole('dialog')
-    await form.getByLabel('Loại bộ thu dữ liệu', { exact: true }).selectOption(type)
+    await form.getByRole('combobox', { name: 'Loại bộ thu dữ liệu', exact: true }).selectOption(type)
     await expect(form.getByLabel('Thiết bị bay được gán')).toHaveCount(type === 'UAV_GATEWAY' ? 1 : 0)
     await form.getByLabel('Mã thiết bị').fill(code)
     await form.getByLabel('Tên', { exact: true }).fill(code)
@@ -19,7 +19,7 @@ test('admin registers both gateway types and edits a fixed collector without a U
     await form.getByRole('button', { name: 'Lưu', exact: true }).click()
     await expect(form).toHaveCount(0)
   }
-  await page.getByLabel('Loại bộ thu dữ liệu', { exact: true }).selectOption('SENSOR_GATEWAY')
+  await page.getByRole('combobox', { name: 'Loại bộ thu dữ liệu', exact: true }).selectOption('SENSOR_GATEWAY')
   const row = page.getByRole('row').filter({ hasText: 'BROWSER-FIELD' })
   await expect(row.getByText('Không áp dụng')).toBeVisible()
   await expect(page.getByText('BROWSER-FLIGHT')).toHaveCount(0)

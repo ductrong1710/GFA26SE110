@@ -94,11 +94,11 @@ test('checks live owner balance, administrator renewal and overdue cancellation'
     await admin.getByRole('button', { name: 'Xác nhận hủy' }).click()
     expect((await cancellation).ok()).toBe(true)
     await expect(admin.getByRole('heading', { name: 'Đã hủy – Chờ thu hồi thiết bị' })).toBeVisible()
-    await expect(admin.getByText(/Yêu cầu thu hồi #/)).toBeVisible()
+    await expect(admin.getByText(/Phạm vi ghi lúc hủy · Yêu cầu #/)).toBeVisible()
     await capture(admin, 'admin-live-retrieval')
     await owner.reload()
     await expect(owner.getByRole('heading', { name: 'Đã hủy – Chờ thu hồi thiết bị' })).toBeVisible()
-    await expect(owner.getByText(/Yêu cầu thu hồi #/)).toHaveCount(0)
+    await expect(owner.getByText(/Phạm vi ghi lúc hủy · Yêu cầu #/)).toHaveCount(0)
   } finally {
     await Promise.all(contexts.map(context => context.close()))
   }

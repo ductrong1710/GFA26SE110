@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test'
 
 test.use({ ignoreHTTPSErrors: true })
 
-for (const priceChanged of [false, true]) test(priceChanged ? 'AE xác nhận báo giá mới khi biểu phí đổi' :
-  'AE xác nhận điểm, điều chỉnh và khôi phục tuyến trong báo cáo chi phí', async ({ page }, testInfo) => {
+for (const priceChanged of [false, true]) test(priceChanged ? 'Engineer confirms a new quote after the tariff changes' :
+  'Engineer confirms a destination, adjusts and restores a survey route', async ({ page }, testInfo) => {
   await page.clock.setFixedTime(new Date('2026-11-26T08:30:00+07:00'))
   const user = { id: 4, fullName: 'Kỹ sư kiểm thử', roles: ['FarmEngineer'] }
   const origin = { latitude: 10.78, longitude: 106.7 }
@@ -83,7 +83,7 @@ for (const priceChanged of [false, true]) test(priceChanged ? 'AE xác nhận b�
       geometry: { coordinates: [106.85, 10.92] } }] },
   }))
 
-  await page.goto('/app/consultations/42')
+  await page.goto('/app/consultations/42?section=survey')
   const map = page.getByRole('region', { name: 'Bản đồ tuyến đường khảo sát' })
   await expect(map).toBeVisible()
   await expect(map.getByLabel('Nền bản đồ')).toHaveValue('street')
@@ -100,7 +100,9 @@ for (const priceChanged of [false, true]) test(priceChanged ? 'AE xác nhận b�
   await expect(map.locator('.leaflet-overlay-pane path')).toHaveCount(1)
   await expect(page.getByLabel('Điểm đến (B)')).toHaveValue('https://www.google.com/maps?q=10.9,106.8')
   expect(quoteRequests[0]).toEqual({ officeCode: 'A', destination })
-  await expect(page.locator('.visit-route-fee').getByRole('status')).toHaveText('0 đ')
+  const feeSummary = page.locator('.visit-proposal-fee')
+  const feeAmount = feeSummary.locator('.visit-route-fee__total')
+  await expect(feeAmount).toHaveText('0 đ')
   await map.getByLabel('Nền bản đồ').selectOption('satellite')
   expect(quoteRequests).toHaveLength(1)
 
@@ -110,22 +112,34 @@ for (const priceChanged of [false, true]) test(priceChanged ? 'AE xác nhận b�
   await dialog.getByLabel('Nguồn tham khảo').selectOption('CUSTOMER')
   await dialog.getByLabel('Lý do điều chỉnh').fill('Đường xe vào vườn')
   await dialog.getByRole('button', { name: 'Áp dụng' }).click()
-  await expect(page.locator('.visit-route-fee').getByRole('status')).toHaveText('395.384 đ')
-  const hours = page.getByLabel('Thời gian chuẩn bị và dự phòng (giờ)')
+  await expect(feeAmount).toHaveText('395.384 đ')
+  const preparation = page.getByRole('group', { name: 'Thời gian chuẩn bị và dự phòng', exact: true })
+  const hours = preparation.getByRole('textbox', { name: 'Thời gian chuẩn bị và dự phòng', exact: true })
   await expect(hours).toHaveValue('')
-  const appointment = page.getByLabel(/Ngày giờ tư vấn tại vườn dự kiến/)
-  await appointment.fill('2026-11-26T14:00')
-  await hours.fill('2.5')
-  await page.getByLabel('Số giờ', { exact: true }).fill('1')
+  const appointmentDate = page.getByRole('textbox', { name: 'Ngày tư vấn tại vườn dự kiến', exact: true })
+  const appointmentTime = page.getByRole('textbox', { name: 'Giờ khảo sát', exact: true })
+  async function setAppointment(value) {
+    const [date, time] = value.split('T')
+    const formattedDate = date.split('-').reverse().join('/')
+    if (await appointmentDate.inputValue() !== formattedDate) {
+      await appointmentDate.fill(formattedDate)
+      await appointmentDate.press('Tab')
+      await expect(appointmentDate).toHaveValue(formattedDate)
+    }
+    await appointmentTime.fill(time)
+  }
+  await setAppointment('2026-11-26T14:00')
+  await hours.fill('02:30')
+  await page.getByRole('textbox', { name: 'Thời lượng khảo sát dự kiến', exact: true }).fill('01:00')
   const submit = page.getByRole('button', { name: 'Gửi báo cáo' })
   await expect(page.getByLabel('Lý do thời gian chuẩn bị')).toHaveCount(0)
   await expect(page.getByText(/10:40:00.*26\/11\/2026/)).toBeVisible()
-  await page.getByRole('region', { name: 'Thời gian chuẩn bị và dự phòng' }).screenshot({ path: testInfo.outputPath('ae-preparation.png') })
+  await preparation.screenshot({ path: testInfo.outputPath('ae-preparation.png') })
   await expect(submit).toBeEnabled()
-  await appointment.fill('2026-11-26T10:00')
+  await setAppointment('2026-11-26T10:00')
   await expect(submit).toBeDisabled()
-  await appointment.fill('2026-11-26T14:00')
-  const height = await appointment.evaluate(node => node.offsetHeight)
+  await setAppointment('2026-11-26T14:00')
+  const height = await appointmentDate.evaluate(node => node.offsetHeight)
   const mapCanvas = await map.locator('.visit-route-map__canvas').elementHandle()
   await page.getByRole('button', { name: 'Xem cách tính phí' }).click()
   const fee = page.getByRole('dialog', { name: 'Chi tiết cách tính phí tư vấn' })
@@ -136,22 +150,23 @@ for (const priceChanged of [false, true]) test(priceChanged ? 'AE xác nhận b�
   await page.getByRole('button', { name: 'Xem cách tính thời gian chuẩn bị' }).click()
   const policy = page.getByRole('dialog', { name: 'Cách tính thời gian chuẩn bị' })
   await expect(policy.getByText(/Hạn thanh toán = Giờ hẹn tư vấn/)).toBeVisible()
-  expect(await appointment.evaluate(node => node.offsetHeight)).toBe(height)
+  expect(await appointmentDate.evaluate(node => node.offsetHeight)).toBe(height)
   await policy.getByRole('button', { name: 'Đóng', exact: true }).click()
   expect(await map.locator('.visit-route-map__canvas').evaluate((node, before) => node === before, mapCanvas)).toBe(true)
   await expect(map.locator('.leaflet-overlay-pane path')).toHaveCount(1)
+  expect(proposalRequests).toHaveLength(0)
   expect(quoteRequests).toHaveLength(2)
-  await appointment.fill('2026-11-29T14:00')
-  await hours.fill('5.5')
+  await setAppointment('2026-11-29T14:00')
+  await hours.fill('05:30')
   await expect(submit).toBeEnabled()
-  await hours.fill('2.5')
-  await appointment.fill('2026-11-26T14:00')
+  await hours.fill('02:30')
+  await setAppointment('2026-11-26T14:00')
   expect(quoteRequests).toHaveLength(2)
   expect(quoteRequests[1]).toMatchObject({ baseQuoteId: 'quote-1', adjustment: { distanceKm: 165.128 } })
   await page.getByRole('button', { name: 'Khôi phục kết quả OSRM' }).click()
-  await expect(page.locator('.visit-route-fee').getByRole('status')).toHaveText('0 đ')
+  await expect(feeAmount).toHaveText('0 đ')
   expect(quoteRequests[2]).toMatchObject({ baseQuoteId: 'quote-1', adjustment: null })
-  await expect(hours).toHaveValue('2.5')
+  await expect(hours).toHaveValue('02:30')
   await expect(submit).toBeEnabled()
 
   await page.getByLabel('Trụ sở xuất phát').selectOption('B')
@@ -160,7 +175,9 @@ for (const priceChanged of [false, true]) test(priceChanged ? 'AE xác nhận b�
   await page.getByLabel('Trụ sở xuất phát').selectOption('C')
   await expect(map.locator('.visit-route-pin--a, .leaflet-overlay-pane path')).toHaveCount(0)
   await expect(map.locator('.visit-route-pin--b')).toHaveCount(1)
-  await expect(page.locator('.visit-route-fee')).toHaveCount(0)
+  await expect(feeAmount).toHaveText('—')
+  await expect(feeSummary.getByRole('alert')).toContainText('Trụ sở chưa có tọa độ.')
+  await expect(submit).toBeDisabled()
   await page.getByLabel('Trụ sở xuất phát').selectOption('A')
   await search.fill('Vườn thử')
   const suggestion = map.getByRole('option', { name: /Vườn thử.*Cần Thơ/ })
@@ -211,26 +228,30 @@ for (const priceChanged of [false, true]) test(priceChanged ? 'AE xác nhận b�
   await policy.getByRole('button', { name: 'Đóng', exact: true }).click()
   await expect(page.getByRole('timer')).toHaveCount(0)
   const previewsBeforeSubmit = quoteRequests.length
+  expect(proposalRequests).toHaveLength(0)
   await submit.click()
   await expect(page.getByText(/Hệ thống đang lấy báo giá mới/)).toBeVisible()
   await expect.poll(() => quoteRequests.length).toBe(previewsBeforeSubmit + 1)
   await expect(submit).toBeEnabled()
-  await expect(hours).toHaveValue('2.5')
-  await expect(appointment).toHaveValue('2026-11-26T14:00')
+  await expect(hours).toHaveValue('02:30')
+  await expect(appointmentDate).toHaveValue('26/11/2026')
+  await expect(appointmentTime).toHaveValue('14:00')
   expect(proposalRequests).toHaveLength(1)
   if (priceChanged) {
     await expect(page.getByText(/Biểu phí đã thay đổi\. Hệ thống đang lấy báo giá mới/)).toBeVisible()
-    await expect(page.locator('.visit-route-fee').getByRole('status')).toHaveText('100.000 đ')
+    await expect(feeAmount).toHaveText('100.000 đ')
   }
   await submit.click()
   await expect(page.getByRole('timer', { name: 'Còn lại đến hạn thanh toán' })).toHaveText('02:10:00')
   expect(proposalRequests[1].quoteId).not.toBe(proposalRequests[0].quoteId)
   if (priceChanged) expect(proposalRequests[1].pricingVersion).toBe('TRAVEL-2')
-  expect(proposalRequests[1]).toMatchObject({ destination: latestDestination, gardenAddress: latestAddress, surveyDurationMinutes: 60 })
+  expect(proposalRequests[1]).toMatchObject({ destination: latestDestination, gardenAddress: latestAddress,
+    surveyDurationMinutes: 60, preparationHours: 2.5, preparationDuration: '02.30', surveyDuration: '01.00',
+    proposedAt: '2026-11-26T07:00:00.000Z' })
   await page.getByRole('timer').locator('..').locator('..').screenshot({ path: testInfo.outputPath('ae-countdown.png') })
 })
 
-test('Admin xem kết quả áp dụng và phí lịch sử ở chế độ chỉ đọc', async ({ page }, testInfo) => {
+test('Administrator reads applied route results and historical fees', async ({ page }, testInfo) => {
   await page.clock.install({ time: new Date('2026-11-30T04:00:00+07:00') })
   await page.clock.pauseAt(new Date('2026-11-30T04:00:01+07:00'))
   const user = { id: 1, fullName: 'Quản trị viên kiểm thử', roles: ['FarmAdministrator'] }
@@ -267,8 +288,9 @@ test('Admin xem kết quả áp dụng và phí lịch sử ở chế độ ch�
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('region', { name: 'Bản đồ tuyến đường khảo sát' })).toBeVisible()
   await expect(dialog.getByRole('searchbox')).toHaveCount(0)
-  await expect(dialog.getByText('10.9, 106.8', { exact: true })).toBeVisible()
-  await expect(dialog.getByRole('link', { name: 'Nông trại' })).toHaveAttribute('href', 'https://www.google.com/maps?q=10.9,106.8')
+  const garden = dialog.locator('dl > div').filter({ has: page.getByText('Địa chỉ nông trại', { exact: true }) })
+  await expect(garden.locator('dd')).toContainText('10.9, 106.8')
+  await expect(garden.getByRole('link', { name: 'Xem trên Google Maps', exact: true })).toHaveAttribute('href', 'https://www.google.com/maps?q=10.9,106.8')
   await expect(dialog.getByRole('table')).toContainText('100.000 đ')
   await expect(dialog.getByRole('table')).toContainText('40 km')
   await expect(dialog.getByText('Chuẩn bị thiết bị cho vườn')).toBeVisible()

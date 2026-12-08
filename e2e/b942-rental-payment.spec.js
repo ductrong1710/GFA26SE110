@@ -55,7 +55,8 @@ for (const width of [1440, 768, 390]) {
             ] } : null,
         } : path === root + '/payments' && !zero && stage !== 'LINK_CREATION_FAILED' ? [
           { orderCode: 69, amountVnd: 5_000_000, status: paid ? 'SUCCEEDED' : stage, checkoutUrl: 'https://checkout.invalid/69', actualLinkExpiresAt: expiresAt },
-        ] : path === '/api/installation-acceptances/7' ? { zones: [{ id: 1, name: 'Zone A' }], devices: [] } : []
+        ] : path === root + '/renewals' ? { admin, zones: [], requests: [] }
+          : path === '/api/installation-acceptances/7' ? { zones: [{ id: 1, name: 'Zone A' }], devices: [] } : []
         await intercepted.fulfill({ json: { success: true, data,
           pagination: new URL(intercepted.request().url()).searchParams.has('page')
             ? { page: 1, pageSize: 20, totalPages: 1, totalItems: 0 } : undefined } })
@@ -118,7 +119,7 @@ for (const width of [1440, 768, 390]) {
       await expect(owner.getByText(/Số dư 0/)).toBeVisible()
       await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toHaveCount(0)
     } finally {
-      await Promise.all(contexts.map(context => context.close()))
+      await Promise.allSettled(contexts.map(context => context.close()))
     }
   })
 }

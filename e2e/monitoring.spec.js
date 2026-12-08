@@ -44,13 +44,13 @@ test('owner reads synchronized measurements and compares sensors while admin mai
     offlineNodes.push(node)
   }
   await login(page, owner.email, password)
-  for (const [i, message] of ['Thiết bị mất kết nối. Nhận dữ liệu gần nhất lúc 10 Jan 2026, 08:00.', 'Thiết bị mất kết nối. Chưa ghi nhận thời gian liên lạc.'].entries()) {
+  for (const [i, message] of ['Thiết bị mất kết nối. Lần nhận dữ liệu gần nhất: 08:00 10/01/2026.', 'Thiết bị mất kết nối và chưa có thời điểm liên lạc.'].entries()) {
     await page.goto('/app/sensors/' + offlineNodes[i].id)
     await expect(page.getByText(message, { exact: true })).toBeVisible()
-    await expect(page.getByRole('table', { name: 'Lịch sử kênh đo' }).getByText('Không có dữ liệu cảm biến theo bộ lọc đã chọn.')).toBeVisible()
+    await expect(page.getByRole('table', { name: 'Lịch sử kênh đo' }).getByText('Không có dữ liệu cảm biến phù hợp với bộ lọc.')).toBeVisible()
   }
   await page.goto('/app/sensors/' + devices[0].id)
-  await expect(page.getByRole('table', { name: 'Kênh cảm biến và số đo mới nhất' }).getByRole('cell', { name: '21', exact: true })).toBeVisible()
+  await expect(page.getByRole('table', { name: 'Kênh cảm biến và kết quả đo mới nhất' }).getByRole('cell', { name: '21', exact: true })).toBeVisible()
   await expect(page.getByRole('table', { name: 'Lịch sử kênh đo' }).getByRole('cell', { name: '21', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cấu hình ngưỡng' })).toHaveCount(0)
   for (let i = 1; i <= 18; i++) await post('/api/farms/' + farm.id + '/zones', { name: 'Additional orchard ' + i })
@@ -63,7 +63,7 @@ test('owner reads synchronized measurements and compares sensors while admin mai
   })])
   await page.goto('/app/sensor-data/compare-zones')
   await page.getByLabel('Loại cảm biến').selectOption(String(unknownUnit.id))
-  await expect(page.getByRole('alert').filter({ hasText: 'Chỉ so sánh số đo cùng loại và đơn vị.' })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: 'Chỉ có thể so sánh kết quả đo cùng loại và đơn vị.' })).toBeVisible()
   await expect(page.getByRole('table', { name: 'Tổng hợp so sánh cảm biến' })).toHaveCount(0)
   const lastBatch = page.waitForResponse(res => {
     const url = new URL(res.url())
@@ -87,13 +87,13 @@ test('owner reads synchronized measurements and compares sensors while admin mai
     await login(admin, process.env.SEED_ADMIN_EMAIL, adminPassword)
     await admin.goto('/app/sensors/' + devices[0].id)
     await admin.getByRole('button', { name: 'Cấu hình ngưỡng' }).click()
-    await admin.getByLabel('Lớn nhất', { exact: true }).fill('35')
+    await admin.getByLabel('Cao nhất', { exact: true }).fill('35')
     const saved = admin.waitForResponse(res => res.request().method() === 'PUT' && res.url().endsWith('/threshold'))
     await admin.getByRole('button', { name: 'Lưu cấu hình' }).click()
     expect((await saved).ok()).toBeTruthy()
     await admin.reload()
-    await admin.getByRole('button', { name: 'Lịch sử ngưỡng' }).click()
-    await expect(admin.getByRole('table', { name: 'Lịch sử cấu hình ngưỡng' }).getByRole('cell', { name: '35', exact: true })).toBeVisible()
+    await admin.getByRole('button', { name: 'Lịch sử ngưỡng cảnh báo' }).click()
+    await expect(admin.getByRole('table', { name: 'Cấu hình ngưỡng đã ghi nhận' }).getByRole('cell', { name: '35', exact: true })).toBeVisible()
     const at = new Date().toISOString()
     const abnormal = await request.post(base + '/api/device/gateways/' + gateway.id + '/sync', {
       headers: { 'X-Gateway-Code': gateway.code, 'X-Api-Key': credential.apiKey },
@@ -107,17 +107,17 @@ test('owner reads synchronized measurements and compares sensors while admin mai
       return tab.getByRole('dialog', { name: 'Chi tiết cảnh báo' })
     }
     const ownerAlert = await openAlert(page)
-    await expect(ownerAlert.getByRole('button', { name: 'Tiếp nhận' })).toHaveCount(0)
+    await expect(ownerAlert.getByRole('button', { name: 'Ghi nhận' })).toHaveCount(0)
     const adminAlert = await openAlert(admin)
-    await adminAlert.getByRole('button', { name: 'Tiếp nhận' }).click()
-    await expect(adminAlert.getByRole('region', { name: 'Lịch sử cảnh báo' }).getByText('Đã tiếp nhận', { exact: true })).toBeVisible()
+    await adminAlert.getByRole('button', { name: 'Ghi nhận' }).click()
+    await expect(adminAlert.getByRole('region', { name: 'Lịch sử cảnh báo' }).getByText('Đã ghi nhận', { exact: true })).toBeVisible()
     await adminAlert.getByLabel('Ghi chú xử lý').fill('Checked orchard thermometer')
     await adminAlert.getByRole('button', { name: 'Thêm ghi chú xử lý' }).click()
     await expect(adminAlert.getByText('Checked orchard thermometer', { exact: true })).toBeVisible()
     await adminAlert.getByRole('button', { name: 'Đóng cảnh báo' }).click()
     await expect(adminAlert.getByRole('region', { name: 'Lịch sử cảnh báo' }).getByText('Đã đóng', { exact: true })).toBeVisible()
     const history = (await openAlert(page)).getByRole('region', { name: 'Lịch sử cảnh báo' })
-    for (const action of ['Đã phát hiện cảnh báo', 'Đã tiếp nhận', 'Ghi chú xử lý', 'Đã đóng', 'Checked orchard thermometer']) {
+    for (const action of ['Đã phát hiện cảnh báo', 'Đã ghi nhận', 'Ghi chú xử lý', 'Đã đóng', 'Checked orchard thermometer']) {
       await expect(history.getByText(action, { exact: true })).toBeVisible()
     }
     async function syncValue(value) {
@@ -130,14 +130,14 @@ test('owner reads synchronized measurements and compares sensors while admin mai
       expect(response.ok()).toBeTruthy()
     }
     await page.goto('/app/sensors/' + devices[0].id)
-    const latest = page.getByRole('table', { name: 'Kênh cảm biến và số đo mới nhất' })
+    const latest = page.getByRole('table', { name: 'Kênh cảm biến và kết quả đo mới nhất' })
     await expect(latest.getByRole('cell', { name: '40', exact: true })).toBeVisible()
     await syncValue(31)
     await Promise.all([latest, page.getByRole('table', { name: 'Lịch sử kênh đo' })].map(table =>
       expect(table.getByRole('cell', { name: '31', exact: true })).toBeVisible({ timeout: 10000 })))
     await page.goto('/app/sensor-data')
     await page.getByLabel('Loại cảm biến').selectOption(String(type.id))
-    const readings = page.getByRole('table', { name: 'Số đo cảm biến' })
+    const readings = page.getByRole('table', { name: 'Kết quả đo cảm biến' })
     await expect(readings.getByRole('cell', { name: '31 C', exact: true })).toBeVisible()
     await syncValue(32)
     await expect(readings.getByRole('cell', { name: '32 C', exact: true })).toBeVisible({ timeout: 10000 })
