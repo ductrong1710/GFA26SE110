@@ -401,6 +401,8 @@ Hết SLA hoặc bị thay người thì AE tải lại hồ sơ và căn cứ l
 
 #### Bước 03 · AE tiếp nhận và chọn hình thức
 
+**Bổ sung Frontend 08/12/2026 — UNVERIFIED (chỉ rà source).** AE đang được giao và xử lý hồ sơ được mở nút/dialog đổi hình thức khi API cho phép `canChangeProcessingChannel`; có đề xuất tại vườn chưa rút không tự chặn thao tác. Nộp vẫn kiểm phiên bản, lý do rút khi bắt buộc, đối soát PayOS và cấm đổi sau xuất phát/thanh toán theo Backend. HTTP 409 yêu cầu đối chiếu trạng thái mới; không sửa lịch sử đề xuất cũ. Chưa chạy lại B912 sau sửa.
+
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** AE đã nhận hồ sơ và thống nhất hình thức với khách.
 
 ##### Thông tin đầu vào
@@ -1615,6 +1617,8 @@ Khi bắt đầu lắp đặt hoặc sửa chữa theo luồng cũ, Backend ki�
 
 #### Bước 16 · Xác nhận vị trí và kết nối
 
+**Bổ sung Frontend 08/12/2026 — UNVERIFIED (chỉ rà source).** KTV còn quyền trên job/serial nhập vị trí, điểm AE, GPS gốc, lý do điều chỉnh, ghi chú và cấu hình. Khi dùng Back rồi Forward trong cùng tab, bản nháp theo tài khoản + job + serial khôi phục ngoài component route cùng revision ban đầu. Chỉ lưu API thành công mới xóa nháp; nút Hủy chủ động bỏ nháp, đăng xuất/đổi tài khoản xóa toàn bộ nháp. Tải lại toàn bộ trang làm mất nháp bộ nhớ. Nháp không ghi dữ liệu nghiệp vụ hay lịch sử trước khi lưu. Nếu API báo 409, giữ nháp và lỗi để đối chiếu; KTV có thể Hủy rồi mở lại để lấy trạng thái/revision mới. Quyền, ranh giới, serial và revision vẫn được kiểm. Ba ca 390/768/1440 giữ kiểm tra Back/Forward và thêm bỏ nháp, chưa thực thi sau sửa.
+
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Thiết bị đã đặt vào phạm vi cần xác minh.
 
 ##### Thông tin đầu vào
@@ -2786,6 +2790,8 @@ Dùng bản báo cáo và nghiệm thu hiện hành khi kích hoạt Zone. Ranh 
 
 #### Bước 27 · Gia hạn
 
+**Bổ sung Frontend 08/12/2026 — UNVERIFIED (chỉ rà source).** Khi Owner/Admin mở yêu cầu có enum API `Completed`, UI coi yêu cầu đã đóng như `Rejected`/`Cancelled`: không hiển thị hạn xử lý, hủy hay đối soát cho yêu cầu hoàn tất. Nhãn vẫn là “Đã gia hạn”, phụ lục và lịch sử còn truy cập được. Ngoại lệ đối soát Admin cho `Cancelled` giữ nguyên; không thay đổi tiền, kỳ thuê hoặc phụ lục. Chưa có bằng chứng thực thi cho thay đổi này.
+
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Worker nhắc từng Zone trong cửa sổ bảy ngày trước hạn. Mỗi người nhận chỉ có một nhắc cho mỗi mốc kỳ thuê. Owner nhận liên kết gia hạn đúng Zone. Admin nhận thông tin chủ thuê và trạng thái yêu cầu.
 
 ##### Thông tin đầu vào
@@ -2887,6 +2893,8 @@ Snapshot serial, Farm/Zone, lịch, mốc thực thu và tình trạng từng th
 6. Sau khi về HQ và duyệt báo cáo, Admin tiếp nhận từng serial rồi kiểm kê. Serial tốt vào tồn khả dụng, serial hỏng vào chờ sửa chữa. Hoàn tất nếu đã xử lý đủ serial. Một chuyến còn thiếu kết thúc ở `Incomplete` sau khi Admin ghi phương án tiếp tục.
 
 <a id="b98-bay-kiem-tra"></a>
+
+**Bổ sung Frontend 08/12/2026 — UNVERIFIED (chỉ rà source).** Nút thu hồi dùng trực tiếp nhãn tiếng Việt đã ánh xạ (Xuất phát, Đổi lịch hoặc KTV, Hủy lịch). Chỉ các action API cho phép và đúng quyền mới được hiển thị; renderer không đổi trạng thái, dữ liệu hoặc lịch sử chuyến. Hành trình public sau bước xuất phát vẫn chưa được kiểm chứng sau sửa.
 
 ##### Luồng thay thế 29.1 · Thu hồi riêng một Zone
 
