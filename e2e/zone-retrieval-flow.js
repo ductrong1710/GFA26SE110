@@ -27,7 +27,7 @@ export async function verifyZoneRetrieval({ api, browser, baseURL, request, data
     expect(scope.protected.filter(item => item.zoneId === null)).toHaveLength(2)
   } else expect(scope.eligible.some(item => item.zoneId === null)).toBe(true)
   await screen.getByRole('checkbox', { name: zone.name, exact: true }).check()
-  if (!checkZoneId) await screen.getByRole('checkbox', { name: 'Thiết bị dùng chung cấp Farm' }).check()
+  if (!checkZoneId) await screen.getByRole('checkbox', { name: 'Thiết bị dùng chung cấp nông trại' }).check()
   await screen.getByLabel('Trụ sở').selectOption(officeCode)
   await screen.getByLabel('Giờ hẹn tại nông trại (UTC+7)').fill(vietnamDate(appointment))
   await screen.getByLabel('Thời gian chuẩn bị (phút)').fill('20')
@@ -67,7 +67,7 @@ export async function verifyZoneRetrieval({ api, browser, baseURL, request, data
     await confirm(ktv, 'Bắt đầu thu hồi')
     for (const item of serials) {
       const card = ktv.locator('.retrieval-device').filter({ hasText: item.serial })
-      await card.getByRole('button', { name: 'Ghi nhận serial' }).click()
+      await card.getByRole('button', { name: 'Ghi nhận số sê-ri' }).click()
       const dialog = ktv.getByRole('dialog')
       await dialog.getByLabel('Tình trạng tại nông trại').selectOption('Removed')
       await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click()
@@ -96,7 +96,7 @@ export async function verifyZoneRetrieval({ api, browser, baseURL, request, data
       await expect(card.getByText('Đã nhập kho')).toBeVisible()
     }
     await confirm(admin, 'Kết thúc chuyến')
-    await expect.poll(async () => (await read(adminAccount, endpoint)).status).toBe('Hoàn tất')
+    await expect.poll(async () => (await read(adminAccount, endpoint)).status).toBe('Completed')
     await ktv.reload()
     await expect(ktv.getByText('Đã hoàn tất', { exact: true })).toBeVisible()
     for (const width of [390, 768, 1440]) {
@@ -117,7 +117,7 @@ async function verifyTechnicalFlight({ page, api, request, data, read, owner, te
   await page.getByRole('tab', { name: 'Bay kiểm tra' }).click()
   const equipment = await read(technician, endpoint + '/flight-equipment/' + checkZoneId)
   expect(equipment).toHaveLength(1)
-  await page.getByRole('combobox', { name: 'UAV và Gateway' }).selectOption(String(gateway.id))
+  await page.getByRole('combobox', { name: 'UAV và bộ thu dữ liệu' }).selectOption(String(gateway.id))
   const occursAt = new Date(onSite.getTime() + 10 * 60000)
   await page.getByLabel('Bắt đầu bay (UTC+7)').fill(vietnamDate(occursAt))
   await page.getByLabel('Kết thúc dự kiến (UTC+7)').fill(vietnamDate(onSite.getTime() + 20 * 60000))

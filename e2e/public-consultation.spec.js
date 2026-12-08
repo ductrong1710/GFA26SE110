@@ -436,7 +436,7 @@ async function verifyRentalRenewal({ api, request, data, read, admin, adminAccou
   const before = await read(owner, contract)
   const initialZone = before.zonePeriods.find(zone => zone.zoneId === zoneId)
   await ownerPage.goto(screen)
-  const renewal = ownerPage.getByRole('heading', { name: 'Gia hạn thuê theo Zone' })
+  const renewal = ownerPage.getByRole('heading', { name: 'Gia hạn thuê theo khu vực' })
   await expect(renewal).toBeVisible()
   await ownerPage.getByRole('button', { name: 'Gia hạn ngay' }).click()
   await ownerPage.getByRole('dialog').getByLabel('Thời lượng gia hạn').fill('1')
@@ -469,8 +469,12 @@ async function verifyRentalRenewal({ api, request, data, read, admin, adminAccou
   expect(Date.parse(updated.zonePeriods.find(zone => zone.zoneId === zoneId).endsAt)).toBeGreaterThan(Date.parse(initialZone.endsAt))
   expect(updated.zonePeriods.filter(zone => zone.zoneId !== zoneId)).toEqual(before.zonePeriods.filter(zone => zone.zoneId !== zoneId))
   await ownerPage.reload()
-  await ownerPage.locator('#rental-renewals summary').click()
-  await expect(ownerPage.getByRole('button', { name: 'Xem phụ lục' })).toBeVisible()
+  const completedRenewal = ownerPage.locator('#rental-renewals details').filter({
+    has: ownerPage.locator('summary').filter({ hasText: new RegExp('^#' + payment.id + ' ·') }),
+  })
+  await expect(completedRenewal).toBeVisible()
+  if (!(await completedRenewal.evaluate(element => element.open))) await completedRenewal.locator('summary').click()
+  await expect(completedRenewal.getByRole('button', { name: 'Xem phụ lục' })).toBeVisible()
   for (const width of [390, 768, 1440]) {
     await ownerPage.setViewportSize({ width, height: 940 })
     await renewal.scrollIntoViewIfNeeded()
@@ -489,7 +493,7 @@ async function verifyAssistedRenewal({ api, request, data, read, admin, adminAcc
   await ownerPage.clock.setFixedTime(now)
   const screen = '/app/rental-contracts/electronic/' + contract.split('/').at(-1) + '?renewZone=' + expired.zoneId
   await ownerPage.goto(screen, { waitUntil: 'domcontentloaded' })
-  await expect(ownerPage.getByRole('heading', { name: 'Gia hạn thuê theo Zone' })).toBeVisible()
+  await expect(ownerPage.getByRole('heading', { name: 'Gia hạn thuê theo khu vực' })).toBeVisible()
   await expect(ownerPage.getByRole('button', { name: 'Hỗ trợ gia hạn sau hạn' })).toHaveCount(0)
   await admin.goto(screen, { waitUntil: 'domcontentloaded' })
   await admin.getByRole('button', { name: 'Hỗ trợ gia hạn sau hạn' }).click()
@@ -497,7 +501,7 @@ async function verifyAssistedRenewal({ api, request, data, read, admin, adminAcc
   await dialog.getByLabel('Thời lượng gia hạn').fill('1')
   await dialog.getByLabel('Đơn vị').selectOption('days')
   await dialog.getByLabel('Lý do').fill('Customer accepted the assisted renewal.')
-  await dialog.getByRole('button', { name: 'Tạo yêu cầu và link 24 giờ' }).click()
+  await dialog.getByRole('button', { name: 'Tạo yêu cầu và liên kết 24 giờ' }).click()
   await expect(admin.getByRole('link', { name: 'Mở liên kết PayOS' })).toBeVisible()
   const payment = (await read(adminAccount, path)).requests.find(row => row.zoneId === expired.zoneId)
   expect(payment.assisted).toBe(true)
@@ -623,7 +627,7 @@ async function verifyNoWorkConversion({ read, write, admin, adminAccount, engine
   }
   await ownerPage.getByRole('checkbox', { name: 'Tôi đồng ý với kết quả chuyển đổi đã ghi nhận.' }).check()
   await ownerPage.getByRole('button', { name: 'Xác nhận kết quả', exact: true }).click()
-  await expect.poll(async () => (await read(owner, path)).request.status).toBe('Hoàn tất')
+  await expect.poll(async () => (await read(owner, path)).request.status).toBe('Completed')
   const after = await read(owner, zonePath + '/eligibility')
   const completed = await read(owner, path)
   expect(after.crop).toBe(crop)
@@ -801,7 +805,7 @@ async function verifyFieldConversion({ api, request, data, read, write, admin, a
   expect((await read(owner, path)).request.status).toBe('AwaitingPayment')
   await callback(order.amountVnd, order.paymentLinkId)
   await callback(order.amountVnd, order.paymentLinkId)
-  await expect.poll(async () => (await read(owner, path)).request.status).toBe('Hoàn tất')
+  await expect.poll(async () => (await read(owner, path)).request.status).toBe('Completed')
   const finished = await read(owner, path)
   expect(finished.result.pdfSha256).toMatch(/^[a-f0-9]{64}$/)
   const pdf = await request.get(api + '/api' + path + '/settlements/' + finished.result.version + '/pdf',

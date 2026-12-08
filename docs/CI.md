@@ -87,6 +87,16 @@ review.
 These five assertions remain enabled. Updating labels or removing a failing
 assertion would not repair either application behavior.
 
+### Additional renewal-state finding from source review
+
+`RentalRenewals.jsx` includes the display label `Hoàn tất` in its `closed` status
+list, while the API returns `Completed`. A completed request consequently remains
+expanded and can still display cancellation, reconciliation and deadline controls.
+Use the API enum in business-state conditions and translate only the displayed
+label. This source finding is separate from the five failing mock assertions;
+the repair does not change application code. The public browser scenario opens the
+specific renewal only when needed and still verifies access to its appendix.
+
 ### Legacy real-API fixtures still need shared Farm hardware
 
 `inventory-catalog`, `online-consultation-postgres` and the PostgreSQL case in
@@ -111,6 +121,16 @@ total while retaining the original Zone CropFlex fee and policy assertions.
 The existing `verifyRentalReport` helper currently handles `farmKit` inside its
 optional Sensor Gateway branch; a standard fixture must also support adding the
 Farm pair when no Sensor Gateway is supplied.
+
+### The onsite helper needs an onsite form path
+
+The final default paid-onsite attempt reaches the report editor, then stops at
+`verifyRentalReport` filling `Tình trạng trang trại`. The current form intentionally
+omits that field for a new `ON_SITE` survey and exposes onsite verification fields
+instead. Update the helper's `onSite` branch against those fields and keep its
+survey evidence and report lifecycle assertions. This scenario has not yet reached
+the Farm-device submission guard or the later report-approval steps; do not count
+those downstream steps as verified.
 
 ### Coverage in GitHub Actions
 

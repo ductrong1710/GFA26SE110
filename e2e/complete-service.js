@@ -5,29 +5,29 @@ import { vietnamDateTimeInput } from '../src/utils/display.js'
 
 export async function completeService(owner, admin, technician, jobId, cycle, reason, work, replacement) {
   async function openJob(page) {
-    await page.getByRole('link', { name: 'Bảo trì và sửa chữa', exact: true }).click()
+    await page.getByRole('link', { name: 'Công việc dịch vụ', exact: true }).click()
     await page.getByRole('button', { name: 'Mở công việc dịch vụ #' + jobId, exact: true }).click()
   }
   await openJob(technician)
   await technician.getByRole('button', { name: 'Bắt đầu công việc dịch vụ' }).click()
-  await technician.getByLabel('Ghi chú phương án dịch vụ').fill(work)
+  await technician.getByLabel('Ghi chú phương án', { exact: true }).fill(work)
   if (replacement) await technician.getByLabel('Thiết bị thay thế').selectOption(replacement.code)
   await technician.getByRole('button', { name: 'Gửi phương án dịch vụ' }).click()
-  await expect(technician.getByRole('heading', { name: /Phương án #\d+ · Phiên bản \d+ · Đã đề xuất/ })).toBeVisible()
+  await expect(technician.getByRole('heading', { name: /Phương án #\d+ · Đã đề xuất/ })).toBeVisible()
   await openJob(admin)
-  await admin.getByLabel('Ghi chú duyệt phương án').fill('Service method checked')
+  await admin.getByLabel('Ghi chú khi duyệt phương án', { exact: true }).fill('Service method checked')
   await admin.getByRole('button', { name: 'Duyệt phương án dịch vụ' }).click()
-  await expect(admin.getByRole('heading', { name: /Phương án #\d+ · Phiên bản \d+ · Đã duyệt/ })).toBeVisible()
+  await expect(admin.getByRole('heading', { name: /Phương án #\d+ · Đã duyệt/ })).toBeVisible()
   await openJob(technician)
-  const evidence = ['Thỏa thuận dịch vụ đã ký']
-  if (replacement) evidence.push('Ảnh số sê-ri thiết bị cũ', 'Ảnh số sê-ri thiết bị mới')
+  const evidence = ['Biên bản thỏa thuận dịch vụ đã ký']
+  if (replacement) evidence.push('Minh chứng số sê-ri thiết bị cũ', 'Minh chứng số sê-ri thiết bị mới')
   for (const label of evidence) {
     const group = technician.getByRole('group', { name: label })
     await group.getByLabel('Thêm ảnh minh chứng').setInputFiles({ name: 'evidence.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64') })
     await expect(group.getByAltText('Ảnh minh chứng 1')).toBeVisible()
   }
   await technician.getByRole('button', { name: 'Ghi nhận thực hiện phương án' }).click()
-  const report = technician.getByRole('region', { name: 'Báo cáo dịch vụ của kỹ thuật viên' })
+  const report = technician.getByRole('region', { name: 'Báo cáo của kỹ thuật viên' })
   await report.getByLabel('Nguyên nhân', { exact: true }).fill(reason)
   await report.getByLabel('Công việc đã thực hiện').fill(work)
   await report.getByLabel('Linh kiện đã sử dụng').fill('None')
@@ -43,12 +43,12 @@ export async function completeService(owner, admin, technician, jobId, cycle, re
   await openJob(owner)
   await owner.getByRole('button', { name: revision }).click()
   await owner.getByLabel('Ghi chú quyết định').fill('Dock is working again')
-  await owner.getByRole('button', { name: 'Xác nhận nghiệm thu' }).click()
-  await expect(owner.getByText('Đã ghi nhận quyết định dịch vụ.')).toBeVisible()
+  await owner.getByRole('button', { name: 'Xác nhận vận hành' }).click()
+  await expect(owner.getByText('Đã ghi nhận quyết định xử lý.')).toBeVisible()
   await openJob(admin)
   await admin.getByRole('button', { name: revision }).click()
   await admin.getByLabel('Ghi chú quyết định').fill('Verified successful tests and owner confirmation')
-  await admin.getByRole('button', { name: 'Phê duyệt kết quả dịch vụ' }).click()
+  await admin.getByRole('button', { name: 'Duyệt kết quả dịch vụ' }).click()
   if (replacement) await expect(admin.getByText('Đã ghi nhận thay thế thiết bị.', { exact: true })).toBeVisible()
   await expect(admin.getByRole('region', { name: 'Công việc dịch vụ #' + jobId, exact: true }).getByText('Đã đóng', { exact: true })).toBeVisible()
 }
@@ -112,7 +112,7 @@ export async function verifyRepair({ browser, request, baseURL, origin, owner, s
     await admin.page.getByLabel('Lịch hẹn').fill(vietnamDateTimeInput(appointment.toISOString()))
     await admin.page.getByLabel('Ghi chú phân công').fill('Kiểm tra nguồn UAV tại Farm và sửa đầu nối.')
     await admin.page.getByRole('button', { name: 'Tạo công việc dịch vụ' }).click()
-    const receipt = admin.page.getByText(/Công việc dịch vụ #\d+ created/)
+    const receipt = admin.page.getByText(/Công việc dịch vụ #\d+ đã tạo\./)
     const jobId = Number((await receipt.innerText()).match(/#(\d+)/)[1])
     await technician.page.goto('/app/service-jobs?jobId=' + jobId)
     const assigned = technician.page.getByRole('region', { name: 'Công việc dịch vụ #' + jobId, exact: true })
@@ -125,7 +125,7 @@ export async function verifyRepair({ browser, request, baseURL, origin, owner, s
     await completeService(owner, admin.page, technician.page, jobId, 1, 'Loose power connector', 'Reseat and check the power connector')
     await owner.goto('/app/device-incidents')
     await owner.getByRole('link', { name: 'Mở sự cố #' + incidentId, exact: true }).click()
-    await expect(owner.getByRole('region', { name: 'Sự cố thiết bị #' + incidentId, exact: true }).getByText('Resolved', { exact: true })).toBeVisible()
+    await expect(owner.getByRole('region', { name: 'Sự cố thiết bị #' + incidentId, exact: true }).getByText('Đã xử lý', { exact: true })).toBeVisible()
   } finally {
     await Promise.all([admin.ctx.close(), technician.ctx.close()])
   }
