@@ -86,7 +86,7 @@ jobs:
             sleep 1
           done
           docker exec browser-postgres pg_isready -h 127.0.0.1 -U auth_test -d postgres
-          conn="Host=127.0.0.1;Port=${TEST_POSTGRES_PORT};Database=postgres;Username=auth_test;Password=$pg_password"
+          conn="Host=127.0.0.1;Port=${TEST_POSTGRES_PORT};Database=postgres;Username=auth_test;Password=$pg_password;"
           echo "TEST_POSTGRES_CONNECTION=$conn" >> "$GITHUB_ENV"
           echo "ConnectionStrings__DefaultConnection=$conn" >> "$GITHUB_ENV"
           echo "Jwt__SecretKey=$(openssl rand -base64 48 | tr -d '\n')" >> "$GITHUB_ENV"
