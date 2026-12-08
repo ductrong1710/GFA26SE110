@@ -95,6 +95,20 @@ class AuthorizedCollectionTargets:
                 raise CollectionAuthorizationError('MISSION_NOT_EXECUTING')
             plan = json.loads(rows[0]['plan'])
             self._check_plan(plan)
+            if plan.get('executionMode') == 'GROUND_COLLECTION':
+                from datetime import datetime, timezone
+                try:
+                    state = self.backend.request('GET', self.backend.root + f'/missions/{mission_id}')
+                except (OSError, ValueError) as exc:
+                    raise CollectionAuthorizationError('GROUND_STATE_UNAVAILABLE') from exc
+                if (not isinstance(state, dict) or type(state.get('id')) is not int or state.get('id') != mission_id or
+                        state.get('executionMode') != 'GROUND_COLLECTION' or
+                        type(state.get('planRevision')) is not int or state.get('planRevision') != plan['planRevision'] or state.get('status') != 'RUNNING'):
+                    raise CollectionAuthorizationError('GROUND_MISSION_NOT_RUNNING_OR_REVISED')
+                now = datetime.now(timezone.utc)
+                if not (datetime.fromisoformat(plan['scheduledStartAt'].replace('Z', '+00:00')) <= now <
+                        datetime.fromisoformat(plan['scheduledEndAt'].replace('Z', '+00:00'))):
+                    raise CollectionAuthorizationError('GROUND_MISSION_OUTSIDE_SCHEDULE')
             if not any(target['deviceCode'] == node['deviceCode'] for target in plan['targets']):
                 raise CollectionAuthorizationError('NODE_OUTSIDE_MISSION_TARGETS')
         return target

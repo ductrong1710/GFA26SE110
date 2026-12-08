@@ -14,6 +14,7 @@ from gateway.backend.provisioning import ProvisioningWorker
 from gateway.backend.offline import OfflineCollection
 from gateway.backend.targets import AuthorizedCollectionTargets, CollectionAuthorizationError
 from gateway.missions.engine import MissionEngine
+from gateway.missions.ground import GroundCollection
 from gateway.navigation.gps import NmeaReceiver
 from gateway.network.routing import RoutedHttp, clock_is_synced, read_sensor_rssi
 from gateway.aircraft.safety import SafetyController as Aircraft
@@ -67,7 +68,8 @@ class Runtime:
         self.media_client = media_client
         self.uploader = VideoUploader(self.store,media_client,contract_enabled=cfg.media_contract_enabled)
         self.engine = MissionEngine(self.store,self.backend,self.safety,self.collector,self.recorder,uav_id=cfg.uav_id,
-                                    authorization=self.authorization)
+                                    authorization=self.authorization, ground_collection_enabled=cfg.ground_collection_enabled)
+        self.ground = GroundCollection(self.engine)
         self.sync = SyncWorker(self.store,self.backend)
         self.telemetry = TelemetryWorker(self.store,self.backend)
         self.result = ResultWorker(self.store,self.backend)
@@ -104,8 +106,10 @@ class Runtime:
         self._schedule[name] = (now+min(300,interval*2**failures), failures)
 
     def _collect(self):
+        if self.ground.step():
+            return
         # A grant authorizes only collection, never launch readiness/consume or flight.
-        missions = self.store.query("SELECT id,plan FROM missions WHERE state='READY' AND result IS NULL") if self.offline else []
+        missions = self.store.query("SELECT id,plan FROM missions WHERE state='READY' AND result IS NULL AND COALESCE(json_extract(plan,'$.executionMode'),'UAV_FLIGHT')<>'GROUND_COLLECTION'") if self.offline else []
         if len(missions) == 1:
             mission_id = missions[0]['id']
             for target in json.loads(missions[0]['plan'])['targets']:
@@ -125,7 +129,7 @@ class Runtime:
                 LOG.warning("node collection delayed device=%s reason=%s", node['deviceCode'], reason)
 
     def _prepare_offline(self):
-        rows=self.store.query("SELECT id FROM missions WHERE state='READY' AND result IS NULL")
+        rows=self.store.query("SELECT id FROM missions WHERE state='READY' AND result IS NULL AND COALESCE(json_extract(plan,'$.executionMode'),'UAV_FLIGHT')<>'GROUND_COLLECTION'")
         if len(rows)==1:
             self.offline.prepare(rows[0]['id'])
 

@@ -38,7 +38,11 @@ def validate_plan(plan, gateway_id):
     if not isinstance(plan, dict):
         raise MissionError("mission object required")
     result = copy.deepcopy(plan)
-    for key in ("id", "uavId", "gatewayId"):
+    mode = result.get("executionMode", "UAV_FLIGHT")
+    if mode not in ("UAV_FLIGHT", "GROUND_COLLECTION"):
+        raise MissionError("unsupported mission execution mode")
+    ground = mode == "GROUND_COLLECTION"
+    for key in (("id", "gatewayId") if ground else ("id", "uavId", "gatewayId")):
         _integer(result.get(key))
     if result["gatewayId"] != gateway_id or result.get("status") != "SCHEDULED":
         raise MissionError("mission gateway or scheduled status mismatch")
@@ -54,7 +58,9 @@ def validate_plan(plan, gateway_id):
     except (KeyError, ValueError, TypeError, AttributeError) as exc:
         raise MissionError("valid UTC-aware mission schedule required") from exc
     waypoints, targets = result.get("waypoints"), result.get("targets")
-    if not isinstance(waypoints, list) or not 1 <= len(waypoints) <= 1000:
+    if ground and (result.get('uavId') is not None or waypoints != []):
+        raise MissionError('ground plans must not contain a UAV or flight waypoints')
+    if not isinstance(waypoints, list) or not (0 if ground else 1) <= len(waypoints) <= 1000:
         raise MissionError("one to 1000 waypoints required")
     if not isinstance(targets, list) or not 1 <= len(targets) <= 1000:
         raise MissionError("one to 1000 collection targets required")
@@ -90,11 +96,13 @@ def validate_plan(plan, gateway_id):
         if not isinstance(target, dict):
             raise MissionError("target object required")
         node = _integer(target.get("sensorNodeId"))
-        waypoint_id = _integer(target.get("waypointId"))
+        waypoint_id = target.get("waypointId") if ground else _integer(target.get("waypointId"))
+        if ground and (waypoint_id is not None or target.get('waypointSequenceNo') is not None):
+            raise MissionError('ground targets must not reference flight waypoints')
         code = target.get("deviceCode")
         if not isinstance(code, str) or not code.strip() or len(code.encode()) > 64 or any(ord(c) < 32 for c in code):
             raise MissionError("target device identity required")
-        if node in node_ids or code in codes or waypoint_id not in ids:
+        if node in node_ids or code in codes or (waypoint_id is not None and waypoint_id not in ids):
             raise MissionError("duplicate target or unknown waypoint")
         node_ids.add(node)
         codes.add(code)
@@ -107,11 +115,12 @@ def validate_plan(plan, gateway_id):
 
 
 class MissionEngine:
-    def __init__(self, store, backend, safety, collector=None, video=None, *, uav_id=None, authorization=None):
+    def __init__(self, store, backend, safety, collector=None, video=None, *, uav_id=None, authorization=None, ground_collection_enabled=False):
         self.store, self.backend, self.safety = store, backend, safety
         self.collector, self.video = collector, video
         self.uav_id = uav_id
         self.authorization = authorization
+        self.ground_collection_enabled = ground_collection_enabled
         self.session = secrets.token_hex(16)
         self._lock = threading.RLock()
 
@@ -134,7 +143,7 @@ class MissionEngine:
 
     def _validate(self, payload):
         plan = validate_plan(payload, self.backend.gateway_id)
-        if self.uav_id is not None and plan["uavId"] != self.uav_id:
+        if plan.get("executionMode") != "GROUND_COLLECTION" and self.uav_id is not None and plan["uavId"] != self.uav_id:
             raise MissionError("mission belongs to another UAV")
         return plan
 
@@ -152,6 +161,8 @@ class MissionEngine:
                     self._state(rows[0]['id'], 'RETIRED', 'backend no longer offers unconsumed plan')
                 return None
             plan = self._validate(payload)
+            if plan.get("executionMode") == "GROUND_COLLECTION" and not self.ground_collection_enabled:
+                raise MissionError("GROUND_COLLECTION_DISABLED")
             self._authorize(plan)
             if rows and rows[0]["id"] != plan["id"]:
                 self._state(rows[0]['id'], 'RETIRED', 'backend offers another unconsumed plan')
@@ -171,9 +182,12 @@ class MissionEngine:
                     db.execute("INSERT INTO waypoints(mission_id,id,sequence_no,payload) VALUES(?,?,?,?)",
                                (plan["id"], waypoint["id"], waypoint["sequenceNo"], json.dumps(waypoint)))
                 db.execute("INSERT INTO recovery_journal(mission_id,state,details,created_at) VALUES(?,'DOWNLOADED','plan committed before acknowledgment',?)", (plan["id"], now))
-            response = self.backend.request("POST", self.backend.root + f"/missions/{plan['id']}/downloaded")
+            body = {"planRevision": plan["planRevision"]} if plan.get("executionMode") == "GROUND_COLLECTION" else None
+            response = self.backend.request("POST", self.backend.root + f"/missions/{plan['id']}/downloaded", body)
             if not isinstance(response, dict) or response.get("id") != plan["id"] or response.get("status") != "SCHEDULED":
                 raise MissionError("download acknowledgment mismatch")
+            if body is not None and (type(response.get("id")) is not int or type(response.get("planRevision")) is not int or response.get("planRevision") != plan["planRevision"] or response.get("executionMode") != "GROUND_COLLECTION"):
+                raise MissionError("ground download revision or mode mismatch")
             self._state(plan["id"], "READY", expected="DOWNLOADED")
             return plan
 
@@ -203,6 +217,8 @@ class MissionEngine:
             if row["state"] != "READY" or self.safety.airborne_possible:
                 raise MissionError("mission is not ready")
             plan = self._validate(json.loads(row["plan"]))
+            if plan.get("executionMode") == "GROUND_COLLECTION":
+                raise MissionError("ground missions do not use aircraft readiness")
             self._authorize(plan)
             self.safety.prepare()
             self.safety.preflight()
@@ -270,12 +286,13 @@ class MissionEngine:
 
     def recover(self):
         with self._lock:
-            rows = self.store.query("SELECT id,state FROM missions WHERE state NOT IN ('READY','DOWNLOADED','RESULT_PENDING','COMPLETED','FAILED','CANCELLED','REPORTED','RETIRED')")
-            for row in rows:
+            rows = self.store.query("SELECT id,state,plan FROM missions WHERE state NOT IN ('READY','DOWNLOADED','RESULT_PENDING','COMPLETED','FAILED','CANCELLED','REPORTED','RETIRED')")
+            flight_rows = [row for row in rows if json.loads(row["plan"]).get("executionMode") != "GROUND_COLLECTION"]
+            for row in flight_rows:
                 self._state(row["id"], "RECOVERY_REQUIRED", "restart does not resume flight")
-            if rows:
+            if flight_rows:
                 self.safety.recover()
-            return [row["id"] for row in rows]
+            return [row["id"] for row in flight_rows]
 
     def reconcile(self, mission_id, operator_confirmed=False):
         with self._lock:

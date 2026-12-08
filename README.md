@@ -2,7 +2,7 @@
 
 Ground gateway for GFA26SE110, branch `pi`, with code at the repository root. The current hardware target is Raspberry Pi 4 Model B 4 GB running Raspberry Pi OS Lite 64-bit. Runtime uses Python 3.11+, SQLite WAL and bounded HTTP/UDP from the standard library.
 
-**Current scope: IoT roadmap Phase13, CSI capture/device video on the existing feature structure, including provisioning, dynamic measurements and opt-in offline grants.** DJI Tello SDK, flight correction, route execution and video stream control remain removed. No replacement aircraft controller exists. Flight commands return `AIRCRAFT_CONTROLLER_NOT_CONFIGURED`; neither configuration flags nor an approved Backend plan enable flight. Optional CSI recording uses an explicit ground command and fresh Backend policy; real camera hardware is not yet verified.
+**Current scope: Phase 2 Ground Collection missions plus IoT roadmap Phase13 CSI capture/device video, provisioning, dynamic measurements and opt-in offline grants.** DJI Tello SDK, flight correction, route execution and video stream control remain removed. No replacement aircraft controller exists. Flight commands return `AIRCRAFT_CONTROLLER_NOT_CONFIGURED`; neither configuration flags nor an approved Backend plan enable flight. Optional CSI recording uses an explicit ground command and fresh Backend policy; real camera hardware is not yet verified.
 
 Manifest synchronization is disabled by default. [Driver catalog setup and recovery](docs/api/driver-catalog.md) explains authenticated discovery, explicit source mapping and durable retry. Reports never publish trusted releases or authorize sensor collection. Existing installation catalog identifiers are retained.
 
@@ -28,7 +28,7 @@ Use the venv interpreter for all commands. The demonstrations need no credential
 | Command | Current behavior |
 |---|---|
 | `simulate`, `dry-run` | Ground-only loopback demo; no physical network/device |
-| `service` | Sensor registration/collection, heartbeat, plan download and durable delivery; no launch |
+| `service` | Sensor registration/collection, heartbeat, plan download, opt-in ground mission execution and durable delivery; no aircraft launch |
 | `bench` | Reports controller unavailable without opening an aircraft connection |
 | `diagnose` | Checks configured sensor/WAN address, route, AP capability and Backend heartbeat; flight always blocked |
 | `gps-status` | Optional receiver position/quality; no aircraft control |
@@ -43,11 +43,26 @@ Physical ground commands take `--config /etc/pi-gateway/gateway.json` before the
 ## Preserved data contracts
 
 - Sensor identity/token/farm/zone checks and SQLite commit before ACK remain unchanged.
-- Ground samples retain `missionId=null`, original measurement identity/time/payload and unresolved time handling.
+- Background samples retain `missionId=null`; explicitly authorized `GROUND_COLLECTION` samples carry their real mission ID. Both retain original measurement identity/time/payload and unresolved time handling.
 - Persisted outbox bodies/batch keys remain immutable; each returned identity/index is checked. Rejected data is retained.
 - Mission download/revision, launch approval/consume protocol and recovery journal remain; production readiness/consume cannot proceed without a controller. Existing uncertain launch/flight intent is never cleared automatically.
-- Pending telemetry/result delivery and video metadata/files/upload sessions remain readable. Phase12 adds SQLite migration003; existing migrations are unchanged.
+- Pending telemetry/result delivery and video metadata/files/upload sessions remain readable. Additive SQLite migration004 records ground attempt intent; migrations001–003 are unchanged.
 - GPS UART and authenticated ESP32 UDP input remain optional, with three-second local GPS logs. They no longer drive aircraft correction.
+
+## Ground Collection missions
+
+Set `ground_collection_enabled: true` (or `GROUND_COLLECTION_ENABLED=true`) only
+with an online network profile, current Backend credentials and explicit trusted
+ESP8266 mappings. The default remains false. `uav_id` may be null in this mode;
+keep `GROUND_TEST_MODE=true`, `DRY_RUN=true`, and offline collection disabled.
+These safety flags block aircraft control, not real authorized sensor reads.
+
+The service downloads `GROUND_COLLECTION` plans, acknowledges their revision,
+starts through `/ground/start` inside the scheduled window, collects only mission
+targets, and completes only after data and attempt ACKs. It resumes ground work
+after restart without aircraft recovery. Existing UAV plans remain blocked by
+`AIRCRAFT_CONTROLLER_NOT_CONFIGURED`. See [Ground mission contract and deployment
+checklist](docs/api/GROUND_COLLECTION.md) for outcomes, recovery and limitations.
 
 ## Documentation
 

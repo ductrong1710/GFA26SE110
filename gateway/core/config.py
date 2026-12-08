@@ -82,7 +82,7 @@ class Settings:
     backend_url: str
     gateway_code: str
     gateway_id: int
-    uav_id: int
+    uav_id: int | None
     sensor_interface: str
     sensor_ip: str
     sensor_subnet: str
@@ -102,6 +102,7 @@ class Settings:
     network_profile: str = 'full_online'
     driver_catalog_enabled: bool = False
     provisioning_enabled: bool = False
+    ground_collection_enabled: bool = False
     offline_collection_enabled: bool = False
     camera_enabled: bool = False
     camera_executable: str = 'rpicam-vid'
@@ -126,6 +127,7 @@ class Settings:
             'GROUND_TEST_MODE': ('ground_test', _boolean), 'DRY_RUN': ('dry_run', _boolean),
             'DRIVER_CATALOG_ENABLED': ('driver_catalog_enabled', _boolean),
             'PROVISIONING_ENABLED': ('provisioning_enabled', _boolean),
+            'GROUND_COLLECTION_ENABLED': ('ground_collection_enabled', _boolean),
             'OFFLINE_COLLECTION_ENABLED': ('offline_collection_enabled', _boolean),
             'CAMERA_ENABLED': ('camera_enabled', _boolean),
             'CAMERA_EXECUTABLE': ('camera_executable', str),
@@ -139,7 +141,11 @@ class Settings:
         root = urlsplit(values["backend_url"])
         if root.scheme != "https" or not root.hostname or root.username or root.password or root.query or root.fragment or root.path not in ("","/"):
             raise ValueError("use the HTTPS backend origin")
-        for key in ("gateway_id","uav_id","min_free_bytes","video_max_bytes","db_max_bytes"):
+        values.setdefault('ground_collection_enabled', False)
+        values.setdefault('uav_id', None)
+        if values['uav_id'] is None and not values['ground_collection_enabled']:
+            raise ValueError('uav_id required unless ground collection is enabled')
+        for key in ("gateway_id","min_free_bytes","video_max_bytes","db_max_bytes") + (() if values['uav_id'] is None else ('uav_id',)):
             if type(values[key]) is not int or values[key] < 1:
                 raise ValueError("invalid configuration field " + key)
         if not isinstance(values["gateway_code"],str) or not re.fullmatch(r"[!-~]{1,100}",values["gateway_code"]):
@@ -155,6 +161,8 @@ class Settings:
         if profile not in ('full_online', 'sensor_offline', 'shared_infrastructure'):
             raise ValueError('invalid network_profile')
         offline = profile == 'sensor_offline'
+        if offline and values['ground_collection_enabled']:
+            raise ValueError('ground collection requires an online network profile')
         if offline:
             if interfaces[1] is not None or values.get('wan_ip') is not None:
                 raise ValueError('offline profile requires null WAN interface and address')
@@ -181,6 +189,8 @@ class Settings:
         values.setdefault('driver_catalog_enabled', False)
         values.setdefault('provisioning_enabled', False)
         values.setdefault('offline_collection_enabled', False)
+        if values['ground_collection_enabled'] and values['offline_collection_enabled']:
+            raise ValueError('ground collection requires online authority; disable offline collection')
         values.setdefault('camera_enabled',False)
         from gateway.video.camera import CameraProvider
         CameraProvider(**{key.removeprefix('camera_'):values[key] for key in ('camera_executable','camera_width','camera_height','camera_fps','camera_bitrate') if key in values})
@@ -188,7 +198,7 @@ class Settings:
         refresh = values.setdefault('collection_targets_refresh_seconds', 30)
         if type(refresh) is not int or not 1 <= refresh <= 300:
             raise ValueError('collection_targets_refresh_seconds must be 1..300')
-        for key in ("media_contract_enabled","ground_test", "dry_run", "driver_catalog_enabled", "provisioning_enabled", "offline_collection_enabled"):
+        for key in ("media_contract_enabled","ground_test", "dry_run", "driver_catalog_enabled", "provisioning_enabled", "offline_collection_enabled", "ground_collection_enabled"):
             if type(values[key]) is not bool:
                 raise ValueError("invalid boolean " + key)
         def secret(key):
@@ -203,7 +213,7 @@ class Settings:
             if not re.fullmatch(r"[A-Z][A-Z0-9_]*",name):
                 raise ValueError("invalid token environment variable name")
             entry = {k:node[k] for k in ("deviceCode","farmId","zoneId")} | {"token":secret(name)}
-            if values['driver_catalog_enabled'] or values['provisioning_enabled'] or values['offline_collection_enabled'] or 'sourceGatewayId' in node or 'boardType' in node:
+            if values['ground_collection_enabled'] or values['driver_catalog_enabled'] or values['provisioning_enabled'] or values['offline_collection_enabled'] or 'sourceGatewayId' in node or 'boardType' in node:
                 source, board = node.get('sourceGatewayId'), node.get('boardType')
                 if (type(source) is not int or not 1 <= source <= 2147483647 or
                         source == values['gateway_id'] or source in catalog_sources or

@@ -209,3 +209,20 @@ def test_legacy_gps_controller_settings_are_ignored(tmp_path, monkeypatch):
         cfg = Settings.load(path)
     assert not hasattr(cfg.gps, 'max_steps')
     assert not cfg.gps.enabled
+
+
+def test_ground_collection_is_opt_in_online_and_does_not_require_uav(tmp_path, monkeypatch):
+    assert not Settings.load(config_file(tmp_path, monkeypatch)).ground_collection_enabled
+    path = config_file(tmp_path, monkeypatch, ground_collection_enabled=True, uav_id=None,
+                       network_profile='shared_infrastructure', wan_interface='wlan1', wan_ip='192.168.4.1')
+    settings = Settings.load(path)
+    assert settings.ground_collection_enabled and settings.uav_id is None
+    assert settings.ground_test and settings.dry_run and not settings.offline_collection_enabled
+    monkeypatch.setenv('OFFLINE_COLLECTION_ENABLED', 'true')
+    with pytest.raises(ValueError, match='online authority'):
+        Settings.load(path)
+
+
+def test_ground_collection_rejects_offline_network_profile(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match='online network'):
+        Settings.load(config_file(tmp_path, monkeypatch, ground_collection_enabled=True))

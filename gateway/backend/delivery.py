@@ -77,6 +77,10 @@ class SyncWorker:
                 ) ORDER BY m.rowid LIMIT 100""").fetchall()
             attempts = db.execute(f"""SELECT a.* FROM collection_attempts a WHERE synced=0
                 AND mission_id NOT IN ({_UNREPORTED_CANCELLATIONS}) AND NOT EXISTS (
+                SELECT 1 FROM missions g WHERE g.id=a.mission_id
+                AND json_extract(g.plan,'$.executionMode')='GROUND_COLLECTION'
+                AND EXISTS (SELECT 1 FROM measurements m WHERE m.mission_id=g.id AND m.synced=0)
+                ) AND NOT EXISTS (
                 SELECT 1 FROM outbox o, json_each(o.members,'$.attempts') ref
                 WHERE o.kind='sync' AND o.state<>'DONE'
                 AND json_extract(ref.value,'$[0]')=a.mission_id
@@ -91,6 +95,10 @@ class SyncWorker:
             key = 'pi-'+secrets.token_hex(16)
             body = {'batchKey':key,'missionId':mission,'records':[],'unresolvedRecords':[],
                     'collectionResults':[json.loads(r['payload']) for r in attempts]}
+            if mission is not None:
+                saved_plan = db.execute('SELECT plan,plan_revision FROM missions WHERE id=?', (mission,)).fetchone()
+                if saved_plan and json.loads(saved_plan['plan']).get('executionMode') == 'GROUND_COLLECTION':
+                    body['planRevision'] = saved_plan['plan_revision']
             selected_rows = []
             estimated_bytes = len(encode(body).encode('utf-8'))
             for row in rows:
@@ -144,6 +152,10 @@ class SyncWorker:
                         if dynamic:
                             item['sensorInstanceCode'] = point['sensorInstanceCode']
                         body['records'].append(item)
+            if 'planRevision' in body:
+                collected_times = {r['record_id']: r['collected_at'] for r in selected_rows}
+                for unresolved in body['unresolvedRecords']:
+                    unresolved['collectedAt'] = collected_times[unresolved['sourceRecordKey']]
             members = {'measurements':[r['record_id'] for r in selected_rows],
                        'attempts':[[r['mission_id'],r['sensor_node_id'],r['attempt_no']] for r in attempts]}
             db.execute("INSERT INTO outbox(kind,identity,mission_id,payload,members) VALUES ('sync',?,?,?,?)",
@@ -227,7 +239,15 @@ class ResultWorker:
                     continue
                 body = ({'failureReason':result.get('failureReason') or 'GATEWAY_MISSION_FAILED','note':None}
                         if status == 'FAILED' else {'reason':result.get('reason')} if status == 'CANCELLED' else None)
-                payload = {'status':status,'body':body,'path':self.backend.root+f"/missions/{mission['id']}/"+{'COMPLETED':'complete','FAILED':'fail','CANCELLED':'cancel'}[status]}
+                ground = json.loads(mission['plan']).get('executionMode') == 'GROUND_COLLECTION'
+                action = {'COMPLETED':'complete','FAILED':'fail','CANCELLED':'cancel'}[status]
+                if ground and status != 'CANCELLED':
+                    action, body = 'complete', {'planRevision': mission['plan_revision']}
+                elif ground:
+                    body['planRevision'] = mission['plan_revision']
+                payload = {'status':status,'body':body,'path':self.backend.root+f"/missions/{mission['id']}/"+action}
+                if ground:
+                    payload['planRevision'] = mission['plan_revision']
                 self.store.execute("INSERT INTO outbox(kind,identity,mission_id,payload,members) VALUES ('result',?,?,?,'{}')",(identity,mission['id'],encode(payload)))
                 rows = self.store.query('SELECT * FROM outbox WHERE identity=?',(identity,))
                 break
@@ -239,6 +259,8 @@ class ResultWorker:
             result = self.backend.request('POST',body['path'],body['body'])
             if not isinstance(result,dict) or result.get('id') != row['mission_id'] or result.get('status') != body['status']:
                 raise ValueError('terminal acknowledgment mismatch')
+            if 'planRevision' in body and (type(result.get('id')) is not int or type(result.get('planRevision')) is not int or result.get('planRevision') != body['planRevision'] or result.get('executionMode') != 'GROUND_COLLECTION'):
+                raise ValueError('ground terminal revision or mode mismatch')
             with self.store.transaction() as db:
                 db.execute("UPDATE outbox SET state='DONE',response=? WHERE id=?",(encode(result),row['id']))
                 db.execute("UPDATE missions SET state='REPORTED' WHERE id=?",(row['mission_id'],))

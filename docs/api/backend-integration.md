@@ -43,3 +43,14 @@ Default ground collection uses a null mission even when a schedule is downloaded
 Operator reconciliation after confirmed landing reports `CANCELLED`: an ambiguous consume may leave the Backend mission either SCHEDULED or RUNNING, and cancellation is legal from both. Its durable cancellation acknowledgment precedes sensor/collection sync because SCHEDULED missions reject sync. Normal COMPLETED/FAILED results still wait for their sensor and collection outcomes. Unrelated offline data continues syncing while cancellation is pending.
 
 Run the loopback demonstration with `python -m mocks.demo`. Existing .NET contract tests can be run on a disposable PostgreSQL cluster using the repository's `scripts/Test-Postgres.ps1`. Passing those tests verifies the upstream behavior exercised there. It does not establish that a deployed remote server runs the audited commit.
+
+
+## Phase 2 ground execution extension
+
+[GROUND_COLLECTION](GROUND_COLLECTION.md) adds an explicit execution mode and
+revision-aware download/start/complete/state contracts. Ground batches include
+planRevision; unresolved records add collectedAt outside the untouched payload.
+This supersedes earlier statements that all collection has missionId=null: only
+background collection remains unscoped. Aircraft launch/consume and recovery
+remain unchanged and unavailable without a controller. SQLite schema4 adds only
+ground attempt intent. See the linked contract for ACK gating and partial failure.

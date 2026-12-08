@@ -52,7 +52,7 @@ def test_retry_reopen_lost_response_duplicate_and_no_secrets(tmp_path):
         assert sent == json.loads(row['payload'])
         assert store.query('SELECT state FROM outbox')[0][0] == 'DONE'
         worker.poll_once(); assert len(store.query('SELECT * FROM outbox')) == 1
-        assert store.query('PRAGMA user_version')[0][0] == 3
+        assert store.query('PRAGMA user_version')[0][0] == 4
     finally: store.close()
 
 

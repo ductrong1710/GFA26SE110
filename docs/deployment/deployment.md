@@ -64,3 +64,14 @@ Stop service before bench/gps-status/cancel/retry-held because they share its pr
 Use [hardware checklist](../hardware/hardware-checklist.md) for Pi/ESP8266/GPS/WAN/power-loss verification. Phase13 CSI capture setup and its remaining hardware checks are documented in [CAMERA_VIDEO](../api/CAMERA_VIDEO.md). Replacement aircraft integration remains unavailable.
 
 For source upgrades from the flat package, install the newly built wheel with pip instead of overlay-copying gateway/*.py. Verify the wheel has feature packages and storage/migrations and no old backend.py/storage.py/video.py modules; module/package collisions can mask the new code. Keep the same private environment, JSON and data directory. No OS network or systemd change is required by the refactor.
+
+
+## Optional ground mission execution
+
+The [Phase 2 checklist](../api/GROUND_COLLECTION.md#hardware-deployment-checklist-and-evidence-limits)
+requires an online profile and matching Backend schema/API before setting
+GROUND_COLLECTION_ENABLED=true. This flag defaults false, does not enable UAV
+control and rejects offline grant mode. Keep DRY_RUN=true and GROUND_TEST_MODE=true;
+Sensor HTTP is real when service runs. Back up SQLite before the additive schema4
+upgrade. Do not deploy this patch directly to hardware without verifying the
+checklist against the assigned gateway and dedicated test farm.
