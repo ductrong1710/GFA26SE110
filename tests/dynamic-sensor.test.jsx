@@ -25,11 +25,11 @@ it('saves exact revisions and retains draft on transient failure before retrying
   fireEvent.click(await screen.findByLabelText('Chọn S-009'))
   fireEvent.change(screen.getByLabelText('GPIO / chân data'), { target: { value: '5' } })
   fireEvent.change(screen.getByLabelText('Chu kỳ lấy mẫu (ms)'), { target: { value: '7000' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình firmware' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình phần mềm thiết bị' }))
   await screen.findByText('Mất kết nối')
   expect(screen.getByLabelText('Chu kỳ lấy mẫu (ms)').value).toBe('7000')
   fail = false
-  fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình firmware' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình phần mềm thiết bị' }))
   await screen.findByText(/Đã lưu phiên bản 1/)
   const body = request.mock.calls.find(call => call[1]?.method === 'PUT')[1].body
   expect(body).toEqual({ expectedRevision: 3, expectedConfigurationVersion: 0, sensors: [{ serialId: 9, pins: { data: '5' }, channels: { TEMPERATURE: 'temperature' }, samplingIntervalMs: 7000, configuration: { pin: 5, enabled: true } }] })
@@ -41,7 +41,7 @@ it('blocks duplicate GPIO and channels and confirms leaving unsaved edits', asyn
   vi.spyOn(window, 'confirm').mockReturnValue(false)
   render(<DynamicSensorConfiguration {...props} />)
   fireEvent.click(await screen.findByLabelText('Chọn S-009')); fireEvent.click(screen.getByLabelText('Chọn S-010'))
-  fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình firmware' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình phần mềm thiết bị' }))
   await screen.findByRole('alert')
   expect(request.mock.calls.filter(call => call[1]?.method === 'PUT')).toHaveLength(0)
   fireEvent.click(screen.getAllByRole('button', { name: 'Đóng' })[0])
@@ -54,7 +54,7 @@ it('loads errors with retry and disables save for administrators or missing capa
   await screen.findByRole('alert')
   fireEvent.click(screen.getByRole('button', { name: /Thử lại/ }))
   await screen.findByText('Missing capability')
-  expect(screen.getByRole('button', { name: 'Lưu cấu hình firmware' }).disabled).toBe(true)
+  expect(screen.getByRole('button', { name: 'Lưu cấu hình phần mềm thiết bị' }).disabled).toBe(true)
 })
 
 it('keeps a conflicting draft and prevents overwriting a newer revision', async () => {
@@ -64,8 +64,8 @@ it('keeps a conflicting draft and prevents overwriting a newer revision', async 
   })
   render(<DynamicSensorConfiguration {...props} />)
   fireEvent.click(await screen.findByLabelText('Chọn S-009'))
-  fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình firmware' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình phần mềm thiết bị' }))
   await screen.findByText('Revision changed')
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu cấu hình firmware' }).disabled).toBe(true))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu cấu hình phần mềm thiết bị' }).disabled).toBe(true))
   expect(screen.getByLabelText('Kênh đo TEMPERATURE').value).toBe('temperature')
 })

@@ -390,7 +390,7 @@ it('renders pending reports read-only and prefills the returned revision', () =>
   const { rerender } = render(panel('PENDING'))
   expect(screen.getByText(/Chờ quản trị viên duyệt/)).toBeTruthy()
   expect(screen.queryByLabelText('Hình thức tư vấn thực tế')).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tạo liên kết thanh toán PayOS' })).toBeNull()
   rerender(panel('RETURNED'))
   expect(screen.getByText('Kiểm tra địa chỉ')).toBeTruthy()
   for (const [label, value] of [['Trụ sở xuất phát', 'A'], ['Điểm đến (B)', 'Vườn A'],

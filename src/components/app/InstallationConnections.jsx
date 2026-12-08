@@ -201,7 +201,7 @@ function ConnectionDialog({ dialog: initialDialog, path, uavs, uavGateways, hard
       </div>}
       {soleGateway ? <div><strong>Bộ thu UAV · {soleGateway.name}</strong>
         <DeviceIdentifier label="Số sê-ri bộ thu UAV" value={soleGateway.serial} /></div>
-        : select('UAV Gateway', selectedGateway, setUavGateway, uavGateways)}
+        : select('Bộ thu UAV', selectedGateway, setUavGateway, uavGateways)}
       {!pairing && <>
         {hardware.loading && <p role="status">Đang tải cấu hình chân…</p>}
         {dialog.available.some(asset => asset.driverCode) && hardware.error && <p role="alert">Chưa tải được catalog chân. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}

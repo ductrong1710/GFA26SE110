@@ -87,6 +87,7 @@ export const statusLabels = Object.freeze({
   GPS: 'GPS', RELATIVE: 'Tọa độ tương đối', NEW: 'Mới', PENDING_REVIEW: 'Chờ duyệt', SUBMITTED: 'Đã gửi', IN_REVIEW: 'Đang xét duyệt',
   DOCUMENTATION: 'Bổ sung hồ sơ', ADDITIONAL_WORK: 'Công việc bổ sung', DECLINED: 'Đã từ chối', REASSIGNED: 'Đã phân công lại',
   WATERING: 'Tưới nước', FERTILIZING: 'Bón phân', PESTICIDE: 'Phun thuốc', INSPECTION: 'Kiểm tra', OTHER: 'Khác',
+  DOWNLOADED: 'Đã tải xuống', OFFLINE_SYNC_START: 'Bắt đầu đồng bộ ngoại tuyến', SYNC: 'Đồng bộ dữ liệu',
   CREATED: 'Đã tạo', STARTED: 'Đã bắt đầu', REOPENED: 'Đã mở lại', DEVICE_REPLACED: 'Đã thay thiết bị',
   PLAN_PROPOSED: 'Đã đề xuất phương án', PLAN_APPROVED: 'Đã duyệt phương án', PLAN_REJECTED: 'Đã từ chối phương án', PLAN_EXECUTED: 'Đã thực hiện phương án',
   OWNER_QUOTE_APPROVED: 'Chủ nông trại đã duyệt chi phí', OWNER_QUOTE_REJECTED: 'Chủ nông trại đã từ chối chi phí',

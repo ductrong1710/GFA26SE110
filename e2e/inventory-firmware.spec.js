@@ -29,7 +29,7 @@ for (const width of [1440, 768, 390]) {
         expect(request.postData()).toContain('firmware-workbook.xlsx')
         if (!failed) {
           failed = true
-          return route.fulfill({ status: 409, json: { success: false, message: 'Workbook changed; retry import' } })
+          return route.fulfill({ status: 409, json: { success: false, message: 'Tệp đã thay đổi. Vui lòng thử nhập lại.' } })
         }
         return ok({ alreadyImported: false, receipts: [{ id: 1, code: 'RECEIPT-TEST', quantity: 1 }] })
       }
@@ -49,7 +49,7 @@ for (const width of [1440, 768, 390]) {
     await expect(dialog.getByRole('cell', { name: '91', exact: true })).toBeVisible()
     await dialog.screenshot({ path: info.outputPath('workbook-binding-' + width + '.png') })
     await dialog.getByRole('button', { name: 'Xác nhận nhập kho', exact: true }).click()
-    await expect(dialog.getByText('Workbook changed; retry import', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('Tệp đã thay đổi. Vui lòng thử nhập lại.', { exact: true })).toBeVisible()
     await expect(dialog.getByLabel('Tệp Excel')).toHaveValue(/firmware-workbook.xlsx$/)
     await expect(dialog.getByLabel('Trình điều khiển IoT tương thích')).toHaveValue('91')
     await dialog.screenshot({ path: info.outputPath('workbook-retry-' + width + '.png') })
@@ -83,14 +83,14 @@ for (const width of [1440, 768, 390]) {
       if (path === '/api/admin/inventory/products') return ok(products)
       if (path === '/api/admin/inventory/imports' && request.method() === 'POST') {
         submitted = request.postDataJSON()
-        if (importFails) return route.fulfill({ status: 409, json: { success: false, message: 'Please retry import' } })
+        if (importFails) return route.fulfill({ status: 409, json: { success: false, message: 'Vui lòng thử nhập kho lại.' } })
         products = [{ id: 1, sku: 'TEST-SKU', title: 'Test sensor', deploymentRole: 'SENSOR', driverCode: null,
           firmwareDriverId: 91, firmwareDriver: driver, total: 1, availableQuantity: 1, measurementsJson: '[]' }]
         return ok(1)
       }
       if (path === '/api/admin/inventory/products/1' && request.method() === 'PUT') {
         submitted = request.postDataJSON()
-        return route.fulfill({ status: 409, json: { success: false, message: 'Revision changed' } })
+        return route.fulfill({ status: 409, json: { success: false, message: 'Phiên bản đã thay đổi.' } })
       }
       if (path.endsWith('/devices')) return route.fulfill({ json: { success: true, data: [], pagination: { page: 1, totalPages: 1, totalCount: 0 } } })
       return ok([])
@@ -99,21 +99,21 @@ for (const width of [1440, 768, 390]) {
     await page.getByRole('button', { name: 'Nhập kho', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Nhập kho', exact: true })
     await dialog.getByRole('button', { name: 'Nhập thủ công' }).click()
-    await expect(dialog.getByText(/Không tải được catalog trình điều khiển/)).toBeVisible()
+    await expect(dialog.getByText(/Không tải được danh mục trình điều khiển/)).toBeVisible()
     await dialog.getByLabel('Tên thiết bị').fill('Test sensor')
     await dialog.getByLabel('Mã loại thiết bị (SKU)').fill('TEST-SKU')
     await dialog.getByLabel('Mã số sê-ri', { exact: true }).fill('TEST-001')
     catalogState = 'empty'
-    await dialog.getByRole('button', { name: 'Tải lại catalog driver' }).click()
+    await dialog.getByRole('button', { name: 'Tải lại danh mục trình điều khiển' }).click()
     await expect(dialog.getByText(/Chưa có trình điều khiển được phát hành/)).toBeVisible()
     catalogState = 'active'
-    await dialog.getByRole('button', { name: 'Tải lại catalog driver' }).click()
+    await dialog.getByRole('button', { name: 'Tải lại danh mục trình điều khiển' }).click()
     await dialog.getByLabel('Trình điều khiển IoT tương thích').selectOption('91')
     await dialog.getByLabel('Trình điều khiển IoT tương thích').scrollIntoViewIfNeeded()
     await dialog.screenshot({ path: info.outputPath('driver-selection-' + width + '.png') })
     await dialog.locator('input[type=file]').setInputFiles({ name: 'test.png', mimeType: 'image/png', buffer: image })
     await dialog.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-    await expect(dialog.getByText('Please retry import', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('Vui lòng thử nhập kho lại.', { exact: true })).toBeVisible()
     await expect(dialog.getByLabel('Tên thiết bị')).toHaveValue('Test sensor')
     await expect(dialog.getByLabel('Trình điều khiển IoT tương thích')).toHaveValue('91')
     expect(submitted.entries[0]).toMatchObject({ firmwareDriverId: 91, driverCode: null })
@@ -127,7 +127,7 @@ for (const width of [1440, 768, 390]) {
     await expect(edit.getByText(/Trình điều khiển đã ngừng chọn mới/)).toBeVisible()
     await edit.getByLabel('Tên thiết bị').fill('Retained draft')
     await edit.getByRole('button', { name: 'Lưu thay đổi' }).click()
-    await expect(edit.getByText('Revision changed', { exact: true })).toBeVisible()
+    await expect(edit.getByText('Phiên bản đã thay đổi.', { exact: true })).toBeVisible()
     await expect(edit.getByLabel('Tên thiết bị')).toHaveValue('Retained draft')
     await edit.getByLabel('Loại nghiệp vụ').selectOption('UAV')
     await edit.getByRole('button', { name: 'Lưu thay đổi' }).click()

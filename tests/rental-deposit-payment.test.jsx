@@ -45,8 +45,8 @@ function fixture(paymentStatus, status = 'WAITING_DEPOSIT', post = async () => u
 it('retries the existing endpoint once after a known link failure without exposing any link', async () => {
   let resolve
   const request = fixture('FAILED', 'WAITING_DEPOSIT', () => new Promise(done => { resolve = done }))
-  const retry = await screen.findByRole('button', { name: 'Thử tạo lại link' })
-  expect(screen.queryByRole('link', { name: 'Mở link thanh toán' })).toBeNull()
+  const retry = await screen.findByRole('button', { name: 'Thử tạo lại liên kết' })
+  expect(screen.queryByRole('link', { name: 'Mở liên kết thanh toán' })).toBeNull()
   fireEvent.click(retry)
   fireEvent.click(retry)
   expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
@@ -65,7 +65,7 @@ it.each(['SUCCEEDED', 'RECONCILIATION_REQUIRED', 'ERROR'])('reconciles through t
   const text = status === 'ERROR' ? 'PayOS chưa phản hồi' : status === 'SUCCEEDED' ? 'Đã thanh toán' : 'Cần đối soát'
   expect(await screen.findByText(text, { selector: 'p' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Hủy phương án thuê' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Thử tạo lại link' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Thử tạo lại liên kết' })).toBeNull()
 })
 
 it.each(['LINK', 'STOCK', 'ACCEPTED'])('resumes with %s and displays the verified result', async result => {
@@ -73,7 +73,7 @@ it.each(['LINK', 'STOCK', 'ACCEPTED'])('resumes with %s and displays the verifie
     if (result === 'STOCK') throw new Error('Kho không đủ DHT11 (SKU D1): cần 2, khả dụng 1, thiếu 1.')
     return result === 'LINK' ? { checkoutUrl: 'https://payos.invalid/new' } : { linkCreated: false }
   })
-  fireEvent.click(await screen.findByRole('button', { name: 'Cấp lại link đặt cọc' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Cấp lại liên kết đặt cọc' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xác nhận tiếp tục' }))
   expect(request).toHaveBeenCalledWith('/api/consultations/42/proposals/7/resume-rental', expect.objectContaining({ method: 'POST', retry: false }))
   const text = result === 'LINK' ? 'Đã có liên kết thanh toán.' : result === 'STOCK'
@@ -107,9 +107,9 @@ it.each([['SUCCEEDED', 'DEPOSIT_CONFIRMED'], ['CANCELLED', 'CANCELLED']])('keeps
   fixture(payment, status)
   await screen.findByRole('heading', { name: 'Giữ kho' })
   expect(screen.queryByRole('button', { name: 'Hủy phương án thuê' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Cấp lại link đặt cọc' })).toBeNull()
-  expect(screen.queryByRole('link', { name: 'Mở link thanh toán' })).toBeNull()
-  if (payment === 'CANCELLED') expect(screen.getByText('Quản trị viên thử')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Cấp lại liên kết đặt cọc' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Mở liên kết thanh toán' })).toBeNull()
+  if (payment === 'CANCELLED') expect(screen.getByText('Admin thử')).toBeTruthy()
 })
 it('copies the current link with the browser clipboard', async () => {
   const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
@@ -117,7 +117,7 @@ it('copies the current link with the browser clipboard', async () => {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
   try {
     fixture('PENDING')
-    fireEvent.click(await screen.findByRole('button', { name: 'Sao chép link' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sao chép liên kết' }))
     expect(writeText).toHaveBeenCalledWith('https://payos.invalid/current')
     expect(await screen.findByText('Đã sao chép liên kết.')).toBeTruthy()
   } finally {
@@ -170,7 +170,7 @@ it('shows the adjustment request and keeps the superseded checkout read-only exc
   expect(screen.getByText('Liên kết thanh toán không còn hiệu lực')).toBeTruthy()
   expect(screen.getByText('Đã giải phóng kho', { exact: true })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Điều chỉnh phương án thuê' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Thử tạo lại link' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Thử tạo lại liên kết' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Hủy phương án thuê' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Gửi email thanh toán' }).disabled).toBe(true)
   expect(screen.getByRole('button', { name: 'Kiểm tra thanh toán với PayOS' })).toBeTruthy()

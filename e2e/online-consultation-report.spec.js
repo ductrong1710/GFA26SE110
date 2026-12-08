@@ -612,7 +612,7 @@ test('AE reopens an adjustment draft on step 2 and can save only rental fields',
   await expect(dialog.getByLabel('Thời hạn thuê dự kiến (tháng)', { exact: true })).toHaveValue('7')
   await dialog.getByRole('button', { name: 'Hủy', exact: true }).click()
   await page.getByRole('button', { name: '3. Tổng hợp và gửi báo cáo' }).click()
-  const send = page.getByRole('button', { name: 'Gửi Admin phê duyệt' })
+  const send = page.getByRole('button', { name: 'Gửi quản trị viên phê duyệt' })
   await expect(send).toBeDisabled()
   await page.getByRole('button', { name: 'Xác nhận giá và CropFlex hiện hành' }).click()
   const pricing = page.getByRole('dialog', { name: 'Xác nhận giá và CropFlex hiện hành' })

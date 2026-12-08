@@ -128,7 +128,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       {excluded}
       {plan && !availability.loading && options?.length === 0 && <p>Không có kỹ thuật viên rảnh trong khoảng này.</p>}
       {supplement && plan && !availability.loading && !validTechnician && <p>Kỹ thuật viên phụ trách bận trong khung giờ này.</p>}
-      {!supplement && <label>Ghi chú nhiệm vụ<textarea required maxLength={2000} {...field('note')} /></label>}
+      {!supplement && <label>Ghi chú phân công<textarea required maxLength={2000} {...field('note')} /></label>}
       <button className="app-ui-button" disabled={!plan || !validTechnician || availability.loading || !!availability.error}>
         {supplement ? 'Xác nhận lịch bổ sung' : job ? 'Lưu phân công lại' : 'Phân công KTV'}
       </button>
@@ -145,7 +145,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       <label>{'Giờ hẹn lắp đặt'}<input type="datetime-local" required {...field('scheduledAt')} /></label>
       {conflict}
       {excluded}
-      <label>{'Ghi chú nhiệm vụ'}<textarea required maxLength={2000} {...field('note')} /></label>
+      <label>{'Ghi chú phân công'}<textarea required maxLength={2000} {...field('note')} /></label>
       <button type="submit" className="app-ui-button" disabled={!appointment || !validTechnician || availability.loading || !!availability.error}>
         {job ? 'Lưu phân công' : 'Phân công kỹ thuật viên'}</button>
     </fieldset>{error && <p role="alert">{error}</p>}

@@ -12,6 +12,7 @@
 
 ## Quy chuẩn ngôn ngữ
 
+- Dùng tiếng Việt cho nhãn giao diện, nội dung trợ năng, thông báo lỗi, lịch sử do hệ thống tạo và email gửi người dùng. Bảo toàn tên riêng, dữ liệu người dùng nhập và các giá trị dùng để trao đổi với API.
 - Dùng tiếng Anh cho định danh trong mã nguồn và nội dung Git commit.
 - Trong mọi Unit Test, Integration Test và E2E Test, dùng tiếng Anh cho tên test, mô tả, chú thích kỹ thuật, thông báo assertion và log do test tạo ra.
 - Giữ nguyên văn bản giao diện, thông báo nghiệp vụ và dữ liệu kiểm thử bằng tiếng Việt khi hành vi ứng dụng yêu cầu, kể cả giá trị kỳ vọng trong assertion.

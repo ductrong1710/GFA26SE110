@@ -282,7 +282,7 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
   await expect(page.locator('.online-zone-list')).toContainText('(0)')
   await expect(addZoneButton).toBeDisabled()
   await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click()
-  await page.getByRole('button', { name: 'Gửi Admin phê duyệt', exact: true }).click()
+  await page.getByRole('button', { name: 'Gửi quản trị viên phê duyệt', exact: true }).click()
   await expect(page.getByText('Chưa xác định ranh giới trang trại trên bản đồ.', { exact: true })).toBeVisible()
   await expect(page.getByText('Hãy thêm ít nhất một khu vực canh tác.', { exact: true })).toBeVisible()
   await expect.poll(async () => (await endpoints('GET', reportApi, undefined, token)).map(row => row.status)).toEqual(['Draft'])

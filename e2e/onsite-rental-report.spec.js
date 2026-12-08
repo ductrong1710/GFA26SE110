@@ -229,7 +229,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     if (adjust) {
       const declined = operator.waitForResponse(response => response.url().endsWith(visit + '/payments/payos/checkout') &&
         response.request().method() === 'POST')
-      await operator.getByRole('button', { name: 'Tạo link thanh toán PayOS' }).click()
+      await operator.getByRole('button', { name: 'Tạo liên kết thanh toán PayOS' }).click()
       expect((await declined).status()).toBe(500)
       await expect(operator.getByText('Không thể tạo liên kết thanh toán PayOS. Hãy kiểm tra trạng thái giao dịch trước khi thử lại.')).toBeVisible()
       const afterDecline = (await read(admin, visit)).current
@@ -472,7 +472,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     await page.getByRole('button', { name: /3\. Tổng hợp/ }).click()
     await page.getByRole('button', { name: 'Xác nhận giá và CropFlex hiện hành' }).click()
     await page.getByRole('button', { name: 'Áp dụng giá hiện hành' }).click()
-    await page.getByRole('button', { name: 'Gửi Admin phê duyệt' }).click()
+    await page.getByRole('button', { name: 'Gửi quản trị viên phê duyệt' }).click()
     await page.getByRole('button', { name: 'Xác nhận gửi báo cáo' }).click()
     await expect.poll(async () => (await reports())[0].status).toBe('Pending')
     const [pending] = await reports()

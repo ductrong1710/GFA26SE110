@@ -60,7 +60,7 @@ test('each role can navigate its Vietnamese workspace at desktop, tablet and pho
         await destination.click()
         await expect(page).toHaveURL(new RegExp(route + '$'))
         await expect(page.getByRole('heading', { name: title, exact: true }).first()).toBeVisible()
-        await expect(page.getByText('Đang tải…', { exact: true })).toHaveCount(0)
+        await expect(page.getByText(/^Đang tải(?: dữ liệu)?(?:…|\.{3})$/)).toHaveCount(0)
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
         await page.screenshot({ path: testInfo.outputPath(role + '-' + width + '.png'), animations: 'disabled' })
       }

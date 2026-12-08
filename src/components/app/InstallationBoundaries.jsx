@@ -36,7 +36,7 @@ export function InstallationBoundarySummary({ survey, geometry, devices = [], sh
   return <>
     <p>{survey.farmName}{survey.address && ' · ' + survey.address}</p>
     {showMap && <><label className="management-check"><input type="checkbox" checked={showReference}
-      onChange={event => setShowReference(event.target.checked)} /> Ranh giới AE hoặc nông trại chính thức (nét đứt)</label>
+      onChange={event => setShowReference(event.target.checked)} /> Ranh giới kỹ sư hoặc nông trại chính thức (nét đứt)</label>
     <label className="management-check"><input type="checkbox" checked={showActual}
       onChange={event => setShowActual(event.target.checked)} /> Ranh giới thực tế KTV (nét liền)</label>
     {(map.farm.boundary || map.zones.some(zone => zone.boundary) || map.nodes.length ||

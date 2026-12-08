@@ -19,7 +19,7 @@ function MissionTable() {
 
 const steps = [
   { n: '01', title: 'Chọn khu vực', text: 'Lập nhiệm vụ cho vùng trồng và các cảm biến cần ghé thăm.' },
-  { n: '02', title: 'Thu thập dữ liệu', text: 'Bộ thu UAV tìm thiết bị đã đăng ký tại từng waypoint.' },
+  { n: '02', title: 'Thu thập dữ liệu', text: 'Bộ thu UAV tìm thiết bị đã đăng ký tại từng điểm hành trình.' },
   { n: '03', title: 'Theo dõi & đồng bộ', text: 'Xem kết quả, cảnh báo và trạng thái đồng bộ trên bảng điều khiển.' },
 ]
 

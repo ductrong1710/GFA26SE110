@@ -53,7 +53,7 @@ function EquipmentGroup({ title, group, survey, period, status, admin }) {
     <ul className="rental-equipment-items">{group.devices.map(({ snapshot: device, termTotalVnd }, index) =>
       <li key={device.sku + ':' + index}>
         <strong>{device.productName}</strong>
-        <span>{({ UAV: 'UAV', UAV_GATEWAY: 'UAV Gateway' })[device.deploymentRole]} {device.quantity} thiết bị · {formatVnd(device.monthlyRentVnd)}/tháng</span>
+        <span>{({ UAV: 'UAV', UAV_GATEWAY: 'Bộ thu UAV' })[device.deploymentRole]} {device.quantity} thiết bị · {formatVnd(device.monthlyRentVnd)}/tháng</span>
         {termTotalVnd != null && <span>Tiền thuê {formatVnd(termTotalVnd)}</span>}
         {admin && device.sku && <small>SKU {device.sku}</small>}
       </li>)}</ul>

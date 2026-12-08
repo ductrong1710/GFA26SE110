@@ -29,7 +29,7 @@ it('requires consent and submits the published version and hash', async () => {
   const request = renderAgreement(agreement)
   const button = await screen.findByRole('button', { name: 'Xác nhận ký hợp đồng' })
   expect(button.disabled).toBe(true)
-  expect(screen.queryByRole('button', { name: 'Tạo link thanh toán' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tạo liên kết thanh toán' })).toBeNull()
   fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận đã đọc/ }))
   fireEvent.click(button)
   const dialog = screen.getByRole('dialog')
@@ -42,7 +42,7 @@ it('requires consent and submits the published version and hash', async () => {
 it('allows only an eligible administrator to retry a failed balance checkout', async () => {
   const request = renderAgreement({ ...agreement, admin: true, canConfirm: false, canCheckout: true,
     status: 'WAITING_BALANCE', paymentStage: 'LINK_CREATION_FAILED', acceptanceId: 12, jobId: 7 })
-  const checkout = await screen.findByRole('button', { name: 'Cấp lại link thanh toán' })
+  const checkout = await screen.findByRole('button', { name: 'Cấp lại liên kết thanh toán' })
   expect(screen.getByRole('link', { name: 'Xem biên bản nghiệm thu' }).getAttribute('href')).toBe('/app/installation-jobs/7/acceptance?round=12')
   fireEvent.click(checkout)
   await waitFor(() => expect(request).toHaveBeenCalledWith(path + '/checkout', { method: 'POST', retry: false, body: undefined }))
@@ -54,8 +54,8 @@ it('lets the owner open the live balance link without checkout or cancellation a
     acceptanceId: 12, status: 'WAITING_BALANCE', paymentStage: 'PENDING' }, [
       { orderCode: 51, amountVnd: 115500, status: 'PENDING', actualLinkExpiresAt: expiresAt, checkoutUrl: 'https://checkout.invalid/51' },
     ])
-  expect(await screen.findByRole('link', { name: 'Mở link thanh toán' })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Cấp lại link thanh toán' })).toBeNull()
+  expect(await screen.findByRole('link', { name: 'Mở liên kết thanh toán' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Cấp lại liên kết thanh toán' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Hủy hợp đồng' })).toBeNull()
 })
 

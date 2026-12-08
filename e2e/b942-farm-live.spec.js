@@ -17,7 +17,7 @@ test('displays activated Farm and all Zone periods from the isolated backend', a
   try {
     await page.goto('/app/rental-contracts/electronic/' + contract)
     await expect(page.getByText('Hết hạn toàn nông trại')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveCount(0)
     for (const zone of ['Zone A', 'Zone B', 'Zone C']) await page.getByText(zone, { exact: true }).click()
     for (const zone of ['Zone A', 'Zone B', 'Zone C']) {
       const group = page.locator('details').filter({ has: page.getByText(zone, { exact: true }) })

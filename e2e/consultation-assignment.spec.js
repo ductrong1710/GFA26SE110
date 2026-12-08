@@ -34,7 +34,7 @@ test('consultation payment layout and archive at supported widths', async ({ pag
     await page.setViewportSize({ width, height })
     await page.goto('/app/consultations/1')
     await page.getByRole('button', { name: 'Lịch khảo sát', exact: true }).click()
-    const checkout = page.getByRole('button', { name: 'Tạo link thanh toán PayOS' })
+    const checkout = page.getByRole('button', { name: 'Tạo liên kết thanh toán PayOS' })
     await expect(checkout).toBeVisible()
     if ([390, 1440].includes(width)) {
       const phase = process.env.CONSULTATION_LAYOUT_BASELINE ? 'before' : 'after'

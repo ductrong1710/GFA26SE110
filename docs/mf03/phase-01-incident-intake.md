@@ -184,7 +184,7 @@ Các ca Edge ở bước này tập trung vào báo theo Farm và điểm vào Z
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| Test | P0 | Todo | 06, 07 | 2–4 giờ |
+| Test | P0 | Done | 06, 07 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** FE `tests/device-incidents.test.jsx`, BE `tests/FarmMonitoring.IntegrationTests/Maintenance/DeviceIncidentTests.cs`; thêm ca browser trong `e2e/`.
 
@@ -196,6 +196,19 @@ Các ca Edge ở bước này tập trung vào báo theo Farm và điểm vào Z
 **Nghiệm thu.** Có ít nhất một ca trình duyệt với Backend thật và bằng chứng cho từng loại lỗi; phân biệt dữ liệu fixture và dữ liệu trong DB tạm.
 
 **Kiểm thử hoặc bằng chứng.** Ảnh ba kích thước, assertion API/DB và kết quả test. Cập nhật API, đặc tả MF03, MF01 UC-028 nếu ảnh hưởng và handover liên quan.
+
+**Kết quả nghiệm thu ngày 08/12/2026.** Edge gửi sáu báo cáo từ form thật. Chủ vườn tải lại hồ sơ vừa gửi. Quản trị viên mở từ danh sách theo mã trả về, tải lại và đọc trạng thái `OPEN`. Hai lượt dùng API và PostgreSQL tạm độc lập nên mã hồ sơ bắt đầu lại ở mỗi lượt.
+
+| Kịch bản Edge | 1440 px · hồ sơ #1 | 768 px · hồ sơ #2 | 390 px · hồ sơ #3 |
+|---|---|---|---|
+| `farm-incident.spec.js` · SMTP loopback | Chủ vườn chưa có hợp đồng, chọn nông trại và khu vực, gửi ảnh | Mở form từ khu vực có sẵn, gửi với đúng khu vực | Báo theo nông trại, để trống khu vực. API đã ghi trước khi phản hồi bị ngắt. Gửi lại nhận `200` cùng mã |
+| `incident-sources.spec.js` · hộp thư giả | Mở từ thiết bị trên hợp đồng giấy, kiểm đúng mã bàn giao | Mở từ hợp đồng điện tử, chọn đúng số sê-ri của thiết bị đã lắp | Mở từ nhiệm vụ thất bại, form lấy nông trại của nhiệm vụ, chi tiết giữ liên kết tới nhiệm vụ |
+
+Hợp đồng, thiết bị và nhiệm vụ của lượt thứ hai được chuẩn bị sẵn trong DB tạm. Cả ba form gửi ảnh qua API thật. Hai vai trò đọc lại cùng nội dung ảnh và khu vực. Chủ vườn dùng đường dẫn điều hướng về đúng hồ sơ nguồn. Mỗi DB có ba sự cố và sáu thông báo. Lượt thứ hai kiểm riêng từng mã có một thông báo web và một email cho quản trị viên.
+
+- **Trên Edge.** Kiểm mô tả trống, giờ phát hiện ở tương lai, trạng thái tải/rỗng, nút gửi bị khóa, bản nháp có ảnh, mất quyền đọc và gửi, chủ vườn khác mở cùng mã, hồ sơ không tồn tại. Lỗi tải danh mục `503` và việc cắt phản hồi gửi lần đầu được mô phỏng.
+- **Kiểm thử tự động.** 4/4 ca Edge, 25/25 ca component dùng API giả và 6/6 ca tích hợp `DeviceIncidentTests` với PostgreSQL tạm. Nhóm tích hợp kiểm cả chủ vườn khác cùng nông trại, nhiệm vụ của người khác, khu vực ngoài phạm vi, thiết bị đã trả và hai lượt gửi đồng thời.
+- **Chạy lại từ worktree Backend.** Dùng `scripts/Test-Postgres.ps1 -BrowserTests -BrowserSpec farm-incident.spec.js -FrontendPath <đường-dẫn-tuyệt-đối-tới-FE>`. Với ba ca hợp đồng và nhiệm vụ, đặt `E2E_INCIDENT_FIXTURE=1` trong phiên chạy và dùng `-PaidBrowserTests -FrontendPath <đường-dẫn-tuyệt-đối-tới-FE>`. Bộ chạy thứ hai in tên DB để tra ảnh trong `.local/paid-browser-<tên-DB>` ở FE.
 
 ## Bàn giao
 
