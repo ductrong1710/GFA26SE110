@@ -43,7 +43,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| FE | P1 | Partial | 13 | 2–4 giờ |
+| FE | P1 | Done | 13 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** `ServicePlan.jsx`, `ServiceReports.jsx`, `ServiceReportForm.jsx`; API plan và report hiện có.
 
@@ -56,6 +56,10 @@
 **Nghiệm thu.** Người dùng nhận biết được đang xem bản lịch sử hay bản chờ quyết định. Bảng giá thay đổi sau đó không làm đổi tiền trên plan.
 
 **Kiểm thử hoặc bằng chứng.** Vitest `service-plan` và `service-reports`; Edge kiểm form có phí/không phí, thiếu chữ ký, fail phép kiểm, bản bị trả.
+
+**Kết quả ngày 08/12/2026.** Khi lập, KTV thấy tổng dự kiến. Sau khi lưu, KTV và Admin tra đơn giá gốc, số lượng, lý do, thành tiền và tổng đã chốt. Owner và Admin mở từng bản báo cáo để xem chứng từ, kết quả kết nối, vận hành và quyết định. Khi gặp `409`, người dùng đọc lại dữ liệu trước khi gửi tiếp. Ghi chú quyết định thuộc đúng phiên bản. Nháp báo cáo và ảnh còn trong hồ sơ đang mở.
+
+**Kiểm chứng.** 17/17 ca Vitest trong ba nhóm `service-plan`, `service-reports` và `service-jobs` đạt. Một ca Edge dùng API mô phỏng kiểm giá hiện hành khác giá đã lưu, dòng bảo hành, chứng từ bắt buộc, lý do khóa duyệt và bản lịch sử bị trả. Màn quyết định được kiểm ở 1440, 768 và 390 px. Luồng với Backend thật còn `UNVERIFIED`. [Ca Edge MF03-14](../../e2e/service-report-review.spec.js)
 
 <a id="mf03-15"></a>
 

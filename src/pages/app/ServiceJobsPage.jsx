@@ -83,9 +83,11 @@ function ServiceJobDetail({ jobId, parent }) {
       <h3>Lịch sử công việc</h3><ol>{selected.history.map(item => <li key={item.id}><strong>{displayStatus(item.action)}</strong> · {displayTime(item.createdAt)} · Người dùng #{item.userId}
         <p>Kỹ thuật viên #{item.technicianId} · {displayTime(item.scheduledAt)}</p><p>{item.note}</p></li>)}</ol>
       <ServiceReports job={selected} canConfirm={can(P.SERVICE_JOBS_CONFIRM)} canReview={can(P.SERVICE_JOBS_MANAGE)} onUpdated={setSelected} />
-      {(can(P.SERVICE_JOBS_MANAGE) || canWork) && <ServicePlan key={'plan:' + selected.revision} job={selected}
+      {(can(P.SERVICE_JOBS_MANAGE) || canWork) && <ServicePlan job={selected}
         canWork={canWork} canReview={can(P.SERVICE_JOBS_MANAGE)} onUpdated={setSelected}>
-        {ready => ready && canWork && ['IN_PROGRESS', 'REWORK'].includes(selected.status) && <ServiceReportForm job={selected} onSaved={detail.reload} />}
+        {(ready, needsRefresh, onConflict) => canWork &&
+          <ServiceReportForm job={selected} available={ready && ['IN_PROGRESS', 'REWORK'].includes(selected.status)}
+            needsRefresh={needsRefresh} onConflict={onConflict} onSaved={detail.reload} />}
       </ServicePlan>}
     </SectionCard>}
   </>

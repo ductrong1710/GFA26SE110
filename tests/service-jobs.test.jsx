@@ -99,10 +99,17 @@ test('technician starts the assigned service job with the current revision', asy
   expect(screen.getByRole('link', { name: 'Danh sách công việc dịch vụ' }).getAttribute('href')).toBe('/app/service-jobs?page=2')
 })
 
-test('service report submission refreshes the selected job and removes the submitted form', async () => {
+test('a report conflict preserves signed evidence until the technician reads the job and submits again', async () => {
   let job = { id: 8, technicianId: 3, revision: 4, type: 'REPAIR', status: 'REWORK', history: [], images: [] }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
-    if (options.method === 'POST') { job = { ...job, revision: 5, status: 'REPORT_SUBMITTED' }; return { id: 20, revision: 2 } }
+    if (options.method === 'POST') {
+      if (options.body.expectedRevision === 4) {
+        job = { ...job, revision: 5 }
+        throw Object.assign(new Error('Công việc đã thay đổi.'), { status: 409 })
+      }
+      job = { ...job, revision: 6, status: 'REPORT_SUBMITTED' }
+      return { id: 20, revision: 2 }
+    }
     if (path.endsWith('/plans')) return [{ id: 1, status: 'EXECUTED' }]
     if (path.endsWith('/8')) return job
     return { items: path.endsWith('/reports') ? [] : [job], pagination: { totalItems: 1 } }
@@ -116,9 +123,17 @@ test('service report submission refreshes the selected job and removes the submi
   fireEvent.change(handover.getByLabelText('Thêm ảnh minh chứng'), { target: { files: [new File(['signed'], 'signed.jpg', { type: 'image/jpeg' })] } })
   await handover.findByAltText('Ảnh minh chứng 1')
   fireEvent.click(screen.getByRole('button', { name: 'Gửi báo cáo dịch vụ' }))
-  await vi.waitFor(() => expect(request).toHaveBeenCalledWith('/api/service-jobs/8/reports', expect.objectContaining({ method: 'POST' })))
+  const refresh = await screen.findByRole('button', { name: 'Đọc lại công việc và phương án hiện tại' })
+  expect(screen.getByRole('button', { name: 'Gửi báo cáo dịch vụ' }).matches(':disabled')).toBe(true)
+  fireEvent.click(refresh)
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Gửi báo cáo dịch vụ' }).matches(':disabled')).toBe(false))
+  expect(screen.getByLabelText('Nguyên nhân').value).toBe('Recorded work')
+  expect(screen.getByAltText('Ảnh minh chứng 1')).toBeTruthy()
+  expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi báo cáo dịch vụ' }))
   await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Gửi báo cáo dịch vụ' })).toBeNull())
-  expect(request).toHaveBeenCalledWith('/api/service-jobs/8/reports', expect.objectContaining({ body: expect.objectContaining({ expectedRevision: 4 }) }))
+  expect(request).toHaveBeenCalledWith('/api/service-jobs/8/reports', expect.objectContaining({ body: expect.objectContaining({
+    expectedRevision: 5, signedHandover: [{ contentType: 'image/jpeg', dataBase64: btoa('signed') }] }) }))
 })
 
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }

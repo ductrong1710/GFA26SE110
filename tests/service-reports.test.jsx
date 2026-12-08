@@ -29,12 +29,19 @@ test('submits explicit checks with the job revision and retains the draft on fai
 const report = { id: 5, revision: 2, cause: 'Loose connector', work: 'Reconnected cable', components: 'None', testResults: 'Reading received',
   notes: 'Retested', connectivityPassed: true, operationPassed: true, images: [{ contentType: 'image/png', dataBase64: btoa('photo') }] }
 
-test('owner confirms the displayed latest report and preserves evidence and note on conflict', async () => {
+test('owner must reopen the latest report after a conflict and notes stay with their version', async () => {
+  let reports = [report]
+  const job = { id: 8, revision: 5, status: 'REPORT_SUBMITTED' }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
-    if (options.method === 'POST') throw new Error('Job changed. Reload the latest revision.')
-    return path.endsWith('/5') ? report : { items: [report], pagination: { totalItems: 1 } }
+    if (options.method === 'POST') {
+      reports = [{ ...report, id: 6, revision: 3 }, report]
+      throw Object.assign(new Error('Job changed. Reload the latest revision.'), { status: 409 })
+    }
+    if (path === '/api/service-jobs/8') return { ...job, revision: 6 }
+    return reports.find(row => path.endsWith('/' + row.id)) ?? { items: reports, pagination: { totalItems: reports.length } }
   })
-  render(<ServiceReports job={{ id: 8, revision: 5, status: 'REPORT_SUBMITTED' }} canConfirm onUpdated={vi.fn()} />)
+  const view = render(<ServiceReports job={job} canConfirm onUpdated={updated =>
+    view.rerender(<ServiceReports job={updated} canConfirm onUpdated={vi.fn()} />)} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản báo cáo 2' }))
   await screen.findByText('Reading received')
   expect(screen.getByAltText('Ảnh minh chứng 1')).toBeTruthy()
@@ -44,6 +51,13 @@ test('owner confirms the displayed latest report and preserves evidence and note
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('Job changed'))
   expect(screen.getByLabelText('Ghi chú quyết định').value).toBe('Đã xác nhận nghiệm thu')
   expect(request).toHaveBeenCalledWith('/api/service-jobs/8/confirm-operation', { method: 'POST', body: { expectedRevision: 5, reportId: 5, note: 'Đã xác nhận nghiệm thu' } })
+  expect(screen.getByLabelText('Ghi chú quyết định').matches(':disabled')).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Đọc lại công việc và danh sách báo cáo' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản báo cáo 3' }))
+  expect((await screen.findByLabelText('Ghi chú quyết định')).value).toBe('')
+  fireEvent.click(screen.getByRole('button', { name: 'Xem phiên bản báo cáo 2' }))
+  expect(await screen.findByText('Ghi chú nháp của phiên bản này: Đã xác nhận nghiệm thu')).toBeTruthy()
+  expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
 })
 
 test('administrator can return failed checks but cannot approve them or review an older report', async () => {
@@ -54,6 +68,7 @@ test('administrator can return failed checks but cannot approve them or review a
   fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản báo cáo 2' }))
   expect((await screen.findByRole('button', { name: 'Phê duyệt kết quả dịch vụ' })).disabled).toBe(true)
   expect(screen.getByRole('button', { name: 'Yêu cầu làm lại dịch vụ' }).disabled).toBe(false)
+  expect(screen.getByText('Thiếu biên bản bàn giao đã ký.')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Xem phiên bản báo cáo 1' }))
   await screen.findByRole('heading', { name: 'Phiên bản báo cáo 1' })
   expect(screen.queryByRole('button', { name: 'Yêu cầu làm lại dịch vụ' })).toBeNull()
@@ -69,7 +84,7 @@ test.each([[true, 'Đã ghi nhận thay thế thiết bị.'], [false, 'Đã ghi
         expect(options.toastMessage).toBe('')
         return { ...job, replacements: added ? [...job.replacements, { id: 3 }] : job.replacements }
       }
-      return path.endsWith('/5') ? report : { items: [report], pagination: { totalItems: 1 } }
+      return path.endsWith('/5') ? { ...report, paperworkJson: JSON.stringify(report.images) } : { items: [report], pagination: { totalItems: 1 } }
     })
     render(<ServiceReports job={job} canReview onUpdated={vi.fn()} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản báo cáo 2' }))

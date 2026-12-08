@@ -77,7 +77,7 @@
 | [MF03-11](mf03/phase-02-assignment.md#mf03-11) | 2 | FE | Lọc KTV rảnh bằng thời gian thực sự sẽ lưu | P0 | Partial | 01 |
 | [MF03-12](mf03/phase-02-assignment.md#mf03-12) | 2 | Test | Kiểm tranh lịch và hai nguồn bảo trì | P0 | Done | 10, 11 |
 | [MF03-13](mf03/phase-03-service-job.md#mf03-13) | 3 | FE | Mở đúng Service Job từ URL và dashboard KTV | P0 | Done | 11 |
-| [MF03-14](mf03/phase-03-service-job.md#mf03-14) | 3 | FE | Làm rõ giá, bằng chứng và bản report đang quyết định | P1 | Partial | 13 |
+| [MF03-14](mf03/phase-03-service-job.md#mf03-14) | 3 | FE | Làm rõ giá, bằng chứng và bản report đang quyết định | P1 | Done | 13 |
 | [MF03-15](mf03/phase-03-service-job.md#mf03-15) | 3 | Test | Khóa quy tắc hiện hành từ plan đến đóng job | P0 | Partial | 13, 14 |
 | [MF03-16](mf03/phase-04-materials.md#mf03-16) | 4 | DB | Lưu phiếu vật tư, quyết định và nguồn movement | P1 | Todo | 01 |
 | [MF03-17](mf03/phase-04-materials.md#mf03-17) | 4 | BE | Tạo, đọc và lưu lịch sử yêu cầu theo job | P1 | Todo | 16 |
