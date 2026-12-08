@@ -2957,7 +2957,7 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm l�
 #### MF01-UC-028-A01 · Luồng thay thế
 
 - **Thiết bị thuộc hợp đồng giấy.** Dùng assignment đã bàn giao, chưa trả, hợp đồng chưa `ENDED` và không trùng thiết bị do MF01 quản lý. Thiết bị giấy có thể báo ngay khi đã bàn giao dù kỳ thuê bắt đầu ngày hôm sau, hoặc sau hết hạn khi còn chờ trả. Giữ quy trình thay thiết bị legacy.
-- **Chưa xác định thiết bị.** Chủ vườn báo theo Farm. Admin phải xác định assignment hợp lệ của Farm trước khi tạo công việc qua nhánh này.
+- **Chưa xác định thiết bị.** Chủ vườn chọn “Chưa xác định thiết bị”, chọn Farm đang hoạt động thuộc quyền hoặc dùng Farm của Mission do mình lập, nhập mô tả và gửi. Hệ thống trả mã hồ sơ `OPEN` để chủ vườn và Admin tra cứu. Admin phải xác định assignment hợp lệ của Farm trước khi tạo công việc qua nhánh này. Trường nhập, lỗi và bằng chứng thuộc [MF03-02](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#61-farmowner-báo-và-theo-dõi).
 - **Bảo trì định kỳ.** Worker xử lý lịch đủ điều kiện trên assignment legacy, tạo công việc `MAINTENANCE`, lịch sử kỳ xử lý và thông báo đến hạn. Nếu chưa có thiết bị đủ điều kiện hoặc KTV không hoạt động, lịch vẫn quá hạn để Admin xử lý. Đây là luồng khác với việc chủ vườn báo sự cố trên serial MF01.
 - **Chi phí và trách nhiệm.** Điều khoản bảo hành, lỗi công ty hoặc trường hợp khách gây hư/mất là căn cứ để Admin duyệt phương án. Hệ thống lưu các dòng chi phí được đưa vào phương án, không tự quyết trách nhiệm dựa trên sự cố.
 

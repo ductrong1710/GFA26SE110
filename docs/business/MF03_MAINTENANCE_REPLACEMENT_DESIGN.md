@@ -26,7 +26,7 @@ Phạm vi Backend hiện tại thể hiện ở `DeviceIncidentRepository.ScopeA
 
 ## 4. Danh sách nghiệp vụ MF03
 
-- **MF03-UC-01 · Báo sự cố từ serial điện tử hoặc triệu chứng** — `PARTIALLY_IMPLEMENTED`. Báo theo serial hợp đồng điện tử và kiểm phạm vi có ca tích hợp. API nhận báo theo Farm khi chưa rõ serial. Luồng UI và bước điều phối điện tử chưa nối cho ca này. Chọn Zone khi chưa rõ serial, thời điểm phát hiện và mã hiện tượng đang chờ triển khai.
+- **MF03-UC-01 · Báo sự cố từ serial điện tử hoặc triệu chứng** — `PARTIALLY_IMPLEMENTED`. Báo theo serial hợp đồng điện tử và kiểm phạm vi có ca tích hợp. MF03-02 đã nối form chủ vườn với API báo theo Farm khi chưa rõ serial. Chọn Zone quan sát, thời điểm phát hiện, mã hiện tượng và điều phối điện tử sau tiếp nhận còn `PENDING`.
 - **MF03-UC-02 · Tiếp nhận, lập lịch và giao KTV** — `PARTIALLY_IMPLEMENTED`. Job và kiểm chồng lịch đã có. Cần dùng chung kế hoạch chuyến, quy tắc một công tác/ngày, kiểm giờ chuẩn bị, mốc thực tế, qua đêm và điều phối chuyến bổ sung.
 - **MF03-UC-03 · Duyệt lượng và xuất serial** — `DESIGNED / PENDING` cho MF03. Dùng cơ chế hai lần duyệt và tồn kho MF01, nối với công việc dịch vụ.
 - **MF03-UC-04 · Chẩn đoán và sửa giữ serial** — `IMPLEMENTED / TESTED` cho ca sửa tại chỗ trên hợp đồng điện tử qua luồng hiện hữu có giấy. Chẩn đoán nhiều hạng mục và luồng sửa, test, báo cáo không giấy thuộc thiết kế này.
@@ -79,7 +79,23 @@ Sự cố, chuyến, vòng nghiệm thu và kho có vòng đời riêng. Chuyế
 3. Nếu đính kèm Mission, Backend kiểm người lập và Farm. Với serial đã chọn kiểm thêm Mission sử dụng đúng thiết bị. Nếu chưa có serial, cho phép liên kết Mission hợp lệ để điều tra. Lưu sự cố `OPEN`, gửi thông báo Admin và trả mã hồ sơ. Ảnh dùng validator ảnh hiện có, hiển thị qua quyền hồ sơ.
 4. FarmOwner theo dõi lịch hẹn, việc đã xử lý, việc còn lỗi và các vòng nghiệm thu. Nếu gửi lỗi xác thực hoặc serial vừa thay, giữ bản nháp và tải lại danh mục. Nếu mất quyền Farm, khóa thao tác theo quyền vừa kiểm tra.
 
-API hiện từ chối `zoneId` khi thiếu cặp `rentalContractId`–`stockSerialId`. Frontend còn bắt buộc thiết bị. Thiết kế thêm `reportedZoneId` để giữ Zone do người dùng báo độc lập với `installedZoneId` của thiết bị được xác định. [Validator yêu cầu hiện tại](../../src/FarmMonitoring.Application/Features/Maintenance/Services/DeviceIncidentService.cs#L7-L29) · [Nhánh báo theo Farm](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/DeviceIncidentRepository.cs#L103-L112) · [Form hiện tại](https://github.com/ductrong1710/GFA26SE110/blob/FrontEnd/src/pages/app/DeviceIncidentsPage.jsx#L63-L116)
+**MF03-02 · Báo theo Farm trên form hiện hành — `IMPLEMENTED`.** Tiền điều kiện là FarmOwner đang hoạt động, còn quyền ở Farm đang hoạt động. Danh sách hợp đồng có thể rỗng.
+
+1. Chủ vườn mở Sự cố thiết bị, chọn “Chưa xác định thiết bị”. Form tải các trang của `GET /api/farms` và cho chọn Farm đang hoạt động. Nếu mở từ Mission, form tự chọn và khóa Farm của Mission sau khi đối chiếu danh sách thuộc quyền.
+2. Chủ vườn nhập mô tả có nội dung, tối đa 4.000 ký tự, có thể thêm tối đa 5 ảnh PNG/JPEG, mỗi ảnh tối đa 2 MiB. Đổi cách báo sẽ xóa lựa chọn Farm, hợp đồng và thiết bị, giữ mô tả và ảnh đang nhập.
+3. Form gửi `farmId`, mô tả đã bỏ khoảng trắng đầu cuối, ảnh và `missionId` nếu có. Backend kiểm lại quyền và người lập Mission, ghi sự cố `OPEN` cùng thông báo Admin trong một giao dịch. Chủ vườn thấy mã hồ sơ. Admin mở hồ sơ trong danh sách, xem mô tả, ảnh và nhãn “Chưa xác định thiết bị”.
+
+| Ngoại lệ | Thông báo và bước xử lý | Tác động dữ liệu |
+|---|---|---|
+| Danh mục Farm lỗi hoặc rỗng | “Không tải được danh sách nông trại.” cho phép chủ vườn chọn “Thử lại”. Khi danh mục rỗng, “Bạn chưa có nông trại đang hoạt động để báo sự cố.” Chủ vườn kiểm tra quyền với Admin. | Khóa gửi, giữ nội dung trên form. |
+| Mission sai ID, không đọc được hoặc Farm không đủ điều kiện | Form báo “Nhiệm vụ liên kết không hợp lệ.”, “Không tải được nhiệm vụ liên kết.” hoặc “Nông trại của nhiệm vụ không đủ điều kiện báo sự cố.” Chủ vườn thử tải lại hoặc mở từ đúng Mission. | Khóa gửi và không tạo hồ sơ. |
+| Mô tả chỉ có khoảng trắng | “Hãy nhập mô tả sự cố.” Chủ vườn sửa mô tả rồi gửi. | Chặn tại form. |
+| Quyền bị thu hồi trước lúc gửi | “Bạn không có quyền báo sự cố tại nông trại này.” Form tải lại danh mục để chủ vườn chọn Farm đủ quyền. | Backend từ chối, giữ mô tả và ảnh trên form. |
+| Backend từ chối Farm hoặc Mission, hoặc gửi lỗi mạng | Khi dữ liệu không hợp lệ, chủ vườn kiểm tra Farm, Mission và nội dung theo thông báo. Nếu mất kết nối, kiểm tra danh sách hồ sơ trước khi gửi lại. | Lỗi nghiệp vụ không tạo hồ sơ. Mất phản hồi có thể xảy ra sau khi ghi. Khóa chống trùng thuộc MF03-05. |
+
+**Bằng chứng MF03-02 · TESTED ngày 08/12/2026.** FE `tests/device-incidents.test.jsx` đạt 17/17 ca với API fixture, gồm Mission và đổi nguồn thiết bị. FE `e2e/farm-incident.spec.js` đạt 1/1 trên Edge 1440/768/390 px, API thật, PostgreSQL tạm và SMTP loopback. Chủ vườn không có hợp đồng nhận mã sau POST 201, Admin đọc cùng hồ sơ `OPEN` và ảnh. Thu hồi membership sau khi mở form khiến yêu cầu tiếp theo bị từ chối và số hồ sơ vẫn là ba. Riêng lỗi tải danh mục 503 dùng phản hồi mô phỏng. Chưa kiểm Mission qua Edge trong bước này.
+
+API hiện từ chối `zoneId` khi thiếu cặp `rentalContractId`–`stockSerialId`. Trường `reportedZoneId` để ghi Zone quan sát còn `PENDING` ở MF03-03/04. [Validator yêu cầu hiện tại](../../src/FarmMonitoring.Application/Features/Maintenance/Services/DeviceIncidentService.cs#L7-L29) · [Nhánh báo theo Farm](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/DeviceIncidentRepository.cs#L103-L112)
 
 ### 6.2. Admin tiếp nhận và điều phối
 
