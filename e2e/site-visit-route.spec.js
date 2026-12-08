@@ -86,7 +86,7 @@ for (const priceChanged of [false, true]) test(priceChanged ? 'AE xác nhận b�
   await page.goto('/app/consultations/42')
   const map = page.getByRole('region', { name: 'Bản đồ tuyến đường khảo sát' })
   await expect(map).toBeVisible()
-  await expect(map.getByLabel('Map background')).toHaveValue('street')
+  await expect(map.getByLabel('Nền bản đồ')).toHaveValue('street')
   await page.getByLabel('Trụ sở xuất phát').selectOption('A')
   await expect(map.locator('.visit-route-pin--a')).toHaveCount(1)
   await page.getByLabel('Trụ sở xuất phát').selectOption('C')
@@ -101,7 +101,7 @@ for (const priceChanged of [false, true]) test(priceChanged ? 'AE xác nhận b�
   await expect(page.getByLabel('Điểm đến (B)')).toHaveValue('https://www.google.com/maps?q=10.9,106.8')
   expect(quoteRequests[0]).toEqual({ officeCode: 'A', destination })
   await expect(page.locator('.visit-route-fee').getByRole('status')).toHaveText('0 đ')
-  await map.getByLabel('Map background').selectOption('satellite')
+  await map.getByLabel('Nền bản đồ').selectOption('satellite')
   expect(quoteRequests).toHaveLength(1)
 
   await page.getByRole('button', { name: 'Điều chỉnh khoảng cách và thời gian' }).click()

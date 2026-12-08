@@ -22,7 +22,7 @@ test('Admin publishes a travel tariff and reopens its previous version', async (
   await page.addInitScript(user => localStorage.setItem('smartfarm.api.session', JSON.stringify(user)), account)
   await page.goto('/app/service-pricing')
   await expect(page.getByRole('heading', { name: 'Cấu hình giá dịch vụ' })).toBeVisible()
-  await expect(page.locator('details').filter({ hasText: 'Administration' })
+  await expect(page.locator('details').filter({ hasText: 'Quản trị' })
     .getByRole('link', { name: 'Cấu hình giá dịch vụ' })).toBeVisible()
   await expect(page.getByRole('table', { name: 'Biểu phí đang áp dụng' })).toContainText('100.000 đ')
   const original = await current()

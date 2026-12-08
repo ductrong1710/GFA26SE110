@@ -25,7 +25,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
     const label = text => { const element = document.createElement('span'); element.textContent = text; return element }
     const marker = (record, color) => {
       if (validateLatitude(record.latitude) && validateLongitude(record.longitude))
-        return L.circleMarker([Number(record.latitude), Number(record.longitude)], { radius: 6, color, fillOpacity: 0.8 }).addTo(group).bindTooltip(label(record.name || record.deviceCode || 'Location'))
+        return L.circleMarker([Number(record.latitude), Number(record.longitude)], { radius: 6, color, fillOpacity: 0.8 }).addTo(group).bindTooltip(label(record.name || record.deviceCode || 'Vị trí'))
     }
     if (farm?.boundary) L.geoJSON(farm.boundary, { style: { color: '#50645c', fillOpacity: 0.04 } }).addTo(group)
     else if (farm) marker(farm, '#50645c')
@@ -95,9 +95,9 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
   }, [farm, zones, nodes, mission, selectedZoneId, onSelect, acceptance, reference, placement])
   return <div className={placement ? 'installation-placement-map' : undefined}>
     {!acceptance && <CurrentLocationControl mapRef={mapRef} />}
-    <div className="boundary-map" ref={container} aria-label={placement ? 'Bản đồ đối chiếu vị trí lắp đặt' : acceptance ? 'Bản đồ vị trí thiết bị đã lắp đặt' : 'Farm geographic map'} />
-    {!placement && <p>{acceptance ? 'Chọn một điểm để xem tên thiết bị và serial.' : 'Recorded geographic locations. Records without boundaries appear as center points when available.'}</p>}
-    {onSelect && <div className="boundary-actions" aria-label={acceptance ? 'Chọn Zone' : 'Select zone'}>{zones.map(zone =>
+    <div className="boundary-map" ref={container} aria-label={placement ? 'Bản đồ đối chiếu vị trí lắp đặt' : acceptance ? 'Bản đồ vị trí thiết bị đã lắp đặt' : 'Bản đồ địa lý nông trại'} />
+    {!placement && <p>{acceptance ? 'Chọn một điểm để xem tên thiết bị và số sê-ri.' : 'Vị trí địa lý đã ghi nhận. Hồ sơ chưa có ranh giới được hiển thị bằng điểm tâm nếu có.'}</p>}
+    {onSelect && <div className="boundary-actions" aria-label={acceptance ? 'Chọn khu vực' : 'Chọn khu vực'}>{zones.map(zone =>
       <button type="button" className="app-ui-button" key={zone.id} aria-pressed={zone.id === selectedZoneId} onClick={() => onSelect(zone.id)}>{zone.name}</button>)}</div>}
   </div>
 }

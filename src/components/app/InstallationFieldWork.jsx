@@ -26,7 +26,7 @@ const actions = {
   depart: 'Bắt đầu di chuyển', arrive: 'Xác nhận đến nơi', 'start-installation': 'Bắt đầu lắp đặt',
   'start-return': 'Bắt đầu quay về', 'finish-return': 'Xác nhận đã về trụ sở',
 }
-const reportStatus = { PENDING: 'Chờ Admin xử lý', APPROVED: 'Đã xác nhận', RETURNED: 'Cần chỉnh sửa' }
+const reportStatus = { PENDING: 'Chờ quản trị viên xử lý', APPROVED: 'Đã xác nhận', RETURNED: 'Cần chỉnh sửa' }
 const button = 'app-ui-button'
 const primary = button + ' app-ui-button--primary'
 
@@ -140,12 +140,12 @@ export default function InstallationFieldWork({ job, onChanged }) {
 
     {show('devices') && <>
     {replacement && <SectionCard title="Xác nhận thiết bị thay thế">
-      <DeviceIdentifier label="Serial mới" value={replacement.replacementSerial} />
+      <DeviceIdentifier label="Số sê-ri mới" value={replacement.replacementSerial} />
       <p>Xác nhận vị trí và đấu nối trước khi kiểm thử lại.</p>
       <button type="button" className={button} disabled={!edit || !view.devices.some(device => device.serialId === replacement.replacementSerialId)}
         onClick={() => open('setup', view.devices.find(device => device.serialId === replacement.replacementSerialId))}>Xác nhận vị trí</button>
       {view.devices.some(device => device.serialId === replacement.replacementSerialId && device.positionConfirmed) && <>
-        <p>Đã xác nhận vị trí serial mới.</p>
+        <p>Đã xác nhận vị trí số sê-ri mới.</p>
         <button type="button" className={button} onClick={() => setOpeningReplacement(true)}>Xác nhận kết nối</button>
       </>}
       <button type="button" className={button} onClick={() => goToWork('tests')}>Quay lại kiểm thử</button>
@@ -153,7 +153,7 @@ export default function InstallationFieldWork({ job, onChanged }) {
     {view.requiresActualBoundary && view.canWork && reportable && <SectionCard title="Thiết lập ranh giới thực tế"
       actions={<button className={primary} type="button" onClick={() => open('boundary')}>Chỉnh sửa ranh giới thực tế</button>}>
       <InstallationBoundarySummary survey={view.surveyGeometry} geometry={view.actualGeometry} showMap={false} />
-      {outsideDevices.length > 0 && <p role="alert">Cần kiểm tra lại các serial nằm ngoài ranh giới: {outsideDevices.map(device => device.serial).join(', ')}.</p>}
+      {outsideDevices.length > 0 && <p role="alert">Cần kiểm tra lại các số sê-ri nằm ngoài ranh giới: {outsideDevices.map(device => device.serial).join(', ')}.</p>}
     </SectionCard>}
 
     {view.verification && <SectionCard title="Xác minh thông tin khảo sát">
@@ -165,7 +165,7 @@ export default function InstallationFieldWork({ job, onChanged }) {
       {(view.canReview || !job.farmName || (view.surveyGeometry?.farmName && view.surveyGeometry.farmName !== job.farmName)) &&
         <p>{view.surveyGeometry?.farmName ?? job.farmName}</p>}
       <label className="management-form">Phạm vi hiển thị<select value={selectedZone} onChange={event => setSelectedZone(event.target.value)}>
-        <option value="">Toàn Farm</option>
+        <option value="">Toàn nông trại</option>
         {view.zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
       </select></label>
       <InstallationPlacementMap view={view} selectedZone={selectedZone} />
@@ -210,7 +210,7 @@ export default function InstallationFieldWork({ job, onChanged }) {
     {trip.installationStartedAt && (show('issues') || remediation) && <div hidden={!show('issues')}>
       {remediationSaved && <p role="status">Đã lưu xử lý sự cố.</p>}
       {replacement && <div className="app-ui">
-        <DeviceIdentifier label="Serial mới" value={replacement.replacementSerial} />
+        <DeviceIdentifier label="Số sê-ri mới" value={replacement.replacementSerial} />
         <p>Cần xác nhận lại cấu hình.</p>
         <button type="button" className={button} onClick={() => {
           setSelectedZone(String(replacement.zoneId ?? ''))
@@ -229,10 +229,10 @@ export default function InstallationFieldWork({ job, onChanged }) {
     {show('issues') &&
     <SectionCard title="Thiết bị dự phòng, thiết bị lỗi và cấp bổ sung">
       {!view.canReview && edit && <details><summary>Chọn thiết bị cần báo lỗi</summary>
-        <label>Zone có thiết bị lỗi<select value={faultZone} onChange={event => setFaultZone(event.target.value)}>
-          <option value="">Chọn Zone</option>
+        <label>Khu vực có thiết bị lỗi<select value={faultZone} onChange={event => setFaultZone(event.target.value)}>
+          <option value="">Chọn khu vực</option>
           {view.zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
-          {view.canConfigureFarm && <option value="FARM">Dùng chung cấp Farm</option>}
+          {view.canConfigureFarm && <option value="FARM">Dùng chung cấp nông trại</option>}
         </select></label>
         {faultZone && <FaultDeviceCards devices={view.devices.filter(row => row.lineId != null &&
           (faultZone === 'FARM' ? row.zoneId == null : String(row.zoneId) === faultZone))}
@@ -241,7 +241,7 @@ export default function InstallationFieldWork({ job, onChanged }) {
       <h3>Thiết bị dự phòng còn lại</h3>
       {spares.length ? <DataTable vietnamese rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
         { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' },
-        { key: 'serial', header: 'Serial', render: serial => <DeviceIdentifier label="Serial" value={serial}
+        { key: 'serial', header: 'Số sê-ri', render: serial => <DeviceIdentifier label="Số sê-ri" value={serial}
           ambiguous={displaySerial(serial, spares.map(spare => spare.serial)) === serial} /> },
         { key: 'receipt', header: 'Hoàn kho', render: (_, row) => view.canReview && view.trips.some(x => x.returnedAt) &&
           <button className={button} type="button" onClick={() => open('receive', row)}>Xác nhận đã nhận lại</button> },
@@ -249,7 +249,7 @@ export default function InstallationFieldWork({ job, onChanged }) {
       <FaultList faults={view.faults} onReceive={view.canReview && view.trips.some(x => x.returnedAt) ? row => open('receive', row) : null} />
       {view.cropWarehouseReturns?.length > 0 && <>
         <h3>Thiết bị chuyển cây chờ nhập lại kho</h3>
-        <ul>{view.cropWarehouseReturns.map(row => <li key={row.serialId}>{row.name} · Serial {row.serial}{' '}
+        <ul>{view.cropWarehouseReturns.map(row => <li key={row.serialId}>{row.name} · số sê-ri {row.serial}{' '}
           <button className={button} type="button" onClick={() => open('crop-return', row)}>Xác nhận thực nhận</button>
         </li>)}</ul>
       </>}
@@ -271,12 +271,12 @@ export default function InstallationFieldWork({ job, onChanged }) {
       <button className={primary} type="button" disabled={view.reportReadiness?.canSubmit === false || view.canComplete && missingVerification}
         onClick={() => open('report')}>{view.status === 'REWORK' ? 'Chỉnh sửa và gửi lại báo cáo' :
           view.canComplete ? 'Lập báo cáo hoàn thành' : 'Lập báo cáo chưa hoàn thành'}</button>}>
-      {view.status === 'REWORK' && latest?.reviewNote && <p role="status"><strong>Admin yêu cầu chỉnh sửa</strong> · {latest.reviewNote}</p>}
+      {view.status === 'REWORK' && latest?.reviewNote && <p role="status"><strong>Quản trị viên yêu cầu chỉnh sửa</strong> · {latest.reviewNote}</p>}
       {view.reportReadiness && <>
         <p><strong>{view.canComplete ? 'Đủ điều kiện báo cáo hoàn thành' : view.reportReadiness.reason}</strong></p>
         <dl className="farm-detail-grid">
           <div><dt>Đã xác nhận lắp đặt</dt><dd>{view.reportReadiness.installed}/{view.requirements.reduce((total, row) => total + row.quantity, 0)} thiết bị</dd></div>
-          <div><dt>Kiểm thử toàn Farm</dt><dd>{view.reportReadiness.total != null
+          <div><dt>Kiểm thử toàn nông trại</dt><dd>{view.reportReadiness.total != null
             ? view.reportReadiness.passed + '/' + view.reportReadiness.total + ' cảm biến đạt' : 'Chưa có kết quả'}</dd></div>
         </dl>
         {view.reportReadiness.unresolved > 0 && <p><strong>{view.reportReadiness.unresolved} cảm biến chưa đạt trong lần kiểm thử mới nhất</strong></p>}
@@ -343,8 +343,8 @@ function StockReturnDialog({ rows, retained, job, pending, error, save, close })
     }}>
       <p>Nhiệm vụ #{job.id}{job.farmName && ' · ' + job.farmName}</p>
       <dl className="farm-detail-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px 16px' }}>
-        <div><dt>Serial đã xuất cần đối soát</dt><dd>{rows.length + retained}</dd></div>
-        <div><dt>Giữ tại Farm</dt><dd>{retained}</dd></div>
+        <div><dt>Số sê-ri đã xuất cần đối soát</dt><dd>{rows.length + retained}</dd></div>
+        <div><dt>Giữ tại nông trại</dt><dd>{retained}</dd></div>
         {Object.entries(stockReturnLabels).map(([key, label]) => <div key={key}><dt>{label}</dt>
           <dd>{rows.filter(row => conditions[row.serialId] === key).length}</dd></div>)}
       </dl>
@@ -353,7 +353,7 @@ function StockReturnDialog({ rows, retained, job, pending, error, save, close })
         const candidates = rows.filter(row => row.condition === key)
         return candidates.length > 0 && <fieldset key={key}>
           <legend>{key === 'good' ? 'Spare chưa sử dụng' : key === 'damaged' ? 'Thiết bị đã báo lỗi' : 'Thiết bị chính chưa lắp'}</legend>
-          {candidates.map(row => <div key={row.serialId}><DeviceIdentifier label="Serial" value={row.serial} /><label>{row.name}
+          {candidates.map(row => <div key={row.serialId}><DeviceIdentifier label="Số sê-ri" value={row.serial} /><label>{row.name}
             <select required value={conditions[row.serialId] ?? ''} onChange={event => setConditions(previous => ({
               ...previous, [row.serialId]: event.target.value,
             }))}>
@@ -398,8 +398,8 @@ export function FieldReportContent({ data, serverTime, area = 'all' }) {
       <summary>Lịch sử xử lý sự cố</summary>
       {data.tests.flatMap(test => (test.remediations ?? []).map(item => <div key={item.requestId}>
         <p>Lần {test.number} · {item.action === 'repair' ? 'Sửa chữa' : item.action === 'replace' ? 'Thay thế' : 'Chưa khắc phục'} · {time(item.createdAt)}</p>
-        <DeviceIdentifier label="Serial" value={item.serial} />
-        <DeviceIdentifier label="Serial thay thế" value={item.replacementSerial} />
+        <DeviceIdentifier label="Số sê-ri" value={item.serial} />
+        <DeviceIdentifier label="Số sê-ri thay thế" value={item.replacementSerial} />
         <p>{item.reason}</p>{item.repairNotes && <p>{item.repairNotes}</p>}
         {item.retestNumber && <p>Kiểm thử lại lần {item.retestNumber} · {item.retestStatus === 'Verified' ? 'Đạt' : 'Chưa đạt'}</p>}
         <EvidenceImages vietnamese images={item.images} />
@@ -420,7 +420,7 @@ export function FieldReportContent({ data, serverTime, area = 'all' }) {
 }
 
 function ReportTestEvidence({ tests, basisId }) {
-  if (!tests?.length) return <p>Phiên bản báo cáo này chưa có dữ liệu từ lần kiểm thử toàn Farm.</p>
+  if (!tests?.length) return <p>Phiên bản báo cáo này chưa có dữ liệu từ lần kiểm thử toàn nông trại.</p>
   return <>{tests.map(test => {
     const result = test.results ?? []
     return <details key={test.id} open={test.id === basisId ? true : undefined}>
@@ -430,8 +430,8 @@ function ReportTestEvidence({ tests, basisId }) {
         const sensors = result.filter(row => row.target.zoneId === zone.id)
         return <details key={zone.id}><summary>{zone.name} · {sensors.filter(row => row.status === 'Passed').length}/{sensors.length} đạt</summary>
           {test.snapshot.configurations.filter(version => version.configuration.zoneId === zone.id).map(version => <div key={version.id}>
-            <DeviceIdentifier label="Sensor Gateway" value={version.configuration.sensorGatewaySerial} />
-            <p>Phiên bản cấu hình {version.version} · UAV Gateway {version.uavGatewayAcknowledgedAt ? 'đã ACK' : 'chưa ACK'} · Sensor Gateway {version.sensorGatewayAcknowledgedAt ? 'đã ACK' : 'chưa ACK'}</p>
+            <DeviceIdentifier label="Bộ thu cảm biến" value={version.configuration.sensorGatewaySerial} />
+            <p>Phiên bản cấu hình {version.version} · bộ thu UAV {version.uavGatewayAcknowledgedAt ? 'đã ACK' : 'chưa ACK'} · bộ thu cảm biến {version.sensorGatewayAcknowledgedAt ? 'đã ACK' : 'chưa ACK'}</p>
             {version.configuration.sensors.map(sensor => {
               const entry = sensors.find(row => row.target.setupId === sensor.setupId)
               return <div key={sensor.setupId}>
@@ -527,10 +527,10 @@ function DeviceGroups({ zones, requirements, devices, farmBoundary, onSetup, onF
     return <SectionCard key={zone.id ?? 'farm'} title={zone.name}>
       <p>Đã xác nhận {confirmed}/{expected}{!isFarm && ' · Đã kiểm tra đạt ' + passed + '/' + expected}</p>
       <ul>{lines.map(line => <li key={line.lineId}>{line.quantity} × {line.name} · {line.sku}</li>)}</ul>
-      {!zone.boundary && <p role="status">{isFarm ? 'Xác nhận ranh giới thực tế của Farm trước khi đặt vị trí UAV.'
-        : requiresActualBoundary ? 'Cần lưu và xác nhận ranh giới thực tế của Zone.' : 'Chưa có ranh giới Zone.'}</p>}
+      {!zone.boundary && <p role="status">{isFarm ? 'Xác nhận ranh giới thực tế của nông trại trước khi đặt vị trí UAV.'
+        : requiresActualBoundary ? 'Cần lưu và xác nhận ranh giới thực tế của khu vực.' : 'Chưa có ranh giới khu vực.'}</p>}
       <DataTable vietnamese rows={rows.map(row => ({ ...row, id: row.serialId }))} columns={[
-        { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Serial' },
+        { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Số sê-ri' },
         { key: 'positionConfirmed', header: 'Xác nhận', render: (value, row) => <>
           <StatusBadge status={value ? 'APPROVED' : 'PENDING'} label={positionStatus(row)} />
           {zone.boundary && hasPosition(row) && !isPointInsidePolygon(row, zone.boundary) && <p>Vị trí nằm ngoài ranh giới thực tế</p>}
@@ -562,7 +562,7 @@ function PlacementDetails({ device, points }) {
   const coordinates = point => point.latitude.toFixed(7) + ', ' + point.longitude.toFixed(7)
   return <>
     {hasPosition(planned) && <p>Điểm AE {coordinates(planned)}</p>}
-    {landing && <p>Gắn trên UAV tại điểm AE {coordinates(landing)}. Gateway không có tọa độ riêng.</p>}
+    {landing && <p>Gắn trên UAV tại điểm AE {coordinates(landing)}. bộ thu không có tọa độ riêng.</p>}
     {device.rawGpsLatitude != null && <p>GPS gốc {coordinates({ latitude: device.rawGpsLatitude, longitude: device.rawGpsLongitude })}</p>}
     {device.positionAdjustmentReason && <p>Lý do điều chỉnh {device.positionAdjustmentReason}</p>}
     {device.confirmedAt && <p>Xác nhận {time(device.confirmedAt)}{device.confirmedByUserId != null && ' · KTV #' + device.confirmedByUserId}</p>}
@@ -572,16 +572,16 @@ function PlacementDetails({ device, points }) {
 function FaultDeviceCards({ devices, path, onFault }) {
   return devices.length ? <ul className="management-form">{devices.map(device => <li key={device.serialId}>
     <CatalogProductImage product={{ ...device, id: device.serialId }} imagePath={path + '/devices/' + device.serialId + '/image'} />
-    <strong>{device.name}</strong> · {device.sku ?? '—'} · Serial {device.serial}
+    <strong>{device.name}</strong> · {device.sku ?? '—'} · số sê-ri {device.serial}
     <p>{device.passed ? 'Đã kiểm thử đạt' : device.positionConfirmed ? 'Chưa có kết quả đạt' : 'Chưa xác nhận lắp đặt'}
       {hasPosition(device) && ' · ' + device.latitude + ', ' + device.longitude}</p>
-    <button type="button" className={button} onClick={() => onFault(device)}>Báo lỗi serial {device.serial}</button>
+    <button type="button" className={button} onClick={() => onFault(device)}>Báo lỗi số sê-ri {device.serial}</button>
   </li>)}</ul> : <p>Chưa có thiết bị đã cấp cho phạm vi này.</p>
 }
 
 function ShortageList({ rows, zones }) {
   return <details open><summary>Đối chiếu thiết bị theo phương án</summary>
-    <ul>{rows.map(row => <li key={row.lineId}>{zones.find(zone => zone.id === row.zoneId)?.name ?? 'Dùng chung cấp Farm'}
+    <ul>{rows.map(row => <li key={row.lineId}>{zones.find(zone => zone.id === row.zoneId)?.name ?? 'Dùng chung cấp nông trại'}
       {' · '}{row.name} · SKU {row.sku ?? '—'} · Đạt {row.passed}/{row.required} · Còn thiếu {row.missing}</li>)}</ul>
   </details>
 }
@@ -590,7 +590,7 @@ function FaultList({ faults, onReceive }) {
   if (!faults.length) return <p>Chưa có thiết bị báo lỗi.</p>
   return <ul>{faults.map(fault => <li key={fault.serialId}>
     <strong>{fault.name && fault.name + ' · '}{fault.serial} · {fault.sku}</strong> · {fault.reason} · {time(fault.createdAt)}
-    {fault.replacementSerial ? <p>Serial thay thế {fault.replacementSerial}</p>
+    {fault.replacementSerial ? <p>Số sê-ri thay thế {fault.replacementSerial}</p>
       : <p>{fault.reserved ? 'Đã giữ một thiết bị bổ sung' : fault.requested ? 'Đang chờ giữ thiết bị bổ sung' : 'Cần cấp bổ sung'}</p>}
     {!!fault.images?.length && <EvidenceImages vietnamese images={fault.images} />}
     {onReceive && fault.needsReceipt && <button className={button} type="button" onClick={() => onReceive(fault)}>Xác nhận đã nhận thiết bị lỗi</button>}
@@ -659,7 +659,7 @@ function FieldDialog({ dialog, view, change, close, pending, error }) {
     setup: 'Xác nhận thiết bị lắp đặt', report: 'Báo cáo lắp đặt', fault: 'Báo lỗi và thay thế thiết bị',
     receive: 'Xác nhận nhận lại thiết bị',
     'revise-schedule': 'Yêu cầu xác nhận lại giờ hẹn',
-    'crop-return': 'Xác nhận nhập lại serial thu hồi',
+    'crop-return': 'Xác nhận nhập lại số sê-ri thu hồi',
   })[type]
   const requirements = view.cropRequirements ?? []
   const setAction = (setupId, field, value) => setCropActions(current => ({
@@ -691,12 +691,12 @@ function FieldDialog({ dialog, view, change, close, pending, error }) {
   }
   return <ManagementDialog title={title} onClose={close} closeLabel="Đóng" closeDisabled={pending}>
     <form className="management-form" onSubmit={submit}>
-      {data?.serial && <p>{data.name} · {data.sku} · Serial {data.serial}{isFarm ? ' · Dùng chung cấp Farm' : zone && ' · ' + zone.name}</p>}
+      {data?.serial && <p>{data.name} · {data.sku} · số sê-ri {data.serial}{isFarm ? ' · Dùng chung cấp nông trại' : zone && ' · ' + zone.name}</p>}
       {type === 'setup' && <>
         {!declaredKind && <label>Loại phần cứng<select required value={kind} onChange={e => setKind(e.target.value)}>
-          <option value="">Chọn loại phần cứng đã đăng ký</option><option value="gateway">Gateway</option><option value="uav">UAV</option>
+          <option value="">Chọn loại phần cứng đã đăng ký</option><option value="gateway">Bộ thu dữ liệu</option><option value="uav">UAV</option>
         </select></label>}
-        {positionOnly ? <p>Lưu vị trí trước, sau đó chọn Sensor Gateway và kênh trong phần Kết nối thiết bị.</p> :
+        {positionOnly ? <p>Lưu vị trí trước, sau đó chọn bộ thu cảm biến và kênh trong phần Kết nối thiết bị.</p> :
           <label>Mã nhận diện IoT<input required maxLength={100} value={hardware} onChange={e => setHardware(e.target.value)} /></label>}
         {!positionOnly && data.measurements.map(code => <label key={code}>Mã kênh · {code}<input required maxLength={100} value={channels[code] ?? ''}
           onChange={e => setChannels(old => ({ ...old, [code]: e.target.value }))} /></label>)}
@@ -712,7 +712,7 @@ function FieldDialog({ dialog, view, change, close, pending, error }) {
           })}
         </select></label>}
         {linePoints.length > 0 && plannedPoints.length === 0 && <p role="alert">Các điểm của dòng thiết bị này đã được đối chiếu.</p>}
-        {mountedGateway && <p>UAV Gateway gắn trên UAV và dùng điểm cất/hạ cánh của UAV.</p>}
+        {mountedGateway && <p>Bộ thu UAV gắn trên UAV và dùng điểm cất/hạ cánh của UAV.</p>}
         {!mountedGateway && <>{hasPosition(planned) && <button type="button" className={button} onClick={() =>
           setPoint({ latitude: planned.latitude, longitude: planned.longitude })}>Dùng tọa độ đề xuất</button>}
         <div className="app-ui-grid">
@@ -724,10 +724,10 @@ function FieldDialog({ dialog, view, change, close, pending, error }) {
         <SensorLocationMap vietnamese {...point} zone={zone} farm={{ boundary: view.farmBoundary }}
           onChange={setPoint} onLocation={captureGps} disabled={pending} />
         {rawGps && <p>GPS gốc: {rawGps.latitude.toFixed(6)}, {rawGps.longitude.toFixed(6)}</p>}
-        {rawOutside && <p role="status">GPS gốc nằm ngoài ranh giới. Chọn vị trí xác nhận trong {isFarm ? 'Farm' : 'Zone'} và ghi lý do.</p>}
+        {rawOutside && <p role="status">GPS gốc nằm ngoài ranh giới. Chọn vị trí xác nhận trong {isFarm ? 'Nông trại' : 'Khu vực'} và ghi lý do.</p>}
         {positionAdjusted && <label>Lý do điều chỉnh vị trí<textarea required maxLength={1000} value={positionReason}
           onChange={event => setPositionReason(event.target.value)} /></label>}
-        {outside && <p role="alert">Vị trí xác nhận nằm ngoài {isFarm ? 'Farm' : 'Zone'}.</p>}</>}
+        {outside && <p role="alert">Vị trí xác nhận nằm ngoài {isFarm ? 'Nông trại' : 'Khu vực'}.</p>}</>}
         {!isFarm && !positionOnly && <label><input type="checkbox" checked={functional} onChange={e => setFunctional(e.target.checked)} /> Đã kiểm tra hoạt động tại chỗ</label>}
       </>}
       {type === 'fault' && <><label>Dự phòng cùng SKU<select value={replacement} onChange={e => setReplacement(e.target.value)}>
@@ -735,7 +735,7 @@ function FieldDialog({ dialog, view, change, close, pending, error }) {
         {spares.map(row => <option key={row.serialId} value={row.serialId}>
           {row.name} · {displaySerial(row.serial, spares.map(spare => spare.serial))}
         </option>)}
-      </select></label><DeviceIdentifier label="Serial dự phòng đã chọn" value={spares.find(row => String(row.serialId) === replacement)?.serial} /></>}
+      </select></label><DeviceIdentifier label="Số sê-ri dự phòng đã chọn" value={spares.find(row => String(row.serialId) === replacement)?.serial} /></>}
       {type === 'crop-return' && <>
         <label>Kết quả kiểm tra khi nhập lại<select required value={returnCondition} onChange={e => setReturnCondition(e.target.value)}>
           <option value="">Chọn tình trạng thực nhận</option>

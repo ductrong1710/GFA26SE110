@@ -19,7 +19,7 @@ export const adjustmentLabels = {
   WAITING_ASSIGNMENT: 'Chờ phân công điều chỉnh',
   WAITING_ACCEPTANCE: 'Chờ kỹ sư tiếp nhận điều chỉnh',
   ADJUSTING: 'Kỹ sư đang điều chỉnh',
-  WAITING_REVIEW: 'Chờ Admin duyệt điều chỉnh',
+  WAITING_REVIEW: 'Chờ quản trị viên duyệt điều chỉnh',
 }
 const emailLabels = {
   NOT_SENT: 'Chưa gửi', SENDING: 'Đang gửi', SENT: 'Máy chủ thư đã chấp nhận',
@@ -87,7 +87,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
   const canEmail = Boolean(currentLink && email?.canSend)
   const emailDisabledReason = email?.disabledReason === 'Cấu hình email chưa sẵn sàng.'
     ? 'Chưa thiết lập chức năng gửi email'
-    : email?.disabledReason ?? 'Chưa có link thanh toán đủ điều kiện gửi.'
+    : email?.disabledReason ?? 'Chưa có liên kết thanh toán đủ điều kiện gửi.'
   const emailAction = email?.status === 'SENT' ? 'Gửi lại email'
     : ['FAILED', 'UNKNOWN'].includes(email?.status) ? 'Thử gửi lại' : 'Gửi email thanh toán'
   const emailReady = canEmail && emailDraft?.orderCode === currentLink.orderCode &&
@@ -156,11 +156,11 @@ function RentalDepositPayment({ consultationId, proposalId }) {
       } else if (action === 'reconcile') {
         setMessage(paymentLabels[result?.status] ?? 'Đã yêu cầu kiểm tra. Xem trạng thái mới bên dưới.')
       } else if (result?.linkCreated === false) {
-        setMessage('Đã giữ lại thiết bị. Link thanh toán chưa được tạo hoặc chưa xác nhận. Kiểm tra trạng thái trước khi thử lại.')
+        setMessage('Đã giữ lại thiết bị. liên kết thanh toán chưa được tạo hoặc chưa xác nhận. Kiểm tra trạng thái trước khi thử lại.')
       } else if (result?.checkoutUrl) {
-        setMessage('Đã có link thanh toán.')
+        setMessage('Đã có liên kết thanh toán.')
       } else {
-        setMessage('Chưa xác nhận được link thanh toán. Kiểm tra trạng thái mới trước khi thử lại.')
+        setMessage('Chưa xác nhận được liên kết thanh toán. Kiểm tra trạng thái mới trước khi thử lại.')
       }
     } catch (err) {
       if (action === 'initialize') setDialog(null)
@@ -182,7 +182,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
   </li>)
   const status = cancelled ? 'Đã hủy phương án' : paid ? 'Đã thanh toán'
     : unresolved ? paymentLabels[unresolved.status === 'PENDING' ? 'RECONCILIATION_REQUIRED' : paymentStatus === 'LINK_UNCONFIRMED' ? paymentStatus : unresolved.status]
-      : superseded ? 'Link thanh toán không còn hiệu lực' : paymentLabels[paymentStatus] ?? paymentStatus
+      : superseded ? 'Liên kết thanh toán không còn hiệu lực' : paymentLabels[paymentStatus] ?? paymentStatus
 
   return <div className="app-ui consultation-dashboard rental-deposit-payment">
     <PageHeader title={plan?.id ? `Chi tiết thanh toán đặt cọc #${plan.id}` : 'Chi tiết thanh toán đặt cọc'}
@@ -232,34 +232,34 @@ function RentalDepositPayment({ consultationId, proposalId }) {
       <SectionCard title="Thông tin thanh toán">
         {legacy && <ApiState vietnamese {...eligibility} />}
         {canInitialize && <><h3>Phương án chưa được khởi tạo thanh toán.</h3>
-          <p>Hệ thống sẽ kiểm tra tồn kho, xác lập tiền đặt cọc và tạo link thanh toán theo phương án đã duyệt.</p>
+          <p>Hệ thống sẽ kiểm tra tồn kho, xác lập tiền đặt cọc và tạo liên kết thanh toán theo phương án đã duyệt.</p>
           <button className="app-ui-button app-ui-button--primary" disabled={busy} onClick={() => {
             setError(''); policy.reload(); setDialog('initialize')
           }}>Khởi tạo thanh toán</button></>}
-        {data.blockedByPriorPayment && <p role="alert">Cần đối soát khoản thanh toán của phương án đã thay thế trước khi dùng link đặt cọc.</p>}
+        {data.blockedByPriorPayment && <p role="alert">Cần đối soát khoản thanh toán của phương án đã thay thế trước khi dùng liên kết đặt cọc.</p>}
         {transaction && <Facts fields={[
           ['Mã giao dịch', transaction.orderCode], ['Thời điểm tạo giao dịch', date(transaction.createdAt)],
           ...(paid ? [['Số tiền đã thanh toán', formatVnd(transaction.amountVnd)], ['Thời điểm thanh toán', date(transaction.paidAt)]] : []),
         ]} />}
-        {waiting && stock?.status === 'Temporary' && <p className="rental-deposit-retained"><strong>Thiết bị vẫn được giữ cho phương án này.</strong> Link cũ đã hết hiệu lực.</p>}
-        {['NOT_CREATED', 'CREATING'].includes(paymentStatus) && !legacy && <p role="status">Hệ thống đang chuẩn bị link thanh toán đợt 1.</p>}
+        {waiting && stock?.status === 'Temporary' && <p className="rental-deposit-retained"><strong>Thiết bị vẫn được giữ cho phương án này.</strong> Liên kết cũ đã hết hiệu lực.</p>}
+        {['NOT_CREATED', 'CREATING'].includes(paymentStatus) && !legacy && <p role="status">Hệ thống đang chuẩn bị liên kết thanh toán đợt 1.</p>}
         {unresolved && !paid && !cancelled && <p>Cần kiểm tra với PayOS trước khi thực hiện thao tác khác.</p>}
         {currentLink && <RentalPaymentLink link={currentLink} remaining={remaining}>
           <div className="consultation-payment__link">
-            <label>Link thanh toán<input readOnly value={currentLink.checkoutUrl} onFocus={event => event.currentTarget.select()} /></label>
+            <label>Liên kết thanh toán<input readOnly value={currentLink.checkoutUrl} onFocus={event => event.currentTarget.select()} /></label>
             <div className="app-ui-actions">
               <button type="button" className="app-ui-button" disabled={busy} onClick={async () => {
                 if (Date.parse(currentLink.expiresAt) <= Date.now()) return
-                try { await navigator.clipboard.writeText(currentLink.checkoutUrl); setMessage('Đã sao chép link.') }
-                catch { setMessage('Hãy sao chép link từ ô phía trên.') }
-              }}>Sao chép link</button>
+                try { await navigator.clipboard.writeText(currentLink.checkoutUrl); setMessage('Đã sao chép liên kết.') }
+                catch { setMessage('Hãy sao chép liên kết từ ô phía trên.') }
+              }}>Sao chép liên kết</button>
             </div>
           </div>
         </RentalPaymentLink>}
         <div className="app-ui-actions">
           {reconcileOrder && <button type="button" className="app-ui-button" disabled={busy} onClick={() => act('reconcile')}>Kiểm tra thanh toán với PayOS</button>}
-          {retry && <button type="button" className="app-ui-button" disabled={busy} onClick={() => act('retry')}>Thử tạo lại link</button>}
-          {canResume && <button type="button" className="app-ui-button" disabled={busy} onClick={() => setDialog('resume')}>Cấp lại link đặt cọc</button>}
+          {retry && <button type="button" className="app-ui-button" disabled={busy} onClick={() => act('retry')}>Thử tạo lại liên kết</button>}
+          {canResume && <button type="button" className="app-ui-button" disabled={busy} onClick={() => setDialog('resume')}>Cấp lại liên kết đặt cọc</button>}
 
 
         </div>
@@ -322,7 +322,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
           ['Email người nhận', email?.recipient], ['Tổng số tiền cần thanh toán', formatVnd(payment?.initialPaymentVnd)],
           ['Thời hạn còn lại', remaining == null ? '—' : Math.ceil(remaining / 60) + ' phút'],
         ]} />
-        <p>Hệ thống sẽ gửi link thanh toán hiện tại đến email khách hàng. Việc gửi email không làm thay đổi thời hạn thanh toán.</p>
+        <p>Hệ thống sẽ gửi liên kết thanh toán hiện tại đến email khách hàng. Việc gửi email không làm thay đổi thời hạn thanh toán.</p>
         {email?.status === 'UNKNOWN' && <label><input type="checkbox" checked={confirmUncertain} disabled={busy}
           onChange={event => setConfirmUncertain(event.target.checked)} />
           Tôi hiểu lần gửi trước chưa rõ kết quả và email có thể bị gửi trùng.</label>}
@@ -342,7 +342,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
         <Facts fields={[
           ['Hồ sơ', '#' + consultationId], ['Khách hàng', customer?.customerName], ['Phiên bản phương án', plan?.revision],
         ]} />
-        <p>Hệ thống sẽ đối soát, vô hiệu hóa link cũ và giải phóng kho sau khi xác minh chưa thanh toán.</p>
+        <p>Hệ thống sẽ đối soát, vô hiệu hóa liên kết cũ và giải phóng kho sau khi xác minh chưa thanh toán.</p>
         <label>Nội dung yêu cầu điều chỉnh<textarea required maxLength={1000} value={adjustmentReason} disabled={busy}
           onChange={event => setAdjustmentReason(event.target.value)} /></label>
         <label><input type="checkbox" required checked={customerConfirmed} disabled={busy}
@@ -364,7 +364,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
           ['Tiền đặt cọc dự kiến', formatVnd(estimate)], ['Tổng thanh toán lần đầu dự kiến', formatVnd(estimate + plan.cropFlexFeeVnd)],
           ['Tiền thuê còn lại dự kiến', formatVnd(plan.rentalTotalVnd - estimate)],
         ]} />}
-        <p>Sau khi xác nhận, hệ thống sẽ kiểm tra và giữ thiết bị trong kho, xác lập tiền đặt cọc và thực hiện tạo link PayOS. Thời hạn thanh toán là 48 giờ kể từ thời điểm khởi tạo yêu cầu tạo link.</p>
+        <p>Sau khi xác nhận, hệ thống sẽ kiểm tra và giữ thiết bị trong kho, xác lập tiền đặt cọc và thực hiện tạo liên kết PayOS. Thời hạn thanh toán là 48 giờ kể từ thời điểm khởi tạo yêu cầu tạo liên kết.</p>
         <p>Số tiền trên là dự kiến theo chính sách đặt cọc hiện hành. Số tiền chính thức được hệ thống xác lập khi khởi tạo thanh toán.</p>
         <footer><button className="app-ui-button" disabled={busy} onClick={closeDialog}>Hủy</button>
           <button className="app-ui-button app-ui-button--primary" disabled={busy || !canInitialize || estimate == null || Boolean(policy.error)}
@@ -376,7 +376,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
         event.preventDefault()
         if (dialog === 'resume' ? canResume : canCancel && declined && reason.trim()) void act(dialog)
       }}>
-        {dialog === 'resume' ? <p>Khách hàng xác nhận vẫn có nhu cầu thuê theo phương án đã duyệt. Hệ thống sẽ kiểm tra tồn kho, giữ lại thiết bị và tạo link thanh toán mới nếu đủ điều kiện.</p> : <>
+        {dialog === 'resume' ? <p>Khách hàng xác nhận vẫn có nhu cầu thuê theo phương án đã duyệt. Hệ thống sẽ kiểm tra tồn kho, giữ lại thiết bị và tạo liên kết thanh toán mới nếu đủ điều kiện.</p> : <>
           <p>Hồ sơ #{consultationId} · Phương án #{proposalId}</p>
           {stock?.status === 'Temporary' && <><p>Thiết bị dự kiến giải phóng</p><ul>{holdLines(stock)}</ul></>}
           <label>Lý do hủy<textarea required maxLength={1000} value={reason} disabled={busy} onChange={event => setReason(event.target.value)} /></label>
@@ -400,7 +400,7 @@ function EmailHistory({ attempts }) {
   if (!attempts?.length) return null
   return <SectionCard title="Lịch sử gửi email">
     {attempts.map(item => <Facts key={item.id} fields={[
-      ['Giao dịch', '#' + item.orderCode], ['Người nhận', item.recipient], ['Admin thực hiện', item.adminName],
+      ['Giao dịch', '#' + item.orderCode], ['Người nhận', item.recipient], ['Quản trị viên thực hiện', item.adminName],
       ['Yêu cầu lúc', date(item.requestedAt)], ['Máy chủ thư chấp nhận lúc', date(item.sentAt)],
       ['Trạng thái', emailLabels[item.status]], ...(item.error ? [['Thông báo', item.error]] : []),
     ]} />)}

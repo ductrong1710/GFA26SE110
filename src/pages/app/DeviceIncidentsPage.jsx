@@ -175,18 +175,18 @@ function IncidentForm({ onSaved, draftKey }) {
       }
     } finally { setPending(false) }
   }
-  return <SectionCard title="Report a device incident">
+  return <SectionCard title="Báo sự cố thiết bị">
     <ConsultationDraftGuard isDirty={() => latest.current.dirty || reading} guardSearch busy={pending || reading}
       title="Báo cáo sự cố chưa gửi" message={pending || reading ? 'Vui lòng chờ thao tác đang thực hiện.' : 'Bạn có thể quay lại tiếp tục bản nháp trong thẻ này. Ảnh cần được chọn lại nếu tải lại trang.'} />
-    <form className="management-form" onSubmit={submit} aria-label="Report device incident">
-      <fieldset disabled={pending || reading} className="management-form"><legend>Incident details</legend>
+    <form className="management-form" onSubmit={submit} aria-label="Báo sự cố thiết bị">
+      <fieldset disabled={pending || reading} className="management-form"><legend>Chi tiết sự cố</legend>
         <label>Cách báo sự cố<select value={byFarm ? 'farm' : 'device'} disabled={linkedFarm || linkedContract} onChange={event => changeSource(event.target.value)}>
           <option value="device">Chọn thiết bị theo hợp đồng</option>
           <option value="farm">{unidentifiedDevice}</option>
         </select></label>
         {linkedMission && <><ApiState vietnamese loading={mission.loading} error={mission.error && { message: 'Không tải được nhiệm vụ liên kết.' }} reload={mission.reload} />
           {!validMissionId && <p role="alert">Nhiệm vụ liên kết không hợp lệ.</p>}
-          {mission.data && <p>Linked mission #{mission.data.id}: {mission.data.name}</p>}</>}
+          {mission.data && <p>Nhiệm vụ liên kết #{mission.data.id}: {mission.data.name}</p>}</>}
         {byFarm ? <>
           <ApiState vietnamese loading={farms.loading} error={farms.error && { message: 'Không tải được danh sách nông trại.' }} reload={farms.reload} />
           <label>Nông trại<select required value={selectedFarm?.id ?? ''} disabled={linkedFarm || linkedMission || !availableFarms.length || !!farms.error}
@@ -199,30 +199,30 @@ function IncidentForm({ onSaved, draftKey }) {
             <p>{linkedMission ? 'Nông trại của nhiệm vụ không đủ điều kiện báo sự cố.' : 'Bạn chưa có nông trại đang hoạt động để báo sự cố.'}</p>}
         </> : <>
           <ApiState vietnamese loading={contracts.loading} error={detailError(contracts.error, 'Không tải được danh sách hợp đồng.')} reload={contracts.reload} />
-          <label>Rental contract<select required value={contractId} disabled={linkedContract || contracts.loading || !!contracts.error} onChange={event => changeContract(event.target.value)}>
-            <option value="">Choose a rental contract</option>
-            {(contracts.data?.items ?? []).map(row => <option key={row.id} value={row.id}>{row.electronicRentalId ? 'Hợp đồng điện tử' : 'Contract'} #{row.id} · {row.farmName}</option>)}
+          <label>Hợp đồng thuê<select required value={contractId} disabled={linkedContract || contracts.loading || !!contracts.error} onChange={event => changeContract(event.target.value)}>
+            <option value="">Chọn hợp đồng thuê</option>
+            {(contracts.data?.items ?? []).map(row => <option key={row.id} value={row.id}>{row.electronicRentalId ? 'Hợp đồng điện tử' : 'Hợp đồng'} #{row.id} · {row.farmName}</option>)}
           </select></label>
-          {!linkedContract && <div className="management-row-actions"><button type="button" disabled={page === 1 || contracts.loading} onClick={() => changeContract('', page - 1)}>Previous contracts</button>
-            <span>Contracts page {page}</span><button type="button" disabled={contracts.loading || page >= (contracts.data?.pagination.totalPages ?? 0)} onClick={() => changeContract('', page + 1)}>Next contracts</button></div>}
+          {!linkedContract && <div className="management-row-actions"><button type="button" disabled={page === 1 || contracts.loading} onClick={() => changeContract('', page - 1)}>Hợp đồng trước</button>
+            <span>Trang hợp đồng {page}</span><button type="button" disabled={contracts.loading || page >= (contracts.data?.pagination.totalPages ?? 0)} onClick={() => changeContract('', page + 1)}>Hợp đồng tiếp theo</button></div>}
           {linkedContract && contracts.data && !pinnedContract && <p role="alert">Hợp đồng đã chọn không còn đủ điều kiện báo sự cố.</p>}
           {contracts.data && !contracts.data.items.length && <p>Không có hợp đồng đủ điều kiện báo sự cố.</p>}
           <ApiState vietnamese loading={contract.loading} error={detailError(contract.error, 'Không tải được danh sách thiết bị của hợp đồng.')} reload={contract.reload} />
           {params.has('assignmentId') && contract.data && !selectedDevice && <p role="alert">Thiết bị đã chọn không còn đủ điều kiện báo sự cố.</p>}
-          <label>Assigned device<select required value={selectedDevice?.id ?? ''} disabled={params.has('assignmentId') || !contract.data || contract.loading || !!contract.error} onChange={event => update({ deviceId: event.target.value, reportedZoneId: '' })}>
-            <option value="">Choose an assigned device</option>
+          <label>Thiết bị được giao<select required value={selectedDevice?.id ?? ''} disabled={params.has('assignmentId') || !contract.data || contract.loading || !!contract.error} onChange={event => update({ deviceId: event.target.value, reportedZoneId: '' })}>
+            <option value="">Chọn thiết bị đã được cấp</option>
             {matchingMissionDevices.map(device => <option key={device.id} value={device.id}>{deviceLabel(device)}</option>)}
           </select></label>
           {contract.data && !matchingMissionDevices.length && <p>{mission.data ? 'Không có thiết bị liên kết với nhiệm vụ trong hợp đồng này.' : 'Hợp đồng này không có thiết bị đủ điều kiện báo sự cố.'}</p>}
           {contract.data?.electronicRentalId && selectedDevice && <dl style={{ overflowWrap: 'anywhere' }}>
             <dt>Thiết bị đã chọn</dt><dd>{selectedDevice.name}</dd>
-            <dt>Serial</dt><dd>{selectedDevice.serial}</dd>
+            <dt>Số sê-ri</dt><dd>{selectedDevice.serial}</dd>
             {selectedDevice.sku && <><dt>SKU</dt><dd>{selectedDevice.sku}</dd></>}
             <dt>Vị trí</dt><dd>{selectedDevice.farmName} · {selectedDevice.zoneName || 'Cấp nông trại'}</dd>
             {selectedDevice.status && <><dt>Trạng thái</dt><dd>{equipmentStatus[selectedDevice.status] ?? selectedDevice.status}</dd></>}
           </dl>}
         </>}
-        <label>Incident description<textarea required maxLength={4000} rows={4} value={description} onChange={event => update({ description: event.target.value })} /></label>
+        <label>Mô tả sự cố<textarea required maxLength={4000} rows={4} value={description} onChange={event => update({ description: event.target.value })} /></label>
         <fieldset><legend>Triệu chứng quan sát được (tùy chọn)</legend>
           <div className="incident-observations">
             <label>Khu vực quan sát<select value={reportedZoneId} disabled={!observationFarmId || zones.loading || Boolean(zones.error) || (!availableZones.length && !reportedZoneId)}
@@ -245,7 +245,7 @@ function IncidentForm({ onSaved, draftKey }) {
           <button type="button" onClick={() => update({ missingImages: 0 })}>Dùng các ảnh hiện có</button></div>}
         <EvidenceImages images={images} onChange={next => update({ images: next, missingImages: Math.max(0, missingImages - Math.max(0, next.length - images.length)) })} onBusyChange={setReading} />
         {error && <p role="alert" className="management-error">{error}</p>}
-        <button type="submit" className="app-ui-button app-ui-button--primary" disabled={pending || reading || !canSubmit}>Report incident</button>
+        <button type="submit" className="app-ui-button app-ui-button--primary" disabled={pending || reading || !canSubmit}>Gửi báo cáo sự cố</button>
       </fieldset>
     </form>
   </SectionCard>
@@ -264,9 +264,9 @@ function IncidentDetail({ id, parents }) {
     <ApiState vietnamese loading={query.loading} error={error} reload={positiveId(id) ? query.reload : undefined} />
     {selected && state?.savedId === selected.id && <p role="status" className="management-success">Đã gửi báo cáo sự cố #{selected.id}.</p>}
     {notice && <p role="status">{notice}</p>}
-    {selected && <SectionCard title={`Device incident #${selected.id}`} actions={<StatusBadge status={selected.status} />}>
-      <dl><dt>Device</dt><dd>{selected.deviceCode || unidentifiedDevice}</dd><dt>Farm</dt><dd>#{selected.farmId}</dd>
-        <dt>Reported by</dt><dd>User #{selected.reporterId}</dd><dt>Reported at</dt><dd>{displayTime(selected.reportedAt)}</dd></dl>
+    {selected && <SectionCard title={`Sự cố thiết bị #${selected.id}`} actions={<StatusBadge status={selected.status} />}>
+      <dl><dt>Thiết bị</dt><dd>{selected.deviceCode || unidentifiedDevice}</dd><dt>Nông trại</dt><dd>#{selected.farmId}</dd>
+        <dt>Người báo cáo</dt><dd>Người dùng #{selected.reporterId}</dd><dt>Thời điểm báo cáo</dt><dd>{displayTime(selected.reportedAt)}</dd></dl>
       {selected.installedDevice && <p>{selected.installedDevice.name} · {selected.installedDevice.sku} · {selected.installedDevice.serial} · {selected.installedDevice.farmName}
         {' · '}{selected.installedDevice.zoneName || 'Cấp nông trại'} · Hợp đồng #{selected.installedDevice.rentalContractId}</p>}
       <p style={{ whiteSpace: 'pre-wrap' }}>{selected.description}</p>
@@ -276,13 +276,13 @@ function IncidentDetail({ id, parents }) {
         {selected.detectedAt && <div><dt>Thời điểm phát hiện (giờ Việt Nam)</dt><dd>{displayVietnameseTime(selected.detectedAt)}</dd></div>}
         {selected.reportedImpact && <div><dt>Tác động ghi nhận</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{selected.reportedImpact}</dd></div>}
       </dl>}
-      {selected.missionId != null && <p><Link to={`/app/missions/${selected.missionId}`}>Linked mission #{selected.missionId}</Link></p>}
+      {selected.missionId != null && <p><Link to={`/app/missions/${selected.missionId}`}>Nhiệm vụ liên kết #{selected.missionId}</Link></p>}
       <EvidenceImages images={selected.images} />
-      {selected.serviceJobId && <Link to={`/app/service-jobs?jobId=${selected.serviceJobId}`}>View service job #{selected.serviceJobId}</Link>}
+      {selected.serviceJobId && <Link to={`/app/service-jobs?jobId=${selected.serviceJobId}`}>Xem công việc dịch vụ #{selected.serviceJobId}</Link>}
       {can(P.SERVICE_JOBS_MANAGE) && selected.status === 'OPEN' && !selected.serviceJobId && <ServiceJobAssignmentForm key={selected.id} incidentId={selected.id}
         onSaved={job => {
           query.replaceData({ ...selected, serviceJobId: job.id })
-          setNotice(`Service job #${job.id} created.`)
+          setNotice(`Công việc dịch vụ #${job.id} đã tạo.`)
         }} />}
     </SectionCard>}
   </>
@@ -335,15 +335,15 @@ function IncidentList({ page, listUrl, onPageChange }) {
   const { can, user, activeRole } = useAuth()
   const query = useApiQuery(`device-incidents:${user?.id}:${activeRole}:${page}`, signal => api.request('/api/device-incidents', { query: { page }, signal }))
   const suffix = listUrl.slice(listPath.length)
-  return <><PageHeader title="Device incidents" description="Báo và theo dõi sự cố thiết bị tại nông trại."
+  return <><PageHeader title="Sự cố thiết bị" description="Báo và theo dõi sự cố thiết bị tại nông trại."
     actions={can(P.INCIDENTS_CREATE) && <Link className="app-ui-button app-ui-button--primary" to={listPath + '/new' + suffix}>Báo sự cố</Link>} />
     <ApiState loading={query.loading} error={query.error} reload={query.reload} />
-    <DataTable caption="Device incidents" loading={query.loading} rows={query.data?.items ?? []} columns={[
-      { key: 'id', header: 'Incident' }, { key: 'farmId', header: 'Farm' }, { key: 'deviceCode', header: 'Device', render: value => value || unidentifiedDevice },
-      { key: 'description', header: 'Description' }, { key: 'reportedAt', header: 'Reported at', render: displayTime },
-      { key: 'status', header: 'Status', render: value => <StatusBadge status={value} /> },
-      { key: 'action', header: 'Action', render: (_, row) => <Link to={listPath + '/' + row.id + suffix}>Open incident #{row.id}</Link> },
+    <DataTable caption="Sự cố thiết bị" loading={query.loading} rows={query.data?.items ?? []} columns={[
+      { key: 'id', header: 'Sự cố' }, { key: 'farmId', header: 'Nông trại' }, { key: 'deviceCode', header: 'Thiết bị', render: value => value || unidentifiedDevice },
+      { key: 'description', header: 'Mô tả' }, { key: 'reportedAt', header: 'Thời điểm báo cáo', render: displayTime },
+      { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} /> },
+      { key: 'action', header: 'Thao tác', render: (_, row) => <Link to={listPath + '/' + row.id + suffix}>Mở sự cố #{row.id}</Link> },
     ]} footer={query.data?.pagination.totalItems > 0 && <TablePagination page={page} totalPages={query.data.pagination.totalPages} pageSize={query.data.pagination.pageSize}
-      totalItems={query.data.pagination.totalItems} onPageChange={onPageChange} disabled={query.loading} label="Incidents table pagination" />} />
+      totalItems={query.data.pagination.totalItems} onPageChange={onPageChange} disabled={query.loading} label="Phân trang sự cố" />} />
   </>
 }

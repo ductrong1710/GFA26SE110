@@ -24,7 +24,7 @@ it.each([
   const button = screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })
   if (expected) {
     expect(button.disabled).toBe(false)
-    expect(screen.getByText('Link dự kiến hết hạn').nextElementSibling.textContent).toMatch(expected)
+    expect(screen.getByText('Liên kết dự kiến hết hạn').nextElementSibling.textContent).toMatch(expected)
   } else {
     expect(button).toBeNull()
     expect(screen.getByRole('button', { name: 'Yêu cầu kỹ sư hẹn lại' })).toBeTruthy()
@@ -98,7 +98,7 @@ it.each(['CREATING', 'PENDING', 'RECONCILIATION_REQUIRED'])('blocks manual confi
 
 it('allows assigned staff to view and copy the PayOS checkout link', () => {
   render(<SiteVisitPanel consultationId={8} visit={{ ...visit, current: { ...visit.current, payOs: checkout } }} editable />)
-  expect(screen.getByLabelText('Link thanh toán PayOS').value).toBe(checkout.checkoutUrl)
+  expect(screen.getByLabelText('Liên kết thanh toán PayOS').value).toBe(checkout.checkoutUrl)
   expect(screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Kiểm tra thanh toán với PayOS' })).toBeNull()
 })

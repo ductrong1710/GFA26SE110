@@ -13,7 +13,7 @@ const quoteNames = { Service: 'Phí dịch vụ', Rent: 'Tiền thuê', Estimate
 const holdStates = { Temporary: 'Giữ tạm', Confirmed: 'Đã xác nhận giữ', Released: 'Đã giải phóng' }
 const acceptanceStates = { Open: 'Chờ nghiệm thu', Accepted: 'Đã nghiệm thu', Disputed: 'Không đạt' }
 const paymentStates = {
-  CREATING: 'Đang tạo link', PENDING: 'Chờ thanh toán', SUCCEEDED: 'Đã xác minh tiền',
+  CREATING: 'Đang tạo liên kết', PENDING: 'Chờ thanh toán', SUCCEEDED: 'Đã xác minh tiền',
   FAILED: 'Không thành công', EXPIRED: 'Đã hết hạn', RECONCILIATION_REQUIRED: 'Cần đối soát',
 }
 
@@ -24,13 +24,13 @@ export default function RentalExceptionPanel({ path, status, revision, busy, onA
   const data = evidence.data
   return <SectionCard title="Đối soát hồ sơ">
     <details onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary>Kiểm tra tiền, giữ kho và serial</summary>
+      <summary>Kiểm tra tiền, giữ kho và số sê-ri</summary>
       {open && <ApiState vietnamese {...evidence} />}
       {open && data && <>
         {data.reason && <p role="status">{data.reason}</p>}
         <dl>
           <dt>Kỳ thuê làm căn cứ</dt><dd>{date(data.termStartsAt)} – {date(data.termEndsAt)}</dd>
-          <dt>Zone và quyền bổ sung</dt><dd>{data.zoneId ? 'Zone #' + data.zoneId : 'Chưa có Zone'} · {data.activatedAt ? 'Đã kích hoạt lúc ' + date(data.activatedAt) : 'Chưa kích hoạt'}</dd>
+          <dt>Khu vực và quyền bổ sung</dt><dd>{data.zoneId ? 'Khu vực #' + data.zoneId : 'Chưa có khu vực'} · {data.activatedAt ? 'Đã kích hoạt lúc ' + date(data.activatedAt) : 'Chưa kích hoạt'}</dd>
           <dt>Nghiệm thu</dt><dd>{data.acceptance ? (acceptanceStates[data.acceptance.outcome] ?? data.acceptance.outcome)
             + ' · Báo cáo v' + data.acceptance.reportRevision + ' · ' + date(data.acceptance.decidedAt) : missing}</dd>
         </dl>
@@ -59,24 +59,24 @@ export default function RentalExceptionPanel({ path, status, revision, busy, onA
             <dt>Số tiền đã xác minh</dt><dd>{amount(payment.verifiedAmountVnd)}</dd>
             <dt>Giờ trả tiền PayOS ghi nhận</dt><dd>{date(payment.paidAt)}</dd>
             <dt>Giờ nhận webhook đầu tiên</dt><dd>{date(payment.webhookReceivedAt)}</dd>
-            <dt>Backend kiểm tra lần cuối</dt><dd>{date(payment.verifiedAt)}</dd>
+            <dt>Máy chủ kiểm tra lần cuối</dt><dd>{date(payment.verifiedAt)}</dd>
             <dt>Mã tham chiếu PayOS</dt><dd style={{ overflowWrap: 'anywhere' }}>{payment.providerReference || payment.linkId || missing}</dd>
           </dl>
           {['CREATING', 'PENDING', 'RECONCILIATION_REQUIRED', 'EXPIRED'].includes(payment.status) &&
             <button type="button" className="app-ui-button" disabled={busy}
               onClick={() => onAction('/payments/' + payment.orderCode + '/reconcile')}>Đối soát giao dịch #{payment.orderCode}</button>}
         </li>)}</ul> : <p>Chưa có giao dịch PayOS.</p>}
-        <h3>Serial và vị trí theo chứng từ</h3>
-        {data.serials.length ? <DataTable vietnamese caption="Serial đã duyệt xuất" rows={data.serials} rowKey="stockSerialId"
+        <h3>Số sê-ri và vị trí theo chứng từ</h3>
+        {data.serials.length ? <DataTable vietnamese caption="Số sê-ri đã duyệt xuất" rows={data.serials} rowKey="stockSerialId"
           columns={[
-            { key: 'serial', header: 'Serial / SKU', render: (_, row) => <>{row.serial}<br />{row.sku ?? missing}</> },
+            { key: 'serial', header: 'Số sê-ri / SKU', render: (_, row) => <>{row.serial}<br />{row.sku ?? missing}</> },
             { key: 'issuedAt', header: 'Duyệt xuất', render: date },
-            { key: 'installedAt', header: 'Ghi nhận lắp tại Farm', render: (_, row) => row.installedAt
+            { key: 'installedAt', header: 'Ghi nhận lắp tại nông trại', render: (_, row) => row.installedAt
               ? row.setupReleasedAt ? 'Đã kết thúc liên kết lắp' : date(row.installedAt) : missing },
             { key: 'tripReturnedAt', header: 'KTV về HQ', render: date },
-            { key: 'hqReceivedAt', header: 'HQ đã nhận serial', render: date },
+            { key: 'hqReceivedAt', header: 'HQ đã nhận số sê-ri', render: date },
             { key: 'entitlementRecordedAt', header: 'Ghi nhận quyền thuê', render: date },
-          ]} /> : <p>Chưa có serial được duyệt xuất.</p>}
+          ]} /> : <p>Chưa có số sê-ri được duyệt xuất.</p>}
       </>}
     </details>
   </SectionCard>

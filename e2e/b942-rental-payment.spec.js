@@ -75,7 +75,7 @@ for (const width of [1440, 768, 390]) {
       await capture(owner, 'owner-balance')
       stage = 'EXPIRED'
       await owner.reload()
-      await expect(owner.getByText('Vui lòng liên hệ Admin để được hỗ trợ thanh toán.')).toBeVisible()
+      await expect(owner.getByText('Vui lòng liên hệ quản trị viên để được hỗ trợ thanh toán.')).toBeVisible()
       await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
       await expect(owner.getByRole('button', { name: /Cấp lại link|Hủy hợp đồng/ })).toHaveCount(0)
       stage = 'LINK_CREATION_FAILED'
@@ -93,9 +93,9 @@ for (const width of [1440, 768, 390]) {
       await capture(admin, 'admin-cancel')
       await confirm.click()
       await expect(admin.getByRole('heading', { name: 'Đã hủy – Chờ thu hồi thiết bị' })).toBeVisible()
-      await admin.getByText('Thiết bị dùng chung cấp Farm · 1 thiết bị').click()
+      await admin.getByText('Thiết bị dùng chung cấp nông trại · 1 thiết bị').click()
       await expect(admin.getByText(serial, { exact: true })).toBeVisible()
-      await expect(admin.getByText('Cần Admin xử lý tài chính.')).toBeVisible()
+      await expect(admin.getByText('Cần quản trị viên xử lý tài chính.')).toBeVisible()
       await capture(admin, 'admin-retrieval')
 
       cancelled = false
@@ -105,7 +105,7 @@ for (const width of [1440, 768, 390]) {
       await expect(owner.getByText(/Bạn không cần thanh toán lại/)).toBeVisible()
       await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
       await owner.getByRole('button', { name: 'Thử kích hoạt lại' }).click()
-      await expect(owner.getByText('Hết hạn toàn Farm')).toBeVisible()
+      await expect(owner.getByText('Hết hạn toàn nông trại')).toBeVisible()
       await owner.getByText('Zone C', { exact: true }).click()
       await expect(owner.locator('details').filter({ has: owner.getByText('Zone C', { exact: true }) }).getByText(/Thời hạn từ.*01\/04\/2027/)).toBeVisible()
       await capture(owner, 'owner-active')

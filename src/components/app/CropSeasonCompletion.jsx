@@ -20,14 +20,14 @@ export default function CropSeasonCompletion({ season, onSaved, onCancel }) {
     finally { setPending(false) }
   }
   return <form onSubmit={complete}><fieldset className="management-form" disabled={pending}>
-    <legend>Complete {season.name}</legend>
-    <p>Leave unknown results blank. Completing this season closes its cultivation log.</p>
-    <label>End date<input type="date" name="endDate" min={season.startDate ?? undefined} /></label>
-    <label>Yield (kg)<input type="number" name="yieldKg" min="0" step="0.0001" /></label>
-    <label>Total cost (VND)<input type="number" name="totalCostVnd" min="0" step="0.01" /></label>
-    <label>Revenue (VND)<input type="number" name="revenueVnd" min="0" step="0.01" /></label>
-    <label>Completion notes<textarea name="notes" maxLength={4000} /></label>
+    <legend>Hoàn tất {season.name}</legend>
+    <p>Để trống kết quả chưa biết. Hoàn tất mùa vụ sẽ đóng nhật ký canh tác.</p>
+    <label>Ngày kết thúc<input type="date" name="endDate" min={season.startDate ?? undefined} /></label>
+    <label>Sản lượng (kg)<input type="number" name="yieldKg" min="0" step="0.0001" /></label>
+    <label>Tổng chi phí (đồng)<input type="number" name="totalCostVnd" min="0" step="0.01" /></label>
+    <label>Doanh thu (đồng)<input type="number" name="revenueVnd" min="0" step="0.01" /></label>
+    <label>Ghi chú hoàn tất<textarea name="notes" maxLength={4000} /></label>
     {error && <p role="alert">{error}</p>}
-    <button type="submit">Confirm completion</button><button type="button" onClick={onCancel}>Cancel</button>
+    <button type="submit">Xác nhận hoàn tất</button><button type="button" onClick={onCancel}>Hủy</button>
   </fieldset></form>
 }

@@ -36,7 +36,7 @@ export function InstallationBoundarySummary({ survey, geometry, devices = [], sh
   return <>
     <p>{survey.farmName}{survey.address && ' · ' + survey.address}</p>
     {showMap && <><label className="management-check"><input type="checkbox" checked={showReference}
-      onChange={event => setShowReference(event.target.checked)} /> Ranh giới AE hoặc Farm chính thức (nét đứt)</label>
+      onChange={event => setShowReference(event.target.checked)} /> Ranh giới AE hoặc nông trại chính thức (nét đứt)</label>
     <label className="management-check"><input type="checkbox" checked={showActual}
       onChange={event => setShowActual(event.target.checked)} /> Ranh giới thực tế KTV (nét liền)</label>
     {(map.farm.boundary || map.zones.some(zone => zone.boundary) || map.nodes.length ||
@@ -50,7 +50,7 @@ export function InstallationBoundarySummary({ survey, geometry, devices = [], sh
       {shape?.boundary && <PointComparison reference={reference} shape={shape} />}
     </li>)}</ul>
     {geometry?.discrepancy && <p>Sai lệch thực tế: {geometry.discrepancy}</p>}
-    {geometry?.changesAgreedScope && <p role="status">Sai lệch phạm vi thuê cần Admin xử lý trước khi duyệt.</p>}
+    {geometry?.changesAgreedScope && <p role="status">Sai lệch phạm vi thuê cần quản trị viên xử lý trước khi duyệt.</p>}
   </>
 }
 
@@ -145,8 +145,8 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
   const overlaps = zoneShapes.some((zone, index) => zoneShapes.slice(0, index)
     .some(other => polygonInteriorsOverlap(zone.shape.boundary, other.shape.boundary)))
   const invalid = !editorValid ? 'Sửa hoặc áp dụng tọa độ hợp lệ trước khi lưu.'
-    : outside ? (survey.zones.find(zone => zone.id === outside.zoneId)?.name ?? 'Zone') + ' phải nằm trong ranh giới trang trại.'
-      : overlaps ? 'Các Zone không được chồng lấn.' : ''
+    : outside ? (survey.zones.find(zone => zone.id === outside.zoneId)?.name ?? 'Khu vực') + ' phải nằm trong ranh giới trang trại.'
+      : overlaps ? 'Các khu vực không được chồng lấn.' : ''
   const canSave = !pending && !gpsBusy && !pendingPoint && !invalid &&
     ![geometry.farm, ...geometry.zones.map(zone => zone.shape)].some(item => item?.method === 'SURVEY_CONFIRMED' && !item.confirmedOnSite) &&
     (!geometry.changesAgreedScope || geometry.discrepancy?.trim())
@@ -177,7 +177,7 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
       Tôi đã kiểm tra và xác nhận ranh giới này tại thực địa</label>}
     {selectedZone && shape.method && <button type="button" className="app-ui-button" disabled={gpsBusy} onClick={() => {
       putShape(null); setEditorValid(true); setPendingPoint(null)
-    }}>Bỏ hình học nháp của Zone</button>}
+    }}>Bỏ hình học nháp của khu vực</button>}
     <p id={validationId} role={invalid ? 'alert' : undefined}>{invalid || 'Có thể lưu từng phần và tiếp tục thiết lập sau.'}</p>
     <label>Sai lệch so với khảo sát<textarea maxLength={4000} value={geometry.discrepancy ?? ''}
       onChange={event => updateGeometry({ ...geometry, discrepancy: event.target.value })} /></label>

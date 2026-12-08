@@ -29,9 +29,9 @@ export default function InstallationReports({ job, canConfirm, canReview, onUpda
     setPending(true); setError(''); setNotice('')
     try {
       const updated = await api.request(`${path}/${action}`, { method: 'POST',
-        ...(action === 'approve' && { toastMessage: 'Installation approved successfully.' }),
+        ...(action === 'approve' && { toastMessage: 'Đã phê duyệt lắp đặt.' }),
         body: { expectedRevision: job.revision, reportId: report.id, note } })
-      onUpdated(updated); setSelected(null); setNote(''); query.reload(); setNotice('Installation decision recorded.')
+      onUpdated(updated); setSelected(null); setNote(''); query.reload(); setNotice('Đã ghi nhận quyết định lắp đặt.')
     } catch (err) { setError(err.message) } finally { setPending(false) }
   }
   const detail = useApiQuery(`installation-report:${job.id}:${reportId}:${job.revision}`,
@@ -42,26 +42,26 @@ export default function InstallationReports({ job, canConfirm, canReview, onUpda
   const review = latest && canReview && ['REPORT_SUBMITTED', 'OWNER_CONFIRMED'].includes(job.status)
   return <SectionCard title="Báo cáo lắp đặt lịch sử">
     <ApiState vietnamese loading={query.loading || detail.loading} error={query.error || detail.error} />{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {report && <section aria-label="Installation report details"><h3>Report revision {report.revision}</h3><p>{report.notes}</p>{report.issues && <p>Vấn đề: {report.issues}</p>}
+    {report && <section aria-label="Chi tiết báo cáo lắp đặt"><h3>Phiên bản báo cáo {report.revision}</h3><p>{report.notes}</p>{report.issues && <p>Vấn đề: {report.issues}</p>}
       <ul>{report.devices.map((device, index) => <li key={index}>
-        <strong>{device.sensorNodeId ? `Sensor #${device.sensorNodeId}` : device.uavId ? `UAV #${device.uavId}` : `Gateway #${device.gatewayId}`}</strong> · {device.installationLocation}
-        <p>Accessories: {device.accessoriesChecked ? 'Checked' : 'Failed'} · Connectivity: {device.connectivityPassed ? 'Passed' : 'Failed'} · Operation: {device.operationPassed ? 'Passed' : 'Failed'}</p>
+        <strong>{device.sensorNodeId ? `Cảm biến #${device.sensorNodeId}` : device.uavId ? `UAV #${device.uavId}` : `Bộ thu #${device.gatewayId}`}</strong> · {device.installationLocation}
+        <p>Phụ kiện: {device.accessoriesChecked ? 'Đã kiểm tra' : 'Không đạt'} · Kết nối: {device.connectivityPassed ? 'Passed' : 'Không đạt'} · Vận hành: {device.operationPassed ? 'Passed' : 'Không đạt'}</p>
         <p>{device.testResults}</p></li>)}</ul>
       <EvidenceImages images={report.images} />
-      {report.paperworkJson && Object.entries({ contract: 'Signed contract', handover: 'Signed installation handover', bills: 'Payment evidence' }).map(([key, label]) => <PaperGroup key={key} label={label} images={readPaper(report.paperworkJson)?.[key]} />)}
+      {report.paperworkJson && Object.entries({ contract: 'Hợp đồng đã ký', handover: 'Biên bản bàn giao lắp đặt đã ký', bills: 'Chứng từ thanh toán' }).map(([key, label]) => <PaperGroup key={key} label={label} images={readPaper(report.paperworkJson)?.[key]} />)}
       {report.confirmedAt && <p>Đã xác nhận bàn giao {displayTime(report.confirmedAt)} · {report.confirmationNote}</p>}
       {report.reviewedAt && <p>{report.approved ? 'Đã duyệt' : 'Đã trả lại'} {displayTime(report.reviewedAt)} · {report.reviewNote}</p>}
       {(confirm || review) && <form className="management-form" onSubmit={decide}><fieldset disabled={pending}>
-        <label>Decision note<textarea required maxLength={2000} value={note} onChange={event => setNote(event.target.value)} /></label>
-        {confirm && <button type="submit" value="confirm-handover">Confirm handover</button>}
-        {review && <><button type="submit" value="return">Request installation rework</button>
-          {job.status === 'OWNER_CONFIRMED' && <button type="submit" value="approve">Approve installation</button>}</>}
+        <label>Ghi chú quyết định<textarea required maxLength={2000} value={note} onChange={event => setNote(event.target.value)} /></label>
+        {confirm && <button type="submit" value="confirm-handover">Xác nhận bàn giao</button>}
+        {review && <><button type="submit" value="return">Yêu cầu lắp đặt lại</button>
+          {job.status === 'OWNER_CONFIRMED' && <button type="submit" value="approve">Phê duyệt lắp đặt</button>}</>}
       </fieldset></form>}
     </section>}
-    <DataTable caption="Installation report revisions" loading={query.loading} rows={query.data?.items ?? []} columns={[
-      { key: 'revision', header: 'Revision' }, { key: 'technicianId', header: 'Technician' }, { key: 'createdAt', header: 'Submitted', render: displayTime },
-      { key: 'action', header: 'Action', render: (_, row) => reportLink ? <Link className="app-ui-button" to={reportLink(row.id)}>Xem phiên bản {row.revision}</Link>
-        : <button disabled={pending} onClick={() => open(row.id)}>View report revision {row.revision}</button> },
-    ]} footer={(query.data?.pagination?.totalItems ?? 0) > 0 && <TablePagination page={page} totalPages={query.data?.pagination?.totalPages} pageSize={query.data?.pagination?.pageSize} totalItems={query.data?.pagination?.totalItems} onPageChange={setPage} disabled={query.loading} label="Installation reports pagination" />} />
+    <DataTable caption="Các phiên bản báo cáo lắp đặt" loading={query.loading} rows={query.data?.items ?? []} columns={[
+      { key: 'revision', header: 'Phiên bản' }, { key: 'technicianId', header: 'Kỹ thuật viên' }, { key: 'createdAt', header: 'Đã gửi', render: displayTime },
+      { key: 'action', header: 'Thao tác', render: (_, row) => reportLink ? <Link className="app-ui-button" to={reportLink(row.id)}>Xem phiên bản {row.revision}</Link>
+        : <button disabled={pending} onClick={() => open(row.id)}>Xem phiên bản báo cáo {row.revision}</button> },
+    ]} footer={(query.data?.pagination?.totalItems ?? 0) > 0 && <TablePagination page={page} totalPages={query.data?.pagination?.totalPages} pageSize={query.data?.pagination?.pageSize} totalItems={query.data?.pagination?.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang báo cáo lắp đặt" />} />
   </SectionCard>
 }

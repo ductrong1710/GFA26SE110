@@ -17,7 +17,7 @@ export default function CropSupportPage() {
   const [notice, setNotice] = useState('')
   const query = useApiQuery(`crop-reports:${page}`, signal => api.request('/api/crop-condition-reports', { query: { page }, signal }))
   const detail = useApiQuery(`crop-report:${id}`, signal => api.request(`/api/crop-condition-reports/${id}`, { signal }), id !== null)
-  function saved(row) { setId(row.id); if (row.id === id) detail.replaceData(row); query.reload(); setNotice('Crop report saved.') }
+  function saved(row) { setId(row.id); if (row.id === id) detail.replaceData(row); query.reload(); setNotice('Đã lưu báo cáo cây trồng.') }
   async function reloadReport() {
     if (busy) return
     setBusy(true)
@@ -26,18 +26,18 @@ export default function CropSupportPage() {
     finally { setBusy(false) }
   }
   return <>
-    <PageHeader title="Crop condition support" description="Report symptoms and consult an agricultural engineer." />
+    <PageHeader title="Hỗ trợ tình trạng cây trồng" description="Báo triệu chứng và nhận tư vấn từ kỹ sư nông nghiệp." />
     {can(P.CROP_SUPPORT_CREATE) && <CropReportForm onSaved={saved} busy={busy} onBusyChange={setBusy} />}
     {notice && <p role="status">{notice}</p>}
     <ApiState loading={detail.loading} error={detail.error} reload={reloadReport} />
     {detail.data && <CropSupportDetail key={detail.data.id} report={detail.data} onSaved={saved} onReload={reloadReport} onBusyChange={setBusy} busy={busy} />}
     <ApiState loading={query.loading} error={query.error} reload={query.reload} />
-    <DataTable caption="Crop reports" rows={query.data?.items ?? []} loading={query.loading} columns={[
-      { key: 'id', header: 'Report' }, { key: 'farmId', header: 'Farm' }, { key: 'crop', header: 'Crop' },
-      { key: 'description', header: 'Symptoms' }, { key: 'reportedAt', header: 'Reported', render: displayTime },
-      { key: 'status', header: 'Status', render: value => <StatusBadge status={value} /> },
-      { key: 'action', header: 'Action', render: (_, row) => <button disabled={busy} onClick={() => { setId(row.id); setNotice('') }}>Open crop report #{row.id}</button> },
+    <DataTable caption="Báo cáo cây trồng" rows={query.data?.items ?? []} loading={query.loading} columns={[
+      { key: 'id', header: 'Báo cáo' }, { key: 'farmId', header: 'Nông trại' }, { key: 'crop', header: 'Cây trồng' },
+      { key: 'description', header: 'Triệu chứng' }, { key: 'reportedAt', header: 'Đã báo cáo', render: displayTime },
+      { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} /> },
+      { key: 'action', header: 'Thao tác', render: (_, row) => <button disabled={busy} onClick={() => { setId(row.id); setNotice('') }}>Mở báo cáo cây trồng #{row.id}</button> },
     ]} footer={query.data?.pagination.totalItems > 0 && <TablePagination page={page} totalPages={query.data.pagination.totalPages} pageSize={query.data.pagination.pageSize}
-      totalItems={query.data.pagination.totalItems} onPageChange={setPage} disabled={query.loading} label="Crop reports table pagination" />} />
+      totalItems={query.data.pagination.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang báo cáo cây trồng" />} />
   </>
 }

@@ -72,7 +72,7 @@ test('checks live owner balance, administrator renewal and overdue cancellation'
     await expect(checkout).toHaveAttribute('href', oldLink)
     await expect(checkout).toHaveCount(0, { timeout: 45_000 })
     await expect(owner.getByRole('button', { name: /Cấp lại link|Hủy hợp đồng/ })).toHaveCount(0)
-    await expect(owner.getByText('Vui lòng liên hệ Admin để được hỗ trợ thanh toán.')).toBeVisible()
+    await expect(owner.getByText('Vui lòng liên hệ quản trị viên để được hỗ trợ thanh toán.')).toBeVisible()
 
     const reconcile = admin.getByRole('button', { name: 'Kiểm tra thanh toán với PayOS' })
     const retry = admin.getByRole('button', { name: 'Cấp lại link thanh toán' })

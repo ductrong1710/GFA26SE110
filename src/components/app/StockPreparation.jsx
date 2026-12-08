@@ -49,7 +49,7 @@ export function StockReportDetails({ view, admin = false }) {
     }))
   })
   const columns = [
-    { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Serial' },
+    { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Số sê-ri' },
     { key: 'status', header: 'Trạng thái', render: () => row.status === 'Pending' ? 'Đang khóa'
       : row.status === 'Approved' ? 'Đã xuất kho' : row.status === 'Returned' ? 'Đã giải phóng khóa' : 'Chưa khóa' },
   ]
@@ -205,7 +205,7 @@ function StockPreparationForm({ view, path, onSaved, fixedSpares = false }) {
       const duplicate = serial && seen.get(serial) > 1
       const result = checks[key]?.serial === serial ? checks[key] : null
       return <div key={key} className="app-ui-grid stock-serial-fields">
-        <label>Serial {index + 1}<input value={value} maxLength={120} autoComplete="off" placeholder="Nhập serial trên thiết bị"
+        <label>Số sê-ri {index + 1}<input value={value} maxLength={120} autoComplete="off" placeholder="Nhập số sê-ri trên thiết bị"
           aria-invalid={Boolean(duplicate || result?.valid === false)}
           onChange={event => {
             updateEntry(entry, { serials: entry.serials.map((x, i) => i === index ? event.target.value : x) })
@@ -214,7 +214,7 @@ function StockPreparationForm({ view, path, onSaved, fixedSpares = false }) {
           onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void check(entry, index) } }} /></label>
         <div><button type="button" className="app-ui-button" disabled={!serial || duplicate || checking[key]}
           onClick={() => check(entry, index)}>{checking[key] ? 'Đang kiểm tra…' : 'Kiểm tra'}</button>
-          {duplicate ? <p role="alert">Serial bị trùng trong báo cáo.</p>
+          {duplicate ? <p role="alert">Số sê-ri bị trùng trong báo cáo.</p>
             : result ? <p role={result.valid ? 'status' : 'alert'}>{result.message}</p> : serial && <p>Chưa kiểm tra</p>}</div>
       </div>
     })
@@ -227,7 +227,7 @@ function StockPreparationForm({ view, path, onSaved, fixedSpares = false }) {
     {view.report?.reviewReason && <p role="alert">Lý do cần chỉnh sửa: {view.report.reviewReason}</p>}
     {view.serialEntryOpensAt && <p>Giờ bắt đầu nhận thiết bị theo lịch {time(view.serialEntryOpensAt)}</p>}
     <p>{waitingForPickup ? 'Chưa đến giờ nhận thiết bị tại kho HQ.' :
-      'Đến kho lấy thiết bị và nhập serial trên từng thiết bị trước khi gửi đề nghị xuất kho.'}</p>
+      'Đến kho lấy thiết bị và nhập số sê-ri trên từng thiết bị trước khi gửi đề nghị xuất kho.'}</p>
     <fieldset disabled={pending || waitingForPickup} className="management-form">
       {[...new Map(view.requirements.map(line => [line.zoneId, line.zoneName]))].map(([id, name]) =>
         <details key={id} open><summary>{name}</summary>
@@ -286,7 +286,7 @@ function StockPreparationForm({ view, path, onSaved, fixedSpares = false }) {
     </fieldset>
     {confirm && <ManagementDialog title="Gửi báo cáo đề nghị xuất kho" onClose={() => setConfirm(false)} closeDisabled={pending} closeLabel="Đóng">
       {summary}{note.trim() && <p>Ghi chú: {note}</p>}
-      <p>Sau khi gửi, báo cáo sẽ khóa chỉnh sửa cho đến khi Admin xử lý.</p>
+      <p>Sau khi gửi, báo cáo sẽ khóa chỉnh sửa cho đến khi quản trị viên xử lý.</p>
       <button type="button" className="app-ui-button app-ui-button--primary" disabled={pending || !ready} onClick={() => save(true)}>Xác nhận gửi</button>
     </ManagementDialog>}
     <StockReportHistory history={view.history} />

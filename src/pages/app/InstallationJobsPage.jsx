@@ -63,7 +63,7 @@ export default function InstallationJobsPage() {
     <DataTable vietnamese caption="Công việc lắp đặt" loading={query.loading} error={query.error?.message}
       rows={query.data?.items ?? []} columns={[
         { key: 'id', header: 'Mã nhiệm vụ', render: value => '#' + value },
-        { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (value, row) => row.zoneExpansionId ? <>{value}<br /><small>Thuê cho Zone mới</small></> : value },
+        { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (value, row) => row.zoneExpansionId ? <>{value}<br /><small>Thuê cho khu vực mới</small></> : value },
         { key: 'scheduledAt', header: 'Lịch lắp đặt', render: displayVietnameseTime },
         { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={labels[value]} /> },
         { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button"
@@ -178,7 +178,7 @@ function InstallationJobDetail({ jobId }) {
       {can(P.INSTALLATIONS_WORK) && selected.technicianId === user?.id && selected.status === 'ASSIGNED' && <button disabled={pending} onClick={start}>Bắt đầu lắp đặt</button>}
       {can(P.INSTALLATIONS_REVIEW) && ((!paidJob && ['ASSIGNED', 'IN_PROGRESS', 'REWORK'].includes(selected.status)) || acceptanceLabels[selected.status]) &&
         <JobAssignmentForm key={`${selected.id}:${selected.revision}`} job={selected} requiresAcceptance={paidJob}
-          onSaved={row => { setSelected(row); calendar.reload(); setNotice(paidJob ? 'Đã cập nhật phân công.' : 'Assignment updated.'); setError('') }} />}
+          onSaved={row => { setSelected(row); calendar.reload(); setNotice(paidJob ? 'Đã cập nhật phân công.' : 'Đã cập nhật phân công.'); setError('') }} />}
       <h3>Lịch sử nhiệm vụ</h3><ol>{selected.history.map(item => <li key={item.id}>
         <strong>{assignmentActions[item.action] ?? 'Cập nhật nhiệm vụ'}</strong> · {displayVietnameseTime(item.createdAt)}
         <p>KTV #{item.technicianId} · Lịch {displayVietnameseTime(item.scheduledAt)}</p><p>{item.note}</p></li>)}</ol>

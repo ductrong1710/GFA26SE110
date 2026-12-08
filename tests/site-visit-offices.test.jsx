@@ -55,7 +55,7 @@ it('validates empty fields, pastes without submitting, and adds three offices wi
   const add = screen.getByRole('button', { name: 'Thêm trụ sở' })
   fireEvent.click(add)
   expect(screen.getByText('Nhập tên trụ sở.')).toBeTruthy()
-  expect(screen.getByText('Nhập link Google Maps của trụ sở.')).toBeTruthy()
+  expect(screen.getByText('Nhập liên kết Google Maps của trụ sở.')).toBeTruthy()
   expect(request).toHaveBeenCalledTimes(1)
   expect(screen.getByRole('link', { name: 'Mở Google Maps' }).target).toBe('_blank')
 

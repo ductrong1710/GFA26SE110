@@ -63,11 +63,11 @@ export default function InstallationAcceptancePage({ adminList = false }) {
     {notice && <p role="status">{notice}</p>}
     {view && <>
       <SectionCard title="Kết quả lắp đặt">
-        <p><strong>{view.farmName}</strong> · {view.zones.length} Zone</p>
+        <p><strong>{view.farmName}</strong> · {view.zones.length} Khu vực</p>
         <dl className="farm-detail-grid">
           <div><dt>Lắp đặt</dt><dd><strong>{view.devices.length}/{view.requirements.reduce((sum, row) => sum + row.quantity, 0)} thiết bị đã lắp</strong></dd></div>
           <div><dt>Kiểm tra thiết bị</dt><dd>{view.devices.filter(device => device.passed).length}/{view.devices.length} đạt</dd></div>
-          {view.testTotal != null && <div><dt>Kiểm thử toàn Farm</dt><dd><strong>{view.testPassed}/{view.testTotal} cảm biến đạt</strong></dd></div>}
+          {view.testTotal != null && <div><dt>Kiểm thử toàn nông trại</dt><dd><strong>{view.testPassed}/{view.testTotal} cảm biến đạt</strong></dd></div>}
         </dl>
         <dl className="farm-detail-grid">
           <div><dt>Hồ sơ lắp đặt</dt><dd>#{view.requestId} · Báo cáo phiên bản {round.reportRevision}</dd></div>
@@ -86,7 +86,7 @@ export default function InstallationAcceptancePage({ adminList = false }) {
           <p>Sau khi nghiệm thu, hoàn tất xác nhận hợp đồng và thanh toán phần còn lại nếu có để kích hoạt quyền thuê.</p>}
         {view.jobStatus === 'AWAITING_RENTAL_BALANCE' && !isHistory && <p role="status">Đã nghiệm thu. {view.cropConversionId
           ? <Link to={'/app/crop-conversions/' + view.cropConversionId}>Xem quyết toán chuyển cây</Link> : view.zoneExpansionId
-          ? <Link to={'/app/zone-expansions/' + view.zoneExpansionId}>Xem báo giá chính thức thuê cho Zone mới</Link>
+          ? <Link to={'/app/zone-expansions/' + view.zoneExpansionId}>Xem báo giá chính thức thuê cho khu vực mới</Link>
           : view.rentalSupplementId
           ? <Link to={'/app/rental-supplements/' + view.rentalSupplementId}>Xem yêu cầu thuê bổ sung và thanh toán</Link>
           : <AcceptanceRentalLink jobId={view.jobId} requestId={view.requestId} />}.</p>}
@@ -95,10 +95,10 @@ export default function InstallationAcceptancePage({ adminList = false }) {
         <ul>{view.cropActions.map(action => <li key={action.setupId}>Thiết bị #{action.setupId} · {action.note}
           {action.latitude != null && ' · ' + action.latitude + ', ' + action.longitude}</li>)}</ul>
       </SectionCard>}
-      {view.devices.some(device => device.zoneId == null) && <SectionCard title="Thiết bị dùng chung cấp Farm">
+      {view.devices.some(device => device.zoneId == null) && <SectionCard title="Thiết bị dùng chung cấp nông trại">
         <ul>{view.devices.filter(device => device.zoneId == null).map(device => <li key={device.serialId}>
           <strong>{device.name}</strong>
-          <DeviceIdentifier label="Serial" value={device.serial} />
+          <DeviceIdentifier label="Số sê-ri" value={device.serial} />
           <AcceptancePosition device={device} />
         </li>)}</ul>
       </SectionCard>}
@@ -127,7 +127,7 @@ export default function InstallationAcceptancePage({ adminList = false }) {
             zone.declaredAreaHa == null ? 'Chưa ghi nhận diện tích' : zone.declaredAreaHa + ' ha'}
             {' · Đã lắp '}{devices.length}/{required} thiết bị</p>
           <DataTable vietnamese rows={devices.map(device => ({ ...device, id: device.serialId }))} columns={[
-            { key: 'name', header: 'Thiết bị' }, { key: 'serial', header: 'Serial', render: value => <DeviceIdentifier label="Serial" value={value} /> },
+            { key: 'name', header: 'Thiết bị' }, { key: 'serial', header: 'Số sê-ri', render: value => <DeviceIdentifier label="Số sê-ri" value={value} /> },
             { key: 'measurements', header: 'Chức năng giám sát', render: value => value.map(code => measurementLabels[code] ?? code).join(', ') || '—' },
             { key: 'passed', header: 'Kết quả kiểm tra', render: value => value ? 'Đạt' : 'Chưa đạt' },
             { key: 'position', header: 'Vị trí', render: (_, row) => <AcceptancePosition device={row} /> },
@@ -239,7 +239,7 @@ function AcceptanceDialog({ dialog, view, path, close, finish }) {
             }} /> {device.name} · {device.serial}
           </label>)}
         </fieldset>)}
-        {view.devices.some(device => device.zoneId == null) && <fieldset><legend>Thiết bị dùng chung cấp Farm</legend>
+        {view.devices.some(device => device.zoneId == null) && <fieldset><legend>Thiết bị dùng chung cấp nông trại</legend>
           {view.devices.filter(device => device.zoneId == null).map(device => <label key={device.serialId}>
             <input type="checkbox" checked={serialIds.includes(device.serialId)} onChange={event =>
               setSerialIds(ids => event.target.checked ? [...ids, device.serialId] : ids.filter(id => id !== device.serialId))} />

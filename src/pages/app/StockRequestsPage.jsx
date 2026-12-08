@@ -66,7 +66,7 @@ function StockRequestDetail({ reportId }) {
       await api.request(path + '/review', { method: 'POST', retry: false,
         body: { expectedVersion: report.version, approve, reason: approve ? null : reason.trim() } })
       setAction('')
-      setNotice(approve ? (quantities ? 'Đã duyệt số lượng. Kỹ thuật viên nhập serial khi đến giờ chuẩn bị.' :
+      setNotice(approve ? (quantities ? 'Đã duyệt số lượng. Kỹ thuật viên nhập số sê-ri khi đến giờ chuẩn bị.' :
         'Đã xuất kho. Nhiệm vụ sẵn sàng di chuyển.') : 'Đã gửi yêu cầu chỉnh sửa cho kỹ thuật viên.')
       query.reload()
     } catch (err) { setError(err.message) }
@@ -98,7 +98,7 @@ function StockRequestDetail({ reportId }) {
         onClose={() => setAction('')} closeDisabled={busy} closeLabel="Đóng">
         <form className="management-form" onSubmit={review}>
           {action === 'approve' ? <p>{quantities ? 'Duyệt số lượng và giữ thêm thiết bị dự phòng đã đề nghị.' :
-            `Xác nhận xuất kho toàn bộ serial trong báo cáo phiên bản ${report.version}.`}</p>
+            `Xác nhận xuất kho toàn bộ số sê-ri trong báo cáo phiên bản ${report.version}.`}</p>
             : <label>Lý do chỉnh sửa<textarea required value={reason} disabled={busy} maxLength={1000}
               onChange={event => setReason(event.target.value)} /></label>}
           {error && <p role="alert">{error}</p>}

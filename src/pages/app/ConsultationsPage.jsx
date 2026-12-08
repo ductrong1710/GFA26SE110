@@ -45,7 +45,7 @@ const adjustmentLabels = {
   WAITING_ASSIGNMENT: 'Chờ phân công điều chỉnh',
   WAITING_ACCEPTANCE: 'Chờ kỹ sư tiếp nhận điều chỉnh',
   ADJUSTING: 'Kỹ sư đang điều chỉnh',
-  WAITING_REVIEW: 'Chờ Admin duyệt điều chỉnh',
+  WAITING_REVIEW: 'Chờ quản trị viên duyệt điều chỉnh',
 }
 const actionLabels = {
   RENTAL_ADJUSTMENT_REQUESTED: 'Đã ghi nhận yêu cầu điều chỉnh phương án thuê',
@@ -92,7 +92,7 @@ function historyNotes(item) {
       return `${historyChannels[before] ?? unknownName} → ${historyChannels[after] ?? unknownName}`
     }
     case 'CUSTOMER_BOUND':
-      return item.notes?.startsWith('Linked owner #') ? <>Chủ nông trại: {item.linkedOwnerName || unknownName}</> : item.notes
+      return item.notes?.startsWith('Chủ nông trại liên kết #') ? <>Chủ nông trại: {item.linkedOwnerName || unknownName}</> : item.notes
     default:
       return item.notes
   }
@@ -150,7 +150,7 @@ export default function ConsultationsPage() {
   if (!admin) {
     const jobs = query.data?.items ?? []
     return <div className="app-ui-stack">
-      <PageHeader title="Công việc tư vấn được giao" description="Xem yêu cầu Admin giao và phản hồi các công việc đang chờ bạn." />
+      <PageHeader title="Công việc tư vấn được giao" description="Xem yêu cầu quản trị viên giao và phản hồi các công việc đang chờ bạn." />
       <DataTable vietnamese caption="Công việc tư vấn được giao" rows={jobs} loading={query.loading}
         error={query.error?.message} errorAction={<button type="button" className="app-ui-button" onClick={query.reload}>Thử lại</button>}
         emptyState={<EmptyState title="Chưa có công việc được giao" />} footer={footer} columns={[
@@ -389,7 +389,7 @@ function ConsultationDetail({ id }) {
       {opened('overview') && <section className="consultation-section" hidden={activeSection !== 'overview'}>
       {progress}
       <ConsultationOverview row={row} />
-      {expansion && <p><Link to={zoneExpansionPath(expansion.id)}>Thuê cho Zone mới</Link> · {expansion.farmName} · HĐ-{expansion.contractId}</p>}
+      {expansion && <p><Link to={zoneExpansionPath(expansion.id)}>Thuê cho khu vực mới</Link> · {expansion.farmName} · HĐ-{expansion.contractId}</p>}
       {row.cropConversionId && <p><Link to={cropConversionPath(row.cropConversionId)}>Tư vấn chuyển đổi cây trồng #{row.cropConversionId}</Link></p>}
       </section>}
       {opened('assignment') && <section className="consultation-section" hidden={activeSection !== 'assignment'}>
@@ -422,7 +422,7 @@ function ConsultationDetail({ id }) {
           <strong>{actualChannel ? 'Tư vấn ' + channelLabels[actualChannel].toLowerCase() : 'Chưa xác nhận'}</strong>
           {actualChannel && <span>{actualChannel === 'ONLINE' ? 'Miễn phí (0 đ)' : 'Tính phí theo khoảng cách di chuyển'}</span>}
         </div>
-        {currentVisit?.reviewStatus === 'PENDING' && <p>Đang chờ Admin duyệt {currentVisit.channel === 'ONLINE' ? 'đề nghị chuyển sang trực tuyến' : 'báo cáo tại vườn'}.</p>}
+        {currentVisit?.reviewStatus === 'PENDING' && <p>Đang chờ quản trị viên duyệt {currentVisit.channel === 'ONLINE' ? 'đề nghị chuyển sang trực tuyến' : 'báo cáo tại vườn'}.</p>}
       </SectionCard>}
       {channelDialog && <ConsultationChannelDialog channel={channelDialog.channel} reviewStatus={channelDialog.reviewStatus} consultationId={id}
         canChange={canChooseChannel && channelDialog.processingVersion === (visit.data?.processingVersion ?? 0) &&
@@ -537,7 +537,7 @@ function ConsultationChannelDialog({ channel, reviewStatus, consultationId, canC
       {withdrawing && <label>Lý do thu hồi {reasonRequired && '(bắt buộc)'}
         <textarea value={reason} onChange={event => setReason(event.target.value)} maxLength={1000} required={reasonRequired} disabled={busy} />
       </label>}
-      {withdrawing && reviewStatus === 'APPROVED' && <p>Hệ thống sẽ xác minh và đóng link thanh toán còn mở trước khi đổi hình thức.</p>}
+      {withdrawing && reviewStatus === 'APPROVED' && <p>Hệ thống sẽ xác minh và đóng liên kết thanh toán còn mở trước khi đổi hình thức.</p>}
       {!canChange && <p role="status">Hồ sơ đã thay đổi. Hãy đóng hộp thoại và kiểm tra trạng thái mới nhất.</p>}
       {error && <p role="alert">{error}</p>}
       <footer>
@@ -595,15 +595,15 @@ function ConsultationProgress({ admin, phase, approved, closed, depositComplete 
 
 const rentalPaymentLabels = {
   PENDING: 'Chờ thanh toán',
-  CREATING: 'Đang tạo link',
-  FAILED: 'Tạo link thất bại',
-  LINK_UNCONFIRMED: 'Chưa xác nhận tạo link · Cần đối soát',
+  CREATING: 'Đang tạo liên kết',
+  FAILED: 'Tạo liên kết thất bại',
+  LINK_UNCONFIRMED: 'Chưa xác nhận tạo liên kết · Cần đối soát',
   RECONCILIATION_REQUIRED: 'Cần đối soát',
   SUCCEEDED: 'Đã thanh toán',
-  EXPIRED: 'Link đã hết hạn',
-  CANCELLED: 'Link đã hủy',
-  NOT_CREATED: 'Đang chuẩn bị tạo link thanh toán',
-  LINK_CREATION_FAILED: 'Tạo link thất bại',
+  EXPIRED: 'Liên kết đã hết hạn',
+  CANCELLED: 'Liên kết đã hủy',
+  NOT_CREATED: 'Đang chuẩn bị tạo liên kết thanh toán',
+  LINK_CREATION_FAILED: 'Tạo liên kết thất bại',
 }
 const rentalHoldLabels = { Temporary: 'Đang giữ tạm thời', Confirmed: 'Đã xác nhận giữ kho', Released: 'Đã giải phóng kho' }
 
@@ -829,7 +829,7 @@ function AssignmentRequestDialog({ id, end, requestId, onSaved, onClose, fallbac
   }
 
   const description = review ? 'Xác nhận kết thúc hồ sơ tư vấn vì khách hàng không còn nhu cầu thuê thiết bị.'
-    : end ? 'Khách hàng không còn nhu cầu thuê thiết bị. Vui lòng cung cấp lý do để Admin xem xét kết thúc hồ sơ.' : undefined
+    : end ? 'Khách hàng không còn nhu cầu thuê thiết bị. Vui lòng cung cấp lý do để quản trị viên xem xét kết thúc hồ sơ.' : undefined
   return <ManagementDialog title={title} description={description} closeLabel="Đóng hộp thoại" closeDisabled={pending}
     onClose={() => { if (!busy.current) onClose() }} initialFocusRef={reasonField} fallbackFocusRef={fallbackFocusRef}>
     <form className="management-form" onSubmit={save}>
@@ -853,7 +853,7 @@ function PendingAssignmentRequest({ id, request, admin, canApprove, onConfirmEnd
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const end = request.action === 'CANCEL_REQUESTED'
-  const status = end ? (admin ? 'Chờ xác nhận kết thúc' : 'Chờ Admin xác nhận kết thúc') : 'Chờ Admin duyệt trả hồ sơ'
+  const status = end ? (admin ? 'Chờ xác nhận kết thúc' : 'Chờ quản trị viên xác nhận kết thúc') : 'Chờ quản trị viên duyệt trả hồ sơ'
 
   async function review(approve) {
     setPending(true)

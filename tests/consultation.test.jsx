@@ -227,7 +227,7 @@ it('uses the server page once and opens and returns from the existing detail rou
 
 it('keeps the follow-up form out of the primary consultation workflow', async () => {
   vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/site-visit') ? { revision: 0, channel: null } :
-    ({ id: 42, engineerId: 4, customerName: 'Customer', phone: '0901234567', farmLocation: 'Can Tho', serviceNeed: 'Sensors', content: 'Monitoring', status: 'IN_PROGRESS', canRequestCancellation: true, history: [] }))
+    ({ id: 42, engineerId: 4, customerName: 'Khách hàng', phone: '0901234567', farmLocation: 'Can Tho', serviceNeed: 'Sensors', content: 'Monitoring', status: 'IN_PROGRESS', canRequestCancellation: true, history: [] }))
   renderComponent(<MemoryRouter initialEntries={['/app/consultations/42']}><Routes><Route path="/app/consultations/:id" element={<ConsultationDetailPage />} /></Routes></MemoryRouter>)
   fireEvent.click(await screen.findByRole('button', { name: 'Tiếp nhận và xử lý', exact: true }))
   expect(await screen.findByText('Thao tác khác')).toBeTruthy()
@@ -388,7 +388,7 @@ it('renders pending reports read-only and prefills the returned revision', () =>
   const panel = reviewStatus => <SiteVisitPanel consultationId={8} editable preferredChannel="ONLINE" requiresPayOs
     visit={{ revision: 2, channel: 'ONLINE', offices: [{ code: 'A', label: 'Trụ sở A' }], current: { ...current, reviewStatus, reviewReason: 'Kiểm tra địa chỉ' } }} />
   const { rerender } = render(panel('PENDING'))
-  expect(screen.getByText(/Chờ Admin duyệt/)).toBeTruthy()
+  expect(screen.getByText(/Chờ quản trị viên duyệt/)).toBeTruthy()
   expect(screen.queryByLabelText('Hình thức tư vấn thực tế')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })).toBeNull()
   rerender(panel('RETURNED'))
@@ -489,8 +489,8 @@ it('shows rejected engineers and sends one manual replacement with the snapshot 
 
 it.each([
   ['WAITING_DEPOSIT', 'PENDING', 'Chờ thanh toán', 'Đặt cọc'],
-  ['WAITING_DEPOSIT', 'CREATING', 'Đang tạo link', 'Đặt cọc'],
-  ['WAITING_DEPOSIT', 'FAILED', 'Tạo link thất bại', 'Đặt cọc'],
+  ['WAITING_DEPOSIT', 'CREATING', 'Đang tạo liên kết', 'Đặt cọc'],
+  ['WAITING_DEPOSIT', 'FAILED', 'Tạo liên kết thất bại', 'Đặt cọc'],
   ['WAITING_DEPOSIT', 'RECONCILIATION_REQUIRED', 'Cần đối soát', 'Đặt cọc'],
   ['WAITING_CUSTOMER_RESPONSE', 'EXPIRED', 'Chờ phản hồi khách hàng', 'Đặt cọc'],
   ['DEPOSIT_CONFIRMED', 'SUCCEEDED', 'Đã thanh toán', 'Hồ sơ lắp đặt'],

@@ -184,7 +184,7 @@ test('approves an online rental, observes automatic checkout and retains stock o
 
     const second = await approve(secondSeed)
     if (process.env.B942_NOTICE_VERIFY === '1')
-      await openNotice('Chưa tạo được link đặt cọc thuê thiết bị', 'deposit-checkout-failed-notice')
+      await openNotice('Chưa tạo được liên kết đặt cọc thuê thiết bị', 'deposit-checkout-failed-notice')
     await expect(link).toHaveCount(0)
     await expect(page.getByText('Cần kiểm tra với PayOS trước khi thực hiện thao tác khác.')).toBeVisible()
     await page.getByRole('button', { name: 'Kiểm tra thanh toán với PayOS' }).click()

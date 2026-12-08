@@ -31,7 +31,7 @@ function schedulePreview(proposedAt, hours, drivingSeconds, now) {
 
 const preparationHoursLabel = 'Thời gian chuẩn bị và dự phòng (giờ)'
 
-const reviewLabels = { PENDING: 'Chờ Admin duyệt', APPROVED: 'Đã duyệt', RETURNED: 'Đã trả để chỉnh sửa', WITHDRAWN: 'Đã thu hồi', RESCHEDULE_REQUESTED: 'Chờ kỹ sư đề xuất lịch mới', NOT_REQUIRED: 'Không cần duyệt' }
+const reviewLabels = { PENDING: 'Chờ quản trị viên duyệt', APPROVED: 'Đã duyệt', RETURNED: 'Đã trả để chỉnh sửa', WITHDRAWN: 'Đã thu hồi', RESCHEDULE_REQUESTED: 'Chờ kỹ sư đề xuất lịch mới', NOT_REQUIRED: 'Không cần duyệt' }
 const paymentLabels = { UNPAID: 'Chưa thanh toán', CONFIRMED: 'Đã xác nhận', NOT_REQUIRED: 'Không cần thanh toán' }
 const payOsLabels = { CREATING: 'Đang tạo đơn thanh toán', PENDING: 'Chờ thanh toán', SUCCEEDED: 'Đã thanh toán', FAILED: 'Thanh toán thất bại', EXPIRED: 'Đã hết hạn', RECONCILIATION_REQUIRED: 'Cần đối soát' }
 const payOsResults = {
@@ -39,7 +39,7 @@ const payOsResults = {
   PENDING: 'Giao dịch hiện vẫn đang chờ thanh toán.',
   SUCCEEDED: 'PayOS đã xác nhận thanh toán thành công.',
   FAILED: 'Giao dịch thanh toán thất bại.',
-  EXPIRED: 'Link thanh toán đã hết hạn.',
+  EXPIRED: 'Liên kết thanh toán đã hết hạn.',
   RECONCILIATION_REQUIRED: 'Giao dịch cần được kiểm tra thêm.',
 }
 
@@ -171,7 +171,7 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
       await loadCurrent()
     } catch (err) {
       setError(err.status >= 500
-        ? 'Không thể tạo link thanh toán PayOS. Hãy kiểm tra trạng thái giao dịch trước khi thử lại.'
+        ? 'Không thể tạo liên kết thanh toán PayOS. Hãy kiểm tra trạng thái giao dịch trước khi thử lại.'
         : err.message)
     }
     finally { setBusy(false); setCreatingCheckout(false) }
@@ -368,7 +368,7 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
             <VisitFact label="Thời gian dự kiến">{routeDuration(quote?.route?.appliedDurationSeconds)}</VisitFact>
           </dl>
           {!supportsRouteQuotes && <p role="alert">API hiện tại chưa hỗ trợ báo giá theo tuyến. Hãy tải lại sau khi API được cập nhật.</p>}
-          {selectedOffice && !selectedOffice.coordinates && <p role="alert">Trụ sở chưa có tọa độ. Hãy chọn trụ sở khác hoặc liên hệ Admin.</p>}
+          {selectedOffice && !selectedOffice.coordinates && <p role="alert">Trụ sở chưa có tọa độ. Hãy chọn trụ sở khác hoặc liên hệ quản trị viên.</p>}
           {preview.loading && <p role="status">Đang lấy kết quả tuyến đường…</p>}
           {routeError && quote?.status !== 'CALCULATED' && <p role="alert">{routeError} <button type="button" onClick={preview.reload}>Thử lại</button></p>}
           {adjusted.error && adjustmentActive && <p role="alert">{adjusted.error.message} <button type="button" onClick={preview.reload}>Lấy báo giá mới</button></p>}
@@ -430,15 +430,15 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
           {payOsLabels[payOs.status] ?? 'Không xác định'} · Mã đơn {payOs.orderCode}
         </VisitFact>}
         {current.paymentDeadlineAt && <VisitFact label="Hạn thanh toán cuối cùng">{date(current.paymentDeadlineAt)}</VisitFact>}
-        {current.amountVnd > 0 && current.paymentLinkValidityMinutes && <VisitFact label="Hiệu lực link tối đa">{current.paymentLinkValidityMinutes} phút</VisitFact>}
-        {canCreateLink && (!payOs || ['FAILED', 'EXPIRED'].includes(payOs.status)) && previewExpiry && <VisitFact label="Link dự kiến hết hạn">{date(previewExpiry)}</VisitFact>}
-        {payOs?.paymentLinkId && payOs.createdAt && <VisitFact label="Đã tạo link lúc">{date(payOs.createdAt)}</VisitFact>}
-        {payOs?.expiresAt && <VisitFact label="Link PayOS hết hạn">{date(payOs.expiresAt)}</VisitFact>}
+        {current.amountVnd > 0 && current.paymentLinkValidityMinutes && <VisitFact label="Hiệu lực liên kết tối đa">{current.paymentLinkValidityMinutes} phút</VisitFact>}
+        {canCreateLink && (!payOs || ['FAILED', 'EXPIRED'].includes(payOs.status)) && previewExpiry && <VisitFact label="Liên kết dự kiến hết hạn">{date(previewExpiry)}</VisitFact>}
+        {payOs?.paymentLinkId && payOs.createdAt && <VisitFact label="Đã tạo liên kết lúc">{date(payOs.createdAt)}</VisitFact>}
+        {payOs?.expiresAt && <VisitFact label="Liên kết PayOS hết hạn">{date(payOs.expiresAt)}</VisitFact>}
         {payOs?.status === 'PENDING' && !linkExpired && <VisitFact label="Thời gian còn lại">{Math.ceil((Date.parse(payOs.expiresAt) - now) / minute)} phút</VisitFact>}
       </dl>
       {!readOnly && canCreateLink && <button type="button" className="app-ui-button app-ui-button--primary"
         aria-busy={busy || awaitingRefresh} disabled={!visit.payOsEnabled || payOsBlocked || busy || awaitingRefresh}
-        aria-describedby={!visit.payOsEnabled ? 'payos-unavailable' : undefined} onClick={createCheckout}>{creatingCheckout ? 'Đang tạo link…' : 'Tạo link thanh toán PayOS'}</button>}
+        aria-describedby={!visit.payOsEnabled ? 'payos-unavailable' : undefined} onClick={createCheckout}>{creatingCheckout ? 'Đang tạo liên kết…' : 'Tạo liên kết thanh toán PayOS'}</button>}
       {current.reviewStatus !== 'PENDING' && requestRescheduleButton}
       {!readOnly && canSchedule && <button type="button" className="app-ui-button app-ui-button--primary"
         disabled={busy || awaitingRefresh} onClick={() => save('/site-visit/schedule', {})}>Chốt lịch và thông báo kỹ sư</button>}
@@ -453,14 +453,14 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
         onClick={() => setDetailsOrder(payOs.orderCode)}>Chi tiết giao dịch</button>
     </div>}
     {paymentNotice && <p role={paymentNotice.error ? 'alert' : 'status'}>{paymentNotice.message}</p>}
-    {appointmentPassed && <p role="status">Giờ hẹn dự kiến đã qua. Không thể tạo link thanh toán PayOS.
+    {appointmentPassed && <p role="status">Giờ hẹn dự kiến đã qua. Không thể tạo liên kết thanh toán PayOS.
       {admin && payOsBlocked && ' Hãy đối soát đơn hiện tại trước khi yêu cầu hẹn lại.'}
     </p>}
     {current.payment && !current.scheduledAt && workStarted && <p role="status">Đã ghi nhận thanh toán. Thời điểm bắt đầu công tác đã qua.</p>}
     {rescheduleRequested && <p role="status">Chờ kỹ sư đề xuất lịch mới.</p>}
     {current.amountVnd > 0 && !current.paymentDeadlineAt && current.paymentDeadlineDate && <p>Hạn thanh toán đến hết ngày {calendarDate(current.paymentDeadlineDate)} (giờ Việt Nam).</p>}
     {deadlinePassed && <p role="status">Đã hết hạn thanh toán. Cần yêu cầu kỹ sư hẹn lại với khách hàng.</p>}
-    {awaitingPayment && linkExpired && !deadlinePassed && <p role="status">Link PayOS đã hết hạn. Hạn thanh toán vẫn còn. Admin có thể đối soát trước khi tạo link mới.</p>}
+    {awaitingPayment && linkExpired && !deadlinePassed && <p role="status">Liên kết PayOS đã hết hạn. Hạn thanh toán vẫn còn. quản trị viên có thể đối soát trước khi tạo liên kết mới.</p>}
     {(admin || readOnly) && current.payment && <div className="consultation-payment__receipt">
       <strong>{current.payment.source === 'PAYOS' ? 'Thanh toán đã được PayOS xác nhận.' : 'Biên nhận phí tư vấn'}</strong>
       <p>Thực nhận {money(current.payment.paidAmountVnd)} · {date(current.payment.paidAt)} · {current.payment.reference}</p>
@@ -472,20 +472,20 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
             {['CREATING', 'PENDING', 'RECONCILIATION_REQUIRED'].includes(payOs.status) && <p>Chưa thể chốt lịch hoặc xác nhận thu thủ công khi giao dịch PayOS đang chờ hoặc cần đối soát.</p>}
             {payOs.status === 'PENDING' && !linkExpired && payOs.checkoutUrl && <div className="consultation-payment__checkout">
               <div className="consultation-payment__link">
-              <p>{admin ? 'Kỹ sư phụ trách có thể lấy link này trong hồ sơ để gửi khách.' : 'Sao chép link và gửi khách để thanh toán phí tư vấn.'}</p>
-              <label>Link thanh toán PayOS<input readOnly value={payOs.checkoutUrl} onFocus={event => event.currentTarget.select()} /></label>
+              <p>{admin ? 'Kỹ sư phụ trách có thể lấy liên kết này trong hồ sơ để gửi khách.' : 'Sao chép liên kết và gửi khách để thanh toán phí tư vấn.'}</p>
+              <label>Liên kết thanh toán PayOS<input readOnly value={payOs.checkoutUrl} onFocus={event => event.currentTarget.select()} /></label>
               <button type="button" className="app-ui-button" onClick={async () => {
                 try { await navigator.clipboard.writeText(payOs.checkoutUrl); setCopied(true) }
-                catch { setError('Không thể sao chép tự động. Hãy sao chép link trong ô phía trên.') }
-              }}>Sao chép link</button>{copied && <p role="status">Đã sao chép link.</p>}
+                catch { setError('Không thể sao chép tự động. Hãy sao chép liên kết trong ô phía trên.') }
+              }}>Sao chép liên kết</button>{copied && <p role="status">Đã sao chép liên kết.</p>}
               </div>
               {payOs.qrCode && <figure><QRCode value={payOs.qrCode} size={176} /><figcaption>Mã QR thanh toán PayOS</figcaption></figure>}
             </div>}
           </div>}
-      {!admin && editable && awaitingPayment && !payOs && <p role="status">Báo giá đã được duyệt. Đang chờ quản trị viên tạo link thanh toán.</p>}
+      {!admin && editable && awaitingPayment && !payOs && <p role="status">Báo giá đã được duyệt. Đang chờ quản trị viên tạo liên kết thanh toán.</p>}
       {canCreateLink && <>
         {!visit.payOsEnabled && <div className="consultation-payment__notice">
-          <p id="payos-unavailable">Backend chưa sẵn sàng tạo link PayOS. Kiểm tra cấu hình PayOS và URL HTTPS quay về.</p>
+          <p id="payos-unavailable">Máy chủ chưa sẵn sàng tạo liên kết PayOS. Kiểm tra cấu hình PayOS và URL HTTPS quay về.</p>
           <button type="button" className="app-ui-button" onClick={refreshVisit}>Kiểm tra lại cấu hình</button>
         </div>}
           {!requiresPayOs && <form className="management-form" onSubmit={e => { e.preventDefault(); if (payOsBlocked) return; save('/site-visit/payments/confirm',{
@@ -615,8 +615,8 @@ export function PayOsDetailsDialog({ attempt, admin, receipt, onClose, historyOn
         </dl></section>}
         {(linkId || checkoutUrl || qrCode) && <section><h3>Thông tin thanh toán</h3>
           <dl className="consultation-visit__facts">
-            {linkId && <VisitFact label="Mã link">{linkId}</VisitFact>}
-            {checkoutUrl && <VisitFact label="Link thanh toán">{checkoutUrl}</VisitFact>}
+            {linkId && <VisitFact label="Mã liên kết">{linkId}</VisitFact>}
+            {checkoutUrl && <VisitFact label="Liên kết thanh toán">{checkoutUrl}</VisitFact>}
             {qrCode && <VisitFact label="Mã QR thanh toán"><QRCode value={qrCode} size={160} /></VisitFact>}
           </dl>
         </section>}
@@ -815,7 +815,7 @@ function VisitReportDetails({ current, tariff = current.appliedTariff, hideChang
           {current.expectedSurveyEndAt && <VisitFact label="Hoàn thành khảo sát dự kiến">{date(current.expectedSurveyEndAt)}</VisitFact>}
           {current.expectedReturnAt && <VisitFact label="Về công ty dự kiến">{date(current.expectedReturnAt)}</VisitFact>}
           <VisitFact label="Hạn thanh toán cuối cùng">{current.amountVnd === 0 ? 'Không cần thanh toán' : current.paymentDeadlineAt ? date(current.paymentDeadlineAt) : current.paymentDeadlineDate ? calendarDate(current.paymentDeadlineDate) : 'Chưa có dữ liệu'}</VisitFact>
-          {current.amountVnd > 0 && current.paymentLinkValidityMinutes && <VisitFact label="Hiệu lực link tối đa">{current.paymentLinkValidityMinutes} phút</VisitFact>}
+          {current.amountVnd > 0 && current.paymentLinkValidityMinutes && <VisitFact label="Hiệu lực liên kết tối đa">{current.paymentLinkValidityMinutes} phút</VisitFact>}
           <VisitFact label="Tình trạng">{current.reviewStatus === 'WITHDRAWN' ? 'Đã giải phóng lịch' : current.scheduledAt ? 'Đã chốt lịch' : 'Chưa chốt'}</VisitFact>
           {current.scheduledAt && <VisitFact label="Thời điểm xác nhận">{date(current.scheduledAt)}</VisitFact>}
         </dl></section>

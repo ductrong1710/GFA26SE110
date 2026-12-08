@@ -10,9 +10,9 @@ export default class AppPageBoundary extends Component {
 
   render() {
     if (!this.state.failed) return this.props.children
-    return <div role="alert"><EmptyState title="Unable to display this page"
-      description="Return to the dashboard, or reload to retry. Reloading discards unsaved changes and keeps your sign-in."
-      actions={<><button className="app-ui-button" onClick={() => window.location.reload()}>Reload page</button>
-        <Link className="app-ui-button" to="/app/dashboard">Return to Dashboard</Link></>} /></div>
+    return <div role="alert"><EmptyState title="Không thể hiển thị trang này"
+      description="Quay về tổng quan hoặc tải lại trang. Tải lại sẽ bỏ các thay đổi chưa lưu và giữ phiên đăng nhập."
+      actions={<><button className="app-ui-button" onClick={() => window.location.reload()}>Tải lại trang</button>
+        <Link className="app-ui-button" to="/app/dashboard">Về trang tổng quan</Link></>} /></div>
   }
 }

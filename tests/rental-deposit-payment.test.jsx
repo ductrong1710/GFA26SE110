@@ -52,7 +52,7 @@ it('retries the existing endpoint once after a known link failure without exposi
   expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
   await waitFor(() => expect(retry.disabled).toBe(true))
   resolve({ checkoutUrl: 'https://payos.invalid/new' })
-  expect(await screen.findByText('Đã có link thanh toán.')).toBeTruthy()
+  expect(await screen.findByText('Đã có liên kết thanh toán.')).toBeTruthy()
 })
 
 it.each(['SUCCEEDED', 'RECONCILIATION_REQUIRED', 'ERROR'])('reconciles through the current order and handles %s', async status => {
@@ -76,7 +76,7 @@ it.each(['LINK', 'STOCK', 'ACCEPTED'])('resumes with %s and displays the verifie
   fireEvent.click(await screen.findByRole('button', { name: 'Cấp lại link đặt cọc' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xác nhận tiếp tục' }))
   expect(request).toHaveBeenCalledWith('/api/consultations/42/proposals/7/resume-rental', expect.objectContaining({ method: 'POST', retry: false }))
-  const text = result === 'LINK' ? 'Đã có link thanh toán.' : result === 'STOCK'
+  const text = result === 'LINK' ? 'Đã có liên kết thanh toán.' : result === 'STOCK'
     ? 'Kho không đủ DHT11 (SKU D1): cần 2, khả dụng 1, thiếu 1.'
     : /Đã giữ lại thiết bị/
   expect(await screen.findByText(text)).toBeTruthy()
@@ -109,7 +109,7 @@ it.each([['SUCCEEDED', 'DEPOSIT_CONFIRMED'], ['CANCELLED', 'CANCELLED']])('keeps
   expect(screen.queryByRole('button', { name: 'Hủy phương án thuê' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Cấp lại link đặt cọc' })).toBeNull()
   expect(screen.queryByRole('link', { name: 'Mở link thanh toán' })).toBeNull()
-  if (payment === 'CANCELLED') expect(screen.getByText('Admin thử')).toBeTruthy()
+  if (payment === 'CANCELLED') expect(screen.getByText('Quản trị viên thử')).toBeTruthy()
 })
 it('copies the current link with the browser clipboard', async () => {
   const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
@@ -119,7 +119,7 @@ it('copies the current link with the browser clipboard', async () => {
     fixture('PENDING')
     fireEvent.click(await screen.findByRole('button', { name: 'Sao chép link' }))
     expect(writeText).toHaveBeenCalledWith('https://payos.invalid/current')
-    expect(await screen.findByText('Đã sao chép link.')).toBeTruthy()
+    expect(await screen.findByText('Đã sao chép liên kết.')).toBeTruthy()
   } finally {
     if (original) Object.defineProperty(navigator, 'clipboard', original)
     else delete navigator.clipboard
@@ -163,11 +163,11 @@ it('validates the adjustment request and retains entered content when PayOS is u
 
 it('shows the adjustment request and keeps the superseded checkout read-only except reconciliation', async () => {
   fixture('CANCELLED', 'SUPERSEDED', async () => undefined, { adjustment: {
-    sourceProposalId: 7, status: 'WAITING_RETURN', reason: 'Đổi thời hạn thuê', adminName: 'Admin thử',
+    sourceProposalId: 7, status: 'WAITING_RETURN', reason: 'Đổi thời hạn thuê', adminName: 'Quản trị viên thử',
   } })
   expect(await screen.findByText('Chờ kỹ sư hoàn thành chuyến về')).toBeTruthy()
   expect(screen.getByText('Đã được thay thế')).toBeTruthy()
-  expect(screen.getByText('Link thanh toán không còn hiệu lực')).toBeTruthy()
+  expect(screen.getByText('Liên kết thanh toán không còn hiệu lực')).toBeTruthy()
   expect(screen.getByText('Đã giải phóng kho', { exact: true })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Điều chỉnh phương án thuê' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Thử tạo lại link' })).toBeNull()

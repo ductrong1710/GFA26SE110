@@ -5,7 +5,7 @@ import FarmZoneMap from './FarmZoneMap'
 export default function InstallationPlacementMap({ view, selectedZone }) {
   const { surveyGeometry: survey, farmBoundary, zones, devices } = view
   const zoneNames = new Map(zones.map(zone => [zone.id, zone.name]))
-  const scopeName = zoneId => zoneId == null ? 'Dùng chung cấp Farm' : zoneNames.get(zoneId)
+  const scopeName = zoneId => zoneId == null ? 'Dùng chung cấp nông trại' : zoneNames.get(zoneId)
   const inView = row => !selectedZone || String(row.zoneId) === selectedZone
   const proposed = survey?.proposedDevicePoints ?? []
   const matched = new Map(devices.filter(row => row.proposedPointKey).map(row => [row.lineId + ':' + row.proposedPointKey, row]))
@@ -16,8 +16,8 @@ export default function InstallationPlacementMap({ view, selectedZone }) {
     actual,
     label: (actual ? 'Thực tế · ' : 'AE đề xuất · ') + name + (device?.serial ? ' · ' + device.serial : ''),
     details: [actual ? 'Vị trí KTV xác nhận' : 'Vị trí AE đề xuất', scopeName(row.zoneId), 'SKU ' + (row.sku ?? '—'),
-      device?.serial ? 'Serial ' + device.serial : 'Chưa đối chiếu serial', positionStatus(device),
-      ...mountDevices.map(item => item.name + ' · SKU ' + item.sku + ' · ' + (item.serial ?? 'Chưa đối chiếu serial') + ' · ' + positionStatus(item))].filter(Boolean),
+      device?.serial ? 'Serial ' + device.serial : 'Chưa đối chiếu số sê-ri', positionStatus(device),
+      ...mountDevices.map(item => item.name + ' · SKU ' + item.sku + ' · ' + (item.serial ?? 'Chưa đối chiếu số sê-ri') + ' · ' + positionStatus(item))].filter(Boolean),
   })
   const mountsByLanding = new Map()
   for (const item of proposed) {

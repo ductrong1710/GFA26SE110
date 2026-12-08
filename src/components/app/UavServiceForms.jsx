@@ -92,9 +92,9 @@ export function UavScheduleForm({ row, onSaved }) {
   }}>
     <ApiState loading={catalogs.loading} error={catalogs.error} reload={catalogs.reload} />
     <label>UAV (bắt buộc)<select name="uavId" required><option value="">Chọn UAV</option>{catalogs.data?.uavs.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}</select></label>
-    <label>Gateway {row.type !== 'VIDEO' && '(bắt buộc)'}<select name="gatewayId" required={row.type !== 'VIDEO'}><option value="">Chọn gateway</option>{catalogs.data?.gateways.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}</select></label>
+    <label>Bộ thu dữ liệu {row.type !== 'VIDEO' && '(bắt buộc)'}<select name="gatewayId" required={row.type !== 'VIDEO'}><option value="">Chọn bộ thu</option>{catalogs.data?.gateways.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}</select></label>
     {row.type !== 'VIDEO' && <label>Nhiệm vụ cảm biến (bắt buộc)<select name="missionId" required><option value="">Chọn nhiệm vụ đang chờ của khách</option>{catalogs.data?.missions.map(item => <option key={item.id} value={item.id}>#{item.id} · {item.name}</option>)}</select></label>}
-    <p>Thiết bị phải thuộc hợp đồng hợp lệ của farm. Nhiệm vụ cảm biến phải do khách tạo, cùng farm và khu vực. Server kiểm tra trùng lịch và phạm vi trước khi lưu.</p>
+    <p>Thiết bị phải thuộc hợp đồng hợp lệ của nông trại. Nhiệm vụ cảm biến phải do khách tạo, cùng nông trại và khu vực. Server kiểm tra trùng lịch và phạm vi trước khi lưu.</p>
     <label>Bắt đầu (giờ Việt Nam, bắt buộc)<input name="startAt" type="datetime-local" required defaultValue={vietnamDateTimeInput(row.desiredStartAt)} /></label>
     <label>Kết thúc (giờ Việt Nam, bắt buộc)<input name="endAt" type="datetime-local" required defaultValue={vietnamDateTimeInput(row.desiredEndAt)} /></label>
   </UavActionForm>
@@ -109,12 +109,12 @@ export function UavFlightForm({ row, onSaved }) {
 }
 
 export function UavUploadForm({ row, onSaved }) {
-  return <UavActionForm row={row} action="videos" title="Upload video MP4" onSaved={onSaved} build={data => {
+  return <UavActionForm row={row} action="videos" title="Tải video MP4 lên" onSaved={onSaved} build={data => {
     const file = data.get('file')
     if (!file?.size || !file.name.toLowerCase().endsWith('.mp4')) throw new Error('Chọn file MP4 có nội dung.')
     return data
   }}><label>Video MP4 (bắt buộc)<input name="file" type="file" accept="video/mp4,.mp4" required /></label>
-    <p>Server kiểm tra nội dung và giới hạn dung lượng. Nếu upload lỗi, chọn lại file và thử lại; video chỉ phát sau khi lưu thành công.</p>
+    <p>Server kiểm tra nội dung và giới hạn dung lượng. Nếu tải lên lỗi, chọn lại file và thử lại; video chỉ phát sau khi lưu thành công.</p>
   </UavActionForm>
 }
 

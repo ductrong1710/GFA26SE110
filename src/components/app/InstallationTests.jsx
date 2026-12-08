@@ -133,7 +133,7 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
       : states[attempt?.state]
   const controls = <div className="app-ui-actions">
     {canPrepare && query.data != null && <button type="button" className={'app-ui-button' + (result && total > 0 && passed === total ? '' : ' app-ui-button--primary')} disabled={pending}
-      onClick={() => submit(false)}>{result && total > 0 && passed === total ? 'Kiểm thử lại toàn Farm' : 'Chuẩn bị lần kiểm thử toàn Farm'}</button>}
+      onClick={() => submit(false)}>{result && total > 0 && passed === total ? 'Kiểm thử lại toàn nông trại' : 'Chuẩn bị lần kiểm thử toàn nông trại'}</button>}
     {canRetry && <button type="button" className="app-ui-button app-ui-button--primary" disabled={pending}
       onClick={() => submit(true)}>Đồng bộ lại (lần {attempt.retriesUsed + 1}/3)</button>}
   </div>
@@ -173,8 +173,8 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
           <button type="button" className="app-ui-button" onClick={() => onRemediate({ attemptId: attempt.id, number: attempt.number,
             farmName: attempt.snapshot.farmName, sensor, zone, name, gateway })}>Xử lý sự cố</button>}
       </div>
-      <DeviceIdentifier label="Serial" value={sensor.serial} ambiguous={ambiguousIdentifier(sensor.serial, row => row.sensor.serial)} />
-      <DeviceIdentifier label="Sensor Gateway" value={gateway}
+      <DeviceIdentifier label="Số sê-ri" value={sensor.serial} ambiguous={ambiguousIdentifier(sensor.serial, row => row.sensor.serial)} />
+      <DeviceIdentifier label="Bộ thu cảm biến" value={gateway}
         ambiguous={ambiguousIdentifier(gateway, row => row.item.configuration.sensorGatewaySerial)} />
       {entry && <ul>{sensor.channels.map(channel => {
         const measurement = entry.target.measurements.find(row => row.measurementCode === channel.measurementCode)
@@ -196,7 +196,7 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
     {attempt && <>
       <p className="installation-test-attempt">Lần {attempt.number} · {attempt.snapshot.farmName}
         {' · '}{displayVietnameseTime(attempt.flightStartedAt ?? attempt.preparedAt)}{!latest && ' · Đang xem lịch sử'}</p>
-      {attempt.snapshot.isPartial && <p>Lần thử một phần chỉ xác nhận các thiết bị đã cấu hình. Cần kiểm thử toàn Farm trước khi báo cáo hoàn thành.</p>}
+      {attempt.snapshot.isPartial && <p>Lần thử một phần chỉ xác nhận các thiết bị đã cấu hình. Cần kiểm thử toàn nông trại trước khi báo cáo hoàn thành.</p>}
       <div className="installation-test-overview">
       <div className="installation-test-status-column">
       <h3 className="installation-test-status" role="status">{(allPassed || waiting) && <Icon name={allPassed ? 'check' : 'sensor'} size={20} />}
@@ -208,7 +208,7 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
       {allPassed && latest && attempt.resultCurrent !== false &&
         <button type="button" className="app-ui-button app-ui-button--primary" onClick={onReport}>Chuyển sang báo cáo</button>}
       {attempt.state === 'Synchronized' && latest && attempt.resultCurrent === false &&
-        <p>Đã có thay đổi sau lần thử. Kiểm thử lại toàn Farm để xác nhận cấu hình hiện tại.</p>}
+        <p>Đã có thay đổi sau lần thử. Kiểm thử lại toàn nông trại để xác nhận cấu hình hiện tại.</p>}
       </div>
       <div className="installation-test-metrics">
       {attempt.state === 'Syncing' && <><p>Đã nhận dữ liệu từ <strong>{received}/{total}</strong> cảm biến.</p>
@@ -259,8 +259,8 @@ export function SensorResultMap({ location, onClose, closeLabel = 'Quay lại k�
         <p><strong>{location.name || 'Cảm biến'}</strong>{location.zone?.name && ' · ' + location.zone.name}</p>
         <p className="installation-test-needs-check">{location.reason}</p>
         <p>Tọa độ đã xác nhận {location.sensor.latitude}, {location.sensor.longitude}</p>
-        <DeviceIdentifier label="Serial" value={location.sensor.serial} />
-        <DeviceIdentifier label="Sensor Gateway" value={location.gateway} />
+        <DeviceIdentifier label="Số sê-ri" value={location.sensor.serial} />
+        <DeviceIdentifier label="Bộ thu cảm biến" value={location.gateway} />
         <FarmZoneMap {...locationMap} acceptance />
       </div>
     </ManagementDialog>

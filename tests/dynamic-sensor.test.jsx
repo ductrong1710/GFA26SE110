@@ -15,7 +15,7 @@ it('saves exact revisions and retains draft on transient failure before retrying
   let fail = true; let saved
   const request = vi.spyOn(api, 'request').mockImplementation(async (_path, options) => {
     if (options?.method === 'PUT') {
-      if (fail) throw new Error('Offline')
+      if (fail) throw new Error('Mất kết nối')
       saved = { id: 1, version: 1, status: 'SAVED', savedAt: '2026-12-06T01:00:00Z', savedByUserId: 1, payloadHash: 'abc', configuration: { sensors: options.body.sensors } }
       return saved
     }
@@ -26,14 +26,14 @@ it('saves exact revisions and retains draft on transient failure before retrying
   fireEvent.change(screen.getByLabelText('GPIO / chân data'), { target: { value: '5' } })
   fireEvent.change(screen.getByLabelText('Chu kỳ lấy mẫu (ms)'), { target: { value: '7000' } })
   fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình firmware' }))
-  await screen.findByText('Offline')
+  await screen.findByText('Mất kết nối')
   expect(screen.getByLabelText('Chu kỳ lấy mẫu (ms)').value).toBe('7000')
   fail = false
   fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình firmware' }))
   await screen.findByText(/Đã lưu phiên bản 1/)
   const body = request.mock.calls.find(call => call[1]?.method === 'PUT')[1].body
   expect(body).toEqual({ expectedRevision: 3, expectedConfigurationVersion: 0, sensors: [{ serialId: 9, pins: { data: '5' }, channels: { TEMPERATURE: 'temperature' }, samplingIntervalMs: 7000, configuration: { pin: 5, enabled: true } }] })
-  expect(screen.getByText('Phiên bản 1 · SAVED')).toBeTruthy()
+  expect(screen.getByText('Phiên bản 1 · Đã lưu')).toBeTruthy()
 })
 
 it('blocks duplicate GPIO and channels and confirms leaving unsaved edits', async () => {
@@ -67,5 +67,5 @@ it('keeps a conflicting draft and prevents overwriting a newer revision', async 
   fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình firmware' }))
   await screen.findByText('Revision changed')
   await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu cấu hình firmware' }).disabled).toBe(true))
-  expect(screen.getByLabelText('Channel TEMPERATURE').value).toBe('temperature')
+  expect(screen.getByLabelText('Kênh đo TEMPERATURE').value).toBe('temperature')
 })

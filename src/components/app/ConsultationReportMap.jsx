@@ -181,7 +181,7 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
       const previous = key === 'farm' ? latest.current.farm.boundary : latest.current.zones.find(z => z.key === key)?.boundary
       if (previous && layers.current.get(key) === layer)
         layer.setLatLngs(previous.coordinates[0].map(([lng, lat]) => [lat, lng]))
-      setError(err.message.startsWith('Boundary') ? 'Ranh giới không hợp lệ. Kiểm tra số đỉnh, điểm lặp và đường tự cắt.' : err.message)
+      setError(err.message.startsWith('Ranh giới') ? 'Ranh giới không hợp lệ. Kiểm tra số đỉnh, điểm lặp và đường tự cắt.' : err.message)
       return false
     }
   }

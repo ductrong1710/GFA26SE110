@@ -16,14 +16,14 @@ test('displays activated Farm and all Zone periods from the isolated backend', a
   await page.addInitScript(value => localStorage.setItem('smartfarm.api.session', JSON.stringify(value)), session)
   try {
     await page.goto('/app/rental-contracts/electronic/' + contract)
-    await expect(page.getByText('Hết hạn toàn Farm')).toBeVisible()
+    await expect(page.getByText('Hết hạn toàn nông trại')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
     for (const zone of ['Zone A', 'Zone B', 'Zone C']) await page.getByText(zone, { exact: true }).click()
     for (const zone of ['Zone A', 'Zone B', 'Zone C']) {
       const group = page.locator('details').filter({ has: page.getByText(zone, { exact: true }) })
       await expect(group.getByText(/Thời hạn từ/)).toBeVisible()
     }
-    await expect(page.getByText('Thiết bị dùng chung cấp Farm', { exact: true })).toBeVisible()
+    await expect(page.getByText('Thiết bị dùng chung cấp nông trại', { exact: true })).toBeVisible()
     if (process.env.E2E_PUBLIC_REPAIR_AUDIT === '1') {
       await verifyRepair({ browser, request, baseURL, origin, owner: page, session, electronicId: Number(contract), testInfo,
         technicianEmail: process.env.B943_FARM_TECHNICIAN, technicianPassword: 'Test-password-123!' })
@@ -31,7 +31,7 @@ test('displays activated Farm and all Zone periods from the isolated backend', a
     }
     for (const width of [1440, 768, 390]) {
       await page.setViewportSize({ width, height: 940 })
-      await page.getByText('Hết hạn toàn Farm').scrollIntoViewIfNeeded()
+      await page.getByText('Hết hạn toàn nông trại').scrollIntoViewIfNeeded()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('owner-live-farm-' + width + '.png') })
       await page.getByRole('heading', { name: 'Danh sách thiết bị' }).evaluate(element => element.scrollIntoView({ block: 'start' }))

@@ -13,17 +13,17 @@ export default function AppSidebar({ sidebarRef, mobile, open, onClose }) {
 
   return <aside ref={sidebarRef} id="app-sidebar" className={`app-sidebar${open ? ' is-open' : ''}`}
     inert={mobile && !open} role={mobile && open ? 'dialog' : undefined}
-    aria-modal={mobile && open ? true : undefined} aria-label="Workspace navigation">
+    aria-modal={mobile && open ? true : undefined} aria-label="Điều hướng hệ thống">
     <div className="app-sidebar-brand">
-      <Link to="/app/dashboard" className="app-brand" onClick={onClose} aria-label="Smart Farm dashboard">
+      <Link to="/app/dashboard" className="app-brand" onClick={onClose} aria-label="Tổng quan Smart Farm">
         <span className="app-brand-mark" aria-hidden="true"><i /><i /><i /></span>
-        <span>Smart Farm<small>FIELD NETWORK</small></span>
+        <span>Smart Farm<small>KẾT NỐI NÔNG TRẠI</small></span>
       </Link>
-      <button type="button" className="app-icon-button app-sidebar-close" onClick={onClose} aria-label="Close navigation"><AppIcon name="close" /></button>
+      <button type="button" className="app-icon-button app-sidebar-close" onClick={onClose} aria-label="Đóng menu"><AppIcon name="close" /></button>
     </div>
-    <nav className="app-sidebar-nav" aria-label="Main navigation">
+    <nav className="app-sidebar-nav" aria-label="Menu chính">
       {groups.map((group) => <div className="app-nav-group" key={group}>
-        {group === 'Administration' ? <details className="app-nav-disclosure" open>
+        {group === 'Quản trị' ? <details className="app-nav-disclosure" open>
           <summary className="app-nav-label"><span>{group}</span><AppIcon name="down" size={14} /></summary>
           <ul>{navigation.filter((item) => item.group === group).map(({ path, label, icon }) => <li key={path}>
             <NavLink to={path} end={path === '/app/dashboard'} onClick={onClose}
@@ -43,8 +43,8 @@ export default function AppSidebar({ sidebarRef, mobile, open, onClose }) {
       </div>)}
     </nav>
     <div className="app-sidebar-footer">
-      <div className="app-workspace-label"><span className="app-status-dot" /><span>Farm workspace</span></div>
-      <Link to="/" className="app-public-link">Back to website <AppIcon name="arrow" size={16} /></Link>
+      <div className="app-workspace-label"><span className="app-status-dot" /><span>Quản lý nông trại</span></div>
+      <Link to="/" className="app-public-link">Về trang chủ <AppIcon name="arrow" size={16} /></Link>
     </div>
   </aside>
 }

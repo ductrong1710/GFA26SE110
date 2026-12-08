@@ -11,15 +11,15 @@ export default function UnresolvedReadings({ nodeId }) {
   const [page, setPage] = useState(1)
   const query = useApiQuery(`unresolved:${user.id}:${activeRole}:${nodeId}:${page}`,
     signal => api.get(`/api/sensor-nodes/${nodeId}/unresolved-records`, { page, pageSize: 20 }, signal))
-  return <SectionCard title="Readings needing review" description="Original records with unknown or inconsistent time, or unavailable measurements. Preserved separately and excluded from charts and alerts.">
+  return <SectionCard title="Số đo cần kiểm tra" description="Bản ghi có thời gian chưa rõ, không nhất quán hoặc thiếu số đo. Được lưu riêng, không đưa vào biểu đồ và cảnh báo.">
     <ApiState {...query} />
-    <DataTable caption="Preserved sensor records" rows={query.data?.items ?? []} columns={[
-      { key: 'sourceRecordKey', header: 'Record' },
-      { key: 'receivedAt', header: 'Received by server', render: displayTime },
-      { key: 'payload', header: 'Original data', render: payload => <details><summary>View original record</summary><pre>{JSON.stringify(payload, null, 2)}</pre></details> },
+    <DataTable caption="Bản ghi cảm biến được lưu giữ" rows={query.data?.items ?? []} columns={[
+      { key: 'sourceRecordKey', header: 'Bản ghi' },
+      { key: 'receivedAt', header: 'Hệ thống đã nhận', render: displayTime },
+      { key: 'payload', header: 'Dữ liệu gốc', render: payload => <details><summary>Xem bản ghi gốc</summary><pre>{JSON.stringify(payload, null, 2)}</pre></details> },
     ]} />
-    <button className="app-ui-button" disabled={page === 1 || query.loading} onClick={() => setPage(page - 1)}>Previous</button>
-    <span aria-live="polite"> Page {page} </span>
-    <button className="app-ui-button" disabled={query.loading || page >= (query.data?.pagination.totalPages ?? 0)} onClick={() => setPage(page + 1)}>Next</button>
+    <button className="app-ui-button" disabled={page === 1 || query.loading} onClick={() => setPage(page - 1)}>Trước</button>
+    <span aria-live="polite"> Trang {page} </span>
+    <button className="app-ui-button" disabled={query.loading || page >= (query.data?.pagination.totalPages ?? 0)} onClick={() => setPage(page + 1)}>Sau</button>
   </SectionCard>
 }

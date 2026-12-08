@@ -2,7 +2,7 @@ import { useEffect, useId, useRef } from 'react'
 import '../../styles/management.css'
 
 export default function ManagementDialog({ title, description, onClose, children, drawer = false, className = '',
-  initialFocusRef, fallbackFocusRef, closeDisabled = false, closeLabel = 'Close dialog' }) {
+  initialFocusRef, fallbackFocusRef, closeDisabled = false, closeLabel = 'Đóng hộp thoại' }) {
   const ref = useRef(null)
   const titleId = useId()
   useEffect(() => {

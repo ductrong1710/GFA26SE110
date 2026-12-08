@@ -57,9 +57,9 @@ test('public pages and role navigation remain usable on narrow screens', async (
         await expect(page).toHaveURL(/\/app\/dashboard$/)
         await expect(page.getByRole('main')).toBeVisible()
         await fits()
-        const menu = page.getByRole('button', { name: 'Open navigation', exact: true })
+        const menu = page.getByRole('button', { name: 'Mở menu', exact: true })
         await menu.click()
-        const drawer = page.getByRole('dialog', { name: 'Workspace navigation' })
+        const drawer = page.getByRole('dialog', { name: 'Điều hướng hệ thống' })
         await expect(drawer).toBeVisible()
         await page.keyboard.press('Escape')
         await expect(menu).toBeFocused()
@@ -230,7 +230,7 @@ test('Admin payment management opens the selected rental and site visit attempts
     const data = {
       '/api/auth/me': user,
       '/api/notifications': [
-        { id: 1, subject: 'Đã tạo link đặt cọc thuê thiết bị', message: 'Yêu cầu tư vấn #42. Phương án #7, giao dịch #22.', status: 'UNREAD', createdAt: '2026-11-30T08:00:00Z' },
+        { id: 1, subject: 'Đã tạo liên kết đặt cọc thuê thiết bị', message: 'Yêu cầu tư vấn #42. Phương án #7, giao dịch #22.', status: 'UNREAD', createdAt: '2026-11-30T08:00:00Z' },
         { id: 2, subject: 'Cần đối soát đặt cọc đến muộn', message: 'Yêu cầu tư vấn #42. Phương án #8, giao dịch #12.', status: 'UNREAD', createdAt: '2026-11-30T08:00:00Z' },
       ],
       [base]: customer,
@@ -280,8 +280,8 @@ test('Admin payment management opens the selected rental and site visit attempts
   await retryDetails.click()
   await expect(page.getByRole('heading', { name: 'Giao dịch lịch sử #11' })).toBeVisible()
   await expect(page).toHaveURL(/\/rental-deposits\/42\/7\?orderCode=11$/)
-  for (const name of ['Khởi tạo thanh toán', 'Thử tạo lại link', 'Tiếp tục thuê',
-    'Sao chép link', 'Gửi email thanh toán', 'Gửi lại email', 'Hủy phương án thuê', 'Kiểm tra thanh toán với PayOS']) {
+  for (const name of ['Khởi tạo thanh toán', 'Thử tạo lại liên kết', 'Tiếp tục thuê',
+    'Sao chép liên kết', 'Gửi email thanh toán', 'Gửi lại email', 'Hủy phương án thuê', 'Kiểm tra thanh toán với PayOS']) {
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
   }
   await expect(page.getByLabel('Mã QR thanh toán PayOS')).toHaveCount(0)
@@ -335,12 +335,12 @@ test('rental payment state matrix and shortage response', async ({ page, baseURL
   const expiresAt = new Date(requestStartedAt + 48 * 3600000).toISOString()
   const states = [
     ['PENDING', 'WAITING_DEPOSIT', 'Temporary', 'Chờ thanh toán', true, true, false, false, true],
-    ['FAILED', 'WAITING_DEPOSIT', 'Temporary', 'Tạo link thất bại', false, true, true, false, true],
+    ['FAILED', 'WAITING_DEPOSIT', 'Temporary', 'Tạo liên kết thất bại', false, true, true, false, true],
     ['RECONCILIATION_REQUIRED', 'WAITING_DEPOSIT', 'Temporary', 'Cần đối soát', false, true, false, false, false],
     ['EXPIRED', 'WAITING_CUSTOMER_RESPONSE', 'Released', 'Chờ phản hồi khách hàng', false, false, false, true, true],
     ['SUCCEEDED', 'DEPOSIT_CONFIRMED', 'Confirmed', 'Đã thanh toán', false, false, false, false, false],
     ['CANCELLED', 'CANCELLED', 'Released', 'Đã hủy phương án', false, false, false, false, false],
-    ['SUPERSEDED', 'SUPERSEDED', 'Released', 'Link thanh toán không còn hiệu lực', false, true, false, false, false],
+    ['SUPERSEDED', 'SUPERSEDED', 'Released', 'Liên kết thanh toán không còn hiệu lực', false, true, false, false, false],
   ]
   let state = states[0]
   let posts = 0
@@ -389,8 +389,8 @@ test('rental payment state matrix and shortage response', async ({ page, baseURL
     await expect(page.getByLabel('Mã QR thanh toán PayOS')).toHaveCount(Number(link))
     await expect(page.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(Number(link))
     await expect(page.getByText(/^Còn lại /)).toHaveCount(Number(link))
-    for (const [name, allowed] of [['Kiểm tra thanh toán với PayOS', reconcile], ['Thử tạo lại link', retry],
-      ['Cấp lại link đặt cọc', resume], ['Hủy phương án thuê', cancel], ['Sao chép link', link]]) {
+    for (const [name, allowed] of [['Kiểm tra thanh toán với PayOS', reconcile], ['Thử tạo lại liên kết', retry],
+      ['Cấp lại liên kết đặt cọc', resume], ['Hủy phương án thuê', cancel], ['Sao chép liên kết', link]]) {
       await expect(page.getByRole('button', { name, exact: true })).toHaveCount(Number(allowed))
     }
     await expect(page.getByRole('button', { name: 'Điều chỉnh phương án thuê' }))

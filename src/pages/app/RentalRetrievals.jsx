@@ -1,3 +1,4 @@
+import { displayStatus } from '../../utils/vietnamese.js'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button, Image, Space, Tabs, Tag } from 'antd'
@@ -18,30 +19,30 @@ const route = '/app/rental-retrievals'
 const statusLabels = {
   Scheduled: 'Đã phân công', OnSite: 'Đang thu hồi', Reported: 'Chờ duyệt báo cáo',
   RevisionRequested: 'Cần chỉnh báo cáo', Approved: 'Đã duyệt báo cáo', Completed: 'Đã hoàn tất',
-  Incomplete: 'Còn serial cần xử lý', Cancelled: 'Đã hủy',
+  Incomplete: 'Còn số sê-ri cần xử lý', Cancelled: 'Đã hủy',
 }
 const outcomes = { Pending: 'Chưa ghi nhận', Removed: 'Đã tháo', Damaged: 'Đã tháo, thiết bị hỏng',
   Missing: 'Không tìm thấy', Unable: 'Chưa thu được' }
 const renewal = { PendingPayment: 'Chờ thanh toán gia hạn', PaymentReconciliation: 'Chờ đối soát PayOS',
   PaymentException: 'Cần xử lý giao dịch gia hạn', Completed: 'Đã gia hạn', Cancelled: 'Đã đóng yêu cầu gia hạn',
-  Rejected: 'Đã từ chối gia hạn', PendingAdminApproval: 'Chờ Admin duyệt gia hạn', PendingOwnerConfirmation: 'Chờ chủ thuê xác nhận gia hạn' }
+  Rejected: 'Đã từ chối gia hạn', PendingAdminApproval: 'Chờ quản trị viên duyệt gia hạn', PendingOwnerConfirmation: 'Chờ chủ thuê xác nhận gia hạn' }
 const actionLabels = {
-  reschedule: 'Đổi lịch hoặc KTV', cancel: 'Hủy lịch', depart: 'Xuất phát', arrive: 'Đã đến Farm',
+  reschedule: 'Đổi lịch hoặc KTV', cancel: 'Hủy lịch', depart: 'Xuất phát', arrive: 'Đã đến nông trại',
   start: 'Bắt đầu thu hồi', abort: 'Dừng chuyến và quay về HQ', submit: 'Gửi báo cáo',
-  approve: 'Duyệt báo cáo', revise: 'Yêu cầu chỉnh báo cáo', 'start-return': 'Rời Farm về HQ',
-  'finish-return': 'Xác nhận đã về HQ', complete: 'Kết thúc chuyến', record: 'Ghi nhận serial',
+  approve: 'Duyệt báo cáo', revise: 'Yêu cầu chỉnh báo cáo', 'start-return': 'Rời nông trại về HQ',
+  'finish-return': 'Xác nhận đã về HQ', complete: 'Kết thúc chuyến', record: 'Ghi nhận số sê-ri',
   receive: 'Xác nhận HQ tiếp nhận', inspect: 'Kiểm kê tình trạng',
   'flight-revisit': 'Xếp lịch bay kiểm tra lại',
 }
 const historyLabels = { scheduled: 'Đã phân công', rescheduled: 'Đã đổi lịch hoặc KTV',
-  'serial-outcome': 'KTV ghi nhận serial', 'hq-receipt': 'HQ tiếp nhận serial', 'stock-inspection': 'Kho kiểm kê serial',
-  'cancelled-by-renewal': 'Hủy lịch do Zone đã gia hạn', 'technical-revisit': 'Đã phân công bay kiểm tra lại' }
+  'serial-outcome': 'KTV ghi nhận số sê-ri', 'hq-receipt': 'HQ tiếp nhận số sê-ri', 'stock-inspection': 'Kho kiểm kê số sê-ri',
+  'cancelled-by-renewal': 'Hủy lịch do khu vực đã gia hạn', 'technical-revisit': 'Đã phân công bay kiểm tra lại' }
 
 function DeviceList({ devices, zones }) {
   if (!devices.length) return <p className="retrieval-muted">Không có thiết bị.</p>
   return <ul className="retrieval-list">{devices.map(device => <li key={device.setupId}>
     <strong>{device.name}</strong><span>{device.serial} · {device.sku || '—'}</span>
-    <span>{device.zoneId ? zones.find(zone => zone.zoneId === device.zoneId)?.name : 'Dùng chung cấp Farm'}</span>
+    <span>{device.zoneId ? zones.find(zone => zone.zoneId === device.zoneId)?.name : 'Dùng chung cấp nông trại'}</span>
   </li>)}</ul>
 }
 
@@ -49,8 +50,8 @@ function Overview({ admin, rental }) {
   const query = useApiQuery(retrievalApi, signal => api.request(retrievalApi, { signal }))
   const data = query.data
   return <>
-    <PageHeader title="Thu hồi thiết bị" description={admin ? 'Kiểm tra kỳ thuê, phân công KTV và theo dõi từng serial về kho.' :
-      'Xem lịch công tác và ghi nhận tình trạng thiết bị tại Farm.'} />
+    <PageHeader title="Thu hồi thiết bị" description={admin ? 'Kiểm tra kỳ thuê, phân công KTV và theo dõi từng số sê-ri về kho.' :
+      'Xem lịch công tác và ghi nhận tình trạng thiết bị tại nông trại.'} />
     <ApiState vietnamese {...query} />
     {admin && rental && <Scope rental={rental} />}
     {admin && data && <SectionCard title="Hợp đồng cần theo dõi thu hồi">
@@ -83,13 +84,13 @@ function Scope({ rental, work, embedded = false }) {
         <span>{zone.eligible ? 'Đủ điều kiện xét thu hồi' : 'Chưa đủ điều kiện thu hồi'}
           {renewal[zone.renewalStatus] && ' · ' + renewal[zone.renewalStatus]}</span>
       </li>)}</ul>
-      <details open><summary>Serial có thể đưa vào chuyến ({devices.length})</summary>
+      <details open><summary>Số sê-ri có thể đưa vào chuyến ({devices.length})</summary>
         <DeviceList devices={devices} zones={row.zones} /></details>
-      <details><summary>Thiết bị được giữ tại Farm ({row.protected.length})</summary>
+      <details><summary>Thiết bị được giữ tại nông trại ({row.protected.length})</summary>
         <DeviceList devices={row.protected} zones={row.zones} /></details>
-      <details><summary>Serial đã có chuyến ({row.inProgress.length})</summary>
+      <details><summary>Số sê-ri đã có chuyến ({row.inProgress.length})</summary>
         <DeviceList devices={row.inProgress} zones={row.zones} /></details>
-      <details><summary>Serial đã tháo ({row.recovered?.length ?? 0})</summary>
+      <details><summary>Số sê-ri đã tháo ({row.recovered?.length ?? 0})</summary>
         <DeviceList devices={row.recovered ?? []} zones={row.zones} /></details>
       {!!devices.length && <ScheduleForm key={rental + ':' + (work?.revision || 0)} row={row} devices={devices} work={work} />}
     </>}
@@ -149,14 +150,14 @@ function ScheduleForm({ row, devices, work, technical = false }) {
         checked={selection.includes(zone.zoneId)} onChange={event => setSelection(event.target.checked ?
           [...selection, zone.zoneId] : selection.filter(id => id !== zone.zoneId))} />{zone.name}</label>)}
       {devices.some(device => device.zoneId == null) && <label className="rental-consent"><input type="checkbox" disabled={!!work}
-        checked={shared} onChange={event => setShared(event.target.checked)} />Thiết bị dùng chung cấp Farm</label>}
+        checked={shared} onChange={event => setShared(event.target.checked)} />Thiết bị dùng chung cấp nông trại</label>}
     </fieldset>}
     <ApiState vietnamese {...offices} />
     <div className="retrieval-grid">
       <label>Trụ sở<select name="officeCode" value={values.officeCode} onChange={change} required>
         <option value="">Chọn trụ sở</option>{(offices.data ?? []).map(office => <option key={office.code} value={office.code}>{office.label}</option>)}
       </select></label>
-      <label>Giờ hẹn tại Farm (UTC+7)<input name="appointmentAt" type="datetime-local" value={values.appointmentAt} onChange={change} required /></label>
+      <label>Giờ hẹn tại nông trại (UTC+7)<input name="appointmentAt" type="datetime-local" value={values.appointmentAt} onChange={change} required /></label>
       <label>Thời gian chuẩn bị (phút)<input name="preparation" type="number" step="1" min="0" value={values.preparation} onChange={change} required /></label>
       <label>Thời gian làm việc (phút)<input name="duration" type="number" step="1" min="1" value={values.duration} onChange={change} required /></label>
     </div>
@@ -178,8 +179,8 @@ function ScheduleForm({ row, devices, work, technical = false }) {
 function TripTimes({ plan, row }) {
   const timings = [
     ['Chuẩn bị và xuất phát', plan.earliestDepartureAt, row?.departedAt],
-    ['Đến Farm', plan.appointmentAt, row?.arrivedAt],
-    ['Thu hồi tại Farm', plan.expectedCompletionAt, row?.fieldFinishedAt],
+    ['Đến nông trại', plan.appointmentAt, row?.arrivedAt],
+    ['Thu hồi tại nông trại', plan.expectedCompletionAt, row?.fieldFinishedAt],
     ['Về HQ', plan.expectedReturnAt, row?.returnedAt],
   ]
   return <ol className="retrieval-timeline">{timings.map(([label, scheduled, actual]) => <li key={label}>
@@ -208,7 +209,7 @@ function DeviceCard({ row, item, open }) {
     <div>
       <h3>{device.name}</h3>
       <p><strong>{device.serial}</strong> · {device.sku || '—'}</p>
-      <p>{row.zones.find(zone => zone.zoneId === device.zoneId)?.name || 'Dùng chung cấp Farm'}
+      <p>{row.zones.find(zone => zone.zoneId === device.zoneId)?.name || 'Dùng chung cấp nông trại'}
         {device.latitude != null && device.longitude != null && ' · ' + device.latitude + ', ' + device.longitude}</p>
       {device.locationNote && <p>{device.locationNote}</p>}
       <Tag>{outcomes[item.outcome]}</Tag>
@@ -252,13 +253,13 @@ function WorkDialog({ row, action, item, close, reload }) {
   return <ManagementDialog title={actionLabels[action]} closeLabel="Đóng" closeDisabled={busy} onClose={close}>
     <form className="management-form" onSubmit={send}>
       {item && <p>{item.device.name} · <strong>{item.device.serial}</strong></p>}
-      {action === 'record' && <label>Tình trạng tại Farm<select value={outcome} onChange={e => setOutcome(e.target.value)} required disabled={!!item.removedAt}>
+      {action === 'record' && <label>Tình trạng tại nông trại<select value={outcome} onChange={e => setOutcome(e.target.value)} required disabled={!!item.removedAt}>
         <option value="">Chọn kết quả</option>{Object.entries(outcomes).filter(([key]) => key !== 'Pending')
           .map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>}
       {action === 'inspect' && <label>Kết quả kiểm kê<select value={condition} onChange={e => setCondition(e.target.value)} required>
         <option value="">Chọn tình trạng</option><option value="Available" disabled={item.outcome === 'Damaged'}>Tốt, nhập kho khả dụng</option>
         <option value="WaitingRepair">Chờ kiểm tra hoặc sửa chữa</option></select></label>}
-      <label>{action === 'complete' && noteRequired ? 'Phương án xử lý serial còn lại' : 'Ghi chú'}<textarea value={note}
+      <label>{action === 'complete' && noteRequired ? 'Phương án xử lý số sê-ri còn lại' : 'Ghi chú'}<textarea value={note}
         onChange={event => setNote(event.target.value)} maxLength={2000} required={noteRequired} /></label>
       {['arrive', 'record', 'submit'].includes(action) && <EvidenceImages images={images} onChange={setImages} onBusyChange={setReading} vietnamese />}
       {error && <p role="alert">{error}</p>}
@@ -291,7 +292,7 @@ function Work({ id, admin }) {
             if (action === 'reschedule') setReschedule(!reschedule)
             else if (action === 'flight-revisit') setRevisit(!revisit)
             else open(action)
-          }}>{actionLabels[action]}</Button>)}</Space>
+          }}>{displayStatus(actionLabels[action])}</Button>)}</Space>
       </SectionCard>
       {reschedule && row.actions.includes('reschedule') && <Scope rental={row.rentalId} embedded work={{ ...row,
         reload: () => { setReschedule(false); query.reload() } }} />}

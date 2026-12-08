@@ -66,7 +66,7 @@ test('owner sets up, changes and recovers a password through the isolated mailbo
   await page.getByLabel('Email', { exact: true }).fill(email)
   await page.locator('input[name=password]').fill(password)
   await page.locator('button[type=submit]').click()
-  await page.getByRole('button', { name: /^Account:/ }).click()
+  await page.getByRole('button', { name: /^Tài khoản:/ }).click()
   await page.getByRole('link', { name: 'Đổi mật khẩu' }).click()
   const replacement = password + '-updated'
   const changeInputs = page.locator('main form input')
@@ -89,7 +89,7 @@ test('owner sets up, changes and recovers a password through the isolated mailbo
   await page.locator('input[name=password]').fill(replacement)
   await page.locator('button[type=submit]').click()
   await expect(page).toHaveURL(/\/app\/dashboard$/)
-  await page.getByRole('button', { name: /^Account:/ }).click()
+  await page.getByRole('button', { name: /^Tài khoản:/ }).click()
   await page.getByRole('button', { name: 'Đăng xuất' }).click()
   await page.getByRole('link', { name: 'Quên mật khẩu?' }).click()
   await expect(page).toHaveURL(/\/quen-mat-khau$/)

@@ -14,23 +14,23 @@ export default function ServiceReportForm({ job, onSaved }) {
     event.preventDefault(); if (pending || readingImages || receipt) return
     setPending(true); setError('')
     try {
-      const report = await api.request(`/api/service-jobs/${job.id}/reports`, { method: 'POST', toastMessage: 'Service report submitted successfully.', body: { ...draft, expectedRevision: job.revision,
+      const report = await api.request(`/api/service-jobs/${job.id}/reports`, { method: 'POST', toastMessage: 'Đã gửi báo cáo dịch vụ.', body: { ...draft, expectedRevision: job.revision,
         connectivityPassed: draft.connectivityPassed === 'true', operationPassed: draft.operationPassed === 'true' } })
       setReceipt(report.id); onSaved(report)
     } catch (err) { setError(err.message) } finally { setPending(false) }
   }
-  return <section aria-label="Technician service report">
+  return <section aria-label="Báo cáo dịch vụ của kỹ thuật viên">
     {error && <p role="alert">{error}</p>}
-    {receipt ? <p role="status">Report #{receipt} submitted. Awaiting operation confirmation.</p>
-      : <form className="management-form" onSubmit={submit}><fieldset disabled={pending || readingImages} className="management-form"><legend>Service report</legend>
-        {[['cause', 'Cause'], ['work', 'Work performed'], ['components', 'Components used'], ['testResults', 'Test results'], ['notes', 'Notes']].map(([name, label]) =>
+    {receipt ? <p role="status">Báo cáo #{receipt} đã gửi. Đang chờ xác nhận nghiệm thu.</p>
+      : <form className="management-form" onSubmit={submit}><fieldset disabled={pending || readingImages} className="management-form"><legend>Báo cáo dịch vụ</legend>
+        {[['cause', 'Nguyên nhân'], ['work', 'Công việc đã thực hiện'], ['components', 'Linh kiện đã sử dụng'], ['testResults', 'Kết quả kiểm tra'], ['notes', 'Ghi chú']].map(([name, label]) =>
           <label key={name}>{label}<textarea required maxLength={name === 'testResults' ? 2000 : 4000} {...field(name)} /></label>)}
-        <p>Record “None” when no components were used.</p>
-        {[['connectivityPassed', 'Connectivity'], ['operationPassed', 'Operation']].map(([name, label]) =>
-          <label key={name}>{label}<select required {...field(name)}><option value="">Record result</option><option value="true">Passed</option><option value="false">Failed</option></select></label>)}
+        <p>Ghi “Không có” nếu không sử dụng linh kiện.</p>
+        {[['connectivityPassed', 'Kết nối'], ['operationPassed', 'Vận hành']].map(([name, label]) =>
+          <label key={name}>{label}<select required {...field(name)}><option value="">Ghi kết quả</option><option value="true">Đạt</option><option value="false">Không đạt</option></select></label>)}
         <EvidenceImages images={draft.images} onChange={images => setDraft(value => ({ ...value, images }))} onBusyChange={setReadingImages} />
-        <PaperGroup label="Signed service handover" images={draft.signedHandover} onBusyChange={setReadingImages} onChange={signedHandover => setDraft(value => ({ ...value, signedHandover }))} />
-        <button type="submit" disabled={!draft.signedHandover.length}>Submit service report</button>
+        <PaperGroup label="Biên bản bàn giao dịch vụ đã ký" images={draft.signedHandover} onBusyChange={setReadingImages} onChange={signedHandover => setDraft(value => ({ ...value, signedHandover }))} />
+        <button type="submit" disabled={!draft.signedHandover.length}>Gửi báo cáo dịch vụ</button>
       </fieldset></form>}
   </section>
 }

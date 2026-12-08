@@ -7,7 +7,7 @@ for (const width of [390, 1440]) {
     const job = { id: 41, status: 'ACCEPTED', technicianId: user.id, history: [], lines: [],
       acceptanceDeadlineAt: '2031-01-01T08:00:00Z', scheduledAt: '2031-01-01T10:00:00Z', scheduledEndAt: '2031-01-01T12:00:00Z' }
     const view = { jobId: job.id, jobStatus: job.status, jobRevision: 2, history: [],
-      requirements: [{ lineId: 1, zoneId: null, zoneName: 'Dùng chung cấp Farm', name: 'UAV Gateway', sku: 'GW-01',
+      requirements: [{ lineId: 1, zoneId: null, zoneName: 'Dùng chung cấp nông trại', name: 'UAV Gateway', sku: 'GW-01',
         quantity: 1, typeId: 5, equipmentScope: 'FARM' }], types: [{ id: 5, name: 'UAV Gateway', sku: 'GW-01', available: 1 }] }
     await page.addInitScript(value => localStorage.setItem('smartfarm.api.session',
       JSON.stringify({ user: value, accessToken: 'fixture', refreshToken: 'fixture' })), user)
@@ -25,9 +25,9 @@ for (const width of [390, 1440]) {
         ? { page: 1, totalPages: 1, totalItems: 0, pageSize: 20 } : undefined } })
     })
     await page.goto('/app/installation-jobs/41')
-    await expect(page.getByText('Dùng chung cấp Farm · UAV Gateway × 1', { exact: true })).toBeVisible()
+    await expect(page.getByText('Dùng chung cấp nông trại · bộ thu UAV × 1', { exact: true })).toBeVisible()
     await expect(page.getByLabel('Serial 1')).toHaveCount(0)
-    await page.getByLabel('Dự phòng UAV Gateway (GW-01)').fill('1')
+    await page.getByLabel('Dự phòng bộ thu UAV (GW-01)').fill('1')
     await page.getByLabel('Lý do dự phòng').fill('Thiết bị dự phòng')
     await page.getByRole('button', { name: 'Gửi yêu cầu duyệt số lượng' }).click()
     await expect(page.getByText('Chờ duyệt số lượng', { exact: true })).toBeVisible()
@@ -37,8 +37,8 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     const user = { id: 1, fullName: 'Admin thử nghiệm', roles: ['FarmAdministrator'] }
     const requirements = [
-      { lineId: 1, zoneId: null, zoneName: 'Dùng chung cấp Farm', name: 'UAV Gateway', sku: 'GW-01', quantity: 1, typeId: 5, equipmentScope: 'FARM' },
-      { lineId: 2, zoneId: 10, zoneName: 'Zone Bắc', name: 'Cảm biến', sku: 'S-01', quantity: 1, typeId: 6, equipmentScope: 'ZONE' },
+      { lineId: 1, zoneId: null, zoneName: 'Dùng chung cấp nông trại', name: 'UAV Gateway', sku: 'GW-01', quantity: 1, typeId: 5, equipmentScope: 'FARM' },
+      { lineId: 2, zoneId: 10, zoneName: 'Khu vực Bắc', name: 'Cảm biến', sku: 'S-01', quantity: 1, typeId: 6, equipmentScope: 'ZONE' },
     ]
     let approved = false
     await page.addInitScript(value => localStorage.setItem('smartfarm.api.session',

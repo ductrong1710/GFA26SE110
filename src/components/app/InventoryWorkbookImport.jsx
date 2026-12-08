@@ -16,7 +16,7 @@ const sheets = [
     { key: 'measurements', header: 'Chức năng đo', render: measurements => measurements.join(' · ') || '—' },
     { key: 'description', header: 'Mô tả' }, { key: 'technicalSpecifications', header: 'Thông số kỹ thuật' }] },
   { name: 'Nhap_Kho_Serial', key: 'serials', columns: [{ key: 'receiptCode', header: 'Mã phiếu' }, { key: 'importDate', header: 'Ngày nhập' },
-    { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Serial' },
+    { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Số sê-ri' },
     { key: 'purchasePrice', header: 'Giá nhập', render: price => price == null ? '—' : formatVnd(price) },
     { key: 'batchCode', header: 'Lô hàng' }, { key: 'supplier', header: 'Nhà cung cấp' }, { key: 'note', header: 'Ghi chú' }] },
 ]
@@ -81,7 +81,7 @@ export default function InventoryWorkbookImport({ run, busy, onImported, onSaved
 
   return <div className="management-form inventory-workbook-form">
     <button type="button" className="app-ui-button" disabled={busy} onClick={download}>Tải Excel mẫu</button>
-    <details><summary>Tra cứu driver firmware cho Excel</summary>
+    <details><summary>Tra cứu trình điều khiển phần mềm thiết bị cho Excel</summary>
       <FirmwareDriverField value={firmwareDriverId} onChange={setFirmwareDriverId} disabled={busy} />
       <p>Điền ID đã chọn vào cột K — FirmwareDriverId của sheet San_Pham cho SKU cảm biến. Để trống để kế thừa SKU đã có. DriverCode lắp đặt vẫn là lựa chọn riêng.</p>
     </details>

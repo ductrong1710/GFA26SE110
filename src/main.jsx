@@ -1,3 +1,5 @@
+import { ConfigProvider } from 'antd'
+import viVN from 'antd/locale/vi_VN'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
@@ -15,4 +17,4 @@ const router = createBrowserRouter([{ path: '*', element: <>
   <ToastContainer position="top-right" autoClose={3000} newestOnTop closeOnClick={false} pauseOnFocusLoss />
 </> }])
 
-createRoot(document.getElementById('root')).render(<StrictMode><RouterProvider router={router} /></StrictMode>)
+createRoot(document.getElementById('root')).render(<StrictMode><ConfigProvider locale={viVN}><RouterProvider router={router} /></ConfigProvider></StrictMode>)
