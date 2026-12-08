@@ -1115,9 +1115,15 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(serial.Device.DeviceCode, persisted.StockSerial.Device.DeviceCode);
         Assert.Null(persisted.ReleasedAt);
 
+        // Exercise this migration's guard without traversing newer, unrelated downgrade guards.
+        var appliedMigrations = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
+        var rollbackSql = db.GetService<IMigrator>().GenerateScript(
+            "20261207120000_Mf01ReturnVisitScope", "20261207113000_B98RetrievalFlightRevisit",
+            MigrationsSqlGenerationOptions.NoTransactions);
         var rollback = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
-            db.GetService<IMigrator>().MigrateAsync("20261207113000_B98RetrievalFlightRevisit"));
+            db.Database.ExecuteSqlRawAsync(rollbackSql));
         Assert.Contains("MF01 return visit and field evidence", rollback.MessageText);
+        Assert.Equal(appliedMigrations, (await db.Database.GetAppliedMigrationsAsync()).ToArray());
 
         // Replay only the legacy Gateway migrations with their original input columns.
         await db.Database.ExecuteSqlRawAsync("""
@@ -1431,7 +1437,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         {
             var narrower = new BoundaryPolygon("Polygon", [[[105.822, 9.822], [105.835, 9.822], [105.835, 9.835], [105.822, 9.835], [105.822, 9.822]]]);
             Assert.Equal(HttpStatusCode.NoContent, (await Save(geometry with { Zones = [new(newZoneId, new(narrower, "MANUAL", true))],
-                ChangesAgreedScope = true, Discrepancy = "Boundary adjustment changes the agreed scope." })).StatusCode);
+                ScopeDiscrepancies = [new(newZoneId, "Boundary adjustment changes the agreed scope.", true)] })).StatusCode);
         }
         Assert.Equal(HttpStatusCode.NoContent, await Submit());
         var reportId = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();
@@ -1452,7 +1458,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/reports/review",
                 new FieldDecision(await Revision(), reportId, false, "Kiểm tra nguồn điện"))).StatusCode);
             Assert.Equal("REWORK", (await Work()).GetProperty("status").GetString());
-            if (verifyChangedBoundary) Assert.Equal(HttpStatusCode.NoContent, (await Save(geometry)).StatusCode);
+            if (verifyChangedBoundary)
+                Assert.Equal(HttpStatusCode.NoContent, (await Save(geometry with { ScopeDiscrepancies = [] })).StatusCode);
             Assert.Equal(HttpStatusCode.NoContent, await SaveChecks(Result(power, "DIFFERENT", "Đã bố trí nguồn thay thế", "Kiểm tra lại", "NONE")));
             Assert.Equal(HttpStatusCode.NoContent, await Submit());
             reportId = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();
@@ -1460,6 +1467,16 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             var previous = await ReadAsync(await admin.GetAsync(field + "/reports/" + returnedId));
             Assert.Contains(previous.GetProperty("verification").GetProperty("results").EnumerateArray(),
                 x => x.GetProperty("outcome").GetString() == "DIFFERENT" && x.GetProperty("impact").GetString() == (verifyChangedBoundary ? "SCOPE" : "OPERATION"));
+            if (verifyChangedBoundary)
+            {
+                var boundaryCheck = checks.Single(x => x.GetProperty("kind").GetString() == "boundary" &&
+                    x.GetProperty("zoneId").ValueKind == JsonValueKind.Number &&
+                    x.GetProperty("zoneId").GetInt32() == newZoneId);
+                var boundaryResult = previous.GetProperty("verification").GetProperty("results").EnumerateArray()
+                    .Single(x => x.GetProperty("id").GetString() == boundaryCheck.GetProperty("id").GetString());
+                Assert.Equal("SCOPE", boundaryResult.GetProperty("impact").GetString());
+                Assert.Equal("Boundary adjustment changes the agreed scope.", boundaryResult.GetProperty("note").GetString());
+            }
         }
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/reports/review",
             new FieldDecision(await Revision(), reportId, true, null))).StatusCode);

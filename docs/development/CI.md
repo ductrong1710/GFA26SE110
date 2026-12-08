@@ -21,6 +21,34 @@ Test failures fail the job. TRX reports are uploaded even after a failing test
 step and kept for 14 days. If restore/build fails before tests run, there may be
 no test report; inspect that step's log in Actions.
 
+## Installation regression fixtures
+
+The paid-installation workflow tests exercise the MF01 return-visit downgrade
+guard by generating only that migration's downgrade script. This keeps a newer
+feature's data-protection guard from intercepting the assertion; the test still
+requires the MF01 guard to reject the downgrade and verifies that the applied
+migration history is unchanged. Production migration guards are not modified.
+
+Boundary-change fixtures send `ScopeDiscrepancies` for the affected Zone and
+explicitly clear the list after correction. They verify that approval is blocked
+while the agreed rental scope differs and that the returned report keeps the
+original Zone-specific `SCOPE` impact and explanation after a replacement report
+is submitted.
+
+These changes affect regression fixtures only. The architecture, API contracts,
+Business Rules and the per-Farm/Zone field-boundary flow in
+`docs/business/MF01_BUSINESS_WORKFLOWS.md` were checked; no application workflow,
+schema or API behavior changes are required. Run the two affected cases against
+an isolated PostgreSQL database before the complete backend suite:
+
+```bash
+dotnet test tests/FarmMonitoring.IntegrationTests --configuration Release \
+  --filter 'FullyQualifiedName~B09_scopes_field_work_keeps_calendar_locked_and_reserves_replacement|FullyQualifiedName~B911_does_not_publish_a_changed_rental_boundary_after_serial_issue'
+```
+
+The PR's Backend CI remains the acceptance gate for the complete unit and
+PostgreSQL integration suites; targeted execution alone is not full verification.
+
 Commit and push the workflow with the backend code it tests to activate push/PR
 runs. Manual dispatch through the Actions UI requires the workflow to exist on
 the repository's default branch. Branch protection can optionally require the
