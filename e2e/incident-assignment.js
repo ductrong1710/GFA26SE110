@@ -32,6 +32,7 @@ export async function assignKnownDevice(admin, record) {
   const job = (await response.json()).data
   expect(job).toMatchObject({ incidentId: record.id, deviceCode: record.deviceCode, installedDevice: record.installedDevice, technicianId, status: 'ASSIGNED' })
   await expect(admin.getByRole('link', { name: 'Xem công việc dịch vụ #' + job.id })).toBeVisible()
+  return job
 }
 
 export async function assignReportedDevice(admin, record, fixture, query, testInfo) {
@@ -100,4 +101,5 @@ export async function assignReportedDevice(admin, record, fixture, query, testIn
   await expect(link).toBeVisible()
   await expect(open).toHaveCount(0)
   await expect(admin.getByText('Chưa xác định thiết bị', { exact: true })).toBeVisible()
+  return job
 }

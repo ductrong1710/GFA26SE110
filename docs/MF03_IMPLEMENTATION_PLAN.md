@@ -76,7 +76,7 @@ Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF0
 | [MF03-08](mf03/phase-01-incident-intake.md#mf03-08) | 1 | Test | Nghiệm thu chủ vườn → quản trị viên | P0 | Done | 06, 07 |
 | [MF03-09](mf03/phase-02-assignment.md#mf03-09) | 2 | BE | Trả các assignment legacy hợp lệ của Farm | P1 | Done | 04 |
 | [MF03-10](mf03/phase-02-assignment.md#mf03-10) | 2 | FE | Admin chọn thiết bị đã xác định | P1 | Done | 09 |
-| [MF03-11](mf03/phase-02-assignment.md#mf03-11) | 2 | FE | Lọc KTV rảnh bằng thời gian thực sự sẽ lưu | P0 | Partial | 01 |
+| [MF03-11](mf03/phase-02-assignment.md#mf03-11) | 2 | FE | Lọc KTV rảnh bằng thời gian thực sự sẽ lưu | P0 | Done | 01 |
 | [MF03-12](mf03/phase-02-assignment.md#mf03-12) | 2 | Test | Kiểm tranh lịch và hai nguồn bảo trì | P0 | Done | 10, 11 |
 | [MF03-13](mf03/phase-03-service-job.md#mf03-13) | 3 | FE | Mở đúng Service Job từ URL và dashboard KTV | P0 | Done | 11 |
 | [MF03-14](mf03/phase-03-service-job.md#mf03-14) | 3 | FE | Làm rõ giá, bằng chứng và bản report đang quyết định | P1 | Done | 13 |
@@ -94,7 +94,7 @@ Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF0
 | [MF03-26](mf03/phase-05-installation-return.md#mf03-26) | 5 | FE | Hiện gợi ý giờ quay lại cho KTV và Admin sau khi duyệt báo cáo | P1 | Done | 25 |
 | [MF03-27](mf03/phase-05-installation-return.md#mf03-27) | 5 | Test | Kiểm từ đề xuất đến tạo chuyến có duyệt | P1 | Done | 26 |
 | [MF03-28](mf03/phase-06-acceptance.md#mf03-28) | 6 | Integration | Đồng bộ đặc tả và API với bằng chứng từng slice | P0 | Done | Từng slice; tổng duyệt sau 27 |
-| [MF03-29](mf03/phase-06-acceptance.md#mf03-29) | 6 | Test | E2E nguồn tiếp nhận, phân công và điều hướng | P0 | Todo | 08, 12, 13 |
+| [MF03-29](mf03/phase-06-acceptance.md#mf03-29) | 6 | Test | E2E nguồn tiếp nhận, phân công và điều hướng | P0 | Done | 08, 12, 13 |
 | [MF03-30](mf03/phase-06-acceptance.md#mf03-30) | 6 | Test | E2E theo ba vai trò đến khi đóng | P0 | Todo | 15, 23 |
 | [MF03-31](mf03/phase-06-acceptance.md#mf03-31) | 6 | Test | Diễn tập nâng cấp và bàn giao demo | P0 | Todo | 27–30 |
 | [MF03-32](mf03/pending-decisions.md#mf03-32) | Chờ | Integration | Quy tắc lịch ba mốc và KTV nhận hoặc từ chối | P1 | Blocked | Chủ nghiệp vụ + Admin điều phối |

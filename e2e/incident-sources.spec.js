@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { assertIncidentTestRun } from './incident-test-run.js'
 import { assignKnownDevice, assignReportedDevice } from './incident-assignment.js'
+import { verifyAssignedJob, verifyMaintenanceIntake } from './maintenance-intake.js'
 import { verifyServiceAvailability } from './service-availability.js'
 import { restrictBrowserApi } from './test-isolation.js'
 
@@ -106,8 +107,24 @@ for (const scenario of cases) {
         await tab.screenshot({ path: testInfo.outputPath((tab === admin ? 'admin-' : 'owner-') + record.id + '-' + scenario.width + '.png'), animations: 'disabled' })
       }
       await expect(page.getByRole('button', { name: 'Giao việc cho kỹ thuật viên' })).toHaveCount(0)
-      if (record.missionId) await assignReportedDevice(admin, record, fixture, query, testInfo)
-      else await assignKnownDevice(admin, record)
+      const job = record.missionId
+        ? await assignReportedDevice(admin, record, fixture, query, testInfo)
+        : await assignKnownDevice(admin, record)
+      const techContext = await browser.newContext({ baseURL, viewport })
+      try {
+        const technician = await signIn(techContext, `incident-technician-${record.id}@example.test`, origin, baseURL)
+        expect(technician.user.id).toBe(job.technicianId)
+        const tech = await techContext.newPage()
+        await verifyAssignedJob(tech, job, testInfo)
+        const maintenance = JSON.parse(process.env.E2E_INCIDENT_MAINTENANCE)
+        const denied = tech.waitForResponse(r => new URL(r.url()).pathname === '/api/service-jobs/' + maintenance.jobId)
+        await tech.goto('/app/service-jobs/' + maintenance.jobId)
+        expect((await denied).status()).toBe(403)
+        await expect(tech.getByRole('alert').first()).toBeVisible()
+        await expect(tech.getByRole('button', { name: 'Bắt đầu công việc dịch vụ' })).toHaveCount(0)
+      } finally {
+        await techContext.close()
+      }
       const parentPath = scenario.parent(fixture)
       await page.getByRole('navigation', { name: 'Đường dẫn' }).locator(`a[href="${parentPath}"]`).click()
       await expect(page).toHaveURL(baseURL + parentPath)
@@ -124,4 +141,11 @@ test('two administrators compete for the same service slot and recover the rejec
   const origin = process.env.E2E_API_URL
   const query = await assertIncidentTestRun(request, baseURL, origin)
   await verifyServiceAvailability({ browser, page, request, baseURL, origin, query, signIn, testInfo })
+})
+
+test('a paper maintenance occurrence opens its assigned job and a zone reminder reaches the owner', async ({ browser, page, request, baseURL }, testInfo) => {
+  test.skip(process.env.E2E_INCIDENT_FIXTURE !== '1', 'Requires the disposable incident fixture.')
+  const origin = process.env.E2E_API_URL
+  const query = await assertIncidentTestRun(request, baseURL, origin)
+  await verifyMaintenanceIntake({ browser, page, baseURL, origin, query, signIn, testInfo })
 })

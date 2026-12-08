@@ -3,6 +3,7 @@ import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import ApiState from './ApiState'
 import { DataTable, TablePagination } from './ui'
+import { displayStatus } from '../../utils/vietnamese'
 import { displayTime } from '../../utils/display'
 import { positiveRouteNumber } from '../../utils/routeParams'
 
@@ -23,7 +24,7 @@ export default function MaintenanceHistory({ scheduleId }) {
       { key: 'jobId', header: 'Công việc dịch vụ', render: value => value
         ? <Link to={`/app/service-jobs/${value}`} state={{ serviceJobParent: parent }}>{value}</Link> : 'Nhắc bảo dưỡng' },
       { key: 'deviceCode', header: 'Thiết bị' }, { key: 'dueAt', header: 'Ngày đến hạn', render: displayTime },
-      { key: 'createdAt', header: 'Đã tạo', render: displayTime }, { key: 'policy', header: 'Chính sách đã ghi nhận' }, { key: 'status', header: 'Trạng thái công việc' },
+      { key: 'createdAt', header: 'Đã tạo', render: displayTime }, { key: 'policy', header: 'Chính sách đã ghi nhận' }, { key: 'status', header: 'Trạng thái công việc', render: displayStatus },
     ]} footer={(query.data?.pagination?.totalItems ?? 0) > 0 && <TablePagination page={page} totalPages={query.data?.pagination?.totalPages} pageSize={query.data?.pagination?.pageSize} totalItems={query.data?.pagination?.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang lịch sử bảo trì" />} />
   </section>
 }

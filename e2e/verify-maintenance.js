@@ -13,7 +13,7 @@ export async function verifyMaintenance(owner, admin, technician, contractId, ua
   await admin.getByLabel('Lần bảo trì tiếp theo').fill(vietnamDateTimeInput(new Date(Date.now() + 80000)))
   await admin.getByRole('button', { name: 'Tạo lịch' }).click()
   const schedule = await admin.getByRole('heading', { name: /^Lịch #\d+$/ }).innerText()
-  const openSchedule = 'Open schedule ' + schedule.match(/#\d+/)[0]
+  const openSchedule = 'Mở lịch ' + schedule.match(/#\d+/)[0]
   const history = admin.getByRole('table', { name: 'Lịch sử công việc bảo trì' })
   await expect(async () => {
     await admin.reload()
@@ -29,5 +29,5 @@ export async function verifyMaintenance(owner, admin, technician, contractId, ua
   await completeService(owner, admin, technician, jobId, 1, 'Scheduled dock inspection', 'Inspect dock terminals and verify connectivity')
   await admin.goto('/app/maintenance-schedules')
   await admin.getByRole('button', { name: openSchedule }).click()
-  await expect(history.getByRole('row').filter({ hasText: uav.code }).getByRole('cell', { name: 'CLOSED', exact: true })).toBeVisible()
+  await expect(history.getByRole('row').filter({ hasText: uav.code }).getByRole('cell', { name: 'Đã đóng', exact: true })).toBeVisible()
 }

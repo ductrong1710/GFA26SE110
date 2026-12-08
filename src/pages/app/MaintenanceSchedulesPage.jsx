@@ -7,7 +7,7 @@ import { PERMISSIONS as P } from '../../config/permissions'
 import ApiState from '../../components/app/ApiState'
 import MaintenanceScheduleForm from '../../components/app/MaintenanceScheduleForm'
 import MaintenanceHistory from '../../components/app/MaintenanceHistory'
-import { DataTable, PageHeader, SectionCard, TablePagination } from '../../components/app/ui'
+import { DataTable, FilterBar, PageHeader, SectionCard, TablePagination } from '../../components/app/ui'
 import { displayTime } from '../../utils/display'
 import { positiveRouteNumber } from '../../utils/routeParams'
 
@@ -51,15 +51,17 @@ export default function MaintenanceSchedulesPage() {
     catch (cause) { setError(cause.message) } finally { setPending(false) }
   }
   if (!allowed) return <p role="alert">Cần quyền quản trị viên.</p>
-  return <><PageHeader title="Lịch bảo trì" description="Hợp đồng đang thuê tự có lịch bảo trì mỗi 3 tháng. Trước hạn 7 ngày, hệ thống báo quản trị viên và chủ nông trại, tạo công việc chờ phân công." />
-    <button className="app-ui-button" disabled={pending} onClick={() => open(null)}>Lịch mới</button>
-    <label>Tìm chính sách<input value={search} onChange={event => updateParams({ search: event.target.value, page: null }, true)} /></label>
+  return <><PageHeader title="Lịch bảo trì" description="Khi đến hạn, lịch thiết bị thuê tạo công việc cho kỹ thuật viên đã chọn. Lịch khu vực của hợp đồng điện tử gửi thông báo cho quản trị viên và chủ hợp đồng trước hạn 7 ngày."
+      actions={<button className="app-ui-button app-ui-button--primary" disabled={pending} onClick={() => open(null)}>Lịch mới</button>} />
+    <FilterBar label="Lọc lịch bảo trì">
+      <label>Tìm chính sách<input value={search} onChange={event => updateParams({ search: event.target.value, page: null }, true)} /></label>
+    </FilterBar>
     <ApiState loading={query.loading} error={query.error} reload={query.reload} />
     <ApiState loading={detail.loading} error={detail.error} reload={detail.reload} />
     {pending && <p role="status">Đang tải lịch…</p>}{message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}
     {selected && <SectionCard title={`Lịch #${selected.id}`}>
       <p>{selected.enabled ? 'Đang bật' : 'Đã tắt'} · Bảo trì tiếp theo: {displayTime(selected.nextDueAt)}</p>
-      {selected.enabled && <button disabled={pending} onClick={disable}>Tắt lịch</button>}
+      {selected.enabled && <button className="app-ui-button" disabled={pending} onClick={disable}>Tắt lịch</button>}
       {error && <button disabled={pending} onClick={() => open(selected.id)}>Tải lại lịch và bỏ bản nháp</button>}
       <MaintenanceHistory key={`${selected.id}:${selected.revision}`} scheduleId={selected.id} />
     </SectionCard>}

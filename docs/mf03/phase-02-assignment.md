@@ -68,7 +68,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| FE | P0 | Partial | 01 | 2–3 giờ |
+| FE | P0 | Done | 01 | 2–3 giờ |
 
 **Vị trí và dữ liệu.** `ServiceJobAssignmentForm.jsx`, `OperationsController.Available`, `ServiceJobAssignmentRequest`.
 
@@ -81,6 +81,8 @@
 **Nghiệm thu.** KTV có lịch lắp, lịch dịch vụ hoặc chuyến chưa về không thể được chọn cho khung xung đột. Form hiển thị giờ Việt Nam.
 
 **Kiểm thử hoặc bằng chứng.** Vitest cho tải, rỗng, bận và đổi giờ nhanh; Edge cho hai Admin giành cùng lịch. Ba mốc đi/đến/về bắt buộc thuộc MF03-32.
+
+**Kết quả bổ sung ngày 09/12/2026.** Hai phiên Admin trên Edge đã tranh cùng ca. Backend ghi đúng một việc, trả `409` cho bên còn lại. Form giữ giờ và ghi chú, tải lại người rảnh và cho giao lại vào ngày khác. Đã kiểm cả thời lượng mặc định và giờ kết thúc tự nhập. [Ca Edge](../../e2e/service-availability.js) · [Ảnh và lượt chạy MF03-29](phase-06-acceptance.md#mf03-29)
 
 <a id="mf03-12"></a>
 
@@ -103,7 +105,7 @@
 
 **Kết quả ngày 08/12/2026 · `TESTED` ở Backend.** Sáu ca tích hợp đạt trên PostgreSQL tạm với TestMailbox. Hai Admin gửi lệnh đồng thời cho cùng sự cố, hoặc cho hai sự cố khác nhau với cùng KTV lúc 01:00 và 15:00 trong một ngày Việt Nam. Mỗi ca nhận một `201`, một `409`, lưu một công việc và gửi một email phân công cho KTV, một email xếp lịch cho chủ hợp đồng. Đổi lịch bằng phiên bản cũ hoặc khi KTV chưa về HQ trả `409`. KTV khác bấm bắt đầu nhận `403`.
 
-Với lịch thiết bị hợp đồng giấy, xử lý lại cùng kỳ vẫn chỉ có một công việc và một lượt bảo trì cho thiết bị. Với lịch Zone điện tử, cùng kỳ chỉ có một lượt nhắc, thông báo web cho Admin và chủ hợp đồng, không sinh công việc hay email. Hai ca hồi quy lịch lắp đặt và thu hồi cũng đạt. Kịch bản Edge hai Admin của MF03-11 còn `UNVERIFIED`, dành cho đợt kiểm thử toàn luồng.
+Với lịch thiết bị hợp đồng giấy, xử lý lại cùng kỳ vẫn chỉ có một công việc và một lượt bảo trì cho thiết bị. Với lịch Zone điện tử, cùng kỳ chỉ có một lượt nhắc, thông báo web cho Admin và chủ hợp đồng, không sinh công việc hay email. Hai ca hồi quy lịch lắp đặt và thu hồi cũng đạt. Kịch bản Edge hai Admin đã được xác minh ngày 09/12/2026 ở [MF03-29](phase-06-acceptance.md#mf03-29).
 
 ## Bàn giao
 
