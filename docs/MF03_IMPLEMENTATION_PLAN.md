@@ -67,7 +67,7 @@
 | [MF03-01](mf03/phase-00-baseline.md#mf03-01) | 0 | Test | Chạy test nền và phân loại lỗi | P0 | Done | 00 |
 | [MF03-02](mf03/phase-01-incident-intake.md#mf03-02) | 1 | FE | Cho báo theo Farm khi chưa biết serial | P0 | Done | 01 |
 | [MF03-03](mf03/phase-01-incident-intake.md#mf03-03) | 1 | DB | Bổ sung cột triệu chứng và khóa gửi | P0 | Done | 01 |
-| [MF03-04](mf03/phase-01-incident-intake.md#mf03-04) | 1 | BE | Lưu và đọc triệu chứng đúng phạm vi | P0 | Partial | 03 |
+| [MF03-04](mf03/phase-01-incident-intake.md#mf03-04) | 1 | BE | Lưu và đọc triệu chứng đúng phạm vi | P0 | Done | 03 |
 | [MF03-05](mf03/phase-01-incident-intake.md#mf03-05) | 1 | BE | Chống tạo trùng khi Owner gửi lại | P0 | Todo | 03, 04 |
 | [MF03-06](mf03/phase-01-incident-intake.md#mf03-06) | 1 | FE | Nối form triệu chứng và retry | P0 | Partial | 02, 04, 05 |
 | [MF03-07](mf03/phase-01-incident-intake.md#mf03-07) | 1 | FE | Mở hồ sơ từ URL và giữ draft đúng ngữ cảnh | P0 | Partial | 06 |

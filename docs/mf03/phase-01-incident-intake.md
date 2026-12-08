@@ -76,7 +76,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| BE | P0 | Partial | 03 | 2–4 giờ |
+| BE | P0 | Done | 03 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** Mở rộng DTO create/detail, validator và `DeviceIncidentRepository`; dùng thời gian server từ `TimeProvider`.
 
@@ -89,6 +89,14 @@
 **Nghiệm thu.** Thiết bị dùng chung Farm có thể báo ảnh hưởng tại một Zone. Dữ liệu lắp và các quyền vận hành giữ nguyên.
 
 **Kiểm thử hoặc bằng chứng.** Unit validator và PostgreSQL cho Zone khác Farm, thời gian tương lai, ảnh sai, Mission sai người, thiết bị offline còn quyền thuê và payload cũ.
+
+**Kết quả ngày 08/12/2026.** POST và GET chi tiết trả `reportedZoneId`, `detectedAt` (UTC), `symptomCode` và `reportedImpact` cho cả ba nguồn. Form ở MF03-06 dùng bốn mã `DATA_LOSS`, `ABNORMAL_DATA`, `OPERATIONAL_ERROR`, `OTHER`. Ví dụ, UAV dùng chung có thể báo triệu chứng tại Zone B dù `installedDevice.zoneId` trống. Quyền đọc được kiểm lại khi mở hồ sơ.
+
+| Kiểm chứng | Kết quả |
+|---|---|
+| BE · unit | 13/13 đạt, gồm payload cũ, giới hạn mô tả/tác động, mã triệu chứng và thời điểm bằng hoặc vượt giờ server. |
+| BE · API thật trong test host, PostgreSQL tạm, TestMailbox | 4/4 đạt. Bao phủ cả ba nguồn, UAV offline, Zone ngoài Farm, Mission của chủ vườn khác, từ chối đọc sai quyền, ảnh sai và yêu cầu lỗi không ghi sự cố/thông báo. Log cục bộ `.local/mf03-04-integration.log`. Hai worker ghi `42P01` khi DB tạm đang khởi tạo, như baseline. |
+| FE · Vitest với API fixture | 17/17 ca `tests/device-incidents.test.jsx` đạt trên form hiện có. Thay đổi FE của bước này chỉ gồm kế hoạch và hợp đồng để nối form tại MF03-06. |
 
 <a id="mf03-05"></a>
 
