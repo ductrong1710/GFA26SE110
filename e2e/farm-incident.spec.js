@@ -66,18 +66,36 @@ test('an owner without a rental reports a farm incident and an administrator rea
     await restrictBrowserApi(adminContext, baseURL, origin)
     const adminPage = await adminContext.newPage()
     adminPage.setDefaultTimeout(10000)
+    let zoneId
     for (const width of [1440, 768, 390]) {
       await page.setViewportSize({ width, height: 900 })
       await adminPage.setViewportSize({ width, height: 900 })
       await source.selectOption('device')
       await source.selectOption('farm')
       await farmField.selectOption(String(farm.id))
+      const zone = page.getByRole('combobox', { name: /^Khu vực quan sát/ })
+      if (width === 1440) {
+        await expect(zone.locator('option:checked')).toHaveText('Nông trại chưa có khu vực')
+        const added = await request.post(origin + '/api/farms/' + farm.id + '/zones', { headers, data: { name: 'Khu tưới số 1' } })
+        expect(added.status()).toBe(201)
+        zoneId = (await added.json()).data.id
+        await farmField.selectOption('')
+        await farmField.selectOption(String(farm.id))
+      }
+      await zone.selectOption(String(zoneId))
       const description = page.getByLabel('Incident description')
       await description.fill('   ')
       await submit.click()
       await expect(page.getByText('Hãy nhập mô tả sự cố.')).toBeVisible()
       const message = 'Vườn mất dữ liệu cảm biến ' + width
       await description.fill(message)
+      const detection = page.getByLabel('Thời điểm phát hiện (giờ Việt Nam)')
+      await detection.fill('2099-01-10T13:15')
+      await submit.click()
+      await expect(page.getByText('Hãy nhập thời điểm phát hiện hợp lệ, không ở tương lai.')).toBeVisible()
+      await detection.fill('2025-01-10T13:15')
+      await page.getByLabel('Loại triệu chứng').selectOption('DATA_LOSS')
+      await page.getByLabel('Tác động ghi nhận').fill('Chậm tưới ' + width)
       if (width === 1440) {
         await page.getByLabel('Add evidence images').setInputFiles({
           name: 'sensor.png', mimeType: 'image/png',
@@ -85,13 +103,32 @@ test('an owner without a rental reports a farm incident and an administrator rea
         })
         await expect(page.getByRole('form', { name: 'Report device incident' }).getByAltText('Evidence image 1')).toBeVisible()
       }
-      await farmField.scrollIntoViewIfNeeded()
+      await zone.scrollIntoViewIfNeeded()
       await capture(page, 'owner-farm-' + width)
+      let committed
+      if (width === 390) {
+        // Commit on the real API, then drop only the response delivered to the browser.
+        await page.route('**/api/device-incidents', async intercepted => {
+          const response = await intercepted.fetch()
+          expect(response.status()).toBe(201)
+          committed = (await response.json()).data
+          await intercepted.abort('failed')
+        }, { times: 1 })
+        await submit.click()
+        await expect(page.getByText('Chưa xác nhận được kết quả gửi. Hãy thử lại với cùng nội dung.')).toBeVisible()
+        await expect(zone).toHaveValue(String(zoneId))
+        await expect(description).toHaveValue(message)
+      }
       const saved = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/api/device-incidents'))
       await submit.click()
       const response = await saved
-      expect(response.status()).toBe(201)
-      const { id } = (await response.json()).data
+      expect(response.status()).toBe(width === 390 ? 200 : 201)
+      const record = (await response.json()).data
+      const { id } = record
+      if (width === 390) expect(id).toBe(committed.id)
+      expect(record.reportedZoneId).toBe(zoneId)
+      expect(Date.parse(record.detectedAt)).toBe(Date.parse('2025-01-10T06:15:00Z'))
+      expect(record.symptomCode).toBe('DATA_LOSS')
       const receipt = page.getByText('Đã gửi báo cáo sự cố #' + id + '.')
       await expect(receipt).toBeVisible()
       if (width === 390) {
@@ -109,6 +146,8 @@ test('an owner without a rental reports a farm incident and an administrator rea
       await expect(detail.locator('[data-status="OPEN"]')).toBeVisible()
       await expect(detail.getByText('Chưa xác định thiết bị', { exact: true })).toBeVisible()
       await expect(detail.getByText(message, { exact: true })).toBeVisible()
+      await expect(detail.getByText('Mất dữ liệu', { exact: true })).toBeVisible()
+      await expect(detail.getByText('Chậm tưới ' + width, { exact: true })).toBeVisible()
       if (width === 1440) await expect(detail.getByAltText('Evidence image 1')).toBeVisible()
       await heading.scrollIntoViewIfNeeded()
       await capture(adminPage, 'admin-open-' + width)

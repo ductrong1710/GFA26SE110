@@ -69,7 +69,7 @@
 | [MF03-03](mf03/phase-01-incident-intake.md#mf03-03) | 1 | DB | Bổ sung cột triệu chứng và khóa gửi | P0 | Done | 01 |
 | [MF03-04](mf03/phase-01-incident-intake.md#mf03-04) | 1 | BE | Lưu và đọc triệu chứng đúng phạm vi | P0 | Done | 03 |
 | [MF03-05](mf03/phase-01-incident-intake.md#mf03-05) | 1 | BE | Chống tạo trùng khi Owner gửi lại | P0 | Done | 03, 04 |
-| [MF03-06](mf03/phase-01-incident-intake.md#mf03-06) | 1 | FE | Nối form triệu chứng và retry | P0 | Partial | 02, 04, 05 |
+| [MF03-06](mf03/phase-01-incident-intake.md#mf03-06) | 1 | FE | Nối form triệu chứng và retry | P0 | Done | 02, 04, 05 |
 | [MF03-07](mf03/phase-01-incident-intake.md#mf03-07) | 1 | FE | Mở hồ sơ từ URL và giữ draft đúng ngữ cảnh | P0 | Partial | 06 |
 | [MF03-08](mf03/phase-01-incident-intake.md#mf03-08) | 1 | Test | Nghiệm thu Owner → Admin | P0 | Todo | 06, 07 |
 | [MF03-09](mf03/phase-02-assignment.md#mf03-09) | 2 | BE | Trả các assignment legacy hợp lệ của Farm | P1 | Partial | 04 |

@@ -117,7 +117,7 @@
 
 **Kiểm thử hoặc bằng chứng.** Hai kết nối PostgreSQL gửi đồng thời; retry sau mất phản hồi; dùng lại khóa sau mất quyền; kiểm số hàng và thông báo.
 
-**Hợp đồng cho MF03-06.** Form có thể gửi `clientRequestId` trong JSON (tối đa 100 ký tự). Khi mất phản hồi, gửi lại cùng khóa và nội dung. `201` trả hồ sơ vừa tạo. `200` trả đúng ID và thời điểm tiếp nhận của hồ sơ trước. Cùng khóa nhưng sửa nội dung hợp lệ trả `409`. Chủ vườn kiểm tra báo cáo đã gửi trước khi dùng khóa mới. API kiểm lại quyền trên cả ba nguồn. Form hiện tại dùng payload cũ chưa có khóa.
+**Hợp đồng cho MF03-06.** Form có thể gửi `clientRequestId` trong JSON (tối đa 100 ký tự). Khi mất phản hồi, gửi lại cùng khóa và nội dung. `201` trả hồ sơ vừa tạo. `200` trả đúng ID và thời điểm tiếp nhận của hồ sơ trước. Cùng khóa nhưng sửa nội dung hợp lệ trả `409`. Chủ vườn kiểm tra báo cáo đã gửi trước khi dùng khóa mới. API kiểm lại quyền trên cả ba nguồn. Tại thời điểm kết thúc MF03-05, form vẫn gửi payload cũ chưa có khóa.
 
 **Kiểm chứng ngày 08/12/2026.** BE đạt 14/14 unit và 7/7 integration trên PostgreSQL tạm với TestMailbox. Hai kết nối đồng thời chỉ tạo một sự cố, một ảnh và một bộ thông báo Admin, cả khi nội dung tương đương và khi ảnh khác nhau. Kiểm thêm mất phản hồi, khóa riêng theo người, thay đổi Mission, mất quyền, thiết bị đã trả và payload cũ. Log BE tại `.local/mf03-05-unit.log` và `.local/mf03-05-integration.log`. Hai worker ghi `42P01` lúc khởi tạo DB như baseline. FE đạt 17/17 ca `tests/device-incidents.test.jsx` với API fixture.
 
@@ -127,7 +127,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| FE | P0 | Partial | 02, 04, 05 | 2–4 giờ |
+| FE | P0 | Done | 02, 04, 05 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** `DeviceIncidentsPage.jsx`, `src/utils/display.js`, EvidenceImages, API Farm/Zone và incident.
 
@@ -139,6 +139,14 @@
 **Nghiệm thu.** Payload đúng thời điểm UTC và đúng ID. Đang tải ảnh, mất quyền hoặc Mission không hợp lệ thì nút gửi phản ánh đúng trạng thái.
 
 **Kiểm thử hoặc bằng chứng.** Vitest kiểm nội dung POST, `400/403/409`, timeout và tải ảnh; Edge kiểm nhập hợp lệ/sai và trạng thái rỗng.
+
+**Kết quả ngày 08/12/2026.** Chủ vườn có thể nhập bốn trường triệu chứng trên cùng form cho cả ba nguồn báo. Khi mất phản hồi, gửi lại cùng nội dung và ảnh trong phiên form đang mở sẽ dùng lại khóa. Mở URL chi tiết và khôi phục bản nháp khi rời trang thuộc MF03-07.
+
+| Kiểm chứng | Kết quả |
+|---|---|
+| Vitest với API fixture | 27/27 ca trong `tests/device-incidents.test.jsx` và `tests/evidence-images.test.jsx`. Bao phủ đổi ngày Việt Nam sang UTC, đổi nguồn và Zone, Mission, hai nguồn hợp đồng, lỗi phản hồi, trạng thái đọc ảnh và đổi khóa sau khi sửa nội dung hoặc ảnh. |
+| Edge với API thật | 1/1 kịch bản `e2e/farm-incident.spec.js`, PostgreSQL tạm và SMTP loopback. Owner báo theo Farm, Admin mở đúng hồ sơ `OPEN` ở 1440/768/390 px. Đã kiểm Farm chưa có Zone, mô tả trống, thời điểm ở tương lai và mất quyền. Lỗi tải Farm `503` dùng phản hồi mô phỏng. Ở 390 px, sau khi API đã tạo hồ sơ, kịch bản cắt phản hồi về trình duyệt. Lần gửi lại nhận `200` cùng ID và danh sách vẫn có đúng ba hồ sơ. |
+| Rà giao diện | Nhóm trường triệu chứng hiển thị hai cột ở 1440/768 px và một cột ở 390 px. Đã xem ảnh của cả hai vai trò ở cả ba kích thước và biên nhận trên mobile. Ảnh trước sửa ở `.local/mf03-06/before-desktop.png`, bảy ảnh sau sửa ở `.local/mf03-06/evidence/`, kết quả Edge ở `.local/mf03-06/edge.out` trong worktree FE. |
 
 <a id="mf03-07"></a>
 
