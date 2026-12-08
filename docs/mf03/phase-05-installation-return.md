@@ -20,7 +20,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| Integration | P1 | Partial | 01 | 1–3 giờ |
+| Integration | P1 | Done | 01 | 1–3 giờ |
 
 **Vị trí và dữ liệu.** `InstallationFieldRepository.Supplements.cs`, `TechnicianCalendar.cs`, kho và giao diện báo cáo lắp.
 
@@ -32,6 +32,19 @@
 **Nghiệm thu.** Xác định được đúng Installation Job/report/trip. Gợi ý không tạo Service Job thứ hai hoặc thay đổi quyết định trên báo cáo đã duyệt.
 
 **Kiểm thử hoặc bằng chứng.** Đối chiếu ca `installation-return-visit` có dữ liệu thực từ harness và ca thiếu dữ liệu; lưu ví dụ đầu vào/đầu ra đã loại bỏ dữ liệu nhạy cảm.
+
+**Kết quả 08/12/2026 · `DESIGNED`.** Màn báo cáo lấy nhiệm vụ từ URL, chuyến hiện tại theo số chuyến và báo cáo theo đúng nhiệm vụ, chuyến, phiên bản. Thời điểm về HQ lấy từ chuyến thực tế. Báo cáo lưu ảnh chụp dữ liệu tại lúc nộp nên có thể chưa có mốc về. Admin và KTV phụ trách được đọc; KTV đề xuất trong bản nháp, Admin duyệt hoặc trả và chốt chuyến.
+
+| Dạng hồ sơ | Dữ liệu sẵn có | Cách dùng trên màn hình |
+|---|---|---|
+| KTV đang lập hoặc sửa báo cáo chưa hoàn thành | Yêu cầu từng dòng, kết quả kiểm thử và vị trí đã xác nhận của chuyến hiện tại; bản nháp riêng của KTV | Tính phạm vi thiếu tạm thời. Giữ giờ KTV đã nhập. Khi thiếu căn cứ, hiển thị lý do để KTV trao đổi với Admin và khách trước khi gửi. |
+| Báo cáo đã nộp có `shortages` | Số cần, đạt và thiếu theo dòng, Zone, SKU; giờ đề xuất và trạng thái duyệt | Bản chờ duyệt chỉ để xem. Khi đã duyệt, dùng đúng giờ đã thống nhất. Muốn đổi, Admin trả để KTV xác nhận lại. |
+| Báo cáo chưa hoàn thành không có `shortages` | Hồ sơ cũ, mở rộng Zone, bổ sung thiết bị hoặc chuyển đổi cây trồng dùng các lỗi chưa thay và mốc giữ kho | Phân biệt thiếu dữ liệu với số thiếu bằng 0. Khi lỗi chưa được giữ đủ hàng, chuyển Admin kiểm tra kho. |
+| Báo cáo hoàn thành, phiên bản cũ hoặc chuyến bổ sung đã được tạo | Trạng thái báo cáo, mã chuyến và lịch sử của cùng nhiệm vụ | Mở kết quả hoặc chuyến hiện hành. Báo cáo lịch sử không sinh đề xuất mới. |
+
+**Ví dụ đã đối chiếu.** Trong ca [quay lại lắp đặt](../../e2e/installation-return-visit.js), một dòng có 2 thiết bị cần lắp, 1 đạt, 1 thiếu. KTV đề xuất cùng giờ ngày hôm sau, chuẩn bị 20 phút và lắp 35 phút. Lệnh chốt trước khi về HQ trả 409. Sau khi về, đổi giờ thêm một tiếng cũng trả 409. Đúng giờ đã duyệt thì tạo chuyến số 2 trên cùng nhiệm vụ.
+
+**Đầu ra dự kiến của MF03-25.** Với ca trên, nếu giờ đã duyệt còn khả thi theo kho, tuyến và lịch KTV thì trả chính giờ đó. Nếu thiếu tuyến về hoặc thiếu mốc về HQ thì trả `needsScheduling`, để trống ngày gợi ý và nêu nguyên nhân. Trong chuyến đầu, KTV vẫn có thể nhập giờ đã trao đổi với khách để nộp báo cáo trước khi về HQ. Đây là ví dụ thiết kế cho truy vấn sắp làm. Lượt này đối chiếu bằng chứng harness B9.9 đã có và chạy lại 2/2 unit test tính số thiếu, gồm ca có yêu cầu nhưng chưa có serial.
 
 <a id="mf03-25"></a>
 
