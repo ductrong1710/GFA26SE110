@@ -20,7 +20,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| DB | P1 | Todo | 01 | 2–4 giờ |
+| DB | P1 | Done | 01 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** Entity mới `ServiceMaterialRequest` trong Domain/Maintenance, dòng SKU, quyết định theo version, dòng serial; EF config, migration và snapshot.
 
@@ -32,6 +32,10 @@
 **Nghiệm thu.** Nâng lên DB đã có thiết bị `Issued` và chứng từ lắp đặt. Các phiếu legacy đọc được nguyên vẹn.
 
 **Kiểm thử hoặc bằng chứng.** Migration test dữ liệu cũ; DB test sai FK, trùng dòng, trùng serial, số lượng bằng 0 và xóa bản ghi đang tham chiếu.
+
+**Kết quả ngày 08/12/2026.** Migration `20261208093208_Mf03ServiceMaterials` bổ sung phiếu theo công việc, phiên bản, dòng SKU, hai bước quyết định và lần chọn serial. Movement dịch vụ tham chiếu đúng thiết bị và lần cấp. FE đã có thông tin để thiết kế luồng đọc phiếu khi API MF03-17 sẵn sàng.
+
+**Kiểm chứng.** 2/2 ca `ServiceMaterialMigrationTests` đạt trên PostgreSQL tạm. Đã nâng cấp từ schema trước với thiết bị `Issued`, phiếu lắp đặt đã duyệt và movement cũ. Đã kiểm lượng 0, SKU trùng, sai khóa ngoại, hai lượt cấp dịch vụ cùng hiệu lực, ghi xuất trùng, giải phóng rồi cấp lại và xóa nguồn đang được tham chiếu. EF xác nhận model khớp migration.
 
 <a id="mf03-17"></a>
 

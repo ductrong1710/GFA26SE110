@@ -79,7 +79,7 @@
 | [MF03-13](mf03/phase-03-service-job.md#mf03-13) | 3 | FE | Mở đúng Service Job từ URL và dashboard KTV | P0 | Done | 11 |
 | [MF03-14](mf03/phase-03-service-job.md#mf03-14) | 3 | FE | Làm rõ giá, bằng chứng và bản report đang quyết định | P1 | Done | 13 |
 | [MF03-15](mf03/phase-03-service-job.md#mf03-15) | 3 | Test | Khóa quy tắc hiện hành từ plan đến đóng job | P0 | Done | 13, 14 |
-| [MF03-16](mf03/phase-04-materials.md#mf03-16) | 4 | DB | Lưu phiếu vật tư, quyết định và nguồn movement | P1 | Todo | 01 |
+| [MF03-16](mf03/phase-04-materials.md#mf03-16) | 4 | DB | Lưu phiếu vật tư, quyết định và nguồn movement | P1 | Done | 01 |
 | [MF03-17](mf03/phase-04-materials.md#mf03-17) | 4 | BE | Tạo, đọc và lưu lịch sử yêu cầu theo job | P1 | Todo | 16 |
 | [MF03-18](mf03/phase-04-materials.md#mf03-18) | 4 | BE | Duyệt hoặc trả lượng và giữ tồn dùng chung | P1 | Todo | 17 |
 | [MF03-19](mf03/phase-04-materials.md#mf03-19) | 4 | BE | Khai serial và duyệt xuất nguyên tử | P1 | Todo | 18 |
