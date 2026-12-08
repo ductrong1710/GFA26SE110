@@ -239,6 +239,7 @@
 .management-dialog > header h2 { margin: 0; font-size: 21px; }
 .management-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; padding: 20px 24px; border-top: 1px solid var(--ui-border); }
 .management-form { display: grid; gap: 18px; padding: 24px; }
+.management-form.incident-assignment { padding: 0; }
 .incident-observations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 @media (max-width: 640px) { .incident-observations { grid-template-columns: minmax(0, 1fr); } }
 .management-form > p { margin: 0; }

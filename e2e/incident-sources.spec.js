@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { assertIncidentTestRun } from './incident-test-run.js'
+import { assignKnownDevice, assignReportedDevice } from './incident-assignment.js'
 import { restrictBrowserApi } from './test-isolation.js'
 
 const photo = {
@@ -50,7 +51,7 @@ for (const scenario of cases) {
   test('reopens the incident for both roles via the ' + scenario.source, async ({ browser, page, request, baseURL }, testInfo) => {
     test.skip(process.env.E2E_INCIDENT_FIXTURE !== '1', 'Requires the disposable incident fixture.')
     const origin = process.env.E2E_API_URL
-    await assertIncidentTestRun(request, baseURL, origin)
+    const query = await assertIncidentTestRun(request, baseURL, origin)
     const fixture = JSON.parse(process.env.E2E_INCIDENT_CONTEXT)
     page.setDefaultTimeout(10000)
     const viewport = { width: scenario.width, height: 900 }
@@ -100,6 +101,9 @@ for (const scenario of cases) {
         await detail.getByRole('heading').first().scrollIntoViewIfNeeded()
         await tab.screenshot({ path: testInfo.outputPath((tab === admin ? 'admin-' : 'owner-') + record.id + '-' + scenario.width + '.png'), animations: 'disabled' })
       }
+      await expect(page.getByRole('button', { name: 'Giao việc cho kỹ thuật viên' })).toHaveCount(0)
+      if (record.missionId) await assignReportedDevice(admin, record, fixture, query, testInfo)
+      else await assignKnownDevice(admin, record)
       const parentPath = scenario.parent(fixture)
       await page.getByRole('navigation', { name: 'Đường dẫn' }).locator(`a[href="${parentPath}"]`).click()
       await expect(page).toHaveURL(baseURL + parentPath)

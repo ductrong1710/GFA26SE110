@@ -188,6 +188,13 @@ test('an owner without a rental reports a farm incident and an administrator rea
       if (width === 1440) await expect(detail.getByAltText('Ảnh minh chứng 1')).toBeVisible()
       await heading.scrollIntoViewIfNeeded()
       await capture(adminPage, 'admin-open-' + width)
+      await detail.getByRole('button', { name: 'Giao việc cho kỹ thuật viên' }).click()
+      await expect(detail.getByText('Không có thiết bị hợp đồng giấy đủ điều kiện cho hồ sơ này.')).toBeVisible()
+      await expect(detail.getByLabel('Thiết bị gặp sự cố')).toBeDisabled()
+      await expect(detail.getByLabel('Lịch hẹn')).toHaveCount(0)
+      await expect(detail.getByRole('button', { name: 'Tạo công việc dịch vụ' })).toBeDisabled()
+      await detail.getByRole('button', { name: 'Tạo công việc dịch vụ' }).scrollIntoViewIfNeeded()
+      await capture(adminPage, 'assignment-empty-' + width)
     }
     await page.goto('/app/farms')
     await page.getByRole('link', { name: 'Báo sự cố tại khu vực' }).click()

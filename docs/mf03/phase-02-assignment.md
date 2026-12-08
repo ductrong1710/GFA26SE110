@@ -43,7 +43,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| FE | P1 | Todo | 09 | 1–3 giờ |
+| FE | P1 | Done | 09 | 1–3 giờ |
 
 **Vị trí và dữ liệu.** `ServiceJobAssignmentForm.jsx`, chi tiết incident; POST `/api/device-incidents/{id}/jobs`.
 
@@ -55,6 +55,12 @@
 **Nghiệm thu.** Không có ứng viên hiển thị nguyên nhân; không tạo job rỗng hoặc gắn serial điện tử vào trường assignment legacy.
 
 **Kiểm thử hoặc bằng chứng.** Vitest `device-incidents` và `service-jobs`, Edge kiểm ca Admin có/không có ứng viên.
+
+**Kết quả ngày 08/12/2026 · `TESTED`.** Admin mở phần giao việc để tải tối đa 20 lượt cấp mỗi trang. Với sự cố chưa rõ thiết bị, form chỉ mở phần xếp lịch sau khi chọn ứng viên. Đổi trang hoặc bị từ chối do thiết bị vừa trả sẽ xóa lựa chọn và giữ thông tin phân công đã nhập. Với hồ sơ đã rõ thiết bị giấy hoặc serial điện tử, form dùng nguồn báo hiện có.
+
+- **API fixture.** 33/33 ca Vitest ở hai nhóm trên đạt, gồm tải theo yêu cầu, đổi trang, khóa nút tạo và kiểm payload theo cả ba nguồn thiết bị. [Kiểm thử chi tiết sự cố](../../tests/device-incidents.test.jsx) · [Kiểm thử công việc](../../tests/service-jobs.test.jsx)
+- **Backend thật.** Edge chạy trên PostgreSQL tạm ở 1440, 768 và 390 px. Ca nông trại dùng SMTP loopback kiểm danh mục rỗng. Ba ca hợp đồng giấy, hợp đồng điện tử và nhiệm vụ dùng TestMailbox. Với nhiệm vụ, lần lưu sau khi trả thiết bị nhận `422`, DB có 0 công việc cho sự cố. Chọn lại nhận `201`, DB có đúng một công việc trên lượt cấp đã chọn. Admin xem được lịch sử và quay lại hồ sơ nguồn. Độ trễ và lỗi tải `503` dùng phản hồi mô phỏng. [Ca danh mục rỗng](../../e2e/farm-incident.spec.js) · [Ca chọn lại và kiểm dữ liệu](../../e2e/incident-assignment.js)
+- **Hồ sơ đã rõ thiết bị.** Owner và Admin mở lại hồ sơ từ URL. Với cả hợp đồng giấy và hợp đồng điện tử, Edge gửi lệnh giao việc không kèm `rentalDeviceAssignmentId`, nhận `201` và kiểm được thiết bị của công việc khớp hồ sơ nguồn. Lọc KTV theo khoảng hẹn và tranh lịch thuộc MF03-11/12. [Ca giao việc từ các nguồn báo](../../e2e/incident-sources.spec.js)
 
 <a id="mf03-11"></a>
 

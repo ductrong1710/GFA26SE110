@@ -265,7 +265,7 @@ function IncidentDetail({ id, parents }) {
     {selected && state?.savedId === selected.id && <p role="status" className="management-success">Đã gửi báo cáo sự cố #{selected.id}.</p>}
     {notice && <p role="status">{notice}</p>}
     {selected && <SectionCard title={`Sự cố thiết bị #${selected.id}`} actions={<StatusBadge status={selected.status} />}>
-      <dl><dt>Thiết bị</dt><dd>{selected.deviceCode || unidentifiedDevice}</dd><dt>Nông trại</dt><dd>#{selected.farmId}</dd>
+      <dl><dt>Thiết bị khi báo sự cố</dt><dd>{selected.deviceCode || selected.installedDevice?.serial || unidentifiedDevice}</dd><dt>Nông trại</dt><dd>#{selected.farmId}</dd>
         <dt>Người báo cáo</dt><dd>Người dùng #{selected.reporterId}</dd><dt>Thời điểm báo cáo</dt><dd>{displayTime(selected.reportedAt)}</dd></dl>
       {selected.installedDevice && <p>{selected.installedDevice.name} · {selected.installedDevice.sku} · {selected.installedDevice.serial} · {selected.installedDevice.farmName}
         {' · '}{selected.installedDevice.zoneName || 'Cấp nông trại'} · Hợp đồng #{selected.installedDevice.rentalContractId}</p>}
@@ -280,6 +280,7 @@ function IncidentDetail({ id, parents }) {
       <EvidenceImages images={selected.images} />
       {selected.serviceJobId && <Link to={`/app/service-jobs?jobId=${selected.serviceJobId}`}>Xem công việc dịch vụ #{selected.serviceJobId}</Link>}
       {can(P.SERVICE_JOBS_MANAGE) && selected.status === 'OPEN' && !selected.serviceJobId && <ServiceJobAssignmentForm key={selected.id} incidentId={selected.id}
+        needsDevice={selected.rentalDeviceAssignmentId == null && !selected.installedDevice}
         onSaved={job => {
           query.replaceData({ ...selected, serviceJobId: job.id })
           setNotice(`Công việc dịch vụ #${job.id} đã tạo.`)

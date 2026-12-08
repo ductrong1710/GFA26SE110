@@ -132,6 +132,61 @@ it('shows a resolved incident without offering another service job', async () =>
   await screen.findByAltText('Ảnh minh chứng 1')
   expect(screen.queryByRole('button', { name: 'Tạo công việc dịch vụ' })).toBeNull()
 })
+
+it('loads assignment pages only after opening the unknown incident and sends the selected assignment ID', async () => {
+  auth.owner = false; auth.manage = true
+  const report = { ...incident, rentalDeviceAssignmentId: null, deviceCode: '' }
+  const request = vi.spyOn(api, 'request').mockImplementation(async (_, options) => options?.method === 'POST' ? { id: 68 } : report)
+  const get = vi.spyOn(api, 'get').mockImplementation(async (path, { page }) => path.endsWith('/technicians')
+    ? { items: [{ id: 3, fullName: 'Kỹ thuật viên vườn' }], pagination: { totalPages: 1 } }
+    : { items: [{ id: page + 40, code: 'GW-' + page, name: 'Cổng kết nối' }], pagination: { page, pageSize: 20, totalItems: 21, totalPages: 2 } })
+  mount('/app/device-incidents/1')
+  const open = await screen.findByRole('button', { name: 'Giao việc cho kỹ thuật viên' })
+  expect(get).not.toHaveBeenCalled()
+  fireEvent.click(open)
+  const select = screen.getByLabelText('Thiết bị gặp sự cố')
+  const submit = screen.getByRole('button', { name: 'Tạo công việc dịch vụ' })
+  await screen.findByRole('option', { name: 'GW-1 · Cổng kết nối' })
+  expect(submit.disabled).toBe(true)
+  expect(screen.queryByLabelText('Kỹ thuật viên')).toBeNull()
+  expect(get.mock.calls.map(([path]) => path)).toEqual(['/api/device-incidents/1/eligible-assignments'])
+  fireEvent.change(select, { target: { value: '41' } })
+  fireEvent.change(screen.getByLabelText('Ghi chú phân công'), { target: { value: 'Kiểm tra tại vườn' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Trang tiếp theo' }))
+  await screen.findByRole('option', { name: 'GW-2 · Cổng kết nối' })
+  expect(select.value).toBe('')
+  expect(submit.disabled).toBe(true)
+  expect(get).toHaveBeenCalledWith('/api/device-incidents/1/eligible-assignments', { page: 2, pageSize: 20 }, expect.any(AbortSignal))
+  fireEvent.change(select, { target: { value: '42' } })
+  fireEvent.change(screen.getByLabelText('Kỹ thuật viên'), { target: { value: '3' } })
+  fireEvent.change(screen.getByLabelText('Lịch hẹn'), { target: { value: '2027-01-01T10:00' } })
+  fireEvent.click(submit)
+  expect(await screen.findByRole('link', { name: 'Xem công việc dịch vụ #68' })).toBeTruthy()
+  expect(request).toHaveBeenCalledWith('/api/device-incidents/1/jobs', expect.objectContaining({ body: expect.objectContaining({
+    rentalDeviceAssignmentId: 42, note: 'Kiểm tra tại vườn', technicianId: 3,
+  }) }))
+})
+
+it.each([
+  ['paper', { rentalDeviceAssignmentId: 44 }],
+  ['electronic', { rentalDeviceAssignmentId: null, installedDevice: { stockSerialId: 72, serial: 'SER-72', name: 'Cảm biến' } }],
+])('keeps the known %s device and omits the assignment override', async (_, source) => {
+  auth.owner = false; auth.manage = true
+  const get = vi.spyOn(api, 'get').mockResolvedValue({ items: [{ id: 3, fullName: 'Kỹ thuật viên vườn' }], pagination: { totalPages: 1 } })
+  const request = vi.spyOn(api, 'request').mockImplementation(async (_, options) => options?.method === 'POST' ? { id: 7 } : { ...incident, ...source })
+  mount('/app/device-incidents/1')
+  await screen.findByRole('option', { name: 'Kỹ thuật viên vườn' })
+  expect(screen.queryByLabelText('Thiết bị gặp sự cố')).toBeNull()
+  expect(get.mock.calls.map(([path]) => path)).toEqual(['/api/installation-jobs/technicians'])
+  fireEvent.change(screen.getByLabelText('Kỹ thuật viên'), { target: { value: '3' } })
+  fireEvent.change(screen.getByLabelText('Lịch hẹn'), { target: { value: '2027-01-01T10:00' } })
+  fireEvent.change(screen.getByLabelText('Ghi chú phân công'), { target: { value: 'Kiểm tra kết nối' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo công việc dịch vụ' }))
+  await screen.findByRole('link', { name: 'Xem công việc dịch vụ #7' })
+  const [, { body }] = request.mock.calls.find(([path]) => path.endsWith('/jobs'))
+  expect(body).not.toHaveProperty('rentalDeviceAssignmentId')
+})
+
 async function fill() {
   await screen.findByRole('option', { name: /Hợp đồng #6/ })
   expect(screen.queryByRole('option', { name: /Hợp đồng #7/ })).toBeNull()
