@@ -868,6 +868,21 @@ Mỗi ca dưới đây có kỳ vọng cho Backend, Frontend và E2E. Chạy Bac
 
 **Bằng chứng ngày 09/12/2026.** Edge dùng API thật và PostgreSQL tạm ở 1440/768/390 px. Ca Farm độc lập dùng SMTP loopback. Các ca hợp đồng, Mission, tranh lịch và bảo trì dùng TestMailbox. Worker được kiểm qua bộ xử lý thật với mốc đến hạn do fixture cung cấp. Độ trễ, lỗi đọc `503`, danh sách KTV rỗng và mất phản hồi được mô phỏng. Việc bắt đầu, nộp báo cáo và đóng xuyên suốt theo ba vai trò thuộc MF03-30. [Dữ liệu kỳ bảo trì và xử lý lặp](../../tests/FarmMonitoring.IntegrationTests/Fixtures/IncidentBrowserFixture.cs)
 
+<a id="mf03-30"></a>
+
+### MF03-30 · Sửa tại chỗ đến khi đóng việc · `TESTED`
+
+**Tiền điều kiện.** Chủ hợp đồng còn quyền Farm và Zone có cảm biến đang được cấp theo hợp đồng điện tử. Có một KTV rảnh và một cáp nguồn khả dụng có serial trong kho. Fixture chuẩn bị hồ sơ thuê, tài khoản và tồn đầu kỳ.
+
+1. Owner chọn cảm biến, Zone quan sát và nhập mô tả lỗi. Admin chọn lịch hẹn, KTV và ghi chú phân công. KTV bắt đầu công việc và gửi phương án sửa tại chỗ để Admin duyệt.
+2. KTV ghi lý do, SKU và lượng một cáp trên phiếu. Admin duyệt lượng. KTV khai serial `MF03-30-CAP-01`, Admin duyệt xuất và mở chứng từ. KTV nộp ảnh thỏa thuận đã ký và ghi nhận thực hiện phương án.
+3. KTV ghi nguyên nhân, công việc, linh kiện, kết quả kiểm tra, ghi chú, hai kết quả đạt/chưa đạt và ảnh biên bản bàn giao. Khi bản 1 ghi vận hành chưa đạt, Admin thấy nút duyệt bị khóa và trả với lý do “Cố định lại đầu nối và kiểm tra vận hành lần nữa.” Việc chuyển sang `REWORK`, sự cố còn `OPEN`. KTV xử lý rồi gửi bản 2 với cả hai phép kiểm đạt.
+4. Khi thiếu xác nhận, Admin thấy “Chờ chủ nông trại xác nhận phiên bản này.” và chưa thể duyệt. Owner đọc lại bản 1 ở chế độ lịch sử, mở bản 2, ghi chú và xác nhận. Admin duyệt bản 2. Cả hai quyết định vẫn đọc được sau khi tải lại.
+
+**Bằng chứng ngày 09/12/2026.** FE `e2e/service-closure.spec.js` đạt 1/1 ca Edge qua API thật, TestMailbox và PostgreSQL tạm. Sự cố #1, công việc #1, phương án #1, phiếu #1, bút toán #1 và báo cáo #1/#2 cùng thuộc một hồ sơ. DB ghi đủ 10 sự kiện, một lần đóng, job `CLOSED`, incident `RESOLVED` và phương án `APPLIED`. Hai lượt duyệt kho còn đủ. Phiếu `Issued` có ghi nhận `ReconciliationRequired` và một bút toán cho serial xuất. Setup, sensor node, serial lắp và thiết bị trong kho khớp lúc bắt đầu, số bản ghi thay thiết bị bằng 0.
+
+**Nguồn truy vết.** Chạy harness với `E2E_SERVICE_CLOSURE_FIXTURE=1`, `E2E_BROWSER=msedge` và tùy chọn `-PaidBrowserTests`. Ảnh Admin 1440 px, KTV 768 px và Owner 390 px ở FE `.local/paid-browser-farm_auth_tests_8fb561a7e68e6d30/`. Thiết bị, chứng từ và phép kiểm hiện trường dùng dữ liệu mẫu. Phần cứng thật còn `UNVERIFIED`. Ca giấy có bằng chứng riêng ở [MF03-15](#mf03-15). [Runner Backend](../../tests/FarmMonitoring.PaidBrowser/Program.cs)
+
 ## 20. Checklist bàn giao cho thành viên MF03
 
 - [ ] Audit lại Backend, Frontend và các thay đổi đang có tại checkout trước khi code. Xác nhận DTO, quyền, loại hợp đồng, route và dữ liệu dở dang. Đọc MF01 UC-013/014/018/019/020/022/028, MF02, Business Rules, API và các ca tích hợp ở mục 15–16.

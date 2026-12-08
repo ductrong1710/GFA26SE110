@@ -31,7 +31,8 @@ if (source.Host != "127.0.0.1" || source.Port == 5432 || source.Database != "pos
 Environment.SetEnvironmentVariable("SMARTFARM_TEST_RUN_ID", Guid.NewGuid().ToString("N"));
 var mailbox = Environment.GetEnvironmentVariable("E2E_MAILBOX");
 if (!Directory.Exists(mailbox)) throw new InvalidOperationException("Run through the disposable PostgreSQL browser harness.");
-var incidents = Environment.GetEnvironmentVariable("E2E_INCIDENT_FIXTURE") == "1";
+var serviceClosure = Environment.GetEnvironmentVariable("E2E_SERVICE_CLOSURE_FIXTURE") == "1";
+var incidents = serviceClosure || Environment.GetEnvironmentVariable("E2E_INCIDENT_FIXTURE") == "1";
 var monitoring = Environment.GetEnvironmentVariable("E2E_MONITORING_FIXTURE") == "1";
 var returnVisit = Environment.GetEnvironmentVariable("MF03_RETURN_VISIT_FIXTURE") == "1";
 var publicConsultation = Environment.GetEnvironmentVariable("E2E_PUBLIC_CONSULTATION_FIXTURE") == "1";
@@ -123,7 +124,7 @@ Console.WriteLine($"Paid E2E PostgreSQL 127.0.0.1:{source.Port}/{database}, migr
 var runner = new ProcessStartInfo("node") { WorkingDirectory = args[0] };
 foreach (var arg in new[] { "node_modules/@playwright/test/cli.js", "test", "--config", args[1], "--reporter", "list",
     "--output", Path.Combine(args[0], ".local", "paid-browser-" + database),
-    incidents ? "incident-sources.spec.js" : farmScenario is not null ? "b942-farm-live.spec.js" :
+    serviceClosure ? "service-closure.spec.js" : incidents ? "incident-sources.spec.js" : farmScenario is not null ? "b942-farm-live.spec.js" :
         returnVisit ? "return-visit-scheduling.spec.js" : publicConsultation ? "public-consultation.spec.js" :
         siteVisitUi ? "site-visit-docker.spec.js" :
         balance ? "b942-balance-live.spec.js" :
@@ -163,7 +164,8 @@ if (incidentSetup is not null)
 {
     var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
     runner.Environment["E2E_INCIDENT_CONTEXT"] = JsonSerializer.Serialize(incidentSetup, json);
-    runner.Environment["E2E_INCIDENT_MAINTENANCE"] = JsonSerializer.Serialize(await incidentSetup.PrepareMaintenanceAsync(factory), json);
+    if (!serviceClosure)
+        runner.Environment["E2E_INCIDENT_MAINTENANCE"] = JsonSerializer.Serialize(await incidentSetup.PrepareMaintenanceAsync(factory), json);
 }
 if (monitoringSetup is not null)
 {
@@ -173,7 +175,7 @@ if (monitoringSetup is not null)
 }
 using var browser = Process.Start(runner)!;
 await browser.WaitForExitAsync();
-if (browser.ExitCode != 0 || returnVisit || notificationScroll || staffNotices || monitoring || balance || deposit || siteVisitUi || farmScenario is not null)
+if (browser.ExitCode != 0 || serviceClosure || returnVisit || notificationScroll || staffNotices || monitoring || balance || deposit || siteVisitUi || farmScenario is not null)
     return browser.ExitCode;
 await using var scope = app.Services.CreateAsyncScope();
 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
