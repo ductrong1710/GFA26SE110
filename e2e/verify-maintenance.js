@@ -22,7 +22,7 @@ export async function verifyMaintenance(owner, admin, technician, contractId, ua
   }).toPass({ timeout: 110000, intervals: [2000, 5000] })
   const jobId = await history.getByRole('link').innerText()
   await technician.goto('/app/service-jobs')
-  await technician.getByRole('button', { name: 'Mở công việc dịch vụ #' + jobId, exact: true }).click()
+  await technician.getByRole('link', { name: 'Mở công việc dịch vụ #' + jobId, exact: true }).click()
   const job = technician.getByRole('region', { name: 'Công việc dịch vụ #' + jobId, exact: true })
   await expect(job.getByText('Bảo trì · ' + uav.code + ' · Nông trại #', { exact: false })).toBeVisible()
   await expect(job.getByRole('button', { name: 'Bắt đầu công việc dịch vụ' })).toBeVisible()

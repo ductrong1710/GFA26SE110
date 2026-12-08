@@ -253,7 +253,7 @@ function IncidentForm({ onSaved, draftKey }) {
 
 function IncidentDetail({ id, parents }) {
   const { can, user, activeRole } = useAuth()
-  const { state } = useLocation()
+  const { state, search } = useLocation()
   const [notice, setNotice] = useState('')
   const query = useApiQuery(`incident:${user?.id}:${activeRole}:${id}`, signal => api.request('/api/device-incidents/' + id, { signal }), positiveId(id))
   const selected = query.data
@@ -278,7 +278,8 @@ function IncidentDetail({ id, parents }) {
       </dl>}
       {selected.missionId != null && <p><Link to={`/app/missions/${selected.missionId}`}>Nhiệm vụ liên kết #{selected.missionId}</Link></p>}
       <EvidenceImages images={selected.images} />
-      {selected.serviceJobId && <Link to={`/app/service-jobs?jobId=${selected.serviceJobId}`}>Xem công việc dịch vụ #{selected.serviceJobId}</Link>}
+      {selected.serviceJobId && <Link to={`/app/service-jobs/${selected.serviceJobId}`}
+        state={{ serviceJobParent: { to: listPath + '/' + selected.id + search, label: 'Sự cố #' + selected.id } }}>Xem công việc dịch vụ #{selected.serviceJobId}</Link>}
       {can(P.SERVICE_JOBS_MANAGE) && selected.status === 'OPEN' && !selected.serviceJobId && <ServiceJobAssignmentForm key={selected.id} incidentId={selected.id}
         needsDevice={selected.rentalDeviceAssignmentId == null && !selected.installedDevice}
         onSaved={job => {

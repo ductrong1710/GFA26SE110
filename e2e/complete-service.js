@@ -6,7 +6,7 @@ import { vietnamDateTimeInput } from '../src/utils/display.js'
 export async function completeService(owner, admin, technician, jobId, cycle, reason, work, replacement) {
   async function openJob(page) {
     await page.getByRole('link', { name: 'Bảo trì và sửa chữa', exact: true }).click()
-    await page.getByRole('button', { name: 'Mở công việc dịch vụ #' + jobId, exact: true }).click()
+    await page.getByRole('link', { name: 'Mở công việc dịch vụ #' + jobId, exact: true }).click()
   }
   await openJob(technician)
   await technician.getByRole('button', { name: 'Bắt đầu công việc dịch vụ' }).click()

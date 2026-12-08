@@ -7,6 +7,7 @@ export const appRoutes = [
   { path: 'crop-support', title: 'Hỗ trợ cây trồng', permissions: [P.CROP_SUPPORT_VIEW] },
   { path: 'maintenance-schedules', title: 'Lịch bảo trì', permissions: [P.MAINTENANCE_MANAGE] },
   { path: 'service-jobs', title: 'Công việc dịch vụ', permissions: [P.SERVICE_JOBS_VIEW] },
+  { path: 'service-jobs/:id', title: 'Chi tiết công việc dịch vụ', permissions: [P.SERVICE_JOBS_VIEW] },
   { path: 'device-incidents', title: 'Sự cố thiết bị', permissions: [P.INCIDENTS_VIEW] },
   { path: 'device-incidents/new', title: 'Báo sự cố', permissions: [P.INCIDENTS_CREATE] },
   { path: 'device-incidents/:id', title: 'Chi tiết sự cố', permissions: [P.INCIDENTS_VIEW] },

@@ -20,7 +20,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| FE | P0 | Partial | 11 | 2–3 giờ |
+| FE | P0 | Done | 11 | 2–3 giờ |
 
 **Vị trí và dữ liệu.** `DashboardPage.jsx`, `ServiceJobsPage.jsx`, `src/config/appRoutes.js`, `src/App.jsx`; API chi tiết job và POST `/api/service-jobs/{id}/start`.
 
@@ -32,6 +32,10 @@
 **Nghiệm thu.** Refresh và Back hiển thị đúng job; mở link bằng KTV khác bị Backend từ chối. Danh sách rỗng vẫn có trạng thái rõ.
 
 **Kiểm thử hoặc bằng chứng.** Chạy `tests/service-jobs.test.jsx`, `tests/maintenance-history.test.jsx` và ca Edge từ dashboard, incident, lịch sử.
+
+**Kết quả ngày 08/12/2026.** KTV mở **Công việc dịch vụ** từ dashboard, chuyển trang và mở đúng `/app/service-jobs/{id}`. Link cũ `?jobId=` chuyển đến URL mới. Tải lại giữ hồ sơ. Back hoặc breadcrumb trả về trang danh sách, sự cố hoặc lịch bảo trì ban đầu. Khi đi từ lịch bảo trì, URL lưu cả lịch đang chọn và trang lịch sử.
+
+**Bằng chứng.** 14/14 ca Vitest đạt với API mô phỏng. Một ca Edge kiểm liên kết dashboard, trang 2, tải lại, Back, breadcrumb từ hai loại hồ sơ nguồn và phản hồi `403` mô phỏng. Giao diện KTV được kiểm ở 1440, 768 và 390 px. Build Frontend đạt. Kiểm thử toàn luồng với Backend thật dành cho đợt cuối. [Ca Edge điều hướng](../../e2e/service-job-navigation.spec.js) · [Ca component công việc dịch vụ](../../tests/service-jobs.test.jsx)
 
 <a id="mf03-14"></a>
 

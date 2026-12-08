@@ -1,6 +1,6 @@
 import { displayStatus } from '../../utils/vietnamese.js'
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { useAuth } from '../../context/AuthContext'
@@ -13,37 +13,61 @@ import ServiceReports from '../../components/app/ServiceReports'
 import ServicePlan from '../../components/app/ServicePlan'
 import { DataTable, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
 import { displayTime } from '../../utils/display'
+import { positiveRouteNumber } from '../../utils/routeParams'
+
+const listPath = '/app/service-jobs'
 
 export default function ServiceJobsPage() {
-  const { can, user } = useAuth()
-  const [page, setPage] = useState(1)
+  const { id } = useParams()
   const [params, setParams] = useSearchParams()
-  const id = Number(params.get('jobId'))
-  const selectedId = Number.isSafeInteger(id) && id > 0 ? id : null
+  const { state } = useLocation()
+  const { user, activeRole } = useAuth()
+  const page = positiveRouteNumber(params.get('page'), 1)
+  const suffix = page > 1 ? '?page=' + page : ''
+  const list = { to: listPath + suffix, label: 'Danh sách công việc dịch vụ' }
+  const rawId = id ?? params.get('jobId')
+  if (rawId === null) return <ServiceJobList page={page} suffix={suffix} onPageChange={next => setParams(next > 1 ? { page: next } : {})} />
+  const jobId = positiveRouteNumber(rawId)
+  if (!jobId) return <><PageHeader title="Công việc dịch vụ" breadcrumbs={[list]} /><p role="alert">Mã công việc dịch vụ không hợp lệ.</p></>
+  if (!id) return <Navigate replace to={listPath + '/' + jobId + suffix} state={state} />
+  return <ServiceJobDetail key={`${user?.id}:${activeRole}:${jobId}`} jobId={jobId} parent={state?.serviceJobParent ?? list} />
+}
+
+function ServiceJobList({ page, suffix, onPageChange }) {
+  const query = useApiQuery(`service-jobs:${page}`, signal => api.request('/api/service-jobs', { query: { page }, signal }))
+  return <><PageHeader title="Bảo trì và sửa chữa" description="Lịch sửa chữa và bảo trì được phân công." />
+    <DataTable caption="Bảo trì và sửa chữa" rows={query.data?.items ?? []} loading={query.loading}
+      error={query.error?.message} errorAction={<button type="button" onClick={query.reload}>Thử lại</button>}
+      emptyState={<p>{page > 1 ? <>Trang này chưa có công việc dịch vụ. <Link to={listPath}>Về trang đầu</Link></> : 'Chưa có công việc dịch vụ.'}</p>} columns={[
+        { key: 'id', header: 'Công việc' }, { key: 'deviceCode', header: 'Thiết bị' }, { key: 'type', header: 'Loại', render: displayStatus },
+        { key: 'scheduledAt', header: 'Lịch hẹn', render: displayTime }, { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} /> },
+        { key: 'action', header: 'Thao tác', render: (_, row) => <Link to={listPath + '/' + row.id + suffix}>Mở công việc dịch vụ #{row.id}</Link> },
+      ]} footer={query.data?.pagination.totalItems > 0 && <TablePagination {...query.data.pagination} page={page} onPageChange={onPageChange}
+        disabled={query.loading} label="Phân trang công việc dịch vụ" />} />
+  </>
+}
+
+function ServiceJobDetail({ jobId, parent }) {
+  const { can, user } = useAuth()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const query = useApiQuery(`service-jobs:${page}`, signal => api.request('/api/service-jobs', { query: { page }, signal }))
-  const detail = useApiQuery(`service-job:${selectedId}`, signal => api.request(`/api/service-jobs/${selectedId}`, { signal }), Boolean(selectedId))
+  const detail = useApiQuery(`service-job:${jobId}`, signal => api.request(`/api/service-jobs/${jobId}`, { signal }))
   const selected = detail.data
   const setSelected = detail.replaceData
-  function open(id) {
-    setError('')
-    if (id !== selectedId) setParams(previous => {
-      const next = new URLSearchParams(previous)
-      next.set('jobId', id)
-      return next
-    })
-  }
+  const canWork = selected && can(P.SERVICE_JOBS_WORK) && selected.technicianId === user?.id
   async function start() {
     if (pending) return
     setPending(true); setError('')
-    try { setSelected(await api.request(`/api/service-jobs/${selected.id}/start`, { method: 'POST', body: { expectedRevision: selected.revision } })); query.reload() }
-    catch (cause) { setError(cause.message) } finally { setPending(false) }
+    try {
+      setSelected(await api.request(`/api/service-jobs/${jobId}/start`, { method: 'POST', body: { expectedRevision: selected.revision } }))
+    } catch (cause) {
+      setError(cause.message)
+      if (cause.status === 403 || cause.status === 409) detail.reload()
+    } finally { setPending(false) }
   }
-  return <><PageHeader title="Bảo trì và sửa chữa" description="Lịch sửa chữa và bảo trì được phân công." />
-    <ApiState loading={query.loading} error={query.error} reload={query.reload} />
+  return <><PageHeader title={`Công việc dịch vụ #${jobId}`} breadcrumbs={[parent]} />
     <ApiState loading={detail.loading} error={detail.error} reload={detail.reload} />
-    {pending && <p role="status">Đang tải công việc dịch vụ…</p>}{error && <p role="alert">{error}</p>}
+    {pending && <p role="status">Đang bắt đầu công việc…</p>}{error && <p role="alert">{error}</p>}
     {selected && <SectionCard title={`Công việc dịch vụ #${selected.id}`} actions={<StatusBadge status={selected.status} />}>
       <p>{displayStatus(selected.type)} · {selected.deviceCode} · Nông trại #{selected.farmId}</p><p>{selected.installationLocation}</p>
       {selected.installedDevice && <p>{selected.installedDevice.name} · {selected.installedDevice.sku} · {selected.installedDevice.serial} · {selected.installedDevice.farmName}
@@ -54,23 +78,15 @@ export default function ServiceJobsPage() {
       </li>)}</ol></section>}
       <p>Kỹ thuật viên #{selected.technicianId} · {displayTime(selected.scheduledAt)}{selected.scheduledEndAt && ' đến ' + displayTime(selected.scheduledEndAt)} (giờ Việt Nam)</p>
       <p style={{ whiteSpace: 'pre-wrap' }}>{selected.description}</p><EvidenceImages images={selected.images} />
-      {can(P.SERVICE_JOBS_WORK) && selected.technicianId === user?.id && selected.status === 'ASSIGNED' && <button disabled={pending} onClick={start}>Bắt đầu công việc dịch vụ</button>}
-      {can(P.SERVICE_JOBS_MANAGE) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK', 'CLOSED'].includes(selected.status) && <ServiceJobAssignmentForm key={`${selected.id}:${selected.revision}`} job={selected} onSaved={row => { setSelected(row); query.reload() }} />}
+      {canWork && selected.status === 'ASSIGNED' && <button className="app-ui-button app-ui-button--primary" disabled={pending} onClick={start}>Bắt đầu công việc dịch vụ</button>}
+      {can(P.SERVICE_JOBS_MANAGE) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK', 'CLOSED'].includes(selected.status) && <ServiceJobAssignmentForm key={selected.revision} job={selected} onSaved={setSelected} />}
       <h3>Lịch sử công việc</h3><ol>{selected.history.map(item => <li key={item.id}><strong>{displayStatus(item.action)}</strong> · {displayTime(item.createdAt)} · Người dùng #{item.userId}
         <p>Kỹ thuật viên #{item.technicianId} · {displayTime(item.scheduledAt)}</p><p>{item.note}</p></li>)}</ol>
-      <ServiceReports key={selected.id} job={selected} canConfirm={can(P.SERVICE_JOBS_CONFIRM)} canReview={can(P.SERVICE_JOBS_MANAGE)} onUpdated={row => { setSelected(row); query.reload() }} />
-      {(can(P.SERVICE_JOBS_MANAGE) || (can(P.SERVICE_JOBS_WORK) && selected.technicianId === user?.id)) && <ServicePlan key={`plan:${selected.id}:${selected.revision}`} job={selected}
-        canWork={can(P.SERVICE_JOBS_WORK) && selected.technicianId === user?.id} canReview={can(P.SERVICE_JOBS_MANAGE)}
-        onUpdated={row => { setSelected(row); query.reload() }}>
-        {ready => ready && can(P.SERVICE_JOBS_WORK) && selected.technicianId === user?.id && ['IN_PROGRESS', 'REWORK'].includes(selected.status) &&
-          <ServiceReportForm job={selected} onSaved={() => { detail.reload(); query.reload() }} />}
+      <ServiceReports job={selected} canConfirm={can(P.SERVICE_JOBS_CONFIRM)} canReview={can(P.SERVICE_JOBS_MANAGE)} onUpdated={setSelected} />
+      {(can(P.SERVICE_JOBS_MANAGE) || canWork) && <ServicePlan key={'plan:' + selected.revision} job={selected}
+        canWork={canWork} canReview={can(P.SERVICE_JOBS_MANAGE)} onUpdated={setSelected}>
+        {ready => ready && canWork && ['IN_PROGRESS', 'REWORK'].includes(selected.status) && <ServiceReportForm job={selected} onSaved={detail.reload} />}
       </ServicePlan>}
     </SectionCard>}
-    <DataTable caption="Bảo trì và sửa chữa" rows={query.data?.items ?? []} loading={query.loading} columns={[
-      { key: 'id', header: 'Công việc' }, { key: 'deviceCode', header: 'Thiết bị' }, { key: 'type', header: 'Loại', render: displayStatus },
-      { key: 'scheduledAt', header: 'Lịch hẹn', render: displayTime }, { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} /> },
-      { key: 'action', header: 'Thao tác', render: (_, row) => <button disabled={pending} onClick={() => open(row.id)}>Mở công việc dịch vụ #{row.id}</button> },
-    ]} footer={query.data?.pagination.totalItems > 0 && <TablePagination page={page} totalPages={query.data.pagination.totalPages} pageSize={query.data.pagination.pageSize}
-      totalItems={query.data.pagination.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang công việc dịch vụ" />} />
   </>
 }

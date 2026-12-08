@@ -1,4 +1,4 @@
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { act, cleanup, fireEvent, render as renderComponent, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import ServiceJobAssignmentForm from '../src/components/app/ServiceJobAssignmentForm'
@@ -91,11 +91,12 @@ test('technician starts the assigned service job with the current revision', asy
   const job = { id: 8, technicianId: 3, revision: 1, type: 'REPAIR', status: 'ASSIGNED', history: [], images: [] }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => options.method === 'POST'
     ? { ...job, status: 'IN_PROGRESS', revision: 2 } : path.endsWith('/plans') ? [] : path.endsWith('/8') ? job : { items: [job], pagination: { totalItems: 1 } })
-  render(<ServiceJobsPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Mở công việc dịch vụ #8' }))
+  renderJobs('/app/service-jobs?page=2')
+  fireEvent.click(await screen.findByRole('link', { name: 'Mở công việc dịch vụ #8' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Bắt đầu công việc dịch vụ' }))
   await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Bắt đầu công việc dịch vụ' })).toBeNull())
   expect(request).toHaveBeenCalledWith('/api/service-jobs/8/start', { method: 'POST', body: { expectedRevision: 1 } })
+  expect(screen.getByRole('link', { name: 'Danh sách công việc dịch vụ' }).getAttribute('href')).toBe('/app/service-jobs?page=2')
 })
 
 test('service report submission refreshes the selected job and removes the submitted form', async () => {
@@ -106,8 +107,7 @@ test('service report submission refreshes the selected job and removes the submi
     if (path.endsWith('/8')) return job
     return { items: path.endsWith('/reports') ? [] : [job], pagination: { totalItems: 1 } }
   })
-  render(<ServiceJobsPage />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Mở công việc dịch vụ #8' }))
+  renderJobs('/app/service-jobs/8')
   await screen.findByRole('button', { name: 'Gửi báo cáo dịch vụ' })
   for (const label of ['Nguyên nhân', 'Công việc đã thực hiện', 'Linh kiện đã sử dụng', 'Kết quả kiểm tra', 'Ghi chú'])
     fireEvent.change(screen.getByLabelText(label), { target: { value: 'Recorded work' } })
@@ -123,10 +123,18 @@ test('service report submission refreshes the selected job and removes the submi
 
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
 
+function renderJobs(url) {
+  return renderComponent(<MemoryRouter initialEntries={[url]}><Routes>
+    <Route path="/app/service-jobs" element={<ServiceJobsPage />} />
+    <Route path="/app/service-jobs/:id" element={<ServiceJobsPage />} />
+  </Routes></MemoryRouter>)
+}
+
 test('opens the service job linked from maintenance history', async () => {
   const job = { id: 8, technicianId: 3, revision: 1, type: 'MAINTENANCE', status: 'ASSIGNED', history: [], images: [] }
   const request = vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/plans') ? [] : path === '/api/service-jobs/8' ? job : { items: [], pagination: { totalItems: 0 } })
-  renderComponent(<MemoryRouter initialEntries={['/app/service-jobs?jobId=8']}><ServiceJobsPage /></MemoryRouter>)
+  renderJobs('/app/service-jobs?jobId=8')
   expect(await screen.findByRole('button', { name: 'Bắt đầu công việc dịch vụ' })).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/service-jobs/8', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+  expect(request).not.toHaveBeenCalledWith('/api/service-jobs', expect.anything())
 })
