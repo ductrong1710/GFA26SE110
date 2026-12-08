@@ -90,11 +90,11 @@ export default function SettingsPage() {
     } },
     { key: 'sku', header: 'SKU', render: (_, entry) => <strong>{entry.sku || '—'}</strong> },
     { key: 'title', header: 'Tên thiết bị', render: (_, entry) => <strong className="content-table-title">{entry.title}</strong> },
-    { key: 'model', header: 'Model', render: (_, entry) => entry.model || '—' },
+    { key: 'model', header: 'Mẫu thiết bị', render: (_, entry) => entry.model || '—' },
     { key: 'measurementsJson', header: 'Thông số đo', render: measureLabels },
     { key: 'rent', header: 'Giá thuê/tháng', render: (_, entry) => entry.estimatedMonthlyRentVnd == null ? '—' : formatVnd(entry.estimatedMonthlyRentVnd) },
     { key: 'stock', header: 'Khả dụng', render: (_, entry) => stock.data?.find(product => product.publicContentId === entry.id)?.availableQuantity ?? '—' },
-    { key: 'published', header: 'Homepage', render: (_, entry) => entry.published ? 'Đang hiển thị' : 'Đã ẩn' },
+    { key: 'published', header: 'Trang chủ', render: (_, entry) => entry.published ? 'Đang hiển thị' : 'Đã ẩn' },
     { key: 'actions', header: 'Thao tác', render: (_, entry) => <div className="content-table-actions"><button className="app-ui-button" type="button" onClick={() => openDetails(entry)}>Xem chi tiết</button></div> },
   ] : [
     { key: 'title', header: 'Tiêu đề', render: (_, entry) => <strong className="content-table-title">{entry.title}</strong> },
@@ -120,7 +120,7 @@ export default function SettingsPage() {
   return <>
   <main className="app-ui app-ui-page content-management">
     <PageHeader eyebrow="QUẢN TRỊ HOMEPAGE" title="Nội dung công khai" description={isContactTab
-      ? 'Cập nhật Zalo, Messenger và số điện thoại hiển thị trên Homepage.'
+      ? 'Cập nhật Zalo, Messenger và số điện thoại hiển thị trên trang chủ.'
       : 'Quản lý thiết bị, dịch vụ và các thông tin khách hàng nhìn thấy trên homepage.'}
       actions={!isContactTab && <button className="app-ui-button app-ui-button--primary" disabled={pending || Boolean(editing)} onClick={() => setEditing(filter === 'DEVICE' ? 'new-device' : 'new')}>{filter === 'DEVICE' ? 'Đăng sản phẩm' : '＋ Tạo nội dung'}</button>} />
     {(editing === 'new-device' || editing?.kind === 'DEVICE') && !isContactTab && <DevicePublicationDialog
@@ -134,7 +134,7 @@ export default function SettingsPage() {
         onCancel={() => setEditing(null)} onDevice={() => setEditing('new-device')} />
     </ManagementDialog>}
     {error && <p className="content-management-alert" role="alert">{error}</p>}
-    <section className="content-list-panel" aria-label={isContactTab ? 'Quản lý liên hệ nhanh' : 'Danh sách nội dung Homepage'}>
+    <section className="content-list-panel" aria-label={isContactTab ? 'Quản lý liên hệ nhanh' : 'Danh sách nội dung trang chủ'}>
       {!isContactTab && <div className="content-list-heading"><div><p className="app-ui-eyebrow">DANH MỤC</p><h2 id="content-list-heading">{filter === 'DEVICE' ? 'Thiết bị công khai' : 'Nội dung homepage'}</h2></div>
         <span>{filteredItems.length} mục</span></div>}
       <div className="content-category-filters" aria-label="Lọc danh mục">
@@ -145,12 +145,12 @@ export default function SettingsPage() {
       </div>
       {isContactTab ? <QuickContactSettings /> : <>
         <label className="content-catalog-search">Tìm theo tên, SKU hoặc model<input value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} /></label>
-        <DataTable className="content-management-table" caption={filter === 'DEVICE' ? 'Danh mục thiết bị' : 'Nội dung Homepage'} columns={columns} rows={items}
+        <DataTable className="content-management-table" caption={filter === 'DEVICE' ? 'Danh mục thiết bị' : 'Nội dung trang chủ'} columns={columns} rows={items}
           loading={list.loading} error={list.error} errorAction={<button className="app-ui-button" type="button" onClick={list.reload}>Thử lại</button>}
           emptyState={<div className="content-empty-state"><strong>Chưa có nội dung trong danh mục này</strong>
             <span>Tạo một mục mới để bắt đầu quản lý nội dung homepage.</span></div>} />
         {filteredItems.length > 0 && <TablePagination page={page} totalPages={pageCount} pageSize={PAGE_SIZE}
-          totalItems={filteredItems.length} onPageChange={setPage} disabled={Boolean(editing)} label="Phân trang nội dung Homepage" />}
+          totalItems={filteredItems.length} onPageChange={setPage} disabled={Boolean(editing)} label="Phân trang nội dung trang chủ" />}
       </>}
     </section>
   </main>
@@ -160,7 +160,7 @@ export default function SettingsPage() {
       <dl className="management-detail-grid">
         <div><dt>Tiêu đề</dt><dd>{details.title}</dd></div>
         <div><dt>Danh mục</dt><dd>{categories[details.kind]}</dd></div>
-        <div><dt>Trạng thái</dt><dd>{details.published ? 'Đang hiển thị trên Homepage' : 'Đã ẩn khỏi Homepage'}</dd></div>
+        <div><dt>Trạng thái</dt><dd>{details.published ? 'Đang hiển thị trên trang chủ' : 'Đã ẩn khỏi trang chủ'}</dd></div>
         {details.estimatedMonthlyRentVnd != null && <div><dt>Giá thuê</dt><dd>{formatVnd(details.estimatedMonthlyRentVnd)} / tháng</dd></div>}
         {details.kind === 'DEVICE' && <>
           <div><dt>SKU</dt><dd>{detailType?.sku ?? details.sku ?? '—'}</dd></div>

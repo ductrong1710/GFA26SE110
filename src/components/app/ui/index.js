@@ -1,4 +1,5 @@
 export { default as PageHeader } from './PageHeader'
+export { default as PageTitle } from './PageTitle'
 export { default as StatCard } from './StatCard'
 export { default as StatusBadge } from './StatusBadge'
 export { default as ProgressBar } from './ProgressBar'

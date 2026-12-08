@@ -33,13 +33,13 @@ function RenewalRequest({ request, admin, action, open, file, reload, busy }) {
   const time = remaining > 0 ? [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60]
     .map(value => String(value).padStart(2, '0')).join(':') : null
   return <details className="rental-equipment-group" open={!closed.includes(status)}>
-    <summary>#{id} · {duration} · {labels[status] ?? status}</summary>
+    <summary>#{id} · {duration} · {labels[status] ?? 'Không xác định'}</summary>
     <dl className="rental-finance">
       <div><dt>Kỳ cũ kết thúc</dt><dd>{displayVietnameseTime(quote.oldEndsAt)}</dd></div>
       <div><dt>{request.effectiveFrom ? 'Kỳ gia hạn' : 'Kỳ gia hạn dự kiến'}</dt>
         <dd>{displayVietnameseTime(request.effectiveFrom ?? quote.estimatedStartAt)} – {displayVietnameseTime(request.effectiveUntil ?? quote.estimatedEndAt)}</dd></div>
-      <div><dt>Thiết bị trong Zone</dt><dd>{formatVnd(quote.zoneVnd)}</dd></div>
-      {quote.farmVnd > 0 && <div><dt>Tài sản dùng chung cấp Farm</dt><dd>{formatVnd(quote.farmVnd)}</dd></div>}
+      <div><dt>Thiết bị trong khu vực</dt><dd>{formatVnd(quote.zoneVnd)}</dd></div>
+      {quote.farmVnd > 0 && <div><dt>Tài sản dùng chung cấp nông trại</dt><dd>{formatVnd(quote.farmVnd)}</dd></div>}
       <div><dt>Tổng báo giá v{request.version}</dt><dd>{formatVnd(request.amountVnd)}</dd></div>
       {!closed.includes(status) && deadlineAt && <div><dt>Hạn xử lý</dt><dd>{displayVietnameseTime(deadlineAt)}{time && ' · ' + time}</dd></div>}
     </dl>
@@ -122,7 +122,7 @@ export default function RentalRenewals({ endpoint, file, reloadContract }) {
 
   const open = (kind, request) => { setError(''); setDialog({ kind, request }) }
   return <div ref={anchor} id="rental-renewals">
-    <SectionCard title="Gia hạn thuê theo Zone">
+    <SectionCard title="Gia hạn thuê theo khu vực">
       <ApiState vietnamese {...query} />
       {error && !dialog && <p role="alert">{error}</p>}
       {zone && <>

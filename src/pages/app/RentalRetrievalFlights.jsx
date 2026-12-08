@@ -47,18 +47,18 @@ function FlightPlan({ row, zone, path, reload }) {
   }
   return <form className="management-form retrieval-form" onSubmit={submit}>
     <ApiState vietnamese {...query} />
-    <label>UAV và Gateway<select value={gateway} onChange={e => {
+    <label>UAV và bộ thu dữ liệu<select value={gateway} onChange={e => {
       setGateway(e.target.value)
       setSelected(options.find(x => x.gatewayId === Number(e.target.value))?.targets.map(x => x.id) ?? [])
     }} required>
-      <option value="">Chọn thiết bị đang phục vụ Zone</option>{options.map(x => <option key={x.gatewayId} value={x.gatewayId}>{x.uav} · {x.gateway}</option>)}
+      <option value="">Chọn thiết bị đang phục vụ khu vực</option>{options.map(x => <option key={x.gatewayId} value={x.gatewayId}>{x.uav} · {x.gateway}</option>)}
     </select></label>
     {equipment && <>
       <div className="retrieval-grid">
         <label>Bắt đầu bay (UTC+7)<input type="datetime-local" name="start" required /></label>
         <label>Kết thúc dự kiến (UTC+7)<input type="datetime-local" name="end" required /></label>
       </div>
-      <p>Nhập tọa độ cục bộ theo điểm cất cánh và lộ trình đã kiểm tra tại Farm.</p>
+      <p>Nhập tọa độ cục bộ theo điểm cất cánh và lộ trình đã kiểm tra tại nông trại.</p>
       <div key={equipment.gatewayId} className="retrieval-grid">{equipment.targets.map(target => <fieldset key={target.id}>
         <legend><label><input type="checkbox" checked={selected.includes(target.id)} onChange={event => {
           setSelected(event.target.checked ? [...selected, target.id] : selected.filter(id => id !== target.id))
@@ -96,7 +96,7 @@ function LaunchPanel({ flight, path, reload }) {
   const canApprove = ['AWAITING_CONFIRMATION', 'WAITING_FOR_TIME', 'READY_TO_START'].includes(view?.state) && view?.session
   return <div className="retrieval-form">
     <ApiState vietnamese {...launch} />
-    {view && <p>{launchStates[view.state] ?? 'Chờ thông tin cất cánh từ Gateway'}
+    {view && <p>{launchStates[view.state] ?? 'Chờ thông tin cất cánh từ bộ thu dữ liệu'}
       {view.scheduledStartAt && ' · ' + time(view.scheduledStartAt)}</p>}
     {canApprove && <>
       <label><input type="checkbox" checked={ready} onChange={e => setReady(e.target.checked)} /> Thiết bị đã sẵn sàng trên mặt đất</label>
@@ -113,14 +113,14 @@ export default function RentalRetrievalFlights({ row, admin, reload }) {
   const mayPlan = !admin && row.actions.includes('flight-plan')
   const shows = row.requiredFlights.length || row.flights.length
   return <>
-    {shows ? <p>Bay kỹ thuật miễn phí. Kết quả dựa trên Mission và số đo hợp lệ do Gateway đồng bộ.</p> :
-      <p className="retrieval-muted">Chưa có Zone cần bay kiểm tra cho chuyến này.</p>}
+    {shows ? <p>Bay kỹ thuật miễn phí. Kết quả dựa trên nhiệm vụ bay và số đo hợp lệ do bộ thu dữ liệu đồng bộ.</p> :
+      <p className="retrieval-muted">Chưa có khu vực cần bay kiểm tra cho chuyến này.</p>}
     {row.requiredFlights.map(zone => {
       const flights = row.flights.filter(flight => flight.zoneId === zone.zoneId)
       return <details key={zone.zoneId} open>
         <summary>{zone.name} · {flights.length ? statuses[flights[0].status] : 'Cần bay kiểm tra'}</summary>
         {flights.map(flight => <div key={flight.id} className="retrieval-flight">
-          <Tag>Mission #{flight.id}</Tag>{statuses[flight.status]}{flight.completedAt && ' · ' + time(flight.completedAt)}
+          <Tag>Nhiệm vụ bay #{flight.id}</Tag>{statuses[flight.status]}{flight.completedAt && ' · ' + time(flight.completedAt)}
           {flight.targetCount > 0 && <p>Đã thu {flight.collectedTargets}/{flight.targetCount} cảm biến · {flight.validReadings} số đo hợp lệ</p>}
           {flight.failureReason && <p role="status">{flight.failureReason}</p>}
           {!admin && flight.status === 'SCHEDULED' && <LaunchPanel flight={flight} path={path} reload={reload} />}
@@ -130,6 +130,6 @@ export default function RentalRetrievalFlights({ row, admin, reload }) {
       </details>
     })}
     {row.flights.filter(flight => !row.requiredFlights.some(zone => zone.zoneId === flight.zoneId)).map(flight =>
-      <p key={flight.id}><Tag>Mission #{flight.id}</Tag>{statuses[flight.status]}{flight.completedAt && ' · ' + time(flight.completedAt)}</p>)}
+      <p key={flight.id}><Tag>Nhiệm vụ bay #{flight.id}</Tag>{statuses[flight.status]}{flight.completedAt && ' · ' + time(flight.completedAt)}</p>)}
   </>
 }

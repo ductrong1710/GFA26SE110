@@ -41,7 +41,7 @@ function DeviceList({ devices, zones }) {
   if (!devices.length) return <p className="retrieval-muted">Không có thiết bị.</p>
   return <ul className="retrieval-list">{devices.map(device => <li key={device.setupId}>
     <strong>{device.name}</strong><span>{device.serial} · {device.sku || '—'}</span>
-    <span>{device.zoneId ? zones.find(zone => zone.zoneId === device.zoneId)?.name : 'Dùng chung cấp Farm'}</span>
+    <span>{device.zoneId ? zones.find(zone => zone.zoneId === device.zoneId)?.name : 'Dùng chung cấp nông trại'}</span>
   </li>)}</ul>
 }
 
@@ -49,8 +49,8 @@ function Overview({ admin, rental }) {
   const query = useApiQuery(retrievalApi, signal => api.request(retrievalApi, { signal }))
   const data = query.data
   return <>
-    <PageHeader title="Thu hồi thiết bị" description={admin ? 'Kiểm tra kỳ thuê, phân công KTV và theo dõi từng serial về kho.' :
-      'Xem lịch công tác và ghi nhận tình trạng thiết bị tại Farm.'} />
+    <PageHeader title="Thu hồi thiết bị" description={admin ? 'Kiểm tra kỳ thuê, phân công KTV và theo dõi từng số sê-ri về kho.' :
+      'Xem lịch công tác và ghi nhận tình trạng thiết bị tại nông trại.'} />
     <ApiState vietnamese {...query} />
     {admin && rental && <Scope rental={rental} />}
     {admin && data && <SectionCard title="Hợp đồng cần theo dõi thu hồi">
@@ -83,13 +83,13 @@ function Scope({ rental, work, embedded = false }) {
         <span>{zone.eligible ? 'Đủ điều kiện xét thu hồi' : 'Chưa đủ điều kiện thu hồi'}
           {renewal[zone.renewalStatus] && ' · ' + renewal[zone.renewalStatus]}</span>
       </li>)}</ul>
-      <details open><summary>Serial có thể đưa vào chuyến ({devices.length})</summary>
+      <details open><summary>Số sê-ri có thể đưa vào chuyến ({devices.length})</summary>
         <DeviceList devices={devices} zones={row.zones} /></details>
-      <details><summary>Thiết bị được giữ tại Farm ({row.protected.length})</summary>
+      <details><summary>Thiết bị được giữ tại nông trại ({row.protected.length})</summary>
         <DeviceList devices={row.protected} zones={row.zones} /></details>
-      <details><summary>Serial đã có chuyến ({row.inProgress.length})</summary>
+      <details><summary>Số sê-ri đã có chuyến ({row.inProgress.length})</summary>
         <DeviceList devices={row.inProgress} zones={row.zones} /></details>
-      <details><summary>Serial đã tháo ({row.recovered?.length ?? 0})</summary>
+      <details><summary>Số sê-ri đã tháo ({row.recovered?.length ?? 0})</summary>
         <DeviceList devices={row.recovered ?? []} zones={row.zones} /></details>
       {!!devices.length && <ScheduleForm key={rental + ':' + (work?.revision || 0)} row={row} devices={devices} work={work} />}
     </>}
@@ -149,14 +149,14 @@ function ScheduleForm({ row, devices, work, technical = false }) {
         checked={selection.includes(zone.zoneId)} onChange={event => setSelection(event.target.checked ?
           [...selection, zone.zoneId] : selection.filter(id => id !== zone.zoneId))} />{zone.name}</label>)}
       {devices.some(device => device.zoneId == null) && <label className="rental-consent"><input type="checkbox" disabled={!!work}
-        checked={shared} onChange={event => setShared(event.target.checked)} />Thiết bị dùng chung cấp Farm</label>}
+        checked={shared} onChange={event => setShared(event.target.checked)} />Thiết bị dùng chung cấp nông trại</label>}
     </fieldset>}
     <ApiState vietnamese {...offices} />
     <div className="retrieval-grid">
       <label>Trụ sở<select name="officeCode" value={values.officeCode} onChange={change} required>
         <option value="">Chọn trụ sở</option>{(offices.data ?? []).map(office => <option key={office.code} value={office.code}>{office.label}</option>)}
       </select></label>
-      <label>Giờ hẹn tại Farm (UTC+7)<input name="appointmentAt" type="datetime-local" value={values.appointmentAt} onChange={change} required /></label>
+      <label>Giờ hẹn tại nông trại (UTC+7)<input name="appointmentAt" type="datetime-local" value={values.appointmentAt} onChange={change} required /></label>
       <label>Thời gian chuẩn bị (phút)<input name="preparation" type="number" step="1" min="0" value={values.preparation} onChange={change} required /></label>
       <label>Thời gian làm việc (phút)<input name="duration" type="number" step="1" min="1" value={values.duration} onChange={change} required /></label>
     </div>
@@ -208,7 +208,7 @@ function DeviceCard({ row, item, open }) {
     <div>
       <h3>{device.name}</h3>
       <p><strong>{device.serial}</strong> · {device.sku || '—'}</p>
-      <p>{row.zones.find(zone => zone.zoneId === device.zoneId)?.name || 'Dùng chung cấp Farm'}
+      <p>{row.zones.find(zone => zone.zoneId === device.zoneId)?.name || 'Dùng chung cấp nông trại'}
         {device.latitude != null && device.longitude != null && ' · ' + device.latitude + ', ' + device.longitude}</p>
       {device.locationNote && <p>{device.locationNote}</p>}
       <Tag>{outcomes[item.outcome]}</Tag>
@@ -252,13 +252,13 @@ function WorkDialog({ row, action, item, close, reload }) {
   return <ManagementDialog title={actionLabels[action]} closeLabel="Đóng" closeDisabled={busy} onClose={close}>
     <form className="management-form" onSubmit={send}>
       {item && <p>{item.device.name} · <strong>{item.device.serial}</strong></p>}
-      {action === 'record' && <label>Tình trạng tại Farm<select value={outcome} onChange={e => setOutcome(e.target.value)} required disabled={!!item.removedAt}>
+      {action === 'record' && <label>Tình trạng tại nông trại<select value={outcome} onChange={e => setOutcome(e.target.value)} required disabled={!!item.removedAt}>
         <option value="">Chọn kết quả</option>{Object.entries(outcomes).filter(([key]) => key !== 'Pending')
           .map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>}
       {action === 'inspect' && <label>Kết quả kiểm kê<select value={condition} onChange={e => setCondition(e.target.value)} required>
         <option value="">Chọn tình trạng</option><option value="Available" disabled={item.outcome === 'Damaged'}>Tốt, nhập kho khả dụng</option>
         <option value="WaitingRepair">Chờ kiểm tra hoặc sửa chữa</option></select></label>}
-      <label>{action === 'complete' && noteRequired ? 'Phương án xử lý serial còn lại' : 'Ghi chú'}<textarea value={note}
+      <label>{action === 'complete' && noteRequired ? 'Phương án xử lý số sê-ri còn lại' : 'Ghi chú'}<textarea value={note}
         onChange={event => setNote(event.target.value)} maxLength={2000} required={noteRequired} /></label>
       {['arrive', 'record', 'submit'].includes(action) && <EvidenceImages images={images} onChange={setImages} onBusyChange={setReading} vietnamese />}
       {error && <p role="alert">{error}</p>}
@@ -314,7 +314,7 @@ function Work({ id, admin }) {
                 row={{ ...visit, fieldFinishedAt: visit.finishedAt }} />
             </details>)}
             <ul className="retrieval-list">{[...row.history].reverse().map(event =>
-            <li key={event.revision}><strong>{historyLabels[event.action] || actionLabels[event.action] || event.action}</strong>
+            <li key={event.revision}><strong>{historyLabels[event.action] || actionLabels[event.action] || 'Cập nhật chuyến thu hồi'}</strong>
               <span>{time(event.at)} · Người dùng #{event.actorId}</span>
               <div>{event.data?.note && <p>{event.data.note}</p>}
                 {event.data?.images?.length > 0 && <EvidenceImages images={event.data.images} vietnamese />}</div></li>)}</ul></> },

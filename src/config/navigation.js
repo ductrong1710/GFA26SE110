@@ -2,7 +2,7 @@ import { hasAnyPermission, PERMISSIONS as P } from './permissions.js'
 import { ROLES } from './roles.js'
 
 export const navigation = [
-  { path: '/app/dashboard', label: 'Dashboard', icon: 'grid', group: 'Workspace', permissions: [P.DASHBOARD_VIEW] },
+  { path: '/app/dashboard', label: 'Tổng quan', icon: 'grid', group: 'Workspace', permissions: [P.DASHBOARD_VIEW] },
   { path: '/app/payments', label: 'Quản lý thanh toán', icon: 'report', group: 'Workspace', permissions: [P.USERS_MANAGE] },
   { path: '/app/uav-services', label: 'Dịch vụ UAV', icon: 'drone', group: 'Operations', permissions: [P.UAV_SERVICES_VIEW] },
   { path: '/app/consultations', label: 'Tư vấn', icon: 'users', group: 'Workspace', permissions: [P.CONSULTATIONS_VIEW] },
@@ -14,23 +14,25 @@ export const navigation = [
   { path: '/app/rental-contracts', label: 'Hợp đồng thuê', icon: 'report', group: 'Operations', permissions: [P.RENTALS_VIEW] },
   { path: '/app/rental-supplements', label: 'Thuê bổ sung thiết bị', icon: 'report', group: 'Operations', permissions: [P.RENTAL_SUPPLEMENTS] },
   { path: '/app/crop-conversions', label: 'Chuyển đổi cây trồng', icon: 'report', group: 'Operations', permissions: [P.RENTAL_SUPPLEMENTS] },
-  { path: '/app/service-jobs', label: 'Service jobs', icon: 'devices', group: 'Operations', permissions: [P.SERVICE_JOBS_VIEW] },
-  { path: '/app/maintenance-schedules', label: 'Maintenance schedules', icon: 'devices', group: 'Operations', permissions: [P.MAINTENANCE_MANAGE] },
-  { path: '/app/device-incidents', label: 'Device incidents', icon: 'alert', group: 'Operations', permissions: [P.INCIDENTS_VIEW] },
-  { path: '/app/crop-seasons', label: 'Crop seasons', icon: 'report', group: 'Operations', permissions: [P.CROP_SEASONS_VIEW] },
-  { path: '/app/crop-support', label: 'Crop support', icon: 'report', group: 'Operations', permissions: [P.CROP_SUPPORT_VIEW] },
-  { path: '/app/farms', label: 'Farms & Zones', icon: 'map', group: 'Workspace', permissions: [P.FARMS_VIEW] },
-  { path: '/app/sensors', label: 'Sensor Nodes', icon: 'sensor', group: 'Workspace', permissions: [P.SENSORS_VIEW] },
-  { path: '/app/sensor-data', label: 'Sensor Data', icon: 'database', group: 'Workspace', permissions: [P.SENSOR_DATA_VIEW] },
-  { path: '/app/devices', label: 'UAVs & Gateways', icon: 'drone', group: 'Operations', permissions: [P.DEVICES_VIEW] },
-  { path: '/app/missions', label: 'Missions', icon: 'mission', group: 'Operations', permissions: [P.MISSIONS_VIEW] },
-  { path: '/app/alerts', label: 'Alerts', icon: 'alert', group: 'Operations', permissions: [P.ALERTS_VIEW, P.ALERTS_VIEW_RELATED] },
-  { path: '/app/reports', label: 'Reports', icon: 'report', group: 'Operations', permissions: [P.REPORTS_VIEW] },
+  { path: '/app/service-jobs', label: 'Công việc dịch vụ', icon: 'devices', group: 'Operations', permissions: [P.SERVICE_JOBS_VIEW] },
+  { path: '/app/maintenance-schedules', label: 'Lịch bảo trì', icon: 'devices', group: 'Operations', permissions: [P.MAINTENANCE_MANAGE] },
+  { path: '/app/device-incidents', label: 'Sự cố thiết bị', icon: 'alert', group: 'Operations', permissions: [P.INCIDENTS_VIEW] },
+  { path: '/app/crop-seasons', label: 'Mùa vụ', icon: 'report', group: 'Operations', permissions: [P.CROP_SEASONS_VIEW] },
+  { path: '/app/crop-support', label: 'Hỗ trợ cây trồng', icon: 'report', group: 'Operations', permissions: [P.CROP_SUPPORT_VIEW] },
+  { path: '/app/farms', label: 'Nông trại và khu vực', icon: 'map', group: 'Workspace', permissions: [P.FARMS_VIEW] },
+  { path: '/app/sensors', label: 'Quản lý nút cảm biến', icon: 'sensor', group: 'Workspace', permissions: [P.SENSORS_VIEW] },
+  { path: '/app/sensor-data', label: 'Dữ liệu cảm biến', icon: 'database', group: 'Workspace', permissions: [P.SENSOR_DATA_VIEW] },
+  { path: '/app/devices', label: 'Thiết bị bay và bộ thu dữ liệu', icon: 'drone', group: 'Operations', permissions: [P.DEVICES_VIEW] },
+  { path: '/app/missions', label: 'Nhiệm vụ bay', icon: 'mission', group: 'Operations', permissions: [P.MISSIONS_VIEW] },
+  { path: '/app/alerts', label: 'Cảnh báo', icon: 'alert', group: 'Operations', permissions: [P.ALERTS_VIEW, P.ALERTS_VIEW_RELATED] },
+  { path: '/app/reports', label: 'Báo cáo', icon: 'report', group: 'Operations', permissions: [P.REPORTS_VIEW] },
   { path: '/app/service-pricing', label: 'Cấu hình giá dịch vụ', icon: 'report', group: 'Administration', permissions: [P.USERS_MANAGE] },
   { path: '/app/site-visit-offices', label: 'Quản lý trụ sở', icon: 'map', group: 'Administration', permissions: [P.USERS_MANAGE] },
-  { path: '/app/users', label: 'Users & Roles', icon: 'users', group: 'Administration', permissions: [P.USERS_MANAGE] },
+  { path: '/app/users', label: 'Người dùng và vai trò', icon: 'users', group: 'Administration', permissions: [P.USERS_MANAGE] },
   { path: '/app/inventory', label: 'Quản lý kho', icon: 'inventory', group: 'Administration', permissions: [P.SETTINGS_MANAGE] },
   { path: '/app/settings', label: 'Nội dung công khai', icon: 'report', group: 'Administration', permissions: [P.SETTINGS_MANAGE] },
+  { path: '/app/system/company', label: 'Thông tin doanh nghiệp', icon: 'report', group: 'SystemConfiguration', permissions: [P.USERS_MANAGE] },
+  { path: '/app/system/contract-terms', label: 'Điều khoản hợp đồng', icon: 'report', group: 'SystemConfiguration', permissions: [P.USERS_MANAGE] },
 ]
 
 const installationSection = 'Quản lý lắp đặt'
@@ -45,7 +47,7 @@ export function getNavigationForRole(role, canAny = permissions => hasAnyPermiss
     if (item.path === '/app/installation-requests') return [{ ...item, section: installationSection }]
     if (item.path === '/app/installation-jobs') return [{ ...item, section: installationSection }, ...adminInstallationPages]
     return [item]
-  }) : navigation
+  }) : navigation.filter(item => item.group !== 'SystemConfiguration')
   return items.filter(({ permissions }) => canAny(permissions))
 }
 

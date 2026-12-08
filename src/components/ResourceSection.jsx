@@ -3,7 +3,7 @@ import Reveal from './Reveal'
 
 const resources = [
   { title: 'Bản đồ nông trại', text: 'Xem vùng trồng, vị trí cảm biến và trạng thái thiết bị theo không gian.', image: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=900&q=80', tag: 'KHÔNG GIAN' },
-  { title: 'Nhiệm vụ thu thập', text: 'Theo dõi waypoint hoàn tất, điểm lỗi và ghi chú vận hành.', image: 'https://images.unsplash.com/photo-1473968512647-3e447244af8f?auto=format&fit=crop&w=900&q=80', tag: 'UAV & GATEWAY' },
+  { title: 'Nhiệm vụ thu thập', text: 'Theo dõi waypoint hoàn tất, điểm lỗi và ghi chú vận hành.', image: 'https://images.unsplash.com/photo-1473968512647-3e447244af8f?auto=format&fit=crop&w=900&q=80', tag: 'THIẾT BỊ BAY VÀ BỘ THU DỮ LIỆU' },
   { title: 'Lịch sử & cảnh báo', text: 'Tìm lại dữ liệu đã đồng bộ và những thay đổi cần được chú ý.', image: 'https://images.unsplash.com/photo-1464226184884-fa280b87c399?auto=format&fit=crop&w=900&q=80', tag: 'DỮ LIỆU' },
 ]
 

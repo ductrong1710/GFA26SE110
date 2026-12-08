@@ -21,7 +21,7 @@ const states = {
   Cancelled: 'Đã hủy', Exception: 'Cần xử lý ngoại lệ',
 }
 const jobStates = {
-  PENDING_ACCEPTANCE: 'Chờ kỹ thuật viên tiếp nhận', ACCEPTED: 'Đang chuẩn bị thiết bị', STOCK_REVIEW: 'Chờ duyệt xuất kho',
+  PENDING_ACCEPTANCE: 'Chờ tiếp nhận', ACCEPTED: 'Đang chuẩn bị thiết bị', STOCK_REVIEW: 'Chờ duyệt xuất kho',
   READY_TO_TRAVEL: 'Sẵn sàng di chuyển', TRAVELING: 'Đang di chuyển', AT_FARM: 'Đang lắp đặt',
   REPORT_SUBMITTED: 'Chờ Admin duyệt báo cáo', AWAITING_CUSTOMER_ACCEPTANCE: 'Chờ khách hàng nghiệm thu',
   AWAITING_ACCEPTANCE_RESOLUTION: 'Chờ xử lý phản ánh', WAITING_SUPPLEMENT: 'Chờ thiết bị thay thế',
@@ -75,7 +75,7 @@ function RequestDialog({ zone, prior, close, saved }) {
         <input type="number" aria-label={'Số lượng ' + p.title} min="0" max={p.availableQuantity} step="1"
           value={counts[p.id] ?? ''} onChange={e => setCounts({ ...counts, [p.id]: e.target.value })} />
       </label>)}
-      <p>Đơn giá theo số lượng đã chọn: {formatVnd(monthly)}/tháng. Admin sẽ kiểm tra và gửi báo phí trước khi triển khai.</p>
+      <p>Đơn giá theo số lượng đã chọn: {formatVnd(monthly)}/tháng. Quản trị viên sẽ kiểm tra và gửi báo phí trước khi triển khai.</p>
       {error && <p role="alert">{error}</p>}
       <button type="submit" disabled={busy || invalid || !selected.length}>Gửi yêu cầu</button>
     </form>
@@ -93,7 +93,7 @@ export function RentalSupplementLinks({ contractId }) {
   return <SectionCard title="Thiết bị thuê bổ sung">
     {result.data.map(row => <div key={row.id}>
       <p><Link to={pagePath + '/' + row.id}>Phiếu thuê bổ sung #{row.id}</Link> · {formatVnd(row.finalQuote.price.rent.amountVnd)}</p>
-      <ul>{row.finalQuote.price.devices.map(device => <li key={device.serialId}>{device.name} · Serial {device.serial}</li>)}</ul>
+      <ul>{row.finalQuote.price.devices.map(device => <li key={device.serialId}>{device.name} · số sê-ri {device.serial}</li>)}</ul>
     </div>)}
   </SectionCard>
 }
@@ -126,7 +126,7 @@ function List() {
     <DataTable vietnamese caption="Yêu cầu thuê bổ sung" rowKey="id" rows={result.data?.items ?? []} loading={result.loading}
       error={result.error?.message} columns={[
         { key: 'id', header: 'Mã', render: id => '#' + id }, { key: 'customer', header: 'Khách hàng' },
-        { key: 'zone', header: 'Trang trại và Zone', render: zone => zone.farm + ' · ' + zone.zone },
+        { key: 'zone', header: 'Trang trại và khu vực', render: zone => zone.farm + ' · ' + zone.zone },
         { key: 'status', header: 'Trạng thái', render: (_, row) => badge(row) },
         { key: 'action', header: 'Thao tác', render: (_, row) => <Link to={pagePath + '/' + row.id + (params.size ? '?' + params : '')}>Xem chi tiết</Link> },
       ]} footer={pagination && <TablePagination {...pagination} page={page} onPageChange={value => update('page', value)} itemLabel="yêu cầu" />} />
@@ -214,7 +214,7 @@ function Detail({ id }) {
     {error && <p role="alert">{error}</p>}
     {row && <>
       <SectionCard title={row.zone.farm + ' · ' + row.zone.zone} actions={badge(row)}>
-        <p>{row.customer} · <Link to={'/app/rental-contracts/electronic/' + row.zone.contractId}>HĐ-{row.zone.contractId}</Link> · Zone hết hạn {date(row.zone.endsAt)}</p>
+        <p>{row.customer} · <Link to={'/app/rental-contracts/electronic/' + row.zone.contractId}>HĐ-{row.zone.contractId}</Link> · khu vực hết hạn {date(row.zone.endsAt)}</p>
         {row.reviewReason && <p>{row.reviewReason}</p>}
         <DataTable vietnamese rows={row.lines} rowKey="productId" columns={[
           { key: 'title', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'quantity', header: 'Số lượng' },
@@ -249,9 +249,9 @@ function Detail({ id }) {
       {!row.admin && ['WaitingRentalConfirmation', 'WaitingRentalPayment'].includes(row.status) && !quoteCurrent && !blocked &&
         <button type="button" disabled={busy} onClick={() => run('/final-quote')}>Tính chi phí thuê chính thức</button>}
       {final && <SectionCard title={'Chi phí thuê chính thức · phiên bản ' + final.version}>
-        <p>Ngày tính {final.price.startDate.split('-').reverse().join('/')} · Hết hạn Zone {date(final.price.zoneEndsAt)}</p>
+        <p>Ngày tính {final.price.startDate.split('-').reverse().join('/')} · Hết hạn khu vực {date(final.price.zoneEndsAt)}</p>
         <p>{final.price.rent.months} tháng và {final.price.rent.days} ngày · Tiền thuê {formatVnd(final.price.rent.amountVnd)} · Phí dịch vụ đã xử lý {formatVnd(final.price.serviceVnd)}</p>
-        <ul>{final.price.devices.map(d => <li key={d.serialId}>{d.name} · Serial {d.serial}</li>)}</ul>
+        <ul>{final.price.devices.map(d => <li key={d.serialId}>{d.name} · số sê-ri {d.serial}</li>)}</ul>
         {!row.admin && row.status === 'WaitingRentalConfirmation' && quoteCurrent && <>
           <label><input type="checkbox" checked={agreed === final.sha256} onChange={e => setAgreed(e.target.checked ? final.sha256 : '')} /> {finalConsent}</label>
           <button type="button" disabled={busy || agreed !== final.sha256} onClick={() => run('/confirm-final', { version: final.version, sha256: final.sha256, accepted: true })}>Xác nhận chi phí thuê</button>

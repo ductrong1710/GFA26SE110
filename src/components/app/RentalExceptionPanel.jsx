@@ -24,13 +24,13 @@ export default function RentalExceptionPanel({ path, status, revision, busy, onA
   const data = evidence.data
   return <SectionCard title="Đối soát hồ sơ">
     <details onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary>Kiểm tra tiền, giữ kho và serial</summary>
+      <summary>Kiểm tra tiền, giữ kho và số sê-ri</summary>
       {open && <ApiState vietnamese {...evidence} />}
       {open && data && <>
         {data.reason && <p role="status">{data.reason}</p>}
         <dl>
           <dt>Kỳ thuê làm căn cứ</dt><dd>{date(data.termStartsAt)} – {date(data.termEndsAt)}</dd>
-          <dt>Zone và quyền bổ sung</dt><dd>{data.zoneId ? 'Zone #' + data.zoneId : 'Chưa có Zone'} · {data.activatedAt ? 'Đã kích hoạt lúc ' + date(data.activatedAt) : 'Chưa kích hoạt'}</dd>
+          <dt>Khu vực và quyền bổ sung</dt><dd>{data.zoneId ? 'Khu vực #' + data.zoneId : 'Chưa có khu vực'} · {data.activatedAt ? 'Đã kích hoạt lúc ' + date(data.activatedAt) : 'Chưa kích hoạt'}</dd>
           <dt>Nghiệm thu</dt><dd>{data.acceptance ? (acceptanceStates[data.acceptance.outcome] ?? data.acceptance.outcome)
             + ' · Báo cáo v' + data.acceptance.reportRevision + ' · ' + date(data.acceptance.decidedAt) : missing}</dd>
         </dl>
@@ -47,13 +47,13 @@ export default function RentalExceptionPanel({ path, status, revision, busy, onA
           <div style={{ overflowWrap: 'anywhere' }}>SHA-256 {quote.sha256}</div>
         </li>)}</ul> : <p>Chưa có báo giá.</p>}
         {data.holds.length ? <ul>{data.holds.map(hold => <li key={hold.id}>
-          <strong>Giữ kho #{hold.id}</strong> · {holdStates[hold.status] ?? hold.status} · Xác nhận {date(hold.confirmedAt)} · Giải phóng {date(hold.releasedAt)}
+          <strong>Giữ kho #{hold.id}</strong> · {holdStates[hold.status] ?? 'Không xác định'} · Xác nhận {date(hold.confirmedAt)} · Giải phóng {date(hold.releasedAt)}
           {!!hold.lines.length && <div>{hold.lines.map(line => (line.sku ?? 'Chưa có SKU') + ' × ' + line.quantity).join(' · ')}</div>}
           {hold.releaseReason && <div>{hold.releaseReason}</div>}
         </li>)}</ul> : <p>Chưa có lượt giữ kho.</p>}
         <h3>Giao dịch PayOS</h3>
         {data.payments.length ? <ul>{data.payments.map(payment => <li key={payment.orderCode}>
-          <strong>Giao dịch #{payment.orderCode}</strong> · {paymentStates[payment.status] ?? payment.status} · Báo giá v{payment.quoteVersion}
+          <strong>Giao dịch #{payment.orderCode}</strong> · {paymentStates[payment.status] ?? 'Không xác định'} · Báo giá v{payment.quoteVersion}
           <dl>
             <dt>Giá trị yêu cầu</dt><dd>{amount(payment.amountVnd)}</dd>
             <dt>Số tiền đã xác minh</dt><dd>{amount(payment.verifiedAmountVnd)}</dd>
@@ -66,17 +66,17 @@ export default function RentalExceptionPanel({ path, status, revision, busy, onA
             <button type="button" className="app-ui-button" disabled={busy}
               onClick={() => onAction('/payments/' + payment.orderCode + '/reconcile')}>Đối soát giao dịch #{payment.orderCode}</button>}
         </li>)}</ul> : <p>Chưa có giao dịch PayOS.</p>}
-        <h3>Serial và vị trí theo chứng từ</h3>
-        {data.serials.length ? <DataTable vietnamese caption="Serial đã duyệt xuất" rows={data.serials} rowKey="stockSerialId"
+        <h3>Số sê-ri và vị trí theo chứng từ</h3>
+        {data.serials.length ? <DataTable vietnamese caption="Số sê-ri đã duyệt xuất" rows={data.serials} rowKey="stockSerialId"
           columns={[
-            { key: 'serial', header: 'Serial / SKU', render: (_, row) => <>{row.serial}<br />{row.sku ?? missing}</> },
+            { key: 'serial', header: 'Số sê-ri / SKU', render: (_, row) => <>{row.serial}<br />{row.sku ?? missing}</> },
             { key: 'issuedAt', header: 'Duyệt xuất', render: date },
-            { key: 'installedAt', header: 'Ghi nhận lắp tại Farm', render: (_, row) => row.installedAt
+            { key: 'installedAt', header: 'Ghi nhận lắp tại nông trại', render: (_, row) => row.installedAt
               ? row.setupReleasedAt ? 'Đã kết thúc liên kết lắp' : date(row.installedAt) : missing },
             { key: 'tripReturnedAt', header: 'KTV về HQ', render: date },
-            { key: 'hqReceivedAt', header: 'HQ đã nhận serial', render: date },
+            { key: 'hqReceivedAt', header: 'HQ đã nhận số sê-ri', render: date },
             { key: 'entitlementRecordedAt', header: 'Ghi nhận quyền thuê', render: date },
-          ]} /> : <p>Chưa có serial được duyệt xuất.</p>}
+          ]} /> : <p>Chưa có số sê-ri được duyệt xuất.</p>}
       </>}
     </details>
   </SectionCard>

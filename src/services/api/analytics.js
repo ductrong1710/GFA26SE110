@@ -7,19 +7,19 @@ export const ANALYTICS_DEFAULT_RANGE = recentAnalyticsRange()
 export const parseAnalyticsTime = (value) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value) ? Date.parse(`${value}+07:00`) : NaN
 export function validateAnalyticsRange({ from, to }) {
   const start = parseAnalyticsTime(from), end = parseAnalyticsTime(to)
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'Choose valid start and end times (Vietnam time).'
-  if (start > end) return 'Start time must be before or equal to end time.'
-  if (end - start > 31 * 86400000) return 'Choose a date range of 31 days or less.'
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'Chọn thời gian bắt đầu và kết thúc hợp lệ theo giờ Việt Nam.'
+  if (start > end) return 'Thời gian bắt đầu phải trước hoặc bằng thời gian kết thúc.'
+  if (end - start > 31 * 86400000) return 'Chọn khoảng thời gian tối đa 31 ngày.'
   return ''
 }
-export const formatMetric = (value, type) => value === null || value === undefined ? 'Unavailable' : Number(value).toLocaleString('en-US', { maximumFractionDigits: type?.precision ?? 1 })
+export const formatMetric = (value, type) => value === null || value === undefined ? 'Không có dữ liệu' : Number(value).toLocaleString('vi-VN', { maximumFractionDigits: type?.precision ?? 1 })
 const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
 
 export function readingThreshold(value, channel) {
-  if (channel.warningMin == null && channel.warningMax == null) return { status: 'INFO', label: 'Not configured' }
-  if (channel.warningMin != null && value < channel.warningMin) return { status: 'WARNING', label: 'Below band' }
-  if (channel.warningMax != null && value > channel.warningMax) return { status: 'WARNING', label: 'Above band' }
-  return { status: 'SUCCESS', label: 'Within configured limits' }
+  if (channel.warningMin == null && channel.warningMax == null) return { status: 'INFO', label: 'Chưa cấu hình' }
+  if (channel.warningMin != null && value < channel.warningMin) return { status: 'WARNING', label: 'Dưới ngưỡng' }
+  if (channel.warningMax != null && value > channel.warningMax) return { status: 'WARNING', label: 'Vượt ngưỡng' }
+  return { status: 'SUCCESS', label: 'Trong ngưỡng đã cấu hình' }
 }
 
 export function analyticsReadings(operations, workspace) {
@@ -90,7 +90,7 @@ export function engineerOverview(operations, workspace, alerts, farmId, zoneId =
   const health = base.nodes.map((node) => {
     const latest = base.latest.filter((row) => row.node.id === node.id).sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0]
     const stale = !latest || (latest.channel.dataTimeoutMinutes != null && Date.now() - Date.parse(latest.measuredAt) > latest.channel.dataTimeoutMinutes * 60000)
-    return { ...node, lastReadingAt: latest?.measuredAt, reason: !node.isActive ? 'Disabled' : node.status !== 'ONLINE' ? 'Offline' : stale ? 'No recent synchronized reading' : null }
+    return { ...node, lastReadingAt: latest?.measuredAt, reason: !node.isActive ? 'Đã tắt' : node.status !== 'ONLINE' ? 'Mất kết nối' : stale ? 'Chưa có kết quả đo đồng bộ gần đây' : null }
   }).filter(({ reason }) => reason)
   return { metrics, health, activeNodes: base.nodes.filter(({ isActive, status }) => isActive && status === 'ONLINE').length,
     environmentalAlerts: alerts.filter((alert) => alert.type === 'SENSOR_THRESHOLD' && alert.status !== 'CLOSED' && alert.farmId === Number(farmId) && base.nodes.some(({ id }) => id === alert.sensorNodeId)) }

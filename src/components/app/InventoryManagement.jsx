@@ -56,7 +56,7 @@ function AddDeviceDialog({ product, onClose, onSaved }) {
   const now = new Date()
   const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(value => String(value).padStart(2, '0')).join('-')
   const fields = [
-    { name: 'deviceCode', label: 'Mã serial', maxLength: 120, required: true },
+    { name: 'deviceCode', label: 'Mã số sê-ri', maxLength: 120, required: true },
     { name: 'purchasePrice', label: 'Giá nhập (VNĐ)', type: 'number', min: 0, step: 1 },
     { name: 'batchCode', label: 'Mã lô', maxLength: 120 },
     { name: 'importDate', label: 'Ngày nhập', type: 'date', max: today, defaultValue: today },
@@ -96,8 +96,9 @@ function AddDeviceDialog({ product, onClose, onSaved }) {
       showToast('success', 'Đã nhập thêm thiết bị vào kho.')
       onSaved()
     } catch (cause) {
-      let message = cause.errors?.find(error => error.message)?.message ?? cause.message
-      if (cause.status === 400 && message === 'Validation failed.') {
+      const detail = cause.errors?.find(error => error.message)
+      let message = detail?.message ?? cause.message
+      if (cause.status === 400 && !detail && (cause.cause ?? cause.message) === 'Validation failed.') {
         const matches = await api.request(root + '/history', {
           query: { search: deviceCode, pageSize: 100 }, toast: false,
         }).catch(() => null)
@@ -221,10 +222,10 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
           <label>Mã loại thiết bị (SKU)<input name="newSku" required maxLength={64} /></label>
           </div>
           {hardware.error && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
-          <HardwareProfileField label="Driver cảm biến" options={drivers} value={driverCode} onChange={value => { setDriverCode(value); if (value) setSensorBoardCode('') }} />
-          <HardwareProfileField label="Profile board Sensor Gateway" options={boards} value={sensorBoardCode} onChange={value => { setSensorBoardCode(value); if (value) setDriverCode('') }} />
+          <HardwareProfileField label="Trình điều khiển cảm biến" options={drivers} value={driverCode} onChange={value => { setDriverCode(value); if (value) setSensorBoardCode('') }} />
+          <HardwareProfileField label="Cấu hình bo mạch bộ thu dữ liệu cảm biến" options={boards} value={sensorBoardCode} onChange={value => { setSensorBoardCode(value); if (value) setDriverCode('') }} />
           <FirmwareDriverField value={firmwareDriverId} onChange={setFirmwareDriverId} compatible={!sensorBoardCode} disabled={busy} />
-          {driver && <p>Chức năng đo theo driver: {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>}
+          {driver && <p>Chức năng đo theo trình điều khiển: {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>}
           {!driverCode && !sensorBoardCode && <><div className="inventory-import-measure">
           <label>Chức năng đo<input value={measurement} maxLength={150} onChange={event => setMeasurement(event.target.value)} /></label>
           <button type="button" className="app-ui-button" disabled={!measurement.trim()} onClick={() => {
@@ -250,7 +251,7 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
         <div className="inventory-import-grid">
         <label>Giá nhập mỗi thiết bị (VNĐ)<input type="text" inputMode="numeric" value={price.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}
           onChange={event => { if (/^[\d.]*$/.test(event.target.value)) setPrice(event.target.value.replaceAll('.', '').slice(0, 18)) }} /></label>
-        <label>Mã serial<input required maxLength={120} value={deviceCode} onChange={event => setDeviceCode(event.target.value)} /></label>
+        <label>Mã số sê-ri<input required maxLength={120} value={deviceCode} onChange={event => setDeviceCode(event.target.value)} /></label>
         <label>Mã lô<input name="batchCode" maxLength={120} /></label>
         <label>Nhà cung cấp<input name="supplier" maxLength={200} /></label>
         <label>Ngày nhập<input type="date" name="importDate" /></label>
@@ -369,17 +370,17 @@ function EditInventoryType({ product, onClose, onSaved }) {
         <label>Loại nghiệp vụ<select name="deploymentRole" value={deploymentRole} onChange={event => setDeploymentRole(event.target.value)} disabled={saving}>
           <option value="">Chưa phân loại</option>
           <option value="UAV">UAV</option>
-          <option value="UAV_GATEWAY">UAV Gateway</option>
-          <option value="SENSOR_GATEWAY">Sensor Gateway</option>
+          <option value="UAV_GATEWAY">Bộ thu trên thiết bị bay</option>
+          <option value="SENSOR_GATEWAY">Bộ thu dữ liệu cảm biến</option>
           <option value="SENSOR">Cảm biến</option>
           <option value="OTHER">Thiết bị khác</option>
         </select></label>
         {hardware.error && ['SENSOR', 'SENSOR_GATEWAY'].includes(deploymentRole) && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
-        {deploymentRole === 'SENSOR' && <HardwareProfileField label="Driver cảm biến" options={drivers} value={driverCode} onChange={setDriverCode} disabled={saving || !drivers.length} />}
-        {deploymentRole === 'SENSOR_GATEWAY' && <HardwareProfileField label="Profile board Sensor Gateway" options={boards} value={sensorBoardCode} onChange={setSensorBoardCode} disabled={saving || !boards.length} />}
+        {deploymentRole === 'SENSOR' && <HardwareProfileField label="Trình điều khiển cảm biến" options={drivers} value={driverCode} onChange={setDriverCode} disabled={saving || !drivers.length} />}
+        {deploymentRole === 'SENSOR_GATEWAY' && <HardwareProfileField label="Cấu hình bo mạch bộ thu dữ liệu cảm biến" options={boards} value={sensorBoardCode} onChange={setSensorBoardCode} disabled={saving || !boards.length} />}
         {(deploymentRole === 'SENSOR' || firmwareDriverId > 0) && <FirmwareDriverField value={firmwareDriverId}
           current={product.firmwareDriver} onChange={setFirmwareDriverId} compatible={deploymentRole === 'SENSOR'} disabled={saving} />}
-        {deploymentRole === 'SENSOR' && driverCode ? <p>Chức năng đo theo driver: {(driver?.measurements ?? measurementsList(product.measurementsJson)).map(code => measurementLabels[code] ?? code).join(' · ')}</p> :
+        {deploymentRole === 'SENSOR' && driverCode ? <p>Chức năng đo theo trình điều khiển: {(driver?.measurements ?? measurementsList(product.measurementsJson)).map(code => measurementLabels[code] ?? code).join(' · ')}</p> :
           <label>Chức năng đo<textarea name="measurements" rows={4} defaultValue={measurementsList(product.measurementsJson).join('; ')}
             placeholder="Ví dụ: Nhiệt độ không khí; Độ ẩm không khí" disabled={saving} /></label>}
         <label>Thông số kỹ thuật<textarea name="technicalSpecifications" rows={4} maxLength={2000}
@@ -474,7 +475,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
       <button type="button" className="app-ui-button" onClick={() => setReceiptId(row.id)}>Xem chi tiết</button> },
   ] : selected ? [
     { key: 'order', header: 'STT', render: (_, row) => (page - 1) * pageSize + (list.data?.items ?? []).indexOf(row) + 1 },
-    { key: 'deviceCode', header: 'Mã serial' }, { key: 'purchasePrice', header: 'Giá nhập', render: value => value == null ? '—' : formatVnd(value) },
+    { key: 'deviceCode', header: 'Mã số sê-ri' }, { key: 'purchasePrice', header: 'Giá nhập', render: value => value == null ? '—' : formatVnd(value) },
     { key: 'batchCode', header: 'Mã lô' }, { key: 'supplier', header: 'Nhà cung cấp' }, { key: 'importDate', header: 'Ngày nhập' },
     { key: 'status', header: 'Trạng thái', render: statusLabel }, { key: 'note', header: 'Ghi chú' },
     { key: 'actions', header: 'Thao tác', render: (_, row) => deviceActions(row) },
@@ -521,8 +522,8 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         </div>
       </header>
       <InventorySpecifications key={product.id} text={product.technicalSpecifications} />
-      <p>Driver firmware của SKU: {product.firmwareDriver
-        ? `${product.firmwareDriver.driverCode} · ${product.firmwareDriver.boardType} · FW ${product.firmwareDriver.firmwareVersion} / driver ${product.firmwareDriver.driverVersion} · ${product.firmwareDriver.status === 'DEPRECATED' ? 'Ngừng chọn mới' : 'Đã phát hành'}`
+      <p>Trình điều khiển phần mềm nhúng của SKU: {product.firmwareDriver
+        ? `${product.firmwareDriver.driverCode} · ${product.firmwareDriver.boardType} · Phần mềm nhúng ${product.firmwareDriver.firmwareVersion} / Trình điều khiển ${product.firmwareDriver.driverVersion} · ${product.firmwareDriver.status === 'DEPRECATED' ? 'Ngừng chọn mới' : 'Đã phát hành'}`
         : 'Chưa cấu hình'}.</p>
       <dl className="inventory-detail-stats">
         <div><dt>Tổng thiết bị</dt><dd>{product.total}</dd></div>
@@ -563,12 +564,12 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         }}>Xóa bộ lọc</button>}
       </FilterBar>
     </>}
-    {historyOnly && <label className="content-catalog-search">Tìm theo mã serial
+    {historyOnly && <label className="content-catalog-search">Tìm theo mã số sê-ri
       <input value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} /></label>}
     {product && <>
       <h2 className="inventory-detail-list-title">Danh sách thiết bị vật lý</h2>
       <div className="management-form inventory-detail-filters">
-        <label>Tìm theo mã serial<input type="search" placeholder="Nhập mã serial" value={search}
+        <label>Tìm theo mã số sê-ri<input type="search" placeholder="Nhập mã số sê-ri" value={search}
           onChange={event => { setSearch(event.target.value); setPage(1) }} /></label>
         <label>Trạng thái<select aria-label="Trạng thái" value={status} onChange={event => { setStatus(event.target.value); setPage(1) }}>
           <option value="">Tất cả trạng thái</option>{Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -595,7 +596,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
       </div> : !list.data?.items.length ? <p>Không tìm thấy thiết bị.</p> : list.data.items.map(row =>
         <article key={row.id} aria-label={row.deviceCode}>
           <strong>{product?.title}</strong>
-          <DeviceIdentifier label="Serial" value={row.deviceCode} />
+          <DeviceIdentifier label="Số sê-ri" value={row.deviceCode} />
           <p><span>{statusLabel(row.status)}</span> · Ngày nhập {row.importDate || '—'}</p>
           {deviceActions(row)}
         </article>)}
@@ -619,7 +620,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
           { key: 'purchasePrice', header: 'Giá nhập', render: value => value == null ? '—' : formatVnd(value) }]} />
     </ManagementDialog>}
     {historySerial && <ManagementDialog title="Lịch sử thiết bị" onClose={() => setHistorySerial(null)}>
-      <DeviceIdentifier label="Serial" value={historySerial} />
+      <DeviceIdentifier label="Số sê-ri" value={historySerial} />
       <DataTable vietnamese rows={(deviceHistory.data?.items ?? []).filter(row => row.deviceCode === historySerial)}
         loading={deviceHistory.loading} error={deviceHistory.error?.message} columns={[
           { key: 'createdAt', header: 'Thời điểm', render: value => displayVietnameseTime(value) },
@@ -632,7 +633,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         ]} />
     </ManagementDialog>}
     {editing && <ManagementDialog title="Xử lý trạng thái thiết bị" onClose={() => { if (!saving) { setEditing(null); setError('') } }}>
-      <DeviceIdentifier label="Serial" value={editing.deviceCode} />
+      <DeviceIdentifier label="Số sê-ri" value={editing.deviceCode} />
       <form className="management-form" onSubmit={changeStatus}>
         <fieldset className="management-form" disabled={saving}><legend>Trạng thái mới</legend>
           <label>Trạng thái<select name="status" required defaultValue="">

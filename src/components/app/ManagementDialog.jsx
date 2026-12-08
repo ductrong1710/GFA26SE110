@@ -2,7 +2,7 @@ import { useEffect, useId, useRef } from 'react'
 import '../../styles/management.css'
 
 export default function ManagementDialog({ title, description, onClose, children, drawer = false, className = '',
-  initialFocusRef, fallbackFocusRef, closeDisabled = false, closeLabel = 'Close dialog', closeIcon = '×',
+  initialFocusRef, fallbackFocusRef, closeDisabled = false, closeLabel = 'Đóng hộp thoại', closeIcon = '×',
   'aria-describedby': describedBy }) {
   const ref = useRef(null)
   const titleId = useId()
@@ -14,7 +14,7 @@ export default function ManagementDialog({ title, description, onClose, children
     initialFocusRef?.current?.focus()
     return () => {
       dialog.close()
-      if (previous?.isConnected && previous !== document.body) previous.focus()
+      if (previous?.isConnected && previous !== document.body) previous.focus({ preventScroll: true })
       else if (fallback?.isConnected) fallback.focus()
     }
   }, [initialFocusRef, fallbackFocusRef])

@@ -5,6 +5,10 @@
   --ui-card: #ffffff;
   --ui-sidebar: #102b25;
   --ui-primary: #176346;
+  --ui-page-title-color: #16352b;
+  --ui-page-title-size: 26px;
+  --ui-page-title-weight: 700;
+  --ui-page-title-leading: 1.3;
   --ui-text: #213b2e;
   --ui-muted: #66716b;
   --ui-border: #e2e8e4;

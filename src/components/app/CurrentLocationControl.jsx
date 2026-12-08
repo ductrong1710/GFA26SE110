@@ -16,12 +16,12 @@ export default function CurrentLocationControl({ mapRef, vietnamese = false, onL
   const locate = () => {
     setError('')
     if (window.isSecureContext === false) {
-      setError(label('Location requires HTTPS or localhost. You can still enter coordinates manually.',
+      setError(label('Trình duyệt cần kết nối HTTPS hoặc localhost để lấy vị trí. Bạn vẫn có thể nhập tọa độ.',
         'Cần truy cập qua HTTPS hoặc localhost để xác định vị trí.'))
       return
     }
     if (!navigator.geolocation) {
-      setError(label('This browser does not support location. You can still enter coordinates manually.',
+      setError(label('Trình duyệt này chưa hỗ trợ lấy vị trí. Bạn có thể nhập tọa độ.',
         'Trình duyệt này không hỗ trợ xác định vị trí.'))
       return
     }
@@ -42,11 +42,11 @@ export default function CurrentLocationControl({ mapRef, vietnamese = false, onL
         attempt += 1
         setPending(false)
         setError(failure.code === 1
-          ? label('Location permission was denied. Allow location in browser settings or enter coordinates manually.',
+          ? label('Quyền vị trí đã bị từ chối. Hãy cấp quyền trong cài đặt trình duyệt hoặc nhập tọa độ.',
             'Quyền truy cập vị trí bị từ chối. Hãy cho phép trong cài đặt trình duyệt.')
-          : failure.code === 3 ? label('Location request timed out after two attempts. Check your Internet connection and device location settings, then retry or enter coordinates manually.',
+          : failure.code === 3 ? label('Không xác định được vị trí sau hai lần thử. Kiểm tra kết nối Internet và cài đặt vị trí, rồi thử lại hoặc nhập tọa độ.',
             'Đã hết thời gian xác định vị trí sau hai lần thử. Hãy kiểm tra kết nối và cài đặt vị trí rồi thử lại.')
-            : label('Current location is unavailable. Check your Internet connection and device location settings, then retry or enter coordinates manually.',
+            : label('Chưa lấy được vị trí hiện tại. Kiểm tra kết nối Internet và cài đặt vị trí, rồi thử lại hoặc nhập tọa độ.',
               'Không thể xác định vị trí hiện tại. Hãy kiểm tra kết nối và cài đặt vị trí rồi thử lại.'))
       }
       try {
@@ -78,10 +78,10 @@ export default function CurrentLocationControl({ mapRef, vietnamese = false, onL
   }
   return <div className="current-location-control">
     <button type="button" className="app-ui-button" onClick={locate} disabled={pending}>
-      {pending ? label('Locating…', 'Đang xác định vị trí…') : label('Current location', 'Vị trí hiện tại')}
+      {pending ? label('Đang xác định vị trí…', 'Đang xác định vị trí…') : label('Vị trí hiện tại', 'Vị trí hiện tại')}
     </button>
-    {location && <p role="status" aria-label={label('Current coordinates', 'Tọa độ hiện tại')}>
-      {label('Your location:', 'Vị trí của bạn:')} {location.latitude.toFixed(7)}, {location.longitude.toFixed(7)} · {label('Accuracy: approximately', 'Độ chính xác: khoảng')} {Math.round(location.accuracy)} m.
+    {location && <p role="status" aria-label={label('Tọa độ hiện tại', 'Tọa độ hiện tại')}>
+      {label('Vị trí của bạn:', 'Vị trí của bạn:')} {location.latitude.toFixed(7)}, {location.longitude.toFixed(7)} · {label('Độ chính xác khoảng', 'Độ chính xác: khoảng')} {Math.round(location.accuracy)} m.
     </p>}
     {error && <p role="alert" className="farm-form-error">{error}</p>}
   </div>

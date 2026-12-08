@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import { displayTime } from '../../utils/display'
+import { operationHistoryLabels } from '../../config/operationLabels'
+import { getStatusLabel } from './ui/uiState'
 import ManagementDialog from './ManagementDialog'
 
 export default function AssetHistoryDialog({ kind, record, onClose }) {
@@ -14,8 +16,8 @@ export default function AssetHistoryDialog({ kind, record, onClose }) {
     })
     return () => controller.abort()
   }, [kind, record.id])
-  return <ManagementDialog title={`Asset history · ${record.deviceCode ?? record.code}`} onClose={onClose}>
-    {error ? <p role="alert">{error}</p> : !rows ? <p role="status">Loading history…</p> : rows.length === 0 ? <p>No recorded history. Older equipment may predate audit tracking.</p> :
-      <ol>{rows.map(row => <li key={`${row.source}-${row.id}`}><strong>{row.action}</strong> · {displayTime(row.createdAt)} · {row.actorId ? `User #${row.actorId}` : 'System'}<p>{row.note}{row.farmId ? ` · Farm #${row.farmId}` : ''}</p></li>)}</ol>}
+  return <ManagementDialog title={`Lịch sử thiết bị · ${record.deviceCode ?? record.code}`} onClose={onClose}>
+    {error ? <p role="alert">{error}</p> : !rows ? <p role="status">Đang tải lịch sử…</p> : rows.length === 0 ? <p>Chưa có lịch sử. Thiết bị cũ có thể được đăng ký trước khi hệ thống bắt đầu lưu lịch sử.</p> :
+      <ol>{rows.map(row => <li key={`${row.source}-${row.id}`}><strong>{operationHistoryLabels[row.action] ?? getStatusLabel(row.action)}</strong> · {displayTime(row.createdAt)} · {row.actorId ? `Người dùng #${row.actorId}` : 'Hệ thống'}<p>{row.note}{row.farmId ? ` · Nông trại #${row.farmId}` : ''}</p></li>)}</ol>}
   </ManagementDialog>
 }

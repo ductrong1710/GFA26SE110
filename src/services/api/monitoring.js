@@ -1,4 +1,6 @@
 import { missionPlanProgress } from './planning.js'
+import { displayMissionMessage, missionEventLabels } from '../../config/operationLabels.js'
+import { getStatusLabel } from '../../components/app/ui/uiState.js'
 import { isTello } from './telloPlanning.js'
 export const supportsTelemetry = () => true
 export const allowedMissionStatuses = (m, state) => ({ PENDING: ['CANCELLED'], SCHEDULED: isTello(state?.uavs?.find(u => u.id === m.uavId)) ? ['CANCELLED'] : ['RUNNING', 'CANCELLED'], RUNNING: ['COMPLETED', 'FAILED', 'CANCELLED'] }[m.status] ?? [])
@@ -8,7 +10,7 @@ export function getMissionMonitoring(id, state, workspace) {
   const farm = workspace.farms.find(f => f.id === mission.farmId)
   const targets = state.missionTargets.filter(t => t.missionId === id)
   const waypoints = state.missionWaypoints.filter(w => w.missionId === id).map(w => ({ ...w, status: 'UNKNOWN' }))
-  const points = waypoints.filter(w => targets.some(t => t.waypointId === w.id)).map(w => ({ ...w, name: `Waypoint ${w.sequenceNo}`, sensorIds: targets.filter(t => t.waypointId === w.id).map(t => t.sensorNodeId) }))
+  const points = waypoints.filter(w => targets.some(t => t.waypointId === w.id)).map(w => ({ ...w, name: `Điểm bay ${w.sequenceNo}`, sensorIds: targets.filter(t => t.waypointId === w.id).map(t => t.sensorNodeId) }))
   const rows = targets.map(t => {
     const attempts = state.collectionAttempts.filter(a => a.missionTargetId === t.id).map(a => ({ ...a, displayStatus: a.status }))
       .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt) || b.id - a.id)
@@ -17,5 +19,5 @@ export function getMissionMonitoring(id, state, workspace) {
   })
   const telemetry = state.latestTelemetry
   const progress = { ...missionPlanProgress(mission, state), completedWaypoints: null }
-  return { mission: { ...mission, notes: mission.operatorNotes }, farm, uav: state.uavs.find(u => u.id === mission.uavId), gateway: state.gateways.find(g => g.id === mission.gatewayId), progress, rows, points, waypoints, telemetry, currentWaypoint: waypoints.find(w => w.sequenceNo === telemetry?.currentWaypointNo), elapsed: mission.startedAt && mission.completedAt ? `${Math.round((Date.parse(mission.completedAt) - Date.parse(mission.startedAt)) / 60000)} min` : 'Not available', battery: telemetry?.batteryPercent ?? null, successRate: state.collectionAttempts.filter(a => a.finishedAt).length ? state.collectionAttempts.filter(a => a.finishedAt && a.status === 'SUCCESS').length / state.collectionAttempts.filter(a => a.finishedAt).length * 100 : null, timeline: state.missionLogs.map(l => ({ id: l.id, title: l.logType, description: l.message, at: l.createdAt })), notes: state.missionLogs.filter(l => l.missionId === id && l.logType === 'OPERATIONAL_NOTE').map(l => ({ id: l.id, note: l.message, imageCount: l.imageCount ?? 0, actorName: l.userId ? 'User #' + l.userId : 'System', at: l.createdAt })) }
+  return { mission: { ...mission, notes: mission.operatorNotes }, farm, uav: state.uavs.find(u => u.id === mission.uavId), gateway: state.gateways.find(g => g.id === mission.gatewayId), progress, rows, points, waypoints, telemetry, currentWaypoint: waypoints.find(w => w.sequenceNo === telemetry?.currentWaypointNo), elapsed: mission.startedAt && mission.completedAt ? `${Math.round((Date.parse(mission.completedAt) - Date.parse(mission.startedAt)) / 60000)} phút` : 'Không có dữ liệu', battery: telemetry?.batteryPercent ?? null, successRate: state.collectionAttempts.filter(a => a.finishedAt).length ? state.collectionAttempts.filter(a => a.finishedAt && a.status === 'SUCCESS').length / state.collectionAttempts.filter(a => a.finishedAt).length * 100 : null, timeline: state.missionLogs.map(l => ({ id: l.id, title: missionEventLabels[l.logType] ?? getStatusLabel(l.logType), description: displayMissionMessage(l.message, getStatusLabel), at: l.createdAt })), notes: state.missionLogs.filter(l => l.missionId === id && l.logType === 'OPERATIONAL_NOTE').map(l => ({ id: l.id, note: l.message, imageCount: l.imageCount ?? 0, actorName: l.userId ? 'Người dùng #' + l.userId : 'Hệ thống', at: l.createdAt })) }
 }

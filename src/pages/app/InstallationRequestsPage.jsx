@@ -24,7 +24,7 @@ const labels = {
   WAITING_CONFIRMATION: 'Chờ xác nhận hồ sơ lắp đặt',
   WAITING_CONTRACT_SIGNATURE: 'Chờ khách hàng xác nhận hợp đồng',
   READY_TO_ASSIGN: 'Chờ phân công', SUBMITTED: 'Chờ duyệt', RETURNED: 'Đã trả lại', ASSIGNED: 'Đã phân công',
-  PENDING_ACCEPTANCE: 'Chờ kỹ thuật viên tiếp nhận', ACCEPTED: 'Đã tiếp nhận – Chờ chuẩn bị thiết bị',
+  PENDING_ACCEPTANCE: 'Chờ tiếp nhận', ACCEPTED: 'Đã tiếp nhận – Chờ chuẩn bị thiết bị',
   DECLINED: 'Đã từ chối – Chờ phân công lại', ACCEPTANCE_EXPIRED: 'Quá hạn – Chờ phân công lại',
   IN_PROGRESS: 'Đang lắp đặt', REPORT_SUBMITTED: 'Đã nộp báo cáo', OWNER_CONFIRMED: 'Khách hàng đã xác nhận',
   APPROVED: 'Đã nghiệm thu', REWORK: 'Cần chỉnh sửa',
@@ -98,7 +98,7 @@ export default function InstallationRequestsPage() {
       columns={[
         { key: 'id', header: 'Mã hồ sơ', render: (value, row) => row.requestId || typeof value === 'number'
           ? '#' + (row.requestId ?? value) : 'Phương án #' + row.proposalId },
-        { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (name, row) => row.zoneExpansionId ? <>{name}<br /><small>Thuê cho Zone mới</small></> : name },
+        { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (name, row) => row.zoneExpansionId ? <>{name}<br /><small>Thuê cho khu vực mới</small></> : name },
         { key: 'requestedInstallationAt', header: 'Lịch lắp đặt đề nghị', render: date },
         { key: 'technicianName', header: 'Kỹ thuật viên', render: name => name ?? 'Chưa phân công' },
         { key: 'status', header: 'Trạng thái', render: (status, row) => badge(status, row.jobStatus) },

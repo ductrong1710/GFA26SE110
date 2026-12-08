@@ -4,7 +4,7 @@ import { useApiQuery } from '../services/api/useApiQuery'
 import { listAll } from '../services/api/resources'
 import { api } from '../services/api'
 import { normalizeUser, toBackendRoles } from '../services/api/roles'
-import { ROLES, USER_ASSIGNABLE_ROLES } from '../config/roles'
+import { ROLE_LABELS, USER_ASSIGNABLE_ROLES } from '../config/roles'
 import { useAuth } from './AuthContext'
 import { PERMISSIONS } from '../config/permissions'
 
@@ -16,10 +16,11 @@ export default function ApiManagementProvider({ children }) {
   const changeManagement = async ({ kind, id, mode, values, action, note }) => {
     if (kind === 'user') {
       if (!Array.isArray(values.roles) || values.roles.length !== 1) {
-        throw new Error('Select exactly one role for this user.')
+        throw new Error('Chọn một vai trò cho người dùng này.')
       }
       if (values.roles.some(role => !USER_ASSIGNABLE_ROLES.includes(role))) {
-        throw new Error(`Only ${USER_ASSIGNABLE_ROLES.map(role => role === ROLES.FARM_OWNER ? 'Farm Owner' : role === ROLES.TECHNICIAN ? 'Technician' : 'Agricultural Engineer').join(' and ')} roles can be assigned from this page.`)
+        const roles = new Intl.ListFormat('vi-VN').format(USER_ASSIGNABLE_ROLES.map(role => ROLE_LABELS[role]))
+        throw new Error(`Trang này chỉ cho phép gán các vai trò sau: ${roles}.`)
       }
       if (!id) await api.post('/api/users', { email: values.email, fullName: values.fullName, roles: toBackendRoles(values.roles) })
       else if (mode === 'status') await api.patch(`/api/users/${id}/status`, { isActive: values.status === 'ACTIVE' })
@@ -27,9 +28,9 @@ export default function ApiManagementProvider({ children }) {
       users.reload()
     } else if (kind === 'alert') {
       const suffix = { ACKNOWLEDGED: 'acknowledge', CLOSED: 'close', NOTE: 'notes' }[action]
-      if (!suffix) throw new Error('This alert action is not supported.')
+      if (!suffix) throw new Error('Thao tác này không được hỗ trợ cho cảnh báo.')
       await api.post(`/api/alerts/${id}/${suffix}`, { note })
-    } else throw new Error('Global settings are not editable through the API. Configure individual sensor-channel thresholds.')
+    } else throw new Error('Hãy cấu hình ngưỡng cho từng kênh cảm biến.')
   }
   const state = pathname === '/app/users' ? users : {}
   return <ManagementContext.Provider value={{ management, changeManagement, loading: state.loading, error: state.error, reload: state.reload }}>{children}</ManagementContext.Provider>

@@ -10,7 +10,7 @@ import { DataTable, SectionCard } from './ui'
 
 const accountLabels = { NEW: 'Chưa có tài khoản', EXISTING: 'Dùng tài khoản chủ nông trại hiện có', BLOCKED: 'Tài khoản cần được kiểm tra' }
 
-export default function PaidInstallationDossier({ proposalId, onConfirmed, requestLink }) {
+export default function PaidInstallationDossier({ proposalId, onConfirmed, requestLink, accountActionOnly = false }) {
   const query = useApiQuery(`paid-installation-dossier:${proposalId}`, signal =>
     api.request(`/api/installation-dossiers/${proposalId}/paid`, { signal }))
   const [dialog, setDialog] = useState(false)
@@ -28,7 +28,7 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
 
   async function confirm(event) {
     event.preventDefault()
-    if (busy) return
+    if (busy || !data || data.accountStatus === 'BLOCKED' || data.installationRequestId) return
     setBusy(true)
     setError('')
     try {
@@ -39,6 +39,21 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
       onConfirmed(result)
     } catch (err) { setError(err.message) }
     finally { setBusy(false) }
+  }
+
+  if (accountActionOnly) {
+    if (query.error) return <ApiState vietnamese {...query} />
+    if (!data || data.installationRequestId || data.accountStatus === 'EXISTING') return null
+    const canCreate = Boolean(data.email && data.accountStatus === 'NEW')
+    return <SectionCard title="Tài khoản khách hàng" description={data.email}
+      actions={canCreate && <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy} onClick={confirm}>
+        {busy ? 'Đang tạo tài khoản…' : 'Tạo tài khoản cho khách hàng'}
+      </button>}>
+      {canCreate
+        ? <p>Hệ thống sẽ dùng email này để gửi hướng dẫn thiết lập tài khoản chủ nông trại và tạo yêu cầu lắp đặt.</p>
+        : <p role="status">{data.email ? 'Email này chưa đủ điều kiện để cấp tài khoản chủ nông trại. Kiểm tra email và vai trò của tài khoản hiện có.' : 'Hồ sơ cần có email khách hàng để cấp tài khoản chủ nông trại.'}</p>}
+      {error && <p role="alert">{error}</p>}
+    </SectionCard>
   }
 
   return <SectionCard title="Hồ sơ lắp đặt" className="consultation-dossier">
@@ -57,7 +72,7 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
       <InstallationSurveySnapshot survey={data.survey} zones={surveyZones} useReportMap />
       </section>
       <section>
-      <h3>Phương án thuê theo Zone</h3>
+      <h3>Phương án thuê theo khu vực</h3>
       {data.zones.map(zone => <section className="consultation-dossier__zone" key={zone.surveyZoneId}>
         <header><h4>{zone.name}</h4><span>{zone.rentalMonths} tháng · Tổng thuê <strong>{formatVnd(zone.rentalTotalVnd)}</strong></span></header>
         <DataTable vietnamese caption={'Thiết bị tại ' + zone.name} rows={zone.devices.map(({ snapshot, termTotalVnd }, index) => ({ ...snapshot, termTotalVnd, id: index }))} columns={[
@@ -101,7 +116,7 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
       {dialog && <ManagementDialog title="Xác nhận hồ sơ lắp đặt" onClose={() => setDialog(false)} closeDisabled={busy} closeLabel="Đóng">
         <form className="management-form" onSubmit={confirm}>
           <p>{data.accountStatus === 'NEW' ? 'Sẽ cấp tài khoản chủ nông trại.' : 'Sẽ sử dụng tài khoản chủ nông trại hiện có.'}</p>
-          <p>Sẽ tạo trang trại và các Zone mới từ báo cáo đã duyệt.</p>
+          <p>Sẽ tạo trang trại và các khu vực mới từ báo cáo đã duyệt.</p>
           {error && <p role="alert">{error}</p>}
           <button type="submit" className="app-ui-button app-ui-button--primary" disabled={busy}>Xác nhận hồ sơ</button>
         </form>

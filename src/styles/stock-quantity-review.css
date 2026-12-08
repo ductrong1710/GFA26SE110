@@ -1,0 +1,71 @@
+.stock-quantity-review {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: clamp(12px, 1.4vw, 20px);
+  border: 1px solid #dfe8e3;
+  border-radius: 18px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+.stock-review-heading,
+.stock-review-panel-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.stock-quantity-review h1 { margin: 2px 0; font-size: 1.4rem; font-weight: 650; }
+.stock-quantity-review h2 { margin: 0; font-size: 1rem; font-weight: 650; }
+.stock-review-heading p,
+.stock-review-muted { margin: 4px 0; color: #53665d; }
+.stock-review-heading p:first-child { text-transform: uppercase; font-size: .75rem; }
+.stock-review-card { padding: 10px 12px; border: 1px solid var(--ui-border, #dfe8e3); border-radius: 12px; min-width: 0; }
+.stock-review-summary { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+.stock-review-facts,
+.stock-review-metrics { display: grid; gap: 8px 12px; margin: 6px 0 0; }
+.stock-review-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.stock-review-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  padding: 10px 12px;
+  margin: 0;
+  border: 1px solid var(--ui-border, #dfe8e3);
+  border-radius: 12px;
+  background: var(--ui-success-bg, #eef6f1);
+}
+.stock-quantity-review dt,
+.stock-quantity-review small { color: #53665d; }
+.stock-quantity-review dd { margin: 2px 0 0; font-weight: 600; }
+.stock-review-metrics dd { font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.stock-review-metrics > div:last-child dd { color: var(--ui-primary, #176346); }
+.stock-quantity-review .ant-tabs-nav { margin-bottom: 10px; }
+.stock-quantity-review .ant-tabs-nav::before,
+.stock-quantity-review .ant-tabs-ink-bar { display: none; }
+.stock-quantity-review .ant-tabs-tab { padding: 6px 12px; border: 1px solid #dfe8e3; border-radius: 999px; }
+.stock-quantity-review .ant-tabs-tab + .ant-tabs-tab { margin-inline-start: 8px; }
+.stock-quantity-review .ant-tabs .ant-tabs-tab .ant-tabs-tab-btn { color: #43554c; }
+.stock-quantity-review .ant-tabs-tab.ant-tabs-tab-active { background: var(--ui-primary, #176346); border-color: var(--ui-primary, #176346); }
+.stock-quantity-review .ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { color: #fff; }
+.stock-quantity-review .ant-table-wrapper { margin-top: 8px; }
+.stock-quantity-review .ant-table-thead > tr > th { background: #f6f8f7; color: #43554c; }
+.stock-quantity-review td { font-variant-numeric: tabular-nums; }
+.stock-quantity-review td small { display: block; margin-top: 2px; }
+.stock-quantity-review .ant-table-tbody > tr > td { padding-block: 6px; }
+.stock-review-actions,
+.stock-review-decision .app-ui-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.stock-review-decision .app-ui-actions { justify-content: flex-end; }
+.stock-review-actions .ant-tag { margin-inline-end: 0; }
+@media (max-width: 1250px) {
+  .stock-review-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 920px) {
+  .stock-review-summary { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  .stock-quantity-review .ant-table-cell { padding-inline: 4px; font-size: .8rem; }
+  .stock-review-metrics { padding-inline: 0; gap: 8px; }
+}

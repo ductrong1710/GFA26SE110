@@ -1,9 +1,11 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { api } from '../../services/api'
-import { addMapTiles } from './mapTiles'
+import { addMapTiles, mapZoomTitles } from './mapTiles'
 import { CONSULTATION_MAX_ZOOM } from './consultationSatelliteLayer'
+import Icon from '../Icon'
 import '../../styles/site-visit-route.css'
 
 const geocoder = import.meta.env.VITE_CONSULTATION_GEOCODER_URL ??
@@ -37,7 +39,7 @@ export function SiteVisitRouteComparison({ route, amount, money }) {
   </div>
 }
 
-export default function SiteVisitRouteMap({ origin, destination, route, onConfirm, onAddressResolved, readOnly = false, loading = false, disabled = false }) {
+export default function SiteVisitRouteMap({ origin, destination, route, onConfirm, onAddressResolved, readOnly = false, loading = false, disabled = false, compact = false }) {
   const host = useRef(null)
   const map = useRef(null)
   const layers = useRef(null)
@@ -54,6 +56,7 @@ export default function SiteVisitRouteMap({ origin, destination, route, onConfir
   const [highlight, setHighlight] = useState(-1)
   const [error, setError] = useState('')
   const [expanded, setExpanded] = useState(false)
+  const [expandControl, setExpandControl] = useState(null)
   const system = route?.systemRoute
   const aLat = origin?.latitude, aLng = origin?.longitude
   const bLat = destination?.latitude, bLng = destination?.longitude
@@ -61,9 +64,20 @@ export default function SiteVisitRouteMap({ origin, destination, route, onConfir
   useEffect(() => {
     const instance = L.map(host.current, { zoomControl: false, zoomSnap: 0.25, maxZoom: CONSULTATION_MAX_ZOOM }).setView([10.78, 106.7], 7)
     map.current = instance
+    lastFrame.current = null
     addMapTiles(instance, { initialBackground: 'street', vietnamese: true, consultation: true,
       unavailableMessage: 'Không tải được lớp nền. Điểm A, điểm B và tuyến đã tính vẫn hiển thị.' })
-    L.control.zoom({ position: 'bottomright' }).addTo(instance)
+    L.control.zoom({ ...mapZoomTitles, position: 'bottomright' }).addTo(instance)
+    if (compact) {
+      const control = new L.Control({ position: 'bottomright' })
+      control.onAdd = () => {
+        const container = L.DomUtil.create('div', 'visit-route-map__expand-control')
+        L.DomEvent.disableClickPropagation(container)
+        setExpandControl(container)
+        return container
+      }
+      control.addTo(instance)
+    }
     layers.current = L.featureGroup().addTo(instance)
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => instance.invalidateSize()) : null
     observer?.observe(host.current)
@@ -74,7 +88,7 @@ export default function SiteVisitRouteMap({ origin, destination, route, onConfir
       observer?.disconnect()
       instance.remove()
     }
-  }, [])
+  }, [compact])
 
   useEffect(() => {
     const group = layers.current
@@ -87,9 +101,19 @@ export default function SiteVisitRouteMap({ origin, destination, route, onConfir
     }
     const geometry = validPoint(start) ? system?.geometry : null
     if (geometry?.length >= 2) {
-      L.polyline(geometry.map(([lng, lat]) => [lat, lng]), { color: '#1964cf', weight: 5 })
-        .bindTooltip(`${routeDistance(system.distanceMeters)} · ${routeDuration(system.durationSeconds)}`,
-          { permanent: true, direction: 'center', className: 'visit-route-map__route-label' }).addTo(group)
+      const line = L.polyline(geometry.map(([lng, lat]) => [lat, lng]), { color: '#1964cf', weight: 5 })
+      if (!compact) {
+        line.bindTooltip(`${routeDistance(system.distanceMeters)} · ${routeDuration(system.durationSeconds)}`,
+          { permanent: true, direction: 'center', className: 'visit-route-map__route-label' })
+      }
+      line.addTo(group)
+      if (compact && Number.isFinite(system.distanceMeters) && system.distanceMeters > 0) {
+        L.tooltip({ direction: 'center', opacity: 1, pane: 'shadowPane',
+          className: 'visit-route-map__route-label visit-route-map__route-label--compact' })
+          .setLatLng(line.getCenter())
+          .setContent(routeDistance(system.distanceMeters))
+          .addTo(group)
+      }
     }
     const frameKey = JSON.stringify([aLat, aLng, bLat, bLng, geometry])
     if (lastFrame.current === frameKey) return
@@ -104,7 +128,7 @@ export default function SiteVisitRouteMap({ origin, destination, route, onConfir
       lastFrame.current = frameKey
     })
     return () => cancelAnimationFrame(frame)
-  }, [aLat, aLng, bLat, bLng, system?.geometry, system?.distanceMeters, system?.durationSeconds, readOnly, disabled])
+  }, [aLat, aLng, bLat, bLng, system?.geometry, system?.distanceMeters, system?.durationSeconds, readOnly, disabled, compact])
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => map.current?.invalidateSize())
@@ -282,9 +306,10 @@ export default function SiteVisitRouteMap({ origin, destination, route, onConfir
           onClick={() => selectResult(result)}>{result.name && <strong>{result.name}</strong>}<span>{result.label}</span></button></li>
       )}</ul>}
     </div>}
-    <div className="visit-route-map__actions">
+    {compact ? expandControl && createPortal(<button type="button" className="app-ui-button" aria-expanded={expanded}
+      onClick={() => setExpanded(value => !value)}><Icon name="expand" size={15} />{expanded ? 'Thu gọn' : 'Mở rộng'}</button>, expandControl) : <div className="visit-route-map__actions">
       <button type="button" className="app-ui-button" onClick={() => setExpanded(!expanded)}>{expanded ? 'Thu gọn' : 'Mở rộng'}</button>
-    </div>
+    </div>}
     {(loading || (route && !system)) && <div className="visit-route-map__metrics" role="status">
       {loading ? 'Đang tính tuyến ô tô…' : !system ? 'Khoảng cách theo nguồn tham khảo' : null}
     </div>}

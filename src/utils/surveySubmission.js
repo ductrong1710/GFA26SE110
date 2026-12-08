@@ -20,8 +20,9 @@ export function farmSubmissionFields(farm, onSite) {
   const errors = {}
   for (const [key, label] of [
     ['farmName', 'tên trang trại'], ['address', 'địa chỉ trang trại'], ['crop', 'cây trồng chính'],
-    ['description', 'tình trạng trang trại'], ['monitoringNeeds', 'nhu cầu giám sát'],
+    ['monitoringNeeds', 'nhu cầu giám sát'],
   ]) if (missing(farm[key])) errors[key] = 'Chưa nhập ' + label + '.'
+  if ((!onSite || farm.isCropConversion) && missing(farm.description)) errors.description = 'Chưa nhập tình trạng trang trại.'
   if (!area(farm.declaredArea)) errors.declaredArea = 'Nhập diện tích khai báo lớn hơn 0 và không vượt quá 10¹².'
   if (!['ha', 'm2'].includes(farm.areaUnit)) errors.areaUnit = 'Chọn đơn vị diện tích hợp lệ.'
   if (!source(farm.verification, onSite)) errors.verification = 'Chọn nguồn thông tin phù hợp.'

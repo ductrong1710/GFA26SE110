@@ -2,6 +2,7 @@ import { isTello, telloPlanErrors } from './telloPlanning.js'
 import { UAV_GATEWAY } from './selectors.js'
 // DTO adaptation is explicit: unavailable backend fields stay absent/null.
 import { calculatePolygonArea } from '../../utils/geo.js'
+import { alertTypeLabels, displayAlertMessage } from '../../config/operationLabels.js'
 export const farmView = x => ({ ...x, status: x.isActive ? 'ACTIVE' : 'INACTIVE', areaHectares: x.boundary ? calculatePolygonArea(x.boundary) / 10000 : null })
 export const zoneView = x => ({ ...x, latitude: x.centerLatitude, longitude: x.centerLongitude, areaHectares: x.boundary ? calculatePolygonArea(x.boundary) / 10000 : null })
 export const farmRecordRequest = (kind, values) => ({ name: values.name, description: values.description || null,
@@ -11,7 +12,7 @@ export const farmRecordRequest = (kind, values) => ({ name: values.name, descrip
 export const nodeView = x => ({ ...x, displayStatus: x.isActive ? x.status : 'INACTIVE' })
 export const gatewayView = x => ({ ...x, softwareVersion: x.firmwareVersion })
 export const missionView = x => ({ ...x, farmId: x.farmId ?? x.farm?.id, uavId: x.uavId ?? x.uav?.id, gatewayId: x.gatewayId ?? x.gateway?.id, code: `#${x.id}` })
-export const alertView = x => ({ ...x, title: x.message, type: x.alertType, createdAt: x.openedAt, history: (x.history ?? []).map(h => ({ ...h, occurredAt: h.createdAt })) })
+export const alertView = x => ({ ...x, title: alertTypeLabels[x.alertType] ?? 'Cảnh báo', message: displayAlertMessage(x.message), type: x.alertType, createdAt: x.openedAt, history: (x.history ?? []).map(h => ({ ...h, occurredAt: h.createdAt })) })
 export const nullableNumber = value => value === '' || value === undefined || value === null ? null : Number(value)
 export function equipmentRequest(kind, values) {
   const date = value => !value ? null : /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00+07:00`).toISOString() : value
@@ -29,11 +30,11 @@ export function missionRequest(plan, uav) {
   const targetAssignments = plan.sensorIds.map((sensorNodeId, index) => {
     const point = plan.points.find(p => p.sensorIds.includes(sensorNodeId))
     const waypoint = plan.waypoints.findIndex(w => Number(w.pointId) === point?.id && ['COLLECT_SENSOR', 'COLLECT', 'COLLECT_DATA'].includes(w.action))
-    if (waypoint < 0) throw new Error('Assign every sensor to a collection waypoint before saving.')
+    if (waypoint < 0) throw new Error('Gán tất cả cảm biến vào điểm bay thu thập trước khi lưu.')
     return { sensorNodeId, sequenceNo: index + 1, waypointSequenceNo: waypoint + 1 }
   })
   const scheduledStartAt = plan.scheduledLocal ? new Date(`${plan.scheduledLocal}+07:00`).toISOString() : null
   const scheduledEndAt = plan.scheduledEndLocal ? new Date(`${plan.scheduledEndLocal}+07:00`).toISOString() : null
-  if (Boolean(scheduledStartAt) !== Boolean(scheduledEndAt)) throw new Error('Enter both scheduled start and end times.')
+  if (Boolean(scheduledStartAt) !== Boolean(scheduledEndAt)) throw new Error('Nhập cả giờ bắt đầu và kết thúc dự kiến.')
   return { name: plan.name, farmId: Number(plan.farmId), zoneId: nullableNumber(plan.zoneId), uavId: nullableNumber(plan.uavId), gatewayId: nullableNumber(plan.gatewayId), scheduledStartAt, scheduledEndAt, sensorNodeIds: plan.sensorIds, targetAssignments, waypoints, purpose: plan.purpose?.trim() || null, operatorNotes: plan.notes || null }
 }

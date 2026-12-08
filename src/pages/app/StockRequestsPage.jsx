@@ -1,13 +1,15 @@
 import { useState } from 'react'
+import { Collapse, Table, Tabs, Tag } from 'antd'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import Breadcrumb from '../../components/Breadcrumb'
 import ApiState from '../../components/app/ApiState'
 import ManagementDialog from '../../components/app/ManagementDialog'
-import { StockReportDetails, stockReportLabels } from '../../components/app/StockPreparation'
+import { StockReportDetails, StockReportHistory, stockReportLabels } from '../../components/app/StockPreparation'
 import { DataTable, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { displayVietnameseTime as time } from '../../utils/display'
+import '../../styles/stock-quantity-review.css'
 
 const endpoint = '/api/admin/inventory/stock-requests'
 const route = '/app/inventory/stock-requests'
@@ -56,6 +58,7 @@ function StockRequestDetail({ reportId }) {
   const quantities = report?.status === 'QuantityPending'
   const mayReview = (quantities || report?.status === 'Pending') && view.history[0]?.id === report.id
   const approveLabel = quantities ? 'Duyệt số lượng' : 'Duyệt xuất kho'
+  const quantityReport = report?.status.startsWith('Quantity')
 
   async function review(event) {
     event.preventDefault()
@@ -66,7 +69,7 @@ function StockRequestDetail({ reportId }) {
       await api.request(path + '/review', { method: 'POST', retry: false,
         body: { expectedVersion: report.version, approve, reason: approve ? null : reason.trim() } })
       setAction('')
-      setNotice(approve ? (quantities ? 'Đã duyệt số lượng. Kỹ thuật viên nhập serial khi đến giờ chuẩn bị.' :
+      setNotice(approve ? (quantities ? 'Đã duyệt số lượng. Kỹ thuật viên có thể kiểm tra điều kiện nhận hàng tại bước Nhận thiết bị.' :
         'Đã xuất kho. Nhiệm vụ sẵn sàng di chuyển.') : 'Đã gửi yêu cầu chỉnh sửa cho kỹ thuật viên.')
       query.reload()
     } catch (err) { setError(err.message) }
@@ -77,28 +80,33 @@ function StockRequestDetail({ reportId }) {
     setError(''); setReason(''); setAction(value)
   }
 
+  const reviewActions = mayReview && <div className="app-ui-actions">
+    <button type="button" className="app-ui-button app-ui-button--primary" onClick={() => open('approve')}>{approveLabel}</button>
+    <button type="button" className="app-ui-button" onClick={() => open('return')}>Yêu cầu chỉnh sửa</button>
+  </div>
+
   return <div className="app-ui consultation-dashboard" data-ui>
     <Breadcrumb parents={[{ to: '/app/inventory', label: 'Quản lý kho' }, { to: location(route, params), label: 'Yêu cầu xuất kho' }]}
       current={'Chi tiết yêu cầu #' + reportId} />
-    <PageHeader title={'Chi tiết yêu cầu xuất kho #' + reportId} actions={report &&
-      <StatusBadge status={report.status} label={stockReportLabels[report.status]} />} />
+    {!quantityReport && <PageHeader title={'Chi tiết yêu cầu xuất kho #' + reportId} actions={report &&
+      <StatusBadge status={report.status} label={stockReportLabels[report.status]} />} />}
     <ApiState vietnamese {...query} />
     {notice && <p role="status">{notice}</p>}
-    {report && <>
+    {quantityReport && <QuantityReview view={view} actions={reviewActions} />}
+    {report && !quantityReport && <>
       <SectionCard title="Thông tin nhiệm vụ">
         <p><Link to={'/app/installation-jobs/' + view.jobId}>Nhiệm vụ lắp đặt #{view.jobId}</Link> · {view.farmName}</p>
         <p>Kỹ thuật viên {view.technicianName} · Phiên bản {report.version} · Gửi lúc {time(report.submittedAt)}</p>
       </SectionCard>
       <StockReportDetails view={view} admin />
-      {mayReview && <div className="app-ui-actions">
-        <button type="button" className="app-ui-button app-ui-button--primary" onClick={() => open('approve')}>{approveLabel}</button>
-        <button type="button" className="app-ui-button" onClick={() => open('return')}>Yêu cầu chỉnh sửa</button>
-      </div>}
+      {reviewActions}
+    </>}
+    {report && <>
       {action && <ManagementDialog title={action === 'approve' ? approveLabel : 'Yêu cầu chỉnh sửa'}
         onClose={() => setAction('')} closeDisabled={busy} closeLabel="Đóng">
         <form className="management-form" onSubmit={review}>
           {action === 'approve' ? <p>{quantities ? 'Duyệt số lượng và giữ thêm thiết bị dự phòng đã đề nghị.' :
-            `Xác nhận xuất kho toàn bộ serial trong báo cáo phiên bản ${report.version}.`}</p>
+            `Xác nhận xuất kho toàn bộ số sê-ri trong báo cáo phiên bản ${report.version}.`}</p>
             : <label>Lý do chỉnh sửa<textarea required value={reason} disabled={busy} maxLength={1000}
               onChange={event => setReason(event.target.value)} /></label>}
           {error && <p role="alert">{error}</p>}
@@ -109,4 +117,68 @@ function StockRequestDetail({ reportId }) {
       </ManagementDialog>}
     </>}
   </div>
+}
+
+function QuantityReview({ view, actions }) {
+  const { report } = view
+  const spareByType = new Map((report.spareQuantities ?? []).map(item => [item.typeId, item.quantity]))
+  const catalog = new Map(view.types.map(item => [item.id, item]))
+  const rows = Array.from(Map.groupBy(view.requirements, line => line.typeId), ([id, lines]) => ({
+    id, name: lines[0].name, sku: catalog.get(id)?.sku ?? lines[0].sku,
+    scopes: [...new Set(lines.map(line => line.equipmentScope === 'FARM' ? 'Toàn Farm' : line.zoneName))].filter(Boolean),
+    main: lines.reduce((sum, line) => sum + line.quantity, 0), spare: spareByType.get(id) ?? 0,
+    available: catalog.get(id)?.available,
+  }))
+  const main = rows.reduce((sum, row) => sum + row.main, 0)
+  const spare = rows.reduce((sum, row) => sum + row.spare, 0)
+  const device = { title: 'Thiết bị', key: 'device', render: (_, row) => <div>
+    <strong>{row.name}</strong><small>{[...row.scopes, row.sku].filter(Boolean).join(' · ')}</small>
+  </div> }
+  const spareColumn = { title: 'Dự phòng', dataIndex: 'spare', align: 'right', width: '18%' }
+  const table = columns => <Table size="small" rowKey="id" dataSource={rows} tableLayout="fixed"
+    pagination={false} locale={{ emptyText: 'Chưa có thiết bị.' }} columns={columns} />
+
+  return <section className="stock-quantity-review">
+    <header className="stock-review-heading">
+      <div><p>Quản lý kho / Yêu cầu #{report.id}</p><h1>Duyệt yêu cầu cấp phát thiết bị</h1>
+        <p>{view.farmName} · KTV {view.technicianName}</p></div>
+      <div className="stock-review-actions">
+        <Tag color={report.status === 'QuantityPending' ? 'orange' : report.status === 'QuantityApproved' ? 'green' : undefined}>
+          {stockReportLabels[report.status]}
+        </Tag>
+      </div>
+    </header>
+    <div className="stock-review-summary">
+      <section className="stock-review-card">
+        <h2>Thông tin yêu cầu</h2>
+        <dl className="stock-review-facts">
+          <div><dt>Công việc</dt><dd><Link to={'/app/installation-jobs/' + view.jobId}>Lắp đặt #{view.jobId}</Link></dd></div>
+          <div><dt>Người đề nghị</dt><dd>{view.technicianName} · KTV</dd></div>
+          <div><dt>Thời gian gửi</dt><dd>{time(report.submittedAt)}</dd></div>
+          <div><dt>Phiên bản</dt><dd>Lần gửi {report.version}</dd></div>
+        </dl>
+      </section>
+      <dl className="stock-review-metrics">
+        <div><dt>Thiết bị chính</dt><dd>{main}</dd></div>
+        <div><dt>Thiết bị dự phòng</dt><dd>{spare}</dd></div>
+        <div><dt>Tổng yêu cầu</dt><dd>{main + spare}</dd></div>
+      </dl>
+    </div>
+    <Tabs items={[
+      { key: 'request', label: 'Danh sách đề nghị', children: <section className="stock-review-card">
+        <div className="stock-review-panel-heading"><h2>Chi tiết thiết bị</h2><small>{main + spare} thiết bị · {rows.length} SKU</small></div>
+        {table([device, { title: 'Chính', dataIndex: 'main', align: 'right', width: '14%' }, spareColumn,
+          { title: 'Tổng', key: 'total', align: 'right', width: '14%', render: (_, row) => row.main + row.spare }])}
+      </section> },
+      { key: 'inventory', label: 'Đối chiếu tồn kho', children: <section className="stock-review-card">
+        <h2>Tồn kho khả dụng</h2>
+        <p className="stock-review-muted">Tồn tự do tại thời điểm tải yêu cầu. Thiết bị chính sử dụng lượt giữ kho hiện có.</p>
+        {table([device, spareColumn, { title: 'Khả dụng', key: 'available', align: 'right', width: '23%',
+          render: (_, row) => row.available ?? 'Chưa xác định' }])}
+      </section> },
+    ]} />
+    {actions && <div className="stock-review-decision">{actions}</div>}
+    {view.history.length > 0 && <Collapse ghost items={[{ key: 'history', label: 'Lịch sử xét duyệt',
+      children: <StockReportHistory history={view.history} admin /> }]} />}
+  </section>
 }

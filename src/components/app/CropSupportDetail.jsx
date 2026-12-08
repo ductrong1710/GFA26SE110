@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { getStatusLabel } from './ui/uiState'
 import { useAuth } from '../../context/AuthContext'
 import { PERMISSIONS as P } from '../../config/permissions'
 import { api } from '../../services/api'
@@ -13,11 +14,11 @@ import { DataTable, SectionCard, StatusBadge, TablePagination } from './ui'
 function SupportingSeasons({ reportId }) {
   const [page, setPage] = useState(1)
   const rows = useApiQuery(`crop-support-seasons:${reportId}:${page}`, signal => api.request(`/api/crop-condition-reports/${reportId}/crop-seasons`, { query: { page }, signal }))
-  return <section><h3>Supporting crop seasons</h3><p>Related seasons in the reporter's farm/zone. Care journal context uses the explicitly linked season.</p>
+  return <section><h3>Mùa vụ liên quan</h3><p>Các mùa vụ tại nông trại hoặc khu vực của người báo cáo. Nhật ký chăm sóc được lấy từ mùa vụ đã liên kết.</p>
     <ApiState loading={rows.loading} error={rows.error} reload={rows.reload} />
-    <DataTable caption="Crop seasons for this report" rows={rows.data?.items ?? []} loading={rows.loading} columns={[
-      { key: 'name', header: 'Season' }, { key: 'crop', header: 'Crop' }, { key: 'status', header: 'Status' },
-    ]} footer={(rows.data?.pagination?.totalItems ?? 0) > 0 && <TablePagination page={page} totalPages={rows.data?.pagination?.totalPages} pageSize={rows.data?.pagination?.pageSize} totalItems={rows.data?.pagination?.totalItems} onPageChange={setPage} disabled={rows.loading} label="Supporting crop seasons pagination" />} />
+    <DataTable caption="Mùa vụ liên quan đến báo cáo này" rows={rows.data?.items ?? []} loading={rows.loading} columns={[
+      { key: 'name', header: 'Mùa vụ' }, { key: 'crop', header: 'Cây trồng' }, { key: 'status', header: 'Trạng thái' },
+    ]} footer={(rows.data?.pagination?.totalItems ?? 0) > 0 && <TablePagination page={page} totalPages={rows.data?.pagination?.totalPages} pageSize={rows.data?.pagination?.pageSize} totalItems={rows.data?.pagination?.totalItems} onPageChange={setPage} disabled={rows.loading} label="Phân trang mùa vụ liên quan" />} />
   </section>
 }
 
@@ -55,9 +56,9 @@ export default function CropSupportDetail({ report, onSaved, onReload, onBusyCha
   async function submit(action) {
     if (pending || reading || busy || stale) return
     setError('')
-    if (!['claim', 'assign'].includes(action) && !content.trim()) { setError('Enter a consultation note.'); return }
-    if (action === 'assign' && !engineerId) { setError('Choose an active engineer.'); return }
-    if (action === 'link-incident' && !incidentId) { setError('Choose an incident created through device support.'); return }
+    if (!['claim', 'assign'].includes(action) && !content.trim()) { setError('Nhập ghi chú tư vấn.'); return }
+    if (action === 'assign' && !engineerId) { setError('Chọn kỹ sư đang hoạt động.'); return }
+    if (action === 'link-incident' && !incidentId) { setError('Chọn sự cố từ mục hỗ trợ thiết bị.'); return }
     setPending(true); onBusyChange?.(true)
     try {
       const expectedRevision = draftRevision ?? report.revision
@@ -72,54 +73,54 @@ export default function CropSupportDetail({ report, onSaved, onReload, onBusyCha
     } catch (cause) { setError(cause.message) }
     finally { setPending(false); onBusyChange?.(false) }
   }
-  return <SectionCard title={`Crop report #${report.id}`} actions={<StatusBadge status={report.status} />}>
-    <dl><dt>Farm / zone</dt><dd>#{report.farmId} / {report.zoneId ? `#${report.zoneId}` : 'Whole farm'}</dd>
-      <dt>Crop at reporting</dt><dd>{report.crop}</dd><dt>Observed at</dt><dd>{report.observedAt ? displayTime(report.observedAt) : 'Not recorded'}</dd>
-      <dt>Reported at</dt><dd>{displayTime(report.reportedAt)}</dd><dt>Linked season</dt><dd>{report.linkedSeason ? `${report.linkedSeason.name} (#${report.linkedSeason.id}, ${report.linkedSeason.status})` : report.cropSeasonId ? `#${report.cropSeasonId} — details unavailable in current scope` : 'No season linked'}</dd>
-      <dt>Reporter</dt><dd>User #{report.reporterId}</dd><dt>Engineer</dt><dd>{report.engineerId ? `User #${report.engineerId}` : 'Awaiting assignment'}</dd></dl>
+  return <SectionCard title={`Báo cáo cây trồng #${report.id}`} actions={<StatusBadge status={report.status} />}>
+    <dl><dt>Nông trại / Khu vực</dt><dd>#{report.farmId} / {report.zoneId ? `#${report.zoneId}` : 'Toàn bộ nông trại'}</dd>
+      <dt>Cây trồng tại thời điểm báo cáo</dt><dd>{report.crop}</dd><dt>Thời điểm quan sát</dt><dd>{report.observedAt ? displayTime(report.observedAt) : 'Chưa ghi nhận'}</dd>
+      <dt>Thời điểm báo cáo</dt><dd>{displayTime(report.reportedAt)}</dd><dt>Mùa vụ liên kết</dt><dd>{report.linkedSeason ? `${report.linkedSeason.name} (#${report.linkedSeason.id}, ${getStatusLabel(report.linkedSeason.status)})` : report.cropSeasonId ? `#${report.cropSeasonId} · Chi tiết nằm ngoài phạm vi truy cập` : 'Chưa liên kết mùa vụ'}</dd>
+      <dt>Người báo cáo</dt><dd>Người dùng #{report.reporterId}</dd><dt>Kỹ sư nông nghiệp</dt><dd>{report.engineerId ? `Người dùng #${report.engineerId}` : 'Chờ phân công'}</dd></dl>
     <p style={{ whiteSpace: 'pre-wrap' }}>{report.description}</p>
-    {evidence ? <><EvidenceImages images={report.images} /><CropHistory report={report} /></> : <p>Inbox classification only. Accept assignment to read evidence.</p>}
-    {report.status === 'RESOLVED' && <p>This support case is closed. A non-improvement response requests review; the assigned engineer decides whether to reopen. Crop season status is independent.</p>}
+    {evidence ? <><EvidenceImages images={report.images} /><CropHistory report={report} /></> : <p>Tiếp nhận báo cáo để xem minh chứng.</p>}
+    {report.status === 'RESOLVED' && <p>Hồ sơ hỗ trợ đã đóng. Khi cây trồng chưa cải thiện, bạn có thể gửi phản hồi để kỹ sư được phân công xem xét mở lại. Trạng thái mùa vụ được quản lý riêng.</p>}
     {error && <p role="alert">{error}</p>}
-    <button disabled={pending || reading || busy} onClick={onReload}>Reload report</button>
-    {stale && <p role="alert">The report changed from revision {draftRevision} to {report.revision}. Your draft is preserved. Compare the history before sending again.
-      <button onClick={() => setDraftRevision(report.revision)}>Use latest revision for this draft</button></p>}
-    {allowed('claim') && <button disabled={pending || reading || busy} onClick={() => submit('claim')}>Accept crop report</button>}
-    {allowed('assign') && can(P.CROP_SUPPORT_ASSIGN) && <fieldset disabled={pending || busy || stale}><legend>Assign crop report</legend>
+    <button disabled={pending || reading || busy} onClick={onReload}>Tải lại báo cáo</button>
+    {stale && <p role="alert">Báo cáo đã thay đổi kể từ phiên bản {draftRevision} to {report.revision}. Bản nháp vẫn được lưu. Hãy đối chiếu lịch sử trước khi gửi lại.
+      <button onClick={() => setDraftRevision(report.revision)}>Dùng phiên bản mới nhất cho bản nháp</button></p>}
+    {allowed('claim') && <button disabled={pending || reading || busy} onClick={() => submit('claim')}>Tiếp nhận báo cáo cây trồng</button>}
+    {allowed('assign') && can(P.CROP_SUPPORT_ASSIGN) && <fieldset disabled={pending || busy || stale}><legend>Phân công xử lý báo cáo cây trồng</legend>
       <ApiState loading={users.loading} error={users.error} reload={users.reload} />
-      <label>Responsible engineer<select value={engineerId} onChange={e => { setEngineerId(e.target.value); markDraft() }}><option value="">Choose an active engineer</option>
+      <label>Kỹ sư phụ trách<select value={engineerId} onChange={e => { setEngineerId(e.target.value); markDraft() }}><option value="">Chọn kỹ sư đang hoạt động</option>
         {(users.data ?? []).filter(row => row.isActive && row.roles?.includes('FarmEngineer')).map(row => <option key={row.id} value={row.id}>{row.fullName} (#{row.id})</option>)}</select></label>
-      <button onClick={() => submit('assign')}>Assign engineer</button>
+      <button onClick={() => submit('assign')}>Phân công kỹ sư</button>
     </fieldset>}
-    {noteActions && <fieldset disabled={pending || reading || busy} className="management-form"><legend>Consultation update</legend>
-      <label>Consultation note<textarea required maxLength={4000} value={content} onChange={e => { setContent(e.target.value); markDraft() }} /></label>
+    {noteActions && <fieldset disabled={pending || reading || busy} className="management-form"><legend>Cập nhật tư vấn</legend>
+      <label>Ghi chú tư vấn<textarea required maxLength={4000} value={content} onChange={e => { setContent(e.target.value); markDraft() }} /></label>
       <EvidenceImages images={images} onChange={value => { setImages(value); markDraft() }} onBusyChange={value => { setReading(value); onBusyChange?.(value) }} />
-      {allowed('recommend') && <label><input type="checkbox" checked={survey} onChange={e => { setSurvey(e.target.checked); markDraft() }} />Recommend an on-site survey</label>}
-      {allowed('request-information') && <button disabled={stale} onClick={() => submit('request-information')}>Request additional information</button>}
-      {allowed('recommend') && <button disabled={stale} onClick={() => submit('recommend')}>Record recommendation</button>}
-      {allowed('resolve') && <button disabled={stale} onClick={() => submit('resolve')}>Resolve report</button>}
-      {allowed('reply') && <button disabled={stale} onClick={() => submit('reply')}>Send additional information</button>}
-      {allowed('reopen') && <button disabled={stale} onClick={() => submit('reopen')}>Reopen report with reason</button>}
+      {allowed('recommend') && <label><input type="checkbox" checked={survey} onChange={e => { setSurvey(e.target.checked); markDraft() }} />Đề xuất khảo sát tại vườn</label>}
+      {allowed('request-information') && <button disabled={stale} onClick={() => submit('request-information')}>Yêu cầu bổ sung thông tin</button>}
+      {allowed('recommend') && <button disabled={stale} onClick={() => submit('recommend')}>Lưu đề xuất</button>}
+      {allowed('resolve') && <button disabled={stale} onClick={() => submit('resolve')}>Hoàn tất xử lý báo cáo</button>}
+      {allowed('reply') && <button disabled={stale} onClick={() => submit('reply')}>Gửi thông tin bổ sung</button>}
+      {allowed('reopen') && <button disabled={stale} onClick={() => submit('reopen')}>Mở lại báo cáo và ghi lý do</button>}
       {allowed('follow-ups') && <>
-        {report.status !== 'RESOLVED' && <label>Feedback type<select value={followType} onChange={e => { setFollowType(e.target.value); markDraft() }}>
-          {Object.entries({ ACKNOWLEDGED: 'Read advice', AGREED: 'Agree with advice', QUESTION: 'Ask a question', ACTION_TAKEN: 'Care action taken', IMPROVED: 'Improved', NOT_IMPROVED: 'Not improved' }).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        {report.status !== 'RESOLVED' && <label>Loại phản hồi<select value={followType} onChange={e => { setFollowType(e.target.value); markDraft() }}>
+          {Object.entries({ ACKNOWLEDGED: 'Đã đọc tư vấn', AGREED: 'Đồng ý với tư vấn', QUESTION: 'Đặt câu hỏi', ACTION_TAKEN: 'Đã thực hiện chăm sóc', IMPROVED: 'Đã cải thiện', NOT_IMPROVED: 'Chưa cải thiện' }).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>}
         {report.cropSeasonId && <FollowUpActivityPicker seasonId={report.cropSeasonId} value={activityId} onChange={value => { setActivityId(value); markDraft() }} />}
-        <p>Linking an existing care activity is optional, including after the season is completed.</p>
-        <button disabled={stale} onClick={() => submit('follow-ups')}>{report.status === 'RESOLVED' ? 'Report no improvement / request review' : 'Send follow-up'}</button>
+        <p>Có thể liên kết hoạt động chăm sóc đã ghi, kể cả khi mùa vụ đã hoàn thành.</p>
+        <button disabled={stale} onClick={() => submit('follow-ups')}>{report.status === 'RESOLVED' ? 'Báo chưa cải thiện và yêu cầu xem xét' : 'Gửi phản hồi'}</button>
       </>}
-      {allowed('refer') && <><label>Referral destination<select value={referralType} onChange={e => { setReferralType(e.target.value); markDraft() }}>
-        <option value="DEVICE_INCIDENT">MF-03 device incident</option><option value="UAV_VIDEO">MF-02 video (pending integration)</option></select></label>
-        <p>Video/service integration is pending; manual consultation remains available.</p>
-        <button disabled={stale} onClick={() => submit('refer')}>Record referral request</button></>}
-      {allowed('link-incident') && owner && <><a href="/app/device-incidents" target="_blank" rel="noreferrer">Open device incident flow (MF-03)</a>
+      {allowed('refer') && <><label>Nơi tiếp nhận yêu cầu chuyển tiếp<select value={referralType} onChange={e => { setReferralType(e.target.value); markDraft() }}>
+        <option value="DEVICE_INCIDENT">Xử lý sự cố thiết bị (MF-03)</option><option value="UAV_VIDEO">Dịch vụ quay video (MF-02, chờ tích hợp)</option></select></label>
+        <p>Dịch vụ quay video đang chờ tích hợp. Kỹ sư vẫn có thể tư vấn trực tiếp.</p>
+        <button disabled={stale} onClick={() => submit('refer')}>Lưu yêu cầu chuyển tiếp</button></>}
+      {allowed('link-incident') && owner && <><a href="/app/device-incidents" target="_blank" rel="noreferrer">Mở báo cáo sự cố thiết bị (MF-03)</a>
         <ApiState loading={incidents.loading} error={incidents.error} reload={incidents.reload} />
-        <button type="button" onClick={incidents.reload}>Refresh incident choices</button>
-        <label>Existing device incident<select value={incidentId} onChange={e => { setIncidentId(e.target.value); markDraft() }}><option value="">Choose an incident</option>
-          {(incidents.data ?? []).filter(row => row.farmId === report.farmId).map(row => <option key={row.id} value={row.id}>#{row.id} {row.deviceCode || 'Device not yet identified'} — {row.description}</option>)}</select></label>
-        <button disabled={stale} onClick={() => submit('link-incident')}>Link device incident</button></>}
+        <button type="button" onClick={incidents.reload}>Tải lại danh sách sự cố</button>
+        <label>Sự cố thiết bị đã báo cáo<select value={incidentId} onChange={e => { setIncidentId(e.target.value); markDraft() }}><option value="">Chọn sự cố</option>
+          {(incidents.data ?? []).filter(row => row.farmId === report.farmId).map(row => <option key={row.id} value={row.id}>#{row.id} {row.deviceCode || 'Chưa xác định thiết bị'} — {row.description}</option>)}</select></label>
+        <button disabled={stale} onClick={() => submit('link-incident')}>Liên kết sự cố thiết bị</button></>}
     </fieldset>}
-    {pending && <p role="status">Saving consultation…</p>}
+    {pending && <p role="status">Đang lưu tư vấn…</p>}
     {evidence && <CropSupportEvidence key={`evidence:${report.id}`} report={report} />}
     {engineer && <SupportingSeasons key={`seasons:${report.id}`} reportId={report.id} />}
   </SectionCard>

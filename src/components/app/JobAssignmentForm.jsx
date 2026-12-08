@@ -1,5 +1,5 @@
 import { displayVietnameseTime, parseVietnamDateTime, vietnamDateTimeInput } from '../../utils/display'
-import { useId, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import { api } from '../../services/api'
 import { listAll } from '../../services/api/resources'
 import { useApiQuery } from '../../services/api/useApiQuery'
@@ -19,15 +19,21 @@ function asMinutes(input) {
   return minutes <= 2147483647 ? minutes : null
 }
 
-export function InstallationTripTimes({ trip }) {
-  return <dl>
-    <dt>Trụ sở</dt><dd>{trip.officeName}</dd>
-    <dt>Di chuyển chiều đi</dt><dd>{duration(trip.outboundSeconds)}</dd>
-    <dt>Di chuyển chiều về</dt><dd>{duration(trip.returnSeconds)}</dd>
-    <dt>Xuất phát sớm nhất</dt><dd>{displayVietnameseTime(trip.earliestDepartureAt)}</dd>
-    <dt>Xuất phát muộn nhất</dt><dd>{displayVietnameseTime(trip.latestDepartureAt)}</dd>
-    <dt>Hoàn thành dự kiến</dt><dd>{displayVietnameseTime(trip.expectedCompletionAt)}</dd>
-    <dt>Về trụ sở dự kiến</dt><dd>{displayVietnameseTime(trip.expectedReturnAt)}</dd>
+export function InstallationTripTimes({ trip, className, children }) {
+  const facts = [
+    ['Trụ sở', trip.officeName],
+    ['Di chuyển chiều đi', duration(trip.outboundSeconds)],
+    ['Di chuyển chiều về', duration(trip.returnSeconds)],
+    ['Xuất phát sớm nhất', displayVietnameseTime(trip.earliestDepartureAt)],
+    ['Xuất phát muộn nhất', displayVietnameseTime(trip.latestDepartureAt)],
+    ['Hoàn thành dự kiến', displayVietnameseTime(trip.expectedCompletionAt)],
+    ['Về trụ sở dự kiến', displayVietnameseTime(trip.expectedReturnAt)],
+  ]
+  return <dl className={className}>
+    {facts.map(([label, value]) => className
+      ? <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+      : <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)}
+    {children}
   </dl>
 }
 
@@ -112,7 +118,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
         return
       }
       const row = await api.request(job ? `/api/installation-jobs/${job.id}/assignment` : `/api/installation-requests/${requestId}/jobs`, {
-        method: 'POST', toastMessage: requiresAcceptance ? 'Đã phân công. Chờ kỹ thuật viên tiếp nhận.' : label('Đã phân công kỹ thuật viên.', 'Technician assigned successfully.'),
+        method: 'POST', toastMessage: requiresAcceptance ? 'Đã phân công. Chờ kỹ thuật viên tiếp nhận.' : label('Đã phân công kỹ thuật viên.', 'Đã phân công kỹ thuật viên.'),
         body: { expectedRevision: job?.revision ?? 0, technicianId: Number(values.technicianId), scheduledAt: from.toISOString(),
           ...(requiresAcceptance && { trip }), note: values.note },
       })
@@ -201,20 +207,20 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       </fieldset>{error && <p role="alert">{error}</p>}
     </form>
   }
-  return <form className={formClass} onSubmit={save} aria-label={label('Lập lịch và phân công kỹ thuật viên', 'Installation assignment')}>
+  return <form className={formClass} onSubmit={save} aria-label={label('Lập lịch và phân công kỹ thuật viên', 'Phân công lắp đặt')}>
     <ApiState vietnamese={vietnamese} loading={technicians.loading} error={technicians.error &&
       (vietnamese ? { message: 'Không thể tải danh sách kỹ thuật viên.' } : technicians.error)} />
     {appointment && <ApiState vietnamese={vietnamese} {...availability} />}
-    <fieldset disabled={pending} className="management-form"><legend>{job ? label('Phân công lại hoặc đổi lịch', 'Reassign or reschedule') : label('Lập lịch lắp đặt', 'Schedule installation')}</legend>
-      <label>{label('Kỹ thuật viên', 'Technician')}<select required {...field('technicianId')}><option value="">{label('Chọn kỹ thuật viên', 'Choose active technician')}</option>
+    <fieldset disabled={pending} className="management-form"><legend>{job ? label('Phân công lại hoặc đổi lịch', 'Phân công lại hoặc đổi lịch') : label('Lập lịch lắp đặt', 'Đặt lịch lắp đặt')}</legend>
+      <label>{label('Kỹ thuật viên', 'Kỹ thuật viên')}<select required {...field('technicianId')}><option value="">{label('Chọn kỹ thuật viên', 'Chọn kỹ thuật viên đang hoạt động')}</option>
         {selectedConflict && <option value={selectedConflict.id} disabled>{selectedConflict.fullName} · Đang bận</option>}
         {((appointment ? options : technicians.data) ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}</select></label>
-      <label>{label('Giờ hẹn lắp đặt', 'Appointment')}<input type="datetime-local" required {...field('scheduledAt')} /></label>
+      <label>{label('Giờ hẹn lắp đặt', 'Lịch hẹn')}<input type="datetime-local" required {...field('scheduledAt')} /></label>
       {conflict}
       {excluded}
-      <label>{label('Ghi chú nhiệm vụ', 'Assignment note')}<textarea required maxLength={2000} {...field('note')} /></label>
+      <label>{label('Ghi chú nhiệm vụ', 'Ghi chú phân công')}<textarea required maxLength={2000} {...field('note')} /></label>
       <button type="submit" className="app-ui-button" disabled={!appointment || !validTechnician || availability.loading || !!availability.error}>
-        {job ? label('Lưu phân công', 'Save assignment') : label('Phân công kỹ thuật viên', 'Create installation job')}</button>
+        {job ? label('Lưu phân công', 'Lưu phân công') : label('Phân công kỹ thuật viên', 'Tạo công việc lắp đặt')}</button>
     </fieldset>{error && <p role="alert">{error}</p>}
   </form>
 }

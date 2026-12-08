@@ -40,6 +40,7 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [arrivalDraft, setArrivalDraft] = useState(null)
   const [note, setNote] = useState('')
   useEffect(() => {
     const serverMilliseconds = Date.parse(visit?.serverNow ?? '')
@@ -72,6 +73,12 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
   const surveyStarted = current.surveyStartedAt ? Date.parse(current.surveyStartedAt) : null
   const completed = current.surveyCompletedAt ? Date.parse(current.surveyCompletedAt) : null
   const appointment = Date.parse(current.proposedAt)
+  const waitingForSurvey = status === 'ARRIVED'
+  const compactArrival = !admin && (waitingForSurvey || status === 'SURVEYING')
+  const editingArrival = !admin && waitingForSurvey && editable
+  const arrivalResult = arrivalTiming(arrived, appointment)
+  const arrivalLabel = arrivalResult.match(/^Đến (sớm|muộn|đúng giờ)/)?.[0] ?? arrivalResult
+  const canReportLate = Number.isFinite(arrived) && arrived > appointment
   const workStart = current.workStartAt ? Date.parse(current.workStartAt) : NaN
   const beforeWorkStart = status === 'WAITING_DEPARTURE' && Number.isFinite(workStart) && now < workStart
   const distance = current.route?.appliedDistanceMeters ?? current.routeDistanceMeters
@@ -88,6 +95,12 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
     !current.expectedReturnAt && !current.returnStartedAt && !current.returnedAt
   const returnAction = status === 'WAITING_RETURN' ? 'start-return' : status === 'RETURNING' ? 'finish-return' : null
   const needsNote = ['interrupt', 'late', 'declined'].includes(confirm)
+  const showConfirmation = ['depart', 'arrive', 'start-survey'].includes(confirm)
+  const closeConfirmation = () => {
+    if (busy) return
+    setConfirm('')
+    setError('')
+  }
   const countdown = status === 'WAITING_DEPARTURE'
     ? appointmentCountdown(beforeWorkStart ? workStart : appointment, now)
     : status === 'TRAVELING' ? appointmentCountdown(appointment, now) : null
@@ -100,7 +113,9 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
 
   async function transition(action) {
     if (inFlight.current || busy || readingImages) return
-    if (action === 'arrive' && images.length === 0) {
+    const updateEvidence = action === 'update-arrival-evidence'
+    const arrivalImages = updateEvidence ? arrivalDraft : images
+    if ((action === 'arrive' || updateEvidence) && !arrivalImages?.length) {
       setError('Đính kèm ít nhất một ảnh tổng quan trang trại.')
       return
     }
@@ -124,16 +139,25 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
         onSaved?.(visit)
         return
       }
-      const fresh = await api.request(base + '/site-visit/' + (action === 'interrupt' ? 'complete' : action), {
+      const endpoint = updateEvidence ? 'arrive' : action === 'interrupt' ? 'complete' : action
+      const fresh = await api.request(base + '/site-visit/' + endpoint, {
         method: 'POST',
         retry: false,
         toast: false,
         body: { expectedRevision: visit.revision,
-          ...(action === 'arrive' ? { images: images.map(({ contentType, dataBase64 }) => ({ contentType, dataBase64 })) } : {}),
+          ...(action === 'arrive' || updateEvidence
+            ? { images: arrivalImages.map(({ contentType, dataBase64 }) => ({ contentType, dataBase64 })), updateEvidence }
+            : {}),
           ...(action === 'interrupt' ? { issue: note.trim() } : {}),
         },
       })
+      if (updateEvidence && (fresh.current?.arrivalImages?.length !== arrivalImages.length ||
+        !arrivalImages.every((image, index) => image.dataBase64 === fresh.current.arrivalImages[index].dataBase64 &&
+          image.contentType === fresh.current.arrivalImages[index].contentType))) {
+        throw new Error('Máy chủ chưa xác nhận bộ ảnh đã lưu. Vui lòng thử lại.')
+      }
       setImages([])
+      setArrivalDraft(null)
       setConfirm('')
       setNote('')
       onSaved?.(fresh)
@@ -176,15 +200,18 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
     })
     if (status === 'TRAVELING' && departed != null)
       timers.push({ key: 'travel', label: 'Thời gian đã di chuyển', value: formatElapsed(now - departed) })
-  } else if (status === 'ARRIVED') {
-    timers.push({ key: 'arrival-result', label: 'Kết quả đến trang trại', value: arrivalTiming(arrived, appointment), primary: true })
-    timers.push({ key: 'travel-total', label: 'Tổng thời gian di chuyển thực tế', value: actualTrip })
-    timers.push({ key: 'waiting', label: 'Thời gian chờ bắt đầu khảo sát', value: actualDuration(arrived, now) })
-  } else if (status === 'SURVEYING' && !isCompleted) {
-    timers.push({ key: 'arrival-result', label: 'Kết quả đến trang trại', value: arrivalTiming(arrived, appointment), primary: true })
-    timers.push({ key: 'travel-total', label: 'Tổng thời gian di chuyển thực tế', value: actualTrip })
-    timers.push({ key: 'waiting-total', label: 'Thời gian chờ bắt đầu khảo sát', value: actualDuration(arrived, surveyStarted) })
-    timers.push({ key: 'survey', label: 'Thời gian đang khảo sát', value: formatElapsed(now - surveyStarted) })
+  } else if (waitingForSurvey || (status === 'SURVEYING' && !isCompleted)) {
+    timers.push({ key: 'arrival-result', label: 'Kết quả đến trang trại', value: compactArrival ? arrivalLabel : arrivalResult,
+      detail: compactArrival ? arrivalResult.slice(arrivalLabel.length).trim() : '', primary: true })
+    timers.push({ key: 'travel-total', label: compactArrival ? 'Thời gian di chuyển thực tế' : 'Tổng thời gian di chuyển thực tế',
+      value: actualTrip, detail: compactArrival && actualTrip !== '—' ? 'Đã hoàn thành' : '' })
+    timers.push({ key: waitingForSurvey ? 'waiting' : 'waiting-total',
+      label: compactArrival ? 'Thời gian chờ khảo sát' : 'Thời gian chờ bắt đầu khảo sát',
+      value: actualDuration(arrived, waitingForSurvey ? now : surveyStarted),
+      detail: compactArrival && waitingForSurvey ? 'Đang chờ khách hàng' : '' })
+    if (!waitingForSurvey) {
+      timers.push({ key: 'survey', label: 'Thời gian đang khảo sát', value: formatElapsed(now - surveyStarted) })
+    }
   } else if (isCompleted) {
     timers.push({ key: 'arrival-result', label: 'Kết quả đến trang trại', value: arrivalTiming(arrived, appointment), primary: true })
     timers.push({ key: 'travel-total', label: 'Tổng thời gian di chuyển thực tế', value: actualTrip })
@@ -192,8 +219,8 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
     timers.push({ key: 'survey-total', label: 'Tổng thời gian khảo sát thực tế', value: actualSurvey })
   }
 
-  return <SectionCard className="site-work-progress" title={<>
-    <span className="site-work-progress__title"><Icon name="route" size={17} /> Tiến độ công tác tại vườn</span>
+  return <SectionCard className={`site-work-progress${compactArrival ? ' site-work-progress--arrived' : ''}`} title={<>
+    <span className="site-work-progress__title">{!compactArrival && <Icon name="route" size={17} />}Tiến độ công tác tại vườn</span>
     <StatusBadge status={status} label={status === 'WAITING_DEPARTURE' && beforeWorkStart ? 'Chờ đến giờ công tác' : labels[status] || 'Chưa ghi nhận'} />
   </>}>
     {timers.length > 0 && <div className="site-work-progress__timers" aria-live="off">
@@ -225,12 +252,24 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
       {status === 'RETURNING' && now > expectedReturn && <p className="site-work-progress__warning is-late" role="status">Đã quá thời điểm về trụ sở dự kiến.</p>}
       {legacyReturnMissing && <p>Chuyến công tác lịch sử chưa có dữ liệu theo dõi chiều về.</p>}
     </>}
-    <details><summary>Mốc thời gian công tác</summary>
+    <details className="site-work-progress__milestones"><summary>{compactArrival ? <>
+      <span><Icon name="clock3" size={17} /> Mốc thời gian công tác</span>
+      <span className="site-work-progress__milestone-toggle">Xem chi tiết</span>
+    </> : 'Mốc thời gian công tác'}</summary>
       <dl className="site-work-progress__facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     </details>
-    {current.arrivalImages?.length > 0 && <div className="site-work-progress__evidence">
-      <h3>Ảnh xác nhận đến trang trại</h3>
-      <EvidenceImages vietnamese images={current.arrivalImages} />
+    {editingArrival ? <fieldset className="site-work-progress__arrival-proof" disabled={busy}>
+      <EvidenceImages vietnamese surveyUpload arrivalUpload images={arrivalDraft ?? current.arrivalImages ?? []}
+        onChange={setArrivalDraft} onBusyChange={setReadingImages} />
+      {arrivalDraft && <div className="site-work-progress__proof-actions">
+        <button type="button" className="app-ui-button" disabled={readingImages}
+          onClick={() => { setArrivalDraft(null); setError('') }}>Hủy thay đổi ảnh</button>
+        <button type="button" className="app-ui-button app-ui-button--primary" disabled={readingImages || !arrivalDraft.length}
+          onClick={() => transition('update-arrival-evidence')}>Lưu ảnh</button>
+      </div>}
+    </fieldset> : current.arrivalImages?.length > 0 && <div className={compactArrival ? 'site-work-progress__arrival-proof' : 'site-work-progress__evidence'}>
+      {!compactArrival && <h3>Ảnh xác nhận đến trang trại</h3>}
+      <EvidenceImages vietnamese arrivalUpload={compactArrival} images={current.arrivalImages} />
     </div>}
     {editable && !admin && status === 'WAITING_DEPARTURE' && <>
       {current.canDepart !== true && current.canDepartReason && <p className="site-work-progress__departure-reason" role="status">{current.canDepartReason}</p>}
@@ -248,22 +287,26 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
     </div>}
     {status === 'ARRIVED' && editable && !admin && <div className="site-work-progress__arrival">
       <h3>Khách hàng đã sẵn sàng?</h3>
-      <p>Chỉ bắt đầu khảo sát khi khách hàng đã sẵn sàng. Bạn có thể bắt đầu trước giờ hẹn nếu khách hàng đồng ý.</p>
-      <div className="site-work-progress__actions"><button type="button" className="app-ui-button app-ui-button--primary" disabled={busy}
-        onClick={() => setConfirm('start-survey')}>{busy ? 'Đang cập nhật…' : 'Bắt đầu khảo sát'}</button></div>
+      <p>Bạn có thể bắt đầu khảo sát trước giờ hẹn nếu khách hàng đồng ý.</p>
+      <div className="site-work-progress__actions site-work-progress__arrived-actions">
+        {current.surveyDurationMinutes > 0 && <button type="button" className="app-ui-button" disabled={busy}
+          onClick={() => setConfirm('interrupt')}>ⓘ {journeyActions.interrupt}</button>}
+        {canReportLate && <button type="button" className="app-ui-button" disabled={busy}
+          onClick={() => setConfirm('late')}>{journeyActions.late}</button>}
+        <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy || readingImages || arrivalDraft !== null}
+          onClick={() => setConfirm('start-survey')}>{busy ? 'Đang cập nhật…' : 'Bắt đầu khảo sát →'}</button>
+      </div>
     </div>}
     {status === 'SURVEYING' && <p role="status">Mở biểu mẫu từ thẻ Khảo sát và đề xuất thiết bị.</p>}
     {editable && !admin && <div className="site-work-progress__actions">
       {returnAction && <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy}
         onClick={() => setConfirm(returnAction)}>{journeyActions[returnAction]}</button>}
-      {current.surveyDurationMinutes && ['TRAVELING', 'ARRIVED', 'SURVEYING'].includes(status) &&
+      {current.surveyDurationMinutes > 0 && ['TRAVELING', 'SURVEYING'].includes(status) &&
         <button type="button" className="app-ui-button" onClick={() => setConfirm('interrupt')}>{journeyActions.interrupt}</button>}
-      {['TRAVELING', 'ARRIVED'].includes(status) &&
-        <button type="button" className="app-ui-button" onClick={() => setConfirm('late')}>{journeyActions.late}</button>}
       {current.affectedAt && !current.departedAt && current.reviewStatus === 'RESCHEDULE_REQUESTED' &&
         <button type="button" className="app-ui-button" onClick={() => setConfirm('declined')}>{journeyActions.declined}</button>}
     </div>}
-    {error && <p role="alert">{error}</p>}
+    {error && !showConfirmation && <p role="alert">{error}</p>}
     {journeyActions[confirm] && <ManagementDialog title={journeyActions[confirm]} closeDisabled={busy}
       onClose={() => { if (!busy) { setConfirm(''); setNote('') } }}>
       {needsNote && <div className="management-form"><label>{confirm === 'declined' ? 'Kết quả liên hệ' : 'Lý do'}
@@ -275,20 +318,21 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
           onClick={() => transition(confirm)}>Xác nhận</button>
       </footer>
     </ManagementDialog>}
-    {['depart', 'arrive', 'start-survey'].includes(confirm) && <ManagementDialog title={confirm === 'depart' ? 'Bắt đầu di chuyển' : <>
+    {showConfirmation && <ManagementDialog title={confirm === 'depart' ? 'Bắt đầu di chuyển' : <>
       <span className="site-work-progress__confirmation-icon" aria-hidden="true">
         <Icon name={confirm === 'arrive' ? 'mapPin' : 'clipboardList'} size={24} />
       </span>
       {confirm === 'arrive' ? 'Xác nhận đến trang trại' : 'Bắt đầu khảo sát'}
     </>}
       className={confirm === 'depart' ? 'site-work-progress__depart-dialog' : 'site-work-progress__confirmation-dialog'}
-      closeDisabled={busy} onClose={() => { if (!busy) setConfirm('') }}>
+      closeDisabled={busy} onClose={closeConfirmation}>
       <p>{confirm === 'depart'
         ? 'Xác nhận bắt đầu chuyến đi theo lịch đã chốt? Thời gian sẽ được ghi nhận từ máy chủ.'
         : confirm === 'arrive' ? 'Xác nhận đã đến trang trại? Ảnh sẽ được lưu cùng thời điểm đến nơi.'
           : 'Bạn xác nhận khách hàng đã sẵn sàng và đồng ý bắt đầu khảo sát tại trang trại?'}</p>
+      {error && <div className="management-error" role="alert">{error}</div>}
       <div className="site-work-progress__dialog-actions">
-        <button type="button" className="app-ui-button" disabled={busy} onClick={() => setConfirm('')}>Hủy</button>
+        <button type="button" className="app-ui-button" disabled={busy} onClick={closeConfirmation}>Hủy</button>
         <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy}
           onClick={() => transition(confirm)}>{busy ? 'Đang lưu…' : confirm === 'start-survey' ? 'Bắt đầu khảo sát' : 'Xác nhận'}</button>
       </div>

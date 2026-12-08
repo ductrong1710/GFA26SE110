@@ -7,6 +7,7 @@ UI frameworks, chart libraries, network requests, or domain pages.
 | Component | Main props |
 | --- | --- |
 | `PageHeader` | `title`, `description`, `eyebrow`, `breadcrumbs`, `actions` |
+| `PageTitle` | Reusable `h1` typography for authenticated page titles |
 | `StatCard` | `label`, `value`, `unit`, `icon`, `description`, `trend`, `footer` |
 | `MetricCard` | StatCard props plus `status`, `lastUpdated`, and optional children in the footer |
 | `StatusBadge` | `status`, optional localized `label` |

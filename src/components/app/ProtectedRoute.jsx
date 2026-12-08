@@ -6,7 +6,7 @@ export default function ProtectedRoute({ permissions = [], children }) {
   const { isAuthenticated, activeRole, canAny, restoring } = useAuth()
   const location = useLocation()
 
-  if (restoring) return <p role="status">Restoring session…</p>
+  if (restoring) return <p role="status">Đang khôi phục phiên đăng nhập…</p>
 
   if (!isAuthenticated) return <Navigate to="/dang-nhap" replace state={{ from: location }} />
   if (!activeRole || (permissions.length > 0 && !canAny(permissions))) return <AccessDeniedPage />

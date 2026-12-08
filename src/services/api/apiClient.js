@@ -1,8 +1,15 @@
 import axios, { AxiosError } from 'axios'
 import { showToast } from '../../utils/toast.js'
+import { expiredSessionMessage, getApiErrorMessage, localizeApiErrors, timeoutMessage } from '../../utils/errorMessage.js'
 
 export class ApiError extends Error {
-  constructor(message, status = 0, errors = []) { super(message); this.name = 'ApiError'; this.status = status; this.errors = errors }
+  constructor(message, status = 0, errors = [], options) { super(message, options); this.name = 'ApiError'; this.status = status; this.errors = errors }
+}
+
+function logApiFailure(status, payload, code) {
+  if (import.meta.env?.DEV) {
+    console.debug('SmartFarm API request failed', { status, code, traceId: payload?.traceId })
+  }
 }
 
 function createFetchAdapter(fetcher) {
@@ -49,7 +56,7 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
   let restoring = null
   let closing = false
   let signingOut = null
-  const expired = () => new ApiError('Your session has expired. Please sign in again.', 401)
+  const expired = () => new ApiError(expiredSessionMessage, 401)
   const client = axios.create({
     baseURL: baseUrl,
     timeout,
@@ -76,7 +83,8 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
       return null
     }
     if (data?.success === false) {
-      const error = new ApiError(data.message || 'The request could not be completed.', status, data.errors ?? [])
+      logApiFailure(status, data)
+      const error = new ApiError(getApiErrorMessage(status, data), status, localizeApiErrors(data.errors), { cause: data.message })
       if (config._toastEnabled) showToast('error', error.message)
       throw error
     }
@@ -87,7 +95,9 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
     const config = error.config
     if (axios.isCancel(error)) throw new DOMException('The operation was aborted.', 'AbortError')
     if (!error.response) {
-      const requestError = new ApiError('Unable to complete the request. Please try again.')
+      logApiFailure(0, undefined, error.code)
+      const timedOut = error.code === AxiosError.ECONNABORTED || error.code === AxiosError.ETIMEDOUT
+      const requestError = new ApiError(timedOut ? timeoutMessage : getApiErrorMessage(0), 0, [], { cause: error.message })
       if (config?._toastEnabled) showToast('error', requestError.message)
       throw requestError
     }
@@ -105,18 +115,15 @@ export function createApiClient({ baseUrl, session, fetch: fetcher, timeout = 10
       session.set(null)
     }
 
-    const validation = [400, 422].includes(status) && Array.isArray(payload?.errors)
-      ? [...new Set(payload.errors.map(item => item?.message).filter(message => typeof message === 'string' && message.trim()))].join(' ')
-      : ''
+    logApiFailure(status, payload, error.code)
     const invalidLogin = status === 401 && config?.url === '/api/auth/login'
-    const message = invalidLogin ? 'Invalid email or password.'
-      : status >= 500 ? 'Unable to complete the request. Please try again.'
+    const message = invalidLogin ? 'Email hoặc mật khẩu không đúng.'
       : status === 401 && config?._auth !== false ? expired().message
-      : validation || payload?.message || ({ 401: 'Please sign in again.', 403: 'You do not have access to this resource.', 404: 'The requested resource was not found.', 409: 'This change conflicts with the current record.' }[status]) || 'The request could not be completed.'
+      : getApiErrorMessage(status, payload)
     if (invalidLogin || config?._toastEnabled) {
-      showToast('error', status === 404 ? 'The requested resource was not found.' : message)
+      showToast('error', message)
     }
-    throw new ApiError(message, status, payload?.errors ?? [])
+    throw new ApiError(message, status, localizeApiErrors(payload?.errors), { cause: payload?.message ?? error.message })
   })
 
   async function send(path, { method = 'GET', body, query, signal, timeout: requestTimeout, auth = true, retry = true, bearer, responseType, toast = !['GET', 'HEAD'].includes(method.toUpperCase()) && auth, toastMessage = 'Thao tác đã hoàn tất.' } = {}) {

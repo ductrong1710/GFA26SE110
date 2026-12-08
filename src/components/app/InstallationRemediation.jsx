@@ -44,8 +44,8 @@ export default function InstallationRemediation({ jobId, revision, canWork, visi
       : latest?.state === 'Synchronized' ? 'Không có cảm biến mới cần xử lý. Xem lịch sử bên dưới nếu đã ghi nhận sự cố.'
         : 'Chưa có kết quả đồng bộ để xác định cảm biến cần xử lý.'}</p>}
     {canWork && candidates.length > 0 && <div className="management-form installation-remediation-form installation-remediation-picker">
-      <label>Zone kiểm thử<select value={zoneId} onChange={event => { setZoneId(event.target.value); onSelect(null) }}>
-        <option value="">Tất cả Zone</option>
+      <label>Khu vực kiểm thử<select value={zoneId} onChange={event => { setZoneId(event.target.value); onSelect(null) }}>
+        <option value="">Tất cả khu vực</option>
         {[...new Map(candidates.filter(item => item.zone).map(item => [item.zone.id, item.zone.name]))].map(([id, name]) =>
           <option key={id} value={id}>{name}</option>)}
       </select></label>
@@ -56,8 +56,8 @@ export default function InstallationRemediation({ jobId, revision, canWork, visi
               imagePath={path.replace(/\/tests$/, '/devices/') + item.sensor.serialId + '/image'} />
             <span>
               <strong>{item.name}</strong>
-              <small>{item.zone?.name} · SKU {item.sensor.sku} · Serial {item.sensor.serial}</small>
-              <small>{reasons[item.result.status] ?? item.result.status}
+              <small>{item.zone?.name} · SKU {item.sensor.sku} · số sê-ri {item.sensor.serial}</small>
+              <small>{reasons[item.result.status] ?? 'Không xác định'}
                 {item.device.positionConfirmed && ' · ' + item.sensor.latitude + ', ' + item.sensor.longitude}</small>
             </span>
           </button>
@@ -90,8 +90,8 @@ function RemediationHistory({ item, path }) {
     </summary>
     <p>Lần kiểm thử {item.number}{item.retestNumber && ' · Kiểm thử lại lần ' + item.retestNumber}</p>
     {item.confirmedDamaged && <p>Đã xác nhận hư hỏng · Chờ xử lý theo quy trình kho</p>}
-    <DeviceIdentifier label="Serial" value={item.serial} />
-    {item.replacementSerial && <DeviceIdentifier label="Serial thay thế" value={item.replacementSerial} />}
+    <DeviceIdentifier label="Số sê-ri" value={item.serial} />
+    {item.replacementSerial && <DeviceIdentifier label="Số sê-ri thay thế" value={item.replacementSerial} />}
     <p>{item.reason}</p>{item.repairNotes && <p>{item.repairNotes}</p>}
     <ApiState vietnamese {...evidence} />
     {!!evidence.data?.images?.length && <EvidenceImages vietnamese images={evidence.data.images} />}
@@ -147,8 +147,8 @@ function RemediationForm({ target, path, revision, ready, unresolvedRecorded, sp
       {target.sensor.sku && <p>SKU {target.sensor.sku}</p>}
       <p>Lần {target.number} · {target.farmName} · {target.zone?.name}</p>
       <div className="installation-remediation-identifiers">
-        <DeviceIdentifier label="Serial" value={target.sensor.serial} />
-        <DeviceIdentifier label="Sensor Gateway" value={target.gateway} />
+        <DeviceIdentifier label="Số sê-ri" value={target.sensor.serial} />
+        <DeviceIdentifier label="Bộ thu dữ liệu cảm biến" value={target.gateway} />
       </div>
       {testReason && <p><strong>Kết quả kiểm thử</strong> · {testReason}</p>}
       {gaps.length > 0 && <p>Chưa có số đo hợp lệ · {gaps.join(', ')}</p>}
@@ -165,14 +165,14 @@ function RemediationForm({ target, path, revision, ready, unresolvedRecorded, sp
       {action === 'repair' && <label>Nội dung đã sửa chữa<textarea required maxLength={2000} value={repairNotes}
         onChange={event => setRepairNotes(event.target.value)} /></label>}
     </div>
-    {action === 'replace' && <><label>Serial dự phòng cùng SKU<select required value={replacement}
+    {action === 'replace' && <><label>Số sê-ri dự phòng cùng SKU<select required value={replacement}
       onChange={event => setReplacement(event.target.value)}>
       <option value="">Chọn thiết bị dự phòng</option>
       {spares.map(item => <option key={item.serialId} value={item.serialId}>{item.name} · {
         displaySerial(item.serial, spares.map(other => other.serial))}</option>)}
     </select></label>
-      <DeviceIdentifier label="Serial dự phòng đã chọn" value={spares.find(item => String(item.serialId) === replacement)?.serial} /></>}
-    {action === 'replace' && <p>Xác nhận lại vị trí và kết nối cho serial mới trước khi kiểm thử lại.</p>}
+      <DeviceIdentifier label="Số sê-ri dự phòng đã chọn" value={spares.find(item => String(item.serialId) === replacement)?.serial} /></>}
+    {action === 'replace' && <p>Xác nhận lại vị trí và kết nối cho số sê-ri mới trước khi kiểm thử lại.</p>}
     {action === 'unresolved' && <label className="installation-remediation-check">
       <input type="checkbox" checked={confirmedDamaged} onChange={event => setConfirmedDamaged(event.target.checked)} />
       Tôi đã kiểm tra và xác nhận thiết bị hư hỏng, cần xử lý theo quy trình kho

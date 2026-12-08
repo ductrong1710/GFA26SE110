@@ -27,6 +27,7 @@
     "@vitejs/plugin-basic-ssl": "^2.3.0",
     "antd": "^6.6.6",
     "axios": "^1.20.0",
+    "dayjs": "^1.11.23",
     "leaflet": "^1.9.4",
     "pdfjs-dist": "5.4.624",
     "react": "^19.2.8",

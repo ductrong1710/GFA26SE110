@@ -183,7 +183,7 @@ export default function CropFlexPolicies() {
         <p>{active.versionCode} · {time(active.effectiveAt)} · {active.updatedByName ?? 'Hệ thống'}</p>
         <PackagesTable packages={active.packages} caption="Cấu hình gói CropFlex" />
       </>}
-      <p>Phí đăng ký tính trên tổng tiền thuê thiết bị cả kỳ của Zone. Hạn mức hỗ trợ bằng phí đăng ký nhân hệ số và không phải khoản thanh toán.</p>
+      <p>Phí đăng ký tính trên tổng tiền thuê thiết bị cả kỳ của khu vực. Hạn mức hỗ trợ bằng phí đăng ký nhân hệ số và không phải khoản thanh toán.</p>
     </SectionCard>
     <SectionCard title="Lịch sử chính sách CropFlex">
       <DataTable vietnamese caption="Lịch sử chính sách CropFlex" rows={versions} clientPageSize={10}

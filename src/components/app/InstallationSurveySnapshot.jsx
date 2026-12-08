@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from 'react'
+import { Select } from 'antd'
 import EvidenceImages from './EvidenceImages'
 import FarmZoneMap from './FarmZoneMap'
 import ConsultationReportMap from './ConsultationReportMap'
@@ -13,15 +14,16 @@ function mapGeometry(record) {
   }
 }
 
-const ApprovedSurveyMap = memo(function ApprovedSurveyMap({ snapshot }) {
+const ApprovedSurveyMap = memo(function ApprovedSurveyMap({ snapshot, selection, onSelection }) {
   const [selected, setSelected] = useState('farm')
   const { farm, zones } = useMemo(() => JSON.parse(snapshot), [snapshot])
-  return <ConsultationReportMap farm={farm} zones={zones} selected={selected}
-    onSelect={setSelected} readOnly summary installationSnapshot />
+  return <ConsultationReportMap farm={farm} zones={zones} selected={selection ?? selected}
+    onSelect={onSelection ?? setSelected} readOnly summary installationSnapshot />
 })
 
-export default function InstallationSurveySnapshot({ survey, zones, useReportMap = false }) {
+export default function InstallationSurveySnapshot({ survey, zones, useReportMap = false, selectZone = false }) {
   const [selectedZoneId, setSelectedZoneId] = useState(null)
+  const [selection, setSelection] = useState('farm')
   const mapZones = useMemo(() => zones.map(zone => ({
     ...zone, key: zone.key ?? String(zone.surveyZoneId), id: zone.surveyZoneId, areaHectares: zone.declaredAreaHa,
   })), [zones])
@@ -36,7 +38,8 @@ export default function InstallationSurveySnapshot({ survey, zones, useReportMap
       ? (hasMapLocation ? <ApprovedSurveyMap snapshot={JSON.stringify({
         farm: mapGeometry(survey),
         zones: mapZones.map(zone => ({ key: zone.key, name: zone.name, crop: zone.crop, ...mapGeometry(zone) })),
-      })} /> : <p>Chưa có tọa độ hoặc ranh giới trên báo cáo khảo sát.</p>)
+      })} selection={selectZone ? selection : undefined} onSelection={selectZone ? setSelection : undefined} />
+        : <p>Chưa có tọa độ hoặc ranh giới trên báo cáo khảo sát.</p>)
       : <FarmZoneMap farm={survey} zones={mapZones} selectedZoneId={selectedZoneId ?? mapZones[0]?.id}
         onSelect={setSelectedZoneId} nodes={[]} />}
     {useReportMap ? <SnapshotFacts fields={[
@@ -45,7 +48,13 @@ export default function InstallationSurveySnapshot({ survey, zones, useReportMap
       ['Mô tả', survey.description], ['Nhu cầu giám sát', survey.monitoringNeeds], ['Ghi chú', survey.notes],
     ]} /> : [survey.description, survey.monitoringNeeds, survey.notes].filter(Boolean).map((value, index) => <p key={index}>{value}</p>)}
     <EvidenceImages images={survey.images ?? []} />
-    {zones.map(zone => <section className={useReportMap ? 'consultation-dossier__zone' : undefined} key={zone.surveyZoneId}>
+    {selectZone && mapZones.length > 1 && <div className="installation-survey-zone-select">
+      <span>Khu vực khảo sát</span>
+      <Select aria-label="Khu vực khảo sát" value={selection} onChange={setSelection}
+        options={[{ value: 'farm', label: 'Tất cả khu vực' }, ...mapZones.map(zone => ({ value: zone.key, label: zone.name }))]} />
+    </div>}
+    {mapZones.filter(zone => !selectZone || selection === 'farm' || zone.key === selection)
+      .map(zone => <section className={useReportMap ? 'consultation-dossier__zone' : undefined} key={zone.key}>
       <h4>{zone.name}</h4>
       {useReportMap ? <SnapshotFacts fields={[
         ['Cây trồng', zone.crop || 'Chưa ghi nhận'],

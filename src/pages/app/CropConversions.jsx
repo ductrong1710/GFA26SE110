@@ -94,7 +94,7 @@ function CropFlexLimit({ balance }) {
 
 function DeviceList({ devices }) {
   return <DataTable vietnamese caption="Thiết bị đang thuê" rowKey="setupId" rows={devices}
-    columns={[{ key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Serial' },
+    columns={[{ key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Số sê-ri' },
       { key: 'monthlyRentVnd', header: 'Đơn giá tháng', render: value => value == null ? 'Chưa đối chiếu được' : formatVnd(value) }]} />
 }
 
@@ -191,7 +191,7 @@ function PlanEditor({ detail, reload }) {
         <label>Ghi chú phương án<textarea maxLength={2000} value={notes} onChange={e => setNotes(e.target.value)} /></label>
         <button type="submit" value="preview" className="app-ui-button">Xem trước chi phí</button>{' '}
         <button type="submit" value="save" className="app-ui-button">Lưu nháp</button>{' '}
-        <button type="submit" value="submit" className="app-ui-button app-ui-button--primary" disabled={plan?.status !== 'Draft' || dirty}>Gửi Admin duyệt</button>
+        <button type="submit" value="submit" className="app-ui-button app-ui-button--primary" disabled={plan?.status !== 'Draft' || dirty}>Gửi quản trị viên duyệt</button>
       </fieldset>
       {busy && <p role="status">Đang xử lý…</p>}
       {error && <p role="alert">{error}</p>}
@@ -303,7 +303,7 @@ function ConversionDecisions({ detail, reload }) {
       {result?.snapshot.rentalDecreaseVnd > 0 &&
         <p>Chênh lệch tiền thuê giảm cần đối chiếu {formatVnd(result.snapshot.rentalDecreaseVnd)}.</p>}
       {result?.snapshot.devices?.length > 0 && <ul>{result.snapshot.devices.map(device =>
-        <li key={device.stockSerialId}>{device.name} · {device.sku} · Serial {device.serial}</li>)}</ul>}
+        <li key={device.stockSerialId}>{device.name} · {device.sku} · số sê-ri {device.serial}</li>)}</ul>}
       {result?.snapshot.actions?.length > 0 && <ul>{result.snapshot.actions.map(action =>
         <li key={action.setupId}>Thiết bị #{action.setupId} · {action.note}
           {action.latitude != null && ' · ' + action.latitude + ', ' + action.longitude}</li>)}</ul>}
@@ -431,12 +431,12 @@ function CropSettlementPayments({ detail, reload }) {
     {current && <dl className="farm-detail-grid">
       <div><dt>Mã giao dịch</dt><dd>{current.orderCode}</dd></div>
       <div><dt>Số tiền</dt><dd>{formatVnd(current.amountVnd)}</dd></div>
-      <div><dt>Trạng thái thanh toán</dt><dd>{paymentLabels[current.status] ?? current.status}</dd></div>
+      <div><dt>Trạng thái thanh toán</dt><dd>{paymentLabels[current.status] ?? 'Không xác định'}</dd></div>
     </dl>}
     {payments.data?.length > 1 && <details>
       <summary>Giao dịch trước</summary>
       <ul>{payments.data.slice(1).map(row => <li key={row.orderCode}>
-        {row.orderCode} · {formatVnd(row.amountVnd)} · {paymentLabels[row.status] ?? row.status}
+        {row.orderCode} · {formatVnd(row.amountVnd)} · {paymentLabels[row.status] ?? 'Không xác định'}
       </li>)}</ul>
     </details>}
     {detail.result?.snapshot.customerPayableVnd === 0 && <p>Số tiền phải trả 0 VNĐ.</p>}
@@ -551,7 +551,7 @@ export function CropConversionSurveyEditor({ detail, row, draft, editorHandle, p
       {error && <p role="alert">{error}</p>}
       <div>
         <button type="submit" className="app-ui-button" value="draft" formNoValidate disabled={busy}>Lưu bản nháp</button>{' '}
-        <button type="submit" className="app-ui-button app-ui-button--primary" value="send" disabled={busy || !canSubmit}>Gửi Admin duyệt</button>
+        <button type="submit" className="app-ui-button app-ui-button--primary" value="send" disabled={busy || !canSubmit}>Gửi quản trị viên duyệt</button>
       </div>
     </form>
   </SectionCard>
@@ -565,7 +565,7 @@ export function RentalCropConversionLinks({ contractId }) {
     <ApiState vietnamese {...query} />
     <ul>{(query.data ?? []).map(row => <li key={row.id}>
       <Link to={cropConversionPath(row.id)}>Chuyển cây #{row.id} · {row.zone}</Link>
-      {' · '}{row.requestedCrop} · {statuses[row.status] ?? row.status}
+      {' · '}{row.requestedCrop} · {statuses[row.status] ?? 'Không xác định'}
     </li>)}</ul>
   </SectionCard>
 }

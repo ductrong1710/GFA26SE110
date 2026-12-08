@@ -116,8 +116,9 @@ html:has(.app-shell), body:has(.app-shell) { overflow: hidden; }
 .app-account-panel > p:not(.app-popover-label) { margin: 4px 0 10px; overflow-wrap: anywhere; color: var(--app-muted); font-size: 11px; }
 .app-account-panel a { margin-top: 14px; }
 .app-placeholder { max-width: 1120px; min-height: 235px; padding: 30px; border: 1px solid var(--app-border); border-radius: 12px; background: white; }
-.app-placeholder h1 { margin: 0 0 14px; color: #203c2f; font-size: clamp(24px, 3vw, 30px); font-weight: 600; letter-spacing: -.9px; }
+.app-placeholder h1:not(.app-ui-page-title) { margin: 0 0 14px; color: #203c2f; font-size: clamp(24px, 3vw, 30px); font-weight: 600; letter-spacing: -.9px; }
 .app-placeholder p { margin: 10px 0 0; color: var(--app-muted); font-size: 13px; }
+.app-access-denied p { margin-top: 6px; font-size: 14px; line-height: 1.5; }
 
 @media (min-width: 1024px) and (max-width: 1279px) {
   .app-topbar { padding-inline: 22px; gap: 16px; }
@@ -240,7 +241,6 @@ html:has(.app-shell), body:has(.app-shell) { overflow: hidden; }
 .notification-page-heading {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px;
 }
-.notification-page-heading h1.ant-typography { color: var(--app-ink); margin: 0; font-size: clamp(24px, 4vw, 30px); }
 .notification-page-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(175px, auto); gap: 10px; margin-bottom: 16px; }
 .notification-page-filters .ant-segmented { justify-self: start; }
 .notification-page-list { border: 1px solid var(--app-border); border-radius: 12px; background: white; padding: 12px; }

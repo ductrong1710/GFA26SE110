@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Avatar, Badge, Button, ConfigProvider, Dropdown, Empty, Input, Segmented, Select, Skeleton, Typography } from 'antd'
 import { Link } from 'react-router-dom'
 import { displayVietnameseTime } from '../../utils/display'
+import { alertTypeLabels, displayAlertMessage } from '../../config/operationLabels'
 import Icon from '../Icon'
 
 const notificationIcons = {
@@ -57,12 +58,20 @@ function relativeTime(value) {
   return Math.floor(minutes / 1440) + ' ngày trước'
 }
 
+const siteVisitReportSubjects = new Set(['Báo cáo tư vấn chờ duyệt', 'Báo cáo tư vấn đã được duyệt', 'Báo cáo tư vấn cần chỉnh sửa'])
+const surveyReportSubjects = new Set(['Báo cáo khảo sát chờ duyệt', 'Báo cáo khảo sát đã được duyệt', 'Báo cáo khảo sát cần chỉnh sửa'])
 const rentalNotificationSections = new Map([
   ['Khách hàng đã xác nhận hợp đồng', 'tong-quan-hop-dong'],
   ['Chờ kiểm tra thông tin bên thuê', 'thong-tin-ben-thue'],
 ])
 
 function consultationLink(notification) {
+  if (siteVisitReportSubjects.has(notification.subject))
+    return notification.message?.match(/^(?:Mở )?yêu cầu tư vấn #([1-9][0-9]*)\b/i)?.[1]
+  if (surveyReportSubjects.has(notification.subject) || ['Đã chốt lịch tư vấn tại vườn', 'Yêu cầu hẹn lại lịch tư vấn tại vườn'].includes(notification.subject))
+    return notification.message?.match(/^Yêu cầu #([1-9][0-9]*)\b/)?.[1]
+  if (notification.subject === 'Yêu cầu tư vấn mới')
+    return notification.message?.match(/^Yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
   if (['Yêu cầu tạo link thanh toán', 'Nhắc khách hàng thanh toán đặt cọc', 'Đặt cọc hết hạn, chờ xử lý', 'Cần đối soát đặt cọc hết hạn'].includes(notification.subject))
     return notification.message?.match(/^Yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
   if (['Yêu cầu tư vấn cần phân công lại', 'Kỹ sư đã tiếp nhận yêu cầu tư vấn', 'Sắp hết hạn đặt cọc thuê thiết bị', 'Đặt cọc hết hạn, đã giải phóng kho', 'Khách hàng đã đặt cọc thuê thiết bị', 'Đã nhận thanh toán tư vấn tại vườn', 'Cần đối soát đặt cọc đến muộn', 'Đã tạo link đặt cọc thuê thiết bị', 'Chưa tạo được link đặt cọc thuê thiết bị'].includes(notification.subject))
@@ -110,7 +119,7 @@ export default function NotificationsPanel({ notifications, canViewInstallations
   return <ConfigProvider theme={theme}>
     {fullPage ? <>
       <header className="notification-page-heading">
-        <Typography.Title level={1}>Thông báo</Typography.Title>
+        <Typography.Title level={1} className="app-ui-page-title">Thông báo</Typography.Title>
         <Button disabled={!hasUnread || pending !== null} onClick={() => void markRead()}>
           Đánh dấu tất cả đã đọc
         </Button>
@@ -184,20 +193,26 @@ export default function NotificationsPanel({ notifications, canViewInstallations
         ? `/app/payments/rental-deposits/${consultationId}/${rental[1]}?orderCode=${rental[2]}`
         : visit ? `/app/payments/site-visits/${consultationId}/${visit[1]}` : null))
       const consultation = consultationId && '/app/consultations/' + consultationId
+      const surveyRevision = surveyReportSubjects.has(n.subject)
+        ? n.message?.match(/^Yêu cầu #[1-9][0-9]*, phiên bản ([1-9][0-9]*)\b/)?.[1] : null
       const apiPath = /^\/app\/(?:payments\/rental-deposits\/\d+\/\d+|rental-contracts\/electronic\/\d+(?:\?renewZone=\d+)?)$/.test(n.navigationPath ?? '') ? n.navigationPath : null
       const target = apiPath || paymentLink || ((balancePath || contractId) && '/app/rental-contracts/electronic/' + (balancePath || contractId))
         || (conversionId && '/app/crop-conversions/' + conversionId)
         || (stockRequestId && '/app/inventory/stock-requests/' + stockRequestId)
         || (acceptanceJobId && '/app/installation-jobs/' + acceptanceJobId + '/acceptance')
         || (stockJobId && '/app/installation-jobs/' + stockJobId)
-        || (installationRequestId && canViewInstallations && '/app/installation-requests/' + installationRequestId) || consultation
+        || (installationRequestId && canViewInstallations && '/app/installation-requests/' + installationRequestId)
+        || (consultation && siteVisitReportSubjects.has(n.subject) && consultation + '?section=visit&openReport=1')
+        || (consultation && surveyRevision && consultation + '?section=survey&reportRevision=' + surveyRevision)
+        || (consultation && ['Đã chốt lịch tư vấn tại vườn', 'Yêu cầu hẹn lại lịch tư vấn tại vườn'].includes(n.subject) && consultation + '?section=visit')
+        || consultation
       const destination = rentalSection && target && target.startsWith('/app/rental-contracts/electronic/')
         ? target + '#' + rentalSection : target
       const unread = n.status !== 'READ'
       const group = groupFor(n.createdAt)
       const previous = visible[index - 1]
-      const label = translatedSubjects[n.subject] ?? n.subject ?? 'Thông báo hệ thống'
-      const message = displayMessage(n.message)
+      const label = translatedSubjects[n.subject] ?? alertTypeLabels[n.subject] ?? n.subject ?? 'Thông báo hệ thống'
+      const message = displayMessage(displayAlertMessage(n.message))
       const kind = n.alertId ? 'alert' : notificationKinds.find(([, pattern]) => pattern.test(label))?.[0] ?? 'other'
       const mark = () => { if (unread && pending === null) void markRead(n.id) }
       const contents = <>

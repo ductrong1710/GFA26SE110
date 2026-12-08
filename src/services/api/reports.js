@@ -15,18 +15,18 @@ export function reportRequest(filters) {
   return query
 }
 const definitions = {
-  sensor: ['sensor-data', [['sensorChannelId', 'Channel ID'], ['sensorNodeId', 'Sensor ID'], ['channelCode', 'Channel'], ['unit', 'Unit'], ['zoneId', 'Zone ID'], ['readingCount', 'Readings'], ['minimum', 'Minimum'], ['maximum', 'Maximum'], ['average', 'Average'], ['firstMeasuredAt', 'First Measurement'], ['lastMeasuredAt', 'Last Measurement']]],
-  mission: ['missions', [['id', 'Mission ID'], ['name', 'Name'], ['status', 'Status'], ['totalTargets', 'Targets'], ['successfulTargets', 'Successful'], ['failedTargets', 'Failed'], ['skippedTargets', 'Skipped'], ['createdAt', 'Created'], ['startedAt', 'Started'], ['completedAt', 'Completed']]],
-  alert: ['alerts', [['alertType', 'Type'], ['severity', 'Severity'], ['status', 'Status'], ['count', 'Alerts'], ['firstOpenedAt', 'First Opened'], ['lastOpenedAt', 'Last Opened']]],
-  device: ['devices', [['deviceType', 'Type'], ['code', 'Code'], ['name', 'Name'], ['status', 'Status'], ['isActive', 'Active'], ['batteryPercent', 'Battery (%)'], ['lastSeenAt', 'Last Seen']]],
+  sensor: ['sensor-data', [['sensorChannelId', 'Mã kênh đo'], ['sensorNodeId', 'Mã cảm biến'], ['channelCode', 'Kênh đo'], ['unit', 'Đơn vị'], ['zoneId', 'Mã khu vực'], ['readingCount', 'Kết quả đo'], ['minimum', 'Thấp nhất'], ['maximum', 'Cao nhất'], ['average', 'Trung bình'], ['firstMeasuredAt', 'Lần đo đầu tiên'], ['lastMeasuredAt', 'Lần đo cuối']]],
+  mission: ['missions', [['id', 'Mã nhiệm vụ bay'], ['name', 'Tên'], ['status', 'Trạng thái'], ['totalTargets', 'Mục tiêu thu thập'], ['successfulTargets', 'Thành công'], ['failedTargets', 'Thất bại'], ['skippedTargets', 'Đã bỏ qua'], ['createdAt', 'Ngày tạo'], ['startedAt', 'Bắt đầu'], ['completedAt', 'Đã hoàn thành']]],
+  alert: ['alerts', [['alertType', 'Loại'], ['severity', 'Mức độ'], ['status', 'Trạng thái'], ['count', 'Cảnh báo'], ['firstOpenedAt', 'Mở lần đầu'], ['lastOpenedAt', 'Mở lần gần nhất']]],
+  device: ['devices', [['deviceType', 'Loại'], ['code', 'Mã'], ['name', 'Tên'], ['status', 'Trạng thái'], ['isActive', 'Đang hoạt động'], ['batteryPercent', 'Pin (%)'], ['lastSeenAt', 'Liên lạc lần cuối']]],
 }
 export function adaptReport(rows, filters, workspace, title) {
   const total = rows.reduce((sum, r) => sum + (filters.type === 'sensor' ? r.readingCount : filters.type === 'alert' ? r.count : 1), 0)
-  return { type: filters.type, title, filters: { ...filters }, farm: workspace.farms.find(f => f.id === Number(filters.farmId))?.name, zone: workspace.zones.find(z => z.id === Number(filters.zoneId))?.name ?? 'All zones', highLevel: true, kpis: [['Records', total], ['Summary Rows', rows.length]], tables: [{ title, columns: columns(definitions[filters.type][1]), rows: rows.map((r, index) => ({ ...r, id: r.id ?? index })) }], notes: [filters.type === 'device' ? 'Latest device state from the backend. This report supports farm scope; date and zone filters are unavailable.' : filters.type === 'mission' ? 'Backend mission summaries support farm and date filters. Zone filters are unavailable.' : 'Backend summary for the selected farm, zone and date range. All API pages are included.'] }
+  return { type: filters.type, title, filters: { ...filters }, farm: workspace.farms.find(f => f.id === Number(filters.farmId))?.name, zone: workspace.zones.find(z => z.id === Number(filters.zoneId))?.name ?? 'Tất cả khu vực', highLevel: true, kpis: [['Bản ghi', total], ['Số dòng tổng hợp', rows.length]], tables: [{ title, columns: columns(definitions[filters.type][1]), rows: rows.map((r, index) => ({ ...r, id: r.id ?? index })) }], notes: [filters.type === 'device' ? 'Trạng thái thiết bị mới nhất trên hệ thống. Báo cáo hỗ trợ lọc theo nông trại.' : filters.type === 'mission' ? 'Báo cáo tổng hợp nhiệm vụ bay hỗ trợ lọc theo nông trại và ngày.' : 'Tổng hợp tất cả bản ghi của nông trại, khu vực và khoảng thời gian đã chọn.'] }
 }
 export async function loadReport(filters, workspace, title, role) {
   const definition = definitions[filters.type]
-  if (!definition) throw new Error('Choose a supported report type.')
+  if (!definition) throw new Error('Vui lòng chọn loại báo cáo được hỗ trợ.')
   const rows = await listAll(`/api/reports/${definition[0]}`, reportRequest(filters))
   return { ...adaptReport(rows, filters, workspace, title), role, snapshotAt: new Date().toISOString() }
 }

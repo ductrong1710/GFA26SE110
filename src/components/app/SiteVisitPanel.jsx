@@ -1,6 +1,9 @@
 import { formatVnd } from '../../utils/display'
 import { useEffect, useId, useRef, useState } from 'react'
-import { QRCode } from 'antd'
+import { ConfigProvider, DatePicker, QRCode } from 'antd'
+import viVN from 'antd/locale/vi_VN'
+import dayjs from 'dayjs'
+import 'dayjs/locale/vi'
 import ConsultationDraftGuard from './ConsultationDraftGuard'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
@@ -18,6 +21,11 @@ const calendarDate = value => value.split('-').reverse().join('/')
 const minute = 60_000
 const day = 86_400_000
 
+function nextAppointmentMinute(now) {
+  const nextMinute = Math.floor(now / minute) * minute + minute
+  return vietnamDateTimeInput(new Date(nextMinute).toISOString())
+}
+
 function schedulePreview(proposedAt, hours, drivingSeconds, now) {
   const preparationSeconds = Number(hours) * 3600
   const totalSeconds = preparationSeconds + Number(drivingSeconds)
@@ -30,6 +38,7 @@ function schedulePreview(proposedAt, hours, drivingSeconds, now) {
 }
 
 const preparationHoursLabel = 'Thời gian chuẩn bị và dự phòng (giờ)'
+const visitFormTheme = { token: { colorPrimary: '#146449', controlHeight: 40 } }
 
 const reviewLabels = { PENDING: 'Chờ Admin duyệt', APPROVED: 'Đã duyệt', RETURNED: 'Đã trả để chỉnh sửa', WITHDRAWN: 'Đã thu hồi', RESCHEDULE_REQUESTED: 'Chờ kỹ sư đề xuất lịch mới', NOT_REQUIRED: 'Không cần duyệt' }
 const paymentLabels = { UNPAID: 'Chưa thanh toán', CONFIRMED: 'Đã xác nhận', NOT_REQUIRED: 'Không cần thanh toán' }
@@ -48,7 +57,7 @@ export default function SiteVisitPanel(props) {
 }
 
 function SiteVisitActions({ consultationId, visit, editable, admin, preferredChannel, farmLocation, requiresPayOs, onSaved, readOnly = false, initialChannel, managedChannel = false,
-  title, withdrawalNote }) {
+  title, withdrawalNote, reportLinkKey }) {
   const base = '/api/consultations/' + consultationId
   const addressHelpId = useId()
   const [now, setNow] = useState(Date.now)
@@ -57,6 +66,12 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
     return () => clearInterval(timer)
   }, [])
   const [reportOpen, setReportOpen] = useState(false)
+  useEffect(() => {
+    if (reportLinkKey) {
+      setReportRevision(null)
+      setReportOpen(true)
+    }
+  }, [reportLinkKey])
   const [rejectionReason, setRejectionReason] = useState(null)
   const rejectionReasonRef = useRef(null)
   const [preparationOpen, setPreparationOpen] = useState(false)
@@ -123,6 +138,7 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
   const channelChoice = form.channelChoice ?? initialChannel ?? (channel === 'ON_SITE' && !current ? 'ON_SITE' : '')
   const canChooseOnline = previousChoice === 'ON_SITE' || (!visit.revision && !channel)
   const siteForm = canChoose && channelChoice === 'ON_SITE'
+  const compactSiteForm = !admin && managedChannel && initialChannel === 'ON_SITE'
   const onlineForm = canChoose && channelChoice === 'ONLINE' && canChooseOnline
   const tariff = visit.tariff
   const supportsRouteQuotes = Boolean(tariff?.version)
@@ -153,8 +169,17 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
     !form.resolvingAddress &&
     (!requiresChangeReason || form.channelReason?.trim()) && (!requiresPayOs || gardenAddress?.trim()) &&
     !schedule.error && hasSurveyDuration && quote?.route?.returnDurationSeconds > 0
+  const calculatedQuote = quote?.status === 'CALCULATED' ? quote : null
   const systemRoute = preview.data?.route?.systemRoute
   const routeError = preview.data?.routeError ?? preview.error?.message
+  const routeFeedback = <>
+    {!supportsRouteQuotes && <p role="alert">API hiện tại chưa hỗ trợ báo giá theo tuyến. Hãy tải lại sau khi API được cập nhật.</p>}
+    {selectedOffice && !selectedOffice.coordinates && <p role="alert">Trụ sở chưa có tọa độ. Hãy chọn trụ sở khác hoặc liên hệ quản trị viên.</p>}
+    {preview.loading && <p role="status">Đang lấy kết quả tuyến đường…</p>}
+    {routeError && !calculatedQuote && <p role="alert">{routeError} <button type="button" onClick={preview.reload}>Thử lại</button></p>}
+    {adjusted.error && adjustmentActive && <p role="alert">{adjusted.error.message} <button type="button" onClick={preview.reload}>Lấy báo giá mới</button></p>}
+    {adjustmentActive && adjusted.loading && <p role="status">Đang tính phí theo điều chỉnh…</p>}
+  </>
   function changeRoute(fields) {
     setRouteSelectionVersion(version => version + 1)
     setAdjustment(null)
@@ -244,6 +269,10 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
       await save('/site-visit/proposals', { channel: 'ON_SITE', officeCode: form.officeCode,
         quoteId: quote.quoteId, destination: form.destination,
         ...preparationFields, ...surveyFields,
+        ...(compactSiteForm && {
+          preparationDuration: displayVisitDuration(Math.round(Number(form.preparationHours) * 60), '.'),
+          surveyDuration: displayVisitDuration(surveyMinutes, '.'),
+        }),
         gardenAddress,
         visitNotes: form.visitNotes?.trim() || null,
         proposedAt: new Date(form.proposedAt + '+07:00').toISOString(), pricingVersion: quote.pricingVersion,
@@ -291,6 +320,18 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
     setReportRevision(null)
     setReportOpen(false)
   }
+  const channelReasonField = requiresChangeReason && <label className="visit-channel-reason">Lý do chuyển sang tư vấn tại vườn
+    <textarea required maxLength={1000} rows={1}
+      placeholder="Nhập lý do thay đổi" aria-describedby="visit-channel-reason-help" {...field('channelReason')} />
+    <small id="visit-channel-reason-help">Nêu nội dung cần kiểm tra tại trang trại để quản trị viên xem xét.</small>
+  </label>
+  const adjustRoute = preview.data?.quoteId && <button type="button" className="app-ui-button"
+    onClick={() => setEditingAdjustment(true)}>{systemRoute ? 'Điều chỉnh khoảng cách và thời gian' : 'Nhập kết quả tham khảo'}</button>
+  const resetRoute = baseQuoteId && adjustmentActive && adjustment.values && <button type="button" className="app-ui-button" onClick={() => {
+    setAdjustment(systemRoute ? { routeKey, values: null } : null)
+    setForm(previous => ({ ...previous, confirmedQuoteId: null }))
+  }}>{systemRoute ? 'Khôi phục kết quả OSRM' : 'Bỏ kết quả tham khảo'}</button>
+  const routeComparison = quote?.route?.adjustment && <SiteVisitRouteComparison route={quote.route} amount={quote.amountVnd} money={money} />
 
   return <div className={showPayment ? "consultation-visit consultation-visit--with-payment" : "consultation-visit"}>
   <SectionCard title={titleText} className={hasOnSiteReport ? "consultation-visit__report" : undefined}
@@ -332,15 +373,12 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
         : save('/channel', { channel: 'ONLINE' }, 'PUT')}>
         {previousChoice === 'ON_SITE' ? 'Gửi báo cáo chuyển sang trực tuyến' : 'Xác nhận tư vấn trực tuyến'}
       </button>}
-      {siteForm && <form className="management-form consultation-visit__form" onSubmit={proposal}>
+      {siteForm && <form className={`management-form consultation-visit__form${compactSiteForm ? ' visit-proposal-form--compact' : ''}`} onSubmit={proposal}>
         {!visit.offices?.length && <p>Chưa có trụ sở xuất phát. Quản trị viên cần thêm trụ sở trước khi lập báo cáo.</p>}
+        {compactSiteForm && channelReasonField}
         <div className="visit-route-layout">
         <div className="management-form visit-route-fields">
-        {requiresChangeReason && <label className="visit-channel-reason">Lý do chuyển sang tư vấn tại vườn
-          <textarea required maxLength={1000} rows={1}
-            placeholder="Nhập lý do thay đổi" aria-describedby="visit-channel-reason-help" {...field('channelReason')} />
-          <small id="visit-channel-reason-help">Nêu nội dung cần kiểm tra tại trang trại để quản trị viên xem xét.</small>
-        </label>}
+        {!compactSiteForm && channelReasonField}
         <label>Trụ sở xuất phát<select disabled={!visit.offices?.length} required value={form.officeCode ?? ''}
           onChange={event => changeRoute({ officeCode: event.target.value })}><option value="">Chọn trụ sở</option>{visit.offices?.map(o => <option key={o.code} value={o.code}>{o.label}</option>)}</select></label>
         {selectedOffice?.mapsUrl && <p><a href={selectedOffice.mapsUrl} target="_blank" rel="noreferrer">Mở vị trí trụ sở trên Google Maps</a></p>}
@@ -359,33 +397,20 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
           <small id={addressHelpId} role="status">Chưa tìm thấy địa chỉ. Vui lòng nhập địa chỉ của điểm B.</small>}
         <label>Ghi chú địa chỉ cụ thể (không bắt buộc)
           <textarea rows={3} maxLength={1000} placeholder="Nhập thông tin nhận biết vị trí, đường vào trang trại..."
-            aria-describedby="site-visit-address-note-help" {...field('visitNotes')} value={form.visitNotes ?? ''} />
-          <small id="site-visit-address-note-help">Bổ sung thông tin bản đồ chưa thể hiện như đường đất, cổng trang trại hoặc địa điểm nhận biết gần đó.</small>
+            {...field('visitNotes')} value={form.visitNotes ?? ''} />
         </label>
+        {!compactSiteForm && <>
           <dl className="visit-route-facts">
             <VisitFact label="Phương tiện">Ô tô</VisitFact>
             <VisitFact label="Khoảng cách một chiều">{routeDistance(quote?.route?.appliedDistanceMeters)}</VisitFact>
             <VisitFact label="Thời gian dự kiến">{routeDuration(quote?.route?.appliedDurationSeconds)}</VisitFact>
           </dl>
-          {!supportsRouteQuotes && <p role="alert">API hiện tại chưa hỗ trợ báo giá theo tuyến. Hãy tải lại sau khi API được cập nhật.</p>}
-          {selectedOffice && !selectedOffice.coordinates && <p role="alert">Trụ sở chưa có tọa độ. Hãy chọn trụ sở khác hoặc liên hệ Admin.</p>}
-          {preview.loading && <p role="status">Đang lấy kết quả tuyến đường…</p>}
-          {routeError && quote?.status !== 'CALCULATED' && <p role="alert">{routeError} <button type="button" onClick={preview.reload}>Thử lại</button></p>}
-          {adjusted.error && adjustmentActive && <p role="alert">{adjusted.error.message} <button type="button" onClick={preview.reload}>Lấy báo giá mới</button></p>}
-          {adjustmentActive && adjusted.loading && <p role="status">Đang tính phí theo điều chỉnh…</p>}
-          {preview.data?.quoteId && <button type="button" className="app-ui-button"
-            onClick={() => setEditingAdjustment(true)}>{systemRoute ? 'Điều chỉnh khoảng cách và thời gian' : 'Nhập kết quả tham khảo'}</button>}
-          {baseQuoteId && adjustmentActive && adjustment.values && <button type="button" className="app-ui-button" onClick={() => {
-            setAdjustment(systemRoute ? { routeKey, values: null } : null)
-            setForm(previous => ({ ...previous, confirmedQuoteId: null }))
-          }}>
-            {systemRoute ? 'Khôi phục kết quả OSRM' : 'Bỏ kết quả tham khảo'}
-          </button>}
-          {quote?.route?.adjustment && <SiteVisitRouteComparison route={quote.route} amount={quote.amountVnd} money={money} />}
-        {quote?.status === 'CALCULATED' && <RouteFee amount={quote.amountVnd} breakdown={quote.breakdown} tariff={quote.tariff ?? tariff} distanceMeters={quote.route?.appliedDistanceMeters} />}
-        {quote?.status === 'PRICING_NOT_CONFIGURED' && <p role="status">Chưa cấu hình trụ sở để tính phí</p>}
+          {routeFeedback}{adjustRoute}{resetRoute}{routeComparison}
+          {calculatedQuote && <RouteFee amount={quote.amountVnd} breakdown={quote.breakdown} tariff={quote.tariff ?? tariff} distanceMeters={quote.route?.appliedDistanceMeters} />}
+          {quote?.status === 'PRICING_NOT_CONFIGURED' && <p role="status">Chưa cấu hình trụ sở để tính phí</p>}
+        </>}
         </div>
-        <SiteVisitRouteMap origin={selectedOffice?.coordinates} destination={form.destination}
+        <SiteVisitRouteMap compact={compactSiteForm} origin={selectedOffice?.coordinates} destination={form.destination}
           route={quote?.route ?? (adjustmentActive ? preview.data?.route : null)} loading={preview.loading}
           disabled={busy || awaitingRefresh} onConfirm={destination => changeRoute({
             destination, gardenAddress: '', approximateAddress: '', addressNeedsInput: false, resolvingAddress: true,
@@ -393,9 +418,35 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
             ? { ...previous, gardenAddress: address, approximateAddress, addressNeedsInput: !address, resolvingAddress: false }
             : previous)} />
         </div>
-        {returnPlan(quote?.route?.returnDurationSeconds)}
-        <PreparationFields field={field} seconds={seconds} schedule={schedule} proposedAt={form.proposedAt}
-          requiresPayment={quote?.amountVnd > 0} onExplain={() => setPreparationOpen(true)} />
+        {compactSiteForm ? <>
+          <div className="visit-proposal-summary visit-proposal-summary--route">
+            <dl className="visit-proposal-summary__column">
+              <VisitFact label="Phương tiện">Ô tô</VisitFact>
+              <VisitFact label="Thời gian di chuyển chiều đi">{routeDuration(calculatedQuote?.route?.appliedDurationSeconds)}</VisitFact>
+            </dl>
+            <dl className="visit-proposal-summary__column visit-proposal-summary__column--center">
+              <VisitFact label="Khoảng cách một chiều">{routeDistance(quote?.route?.appliedDistanceMeters)}</VisitFact>
+              <VisitFact label="Thời gian di chuyển chiều về">{routeDuration(calculatedQuote?.route?.returnDurationSeconds)}</VisitFact>
+            </dl>
+            <RouteFee compact amount={calculatedQuote?.amountVnd} breakdown={calculatedQuote?.breakdown}
+              tariff={quote?.tariff ?? tariff} distanceMeters={calculatedQuote?.route?.appliedDistanceMeters} comparison={routeComparison}
+              routeActions={<>
+                <div className="app-ui-actions">{adjustRoute}{resetRoute}</div>
+                <div className="visit-proposal-feedback" aria-live="polite">{routeFeedback}
+                  {quote?.status === 'PRICING_NOT_CONFIGURED' && <p role="status">Chưa cấu hình trụ sở để tính phí</p>}
+                </div>
+              </>} />
+          </div>
+          <ConfigProvider locale={viVN} theme={visitFormTheme}>
+            <CompactVisitSchedule form={form} setForm={setForm} now={now} surveyMinutes={surveyMinutes}
+              returnSeconds={quote?.route?.returnDurationSeconds} schedule={schedule}
+              requiresPayment={quote?.amountVnd > 0} onExplain={() => setPreparationOpen(true)} />
+          </ConfigProvider>
+        </> : <>
+          {returnPlan(quote?.route?.returnDurationSeconds)}
+          <PreparationFields field={field} seconds={seconds} schedule={schedule} proposedAt={form.proposedAt}
+            requiresPayment={quote?.amountVnd > 0} onExplain={() => setPreparationOpen(true)} />
+        </>}
         <button type="submit" className="app-ui-button app-ui-button--primary visit-submit"
           disabled={!canSubmitQuote || busy || awaitingRefresh} aria-busy={sendingProposal}>
           <Icon name="send" size={17} />{sendingProposal ? 'Đang gửi báo cáo…' : 'Gửi báo cáo'}
@@ -440,17 +491,17 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
         aria-busy={busy || awaitingRefresh} disabled={!visit.payOsEnabled || payOsBlocked || busy || awaitingRefresh}
         aria-describedby={!visit.payOsEnabled ? 'payos-unavailable' : undefined} onClick={createCheckout}>{creatingCheckout ? 'Đang tạo link…' : 'Tạo link thanh toán PayOS'}</button>}
       {current.reviewStatus !== 'PENDING' && requestRescheduleButton}
+    </div>
+    {((!readOnly && canSchedule) || hasPayOsOrder) && <div className="consultation-payment__actions">
       {!readOnly && canSchedule && <button type="button" className="app-ui-button app-ui-button--primary"
         disabled={busy || awaitingRefresh} onClick={() => save('/site-visit/schedule', {})}>Chốt lịch và thông báo kỹ sư</button>}
-    </div>
-    {hasPayOsOrder && <div className="consultation-payment__actions">
       {canCheckPayment && <button type="button" className="app-ui-button" onClick={checkPayment}
         aria-busy={checkingPayment} disabled={busy || awaitingRefresh}>
         <Icon name="refresh" className={checkingPayment ? 'consultation-payment__checking' : undefined} size={16} />
         {checkingPayment ? 'Đang kiểm tra...' : 'Kiểm tra thanh toán với PayOS'}
       </button>}
-      <button type="button" className="app-ui-button" aria-haspopup="dialog"
-        onClick={() => setDetailsOrder(payOs.orderCode)}>Chi tiết giao dịch</button>
+      {hasPayOsOrder && <button type="button" className="app-ui-button" aria-haspopup="dialog"
+        onClick={() => setDetailsOrder(payOs.orderCode)}>Chi tiết giao dịch</button>}
     </div>}
     {paymentNotice && <p role={paymentNotice.error ? 'alert' : 'status'}>{paymentNotice.message}</p>}
     {appointmentPassed && <p role="status">Giờ hẹn dự kiến đã qua. Không thể tạo link thanh toán PayOS.
@@ -460,7 +511,7 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
     {rescheduleRequested && <p role="status">Chờ kỹ sư đề xuất lịch mới.</p>}
     {current.amountVnd > 0 && !current.paymentDeadlineAt && current.paymentDeadlineDate && <p>Hạn thanh toán đến hết ngày {calendarDate(current.paymentDeadlineDate)} (giờ Việt Nam).</p>}
     {deadlinePassed && <p role="status">Đã hết hạn thanh toán. Cần yêu cầu kỹ sư hẹn lại với khách hàng.</p>}
-    {awaitingPayment && linkExpired && !deadlinePassed && <p role="status">Link PayOS đã hết hạn. Hạn thanh toán vẫn còn. Admin có thể đối soát trước khi tạo link mới.</p>}
+    {awaitingPayment && linkExpired && !deadlinePassed && <p role="status">Link PayOS đã hết hạn. Hạn thanh toán vẫn còn. Quản trị viên có thể đối soát trước khi tạo link mới.</p>}
     {(admin || readOnly) && current.payment && <div className="consultation-payment__receipt">
       <strong>{current.payment.source === 'PAYOS' ? 'Thanh toán đã được PayOS xác nhận.' : 'Biên nhận phí tư vấn'}</strong>
       <p>Thực nhận {money(current.payment.paidAmountVnd)} · {date(current.payment.paidAt)} · {current.payment.reference}</p>
@@ -500,16 +551,25 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
   </SectionCard>}
   {detailsOrder === payOs?.orderCode && hasPayOsOrder && <PayOsDetailsDialog
     attempt={payOs} admin={admin} historyOnly={withdrawn} receipt={current.payment} onClose={() => setDetailsOrder(null)} />}
-  {reportOpen && hasOnSiteReport && <ManagementDialog title="Chi tiết báo cáo chi phí và lịch khảo sát"
-    className="consultation-visit__report-dialog" onClose={closeReport} closeLabel="Đóng hộp thoại">
+  {reportOpen && hasOnSiteReport && <ManagementDialog title={<>
+      <small className="visit-report-reference">Hồ sơ tư vấn #{consultationId} · Phiên bản {report.revision}</small>
+      Báo cáo chi phí và lịch khảo sát
+    </>}
+    className="consultation-visit__report-dialog visit-report-dialog--engineer" onClose={closeReport} closeLabel="Đóng hộp thoại">
     <div className="consultation-visit__report-dialog-body">
       {pastReports.length > 0 && <label>Phiên bản báo cáo <select value={report.revision} onChange={event => {
         setReportRevision(Number(event.target.value))
       }}>
         {[current, ...pastReports].map(item => <option value={item.revision} key={item.revision}>Phiên bản {item.revision}</option>)}
       </select></label>}
-      <VisitReportDetails current={report} tariff={report.appliedTariff ?? (report.tariffVersion === tariff?.version ? tariff : null)} />
-      {report.route && <SiteVisitRouteMap key={report.revision} origin={report.route.origin} destination={report.route.destination} route={report.route} readOnly />}
+      <div className="visit-report-meta">
+        <StatusBadge status={report.reviewStatus} label={reviewLabels[report.reviewStatus] ?? 'Không xác định'} /> Tư vấn tại vườn
+      </div>
+      <VisitReportDetails current={report} engineerLayout tariff={report.appliedTariff ?? (report.tariffVersion === tariff?.version ? tariff : null)} />
+      {report.route && <div className="visit-report-map-panel">
+        <h3>Lộ trình di chuyển</h3>
+        <SiteVisitRouteMap key={report.revision} origin={report.route.origin} destination={report.route.destination} route={report.route} readOnly />
+      </div>}
       {report.route?.adjustment && <SiteVisitRouteComparison route={report.route} amount={report.amountVnd} money={money} />}
     </div>
     <footer><button type="button" className="app-ui-button" onClick={closeReport}>Đóng</button></footer>
@@ -586,6 +646,7 @@ function RouteAdjustmentDialog({ systemRoute, initial, onClose, onApply }) {
 
 export function PayOsDetailsDialog({ attempt, admin, receipt, onClose, historyOnly = false, inline = false }) {
   const closeRef = useRef(null)
+  const [copyMessage, setCopyMessage] = useState('')
   const detail = useApiQuery('payos-detail:' + attempt.orderCode + ':' + attempt.status,
     signal => api.request(`/api/payments/payos/${attempt.orderCode}`, { signal }), Boolean(admin && !historyOnly))
   const transaction = detail.data
@@ -597,46 +658,107 @@ export function PayOsDetailsDialog({ attempt, admin, receipt, onClose, historyOn
   const linkId = transaction?.paymentLinkId || attempt.paymentLinkId
   const checkoutUrl = historyOnly || (inline && (status !== 'PENDING' || Date.parse(attempt.expiresAt) <= Date.now())) ? null : transaction?.checkoutUrl || attempt.checkoutUrl
   const qrCode = !historyOnly && status === 'PENDING' && (!inline || checkoutUrl) ? transaction?.qrCode ?? attempt.qrCode : null
-  const body = <div className="consultation-visit__report-dialog-body">
+  const succeeded = status === 'SUCCEEDED'
+  const paymentUrl = /^https:\/\//i.test(checkoutUrl ?? '') ? checkoutUrl : null
+  const copy = (value, label) => <button type="button" className="visit-payos-copy" aria-label={'Sao chép ' + label} title={'Sao chép ' + label}
+    onClick={async () => {
+      try { await navigator.clipboard.writeText(String(value)); setCopyMessage('Đã sao chép ' + label + '.') }
+      catch { setCopyMessage('Không thể sao chép. Vui lòng thử lại.') }
+    }}><Icon name="clipboard" size={15} /></button>
+  const timestamp = value => {
+    const local = vietnamDateTimeInput(value)
+    if (!local) return '—'
+    return <time dateTime={value}><strong>{new Date(value).toLocaleTimeString('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    })}</strong><span>{calendarDate(local.slice(0, 10))}</span></time>
+  }
+  const inlineTimestamp = value => {
+    const local = vietnamDateTimeInput(value)
+    return local ? new Date(value).toLocaleTimeString('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    }) + ' · ' + calendarDate(local.slice(0, 10)) : '—'
+  }
+  if (inline) return <div className="site-payment-details">
+    <div className="site-payment-summary">
+      <div className="site-payment-summary__main">
+        <div><small>Số tiền thanh toán</small><strong>{money(amount)}</strong></div>
+        <div className="site-payment-summary__status">
+          {succeeded ? <strong><Icon name="check" size={16} /> Đã thanh toán</strong>
+            : <StatusBadge status={status} label={payOsLabels[status] ?? 'Không xác định'} />}
+          {paidAt && <small>{inlineTimestamp(paidAt)}</small>}
+        </div>
+      </div>
+      {(transaction?.providerAmountVnd != null || transaction?.providerCode) && <dl className="site-payment-fields site-payment-summary__provider">
+        {transaction.providerAmountVnd != null && <VisitFact label="Số tiền PayOS ghi nhận">{money(transaction.providerAmountVnd)}</VisitFact>}
+        {transaction.providerCode && <VisitFact label="Mã kết quả PayOS">{transaction.providerCode}</VisitFact>}
+      </dl>}
+    </div>
+    {detail.loading && <p role="status">Đang tải chi tiết giao dịch…</p>}
+    {detail.error && <p role="alert">Không tải được thông tin bổ sung. <button type="button" className="app-ui-button" onClick={detail.reload}>Thử lại</button></p>}
+    <section><h3>Thông tin giao dịch</h3><dl className="site-payment-fields">
+      <VisitFact label="Mã đơn PayOS"><span className="visit-payos-copy-row">{attempt.orderCode}{copy(attempt.orderCode, 'mã đơn')}</span></VisitFact>
+      {reference && <VisitFact label="Mã tham chiếu"><span className="visit-payos-copy-row">{reference}{copy(reference, 'mã tham chiếu')}</span></VisitFact>}
+    </dl></section>
+    <section><h3>Thời gian giao dịch</h3><dl className="site-payment-fields site-payment-fields--three">
+      <VisitFact label="Thời điểm tạo">{inlineTimestamp(attempt.createdAt)}</VisitFact>
+      <VisitFact label="Hạn thanh toán">{inlineTimestamp(attempt.expiresAt)}</VisitFact>
+      <VisitFact label="Thời gian thanh toán">{inlineTimestamp(paidAt)}</VisitFact>
+    </dl></section>
+    {(linkId || paymentUrl || qrCode) && <section><h3>Thông tin thanh toán</h3><dl className="site-payment-links">
+      {linkId && <VisitFact label="Mã liên kết thanh toán"><span className="visit-payos-copy-row site-payment-link">{linkId}{copy(linkId, 'mã liên kết')}</span></VisitFact>}
+      {paymentUrl && <VisitFact label="Đường dẫn thanh toán"><span className="visit-payos-copy-row site-payment-link"><a href={paymentUrl} target="_blank" rel="noreferrer">{paymentUrl}</a>{copy(paymentUrl, 'đường dẫn thanh toán')}</span></VisitFact>}
+      {qrCode && <VisitFact label="Mã QR thanh toán"><QRCode value={qrCode} size={160} /></VisitFact>}
+    </dl></section>}
+    <span className={copyMessage ? 'visit-payos-copy-message' : 'app-ui-sr-only'} role="status">{copyMessage}</span>
+  </div>
+  const receiptDetails = payment && <section className={succeeded ? 'visit-payos-receipt' : undefined}>
+    <h3>Biên nhận thanh toán</h3>
+    <div className="visit-payos-receipt__card">
+      <dl className="visit-payos-dates">
+        {payment.paidAmountVnd != null && <VisitFact label="Số tiền thực nhận"><strong>{money(payment.paidAmountVnd)}</strong></VisitFact>}
+        {payment.verifiedAt && <VisitFact label="Thời gian xác nhận biên nhận">{timestamp(payment.verifiedAt)}</VisitFact>}
+      </dl>
+      {payment.verifiedAt && <p><Icon name="check" size={14} /> Đã xác nhận biên nhận thanh toán</p>}
+    </div>
+  </section>
+  return <ManagementDialog title={<><Icon name="report" size={22} /><span>Chi tiết giao dịch PayOS</span></>} closeLabel="Đóng hộp thoại"
+    className={`consultation-visit__report-dialog consultation-payment__dialog visit-payos-dialog${succeeded ? ' visit-payos-dialog--succeeded' : ''}`} onClose={onClose} initialFocusRef={closeRef}
+    description="Thanh toán chi phí tư vấn tại vườn">
+    <div className="consultation-visit__report-dialog-body visit-payos-body">
+      <div className="visit-payos-amount"><div><span>Số tiền thanh toán</span><strong>{money(amount)}</strong></div>
+        {succeeded ? <div className="visit-payos-paid"><strong><Icon name="check" size={15} /> Đã thanh toán</strong>
+          {paidAt && timestamp(paidAt)}</div> : <StatusBadge status={status} label={payOsLabels[status] ?? 'Không xác định'} />}</div>
       {detail.loading && <p role="status">Đang tải chi tiết giao dịch...</p>}
-      {detail.error && <p role="alert">Không tải được thông tin bổ sung.{' '}
-        <button type="button" className="app-ui-button" onClick={detail.reload}>Thử lại</button></p>}
-      <div className="consultation-visit__detail-grid">
-        <section><h3>Thông tin giao dịch</h3><dl className="consultation-visit__facts">
-          <VisitFact label="Mã đơn PayOS">{attempt.orderCode}</VisitFact>
-          {attempt.createdAt && <VisitFact label="Thời điểm tạo">{date(attempt.createdAt)}</VisitFact>}
-          {reference && <VisitFact label="Mã tham chiếu">{reference}</VisitFact>}
-          {amount != null && <VisitFact label="Số tiền">{formatVnd(amount)}</VisitFact>}
-          {transaction?.providerAmountVnd != null && <VisitFact label="Số tiền PayOS ghi nhận">{formatVnd(transaction.providerAmountVnd)}</VisitFact>}
-        </dl></section>
-        {(attempt.expiresAt || paidAt) && <section><h3>Thời gian</h3><dl className="consultation-visit__facts">
-          {attempt.expiresAt && <VisitFact label="Hạn thanh toán">{date(attempt.expiresAt)}</VisitFact>}
-          {paidAt && <VisitFact label="Thời gian thanh toán">{date(paidAt)}</VisitFact>}
-        </dl></section>}
-        {(linkId || checkoutUrl || qrCode) && <section><h3>Thông tin thanh toán</h3>
-          <dl className="consultation-visit__facts">
-            {linkId && <VisitFact label="Mã link">{linkId}</VisitFact>}
-            {checkoutUrl && <VisitFact label="Link thanh toán">{checkoutUrl}</VisitFact>}
-            {qrCode && <VisitFact label="Mã QR thanh toán"><QRCode value={qrCode} size={160} /></VisitFact>}
-          </dl>
-        </section>}
-        {payment && <section><h3>Biên nhận</h3><dl className="consultation-visit__facts">
-          {payment.paidAmountVnd != null && <VisitFact label="Số tiền thực nhận">{formatVnd(payment.paidAmountVnd)}</VisitFact>}
-          {payment.verifiedAt && <VisitFact label="Thời gian xác nhận biên nhận">{date(payment.verifiedAt)}</VisitFact>}
-        </dl></section>}
-        {(status === 'RECONCILIATION_REQUIRED' || transaction?.providerCode) && <section><h3>Thông tin đối soát</h3>
-          <dl className="consultation-visit__facts">
+      {detail.error && <p role="alert">Không tải được thông tin bổ sung. <button type="button" className="app-ui-button" onClick={detail.reload}>Thử lại</button></p>}
+      <div className={'visit-payos-layout' + (!succeeded && (qrCode || paymentUrl) ? ' visit-payos-layout--payment' : '')}>
+        <div className="visit-payos-data">
+          <section><h3>Thông tin giao dịch</h3><dl className={succeeded ? 'visit-payos-dates' : undefined}>
+            <VisitFact label="Mã đơn PayOS"><span className="visit-payos-copy-row"><strong>{attempt.orderCode}</strong>{copy(attempt.orderCode, 'mã đơn')}</span></VisitFact>
+            {succeeded && reference && <VisitFact label="Mã tham chiếu"><span className="visit-payos-copy-row"><strong>{reference}</strong>{copy(reference, 'mã tham chiếu')}</span></VisitFact>}
+          </dl><dl className="visit-payos-dates">
+            {attempt.createdAt && <VisitFact label="Thời điểm tạo">{timestamp(attempt.createdAt)}</VisitFact>}
+            {attempt.expiresAt && <VisitFact label="Hạn thanh toán">{timestamp(attempt.expiresAt)}</VisitFact>}
+            {!succeeded && paidAt && <VisitFact label="Thời gian thanh toán">{timestamp(paidAt)}</VisitFact>}
+            {!succeeded && reference && <VisitFact label="Mã tham chiếu">{reference}</VisitFact>}
+            {transaction?.providerAmountVnd != null && <VisitFact label="Số tiền PayOS ghi nhận">{formatVnd(transaction.providerAmountVnd)}</VisitFact>}
+          </dl></section>
+          {receiptDetails}
+          {(linkId || (!succeeded && paymentUrl)) && <section><h3>Thông tin thanh toán</h3><dl>
+            {linkId && <VisitFact label="Mã liên kết thanh toán"><span className="visit-payos-copy-row"><span className="visit-payos-value" title={linkId}>{linkId}</span>{copy(linkId, 'mã liên kết')}</span></VisitFact>}
+            {!succeeded && paymentUrl && <VisitFact label="Đường dẫn thanh toán"><span className="visit-payos-copy-row"><a className="visit-payos-value" href={paymentUrl} target="_blank" rel="noreferrer" title={paymentUrl}>{paymentUrl.replace(/^https:\/\//i, '')}</a>{copy(paymentUrl, 'đường dẫn thanh toán')}</span></VisitFact>}
+          </dl></section>}
+          {(status === 'RECONCILIATION_REQUIRED' || transaction?.providerCode) && <section><h3>Thông tin đối soát</h3><dl>
             {status === 'RECONCILIATION_REQUIRED' && <VisitFact label="Trạng thái đối soát">Cần đối soát</VisitFact>}
             {transaction?.providerCode && <VisitFact label="Mã kết quả PayOS">{transaction.providerCode}</VisitFact>}
-          </dl>
+          </dl></section>}
+        </div>
+        {!succeeded && (qrCode || paymentUrl) && <section className="visit-payos-qr">
+          {qrCode && <><h3>Mã QR thanh toán</h3><QRCode value={qrCode} size={176} /><p>Quét mã bằng ứng dụng ngân hàng để thanh toán</p></>}
+          {paymentUrl && <a className="app-ui-button app-ui-button--primary" href={paymentUrl} target="_blank" rel="noreferrer">Mở trang thanh toán <Icon name="arrow" size={14} /></a>}
         </section>}
       </div>
+      <span className={copyMessage ? 'visit-payos-copy-message' : 'app-ui-sr-only'} role="status">{copyMessage}</span>
     </div>
-  if (inline) return body
-  return <ManagementDialog title="Chi tiết giao dịch PayOS" closeLabel="Đóng hộp thoại"
-    className="consultation-visit__report-dialog consultation-payment__dialog" onClose={onClose} initialFocusRef={closeRef}
-    description={<StatusBadge status={status} label={payOsLabels[status] ?? 'Không xác định'} />}>
-    {body}
     <footer><button ref={closeRef} type="button" className="app-ui-button" onClick={onClose}>Đóng</button></footer>
   </ManagementDialog>
 }
@@ -683,17 +805,141 @@ function VisitReport({ current }) {
   </>
 }
 
-function SurveyDurationFields({ field, proposedAt, surveyMinutes, returnSeconds }) {
+function surveyPlan(proposedAt, surveyMinutes, returnSeconds) {
   const appointment = Date.parse(proposedAt + '+07:00')
   const surveyEnd = appointment + surveyMinutes * 60000
   const returnAt = surveyEnd + returnSeconds * 1000
+  return {
+    surveyEnd: surveyMinutes > 0 && Number.isFinite(surveyEnd) ? date(surveyEnd) : null,
+    returnAt: surveyMinutes > 0 && returnSeconds > 0 && Number.isFinite(returnAt) ? date(returnAt) : null,
+  }
+}
+
+function readVisitDuration(value) {
+  const compact = /^(\d{2,})([0-5]\d)$/.exec(value)
+  const parts = compact ?? /^(\d+)[:.]([0-5]\d)$/.exec(value)
+  if (!parts || !Number.isSafeInteger(Number(parts[1]) * 60 + Number(parts[2]))) return null
+  return { hours: Number(parts[1]), minutes: Number(parts[2]) }
+}
+
+function displayVisitDuration(totalMinutes, separator = ':') {
+  return `${String(Math.floor(totalMinutes / 60)).padStart(2, '0')}${separator}${String(totalMinutes % 60).padStart(2, '0')}`
+}
+
+function CompactVisitSchedule({ form, setForm, now, surveyMinutes, returnSeconds, schedule, requiresPayment, onExplain }) {
+  const headingId = useId()
+  const durationId = useId()
+  const preparationId = useId()
+  const appointmentId = useId()
+  const [savedDate, savedTime] = (form.proposedAt ?? '').split('T')
+  const appointmentDate = form.appointmentDate ?? savedDate
+  const appointmentTime = form.appointmentTime ?? savedTime ?? ''
+  const earliest = nextAppointmentMinute(now)
+  const earliestDate = earliest.slice(0, 10)
+  const invalidAppointmentTime = Boolean(appointmentTime && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(appointmentTime) ||
+    (appointmentDate && `${appointmentDate}T${appointmentTime}` < earliest)))
+  const dateUnavailable = !appointmentDate || appointmentDate < earliestDate
+  const selectedDate = dayjs(appointmentDate).locale('vi')
+  const plan = surveyPlan(form.proposedAt, surveyMinutes, returnSeconds)
+
+  function durationField(name, currentValue, update, isValid = parts => Boolean(parts)) {
+    const value = form[name] ?? (currentValue >= 0 ? displayVisitDuration(currentValue) : '')
+    return {
+      value,
+      required: true,
+      inputMode: 'numeric',
+      autoComplete: 'off',
+      'aria-invalid': Boolean(value) && !isValid(readVisitDuration(value)) || undefined,
+      onChange: event => {
+        const text = event.target.value
+        const parts = readVisitDuration(text)
+        setForm(previous => ({ ...previous, [name]: /^\d{4}$/.test(text) && isValid(parts)
+          ? displayVisitDuration(parts.hours * 60 + parts.minutes) : text, ...update(parts) }))
+      },
+      onBlur: event => {
+        const parts = readVisitDuration(event.target.value)
+        if (isValid(parts)) setForm(previous => ({ ...previous, [name]: displayVisitDuration(parts.hours * 60 + parts.minutes) }))
+      },
+    }
+  }
+  function setAppointmentDate(value) {
+    const earliest = nextAppointmentMinute(Date.now())
+    setForm(previous => {
+      if (value && value < earliest.slice(0, 10)) return previous
+      const timePart = previous.appointmentTime ?? savedTime ?? ''
+      const proposedAt = value && /^([01]\d|2[0-3]):[0-5]\d$/.test(timePart) ? `${value}T${timePart}` : ''
+      if (proposedAt && proposedAt < earliest) return { ...previous, appointmentDate: value,
+        appointmentTime: '', proposedAt: '' }
+      return { ...previous, appointmentDate: value, appointmentTime: timePart, proposedAt }
+    })
+  }
+
+  return <section className="visit-proposal-schedule" aria-labelledby={headingId}>
+    <h3 id={headingId}>Thời gian và lịch khảo sát</h3>
+    <div className="visit-proposal-schedule__durations">
+      <div role="group" aria-labelledby={durationId}>
+        <p id={durationId} className="visit-proposal-schedule__label">Thời lượng khảo sát dự kiến</p>
+        <div className="visit-proposal-schedule__controls">
+          <input className="visit-duration-input" type="text" aria-labelledby={durationId} placeholder="HH:mm"
+            {...durationField('surveyDurationInput', surveyMinutes || -1, parts => ({ surveyHours: parts?.hours, surveyMinutes: parts?.minutes }))} />
+        </div>
+      </div>
+      <div role="group" aria-labelledby={preparationId}>
+        <p id={preparationId} className="visit-proposal-schedule__label">Thời gian chuẩn bị và dự phòng</p>
+        <div className="visit-proposal-schedule__controls">
+          <input className="visit-duration-input" type="text" aria-labelledby={preparationId} placeholder="HH:mm"
+            {...durationField('preparationDurationInput', form.preparationHours == null ? -1 : Math.round(Number(form.preparationHours) * 60),
+              parts => ({ preparationHours: parts ? parts.hours + parts.minutes / 60 : null }))} />
+        </div>
+        <button type="button" className="visit-proposal-policy" aria-haspopup="dialog" onClick={onExplain}><Icon name="info" size={15} />Xem cách tính thời gian chuẩn bị</button>
+        <p className="visit-proposal-schedule__guidance">Dành cho việc chuẩn bị dụng cụ, tài liệu và dự phòng thời gian di chuyển.</p>
+      </div>
+    </div>
+    <div role="group" aria-labelledby={appointmentId}>
+      <p id={appointmentId} className="visit-proposal-schedule__label">Ngày giờ tư vấn tại vườn dự kiến (giờ Việt Nam)</p>
+      <div className="visit-proposal-schedule__controls visit-proposal-schedule__controls--appointment">
+        <DatePicker aria-label="Ngày tư vấn tại vườn dự kiến" aria-required="true" placeholder="Chọn ngày khảo sát"
+          format="DD/MM/YYYY" showToday={false} value={appointmentDate && selectedDate.format('YYYY-MM-DD') === appointmentDate ? selectedDate : null}
+          disabledDate={value => value.format('YYYY-MM-DD') < earliestDate}
+          onChange={value => setAppointmentDate(value?.isValid() ? value.format('YYYY-MM-DD') : '')} />
+        <input className="visit-appointment-time-input" type="text" inputMode="numeric" autoComplete="off"
+          aria-label="Giờ khảo sát" placeholder="HH:mm" required disabled={dateUnavailable}
+          value={appointmentTime} aria-invalid={invalidAppointmentTime || undefined}
+          onChange={event => {
+            const raw = event.target.value
+            const time = raw.replace(/^(\d{2})(\d{2})$/, '$1:$2')
+              .replace(/^(\d{2})\s*giờ\s*(\d{2})(?:\s*phút)?$/i, '$1:$2')
+            const proposedAt = /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? `${appointmentDate}T${time}` : ''
+            setForm(previous => ({ ...previous, appointmentTime: time,
+              proposedAt: proposedAt >= nextAppointmentMinute(Date.now()) ? proposedAt : '' }))
+          }} />
+      </div>
+    </div>
+    <dl className="visit-proposal-summary visit-proposal-summary--schedule">
+      <VisitFact label="Tổng thời gian cần thiết">{schedule.totalSeconds ? routeDuration(schedule.totalSeconds) : '—'}</VisitFact>
+      <VisitFact label={requiresPayment ? 'Hạn thanh toán dự kiến' : 'Bắt đầu chuẩn bị dự kiến'}>
+        {schedule.deadline == null ? '—' : date(schedule.deadline)}
+      </VisitFact>
+      <VisitFact label="Hoàn thành khảo sát dự kiến">{plan.surveyEnd ?? '—'}</VisitFact>
+      <VisitFact label="Về công ty dự kiến">{plan.returnAt ?? '—'}</VisitFact>
+    </dl>
+    <div className="visit-proposal-schedule__feedback" aria-live="polite">
+      {invalidAppointmentTime ? <p role="alert">Nhập giờ khảo sát theo định dạng HH:mm và chọn thời điểm trong tương lai.</p>
+        : form.proposedAt && schedule.error && <p role="alert">{schedule.error}</p>}
+    </div>
+  </section>
+}
+
+
+function SurveyDurationFields({ field, proposedAt, surveyMinutes, returnSeconds }) {
+  const plan = surveyPlan(proposedAt, surveyMinutes, returnSeconds)
   return <div className="management-form">
     <strong>Thời lượng khảo sát dự kiến</strong>
     <label>Số giờ<input type="number" min="0" max="168" step="1" {...field('surveyHours')} /></label>
     <label>Số phút<input type="number" min="0" max="59" step="1" {...field('surveyMinutes')} /></label>
     {returnSeconds > 0 && <p>Thời gian di chuyển chiều về: {Math.ceil(returnSeconds / 60)} phút</p>}
-    {surveyMinutes > 0 && Number.isFinite(surveyEnd) && <p>Hoàn thành khảo sát dự kiến: {date(surveyEnd)}</p>}
-    {surveyMinutes > 0 && returnSeconds > 0 && Number.isFinite(returnAt) && <p>Về công ty dự kiến: {date(returnAt)}</p>}
+    {plan.surveyEnd && <p>Hoàn thành khảo sát dự kiến: {plan.surveyEnd}</p>}
+    {plan.returnAt && <p>Về công ty dự kiến: {plan.returnAt}</p>}
   </div>
 }
 
@@ -727,7 +973,7 @@ function PreparationFields({ field, seconds, schedule, proposedAt, requiresPayme
 }
 
 
-function RouteFee({ amount, breakdown, tariff, distanceMeters, submitted = false, tariffVersion = tariff?.version }) {
+function RouteFee({ amount, breakdown, tariff, distanceMeters, submitted = false, tariffVersion = tariff?.version, compact = false, reportSummary = false, routeActions, comparison }) {
   const [open, setOpen] = useState(false)
   const meters = breakdown?.distanceMeters ?? distanceMeters
   const tiers = tariff?.version ? [
@@ -740,18 +986,35 @@ function RouteFee({ amount, breakdown, tariff, distanceMeters, submitted = false
     : meters < tariff.freeBelowKm * 1000 ? 0 : meters <= tariff.firstTierThroughKm * 1000 ? 1
       : meters <= tariff.baseThroughKm * 1000 ? 2 : 3
   const kilometers = value => (value / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 6 }) + ' km'
-  return <section className="visit-route-fee">
-    <h3>{submitted ? 'Chi phí tư vấn' : 'Chi phí tư vấn dự kiến'}</h3>
-    <div className="visit-section-heading">
-      <strong className="visit-route-fee__total" role="status">{money(amount)}</strong>
-      {(breakdown || tiers.length > 0) && <button type="button" className="app-ui-button visit-policy-button"
-        aria-haspopup="dialog" onClick={() => setOpen(true)}><Icon name="info" size={15} />Xem cách tính phí</button>}
-    </div>
-    {tier != null && <small>Mức áp dụng · {tiers[tier].label}</small>}
-    {open && <ManagementDialog title="Chi tiết cách tính phí tư vấn" closeLabel="Đóng hộp thoại"
+  const canExplain = Boolean(breakdown || tiers.length > 0)
+  const explainButton = <button type="button" className={compact || reportSummary ? 'visit-proposal-policy' : 'app-ui-button visit-policy-button'}
+    aria-haspopup="dialog" onClick={() => setOpen(true)}><Icon name="info" size={15} />Xem cách tính phí</button>
+  return <section className={reportSummary ? 'visit-report-fee' : compact ? 'visit-proposal-fee' : 'visit-route-fee'}>
+    {reportSummary ? <>
+      <h3>Chi phí tư vấn</h3><strong>{money(amount)}</strong>
+      {canExplain && explainButton}
+    </> : compact ? <>
+      <div className="visit-proposal-summary__column visit-proposal-summary__column--end">
+        <div><h3>Chi phí tư vấn dự kiến</h3><strong className="visit-route-fee__total" role="status">{money(amount)}</strong></div>
+        <div className="visit-proposal-fee__policy">{canExplain && explainButton}</div>
+      </div>
+      {comparison}
+      <div className="visit-proposal-summary__footer">
+        <div className="visit-proposal-summary__actions">{routeActions}</div>
+      </div>
+    </> : <>
+      <h3>{submitted ? 'Chi phí tư vấn' : 'Chi phí tư vấn dự kiến'}</h3>
+      <div className="visit-section-heading">
+        <strong className="visit-route-fee__total" role="status">{money(amount)}</strong>
+        {canExplain && explainButton}
+      </div>
+      {tier != null && <small>Mức áp dụng · {tiers[tier].label}</small>}
+    </>}
+    {open && canExplain && <ManagementDialog title="Chi tiết cách tính phí tư vấn" closeLabel="Đóng hộp thoại"
       onClose={() => setOpen(false)} className="visit-policy-dialog">
       <div className="visit-policy-dialog__body">
         {meters != null && <dl className="visit-route-facts"><VisitFact label="Khoảng cách đường bộ một chiều">{kilometers(meters)}</VisitFact></dl>}
+        {(compact || reportSummary) && tier != null && <p>Mức áp dụng · {tiers[tier].label}</p>}
         {tiers.length > 0 && <table className="visit-policy-table">
           <thead><tr><th scope="col">Khoảng cách một chiều</th><th scope="col">Phí tư vấn</th></tr></thead>
           <tbody>{tiers.map(({ label, price }, index) => <tr key={label} aria-current={index === tier ? 'true' : undefined}>
@@ -775,38 +1038,82 @@ function RouteFee({ amount, breakdown, tariff, distanceMeters, submitted = false
   </section>
 }
 
-function VisitReportDetails({ current, tariff = current.appliedTariff, hideChangeReason, hideReviewReason }) {
+function VisitReportDetails({ current, tariff = current.appliedTariff, hideChangeReason, hideReviewReason, engineerLayout = false }) {
+  const appointment = vietnamDateTimeInput(current.proposedAt)
+  const clock = value => vietnamDateTimeInput(value).slice(11) || '—'
+  const appliedDistance = current.route?.appliedDistanceMeters ?? (current.distanceKm == null ? null : current.distanceKm * 1000)
+  const outboundSeconds = current.preparationDurationSeconds != null
+    ? current.drivingDurationSeconds : current.route?.appliedDurationSeconds ?? current.drivingDurationSeconds
+  const scheduleStatus = current.reviewStatus === 'WITHDRAWN' ? 'Đã giải phóng lịch' : current.scheduledAt ? 'Đã chốt lịch' : 'Chưa chốt lịch'
+  const deadline = current.amountVnd === 0 ? 'Không cần thanh toán' : current.paymentDeadlineAt ? date(current.paymentDeadlineAt)
+    : current.paymentDeadlineDate ? calendarDate(current.paymentDeadlineDate) : 'Chưa có dữ liệu'
+  const deadlineDateTime = current.paymentDeadlineAt ? new Date(current.paymentDeadlineAt) : null
+  const formattedDeadline = current.amountVnd !== 0 && deadlineDateTime && Number.isFinite(deadlineDateTime.getTime())
+    ? `${deadlineDateTime.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })} · ${calendarDate(vietnamDateTimeInput(current.paymentDeadlineAt).slice(0, 10))}`
+    : deadline
   return <div className="consultation-visit__detail-grid">
+        {engineerLayout && <div className="visit-report-summary">
+          <dl><VisitFact label="Quãng đường một chiều">{routeDistance(appliedDistance)}</VisitFact><VisitFact label="Phương tiện">Ô tô</VisitFact></dl>
+          <dl><VisitFact label="Giờ hẹn khảo sát">{clock(current.proposedAt)}</VisitFact>{appointment && <p>{calendarDate(appointment.slice(0, 10))}</p>}</dl>
+          <RouteFee reportSummary submitted amount={current.amountVnd} breakdown={current.breakdown}
+            tariff={tariff} distanceMeters={appliedDistance} tariffVersion={current.tariffVersion} />
+        </div>}
         {current.channel === 'ON_SITE' && <>
-          <section><h3>Địa điểm</h3><dl className="consultation-visit__facts">
-            <VisitFact label="Trụ sở xuất phát">{current.officeLabel || 'Chưa cung cấp'}</VisitFact>
-            {current.gardenAddress && <VisitFact label="Địa chỉ vườn">{current.gardenAddress}</VisitFact>}
+          <section className={engineerLayout ? 'visit-report-location' : undefined}><h3>{engineerLayout ? <><Icon name="mapPin" size={17} /> Địa điểm khảo sát</> : 'Địa điểm'}</h3><dl className="consultation-visit__facts">
+            <VisitFact label="Trụ sở xuất phát">{current.officeLabel || 'Chưa cung cấp'}
+              {engineerLayout && current.officeMapsUrl && <a href={current.officeMapsUrl} target="_blank" rel="noreferrer">Xem trên Google Maps <Icon name="arrow" size={13} /></a>}
+            </VisitFact>
+            {(engineerLayout || current.gardenAddress) && <VisitFact label={engineerLayout ? 'Địa chỉ nông trại' : 'Địa chỉ vườn'}>{current.gardenAddress || 'Chưa cung cấp'}
+              {engineerLayout && current.mapsUrl && <a href={current.mapsUrl} target="_blank" rel="noreferrer">Xem trên Google Maps <Icon name="arrow" size={13} /></a>}
+            </VisitFact>}
             {current.visitNotes && <VisitFact label="Ghi chú địa chỉ cụ thể">
               <span className="visit-report-note">{current.visitNotes}</span>
             </VisitFact>}
-            {(current.mapsUrl || current.officeMapsUrl) && <VisitFact label="Vị trí trên Google Maps">
+            {!engineerLayout && (current.mapsUrl || current.officeMapsUrl) && <VisitFact label="Vị trí trên Google Maps">
               {current.officeMapsUrl && <a href={current.officeMapsUrl} target="_blank" rel="noreferrer">Trụ sở xuất phát</a>}
               {current.mapsUrl && <a href={current.mapsUrl} target="_blank" rel="noreferrer">Nông trại</a>}
             </VisitFact>}
           </dl></section>
-          <section><h3>Di chuyển</h3><dl className="consultation-visit__facts">
-            {current.distanceKm != null && <VisitFact label="Quãng đường một chiều">{current.route ? current.route.appliedDistanceMeters / 1000 : current.distanceKm} km</VisitFact>}
-            {(current.preparationDurationSeconds != null ? current.drivingDurationSeconds : current.route?.appliedDurationSeconds ?? current.drivingDurationSeconds) != null && <VisitFact label="Thời gian lái xe dự kiến">{routeDuration(current.preparationDurationSeconds != null ? current.drivingDurationSeconds : current.route?.appliedDurationSeconds ?? current.drivingDurationSeconds)}</VisitFact>}
+          <section className={engineerLayout ? 'visit-report-travel' : undefined}><h3>{engineerLayout ? <><Icon name="clock3" size={17} /> Thời gian di chuyển</> : 'Di chuyển'}</h3><dl className="consultation-visit__facts">
+            {!engineerLayout && current.distanceKm != null && <VisitFact label="Quãng đường một chiều">{current.route ? current.route.appliedDistanceMeters / 1000 : current.distanceKm} km</VisitFact>}
+            {outboundSeconds != null && <VisitFact label={engineerLayout ? 'Chiều đi' : 'Thời gian lái xe dự kiến'}>{routeDuration(outboundSeconds)}</VisitFact>}
+            {engineerLayout && <VisitFact label="Chiều về">{routeDuration(current.returnDurationSeconds)}</VisitFact>}
             {current.preparationDurationSeconds != null && <>
-              <VisitFact label="Thời gian chuẩn bị AE nhập">{routeDuration(current.preparationDurationSeconds)}</VisitFact>
+              <VisitFact label={engineerLayout ? 'Chuẩn bị và dự phòng' : 'Thời gian chuẩn bị AE nhập'}>{routeDuration(current.preparationDurationSeconds)}</VisitFact>
               {current.preparationReason && <VisitFact label="Lý do thời gian chuẩn bị">{current.preparationReason}</VisitFact>}
-              <VisitFact label="Tổng thời gian cần thiết">{routeDuration(current.drivingDurationSeconds + current.preparationDurationSeconds)}</VisitFact>
+              {!engineerLayout && <VisitFact label="Tổng thời gian cần thiết">{routeDuration(current.drivingDurationSeconds + current.preparationDurationSeconds)}</VisitFact>}
             </>}
+            {engineerLayout && current.surveyDurationMinutes > 0 && <VisitFact label="Thời lượng khảo sát">{routeDuration(current.surveyDurationMinutes * 60)}</VisitFact>}
             {current.confirmedLeadDays != null && <VisitFact label="Số ngày chuẩn bị">{current.confirmedLeadDays} ngày (đề xuất {current.suggestedLeadDays} ngày){current.leadTimeReason && ` · ${current.leadTimeReason}`}</VisitFact>}
-            {!current.breakdown && !tariff && <VisitFact label="Phí đề xuất">{money(current.amountVnd)}</VisitFact>}
+            {!engineerLayout && !current.breakdown && !tariff && <VisitFact label="Phí đề xuất">{money(current.amountVnd)}</VisitFact>}
             {(current.tariffVersion || current.pricingVersion) && <VisitFact label={current.tariffVersion ? 'Phiên bản biểu phí' : 'Mã báo giá lịch sử'}>
               {current.tariffVersion ?? current.pricingVersion}
             </VisitFact>}
             {current.manualReason && <VisitFact label="Lý do báo giá riêng">{current.manualReason}</VisitFact>}
-          </dl>{(current.breakdown || tariff) && <RouteFee amount={current.amountVnd} breakdown={current.breakdown} tariff={tariff}
-            submitted tariffVersion={current.tariffVersion} />}</section>
+          </dl>{!engineerLayout && (current.breakdown || tariff) && <RouteFee amount={current.amountVnd} breakdown={current.breakdown} tariff={tariff}
+            submitted tariffVersion={current.tariffVersion} />}
+            {engineerLayout && current.preparationDurationSeconds != null && <dl className="visit-report-travel__total">
+              <VisitFact label="Tổng thời gian cần thiết">{routeDuration(current.drivingDurationSeconds + current.preparationDurationSeconds)}</VisitFact>
+            </dl>}
+          </section>
         </>}
-        <section><h3>Lịch hẹn</h3><dl className="consultation-visit__facts">
+        {engineerLayout ? <section className="visit-report-schedule">
+          <div className="visit-report-schedule__heading">
+            <h3><Icon name="clock3" size={17} /> Lịch trình công tác dự kiến</h3>
+            <StatusBadge status={current.scheduledAt && current.reviewStatus !== 'WITHDRAWN' ? 'CONFIRMED' : current.reviewStatus === 'WITHDRAWN' ? 'CANCELLED' : 'PENDING'} label={scheduleStatus} />
+          </div>
+          {appointment && <p className="visit-report-schedule__date">Ngày {calendarDate(appointment.slice(0, 10))}</p>}
+          <ol className="visit-report-timeline">
+            {[[current.workStartAt, 'Bắt đầu công tác'], [current.proposedAt, 'Đến vườn'],
+              [current.expectedSurveyEndAt, 'Hoàn thành khảo sát'], [current.expectedReturnAt, 'Về công ty']].map(([time, label]) =>
+              <li key={label}><strong>{clock(time)}</strong><i aria-hidden="true" /><span>{label}</span></li>)}
+          </ol>
+          <div className="visit-report-schedule__deadline"><span><Icon name="clock3" size={17} /> Hạn thanh toán cuối cùng</span><strong>{formattedDeadline}</strong></div>
+          {current.changeReason && !hideChangeReason && <p>Lý do thay đổi hình thức tư vấn · {current.changeReason}</p>}
+          {current.reviewReason && !hideReviewReason && <p>Lý do phản hồi · {current.reviewReason}</p>}
+        </section> : <>
+          <section><h3>Lịch hẹn</h3>
+          <dl className="consultation-visit__facts">
           {current.proposedAt && <VisitFact label="Giờ hẹn dự kiến">{date(current.proposedAt)}</VisitFact>}
           {current.paymentScheduleType && <VisitFact label="Loại lịch">{current.paymentScheduleType === 'SAME_DAY' ? 'Trong ngày' : 'Thông thường'}</VisitFact>}
           {current.workStartAt && <VisitFact label="Bắt đầu công tác">{date(current.workStartAt)}</VisitFact>}
@@ -814,7 +1121,7 @@ function VisitReportDetails({ current, tariff = current.appliedTariff, hideChang
           {current.returnDurationSeconds > 0 && <VisitFact label="Thời gian di chuyển chiều về">{Math.ceil(current.returnDurationSeconds / 60)} phút</VisitFact>}
           {current.expectedSurveyEndAt && <VisitFact label="Hoàn thành khảo sát dự kiến">{date(current.expectedSurveyEndAt)}</VisitFact>}
           {current.expectedReturnAt && <VisitFact label="Về công ty dự kiến">{date(current.expectedReturnAt)}</VisitFact>}
-          <VisitFact label="Hạn thanh toán cuối cùng">{current.amountVnd === 0 ? 'Không cần thanh toán' : current.paymentDeadlineAt ? date(current.paymentDeadlineAt) : current.paymentDeadlineDate ? calendarDate(current.paymentDeadlineDate) : 'Chưa có dữ liệu'}</VisitFact>
+          <VisitFact label="Hạn thanh toán cuối cùng">{deadline}</VisitFact>
           {current.amountVnd > 0 && current.paymentLinkValidityMinutes && <VisitFact label="Hiệu lực link tối đa">{current.paymentLinkValidityMinutes} phút</VisitFact>}
           <VisitFact label="Tình trạng">{current.reviewStatus === 'WITHDRAWN' ? 'Đã giải phóng lịch' : current.scheduledAt ? 'Đã chốt lịch' : 'Chưa chốt'}</VisitFact>
           {current.scheduledAt && <VisitFact label="Thời điểm xác nhận">{date(current.scheduledAt)}</VisitFact>}
@@ -825,5 +1132,6 @@ function VisitReportDetails({ current, tariff = current.appliedTariff, hideChang
           {current.changeReason && !hideChangeReason && <VisitFact label="Lý do thay đổi hình thức tư vấn">{current.changeReason}</VisitFact>}
           {current.reviewReason && !hideReviewReason && <VisitFact label="Lý do phản hồi">{current.reviewReason}</VisitFact>}
         </dl></section>
+        </>}
       </div>
 }

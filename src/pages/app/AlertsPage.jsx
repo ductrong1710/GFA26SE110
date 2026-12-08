@@ -3,6 +3,8 @@ import { Link, useOutletContext } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useManagement } from '../../context/ManagementContext'
 import { PERMISSIONS } from '../../config/permissions'
+import { alertTypeLabels } from '../../config/operationLabels'
+import { getStatusLabel } from '../../components/app/ui/uiState'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { listAll } from '../../services/api/resources'
 import { api } from '../../services/api'
@@ -14,10 +16,10 @@ import { PageHeader, StatCard, FilterBar, DataTable, StatusBadge, AlertSeverityB
 import ManagementDialog from '../../components/app/ManagementDialog'
 import '../../styles/management.css'
 
-const typeLabels = { SENSOR_THRESHOLD: 'Sensor threshold', SENSOR_DATA_TIMEOUT: 'Sensor offline', SENSOR_LOW_BATTERY: 'Low battery', MISSION_ERROR: 'Mission failed', GATEWAY_ERROR: 'Gateway error', GATEWAY_OFFLINE: 'Gateway offline', UAV_LOW_BATTERY: 'UAV low battery' }
-const historyLabels = { CREATED: 'Alert detected', ACKNOWLEDGED: 'Acknowledged', CLOSED: 'Closed', REOPENED: 'Reopened', NOTE_ADDED: 'Handling note' }
+
+const historyLabels = { CREATED: 'Đã phát hiện cảnh báo', ACKNOWLEDGED: 'Đã ghi nhận', CLOSED: 'Đã đóng', REOPENED: 'Đã mở lại', NOTE_ADDED: 'Ghi chú xử lý' }
 const emptyFilters = { severity: '', type: '', status: '', farm: '', zone: '', date: '' }
-const measurement = (value, unit) => value === undefined || value === null ? 'Not supplied' : `${value}${unit ? ` ${unit}` : ''}`
+const measurement = (value, unit) => value === undefined || value === null ? 'Chưa cung cấp' : `${value}${unit ? ` ${unit}` : ''}`
 
 function AlertDrawer({ alert, onClose, onChanged }) {
   const { can } = useAuth()
@@ -30,27 +32,27 @@ function AlertDrawer({ alert, onClose, onChanged }) {
   const act = async (action) => {
     if (pending) return
     setPending(true)
-    try { await changeManagement({ kind: 'alert', id: alert.id, action, note: action === 'NOTE' ? note : '' }); setError(''); setNotice(action === 'NOTE' ? 'Handling note added.' : 'Alert status updated.'); if (action === 'NOTE') setNote(''); onChanged() }
+    try { await changeManagement({ kind: 'alert', id: alert.id, action, note: action === 'NOTE' ? note : '' }); setError(''); setNotice(action === 'NOTE' ? 'Đã thêm ghi chú xử lý.' : 'Đã cập nhật trạng thái cảnh báo.'); if (action === 'NOTE') setNote(''); onChanged() }
     catch (err) { setError(err.message) }
     finally { setPending(false) }
   }
-  return <ManagementDialog title="Alert details" onClose={onClose} drawer>
+  return <ManagementDialog title="Chi tiết cảnh báo" onClose={onClose} drawer>
     <div className="management-drawer-body">
-      <div className="management-badges"><AlertSeverityBadge severity={alert.severity} /><StatusBadge status={alert.status} label={alert.status === 'ACKNOWLEDGED' ? 'Acknowledged' : alert.status === 'CLOSED' ? 'Closed' : 'Open'} /></div>
+      <div className="management-badges"><AlertSeverityBadge severity={alert.severity} /><StatusBadge status={alert.status} label={alert.status === 'ACKNOWLEDGED' ? 'Đã ghi nhận' : alert.status === 'CLOSED' ? 'Đã đóng' : 'Đang mở'} /></div>
       <h3 className="alert-drawer-title">{alert.title}</h3><p className="management-note">{alert.message}</p>
       <dl className="management-detail-grid">
-        <div><dt>Affected device</dt><dd>{alert.deviceName}</dd></div><div><dt>Farm / Zone</dt><dd>{alert.farm?.name ?? 'Not supplied'} / {alert.zone?.name ?? 'Not supplied'}</dd></div>
-        <div><dt>Trigger value</dt><dd>{measurement(alert.triggeredValue, alert.unit)}</dd></div><div><dt>Configured threshold</dt><dd>{alert.timeoutMinutes ? `${alert.timeoutMinutes} minutes without data` : measurement(alert.thresholdValue, alert.unit)}</dd></div>
-        <div><dt>Detected time</dt><dd><time dateTime={alert.openedAt}>{displayTime(alert.openedAt)} (UTC+7)</time></dd></div>
-        <div><dt>Related sensor reading</dt><dd>{alert.reading ? <>{measurement(alert.reading.value, alert.unit)}<br /><time dateTime={alert.reading.measuredAt}>{displayTime(alert.reading.measuredAt)}</time>{can(PERMISSIONS.SENSOR_DATA_VIEW) && <Link className="management-link" to="/app/sensor-data">View sensor data</Link>}</> : 'No sensor reading linked'}</dd></div>
-        <div><dt>Related mission</dt><dd>{alert.mission ? can(PERMISSIONS.MISSIONS_VIEW) ? <Link className="management-link" to={`/app/missions/${alert.mission.id}`}>{alert.mission.code}</Link> : alert.mission.code : 'No mission linked'}</dd></div>
+        <div><dt>Thiết bị bị ảnh hưởng</dt><dd>{alert.deviceName}</dd></div><div><dt>Nông trại / Khu vực</dt><dd>{alert.farm?.name ?? 'Chưa cung cấp'} / {alert.zone?.name ?? 'Chưa cung cấp'}</dd></div>
+        <div><dt>Giá trị kích hoạt</dt><dd>{measurement(alert.triggeredValue, alert.unit)}</dd></div><div><dt>Ngưỡng đã cấu hình</dt><dd>{alert.timeoutMinutes ? `${alert.timeoutMinutes} phút chưa nhận dữ liệu` : measurement(alert.thresholdValue, alert.unit)}</dd></div>
+        <div><dt>Thời điểm phát hiện</dt><dd><time dateTime={alert.openedAt}>{displayTime(alert.openedAt)} (UTC+7)</time></dd></div>
+        <div><dt>Kết quả đo liên quan</dt><dd>{alert.reading ? <>{measurement(alert.reading.value, alert.unit)}<br /><time dateTime={alert.reading.measuredAt}>{displayTime(alert.reading.measuredAt)}</time>{can(PERMISSIONS.SENSOR_DATA_VIEW) && <Link className="management-link" to="/app/sensor-data">Xem dữ liệu cảm biến</Link>}</> : 'Chưa liên kết kết quả đo'}</dd></div>
+        <div><dt>Nhiệm vụ bay liên quan</dt><dd>{alert.mission ? can(PERMISSIONS.MISSIONS_VIEW) ? <Link className="management-link" to={`/app/missions/${alert.mission.id}`}>{alert.mission.code}</Link> : alert.mission.code : 'Chưa liên kết nhiệm vụ bay'}</dd></div>
       </dl>
-      {canManage && <section className="alert-handling" aria-label="Administrator actions"><h3>Handling</h3>
-        <div className="management-row-actions">{alert.status === 'OPEN' && <button className="app-ui-button" disabled={pending} onClick={() => act('ACKNOWLEDGED')}>Acknowledge</button>}{alert.status !== 'CLOSED' ? <button className="app-ui-button" disabled={pending} onClick={() => act('CLOSED')}>Close Alert</button> : null}</div>
-        <form onSubmit={(event) => { event.preventDefault(); act('NOTE') }} className="management-form"><label>Handling note<textarea rows={3} disabled={pending} required value={note} maxLength={1000} onChange={(event) => setNote(event.target.value)} placeholder="Record the investigation or follow-up…" /></label><button className="app-ui-button app-ui-button--primary" type="submit" disabled={pending || !note.trim()}>Add Handling Note</button></form>
+      {canManage && <section className="alert-handling" aria-label="Thao tác của quản trị viên"><h3>Xử lý</h3>
+        <div className="management-row-actions">{alert.status === 'OPEN' && <button className="app-ui-button" disabled={pending} onClick={() => act('ACKNOWLEDGED')}>Ghi nhận</button>}{alert.status !== 'CLOSED' ? <button className="app-ui-button" disabled={pending} onClick={() => act('CLOSED')}>Đóng cảnh báo</button> : null}</div>
+        <form onSubmit={(event) => { event.preventDefault(); act('NOTE') }} className="management-form"><label>Ghi chú xử lý<textarea rows={3} disabled={pending} required value={note} maxLength={1000} onChange={(event) => setNote(event.target.value)} placeholder="Ghi kết quả kiểm tra hoặc việc cần theo dõi…" /></label><button className="app-ui-button app-ui-button--primary" type="submit" disabled={pending || !note.trim()}>Thêm ghi chú xử lý</button></form>
       </section>}
       {error && <p role="alert" className="management-error">{error}</p>}{notice && <p role="status" className="management-success">{notice}</p>}
-      <section aria-label="Alert history"><h3>History</h3><ol className="alert-history">{alert.history.map((event) => <li key={event.id}><strong>{historyLabels[event.action] ?? event.action}</strong><p>{management.users.find(({ id }) => id === event.userId)?.fullName ?? (event.userId ? `User #${event.userId}` : 'System')} · {displayTime(event.occurredAt)}</p>{event.note && <blockquote>{event.note}</blockquote>}</li>)}</ol></section>
+      <section aria-label="Lịch sử cảnh báo"><h3>Lịch sử</h3><ol className="alert-history">{alert.history.map((event) => <li key={event.id}><strong>{historyLabels[event.action] ?? 'Cập nhật cảnh báo'}</strong><p>{management.users.find(({ id }) => id === event.userId)?.fullName ?? (event.userId ? `Người dùng #${event.userId}` : 'Hệ thống')} · {displayTime(event.occurredAt)}</p>{event.note && <blockquote>{event.note}</blockquote>}</li>)}</ol></section>
     </div>
   </ManagementDialog>
 }
@@ -65,33 +67,33 @@ function AlertsWorkspace() {
   const [selectedId, setSelectedId] = useState(null)
   const query = useApiQuery(`alerts:${JSON.stringify(filters)}`, signal => listAll('/api/alerts', { severity: filters.severity || undefined, alertType: filters.type || undefined, status: filters.status || undefined, farmId: filters.farm || undefined, zoneId: filters.zone || undefined, from: filters.date ? `${filters.date}T00:00:00+07:00` : undefined, to: filters.date ? `${filters.date}T23:59:59+07:00` : undefined }, signal))
   const detailQuery = useApiQuery(`alert:${selectedId}`, signal => api.get(`/api/alerts/${selectedId}`, {}, signal), Boolean(selectedId))
-  const decorate = raw => { const a = alertView(raw); return { ...a, deviceName: a.sensorNodeId ? `Sensor #${a.sensorNodeId}` : a.gatewayId ? `Gateway #${a.gatewayId}` : a.uavId ? `UAV #${a.uavId}` : 'No device linked', mission: a.missionId ? { id: a.missionId, code: `#${a.missionId}` } : null } }
+  const decorate = raw => { const a = alertView(raw); return { ...a, deviceName: a.sensorNodeId ? `Cảm biến #${a.sensorNodeId}` : a.gatewayId ? `Bộ thu dữ liệu #${a.gatewayId}` : a.uavId ? `Thiết bị bay #${a.uavId}` : 'Chưa liên kết thiết bị', mission: a.missionId ? { id: a.missionId, code: `#${a.missionId}` } : null } }
   const records = (query.data ?? []).map(decorate)
   const rows = records
   const selected = detailQuery.data ? decorate(detailQuery.data) : null
-  const summary = [['Open', records.filter(({ status }) => status === 'OPEN').length], ['Critical', records.filter(({ severity, status }) => severity === 'CRITICAL' && status !== 'CLOSED').length], ['Acknowledged', records.filter(({ status }) => status === 'ACKNOWLEDGED').length], ['Closed Today', records.filter(({ status, closedAt }) => status === 'CLOSED' && localDate(closedAt) === today).length]]
-  const select = (field, label, choices) => <label>{label}<select aria-label={label} value={filters[field]} onChange={(event) => setFilters({ ...filters, [field]: event.target.value, ...(field === 'farm' ? { zone: '' } : {}) })}><option value="">All {label.toLowerCase()}</option>{choices.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
+  const summary = [['Đang mở', records.filter(({ status }) => status === 'OPEN').length], ['Nghiêm trọng', records.filter(({ severity, status }) => severity === 'CRITICAL' && status !== 'CLOSED').length], ['Đã ghi nhận', records.filter(({ status }) => status === 'ACKNOWLEDGED').length], ['Đã đóng hôm nay', records.filter(({ status, closedAt }) => status === 'CLOSED' && localDate(closedAt) === today).length]]
+  const select = (field, label, choices) => <label>{label}<select aria-label={label} value={filters[field]} onChange={(event) => setFilters({ ...filters, [field]: event.target.value, ...(field === 'farm' ? { zone: '' } : {}) })}><option value="">Tất cả {label.toLowerCase()}</option>{choices.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
   return <div className="app-ui management-page">
     <ApiState {...query} /><ApiState loading={detailQuery.loading && Boolean(selectedId)} error={detailQuery.error} reload={detailQuery.reload} />
-    <PageHeader eyebrow="MONITORING" title="Alerts" description="Review incidents, understand their impact, and track resolution." actions={!can(PERMISSIONS.ALERTS_MANAGE) && <StatusBadge status="INFO" label="Read-only access" />} />
-    <p className="management-note">Summary covers the current filtered API results. Critical excludes closed alerts. Dates use Vietnam time and today is {today}.</p>
-    <section className="management-summary" aria-label="Alert summary">{summary.map(([label, value]) => <StatCard key={label} label={label} value={value} />)}</section>
-    <FilterBar label="Alert filters" actions={<button className="app-ui-button" type="button" onClick={() => setFilters(emptyFilters)}>Reset filters</button>}>
-      {select('severity', 'Severity', ['CRITICAL', 'ERROR', 'WARNING', 'INFO'].map((value) => [value, value]))}
-      {select('type', 'Type', Object.entries(typeLabels))}{select('status', 'Status', ['OPEN', 'ACKNOWLEDGED', 'CLOSED'].map((value) => [value, value]))}
-      {select('farm', 'Farm', farmWorkspace.farms.map(({ id, name }) => [id, name]))}
-      {select('zone', 'Zone', farmWorkspace.zones.filter(({ farmId }) => !filters.farm || farmId === Number(filters.farm)).map(({ id, name }) => [id, name]))}
-      <label>Date<input type="date" value={filters.date} onChange={(event) => setFilters({ ...filters, date: event.target.value })} /></label>
+    <PageHeader eyebrow="GIÁM SÁT" title="Cảnh báo" description="Xem sự cố, phạm vi ảnh hưởng và tiến độ xử lý." actions={!can(PERMISSIONS.ALERTS_MANAGE) && <StatusBadge status="INFO" label="Chỉ có quyền xem" />} />
+    <p className="management-note">Tổng hợp theo bộ lọc hiện tại. Số cảnh báo nghiêm trọng chỉ tính cảnh báo chưa đóng. Theo giờ Việt Nam, hôm nay là {today}.</p>
+    <section className="management-summary" aria-label="Tổng hợp cảnh báo">{summary.map(([label, value]) => <StatCard key={label} label={label} value={value} />)}</section>
+    <FilterBar label="Bộ lọc cảnh báo" actions={<button className="app-ui-button" type="button" onClick={() => setFilters(emptyFilters)}>Đặt lại bộ lọc</button>}>
+      {select('severity', 'Mức độ', ['CRITICAL', 'ERROR', 'WARNING', 'INFO'].map(value => [value, getStatusLabel(value)]))}
+      {select('type', 'Loại', Object.entries(alertTypeLabels))}{select('status', 'Trạng thái', ['OPEN', 'ACKNOWLEDGED', 'CLOSED'].map(value => [value, getStatusLabel(value)]))}
+      {select('nông trại', 'Nông trại', farmWorkspace.farms.map(({ id, name }) => [id, name]))}
+      {select('khu vực', 'Khu vực', farmWorkspace.zones.filter(({ farmId }) => !filters.farm || farmId === Number(filters.farm)).map(({ id, name }) => [id, name]))}
+      <label>Ngày<input type="date" value={filters.date} onChange={(event) => setFilters({ ...filters, date: event.target.value })} /></label>
     </FilterBar>
-    <DataTable caption="Alert management" rows={rows} onRowClick={(alert) => setSelectedId(alert.id)} columns={[
-      { key: 'severity', header: 'Severity', render: (severity) => <AlertSeverityBadge severity={severity} /> },
-      { key: 'title', header: 'Alert', render: (title, alert) => <button className="management-table-link" onClick={() => setSelectedId(alert.id)}>{title}</button> },
-      { key: 'deviceName', header: 'Device' },
-      { key: 'farm', header: 'Farm / Zone', render: (farm, alert) => <>{farm?.name ?? 'Not supplied'}<small className="management-cell-subtitle">{alert.zone?.name ?? 'Not supplied'}</small></> },
-      { key: 'triggeredValue', header: 'Trigger Value', render: (value, alert) => measurement(value, alert.unit) },
-      { key: 'status', header: 'Status', render: (status) => <StatusBadge status={status} /> },
-      { key: 'openedAt', header: 'Detected At', render: (at) => <time dateTime={at}>{displayTime(at)}</time> },
-    ]} clientPageSize={10} footer={`${rows.length} alerts match the current filters · Select an alert to view details`} />
+    <DataTable caption="Quản lý cảnh báo" rows={rows} onRowClick={(alert) => setSelectedId(alert.id)} columns={[
+      { key: 'severity', header: 'Mức độ', render: (severity) => <AlertSeverityBadge severity={severity} /> },
+      { key: 'title', header: 'Cảnh báo', render: (title, alert) => <button className="management-table-link" onClick={() => setSelectedId(alert.id)}>{title}</button> },
+      { key: 'deviceName', header: 'Thiết bị' },
+      { key: 'farm', header: 'Nông trại / Khu vực', render: (farm, alert) => <>{farm?.name ?? 'Chưa cung cấp'}<small className="management-cell-subtitle">{alert.zone?.name ?? 'Chưa cung cấp'}</small></> },
+      { key: 'triggeredValue', header: 'Giá trị kích hoạt', render: (value, alert) => measurement(value, alert.unit) },
+      { key: 'status', header: 'Trạng thái', render: (status) => <StatusBadge status={status} /> },
+      { key: 'openedAt', header: 'Thời điểm phát hiện', render: (at) => <time dateTime={at}>{displayTime(at)}</time> },
+    ]} clientPageSize={10} footer={`Có ${rows.length} cảnh báo phù hợp · Chọn một cảnh báo để xem chi tiết`} />
     {selected && <AlertDrawer key={selected.id} alert={selected} onChanged={() => { query.reload(); detailQuery.reload() }} onClose={() => { setSelectedId(null); query.reload() }} />}
   </div>
 }

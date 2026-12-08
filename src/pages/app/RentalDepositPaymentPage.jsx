@@ -409,7 +409,7 @@ function EmailHistory({ attempts }) {
 
 function TransactionHistory({ item }) {
   return <Facts fields={[
-    ['Giao dịch', '#' + item.orderCode], ['Trạng thái', paymentLabels[item.status] ?? item.status],
+    ['Giao dịch', '#' + item.orderCode], ['Trạng thái', paymentLabels[item.status] ?? 'Không xác định'],
     ['Số tiền', formatVnd(item.amountVnd)], ['Tạo lúc', date(item.createdAt)],
     ['Hết hạn', date(item.expiresAt)], ['Thanh toán', date(item.paidAt)],
     [item.status === 'CANCELLED' ? 'Hủy lúc' : 'Đối soát', date(item.verifiedAt)],

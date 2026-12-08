@@ -37,7 +37,7 @@ export function useNotifications(userId, role, open = false, { term = "", group 
         feed: true, unreadOnly: state.unreadOnly, term: state.term || undefined, group: state.group, ...cursor,
       }, request.signal)
       if (current.current !== state || request.signal.aborted) return
-      if (!Array.isArray(page?.items)) throw new Error('Invalid notification feed.')
+      if (!Array.isArray(page?.items)) throw new Error('Không thể đọc danh sách thông báo.')
       setFeed(previous => {
         const existing = cursor ? previous.items : []
         const ids = new Set(existing.map(item => item.id))

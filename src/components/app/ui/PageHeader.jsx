@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { getCurrentNavigationItem, getNavigationForRole } from '../../../config/navigation'
 import { useAuth } from '../../../context/AuthContext'
 import Breadcrumb from '../../Breadcrumb'
+import PageTitle from './PageTitle'
 
 export default function PageHeader({ title, description, eyebrow, breadcrumbs, actions, className = '', ...props }) {
   const location = useLocation()
@@ -13,7 +14,7 @@ export default function PageHeader({ title, description, eyebrow, breadcrumbs, a
     <div className="app-ui-page-heading">
       {breadcrumbs && <Breadcrumb parents={breadcrumbs} current={title} />}
       {eyebrow && <p className="app-ui-eyebrow">{eyebrow}</p>}
-      {breadcrumbs ? <h1 className="app-ui-sr-only">{title}</h1> : !hasTopbarTitle && <h1>{title}</h1>}
+      {breadcrumbs ? <PageTitle className="app-ui-sr-only">{title}</PageTitle> : !hasTopbarTitle && <PageTitle>{title}</PageTitle>}
       {description && <p className="app-ui-description">{description}</p>}
     </div>
     {actions && <div className="app-ui-actions">{actions}</div>}

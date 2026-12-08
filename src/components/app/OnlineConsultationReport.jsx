@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { featureCollection, intersect, polygon } from '@turf/turf'
+import { DatePicker, Tabs } from 'antd'
+import dayjs from 'dayjs'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { findInstallationDriver, useInstallationHardware } from '../../services/api/installationHardware'
@@ -14,7 +16,7 @@ import CatalogProductImage from './CatalogProductImage'
 import ConsultationReportMap, { zoneColor } from './ConsultationReportMap'
 import Icon from '../Icon'
 import FieldBoundaryEditor, { BoundaryPointList, boundaryLabel, boundaryVertices, fieldPolygon, movePoint, orderedPoints } from './FieldBoundaryEditor'
-import { DataTable, SectionCard } from './ui'
+import { DataTable, SectionCard, StatusBadge } from './ui'
 import { showToast } from '../../utils/toast'
 import { farmSubmissionFields, installationDate, rentalMonthsError, validRentalMonths, zoneSubmissionFields } from '../../utils/surveySubmission'
 import { useConsultationExpansion, zoneExpansionPath } from '../../pages/app/ZoneExpansion'
@@ -100,12 +102,12 @@ const proposedQuantity = (zones, id) => zones.flatMap(zone => zone.deviceRecomme
   .filter(item => item.publicContentId === id).reduce((sum, item) => sum + item.quantity, 0)
 
 const power = { GRID: 'Có điện lưới', NO_GRID: 'Không có điện lưới', UNKNOWN: 'Chưa xác định' }
-const verification = { ON_SITE_OBSERVED: 'Quan sát hoặc kiểm tra thực địa', CUSTOMER: 'Khách hàng cung cấp', ESTIMATED: 'AE ước tính', UNVERIFIED: 'Chưa xác định nguồn' }
+const verification = { ON_SITE_OBSERVED: 'Đã quan sát, kiểm tra thực tế tại vườn', CUSTOMER: 'Khách hàng cung cấp', ESTIMATED: 'AE ước tính', UNVERIFIED: 'Chưa xác định nguồn' }
 const reportError = error => ({
   0: 'Không thể kết nối đến hệ thống. Vui lòng kiểm tra kết nối và thử lại.',
   403: 'Bạn không có quyền thực hiện thao tác này.',
   404: 'Không tìm thấy báo cáo tư vấn.',
-  409: 'Báo cáo đã được cập nhật bởi một thao tác khác. Vui lòng kiểm tra phiên bản mới nhất trước khi tiếp tục.',
+  409: error.message || 'Có xung đột khi xử lý báo cáo. Vui lòng tải lại và thử lại.',
 }[error.status] ?? (error.status >= 500 ? 'Không thể xử lý báo cáo. Vui lòng thử lại.'
   : error.message && !['Validation failed.', 'Invalid request.'].includes(error.message)
     ? error.message : 'Dữ liệu báo cáo chưa hợp lệ. Vui lòng kiểm tra thông tin đã nhập.'))
@@ -177,6 +179,80 @@ function Field({ record, name, label, change, type = 'text', options, error, inp
         step={type === 'number' ? 'any' : undefined} maxLength={name === 'address' ? 500 : 150} placeholder={placeholder} {...props} />}{error && <small className="online-field-error" role="alert">{error}</small>}</label>
 }
 
+const earliestInstallationMinute = () => dayjs(vietnamDateTimeInput(new Date())).add(1, 'minute')
+const disabledClockUnits = count => Array.from({ length: count }, (_, value) => value)
+
+function disabledInstallationTime(date) {
+  const earliest = earliestInstallationMinute()
+  if (!date?.isSame(earliest, 'day')) return {}
+  return {
+    disabledHours: () => disabledClockUnits(earliest.hour()),
+    disabledMinutes: hour => hour === earliest.hour() ? disabledClockUnits(earliest.minute()) : [],
+  }
+}
+
+function farmCheckFields(farm) {
+  return [
+    ['boundary', 'Ranh giới và diện tích', farm.boundary ? ha(polygonHa(farm.boundary)) : null],
+    ['address', 'Địa chỉ', farm.address],
+    ['crop', 'Cây trồng chính', farm.crop],
+    ['monitoring', 'Nhu cầu giám sát', farm.monitoringNeeds],
+    ...(farm.description?.trim() ? [['conditions', 'Tình trạng trang trại', farm.description]] : []),
+  ]
+}
+
+const observedZoneCheckKinds = ['name', 'crop-type', 'growth', 'description', 'crop']
+
+function zoneCheckFields(zone) {
+  return [
+    ['boundary', 'Ranh giới và diện tích', zone.boundary ? ha(polygonHa(zone.boundary)) : null],
+    ['name', 'Tên khu vực', zone.name],
+    ['crop-type', 'Cây trồng', zone.crop],
+    ['growth', 'Giai đoạn sinh trưởng', zone.growth],
+    ['description', 'Điều kiện khu vực', zone.description],
+    ['crop', 'Tình trạng canh tác', zone.cropCondition],
+    ...((zone.deviceRecommendations?.length || ['GRID', 'NO_GRID'].includes(zone.power))
+      ? [['power', 'Nguồn điện', ['GRID', 'NO_GRID'].includes(zone.power) ? power[zone.power] : null]] : []),
+  ]
+}
+
+function farmChecks(farm) {
+  return farm.verifiedFarmChecks ?? (farm.verification === 'ON_SITE_OBSERVED' && farm.description?.trim() ? ['conditions'] : [])
+}
+
+function withoutCheck(checks, kind) {
+  return checks?.filter(item => item !== kind)
+}
+
+function VerificationChoices({ fields, checks, change, automatic = [] }) {
+  return <fieldset><legend>Xác minh tại vườn</legend>
+    <div className="online-report-fields">
+      {fields.map(([kind, label, value]) => <label key={kind}>{label}
+        <select value={value?.trim() && (checks.includes(kind) || automatic.includes(kind)) ? 'VERIFIED' : 'UNVERIFIED'}
+          disabled={!value?.trim() || automatic.includes(kind)}
+          onChange={event => change(event.target.value === 'VERIFIED' ? [...checks, kind] : withoutCheck(checks, kind))}>
+          <option value="UNVERIFIED">Chưa xác minh</option>
+          <option value="VERIFIED">Đã xác minh</option>
+        </select>
+      </label>)}
+    </div>
+  </fieldset>
+}
+
+function draftSurveyChecks(content, savedChecks = []) {
+  const rows = (fields, scope, prefix, marks) => fields.map(([kind, title, surveyValue]) => ({
+    id: `${prefix}:${kind}`, scope, kind, title, surveyValue, required: true,
+    verifiedBySurvey: Boolean(surveyValue?.trim() && marks.includes(kind)),
+  }))
+  return [
+    ...rows(farmCheckFields(content), 'Trang trại', 'farm', farmChecks(content)),
+    ...content.zones.flatMap(zone => rows(zoneCheckFields(zone), zone.name, `zone:${zone.key}`, [
+      ...(zone.verifiedChecks ?? []), ...(zone.verification === 'ON_SITE_OBSERVED' ? observedZoneCheckKinds : []),
+    ])),
+    ...savedChecks.filter(check => check.id.startsWith('device:') || check.kind === 'additional'),
+  ]
+}
+
 function Intake({ row }) {
   return <dl className="online-report-facts">
     <div><dt>Khách hàng</dt><dd>{row.customerName} · {row.phone} · {row.email}</dd></div>
@@ -244,7 +320,7 @@ function ZoneCropFlex({ zone, policy, query, stale, onChange, compare }) {
     {paid && !policy && !query.loading && <p role="status">Mức phí và quyền lợi đã lưu đang chờ xác thực.</p>}
     <CropFlexFacts zone={zone} choice={zone.cropFlex ?? { packageCode: 'NONE' }} />
     {paid && <>
-      {cropFlexQuote(zone) && <p>Áp dụng trong thời hạn thuê {zone.expansionTerm ? 'của Zone mới' : zone.rentalMonths + ' tháng của Zone'}.</p>}
+      {cropFlexQuote(zone) && <p>Áp dụng trong thời hạn thuê {zone.expansionTerm ? 'của khu vực mới' : zone.rentalMonths + ' tháng của khu vực'}.</p>}
       <p>Hạn mức hỗ trợ không phải khoản tiền khách hàng cần thanh toán.</p>
     </>}
   </fieldset>
@@ -301,12 +377,50 @@ function CropFlexComparison({ zones, editor, drawingZone, policy, dismiss, confi
   </ManagementDialog>
 }
 
-function ProposedDeviceMap({ content, products, zoneKey, onChange, showMap = true }) {
+const farmDeviceRole = role => role === 'UAV' || role === 'UAV_GATEWAY'
+const emptyFarmDevices = { devices: [], landingPoints: [], gatewayMounts: [] }
+
+const defaultFarmRoles = ['UAV', 'UAV_GATEWAY']
+
+function FarmDeviceEditor({ content, products, configured, saving, disabled, confirmed, onConfirm }) {
+  const farm = content.farmDevices ?? emptyFarmDevices
+
+  return <section className="report-review-section online-map-farm-devices" data-report-field="farmDevices" tabIndex={-1}>
+    <h3>Thiết bị dùng chung cấp trang trại</h3>
+    {defaultFarmRoles.map(role => {
+      const item = farm.devices.find(entry => entry.deploymentRole === role)
+      const product = products.find(entry => entry.id === item?.publicContentId)
+      const title = role === 'UAV' ? 'UAV' : 'UAV Gateway'
+      return <div className="online-farm-device-row" key={role}>
+        <div className="online-farm-device-row__identity">
+          <span className="online-farm-device-row__image">
+            {product?.hasImage ? <CatalogProductImage product={product} /> : <Icon name="image" size={20} />}
+          </span>
+          <div>
+            <strong>{title}</strong>
+            <div>{product?.title ?? item?.productName ?? 'Chưa có thiết bị khả dụng'}</div>
+          </div>
+        </div>
+        {item && <span className="online-farm-device-row__price">1 chiếc · {formatVnd(item.monthlyRentVnd)}/tháng</span>}
+      </div>
+    })}
+    {!configured && <p role="status">Cần có một UAV và một UAV Gateway khả dụng trong danh mục cho thuê.</p>}
+    <div className="online-farm-device-actions">
+      <button type="button" className="app-ui-button app-ui-button--primary"
+        disabled={!configured || disabled || saving || confirmed} onClick={onConfirm}>
+        {confirmed ? 'Đã thuê' : saving ? 'Đang lưu…' : 'Xác nhận thuê'}
+      </button>
+    </div>
+  </section>
+}
+
+function ProposedDeviceMap({ content, products, zoneKey, onChange, showMap = true, showEmptyMap = false }) {
   const [productId, setProductId] = useState('')
   const [message, setMessage] = useState('')
   const zones = content.zones.filter(zone => zone.key === zoneKey)
   const zone = zones[0]
-  const items = zone?.deviceRecommendations ?? []
+  const items = (zone?.deviceRecommendations ?? []).filter(item =>
+    !farmDeviceRole(products.find(product => product.id === item.publicContentId)?.deploymentRole ?? item.deploymentRole))
   const allPoints = content.devicePoints ?? []
   const points = allPoints.filter(point => point.zoneKey === zoneKey)
   const catalog = new Map(products.map(product => [product.id, product]))
@@ -336,7 +450,7 @@ function ProposedDeviceMap({ content, products, zoneKey, onChange, showMap = tru
     setMessage('')
     onChange([...allPoints, { key: crypto.randomUUID(), zoneKey, publicContentId: chosen.publicContentId, latitude, longitude }])
   }
-  if (!zone || !onChange && !points.length) return null
+  if (!zone || (!onChange && !points.length && !showEmptyMap)) return null
   return <section className="report-review-section">
     <h3>Vị trí thiết bị · {zone.name}</h3>
     {onChange && <label>SKU cần đặt điểm<select value={chosen ? productId : ''} onChange={event => {
@@ -352,7 +466,7 @@ function ProposedDeviceMap({ content, products, zoneKey, onChange, showMap = tru
       devicePoints={points.map(point => ({ ...point, label: label(point) }))} onPlaceDevice={onChange && chosen ? place : undefined} />}
     <ul>{points.map(point => <li key={point.key}>
       <strong>{label(point)}</strong> · {point.latitude.toFixed(5)}, {point.longitude.toFixed(5)}
-      {onChange && details(point.publicContentId).role === 'SENSOR' && <label>Sensor Gateway dự kiến
+      {onChange && details(point.publicContentId).role === 'SENSOR' && <label>Bộ thu dữ liệu cảm biến dự kiến
         <select value={point.sensorGatewayKey ?? ''} onChange={event => onChange(allPoints.map(item =>
           item.key === point.key ? { ...item, sensorGatewayKey: event.target.value || null } : item))}>
           <option value="">Chưa phân bổ</option>
@@ -393,13 +507,95 @@ function ReportRevisionChanges({ consultationId, previous, content }) {
     <summary>So sánh nội dung với phiên bản {previous.revision}</summary>
     <ApiState vietnamese {...query} />
     {before && (changes.length ? <ul>{changes.map((label, index) => <li key={index}>{label}</li>)}</ul>
-      : <p>Chưa thấy thay đổi trong Farm, Zone và phương án thiết bị.</p>)}
+      : <p>Chưa thấy thay đổi trong nông trại, khu vực và phương án thiết bị.</p>)}
   </details>
 }
 
-function ReportReview({ row, record, content, surveyChannel, products, admin, versions = [] }) {
+function ZoneReviewDialog({ zone, checks, content, products, onDevicePointsChange, devices, onClose }) {
+  const [activeTab, setActiveTab] = useState('information')
+  const bodyRef = useRef(null)
+  const selectTab = tab => {
+    setActiveTab(tab)
+    const dialog = bodyRef.current?.closest('dialog')
+    if (dialog) dialog.scrollTop = 0
+  }
+  const zoneChecks = (checks ?? []).filter(check => check.id.startsWith(`zone:${zone.key}:`))
+  const verified = zoneChecks.length > 0 && zoneChecks.every(check => check.verifiedBySurvey)
+  const measurements = [...new Set((zone.deviceRecommendations ?? []).flatMap(item =>
+    productMeasurements(item.measurementsJson ? item : products.find(product => product.id === item.publicContentId))))].map(measurementLabel)
+  const tabs = [
+    { key: 'information', label: 'Thông tin khu vực', children: <div className="report-zone-tab">
+      <ReviewFacts fields={[
+        ['Giai đoạn sinh trưởng', zone.growth], ['Tình trạng canh tác', zone.cropCondition],
+        ['Điều kiện khu vực', zone.description], ['Nguồn điện', power[zone.power]], ['Địa hình', zone.terrain?.trim()],
+      ].filter(([, value]) => value)} />
+      <section className="report-zone-tab__section">
+        <h3>Thông tin khảo sát</h3>
+        <ReviewFacts className="report-zone-tab__survey" fields={[
+          ['Nguồn thông tin', verification[zone.verification]], ['Ghi chú kỹ thuật', zone.notes], ['Ghi chú nguồn điện', zone.powerNotes],
+        ]} />
+      </section>
+      {measurements.length > 0 && <section className="report-zone-tab__section">
+        <h3>Chức năng đo</h3>
+        <ul className="report-zone-tab__measurements">{measurements.map(label => <li key={label}>{label}</li>)}</ul>
+      </section>}
+      <BoundaryPointList shape={zone} label="Tọa độ ranh giới" />
+    </div> },
+    { key: 'devices', label: 'Thiết bị & vị trí', children: <div className="report-zone-tab">
+      <ProposedDeviceMap content={content} products={products} zoneKey={zone.key}
+        onChange={onDevicePointsChange} showEmptyMap />
+      {devices}
+    </div> },
+  ]
+  return <ManagementDialog title={<>
+    <span>{zone.name || 'Khu vực'}</span>
+    <StatusBadge status={verified ? 'SUCCESS' : 'WARNING'} label={verified ? 'Đã xác minh' : 'Còn mục chưa xác minh'} />
+  </>} description="Chi tiết khu vực canh tác"
+    className="report-review-zone-dialog report-zone-tabs-dialog" closeLabel="Đóng hộp thoại" onClose={onClose}>
+    <div className="report-review-zone-dialog__body" ref={bodyRef}>
+      <ReviewFacts className="report-review-stats report-zone-tabs-dialog__stats" fields={[
+        ['Diện tích', ha(polygonHa(zone.boundary) ?? number(zone.declaredAreaHa))],
+        ['Thiết bị', (zone.deviceRecommendations ?? []).reduce((sum, item) => sum + item.quantity, 0)],
+        ['Cây trồng', zone.crop],
+      ]} />
+      <Tabs className="report-zone-tabs" activeKey={activeTab} onChange={selectTab} animated={false} items={tabs} />
+    </div>
+    <footer className="report-zone-tabs-dialog__footer">
+      <button type="button" className="app-ui-button" onClick={onClose}>Đóng</button>
+      <button type="button" className="app-ui-button app-ui-button--primary"
+        onClick={() => selectTab(activeTab === 'information' ? 'devices' : 'information')}>
+        {activeTab === 'information' ? 'Xem thiết bị' : 'Xem thông tin'} <Icon name="chevron" size={16} />
+      </button>
+    </footer>
+  </ManagementDialog>
+}
+
+const reportReviewTabs = Object.entries({
+  farm: 'Thông tin nông trại',
+  zone: 'Thông tin khu vực',
+  rental: 'Phương án thuê',
+  history: 'Lịch sử báo cáo',
+})
+
+function ReportReview({ row, record, content, surveyChannel, products, admin, inlineReport, versions = [], draftChecks,
+  compactZones = false, onDevicePointsChange }) {
   const { hash } = useLocation()
   const [tab, setTab] = useState(hash.startsWith('#report-verify-') ? 'zone' : 'farm')
+  const tabNavigation = useRef(null)
+  const tabIndex = reportReviewTabs.findIndex(([key]) => key === tab)
+  const previousTab = reportReviewTabs[tabIndex - 1]
+  const nextTab = reportReviewTabs[tabIndex + 1]
+
+  function changeTabFromFooter(key) {
+    setTab(key)
+    requestAnimationFrame(() => {
+      const navigation = tabNavigation.current
+      const scrollArea = navigation?.closest('.app-main')
+      const button = navigation?.querySelector('button[aria-pressed="true"]')
+      button?.focus({ preventScroll: true })
+      if (scrollArea) scrollArea.scrollTop += navigation.getBoundingClientRect().top - scrollArea.getBoundingClientRect().top - 16
+    })
+  }
   const visible = group => !admin || tab === group
   const previous = versions.filter(item => item.revision < record?.revision).sort((a, b) => b.revision - a.revision)[0]
   useEffect(() => {
@@ -410,6 +606,7 @@ function ReportReview({ row, record, content, surveyChannel, products, admin, ve
   const [selected, setSelected] = useState(() => admin ? content.zones[0]?.key ?? 'farm' : 'farm')
   const [photo, setPhoto] = useState(null)
   const [reviewZone, setReviewZone] = useState(null)
+  const [farmMapOpen, setFarmMapOpen] = useState(false)
   const [deviceZoneKey, setDeviceZoneKey] = useState(null)
   const { zones } = content
   const zoneAreas = zones.map(zone => polygonHa(zone.boundary) ?? number(zone.declaredAreaHa)).filter(area => area != null)
@@ -418,7 +615,10 @@ function ReportReview({ row, record, content, surveyChannel, products, admin, ve
   const farmDevices = content.farmDevices
   const farmPricing = farmDevices?.pricing
   const recommendations = [...zones.flatMap(zone => zone.deviceRecommendations ?? []), ...(farmDevices?.devices ?? [])]
-  const totalCost = sumRentalMoney([...zones.map(periodRental), ...(farmDevices?.devices?.length ? [farmPricing?.rentalTotalVnd] : [])])
+  const farmMonths = zones.length && zones.every(zone => validRentalMonths(zone.rentalMonths))
+    ? Math.max(...zones.map(zone => Number(zone.rentalMonths))) : null
+  const farmRental = farmPricing?.rentalTotalVnd ?? (farmMonths ? rentalAmount(farmDevices?.devices ?? [], farmMonths) : null)
+  const totalCost = sumRentalMoney([...zones.map(periodRental), ...(farmDevices?.devices?.length ? [farmRental] : [])])
   const quotes = zones.map(zone => zone.cropFlexSnapshot ?? cropFlexQuote(zone))
   const totalFees = sumRentalMoney(quotes.map(quote => quote?.enrollmentFeeVnd))
   const grandTotal = sumRentalMoney([totalCost, totalFees])
@@ -446,9 +646,46 @@ function ReportReview({ row, record, content, surveyChannel, products, admin, ve
     { key: 'boundary', header: 'Phương thức tạo ranh giới', render: (boundary, zone) => boundaryLabel(boundary, zone.fieldPoints, zone.boundaryMethod) },
     { key: 'verification', header: 'Xác minh', render: () => 'Chưa xác minh' },
   ]
+  const renderZoneDevices = zone => {
+    const items = zone.deviceRecommendations ?? []
+    return <div key={zone.key} className="report-review-zone-body">
+      <h4>{zone.name}</h4>
+      {!items.length && <p>Chưa có thiết bị đề xuất.</p>}
+        {items.length > 0 && <ul className="report-review-devices">{items.map((item, index) => {
+          const product = products.find(entry => entry.id === item.publicContentId)
+          const quantity = proposedQuantity(zones, item.publicContentId)
+          return <li key={index}>
+            {product?.hasImage ? <CatalogProductImage product={product} /> : <Icon name="sensor" size={24} />}
+            <div><strong>{item.productName ?? product?.title ?? `Thiết bị #${item.publicContentId}`}</strong>
+              <p>SKU {item.sku ?? product?.sku ?? '—'}</p>
+              <p>{productMeasurements(item.measurementsJson ? item : product).map(measurementLabel).join(', ') || '—'}</p>
+              {(item.technicalSpecifications ?? product?.technicalSpecifications) && <details><summary>Thông số kỹ thuật</summary>
+                <p style={{ whiteSpace: 'pre-wrap' }}>{item.technicalSpecifications ?? product?.technicalSpecifications}</p>
+              </details>}
+              {item.installationLocation && <p>{item.installationLocation}</p>}
+              {product && record?.status !== 'Approved' && <p>Kho hiện tại: {product.availableQuantity} · Tổng đề xuất: {quantity}</p>}
+              {product && record?.status !== 'Approved' && product.availableQuantity < quantity && <p role="alert">Kho hiện tại không đủ cho đề xuất này.</p>}
+              {product && item.monthlyRentVnd != null && product.estimatedMonthlyRentVnd !== item.monthlyRentVnd &&
+                <p>Giá hiện hành: {formatVnd(product.estimatedMonthlyRentVnd)}/thiết bị/tháng.</p>}
+            </div>
+            <ReviewFacts fields={[
+              ['Số lượng', item.quantity], ['Đơn giá thuê/tháng', formatVnd(item.monthlyRentVnd)],
+              ['Thời hạn thuê', zone.rentalMonths ? zone.rentalMonths + ' tháng' : '—'],
+              ['Thành tiền', formatVnd(rentalAmount([item], zone.rentalMonths ?? 0))],
+            ]} />
+          </li>
+        })}</ul>}
+        <ReviewFacts className="report-review-stats" fields={[
+          ['Thời hạn thuê', zone.rentalMonths ? `${zone.rentalMonths} tháng` : null],
+          ['Chi phí mỗi tháng', formatVnd(monthlyRental(zone))],
+          ['Tổng tiền thuê Zone', formatVnd(periodRental(zone))],
+        ]} />
+        <CropFlexFacts zone={zone} showRental={false} />
+    </div>
+  }
   return <div className="online-report-summary report-review">
-    {admin && <nav className="consultation-filters" aria-label="Nội dung duyệt báo cáo">
-      {Object.entries({ farm: 'Thông tin Farm', zone: 'Thông tin Zone', rental: 'Phương án thuê', history: 'Lịch sử báo cáo' })
+    {admin && <nav ref={tabNavigation} className="consultation-filters report-review-tab-nav" aria-label="Nội dung duyệt báo cáo">
+      {reportReviewTabs
         .map(([key, label]) => <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
     </nav>}
     {visible('farm') && <>
@@ -463,7 +700,7 @@ function ReportReview({ row, record, content, surveyChannel, products, admin, ve
         ['Vị trí theo yêu cầu', row.farmLocation], ['Diện tích theo yêu cầu', ha(row.farmArea)],
         ['Cây trồng theo yêu cầu', row.cropType],
         ...(record?.submittedAt ? [['Ngày gửi', time(record.submittedAt)]] : []),
-        ...(record?.reviewedAt ? [['Thời điểm xử lý', time(record.reviewedAt)], ['Người xử lý', record.reviewerId ? 'Admin #' + record.reviewerId : null]] : []),
+        ...(record?.reviewedAt ? [['Thời điểm xử lý', time(record.reviewedAt)], ['Người xử lý', record.reviewerId ? 'Quản trị viên #' + record.reviewerId : null]] : []),
       ]} />
       <ReviewFacts fields={[
         ['Khách hàng', row.customerName], ['Điện thoại', row.phone], ['Email', row.email],
@@ -503,13 +740,35 @@ function ReportReview({ row, record, content, surveyChannel, products, admin, ve
       </ManagementDialog>}
     </section>
     {admin && <section className="report-review-section">
-      <h3>Ranh giới Farm</h3>
+      <h3>Ranh giới nông trại</h3>
       <ConsultationReportMap farm={content} zones={[]} selected="farm" readOnly summary />
       <BoundaryPointList shape={content} label="Tọa độ · Trang trại" />
     </section>}
     </>}
     {visible('zone') && <section className="report-review-section">
-      <h3>Bản đồ và khu vực canh tác</h3>
+      <h3>{compactZones ? 'Khu vực canh tác' : 'Bản đồ và khu vực canh tác'}</h3>
+      {compactZones ? <>
+        {(content.boundary || zones.some(zone => zone.boundary)) && <button type="button" className="app-ui-button"
+          onClick={() => setFarmMapOpen(true)}><Icon name="mapPin" size={16} /> Xem bản đồ trang trại</button>}
+        {zones.length ? <ul className="report-review-zone-list">
+          {zones.map(zone => <li key={zone.key}>
+            <div>
+              <strong><i className="report-zone-swatch" style={{ background: zoneColor(zone.key) }} />{zone.name || 'Khu vực'}</strong>
+              <span>{[zone.crop, ha(polygonHa(zone.boundary) ?? number(zone.declaredAreaHa)),
+                (zone.deviceRecommendations ?? []).reduce((sum, item) => sum + item.quantity, 0) + ' thiết bị'].filter(Boolean).join(' · ')}</span>
+            </div>
+            <button type="button" className="app-ui-button" aria-label={'Xem chi tiết · ' + zone.name}
+              onClick={() => setReviewZone(zone)}>Xem chi tiết <Icon name="chevron" size={16} /></button>
+          </li>)}
+        </ul> : <p>Chưa có khu vực canh tác.</p>}
+        {farmMapOpen && <ManagementDialog title="Bản đồ trang trại" className="report-review-zone-dialog" onClose={() => setFarmMapOpen(false)}>
+          <div className="report-review-zone-dialog__body">
+            <ConsultationReportMap farm={content} zones={zones} selected="farm" readOnly summary />
+            <p>{boundaryLabel(content.boundary, content.fieldPoints, content.boundaryMethod)}</p>
+            <BoundaryPointList shape={content} label="Tọa độ · Trang trại" />
+          </div>
+        </ManagementDialog>}
+      </> : <>
       <ConsultationReportMap farm={content} zones={zones} selected={selected} onSelect={setSelected} readOnly summary
         devicePoints={admin ? (content.devicePoints ?? []).filter(point => point.zoneKey === selected).map(point => ({ ...point,
           label: zones.find(zone => zone.key === point.zoneKey)?.deviceRecommendations?.find(item =>
@@ -519,7 +778,11 @@ function ReportReview({ row, record, content, surveyChannel, products, admin, ve
       {zones.filter(zone => !admin || zone.key === selected).map(zone => <BoundaryPointList key={zone.key} shape={zone} label={'Tọa độ · ' + zone.name} />)}
       {admin && <ProposedDeviceMap content={content} products={products} zoneKey={selected} showMap={false} />}
       <DataTable caption="Tổng hợp khu vực" columns={zoneColumns} rows={zones} rowKey="key" vietnamese />
-      {reviewZone && <ManagementDialog title={reviewZone.name} closeLabel="Đóng hộp thoại" onClose={() => setReviewZone(null)}>
+      </>}
+      {reviewZone && (compactZones ? <ZoneReviewDialog key={reviewZone.key} zone={reviewZone}
+        checks={draftChecks ?? record?.surveyChecks} content={content} products={products}
+        onDevicePointsChange={onDevicePointsChange} devices={renderZoneDevices(reviewZone)} onClose={() => setReviewZone(null)} />
+        : <ManagementDialog title={reviewZone.name} closeLabel="Đóng hộp thoại" onClose={() => setReviewZone(null)}>
         <ReviewFacts fields={[
           ['Cây trồng', reviewZone.crop], ['Giai đoạn sinh trưởng', reviewZone.growth],
           ['Diện tích', ha(polygonHa(reviewZone.boundary) ?? number(reviewZone.declaredAreaHa))],
@@ -530,7 +793,7 @@ function ReportReview({ row, record, content, surveyChannel, products, admin, ve
             productMeasurements(item.measurementsJson ? item : products.find(product => product.id === item.publicContentId))))].map(measurementLabel).join(', ')],
         ].filter(([, value]) => value)} />
         <BoundaryPointList shape={reviewZone} />
-      </ManagementDialog>}
+      </ManagementDialog>)}
     </section>}
     {visible('rental') && <section className="report-review-section">
       <h3>Đề xuất kỹ thuật</h3>
@@ -539,27 +802,18 @@ function ReportReview({ row, record, content, surveyChannel, products, admin, ve
         ['Tổng chi phí thuê dự kiến', formatVnd(totalCost)],
       ]} />
       {content.rentalMonths && <p>Thời hạn thuê của báo cáo: {content.rentalMonths} tháng</p>}
-      {!!farmDevices?.devices?.length && <div className="report-review-zone-body">
-        <h4>Thiết bị dùng chung cấp Farm</h4>
+      {!compactZones && !!farmDevices?.devices?.length && <div className="report-review-zone-body">
+        <h4>Thiết bị dùng chung cấp nông trại</h4>
         <p>Thời hạn thuê: {farmPricing?.rentalMonths ?? '—'} tháng · Thành tiền: {formatVnd(farmPricing?.rentalTotalVnd)}</p>
-        <ul className="report-review-devices report-review-farm-devices" aria-label="Thiết bị dùng chung cấp Farm">
-          {farmDevices.devices.map(item => {
-            const placement = item.deploymentRole === 'UAV'
-              ? (farmDevices.landingPoints ?? []).filter(point => point.publicContentId === item.publicContentId)
-                .map(point => `Cất/hạ cánh tại ${point.latitude}, ${point.longitude}`).join(' · ') || 'Chưa có điểm cất/hạ cánh'
-              : (farmDevices.gatewayMounts ?? []).filter(mount => mount.publicContentId === item.publicContentId)
-                .map(mount => farmDevices.landingPoints?.find(point => point.key === mount.uavLandingPointKey))
-                .filter(Boolean).map(point => `UAV tại ${point.latitude}, ${point.longitude}`).join(' · ') || 'Chưa gắn với UAV'
-            return <li key={item.publicContentId}><div>
+        <ul className="report-review-devices report-review-farm-devices" aria-label="Thiết bị dùng chung cấp nông trại">
+          {farmDevices.devices.map(item => <li key={item.publicContentId}><div>
               <strong>{item.productName ?? item.sku}</strong>
               <p>Số lượng {item.quantity} · {formatVnd(item.monthlyRentVnd)}/tháng mỗi thiết bị</p>
-              <p>{placement}</p>
-            </div></li>
-          })}
+            </div></li>)}
         </ul>
-        <p>Phương án có thiết bị cấp Farm hiện chưa đủ điều kiện duyệt để giữ kho và cấp phát.</p>
+        <p>Bước duyệt phương án thiết bị cấp trang trại hiện chỉ khả dụng trong môi trường kiểm thử cô lập.</p>
       </div>}
-      <DataTable caption="Phương án thuê theo khu vực" rows={zones} rowKey="key" vietnamese columns={[
+      {!compactZones && <DataTable caption="Phương án thuê theo khu vực" rows={zones} rowKey="key" vietnamese columns={[
         { key: 'name', header: 'Khu vực', render: (name, zone) => <span><i className="report-zone-swatch"
           style={{ background: zoneColor(zone.key) }} />{name || 'Khu vực'}</span> },
         zoneColumns[3],
@@ -568,44 +822,8 @@ function ReportReview({ row, record, content, surveyChannel, products, admin, ve
           <small className="report-zone-package">{cropFlexLabels[(zone.cropFlexSnapshot ?? zone.cropFlex)?.packageCode] ?? 'Chưa áp dụng CropFlex'}</small></> },
         { key: 'details', header: 'Chi tiết', render: (_, zone) => <button type="button" className="app-ui-button"
           aria-label={'Xem thiết bị · ' + zone.name} aria-expanded={deviceZoneKey === zone.key} onClick={() => setDeviceZoneKey(deviceZoneKey === zone.key ? null : zone.key)}>Xem thiết bị</button> },
-      ]} />
-      {zones.filter(zone => zone.key === deviceZoneKey).map(zone => {
-        const items = zone.deviceRecommendations ?? []
-        return <div key={zone.key} className="report-review-zone-body">
-          <h4>{zone.name}</h4>
-          {!items.length && <p>Chưa có thiết bị đề xuất.</p>}
-            {items.length > 0 && <ul className="report-review-devices">{items.map((item, index) => {
-              const product = products.find(entry => entry.id === item.publicContentId)
-              const quantity = proposedQuantity(zones, item.publicContentId)
-              return <li key={index}>
-                {product?.hasImage ? <CatalogProductImage product={product} /> : <Icon name="sensor" size={24} />}
-                <div><strong>{item.productName ?? product?.title ?? `Thiết bị #${item.publicContentId}`}</strong>
-                  <p>SKU {item.sku ?? product?.sku ?? '—'}</p>
-                  <p>{productMeasurements(item.measurementsJson ? item : product).map(measurementLabel).join(', ') || '—'}</p>
-                  {(item.technicalSpecifications ?? product?.technicalSpecifications) && <details><summary>Thông số kỹ thuật</summary>
-                    <p style={{ whiteSpace: 'pre-wrap' }}>{item.technicalSpecifications ?? product?.technicalSpecifications}</p>
-                  </details>}
-                  {item.installationLocation && <p>{item.installationLocation}</p>}
-                  {product && record?.status !== 'Approved' && <p>Kho hiện tại: {product.availableQuantity} · Tổng đề xuất: {quantity}</p>}
-                  {product && record?.status !== 'Approved' && product.availableQuantity < quantity && <p role="alert">Kho hiện tại không đủ cho đề xuất này.</p>}
-                  {product && item.monthlyRentVnd != null && product.estimatedMonthlyRentVnd !== item.monthlyRentVnd &&
-                    <p>Giá hiện hành: {formatVnd(product.estimatedMonthlyRentVnd)}/thiết bị/tháng.</p>}
-                </div>
-                <ReviewFacts fields={[
-                  ['Số lượng', item.quantity], ['Đơn giá thuê/tháng', formatVnd(item.monthlyRentVnd)],
-                  ['Thời hạn thuê', zone.rentalMonths ? zone.rentalMonths + ' tháng' : '—'],
-                  ['Thành tiền', formatVnd(rentalAmount([item], zone.rentalMonths ?? 0))],
-                ]} />
-              </li>
-            })}</ul>}
-            <ReviewFacts className="report-review-stats" fields={[
-              ['Thời hạn thuê', zone.rentalMonths ? `${zone.rentalMonths} tháng` : null],
-              ['Chi phí mỗi tháng', formatVnd(monthlyRental(zone))],
-              ['Tổng tiền thuê Zone', formatVnd(periodRental(zone))],
-            ]} />
-            <CropFlexFacts zone={zone} showRental={false} />
-        </div>
-      })}
+      ]} />}
+      {!compactZones && zones.filter(zone => zone.key === deviceZoneKey).map(renderZoneDevices)}
       {bySku.size > 0 && <><h4>Tổng hợp thiết bị theo SKU</h4>
         <DataTable caption="Tổng hợp thiết bị theo SKU" rows={[...bySku.values()]} vietnamese
           columns={[{ key: 'sku', header: 'SKU' }, { key: 'name', header: 'Tên thiết bị' }, { key: 'quantity', header: 'Tổng số lượng', align: 'end' }]} /></>}
@@ -617,18 +835,28 @@ function ReportReview({ row, record, content, surveyChannel, products, admin, ve
       <h3>Phiên bản báo cáo</h3>
       {previous && <ReportRevisionChanges consultationId={row.id} previous={previous} content={content} />}
       <DataTable caption="Lịch sử báo cáo" rows={versions} rowKey="id" vietnamese columns={[
-        { key: 'revision', header: 'Phiên bản', render: (revision, item) => <Link to={'/app/consultations/' + row.id + '/survey/' + item.id}>
+        { key: 'revision', header: 'Phiên bản', render: (revision, item) => <Link to={'/app/consultations/' + row.id +
+          (inlineReport ? '?section=survey&reportId=' : '/survey/') + item.id}>
           Phiên bản {revision}</Link> },
-        { key: 'status', header: 'Trạng thái', render: value => reportStatus[value] ?? value },
+        { key: 'status', header: 'Trạng thái', render: value => reportStatus[value] ?? 'Không xác định' },
         { key: 'submittedAt', header: 'Thời điểm gửi', render: value => value ? time(value) : '—' },
         { key: 'reviewNote', header: 'Ghi chú xử lý' },
       ]} />
     </section>}
-    {visible('zone') && !!record?.surveyChecks?.length && <section className="report-review-section">
+    {visible('zone') && !!(draftChecks ?? record?.surveyChecks)?.length && <section className="report-review-section">
       <h3>Thông tin cần xác minh</h3>
       {zones.map(zone => <span key={zone.key} id={'report-verify-' + zone.key} />)}
-      <VerificationTable verification={{ checks: record.surveyChecks, results: record.approvedVerification?.results ?? [] }} />
+      <VerificationTable clientPageSize={compactZones ? 5 : undefined}
+        verification={{ checks: draftChecks ?? record?.surveyChecks, results: record?.approvedVerification?.results ?? [] }} />
     </section>}
+    {admin && <nav className="report-review-tab-footer" aria-label="Chuyển mục báo cáo">
+      {previousTab && <button type="button" className="app-ui-button" onClick={() => changeTabFromFooter(previousTab[0])}>
+        ← {previousTab[1]}
+      </button>}
+      {nextTab && <button type="button" className="app-ui-button report-review-next" onClick={() => changeTabFromFooter(nextTab[0])}>
+        {nextTab[1]} →
+      </button>}
+    </nav>}
   </div>
 }
 
@@ -637,7 +865,7 @@ export function useConsultationReports(id, enabled = true, focusReportId = null)
 }
 
 export default function OnlineConsultationReport({ row, editable, admin, canReview = admin, editorHandle, processingVersion = 0, surveyChannel = 'ONLINE',
-  hideWhenEmpty = false, arrivalImages = [], canSubmit = true, submitBlockedReason, onSubmitted, onReviewed, mode, title, reportId, reportQuery, adjustment }) {
+  hideWhenEmpty = false, arrivalImages = [], canSubmit = true, submitBlockedReason, onSubmitted, onReviewed, mode, title, reportId, reportQuery, adjustment, inlineReport }) {
   const navigate = useNavigate()
   const expansionQuery = useConsultationExpansion(row.zoneExpansionId ? row.id : null)
   const expansion = expansionQuery.data
@@ -662,7 +890,6 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
   const policyQuery = useApiQuery(policyPath, signal => api.request(policyPath, { signal, toast: false }), Boolean(form && editable && !admin))
   const policy = validReportCropFlexPolicy(policyQuery.data) ? policyQuery.data : null
   const [comparisonPolicy, setComparisonPolicy] = useState(null)
-  const [placementZone, setPlacementZone] = useState('')
   const [step, setStep] = useState(0)
   const [collapsed, setCollapsed] = useState(false)
   const [collapseDialog, setCollapseDialog] = useState(false)
@@ -690,9 +917,6 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [fieldPosition, setFieldPosition] = useState(null)
   const [outsideBoundaryWarning, setOutsideBoundaryWarning] = useState(false)
-  const [testGpsEnabled, setTestGpsEnabled] = useState(false)
-  const [testGpsAccuracy, setTestGpsAccuracy] = useState(5)
-  const [simulatedPosition, setSimulatedPosition] = useState(null)
   const [collectionChoice, setCollectionChoice] = useState(null)
   const [drawZoneChoice, setDrawZoneChoice] = useState(false)
   const [locatingFieldPoint, setLocatingFieldPoint] = useState(false)
@@ -710,6 +934,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
   const [resumeMap, setResumeMap] = useState(null)
   const mapDraftHandle = useRef(null)
   const [permissionLost, setPermissionLost] = useState(false)
+  const [confirmedFarmRental, setConfirmedFarmRental] = useState(null)
   const editingRecord = useRef(null)
   const editorProcessingVersion = useRef(0)
   const mutation = useRef(false)
@@ -847,7 +1072,6 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     setFieldBoundary(surveyChannel === 'ON_SITE' ? restorePoints(workspace?.fieldBoundary) : null)
     setBoundaryEdit(restorePoints(workspace?.boundaryEdit))
     setFieldPosition(null)
-    setSimulatedPosition(null)
     promptedPolicy.current = null
     setShowSubmitIssues(false)
     setServerSubmitIssues([])
@@ -915,7 +1139,11 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
   }
 
   function focusField(name, scope = reportRef.current) {
-    requestAnimationFrame(() => scope?.querySelector('[data-report-field="' + name + '"]')?.focus())
+    requestAnimationFrame(() => {
+      const field = scope?.querySelector('[data-report-field="' + name + '"]')
+      const control = field?.matches('.ant-picker') ? field.querySelector('input') : field
+      control?.focus()
+    })
   }
 
   function goTo(next) {
@@ -970,7 +1198,8 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     const wholeFarm = key === 'farm'
     update({
       ...form,
-      ...(wholeFarm ? { boundary: null, fieldPoints: null, fieldClosure: null, boundaryMethod: null, polygonAreaM2: null } : {}),
+      ...(wholeFarm ? { boundary: null, fieldPoints: null, fieldClosure: null, boundaryMethod: null, polygonAreaM2: null,
+        verifiedFarmChecks: withoutCheck(form.verifiedFarmChecks, 'boundary') } : {}),
       zones: wholeFarm ? [] : form.zones.filter(zone => zone.key !== key),
     })
     if (wholeFarm || zoneEditor?.value.key === key) {
@@ -1036,8 +1265,9 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
       setDirty(true)
       return
     }
-    update(key === 'farm' ? { ...form, ...fields }
-      : { ...form, zones: form.zones.map(zone => zone.key === key ? { ...zone, ...fields } : zone) })
+    update(key === 'farm' ? { ...form, ...fields, verifiedFarmChecks: withoutCheck(form.verifiedFarmChecks, 'boundary') }
+      : { ...form, zones: form.zones.map(zone => zone.key === key
+        ? { ...zone, ...fields, verifiedChecks: withoutCheck(zone.verifiedChecks, 'boundary') } : zone) })
   }
 
   function saveBoundaryEdit(continueWith) {
@@ -1089,6 +1319,18 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     if (!canSubmit) add('Tiến độ khảo sát', submitBlockedReason ?? 'Hồ sơ chưa ở trạng thái cho phép gửi báo cáo.')
     if (reading || locatingFieldPoint) add('Thao tác đang xử lý', 'Chờ xử lý xong ảnh hoặc tọa độ rồi thử lại.')
     if (currentWorkspace() || mapMode) add('Bản nháp đang chỉnh sửa', 'Hoàn tất hoặc hủy thao tác trên khu vực hay ranh giới trước khi gửi.', 1)
+    if (legacyFarmItems.length)
+      add('Thiết bị cấp trang trại', 'Chuyển UAV và UAV Gateway ra khỏi các khu vực trước khi gửi.', 1, 'farmDevices')
+    const farm = form.farmDevices ?? emptyFarmDevices
+    if (showFarmDevices && (!farmDefaultsReady || farm.devices.length !== 2 ||
+      defaultFarmRoles.some(role => !farm.devices.some(item => item.deploymentRole === role && item.quantity === 1))))
+      add('Thiết bị cấp trang trại', 'Mỗi trang trại cần một UAV và một UAV Gateway khả dụng trước khi gửi.', 1, 'farmDevices')
+    for (const item of farm.devices) {
+      const product = catalogById.get(item.publicContentId)
+      const scope = item.sku ?? product?.sku ?? 'Thiết bị cấp trang trại'
+      if (catalog.data && (!product || item.quantity > product.availableQuantity))
+        add(scope, 'Kiểm tra SKU và số lượng còn khả dụng trong danh mục cho thuê.', 1, 'farmDevices')
+    }
     for (const [field, message] of Object.entries(farmSubmissionFields(form, surveyChannel === 'ON_SITE')))
       if (!expansion || field === 'requestedInstallationAt') add('Thông tin trang trại', message, 0, field)
     if (!form.boundary) add('Bản đồ và ranh giới', 'Chưa xác định ranh giới trang trại trên bản đồ.', 1)
@@ -1138,6 +1380,14 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
   function editIssue({ target, zoneKey, field, message }) {
     setStep(target)
     setError('')
+    if (field === 'farmDevices' && showFarmDevices) {
+      requestAnimationFrame(() => {
+        const section = reportRef.current?.querySelector('[data-report-field="farmDevices"]')
+        section?.scrollIntoView({ block: 'start' })
+        section?.focus({ preventScroll: true })
+      })
+      return
+    }
     if (target === 1 && (!zoneKey || field === 'boundary')) {
       setSelected(zoneKey ?? 'farm')
       requestAnimationFrame(() => reportRef.current?.querySelector('.online-map-heading')?.scrollIntoView?.({ block: 'center' }))
@@ -1177,7 +1427,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     setSubmitDialog(false)
     setUnconfirmedSubmit(null)
     setShowReport(true)
-    showToast('success', () => <div><strong>Gửi báo cáo thành công</strong><div>Báo cáo đã được gửi đến Admin phê duyệt.</div></div>,
+    showToast('success', () => <div><strong>Gửi báo cáo thành công</strong><div>Báo cáo đã được gửi đến quản trị viên phê duyệt.</div></div>,
       { toastId: 'online-report-submitted-' + saved.id + '-' + saved.version })
     onSubmitted?.()
   }
@@ -1229,7 +1479,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     } : null
   }
 
-  async function save(submit = false, confirmedPricing = null) {
+  async function save(submit = false, confirmedPricing = null, draftSuccessMessage = 'Đã lưu bản nháp') {
     if (submit && adjustment && !adjustmentPricesReady) return false
     if (submit && unconfirmedSubmit) return checkSubmissionStatus()
     if (submit && !mutation.current && form && !permissionLost && submissionIssues().length) {
@@ -1297,7 +1547,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
           return await reconcileSubmission(attempt)
         completeSubmission(saved)
       } else {
-        showToast('success', 'Đã lưu bản nháp', { toastId: 'online-report-draft' })
+        showToast('success', draftSuccessMessage, { toastId: 'online-report-draft' })
       }
       return true
     } catch (err) {
@@ -1389,15 +1639,17 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
       checkedBoundary(boundaryEdit.target, shape)
     } catch (err) { boundaryWarning = boundaryError(err) }
   }
-  const testGpsAvailable = import.meta.env.DEV || import.meta.env.VITE_ENABLE_GPS_TEST === 'true'
   const change = (key, value) => {
     const next = { ...form, [key]: value }
+    const check = { address: 'address', crop: 'crop', description: 'conditions', monitoringNeeds: 'monitoring' }[key]
+    if (check && form.verifiedFarmChecks) next.verifiedFarmChecks = withoutCheck(form.verifiedFarmChecks, check)
     if (expansion && key === 'requestedInstallationAt') next.zones = next.zones.map(zone => applyTerm(zone, value))
     update(next)
     if (fieldErrors[key] && !farmSubmissionFields(next, surveyChannel === 'ON_SITE')[key])
       setFieldErrors(({ [key]: cleared, ...errors }) => errors)
   }
   const zoneDraft = zoneEditor?.value
+  const observedZone = zoneDraft?.verification === 'ON_SITE_OBSERVED'
   const otherZones = form?.zones.filter(zone => zone.key !== zoneDraft?.key) ?? []
   const selectedDevices = zoneDraft?.deviceRecommendations ?? []
   const hiddenConflict = activeMeasurement && selectedDevices.some(item => {
@@ -1407,7 +1659,8 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
         item.quantity > product.availableQuantity - proposedQuantity(otherZones, product.id))
   })
   const changeZone = (key, value) => {
-    const check = { cropCondition: 'crop', power: 'power', powerNotes: 'power', terrain: 'terrain' }[key]
+    const check = { name: 'name', crop: 'crop-type', growth: 'growth', description: 'description', cropCondition: 'crop',
+      power: 'power', powerNotes: 'power', terrain: 'terrain' }[key]
     setZoneEditor(editor => ({ ...editor, value: { ...editor.value, [key]: value,
       ...(check && editor.value.verifiedChecks ? { verifiedChecks: editor.value.verifiedChecks.filter(item => item !== check) } : {}),
     } }))
@@ -1440,6 +1693,34 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
   const formAllowed = editable && !permissionLost && (!latest || ['Draft', 'Returned'].includes(latest.status))
   const sourceReport = adjustment ? rows.find(item => item.id === adjustment.sourceReportId) : null
   const catalogById = new Map((catalog.data ?? []).map(item => [item.id, item]))
+  const isFarmItem = item => farmDeviceRole(catalogById.get(item.publicContentId)?.deploymentRole ?? item.deploymentRole)
+  const legacyFarmItems = (form?.zones ?? []).flatMap(zone => (zone.deviceRecommendations ?? []).filter(isFarmItem))
+  const showFarmDevices = form && !form.isCropConversion && !form.isZoneExpansion && !expansion && !adjustment
+  const farm = form?.farmDevices ?? emptyFarmDevices
+  const farmDefaults = defaultFarmRoles.map(role => {
+    const candidates = (catalog.data ?? []).filter(product => product.deploymentRole === role && product.availableQuantity > 0)
+    const preferred = [...farm.devices, ...legacyFarmItems].find(item =>
+      candidates.some(product => product.id === item.publicContentId))
+    return candidates.find(product => product.id === preferred?.publicContentId) ??
+      candidates.sort((left, right) => left.id - right.id)[0]
+  })
+  const farmDefaultsReady = Boolean(!catalog.error && farmDefaults.every(Boolean))
+  const farmRentalKey = JSON.stringify([row.id, (form?.farmDevices?.devices ?? []).map(item =>
+    [item.publicContentId, item.quantity, item.priceRevision, item.monthlyRentVnd])])
+
+  useEffect(() => {
+    if (!showFarmDevices || !formAllowed || !farmDefaultsReady || busy || zoneEditor) return
+    const devices = farmDefaults.map(product => ({ publicContentId: product.id, ...recommendationDetails(product), quantity: 1 }))
+    const devicesMatch = farm.devices.length === 2 && devices.every(item => farm.devices.some(existing =>
+      existing.publicContentId === item.publicContentId && existing.quantity === 1 && existing.deploymentRole === item.deploymentRole &&
+      existing.priceRevision === item.priceRevision && existing.monthlyRentVnd === item.monthlyRentVnd))
+    if (devicesMatch && !farm.landingPoints.length && !farm.gatewayMounts.length && !legacyFarmItems.length) return
+    const zones = form.zones.map(zone => ({ ...zone, deviceRecommendations: (zone.deviceRecommendations ?? []).filter(item => !isFarmItem(item)) }))
+    const devicePoints = form.devicePoints?.filter(point =>
+      !form.zones.some(zone => zone.key === point.zoneKey &&
+        zone.deviceRecommendations?.some(item => item.publicContentId === point.publicContentId && isFarmItem(item))))
+    update({ ...form, zones, devicePoints, farmDevices: { ...emptyFarmDevices, devices, pricing: devicesMatch ? farm.pricing : null } })
+  })
   const adjustmentPricing = adjustment && form && !catalog.error && catalog.data &&
     form.zones.every(zone => zone.deviceRecommendations?.length && zone.deviceRecommendations.every(item => catalogById.has(item.publicContentId))) &&
     (!form.zones.some(zone => paidCropFlex(zone.cropFlex)) || policy && !policyQuery.error) ? {
@@ -1482,6 +1763,8 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
   </button>
   const saveInZone = dedicatedEditor && zoneEditor && !zonePaused
 
+  const installationTime = vietnamDateTimeInput(installationDate(form?.requestedInstallationAt))
+
   return <SectionCard className="online-report"
     title={title ?? <><Icon name="report" size={17} /> Báo cáo khảo sát và đề xuất kỹ thuật</>}
     description={mode && ('Yêu cầu #' + row.id + ' · Tư vấn ' + (surveyChannel === 'ON_SITE' ? 'tại vườn' : 'trực tuyến') +
@@ -1502,7 +1785,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     <div className="management-form" ref={reportRef}>
     <ApiState vietnamese {...query} />
     <ApiState vietnamese {...expansionQuery} />
-    {expansion && <p><Link to={zoneExpansionPath(expansion.id)}>Thuê cho Zone mới</Link> · {expansion.farmName} · HĐ-{expansion.contractId}</p>}
+    {expansion && <p><Link to={zoneExpansionPath(expansion.id)}>Thuê cho khu vực mới</Link> · {expansion.farmName} · HĐ-{expansion.contractId}</p>}
     {(!zoneEditor || zonePaused) && <ApiState vietnamese {...catalog} />}
     {formAllowed && latest?.status === 'Draft' && surveyChannel === 'ON_SITE' && latest.content.surveyChannel === 'ONLINE' &&
       <p>Vui lòng kiểm tra thông tin trang trại, ranh giới và từng khu vực trong bản nháp theo kết quả khảo sát thực tế.</p>}
@@ -1534,23 +1817,36 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
         else { setView(Number(e.target.value)); setShowReport(true); setDecision(null) }
       }}>
         {rows.map(r => <option key={r.id} value={r.id}>Phiên bản {r.revision} · {reportStatus[r.status]}</option>)}</select></label>}
-      {record && (dedicatedView || showReport) && <ReportReview key={record.id} row={row} record={record} admin={admin} versions={record.history ?? rows} surveyChannel={record.content.surveyChannel}
+      {record && (dedicatedView || showReport) && <ReportReview key={record.id} row={row} record={record} admin={admin} inlineReport={inlineReport} versions={record.history ?? rows} surveyChannel={record.content.surveyChannel}
         content={{ ...record.content, images: surveyImages(record.content) }} products={catalog.data ?? []} />}
       {adjustment && record && <AdjustmentComparison source={sourceReport} content={record.content}
         adjustment={adjustment} depositPolicy={admin ? depositPolicy.data : null} />}
       {adjustment && admin && <ApiState vietnamese {...depositPolicy} />}
       {canReview && !permissionLost && record?.id === latest?.id && record?.status === 'Pending' && <>
-        <div className="online-report-controls">
+        <div className="online-report-controls report-review-decisions">
           <button type="button" className="app-ui-button app-ui-button--primary" onClick={() => setDecision('approve')}>Phê duyệt báo cáo</button>
           <button type="button" className="app-ui-button" onClick={() => setDecision('return')}>{dedicatedView ? 'Trả lại báo cáo' : 'Yêu cầu chỉnh sửa'}</button>
         </div>
-        {decision && <ManagementDialog title={decision === 'approve' ? 'Xác nhận phê duyệt' : 'Yêu cầu chỉnh sửa'}
+        {decision && <ManagementDialog className="report-decision-dialog" title={<>
+          <span className="report-decision-icon" data-tone={decision === 'approve' ? 'success' : 'warning'}>
+            <Icon name={decision === 'approve' ? 'check' : 'pencil'} size={22} />
+          </span>
+          {decision === 'approve' ? 'Xác nhận phê duyệt' : 'Trả lại báo cáo'}
+        </>}
           closeLabel="Đóng hộp thoại" closeDisabled={busy} onClose={() => { if (!busy) { setDecision(null); setNote(''); setError('') } }}>
-          {error && <p role="alert">{error}</p>}
-          <label>{decision === 'approve' ? 'Ghi chú (tùy chọn)' : 'Lý do chỉnh sửa'}<textarea maxLength={2000} value={note} onChange={e => setNote(e.target.value)} /></label>
+          <div className="report-decision-body">
+          {error && <p role="alert" className="online-field-error">{error}</p>}
+          <label>{decision === 'approve' ? 'Ghi chú (tùy chọn)' : 'Lý do trả lại (bắt buộc)'}
+            <textarea rows={3} maxLength={2000} value={note} disabled={busy} required={decision === 'return'}
+              placeholder={decision === 'approve' ? 'Nhập ghi chú (nếu có)…' : 'Nhập nội dung cần chỉnh sửa…'}
+              onChange={e => setNote(e.target.value)} /></label>
           <div className="online-report-controls">
             <button type="button" className="app-ui-button" disabled={busy} onClick={() => { setDecision(null); setNote('') }}>Hủy</button>
-            <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy || decision === 'return' && !note.trim() || Boolean(adjustment && decision === 'approve' && (!depositPolicy.data || depositPolicy.loading || depositPolicy.error))} onClick={review}>{busy ? 'Đang xử lý…' : 'Xác nhận'}</button>
+            <button type="button" className="app-ui-button app-ui-button--primary" disabled={busy || decision === 'return' && !note.trim() || Boolean(adjustment && decision === 'approve' && (!depositPolicy.data || depositPolicy.loading || depositPolicy.error))} onClick={review}>
+              {!busy && decision === 'approve' && <Icon name="check" size={17} />}
+              {busy ? 'Đang xử lý…' : decision === 'approve' ? 'Xác nhận' : 'Xác nhận trả lại'}
+            </button>
+          </div>
           </div>
         </ManagementDialog>}
       </>}
@@ -1567,21 +1863,38 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
       {adjustment && <><p>Nội dung khách yêu cầu: {adjustment.reason}</p><p>Giá danh mục và phí gói hiển thị để tham khảo trước khi chốt phương án.</p></>}
       {step === 0 && <FarmFields {...(adjustment ? { disabled: true, className: "online-report-fieldset" } : {})}>
         <Intake row={row} />
-        {expansion ? <p>Ranh giới chính thức của trang trại và các Zone hiện có được dùng để đối chiếu.</p> : <div className="online-report-fields">
+        {expansion ? <p>Ranh giới chính thức của trang trại và các khu vực hiện có được dùng để đối chiếu.</p> : <div className="online-report-fields">
           {[['farmName', 'Tên trang trại'], ['address', 'Địa chỉ trang trại'], ['declaredArea', 'Diện tích khai báo', 'number'],
             ['areaUnit', 'Đơn vị', undefined, { ha: 'ha', m2: 'm²' }], ['crop', 'Cây trồng chính'],
-            ['verification', 'Nguồn thông tin', undefined, allowedSources], ['description', 'Tình trạng trang trại', 'textarea'],
+            ['verification', 'Nguồn thông tin', undefined, allowedSources],
+            ...(surveyChannel !== 'ON_SITE' || form.isCropConversion ? [['description', 'Tình trạng trang trại', 'textarea']] : []),
             ['monitoringNeeds', 'Nhu cầu giám sát', 'textarea']].map(([name, label, type, options]) =>
             <Field key={name} {...{ name, label, type, options }} record={form} change={change} error={fieldErrors[name]} placeholder={farmFieldPlaceholders[name]} />)}
         </div>}
         <div className="online-report-fields">
-          <Field name="requestedInstallationAt" label="Thời gian lắp đặt mong muốn" type="datetime-local" change={change} error={fieldErrors.requestedInstallationAt}
-            record={{ requestedInstallationAt: hasTimeZone(form.requestedInstallationAt)
-              ? vietnamDateTimeInput(form.requestedInstallationAt) : form.requestedInstallationAt }} />
+          <label>Thời gian lắp đặt mong muốn
+            <DatePicker className="online-report-installation-picker" size="large"
+              data-report-field="requestedInstallationAt" aria-label="Thời gian lắp đặt mong muốn"
+              aria-invalid={fieldErrors.requestedInstallationAt ? true : undefined}
+              status={fieldErrors.requestedInstallationAt ? 'error' : undefined}
+              disabled={Boolean(adjustment)} placeholder="Chọn ngày và giờ"
+              format="DD/MM/YYYY HH:mm" showTime={{ format: 'HH:mm' }} showNow={false}
+              disabledDate={date => date.isBefore(earliestInstallationMinute(), 'day')}
+              disabledTime={disabledInstallationTime}
+              value={installationTime ? dayjs(installationTime) : null}
+              onChange={value => {
+                const next = value?.format('YYYY-MM-DDTHH:mm') ?? ''
+                if (!next || installationDate(next)?.getTime() > Date.now()) change('requestedInstallationAt', next)
+              }} />
+            {fieldErrors.requestedInstallationAt && <small className="online-field-error" role="alert">{fieldErrors.requestedInstallationAt}</small>}
+          </label>
         </div>
         <EvidenceImages vietnamese surveyUpload={surveyChannel === 'ON_SITE'} images={form.images}
           validateSelection={surveyChannel === 'ON_SITE' ? validateSurveySelection : undefined}
           onChange={images => change('images', images)} onBusyChange={setReading} />
+        {surveyChannel === 'ON_SITE' && !expansion && !form.isCropConversion &&
+          <VerificationChoices fields={farmCheckFields(form)} checks={farmChecks(form)}
+            change={checks => change('verifiedFarmChecks', checks)} />}
       </FarmFields>}
       {step === 1 && <div className="online-report-grid">
         {adjustment ? <>
@@ -1610,24 +1923,11 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
           {!form.boundary && <p role="status">Xác định ranh giới trang trại trước khi thêm khu vực hoặc tiếp tục.</p>}
         </div>
         {surveyChannel === 'ON_SITE' && <div className="field-boundary-controls">
-          {testGpsAvailable && <div className="app-ui-actions">
-            <label className="management-check">
-              <input type="checkbox" checked={testGpsEnabled} onChange={event => {
-                setTestGpsEnabled(event.target.checked)
-                setSimulatedPosition(null)
-                setFieldPosition(null)
-              }} /> Chế độ kiểm thử GPS
-            </label>
-            {testGpsEnabled && <label>Sai số mô phỏng (m)
-              <input type="number" min="0" step="1" value={testGpsAccuracy}
-                onChange={event => setTestGpsAccuracy(Math.max(0, Number(event.target.value) || 0))} />
-            </label>}
-          </div>}
           {!fieldBoundary && <div className="app-ui-actions">
              {!expansion && <button type="button" className="app-ui-button" disabled={Boolean(mapMode || zoneEditor)}
                onClick={() => setCollectionChoice({ target: 'farm', method: 'GPS', reuse: true })}>Thu thập ranh giới trang trại</button>}
              <button type="button" className="app-ui-button" disabled={Boolean(!form.boundary || mapMode || zoneEditor)}
-               onClick={() => setCollectionChoice({ target: form.zones.length >= zoneLimit ? (zoned ?? form.zones[0]).key : '', method: 'GPS', reuse: true })}>Thu thập ranh giới Zone</button>
+               onClick={() => setCollectionChoice({ target: form.zones.length >= zoneLimit ? (zoned ?? form.zones[0]).key : '', method: 'GPS', reuse: true })}>Thu thập ranh giới khu vực</button>
            </div>}
           {fieldBoundary && <FieldBoundaryEditor initialMethod={fieldBoundary.method} name={fieldBoundary.target === 'farm' ? 'Trang trại' : newZone?.name ?? form.zones.find(zone => zone.key === fieldBoundary.target)?.name}
             points={fieldBoundary.points}
@@ -1636,7 +1936,6 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
             pendingPoint={fieldBoundary.pendingPoint} replacementPointId={fieldBoundary.replacementPointId}
             closureCandidate={fieldBoundary.closure}
             outsideWarning={outsideBoundaryWarning}
-            simulatedPosition={testGpsEnabled ? simulatedPosition : null}
             acceptsPoint={fieldBoundary.target === 'farm' ? undefined : point => Boolean(form.boundary && isPointInsidePolygon(point, form.boundary))}
             onOutsideChange={outside => setOutsideBoundaryWarning(outside)}
             onPendingChange={pending => setFieldBoundary(current => current ? { ...current, pendingPoint: pending?.point ?? null,
@@ -1659,8 +1958,6 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
           onFarmPosition={expansion ? undefined : position => update({ ...form, latitude: position.latitude, longitude: position.longitude })}
           fieldBoundary={fieldBoundary} directBoundary={directBoundary} editingBoundary={Boolean(boundaryEdit)} fieldPosition={fieldPosition}
           onDrawFarm={() => afterBoundaryEdit(() => { setSelected('farm'); setDrawTarget('farm') })}
-          testGpsEnabled={testGpsAvailable && testGpsEnabled}
-          testGpsAccuracy={testGpsAccuracy}
           onFieldPointDrag={(target, id, latitude, longitude) => {
             const active = fieldBoundary ?? directBoundary
             const point = active?.points.find(item => item.id === id)
@@ -1689,26 +1986,28 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
               Boolean(form.boundary) && !isPointInsidePolygon({ latitude, longitude }, form.boundary))
             setDirty(true)
           }}
-          onTestPosition={position => {
-            setSimulatedPosition(position)
-            setFieldPosition({ ...position, source: 'SIMULATED' })
-          }}
           drawTarget={drawTarget} onDrawStart={() => setDrawTarget(null)} onDrawCancel={() => setNewZone(null)} onDrawZone={() => afterBoundaryEdit(() => zoned ? setDrawZoneChoice(true) : addZone(true))} onModeChange={setMapMode} onZoneDetails={fieldBoundary || boundaryEdit ? undefined : openZone}
           draftHandle={mapDraftHandle} resumeDraft={resumeMap} onResumeDraft={setResumeMap} savingDraft={busy}
           draftError={mapMode && !collapseDialog ? error : undefined} />
+        {showFarmDevices && <FarmDeviceEditor content={form} products={catalog.data ?? []} configured={farmDefaultsReady}
+          saving={busy} confirmed={confirmedFarmRental === farmRentalKey}
+          disabled={Boolean(reading || locatingFieldPoint || mapMode || fieldBoundary || boundaryEdit || zoneEditor)}
+          onConfirm={async () => {
+            if (await save(false, null, 'Đã lưu đề xuất thuê UAV và UAV Gateway')) setConfirmedFarmRental(farmRentalKey)
+          }} />}
         {collectionChoice && (() => {
           const { target, method, reuse } = collectionChoice
           const object = target === 'farm' ? form : form.zones.find(zone => zone.key === target)
           const vertices = boundaryVertices(object?.boundary, object?.fieldPoints)
           const changeChoice = fields => setCollectionChoice(current => ({ ...current, ...fields }))
-          const title = target === 'farm' ? 'Thu thập ranh giới trang trại' : 'Thu thập ranh giới ' + (object?.name || 'Zone')
+          const title = target === 'farm' ? 'Thu thập ranh giới trang trại' : 'Thu thập ranh giới ' + (object?.name || 'khu vực')
           return <ManagementDialog title={title} className="boundary-collection-dialog"
             closeLabel="Đóng hộp thoại" onClose={() => setCollectionChoice(null)}>
             <div className="boundary-collection-body">
               {target === 'farm' ? <div className="boundary-collection-target"><span>Đối tượng thu thập</span><strong>Trang trại</strong></div>
                 : <label className="boundary-collection-target"><span>Đối tượng thu thập</span>
                 <select value={target} onChange={event => changeChoice({ target: event.target.value, reuse: true })}>
-                  <option value="" disabled={form.zones.length >= zoneLimit}>Tạo Zone mới</option>
+                  <option value="" disabled={form.zones.length >= zoneLimit}>Tạo khu vực mới</option>
                   {form.zones.map(zone => <option key={zone.key} value={zone.key}>{zone.name}</option>)}
                 </select>
               </label>}
@@ -1759,7 +2058,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
               setDrawZoneChoice(false); setDrawTarget(zoned.key)
             }}>{zoned.boundary ? 'Vẽ lại' : 'Bổ sung ranh giới'} · {zoned.name}</button>}
             <button type="button" className="app-ui-button app-ui-button--primary" disabled={form.zones.length >= 100}
-              onClick={() => { setDrawZoneChoice(false); addZone(true) }}>Vẽ Zone mới</button>
+              onClick={() => { setDrawZoneChoice(false); addZone(true) }}>Vẽ khu vực mới</button>
           </div>
         </ManagementDialog>}
         {boundaryEdit && <div className="online-report-controls" aria-label="Thay đổi ranh giới">
@@ -1783,28 +2082,35 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
             </dl>
             <BoundaryPointList shape={form} />
             {form.boundary && zonesHa(form.zones) - polygonHa(form.boundary) > .0001 &&
-              <p role="alert">Tổng diện tích khu vực vượt diện tích Farm đo từ bản đồ.</p>}
+              <p role="alert">Tổng diện tích khu vực vượt diện tích nông trại đo từ bản đồ.</p>}
           </div>
-          <section className="online-zone-list" aria-label="Danh sách Zone">
+          <section className="online-zone-list" aria-label="Danh sách khu vực">
             <header><h3>Danh sách khu vực canh tác ({form.zones.length})</h3>
               <button type="button" className="app-ui-button app-ui-button--primary" aria-haspopup="dialog"
                 ref={addZoneRef} onClick={() => afterBoundaryEdit(() => setZoneDialog(true))} disabled={!form.boundary || Boolean(mapMode || fieldBoundary) || form.zones.length >= zoneLimit}>
                 <Icon name="plus" size={16} /> Thêm khu vực
               </button></header>
             {form.zones.length ? <ul>{form.zones.map(zone => <li key={zone.key}>
-              <button type="button" className="online-zone-row" aria-pressed={selected === zone.key}
-                disabled={Boolean(mapMode || fieldBoundary)} onClick={() => selectBoundary(zone.key)}>
-                <span className="online-zone-swatch" style={{ background: zoneColor(zone.key) }} />
-                <span><strong>{zone.name || 'Khu vực'}</strong><small>{zone.crop || 'Chưa ghi cây trồng'}</small></span>
-                <small>{ha(polygonHa(zone.boundary) ?? number(zone.declaredAreaHa))}</small>
-                <small className="online-zone-status">{zone.boundary ? 'Có ranh giới' : 'Chưa xác định ranh giới'} · {zone.name.trim() && (zone.boundary || number(zone.declaredAreaHa) > 0) ? 'Đủ thông tin cơ bản' : 'Cần bổ sung'}</small>
-              </button>
+              <div className="online-zone-card-actions">
+                <button type="button" className="online-zone-row" aria-pressed={selected === zone.key}
+                  disabled={Boolean(mapMode || fieldBoundary)} onClick={() => selectBoundary(zone.key)}>
+                  <span className="online-zone-swatch" style={{ background: zoneColor(zone.key) }} />
+                  <span><strong>{zone.name || 'Khu vực'}</strong><small>{zone.crop || 'Chưa ghi cây trồng'}</small></span>
+                  <small>{ha(polygonHa(zone.boundary) ?? number(zone.declaredAreaHa))}</small>
+                  <small className="online-zone-status">{zone.boundary ? 'Có ranh giới' : 'Chưa xác định ranh giới'} · {zone.name.trim() && (zone.boundary || number(zone.declaredAreaHa) > 0) ? 'Đủ thông tin cơ bản' : 'Cần bổ sung'}</small>
+                </button>
+                <button type="button" className="app-ui-button online-zone-edit-button" aria-haspopup="dialog"
+                  aria-label={`Chỉnh sửa ${zone.name || 'khu vực'}`} title={`Chỉnh sửa ${zone.name || 'khu vực'}`}
+                  disabled={Boolean(mapMode || fieldBoundary || busy)} onClick={() => afterBoundaryEdit(() => openZone(zone))}>
+                  <Icon name="pencil" size={16} />
+                </button>
+              </div>
               {zone.boundary && <p>{boundaryLabel(zone.boundary, zone.fieldPoints, zone.boundaryMethod)}</p>}
               <BoundaryPointList shape={zone} />
             </li>)}</ul> : <div className="online-zone-empty">
               <Icon name="polygon" size={26} />
-              <strong>Chưa có Zone</strong>
-              <p>Thêm Zone bằng cách vẽ ranh giới trên bản đồ hoặc nhập thông tin thủ công.</p>
+              <strong>Chưa có khu vực</strong>
+              <p>Thêm khu vực bằng cách vẽ ranh giới trên bản đồ hoặc nhập thông tin thủ công.</p>
             </div>}
           </section>
           {zoned && <div className="online-zone-actions">
@@ -1841,18 +2147,12 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
                   <p role="alert">Diện tích phải lớn hơn 0 và không vượt quá 10¹² ha.</p>}
               </div>}
               {zoneFields([['power', 'Nguồn điện', undefined, { '': 'Chọn tình trạng nguồn điện', ...power }], ['powerNotes', 'Ghi chú cấp nguồn', 'textarea']])}
-              {surveyChannel === 'ON_SITE' && <fieldset>
-                <legend>Đã kiểm tra tại vườn</legend>
-                {Object.entries({ crop: 'Tình trạng canh tác', power: 'Nguồn điện', terrain: 'Địa hình' }).map(([kind, label]) => {
-                  const marked = zoneDraft.verifiedChecks ?? []
-                  const available = kind === 'crop' ? zoneDraft.cropCondition?.trim()
-                    : kind === 'power' ? ['GRID', 'NO_GRID'].includes(zoneDraft.power) : zoneDraft.terrain?.trim()
-                  return <label key={kind} className="management-check"><input type="checkbox" disabled={!available}
-                    checked={Boolean(available && marked.includes(kind))} onChange={event =>
-                      changeZone('verifiedChecks', event.target.checked ? [...marked, kind] : marked.filter(item => item !== kind))} /> {label}</label>
-                })}
-              </fieldset>}
-            </div></fieldset>
+            </div>
+              {surveyChannel === 'ON_SITE' && <VerificationChoices fields={zoneCheckFields(zoneDraft)
+                .filter(([kind]) => !observedZone || kind === 'name' || !observedZoneCheckKinds.includes(kind))}
+                checks={zoneDraft.verifiedChecks ?? []} change={checks => changeZone('verifiedChecks', checks)}
+                automatic={observedZone ? observedZoneCheckKinds : []} />}
+            </fieldset>
             <fieldset data-report-field="devices" tabIndex={-1}><legend>Thiết bị đề xuất lắp đặt</legend>
               <ApiState vietnamese {...catalog} />
               <div className="online-measurement-filter">
@@ -1872,7 +2172,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
                 </>}
               </div>
               {hiddenConflict && <p role="alert">Thiết bị đã chọn có thay đổi giá hoặc tồn kho. Bỏ lọc để kiểm tra.</p>}
-              {(catalog.data ?? []).filter(product => matchesMeasurement(product, activeMeasurement)).map(product => {
+              {(catalog.data ?? []).filter(product => !farmDeviceRole(product.deploymentRole) && matchesMeasurement(product, activeMeasurement)).map(product => {
                 const items = zoneDraft.deviceRecommendations ?? []
                 const index = items.findIndex(item => item.publicContentId === product.id)
                 const item = items[index]
@@ -1897,7 +2197,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
                     </details>}
                     <p>{adjustment ? "Giá danh mục tham khảo: " : ""}{formatVnd(product.estimatedMonthlyRentVnd)}/thiết bị/tháng</p>
                     {adjustment && item?.monthlyRentVnd != null && <p>Giá đang lưu trong nháp: {formatVnd(item.monthlyRentVnd)}/tháng</p>}
-                    <p>Kho khả dụng: {product.availableQuantity} · Zone khác: {elsewhere} · Có thể đề xuất: {limit}</p>
+                    <p>Kho khả dụng: {product.availableQuantity} · khu vực khác: {elsewhere} · Có thể đề xuất: {limit}</p>
                     {quantity > limit && <p role="alert">Giảm số lượng để phù hợp với kho hiện tại.</p>}
                     {!adjustment && item && rentalPriceChanged(item, product) &&
                       <p role="alert">Giá thuê đã thay đổi. <button type="button" onClick={() => changeZone('deviceRecommendations', refreshRecommendationPrice(items, index, product))}>Dùng giá mới</button></p>}
@@ -1913,7 +2213,10 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
                   </div>
                 </div>
               })}
-              {catalog.data && !catalog.error && selectedDevices.filter(item => !catalog.data.some(product =>
+              {selectedDevices.some(isFarmItem) && <p role="alert">UAV và UAV Gateway thuộc trang trại. Mở phần Thiết bị dùng chung ở Tổng quan để chuyển, hoặc bỏ từng thiết bị tại đây.</p>}
+              {selectedDevices.filter(isFarmItem).map(item => <p key={item.publicContentId}>{item.sku ?? item.productName}{' '}
+                <button type="button" onClick={() => changeZone('deviceRecommendations', selectedDevices.filter(entry => entry !== item))}>Bỏ khỏi khu vực</button></p>)}
+              {catalog.data && !catalog.error && selectedDevices.filter(item => !isFarmItem(item) && !catalog.data.some(product =>
                 product.id === item.publicContentId)).map((item, index) =>
                 <p key={index} role="alert">{item.productName || 'Thiết bị đã lưu'} hiện không còn đủ tồn khả dụng, không phù hợp hoặc đã ngừng cung cấp. Hãy kiểm tra và điều chỉnh đề xuất.
                   <button type="button" onClick={() => changeZone('deviceRecommendations', zoneDraft.deviceRecommendations.filter(entry => entry !== item))}>Bỏ thiết bị</button></p>)}
@@ -1961,13 +2264,13 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
             <button type="button" disabled={!form.boundary} onClick={() => { setZoneDialog(false); addZone(true) }}>
               <span className="online-zone-illustration"><Icon name="polygon" size={42} /></span>
               <strong>Vẽ khu vực trên bản đồ</strong>
-              <span>{form.boundary ? 'Khi biết vị trí và ranh giới khu vực trồng cây.' : 'Vẽ ranh giới Farm trước để dùng lựa chọn này.'}</span>
+              <span>{form.boundary ? 'Khi biết vị trí và ranh giới khu vực trồng cây.' : 'Vẽ ranh giới nông trại trước để dùng lựa chọn này.'}</span>
             </button>
             <button type="button" onClick={() => { setZoneDialog(false); addZone() }}>
               <span className="online-zone-illustration online-zone-illustration--fields" aria-hidden="true">
-                <span>Tên Zone</span><span>Diện tích (ha)</span>
+                <span>Tên khu vực</span><span>Diện tích (ha)</span>
               </span>
-              <strong>Tạo Zone thủ công</strong>
+              <strong>Tạo khu vực thủ công</strong>
               <span>Áp dụng khi chưa xác định được ranh giới GPS.</span>
             </button>
           </div>
@@ -1977,20 +2280,11 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
       {adjustment && step === 2 && <AdjustmentComparison source={sourceReport}
         content={adjustmentPricing ?? form} adjustment={adjustment} preview />}
       {adjustment && step === 2 && !adjustmentPricing && <p role="alert">Kiểm tra thiết bị còn cung cấp và chính sách CropFlex trước khi xác nhận giá.</p>}
-      {!form.isCropConversion && step === 2 && form.zones.length > 0 &&
-        ((!adjustment && !form.isZoneExpansion) || form.devicePoints?.length > 0 || form.zones.some(zone =>
-          (zone.deviceRecommendations ?? []).some(item => ['SENSOR', 'SENSOR_GATEWAY'].includes(
-            catalogById.get(item.publicContentId)?.deploymentRole ?? item.deploymentRole)))) && <section className="report-review-section">
-        <label>Zone để đặt thiết bị<select value={form.zones.some(zone => zone.key === placementZone) ? placementZone : form.zones[0].key}
-          onChange={event => setPlacementZone(event.target.value)}>
-          {form.zones.map(zone => <option key={zone.key} value={zone.key}>{zone.name}</option>)}
-        </select></label>
-        <ProposedDeviceMap content={form} products={catalog.data ?? []}
-          zoneKey={form.zones.some(zone => zone.key === placementZone) ? placementZone : form.zones[0].key}
-          onChange={devicePoints => update(content => ({ ...content, devicePoints }))} />
-      </section>}
       {step === 2 && form.zones.map(zone => <ZoneConnectionWarnings key={zone.key} zone={zone} devicePoints={form.devicePoints} products={catalogById} hardware={hardware} />)}
-      {step === 2 && <ReportReview row={row} record={latest} content={form} surveyChannel={surveyChannel} products={catalog.data ?? []} />}
+      {step === 2 && <ReportReview row={row} record={latest} content={form} surveyChannel={surveyChannel} products={catalog.data ?? []}
+        compactZones
+        draftChecks={surveyChannel === 'ON_SITE' && !expansion && !adjustment && !form.isCropConversion
+          ? draftSurveyChecks(form, latest?.surveyChecks) : undefined} />}
       {!adjustment && step === 2 && stalePolicy && <p role="alert">Cần xác nhận chính sách CropFlex trước khi gửi. <button type="button" onClick={() => setComparisonPolicy(policy)}>Đối chiếu chính sách</button></p>}
       {!adjustment && step === 2 && paidZones.length > 0 && !policy && <p role="status">Chưa xác thực được chính sách CropFlex. <button type="button" onClick={policyQuery.reload}>Thử lại</button></p>}
       {step === 2 && submitFailure && <ReportWarning className="online-report-warning online-report-error" tabIndex={-1} ref={submitIssuesRef}>
@@ -2014,7 +2308,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
         <button type="button" className="app-ui-button app-ui-button--primary"
           disabled={busy || (step === 2 ? !canSubmit || Boolean(adjustment && !adjustmentPricesReady) : reading)}
           onClick={() => step === 2 ? confirmSubmit() : goTo(step + 1)}>{step === 2
-            ? busy ? 'Đang xử lý báo cáo…' : unconfirmedSubmit ? 'Kiểm tra trạng thái báo cáo' : 'Gửi Admin phê duyệt' : 'Tiếp tục'}<Icon name={step === 2 ? 'send' : 'chevron'} size={16} /></button>
+            ? busy ? 'Đang xử lý báo cáo…' : unconfirmedSubmit ? 'Kiểm tra trạng thái báo cáo' : 'Gửi quản trị viên phê duyệt' : 'Tiếp tục'}<Icon name={step === 2 ? 'send' : 'chevron'} size={16} /></button>
       </div>
     </fieldset>}
     {boundaryExit && <ManagementDialog title="Ranh giới có thay đổi chưa lưu" closeLabel="Đóng hộp thoại" onClose={() => setBoundaryExit(null)}>
@@ -2054,7 +2348,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     {comparisonPolicy && formAllowed && <CropFlexComparison zones={form.zones} editor={zoneEditor} drawingZone={newZone}
       policy={comparisonPolicy} dismiss={() => setComparisonPolicy(null)} confirm={acceptCropFlexPolicy} />}
     {pricingOpen && <ManagementDialog title="Xác nhận giá và CropFlex hiện hành"
-      description="Áp dụng giá và chính sách hiện hành cho toàn bộ Zone, kể cả các mục không đổi." closeDisabled={busy}
+      description="Áp dụng giá và chính sách hiện hành cho toàn bộ khu vực, kể cả các mục không đổi." closeDisabled={busy}
       onClose={() => { if (!busy) setPricingOpen(false) }}>
       <AdjustmentComparison source={sourceReport} content={adjustmentPricing ?? form} adjustment={adjustment} preview />
       <footer className="online-report-controls">
@@ -2064,7 +2358,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
       </footer>
       {error && <p role="alert">{error}</p>}
     </ManagementDialog>}
-    {submitDialog && <ManagementDialog title="Gửi báo cáo khảo sát để phê duyệt?" description="Admin sẽ xem xét thông tin trang trại và các khu vực đã ghi nhận." closeLabel="Đóng hộp thoại" closeDisabled={busy} onClose={() => { if (!busy) setSubmitDialog(false) }}>
+    {submitDialog && <ManagementDialog title="Gửi báo cáo khảo sát để phê duyệt?" description="Quản trị viên sẽ xem xét thông tin trang trại và các khu vực đã ghi nhận." closeLabel="Đóng hộp thoại" closeDisabled={busy} onClose={() => { if (!busy) setSubmitDialog(false) }}>
       {error && <p className="online-dialog-error" role="alert">{error}</p>}
       <p className="online-dialog-details">{form.farmName} · {form.zones.length} khu vực · {surveyChannel === 'ON_SITE' ? 'Khảo sát tại vườn' : 'Trực tuyến miễn phí · 0 đ'}</p>
       <footer><button type="button" className="app-ui-button" disabled={busy} onClick={() => setSubmitDialog(false)}>Kiểm tra lại</button>
@@ -2105,7 +2399,7 @@ function AdjustmentComparison({ source, content, adjustment, depositPolicy, prev
     <p>Nội dung khách yêu cầu: {adjustment.reason}</p>
     <DataTable vietnamese caption="Phương án nguồn và phương án điều chỉnh" rowKey="key"
       rows={content.zones} columns={[
-        { key: 'name', header: 'Zone' },
+        { key: 'name', header: 'Khu vực' },
         { key: 'previous', header: 'Phương án nguồn', render: (_, zone) => fields(source?.content?.zones?.find(item => item.key === zone.key)) },
         { key: 'current', header: preview ? 'Giá hiện hành tham khảo' : 'Phương án điều chỉnh', render: (_, zone) => fields(zone) },
       ]} />
