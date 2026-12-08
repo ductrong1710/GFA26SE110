@@ -58,6 +58,7 @@ function ServiceJobDetail({ jobId, parent }) {
   const selected = detail.data
   const setSelected = detail.replaceData
   const canWork = selected && can(P.SERVICE_JOBS_WORK) && selected.technicianId === user?.id
+  const canReview = can(P.SERVICE_JOBS_MANAGE)
   async function start() {
     if (pending) return
     setPending(true); setError('')
@@ -71,13 +72,14 @@ function ServiceJobDetail({ jobId, parent }) {
   const jobParams = new URLSearchParams(params)
   jobParams.delete('materials')
   jobParams.delete('materialPage')
+  jobParams.delete('movement')
   const jobUrl = listPath + '/' + jobId + (jobParams.size ? '?' + jobParams : '')
   const materialsUrl = new URL(jobUrl, window.location.origin)
   materialsUrl.searchParams.set('materials', 'list')
-  if (params.has('materials')) return selected && canWork
-    ? <ServiceMaterialRequests job={selected} parent={parent} jobUrl={jobUrl} userId={user.id} />
+  if (params.has('materials')) return selected && (canWork || canReview)
+    ? <ServiceMaterialRequests key={params.get('materials')} job={selected} parent={parent} jobUrl={jobUrl} userId={user.id} admin={canReview} />
     : <><PageHeader title="Vật tư dịch vụ" breadcrumbs={[parent, { to: jobUrl, label: `Công việc #${jobId}`, state }]} />
-      <ApiState {...detail} />{selected && <p role="alert">Chỉ kỹ thuật viên đang phụ trách mới mở được màn hình này.</p>}</>
+      <ApiState {...detail} />{selected && <p role="alert">Chỉ quản trị viên hoặc kỹ thuật viên phụ trách được xem phiếu vật tư.</p>}</>
   return <><PageHeader title={`Công việc dịch vụ #${jobId}`} breadcrumbs={[parent]} />
     <ApiState loading={detail.loading} error={detail.error} reload={detail.reload} />
     {pending && <p role="status">Đang bắt đầu công việc…</p>}{error && <p role="alert">{error}</p>}
@@ -92,7 +94,7 @@ function ServiceJobDetail({ jobId, parent }) {
       <p>Kỹ thuật viên #{selected.technicianId} · {displayTime(selected.scheduledAt)}{selected.scheduledEndAt && ' đến ' + displayTime(selected.scheduledEndAt)} (giờ Việt Nam)</p>
       <p style={{ whiteSpace: 'pre-wrap' }}>{selected.description}</p><EvidenceImages images={selected.images} />
       {canWork && selected.status === 'ASSIGNED' && <button className="app-ui-button app-ui-button--primary" disabled={pending} onClick={start}>Bắt đầu công việc dịch vụ</button>}
-      {canWork && <Link className="app-ui-button" to={materialsUrl.pathname + materialsUrl.search} state={state}>Phiếu vật tư</Link>}
+      {(canWork || canReview) && <Link className="app-ui-button" to={materialsUrl.pathname + materialsUrl.search} state={state}>Phiếu vật tư</Link>}
       {can(P.SERVICE_JOBS_MANAGE) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK', 'CLOSED'].includes(selected.status) && <ServiceJobAssignmentForm key={selected.revision} job={selected} onSaved={setSelected} />}
       <h3>Lịch sử công việc</h3><ol>{selected.history.map(item => <li key={item.id}><strong>{displayStatus(item.action)}</strong> · {displayTime(item.createdAt)} · Người dùng #{item.userId}
         <p>Kỹ thuật viên #{item.technicianId} · {displayTime(item.scheduledAt)}</p><p>{item.note}</p></li>)}</ol>
