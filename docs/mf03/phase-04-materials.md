@@ -158,7 +158,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| FE | P1 | Todo | 18–20 | 2–4 giờ |
+| FE | P1 | Done | 18–20 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** Chi tiết Service Job, màn phiếu có URL và breadcrumb về đúng job. Tận dụng `StockPreparation.jsx` và UI dùng chung.
 
@@ -169,7 +169,9 @@
 
 **Nghiệm thu.** Không nhầm hành động duyệt lượng với xuất; không thể phê duyệt hai lần bằng nhấp đôi hoặc tab cũ.
 
-**Kiểm thử hoặc bằng chứng.** Vitest và Edge 1440/768/390; lỗi mạng sau submit, hai Admin mở cùng phiếu, Back/refresh.
+**Kết quả 08/12/2026.** Admin duyệt hoặc trả theo bước và phiên bản đang xem. Trả phiếu cần lý do. Tab cũ tự đọc lại quyết định cùng mã người duyệt. Mất phản hồi sau khi xuất sẽ đọc lại phiếu. Mỗi serial đã xuất có liên kết chứng từ và đường về đúng phiếu hoặc công việc.
+
+**Kiểm chứng.** 13/13 ca Vitest dùng fixture và 1/1 ca Edge ở 1440, 768 và 390 px. Edge dùng API thật, PostgreSQL tạm và SMTP giả. Hai tài khoản Admin mở cùng một phiếu. Tab cũ nhận 409 sau khi Admin đầu trả lượng. KTV sửa lượng, khai lại serial sau khi bị trả. Ngắt phản hồi sau khi máy chủ đã duyệt xuất vẫn chỉ ghi một quyết định duyệt xuất và một bút toán cho serial. Đã mở chứng từ, tải lại URL và quay về phiếu/job. Ca mất quyền duyệt dùng phản hồi 403 mô phỏng. [Ca Vitest](../../tests/service-material-request.test.jsx) · [Ca Edge và ảnh chụp theo kích thước](../../e2e/service-material-request.spec.js)
 
 <a id="mf03-23"></a>
 

@@ -85,7 +85,7 @@
 | [MF03-19](mf03/phase-04-materials.md#mf03-19) | 4 | BE | Khai serial và duyệt xuất nguyên tử | P1 | Done | 18 |
 | [MF03-20](mf03/phase-04-materials.md#mf03-20) | 4 | BE | Giải phóng lượng giữ và đối soát khi job thay đổi | P1 | Done | 18, 19 |
 | [MF03-21](mf03/phase-04-materials.md#mf03-21) | 4 | FE | Form yêu cầu vật tư của KTV | P1 | Done | 17–19 |
-| [MF03-22](mf03/phase-04-materials.md#mf03-22) | 4 | FE | Màn Admin duyệt lượng và duyệt xuất | P1 | Todo | 18–20 |
+| [MF03-22](mf03/phase-04-materials.md#mf03-22) | 4 | FE | Màn Admin duyệt lượng và duyệt xuất | P1 | Done | 18–20 |
 | [MF03-23](mf03/phase-04-materials.md#mf03-23) | 4 | Test | Kiểm tranh chấp MF01/MF03 và retry sau ghi | P0 | Todo | 19–22 |
 | [MF03-24](mf03/phase-05-installation-return.md#mf03-24) | 5 | Integration | Chốt nguồn dữ liệu cho gợi ý lắp lại | P1 | Partial | 01 |
 | [MF03-25](mf03/phase-05-installation-return.md#mf03-25) | 5 | BE | Thêm truy vấn gợi ý chỉ đọc | P1 | Todo | 24 |

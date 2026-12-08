@@ -71,7 +71,7 @@ export default function ServiceMaterialRequests({ job, parent, jobUrl, userId, a
         {request.versions.length > 1 && <details><summary>Lịch sử phiếu ({request.versions.length - 1} bản trước)</summary>
           {request.versions.slice(0, -1).map(version => <section key={version.version}><h3>Phiên bản {version.version}</h3>
             <MaterialVersion version={version} movementUrl={admin && (movement => url(id, page, movement))} state={state} /></section>)}</details>}
-        {showReview && <ServiceMaterialReview key={[id, latest.version, request.status].join(':')} request={request}
+        {showReview && <ServiceMaterialReview key={[userId, job.id, id, latest.version, request.status].join(':')} request={request}
           path={path + '/' + id} userId={userId} jobId={job.id} onSaved={detail.replaceData} reload={detail.reload} />}
         {!allowForm && !showReview && <button type="button" className="app-ui-button" onClick={detail.reload}>Cập nhật trạng thái</button>}
       </>}

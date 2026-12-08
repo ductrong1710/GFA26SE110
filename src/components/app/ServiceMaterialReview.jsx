@@ -11,6 +11,7 @@ export default function ServiceMaterialReview({ request, path, userId, jobId, on
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [needsRefresh, setNeedsRefresh] = useState(false)
+  const [denied, setDenied] = useState(false)
   const locked = useRef(false)
   const mounted = useRef(true)
   useEffect(() => {
@@ -21,7 +22,7 @@ export default function ServiceMaterialReview({ request, path, userId, jobId, on
   async function decide(event) {
     event.preventDefault()
     const action = event.nativeEvent.submitter?.value
-    if (!['approve', 'return'].includes(action) || locked.current || needsRefresh) return
+    if (!['approve', 'return'].includes(action) || locked.current || needsRefresh || denied) return
     const approve = action === 'approve'
     if (!approve && !reason.trim()) { setError('Nhập lý do trả phiếu.'); return }
     locked.current = true
@@ -29,15 +30,16 @@ export default function ServiceMaterialReview({ request, path, userId, jobId, on
     setError('')
     try {
       const result = await api.request(path + (issuing ? '/issue-review' : '/quantity-review'), {
-        method: 'POST', retry: false, toastMessage: '', body: { expectedVersion: version, approve, reason: reason.trim() },
+        method: 'POST', retry: false, toast: false, body: { expectedVersion: version, approve, reason: reason.trim() },
       })
       writeDraft(key, null)
       if (mounted.current) onSaved(result)
     } catch (cause) {
       if (!mounted.current) return
       setError(cause.message)
+      if (cause.status === 403) setDenied(true)
       // A timeout or a conflict can follow a committed decision. Read the record before enabling another write.
-      if (!cause.status || cause.status === 409 || cause.status === 403 || cause.status >= 500) {
+      if (!cause.status || cause.status === 403 || cause.status === 409 || cause.status >= 500) {
         setNeedsRefresh(true)
         try {
           const current = await api.request(path)
@@ -45,8 +47,10 @@ export default function ServiceMaterialReview({ request, path, userId, jobId, on
           if (current.revision !== request.revision || current.status !== request.status) writeDraft(key, null)
           onSaved(current)
           setNeedsRefresh(false)
-        } catch {
-          if (mounted.current) setError('Chưa đọc được kết quả. Tải lại phiếu để kiểm tra quyết định.')
+        } catch (readError) {
+          if (!mounted.current) return
+          if (readError.status === 403 || readError.status === 404) reload()
+          else setError('Chưa đọc được kết quả. Tải lại phiếu để kiểm tra quyết định.')
         }
       }
     } finally {
@@ -57,7 +61,7 @@ export default function ServiceMaterialReview({ request, path, userId, jobId, on
   return <form className="management-form service-material-form" onSubmit={decide}>
     <ConsultationDraftGuard isDirty={() => Boolean(reason.trim()) || locked.current} busy={busy} guardSearch
       title="Rời phiếu vật tư?" message="Ghi chú chưa gửi được giữ trong thẻ này." />
-    <fieldset disabled={busy || needsRefresh}>
+    <fieldset disabled={busy || needsRefresh || denied}>
       <legend>{issuing ? 'Duyệt xuất kho' : 'Duyệt số lượng'}</legend>
       <p>{issuing ? 'Duyệt để xuất toàn bộ serial đã khai và ghi sổ kho.' : 'Duyệt để giữ lượng theo từng SKU. KTV sẽ khai serial sau bước này.'}</p>
       <label>Ghi chú quyết định (bắt buộc khi trả)<textarea maxLength={2000} value={reason} onChange={e => {
