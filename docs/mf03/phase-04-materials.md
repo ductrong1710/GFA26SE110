@@ -179,7 +179,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| Test | P0 | Todo | 19–22 | 2–4 giờ |
+| Test | P0 | Done | 19–22 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** Nhóm integration mới dưới `tests/FarmMonitoring.IntegrationTests/Maintenance/`; đối chiếu bằng `RentalStock`, movement và dòng serial.
 
@@ -191,6 +191,8 @@
 **Nghiệm thu.** Không âm tồn, không cấp đôi serial, số movement khớp lượng thực xuất. Xuất vật tư không tự đổi thiết bị trên hợp đồng.
 
 **Kiểm thử hoặc bằng chứng.** Dùng PostgreSQL tạm, ghi trạng thái HTTP, movement và số dư sau mỗi ca. Bàn giao ca browser ba vai trò cho MF03-30.
+
+**Kết quả 08/12/2026.** Build Release đạt. Cả 5 ca tích hợp đạt với API Backend, PostgreSQL tạm và TestMailbox. Khi tranh đơn vị cuối hoặc cùng serial, mỗi cặp lệnh trả một 200 và một 409. Sau khi KTV thua chọn serial khác, hai lượt xuất tạo hai bút toán riêng. Gửi lại cả hai quyết định giữ nguyên mã bút toán. Ca đóng việc có phiếu và hai ca đóng việc không có phiếu đều đạt. Trước và sau xuất, cùng thiết bị vẫn gắn với hợp đồng và Mission chỉ dùng được tại đúng Farm.
 
 ## Bàn giao
 

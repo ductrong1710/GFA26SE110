@@ -9,6 +9,7 @@
 - Khi review nhiều vai trò, đối chiếu route, menu và component dùng chung, rồi thao tác trên Edge ở 1440, 768 và 390 px. Ghi rõ ca dùng Backend thật, ca dùng fixture và màn chưa kiểm tra. Chụp trước/sau cho lỗi quan trọng. Nhóm các sửa đổi ngoài slice để tránh đưa vào PR đang làm.
 - Mỗi trang của Admin, AE, KTV và FarmOwner tập trung vào một mục tiêu chính. Tách các quy trình độc lập bằng trang, tab hoặc khu vực phù hợp. Ưu tiên thông tin cần thiết và thao tác tiếp theo. Cho phép mở chi tiết khi cần, giảm nội dung lặp, khung lồng nhau và cuộn không cần thiết. Tận dụng chiều ngang desktop và bảo đảm bố cục mobile. Giữ ngữ cảnh, điều hướng và dữ liệu chưa lưu. Dùng lại thông tin hệ thống đã biết. Review cấu trúc toàn trang và xác minh bằng thao tác thật trên trình duyệt. Lưu đầy đủ, hiển thị tối giản, phân chia hợp lý, thao tác đúng ngữ cảnh.
 - Giữ credential, database dump, logs và kết quả chạy tạm ngoài Git. Chỉ cấu hình URL cho Frontend qua biến môi trường công khai của Vite.
+- Khi tạo hoặc sửa file văn bản, kiểm tra `git check-attr text eol -- <path>` và dùng kiểu xuống dòng Git áp dụng cho đường dẫn đó. Trên Windows với `core.autocrlf=true`, dùng CRLF trong working tree nếu đường dẫn không yêu cầu LF. Trước khi bàn giao, kiểm tra file đã sửa bằng `git ls-files --eol`, file mới bằng `git ls-files --others --exclude-standard --eol` và chỉ chuẩn hóa các file trong phạm vi.
 
 ## Quy chuẩn ngôn ngữ
 
