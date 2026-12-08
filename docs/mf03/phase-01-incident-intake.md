@@ -46,7 +46,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| DB | P0 | Todo | 01 | 2–3 giờ |
+| DB | P0 | Done | 01 | 2–3 giờ |
 
 **Vị trí và dữ liệu.** BE `src/FarmMonitoring.Domain/Entities/Maintenance/DeviceIncident.cs`, `src/FarmMonitoring.Infrastructure/Persistence/Configurations/Maintenance/DeviceIncidentConfiguration.cs`, migration EF mới và `AppDbContextModelSnapshot.cs`.
 
@@ -58,6 +58,17 @@
 **Nghiệm thu.** Nâng cấp được khi có hồ sơ của cả ba nguồn. Các trường lịch sử chưa thu thập vẫn null.
 
 **Kiểm thử hoặc bằng chứng.** Chạy migration trên DB tạm chứa hàng cũ. Đọc trước/sau; thử trùng khóa cùng người và khóa giống nhau của hai người.
+
+**Kết quả 08/12/2026 · IMPLEMENTED / TESTED.** Migration Backend `20261208044809_Mf03IncidentIntakeMetadata` thêm sáu cột nullable. Khóa gửi là chuỗi tối đa 100 ký tự, cột `payload_hash` dành 64 ký tự cho SHA-256 dạng hex. Index mới chỉ xét hàng có khóa, giữ cả index `reporter_id` của hồ sơ cũ. EF Core 10.0.12 xác nhận model khớp snapshot.
+
+| Kiểm thử trên PostgreSQL 18.6 tạm | Kết quả |
+|---|---|
+| Tạo trước migration một hồ sơ theo Farm, một theo assignment giấy và một theo thiết bị điện tử có Zone lắp đặt | Cả ba giữ nguyên ID, trạng thái, nguồn và các giá trị cũ sau nâng cấp. Sáu trường mới đều null. Có thể hạ schema khi chưa ghi metadata. |
+| Ghi triệu chứng và khóa, thử xóa Zone quan sát, trộn hai nguồn hoặc hạ schema sau khi đã ghi | Đọc lại đúng sáu giá trị. PostgreSQL từ chối xóa Zone, trộn nguồn và hạ schema có nguy cơ mất dữ liệu. |
+| Hai người cùng khóa, một người dùng lại khóa và nhiều báo cáo thiếu khóa | Hai người ghi thành công. Khóa trùng cùng người bị từ chối. Các hàng thiếu khóa vẫn ghi được. |
+| Hồi quy API tạo/đọc sự cố hiện hành | Đạt với ảnh, thông báo Admin, phạm vi Mission và lịch sử thiết bị đã trả. |
+
+**Bằng chứng Backend.** 2 ca `IncidentIntakeMigrationTests` và 1 ca `DeviceIncidentTests` đạt **3/3**. Chạy lại bằng `./scripts/Test-Postgres.ps1 -Configuration Release -TestProject FarmMonitoring.IntegrationTests -Filter 'FullyQualifiedName~IncidentIntakeMigrationTests|FullyQualifiedName~DeviceIncidentTests' -LogName mf03-03-integration.log`. Log nằm ở `.local/mf03-03-integration.log`. Hai worker tiếp tục ghi `42P01` trong lúc khởi tạo DB như baseline. Harness kết thúc mã 0 và đã dọn cluster. Việc nối metadata và xử lý retry qua HTTP thuộc MF03-04 và MF03-05.
 
 <a id="mf03-04"></a>
 
