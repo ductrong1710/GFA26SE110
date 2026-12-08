@@ -30,9 +30,10 @@ export function InstallationTripTimes({ trip }) {
 }
 
 export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcceptance = false, vietnamese = false,
-  requestedInstallationAt = job?.requestedInstallationAt, supplement = false, lockAppointment = false }) {
+  requestedInstallationAt = job?.requestedInstallationAt, supplement = false, lockAppointment = false, suggestedReturnAt = null }) {
   const suggested = Date.parse(requestedInstallationAt) > Date.now() ? requestedInstallationAt : null
-  const initialStart = supplement ? suggested : job?.scheduledAt ?? (requiresAcceptance ? suggested : null)
+  const initialStart = supplement ? (lockAppointment ? requestedInstallationAt : null)
+    : job?.scheduledAt ?? (requiresAcceptance ? suggested : null)
   const [values, setValues] = useState({ technicianId: job?.technicianId ?? '', scheduledAt: vietnamDateTimeInput(initialStart),
     officeCode: job?.trip?.officeCode ?? '', preparationHours: asHours(job?.trip?.preparationMinutes),
     installationHours: asHours(job?.trip?.installationMinutes), note: '' })
@@ -101,6 +102,11 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
     } finally { setPending(false) }
   }
   const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
+  function applyReturnSuggestion() {
+    setValues(current => ({ ...current, scheduledAt: vietnamDateTimeInput(suggestedReturnAt) }))
+    setPreview(null)
+    setError('')
+  }
   if (requiresAcceptance) return <form className="management-form" onSubmit={save} aria-label="Lập lịch và phân công kỹ thuật viên">
     <p>{lockAppointment ? 'Lịch KTV đã thống nhất với khách' : 'Lịch khách đề nghị'} {displayVietnameseTime(requestedInstallationAt)}</p>
     <ApiState vietnamese {...offices} />
@@ -111,6 +117,8 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
         {(offices.data ?? []).filter(office => office.coordinates).map(office => <option key={office.code} value={office.code}>{office.label}</option>)}
       </select></label>
       <label>Giờ hẹn lắp đặt<input type="datetime-local" required readOnly={lockAppointment} {...field('scheduledAt')} /></label>
+      {supplement && suggestedReturnAt && !lockAppointment &&
+        <button type="button" className="app-ui-button" onClick={applyReturnSuggestion}>Dùng giờ gợi ý</button>}
       <label>Thời gian chuẩn bị (giờ)<input inputMode="decimal" placeholder="Ví dụ 0,5" required
         aria-invalid={Boolean(values.preparationHours && preparationMinutes === null)} {...field('preparationHours')} /></label>
       <label>Thời gian lắp đặt dự kiến (giờ)<input inputMode="decimal" placeholder="Ví dụ 1,5" required

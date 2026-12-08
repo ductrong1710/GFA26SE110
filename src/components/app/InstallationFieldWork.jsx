@@ -106,6 +106,7 @@ export default function InstallationFieldWork({ job, onChanged }) {
         : !trip.returnedAt ? 'finish-return' : null
   const waiting = view.faults.filter(fault => !fault.replacementSerial && fault.requested && !fault.reserved)
   const latest = view.reports[0]
+  const tripReport = view.reports.find(row => row.tripId === trip.id)
   const spares = view.devices.filter(device => device.lineId == null)
   const groups = view.canReview ? [['progress', 'Tiến độ'], ['devices', 'Thiết bị'], ['tests', 'Kết quả kiểm thử'], ['reports', 'Báo cáo']] :
     [['progress', 'Tiến độ'], ...(trip.departedAt || trip.arrivedAt || view.status === 'READY_TO_TRAVEL'
@@ -257,15 +258,15 @@ export default function InstallationFieldWork({ job, onChanged }) {
       {view.status === 'WAITING_SUPPLEMENT' && !view.supplementScope && <p role="status">{waiting.length
         ? 'Còn ' + waiting.length + ' thiết bị chưa giữ được. Kho sẽ ưu tiên cấp theo thời điểm xác nhận.'
         : 'Đã giữ đủ thiết bị bổ sung hoặc chuyến sau chỉ cần hoàn tất kiểm tra.'}</p>}
-      {view.canReview && view.status === 'WAITING_SUPPLEMENT' && view.supplementScope && latest && <button className={button}
-        type="button" onClick={() => open('revise-schedule', latest)}>Yêu cầu xác nhận lại giờ hẹn</button>}
-      {view.canReview && view.status === 'WAITING_SUPPLEMENT' && trip.returnedAt && (view.supplementScope || !waiting.length) &&
-        <details><summary>Lập lịch chuyến lắp đặt bổ sung</summary>
-          <JobAssignmentForm key={view.revision} job={{ ...job, revision: view.revision }} requiresAcceptance vietnamese supplement
-            lockAppointment={Boolean(view.supplementScope)} requestedInstallationAt={latest?.proposedReturnVisitAt}
-            onSaved={() => { query.reload(); onChanged() }} />
-        </details>}
+      {view.canReview && view.status === 'WAITING_SUPPLEMENT' && view.supplementScope && tripReport?.status === 'APPROVED' && <button className={button}
+        type="button" onClick={() => open('revise-schedule', tripReport)}>Yêu cầu xác nhận lại giờ hẹn</button>}
     </SectionCard>}
+
+    {(view.canReview || view.canWork) && view.status === 'WAITING_SUPPLEMENT' && trip.returnedAt &&
+      <ReturnVisitSchedule key={[job.id, trip.id, tripReport?.id, tripReport?.revision].join(':')}
+        path={path} visible={show('issues') || show('reports')} job={job} view={view} report={tripReport}
+        canSchedule={view.canReview && (Boolean(view.supplementScope) || !waiting.length)}
+        onSaved={() => { query.reload(); onChanged() }} />}
 
     {show('reports') && <SectionCard title="Báo cáo theo chuyến" actions={view.canWork && reportable &&
       <button className={primary} type="button" disabled={view.reportReadiness?.canSubmit === false || view.canComplete && missingVerification}
@@ -584,6 +585,34 @@ function ShortageList({ rows, zones }) {
     <ul>{rows.map(row => <li key={row.lineId}>{zones.find(zone => zone.id === row.zoneId)?.name ?? 'Dùng chung cấp nông trại'}
       {' · '}{row.name} · SKU {row.sku ?? '—'} · Đạt {row.passed}/{row.required} · Còn thiếu {row.missing}</li>)}</ul>
   </details>
+}
+
+function ReturnVisitSchedule({ path, visible, job, view, report, canSchedule, onSaved }) {
+  const [panel, setPanel] = useState('unopened')
+  const endpoint = path + '/return-visit-suggestion'
+  const query = useApiQuery(endpoint + ':' + view.revision,
+    signal => api.request(endpoint, { signal, toast: false }), visible && panel === 'open')
+  const { data } = query
+  const suggestedAt = data?.status === 'suggested' && Number.isFinite(Date.parse(data.proposedReturnVisitAt))
+    ? data.proposedReturnVisitAt : null
+  function toggle(event) {
+    const expanded = event.currentTarget.open
+    if (expanded) query.reload()
+    setPanel(expanded ? 'open' : 'closed')
+  }
+  return <div hidden={!visible}><SectionCard><details onToggle={toggle}>
+    <summary>{canSchedule ? 'Gợi ý và lập lịch chuyến lắp đặt bổ sung' : 'Xem gợi ý giờ quay lại'}</summary>
+    <ApiState {...query} />
+    {!query.loading && !query.error && <p role="status">{suggestedAt
+      ? 'Giờ đã thống nhất còn khả thi: ' + time(suggestedAt) + '.'
+      : data?.status === 'needsScheduling'
+        ? (data.reason || 'Chưa thể gợi ý giờ quay lại.') + ' Quản trị viên phụ trách kiểm tra lại lịch chuyến.'
+        : 'Chưa có dữ liệu gợi ý giờ quay lại.'}</p>}
+    {panel !== 'unopened' && canSchedule && <JobAssignmentForm key={view.revision}
+      job={{ ...job, revision: view.revision }} requiresAcceptance vietnamese supplement
+      lockAppointment={Boolean(view.supplementScope)} requestedInstallationAt={report?.proposedReturnVisitAt ?? null}
+      suggestedReturnAt={suggestedAt} onSaved={onSaved} />}
+  </details></SectionCard></div>
 }
 
 function FaultList({ faults, onReceive }) {

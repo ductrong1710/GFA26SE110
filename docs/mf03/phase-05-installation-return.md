@@ -68,22 +68,23 @@
 
 <a id="mf03-26"></a>
 
-### MF03-26 · Hiện ngày gợi ý trong bản đề xuất của KTV
+### MF03-26 · Hiện gợi ý giờ quay lại cho KTV và Admin
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| FE | P1 | Todo | 25 | 2–3 giờ |
+| FE | P1 | Done | 25 | 2–3 giờ |
 
-**Vị trí và dữ liệu.** `InstallationFieldWork.jsx`; tái sử dụng form chuyến và `proposedReturnVisitAt` hiện tại.
+**Vị trí và dữ liệu.** `InstallationFieldWork.jsx` tải lười GET `/api/installation-jobs/{jobId}/field-work/return-visit-suggestion` khi mở khu vực gợi ý chuyến quay lại; tái sử dụng `JobAssignmentForm` và `proposedReturnVisitAt` đã duyệt. Endpoint chỉ có gợi ý hữu ích sau khi job chờ chuyến bổ sung, report được duyệt và chuyến đã xác nhận về HQ. Giờ KTV nhập khi gửi report ban đầu vẫn được giữ nguyên.
 
 **Các bước**
 
-1. Tải gợi ý lúc chuẩn bị phần lịch quay lại. Hiện ngày giờ Việt Nam và thao tác đưa vào draft; cho giữ đề xuất đã nhập khi tải lại.
-2. Khi `needsScheduling`, để trống ngày và hiện lý do cùng người xử lý tiếp. Sau khi đã duyệt, dùng thao tác xin thống nhất lại ngày nếu cần đổi.
+1. Trong nhiệm vụ chờ bổ sung có chuyến đã về trụ sở, Admin hoặc KTV phụ trách mở gợi ý ở tab Báo cáo. Cũng có thể mở từ Thiết bị (Admin) hoặc Sự cố và dự phòng (KTV). Khi mở, màn hình hiện trạng thái tải. Backend đối chiếu báo cáo của chuyến hiện hành.
+2. Khi có `suggested`, cả hai vai trò xem giờ Việt Nam. Nếu được phép chỉnh, Admin có thể nhập giờ hoặc chọn “Dùng giờ gợi ý”, sau đó tính tuyến và kiểm lịch trước khi xác nhận. Khi bảng thiếu đã duyệt khóa giờ, form dùng đúng giờ của báo cáo. Bản nháp lập lịch được giữ khi đóng/mở gợi ý hoặc chuyển tab trong cùng hồ sơ và phiên bản.
+3. Với `needsScheduling`, màn hình hiện lý do để Admin xử lý. Lỗi API có nút “Thử lại”. Kết quả rỗng hoặc thiếu giờ hợp lệ hiện “Chưa có dữ liệu gợi ý giờ quay lại.” Các trường hợp này giữ nguyên giờ đang soạn. KTV chỉ có quyền xem.
 
-**Nghiệm thu.** Ngày gợi ý không tự điền thành một lịch đã chốt. Admin và KTV quay về đúng job/report/trip.
+**Nghiệm thu.** GET chỉ đọc và tải khi người dùng mở khu vực; gợi ý không tự tạo chuyến hoặc chốt lịch. Admin và KTV giữ đúng job/report/trip; thao tác lưu hiện có kiểm tra lại điều kiện.
 
-**Kiểm thử hoặc bằng chứng.** Vitest lỗi/rỗng, đổi báo cáo, phản hồi chậm; Edge 1440/768/390 với ca cần Admin.
+**Kiểm thử hoặc bằng chứng.** Build Vite đạt. Edge dùng API giả lập tại URL chi tiết nhiệm vụ, gồm Admin 1440 px (áp dụng gợi ý, giữ giờ tự nhập khi chuyển tab, lỗi và thử lại ra kết quả rỗng), Admin 768 px (giờ khóa), KTV 390 px (thiếu hàng, chỉ xem). Cả ba ca chỉ gửi GET, màn hình vừa chiều ngang. Ảnh cục bộ ở `.local/mf03-26-edge/`. MF03-27 đã kiểm thêm thao tác chốt chuyến từ Edge trên Backend thật của harness.
 
 <a id="mf03-27"></a>
 
@@ -91,7 +92,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| Test | P1 | Partial | 26 | 2–4 giờ |
+| Test | P1 | Done | 26 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** Mở rộng `e2e/installation-return-visit.js` và ca tích hợp field-work. Chạy chung với luồng lắp bổ sung hiện có.
 
@@ -102,7 +103,11 @@
 
 **Nghiệm thu.** Trước duyệt chưa phát sinh chuyến. Sau duyệt chỉ tạo chuyến hợp lệ. Khi thiếu dữ liệu màn hình nêu đúng lý do.
 
-**Kiểm thử hoặc bằng chứng.** PostgreSQL tạm, TestMailbox và Edge. Ghi ID report/trip trong bằng chứng cục bộ, đánh dấu rõ phần thiết bị được giả lập.
+**Kết quả.** Backend kiểm lại tồn kho khi Admin chốt chuyến có bảng thiếu. Nếu tồn hoặc lịch KTV vừa thay đổi, lệnh trả 409. Admin có thể yêu cầu xác nhận lại lịch, KTV nộp giờ mới và Admin duyệt trước khi chốt chuyến. Chuyến số 2 lưu đúng mã báo cáo mới và giờ hẹn đã duyệt.
+
+**Bằng chứng.** B09 đạt 1/1 trên PostgreSQL tạm với hộp thư kiểm thử. Ca kiểm kho và lịch thay đổi sau gợi ý, từ chối giờ khác hoặc bản chưa duyệt, gửi lặp và một thông báo cho mỗi kênh Web/email. Edge đạt 1/1 với Backend thật trên PostgreSQL tạm. Admin thấy lý do khi giờ cũ hết hạn, trả báo cáo, tính tuyến và bấm xác nhận sau khi KTV gửi lại và Admin duyệt qua API. Nhiệm vụ 1, báo cáo 1 → 2, chuyến 1 → 2. Bộ chạy `MF03_RETURN_VISIT_FIXTURE=1` dùng `Test-Postgres.ps1 -PaidBrowserTests -FrontendPath <repo FE>`. Ảnh và tệp đối chiếu nằm trong `.local/paid-browser-farm_auth_tests_79f39d969b9ae5b4/` ở FE. Tuyến, thiết bị và email dùng dữ liệu kiểm thử.
+
+**Giới hạn.** Kịch bản tổng `public-consultation.spec.js` dừng ở bước đăng sản phẩm công khai trước khi tạo hồ sơ lắp đặt. Chuỗi xuyên suốt từ danh mục công khai còn `UNVERIFIED`. Ca riêng dùng cùng đoạn kiểm tra lập chuyến trong `e2e/installation-return-visit.js`.
 
 ## Bàn giao
 

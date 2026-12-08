@@ -89,8 +89,8 @@
 | [MF03-23](mf03/phase-04-materials.md#mf03-23) | 4 | Test | Kiểm tranh chấp MF01/MF03 và retry sau ghi | P0 | Done | 19–22 |
 | [MF03-24](mf03/phase-05-installation-return.md#mf03-24) | 5 | Integration | Chốt nguồn dữ liệu cho gợi ý lắp lại | P1 | Done | 01 |
 | [MF03-25](mf03/phase-05-installation-return.md#mf03-25) | 5 | BE | Thêm truy vấn gợi ý chỉ đọc | P1 | Done | 24 |
-| [MF03-26](mf03/phase-05-installation-return.md#mf03-26) | 5 | FE | Hiện ngày gợi ý trong bản đề xuất của KTV | P1 | Todo | 25 |
-| [MF03-27](mf03/phase-05-installation-return.md#mf03-27) | 5 | Test | Kiểm từ đề xuất đến tạo chuyến có duyệt | P1 | Partial | 26 |
+| [MF03-26](mf03/phase-05-installation-return.md#mf03-26) | 5 | FE | Hiện gợi ý giờ quay lại cho KTV và Admin sau khi duyệt báo cáo | P1 | Done | 25 |
+| [MF03-27](mf03/phase-05-installation-return.md#mf03-27) | 5 | Test | Kiểm từ đề xuất đến tạo chuyến có duyệt | P1 | Done | 26 |
 | [MF03-28](mf03/phase-06-acceptance.md#mf03-28) | 6 | Integration | Đồng bộ đặc tả và API với bằng chứng từng slice | P0 | Todo | Từng slice; tổng duyệt sau 27 |
 | [MF03-29](mf03/phase-06-acceptance.md#mf03-29) | 6 | Test | E2E nguồn tiếp nhận, phân công và điều hướng | P0 | Todo | 08, 12, 13 |
 | [MF03-30](mf03/phase-06-acceptance.md#mf03-30) | 6 | Test | E2E theo ba vai trò đến khi đóng | P0 | Todo | 15, 23 |
