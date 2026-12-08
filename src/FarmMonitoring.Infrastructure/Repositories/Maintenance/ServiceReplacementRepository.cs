@@ -34,9 +34,9 @@ public sealed class ServiceReplacementRepository(AppDbContext db) : IServiceRepl
     public async Task<PagedResult<ReplacementOption>> OptionsAsync(int jobId, int actorId, PageQuery query, CancellationToken ct)
     {
         var roles = await RolesAsync(actorId, ct);
-        if (!roles.Contains(RoleNames.FarmAdministrator) && !roles.Contains(RoleNames.Technician)) throw new AccessDeniedException("Technical job access required.");
-        var job = await db.ServiceJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == jobId, ct) ?? throw new NotFoundException("Service job not found.");
-        if (!roles.Contains(RoleNames.FarmAdministrator) && job.TechnicianId != actorId) throw new AccessDeniedException("Assigned Technician access required.");
+        if (!roles.Contains(RoleNames.FarmAdministrator) && !roles.Contains(RoleNames.Technician)) throw new AccessDeniedException("Cần quyền thực hiện công việc kỹ thuật.");
+        var job = await db.ServiceJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == jobId, ct) ?? throw new NotFoundException("Không tìm thấy công việc dịch vụ.");
+        if (!roles.Contains(RoleNames.FarmAdministrator) && job.TechnicianId != actorId) throw new AccessDeniedException("Cần quyền của kỹ thuật viên được phân công.");
         if (job.RentalDeviceAssignmentId is null) return new([], 0, query.Page, query.PageSize);
         var old = await CurrentAsync(job, ct);
         if (!await ReportableRentalEquipment.UnclaimedLegacyDevices(db).AnyAsync(x => x.Id == old.Id, ct))
@@ -47,13 +47,13 @@ public sealed class ServiceReplacementRepository(AppDbContext db) : IServiceRepl
         return new(await rows.OrderBy(x => x.Code).ThenBy(x => x.SensorNodeId).ThenBy(x => x.UavId).ThenBy(x => x.GatewayId).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToArrayAsync(ct), count, query.Page, query.PageSize);
     }
     public Task ReplaceAsync(int jobId, int actorId, ServiceReplacementRequest request, DateTimeOffset now, CancellationToken ct) =>
-        throw new ConflictException("Immediate replacement is disabled. Submit a service plan, obtain administrator approval, attach signed paper evidence and submit the final report.");
+        throw new ConflictException("Không thể thay ngay thiết bị. Hãy gửi phương án dịch vụ, xin quản trị viên phê duyệt, đính kèm chứng từ giấy đã ký và gửi báo cáo cuối cùng.");
 
     // Called only inside the final report approval transaction, after its advisory lock.
     internal async Task ApplyPendingAsync(int jobId, int actorId, DateTimeOffset now, CancellationToken ct)
     {
-        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Administrator access required.");
-        var job = await db.ServiceJobs.FromSqlInterpolated($"SELECT * FROM service_jobs WHERE id = {jobId} FOR UPDATE").SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Service job not found.");
+        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Cần quyền quản trị viên.");
+        var job = await db.ServiceJobs.FromSqlInterpolated($"SELECT * FROM service_jobs WHERE id = {jobId} FOR UPDATE").SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy công việc dịch vụ.");
         var plan = await db.ServicePlans.SingleOrDefaultAsync(x => x.JobId == jobId && x.Status == ServicePlanStatus.EXECUTED,ct);
         if (plan is null) return;
         if (job.RentalDeviceAssignmentId is null && (plan.SensorNodeId.HasValue || plan.UavId.HasValue || plan.GatewayId.HasValue))
@@ -63,27 +63,27 @@ public sealed class ServiceReplacementRepository(AppDbContext db) : IServiceRepl
         if (!plan.SensorNodeId.HasValue && !plan.UavId.HasValue && !plan.GatewayId.HasValue) return;
         var request = new ServiceReplacementRequest(job.Revision,plan.SensorNodeId,plan.UavId,plan.GatewayId,true,plan.Note);
         var old = await CurrentAsync(job, ct);
-        if (old.Id != plan.OldAssignmentId) throw new ConflictException("The affected device changed since plan approval.");
+        if (old.Id != plan.OldAssignmentId) throw new ConflictException("Thiết bị gặp sự cố đã thay đổi kể từ khi duyệt phương án.");
         if (!await ReportableRentalEquipment.UnclaimedLegacyDevices(db).AnyAsync(x => x.Id == old.Id, ct))
             throw new ConflictException("Thiết bị không còn đủ điều kiện thay theo hồ sơ thuê cũ.");
         await CropConversionRepository.GuardReplacementAsync(db, old.Id, ct);
         await db.RentalContracts.FromSqlInterpolated($"SELECT * FROM rental_contracts WHERE id = {old.ContractId} FOR UPDATE").ToArrayAsync(ct);
-        if (old.ReturnedAt is not null || old.Contract.Status == RentalStatus.ENDED) throw new ConflictException("The affected equipment is no longer assigned.");
+        if (old.ReturnedAt is not null || old.Contract.Status == RentalStatus.ENDED) throw new ConflictException("Thiết bị gặp sự cố không còn được cấp.");
         if (!await db.Farms.AnyAsync(x => x.Id == old.Contract.FarmId && x.IsActive, ct) || !await FarmAccessQuery.AssignedFarmIds(db, old.Contract.OwnerId).ContainsAsync(old.Contract.FarmId, ct))
-            throw new BusinessRuleException("An active farm and current linked Owner are required.");
+            throw new BusinessRuleException("Cần nông trại đang hoạt động và chủ nông trại hiện còn liên kết.");
         if (old.SensorNodeId.HasValue != request.SensorNodeId.HasValue || old.UavId.HasValue != request.UavId.HasValue || old.GatewayId.HasValue != request.GatewayId.HasValue)
-            throw new BusinessRuleException("Use the same physical device type.");
+            throw new BusinessRuleException("Chọn cùng loại thiết bị thực tế.");
         var target = await Candidates(old).SingleOrDefaultAsync(x => x.SensorNodeId == request.SensorNodeId && x.UavId == request.UavId && x.GatewayId == request.GatewayId, ct)
-            ?? throw new ConflictException("Replacement device is unavailable or already reserved.");
+            ?? throw new ConflictException("Thiết bị thay thế không khả dụng hoặc đã được giữ.");
         var uavs = new[] { old.UavId, request.UavId }.Where(x => x.HasValue).Select(x => x!.Value).ToArray();
         var gateways = new[] { old.GatewayId, request.GatewayId }.Where(x => x.HasValue).Select(x => x!.Value).ToArray();
         var sensors = new[] { old.SensorNodeId, request.SensorNodeId }.Where(x => x.HasValue).Select(x => x!.Value).ToArray();
         if (await db.Missions.AnyAsync(x => x.Status == MissionStatus.RUNNING &&
             (x.UavId.HasValue && uavs.Contains(x.UavId.Value) || x.GatewayId.HasValue && gateways.Contains(x.GatewayId.Value) || x.Targets.Any(t => sensors.Contains(t.SensorNodeId))), ct) ||
             await FlightReservation.Active(db, now).AnyAsync(x => uavs.Contains(x.UavId) || gateways.Contains(x.GatewayId), ct))
-            throw new ConflictException("Finish active or recovery flight operations before replacing equipment.");
+            throw new ConflictException("Hoàn tất chuyến bay đang hoạt động hoặc đang khôi phục trước khi thay thiết bị.");
         var oldAllocation = await db.InstallationDeviceAllocations.SingleAsync(x => x.Id == old.InstallationAllocationId, ct);
-        if (oldAllocation.ReleasedAt is not null) throw new ConflictException("The old device reservation has already been released.");
+        if (oldAllocation.ReleasedAt is not null) throw new ConflictException("Thiết bị cũ đã được giải phóng.");
         old.ReturnedAt = now; oldAllocation.ReleasedAt = now;
         // Retrieved failed equipment requires explicit administrator reactivation after repair.
         if (old.SensorNodeId is int sensor) await db.SensorNodes.Where(x => x.Id == sensor).ExecuteUpdateAsync(x => x.SetProperty(d => d.IsActive, false).SetProperty(d=>d.Status,"FAULTY_AWAITING_COLLECTION"), ct);
@@ -104,11 +104,11 @@ public sealed class ServiceReplacementRepository(AppDbContext db) : IServiceRepl
             old.Contract.Revision++;
             job.History.Add(new() { Action = ServiceJobAction.DEVICE_REPLACED, UserId = actorId, TechnicianId = job.TechnicianId, ScheduledAt = job.ScheduledAt, Note = $"{old.Code} -> {next.Code}: {request.Note.Trim()}", CreatedAt = now });
             old.Contract.History.Add(new() { Action = "DEVICE_REPLACED", UserId = actorId, Note = $"Service job #{jobId}: {old.Code} -> {next.Code}", CreatedAt = now, StartAt = old.Contract.StartAt, EndAt = old.Contract.EndAt });
-            await WorkflowNotifications.AddForUserAsync(db, old.Contract.OwnerId, "Service device replaced", $"Device {old.Code} replaced by {next.Code} for service job #{jobId}; review the subsequent service report.", now, ct);
-            await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Service device replaced", $"Service job #{jobId}: {old.Code} replaced by {next.Code}.", now, ct);
+            await WorkflowNotifications.AddForUserAsync(db, old.Contract.OwnerId, "Đã thay thiết bị", $"Đã thay thiết bị {old.Code} bằng {next.Code} cho công việc #{jobId}. Vui lòng xem báo cáo dịch vụ tiếp theo.", now, ct);
+            await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Đã thay thiết bị", $"Công việc dịch vụ #{jobId}: đã thay {old.Code} bằng {next.Code}.", now, ct);
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        { throw new ConflictException("Replacement device was reserved concurrently. Reload available devices."); }
+        { throw new ConflictException("Thiết bị thay thế vừa được giữ cho công việc khác. Tải lại danh sách thiết bị khả dụng."); }
     }
 }

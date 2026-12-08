@@ -34,10 +34,10 @@ public sealed class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Ex
                         context.Request.Path.Value?.Contains("/field-work/", StringComparison.OrdinalIgnoreCase) == true ||
                         context.Request.Path.StartsWithSegments("/api/admin/inventory/imports/excel"))
                         ? validation.Errors.FirstOrDefault()?.ErrorMessage ?? validation.Message
-                        : validation.Errors.FirstOrDefault(error => error.PropertyName is "returnRoute" or "cropFlex" or "rentalTotal")?.ErrorMessage ?? "Validation failed.", validation.Errors
+                        : validation.Errors.FirstOrDefault(error => error.PropertyName is "returnRoute" or "cropFlex" or "rentalTotal")?.ErrorMessage ?? "Dữ liệu chưa hợp lệ.", validation.Errors
                         .Select(x => ValidationField(context, x)).ToArray())),
-                BadHttpRequestException request => (request.StatusCode, ApiError.Create(context, "Invalid request.")),
-                _ => (StatusCodes.Status500InternalServerError, ApiError.Create(context, "An unexpected error occurred."))
+                BadHttpRequestException request => (request.StatusCode, ApiError.Create(context, "Yêu cầu không hợp lệ.")),
+                _ => (StatusCodes.Status500InternalServerError, ApiError.Create(context, "Hệ thống gặp lỗi ngoài dự kiến."))
             };
             if (status == StatusCodes.Status500InternalServerError)
                 logger.LogError(exception, "Request failed. TraceId: {TraceId}", context.TraceIdentifier);

@@ -11,7 +11,7 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
     ISiteVisitRoutingClient routing, SiteVisitLeadTimePolicy leadTime, ISiteVisitMapResolver maps, ISiteVisitRouteQuotes quotes, ITravelFeePolicies policies)
 {
     private static readonly JsonSerializerOptions RouteJson = new(JsonSerializerDefaults.Web);
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
 
     public async Task<SiteVisitState> GetAsync(int id, CancellationToken ct)
     {
@@ -269,7 +269,7 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
             RequireProcessingVersion(lead, request.ExpectedProcessingVersion);
             RequireSiteVisitSelection(lead, request.Channel);
             if (revisions.SelectMany(x => x.PayOsTransactions).Any(PayOsService.IsUnresolved))
-                throw new ConflictException("Payment outcome is unresolved. Reconcile it before submitting another proposal.");
+                throw new ConflictException("Chưa rõ kết quả thanh toán. Vui lòng đối soát trước khi gửi đề xuất khác.");
             var previous = revisions.LastOrDefault();
             if (previous?.ReviewStatus == "RESCHEDULE_REQUESTED")
             {
@@ -298,7 +298,7 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
                 return;
             }
             if (revisions.Any(x => x.Payment is not null) || previous is { ScheduledAt: not null, ReviewStatus: not "WITHDRAWN" })
-                throw new ConflictException("Confirmed receipts and schedules require administrator reconciliation.");
+                throw new ConflictException("Biên nhận và lịch đã xác nhận cần được quản trị viên đối soát.");
             if (lead.ProcessingVersion > 0 && (previous?.ReviewStatus == "PENDING" || previous is { Channel: "ON_SITE", ReviewStatus: "APPROVED" }))
                 throw new ConflictException("Báo cáo chi phí hiện tại đã được gửi.");
             var reason = Optional(request.Reason, 1000);
@@ -318,8 +318,8 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
             if (fee.Tariff != tariff)
                 throw new ConflictException("Biểu phí đã thay đổi. Hãy xem lại báo giá mới trước khi gửi.");
             if (fee.PricingVersion != request.PricingVersion || string.IsNullOrWhiteSpace(request.PricingVersion))
-                throw new ConflictException("Pricing changed. Request a fresh fee preview.");
-            if (request.ProposedAt is null || request.ProposedAt <= now) throw new ValidationException("A future proposedAt is required.");
+                throw new ConflictException("Giá đã thay đổi. Vui lòng xem lại phí mới nhất.");
+            if (request.ProposedAt is null || request.ProposedAt <= now) throw new ValidationException("Thời điểm đề xuất phải ở tương lai.");
             proposal.OfficeCode = fee.OfficeCode;
             proposal.OfficeLabel = fee.OfficeLabel;
             proposal.OfficeMapsUrl = fee.OfficeMapsUrl;
@@ -373,8 +373,8 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
                 p.ReviewStatus = "RESCHEDULE_REQUESTED";
                 return;
             }
-            if (p.ReviewStatus != "PENDING") throw new ConflictException("Only a pending revision can be reviewed.");
-            if (request.Decision is not ("APPROVE" or "RETURN")) throw new ValidationException("Decision must be APPROVE or RETURN.");
+            if (p.ReviewStatus != "PENDING") throw new ConflictException("Chỉ có thể duyệt phiên bản đang chờ.");
+            if (request.Decision is not ("APPROVE" or "RETURN")) throw new ValidationException("Chọn duyệt (APPROVE) hoặc trả lại (RETURN).");
             p.ReviewReason = request.Decision == "RETURN" ? Required(request.Reason, 1000, "reason") : Optional(request.Reason, 1000);
             p.ReviewStatus = request.Decision == "APPROVE" ? "APPROVED" : "RETURNED";
             p.ReviewedAt = now;
@@ -406,12 +406,12 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
             if (revisions.SelectMany(x => x.PayOsTransactions).Any(PayOsService.IsUnresolved))
                 throw new ConflictException("Hãy đối soát đơn PayOS trước khi ghi nhận thanh toán.");
             if (p.ReviewStatus != "APPROVED" || p.AmountVnd == 0 || ReceiptFor(p, revisions) != null || p.ScheduledAt != null)
-                throw new ConflictException("This revision cannot accept a payment.");
-            if (request.PaidAmountVnd != p.AmountVnd) throw new BusinessRuleException("Payment does not match the approved fee.");
-            if (request.PaidAt == default || request.PaidAt > now) throw new ValidationException("Provide a non-future payment timestamp.");
+                throw new ConflictException("Phiên bản này không thể nhận thanh toán.");
+            if (request.PaidAmountVnd != p.AmountVnd) throw new BusinessRuleException("Số tiền thanh toán không khớp với phí đã duyệt.");
+            if (request.PaidAt == default || request.PaidAt > now) throw new ValidationException("Thời điểm thanh toán không được ở tương lai.");
             var reference = Required(request.Reference, 200, "reference");
             var bills = EvidenceImages.Encode(EvidenceImages.Decode(request.Bills));
-            if (bills.Length == 0) throw new ValidationException("Attach evidence of the external payment.");
+            if (bills.Length == 0) throw new ValidationException("Đính kèm chứng từ thanh toán bên ngoài.");
             p.Payment = new() { PaidAmountVnd = request.PaidAmountVnd, PaidAt = request.PaidAt.ToUniversalTime(), Reference = reference,
                 Bill = new() { ImagesJson = JsonSerializer.Serialize(bills) }, VerifiedAt = now, VerifiedBy = Actor };
         }, ct);
@@ -420,11 +420,11 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
         Change(id, request.ExpectedRevision, VisitAccess.Administrator, (lead, revisions, now, offices) =>
         {
             if (revisions.SelectMany(x => x.PayOsTransactions).Any(PayOsService.IsUnresolved))
-                throw new ConflictException("PayOS payment outcome is unresolved. Reconcile it before scheduling.");
+                throw new ConflictException("Chưa rõ kết quả thanh toán PayOS. Vui lòng đối soát trước khi lên lịch.");
             var p = Latest(revisions);
             var receipt = ReceiptFor(p, revisions);
             if (p.Channel != "ON_SITE" || p.ReviewStatus != "APPROVED" || p.ScheduledAt != null || (p.AmountVnd > 0 && receipt == null))
-                throw new ConflictException("An approved, paid or free, unscheduled visit is required.");
+                throw new ConflictException("Lượt khảo sát phải được duyệt, đã thanh toán hoặc miễn phí, và chưa lên lịch.");
             if ((p.WorkStartAt ?? p.ProposedAt) <= now)
                 throw new ConflictException("Thời điểm bắt đầu công tác đã qua. Cần hẹn lại.");
             if (p.AmountVnd > 0 && SiteVisitLeadTimePolicy.PaymentCutoff(p) is { } cutoff
@@ -705,18 +705,18 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
 
     private static void RequireRevision(List<SiteVisitProposal> revisions, int? expected)
     {
-        if (expected is null or < 0) throw new ValidationException("A non-negative expectedRevision is required.");
-        if (expected != (revisions.LastOrDefault()?.Revision ?? 0)) throw new ConflictException("Reload the current site visit revision.");
+        if (expected is null or < 0) throw new ValidationException("Số phiên bản dự kiến phải là số không âm.");
+        if (expected != (revisions.LastOrDefault()?.Revision ?? 0)) throw new ConflictException("Vui lòng tải lại phiên bản hiện tại của lịch khảo sát.");
     }
 
     private static bool DeadlinePassed(SiteVisitProposal proposal, DateTimeOffset now) =>
         SiteVisitLeadTimePolicy.PaymentCutoff(proposal) is { } cutoff && now >= cutoff;
 
-    private static SiteVisitProposal Latest(List<SiteVisitProposal> rows) => rows.LastOrDefault() ?? throw new ConflictException("No proposal exists.");
-    private static string Required(string? value,int limit,string field) => Optional(value, limit) ?? throw new ValidationException($"{field} is required.");
+    private static SiteVisitProposal Latest(List<SiteVisitProposal> rows) => rows.LastOrDefault() ?? throw new ConflictException("Chưa có đề xuất.");
+    private static string Required(string? value,int limit,string field) => Optional(value, limit) ?? throw new ValidationException($"Vui lòng nhập trường {field}.");
     private static string? Optional(string? value,int limit)
     {
-        if (value?.Length > limit || value?.Contains('\0') == true) throw new ValidationException("Invalid text or length.");
+        if (value?.Length > limit || value?.Contains('\0') == true) throw new ValidationException("Nội dung hoặc độ dài không hợp lệ.");
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 }

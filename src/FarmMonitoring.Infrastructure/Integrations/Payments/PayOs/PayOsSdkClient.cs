@@ -94,13 +94,13 @@ public sealed class PayOsSdkClient(IOptions<PayOsSettings> options, ILogger<PayO
     public async Task CancelPaymentLinkAsync(long orderCode, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        await Client().PaymentRequests.CancelAsync(orderCode, "Rental deposit expired");
+        await Client().PaymentRequests.CancelAsync(orderCode, "Đã hết hạn đặt cọc thuê");
     }
 
     public async Task CancelSiteVisitPaymentLinkAsync(long orderCode, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        await Client().PaymentRequests.CancelAsync(orderCode, "Customer switched to online consultation");
+        await Client().PaymentRequests.CancelAsync(orderCode, "Khách hàng đã chuyển sang tư vấn trực tuyến");
     }
 
     public async Task<PayOsProviderStatus> GetPaymentStatusAsync(long orderCode, CancellationToken ct)

@@ -13,12 +13,12 @@ public sealed class FarmAccessService(IFarmAccessRepository repository, IAuthRep
 {
     public async Task<FarmAccessScope> GetScopeAsync(CancellationToken ct)
     {
-        var id = current.UserId ?? throw new AuthException("Authentication required.");
+        var id = current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
         var user = await users.GetUserByIdAsync(id, ct);
-        if (user is not { IsActive: true }) throw new AccessDeniedException("Access denied.");
+        if (user is not { IsActive: true }) throw new AccessDeniedException("Bạn không có quyền truy cập.");
         var roles = user.UserRoles.Select(x => x.Role.Name).ToArray();
         if (roles.Contains(RoleNames.FarmAdministrator)) return new(id, true);
-        if (!roles.Any(x => x is RoleNames.FarmOwner)) throw new AccessDeniedException("Access denied.");
+        if (!roles.Any(x => x is RoleNames.FarmOwner)) throw new AccessDeniedException("Bạn không có quyền truy cập.");
         return new(id, false);
     }
 
@@ -27,7 +27,7 @@ public sealed class FarmAccessService(IFarmAccessRepository repository, IAuthRep
     public async Task EnsureAsync(FarmResource resource, int id, CancellationToken ct)
     {
         var scope = await GetScopeAsync(ct);
-        var resolved = await repository.ResolveAsync(resource, id, ct) ?? throw new NotFoundException($"{resource} not found.");
+        var resolved = await repository.ResolveAsync(resource, id, ct) ?? throw new NotFoundException($"Không tìm thấy đối tượng {resource}.");
         if (resolved.PendingExpansion || !scope.IsAdministrator && (resolved.RentalExpired || resolved.OwnerId is int ownerId && ownerId != scope.UserId ||
             resolved.FarmId is not int farmId || !await repository.IsUserAssignedToFarmAsync(scope.UserId, farmId, ct)))
             throw AccessDeniedException.OutsideScope();
@@ -38,7 +38,7 @@ public sealed class FarmAccessService(IFarmAccessRepository repository, IAuthRep
         if (ids.Length == 0) return;
         var scope = await GetScopeAsync(ct);
         var resolved = await repository.ResolveManyAsync(resource, ids, ct);
-        if (resolved.Length != ids.Distinct().Count()) throw new NotFoundException($"A selected {resource} was not found.");
+        if (resolved.Length != ids.Distinct().Count()) throw new NotFoundException($"Không tìm thấy đối tượng đã chọn ({resource}).");
         if (resolved.Any(x => x.PendingExpansion)) throw AccessDeniedException.OutsideScope();
         if (scope.IsAdministrator) return;
         var allowed = (await repository.GetAccessibleFarmIdsAsync(scope, ct)).ToHashSet();
@@ -62,6 +62,6 @@ public sealed class FarmAccessService(IFarmAccessRepository repository, IAuthRep
 
     public async Task EnsureAdministratorAsync(CancellationToken ct)
     {
-        if (!(await GetScopeAsync(ct)).IsAdministrator) throw new AccessDeniedException("Administrator permission required.");
+        if (!(await GetScopeAsync(ct)).IsAdministrator) throw new AccessDeniedException("Cần quyền quản trị viên.");
     }
 }

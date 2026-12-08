@@ -11,11 +11,11 @@ namespace FarmMonitoring.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class OperationsController(OperationsService repository, ICurrentUser current, IValidator<PageQuery> pages) : ControllerBase
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     private static void Period(DateTimeOffset from, DateTimeOffset to)
     {
         if (from == default || to <= from || to - from > TimeSpan.FromDays(366))
-            throw new ValidationException("Choose a period up to 366 days with end after start.");
+            throw new ValidationException("Chọn khoảng thời gian tối đa 366 ngày, với thời điểm kết thúc sau thời điểm bắt đầu.");
     }
     [HttpGet("calendar")]
     public async Task<object> Calendar(DateTimeOffset from, DateTimeOffset to, int? technicianId, CancellationToken ct)
@@ -36,7 +36,7 @@ public sealed class OperationsController(OperationsService repository, ICurrentU
     { Period(from,to); await pages.ValidateAndThrowAsync(query,ct); return ApiResponse<object>.Ok(await repository.LeadsAsync(Actor,from,to,query,ct)); }
     [HttpGet("device-history")]
     public async Task<object> History(string code, [FromQuery] PageQuery query, CancellationToken ct)
-    { if (string.IsNullOrWhiteSpace(code) || code.Length > 200) throw new ValidationException("Enter device code."); await pages.ValidateAndThrowAsync(query,ct); return ApiResponse<object>.Ok(await repository.DeviceHistoryAsync(Actor,code,query,ct)); }
+    { if (string.IsNullOrWhiteSpace(code) || code.Length > 200) throw new ValidationException("Nhập mã thiết bị."); await pages.ValidateAndThrowAsync(query,ct); return ApiResponse<object>.Ok(await repository.DeviceHistoryAsync(Actor,code,query,ct)); }
     [HttpGet("{jobType}/{jobId:int}/installed-devices")]
     public async Task<object> Installed(string jobType, int jobId, [FromQuery] PageQuery query, CancellationToken ct)
     { await pages.ValidateAndThrowAsync(query,ct); return ApiResponse<object>.Ok(await repository.InstalledAsync(Actor,jobType,jobId,query,ct)); }

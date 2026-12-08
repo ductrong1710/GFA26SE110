@@ -77,24 +77,24 @@ public sealed class ProposalRepository(AppDbContext db) : IProposalRepository
             await db.DeviceProposals.AnyAsync(x => x.ConsultationId == proposal.ConsultationId && x.SourceReportId != null, ct))
             throw new ConflictException("Phương án thuê đã được chốt từ báo cáo được duyệt.");
         var latest = await db.DeviceProposals.Where(x => x.ConsultationId == proposal.ConsultationId).MaxAsync(x => (int?)x.Revision, ct) ?? 0;
-        if (latest != expectedRevision) throw new ConflictException("Proposal changed. Reload the latest revision.");
+        if (latest != expectedRevision) throw new ConflictException("Đề xuất đã thay đổi. Vui lòng tải lại phiên bản mới nhất.");
         if (await db.DeviceProposals.AnyAsync(x => x.ConsultationId == proposal.ConsultationId && x.Status == ProposalStatus.WAITING_ADMIN, ct))
-            throw new ConflictException("Wait for administrator review or return before revising this dossier.");
+            throw new ConflictException("Chờ quản trị viên duyệt hoặc trả hồ sơ trước khi chỉnh sửa.");
         if (await db.InstallationRequests.AnyAsync(x => x.Proposal.ConsultationId == proposal.ConsultationId && x.Status != InstallationRequestStatus.RETURNED, ct))
-            throw new ConflictException("Installation has already been submitted.");
+            throw new ConflictException("Hồ sơ lắp đặt đã được gửi.");
         var survey = await db.FarmSurveys.Include(x => x.Zones).SingleOrDefaultAsync(x => x.Id == proposal.SurveyId && x.ConsultationId == proposal.ConsultationId, ct)
-            ?? throw new BusinessRuleException("Choose a survey from this consultation.");
-        if (proposal.Lines.Any(x => !survey.Zones.Any(z => z.Id == x.SurveyZoneId))) throw new BusinessRuleException("Every proposal line must reference a zone in the selected survey.");
+            ?? throw new BusinessRuleException("Chọn khảo sát thuộc yêu cầu tư vấn này.");
+        if (proposal.Lines.Any(x => !survey.Zones.Any(z => z.Id == x.SurveyZoneId))) throw new BusinessRuleException("Mỗi dòng đề xuất phải tham chiếu một khu vực trong khảo sát đã chọn.");
         proposal.Revision = latest + 1;
         foreach (var line in proposal.Lines)
         {
-            if (line.PublicContentId is not int contentId) throw new BusinessRuleException("Select a published rental product for each line.");
+            if (line.PublicContentId is not int contentId) throw new BusinessRuleException("Chọn sản phẩm cho thuê đã công bố cho từng dòng.");
             var price = await db.PublicContent.AsNoTracking().SingleOrDefaultAsync(x => x.Id == contentId && x.Published && x.Available && x.AllowRental && x.Kind == PublicContentKind.DEVICE && x.EstimatedMonthlyRentVnd > 0, ct)
-                ?? throw new BusinessRuleException("Rental product must have a published monthly price.");
+                ?? throw new BusinessRuleException("Sản phẩm cho thuê phải có giá thuê tháng đã công bố.");
             line.PriceRevision = price.Revision; line.MonthlyRentVnd = price.EstimatedMonthlyRentVnd; line.ProductName = price.Title;
         }
         db.DeviceProposals.Add(proposal);
-        History(consultation, proposal.CreatedByUserId, ConsultationAction.PROPOSAL_CREATED, $"Proposal revision {proposal.Revision} recorded.", proposal.CreatedAt);
+        History(consultation, proposal.CreatedByUserId, ConsultationAction.PROPOSAL_CREATED, $"Đã ghi nhận đề xuất phiên bản {proposal.Revision}.", proposal.CreatedAt);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
     }
     public async Task ConfirmAsync(int consultationId, int id, int actorId, bool deposit, string note, DateTimeOffset now, CancellationToken ct)
@@ -105,10 +105,10 @@ public sealed class ProposalRepository(AppDbContext db) : IProposalRepository
         if (proposal.SourceReportId != null)
             throw new ConflictException("Phương án từ báo cáo đã duyệt đang chờ quy trình đặt cọc.");
         if (proposal.Status != (deposit ? ProposalStatus.PLAN_CONFIRMED : ProposalStatus.DRAFT))
-            throw new ConflictException(deposit ? "Confirm the customer plan before recording deposit." : "Plan is already confirmed.");
+            throw new ConflictException(deposit ? "Xác nhận phương án với khách hàng trước khi ghi nhận đặt cọc." : "Phương án đã được xác nhận.");
         if (deposit) { proposal.DepositConfirmedByUserId = actorId; proposal.DepositConfirmedAt = now; proposal.DepositConfirmationNote = note; proposal.Status = ProposalStatus.DEPOSIT_CONFIRMED; }
         else { proposal.PlanConfirmedByUserId = actorId; proposal.PlanConfirmedAt = now; proposal.PlanConfirmationNote = note; proposal.Status = ProposalStatus.PLAN_CONFIRMED; }
-        History(consultation, actorId, deposit ? ConsultationAction.DEPOSIT_CONFIRMED : ConsultationAction.PLAN_CONFIRMED, $"Proposal #{id}: {note}", now);
+        History(consultation, actorId, deposit ? ConsultationAction.DEPOSIT_CONFIRMED : ConsultationAction.PLAN_CONFIRMED, $"Đề xuất #{id}: {note}", now);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
     }
     private async Task<Consultation> LockWorkAsync(int id, int actorId, bool allowAdmin, CancellationToken ct)
@@ -116,11 +116,11 @@ public sealed class ProposalRepository(AppDbContext db) : IProposalRepository
         var user = await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").SingleOrDefaultAsync(ct);
         var roles = await db.UserRoles.Where(x => x.UserId == actorId).Select(x => x.Role.Name).ToArrayAsync(ct);
         if (user is not { IsActive: true } || !(roles.Contains(RoleNames.FarmEngineer) || allowAdmin && roles.Contains(RoleNames.FarmAdministrator)))
-            throw new AccessDeniedException("Access denied.");
+            throw new AccessDeniedException("Bạn không có quyền truy cập.");
         var row = await db.Consultations.FromSqlInterpolated($"SELECT * FROM consultations WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException("Consultation not found.");
-        if (!(allowAdmin && roles.Contains(RoleNames.FarmAdministrator)) && row.EngineerId != actorId) throw new AccessDeniedException("Assigned engineer access required.");
-        if (row.Status != ConsultationStatus.IN_PROGRESS) throw new ConflictException("Consultation is not in progress.");
+            ?? throw new NotFoundException("Không tìm thấy yêu cầu tư vấn.");
+        if (!(allowAdmin && roles.Contains(RoleNames.FarmAdministrator)) && row.EngineerId != actorId) throw new AccessDeniedException("Chỉ kỹ sư được phân công mới được thực hiện thao tác này.");
+        if (row.Status != ConsultationStatus.IN_PROGRESS) throw new ConflictException("Yêu cầu tư vấn không ở trạng thái đang xử lý.");
         if (await db.Set<CropConversion>().AnyAsync(x => x.ConsultationId == id, ct))
             throw new ConflictException("Yêu cầu chuyển đổi cây trồng sử dụng phương án riêng.");
         return row;
@@ -128,11 +128,11 @@ public sealed class ProposalRepository(AppDbContext db) : IProposalRepository
     private async Task<DeviceProposal> CurrentAsync(int consultationId, int id, CancellationToken ct)
     {
         var proposal = await db.DeviceProposals.SingleOrDefaultAsync(x => x.Id == id && x.ConsultationId == consultationId, ct)
-            ?? throw new NotFoundException("Proposal not found.");
+            ?? throw new NotFoundException("Không tìm thấy đề xuất.");
         if (await db.DeviceProposals.AnyAsync(x => x.ConsultationId == consultationId && x.Revision > proposal.Revision, ct))
-            throw new ConflictException("Only the latest proposal can be confirmed or submitted.");
+            throw new ConflictException("Chỉ được xác nhận hoặc gửi phiên bản đề xuất mới nhất.");
         var latestSurvey = await db.FarmSurveys.Where(x => x.ConsultationId == consultationId).OrderByDescending(x => x.Revision).Select(x => x.Id).FirstAsync(ct);
-        if (proposal.SurveyId != latestSurvey) throw new ConflictException("The survey changed. Prepare a new proposal from the latest survey.");
+        if (proposal.SurveyId != latestSurvey) throw new ConflictException("Khảo sát đã thay đổi. Lập đề xuất mới từ bản khảo sát mới nhất.");
         return proposal;
     }
     private static void History(Consultation row, int userId, ConsultationAction action, string note, DateTimeOffset now)

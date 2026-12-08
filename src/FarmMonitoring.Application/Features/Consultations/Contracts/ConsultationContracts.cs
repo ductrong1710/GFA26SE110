@@ -62,19 +62,19 @@ public sealed class SubmitConsultationValidator : AbstractValidator<SubmitConsul
 
     public SubmitConsultationValidator()
     {
-        RuleFor(x => x.CustomerName).NotEmpty().WithMessage("The customer name field is required.").MaximumLength(150);
-        RuleFor(x => x.Phone).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("The phone field is required.").MaximumLength(MaximumPhoneLength)
+        RuleFor(x => x.CustomerName).NotEmpty().WithMessage("Vui lòng nhập tên khách hàng.").MaximumLength(150);
+        RuleFor(x => x.Phone).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("Vui lòng nhập số điện thoại.").MaximumLength(MaximumPhoneLength)
             .Must(IsValidPhone)
-            .WithMessage("Invalid phone format.");
-        RuleFor(x => x.Email).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("The email field is required.")
-            .MaximumLength(255).EmailAddress().WithMessage("Invalid email format.");
-        RuleFor(x => x.FarmLocation).NotEmpty().WithMessage("The farm location field is required.").MaximumLength(500);
+            .WithMessage("Số điện thoại không đúng định dạng.");
+        RuleFor(x => x.Email).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("Vui lòng nhập email.")
+            .MaximumLength(255).EmailAddress().WithMessage("Email không đúng định dạng.");
+        RuleFor(x => x.FarmLocation).NotEmpty().WithMessage("Vui lòng nhập vị trí nông trại.").MaximumLength(500);
         RuleFor(x => x.FarmArea).Cascade(CascadeMode.Stop).NotNull().GreaterThan(0).LessThanOrEqualTo(100000000);
-        RuleFor(x => x.ServiceNeed).NotEmpty().WithMessage("The service need field is required.").MaximumLength(500);
-        RuleFor(x => x.Content).NotEmpty().WithMessage("The content field is required.").MaximumLength(4000);
+        RuleFor(x => x.ServiceNeed).NotEmpty().WithMessage("Vui lòng nhập nhu cầu dịch vụ.").MaximumLength(500);
+        RuleFor(x => x.Content).NotEmpty().WithMessage("Vui lòng nhập nội dung.").MaximumLength(4000);
         RuleFor(x => x.PreferredChannel).Must(value => value is "ONLINE" or "ON_SITE")
             .WithMessage("Vui lòng chọn hình thức tư vấn mong muốn.");
-        RuleFor(x => x.CropType).NotEmpty().WithMessage("The crop type field is required.").MaximumLength(500);
+        RuleFor(x => x.CropType).NotEmpty().WithMessage("Vui lòng nhập loại cây trồng.").MaximumLength(500);
     }
 }
 

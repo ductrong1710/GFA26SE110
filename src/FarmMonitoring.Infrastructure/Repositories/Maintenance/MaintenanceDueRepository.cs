@@ -61,13 +61,13 @@ public sealed partial class MaintenanceScheduleRepository
             var job = new ServiceJob { RentalDeviceAssignmentId = assignment.Id, Type = ServiceJobType.MAINTENANCE,
                 TechnicianId = schedule.TechnicianId, ScheduledAt = appointment, ScheduledEndAt = appointment.AddHours(2), CreatedAt = now };
             job.History.Add(new() { Action = ServiceJobAction.ASSIGNED, UserId = schedule.UpdatedById, TechnicianId = schedule.TechnicianId,
-                ScheduledAt = appointment, ScheduledEndAt = appointment.AddHours(2), CreatedAt = now, Note = $"Automatically created from maintenance schedule #{id}: {schedule.Policy}" });
+                ScheduledAt = appointment, ScheduledEndAt = appointment.AddHours(2), CreatedAt = now, Note = $"Tạo tự động từ lịch bảo trì #{id}: {schedule.Policy}" });
             db.ServiceJobs.Add(job); await db.SaveChangesAsync(ct);
             db.MaintenanceOccurrences.Add(new() { ScheduleId = id, DueAt = dueAt, RentalDeviceAssignmentId = assignment.Id,
                 JobId = job.Id, Policy = schedule.Policy, CreatedAt = now });
-            var message = $"Scheduled maintenance is due for device {assignment.Code}. Job #{job.Id}: {schedule.Policy}";
+            var message = $"Đến hạn bảo trì thiết bị {assignment.Code}. Công việc #{job.Id}: {schedule.Policy}";
             foreach (var recipientId in new[] { schedule.TechnicianId, assignment.Contract.OwnerId }.Distinct())
-                await WorkflowNotifications.AddForUserAsync(db, recipientId, "Maintenance due", message, now, ct);
+                await WorkflowNotifications.AddForUserAsync(db, recipientId, "Đến hạn bảo trì", message, now, ct);
             created++;
             appointment = TechnicianCalendar.FieldDayStart(appointment).AddDays(1);
         }

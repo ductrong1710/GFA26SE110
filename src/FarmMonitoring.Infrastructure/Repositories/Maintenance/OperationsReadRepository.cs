@@ -20,7 +20,7 @@ public sealed partial class OperationsRepository
             .Concat(services.Select(x => new { Date = DateOnly.FromDateTime(x.CreatedAt.ToOffset(offset).Date), x.Type, x.Status }));
         var now = clock.GetUtcNow();
         return new {
-            From = from, To = to, TimeZone = "Asia/Ho_Chi_Minh", WorkBasis = "CreatedAt with current status; not historical transition counts",
+            From = from, To = to, TimeZone = "Asia/Ho_Chi_Minh", WorkBasis = "Theo thời điểm tạo và trạng thái hiện tại, không phải số lần chuyển trạng thái",
             Work = work.GroupBy(x => new { x.Date,x.Type,x.Status }).Select(g => new { g.Key.Date,g.Key.Type,g.Key.Status,Count = g.Count() }).ToArray(),
             Alerts = alerts.GroupBy(x => new { Date = DateOnly.FromDateTime(x.OpenedAt.ToOffset(offset).Date),x.AlertType,x.Status }).Select(g => new {g.Key.Date,g.Key.AlertType,g.Key.Status,Count=g.Count()}).ToArray(),
             Missions = missions.GroupBy(x => new { Date = DateOnly.FromDateTime(x.CreatedAt.ToOffset(offset).Date),x.Status }).Select(g => new {g.Key.Date,g.Key.Status,Count=g.Count()}).ToArray(),
@@ -76,11 +76,11 @@ public sealed partial class OperationsRepository
         }
         else if (jobType == "installation")
         {
-            var job = await db.InstallationJobs.AsNoTracking().Include(x => x.InstallationRequest).SingleOrDefaultAsync(x => x.Id == jobId,ct) ?? throw new NotFoundException("Job not found.");
-            if (!admin && !(roles.Contains(RoleNames.Technician) && job.TechnicianId == actor)) throw new AccessDeniedException("Assigned technician required.");
+            var job = await db.InstallationJobs.AsNoTracking().Include(x => x.InstallationRequest).SingleOrDefaultAsync(x => x.Id == jobId,ct) ?? throw new NotFoundException("Không tìm thấy công việc.");
+            if (!admin && !(roles.Contains(RoleNames.Technician) && job.TechnicianId == actor)) throw new AccessDeniedException("Cần kỹ thuật viên được phân công.");
             farmId = job.InstallationRequest.FarmId;
         }
-        else throw new FluentValidation.ValidationException("Choose service or installation.");
+        else throw new FluentValidation.ValidationException("Chọn dịch vụ hoặc lắp đặt.");
         var rows = db.RentalDeviceAssignments.AsNoTracking().Where(x => x.Contract.FarmId == farmId && x.ReturnedAt == null && x.Contract.Status != RentalStatus.ENDED);
         return new { Total=await rows.CountAsync(ct),query.Page,query.PageSize,Items=await rows.OrderBy(x=>x.Id).Skip((query.Page-1)*query.PageSize).Take(query.PageSize)
             .Select(x=>new {x.Id,x.Code,x.Name,x.SensorNodeId,x.UavId,x.GatewayId,x.InstallationLocation,

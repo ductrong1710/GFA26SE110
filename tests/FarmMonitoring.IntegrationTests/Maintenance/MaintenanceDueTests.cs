@@ -60,22 +60,22 @@ public sealed class MaintenanceDueTests(ApiFactory factory)
         Assert.Equal(due, occurrence.DueAt); Assert.Equal("Weekly inspection", occurrence.Policy);
         var refreshed = await db.MaintenanceSchedules.AsNoTracking().SingleAsync(x => x.Id == schedule.Id);
         Assert.Equal(due.AddDays(21), refreshed.NextDueAt); Assert.Equal(2, refreshed.Revision);
-        Assert.Equal(2, await db.Notifications.CountAsync(x => x.UserId == tech.Id && x.Subject == "Maintenance due"));
-        Assert.Equal(2, await db.Notifications.CountAsync(x => x.UserId == owner.Id && x.Subject == "Maintenance due" && x.Message == $"Scheduled maintenance is due for device {assignment.Code}. Job #{job.Id}: {schedule.Policy}"));
+        Assert.Equal(2, await db.Notifications.CountAsync(x => x.UserId == tech.Id && x.Subject == "Đến hạn bảo trì"));
+        Assert.Equal(2, await db.Notifications.CountAsync(x => x.UserId == owner.Id && x.Subject == "Đến hạn bảo trì" && x.Message == $"Đến hạn bảo trì thiết bị {assignment.Code}. Công việc #{job.Id}: {schedule.Policy}"));
         Assert.Equal(0, await Run());
         var mailbox = await factory.DeliverPendingEmailAsync();
         await factory.DeliverPendingEmailAsync();
         var notices = await db.Notifications.AsNoTracking().Where(x => x.Channel == NotificationChannel.EMAIL
-            && x.Subject == "Maintenance due" && x.Message.Contains($"Job #{job.Id}:")).ToArrayAsync();
+            && x.Subject == "Đến hạn bảo trì" && x.Message.Contains($"Job #{job.Id}:")).ToArrayAsync();
         Assert.Equal(2, notices.Length);
-        var delivered = mailbox.Messages.Where(x => x.Subject == "Maintenance due" && x.Body.Contains($"Job #{job.Id}:")).ToArray();
+        var delivered = mailbox.Messages.Where(x => x.Subject == "Đến hạn bảo trì" && x.Body.Contains($"Job #{job.Id}:")).ToArray();
         Assert.Equal(new[] { owner.Email, tech.Email }.Order(), delivered.Select(x => x.Recipient).Order());
         Assert.All(notices, notice =>
         {
             Assert.Equal(NotificationStatus.SENT, notice.Status);
             Assert.NotNull(notice.SentAt);
             var mail = Assert.Single(delivered, x => x.NotificationId == notice.Id);
-            Assert.Equal($"Scheduled maintenance is due for device {assignment.Code}. Job #{job.Id}: {schedule.Policy}", mail.Body);
+            Assert.Equal($"Đến hạn bảo trì thiết bị {assignment.Code}. Công việc #{job.Id}: {schedule.Policy}", mail.Body);
         });
         await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextDueAt, due).SetProperty(x => x.Enabled, false));
         Assert.Equal(0, await Run());
@@ -121,9 +121,9 @@ public sealed class MaintenanceDueTests(ApiFactory factory)
         var contract = await db.RentalContracts.SingleAsync(x => x.Id == assignment.ContractId);
         contract.OwnerId = tech.Id; await db.SaveChangesAsync();
         await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextDueAt, now.AddDays(-2)));
-        var notificationCount = await db.Notifications.CountAsync(x => x.UserId == tech.Id && x.Subject == "Maintenance due");
+        var notificationCount = await db.Notifications.CountAsync(x => x.UserId == tech.Id && x.Subject == "Đến hạn bảo trì");
         Assert.Equal(1, await Run());
-        Assert.Equal(notificationCount + 2, await db.Notifications.CountAsync(x => x.UserId == tech.Id && x.Subject == "Maintenance due"));
+        Assert.Equal(notificationCount + 2, await db.Notifications.CountAsync(x => x.UserId == tech.Id && x.Subject == "Đến hạn bảo trì"));
         var appointments = await db.ServiceJobs.Where(x => x.TechnicianId == tech.Id).Select(x => x.ScheduledAt).ToArrayAsync();
         Assert.Equal(appointments.Length, appointments.Select(x => x.ToOffset(TimeSpan.FromHours(7)).Date).Distinct().Count());
         await db.MaintenanceSchedules.Where(x => x.Id == schedule.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Policy, "New future policy"));

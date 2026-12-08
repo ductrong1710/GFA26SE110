@@ -26,7 +26,7 @@ public sealed record CropConditionDetail(int Id, int FarmId, int? ZoneId, string
 public sealed class CropSupportService(ICropSupportRepository repository, ICurrentUser current, TimeProvider clock,
     IValidator<PageQuery> pages, IValidator<CreateCropConditionRequest> creates, IValidator<CropConsultationRequest> updates)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public async Task<PagedResult<SupportingCropSeason>> SeasonsAsync(int id, PageQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);
@@ -56,7 +56,7 @@ public sealed class CropSupportService(ICropSupportRepository repository, ICurre
         return await repository.HistoryAsync(id, Actor, query, ct);
     }
     public Task<CropConditionDetail> AssignAsync(int id, AssignCropReportRequest request, CancellationToken ct)
-        => UpdateAsync(id, CropConsultationAction.ASSIGNED, new(request.ExpectedRevision, "Administrator assigned the report.", EngineerId: request.EngineerId), ct);
+        => UpdateAsync(id, CropConsultationAction.ASSIGNED, new(request.ExpectedRevision, "Quản trị viên đã phân công xử lý báo cáo.", EngineerId: request.EngineerId), ct);
     public Task<CropConditionDetail> FollowUpAsync(int id, CropFollowUpRequest request, CancellationToken ct)
         => UpdateAsync(id, CropConsultationAction.FOLLOW_UP, new(request.ExpectedRevision, request.Content,
             Images: request.Images, FollowUpType: request.Type, CultivationActivityId: request.CultivationActivityId), ct);
@@ -72,7 +72,7 @@ public sealed class CropSupportService(ICropSupportRepository repository, ICurre
     {
         await updates.ValidateAndThrowAsync(request, ct);
         if (request.RecommendSiteSurvey && action != CropConsultationAction.RECOMMENDED)
-            throw new BusinessRuleException("On-site survey recommendations belong to the recommendation action.");
+            throw new BusinessRuleException("Vui lòng dùng chức năng khuyến nghị để đề xuất khảo sát tại chỗ.");
         if (action == CropConsultationAction.ASSIGNED && request.EngineerId is not > 0
             || action != CropConsultationAction.ASSIGNED && request.EngineerId.HasValue
             || action == CropConsultationAction.FOLLOW_UP && request.FollowUpType is not ("ACKNOWLEDGED" or "AGREED" or "QUESTION" or "ACTION_TAKEN" or "IMPROVED" or "NOT_IMPROVED")
@@ -81,7 +81,7 @@ public sealed class CropSupportService(ICropSupportRepository repository, ICurre
             || action == CropConsultationAction.REFERRED && request.ReferralType is not ("DEVICE_INCIDENT" or "UAV_VIDEO")
             || action != CropConsultationAction.REFERRED && (request.ReferralType != null || request.DeviceIncidentId != null)
             || request.ReferralType == "UAV_VIDEO" && request.DeviceIncidentId != null)
-            throw new ValidationException("Invalid fields for this crop support action.");
+            throw new ValidationException("Các trường đã nhập không phù hợp với thao tác hỗ trợ cây trồng này.");
         var images = EvidenceImages.Decode(request.Images);
         await repository.ApplyAsync(id, Actor, action, request, images, clock.GetUtcNow(), ct);
         return await GetAsync(id, ct);
@@ -97,7 +97,7 @@ public sealed class CropSupportService(ICropSupportRepository repository, ICurre
         await creates.ValidateAndThrowAsync(request, ct);
         var observed = CropObservationTime.Parse(request.ObservedAt);
         if (observed < new DateTimeOffset(1900, 1, 8, 0, 0, 0, TimeSpan.Zero) || observed > clock.GetUtcNow().AddMinutes(5))
-            throw new ValidationException("Observation time must be between 1900-01-08 and now (5 minute clock tolerance).");
+            throw new ValidationException("Thời điểm quan sát phải từ ngày 08/01/1900 đến hiện tại (cho phép lệch đồng hồ 5 phút).");
         var images = EvidenceImages.Decode(request.Images);
         var id = await repository.CreateAsync(Actor, request, images, clock.GetUtcNow(), ct);
         return await GetAsync(id, ct);

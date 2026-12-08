@@ -19,7 +19,7 @@ public sealed class FarmMembershipService(IFarmAccessRepository repository, Farm
     public async Task<FarmMemberResponse> AssignAsync(int farmId, FarmMemberRequest request, CancellationToken ct)
     {
         await access.EnsureAdministratorAsync(ct);
-        if (request.UserId <= 0) throw new ValidationException("A positive userId is required.");
+        if (request.UserId <= 0) throw new ValidationException("Mã người dùng phải là số dương.");
         await access.EnsureFarmAccessAsync(farmId, ct);
         return await repository.AssignAsync(farmId, request.UserId, clock.GetUtcNow(), ct);
     }
@@ -27,6 +27,6 @@ public sealed class FarmMembershipService(IFarmAccessRepository repository, Farm
     {
         await access.EnsureAdministratorAsync(ct);
         await access.EnsureFarmAccessAsync(farmId, ct);
-        if (!await repository.RemoveAsync(farmId, userId, ct)) throw new NotFoundException("Farm membership not found.");
+        if (!await repository.RemoveAsync(farmId, userId, ct)) throw new NotFoundException("Không tìm thấy liên kết thành viên với nông trại.");
     }
 }

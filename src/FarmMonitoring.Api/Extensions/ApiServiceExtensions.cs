@@ -181,11 +181,12 @@ public static class ApiServiceExtensions
         services.AddScoped<IValidator<PageQuery>, PageQueryValidator>();
         services.AddScoped<IValidator<LoginRequest>, LoginRequestValidator>();
         services.AddScoped<IValidator<RefreshRequest>, RefreshRequestValidator>();
+        ValidatorOptions.Global.LanguageManager.Culture = System.Globalization.CultureInfo.GetCultureInfo("vi-VN");
         services.AddControllers(options => options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true);
         services.Configure<ApiBehaviorOptions>(options => options.InvalidModelStateResponseFactory = context =>
-            new BadRequestObjectResult(ApiError.Create(context.HttpContext, "Validation failed.",
+            new BadRequestObjectResult(ApiError.Create(context.HttpContext, "Dữ liệu chưa hợp lệ.",
                 context.ModelState.Where(x => x.Value?.Errors.Count > 0)
-                    .Select(x => new ApiFieldError(x.Key, "Invalid request value.")).ToArray())));
+                    .Select(x => new ApiFieldError(x.Key, "Giá trị trong yêu cầu chưa hợp lệ.")).ToArray())));
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer()
             .AddScheme<AuthenticationSchemeOptions, DeviceAuthenticationHandler>(DeviceAuthenticationHandler.SchemeName, _ => { });
@@ -210,26 +211,26 @@ public static class ApiServiceExtensions
                     OnTokenValidated = async context =>
                     {
                         if (!int.TryParse(context.Principal?.FindFirst("sub")?.Value, out var userId))
-                        { context.Fail("Invalid subject."); return; }
+                        { context.Fail("Danh tính trong mã truy cập không hợp lệ."); return; }
                         var versionClaim = context.Principal?.FindFirst("session_version")?.Value;
                         var version = 0; // Tokens issued before this migration belong to version zero.
                         if (versionClaim is not null && !int.TryParse(versionClaim, out version))
-                        { context.Fail("Invalid session version."); return; }
+                        { context.Fail("Phiên đăng nhập không hợp lệ."); return; }
                         var repository = context.HttpContext.RequestServices.GetRequiredService<FarmMonitoring.Application.Interfaces.IAuthRepository>();
                         var user = await repository.GetUserByIdAsync(userId, context.HttpContext.RequestAborted);
-                        if (user is null || user.PasswordVersion != version) context.Fail("Session revoked.");
+                        if (user is null || user.PasswordVersion != version) context.Fail("Phiên đăng nhập đã bị thu hồi.");
                     },
                     OnChallenge = async context =>
                     {
                         context.HandleResponse();
                         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                         context.Response.Headers.WWWAuthenticate = "Bearer";
-                        await context.Response.WriteAsJsonAsync(ApiError.Create(context.HttpContext, "Authentication required."));
+                        await context.Response.WriteAsJsonAsync(ApiError.Create(context.HttpContext, "Vui lòng đăng nhập."));
                     },
                     OnForbidden = async context =>
                     {
                         context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                        await context.Response.WriteAsJsonAsync(ApiError.Create(context.HttpContext, "You do not have permission to perform this action."));
+                        await context.Response.WriteAsJsonAsync(ApiError.Create(context.HttpContext, "Bạn không có quyền thực hiện thao tác này."));
                     }
                 };
             });

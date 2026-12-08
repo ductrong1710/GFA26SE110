@@ -20,7 +20,7 @@ public sealed class InstallationTestAttemptStore(AppDbContext db)
             $"SELECT *, xmin FROM installation_test_attempts WHERE \"Id\" = {attemptId} FOR UPDATE").ToListAsync(ct);
         if (rows.SingleOrDefault() is not { } attempt) return false;
         var requests = JsonSerializer.Deserialize<InstallationTestSyncRequest[]>(attempt.SyncHistoryJson, Json)
-            ?? throw new InvalidOperationException("Installation test sync history is missing.");
+            ?? throw new InvalidOperationException("Thiếu lịch sử đồng bộ kiểm tra lắp đặt.");
         var lifecycle = InstallationTestLifecycle.Restore(attempt.State, attempt.FlightStartedAt, attempt.FlightEndedAt, requests);
         if (!await transition(attempt, lifecycle)) return false;
 

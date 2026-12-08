@@ -11,12 +11,12 @@ public sealed partial class MaintenanceScheduleRepository(AppDbContext db) : IMa
     private Task<bool> HasRole(int id, string role, CancellationToken ct) => db.UserRoles.AnyAsync(x => x.UserId == id && x.User.IsActive && x.Role.Name == role, ct);
     private async Task RequireAdmin(int actorId, CancellationToken ct)
     {
-        if (!await HasRole(actorId, RoleNames.FarmAdministrator, ct)) throw new AccessDeniedException("Administrator access required.");
+        if (!await HasRole(actorId, RoleNames.FarmAdministrator, ct)) throw new AccessDeniedException("Cần quyền quản trị viên.");
     }
     public async Task<PagedResult<MaintenanceOccurrenceResponse>> OccurrencesAsync(int id, int actorId, PageQuery query, CancellationToken ct)
     {
         await RequireAdmin(actorId, ct);
-        if (!await db.MaintenanceSchedules.AnyAsync(x => x.Id == id, ct)) throw new NotFoundException("Maintenance schedule not found.");
+        if (!await db.MaintenanceSchedules.AnyAsync(x => x.Id == id, ct)) throw new NotFoundException("Không tìm thấy lịch bảo trì.");
         var rows = from occurrence in db.MaintenanceOccurrences.AsNoTracking()
                    join job in db.ServiceJobs on occurrence.JobId equals job.Id
                    join assignment in db.RentalDeviceAssignments on occurrence.RentalDeviceAssignmentId equals assignment.Id
@@ -42,14 +42,14 @@ public sealed partial class MaintenanceScheduleRepository(AppDbContext db) : IMa
     {
         await RequireAdmin(actorId, ct);
         var row = await db.MaintenanceSchedules.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct)
-            ?? throw new NotFoundException("Maintenance schedule not found.");
+            ?? throw new NotFoundException("Không tìm thấy lịch bảo trì.");
         return MaintenanceScheduleResponse.From(row);
     }
     private async Task<MaintenanceSchedule> LockAsync(int id, int revision, CancellationToken ct)
     {
         var row = await db.MaintenanceSchedules.FromSqlInterpolated($"SELECT * FROM maintenance_schedules WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException("Maintenance schedule not found.");
-        if (row.Revision != revision || row.Revision == int.MaxValue) throw new ConflictException("Schedule changed. Reload its latest revision.");
+            ?? throw new NotFoundException("Không tìm thấy lịch bảo trì.");
+        if (row.Revision != revision || row.Revision == int.MaxValue) throw new ConflictException("Lịch đã thay đổi. Vui lòng tải lại phiên bản mới nhất.");
         return row;
     }
     private async Task<int> CurrentAssignmentIdAsync(int id, CancellationToken ct)
@@ -62,7 +62,7 @@ public sealed partial class MaintenanceScheduleRepository(AppDbContext db) : IMa
             if (next is null) return id;
             id = next.Value;
         }
-        throw new BusinessRuleException("The device replacement history contains a cycle.");
+        throw new BusinessRuleException("Lịch sử thay thế thiết bị chứa liên kết lặp.");
     }
     public async Task<MaintenanceScheduleResponse> SaveAsync(int? id, int actorId, MaintenanceScheduleRequest request, DateTimeOffset now, CancellationToken ct)
     {
@@ -70,12 +70,12 @@ public sealed partial class MaintenanceScheduleRepository(AppDbContext db) : IMa
         await FlightReservation.LockAsync(db, ct);
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({actorId}, {request.TechnicianId}) ORDER BY id FOR UPDATE").ToArrayAsync(ct);
         await RequireAdmin(actorId, ct);
-        if (!await HasRole(request.TechnicianId, RoleNames.Technician, ct)) throw new BusinessRuleException("Choose an active Technician.");
+        if (!await HasRole(request.TechnicianId, RoleNames.Technician, ct)) throw new BusinessRuleException("Chọn kỹ thuật viên đang hoạt động.");
         MaintenanceSchedule row;
         if (id is int scheduleId) row = await LockAsync(scheduleId, request.ExpectedRevision, ct);
         else
         {
-            if (request.ExpectedRevision != 0) throw new ConflictException("A new schedule has no prior revision.");
+            if (request.ExpectedRevision != 0) throw new ConflictException("Lịch mới chưa có phiên bản trước.");
             row = new() { CreatedById = actorId, CreatedAt = now };
             db.MaintenanceSchedules.Add(row);
         }
@@ -84,12 +84,12 @@ public sealed partial class MaintenanceScheduleRepository(AppDbContext db) : IMa
         {
             assignmentId = await CurrentAssignmentIdAsync(assignmentId, ct);
             var assignment = await db.RentalDeviceAssignments.Include(x => x.Contract).SingleOrDefaultAsync(x => x.Id == assignmentId, ct)
-                ?? throw new NotFoundException("Rental device assignment not found.");
+                ?? throw new NotFoundException("Không tìm thấy thiết bị được cấp theo hợp đồng thuê.");
             if (assignment.ReturnedAt is not null || assignment.Contract.Status == RentalStatus.ENDED)
-                throw new BusinessRuleException("Choose equipment that is still assigned.");
+                throw new BusinessRuleException("Chọn thiết bị vẫn đang được cấp.");
             if (!await db.Farms.AnyAsync(x => x.Id == assignment.Contract.FarmId && x.IsActive, ct) ||
                 !await FarmAccessQuery.AssignedFarmIds(db, assignment.Contract.OwnerId).ContainsAsync(assignment.Contract.FarmId, ct))
-                throw new BusinessRuleException("An active farm and current linked Owner are required.");
+                throw new BusinessRuleException("Cần nông trại đang hoạt động và chủ nông trại hiện còn liên kết.");
         }
         row.RentalDeviceAssignmentId = request.RentalDeviceAssignmentId; row.DeviceType = request.DeviceType;
         row.Policy = request.Policy.Trim(); row.IntervalDays = request.IntervalDays; row.NextDueAt = request.NextDueAt.ToUniversalTime();

@@ -40,7 +40,7 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
         var node = new SensorNode { CreatedAt = clock.GetUtcNow() };
         Apply(node, request);
         repository.AddNode(node);
-        History(node, "REGISTERED", $"Assigned zone: {node.ZoneId}.");
+        History(node, "REGISTERED", $"Khu vực được gán: {node.ZoneId}.");
         await repository.SaveAsync(ct);
         return ToResponse(node);
     }
@@ -49,13 +49,13 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
         await nodes.ValidateAndThrowAsync(request, ct);
         return await repository.InTransactionAsync(async () =>
         {
-            var node = await repository.LockNodeAsync(id, ct) ?? throw new NotFoundException("Sensor node not found.");
+            var node = await repository.LockNodeAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy thiết bị cảm biến.");
             await access.EnsureAsync(FarmResource.SensorNode, id, ct);
             await RequireZoneAsync(request.ZoneId, ct);
             if (node.ZoneId != request.ZoneId && await repository.ConflictsWithMissionAsync(id, request.ZoneId, ct))
-                throw new ConflictException("A sensor selected for an unfinished mission cannot move to another farm.");
+                throw new ConflictException("Không thể chuyển cảm biến đang thuộc nhiệm vụ chưa hoàn tất sang nông trại khác.");
             History(node, node.ZoneId != request.ZoneId ? "TRANSFERRED" : "UPDATED",
-                $"Assigned zone: {node.ZoneId} → {request.ZoneId}.");
+                $"Khu vực được gán: {node.ZoneId} → {request.ZoneId}.");
             Apply(node, request);
             node.UpdatedAt = clock.GetUtcNow();
             await repository.SaveAsync(ct);
@@ -68,7 +68,7 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
         var node = await RequireNodeAsync(id, ct);
         if (node.IsActive != request.IsActive || node.Status != request.Status.Trim())
             History(node, node.IsActive != request.IsActive ? (request.IsActive == true ? "REACTIVATED" : "RETIRED") : "STATUS_CHANGED",
-                $"Status: {node.Status} → {request.Status.Trim()}; active: {request.IsActive}.");
+                $"Trạng thái: {node.Status} → {request.Status.Trim()}. Hoạt động: {request.IsActive}.");
         node.Status = request.Status.Trim();
         node.IsActive = request.IsActive!.Value;
         node.UpdatedAt = clock.GetUtcNow();
@@ -97,11 +97,11 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
         await channels.ValidateAndThrowAsync(request, ct);
         return await repository.InTransactionAsync(async () =>
         {
-            var channel = await repository.LockChannelAsync(id, ct) ?? throw new NotFoundException("Sensor channel not found.");
+            var channel = await repository.LockChannelAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy kênh cảm biến.");
             await access.EnsureAsync(FarmResource.SensorChannel, id, ct);
             await RequireTypeAsync(request.SensorTypeId, ct);
             if (channel.SensorTypeId != request.SensorTypeId && await repository.HasReadingsAsync(id, ct))
-                throw new ConflictException("A channel with historical readings cannot change its measurement type.");
+                throw new ConflictException("Không thể đổi đại lượng đo của kênh đã có lịch sử số đo.");
             Apply(channel, request);
             channel.UpdatedAt = clock.GetUtcNow();
             await repository.SaveAsync(ct);
@@ -115,13 +115,13 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
     }
     private void History(SensorNode device, string action, string note) => repository.AddHistory(new AssetHistory
     {
-        SensorNode = device, ActorId = current.UserId ?? throw new AuthException("Authentication required."),
+        SensorNode = device, ActorId = current.UserId ?? throw new AuthException("Vui lòng đăng nhập."),
         Action = action, Note = note, CreatedAt = clock.GetUtcNow()
     });
     private async Task<SensorNode> RequireNodeAsync(int id, CancellationToken ct)
     {
         await access.EnsureAsync(FarmResource.SensorNode, id, ct);
-        return await repository.FindNodeAsync(id, ct) ?? throw new NotFoundException("Sensor node not found.");
+        return await repository.FindNodeAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy thiết bị cảm biến.");
     }
     private async Task RequireZoneAsync(int id, CancellationToken ct)
     {
@@ -129,7 +129,7 @@ public sealed class SensorService(FarmAccessService access, ISensorRepository re
     }
     private async Task RequireTypeAsync(int id, CancellationToken ct)
     {
-        if (!await repository.TypeExistsAsync(id, ct)) throw new NotFoundException("Sensor type not found.");
+        if (!await repository.TypeExistsAsync(id, ct)) throw new NotFoundException("Không tìm thấy loại cảm biến.");
     }
     private static void Apply(SensorNode node, SensorNodeRequest request)
     {

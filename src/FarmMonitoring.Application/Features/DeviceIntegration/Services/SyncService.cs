@@ -19,7 +19,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
 {
     public async Task<SyncResponse> SynchronizeAsync(int gatewayId, int authenticatedGateway, SyncRequest request, CancellationToken ct)
     {
-        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Gateway identity does not match the route.");
+        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Danh tính bộ thu không khớp với đường dẫn.");
         await validator.ValidateAndThrowAsync(request, ct);
         var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));
         return await missions.InTransactionAsync(async () =>
@@ -27,20 +27,20 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             Mission? mission = null;
             if (request.MissionId is int missionId)
             {
-                mission = await missions.FindAsync(missionId, true, ct) ?? throw new NotFoundException("Mission not found.");
-                if (mission.GatewayId != gatewayId) throw new AccessDeniedException("Gateway is not assigned to this mission.");
+                mission = await missions.FindAsync(missionId, true, ct) ?? throw new NotFoundException("Không tìm thấy nhiệm vụ.");
+                if (mission.GatewayId != gatewayId) throw new AccessDeniedException("Bộ thu không được gán cho nhiệm vụ này.");
                 if (mission.UavId is int uavId) await missions.LockUavAsync(uavId, ct);
             }
             var gateway = await missions.LockGatewayAsync(gatewayId, ct);
-            if (gateway is not { IsActive: true }) throw new AccessDeniedException("Gateway is inactive.");
+            if (gateway is not { IsActive: true }) throw new AccessDeniedException("Bộ thu đã ngừng hoạt động.");
             if (gateway.GatewayType != GatewayTypes.Uav)
-                throw new AccessDeniedException("Operational sync requires a UAV Gateway.");
+                throw new AccessDeniedException("Đồng bộ dữ liệu vận hành cần bộ thu UAV.");
             var previous = await repository.FindBatchAsync(gatewayId, request.BatchKey, ct);
             SyncResponse? savedResponse = null;
             if (previous is not null)
             {
                 if (previous.PayloadHash != hash && !MatchesPreEvidenceHash(request, previous.PayloadHash))
-                    throw new ConflictException("Batch key was already used for a different payload.");
+                    throw new ConflictException("Mã lô đã được dùng cho nội dung khác.");
                 savedResponse = JsonSerializer.Deserialize<SyncResponse>(previous.ResponseJson)!;
                 if (previous.Status == SyncBatchStatuses.Completed)
                 {
@@ -51,7 +51,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             }
             if (mission is { Status: MissionStatus.PENDING } || mission is { Status: MissionStatus.SCHEDULED } &&
                 (mission.RentalRetrievalId != null || request.Records.Any(x => x?.OfflineEvidence is null)))
-                throw new BusinessRuleException("Collection requires a mission that has started.");
+                throw new BusinessRuleException("Chỉ được thu thập khi nhiệm vụ đã bắt đầu.");
             var now = clock.GetUtcNow();
             IReadOnlyList<CollectionTargetResponse> authorizedTargets = [];
             var containsOfflineEvidence = request.Records.Any(x => x?.OfflineEvidence is not null);
@@ -88,7 +88,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                     mission.StartedAt = firstCollectedAt;
                     mission.UpdatedAt = now;
                     missions.AddLog(new MissionLog { MissionId = mission.Id, GatewayId = gatewayId, LogType = "OFFLINE_SYNC_START",
-                        Message = "Mission start was established by a valid signed offline collection record.", CreatedAt = now });
+                        Message = "Thời điểm bắt đầu nhiệm vụ đã được xác nhận bằng bản ghi ngoại tuyến có chữ ký hợp lệ.", CreatedAt = now });
                 }
             }
             var attempts = mission is null ? [] : (await repository.AttemptsAsync(mission.Id, ct)).ToList();
@@ -115,7 +115,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             if (previous is null) repository.AddBatch(batch);
             if (mission is not null && collection.Any(x => x.Status == SyncOutcomeStatuses.Accepted &&
                 (savedResponse is null || savedResponse.CollectionResults[x.Index].Status == SyncOutcomeStatuses.Rejected)))
-                missions.AddLog(new MissionLog { MissionId = mission.Id, GatewayId = gatewayId, LogType = "SYNC", Message = $"Batch {request.BatchKey}: {response.Accepted} readings accepted.", CreatedAt = now });
+                missions.AddLog(new MissionLog { MissionId = mission.Id, GatewayId = gatewayId, LogType = "SYNC", Message = $"Lô {request.BatchKey} đã tiếp nhận {response.Accepted} số đo.", CreatedAt = now });
             await repository.SaveAsync(ct);
             return response;
         }, ct);
@@ -128,19 +128,19 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         if (request is null || string.IsNullOrWhiteSpace(request.SensorNodeCode) || request.SensorNodeCode.Length > 100 ||
             string.IsNullOrWhiteSpace(request.SourceRecordKey) || request.SourceRecordKey.Length > 150 ||
             !SafeText(request.SensorNodeCode) || !SafeText(request.SourceRecordKey) || request.Payload is not { ValueKind: JsonValueKind.Object } p)
-            return Reject("Valid sensor, source key and original object payload required.");
+            return Reject("Cần cảm biến hợp lệ, mã nguồn bản ghi và nội dung đối tượng ban đầu.");
         var version = p.TryGetProperty("schemaVersion", out var schema) ? schema.ValueKind == JsonValueKind.Number && schema.TryGetInt32(out var v) ? v : 0 : 1;
         if (version is not (1 or 2) || p.GetRawText().Length > (version == 2 ? 16384 : 4096) || HasUnsupportedJsonText(p) || !p.TryGetProperty("deviceCode", out var device) || device.ValueKind != JsonValueKind.String || device.GetString() != request.SensorNodeCode ||
             !p.TryGetProperty("recordId", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != request.SourceRecordKey ||
             !p.TryGetProperty("sequence", out var seq) || seq.ValueKind != JsonValueKind.Number || !seq.TryGetUInt32(out var sequence) || sequence == 0 || request.SourceRecordKey != $"{request.SensorNodeCode}-{sequence}")
-            return Reject("Original record identity is invalid.");
+            return Reject("Mã định danh bản ghi gốc không hợp lệ.");
         var node = await repository.FindNodeAsync(request.SensorNodeCode, ct);
-        if (node is null || !node.IsActive) return Reject("Sensor must exist and be active.");
-        if (!CanCollect(node, mission, targetByNode)) return Reject("Sensor is outside the gateway's current registered rental scope.");
+        if (node is null || !node.IsActive) return Reject("Cảm biến phải tồn tại và đang hoạt động.");
+        if (!CanCollect(node, mission, targetByNode)) return Reject("Cảm biến nằm ngoài phạm vi thuê đã đăng ký hiện tại của bộ thu.");
         if (version == 2)
         {
             if (!p.TryGetProperty("measurements", out var points) || points.ValueKind != JsonValueKind.Array || points.GetArrayLength() is < 1 or > 32)
-                return Reject("Valid dynamic measurements are required.");
+                return Reject("Cần có số đo động hợp lệ.");
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var point in points.EnumerateArray())
             {
@@ -149,19 +149,19 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                     !point.TryGetProperty("sensorInstanceCode", out var instance) || instance.ValueKind != JsonValueKind.String ||
                     string.IsNullOrWhiteSpace(instance.GetString()) || !seen.Add(code.GetString()!) ||
                     !(targetByNode[node.Id].Channels ?? []).Any(x => x.ChannelCode == code.GetString() && x.SensorInstanceCode == instance.GetString()))
-                    return Reject("Dynamic measurement is outside the authorized channel instance bindings.");
+                    return Reject("Số đo động nằm ngoài phạm vi kênh được phép.");
                 if (!point.TryGetProperty("qualityStatus", out var quality) || quality.ValueKind != JsonValueKind.String ||
                     !point.TryGetProperty("value", out var value) ||
                     !(quality.GetString() == "SENSOR_ERROR" && value.ValueKind == JsonValueKind.Null ||
                       quality.GetString() == "VALID" && value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out var numeric) &&
                       numeric is >= -999999999999.999999m and <= 999999999999.999999m))
-                    return Reject("Dynamic measurement quality and value do not match.");
+                    return Reject("Chất lượng và giá trị số đo động không khớp.");
             }
         }
         var existing = await repository.FindArchivedAsync(node.Id, request.SourceRecordKey, ct);
         if (existing is not null)
             return existing.MissionId == mission?.Id && JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(existing.PayloadJson), p)
-                ? new(index, request.SourceRecordKey, SyncOutcomeStatuses.Duplicate, null) : Reject("Source record key identifies different archived data.");
+                ? new(index, request.SourceRecordKey, SyncOutcomeStatuses.Duplicate, null) : Reject("Mã bản ghi nguồn đã liên kết với dữ liệu lưu trữ khác.");
         repository.AddArchived(new ArchivedSensorRecord { SensorNodeId = node.Id, GatewayId = gatewayId, MissionId = mission?.Id,
             SourceRecordKey = request.SourceRecordKey, PayloadJson = p.GetRawText(), ReceivedAt = now });
         return new(index, request.SourceRecordKey, SyncOutcomeStatuses.Accepted, null);
@@ -173,28 +173,28 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         IDictionary<int, OfflineEntitlementSnapshot?> channelEntitlements, int gatewayId, DateTimeOffset now, CancellationToken ct)
     {
         SyncRecordOutcome Rejected(string error) => new(index, SafeText(request?.SourceRecordKey) ? request?.SourceRecordKey : null, SyncOutcomeStatuses.Rejected, error);
-        if (request is null) return Rejected("Record is required.");
+        if (request is null) return Rejected("Cần cung cấp bản ghi.");
         if (!SafeText(request.SensorNodeCode) || !SafeText(request.ChannelCode) || !SafeText(request.SourceRecordKey) || !SafeText(request.QualityStatus) || !SafeText(request.SensorInstanceCode))
-            return Rejected("Record contains an unsupported text character.");
+            return Rejected("Bản ghi chứa ký tự văn bản không được hỗ trợ.");
         if (request.SensorInstanceCode is not null && (string.IsNullOrWhiteSpace(request.SensorInstanceCode) || request.SensorInstanceCode.Length > 150))
-            return Rejected("Valid sensor instance code is required.");
+            return Rejected("Cần mã phiên bản cảm biến hợp lệ.");
         if (string.IsNullOrWhiteSpace(request.SensorNodeCode) || request.SensorNodeCode.Length > 100 || string.IsNullOrWhiteSpace(request.ChannelCode) || request.ChannelCode.Length > 100
-            || string.IsNullOrWhiteSpace(request.SourceRecordKey) || request.SourceRecordKey.Length > 150) return Rejected("Valid sensor, channel and source record keys are required.");
+            || string.IsNullOrWhiteSpace(request.SourceRecordKey) || request.SourceRecordKey.Length > 150) return Rejected("Cần mã cảm biến, mã kênh và mã bản ghi nguồn hợp lệ.");
         if (request.Value is not { ValueKind: JsonValueKind.Number } number || !number.TryGetDecimal(out var value) || value is < -999999999999.999999m or > 999999999999.999999m)
-            return Rejected("Value must be a number within the supported storage range.");
+            return Rejected("Giá trị phải là số trong phạm vi lưu trữ được hỗ trợ.");
         if (!ParseTime(request.MeasuredAt, out var measured) || !ParseTime(request.CollectedAt, out var submittedCollected) ||
             measured > submittedCollected || request.OfflineEvidence is null && submittedCollected > now.AddMinutes(5))
-            return Rejected("Valid measurement and collection timestamps in chronological order are required.");
-        if (request.QualityStatus?.Length > 50) return Rejected("Quality status is too long.");
+            return Rejected("Thời điểm đo và thu thập phải hợp lệ và đúng thứ tự.");
+        if (request.QualityStatus?.Length > 50) return Rejected("Trạng thái chất lượng quá dài.");
         var channel = channels.SingleOrDefault(x => x.SensorNode.DeviceCode == request.SensorNodeCode && x.ChannelCode == request.ChannelCode);
-        if (channel is null) return Rejected("Unknown sensor or channel.");
-        if (request.OfflineEvidence is null && (!channel.IsActive || !channel.SensorNode.IsActive)) return Rejected("Sensor and channel must be active.");
+        if (channel is null) return Rejected("Không tìm thấy cảm biến hoặc kênh.");
+        if (request.OfflineEvidence is null && (!channel.IsActive || !channel.SensorNode.IsActive)) return Rejected("Cảm biến và kênh phải đang hoạt động.");
         DateTimeOffset collected = submittedCollected;
         OfflineEvidenceDecision? offlineDecision = null;
         if (request.OfflineEvidence is { } evidence)
         {
             if (offline is null || mission is null)
-                return Rejected("Offline grant evidence requires a registered Mission target.");
+                return Rejected("Minh chứng cấp quyền ngoại tuyến phải gắn với mục tiêu đã đăng ký của nhiệm vụ.");
             offlineDecision = await offline.VerifyEvidenceAsync(new(gatewayId, mission.Id, channel.Id,
                 channel.SensorNodeId, channel.SensorNode.DeviceCode, channel.ChannelCode, channel.SensorNode.ZoneId,
                 channel.SensorNode.Zone.FarmId, null, value, measured, submittedCollected,
@@ -205,7 +205,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         }
         else
         {
-            if (!CanCollect(channel.SensorNode, mission, targetByNode)) return Rejected("Sensor is outside the gateway's current registered rental scope.");
+            if (!CanCollect(channel.SensorNode, mission, targetByNode)) return Rejected("Cảm biến nằm ngoài phạm vi thuê đã đăng ký hiện tại của bộ thu.");
             if (!channelEntitlements.TryGetValue(channel.Id, out var provenance))
             {
                 var target = targetByNode[channel.SensorNodeId];
@@ -222,14 +222,14 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                 }
                 channelEntitlements[channel.Id] = provenance;
             }
-            if (provenance is null) return Rejected("Sensor channel has no operational rental entitlement at the collection time.");
+            if (provenance is null) return Rejected("Kênh cảm biến không có quyền thuê vận hành tại thời điểm thu thập.");
         }
         value = decimal.Round(value, 6, MidpointRounding.AwayFromZero);
         channelEntitlements.TryGetValue(channel.Id, out var onlineEntitlement);
         var verifiedEntitlement = offlineDecision?.Entitlement ?? onlineEntitlement;
-        if (verifiedEntitlement is null) return Rejected("Historical entitlement provenance is unavailable.");
+        if (verifiedEntitlement is null) return Rejected("Chưa có thông tin nguồn gốc quyền thuê tại thời điểm đó.");
         if (request.SensorInstanceCode is not null && request.SensorInstanceCode != verifiedEntitlement.SensorInstanceCode)
-            return Rejected("Sensor instance does not match the authorized channel binding.");
+            return Rejected("Phiên bản cảm biến không khớp với kênh được cấp quyền.");
         var existing = await repository.FindReadingAsync(channel.Id, request.SourceRecordKey, ct);
         if (existing is not null)
             return existing.Purpose == SensorReadingPurpose.Operational && existing.InstallationJobId is null &&
@@ -243,7 +243,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                     existing.CollectionElapsedMilliseconds == request.OfflineEvidence!.ElapsedMilliseconds &&
                     existing.TimeProofHash == offlineDecision.ProofHash)
                 && existing.QualityStatus == request.QualityStatus
-                ? new(index, request.SourceRecordKey, SyncOutcomeStatuses.Duplicate, null) : Rejected("Source record key already identifies different data.");
+                ? new(index, request.SourceRecordKey, SyncOutcomeStatuses.Duplicate, null) : Rejected("Mã bản ghi nguồn đã liên kết với dữ liệu khác.");
         var reading = new SensorReading
         {
             SensorChannelId = channel.Id, GatewayId = gatewayId, MissionId = mission?.Id, SourceRecordKey = request.SourceRecordKey,
@@ -283,21 +283,21 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         DateTimeOffset now, List<CollectionAttempt> attempts)
     {
         CollectionOutcome Rejected(string error) => new(index, request?.SensorNodeId, request?.AttemptNo, SyncOutcomeStatuses.Rejected, error);
-        if (request is null) return Rejected("Collection result is required.");
+        if (request is null) return Rejected("Cần có kết quả thu thập.");
         if (request.AttemptNo <= 0 || request.RecordsReceived < 0 || request.Status is not (CollectionStatuses.Success or CollectionStatuses.Failed or CollectionStatuses.Timeout or CollectionStatuses.Skipped)
-            || request.ErrorCode?.Length > 100 || request.ErrorMessage?.Length > 500 || !SafeText(request.ErrorCode) || !SafeText(request.ErrorMessage)) return Rejected("Invalid collection outcome.");
+            || request.ErrorCode?.Length > 100 || request.ErrorMessage?.Length > 500 || !SafeText(request.ErrorCode) || !SafeText(request.ErrorMessage)) return Rejected("Kết quả thu thập không hợp lệ.");
         var target = mission.Targets.SingleOrDefault(x => x.SensorNodeId == request.SensorNodeId);
         if (target is null || !registeredNodeIds.Contains(target.SensorNodeId) || target.SensorNode.Zone.FarmId != mission.FarmId ||
             mission.ZoneId is int zoneId && target.SensorNode.ZoneId != zoneId)
-            return Rejected("Sensor is not a currently registered target in the mission farm and zone.");
+            return Rejected("Cảm biến hiện không thuộc danh sách mục tiêu đăng ký tại nông trại và khu vực của nhiệm vụ.");
         var started = Normalize(request.StartedAt ?? request.FinishedAt ?? now);
         var finished = Normalize(request.FinishedAt ?? request.StartedAt ?? now);
-        if (finished < started || finished > now.AddMinutes(5)) return Rejected("Invalid attempt timestamps.");
+        if (finished < started || finished > now.AddMinutes(5)) return Rejected("Thời điểm của lần thử không hợp lệ.");
         var previous = attempts.SingleOrDefault(x => x.MissionTargetId == target.Id && x.AttemptNo == request.AttemptNo);
         if (previous is not null)
             return previous.Status == request.Status && previous.RecordsReceived == request.RecordsReceived && previous.ErrorCode == request.ErrorCode && previous.ErrorMessage == request.ErrorMessage
                 && (!request.StartedAt.HasValue || previous.StartedAt == started) && (!request.FinishedAt.HasValue || previous.FinishedAt == finished)
-                ? new(index, request.SensorNodeId, request.AttemptNo, SyncOutcomeStatuses.Duplicate, null) : Rejected("Attempt number already identifies different data.");
+                ? new(index, request.SensorNodeId, request.AttemptNo, SyncOutcomeStatuses.Duplicate, null) : Rejected("Số thứ tự lần thử đã được dùng cho dữ liệu khác.");
         var attempt = new CollectionAttempt { MissionId = mission.Id, MissionTargetId = target.Id, GatewayId = gatewayId, AttemptNo = request.AttemptNo,
             StartedAt = started, FinishedAt = finished, Status = request.Status, RecordsReceived = request.RecordsReceived, ErrorCode = request.ErrorCode, ErrorMessage = request.ErrorMessage };
         repository.AddAttempt(attempt);

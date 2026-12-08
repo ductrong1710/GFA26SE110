@@ -22,11 +22,11 @@ public sealed class ServiceReportRepository(AppDbContext db, ServiceReplacementR
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var roles = await LockActorAsync(actorId, ct);
         var job = await LockJobAsync(jobId, ct);
-        if (!roles.Contains(RoleNames.Technician) || job.TechnicianId != actorId) throw new AccessDeniedException("Assigned Technician access required.");
+        if (!roles.Contains(RoleNames.Technician) || job.TechnicianId != actorId) throw new AccessDeniedException("Cần quyền của kỹ thuật viên được phân công.");
         CheckRevision(job, request.ExpectedRevision);
-        if (job.Status is not (ServiceJobStatus.IN_PROGRESS or ServiceJobStatus.REWORK)) throw new ConflictException("Start work or resolve requested rework before submitting a report.");
+        if (job.Status is not (ServiceJobStatus.IN_PROGRESS or ServiceJobStatus.REWORK)) throw new ConflictException("Bắt đầu công việc hoặc xử lý yêu cầu làm lại trước khi gửi báo cáo.");
         var plan = await db.ServicePlans.Where(x => x.JobId == jobId && x.Status != ServicePlanStatus.REJECTED && x.Status != ServicePlanStatus.APPLIED).SingleOrDefaultAsync(ct);
-        if (plan is null || plan.Status != ServicePlanStatus.EXECUTED) throw new ConflictException("An approved, executed service plan with signed paper evidence is required.");
+        if (plan is null || plan.Status != ServicePlanStatus.EXECUTED) throw new ConflictException("Cần phương án dịch vụ đã duyệt, đã thực hiện và có chứng từ giấy đã ký.");
         PaperEvidence.Required(request.SignedHandover,"signed repair handover");
         var report = new ServiceReport
         {
@@ -39,10 +39,10 @@ public sealed class ServiceReportRepository(AppDbContext db, ServiceReplacementR
             PaperworkJson = System.Text.Json.JsonSerializer.Serialize(request.SignedHandover)
         };
         db.ServiceReports.Add(report); job.Status = ServiceJobStatus.REPORT_SUBMITTED; job.Revision++;
-        History(job, ServiceJobAction.REPORT_SUBMITTED, actorId, $"Service report revision {report.Revision} submitted.", now);
+        History(job, ServiceJobAction.REPORT_SUBMITTED, actorId, $"Đã gửi báo cáo dịch vụ phiên bản {report.Revision}.", now);
         var contract = await ServiceJobRental.ContractFor(db, job.Id).SingleAsync(ct);
-        await ServiceJobRental.NotifyOwnerAsync(db, contract, "Service operation confirmation required", $"Review the latest report for service job #{jobId}.", now, ct);
-        await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Service report submitted", $"Service job #{jobId} awaits operation confirmation and review.", now, ct);
+        await ServiceJobRental.NotifyOwnerAsync(db, contract, "Cần xác nhận hoạt động sau dịch vụ", $"Vui lòng xem phiên bản báo cáo mới nhất của công việc dịch vụ #{jobId}.", now, ct);
+        await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Đã gửi báo cáo dịch vụ", $"Công việc dịch vụ #{jobId} chờ xác nhận hoạt động và xét duyệt.", now, ct);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return report;
     }
     public async Task DecideAsync(int jobId, int actorId, string action, ServiceReportDecisionRequest request, DateTimeOffset now, CancellationToken ct)
@@ -56,25 +56,25 @@ public sealed class ServiceReportRepository(AppDbContext db, ServiceReplacementR
         {
             if (!roles.Contains(RoleNames.FarmOwner) || contract.OwnerId != actorId ||
                 !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(contract.FarmId, ct))
-                throw new AccessDeniedException("Linked Farm Owner access required.");
+                throw new AccessDeniedException("Cần quyền của chủ nông trại liên kết.");
         }
-        else if (!roles.Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Administrator access required.");
+        else if (!roles.Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Cần quyền quản trị viên.");
         CheckRevision(job, request.ExpectedRevision);
         var report = await db.ServiceReports.Where(x => x.JobId == jobId).OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
-        if (report is null || report.Id != request.ReportId) throw new ConflictException("Review the latest report version.");
+        if (report is null || report.Id != request.ReportId) throw new ConflictException("Vui lòng xem phiên bản báo cáo mới nhất.");
         if (action == "confirm-operation")
         {
-            if (job.Status != ServiceJobStatus.REPORT_SUBMITTED) throw new ConflictException("This report is not awaiting operation confirmation.");
+            if (job.Status != ServiceJobStatus.REPORT_SUBMITTED) throw new ConflictException("Báo cáo này không ở trạng thái chờ xác nhận hoạt động.");
             report.ConfirmedByUserId = actorId; report.ConfirmedAt = now; report.ConfirmationNote = request.Note.Trim();
             job.Status = ServiceJobStatus.OWNER_CONFIRMED;
-            await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Service operation confirmed", $"Service job #{jobId} is ready for final review.", now, ct);
+            await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Đã xác nhận hoạt động sau dịch vụ", $"Công việc dịch vụ #{jobId} đã sẵn sàng để duyệt lần cuối.", now, ct);
         }
         else
         {
-            if (action is not ("approve" or "return")) throw new BusinessRuleException("Unsupported service decision.");
-            if (action == "approve" && (job.Status != ServiceJobStatus.OWNER_CONFIRMED || report.PaperworkJson is null)) throw new ConflictException("Owner confirmation and signed handover are required.");
-            if (action == "return" && job.Status is not (ServiceJobStatus.REPORT_SUBMITTED or ServiceJobStatus.OWNER_CONFIRMED)) throw new ConflictException("Only a submitted report can be returned.");
-            if (action == "approve" && (!report.ConnectivityPassed || !report.OperationPassed)) throw new BusinessRuleException("Resolve failed device checks before approval.");
+            if (action is not ("approve" or "return")) throw new BusinessRuleException("Quyết định dịch vụ không được hỗ trợ.");
+            if (action == "approve" && (job.Status != ServiceJobStatus.OWNER_CONFIRMED || report.PaperworkJson is null)) throw new ConflictException("Cần xác nhận của chủ nông trại và biên bản bàn giao đã ký.");
+            if (action == "return" && job.Status is not (ServiceJobStatus.REPORT_SUBMITTED or ServiceJobStatus.OWNER_CONFIRMED)) throw new ConflictException("Chỉ được trả lại báo cáo đã gửi.");
+            if (action == "approve" && (!report.ConnectivityPassed || !report.OperationPassed)) throw new BusinessRuleException("Xử lý các hạng mục kiểm tra thiết bị không đạt trước khi duyệt.");
             if (action == "approve")
             {
                 await replacements.ApplyPendingAsync(jobId,actorId,now,ct);
@@ -84,12 +84,12 @@ public sealed class ServiceReportRepository(AppDbContext db, ServiceReplacementR
             job.Status = action == "approve" ? ServiceJobStatus.CLOSED : ServiceJobStatus.REWORK;
             if (action == "approve" && job.IncidentId is int incidentId)
                 (await db.DeviceIncidents.SingleAsync(x => x.Id == incidentId, ct)).Status = DeviceIncidentStatus.RESOLVED;
-            await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, action == "approve" ? "Service job closed" : "Service rework required", $"Review the decision for service job #{jobId}.", now, ct);
-            await ServiceJobRental.NotifyOwnerAsync(db, contract, "Service review decision", $"Review the decision for service job #{jobId}.", now, ct);
+            await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, action == "approve" ? "Đã đóng công việc dịch vụ" : "Cần làm lại công việc dịch vụ", $"Xem quyết định cho công việc dịch vụ #{jobId}.", now, ct);
+            await ServiceJobRental.NotifyOwnerAsync(db, contract, "Kết quả xét duyệt dịch vụ", $"Xem quyết định cho công việc dịch vụ #{jobId}.", now, ct);
         }
         job.Revision++;
         History(job, action == "confirm-operation" ? ServiceJobAction.OWNER_CONFIRMED : action == "approve" ? ServiceJobAction.CLOSED : ServiceJobAction.RETURNED,
-            actorId, $"Report #{report.Id}: {request.Note.Trim()}", now);
+            actorId, $"Báo cáo #{report.Id}: {request.Note.Trim()}", now);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
     }
     private async Task<string[]> LockActorAsync(int id, CancellationToken ct)
@@ -97,10 +97,10 @@ public sealed class ServiceReportRepository(AppDbContext db, ServiceReplacementR
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {id} FOR UPDATE").ToArrayAsync(ct);
         return await db.UserRoles.Where(x => x.UserId == id && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
     }
-    private async Task<ServiceJob> LockJobAsync(int id, CancellationToken ct) => await db.ServiceJobs.FromSqlInterpolated($"SELECT * FROM service_jobs WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Service job not found.");
+    private async Task<ServiceJob> LockJobAsync(int id, CancellationToken ct) => await db.ServiceJobs.FromSqlInterpolated($"SELECT * FROM service_jobs WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy công việc dịch vụ.");
     private static void CheckRevision(ServiceJob job, int revision)
     {
-        if (job.Revision != revision) throw new ConflictException("Job changed. Reload the latest revision.");
+        if (job.Revision != revision) throw new ConflictException("Công việc đã thay đổi. Vui lòng tải lại phiên bản mới nhất.");
     }
     private static void History(ServiceJob job, ServiceJobAction action, int actorId, string note, DateTimeOffset now) =>
         job.History.Add(new() { Action = action, UserId = actorId, TechnicianId = job.TechnicianId, ScheduledAt = job.ScheduledAt, Note = note, CreatedAt = now });

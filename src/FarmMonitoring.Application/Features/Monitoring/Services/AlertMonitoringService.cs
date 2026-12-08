@@ -45,7 +45,7 @@ public sealed class AlertMonitoringService(IAlertMonitoringRepository monitoring
                                     var scope = await SensorScopeAsync(node.Zone.FarmId, node.ZoneId, id,
                                         RentalEntitlementResource.SensorChannel, now, ct);
                                     await alerts.RaiseAsync(new(AlertType.SENSOR_DATA_TIMEOUT, AlertSeverity.WARNING, node.Id, id, null, null, null,
-                                        "Sensor channel has not reported valid data within its configured timeout.", null,
+                                        "Kênh cảm biến chưa gửi dữ liệu hợp lệ trong thời hạn đã cấu hình.", null,
                                         scope?.FarmId, scope?.ZoneId, scope?.OwnerId), ct);
                                 }
                                 if (threshold.LowBatteryPercent is decimal minimum && node.BatteryPercent < minimum)
@@ -53,7 +53,7 @@ public sealed class AlertMonitoringService(IAlertMonitoringRepository monitoring
                                     var scope = await SensorScopeAsync(node.Zone.FarmId, node.ZoneId, node.Id,
                                         RentalEntitlementResource.SensorNode, now, ct);
                                     await alerts.RaiseAsync(new(AlertType.SENSOR_LOW_BATTERY, AlertSeverity.WARNING, node.Id, null, null, null, null,
-                                        "Sensor battery is below its configured threshold.", node.BatteryPercent,
+                                        "Pin cảm biến thấp hơn ngưỡng đã cấu hình.", node.BatteryPercent,
                                         scope?.FarmId, scope?.ZoneId, scope?.OwnerId), ct);
                                 }
                             }
@@ -65,10 +65,10 @@ public sealed class AlertMonitoringService(IAlertMonitoringRepository monitoring
                             {
                                 if (now - (gateway.LastSeenAt ?? gateway.CreatedAt) > TimeSpan.FromMinutes(settings.GatewayOfflineMinutes))
                                     await alerts.RaiseAsync(new(AlertType.GATEWAY_OFFLINE, AlertSeverity.WARNING, null, null, gateway.Id, null, null,
-                                        "Gateway has not contacted the backend within the configured timeout.", null), ct);
+                                        "Bộ thu chưa liên lạc với máy chủ trong thời hạn đã cấu hình.", null), ct);
                                 if (string.Equals(gateway.Status, "ERROR", StringComparison.OrdinalIgnoreCase))
                                     await alerts.RaiseAsync(new(AlertType.GATEWAY_ERROR, AlertSeverity.CRITICAL, null, null, gateway.Id, null, null,
-                                        "Gateway reported an error state.", null), ct);
+                                        "Bộ thu báo trạng thái lỗi.", null), ct);
                             }
                         }
                         else
@@ -76,7 +76,7 @@ public sealed class AlertMonitoringService(IAlertMonitoringRepository monitoring
                             var uav = await monitoring.LockUavAsync(id, ct);
                             if (uav is { IsActive: true } && uav.BatteryPercent < settings.UavLowBatteryPercent)
                                 await alerts.RaiseAsync(new(AlertType.UAV_LOW_BATTERY, AlertSeverity.WARNING, null, null, null, uav.Id, null,
-                                    "UAV battery is below the configured threshold.", uav.BatteryPercent), ct);
+                                    "Pin UAV thấp hơn ngưỡng đã cấu hình.", uav.BatteryPercent), ct);
                         }
                         await repository.SaveAsync(ct);
                         return true;

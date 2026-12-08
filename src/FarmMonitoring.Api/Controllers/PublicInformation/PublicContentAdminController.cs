@@ -22,7 +22,7 @@ public sealed class PublicContentAdminController(PublicContentService service) :
         ["components"] = PublicContentKind.COMPONENT
     };
     private PublicContentKind Kind => Kinds.TryGetValue((string?)RouteData.Values["resource"] ?? "", out var kind)
-        ? kind : throw new NotFoundException("Content resource not found.");
+        ? kind : throw new NotFoundException("Không tìm thấy tài nguyên nội dung.");
 
     [HttpGet]
     public async Task<ActionResult<ApiPageResponse<ManagedEntry>>> List([FromQuery] PageQuery page, CancellationToken ct) =>

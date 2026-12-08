@@ -36,11 +36,11 @@ public sealed class CropSeasonService(ICropSeasonRepository repository, ICurrent
     IValidator<PageQuery> pages, IValidator<CropSeasonRequest> requests, IValidator<CompleteCropSeasonRequest> completions,
     IValidator<CultivationActivityRequest> activities)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public Task<SeasonComparison[]> CompareAsync(int[] ids, CancellationToken ct)
     {
         if (ids.Length is < 2 or > 50 || ids.Any(id => id <= 0) || ids.Distinct().Count() != ids.Length)
-            throw new ValidationException("Choose 2 to 50 distinct seasons.");
+            throw new ValidationException("Chọn từ 2 đến 50 mùa vụ khác nhau.");
         return repository.CompareAsync(Actor, ids, ct);
     }
     public async Task<CropSeasonDetail> RecordActivityAsync(int id, CultivationActivityRequest request, CancellationToken ct)
@@ -66,7 +66,7 @@ public sealed class CropSeasonService(ICropSeasonRepository repository, ICurrent
     {
         await pages.ValidateAndThrowAsync(query, ct);
         if (query.FarmId <= 0 || query.ZoneId <= 0 || query.WholeFarmOnly && query.ZoneId.HasValue)
-            throw new ValidationException("Invalid season scope filters.");
+            throw new ValidationException("Bộ lọc phạm vi mùa vụ không hợp lệ.");
         return await repository.ListAsync(Actor, query, ct);
     }
     public Task<CropSeasonDetail> GetAsync(int id, CancellationToken ct) => repository.GetAsync(Actor, id, ct);
@@ -74,7 +74,7 @@ public sealed class CropSeasonService(ICropSeasonRepository repository, ICurrent
     {
         await requests.ValidateAndThrowAsync(request, ct);
         if (id is null && request.ExpectedRevision != 0)
-            throw new ConflictException("A new season must start at revision zero.");
+            throw new ConflictException("Mùa vụ mới phải bắt đầu từ phiên bản 0.");
         var savedId = await repository.SaveAsync(Actor, id, request, clock.GetUtcNow(), ct);
         return await GetAsync(savedId, ct);
     }

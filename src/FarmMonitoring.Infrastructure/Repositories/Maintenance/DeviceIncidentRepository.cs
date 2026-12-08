@@ -13,7 +13,7 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
     {
         var roles = await db.UserRoles.Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
         var admin = roles.Contains(RoleNames.FarmAdministrator);
-        if (!admin && !roles.Contains(RoleNames.FarmOwner)) throw new AccessDeniedException("Device incident access denied.");
+        if (!admin && !roles.Contains(RoleNames.FarmOwner)) throw new AccessDeniedException("Bạn không có quyền truy cập sự cố thiết bị này.");
         var farms = FarmAccessQuery.AssignedFarmIds(db, actor);
         return db.DeviceIncidents.AsNoTracking().Where(x => admin || x.ReporterId == actor && farms.Contains(x.FarmId));
     }
@@ -32,7 +32,7 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
         if (row is null)
         {
             if (await db.DeviceIncidents.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
-            throw new NotFoundException("Device incident not found.");
+            throw new NotFoundException("Không tìm thấy sự cố thiết bị.");
         }
         var jobId = await db.ServiceJobs.Where(x => x.IncidentId == id).Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
         var device = row.InstallationSetupId is null ? null : await ReportableRentalEquipment.IncidentDeviceAsync(db, row.Id, ct);
@@ -80,7 +80,7 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
         await FlightReservation.LockAsync(db, ct);
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
         if (!await db.UserRoles.AnyAsync(x => x.UserId == actorId && x.User.IsActive && x.Role.Name == RoleNames.FarmOwner, ct))
-            throw new AccessDeniedException("Farm Owner access required.");
+            throw new AccessDeniedException("Cần quyền chủ nông trại.");
         var row = await ResolveReportSourceAsync(actorId, request, now, ct);
         if (request.ReportedZoneId is int observedZone &&
             !await db.Zones.AnyAsync(z => z.Id == observedZone && z.FarmId == row.FarmId, ct))
@@ -116,9 +116,9 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
 
         var unidentified = row.RentalDeviceAssignmentId is null && row.InstallationSetupId is null;
         await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator,
-            unidentified ? "Device data issue reported" : "Device incident reported",
-            unidentified ? $"Incident #{row.Id} for farm #{row.FarmId}; device identification required."
-                : $"Device incident #{row.Id} for device {row.DeviceCode}, farm #{row.FarmId}.", now, ct);
+            unidentified ? "Đã báo sự cố dữ liệu thiết bị" : "Đã báo sự cố thiết bị",
+            unidentified ? $"Sự cố #{row.Id} tại nông trại #{row.FarmId} cần xác định thiết bị."
+                : $"Sự cố #{row.Id} của thiết bị {row.DeviceCode} tại nông trại #{row.FarmId}.", now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return (row.Id, true);
@@ -147,16 +147,16 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
         if (!request.RentalDeviceAssignmentId.HasValue)
         {
             if (request.FarmId is not int farmId || !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(farmId, ct))
-                throw new AccessDeniedException("Choose your farm.");
+                throw new AccessDeniedException("Vui lòng chọn nông trại của bạn.");
             if (!await db.Farms.AnyAsync(x => x.Id == farmId && x.IsActive, ct))
-                throw new BusinessRuleException("Farm must be active.");
+                throw new BusinessRuleException("Nông trại phải đang hoạt động.");
             if (request.MissionId is int missionId &&
                 !await db.Missions.AnyAsync(x => x.Id == missionId && x.CreatedByUserId == actorId && x.FarmId == farmId, ct))
-                throw new BusinessRuleException("Mission must belong to this farm.");
+                throw new BusinessRuleException("Nhiệm vụ phải thuộc nông trại này.");
             return new DeviceIncident { FarmId = farmId };
         }
         var assignment = await db.RentalDeviceAssignments.AsNoTracking().Include(x => x.Contract).SingleOrDefaultAsync(x => x.Id == request.RentalDeviceAssignmentId, ct)
-            ?? throw new NotFoundException("Rental device assignment not found.");
+            ?? throw new NotFoundException("Không tìm thấy thiết bị được cấp theo hợp đồng thuê.");
         var rental = assignment.Contract;
         if (rental.OwnerId != actorId || request.FarmId is int suppliedFarm && suppliedFarm != rental.FarmId ||
             !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(rental.FarmId, ct))

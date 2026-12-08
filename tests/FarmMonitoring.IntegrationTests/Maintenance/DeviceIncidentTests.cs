@@ -71,7 +71,7 @@ public partial class DeviceIncidentTests(ApiFactory factory)
         foreach (var request in sources)
         {
             var incidentCount = await db.DeviceIncidents.CountAsync();
-            var alerts = db.Notifications.Where(x => x.Subject == "Device incident reported" || x.Subject == "Device data issue reported");
+            var alerts = db.Notifications.Where(x => x.Subject == "Đã báo sự cố thiết bị" || x.Subject == "Đã báo sự cố dữ liệu thiết bị");
             var notificationCount = await alerts.CountAsync();
             if (request.StockSerialId.HasValue)
                 Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsJsonAsync(path, request with { ZoneId = f.ZoneBId })).StatusCode);
@@ -131,7 +131,7 @@ public partial class DeviceIncidentTests(ApiFactory factory)
         await db.SaveChangesAsync();
         await factory.AssignFarmAsync(farm.Id, "owner@example.com");
         var incidentCount = await db.DeviceIncidents.CountAsync();
-        var notifications = db.Notifications.Where(x => x.Subject == "Device data issue reported");
+        var notifications = db.Notifications.Where(x => x.Subject == "Đã báo sự cố dữ liệu thiết bị");
         var notificationCount = await notifications.CountAsync();
         var valid = new { farmId = farm.Id, description = "Missing readings", detectedAt = "2020-06-01T09:00:00Z" };
         const string path = "/api/device-incidents";
@@ -294,7 +294,7 @@ public partial class DeviceIncidentTests(ApiFactory factory)
         Assert.Equal("RESOLVED", (await Data(await owner.GetAsync($"/api/device-incidents/{id}"))).GetProperty("status").GetString());
         Assert.True((await Data(await owner.GetAsync(jobPath + $"/reports/{correctedId}"))).GetProperty("approved").GetBoolean());
         var admins = await db.Users.Where(x => x.IsActive && x.UserRoles.Any(r => r.Role.Name == FarmMonitoring.Domain.Constants.RoleNames.FarmAdministrator)).Select(x => x.Id).ToArrayAsync();
-        var notifications = await db.Notifications.Where(x => x.Subject == "Device incident reported" && x.Message.Contains($"#{id} for device")).ToArrayAsync();
+        var notifications = await db.Notifications.Where(x => x.Subject == "Đã báo sự cố thiết bị" && x.Message.Contains($"#{id} for device")).ToArrayAsync();
         Assert.Equal(admins.Length * 2, notifications.Length);
         foreach (var adminId in admins)
             foreach (var channel in new[] { NotificationChannel.WEB, NotificationChannel.EMAIL })

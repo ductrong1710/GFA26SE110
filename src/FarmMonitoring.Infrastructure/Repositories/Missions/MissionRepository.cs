@@ -16,7 +16,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
     public async Task EnsureNoServicePlanChangeAsync(int missionId, CancellationToken ct)
     {
         if (await FlightReservation.Services(db).AnyAsync(x => x.MissionId == missionId, ct))
-            throw new ConflictException("This mission is linked to a scheduled UAV service. Change its flight plan through the service workflow.");
+            throw new ConflictException("Nhiệm vụ này liên kết với dịch vụ UAV đã lên lịch. Hãy đổi kế hoạch bay trong quy trình dịch vụ.");
     }
     public async Task<MissionDataTransfer> DataTransferAsync(int missionId, CancellationToken ct)
     {
@@ -39,7 +39,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
             var decision = await entitlements.AuthorizeAsync(new(mission.FarmId, entitlementUser, resource, id, zoneId, now), ct);
             if (!decision.Allowed || decision.EffectiveFrom is null || decision.EffectiveFrom > start ||
                 decision.EffectiveUntil is null || decision.EffectiveUntil < end)
-                throw new BusinessRuleException($"Mission {resource} rental entitlement is inactive or does not cover its scheduled period ({decision.ReasonCode}).");
+                throw new BusinessRuleException($"Quyền thuê {resource} của nhiệm vụ không còn hiệu lực hoặc không bao phủ thời gian đã lên lịch ({decision.ReasonCode}).");
         }
 
         if (mission.UavId is int uav) await Require(RentalEntitlementResource.Uav, uav);
@@ -50,7 +50,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
         var targetZones = await db.SensorNodes.Where(x => targetIds.Contains(x.Id))
             .Select(x => new { x.Id, x.ZoneId }).ToDictionaryAsync(x => x.Id, x => x.ZoneId, ct);
         if (targetZones.Count != targetIds.Length)
-            throw new BusinessRuleException("Every mission target must still exist in its rental Zone.");
+            throw new BusinessRuleException("Mọi cảm biến mục tiêu phải vẫn tồn tại trong khu vực cho thuê.");
 
         // Draft missions may be prepared before installation registration. A scheduled mission must
         // have an active explicit Gateway -> Sensor Gateway -> SensorNode mapping for every target.
@@ -60,7 +60,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
                 .Where(x => x.UavGatewayId == uavGatewayId && x.RevokedAt == null && targetIds.Contains(x.SensorNodeId))
                 .Select(x => x.SensorNodeId).Distinct().ToArrayAsync(ct);
             if (registeredNodeIds.Length != targetIds.Length)
-                throw new BusinessRuleException("Every scheduled mission target must be mapped to a currently registered Sensor Gateway.");
+                throw new BusinessRuleException("Mỗi mục tiêu đã lên lịch phải được liên kết với bộ thu cảm biến đang đăng ký.");
 
             var registrations = await db.GatewaySensorRegistrations.AsNoTracking()
                 .Where(x => x.UavGatewayId == uavGatewayId && x.RevokedAt == null && targetIds.Contains(x.SensorNodeId))
@@ -69,7 +69,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
             {
                 if (!await gatewayRegistrations.IsSensorGatewayInstalledInZoneAsync(registration.SensorGatewayId,
                         mission.FarmId, targetZones[registration.SensorNodeId], ct))
-                    throw new BusinessRuleException("Every scheduled target must use a Sensor Gateway installed in the same Farm and Zone with an approved, issued serial.");
+                    throw new BusinessRuleException("Mỗi mục tiêu đã lên lịch phải dùng bộ thu cảm biến lắp trong cùng nông trại và khu vực, có số sê-ri đã duyệt và đã cấp.");
                 await Require(RentalEntitlementResource.SensorGateway, registration.SensorGatewayId,
                     targetZones[registration.SensorNodeId]);
                 await Require(RentalEntitlementResource.SensorNode, registration.SensorNodeId,
@@ -78,7 +78,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
         }
         else if (mission.ScheduledStartAt is not null)
         {
-            throw new BusinessRuleException("A scheduled mission requires its UAV Gateway.");
+            throw new BusinessRuleException("Nhiệm vụ đã lên lịch cần bộ thu UAV tương ứng.");
         }
     }
     public async Task<T> InTransactionAsync<T>(Func<Task<T>> action, CancellationToken ct)
@@ -109,7 +109,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
         // All split-query SELECTs must see the same plan even during a web update.
         await using var snapshot = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         if (!await db.Gateways.AnyAsync(g => g.Id == gatewayId && g.IsActive && g.GatewayType == GatewayTypes.Uav, ct))
-            throw new AccessDeniedException("An active UAV gateway is required.");
+            throw new AccessDeniedException("Cần một bộ thu UAV đang hoạt động.");
         var mission = await db.Missions.AsNoTracking().Where(x => x.GatewayId == gatewayId && x.Status == MissionStatus.SCHEDULED)
             .OrderBy(x => x.ScheduledStartAt).ThenBy(x => x.Id)
             .Include(x => x.Gateway).Include(x => x.Uav).Include(x => x.Waypoints)
@@ -118,7 +118,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
         if (mission is not null)
         {
             if (mission.Uav is not { IsActive: true } || mission.Gateway?.UavId is int assigned && assigned != mission.UavId)
-                throw new BusinessRuleException("Scheduled flight equipment is inactive or reassigned.");
+                throw new BusinessRuleException("Thiết bị bay theo lịch đã ngừng hoạt động hoặc được phân công lại.");
             await EnsureRentalAsync(mission, (clock ?? TimeProvider.System).GetUtcNow(), ct);
         }
         await snapshot.CommitAsync(ct);
@@ -162,7 +162,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
         var messages = details.Select(x => $"Mission #{x.Id} '{x.Name}' [{x.Status}] holds " +
             Resources(x.UavId, x.GatewayId, mission) + $" (UTC: {x.ScheduledStartAt:yyyy-MM-dd HH:mm} to {x.ScheduledEndAt:yyyy-MM-dd HH:mm})").ToList();
         if (await rows.CountAsync(ct) > details.Length)
-            messages.Add("Additional reservations exist; some details may require administrator access.");
+            messages.Add("Còn có các lượt giữ thiết bị khác. Một số thông tin cần quyền quản trị viên để xem.");
         var tests = FlightReservation.Active(db, DateTimeOffset.UtcNow)
             .Where(x => x.UavId == mission.UavId || x.GatewayId == mission.GatewayId);
         // Flight-test management is administrator-only. Devices see only their own tests.
@@ -171,20 +171,20 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
             var allowedTests = scope is null ? tests.Where(x => x.GatewayId == mission.GatewayId) : tests;
             var testDetails = await allowedTests.OrderBy(x => x.Id).Take(10).ToArrayAsync(ct);
             messages.AddRange(testDetails.Select(x => $"Flight Test #{x.Id} [{x.Status}] holds " + Resources(x.UavId, x.GatewayId, mission)));
-            if (await tests.CountAsync(ct) > testDetails.Length) messages.Add("Additional flight-test reservations require administrator review.");
+            if (await tests.CountAsync(ct) > testDetails.Length) messages.Add("Còn có các lượt giữ thiết bị bay thử cần quản trị viên xem xét.");
         }
-        else if (await tests.AnyAsync(ct)) messages.Add("An active Flight Test reserves this equipment; contact an administrator for details.");
+        else if (await tests.AnyAsync(ct)) messages.Add("Thiết bị đã được giữ cho chuyến bay thử đang hoạt động. Vui lòng liên hệ quản trị viên để biết chi tiết.");
         var services = FlightReservation.Services(db).Where(x => x.MissionId != mission.Id && x.Id != excludeServiceId &&
             ((mission.UavId != null && x.UavId == mission.UavId) || (mission.GatewayId != null && x.GatewayId == mission.GatewayId)) &&
             ((starting && (x.MissionId == null ? x.FlightStatus == "RUNNING" : db.Missions.Any(m => m.Id == x.MissionId && m.Status == MissionStatus.RUNNING))) ||
                 (x.StartAt < mission.ScheduledEndAt && x.EndAt > mission.ScheduledStartAt)));
         if (await services.AnyAsync(ct))
-            messages.Add("A scheduled or running UAV service reserves this equipment; contact an administrator for details.");
+            messages.Add("Thiết bị đã được giữ cho dịch vụ UAV đã lên lịch hoặc đang chạy. Vui lòng liên hệ quản trị viên để biết chi tiết.");
         return messages;
     }
     private static string Resources(int? uavId, int? gatewayId, Mission mission) => string.Join(" and ",
         new[] { uavId.HasValue && uavId == mission.UavId ? $"UAV #{uavId}" : null,
-            gatewayId.HasValue && gatewayId == mission.GatewayId ? $"Gateway #{gatewayId}" : null }.Where(x => x is not null));
+            gatewayId.HasValue && gatewayId == mission.GatewayId ? $"Bộ thu #{gatewayId}" : null }.Where(x => x is not null));
     public async Task ReplacePlanAsync(Mission mission, IReadOnlyList<MissionTarget> targets, IReadOnlyList<MissionWaypoint> waypoints, CancellationToken ct)
     {
         if (mission.Id != 0)
@@ -227,7 +227,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
     {
         var note = await db.MissionLogs.AsNoTracking().Include(x => x.Images)
             .SingleOrDefaultAsync(x => x.Id == noteId && x.MissionId == missionId && x.LogType == "OPERATIONAL_NOTE", ct)
-            ?? throw new NotFoundException("Mission note not found.");
+            ?? throw new NotFoundException("Không tìm thấy ghi chú nhiệm vụ.");
         return EvidenceImages.Encode(note.Images);
     }
 }

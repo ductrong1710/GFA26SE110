@@ -9,15 +9,15 @@ public sealed class UpdateUserValidator : AbstractValidator<UpdateUserRequest>
     {
         RuleFor(x => x.Email).Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(255)
             .Must(x => new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(x.Trim()))
-            .WithMessage("A valid email address is required.").OverridePropertyName("email");
+            .WithMessage("Vui lòng nhập địa chỉ email hợp lệ.").OverridePropertyName("email");
         RuleFor(x => x.FullName).NotEmpty().MaximumLength(150).OverridePropertyName("fullName");
         When(x => x.Roles is not null, () =>
         {
             RuleFor(x => new UserRolesRequest(x.Roles!)).SetValidator(new UserRolesValidator());
             RuleFor(x => x.Roles).Must(roles => roles is { Length: 1 })
-                .WithMessage("Exactly one assignable role is required when updating a user.").OverridePropertyName("roles");
+                .WithMessage("Khi cập nhật tài khoản, chọn đúng một vai trò được phép gán.").OverridePropertyName("roles");
             RuleFor(x => x.Roles).Must(roles => roles is not null && !roles.Contains(RoleNames.FarmAdministrator))
-                .WithMessage("Administrator roles cannot be assigned through user editing.").OverridePropertyName("roles");
+                .WithMessage("Không thể gán quyền quản trị viên qua chức năng chỉnh sửa tài khoản.").OverridePropertyName("roles");
         });
     }
 }
@@ -28,13 +28,13 @@ public sealed class UserRolesValidator : AbstractValidator<UserRolesRequest>
     {
         RuleFor(x => x.Roles).Cascade(CascadeMode.Stop).NotNull()
             .Must(x => x.Distinct(StringComparer.Ordinal).Count() == x.Length)
-            .WithMessage("Roles must be unique.").OverridePropertyName("roles");
+            .WithMessage("Các vai trò không được trùng nhau.").OverridePropertyName("roles");
         RuleFor(x => x.Roles).Must(roles => roles is { Length: 1 })
-            .WithMessage("Exactly one assignable role is required.").OverridePropertyName("roles");
+            .WithMessage("Chọn đúng một vai trò được phép gán.").OverridePropertyName("roles");
         RuleFor(x => x.Roles).Must(roles => roles is not null && !roles.Contains(RoleNames.FarmAdministrator))
-            .WithMessage("Administrator roles cannot be assigned through user management.").OverridePropertyName("roles");
+            .WithMessage("Không thể gán quyền quản trị viên qua chức năng quản lý tài khoản.").OverridePropertyName("roles");
         RuleForEach(x => x.Roles).Must(RoleNames.IsSupported)
-            .WithMessage("Unknown role.").OverridePropertyName("roles");
+            .WithMessage("Vai trò không hợp lệ.").OverridePropertyName("roles");
     }
 }
 

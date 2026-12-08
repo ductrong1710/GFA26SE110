@@ -30,7 +30,7 @@ public sealed class ServiceReportValidator : AbstractValidator<ServiceReportRequ
 public sealed class ServiceReportService(IServiceReportRepository repository, ServiceJobService jobs, ICurrentUser current,
     IValidator<ServiceReportRequest> validator, IValidator<PageQuery> pages, TimeProvider clock)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public async Task<PagedResult<ServiceReportSummary>> ListAsync(int jobId, PageQuery query, CancellationToken ct)
     {
         await jobs.GetAsync(jobId, ct);
@@ -40,7 +40,7 @@ public sealed class ServiceReportService(IServiceReportRepository repository, Se
     public async Task<ServiceReportResponse> GetAsync(int jobId, int id, CancellationToken ct)
     {
         await jobs.GetAsync(jobId, ct);
-        return Response(await repository.GetAsync(jobId, id, ct) ?? throw new NotFoundException("Service report not found."));
+        return Response(await repository.GetAsync(jobId, id, ct) ?? throw new NotFoundException("Không tìm thấy báo cáo dịch vụ."));
     }
     public async Task<ServiceReportResponse> SubmitAsync(int jobId, ServiceReportRequest request, CancellationToken ct)
     {
@@ -50,7 +50,7 @@ public sealed class ServiceReportService(IServiceReportRepository repository, Se
     public async Task<ServiceJobDetail> DecideAsync(int jobId, string action, ServiceReportDecisionRequest request, CancellationToken ct)
     {
         if (request.ExpectedRevision <= 0 || request.ExpectedRevision == int.MaxValue || request.ReportId <= 0 || string.IsNullOrWhiteSpace(request.Note) || request.Note.Length > 2000)
-            throw new ValidationException("Valid revision, reportId and a note up to 2000 characters are required.");
+            throw new ValidationException("Cần phiên bản hợp lệ, mã báo cáo và ghi chú tối đa 2.000 ký tự.");
         await repository.DecideAsync(jobId, Actor, action, request, clock.GetUtcNow(), ct);
         return await jobs.GetAsync(jobId, ct);
     }

@@ -10,7 +10,7 @@ public sealed class ProposalService(IProposalRepository repository, Consultation
     IValidator<ProposalRequest> validator, IValidator<ProposalConfirmationRequest> confirmationValidator,
     IValidator<PageQuery> pages, TimeProvider clock)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public async Task<PagedResult<ProposalSummary>> ListAsync(int consultationId, PageQuery query, CancellationToken ct)
     {
         await consultations.EnsureRecordReadAsync(consultationId, ct);
@@ -20,7 +20,7 @@ public sealed class ProposalService(IProposalRepository repository, Consultation
     public async Task<ProposalResponse> GetAsync(int consultationId, int id, CancellationToken ct, bool includeDepositOverview = false)
     {
         await consultations.EnsureRecordReadAsync(consultationId, ct);
-        var proposal = await repository.GetAsync(consultationId, id, ct) ?? throw new NotFoundException("Proposal not found.");
+        var proposal = await repository.GetAsync(consultationId, id, ct) ?? throw new NotFoundException("Không tìm thấy đề xuất.");
         var response = Response(proposal);
         return includeDepositOverview && proposal.ApprovedRentalZonesJson is not null
             ? response with { DepositOverview = await repository.GetDepositOverviewAsync(id, ct) }
@@ -54,7 +54,7 @@ public sealed class ProposalService(IProposalRepository repository, Consultation
         return await GetAsync(consultationId, id, ct);
     }
     public Task<InstallationRequestResponse> SubmitAsync(int consultationId, int id, CancellationToken ct) =>
-        throw new ConflictException("Submit the dossier with its external deposit bill through /api/installation-dossiers/{proposalId}/submit.");
+        throw new ConflictException("Gửi hồ sơ cùng chứng từ đặt cọc bên ngoài qua /api/installation-dossiers/{proposalId}/submit.");
     private static ProposalResponse Response(DeviceProposal x) => new(x.Id, x.ConsultationId, x.SurveyId, x.Revision, x.RentalMonths,
         x.RequestedInstallationAt, x.Notes, x.Status.ToString(), x.CreatedByUserId, x.CreatedAt, x.PlanConfirmedByUserId,
         x.PlanConfirmedAt, x.PlanConfirmationNote, x.DepositConfirmedByUserId, x.DepositConfirmedAt, x.DepositConfirmationNote,

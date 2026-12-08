@@ -18,9 +18,9 @@ public sealed class SensorDataService(FarmAccessService access, ISensorDataRepos
     public async Task<PagedResult<ReadingResponse>> ListAsync(ReadingQuery query, int? channelId, CancellationToken ct)
     {
         await queries.ValidateAndThrowAsync(query, ct);
-        if (channelId.HasValue && await sensors.FindChannelAsync(channelId.Value, ct) is null) throw new NotFoundException("Sensor channel not found.");
+        if (channelId.HasValue && await sensors.FindChannelAsync(channelId.Value, ct) is null) throw new NotFoundException("Không tìm thấy kênh cảm biến.");
         if (channelId.HasValue && query.SensorChannelId.HasValue && query.SensorChannelId != channelId)
-            throw new ValidationException("Channel filter does not match the route.");
+            throw new ValidationException("Bộ lọc kênh không khớp với đường dẫn.");
         await CheckHistoricalFilterAsync(FarmResource.Farm, query.FarmId, ct);
         await CheckHistoricalFilterAsync(FarmResource.Zone, query.ZoneId, ct);
         await CheckHistoricalFilterAsync(FarmResource.SensorNode, query.SensorNodeId, ct);
@@ -43,11 +43,11 @@ public sealed class SensorDataService(FarmAccessService access, ISensorDataRepos
     {
         var parts = (query.ZoneIds ?? "").Split(',', StringSplitOptions.TrimEntries);
         if (parts.Length is < 1 or > 20 || parts.Any(x => !int.TryParse(x, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0) || query.SensorTypeId <= 0)
-            throw new ValidationException("Provide 1 to 20 positive zone IDs and a sensor type ID.");
+            throw new ValidationException("Cung cấp từ 1 đến 20 mã khu vực dương và một mã loại cảm biến.");
         var ids = parts.Select(x => int.Parse(x, CultureInfo.InvariantCulture)).Distinct().ToArray();
         var to = (query.To ?? clock.GetUtcNow()).ToUniversalTime();
         var from = (query.From ?? (to >= DateTimeOffset.MinValue.AddDays(30) ? to.AddDays(-30) : DateTimeOffset.MinValue)).ToUniversalTime();
-        if (from > to || to - from > TimeSpan.FromDays(366)) throw new ValidationException("Comparison range must be chronological and at most 366 days.");
+        if (from > to || to - from > TimeSpan.FromDays(366)) throw new ValidationException("Khoảng thời gian so sánh phải theo thứ tự và tối đa 366 ngày.");
         foreach (var id in ids) await access.EnsureHistoricalSensorReadAsync(FarmResource.Zone, id, ct);
         return await repository.CompareAsync(ids, query.SensorTypeId, from, to, await access.GetScopeAsync(ct), ct);
     }

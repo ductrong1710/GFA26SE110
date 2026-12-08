@@ -12,7 +12,7 @@ public sealed class ThresholdService(FarmAccessService access, IThresholdReposit
     public async Task<ThresholdResponse> GetAsync(int channelId, CancellationToken ct)
     {
         await access.EnsureAsync(FarmResource.SensorChannel, channelId, ct);
-        return ToResponse(await repository.GetAsync(channelId, ct) ?? throw new NotFoundException("Threshold not found."));
+        return ToResponse(await repository.GetAsync(channelId, ct) ?? throw new NotFoundException("Không tìm thấy ngưỡng."));
     }
 
     public async Task<ThresholdResponse> SetAsync(int channelId, ThresholdRequest request, CancellationToken ct)
@@ -26,8 +26,8 @@ public sealed class ThresholdService(FarmAccessService access, IThresholdReposit
             IsEnabled = request.IsEnabled, CreatedAt = clock.GetUtcNow()
         };
         var actor = await access.GetScopeAsync(ct);
-        if (!actor.IsAdministrator) throw new AccessDeniedException("Administrator permission required.");
-        return ToResponse(await repository.UpsertAsync(threshold, actor.UserId, ct) ?? throw new NotFoundException("Sensor channel not found."));
+        if (!actor.IsAdministrator) throw new AccessDeniedException("Cần quyền quản trị viên.");
+        return ToResponse(await repository.UpsertAsync(threshold, actor.UserId, ct) ?? throw new NotFoundException("Không tìm thấy kênh cảm biến."));
     }
     public async Task<PagedResult<ThresholdChangeResponse>> HistoryAsync(int channelId, PageQuery page, CancellationToken ct)
     {

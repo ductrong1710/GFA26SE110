@@ -592,7 +592,7 @@ public sealed class ConsultationTests : IAsyncLifetime
 
             using var unavailable = await engineer.PostAsJsonAsync($"/api/consultations/{id}/proposals", Proposal(0));
             Assert.Equal(HttpStatusCode.UnprocessableEntity, unavailable.StatusCode);
-            Assert.Contains("Rental product must have a published monthly price.", await unavailable.Content.ReadAsStringAsync());
+            Assert.Contains("Sản phẩm cho thuê phải có giá thuê tháng đã công bố.", await unavailable.Content.ReadAsStringAsync());
 
             await products.ExecuteUpdateAsync(update => update.SetProperty(product => product.AllowRental, true));
         }
@@ -797,7 +797,7 @@ public sealed class ConsultationTests : IAsyncLifetime
         {
             var message = $"Rental contract #{rentalId} will expire on {agreedEnd:O}.";
             Assert.True(await warningScope.ServiceProvider.GetRequiredService<AppDbContext>().Notifications
-                .AnyAsync(x => x.Subject == "Rental expiring soon" && x.Message == message));
+                .AnyAsync(x => x.Subject == "Hợp đồng thuê sắp hết hạn" && x.Message == message));
         }
         await MonitorRentals(agreedEnd.AddDays(-2));
         Assert.Equal(afterWarning, await NotificationCount());
@@ -839,8 +839,8 @@ public sealed class ConsultationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         var messages = body.GetProperty("errors").EnumerateArray().Select(x => x.GetProperty("message").GetString()).ToArray();
-        Assert.Contains("The customer name field is required.", messages);
-        Assert.Contains("Invalid email format.", messages);
-        Assert.Contains("Invalid phone format.", messages);
+        Assert.Contains("Vui lòng nhập tên khách hàng.", messages);
+        Assert.Contains("Email không đúng định dạng.", messages);
+        Assert.Contains("Số điện thoại không đúng định dạng.", messages);
     }
 }

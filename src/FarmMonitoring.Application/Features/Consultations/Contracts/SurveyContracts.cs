@@ -21,11 +21,11 @@ public sealed class SurveyValidator : AbstractValidator<SurveyRequest>
         RuleFor(x => x.FarmArea).GreaterThan(0).LessThanOrEqualTo(100000000);
         RuleFor(x => x.MonitoringNeeds).NotEmpty().MaximumLength(4000);
         RuleFor(x => x.Notes).MaximumLength(4000);
-        RuleFor(x => x.Zones).NotNull().Must(x => x is { Length: > 0 and <= 100 }).WithMessage("Provide 1 to 100 survey zones.");
+        RuleFor(x => x.Zones).NotNull().Must(x => x is { Length: > 0 and <= 100 }).WithMessage("Chọn từ 1 đến 100 khu vực khảo sát.");
         RuleForEach(x => x.Zones).NotNull().SetValidator(new SurveyZoneValidator());
         RuleFor(x => x.Zones).Must(zones => zones is null || zones.Where(x => x is not null)
             .Select(x => x.Name?.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == zones.Length)
-            .WithMessage("Zone names must be unique within a survey.");
+            .WithMessage("Tên khu vực trong cùng một khảo sát phải khác nhau.");
     }
 }
 

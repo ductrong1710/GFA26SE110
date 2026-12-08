@@ -412,13 +412,13 @@ public sealed partial class InstallationFieldRepository
         await FlightReservation.LockAsync(db, ct);
         var jobId = await DeviceConfigurationRows(gatewayId).Where(x => x.Id == configurationId)
             .Select(x => (int?)x.JobId).SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException("Configuration is unavailable for this gateway.");
+            ?? throw new NotFoundException("Bộ thu này chưa có cấu hình khả dụng.");
         await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {jobId} FOR UPDATE").LoadAsync(ct);
         var row = await DeviceConfigurationRows(gatewayId).SingleOrDefaultAsync(x => x.Id == configurationId, ct)
-            ?? throw new NotFoundException("Configuration is unavailable for this gateway.");
+            ?? throw new NotFoundException("Bộ thu này chưa có cấu hình khả dụng.");
         if (input.Version != row.Version || !string.Equals(input.Hash, row.PayloadHash, StringComparison.Ordinal) ||
             !await ConfigurationCurrentAsync(row, now, ct))
-            throw new ConflictException("Configuration version is no longer current.");
+            throw new ConflictException("Phiên bản cấu hình không còn hiện hành.");
         if (row.Registration.UavGatewayId == gatewayId) row.UavGatewayAcknowledgedAt ??= now;
         else row.SensorGatewayAcknowledgedAt ??= now;
         await db.SaveChangesAsync(ct);

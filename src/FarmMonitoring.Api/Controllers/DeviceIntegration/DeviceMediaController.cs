@@ -27,10 +27,10 @@ public sealed class DeviceMediaController(DeviceMediaService service):Controller
     {
         if(Request.ContentType!="application/octet-stream" || Request.Headers["Upload-Offset"].Count!=1 || Request.Headers["X-Chunk-SHA256"].Count!=1 ||
             !long.TryParse(Request.Headers["Upload-Offset"],NumberStyles.None,CultureInfo.InvariantCulture,out var offset))
-            throw new ValidationException("Binary content, offset and checksum headers are required.");
+            throw new ValidationException("Cần gửi nội dung nhị phân, vị trí bắt đầu và mã kiểm tra.");
         using var buffer=new MemoryStream(); var block=new byte[81920]; int read;
         while((read=await Request.Body.ReadAsync(block,ct))>0)
-        { if(buffer.Length+read>DeviceMediaService.ChunkBytes) throw new ValidationException("Chunk exceeds 1 MiB."); await buffer.WriteAsync(block.AsMemory(0,read),ct); }
+        { if(buffer.Length+read>DeviceMediaService.ChunkBytes) throw new ValidationException("Mỗi phần dữ liệu chỉ được tối đa 1 MiB."); await buffer.WriteAsync(block.AsMemory(0,read),ct); }
         return Ok(ApiResponse<DeviceMediaView>.Ok(await service.Append(Gateway,missionId,id,offset,Request.Headers["X-Chunk-SHA256"].ToString(),buffer.ToArray(),ct)));
     }
     [HttpPost("{id:int}/complete")]

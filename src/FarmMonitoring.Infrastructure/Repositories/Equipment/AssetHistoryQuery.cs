@@ -14,7 +14,7 @@ internal static class AssetHistoryQuery
         var allocations = db.InstallationDeviceAllocations.AsNoTracking()
             .Where(x => kind == "sensor" ? x.SensorNodeId == id : kind == "uav" ? x.UavId == id : x.GatewayId == id);
         changes.AddRange(await allocations.Select(x => new AssetHistoryResponse("installation", x.Id, "ASSIGNED", x.AllocatedByUserId,
-            x.AllocatedAt, "Installation job #" + x.JobId, null)).ToArrayAsync(ct));
+            x.AllocatedAt, "Công việc lắp đặt #" + x.JobId, null)).ToArrayAsync(ct));
         var assignments = db.RentalDeviceAssignments.AsNoTracking()
             .Where(x => kind == "sensor" ? x.SensorNodeId == id : kind == "uav" ? x.UavId == id : x.GatewayId == id);
         changes.AddRange(await db.Set<RentalHistory>().AsNoTracking().Where(x => assignments.Any(a => a.ContractId == x.ContractId))

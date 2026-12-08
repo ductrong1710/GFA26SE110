@@ -68,7 +68,7 @@ public sealed class CreateDeviceIncidentValidator : AbstractValidator<CreateDevi
 public sealed class DeviceIncidentService(IDeviceIncidentRepository repository, ICurrentUser current, TimeProvider clock,
     IValidator<PageQuery> pages, IValidator<CreateDeviceIncidentRequest> creates)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public async Task<PagedResult<DeviceIncidentSummary>> ListAsync(PageQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);

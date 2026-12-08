@@ -24,7 +24,7 @@ public sealed partial class ConsultationRepository
             $"SELECT * FROM users WHERE id = ANY ({ids}) ORDER BY id FOR NO KEY UPDATE").AsNoTracking().ToArrayAsync(ct);
         if (!locked.Any(x => x.Id == engineerId && x.IsActive) ||
             !await ActiveEngineers().AnyAsync(x => x.Id == engineerId, ct))
-            throw new AccessDeniedException("Agricultural Engineer access required.");
+            throw new AccessDeniedException("Cần quyền kỹ sư nông nghiệp.");
         var row = await LockAsync(id, ct);
         var start = await AssignmentStarts(id).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
         if (row.Status != ConsultationStatus.PENDING_ACCEPTANCE || row.EngineerId != engineerId || start?.Id != request.AssignmentId)

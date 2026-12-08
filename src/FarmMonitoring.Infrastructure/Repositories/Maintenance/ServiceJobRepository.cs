@@ -15,7 +15,7 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
         var admin = roles.Contains(RoleNames.FarmAdministrator);
         var technician = roles.Contains(RoleNames.Technician);
         var owner = roles.Contains(RoleNames.FarmOwner);
-        if (!admin && !technician && !owner) throw new AccessDeniedException("Service job access denied.");
+        if (!admin && !technician && !owner) throw new AccessDeniedException("Bạn không có quyền truy cập công việc dịch vụ này.");
         var farms = FarmAccessQuery.AssignedFarmIds(db, actor);
         return db.ServiceJobs.AsNoTracking().Where(x => admin || technician && x.TechnicianId == actor ||
             owner && (x.RentalDeviceAssignmentId != null
@@ -41,13 +41,13 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
         if (row is null)
         {
             if (await db.ServiceJobs.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
-            throw new NotFoundException("Service job not found.");
+            throw new NotFoundException("Không tìm thấy công việc dịch vụ.");
         }
         var legacy = row.RentalDeviceAssignment;
         var installed = legacy is null ? await ReportableRentalEquipment.IncidentDeviceAsync(db, row.IncidentId!.Value, ct) : null;
         var code = legacy?.Code ?? row.Incident!.DeviceCode;
         return new(row.Id, row.IncidentId, legacy?.Contract.FarmId ?? row.Incident!.FarmId, code, row.Type.ToString(), row.TechnicianId, row.ScheduledAt, row.Status.ToString(), row.Revision,
-            row.Incident?.Description ?? "Preventive maintenance", legacy?.InstallationLocation ?? installed?.ZoneName ?? installed?.FarmName ?? "",
+            row.Incident?.Description ?? "Bảo trì định kỳ", legacy?.InstallationLocation ?? installed?.ZoneName ?? installed?.FarmName ?? "",
             EvidenceImages.Encode(row.Incident?.Images ?? []),
             row.History.OrderBy(x => x.Id).Select(x => new ServiceHistoryResponse(x.Id, x.Action.ToString(), x.UserId, x.TechnicianId, x.ScheduledAt, x.Note, x.CreatedAt)).ToArray(),
             row.Replacements.OrderByDescending(x => x.Id).FirstOrDefault()?.NewDeviceCode ?? code,
@@ -58,16 +58,16 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (create || request.Reopen) await FlightReservation.LockAsync(db, ct);
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({actorId}, {request.TechnicianId}) ORDER BY id FOR NO KEY UPDATE").ToArrayAsync(ct);
-        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Administrator access required.");
-        if (!(await RolesAsync(request.TechnicianId, ct)).Contains(RoleNames.Technician)) throw new BusinessRuleException("Choose an active Technician.");
+        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Cần quyền quản trị viên.");
+        if (!(await RolesAsync(request.TechnicianId, ct)).Contains(RoleNames.Technician)) throw new BusinessRuleException("Chọn kỹ thuật viên đang hoạt động.");
         ServiceJob job;
         if (create)
         {
-            if (request.Reopen) throw new ConflictException("Only an existing closed job can be reopened.");
+            if (request.Reopen) throw new ConflictException("Chỉ được mở lại công việc đã đóng.");
             var incident = await db.DeviceIncidents.FromSqlInterpolated($"SELECT * FROM device_incidents WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
-                ?? throw new NotFoundException("Device incident not found.");
-            if (request.ExpectedRevision != 0) throw new ConflictException("A new service job has no prior revision.");
-            if (await db.ServiceJobs.AnyAsync(x => x.IncidentId == id, ct)) throw new ConflictException("This incident already has a service job.");
+                ?? throw new NotFoundException("Không tìm thấy sự cố thiết bị.");
+            if (request.ExpectedRevision != 0) throw new ConflictException("Công việc dịch vụ mới chưa có phiên bản trước.");
+            if (await db.ServiceJobs.AnyAsync(x => x.IncidentId == id, ct)) throw new ConflictException("Sự cố này đã có công việc dịch vụ.");
             int? assignmentId = null;
             if (incident.ElectronicRentalId is not null)
             {
@@ -78,11 +78,11 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
             else
             {
                 assignmentId = incident.RentalDeviceAssignmentId ?? request.RentalDeviceAssignmentId ??
-                    throw new BusinessRuleException("Identify the affected farm device before creating a service job.");
+                    throw new BusinessRuleException("Xác định thiết bị gặp sự cố tại nông trại trước khi tạo công việc dịch vụ.");
                 if (!await ReportableRentalEquipment.UnclaimedLegacyDevices(db).AnyAsync(x => x.Id == assignmentId &&
                         x.Contract.FarmId == incident.FarmId && x.Contract.Status != RentalStatus.ENDED &&
                         !db.Set<ElectronicRental>().Any(r => r.RentalContractId == x.ContractId), ct))
-                    throw new BusinessRuleException("Choose current equipment in the reported farm.");
+                    throw new BusinessRuleException("Chọn thiết bị hiện thuộc nông trại đã báo sự cố.");
             }
             job = new() { Incident = incident, IncidentId = id, RentalDeviceAssignmentId = assignmentId, Type = Enum.Parse<ServiceJobType>(request.Type), CreatedAt = now };
             db.ServiceJobs.Add(job);
@@ -90,10 +90,10 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
         else
         {
             job = await LockAsync(id, ct);
-            if (job.Revision != request.ExpectedRevision) throw new ConflictException("Service job changed. Reload the latest revision.");
+            if (job.Revision != request.ExpectedRevision) throw new ConflictException("Công việc dịch vụ đã thay đổi. Vui lòng tải lại phiên bản mới nhất.");
             if (request.Reopen)
             {
-                if (job.Status != ServiceJobStatus.CLOSED) throw new ConflictException("Only a closed job can be reopened.");
+                if (job.Status != ServiceJobStatus.CLOSED) throw new ConflictException("Chỉ được mở lại công việc đã đóng.");
                 if (job.RentalDeviceAssignmentId is null)
                     await ServiceJobRental.CheckInstalledEquipmentAsync(db, job, now, ct);
                 else
@@ -101,7 +101,7 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
                     var successor = await db.ServiceDeviceReplacements.Where(x => x.JobId == id).OrderByDescending(x => x.Id).Select(x => (int?)x.NewAssignmentId).FirstOrDefaultAsync(ct);
                     var currentAssignment = successor ?? job.RentalDeviceAssignmentId;
                     if (!await db.RentalDeviceAssignments.AnyAsync(x => x.Id == currentAssignment && x.ReturnedAt == null && x.Contract.Status != RentalStatus.ENDED, ct))
-                        throw new ConflictException("The affected equipment is no longer assigned.");
+                        throw new ConflictException("Thiết bị gặp sự cố không còn được cấp.");
                 }
                 if (job.IncidentId is int incidentId)
                 {
@@ -109,8 +109,8 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
                     incident.Status = DeviceIncidentStatus.OPEN;
                 }
             }
-            else if (job.Status is not (ServiceJobStatus.ASSIGNED or ServiceJobStatus.IN_PROGRESS or ServiceJobStatus.REWORK)) throw new ConflictException("This job cannot be reassigned.");
-            if (job.Type.ToString() != request.Type) throw new ConflictException("Keep the recorded service type when rescheduling.");
+            else if (job.Status is not (ServiceJobStatus.ASSIGNED or ServiceJobStatus.IN_PROGRESS or ServiceJobStatus.REWORK)) throw new ConflictException("Không thể phân công lại công việc này.");
+            if (job.Type.ToString() != request.Type) throw new ConflictException("Giữ loại dịch vụ đã ghi nhận khi đổi lịch.");
             job.Revision++;
         }
         var end = (request.ScheduledEndAt ?? request.ScheduledAt.AddHours(2)).ToUniversalTime();
@@ -120,31 +120,31 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
         job.TechnicianId = request.TechnicianId; job.ScheduledAt = request.ScheduledAt.ToUniversalTime(); job.Status = ServiceJobStatus.ASSIGNED;
         History(job, create ? ServiceJobAction.ASSIGNED : request.Reopen ? ServiceJobAction.REOPENED : ServiceJobAction.REASSIGNED, actorId, request.Note, now);
         await db.SaveChangesAsync(ct);
-        await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, "Service job assigned", $"Service job #{job.Id} is assigned for {job.ScheduledAt:u}.", now, ct);
+        await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, "Đã phân công công việc dịch vụ", $"Bạn được giao công việc dịch vụ #{job.Id} vào {job.ScheduledAt:u}.", now, ct);
         if (previousTechnician != 0 && previousTechnician != job.TechnicianId)
-            await WorkflowNotifications.AddForUserAsync(db, previousTechnician, "Service assignment changed", $"Service job #{job.Id} is no longer assigned to you.", now, ct);
+            await WorkflowNotifications.AddForUserAsync(db, previousTechnician, "Đã thay đổi phân công dịch vụ", $"Bạn không còn được giao công việc dịch vụ #{job.Id}.", now, ct);
         var contract = await ServiceJobRental.ContractFor(db, job.Id).SingleAsync(ct);
-        await ServiceJobRental.NotifyOwnerAsync(db, contract, "Device service scheduled", $"Service job #{job.Id} is scheduled for {job.ScheduledAt:u}.", now, ct);
+        await ServiceJobRental.NotifyOwnerAsync(db, contract, "Đã xếp lịch dịch vụ thiết bị", $"Công việc dịch vụ #{job.Id} được xếp lịch vào {job.ScheduledAt:u}.", now, ct);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return job.Id;
     }
     public async Task StartAsync(int id, int actorId, int expectedRevision, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR NO KEY UPDATE").ToArrayAsync(ct);
-        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.Technician)) throw new AccessDeniedException("Technician access required.");
+        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.Technician)) throw new AccessDeniedException("Cần quyền kỹ thuật viên.");
         var job = await LockAsync(id, ct);
-        if (job.TechnicianId != actorId) throw new AccessDeniedException("Only the assigned Technician can start this job.");
-        if (job.Revision != expectedRevision || job.Status != ServiceJobStatus.ASSIGNED) throw new ConflictException("Service job changed or already started.");
+        if (job.TechnicianId != actorId) throw new AccessDeniedException("Chỉ kỹ thuật viên được phân công mới được bắt đầu công việc này.");
+        if (job.Revision != expectedRevision || job.Status != ServiceJobStatus.ASSIGNED) throw new ConflictException("Công việc dịch vụ đã thay đổi hoặc đã bắt đầu.");
         var workEnd = TechnicianCalendar.ActualWorkEnd(now, job.ScheduledAt, job.ScheduledEndAt);
         await TechnicianCalendar.EnsureFreeAsync(db, actorId, now, workEnd, null, job.Id, ct, now);
         await ServiceJobRental.CheckInstalledEquipmentAsync(db, job, now, ct);
         job.Status = ServiceJobStatus.IN_PROGRESS; job.Revision++;
-        History(job, ServiceJobAction.STARTED, actorId, "Service work started.", now);
+        History(job, ServiceJobAction.STARTED, actorId, "Đã bắt đầu công việc dịch vụ.", now);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
     }
     private async Task<ServiceJob> LockAsync(int id, CancellationToken ct) =>
         await db.ServiceJobs.FromSqlInterpolated($"SELECT * FROM service_jobs WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
-        ?? throw new NotFoundException("Service job not found.");
+        ?? throw new NotFoundException("Không tìm thấy công việc dịch vụ.");
     private static void History(ServiceJob job, ServiceJobAction action, int actor, string note, DateTimeOffset now) =>
         job.History.Add(new() { Action = action, UserId = actor, TechnicianId = job.TechnicianId, ScheduledAt = job.ScheduledAt, ScheduledEndAt = job.ScheduledEndAt, Note = note.Trim(), CreatedAt = now });
 }

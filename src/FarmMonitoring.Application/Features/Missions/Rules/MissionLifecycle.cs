@@ -16,31 +16,31 @@ public sealed class MissionLifecycle(IMissionRepository repository, TimeProvider
         int? userId, int? gatewayId, CancellationToken ct)
     {
         if (!MissionRules.CanTransition(mission.Status, status))
-            throw new ConflictException($"Cannot change mission from {mission.Status} to {status}.");
+            throw new ConflictException($"Không thể chuyển nhiệm vụ từ {mission.Status} sang {status}.");
         if (mission.RentalRetrievalId != null && status == MissionStatus.COMPLETED && (gatewayId is null || request.ManualCompletion))
             throw new ConflictException("Chuyến bay kỹ thuật cần kết quả xác thực từ Gateway.");
         if (request.ManualCompletion && (status != MissionStatus.COMPLETED || userId == null || gatewayId != null ||
             string.IsNullOrWhiteSpace(request.Note)))
-            throw new ValidationException("Manual completion requires an operator statement and an authenticated human completion action.");
+            throw new ValidationException("Để hoàn tất thủ công, người vận hành phải nhập xác nhận và thực hiện thao tác bằng tài khoản đã xác thực.");
         if (status is MissionStatus.SCHEDULED or MissionStatus.RUNNING)
         {
             await ValidateResources(mission, true, ct);
             if (status == MissionStatus.RUNNING && gatewayId is null && TelloMissionRules.Applies(mission))
-                throw new ConflictException("Confirm the scheduled Tello launch in mission details, or start locally on the assigned gateway. A status update cannot launch the UAV.");
+                throw new ConflictException("Xác nhận chuyến bay Tello đã lên lịch trong chi tiết nhiệm vụ hoặc khởi động tại bộ thu được phân công. Thao tác cập nhật trạng thái không thể khởi động UAV.");
             if (mission.ScheduledStartAt is null || mission.ScheduledEndAt is null || mission.ScheduledEndAt <= mission.ScheduledStartAt)
-                throw new BusinessRuleException("A valid scheduled start and end are required.");
+                throw new BusinessRuleException("Cần thời điểm bắt đầu và kết thúc theo lịch hợp lệ.");
             if (status == MissionStatus.SCHEDULED) ValidateFutureSchedule(mission);
             await CheckOverlap(mission, status == MissionStatus.RUNNING, ct);
         }
         if (status == MissionStatus.COMPLETED && !request.ManualCompletion && (mission.Targets.Count == 0 || mission.Targets.Any(x => x.Status == MissionTargetStatus.PENDING)))
-            throw new BusinessRuleException("Every mission target must have a collection outcome before completion.");
+            throw new BusinessRuleException("Mọi mục tiêu phải có kết quả thu thập trước khi hoàn tất nhiệm vụ.");
         if (status == MissionStatus.FAILED)
         {
             var reason = request.FailureReason ?? request.Reason ?? request.Note;
-            if (string.IsNullOrWhiteSpace(reason)) throw new ValidationException("A failure reason is required.");
+            if (string.IsNullOrWhiteSpace(reason)) throw new ValidationException("Vui lòng nhập lý do thất bại.");
             mission.FailureReason = reason.Trim();
             await alerts.RaiseAsync(new(AlertType.MISSION_ERROR, AlertSeverity.CRITICAL, null, null, mission.GatewayId, mission.UavId, mission.Id,
-                "Mission failed: " + mission.FailureReason, null), ct);
+                "Nhiệm vụ thất bại: " + mission.FailureReason, null), ct);
         }
         if (status == MissionStatus.PENDING)
         {
@@ -57,46 +57,46 @@ public sealed class MissionLifecycle(IMissionRepository repository, TimeProvider
         mission.UpdatedAt = Timestamp();
         if (request.OperatorNotes is not null) mission.OperatorNotes = request.OperatorNotes.Trim();
         Log(mission, userId, gatewayId, status == MissionStatus.RUNNING ? "STARTED" : status.ToString(),
-            request.FailureReason ?? request.Reason ?? request.Note ?? request.OperatorNotes ?? $"Mission changed to {status}.");
+            request.FailureReason ?? request.Reason ?? request.Note ?? request.OperatorNotes ?? $"Nhiệm vụ đã chuyển sang trạng thái {status}.");
     }
 
     public async Task ValidateResources(Mission mission, bool ready, CancellationToken ct)
     {
-        mission.Farm = await repository.GetFarmAsync(mission.FarmId, ct) ?? throw new NotFoundException("Farm not found.");
-        if (!mission.Farm.IsActive) throw new BusinessRuleException("Mission farm must be active.");
+        mission.Farm = await repository.GetFarmAsync(mission.FarmId, ct) ?? throw new NotFoundException("Không tìm thấy nông trại.");
+        if (!mission.Farm.IsActive) throw new BusinessRuleException("Nông trại của nhiệm vụ phải đang hoạt động.");
         // Resource locks follow mission, UAV, gateway, nodes, channels across ingestion and planning.
-        mission.Uav = mission.UavId is int uavId ? await repository.LockUavAsync(uavId, ct) ?? throw new NotFoundException("UAV not found.") : null;
-        mission.Gateway = mission.GatewayId is int gatewayId ? await repository.LockGatewayAsync(gatewayId, ct) ?? throw new NotFoundException("Gateway not found.") : null;
+        mission.Uav = mission.UavId is int uavId ? await repository.LockUavAsync(uavId, ct) ?? throw new NotFoundException("Không tìm thấy UAV.") : null;
+        mission.Gateway = mission.GatewayId is int gatewayId ? await repository.LockGatewayAsync(gatewayId, ct) ?? throw new NotFoundException("Không tìm thấy bộ thu.") : null;
         if (mission.Gateway is { } gateway)
         {
-            if (gateway.GatewayType != GatewayTypes.Uav) throw new BusinessRuleException("Flight missions require a UAV gateway.");
+            if (gateway.GatewayType != GatewayTypes.Uav) throw new BusinessRuleException("Nhiệm vụ bay cần bộ thu UAV.");
             if (gateway.UavId.HasValue && mission.UavId.HasValue && gateway.UavId != mission.UavId)
-                throw new BusinessRuleException("Gateway is assigned to a different UAV.");
+                throw new BusinessRuleException("Bộ thu đang được gán cho UAV khác.");
         }
         var sensors = await repository.GetSensorsAsync(mission.Targets.Select(x => x.SensorNodeId).ToArray(), ct);
-        if (sensors.Count != mission.Targets.Count) throw new NotFoundException("A selected sensor node was not found.");
-        if (sensors.Any(x => x.Zone.FarmId != mission.FarmId)) throw new BusinessRuleException("Every target sensor must belong to the mission farm.");
+        if (sensors.Count != mission.Targets.Count) throw new NotFoundException("Không tìm thấy một trong các cảm biến đã chọn.");
+        if (sensors.Any(x => x.Zone.FarmId != mission.FarmId)) throw new BusinessRuleException("Mọi cảm biến mục tiêu phải thuộc nông trại của nhiệm vụ.");
         if (mission.ZoneId is int zoneId)
         {
-            mission.Zone = await repository.GetZoneAsync(zoneId, ct) ?? throw new NotFoundException("Mission zone not found.");
+            mission.Zone = await repository.GetZoneAsync(zoneId, ct) ?? throw new NotFoundException("Không tìm thấy khu vực của nhiệm vụ.");
             if (mission.Zone.FarmId != mission.FarmId || sensors.Any(x => x.ZoneId != zoneId))
-                throw new BusinessRuleException("The selected zone must belong to the mission farm and contain every target sensor.");
+                throw new BusinessRuleException("Khu vực đã chọn phải thuộc nông trại của nhiệm vụ và chứa tất cả cảm biến mục tiêu.");
         }
         foreach (var target in mission.Targets) target.SensorNode = sensors.Single(x => x.Id == target.SensorNodeId);
         if (mission.Uav is { IsActive: false } || mission.Gateway is { IsActive: false })
-            throw new BusinessRuleException("Assigned UAV and gateway must be active.");
+            throw new BusinessRuleException("UAV và bộ thu được phân công phải đang hoạt động.");
         await ValidateRental(mission, ct);
         if (ready && (mission.Uav is null || mission.Gateway is null || mission.Targets.Count == 0 || mission.Waypoints.Count == 0))
-            throw new BusinessRuleException("Scheduling and starting require a UAV, gateway, at least one target and at least one waypoint.");
+            throw new BusinessRuleException("Để lên lịch hoặc bắt đầu, cần UAV, bộ thu, ít nhất một mục tiêu và một điểm hành trình.");
         if (ready && mission.Targets.Any(t => t.Waypoint is null || !mission.Waypoints.Contains(t.Waypoint)))
-            throw new BusinessRuleException("Every target must be assigned to a waypoint in this mission before scheduling or starting.");
-        if (ready && sensors.Any(x => !x.IsActive)) throw new BusinessRuleException("Target sensors must be active.");
+            throw new BusinessRuleException("Gán từng mục tiêu cho một điểm hành trình của nhiệm vụ trước khi lên lịch hoặc bắt đầu.");
+        if (ready && sensors.Any(x => !x.IsActive)) throw new BusinessRuleException("Các cảm biến mục tiêu phải đang hoạt động.");
         if (ready) TelloMissionRules.ValidateAndNormalize(mission);
     }
 
     public void ValidateFutureSchedule(Mission mission)
     {
-        if (mission.ScheduledStartAt <= clock.GetUtcNow()) throw new BusinessRuleException("Scheduled start must be in the future.");
+        if (mission.ScheduledStartAt <= clock.GetUtcNow()) throw new BusinessRuleException("Thời điểm bắt đầu theo lịch phải ở tương lai.");
     }
     public Task ValidateRental(Mission mission, CancellationToken ct) => repository.EnsureRentalAsync(mission, clock.GetUtcNow(), ct);
     public async Task CheckOverlap(Mission mission, bool starting, CancellationToken ct)
@@ -104,7 +104,7 @@ public sealed class MissionLifecycle(IMissionRepository repository, TimeProvider
         var scope = mission.RentalRetrievalId is null && currentUser.UserId.HasValue ? await access.GetScopeAsync(ct) : null;
         var conflicts = await repository.ReservationConflictsAsync(mission, starting, scope, ct);
         if (conflicts.Count > 0)
-            throw new ConflictException("The UAV or gateway is already reserved. " + string.Join("; ", conflicts));
+            throw new ConflictException("UAV hoặc bộ thu đã được đặt trước. " + string.Join("; ", conflicts));
     }
     // PostgreSQL timestamps have microsecond precision; first response and retries must agree.
     private DateTimeOffset Timestamp()

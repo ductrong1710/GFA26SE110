@@ -23,11 +23,11 @@ public sealed class AlertRepository(AppDbContext db) : IAlertRepository
     }
     private static int SubjectId(AlertSignal s) => s.Type switch
     {
-        AlertType.SENSOR_THRESHOLD or AlertType.SENSOR_DATA_TIMEOUT => s.SensorChannelId ?? throw new InvalidOperationException("Sensor channel required."),
-        AlertType.SENSOR_LOW_BATTERY => s.SensorNodeId ?? throw new InvalidOperationException("Sensor node required."),
-        AlertType.GATEWAY_ERROR or AlertType.GATEWAY_OFFLINE => s.GatewayId ?? throw new InvalidOperationException("Gateway required."),
-        AlertType.UAV_LOW_BATTERY => s.UavId ?? throw new InvalidOperationException("UAV required."),
-        _ => s.MissionId ?? throw new InvalidOperationException("Mission required.")
+        AlertType.SENSOR_THRESHOLD or AlertType.SENSOR_DATA_TIMEOUT => s.SensorChannelId ?? throw new InvalidOperationException("Vui lòng chọn kênh cảm biến."),
+        AlertType.SENSOR_LOW_BATTERY => s.SensorNodeId ?? throw new InvalidOperationException("Vui lòng chọn thiết bị cảm biến."),
+        AlertType.GATEWAY_ERROR or AlertType.GATEWAY_OFFLINE => s.GatewayId ?? throw new InvalidOperationException("Vui lòng chọn bộ thu."),
+        AlertType.UAV_LOW_BATTERY => s.UavId ?? throw new InvalidOperationException("Vui lòng chọn UAV."),
+        _ => s.MissionId ?? throw new InvalidOperationException("Vui lòng chọn nhiệm vụ.")
     };
     private static Expression<Func<Alert, bool>> Subject(AlertSignal s)
     {
@@ -43,7 +43,7 @@ public sealed class AlertRepository(AppDbContext db) : IAlertRepository
     }
     public async Task LockSubjectAsync(AlertSignal signal, CancellationToken ct)
     {
-        if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Alert generation requires a transaction.");
+        if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Cần giao dịch để tạo cảnh báo.");
         var key = $"alert:{signal.Type}:{SubjectId(signal)}";
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
     }

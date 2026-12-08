@@ -18,7 +18,7 @@ public interface IOnlineReportRepository
 
 public sealed class OnlineReportService(IOnlineReportRepository repository, ICurrentUser current)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
 
     public Task InitializeRentalHoldAsync(int id, int proposalId, CancellationToken ct) =>
         repository.InitializeRentalHoldAsync(id, proposalId, Actor, ct);
