@@ -1,7 +1,7 @@
 import FarmAccess from '../../components/app/FarmAccess'
 import FarmSurveys from '../../components/app/FarmSurveys'
 import { useState } from 'react'
-import { Link, useOutletContext } from 'react-router-dom'
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { PERMISSIONS } from '../../config/permissions'
 import { ROLES } from '../../config/roles'
@@ -20,9 +20,14 @@ export default function FarmsPage() {
   const { operations } = useOperations()
   const { sensorNodes } = operations
   const administrator = activeRole === ROLES.ADMINISTRATOR
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedFarmId = Number(searchParams.get('farmId'))
   const [selectedZoneId, setSelectedZoneId] = useState(null)
   const { farms, zones } = farmWorkspace
-  const farm = farms.find(({ id }) => id === currentFarm.id)
+  const selectedFarmId = Number.isInteger(requestedFarmId) && farms.some(({ id }) => id === requestedFarmId)
+    ? requestedFarmId
+    : administrator ? null : currentFarm.id
+  const farm = farms.find(({ id }) => id === selectedFarmId)
   const farmZones = zones.filter(({ farmId }) => farmId === farm?.id)
   const zone = farmZones.find(({ id }) => id === selectedZoneId) ?? farmZones[0]
   const zoneNodes = sensorNodes.filter(({ zoneId }) => zoneId === zone?.id)
@@ -32,14 +37,15 @@ export default function FarmsPage() {
     { key: 'zones', header: 'Khu vực', render: (_, item) => `${zones.filter(({ farmId }) => farmId === item.id).length} khu vực` },
     { key: 'area', header: 'Diện tích', render: (_, item) => item.areaHectares == null ? '—' : `${item.areaHectares.toLocaleString('vi-VN', { maximumFractionDigits: 4 })} ha` },
     { key: 'status', header: 'Trạng thái', render: (_, item) => <StatusBadge status={item.isActive ? 'SUCCESS' : 'INFO'} label={item.isActive ? 'Đang hoạt động' : 'Chưa kích hoạt'} /> },
-    { key: 'actions', header: 'Thao tác', render: (_, item) => <button type="button" className="app-ui-button farm-table-view-button" aria-current={farm?.id === item.id ? 'true' : undefined} onClick={() => { selectFarm(item.id); setSelectedZoneId(null) }}>{farm?.id === item.id ? 'Đang xem' : 'Xem chi tiết'}</button> },
+    { key: 'actions', header: 'Thao tác', render: (_, item) => <button type="button" className="app-ui-button farm-table-view-button" onClick={() => { selectFarm(item.id); setSelectedZoneId(null); setSearchParams({ farmId: String(item.id) }) }}>Xem chi tiết</button> },
   ]
   return <div className="app-ui farms-page">
-    <PageHeader eyebrow="DANH MỤC NÔNG TRẠI" title="Nông trại và khu vực" description="Tra cứu ranh giới, khu vực canh tác và báo cáo lắp đặt của từng nông trại." />
-    <SectionCard title="Danh sách nông trại" description={`${farms.length} nông trại · ${zones.length} khu vực`}>
-      <DataTable vietnamese caption="Danh sách nông trại" columns={farmColumns} rows={farms} clientPageSize={8}
-        onRowClick={item => { selectFarm(item.id); setSelectedZoneId(null) }} />
-    </SectionCard>
+    <PageHeader eyebrow={farm ? 'CHI TIẾT NÔNG TRẠI' : 'DANH MỤC NÔNG TRẠI'} title="Nông trại và khu vực"
+      description={farm ? 'Thông tin ranh giới, khu vực canh tác và báo cáo của nông trại đã chọn.' : 'Tra cứu danh sách nông trại; chọn một dòng để xem bản đồ, khu vực và báo cáo.'}
+      actions={administrator && farm && <button type="button" className="app-ui-button" onClick={() => { setSelectedZoneId(null); setSearchParams({}) }}>Quay lại danh sách</button>} />
+    {(!administrator || !farm) && <SectionCard title="Danh sách nông trại" description={`${farms.length} nông trại · ${zones.length} khu vực`}>
+      <DataTable vietnamese caption="Danh sách nông trại" columns={farmColumns} rows={farms} clientPageSize={8} />
+    </SectionCard>}
     {farm ? <>
       <SectionCard title={farm.name} description={farm.description || 'Chưa có địa chỉ hoặc mô tả'}
         actions={<StatusBadge status={farm.isActive ? 'SUCCESS' : 'INFO'} label={farm.isActive ? 'Đang hoạt động' : 'Chưa kích hoạt'} />}>
