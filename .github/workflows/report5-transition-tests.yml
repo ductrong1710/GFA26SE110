@@ -3,7 +3,7 @@ name: Report 5 targeted transition tests
 on:
   push:
     branches: [test/report5-verification]
-    paths: ['.github/workflows/report5-transition-tests.yml', 'tests/FarmMonitoring.IntegrationTests/Report5*.cs', 'tests/FarmMonitoring.UnitTests/Report5*.cs', 'tests/FarmMonitoring.IntegrationTests/DeviceIntegration/OfflineSyncTests.cs', 'tests/FarmMonitoring.IntegrationTests/Installations/PaidInstallationWorkflowTests.cs', 'tests/FarmMonitoring.IntegrationTests/Consultations/OnlineConsultationReportTests.cs']
+    paths: ['.github/workflows/report5-transition-tests.yml', 'tests/FarmMonitoring.IntegrationTests/Report5*.cs', 'tests/FarmMonitoring.UnitTests/Report5*.cs', 'tests/FarmMonitoring.IntegrationTests/DeviceIntegration/OfflineSyncTests.cs', 'tests/FarmMonitoring.IntegrationTests/Installations/PaidInstallationWorkflowTests.cs', 'tests/FarmMonitoring.IntegrationTests/Consultations/OnlineConsultationReportTests.cs', 'tests/FarmMonitoring.IntegrationTests/Consultations/SiteVisitTests.cs', 'tests/FarmMonitoring.IntegrationTests/Rentals/CropConversionMigrationTests.cs']
   workflow_dispatch:
 
 permissions:

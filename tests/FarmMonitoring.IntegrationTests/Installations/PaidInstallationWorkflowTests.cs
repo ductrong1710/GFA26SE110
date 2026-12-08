@@ -337,7 +337,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         bool registerGatewayDuringExpansion = false, int rentalSupplementGatewayScenario = 0,
         bool conflictingCustomerDecision = false, bool stopAfterDecisionRace = false,
         string? cancellationOutcome = null, bool cancellationWithNewTerms = true, bool withTestBasis = false, string? balanceRecovery = null,
-        Action<int, int>? beforeCustomerAcceptance = null)
+        Action<int, int>? beforeCustomerAcceptance = null, bool checkPrematureAcceptance = false)
     {
         var code = Guid.NewGuid().ToString("N");
         const string ownerEmail = "owner@example.com";
@@ -627,6 +627,16 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + "/reports",
             new FieldReportInput(await Revision(), true, "Đủ thiết bị", null, null, [image]))).StatusCode);
         var finalReport = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();
+        if (checkPrematureAcceptance)
+        {
+            var acceptancePath = $"/api/installation-acceptances/{jobId}";
+            Assert.Equal(HttpStatusCode.NotFound, (await signingOwner.GetAsync(acceptancePath)).StatusCode);
+            await using var pendingScope = factory.Services.CreateAsyncScope();
+            var pendingDb = pendingScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.False(await pendingDb.Set<InstallationAcceptance>().AnyAsync(x => x.JobId == jobId));
+            Assert.False(await pendingDb.Set<ElectronicRental>().AnyAsync(x => x.ProposalId == proposalId && x.ActivatedAt != null));
+            return;
+        }
         var reportsQueue = await ReadAsync(await admin.GetAsync("/api/admin/installation-reports?search=" + jobId));
         Assert.Contains(reportsQueue.EnumerateArray(), row => row.GetProperty("id").GetInt32() == sent &&
             row.GetProperty("tripId").ValueKind == JsonValueKind.Number && !row.GetProperty("fieldComplete").GetBoolean());
@@ -2681,6 +2691,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         var bookingIds = bookings.Select(b => b.Id).ToArray();
         Assert.Equal(2, await db.InstallationJobs.CountAsync(j => bookingIds.Contains(j.Id) && j.Status == InstallationJobStatus.ASSIGNED));
     }
+
+    [Fact]
+    public Task Report5_TC_296_submitted_electronic_installation_has_no_owner_acceptance_before_admin_review()
+        => RunFieldWorkflowAsync(true, checkPrematureAcceptance: true);
 
     [Fact]
     public async Task Report5_TC_147_activation_requires_signature_and_full_balance()

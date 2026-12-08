@@ -845,6 +845,26 @@ public sealed class SiteVisitTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Report5_TC_123_superseded_visit_quote_cannot_be_approved()
+    {
+        using var admin = await Login("admin@example.com");
+        using var engineer = await Login("engineer@example.com");
+        var path = await Lead("ON_SITE") + "/site-visit";
+        var first = await Data(Preview(engineer, path, 45));
+        await Data(Proposal(engineer, path, 0, 45, Version(first)));
+        await Data(Review(admin, path, 1, false, "Revise quotation"));
+        var next = await Data(Preview(engineer, path, 55));
+        await Data(Proposal(engineer, path, 1, 55, Version(next)));
+        var before = await Data(engineer.GetAsync(path));
+        Assert.Equal(2, before.GetProperty("revision").GetInt32());
+        await Expect(HttpStatusCode.Conflict, Review(admin, path, 1, true));
+        var after = await Data(engineer.GetAsync(path));
+        Assert.Equal(before.GetProperty("current").GetRawText(), after.GetProperty("current").GetRawText());
+        Assert.Equal(before.GetProperty("history").GetRawText(), after.GetProperty("history").GetRawText());
+        await Data(Review(admin, path, 2, true));
+    }
+
+    [Fact]
     public async Task Travel_fee_versions_reject_stale_quotes_and_keep_submitted_prices()
     {
         const string policyPath = "/api/admin/travel-fee-policies";

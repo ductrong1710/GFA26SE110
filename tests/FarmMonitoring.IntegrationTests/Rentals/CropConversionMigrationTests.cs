@@ -21,6 +21,73 @@ namespace FarmMonitoring.IntegrationTests;
 public sealed class CropConversionMigrationTests
 {
     [Fact]
+    public async Task Report5_TC_161_unrelated_owner_cannot_request_crop_conversion_or_read_eligibility()
+    {
+        var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider { ReflectVerifiedWebhook = true };
+        await using var factory = new ApiFactory { PaymentProvider = provider };
+        await factory.InitializeAsync();
+        await using var seed = factory.Services.CreateAsyncScope();
+        var db = seed.ServiceProvider.GetRequiredService<AppDbContext>();
+        var owner = await db.Users.SingleAsync(x => x.Email == "owner@example.com");
+        var engineer = await db.Users.SingleAsync(x => x.Email == "engineer@example.com");
+        var admin = await db.Users.SingleAsync(x => x.Email == "admin@example.com");
+        var now = DateTimeOffset.UtcNow;
+        var farm = new Farm { Name = "Fixture", IsActive = true, CreatedAt = now };
+        db.Add(new UserFarm { Farm = farm, User = owner, CreatedAt = now });
+        var first = new Zone { Farm = farm, Name = "Zone 1", CreatedAt = now };
+        var second = new Zone { Farm = farm, Name = "Zone 2", CreatedAt = now };
+        var consultation = new Consultation { Farm = farm, Owner = owner, CustomerName = owner.FullName,
+            Phone = "0900000000", CreatedAt = now, Status = ConsultationStatus.COMPLETED };
+        var survey = new FarmSurvey { Consultation = consultation, Engineer = engineer, Revision = 1, CreatedAt = now,
+            Zones = [new() { Name = first.Name, Crop = "Cà chua" }, new() { Name = second.Name, Crop = "Cà chua" }] };
+        var proposal = new DeviceProposal { Consultation = consultation, Survey = survey, CreatedByUser = engineer,
+            Status = ProposalStatus.DEPOSIT_CONFIRMED, Revision = 1, CreatedAt = now };
+        var request = new InstallationRequest { Proposal = proposal, Farm = farm, Owner = owner, SubmittedByUser = engineer,
+            SubmittedAt = now, Status = InstallationRequestStatus.APPROVED };
+        var job = new InstallationJob { InstallationRequest = request, TechnicianId = engineer.Id, ScheduledAt = now.AddDays(-8),
+            ScheduledEndAt = now.AddDays(-8).AddHours(2), Status = InstallationJobStatus.APPROVED, CreatedAt = now.AddDays(-9) };
+        db.AddRange(first, second, job);
+        db.Add(new RentalStockHold { Proposal = proposal, Status = RentalStockHoldStatus.Confirmed, CreatedAt = now });
+        await db.SaveChangesAsync();
+        var hold = await db.Set<RentalStockHold>().SingleAsync();
+        var payment = new PayOsTransaction { PaymentType = "RENTAL_DEPOSIT", OrderCode = 1400001,
+            RentalProposal = proposal, RentalStockHoldId = hold.Id, CreatedBy = owner.Id, AmountVnd = 60000,
+            CreatedAt = now, ExpiresAt = now.AddDays(2), Status = "SUCCEEDED" };
+        db.Add(payment);
+        await db.SaveChangesAsync();
+        var start = now.AddDays(-10);
+        var end = now.AddMonths(2);
+        var rental = new ElectronicRental { Proposal = proposal, Request = request, DepositTransactionId = payment.Id,
+            RentalContract = new RentalContract { InstallationJob = job, FarmId = farm.Id, OwnerId = owner.Id,
+                StartAt = start, EndAt = end, Status = RentalStatus.ACTIVE, CreatedAt = start },
+            CreatedAt = start, ActivatedAt = start, SnapshotJson = "{}",
+            Zones = [new() { ZoneId = first.Id, SurveyZoneId = survey.Zones[0].Id, StartsAt = start, EndsAt = end, Months = 2 },
+                new() { ZoneId = second.Id, SurveyZoneId = survey.Zones[1].Id, StartsAt = start, EndsAt = end, Months = 2 }] };
+        db.Add(rental);
+        await db.SaveChangesAsync();
+
+
+        using var adminClient = factory.CreateApiClient();
+        var adminLogin = await adminClient.PostAsJsonAsync("/api/auth/login", new { email = admin.Email, password = "Test-password-123!" });
+        adminLogin.EnsureSuccessStatusCode();
+        adminClient.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",
+            (await adminLogin.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("accessToken").GetString());
+        var email = $"r5-unrelated-{Guid.NewGuid():N}@example.test";
+        (await factory.CreateFixtureUserAsync(adminClient, new { email, fullName = "Unrelated owner", password = "Test-password-123!", roles = new[] { "FarmOwner" } })).EnsureSuccessStatusCode();
+        using var outsider = factory.CreateApiClient();
+        var login = await outsider.PostAsJsonAsync("/api/auth/login", new { email, password = "Test-password-123!" });
+        login.EnsureSuccessStatusCode();
+        outsider.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",
+            (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("accessToken").GetString());
+        var before = await db.Set<CropConversion>().CountAsync();
+        var path = $"/api/crop-conversions/zones/{first.Id}";
+        Assert.Contains((await outsider.GetAsync(path + "/eligibility")).StatusCode, new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+        Assert.Contains((await outsider.PostAsJsonAsync(path, new CropConversionInput("Rau", null, null))).StatusCode,
+            new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+        Assert.Equal(before, await db.Set<CropConversion>().CountAsync());
+    }
+
+    [Fact]
     public async Task Serializes_intake_on_a_zone_and_keeps_legacy_rental_and_payment_separate()
     {
         var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider { ReflectVerifiedWebhook = true };
