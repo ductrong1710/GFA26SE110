@@ -16,7 +16,7 @@ namespace FarmMonitoring.IntegrationTests;
 public sealed class OfflineSyncTests(ApiFactory factory)
 {
     [Fact]
-    public async Task Grant_proves_record_time_and_accepts_a_valid_pre_expiry_upload_after_rental_expiry()
+    public async Task Report5_TC_306_Grant_proves_record_time_and_accepts_a_valid_pre_expiry_upload_after_rental_expiry()
     {
         var now = DateTimeOffset.UtcNow;
         int farmId, missionId, gatewayId, sensorNodeId, sensorChannelId, originalZoneId, ownerId;
@@ -186,6 +186,35 @@ public sealed class OfflineSyncTests(ApiFactory factory)
         recordRetry.EnsureSuccessStatusCode();
         Assert.Equal("DUPLICATE", (await recordRetry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data")
             .GetProperty("records")[0].GetProperty("status").GetString());
+
+        // NFR-06: a delayed mixed batch must expose all three per-record outcomes and
+        // replay without creating another accepted sample.
+        const string mixedKey = "r5-offline-mixed-valid";
+        var mixedProof = crypto.SignProof(proofKey, proofInput with { SourceRecordKey = mixedKey });
+        var newValid = record with
+        {
+            sourceRecordKey = mixedKey,
+            offlineEvidence = record.offlineEvidence with { proof = mixedProof }
+        };
+        var invalid = record with { sourceRecordKey = "r5-offline-mixed-invalid" };
+        var mixed = new { batchKey = "r5-offline-mixed", missionId, records = new[] { newValid, record, invalid } };
+        var mixedResponse = await device.PostAsJsonAsync(syncPath, mixed);
+        mixedResponse.EnsureSuccessStatusCode();
+        var mixedResult = (await mixedResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        Assert.Equal(1, mixedResult.GetProperty("accepted").GetInt32());
+        Assert.Equal(1, mixedResult.GetProperty("duplicates").GetInt32());
+        Assert.Equal(1, mixedResult.GetProperty("rejected").GetInt32());
+        Assert.Equal(new[] { "ACCEPTED", "DUPLICATE", "REJECTED" },
+            mixedResult.GetProperty("records").EnumerateArray().Select(x => x.GetProperty("status").GetString()).ToArray());
+        var mixedReplay = await device.PostAsJsonAsync(syncPath, mixed);
+        mixedReplay.EnsureSuccessStatusCode();
+        Assert.Equal(mixedResult.ToString(), (await mixedReplay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").ToString());
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(1, await db.SensorReadings.CountAsync(x => x.SourceRecordKey == mixedKey));
+            Assert.False(await db.SensorReadings.AnyAsync(x => x.SourceRecordKey == "r5-offline-mixed-invalid"));
+        }
 
         // A record from after the recorded registration revocation is denied, even though its
         // signed grant token and proof key came from the earlier valid grant.
