@@ -1200,7 +1200,7 @@ Bản PDF sinh từ snapshot; version và SHA-256 lấy từ bản hiện hành;
 2. Owner xem hoặc tải nội dung.
 3. Owner xác nhận đồng ý.
 4. Backend so version, hash và quyền.
-5. Backend lưu dấu ký và mở điều kiện phân công.
+5. Backend lưu dấu ký và mở điều kiện phân công. PDF xác nhận điện tử hiển thị họ tên từ hồ sơ tài khoản khách hàng thay cho mã tài khoản; bytes của PDF xác nhận đã lưu trước đây không bị viết lại.
 
 ##### Luồng thay thế 11.1 · Thu hồi bản chưa ký
 
