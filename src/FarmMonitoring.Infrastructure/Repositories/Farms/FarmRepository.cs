@@ -68,16 +68,24 @@ public sealed class FarmRepository(AppDbContext db) : IFarmRepository
     {
         var pending = await PendingInitialFarmIds().Where(id => farmIds.Contains(id)).Distinct().ToArrayAsync(ct);
         var states = pending.ToDictionary(id => id, _ => (Reference: true, Locked: true));
-        var accepted = await (from rental in db.Set<ElectronicRental>()
-            join round in db.Set<InstallationAcceptance>() on rental.AcceptanceId equals (int?)round.Id
-            where rental.ActivatedAt != null && rental.RequestId != null && farmIds.Contains(rental.Request!.FarmId)
-            select new { rental.Request!.FarmId, round.Report.FieldSnapshotJson }).ToArrayAsync(ct);
-        foreach (var row in accepted)
+        var approved = await db.InstallationReports.AsNoTracking()
+            .Where(report => report.FieldTripId != null && report.Approved == true && report.FieldComplete == true &&
+                report.Job.InstallationRequest.RentalSupplementId == null && farmIds.Contains(report.Job.InstallationRequest.FarmId))
+            .OrderBy(report => report.CreatedAt)
+            .Select(report => new { report.Job.InstallationRequest.FarmId, report.FieldSnapshotJson })
+            .ToArrayAsync(ct);
+        foreach (var row in approved)
         {
             if (row.FieldSnapshotJson is not { } json) continue;
-            using var report = JsonDocument.Parse(json);
-            if (report.RootElement.TryGetProperty("actualGeometry", out var actual) && actual.ValueKind == JsonValueKind.Object)
-                states[row.FarmId] = (false, true);
+            try
+            {
+                using var report = JsonDocument.Parse(json);
+                if (report.RootElement.TryGetProperty("actualGeometry", out var actual) && actual.ValueKind == JsonValueKind.Object &&
+                    actual.TryGetProperty("farm", out var farm) && farm.ValueKind == JsonValueKind.Object &&
+                    farm.TryGetProperty("boundary", out var boundary) && boundary.ValueKind == JsonValueKind.Object)
+                    states[row.FarmId] = (false, true);
+            }
+            catch (JsonException) { /* A malformed historical snapshot must not fail listing every farm. */ }
         }
         return states;
     }

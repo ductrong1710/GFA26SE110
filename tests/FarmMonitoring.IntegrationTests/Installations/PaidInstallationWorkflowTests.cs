@@ -529,6 +529,16 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         using var configured = await tech.PutAsJsonAsync(field + $"/devices/{serial}",
             config);
         Assert.Equal(HttpStatusCode.NoContent, configured.StatusCode);
+        if (!registerGatewayDuringConfiguration)
+        {
+            await using var pendingMapScope = factory.Services.CreateAsyncScope();
+            var pendingMapDb = pendingMapScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var pendingNode = await pendingMapDb.SensorNodes.SingleAsync(x => x.DeviceCode == code);
+            Assert.Null(pendingNode.Latitude);
+            Assert.Null(pendingNode.Longitude);
+            Assert.Equal(BoundaryGeometry.Serialize(referenceZone), pendingMapDb.Zones.Where(x => x.Id == assignedZone)
+                .Select(x => x.BoundaryGeoJson).Single());
+        }
         if (registerGatewayDuringConfiguration)
         {
             await using (var verifyScope = factory.Services.CreateAsyncScope())
@@ -642,6 +652,17 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/reports/review",
             new FieldDecision(await Revision(), finalReport, true, null))).StatusCode);
         Assert.Equal("AWAITING_CUSTOMER_ACCEPTANCE", (await Work()).GetProperty("status").GetString());
+        var syncedFarm = await ReadAsync(await signingOwner.GetAsync($"/api/farms/{farmKey}"));
+        var syncedZone = await ReadAsync(await signingOwner.GetAsync(zonePath));
+        Assert.Equal(BoundaryGeometry.Serialize(actualFarm), BoundaryGeometry.Serialize(syncedFarm.GetProperty("boundary").Deserialize<BoundaryPolygon>(json)));
+        Assert.Equal(BoundaryGeometry.Serialize(actualZone), BoundaryGeometry.Serialize(syncedZone.GetProperty("boundary").Deserialize<BoundaryPolygon>(json)));
+        await using (var syncCheckScope = factory.Services.CreateAsyncScope())
+        {
+            var syncCheckDb = syncCheckScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var syncedNode = await syncCheckDb.SensorNodes.SingleAsync(x => x.DeviceCode == code);
+            Assert.Equal(10m, syncedNode.Latitude);
+            Assert.Equal(106m, syncedNode.Longitude);
+        }
         Assert.False(await Free());
         await using var finalScope = factory.Services.CreateAsyncScope();
         var finalDb = finalScope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -947,8 +968,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 Assert.Equal(HttpStatusCode.OK, (await signingOwner.PostAsJsonAsync("/api/payments/payos/webhook", payment, new JsonSerializerOptions())).StatusCode);
             Assert.Equal(1, await finalDb.Set<PayOsTransaction>().CountAsync(x => x.OrderCode == order && x.Status == "SUCCEEDED"));
             Assert.Equal("ACTIVATION_REQUIRED", (await ReadAsync(await signingOwner.GetAsync(contract))).GetProperty("status").GetString());
-            Assert.Equal(BoundaryGeometry.Serialize(referenceZone), await finalDb.Zones.Where(x => x.Id == assignedZone).Select(x => x.BoundaryGeoJson).SingleAsync());
-            Assert.Equal(106.05m, await finalDb.SensorNodes.Where(x => x.DeviceCode == code).Select(x => x.Longitude).SingleAsync());
+            Assert.Equal(BoundaryGeometry.Serialize(actualZone), await finalDb.Zones.Where(x => x.Id == assignedZone).Select(x => x.BoundaryGeoJson).SingleAsync());
+            Assert.Equal(106m, await finalDb.SensorNodes.Where(x => x.DeviceCode == code).Select(x => x.Longitude).SingleAsync());
             Assert.Equal(HttpStatusCode.Forbidden, (await signingOwner.PostAsync(contract + "/checkout", null)).StatusCode);
             await issuedSetup.ExecuteUpdateAsync(setters => setters.SetProperty(x => x.FunctionalCheck, true));
             for (var retry = 0; retry < 2; retry++)

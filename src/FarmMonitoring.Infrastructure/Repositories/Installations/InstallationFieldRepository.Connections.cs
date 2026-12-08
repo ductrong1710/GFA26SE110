@@ -304,11 +304,8 @@ public sealed partial class InstallationFieldRepository
             if (previous.PayloadHash == hash || Write(comparable) == json) return ConfigurationView(previous);
         }
 
-        if (!reuseSensorGateway)
-        {
-            node.Latitude = latitude;
-            node.Longitude = longitude;
-        }
+        // The field report snapshot owns official installation coordinates; do not publish
+        // a new gateway position before Admin approves that report.
         if (existing is null) db.SensorNodes.Add(node);
         if (existing is not null && existing.UavGatewayId != uavGatewayId)
         {
