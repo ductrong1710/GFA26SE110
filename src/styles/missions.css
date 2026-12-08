@@ -35,3 +35,7 @@
 .mission-summary dt { color: #65756d; margin-bottom: 8px; }
 .mission-summary dd { margin: 0; font-weight: 600; }
 @media (max-width: 700px) { .mission-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mission-summary { grid-template-columns: 1fr 1fr; } .mission-footer { flex-wrap: wrap; } .mission-validation li { flex-wrap: wrap; } .mission-validation li > div { flex-basis: 60%; } }
+
+.mission-mode { display: flex; flex-wrap: wrap; gap: 1rem; margin-block: 1rem; border: 1px solid #ccd9d0; border-radius: .75rem; padding: .75rem 1rem; }
+.mission-mode label { display: flex; align-items: center; gap: .5rem; min-height: 48px; cursor: pointer; }
+.mission-mode input { accent-color: #176346; }

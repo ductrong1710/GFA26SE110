@@ -62,6 +62,46 @@ type; **Details** shows the rental farm, observed status and last contact. Use *
 an older gateway marked **Needs classification**. Mission creation offers UAV Gateways matching
 the selected UAV, active farm rental and existing mission constraints.
 
+## Ground Collection missions
+
+The mission workspace supports explicit `UAV_FLIGHT` (the default for existing
+missions) and `GROUND_COLLECTION`. The existing FarmOwner mission permissions
+remain authoritative; Admin retains read access and AE/Technician gain no general
+mission permissions.
+
+1. An authorized Owner opens the mission creator and chooses **Thu thập mặt đất**.
+2. Choose an accessible Farm, optional Zone, active ESP8266 sensor nodes and a
+   Raspberry Pi gateway from the Farm's current rental. Ground collection uses
+   the existing `UAV_GATEWAY` hardware classification; no aircraft is assigned.
+3. Enter start/end in Vietnam time, then **Lưu và lên lịch thu thập**. The frontend
+   sends `executionMode: GROUND_COLLECTION`, `uavId: null`, `waypoints: []`, target
+   node IDs and UTC timestamps to the existing mission create/update and schedule
+   APIs. Backend validation remains final. Saving a draft does not start work.
+4. The gateway starts through its authenticated ground API when due. The website
+   offers cancellation/notes under existing permissions, never manual ground
+   start or completion. Gateway execution and server acknowledgement control
+   terminal status.
+5. Detail polls mission state, results, attempts and mission-scoped readings. It
+   displays successful/failed/skipped targets, real record counts, errors, times
+   and gateway. `dataTransfer.syncStatus` is shown as `PENDING`, `REJECTED` or
+   `ACKNOWLEDGED`; equal record counts alone never imply complete synchronization.
+   Sensor links open existing node details/channel history; the readings table
+   itself remains filtered by mission ID.
+
+Ground detail does not load telemetry endpoints or show a flight map, waypoints,
+aircraft battery, launch approval or manual landing/completion controls. The
+existing UAV planner and launch guards remain. Switching the creator's mode
+clears incompatible aircraft/route/gateway selections but retains Farm, targets,
+name and schedule. Changing Farm/Zone clears affected targets. API failures keep
+the draft; if creation succeeds but scheduling fails, retry updates that same ID.
+
+The Backend ground mission contract and workflow documentation are maintained on
+the paired `BackEnd` worktree. Verification on this change: 24 focused Node tests and 30 focused Vitest
+component tests passed; scoped Oxlint and the Vite production build completed.
+The build retained chunk-size and existing mixed dynamic/static-import warnings.
+Component tests use API mocks; no real Pi, ESP8266, backend, browser layout or
+hardware end-to-end run has been verified here.
+
 ## Project structure
 
 - `src/config/`: API settings, routes, navigation, roles, and permissions.

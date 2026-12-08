@@ -9,6 +9,8 @@ import { getGatewayLastSync } from '../../services/api/selectors'
 import { displayTime } from '../../utils/display'
 import { PageHeader, SectionCard, DataTable, StatusBadge, BatteryIndicator, EmptyState } from '../../components/app/ui'
 import MissionRouteMap from '../../components/app/MissionRouteMap'
+import GroundMissionForm from '../../components/app/GroundMissionForm'
+import { isGroundMission, MISSION_MODES } from '../../services/api/planning'
 import WaypointEditor from '../../components/app/WaypointEditor'
 import '../../styles/missions.css'
 
@@ -31,9 +33,11 @@ export default function CreateMissionPage() {
   const errors = validateMissionPlan(plan, operations, farmWorkspace)
   const setPoints = (points) => update({ points, waypoints: [] })
   const changePoint = (id, values) => setPoints(plan.points.map((point) => point.id === id ? { ...point, ...values } : point))
-  const save = async (draft) => { setSaving(true); try { const id = await savePlannedMission(farmWorkspace, draft); if (draft) setNotice('Đã lưu nhiệm vụ đang chờ. Mở danh sách nhiệm vụ bay để tiếp tục.'); else navigate(`/app/missions/${id}`) } catch (cause) { setError(cause.message) } finally { setSaving(false) } }
+  const save = async (draft) => { setSaving(true); try { const id = await savePlannedMission(farmWorkspace, draft); if (draft) setNotice('Đã lưu nhiệm vụ đang chờ. Mở danh sách nhiệm vụ để tiếp tục.'); else navigate(`/app/missions/${id}`) } catch (cause) { setError(cause.message) } finally { setSaving(false) } }
   const next = () => { const problems = errors.slice(0, step).flat(); if (problems.length) setError(problems.join(' ')); else go(step + 1) }
 
+  const ground = isGroundMission(plan)
+  const modeSelector = <fieldset className="mission-mode"><legend>Loại nhiệm vụ</legend>{Object.entries(MISSION_MODES).map(([mode, label]) => <label key={mode}><input type="radio" name="executionMode" value={mode} checked={(plan.executionMode ?? 'UAV_FLIGHT') === mode} disabled={saving} onChange={() => setMissionWizard({ step: 1, plan: { ...plan, executionMode: mode, points: [], waypoints: [], uavId: '', gatewayId: '' } })} />{label}</label>)}</fieldset>
   const chosenUav = operations.uavs.find(({ id }) => id === Number(plan.uavId))
   const tello = isTello(chosenUav)
   const chooseUav = (uavId) => {
@@ -43,9 +47,16 @@ export default function CreateMissionPage() {
   }
   const routeMap = <MissionRouteMap tello={tello} farm={farm} nodes={selected} points={plan.points} waypoints={plan.waypoints} />
   const chosenGateway = operations.gateways.find(({ id }) => id === Number(plan.gatewayId))
+  if (ground) return <div className="app-ui missions-page">
+    <ApiState loading={loading} error={loadError} reload={reload} />
+    <PageHeader title={plan.missionId ? 'Tiếp tục kế hoạch thu thập mặt đất' : 'Tạo nhiệm vụ thu thập mặt đất'} description="Thu thập dữ liệu cảm biến bằng Raspberry Pi." breadcrumbs={[{ to: '/app/missions', label: 'Nhiệm vụ thu thập' }]} />
+    {modeSelector}{notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
+    <GroundMissionForm plan={plan} update={update} operations={operations} workspace={farmWorkspace} saving={saving} onSave={save} />
+  </div>
   return <div className="app-ui missions-page">
     <ApiState loading={loading} error={loadError} reload={reload} />
     <PageHeader title={plan.missionId ? 'Tiếp tục lập kế hoạch bay' : 'Tạo nhiệm vụ bay'} description="Lập kế hoạch thu thập dữ liệu, sau đó kiểm tra đường bay và thiết bị." breadcrumbs={[{ to: '/app/missions', label: 'Nhiệm vụ bay' }]} />
+    {modeSelector}
     <label className="mission-field">Thiết bị bay dự kiến<select aria-label="Thiết bị bay dự kiến" value={plan.uavId} onChange={event => chooseUav(event.target.value)}><option value="">Chọn thiết bị bay trước khi lập đường bay</option>{availableUavs(operations, plan.farmId, plan.missionId).map(uav => <option key={uav.id} value={uav.id}>{uav.code} · {uav.model ?? 'Thiết bị bay thông thường'}</option>)}</select></label>
     {tello && <p role="note">Tello dùng tọa độ đo từ điểm cất cánh theo hướng ban đầu: X hướng trước, Y hướng phải. Sau khi lên lịch, kết nối Wi-Fi của bộ thu và khởi hành trực tiếp tại đó.</p>}
     <ol className="mission-steps" aria-label="Các bước lập kế hoạch bay">{steps.map((label, index) => <li key={label}><button aria-current={step === index + 1 ? 'step' : undefined} disabled={index + 1 > step} onClick={() => go(index + 1)}><span>{index + 1}</span>{label}</button></li>)}</ol>

@@ -74,6 +74,8 @@ export const deviceTypeLabels = Object.freeze({
 })
 
 export const missionEventLabels = Object.freeze({
+  GROUND_FINISHED: 'Đã đối soát kết quả thu thập mặt đất',
+  DOWNLOADED: 'Bộ thu đã tải nhiệm vụ',
   CREATED: 'Đã tạo nhiệm vụ',
   UPDATED: 'Đã cập nhật kế hoạch bay',
   STARTED: 'Đã bắt đầu nhiệm vụ',

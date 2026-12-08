@@ -1,4 +1,5 @@
 import { isTello, telloPlanErrors } from './telloPlanning.js'
+import { isGroundMission, MISSION_MODES } from './planning.js'
 import { UAV_GATEWAY } from './selectors.js'
 // DTO adaptation is explicit: unavailable backend fields stay absent/null.
 import { calculatePolygonArea } from '../../utils/geo.js'
@@ -11,7 +12,7 @@ export const farmRecordRequest = (kind, values) => ({ name: values.name, descrip
   boundary: values.boundary ?? null })
 export const nodeView = x => ({ ...x, displayStatus: x.isActive ? x.status : 'INACTIVE' })
 export const gatewayView = x => ({ ...x, softwareVersion: x.firmwareVersion })
-export const missionView = x => ({ ...x, farmId: x.farmId ?? x.farm?.id, uavId: x.uavId ?? x.uav?.id, gatewayId: x.gatewayId ?? x.gateway?.id, code: `#${x.id}` })
+export const missionView = x => ({ ...x, executionMode: x.executionMode ?? 'UAV_FLIGHT', farmId: x.farmId ?? x.farm?.id, uavId: x.uavId ?? x.uav?.id, gatewayId: x.gatewayId ?? x.gateway?.id, code: `#${x.id}` })
 export const alertView = x => ({ ...x, title: alertTypeLabels[x.alertType] ?? 'Cảnh báo', message: displayAlertMessage(x.message), type: x.alertType, createdAt: x.openedAt, history: (x.history ?? []).map(h => ({ ...h, occurredAt: h.createdAt })) })
 export const nullableNumber = value => value === '' || value === undefined || value === null ? null : Number(value)
 export function equipmentRequest(kind, values) {
@@ -24,10 +25,13 @@ export function equipmentRequest(kind, values) {
   return { ...common, code: values.code, gatewayType: values.gatewayType, uavId: values.gatewayType === UAV_GATEWAY ? nullableNumber(values.uavId) : null, firmwareVersion: values.softwareVersion || null }
 }
 export function missionRequest(plan, uav) {
-  const tello = isTello(uav)
+  const executionMode = plan.executionMode ?? 'UAV_FLIGHT'
+  if (!Object.hasOwn(MISSION_MODES, executionMode)) throw new Error('Loại nhiệm vụ không hợp lệ.')
+  const ground = isGroundMission(plan)
+  const tello = !ground && isTello(uav)
   if (tello) { const errors = telloPlanErrors(plan); if (errors.length) throw new Error(errors.join(' ')) }
-  const waypoints = plan.waypoints.map((w, index) => ({ sequenceNo: index + 1, latitude: w.coordinateType === 'GPS' ? nullableNumber(w.x) : null, longitude: w.coordinateType === 'GPS' ? nullableNumber(w.y) : null, localX: w.coordinateType !== 'GPS' ? nullableNumber(w.x) : null, localY: w.coordinateType !== 'GPS' ? nullableNumber(w.y) : null, altitudeM: nullableNumber(w.altitude), actionType: tello && w.action === 'COLLECT_SENSOR' ? 'COLLECT' : w.action, plannedHoldSeconds: nullableNumber(w.holdSeconds) }))
-  const targetAssignments = plan.sensorIds.map((sensorNodeId, index) => {
+  const waypoints = ground ? [] : plan.waypoints.map((w, index) => ({ sequenceNo: index + 1, latitude: w.coordinateType === 'GPS' ? nullableNumber(w.x) : null, longitude: w.coordinateType === 'GPS' ? nullableNumber(w.y) : null, localX: w.coordinateType !== 'GPS' ? nullableNumber(w.x) : null, localY: w.coordinateType !== 'GPS' ? nullableNumber(w.y) : null, altitudeM: nullableNumber(w.altitude), actionType: tello && w.action === 'COLLECT_SENSOR' ? 'COLLECT' : w.action, plannedHoldSeconds: nullableNumber(w.holdSeconds) }))
+  const targetAssignments = ground ? null : plan.sensorIds.map((sensorNodeId, index) => {
     const point = plan.points.find(p => p.sensorIds.includes(sensorNodeId))
     const waypoint = plan.waypoints.findIndex(w => Number(w.pointId) === point?.id && ['COLLECT_SENSOR', 'COLLECT', 'COLLECT_DATA'].includes(w.action))
     if (waypoint < 0) throw new Error('Gán tất cả cảm biến vào điểm bay thu thập trước khi lưu.')
@@ -36,5 +40,5 @@ export function missionRequest(plan, uav) {
   const scheduledStartAt = plan.scheduledLocal ? new Date(`${plan.scheduledLocal}+07:00`).toISOString() : null
   const scheduledEndAt = plan.scheduledEndLocal ? new Date(`${plan.scheduledEndLocal}+07:00`).toISOString() : null
   if (Boolean(scheduledStartAt) !== Boolean(scheduledEndAt)) throw new Error('Nhập cả giờ bắt đầu và kết thúc dự kiến.')
-  return { name: plan.name, farmId: Number(plan.farmId), zoneId: nullableNumber(plan.zoneId), uavId: nullableNumber(plan.uavId), gatewayId: nullableNumber(plan.gatewayId), scheduledStartAt, scheduledEndAt, sensorNodeIds: plan.sensorIds, targetAssignments, waypoints, purpose: plan.purpose?.trim() || null, operatorNotes: plan.notes || null }
+  return { executionMode, name: plan.name, farmId: Number(plan.farmId), zoneId: nullableNumber(plan.zoneId), uavId: ground ? null : nullableNumber(plan.uavId), gatewayId: nullableNumber(plan.gatewayId), scheduledStartAt, scheduledEndAt, sensorNodeIds: plan.sensorIds, targetAssignments, waypoints, purpose: plan.purpose?.trim() || null, operatorNotes: plan.notes || null }
 }
