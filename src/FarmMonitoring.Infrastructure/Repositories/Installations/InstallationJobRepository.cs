@@ -97,11 +97,20 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
     {
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator))
             throw new AccessDeniedException("Chỉ Admin được lập lịch công tác lắp đặt.");
+        return await PreviewTripCoreAsync(requestId, request, clock.GetUtcNow(), ct);
+    }
+
+    public Task<InstallationTripPlan> PreviewTripForFieldWorkAsync(int requestId, InstallationTripRequest request,
+        DateTimeOffset now, CancellationToken ct) => PreviewTripCoreAsync(requestId, request, now, ct);
+
+    private async Task<InstallationTripPlan> PreviewTripCoreAsync(int requestId, InstallationTripRequest request,
+        DateTimeOffset now, CancellationToken ct)
+    {
         if (string.IsNullOrWhiteSpace(request.OfficeCode) || request.PreparationMinutes is not >= 0 ||
-            request.InstallationMinutes is not > 0 || request.AppointmentAt <= clock.GetUtcNow())
+            request.InstallationMinutes is not > 0 || request.AppointmentAt <= now)
             throw new BusinessRuleException("Chọn trụ sở, giờ hẹn tương lai và thời lượng chuẩn bị, lắp đặt hợp lệ.");
-        var (destination, price, crop) = await ResolveTripDestinationAsync(requestId, request.OfficeCode, request.AppointmentAt, ct);
-        var plan = await PlanFieldTripAsync(sites, routing, request, destination, clock.GetUtcNow(), ct, price?.ChargedMeters);
+        var (destination, price, crop) = await ResolveTripDestinationAsync(requestId, request.OfficeCode, request.AppointmentAt, now, ct);
+        var plan = await PlanFieldTripAsync(sites, routing, request, destination, now, ct, price?.ChargedMeters);
         if (crop is not null && (plan.ExpectedCompletionAt >= crop.Conversion.ExecutionDeadlineAt || plan.ExpectedReturnAt >= crop.Plan.ZoneEndsAt))
             throw new ConflictException("Lịch công tác vượt hạn thực hiện chuyển đổi hoặc hạn thuê Zone.");
         if (price is not null && plan.ExpectedCompletionAt >= price.ZoneEndsAt)
@@ -113,7 +122,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
     {
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator))
             throw new AccessDeniedException("Chỉ Admin được xem trước tuyến lắp đặt.");
-        var (destination, _, _) = await ResolveTripDestinationAsync(requestId, officeCode, null, ct);
+        var (destination, _, _) = await ResolveTripDestinationAsync(requestId, officeCode, null, clock.GetUtcNow(), ct);
         if (officeCode is null) return new(destination);
         var office = (await sites.ListOfficesAsync(ct)).SingleOrDefault(x => x.Code == officeCode);
         if (office?.Coordinates is not { IsValid: true } origin)
@@ -123,7 +132,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
 
     private async Task<(SiteVisitCoordinates Destination, RentalSupplementRepository.QuoteSnapshot? Price,
         CropConversionInstallation.Work? Crop)> ResolveTripDestinationAsync(int requestId, string? officeCode,
-        DateTimeOffset? appointmentAt, CancellationToken ct)
+        DateTimeOffset? appointmentAt, DateTimeOffset now, CancellationToken ct)
     {
         var source = await db.InstallationRequests.AsNoTracking().Include(x => x.Farm).Include(x => x.Proposal)
             .SingleOrDefaultAsync(x => x.Id == requestId && x.Status == InstallationRequestStatus.APPROVED, ct)
@@ -134,7 +143,6 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         if (source.CropConversionEstimateId is not null)
         {
             crop = await CropConversionInstallation.LoadAsync(db, source, ct);
-            var now = clock.GetUtcNow();
             CropConversionInstallation.RequireReady(crop, now);
             await CropConversionInstallation.RequireZoneEquipmentAsync(db, crop.Conversion.ZoneId,
                 CropConversionInstallation.AffectedSetups(crop.Plan.Items), now, ct);
@@ -144,8 +152,8 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         }
         else if (await ZoneExpansionRepository.ForProposalAsync(db, source.ProposalId, ct) is { } expansion)
         {
-            await ZoneExpansionRepository.RequireInstallationAsync(db, expansion, clock.GetUtcNow(), ct);
-            var contract = ZoneExpansionRepository.RequireContract(expansion, clock.GetUtcNow());
+            await ZoneExpansionRepository.RequireInstallationAsync(db, expansion, now, ct);
+            var contract = ZoneExpansionRepository.RequireContract(expansion, now);
             if (appointmentAt >= contract.EndAt) throw new ConflictException("Lịch lắp đặt vượt thời hạn hợp đồng chính.");
             destination = source.Farm.Latitude is decimal lat && source.Farm.Longitude is decimal lon ? new(lat, lon) : null;
             if (destination is not { IsValid: true } && BoundaryGeometry.Deserialize(source.Farm.BoundaryGeoJson) is { } farmPolygon)
@@ -156,7 +164,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         }
         else if (source.RentalSupplementId is int supplement)
         {
-            var (row, quote) = await RentalSupplementInstallation.ReadyAsync(db, supplement, clock.GetUtcNow(), ct);
+            var (row, quote) = await RentalSupplementInstallation.ReadyAsync(db, supplement, now, ct);
             price = RentalSupplementRepository.ReadQuote(quote);
             if ((officeCode is not null && officeCode != price.OfficeCode) || appointmentAt >= row.RentalZone.EndsAt)
                 throw new ConflictException("Chọn đúng cơ sở đã xác nhận và lịch trong hạn thuê Zone.");

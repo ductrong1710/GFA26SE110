@@ -29,7 +29,9 @@ public sealed class InstallationDeviceSetup
     public int Id { get; set; }
     public int StockSerialId { get; set; }
     public InstallationStockSerial StockSerial { get; set; } = null!;
-    public int TripId { get; set; }
+    public int? ServicePlanId { get; set; }
+    public ServicePlan? ServicePlan { get; set; }
+    public int? TripId { get; set; }
     public int? ZoneId { get; set; }
     public int? FarmId { get; set; }
     public string EquipmentScope { get; set; } = "ZONE";

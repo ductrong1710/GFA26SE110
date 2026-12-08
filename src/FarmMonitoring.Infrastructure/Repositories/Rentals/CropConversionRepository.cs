@@ -84,11 +84,13 @@ public sealed partial class CropConversionRepository(AppDbContext db, TimeProvid
         var serials = await (
             from link in db.Set<RentalInstalledSerial>().AsNoTracking()
             join type in db.Set<InventoryDeviceType>() on link.Setup.StockSerial.Device.ProductId equals type.Id
-            where link.RentalZoneId == term.Id && link.Setup.ReleasedAt == null && link.Setup.StockSerial.ReleasedAt == null
+            where link.RentalZoneId == term.Id
             orderby link.SetupId
             select new
             {
                 link.SetupId, link.RentalSupplementId, link.EffectiveAt,
+                Current = link.Setup.ReleasedAt == null && link.Setup.StockSerial.ReleasedAt == null,
+                PreviousSetupId = link.Setup.ServicePlan!.Job.Incident!.InstallationSetupId,
                 Serial = link.Setup.StockSerial.Device.DeviceCode, type.Sku, type.Title, link.Setup.StockSerial.ProposalLineId,
                 link.Setup.StockSerial.RentalSupplementLineId, link.Setup.StockSerial.CropConversionLineNo,
                 link.Setup.StockSerial.Report.Job.InstallationRequest.CropConversionEstimateId,
@@ -111,21 +113,30 @@ public sealed partial class CropConversionRepository(AppDbContext db, TimeProvid
         var conversions = await db.Set<CropConversionEstimate>().AsNoTracking().Where(x => estimateIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, ReadEstimate, ct);
 
-        return serials.Select(x =>
+        var bySetup = serials.ToDictionary(x => x.SetupId);
+        return serials.Where(x => x.Current).Select(x =>
         {
-            var initialLine = x.ProposalLineId is int lineId ? lines.GetValueOrDefault(lineId) : null;
-            var supplemental = x.RentalSupplementId is int supplementId ? quotes.GetValueOrDefault(supplementId) : null;
-            var line = x.RentalSupplementLineId is int supplementalLineId ? supplementalLines.GetValueOrDefault(supplementalLineId) : null;
-            var signedLine = line is not null && line.RequestId == x.RentalSupplementId
+            // A service replacement changes hardware, while the signed rental price and start date follow the original line.
+            var source = x;
+            while (source.PreviousSetupId is int previousId)
+            {
+                if (previousId >= source.SetupId || !bySetup.TryGetValue(previousId, out var previous))
+                    throw new ConflictException("Chưa xác định được dòng thuê gốc của thiết bị thay thế.");
+                source = previous;
+            }
+            var initialLine = source.ProposalLineId is int lineId ? lines.GetValueOrDefault(lineId) : null;
+            var supplemental = source.RentalSupplementId is int supplementId ? quotes.GetValueOrDefault(supplementId) : null;
+            var line = source.RentalSupplementLineId is int supplementalLineId ? supplementalLines.GetValueOrDefault(supplementalLineId) : null;
+            var signedLine = line is not null && line.RequestId == source.RentalSupplementId
                 ? supplemental?.Lines.SingleOrDefault(item => item.ProductId == line.ProductId) : null;
-            var converted = x.CropConversionEstimateId is int estimateId && x.CropConversionLineNo is int lineNo
+            var converted = source.CropConversionEstimateId is int estimateId && source.CropConversionLineNo is int lineNo
                 ? conversions[estimateId].Plan.Items.ElementAtOrDefault(lineNo - 1)?.NewDevice : null;
             var monthly = initialLine?.MonthlyRentVnd ?? signedLine?.MonthlyRentVnd ?? converted?.MonthlyRentVnd;
             return new CropConversionDevice(x.SetupId, x.Serial, signedLine?.Sku ?? converted?.Sku ?? x.Sku,
                 initialLine?.ProductName ?? signedLine?.Title ?? converted?.Name ?? x.Title,
-                monthly, x.EffectiveAt ?? (supplemental?.StartDate is DateOnly start
+                monthly, source.EffectiveAt ?? (supplemental?.StartDate is DateOnly start
                     ? new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime()
-                    : term.StartsAt), term.EndsAt, term.ElectronicRentalId, x.RentalSupplementId,
+                    : term.StartsAt), term.EndsAt, term.ElectronicRentalId, source.RentalSupplementId,
                 x.SensorNodeId, x.Channels, x.Latitude!.Value, x.Longitude!.Value, signedLine is null ? expansionId : null);
         }).ToArray();
     }

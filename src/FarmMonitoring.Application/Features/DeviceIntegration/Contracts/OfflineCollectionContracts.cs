@@ -15,6 +15,7 @@ public sealed record OfflineEntitlementSnapshot(int SensorChannelId, int FarmId,
     string Source, int? ContractId, int? SetupId, int? SerialId,
     DateTimeOffset ValidFrom, DateTimeOffset ValidUntil, string? SensorSerial = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? SensorInstanceCode = null);
+public sealed record OfflineSerialInstallation(DateTimeOffset? ReleasedAt);
 public sealed record OfflineScopeRevocation(int RegistrationId, DateTimeOffset RevokedAt);
 public sealed record OfflineGrantResponse(string GrantToken, string ProofKey, Guid GrantId, int GatewayId,
     int MissionId, int FarmId, Guid BootSessionId, Guid TimeAnchorId, DateTimeOffset AnchorServerReceivedAt,
@@ -35,7 +36,7 @@ public sealed record OfflineTimeAnchorClaims(Guid AnchorId, int GatewayId, Guid 
     DateTimeOffset ServerReceivedAt, DateTimeOffset ServerSentAt, DateTimeOffset ExpiresAt);
 public sealed record OfflineEvidenceDecision(bool Allowed, string ReasonCode,
     DateTimeOffset? CollectedAt = null, string? ProofHash = null, Guid? GrantId = null,
-    int? TimeUncertaintyMilliseconds = null, OfflineEntitlementSnapshot? Entitlement = null);
+    int? TimeUncertaintyMilliseconds = null, OfflineEntitlementSnapshot? Entitlement = null, DateTimeOffset? ReviewRemovalAt = null);
 
 public interface IOfflineCollectionRepository
 {
@@ -45,8 +46,9 @@ public interface IOfflineCollectionRepository
     Task AddAsync(OfflineCollectionGrant grant, CancellationToken ct);
     Task SaveAsync(CancellationToken ct);
     Task<bool> IsGatewayActiveUavAsync(int gatewayId, CancellationToken ct);
+    Task<OfflineSerialInstallation?> FindSerialInstallationAsync(int setupId, int serialId, CancellationToken ct);
     Task<bool> IsRegistrationValidAtAsync(int registrationId, int gatewayId, int sensorGatewayId,
-        int sensorNodeId, DateTimeOffset at, CancellationToken ct);
+        int sensorNodeId, DateTimeOffset at, DateTimeOffset? removalUnderReview, CancellationToken ct);
 }
 
 public interface IOfflineSyncCryptography

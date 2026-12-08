@@ -46,6 +46,10 @@ public sealed class OperationsController(OperationsService repository, ICurrentU
     public async Task<object> Propose(int jobId, ProposeServicePlan request, CancellationToken ct) => ApiResponse<object>.Ok(await repository.ProposeAsync(Actor,jobId,request,ct));
     [HttpPost("service-plans/{planId:int}/review")]
     public async Task<object> Review(int planId, ReviewServicePlan request, CancellationToken ct) => ApiResponse<object>.Ok(await repository.ReviewAsync(Actor,planId,request,ct));
+    [HttpGet("service-jobs/{jobId:int}/quotes")]
+    public async Task<object> Quotes(int jobId, CancellationToken ct) => ApiResponse<object>.Ok(await repository.QuotesAsync(Actor, jobId, ct));
+    [HttpPost("service-plans/{planId:int}/quote-response")]
+    public async Task<object> RespondToQuote(int planId, QuoteResponseRequest request, CancellationToken ct) => ApiResponse<object>.Ok(await repository.RespondToQuoteAsync(Actor, planId, request, ct));
     [HttpPost("service-plans/{planId:int}/execute"), RequestSizeLimit(45 * 1024 * 1024)]
     public async Task<object> Execute(int planId, ExecuteServicePlan request, CancellationToken ct) => ApiResponse<object>.Ok(await repository.ExecuteAsync(Actor,planId,request,ct));
 }

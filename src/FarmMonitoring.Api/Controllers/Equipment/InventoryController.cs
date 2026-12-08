@@ -49,10 +49,11 @@ public sealed class InventoryController(IInventoryRepository inventory, ICurrent
     }
 
     [HttpGet("history")]
-    public async Task<ApiPageResponse<StockEvent>> History(string? search, [FromQuery] PageQuery page, CancellationToken ct)
+    public async Task<ApiPageResponse<StockEvent>> History(string? search, [FromQuery] PageQuery page, CancellationToken ct,
+        [FromQuery] int? movementId = null)
     {
         await pages.ValidateAndThrowAsync(page, ct);
-        return ApiPageResponse<StockEvent>.From(await inventory.HistoryAsync(search, page, ct));
+        return ApiPageResponse<StockEvent>.From(await inventory.HistoryAsync(search, page, ct, movementId));
     }
 
     [HttpGet("imports/{id:int}")]

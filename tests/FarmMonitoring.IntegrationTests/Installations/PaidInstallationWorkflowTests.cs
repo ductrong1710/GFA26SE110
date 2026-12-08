@@ -332,6 +332,13 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     public Task B942_balance_exposes_configuration_failure_or_recovers_same_checkout(bool loseResponse) =>
         RunFieldWorkflowAsync(true, balanceRecovery: loseResponse ? "LostResponse" : "Unconfigured");
 
+    public async Task<(int JobId, string TechnicianEmail)> PrepareBrowserReturnVisitAsync()
+    {
+        (int JobId, string TechnicianEmail)? fixture = null;
+        await RunFieldWorkflowAsync(false, beforeReturnSchedule: (jobId, email) => fixture = (jobId, email));
+        return fixture ?? throw new InvalidOperationException("Expected an approved installation awaiting a return visit.");
+    }
+
     public async Task<(int JobId, int ContractId)> PrepareBrowserAcceptanceAsync()
     {
         (int JobId, int ContractId)? fixture = null;
@@ -344,7 +351,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         bool registerGatewayDuringExpansion = false, int rentalSupplementGatewayScenario = 0,
         bool conflictingCustomerDecision = false, bool stopAfterDecisionRace = false,
         string? cancellationOutcome = null, bool cancellationWithNewTerms = true, bool withTestBasis = false, string? balanceRecovery = null,
-        Action<int, int>? beforeCustomerAcceptance = null)
+        Action<int, int>? beforeCustomerAcceptance = null, Action<int, string>? beforeReturnSchedule = null)
     {
         var code = Guid.NewGuid().ToString("N");
         const string ownerEmail = "owner@example.com";
@@ -592,11 +599,18 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         var partial = new FieldReportInput(await Revision(), false, "Lắp đặt thử", "Một thiết bị lỗi.", supplementAppointment, [image]);
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + "/reports", partial)).StatusCode);
         var sent = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();
+        var pendingSuggestion = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
+        Assert.Equal("needsScheduling", pendingSuggestion.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, pendingSuggestion.GetProperty("proposedReturnVisitAt").ValueKind);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/reports/review",
             new FieldDecision(await Revision(), sent, true, null))).StatusCode);
         var fault = (await Work()).GetProperty("faults")[0];
         Assert.False(fault.GetProperty("reserved").GetBoolean());
         Assert.Equal(1, Assert.Single((await Work()).GetProperty("supplementScope").EnumerateArray()).GetProperty("missing").GetInt32());
+        var awaitingReturn = await ReadAsync(await tech.GetAsync(field + "/return-visit-suggestion"));
+        Assert.Equal("needsScheduling", awaitingReturn.GetProperty("status").GetString());
+        Assert.Contains("về HQ", awaitingReturn.GetProperty("reason").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(field + "/return-visit-suggestion")).StatusCode);
         var from = Uri.EscapeDataString(appointment.AddDays(2).ToString("O"));
         var to = Uri.EscapeDataString(appointment.AddDays(2).AddHours(1).ToString("O"));
         async Task<bool> Free() => (await ReadAsync(await admin.GetAsync($"/api/operations/available-technicians?from={from}&to={to}&installationTrip=true")))
@@ -605,9 +619,118 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, await Action("start-return"));
         Assert.Equal(HttpStatusCode.NoContent, await Action("finish-return"));
         Assert.True(await Free());
+        if (beforeReturnSchedule is not null)
+        {
+            await using var ready = factory.Services.CreateAsyncScope();
+            var email = await ready.ServiceProvider.GetRequiredService<AppDbContext>().Users
+                .Where(user => user.Id == techId).Select(user => user.Email).SingleAsync();
+            beforeReturnSchedule(jobId, email);
+            return;
+        }
+        async Task<(int Trips, int Revision, int Notifications, int Holds, int ReservedFaults)> SuggestionState()
+        {
+            await using var stateScope = routed.Services.CreateAsyncScope();
+            var stateDb = stateScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return (await stateDb.Set<InstallationTrip>().CountAsync(x => x.JobId == jobId),
+                await stateDb.InstallationJobs.Where(x => x.Id == jobId).Select(x => x.Revision).SingleAsync(),
+                await stateDb.Notifications.CountAsync(), await stateDb.Set<RentalStockHold>().CountAsync(),
+                await stateDb.Set<InstallationDeviceFault>().CountAsync(x => x.SupplementReservedAt != null));
+        }
+        async Task<HttpResponseMessage> Schedule(DateTimeOffset at) => await admin.PostAsJsonAsync(field + "/trip/schedule",
+            new FieldSchedule(await Revision(), trip with { AppointmentAt = at }));
+        var feasible = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
+        Assert.Equal("suggested", feasible.GetProperty("status").GetString());
+        var beforeConflict = await SuggestionState();
+        await using (var inventoryScope = routed.Services.CreateAsyncScope())
+        {
+            var inventoryDb = inventoryScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var replacementDevice = await inventoryDb.Set<InventoryDevice>().SingleAsync(x => x.DeviceCode == code + "-replacement");
+            replacementDevice.Status = InventoryDeviceStatus.Issued;
+            await inventoryDb.SaveChangesAsync();
+        }
+        var noStock = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
+        Assert.Equal("needsScheduling", noStock.GetProperty("status").GetString());
+        Assert.Contains("Kho không đủ", noStock.GetProperty("reason").GetString());
+        using var stockConflict = await Schedule(supplementAppointment);
+        Assert.Equal(HttpStatusCode.Conflict, stockConflict.StatusCode);
+        Assert.Contains("Kho không đủ", (await stockConflict.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+        Assert.Equal(beforeConflict, await SuggestionState());
+        await using (var inventoryScope = routed.Services.CreateAsyncScope())
+        {
+            var inventoryDb = inventoryScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var replacementDevice = await inventoryDb.Set<InventoryDevice>().SingleAsync(x => x.DeviceCode == code + "-replacement");
+            replacementDevice.Status = InventoryDeviceStatus.Available;
+            await inventoryDb.SaveChangesAsync();
+        }
+        int conflictServiceId;
+        await using (var calendarScope = routed.Services.CreateAsyncScope())
+        {
+            var calendarDb = calendarScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var ownerId = await calendarDb.Users.Where(x => x.Email == ownerEmail).Select(x => x.Id).SingleAsync();
+            var incident = new DeviceIncident { FarmId = farmKey, ReporterId = ownerId, DeviceCode = code,
+                Description = "Lỗi thiết bị cần kiểm tra.", ReportedAt = clock.GetUtcNow() };
+            var conflictService = new ServiceJob { Incident = incident, TechnicianId = techId, Type = ServiceJobType.REPAIR,
+                Status = ServiceJobStatus.ASSIGNED, ScheduledAt = supplementAppointment.AddMinutes(-5),
+                ScheduledEndAt = supplementAppointment.AddHours(1), CreatedAt = clock.GetUtcNow() };
+            calendarDb.Add(conflictService);
+            await calendarDb.SaveChangesAsync();
+            conflictServiceId = conflictService.Id;
+        }
+        var busy = await ReadAsync(await tech.GetAsync(field + "/return-visit-suggestion"));
+        Assert.Equal("needsScheduling", busy.GetProperty("status").GetString());
+        Assert.Contains("công tác hiện trường trong ngày", busy.GetProperty("reason").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(supplementAppointment)).StatusCode);
+        Assert.Equal(beforeConflict, await SuggestionState());
+        await using (var calendarScope = routed.Services.CreateAsyncScope())
+        {
+            var calendarDb = calendarScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var conflictService = await calendarDb.ServiceJobs.SingleAsync(x => x.Id == conflictServiceId);
+            conflictService.Status = ServiceJobStatus.CLOSED;
+            await calendarDb.SaveChangesAsync();
+        }
+        var beforeSuggestions = await SuggestionState();
+        var suggestion = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
+        var repeatedSuggestion = await ReadAsync(await tech.GetAsync(field + "/return-visit-suggestion"));
+        Assert.Equal("suggested", suggestion.GetProperty("status").GetString());
+        var suggestedAt = suggestion.GetProperty("proposedReturnVisitAt").GetDateTimeOffset();
+        Assert.Equal(supplementAppointment.ToUnixTimeMilliseconds(), suggestedAt.ToUnixTimeMilliseconds());
+        Assert.Equal(suggestion.GetProperty("proposedReturnVisitAt").GetDateTimeOffset(),
+            repeatedSuggestion.GetProperty("proposedReturnVisitAt").GetDateTimeOffset());
+        Assert.Equal(beforeSuggestions, await SuggestionState());
+        var routing = (AsymmetricRouting)routed.Services.GetRequiredService<ISiteVisitRoutingClient>();
+        routing.Fail = true;
+        var noRoute = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
+        routing.Fail = false;
+        Assert.Equal("needsScheduling", noRoute.GetProperty("status").GetString());
+        Assert.Contains("tuyến đường", noRoute.GetProperty("reason").GetString());
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + $"/devices/{serial}/receive", new FieldVersion(await Revision()))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(field + $"/devices/{serial}/receive", new FieldVersion(await Revision()))).StatusCode);
-        await ScheduleTripAsync(trip with { AppointmentAt = supplementAppointment });
+        var revisedAt = supplementAppointment.AddMinutes(30);
+        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(revisedAt)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/trip/revise-schedule",
+            new FieldDecision(await Revision(), sent, false, "Khách cần đổi giờ quay lại."))).StatusCode);
+        Assert.Equal("REWORK", (await Work()).GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + "/reports",
+            partial with { ExpectedRevision = await Revision(), ProposedReturnVisitAt = revisedAt })).StatusCode);
+        var revisedReport = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();
+        Assert.NotEqual(sent, revisedReport);
+        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(revisedAt)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/reports/review",
+            new FieldDecision(await Revision(), revisedReport, true, null))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(supplementAppointment)).StatusCode);
+        await ScheduleTripAsync(trip with { AppointmentAt = revisedAt });
+        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(revisedAt)).StatusCode);
+        await using (var check = routed.Services.CreateAsyncScope())
+        {
+            var stateDb = check.ServiceProvider.GetRequiredService<AppDbContext>();
+            var returnTrip = await stateDb.Set<InstallationTrip>().SingleAsync(x => x.JobId == jobId && x.Number == 2);
+            Assert.Equal(revisedReport, returnTrip.SupplementSourceReportId);
+            var channels = await stateDb.Notifications.Where(x => x.UserId == techId && x.Subject == "Đã lên lịch lắp đặt bổ sung" &&
+                x.Message == $"Xem lịch chuyến bổ sung của nhiệm vụ #{jobId}.").Select(x => x.Channel).ToListAsync();
+            Assert.Equal(2, channels.Count);
+            Assert.Contains(NotificationChannel.WEB, channels);
+            Assert.Contains(NotificationChannel.EMAIL, channels);
+        }
         Assert.Equal(HttpStatusCode.Conflict, await Action("depart"));
         Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(stock + "/submit",
             new SaveStockPreparation(await Revision(), [new(lineId, typeId, [code + "-replacement"])], null))).StatusCode);
@@ -2936,8 +3059,11 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
 
     internal sealed class AsymmetricRouting : ISiteVisitRoutingClient
     {
+        public bool Fail { get; set; }
+
         public Task<SiteVisitRoute> FindAsync(SiteVisitCoordinates origin, SiteVisitCoordinates destination, CancellationToken ct) =>
-            Task.FromResult(new SiteVisitRoute(20000, origin.Longitude < destination.Longitude ? 1200 : 1500));
+            Fail ? throw new BusinessRuleException("Không thể tính tuyến đường thử.") :
+                Task.FromResult(new SiteVisitRoute(20000, origin.Longitude < destination.Longitude ? 1200 : 1500));
     }
 
     private async Task<HttpClient> LoginAsync(string email, HttpClient? client = null)

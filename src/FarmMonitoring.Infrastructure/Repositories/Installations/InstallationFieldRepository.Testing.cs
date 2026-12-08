@@ -293,7 +293,7 @@ public sealed partial class InstallationFieldRepository
         if (attempt.State != InstallationTestState.Synchronized || evidence.Remediations is { Length: > 0 } ||
             evidence.Results is not { Length: > 0 } results || results.Any(result => result.Status != InstallationTestSensorStatus.Passed))
             return false;
-        if (!IsFromTrip(attempt, await LatestTripAsync(attempt.InstallationJobId, ct))) return false;
+        if (!IsFromTrip(attempt, await LatestTripAsync(attempt.InstallationJobId!.Value, ct))) return false;
         var snapshot = Read<InstallationTestSnapshot>(attempt.SnapshotJson);
         return !snapshot.IsPartial && await TestSnapshotCurrentAsync(attempt, snapshot, snapshot.GatewayId, now, ct, requireOpenInstallation);
     }
@@ -381,8 +381,9 @@ public sealed partial class InstallationFieldRepository
     private async Task<bool> TestSnapshotCurrentAsync(InstallationTestAttempt attempt, InstallationTestSnapshot snapshot,
         int gatewayId, DateTimeOffset now, CancellationToken ct, bool requireOpenInstallation = true)
     {
-        var rows = await DeviceConfigurationRows(gatewayId, requireOpenInstallation).Where(row => row.JobId == attempt.InstallationJobId &&
+        var rows = await DeviceConfigurationRows(gatewayId, requireOpenInstallation).Where(row => row.JobId == attempt.InstallationJobId && row.ServicePlanId == attempt.ServicePlanId &&
             row.Registration.UavGatewayId == gatewayId).AsNoTracking().ToArrayAsync(ct);
+        if (attempt.ServicePlanId != null && !await db.ServicePlans.AnyAsync(p => p.Id == attempt.ServicePlanId && p.Job.TechnicianId == attempt.TechnicianId, ct)) return false;
         if (rows.Length != snapshot.Configurations.Length ||
             await db.InstallationJobs.AnyAsync(job => job.Id == attempt.InstallationJobId && job.TechnicianId != attempt.TechnicianId, ct))
             return false;
@@ -393,7 +394,7 @@ public sealed partial class InstallationFieldRepository
         return true;
     }
 
-    private static InstallationTestView TestView(InstallationTestAttempt attempt)
+    internal static InstallationTestView TestView(InstallationTestAttempt attempt)
     {
         var requests = Read<InstallationTestSyncRequest[]>(attempt.SyncHistoryJson);
         var evidence = Evidence(attempt);

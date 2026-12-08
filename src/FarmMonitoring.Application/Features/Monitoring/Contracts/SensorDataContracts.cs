@@ -20,6 +20,15 @@ public sealed record ReadingResponse(long Id, int SensorChannelId, int SensorNod
     int? GatewayId, int? MissionId, string SourceRecordKey, decimal Value, DateTimeOffset MeasuredAt,
     DateTimeOffset CollectedAt, DateTimeOffset ReceivedAt, string? QualityStatus, bool IsValid, string? ValidationError,
     string? TimeVerificationStatus = null, int? TimeUncertaintyMilliseconds = null);
+public sealed record SerialTimeDecisionRequest(bool? Approved, string? Evidence, string? VerifiedCollectedAt);
+public sealed record SerialTimeReviewResponse(long ReadingId, int? FarmId, int? ZoneId, int? SetupId, int? SerialId,
+    string? Serial, int SensorChannelId, string? ChannelCode, int? MissionId, string SourceRecordKey, decimal Value,
+    DateTimeOffset MeasuredAt, DateTimeOffset OriginalCollectedAt, int UncertaintyMilliseconds, DateTimeOffset RemovedAt,
+    bool? Approved, string? Evidence, DateTimeOffset? VerifiedCollectedAt, int? ReviewedById, DateTimeOffset? ReviewedAt)
+{
+    public DateTimeOffset EarliestCollectedAt => OriginalCollectedAt.AddMilliseconds(-UncertaintyMilliseconds);
+    public DateTimeOffset LatestCollectedAt => OriginalCollectedAt.AddMilliseconds(UncertaintyMilliseconds);
+}
 public sealed record LatestChannelResponse(int SensorChannelId, string ChannelCode, string? Unit, ReadingResponse? Reading);
 public sealed record CollectionAttemptResponse(int Id, int MissionId, int MissionTargetId, int? GatewayId, int AttemptNo,
     DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string Status, int RecordsReceived, string? ErrorCode, string? ErrorMessage);

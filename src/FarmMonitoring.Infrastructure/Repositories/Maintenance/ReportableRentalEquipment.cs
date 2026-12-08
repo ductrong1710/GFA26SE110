@@ -32,6 +32,10 @@ internal static class ReportableRentalEquipment
                select assignment;
     }
 
+    internal static IQueryable<RentalDeviceAssignment> EligibleServiceAssignments(AppDbContext db, int farmId) =>
+        UnclaimedLegacyDevices(db).Where(x => x.Contract.FarmId == farmId && x.Contract.Status != RentalStatus.ENDED &&
+            !db.Set<ElectronicRental>().Any(r => r.RentalContractId == x.ContractId));
+
     internal sealed class ElectronicDevice
     {
         public int ElectronicRentalId { get; init; }
@@ -55,7 +59,7 @@ internal static class ReportableRentalEquipment
                    (setup.StockSerial.Device.Status == InventoryDeviceStatus.Issued ||
                     setup.StockSerial.Device.Status == InventoryDeviceStatus.Damaged ||
                     setup.StockSerial.Device.Status == InventoryDeviceStatus.WaitingRepair) &&
-                   source.FarmId == farm.Id && source.OwnerId == ownerId && rental.RentalContract!.FarmId == farm.Id
+                   (setup.ServicePlanId != null ? setup.ServicePlan!.Job.Incident!.ElectronicRentalId == rental.Id : source.FarmId == farm.Id && source.OwnerId == ownerId) && rental.RentalContract!.FarmId == farm.Id
                join type in db.Set<InventoryDeviceType>() on setup.StockSerial.Device.ProductId equals type.Id
                join uav in db.Uavs on setup.UavId equals (int?)uav.Id into uavs
                from uav in uavs.DefaultIfEmpty()
@@ -114,6 +118,7 @@ internal static class ReportableRentalEquipment
          join type in db.Set<InventoryDeviceType>() on incident.InstallationSetup!.StockSerial.Device.ProductId equals type.Id
          select new IncidentInstalledDevice(incident.ElectronicRental!.RentalContractId!.Value, incident.ElectronicRentalId!.Value,
              incident.InstallationSetup!.StockSerialId, type.Title, type.Sku, incident.DeviceCode,
-             farm.Name, incident.InstalledZoneId, incident.InstalledZone == null ? null : incident.InstalledZone.Name))
+             farm.Name, incident.InstalledZoneId, incident.InstalledZone == null ? null : incident.InstalledZone.Name,
+             incident.InstallationSetup.SensorNodeId != null ? "SENSOR" : incident.InstallationSetup.UavId != null ? "UAV" : "GATEWAY"))
         .SingleOrDefaultAsync(ct);
 }

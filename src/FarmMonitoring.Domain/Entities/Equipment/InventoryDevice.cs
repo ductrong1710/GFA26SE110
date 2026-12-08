@@ -58,6 +58,7 @@ public sealed class StockMovement
 {
     public int Id { get; set; }
     public int? InstallationStockReportId { get; set; }
+    public int? ServiceMaterialSerialId { get; set; }
     public InventoryDevice Device { get; set; } = null!;
     public int ActorId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

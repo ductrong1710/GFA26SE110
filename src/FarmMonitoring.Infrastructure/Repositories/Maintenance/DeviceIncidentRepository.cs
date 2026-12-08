@@ -39,6 +39,25 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
         return new(row.Id, row.FarmId, row.RentalDeviceAssignmentId, row.DeviceCode, row.Description, row.ReportedAt, row.Status.ToString(), row.MissionId, row.ReporterId, EvidenceImages.Encode(row.Images), jobId, device,
             row.ReportedZoneId, row.DetectedAt, row.SymptomCode, row.ReportedImpact);
     }
+    public async Task<PagedResult<EligibleIncidentAssignment>> EligibleAssignmentsAsync(int id, PageQuery query, CancellationToken ct)
+    {
+        var incident = await db.DeviceIncidents.Where(x => x.Id == id)
+            .Select(x => new
+            {
+                x.FarmId,
+                NeedsAssignment = x.Status == DeviceIncidentStatus.OPEN && x.RentalDeviceAssignmentId == null &&
+                    x.ElectronicRentalId == null && !db.ServiceJobs.Any(job => job.IncidentId == x.Id)
+            })
+            .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy sự cố thiết bị.");
+        if (!incident.NeedsAssignment) return new([], 0, query.Page, query.PageSize);
+
+        var eligible = ReportableRentalEquipment.EligibleServiceAssignments(db, incident.FarmId);
+        var count = await eligible.CountAsync(ct);
+        var items = await eligible.OrderBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
+            .Select(x => new EligibleIncidentAssignment(x.Id, x.Code, x.Name)).ToArrayAsync(ct);
+        return new(items, count, query.Page, query.PageSize);
+    }
+
     public async Task<PagedResult<ReportableContract>> ReportableContractsAsync(int actorId, PageQuery query, DateTimeOffset now, CancellationToken ct)
     {
         var electronic = FarmAccessQuery.ActiveElectronicRentals(db, new FarmAccessScope(actorId, false), now);
@@ -84,7 +103,7 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
         var row = await ResolveReportSourceAsync(actorId, request, now, ct);
         if (request.ReportedZoneId is int observedZone &&
             !await db.Zones.AnyAsync(z => z.Id == observedZone && z.FarmId == row.FarmId, ct))
-            throw new BusinessRuleException("Zone quan sát phải thuộc nông trại của sự cố.");
+            throw new BusinessRuleException("Khu vực quan sát phải thuộc nông trại của sự cố.");
 
         if (request.ClientRequestId is not null)
         {

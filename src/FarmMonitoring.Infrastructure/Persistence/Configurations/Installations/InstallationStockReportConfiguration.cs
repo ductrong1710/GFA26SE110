@@ -36,6 +36,9 @@ internal sealed class InstallationStockReportConfiguration : IEntityTypeConfigur
     {
         b.ToTable("installation_stock_serials", t => t.HasCheckConstraint("ck_installation_stock_serial_source",
             """num_nonnulls("ProposalLineId","RentalSupplementLineId","CropConversionLineNo") <= 1 AND ("CropConversionLineNo" IS NULL OR "CropConversionLineNo" > 0)"""));
+        b.ToTable(t => t.HasCheckConstraint("ck_stock_serial_issue_owner", """num_nonnulls("ReportId","ServiceMaterialSerialId") = 1"""));
+        b.HasOne<ServiceMaterialSerial>().WithMany().HasForeignKey(x => x.ServiceMaterialSerialId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.ServiceMaterialSerialId).IsUnique();
         b.Ignore(x => x.LineKey);
         b.HasOne<RentalSupplementLine>().WithMany().HasForeignKey(x => x.RentalSupplementLineId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.InventoryDeviceId).IsUnique().HasFilter("\"ReleasedAt\" IS NULL");

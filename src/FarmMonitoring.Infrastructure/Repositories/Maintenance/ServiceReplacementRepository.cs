@@ -37,7 +37,13 @@ public sealed class ServiceReplacementRepository(AppDbContext db) : IServiceRepl
         if (!roles.Contains(RoleNames.FarmAdministrator) && !roles.Contains(RoleNames.Technician)) throw new AccessDeniedException("Cần quyền thực hiện công việc kỹ thuật.");
         var job = await db.ServiceJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == jobId, ct) ?? throw new NotFoundException("Không tìm thấy công việc dịch vụ.");
         if (!roles.Contains(RoleNames.FarmAdministrator) && job.TechnicianId != actorId) throw new AccessDeniedException("Cần quyền của kỹ thuật viên được phân công.");
-        if (job.RentalDeviceAssignmentId is null) return new([], 0, query.Page, query.PageSize);
+        if (job.RentalDeviceAssignmentId is null)
+        {
+            var spares = ElectronicServiceReplacement.Options(db, job);
+            if (!string.IsNullOrWhiteSpace(query.Search)) spares = spares.Where(x => x.Code.Contains(query.Search) || x.Name.Contains(query.Search));
+            return new(await spares.OrderBy(x => x.Code).ThenBy(x => x.MaterialSerialId).Skip((query.Page - 1) * query.PageSize)
+                .Take(query.PageSize).ToArrayAsync(ct), await spares.CountAsync(ct), query.Page, query.PageSize);
+        }
         var old = await CurrentAsync(job, ct);
         if (!await ReportableRentalEquipment.UnclaimedLegacyDevices(db).AnyAsync(x => x.Id == old.Id, ct))
             return new([], 0, query.Page, query.PageSize);
@@ -58,6 +64,7 @@ public sealed class ServiceReplacementRepository(AppDbContext db) : IServiceRepl
         if (plan is null) return;
         if (job.RentalDeviceAssignmentId is null && (plan.SensorNodeId.HasValue || plan.UavId.HasValue || plan.GatewayId.HasValue))
             throw new ConflictException("Công việc này chỉ hỗ trợ sửa thiết bị theo hợp đồng điện tử.");
+        if (plan.MaterialSerialId != null) await ElectronicServiceReplacement.ActivateAsync(db, job, plan, actorId, now, ct);
         plan.Status = ServicePlanStatus.APPLIED;
         await db.SaveChangesAsync(ct);
         if (!plan.SensorNodeId.HasValue && !plan.UavId.HasValue && !plan.GatewayId.HasValue) return;

@@ -529,7 +529,7 @@ public sealed class CropConversionMigrationTests
             Assert.NotNull(installation.CropConversionEstimateId);
             Assert.Equal(farm.Id, installation.FarmId);
             Assert.False(await db.InstallationJobs.AnyAsync(x => x.InstallationRequestId == installation.Id));
-            var jobs = seed.ServiceProvider.GetRequiredService<IInstallationJobRepository>();
+            IInstallationJobRepository jobs = ActivatorUtilities.CreateInstance<InstallationJobRepository>(seed.ServiceProvider, new FixedRoute());
             var appointment = DateTimeOffset.UtcNow.AddHours(4);
             var tripPlan = await jobs.PreviewTripAsync(installation.Id, adminActor,
                 new(ready.OfficeCode!, appointment, 30, 60), default);

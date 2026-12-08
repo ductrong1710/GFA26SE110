@@ -24,6 +24,20 @@ public sealed class ServiceJobsController(ServiceJobService service) : Controlle
     }
     [HttpPost("{id:int}/assignment")]
     public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> Assign(int id, ServiceJobAssignmentRequest request, CancellationToken ct) => Ok(ApiResponse<ServiceJobDetail>.Ok(await service.AssignAsync(id, false, request, ct)));
+    [HttpPost("{id:int}/assignment-response")]
+    public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> Respond(int id, ServiceJobResponseRequest request, CancellationToken ct) => Ok(ApiResponse<ServiceJobDetail>.Ok(await service.RespondAsync(id, request, ct)));
+    [HttpGet("{id:int}/visits")]
+    public async Task<ActionResult<ApiResponse<ServiceVisitView[]>>> Visits(int id, CancellationToken ct) =>
+        Ok(ApiResponse<ServiceVisitView[]>.Ok(await service.VisitsAsync(id, ct)));
+    [HttpPost("{id:int}/visits/{number:int}/progress")]
+    public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> Progress(int id, int number, ServiceVisitProgress request, CancellationToken ct) =>
+        Ok(ApiResponse<ServiceJobDetail>.Ok(await service.ProgressAsync(id, number, request, ct)));
+    [HttpPost("{id:int}/visits/{number:int}/return")]
+    public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> ReturnVisit(int id, int number, ServiceVisitReturn request, CancellationToken ct) =>
+        Ok(ApiResponse<ServiceJobDetail>.Ok(await service.ReturnVisitAsync(id, number, request, ct)));
+    [HttpPost("{id:int}/visits/{number:int}/items/{device:int}/receive")]
+    public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> Receive(int id, int number, int device, ServiceVisitReceipt receipt, CancellationToken ct) =>
+        Ok(ApiResponse<ServiceJobDetail>.Ok(await service.ReceiveAsync(id, number, device, receipt, ct)));
     [HttpPost("{id:int}/start")]
     public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> Start(int id, ServiceJobStartRequest request, CancellationToken ct) => Ok(ApiResponse<ServiceJobDetail>.Ok(await service.StartAsync(id, request, ct)));
 }

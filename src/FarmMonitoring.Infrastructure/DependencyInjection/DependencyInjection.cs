@@ -98,6 +98,7 @@ public static class DependencyInjection
         services.AddSingleton(provider => provider.GetRequiredService<IOptions<MaintenanceSchedulerSettings>>().Value);
         services.AddHostedService<MaintenanceSchedulerWorker>();
         services.AddScoped<IServiceReportRepository, ServiceReportRepository>();
+        services.AddScoped<IServiceMaterialRepository, ServiceMaterialRepository>();
         services.AddScoped<IServiceReplacementRepository, ServiceReplacementRepository>();
         services.AddScoped<ServiceReplacementRepository>();
         services.AddScoped<IOperationsRepository, OperationsRepository>();

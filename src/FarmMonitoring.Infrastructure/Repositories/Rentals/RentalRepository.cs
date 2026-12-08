@@ -131,7 +131,15 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
         }
         else throw new BusinessRuleException("Thao tác hợp đồng thuê không được hỗ trợ.");
         rental.Revision++; History(rental, action, actorId, note, now);
-        await NotifyAsync(rental, $"Cập nhật hợp đồng thuê: {action.ToLowerInvariant()}", now, ct);
+        var subject = action switch
+        {
+            "START_CONFIRMED" => "Đã xác nhận ngày bắt đầu thuê",
+            "ACTIVATED" => "Đã kích hoạt hợp đồng thuê",
+            "EXTENDED" => "Đã gia hạn hợp đồng thuê",
+            "ENDED" => "Đã kết thúc hợp đồng thuê",
+            _ => "Đã cập nhật hợp đồng thuê"
+        };
+        await NotifyAsync(rental, subject, now, ct);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
     }
     public async Task MonitorAsync(DateTimeOffset now, int warningDays, int batchSize, CancellationToken ct)

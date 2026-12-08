@@ -3,7 +3,9 @@ namespace FarmMonitoring.Domain.Entities;
 public sealed class InstallationGatewayConfiguration
 {
     public int Id { get; set; }
-    public int JobId { get; set; }
+    public int? ServicePlanId { get; set; }
+    public ServicePlan? ServicePlan { get; set; }
+    public int? JobId { get; set; }
     public InstallationJob Job { get; set; } = null!;
     public int RegistrationId { get; set; }
     public GatewaySensorRegistration Registration { get; set; } = null!;

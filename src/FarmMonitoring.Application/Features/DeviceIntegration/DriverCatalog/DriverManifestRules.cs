@@ -39,7 +39,7 @@ public static class DriverManifestRules
         var board = Code(String(root, "boardType", 64));
         var firmware = String(root, "firmwareVersion", 32); Version(firmware);
         var demo = false;
-        if (root.TryGetProperty("demoMode", out var mode)) { Require(mode.ValueKind is JsonValueKind.True or JsonValueKind.False, "demoMode must be boolean."); demo = mode.GetBoolean(); }
+        if (root.TryGetProperty("demoMode", out var mode)) { Require(mode.ValueKind is JsonValueKind.True or JsonValueKind.False, "Trường demoMode phải mang giá trị true hoặc false."); demo = mode.GetBoolean(); }
         if (root.TryGetProperty("success", out var success)) Require(success.ValueKind == JsonValueKind.True, "Thiết bị không trả về bản mô tả thành công.");
         var input = Get(root, "drivers"); Array(input, 1, 32);
         var drivers = new List<ParsedDriver>();
@@ -62,7 +62,7 @@ public static class DriverManifestRules
                 String(measurement, "unit", 32);
             }
             var pins = Get(item, "requiredPins"); StringArray(pins, 0, 16, false);
-            var constraints = Get(item, "pinConstraints"); Require(constraints.ValueKind == JsonValueKind.Object, "pinConstraints must be an object.");
+            var constraints = Get(item, "pinConstraints"); Require(constraints.ValueKind == JsonValueKind.Object, "Trường pinConstraints phải là một đối tượng.");
             var pinNames = pins.EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.Ordinal);
             Require(constraints.EnumerateObject().Select(x => x.Name).ToHashSet(StringComparer.Ordinal).SetEquals(pinNames), "Ràng buộc chân kết nối phải khớp chính xác với các chân bắt buộc.");
             foreach (var pin in constraints.EnumerateObject())
@@ -78,7 +78,7 @@ public static class DriverManifestRules
             }
             var config = Get(item, "configurationSchema"); ValidateSchema(config, 0);
             Require(Get(config, "type").GetString() == "object", "Gốc của cấu trúc cấu hình phải là một đối tượng.");
-            if (item.TryGetProperty("configured", out var configured)) Require(configured.ValueKind is JsonValueKind.True or JsonValueKind.False, "configured must be boolean.");
+            if (item.TryGetProperty("configured", out var configured)) Require(configured.ValueKind is JsonValueKind.True or JsonValueKind.False, "Trường configured phải mang giá trị true hoặc false.");
             if (item.TryGetProperty("health", out var health))
             {
                 Keys(health, "status", "errorCode"); String(health, "status", 64);
@@ -111,7 +111,7 @@ public static class DriverManifestRules
             StringArray(required, 0, 32, false);
             Require(type == "object" && schema.TryGetProperty("properties", out var props) && required.EnumerateArray().All(x => props.TryGetProperty(x.GetString()!, out _)), "Cấu trúc thiếu thuộc tính bắt buộc.");
         }
-        if (schema.TryGetProperty("additionalProperties", out var additional)) Require(type == "object" && additional.ValueKind is JsonValueKind.True or JsonValueKind.False, "additionalProperties must be boolean.");
+        if (schema.TryGetProperty("additionalProperties", out var additional)) Require(type == "object" && additional.ValueKind is JsonValueKind.True or JsonValueKind.False, "Trường additionalProperties phải mang giá trị true hoặc false.");
         if (schema.TryGetProperty("items", out var items)) { Require(type == "array", "items requires array type."); ValidateSchema(items, depth + 1); }
         if (schema.TryGetProperty("enum", out var choices))
         {
@@ -188,7 +188,7 @@ public static class DriverManifestRules
     }
     private static string String(JsonElement value, string key, int max)
     {
-        var property = Get(value, key); Require(property.ValueKind == JsonValueKind.String, key + " must be text."); return Text(property.GetString(), max);
+        var property = Get(value, key); Require(property.ValueKind == JsonValueKind.String, key + " phải là văn bản."); return Text(property.GetString(), max);
     }
     private static void Array(JsonElement value, int min, int max) => Require(value.ValueKind == JsonValueKind.Array && value.GetArrayLength() >= min && value.GetArrayLength() <= max, "Kích thước danh sách không hợp lệ.");
     private static void StringArray(JsonElement value, int min, int max, bool codes)

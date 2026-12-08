@@ -26,6 +26,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public string DeviceKey { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
     public bool SeedAccounts { get; init; } = true;
     public bool EnableFarmRentalTesting { get; init; }
+    public string SeedAccountDomain { get; init; } = "example.com";
+    public string SeedAdminEmail => $"admin@{SeedAccountDomain}";
+    public string SeedOwnerEmail => $"owner@{SeedAccountDomain}";
+    internal string SeedEngineerEmail => $"engineer@{SeedAccountDomain}";
     public Action<EmailMessage>? EmailObserver { get; init; }
     public string? InitialMigration { get; init; }
     public IPayOsClient? PaymentProvider { get; init; }
@@ -104,7 +108,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await db.GetService<IMigrator>().MigrateAsync(InitialMigration);
         if (!SeedAccounts) return;
         var passwords = scope.ServiceProvider.GetRequiredService<IPasswordService>();
-        foreach (var (email, active, roleId) in new[] { ("admin@example.com", true, 1), ("disabled@example.com", false, 1), ("owner@example.com", true, 3), ("engineer@example.com", true, 4) })
+        foreach (var (email, active, roleId) in new[] { (SeedAdminEmail, true, 1), ($"disabled@{SeedAccountDomain}", false, 1), (SeedOwnerEmail, true, 3), (SeedEngineerEmail, true, 4) })
         {
             var user = new User { Email = email, FullName = "Test Account", IsActive = active, CreatedAt = DateTimeOffset.UtcNow };
             user.PasswordHash = passwords.Hash(user, "Test-password-123!");
@@ -172,9 +176,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var ownerId = await db.Users.Where(x => x.Email == "owner@example.com").Select(x => x.Id).SingleAsync();
-        var engineerId = await db.Users.Where(x => x.Email == "engineer@example.com").Select(x => x.Id).SingleAsync();
-        var adminId = await db.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
+        var ownerId = await db.Users.Where(x => x.Email == SeedOwnerEmail).Select(x => x.Id).SingleAsync();
+        var engineerId = await db.Users.Where(x => x.Email == SeedEngineerEmail).Select(x => x.Id).SingleAsync();
+        var adminId = await db.Users.Where(x => x.Email == SeedAdminEmail).Select(x => x.Id).SingleAsync();
         var now = DateTimeOffset.UtcNow;
         var consultation = new Consultation { CustomerName = "Rental fixture", Phone = "0901234567", FarmLocation = "Test farm", ServiceNeed = "Monitoring", Content = "Test agreement",
             FarmId = farmId, OwnerId = ownerId, EngineerId = engineerId, CreatedAt = now, Status = ConsultationStatus.COMPLETED };
@@ -217,7 +221,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var admin = await db.Users.SingleAsync(x => x.Email == "admin@example.com");
+        var admin = await db.Users.SingleAsync(x => x.Email == SeedAdminEmail);
         var now = DateTimeOffset.UtcNow;
         var sensorGateway = new Gateway { Code = "sensor-gateway-" + Guid.NewGuid().ToString("N"), Name = "Sensor Gateway",
             GatewayType = GatewayTypes.Sensor, Status = "ONLINE", CreatedAt = now };

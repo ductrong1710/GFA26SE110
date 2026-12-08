@@ -19,6 +19,38 @@ public sealed class SensorDataRepository(AppDbContext db) : ISensorDataRepositor
         return new(items.Select(x => new ArchivedRecordResponse(x.Id, x.SensorNodeId, x.GatewayId, x.MissionId, x.SourceRecordKey,
             System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(x.PayloadJson), x.ReceivedAt)).ToArray(), count, query.Page, query.PageSize);
     }
+    private static readonly Expression<Func<SerialTimeReview, SerialTimeReviewResponse>> ReviewProjection = r =>
+        new(r.ReadingId, r.Reading.HistoricalFarmId, r.Reading.HistoricalZoneId, r.Reading.HistoricalSetupId,
+            r.Reading.HistoricalSerialId, r.Reading.HistoricalSensorSerial, r.Reading.SensorChannelId,
+            r.Reading.HistoricalChannelCode, r.Reading.MissionId, r.Reading.SourceRecordKey, r.Reading.Value,
+            r.Reading.MeasuredAt, r.OriginalCollectedAt, r.Reading.TimeUncertaintyMilliseconds!.Value, r.RemovedAt,
+            r.Approved, r.Evidence, r.Approved == true ? r.Reading.CollectedAt : null, r.ReviewedById, r.ReviewedAt);
+
+    public async Task<PagedResult<SerialTimeReviewResponse>> PendingTimeReviewsAsync(PageQuery query, CancellationToken ct)
+    {
+        var pending = db.Set<SerialTimeReview>().AsNoTracking().Where(r => r.Approved == null);
+        var count = await pending.CountAsync(ct);
+        var items = await pending.OrderBy(r => r.ReadingId).Skip((query.Page - 1) * query.PageSize)
+            .Take(query.PageSize).Select(ReviewProjection).ToArrayAsync(ct);
+        return new(items, count, query.Page, query.PageSize);
+    }
+
+    public async Task<SerialTimeReviewResponse> TimeReviewAsync(long id, CancellationToken ct) =>
+        await db.Set<SerialTimeReview>().AsNoTracking().Where(r => r.ReadingId == id)
+            .Select(ReviewProjection).SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy mẫu đối soát.");
+
+    public async Task DecideTimeReviewAsync(long id, Func<SerialTimeReview, Task> decide, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var review = await db.Set<SerialTimeReview>()
+            .FromSqlInterpolated($"SELECT * FROM serial_time_reviews WHERE reading_id = {id} FOR UPDATE")
+            .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy mẫu đối soát.");
+        await db.Entry(review).Reference(r => r.Reading).LoadAsync(ct);
+        await decide(review);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
     private static readonly Expression<Func<SensorReading, ReadingResponse>> Projection = x => new(x.Id, x.SensorChannelId,
         x.HistoricalSensorNodeId ?? x.SensorChannel.SensorNodeId, x.HistoricalChannelCode ?? x.SensorChannel.ChannelCode, x.SensorChannel.SensorType.Unit, x.GatewayId, x.MissionId,
         x.SourceRecordKey, x.Value, x.MeasuredAt, x.CollectedAt, x.ReceivedAt, x.QualityStatus, x.IsValid, x.ValidationError,

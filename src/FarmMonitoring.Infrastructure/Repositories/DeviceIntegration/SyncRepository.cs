@@ -32,7 +32,7 @@ public sealed class SyncRepository(AppDbContext db) : ISyncRepository
     }
     public async Task<SensorReading?> FindReadingAsync(int channelId, string key, CancellationToken ct) =>
         db.SensorReadings.Local.SingleOrDefault(x => x.SensorChannelId == channelId && x.SourceRecordKey == key)
-        ?? await db.SensorReadings.SingleOrDefaultAsync(x => x.SensorChannelId == channelId && x.SourceRecordKey == key, ct);
+        ?? await db.SensorReadings.Include(x => x.TimeReview).SingleOrDefaultAsync(x => x.SensorChannelId == channelId && x.SourceRecordKey == key, ct);
     public async Task<IReadOnlyList<CollectionAttempt>> AttemptsAsync(int missionId, CancellationToken ct) =>
         await db.CollectionAttempts.Where(x => x.MissionId == missionId).ToListAsync(ct);
     public async Task<long> OperationalRecordCountAsync(int missionId, int nodeId, CancellationToken ct)

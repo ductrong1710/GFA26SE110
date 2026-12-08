@@ -238,6 +238,7 @@ PostgreSQL
 
 ### 6.1 General
 
+- For each new or edited text file, use `git check-attr text eol -- <path>` to determine its checkout line endings. On Windows with `core.autocrlf=true`, use CRLF in the working tree unless the path requires LF. Before handoff, verify edited paths with `git ls-files --eol` and new paths with `git ls-files --others --exclude-standard --eol`. Limit normalization to files changed by the task.
 - Use `async` / `await` for database and I/O operations.
 - Use `CancellationToken` in controller, service, repository, and long-running operations.
 - Avoid `.Result` and `.Wait()`.
@@ -321,6 +322,7 @@ Do not store local timezone-dependent timestamps as plain strings.
 
 ### 6.5 Project Language
 
+- Use Vietnamese for user-facing text, accessibility labels, business and validation messages, system-generated history and email. Preserve user input, proper names and machine-readable contract values.
 - Use English for source code identifiers and Git commit messages.
 - In all unit, integration, and E2E tests, use English for test names, descriptions, technical comments, assertion messages, and logs emitted by tests.
 - Preserve Vietnamese UI text, business messages, and localized test data where application behavior requires them, including expected values in assertions.

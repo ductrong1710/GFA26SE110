@@ -28,6 +28,8 @@ internal static class TechnicianCalendar
         var day = FieldDayStart(fieldAppointment ?? start);
         var dayEnd = day.AddDays(1);
         var trips = db.Set<InstallationTrip>().Where(x => x.TechnicianId == technicianId);
+        if (await db.ServiceJobs.AnyAsync(x => x.TechnicianId == technicianId && x.Id != serviceId && x.Status == ServiceJobStatus.RETURNING_TO_HQ, ct))
+            return "Kỹ thuật viên còn chuyến dịch vụ đang về HQ.";
         if (await trips.AnyAsync(x =>
             (x.RentalRetrievalId != null ? x.RentalRetrievalId != retrievalId : x.JobId != installationId) &&
             x.DepartedAt != null && x.ReturnedAt == null, ct) ||
@@ -36,7 +38,10 @@ internal static class TechnicianCalendar
             return "Kỹ thuật viên còn chuyến chưa xác nhận về HQ.";
 
         var installations = ReservedInstallations(db, technicianId, now).Where(x => x.Id != installationId);
-        var services = db.ServiceJobs.Where(x => x.TechnicianId == technicianId && x.Id != serviceId);
+        var services = ReservedServices(db, now).Where(x => x.TechnicianId == technicianId && x.Id != serviceId);
+        if (await db.Set<ServiceVisit>().AnyAsync(x => x.TechnicianId == technicianId &&
+                x.ReturnedAt >= day && x.ScheduledAt < dayEnd, ct))
+            return FieldDayConflict;
         if (await trips.AnyAsync(x => x.DepartedAt < dayEnd && x.ReturnedAt >= day, ct) ||
             await db.Set<InstallationJobHistory>().AnyAsync(x => x.TechnicianId == technicianId && x.JobId != installationId &&
                 x.Action == InstallationJobAction.STARTED && x.CreatedAt >= day && x.CreatedAt < dayEnd, ct) ||
@@ -59,13 +64,18 @@ internal static class TechnicianCalendar
             await installations.AnyAsync(x => x.TripStartAt != null
                 ? x.TripStartAt < end && x.TripEndAt > start
                 : x.ScheduledAt < upper && (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > lower, ct) ||
-            await services.AnyAsync(x => x.Status != ServiceJobStatus.CLOSED && x.ScheduledAt < upper &&
-                (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > lower, ct) ||
+            await services.AnyAsync(x => x.Status != ServiceJobStatus.CLOSED && (x.DepartureAt.HasValue
+                ? x.DepartureAt < end && x.ScheduledEndAt > start
+                : x.ScheduledAt < upper && (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > lower), ct) ||
             includeConsultations && await ConsultationRepository.ReservedVisits(db, technicianId, now).AnyAsync(x =>
                 x.ReturnedAt == null && x.WorkStatus != "COMPLETED" &&
                 (x.ExpectedReturnAt ?? x.ProposedAt) > start && (x.WorkStartAt ?? x.ProposedAt) < end, ct);
         return overlaps ? "Kỹ thuật viên có lịch trùng trong khoảng công tác dự kiến." : null;
     }
+
+    internal static IQueryable<ServiceJob> ReservedServices(AppDbContext db, DateTimeOffset now) =>
+        db.ServiceJobs.Where(x => x.Status != ServiceJobStatus.WAITING_FOLLOW_UP && x.Status != ServiceJobStatus.DECLINED && x.Status != ServiceJobStatus.INVITATION_EXPIRED &&
+            (x.Status != ServiceJobStatus.PENDING_ACCEPTANCE || x.ResponseDeadlineAt > now));
 
     internal static IQueryable<InstallationJob> ReservedInstallations(AppDbContext db, int technicianId, DateTimeOffset now) =>
         db.InstallationJobs.Where(x => x.TechnicianId == technicianId &&

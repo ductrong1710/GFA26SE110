@@ -64,11 +64,19 @@ internal sealed class InventoryConfiguration : IEntityTypeConfiguration<Inventor
 
     public void Configure(EntityTypeBuilder<StockMovement> builder)
     {
-        builder.ToTable("stock_movements");
+        builder.ToTable("stock_movements", t => t.HasCheckConstraint("ck_stock_movement_source",
+            """num_nonnulls("InstallationStockReportId", service_material_serial_id) <= 1"""));
+        builder.Property(x => x.ServiceMaterialSerialId).HasColumnName("service_material_serial_id");
+        builder.HasOne<ServiceMaterialSerial>().WithMany()
+            .HasForeignKey(nameof(StockMovement.ServiceMaterialSerialId), "DeviceId")
+            .HasPrincipalKey(nameof(ServiceMaterialSerial.Id), nameof(ServiceMaterialSerial.InventoryDeviceId))
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => x.ServiceMaterialSerialId).IsUnique().HasDatabaseName("ux_service_material_issue_movement")
+            .HasFilter("""service_material_serial_id IS NOT NULL AND "Status" = 'Issued'""");
         builder.Property(x => x.Status).HasConversion<string>();
         builder.Property(x => x.PreviousStatus).HasConversion<string>();
         builder.Property(x => x.Reason).HasMaxLength(1000);
-        builder.HasOne(x => x.Device).WithMany().IsRequired().OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(x => x.Device).WithMany().HasForeignKey("DeviceId").IsRequired().OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<InstallationStockReport>().WithMany().HasForeignKey(x => x.InstallationStockReportId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.Restrict);
     }

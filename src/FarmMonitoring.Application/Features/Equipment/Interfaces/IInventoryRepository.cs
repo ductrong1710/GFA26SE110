@@ -41,7 +41,7 @@ public interface IInventoryRepository
     Task UpdateTypeAsync(int id, UpdateInventoryTypeRequest request, CancellationToken ct);
     Task<PagedResult<InventoryDevice>> DevicesAsync(int productId, string? search, InventoryDeviceStatus? status,
         string? batch, DateOnly? date, PageQuery page, CancellationToken ct);
-    Task<PagedResult<StockEvent>> HistoryAsync(string? search, PageQuery page, CancellationToken ct);
+    Task<PagedResult<StockEvent>> HistoryAsync(string? search, PageQuery page, CancellationToken ct, int? movementId = null);
     Task<StockReceipt> ReceiptAsync(int id, CancellationToken ct);
     Task<PagedResult<StockReceiptSummary>> ReceiptsAsync(PageQuery page, CancellationToken ct);
     Task<StockImportRow[]> PreviewAsync(StockEntry[] entries, CancellationToken ct);

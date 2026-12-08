@@ -30,6 +30,80 @@ public class DynamicMeasurementTests
     [InlineData(null, "co2", true, true)]
     public async Task Sync_checks_physical_instance_and_real_channel_entitlement(string? instance, string code, bool authorized, bool accepted)
     {
+        var (service, channel, readings) = CreateSyncService(_ => new RentalEntitlementDecision(
+            authorized, "TEST", RentalEntitlementSource.Mf01, ContractId: 11, SetupId: 22, SerialId: 33,
+            EffectiveFrom: DateTimeOffset.UtcNow.AddDays(-1), EffectiveUntil: DateTimeOffset.UtcNow.AddDays(1), SensorInstanceCode: "SERIAL-CO2"));
+        var timestamp = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O");
+        var record = new SyncRecordRequest("node", code, "node-1:co2", JsonSerializer.SerializeToElement(401), timestamp, timestamp, "VALID", SensorInstanceCode: instance);
+        var request = new SyncRequest("batch-v2", null, [record], null);
+        var result = await service.SynchronizeAsync(1, 1, request, default);
+        Assert.Equal(accepted ? 1 : 0, result.Accepted);
+        Assert.Equal(accepted ? 0 : 1, result.Rejected);
+        if (!accepted) { Assert.Empty(readings); return; }
+        var reading = Assert.Single(readings);
+        Assert.Equal("SERIAL-CO2", reading.HistoricalSensorSerial);
+        Assert.Equal(33, reading.HistoricalSerialId);
+        Assert.Equal("co2", reading.HistoricalChannelCode);
+        channel.SensorNode.SerialNumber = "REASSIGNED-NODE";
+        channel.ChannelCode = "renamed";
+        Assert.Equal(JsonSerializer.Serialize(result), JsonSerializer.Serialize(await service.SynchronizeAsync(1, 1, request, default)));
+        Assert.Single(readings);
+        Assert.Equal("SERIAL-CO2", reading.HistoricalSensorSerial);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Batch_resolves_each_reading_at_its_collection_time(bool reverseOrder)
+    {
+        var removedAt = new DateTimeOffset(2026, 1, 15, 8, 0, 0, TimeSpan.Zero);
+        var approvedAt = removedAt.AddMinutes(5);
+        var oldGrant = new RentalEntitlementDecision(true, "AUTHORIZED", RentalEntitlementSource.Mf01,
+            ContractId: 11, SetupId: 22, SerialId: 33, EffectiveFrom: removedAt.AddDays(-1),
+            EffectiveUntil: removedAt, SensorInstanceCode: "OLD-SERIAL");
+        var newGrant = oldGrant with { SetupId = 44, SerialId = 55, SensorInstanceCode = "NEW-SERIAL",
+            EffectiveFrom = approvedAt, EffectiveUntil = approvedAt.AddDays(1) };
+        RentalEntitlementDecision Resolve(RentalEntitlementRequest request)
+        {
+            if (request.At < removedAt) return oldGrant;
+            if (request.At < approvedAt) return new(false, "NO_ENTITLEMENT");
+            return newGrant;
+        }
+
+        var (service, _, readings) = CreateSyncService(Resolve);
+        SyncRecordRequest Record(string key, DateTimeOffset collectedAt) => new("node", "co2", key,
+            JsonSerializer.SerializeToElement(401), collectedAt.AddSeconds(-1).ToString("O"), collectedAt.ToString("O"), "VALID");
+        SyncRecordRequest[] records = [
+            Record("before-removal", removedAt.AddSeconds(-1)),
+            Record("at-approval", approvedAt),
+            Record("at-removal", removedAt)
+        ];
+        if (reverseOrder) Array.Reverse(records);
+        var result = await service.SynchronizeAsync(1, 1, new SyncRequest("collection-times", null, records, null), default);
+
+        Assert.Equal(2, result.Accepted);
+        Assert.Equal(1, result.Rejected);
+        foreach (var outcome in result.Records)
+        {
+            Assert.Equal(records[outcome.Index].SourceRecordKey, outcome.SourceRecordKey);
+            Assert.Equal(outcome.SourceRecordKey == "at-removal" ? SyncOutcomeStatuses.Rejected : SyncOutcomeStatuses.Accepted, outcome.Status);
+        }
+        Assert.Equal(2, readings.Count);
+        var before = Assert.Single(readings, r => r.SourceRecordKey == "before-removal");
+        Assert.Equal(oldGrant.SetupId, before.HistoricalSetupId);
+        Assert.Equal(oldGrant.SerialId, before.HistoricalSerialId);
+        Assert.Equal(oldGrant.SensorInstanceCode, before.HistoricalSensorSerial);
+        Assert.Equal(removedAt, before.HistoricalEntitlementEndsAt);
+        var after = Assert.Single(readings, r => r.SourceRecordKey == "at-approval");
+        Assert.Equal(newGrant.SetupId, after.HistoricalSetupId);
+        Assert.Equal(newGrant.SerialId, after.HistoricalSerialId);
+        Assert.Equal(newGrant.SensorInstanceCode, after.HistoricalSensorSerial);
+        Assert.Equal(approvedAt, after.HistoricalEntitlementStartsAt);
+    }
+
+    private static (SyncService Service, SensorChannel Channel, List<SensorReading> Readings) CreateSyncService(
+        Func<RentalEntitlementRequest, RentalEntitlementDecision> resolve)
+    {
         var channel = new SensorChannel { Id = 1, ChannelCode = "co2", IsActive = true, SensorNodeId = 1,
             SensorNode = new SensorNode { Id = 1, DeviceCode = "node", SerialNumber = "SHARED-NODE", IsActive = true,
                 ZoneId = 1, Zone = new Zone { Id = 1, FarmId = 1 } } };
@@ -54,25 +128,9 @@ public class DynamicMeasurementTests
         });
         var alerts = new AlertService(null!, SyncRetryTests.Proxy<IAlertRepository>((_, _) => Task.FromResult<SensorThreshold?>(null)), null!, null!, TimeProvider.System, null!);
         var (registration, _, registrationService) = SyncRetryTests.AuthorizedRegistration(SyncRetryTests.AuthorizedTargets(channel));
-        var entitlement = SyncRetryTests.Proxy<IRentalEntitlementService>((_, _) => Task.FromResult(new RentalEntitlementDecision(
-            authorized, "TEST", RentalEntitlementSource.Mf01, ContractId: 11, SetupId: 22, SerialId: 33,
-            EffectiveFrom: DateTimeOffset.UtcNow.AddDays(-1), EffectiveUntil: DateTimeOffset.UtcNow.AddDays(1), SensorInstanceCode: "SERIAL-CO2")));
+        var entitlement = SyncRetryTests.Proxy<IRentalEntitlementService>((_, args) =>
+            Task.FromResult(resolve((RentalEntitlementRequest)args[0]!)));
         var service = new SyncService(repo, missions, registration, registrationService, entitlement, new SyncValidator(), TimeProvider.System, alerts);
-        var timestamp = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O");
-        var record = new SyncRecordRequest("node", code, "node-1:co2", JsonSerializer.SerializeToElement(401), timestamp, timestamp, "VALID", SensorInstanceCode: instance);
-        var request = new SyncRequest("batch-v2", null, [record], null);
-        var result = await service.SynchronizeAsync(1, 1, request, default);
-        Assert.Equal(accepted ? 1 : 0, result.Accepted);
-        Assert.Equal(accepted ? 0 : 1, result.Rejected);
-        if (!accepted) { Assert.Empty(readings); return; }
-        var reading = Assert.Single(readings);
-        Assert.Equal("SERIAL-CO2", reading.HistoricalSensorSerial);
-        Assert.Equal(33, reading.HistoricalSerialId);
-        Assert.Equal("co2", reading.HistoricalChannelCode);
-        channel.SensorNode.SerialNumber = "REASSIGNED-NODE";
-        channel.ChannelCode = "renamed";
-        Assert.Equal(JsonSerializer.Serialize(result), JsonSerializer.Serialize(await service.SynchronizeAsync(1, 1, request, default)));
-        Assert.Single(readings);
-        Assert.Equal("SERIAL-CO2", reading.HistoricalSensorSerial);
+        return (service, channel, readings);
     }
 }

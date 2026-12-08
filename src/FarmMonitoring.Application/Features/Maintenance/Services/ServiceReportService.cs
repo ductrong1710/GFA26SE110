@@ -12,7 +12,8 @@ public sealed record ServiceReportSummary(int Id, int Revision, int TechnicianId
 public sealed record ServiceReportResponse(int Id, int JobId, int Revision, int TechnicianId, string Cause, string Work, string Components,
     string TestResults, string Notes, bool ConnectivityPassed, bool OperationPassed, DateTimeOffset CreatedAt,
     int? ConfirmedByUserId, DateTimeOffset? ConfirmedAt, string? ConfirmationNote, int? ReviewedByUserId, DateTimeOffset? ReviewedAt,
-    string? ReviewNote, bool? Approved, IReadOnlyList<EvidenceImageData> Images, ServiceReplacementResponse? Replacement, string? PaperworkJson = null);
+    string? ReviewNote, bool? Approved, IReadOnlyList<EvidenceImageData> Images, ServiceReplacementResponse? Replacement, string? PaperworkJson = null,
+    int? DisputedByUserId = null, DateTimeOffset? DisputedAt = null, string? DisputeNote = null, string? SerialReplacementJson = null);
 public sealed class ServiceReportValidator : AbstractValidator<ServiceReportRequest>
 {
     public ServiceReportValidator()
@@ -56,5 +57,6 @@ public sealed class ServiceReportService(IServiceReportRepository repository, Se
     }
     private static ServiceReportResponse Response(ServiceReport x) => new(x.Id, x.JobId, x.Revision, x.TechnicianId, x.Cause, x.Work, x.Components,
         x.TestResults, x.Notes, x.ConnectivityPassed, x.OperationPassed, x.CreatedAt, x.ConfirmedByUserId, x.ConfirmedAt, x.ConfirmationNote,
-        x.ReviewedByUserId, x.ReviewedAt, x.ReviewNote, x.Approved, EvidenceImages.Encode(x.Images), x.Replacement is null ? null : ServiceReplacementResponse.From(x.Replacement), x.PaperworkJson);
+        x.ReviewedByUserId, x.ReviewedAt, x.ReviewNote, x.Approved, EvidenceImages.Encode(x.Images), x.Replacement is null ? null : ServiceReplacementResponse.From(x.Replacement), x.PaperworkJson,
+        x.DisputedByUserId, x.DisputedAt, x.DisputeNote, x.SerialReplacementJson);
 }

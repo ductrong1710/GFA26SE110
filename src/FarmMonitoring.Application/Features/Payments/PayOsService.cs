@@ -37,7 +37,7 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
         x.Status == "PENDING" && x.ExpiresAt <= now ? "RECONCILIATION_REQUIRED" : x.Status;
     public async Task<PayOsCheckout> CheckoutAsync(int id, int revision, CancellationToken ct)
     {
-        if (revision <= 0) throw new BusinessRuleException("expectedRevision is required.");
+        if (revision <= 0) throw new BusinessRuleException("Cần cung cấp phiên bản dự kiến.");
         if (!client.IsConfigured) throw new BusinessRuleException("Chưa cấu hình PayOS.");
         var now = clock.GetUtcNow();
         var (row, created) = await repository.ReserveAsync(id, revision, user.UserId ?? throw new AuthException("Vui lòng đăng nhập."), now, ct);

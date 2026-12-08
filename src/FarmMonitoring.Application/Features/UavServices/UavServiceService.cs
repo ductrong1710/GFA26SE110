@@ -16,7 +16,7 @@ public sealed class UavServiceService(IUavServiceRepository repository, IMission
     private static string Text(string? value,int limit,bool required = true)
     {
         var text = value?.Trim() ?? "";
-        Require((!required || text.Length > 0) && text.Length <= limit,$"Text must contain {(required ? "1" : "0")} to {limit} characters."); return text;
+        Require((!required || text.Length > 0) && text.Length <= limit,$"Nội dung phải có từ {(required ? "1" : "0")} đến {limit} ký tự."); return text;
     }
     private static void Revision(UavServiceRequest row,int expected)
     {

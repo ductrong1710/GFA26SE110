@@ -13,9 +13,11 @@ namespace FarmMonitoring.IntegrationTests;
 [Collection("PostgreSQL Auth")]
 public partial class DeviceIncidentTests(ApiFactory factory)
 {
-    private async Task<HttpClient> Login(string email)
+    private Task<HttpClient> Login(string email) => Login(factory, email);
+
+    private static async Task<HttpClient> Login(ApiFactory api, string email)
     {
-        var client = factory.CreateApiClient();
+        var client = api.CreateApiClient();
         var token = await Data(await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Test-password-123!" }));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.GetProperty("accessToken").GetString());
         return client;
@@ -191,9 +193,9 @@ public partial class DeviceIncidentTests(ApiFactory factory)
         var techId = tech.GetProperty("id").GetInt32();
         using var technician = await Login(email);
         var appointment = DateTimeOffset.UtcNow.AddDays(1);
-        var assignmentRequest = new { type = "REPAIR", technicianId = techId, scheduledAt = appointment, note = "Inspect failed motor" };
+        var assignmentRequest = new { type = "REPAIR", technicianId = techId, departureAt = appointment.AddMinutes(-30), scheduledAt = appointment, scheduledEndAt = appointment.AddHours(2), note = "Inspect failed motor" };
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync($"/api/device-incidents/{id}/jobs", assignmentRequest)).StatusCode);
-        var job = await Data(await admin.PostAsJsonAsync($"/api/device-incidents/{id}/jobs", assignmentRequest with {scheduledAt=appointment.AddDays(5)}));
+        var job = await Data(await admin.PostAsJsonAsync($"/api/device-incidents/{id}/jobs", assignmentRequest with {departureAt = appointment.AddDays(5).AddMinutes(-30), scheduledAt = appointment.AddDays(5), scheduledEndAt = appointment.AddDays(5).AddHours(2)}));
         var jobPath = $"/api/service-jobs/{job.GetProperty("id").GetInt32()}";
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/device-incidents/{id}/jobs", assignmentRequest)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync(jobPath)).StatusCode);
@@ -201,21 +203,23 @@ public partial class DeviceIncidentTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, (await technician.GetAsync(jobPath)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync($"/api/farms/{farm.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = 1 })).StatusCode);
-        var startedJob = await Data(await technician.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = 1 }));
+        await Data(await technician.PostAsJsonAsync(jobPath + "/assignment-response", new { expectedRevision = 1, accept = true }));
+        var startedJob = await Data(await technician.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = 2 }));
         Assert.Equal("IN_PROGRESS", startedJob.GetProperty("status").GetString());
         Assert.Equal(HttpStatusCode.Conflict, (await technician.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = 1 })).StatusCode);
         var secondEmail = $"service-{Guid.NewGuid():N}@example.com";
         var secondTech = await Data(await factory.CreateFixtureUserAsync(admin, new { email = secondEmail, fullName = "Replacement technician", password = "Test-password-123!", roles = new[] { "Technician" } }));
         var secondId = secondTech.GetProperty("id").GetInt32();
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobPath + "/assignment", new { type = "REPAIR", technicianId = secondId, scheduledAt = appointment, note = "Stale revision", expectedRevision = 1 })).StatusCode);
-        var reassigned = await Data(await admin.PostAsJsonAsync(jobPath + "/assignment", new { type = "REPAIR", technicianId = secondId, scheduledAt = appointment, note = "Rescheduled with replacement technician", expectedRevision = 2 }));
-        Assert.Equal(3, reassigned.GetProperty("history").GetArrayLength());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobPath + "/assignment", new { type = "REPAIR", technicianId = secondId, departureAt = appointment.AddMinutes(-30), scheduledAt = appointment, scheduledEndAt = appointment.AddHours(2), note = "Stale revision", expectedRevision = 1 })).StatusCode);
+        var reassigned = await Data(await admin.PostAsJsonAsync(jobPath + "/assignment", new { type = "REPAIR", technicianId = secondId, departureAt = appointment.AddMinutes(-30), scheduledAt = appointment, scheduledEndAt = appointment.AddHours(2), note = "Rescheduled with replacement technician", expectedRevision = 3 }));
+        Assert.Equal(4, reassigned.GetProperty("history").GetArrayLength());
         Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync(jobPath)).StatusCode);
         using var replacement = await Login(secondEmail);
         Assert.Equal(HttpStatusCode.OK, (await replacement.GetAsync(jobPath)).StatusCode);
-        (await replacement.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = 3 })).EnsureSuccessStatusCode();
+        await Data(await replacement.PostAsJsonAsync(jobPath + "/assignment-response", new { expectedRevision = 4, accept = true }));
+        (await replacement.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = 5 })).EnsureSuccessStatusCode();
         db.ServicePlans.Add(new ServicePlan{JobId=job.GetProperty("id").GetInt32(),OldAssignmentId=assignment.Id,TechnicianId=secondId,Status=ServicePlanStatus.EXECUTED,Note="Approved fixture method",CreatedAt=DateTimeOffset.UtcNow,EvidenceJson="{}"});await db.SaveChangesAsync();
-        var reportRequest = new { signedHandover=request.images,expectedRevision = 4, cause = "Motor connector loosened", work = "Reseated connector", components = "No replacement parts", testResults = "Connection restored; motor still stalls", notes = "Further work required", connectivityPassed = true, operationPassed = false, images = request.images };
+        var reportRequest = new { signedHandover=request.images,expectedRevision = 6, cause = "Motor connector loosened", work = "Reseated connector", components = "No replacement parts", testResults = "Connection restored; motor still stalls", notes = "Further work required", connectivityPassed = true, operationPassed = false, images = request.images };
         Assert.Equal(HttpStatusCode.Forbidden, (await technician.PostAsJsonAsync(jobPath + "/reports", reportRequest)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(jobPath + "/reports", reportRequest)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await replacement.PostAsJsonAsync(jobPath + "/reports", reportRequest with { images = new[] { new { contentType = "image/png", dataBase64 = "invalid" } } })).StatusCode);
@@ -231,9 +235,9 @@ public partial class DeviceIncidentTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync(jobPath + "/reports")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(jobPath + $"/reports/{reportId}")).StatusCode);
         var otherIncident = await Data(await owner.PostAsJsonAsync("/api/device-incidents", request));
-        var otherJob = await Data(await admin.PostAsJsonAsync($"/api/device-incidents/{otherIncident.GetProperty("id").GetInt32()}/jobs", assignmentRequest with {scheduledAt=appointment.AddDays(5)}));
+        var otherJob = await Data(await admin.PostAsJsonAsync($"/api/device-incidents/{otherIncident.GetProperty("id").GetInt32()}/jobs", assignmentRequest with {departureAt = appointment.AddDays(5).AddMinutes(-30), scheduledAt = appointment.AddDays(5), scheduledEndAt = appointment.AddDays(5).AddHours(2)}));
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync($"/api/service-jobs/{otherJob.GetProperty("id").GetInt32()}/reports/{reportId}")).StatusCode);
-        var decision = new { expectedRevision = 5, reportId, note = "Reviewed submitted checks" };
+        var decision = new { expectedRevision = 7, reportId, note = "Reviewed submitted checks" };
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobPath + "/approve", decision)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await replacement.PostAsJsonAsync(jobPath + "/confirm-operation", decision)).StatusCode);
         (await admin.DeleteAsync($"/api/farms/{farm.Id}/members/{ownerId}")).EnsureSuccessStatusCode();
@@ -242,43 +246,45 @@ public partial class DeviceIncidentTests(ApiFactory factory)
         var confirmed = await Data(await owner.PostAsJsonAsync(jobPath + "/confirm-operation", decision));
         Assert.Equal("OWNER_CONFIRMED", confirmed.GetProperty("status").GetString());
         Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(jobPath + "/confirm-operation", decision)).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.PostAsJsonAsync(jobPath + "/approve", decision with { expectedRevision = 6 })).StatusCode);
-        Assert.Equal(6, (await Data(await admin.GetAsync(jobPath))).GetProperty("revision").GetInt32());
-        var returned = await Data(await admin.PostAsJsonAsync(jobPath + "/return", decision with { expectedRevision = 6, note = "Resolve the failed motor check" }));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.PostAsJsonAsync(jobPath + "/approve", decision with { expectedRevision = 8 })).StatusCode);
+        Assert.Equal(8, (await Data(await admin.GetAsync(jobPath))).GetProperty("revision").GetInt32());
+        var returned = await Data(await admin.PostAsJsonAsync(jobPath + "/return", decision with { expectedRevision = 8, note = "Resolve the failed motor check" }));
         Assert.Equal("REWORK", returned.GetProperty("status").GetString());
         Assert.Equal("OPEN", (await Data(await owner.GetAsync($"/api/device-incidents/{id}"))).GetProperty("status").GetString());
-        (await admin.PostAsJsonAsync(jobPath + "/assignment", new { type = "REPAIR", technicianId = techId, scheduledAt = appointment, note = "Assign rework to available technician", expectedRevision = 7 })).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync(jobPath + "/assignment", new { type = "REPAIR", technicianId = techId, departureAt = appointment.AddMinutes(-30), scheduledAt = appointment, scheduledEndAt = appointment.AddHours(2), note = "Assign rework to available technician", expectedRevision = 9 })).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Forbidden, (await replacement.GetAsync(jobPath + $"/reports/{reportId}")).StatusCode);
-        (await technician.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = 8 })).EnsureSuccessStatusCode();
-        var corrected = await Data(await technician.PostAsJsonAsync(jobPath + "/reports", reportRequest with { expectedRevision = 9, work = "Secured motor connector", testResults = "Connectivity and motor checks pass", operationPassed = true, notes = "Ready for acceptance" }));
+        await Data(await technician.PostAsJsonAsync(jobPath + "/assignment-response", new { expectedRevision = 10, accept = true }));
+        (await technician.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = 11 })).EnsureSuccessStatusCode();
+        var corrected = await Data(await technician.PostAsJsonAsync(jobPath + "/reports", reportRequest with { expectedRevision = 12, work = "Secured motor connector", testResults = "Connectivity and motor checks pass", operationPassed = true, notes = "Ready for acceptance" }));
         var correctedId = corrected.GetProperty("id").GetInt32();
         Assert.Equal(2, corrected.GetProperty("revision").GetInt32());
         Assert.Equal(JsonValueKind.Null, corrected.GetProperty("confirmedAt").ValueKind);
-        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(jobPath + "/confirm-operation", decision with { expectedRevision = 10 })).StatusCode);
-        (await owner.PostAsJsonAsync(jobPath + "/confirm-operation", decision with { expectedRevision = 10, reportId = correctedId })).EnsureSuccessStatusCode();
-        var closed = await Data(await admin.PostAsJsonAsync(jobPath + "/approve", decision with { expectedRevision = 11, reportId = correctedId }));
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(jobPath + "/confirm-operation", decision with { expectedRevision = 13 })).StatusCode);
+        (await owner.PostAsJsonAsync(jobPath + "/confirm-operation", decision with { expectedRevision = 13, reportId = correctedId })).EnsureSuccessStatusCode();
+        var closed = await Data(await admin.PostAsJsonAsync(jobPath + "/approve", decision with { expectedRevision = 14, reportId = correctedId }));
         Assert.Equal("CLOSED", closed.GetProperty("status").GetString());
         Assert.Equal("RESOLVED", (await Data(await owner.GetAsync($"/api/device-incidents/{id}"))).GetProperty("status").GetString());
         Assert.Equal("OPEN", (await Data(await owner.GetAsync($"/api/device-incidents/{otherIncident.GetProperty("id").GetInt32()}"))).GetProperty("status").GetString());
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobPath + "/return", decision with { expectedRevision = 12, reportId = correctedId })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobPath + "/return", decision with { expectedRevision = 15, reportId = correctedId })).StatusCode);
         var originalReport = await Data(await owner.GetAsync(jobPath + $"/reports/{reportId}"));
         Assert.False(originalReport.GetProperty("operationPassed").GetBoolean());
         Assert.False(originalReport.GetProperty("approved").GetBoolean());
         Assert.Equal("Reseated connector", originalReport.GetProperty("work").GetString());
         Assert.Equal(png, originalReport.GetProperty("images")[0].GetProperty("dataBase64").GetString());
-        var revisit = new { type = "REPAIR", technicianId = techId, scheduledAt = appointment.AddDays(8),
+        var revisit = new { type = "REPAIR", technicianId = techId, departureAt = appointment.AddDays(8).AddMinutes(-30), scheduledAt = appointment.AddDays(8), scheduledEndAt = appointment.AddDays(8).AddHours(2),
             expectedRevision = closed.GetProperty("revision").GetInt32(), note = "Owner reported the fault again", reopen = true };
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(jobPath + "/assignment", revisit)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await technician.PostAsJsonAsync(jobPath + "/assignment", revisit)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobPath + "/assignment", revisit with { reopen = false })).StatusCode);
         var reopened = await Data(await admin.PostAsJsonAsync(jobPath + "/assignment", revisit));
-        Assert.Equal("ASSIGNED", reopened.GetProperty("status").GetString());
-        Assert.Equal("REOPENED", reopened.GetProperty("history").EnumerateArray().Last().GetProperty("action").GetString());
+        Assert.Equal("PENDING_ACCEPTANCE", reopened.GetProperty("status").GetString());
+        Assert.Contains(reopened.GetProperty("history").EnumerateArray(), item => item.GetProperty("action").GetString() == "REOPENED");
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobPath + "/assignment", revisit)).StatusCode);
         Assert.Equal("OPEN", (await Data(await owner.GetAsync($"/api/device-incidents/{id}"))).GetProperty("status").GetString());
         Assert.True((await Data(await owner.GetAsync(jobPath + $"/reports/{correctedId}"))).GetProperty("approved").GetBoolean());
         var revision = reopened.GetProperty("revision").GetInt32();
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobPath + "/assignment", revisit with { expectedRevision = revision })).StatusCode);
+        await Data(await technician.PostAsJsonAsync(jobPath + "/assignment-response", new { expectedRevision = revision++, accept = true }));
         await Data(await technician.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = revision++ }));
         Assert.Equal(HttpStatusCode.Conflict, (await technician.PostAsJsonAsync(jobPath + "/reports", reportRequest with { expectedRevision = revision, operationPassed = true })).StatusCode);
         var plan = await Data(await technician.PostAsJsonAsync($"/api/operations/service-jobs/{job.GetProperty("id").GetInt32()}/plans",

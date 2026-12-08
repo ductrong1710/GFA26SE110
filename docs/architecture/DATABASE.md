@@ -1090,6 +1090,10 @@ Migration20261029113616_DeviceIncidents adds device_incidents referencing farm, 
 
 Migration `20261206125533_B943Mf01DeviceIncidents` adds restrictive foreign keys from `device_incidents` to `electronic_rentals`, `installation_device_setups` and the optional installed Zone. An electronic rental incident requires a matched setup and excludes the legacy assignment reference. The original serial is preserved in `device_code`. Its service job references the incident, while legacy and independent preventive jobs retain the required source assignment. The same service plan stores repair evidence and pricing. Plans that carry a legacy replacement target still require a legacy assignment. The migration leaves existing rows intact. A downgrade fails when MF01 incidents exist so their references and histories remain recoverable.
 
+Migration `20261208183136_Mf03ElectronicAcceptance` adds `service_jobs.electronic_acceptance` default false for existing rows. Each service plan retains its immutable price snapshot and nullable owner decision, user, time and note. Each report keeps its own nullable dispute user, time and note. Both new user references are RESTRICT. Downgrade refuses to drop the columns while electronic jobs exist. [MF03-33](../business/MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-33)
+
+Migration `20261208180941_Mf03ServiceInvitations` adds nullable `departure_at` and `response_deadline_at` to `service_jobs`. New invitations use `scheduled_at` for the Farm appointment and `scheduled_end_at` for return. Existing jobs retain their schedule, revision and state. Work history records invitation, acceptance, rejection or expiry. A historical rejection excludes that technician only for that job. Downgrade refuses to discard invitation records. [MF03-32](../business/MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-32)
+
 Migration20261029114933_ServiceJobAssignments adds service_jobs and service_job_history with incident, technician and actor RESTRICT FKs, unique incident job, technician/status/appointment index and immutable assignment/start history. No application database migration applied. Current incident-backed service jobs do not yet represent independent preventive schedule occurrences; a later migration will add that required source relationship.
 
 Migration `20261029165058_ServiceReportVersions` creates service_reports with integer identity, unique (job_id,revision), bounded evidence fields, explicit connectivity/operation booleans, submission/confirmation/review actor and UTC times. All report relationships use RESTRICT. EvidenceImage adds indexed nullable service_report_id and extends exactly-one-parent validation; existing image content limits remain unchanged. Each new report is immutable work evidence; review fields are set once by guarded transitions. Downgrade removes report data and cannot restore the earlier image constraint while service-only images exist; do not use downgrade to retain production history. No application database migration applied.
@@ -1167,6 +1171,24 @@ Migration `20261203122022_B224HistoricalSensorOwnershipSnapshots` adds nullable 
 The migration also adds nullable historical Farm/Zone/owner snapshots and an owner/scope/opened-time index to `alerts`, plus required `offline_collection_grants.entitlement_snapshot_json` with default `[]`. The JSON contains Backend-derived entitlement/serial context covered by the grant scope hash; it is not returned as client credential data. The migration is additive and schema-only: it does not backfill or rewrite readings/alerts and does not delete rows. Existing grants receive an empty snapshot; they are not retroactively attributed. Do not apply this migration to an application database outside the normal deployment process.
 
 `SensorReading` snapshots are written only after Backend verifies entitlement at the verified collection timestamp. Online callers cannot submit the historical owner or Farm/Zone. Offline uploads use the immutable entitlement snapshot stored with the grant, not the device's current registration/location at upload. Purpose remains authoritative: only `Operational` is exposed as operational history; `InstallationTest` and `Purpose=NULL` are not promoted by this migration.
+
+### MF03-34 · Đối soát thời điểm thu theo serial
+
+Migration `20261208190421_OfflineSerialTimeReview` thêm purpose `PendingTimeReview` cho số đo ngoại tuyến có grant, `is_valid=false` và thêm bảng `serial_time_reviews` quan hệ 1–1 bằng `reading_id`. Hồ sơ giữ mốc tháo, giờ thu gốc, RTT, proof và quyết định Admin. Sai số và provenance nằm trên số đo. `approved=NULL` là chờ, `false` là đã loại, `true` là đã duyệt. Khi duyệt, cùng số đo chuyển sang `Operational`, lưu giờ thu xác minh ở `collected_at` và `OFFLINE_TIME_REVIEWED`. Khóa hàng bảo vệ quyết định, ghi audit và cảnh báo trong cùng giao dịch. Migration chặn hạ phiên bản khi bảng đối soát có hồ sơ.
+
+### MF03-34 · Nguồn serial và quyền theo thời gian
+
+`20261208193825_ServiceSerialReplacement` liên kết phương án với `ServiceMaterialSerial` đã xuất. Stock serial mới giữ nguồn phiếu dịch vụ, setup mới giữ `ServicePlanId`. Thời điểm tháo nằm trên setup cũ và phương án. Thời điểm lắp, kiểm, người kiểm và bằng chứng thuộc phương án. `EvidenceJson` của phương án thay giữ các đăng ký, cấu hình và liên kết UAV tại lúc tháo. Setup, stock serial, phiên bản cấu hình và lần kiểm dùng nguồn dịch vụ riêng. Serial lỗi giữ chứng từ xuất tới khi quy trình kho ghi nhận thực thu.
+
+`20261208194043_ServiceReportSerialEvidence` lưu ảnh chụp bằng chứng thay trong `service_reports.SerialReplacementJson` theo bản báo cáo. `20261208194918_ServiceReplacementClusterBindings` cho phép một phương án có nhiều cụm, với chỉ mục duy nhất theo phương án, setup gateway cảm biến và phiên bản. Các bản cũ giữ lịch sử ACK. Duyệt cuối tạo liên kết mới trên dòng thuê Farm hoặc Zone với `EffectiveAt` và đánh dấu setup đạt kiểm tra. Mẫu cũ tiếp tục tham chiếu serial/setup gốc. Hai migration thay serial và bằng chứng báo cáo chặn hạ schema khi đã có dữ liệu phụ thuộc.
+
+<a id="mf03-service-visits"></a>
+
+### MF03-35 · Lượt dịch vụ và chứng từ thực nhận
+
+`20261208201638_Mf03ServiceVisits` thêm `visit_number` vào `service_jobs` và `service_material_requests`, mặc định 1 cho dữ liệu cũ. Lượt hiện hành đọc từ công việc tới khi KTV ghi tiến độ hoặc xác nhận về HQ. `service_visits` có khóa `(job_id, number)`, giữ KTV, lịch, mốc dừng, phần còn việc và giờ về. `service_visit_items` dùng khóa `(job_id, visit_number, device_id)`, liên kết lượt và thiết bị kho. Chứng từ xuất có thể trống với serial cũ đã tháo. Chỉ mục duy nhất trên `receipt_movement_id` liên kết một chứng từ thực nhận với một dòng. Người nhận, giờ nhận và trạng thái sau kiểm nằm trên movement, bằng chứng ở dòng kê.
+
+`20261208202431_Mf03FollowUpMaterialNeeds` thêm `service_visit_needs`, khóa `(job_id, visit_number, product_id)`, FK đến lượt và SKU, số lượng dương. Khi xếp chuyến, Backend kiểm số dư hiện hành cho từng SKU. Lượng giữ và xuất từ phiếu mới thuộc lượt tiếp. Hai migration chặn hạ schema khi đã có dữ liệu chuyến hoặc nhu cầu liên quan. [Luồng MF03-35](../business/MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-35)
 
 # B9.1.3 — Xác nhận vị trí lắp đặt
 
@@ -1287,3 +1309,23 @@ Quantity and serial approvals reuse the installation stock report, rental stock 
 The shared schedule check acquires a PostgreSQL transaction advisory lock per employee and uses Vietnam dates before querying `installation_jobs`, `installation_trips`, retrievals, onsite consultation schedules and `service_jobs`. User row locks continue to protect role checks. The in-transit unique index on `installation_trips` continues to apply. Overnight warnings are ordinary web `notifications`, keyed during the worker transaction by recipient, source trip, affected job and appointment. The worker preserves the underlying schedules and trip milestones.
 
 Migration `20261207031659_B911RentalSupplementDecline` adds the nullable actor FK, timestamp and reason for a decline on `rental_supplement_quotes`. It also preserves the first observed webhook timestamp on `payos_transactions`, separately from the provider payment time and most recent verification time. Historical rows keep nulls for events that were never captured. Requests with verified nonpayment can close `Cancelled` and leave the existing partial unique index for open supplements. Stock and payment evidence remains linked when the request needs reconciliation.
+
+### MF03-16 · Service material requests
+
+Migration `20261208093208_Mf03ServiceMaterials` adds five tables. All references to jobs, catalog entries, inventory devices and users restrict deletion.
+
+| Table | Identity and purpose |
+|---|---|
+| `service_material_requests` | Stable request ID, service job, client submission key unique within the job, current status and concurrency revision. |
+| `service_material_versions` | Primary key `(request_id, version)`. Each submission records its reason, submitting user and time. |
+| `service_material_lines` | One row per product per submission version, with a strictly positive quantity. |
+| `service_material_decisions` | One quantity decision and one issue decision per version. Each records the reviewer, time and outcome. Returning a version requires a note. |
+| `service_material_serials` | Each selection references the exact version and product line, inventory device and selecting user. An inventory device may have one unreleased service claim at a time. Releasing it retains the selection history. |
+
+`stock_movements.service_material_serial_id` is optional. Its composite FK includes the existing device ID so a service movement can only name the selected device. A partial unique index permits one `Issued` movement per service selection. A movement can have an installation source, a service source or neither. The migration does not update existing stock rows. Downgrade requires empty service request history. [Migration](../../src/FarmMonitoring.Infrastructure/Persistence/Migrations/20261208093208_Mf03ServiceMaterials.cs) · [Migration and constraint tests](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialMigrationTests.cs)
+
+### MF03-20 · Service material dispositions
+
+`service_material_dispositions` records the terminal cancellation or first reconciliation flag per request. Its primary key is the request ID. The row records the kind, acting user, server time and reason. Closing and reassignment share the job lock used by stock issue. Cancelled requests cease contributing to held quantities. Issued requests retain their movement links and device history. A pending serial list returned on reassignment uses the existing versioned issue decision.
+
+On upgrade, requests on already closed jobs with a recorded closing action use that action's actor and time. The migration releases unissued selections and flags issued requests for physical reconciliation. Downgrade is guarded once disposition history exists. [Migration](../../src/FarmMonitoring.Infrastructure/Persistence/Migrations/20261208101253_Mf03MaterialDisposition.cs)

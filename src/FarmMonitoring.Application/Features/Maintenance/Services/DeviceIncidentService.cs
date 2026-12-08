@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
@@ -30,12 +31,13 @@ internal sealed class DetectedAtConverter : JsonConverter<DateTimeOffset>
     public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value);
 }
+public sealed record EligibleIncidentAssignment(int Id, string Code, string Name);
 public sealed record ReportableContract(int Id, int FarmId, string FarmName, string Status, int? ElectronicRentalId);
 public sealed record ReportableDevice(int Id, string Name, string? Sku, string Serial, string Status, int FarmId, string FarmName,
     int? ZoneId, string? ZoneName, string Kind, int? UavId, int? GatewayId, int? SensorNodeId, string? InstallationLocation);
 public sealed record ReportableContractDevices(int FarmId, int? ElectronicRentalId, ReportableDevice[] Devices);
 public sealed record IncidentInstalledDevice(int RentalContractId, int ElectronicRentalId, int StockSerialId, string Name, string? Sku,
-    string Serial, string FarmName, int? ZoneId, string? ZoneName);
+    string Serial, string FarmName, int? ZoneId, string? ZoneName, string? Kind = null);
 public sealed record DeviceIncidentSummary(int Id, int FarmId, int? RentalDeviceAssignmentId, string DeviceCode, string Description, DateTimeOffset ReportedAt, string Status, int? MissionId);
 public sealed record DeviceIncidentDetail(int Id, int FarmId, int? RentalDeviceAssignmentId, string DeviceCode, string Description, DateTimeOffset ReportedAt, string Status, int? MissionId, int ReporterId, EvidenceImageData[] Images, int? ServiceJobId, IncidentInstalledDevice? InstalledDevice = null,
     int? ReportedZoneId = null, DateTimeOffset? DetectedAt = null, string? SymptomCode = null, string? ReportedImpact = null);
@@ -51,7 +53,7 @@ public sealed class CreateDeviceIncidentValidator : AbstractValidator<CreateDevi
             x.StockSerialId > 0 && x.RentalContractId > 0 && x.RentalDeviceAssignmentId is null)
             .WithMessage("Hãy chọn đúng hợp đồng và thiết bị cần báo sự cố.");
         RuleFor(x => x.Description).NotEmpty().MaximumLength(4000);
-        RuleFor(x => x.ReportedZoneId).GreaterThan(0).WithMessage("Mã Zone quan sát phải là số dương.");
+        RuleFor(x => x.ReportedZoneId).GreaterThan(0).WithMessage("Mã khu vực quan sát phải là số dương.");
         RuleFor(x => x.DetectedAt).Must(value => value is null || value <= clock.GetUtcNow())
             .WithMessage("Thời điểm phát hiện không được ở tương lai.");
         RuleFor(x => x.SymptomCode).Must(code => code is null or "DATA_LOSS" or "ABNORMAL_DATA" or "OPERATIONAL_ERROR" or "OTHER")
@@ -65,7 +67,7 @@ public sealed class CreateDeviceIncidentValidator : AbstractValidator<CreateDevi
         });
     }
 }
-public sealed class DeviceIncidentService(IDeviceIncidentRepository repository, ICurrentUser current, TimeProvider clock,
+public sealed class DeviceIncidentService(IDeviceIncidentRepository repository, ICurrentUser current, TimeProvider clock, FarmAccessService access,
     IValidator<PageQuery> pages, IValidator<CreateDeviceIncidentRequest> creates)
 {
     private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
@@ -75,6 +77,12 @@ public sealed class DeviceIncidentService(IDeviceIncidentRepository repository, 
         return await repository.ListAsync(Actor, query, ct);
     }
     public Task<DeviceIncidentDetail> GetAsync(int id, CancellationToken ct) => repository.GetAsync(id, Actor, ct);
+    public async Task<PagedResult<EligibleIncidentAssignment>> EligibleAssignmentsAsync(int id, PageQuery query, CancellationToken ct)
+    {
+        await access.EnsureAdministratorAsync(ct);
+        await pages.ValidateAndThrowAsync(query, ct);
+        return await repository.EligibleAssignmentsAsync(id, query, ct);
+    }
     public async Task<PagedResult<ReportableContract>> ReportableContractsAsync(PageQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);

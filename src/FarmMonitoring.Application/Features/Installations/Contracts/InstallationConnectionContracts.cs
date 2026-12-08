@@ -20,6 +20,6 @@ public sealed record FieldClusterSensor(int SetupId, int SerialId, string Serial
 public sealed record FieldClusterConfiguration(int FarmId, int ZoneId, int MountedUavId, int UavGatewaySerialId, string UavGatewaySerial,
     int SensorGatewaySerialId, string SensorGatewaySerial, string? SensorGatewaySku, string NodeCode, decimal Latitude, decimal Longitude,
     bool WiringValidated, FieldClusterSensor[] Sensors, string? SensorBoardCode = null);
-public sealed record FieldConfigurationVersion(int Id, int JobId, int Version, string Hash, FieldClusterConfiguration Configuration,
-    DateTimeOffset SavedAt, DateTimeOffset? UavGatewayAcknowledgedAt, DateTimeOffset? SensorGatewayAcknowledgedAt, bool RequiresReview = false);
+public sealed record FieldConfigurationVersion(int Id, int? JobId, int Version, string Hash, FieldClusterConfiguration Configuration,
+    DateTimeOffset SavedAt, DateTimeOffset? UavGatewayAcknowledgedAt, DateTimeOffset? SensorGatewayAcknowledgedAt, bool RequiresReview = false, int? ServicePlanId = null);
 public sealed record FieldConfigurationAcknowledgement(int Version, string Hash);

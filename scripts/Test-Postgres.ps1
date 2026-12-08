@@ -13,7 +13,8 @@ param(
     [switch]$ManualBrowser,
     [switch]$PaidBrowserTests,
     [switch]$VerifyBackup,
-    [ValidatePattern('^[a-z0-9-]+\.spec\.js$')][string[]]$BrowserSpec
+    [ValidatePattern('^[a-z0-9-]+\.spec\.js$')][string[]]$BrowserSpec,
+    [string]$FrontendPath = '../../FE'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -197,7 +198,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'dotnet build failed.' }
     }
     if ($PaidBrowserTests) {
-        $frontend = (Resolve-Path '../../FE').Path
+        $frontend = (Resolve-Path -LiteralPath $FrontendPath).Path
         $paidMailbox = Join-Path $runPath 'mail'
         New-Item -ItemType Directory -Path $paidMailbox | Out-Null
         $paidEnvironment = @{
@@ -229,8 +230,10 @@ try {
     if ($BrowserTests -or $ManualBrowser) {
         $browserArgs = @{ Configuration = $Configuration; Manual = $ManualBrowser; RunPath = $runPath }
         if ($BrowserSpec) { $browserArgs.Spec = $BrowserSpec }
-        $browserScript = Join-Path $backendRoot '../../FE/scripts/Test-Browser.ps1'
-        if (!(Test-Path $browserScript)) { $browserScript = Join-Path $backendRoot '../frontend/scripts/Test-Browser.ps1' }
+        $browserScript = Join-Path $FrontendPath 'scripts/Test-Browser.ps1'
+        if (!(Test-Path $browserScript) -and !$PSBoundParameters.ContainsKey('FrontendPath')) {
+            $browserScript = Join-Path $backendRoot '../frontend/scripts/Test-Browser.ps1'
+        }
         & $browserScript @browserArgs
         if ($VerifyBackup) {
             $previousPgPassword = $env:PGPASSWORD

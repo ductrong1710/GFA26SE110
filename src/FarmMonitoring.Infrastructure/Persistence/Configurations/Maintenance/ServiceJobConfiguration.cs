@@ -18,6 +18,10 @@ public sealed class ServiceJobConfiguration : IEntityTypeConfiguration<ServiceJo
         b.Property(x => x.TechnicianId).HasColumnName("technician_id");
         b.Property(x => x.ScheduledAt).HasColumnName("scheduled_at");
         b.Property(x => x.ScheduledEndAt).HasColumnName("scheduled_end_at");
+        b.Property(x => x.DepartureAt).HasColumnName("departure_at");
+        b.Property(x => x.ResponseDeadlineAt).HasColumnName("response_deadline_at");
+        b.Property(x => x.VisitNumber).HasColumnName("visit_number").HasDefaultValue(1);
+        b.Property(x => x.ElectronicAcceptance).HasColumnName("electronic_acceptance").HasDefaultValue(false);
         b.Property(x => x.Type).HasColumnName("type").HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(30);
         b.Property(x => x.Revision).HasColumnName("revision");

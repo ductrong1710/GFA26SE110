@@ -10,6 +10,7 @@ public sealed record ReplacementOption
     public int? SensorNodeId { get; init; }
     public int? UavId { get; init; }
     public int? GatewayId { get; init; }
+    public int? MaterialSerialId { get; init; }
     public string Code { get; init; } = "";
     public string Name { get; init; } = "";
 }

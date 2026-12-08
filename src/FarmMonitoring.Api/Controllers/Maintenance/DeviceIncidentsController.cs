@@ -18,6 +18,14 @@ public sealed class DeviceIncidentsController(DeviceIncidentService service) : C
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ApiResponse<DeviceIncidentDetail>>> Get(int id, CancellationToken ct)
         => Ok(ApiResponse<DeviceIncidentDetail>.Ok(await service.GetAsync(id, ct)));
+    [HttpGet("{id:int}/eligible-assignments")]
+    [ProducesResponseType<ApiPageResponse<EligibleIncidentAssignment>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiError>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiError>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ApiError>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiError>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApiPageResponse<EligibleIncidentAssignment>>> EligibleAssignments(int id, [FromQuery] PageQuery query, CancellationToken ct)
+        => Ok(ApiPageResponse<EligibleIncidentAssignment>.From(await service.EligibleAssignmentsAsync(id, query, ct)));
     [HttpGet("reportable-contracts")]
     [Authorize(Policy = AccessPolicies.SubmitDeviceIncidents)]
     public async Task<ActionResult<ApiPageResponse<ReportableContract>>> ReportableContracts([FromQuery] PageQuery query, CancellationToken ct)

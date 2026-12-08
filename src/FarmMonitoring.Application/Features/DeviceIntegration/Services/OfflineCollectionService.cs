@@ -208,22 +208,64 @@ public sealed class OfflineCollectionService(IOfflineCollectionRepository reposi
             grant.BootSessionId, evidence.ElapsedMilliseconds, evidence.ObservedRoundTripMilliseconds,
             input.SensorNodeCode, input.ChannelCode, input.SourceRecordKey, input.Value, input.MeasuredAt);
         if (!cryptography.VerifyProof(proofKey, proofInput, evidence.Proof)) return Reject("INVALID_RECORD_PROOF");
-        if (grant.RevokedAt is { } grantRevokedAt && collectedAt >= grantRevokedAt)
-            return Reject("GRANT_REVOKED_BEFORE_COLLECTION");
-        var scopeRevocations = JsonSerializer.Deserialize<OfflineScopeRevocation[]>(grant.ScopeRevocationsJson, JsonOptions) ?? [];
-        if (scopeRevocations.Any(x => x.RegistrationId == scope.RegistrationId && collectedAt >= x.RevokedAt))
-            return Reject("REGISTRATION_REVOKED_BEFORE_COLLECTION");
-        if (!await repository.IsRegistrationValidAtAsync(scope.RegistrationId, input.GatewayId,
-                scope.SensorGatewayId, scope.SensorNodeId, collectedAt, ct))
-            return Reject("REGISTRATION_NOT_VALID_AT_COLLECTION");
+        DateTimeOffset? reviewRemovalAt = null;
+        if (entitlement.Source == nameof(RentalEntitlementSource.Mf01))
+        {
+            if (entitlement.SetupId is not int setupId || entitlement.SerialId is not int serialId)
+                return Reject("GRANT_ENTITLEMENT_SNAPSHOT_MISSING");
+            var installation = await repository.FindSerialInstallationAsync(setupId, serialId, ct);
+            if (installation is null) return Reject("SERIAL_INSTALLATION_NOT_FOUND");
+            if (installation.ReleasedAt is { } removedAt)
+            {
+                if (lower >= removedAt) return Reject("SERIAL_REMOVED_BEFORE_COLLECTION");
+                if (upper >= removedAt) reviewRemovalAt = removedAt;
+            }
+        }
         var mission = await missions.FindAsync(input.MissionId, false, ct);
-        if (mission is null || mission.FarmId != grant.FarmId || mission.GatewayId != grant.GatewayId ||
-            mission.PlanRevision != grant.PlanRevision || mission.LaunchSession != grant.LaunchSession ||
-            (mission.CompletedAt is { } completedAt && collectedAt >= completedAt))
-            return Reject("MISSION_SCOPE_CHANGED");
+        var error = await CollectionAccessErrorAsync(grant, scope, mission, collectedAt, reviewRemovalAt, ct);
+        if (error is not null) return Reject(error);
 
         var proofHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(evidence.Proof)));
-        return new(true, "OFFLINE_GRANT_PROOF_VALID", collectedAt, proofHash, grant.Id, uncertaintyMs, entitlement);
+        return new(true, "OFFLINE_GRANT_PROOF_VALID", collectedAt, proofHash, grant.Id, uncertaintyMs, entitlement, reviewRemovalAt);
+    }
+
+    // The original signed grant and proof were checked before the reading entered review.
+    public async Task<bool> ConfirmCollectionAsync(SerialTimeReview review, DateTimeOffset verifiedAt, CancellationToken ct)
+    {
+        var reading = review.Reading;
+        if (reading.OfflineGrantId is not Guid grantId || reading.HistoricalSetupId is not int setupId ||
+            reading.HistoricalSerialId is not int serialId) return false;
+        var grant = await repository.FindAsync(grantId, ct);
+        if (grant is null || grant.GatewayId != reading.GatewayId || grant.MissionId != reading.MissionId ||
+            grant.FarmId != reading.HistoricalFarmId || verifiedAt >= grant.ExpiresAt) return false;
+
+        var scopes = JsonSerializer.Deserialize<OfflineChannelScope[]>(grant.ScopeJson, JsonOptions) ?? [];
+        var scope = scopes.SingleOrDefault(s => s.SensorChannelId == reading.SensorChannelId &&
+            s.SensorNodeId == reading.HistoricalSensorNodeId && s.ChannelCode == reading.HistoricalChannelCode &&
+            s.FarmId == reading.HistoricalFarmId && s.ZoneId == reading.HistoricalZoneId);
+        if (scope is null || verifiedAt < scope.ValidFrom || verifiedAt >= scope.ValidUntil) return false;
+        var installation = await repository.FindSerialInstallationAsync(setupId, serialId, ct);
+        if (installation?.ReleasedAt != review.RemovedAt || verifiedAt >= review.RemovedAt) return false;
+        var mission = await missions.FindAsync(grant.MissionId, true, ct);
+        if (mission is null || await CollectionAccessErrorAsync(grant, scope, mission, verifiedAt, null, ct) is not null) return false;
+        SyncService.StartScheduledMission(missions, mission, grant.GatewayId, verifiedAt, clock.GetUtcNow());
+        return true;
+    }
+
+    private async Task<string?> CollectionAccessErrorAsync(OfflineCollectionGrant grant, OfflineChannelScope scope, Mission? mission,
+        DateTimeOffset collectedAt, DateTimeOffset? removalUnderReview, CancellationToken ct)
+    {
+        if (grant.RevokedAt is { } revoked && collectedAt >= revoked) return "GRANT_REVOKED_BEFORE_COLLECTION";
+        var revocations = JsonSerializer.Deserialize<OfflineScopeRevocation[]>(grant.ScopeRevocationsJson, JsonOptions) ?? [];
+        if (revocations.Any(x => x.RegistrationId == scope.RegistrationId && collectedAt >= x.RevokedAt &&
+                x.RevokedAt != removalUnderReview)) return "REGISTRATION_REVOKED_BEFORE_COLLECTION";
+        if (!await repository.IsRegistrationValidAtAsync(scope.RegistrationId, grant.GatewayId,
+                scope.SensorGatewayId, scope.SensorNodeId, collectedAt, removalUnderReview, ct))
+            return "REGISTRATION_NOT_VALID_AT_COLLECTION";
+        if (mission is null || mission.FarmId != grant.FarmId || mission.GatewayId != grant.GatewayId ||
+            mission.PlanRevision != grant.PlanRevision || mission.LaunchSession != grant.LaunchSession ||
+            (mission.CompletedAt is { } completedAt && collectedAt >= completedAt)) return "MISSION_SCOPE_CHANGED";
+        return null;
     }
 
     private OfflineGrantResponse ToResponse(OfflineCollectionGrant grant)

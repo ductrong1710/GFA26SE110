@@ -81,7 +81,7 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
         var gateway = new Gateway { CreatedAt = clock.GetUtcNow() };
         Apply(gateway, request);
         repository.AddGateway(gateway);
-        History(gateway, "REGISTERED", $"Equipment registered; assigned UAV: {gateway.UavId?.ToString() ?? "none"}.");
+        History(gateway, "REGISTERED", $"Đã đăng ký thiết bị. UAV được gán: {gateway.UavId?.ToString() ?? "chưa gán"}.");
         await repository.SaveAsync(ct);
         return ToResponse(gateway);
     }
@@ -92,7 +92,7 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
         if (gateway.GatewayType != request.GatewayType)
             History(gateway, "TYPE_CHANGED", $"Loại bộ thu: {gateway.GatewayType} → {request.GatewayType}.");
         History(gateway, gateway.UavId != request.UavId ? "TRANSFERRED" : "UPDATED",
-            $"Assigned UAV: {gateway.UavId?.ToString() ?? "none"} → {request.UavId?.ToString() ?? "none"}.");
+            $"UAV được gán: {gateway.UavId?.ToString() ?? "chưa gán"} → {request.UavId?.ToString() ?? "chưa gán"}.");
         Apply(gateway, request);
         gateway.UpdatedAt = clock.GetUtcNow();
         await repository.SaveAsync(ct);
@@ -132,7 +132,7 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
         {
             Gateway = gateway, ActorId = actor, CreatedAt = now,
             Action = uavId is null ? "UNASSIGNED" : previous is null ? "ASSIGNED" : "TRANSFERRED",
-            Note = $"Assigned UAV: {previous?.ToString() ?? "none"} → {uavId?.ToString() ?? "none"}."
+            Note = $"UAV được gán: {previous?.ToString() ?? "chưa gán"} → {uavId?.ToString() ?? "chưa gán"}."
         };
     }
     public async Task<IReadOnlyList<AssetHistoryResponse>> HistoryAsync(int id, bool uav, CancellationToken ct)

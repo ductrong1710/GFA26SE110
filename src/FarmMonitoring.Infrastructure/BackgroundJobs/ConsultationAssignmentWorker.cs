@@ -21,6 +21,7 @@ public sealed class ConsultationAssignmentWorker(IServiceScopeFactory scopes, Ti
                     await scope.ServiceProvider.GetRequiredService<IConsultationRepository>().ExpireAssignmentsAsync(stoppingToken);
                     await scope.ServiceProvider.GetRequiredService<ISiteVisitRepository>().MarkOverdueVisitsAsync(stoppingToken);
                     await scope.ServiceProvider.GetRequiredService<IInstallationJobRepository>().ExpireAssignmentsAsync(clock.GetUtcNow(), stoppingToken);
+                    await scope.ServiceProvider.GetRequiredService<IServiceJobRepository>().ExpireInvitationsAsync(clock.GetUtcNow(), stoppingToken);
                     await scope.ServiceProvider.GetRequiredService<IInstallationFieldRepository>().WarnOverrunsAsync(clock.GetUtcNow(), stoppingToken);
                 }
                 catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
