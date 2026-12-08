@@ -3,9 +3,19 @@ import assert from 'node:assert/strict'
 import { createFarmWorkspace, updateFarmWorkspace, getDeletionBlock } from '../src/data/mock/farmWorkspace.js'
 import { getAdminDashboard } from '../src/data/mock/adminDashboard.js'
 import { getFarmOwnerDashboard } from '../src/data/mock/farmOwnerDashboard.js'
+import { resolveSelectedZone } from '../src/pages/app/farmSelection.js'
 
 const values = { name: 'Test Farm', description: 'New growing site', location: 'Can Tho', latitude: 10.1, longitude: 105.7, areaHectares: 4 }
 const change = (state, operation, allowed = true) => updateFarmWorkspace(state, { ...operation, userId: 1 }, allowed)
+
+test('deep-linked zone selection only resolves zones belonging to the displayed farm', () => {
+  const zones = [{ id: 11, farmId: 1, name: 'Zone A' }, { id: 12, farmId: 1, name: 'Zone B' }]
+  assert.equal(resolveSelectedZone(zones, null, '12', true), zones[1])
+  assert.equal(resolveSelectedZone(zones, 11, '999', true), zones[0])
+  assert.equal(resolveSelectedZone(zones, null, '22', true), zones[0])
+  assert.equal(resolveSelectedZone(zones, null, null, false), zones[0])
+  assert.equal(resolveSelectedZone([], null, '999', true), null)
+})
 
 test('geographic mock CRUD keeps boundaries and rejects farm shrink around existing zones', () => {
   const box = (x, y, size) => ({ type: 'Polygon', coordinates: [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]] })
