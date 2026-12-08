@@ -323,6 +323,8 @@ public sealed partial class InstallationFieldRepository
             if (geometry?.ReadyFor(layout.Zones.Select(x => x.Id)) != true)
                 throw new ConflictException("Báo cáo chưa đủ ranh giới thực tế hoặc còn sai lệch phạm vi thuê. Hãy yêu cầu chỉnh sửa.");
         }
+        if (input.Accept && row.FieldComplete == true && scope.Request.RentalSupplementId is null && scope.Crop is null && geometry is not null)
+            await SynchronizeApprovedGeometryAsync(scope, row, snapshot!, geometry, now, ct);
         row.ReviewedByUserId = actor;
         row.ReviewedAt = now;
         row.ReviewNote = note;
@@ -336,5 +338,71 @@ public sealed partial class InstallationFieldRepository
             $"Nhiệm vụ #{jobId}: {(input.Accept ? "Admin đã xác nhận báo cáo." : $"Cần chỉnh sửa. {note}")}", now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    private async Task SynchronizeApprovedGeometryAsync(Scope scope, InstallationReport report, ReportSnapshot snapshot,
+        InstallationGeometry geometry, DateTimeOffset now, CancellationToken ct)
+    {
+        var layout = await LayoutAsync(scope, ct);
+        if (geometry.FarmId != scope.Request.FarmId || geometry.Zones.Any(zone => layout.Zones.All(item => item.Id != zone.ZoneId)))
+            throw new ConflictException("Hình học trong báo cáo không thuộc phạm vi nông trại đang duyệt.");
+
+        var actualFarm = geometry.Farm?.Boundary is { } farmBoundary
+            ? BoundaryGeometry.Normalize(farmBoundary)
+            : null;
+        var actualZones = geometry.Zones.Where(zone => zone.Shape.ConfirmedOnSite && zone.Shape.Boundary is not null).ToArray();
+        InstallationGeometryValidation.ValidateTopology(actualFarm, actualZones);
+
+        var farm = await db.Farms.SingleAsync(item => item.Id == scope.Request.FarmId, ct);
+        var surveyReadOnly = snapshot.SurveyGeometry?.FarmReadOnly == true;
+        var farmUpdatedFromReport = false;
+        if (!surveyReadOnly && geometry.Farm is { ConfirmedOnSite: true, Boundary: not null } &&
+            (farm.UpdatedAt is null || farm.UpdatedAt <= report.CreatedAt))
+        {
+            farm.BoundaryGeoJson = BoundaryGeometry.Serialize(actualFarm);
+            (farm.Latitude, farm.Longitude) = BoundaryGeometry.Center(actualFarm!);
+            farm.UpdatedAt = now;
+            farmUpdatedFromReport = true;
+        }
+
+        var zoneIds = actualZones.Select(zone => zone.ZoneId).ToArray();
+        var zones = await db.Zones.Where(item => item.FarmId == scope.Request.FarmId && zoneIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id, ct);
+        var updatedZoneIds = new HashSet<int>();
+        foreach (var row in actualZones)
+        {
+            if (!zones.TryGetValue(row.ZoneId, out var zone))
+                throw new ConflictException("Zone trong báo cáo không còn thuộc nông trại đang duyệt.");
+            var boundary = BoundaryGeometry.Normalize(row.Shape.Boundary);
+            BoundaryGeometry.EnsureInside(boundary, actualFarm ?? BoundaryGeometry.Deserialize(farm.BoundaryGeoJson));
+            if (zone.UpdatedAt is not null && zone.UpdatedAt > report.CreatedAt) continue;
+            zone.BoundaryGeoJson = BoundaryGeometry.Serialize(boundary);
+            (zone.CenterLatitude, zone.CenterLongitude) = BoundaryGeometry.Center(boundary!);
+            zone.UpdatedAt = now;
+            updatedZoneIds.Add(zone.Id);
+        }
+
+        var nodePositions = snapshot.Devices.Where(device => device.Passed && device.PositionConfirmed && device.SensorNodeId is not null &&
+                device.ZoneId is not null && device.Latitude is >= -90 and <= 90 && device.Longitude is >= -180 and <= 180)
+            .GroupBy(device => device.SensorNodeId!.Value).Select(group => group.Last()).ToArray();
+        var nodeIds = nodePositions.Select(device => device.SensorNodeId!.Value).ToArray();
+        var nodes = await db.SensorNodes.Include(node => node.Zone)
+            .Where(node => nodeIds.Contains(node.Id) && node.Zone.FarmId == scope.Request.FarmId).ToDictionaryAsync(node => node.Id, ct);
+        foreach (var device in nodePositions)
+        {
+            if (!nodes.TryGetValue(device.SensorNodeId!.Value, out var node)) continue;
+            if (node.ZoneId != device.ZoneId || node.UpdatedAt is not null && node.UpdatedAt > report.CreatedAt) continue;
+            if (!updatedZoneIds.Contains(node.ZoneId) && zones.TryGetValue(node.ZoneId, out var zone) &&
+                zone.UpdatedAt is not null && zone.UpdatedAt > report.CreatedAt) continue;
+            var zoneUpdatedFromReport = updatedZoneIds.Contains(node.ZoneId);
+            var zoneBoundary = zoneUpdatedFromReport
+                ? actualZones.Single(item => item.ZoneId == node.ZoneId).Shape.Boundary
+                : BoundaryGeometry.Deserialize(node.Zone.BoundaryGeoJson);
+            var effectiveFarm = farmUpdatedFromReport ? actualFarm : BoundaryGeometry.Deserialize(farm.BoundaryGeoJson);
+            if (zoneBoundary is not null && !BoundaryGeometry.Covers(zoneBoundary, device.Latitude!.Value, device.Longitude!.Value)) continue;
+            if (effectiveFarm is not null && !BoundaryGeometry.Covers(effectiveFarm, device.Latitude!.Value, device.Longitude!.Value)) continue;
+            node.Latitude = device.Latitude;
+            node.Longitude = device.Longitude;
+            node.UpdatedAt = now;
+        }
     }
 }
