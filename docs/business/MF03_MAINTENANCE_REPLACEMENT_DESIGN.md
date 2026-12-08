@@ -288,6 +288,25 @@ Checkout Backend lúc rà soát còn có thay đổi B9.8 đang làm. `Installat
 
 **Kiểm chứng ngày 08/12/2026.** Ở Frontend, 14/14 ca Vitest và ca Edge `service-job-navigation.spec.js` đạt với API mô phỏng. Edge kiểm điều hướng ở dashboard KTV, trang danh sách, hồ sơ sự cố và lịch sử bảo trì, gồm tải lại, quay lại và lỗi quyền. Đã đối chiếu phạm vi đọc, người bắt đầu và revision trong repository. Kiểm thử trình duyệt xuyên suốt với Backend thật của bước này còn `UNVERIFIED`. [Phạm vi và chuyển trạng thái của Backend](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/ServiceJobRepository.cs)
 
+<a id="mf03-14"></a>
+
+#### MF03-14 · Chi phí, chứng từ và quyết định theo phiên bản · `IMPLEMENTED`
+
+1. Khi công việc ở `IN_PROGRESS` hoặc `REWORK`, KTV được giao lập phương án. Nhập ghi chú (tối đa 2.000 ký tự). Có thể để trống danh sách linh kiện. Mỗi dòng có một giá đã công bố, số lượng 1–1.000, lựa chọn bảo hành và lý do (tối đa 1.000 ký tự). Tổng dự kiến phản ánh lựa chọn trên form. Khi lưu, Backend chụp tên, revision giá, đơn giá, số lượng, bảo hành và lý do. KTV và Admin xem lại từng dòng cùng tổng đã lưu. Dòng bảo hành giữ đơn giá gốc và có thành tiền 0 VNĐ.
+2. Admin duyệt hoặc trả phương án kèm ghi chú. Khi thực hiện phương án đã duyệt, KTV đính kèm thỏa thuận đã ký. Khi thay thiết bị theo hợp đồng giấy, bổ sung cả ảnh sê-ri cũ và mới. Sau khi thực hiện, KTV nộp nguyên nhân, công việc, linh kiện và ghi chú (mỗi trường 1–4.000 ký tự), nội dung kiểm tra (1–2.000 ký tự), hai kết quả kết nối và vận hành, cùng ảnh biên bản bàn giao đã ký. Backend lưu bản báo cáo mới và chuyển công việc sang `REPORT_SUBMITTED`.
+3. Chủ hợp đồng còn quyền ở Farm mở bản mới nhất và xác nhận. Admin xem xác nhận, chứng từ và hai phép kiểm trên cùng bản. Mỗi quyết định gửi mã báo cáo, revision công việc đang xem và ghi chú 1–2.000 ký tự. Duyệt hợp lệ đóng công việc. Trả báo cáo chuyển sang `REWORK` và lưu lý do trên bản đã trả. Khi mở bản lịch sử, người xem đọc kết quả, thời điểm và ghi chú của chính bản đó.
+
+| Tình huống | Thông báo hoặc thao tác tiếp theo | Tác động dữ liệu |
+|---|---|---|
+| KTV thiếu thỏa thuận, ảnh sê-ri bắt buộc hoặc biên bản ký | Nút ghi nhận hoặc gửi báo cáo bị khóa. KTV thêm ảnh vào đúng nhóm chứng từ rồi gửi. | Bản nháp ở trình duyệt, hồ sơ chưa chuyển trạng thái. |
+| Admin mở bản mới nhất còn thiếu điều kiện | Giao diện liệt kê từng lý do, ví dụ “Thiếu biên bản bàn giao đã ký.” hoặc “Kiểm tra vận hành chưa đạt.” Admin có thể chờ xác nhận hoặc nhập lý do và chọn **Yêu cầu làm lại dịch vụ** ở `REPORT_SUBMITTED` hoặc `OWNER_CONFIRMED`. | Xem lý do chỉ đọc dữ liệu. Khi trả thành công, KTV xử lý và nộp bản mới. |
+| Lưu phương án, bằng chứng hoặc báo cáo gặp `409` | KTV hoặc Admin đọc lỗi từ API, chọn **Đọc lại công việc và phương án hiện tại**, đối chiếu trạng thái trước khi gửi lại. Nếu công việc hết điều kiện nộp, KTV còn quyền có thể đối chiếu bản báo cáo nháp trong hồ sơ đang mở. | Lệnh bị từ chối không ghi dữ liệu. Giữ nháp và ảnh trong phiên mở hồ sơ, kể cả khi tải lại dữ liệu bằng nút này. |
+| Quyết định báo cáo gặp `409` | Owner hoặc Admin chọn **Đọc lại công việc và danh sách báo cáo**, mở đúng phiên bản và đọc trước khi quyết định tiếp. Ghi chú nháp của bản cũ xem được trên bản đó. | Không tự gửi lại lệnh hoặc chuyển ghi chú sang bản mới. |
+
+**Nguồn và giới hạn.** [Ảnh chụp giá và chứng từ](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/OperationsRepository.cs) · [Điều kiện quyết định và chuyển trạng thái](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/ServiceReportRepository.cs). Bản nháp chỉ tồn tại khi hồ sơ còn mở trong phiên giao diện. Kiểm thử xuyên suốt với Backend thật cho bước này còn `UNVERIFIED`.
+
+**Kiểm chứng ngày 08/12/2026.** 17/17 ca Vitest Frontend đạt với API mô phỏng, gồm giữ ảnh và nội dung báo cáo sau `409`, gửi lại theo revision vừa đọc và giữ ghi chú đúng bản. Ca Edge `service-report-review.spec.js` đạt với API mô phỏng, gồm đổi giá niêm yết, dòng bảo hành, yêu cầu chữ ký, hai phép kiểm và bản bị trả. Đã kiểm màn quyết định ở 1440, 768 và 390 px.
+
 ### 6.3. KTV và Admin chuẩn bị thiết bị
 
 1. KTV đề xuất các dòng SKU và lượng cần dùng, lượng dự phòng có lý do, và vật tư nếu có trong danh mục hiện hành. Gắn yêu cầu với đúng chuyến, HQ/kho và người nhận. Nếu chỉ kiểm tra hoặc sửa tại chỗ không cần thiết bị, lưu xác nhận không cần cấp để công tác đi tiếp. Không tạo xuất kho giả cho trường hợp này.
