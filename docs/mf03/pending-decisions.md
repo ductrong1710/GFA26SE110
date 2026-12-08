@@ -119,16 +119,18 @@ Mốc nhận vật tư thuộc phần liên quan MF03-19, cần quyết định 
 |---|---|---|---|---|
 | Integration | P2 | Blocked | Chủ nghiệp vụ + phụ trách kho | 1–3 giờ |
 
-**Vị trí và dữ liệu.** Đặc tả MF03 các mục chuyến bổ sung, thực thu và hoàn kho. Đối chiếu `StockMovement` và bàn giao của MF01.
+**Bàn giao MF03 · `DESIGNED`.** Trong repo Backend, mục `mf03-35` của `docs/business/MF03_MAINTENANCE_REPLACEMENT_DESIGN.md` ghi tác nhân, dữ liệu theo lượt, xử lý ngoại lệ và ma trận mười tình huống. Phần đã chốt theo mục 9 và 12 có hai hành trình.
 
-**Các bước**
+1. **Thiếu spare.** KTV ghi việc đã làm, hạng mục còn lỗi và nhu cầu cấp bổ sung. Owner xem tiến độ. Admin kiểm mốc về HQ, lịch KTV, phạm vi và vật tư rồi điều phối lượt tiếp theo trên cùng công việc dịch vụ. Chỉ mời nghiệm thu sau khi đã kiểm đạt toàn bộ phạm vi. Chuyến của nhiệm vụ lắp đặt ở MF03-27 có hồ sơ nguồn riêng.
+2. **Về HQ và thực thu.** KTV đối chiếu serial đã xuất và serial lỗi đã tháo. Kho cần xác nhận từng dòng thực nhận, tình trạng và kết quả kiểm trước khi trả hàng đủ điều kiện về tồn khả dụng. Serial đã lắp ở Farm, hàng lỗi và hàng còn thiếu đều nằm ngoài lượng có thể cấp. Người nhận có thể bổ sung chứng từ nhận muộn trên dòng còn mở.
 
-1. Chốt ai xác nhận thực thu, thời điểm về HQ, quyền xử lý serial mất/hỏng, điều kiện trở lại khả dụng và cách theo dõi phần còn thiếu.
-2. Chốt vật tư không có nguồn tồn theo serial, thiết bị mượn, khác SKU và bồi thường; xác định khi nào phải điều chỉnh phương án/hợp đồng.
+| Bên cần quyết định | Đầu ra còn `PENDING` |
+|---|---|
+| Admin và phụ trách kho | Người được ký thực nhận và duyệt khả dụng, bằng chứng kiểm, hạn theo dõi thiếu và căn cứ đóng dòng mất/hỏng/tráo. |
+| Chủ nghiệp vụ, phụ trách kho và hợp đồng | Nguồn tồn theo lượng cho vật tư không có serial, điều kiện và người duyệt cho mượn, đổi khác SKU, bồi thường hoặc điều chỉnh hợp đồng. |
+| Phụ trách lịch dùng chung phối hợp với MF03 | Điểm nối chuyến dịch vụ với lịch bận và mốc về HQ, giữ lịch sử nhiều lượt trên cùng `ServiceJob`. |
 
-**Nghiệm thu.** Mỗi trường hợp có người chịu trách nhiệm, điểm tích hợp, dữ liệu tác động, bước tiếp và bằng chứng nghiệm thu.
-
-**Kiểm thử hoặc bằng chứng.** Đối chiếu ví dụ manifest thiếu serial, trả trễ, chờ sửa, không có spare và hạng mục còn mở sau chuyến.
+**Mức triển khai.** Chi tiết phiếu MF03 đã có chứng từ xuất `issueMovementId`. Dấu `ReconciliationRequired` ghi nhận yêu cầu đối soát khi đổi KTV hoặc đóng việc. Để xác nhận hàng về kho còn cần chứng từ thực nhận theo serial. Hai ca T08/T10 chưa có kết quả chạy cho MF03-35. [Điều kiện nghiệm thu cuối phase](phase-06-acceptance.md#mf03-35)
 
 ## Bàn giao
 

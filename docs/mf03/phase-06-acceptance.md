@@ -153,8 +153,6 @@ Bộ B/C đạt 5/5 trên Edge với TestMailbox. Bộ xử lý đến hạn th�
 
 **MF03-32 · `TESTED`.** Trên Edge và DB tạm `farm_auth_tests_d6cf506cc98694ab`, cả bốn lượt baseline, FE cũ/API mới, FE mới/API mới và quay lui FE đều đạt. 24 hàng lịch sử trong 10 bảng khớp giá trị gốc, giữ đủ 43 khóa ngoại gốc. Trên FE cũ, Admin gửi biểu mẫu một mốc nhận HTTP 400, thấy lỗi ba mốc bằng tiếng Việt và sự cố vẫn mở để phân công trên FE mới. Ảnh `legacy-assignment-error.png` và bốn tệp `upgrade-evidence.json` ở `.local/paid-browser-farm_auth_tests_d6cf506cc98694ab/`. Ca quay lui dùng lại bundle FE cũ trên schema đã nâng cấp. Hạ schema còn `UNVERIFIED`. [Ca nâng cấp](../../e2e/mf03-upgrade.spec.js) · [Nghiệp vụ và bằng chứng xử lý hạn phản hồi](pending-decisions.md#mf03-32)
 
-**Quyết định tiếp theo.** MF03-34 đã hoàn tất luồng phần mềm và kiểm chứng theo SKU. MF03-35 chờ chủ nghiệp vụ và phụ trách kho chốt chuyến bổ sung, thực thu và vật tư ngoại lệ. [Phạm vi, điểm tích hợp và ca nghiệm thu 32–35](pending-decisions.md)
-
 <a id="mf03-33"></a>
 
 ### MF03-33 · Báo giá và nghiệm thu sửa chữa điện tử · `TESTED`
@@ -173,4 +171,17 @@ Chủ hợp đồng có quyền tại Farm quyết định theo bản báo giá 
 1. KTV mở công việc, chọn serial đã duyệt xuất, ghi tháo, xác nhận lắp. Khoảng giữa hai mốc hiển thị chờ lắp. Form UAV/gateway yêu cầu mã đã đăng ký, cảm biến dùng node cũ. Vị trí mặc định theo hồ sơ. Nếu điều chỉnh, phải nhập đủ hai tọa độ hợp lệ. Khi chờ ACK, KTV có thể ghi bằng chứng, đọc lại xác nhận và tiếp tục sau khi đủ hai ACK mỗi cụm.
 2. Trên Edge với API giả lập, KTV nhập và nộp báo cáo, Owner xem đúng phiên bản, Admin duyệt cuối. Ca đối soát kiểm dữ liệu rỗng, tải lại sau lỗi, giờ thu sai/đúng đến microsecond, bảo vệ bản nháp và quyết định duyệt/loại. Hai kịch bản đạt trên Edge tại 1440, 768 và 390 px. Ảnh sau sửa ở `.local/mf03-34-review/final/`. [Thay serial](../../e2e/service-serial-replacement.spec.js) · [Đối soát](../../e2e/serial-time-review.spec.js)
 3. API Backend trên PostgreSQL tạm với TestMailbox đã kiểm hành trình cho cảm biến, UAV, gateway cảm biến và gateway UAV nối hai Zone, gồm chặn thiếu ACK, chặn duyệt sớm, cấp quyền tại mốc duyệt và gửi lại quyết định cuối. Ca UAV có lịch Mission xác minh chặn lắp và giữ nguyên dữ liệu. Phần cứng thật, hạn ACK và các ngưỡng chất lượng riêng theo SKU cần bằng chứng MF02/KTV tại vườn.
+
+<a id="mf03-35"></a>
+
+### MF03-35 · Nghiệm thu chuyến bổ sung và đối soát kho · `UNVERIFIED`
+
+Đã bàn giao thiết kế và đối chiếu nguồn phiếu xuất. Hai ca dưới đây cần chạy khi có luồng chuyến dịch vụ và chứng từ kho. [Phạm vi và đầu mối còn chờ](pending-decisions.md#mf03-35)
+
+| Ca | Thao tác cần kiểm | Bằng chứng để kết luận đạt |
+|---|---|---|
+| T08 · Thiếu spare | KTV xử lý được một hạng mục, ghi phần còn lỗi và nhu cầu cho lượt sau. Admin thử xếp lượt khi KTV chưa về, sau đó tạo lượt hai khi đủ điều kiện. Hai Admin cùng gửi lệnh tạo. KTV hoàn tất và gửi nghiệm thu. | Cùng ID sự cố và công việc. Đúng hai lượt, mỗi lượt có lịch và vật tư truy vết được. Owner xem được tiến độ sau lượt đầu và chỉ nhận yêu cầu nghiệm thu khi đủ kết quả kiểm. |
+| T10 · HQ và thực thu | Theo dõi một serial đã lắp, một spare tốt, một serial lỗi đã tháo và một dòng nhận trễ. Thử bảng kê trùng/sai serial, xác nhận sai quyền, gửi lại biên nhận và nhận muộn sau khi duyệt báo cáo. | Đối chiếu mốc về HQ, mốc thực nhận, kiểm định và movement theo serial. Bảng kê sai được sửa trước khi ghi. Chỉ hàng thực nhận đủ điều kiện làm tăng tồn đúng một lần. Dòng thiếu truy được đến biên nhận muộn. |
+
+Khi chạy trên API thật với DB tạm và hộp thư kiểm thử, lưu ID hồ sơ, lượt, phiên bản, chứng từ và tồn trước/sau cùng ảnh Edge 1440/768/390 px theo vai trò. Ghi riêng kết quả dùng fixture và xác minh tại kho thực tế.
 

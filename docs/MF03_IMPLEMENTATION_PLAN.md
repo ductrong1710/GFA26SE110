@@ -13,7 +13,7 @@
 | 4 | [Phiếu vật tư theo Service Job](mf03/phase-04-materials.md) | Giữ lượng, duyệt serial, xuất đúng một lần qua kho chung |
 | 5 | [Gợi ý lịch lắp bổ sung](mf03/phase-05-installation-return.md) | Có ngày có căn cứ hoặc lý do cần Admin sắp lịch |
 | 6 | [E2E, nâng cấp và bàn giao](mf03/phase-06-acceptance.md) | Bằng chứng theo actor, commit, môi trường và dữ liệu cũ |
-| Chờ | [Quyết định 32–35](mf03/pending-decisions.md) | Người phụ trách, phần cần chốt và bộ ca nghiệm thu |
+| Sau MVP | [Quyết định 32–35](mf03/pending-decisions.md) | 32–34 đã hoàn tất. Phiếu 35 đã có bàn giao MF03, còn chờ quyết định của chủ nghiệp vụ và kho. |
 
 ## A. Hiện trạng tại mốc lập kế hoạch
 
@@ -100,7 +100,7 @@ Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF0
 | [MF03-32](mf03/pending-decisions.md#mf03-32) | Sau MVP | Integration | Quy tắc lịch ba mốc và KTV nhận hoặc từ chối | P1 | Done | Chủ nghiệp vụ + Admin điều phối |
 | [MF03-33](mf03/pending-decisions.md#mf03-33) | Sau MVP | Integration | Quyền về phí, Owner phản ánh nghiệm thu và chứng từ điện tử | P1 | Done | Sửa tại chỗ, giữ serial |
 | [MF03-34](mf03/pending-decisions.md#mf03-34) | Sau MVP | Integration | Thay serial điện tử cùng SKU và truy vết dữ liệu | P1 | Done | MF01 + MF02 + KTV/QA |
-| [MF03-35](mf03/pending-decisions.md#mf03-35) | Chờ | Integration | Chuyến bổ sung dịch vụ, hoàn kho ngoại lệ và phạm vi vật tư | P2 | Blocked | Chủ nghiệp vụ + phụ trách kho |
+| [MF03-35](mf03/pending-decisions.md#mf03-35) | Sau MVP | Integration | Đã bàn giao thiết kế chuyến bổ sung, đối soát theo serial và ca T08/T10 | P2 | Blocked | Chờ quyền thực thu, tiêu chí nhập lại và chính sách vật tư ngoại lệ |
 
 ## F. Ma trận tích hợp API
 
