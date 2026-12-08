@@ -75,7 +75,7 @@
 | [MF03-09](mf03/phase-02-assignment.md#mf03-09) | 2 | BE | Trả các assignment legacy hợp lệ của Farm | P1 | Done | 04 |
 | [MF03-10](mf03/phase-02-assignment.md#mf03-10) | 2 | FE | Admin chọn thiết bị đã xác định | P1 | Done | 09 |
 | [MF03-11](mf03/phase-02-assignment.md#mf03-11) | 2 | FE | Lọc KTV rảnh bằng thời gian thực sự sẽ lưu | P0 | Partial | 01 |
-| [MF03-12](mf03/phase-02-assignment.md#mf03-12) | 2 | Test | Kiểm tranh lịch và hai nguồn bảo trì | P0 | Partial | 10, 11 |
+| [MF03-12](mf03/phase-02-assignment.md#mf03-12) | 2 | Test | Kiểm tranh lịch và hai nguồn bảo trì | P0 | Done | 10, 11 |
 | [MF03-13](mf03/phase-03-service-job.md#mf03-13) | 3 | FE | Mở đúng Service Job từ URL và dashboard KTV | P0 | Partial | 11 |
 | [MF03-14](mf03/phase-03-service-job.md#mf03-14) | 3 | FE | Làm rõ giá, bằng chứng và bản report đang quyết định | P1 | Partial | 13 |
 | [MF03-15](mf03/phase-03-service-job.md#mf03-15) | 3 | Test | Khóa quy tắc hiện hành từ plan đến đóng job | P0 | Partial | 13, 14 |

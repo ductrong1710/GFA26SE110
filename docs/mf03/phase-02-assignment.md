@@ -88,7 +88,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| Test | P0 | Partial | 10, 11 | 2–4 giờ |
+| Test | P0 | Done | 10, 11 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** `TechnicianCalendar`, `ServiceJobRepository`, `MaintenanceDueRepository`; BE `MaintenanceDueTests.cs`, `OperationalWorkflowTests.cs`.
 
@@ -100,6 +100,10 @@
 **Nghiệm thu.** Mỗi incident có tối đa một job; mỗi lịch có đúng hiệu ứng theo loại. Không sinh thêm bản ghi trên lần worker lặp.
 
 **Kiểm thử hoặc bằng chứng.** Ghi trạng thái HTTP, số bản ghi, người nhận trong mailbox tạm. Kiểm regress lịch lắp/thu hồi theo ca tích hợp hiện có.
+
+**Kết quả ngày 08/12/2026 · `TESTED` ở Backend.** Sáu ca tích hợp đạt trên PostgreSQL tạm với TestMailbox. Hai Admin gửi lệnh đồng thời cho cùng sự cố, hoặc cho hai sự cố khác nhau với cùng KTV lúc 01:00 và 15:00 trong một ngày Việt Nam. Mỗi ca nhận một `201`, một `409`, lưu một công việc và gửi một email phân công cho KTV, một email xếp lịch cho chủ hợp đồng. Đổi lịch bằng phiên bản cũ hoặc khi KTV chưa về HQ trả `409`. KTV khác bấm bắt đầu nhận `403`.
+
+Với lịch thiết bị hợp đồng giấy, xử lý lại cùng kỳ vẫn chỉ có một công việc và một lượt bảo trì cho thiết bị. Với lịch Zone điện tử, cùng kỳ chỉ có một lượt nhắc, thông báo web cho Admin và chủ hợp đồng, không sinh công việc hay email. Hai ca hồi quy lịch lắp đặt và thu hồi cũng đạt. Kịch bản Edge hai Admin của MF03-11 còn `UNVERIFIED`, dành cho đợt kiểm thử toàn luồng.
 
 ## Bàn giao
 
