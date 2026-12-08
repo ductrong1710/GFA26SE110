@@ -326,6 +326,18 @@ Frontend đạt 6/6 ca Vitest dùng API mô phỏng trong hai nhóm `service-rep
 3. Khi tới mốc nhận/chuẩn bị, lịch vẫn hợp lệ và KTV đã về từ chuyến trước, KTV khai serial theo lượng đã duyệt. Kiểm đúng SKU theo mã sản phẩm kho, đúng HQ/kho, serial khả dụng, chưa bị giữ/xuất cho việc khác và không trùng trong danh sách. Lần duyệt thứ hai của Admin chốt danh sách serial và xuất kho qua ledger chung. Kiểm lại trước khi ghi xuất. Yêu cầu thiếu/sai/bị cấp cạnh tranh phải tải lại, không xuất một phần ngoài quyết định.
 4. KTV có thể dùng spare đã duyệt, đã xuất cho chuyến và đúng SKU trong phạm vi phê duyệt. Ghi việc sử dụng tại Farm. Không cần duyệt riêng mỗi lần dùng spare hợp lệ. Nếu vượt lượng hoặc khác SKU, đưa vào điều chỉnh hoặc xin cấp bổ sung. Giữ nguyên phương án và điều khoản thuê hiện hành cho tới khi quy trình tương ứng được phê duyệt. [Quy trình kho MF01](MF01_BUSINESS_WORKFLOWS.md#uc-013) · [Mốc và kiểm serial](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationStockRepository.cs#L106-L194) · [Duyệt và xuất](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationStockRepository.cs#L232-L326)
 
+<a id="mf03-16"></a>
+
+#### MF03-16 · Dữ liệu phiếu vật tư · `IMPLEMENTED` ở tầng lưu trữ
+
+1. Phiếu gắn với một công việc dịch vụ. Khóa gửi duy nhất trong công việc cho phép API tra lại phiếu khi KTV gửi lại. Mỗi bản đề nghị ghi KTV, giờ gửi, lý do và từng SKU với số lượng dương. Trong một phiên bản mỗi SKU chỉ xuất hiện một lần.
+2. Mỗi quyết định của Admin gắn với phiên bản đã xem và bước duyệt lượng hoặc duyệt xuất. Lưu kết quả, giờ duyệt, người duyệt và lý do khi trả. Mỗi lần khai serial gắn đúng dòng phiếu và người chọn. Khi giải phóng, lưu thời điểm để tra cứu lịch sử.
+3. Sổ kho chung có thể liên kết movement với lần cấp serial dịch vụ. DB từ chối hai lượt cấp dịch vụ cùng hiệu lực trên một thiết bị, nguồn movement sai thiết bị hoặc trùng movement xuất trên cùng lần cấp. FK bảo vệ các bản ghi đang được tham chiếu. [Bảng, khóa và migration](../architecture/DATABASE.md#mf03-16--service-material-requests)
+
+**Điểm tích hợp còn chờ.** API tạo/đọc và kiểm quyền KTV theo công việc thuộc MF03-17. Duyệt giữ lượng, đối chiếu cả kho MF01 và MF03 dưới khóa, kiểm SKU của thiết bị và ghi xuất trong giao dịch thuộc MF03-18/19. Hủy hoặc giải phóng khi công việc đổi thuộc MF03-20. Các thao tác này còn `PENDING`.
+
+**Kiểm chứng ngày 08/12/2026 · `TESTED` ở tầng DB.** 2/2 ca PostgreSQL tạm đạt. Sau nâng cấp, phiếu lắp đặt đã duyệt, thiết bị `Issued` và movement có hoặc không có nguồn lắp đặt đều đọc được. DB chặn số lượng 0, trùng SKU, duyệt cùng bước hai lần trên một bản, cấp trùng serial, ghi xuất sai thiết bị hoặc trùng lần xuất và xóa nguồn đã dùng. Có thể cấp lại sau khi giải phóng. Hạ phiên bản thành công khi chưa có phiếu dịch vụ và bị chặn khi đã có lịch sử. [Ca migration và ràng buộc](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialMigrationTests.cs)
+
 ### 6.4. KTV chẩn đoán tại Farm
 
 1. Ghi khởi hành, đến Farm, bắt đầu thao tác và kết thúc thao tác theo chuyến được giao. Xác minh lại Farm, Zone, vị trí, serial, SKU và phạm vi hợp đồng trước khi tác động thiết bị. Báo lệch hiện trạng cho Admin. Với hồ sơ chưa rõ serial, ghi từng hạng mục được kiểm tra, liên kết thiết bị khi xác minh được.

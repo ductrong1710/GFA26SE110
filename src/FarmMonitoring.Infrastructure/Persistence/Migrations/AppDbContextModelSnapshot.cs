@@ -7168,6 +7168,212 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.ToTable("service_job_history", (string)null);
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceMaterialDecision", b =>
+                {
+                    b.Property<int>("RequestId")
+                        .HasColumnType("integer")
+                        .HasColumnName("request_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<string>("Stage")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("stage");
+
+                    b.Property<bool>("Approved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("approved");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("note");
+
+                    b.Property<DateTimeOffset>("ReviewedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<int>("ReviewedById")
+                        .HasColumnType("integer")
+                        .HasColumnName("reviewed_by_id");
+
+                    b.HasKey("RequestId", "Version", "Stage");
+
+                    b.HasIndex("ReviewedById");
+
+                    b.ToTable("service_material_decisions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_service_material_review", "stage IN ('Quantity', 'Issue') AND (approved OR btrim(note) <> '')");
+                        });
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceMaterialLine", b =>
+                {
+                    b.Property<int>("RequestId")
+                        .HasColumnType("integer")
+                        .HasColumnName("request_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer")
+                        .HasColumnName("product_id");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.HasKey("RequestId", "Version", "ProductId");
+
+                    b.HasIndex("ProductId");
+
+                    b.ToTable("service_material_lines", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_service_material_quantity", "quantity > 0");
+                        });
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceMaterialRequest", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ClientRequestId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("client_request_id");
+
+                    b.Property<int>("JobId")
+                        .HasColumnType("integer")
+                        .HasColumnName("job_id");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId", "ClientRequestId")
+                        .IsUnique();
+
+                    b.ToTable("service_material_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_service_material_request", "revision > 0 AND btrim(client_request_id) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceMaterialSerial", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("InventoryDeviceId")
+                        .HasColumnType("integer")
+                        .HasColumnName("inventory_device_id");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer")
+                        .HasColumnName("product_id");
+
+                    b.Property<DateTimeOffset?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_at");
+
+                    b.Property<int>("RequestId")
+                        .HasColumnType("integer")
+                        .HasColumnName("request_id");
+
+                    b.Property<DateTimeOffset>("SelectedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("selected_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<int>("SelectedById")
+                        .HasColumnType("integer")
+                        .HasColumnName("selected_by_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InventoryDeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_service_material_active_serial")
+                        .HasFilter("released_at IS NULL");
+
+                    b.HasIndex("SelectedById");
+
+                    b.HasIndex("RequestId", "Version", "InventoryDeviceId")
+                        .IsUnique();
+
+                    b.HasIndex("RequestId", "Version", "ProductId");
+
+                    b.ToTable("service_material_serials", (string)null);
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceMaterialVersion", b =>
+                {
+                    b.Property<int>("RequestId")
+                        .HasColumnType("integer")
+                        .HasColumnName("request_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<int>("SubmittedById")
+                        .HasColumnType("integer")
+                        .HasColumnName("submitted_by_id");
+
+                    b.HasKey("RequestId", "Version");
+
+                    b.HasIndex("SubmittedById");
+
+                    b.ToTable("service_material_versions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_service_material_version", "version > 0 AND btrim(reason) <> ''");
+                        });
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServicePlan", b =>
                 {
                     b.Property<int>("Id")
@@ -7773,6 +7979,10 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<int?>("ServiceMaterialSerialId")
+                        .HasColumnType("integer")
+                        .HasColumnName("service_material_serial_id");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text");
@@ -7785,7 +7995,17 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("InstallationStockReportId");
 
-                    b.ToTable("stock_movements", (string)null);
+                    b.HasIndex("ServiceMaterialSerialId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_service_material_issue_movement")
+                        .HasFilter("service_material_serial_id IS NOT NULL AND \"Status\" = 'Issued'");
+
+                    b.HasIndex("ServiceMaterialSerialId", "DeviceId");
+
+                    b.ToTable("stock_movements", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_movement_source", "num_nonnulls(\"InstallationStockReportId\", service_material_serial_id) <= 1");
+                        });
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.SurveyZone", b =>
@@ -11303,6 +11523,81 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Navigation("Job");
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceMaterialDecision", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServiceMaterialVersion", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId", "Version")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceMaterialLine", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.InventoryDeviceType", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServiceMaterialVersion", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId", "Version")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceMaterialRequest", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServiceJob", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceMaterialSerial", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.InventoryDevice", null)
+                        .WithMany()
+                        .HasForeignKey("InventoryDeviceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("SelectedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServiceMaterialLine", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId", "Version", "ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceMaterialVersion", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServiceMaterialRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServicePlan", b =>
                 {
                     b.HasOne("FarmMonitoring.Domain.Entities.Gateway", null)
@@ -11460,6 +11755,12 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasOne("FarmMonitoring.Domain.Entities.InstallationStockReport", null)
                         .WithMany()
                         .HasForeignKey("InstallationStockReportId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServiceMaterialSerial", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceMaterialSerialId", "DeviceId")
+                        .HasPrincipalKey("Id", "InventoryDeviceId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Device");

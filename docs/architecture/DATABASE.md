@@ -1287,3 +1287,17 @@ Quantity and serial approvals reuse the installation stock report, rental stock 
 The shared schedule check acquires a PostgreSQL transaction advisory lock per employee and uses Vietnam dates before querying `installation_jobs`, `installation_trips`, retrievals, onsite consultation schedules and `service_jobs`. User row locks continue to protect role checks. The in-transit unique index on `installation_trips` continues to apply. Overnight warnings are ordinary web `notifications`, keyed during the worker transaction by recipient, source trip, affected job and appointment. The worker preserves the underlying schedules and trip milestones.
 
 Migration `20261207031659_B911RentalSupplementDecline` adds the nullable actor FK, timestamp and reason for a decline on `rental_supplement_quotes`. It also preserves the first observed webhook timestamp on `payos_transactions`, separately from the provider payment time and most recent verification time. Historical rows keep nulls for events that were never captured. Requests with verified nonpayment can close `Cancelled` and leave the existing partial unique index for open supplements. Stock and payment evidence remains linked when the request needs reconciliation.
+
+### MF03-16 · Service material requests
+
+Migration `20261208093208_Mf03ServiceMaterials` adds five tables. All references to jobs, catalog entries, inventory devices and users restrict deletion.
+
+| Table | Identity and purpose |
+|---|---|
+| `service_material_requests` | Stable request ID, service job, client submission key unique within the job, current status and concurrency revision. |
+| `service_material_versions` | Primary key `(request_id, version)`. Each submission records its reason, submitting user and time. |
+| `service_material_lines` | One row per product per submission version, with a strictly positive quantity. |
+| `service_material_decisions` | One quantity decision and one issue decision per version. Each records the reviewer, time and outcome. Returning a version requires a note. |
+| `service_material_serials` | Each selection references the exact version and product line, inventory device and selecting user. An inventory device may have one unreleased service claim at a time. Releasing it retains the selection history. |
+
+`stock_movements.service_material_serial_id` is optional. Its composite FK includes the existing device ID so a service movement can only name the selected device. A partial unique index permits one `Issued` movement per service selection. A movement can have an installation source, a service source or neither. The migration does not update existing stock rows. Downgrade requires empty service request history. [Migration](../../src/FarmMonitoring.Infrastructure/Persistence/Migrations/20261208093208_Mf03ServiceMaterials.cs) · [Migration and constraint tests](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialMigrationTests.cs)
