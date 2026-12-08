@@ -5,7 +5,7 @@ manifest=json.loads(Path(__file__).with_name("browser_checkpoints.json").read_te
 for path in sorted({x["path"] for x in manifest}):
     file=source/path
     lines=file.read_text().splitlines()
-    for c in sorted((x for x in manifest if x["path"]==path),key=lambda x:x["after"],reverse=True):
+    for c in sorted((x for x in manifest if x["path"]==path and not x.get("evidenceOnly")),key=lambda x:x["after"],reverse=True):
         i=c["after"]
         assert lines[i-1]==c["anchor"], (path,c["tc"],lines[i-1])
         marker=('console.log("REPORT5_TC_PASS '+c["tc"]+'")') if c["tc"] else ""

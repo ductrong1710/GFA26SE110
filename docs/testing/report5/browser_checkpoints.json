@@ -188,7 +188,32 @@
     "tc": null,
     "after": 154,
     "anchor": "    await expect(dashboardZones.getByRole('row').filter({ hasText: 'North orchard' }).getByRole('cell', { name: '27', exact: true })).toHaveCount(3)",
-    "code": "    const latency = []\n    for (let i=0; i<5; i++) {\n      const t0 = performance.now()\n      const result = await request.get(base + '/api/sensor-nodes/' + devices[0].id + '/latest', { headers: { Authorization: 'Bearer ' + token } })\n      const payload = await result.json()\n      latency.push(Math.round(performance.now() - t0))\n      expect(result.ok()).toBeTruthy()\n      expect(Array.isArray(payload.data)).toBeTruthy()\n    }\n    console.log('REPORT5_MEASUREMENT NFR-07 API-latest-ms=' + JSON.stringify(latency))\n    expect(Math.max(...latency)).toBeLessThanOrEqual(3000)\n    await page.goto('/app/sensors/' + devices[0].id)\n    const refreshTable = page.getByRole('table', { name: 'Sensor channels and latest readings' })\n    await expect(refreshTable.getByRole('cell', { name: '32', exact: true })).toBeVisible()\n    const freshnessStart = performance.now()\n    await syncValue(33)\n    const acceptedAt = performance.now()\n    await expect(refreshTable.getByRole('cell', { name: '33', exact: true })).toBeVisible({timeout:10000})\n    const visibleAt = performance.now()\n    console.log('REPORT5_MEASUREMENT NFR-08 accepted-to-visible-ms=' + Math.round(visibleAt-acceptedAt) + ' submit-to-visible-ms=' + Math.round(visibleAt-freshnessStart))\n    expect(visibleAt-acceptedAt).toBeLessThanOrEqual(10000)",
+    "code": "    const latency = []\n    for (let i=0; i<5; i++) {\n      const t0 = performance.now()\n      const result = await request.get(base + '/api/sensor-nodes/' + devices[0].id + '/latest', { headers: { Authorization: 'Bearer ' + token } })\n      const payload = await result.json()\n      latency.push(Math.round(performance.now() - t0))\n      expect(result.ok()).toBeTruthy()\n      expect(Array.isArray(payload.data)).toBeTruthy()\n    }\n    console.log('REPORT5_MEASUREMENT NFR-07 API-latest-ms=' + JSON.stringify(latency))\n    expect(Math.max(...latency)).toBeLessThanOrEqual(3000)\n    await page.goto('/app/sensors/' + devices[0].id)\n    const refreshTable = page.getByRole('table', { name: 'Sensor channels and latest readings' })\n    await expect(refreshTable.getByRole('cell', { name: '32', exact: true })).toBeVisible()\n    const freshnessStart = performance.now()\n    await syncValue(33)\n    const acceptedAt = performance.now()\n    await expect(refreshTable.getByRole('cell', { name: '33', exact: true })).toBeVisible({timeout:10000})\n    const visibleAt = performance.now()\n    console.log('REPORT5_MEASUREMENT NFR-08 accepted-to-visible-ms=' + Math.round(visibleAt-acceptedAt) + ' submit-to-visible-ms=' + Math.round(visibleAt-freshnessStart))\n    expect(visibleAt-acceptedAt).toBeLessThanOrEqual(10000)\n    const replayTimestamp = new Date().toISOString()\n    const replayRequest = { batchKey: 'r5-explicit-replay', records: [{ sensorNodeCode: devices[0].code, channelCode: 'temperature',\n      sourceRecordKey: 'r5-explicit-replay-record', measuredAt: replayTimestamp, collectedAt: replayTimestamp, value: 34 }] }\n    const replayHeaders = { 'X-Gateway-Code': gateway.code, 'X-Api-Key': credential.apiKey }\n    const replayUrl = base + '/api/device/gateways/' + gateway.id + '/sync'\n    const originalReplay = await request.post(replayUrl, { headers: replayHeaders, data: replayRequest })\n    expect(originalReplay.ok()).toBeTruthy()\n    const firstReplayData = (await originalReplay.json()).data\n    expect(firstReplayData.accepted).toBe(1)\n    const repeatedReplay = await request.post(replayUrl, { headers: replayHeaders, data: replayRequest })\n    expect(repeatedReplay.ok()).toBeTruthy()\n    expect((await repeatedReplay.json()).data).toEqual(firstReplayData)\n    await page.goto('/app/sensor-data')\n    await page.getByLabel('Sensor Type').selectOption(String(type.id))\n    const replayTable = page.getByRole('table', { name: 'Sensor readings' })\n    await expect(replayTable.getByRole('cell', { name: '34 C', exact: true })).toHaveCount(1, { timeout: 10000 })\n    await expect(replayTable.getByRole('cell', { name: '34 C', exact: true })).toHaveCount(1)\n\n    console.log('REPORT5_TC_PASS TC-167')",
     "when": null
+  },
+  {
+    "path": "e2e/crop-support.spec.js",
+    "after": 75,
+    "tc": "TC-230",
+    "code": "    await expect(engineer.getByRole('heading', { name: 'Evidence scope', exact: true })).toBeVisible()\n    await expect(engineer.getByText('No data recorded in this scope.', { exact: true }).first()).toBeVisible()\n    await expect(engineer.getByRole('table', { name: 'Linked season care journal' }).getByText('Journal inspection before crop report', { exact: true })).toBeVisible()\n    await expect(engineer.getByText(/missing data remains unknown/)).toBeVisible()",
+    "anchor": "    await expect(engineer.getByText('Journal inspection before crop report', { exact: true })).toBeVisible()",
+    "when": null
+  },
+  {
+    "path": "e2e/complete-service.js",
+    "after": 42,
+    "tc": "TC-212",
+    "code": "  await openJob(admin)\n  await admin.getByRole('button', { name: revision }).click()\n  await expect(admin.getByRole('button', { name: 'Request service rework' })).toBeVisible()\n  await expect(admin.getByRole('button', { name: 'Approve service result' })).toHaveCount(0)\n  await expect(admin.getByRole('region', { name: 'Service job #' + jobId, exact: true }).getByText('Closed', { exact: true })).toHaveCount(0)\n  await admin.goto('/app/dashboard')",
+    "anchor": "  await expect(technician.getByRole('button', { name: revision })).toBeVisible()",
+    "when": null
+  },
+  {
+    "path": "e2e/monitoring.spec.js",
+    "after": 154,
+    "tc": "TC-167",
+    "anchor": "    await expect(dashboardZones.getByRole('row').filter({ hasText: 'North orchard' }).getByRole('cell', { name: '27', exact: true })).toHaveCount(3)",
+    "code": "",
+    "when": null,
+    "evidenceOnly": true
   }
 ]
