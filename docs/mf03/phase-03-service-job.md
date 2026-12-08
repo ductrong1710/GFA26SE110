@@ -67,7 +67,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| Test | P0 | Partial | 13, 14 | 2–4 giờ |
+| Test | P0 | Done | 13, 14 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** BE `tests/FarmMonitoring.IntegrationTests/Maintenance/OperationalWorkflowTests.cs`, `ServiceReplacementTests.cs`, `DeviceIncidentTests.cs`; FE `tests/service-replacement.test.jsx`.
 
@@ -80,6 +80,10 @@
 **Nghiệm thu.** Duyệt hợp lệ chốt đúng một report, job `CLOSED`, incident `RESOLVED`. Khi bị trả có lịch sử nguyên vẹn và có thể nộp phiên bản mới.
 
 **Kiểm thử hoặc bằng chứng.** Đối chiếu API với DB tạm trong cùng ca. Demo riêng ca chưa biết serial ở Phase 1 và ca đủ thiết bị đi trọn vòng sửa chữa.
+
+**Kết quả ngày 08/12/2026.** 3/3 ca API với PostgreSQL tạm đạt. Hai ca sửa thiết bị điện tử chạy từ báo sự cố theo serial đến đóng việc. Mỗi ca có một phép kiểm chưa đạt, Admin trả bản 1 kèm lý do. Chủ hợp đồng xác nhận lại bản 2 sau sửa. DB lưu bản 1 bị trả, bản 2 được duyệt, một lần đóng việc và sự cố đã giải quyết. Ca hợp đồng giấy kiểm giá đã lưu và thời điểm trả thiết bị cũ, cấp thiết bị mới khi Admin duyệt cuối.
+
+**Bằng chứng FE.** 6/6 ca Vitest đạt với API mô phỏng, gồm mở lần lượt hai bản để xem đúng cặp thiết bị cũ và mới của từng lần thay. Demo trên Edge cho sự cố chưa biết serial đã có ở MF03-08. Luồng sửa chữa của bước này được kiểm ở mức API và DB. [Lịch sử thay thiết bị](../../tests/service-replacement.test.jsx) · [Demo báo theo Farm](phase-01-incident-intake.md#mf03-08)
 
 ## Bàn giao
 

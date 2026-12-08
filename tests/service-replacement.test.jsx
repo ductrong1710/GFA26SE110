@@ -4,11 +4,20 @@ import ServiceReports from '../src/components/app/ServiceReports'
 import { api } from '../src/services/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
-test('report shows its recorded replacement instead of the latest job device', async () => {
-  const report = { id: 5, revision: 1, images: [], replacement: { id: 3, oldDeviceCode: 'UAV-OLD', newDeviceCode: 'UAV-FIRST', technicianId: 2, createdAt: '2026-10-30T01:00:00Z', note: 'First replacement' } }
-  vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/5') ? report : { items: [report], pagination: { totalItems: 1 } })
-  render(<ServiceReports job={{ id: 8, revision: 10, status: 'REWORK', currentDeviceCode: 'UAV-SECOND' }} onUpdated={vi.fn()} />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản báo cáo 1' }))
+test('reopening historical reports shows the replacement recorded at each approval', async () => {
+  const first = { id: 5, revision: 1, approved: true, images: [], connectivityPassed: true, operationPassed: true,
+    replacement: { id: 3, oldDeviceCode: 'UAV-OLD', newDeviceCode: 'UAV-FIRST', technicianId: 2, createdAt: '2026-10-30T01:00:00Z', note: 'Đã thay lần đầu.' } }
+  const latest = { ...first, id: 6, revision: 2,
+    replacement: { ...first.replacement, id: 4, oldDeviceCode: 'UAV-FIRST', newDeviceCode: 'UAV-SECOND', note: 'Đã thay lần hai.' } }
+  const reports = [latest, first]
+  vi.spyOn(api, 'request').mockImplementation(async path => reports.find(row => path.endsWith('/' + row.id))
+    ?? { items: reports, pagination: { totalItems: 2 } })
+  render(<ServiceReports job={{ id: 8, revision: 19, status: 'CLOSED', currentDeviceCode: 'UAV-SECOND' }} canReview onUpdated={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản báo cáo 2' }))
+  expect(await screen.findByText('UAV-FIRST → UAV-SECOND')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Xem phiên bản báo cáo 1' }))
   expect(await screen.findByText('UAV-OLD → UAV-FIRST')).toBeTruthy()
+  expect(screen.getByText('Bản lịch sử')).toBeTruthy()
   expect(screen.queryByText(/UAV-SECOND/)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Phê duyệt kết quả dịch vụ' })).toBeNull()
 })
