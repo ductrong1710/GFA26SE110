@@ -1,26 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { assertIncidentTestRun } from './incident-test-run.js'
+import { assertIncidentTestRun, photo, signIn } from './incident-test-run.js'
 import { assignKnownDevice, assignReportedDevice } from './incident-assignment.js'
 import { verifyAssignedJob, verifyMaintenanceIntake } from './maintenance-intake.js'
 import { verifyServiceAvailability } from './service-availability.js'
-import { restrictBrowserApi } from './test-isolation.js'
-
-const photo = {
-  name: 'minh-chung.png', mimeType: 'image/png',
-  buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jCfoAAAAASUVORK5CYII=', 'base64'),
-}
-
-async function signIn(context, email, origin, baseURL) {
-  await restrictBrowserApi(context, baseURL, origin)
-  const login = await context.request.post(origin + '/api/auth/login', {
-    data: { email, password: process.env.SEED_ADMIN_PASSWORD },
-  })
-  expect(login.status()).toBe(200)
-  const session = (await login.json()).data
-  await context.addInitScript(value => localStorage.setItem('smartfarm.api.session', JSON.stringify(value)), session)
-  return session
-}
-
 
 const cases = [
   { source: 'paper contract', width: 1440, message: 'Thiết bị hợp đồng giấy mất kết nối',

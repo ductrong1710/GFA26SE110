@@ -86,7 +86,7 @@ Bộ B/C đạt 5/5 trên Edge với TestMailbox. Bộ xử lý đến hạn th�
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| Test | P0 | Todo | 15, 23 | 2–4 giờ |
+| Test | P0 | Done | 15, 23 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** Dùng quy trình sửa tại chỗ, một phiếu vật tư và một report bị trả. Tách kịch bản thay thiết bị legacy.
 
@@ -98,6 +98,17 @@ Bộ B/C đạt 5/5 trên Edge với TestMailbox. Bộ xử lý đến hạn th�
 **Nghiệm thu.** Ca duyệt cuối xác minh job `CLOSED`, incident `RESOLVED`, lịch sử còn nguyên. Không phát sinh đổi serial điện tử.
 
 **Kiểm thử hoặc bằng chứng.** API thật trên DB tạm và ảnh desktop/mobile. Phân biệt thiết bị giả với bằng chứng phần cứng thật; đánh dấu phần chưa thử.
+
+**Kết quả ngày 09/12/2026 · `TESTED`.** 1/1 ca Edge đạt trên API thật và PostgreSQL tạm, dùng TestMailbox. Fixture dựng Farm, Zone, hợp đồng điện tử và liên kết lắp đặt. SQL tạo một cáp nguồn khả dụng, helper tạo tài khoản KTV qua API. Ba vai trò thực hiện các bước nghiệp vụ qua giao diện. [Ca nghiệm thu tái chạy được](../../e2e/service-closure.spec.js)
+
+1. Owner báo sự cố #1 từ hợp đồng điện tử. Admin giao công việc #1. KTV bắt đầu, đề xuất sửa tại chỗ và Admin duyệt phương án #1.
+2. KTV lập phiếu vật tư #1 cho một cáp. Admin duyệt số lượng, KTV khai serial `MF03-30-CAP-01` rồi Admin duyệt xuất và mở chứng từ #1. KTV đính kèm ảnh thỏa thuận và ghi nhận thực hiện phương án.
+3. Báo cáo #1 ghi kết nối đạt, vận hành chưa đạt. Admin trả với lý do “Cố định lại đầu nối và kiểm tra vận hành lần nữa.” DB giữ công việc ở `REWORK` và sự cố ở `OPEN`. KTV gửi báo cáo #2 có biên bản và cả hai phép kiểm đạt. Trong khi chờ Owner, giao diện khóa nút duyệt cuối. Owner mở lại bản 1 ở chế độ lịch sử rồi xác nhận bản 2 trên mobile.
+4. Admin duyệt bản 2 và mở lại được cả hai quyết định. DB có 10 sự kiện công việc, gồm đúng một lần trả và một lần đóng. Công việc ở `CLOSED`, sự cố ở `RESOLVED`, phương án ở `APPLIED`. Phiếu đã xuất chuyển sang diện đối soát `ReconciliationRequired` và giữ đúng một bút toán cho serial cáp. Liên kết lắp đặt của cảm biến giữ nguyên, số bản ghi thay thiết bị bằng 0.
+
+**Bằng chứng và giới hạn.** Sáu ảnh trong FE `.local/paid-browser-farm_auth_tests_8fb561a7e68e6d30/service-closure-three-role-8e54e-ue-and-two-report-revisions/` ghi chứng từ và hai quyết định của Admin ở 1440 px, biểu mẫu KTV ở 768 px, xác nhận Owner và sự cố đã xử lý ở 390 px. Ảnh biên bản và kết quả kiểm cảm biến dùng dữ liệu mẫu. Phần cứng thật còn `UNVERIFIED`. Ca thay thiết bị hợp đồng giấy có bằng chứng API riêng tại MF03-15.
+
+**Chạy lại.** Trong repo Backend, đặt `E2E_SERVICE_CLOSURE_FIXTURE=1` và `E2E_BROWSER=msedge` rồi chạy `scripts/Test-Postgres.ps1 -PaidBrowserTests -Configuration Release -FrontendPath <repo FE>`.
 
 <a id="mf03-31"></a>
 

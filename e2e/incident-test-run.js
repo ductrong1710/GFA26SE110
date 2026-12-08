@@ -2,7 +2,23 @@ import { expect } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { assertIsolatedApi } from './test-isolation.js'
+import { assertIsolatedApi, restrictBrowserApi } from './test-isolation.js'
+
+export const photo = {
+  name: 'minh-chung.png', mimeType: 'image/png',
+  buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jCfoAAAAASUVORK5CYII=', 'base64'),
+}
+
+export async function signIn(context, email, origin, baseURL) {
+  await restrictBrowserApi(context, baseURL, origin)
+  const login = await context.request.post(origin + '/api/auth/login', {
+    data: { email, password: process.env.SEED_ADMIN_PASSWORD },
+  })
+  expect(login.status()).toBe(200)
+  const session = (await login.json()).data
+  await context.addInitScript(value => localStorage.setItem('smartfarm.api.session', JSON.stringify(value)), session)
+  return session
+}
 
 export async function assertIncidentTestRun(request, baseURL, origin) {
   await assertIsolatedApi(origin)
