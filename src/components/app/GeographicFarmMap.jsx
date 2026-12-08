@@ -6,9 +6,10 @@ import '../../styles/boundary-map.css'
 import CurrentLocationControl from './CurrentLocationControl'
 import { validateLatitude, validateLongitude } from '../../utils/geo'
 
-export default function GeographicFarmMap({ farm, zones = [], nodes = [], mission, selectedZoneId, onSelect, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails }) {
+export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDetails = {}, mission, selectedZoneId, onSelect, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm = false }) {
   const container = useRef(null)
   const mapRef = useRef(null)
+  const mapBoundsRef = useRef(null)
   const pointLayers = useRef(new Map())
   useEffect(() => {
     const map = L.map(container.current, placement ? { zoomSnap: 0.25, zoomAnimation: false } : undefined).setView([10.7777, 106.8053], 15)
@@ -40,7 +41,24 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
     if (placement) surveyOutlines.forEach(layer => layer.bringToFront())
     nodes.filter(node => zones.some(zone => zone.id === node.zoneId)).forEach(node => {
       const layer = marker(node, acceptance ? '#176346' : !node.isActive ? '#718078' : node.status === 'ONLINE' ? '#176346' : '#b42318')
-      if (acceptance && layer) layer.bindPopup(label(node.name + ' · Số sê-ri ' + node.serial))
+      if (layer) {
+        const popup = document.createElement('div')
+        const title = document.createElement('strong')
+        title.textContent = `${node.name || node.deviceCode} · ${node.isActive ? node.status : 'Đã tắt'}`
+        popup.append(title)
+        if (acceptance) popup.append(document.createElement('br'), label('Số sê-ri ' + node.serial))
+        for (const reading of nodeDetails[node.id] ?? []) {
+          const line = document.createElement('div')
+          line.textContent = `${reading.type.name}: ${reading.value} ${reading.type.unit} · ${new Date(reading.measuredAt).toLocaleString('vi-VN')}`
+          popup.append(line)
+        }
+        if (!acceptance && !(nodeDetails[node.id]?.length)) {
+          const line = document.createElement('div')
+          line.textContent = 'Chưa có số đo trong 12 giờ gần đây.'
+          popup.append(line)
+        }
+        layer.bindPopup(popup)
+      }
     })
     for (const point of placement?.points ?? []) {
       const color = point.actual ? '#176346' : '#245b91'
@@ -81,6 +99,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
       if (completed.length > 1) L.polyline(completed, { color: '#176346', weight: 3 }).addTo(group)
     }
     const bounds = placement?.focusBoundary ? L.geoJSON(placement.focusBoundary).getBounds() : group.getBounds()
+    mapBoundsRef.current = bounds.isValid() ? bounds : null
     let fitted = false
     function fitVisibleMap() {
       const size = map.getSize()
@@ -97,8 +116,8 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
       fitVisibleMap()
     })
     observer.observe(container.current)
-    return () => { observer.disconnect(); map.remove(); mapRef.current = null; pointLayers.current.clear() }
-  }, [farm, zones, nodes, mission, selectedZoneId, onSelect, acceptance, reference, placement, onPointSelect])
+    return () => { observer.disconnect(); map.remove(); mapRef.current = null; mapBoundsRef.current = null; pointLayers.current.clear() }
+  }, [farm, zones, nodes, nodeDetails, mission, selectedZoneId, onSelect, acceptance, reference, placement, onPointSelect])
   useEffect(() => {
     for (const point of placement?.points ?? []) {
       const live = livePointDetails?.get(point.id)
@@ -123,10 +142,13 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
     if (activePointId != null) pointLayers.current.get(activePointId)?.openPopup()
   }, [activePointId, placement])
   return <div className={placement ? 'installation-placement-map' : undefined}>
-    {!acceptance && <CurrentLocationControl mapRef={mapRef} />}
+    {!acceptance && (recenterToFarm ? <div className="farm-map-home-control"><button type="button" className="app-ui-button" onClick={() => {
+      const map = mapRef.current, bounds = mapBoundsRef.current
+      if (map && bounds?.isValid()) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 18 })
+    }}>Về nông trại</button></div> : <CurrentLocationControl mapRef={mapRef} />)}
     <div className="boundary-map" ref={container} aria-label={placement ? 'Bản đồ đối chiếu vị trí lắp đặt' : acceptance ? 'Bản đồ vị trí thiết bị đã lắp đặt' : 'Bản đồ địa lý của nông trại'} />
     {!placement && <p>{acceptance ? 'Chọn một điểm để xem tên thiết bị và số sê-ri.' : 'Vị trí đã ghi nhận. Nông trại hoặc khu vực chưa có ranh giới sẽ hiển thị theo tọa độ tâm nếu có.'}</p>}
-    {onSelect && <div className="boundary-actions" aria-label={acceptance ? 'Chọn khu vực' : 'Chọn khu vực'}>{zones.map(zone =>
-      <button type="button" className="app-ui-button" key={zone.id} aria-pressed={zone.id === selectedZoneId} onClick={() => onSelect(zone.id)}>{zone.name}</button>)}</div>}
+    {onSelect && <><p className="boundary-actions__hint">Chọn Zone trên bản đồ hoặc nút bên dưới để xem thiết bị và dữ liệu của Zone đó.</p><div className="boundary-actions" aria-label="Chọn Zone để xem chi tiết">{zones.map(zone =>
+      <button type="button" className="app-ui-button" key={zone.id} aria-pressed={zone.id === selectedZoneId} title={`Chọn ${zone.name} để xem thiết bị và dữ liệu cảm biến`} onClick={() => onSelect(zone.id)}>{zone.name}</button>)}</div></>}
   </div>
 }

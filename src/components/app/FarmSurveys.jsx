@@ -4,20 +4,22 @@ import { useApiQuery } from '../../services/api/useApiQuery'
 import ApiState from './ApiState'
 import SurveyPanel from './SurveyPanel'
 import ProposalPanel from './ProposalPanel'
-import { EmptyState, SectionCard } from './ui'
+import { DataTable, EmptyState, SectionCard, TablePagination } from './ui'
 
 export default function FarmSurveys({ farmId }) {
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState(null)
   const query = useApiQuery(`farm-survey-consultations:${farmId}:${page}`, signal => api.request(`/api/farms/${farmId}/survey-consultations`, { query: { page }, signal }))
-  return <SectionCard title="Báo cáo khảo sát của AE" description="Xem hồ sơ khảo sát, tư vấn và đề xuất do kỹ sư nông nghiệp gửi.">
+  return <SectionCard title="Hồ sơ khảo sát và phương án" description="Tra cứu yêu cầu của khách hàng, các phiên bản khảo sát do AE ghi nhận và phương án thiết bị liên quan.">
     <ApiState {...query} />
-    {!query.loading && !query.error && !query.data?.items.length && <EmptyState title="Chưa có báo cáo khảo sát" description="Hồ sơ của kỹ sư nông nghiệp sẽ xuất hiện tại đây khi được gửi." />}
-    <div className="farm-report-list">{query.data?.items.map(row => <button key={row.id} className="app-ui-button" aria-pressed={selected === row.id}
-      onClick={() => setSelected(row.id)}>Tư vấn #{row.id}: {row.serviceNeed}</button>)}</div>
-    {query.data && <div className="management-row-actions"><button disabled={page === 1 || query.loading} onClick={() => setPage(page - 1)}>Trang trước</button>
-      <span>Trang {page}</span><button disabled={page * 20 >= query.data.pagination.totalItems || query.loading} onClick={() => setPage(page + 1)}>Trang sau</button></div>}
+    {!query.loading && !query.error && !query.data?.items.length && <EmptyState title="Chưa có hồ sơ khảo sát" description="Yêu cầu khảo sát và bản ghi của AE sẽ xuất hiện tại đây sau khi được liên kết với nông trại." />}
+    <DataTable vietnamese caption="Yêu cầu tư vấn và khảo sát của nông trại" loading={query.loading} rows={query.data?.items ?? []} columns={[
+      { key: 'id', header: 'Mã yêu cầu', render: id => `#${id}` },
+      { key: 'serviceNeed', header: 'Nhu cầu khách hàng', render: value => value || 'Chưa ghi nhận' },
+      { key: 'action', header: 'Hồ sơ', render: (_, row) => <button type="button" className="app-ui-button" aria-expanded={selected === row.id}
+        onClick={() => setSelected(selected === row.id ? null : row.id)}>{selected === row.id ? 'Đóng hồ sơ' : 'Mở hồ sơ khảo sát'}</button> },
+    ]} footer={(query.data?.pagination?.totalItems ?? 0) > 0 && <TablePagination page={page} totalPages={query.data.pagination.totalPages} pageSize={query.data.pagination.pageSize} totalItems={query.data.pagination.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang hồ sơ khảo sát" />} />
     {selected && <SurveyPanel key={selected} consultationId={selected} editable={false} />}
-    {selected && <ProposalPanel key={`proposal:${selected}`} consultationId={selected} />}
+    {selected && <ProposalPanel key={`proposal:${selected}`} consultationId={selected} detailsInDialog />}
   </SectionCard>
 }
