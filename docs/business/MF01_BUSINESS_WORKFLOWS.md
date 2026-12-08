@@ -554,6 +554,8 @@ Sai lệch ảnh hưởng phạm vi quay về xác minh hoặc điều chỉnh p
 
 1. AE nhập thông tin khách cung cấp và vẽ ranh giới, kiểm Zone trong Farm và chồng lấn; lưu bản nháp rồi gửi Admin.
 2. Với khảo sát tại vườn phải đủ điều kiện đến và bắt đầu.
+   Khi AE lưu nguồn **Đã quan sát, kiểm tra thực tế tại vườn** cho khu vực, tổng quan đánh dấu tên, loại cây trồng, giai đoạn sinh trưởng, mô tả và tình trạng cây trồng đã xác minh nếu từng mục có dữ liệu.
+   Trong bản nháp khảo sát tại vườn, AE có thể đánh dấu từng mục thông tin trang trại và khu vực có dữ liệu là **Đã xác minh** hoặc **Chưa xác minh**. Tổng quan hiển thị trạng thái từ bản nháp ngay khi xem lại và từ dữ liệu đã lưu khi mở báo cáo. Nếu AE sửa giá trị đã đánh dấu, mục đó cần được xác minh lại. Kết quả của kỹ thuật viên ở bước lắp đặt vẫn ghi nhận riêng.
 3. KTV đối chiếu thực địa ở giai đoạn lắp.
 
 #### MF01-UC-004-A01 · Luồng thay thế
@@ -1290,15 +1292,17 @@ Admin chỉ thu hồi phiên bản hiện hành chưa ký và phải ghi lý do.
 
 ##### Thông tin đầu vào
 
-KTV, thời điểm hẹn, tuyến trụ sở/Farm, chuẩn bị và thời gian làm việc, nhập theo nhiệm vụ.
+KTV, thời điểm hẹn, tuyến trụ sở/Farm, chuẩn bị và thời gian làm việc theo nhiệm vụ. Với hồ sơ thuê thiết bị, giờ hẹn mặc định lấy từ `requestedInstallationAt`. Backend lấy trường này từ phương án tạo khi duyệt báo cáo AE. Khi phân công lại, form giữ giờ của công việc hiện có.
 
 ##### Trình tự thao tác
 
-1. Admin mở yêu cầu lắp.
-2. Admin chọn người và lịch.
+1. Admin mở yêu cầu lắp từ danh sách hoặc bấm **Chuyển đến yêu cầu lắp đặt** ở phần tổng quan hợp đồng điện tử. Frontend dùng `requestId` của hợp đồng để mở đúng hồ sơ.
+2. Admin kiểm tra giờ hẹn đã điền từ báo cáo AE, lập lịch công tác rồi chọn KTV có lịch phù hợp.
 3. Backend kiểm lịch cùng trạng thái hợp đồng.
 4. Backend ghi phân công và thông báo.
 5. KTV mở việc và phản hồi.
+
+Trang chi tiết đặt **Thông tin yêu cầu** trên cùng và hiển thị **Người thực hiện**, **Thời hạn phân công** và **Trạng thái công việc** cạnh form **Nội dung phân công**. Trên điện thoại, form hiện ngay sau phần thông tin yêu cầu. Người xem có thể mở công việc lắp đặt đã liên kết nếu có quyền. Nút **Quay lại** giữ bộ lọc và trang của danh sách.
 
 ##### Luồng thay thế 12.1 · Đổi người hoặc lịch
 
@@ -1311,6 +1315,10 @@ Chặn giao việc, Owner quay lại bước ký.
 ##### Luồng ngoại lệ 12.2 · Cùng ngày hoặc chuyến trước chưa về
 
 Admin dời lịch hoặc đổi người; không tự xếp hai chuyến.
+
+##### Luồng ngoại lệ 12.3 · Giờ hẹn đã qua
+
+Form vẫn hiển thị giờ gốc và thông báo cần chọn giờ mới. Admin chốt lại giờ trong tương lai trước khi tính lịch công tác và phân công. Việc mở form hoặc sửa giờ trong form chưa thay đổi báo cáo AE hay lịch đã lưu.
 
 ##### Điểm xử lý bổ sung · Chặn phân công trước khi đủ điều kiện
 
@@ -1358,6 +1366,10 @@ Lịch và tiếp nhận không thay thế yêu cầu cấp kho; chưa ký ngăn
 Nếu hợp đồng điện tử chưa ký, Admin quay về hồ sơ hợp đồng. Nếu lịch KTV xung đột, đổi ngày hoặc chọn KTV khác trước khi giao. Việc giao KTV chưa cấp quyền nhận serial; chuyển sang duyệt kho.
 
 **Căn cứ kiểm tra source.** InstallationJobRepository, ElectronicRentalFlow; InstallationJobConfiguration; InstallationJobsController; InstallationJobsPage.jsx; PaidInstallationWorkflowTests.cs, installation-jobs.test.jsx.
+
+**TESTED** bằng `paid-installation.test.jsx` và Edge 1440/768/390 px với API giả lập. Đã đối chiếu giờ từ báo cáo theo múi giờ Việt Nam, chặn giờ đã qua và xác minh API tính lịch nhận giờ hợp lệ ở dạng UTC.
+
+**TESTED** bố cục chi tiết bằng `installation-requests.test.jsx` và Edge 1440/768/390 px với API giả lập. Đã kiểm tra lịch hợp lệ, lỗi tính lịch và thử lại, cập nhật người thực hiện và lịch sử sau phân công, hồ sơ chờ ký, từ chối truy cập, tải hồ sơ và quay lại danh sách với bộ lọc cũ.
 
 <a id="uc-013"></a>
 
@@ -1413,7 +1425,7 @@ Admin không duyệt một phần, KTV chỉnh theo kết quả xử lý thiếu
 
 #### Bước 14 · Duyệt số lượng, chọn serial, bàn giao
 
-**Bối cảnh, đối tượng và điều kiện bắt đầu.** Đã duyệt lượng và đến mốc được nhận thiết bị.
+**Bối cảnh, đối tượng và điều kiện bắt đầu.** Với thuê lần đầu, nhiệm vụ đã được KTV tiếp nhận, Admin đã duyệt lượng cho lượt giữ kho hiện tại và KTV không có chuyến lắp đặt chưa về. KTV được chọn serial và nhận thiết bị trước mốc chuẩn bị theo lịch. Luồng cấp bổ sung vẫn kiểm mốc nhận theo chuyến tương ứng.
 
 ##### Thông tin đầu vào
 
@@ -1435,9 +1447,9 @@ KTV chỉnh danh sách đúng lý do rồi gửi lại.
 
 Backend chặn xuất serial đó; chọn serial đúng scope và khả dụng.
 
-##### Luồng ngoại lệ 14.2 · Chưa đến mốc chuẩn bị
+##### Luồng ngoại lệ 14.2 · Cấp bổ sung chưa đến mốc chuẩn bị
 
-Chưa bàn giao; KTV chờ mốc hoặc Admin kiểm lại lịch.
+Chưa bàn giao bổ sung; KTV chờ mốc hoặc Admin kiểm lại lịch. Điều kiện thời gian này không áp dụng cho nhận thiết bị thuê lần đầu.
 
 ##### Luồng ngoại lệ 14.3 · Serial đã có trong cùng đề nghị
 
@@ -1445,7 +1457,7 @@ Sửa danh sách serial trước khi xác nhận. Một mã vật lý không đ�
 
 ##### Luồng ngoại lệ 14.4 · Chuyến trước chưa xác nhận về
 
-Backend chặn bàn giao bổ sung. KTV kết thúc chuyến thực tế trước rồi dùng thời gian nhận hợp lệ của chuyến mới.
+Backend chặn nhận thiết bị khi KTV còn chuyến lắp đặt chưa về. KTV kết thúc chuyến thực tế trước; cấp bổ sung còn phải thỏa thời gian nhận của chuyến mới.
 
 ##### Điểm xử lý bổ sung · Kiểm tra số lượng và serial ở hai cổng
 
@@ -1453,18 +1465,18 @@ KTV chỉ tiếp tục nhận thiết bị từ danh sách serial đã được 
 
 ##### Kết quả và bàn giao
 
-**Điểm vào và thao tác.** Admin duyệt toàn bộ lượng. Tại mốc chuẩn bị hợp lệ, KTV chọn serial theo SKU; Admin xác nhận xuất kho lần hai.
+**Điểm vào và thao tác.** Admin duyệt toàn bộ lượng. Khi đủ điều kiện nhận thiết bị, KTV chọn serial theo SKU; Admin xác nhận xuất kho lần hai.
 
 **Dữ liệu, trạng thái và bàn giao.** Backend kiểm serial, lượng, trạng thái kho và lịch. Lưu bàn giao và lịch sử serial. KTV nhận đồ trước khi khởi hành.
 
-**Lưu ý xử lý.** Sai SKU, serial trùng, quá sớm hoặc chuyến trước chưa đóng: chặn xuất. Admin có thể từ chối kèm lý do, KTV chỉnh và trình lại.
+**Lưu ý xử lý.** Sai SKU, serial trùng, cấp bổ sung quá sớm hoặc chuyến trước chưa đóng: chặn xuất. Admin có thể từ chối kèm lý do, KTV chỉnh và trình lại.
 
 **Điểm tiếp theo.** Bước 15. Tra cứu [MF01-UC-013](#uc-013).
 
 #### Tóm tắt bàn giao trong Use Case
 
 1. KTV gửi yêu cầu số lượng; Admin duyệt toàn bộ hoặc từ chối có lý do, tái sử dụng hold và chỉ giữ phần tăng.
-2. Tới mốc chuẩn bị, KTV chọn serial và Admin xác nhận xuất kho; Backend kiểm trạng thái, số lượng và ghi lịch sử.
+2. Khi đủ điều kiện nhận thiết bị, KTV chọn serial và Admin xác nhận xuất kho; Backend kiểm trạng thái, số lượng và ghi lịch sử. Thuê lần đầu không phải chờ mốc chuẩn bị.
 
 #### MF01-UC-013-A01 · Luồng thay thế
 
@@ -1475,8 +1487,8 @@ Cần spare thì xin thêm có lý do trước khi nhận; nếu từ chối s�
 - **Thiếu lượng.** Quay về xét yêu cầu cấp trước khi duyệt xuất.
 - **Serial sai SKU.** Chọn đúng SKU dự kiến.
 - **Serial trùng hoặc thuộc nhiệm vụ khác.** Tải lại danh sách và chọn serial còn khả dụng.
-- **Chưa tới thời điểm xuất.** Chờ mốc được phép.
-- **Chuyến trước chưa về.** Xác nhận về rồi kiểm lại điều kiện xuất bổ sung.
+- **Cấp bổ sung chưa tới thời điểm xuất.** Chờ mốc được phép.
+- **Chuyến trước chưa về.** Xác nhận về rồi kiểm lại điều kiện nhận thiết bị.
 
 #### MF01-BR-013 · Quy tắc và chuyển trạng thái
 
@@ -1577,7 +1589,9 @@ Mỗi người một chuyến onsite/ngày theo giờ Việt Nam; online không 
 
 Khi chuyến trước chưa xác nhận về, chưa thể mở chuyến bổ sung. Sau khi đã về và có báo cáo chưa hoàn thành hợp lệ, kiểm tra giờ khởi hành tương lai, lịch onsite và lượng giữ bổ sung. Nếu xung đột, thay ngày/KTV theo thao tác được phép trước khi cấp hàng.
 
-**B9.11 · Lịch thực địa và điều phối.** Backend kiểm một chuyến mỗi ngày theo `Asia/Ho_Chi_Minh` cùng với khoảng giờ bận. Khóa lịch theo nhân viên trong transaction phân công, nhận việc hoặc xuất phát để hai yêu cầu cùng lúc không vượt giới hạn. Áp dụng cho khảo sát onsite, lắp đặt, các chuyến B9.5/B9.6/B9.9, bổ sung Zone, thu hồi và công tác dùng chung lịch. Tư vấn online được loại khỏi truy vấn onsite. Admin thấy lý do KTV bận và giữ thông tin đã nhập để đổi ngày hoặc người. Lịch đã hoàn thành giữ lịch sử.
+**B9.11 · Lịch thực địa và điều phối.** Backend kiểm một chuyến mỗi ngày theo `Asia/Ho_Chi_Minh` cùng với khoảng giờ bận. Khóa lịch theo nhân viên trong transaction phân công, nhận việc hoặc xuất phát để hai yêu cầu cùng lúc không vượt giới hạn. Áp dụng cho khảo sát onsite, lắp đặt, các chuyến B9.5/B9.6/B9.9, bổ sung Zone, thu hồi và công tác dùng chung lịch. Tư vấn online được loại khỏi truy vấn onsite. Admin thấy lý do KTV bận và giữ thông tin đã nhập để đổi ngày hoặc người. Lịch đã hoàn thành giữ lịch sử. Với lịch khảo sát tại vườn đã duyệt, đã chốt và đã thanh toán nếu có phí, AE được xuất phát trước `workStartAt` khi đủ dữ liệu lịch trình. Backend ghi giờ xuất phát thực tế và chuyển sang `TRAVELING`. Quy định chặn trước `workStartAt` đã được thay thế. Kiểm thử tích hợp đã cập nhật, chưa chạy.
+
+Trong trạng thái **Đã đến, chờ khảo sát**, AE được phân công có thể thêm hoặc thay ảnh đến trang trại rồi bấm **Lưu ảnh**. Backend xác thực bộ ảnh từ 1 đến 5 ảnh PNG/JPEG, tối đa 2 MiB mỗi ảnh, trên phiên bản lịch hiện hành. Thao tác lưu ảnh giữ nguyên thời điểm đến và tình trạng khảo sát. Sau khi bắt đầu khảo sát, Backend từ chối thay đổi ảnh đến nơi. Kiểm thử tích hợp đã được cập nhật.
 
 Khi lịch bảo trì tự động tạo nhiều chuyến cho cùng KTV, sau khi đặt một chuyến, worker bắt đầu tìm lịch cho thiết bị kế tiếp từ ngày Việt Nam tiếp theo.
 
@@ -1638,6 +1652,32 @@ Chặn thay thiết bị/cấu hình trong các pha bảo vệ. Hoàn thành ho�
 ##### Điểm xử lý bổ sung · Đối chiếu serial, GPS và điểm AE
 
 Nếu tọa độ nằm ngoài phạm vi, sửa vị trí hoặc xử lý sai lệch ranh giới trước khi gửi báo cáo. [Chi tiết MF01-UC-015](#uc-015).
+
+KTV mở trang xác nhận vị trí riêng theo số sê-ri từ danh sách thiết bị hoặc không gian thực địa. Bản đồ và kiểm tra tọa độ sử dụng ranh giới đúng Farm hoặc Zone mà KTV đã hoàn tất và lưu. Nếu Zone chưa có ranh giới đã xác nhận, trang đưa KTV về phần đo ranh giới. KTV chọn điểm trên bản đồ, lấy GPS hoặc nhập tọa độ, rồi lưu qua API thiết bị hiện có. Sau khi lưu thành công, giao diện trở về danh sách thiết bị của nhiệm vụ.
+
+Khi xác nhận vị trí Sensor Gateway của Zone, KTV chọn thiết bị vật lý theo tên, SKU và số sê-ri đã xuất kho. Với dòng lắp chính chưa lắp, KTV có thể chọn một thiết bị dự phòng khả dụng cùng SKU. Backend lưu serial được chọn cho vị trí lắp và đưa serial còn lại về nhóm dự phòng trong cùng giao dịch. Thiết bị dư còn tốt được khai báo trả kho khi xác nhận về trụ sở. Hệ thống dùng mã IoT nếu có đúng một liên kết phù hợp. Khi thiếu liên kết, vị trí vật lý vẫn lưu được, còn chức năng kết nối và kiểm thử cần thiết bị IoT được đăng ký.
+
+Trong phần Kết nối thiết bị, KTV chọn **Cấu hình chân nối thực tế** sau khi lưu vị trí Gateway và cảm biến cùng Zone. Hệ thống kiểm tra chân tương thích với driver và board, ngăn trùng chân và lưu theo serial vật lý vào nháp. Khi KTV gửi báo cáo, chân nối được lưu cùng phiên bản báo cáo để Admin xem. Liên kết IoT và cấu hình firmware dùng cho kiểm thử tự động theo quy tắc hiện hành.
+
+Trong tổng quan vị trí lắp đặt, KTV lọc theo Farm hoặc Zone và chọn ghim của thiết bị đã xác nhận vị trí. Popup và bảng cạnh bản đồ hiển thị số đo mới nhất theo kênh, đơn vị, thời điểm và chân nối đã lưu. Giao diện cập nhật theo lần đọc dữ liệu nhiệm vụ. Thiết bị chưa có số đo hiển thị trạng thái chờ dữ liệu.
+
+KTV được phân công có thể mở lại bước yêu cầu kho và nhận thiết bị sau khi chuyển sang công tác hoặc lắp đặt nếu nhiệm vụ đã có yêu cầu kho gửi duyệt. Quyền xem lại chỉ áp dụng khi đọc dữ liệu. Các thao tác chuẩn bị và gửi duyệt tiếp tục kiểm tra trạng thái nhiệm vụ.
+
+AE đề xuất UAV và UAV Gateway theo danh mục và số lượng dùng chung cấp Farm. KTV thiết lập thiết bị cấp Farm theo dữ liệu thực tế và các điều kiện xác nhận hiện hành. Các điểm cất/hạ cánh trong hồ sơ AE cũ được giữ trong hồ sơ lịch sử và bỏ qua khi đối chiếu serial lắp đặt. Điểm đề xuất cho thiết bị theo Zone vẫn dùng để đối chiếu.
+
+Bảng lắp đặt hiển thị tiến độ xác nhận vị trí cho thiết bị theo Zone. UAV và UAV Gateway nằm trong danh sách dùng chung cấp Farm, với thao tác báo lỗi khi KTV đang lắp đặt. Bản đồ tổng quan hiển thị ranh giới và vị trí thiết bị Zone đã được xác nhận. Phần kết nối hiển thị bảng tên cảm biến, serial và chân nối theo từng Sensor Gateway từ cấu hình đã lưu, áp dụng bộ lọc Zone của bản đồ. Khi thiếu cấu hình, giao diện hiển thị trạng thái tương ứng.
+
+KTV được phân công mở hộp thoại từ trạng thái **Chưa xác minh** trong bảng chi tiết công việc hoặc trong phần đối chiếu của phạm vi đang đo. Chọn **Xác minh** để xác nhận, sử dụng giá trị khảo sát nếu có. Chọn **Có sai lệch** để nhập thông tin thực tế và đánh giá ảnh hưởng. Cả hai thao tác lưu vào bản nháp qua API hiện có và ghi chú là tùy chọn. Các mục ranh giới tiếp tục cập nhật từ dữ liệu đo đã lưu. Giao diện hiển thị lỗi lưu trong hộp thoại và cập nhật bảng khi Backend trả thành công.
+
+Khi KTV hoàn tất ranh giới, giao diện dựng đa giác từ danh sách điểm hiện tại, kể cả khi bản nháp chỉ lưu điểm. Nếu thứ tự đo tạo cạnh cắt nhau hoặc điểm không tạo được vùng có diện tích, giao diện ghi rõ lý do và hướng dẫn chỉnh điểm hoặc sắp lại thứ tự trước khi hoàn tất.
+
+Với bốn điểm có phương án nối hợp lệ, KTV có thể bấm **Sắp lại 4 điểm quanh ranh giới** để đổi thứ tự nối và giữ các tọa độ đã đo. Bản đồ cập nhật đường mở để KTV kiểm tra trước khi bấm **Hoàn tất ranh giới**.
+
+KTV chọn Toàn Farm hoặc Zone theo ID từ khảo sát của nhiệm vụ. Điểm GPS chờ xác nhận, kết quả đo, diện tích, ghi chú và cờ ảnh hưởng phạm vi thuê được giữ riêng theo phạm vi. KTV có thể hoàn tất đa giác hợp lệ của Zone tại chỗ và lưu nháp trong trình duyệt. Khi lưu lên hệ thống, Backend vẫn kiểm tra ranh giới Farm, Zone nằm trong Farm, các Zone không chồng lấn và yêu cầu ghi chú cho phạm vi được đánh dấu ảnh hưởng phạm vi thuê. Cờ ảnh hưởng ở bất kỳ phạm vi nào vẫn chặn duyệt toàn hồ sơ. Ghi chú lịch sử vốn lưu chung được hiển thị ở Toàn Farm trong trình chỉnh sửa.
+
+Trong không gian thực địa, hệ thống đối chiếu các điểm AE và KTV của cùng Farm hoặc cùng ID Zone. Hệ thống ghép tối đa số cặp một–một với tổng khoảng cách Haversine nhỏ nhất, kể cả khi hai bên bắt đầu tại vị trí khác nhau hoặc đo theo hướng ngược nhau. Bảng giữ số thứ tự riêng của mỗi bên và hiển thị cả điểm chưa có cặp. Kết quả tạm tính được cập nhật khi thu thập, xác nhận, sửa hoặc xóa điểm. Sau khi hoàn tất ranh giới, giao diện hiển thị kết quả cuối cùng từ tọa độ đã xác nhận. Kết quả đối chiếu được tính trên Frontend từ dữ liệu của phạm vi đang xem.
+
+KTV có quyền chỉnh ranh giới trong không gian thực địa có thể xóa từng điểm đã đo của Farm hoặc Zone, kể cả sau khi bấm hoàn tất. Thao tác mở lại ranh giới thực đo và giữ nguyên số điểm còn lại cùng dữ liệu đối chiếu AE. Khi có nhiều vị trí trống, nút GPS và thao tác thêm tọa độ thủ công điền theo thứ tự số điểm tăng dần. KTV có thể lưu phần đang thiếu dưới dạng nháp trên trình duyệt. Sau khi điền đủ và qua kiểm tra hình học hiện có, KTV hoàn tất lại rồi lưu lên hệ thống. Giao diện đã triển khai, thao tác trình duyệt chưa được xác minh.
 
 ##### Điểm xử lý bổ sung · Thiếu ACK hoặc không khớp cấu hình
 
@@ -1855,8 +1895,8 @@ Serial đã xuất, mô tả lỗi, chọn sửa/thay/không khắc phục và s
 
 1. KTV xem sự cố theo serial.
 2. KTV ghi mô tả và phân biệt thiếu dữ liệu với hư thực tế.
-3. KTV sửa hoặc thay spare đúng SKU.
-4. KTV xác nhận vị trí và kết nối.
+3. KTV sửa hoặc thay spare đúng SKU đã xuất cho cùng nhiệm vụ. Với UAV hoặc UAV Gateway cấp Farm, spare thay thế được gán vào đúng dòng Farm đã duyệt; serial lỗi giữ nguyên lịch sử và trạng thái hỏng.
+4. KTV xác nhận lại cấu hình và liên kết UAV–UAV Gateway cho serial thay thế. UAV Gateway dùng điểm gắn của UAV, không có tọa độ riêng.
 5. KTV kiểm lại toàn Farm.
 
 ##### Luồng thay thế 18.1 · Sửa tại chỗ
@@ -1883,6 +1923,8 @@ Lưu bằng chứng lỗi, thao tác khắc phục và kết quả của lượt
 
 **Lưu ý xử lý.** Hết spare, sai SKU hoặc không khắc phục: báo chưa hoàn thành để Admin duyệt cấp bổ sung và xếp chuyến sau. Thiết bị tốt giữ tại Farm.
 
+Với thiết bị cấp Farm, KTV có thể báo lỗi trong nhiệm vụ lắp đặt thông thường. Chỉ spare cùng SKU đã xuất và còn khả dụng cho chính nhiệm vụ mới được thay. Sau khi thay UAV Gateway, KTV phải cấu hình serial Gateway mới, xác nhận gắn với UAV và chạy lại kiểm thử toàn Farm. Hành vi cấu hình Farm tổng quát khác vẫn giữ giới hạn theo fixture cô lập.
+
 **Điểm tiếp theo.** Bước 17 hoặc 20. Tra cứu [MF01-UC-018](#uc-018).
 
 #### Tóm tắt bàn giao trong Use Case
@@ -1900,6 +1942,7 @@ Nếu có thể tiếp tục, KTV tự xử lý và thử lại; không bắt g�
 - **Spare sai SKU.** Từ chối thay, kiểm lại thiết bị đúng SKU đã xuất.
 - **Thiếu thiết bị.** Ghi danh sách thiếu để Admin duyệt cấp và xếp chuyến.
 - **Sửa không thành công.** Báo kết quả chưa đạt, xử lý thay thế hoặc lên chuyến bổ sung. Giữ thiết bị tốt đã lắp.
+- **Thay UAV Gateway cấp Farm.** Chỉ nhận spare cùng SKU còn khả dụng của nhiệm vụ. Nếu cấu hình Gateway mới hoặc ghép UAV bị chặn, giữ serial lỗi và replacement trong lịch sử, báo cáo chưa hoàn thành để Admin xử lý; không tự chuyển serial dự phòng khác loại.
 
 #### MF01-BR-018 · Quy tắc và chuyển trạng thái
 
@@ -3042,6 +3085,10 @@ Giữ lịch sử giao nhận. Thông báo nhắc và hết hạn gắn với l�
 #### Xử lý và đối chiếu bổ sung · Thông báo theo đối tượng và link hiện hành
 
 Inbox xem dữ liệu theo tài khoản, có phân trang. Đánh dấu một mục và toàn bộ là hai hành vi riêng; trạng thái chưa đọc dùng dữ liệu Backend. Link thông báo đưa người nhận về hồ sơ, còn API đích kiểm quyền riêng. Khi gửi lại email thanh toán, xác định link hiện hành; lỗi SMTP thuộc lịch sử giao nhận, không cập nhật trạng thái đã thanh toán.
+
+Khi thông báo **Chờ kiểm tra thông tin bên thuê** hoặc **Khách hàng đã xác nhận hợp đồng** xuất hiện, Admin mở thông báo từ chuông hoặc trang **Thông báo**. Frontend đọc mã HĐ từ đích được cung cấp hoặc từ nội dung thông báo cũ. Thông báo kiểm tra thông tin mở mục **Bên B · Bên thuê dịch vụ**. Thông báo xác nhận chữ ký mở phần tổng quan hợp đồng. Khi hợp đồng có `requestId` và người dùng có quyền xem yêu cầu lắp đặt, nút **Chuyển đến yêu cầu lắp đặt** mở đúng hồ sơ tại `/app/installation-requests/:requestId`. Khi dữ liệu chưa có `requestId` hoặc thiếu quyền, nút được ẩn. Nếu thông báo không có mã hợp lệ, người nhận vẫn có thể đánh dấu đã đọc. Trang đích tải dữ liệu hiện hành. Khi người nhận mở thông báo chưa đọc, hệ thống cập nhật trạng thái thông báo thành đã đọc.
+
+**TESTED** bằng `notifications.test.jsx` và `electronic-rentals.test.jsx`, cùng Edge 1440/768/390 px với API giả lập. Đã kiểm tra mở từ chuông và trang thông báo, chuyển đúng mục khi đang ở cùng hợp đồng, tải lại, và mở hồ sơ lắp đặt có mã khác mã hợp đồng.
 
 **Căn cứ kiểm tra source.** NotificationsController, WorkflowNotifications, EmailDeliveryRepository; NotificationConfiguration và RentalPaymentEmailConfiguration; NotificationsPage.jsx, NotificationsPanel.jsx; notifications.test.jsx, EmailTests.cs và b942-notification-scroll-live.spec.js.
 

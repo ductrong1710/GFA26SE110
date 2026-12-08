@@ -175,7 +175,7 @@ public sealed class CropSupportApiTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await engineer.PostAsJsonAsync($"{path}/request-information", new { expectedRevision = 2, content = "More photos", recommendSiteSurvey = true })).StatusCode);
         await db.Database.ExecuteSqlRawAsync("""
             CREATE FUNCTION test_reject_crop_notification() RETURNS trigger LANGUAGE plpgsql AS
-            $$ BEGIN IF NEW.subject = 'Crop support updated' THEN RAISE EXCEPTION 'crop-test-failure'; END IF; RETURN NEW; END; $$;
+            $$ BEGIN IF NEW.subject = 'Đã cập nhật hỗ trợ cây trồng' THEN RAISE EXCEPTION 'crop-test-failure'; END IF; RETURN NEW; END; $$;
             CREATE TRIGGER test_reject_crop_notification BEFORE INSERT ON notifications
             FOR EACH ROW EXECUTE FUNCTION test_reject_crop_notification();
             """);

@@ -27,8 +27,6 @@ public sealed partial class ConsultationRepository : IPayOsRepository
         var lead = await LockAsync(consultationId, ct);
         var proposal = await db.DeviceProposals.SingleOrDefaultAsync(x => x.Id == proposalId && x.ConsultationId == consultationId, ct)
             ?? throw new NotFoundException("Không tìm thấy phương án thuê.");
-        if (proposal.ApprovedRentalFarmJson is not null && farmRentalTesting?.Enabled != true)
-            throw new ConflictException("Chưa mở thanh toán đặt cọc cho thiết bị cấp Farm.");
         if (await IsZoneExpansionAsync(consultationId, ct) || proposal.Status != ProposalStatus.WAITING_DEPOSIT || proposal.ApprovedRentalZonesJson is null)
             throw new ConflictException("Phương án không còn chờ đặt cọc.");
         if (await HasSupersededPaymentAsync(consultationId, ct))
@@ -58,11 +56,15 @@ public sealed partial class ConsultationRepository : IPayOsRepository
             throw new ConflictException("Link đặt cọc đã đến hạn. Phương án cần được đối soát.");
         if (existing is { Status: "CREATING" or "RECONCILIATION_REQUIRED" })
             throw new ConflictException("Giao dịch đặt cọc trước đó cần đối soát trước khi tạo link khác.");
+        var expiresAt = proposal.ApprovedRentalFarmJson is not null
+            ? hold.ExpiresAt ?? hold.CreatedAt.Add(PayOsService.RentalLinkLifetime)
+            : now.Add(PayOsService.RentalLinkLifetime);
+        if (expiresAt <= now) throw new ConflictException("Lượt giữ kho đã hết hạn thanh toán.");
         var orderCode = checked(now.ToUnixTimeMilliseconds() * 1_000 + RandomNumberGenerator.GetInt32(0, 1_000));
         var row = new PayOsTransaction { OrderCode = orderCode, PaymentType = "RENTAL_DEPOSIT", RentalProposalId = proposalId,
             RentalStockHoldId = hold.Id, AmountVnd = deposit.InitialPaymentVnd,
             PublicStatusToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
-            CreatedAt = now, ExpiresAt = now.Add(PayOsService.RentalLinkLifetime), CreatedBy = actor, Status = "CREATING" };
+            CreatedAt = now, ExpiresAt = expiresAt, CreatedBy = actor, Status = "CREATING" };
         proposal.DepositConfigurationFailedAt = null;
         db.Add(row);
         await db.SaveChangesAsync(ct);
@@ -280,6 +282,12 @@ public sealed partial class ConsultationRepository : IPayOsRepository
         return row.Status == "PENDING" && row.ExpiresAt <= DateTimeOffset.UtcNow ? "RECONCILIATION_REQUIRED" : row.Status;
     }
 
+    public Task<PayOsPublicReceipt?> GetPublicReceiptAsync(string token, CancellationToken ct) =>
+        db.Set<PayOsTransaction>().AsNoTracking()
+            .Where(x => x.PublicStatusToken == token && x.Status == "SUCCEEDED")
+            .Select(x => new PayOsPublicReceipt(x.OrderCode, x.AmountVnd, x.PaymentType, x.PaidAt))
+            .SingleOrDefaultAsync(ct);
+
     public Task<bool> ApplyVerifiedAsync(PayOsVerifiedWebhook webhook, DateTimeOffset verifiedAt, CancellationToken ct) =>
         ApplyProviderUpdateAsync(webhook, null, verifiedAt, ct);
 
@@ -399,6 +407,8 @@ public sealed partial class ConsultationRepository : IPayOsRepository
         proposal.DepositConfirmationNote = $"PayOS:{row.OrderCode}";
         hold!.Status = RentalStockHoldStatus.Confirmed;
         hold.ConfirmedAt = verifiedAt;
+        var recipient = await db.Consultations.Where(x => x.Id == info.ConsultationId).Select(x => x.Email).SingleAsync(ct);
+        FarmMonitoring.Infrastructure.BackgroundJobs.RentalPaymentEmailService.QueueReceipt(db, row, recipient, verifiedAt);
         await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Khách hàng đã đặt cọc thuê thiết bị",
             $"Yêu cầu tư vấn #{info.ConsultationId}: Khách hàng {await db.Consultations.Where(x => x.Id == info.ConsultationId).Select(x => x.CustomerName).SingleAsync(ct)} đã thanh toán đặt cọc thuê thiết bị {row.AmountVnd:N0} VNĐ lúc {row.PaidAt.Value.AddHours(7):dd/MM/yyyy HH:mm} (UTC+7). Phương án #{proposal.Id}, giao dịch #{row.OrderCode}. Mở chi tiết tư vấn để xử lý hồ sơ lắp đặt.", verifiedAt, ct);
         await db.SaveChangesAsync(ct);

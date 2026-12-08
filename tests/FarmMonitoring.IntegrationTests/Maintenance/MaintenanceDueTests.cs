@@ -36,7 +36,7 @@ public sealed class MaintenanceDueTests(ApiFactory factory)
         // Fail the notification write after job insertion in the disposable database.
         await db.Database.ExecuteSqlRawAsync("""
             CREATE FUNCTION test_reject_maintenance_notification() RETURNS trigger LANGUAGE plpgsql AS
-            $$ BEGIN IF NEW.subject = 'Maintenance due' THEN RAISE EXCEPTION 'maintenance-test-failure'; END IF; RETURN NEW; END; $$;
+            $$ BEGIN IF NEW.subject = 'Đến hạn bảo trì' THEN RAISE EXCEPTION 'maintenance-test-failure'; END IF; RETURN NEW; END; $$;
             CREATE TRIGGER test_reject_maintenance_notification BEFORE INSERT ON notifications
             FOR EACH ROW EXECUTE FUNCTION test_reject_maintenance_notification();
             """);
@@ -66,9 +66,9 @@ public sealed class MaintenanceDueTests(ApiFactory factory)
         var mailbox = await factory.DeliverPendingEmailAsync();
         await factory.DeliverPendingEmailAsync();
         var notices = await db.Notifications.AsNoTracking().Where(x => x.Channel == NotificationChannel.EMAIL
-            && x.Subject == "Đến hạn bảo trì" && x.Message.Contains($"Job #{job.Id}:")).ToArrayAsync();
+            && x.Subject == "Đến hạn bảo trì" && x.Message.Contains($"Công việc #{job.Id}:")).ToArrayAsync();
         Assert.Equal(2, notices.Length);
-        var delivered = mailbox.Messages.Where(x => x.Subject == "Đến hạn bảo trì" && x.Body.Contains($"Job #{job.Id}:")).ToArray();
+        var delivered = mailbox.Messages.Where(x => x.Subject == "Đến hạn bảo trì" && x.Body.Contains($"Công việc #{job.Id}:")).ToArray();
         Assert.Equal(new[] { owner.Email, tech.Email }.Order(), delivered.Select(x => x.Recipient).Order());
         Assert.All(notices, notice =>
         {

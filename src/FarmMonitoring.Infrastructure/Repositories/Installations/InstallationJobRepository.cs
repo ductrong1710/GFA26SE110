@@ -100,6 +100,31 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         if (string.IsNullOrWhiteSpace(request.OfficeCode) || request.PreparationMinutes is not >= 0 ||
             request.InstallationMinutes is not > 0 || request.AppointmentAt <= clock.GetUtcNow())
             throw new BusinessRuleException("Chọn trụ sở, giờ hẹn tương lai và thời lượng chuẩn bị, lắp đặt hợp lệ.");
+        var (destination, price, crop) = await ResolveTripDestinationAsync(requestId, request.OfficeCode, request.AppointmentAt, ct);
+        var plan = await PlanFieldTripAsync(sites, routing, request, destination, clock.GetUtcNow(), ct, price?.ChargedMeters);
+        if (crop is not null && (plan.ExpectedCompletionAt >= crop.Conversion.ExecutionDeadlineAt || plan.ExpectedReturnAt >= crop.Plan.ZoneEndsAt))
+            throw new ConflictException("Lịch công tác vượt hạn thực hiện chuyển đổi hoặc hạn thuê Zone.");
+        if (price is not null && plan.ExpectedCompletionAt >= price.ZoneEndsAt)
+            throw new ConflictException("Cần hoàn tất lắp đặt trước khi Zone hết hạn.");
+        return plan;
+    }
+
+    public async Task<InstallationRoutePreview> PreviewRouteAsync(int requestId, int actorId, string? officeCode, CancellationToken ct)
+    {
+        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator))
+            throw new AccessDeniedException("Chỉ Admin được xem trước tuyến lắp đặt.");
+        var (destination, _, _) = await ResolveTripDestinationAsync(requestId, officeCode, null, ct);
+        if (officeCode is null) return new(destination);
+        var office = (await sites.ListOfficesAsync(ct)).SingleOrDefault(x => x.Code == officeCode);
+        if (office?.Coordinates is not { IsValid: true } origin)
+            throw new BusinessRuleException("Trụ sở đã chọn chưa có tọa độ hợp lệ.");
+        return new(destination, await routing.FindAsync(origin, destination, ct));
+    }
+
+    private async Task<(SiteVisitCoordinates Destination, RentalSupplementRepository.QuoteSnapshot? Price,
+        CropConversionInstallation.Work? Crop)> ResolveTripDestinationAsync(int requestId, string? officeCode,
+        DateTimeOffset? appointmentAt, CancellationToken ct)
+    {
         var source = await db.InstallationRequests.AsNoTracking().Include(x => x.Farm).Include(x => x.Proposal)
             .SingleOrDefaultAsync(x => x.Id == requestId && x.Status == InstallationRequestStatus.APPROVED, ct)
             ?? throw new ConflictException("Yêu cầu lắp đặt chưa sẵn sàng lập lịch công tác.");
@@ -113,7 +138,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
             CropConversionInstallation.RequireReady(crop, now);
             await CropConversionInstallation.RequireZoneEquipmentAsync(db, crop.Conversion.ZoneId,
                 CropConversionInstallation.AffectedSetups(crop.Plan.Items), now, ct);
-            if (crop.Plan.Road is not { } road || request.OfficeCode != road.OfficeCode)
+            if (crop.Plan.Road is not { } road || (officeCode is not null && officeCode != road.OfficeCode))
                 throw new ConflictException("Chọn đúng cơ sở ghi trên báo giá chuyển đổi.");
             destination = road.Destination;
         }
@@ -121,7 +146,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         {
             await ZoneExpansionRepository.RequireInstallationAsync(db, expansion, clock.GetUtcNow(), ct);
             var contract = ZoneExpansionRepository.RequireContract(expansion, clock.GetUtcNow());
-            if (request.AppointmentAt >= contract.EndAt) throw new ConflictException("Lịch lắp đặt vượt thời hạn hợp đồng chính.");
+            if (appointmentAt >= contract.EndAt) throw new ConflictException("Lịch lắp đặt vượt thời hạn hợp đồng chính.");
             destination = source.Farm.Latitude is decimal lat && source.Farm.Longitude is decimal lon ? new(lat, lon) : null;
             if (destination is not { IsValid: true } && BoundaryGeometry.Deserialize(source.Farm.BoundaryGeoJson) is { } farmPolygon)
             {
@@ -133,7 +158,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         {
             var (row, quote) = await RentalSupplementInstallation.ReadyAsync(db, supplement, clock.GetUtcNow(), ct);
             price = RentalSupplementRepository.ReadQuote(quote);
-            if (request.OfficeCode != price.OfficeCode || request.AppointmentAt >= row.RentalZone.EndsAt)
+            if ((officeCode is not null && officeCode != price.OfficeCode) || appointmentAt >= row.RentalZone.EndsAt)
                 throw new ConflictException("Chọn đúng cơ sở đã xác nhận và lịch trong hạn thuê Zone.");
             destination = source.Farm.Latitude is decimal lat && source.Farm.Longitude is decimal lon ? new(lat, lon) : null;
             if (destination is not { IsValid: true } && BoundaryGeometry.Deserialize(source.Farm.BoundaryGeoJson) is { } polygon)
@@ -158,12 +183,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         }
         if (destination is not { IsValid: true })
             throw new ConflictException("Báo cáo khảo sát thiếu vị trí Farm hợp lệ để định tuyến.");
-        var plan = await PlanFieldTripAsync(sites, routing, request, destination, clock.GetUtcNow(), ct, price?.ChargedMeters);
-        if (crop is not null && (plan.ExpectedCompletionAt >= crop.Conversion.ExecutionDeadlineAt || plan.ExpectedReturnAt >= crop.Plan.ZoneEndsAt))
-            throw new ConflictException("Lịch công tác vượt hạn thực hiện chuyển đổi hoặc hạn thuê Zone.");
-        if (price is not null && plan.ExpectedCompletionAt >= price.ZoneEndsAt)
-            throw new ConflictException("Cần hoàn tất lắp đặt trước khi Zone hết hạn.");
-        return plan;
+        return (destination, price, crop);
     }
 
     internal static async Task<InstallationTripPlan> PlanFieldTripAsync(ISiteVisitRepository sites, ISiteVisitRoutingClient routing,
@@ -176,8 +196,11 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         if (office?.Coordinates is not { IsValid: true } origin)
             throw new BusinessRuleException("Trụ sở đã chọn chưa có tọa độ hợp lệ.");
 
-        var outbound = await routing.FindAsync(origin, destination, ct);
-        var inbound = await routing.FindAsync(destination, origin, ct);
+        var outboundTask = routing.FindAsync(origin, destination, ct);
+        var inboundTask = routing.FindAsync(destination, origin, ct);
+        await Task.WhenAll(outboundTask, inboundTask);
+        var outbound = await outboundTask;
+        var inbound = await inboundTask;
         if (outbound.DurationSeconds is < 0 or > int.MaxValue || inbound.DurationSeconds is < 0 or > int.MaxValue)
             throw new BusinessRuleException("OSRM trả thời gian di chuyển không hợp lệ.");
         var outboundSeconds = (int)decimal.Ceiling(outbound.DurationSeconds);

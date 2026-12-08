@@ -30,6 +30,10 @@ public sealed class InstallationJobsController(InstallationJobService service) :
     [Authorize(Policy = AccessPolicies.ReviewInstallations)]
     public async Task<ApiResponse<InstallationTripPlan>> PreviewTrip(int id, InstallationTripRequest request, CancellationToken ct) =>
         ApiResponse<InstallationTripPlan>.Ok(await service.PreviewTripAsync(id, request, ct));
+    [HttpGet("/api/installation-requests/{id:int}/route-preview")]
+    [Authorize(Policy = AccessPolicies.ReviewInstallations)]
+    public async Task<ApiResponse<InstallationRoutePreview>> PreviewRoute(int id, [FromQuery] string? officeCode, CancellationToken ct) =>
+        ApiResponse<InstallationRoutePreview>.Ok(await service.PreviewRouteAsync(id, officeCode, ct));
     [HttpPost("{id:int}/assignment")]
     [Authorize(Policy = AccessPolicies.ReviewInstallations)]
     public async Task<ActionResult<ApiResponse<JobDetail>>> Assign(int id, JobAssignmentRequest request, CancellationToken ct) => Ok(ApiResponse<JobDetail>.Ok(await service.AssignAsync(id, false, request, ct)));

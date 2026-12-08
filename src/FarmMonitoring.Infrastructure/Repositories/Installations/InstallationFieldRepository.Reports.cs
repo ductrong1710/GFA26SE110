@@ -1,6 +1,7 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Features.Farms;
+using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
@@ -15,7 +16,7 @@ public sealed partial class InstallationFieldRepository
         BoundaryPolygon? FarmBoundary = null, InstallationGeometry? ActualGeometry = null, InstallationSurveyGeometry? SurveyGeometry = null,
         int GeometryVersion = 0, SurveyVerificationView? Verification = null, InstallationTestView[]? Tests = null,
         int? BasisTestId = null, string? FarmName = null, FieldTripView? Trip = null, CropFieldAction[]? CropActions = null,
-        FieldShortage[]? Shortages = null);
+        FieldShortage[]? Shortages = null, FieldWiring[]? Wiring = null);
 
     private static bool Complete(Layout layout, FieldDevice[] devices, InstallationGeometry? actual) => (layout.Lines.Length != 0 || layout.Crop is not null) &&
         (layout.Survey is null || actual?.CompleteFor(layout.Zones.Select(x => x.Id)) == true) &&
@@ -40,7 +41,7 @@ public sealed partial class InstallationFieldRepository
             EvidenceImages.Encode(row.Images).ToArray(),
             trip.ArrivalImagesJson is { } json ? Read<EvidenceImageData[]>(json) : [], snapshot.FarmBoundary,
             snapshot.ActualGeometry, snapshot.SurveyGeometry, snapshot.Verification, snapshot.Tests, snapshot.BasisTestId,
-            snapshot.FarmName, snapshot.CropActions, snapshot.Shortages);
+            snapshot.FarmName, snapshot.CropActions, snapshot.Shortages, snapshot.Wiring);
     }
 
     private async Task<(string? Reason, string? WorkArea)> ReportBlockAsync(Layout layout, FieldDevice[] devices,
@@ -177,6 +178,33 @@ public sealed partial class InstallationFieldRepository
         var verification = checks.Length == 0 ? null : SurveyVerification.View(checks, results, actual, layout.Survey);
         if (layout.Survey is not null) layout = WithActualGeometry(layout, actual);
         ValidateCropActions(layout, normalized.CropActions);
+        var wiring = input.Wiring ?? draft?.Report.Wiring;
+        normalized = normalized with { Wiring = wiring };
+        if (wiring is not null && (input.Wiring is not null || submit))
+        {
+            if (wiring.Length > 500 || wiring.Any(row => row is null) ||
+                wiring.Select(row => row.SensorSerialId).Distinct().Count() != wiring.Length)
+                throw new ValidationException("Mỗi cảm biến chỉ được nối với một Sensor Gateway.");
+            var placed = (await DevicesAsync(scope, layout, ct)).Where(device => device.PositionConfirmed)
+                .ToDictionary(device => device.SerialId);
+            var typeIds = placed.Values.Select(device => device.TypeId).Distinct().ToArray();
+            var types = await db.Set<InventoryDeviceType>().AsNoTracking().Where(type => typeIds.Contains(type.Id))
+                .ToDictionaryAsync(type => type.Id, ct);
+            foreach (var group in wiring.GroupBy(row => row.GatewaySerialId))
+            {
+                if (!placed.TryGetValue(group.Key, out var gateway) || gateway.DeploymentRole != "SENSOR_GATEWAY" || gateway.ZoneId is null)
+                    throw new ValidationException("Chọn Sensor Gateway đã xác nhận vị trí trong Zone.");
+                var board = InstallationHardwareCatalog.Board(types[gateway.TypeId].SensorBoardCode);
+                var occupied = new HashSet<string>();
+                foreach (var row in group)
+                {
+                    if (!placed.TryGetValue(row.SensorSerialId, out var sensor) || sensor.DeploymentRole != "SENSOR" ||
+                        sensor.ZoneId != gateway.ZoneId || InstallationHardwareCatalog.Driver(types[sensor.TypeId].DriverCode) is not { } driver)
+                        throw new ValidationException("Chọn cảm biến đã xác nhận vị trí, cùng Zone và có driver tương thích.");
+                    InstallationHardwareCatalog.ValidateSignalPin(driver, board, row.Pin, occupied);
+                }
+            }
+        }
         if (submit)
         {
             var devices = await DevicesAsync(scope, layout, ct);
@@ -231,7 +259,7 @@ public sealed partial class InstallationFieldRepository
                 FieldSnapshotJson = Write(new ReportSnapshot(layout.Zones, requirements, reportedDevices, faults,
                     layout.Farm, actual, layout.Survey, GeometryVersion: 1, Verification: verification, Tests: evidence,
                     BasisTestId: attempt?.Id, FarmName: scope.Request.Farm.Name, Trip: TripView(trip),
-                    CropActions: normalized.CropActions, Shortages: shortages)), Images = EvidenceImages.Decode(images)
+                    CropActions: normalized.CropActions, Shortages: shortages, Wiring: wiring)), Images = EvidenceImages.Decode(images)
             });
             trip.ReportDraftJson = null;
             job.Status = InstallationJobStatus.REPORT_SUBMITTED;

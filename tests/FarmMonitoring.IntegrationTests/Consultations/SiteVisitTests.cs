@@ -295,15 +295,21 @@ public sealed class SiteVisitTests : IAsyncLifetime
                 manualAmountVnd = 1
             }));
             Assert.Equal(0, (await Data(routedEngineer.GetAsync(path))).GetProperty("revision").GetInt32());
+            await Expect(HttpStatusCode.BadRequest, routedEngineer.PostAsJsonAsync(path + "/proposals", new
+            {
+                expectedRevision = 0, officeCode, destination, quoteId = adjusted.GetProperty("quoteId").GetGuid(),
+                preparationDuration = "05.60", surveyDuration = "0300", proposedAt, pricingVersion = Version(adjusted)
+            }));
             var state = await Data(routedEngineer.PostAsJsonAsync(path + "/proposals", new
             {
                 expectedRevision = 0, officeCode, destination, quoteId = adjusted.GetProperty("quoteId").GetGuid(),
-                preparationHours = 5.5m, surveyDurationMinutes = 180, proposedAt, pricingVersion = Version(adjusted)
+                preparationDuration = "05.30", surveyDuration = "0300", proposedAt, pricingVersion = Version(adjusted)
             }));
             var report = state.GetProperty("current");
             Assert.Equal(100100m, report.GetProperty("routeDistanceMeters").GetDecimal());
             Assert.Equal(32400m, report.GetProperty("drivingDurationSeconds").GetDecimal());
             Assert.Equal(19800m, report.GetProperty("preparationDurationSeconds").GetDecimal());
+            Assert.Equal(180, report.GetProperty("surveyDurationMinutes").GetInt32());
             Assert.Equal(JsonValueKind.Null, report.GetProperty("preparationReason").ValueKind);
             Assert.Equal(proposedAt.AddHours(-14.5), report.GetProperty("workStartAt").GetDateTimeOffset());
             Assert.Equal(proposedAt.AddHours(12), report.GetProperty("expectedReturnAt").GetDateTimeOffset());
@@ -1529,7 +1535,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Departure_is_blocked_before_work_start_and_get_returns_the_same_reason()
+    public async Task Departure_is_allowed_before_work_start_for_a_scheduled_paid_visit()
     {
         using var engineer = await Login("engineer@example.com");
         using var admin = await Login("admin@example.com");
@@ -1537,13 +1543,12 @@ public sealed class SiteVisitTests : IAsyncLifetime
 
         var current = (await Data(engineer.GetAsync(path))).GetProperty("current");
         Assert.Equal("WAITING_DEPARTURE", current.GetProperty("workStatus").GetString());
-        Assert.False(current.GetProperty("canDepart").GetBoolean());
-        var reason = current.GetProperty("canDepartReason").GetString();
-        Assert.Contains("Chưa đến thời điểm", reason);
-        await Expect(HttpStatusCode.Conflict, Depart(engineer, path, 1));
-        var unchanged = (await Data(engineer.GetAsync(path))).GetProperty("current");
-        Assert.Equal(reason, unchanged.GetProperty("canDepartReason").GetString());
-        Assert.Equal(JsonValueKind.Null, unchanged.GetProperty("departedAt").ValueKind);
+        Assert.True(current.GetProperty("canDepart").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, current.GetProperty("canDepartReason").ValueKind);
+
+        var started = (await Data(Depart(engineer, path, 1))).GetProperty("current");
+        Assert.Equal("TRAVELING", started.GetProperty("workStatus").GetString());
+        Assert.True(started.GetProperty("departedAt").GetDateTimeOffset() < current.GetProperty("workStartAt").GetDateTimeOffset());
     }
 
     [Fact]
@@ -1604,6 +1609,16 @@ public sealed class SiteVisitTests : IAsyncLifetime
 
         var repeatedArrival = (await Data(Arrive(engineer, path, 1, [Png]))).GetProperty("current");
         Assert.InRange(Math.Abs((arrivedAt - repeatedArrival.GetProperty("arrivedAt").GetDateTimeOffset()).TotalMilliseconds), 0, 1);
+        var evidenceUpdate = new
+        {
+            expectedRevision = 1,
+            updateEvidence = true,
+            images = new[] { new { contentType = "image/png", dataBase64 = Png }, new { contentType = "image/png", dataBase64 = Png } }
+        };
+        var edited = (await Data(engineer.PostAsJsonAsync(path + "/arrive", evidenceUpdate))).GetProperty("current");
+        Assert.Equal("ARRIVED", edited.GetProperty("workStatus").GetString());
+        Assert.InRange(Math.Abs((arrivedAt - edited.GetProperty("arrivedAt").GetDateTimeOffset()).TotalMilliseconds), 0, 0.001);
+        Assert.Equal(2, edited.GetProperty("arrivalImages").GetArrayLength());
         var id = int.Parse(path.Split('/')[3]);
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -1611,6 +1626,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
 
         var surveying = (await Data(StartSurvey(engineer, path, 1))).GetProperty("current");
         Assert.Equal("SURVEYING", surveying.GetProperty("workStatus").GetString());
+        await Expect(HttpStatusCode.Conflict, engineer.PostAsJsonAsync(path + "/arrive", evidenceUpdate));
         var surveyStartedAt = surveying.GetProperty("surveyStartedAt").GetDateTimeOffset();
         Assert.True(surveyStartedAt >= arrivedAt);
         var repeatedStart = (await Data(StartSurvey(engineer, path, 1))).GetProperty("current");

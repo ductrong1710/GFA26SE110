@@ -1,5 +1,6 @@
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Features.Farms;
+using FarmMonitoring.Application.Features.Installations;
 using FluentValidation;
 
 namespace FarmMonitoring.UnitTests;
@@ -64,6 +65,19 @@ public sealed class OnlineReportValidationTests
             $"zones.{second.Key}.notes", $"zones.{second.Key}.powerNotes" }, errors);
         Assert.Equal(2, OnlineReportService.Validate(incomplete, false).Zones.Length);
         Assert.Single(OnlineReportService.Validate(Report(boundary, Zone("A")), true).Zones);
+    }
+
+    [Fact]
+    public void OnSiteConsultationDoesNotRequireFarmConditions()
+    {
+        var report = Report(Box(106, 10, 1), Zone("A")) with
+        {
+            SurveyChannel = "ON_SITE", Description = null, VerificationVersion = 1
+        };
+        OnlineReportService.Validate(report, true);
+        Assert.DoesNotContain(SurveyVerification.Build(report), item => item.Id == "farm:conditions");
+        Assert.Contains(SurveyVerification.Build(report with { Description = "Existing conditions" }),
+            item => item.Id == "farm:conditions");
     }
 
     [Fact]

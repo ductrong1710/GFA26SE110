@@ -9,13 +9,15 @@ public sealed record FieldStockReturnCandidate(int SerialId, string Serial, stri
 public sealed record FieldChannel(string MeasurementCode, string ChannelCode);
 public sealed record FieldSetup(int ExpectedRevision, string Kind, string? HardwareCode, decimal? Latitude, decimal? Longitude,
     FieldChannel[]? Channels, bool FunctionalCheck, string? Notes, int? UavGatewayId = null, int? SensorGatewayId = null,
-    decimal? RawGpsLatitude = null, decimal? RawGpsLongitude = null, string? PositionAdjustmentReason = null, Guid? ProposedPointKey = null);
+    decimal? RawGpsLatitude = null, decimal? RawGpsLongitude = null, string? PositionAdjustmentReason = null, Guid? ProposedPointKey = null,
+    int? PhysicalSerialId = null);
 public sealed record FieldFault(int ExpectedRevision, int? ReplacementSerialId, string Reason, EvidenceImageData[]? Images);
 public sealed record CropFieldAction(int SetupId, string Note, decimal? Latitude = null, decimal? Longitude = null);
 public sealed record CropFieldRequirement(int SetupId, string Action, string Serial, string Name, decimal Latitude, decimal Longitude);
+public sealed record FieldWiring(int GatewaySerialId, int SensorSerialId, string Pin);
 public sealed record FieldReportInput(int ExpectedRevision, bool Complete, string? Notes, string? Reason,
     DateTimeOffset? ProposedReturnVisitAt, EvidenceImageData[]? Images, InstallationGeometryInput? Geometry = null,
-    VerificationInput[]? Verification = null, CropFieldAction[]? CropActions = null);
+    VerificationInput[]? Verification = null, CropFieldAction[]? CropActions = null, FieldWiring[]? Wiring = null);
 public sealed record StoredFieldReportDraft(FieldReportInput Report, InstallationGeometry? Geometry, VerificationResult[]? Verification = null);
 public sealed record FieldDecision(int ExpectedRevision, int ReportId, bool Accept, string? Reason);
 public sealed record FieldTripView(int Id, int Number, InstallationTripPlan Plan, DateTimeOffset? DepartedAt, DateTimeOffset? ArrivedAt,
@@ -27,7 +29,7 @@ public sealed record FieldDevice(int SerialId, int? LineId, int? ZoneId, int Typ
     decimal? RawGpsLatitude = null, decimal? RawGpsLongitude = null, string? PositionAdjustmentReason = null, string? DeploymentRole = null,
     int? GatewayId = null, string? GatewayType = null, int? UavGatewayId = null, int? SensorGatewayId = null, Guid? ProposedPointKey = null,
     string EquipmentScope = "ZONE", int? ConfirmedByUserId = null, DateTimeOffset? ConfirmedAt = null, bool PositionConfirmed = false,
-    bool HasImage = false, bool IsSupplementReplacement = false, int? SetupId = null);
+    bool HasImage = false, bool IsSupplementReplacement = false, int? SetupId = null, IReadOnlyList<FieldReading>? LatestReadings = null);
 public sealed record FieldZone(int Id, string Name, string? Crop, BoundaryPolygon? Boundary, decimal? DeclaredAreaHa = null, double? SurveyAreaM2 = null, double? ActualAreaM2 = null);
 public sealed record FieldRequirement(int LineId, int? ZoneId, int Quantity, string Name, string? Sku,
     string EquipmentScope = "ZONE", int TypeId = 0);
@@ -48,16 +50,19 @@ public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bo
     SurveyVerificationView? Verification = null, bool CanConfigureFarm = false, FieldReportReadiness? ReportReadiness = null,
     FieldStockReturnCandidate[]? StockReturns = null, int StockRetainedAtFarm = 0, CropFieldRequirement[]? CropRequirements = null,
     FieldStockReturnCandidate[]? CropWarehouseReturns = null, bool CanReturnFromException = false,
-    FieldShortage[]? SupplementScope = null);
+    FieldShortage[]? SupplementScope = null, FieldWiring[]? Wiring = null);
 public sealed record FieldReportDetail(FieldReportView Report, FieldTripView Trip, IReadOnlyList<FieldZone> Zones,
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<FieldDevice> Devices, IReadOnlyList<FieldFaultView> Faults,
     EvidenceImageData[] Images, EvidenceImageData[] ArrivalImages, BoundaryPolygon? FarmBoundary = null,
     InstallationGeometry? ActualGeometry = null, InstallationSurveyGeometry? SurveyGeometry = null, SurveyVerificationView? Verification = null,
     InstallationTestView[]? Tests = null, int? BasisTestId = null, string? FarmName = null, CropFieldAction[]? CropActions = null,
-    FieldShortage[]? Shortages = null);
+    FieldShortage[]? Shortages = null, FieldWiring[]? Wiring = null);
+
+public sealed record SensorGatewayOption(string Code, string Name);
 
 public interface IInstallationFieldRepository
 {
+    Task<SensorGatewayOption[]> SensorGatewayOptionsAsync(int jobId, int serialId, int actor, CancellationToken ct);
     Task<SensorProvisioningOffer[]> SensorProvisioningAsync(int gatewayId, int afterId, DateTimeOffset now, CancellationToken ct);
     Task<SensorProvisioningOffer> AcknowledgeSensorProvisioningAsync(int gatewayId, int configurationId, SensorProvisioningAck input, DateTimeOffset now, CancellationToken ct);
     Task<InstallationTestView[]> TestsAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct);

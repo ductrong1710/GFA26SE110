@@ -179,7 +179,8 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             submittedContent = await CaptureRecommendationProductsAsync(submittedContent, ct, expansion);
             if (submittedContent.RentalPlanVersion > 0 || submittedContent.Zones.Any(zone => zone.CropFlex is not null))
                 submittedContent = await CaptureCropFlexAsync(submittedContent, ct);
-            if (submittedContent.VerificationVersion > 0) ProposedDevicePlacement.Validate(submittedContent);
+            if (submittedContent.VerificationVersion > 0)
+                ProposedDevicePlacement.Validate(submittedContent, requireCompletePlacement: false);
             SensorConnectionPlanning.Validate(submittedContent);
             if (submittedContent.FarmDevices is not null)
                 submittedContent = await CaptureFarmDeviceProposalAsync(submittedContent, ct, requireComplete: true);
@@ -460,8 +461,8 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         OnlineReportContent content, FarmSurvey survey, int actor, DateTimeOffset now, CancellationToken ct, bool holdStock = false, int? expectedDepositPolicyVersionId = null,
         RentalZoneExpansion? expansion = null)
     {
-        if (content.FarmDevices is { Devices.Length: > 0 } && (farmRentalTesting?.Enabled != true || expansion is not null))
-            throw new ConflictException("Luồng duyệt phương án có thiết bị cấp Farm chỉ khả dụng trong kiểm thử cô lập.");
+        if (content.FarmDevices is { Devices.Length: > 0 } && expansion is not null)
+            throw new ConflictException("Phương án mở rộng Zone không được bổ sung thiết bị dùng chung cấp Farm.");
 
         var proposal = new DeviceProposal
         {
@@ -519,7 +520,6 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         if (content.FarmDevices is { Devices.Length: > 0 } farm)
         {
             shared = RentalDepositCalculator.PriceFarmAssets(zones, farm.Devices);
-            ProposedDevicePlacement.ValidateFarmAssets(shared, farm.LandingPoints, farm.GatewayMounts);
             foreach (var line in shared.Devices)
             {
                 var item = line.Snapshot;
@@ -543,6 +543,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             if (expectedDepositPolicyVersionId is int expected && policy.Id != expected)
                 throw new ConflictException("Chính sách đặt cọc đã thay đổi. Tải lại số tiền dự kiến trước khi duyệt.");
             var hold = await RentalStock.HoldAsync(db, proposal, zones, now, ct, shared);
+            if (shared is not null) hold.ExpiresAt = now.Add(PayOsService.RentalLinkLifetime);
             var deposit = RentalDepositCalculator.Establish(policy, zones, now, shared);
             deposit.Hold = hold;
             db.Add(deposit);
@@ -624,7 +625,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         {
             pricing = RentalDepositCalculator.PriceFarmAssets(content.Zones.Select(zone =>
                 new ApprovedRentalZone(zone.Key, 0, zone.Name, zone.RentalMonths, 0, 0, null, [])).ToArray(), devices);
-            if (requireComplete)
+            if (requireComplete && (farm.LandingPoints.Length > 0 || farm.GatewayMounts.Length > 0))
                 ProposedDevicePlacement.ValidateFarmAssets(pricing, farm.LandingPoints, farm.GatewayMounts);
         }
         return content with { FarmDevices = farm with { Devices = devices, Pricing = pricing } };
@@ -769,16 +770,16 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
     private async Task EnsureApprovedStockAsync(OnlineReportContent content, CancellationToken ct)
     {
         var recommendations = content.Zones.SelectMany(zone => zone.DeviceRecommendations ?? []).ToArray();
-        var ids = recommendations.Select(item => item.PublicContentId).Distinct().ToArray();
+        var allDevices = recommendations.Concat(content.FarmDevices?.Devices ?? []).ToArray();
+        var ids = allDevices.Select(item => item.PublicContentId).Distinct().ToArray();
         var eligible = await db.PublicContent.AsNoTracking()
             .Where(x => ids.Contains(x.Id) && x.Kind == PublicContentKind.DEVICE && x.Published && x.Available &&
                 x.AllowRental && x.EstimatedMonthlyRentVnd > 0 && x.InventoryDeviceTypeId != null)
             .ToDictionaryAsync(product => product.Id, product => product.InventoryDeviceTypeId, ct);
-        foreach (var item in recommendations)
+        foreach (var item in allDevices)
             if (item.PublicContentId is not int id || !eligible.TryGetValue(id, out var typeId) || typeId != item.InventoryDeviceTypeId)
                 throw new ConflictException($"{item.ProductName} đã ngừng cung cấp hoặc đổi loại thiết bị. Hãy yêu cầu chỉnh sửa báo cáo.");
-        var typeIds = recommendations.Concat(content.FarmDevices?.Devices ?? [])
-            .Select(item => item.InventoryDeviceTypeId).OfType<int>().Distinct().ToArray();
+        var typeIds = allDevices.Select(item => item.InventoryDeviceTypeId).OfType<int>().Distinct().ToArray();
         var hardware = (await RentalStock.LockTypesAsync(db, typeIds, ct)).ToDictionary(type => type.Id);
         foreach (var item in recommendations)
         {
@@ -813,10 +814,13 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             content.FieldClosure is not null || editor?.FieldBoundary is not null || HasFieldZone(editor?.Zone) ||
             HasFieldZone(editor?.DrawingZone) || HasFieldMetadata(editor?.BoundaryEdit?.Points) || content.Zones.Any(HasFieldZone)))
             throw new FluentValidation.ValidationException("Nguồn khảo sát thực tế chỉ được sử dụng sau khi hoàn thành khảo sát tại vườn.");
-        if (content.Zones.Concat(new[] { editor?.Zone, editor?.DrawingZone }.OfType<OnlineReportZone>()).Any(zone =>
+        if (content.VerifiedFarmChecks is { Length: > 0 } farmMarks && (channel != "ON_SITE" ||
+                farmMarks.Distinct().Count() != farmMarks.Length ||
+                farmMarks.Any(x => x is not ("boundary" or "address" or "crop" or "monitoring" or "conditions"))) ||
+            content.Zones.Concat(new[] { editor?.Zone, editor?.DrawingZone }.OfType<OnlineReportZone>()).Any(zone =>
             zone.VerifiedChecks is { Length: > 0 } marks && (channel != "ON_SITE" || marks.Distinct().Count() != marks.Length ||
-                marks.Any(x => x is not ("crop" or "power" or "terrain")))))
-            throw new FluentValidation.ValidationException("Chỉ xác minh từng mục canh tác, nguồn điện và địa hình khi khảo sát tại vườn.");
+                marks.Any(x => x is not ("boundary" or "name" or "crop-type" or "growth" or "description" or "crop" or "power" or "terrain")))))
+            throw new FluentValidation.ValidationException("Chỉ đánh dấu các mục được hỗ trợ khi khảo sát tại vườn.");
         return content with { SurveyChannel = channel };
     }
 
@@ -890,6 +894,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
     {
         var content = ReadContent(row);
         return new(row.Id, row.ConsultationId, row.Revision, row.Version, row.Status.ToString(), row.EngineerId, name,
-            row.CreatedAt, row.SubmittedAt, row.ReviewerId, row.ReviewedAt, row.ReviewNote, content, SurveyVerification.Build(content));
+            row.CreatedAt, row.SubmittedAt, row.ReviewerId, row.ReviewedAt, row.ReviewNote, content,
+            SurveyVerification.Build(content, includeSurveyZoneNames: true));
     }
 }

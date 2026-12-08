@@ -970,6 +970,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         var message = Assert.Single(sender.Messages);
         Assert.Equal(sent.Recipient, message.Recipient);
         Assert.Contains(checkout.CheckoutUrl, message.Body);
+        Assert.Contains("Thanh toán đặt cọc", message.HtmlBody);
         foreach (var fragment in new[] { "165.000 VNĐ", "30%", "49.500 VNĐ", "16.500 VNĐ", "66.000 VNĐ", "115.500 VNĐ", "giờ Việt Nam" })
             Assert.Contains(fragment, message.Body);
 

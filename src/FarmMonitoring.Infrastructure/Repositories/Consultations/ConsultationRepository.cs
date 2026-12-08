@@ -14,7 +14,7 @@ public sealed record FarmRentalTestingOptions(bool Enabled);
 public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider clock, CropFlexPolicyRepository cropFlexPolicies,
     FarmMonitoring.Application.Features.Alerts.EmailDeliverySettings? emailSettings = null,
     FarmMonitoring.Application.Features.Consultations.BoundaryRuntimeOptions? runtimeOptions = null,
-    FarmRentalTestingOptions? farmRentalTesting = null, IPayOsClient? conversionPaymentProvider = null) : IConsultationRepository
+    IPayOsClient? conversionPaymentProvider = null) : IConsultationRepository
 {
     public async Task CreateAsync(Consultation consultation, CancellationToken ct)
     {

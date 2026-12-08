@@ -34,6 +34,28 @@ public sealed partial class ConsultationRepository
 
     public async Task ProcessRentalDepositDeadlinesAsync(IPayOsClient client, DateTimeOffset now, CancellationToken ct)
     {
+        var unstarted = await db.Set<RentalStockHold>().AsNoTracking()
+            .Where(hold => hold.Status == RentalStockHoldStatus.Temporary && hold.ExpiresAt <= now &&
+                hold.Proposal != null && hold.Proposal.ApprovedRentalFarmJson != null &&
+                hold.Proposal.Status == ProposalStatus.WAITING_DEPOSIT &&
+                !db.Set<PayOsTransaction>().Any(order => order.RentalStockHoldId == hold.Id))
+            .Select(hold => new { hold.Id, hold.Proposal!.ConsultationId }).Take(20).ToArrayAsync(ct);
+        foreach (var candidate in unstarted)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await LockAsync(candidate.ConsultationId, ct);
+            var hold = await db.Set<RentalStockHold>().Include(x => x.Proposal).SingleAsync(x => x.Id == candidate.Id, ct);
+            if (hold.Status != RentalStockHoldStatus.Temporary || hold.ExpiresAt > now ||
+                hold.Proposal?.Status != ProposalStatus.WAITING_DEPOSIT ||
+                await db.Set<PayOsTransaction>().AnyAsync(order => order.RentalStockHoldId == hold.Id, ct)) continue;
+            hold.Status = RentalStockHoldStatus.Released;
+            hold.ReleasedAt = now;
+            hold.ReleaseReason = "Hết hạn giữ kho, chưa phát hành giao dịch PayOS.";
+            hold.Proposal.Status = ProposalStatus.WAITING_CUSTOMER_RESPONSE;
+            await NotifyRentalDeadlineAsync(candidate.ConsultationId, "Đặt cọc hết hạn, chờ xử lý", hold.ReleaseReason, now, ct);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
 
         var candidates = await db.Set<PayOsTransaction>().AsNoTracking()
             .Where(row => row.PaymentType == "RENTAL_DEPOSIT" && row.PaymentLinkId != null && row.CheckoutUrl != "" &&
@@ -116,8 +138,15 @@ public sealed partial class ConsultationRepository
                 row.Status = "EXPIRED";
                 row.VerifiedAt = now;
                 proposal.Status = ProposalStatus.WAITING_CUSTOMER_RESPONSE;
+                var releaseFarmHold = proposal.ApprovedRentalFarmJson is not null;
+                if (releaseFarmHold)
+                {
+                    hold.Status = RentalStockHoldStatus.Released;
+                    hold.ReleasedAt = now;
+                    hold.ReleaseReason = "Hết hạn đặt cọc, PayOS xác nhận chưa thanh toán.";
+                }
                 await NotifyRentalDeadlineAsync(lead.Id, "Đặt cọc hết hạn, chờ xử lý",
-                    $"Link đã hết hiệu lực và chưa thanh toán. Thiết bị vẫn được giữ trong kho. Mở /app/payments/rental-deposits/{lead.Id}/{proposal.Id}.", now, ct);
+                    $"Link đã hết hiệu lực và chưa thanh toán. {(releaseFarmHold ? "Đã trả thiết bị về tồn khả dụng." : "Thiết bị vẫn được giữ trong kho.")} Mở /app/payments/rental-deposits/{lead.Id}/{proposal.Id}.", now, ct);
             }
             else
             {

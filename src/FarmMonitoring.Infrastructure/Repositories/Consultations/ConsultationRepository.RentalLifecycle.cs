@@ -81,6 +81,7 @@ public sealed partial class ConsultationRepository
                 var original = await db.Set<RentalDeposit>().AsNoTracking().SingleAsync(row => row.HoldId == holds[0].Id, ct);
                 var zones = JsonSerializer.Deserialize<ApprovedRentalZone[]>(proposal.ApprovedRentalZonesJson!, ReportJson)!;
                 var hold = await RentalStock.HoldAsync(db, proposal, zones, now, ct, ReadApprovedFarmEquipment(proposal));
+                if (proposal.ApprovedRentalFarmJson is not null) hold.ExpiresAt = now.Add(PayOsService.RentalLinkLifetime);
                 db.Add(new RentalDeposit { Hold = hold, PolicyVersionId = original.PolicyVersionId, RateBps = original.RateBps,
                     RentalVnd = original.RentalVnd, CropFlexFeeVnd = original.CropFlexFeeVnd, DepositVnd = original.DepositVnd,
                     InitialPaymentVnd = original.InitialPaymentVnd, RemainingVnd = original.RemainingVnd, CreatedAt = now });

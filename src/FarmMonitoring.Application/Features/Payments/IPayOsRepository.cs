@@ -4,6 +4,8 @@ using FarmMonitoring.Application.Features.Consultations;
 
 namespace FarmMonitoring.Application.Interfaces;
 
+public sealed record PayOsPublicReceipt(long OrderCode, long AmountVnd, string PaymentType, DateTimeOffset? PaidAt);
+
 public interface IPayOsRepository
 {
     Task<PagedResult<PaymentListItem>> ListPaymentsAsync(PaymentListQuery query, CancellationToken ct) =>
@@ -29,6 +31,7 @@ public interface IPayOsRepository
     Task MarkUncertainAsync(long orderCode, CancellationToken ct);
     Task<PayOsTransaction?> FindAsync(long orderCode, int actor, bool administrator, CancellationToken ct);
     Task<string?> GetPublicStatusAsync(string token, CancellationToken ct);
+    Task<PayOsPublicReceipt?> GetPublicReceiptAsync(string token, CancellationToken ct);
     Task<bool> ApplyVerifiedAsync(PayOsVerifiedWebhook webhook, DateTimeOffset verifiedAt, CancellationToken ct);
     Task ApplyReconciliationAsync(long orderCode, PayOsProviderStatus status, DateTimeOffset verifiedAt, CancellationToken ct);
 }

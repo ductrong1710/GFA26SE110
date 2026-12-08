@@ -19,6 +19,9 @@ public sealed class EmailDeliveryWorker(IServiceScopeFactory scopes, EmailDelive
                 {
                     await using var scope = scopes.CreateAsyncScope();
                     await scope.ServiceProvider.GetRequiredService<EmailDeliveryService>().RunOnceAsync(stoppingToken);
+                    var rentalEmail = scope.ServiceProvider.GetRequiredService<RentalPaymentEmailService>();
+                    await rentalEmail.DeliverReceiptsAsync(stoppingToken);
+                    await rentalEmail.DeliverMissedFarmCheckoutEmailsAsync(stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                 catch (Exception) { logger.LogError("Email delivery cycle failed; pending messages will be retried on the next interval."); }

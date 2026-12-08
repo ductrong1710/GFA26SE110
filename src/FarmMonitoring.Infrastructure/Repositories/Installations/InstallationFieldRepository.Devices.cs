@@ -12,6 +12,33 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class InstallationFieldRepository
 {
+    public async Task<SensorGatewayOption[]> SensorGatewayOptionsAsync(int jobId, int serialId, int actor, CancellationToken ct)
+    {
+        var scope = await ScopeAsync(jobId, actor, false, ct);
+        if (!scope.Technician) throw AccessDeniedException.OutsideScope();
+        if (!await CanConfigureRemotelyAsync(scope.Job, serialId, ct)) await RequireInstallationAsync(jobId, ct);
+        var layout = await LayoutAsync(scope, ct);
+        var serial = await ApprovedSerials(jobId).AsNoTracking().Include(x => x.Device).SingleOrDefaultAsync(x => x.Id == serialId &&
+            x.ReleasedAt == null && x.FieldUnavailableAt == null && x.Device.Status == InventoryDeviceStatus.Issued, ct);
+        if (serial is null || !layout.Lines.Any(line => line.Id == serial.LineKey && line.ZoneId.HasValue &&
+            line.DeploymentRole == "SENSOR_GATEWAY") || await Faults.AnyAsync(x => x.StockSerialId == serialId, ct))
+            throw new NotFoundException("Không có Sensor Gateway đã cấp hợp lệ cho số sê-ri này.");
+
+        var stockSerial = serial.Device.DeviceCode.Trim().ToUpperInvariant();
+        var currentGatewayId = await Setups.Where(setup => setup.StockSerialId == serialId && setup.ReleasedAt == null)
+            .Select(setup => setup.GatewayId).SingleOrDefaultAsync(ct);
+        return await db.Gateways.AsNoTracking()
+            .Where(gateway => gateway.IsActive && gateway.GatewayType == GatewayTypes.Sensor &&
+                (gateway.Id == currentGatewayId || gateway.SerialNumber != null &&
+                    gateway.SerialNumber.Trim().ToUpper() == stockSerial) &&
+                !Setups.Any(setup => setup.GatewayId == gateway.Id && setup.ReleasedAt == null && setup.StockSerialId != serialId) &&
+                !db.InstallationDeviceAllocations.Any(allocation => allocation.GatewayId == gateway.Id && allocation.ReleasedAt == null &&
+                    !Setups.Any(setup => setup.GatewayId == gateway.Id && setup.ReleasedAt == null &&
+                        setup.StockSerialId == serialId && allocation.JobId == jobId)))
+            .OrderBy(gateway => gateway.Name).ThenBy(gateway => gateway.Code)
+            .Select(gateway => new SensorGatewayOption(gateway.Code, gateway.Name)).ToArrayAsync(ct);
+    }
+
     public async Task<StockPreparationPhoto> DevicePhotoAsync(int jobId, int serialId, int actor, CancellationToken ct)
     {
         await ScopeAsync(jobId, actor, false, ct);
@@ -25,10 +52,12 @@ public sealed partial class InstallationFieldRepository
     public async Task ConfigureAsync(int jobId, int serialId, int actor, FieldSetup input, DateTimeOffset now, CancellationToken ct)
     {
         var hardware = input.HardwareCode?.Trim();
+        var physicalGateway = input.PhysicalSerialId.HasValue && input.Kind == "gateway";
         var placementOnly = input.Kind == "sensor" && string.IsNullOrEmpty(hardware) &&
             (input.Channels?.Length ?? 0) == 0 && !input.FunctionalCheck &&
             input.UavGatewayId is null && input.SensorGatewayId is null;
-        if ((!placementOnly && hardware is not { Length: > 0 and <= 100 }) ||
+        if ((!placementOnly && !physicalGateway && hardware is not { Length: > 0 and <= 100 }) ||
+            input.PhysicalSerialId.HasValue && !physicalGateway ||
             input.Latitude.HasValue != input.Longitude.HasValue || input.Latitude is < -90 or > 90 ||
             input.Longitude is < -180 or > 180 || input.Notes?.Length > 2000 ||
             input.Kind is not ("sensor" or "gateway" or "uav"))
@@ -61,6 +90,37 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Serial đã được báo lỗi.");
         var line = layout.Lines.Single(x => x.Id == serial.LineKey);
         if (line.TypeId != serial.Device.ProductId) throw new ConflictException("Serial sai SKU của dòng phương án.");
+        if (physicalGateway)
+        {
+            if (line.DeploymentRole != "SENSOR_GATEWAY" || !line.ZoneId.HasValue)
+                throw new ValidationException("Chỉ chọn serial vật lý cho Sensor Gateway của Zone.");
+            if (input.PhysicalSerialId != serialId)
+            {
+                if (serial.RentalSupplementLineId != null || serial.CropConversionLineNo != null ||
+                    await Setups.AnyAsync(x => x.StockSerialId == serialId && x.ReleasedAt == null, ct) ||
+                    await Faults.AnyAsync(x => x.ReplacementStockSerialId == serialId, ct))
+                    throw new ConflictException("Không thể đổi serial đã lắp hoặc đang dùng cho quy trình thay thế.");
+                var spare = await ApprovedSerials(jobId).Include(x => x.Device).SingleOrDefaultAsync(x =>
+                    x.Id == input.PhysicalSerialId && x.ReleasedAt == null && x.FieldUnavailableAt == null &&
+                    x.ProposalLineId == null && x.RentalSupplementLineId == null && x.CropConversionLineNo == null &&
+                    x.Device.ProductId == line.TypeId && x.Device.Status == InventoryDeviceStatus.Issued, ct);
+                if (spare is null || await Faults.AnyAsync(x => x.StockSerialId == spare.Id || x.ReplacementStockSerialId == spare.Id, ct) ||
+                    await Setups.AnyAsync(x => x.StockSerialId == spare.Id && x.ReleasedAt == null, ct))
+                    throw new ConflictException("Serial đã chọn không còn là thiết bị dự phòng khả dụng cùng SKU.");
+                spare.ProposalLineId = serial.ProposalLineId;
+                serial.ProposalLineId = null;
+                serial = spare;
+                serialId = spare.Id;
+            }
+            var stockCode = serial.Device.DeviceCode.Trim().ToUpperInvariant();
+            var boundGateway = await Setups.Where(x => x.StockSerialId == serialId && x.ReleasedAt == null)
+                .Select(x => x.GatewayId).SingleOrDefaultAsync(ct);
+            var codes = await db.Gateways.Where(x => x.IsActive && x.GatewayType == GatewayTypes.Sensor &&
+                (boundGateway.HasValue ? x.Id == boundGateway : x.SerialNumber != null && x.SerialNumber.Trim().ToUpper() == stockCode) &&
+                !Setups.Any(setup => setup.GatewayId == x.Id && setup.StockSerialId != serialId && setup.ReleasedAt == null))
+                .Select(x => x.Code).Take(2).ToArrayAsync(ct);
+            hardware = codes.Length == 1 ? codes[0] : null;
+        }
         var hasDriver = input.Kind == "sensor" && await db.Set<InventoryDeviceType>().AnyAsync(
             x => x.Id == line.TypeId && x.DriverCode != null, ct);
         if (hasDriver && !placementOnly)
@@ -68,7 +128,7 @@ public sealed partial class InstallationFieldRepository
         if (placementOnly && !hasDriver && line.Measurements.Length == 0)
             throw new ValidationException("Thiết bị này cần mã phần cứng đã đăng ký.");
         var farm = !line.ZoneId.HasValue;
-        if (farm && !CanConfigureFarm(scope))
+        if (farm && !CanConfigureFarm(scope) && !await HasFarmFaultReplacementAsync(scope, serialId, ct))
             throw new ConflictException("Chưa hỗ trợ xác nhận cấu hình và liên kết serial thiết bị cấp Farm.");
         var mountedGateway = farm && line.DeploymentRole == "UAV_GATEWAY";
         if (farm && (line.DeploymentRole, input.Kind) is not (("UAV", "uav") or ("UAV_GATEWAY", "gateway")) ||
@@ -101,9 +161,9 @@ public sealed partial class InstallationFieldRepository
         var replacements = IssuedReplacements(jobId);
         var existingKey = previous?.ProposedPointKey ?? await replacements.Where(x => x.ReplacementStockSerialId == serialId)
             .Select(x => x.ProposedPointKey).SingleOrDefaultAsync(ct);
-        if (existingKey.HasValue && input.ProposedPointKey.HasValue && input.ProposedPointKey != existingKey)
+        if (!farm && existingKey.HasValue && input.ProposedPointKey.HasValue && input.ProposedPointKey != existingKey)
             throw new ConflictException("Serial phải giữ điểm đề xuất đã đối chiếu.");
-        var proposedPointKey = input.ProposedPointKey ?? existingKey;
+        var proposedPointKey = farm ? null : input.ProposedPointKey ?? existingKey;
         var proposedPoints = layout.Survey?.ProposedDevicePoints?.Where(point => point.ProposalLineId == line.Id &&
             point.ZoneId == line.ZoneId).ToArray() ?? [];
         if (proposedPoints.Length > 0 && proposedPointKey is null)
@@ -145,7 +205,7 @@ public sealed partial class InstallationFieldRepository
                             setup.SensorNodeId!.Value, actor, now, ct);
                 }
             }
-            else
+            else if (hardware is not null)
             {
                 await BindEquipmentAsync(setup, line, input.Kind, hardware!, ct);
                 if (!farm && scope.Request.RentalSupplementId is null && scope.Crop is null) db.InstallationDeviceAllocations.Add(new InstallationDeviceAllocation
@@ -406,7 +466,8 @@ public sealed partial class InstallationFieldRepository
                 setup?.RawGpsLatitude, setup?.RawGpsLongitude, setup?.PositionAdjustmentReason, line?.DeploymentRole,
                 setup?.GatewayId, gatewayType, registration?.UavGatewayId, registration?.SensorGatewayId, pointKey,
                 line is { ZoneId: null } ? "FARM" : "ZONE", setup?.ConfirmedByUserId, setup?.ConfiguredAt, positionConfirmed,
-                type.ImageType != null, followupTrip.HasValue && !positionConfirmed && serial.Report.TripId == followupTrip, setup?.Id));
+                type.ImageType != null, followupTrip.HasValue && !positionConfirmed && serial.Report.TripId == followupTrip, setup?.Id,
+                LatestReadings: readings));
         }
         return [.. result];
     }
@@ -437,10 +498,6 @@ public sealed partial class InstallationFieldRepository
             x.Device.Status == InventoryDeviceStatus.Issued);
         var serial = await issued.SingleOrDefaultAsync(x => x.Id == serialId && (x.ProposalLineId != null || x.RentalSupplementLineId != null || x.CropConversionLineNo != null), ct)
             ?? throw new ConflictException("Serial chính không còn thuộc nhiệm vụ.");
-        if (serial.ProposalLineId is int proposalLineId &&
-            scope.Request.Proposal.Lines.Any(line => line.Id == proposalLineId && line.EquipmentScope == "FARM") &&
-            !CanConfigureFarm(scope))
-            throw new ConflictException("Chưa hỗ trợ xử lý thiết bị cấp Farm ngoài kiểm thử cô lập.");
         if (await Faults.AnyAsync(x => x.StockSerialId == serialId, ct))
             throw new ConflictException("Serial đã được báo lỗi.");
         await RentalStock.LockTypesAsync(db, [serial.Device.ProductId], ct);

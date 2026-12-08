@@ -41,7 +41,7 @@ public static class ProposedDevicePlacement
             throw new ValidationException("Số điểm UAV hoặc số liên kết UAV Gateway phải khớp số lượng từng SKU cấp Farm.");
     }
 
-    public static void Validate(OnlineReportContent report)
+    public static void Validate(OnlineReportContent report, bool requireCompletePlacement = true)
     {
         var points = report.DevicePoints ?? [];
         var recommendations = report.Zones.SelectMany(zone => (zone.DeviceRecommendations ?? [])
@@ -54,8 +54,8 @@ public static class ProposedDevicePlacement
         var lines = recommendations.ToDictionary(x => (x.Zone.Key, x.Item.PublicContentId));
         var counts = points.GroupBy(point => (point.ZoneKey, (int?)point.PublicContentId))
             .ToDictionary(group => group.Key, group => group.Count());
-        if (lines.Any(line => counts.GetValueOrDefault(line.Key) != line.Value.Item.Quantity) ||
-            counts.Keys.Any(key => !lines.ContainsKey(key)))
+        if (counts.Any(count => !lines.TryGetValue(count.Key, out var line) || count.Value > line.Item.Quantity) ||
+            requireCompletePlacement && lines.Any(line => counts.GetValueOrDefault(line.Key) != line.Value.Item.Quantity))
             throw new ValidationException("Số điểm trên bản đồ phải khớp số lượng của từng SKU trong Zone.");
 
         var byKey = points.ToDictionary(point => point.Key);

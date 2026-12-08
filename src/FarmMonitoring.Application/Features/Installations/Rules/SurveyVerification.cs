@@ -17,33 +17,43 @@ public static class SurveyVerification
 {
     public static string ZoneKey(Guid key, string kind) => $"zone:{key:D}:{kind}";
 
-    public static SurveyCheck[] Build(OnlineReportContent report, IReadOnlyDictionary<Guid, int>? zoneIds = null)
+    public static SurveyCheck[] Build(OnlineReportContent report, IReadOnlyDictionary<Guid, int>? zoneIds = null,
+        bool includeSurveyZoneNames = false)
     {
         List<SurveyCheck> list = [];
         void Add(string id, string scope, string kind, string title, string? value, bool required, bool verified = false, int? zoneId = null)
             => list.Add(new(id, scope, kind, title, value, (required && !verified) || (report.VerificationVersion > 0 && verified), verified, zoneId, report.VerificationVersion > 0));
 
-        Add("farm:boundary", "Trang trại", "boundary", "Ranh giới và diện tích", BoundaryValue(report.Boundary), !report.IsZoneExpansion);
-        if (!report.IsZoneExpansion && report.Verification is "ESTIMATED" or "UNVERIFIED")
-            Add("farm:conditions", "Trang trại", "conditions", "Tình trạng trang trại", report.Description, true);
+        var onSite = report.SurveyChannel == "ON_SITE";
+        void Farm(string kind, string title, string? value, bool required = true, bool legacyVerified = false) =>
+            Add($"farm:{kind}", "Trang trại", kind, title, value, required,
+                onSite && !string.IsNullOrWhiteSpace(value) && (report.VerifiedFarmChecks?.Contains(kind) ?? legacyVerified));
+
+        Farm("boundary", "Ranh giới và diện tích", BoundaryValue(report.Boundary), !report.IsZoneExpansion);
+        var checkFarmConditions = report.SurveyChannel != "ON_SITE" || report.IsCropConversion || !string.IsNullOrWhiteSpace(report.Description);
+        if (checkFarmConditions && !report.IsZoneExpansion && report.Verification is ("ESTIMATED" or "UNVERIFIED"))
+            Farm("conditions", "Tình trạng trang trại", report.Description);
         if (report.VerificationVersion > 0)
         {
-            Add("farm:address", "Trang trại", "address", "Địa chỉ", report.Address, true);
-            Add("farm:crop", "Trang trại", "crop", "Cây trồng chính", report.Crop, true);
-            Add("farm:monitoring", "Trang trại", "monitoring", "Nhu cầu giám sát", report.MonitoringNeeds, true);
-            if (report.Verification is not ("ESTIMATED" or "UNVERIFIED"))
-                Add("farm:conditions", "Trang trại", "conditions", "Tình trạng trang trại", report.Description, true,
-                    report.SurveyChannel == "ON_SITE" && report.Verification == "ON_SITE_OBSERVED");
+            Farm("address", "Địa chỉ", report.Address);
+            Farm("crop", "Cây trồng chính", report.Crop);
+            Farm("monitoring", "Nhu cầu giám sát", report.MonitoringNeeds);
+            if (checkFarmConditions && report.Verification is not ("ESTIMATED" or "UNVERIFIED"))
+                Farm("conditions", "Tình trạng trang trại", report.Description, legacyVerified: report.Verification == "ON_SITE_OBSERVED");
         }
         foreach (var zone in report.Zones)
         {
             if (zoneIds is not null && !zoneIds.ContainsKey(zone.Key)) continue;
             int? id = zoneIds?[zone.Key];
             var verified = report.SurveyChannel == "ON_SITE" ? zone.VerifiedChecks ?? [] : [];
+            var observed = onSite && zone.Verification == "ON_SITE_OBSERVED";
+            bool ZoneVerified(string kind, string? value) => !string.IsNullOrWhiteSpace(value) &&
+                (verified.Contains(kind) || (observed && kind is ("name" or "crop-type" or "growth" or "description" or "crop")));
             void Zone(string kind, string title, string? value, bool required = true)
-                => Add(ZoneKey(zone.Key, kind), zone.Name, kind, title, value, required,
-                    !string.IsNullOrWhiteSpace(value) && verified.Contains(kind), id);
+                => Add(ZoneKey(zone.Key, kind), zone.Name, kind, title, value, required, ZoneVerified(kind, value), id);
             Zone("boundary", "Ranh giới và diện tích", BoundaryValue(zone.Boundary));
+            if (onSite && includeSurveyZoneNames)
+                Zone("name", "Tên khu vực", zone.Name);
             if (report.VerificationVersion > 0)
             {
                 Zone("crop-type", "Cây trồng", zone.Crop);
@@ -57,7 +67,7 @@ public static class SurveyVerification
                 {
                     "GRID" => "Có điện lưới", "NO_GRID" => "Không có điện lưới", _ => null
                 });
-            if (zone.DeviceRecommendations?.Length > 0)
+            if (zone.DeviceRecommendations?.Length > 0 && (!onSite || !includeSurveyZoneNames || !string.IsNullOrWhiteSpace(zone.Terrain)))
                 Zone("terrain", "Địa hình lắp đặt", zone.Terrain);
             if (!string.IsNullOrWhiteSpace(zone.ToVerify))
                 Zone("additional", zone.ToVerify, null);
@@ -105,8 +115,7 @@ public static class SurveyVerification
             var impact = input.Impact?.Trim();
             if (actual?.Length > 2000 || note?.Length > 2000 || input.Outcome is not ("VERIFIED" or "DIFFERENT" or "UNAVAILABLE") ||
                 check.VerifiedBySurvey && !check.ConfirmOnSite && input.Outcome != "DIFFERENT" ||
-                check.ConfirmOnSite && input.Outcome == "DIFFERENT" && string.IsNullOrWhiteSpace(note) ||
-                input.Outcome != "UNAVAILABLE" && string.IsNullOrWhiteSpace(actual) ||
+                input.Outcome == "DIFFERENT" && string.IsNullOrWhiteSpace(actual) ||
                 input.Outcome == "UNAVAILABLE" && string.IsNullOrWhiteSpace(note) ||
                 input.Outcome != "VERIFIED" && impact is not ("NONE" or "SCOPE" or "INSTALLATION" or "OPERATION") ||
                 input.Outcome == "VERIFIED" && impact is not (null or "" or "NONE"))
@@ -128,8 +137,12 @@ public static class SurveyVerification
             if (shape is not { ConfirmedOnSite: true, ConfirmedBy: int actor, ConfirmedAt: DateTimeOffset at }) continue;
             var before = check.ZoneId is int zoneId ? survey?.Zones.FirstOrDefault(x => x.Id == zoneId)?.Boundary : survey?.Boundary;
             var different = before is not null && shape.Boundary is { } boundary && !BoundaryGeometry.SameArea(before, boundary);
-            results.Add(new(check.Id, different ? "DIFFERENT" : "VERIFIED", BoundaryValue(shape.Boundary), actual?.Discrepancy,
-                different && actual?.ChangesAgreedScope == true ? "SCOPE" : null, null, actor, at));
+            var scoped = actual?.ScopeDiscrepancies?.FirstOrDefault(item => item.ZoneId == check.ZoneId);
+            var legacyFarmNote = check.ZoneId is null && actual?.ScopeDiscrepancies is null;
+            var note = legacyFarmNote ? actual?.Discrepancy : scoped?.Discrepancy;
+            var changesAgreedScope = legacyFarmNote ? actual?.ChangesAgreedScope : scoped?.ChangesAgreedScope;
+            results.Add(new(check.Id, different ? "DIFFERENT" : "VERIFIED", BoundaryValue(shape.Boundary), note,
+                different && changesAgreedScope == true ? "SCOPE" : null, null, actor, at));
         }
         return new(checks, results.ToArray());
     }

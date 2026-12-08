@@ -92,10 +92,11 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
         }
         var (row, created) = await repository.ReserveRentalDepositAsync(consultationId, proposalId, actor, now, ct, firstOnly);
         if (!created) return CheckoutView(row);
+        PayOsLinkResult link;
         try
         {
             var requestedExpiry = row.ExpiresAt;
-            var link = await client.CreatePaymentLinkAsync(row.OrderCode, row.AmountVnd, $"TCDT-{row.OrderCode}",
+            link = await client.CreatePaymentLinkAsync(row.OrderCode, row.AmountVnd, $"TCDT-{row.OrderCode}",
                 row.PublicStatusToken!, requestedExpiry, ct);
             ValidateRentalLink(link, requestedExpiry, clock.GetUtcNow());
             await repository.SaveLinkAsync(row.OrderCode, link.PaymentLinkId, link.CheckoutUrl, link.QrCode,
@@ -105,17 +106,6 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
                 await ProtectCurrentRentalCheckoutAsync(row.OrderCode, ct);
                 throw new ConflictException("Cần đối soát khoản thanh toán của phương án đã thay thế.");
             }
-            if (rentalEmail is not null)
-            {
-                try
-                {
-                    await rentalEmail.SendAsync(consultationId, proposalId, actor,
-                        new(row.OrderCode, Guid.ParseExact(row.PublicStatusToken![..32], "N"), null), ct);
-                }
-                catch (ConflictException) { }
-                catch (BusinessRuleException) { }
-            }
-            return new(row.OrderCode, link.PaymentLinkId, link.CheckoutUrl, link.QrCode, "PENDING", link.ExpiresAt ?? requestedExpiry);
         }
         catch
         {
@@ -123,6 +113,19 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
             await repository.NotifyRentalLinkFailureAsync(consultationId, CancellationToken.None);
             throw;
         }
+        if (rentalEmail is not null)
+        {
+            try
+            {
+                await rentalEmail.SendAsync(consultationId, proposalId, actor,
+                    new(row.OrderCode, Guid.ParseExact(row.PublicStatusToken![..32], "N"), null), ct);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                // A verified checkout stays valid if email delivery fails.
+            }
+        }
+        return new(row.OrderCode, link.PaymentLinkId, link.CheckoutUrl, link.QrCode, "PENDING", link.ExpiresAt ?? row.ExpiresAt);
     }
 
     public async Task<PayOsCheckout> RentalDepositCheckoutViewAsync(int consultationId, int proposalId, CancellationToken ct)

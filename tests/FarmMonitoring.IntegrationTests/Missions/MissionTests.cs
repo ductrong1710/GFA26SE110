@@ -382,7 +382,7 @@ public class MissionTests(ApiFactory factory)
         Assert.Contains($"Mission #{successful.GetProperty("id").GetInt32()}", message);
         Assert.Contains("Morning collection", message);
         Assert.Contains($"UAV #{setup.uav}", message);
-        Assert.Contains($"Gateway #{setup.gateway}", message);
+        Assert.Contains($"Bộ thu #{setup.gateway}", message);
         Assert.Contains("SCHEDULED", message);
         Assert.Contains("UTC:", message);
         (await op.PostAsJsonAsync($"/api/missions/{successful.GetProperty("id").GetInt32()}/cancel", new { note = "Release reservation" })).EnsureSuccessStatusCode();

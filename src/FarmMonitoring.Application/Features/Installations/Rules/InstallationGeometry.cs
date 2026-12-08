@@ -8,13 +8,15 @@ namespace FarmMonitoring.Application.Features.Installations;
 public sealed record InstallationBoundaryInput(BoundaryPolygon? Boundary, string Method, bool ConfirmedOnSite,
     FieldBoundaryPoint[]? Points = null);
 public sealed record InstallationZoneBoundaryInput(int ZoneId, InstallationBoundaryInput Shape);
+public sealed record InstallationScopeDiscrepancy(int? ZoneId, string? Discrepancy, bool ChangesAgreedScope);
 public sealed record InstallationGeometryInput(int FarmId, InstallationBoundaryInput? Farm,
-    InstallationZoneBoundaryInput[] Zones, string? Discrepancy = null, bool ChangesAgreedScope = false);
+    InstallationZoneBoundaryInput[] Zones, string? Discrepancy = null, bool ChangesAgreedScope = false,
+    InstallationScopeDiscrepancy[]? ScopeDiscrepancies = null);
 public sealed record InstallationBoundary(BoundaryPolygon? Boundary, string Method, bool ConfirmedOnSite,
     FieldBoundaryPoint[]? Points, double? AreaM2, decimal? Latitude, decimal? Longitude, int? ConfirmedBy, DateTimeOffset? ConfirmedAt);
 public sealed record InstallationZoneBoundary(int ZoneId, InstallationBoundary Shape);
 public sealed record InstallationGeometry(int FarmId, InstallationBoundary? Farm, InstallationZoneBoundary[] Zones,
-    string? Discrepancy, bool ChangesAgreedScope)
+    string? Discrepancy, bool ChangesAgreedScope, InstallationScopeDiscrepancy[]? ScopeDiscrepancies = null)
 {
     public bool CompleteFor(IEnumerable<int> zoneIds) => Farm?.Boundary is not null && (Farm.ConfirmedOnSite || Farm.Method == "OFFICIAL") &&
         Zones.All(x => x.Shape is { Boundary: not null, ConfirmedOnSite: true }) &&
@@ -37,9 +39,20 @@ public static class InstallationGeometryValidation
             input.Zones.Any(z => z?.Shape is null) || input.Zones.Select(z => z.ZoneId).Distinct().Count() != input.Zones.Length ||
             input.Zones.Any(z => survey.Zones.All(zone => zone.Id != z.ZoneId)))
             throw new ValidationException("Ranh giới phải thuộc đúng trang trại và các Zone đã được giao.");
-        var discrepancy = input.Discrepancy?.Trim();
-        if (discrepancy?.Length > 4000 || input.ChangesAgreedScope && string.IsNullOrWhiteSpace(discrepancy))
-            throw new ValidationException("Cần mô tả sai lệch phạm vi thuê, tối đa 4.000 ký tự.");
+        var scoped = input.ScopeDiscrepancies ?? previous?.ScopeDiscrepancies;
+        if (scoped is not null)
+        {
+            if (scoped.Length > survey.Zones.Length + 1 ||
+                scoped.Any(item => item is null || item.ZoneId is int id && survey.Zones.All(zone => zone.Id != id)) ||
+                scoped.Select(item => item.ZoneId).Distinct().Count() != scoped.Length)
+                throw new ValidationException("Ghi chú sai lệch phải thuộc đúng trang trại hoặc Zone được giao.");
+            scoped = scoped.Select(item => item with { Discrepancy = NormalizeDiscrepancy(item.Discrepancy, item.ChangesAgreedScope) }).ToArray();
+        }
+        var changesAgreedScope = scoped?.Any(item => item.ChangesAgreedScope) ?? input.ChangesAgreedScope;
+        var discrepancy = scoped is null
+            ? NormalizeDiscrepancy(input.Discrepancy, changesAgreedScope)
+            : scoped.FirstOrDefault(item => item.ChangesAgreedScope)?.Discrepancy ??
+              scoped.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.Discrepancy))?.Discrepancy;
         if (survey.FarmReadOnly && input.Farm is not null)
             throw new ValidationException("Không thể sửa ranh giới trang trại trong nhiệm vụ Zone mới.");
         var farm = survey.FarmReadOnly
@@ -51,7 +64,15 @@ public static class InstallationGeometryValidation
         if (zones.Any(z => z.Shape.Boundary is not null) && farm?.Boundary is null)
             throw new ValidationException("Cần ranh giới trang trại hợp lệ trước khi thiết lập ranh giới Zone.");
         ValidateTopology(farm?.Boundary, zones);
-        return new(survey.FarmId, farm, zones, discrepancy, input.ChangesAgreedScope);
+        return new(survey.FarmId, farm, zones, discrepancy, changesAgreedScope, scoped);
+    }
+
+    private static string? NormalizeDiscrepancy(string? value, bool changesAgreedScope)
+    {
+        var discrepancy = value?.Trim();
+        if (discrepancy?.Length > 4000 || changesAgreedScope && string.IsNullOrWhiteSpace(discrepancy))
+            throw new ValidationException("Cần mô tả sai lệch phạm vi thuê, tối đa 4.000 ký tự.");
+        return discrepancy;
     }
 
     public static void ValidateTopology(BoundaryPolygon? farm, InstallationZoneBoundary[] zones)

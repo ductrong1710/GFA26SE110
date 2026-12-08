@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Security.Cryptography;
 using FarmMonitoring.Application.Common;
@@ -241,6 +242,10 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
 
     public async Task<SiteVisitState> ProposeAsync(int id, SiteVisitProposeRequest request, CancellationToken ct)
     {
+        var preparationHours = request.PreparationDuration is { } preparation
+            ? ParseDurationMinutes(preparation) / 60m : request.PreparationHours;
+        var surveyMinutes = request.SurveyDuration is { } survey
+            ? ParseDurationMinutes(survey) : request.SurveyDurationMinutes;
         SiteVisitFeePreview? routeQuote = null;
         SiteVisitTariff tariff = SiteVisitPricing.Tariff;
         SiteVisitOffice? quotedOffice = null;
@@ -291,9 +296,9 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
                     CreatedBy = Actor, CreatedAt = now
                 };
                 if (leadTime.Enabled)
-                    leadTime.ApplySchedule(rescheduled, request.PreparationHours, now);
+                    leadTime.ApplySchedule(rescheduled, preparationHours, now);
                 rescheduled.InheritedPaymentProposalId = ReceiptFor(previous, revisions)?.ProposalId;
-                SiteVisitLeadTimePolicy.ApplyReturnPlan(rescheduled, request.SurveyDurationMinutes, previous.ReturnDurationSeconds);
+                SiteVisitLeadTimePolicy.ApplyReturnPlan(rescheduled, surveyMinutes, previous.ReturnDurationSeconds);
                 revisions.Add(rescheduled);
                 return;
             }
@@ -345,10 +350,22 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
             proposal.DrivingDurationSeconds = fee.DrivingDurationSeconds;
             if (fee.Route is not null) proposal.RouteSnapshotJson = JsonSerializer.Serialize(fee.Route, RouteJson);
             if (leadTime.Enabled)
-                leadTime.ApplySchedule(proposal, request.PreparationHours, now);
-            SiteVisitLeadTimePolicy.ApplyReturnPlan(proposal, request.SurveyDurationMinutes, fee.Route?.ReturnDurationSeconds);
+                leadTime.ApplySchedule(proposal, preparationHours, now);
+            SiteVisitLeadTimePolicy.ApplyReturnPlan(proposal, surveyMinutes, fee.Route?.ReturnDurationSeconds);
             revisions.Add(proposal);
         }, ct, async () => tariff = await policies.CurrentAsync(ct, lockForProposal: true));
+    }
+
+    private static int ParseDurationMinutes(string duration)
+    {
+        var separator = duration.IndexOf('.');
+        var hoursLength = separator < 0 ? duration.Length - 2 : separator;
+        if (hoursLength < 2 || duration.Length != hoursLength + (separator < 0 ? 2 : 3) ||
+            !int.TryParse(duration.AsSpan(0, hoursLength), NumberStyles.None, CultureInfo.InvariantCulture, out var hours) ||
+            !int.TryParse(duration.AsSpan(duration.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) ||
+            minutes > 59 || hours > (int.MaxValue - minutes) / 60)
+            throw new ValidationException("Nhập thời lượng theo định dạng HH.mm hoặc HHmm, với số phút từ 00 đến 59.");
+        return hours * 60 + minutes;
     }
 
     public Task<SiteVisitState> ReviewAsync(int id, SiteVisitReviewRequest request, string ip, CancellationToken ct) =>
@@ -444,11 +461,8 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
             if (status == "TRAVELING") return;
             if (status != "WAITING_DEPARTURE")
                 throw new ConflictException("Công tác không ở trạng thái chờ xuất phát.");
-            if (CanDepartReason(lead, proposal, revisions, false, now, status) is { } reason)
+            if (CanDepartReason(lead, proposal, revisions, false, status) is { } reason)
                 throw new ConflictException(reason);
-            if (!SiteVisitLeadTimePolicy.TryResolveWorkStartAt(proposal, out var workStartAt))
-                throw new ConflictException("Không đủ dữ liệu thời gian chuẩn bị và OSRM để xác định thời điểm được phép xuất phát.");
-            if (now < workStartAt) throw new ConflictException("Chưa đến thời điểm được phép bắt đầu di chuyển.");
             proposal.WorkStatus = "TRAVELING";
             proposal.DepartedAt = now;
             proposal.WorkEngineerId = Actor;
@@ -462,13 +476,18 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
             var proposal = Latest(revisions);
             RequireWorkEligibility(lead, proposal, revisions);
             var status = EffectiveWorkStatus(lead, proposal, revisions);
+            if (request.UpdateEvidence)
+            {
+                if (status != "ARRIVED" || proposal.ArrivedAt is null)
+                    throw new ConflictException("Chỉ có thể cập nhật ảnh xác nhận trước khi bắt đầu khảo sát.");
+                proposal.ArrivalEvidenceJson = EncodeArrivalEvidence(request.Images);
+                return;
+            }
             if ((status is "ARRIVED" or "SURVEYING" or "COMPLETED") && proposal.ArrivedAt is not null) return;
             if (status != "TRAVELING") throw new ConflictException("Chỉ có thể xác nhận đến nơi khi đang di chuyển.");
             if (proposal.DepartedAt is not { } departedAt || now < departedAt)
                 throw new ConflictException("Thiếu thời điểm xuất phát hợp lệ để xác nhận đến trang trại.");
-            var images = EvidenceImages.Encode(EvidenceImages.Decode(request.Images));
-            if (images.Length == 0) throw new ValidationException("Đính kèm ít nhất một ảnh tổng quan trang trại hợp lệ.");
-            proposal.ArrivalEvidenceJson = JsonSerializer.Serialize(images, RouteJson);
+            proposal.ArrivalEvidenceJson = EncodeArrivalEvidence(request.Images);
             proposal.ArrivedAt = now;
             // ARRIVED is derived from ArrivedAt + a missing SurveyStartedAt; keep the existing
             // persisted status vocabulary so this transition does not require a schema migration.
@@ -476,6 +495,13 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
             lead.History.Add(new() { Action = ConsultationAction.SITE_VISIT_ARRIVED, Status = lead.Status,
                 UserId = Actor, CreatedAt = now, Notes = proposal.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         }, ct);
+
+    private static string EncodeArrivalEvidence(EvidenceImageData[]? input)
+    {
+        var images = EvidenceImages.Encode(EvidenceImages.Decode(input));
+        if (images.Length == 0) throw new ValidationException("Đính kèm ít nhất một ảnh tổng quan trang trại hợp lệ.");
+        return JsonSerializer.Serialize(images, RouteJson);
+    }
 
     public Task<SiteVisitState> StartSurveyAsync(int id, SiteVisitStartSurveyRequest request, CancellationToken ct) =>
         Change(id, request.ExpectedRevision, VisitAccess.Engineer, (lead, revisions, now, _) =>
@@ -576,7 +602,7 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
         proposal?.WorkStatus == "SURVEYING" && lead.Status == ConsultationStatus.IN_PROGRESS && lead.ProcessingChannel == "ON_SITE";
 
     private static string? CanDepartReason(Consultation lead, SiteVisitProposal proposal, List<SiteVisitProposal> revisions,
-        bool admin, DateTimeOffset now, string? status)
+        bool admin, string? status)
     {
         if (admin) return "Chỉ kỹ sư được phân công mới có thể bắt đầu di chuyển.";
         if (proposal.AffectedAt.HasValue) return "Lịch công tác bị ảnh hưởng. Hãy chờ Admin xử lý lịch.";
@@ -584,9 +610,8 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
         if (status != "WAITING_DEPARTURE") return "Công tác không ở trạng thái chờ xuất phát.";
         if (!HasUnstartedEligibleWork(lead, proposal, revisions))
             return "Cần có lịch ON_SITE đã duyệt, đã chốt và đã thanh toán nếu có phí.";
-        if (!SiteVisitLeadTimePolicy.TryResolveWorkStartAt(proposal, out var workStartAt))
-            return "Không đủ dữ liệu thời gian chuẩn bị và OSRM để xác định thời điểm được phép xuất phát.";
-        if (now < workStartAt) return "Chưa đến thời điểm được phép bắt đầu di chuyển.";
+        if (!SiteVisitLeadTimePolicy.TryResolveWorkStartAt(proposal, out _))
+            return "Không đủ dữ liệu thời gian chuẩn bị và OSRM để xác định mốc công tác.";
         return null;
     }
 
@@ -664,7 +689,7 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
                 r.VerifiedAt, admin && r.Bill != null ? JsonSerializer.Deserialize<EvidenceImageData[]>(r.Bill.ImagesJson) : null, r.Source);
             var workStatus = EffectiveWorkStatus(lead, p, revisions);
             var resolvedWorkStartAt = SiteVisitLeadTimePolicy.TryResolveWorkStartAt(p, out var startAt) ? startAt : (DateTimeOffset?)null;
-            var departureReason = CanDepartReason(lead, p, revisions, admin, serverNow, workStatus);
+            var departureReason = CanDepartReason(lead, p, revisions, admin, workStatus);
             var expectedDepartureAt = SiteVisitLeadTimePolicy.TryCalculateExpectedDepartureAt(p, out var expectedDeparture)
                 ? expectedDeparture : (DateTimeOffset?)null;
             return new SiteVisitSnapshot(p.Revision, p.Channel, p.OfficeCode, p.OfficeLabel, p.DistanceKm, p.MapsUrl, p.ProposedAt,

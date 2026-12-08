@@ -13,7 +13,7 @@ public sealed record OnlineReportContent(string FarmName, string Address, decima
     int? DraftStep = null, DateTimeOffset? DraftSavedAt = null, OnlineReportDraftEditor? DraftEditor = null,
     FieldBoundaryPoint[]? FieldPoints = null, FieldBoundaryClosure? FieldClosure = null, string? BoundaryMethod = null,
     bool RentalPricesConfirmed = false, bool IsZoneExpansion = false, bool IsCropConversion = false, int VerificationVersion = 0, ProposedDevicePoint[]? DevicePoints = null,
-    FarmDeviceProposal? FarmDevices = null);
+    FarmDeviceProposal? FarmDevices = null, string[]? VerifiedFarmChecks = null);
 
 public sealed record FarmDeviceProposal(OnlineReportDeviceRecommendation[] Devices,
     ProposedUavLandingPoint[] LandingPoints, ProposedUavGatewayMount[] GatewayMounts, ApprovedRentalFarm? Pricing = null);

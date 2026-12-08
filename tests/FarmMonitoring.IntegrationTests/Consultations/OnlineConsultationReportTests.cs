@@ -22,6 +22,16 @@ namespace FarmMonitoring.IntegrationTests;
 
 public sealed class OnlineConsultationReportTests : IAsyncLifetime
 {
+    private sealed class ReceiptMailbox : IEmailSender
+    {
+        public List<EmailMessage> Messages { get; } = [];
+        public Task SendAsync(EmailMessage message, CancellationToken ct)
+        {
+            Messages.Add(message);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed record LegacyProposal(int Id, int? RentalMonths, int? SourceReportId, string Status);
 
     private readonly ApiFactory factory = new() { EnableFarmRentalTesting = true };
@@ -458,7 +468,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             var saved = await Read(await engineer.PutAsJsonAsync(path + "/draft",
                 new SaveOnlineReport(0, content with
                 {
-                    FarmDevices = new([uav, gateway], [landing], [mount]),
+                    FarmDevices = checkPlacement ? new([uav, gateway], [landing], [mount]) : new([uav, gateway], [], []),
                     Zones = [content.Zones[0] with { CropFlex = cropFlex }, .. content.Zones.Skip(1)]
                 })));
             var submitVersion = new OnlineReportVersion(saved.GetProperty("version").GetInt32());
@@ -489,7 +499,10 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             var farm = submitted.GetProperty("content").GetProperty("farmDevices");
             Assert.Equal(verifyActivation is null ? 6 : 9, farm.GetProperty("pricing").GetProperty("rentalMonths").GetInt32());
             Assert.Equal(verifyActivation is null ? 144000m : 216000m, farm.GetProperty("pricing").GetProperty("rentalTotalVnd").GetDecimal());
-            Assert.Equal(landing.Key, farm.GetProperty("gatewayMounts")[0].GetProperty("uavLandingPointKey").GetGuid());
+            if (checkPlacement)
+                Assert.Equal(landing.Key, farm.GetProperty("gatewayMounts")[0].GetProperty("uavLandingPointKey").GetGuid());
+            else
+                Assert.Equal(0, farm.GetProperty("gatewayMounts").GetArrayLength());
             var review = new ReviewOnlineReport(submitted.GetProperty("version").GetInt32(), true, null);
             if (checkPlacement)
             {
@@ -499,13 +512,23 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 Assert.Equal(HttpStatusCode.Conflict, staleHardware.StatusCode);
                 Assert.Contains("profile board", await staleHardware.Content.ReadAsStringAsync());
                 await gatewaySku.ExecuteUpdateAsync(update => update.SetProperty(type => type.SensorBoardCode, (string?)null));
-                using var guardedHost = factory.WithWebHostBuilder(builder =>
-                    builder.ConfigureServices(services => services.AddSingleton(new FarmRentalTestingOptions(false))));
-                using var guardedAdmin = await Login("admin@example.com", guardedHost);
-                Assert.Equal(HttpStatusCode.Conflict, (await guardedAdmin.PostAsJsonAsync(path + "/review", review)).StatusCode);
             }
-            await Read(await admin.PostAsJsonAsync(path + "/review", review));
-            Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/review", review)).StatusCode);
+            var checkoutMailbox = new ReceiptMailbox();
+            using var standardHost = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            {
+                services.AddSingleton(new FarmRentalTestingOptions(false));
+                services.AddSingleton<IPayOsClient>(paymentProvider);
+                services.AddSingleton<IEmailSender>(checkoutMailbox);
+            }));
+            using var standardAdmin = await Login("admin@example.com", standardHost);
+            await Read(await standardAdmin.PostAsJsonAsync(path + "/review", review));
+            Assert.Equal(HttpStatusCode.Conflict, (await standardAdmin.PostAsJsonAsync(path + "/review", review)).StatusCode);
+            var checkoutEmail = Assert.Single(checkoutMailbox.Messages);
+            Assert.Equal(onlineCheckout ? "online-customer@example.com" : "owner@example.com", checkoutEmail.Recipient);
+            Assert.Contains("Installation UAV", checkoutEmail.HtmlBody);
+            Assert.Contains("Zone B", checkoutEmail.HtmlBody);
+            Assert.Contains("Giá/tháng", checkoutEmail.HtmlBody);
+            Assert.Contains("Thanh toán đặt cọc", checkoutEmail.HtmlBody);
             var plan = await db.DeviceProposals.Include(proposal => proposal.Lines).SingleAsync(proposal => proposal.ConsultationId == id);
             Assert.Equal(2, plan.Lines.Count(line => line.EquipmentScope == "FARM" && line.SurveyZoneId is null));
             Assert.Equal(verifyActivation is not null ? 6 : checkPlacement ? 4 : 2, plan.Lines.Count(line => line.EquipmentScope == "ZONE" && line.SurveyZoneId.HasValue));
@@ -520,9 +543,8 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             await using var paymentScope = factory.Services.CreateAsyncScope();
             var checkoutService = new PayOsService(paymentScope.ServiceProvider.GetRequiredService<IPayOsRepository>(),
                 paymentProvider, new PayOsRentalDepositTests.Actor(adminId), TimeProvider.System);
-            var checkout = verifyActivation is null
-                ? Assert.IsType<PayOsCheckout>(await checkoutService.CheckoutRentalDepositAsync(id, plan.Id, default))
-                : await checkoutService.RentalDepositCheckoutViewAsync(id, plan.Id, default);
+            // Approval runs on the standard host. Create the payment attempt on the isolated payment fixture.
+            var checkout = Assert.IsType<PayOsCheckout>(await checkoutService.CheckoutRentalDepositAsync(id, plan.Id, default));
             var callback = JsonSerializer.Serialize(new PayOsVerifiedWebhook(true, "00", checkout.OrderCode, amount.InitialPaymentVnd,
                 checkout.PaymentLinkId, "farm-rental-payment", DateTimeOffset.UtcNow.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)));
             if (paymentHost is null)
@@ -537,6 +559,13 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                     Assert.Equal(HttpStatusCode.OK, (await payOs.PostAsync("/api/payments/payos/webhook",
                         new StringContent(callback, System.Text.Encoding.UTF8, "application/json"))).StatusCode);
             }
+            var mailbox = new ReceiptMailbox();
+            var receiptDelivery = new FarmMonitoring.Infrastructure.BackgroundJobs.RentalPaymentEmailService(db, mailbox, new(), TimeProvider.System);
+            await receiptDelivery.DeliverReceiptsAsync(default);
+            await receiptDelivery.DeliverReceiptsAsync(default);
+            var receiptEmail = Assert.Single(mailbox.Messages);
+            Assert.Equal(onlineCheckout ? "online-customer@example.com" : "owner@example.com", receiptEmail.Recipient);
+            Assert.Contains(amount.InitialPaymentVnd.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")), receiptEmail.Body);
             var contract = await db.Set<ElectronicRental>().AsNoTracking().SingleAsync(row => row.ProposalId == plan.Id);
             Assert.Null(contract.ActivatedAt);
             Assert.Equal(amount.RemainingVnd, contract.BalanceVnd);
@@ -1447,8 +1476,9 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         }).Concat(spareQuantities.Select(spare => new StockPreparationEntry(null, spare.TypeId,
             [byType[spare.TypeId].Dequeue()], "Transport or sensor spare"))).ToArray();
         var save = new SaveStockPreparation(view.GetProperty("jobRevision").GetInt32(), entries, null);
-        Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(path + "/submit", save)).StatusCode);
-        clock.FixedUtcNow = appointment.AddMinutes(-40);
+        Assert.True(clock.GetUtcNow() < appointment.AddMinutes(-40));
+        Assert.True(view.GetProperty("canReceiveEquipment").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("equipmentPickupBlockedReason").ValueKind);
         var incorrect = entries.ToArray();
         var otherIndex = Array.FindIndex(incorrect, entry => entry.TypeId != incorrect[0].TypeId);
         static string[] ReplaceFirst(string[] current, string value) => [value, .. current.Skip(1)];
@@ -1467,6 +1497,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Equal(2, await db.Set<InventoryDevice>().CountAsync(x => x.ProductId == spareType && x.Status == InventoryDeviceStatus.Issued));
         var reportId = issue.GetProperty("report").GetProperty("id").GetInt32();
         Assert.Equal(entries.Sum(entry => entry.Serials.Length), await db.Set<StockMovement>().CountAsync(x => x.InstallationStockReportId == reportId));
+        clock.FixedUtcNow = appointment.AddMinutes(-40);
         await VerifyFieldPlacementAsync(tech, admin, host, db, jobId, technician.GetProperty("id").GetInt32(), clock.GetUtcNow(), paymentProvider is not null, verifyMismatch);
     }
 
@@ -1490,15 +1521,12 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         var view = await Work(tech);
         var survey = Assert.IsType<InstallationSurveyGeometry>(view.SurveyGeometry);
         Assert.Equal(verifyActivation ? 3 : 2, survey.Zones.Length);
-        Assert.Equal(verifyActivation ? 11 : 9, survey.ProposedDevicePoints!.Length);
+        Assert.Equal(verifyActivation ? 9 : 7, survey.ProposedDevicePoints!.Length);
+        Assert.All(survey.ProposedDevicePoints, point => Assert.NotNull(point.ZoneId));
         Assert.Equal(2, view.Devices.Count(device => device.EquipmentScope == "FARM"));
         var uav = Assert.Single(view.Devices, device => device.DeploymentRole == "UAV" && device.LineId.HasValue);
         var gateway = Assert.Single(view.Devices, device => device.DeploymentRole == "UAV_GATEWAY" && device.LineId.HasValue);
         var spare = Assert.Single(view.Devices, device => device.LineId is null && device.TypeId == uav.TypeId);
-        var landing = Assert.Single(survey.ProposedDevicePoints, point => point.ProposalLineId == uav.LineId);
-        var mount = Assert.Single(survey.ProposedDevicePoints, point => point.ProposalLineId == gateway.LineId);
-        Assert.Equal(landing.Key, mount.UavLandingPointKey);
-        Assert.Null(mount.Latitude);
         var geometry = new InstallationGeometryInput(survey.FarmId, new(survey.Boundary, "SURVEY_CONFIRMED", true),
             survey.Zones.Select(zone => new InstallationZoneBoundaryInput(zone.Id, new(zone.Boundary, "SURVEY_CONFIRMED", true))).ToArray());
         await using var responseScope = host.Services.CreateAsyncScope();
@@ -1509,7 +1537,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         if (!await verifyDb.Set<SensorType>().AnyAsync(type => type.Code == "soil_moisture"))
             verifyDb.Add(new SensorType { Code = "soil_moisture", Name = "Soil moisture" });
         await verifyDb.SaveChangesAsync();
-        var uavSetup = new FieldSetup(0, "uav", setupUav.Code, landing.Latitude, landing.Longitude, [], false, null, ProposedPointKey: landing.Key);
+        var uavSetup = new FieldSetup(0, "uav", setupUav.Code, 10.704m, 106.804m, [], false, null);
         Assert.Equal(HttpStatusCode.Conflict, await Configure(tech, uav, uavSetup));
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PutAsJsonAsync(path + "/reports/draft",
             new FieldReportInput(view.Revision, false, null, null, null, null, geometry))).StatusCode);
@@ -1522,9 +1550,9 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, await Configure(guardedTech, uav, uavSetup));
         Assert.Equal(HttpStatusCode.BadRequest, await Configure(tech, uav, uavSetup with { Latitude = 11, PositionAdjustmentReason = "Outside Farm" }));
         Assert.Equal(HttpStatusCode.Conflict, await Configure(tech, spare, uavSetup));
-        Assert.Equal(HttpStatusCode.BadRequest, await Configure(tech, uav, uavSetup with { ProposedPointKey = mount.Key }));
-        Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, uav, uavSetup));
-        var gatewaySetup = new FieldSetup(0, "gateway", setupGateway.Code, null, null, [], false, null, ProposedPointKey: mount.Key);
+        Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, uav, uavSetup with { ProposedPointKey = Guid.NewGuid() }));
+        Assert.Null(Assert.Single((await Work(tech)).Devices, device => device.SerialId == uav.SerialId).ProposedPointKey);
+        var gatewaySetup = new FieldSetup(0, "gateway", setupGateway.Code, null, null, [], false, null);
         Assert.Equal(HttpStatusCode.BadRequest, await Configure(tech, gateway, gatewaySetup with { Latitude = 10.704m, Longitude = 106.804m }));
         Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, gateway, gatewaySetup));
         var foreignSerial = await SeedForeignStockSerialAsync(verifyDb, jobId, gateway, actor, now);
@@ -1582,10 +1610,12 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(path + $"/devices/{uav.SerialId}/faults",
             new FieldFault(beforeFault.Revision, spare.SerialId, "Aircraft power failure", []))).StatusCode);
         var replacement = Assert.Single((await Work(tech)).Devices, device => device.SerialId == spare.SerialId);
-        Assert.Equal(landing.Key, replacement.ProposedPointKey);
+        Assert.Null(replacement.ProposedPointKey);
         Assert.False(replacement.PositionConfirmed);
         Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, replacement, uavSetup with { ProposedPointKey = null }));
-        var history = await db.Set<InstallationDeviceSetup>().AsNoTracking().Where(setup => setup.ProposedPointKey == landing.Key).ToArrayAsync();
+        var history = await db.Set<InstallationDeviceSetup>().AsNoTracking()
+            .Where(setup => setup.StockSerialId == uav.SerialId || setup.StockSerialId == spare.SerialId).ToArrayAsync();
+        Assert.All(history, setup => Assert.Null(setup.ProposedPointKey));
         Assert.NotNull(Assert.Single(history, setup => setup.StockSerialId == uav.SerialId).ReleasedAt);
         var current = Assert.Single(history, setup => setup.ReleasedAt == null);
         Assert.Equal(spare.SerialId, current.StockSerialId);
@@ -1617,10 +1647,10 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
     {
         var revision = (await Read(await tech.GetAsync(path))).GetProperty("revision").GetInt32();
         var pair = new FieldUavAssignment(revision, uavSerialId, uavGatewaySerialId);
-        Assert.Equal(HttpStatusCode.Conflict, (await guardedTech.PutAsJsonAsync(path + "/connections/assign-uav", pair)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await tech.PutAsJsonAsync(path + "/connections/assign-uav",
             pair with { UavSerialId = uavGatewaySerialId })).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await tech.PutAsJsonAsync(path + "/connections/assign-uav", pair)).StatusCode);
+        // A same-job Farm fault replacement allows reconnection outside the general Farm test gate.
+        Assert.Equal(HttpStatusCode.NoContent, (await guardedTech.PutAsJsonAsync(path + "/connections/assign-uav", pair)).StatusCode);
         revision++;
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PutAsJsonAsync(path + "/connections/assign-uav",
             pair with { ExpectedRevision = revision })).StatusCode);
