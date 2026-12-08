@@ -50,7 +50,7 @@ export async function completeService(owner, admin, technician, jobId, cycle, re
   await admin.getByLabel('Ghi chú quyết định').fill('Verified successful tests and owner confirmation')
   await admin.getByRole('button', { name: 'Duyệt kết quả dịch vụ' }).click()
   if (replacement) await expect(admin.getByText('Đã ghi nhận thay thế thiết bị.', { exact: true })).toBeVisible()
-  await expect(admin.getByRole('region', { name: 'Công việc dịch vụ #' + jobId, exact: true }).getByText('Đã đóng', { exact: true })).toBeVisible()
+  await expect(admin.getByRole('region', { name: 'Công việc dịch vụ #' + jobId, exact: true }).locator('[data-status="CLOSED"]')).toHaveText('Đã đóng')
 }
 
 export async function verifyRepair({ browser, request, baseURL, origin, owner, session, electronicId, testInfo, technicianEmail, technicianPassword }) {
@@ -125,7 +125,7 @@ export async function verifyRepair({ browser, request, baseURL, origin, owner, s
     await completeService(owner, admin.page, technician.page, jobId, 1, 'Loose power connector', 'Reseat and check the power connector')
     await owner.goto('/app/device-incidents')
     await owner.getByRole('link', { name: 'Mở sự cố #' + incidentId, exact: true }).click()
-    await expect(owner.getByRole('region', { name: 'Sự cố thiết bị #' + incidentId, exact: true }).getByText('Đã xử lý', { exact: true })).toBeVisible()
+    await expect(owner.getByRole('region', { name: 'Sự cố thiết bị #' + incidentId, exact: true }).locator('[data-status="RESOLVED"]')).toHaveText('Đã xử lý')
   } finally {
     await Promise.all([admin.ctx.close(), technician.ctx.close()])
   }

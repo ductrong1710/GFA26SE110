@@ -14,6 +14,16 @@ Push the resolved merge and workflow to activate CI. Manual dispatch requires th
 workflow on the repository default branch. Optionally require the `Lint, test and
 build` check in GitHub branch protection after its first run.
 
+## Component test browser APIs
+
+The paid-installation component fixture supplies `ResizeObserver` before each
+test and restores globals only after React cleanup. Accepting an installation
+assignment mounts Ant Design tabs in the asynchronously loaded stock-preparation
+view. The test waits for that resulting view as well as the acceptance notice,
+so the fixture covers the complete transition. Without the observer fixture, the
+later effect can throw even when the earlier assertions have already passed.
+Vitest's unhandled-error checks remain enabled and still fail the CI job.
+
 ## Browser suites and isolated fixtures
 
 `npm test` covers Node and Vitest tests. Playwright browser acceptance is a
@@ -83,9 +93,17 @@ review.
    gate with Backend's `BUSINESS_RULES.md`, API contract and
    `B912_withdraws_visit_and_preserves_revision` integration coverage. Preserve the
    required withdrawal reason, PayOS reconciliation and pre-departure restrictions.
+3. **Retrieval actions are displayed as unknown.** The public paid journey now
+   completes service repair, crop conversion and both renewal paths, then stops at
+   the first retrieval departure. `RentalRetrievals.jsx` passes already translated
+   action labels through `displayStatus`, which expects API enum values. The
+   technician's `Xuất phát` action is consequently rendered as `Chưa xác định`;
+   administrator actions are affected as well. Render the existing action-label
+   mapping directly and retain the current API action and permission checks.
 
-These five assertions remain enabled. Updating labels or removing a failing
-assertion would not repair either application behavior.
+The five mock cases and the public journey remain enabled. Updating test labels
+or removing an assertion would not repair these application behaviors. The
+retrieval steps after departure have not yet been verified in the public journey.
 
 ### Additional renewal-state finding from source review
 
