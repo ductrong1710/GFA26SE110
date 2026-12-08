@@ -13,7 +13,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProvider clock)
 {
-    public const string Consent = "Tôi xác nhận đã đọc, hiểu và đồng ý với toàn bộ nội dung và điều khoản của hợp đồng thuê thiết bị.";
+    public const string Consent = "Tôi xác nhận đã đọc, hiểu và đồng ý với toàn bộ nội dung và các điều khoản của hợp đồng thuê thiết bị.";
     public sealed record TermsInput(string Company, string Address, string TaxId, string Representative, string Contact, string Terms);
     public sealed record TermsHistoryItem(int Id, int AuthorId, DateTimeOffset CreatedAt);
     public sealed record Confirmation(int Version, string Sha256, bool Agreed);
