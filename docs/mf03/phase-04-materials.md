@@ -43,7 +43,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| BE | P1 | Todo | 16 | 2–4 giờ |
+| BE | P1 | Done | 16 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** Controller, service/validator, repository mới theo mẫu Maintenance. GET/POST `/api/service-jobs/{jobId}/material-requests`, GET `…/{id}`.
 
@@ -55,6 +55,10 @@
 **Nghiệm thu.** Một lần bấm lại không tạo hai phiếu. Không dùng được ID phiếu từ job khác. Hàng không có nguồn tồn tin cậy chuyển phần chờ MF03-35.
 
 **Kiểm thử hoặc bằng chứng.** Test API với KTV được giao, KTV khác và Admin. Bao gồm SKU ngừng hoạt động, lý do trắng, gửi lại cùng khóa và payload khác.
+
+**Kết quả 08/12/2026.** KTV gửi `{requestId,reason,lines:[{productId,quantity}]}` theo job. FE dùng ID loại thiết bị kho cho `productId` và giữ cùng khóa khi gửi lại. Khi tạo mới API trả `201`, gửi lại cùng nội dung trả `200`, đổi nội dung với khóa cũ trả `409`. Mở chi tiết bằng `id` dạng số của phiếu. Lịch sử trả từng phiên bản, ID người gửi, giờ gửi và các dòng SKU.
+
+**Kiểm chứng.** 2/2 ca HTTP `ServiceMaterialRequestTests` đạt trên PostgreSQL tạm với TestMailbox. Hai lần gửi đồng thời chỉ ghi một phiếu. Đã kiểm dữ liệu sai, quyền Admin/KTV/Owner, ID phiếu khác job và quyền đọc sau đổi KTV. Phần giao diện KTV thuộc MF03-21.
 
 <a id="mf03-18"></a>
 
