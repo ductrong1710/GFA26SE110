@@ -28,7 +28,7 @@ Phạm vi Backend hiện tại thể hiện ở `DeviceIncidentRepository.ScopeA
 
 - **MF03-UC-01 · Báo sự cố từ serial điện tử hoặc triệu chứng** — `PARTIALLY_IMPLEMENTED`. Chủ vườn có thể ghi triệu chứng và gửi lại báo cáo trên cùng form khi báo theo Farm, assignment giấy hoặc serial điện tử. Admin xem thông tin đã tiếp nhận. Điều phối điện tử sau tiếp nhận còn `PENDING`. [Luồng nhập và gửi lại MF03-06](#mf03-06)
 - **MF03-UC-02 · Tiếp nhận, lập lịch và giao KTV** — `PARTIALLY_IMPLEMENTED`. Job và kiểm chồng lịch đã có. Cần dùng chung kế hoạch chuyến, quy tắc một công tác/ngày, kiểm giờ chuẩn bị, mốc thực tế, qua đêm và điều phối chuyến bổ sung.
-- **MF03-UC-03 · Duyệt lượng và xuất serial** — `IMPLEMENTED` cho bước duyệt lượng và giữ tồn chung với MF01. Khai serial và duyệt xuất còn `PENDING` ở MF03-19. [Quy trình duyệt lượng](#mf03-18)
+- **MF03-UC-03 · Duyệt lượng và xuất serial** — `IMPLEMENTED` trên Backend từ duyệt lượng, giữ tồn chung với MF01 đến khai, trả và duyệt xuất serial. [Duyệt lượng](#mf03-18) · [Xuất serial](#mf03-19)
 - **MF03-UC-04 · Chẩn đoán và sửa giữ serial** — `IMPLEMENTED / TESTED` cho ca sửa tại chỗ trên hợp đồng điện tử qua luồng hiện hữu có giấy. Chẩn đoán nhiều hạng mục và luồng sửa, test, báo cáo không giấy thuộc thiết kế này.
 - **MF03-UC-05 · Thay serial cùng SKU** — `DESIGNED / PENDING` cho hợp đồng điện tử. Nhánh thay theo loại thiết bị trên hợp đồng giấy là `LEGACY / NEEDS_INTEGRATION` và có ca kiểm thử riêng.
 - **MF03-UC-06 · Kiểm thử kết nối, dữ liệu và UAV** — `PARTIALLY_IMPLEMENTED`. Báo cáo hiện có hai cờ KTV nhập. Test có snapshot, lịch sử, ACK và cơ chế giữ lịch bay đã có ở MF01/MF02. Lượt kiểm thử được cấp quyền theo công tác MF03, kết quả có đối chiếu serial và quy tắc không trừ chuyến định kỳ đang chờ triển khai.
@@ -334,7 +334,7 @@ Frontend đạt 6/6 ca Vitest dùng API mô phỏng trong hai nhóm `service-rep
 2. Mỗi quyết định của Admin gắn với phiên bản đã xem và bước duyệt lượng hoặc duyệt xuất. Lưu kết quả, giờ duyệt, người duyệt và lý do khi trả. Mỗi lần khai serial gắn đúng dòng phiếu và người chọn. Khi giải phóng, lưu thời điểm để tra cứu lịch sử.
 3. Sổ kho chung có thể liên kết movement với lần cấp serial dịch vụ. DB từ chối hai lượt cấp dịch vụ cùng hiệu lực trên một thiết bị, nguồn movement sai thiết bị hoặc trùng movement xuất trên cùng lần cấp. FK bảo vệ các bản ghi đang được tham chiếu. [Bảng, khóa và migration](../architecture/DATABASE.md#mf03-16--service-material-requests)
 
-**Điểm tích hợp.** MF03-17 tạo và đọc phiếu. MF03-18 duyệt và giữ lượng trong kho MF01/MF03. Khai serial và ghi xuất thuộc MF03-19. Hủy hoặc giải phóng khi công việc đổi thuộc MF03-20. Hai bước sau còn `PENDING`.
+**Điểm tích hợp.** MF03-17 tạo và đọc phiếu. MF03-18 duyệt và giữ lượng trong kho MF01/MF03. MF03-19 khai serial và ghi xuất. Hủy hoặc giải phóng khi công việc đổi thuộc MF03-20 và còn `PENDING`.
 
 **Kiểm chứng ngày 08/12/2026 · `TESTED` ở tầng DB.** 2/2 ca PostgreSQL tạm đạt. Sau nâng cấp, phiếu lắp đặt đã duyệt, thiết bị `Issued` và movement có hoặc không có nguồn lắp đặt đều đọc được. DB chặn số lượng 0, trùng SKU, duyệt cùng bước hai lần trên một bản, cấp trùng serial, ghi xuất sai thiết bị hoặc trùng lần xuất và xóa nguồn đã dùng. Có thể cấp lại sau khi giải phóng. Hạ phiên bản thành công khi chưa có phiếu dịch vụ và bị chặn khi đã có lịch sử. [Ca migration và ràng buộc](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialMigrationTests.cs)
 
@@ -358,7 +358,7 @@ Frontend đạt 6/6 ca Vitest dùng API mô phỏng trong hai nhóm `service-rep
 | Sai quyền hoặc đã đổi người phụ trách | `403`; khi gửi hiện “Chỉ kỹ thuật viên được phân công mới được gửi phiếu vật tư.” | Dừng thao tác. Admin kiểm tra phân công, KTV hiện phụ trách tiếp tục. |
 | Mã phiếu sai hoặc thuộc việc khác | `404` “Không tìm thấy phiếu vật tư trong công việc này.” | Người đọc mở lại danh sách của đúng công việc. |
 
-**Giới hạn.** Duyệt và giữ lượng đã triển khai ở MF03-18. Khai/duyệt xuất serial thuộc MF03-19. Form KTV thuộc MF03-21 và cần nguồn chọn SKU theo quyền KTV. Chủ nghiệp vụ và phụ trách kho chốt vật tư ngoài danh mục có nguồn tồn theo serial ở MF03-35. Các phần sau duyệt lượng còn `PENDING`. [Hợp đồng API](../api/API.md#service-job-material-requests-mf03-17)
+**Giới hạn.** Duyệt và giữ lượng đã triển khai ở MF03-18. Khai và duyệt xuất serial đã triển khai ở MF03-19. Form KTV thuộc MF03-21 và cần nguồn chọn SKU theo quyền KTV. Chủ nghiệp vụ và phụ trách kho chốt vật tư ngoài danh mục có nguồn tồn theo serial ở MF03-35. [Hợp đồng API](../api/API.md#service-job-material-requests-mf03-17)
 
 **Kiểm chứng 08/12/2026 · `TESTED` qua HTTP.** 2/2 ca trên PostgreSQL tạm với TestMailbox đạt. Hai POST đồng thời nhận 201 và 200, DB có một phiếu, một bản và hai dòng. Đã kiểm khóa trùng khác nội dung, lỗi biểu mẫu, SKU ngừng hoạt động hoặc thiếu, trạng thái công việc, ID khác job, quyền Admin/Owner/KTV và giữ nguyên người gửi sau đổi KTV. Worker tư vấn ghi lỗi lúc khởi tạo schema tạm như ở baseline. Nghiệm thu giao diện xuyên suốt thuộc MF03-30. [Ca tích hợp](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialRequestTests.cs)
 
@@ -378,9 +378,32 @@ Frontend đạt 6/6 ca Vitest dùng API mô phỏng trong hai nhóm `service-rep
 | Bỏ trống quyết định, thiếu lý do trả, sai dòng hoặc quá giới hạn | `400` kèm lỗi trường. SKU không tồn tại hoặc đã ngừng khi nộp bản sửa trả `422`. | Admin hoặc KTV sửa theo lỗi, gửi lại cùng phiên bản. Giữ nguyên lịch sử. |
 | Sai vai trò, phân công, mã phiếu hoặc trạng thái việc | `403` khi thiếu quyền, `404` khi mã phiếu ngoài công việc, `409` khi công việc không còn ở trạng thái cho xử lý. | Người thao tác mở lại đúng công việc và kiểm tra phân công. Không ghi quyết định hoặc giữ lượng. |
 
-**Phần tiếp theo.** MF03-19 `PENDING` khai serial và chuyển lượng giữ sang lượt xuất thực tế. MF03-20 `PENDING` giải phóng khi hủy hoặc khi công việc thay đổi. Nghiệm thu tranh chấp xuyên luồng lắp đặt và dịch vụ thuộc MF03-23. [API duyệt và sửa phiếu](../api/API.md#service-material-quantity-review-mf03-18)
+**Phần tiếp theo.** MF03-19 chuyển lượng giữ sang lượt xuất thực tế khi Admin duyệt serial. MF03-20 `PENDING` giải phóng khi hủy hoặc khi công việc thay đổi. Nghiệm thu tranh chấp xuyên luồng lắp đặt và dịch vụ thuộc MF03-23. [API duyệt và sửa phiếu](../api/API.md#service-material-quantity-review-mf03-18)
 
 **Kiểm chứng 08/12/2026 · `TESTED`.** 4/4 ca HTTP trong nhóm phiếu vật tư đạt trên PostgreSQL tạm với TestMailbox, gồm 2 ca mới. Hai Admin duyệt bản 2 sau khi trả bản 1 nhận một `200` và một `409`; gửi lại quyết định thắng giữ nguyên revision. Hai phiếu ở hai công việc tranh SKU còn một đơn vị chỉ giữ được một lần. Phiếu còn lại vẫn chờ, dòng SKU khác không bị giữ một phần. Danh mục thuê MF01 và sổ tồn Admin phản ánh số dư sau duyệt, cả ba thiết bị vẫn khả dụng về mặt vật lý và số movement bằng 0. Worker tư vấn ghi lỗi lúc khởi tạo schema tạm như ở baseline. [Ca tích hợp](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialRequestTests.cs)
+
+<a id="mf03-19"></a>
+
+#### MF03-19 · KTV khai serial và Admin duyệt xuất · `IMPLEMENTED`
+
+**Tác nhân và tiền điều kiện.** KTV đang được giao và Admin đang hoạt động xử lý phiếu của đúng công việc ở `IN_PROGRESS` hoặc `REWORK`. Phiếu đã được duyệt lượng. Khi khai hoặc duyệt xuất, hệ thống kiểm chuyến trước của KTV có ghi nhận khởi hành nhưng chưa về HQ.
+
+1. KTV gửi phiên bản đã duyệt và toàn bộ danh sách gồm `productId` nguyên dương cùng `serial` cho từng thiết bị. Mã phân biệt hoa thường, dài 1–120 ký tự sau khi bỏ khoảng trắng hai đầu, cấm ký tự điều khiển và trùng trên toàn phiếu. Số mã phải bằng lượng đã duyệt của từng SKU.
+2. Hệ thống khóa SKU và thiết bị theo thứ tự ID, kiểm SKU đang hoạt động, thiết bị thuộc đúng SKU, ở `Available` và chưa bị phiếu lắp đặt hoặc dịch vụ khác giữ. Khi đủ điều kiện, hệ thống ghi người và giờ chọn, giữ từng serial và chuyển phiếu sang `IssuePending`.
+3. Admin gửi phiên bản hiện tại, `approve` và `reason` tối đa 2.000 ký tự. Khi duyệt, hệ thống kiểm lại người đã chọn, trạng thái và toàn bộ serial dưới khóa. Trong một giao dịch, hệ thống chuyển phiếu và các thiết bị sang `Issued`, kết thúc giữ lượng và ghi quyết định cùng một bút toán kho có liên kết cho mỗi serial.
+4. Nếu trả, Admin phải nhập lý do. Hệ thống ghi `IssueReturned`, thời điểm giải phóng tất cả serial và giữ lượng. KTV gửi toàn bộ danh sách với `expectedVersion` bằng **phiên bản bị trả + 1**. Bản mới kế thừa lý do đề nghị và lượng. Quyết định duyệt lượng vẫn tra ở bản gốc. Phiếu quay lại bước 2.
+
+| Tình huống | Thông báo và xử lý | Tác động dữ liệu và bước tiếp |
+|---|---|---|
+| Trùng mã, sai trường hoặc thiếu lý do trả | `400` kèm lỗi trường, ví dụ “Mỗi serial chỉ được khai một lần.” | KTV sửa danh sách hoặc Admin bổ sung lý do rồi gửi lại. Phiếu giữ trạng thái trước đó. |
+| Thiếu lượng, sai SKU, serial đã giữ hoặc mất khả dụng khi duyệt | `409` nêu lượng phải khớp từng SKU hoặc chỉ đích danh serial sai hay đã bị giữ. | Toàn bộ thao tác thất bại. Khi khai, KTV sửa danh sách. Khi duyệt, Admin có thể trả để KTV khai lại. |
+| Chuyến trước còn mở hoặc người chọn đã đổi | `409` báo KTV còn chuyến chưa xác nhận về HQ hoặc serial đã giải phóng/người phụ trách đã đổi. | KTV hoàn tất chuyến thực tế rồi thử lại. Khi đổi người, Admin trả danh sách để người mới khai lại. Giao dịch bị từ chối giữ nguyên tồn. |
+| Gửi lặp, sai phiên bản hoặc sai trạng thái | `200` khi cùng người gửi lại cùng nội dung trên bản hiện tại. Nội dung xung đột hoặc phiên bản cũ trả `409`. | KTV hoặc Admin đọc lại chi tiết và tiếp tục từ trạng thái trả về. Gửi lặp thành công chỉ có một lượt ghi. |
+| Sai phân công, vai trò hoặc mã hồ sơ | `403` khi thiếu quyền, `404` khi thiếu hồ sơ trong công việc. | Người thao tác kiểm tra phân công và mở đúng phiếu. Lịch sử và tồn giữ nguyên. |
+
+**Giới hạn.** Backend kiểm kho chung. Mốc nhận vật tư riêng và mã kho của serial chưa có trong dữ liệu. Chủ nghiệp vụ cần chốt quy tắc mốc nhận tại MF03-32 trước khi nghiệm thu việc chặn theo giờ. Kiểm tranh chấp HTTP giữa cả hai luồng MF01 và MF03 thuộc MF03-23, hiện `UNVERIFIED`.
+
+**Kiểm chứng 08/12/2026 · `TESTED` qua HTTP.** Nhóm phiếu vật tư đạt 6/6 trên PostgreSQL tạm với TestMailbox. Hai ca MF03-19 kiểm rollback cả phiếu khi một serial đã xuất, trả rồi khai bản mới, gửi lại quyết định và liên kết từng bút toán. Hai job dịch vụ tranh một serial chỉ một job giữ được. Ca kiểm serial do lắp đặt giữ dùng dữ liệu MF01 dựng sẵn. [Ca tích hợp](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialRequestTests.cs) · [Hợp đồng API](../api/API.md#service-material-serial-selection-and-issue-review-mf03-19)
 
 ### 6.4. KTV chẩn đoán tại Farm
 

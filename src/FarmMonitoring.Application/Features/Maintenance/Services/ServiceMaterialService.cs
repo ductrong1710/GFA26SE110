@@ -10,10 +10,16 @@ public sealed record CreateServiceMaterialRequest(string RequestId, string Reaso
 public sealed record ReviseServiceMaterialRequest(int ExpectedVersion, string Reason, MaterialQuantity[] Lines) : ServiceMaterialProposal(Reason, Lines);
 public sealed record ReviewMaterialQuantity(int ExpectedVersion, bool? Approve, string? Reason);
 public sealed record ServiceMaterialSummary(int Id, int JobId, string RequestId, int Revision, string Status);
-public sealed record ServiceMaterialLineResponse(int ProductId, string? Sku, string Title, int Quantity);
+public sealed record MaterialSerialInput(int ProductId, string Serial);
+public sealed record SelectMaterialSerials(int ExpectedVersion, MaterialSerialInput[] Serials);
+public sealed record MaterialSerialResponse(int Id, int InventoryDeviceId, string Serial, int SelectedById,
+    DateTimeOffset SelectedAt, DateTimeOffset? ReleasedAt, int? IssueMovementId);
+public sealed record ServiceMaterialLineResponse(int ProductId, string? Sku, string Title, int Quantity,
+    IReadOnlyList<MaterialSerialResponse> Serials);
 public sealed record MaterialQuantityDecision(bool Approved, string Reason, int ReviewedById, DateTimeOffset ReviewedAt);
 public sealed record ServiceMaterialVersionResponse(int Version, int SubmittedById, DateTimeOffset SubmittedAt,
-    string Reason, IReadOnlyList<ServiceMaterialLineResponse> Lines, MaterialQuantityDecision? QuantityReview);
+    string Reason, IReadOnlyList<ServiceMaterialLineResponse> Lines, MaterialQuantityDecision? QuantityReview,
+    MaterialQuantityDecision? IssueReview);
 public sealed record ServiceMaterialDetail(int Id, int JobId, string RequestId, int Revision, string Status,
     IReadOnlyList<ServiceMaterialVersionResponse> Versions);
 
@@ -56,9 +62,27 @@ public sealed class MaterialQuantityReviewValidator : AbstractValidator<ReviewMa
     }
 }
 
+public sealed class MaterialSerialValidator : AbstractValidator<SelectMaterialSerials>
+{
+    public MaterialSerialValidator()
+    {
+        RuleFor(x => x.ExpectedVersion).GreaterThan(0).WithMessage("Chọn phiên bản khai serial hợp lệ.");
+        RuleFor(x => x.Serials).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("Nhập danh sách serial.")
+            .Must(items => items.DistinctBy(i => i?.Serial?.Trim(), StringComparer.Ordinal).Count() == items.Length)
+            .WithMessage("Mỗi serial chỉ được khai một lần.");
+        RuleForEach(x => x.Serials).NotNull().WithMessage("Nhập SKU và serial.").ChildRules(item =>
+        {
+            item.RuleFor(x => x.ProductId).GreaterThan(0).WithMessage("Chọn SKU hợp lệ.");
+            item.RuleFor(x => x.Serial).Must(code => !string.IsNullOrWhiteSpace(code) &&
+                code.Trim().Length <= 120 && !code.Any(char.IsControl)).WithMessage("Nhập serial hợp lệ, tối đa 120 ký tự.");
+        });
+    }
+}
+
 public sealed class ServiceMaterialService(IServiceMaterialRepository repository, ICurrentUser current,
     IValidator<CreateServiceMaterialRequest> requests, IValidator<PageQuery> pages,
-    IValidator<ReviseServiceMaterialRequest> revisions, IValidator<ReviewMaterialQuantity> reviews)
+    IValidator<ReviseServiceMaterialRequest> revisions, IValidator<ReviewMaterialQuantity> reviews,
+    IValidator<SelectMaterialSerials> serials)
 {
     private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
 
@@ -85,6 +109,21 @@ public sealed class ServiceMaterialService(IServiceMaterialRepository repository
     {
         await revisions.ValidateAndThrowAsync(request, ct);
         return await repository.ReviseAsync(jobId, id, Actor, request, ct);
+    }
+
+    public async Task<ServiceMaterialDetail> SelectSerialsAsync(int jobId, int id, SelectMaterialSerials request, CancellationToken ct)
+    {
+        await serials.ValidateAndThrowAsync(request, ct);
+        return await repository.SelectSerialsAsync(jobId, id, Actor, request with
+        {
+            Serials = request.Serials.Select(s => s with { Serial = s.Serial.Trim() }).ToArray()
+        }, ct);
+    }
+
+    public async Task<ServiceMaterialDetail> ReviewIssueAsync(int jobId, int id, ReviewMaterialQuantity request, CancellationToken ct)
+    {
+        await reviews.ValidateAndThrowAsync(request, ct);
+        return await repository.ReviewIssueAsync(jobId, id, Actor, request, ct);
     }
 
     public async Task<ServiceMaterialDetail> ReviewAsync(int jobId, int id, ReviewMaterialQuantity review, CancellationToken ct)

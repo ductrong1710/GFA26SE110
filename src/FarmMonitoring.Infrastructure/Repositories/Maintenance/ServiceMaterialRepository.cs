@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class ServiceMaterialRepository(AppDbContext db) : IServiceMaterialRepository
+public sealed partial class ServiceMaterialRepository(AppDbContext db, TimeProvider clock) : IServiceMaterialRepository
 {
     private IQueryable<ServiceMaterialRequest> Requests(int jobId) =>
         db.Set<ServiceMaterialRequest>().AsNoTracking().Where(request => request.JobId == jobId);
@@ -110,12 +110,18 @@ public sealed class ServiceMaterialRepository(AppDbContext db) : IServiceMateria
 
     private async Task<ServiceMaterialRequest> ForVersionAsync(int jobId, int id, int expectedVersion, CancellationToken ct)
     {
-        var header = await db.Set<ServiceMaterialRequest>().SingleOrDefaultAsync(x => x.JobId == jobId && x.Id == id, ct)
-            ?? throw new NotFoundException("Không tìm thấy phiếu vật tư trong công việc này.");
-        var latest = await db.Set<ServiceMaterialVersion>().Where(x => x.RequestId == id).MaxAsync(x => x.Version, ct);
+        var (header, latest) = await CurrentAsync(jobId, id, ct);
         if (latest != expectedVersion)
             throw new ConflictException("Phiên bản đề nghị đã thay đổi. Vui lòng tải lại phiếu.");
         return header;
+    }
+
+    private async Task<(ServiceMaterialRequest Header, int Version)> CurrentAsync(int jobId, int id, CancellationToken ct)
+    {
+        var header = await db.Set<ServiceMaterialRequest>().SingleOrDefaultAsync(x => x.JobId == jobId && x.Id == id, ct)
+            ?? throw new NotFoundException("Không tìm thấy phiếu vật tư trong công việc này.");
+        var latest = await db.Set<ServiceMaterialVersion>().Where(x => x.RequestId == id).MaxAsync(x => x.Version, ct);
+        return (header, latest);
     }
 
     private async Task AddVersionAsync(int id, int version, int actor, ServiceMaterialProposal proposal, CancellationToken ct)
@@ -147,9 +153,21 @@ public sealed class ServiceMaterialRepository(AppDbContext db) : IServiceMateria
                          join product in db.Set<InventoryDeviceType>() on line.ProductId equals product.Id
                          where line.RequestId == v.RequestId && line.Version == v.Version
                          orderby line.ProductId
-                         select new ServiceMaterialLineResponse(line.ProductId, product.Sku, product.Title, line.Quantity)).ToArray(),
+                         select new ServiceMaterialLineResponse(line.ProductId, product.Sku, product.Title, line.Quantity,
+                             (from claim in db.Set<ServiceMaterialSerial>()
+                              join device in db.Set<InventoryDevice>() on claim.InventoryDeviceId equals device.Id
+                              where claim.RequestId == line.RequestId && claim.Version == line.Version && claim.ProductId == line.ProductId
+                              orderby device.DeviceCode
+                              select new MaterialSerialResponse(claim.Id, device.Id, device.DeviceCode, claim.SelectedById,
+                                  claim.SelectedAt, claim.ReleasedAt, db.Set<StockMovement>()
+                                      .Where(m => m.ServiceMaterialSerialId == claim.Id && m.Status == InventoryDeviceStatus.Issued)
+                                      .Select(m => (int?)m.Id).FirstOrDefault())).ToArray())).ToArray(),
                         db.Set<ServiceMaterialDecision>().Where(d => d.RequestId == v.RequestId && d.Version == v.Version &&
                             d.Stage == ServiceMaterialReviewStage.Quantity)
+                            .Select(d => new MaterialQuantityDecision(d.Approved, d.Note, d.ReviewedById, d.ReviewedAt))
+                            .SingleOrDefault(),
+                        db.Set<ServiceMaterialDecision>().Where(d => d.RequestId == v.RequestId && d.Version == v.Version &&
+                            d.Stage == ServiceMaterialReviewStage.Issue)
                             .Select(d => new MaterialQuantityDecision(d.Approved, d.Note, d.ReviewedById, d.ReviewedAt))
                             .SingleOrDefault())).ToArray())).SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException("Không tìm thấy phiếu vật tư trong công việc này.");

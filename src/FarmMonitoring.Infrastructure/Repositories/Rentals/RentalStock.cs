@@ -51,6 +51,12 @@ internal static class RentalStock
         let held = quantityHeld - mainSerials - unreservedFaults + pendingSerials + spareQuantityHeld + serviceQuantityHeld
         select new Balance { TypeId = type.Id, Held = held, Available = Math.Max(0, physical - held) };
 
+    internal static IQueryable<int> ClaimedDeviceIds(AppDbContext db, int? installationReportId = null, int? serviceRequestId = null) =>
+        db.Set<InstallationStockSerial>().Where(x => x.ReleasedAt == null && x.ReportId != installationReportId)
+            .Select(x => x.InventoryDeviceId)
+            .Concat(db.Set<ServiceMaterialSerial>().Where(x => x.ReleasedAt == null && x.RequestId != serviceRequestId)
+                .Select(x => x.InventoryDeviceId));
+
     internal static Task<List<InventoryDeviceType>> LockTypesAsync(AppDbContext db, int[] ids, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)

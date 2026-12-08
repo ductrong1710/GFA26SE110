@@ -404,8 +404,8 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         var type = types.Single();
         var device = await db.Set<InventoryDevice>().SingleAsync(row => row.Id == id, ct);
         if (device.Status == InventoryDeviceStatus.Issued ||
-            await db.Set<InstallationStockSerial>().AnyAsync(x => x.InventoryDeviceId == id && x.ReleasedAt == null, ct))
-            throw new ConflictException("Thiết bị đang được giữ hoặc đã xuất cho công việc lắp đặt.");
+            await RentalStock.ClaimedDeviceIds(db).ContainsAsync(id, ct))
+            throw new ConflictException("Thiết bị đang được giữ hoặc đã xuất cho công việc.");
         if (device.Status != request.ExpectedStatus || device.Status == request.Status || device.Status == InventoryDeviceStatus.Retired)
             throw new ConflictException("Không thể chuyển trạng thái thiết bị. Vui lòng tải lại dữ liệu.");
         var source = await db.Set<InstallationStockSerial>().Where(row => row.InventoryDeviceId == id && row.ReleasedAt != null)

@@ -519,8 +519,8 @@ internal sealed class InstallationStockRepository(AppDbContext db, TimeProvider 
             throw new ValidationException("Serial bị trùng trong báo cáo.");
         var devices = await db.Set<InventoryDevice>().Where(x => codes.Contains(x.DeviceCode)).ToDictionaryAsync(x => x.DeviceCode, ct);
         var ids = devices.Values.Select(x => x.Id).ToArray();
-        var unavailable = (await Serials.Where(x => ids.Contains(x.InventoryDeviceId) && x.ReleasedAt == null && x.ReportId != reportId)
-            .Select(x => x.InventoryDeviceId).ToArrayAsync(ct)).ToHashSet();
+        var unavailable = (await RentalStock.ClaimedDeviceIds(db, installationReportId: reportId)
+            .Where(id => ids.Contains(id)).ToArrayAsync(ct)).ToHashSet();
         var spares = entries.Where(x => x.ProposalLineId == null).ToArray();
         if (spares.Length > 0)
         {
@@ -553,7 +553,7 @@ internal sealed class InstallationStockRepository(AppDbContext db, TimeProvider 
     {
         var error = DeviceError(device, typeId);
         if (error is not null) return error;
-        return await Serials.AnyAsync(x => x.InventoryDeviceId == device!.Id && x.ReleasedAt == null && x.ReportId != reportId, ct)
+        return await RentalStock.ClaimedDeviceIds(db, installationReportId: reportId).ContainsAsync(device!.Id, ct)
             ? "Serial đã được khóa hoặc cấp phát." : null;
     }
 

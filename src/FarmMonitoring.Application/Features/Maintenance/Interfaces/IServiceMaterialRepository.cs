@@ -10,4 +10,6 @@ public interface IServiceMaterialRepository
     Task<ServiceMaterialDetail> GetAsync(int jobId, int id, int actor, CancellationToken ct);
     Task<ServiceMaterialDetail> ReviseAsync(int jobId, int id, int actor, ReviseServiceMaterialRequest request, CancellationToken ct);
     Task<ServiceMaterialDetail> ReviewAsync(int jobId, int id, int actor, ReviewMaterialQuantity review, CancellationToken ct);
+    Task<ServiceMaterialDetail> SelectSerialsAsync(int jobId, int id, int actor, SelectMaterialSerials request, CancellationToken ct);
+    Task<ServiceMaterialDetail> ReviewIssueAsync(int jobId, int id, int actor, ReviewMaterialQuantity review, CancellationToken ct);
 }

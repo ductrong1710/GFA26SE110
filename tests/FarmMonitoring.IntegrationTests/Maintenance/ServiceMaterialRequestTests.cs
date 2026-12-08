@@ -238,6 +238,118 @@ public sealed class ServiceMaterialRequestTests : IAsyncLifetime
         Assert.False(await db.Set<ServiceMaterialSerial>().AnyAsync());
     }
 
+    [Fact]
+    public async Task Serial_review_rechecks_all_devices_and_issues_each_selected_serial_once()
+    {
+        await SeedStockAsync();
+        using var admin = await LoginAsync(factory.SeedAdminEmail);
+        using var technician = await LoginAsync(TechnicianEmail);
+        var path = await ApproveQuantitiesAsync(admin, technician, jobId, [new(productId, 1), new(secondProductId, 1)]);
+        var select = new SelectMaterialSerials(1, [new(productId, "MF03-0"), new(secondProductId, "MF03-1")]);
+        var serials = path + "/serials";
+        var review = path + "/issue-review";
+        var approve = new ReviewMaterialQuantity(1, true, null);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync(serials, select)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await technician.PostAsJsonAsync(serials, select with
+            { Serials = [new(productId, "MF03-0"), new(secondProductId, " MF03-0 ")] })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await technician.PostAsJsonAsync(serials, select with
+            { Serials = [new(productId, "MF03-0")] })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await technician.PostAsJsonAsync(serials, select with
+            { Serials = [new(productId, "MF03-0"), new(secondProductId, "MF03-absent")] })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await technician.PostAsJsonAsync(serials, select with
+            { Serials = [new(productId, "MF03-1"), new(secondProductId, "MF03-0")] })).StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.False(await db.Set<ServiceMaterialSerial>().AnyAsync());
+        var pending = await DataAsync(await technician.PostAsJsonAsync(serials, select));
+        Assert.Equal("IssuePending", pending.GetProperty("status").GetString());
+        Assert.Equal(pending.GetRawText(), (await DataAsync(await technician.PostAsJsonAsync(serials, select))).GetRawText());
+        Assert.Equal(HttpStatusCode.Forbidden, (await technician.PostAsJsonAsync(review, approve)).StatusCode);
+        var device = await db.Set<InventoryDevice>().SingleAsync(d => d.DeviceCode == "MF03-1");
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync($"/api/admin/inventory/devices/{device.Id}/status",
+            new { status = InventoryDeviceStatus.Damaged, expectedStatus = InventoryDeviceStatus.Available, reason = "Kiểm kê thiết bị." })).StatusCode);
+        // Simulate stale inventory from an external reconciliation after the technician's selection.
+        device.Status = InventoryDeviceStatus.Issued;
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(review, approve)).StatusCode);
+        Assert.False(await db.Set<StockMovement>().AnyAsync());
+        Assert.Equal(InventoryDeviceStatus.Available, await db.Set<InventoryDevice>().Where(d => d.DeviceCode == "MF03-0").Select(d => d.Status).SingleAsync());
+        Assert.False(await db.Set<ServiceMaterialDecision>().AnyAsync(d => d.Stage == ServiceMaterialReviewStage.Issue));
+        var returned = await DataAsync(await admin.PostAsJsonAsync(review, approve with { Approve = false, Reason = "Đổi serial thứ hai." }));
+        Assert.Equal("IssueReturned", returned.GetProperty("status").GetString());
+        Assert.Equal(2, await db.Set<ServiceMaterialSerial>().CountAsync(s => s.ReleasedAt != null));
+        var stock = (await DataAsync(await admin.GetAsync("/api/admin/inventory/products"))).EnumerateArray();
+        Assert.Equal(1, stock.Single(p => p.GetProperty("id").GetInt32() == productId).GetProperty("heldQuantity").GetInt32());
+        Assert.Equal(HttpStatusCode.Conflict, (await technician.PostAsJsonAsync(serials, select with { ExpectedVersion = 2 })).StatusCode);
+        var replacement = new SelectMaterialSerials(2, [new(productId, "MF03-0"), new(secondProductId, "MF03-2")]);
+        await DataAsync(await technician.PostAsJsonAsync(serials, replacement));
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(review, approve)).StatusCode);
+        var finalReview = approve with { ExpectedVersion = 2 };
+        var replies = await Task.WhenAll(admin.PostAsJsonAsync(review, finalReview), admin.PostAsJsonAsync(review, finalReview));
+        var issued = await DataAsync(replies[0]);
+        Assert.Equal(issued.GetRawText(), (await DataAsync(replies[1])).GetRawText());
+        Assert.Equal("Issued", issued.GetProperty("status").GetString());
+        var versions = issued.GetProperty("versions");
+        Assert.Equal("Đổi serial thứ hai.", versions[0].GetProperty("issueReview").GetProperty("reason").GetString());
+        Assert.True(versions[1].GetProperty("issueReview").GetProperty("approved").GetBoolean());
+        var movements = await db.Set<StockMovement>().Include(m => m.Device).OrderBy(m => m.Device.DeviceCode).ToArrayAsync();
+        Assert.Equal(new[] { "MF03-0", "MF03-2" }, movements.Select(m => m.Device.DeviceCode));
+        Assert.All(movements, m =>
+        {
+            Assert.NotNull(m.ServiceMaterialSerialId);
+            Assert.Null(m.InstallationStockReportId);
+            Assert.Equal(InventoryDeviceStatus.Available, m.PreviousStatus);
+            Assert.Equal(InventoryDeviceStatus.Issued, m.Device.Status);
+        });
+        var links = versions[1].GetProperty("lines").EnumerateArray().SelectMany(l => l.GetProperty("serials").EnumerateArray())
+            .Select(s => s.GetProperty("issueMovementId").GetInt32());
+        Assert.Equal(movements.Select(m => m.Id).Order(), links.Order());
+        stock = (await DataAsync(await admin.GetAsync("/api/admin/inventory/products"))).EnumerateArray();
+        Assert.All(stock.Where(p => p.GetProperty("id").GetInt32() == productId || p.GetProperty("id").GetInt32() == secondProductId),
+            p => Assert.Equal(0, p.GetProperty("heldQuantity").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Serial_selection_racing_across_jobs_claims_one_device_and_rejects_installation_claims()
+    {
+        await SeedStockAsync();
+        using var admin = await LoginAsync(factory.SeedAdminEmail);
+        using var first = await LoginAsync(TechnicianEmail);
+        using var next = await LoginAsync(NextTechnicianEmail);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var other = await db.ServiceJobs.FindAsync(otherJobId);
+        other!.TechnicianId = nextTechnicianId;
+        await db.SaveChangesAsync();
+        var left = await ApproveQuantitiesAsync(admin, first, jobId, [new(secondProductId, 1)]);
+        var right = await ApproveQuantitiesAsync(admin, next, otherJobId, [new(secondProductId, 1)]);
+        var selection = new SelectMaterialSerials(1, [new(secondProductId, "MF03-1")]);
+        var replies = await Task.WhenAll(first.PostAsJsonAsync(left + "/serials", selection), next.PostAsJsonAsync(right + "/serials", selection));
+        Assert.Single(replies, r => r.StatusCode == HttpStatusCode.OK);
+        var rejected = Assert.Single(replies, r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal(1, await db.Set<ServiceMaterialSerial>().CountAsync(s => s.ReleasedAt == null));
+        var loser = rejected == replies[0] ? first : next;
+        var path = rejected == replies[0] ? left : right;
+        var graph = await new RentalEntitlementTests(factory).SeedMf01FarmGraphAsync();
+        var reportId = await db.Set<InstallationStockSerial>().Where(s => s.Id == graph.ZoneASerialId).Select(s => s.ReportId).SingleAsync();
+        var deviceId = await db.Set<InventoryDevice>().Where(d => d.DeviceCode == "MF03-2").Select(d => d.Id).SingleAsync();
+        db.Add(new InstallationStockSerial { ReportId = reportId, InventoryDeviceId = deviceId });
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Conflict, (await loser.PostAsJsonAsync(path + "/serials", selection with
+            { Serials = [new(secondProductId, "MF03-2")] })).StatusCode);
+        Assert.Equal("QuantityApproved", (await DataAsync(await loser.GetAsync(path))).GetProperty("status").GetString());
+        Assert.False(await db.Set<StockMovement>().AnyAsync(m => m.ServiceMaterialSerialId != null));
+    }
+
+    private async Task<string> ApproveQuantitiesAsync(HttpClient admin, HttpClient technician, int job, MaterialQuantity[] quantities)
+    {
+        var collection = $"/api/service-jobs/{job}/material-requests";
+        var created = await DataAsync(await technician.PostAsJsonAsync(collection, Request with { Lines = quantities }));
+        var path = collection + "/" + created.GetProperty("id").GetInt32();
+        await DataAsync(await admin.PostAsJsonAsync(path + "/quantity-review", new ReviewMaterialQuantity(1, true, null)));
+        return path;
+    }
+
     private async Task SeedStockAsync()
     {
         await using var scope = factory.Services.CreateAsyncScope();
