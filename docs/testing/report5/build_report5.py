@@ -72,7 +72,7 @@ name_index=defaultdict(list)
 direct=defaultdict(list)
 for r in raw:
     name_index[r["name"]].append(r)
-    for n in set(re.findall(r"\bTC[-_](\d{3})\b",r["name"]+" "+r["method"])):
+    for n in set(re.findall(r"(?<![A-Za-z0-9])TC[-_](\d{3})(?!\d)",r["name"]+" "+r["method"])):
         direct[tcid(int(n))].append(r)
 old_evidence={c["TC ID"]:c.get("Evidence / assertion","") for c in cases}
 old_counted={c["TC ID"]:c["Counted"] for c in cases}
