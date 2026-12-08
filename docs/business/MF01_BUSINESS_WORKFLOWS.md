@@ -1579,6 +1579,22 @@ Khi chuyến trước chưa xác nhận về, chưa thể mở chuyến bổ sun
 
 Với báo cáo có bảng thiếu theo dòng, Zone và SKU, Admin chỉ chốt đúng giờ quay lại đã duyệt. Khi giờ đó hết khả thi, Admin trả hồ sơ kèm lý do để KTV thống nhất lại với khách và nộp bản mới. Với báo cáo không có bảng thiếu, hệ thống kiểm lượng đã giữ theo các lỗi chưa thay thiết bị. Mốc về HQ lấy từ chuyến của cùng nhiệm vụ. Gợi ý trước khi chốt đã được thiết kế ở MF03-24; API đọc thuộc MF03-25. [Nguồn dữ liệu, quyền và ngoại lệ](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-24)
 
+**MF03-25 · Đọc gợi ý giờ quay lại.** Tác nhân là Admin hoặc KTV được giao và đã đăng nhập; job phải thuộc phạm vi người đọc. GET `/api/installation-jobs/{jobId}/field-work/return-visit-suggestion` không có body/query. Backend chọn chuyến có số cao nhất và báo cáo revision mới nhất của đúng chuyến; chỉ xem xét job `WAITING_SUPPLEMENT`, báo cáo chưa hoàn thành đã duyệt có snapshot, chuyến đã có `ReturnedAt` thực tế và giờ đề xuất còn ở tương lai. Backend đọc số dư/kho đang giữ, kiểm cả hai chiều tuyến theo kế hoạch chuyến trước và kiểm lịch KTV từ giờ chuẩn bị đến lúc về dự kiến. Kết quả trong `data` có `status`, `proposedReturnVisitAt`, `reason`: `suggested` trả đúng giờ đã duyệt; `needsScheduling` để giờ null và nêu lý do. Không có trường nhập để validate ngoài `jobId` trên route.
+
+1. Xác thực vai trò và quyền trên job trước khi trả dữ liệu; người ngoài phạm vi bị từ chối.
+2. Đọc chuyến và báo cáo hiện hành, xác nhận trạng thái, snapshot, mốc về HQ và giờ đã duyệt.
+3. Đối chiếu lượng thiếu với kho hiện tại; tính thử kế hoạch với tuyến đi/về và kiểm lịch thực địa của KTV.
+4. Trả giờ đã duyệt khi mọi điều kiện còn đạt, nếu không trả `needsScheduling` cùng lý do để Admin/KTV xử lý hoặc thống nhất lại. Khi chốt chuyến, luồng ghi hiện hành kiểm tra lại toàn bộ điều kiện.
+
+| Ngoại lệ | Thông báo/kết quả và người xử lý | Tác động dữ liệu và bước tiếp nối |
+|---|---|---|
+| Sai phạm vi job | Từ chối quyền; Admin kiểm tra phân công và KTV mở đúng job | Không ghi dữ liệu; đọc lại sau khi quyền hợp lệ |
+| Chưa có chuyến/báo cáo hiện hành được duyệt, snapshot thiếu, chưa về HQ hoặc giờ đã qua | `needsScheduling` kèm lý do; KTV xác nhận mốc về hoặc Admin trả báo cáo để thống nhất lại | Không ghi dữ liệu; cập nhật đúng luồng hiện có rồi GET lại |
+| Thiếu hàng, thiếu cơ sở/tuyến, tuyến không tính được hoặc KTV bận | `needsScheduling` kèm lý do; Admin kiểm kho/lịch/tuyến và KTV thống nhất giờ mới nếu cần | Không giữ kho/người; chốt chuyến chỉ sau khi điều kiện hiện hành đạt |
+| Điều kiện đổi sau khi xem gợi ý | Lệnh ghi từ chối theo guard/revision hiện hành; Admin xử lý xung đột | GET không thay đổi; đọc lại và chốt bằng thao tác được phép |
+
+GET chỉ đọc nên số chuyến, revision, notification, hold và trạng thái giữ thiết bị không đổi. Số dư kho hoặc lịch có thể đổi đồng thời; gợi ý không phải xác nhận giữ chỗ.
+
 **B9.11 · Lịch thực địa và điều phối.** Backend kiểm một chuyến mỗi ngày theo `Asia/Ho_Chi_Minh` cùng với khoảng giờ bận. Khóa lịch theo nhân viên trong transaction phân công, nhận việc hoặc xuất phát để hai yêu cầu cùng lúc không vượt giới hạn. Áp dụng cho khảo sát onsite, lắp đặt, các chuyến B9.5/B9.6/B9.9, bổ sung Zone, thu hồi và công tác dùng chung lịch. Tư vấn online được loại khỏi truy vấn onsite. Admin thấy lý do KTV bận và giữ thông tin đã nhập để đổi ngày hoặc người. Lịch đã hoàn thành giữ lịch sử.
 
 Khi lịch bảo trì tự động tạo nhiều chuyến cho cùng KTV, sau khi đặt một chuyến, worker bắt đầu tìm lịch cho thiết bị kế tiếp từ ngày Việt Nam tiếp theo.

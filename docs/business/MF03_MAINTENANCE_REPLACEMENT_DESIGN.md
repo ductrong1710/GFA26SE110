@@ -559,7 +559,31 @@ Phạm vi là chuyến kế tiếp của cùng `InstallationJob`. Admin và KTV 
 | Thiếu cơ sở, vị trí, thời lượng hoặc thiếu một chiều tuyến đường | `needsScheduling` kèm dữ liệu còn thiếu. Admin kiểm tra nguồn và tính lại. |
 | KTV bận, giờ chuẩn bị đã qua, ngoài hạn hoặc không còn giờ phù hợp trong khoảng tìm | `needsScheduling` khi hết ứng viên. Admin và KTV thống nhất lại giờ. Với bản đã duyệt có bảng thiếu, Admin dùng `trip/revise-schedule` với đúng revision, report và lý do 1–2.000 ký tự sau khi bỏ khoảng trắng. KTV gửi bản mới để Admin duyệt. |
 
-**Bằng chứng và bàn giao 08/12/2026.** Ca B9.9 của harness đã ghi nhận đồng bộ một phần, còn một thiết bị thiếu, quay lại trên chuyến số 2 và kiểm lại toàn Farm. Ca PostgreSQL `B133_equipment_supplement_does_not_create_a_new_survey_checklist` đã đạt, gồm bước xác nhận KTV rảnh sau khi về HQ. Lượt MF03-24 chạy lại 2/2 ca `InstallationCompletionScopeTests`. Ví dụ thiếu dữ liệu serial: dòng cần 5, danh sách thiết bị rỗng, kết quả vẫn giữ đúng loại và thiếu 5. BE triển khai truy vấn ở MF03-25 (`PENDING`), FE dùng kết quả trong bản nháp ở MF03-26 (`PENDING`). Ca HTTP của truy vấn và giao diện gợi ý hiện `UNVERIFIED`. [Báo cáo](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Reports.cs) · [Lập chuyến và thống nhất lại giờ](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Supplements.cs) · [Kiểm số thiếu](../../tests/FarmMonitoring.UnitTests/Installations/InstallationCompletionScopeTests.cs)
+**Bằng chứng và bàn giao 08/12/2026.** Ca B9.9 của harness đã ghi nhận đồng bộ một phần, còn một thiết bị thiếu, quay lại trên chuyến số 2 và kiểm lại toàn Farm. Ca PostgreSQL `B133_equipment_supplement_does_not_create_a_new_survey_checklist` đã đạt, gồm bước xác nhận KTV rảnh sau khi về HQ. Lượt MF03-24 chạy lại 2/2 ca `InstallationCompletionScopeTests`. Ví dụ thiếu dữ liệu serial: dòng cần 5, danh sách thiết bị rỗng, kết quả vẫn giữ đúng loại và thiếu 5. Backend GET của MF03-25 đã `IMPLEMENTED` và `TESTED` bằng harness PostgreSQL/TestMailbox; UI MF03-26 vẫn `PENDING`. API ngoài test host và giao diện gợi ý còn `UNVERIFIED`. [Báo cáo](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Reports.cs) · [Lập chuyến, gợi ý và thống nhất lại giờ](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Supplements.cs) · [Kiểm số thiếu](../../tests/FarmMonitoring.UnitTests/Installations/InstallationCompletionScopeTests.cs)
+
+<a id="mf03-25"></a>
+
+### MF03-25 · Truy vấn gợi ý giờ quay lại chỉ đọc · `IMPLEMENTED` · `TESTED`
+
+**Tác nhân và tiền điều kiện.** Admin hoặc KTV đang được giao, đã đăng nhập và qua kiểm tra scope job. Chỉ xem job `WAITING_SUPPLEMENT`, chuyến thật mới nhất, báo cáo chưa hoàn thành mới nhất của chuyến đó đã được Admin duyệt, có snapshot, có `ReturnedAt` thực tế và giờ đã duyệt còn ở tương lai.
+
+**API và validation.** `GET /api/installation-jobs/{jobId}/field-work/return-visit-suggestion`; không có body/query. Response `data` gồm `status`, `proposedReturnVisitAt`, `reason`. `suggested` mang giờ đã duyệt và reason null; `needsScheduling` mang giờ null và lý do. Scope được kiểm trước khi trả thông tin. KTV khác/AE/FarmOwner ngoài scope không đọc được.
+
+1. Đọc chuyến và báo cáo revision hiện hành của cùng job; từ chối quyền hoặc trả `needsScheduling` nếu thiếu trạng thái, snapshot, xác nhận về HQ hay giờ còn hiệu lực.
+2. Tính thiếu kho theo snapshot/report hiện hành và số dư có thể dùng; xử lý riêng snapshot có `shortages` và nhánh lỗi chưa thay không có bảng thiếu.
+3. Preview chuyến từ kế hoạch hiện hành, đòi hỏi tuyến đi/về, rồi kiểm toàn khoảng bận của KTV gồm thời gian chuẩn bị, di chuyển, làm việc và về HQ.
+4. Nếu tất cả điều kiện đạt, trả chính giờ hẹn đã duyệt; nếu bất kỳ đầu vào hoặc điều kiện nào thiếu, trả `needsScheduling` kèm lý do để Admin/KTV xử lý. Lệnh chốt chuyến vẫn chạy guard ghi và kiểm lại trạng thái, revision, kho, lịch, tuyến và mốc về.
+
+| Ngoại lệ | Kết quả và người xử lý | Dữ liệu/tiếp nối |
+|---|---|---|
+| Sai job hoặc người đọc ngoài scope | HTTP quyền/hồ sơ theo guard hiện hành; Admin kiểm phân công | Không thay đổi dữ liệu; mở job đúng sau khi quyền hợp lệ |
+| Báo cáo/trip chưa đạt tiền điều kiện, chuyến chưa về HQ hoặc giờ hết hạn | `needsScheduling` với timestamp null và nguyên nhân; KTV xác nhận chuyến về hoặc Admin trả report để thống nhất lịch mới | Không ghi; đọc lại sau khi cập nhật luồng được phép |
+| Hết kho, thiếu dữ liệu tuyến, tuyến lỗi hoặc lịch KTV xung đột | `needsScheduling` với timestamp null và lý do; Admin kiểm kho/tuyến/lịch, KTV phối hợp khách khi cần đổi giờ | Không giữ kho hay lịch; thao tác lập chuyến vẫn recheck |
+| Kho hoặc lịch đổi sau GET | Gợi ý có thể không còn hiệu lực; lệnh chốt theo quy trình hiện hành từ chối/xử lý xung đột | GET không đổi trip, revision, notification, hold hay fault reservation; tải lại gợi ý |
+
+**Bằng chứng.** `dotnet build FarmMonitoring.slnx --no-restore` đạt 0 warning/0 error. Harness `scripts/Test-Postgres.ps1` chạy trên PostgreSQL tạm/TestMailbox: `B09_scopes_field_work_keeps_calendar_locked_and_reserves_replacement` đạt 1/1. Ca kiểm quyền, chưa duyệt/chưa về HQ, thiếu kho, ServiceJob làm KTV bận rồi đóng, tuyến lỗi, gợi ý lặp và đối chiếu trạng thái trước/sau GET. Routing dùng fixture `AsymmetricRouting`; kho và hồ sơ được seed trong database dùng một lần. Không xác minh với API/database nghiệp vụ hoặc UI.
+
+**Giới hạn và truy vết.** GET là ảnh chụp điều kiện hiện tại; không phải giữ chỗ và có thể lỗi thời trước lúc lưu. Nguồn là `InstallationFieldController`, `FieldReturnVisitSuggestion`, `InstallationFieldRepository.Supplements`, `InstallationJobRepository` và `PaidInstallationWorkflowTests`. Frontend MF03-26 còn `PENDING`; tích hợp UI và kiểm thử trình duyệt thuộc slice đó.
 
 ## 10. Kiểm thử bằng dữ liệu cảm biến/UAV
 

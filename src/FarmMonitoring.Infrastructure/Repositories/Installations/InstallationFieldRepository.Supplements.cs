@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Domain.Constants;
@@ -8,6 +9,149 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class InstallationFieldRepository
 {
+    private const string SuggestionReady = "suggested";
+    private const string SuggestionNeedsScheduling = "needsScheduling";
+
+    public async Task<FieldReturnVisitSuggestion> ReturnVisitSuggestionAsync(int jobId, int actor,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var scope = await ScopeAsync(jobId, actor, false, ct);
+        if (scope.Job.Status != InstallationJobStatus.WAITING_SUPPLEMENT)
+            return NeedsScheduling("Nhiệm vụ chưa ở trạng thái chờ lập chuyến bổ sung.");
+
+        var trip = await Trips.AsNoTracking().Where(x => x.JobId == jobId).OrderByDescending(x => x.Number)
+            .FirstOrDefaultAsync(ct);
+        if (trip is null)
+            return NeedsScheduling("Chưa có chuyến thực tế để xác định lịch quay lại.");
+
+        var report = await db.InstallationReports.AsNoTracking()
+            .Where(x => x.JobId == jobId && x.FieldTripId == trip.Id)
+            .OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
+        if (report is null || report.FieldComplete != false || report.Approved != true)
+            return NeedsScheduling("Chưa có báo cáo chưa hoàn thành của chuyến hiện hành được Admin duyệt.");
+
+        var snapshot = Snapshot(report.FieldSnapshotJson);
+        if (snapshot is null)
+            return NeedsScheduling("Báo cáo hiện hành thiếu snapshot để xác định phạm vi quay lại.");
+        if (trip.ReturnedAt is null)
+            return NeedsScheduling("KTV cần xác nhận chuyến hiện hành đã về HQ trước khi lập chuyến bổ sung.");
+        if (report.ProposedReturnVisitAt is not { } appointment)
+            return NeedsScheduling("Báo cáo đã duyệt chưa có giờ quay lại đã thống nhất.");
+        if (appointment <= now)
+            return NeedsScheduling("Giờ quay lại đã duyệt đã qua. Admin cần trả báo cáo để KTV thống nhất giờ mới.");
+
+        if (await SupplementStockReasonAsync(jobId, scope.Request, snapshot.Shortages, ct) is { } stockReason)
+            return NeedsScheduling(stockReason);
+
+        InstallationTripPlan previousPlan;
+        try
+        {
+            previousPlan = Read<InstallationTripPlan>(trip.PlanJson);
+        }
+        catch (JsonException)
+        {
+            return NeedsScheduling("Kế hoạch chuyến trước thiếu dữ liệu cơ sở hoặc thời lượng để tính tuyến.");
+        }
+
+        InstallationTripPlan plan;
+        try
+        {
+            plan = await jobs.PreviewTripForFieldWorkAsync(scope.Job.InstallationRequestId,
+                new InstallationTripRequest(previousPlan.OfficeCode, appointment, previousPlan.PreparationMinutes,
+                    previousPlan.InstallationMinutes), now, ct);
+        }
+        catch (BusinessRuleException ex)
+        {
+            return NeedsScheduling(ex.Message);
+        }
+        catch (ConflictException ex)
+        {
+            return NeedsScheduling(ex.Message);
+        }
+
+        var calendarConflict = await TechnicianCalendar.ConflictAsync(db, scope.Job.TechnicianId,
+            plan.EarliestDepartureAt, plan.ExpectedReturnAt, jobId, null, ct, now, true,
+            fieldAppointment: plan.AppointmentAt);
+        return calendarConflict is null
+            ? new FieldReturnVisitSuggestion(SuggestionReady, appointment, null)
+            : NeedsScheduling(calendarConflict);
+    }
+
+    private async Task<string?> SupplementStockReasonAsync(int jobId, InstallationRequest request,
+        FieldShortage[]? shortages, CancellationToken ct)
+    {
+        if (shortages is null)
+        {
+            var unreservedFault = await Faults.AsNoTracking().AnyAsync(x => x.ReplacementStockSerialId == null &&
+                x.SupplementReservedAt == null && Trips.Any(t => t.Id == x.TripId && t.JobId == jobId), ct);
+            return unreservedFault ? "Kho chưa giữ đủ thiết bị cho các lỗi chưa được thay trong báo cáo hiện hành." : null;
+        }
+
+        var requirements = shortages.Where(x => x.Missing > 0).ToArray();
+        if (requirements.Length == 0) return null;
+        if (request.ProposalId is not int proposalId)
+            return "Báo cáo thiếu liên kết phương án đã duyệt để đối chiếu kho.";
+
+        var hold = await db.Set<RentalStockHold>().AsNoTracking().Include(x => x.Lines)
+            .SingleOrDefaultAsync(x => x.DeviceProposalId == proposalId && x.Status == RentalStockHoldStatus.Confirmed, ct);
+        if (hold is null)
+            return "Phương án chưa có lượt giữ kho đã xác nhận.";
+
+        var stock = await db.Set<InstallationStockSerial>().AsNoTracking()
+            .Where(x => x.Report.HoldId == hold.Id && x.ProposalLineId != null)
+            .Select(x => new { x.Id, LineId = x.ProposalLineId!.Value, TypeId = x.Device.ProductId,
+                x.ReleasedAt, x.FieldUnavailableAt })
+            .ToArrayAsync(ct);
+        var stockById = stock.ToDictionary(x => x.Id);
+        var stockIds = stock.Select(x => x.Id).ToArray();
+        var faultRows = await Faults.AsNoTracking().Where(x => x.ReplacementStockSerialId == null &&
+                stockIds.Contains(x.StockSerialId))
+            .Select(x => new { x.Id, x.StockSerialId, x.ProposalLineId, x.RentalSupplementLineId,
+                x.CropConversionLineNo, x.SupplementReservedAt })
+            .ToArrayAsync(ct);
+        var faults = faultRows.Select(x => new
+        {
+            x.Id,
+            TypeId = stockById[x.StockSerialId].TypeId,
+            LineId = x.ProposalLineId ?? -(x.RentalSupplementLineId ?? x.CropConversionLineNo ?? 0),
+            x.SupplementReservedAt
+        }).ToArray();
+        var faultsBySerial = faultRows.Select(x => x.StockSerialId).ToHashSet();
+        var active = stock.Where(x => x.ReleasedAt is null && x.FieldUnavailableAt is null && !faultsBySerial.Contains(x.Id))
+            .GroupBy(x => x.TypeId).ToDictionary(x => x.Key, x => x.Count());
+        var balances = await RentalStock.Balances(db).ToDictionaryAsync(x => x.TypeId, x => x.Available, ct);
+
+        foreach (var lines in requirements.GroupBy(x => x.TypeId))
+        {
+            var typeId = lines.Key;
+            var main = lines.Sum(x => x.Missing);
+            var lineIds = lines.Select(x => x.LineId).ToHashSet();
+            var matchingFaults = faults.Where(x => x.TypeId == typeId && lineIds.Contains(x.LineId))
+                .GroupBy(x => x.LineId).SelectMany(group => group.Take(lines.Single(x => x.LineId == group.Key).Missing))
+                .ToArray();
+            var matchingIds = matchingFaults.Select(x => x.Id).ToHashSet();
+            var newlyReservedFaults = matchingFaults.Count(x => x.SupplementReservedAt is null);
+            var untouchedFaults = faults.Count(x => x.TypeId == typeId && x.SupplementReservedAt is null &&
+                !matchingIds.Contains(x.Id));
+            var holdQuantity = hold.Lines.SingleOrDefault(x => x.InventoryDeviceTypeId == typeId)?.Quantity;
+            if (holdQuantity is null)
+                return $"Lượt giữ kho thiếu dòng cho SKU {lines.First().Sku ?? typeId.ToString()}. Admin cần kiểm tra phương án.";
+
+            var extra = Math.Max(0, main + active.GetValueOrDefault(typeId) + untouchedFaults - holdQuantity.Value);
+            var requiredFree = extra + newlyReservedFaults;
+            var available = balances.GetValueOrDefault(typeId);
+            if (requiredFree > available)
+            {
+                var requirement = lines.First();
+                return RentalStock.Shortage(requirement.Name, requirement.Sku, requiredFree, available).Message;
+            }
+        }
+        return null;
+    }
+
+    private static FieldReturnVisitSuggestion NeedsScheduling(string reason) =>
+        new(SuggestionNeedsScheduling, null, reason);
+
     public async Task ReturnSupplementScheduleAsync(int jobId, int actor, FieldDecision input, DateTimeOffset now, CancellationToken ct)
     {
         if (input.Accept || input.Reason?.Trim() is not { Length: > 0 and <= 2000 } reason)

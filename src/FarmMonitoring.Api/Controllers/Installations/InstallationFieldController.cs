@@ -66,6 +66,10 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
     public async Task<ApiResponse<FieldWorkView>> Get(int jobId, CancellationToken ct) =>
         ApiResponse<FieldWorkView>.Ok(await field.GetAsync(jobId, Actor, clock.GetUtcNow(), ct));
 
+    [HttpGet("return-visit-suggestion")]
+    public async Task<ApiResponse<FieldReturnVisitSuggestion>> ReturnVisitSuggestion(int jobId, CancellationToken ct) =>
+        ApiResponse<FieldReturnVisitSuggestion>.Ok(await field.ReturnVisitSuggestionAsync(jobId, Actor, clock.GetUtcNow(), ct));
+
     [HttpGet("reports/{reportId:int}")]
     public async Task<ApiResponse<FieldReportDetail>> Report(int jobId, int reportId, CancellationToken ct) =>
         ApiResponse<FieldReportDetail>.Ok(await field.ReportAsync(jobId, reportId, Actor, ct));

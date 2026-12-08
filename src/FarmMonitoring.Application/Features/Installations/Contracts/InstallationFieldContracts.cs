@@ -40,6 +40,7 @@ public sealed record FieldReportView(int Id, int TripId, int Revision, bool Comp
     int? TechnicianId = null, DateTimeOffset? ReviewedAt = null);
 public sealed record FieldReportReadiness(string? Reason, string? WorkArea, int Installed, int? Passed, int? Total,
     int Repairs, int Replacements, int Unresolved, bool CanSubmit = true, int HistoricalUnresolved = 0);
+public sealed record FieldReturnVisitSuggestion(string Status, DateTimeOffset? ProposedReturnVisitAt, string? Reason);
 public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bool CanReview, DateTimeOffset ServerTime,
     IReadOnlyList<FieldTripView> Trips, IReadOnlyList<FieldZone> Zones, BoundaryPolygon? FarmBoundary,
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<FieldDevice> Devices, IReadOnlyList<FieldFaultView> Faults, IReadOnlyList<FieldReportView> Reports,
@@ -82,6 +83,7 @@ public interface IInstallationFieldRepository
     Task DecideAcceptanceAsync(int jobId, int actor, AcceptanceDecision request, DateTimeOffset now, CancellationToken ct);
     Task ResolveAcceptanceAsync(int jobId, int actor, AcceptanceResolution request, DateTimeOffset now, CancellationToken ct);
     Task<FieldWorkView> GetAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct);
+    Task<FieldReturnVisitSuggestion> ReturnVisitSuggestionAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct);
     Task<FieldReportDetail> ReportAsync(int jobId, int reportId, int actor, CancellationToken ct);
     Task<StockPreparationPhoto> DevicePhotoAsync(int jobId, int serialId, int actor, CancellationToken ct);
     Task TransitionAsync(int jobId, int actor, string action, FieldVersion request, DateTimeOffset now, CancellationToken ct);
