@@ -46,6 +46,7 @@ export const appRoutes = [
   { path: 'consultations/:id/survey/edit', title: 'Khảo sát và đề xuất thiết bị', permissions: [P.CONSULTATIONS_VIEW] },
   { path: 'consultations/:id/survey/:reportId', title: 'Báo cáo khảo sát và đề xuất thiết bị', permissions: [P.CONSULTATIONS_VIEW] },
   { path: 'farms', title: 'Nông trại và khu vực', permissions: [P.FARMS_VIEW] },
+  { path: 'farms/:farmId/surveys/:consultationId', title: 'Hồ sơ khảo sát nông trại', permissions: [P.FARMS_VIEW] },
   { path: 'sensors', title: 'Quản lý nút cảm biến', permissions: [P.SENSORS_VIEW] },
   { path: 'sensors/:id', title: 'Chi tiết cảm biến', permissions: [P.SENSORS_VIEW] },
   { path: 'sensor-data', title: 'Dữ liệu cảm biến', permissions: [P.SENSOR_DATA_VIEW] },
