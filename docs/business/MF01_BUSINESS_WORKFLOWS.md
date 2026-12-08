@@ -1186,6 +1186,20 @@ Admin trả sửa kèm lý do tối đa 1.000 ký tự. Owner sửa và gửi l�
 **Dữ liệu đầu vào** Phiên bản, snapshot, PDF, SHA-256 và xác nhận đồng ý.\
 **Kết quả và điều kiện kết thúc** Bản chưa ký → ký hoặc thu hồi; bản thu hồi không ký được.
 
+#### Tra cứu lịch sử cấu hình doanh nghiệp và điều khoản · IMPLEMENTED · TESTED
+
+**Tác nhân và tiền điều kiện.** Admin đã đăng nhập và mở Cấu hình hệ thống; Backend có ít nhất một `RentalTermsVersion`.
+
+**Luồng chính.**
+
+1. Admin mở riêng trang **Thông tin doanh nghiệp** hoặc **Điều khoản hợp đồng**. Màn hình tải phiên bản hiện hành cùng danh sách `GET /api/electronic-rentals/terms/history`, gồm mã phiên bản, thời điểm tạo và tài khoản cập nhật. Bảng lịch sử hiển thị tối đa năm phiên bản mỗi trang; trên màn hình hẹp, bảng cuộn ngang trong khung riêng và giữ cột phiên bản.
+2. Admin chọn một phiên bản cũ. Frontend tải `GET /api/electronic-rentals/terms/{version}` và chỉ đọc snapshot tương ứng.
+3. Trang doanh nghiệp hiển thị tên, địa chỉ, mã số thuế, người đại diện, thông tin liên hệ; trang điều khoản hiển thị nội dung điều khoản của đúng phiên bản. Phiên bản hiện hành được đánh dấu; hai trang có liên kết điều hướng qua lại.
+
+**Ngoại lệ và tác động dữ liệu.** Nếu danh sách rỗng, trang nêu rõ chưa có lịch sử; nếu API lỗi, hiển thị trạng thái lỗi để Admin tải lại. Tra cứu không ghi hoặc thay đổi dữ liệu. Thông tin doanh nghiệp và điều khoản cùng thuộc một snapshot phiên bản; lưu một trong hai phần tạo phiên bản cấu hình mới, không ghi đè snapshot cũ. PDF đã phát hành tiếp tục tham chiếu snapshot riêng của nó.
+
+**Giới hạn và truy vết.** API lịch sử và chi tiết chỉ cho Admin. Backend trả `authorId`, không trả tên người cập nhật; giao diện dùng mã tài khoản. Kiểm chứng trên Backend đang chạy với hai phiên bản thật (#1–#2), Chrome desktop và mobile; xem snapshot doanh nghiệp/điều khoản và đổi tab không hiện trạng thái tải lại. Nút phân trang ở trạng thái vô hiệu hóa đúng với hai dòng hiện có; thao tác sang trang tiếp theo với hơn năm phiên bản còn UNVERIFIED. Nguồn: `ElectronicRentalsController` (`terms/history`, `terms/{version}`), `ElectronicRentalRepository`, Frontend `RentalContractSettings.jsx` và `appRoutes`.
+
 <a id="buoc-11"></a>
 
 #### Bước 11 · Phát hành và ký hợp đồng
@@ -1202,7 +1216,7 @@ Bản PDF sinh từ snapshot; version và SHA-256 lấy từ bản hiện hành;
 2. Owner xem hoặc tải nội dung.
 3. Owner xác nhận đồng ý.
 4. Backend so version, hash và quyền.
-5. Backend lưu dấu ký và mở điều kiện phân công.
+5. Backend lưu dấu ký và mở điều kiện phân công. PDF xác nhận điện tử hiển thị họ tên từ hồ sơ tài khoản khách hàng thay cho mã tài khoản; bytes của PDF xác nhận đã lưu trước đây không bị viết lại.
 
 ##### Luồng thay thế 11.1 · Thu hồi bản chưa ký
 

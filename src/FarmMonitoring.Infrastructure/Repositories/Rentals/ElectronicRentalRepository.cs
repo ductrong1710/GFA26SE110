@@ -13,7 +13,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProvider clock)
 {
-    public const string Consent = "Tôi xác nhận đã đọc, hiểu và đồng ý với toàn bộ nội dung và điều khoản của hợp đồng thuê thiết bị.";
+    public const string Consent = "Tôi xác nhận đã đọc, hiểu và đồng ý với toàn bộ nội dung và các điều khoản của hợp đồng thuê thiết bị.";
     public sealed record TermsInput(string Company, string Address, string TaxId, string Representative, string Contact, string Terms);
     public sealed record TermsHistoryItem(int Id, int AuthorId, DateTimeOffset CreatedAt);
     public sealed record Confirmation(int Version, string Sha256, bool Agreed);
@@ -31,13 +31,16 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         bool CanPublish, bool CanConfirm, bool CanCheckout, DocumentInfo? Document, DateTimeOffset? BalanceVerifiedAt,
         DateTimeOffset? ActivatedAt, DateTimeOffset? WarrantyEndsAt, ZonePeriod[] ZonePeriods,
         DateTimeOffset? FarmEndsAt, RentalCancellation? Cancellation, bool CanCancel = false, string? PaymentStage = null);
-    private sealed record Actor(int Id, bool Admin);
+    private sealed record Actor(int Id, string FullName, bool Admin);
 
     private async Task<Actor> ActorAsync(int id, CancellationToken ct)
     {
-        var roles = await db.Users.Where(x => x.Id == id && x.IsActive).SelectMany(x => x.UserRoles.Select(r => r.Role.Name)).ToArrayAsync(ct);
-        if (roles.Contains(RoleNames.FarmAdministrator)) return new(id, true);
-        if (roles.Contains(RoleNames.FarmOwner)) return new(id, false);
+        var user = await db.Users.Where(x => x.Id == id && x.IsActive)
+            .Select(x => new { x.FullName, Roles = x.UserRoles.Select(r => r.Role.Name).ToArray() })
+            .SingleOrDefaultAsync(ct);
+        if (user is null) throw AccessDeniedException.OutsideScope();
+        if (user.Roles.Contains(RoleNames.FarmAdministrator)) return new(id, user.FullName, true);
+        if (user.Roles.Contains(RoleNames.FarmOwner)) return new(id, user.FullName, false);
         throw AccessDeniedException.OutsideScope();
     }
 
@@ -324,7 +327,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         document.AcceptedById = actor.Id;
         document.Agreement = Consent;
         document.ConfirmationPdf = ElectronicRentalPdf.Generate("XÁC NHẬN HỢP ĐỒNG ĐIỆN TỬ",
-            $"Mã HĐ-{id}\nPhiên bản {document.Version}\nMã SHA-256: {document.Sha256}\nTài khoản #{actor.Id}\nThời gian: {now.AddHours(7):HH:mm dd/MM/yyyy} (UTC+7)\n{Consent}");
+            $"Mã HĐ-{id}\nPhiên bản {document.Version}\nMã SHA-256: {document.Sha256}\nKhách hàng: {actor.FullName}\nThời gian: {now.AddHours(7):HH:mm dd/MM/yyyy} (UTC+7)\n{Consent}");
         var accepted = await db.Set<InstallationAcceptance>().Where(x => x.Job.InstallationRequestId == rental.RequestId &&
             x.Job.Status == InstallationJobStatus.AWAITING_CONTRACT_CONFIRMATION).OrderByDescending(x => x.ReportRevision)
             .Select(x => new { x.Id, x.Outcome, x.DecidedById, x.Report.FieldComplete, x.Report.Approved }).FirstOrDefaultAsync(ct);
