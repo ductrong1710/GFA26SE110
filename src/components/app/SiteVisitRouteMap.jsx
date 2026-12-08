@@ -271,7 +271,7 @@ export default function SiteVisitRouteMap({ origin, destination, route, onConfir
       <div className="visit-route-map__search-row">
         <input type="search" role="combobox" aria-autocomplete="list" aria-expanded={results.length > 0}
           aria-controls={listId} aria-activedescendant={highlight >= 0 && results.length ? `${listId}-${highlight}` : undefined}
-          aria-label="Tìm địa chỉ hoặc liên kết Google Maps" placeholder="Tìm địa chỉ hoặc dán link Google Maps"
+          aria-label="Tìm địa chỉ hoặc liên kết Google Maps" placeholder="Tìm địa chỉ hoặc dán liên kết Google Maps"
           value={input} maxLength={2048} disabled={disabled} onChange={event => changeInput(event.target.value)}
           onKeyDown={handleSearchKey} />
         <button type="button" className="app-ui-button" disabled={disabled || searching || !input.trim()} onClick={search}>{searching ? 'Đang tìm…' : 'Tìm'}</button>

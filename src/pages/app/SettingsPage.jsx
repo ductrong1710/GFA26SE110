@@ -90,7 +90,7 @@ export default function SettingsPage() {
     } },
     { key: 'sku', header: 'SKU', render: (_, entry) => <strong>{entry.sku || '—'}</strong> },
     { key: 'title', header: 'Tên thiết bị', render: (_, entry) => <strong className="content-table-title">{entry.title}</strong> },
-    { key: 'model', header: 'Model', render: (_, entry) => entry.model || '—' },
+    { key: 'model', header: 'Mẫu thiết bị', render: (_, entry) => entry.model || '—' },
     { key: 'measurementsJson', header: 'Thông số đo', render: measureLabels },
     { key: 'rent', header: 'Giá thuê/tháng', render: (_, entry) => entry.estimatedMonthlyRentVnd == null ? '—' : formatVnd(entry.estimatedMonthlyRentVnd) },
     { key: 'stock', header: 'Khả dụng', render: (_, entry) => stock.data?.find(product => product.publicContentId === entry.id)?.availableQuantity ?? '—' },

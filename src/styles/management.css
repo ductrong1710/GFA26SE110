@@ -239,6 +239,8 @@
 .management-dialog > header h2 { margin: 0; font-size: 21px; }
 .management-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; padding: 20px 24px; border-top: 1px solid var(--ui-border); }
 .management-form { display: grid; gap: 18px; padding: 24px; }
+.incident-observations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 640px) { .incident-observations { grid-template-columns: minmax(0, 1fr); } }
 .management-form > p { margin: 0; }
 .management-form label:not(.management-check), .settings-field, .settings-thresholds label { display: grid; gap: 7px; min-width: 0; font-size: 13px; }
 .management-form input:not([type='checkbox']):not([type='radio']), .management-form select, .management-form textarea, .settings-form input:not([type='checkbox']) { width: 100%; min-width: 0; min-height: 40px; padding: 9px 12px; border: 1px solid #cdd9d1; border-radius: 7px; color: var(--ui-text); background: white; font: inherit; }

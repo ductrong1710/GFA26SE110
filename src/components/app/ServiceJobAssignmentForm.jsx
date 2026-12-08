@@ -16,22 +16,22 @@ export default function ServiceJobAssignmentForm({ incidentId, job, onSaved }) {
     setPending(true); setError('')
     try {
       const row = await api.request(job ? `/api/service-jobs/${job.id}/assignment` : `/api/device-incidents/${incidentId}/jobs`, {
-        ...(!job && { toastMessage: 'Service job created successfully.' }),
+        ...(!job && { toastMessage: 'Đã tạo công việc dịch vụ.' }),
         method: 'POST', body: { type: values.type, expectedRevision: job?.revision ?? 0, technicianId: Number(values.technicianId), scheduledAt: parseVietnamDateTime(values.scheduledAt).toISOString(), note: values.note, ...(reopen && { reopen: true }) },
       })
       onSaved(row)
     } catch (err) { setError(err.message) } finally { setPending(false) }
   }
   const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
-  return <form className="management-form" onSubmit={save} aria-label="Service assignment">
+  return <form className="management-form" onSubmit={save} aria-label="Phân công dịch vụ">
     <ApiState loading={technicians.loading} error={technicians.error} />
-    <fieldset disabled={pending} className="management-form"><legend>{reopen ? 'Reopen service work' : job ? 'Reassign or reschedule' : 'Schedule service'}</legend>
-      <label>Service type<select required disabled={Boolean(job)} {...field('type')}><option value="REPAIR">Repair</option><option value="MAINTENANCE">Maintenance</option></select></label>
-      <label>Technician<select required {...field('technicianId')}><option value="">Choose active technician</option>
+    <fieldset disabled={pending} className="management-form"><legend>{reopen ? 'Mở lại công việc dịch vụ' : job ? 'Đổi người hoặc đổi lịch' : 'Xếp lịch dịch vụ'}</legend>
+      <label>Loại dịch vụ<select required disabled={Boolean(job)} {...field('type')}><option value="REPAIR">Sửa chữa</option><option value="MAINTENANCE">Bảo trì</option></select></label>
+      <label>Kỹ thuật viên<select required {...field('technicianId')}><option value="">Chọn kỹ thuật viên đang hoạt động</option>
         {(technicians.data ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}</select></label>
-      <label>Appointment<input type="datetime-local" required {...field('scheduledAt')} /></label>
-      <label>Assignment note<textarea required maxLength={2000} {...field('note')} /></label>
-      <button type="submit" className="app-ui-button" disabled={technicians.loading || !!technicians.error}>{reopen ? 'Reopen service work' : job ? 'Save assignment' : 'Create service job'}</button>
+      <label>Lịch hẹn<input type="datetime-local" required {...field('scheduledAt')} /></label>
+      <label>Ghi chú phân công<textarea required maxLength={2000} {...field('note')} /></label>
+      <button type="submit" className="app-ui-button" disabled={technicians.loading || !!technicians.error}>{reopen ? 'Mở lại công việc dịch vụ' : job ? 'Lưu phân công' : 'Tạo công việc dịch vụ'}</button>
     </fieldset>{error && <p role="alert">{error}</p>}
   </form>
 }

@@ -340,7 +340,7 @@ test('AE mở route từ card, lưu tại chỗ, khôi phục khi reload và r�
   await page.evaluate(() => history.forward())
   await expect(page).toHaveURL('/app/consultations')
   await page.goto(edit)
-  await page.getByRole('button', { name: /^Account:/ }).click()
+  await page.getByRole('button', { name: /^Tài khoản:/ }).click()
   await page.getByRole('button', { name: 'Đăng xuất' }).click()
   await expect(page).toHaveURL('/dang-nhap')
   await page.goto(edit)
@@ -471,7 +471,7 @@ for (const channel of ['ONLINE', 'ON_SITE']) {
     await page.getByRole('button', { name: 'Gửi Admin phê duyệt' }).click()
     await page.getByRole('button', { name: 'Xác nhận gửi báo cáo' }).click()
     await expect(page).toHaveURL(surveySection)
-    await expect(page.getByText('Chờ Admin phê duyệt', { exact: true })).toBeVisible()
+    await expect(page.getByText('Chờ quản trị viên phê duyệt', { exact: true })).toBeVisible()
     if (channel === 'ON_SITE') {
       expect(state.workStatus).toBe('WAITING_RETURN')
       await page.getByRole('button', { name: 'Liên hệ và lịch khảo sát', exact: true }).click()

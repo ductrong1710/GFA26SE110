@@ -3,8 +3,8 @@ import { QRCode } from 'antd'
 import { displayVietnameseTime } from '../../utils/display'
 
 export const rentalPaymentLabels = {
-  NOT_CREATED: 'Đang chuẩn bị tạo link', CREATING: 'Đang tạo link thanh toán',
-  LINK_CREATION_FAILED: 'Tạo link thất bại', FAILED: 'Tạo link thất bại',
+  NOT_CREATED: 'Đang chuẩn bị tạo liên kết', CREATING: 'Đang tạo liên kết thanh toán',
+  LINK_CREATION_FAILED: 'Tạo liên kết thất bại', FAILED: 'Tạo liên kết thất bại',
   LINK_UNCONFIRMED: 'Cần đối soát', RECONCILIATION_REQUIRED: 'Cần đối soát',
   PENDING: 'Chờ thanh toán', EXPIRED: 'Đã hết hạn', SUCCEEDED: 'Đã thanh toán',
   CANCELLED: 'Đã hủy',
@@ -40,7 +40,7 @@ export default function RentalPaymentLink({ link, remaining, children }) {
       <p>Còn lại <time>{time}</time></p>
       {children}
       {link.checkoutUrl && <a className="app-ui-button" href={link.checkoutUrl} target="_blank" rel="noreferrer"
-        onClick={event => { if (Date.parse(link.expiresAt) <= Date.now()) event.preventDefault() }}>Mở link thanh toán</a>}
+        onClick={event => { if (Date.parse(link.expiresAt) <= Date.now()) event.preventDefault() }}>Mở liên kết thanh toán</a>}
     </div>
   </div>
 }

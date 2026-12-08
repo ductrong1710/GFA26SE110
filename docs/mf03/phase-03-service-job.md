@@ -1,0 +1,79 @@
+# Phase 3 · KTV thực hiện, Owner nghiệm thu và Admin đóng việc
+
+[Kế hoạch tổng và thứ tự triển khai](../MF03_IMPLEMENTATION_PLAN.md)
+
+**Đầu ra.** Hoàn thành MVP sửa chữa qua Service Job theo quy tắc ký giấy hiện có. Từ mã sự cố có thể tra người xử lý, giá đã chốt, các bản báo cáo và quyết định cuối.
+
+**Điều kiện bắt đầu.** Có job được giao cùng hợp đồng và Owner đủ quyền. Chuẩn bị ca sửa tại chỗ điện tử, ca thay theo hợp đồng giấy và ca báo cáo bị trả.
+
+## Điểm vào trong mã nguồn
+
+- FE `src/pages/app/DashboardPage.jsx`, `src/pages/app/ServiceJobsPage.jsx`, `src/components/app/ServicePlan.jsx`, `ServiceReports.jsx`, `ServiceReportForm.jsx` và `MaintenanceHistory.jsx` cùng thư mục.
+- BE `src/FarmMonitoring.Infrastructure/Repositories/Maintenance/OperationsRepository.cs`, `ServiceReportRepository.cs`, `ServiceReplacementRepository.cs` và `src/FarmMonitoring.Application/Features/Maintenance/Contracts/ServicePlanContracts.cs`.
+- Chuỗi chính: `ASSIGNED → IN_PROGRESS → REPORT_SUBMITTED → OWNER_CONFIRMED → CLOSED`. Admin trả báo cáo theo trạng thái hợp lệ sang `REWORK`. Admin duyệt cuối có thể chốt thay legacy và giải quyết incident trong cùng transaction.
+
+## Task theo thứ tự thực hiện
+
+<a id="mf03-13"></a>
+
+### MF03-13 · Mở đúng Service Job từ URL và dashboard KTV
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| FE | P0 | Partial | 11 | 2–3 giờ |
+
+**Vị trí và dữ liệu.** `DashboardPage.jsx`, `ServiceJobsPage.jsx`, `src/config/appRoutes.js`, `src/App.jsx`; API chi tiết job và POST `/api/service-jobs/{id}/start`.
+
+**Các bước**
+
+1. Thêm đường dẫn dịch vụ cho KTV bên cạnh đường dẫn công việc lắp đặt. Thêm `/app/service-jobs/:id` và hỗ trợ link `?jobId=` đã có trong lịch sử bảo trì.
+2. Phân trang danh sách; chi tiết đọc theo ID trên URL. Breadcrumb quay về danh sách hoặc hồ sơ nguồn, giữ ngữ cảnh. Nút bắt đầu chỉ hiện cho KTV được giao khi `ASSIGNED`.
+
+**Nghiệm thu.** Refresh và Back hiển thị đúng job; mở link bằng KTV khác bị Backend từ chối. Danh sách rỗng vẫn có trạng thái rõ.
+
+**Kiểm thử hoặc bằng chứng.** Chạy `tests/service-jobs.test.jsx`, `tests/maintenance-history.test.jsx` và ca Edge từ dashboard, incident, lịch sử.
+
+<a id="mf03-14"></a>
+
+### MF03-14 · Làm rõ giá, bằng chứng và bản report đang quyết định
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| FE | P1 | Partial | 13 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** `ServicePlan.jsx`, `ServiceReports.jsx`, `ServiceReportForm.jsx`; API plan và report hiện có.
+
+**Các bước**
+
+1. Hiện giá chụp tại lúc lập, số lượng, lý do tính phí/bảo hành và thành tiền. Dòng bảo hành hiển thị 0. KTV nộp bằng chứng thỏa thuận khi thực hiện và biên bản ký khi báo cáo.
+2. Hiển thị revision, hai kết quả kiểm tra và quyết định từng bản. Owner xác nhận bản mới nhất; Admin thấy nguyên nhân chưa đủ điều kiện duyệt hoặc có thể trả theo quyền.
+3. Giữ bản nháp của đúng job khi lưu lỗi/trả `409`. Yêu cầu đọc bản mới trước khi quyết định lại.
+
+**Nghiệm thu.** Người dùng nhận biết được đang xem bản lịch sử hay bản chờ quyết định. Bảng giá thay đổi sau đó không làm đổi tiền trên plan.
+
+**Kiểm thử hoặc bằng chứng.** Vitest `service-plan` và `service-reports`; Edge kiểm form có phí/không phí, thiếu chữ ký, fail phép kiểm, bản bị trả.
+
+<a id="mf03-15"></a>
+
+### MF03-15 · Khóa quy tắc hiện hành từ plan đến đóng job
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| Test | P0 | Partial | 13, 14 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** BE `tests/FarmMonitoring.IntegrationTests/Maintenance/OperationalWorkflowTests.cs`, `ServiceReplacementTests.cs`, `DeviceIncidentTests.cs`; FE `tests/service-replacement.test.jsx`.
+
+**Các bước**
+
+1. Kiểm KTV khác không gửi plan; Admin duyệt trước execute; chi phí snapshot và biên bản hợp lệ. Nộp báo cáo ghi `REPORT_SUBMITTED`.
+2. Kiểm Owner sai hợp đồng, Admin duyệt sớm, fail kết nối hoặc vận hành, trả có lý do, nộp bản tiếp theo và duyệt lặp.
+3. Với legacy, kiểm old/new assignment, lịch sử và mốc áp dụng sau duyệt cuối. Với điện tử, kiểm sửa tại chỗ thành công và lệnh thay bị từ chối.
+
+**Nghiệm thu.** Duyệt hợp lệ chốt đúng một report, job `CLOSED`, incident `RESOLVED`. Khi bị trả có lịch sử nguyên vẹn và có thể nộp phiên bản mới.
+
+**Kiểm thử hoặc bằng chứng.** Đối chiếu API với DB tạm trong cùng ca. Demo riêng ca chưa biết serial ở Phase 1 và ca đủ thiết bị đi trọn vòng sửa chữa.
+
+## Bàn giao
+
+MVP đạt khi Phase 3 và MF03-29 có bằng chứng trên browser và PostgreSQL tạm. Quyết định Owner trả về `REWORK` hoặc nghiệm thu không giấy nằm trong MF03-33.
+

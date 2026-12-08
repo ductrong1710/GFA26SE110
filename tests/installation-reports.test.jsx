@@ -5,20 +5,20 @@ import { api } from '../src/services/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 it.each([
-  ['Approve installation', 'approve', 'Installation approved successfully.'],
-  ['Request installation rework', 'return', undefined],
+  ['Phê duyệt lắp đặt', 'approve', 'Đã phê duyệt lắp đặt.'],
+  ['Yêu cầu lắp đặt lại', 'return', undefined],
 ])('uses approval feedback only for %s', async (label, action, toastMessage) => {
-  const report = { id: 5, revision: 1, notes: 'Checked', devices: [] }
+  const report = { id: 5, revision: 1, notes: 'Đã kiểm tra', devices: [] }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
     if (options.method === 'POST') return { id: 3, revision: 6 }
     return path.endsWith('/5') ? report : { items: [report], pagination: { totalItems: 1 } }
   })
   const updated = vi.fn()
   render(<InstallationReports job={{ id: 3, revision: 5, status: 'OWNER_CONFIRMED' }} canReview onUpdated={updated} />)
-  fireEvent.click(await screen.findByRole('button', { name: 'View report revision 1' }))
-  fireEvent.change(await screen.findByLabelText('Decision note'), { target: { value: 'Reviewed results' } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản báo cáo 1' }))
+  fireEvent.change(await screen.findByLabelText('Ghi chú quyết định'), { target: { value: 'Reviewed results' } })
   fireEvent.click(screen.getByRole('button', { name: label }))
-  await screen.findByText('Installation decision recorded.')
+  await screen.findByText('Đã ghi nhận quyết định lắp đặt.')
   const options = request.mock.calls.find(([path]) => path.endsWith('/' + action))[1]
   expect(options.toastMessage).toBe(toastMessage)
   expect(updated).toHaveBeenCalledWith({ id: 3, revision: 6 })
@@ -30,13 +30,13 @@ it('confirms the displayed report and current job revision, preserving evidence 
     return path.endsWith('/5') ? row : { items: [row], pagination: { totalItems: 1 } }
   })
   render(<InstallationReports job={{ id: 3, revision: 5, status: 'REPORT_SUBMITTED' }} canConfirm onUpdated={vi.fn()} />)
-  fireEvent.click(await screen.findByRole('button', { name: 'View report revision 1' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản báo cáo 1' }))
   await screen.findByText('Reading received')
-  expect(screen.getByAltText('Evidence image 1')).toBeTruthy()
-  expect(screen.queryByLabelText('Add evidence images')).toBeNull()
-  fireEvent.change(screen.getByLabelText('Decision note'), { target: { value: 'Handover received' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm handover' }))
+  expect(screen.getByAltText('Ảnh minh chứng 1')).toBeTruthy()
+  expect(screen.queryByLabelText('Thêm ảnh minh chứng')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Ghi chú quyết định'), { target: { value: 'Handover received' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận bàn giao' }))
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('Job changed'))
-  expect(screen.getByLabelText('Decision note').value).toBe('Handover received')
+  expect(screen.getByLabelText('Ghi chú quyết định').value).toBe('Handover received')
   expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/confirm-handover', { method: 'POST', body: { expectedRevision: 5, reportId: 5, note: 'Handover received' } })
 })

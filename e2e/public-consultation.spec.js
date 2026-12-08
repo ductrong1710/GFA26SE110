@@ -23,12 +23,12 @@ test('activates the public Farm rental, declines a supplement, repairs a device,
   await admin.getByLabel('Email', { exact: true }).fill(process.env.SEED_ADMIN_EMAIL)
   await admin.locator('input[name=password]').fill(process.env.SEED_ADMIN_PASSWORD)
   await admin.locator('button[type=submit]').click()
-  const search = admin.getByRole('searchbox', { name: 'Search workspace pages' })
+  const search = admin.getByRole('searchbox', { name: 'Tìm trang chức năng' })
   await search.fill('no-such-page-908')
-  await expect(admin.getByRole('search').getByRole('status')).toHaveText('No results found.')
+  await expect(admin.getByRole('search').getByRole('status')).toHaveText('Không tìm thấy kết quả.')
   await search.press('Escape')
   await importWorkbook(admin, testInfo)
-  await admin.getByRole('button', { name: /^Account:/ }).click()
+  await admin.getByRole('button', { name: /(?:Tài khoản: )/ }).click()
   await admin.getByRole('link', { name: 'Nội dung trang chủ' }).click()
   const title = 'Cảm biến độ ẩm vườn'
   const sku = 'PUBLIC-SOIL-' + Date.now()
@@ -593,7 +593,7 @@ async function verifyNoWorkConversion({ read, write, admin, adminAccount, engine
   }
   await ownerPage.getByRole('checkbox', { name: 'Tôi đồng ý với kết quả chuyển đổi đã ghi nhận.' }).check()
   await ownerPage.getByRole('button', { name: 'Xác nhận kết quả', exact: true }).click()
-  await expect.poll(async () => (await read(owner, path)).request.status).toBe('Completed')
+  await expect.poll(async () => (await read(owner, path)).request.status).toBe('Hoàn tất')
   const after = await read(owner, zonePath + '/eligibility')
   const completed = await read(owner, path)
   expect(after.crop).toBe(crop)
@@ -771,7 +771,7 @@ async function verifyFieldConversion({ api, request, data, read, write, admin, a
   expect((await read(owner, path)).request.status).toBe('AwaitingPayment')
   await callback(order.amountVnd, order.paymentLinkId)
   await callback(order.amountVnd, order.paymentLinkId)
-  await expect.poll(async () => (await read(owner, path)).request.status).toBe('Completed')
+  await expect.poll(async () => (await read(owner, path)).request.status).toBe('Hoàn tất')
   const finished = await read(owner, path)
   expect(finished.result.pdfSha256).toMatch(/^[a-f0-9]{64}$/)
   const pdf = await request.get(api + '/api' + path + '/settlements/' + finished.result.version + '/pdf',
@@ -820,7 +820,7 @@ async function syncFieldSensors({ api, request, data, write, technician, field, 
   const receiptKeys = records.length ? (await send('records', syncId, { records })).receiptKeys : []
   expect(receiptKeys).toHaveLength(records.length)
   const synchronized = (await send('sync-complete', syncId, { receiptKeys })).attempt
-  expect(synchronized.state).toBe('Synchronized')
+  expect(synchronized.state).toBe('Đã đồng bộ')
   expect(synchronized.results).toHaveLength(sensors.length)
   for (const sensor of sensors) expect(synchronized.results.find(row => row.target.serial === sensor.serial)?.status)
     .toBe(omit.includes(sensor.serialId) ? 'NoData' : 'Passed')

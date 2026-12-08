@@ -11,7 +11,7 @@ for (const width of [390, 1440]) {
       status: 'WAITING_INSTALLATION', document: { version: 1, acceptedAt: '2026-12-04T10:00:00Z' },
       snapshot: { farmName: 'Vườn Thanh Bình', customerName: user.fullName, address: 'Đồng Tháp', surveyZones: [],
         farmEquipment: { rentalMonths: 6, rentalTotalVnd: 144000,
-          devices: [device('UAV khảo sát', 'UAV-1', 12000), device('UAV Gateway', 'GW-1', 12000)] },
+          devices: [device('UAV khảo sát', 'UAV-1', 12000), device('Bộ thu UAV', 'GW-1', 12000)] },
         zones: [{ surveyZoneId: 1, name: 'Zone Bắc', rentalMonths: 3, rentalTotalVnd: 36000, devices: [device('Cảm biến đất', 'S-1', 12000)] },
           { surveyZoneId: 2, name: 'Zone Nam', rentalMonths: 6, rentalTotalVnd: 72000, devices: [device('Cảm biến đất', 'S-1', 12000)] }] } }
     await page.route(/^https?:\/\/[^/]+\/api\//, route => {
@@ -22,11 +22,11 @@ for (const width of [390, 1440]) {
     })
     await page.goto('/app/rental-contracts/electronic/42')
     const equipment = page.getByRole('region', { name: 'Danh sách thiết bị' })
-    const shared = equipment.locator('details').filter({ has: page.getByText('Thiết bị dùng chung cấp Farm', { exact: true }) })
+    const shared = equipment.locator('details').filter({ has: page.getByText('Thiết bị dùng chung cấp nông trại', { exact: true }) })
     const title = shared.locator('summary')
     await title.click()
-    await expect(shared.getByText('UAV Gateway', { exact: true })).toBeVisible()
-    await expect(equipment.getByText('UAV Gateway', { exact: true })).toHaveCount(1)
+    await expect(shared.getByText('Bộ thu UAV', { exact: true })).toBeVisible()
+    await expect(equipment.getByText('Bộ thu UAV', { exact: true })).toHaveCount(1)
     await expect(page.getByText('Đã xác nhận hợp đồng · Đang chờ phân công kỹ thuật viên')).toBeVisible()
     const south = equipment.locator('details').filter({ has: page.getByText('Zone Nam', { exact: true }) })
     await south.locator('summary').click()
@@ -53,7 +53,7 @@ for (const width of [390, 1440]) {
       farmDevices: {
         devices: [
           { publicContentId: 21, productName: 'UAV khảo sát', quantity: 1, monthlyRentVnd: 150000, deploymentRole: 'UAV' },
-          { publicContentId: 22, productName: 'UAV Gateway', quantity: 1, monthlyRentVnd: 50000, deploymentRole: 'UAV_GATEWAY' },
+          { publicContentId: 22, productName: 'Bộ thu UAV', quantity: 1, monthlyRentVnd: 50000, deploymentRole: 'UAV_GATEWAY' },
         ],
         landingPoints: [{ key: 'launch', publicContentId: 21, latitude: 10.105, longitude: 105.104 }],
         gatewayMounts: [{ publicContentId: 22, uavLandingPointKey: 'launch' }],
@@ -87,7 +87,7 @@ for (const width of [390, 1440]) {
     await page.getByRole('button', { name: 'Phương án thuê', exact: true }).click()
     await expect(page.getByRole('table', { name: 'Phương án thuê theo khu vực' })).toBeVisible()
     const farmList = page.getByRole('list', { name: 'Thiết bị dùng chung cấp Farm' })
-    await expect(farmList.getByText('UAV Gateway', { exact: true })).toHaveCount(1)
+    await expect(farmList.getByText('Bộ thu UAV', { exact: true })).toHaveCount(1)
     await expect(farmList.getByText('UAV tại 10.105, 105.104', { exact: true })).toBeVisible()
     await farmList.scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath('farm-assets-' + width + '.png') })

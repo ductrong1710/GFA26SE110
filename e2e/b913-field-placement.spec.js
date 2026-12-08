@@ -109,7 +109,7 @@ for (const width of [390, 768, 1440]) {
     const showProposal = (name) => mapCard.getByRole('button', { name })
     await expect(showProposal('AE đề xuất · UAV khảo sát')).toBeVisible()
     await showProposal('AE đề xuất · UAV khảo sát').press('Enter')
-    await expect(mapCard.locator('.leaflet-popup-content')).toContainText('UAV Gateway')
+    await expect(mapCard.locator('.leaflet-popup-content')).toContainText('Bộ thu UAV')
     await expect(mapCard.locator('.leaflet-popup-content')).toContainText('SKU UAV-01')
     await focus.selectOption('10')
     await expect(showProposal('AE đề xuất · Sensor Gateway')).toHaveCount(0)
@@ -180,7 +180,7 @@ for (const width of [390, 768, 1440]) {
     await expect(connections.getByText('Đã lưu cấu hình kết nối.', { exact: true })).toHaveCount(1)
     await expect(connections.getByText(driverCode ? /Phiên bản 1 đã lưu · Chân hợp lệ theo catalog/ : /Phiên bản 1 đã lưu · Chưa xác minh đấu nối phần cứng/)).toBeVisible()
     await expect(connections.getByText('Chưa có xác nhận thiết bị đã áp dụng cấu hình.')).toBeVisible()
-    await expect(connections.getByText(/Sensor Gateway chưa báo nhận/)).toBeVisible()
+    await expect(connections.getByText(/Bộ thu cảm biến chưa báo nhận/)).toBeVisible()
     if (driverCode) {
       await connections.getByRole('button', { name: 'Sửa cấu hình', exact: true }).click()
       await dialog.getByRole('combobox', { name: 'Cảm biến', exact: true }).selectOption('6')

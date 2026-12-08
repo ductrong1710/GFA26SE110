@@ -96,7 +96,7 @@ export default function InstallationRequestsPage() {
       columns={[
         { key: 'id', header: 'Mã hồ sơ', render: (value, row) => row.requestId || typeof value === 'number'
           ? '#' + (row.requestId ?? value) : 'Phương án #' + row.proposalId },
-        { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (name, row) => row.zoneExpansionId ? <>{name}<br /><small>Thuê cho Zone mới</small></> : name },
+        { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (name, row) => row.zoneExpansionId ? <>{name}<br /><small>Thuê cho khu vực mới</small></> : name },
         { key: 'requestedInstallationAt', header: 'Lịch lắp đặt đề nghị', render: date },
         { key: 'technicianName', header: 'Kỹ thuật viên', render: name => name ?? 'Chưa phân công' },
         { key: 'status', header: 'Trạng thái', render: (status, row) => badge(status, row.jobStatus) },
@@ -189,7 +189,7 @@ function InstallationRequestDetail({ requestId }) {
         <SectionCard title="Trang trại"><Facts fields={[
           ['Tên trang trại', request.farmName ?? ('#' + request.farmId)], ['Địa chỉ', request.farmLocation],
           ['Lịch lắp đặt đề nghị', date(request.requestedInstallationAt)], request.zoneExpansionId
-            ? ['Thuê cho Zone mới', <Link to={'/app/zone-expansions/' + request.zoneExpansionId}>#{request.zoneExpansionId}</Link>]
+            ? ['Thuê cho khu vực mới', <Link to={'/app/zone-expansions/' + request.zoneExpansionId}>#{request.zoneExpansionId}</Link>]
             : request.rentalSupplementId
             ? ['Yêu cầu thuê bổ sung', <Link to={'/app/rental-supplements/' + request.rentalSupplementId}>#{request.rentalSupplementId}</Link>]
             : request.cropConversionId ? ['Chuyển đổi cây trồng', <Link to={'/app/crop-conversions/' + request.cropConversionId}>#{request.cropConversionId}</Link>]
@@ -209,7 +209,7 @@ function InstallationRequestDetail({ requestId }) {
         </SectionCard>
       </div>
       <div className="app-ui-grid">
-        <SectionCard title="Zone và thiết bị cần lắp">
+        <SectionCard title="Khu vực và thiết bị cần lắp">
           {(request.zones?.length ? request.zones : [{ id: null, name: null, rentalMonths: request.rentalMonths }]).map(zone =>
             <section key={zone.id ?? 'legacy'}>
               {zone.name && <h3>{zone.name}</h3>}

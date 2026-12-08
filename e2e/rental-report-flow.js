@@ -176,7 +176,7 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   expect(JSON.stringify(await rejectedSubmit.json())).toContain('Kho không đủ')
   await setStock(1, 0)
   const submit = async () => {
-    await button('Gửi Admin phê duyệt').click()
+    await button('Gửi quản trị viên phê duyệt').click()
     const submitted = ae.waitForResponse(response => response.url().endsWith('/online-report/submit') && response.request().method() === 'POST')
     await button('Xác nhận gửi báo cáo').click()
     const response = await submitted

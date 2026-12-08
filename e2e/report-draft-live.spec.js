@@ -60,7 +60,7 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
     const login = page.waitForResponse(r => r.url().endsWith('/api/auth/login') && r.ok())
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
     const session = (await (await login).json()).data
-    await expect(page.getByRole('button', { name: /^Account:/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Tài khoản:/ })).toBeVisible()
     await page.goto(url + '?section=' + section)
     return session.accessToken
   }
@@ -176,7 +176,7 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
     images: [{ contentType: 'image/png' }], zones: [{ name: 'Zone A', boundary: { type: 'Polygon' } }],
     draftEditor: { zonePaused: true, zone: { name: 'Zone B', rentalMonths: 6, deviceRecommendations: [{ quantity: 6, monthlyRentVnd: 25000 }] } },
   })
-  await page.getByRole('button', { name: /^Account:/ }).click()
+  await page.getByRole('button', { name: /^Tài khoản:/ }).click()
   await page.getByRole('button', { name: 'Đăng xuất' }).click()
   await expect(page).toHaveURL(/dang-nhap/)
   token = await signIn('survey')
@@ -274,7 +274,7 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
     position: { x: oldFarm.x - farmFrame.x + oldFarm.width * x, y: oldFarm.y - farmFrame.y + oldFarm.height * y },
   })
   await page.getByRole('button', { name: 'Hoàn tất ranh giới' }).click()
-  await expect(page.locator('.online-map-error')).toContainText('Zone B phải nằm trong ranh giới trang trại')
+  await expect(page.locator('.online-map-error')).toContainText('Khu vực B phải nằm trong ranh giới trang trại')
   await expect(map.locator('[data-report-boundary]')).toHaveCount(2)
   await page.getByRole('button', { name: 'Xóa ranh giới trang trại', exact: true }).click()
   await farmDelete.getByRole('button', { name: 'Xác nhận xóa' }).click()

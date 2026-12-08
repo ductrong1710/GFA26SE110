@@ -10,7 +10,7 @@ vi.mock('../src/services/api', () => ({ api: { request: vi.fn(), get: vi.fn() } 
 vi.mock('../src/utils/toast', () => ({ showToast: vi.fn() }))
 
 const rows = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, subject: `Notice ${i + 1}`,
-  message: 'Message', createdAt: `2026-10-${20 + i}T00:00:00Z`, status: i === 0 ? 'UNREAD' : 'READ' }))
+  message: 'Nội dung', createdAt: `2026-10-${20 + i}T00:00:00Z`, status: i === 0 ? 'UNREAD' : 'READ' }))
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('matchMedia', vi.fn(query => ({
@@ -96,7 +96,7 @@ test('polls only the unread summary while the dropdown is closed', async () => {
 })
 
 
-test.each(['Yêu cầu tạo link thanh toán', 'Nhắc khách hàng thanh toán đặt cọc'])('links %s to the consultation', subject => {
+test.each(['Yêu cầu tạo liên kết thanh toán', 'Nhắc khách hàng thanh toán đặt cọc'])('links %s to the consultation', subject => {
   const notice = { id: 12, subject, message: 'Yêu cầu tư vấn #42. Nội dung nhắc Admin.' }
   render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
   expect(screen.getByRole('link', { name: /tư vấn|đặt cọc/i }).getAttribute('href')).toBe('/app/consultations/42')
@@ -117,12 +117,12 @@ test('links a published crop conversion estimate to the correct customer account
   expect(screen.getByRole('link', { name: /Có báo giá/ }).getAttribute('href')).toBe('/app/crop-conversions/17')
 })
 
-test.each(['Nhắc khách hàng thanh toán đặt cọc', 'Chưa tạo được link đặt cọc thuê thiết bị',
+test.each(['Nhắc khách hàng thanh toán đặt cọc', 'Chưa tạo được liên kết đặt cọc thuê thiết bị',
   'Đặt cọc hết hạn, chờ xử lý', 'Cần đối soát đặt cọc hết hạn'])('links %s to the matching deposit', subject => {
   const latest = [
     { ...rows[0], subject,
       message: 'Yêu cầu tư vấn #42. Mở /app/payments/rental-deposits/42/7. Hết hạn lúc 15:00.' },
-    { ...rows[1], subject: 'Link thanh toán tiền thuê đã hết hạn',
+    { ...rows[1], subject: 'Liên kết thanh toán tiền thuê đã hết hạn',
       message: 'Khách thử · HĐ-18 · đợt 2. /app/rental-contracts/electronic/18' },
   ]
   render(<MemoryRouter><NotificationsPanel notifications={{ latest, pending: null }} /></MemoryRouter>)

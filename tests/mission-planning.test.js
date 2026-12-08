@@ -87,13 +87,13 @@ test('draft can be resumed and finalized once, preserving IDs and normalizing re
   assert.ok(targets.every((target) => ready.missionWaypoints.some((waypoint) => waypoint.id === target.waypointId && waypoint.missionId === draft.id)))
   assert.equal(getOperatorDashboard(1, ready, workspace).readyMissions, 2)
   assert.equal(getAdminDashboard(workspace, undefined, ready).missions.length, 9)
-  assert.throws(() => saveMissionPlan(ready, plan, workspace, actor), /Only draft/)
+  assert.throws(() => saveMissionPlan(ready, plan, workspace, actor), /(?:Chỉ chỉnh sửa được nhiệm vụ nháp trong trình lập kế hoạch\.)/)
   plan.points[0].name = 'Changed outside state'
   assert.notEqual(ready.missions.at(-1).plan.points[0].name, plan.points[0].name)
 })
 
 test('other roles cannot save even a draft', () => {
   for (const activeRole of ['ADMINISTRATOR', 'TECHNICIAN', 'AGRICULTURAL_ENGINEER', 'UAV_DEVICE_OPERATOR']) {
-    assert.throws(() => saveMissionPlan(createOperationsState(), emptyMissionPlan(), workspace, { id: 1, activeRole }, true), /cannot create/)
+    assert.throws(() => saveMissionPlan(createOperationsState(), emptyMissionPlan(), workspace, { id: 1, activeRole }, true), /(?:Vai trò của bạn không được tạo nhiệm vụ\.)/)
   }
 })

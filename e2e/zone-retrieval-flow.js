@@ -29,7 +29,7 @@ export async function verifyZoneRetrieval({ api, browser, baseURL, request, data
   await screen.getByRole('checkbox', { name: zone.name, exact: true }).check()
   if (!checkZoneId) await screen.getByRole('checkbox', { name: 'Thiết bị dùng chung cấp Farm' }).check()
   await screen.getByLabel('Trụ sở').selectOption(officeCode)
-  await screen.getByLabel('Giờ hẹn tại Farm (UTC+7)').fill(vietnamDate(appointment))
+  await screen.getByLabel('Giờ hẹn tại nông trại (UTC+7)').fill(vietnamDate(appointment))
   await screen.getByLabel('Thời gian chuẩn bị (phút)').fill('20')
   await screen.getByLabel('Thời gian làm việc (phút)').fill('30')
   await screen.getByRole('button', { name: 'Tính lộ trình và kiểm tra lịch KTV' }).click()
@@ -61,7 +61,7 @@ export async function verifyZoneRetrieval({ api, browser, baseURL, request, data
     }
     await confirm(ktv, 'Xuất phát')
     await setTime(onSite)
-    await confirm(ktv, 'Đã đến Farm', dialog => dialog.locator('input[type="file"]').setInputFiles({
+    await confirm(ktv, 'Đã đến nông trại', dialog => dialog.locator('input[type="file"]').setInputFiles({
       name: 'arrived.png', mimeType: image.contentType, buffer: Buffer.from(image.dataBase64, 'base64'),
     }))
     await confirm(ktv, 'Bắt đầu thu hồi')
@@ -69,7 +69,7 @@ export async function verifyZoneRetrieval({ api, browser, baseURL, request, data
       const card = ktv.locator('.retrieval-device').filter({ hasText: item.serial })
       await card.getByRole('button', { name: 'Ghi nhận serial' }).click()
       const dialog = ktv.getByRole('dialog')
-      await dialog.getByLabel('Tình trạng tại Farm').selectOption('Removed')
+      await dialog.getByLabel('Tình trạng tại nông trại').selectOption('Removed')
       await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click()
       await expect(dialog).toHaveCount(0)
     }
@@ -80,7 +80,7 @@ export async function verifyZoneRetrieval({ api, browser, baseURL, request, data
     }
     await setTime(plan.expectedCompletionAt)
     await confirm(ktv, 'Gửi báo cáo')
-    await confirm(ktv, 'Rời Farm về HQ')
+    await confirm(ktv, 'Rời nông trại về HQ')
     await setTime(plan.expectedReturnAt)
     await confirm(ktv, 'Xác nhận đã về HQ')
     await admin.reload()
@@ -96,7 +96,7 @@ export async function verifyZoneRetrieval({ api, browser, baseURL, request, data
       await expect(card.getByText('Đã nhập kho')).toBeVisible()
     }
     await confirm(admin, 'Kết thúc chuyến')
-    await expect.poll(async () => (await read(adminAccount, endpoint)).status).toBe('Completed')
+    await expect.poll(async () => (await read(adminAccount, endpoint)).status).toBe('Hoàn tất')
     await ktv.reload()
     await expect(ktv.getByText('Đã hoàn tất', { exact: true })).toBeVisible()
     for (const width of [390, 768, 1440]) {
@@ -139,7 +139,7 @@ async function verifyTechnicalFlight({ page, api, request, data, read, owner, te
   await page.getByRole('checkbox', { name: 'Thiết bị đã sẵn sàng trên mặt đất' }).check()
   await page.getByRole('checkbox', { name: 'Khu vực bay an toàn' }).check()
   await page.getByRole('button', { name: 'Xác nhận an toàn cất cánh' }).click()
-  await expect(page.getByText(/Gateway đã sẵn sàng/)).toBeVisible()
+  await expect(page.getByText(/Bộ thu đã sẵn sàng/)).toBeVisible()
   expect((await post(missionApi + '/launch/consume', launch)).state).toBe('START_ACCEPTED')
   const allowed = await data(await request.get(gatewayApi + '/collection-targets', { headers }))
   expect([...new Set(allowed.map(target => target.zoneId))]).toEqual([checkZoneId])

@@ -35,7 +35,7 @@ export function ZoneExpansionLinks({ farmId, contractId }) {
   const list = useApiQuery(endpoint + ':' + (farmId ?? '') + ':' + (contractId ?? ''),
     signal => api.get(endpoint, farmId ? { farmId } : { contractId }, signal))
   if (!list.data?.length) return null
-  return <SectionCard title="Thuê cho Zone mới"><ul>{list.data.map(row => <li key={row.id}>
+  return <SectionCard title="Thuê cho khu vực mới"><ul>{list.data.map(row => <li key={row.id}>
     <Link to={zoneExpansionPath(row.id)}>{row.zoneName} · Yêu cầu #{row.id}</Link>{' · '}{statusLabels[row.status]}
     {row.activatedAt && ' · Đã phát hành phụ lục'}
   </li>)}</ul></SectionCard>
@@ -47,7 +47,7 @@ export function ZoneExpansionFarmAction({ farmId }) {
   const [open, setOpen] = useState(false)
   if (!result.data?.contracts.length) return null
   return <>
-    <button className="app-ui-button" type="button" onClick={() => setOpen(true)}>Đăng ký thuê cho Zone mới</button>
+    <button className="app-ui-button" type="button" onClick={() => setOpen(true)}>Đăng ký thuê cho khu vực mới</button>
     {open && <RequestDialog path={path} context={result.data} close={() => setOpen(false)} />}
   </>
 }
@@ -69,7 +69,7 @@ function RequestDialog({ path, context, close }) {
       navigate(zoneExpansionPath(id))
     } catch (err) { setError(err.message) } finally { setBusy(false) }
   }
-  return <ManagementDialog title="Đăng ký thuê cho Zone mới" onClose={close} closeDisabled={busy}>
+  return <ManagementDialog title="Đăng ký thuê cho khu vực mới" onClose={close} closeDisabled={busy}>
     <form className="app-ui" onSubmit={save}>
       <p>{context.customer} · {context.email}</p>
       <p>{context.farm}{context.address ? ' · ' + context.address : ''}</p>
@@ -79,7 +79,7 @@ function RequestDialog({ path, context, close }) {
           {context.contracts.map(contract => <option key={contract.id} value={contract.id}>HĐ-{contract.id} · Hết hạn {date(contract.endsAt)}</option>)}
         </select></label>
         <label>Số điện thoại<input name="phone" type="tel" required defaultValue={context.phone ?? ''} /></label>
-        <label>Tên Zone dự kiến<input name="zoneName" required maxLength={120} /></label>
+        <label>Tên khu vực dự kiến<input name="zoneName" required maxLength={120} /></label>
         <label>Cây trồng<input name="crop" required maxLength={120} /></label>
         <label>Diện tích dự kiến (ha)<input name="areaHa" type="number" min="0.0001" step="any" required /></label>
         <label>Số tháng thuê<input name="months" type="number" min="0" step="1" required defaultValue="0" /></label>
@@ -165,7 +165,7 @@ export default function ZoneExpansionPage() {
     } catch (err) { setError(err.message) }
   }
   return <main className="app-ui">
-    <PageHeader title={'Thuê cho Zone mới #' + id} />
+    <PageHeader title={'Thuê cho khu vực mới #' + id} />
     <ApiState vietnamese {...result} />
     {error && <p role="alert">{error}</p>}
     {row && <>
@@ -194,7 +194,7 @@ export default function ZoneExpansionPage() {
       {current && <SectionCard title="Thanh toán PayOS">
         <p>Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)} · {paymentStatusLabels[current.status] ?? current.status}</p>
         {row.isOwner && current.status === 'PENDING' && Date.parse(current.expiresAt) > Date.now() && <>
-          <p>Link thanh toán hết hạn {date(current.expiresAt)}</p>
+          <p>Liên kết thanh toán hết hạn {date(current.expiresAt)}</p>
           {current.qrCode && <QRCode value={current.qrCode} />}
           {current.checkoutUrl && <a target="_blank" rel="noreferrer" href={current.checkoutUrl}>Mở trang thanh toán PayOS</a>}
         </>}

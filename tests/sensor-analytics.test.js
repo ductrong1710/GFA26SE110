@@ -38,7 +38,7 @@ test('engineer KPI excludes offline/disabled/stale channels and scopes environme
   assert.equal(overview.activeNodes, 11)
   assert.equal(overview.metrics[0].contributing, 11)
   assert.deepEqual(overview.environmentalAlerts.map(({ id }) => id), [1, 2])
-  assert.ok(overview.health.some(({ id, reason }) => id === 11 && reason === 'Offline'))
+  assert.ok(overview.health.some(({ id, reason }) => id === 11 && reason === "Mất kết nối"))
   assert.ok(overview.metrics[0].latest.find(({ node }) => node.id === 11).stale)
   const greenhouse = engineerOverview(state, workspace, alerts, 1, 2)
   assert.equal(greenhouse.environmentalAlerts.length, 1)

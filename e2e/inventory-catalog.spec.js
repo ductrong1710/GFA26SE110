@@ -237,7 +237,7 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
   try {
     const button = name => ae.getByRole('button', { name, exact: true })
     const submit = async () => {
-      await button('Gửi Admin phê duyệt').click()
+      await button('Gửi quản trị viên phê duyệt').click()
       await button('Xác nhận gửi báo cáo').click()
       await button('Khảo sát và báo cáo').click()
       await expect(ae.getByRole('link', { name: 'Xem báo cáo', exact: true })).toBeVisible()
@@ -272,7 +272,7 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
     await button('Thêm khu vực').click()
     await ae.getByRole('button', { name: /tạo zone thủ công/i }).click()
     const zone = ae.getByRole('dialog', { name: 'Thiết lập khu vực canh tác' })
-    await zone.getByLabel('Tên khu vực').fill('Zone kiểm thử')
+    await zone.getByLabel('Tên khu vực').fill('Khu vực kiểm thử')
     await zone.getByLabel('Loại cây trồng').fill('Cà phê')
     await zone.getByLabel('Tuổi cây hoặc giai đoạn sinh trưởng').fill('Trưởng thành')
     await zone.getByLabel('Mô tả khu vực').fill('Vườn phía nam')
@@ -293,7 +293,7 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
     await button('Lưu nháp').click()
     await expect(ae.getByText(/Đã lưu bản nháp/).first()).toBeVisible()
     await ae.reload()
-    await expect(button('Gửi Admin phê duyệt')).toBeVisible()
+    await expect(button('Gửi quản trị viên phê duyệt')).toBeVisible()
     await submit()
 
     await page.goto('/app/consultations/' + consultation.id)
@@ -342,9 +342,9 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
   }
   await page.getByRole('button', { name: 'Nhập thêm thiết bị', exact: true }).click()
   const modal = page.getByRole('dialog', { name: 'Nhập thêm thiết bị' })
-  const serial = modal.getByLabel('Mã serial')
+  const serial = modal.getByLabel('Mã số sê-ri')
   await modal.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-  await expect(modal.getByRole('alert')).toContainText('Vui lòng nhập mã serial')
+  await expect(modal.getByRole('alert')).toContainText('Vui lòng nhập mã số sê-ri')
   await serial.fill('000-' + sku)
   await modal.getByLabel('Giá nhập').fill('28000')
   await modal.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
@@ -376,9 +376,9 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
       await visitor.goto('/app/missions/create')
       const trail = visitor.getByRole('navigation', { name: 'Đường dẫn' })
       if (role === 'FarmOwner') {
-        await expect(trail.locator('[aria-current="page"]')).toHaveText('Create Mission')
+        await expect(trail.locator('[aria-current="page"]')).toHaveText('Tạo nhiệm vụ')
         await visitor.reload()
-        await trail.getByRole('link', { name: 'Missions' }).click()
+        await trail.getByRole('link', { name: 'Nhiệm vụ thu thập' }).click()
         await expect(visitor).toHaveURL(/\/app\/missions$/)
       } else {
         await expect(visitor.getByText(/access denied|permission|not authorized/i).first()).toBeVisible()

@@ -7,7 +7,7 @@ test('sensor comparison keeps sensors in the same zone separate and excludes inv
   const operations = {
     sensorNodes: [{ id: 1, zoneId: 1, name: 'North' }, { id: 2, zoneId: 1, name: 'South' }, { id: 3, zoneId: 1, name: 'Empty' }, { id: 4, zoneId: 2, name: 'Private' }],
     sensorChannels: [1, 2, 3, 4].map(id => ({ id, sensorNodeId: id, sensorTypeId: 1 })),
-    sensorTypes: [{ id: 1, name: 'Temperature', unit: 'C' }],
+    sensorTypes: [{ id: 1, name: 'Nhiệt độ', unit: 'C' }],
     readings: [
       { id: 1, sensorChannelId: 1, value: 10, isValid: true },
       { id: 2, sensorChannelId: 2, value: 30, isValid: true },

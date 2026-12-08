@@ -68,7 +68,7 @@ export function consultationSatelliteLayer(url, attribution) {
     }
 
     paint().then(available => {
-      if (!unloaded.has(tile)) done(available ? null : new Error('Satellite tile unavailable'), tile)
+      if (!unloaded.has(tile)) done(available ? null : new Error('Không tải được ảnh vệ tinh'), tile)
     }).catch(error => {
       if (!unloaded.has(tile)) done(error, tile)
     })

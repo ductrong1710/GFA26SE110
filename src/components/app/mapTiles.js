@@ -6,6 +6,13 @@ export const SATELLITE_URL = 'https://services.arcgisonline.com/ArcGIS/rest/serv
 
 // A failed background must not disable locally rendered boundaries or editing.
 export function addMapTiles(map, { onBackgroundControl, vietnamese = false, consultation = false, onBackgroundChange, initialBackground = 'satellite', unavailableMessage } = {}) {
+  if (map.zoomControl) {
+    for (const [selector, title] of [['.leaflet-control-zoom-in', 'Phóng to'], ['.leaflet-control-zoom-out', 'Thu nhỏ']]) {
+      const button = map.zoomControl.getContainer()?.querySelector(selector)
+      button?.setAttribute('title', title)
+      button?.setAttribute('aria-label', title)
+    }
+  }
   const streets = L.tileLayer(TILE_URL, {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     maxZoom: consultation ? CONSULTATION_MAX_ZOOM : 19,
@@ -27,11 +34,11 @@ export function addMapTiles(map, { onBackgroundControl, vietnamese = false, cons
     const message = document.createElement('p')
     message.textContent = consultation && tiles === satellite ? 'Ảnh vệ tinh tại khu vực này hiện chưa khả dụng.'
       : unavailableMessage ?? (vietnamese ? 'Không tải được lớp nền. Bạn vẫn có thể kéo bản đồ và chỉnh sửa ranh giới.'
-      : 'Map background unavailable. Check your Internet connection or DNS. Coordinates and boundaries remain available.')
+      : 'Không tải được nền bản đồ. Kiểm tra kết nối mạng. Tọa độ và ranh giới vẫn được giữ.')
     const retry = document.createElement('button')
     retry.type = 'button'
     retry.className = 'app-ui-button'
-    retry.textContent = consultation ? 'Thử lại' : vietnamese ? 'Tải lại lớp nền' : 'Retry map background'
+    retry.textContent = consultation ? 'Thử lại' : vietnamese ? 'Tải lại lớp nền' : 'Tải lại nền bản đồ'
     retry.addEventListener('click', () => {
       notice.remove()
       paused = false
@@ -85,9 +92,9 @@ export function addMapTiles(map, { onBackgroundControl, vietnamese = false, cons
   switcher.onAdd = () => {
     const box = L.DomUtil.create('div', 'map-background-control')
     const select = document.createElement('select')
-    select.setAttribute('aria-label', 'Map background')
+    select.setAttribute('aria-label', 'Nền bản đồ')
     const labels = vietnamese ? [['satellite', 'Ảnh vệ tinh'], ['street', 'Bản đồ đường phố']]
-      : [['satellite', 'Satellite'], ['street', 'Street map']]
+      : [['satellite', 'Vệ tinh'], ['street', 'Bản đồ đường phố']]
     for (const [value, label] of labels) {
       const option = document.createElement('option')
       option.value = value

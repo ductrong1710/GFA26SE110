@@ -27,7 +27,7 @@ function OfficeForm({ office, onSaved, onCancel, onPendingChange }) {
     const body = { name: name.trim(), mapsUrl: mapsUrl.trim() }
     const nextErrors = {}
     if (!body.name) nextErrors.name = 'Nhập tên trụ sở.'
-    if (!body.mapsUrl) nextErrors.mapsUrl = 'Nhập link Google Maps của trụ sở.'
+    if (!body.mapsUrl) nextErrors.mapsUrl = 'Nhập liên kết Google Maps của trụ sở.'
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length) return
     submitting.current = true
@@ -57,7 +57,7 @@ function OfficeForm({ office, onSaved, onCancel, onPendingChange }) {
         onChange={event => { setName(event.target.value); setErrors(previous => ({ ...previous, name: undefined })) }} /></label>
       {errors.name && <p className="office-field-error" id={nameErrorId} role="alert">{errors.name}</p>}
     </div>
-    <GoogleMapLinkInput label="Link Google Maps của trụ sở" office value={mapsUrl} error={errors.mapsUrl}
+    <GoogleMapLinkInput label="Liên kết Google Maps của trụ sở" office value={mapsUrl} error={errors.mapsUrl}
       disabled={pending} onChange={value => { setMapsUrl(value); setErrors(previous => ({ ...previous, mapsUrl: undefined })) }} />
     <div className="office-form-actions">
       {editing && <button type="button" className="app-ui-button" onClick={onCancel} disabled={pending}>Hủy</button>}

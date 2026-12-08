@@ -46,7 +46,7 @@ export function AuthProvider({ children }) {
     isAuthenticated: Boolean(user),
     restoring,
     activeRole,
-    activeRoleLabel: ROLE_LABELS[activeRole] ?? 'Unknown role',
+    activeRoleLabel: ROLE_LABELS[activeRole] ?? 'Vai trò chưa xác định',
     can: permission => hasBackendPermission(activeRole, permission),
     canAny: permissions => permissions.some(permission => hasBackendPermission(activeRole, permission)),
     alertScope: getAlertScope(activeRole),

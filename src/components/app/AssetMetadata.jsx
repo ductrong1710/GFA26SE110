@@ -1,11 +1,11 @@
 import { displayTime } from '../../utils/display'
 
 export default function AssetMetadata({ record }) {
-  return <details><summary>{record.serialNumber || 'Asset details'}</summary>
-    <p>Manufacturer: {record.manufacturer || 'Not recorded'}</p>
-    <p>Commissioned: {displayTime(record.commissionedAt)}</p>
-    <p>Warranty end: {displayTime(record.warrantyUntil)}</p>
-    <p>{record.warrantyNotes || 'Warranty terms not recorded'}</p>
-    <p>{record.isActive ? 'In service' : 'Retired / inactive'}</p>
+  return <details><summary>{record.serialNumber || 'Thông tin thiết bị'}</summary>
+    <p>Nhà sản xuất: {record.manufacturer || 'Chưa ghi nhận'}</p>
+    <p>Ngày đưa vào sử dụng: {displayTime(record.commissionedAt)}</p>
+    <p>Hết bảo hành: {displayTime(record.warrantyUntil)}</p>
+    <p>{record.warrantyNotes || 'Chưa ghi nhận điều khoản bảo hành'}</p>
+    <p>{record.isActive ? 'Đang sử dụng' : 'Ngừng sử dụng'}</p>
   </details>
 }

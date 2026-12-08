@@ -60,7 +60,7 @@ export function InstallationReportsAdminPage() {
     placeholder="Mã báo cáo, công việc, khách hàng, trang trại hoặc KTV" columns={params => [
       { key: 'id', header: 'Mã báo cáo', render: id => '#' + id },
       { key: 'jobId', header: 'Công việc', render: id => '#' + id },
-      { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (value, row) => row.zoneExpansionId ? <>{value}<br /><small>Thuê cho Zone mới</small></> : value },
+      { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (value, row) => row.zoneExpansionId ? <>{value}<br /><small>Thuê cho khu vực mới</small></> : value },
       { key: 'technicianName', header: 'Kỹ thuật viên' },
       { key: 'tripId', header: 'Loại báo cáo', render: (id, row) => id == null ? 'Lịch sử' : row.fieldComplete ? 'Hoàn chỉnh' : 'Từng phần' },
       { key: 'revision', header: 'Phiên bản', render: (value, row) => row.tripNumber == null ? value : value + ' · Chuyến ' + row.tripNumber },
@@ -76,7 +76,7 @@ export function InstallationAcceptanceAdminListPage() {
   return <AdminInstallationList title="Nghiệm thu" endpoint="/api/admin/installation-acceptances" groups={outcomes}
     placeholder="Mã công việc, lượt nghiệm thu, khách hàng hoặc trang trại" columns={params => [
       { key: 'jobId', header: 'Công việc', render: id => '#' + id },
-      { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (value, row) => row.zoneExpansionId ? <>{value}<br /><small>Thuê cho Zone mới</small></> : value },
+      { key: 'customerName', header: 'Khách hàng' }, { key: 'farmName', header: 'Trang trại', render: (value, row) => row.zoneExpansionId ? <>{value}<br /><small>Thuê cho khu vực mới</small></> : value },
       { key: 'id', header: 'Lượt nghiệm thu', render: (id, row) => '#' + id + ' · Báo cáo phiên bản ' + row.reportRevision },
       { key: 'openedAt', header: 'Gửi nghiệm thu', render: time },
       { key: 'outcome', header: 'Trạng thái', render: value => <StatusBadge status={value} label={outcomes[value]} /> },

@@ -68,7 +68,7 @@ export function NewGardenConsultation() {
   const contact = useApiQuery('new-garden-contact', signal => api.request(endpoint + '/new-garden/contact', { signal }))
   return <div className="app-ui-stack">
     <Breadcrumb parents={parent} current="Vườn mới" />
-    <PageHeader title="Tạo yêu cầu tư vấn cho vườn mới" description="Dùng cho vườn mới. Hồ sơ tư vấn chưa tạo nông trại hoặc Zone." />
+    <PageHeader title="Tạo yêu cầu tư vấn cho vườn mới" description="Dùng cho vườn mới. Hồ sơ tư vấn chưa tạo nông trại hoặc khu vực." />
     <ApiState vietnamese {...contact} />
     {contact.data && <GardenForm contact={contact.data} />}
   </div>

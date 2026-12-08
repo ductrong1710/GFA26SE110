@@ -13,7 +13,7 @@ const items = [
   ['removalUnitPriceVnd', 'Tháo thiết bị', 'Thiết bị', 'thiết bị', 2],
   ['installationUnitPriceVnd', 'Lắp đặt thiết bị', 'Thiết bị', 'thiết bị', 3],
   ['relocationUnitPriceVnd', 'Di dời thiết bị', 'Thiết bị', 'thiết bị', 1],
-  ['configurationUnitPriceVnd', 'Cấu hình thiết bị', 'Zone', 'Zone', 1],
+  ['configurationUnitPriceVnd', 'Cấu hình thiết bị', 'Khu vực', 'Khu vực', 1],
 ]
 const money = value => value.toLocaleString('vi-VN') + ' VNĐ'
 
@@ -107,7 +107,7 @@ function TechnicalFeeEditor({ policy, latest, reload, close, saved }) {
       </label>
       {valid && <>
         <RatesTable caption="Xem trước biểu phí kỹ thuật" rates={rates} previous={baseline.rates} />
-        <p>Ví dụ tháo 2 thiết bị, lắp 3 thiết bị, di dời 1 thiết bị và cấu hình 1 Zone.</p>
+        <p>Ví dụ tháo 2 thiết bị, lắp 3 thiết bị, di dời 1 thiết bị và cấu hình 1 khu vực.</p>
         <dl className="technical-fee-preview">
           <div><dt>Tổng phí hiện hành</dt><dd>{originalTotal === null ? 'Vượt giới hạn' : money(originalTotal)}</dd></div>
           <div><dt>Tổng phí xem trước</dt><dd>{nextTotal === null ? 'Vượt giới hạn' : money(nextTotal)}</dd></div>
@@ -161,7 +161,7 @@ export default function TechnicalFees({ enabled }) {
         <li>Miễn phí kỹ thuật và di chuyển KTV khi thuê, lắp đặt thiết bị lần đầu.</li>
         <li>Áp dụng cho công việc thực tế phát sinh khi chuyển đổi cây trồng.</li>
         <li>Phí di dời đã bao gồm tháo và lắp lại cùng thiết bị.</li>
-        <li>Phí cấu hình tính một lần trên mỗi Zone trong cùng yêu cầu.</li>
+        <li>Phí cấu hình tính một lần trên mỗi khu vực trong cùng yêu cầu.</li>
       </ul>
     </SectionCard>
     <SectionCard title="Lịch sử biểu phí kỹ thuật">

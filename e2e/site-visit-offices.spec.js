@@ -27,7 +27,7 @@ test('office form layout and skip link remain usable after saving', async ({ pag
   await page.goto('/app/site-visit-offices')
   const form = page.getByRole('region', { name: 'Quản lý trụ sở' })
   await expect(form).toBeVisible()
-  const skip = page.getByRole('link', { name: 'Skip to content' })
+  const skip = page.getByRole('link', { name: 'Chuyển đến nội dung chính' })
   await expect(skip).not.toBeInViewport()
   await page.keyboard.press('Tab')
   await expect(skip).toBeFocused()

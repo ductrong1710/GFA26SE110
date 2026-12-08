@@ -33,23 +33,23 @@ export function validateMissionPlan(plan, state, workspace) {
   const errors = Array.from({ length: 8 }, () => [])
   const tello = isTello(state.uavs.find(u => u.id === Number(plan.uavId)))
   if (tello) errors[3].push(...telloPlanErrors(plan))
-  if (!workspace.farms.some(f => f.id === Number(plan.farmId))) errors[0].push('Select a farm.')
-  if (!plan.sensorIds.length) errors[1].push('Select sensor targets.')
-  if (plan.sensorIds.some(id => !state.sensorNodes.some(n => n.id === id && n.isActive && workspace.zones.some(z => z.id === n.zoneId && z.farmId === Number(plan.farmId))))) errors[1].push('Targets must be active sensors in this farm.')
-  if (plan.sensorIds.some(id => plan.points.filter(p => p.sensorIds.includes(id)).length !== 1)) errors[2].push('Assign each sensor to one collection point.')
-  if (tello && plan.points.some(p => !finite(p.x) || !finite(p.y))) errors[2].push('Enter measured forward/right coordinates for each Tello collection point.')
-  if (!plan.waypoints.length) errors[3].push('Define waypoints.')
+  if (!workspace.farms.some(f => f.id === Number(plan.farmId))) errors[0].push('Chọn nông trại.')
+  if (!plan.sensorIds.length) errors[1].push('Chọn cảm biến mục tiêu.')
+  if (plan.sensorIds.some(id => !state.sensorNodes.some(n => n.id === id && n.isActive && workspace.zones.some(z => z.id === n.zoneId && z.farmId === Number(plan.farmId))))) errors[1].push('Cảm biến mục tiêu phải đang hoạt động và thuộc nông trại này.')
+  if (plan.sensorIds.some(id => plan.points.filter(p => p.sensorIds.includes(id)).length !== 1)) errors[2].push('Gán mỗi cảm biến vào một điểm thu thập.')
+  if (tello && plan.points.some(p => !finite(p.x) || !finite(p.y))) errors[2].push('Nhập tọa độ phía trước / bên phải đã đo cho từng điểm thu thập Tello.')
+  if (!plan.waypoints.length) errors[3].push('Thiết lập điểm hành trình.')
   for (const w of plan.waypoints) {
-    if (tello && ['COLLECT', 'COLLECT_SENSOR'].includes(w.action) && !plan.points.some(p => p.id === Number(w.pointId))) errors[3].push('Select a collection point for each COLLECT waypoint.')
-    if (!finite(w.x) || !finite(w.y) || !finite(w.altitude) || Number(w.altitude) < 0) errors[3].push('Waypoints require coordinates and nonnegative altitude.')
-    if (w.coordinateType === 'GPS' && (Math.abs(Number(w.x)) > 90 || Math.abs(Number(w.y)) > 180)) errors[3].push('GPS coordinates are out of range.')
+    if (tello && ['COLLECT', 'COLLECT_SENSOR'].includes(w.action) && !plan.points.some(p => p.id === Number(w.pointId))) errors[3].push('Chọn điểm thu thập cho từng bước thu dữ liệu.')
+    if (!finite(w.x) || !finite(w.y) || !finite(w.altitude) || Number(w.altitude) < 0) errors[3].push('Điểm hành trình cần tọa độ và độ cao không âm.')
+    if (w.coordinateType === 'GPS' && (Math.abs(Number(w.x)) > 90 || Math.abs(Number(w.y)) > 180)) errors[3].push('Tọa độ GPS ngoài phạm vi.')
   }
-  if (plan.points.some(p => !plan.waypoints.some(w => ['COLLECT_SENSOR', 'COLLECT'].includes(w.action) && Number(w.pointId) === p.id))) errors[4].push('Each collection point needs a collection waypoint.')
-  if (!availableUavs(state, plan.farmId, plan.missionId).some(u => u.id === Number(plan.uavId))) errors[5].push('Select an available UAV rented to this farm.')
-  if (!availableGateways(state, plan.farmId, plan.uavId, plan.missionId).some(g => g.id === Number(plan.gatewayId))) errors[6].push('Select an active compatible gateway.')
-  if (!plan.name.trim() || plan.name.length > 150) errors[7].push('Enter a name of at most 150 characters.')
-  if (Boolean(plan.scheduledLocal) !== Boolean(plan.scheduledEndLocal)) errors[7].push('Enter both scheduled start and end times.')
-  if (plan.scheduledLocal && plan.scheduledEndLocal <= plan.scheduledLocal) errors[7].push('Scheduled end must follow start.')
+  if (plan.points.some(p => !plan.waypoints.some(w => ['COLLECT_SENSOR', 'COLLECT'].includes(w.action) && Number(w.pointId) === p.id))) errors[4].push('Mỗi điểm thu thập cần một bước thu dữ liệu.')
+  if (!availableUavs(state, plan.farmId, plan.missionId).some(u => u.id === Number(plan.uavId))) errors[5].push('Chọn thiết bị bay thuê còn khả dụng trong nông trại này.')
+  if (!availableGateways(state, plan.farmId, plan.uavId, plan.missionId).some(g => g.id === Number(plan.gatewayId))) errors[6].push('Chọn bộ thu tương thích đang hoạt động.')
+  if (!plan.name.trim() || plan.name.length > 150) errors[7].push('Nhập tên tối đa 150 ký tự.')
+  if (Boolean(plan.scheduledLocal) !== Boolean(plan.scheduledEndLocal)) errors[7].push('Nhập đủ giờ bắt đầu và kết thúc dự kiến.')
+  if (plan.scheduledLocal && plan.scheduledEndLocal <= plan.scheduledLocal) errors[7].push('Giờ kết thúc dự kiến phải sau giờ bắt đầu.')
   return errors.map(e => [...new Set(e)])
 }
 export function missionPlanProgress(mission, state) {
@@ -60,6 +60,6 @@ export function missionPlanProgress(mission, state) {
 }
 export function planFromMission(m) {
   const local = at => at ? new Date(Date.parse(at) + 7 * 3600000).toISOString().slice(0, 16) : ''
-  const points = m.waypoints.filter(w => m.targets.some(t => t.waypointId === w.id)).map(w => ({ id: w.id, name: `Waypoint ${w.sequenceNo}`, latitude: w.latitude, longitude: w.longitude, x: w.localX ?? '', y: w.localY ?? '', sensorIds: m.targets.filter(t => t.waypointId === w.id).map(t => t.sensorNodeId) }))
+  const points = m.waypoints.filter(w => m.targets.some(t => t.waypointId === w.id)).map(w => ({ id: w.id, name: `Điểm hành trình ${w.sequenceNo}`, latitude: w.latitude, longitude: w.longitude, x: w.localX ?? '', y: w.localY ?? '', sensorIds: m.targets.filter(t => t.waypointId === w.id).map(t => t.sensorNodeId) }))
   return { ...emptyMissionPlan(), missionId: m.id, flightAltitude: m.waypoints[0]?.altitudeM ?? 1, name: m.name, purpose: m.purpose ?? '', farmId: m.farm.id, zoneId: m.zone?.id ?? '', uavId: m.uav?.id ?? '', gatewayId: m.gateway?.id ?? '', sensorIds: m.targets.map(t => t.sensorNodeId), points, notes: m.operatorNotes ?? '', scheduledLocal: local(m.scheduledStartAt), scheduledEndLocal: local(m.scheduledEndAt), waypoints: m.waypoints.map(w => ({ id: w.id, coordinateType: finite(w.latitude) && finite(w.longitude) ? 'GPS' : 'RELATIVE', x: w.latitude ?? w.localX, y: w.longitude ?? w.localY, altitude: w.altitudeM, action: w.actionType ?? 'MOVE', pointId: points.some(p => p.id === w.id) ? w.id : '', holdSeconds: w.plannedHoldSeconds })) }
 }

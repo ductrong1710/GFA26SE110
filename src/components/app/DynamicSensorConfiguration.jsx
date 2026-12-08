@@ -1,3 +1,4 @@
+import { displayStatus } from '../../utils/vietnamese.js'
 import { useRef, useState } from 'react'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
@@ -38,10 +39,10 @@ export default function DynamicSensorConfiguration({ jobId, gateway, farmName, z
   const close = () => {
     if (!guard.current.pending && (!guard.current.dirty || window.confirm('Bỏ thay đổi cấu hình chưa lưu?'))) onClose()
   }
-  return <ManagementDialog title="Cấu hình firmware cảm biến" className="installation-connection-dialog" onClose={close} closeLabel="Đóng">
+  return <ManagementDialog title="Cấu hình phần mềm thiết bị cảm biến" className="installation-connection-dialog" onClose={close} closeLabel="Đóng">
     <div className="management-form" style={{ minHeight: 0, overflowY: 'auto' }}>
     <p>{farmName} · {zoneName} · Công việc #{jobId}</p>
-    <p>Sensor Gateway {gateway.serial}</p>
+    <p>Bộ thu cảm biến {gateway.serial}</p>
     <ApiState vietnamese {...query} />
     {query.data && <Editor view={query.data} path={path} guard={guard} setGuard={next => { guard.current = { ...guard.current, ...next } }}
       close={close} replaceData={query.replaceData} onSaved={onSaved} />}
@@ -104,20 +105,20 @@ function Editor({ view, path, guard, setGuard, close, replaceData, onSaved }) {
   }
   return <>
     <ConsultationDraftGuard isDirty={() => guard.current.dirty || guard.current.pending} title="Cấu hình cảm biến chưa lưu" />
-    <p>Node {view.sensorNodeCode ?? 'chưa liên kết'} · {view.boardType ?? 'chưa rõ board'} · Firmware {view.firmwareVersion ?? 'chưa báo cáo'}</p>
+    <p>Nút {view.sensorNodeCode ?? 'chưa liên kết'} · {view.boardType ?? 'chưa rõ bo mạch'} · phần mềm thiết bị {view.firmwareVersion ?? 'chưa báo cáo'}</p>
     <p>Lưu cấu hình chưa cấp quyền thu dữ liệu và chưa xác nhận thiết bị đã áp dụng.</p>
     {view.blockedReason && <p role="status">{view.blockedReason}</p>}
     {!view.canEdit && <p role="status">Chỉ KTV phụ trách trong giai đoạn lắp đặt được lưu cấu hình.</p>}
-    {!view.sensors.length && <p>Chưa có serial cảm biến trong Zone này.</p>}
+    {!view.sensors.length && <p>Chưa có số sê-ri cảm biến trong khu vực này.</p>}
     <form className="management-form" style={{ padding: 0 }} onSubmit={save}>
-      <fieldset disabled={pending || !view.canEdit}><legend>Cảm biến theo serial</legend>
+      <fieldset disabled={pending || !view.canEdit}><legend>Cảm biến theo số sê-ri</legend>
         {Object.values(draft).filter(sensor => !view.sensors.some(option => option.serialId === sensor.serialId)).map(sensor =>
           <p key={sensor.serialId}>{sensor.serial ?? sensor.serialId} không còn trong danh sách được chọn.
-            <button type="button" className={button} onClick={() => toggle(sensor, false)}>Bỏ serial khỏi bản nháp</button></p>)}
+            <button type="button" className={button} onClick={() => toggle(sensor, false)}>Bỏ số sê-ri khỏi bản nháp</button></p>)}
         {view.sensors.map(sensor => {
           const value = draft[sensor.serialId]
           return <fieldset key={sensor.serialId}><legend>{sensor.name} · {sensor.serial}</legend>
-            <p>{sensor.driverCode ?? 'Chưa chọn driver'} {sensor.driverVersion}</p>
+            <p>{sensor.driverCode ?? 'Chưa chọn trình điều khiển'} {sensor.driverVersion}</p>
             {sensor.unavailableReason && <p role="status">{sensor.unavailableReason}</p>}
             <label className="management-check"><input type="checkbox" checked={Boolean(value)} disabled={!sensor.available && !value}
               onChange={event => toggle(sensor, event.target.checked)} />Chọn {sensor.serial}</label>
@@ -126,7 +127,7 @@ function Editor({ view, path, guard, setGuard, close, replaceData, onSaved }) {
                 onChange={event => choosePin(sensor, pin, event.target.value)}>
                 {sensor.definition.pinConstraints[pin].map(item => <option key={item} value={String(item)}>{item === 'A0' ? item : 'GPIO ' + item}</option>)}
               </select></label>)}
-              {sensor.definition.measurements.map(item => <label key={item.measurementCode}>Channel {item.measurementCode}<input required
+              {sensor.definition.measurements.map(item => <label key={item.measurementCode}>Kênh đo {item.measurementCode}<input required
                 pattern="[A-Za-z][A-Za-z0-9_]{0,99}" value={value.channels[item.measurementCode] ?? ''}
                 onChange={event => edit(sensor.serialId, 'channels', { ...value.channels, [item.measurementCode]: event.target.value })} /></label>)}
               <label>Chu kỳ lấy mẫu (ms)<input type="number" required min={2000} max={86400000} step={1} value={value.samplingIntervalMs}
@@ -142,10 +143,10 @@ function Editor({ view, path, guard, setGuard, close, replaceData, onSaved }) {
       {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
       {(stale || conflict) && <p role="status">Dữ liệu đã thay đổi hoặc không còn tương thích. Bản nháp được giữ; đóng rồi mở lại để lấy phiên bản mới.</p>}
       <footer><button type="button" className={button} disabled={pending} onClick={close}>Đóng</button>
-        <button className={button + ' app-ui-button--primary'} disabled={pending || !view.canEdit || stale || conflict || !Object.keys(draft).length}>Lưu cấu hình firmware</button></footer>
+        <button className={button + ' app-ui-button--primary'} disabled={pending || !view.canEdit || stale || conflict || !Object.keys(draft).length}>Lưu cấu hình phần mềm thiết bị</button></footer>
     </form>
     <details><summary>Lịch sử cấu hình ({view.history.length})</summary>
-      {view.history.map(item => <section key={item.id}><h3>Phiên bản {item.version} · {item.status}</h3>
+      {view.history.map(item => <section key={item.id}><h3>Phiên bản {item.version} · {displayStatus(item.status)}</h3>
         <p>{new Date(item.savedAt).toLocaleString('vi-VN')} · Người lưu #{item.savedByUserId}</p>
         <p style={{ overflowWrap: 'anywhere' }}>SHA-256: {item.payloadHash}</p>
         {item.configuration.sensors.map(sensor => <div key={sensor.serialId}><p>{sensor.serial} · {sensor.driverCode} {sensor.driverVersion} · {sensor.samplingIntervalMs} ms</p>

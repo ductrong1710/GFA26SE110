@@ -15,9 +15,9 @@ const endpoint = '/api/crop-conversions'
 const statuses = { Consulting: 'Đang tư vấn và khảo sát', Planning: 'Chờ phương án thiết bị',
   PlanReview: 'Chờ duyệt phương án', EstimateOffered: 'Chờ xác nhận báo giá dự kiến', EstimateExpired: 'Báo giá đã hết hạn',
   EstimateDeclined: 'Khách từ chối – Chờ xử lý', Reconsulting: 'Đang tư vấn lại',
-  ReadyForFieldWork: 'Chờ xử lý công tác', ReadyWithoutFieldWork: 'Chờ Admin ghi nhận kết quả',
+  ReadyForFieldWork: 'Chờ xử lý công tác', ReadyWithoutFieldWork: 'Chờ quản trị viên ghi nhận kết quả',
   AwaitingOwnerResult: 'Chờ chủ vườn xác nhận kết quả',
-  AwaitingSettlement: 'Chờ Admin chốt quyết toán', AwaitingPayment: 'Chờ thanh toán chuyển cây',
+  AwaitingSettlement: 'Chờ quản trị viên chốt quyết toán', AwaitingPayment: 'Chờ thanh toán chuyển cây',
   Completed: 'Đã hoàn tất', Cancelled: 'Đã hủy', Exception: 'Cần xử lý ngoại lệ' }
 const planStatuses = { Draft: 'Bản nháp', Submitted: 'Chờ duyệt', Returned: 'Cần chỉnh sửa', Approved: 'Đã duyệt' }
 const estimateStatuses = { Offered: 'Chờ xác nhận', Accepted: 'Đã xác nhận', Expired: 'Đã hết hạn', Cancelled: 'Đã hủy', Declined: 'Đã từ chối' }
@@ -94,7 +94,7 @@ function CropFlexLimit({ balance }) {
 
 function DeviceList({ devices }) {
   return <DataTable vietnamese caption="Thiết bị đang thuê" rowKey="setupId" rows={devices}
-    columns={[{ key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Serial' },
+    columns={[{ key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' }, { key: 'serial', header: 'Số sê-ri' },
       { key: 'monthlyRentVnd', header: 'Đơn giá tháng', render: value => value == null ? 'Chưa đối chiếu được' : formatVnd(value) }]} />
 }
 
@@ -191,7 +191,7 @@ function PlanEditor({ detail, reload }) {
         <label>Ghi chú phương án<textarea maxLength={2000} value={notes} onChange={e => setNotes(e.target.value)} /></label>
         <button type="submit" value="preview" className="app-ui-button">Xem trước chi phí</button>{' '}
         <button type="submit" value="save" className="app-ui-button">Lưu nháp</button>{' '}
-        <button type="submit" value="submit" className="app-ui-button app-ui-button--primary" disabled={plan?.status !== 'Draft' || dirty}>Gửi Admin duyệt</button>
+        <button type="submit" value="submit" className="app-ui-button app-ui-button--primary" disabled={plan?.status !== 'Draft' || dirty}>Gửi quản trị viên duyệt</button>
       </fieldset>
       {busy && <p role="status">Đang xử lý…</p>}
       {error && <p role="alert">{error}</p>}
@@ -303,7 +303,7 @@ function ConversionDecisions({ detail, reload }) {
       {result?.snapshot.rentalDecreaseVnd > 0 &&
         <p>Chênh lệch tiền thuê giảm cần đối chiếu {formatVnd(result.snapshot.rentalDecreaseVnd)}.</p>}
       {result?.snapshot.devices?.length > 0 && <ul>{result.snapshot.devices.map(device =>
-        <li key={device.stockSerialId}>{device.name} · {device.sku} · Serial {device.serial}</li>)}</ul>}
+        <li key={device.stockSerialId}>{device.name} · {device.sku} · số sê-ri {device.serial}</li>)}</ul>}
       {result?.snapshot.actions?.length > 0 && <ul>{result.snapshot.actions.map(action =>
         <li key={action.setupId}>Thiết bị #{action.setupId} · {action.note}
           {action.latitude != null && ' · ' + action.latitude + ', ' + action.longitude}</li>)}</ul>}
@@ -551,7 +551,7 @@ export function CropConversionSurveyEditor({ detail, row, draft, editorHandle, p
       {error && <p role="alert">{error}</p>}
       <div>
         <button type="submit" className="app-ui-button" value="draft" formNoValidate disabled={busy}>Lưu bản nháp</button>{' '}
-        <button type="submit" className="app-ui-button app-ui-button--primary" value="send" disabled={busy || !canSubmit}>Gửi Admin duyệt</button>
+        <button type="submit" className="app-ui-button app-ui-button--primary" value="send" disabled={busy || !canSubmit}>Gửi quản trị viên duyệt</button>
       </div>
     </form>
   </SectionCard>

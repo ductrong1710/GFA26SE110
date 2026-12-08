@@ -27,7 +27,7 @@ export default function GoogleMapLinkInput({ label, value, onChange, error, disa
     <div className="office-map-row">
       <input id={inputId} required maxLength={2048} value={value ?? ''} disabled={disabled} placeholder="https://maps.app.goo.gl/..."
         aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined} onChange={event => { setHint(''); onChange(event.target.value) }} />
-      <button type="button" className="app-ui-button" disabled={disabled} onClick={paste}><Icon name="clipboard" size={15} />Dán link</button>
+      <button type="button" className="app-ui-button" disabled={disabled} onClick={paste}><Icon name="clipboard" size={15} />Dán liên kết</button>
     </div>
     {error && <p id={errorId} role="alert">{error}</p>}
     <OpenGoogleMaps />

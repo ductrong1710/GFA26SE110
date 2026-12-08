@@ -31,7 +31,6 @@ export function InstallationTripTimes({ trip }) {
 
 export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcceptance = false, vietnamese = false,
   requestedInstallationAt = job?.requestedInstallationAt, supplement = false, lockAppointment = false }) {
-  const label = (vi, en) => vietnamese ? vi : en
   const suggested = Date.parse(requestedInstallationAt) > Date.now() ? requestedInstallationAt : null
   const initialStart = supplement ? suggested : job?.scheduledAt ?? (requiresAcceptance ? suggested : null)
   const [values, setValues] = useState({ technicianId: job?.technicianId ?? '', scheduledAt: vietnamDateTimeInput(initialStart),
@@ -92,7 +91,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
         return
       }
       const row = await api.request(job ? `/api/installation-jobs/${job.id}/assignment` : `/api/installation-requests/${requestId}/jobs`, {
-        method: 'POST', toastMessage: requiresAcceptance ? 'Đã phân công. Chờ kỹ thuật viên tiếp nhận.' : label('Đã phân công kỹ thuật viên.', 'Technician assigned successfully.'),
+        method: 'POST', toastMessage: requiresAcceptance ? 'Đã phân công. Chờ kỹ thuật viên tiếp nhận.' : 'Đã phân công kỹ thuật viên.',
         body: { expectedRevision: job?.revision ?? 0, technicianId: Number(values.technicianId), scheduledAt: from.toISOString(),
           ...(requiresAcceptance && { trip }), note: values.note },
       })
@@ -135,20 +134,20 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       </button>
     </fieldset>{error && <p role="alert">{error}</p>}
   </form>
-  return <form className="management-form" onSubmit={save} aria-label={label('Lập lịch và phân công kỹ thuật viên', 'Installation assignment')}>
+  return <form className="management-form" onSubmit={save} aria-label={'Lập lịch và phân công kỹ thuật viên'}>
     <ApiState vietnamese={vietnamese} loading={technicians.loading} error={technicians.error &&
       (vietnamese ? { message: 'Không thể tải danh sách kỹ thuật viên.' } : technicians.error)} />
     {appointment && <ApiState vietnamese={vietnamese} {...availability} />}
-    <fieldset disabled={pending} className="management-form"><legend>{job ? label('Phân công lại hoặc đổi lịch', 'Reassign or reschedule') : label('Lập lịch lắp đặt', 'Schedule installation')}</legend>
-      <label>{label('Kỹ thuật viên', 'Technician')}<select required {...field('technicianId')}><option value="">{label('Chọn kỹ thuật viên', 'Choose active technician')}</option>
+    <fieldset disabled={pending} className="management-form"><legend>{job ? 'Phân công lại hoặc đổi lịch' : 'Lập lịch lắp đặt'}</legend>
+      <label>{'Kỹ thuật viên'}<select required {...field('technicianId')}><option value="">{'Chọn kỹ thuật viên'}</option>
         {selectedConflict && <option value={selectedConflict.id} disabled>{selectedConflict.fullName} · Đang bận</option>}
         {((appointment ? options : technicians.data) ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}</select></label>
-      <label>{label('Giờ hẹn lắp đặt', 'Appointment')}<input type="datetime-local" required {...field('scheduledAt')} /></label>
+      <label>{'Giờ hẹn lắp đặt'}<input type="datetime-local" required {...field('scheduledAt')} /></label>
       {conflict}
       {excluded}
-      <label>{label('Ghi chú nhiệm vụ', 'Assignment note')}<textarea required maxLength={2000} {...field('note')} /></label>
+      <label>{'Ghi chú nhiệm vụ'}<textarea required maxLength={2000} {...field('note')} /></label>
       <button type="submit" className="app-ui-button" disabled={!appointment || !validTechnician || availability.loading || !!availability.error}>
-        {job ? label('Lưu phân công', 'Save assignment') : label('Phân công kỹ thuật viên', 'Create installation job')}</button>
+        {job ? 'Lưu phân công' : 'Phân công kỹ thuật viên'}</button>
     </fieldset>{error && <p role="alert">{error}</p>}
   </form>
 }

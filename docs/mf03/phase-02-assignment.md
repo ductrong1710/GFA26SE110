@@ -1,0 +1,97 @@
+# Phase 2 · Admin xác định thiết bị và giao việc
+
+[Kế hoạch tổng và thứ tự triển khai](../MF03_IMPLEMENTATION_PLAN.md)
+
+**Đầu ra.** Admin đi từ hồ sơ đã báo tới một Service Job đúng thiết bị và KTV rảnh. Khi thiếu ứng viên, hồ sơ tiếp tục ở OPEN với lý do rõ ràng.
+
+**Điều kiện bắt đầu.** Đã có incident hợp lệ ở Phase 1. Ca hồi quy có hai Admin, hai KTV, lịch lắp đặt, lịch dịch vụ và chuyến đã đi chưa về.
+
+## Điểm vào trong mã nguồn
+
+- BE `src/FarmMonitoring.Infrastructure/Repositories/Maintenance/ServiceJobRepository.cs`, `ReportableRentalEquipment.cs`, `TechnicianCalendar.cs`, `OperationsRepository.cs`, `MaintenanceDueRepository.cs`.
+- FE `src/components/app/ServiceJobAssignmentForm.jsx` đang dùng `/api/installation-jobs/technicians`. API `GET /api/operations/available-technicians` đã trả người rảnh, người bận và lý do.
+- Worker kiểm lịch legacy để tạo job. Lịch Zone điện tử nhắc hạn qua occurrence. Thời điểm làm việc kiểm theo ngày Việt Nam.
+
+## Task theo thứ tự thực hiện
+
+<a id="mf03-09"></a>
+
+### MF03-09 · Trả các assignment legacy hợp lệ của Farm
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| BE | P1 | Partial | 04 | 2–3 giờ |
+
+**Vị trí và dữ liệu.** `DeviceIncidentsController.cs`, `DeviceIncidentService.cs`, `IDeviceIncidentRepository.cs`, `DeviceIncidentRepository.cs`, điều kiện tại `ServiceJobRepository.AssignAsync`.
+
+**Các bước**
+
+1. Bổ sung `GET /api/device-incidents/{id}/eligible-assignments` cho Admin, trả ID assignment, mã thiết bị và tên, có phân trang.
+2. Dùng cùng truy vấn điều kiện với lệnh tạo job cho incident chưa rõ thiết bị; loại assignment đã trả, hợp đồng đã kết thúc và tài sản có liên kết điện tử chồng lấn.
+
+**Nghiệm thu.** Kết quả chỉ thuộc Farm sự cố; tạo job vẫn tái kiểm quyền và tình trạng thiết bị lúc ghi.
+
+**Kiểm thử hoặc bằng chứng.** Integration test với hai Farm, assignment vừa bị trả, danh sách rỗng, Owner/KTV gọi trực tiếp.
+
+<a id="mf03-10"></a>
+
+### MF03-10 · Admin chọn thiết bị đã xác định
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| FE | P1 | Todo | 09 | 1–3 giờ |
+
+**Vị trí và dữ liệu.** `ServiceJobAssignmentForm.jsx`, chi tiết incident; POST `/api/device-incidents/{id}/jobs`.
+
+**Các bước**
+
+1. Chỉ tải danh mục khi sự cố chưa có thiết bị và Admin mở phần giao việc. Chuyển lựa chọn hợp lệ thành `rentalDeviceAssignmentId`.
+2. Incident đã xác định thiết bị thì hiển thị thông tin backend. Danh mục thay đổi khi lưu thì giữ ghi chú, tải lại và yêu cầu chọn lại.
+
+**Nghiệm thu.** Không có ứng viên hiển thị nguyên nhân; không tạo job rỗng hoặc gắn serial điện tử vào trường assignment legacy.
+
+**Kiểm thử hoặc bằng chứng.** Vitest `device-incidents` và `service-jobs`, Edge kiểm ca Admin có/không có ứng viên.
+
+<a id="mf03-11"></a>
+
+### MF03-11 · Lọc KTV rảnh bằng thời gian thực sự sẽ lưu
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| FE | P0 | Partial | 01 | 2–3 giờ |
+
+**Vị trí và dữ liệu.** `ServiceJobAssignmentForm.jsx`, `OperationsController.Available`, `ServiceJobAssignmentRequest`.
+
+**Các bước**
+
+1. Để Admin nhập giờ hẹn tương lai và giờ cuối tùy chọn. Với thời lượng mặc định, dùng hai giờ như Backend. Kiểm giới hạn 24 giờ theo validator.
+2. Gọi `available-technicians` bằng đúng khoảng trên; khi đổi lịch, truyền `excludeType=SERVICE` và `excludeId`. Hủy lựa chọn đã hết hợp lệ khi khoảng giờ thay đổi.
+3. Khi lưu gặp `409`, giữ form và tải lại người rảnh. Backend tiếp tục kiểm xung đột dưới khóa.
+
+**Nghiệm thu.** KTV có lịch lắp, lịch dịch vụ hoặc chuyến chưa về không thể được chọn cho khung xung đột. Form hiển thị giờ Việt Nam.
+
+**Kiểm thử hoặc bằng chứng.** Vitest cho tải, rỗng, bận và đổi giờ nhanh; Edge cho hai Admin giành cùng lịch. Ba mốc đi/đến/về bắt buộc thuộc MF03-32.
+
+<a id="mf03-12"></a>
+
+### MF03-12 · Kiểm tranh lịch và hai nguồn bảo trì
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| Test | P0 | Partial | 10, 11 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** `TechnicianCalendar`, `ServiceJobRepository`, `MaintenanceDueRepository`; BE `MaintenanceDueTests.cs`, `OperationalWorkflowTests.cs`.
+
+**Các bước**
+
+1. Dùng hai kết nối gửi cạnh tranh cùng incident và cùng KTV. Thử revision cũ, một ngày Việt Nam dù giờ hẹn không chồng nhau, chuyến chưa về HQ và tài khoản KTV khác.
+2. Chạy worker hai lần với đồng hồ test. Kiểm job và occurrence trên lịch thiết bị legacy; trên lịch Zone điện tử kiểm occurrence và thông báo nhắc.
+
+**Nghiệm thu.** Mỗi incident có tối đa một job; mỗi lịch có đúng hiệu ứng theo loại. Không sinh thêm bản ghi trên lần worker lặp.
+
+**Kiểm thử hoặc bằng chứng.** Ghi trạng thái HTTP, số bản ghi, người nhận trong mailbox tạm. Kiểm regress lịch lắp/thu hồi theo ca tích hợp hiện có.
+
+## Bàn giao
+
+Bàn giao ca Admin giao thành công, ca hết thiết bị hợp lệ và ca tranh lịch. Phase 3 dùng job ASSIGNED và KTV đúng người để chạy xuyên suốt.
+

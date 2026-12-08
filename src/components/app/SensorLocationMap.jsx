@@ -11,7 +11,6 @@ const point = (lat, lng) => lat !== '' && lat != null && lng !== '' && lng != nu
   ? [Number(lat), Number(lng)] : null
 
 export default function SensorLocationMap({ latitude, longitude, farm, zone, onChange, onLocation, disabled, vietnamese = false }) {
-  const tr = (vi, en) => vietnamese ? vi : en
   const container = useRef(null)
   const mapRef = useRef(null)
   const marker = useRef(null)
@@ -64,15 +63,15 @@ export default function SensorLocationMap({ latitude, longitude, farm, zone, onC
     }
     return () => { layers.forEach(layer => layer.remove()) }
   }, [farm?.id, zone?.id, boundaries])
-  return <section className="sensor-location-picker" aria-label={tr('Vị trí thiết bị', 'Sensor location')}>
-    <h3>{tr('Vị trí thiết bị', 'Sensor location')}</h3>
-    <p>{tr('Chọn vị trí trên bản đồ, dùng GPS hoặc nhập tọa độ.', 'Click the map to select the sensor position, or enter Latitude and Longitude in the form. Current location centers the map; click to confirm the sensor position.')}</p>
+  return <section className="sensor-location-picker" aria-label={'Vị trí thiết bị'}>
+    <h3>{'Vị trí thiết bị'}</h3>
+    <p>{'Chọn vị trí trên bản đồ, dùng GPS hoặc nhập tọa độ.'}</p>
     <CurrentLocationControl mapRef={mapRef} vietnamese={vietnamese}
       onLocation={vietnamese && !disabled ? onLocation ?? onChange : undefined} />
-    <div className="boundary-map" ref={container} aria-label={tr('Bản đồ vị trí thiết bị', 'Sensor location map')} />
-    <p>{tr('Nét liền xanh là ranh giới trang trại. Nét đứt vàng là ranh giới khu vực.', 'Farm: solid green outline · Selected zone: dashed amber outline. Boundaries are read-only.')}</p>
-    {!farm?.boundary && <p>{tr('Trang trại chưa có ranh giới được ghi nhận.', 'The selected farm has no recorded boundary.')}</p>}
-    {zone && !zone.boundary && <p>{tr('Khu vực chưa có ranh giới xác minh.', 'The selected zone has no recorded boundary.')}</p>}
-    <button type="button" className="app-ui-button" disabled={disabled} onClick={() => onChange({ latitude: '', longitude: '' })}>{tr('Xóa vị trí', 'Clear location')}</button>
+    <div className="boundary-map" ref={container} aria-label={'Bản đồ vị trí thiết bị'} />
+    <p>{'Nét liền xanh là ranh giới trang trại. Nét đứt vàng là ranh giới khu vực.'}</p>
+    {!farm?.boundary && <p>{'Trang trại chưa có ranh giới được ghi nhận.'}</p>}
+    {zone && !zone.boundary && <p>{'Khu vực chưa có ranh giới xác minh.'}</p>}
+    <button type="button" className="app-ui-button" disabled={disabled} onClick={() => onChange({ latitude: '', longitude: '' })}>{'Xóa vị trí'}</button>
   </section>
 }

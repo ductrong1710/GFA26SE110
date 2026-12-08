@@ -52,7 +52,7 @@ test('Breadcrumb thanh toán giữ URL cấp cha và tên động sau F5', async
   await expect(trail.getByRole('link')).toHaveAttribute('href', '/app/payments')
   for (const width of [390, 768, 1440]) {
     await page.setViewportSize({ width, height: 850 })
-    await expect(header.getByRole('button', { name: /^Account:/ })).toBeVisible()
+    await expect(header.getByRole('button', { name: /^Tài khoản:/ })).toBeVisible()
     await expect(header.locator('.app-current-page-icon')).toBeVisible()
     await expect(header.getByRole('navigation', { name: 'Đường dẫn' })).toHaveCount(0)
     const bounds = await page.locator('.app-workspace').evaluate(workspace => {

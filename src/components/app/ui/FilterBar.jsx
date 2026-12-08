@@ -1,6 +1,6 @@
 import '../../../styles/app-ui.css'
 
-export default function FilterBar({ children, actions, onSubmit, label = 'Filter data', className = '', ...props }) {
+export default function FilterBar({ children, actions, onSubmit, label = 'Lọc dữ liệu', className = '', ...props }) {
   return <form {...props} className={`app-ui app-ui-filter-bar ${className}`} aria-label={label}
     onSubmit={(event) => { event.preventDefault(); onSubmit?.(event) }}>
     <div className="app-ui-filter-fields">{children}</div>

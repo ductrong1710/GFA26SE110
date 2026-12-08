@@ -180,7 +180,7 @@ function ApprovedRentalDetails({ proposal }) {
       <div><dt>Tổng phí CropFlex</dt><dd>{formatVnd(proposal.cropFlexFeeVnd)}</dd></div>
       <div><dt>Tổng chi phí thuê</dt><dd>{formatVnd(proposal.totalVnd)}</dd></div>
     </dl>
-    {proposal.planConfirmedAt && <p>Admin #{proposal.planConfirmedByUserId} duyệt báo cáo lúc {displayTime(proposal.planConfirmedAt)}.</p>}
+    {proposal.planConfirmedAt && <p>Quản trị viên #{proposal.planConfirmedByUserId} duyệt báo cáo lúc {displayTime(proposal.planConfirmedAt)}.</p>}
     {(proposal.zones ?? []).map(zone => <details className="consultation-proposal__zone" key={zone.sourceZoneKey}>
       <summary>{zone.name} · {formatVnd(zone.totalVnd)}</summary>
       <dl className="consultation-visit__facts">
