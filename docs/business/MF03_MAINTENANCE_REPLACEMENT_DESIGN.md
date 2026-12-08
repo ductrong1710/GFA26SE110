@@ -883,6 +883,23 @@ Mỗi ca dưới đây có kỳ vọng cho Backend, Frontend và E2E. Chạy Bac
 
 **Nguồn truy vết.** Chạy harness với `E2E_SERVICE_CLOSURE_FIXTURE=1`, `E2E_BROWSER=msedge` và tùy chọn `-PaidBrowserTests`. Ảnh Admin 1440 px, KTV 768 px và Owner 390 px ở FE `.local/paid-browser-farm_auth_tests_8fb561a7e68e6d30/`. Thiết bị, chứng từ và phép kiểm hiện trường dùng dữ liệu mẫu. Phần cứng thật còn `UNVERIFIED`. Ca giấy có bằng chứng riêng ở [MF03-15](#mf03-15). [Runner Backend](../../tests/FarmMonitoring.PaidBrowser/Program.cs)
 
+<a id="mf03-31"></a>
+
+### MF03-31 · Diễn tập nâng cấp và quay về FE cũ · `TESTED`
+
+**Tiền điều kiện.** QA chạy harness trên PostgreSQL tạm. Fixture chuẩn bị Owner, quyền Farm, hợp đồng giấy và hợp đồng điện tử có serial lắp. Ca Edge xác minh mã lượt chạy trên API trực tiếp và proxy FE, tên DB và cổng PostgreSQL trước khi ghi. API gốc dùng SMTP giả loopback, API hiện hành dùng TestMailbox.
+
+1. Dựng schema `20261207120000_Mf01ReturnVisitScope` ở mốc FE `3f29b01b`, BE `5473f66d`. Seed ba sự cố cũ theo Farm, hợp đồng giấy và serial điện tử. Owner mở báo cáo 1 đã bị trả của công việc `REWORK`, revision 7.
+2. Nâng DB tới `20261208101253_Mf03MaterialDisposition` và khởi động API ở mốc `58cfde1d`. Trên FE gốc, Owner chọn hợp đồng giấy, thiết bị và nhập mô tả. API trả `201 OPEN`. Số sự cố tăng từ 3 lên 4.
+3. Trên FE `cca027a2`, Owner đọc sự cố vừa tạo rồi báo theo Farm với mô tả và triệu chứng mất dữ liệu. API trả `201`, ghi sự cố thứ 5 cùng `DATA_LOSS`.
+4. Phục vụ lại đúng bundle FE gốc với API và schema sau nâng cấp. Owner mở được báo cáo cũ và sự cố số 5. DB còn đủ 5 sự cố và giữ mã triệu chứng mới.
+
+**Quyền và đối soát.** Ở cả ba lượt sau migration, Owner đọc lịch sử kho Admin nhận HTTP `403`. Yêu cầu đọc không ghi dữ liệu. Owner xem được lịch sử báo cáo qua công việc liên quan. Cuối mỗi lượt, số hàng và hash của 24 hàng lịch sử trên 10 bảng trùng với baseline theo các cột gốc. Có đủ 43 định nghĩa khóa ngoại cũ trong 45 khóa ngoại đã xác thực sau migration. Tồn giữ 1 `Available` và 4 `Issued`, một bút toán lắp đặt, 0 phiếu vật tư dịch vụ và 0 bút toán có liên kết serial vật tư dịch vụ sau migration.
+
+**Bằng chứng ngày 09/12/2026.** Edge đạt 4/4 lượt trên API thật, cùng DB tạm `farm_auth_tests_fad8df19c6bde086`. Bốn tệp `upgrade-evidence.json` và năm ảnh ở FE `.local/paid-browser-farm_auth_tests_fad8df19c6bde086/`, chia theo `baseline`, `old-client`, `current`, `rollback`. Kích thước tương ứng là 1440, 1440, 390 và 768 px. Từ FE, chạy `./scripts/Test-Mf03Upgrade.ps1 -BackendPath '../GFA26SE110-backend'`. Hướng dẫn demo và giới hạn của ca tổng MF03-27 nằm ở FE `docs/mf03/phase-06-acceptance.md`, mục Bàn giao. Phần cứng thực địa còn `UNVERIFIED`, các quyết định MF03-32–35 còn `PENDING`. [Runner diễn tập](../../tests/FarmMonitoring.PaidBrowser/UpgradeRehearsal.cs)
+
+**Đối chiếu đặc tả.** Bước này bổ sung công cụ và bằng chứng nghiệm thu cho quy tắc báo sự cố, đọc lịch sử công việc và quyền kho đã ban hành. Hợp đồng API, luồng MF01 và tích hợp MF02 tiếp tục áp dụng đặc tả hiện hành. [MF01 UC-028](MF01_BUSINESS_WORKFLOWS.md#uc-028) · [Business Rules](BUSINESS_RULES.md) · [API](../api/API.md)
+
 ## 20. Checklist bàn giao cho thành viên MF03
 
 - [ ] Audit lại Backend, Frontend và các thay đổi đang có tại checkout trước khi code. Xác nhận DTO, quyền, loại hợp đồng, route và dữ liệu dở dang. Đọc MF01 UC-013/014/018/019/020/022/028, MF02, Business Rules, API và các ca tích hợp ở mục 15–16.

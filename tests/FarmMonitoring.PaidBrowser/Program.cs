@@ -32,7 +32,8 @@ Environment.SetEnvironmentVariable("SMARTFARM_TEST_RUN_ID", Guid.NewGuid().ToStr
 var mailbox = Environment.GetEnvironmentVariable("E2E_MAILBOX");
 if (!Directory.Exists(mailbox)) throw new InvalidOperationException("Run through the disposable PostgreSQL browser harness.");
 var serviceClosure = Environment.GetEnvironmentVariable("E2E_SERVICE_CLOSURE_FIXTURE") == "1";
-var incidents = serviceClosure || Environment.GetEnvironmentVariable("E2E_INCIDENT_FIXTURE") == "1";
+var upgradeBaseline = Environment.GetEnvironmentVariable("E2E_UPGRADE_BASELINE");
+var incidents = upgradeBaseline is not null || serviceClosure || Environment.GetEnvironmentVariable("E2E_INCIDENT_FIXTURE") == "1";
 var monitoring = Environment.GetEnvironmentVariable("E2E_MONITORING_FIXTURE") == "1";
 var returnVisit = Environment.GetEnvironmentVariable("MF03_RETURN_VISIT_FIXTURE") == "1";
 var publicConsultation = Environment.GetEnvironmentVariable("E2E_PUBLIC_CONSULTATION_FIXTURE") == "1";
@@ -43,6 +44,7 @@ var farmScenario = Environment.GetEnvironmentVariable("B942_FARM_FIXTURE") == "1
     ? new OnlineConsultationReportTests() : null;
 await using var factory = farmScenario?.BrowserFixtureFactory ?? new ApiFactory
 {
+    InitialMigration = upgradeBaseline is null ? null : UpgradeRehearsal.PreviousMigration,
     EnableFarmRentalTesting = publicConsultation,
     SeedAccountDomain = incidents ? "example.test" : "example.com",
     SeedAccounts = incidents || monitoring || balance || deposit || returnVisit, EmailObserver = message =>
@@ -119,12 +121,11 @@ using var app = factory.WithWebHostBuilder(builder =>
     });
 });
 app.UseKestrel(options => options.Listen(IPAddress.Loopback, 5191));
-app.StartServer();
 Console.WriteLine($"Paid E2E PostgreSQL 127.0.0.1:{source.Port}/{database}, migration {factory.InitialMigration}");
 var runner = new ProcessStartInfo("node") { WorkingDirectory = args[0] };
 foreach (var arg in new[] { "node_modules/@playwright/test/cli.js", "test", "--config", args[1], "--reporter", "list",
     "--output", Path.Combine(args[0], ".local", "paid-browser-" + database),
-    serviceClosure ? "service-closure.spec.js" : incidents ? "incident-sources.spec.js" : farmScenario is not null ? "b942-farm-live.spec.js" :
+    upgradeBaseline is not null ? "mf03-upgrade.spec.js" : serviceClosure ? "service-closure.spec.js" : incidents ? "incident-sources.spec.js" : farmScenario is not null ? "b942-farm-live.spec.js" :
         returnVisit ? "return-visit-scheduling.spec.js" : publicConsultation ? "public-consultation.spec.js" :
         siteVisitUi ? "site-visit-docker.spec.js" :
         balance ? "b942-balance-live.spec.js" :
@@ -164,7 +165,7 @@ if (incidentSetup is not null)
 {
     var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
     runner.Environment["E2E_INCIDENT_CONTEXT"] = JsonSerializer.Serialize(incidentSetup, json);
-    if (!serviceClosure)
+    if (!serviceClosure && upgradeBaseline is null)
         runner.Environment["E2E_INCIDENT_MAINTENANCE"] = JsonSerializer.Serialize(await incidentSetup.PrepareMaintenanceAsync(factory), json);
 }
 if (monitoringSetup is not null)
@@ -173,6 +174,9 @@ if (monitoringSetup is not null)
     runner.Environment["E2E_MONITORING_OWNER"] = "owner@example.com";
     runner.Environment["E2E_MONITORING_OWNER_PASSWORD"] = "Test-password-123!";
 }
+if (upgradeBaseline is not null)
+    return await UpgradeRehearsal.RunAsync(factory, runner, upgradeBaseline, () => app.StartServer());
+app.StartServer();
 using var browser = Process.Start(runner)!;
 await browser.WaitForExitAsync();
 if (browser.ExitCode != 0 || serviceClosure || returnVisit || notificationScroll || staffNotices || monitoring || balance || deposit || siteVisitUi || farmScenario is not null)
