@@ -922,6 +922,43 @@ Các quyết định sau có trạng thái `BLOCKED_BY_BUSINESS_DECISION` đối
 6. **Thực thu lệch và hồ sơ tồn đọng.** Admin và phụ trách kho chốt quyền ghi nhận giữa KTV và người nhận, thời hạn theo dõi serial mất/chưa thu, điều kiện kiểm tra và đưa thiết bị về khả dụng, căn cứ đóng/xử lý phần còn thiếu. Trong khi chờ, giữ thiết bị lỗi hoặc chưa thu ngoài khả dụng.
 7. **Chuyển tiếp hồ sơ đã mở.** Chủ nghiệp vụ và nhóm MF03 chốt mốc áp dụng điện tử, hồ sơ đang ở `EXECUTED`, `REPORT_SUBMITTED`, `OWNER_CONFIRMED` hoặc `REWORK` đi tiếp luồng cũ hay mở vòng mới có đối soát. Cần quy tắc cho lịch sử giấy, bằng chứng trước mốc chuyển, báo cáo/plan dở dang và cách xử lý serial đã thay ngoài hiện trường. Giữ khả năng đọc dữ liệu cũ và quyết định đã ghi.
 
+<a id="mf03-35"></a>
+
+### MF03-35 · Bàn giao chuyến dịch vụ bổ sung và đối soát vật tư
+
+**Phạm vi bàn giao.** Luồng ở mục 9 và 12 đã có thiết kế (`DESIGNED`). Phiếu 35 ghi đầu vào MF03 cung cấp, chính sách cần bên tiếp nhận xác nhận và hai ca nghiệm thu. Quyền thực thu, tiêu chuẩn trả về tồn khả dụng và chính sách hợp đồng ngoại lệ còn `PENDING` theo mục 21.1, 21.2 và 21.6.
+
+**Dữ liệu đang có.** Mỗi dòng serial trên chi tiết phiếu vật tư cho biết SKU, thiết bị và `issueMovementId` nếu đã xuất. Khi đổi KTV hoặc đóng việc, phiếu đã xuất có thể có `ReconciliationRequired` ở cấp phiếu. Chứng từ xuất và cờ đối soát đều thiếu người nhận, mốc thực nhận và kết quả kiểm từng serial. Ca thay cùng SKU có bằng chứng tháo/lắp riêng ở MF03-34. [Xuất serial](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/ServiceMaterialRepository.Serials.cs) · [Đối soát khi đổi người hoặc đóng việc](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/ServiceMaterialRepository.Lifecycle.cs) · [Thay cùng SKU](#mf03-34)
+
+**Trình tự theo thiết kế.** KTV đang phụ trách một `ServiceJob` còn mở, có phạm vi công việc xác định. Owner xem tiến độ trong phạm vi hồ sơ. Admin điều phối chuyến. Vai trò ký nhận hàng và cho phép nhập lại tồn chờ phụ trách kho xác nhận.
+
+1. KTV ghi kết quả từng hạng mục, bằng chứng đã sửa/đã kiểm, phần còn lỗi, lý do dừng, thiết bị ở Farm hay mang về, nhu cầu SKU/số lượng và khoảng quay lại đề xuất nếu có. Lấy Farm, Zone, KTV và các serial đã xuất từ hồ sơ. Khi còn hạng mục chưa đạt, lưu báo cáo tiến độ và giữ sự cố mở.
+2. KTV đối chiếu bảng kê của lượt, gồm serial đã xuất và serial lỗi đã tháo theo cặp thay. Mỗi serial có đúng một tình trạng. Ghi giờ về HQ thực tế và chênh lệch của từng dòng. Người nhận ghi riêng thời điểm nhận, serial thực nhận, tình trạng, người giao và chứng từ. Lần kiểm định có người, mốc và kết quả riêng.
+3. Admin kiểm lượt trước đã về thực tế, lịch KTV, quyền tại Farm, hạng mục còn mở và phiếu cấp cho lượt mới. Tạo lượt kế tiếp trên cùng công việc. Giữ số lượt, KTV, ba mốc lịch và liên kết vật tư riêng. Kiểm lại điều kiện khi lưu để hai Admin cùng thao tác chỉ tạo một lượt. Lịch sử, vật tư và bằng chứng lượt trước vẫn tra được.
+4. KTV hoàn thành hạng mục còn lại, kiểm lại phần bị ảnh hưởng khi đổi cấu hình. Chuyển nghiệm thu theo MF03-33/34 khi đủ bằng chứng. Quyết định cuối liên kết đúng phiên bản báo cáo. Dòng kho chưa đủ chứng từ tiếp tục được theo dõi sau khi công việc đóng.
+
+**Ma trận xử lý.** Các thông báo trong bảng là nội dung dự kiến để nghiệm thu. Bằng chứng ở cột cuối là dữ liệu phải đối chiếu trong cùng một lượt kiểm.
+
+| Tình huống và thông báo dự kiến | Người xử lý, dữ liệu MF03 và bước tiếp | Điểm tích hợp và bằng chứng cần có |
+|---|---|---|
+| Thiếu spare · “Còn hạng mục cần xử lý.” | KTV ghi hạng mục đã đạt, hạng mục còn lỗi, lý do và lượng thiếu. Admin lập lịch bổ sung sau mốc về thực tế. | T08 · Một sự cố, một công việc, hai lượt. Có bằng chứng lượt đầu, lịch lượt sau, phiếu cấp đúng lượt và kết quả kiểm trước nghiệm thu. |
+| Serial đã lắp · “Thiết bị đang lắp tại Farm.” | KTV đối chiếu serial mới với cặp thay, Farm và Zone. Dòng này ghi nhận ở Farm. | T10 · Đối chiếu chứng từ xuất và bản ghi lắp MF03-34. Số bút toán nhập lại cho serial đang lắp bằng 0. |
+| Spare tốt chưa dùng · “Chờ kho xác nhận thực nhận.” | KTV kê đúng serial đã xuất. Người nhận đối chiếu thực tế. Kho đánh giá điều kiện khả dụng theo quyết định 21.6. | T10 · Đối chiếu lần xuất và biên nhận. Chỉ một lần tăng tồn sau khi đủ điều kiện, kể cả gửi lại. |
+| Serial lỗi đã tháo · “Thiết bị lỗi chờ kiểm tra.” | KTV dẫn cặp tháo/lắp và nơi đang giữ. Kho ghi thực nhận và chuyển chờ kiểm/sửa. | T10 · Serial cũ có nguồn từ lần tháo. Có thể tra riêng giờ nhận và kết quả kiểm. Hàng lỗi ở ngoài tồn khả dụng. |
+| Thiếu hoặc nhận trễ · “Còn serial chưa nhận.” | KTV ghi serial dự kiến, vị trí cuối và lý do nếu biết. Người nhận bổ sung bằng chứng trên đúng dòng còn mở. | T10 · Đối chiếu tồn tại mốc về HQ và mốc nhận muộn. Nhận từng phần chỉ cập nhật serial thực nhận. Hạn theo dõi chờ 21.6. |
+| Mất, hỏng không thu được hoặc nghi bị tráo · “Cần đối chiếu serial và hiện trạng.” | KTV ghi riêng serial dự kiến, mã thực thấy và bằng chứng. Admin chuyển kho xác minh. Giữ dòng dự kiến còn thiếu tới khi có quyết định. | Kho đối chiếu người giữ và chứng từ. Serial thay thế ngoài bảng kê không tạo movement. Căn cứ đóng thiếu và trách nhiệm thiệt hại chờ 21.1/21.6. |
+| Vật tư không quản lý theo serial · “Chưa có nguồn tồn cho vật tư này.” | KTV ghi nhu cầu, đơn vị và lượng. Admin chuyển phụ trách kho xác định danh mục và nguồn tồn. | Kho cung cấp cách truy vết cấp/hoàn theo lượng. Đối chiếu nhu cầu với chứng từ trước khi triển khai. Phiếu serial chỉ dùng cho hàng có serial thật. |
+| Thiết bị mượn · “Chờ quyết định cho mượn.” | Admin ghi nhu cầu và đầu việc còn mở. Chủ nghiệp vụ và phụ trách hợp đồng xác định người duyệt, hạn trả và căn cứ thu hồi. | Cần quyết định liên kết hồ sơ, serial cho mượn, người giữ và mốc trả. Trong khi chờ, thiết bị mượn chưa được cấp quyền vận hành. |
+| Đề xuất khác SKU · “Cần duyệt phương án thay khác SKU.” | Admin ghi SKU gốc, SKU đề xuất, lý do và phạm vi ảnh hưởng. Chuyển phụ trách hợp đồng xét tương thích và điều kiện điều chỉnh. | Đối chiếu phương án được duyệt, yêu cầu sửa hợp đồng và lần kiểm đúng SKU. Luồng thay cùng SKU chỉ nhận spare đúng SKU. |
+| Bồi thường · “Chờ quyết định xử lý thiệt hại.” | Admin ghi sự kiện, chứng từ và liên kết serial/hạng mục. Chủ nghiệp vụ cùng phụ trách hợp đồng xác định trách nhiệm, căn cứ và người duyệt khoản tiền. | Cần quyết định truy về sự kiện và chứng từ tài chính nếu phát sinh. Khi chờ, giá và kỳ thuê giữ theo hợp đồng hiện hành. |
+
+**Ngoại lệ khi ghi.** Nếu lượt trước chưa về, báo “Chuyến trước chưa xác nhận về HQ.” Admin kiểm mốc thực tế rồi xét lịch lại. Nếu lịch bị giữ, Admin chọn KTV hoặc giờ khác. Cả hai trường hợp giữ số lượt hiện tại. Với serial trùng, ngoài bảng kê hoặc sai công việc, báo “Vui lòng đối chiếu lại danh sách serial.” KTV sửa toàn bộ bảng kê trước khi ghi. Nếu revision cũ, người thao tác tải lại đúng lượt và đối chiếu bản nháp. Lỗi giữa giao dịch hoàn tác cả lần ghi. Gửi lại sau khi đã thành công phải trả được kết quả cũ. Các trường hợp này cần kiểm số lượt và số movement trước/sau.
+
+**Điều kiện bàn giao tiếp.** Phụ trách kho cùng Admin xác nhận bằng văn bản ai ký thực nhận, ai cho phép khả dụng, bằng chứng kiểm, thời hạn theo dõi và căn cứ đóng thiếu. Chủ nghiệp vụ cùng phụ trách hợp đồng xác nhận phạm vi vật tư, quyền cho mượn/đổi SKU/bồi thường, thời hạn mượn và trường hợp điều chỉnh hợp đồng. MF03 cần tham chiếu quyết định, chứng từ, serial, lượt và trạng thái từ bên sở hữu mỗi nghiệp vụ. Đầu mối lịch dùng chung cần xác nhận cách nhận nguồn `ServiceJob` cho chuyến và lịch bận quy định tại mục 14.1.
+
+**Mức kiểm chứng.** Đã đối chiếu mã cấp vật tư và vòng đời phiếu. Chuyến dịch vụ nhiều lượt và bảng kê thực nhận theo chuyến còn chờ triển khai. T08/T10 ở mục 19 là ca `UNVERIFIED` cho MF03-35. Khi có tích hợp, chạy trên API và DB tạm, lưu ID công việc, từng lượt, revision, ảnh màn theo vai trò, chứng từ xuất/nhận và chênh lệch tồn theo serial. Kiểm cả gửi lặp, sai người, sai lượt và nhận sau khi đóng việc.
+
+
 <a id="mf03-34"></a>
 
 ### MF03-34 · Mốc vận hành khi thay serial cùng SKU · `IMPLEMENTED`
