@@ -1,0 +1,107 @@
+[
+  {
+    "tc": "TC-225",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330024898",
+    "source": "e2e/crop-support.spec.js checkpoint after pinned source line 63",
+    "job": "browser (crop-edge, msedge, standard)"
+  },
+  {
+    "tc": "TC-217",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330024898",
+    "source": "e2e/crop-support.spec.js checkpoint after pinned source line 75",
+    "job": "browser (crop-edge, msedge, standard)"
+  },
+  {
+    "tc": "TC-234",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330024898",
+    "source": "e2e/crop-support.spec.js checkpoint after pinned source line 107",
+    "job": "browser (crop-edge, msedge, standard)"
+  },
+  {
+    "tc": "TC-240",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330024898",
+    "source": "e2e/crop-support.spec.js checkpoint after pinned source line 108",
+    "job": "browser (crop-edge, msedge, standard)"
+  },
+  {
+    "tc": "TC-122",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330025154",
+    "source": "e2e/rental-report-flow.js checkpoint after pinned source line 259",
+    "job": "browser (onsite-rental, chrome, onsite)"
+  },
+  {
+    "tc": "TC-109",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330025154",
+    "source": "e2e/rental-report-flow.js checkpoint after pinned source line 268",
+    "job": "browser (onsite-rental, chrome, onsite)"
+  },
+  {
+    "tc": "TC-118",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330025154",
+    "source": "e2e/rental-report-flow.js checkpoint after pinned source line 279",
+    "job": "browser (onsite-rental, chrome, onsite)"
+  },
+  {
+    "tc": "TC-105",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330025221",
+    "source": "e2e/online-consultation-postgres.spec.js checkpoint after pinned source line 188",
+    "job": "browser (online-consultation, chrome, online)"
+  },
+  {
+    "tc": "TC-103",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330025279",
+    "source": "e2e/public-consultation.spec.js checkpoint after pinned source line 174",
+    "job": "browser (public-rental-and-repair, chrome, public)"
+  },
+  {
+    "tc": "TC-128",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330025279",
+    "source": "e2e/public-consultation.spec.js checkpoint after pinned source line 226",
+    "job": "browser (public-rental-and-repair, chrome, public)"
+  },
+  {
+    "tc": "TC-136",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330025279",
+    "source": "e2e/public-consultation.spec.js checkpoint after pinned source line 892",
+    "job": "browser (public-rental-and-repair, chrome, public)"
+  },
+  {
+    "tc": "TC-144",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330025279",
+    "source": "e2e/public-consultation.spec.js checkpoint after pinned source line 920",
+    "job": "browser (public-rental-and-repair, chrome, public)"
+  },
+  {
+    "tc": "TC-204",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330025279",
+    "source": "e2e/complete-service.js checkpoint after pinned source line 42",
+    "job": "browser (public-rental-and-repair, chrome, public)"
+  },
+  {
+    "tc": "TC-170",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330025281",
+    "source": "e2e/monitoring.spec.js checkpoint after pinned source line 84",
+    "job": "browser (monitoring, chrome, monitoring)"
+  },
+  {
+    "tc": "TC-174",
+    "run": 48023443228,
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48023443228/job/147330025281",
+    "source": "e2e/monitoring.spec.js checkpoint after pinned source line 154",
+    "job": "browser (monitoring, chrome, monitoring)"
+  }
+]
