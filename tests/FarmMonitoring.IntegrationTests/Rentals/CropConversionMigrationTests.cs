@@ -21,7 +21,7 @@ namespace FarmMonitoring.IntegrationTests;
 public sealed class CropConversionMigrationTests
 {
     [Fact]
-    public async Task Report5_TC_161_unrelated_owner_cannot_request_crop_conversion_or_read_eligibility()
+    public async Task Report5_TC_161_unrelated_owner_cannot_read_or_confirm_crop_conversion()
     {
         var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider { ReflectVerifiedWebhook = true };
         await using var factory = new ApiFactory { PaymentProvider = provider };
@@ -79,12 +79,17 @@ public sealed class CropConversionMigrationTests
         login.EnsureSuccessStatusCode();
         outsider.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",
             (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("accessToken").GetString());
-        var before = await db.Set<CropConversion>().CountAsync();
-        var path = $"/api/crop-conversions/zones/{first.Id}";
-        Assert.Contains((await outsider.GetAsync(path + "/eligibility")).StatusCode, new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
-        Assert.Contains((await outsider.PostAsJsonAsync(path, new CropConversionInput("Rau", null, null))).StatusCode,
+        var drafts = seed.ServiceProvider.GetRequiredService<ICropConversionRepository>();
+        var id = await drafts.CreateAsync(owner.Id, first.Id, new("Rau", null, null), default);
+        var path = $"/api/crop-conversions/{id}";
+        var before = await drafts.GetAsync(owner.Id, id, default);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(path)).StatusCode);
+        Assert.Contains((await outsider.PostAsJsonAsync(path + "/estimate/confirm",
+            new CropConversionEstimateConsent(1, "fixture", true))).StatusCode,
             new[] { HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
-        Assert.Equal(before, await db.Set<CropConversion>().CountAsync());
+        var after = await drafts.GetAsync(owner.Id, id, default);
+        Assert.Equal(before.Request, after.Request);
+        Assert.Null(after.Estimate);
     }
 
     [Fact]
