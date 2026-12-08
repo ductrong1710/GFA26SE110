@@ -16,6 +16,7 @@ import { CropConversionZoneAction } from './CropConversions'
 import { ZoneExpansionFarmAction, ZoneExpansionLinks } from './ZoneExpansion'
 import InstallationAcceptanceTile from '../../components/app/InstallationAcceptanceTile'
 import '../../styles/admin-workspace.css'
+import { resolveSelectedZone } from './farmSelection.js'
 
 export default function FarmsPage() {
   const { currentFarm, selectFarm, farmWorkspace, changeFarmRecord } = useOutletContext()
@@ -30,8 +31,7 @@ export default function FarmsPage() {
   const selectedFarmId = searchParams.has('farmId') ? requestedFarmId : administrator ? null : currentFarm.id
   const farm = farms.find(({ id }) => id === selectedFarmId)
   const farmZones = useMemo(() => zones.filter(({ farmId }) => farmId === farm?.id), [zones, farm?.id])
-  const zone = searchParams.has('zoneId') ? farmZones.find(({ id }) => id === Number(searchParams.get('zoneId')))
-    : farmZones.find(({ id }) => id === selectedZoneId) ?? farmZones[0]
+  const zone = resolveSelectedZone(farmZones, selectedZoneId, searchParams.get('zoneId'), searchParams.has('zoneId'))
   useEffect(() => {
     if (searchParams.has('farmId') && farm && farm.id !== currentFarm.id) selectFarm(farm.id)
   }, [searchParams, farm, currentFarm.id, selectFarm])
