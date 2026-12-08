@@ -8,7 +8,9 @@ public sealed class InstallationTestAttemptConfiguration : IEntityTypeConfigurat
 {
     public void Configure(EntityTypeBuilder<InstallationTestAttempt> builder)
     {
-        builder.ToTable("installation_test_attempts");
+        builder.ToTable("installation_test_attempts", t => t.HasCheckConstraint("ck_test_attempt_work_source", """num_nonnulls("InstallationJobId","ServicePlanId") = 1"""));
+        builder.HasOne(x => x.ServicePlan).WithMany().HasForeignKey(x => x.ServicePlanId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.ServicePlanId, x.Number }).IsUnique();
         builder.HasKey(attempt => attempt.Id);
         builder.HasOne<InstallationJob>().WithMany().HasForeignKey(attempt => attempt.InstallationJobId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Farm>().WithMany().HasForeignKey(attempt => attempt.FarmId).OnDelete(DeleteBehavior.Restrict);

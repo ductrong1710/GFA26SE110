@@ -16,6 +16,22 @@ namespace FarmMonitoring.Api.Controllers;
 [ProducesResponseType<ApiError>(StatusCodes.Status404NotFound)]
 public sealed class SensorDataController(SensorDataService data) : ControllerBase
 {
+    [Authorize(Policy = AccessPolicies.ManageDevices)]
+    [HttpGet("api/sensor-readings/time-reviews")]
+    public async Task<ActionResult<ApiPageResponse<SerialTimeReviewResponse>>> PendingTimeReviews([FromQuery] PageQuery query, CancellationToken ct) =>
+        Ok(ApiPageResponse<SerialTimeReviewResponse>.From(await data.PendingTimeReviewsAsync(query, ct)));
+
+    [Authorize(Policy = AccessPolicies.ManageDevices)]
+    [HttpGet("api/sensor-readings/time-reviews/{id:long}")]
+    public async Task<ActionResult<ApiResponse<SerialTimeReviewResponse>>> TimeReview(long id, CancellationToken ct) =>
+        Ok(ApiResponse<SerialTimeReviewResponse>.Ok(await data.TimeReviewAsync(id, ct)));
+
+    [Authorize(Policy = AccessPolicies.ManageDevices)]
+    [HttpPut("api/sensor-readings/time-reviews/{id:long}/decision")]
+    [ProducesResponseType<ApiError>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<SerialTimeReviewResponse>>> DecideTimeReview(long id, SerialTimeDecisionRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<SerialTimeReviewResponse>.Ok(await data.DecideTimeReviewAsync(id, request, ct)));
+
     [HttpGet("api/sensor-nodes/{id:int}/unresolved-records")]
     public async Task<ActionResult<ApiPageResponse<ArchivedRecordResponse>>> Unresolved(int id, [FromQuery] PageQuery query, CancellationToken ct) =>
         Ok(ApiPageResponse<ArchivedRecordResponse>.From(await data.UnresolvedAsync(id, query, ct)));

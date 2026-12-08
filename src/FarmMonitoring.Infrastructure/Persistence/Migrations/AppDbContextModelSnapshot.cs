@@ -1893,6 +1893,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTimeOffset?>("EffectiveAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("ElectronicRentalId")
                         .HasColumnType("integer");
 
@@ -2859,10 +2862,13 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<int?>("SensorNodeId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("ServicePlanId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("StockSerialId")
                         .HasColumnType("integer");
 
-                    b.Property<int>("TripId")
+                    b.Property<int?>("TripId")
                         .HasColumnType("integer");
 
                     b.Property<int?>("UavId")
@@ -2883,6 +2889,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("SensorNodeId");
 
+                    b.HasIndex("ServicePlanId")
+                        .IsUnique();
+
                     b.HasIndex("StockSerialId")
                         .IsUnique()
                         .HasFilter("\"ReleasedAt\" IS NULL");
@@ -2902,6 +2911,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_installation_setup_equipment_scope", "(\"EquipmentScope\" = 'ZONE' AND \"ZoneId\" IS NOT NULL AND \"FarmId\" IS NULL) OR (\"EquipmentScope\" = 'FARM' AND \"ZoneId\" IS NULL AND \"FarmId\" IS NOT NULL AND \"SensorNodeId\" IS NULL)");
 
                             t.HasCheckConstraint("ck_installation_setup_identity", "num_nonnulls(\"SensorNodeId\", \"GatewayId\", \"UavId\") = 1 OR (\"EquipmentScope\" = 'ZONE' AND NOT \"FunctionalCheck\" AND num_nonnulls(\"SensorNodeId\", \"GatewayId\", \"UavId\") = 0)");
+
+                            t.HasCheckConstraint("ck_setup_work_source", "num_nonnulls(\"TripId\",\"ServicePlanId\") = 1");
                         });
                 });
 
@@ -2916,7 +2927,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("HardwareInvalidatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("JobId")
+                    b.Property<int?>("JobId")
                         .HasColumnType("integer");
 
                     b.Property<string>("PayloadHash")
@@ -2941,6 +2952,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("SensorGatewaySetupId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ServicePlanId")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset?>("SupersededAt")
@@ -2972,7 +2986,13 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasIndex("JobId", "SensorGatewaySetupId", "Version")
                         .IsUnique();
 
-                    b.ToTable("installation_gateway_configurations", (string)null);
+                    b.HasIndex("ServicePlanId", "SensorGatewaySetupId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("installation_gateway_configurations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_gateway_config_work_source", "num_nonnulls(\"JobId\",\"ServicePlanId\") = 1");
+                        });
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationJob", b =>
@@ -3379,7 +3399,10 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<int?>("RentalSupplementLineId")
                         .HasColumnType("integer");
 
-                    b.Property<int>("ReportId")
+                    b.Property<int?>("ReportId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ServiceMaterialSerialId")
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
@@ -3394,9 +3417,14 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ReportId");
 
+                    b.HasIndex("ServiceMaterialSerialId")
+                        .IsUnique();
+
                     b.ToTable("installation_stock_serials", null, t =>
                         {
                             t.HasCheckConstraint("ck_installation_stock_serial_source", "num_nonnulls(\"ProposalLineId\",\"RentalSupplementLineId\",\"CropConversionLineNo\") <= 1 AND (\"CropConversionLineNo\" IS NULL OR \"CropConversionLineNo\" > 0)");
+
+                            t.HasCheckConstraint("ck_stock_serial_issue_owner", "num_nonnulls(\"ReportId\",\"ServiceMaterialSerialId\") = 1");
                         });
                 });
 
@@ -3446,7 +3474,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("FlightStartedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("InstallationJobId")
+                    b.Property<int?>("InstallationJobId")
                         .HasColumnType("integer");
 
                     b.Property<int>("Number")
@@ -3457,6 +3485,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("ResultsJson")
                         .HasColumnType("jsonb");
+
+                    b.Property<int?>("ServicePlanId")
+                        .HasColumnType("integer");
 
                     b.Property<string>("SnapshotJson")
                         .IsRequired()
@@ -3497,7 +3528,13 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasIndex("InstallationJobId", "Number")
                         .IsUnique();
 
-                    b.ToTable("installation_test_attempts", (string)null);
+                    b.HasIndex("ServicePlanId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("installation_test_attempts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_test_attempt_work_source", "num_nonnulls(\"InstallationJobId\",\"ServicePlanId\") = 1");
+                        });
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationTrip", b =>
@@ -6882,7 +6919,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_sensor_readings_time", "measured_at <= collected_at");
 
-                            t.HasCheckConstraint("ck_sensor_readings_purpose_job", "(purpose IS NULL AND installation_job_id IS NULL) OR (purpose = 'Operational' AND installation_job_id IS NULL) OR (purpose = 'InstallationTest' AND installation_job_id IS NOT NULL)");
+                            t.HasCheckConstraint("ck_sensor_readings_purpose_job", "(purpose IS NULL AND installation_job_id IS NULL) OR (purpose = 'Operational' AND installation_job_id IS NULL) OR (purpose = 'PendingTimeReview' AND installation_job_id IS NULL AND offline_grant_id IS NOT NULL AND NOT is_valid) OR (purpose = 'InstallationTest' AND installation_job_id IS NOT NULL)");
                         });
                 });
 
@@ -6986,6 +7023,57 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.ToTable("sensor_types", (string)null);
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.SerialTimeReview", b =>
+                {
+                    b.Property<long>("ReadingId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reading_id");
+
+                    b.Property<bool?>("Approved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("approved");
+
+                    b.Property<string>("Evidence")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("evidence");
+
+                    b.Property<int>("ObservedRoundTripMilliseconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("observed_rtt_ms");
+
+                    b.Property<DateTimeOffset>("OriginalCollectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("original_collected_at");
+
+                    b.Property<string>("Proof")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("proof");
+
+                    b.Property<DateTimeOffset>("RemovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removed_at");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<int?>("ReviewedById")
+                        .HasColumnType("integer")
+                        .HasColumnName("reviewed_by_id");
+
+                    b.HasKey("ReadingId");
+
+                    b.HasIndex("ReviewedById");
+
+                    b.ToTable("serial_time_reviews", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_serial_time_review_decision", "(approved IS NULL AND reviewed_at IS NULL AND reviewed_by_id IS NULL AND evidence IS NULL) OR (approved IS NOT NULL AND reviewed_at IS NOT NULL AND reviewed_by_id IS NOT NULL AND evidence IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceDeviceReplacement", b =>
                 {
                     b.Property<int>("Id")
@@ -7061,6 +7149,16 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTimeOffset?>("DepartureAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("departure_at");
+
+                    b.Property<bool>("ElectronicAcceptance")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("electronic_acceptance");
+
                     b.Property<int?>("IncidentId")
                         .HasColumnType("integer")
                         .HasColumnName("incident_id");
@@ -7068,6 +7166,10 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<int?>("RentalDeviceAssignmentId")
                         .HasColumnType("integer")
                         .HasColumnName("rental_device_assignment_id");
+
+                    b.Property<DateTimeOffset?>("ResponseDeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("response_deadline_at");
 
                     b.Property<int>("Revision")
                         .HasColumnType("integer")
@@ -7416,6 +7518,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTimeOffset?>("CheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -7425,13 +7530,23 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("evidence_json");
 
+                    b.Property<string>("FieldVerification")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
                     b.Property<int?>("GatewayId")
                         .HasColumnType("integer")
                         .HasColumnName("gateway_id");
 
+                    b.Property<DateTimeOffset?>("InstalledAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("JobId")
                         .HasColumnType("integer")
                         .HasColumnName("job_id");
+
+                    b.Property<int?>("MaterialSerialId")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Note")
                         .IsRequired()
@@ -7443,10 +7558,34 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("old_assignment_id");
 
+                    b.Property<bool?>("OwnerApproved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("owner_approved");
+
+                    b.Property<DateTimeOffset?>("OwnerDecisionAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("owner_decision_at");
+
+                    b.Property<int?>("OwnerDecisionById")
+                        .HasColumnType("integer")
+                        .HasColumnName("owner_decision_by_id");
+
+                    b.Property<string>("OwnerDecisionNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("owner_decision_note");
+
                     b.Property<string>("PriceLinesJson")
                         .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("price_lines_json");
+
+                    b.Property<string>("RemovalNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset?>("RemovedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ReviewNote")
                         .HasMaxLength(2000)
@@ -7464,6 +7603,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<int?>("SensorNodeId")
                         .HasColumnType("integer")
                         .HasColumnName("sensor_node_id");
+
+                    b.Property<string>("SpareCode")
+                        .HasColumnType("text");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -7484,6 +7626,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("uav_id");
 
+                    b.Property<int?>("VerifiedById")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("GatewayId")
@@ -7494,7 +7639,13 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("status IN ('PROPOSED','APPROVED','EXECUTED')");
 
+                    b.HasIndex("MaterialSerialId")
+                        .IsUnique()
+                        .HasFilter("status IN ('PROPOSED','APPROVED','EXECUTED')");
+
                     b.HasIndex("OldAssignmentId");
+
+                    b.HasIndex("OwnerDecisionById");
 
                     b.HasIndex("ReviewerId");
 
@@ -7507,6 +7658,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasIndex("UavId")
                         .IsUnique()
                         .HasFilter("status IN ('PROPOSED','APPROVED','EXECUTED') AND uav_id IS NOT NULL");
+
+                    b.HasIndex("VerifiedById");
 
                     b.ToTable("service_plans", null, t =>
                         {
@@ -7560,6 +7713,19 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("DisputeNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("dispute_note");
+
+                    b.Property<DateTimeOffset?>("DisputedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("disputed_at");
+
+                    b.Property<int?>("DisputedByUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("disputed_by_user_id");
+
                     b.Property<int>("JobId")
                         .HasColumnType("integer")
                         .HasColumnName("job_id");
@@ -7599,6 +7765,9 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("revision");
 
+                    b.Property<string>("SerialReplacementJson")
+                        .HasColumnType("text");
+
                     b.Property<int>("TechnicianId")
                         .HasColumnType("integer")
                         .HasColumnName("technician_id");
@@ -7618,6 +7787,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ConfirmedByUserId");
+
+                    b.HasIndex("DisputedByUserId");
 
                     b.HasIndex("ReplacementId");
 
@@ -10065,6 +10236,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasForeignKey("SensorNodeId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServicePlan", "ServicePlan")
+                        .WithMany()
+                        .HasForeignKey("ServicePlanId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("FarmMonitoring.Domain.Entities.InstallationStockSerial", "StockSerial")
                         .WithMany()
                         .HasForeignKey("StockSerialId")
@@ -10074,8 +10250,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasOne("FarmMonitoring.Domain.Entities.InstallationTrip", null)
                         .WithMany()
                         .HasForeignKey("TripId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FarmMonitoring.Domain.Entities.Uav", null)
                         .WithMany()
@@ -10087,6 +10262,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ZoneId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.Navigation("ServicePlan");
+
                     b.Navigation("StockSerial");
                 });
 
@@ -10095,8 +10272,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasOne("FarmMonitoring.Domain.Entities.InstallationJob", "Job")
                         .WithMany()
                         .HasForeignKey("JobId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FarmMonitoring.Domain.Entities.GatewaySensorRegistration", "Registration")
                         .WithMany()
@@ -10116,6 +10292,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServicePlan", "ServicePlan")
+                        .WithMany()
+                        .HasForeignKey("ServicePlanId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("FarmMonitoring.Domain.Entities.InstallationDeviceSetup", "UavGatewaySetup")
                         .WithMany()
                         .HasForeignKey("UavGatewaySetupId")
@@ -10128,6 +10309,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Navigation("Registration");
 
                     b.Navigation("SensorGatewaySetup");
+
+                    b.Navigation("ServicePlan");
 
                     b.Navigation("UavGatewaySetup");
                 });
@@ -10313,8 +10496,12 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasOne("FarmMonitoring.Domain.Entities.InstallationStockReport", "Report")
                         .WithMany("Serials")
                         .HasForeignKey("ReportId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServiceMaterialSerial", null)
+                        .WithMany()
+                        .HasForeignKey("ServiceMaterialSerialId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Device");
 
@@ -10349,14 +10536,20 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasOne("FarmMonitoring.Domain.Entities.InstallationJob", null)
                         .WithMany()
                         .HasForeignKey("InstallationJobId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServicePlan", "ServicePlan")
+                        .WithMany()
+                        .HasForeignKey("ServicePlanId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FarmMonitoring.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("TechnicianId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("ServicePlan");
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.InstallationTrip", b =>
@@ -11477,6 +11670,22 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Navigation("SensorChannel");
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.SerialTimeReview", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.SensorReading", "Reading")
+                        .WithOne("TimeReview")
+                        .HasForeignKey("FarmMonitoring.Domain.Entities.SerialTimeReview", "ReadingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Reading");
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceDeviceReplacement", b =>
                 {
                     b.HasOne("FarmMonitoring.Domain.Entities.ServiceJob", "Job")
@@ -11659,9 +11868,19 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServiceMaterialSerial", "MaterialSerial")
+                        .WithMany()
+                        .HasForeignKey("MaterialSerialId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("FarmMonitoring.Domain.Entities.RentalDeviceAssignment", null)
                         .WithMany()
                         .HasForeignKey("OldAssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerDecisionById")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FarmMonitoring.Domain.Entities.User", null)
@@ -11685,7 +11904,14 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UavId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("VerifiedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Job");
+
+                    b.Navigation("MaterialSerial");
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceReport", b =>
@@ -11693,6 +11919,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasOne("FarmMonitoring.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("ConfirmedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("DisputedByUserId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FarmMonitoring.Domain.Entities.ServiceJob", "Job")
@@ -12201,6 +12432,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Navigation("History");
 
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.SensorReading", b =>
+                {
+                    b.Navigation("TimeReview");
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceJob", b =>

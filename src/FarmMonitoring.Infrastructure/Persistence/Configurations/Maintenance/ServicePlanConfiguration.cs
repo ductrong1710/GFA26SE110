@@ -25,6 +25,11 @@ public sealed class ServicePlanConfiguration : IEntityTypeConfiguration<ServiceP
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.PriceLinesJson).HasColumnName("price_lines_json").HasColumnType("jsonb");
         b.Property(x => x.EvidenceJson).HasColumnName("evidence_json").HasColumnType("jsonb");
+        b.Property(x => x.OwnerApproved).HasColumnName("owner_approved");
+        b.Property(x => x.OwnerDecisionById).HasColumnName("owner_decision_by_id");
+        b.Property(x => x.OwnerDecisionAt).HasColumnName("owner_decision_at");
+        b.Property(x => x.OwnerDecisionNote).HasColumnName("owner_decision_note").HasMaxLength(2000);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerDecisionById).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.TotalVnd).HasColumnName("total_vnd").HasPrecision(18,2);
         b.HasOne(x => x.Job).WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<RentalDeviceAssignment>().WithMany().HasForeignKey(x => x.OldAssignmentId).OnDelete(DeleteBehavior.Restrict);
@@ -34,6 +39,11 @@ public sealed class ServicePlanConfiguration : IEntityTypeConfiguration<ServiceP
         b.HasOne<Uav>().WithMany().HasForeignKey(x => x.UavId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Gateway>().WithMany().HasForeignKey(x => x.GatewayId).OnDelete(DeleteBehavior.Restrict);
         const string active = "status IN ('PROPOSED','APPROVED','EXECUTED')";
+        b.HasOne(x => x.MaterialSerial).WithMany().HasForeignKey(x => x.MaterialSerialId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.VerifiedById).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.FieldVerification).HasMaxLength(2000);
+        b.Property(x => x.RemovalNote).HasMaxLength(2000);
+        b.HasIndex(x => x.MaterialSerialId).IsUnique().HasFilter(active);
         b.HasIndex(x => x.JobId).IsUnique().HasFilter(active);
         b.HasIndex(x => x.SensorNodeId).IsUnique().HasFilter(active + " AND sensor_node_id IS NOT NULL");
         b.HasIndex(x => x.UavId).IsUnique().HasFilter(active + " AND uav_id IS NOT NULL");

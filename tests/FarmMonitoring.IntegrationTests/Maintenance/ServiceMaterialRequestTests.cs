@@ -422,13 +422,14 @@ public sealed partial class ServiceMaterialRequestTests : IAsyncLifetime
         var assigned = await DataAsync(await admin.PostAsJsonAsync(jobPath + "/assignment", new
         {
             expectedRevision = job.Revision, type = job.Type.ToString(), technicianId = nextTechnicianId,
-            scheduledAt = DateTimeOffset.UtcNow.AddDays(2), note = "Bàn giao công việc."
+            departureAt = DateTimeOffset.UtcNow.AddDays(2).AddMinutes(-30), scheduledAt = DateTimeOffset.UtcNow.AddDays(2), scheduledEndAt = DateTimeOffset.UtcNow.AddDays(2).AddHours(2), note = "Bàn giao công việc."
         }));
         Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync(path)).StatusCode);
         var returned = await DataAsync(await next.GetAsync(path));
         Assert.Equal("IssueReturned", returned.GetProperty("status").GetString());
         Assert.NotNull((await db.Set<ServiceMaterialSerial>().AsNoTracking().SingleAsync()).ReleasedAt);
-        await DataAsync(await next.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = assigned.GetProperty("revision").GetInt32() }));
+        var acceptedJob = await DataAsync(await next.PostAsJsonAsync(jobPath + "/assignment-response", new { accept = true, expectedRevision = assigned.GetProperty("revision").GetInt32() }));
+        await DataAsync(await next.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = acceptedJob.GetProperty("revision").GetInt32() }));
         await DataAsync(await next.PostAsJsonAsync(path + "/serials", selection with { ExpectedVersion = 2 }));
         var assignments = db.RentalDeviceAssignments.OrderBy(a => a.Id)
             .Select(a => new { a.Id, a.ContractId, a.InstallationAllocationId, a.SensorNodeId, a.UavId, a.GatewayId, a.ReturnedAt });

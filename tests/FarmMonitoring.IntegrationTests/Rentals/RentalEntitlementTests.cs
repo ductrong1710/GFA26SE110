@@ -1,6 +1,8 @@
+using System.Net;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Equipment;
+using FarmMonitoring.Application.Features.Sync;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using FarmMonitoring.Infrastructure.Persistence.Repositories;
@@ -98,60 +100,7 @@ public sealed class RentalEntitlementTests(ApiFactory factory)
     public async Task Collection_targets_keep_active_zone_b_when_zone_a_expires_and_node_is_offline()
     {
         var fixture = await SeedMf01FarmGraphAsync();
-        int sensorGatewayAId, sensorGatewayBId;
-        var now = DateTimeOffset.UtcNow;
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var electronic = await db.Set<ElectronicRental>().SingleAsync(x => x.Id == fixture.ElectronicRentalId);
-            electronic.ActivatedAt = now;
-            var zoneTermA = await db.Set<ElectronicRentalZone>().SingleAsync(x => x.ElectronicRentalId == fixture.ElectronicRentalId && x.ZoneId == fixture.ZoneAId);
-            var zoneTermB = await db.Set<ElectronicRentalZone>().SingleAsync(x => x.ElectronicRentalId == fixture.ElectronicRentalId && x.ZoneId == fixture.ZoneBId);
-            var nodeB = await db.SensorNodes.SingleAsync(x => x.Id == fixture.ZoneBNodeId);
-            nodeB.Status = "OFFLINE";
-            nodeB.LastSeenAt = now.AddDays(-14);
-            Assert.True(nodeB.IsActive);
-
-            var zoneBSerialId = await db.Set<InstallationDeviceSetup>().Where(x => x.SensorNodeId == fixture.ZoneBNodeId && x.ReleasedAt == null)
-                .Select(x => x.StockSerialId).SingleAsync();
-            var issuedZoneBSerial = await db.Set<InstallationStockSerial>().Include(x => x.Device).SingleAsync(x => x.Id == zoneBSerialId);
-            var reportId = issuedZoneBSerial.ReportId;
-            var tripId = await db.Set<InstallationTrip>().Where(x => x.JobId == fixture.JobId).Select(x => x.Id).SingleAsync();
-            var gatewayA = new Gateway { Code = "MF01-SG-A-" + Guid.NewGuid().ToString("N"), Name = "Expired Zone Gateway", GatewayType = "SENSOR_GATEWAY", Status = "READY", IsActive = true, CreatedAt = now };
-            var gatewayB = new Gateway { Code = "MF01-SG-B-" + Guid.NewGuid().ToString("N"), Name = "Active Zone Gateway", GatewayType = "SENSOR_GATEWAY", Status = "READY", IsActive = true, CreatedAt = now };
-            db.Gateways.AddRange(gatewayA, gatewayB);
-            await db.SaveChangesAsync();
-
-            var inventoryA = new InventoryDevice { ProductId = issuedZoneBSerial.Device.ProductId, StockImportId = issuedZoneBSerial.Device.StockImportId,
-                DeviceCode = "MF01-SG-A-SERIAL-" + Guid.NewGuid().ToString("N"), Status = InventoryDeviceStatus.Issued };
-            var inventoryB = new InventoryDevice { ProductId = issuedZoneBSerial.Device.ProductId, StockImportId = issuedZoneBSerial.Device.StockImportId,
-                DeviceCode = "MF01-SG-B-SERIAL-" + Guid.NewGuid().ToString("N"), Status = InventoryDeviceStatus.Issued };
-            db.Set<InventoryDevice>().AddRange(inventoryA, inventoryB);
-            await db.SaveChangesAsync();
-            var serialA = new InstallationStockSerial { ReportId = reportId, InventoryDeviceId = inventoryA.Id, ProposalLineId = fixture.ZoneALineId };
-            var serialB = new InstallationStockSerial { ReportId = reportId, InventoryDeviceId = inventoryB.Id, ProposalLineId = issuedZoneBSerial.ProposalLineId };
-            db.Set<InstallationStockSerial>().AddRange(serialA, serialB);
-            await db.SaveChangesAsync();
-            var setupA = new InstallationDeviceSetup { StockSerialId = serialA.Id, TripId = tripId, ZoneId = fixture.ZoneAId,
-                GatewayId = gatewayA.Id, Latitude = 0, Longitude = 0, FunctionalCheck = true, ConfiguredAt = now };
-            var setupB = new InstallationDeviceSetup { StockSerialId = serialB.Id, TripId = tripId, ZoneId = fixture.ZoneBId,
-                GatewayId = gatewayB.Id, Latitude = 0, Longitude = 0, FunctionalCheck = true, ConfiguredAt = now };
-            db.Set<InstallationDeviceSetup>().AddRange(setupA, setupB);
-            await db.SaveChangesAsync();
-            db.Set<RentalInstalledSerial>().AddRange(
-                new RentalInstalledSerial { RentalZoneId = zoneTermA.Id, SetupId = setupA.Id },
-                new RentalInstalledSerial { RentalZoneId = zoneTermB.Id, SetupId = setupB.Id });
-            db.GatewaySensorRegistrations.AddRange(
-                new GatewaySensorRegistration { UavGatewayId = fixture.GatewayId, SensorGatewayId = gatewayA.Id,
-                    SensorNodeId = fixture.ZoneANodeId, RegisteredAt = now.AddDays(-1), RegisteredByUserId = fixture.AdminId },
-                new GatewaySensorRegistration { UavGatewayId = fixture.GatewayId, SensorGatewayId = gatewayB.Id,
-                    SensorNodeId = fixture.ZoneBNodeId, RegisteredAt = now.AddDays(-1), RegisteredByUserId = fixture.AdminId });
-            await db.SaveChangesAsync();
-            sensorGatewayAId = gatewayA.Id;
-            sensorGatewayBId = gatewayB.Id;
-        }
-
-        await factory.SeedDeviceCredentialAsync(fixture.GatewayId);
+        var (sensorGatewayAId, sensorGatewayBId) = await SeedRegisteredGatewaysAsync(fixture);
         using var device = factory.CreateApiClient();
         device.DefaultRequestHeaders.Add("X-Gateway-Code", await GetGatewayCodeAsync(fixture.GatewayId));
         device.DefaultRequestHeaders.Add("X-Api-Key", factory.DeviceKey);
@@ -164,6 +113,7 @@ public sealed class RentalEntitlementTests(ApiFactory factory)
         Assert.Equal(fixture.ZoneBNodeId, target.GetProperty("sensorNodeId").GetInt32());
         Assert.DoesNotContain(targets, x => x.GetProperty("sensorGatewayId").GetInt32() == sensorGatewayAId);
 
+        var now = DateTimeOffset.UtcNow;
         string zoneACode, zoneBCode;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -227,6 +177,227 @@ public sealed class RentalEntitlementTests(ApiFactory factory)
         using var scheduled = await owner.PostAsJsonAsync($"/api/missions/{missionId}/schedule",
             new { scheduledStartAt = start, scheduledEndAt = start.AddMinutes(10) });
         Assert.Equal(System.Net.HttpStatusCode.OK, scheduled.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Delayed_offline_samples_use_the_original_serial_removal_time(bool revokeRegistrationAtRemoval)
+    {
+        var fixture = await SeedMf01FarmGraphAsync();
+        await SeedRegisteredGatewaysAsync(fixture);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var node = await db.SensorNodes.FindAsync(fixture.ZoneBNodeId);
+        var setup = await db.Set<InstallationDeviceSetup>().SingleAsync(s => s.SensorNodeId == fixture.ZoneBNodeId);
+        var now = DateTimeOffset.UtcNow;
+        var mission = new Mission
+        {
+            Name = "Offline serial cutover", FarmId = fixture.FarmId, ZoneId = fixture.ZoneBId,
+            UavId = fixture.UavId, GatewayId = fixture.GatewayId, CreatedByUserId = fixture.OwnerId,
+            Status = MissionStatus.SCHEDULED, CreatedAt = now, ScheduledStartAt = now.AddSeconds(-10),
+            ScheduledEndAt = now.AddMinutes(30), LaunchReadyAt = now, LaunchApprovedAt = now,
+            LaunchSession = Guid.NewGuid().ToString("N"), PlanRevision = 1,
+            Targets = [new MissionTarget { SensorNodeId = fixture.ZoneBNodeId, SequenceNo = 1 }]
+        };
+        db.Add(mission);
+        await db.SaveChangesAsync();
+
+        using var gateway = factory.CreateApiClient();
+        gateway.DefaultRequestHeaders.Add("X-Gateway-Code", await GetGatewayCodeAsync(fixture.GatewayId));
+        gateway.DefaultRequestHeaders.Add("X-Api-Key", factory.DeviceKey);
+        var path = $"/api/device/gateways/{fixture.GatewayId}";
+        var session = Guid.NewGuid();
+        using var anchorResponse = await gateway.PostAsJsonAsync(path + "/time-anchor", new GatewayTimeAnchorRequest(session));
+        anchorResponse.EnsureSuccessStatusCode();
+        var anchor = (await anchorResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        using var grantResponse = await gateway.PostAsJsonAsync(path + "/offline-grants",
+            new OfflineGrantRequest(mission.Id, anchor.GetProperty("anchorToken").GetString()!));
+        Assert.Equal(System.Net.HttpStatusCode.Created, grantResponse.StatusCode);
+        var grant = (await grantResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").Deserialize<OfflineGrantResponse>(JsonSerializerOptions.Web)!;
+        Assert.Equal(fixture.ZoneBChannelId, Assert.Single(grant.Channels).SensorChannelId);
+        var crypto = scope.ServiceProvider.GetRequiredService<IOfflineSyncCryptography>();
+
+        SyncRecordRequest Record(string key, int elapsed)
+        {
+            var collected = grant.AnchorUtc.AddMilliseconds(elapsed);
+            var measured = collected.AddMilliseconds(-10);
+            const int rtt = 2;
+            var proof = crypto.SignProof(grant.ProofKey, new(grant.GrantId, fixture.GatewayId, mission.Id, session,
+                elapsed, rtt, node!.DeviceCode, "B", key, 20m, measured));
+            return new(node.DeviceCode, "B", key, JsonSerializer.SerializeToElement(20m), measured.ToString("O"),
+                collected.ToString("O"), "VALID", new(session, grant.TimeAnchorId, grant.GrantToken, elapsed, rtt, proof));
+        }
+
+        // The field workflow persists a release on this exact setup.
+        var removedAt = grant.AnchorUtc.AddMilliseconds(500);
+        setup.ReleasedAt = removedAt;
+        await db.SaveChangesAsync();
+        var afterCapture = grant.AnchorUtc.AddMilliseconds(1000) - DateTimeOffset.UtcNow;
+        if (afterCapture > TimeSpan.Zero) await Task.Delay(afterCapture);
+        // At removal the collector registration can close together with the serial setup.
+        var link = await db.GatewaySensorRegistrations.SingleAsync(r => r.Id == grant.Channels.Single().RegistrationId);
+        var registrationCutoff = revokeRegistrationAtRemoval ? removedAt : (DateTimeOffset?)null;
+        link.RevokedAt = registrationCutoff;
+        db.Add(new SensorThreshold { SensorChannelId = fixture.ZoneBChannelId, MaxValue = 15, CreatedAt = now });
+        await db.SaveChangesAsync();
+        var crossed = Record("crossed-removal", 500);
+        var discard = Record("unconfirmed", 500);
+        var forged = Record("bad-proof", 500);
+        forged = forged with { OfflineEvidence = forged.OfflineEvidence! with { Proof = "invalid" } };
+        async Task<SyncResponse> SendAsync(string key, params SyncRecordRequest[] records)
+        {
+            using var upload = await gateway.PostAsJsonAsync(path + "/sync", new SyncRequest(key, mission.Id, records, null));
+            upload.EnsureSuccessStatusCode();
+            return (await upload.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").Deserialize<SyncResponse>(JsonSerializerOptions.Web)!;
+        }
+
+        var queued = await SendAsync("queue", crossed, discard, forged);
+        Assert.Equal(2, queued.Accepted);
+        Assert.Equal(SyncRecordOutcome.PendingTimeReview, queued.Records[0].Disposition);
+        Assert.Equal("INVALID_RECORD_PROOF", queued.Records[2].Error);
+        var retryPending = await SendAsync("retry-pending", crossed);
+        Assert.Equal("DUPLICATE", retryPending.Records[0].Status);
+        Assert.Equal(SyncRecordOutcome.PendingTimeReview, retryPending.Records[0].Disposition);
+        var pending = await db.SensorReadings.AsNoTracking().Where(r => r.OfflineGrantId == grant.GrantId)
+            .OrderBy(r => r.SourceRecordKey).ToArrayAsync();
+        Assert.Equal(2, pending.Length);
+        Assert.All(pending, r => { Assert.False(r.IsValid); Assert.Equal(SensorReadingPurpose.PendingTimeReview, r.Purpose); });
+        Assert.Equal(MissionStatus.SCHEDULED, await db.Missions.Where(m => m.Id == mission.Id).Select(m => m.Status).SingleAsync());
+        Assert.False(await db.Alerts.AnyAsync(a => a.SensorChannelId == fixture.ZoneBChannelId));
+
+        async Task<HttpClient> LoginAsync(string email)
+        {
+            var client = factory.CreateApiClient();
+            using var login = await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Test-password-123!" });
+            login.EnsureSuccessStatusCode();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+                (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("accessToken").GetString());
+            return client;
+        }
+
+        using var admin = await LoginAsync(factory.SeedAdminEmail);
+        using var owner = await LoginAsync(factory.SeedOwnerEmail);
+        const string reviews = "/api/sensor-readings/time-reviews";
+        var endpoint = $"{reviews}/{pending[0].Id}/decision";
+        var verified = removedAt.AddMilliseconds(-1);
+        var approve = new { approved = true, evidence = "Nhật ký MF02 và biên bản KTV", verifiedCollectedAt = verified };
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(reviews)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PutAsJsonAsync(endpoint, approve)).StatusCode);
+        var history = $"/api/sensor-channels/{fixture.ZoneBChannelId}/history";
+        Assert.Empty((await owner.GetFromJsonAsync<JsonElement>(history)).GetProperty("data").EnumerateArray());
+        Assert.Contains((await admin.GetFromJsonAsync<JsonElement>(reviews)).GetProperty("data").EnumerateArray(),
+            r => r.GetProperty("readingId").GetInt64() == pending[0].Id);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(endpoint, approve with { evidence = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(endpoint, approve with { verifiedCollectedAt = removedAt })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(endpoint, approve with { verifiedCollectedAt = removedAt.AddSeconds(-1) })).StatusCode);
+
+        var localClock = new { approved = true, approve.evidence, verifiedCollectedAt = verified.ToString("yyyy-MM-ddTHH:mm:ss.ffffff") };
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(endpoint, localClock)).StatusCode);
+        var decisions = await Task.WhenAll(admin.PutAsJsonAsync(endpoint, approve),
+            admin.PutAsJsonAsync(endpoint, approve with { verifiedCollectedAt = verified.ToOffset(TimeSpan.FromHours(7)) }));
+        Assert.All(decisions, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        var audit = (await admin.GetFromJsonAsync<JsonElement>($"{reviews}/{pending[0].Id}")).GetProperty("data");
+        Assert.Equal(fixture.AdminId, audit.GetProperty("reviewedById").GetInt32());
+        Assert.Equal(verified, audit.GetProperty("verifiedCollectedAt").GetDateTimeOffset());
+        Assert.Equal(removedAt, audit.GetProperty("originalCollectedAt").GetDateTimeOffset());
+        Assert.Equal(approve.evidence, audit.GetProperty("evidence").GetString());
+        Assert.Equal(1, await db.Alerts.CountAsync(a => a.SensorChannelId == fixture.ZoneBChannelId));
+        Assert.Equal(1, await db.MissionLogs.CountAsync(l => l.MissionId == mission.Id && l.LogType == "OFFLINE_SYNC_START"));
+        var approvedRow = Assert.Single((await owner.GetFromJsonAsync<JsonElement>(history)).GetProperty("data").EnumerateArray());
+        Assert.Equal(pending[0].Id, approvedRow.GetProperty("id").GetInt64());
+        var reject = new { approved = false, evidence = "Nhật ký chưa đủ để xác minh thời điểm thu." };
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(endpoint, reject)).StatusCode);
+        var second = $"{reviews}/{pending[1].Id}/decision";
+        // Independent revocation before the verified instant blocks promotion.
+        link.RevokedAt = verified;
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(second, approve)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync(second, reject)).StatusCode);
+        var independentlyRevoked = await SendAsync("revoked", Record("separate-revocation", 500));
+        Assert.Equal("REGISTRATION_NOT_VALID_AT_COLLECTION", independentlyRevoked.Records[0].Error);
+        link.RevokedAt = registrationCutoff;
+        await db.SaveChangesAsync();
+        var retries = await SendAsync("retry-decided", crossed, discard, Record("crossed-removal", 501));
+        Assert.Equal(2, retries.Duplicates);
+        Assert.Null(retries.Records[0].Disposition);
+        Assert.Equal(SyncRecordOutcome.ExcludedAfterReview, retries.Records[1].Disposition);
+        Assert.Equal("REJECTED", retries.Records[2].Status);
+        var downgrade = db.GetService<IMigrator>().GenerateScript("20261208190421_OfflineSerialTimeReview",
+            "20261208183136_Mf03ElectronicAcceptance", MigrationsSqlGenerationOptions.NoTransactions);
+        await using (var rollback = await db.Database.BeginTransactionAsync())
+        {
+            var blocked = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(downgrade));
+            Assert.Equal("P0001", blocked.SqlState);
+            await rollback.RollbackAsync();
+        }
+
+        var uncertainty = pending[0].TimeUncertaintyMilliseconds!.Value;
+        var result = await SendAsync("serial-removal", Record("after-removal", 800), Record("before-removal", 250),
+            Record("latest-equals-removal", 500 - uncertainty), Record("earliest-equals-removal", 500 + uncertainty));
+        Assert.Equal("SERIAL_REMOVED_BEFORE_COLLECTION", result.Records[0].Error);
+        Assert.Equal("ACCEPTED", result.Records[1].Status);
+        Assert.Equal(SyncRecordOutcome.PendingTimeReview, result.Records[2].Disposition);
+        Assert.Equal("SERIAL_REMOVED_BEFORE_COLLECTION", result.Records[3].Error);
+        var saved = await db.SensorReadings.AsNoTracking().SingleAsync(r => r.OfflineGrantId == grant.GrantId && r.SourceRecordKey == "before-removal");
+        Assert.Equal("before-removal", saved.SourceRecordKey);
+        Assert.Equal(setup.Id, saved.HistoricalSetupId);
+        Assert.Equal(setup.StockSerialId, saved.HistoricalSerialId);
+        Assert.Equal(fixture.ContractId, saved.HistoricalContractId);
+        Assert.True(saved.ReceivedAt > removedAt);
+    }
+
+    private async Task<(int GatewayA, int GatewayB)> SeedRegisteredGatewaysAsync(Mf01Fixture fixture)
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var electronic = await db.Set<ElectronicRental>().SingleAsync(x => x.Id == fixture.ElectronicRentalId);
+        electronic.ActivatedAt = now;
+        var zoneTermA = await db.Set<ElectronicRentalZone>().SingleAsync(x => x.ElectronicRentalId == fixture.ElectronicRentalId && x.ZoneId == fixture.ZoneAId);
+        var zoneTermB = await db.Set<ElectronicRentalZone>().SingleAsync(x => x.ElectronicRentalId == fixture.ElectronicRentalId && x.ZoneId == fixture.ZoneBId);
+        var nodeB = await db.SensorNodes.SingleAsync(x => x.Id == fixture.ZoneBNodeId);
+        nodeB.Status = "OFFLINE";
+        nodeB.LastSeenAt = now.AddDays(-14);
+        Assert.True(nodeB.IsActive);
+
+        var zoneBSerialId = await db.Set<InstallationDeviceSetup>().Where(x => x.SensorNodeId == fixture.ZoneBNodeId && x.ReleasedAt == null)
+            .Select(x => x.StockSerialId).SingleAsync();
+        var issuedZoneBSerial = await db.Set<InstallationStockSerial>().Include(x => x.Device).SingleAsync(x => x.Id == zoneBSerialId);
+        var reportId = issuedZoneBSerial.ReportId;
+        var tripId = await db.Set<InstallationTrip>().Where(x => x.JobId == fixture.JobId).Select(x => x.Id).SingleAsync();
+        var gatewayA = new Gateway { Code = "MF01-SG-A-" + Guid.NewGuid().ToString("N"), Name = "Expired Zone Gateway", GatewayType = "SENSOR_GATEWAY", Status = "READY", IsActive = true, CreatedAt = now };
+        var gatewayB = new Gateway { Code = "MF01-SG-B-" + Guid.NewGuid().ToString("N"), Name = "Active Zone Gateway", GatewayType = "SENSOR_GATEWAY", Status = "READY", IsActive = true, CreatedAt = now };
+        db.Gateways.AddRange(gatewayA, gatewayB);
+        await db.SaveChangesAsync();
+
+        var inventoryA = new InventoryDevice { ProductId = issuedZoneBSerial.Device.ProductId, StockImportId = issuedZoneBSerial.Device.StockImportId,
+            DeviceCode = "MF01-SG-A-SERIAL-" + Guid.NewGuid().ToString("N"), Status = InventoryDeviceStatus.Issued };
+        var inventoryB = new InventoryDevice { ProductId = issuedZoneBSerial.Device.ProductId, StockImportId = issuedZoneBSerial.Device.StockImportId,
+            DeviceCode = "MF01-SG-B-SERIAL-" + Guid.NewGuid().ToString("N"), Status = InventoryDeviceStatus.Issued };
+        db.Set<InventoryDevice>().AddRange(inventoryA, inventoryB);
+        await db.SaveChangesAsync();
+        var serialA = new InstallationStockSerial { ReportId = reportId, InventoryDeviceId = inventoryA.Id, ProposalLineId = fixture.ZoneALineId };
+        var serialB = new InstallationStockSerial { ReportId = reportId, InventoryDeviceId = inventoryB.Id, ProposalLineId = issuedZoneBSerial.ProposalLineId };
+        db.Set<InstallationStockSerial>().AddRange(serialA, serialB);
+        await db.SaveChangesAsync();
+        var setupA = new InstallationDeviceSetup { StockSerialId = serialA.Id, TripId = tripId, ZoneId = fixture.ZoneAId,
+            GatewayId = gatewayA.Id, Latitude = 0, Longitude = 0, FunctionalCheck = true, ConfiguredAt = now };
+        var setupB = new InstallationDeviceSetup { StockSerialId = serialB.Id, TripId = tripId, ZoneId = fixture.ZoneBId,
+            GatewayId = gatewayB.Id, Latitude = 0, Longitude = 0, FunctionalCheck = true, ConfiguredAt = now };
+        db.Set<InstallationDeviceSetup>().AddRange(setupA, setupB);
+        await db.SaveChangesAsync();
+        db.Set<RentalInstalledSerial>().AddRange(
+            new RentalInstalledSerial { RentalZoneId = zoneTermA.Id, SetupId = setupA.Id },
+            new RentalInstalledSerial { RentalZoneId = zoneTermB.Id, SetupId = setupB.Id });
+        db.GatewaySensorRegistrations.AddRange(
+            new GatewaySensorRegistration { UavGatewayId = fixture.GatewayId, SensorGatewayId = gatewayA.Id,
+                SensorNodeId = fixture.ZoneANodeId, RegisteredAt = now.AddDays(-1), RegisteredByUserId = fixture.AdminId },
+            new GatewaySensorRegistration { UavGatewayId = fixture.GatewayId, SensorGatewayId = gatewayB.Id,
+                SensorNodeId = fixture.ZoneBNodeId, RegisteredAt = now.AddDays(-1), RegisteredByUserId = fixture.AdminId });
+        await db.SaveChangesAsync();
+        await factory.SeedDeviceCredentialAsync(fixture.GatewayId);
+        return (gatewayA.Id, gatewayB.Id);
     }
 
     private async Task<string> GetGatewayCodeAsync(int gatewayId)

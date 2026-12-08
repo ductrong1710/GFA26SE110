@@ -2488,29 +2488,32 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         using var technician = await Login(technicianEmail, host);
         var technicianId = technicianAccount.GetProperty("id").GetInt32();
         var job = await Read(await admin.PostAsJsonAsync($"{incidents}/{incidentId}/jobs",
-            new { type = "REPAIR", technicianId, scheduledAt = now.AddDays(12), note = "Inspect power connector" }));
+            new { type = "REPAIR", technicianId, departureAt = now.AddDays(12).AddMinutes(-30), scheduledAt = now.AddDays(12),
+                scheduledEndAt = now.AddDays(12).AddHours(2), note = "Kiểm tra đầu nối nguồn." }));
         var jobId = job.GetProperty("id").GetInt32();
         var jobPath = $"/api/service-jobs/{jobId}";
         Assert.Equal(serial, (await Read(await technician.GetAsync(jobPath))).GetProperty("installedDevice").GetProperty("serial").GetString());
         Assert.Empty((await Read(await technician.GetAsync(jobPath + "/replacement-options"))).EnumerateArray());
         Assert.Contains((await Read(await owner.GetAsync("/api/service-jobs"))).EnumerateArray(), x => x.GetProperty("id").GetInt32() == jobId);
-        await Read(await technician.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = 1 }));
+        var revision = job.GetProperty("revision").GetInt32();
+        await Read(await technician.PostAsJsonAsync(jobPath + "/assignment-response", new { expectedRevision = revision++, accept = true }));
+        await Read(await technician.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = revision++ }));
         var plansPath = $"/api/operations/service-jobs/{jobId}/plans";
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await technician.PostAsJsonAsync(plansPath,
-            new { expectedRevision = 2, note = "Request serial replacement", uavId, lines = Array.Empty<object>() })).StatusCode);
+            new { expectedRevision = revision, note = "Đề nghị đổi serial", uavId, lines = Array.Empty<object>() })).StatusCode);
         var plan = (await Read(await technician.PostAsJsonAsync(plansPath,
-            new { expectedRevision = 2, note = "Repair connector in place", lines = Array.Empty<object>() })))[0];
+            new { expectedRevision = revision++, note = "Sửa đầu nối tại chỗ", lines = Array.Empty<object>() })))[0];
         var planPath = $"/api/operations/service-plans/{plan.GetProperty("id").GetInt32()}";
-        await Read(await admin.PostAsJsonAsync(planPath + "/review", new { expectedRevision = 3, approve = true, note = "Approved in-place repair" }));
+        await Read(await admin.PostAsJsonAsync(planPath + "/review", new { expectedRevision = revision++, approve = true, note = "Duyệt sửa tại chỗ" }));
         const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=";
         var evidence = new[] { new EvidenceImageData("image/png", png) };
-        await Read(await technician.PostAsJsonAsync(planPath + "/execute", new { expectedRevision = 4, signedAgreement = evidence }));
-        var report = await Read(await technician.PostAsJsonAsync(jobPath + "/reports", new { expectedRevision = 5, signedHandover = evidence,
+        await Read(await technician.PostAsJsonAsync(planPath + "/execute", new { expectedRevision = revision++ }));
+        var report = await Read(await technician.PostAsJsonAsync(jobPath + "/reports", new { expectedRevision = revision++,
             cause = "Loose connector", work = "Reseated connector", components = "None", testResults = "Bench checks passed",
             notes = "In-place repair", connectivityPassed = true, operationPassed = true, images = evidence }));
         var reportId = report.GetProperty("id").GetInt32();
-        await Read(await owner.PostAsJsonAsync(jobPath + "/confirm-operation", new { expectedRevision = 6, reportId, note = "Verified" }));
-        var closed = await Read(await admin.PostAsJsonAsync(jobPath + "/approve", new { expectedRevision = 7, reportId, note = "Accepted" }));
+        await Read(await owner.PostAsJsonAsync(jobPath + "/confirm-operation", new { expectedRevision = revision++, reportId, note = "Đã kiểm tra" }));
+        var closed = await Read(await admin.PostAsJsonAsync(jobPath + "/approve", new { expectedRevision = revision, reportId, note = "Đã nghiệm thu" }));
         Assert.Equal("CLOSED", closed.GetProperty("status").GetString());
         Assert.Equal("RESOLVED", (await Read(await owner.GetAsync($"{incidents}/{incidentId}"))).GetProperty("status").GetString());
         Assert.Empty(await db.ServiceDeviceReplacements.AsNoTracking().Where(x => x.JobId == jobId).ToArrayAsync());

@@ -30,7 +30,7 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
         var mf01Rows = from rentalZone in db.Set<ElectronicRentalZone>().AsNoTracking()
                        from installed in rentalZone.Serials
                        let setup = installed.Setup
-                       where setup.ReleasedAt == null && setup.FunctionalCheck && setup.StockSerial.ReleasedAt == null &&
+                       where (installed.EffectiveAt == null || installed.EffectiveAt <= request.At) && setup.ReleasedAt == null && setup.FunctionalCheck && setup.StockSerial.ReleasedAt == null &&
                            setup.StockSerial.Device.Status == InventoryDeviceStatus.Issued &&
                            rentalZone.Rental.ActivatedAt != null && rentalZone.Rental.RentalContract != null &&
                            (rentalZone.Rental.RentalContract.Status == RentalStatus.ACTIVE || rentalZone.Rental.RentalContract.Status == RentalStatus.EXPIRED && rentalZone.Rental.RentalContract.EndAt <= now) &&
@@ -52,7 +52,7 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
             RentalEntitlementSource.Mf01,
             x.RentalZone.Rental.RentalContract!.FarmId,
             x.RentalZone.Rental.RentalContract.OwnerId,
-            x.RentalZone.Rental.RentalContract.StartAt,
+            x.EffectiveAt > x.RentalZone.Rental.RentalContract.StartAt ? x.EffectiveAt.Value : x.RentalZone.Rental.RentalContract.StartAt,
             x.RentalZone.Rental.RentalContract.EndAt,
             x.RentalZone.Rental.RentalContract.Status == RentalStatus.ACTIVE || x.RentalZone.Rental.RentalContract.Status == RentalStatus.EXPIRED && x.RentalZone.Rental.RentalContract.EndAt <= now,
             x.RentalZone.Rental.ActivatedAt != null,
@@ -83,11 +83,11 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
             x.Setup.StockSerial.Device.Status == InventoryDeviceStatus.Issued &&
             (request.Resource == RentalEntitlementResource.Uav && x.Setup.UavId == request.ResourceId ||
              request.Resource == RentalEntitlementResource.UavGateway && x.Setup.GatewayId == request.ResourceId));
-        var activeFarmMf01 = await farmMf01Rows.Select(x => new RentalEntitlementEvidence(
+        var activeFarmMf01 = await farmMf01Rows.Where(x => x.EffectiveAt == null || x.EffectiveAt <= request.At).Select(x => new RentalEntitlementEvidence(
             RentalEntitlementSource.Mf01,
             x.Rental.RentalContract!.FarmId,
             x.Rental.RentalContract.OwnerId,
-            x.Rental.RentalContract.StartAt,
+            x.EffectiveAt > x.Rental.RentalContract.StartAt ? x.EffectiveAt.Value : x.Rental.RentalContract.StartAt,
             x.Rental.RentalContract.EndAt,
             x.Rental.RentalContract.Status == RentalStatus.ACTIVE || x.Rental.RentalContract.Status == RentalStatus.EXPIRED && x.Rental.RentalContract.EndAt <= now,
             x.Rental.ActivatedAt != null,
@@ -96,7 +96,7 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
             x.Setup.FunctionalCheck,
             x.Setup.StockSerial.Device.Status == InventoryDeviceStatus.Issued,
             null,
-            null,
+            x.EffectiveAt,
             null,
             true,
             false,
@@ -113,7 +113,7 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
              request.Resource == RentalEntitlementResource.SensorNode && s.SensorNodeId == request.ResourceId ||
              request.Resource == RentalEntitlementResource.SensorChannel && s.Channels.Any(c => c.SensorChannelId == request.ResourceId) ||
              request.Resource == RentalEntitlementResource.DeviceSerial && s.StockSerialId == request.ResourceId) &&
-            (s.StockSerial.Report.Job.InstallationRequest.RentalSupplementId != null ||
+            (s.ServicePlanId != null || s.StockSerial.Report.Job.InstallationRequest.RentalSupplementId != null ||
              s.StockSerial.Report.Job.InstallationRequest.CropConversionEstimateId != null ||
              db.Set<ElectronicRental>().Any(r => r.ProposalId == s.StockSerial.Report.Job.InstallationRequest.ProposalId) ||
              db.Set<RentalZoneExpansion>().Any(e => e.ProposalId == s.StockSerial.Report.Job.InstallationRequest.ProposalId)), ct);
@@ -205,7 +205,7 @@ public sealed class RentalEntitlementRepository(AppDbContext db) : IRentalEntitl
                 {
                     Released = x.ReleasedAt != null,
                     x.Device.Status,
-                    FarmId = x.Report.Job.InstallationRequest.FarmId,
+                    FarmId = x.ServiceMaterialSerialId == null ? (int?)x.Report.Job.InstallationRequest.FarmId : db.Set<InstallationDeviceSetup>().Where(s => s.StockSerialId == x.Id).Select(s => (int?)s.ServicePlan!.Job.Incident!.FarmId).SingleOrDefault(),
                     ZoneId = db.Set<InstallationDeviceSetup>().Where(s => s.StockSerialId == x.Id && s.ReleasedAt == null).Select(s => (int?)s.ZoneId).FirstOrDefault()
                 }).SingleOrDefaultAsync(ct);
                 return (serial is not null, serial?.FarmId == request.FarmId, serial?.Status == InventoryDeviceStatus.Issued && serial.Released == false, serial?.ZoneId);

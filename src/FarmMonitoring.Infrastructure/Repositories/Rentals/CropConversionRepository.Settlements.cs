@@ -208,7 +208,8 @@ public sealed partial class CropConversionRepository
         foreach (var link in removed)
         {
             var setup = link.Setup;
-            await store.InstallationDeviceAllocations.Where(x => x.JobId == setup.StockSerial.Report.JobId && x.ReleasedAt == null &&
+            if (setup.StockSerial.Report is not { } installationReport) continue;
+            await store.InstallationDeviceAllocations.Where(x => x.JobId == installationReport.JobId && x.ReleasedAt == null &&
                     (setup.GatewayId.HasValue && x.GatewayId == setup.GatewayId ||
                      setup.UavId.HasValue && x.UavId == setup.UavId ||
                      setup.SensorNodeId.HasValue && x.SensorNodeId == setup.SensorNodeId &&

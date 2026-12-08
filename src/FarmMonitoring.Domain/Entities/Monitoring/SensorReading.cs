@@ -1,10 +1,11 @@
 namespace FarmMonitoring.Domain.Entities;
 
-public enum SensorReadingPurpose { Operational, InstallationTest }
+public enum SensorReadingPurpose { Operational, InstallationTest, PendingTimeReview }
 
 public sealed class SensorReading
 {
     public long Id { get; set; }
+    public SerialTimeReview? TimeReview { get; set; }
     public int SensorChannelId { get; set; }
     public SensorChannel SensorChannel { get; set; } = null!;
     public int? GatewayId { get; set; }
@@ -42,4 +43,18 @@ public sealed class SensorReading
     public string? QualityStatus { get; set; }
     public bool IsValid { get; set; } = true;
     public string? ValidationError { get; set; }
+}
+
+public sealed class SerialTimeReview
+{
+    public long ReadingId { get; set; }
+    public SensorReading Reading { get; set; } = null!;
+    public DateTimeOffset RemovedAt { get; set; }
+    public DateTimeOffset OriginalCollectedAt { get; set; }
+    public int ObservedRoundTripMilliseconds { get; set; }
+    public string Proof { get; set; } = "";
+    public int? ReviewedById { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
+    public string? Evidence { get; set; }
+    public bool? Approved { get; set; }
 }

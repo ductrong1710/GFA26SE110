@@ -25,6 +25,10 @@ public sealed class ServiceReportsController(ServiceReportService service) : Con
     }
     [HttpPost("confirm-operation")]
     public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> Confirm(int jobId, ServiceReportDecisionRequest request, CancellationToken ct) => Ok(ApiResponse<ServiceJobDetail>.Ok(await service.DecideAsync(jobId, "confirm-operation", request, ct)));
+    [HttpPost("dispute-operation")]
+    public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> Dispute(int jobId, ServiceReportDecisionRequest request, CancellationToken ct) => Ok(ApiResponse<ServiceJobDetail>.Ok(await service.DecideAsync(jobId, "dispute-operation", request, ct)));
+    [HttpPost("resolve-dispute")]
+    public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> ResolveDispute(int jobId, ServiceReportDecisionRequest request, CancellationToken ct) => Ok(ApiResponse<ServiceJobDetail>.Ok(await service.DecideAsync(jobId, "resolve-dispute", request, ct)));
     [HttpPost("approve")]
     public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> Approve(int jobId, ServiceReportDecisionRequest request, CancellationToken ct) => Ok(ApiResponse<ServiceJobDetail>.Ok(await service.DecideAsync(jobId, "approve", request, ct)));
     [HttpPost("return")]

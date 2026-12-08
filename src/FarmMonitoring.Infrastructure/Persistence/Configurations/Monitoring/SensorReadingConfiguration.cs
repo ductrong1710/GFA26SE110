@@ -12,7 +12,7 @@ public sealed class SensorReadingConfiguration : IEntityTypeConfiguration<Sensor
         {
             t.HasCheckConstraint("CK_sensor_readings_time", "measured_at <= collected_at");
             t.HasCheckConstraint("ck_sensor_readings_purpose_job",
-                "(purpose IS NULL AND installation_job_id IS NULL) OR (purpose = 'Operational' AND installation_job_id IS NULL) OR (purpose = 'InstallationTest' AND installation_job_id IS NOT NULL)");
+                "(purpose IS NULL AND installation_job_id IS NULL) OR (purpose = 'Operational' AND installation_job_id IS NULL) OR (purpose = 'PendingTimeReview' AND installation_job_id IS NULL AND offline_grant_id IS NOT NULL AND NOT is_valid) OR (purpose = 'InstallationTest' AND installation_job_id IS NOT NULL)");
         });
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasColumnName("id").UseIdentityByDefaultColumn();
@@ -57,5 +57,27 @@ public sealed class SensorReadingConfiguration : IEntityTypeConfiguration<Sensor
         b.HasIndex(x => new { x.InstallationJobId, x.SensorChannelId, x.MeasuredAt });
         b.HasIndex(x => new { x.OfflineGrantId, x.CollectionElapsedMilliseconds });
         b.HasIndex(x => new { x.HistoricalOwnerId, x.HistoricalFarmId, x.HistoricalZoneId, x.MeasuredAt });
+    }
+}
+
+public sealed class SerialTimeReviewConfiguration : IEntityTypeConfiguration<SerialTimeReview>
+{
+    public void Configure(EntityTypeBuilder<SerialTimeReview> b)
+    {
+        b.ToTable("serial_time_reviews", t => t.HasCheckConstraint("ck_serial_time_review_decision",
+            "(approved IS NULL AND reviewed_at IS NULL AND reviewed_by_id IS NULL AND evidence IS NULL) OR " +
+            "(approved IS NOT NULL AND reviewed_at IS NOT NULL AND reviewed_by_id IS NOT NULL AND evidence IS NOT NULL)"));
+        b.HasKey(x => x.ReadingId);
+        b.Property(x => x.ReadingId).HasColumnName("reading_id");
+        b.Property(x => x.RemovedAt).HasColumnName("removed_at");
+        b.Property(x => x.OriginalCollectedAt).HasColumnName("original_collected_at");
+        b.Property(x => x.ObservedRoundTripMilliseconds).HasColumnName("observed_rtt_ms");
+        b.Property(x => x.Proof).HasColumnName("proof").HasMaxLength(128);
+        b.Property(x => x.ReviewedById).HasColumnName("reviewed_by_id");
+        b.Property(x => x.ReviewedAt).HasColumnName("reviewed_at");
+        b.Property(x => x.Evidence).HasColumnName("evidence").HasMaxLength(2000);
+        b.Property(x => x.Approved).HasColumnName("approved");
+        b.HasOne(x => x.Reading).WithOne(r => r.TimeReview).HasForeignKey<SerialTimeReview>(x => x.ReadingId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.ReviewedById).OnDelete(DeleteBehavior.Restrict);
     }
 }

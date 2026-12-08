@@ -10,8 +10,12 @@ public sealed class ServiceJobTests
     [InlineData("OTHER", 1, false)]
     [InlineData("REPAIR", 0, false)]
     public void Service_assignment_requires_known_type_and_technician(string type, int technician, bool valid)
-        => Assert.Equal(valid, new ServiceJobAssignmentValidator(TimeProvider.System)
-            .Validate(new ServiceJobAssignmentRequest(type, technician, DateTimeOffset.UtcNow.AddDays(1), "Inspect device")).IsValid);
+    {
+        var arrival = DateTimeOffset.UtcNow.AddDays(1);
+        Assert.Equal(valid, new ServiceJobAssignmentValidator(TimeProvider.System)
+            .Validate(new ServiceJobAssignmentRequest(type, technician, arrival, "Inspect device",
+                DepartureAt: arrival.AddHours(-1), ScheduledEndAt: arrival.AddHours(2))).IsValid);
+    }
 
     [Fact]
     public void Past_appointments_and_empty_reason_are_rejected()

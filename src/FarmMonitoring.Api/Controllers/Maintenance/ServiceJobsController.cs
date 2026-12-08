@@ -24,6 +24,8 @@ public sealed class ServiceJobsController(ServiceJobService service) : Controlle
     }
     [HttpPost("{id:int}/assignment")]
     public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> Assign(int id, ServiceJobAssignmentRequest request, CancellationToken ct) => Ok(ApiResponse<ServiceJobDetail>.Ok(await service.AssignAsync(id, false, request, ct)));
+    [HttpPost("{id:int}/assignment-response")]
+    public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> Respond(int id, ServiceJobResponseRequest request, CancellationToken ct) => Ok(ApiResponse<ServiceJobDetail>.Ok(await service.RespondAsync(id, request, ct)));
     [HttpPost("{id:int}/start")]
     public async Task<ActionResult<ApiResponse<ServiceJobDetail>>> Start(int id, ServiceJobStartRequest request, CancellationToken ct) => Ok(ApiResponse<ServiceJobDetail>.Ok(await service.StartAsync(id, request, ct)));
 }

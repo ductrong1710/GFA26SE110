@@ -15,5 +15,7 @@ public sealed class OperationsService(IOperationsRepository repository)
     public Task<object> PlansAsync(int actor,int job,CancellationToken ct) => repository.PlansAsync(actor,job,ct);
     public Task<object> ProposeAsync(int actor,int job,ProposeServicePlan request,CancellationToken ct) => repository.ProposeAsync(actor,job,request,ct);
     public Task<object> ReviewAsync(int actor,int id,ReviewServicePlan request,CancellationToken ct) => repository.ReviewAsync(actor,id,request,ct);
+    public Task<object> QuotesAsync(int actor, int jobId, CancellationToken ct) => repository.QuotesAsync(actor, jobId, ct);
+    public Task<object> RespondToQuoteAsync(int actor, int planId, QuoteResponseRequest request, CancellationToken ct) => repository.RespondToQuoteAsync(actor, planId, request, ct);
     public Task<object> ExecuteAsync(int actor,int id,ExecuteServicePlan request,CancellationToken ct) => repository.ExecuteAsync(actor,id,request,ct);
 }

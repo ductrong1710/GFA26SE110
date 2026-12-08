@@ -9,6 +9,12 @@ internal static class ServiceJobRental
         db.RentalContracts.AsNoTracking().Where(c => db.ServiceJobs.Any(job => job.Id == jobId &&
             (job.RentalDeviceAssignmentId != null ? job.RentalDeviceAssignment!.ContractId : job.Incident!.ElectronicRental!.RentalContractId) == c.Id));
 
+    internal static Task<bool> IsCurrentOwnerAsync(AppDbContext db, int jobId, int actor, CancellationToken ct)
+    {
+        var farms = FarmAccessQuery.AssignedFarmIds(db, actor);
+        return ContractFor(db, jobId).AnyAsync(c => c.OwnerId == actor && farms.Contains(c.FarmId), ct);
+    }
+
     internal static async Task CheckInstalledEquipmentAsync(AppDbContext db, ServiceJob job, DateTimeOffset now, CancellationToken ct)
     {
         if (job.RentalDeviceAssignmentId is not null) return;

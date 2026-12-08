@@ -1,4 +1,7 @@
+using FarmMonitoring.Application.Features.Alerts;
 using FarmMonitoring.Application.Features.Farms;
+using FarmMonitoring.Application.Features.Sync;
+using FarmMonitoring.Domain.Entities;
 using System.Globalization;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Interfaces;
@@ -7,8 +10,69 @@ using FluentValidation;
 namespace FarmMonitoring.Application.Features.SensorData;
 
 public sealed class SensorDataService(FarmAccessService access, ISensorDataRepository repository, ISensorRepository sensors,
-    IValidator<ReadingQuery> queries, IValidator<PageQuery> pages, TimeProvider clock)
+    IValidator<ReadingQuery> queries, IValidator<PageQuery> pages, TimeProvider clock, OfflineCollectionService offline, AlertService alerts)
 {
+    public async Task<PagedResult<SerialTimeReviewResponse>> PendingTimeReviewsAsync(PageQuery query, CancellationToken ct)
+    {
+        await access.EnsureAdministratorAsync(ct);
+        await pages.ValidateAndThrowAsync(query, ct);
+        return await repository.PendingTimeReviewsAsync(query, ct);
+    }
+
+    public async Task<SerialTimeReviewResponse> TimeReviewAsync(long id, CancellationToken ct)
+    {
+        await access.EnsureAdministratorAsync(ct);
+        return await repository.TimeReviewAsync(id, ct);
+    }
+
+    public async Task<SerialTimeReviewResponse> DecideTimeReviewAsync(long id, SerialTimeDecisionRequest request, CancellationToken ct)
+    {
+        var actor = await access.GetScopeAsync(ct);
+        if (!actor.IsAdministrator) throw new AccessDeniedException("Cần quyền quản trị viên.");
+        var evidence = request.Evidence?.Trim();
+        if (string.IsNullOrWhiteSpace(evidence) || evidence.Length > 2000 || evidence.Contains('\0'))
+            throw new ValidationException("Nhập bằng chứng MF02/KTV hoặc lý do loại mẫu, tối đa 2.000 ký tự.");
+        if (request.Approved is not bool approved || approved != (request.VerifiedCollectedAt is not null))
+            throw new ValidationException("Chọn duyệt hoặc loại mẫu. Chỉ nhập thời điểm thu đã xác minh khi duyệt.");
+        DateTimeOffset? verified = null;
+        if (approved)
+        {
+            if (!SyncService.TryParseTimestampWithOffset(request.VerifiedCollectedAt, out var time) || time.Ticks % 10 != 0)
+                throw new ValidationException("Nhập thời điểm thu có múi giờ Z hoặc ±HH:mm, chính xác đến micro giây.");
+            verified = time.ToUniversalTime();
+        }
+
+        await repository.DecideTimeReviewAsync(id, async review =>
+        {
+            var reading = review.Reading;
+            if (review.Approved.HasValue)
+            {
+                if (review.Approved == approved && review.Evidence == evidence &&
+                    (!approved || reading.CollectedAt == verified)) return;
+                throw new ConflictException("Mẫu đã có quyết định khác. Vui lòng xem lại hồ sơ đối soát.");
+            }
+            if (verified is { } at)
+            {
+                if (reading.TimeUncertaintyMilliseconds is not int uncertainty ||
+                    at < review.OriginalCollectedAt.AddMilliseconds(-uncertainty) ||
+                    at > review.OriginalCollectedAt.AddMilliseconds(uncertainty) || at >= review.RemovedAt || at < reading.MeasuredAt)
+                    throw new ValidationException("Thời điểm thu phải nằm trong khoảng sai số, từ lúc đo và trước lúc tháo.");
+                if (!await offline.ConfirmCollectionAsync(review, at, ct))
+                    throw new ConflictException("Quyền thu tại thời điểm xác minh không còn khớp. Vui lòng đối chiếu bằng chứng MF02/KTV.");
+                reading.CollectedAt = at;
+                reading.Purpose = SensorReadingPurpose.Operational;
+                reading.IsValid = true;
+                reading.TimeVerificationStatus = "OFFLINE_TIME_REVIEWED";
+                await alerts.EvaluateReadingAsync(reading, ct);
+            }
+            review.Approved = approved;
+            review.Evidence = evidence;
+            review.ReviewedById = actor.UserId;
+            review.ReviewedAt = clock.GetUtcNow();
+        }, ct);
+        return await repository.TimeReviewAsync(id, ct);
+    }
+
     public async Task<PagedResult<ArchivedRecordResponse>> UnresolvedAsync(int nodeId, PageQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);

@@ -224,7 +224,7 @@ public sealed partial class RentalRetrievalRepository
             await RequireScopeAsync(row, now, ct);
             if (item.ZoneId != null)
                 requiredFlightZones = await SharedFlightZones(row.FarmId, now).Select(x => x.ZoneId).Distinct().ToArrayAsync(ct);
-            await ReleaseSetupAsync(item, actor, now, ct);
+            await ReleaseSetupAsync(db, item.Setup, actor, now, ct);
             item.RemovedAt = now;
         }
         item.Outcome = outcome;
@@ -332,12 +332,9 @@ public sealed partial class RentalRetrievalRepository
         return images ?? [];
     }
 
-    private async Task ReleaseSetupAsync(RentalRetrievalItem item, int actor, DateTimeOffset now, CancellationToken ct)
+    internal static async Task GuardFlightAvailabilityAsync(AppDbContext db, int? gateway, int? uav, int? node,
+        DateTimeOffset now, CancellationToken ct)
     {
-        var setup = item.Setup;
-        var gateway = setup.GatewayId;
-        var uav = setup.UavId;
-        var node = setup.SensorNodeId;
         if (await db.Missions.AnyAsync(x => (x.Status == MissionStatus.RUNNING || x.Status == MissionStatus.SCHEDULED) &&
             (gateway.HasValue && (x.GatewayId == gateway || x.Targets.Any(t => db.GatewaySensorRegistrations.Any(r =>
                 r.SensorGatewayId == gateway && r.RevokedAt == null && r.SensorNodeId == t.SensorNodeId))) ||
@@ -347,6 +344,15 @@ public sealed partial class RentalRetrievalRepository
             await FlightReservation.Services(db).AnyAsync(x => gateway.HasValue && x.GatewayId == gateway ||
                 uav.HasValue && x.UavId == uav, ct))
             throw new ConflictException("Thiết bị đang được Mission hoặc lịch bay sử dụng.");
+    }
+
+    internal static async Task ReleaseSetupAsync(AppDbContext db, InstallationDeviceSetup setup, int actor, DateTimeOffset now, CancellationToken ct,
+        bool replaceGatewayAcrossZones = false)
+    {
+        var gateway = setup.GatewayId;
+        var uav = setup.UavId;
+        var node = setup.SensorNodeId;
+        await GuardFlightAvailabilityAsync(db, gateway, uav, node, now, ct);
         setup.ReleasedAt = now;
         var bindings = db.Set<InstallationChannelBinding>().Where(x => x.SetupId == setup.Id && x.ReleasedAt == null);
         var channels = await bindings.Select(x => x.SensorChannelId).ToArrayAsync(ct);
@@ -357,7 +363,7 @@ public sealed partial class RentalRetrievalRepository
         var gatewayStillInstalled = gateway.HasValue && await setups.AnyAsync(x => x.GatewayId == gateway && x.ReleasedAt == null, ct);
         var uavStillInstalled = uav.HasValue && await setups.AnyAsync(x => x.UavId == uav && x.ReleasedAt == null, ct);
         var revoke = db.GatewaySensorRegistrations.Where(x => x.RevokedAt == null &&
-            (setup.ZoneId == null || x.SensorNode.ZoneId == setup.ZoneId) &&
+            (replaceGatewayAcrossZones && gateway.HasValue || setup.ZoneId == null || x.SensorNode.ZoneId == setup.ZoneId) &&
             (gateway.HasValue && !gatewayStillInstalled && (x.SensorGatewayId == gateway || x.UavGatewayId == gateway) ||
              node.HasValue && !nodeStillInstalled && x.SensorNodeId == node));
         await revoke.ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now).SetProperty(x => x.RevokedByUserId, actor), ct);
@@ -391,7 +397,7 @@ public sealed partial class RentalRetrievalRepository
             await db.SensorNodes.Where(x => x.Id == node && !db.GatewaySensorRegistrations.Any(r => r.SensorNodeId == x.Id && r.RevokedAt == null))
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, false), ct);
         var sourceJob = await db.Set<InstallationStockSerial>().Where(x => x.Id == setup.StockSerialId)
-            .Select(x => x.Report.JobId).SingleAsync(ct);
+            .Select(x => (int?)x.Report.JobId).SingleOrDefaultAsync(ct);
         await db.InstallationDeviceAllocations.Where(x => x.JobId == sourceJob && x.ReleasedAt == null &&
             (gateway.HasValue && !gatewayStillInstalled && x.GatewayId == gateway || uav.HasValue && !uavStillInstalled && x.UavId == uav ||
              node.HasValue && !nodeStillInstalled && x.SensorNodeId == node))

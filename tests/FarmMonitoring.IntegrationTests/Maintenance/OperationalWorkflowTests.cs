@@ -87,7 +87,7 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         Assert.Equal(assignment.ContractId, newAssignment.ContractId);
         Assert.Equal(next.Id, newAssignment.UavId);
         Assert.Null(newAssignment.ReturnedAt);
-        var reopen = new { type = "REPAIR", technicianId = techId, scheduledAt = DateTimeOffset.UtcNow.AddDays(3),
+        var reopen = new { type = "REPAIR", technicianId = techId, departureAt = DateTimeOffset.UtcNow.AddDays(3).AddMinutes(-30), scheduledAt = DateTimeOffset.UtcNow.AddDays(3), scheduledEndAt = DateTimeOffset.UtcNow.AddDays(3).AddHours(2),
             expectedRevision = approved.GetProperty("revision").GetInt32(), note = "Reinspect replacement equipment", reopen = true };
         await db.RentalDeviceAssignments.Where(x => x.Id == successor).ExecuteUpdateAsync(x => x.SetProperty(a => a.ReturnedAt, DateTimeOffset.UtcNow));
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/assignment", reopen)).StatusCode);
@@ -97,11 +97,12 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/assignment", reopen)).StatusCode);
         await db.RentalContracts.Where(x => x.Id == assignment.ContractId).ExecuteUpdateAsync(x => x.SetProperty(c => c.Status, rentalStatus));
         var reopened = await Data(await admin.PostAsJsonAsync(path + "/assignment", reopen));
-        Assert.Equal("ASSIGNED", reopened.GetProperty("status").GetString());
+        Assert.Equal("PENDING_ACCEPTANCE", reopened.GetProperty("status").GetString());
         Assert.Equal(next.Code, reopened.GetProperty("currentDeviceCode").GetString());
         Assert.Single(await db.ServiceDeviceReplacements.Where(x => x.JobId == job.Id).ToArrayAsync());
         Assert.True((await Data(await owner.GetAsync(path + $"/reports/{reportId}"))).GetProperty("approved").GetBoolean());
         var revision = reopened.GetProperty("revision").GetInt32();
+        await Data(await technician.PostAsJsonAsync(path + "/assignment-response", new { accept = true, expectedRevision = revision++ }));
         await Data(await technician.PostAsJsonAsync(path + "/start", new { expectedRevision = revision++ }));
         var inspection = await Data(await technician.PostAsJsonAsync($"/api/operations/service-jobs/{job.Id}/plans",
             new { expectedRevision = revision++, note = "Inspect the new UAV without replacing it", lines = Array.Empty<object>() }));
@@ -183,7 +184,7 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         var incident = await Data(await owner.PostAsJsonAsync("/api/device-incidents", new { rentalDeviceAssignmentId = assignmentId, description = "No data" }));
         // Use a separate open appointment to verify cross-type overlap, then a free technician.
         var blocked= new ServiceJob{RentalDeviceAssignmentId=(await db.RentalDeviceAssignments.SingleAsync(x=>x.ContractId==rental.Id)).Id,TechnicianId=techIds[0],ScheduledAt=start,ScheduledEndAt=end,CreatedAt=DateTimeOffset.UtcNow};db.ServiceJobs.Add(blocked);await db.SaveChangesAsync();
-        Assert.Equal(HttpStatusCode.Conflict,(await admin.PostAsJsonAsync($"/api/device-incidents/{incident.GetProperty("id").GetInt32()}/jobs",new{type="REPAIR",technicianId=techIds[0],scheduledAt=start,note="Overlapping visit"})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await admin.PostAsJsonAsync($"/api/device-incidents/{incident.GetProperty("id").GetInt32()}/jobs",new{type="REPAIR",technicianId=techIds[0],departureAt=start,scheduledAt=start,scheduledEndAt=end,note="Overlapping visit"})).StatusCode);
         var previous = await db.Set<DeviceProposal>().AsNoTracking().SingleAsync(p => p.Id == proposalId);
         var installation = new InstallationRequest { FarmId = farm.Id, OwnerId = ownerId, SubmittedByUserId = ownerId,
             SubmittedAt = DateTimeOffset.UtcNow, Status = InstallationRequestStatus.APPROVED,
@@ -199,7 +200,7 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         await Data(await admin.PostAsJsonAsync(installationPath,
             new { technicianId = techIds[0], scheduledAt = start.AddDays(1).AddHours(6), note = "Installation the next day" }));
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(servicePath,
-            new { type = "REPAIR", technicianId = techIds[0], scheduledAt = start.AddDays(1), note = "Same day as installation" })).StatusCode);
+            new { type = "REPAIR", technicianId = techIds[0], departureAt = start.AddDays(1).AddMinutes(-30), scheduledAt = start.AddDays(1), scheduledEndAt = start.AddDays(1).AddHours(2), note = "Same day as installation" })).StatusCode);
     }
     [Fact]
     public async Task Anonymous_leads_are_visible_without_claim_and_unknown_device_report_needs_no_serial()

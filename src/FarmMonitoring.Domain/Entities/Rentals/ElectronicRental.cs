@@ -91,6 +91,7 @@ public sealed class RentalInstalledSerial
 
 public sealed class ElectronicRentalFarmSerial
 {
+    public DateTimeOffset? EffectiveAt { get; set; }
     public int Id { get; set; }
     public int ElectronicRentalId { get; set; }
     public ElectronicRental Rental { get; set; } = null!;

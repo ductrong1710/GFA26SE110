@@ -137,7 +137,7 @@ public partial class DeviceIncidentTests
         var options = await Data(await admin.GetAsync(listPath));
         var selected = options[0].GetProperty("id").GetInt32();
         Assert.Equal(stale.Id, selected);
-        var request = new { type = "REPAIR", technicianId, scheduledAt = DateTimeOffset.UtcNow.AddDays(2),
+        var request = new { type = "REPAIR", technicianId, departureAt = DateTimeOffset.UtcNow.AddDays(2).AddMinutes(-30), scheduledAt = DateTimeOffset.UtcNow.AddDays(2), scheduledEndAt = DateTimeOffset.UtcNow.AddDays(2).AddHours(2),
             rentalDeviceAssignmentId = selected, note = "Kiểm tra thiết bị tại vườn" };
         stale.ReturnedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();

@@ -20,6 +20,10 @@ public sealed class ServiceReportConfiguration : IEntityTypeConfiguration<Servic
         b.Property(x => x.TestResults).HasColumnName("test_results").HasMaxLength(2000).IsRequired();
         b.Property(x => x.ConnectivityPassed).HasColumnName("connectivity_passed");
         b.Property(x => x.OperationPassed).HasColumnName("operation_passed");
+        b.Property(x => x.DisputedByUserId).HasColumnName("disputed_by_user_id");
+        b.Property(x => x.DisputedAt).HasColumnName("disputed_at");
+        b.Property(x => x.DisputeNote).HasColumnName("dispute_note").HasMaxLength(2000);
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.DisputedByUserId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.ConfirmedByUserId).HasColumnName("confirmed_by_user_id"); b.Property(x => x.ConfirmedAt).HasColumnName("confirmed_at");
         b.Property(x => x.ConfirmationNote).HasColumnName("confirmation_note").HasMaxLength(2000);
         b.Property(x => x.ReviewedByUserId).HasColumnName("reviewed_by_user_id"); b.Property(x => x.ReviewedAt).HasColumnName("reviewed_at");

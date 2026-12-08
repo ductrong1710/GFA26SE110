@@ -34,7 +34,8 @@ public sealed class InstallationStockSpareQuantity
 public sealed class InstallationStockSerial
 {
     public int Id { get; set; }
-    public int ReportId { get; set; }
+    public int? ServiceMaterialSerialId { get; set; }
+    public int? ReportId { get; set; }
     public InstallationStockReport Report { get; set; } = null!;
     public int InventoryDeviceId { get; set; }
     public InventoryDevice Device { get; set; } = null!;

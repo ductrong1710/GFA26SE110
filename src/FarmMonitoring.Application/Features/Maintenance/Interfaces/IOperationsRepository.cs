@@ -14,5 +14,7 @@ public interface IOperationsRepository
     Task<object> PlansAsync(int actor, int jobId, CancellationToken ct);
     Task<object> ProposeAsync(int actor, int jobId, ProposeServicePlan request, CancellationToken ct);
     Task<object> ReviewAsync(int actor, int planId, ReviewServicePlan request, CancellationToken ct);
+    Task<object> QuotesAsync(int actor, int jobId, CancellationToken ct);
+    Task<object> RespondToQuoteAsync(int actor, int planId, QuoteResponseRequest request, CancellationToken ct);
     Task<object> ExecuteAsync(int actor, int planId, ExecuteServicePlan request, CancellationToken ct);
 }

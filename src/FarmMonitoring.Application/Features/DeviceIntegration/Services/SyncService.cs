@@ -68,7 +68,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             }
             var targetByNode = authorizedTargets.ToDictionary(x => x.SensorNodeId);
             var registeredNodeIds = targetByNode.Keys.ToHashSet();
-            var channelEntitlements = new Dictionary<int, OfflineEntitlementSnapshot?>();
+            var channelEntitlements = new Dictionary<(int ChannelId, DateTimeOffset CollectedAt), OfflineEntitlementSnapshot?>();
             gateway.LastSeenAt = now;
             var channels = await repository.LockChannelsAsync(request.Records.Select(x => x?.SensorNodeCode)
                 .Concat((request.UnresolvedRecords ?? []).Select(x => x?.SensorNodeCode))
@@ -80,15 +80,11 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                     ? saved : await ProcessRecord(index, request.Records[index], channels, mission, targetByNode,
                         registrations, entitlements, channelEntitlements, gatewayId, now, ct);
                 outcomes.Add(outcome);
-                if (mission is { Status: MissionStatus.SCHEDULED } && outcome.Status == SyncOutcomeStatuses.Accepted &&
+                if (mission is { Status: MissionStatus.SCHEDULED } && outcome is { Status: SyncOutcomeStatuses.Accepted, Disposition: null } &&
                     request.Records[index]?.OfflineEvidence is not null &&
                     ParseTime(request.Records[index]?.CollectedAt, out var firstCollectedAt))
                 {
-                    mission.Status = MissionStatus.RUNNING;
-                    mission.StartedAt = firstCollectedAt;
-                    mission.UpdatedAt = now;
-                    missions.AddLog(new MissionLog { MissionId = mission.Id, GatewayId = gatewayId, LogType = "OFFLINE_SYNC_START",
-                        Message = "Thời điểm bắt đầu nhiệm vụ đã được xác nhận bằng bản ghi ngoại tuyến có chữ ký hợp lệ.", CreatedAt = now });
+                    StartScheduledMission(missions, mission, gatewayId, firstCollectedAt, now);
                 }
             }
             var attempts = mission is null ? [] : (await repository.AttemptsAsync(mission.Id, ct)).ToList();
@@ -170,7 +166,8 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
     private async Task<SyncRecordOutcome> ProcessRecord(int index, SyncRecordRequest? request, IReadOnlyList<SensorChannel> channels,
         Mission? mission, IReadOnlyDictionary<int, CollectionTargetResponse> targetByNode,
         IGatewaySensorRegistrationRepository registrations, IRentalEntitlementService entitlements,
-        IDictionary<int, OfflineEntitlementSnapshot?> channelEntitlements, int gatewayId, DateTimeOffset now, CancellationToken ct)
+        IDictionary<(int ChannelId, DateTimeOffset CollectedAt), OfflineEntitlementSnapshot?> channelEntitlements,
+        int gatewayId, DateTimeOffset now, CancellationToken ct)
     {
         SyncRecordOutcome Rejected(string error) => new(index, SafeText(request?.SourceRecordKey) ? request?.SourceRecordKey : null, SyncOutcomeStatuses.Rejected, error);
         if (request is null) return Rejected("Cần cung cấp bản ghi.");
@@ -191,6 +188,7 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         if (request.OfflineEvidence is null && (!channel.IsActive || !channel.SensorNode.IsActive)) return Rejected("Cảm biến và kênh phải đang hoạt động.");
         DateTimeOffset collected = submittedCollected;
         OfflineEvidenceDecision? offlineDecision = null;
+        OfflineEntitlementSnapshot? verifiedEntitlement;
         if (request.OfflineEvidence is { } evidence)
         {
             if (offline is null || mission is null)
@@ -202,11 +200,13 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             if (!offlineDecision.Allowed || offlineDecision.CollectedAt is null)
                 return Rejected(offlineDecision.ReasonCode);
             collected = offlineDecision.CollectedAt.Value;
+            verifiedEntitlement = offlineDecision.Entitlement;
         }
         else
         {
             if (!CanCollect(channel.SensorNode, mission, targetByNode)) return Rejected("Cảm biến nằm ngoài phạm vi thuê đã đăng ký hiện tại của bộ thu.");
-            if (!channelEntitlements.TryGetValue(channel.Id, out var provenance))
+            var key = (channel.Id, submittedCollected);
+            if (!channelEntitlements.TryGetValue(key, out verifiedEntitlement))
             {
                 var target = targetByNode[channel.SensorNodeId];
                 foreach (var ownerId in await registrations.FarmOwnerIdsAsync(target.FarmId, ct))
@@ -215,25 +215,29 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                         RentalEntitlementResource.SensorChannel, channel.Id, target.ZoneId, submittedCollected), ct);
                     if (!decision.Allowed || decision.EffectiveFrom is not { } starts || decision.EffectiveUntil is not { } ends ||
                         submittedCollected < starts || submittedCollected >= ends) continue;
-                    provenance = new(channel.Id, target.FarmId, target.ZoneId, ownerId, decision.Source?.ToString() ?? "UNKNOWN",
+                    verifiedEntitlement = new(channel.Id, target.FarmId, target.ZoneId, ownerId, decision.Source?.ToString() ?? "UNKNOWN",
                         decision.ContractId, decision.SetupId, decision.SerialId, starts, ends,
                         decision.SensorInstanceCode ?? channel.SensorNode.SerialNumber, decision.SensorInstanceCode);
                     break;
                 }
-                channelEntitlements[channel.Id] = provenance;
+                channelEntitlements[key] = verifiedEntitlement;
             }
-            if (provenance is null) return Rejected("Kênh cảm biến không có quyền thuê vận hành tại thời điểm thu thập.");
+            if (verifiedEntitlement is null) return Rejected("Kênh cảm biến không có quyền thuê vận hành tại thời điểm thu thập.");
         }
         value = decimal.Round(value, 6, MidpointRounding.AwayFromZero);
-        channelEntitlements.TryGetValue(channel.Id, out var onlineEntitlement);
-        var verifiedEntitlement = offlineDecision?.Entitlement ?? onlineEntitlement;
         if (verifiedEntitlement is null) return Rejected("Chưa có thông tin nguồn gốc quyền thuê tại thời điểm đó.");
         if (request.SensorInstanceCode is not null && request.SensorInstanceCode != verifiedEntitlement.SensorInstanceCode)
             return Rejected("Phiên bản cảm biến không khớp với kênh được cấp quyền.");
         var existing = await repository.FindReadingAsync(channel.Id, request.SourceRecordKey, ct);
         if (existing is not null)
-            return existing.Purpose == SensorReadingPurpose.Operational && existing.InstallationJobId is null &&
-                existing.Value == value && existing.MeasuredAt == measured && existing.CollectedAt == collected && existing.MissionId == mission?.Id &&
+        {
+            var review = existing.TimeReview;
+            var disposition = review is { Approved: null } ? SyncRecordOutcome.PendingTimeReview :
+                review is { Approved: false } ? SyncRecordOutcome.ExcludedAfterReview : null;
+            return (existing.Purpose == SensorReadingPurpose.Operational || existing.Purpose == SensorReadingPurpose.PendingTimeReview) &&
+                (review is null || offlineDecision?.GrantId == existing.OfflineGrantId && offlineDecision is not null) &&
+                existing.InstallationJobId is null && existing.Value == value && existing.MeasuredAt == measured &&
+                (review?.OriginalCollectedAt ?? existing.CollectedAt) == collected && existing.MissionId == mission?.Id &&
                 existing.HistoricalFarmId == verifiedEntitlement.FarmId &&
                 existing.HistoricalZoneId == verifiedEntitlement.ZoneId &&
                 existing.HistoricalOwnerId == verifiedEntitlement.OwnerId &&
@@ -243,7 +247,8 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                     existing.CollectionElapsedMilliseconds == request.OfflineEvidence!.ElapsedMilliseconds &&
                     existing.TimeProofHash == offlineDecision.ProofHash)
                 && existing.QualityStatus == request.QualityStatus
-                ? new(index, request.SourceRecordKey, SyncOutcomeStatuses.Duplicate, null) : Rejected("Mã bản ghi nguồn đã liên kết với dữ liệu khác.");
+                ? new(index, request.SourceRecordKey, SyncOutcomeStatuses.Duplicate, null, disposition) : Rejected("Mã bản ghi nguồn đã liên kết với dữ liệu khác.");
+        }
         var reading = new SensorReading
         {
             SensorChannelId = channel.Id, GatewayId = gatewayId, MissionId = mission?.Id, SourceRecordKey = request.SourceRecordKey,
@@ -267,9 +272,33 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             HistoricalEntitlementStartsAt = verifiedEntitlement.ValidFrom,
             HistoricalEntitlementEndsAt = verifiedEntitlement.ValidUntil
         };
+        if (offlineDecision?.ReviewRemovalAt is { } cutoff)
+        {
+            reading.Purpose = SensorReadingPurpose.PendingTimeReview;
+            reading.IsValid = false;
+            reading.TimeReview = new SerialTimeReview
+            {
+                RemovedAt = cutoff, OriginalCollectedAt = collected,
+                ObservedRoundTripMilliseconds = request.OfflineEvidence!.ObservedRoundTripMilliseconds,
+                Proof = request.OfflineEvidence.Proof
+            };
+            repository.AddReading(reading);
+            return new(index, request.SourceRecordKey, SyncOutcomeStatuses.Accepted, null, SyncRecordOutcome.PendingTimeReview);
+        }
         repository.AddReading(reading);
         await alerts.EvaluateReadingAsync(reading, ct);
         return new(index, request.SourceRecordKey, SyncOutcomeStatuses.Accepted, null);
+    }
+
+    internal static void StartScheduledMission(IMissionRepository missions, Mission mission, int gatewayId,
+        DateTimeOffset collectedAt, DateTimeOffset now)
+    {
+        if (mission.Status != MissionStatus.SCHEDULED) return;
+        mission.Status = MissionStatus.RUNNING;
+        mission.StartedAt = collectedAt;
+        mission.UpdatedAt = now;
+        missions.AddLog(new MissionLog { MissionId = mission.Id, GatewayId = gatewayId, LogType = "OFFLINE_SYNC_START",
+            Message = "Thời điểm bắt đầu nhiệm vụ đã được xác nhận bằng bản ghi ngoại tuyến có chữ ký hợp lệ.", CreatedAt = now });
     }
 
     private static bool CanCollect(SensorNode node, Mission? mission,
@@ -336,11 +365,17 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
 
     private static bool ParseTime(string? text, out DateTimeOffset value)
     {
-        value = default;
-        if (text is null || !text.Contains('T') || !(text.EndsWith('Z') || (text.Length >= 6 && text[^3] == ':' && text[^6] is '+' or '-'))
-            || !DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)) return false;
-        value = Normalize(parsed);
+        if (!TryParseTimestampWithOffset(text, out value)) return false;
+        value = Normalize(value);
         return true;
+    }
+
+    internal static bool TryParseTimestampWithOffset(string? text, out DateTimeOffset value)
+    {
+        value = default;
+        return text is not null && text.Contains('T') &&
+            (text.EndsWith('Z') || text.Length >= 6 && text[^3] == ':' && text[^6] is '+' or '-') &&
+            DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out value);
     }
     private static DateTimeOffset Normalize(DateTimeOffset value) => new(value.UtcTicks - value.UtcTicks % 10, TimeSpan.Zero);
     private static bool HasUnsupportedJsonText(JsonElement value) => value.ValueKind switch

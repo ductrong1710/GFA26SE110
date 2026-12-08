@@ -20,11 +20,11 @@ public sealed partial class InstallationFieldRepository
 
     private IQueryable<InstallationDeviceSetup> ConnectionSetups(int farmId) => Setups.Where(setup =>
         setup.ReleasedAt == null && setup.StockSerial.ReleasedAt == null &&
-        setup.StockSerial.Report.Status == InstallationStockReportStatus.Approved &&
-        setup.StockSerial.Device.Status == InventoryDeviceStatus.Issued &&
+        (setup.ServicePlanId != null || setup.StockSerial.Report.Status == InstallationStockReportStatus.Approved &&
         setup.StockSerial.Report.Job.InstallationRequest.FarmId == farmId &&
-        (setup.FarmId == farmId || db.Zones.Any(zone => zone.Id == setup.ZoneId && zone.FarmId == farmId)) &&
-        Trips.Any(trip => trip.Id == setup.TripId && trip.JobId == setup.StockSerial.Report.JobId));
+         Trips.Any(trip => trip.Id == setup.TripId && trip.JobId == setup.StockSerial.Report.JobId)) &&
+        setup.StockSerial.Device.Status == InventoryDeviceStatus.Issued &&
+        (setup.FarmId == farmId || db.Zones.Any(zone => zone.Id == setup.ZoneId && zone.FarmId == farmId)));
 
     private async Task<ConnectionAsset[]> ConnectionAssetsAsync(Scope scope, Layout layout, DateTimeOffset now, CancellationToken ct)
     {
@@ -58,7 +58,7 @@ public sealed partial class InstallationFieldRepository
         {
             var serial = setup.StockSerial;
             var type = types[serial.Device.ProductId];
-            var local = serial.Report.JobId == jobId;
+            var local = serial.Report?.JobId == jobId;
             var line = local ? layout.Lines.SingleOrDefault(x => x.Id == serial.LineKey) : null;
             if (local && (line is null || line.TypeId != type.Id || line.ZoneId != setup.ZoneId ||
                 pointLines.Contains(line.Id) && !setup.ProposedPointKey.HasValue)) continue;
@@ -81,7 +81,7 @@ public sealed partial class InstallationFieldRepository
             if (local && kind != "UAV_GATEWAY" && (boundary is null || setup.Latitude is not decimal lat ||
                 setup.Longitude is not decimal lng || !BoundaryGeometry.Covers(boundary, lat, lng))) continue;
             var mountedOn = gateway?.UavId is int mounted
-                ? setups.SingleOrDefault(x => x.UavId == mounted && x.StockSerial.Report.JobId == jobId)?.StockSerialId : null;
+                ? setups.SingleOrDefault(x => x.UavId == mounted && x.StockSerial.Report?.JobId == jobId)?.StockSerialId : null;
             assets.Add(new(setup, new(serial.Id, serial.Device.DeviceCode, type.Sku, type.Title, kind,
                 kind is "UAV" or "UAV_GATEWAY" ? null : setup.ZoneId, setup.Latitude, setup.Longitude,
                 mountedOn, driver?.Measurements.ToArray() ?? line?.Measurements ?? [], type.DriverCode, type.SensorBoardCode,
@@ -352,28 +352,31 @@ public sealed partial class InstallationFieldRepository
         var allowFarm = farmRentalTesting?.Enabled == true;
         return Configurations.Include(x => x.Job).ThenInclude(job => job.InstallationRequest)
             .Include(x => x.Registration).ThenInclude(x => x.UavGateway)
+            .Include(x => x.ServicePlan).ThenInclude(p => p!.Job).ThenInclude(j => j.Incident)
             .Include(x => x.UavGatewaySetup).ThenInclude(x => x.StockSerial).ThenInclude(x => x.Report)
             .Where(row => row.SupersededAt == null && row.Registration.RevokedAt == null &&
                 (row.Registration.SensorGatewayId == gatewayId || row.Registration.UavGatewayId == gatewayId) &&
                 row.Registration.SensorGateway.IsActive && row.Registration.UavGateway.IsActive && row.Registration.SensorNode.IsActive &&
                 row.SensorGatewaySetup.ReleasedAt == null && row.UavGatewaySetup.ReleasedAt == null &&
-                (row.UavGatewaySetup.ZoneId != null || row.UavGatewaySetup.StockSerial.Report.JobId != row.JobId || allowFarm) &&
+                (row.UavGatewaySetup.ZoneId != null || row.ServicePlanId != null || row.UavGatewaySetup.StockSerial.Report.JobId != row.JobId || allowFarm) &&
                 row.Registration.UavGateway.UavId != null && db.Uavs.Any(u => u.Id == row.Registration.UavGateway.UavId && u.IsActive) &&
-                (!requireOpenInstallation || row.Job.Status == InstallationJobStatus.IN_PROGRESS &&
+                (row.ServicePlanId != null ? row.ServicePlan!.InstalledAt != null && row.ServicePlan.Job.Status != ServiceJobStatus.CLOSED &&
+                    (row.ServicePlan.Status == ServicePlanStatus.APPROVED || row.ServicePlan.Status == ServicePlanStatus.EXECUTED)
+                  : !requireOpenInstallation || row.Job.Status == InstallationJobStatus.IN_PROGRESS &&
                 Trips.Any(trip => trip.JobId == row.JobId && trip.InstallationStartedAt != null && trip.InstallationCompletedAt == null)));
     }
 
     private async Task<bool> ConfigurationCurrentAsync(InstallationGatewayConfiguration row, DateTimeOffset now, CancellationToken ct)
     {
         if (row.HardwareInvalidatedAt.HasValue) return false;
-        var request = row.Job.InstallationRequest;
-        if (row.UavGatewaySetup.StockSerial.Report.JobId != row.JobId &&
+        var request = row.Job?.InstallationRequest;
+        if (request != null && row.UavGatewaySetup.StockSerial.Report?.JobId != row.JobId &&
             !await CanReuseGatewayAsync(request, row.Registration.UavGatewayId, now, ct)) return false;
         var payload = Read<FieldClusterConfiguration>(row.PayloadJson);
         if (row.Registration.UavGateway.UavId != payload.MountedUavId) return false;
         var sensors = payload.Sensors.Select(x => x.SetupId).ToArray();
         var ids = sensors.Append(row.SensorGatewaySetupId).Append(row.UavGatewaySetupId).ToArray();
-        var installed = ConnectionSetups(request.FarmId);
+        var installed = ConnectionSetups(request?.FarmId ?? row.ServicePlan!.Job.Incident!.FarmId);
         var profiles = await installed.Where(x => ids.Contains(x.Id))
             .Join(db.Set<InventoryDeviceType>(), setup => setup.StockSerial.Device.ProductId, type => type.Id,
                 (setup, type) => new { setup.Id, type.DriverCode, type.SensorBoardCode })
@@ -410,10 +413,13 @@ public sealed partial class InstallationFieldRepository
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await FlightReservation.LockAsync(db, ct);
-        var jobId = await DeviceConfigurationRows(gatewayId).Where(x => x.Id == configurationId)
-            .Select(x => (int?)x.JobId).SingleOrDefaultAsync(ct)
+        var owner = await DeviceConfigurationRows(gatewayId).Where(x => x.Id == configurationId)
+            .Select(x => new { x.JobId, ServiceJob = (int?)x.ServicePlan!.JobId }).SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException("Bộ thu này chưa có cấu hình khả dụng.");
-        await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {jobId} FOR UPDATE").LoadAsync(ct);
+        if (owner.JobId is int jobId)
+            await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {jobId} FOR UPDATE").LoadAsync(ct);
+        else
+            await db.ServiceJobs.FromSqlInterpolated($"SELECT * FROM service_jobs WHERE id = {owner.ServiceJob} FOR UPDATE").LoadAsync(ct);
         var row = await DeviceConfigurationRows(gatewayId).SingleOrDefaultAsync(x => x.Id == configurationId, ct)
             ?? throw new NotFoundException("Bộ thu này chưa có cấu hình khả dụng.");
         if (input.Version != row.Version || !string.Equals(input.Hash, row.PayloadHash, StringComparison.Ordinal) ||
@@ -426,7 +432,7 @@ public sealed partial class InstallationFieldRepository
         return ConfigurationView(row);
     }
 
-    private static FieldConfigurationVersion ConfigurationView(InstallationGatewayConfiguration row) =>
+    internal static FieldConfigurationVersion ConfigurationView(InstallationGatewayConfiguration row) =>
         new(row.Id, row.JobId, row.Version, row.PayloadHash, Read<FieldClusterConfiguration>(row.PayloadJson), row.SavedAt,
-            row.UavGatewayAcknowledgedAt, row.SensorGatewayAcknowledgedAt);
+            row.UavGatewayAcknowledgedAt, row.SensorGatewayAcknowledgedAt, ServicePlanId: row.ServicePlanId);
 }

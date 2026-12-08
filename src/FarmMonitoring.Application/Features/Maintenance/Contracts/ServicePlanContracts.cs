@@ -8,10 +8,13 @@ public sealed record PlanPriceSnapshot(int PublicContentId, int PriceRevision, s
     public decimal TotalVnd => Warranty ? 0 : UnitPriceVnd * Quantity;
 }
 public sealed record ProposeServicePlan(int ExpectedRevision, string Note, PlanPriceLine[] Lines,
-    int? SensorNodeId = null, int? UavId = null, int? GatewayId = null);
+    int? SensorNodeId = null, int? UavId = null, int? GatewayId = null, int? MaterialSerialId = null);
 public sealed record ReviewServicePlan(int ExpectedRevision, bool Approve, string Note);
-public sealed record ExecuteServicePlan(int ExpectedRevision, EvidenceImageData[] SignedAgreement,
-    EvidenceImageData[]? OldDeviceImages = null, EvidenceImageData[]? NewDeviceImages = null);
+public sealed record QuoteResponseRequest(int ExpectedRevision, bool? Approve, string? Note = null);
+public sealed record ExecuteServicePlan(int ExpectedRevision, EvidenceImageData[]? SignedAgreement = null,
+    EvidenceImageData[]? OldDeviceImages = null, EvidenceImageData[]? NewDeviceImages = null,
+    string? ReplacementStep = null, string? FieldNote = null, string? HardwareCode = null,
+    decimal? Latitude = null, decimal? Longitude = null);
 public sealed record PaperInstallation(EvidenceImageData[] Contract, EvidenceImageData[] Handover,
     EvidenceImageData[]? Bills = null, string? PaperContractNumber = null);
 public static class PaperEvidence

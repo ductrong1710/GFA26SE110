@@ -38,7 +38,7 @@ internal static class FarmAccessQuery
 
     public static IQueryable<InstallationDeviceSetup> Mf01ClaimedSetups(AppDbContext db) =>
         db.Set<InstallationDeviceSetup>().Where(s =>
-            db.Set<ElectronicRentalFarmSerial>().Any(x => x.SetupId == s.Id) ||
+            s.ServicePlanId != null || db.Set<ElectronicRentalFarmSerial>().Any(x => x.SetupId == s.Id) ||
             db.Set<RentalInstalledSerial>().Any(x => x.SetupId == s.Id) ||
             s.StockSerial.ReleasedAt == null &&
                 (s.StockSerial.Report.Job.InstallationRequest.RentalSupplementId != null ||

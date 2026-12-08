@@ -38,14 +38,14 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
                 EndAt = x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2),
                 Status = x.Status.CurrentStatus().ToString(), x.InstallationRequest.FarmId, FarmName = x.InstallationRequest.Farm.Name, Address = x.InstallationRequest.ProposalId == null ? x.InstallationRequest.Farm.Description : x.InstallationRequest.Proposal.Survey.FarmLocation, Customer = x.InstallationRequest.ProposalId == null ? x.InstallationRequest.Owner.FullName : x.InstallationRequest.Proposal.Consultation.CustomerName, Phone = x.InstallationRequest.ProposalId == null ? null : x.InstallationRequest.Proposal.Consultation.Phone, x.Revision }).ToArrayAsync(ct);
         var periodStart = from;
-        var services = await (from x in db.ServiceJobs.AsNoTracking()
-            where (!technicianId.HasValue || x.TechnicianId == technicianId) && x.ScheduledAt < to &&
-                (x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > periodStart
+        var services = await (from x in TechnicianCalendar.ReservedServices(db, now).AsNoTracking()
+            where (!technicianId.HasValue || x.TechnicianId == technicianId) && (x.DepartureAt ?? x.ScheduledAt) < to &&
+                (x.DepartureAt.HasValue || x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2)) > periodStart
             join contract in db.RentalContracts on
                 (x.RentalDeviceAssignmentId != null ? x.RentalDeviceAssignment!.ContractId : x.Incident!.ElectronicRental!.RentalContractId) equals (int?)contract.Id
             let request = contract.InstallationJob.InstallationRequest
-            select new { x.Id, Type = x.Type.ToString(), x.TechnicianId, x.ScheduledAt,
-                EndAt = x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2),
+            select new { x.Id, Type = x.Type.ToString(), x.TechnicianId, x.ScheduledAt, TripStartAt = x.DepartureAt,
+                EndAt = x.DepartureAt.HasValue || x.ScheduledEndAt > x.ScheduledAt ? x.ScheduledEndAt : x.ScheduledAt.AddHours(2),
                 Status = x.Status.ToString(), contract.FarmId, FarmName = request.Farm.Name,
                 Address = request.ProposalId == null ? request.Farm.Description : request.Proposal.Survey.FarmLocation,
                 Customer = request.ProposalId == null ? request.Owner.FullName : request.Proposal.Consultation.CustomerName,
@@ -62,9 +62,12 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
         var free = new List<object>();
         var unavailable = new List<object>();
         var now = clock.GetUtcNow();
+        var declined = excludeType == "SERVICE" && excludeId.HasValue
+            ? await db.Set<ServiceJobHistory>().Where(x => x.JobId == excludeId && x.Action == ServiceJobAction.DECLINED)
+                .Select(x => x.TechnicianId).ToHashSetAsync(ct) : [];
         foreach (var tech in techs)
         {
-            var reason = await TechnicianCalendar.ConflictAsync(db, tech.Id, from, to,
+            var reason = declined.Contains(tech.Id) ? "Kỹ thuật viên đã từ chối công việc này." : await TechnicianCalendar.ConflictAsync(db, tech.Id, from, to,
                 excludeType == "INSTALLATION" ? excludeId : null, excludeType == "SERVICE" ? excludeId : null,
                 ct, now, installationTrip, fieldAppointment: fieldAppointment);
             if (reason is null) free.Add(tech);
@@ -82,7 +85,7 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
             .Skip((query.Page-1)*query.PageSize).Take(query.PageSize).Select(x => new { x.Id, x.CustomerName, x.Phone, x.FarmLocation, x.ServiceNeed, x.Content, x.CreatedAt }).ToArrayAsync(ct) };
     }
     public async Task<object> PlansAsync(int actor, int jobId, CancellationToken ct)
-    { await Job(actor,jobId,false,ct); return await db.ServicePlans.AsNoTracking().Where(x => x.JobId == jobId).OrderByDescending(x => x.Id).Select(x => new { x.Id, x.JobId, Status = x.Status.ToString(), x.Note, x.ReviewNote, x.TechnicianId, x.ReviewerId, x.CreatedAt, x.ReviewedAt, x.SensorNodeId, x.UavId, x.GatewayId, x.TotalVnd, x.PriceLinesJson, x.EvidenceJson }).ToArrayAsync(ct); }
+    { await Job(actor,jobId,false,ct); return await db.ServicePlans.AsNoTracking().Where(x => x.JobId == jobId).OrderByDescending(x => x.Id).Select(x => new { x.Id, x.JobId, Status = x.Status.ToString(), x.MaterialSerialId, x.SpareCode, x.RemovedAt, x.RemovalNote, x.InstalledAt, x.CheckedAt, x.FieldVerification, x.VerifiedById, SensorTest = db.Set<InstallationDeviceSetup>().Any(s => s.ServicePlanId == x.Id && s.SensorNodeId != null) && db.Set<InstallationGatewayConfiguration>().Any(c => c.ServicePlanId == x.Id), AwaitingAck = db.Set<InstallationGatewayConfiguration>().Any(c => c.ServicePlanId == x.Id && (c.UavGatewayAcknowledgedAt == null || c.SensorGatewayAcknowledgedAt == null)), x.Note, x.ReviewNote, x.TechnicianId, x.ReviewerId, x.CreatedAt, x.ReviewedAt, x.SensorNodeId, x.UavId, x.GatewayId, x.TotalVnd, x.PriceLinesJson, x.EvidenceJson, x.OwnerApproved, x.OwnerDecisionById, x.OwnerDecisionAt, x.OwnerDecisionNote }).ToArrayAsync(ct); }
     public async Task<object> ProposeAsync(int actor, int jobId, ProposeServicePlan request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Note) || request.Note.Length > 2000 || request.Lines is null || request.Lines.Length > 100)
@@ -93,7 +96,15 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
         var job = await Job(actor,jobId,true,ct); Revision(job,request.ExpectedRevision);
         if (!(await Roles(actor,ct)).Contains(RoleNames.Technician) || job.TechnicianId != actor) throw new AccessDeniedException("Cần kỹ thuật viên được phân công.");
         if (job.Status is not (ServiceJobStatus.IN_PROGRESS or ServiceJobStatus.REWORK)) throw new ConflictException("Bắt đầu công việc trước khi đề xuất phương án.");
-        if (await db.ServicePlans.AnyAsync(x => x.JobId == jobId && x.Status != ServicePlanStatus.REJECTED && x.Status != ServicePlanStatus.APPLIED,ct)) throw new ConflictException("Công việc này đã có phương án đang chờ.");
+        if (await db.ServicePlans.AnyAsync(x => x.JobId == jobId && x.Status != ServicePlanStatus.REJECTED && x.Status != ServicePlanStatus.APPLIED && x.Status != ServicePlanStatus.SUPERSEDED,ct)) throw new ConflictException("Công việc này đã có phương án đang chờ.");
+        ReplacementOption? spare = null;
+        if (request.MaterialSerialId is int materialId)
+        {
+            if (targetCount != 0 || !job.ElectronicAcceptance || job.RentalDeviceAssignmentId != null)
+                throw new BusinessRuleException("Chọn một spare cho công việc thay serial điện tử.");
+            spare = await ElectronicServiceReplacement.Options(db, job).SingleOrDefaultAsync(x => x.MaterialSerialId == materialId, ct)
+                ?? throw new ConflictException("Spare chưa được xuất đúng SKU cho kỹ thuật viên của công việc.");
+        }
         RentalDeviceAssignment? old = null;
         if (job.RentalDeviceAssignmentId is null)
         {
@@ -125,7 +136,7 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
             var price = await db.PublicContent.AsNoTracking().SingleOrDefaultAsync(x => x.Id == line.PublicContentId && x.Kind == PublicContentKind.COMPONENT && x.Published && x.ReplacementPriceVnd != null,ct) ?? throw new BusinessRuleException("Chọn giá thay thế đã công bố.");
             prices.Add(new(price.Id,price.Revision,price.Title,line.Quantity,price.ReplacementPriceVnd!.Value,line.Warranty,line.Reason.Trim()));
         }
-        var plan = new ServicePlan { JobId = jobId, OldAssignmentId = old?.Id, TechnicianId = actor, SensorNodeId = request.SensorNodeId, UavId = request.UavId, GatewayId = request.GatewayId,
+        var plan = new ServicePlan { JobId = jobId, MaterialSerialId = spare?.MaterialSerialId, SpareCode = spare?.Code, OldAssignmentId = old?.Id, TechnicianId = actor, SensorNodeId = request.SensorNodeId, UavId = request.UavId, GatewayId = request.GatewayId,
             Note = request.Note.Trim(), CreatedAt = clock.GetUtcNow(), PriceLinesJson = JsonSerializer.Serialize(prices), TotalVnd = prices.Sum(x => x.TotalVnd) };
         if (plan.TotalVnd >= 10000000000000000m) throw new ValidationException("Tổng tiền vượt quá giới hạn được hỗ trợ.");
         db.ServicePlans.Add(plan); job.Revision++;
@@ -144,26 +155,109 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
         await using var transaction = await db.Database.BeginTransactionAsync(ct); await FlightReservation.LockAsync(db,ct); await Admin(actor,ct);
         var plan = await db.ServicePlans.SingleOrDefaultAsync(x => x.Id == planId,ct) ?? throw new NotFoundException("Không tìm thấy phương án.");
         var job = await Job(actor,plan.JobId,true,ct); Revision(job,request.ExpectedRevision);
-        if (plan.Status != ServicePlanStatus.PROPOSED || job.Status is not (ServiceJobStatus.IN_PROGRESS or ServiceJobStatus.REWORK)) throw new ConflictException("Phương án không ở trạng thái chờ duyệt.");
-        plan.Status = request.Approve ? ServicePlanStatus.APPROVED : ServicePlanStatus.REJECTED; plan.ReviewerId = actor; plan.ReviewedAt = clock.GetUtcNow(); plan.ReviewNote = request.Note.Trim(); job.Revision++;
-        History(job,actor,request.Approve ? ServiceJobAction.PLAN_APPROVED : ServiceJobAction.PLAN_REJECTED,plan.ReviewNote,clock.GetUtcNow());
-        await WorkflowNotifications.AddForUserAsync(db,job.TechnicianId,"Đã xét duyệt phương án dịch vụ",$"Phương án #{planId}: {plan.Status}.",clock.GetUtcNow(),ct);
+        var withdraw = job.ElectronicAcceptance && plan.Status == ServicePlanStatus.APPROVED && !request.Approve;
+        if ((!withdraw && plan.Status != ServicePlanStatus.PROPOSED) || job.Status is not (ServiceJobStatus.IN_PROGRESS or ServiceJobStatus.REWORK))
+            throw new ConflictException("Phương án không ở trạng thái chờ duyệt.");
+        var now = clock.GetUtcNow();
+        if (withdraw && plan.RemovedAt != null) throw new ConflictException("Đã ghi nhận tháo thiết bị. Hãy xử lý tiếp trên phương án này.");
+        if (withdraw)
+        {
+            plan.Status = ServicePlanStatus.SUPERSEDED;
+            History(job, actor, ServiceJobAction.PLAN_WITHDRAWN, $"Thu hồi phương án #{planId}: {request.Note.Trim()}", now);
+        }
+        else
+        {
+            plan.Status = request.Approve ? ServicePlanStatus.APPROVED : ServicePlanStatus.REJECTED;
+            plan.ReviewerId = actor;
+            plan.ReviewedAt = now;
+            plan.ReviewNote = request.Note.Trim();
+            History(job, actor, request.Approve ? ServiceJobAction.PLAN_APPROVED : ServiceJobAction.PLAN_REJECTED, plan.ReviewNote, now);
+        }
+        job.Revision++;
+        if (job.ElectronicAcceptance && plan.TotalVnd > 0 && (request.Approve || withdraw))
+        {
+            var contract = await ServiceJobRental.ContractFor(db, job.Id).SingleAsync(ct);
+            await ServiceJobRental.NotifyOwnerAsync(db, contract, withdraw ? "Đã thu hồi báo giá" : "Báo giá dịch vụ chờ xác nhận",
+                $"Xem phương án #{planId} của công việc dịch vụ #{job.Id}.", now, ct);
+        }
+        await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, "Đã xét duyệt phương án dịch vụ",
+            $"Xem quyết định cho phương án #{planId} của công việc dịch vụ #{job.Id}.", now, ct);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return await PlansAsync(actor,job.Id,ct);
     }
+    private async Task RequireQuoteOwnerAsync(int actor, int jobId, CancellationToken ct)
+    {
+        if (!await ServiceJobRental.IsCurrentOwnerAsync(db, jobId, actor, ct) ||
+            !await db.ServiceJobs.AnyAsync(j => j.Id == jobId && j.ElectronicAcceptance, ct))
+            throw new AccessDeniedException("Chỉ chủ hợp đồng còn quyền tại nông trại mới được xem và phản hồi báo giá điện tử.");
+    }
+
+    public async Task<object> QuotesAsync(int actor, int jobId, CancellationToken ct)
+    {
+        await RequireQuoteOwnerAsync(actor, jobId, ct);
+        return await db.ServicePlans.AsNoTracking().Where(p => p.JobId == jobId && p.TotalVnd > 0 &&
+            p.Status != ServicePlanStatus.PROPOSED && (p.Status != ServicePlanStatus.REJECTED || p.OwnerApproved == false))
+            .OrderByDescending(p => p.Id).Select(p => new { p.Id, p.JobId, Status = p.Status.ToString(), p.Note, p.PriceLinesJson,
+                p.TotalVnd, p.OwnerApproved, p.OwnerDecisionById, p.OwnerDecisionAt, p.OwnerDecisionNote }).ToArrayAsync(ct);
+    }
+
+    public async Task<object> RespondToQuoteAsync(int actor, int planId, QuoteResponseRequest request, CancellationToken ct)
+    {
+        if (request.Approve is null || request.Note?.Length > 2000 ||
+            (request.Approve == false && string.IsNullOrWhiteSpace(request.Note)))
+            throw new BusinessRuleException("Chọn phản hồi hợp lệ và nhập lý do khi từ chối, tối đa 2.000 ký tự.");
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await FlightReservation.LockAsync(db, ct);
+        var plan = await db.ServicePlans.SingleOrDefaultAsync(p => p.Id == planId, ct) ?? throw new NotFoundException("Không tìm thấy báo giá.");
+        var job = await db.ServiceJobs.FromSqlInterpolated($"SELECT * FROM service_jobs WHERE id = {plan.JobId} FOR UPDATE").SingleAsync(ct);
+        await RequireQuoteOwnerAsync(actor, job.Id, ct);
+        Revision(job, request.ExpectedRevision);
+        if (job.Status is not (ServiceJobStatus.IN_PROGRESS or ServiceJobStatus.REWORK) || plan.Status != ServicePlanStatus.APPROVED ||
+            plan.OwnerApproved.HasValue || plan.TotalVnd <= 0)
+            throw new ConflictException("Báo giá đã thay đổi. Vui lòng xem phiên bản mới nhất.");
+        var approved = request.Approve.Value;
+        var now = clock.GetUtcNow();
+        plan.OwnerApproved = approved;
+        plan.OwnerDecisionById = actor;
+        plan.OwnerDecisionAt = now;
+        plan.OwnerDecisionNote = request.Note?.Trim();
+        if (!approved) plan.Status = ServicePlanStatus.REJECTED;
+        job.Revision++;
+        var message = approved ? "Chủ hợp đồng đã đồng ý báo giá" : "Chủ hợp đồng đã từ chối báo giá";
+        History(job, actor, approved ? ServiceJobAction.QUOTE_ACCEPTED : ServiceJobAction.QUOTE_DECLINED,
+            $"{message} #{planId}. {plan.OwnerDecisionNote}".TrimEnd(), now);
+        await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, message, $"Xem công việc dịch vụ #{job.Id}.", now, ct);
+        await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, message, $"Xem công việc dịch vụ #{job.Id}.", now, ct);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return await QuotesAsync(actor, job.Id, ct);
+    }
+
     public async Task<object> ExecuteAsync(int actor, int planId, ExecuteServicePlan request, CancellationToken ct)
     {
-        PaperEvidence.Required(request.SignedAgreement,"customer signed agreement");
         await using var transaction = await db.Database.BeginTransactionAsync(ct); await FlightReservation.LockAsync(db,ct);
         var plan = await db.ServicePlans.SingleOrDefaultAsync(x => x.Id == planId,ct) ?? throw new NotFoundException("Không tìm thấy phương án.");
         var job = await Job(actor,plan.JobId,true,ct); Revision(job,request.ExpectedRevision);
         if (!(await Roles(actor,ct)).Contains(RoleNames.Technician) || job.TechnicianId != actor) throw new AccessDeniedException("Cần kỹ thuật viên được phân công.");
         if (plan.Status != ServicePlanStatus.APPROVED || job.Status is not (ServiceJobStatus.IN_PROGRESS or ServiceJobStatus.REWORK)) throw new ConflictException("Quản trị viên phải duyệt phương án trước khi thực hiện.");
+        if (!job.ElectronicAcceptance) PaperEvidence.Required(request.SignedAgreement, "thỏa thuận dịch vụ");
+        else if (plan.TotalVnd > 0 && plan.OwnerApproved != true)
+            throw new ConflictException("Chờ chủ hợp đồng đồng ý báo giá này trước khi thực hiện.");
+        if (plan.MaterialSerialId != null)
+        {
+            var now = clock.GetUtcNow();
+            var action = await ElectronicServiceReplacement.AdvanceAsync(db, job, plan, request, actor, now, ct);
+            History(job, actor, ServiceJobAction.PLAN_EXECUTED, action, now);
+            job.Revision++;
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return await PlansAsync(actor, job.Id, ct);
+        }
         if (plan.SensorNodeId.HasValue || plan.UavId.HasValue || plan.GatewayId.HasValue)
         { PaperEvidence.Required(request.OldDeviceImages,"old device serial"); PaperEvidence.Required(request.NewDeviceImages,"new device serial"); }
         else { EvidenceImages.Decode(request.OldDeviceImages); EvidenceImages.Decode(request.NewDeviceImages); }
-        plan.Status = ServicePlanStatus.EXECUTED; plan.EvidenceJson = JsonSerializer.Serialize(request); job.Revision++;
+        plan.Status = ServicePlanStatus.EXECUTED; plan.EvidenceJson = job.ElectronicAcceptance ? "{}" : JsonSerializer.Serialize(request); job.Revision++;
         plan.TechnicianId = actor;
-        History(job,actor,ServiceJobAction.PLAN_EXECUTED,$"Đã thực hiện phương án #{planId} và đính kèm chứng từ giấy đã ký cùng minh chứng thiết bị.",clock.GetUtcNow());
+        History(job,actor,ServiceJobAction.PLAN_EXECUTED,job.ElectronicAcceptance ? $"Đã thực hiện phương án điện tử #{planId}." : $"Đã thực hiện phương án #{planId} và đính kèm chứng từ giấy đã ký cùng minh chứng thiết bị.",clock.GetUtcNow());
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return await PlansAsync(actor,job.Id,ct);
     }
 }

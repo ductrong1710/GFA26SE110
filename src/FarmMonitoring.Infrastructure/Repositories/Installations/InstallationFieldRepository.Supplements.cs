@@ -272,8 +272,8 @@ public sealed partial class InstallationFieldRepository
                 x.Status != InstallationJobStatus.DECLINED && x.Status != InstallationJobStatus.ACCEPTANCE_EXPIRED &&
                 x.Status != InstallationJobStatus.APPROVED && x.Status != InstallationJobStatus.AWAITING_CUSTOMER_ACCEPTANCE &&
                 (x.TripStartAt ?? x.ScheduledAt) >= due && (x.TripStartAt ?? x.ScheduledAt) <= now, ct);
-            var serviceConflict = await db.ServiceJobs.AnyAsync(x => x.TechnicianId == technician && x.Status != ServiceJobStatus.CLOSED &&
-                x.ScheduledAt >= due && x.ScheduledAt <= now, ct);
+            var serviceConflict = await TechnicianCalendar.ReservedServices(db, now).AnyAsync(x => x.TechnicianId == technician && x.Status != ServiceJobStatus.CLOSED &&
+                (x.DepartureAt ?? x.ScheduledAt) >= due && (x.DepartureAt ?? x.ScheduledAt) <= now, ct);
             if (!installationConflict && !serviceConflict) continue;
             var claimed = await Trips.Where(x => x.Id == trip.Id && x.ReturnedAt == null && !x.OverrunNotified)
                 .ExecuteUpdateAsync(x => x.SetProperty(t => t.OverrunNotified, true), ct);
@@ -325,8 +325,8 @@ public sealed partial class InstallationFieldRepository
                     j.Status == RentalRetrievalStatus.Scheduled && j.Trip.DepartedAt == null &&
                     j.AppointmentAt >= day)
                 .Select(j => new { j.Id, ScheduledAt = j.AppointmentAt }).ToArrayAsync(ct);
-            var services = await db.ServiceJobs
-                .Where(j => j.TechnicianId == trip.TechnicianId && j.Status == ServiceJobStatus.ASSIGNED &&
+            var services = await TechnicianCalendar.ReservedServices(db, now)
+                .Where(j => j.TechnicianId == trip.TechnicianId && (j.Status == ServiceJobStatus.ASSIGNED || j.Status == ServiceJobStatus.PENDING_ACCEPTANCE || j.Status == ServiceJobStatus.ACCEPTED) &&
                     j.ScheduledAt >= day)
                 .Select(j => new { j.Id, j.ScheduledAt }).ToArrayAsync(ct);
             var siteVisits = await ConsultationRepository.ReservedVisits(db, trip.TechnicianId, now)

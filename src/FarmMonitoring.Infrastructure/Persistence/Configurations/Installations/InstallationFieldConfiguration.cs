@@ -43,6 +43,9 @@ public sealed class InstallationDeviceSetupConfiguration : IEntityTypeConfigurat
                 "(\"EquipmentScope\" = 'FARM' AND \"GatewayId\" IS NOT NULL AND " +
                 "num_nonnulls(\"Latitude\", \"Longitude\", \"RawGpsLatitude\", \"RawGpsLongitude\") = 0)");
         });
+        b.ToTable(t => t.HasCheckConstraint("ck_setup_work_source", """num_nonnulls("TripId","ServicePlanId") = 1"""));
+        b.HasOne(x => x.ServicePlan).WithMany().HasForeignKey(x => x.ServicePlanId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.ServicePlanId).IsUnique();
         b.Property(x => x.EquipmentScope).HasMaxLength(4).HasDefaultValue("ZONE");
         b.HasOne<Farm>().WithMany().HasForeignKey(x => x.FarmId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.StockSerialId).IsUnique().HasFilter("\"ReleasedAt\" IS NULL");
@@ -68,7 +71,9 @@ public sealed class InstallationGatewayConfigurationMapping : IEntityTypeConfigu
 {
     public void Configure(EntityTypeBuilder<InstallationGatewayConfiguration> b)
     {
-        b.ToTable("installation_gateway_configurations");
+        b.ToTable("installation_gateway_configurations", t => t.HasCheckConstraint("ck_gateway_config_work_source", """num_nonnulls("JobId","ServicePlanId") = 1"""));
+        b.HasOne(x => x.ServicePlan).WithMany().HasForeignKey(x => x.ServicePlanId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.ServicePlanId, x.SensorGatewaySetupId, x.Version }).IsUnique();
         b.HasIndex(x => new { x.JobId, x.SensorGatewaySetupId, x.Version }).IsUnique();
         b.HasIndex(x => new { x.JobId, x.RegistrationId }).IsUnique().HasFilter("\"SupersededAt\" IS NULL");
         b.HasOne(x => x.Job).WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Restrict);

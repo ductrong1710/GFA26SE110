@@ -37,7 +37,7 @@ public sealed record ReportableDevice(int Id, string Name, string? Sku, string S
     int? ZoneId, string? ZoneName, string Kind, int? UavId, int? GatewayId, int? SensorNodeId, string? InstallationLocation);
 public sealed record ReportableContractDevices(int FarmId, int? ElectronicRentalId, ReportableDevice[] Devices);
 public sealed record IncidentInstalledDevice(int RentalContractId, int ElectronicRentalId, int StockSerialId, string Name, string? Sku,
-    string Serial, string FarmName, int? ZoneId, string? ZoneName);
+    string Serial, string FarmName, int? ZoneId, string? ZoneName, string? Kind = null);
 public sealed record DeviceIncidentSummary(int Id, int FarmId, int? RentalDeviceAssignmentId, string DeviceCode, string Description, DateTimeOffset ReportedAt, string Status, int? MissionId);
 public sealed record DeviceIncidentDetail(int Id, int FarmId, int? RentalDeviceAssignmentId, string DeviceCode, string Description, DateTimeOffset ReportedAt, string Status, int? MissionId, int ReporterId, EvidenceImageData[] Images, int? ServiceJobId, IncidentInstalledDevice? InstalledDevice = null,
     int? ReportedZoneId = null, DateTimeOffset? DetectedAt = null, string? SymptomCode = null, string? ReportedImpact = null);

@@ -24,9 +24,13 @@ public sealed class OfflineCollectionRepository(AppDbContext db) : IOfflineColle
     public Task<bool> IsGatewayActiveUavAsync(int gatewayId, CancellationToken ct) =>
         db.Gateways.AnyAsync(x => x.Id == gatewayId && x.GatewayType == GatewayTypes.Uav && x.IsActive, ct);
 
+    public Task<OfflineSerialInstallation?> FindSerialInstallationAsync(int setupId, int serialId, CancellationToken ct) =>
+        db.Set<InstallationDeviceSetup>().Where(s => s.Id == setupId && s.StockSerialId == serialId)
+            .Select(s => new OfflineSerialInstallation(s.ReleasedAt)).SingleOrDefaultAsync(ct);
+
     public Task<bool> IsRegistrationValidAtAsync(int registrationId, int gatewayId, int sensorGatewayId,
-        int sensorNodeId, DateTimeOffset at, CancellationToken ct) =>
+        int sensorNodeId, DateTimeOffset at, DateTimeOffset? removalUnderReview, CancellationToken ct) =>
         db.GatewaySensorRegistrations.AnyAsync(x => x.Id == registrationId && x.UavGatewayId == gatewayId &&
             x.SensorGatewayId == sensorGatewayId && x.SensorNodeId == sensorNodeId && x.RegisteredAt <= at &&
-            (x.RevokedAt == null || at < x.RevokedAt), ct);
+            (x.RevokedAt == null || at < x.RevokedAt || x.RevokedAt == removalUnderReview && x.RegisteredAt < removalUnderReview), ct);
 }
