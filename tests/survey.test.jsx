@@ -5,6 +5,9 @@ import SurveyPanel from '../src/components/app/SurveyPanel'
 import { api } from '../src/services/api'
 import FarmSurveys from '../src/components/app/FarmSurveys'
 import FarmSurveyDetailPage from '../src/pages/app/FarmSurveyDetailPage'
+import { AuthContext } from '../src/context/AuthContext'
+import { ROLES } from '../src/config/roles'
+import { hasBackendPermission } from '../src/config/backendPermissions'
 
 const dialogMethods = ['showModal', 'close'].map(name => [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)])
 afterEach(() => {
@@ -21,6 +24,10 @@ function CurrentRoute() {
 }
 
 it('opens linked surveys from a farm without exposing survey editing', async () => {
+  const auth = {
+    activeRole: ROLES.ADMINISTRATOR,
+    canAny: permissions => permissions.some(permission => hasBackendPermission(ROLES.ADMINISTRATOR, permission)),
+  }
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
   const survey = { id: 3, revision: 1, farmName: 'Rice farm', farmLocation: 'Can Tho', monitoringNeeds: 'Soil moisture',
@@ -36,13 +43,13 @@ it('opens linked surveys from a farm without exposing survey editing', async () 
     if (path === '/api/consultations/42/proposals/7') return proposal
     throw new Error(`Unexpected API request: ${path}`)
   })
-  render(<MemoryRouter initialEntries={['/app/farms?farmId=8']}>
+  render(<AuthContext.Provider value={auth}><MemoryRouter initialEntries={['/app/farms?farmId=8']}>
     <CurrentRoute />
     <Routes><Route path="/app" element={<Outlet context={{ farmWorkspace: { farms: [{ id: 8, name: 'Rice farm' }] } }} />}>
       <Route path="farms" element={<FarmSurveys farmId={8} />} />
       <Route path="farms/:farmId/surveys/:consultationId" element={<FarmSurveyDetailPage />} />
     </Route></Routes>
-  </MemoryRouter>)
+  </MemoryRouter></AuthContext.Provider>)
   const link = await screen.findByRole('link', { name: 'Mở hồ sơ khảo sát' })
   expect(link.getAttribute('href')).toBe('/app/farms/8/surveys/42')
   expect(link.tabIndex).toBe(0)
