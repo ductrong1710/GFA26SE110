@@ -81,7 +81,7 @@ function ContractProgress({ row }) {
     ['Lắp đặt', installationComplete], ['Nghiệm thu', Boolean(row.acceptanceId)],
     [row.acceptanceId && row.balanceVnd === 0 ? 'Không cần thanh toán thêm' : 'Thanh toán đợt 2',
       Boolean(row.balanceVerifiedAt || row.acceptanceId && row.balanceVnd === 0)],
-    ['Kích hoạt thuê', Boolean(row.activatedAt)],
+    ['Kích hoạt hợp đồng', Boolean(row.activatedAt)],
   ]
   const current = steps.findIndex(([, complete]) => !complete)
   return <>
@@ -276,7 +276,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           <div><dt>Khách hàng</dt><dd>{row.snapshot.customerName}</dd></div>
           {row.snapshot.email && <div><dt>Email</dt><dd>{row.snapshot.email}</dd></div>}
           {row.document && <div><dt>Ngày phát hành</dt><dd>{displayVietnameseTime(row.document.publishedAt)}</dd></div>}
-          {row.document?.acceptedAt && <div><dt>Ngày xác nhận</dt><dd>{displayVietnameseTime(row.document.acceptedAt)}</dd></div>}
+          {row.document?.acceptedAt && <div><dt>Ngày ký hợp đồng điện tử</dt><dd>{displayVietnameseTime(row.document.acceptedAt)}</dd></div>}
         </dl>
         <ContractProgress row={row} />
       </SectionCard>
@@ -343,7 +343,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
         {!cancelled && !row.acceptanceId && !row.balanceVerifiedAt && row.balanceVnd > 0 && <p>Thanh toán tiền thuê còn lại sau khi nghiệm thu lắp đặt.</p>}
         {row.acceptanceId && row.jobId && <Link to={'/app/installation-jobs/' + row.jobId + '/acceptance?round=' + row.acceptanceId}>Xem biên bản nghiệm thu</Link>}
         {row.activatedAt && <div className="rental-finance">
-          <div><strong>Bắt đầu thuê</strong><p>{displayVietnameseTime(row.activatedAt)}</p></div>
+          <div><strong>Ngày kích hoạt hợp đồng</strong><p>{displayVietnameseTime(row.activatedAt)}</p></div>
           <div><strong>Hết hạn toàn nông trại</strong><p>{displayVietnameseTime(row.farmEndsAt)}</p></div>
           <div><strong>Bảo hành đến</strong><p>{displayVietnameseTime(row.warrantyEndsAt)}</p></div>
         </div>}
@@ -369,13 +369,13 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
       <SectionCard title="Tài liệu hợp đồng">
         {pdfPath ? <>
           <p>Hợp đồng thuê thiết bị IoT.pdf · HĐ-{contractId} · Tài liệu phiên bản {row.document.version} · Điều khoản phiên bản {row.document.termsVersionId}</p>
-          <p>{row.document.acceptedAt ? 'FarmOwner đã xác nhận hợp đồng.' : 'Đã phát hành PDF · Chờ FarmOwner xác nhận.'}</p>
+          <p>{row.document.acceptedAt ? 'FarmOwner đã ký hợp đồng điện tử.' : 'Đã phát hành PDF · Chờ FarmOwner ký.'}</p>
           <p>Thông tin Bên A và điều khoản áp dụng được lưu trong PDF đã phát hành.</p>
           <div className="rental-document-actions">
             <button className={actionButton} type="button" onClick={() => file(pdfPath)}><Icon name="eye" size={16} /> Xem hợp đồng</button>
             <button className={actionButton} type="button" onClick={() => file(pdfPath, 'hop-dong-' + contractId + '.pdf')}><Icon name="download" size={16} /> Tải PDF</button>
           </div>
-          {row.document.acceptedAt && <p>Đã xác nhận lúc {displayVietnameseTime(row.document.acceptedAt)} · <button type="button" onClick={() => file(pdfPath + '?confirmation=true')}>Xem xác nhận điện tử</button></p>}
+          {row.document.acceptedAt && <p>Đã ký hợp đồng lúc {displayVietnameseTime(row.document.acceptedAt)} · <button type="button" onClick={() => file(pdfPath + '?confirmation=true')}>Xem xác nhận điện tử</button></p>}
           {row.activatedAt && !tenant.data?.revision && <button type="button" onClick={() => file('/activation-document')}>Xem xác nhận kích hoạt</button>}
         </> : row.admin ? <>
           <p>Chưa phát hành PDF · Chưa xác nhận hợp đồng.</p>
