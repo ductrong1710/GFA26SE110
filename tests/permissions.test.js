@@ -21,6 +21,8 @@ const contextualRouteRoles = {
   'device-incidents/new': [ROLES.FARM_OWNER],
   'missions/create': [ROLES.FARM_OWNER],
   'sensor-data/compare-zones': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR],
+  'sensor-data/time-reviews': [ROLES.ADMINISTRATOR],
+  'sensor-data/time-reviews/:readingId': [ROLES.ADMINISTRATOR],
   'zone-expansions/:id': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR, ROLES.AGRICULTURAL_ENGINEER],
   'crop-conversions': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR, ROLES.AGRICULTURAL_ENGINEER],
   'crop-conversions/:id': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR, ROLES.AGRICULTURAL_ENGINEER],
