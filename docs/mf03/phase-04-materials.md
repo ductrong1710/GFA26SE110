@@ -112,7 +112,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| BE | P1 | Todo | 18, 19 | 2–4 giờ |
+| BE | P1 | Done | 18, 19 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** POST `…/{id}/cancel`; liên kết vòng đời phiếu với đổi người/đóng Service Job và truy vấn số dư.
 
@@ -124,6 +124,10 @@
 **Nghiệm thu.** Job không có phiếu vẫn đóng như trước. Không giữ tồn vô hạn; hàng đã xuất hoặc hỏng không tự quay về `Available`.
 
 **Kiểm thử hoặc bằng chứng.** Kiểm hủy hai lần, đóng khi đang giữ, đổi người trong lúc khai serial và job đóng sau khi xuất.
+
+**Hợp đồng cho FE.** Admin hoặc KTV đang phụ trách gửi `{expectedRevision,reason}` đến `…/{id}/cancel` cho phiếu chưa xuất. Lấy `revision` trên đầu phiếu. Đọc người, giờ, lý do và loại xử lý từ `disposition`. Khi đổi KTV, danh sách chờ duyệt xuất được trả trên bản cũ, người mới khai lại theo MF03-19. Khi đóng việc, phiếu chưa xuất chuyển `Cancelled`; phiếu đã xuất giữ `Issued` với `ReconciliationRequired` để tra từng bút toán.
+
+**Kiểm chứng 08/12/2026.** 4/4 ca HTTP đạt trên PostgreSQL tạm với TestMailbox, gồm hủy lặp, bàn giao cho KTV mới, đóng việc khi có cả hàng chưa xuất và đã xuất, cùng luồng đóng việc không có vật tư. Phần giao diện KTV tiếp tục ở MF03-21.
 
 <a id="mf03-21"></a>
 
