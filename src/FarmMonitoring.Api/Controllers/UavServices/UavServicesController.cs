@@ -35,14 +35,14 @@ public sealed class UavServicesController(UavServiceService service,IDataProtect
     [RequestFormLimits(MultipartBodyLengthLimit = 105_000_000)]
     public async Task<IActionResult> Upload(int id,[FromForm] UavVideoUpload request,CancellationToken ct)
     {
-        if (request.File == null) throw new FluentValidation.ValidationException("An MP4 file is required.");
+        if (request.File == null) throw new FluentValidation.ValidationException("Vui lòng chọn tệp MP4.");
         await using var input = request.File.OpenReadStream();
         return Ok(ApiResponse<UavServiceDetail>.Ok(await service.UploadAsync(id,request.ExpectedRevision,request.File.FileName,input,request.File.Length,ct)));
     }
     [HttpPost("{id:int}/videos/{videoId:int}/playback-token")]
     public async Task<IActionResult> Playback(int id,int videoId,CancellationToken ct)
     {
-        var actor = current.UserId ?? throw new AuthException("Authentication required.");
+        var actor = current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
         await using var video = await service.OpenVideoAsync(actor,id,videoId,ct);
         var expires = clock.GetUtcNow().AddMinutes(5);
         var token = protection.CreateProtector("MF02.VideoPlayback.v1").Protect(JsonSerializer.Serialize(new PlaybackGrant(actor,id,videoId,expires)));
@@ -54,8 +54,8 @@ public sealed class UavServicesController(UavServiceService service,IDataProtect
     {
         PlaybackGrant? grant;
         try { grant = JsonSerializer.Deserialize<PlaybackGrant>(protection.CreateProtector("MF02.VideoPlayback.v1").Unprotect(token)); }
-        catch (Exception e) when (e is CryptographicException or JsonException or ArgumentException) { throw new AccessDeniedException("Invalid video link."); }
-        if (grant == null || grant.Id != id || grant.VideoId != videoId || grant.ExpiresAt <= clock.GetUtcNow()) throw new AccessDeniedException("Video link expired or invalid.");
+        catch (Exception e) when (e is CryptographicException or JsonException or ArgumentException) { throw new AccessDeniedException("Liên kết video không hợp lệ."); }
+        if (grant == null || grant.Id != id || grant.VideoId != videoId || grant.ExpiresAt <= clock.GetUtcNow()) throw new AccessDeniedException("Liên kết video đã hết hạn hoặc không hợp lệ.");
         Response.Headers["X-Content-Type-Options"] = "nosniff";
         Response.Headers["Referrer-Policy"] = "no-referrer";
         return File(await service.OpenVideoAsync(grant.Actor,id,videoId,ct),"video/mp4",enableRangeProcessing:true);

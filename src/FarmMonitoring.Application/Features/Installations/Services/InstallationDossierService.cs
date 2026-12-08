@@ -23,7 +23,7 @@ public sealed record PaidDossierView(int ProposalId, int Revision, string Status
 public sealed class InstallationDossierService(IInstallationDossierRepository repository, ICurrentUser current,
     IValidator<PageQuery> pages, TimeProvider clock)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public Task<PaidDossierView> PaidAsync(int id, CancellationToken ct) => repository.PaidAsync(id, Actor, ct);
     public Task<DossierDecision> ConfirmPaidAsync(int id, ConfirmPaidDossier request, CancellationToken ct)
     {
@@ -42,9 +42,9 @@ public sealed class InstallationDossierService(IInstallationDossierRepository re
         if (request.Customer is { } customer && (string.IsNullOrWhiteSpace(customer.FullName) || customer.FullName.Length > 150 ||
             string.IsNullOrWhiteSpace(customer.Email) || customer.Email.Length > 255 ||
             !System.Net.Mail.MailAddress.TryCreate(customer.Email.Trim(), out var email) || email.Address != customer.Email.Trim()))
-            throw new ValidationException("Provide a customer name and a valid email for the rental account.");
+            throw new ValidationException("Cung cấp tên khách hàng và email hợp lệ cho tài khoản thuê.");
         var bills = EvidenceImages.Encode(EvidenceImages.Decode(request.Bills));
-        if (bills.Length == 0) throw new ValidationException("Attach the external deposit bill before submitting the dossier.");
+        if (bills.Length == 0) throw new ValidationException("Đính kèm chứng từ đặt cọc bên ngoài trước khi gửi hồ sơ.");
         return repository.SubmitAsync(id, Actor, request.ExpectedRevision, request.Note.Trim(), bills, request.Customer, clock.GetUtcNow(), ct);
     }
     public Task<DossierDecision> ReviewAsync(int id, DossierReviewRequest request, CancellationToken ct)
@@ -55,6 +55,6 @@ public sealed class InstallationDossierService(IInstallationDossierRepository re
     private static void Validate(int revision, string? note)
     {
         if (revision <= 0 || string.IsNullOrWhiteSpace(note) || note.Length > 2000)
-            throw new ValidationException("A positive proposal revision and a note of 1 to 2000 characters are required.");
+            throw new ValidationException("Cần số phiên bản đề xuất dương và ghi chú từ 1 đến 2.000 ký tự.");
     }
 }

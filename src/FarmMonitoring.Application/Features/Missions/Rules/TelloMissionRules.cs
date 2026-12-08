@@ -13,28 +13,28 @@ public static class TelloMissionRules
     {
         if (!Applies(mission)) return;
         if (mission.Waypoints.Count is < 1 or > 16 || mission.Targets.Count is < 1 or > 8)
-            throw new BusinessRuleException("Tello missions require 1–16 waypoints and 1–8 targets.");
+            throw new BusinessRuleException("Nhiệm vụ Tello cần 1–16 điểm hành trình và 1–8 mục tiêu.");
 
         var steps = 0;
         decimal x = 0, y = 0;
         foreach (var waypoint in mission.Waypoints.OrderBy(w => w.SequenceNo))
         {
             if (waypoint.LocalX is not decimal nextX || waypoint.LocalY is not decimal nextY)
-                throw new BusinessRuleException("Tello waypoints require localX and localY in meters; GPS coordinates cannot define a Tello route.");
+                throw new BusinessRuleException("Điểm hành trình Tello cần tọa độ cục bộ localX và localY tính bằng mét. Không thể dùng GPS để xác định lộ trình Tello.");
             if (Math.Abs(nextX) > 100 || Math.Abs(nextY) > 100 || !Centimeters(nextX) || !Centimeters(nextY))
-                throw new BusinessRuleException("Tello local coordinates must be within ±100 meters with whole-centimeter precision.");
+                throw new BusinessRuleException("Tọa độ cục bộ Tello phải nằm trong khoảng ±100 mét với độ chính xác đến xentimét.");
             if (waypoint.AltitudeM is not decimal altitude || altitude is < 0.8m or > 1.2m || !Centimeters(altitude))
-                throw new BusinessRuleException("Tello waypoint altitude must be 0.8–1.2 meters with whole-centimeter precision (nominal 1 meter).");
+                throw new BusinessRuleException("Độ cao điểm hành trình Tello phải từ 0,8 đến 1,2 mét, chính xác đến xentimét (độ cao danh định 1 mét).");
             var action = waypoint.ActionType?.Trim().ToUpperInvariant();
             action = action switch { null or "" => "MOVE", "COLLECT_SENSOR" => "COLLECT", "WAIT" => "HOLD", _ => action };
             if (action is not ("MOVE" or "HOLD" or "COLLECT"))
-                throw new BusinessRuleException("Tello waypoint actions must be MOVE, HOLD or COLLECT.");
+                throw new BusinessRuleException("Thao tác tại điểm hành trình Tello phải là MOVE, HOLD hoặc COLLECT.");
             if (waypoint.PlannedHoldSeconds is < 0 or > 30)
-                throw new BusinessRuleException("Tello waypoint hold must be between 0 and 30 seconds.");
+                throw new BusinessRuleException("Thời gian dừng tại điểm hành trình Tello phải từ 0 đến 30 giây.");
             var hasTargets = mission.Targets.Any(t => ReferenceEquals(t.Waypoint, waypoint) ||
                 waypoint.Id > 0 && t.WaypointId == waypoint.Id);
             if ((action == "COLLECT") != hasTargets)
-                throw new BusinessRuleException("Each Tello COLLECT waypoint requires targets, and every target must map to a COLLECT waypoint.");
+                throw new BusinessRuleException("Mỗi điểm COLLECT cần có mục tiêu và mọi mục tiêu phải được gán cho một điểm COLLECT.");
             waypoint.ActionType = action;
             waypoint.PlannedHoldSeconds ??= 0;
             // Firmware emits an altitude step and waypoint marker even when no movement is needed.
@@ -43,7 +43,7 @@ public static class TelloMissionRules
         }
         steps += AxisSteps(-x) + AxisSteps(-y); // Automatic return to takeoff origin.
         if (steps > 128)
-            throw new BusinessRuleException("Tello route exceeds 128 steps including automatic return to origin.");
+            throw new BusinessRuleException("Lộ trình Tello vượt quá 128 bước, tính cả bước tự động quay về điểm xuất phát.");
     }
 
     private static bool Centimeters(decimal value) => value * 100 == decimal.Truncate(value * 100);
@@ -51,7 +51,7 @@ public static class TelloMissionRules
     {
         var distance = Math.Abs(delta);
         if (distance is > 0 and < 0.2m)
-            throw new BusinessRuleException("Every nonzero Tello route axis movement, including return to origin, must be at least 0.2 meters.");
+            throw new BusinessRuleException("Mỗi chuyển động khác 0 trên một trục của lộ trình Tello phải dài ít nhất 0,2 mét, kể cả khi quay về điểm xuất phát.");
         // Firmware splits at 1m and redistributes a final segment shorter than 0.2m.
         return (int)decimal.Ceiling(distance);
     }

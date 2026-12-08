@@ -48,7 +48,7 @@ internal static class RentalStock
     internal static Task<List<InventoryDeviceType>> LockTypesAsync(AppDbContext db, int[] ids, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
-            throw new InvalidOperationException("Inventory locks require an active transaction.");
+            throw new InvalidOperationException("Cần giao dịch đang hoạt động để khóa tồn kho.");
         return db.Set<InventoryDeviceType>().FromSqlInterpolated(
             $"""SELECT * FROM inventory_device_types WHERE "Id" = ANY({ids}) ORDER BY "Id" FOR UPDATE""")
             .AsNoTracking().ToListAsync(ct);

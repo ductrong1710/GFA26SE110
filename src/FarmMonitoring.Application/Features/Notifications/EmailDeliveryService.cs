@@ -40,14 +40,14 @@ public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IE
                 if (!notification.User.IsActive)
                 {
                     notification.Status = NotificationStatus.FAILED;
-                    notification.ErrorMessage = "Recipient account is inactive.";
+                    notification.ErrorMessage = "Tài khoản người nhận đã ngừng hoạt động.";
                     return;
                 }
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
                 try
                 {
-                    await sender.SendAsync(new(notification.Id, notification.User.Email, notification.Subject ?? "Farm monitoring alert",
+                    await sender.SendAsync(new(notification.Id, notification.User.Email, notification.Subject ?? "Cảnh báo giám sát nông trại",
                         BuildNotificationBody(notification.Message)), timeout.Token);
                     notification.Status = NotificationStatus.SENT;
                     notification.SentAt = clock.GetUtcNow();
@@ -66,7 +66,7 @@ public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IE
                     notification.Status = notification.EmailAttempts is > 0 and <= 3
                         ? NotificationStatus.PENDING : NotificationStatus.FAILED;
                     if (notification.Status == NotificationStatus.FAILED) notification.NextEmailAttemptAt = null;
-                    notification.ErrorMessage = "Email delivery failed. Check mail service configuration and availability.";
+                    notification.ErrorMessage = "Không gửi được email. Vui lòng kiểm tra cấu hình và tình trạng dịch vụ email.";
                 }
             }, ct);
             if (!processed) break;
@@ -92,7 +92,7 @@ public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IE
         var role = user.UserRoles.Count == 1 ? user.UserRoles.Single().Role.Name : null;
         var status = NotificationStatus.FAILED;
         DateTimeOffset? retryAt = null;
-        string? error = "The account setup link has expired or been replaced.";
+        string? error = "Liên kết thiết lập tài khoản đã hết hạn hoặc đã được thay thế.";
         if (user.IsActive && user.PasswordResetExpiresAt > now && user.PasswordResetHash == AccountProvisioning.Hash(token)
             && role is RoleNames.FarmEngineer or RoleNames.Technician or RoleNames.FarmOwner)
         {
@@ -100,7 +100,7 @@ public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IE
                 || !string.IsNullOrEmpty(site.UserInfo) || !string.IsNullOrEmpty(site.Query) || !string.IsNullOrEmpty(site.Fragment)
                 || !(site.Scheme == Uri.UriSchemeHttps && !site.IsLoopback ||
                     settings.AllowLoopbackAccountSetup && site.Scheme == Uri.UriSchemeHttp && site.IsLoopback))
-                error = "A public HTTPS application URL is required for account setup.";
+                error = "Cần địa chỉ HTTPS công khai của ứng dụng để thiết lập tài khoản.";
             else
             {
                 var link = new Uri(site, "/dat-lai-mat-khau#setup=" + token);
@@ -116,7 +116,7 @@ public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IE
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (SmtpException ex) when ((int)ex.StatusCode is >= 400 and <= 599)
                 {
-                    error = "The email server rejected the account setup message.";
+                    error = "Máy chủ email đã từ chối thư thiết lập tài khoản.";
                     if (attempts <= 3)
                     {
                         status = NotificationStatus.PENDING;
@@ -125,7 +125,7 @@ public sealed class EmailDeliveryService(IEmailDeliveryRepository repository, IE
                 }
                 catch (Exception)
                 {
-                    error = "Account setup email delivery could not be confirmed.";
+                    error = "Chưa thể xác nhận việc gửi email thiết lập tài khoản.";
                 }
             }
         }

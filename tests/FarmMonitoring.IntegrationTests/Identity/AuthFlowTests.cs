@@ -34,7 +34,7 @@ public class AuthFlowTests(ApiFactory factory)
         var response = await client.PostAsJsonAsync("/api/auth/login", new { email, password });
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("Invalid email or password.", body.GetProperty("message").GetString());
+        Assert.Equal("Email hoặc mật khẩu không đúng.", body.GetProperty("message").GetString());
     }
 
     [Fact]

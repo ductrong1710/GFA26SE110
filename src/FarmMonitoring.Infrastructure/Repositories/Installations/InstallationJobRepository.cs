@@ -60,7 +60,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
     }
     public async Task<PagedResult<TechnicianOption>> TechniciansAsync(int actorId, PageQuery query, CancellationToken ct)
     {
-        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Administrator access required.");
+        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Cần quyền quản trị viên.");
         var rows = db.Users.AsNoTracking().Where(x => x.IsActive && x.UserRoles.Any(r => r.Role.Name == RoleNames.Technician));
         var count = await rows.CountAsync(ct);
         return new(await rows.OrderBy(x => x.FullName).ThenBy(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
@@ -76,7 +76,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         if (row is null)
         {
             if (await db.InstallationJobs.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
-            throw new NotFoundException("Installation job not found.");
+            throw new NotFoundException("Không tìm thấy công việc lắp đặt.");
         }
         var proposal = row.InstallationRequest.Proposal;
         var technicianName = await db.Users.Where(x => x.Id == row.TechnicianId).Select(x => x.FullName).SingleAsync(ct);
@@ -232,8 +232,8 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Stable user ordering serializes eligibility changes without opposing user locks.
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({actorId}, {request.TechnicianId}) ORDER BY id FOR NO KEY UPDATE").ToArrayAsync(ct);
-        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Administrator access required.");
-        if (!(await RolesAsync(request.TechnicianId, ct)).Contains(RoleNames.Technician)) throw new BusinessRuleException("Choose an active Technician.");
+        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Cần quyền quản trị viên.");
+        if (!(await RolesAsync(request.TechnicianId, ct)).Contains(RoleNames.Technician)) throw new BusinessRuleException("Chọn kỹ thuật viên đang hoạt động.");
         InstallationJob job;
         bool requiresAcceptance;
         bool cropConversion;
@@ -242,9 +242,9 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         if (create)
         {
             var installation = await db.InstallationRequests.FromSqlInterpolated($"SELECT * FROM installation_requests WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
-                ?? throw new NotFoundException("Installation request not found.");
-            if (installation.Status != InstallationRequestStatus.APPROVED) throw new ConflictException("Approve the installation request before scheduling work.");
-            if (await db.InstallationJobs.AnyAsync(x => x.InstallationRequestId == id, ct)) throw new ConflictException("This request already has an installation job.");
+                ?? throw new NotFoundException("Không tìm thấy yêu cầu lắp đặt.");
+            if (installation.Status != InstallationRequestStatus.APPROVED) throw new ConflictException("Duyệt yêu cầu lắp đặt trước khi xếp lịch.");
+            if (await db.InstallationJobs.AnyAsync(x => x.InstallationRequestId == id, ct)) throw new ConflictException("Yêu cầu này đã có công việc lắp đặt.");
             cropConversion = installation.CropConversionEstimateId.HasValue;
             requiresAcceptance = installation.SurveyZoneLinksJson is not null || installation.RentalSupplementId.HasValue || cropConversion;
             if (cropConversion)
@@ -264,7 +264,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
             cropConversion = installation.CropConversionEstimateId.HasValue;
             if (cropConversion)
                 CropConversionInstallation.RequireReady(await CropConversionInstallation.LoadAsync(db, installation, ct), clock.GetUtcNow());
-            if (job.Revision != request.ExpectedRevision) throw new ConflictException("Job changed. Reload before assigning.");
+            if (job.Revision != request.ExpectedRevision) throw new ConflictException("Công việc đã thay đổi. Vui lòng tải lại trước khi phân công.");
             requiresAcceptance = job.AcceptanceDeadlineAt.HasValue;
             if (await db.Set<InstallationTrip>().AnyAsync(x => x.JobId == job.Id, ct))
                 throw new ConflictException("Nhiệm vụ đã có chuyến công tác. Dùng lịch lắp đặt bổ sung khi cần.");
@@ -296,7 +296,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
         await db.SaveChangesAsync(ct);
         await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, "Phân công lắp đặt", $"Bạn được giao nhiệm vụ lắp đặt #{job.Id}. Mở công việc để xem lịch và phản hồi.", now, ct);
         if (previousTechnician != 0 && previousTechnician != job.TechnicianId)
-            await WorkflowNotifications.AddForUserAsync(db, previousTechnician, "Installation assignment changed", $"Installation job #{job.Id} is no longer assigned to you.", now, ct);
+            await WorkflowNotifications.AddForUserAsync(db, previousTechnician, "Đã thay đổi phân công lắp đặt", $"Bạn không còn được giao công việc lắp đặt #{job.Id}.", now, ct);
         var ownerId = await db.InstallationRequests.Where(x => x.Id == job.InstallationRequestId).Select(x => x.OwnerId).SingleAsync(ct);
         await WorkflowNotifications.AddForUserAsync(db, ownerId, "Đã cập nhật lịch lắp đặt",
             $"Yêu cầu lắp đặt #{job.InstallationRequestId} đã được cập nhật lịch hẹn.", now, ct);
@@ -372,19 +372,19 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR NO KEY UPDATE").ToArrayAsync(ct);
-        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.Technician)) throw new AccessDeniedException("Technician access required.");
+        if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.Technician)) throw new AccessDeniedException("Cần quyền kỹ thuật viên.");
         var job = await LockAsync(id, ct);
-        if (job.TechnicianId != actorId) throw new AccessDeniedException("Only the assigned Technician can start this job.");
-        if (job.Revision != expectedRevision || job.Status != InstallationJobStatus.ASSIGNED) throw new ConflictException("Job changed or already started.");
+        if (job.TechnicianId != actorId) throw new AccessDeniedException("Chỉ kỹ thuật viên được phân công mới được bắt đầu công việc này.");
+        if (job.Revision != expectedRevision || job.Status != InstallationJobStatus.ASSIGNED) throw new ConflictException("Công việc đã thay đổi hoặc đã bắt đầu.");
         var workEnd = TechnicianCalendar.ActualWorkEnd(now, job.ScheduledAt, job.ScheduledEndAt);
         await TechnicianCalendar.EnsureFreeAsync(db, actorId, now, workEnd, job.Id, null, ct, now);
         job.Status = InstallationJobStatus.IN_PROGRESS; job.Revision++;
-        History(job, InstallationJobAction.STARTED, actorId, "Installation work started.", now);
+        History(job, InstallationJobAction.STARTED, actorId, "Đã bắt đầu công việc lắp đặt.", now);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
     }
     private async Task<InstallationJob> LockAsync(int id, CancellationToken ct) =>
         await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
-        ?? throw new NotFoundException("Installation job not found.");
+        ?? throw new NotFoundException("Không tìm thấy công việc lắp đặt.");
     private static void History(InstallationJob job, InstallationJobAction action, int actorId, string note, DateTimeOffset now) =>
         job.History.Add(new() { Action = action, UserId = actorId, TechnicianId = job.TechnicianId, ScheduledAt = job.ScheduledAt, ScheduledEndAt = job.ScheduledEndAt, Note = note, CreatedAt = now });
 }

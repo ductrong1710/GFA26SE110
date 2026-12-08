@@ -11,7 +11,7 @@ public sealed class GatewayCredentialRepository(AppDbContext db) : IGatewayCrede
     public async Task<GatewayCredentialStatus> GetStatusAsync(int gatewayId, CancellationToken ct)
     {
         var gateway = await db.Gateways.AsNoTracking().SingleOrDefaultAsync(x => x.Id == gatewayId, ct)
-            ?? throw new NotFoundException("Gateway not found.");
+            ?? throw new NotFoundException("Không tìm thấy bộ thu.");
         // Project metadata only: the hash never leaves persistence through this query.
         return await db.GatewayCredentials.AsNoTracking().Where(x => x.GatewayId == gatewayId)
             .OrderByDescending(x => x.IsActive).ThenByDescending(x => x.Id)
@@ -24,10 +24,10 @@ public sealed class GatewayCredentialRepository(AppDbContext db) : IGatewayCrede
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var gateway = await LockGatewayAsync(gatewayId, ct);
-        if (!gateway.IsActive) throw new BusinessRuleException("Gateway must be active to issue a credential.");
+        if (!gateway.IsActive) throw new BusinessRuleException("Bộ thu phải đang hoạt động để được cấp thông tin xác thực.");
         var active = await db.GatewayCredentials.SingleOrDefaultAsync(x => x.GatewayId == gatewayId && x.IsActive, ct);
-        if (rotate && active is null) throw new ConflictException("No active credential to rotate. Create a credential first.");
-        if (!rotate && active is not null) throw new ConflictException("Gateway already has an active credential. Rotate it instead.");
+        if (rotate && active is null) throw new ConflictException("Chưa có khóa đang hoạt động để thay. Hãy tạo khóa trước.");
+        if (!rotate && active is not null) throw new ConflictException("Bộ thu đã có khóa đang hoạt động. Vui lòng dùng chức năng thay khóa.");
         if (active is not null)
         {
             active.IsActive = false;
@@ -56,5 +56,5 @@ public sealed class GatewayCredentialRepository(AppDbContext db) : IGatewayCrede
 
     private async Task<Gateway> LockGatewayAsync(int id, CancellationToken ct) =>
         await db.Gateways.FromSqlInterpolated($"SELECT * FROM gateways WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException("Gateway not found.");
+            ?? throw new NotFoundException("Không tìm thấy bộ thu.");
 }

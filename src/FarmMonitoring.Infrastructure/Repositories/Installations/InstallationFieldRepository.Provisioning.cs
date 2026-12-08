@@ -53,7 +53,7 @@ public sealed partial class InstallationFieldRepository
     {
         // JSONB does not preserve lexical whitespace. Recreate exactly the saved canonical byte sequence.
         var json = DynamicSensorRules.Canonical(JsonSerializer.Deserialize<JsonElement>(row.PayloadJson));
-        if (DynamicSensorRules.Hash(json) != row.PayloadHash) throw new ConflictException("Configuration integrity check failed.");
+        if (DynamicSensorRules.Hash(json) != row.PayloadHash) throw new ConflictException("Kiểm tra tính toàn vẹn của cấu hình không thành công.");
         var receipt = await db.Set<SensorProvisioningReceipt>().AsNoTracking()
             .Where(x => x.ConfigurationId == row.Id && x.GatewayId == gatewayId).OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
         return new(row.Id, row.JobId, row.Version, row.PayloadHash, json, receipt?.Status ?? "SAVED",
@@ -77,24 +77,24 @@ public sealed partial class InstallationFieldRepository
         if (input.Version <= 0 || input.PayloadHash is null ||
             (input.Status != "APPLIED" && input.Status != "ERROR") ||
             (input.Status == "APPLIED" ? error != "" : !ProvisioningErrors.Contains(error)))
-            throw new ValidationException("Invalid provisioning acknowledgement.");
+            throw new ValidationException("Xác nhận cấp cấu hình không hợp lệ.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7040501)", ct);
         await FlightReservation.LockAsync(db, ct);
         var row = await ProvisioningRows(gatewayId).SingleOrDefaultAsync(x => x.Id == configurationId, ct)
-            ?? throw new NotFoundException("Configuration unavailable for this gateway.");
+            ?? throw new NotFoundException("Chưa có cấu hình khả dụng cho bộ thu này.");
         await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {row.JobId} FOR UPDATE").LoadAsync(ct);
         // Revocation uses a row update, so serialize it with the final identity check and receipt insert.
         await db.GatewaySensorRegistrations.FromSqlInterpolated($"SELECT * FROM gateway_sensor_registrations WHERE \"UavGatewayId\" = {gatewayId} AND \"SensorNodeId\" = {row.SensorNodeId} AND \"RevokedAt\" IS NULL FOR UPDATE").LoadAsync(ct);
         if (!await ProvisioningRows(gatewayId).AnyAsync(x => x.Id == configurationId, ct) ||
-            !await ProvisioningCurrentAsync(row, gatewayId, now, ct)) throw new ConflictException("Configuration is no longer current.");
+            !await ProvisioningCurrentAsync(row, gatewayId, now, ct)) throw new ConflictException("Cấu hình không còn hiện hành.");
         var payload = Read<DynamicSensorPayload>(row.PayloadJson);
         if (input.Version != row.Version || input.PayloadHash != row.PayloadHash ||
             input.SensorGatewayId != payload.SensorGatewayId || input.SensorNodeId != row.SensorNodeId)
-            throw new ConflictException("Configuration acknowledgement identity mismatch.");
+            throw new ConflictException("Thiết bị xác nhận không khớp với thiết bị được cấp cấu hình.");
         var receipts = db.Set<SensorProvisioningReceipt>().Where(x => x.ConfigurationId == row.Id && x.GatewayId == gatewayId);
         var view = await ProvisioningViewAsync(row, gatewayId, ct);
-        if (view.Status == "APPLIED" && input.Status != "APPLIED") throw new ConflictException("Applied configuration cannot be downgraded.");
+        if (view.Status == "APPLIED" && input.Status != "APPLIED") throw new ConflictException("Không thể hạ phiên bản cấu hình đã áp dụng.");
         var duplicate = await receipts.AsNoTracking().SingleOrDefaultAsync(x => x.Status == input.Status && x.ErrorCode == error, ct);
         if (duplicate is not null)
         {

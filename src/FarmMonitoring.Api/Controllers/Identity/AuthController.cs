@@ -39,7 +39,7 @@ public sealed class AuthController(AuthService auth, PasswordRecoveryService pas
     public async Task<ActionResult<ApiResponse<object>>> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
     {
         await passwords.ChangeAsync(CurrentUserId(), request, ct);
-        return Ok(ApiResponse<object>.Ok(new { }, "Password changed. Sign in again."));
+        return Ok(ApiResponse<object>.Ok(new { }, "Đã đổi mật khẩu. Vui lòng đăng nhập lại."));
     }
 
     [HttpPost("login")]
@@ -66,7 +66,7 @@ public sealed class AuthController(AuthService auth, PasswordRecoveryService pas
     public async Task<ActionResult<ApiResponse<object>>> Logout(RefreshRequest request, CancellationToken ct)
     {
         await auth.LogoutAsync(CurrentUserId(), request, ct);
-        return Ok(ApiResponse<object>.Ok(new { }, "Logged out."));
+        return Ok(ApiResponse<object>.Ok(new { }, "Đã đăng xuất."));
     }
 
     [HttpGet("me")]
@@ -77,5 +77,5 @@ public sealed class AuthController(AuthService auth, PasswordRecoveryService pas
         Ok(ApiResponse<UserResponse>.Ok(await auth.GetCurrentUserAsync(CurrentUserId(), ct)));
 
     private int CurrentUserId() => int.TryParse(User.FindFirst("sub")?.Value, NumberStyles.None,
-        CultureInfo.InvariantCulture, out var id) && id > 0 ? id : throw new AuthException("Authentication required.");
+        CultureInfo.InvariantCulture, out var id) && id > 0 ? id : throw new AuthException("Vui lòng đăng nhập.");
 }

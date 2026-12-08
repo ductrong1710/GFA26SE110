@@ -56,12 +56,12 @@ public sealed class UserService(IUserRepository repository, AccountProvisioning 
         await rolesValidator.ValidateAndThrowAsync(request, ct);
         var roles = await repository.GetRolesAsync(request.Roles, ct);
         var user = await repository.ReplaceRolesAsync(id, roles, clock.GetUtcNow(), ct)
-            ?? throw new NotFoundException("User not found.");
+            ?? throw new NotFoundException("Không tìm thấy người dùng.");
         return ToResponse(user);
     }
 
     private async Task<User> RequireAsync(int id, CancellationToken ct) =>
-        await repository.FindAsync(id, ct) ?? throw new NotFoundException("User not found.");
+        await repository.FindAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy người dùng.");
 
     private async Task<ManagedUserResponse> SaveAsync(User user, CancellationToken ct)
     {

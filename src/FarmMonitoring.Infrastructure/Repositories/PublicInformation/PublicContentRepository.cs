@@ -41,8 +41,8 @@ public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock)
 
     private async Task<PublicContent> CurrentAsync(int id, int revision, CancellationToken ct)
     {
-        var row = await db.PublicContent.SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Content not found.");
-        if (row.Revision != revision || revision == int.MaxValue) throw new ConflictException("Reload the current content revision.");
+        var row = await db.PublicContent.SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Không tìm thấy nội dung.");
+        if (row.Revision != revision || revision == int.MaxValue) throw new ConflictException("Tải lại phiên bản hiện tại của nội dung.");
         row.Revision++;
         return row;
     }
@@ -108,7 +108,7 @@ public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock)
             row.Available = true;
             row.AllowRental = true;
         }
-        if (row.Published == publish) throw new ConflictException("Content already has the requested publication status.");
+        if (row.Published == publish) throw new ConflictException("Nội dung đã ở trạng thái công bố được yêu cầu.");
         row.Published = publish;
         return await CommitAsync(row, ct);
     }
@@ -124,7 +124,7 @@ public sealed class PublicContentRepository(AppDbContext db, TimeProvider clock)
             await transaction.CommitAsync(ct);
             return summary;
         }
-        catch (DbUpdateConcurrencyException) { throw new ConflictException("Reload the current content revision."); }
+        catch (DbUpdateConcurrencyException) { throw new ConflictException("Tải lại phiên bản hiện tại của nội dung."); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation,
             ConstraintName: "IX_public_content_sku" or "IX_public_content_inventory_device_type_id" })
         { throw new ConflictException(ExistingDevicePost); }

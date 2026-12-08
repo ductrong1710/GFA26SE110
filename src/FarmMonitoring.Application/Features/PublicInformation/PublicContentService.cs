@@ -66,28 +66,28 @@ public sealed class PublicContentService(IPublicContentRepository repository, IV
     public Task<ManagedEntry> SaveAsync(int? id, PublicContentRequest request, CancellationToken ct)
     {
         if (!Enum.TryParse<PublicContentKind>(request.Kind, out var kind) || kind.ToString() != request.Kind || !Enum.IsDefined(kind))
-            throw new ValidationException("Choose a supported public information category.");
+            throw new ValidationException("Chọn danh mục thông tin công khai được hỗ trợ.");
         if (request.ReplacementPriceVnd is decimal price &&
             (kind != PublicContentKind.COMPONENT || price < 0 || price >= 10000000000000000m || decimal.Round(price,2) != price))
-            throw new ValidationException("Replacement prices are only supported for COMPONENT entries and must be a nonnegative VND amount with up to two decimals.");
+            throw new ValidationException("Chỉ được đặt giá thay thế cho linh kiện. Giá phải là số tiền không âm bằng đồng Việt Nam, có tối đa hai chữ số thập phân.");
         if ((kind != PublicContentKind.DEVICE || request.InventoryDeviceTypeId is null) &&
             (string.IsNullOrWhiteSpace(request.Title) || request.Title.Length > 200) ||
             string.IsNullOrWhiteSpace(request.Body) || request.Body.Length > 4000)
-            throw new ValidationException("Enter a title (up to 200 characters) and content (up to 4000 characters).");
+            throw new ValidationException("Nhập tiêu đề tối đa 200 ký tự và nội dung tối đa 4.000 ký tự.");
         if (request.EstimatedMonthlyRentVnd is decimal rent && (kind != PublicContentKind.DEVICE || rent < 0 ||
             rent >= 10000000000000000m || decimal.Round(rent, 2) != rent))
-            throw new ValidationException("Only devices can have an estimated monthly rent, with up to two decimal places.");
+            throw new ValidationException("Chỉ thiết bị mới có giá thuê tháng dự kiến. Giá có tối đa hai chữ số thập phân.");
         if (kind == PublicContentKind.DEVICE)
         {
             if (request.Image is not null || request.RemoveImage)
                 throw new ValidationException("Chỉnh sửa ảnh thiết bị trong Quản lý kho.");
             if (request.InventoryDeviceTypeId is null && (string.IsNullOrWhiteSpace(request.Sku) || request.Sku.Trim().Length > 64 ||
                 string.IsNullOrWhiteSpace(request.Model) || request.Model.Trim().Length > 120))
-                throw new ValidationException("Device SKU and model are required.");
+                throw new ValidationException("Nhập mã SKU và mẫu thiết bị.");
             if ((request.InventoryDeviceTypeId is not null || request.AllowRental) &&
                 (request.EstimatedMonthlyRentVnd is not > 0 || decimal.Round(request.EstimatedMonthlyRentVnd.Value, 0) != request.EstimatedMonthlyRentVnd.Value))
-                throw new ValidationException("A rentable device must have a positive whole-VND monthly price.");
-            if (request.MeasurementsJson is { Length: > 1000 }) throw new ValidationException("Measurement selection is too long.");
+                throw new ValidationException("Thiết bị cho thuê phải có giá tháng là số nguyên dương tính bằng đồng Việt Nam.");
+            if (request.MeasurementsJson is { Length: > 1000 }) throw new ValidationException("Danh sách đại lượng đo quá dài.");
             if (request.InventoryDeviceTypeId is null && request.MeasurementsJson is { } measurements)
             {
                 try
@@ -95,36 +95,36 @@ public sealed class PublicContentService(IPublicContentRepository repository, IV
                     var codes = System.Text.Json.JsonSerializer.Deserialize<string[]>(measurements) ?? [];
                     var allowed = new HashSet<string>(["soil_moisture", "air_temperature", "air_humidity"], StringComparer.Ordinal);
                     if (codes.Length == 0 || codes.Any(x => !allowed.Contains(x)) || codes.Distinct(StringComparer.Ordinal).Count() != codes.Length)
-                        throw new ValidationException("Choose one or more supported measurement types.");
+                        throw new ValidationException("Chọn ít nhất một đại lượng đo được hỗ trợ.");
                 }
-                catch (System.Text.Json.JsonException) { throw new ValidationException("Measurement selection is invalid."); }
+                catch (System.Text.Json.JsonException) { throw new ValidationException("Danh sách đại lượng đo không hợp lệ."); }
             }
         }
         if (id == null && request.ExpectedRevision != 0 || id != null && request.ExpectedRevision < 1)
-            throw new ValidationException("Supply the current revision.");
-        if (request.RemoveImage && request.Image != null) throw new ValidationException("Choose either image replacement or removal.");
+            throw new ValidationException("Vui lòng cung cấp phiên bản hiện tại.");
+        if (request.RemoveImage && request.Image != null) throw new ValidationException("Chọn thay ảnh hoặc xóa ảnh.");
         var image = request.Image == null ? null : EvidenceImages.Decode([request.Image]).Single();
         return repository.SaveAsync(id, request, kind, image, ct);
     }
     public async Task<ManagedEntry> SaveContactAsync(int? id, PublicContentRequest request, CancellationToken ct)
     {
         if (request.Kind != nameof(PublicContentKind.CONTACT))
-            throw new ValidationException("Contact endpoints only accept CONTACT entries.");
+            throw new ValidationException("Chức năng liên hệ chỉ chấp nhận nội dung thuộc loại liên hệ.");
         if (id is int entryId)
         {
-            var kind = await repository.KindAsync(entryId, ct) ?? throw new NotFoundException("Contact not found.");
-            if (kind != PublicContentKind.CONTACT) throw new NotFoundException("Contact not found.");
+            var kind = await repository.KindAsync(entryId, ct) ?? throw new NotFoundException("Không tìm thấy thông tin liên hệ.");
+            if (kind != PublicContentKind.CONTACT) throw new NotFoundException("Không tìm thấy thông tin liên hệ.");
         }
         return await SaveAsync(id, request, ct);
     }
     public async Task<ManagedEntry> SaveForKindAsync(int? id, PublicContentRequest request, PublicContentKind kind, CancellationToken ct)
     {
         if (kind == PublicContentKind.CONTACT || request.Kind != kind.ToString())
-            throw new ValidationException("The content category does not match this endpoint.");
+            throw new ValidationException("Danh mục nội dung không phù hợp với chức năng này.");
         if (id is int entryId)
         {
-            var existingKind = await repository.KindAsync(entryId, ct) ?? throw new NotFoundException("Content not found.");
-            if (existingKind != kind) throw new NotFoundException("Content not found.");
+            var existingKind = await repository.KindAsync(entryId, ct) ?? throw new NotFoundException("Không tìm thấy nội dung.");
+            if (existingKind != kind) throw new NotFoundException("Không tìm thấy nội dung.");
         }
         return await SaveAsync(id, request, ct);
     }
@@ -133,22 +133,22 @@ public sealed class PublicContentService(IPublicContentRepository repository, IV
 
     public async Task<ManagedEntry> PublishContactAsync(int id, PublicationRequest request, bool publish, CancellationToken ct)
     {
-        var kind = await repository.KindAsync(id, ct) ?? throw new NotFoundException("Contact not found.");
-        if (kind != PublicContentKind.CONTACT) throw new NotFoundException("Contact not found.");
+        var kind = await repository.KindAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy thông tin liên hệ.");
+        if (kind != PublicContentKind.CONTACT) throw new NotFoundException("Không tìm thấy thông tin liên hệ.");
         return await repository.PublishAsync(id, request.ExpectedRevision, publish, ct);
     }
 
     public async Task<ManagedEntry> PublishForKindAsync(int id, PublicationRequest request, PublicContentKind kind, bool publish, CancellationToken ct)
     {
-        var existingKind = await repository.KindAsync(id, ct) ?? throw new NotFoundException("Content not found.");
-        if (existingKind != kind) throw new NotFoundException("Content not found.");
+        var existingKind = await repository.KindAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy nội dung.");
+        if (existingKind != kind) throw new NotFoundException("Không tìm thấy nội dung.");
         return await repository.PublishAsync(id, request.ExpectedRevision, publish, ct, request.ConfirmSpecifications);
     }
 
     public async Task<PublicImage> ImageAsync(int id, CancellationToken ct)
     {
         var kind = await repository.KindAsync(id, ct);
-        if (kind != PublicContentKind.DEVICE) throw new NotFoundException("Public device image not found.");
-        return await repository.PublishedImageAsync(id, ct) ?? throw new NotFoundException("Public device image not found.");
+        if (kind != PublicContentKind.DEVICE) throw new NotFoundException("Không tìm thấy ảnh công khai của thiết bị.");
+        return await repository.PublishedImageAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy ảnh công khai của thiết bị.");
     }
 }

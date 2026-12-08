@@ -10,7 +10,7 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
     IValidator<UavRequest> uavs, IValidator<GatewayRequest> gateways, IValidator<EquipmentStatusRequest> statuses,
     IValidator<AssignUavRequest> assignments, IValidator<GatewayQuery> gatewayQueries, ICurrentUser current)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public async Task<PagedResult<UavResponse>> ListUavsAsync(PageQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);
@@ -26,10 +26,10 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
     }
     public async Task<GatewayHeartbeatResponse> HeartbeatAsync(int gatewayId, int authenticatedGateway, CancellationToken ct)
     {
-        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Gateway identity does not match the route.");
+        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Danh tính bộ thu không khớp với đường dẫn.");
         var now = clock.GetUtcNow();
         if (!await repository.RecordHeartbeatAsync(gatewayId, now, ct))
-            throw new AccessDeniedException("Gateway is inactive or unavailable.");
+            throw new AccessDeniedException("Bộ thu đã ngừng hoạt động hoặc không khả dụng.");
         return new(gatewayId, "ONLINE", now);
     }
     public async Task<UavResponse> GetUavAsync(int id, CancellationToken ct)
@@ -48,7 +48,7 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
         var uav = new Uav { CreatedAt = clock.GetUtcNow() };
         Apply(uav, request);
         repository.AddUav(uav);
-        History(uav, "REGISTERED", "Equipment registered.");
+        History(uav, "REGISTERED", "Đã đăng ký thiết bị.");
         await repository.SaveAsync(ct);
         return ToResponse(uav);
     }
@@ -56,7 +56,7 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
     {
         await uavs.ValidateAndThrowAsync(request, ct);
         var uav = await RequireUavAsync(id, ct);
-        History(uav, "UPDATED", "Equipment details updated.");
+        History(uav, "UPDATED", "Đã cập nhật thông tin thiết bị.");
         Apply(uav, request);
         uav.UpdatedAt = clock.GetUtcNow();
         await repository.SaveAsync(ct);
@@ -68,7 +68,7 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
         var uav = await RequireUavAsync(id, ct);
         if (uav.IsActive != request.IsActive || uav.Status != request.Status.Trim())
             History(uav, uav.IsActive != request.IsActive ? (request.IsActive == true ? "REACTIVATED" : "RETIRED") : "STATUS_CHANGED",
-                $"Status: {uav.Status} → {request.Status.Trim()}; active: {request.IsActive}.");
+                $"Trạng thái: {uav.Status} → {request.Status.Trim()}. Hoạt động: {request.IsActive}.");
         uav.Status = request.Status.Trim();
         uav.IsActive = request.IsActive!.Value;
         uav.UpdatedAt = clock.GetUtcNow();
@@ -90,7 +90,7 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
         await gateways.ValidateAndThrowAsync(request, ct);
         var gateway = await RequireGatewayAsync(id, ct);
         if (gateway.GatewayType != request.GatewayType)
-            History(gateway, "TYPE_CHANGED", $"Gateway type: {gateway.GatewayType} → {request.GatewayType}.");
+            History(gateway, "TYPE_CHANGED", $"Loại bộ thu: {gateway.GatewayType} → {request.GatewayType}.");
         History(gateway, gateway.UavId != request.UavId ? "TRANSFERRED" : "UPDATED",
             $"Assigned UAV: {gateway.UavId?.ToString() ?? "none"} → {request.UavId?.ToString() ?? "none"}.");
         Apply(gateway, request);
@@ -104,7 +104,7 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
         var gateway = await RequireGatewayAsync(id, ct);
         if (gateway.IsActive != request.IsActive || gateway.Status != request.Status.Trim())
             History(gateway, gateway.IsActive != request.IsActive ? (request.IsActive == true ? "REACTIVATED" : "RETIRED") : "STATUS_CHANGED",
-                $"Status: {gateway.Status} → {request.Status.Trim()}; active: {request.IsActive}.");
+                $"Trạng thái: {gateway.Status} → {request.Status.Trim()}. Hoạt động: {request.IsActive}.");
         gateway.Status = request.Status.Trim();
         gateway.IsActive = request.IsActive!.Value;
         gateway.UpdatedAt = clock.GetUtcNow();
@@ -116,7 +116,7 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
         await assignments.ValidateAndThrowAsync(request, ct);
         var gateway = await RequireGatewayAsync(id, ct);
         if (gateway.GatewayType != GatewayTypes.Uav)
-            throw new ConflictException("Only a UAV gateway can use the UAV assignment operation.");
+            throw new ConflictException("Chỉ bộ thu UAV mới được dùng chức năng gán UAV.");
         if (ApplyUavAssignment(gateway, request.UavId, Actor, clock.GetUtcNow()) is { } history)
             repository.AddHistory(history);
         await repository.SaveAsync(ct);
@@ -145,9 +145,9 @@ public sealed class EquipmentService(IEquipmentRepository repository, TimeProvid
     private void History(Gateway device, string action, string note) => repository.AddHistory(new AssetHistory
         { Gateway = device, ActorId = Actor, Action = action, Note = note, CreatedAt = clock.GetUtcNow() });
     private async Task<Uav> RequireUavAsync(int id, CancellationToken ct) =>
-        await repository.FindUavAsync(id, ct) ?? throw new NotFoundException("UAV not found.");
+        await repository.FindUavAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy UAV.");
     private async Task<Gateway> RequireGatewayAsync(int id, CancellationToken ct) =>
-        await repository.FindGatewayAsync(id, ct) ?? throw new NotFoundException("Gateway not found.");
+        await repository.FindGatewayAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy bộ thu.");
     private static void Apply(Uav uav, UavRequest request)
     {
         uav.SerialNumber = request.SerialNumber?.Trim();

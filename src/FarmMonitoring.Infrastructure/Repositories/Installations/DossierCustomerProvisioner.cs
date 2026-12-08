@@ -18,13 +18,13 @@ public sealed class DossierCustomerProvisioner(AppDbContext db, AccountProvision
         {
             if (!await FarmAccessQuery.AssignedFarmIds(db, owner).ContainsAsync(farm, ct) ||
                 !await db.Farms.AnyAsync(x => x.Id == farm && x.IsActive, ct))
-                throw new BusinessRuleException("The linked customer and farm must remain active and authorized.");
+                throw new BusinessRuleException("Khách hàng và nông trại liên kết phải đang hoạt động và còn quyền truy cập.");
             if (proposal.DossierCustomerEmail is not null && !await db.Users.AnyAsync(x => x.Id == owner && x.Email == proposal.DossierCustomerEmail, ct))
-                throw new BusinessRuleException("The linked owner does not match the submitted customer. Return the dossier for correction.");
+                throw new BusinessRuleException("Chủ nông trại liên kết không khớp với khách hàng trong hồ sơ. Vui lòng trả hồ sơ để chỉnh sửa.");
             return;
         }
         if (proposal.DossierCustomerEmail is not string email || proposal.DossierCustomerName is not string name)
-            throw new BusinessRuleException("Link a customer and farm or return the dossier for correction.");
+            throw new BusinessRuleException("Liên kết khách hàng và nông trại hoặc trả hồ sơ để chỉnh sửa.");
         var user = await FindOrCreateOwnerAsync(email, name, now, ct);
         var survey = await db.FarmSurveys.SingleAsync(x => x.Id == proposal.SurveyId, ct);
         var newFarm = new Farm { Name = survey.FarmName, Description = survey.FarmLocation, CreatedAt = now };
@@ -33,7 +33,7 @@ public sealed class DossierCustomerProvisioner(AppDbContext db, AccountProvision
         consultation.Owner = user; consultation.Farm = newFarm;
         consultation.CustomerName = name; consultation.Email = email;
         consultation.History.Add(new() { UserId = administratorId, Action = ConsultationAction.CUSTOMER_BOUND,
-            Status = consultation.Status, CreatedAt = now, Notes = "Administrator approved the customer and farm from the installation dossier." });
+            Status = consultation.Status, CreatedAt = now, Notes = "Quản trị viên đã duyệt khách hàng và nông trại theo hồ sơ lắp đặt." });
         await db.SaveChangesAsync(ct);
     }
 

@@ -1328,11 +1328,20 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("ClientRequestId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("client_request_id");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)")
                         .HasColumnName("description");
+
+                    b.Property<DateTimeOffset?>("DetectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("detected_at");
 
                     b.Property<string>("DeviceCode")
                         .IsRequired()
@@ -1360,6 +1369,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("mission_id");
 
+                    b.Property<string>("PayloadHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("payload_hash");
+
                     b.Property<int?>("RentalDeviceAssignmentId")
                         .HasColumnType("integer")
                         .HasColumnName("rental_device_assignment_id");
@@ -1367,6 +1381,15 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("ReportedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reported_at");
+
+                    b.Property<string>("ReportedImpact")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("reported_impact");
+
+                    b.Property<int?>("ReportedZoneId")
+                        .HasColumnType("integer")
+                        .HasColumnName("reported_zone_id");
 
                     b.Property<int>("ReporterId")
                         .HasColumnType("integer")
@@ -1377,6 +1400,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)")
                         .HasColumnName("status");
+
+                    b.Property<string>("SymptomCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("symptom_code");
 
                     b.HasKey("Id");
 
@@ -1390,9 +1418,15 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RentalDeviceAssignmentId");
 
+                    b.HasIndex("ReportedZoneId");
+
                     b.HasIndex("ReporterId");
 
                     b.HasIndex("FarmId", "Id");
+
+                    b.HasIndex("ReporterId", "ClientRequestId")
+                        .IsUnique()
+                        .HasFilter("client_request_id IS NOT NULL");
 
                     b.ToTable("device_incidents", null, t =>
                         {
@@ -9273,6 +9307,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasOne("FarmMonitoring.Domain.Entities.RentalDeviceAssignment", "RentalDeviceAssignment")
                         .WithMany()
                         .HasForeignKey("RentalDeviceAssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.Zone", null)
+                        .WithMany()
+                        .HasForeignKey("ReportedZoneId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("FarmMonitoring.Domain.Entities.User", null)

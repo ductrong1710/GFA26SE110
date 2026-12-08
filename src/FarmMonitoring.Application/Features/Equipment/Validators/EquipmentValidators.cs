@@ -12,7 +12,7 @@ public sealed class UavValidator : AbstractValidator<UavRequest>
         RuleFor(x => x.Manufacturer).MaximumLength(150).OverridePropertyName("manufacturer");
         RuleFor(x => x.WarrantyNotes).MaximumLength(2000).OverridePropertyName("warrantyNotes");
         RuleFor(x => x.WarrantyUntil).Must((x, end) => end == null || x.CommissionedAt == null || end >= x.CommissionedAt)
-            .WithMessage("Warranty end cannot precede commissioning.").OverridePropertyName("warrantyUntil");
+            .WithMessage("Ngày hết bảo hành không được trước ngày đưa vào sử dụng.").OverridePropertyName("warrantyUntil");
         RuleFor(x => x.Code).NotEmpty().MaximumLength(100).OverridePropertyName("code");
         RuleFor(x => x.Name).NotEmpty().MaximumLength(150).OverridePropertyName("name");
         RuleFor(x => x.Model).MaximumLength(150).OverridePropertyName("model");
@@ -28,18 +28,18 @@ public sealed class GatewayValidator : AbstractValidator<GatewayRequest>
         RuleFor(x => x.Manufacturer).MaximumLength(150).OverridePropertyName("manufacturer");
         RuleFor(x => x.WarrantyNotes).MaximumLength(2000).OverridePropertyName("warrantyNotes");
         RuleFor(x => x.WarrantyUntil).Must((x, end) => end == null || x.CommissionedAt == null || end >= x.CommissionedAt)
-            .WithMessage("Warranty end cannot precede commissioning.").OverridePropertyName("warrantyUntil");
+            .WithMessage("Ngày hết bảo hành không được trước ngày đưa vào sử dụng.").OverridePropertyName("warrantyUntil");
         RuleFor(x => x.Code).NotEmpty().MaximumLength(100).OverridePropertyName("code");
         RuleFor(x => x.Name).NotEmpty().MaximumLength(150).OverridePropertyName("name");
         RuleFor(x => x.GatewayType).Must(GatewayTypes.IsSupported)
-            .WithMessage("Choose UAV_GATEWAY or SENSOR_GATEWAY.").OverridePropertyName("gatewayType");
+            .WithMessage("Chọn UAV_GATEWAY hoặc SENSOR_GATEWAY.").OverridePropertyName("gatewayType");
         RuleFor(x => x.HardwareType).Must(x => x is null || GatewayHardwareTypes.IsSupported(x))
-            .WithMessage("Choose RASPBERRY_PI, ESP32, ESP8266, MOBILE_COMPUTER or OTHER.").OverridePropertyName("hardwareType");
+            .WithMessage("Chọn RASPBERRY_PI, ESP32, ESP8266, MOBILE_COMPUTER hoặc OTHER.").OverridePropertyName("hardwareType");
         RuleFor(x => x.HardwareModel).MaximumLength(150).OverridePropertyName("hardwareModel");
         RuleFor(x => x.Status).NotEmpty().MaximumLength(50).OverridePropertyName("status");
         RuleFor(x => x.UavId).GreaterThan(0).OverridePropertyName("uavId");
         RuleFor(x => x.UavId).Null().When(x => x.GatewayType == GatewayTypes.Sensor)
-            .WithMessage("A sensor gateway cannot be assigned to a UAV.").OverridePropertyName("uavId");
+            .WithMessage("Không thể gán bộ thu cảm biến cho UAV.").OverridePropertyName("uavId");
         RuleFor(x => x.BatteryPercent).InclusiveBetween(0m, 100m).OverridePropertyName("batteryPercent");
         RuleFor(x => x.FirmwareVersion).MaximumLength(100).OverridePropertyName("firmwareVersion");
     }
@@ -50,7 +50,7 @@ public sealed class GatewayQueryValidator : AbstractValidator<GatewayQuery>
     {
         Include(new PageQueryValidator());
         RuleFor(x => x.GatewayType).Must(x => x is null || GatewayTypes.IsSupported(x))
-            .WithMessage("Choose UAV_GATEWAY or SENSOR_GATEWAY.").OverridePropertyName("gatewayType");
+            .WithMessage("Chọn UAV_GATEWAY hoặc SENSOR_GATEWAY.").OverridePropertyName("gatewayType");
     }
 }
 public sealed class EquipmentStatusValidator : AbstractValidator<EquipmentStatusRequest>

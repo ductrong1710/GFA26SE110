@@ -60,15 +60,15 @@ public sealed class PayOsController(PayOsService service, ILogger<PayOsControlle
         if (raw.Length is 0 or > 65536)
         {
             logger.LogWarning("PayOS webhook rejected before verification. HttpStatusCode={HttpStatusCode}; Reason=InvalidBody", StatusCodes.Status400BadRequest);
-            return BadRequest(new PayOsAck(1, "Invalid webhook body.", null));
+            return BadRequest(new PayOsAck(1, "Nội dung webhook không hợp lệ.", null));
         }
         try
         {
             var ack = await service.WebhookAsync(raw, ct);
             var outcome = ack.Message switch
             {
-                "Webhook registration payload acknowledged." => "RegistrationPayloadAcknowledged",
-                "Webhook processed." => "Processed",
+                "Đã tiếp nhận yêu cầu đăng ký webhook." => "RegistrationPayloadAcknowledged",
+                "Đã xử lý webhook." => "Processed",
                 _ => "Acknowledged"
             };
             logger.LogInformation("PayOS webhook acknowledged. HttpStatusCode={HttpStatusCode}; Outcome={Outcome}; AckError={AckError}",
@@ -79,7 +79,7 @@ public sealed class PayOsController(PayOsService service, ILogger<PayOsControlle
         {
             logger.LogError("PayOS webhook failed. HttpStatusCode={HttpStatusCode}; ExceptionType={ExceptionType}",
                 StatusCodes.Status400BadRequest, ex.GetType().Name);
-            return BadRequest(new PayOsAck(1, "Webhook verification or processing failed.", null));
+            return BadRequest(new PayOsAck(1, "Không thể xác minh hoặc xử lý webhook.", null));
         }
     }
 

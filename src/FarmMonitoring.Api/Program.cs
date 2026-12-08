@@ -101,11 +101,11 @@ app.UseStatusCodePages(async context =>
     var http = context.HttpContext;
     await http.Response.WriteAsJsonAsync(ApiError.Create(http, http.Response.StatusCode switch
     {
-        404 => "Resource not found.",
-        405 => "Method not allowed.",
-        415 => "Unsupported media type.",
+        404 => "Không tìm thấy tài nguyên.",
+        405 => "Phương thức yêu cầu không được phép.",
+        415 => "Định dạng nội dung không được hỗ trợ.",
         429 => "Có quá nhiều yêu cầu. Vui lòng thử lại sau.",
-        _ => "Request failed."
+        _ => "Không thể hoàn tất yêu cầu."
     }));
 });
 if (app.Environment.IsDevelopment())

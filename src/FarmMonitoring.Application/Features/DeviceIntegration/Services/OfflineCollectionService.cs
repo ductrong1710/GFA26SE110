@@ -23,9 +23,9 @@ public sealed class OfflineCollectionService(IOfflineCollectionRepository reposi
     public async Task<GatewayTimeAnchorResponse> CreateTimeAnchorAsync(int gatewayId, int authenticatedGateway,
         GatewayTimeAnchorRequest request, CancellationToken ct)
     {
-        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Gateway identity does not match the route.");
-        if (request.BootSessionId == Guid.Empty) throw new ValidationException("A non-empty boot session identifier is required.");
-        if (!await repository.IsGatewayActiveUavAsync(gatewayId, ct)) throw new AccessDeniedException("An active UAV Gateway is required.");
+        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Danh tính bộ thu không khớp với đường dẫn.");
+        if (request.BootSessionId == Guid.Empty) throw new ValidationException("Cần mã định danh phiên khởi động.");
+        if (!await repository.IsGatewayActiveUavAsync(gatewayId, ct)) throw new AccessDeniedException("Cần bộ thu UAV đang hoạt động.");
         var received = Normalize(clock.GetUtcNow());
         var sent = Normalize(clock.GetUtcNow());
         var claims = new OfflineTimeAnchorClaims(Guid.NewGuid(), gatewayId, request.BootSessionId,
@@ -37,18 +37,18 @@ public sealed class OfflineCollectionService(IOfflineCollectionRepository reposi
     public Task<OfflineGrantResponse> IssueGrantAsync(int gatewayId, int authenticatedGateway,
         OfflineGrantRequest request, CancellationToken ct)
     {
-        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Gateway identity does not match the route.");
+        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Danh tính bộ thu không khớp với đường dẫn.");
         if (!cryptography.TryReadTimeAnchor(request.TimeAnchorToken, out var anchor) || anchor.GatewayId != gatewayId)
-            throw new AccessDeniedException("A valid Gateway time anchor is required.");
+            throw new AccessDeniedException("Mốc thời gian của bộ thu không hợp lệ.");
         var now = Normalize(clock.GetUtcNow());
         if (anchor.BootSessionId == Guid.Empty || anchor.ServerSentAt > now || now >= anchor.ExpiresAt ||
             now - anchor.ServerSentAt > TimeSpan.FromMinutes(2))
-            throw new AccessDeniedException("The time anchor is expired or not yet valid.");
+            throw new AccessDeniedException("Mốc thời gian đã hết hạn hoặc chưa có hiệu lực.");
 
         return missions.InTransactionAsync(async () =>
         {
             var mission = await missions.FindAsync(request.MissionId, true, ct)
-                ?? throw new NotFoundException("Mission not found.");
+                ?? throw new NotFoundException("Không tìm thấy nhiệm vụ.");
             var launchExpires = MissionLaunchRules.ExpiresAt(mission);
             if (mission.GatewayId != gatewayId || mission.RentalRetrievalId != null || mission.Status != MissionStatus.SCHEDULED ||
                 mission.LaunchApprovedAt is null || string.IsNullOrWhiteSpace(mission.LaunchSession) ||
@@ -56,24 +56,24 @@ public sealed class OfflineCollectionService(IOfflineCollectionRepository reposi
                 mission.ScheduledEndAt is null || launchExpires is null || now >= launchExpires ||
                 mission.LaunchReadyAt is null || mission.LaunchReadyAt < now.AddSeconds(-30) || mission.LaunchReadyAt > now ||
                 MissionLaunchRules.State(mission, now) is not ("WAITING_FOR_TIME" or "READY_TO_START"))
-                throw new AccessDeniedException("Offline collection requires the current, owner-approved Mission launch session.");
+                throw new AccessDeniedException("Thu thập ngoại tuyến cần phiên khởi hành hiện tại đã được chủ nông trại duyệt.");
             if (mission.Targets.Count == 0 || !await repository.IsGatewayActiveUavAsync(gatewayId, ct))
-                throw new BusinessRuleException("An active UAV Gateway and at least one Mission target are required.");
+                throw new BusinessRuleException("Cần bộ thu UAV đang hoạt động và ít nhất một mục tiêu của nhiệm vụ.");
 
             var authorizedTargets = await registrationService.AuthorizedTargetsAsync(gatewayId, gatewayId, ct);
             var targetByNode = authorizedTargets.Where(x => x.FarmId == mission.FarmId)
                 .Where(x => mission.Targets.Any(t => t.SensorNodeId == x.SensorNodeId))
                 .ToDictionary(x => x.SensorNodeId);
             if (targetByNode.Count != mission.Targets.Count)
-                throw new AccessDeniedException("Every Mission target must have a current registered and rented Sensor Gateway.");
+                throw new AccessDeniedException("Mỗi mục tiêu phải có bộ thu cảm biến đang được thuê và đăng ký hợp lệ.");
 
             var targetCodes = targetByNode.Values.Select(x => x.SensorNodeCode).Distinct().ToArray();
             var channels = await syncRepository.LockChannelsAsync(targetCodes, ct);
             var farm = await missions.GetFarmAsync(mission.FarmId, ct)
-                ?? throw new NotFoundException("Mission farm not found.");
-            if (!farm.IsActive) throw new AccessDeniedException("Mission farm is inactive.");
+                ?? throw new NotFoundException("Không tìm thấy nông trại của nhiệm vụ.");
+            if (!farm.IsActive) throw new AccessDeniedException("Nông trại của nhiệm vụ đã ngừng hoạt động.");
             var owners = await registrations.FarmOwnerIdsAsync(mission.FarmId, ct);
-            if (owners.Length == 0) throw new AccessDeniedException("Mission farm has no active owner.");
+            if (owners.Length == 0) throw new AccessDeniedException("Nông trại của nhiệm vụ chưa có chủ đang hoạt động.");
 
             var scopes = new List<OfflineChannelScope>();
             var entitlementSnapshots = new List<OfflineEntitlementSnapshot>();
@@ -81,7 +81,7 @@ public sealed class OfflineCollectionService(IOfflineCollectionRepository reposi
             {
                 var link = await registrations.FindActiveAsync(gatewayId, target.SensorGatewayId, ct);
                 if (link is null || link.SensorNodeId != target.SensorNodeId || link.FarmId != mission.FarmId || link.ZoneId != target.ZoneId)
-                    throw new AccessDeniedException("The Sensor Gateway registration changed while preparing the offline grant.");
+                    throw new AccessDeniedException("Đăng ký bộ thu cảm biến đã thay đổi trong lúc chuẩn bị quyền ngoại tuyến.");
 
                 foreach (var channel in channels.Where(x => x.SensorNodeId == target.SensorNodeId).OrderBy(x => x.Id))
                 {
@@ -116,7 +116,7 @@ public sealed class OfflineCollectionService(IOfflineCollectionRepository reposi
                     }
                 }
             }
-            if (scopes.Count == 0) throw new AccessDeniedException("No Mission SensorChannel has a current Operational rental entitlement.");
+            if (scopes.Count == 0) throw new AccessDeniedException("Chưa có kênh cảm biến nào của nhiệm vụ có quyền thuê vận hành hiện hành.");
 
             var scopeJson = JsonSerializer.Serialize(scopes, JsonOptions);
             var entitlementSnapshotJson = JsonSerializer.Serialize(entitlementSnapshots, JsonOptions);
@@ -139,7 +139,7 @@ public sealed class OfflineCollectionService(IOfflineCollectionRepository reposi
             }
             else if (grant.ScopeJson != scopeJson || grant.EntitlementSnapshotJson != entitlementSnapshotJson)
             {
-                throw new ConflictException("This boot session and time anchor already have an immutable offline grant with a different scope.");
+                throw new ConflictException("Phiên khởi động và mốc thời gian này đã được cấp quyền ngoại tuyến cố định với phạm vi khác.");
             }
             return ToResponse(grant);
         }, ct);
@@ -148,9 +148,9 @@ public sealed class OfflineCollectionService(IOfflineCollectionRepository reposi
     public async Task<OfflineGrantResponse> RecoverGrantAsync(int gatewayId, int authenticatedGateway,
         Guid grantId, CancellationToken ct)
     {
-        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Gateway identity does not match the route.");
-        var grant = await repository.FindAsync(grantId, ct) ?? throw new NotFoundException("Offline grant not found.");
-        if (grant.GatewayId != gatewayId) throw new AccessDeniedException("Offline grant belongs to another Gateway.");
+        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Danh tính bộ thu không khớp với đường dẫn.");
+        var grant = await repository.FindAsync(grantId, ct) ?? throw new NotFoundException("Không tìm thấy quyền ngoại tuyến.");
+        if (grant.GatewayId != gatewayId) throw new AccessDeniedException("Quyền ngoại tuyến thuộc bộ thu khác.");
         var mission = await missions.FindAsync(grant.MissionId, false, ct);
         var current = mission is not null && mission.GatewayId == gatewayId && mission.FarmId == grant.FarmId &&
             mission.PlanRevision == grant.PlanRevision && mission.LaunchSession == grant.LaunchSession &&

@@ -18,18 +18,18 @@ public static class BoundaryGeometry
         if (value is null) return null;
         if (value.Type != "Polygon" || value.Coordinates is not { Length: 1 } ||
             value.Coordinates[0] is not { Length: >= 3 } ring)
-            throw Invalid("Boundary must be a Polygon with one exterior ring and at least three vertices.");
+            throw Invalid("Ranh giới phải là đa giác có một đường bao ngoài và ít nhất ba đỉnh.");
         if (ring.Any(p => p is not { Length: 2 } || !double.IsFinite(p[0]) || !double.IsFinite(p[1]) ||
             p[0] < -180 || p[0] > 180 || p[1] < -90 || p[1] > 90))
-            throw Invalid("Boundary coordinates must contain valid longitude and latitude.");
+            throw Invalid("Tọa độ ranh giới phải chứa kinh độ và vĩ độ hợp lệ.");
         var vertices = ring.Select(p => new Coordinate(p[0], p[1])).ToList();
         if (vertices[0].Equals2D(vertices[^1])) vertices.RemoveAt(vertices.Count - 1);
         if (vertices.Count < 3 || vertices.Distinct().Count() != vertices.Count)
-            throw Invalid("Boundary needs at least three distinct vertices, without repeated corners.");
+            throw Invalid("Ranh giới cần ít nhất ba đỉnh khác nhau và không có đỉnh trùng lặp.");
         vertices.Add(vertices[0].Copy());
         var shape = new Polygon(new LinearRing(vertices.ToArray()));
         if (!shape.IsValid || shape.Area <= 0)
-            throw Invalid("Boundary must have non-zero area and must not intersect itself.");
+            throw Invalid("Ranh giới phải có diện tích khác 0 và không tự cắt.");
         return new("Polygon", [vertices.Select(p => new[] { p.X, p.Y }).ToArray()]);
     }
 
@@ -45,7 +45,7 @@ public static class BoundaryGeometry
     {
         if (child is null || parent is null) return;
         if (!Shape(parent).Covers(Shape(child)))
-            throw Invalid("Zone boundary must be completely inside the farm boundary.");
+            throw Invalid("Ranh giới khu vực phải nằm hoàn toàn trong ranh giới nông trại.");
     }
 
     public static bool InteriorsOverlap(BoundaryPolygon? first, BoundaryPolygon? second) =>

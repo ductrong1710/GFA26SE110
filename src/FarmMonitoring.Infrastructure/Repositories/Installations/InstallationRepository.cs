@@ -102,28 +102,28 @@ public sealed partial class InstallationRepository(AppDbContext db) : IInstallat
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var actor = await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").SingleOrDefaultAsync(ct);
         if (actor is not { IsActive: true } || !await db.UserRoles.AnyAsync(x => x.UserId == actorId && x.Role.Name == RoleNames.FarmAdministrator, ct))
-            throw new AccessDeniedException("Administrator access required.");
+            throw new AccessDeniedException("Cần quyền quản trị viên.");
         var consultationId = await db.InstallationRequests.Where(x => x.Id == id).Select(x => (int?)x.Proposal.ConsultationId).SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException("Installation request not found.");
+            ?? throw new NotFoundException("Không tìm thấy yêu cầu lắp đặt.");
         // Match proposal mutations: lock the consultation before the request to serialize return/resubmission.
         var consultation = await db.Consultations.FromSqlInterpolated($"SELECT * FROM consultations WHERE id = {consultationId} FOR UPDATE").SingleAsync(ct);
         var row = await db.InstallationRequests.FromSqlInterpolated($"SELECT * FROM installation_requests WHERE id = {id} FOR UPDATE").SingleAsync(ct);
-        if (row.Status != InstallationRequestStatus.SUBMITTED) throw new ConflictException("Only submitted installation requests can be reviewed.");
+        if (row.Status != InstallationRequestStatus.SUBMITTED) throw new ConflictException("Chỉ được duyệt yêu cầu lắp đặt đã gửi.");
         if (approve)
         {
             var proposal = await db.DeviceProposals.Include(x => x.Lines).SingleAsync(x => x.Id == row.ProposalId, ct);
             if (proposal.Status != ProposalStatus.SUBMITTED || proposal.PlanConfirmedAt is null || proposal.DepositConfirmedAt is null || proposal.Lines.Count == 0)
-                throw new BusinessRuleException("Confirmed plan, deposit and device information are required.");
-            if (proposal.RequestedInstallationAt <= now) throw new BusinessRuleException("Requested schedule has passed. Return the request for correction.");
+                throw new BusinessRuleException("Cần có phương án đã xác nhận, tiền đặt cọc và thông tin thiết bị.");
+            if (proposal.RequestedInstallationAt <= now) throw new BusinessRuleException("Lịch mong muốn đã qua. Vui lòng trả yêu cầu để chỉnh sửa.");
             if (!await db.Farms.AnyAsync(x => x.Id == row.FarmId && x.IsActive, ct) || !await FarmAccessQuery.AssignedFarmIds(db, row.OwnerId).ContainsAsync(row.FarmId, ct))
-                throw new BusinessRuleException("An active farm and currently authorized customer are required.");
+                throw new BusinessRuleException("Cần nông trại đang hoạt động và khách hàng hiện có quyền truy cập.");
         }
         row.Status = approve ? InstallationRequestStatus.APPROVED : InstallationRequestStatus.RETURNED;
         row.ReviewedByUserId = actorId; row.ReviewedAt = now; row.ReviewNote = note;
         consultation.UpdatedAt = now;
         consultation.History.Add(new() { UserId = actorId, Action = approve ? ConsultationAction.INSTALLATION_APPROVED : ConsultationAction.INSTALLATION_RETURNED,
-            Status = consultation.Status, Notes = $"Installation request #{id}: {note}", CreatedAt = now });
-        await WorkflowNotifications.AddForUserAsync(db, row.SubmittedByUserId, approve ? "Installation request approved" : "Installation correction required",
+            Status = consultation.Status, Notes = $"Yêu cầu lắp đặt #{id}: {note}", CreatedAt = now });
+        await WorkflowNotifications.AddForUserAsync(db, row.SubmittedByUserId, approve ? "Đã duyệt yêu cầu lắp đặt" : "Cần bổ sung yêu cầu lắp đặt",
             $"Installation request #{id} was {(approve ? "approved for scheduling" : "returned for correction")}. Open installation requests to view the decision.", now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

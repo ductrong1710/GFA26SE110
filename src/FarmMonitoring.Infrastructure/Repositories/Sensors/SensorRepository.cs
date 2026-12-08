@@ -107,6 +107,6 @@ public sealed class SensorRepository(AppDbContext db, TimeProvider clock) : ISen
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg
             && pg.ConstraintName is "IX_sensor_types_code" or "IX_sensor_nodes_device_code" or "IX_sensor_channels_sensor_node_id_channel_code")
-        { throw new ConflictException("The code is already registered for this resource."); }
+        { throw new ConflictException("Mã này đã được đăng ký cho tài nguyên cùng loại."); }
     }
 }

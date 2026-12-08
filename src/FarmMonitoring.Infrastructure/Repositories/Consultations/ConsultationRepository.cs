@@ -168,7 +168,7 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
             $"SELECT * FROM users WHERE id = ANY ({ids}) ORDER BY id FOR NO KEY UPDATE").AsNoTracking().ToArrayAsync(ct);
         if (!locked.Any(x => x.Id == administratorId && x.IsActive) ||
             !await db.UserRoles.AnyAsync(x => x.UserId == administratorId && x.Role.Name == RoleNames.FarmAdministrator, ct))
-            throw new AccessDeniedException("Administrator access required.");
+            throw new AccessDeniedException("Cần quyền quản trị viên.");
         var row = await LockAsync(id, ct);
         var adjustment = await OpenAdjustmentAsync(id, ct);
         if (adjustment != null)
@@ -254,8 +254,8 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockEngineerAsync(engineerId, ct);
         var row = await LockAsync(id, ct);
-        if (row.EngineerId != engineerId) throw new AccessDeniedException("Only the assigned engineer can update this consultation.");
-        if (row.Status != ConsultationStatus.IN_PROGRESS) throw new ConflictException("Consultation is not in progress.");
+        if (row.EngineerId != engineerId) throw new AccessDeniedException("Chỉ kỹ sư được phân công mới được cập nhật yêu cầu tư vấn này.");
+        if (row.Status != ConsultationStatus.IN_PROGRESS) throw new ConflictException("Yêu cầu tư vấn không ở trạng thái đang xử lý.");
         if (await IsEngineerTaskCompletedAsync(id, ct)) throw new ConflictException("Nhiệm vụ tư vấn đã hoàn thành.");
         row.UpdatedAt = now;
         var result = request.ContactResult.Trim();
@@ -275,7 +275,7 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
 
     private async Task<Consultation> LockAsync(int id, CancellationToken ct) =>
         await db.Consultations.FromSqlInterpolated($"SELECT * FROM consultations WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException("Consultation not found.");
+            ?? throw new NotFoundException("Không tìm thấy yêu cầu tư vấn.");
 
     public async Task AddSurveyAsync(FarmSurvey survey, int expectedRevision, CancellationToken ct)
     {
@@ -285,7 +285,7 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
         if (await IsCropReconsultingAsync(consultation.Id, ct))
             throw new ConflictException("Tư vấn lại sử dụng báo cáo khảo sát đã duyệt của hồ sơ.");
         if (consultation.EngineerId != survey.EngineerId)
-            throw new AccessDeniedException("Only the assigned engineer can record a survey.");
+            throw new AccessDeniedException("Chỉ kỹ sư được phân công mới được ghi nhận khảo sát.");
         await LoadProcessingHistoryAsync(consultation, ct);
         var visits = await db.Set<SiteVisitProposal>().Include(x => x.Payment).Include(x => x.PayOsTransactions)
             .Where(x => x.ConsultationId == consultation.Id).OrderBy(x => x.Revision).ToListAsync(ct);
@@ -294,14 +294,14 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
             throw new ConflictException("Cần chuyến tại vườn hợp lệ, đã đến nơi, có ảnh xác nhận và đã bắt đầu khảo sát.");
         if (await IsEngineerTaskCompletedAsync(consultation.Id, ct)) throw new ConflictException("Nhiệm vụ tư vấn đã hoàn thành.");
         if (await db.DeviceProposals.AnyAsync(x => x.ConsultationId == survey.ConsultationId && x.Status == ProposalStatus.WAITING_ADMIN, ct))
-            throw new ConflictException("Wait for administrator review before changing submitted farm information.");
+            throw new ConflictException("Chờ quản trị viên duyệt trước khi thay đổi thông tin nông trại đã gửi.");
         var latest = await db.FarmSurveys.Where(x => x.ConsultationId == survey.ConsultationId).MaxAsync(x => (int?)x.Revision, ct) ?? 0;
-        if (latest != expectedRevision) throw new ConflictException("Survey changed. Reload the latest revision.");
+        if (latest != expectedRevision) throw new ConflictException("Khảo sát đã thay đổi. Vui lòng tải lại phiên bản mới nhất.");
         survey.Revision = latest + 1;
         db.FarmSurveys.Add(survey);
         consultation.UpdatedAt = survey.CreatedAt;
         consultation.History.Add(new() { UserId = survey.EngineerId, Action = ConsultationAction.SURVEY_RECORDED,
-            Status = consultation.Status, CreatedAt = survey.CreatedAt, Notes = $"Survey revision {survey.Revision} recorded." });
+            Status = consultation.Status, CreatedAt = survey.CreatedAt, Notes = $"Đã ghi nhận khảo sát phiên bản {survey.Revision}." });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
@@ -324,7 +324,7 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
         // Serialize with role/status changes so stale eligibility cannot update work.
         var user = await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct);
         if (user is not { IsActive: true } || !await db.UserRoles.AnyAsync(x => x.UserId == id && x.Role.Name == RoleNames.FarmEngineer, ct))
-            throw new AccessDeniedException("Agricultural Engineer access required.");
+            throw new AccessDeniedException("Cần quyền kỹ sư nông nghiệp.");
     }
 
     public async Task BindCustomerAsync(int id, int administratorId, CustomerFarmRequest request, DateTimeOffset now, CancellationToken ct)
@@ -333,18 +333,18 @@ public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider
         // Stable user lock ordering also serializes with account eligibility changes.
         var locked = await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id IN ({administratorId}, {request.OwnerId}) ORDER BY id FOR UPDATE").ToArrayAsync(ct);
         if (!locked.Any(x => x.Id == administratorId && x.IsActive) || !await db.UserRoles.AnyAsync(x => x.UserId == administratorId && x.Role.Name == RoleNames.FarmAdministrator, ct))
-            throw new AccessDeniedException("Administrator access required.");
+            throw new AccessDeniedException("Cần quyền quản trị viên.");
         if (!locked.Any(x => x.Id == request.OwnerId && x.IsActive) || !await db.UserRoles.AnyAsync(x => x.UserId == request.OwnerId && x.Role.Name == RoleNames.FarmOwner, ct))
-            throw new BusinessRuleException("Choose an active Farm Owner assigned to the farm.");
+            throw new BusinessRuleException("Chọn chủ nông trại đang hoạt động và được gán cho nông trại.");
         var membership = await db.UserFarms.FromSqlInterpolated($"SELECT * FROM user_farms WHERE user_id = {request.OwnerId} AND farm_id = {request.FarmId} FOR UPDATE").SingleOrDefaultAsync(ct);
-        if (membership is null) throw new BusinessRuleException("The customer must already be a member of the selected farm.");
+        if (membership is null) throw new BusinessRuleException("Khách hàng phải là thành viên của nông trại đã chọn.");
         var row = await LockAsync(id, ct);
         if (row.OwnerId == request.OwnerId && row.FarmId == request.FarmId) return;
         if ((row.OwnerId.HasValue && row.OwnerId != request.OwnerId) || row.FarmId.HasValue || row.Status != ConsultationStatus.IN_PROGRESS)
-            throw new ConflictException("Customer farm can only be linked once while consultation is in progress.");
+            throw new ConflictException("Chỉ được liên kết nông trại khách hàng một lần khi yêu cầu tư vấn đang được xử lý.");
         row.OwnerId = request.OwnerId; row.FarmId = request.FarmId; row.UpdatedAt = now;
         row.History.Add(new() { Action = ConsultationAction.CUSTOMER_BOUND, UserId = administratorId, Status = row.Status,
-            CreatedAt = now, Notes = $"Linked owner #{request.OwnerId} and farm #{request.FarmId}." });
+            CreatedAt = now, Notes = $"Đã liên kết chủ nông trại #{request.OwnerId} và nông trại #{request.FarmId}." });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }

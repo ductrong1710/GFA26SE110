@@ -14,7 +14,7 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
     private async Task RequireAdmin(int actor, CancellationToken ct)
     {
         if (!await db.Users.AnyAsync(x => x.Id == actor && x.IsActive && x.UserRoles.Any(r => r.Role.Name == "FarmAdministrator"), ct))
-            throw new AccessDeniedException("Current administrator role required.");
+            throw new AccessDeniedException("Cần có quyền quản trị viên hiện hành.");
     }
     public async Task<DriverManifestResponse> PublishAsync(ParsedManifest m, string source, int actor, DateTimeOffset now, CancellationToken ct)
     {
@@ -24,20 +24,20 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
         var same = releases.SingleOrDefault(x => x.FirmwareVersion == m.FirmwareVersion);
         if (same is not null)
         {
-            if (same.ManifestHash != m.Hash) throw new ConflictException("Published firmware versions are immutable; publish a new version.");
+            if (same.ManifestHash != m.Hash) throw new ConflictException("Phiên bản phần mềm thiết bị đã công bố không thể sửa. Vui lòng công bố phiên bản mới.");
             await tx.CommitAsync(ct); return ReleaseResponse(same);
         }
         if (releases.Any(x => DriverManifestRules.Version(x.FirmwareVersion) >= DriverManifestRules.Version(m.FirmwareVersion)))
-            throw new ConflictException("A newer firmware release is already published.");
+            throw new ConflictException("Đã có phiên bản phần mềm thiết bị mới hơn được công bố.");
         var prior = await db.SensorDriverDefinitions.Include(x => x.Release).Where(x => x.Release.BoardType == m.BoardType).ToListAsync(ct);
         foreach (var driver in m.Drivers)
         {
             var existing = prior.Where(x => x.DriverCode == driver.Code).ToArray();
             if (existing.Any(x => DriverManifestRules.Version(x.DriverVersion) > DriverManifestRules.Version(driver.Version)))
-                throw new ConflictException("Driver version cannot move backwards.");
+                throw new ConflictException("Không thể hạ phiên bản trình điều khiển.");
             // JSONB rewrites whitespace/key order: compare parsed JSON semantically.
             if (existing.Any(x => x.DriverVersion == driver.Version && !JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(x.DefinitionJson), JsonSerializer.Deserialize<JsonElement>(driver.Json))))
-                throw new ConflictException("Changed driver metadata requires a new driver version.");
+                throw new ConflictException("Khi thay đổi thông tin trình điều khiển, cần tạo phiên bản mới.");
         }
         var row = new DriverManifestRelease { BoardType = m.BoardType, FirmwareVersion = m.FirmwareVersion, ManifestJson = m.Json,
             ManifestHash = m.Hash, Source = source, PublishedAt = now, PublishedByUserId = actor,
@@ -54,22 +54,22 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
         await LockAsync(ct);
         var gateways = await db.Gateways.FromSqlInterpolated($"SELECT * FROM gateways WHERE id = {gatewayId} OR id = {sourceGatewayId} ORDER BY id FOR SHARE").ToListAsync(ct);
         if (!gateways.Any(x => x.Id == gatewayId && x.IsActive) || !gateways.Any(x => x.Id == sourceGatewayId && x.IsActive))
-            throw new AccessDeniedException("Active reporting and source gateways required.");
+            throw new AccessDeniedException("Bộ thu gửi báo cáo và bộ thu nguồn phải đang hoạt động.");
         if (gatewayId != sourceGatewayId)
         {
             if (gateways.Single(x => x.Id == gatewayId).GatewayType != "UAV_GATEWAY" || gateways.Single(x => x.Id == sourceGatewayId).GatewayType != "SENSOR_GATEWAY")
-                throw new AccessDeniedException("Only a UAV gateway can relay its registered sensor gateway capabilities.");
+                throw new AccessDeniedException("Chỉ bộ thu UAV mới được chuyển tiếp thông tin khả năng của bộ thu cảm biến đã đăng ký.");
             var links = await db.GatewaySensorRegistrations.FromSqlInterpolated($"SELECT * FROM gateway_sensor_registrations WHERE \"UavGatewayId\" = {gatewayId} AND \"SensorGatewayId\" = {sourceGatewayId} AND \"RevokedAt\" IS NULL FOR SHARE").ToListAsync(ct);
             if (links.Count != 1 || !await db.SensorNodes.AnyAsync(x => x.Id == links[0].SensorNodeId && x.IsActive, ct))
-                throw new AccessDeniedException("Source sensor gateway is not currently registered to this gateway.");
+                throw new AccessDeniedException("Bộ thu cảm biến nguồn chưa đăng ký với bộ thu này.");
         }
         var row = await db.GatewayDriverReports.SingleOrDefaultAsync(x => x.GatewayId == gatewayId && x.SourceGatewayId == sourceGatewayId && x.BoardType == m.BoardType, ct);
         if (row is not null)
         {
             if (DriverManifestRules.Version(row.FirmwareVersion) > DriverManifestRules.Version(m.FirmwareVersion))
-                throw new ConflictException("Older firmware cannot replace the latest capability report.");
+                throw new ConflictException("Phần mềm thiết bị cũ hơn không thể thay thế báo cáo khả năng mới nhất.");
             if (row.FirmwareVersion == m.FirmwareVersion && row.ManifestHash != m.Hash)
-                throw new ConflictException("Same firmware version reported different capabilities.");
+                throw new ConflictException("Cùng phiên bản phần mềm thiết bị nhưng thông tin khả năng khác nhau.");
         }
         var changed = row is null || row.ManifestHash != m.Hash || row.DemoMode != m.DemoMode;
         if (row is null) { row = new() { GatewayId = gatewayId, SourceGatewayId = sourceGatewayId, BoardType = m.BoardType }; db.GatewayDriverReports.Add(row); }
@@ -77,7 +77,7 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
         row.DemoMode = m.DemoMode; if (now > row.LastReportedAt) row.LastReportedAt = now;
         if (changed) db.DriverCatalogAudits.Add(new() { Action = "REPORTED", GatewayId = gatewayId, SourceGatewayId = sourceGatewayId,
             BoardType = m.BoardType, FirmwareVersion = m.FirmwareVersion, ManifestHash = m.Hash,
-            SnapshotJson = JsonSerializer.Serialize(new { manifest = JsonSerializer.Deserialize<JsonElement>(m.Json), demoMode = m.DemoMode }), Reason = "Device capability observation; not publication", At = now });
+            SnapshotJson = JsonSerializer.Serialize(new { manifest = JsonSerializer.Deserialize<JsonElement>(m.Json), demoMode = m.DemoMode }), Reason = "Ghi nhận khả năng thiết bị, chưa công bố", At = now });
         await db.SaveChangesAsync(ct);
         var matches = await db.DriverManifestReleases.AnyAsync(x => x.BoardType == m.BoardType && x.FirmwareVersion == m.FirmwareVersion && x.ManifestHash == m.Hash, ct);
         await tx.CommitAsync(ct); return ReportResponse(row, matches);
@@ -88,8 +88,8 @@ public sealed class DriverCatalogRepository(AppDbContext db) : IDriverCatalogRep
         await LockAsync(ct); await RequireAdmin(actor, ct);
         var row = await db.SensorDriverDefinitions.Include(x => x.Release).SingleOrDefaultAsync(x => x.DriverCode == code &&
             x.Release.BoardType == request.BoardType && x.Release.FirmwareVersion == request.FirmwareVersion, ct)
-            ?? throw new NotFoundException("Published driver version not found.");
-        if (row.Revision != request.ExpectedRevision) throw new ConflictException("Driver revision has changed; reload the catalog.");
+            ?? throw new NotFoundException("Không tìm thấy phiên bản trình điều khiển đã công bố.");
+        if (row.Revision != request.ExpectedRevision) throw new ConflictException("Phiên bản trình điều khiển đã thay đổi. Vui lòng tải lại danh mục.");
         if (row.Status != request.Status)
         {
             var previous = row.Status; row.Status = request.Status; row.Revision++;

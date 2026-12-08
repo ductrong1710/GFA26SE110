@@ -21,11 +21,11 @@ public sealed class AuthRepository(AppDbContext db, TimeProvider clock) : IAuthR
         await LockUserAsync(token.UserId, ct);
         var currentVersion = await db.Users.Where(x => x.Id == token.UserId).Select(x => x.PasswordVersion).SingleAsync(ct);
         if (currentVersion != token.PasswordVersion)
-            throw new FarmMonitoring.Application.Common.AuthException("Account changed. Sign in again.");
+            throw new FarmMonitoring.Application.Common.AuthException("Tài khoản đã thay đổi. Vui lòng đăng nhập lại.");
         db.RefreshTokens.Add(token);
         // Also persists a password rehash on the tracked login user, if needed.
         try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateConcurrencyException) { throw new FarmMonitoring.Application.Common.AuthException("Account changed. Sign in again."); }
+        catch (DbUpdateConcurrencyException) { throw new FarmMonitoring.Application.Common.AuthException("Tài khoản đã thay đổi. Vui lòng đăng nhập lại."); }
         await transaction.CommitAsync(ct);
     }
 

@@ -179,9 +179,9 @@ public sealed partial class InstallationFieldRepository
         // This write is available only through an assigned technician's installation work.
         // It records physical configuration before activation; it does not grant collection rights.
         if (!scope.Technician)
-            throw new AccessDeniedException("Only the technician assigned to this installation can register gateways during configuration.");
+            throw new AccessDeniedException("Chỉ kỹ thuật viên được phân công lắp đặt mới được đăng ký bộ thu khi cấu hình.");
         if (sensorGatewayId == uavGatewayId)
-            throw new ValidationException("UAV Gateway and Sensor Gateway must be different devices.");
+            throw new ValidationException("Bộ thu UAV và bộ thu cảm biến phải là hai thiết bị khác nhau.");
 
         var gateways = await db.Gateways.AsNoTracking().Where(x => x.Id == sensorGatewayId || x.Id == uavGatewayId)
             .Select(x => new { x.Id, x.GatewayType, x.IsActive }).ToArrayAsync(ct);
@@ -189,12 +189,12 @@ public sealed partial class InstallationFieldRepository
         var uavGateway = gateways.SingleOrDefault(x => x.Id == uavGatewayId);
         if (sensorGateway is not { GatewayType: GatewayTypes.Sensor, IsActive: true } ||
             uavGateway is not { GatewayType: GatewayTypes.Uav, IsActive: true })
-            throw new ConflictException("Gateway roles must match an active UAV Gateway and an active Sensor Gateway.");
+            throw new ConflictException("Vai trò phải khớp với một bộ thu UAV và một bộ thu cảm biến đang hoạt động.");
 
         var node = await db.SensorNodes.AsNoTracking().Where(x => x.Id == sensorNodeId)
             .Select(x => new { x.ZoneId, FarmId = x.Zone.FarmId, x.IsActive }).SingleOrDefaultAsync(ct);
         if (node is not { IsActive: true } || node.ZoneId != zoneId || node.FarmId != scope.Request.FarmId)
-            throw new ConflictException("SensorNode must belong to the configured Zone and installation Farm.");
+            throw new ConflictException("Cảm biến phải thuộc khu vực được cấu hình và nông trại đang lắp đặt.");
 
         var installedSensorGateway = await Setups.AnyAsync(x => x.GatewayId == sensorGatewayId && x.ReleasedAt == null &&
             x.ZoneId == zoneId && x.StockSerial.Report.JobId == jobId &&
@@ -202,7 +202,7 @@ public sealed partial class InstallationFieldRepository
             x.StockSerial.Report.Status == InstallationStockReportStatus.Approved &&
             x.StockSerial.ReleasedAt == null && x.StockSerial.Device.Status == InventoryDeviceStatus.Issued, ct);
         if (!installedSensorGateway)
-            throw new ConflictException("Sensor Gateway must have an approved, issued installation serial in the SensorNode Zone.");
+            throw new ConflictException("Bộ thu cảm biến phải có số sê-ri lắp đặt đã duyệt và đã cấp tại khu vực của cảm biến.");
 
         var farm = ConnectionSetups(scope.Request.FarmId);
         var allowFarm = CanConfigureFarm(scope);
@@ -218,7 +218,7 @@ public sealed partial class InstallationFieldRepository
                     x.StockSerial.Report.JobId != jobId, ct);
         }
         if (!installedUavGatewayInJob && !installedExistingUavGateway)
-            throw new ConflictException("UAV Gateway must have an approved, issued installation serial in the same Farm.");
+            throw new ConflictException("Bộ thu UAV phải có số sê-ri lắp đặt đã duyệt và đã cấp trong cùng nông trại.");
 
         var active = await db.GatewaySensorRegistrations.SingleOrDefaultAsync(x => x.RevokedAt == null &&
             (x.SensorGatewayId == sensorGatewayId || x.SensorNodeId == sensorNodeId), ct);
@@ -226,7 +226,7 @@ public sealed partial class InstallationFieldRepository
         {
             if (active.UavGatewayId == uavGatewayId && active.SensorGatewayId == sensorGatewayId && active.SensorNodeId == sensorNodeId)
                 return active;
-            throw new ConflictException("Sensor Gateway or SensorNode already has a different active UAV Gateway registration.");
+            throw new ConflictException("Bộ thu cảm biến hoặc cảm biến đã có đăng ký hiệu lực với bộ thu UAV khác.");
         }
 
         var registration = new GatewaySensorRegistration

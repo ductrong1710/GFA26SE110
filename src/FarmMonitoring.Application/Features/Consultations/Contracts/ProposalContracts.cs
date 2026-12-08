@@ -58,10 +58,10 @@ public sealed class ProposalValidator : AbstractValidator<ProposalRequest>
         RuleFor(x => x.ExpectedRevision).InclusiveBetween(0, int.MaxValue - 1);
         RuleFor(x => x.SurveyId).GreaterThan(0);
         RuleFor(x => x.RentalMonths).InclusiveBetween(1, 120);
-        RuleFor(x => x.RequestedInstallationAt).Must(x => x > clock.GetUtcNow()).WithMessage("Requested installation must be in the future.");
+        RuleFor(x => x.RequestedInstallationAt).Must(x => x > clock.GetUtcNow()).WithMessage("Thời điểm lắp đặt mong muốn phải ở tương lai.");
         RuleFor(x => x.Notes).MaximumLength(4000);
-        RuleFor(x => x.Lines).NotNull().Must(x => x is { Length: > 0 and <= 100 }).WithMessage("Provide 1 to 100 proposal lines.");
-        RuleFor(x => x.Lines).Must(x => x is null || x.Sum(l => (long)(l?.Quantity ?? 0)) <= 1000).WithMessage("A proposal can contain at most 1000 devices in total.");
+        RuleFor(x => x.Lines).NotNull().Must(x => x is { Length: > 0 and <= 100 }).WithMessage("Nhập từ 1 đến 100 dòng đề xuất.");
+        RuleFor(x => x.Lines).Must(x => x is null || x.Sum(l => (long)(l?.Quantity ?? 0)) <= 1000).WithMessage("Mỗi đề xuất có tối đa 1.000 thiết bị.");
         RuleForEach(x => x.Lines).NotNull().SetValidator(new ProposalLineValidator());
     }
 }

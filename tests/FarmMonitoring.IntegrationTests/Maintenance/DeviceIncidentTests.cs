@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FarmMonitoring.Application.Features.TechnicalSupport;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace FarmMonitoring.IntegrationTests;
 
 [Collection("PostgreSQL Auth")]
-public class DeviceIncidentTests(ApiFactory factory)
+public partial class DeviceIncidentTests(ApiFactory factory)
 {
     private async Task<HttpClient> Login(string email)
     {
@@ -23,6 +24,132 @@ public class DeviceIncidentTests(ApiFactory factory)
     {
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+    }
+
+    [Fact]
+    public async Task Observations_follow_the_authorized_farm_for_all_three_incident_sources()
+    {
+        using var owner = await Login("owner@example.com");
+        using var admin = await Login("admin@example.com");
+        var f = await new RentalEntitlementTests(factory).SeedMf01FarmGraphAsync();
+        var peerEmail = $"incident-peer-{Guid.NewGuid():N}@example.test";
+        var peerAccount = await Data(await factory.CreateFixtureUserAsync(admin, new
+        {
+            email = peerEmail, fullName = "Second farm owner", password = "Test-password-123!", roles = new[] { "FarmOwner" }
+        }));
+        await factory.AssignFarmAsync(f.FarmId, peerEmail);
+        using var peer = await Login(peerEmail);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var foreignZone = new Zone { FarmId = f.OtherFarmId, Name = "Other observation zone", CreatedAt = now };
+        var gateway = new Gateway { Code = Guid.NewGuid().ToString("N"), Name = "Paper rental gateway", GatewayType = "ESP32", CreatedAt = now };
+        var foreignMission = new Mission { FarmId = f.FarmId, UavId = f.UavId, GatewayId = f.GatewayId,
+            Name = "Another reporter's mission", CreatedByUserId = peerAccount.GetProperty("id").GetInt32(), Status = MissionStatus.FAILED, CreatedAt = now };
+        db.AddRange(foreignZone, gateway, foreignMission);
+        var setup = await db.Set<InstallationDeviceSetup>().SingleAsync(x => x.UavId == f.UavId);
+        setup.EquipmentScope = "FARM";
+        setup.FarmId = f.FarmId;
+        setup.ZoneId = null;
+        (await db.Uavs.FindAsync(f.UavId))!.Status = "OFFLINE";
+        (await db.Set<ElectronicRental>().FindAsync(f.ElectronicRentalId))!.ActivatedAt = now;
+        await db.SaveChangesAsync();
+        await factory.SeedRentalAsync(f.FarmId, null, gateway.Id);
+        var assignment = await db.RentalDeviceAssignments.SingleAsync(x => x.GatewayId == gateway.Id);
+
+        const string path = "/api/device-incidents";
+        var detected = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() - 3600).ToOffset(TimeSpan.FromHours(7));
+        var observation = new CreateDeviceIncidentRequest(null, "Readings stopped", ReportedZoneId: f.ZoneBId,
+            DetectedAt: detected, SymptomCode: "DATA_LOSS", ReportedImpact: " Watering delayed ");
+        var sources = new[]
+        {
+            observation with { FarmId = f.FarmId, ClientRequestId = Guid.NewGuid().ToString("N") },
+            observation with { RentalDeviceAssignmentId = assignment.Id, ClientRequestId = Guid.NewGuid().ToString("N") },
+            observation with { RentalContractId = f.ContractId, StockSerialId = setup.StockSerialId, ClientRequestId = Guid.NewGuid().ToString("N") }
+        };
+        var createdIds = new List<int>();
+        foreach (var request in sources)
+        {
+            var incidentCount = await db.DeviceIncidents.CountAsync();
+            var alerts = db.Notifications.Where(x => x.Subject == "Đã báo sự cố thiết bị" || x.Subject == "Đã báo sự cố dữ liệu thiết bị");
+            var notificationCount = await alerts.CountAsync();
+            if (request.StockSerialId.HasValue)
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsJsonAsync(path, request with { ZoneId = f.ZoneBId })).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsJsonAsync(path, request with { ReportedZoneId = foreignZone.Id })).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsJsonAsync(path, request with { MissionId = foreignMission.Id })).StatusCode);
+            Assert.Equal(incidentCount, await db.DeviceIncidents.CountAsync());
+            Assert.Equal(notificationCount, await alerts.CountAsync());
+
+            var response = await owner.PostAsJsonAsync(path, request);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var created = await Data(response);
+            var id = created.GetProperty("id").GetInt32();
+            var replay = await owner.PostAsJsonAsync(path, request with { FarmId = f.FarmId });
+            Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            Assert.Equal(id, (await Data(replay)).GetProperty("id").GetInt32());
+            createdIds.Add(id);
+            Assert.Equal(HttpStatusCode.Forbidden, (await peer.GetAsync($"{path}/{id}")).StatusCode);
+            foreach (var detail in new[] { created, await Data(await owner.GetAsync($"{path}/{id}")), await Data(await admin.GetAsync($"{path}/{id}")) })
+            {
+                Assert.Equal(f.FarmId, detail.GetProperty("farmId").GetInt32());
+                Assert.Equal(f.ZoneBId, detail.GetProperty("reportedZoneId").GetInt32());
+                var stored = detail.GetProperty("detectedAt").GetDateTimeOffset();
+                Assert.Equal(detected, stored);
+                Assert.Equal(TimeSpan.Zero, stored.Offset);
+                Assert.True(detail.GetProperty("reportedAt").GetDateTimeOffset() > stored);
+                Assert.Equal("DATA_LOSS", detail.GetProperty("symptomCode").GetString());
+                Assert.Equal("Watering delayed", detail.GetProperty("reportedImpact").GetString());
+                if (request.StockSerialId.HasValue)
+                {
+                    var device = detail.GetProperty("installedDevice");
+                    Assert.Equal(setup.StockSerialId, device.GetProperty("stockSerialId").GetInt32());
+                    Assert.Equal(JsonValueKind.Null, device.GetProperty("zoneId").ValueKind);
+                }
+            }
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(path, sources[1] with { ClientRequestId = sources[0].ClientRequestId })).StatusCode);
+        assignment.ReturnedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsJsonAsync(path, sources[1])).StatusCode);
+        (await admin.DeleteAsync($"/api/farms/{f.FarmId}/members/{f.OwnerId}")).EnsureSuccessStatusCode();
+        foreach (var request in sources)
+            Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path, request)).StatusCode);
+        var accessibleFarm = new CreateDeviceIncidentRequest(null, "Missing readings", FarmId: f.OtherFarmId, ClientRequestId: sources[0].ClientRequestId);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path, accessibleFarm)).StatusCode);
+        foreach (var id in createdIds)
+            Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"{path}/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Invalid_observations_and_evidence_leave_no_incident_or_notification()
+    {
+        using var owner = await Login("owner@example.com");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var farm = new Farm { Name = "Observation validation", CreatedAt = DateTimeOffset.UtcNow };
+        db.Farms.Add(farm);
+        await db.SaveChangesAsync();
+        await factory.AssignFarmAsync(farm.Id, "owner@example.com");
+        var incidentCount = await db.DeviceIncidents.CountAsync();
+        var notifications = db.Notifications.Where(x => x.Subject == "Đã báo sự cố dữ liệu thiết bị");
+        var notificationCount = await notifications.CountAsync();
+        var valid = new { farmId = farm.Id, description = "Missing readings", detectedAt = "2020-06-01T09:00:00Z" };
+        const string path = "/api/device-incidents";
+        foreach (var invalid in new object[]
+        {
+            valid with { detectedAt = "2020-06-01T09:00:00" }, valid with { detectedAt = "2020-06-01" },
+            valid with { detectedAt = "invalid" }, valid with { detectedAt = DateTimeOffset.UtcNow.AddDays(1).ToString("O") },
+            valid with { description = " " }, valid with { description = new string('x', 4001) },
+            new { farmId = farm.Id, valid.description, symptomCode = "UNKNOWN" },
+            new { farmId = farm.Id, valid.description, reportedZoneId = 0 },
+            new { farmId = farm.Id, valid.description, reportedImpact = new string('x', 1001) },
+            new { farmId = farm.Id, valid.description, images = new[] { new { contentType = "image/png", dataBase64 = "invalid" } } }
+        })
+            Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync(path, invalid)).StatusCode);
+        Assert.Equal(incidentCount, await db.DeviceIncidents.CountAsync());
+        Assert.Equal(notificationCount, await notifications.CountAsync());
+        var created = await Data(await owner.PostAsJsonAsync(path, valid));
+        Assert.Equal(DateTimeOffset.Parse(valid.detectedAt), created.GetProperty("detectedAt").GetDateTimeOffset());
     }
 
     [Fact]
@@ -53,6 +180,8 @@ public class DeviceIncidentTests(ApiFactory factory)
         var response = await owner.PostAsJsonAsync("/api/device-incidents", request);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var incident = await Data(response); var id = incident.GetProperty("id").GetInt32();
+        foreach (var field in new[] { "reportedZoneId", "detectedAt", "symptomCode", "reportedImpact" })
+            Assert.Equal(JsonValueKind.Null, incident.GetProperty(field).ValueKind);
         Assert.Equal("OPEN", incident.GetProperty("status").GetString());
         Assert.Equal(mission.Id, incident.GetProperty("missionId").GetInt32());
         Assert.Equal(png, incident.GetProperty("images")[0].GetProperty("dataBase64").GetString());
@@ -165,7 +294,7 @@ public class DeviceIncidentTests(ApiFactory factory)
         Assert.Equal("RESOLVED", (await Data(await owner.GetAsync($"/api/device-incidents/{id}"))).GetProperty("status").GetString());
         Assert.True((await Data(await owner.GetAsync(jobPath + $"/reports/{correctedId}"))).GetProperty("approved").GetBoolean());
         var admins = await db.Users.Where(x => x.IsActive && x.UserRoles.Any(r => r.Role.Name == FarmMonitoring.Domain.Constants.RoleNames.FarmAdministrator)).Select(x => x.Id).ToArrayAsync();
-        var notifications = await db.Notifications.Where(x => x.Subject == "Device incident reported" && x.Message.Contains($"#{id} for device")).ToArrayAsync();
+        var notifications = await db.Notifications.Where(x => x.Subject == "Đã báo sự cố thiết bị" && x.Message.Contains($"#{id} for device")).ToArrayAsync();
         Assert.Equal(admins.Length * 2, notifications.Length);
         foreach (var adminId in admins)
             foreach (var channel in new[] { NotificationChannel.WEB, NotificationChannel.EMAIL })

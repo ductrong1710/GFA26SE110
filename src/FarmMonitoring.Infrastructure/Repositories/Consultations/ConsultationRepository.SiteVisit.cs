@@ -22,7 +22,7 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
             || (access == VisitAccess.Engineer && !engineer)) throw AccessDeniedException.OutsideScope();
         var lead = await LockAsync(id, ct);
         if ((access == VisitAccess.Engineer || !admin) && lead.EngineerId != actor) throw AccessDeniedException.OutsideScope();
-        if (write && lead.Status != ConsultationStatus.IN_PROGRESS) throw new ConflictException("Consultation is not in progress.");
+        if (write && lead.Status != ConsultationStatus.IN_PROGRESS) throw new ConflictException("Yêu cầu tư vấn không ở trạng thái đang xử lý.");
 
         var revisions = await db.Set<SiteVisitProposal>().Include(x => x.Payment).Include(x => x.PayOsTransactions).Where(x => x.ConsultationId == id)
             .OrderBy(x => x.Revision).ToListAsync(ct);

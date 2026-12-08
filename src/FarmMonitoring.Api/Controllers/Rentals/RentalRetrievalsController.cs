@@ -17,7 +17,7 @@ namespace FarmMonitoring.Api.Controllers;
 public sealed class RentalRetrievalsController(RentalRetrievalRepository retrievals, MissionService missions,
     MissionLaunchService launch, ICurrentUser current) : ControllerBase
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
 
     [HttpGet]
     public async Task<ApiResponse<RentalRetrievalRepository.Dashboard>> List(CancellationToken ct) =>

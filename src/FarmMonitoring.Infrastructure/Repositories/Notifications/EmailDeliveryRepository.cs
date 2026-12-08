@@ -33,7 +33,7 @@ public sealed class EmailDeliveryRepository(AppDbContext db, ILogger<EmailDelive
                 && x.NextEmailAttemptAt <= now)
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, NotificationStatus.FAILED)
                 .SetProperty(x => x.NextEmailAttemptAt, (DateTimeOffset?)null)
-                .SetProperty(x => x.ErrorMessage, "Email delivery could not be confirmed."), ct);
+                .SetProperty(x => x.ErrorMessage, "Chưa thể xác nhận việc gửi email."), ct);
         var rows = await db.Notifications.FromSqlInterpolated($"""
             SELECT * FROM notifications WHERE channel = 'EMAIL' AND email_kind = 'ACCOUNT_SETUP'
                 AND status = 'PENDING' AND (next_email_attempt_at IS NULL OR next_email_attempt_at <= {now})

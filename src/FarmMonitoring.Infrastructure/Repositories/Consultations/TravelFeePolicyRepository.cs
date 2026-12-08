@@ -18,7 +18,7 @@ public sealed class TravelFeePolicyRepository(AppDbContext db, TimeProvider cloc
     {
         if (lockForProposal)
         {
-            if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("A proposal transaction is required.");
+            if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Cần có giao dịch cho đề xuất.");
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared({AdvisoryLock})", ct);
         }
         if (!await InstalledAsync(ct)) return SiteVisitPricing.Tariff;

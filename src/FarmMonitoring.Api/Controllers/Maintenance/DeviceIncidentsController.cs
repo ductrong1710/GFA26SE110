@@ -29,9 +29,13 @@ public sealed class DeviceIncidentsController(DeviceIncidentService service) : C
     [HttpPost]
     [Authorize(Policy = AccessPolicies.SubmitDeviceIncidents)]
     [RequestSizeLimit(20 * 1024 * 1024)]
+    [ProducesResponseType<ApiResponse<DeviceIncidentDetail>>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ApiResponse<DeviceIncidentDetail>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiError>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ApiResponse<DeviceIncidentDetail>>> Create(CreateDeviceIncidentRequest request, CancellationToken ct)
     {
-        var row = await service.CreateAsync(request, ct);
-        return CreatedAtAction(nameof(Get), new { id = row.Id }, ApiResponse<DeviceIncidentDetail>.Ok(row));
+        var (incident, created) = await service.CreateAsync(request, ct);
+        var response = ApiResponse<DeviceIncidentDetail>.Ok(incident);
+        return created ? CreatedAtAction(nameof(Get), new { id = incident.Id }, response) : Ok(response);
     }
 }

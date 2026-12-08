@@ -171,6 +171,8 @@ try {
     $startAttempted = $true
     $startProcess = Start-Process -FilePath $pgCtl -ArgumentList $startArguments -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $runPath 'start.out') -RedirectStandardError (Join-Path $runPath 'start.err')
+    # Windows PowerShell 5.1 needs the handle before a redirected process exits to read its exit code.
+    $null = $startProcess.Handle
     if (-not $startProcess.WaitForExit(45000)) {
         throw 'PostgreSQL startup did not finish within 45 seconds.'
     }

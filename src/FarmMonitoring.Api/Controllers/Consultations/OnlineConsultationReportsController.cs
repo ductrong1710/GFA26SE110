@@ -55,7 +55,7 @@ public sealed class OnlineConsultationReportsController(OnlineReportService serv
     [Authorize(Policy = AccessPolicies.ManageUsers)]
     public async Task<ApiResponse<PayOsCheckout>> RetryRentalDepositPayment(int id, int proposalId, CancellationToken ct) =>
         ApiResponse<PayOsCheckout>.Ok(await payOs.CheckoutRentalDepositAsync(id, proposalId, ct)
-            ?? throw new InvalidOperationException("Rental checkout was not created."));
+            ?? throw new InvalidOperationException("Chưa tạo được yêu cầu thanh toán tiền thuê."));
 
     [HttpGet("/api/consultations/{id:int}/proposals/{proposalId:int}/deposit-payment")]
     [Authorize(Policy = AccessPolicies.ManageUsers)]
@@ -79,7 +79,7 @@ public sealed class OnlineConsultationReportsController(OnlineReportService serv
         [FromServices] IRentalPaymentEmailService email, [FromServices] ICurrentUser actor, CancellationToken ct)
     {
         if (actor.UserId is not int adminId)
-            throw new AuthException("Authentication required.");
+            throw new AuthException("Vui lòng đăng nhập.");
         return ApiResponse<RentalEmailAttempt>.Ok(await email.SendAsync(id, proposalId, adminId, request, ct));
     }
 

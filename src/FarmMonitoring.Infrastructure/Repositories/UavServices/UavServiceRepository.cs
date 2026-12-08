@@ -24,8 +24,8 @@ public sealed class UavServiceRepository(AppDbContext db) : IUavServiceRepositor
     public async Task<int> CreateAsync(int actor, UavServiceRequest row, CancellationToken ct)
     {
         await Authorize(actor, row, UavServiceAccess.Owner, ct);
-        if (!await db.Farms.AnyAsync(x => x.Id == row.FarmId && x.IsActive, ct)) throw new BusinessRuleException("Choose an active farm.");
-        if (row.ZoneId is int zone && !await db.Zones.AnyAsync(x => x.Id == zone && x.FarmId == row.FarmId, ct)) throw new BusinessRuleException("Zone must belong to the requested farm.");
+        if (!await db.Farms.AnyAsync(x => x.Id == row.FarmId && x.IsActive, ct)) throw new BusinessRuleException("Chọn nông trại đang hoạt động.");
+        if (row.ZoneId is int zone && !await db.Zones.AnyAsync(x => x.Id == zone && x.FarmId == row.FarmId, ct)) throw new BusinessRuleException("Khu vực phải thuộc nông trại được yêu cầu.");
         db.Add(row); await db.SaveChangesAsync(ct); return row.Id;
     }
 
@@ -48,7 +48,7 @@ public sealed class UavServiceRepository(AppDbContext db) : IUavServiceRepositor
     private IQueryable<UavServiceRequest> Graph() => db.Set<UavServiceRequest>().Include(x => x.Quotes).ThenInclude(x => x.Payment).Include(x => x.Videos).Include(x => x.History).AsSplitQuery();
     public async Task<UavServiceDetail> GetAsync(int actor,int id,DateTimeOffset now,CancellationToken ct)
     {
-        var row = await Graph().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id,ct) ?? throw new NotFoundException("UAV service not found.");
+        var row = await Graph().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id,ct) ?? throw new NotFoundException("Không tìm thấy dịch vụ UAV.");
         await Authorize(actor,row,UavServiceAccess.Read,ct);
         var roles = await Roles(actor,ct);
         var quotes = row.Quotes.OrderBy(x => x.Version).Select(x => new UavQuoteView(x.Version,x.Scope,x.FlightMinutes,JsonSerializer.Deserialize<UavQuoteLine[]>(x.LinesJson)!,x.TotalVnd,x.CreatedAt,x.AcceptedAt,x.Payment != null)).ToArray();
@@ -86,7 +86,7 @@ public sealed class UavServiceRepository(AppDbContext db) : IUavServiceRepositor
         await FlightReservation.LockAsync(db,ct);
         // Upload uses two transactions in one request; reload after the reservation lock.
         db.ChangeTracker.Clear();
-        var row = await db.Set<UavServiceRequest>().FromSqlInterpolated($"SELECT * FROM uav_service_requests WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct) ?? throw new NotFoundException("UAV service not found.");
+        var row = await db.Set<UavServiceRequest>().FromSqlInterpolated($"SELECT * FROM uav_service_requests WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy dịch vụ UAV.");
         await Graph().Where(x => x.Id == id).LoadAsync(ct);
         await Authorize(actor,row,access,ct);
         var result = await change(row);
@@ -95,16 +95,16 @@ public sealed class UavServiceRepository(AppDbContext db) : IUavServiceRepositor
     public async Task ValidateOperatorAsync(int actor,CancellationToken ct)
     {
         var roles = await Roles(actor,ct);
-        if (!roles.Contains(RoleNames.Technician) && !roles.Contains(RoleNames.FarmEngineer)) throw new BusinessRuleException("Choose an active Technician or FarmEngineer operator.");
+        if (!roles.Contains(RoleNames.Technician) && !roles.Contains(RoleNames.FarmEngineer)) throw new BusinessRuleException("Chọn kỹ thuật viên hoặc kỹ sư nông nghiệp đang hoạt động để vận hành.");
     }
     public async Task ValidateCoverageAsync(int contractId,UavServiceRequest row,DateTimeOffset end,CancellationToken ct)
     {
         if (!await db.RentalContracts.AnyAsync(x => x.Id == contractId && x.FarmId == row.FarmId && x.OwnerId == row.RequestedById && x.Status == RentalStatus.ACTIVE && x.StartAt <= row.DesiredStartAt && x.EndAt >= end,ct))
-            throw new BusinessRuleException("Included service requires an active contract for this owner, farm and service period.");
+            throw new BusinessRuleException("Dịch vụ đi kèm cần hợp đồng đang có hiệu lực cho đúng chủ nông trại, nông trại và thời gian cung cấp dịch vụ.");
     }
     public async Task<UavOperator[]> OperatorsAsync(int actor,CancellationToken ct)
     {
-        if (!(await Roles(actor,ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Administrator access required.");
+        if (!(await Roles(actor,ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Cần quyền quản trị viên.");
         return await db.Users.Where(x => x.IsActive && x.UserRoles.Any(r => r.Role.Name == RoleNames.Technician || r.Role.Name == RoleNames.FarmEngineer)).OrderBy(x => x.FullName).Select(x => new UavOperator(x.Id,x.FullName)).ToArrayAsync(ct);
     }
 }

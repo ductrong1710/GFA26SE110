@@ -141,12 +141,12 @@ public sealed class FarmService(FarmAccessService access, IFarmRepository reposi
     private async Task<Farm> RequireFarmAsync(int id, CancellationToken ct)
     {
         await access.EnsureAsync(FarmResource.Farm, id, ct);
-        return await repository.FindFarmAsync(id, ct) ?? throw new NotFoundException("Farm not found.");
+        return await repository.FindFarmAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy nông trại.");
     }
     private async Task<Zone> RequireZoneAsync(int id, CancellationToken ct)
     {
         await access.EnsureAsync(FarmResource.Zone, id, ct);
-        return await repository.FindZoneAsync(id, ct) ?? throw new NotFoundException("Zone not found.");
+        return await repository.FindZoneAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy khu vực.");
     }
     private static void Apply(Farm farm, FarmRequest request)
     {

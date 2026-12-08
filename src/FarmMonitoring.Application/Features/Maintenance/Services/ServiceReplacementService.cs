@@ -22,15 +22,15 @@ public sealed class ServiceReplacementValidator : AbstractValidator<ServiceRepla
     public ServiceReplacementValidator()
     {
         RuleFor(x => x.ExpectedRevision).InclusiveBetween(1, int.MaxValue - 1);
-        RuleFor(x => x).Must(x => new[] { x.SensorNodeId, x.UavId, x.GatewayId }.Count(id => id.HasValue) == 1 && new[] { x.SensorNodeId, x.UavId, x.GatewayId }.All(id => id is null or > 0)).WithMessage("Select exactly one registered replacement device.");
-        RuleFor(x => x.OldDeviceRetrieved).Equal(true).WithMessage("Confirm retrieval of the old device.");
+        RuleFor(x => x).Must(x => new[] { x.SensorNodeId, x.UavId, x.GatewayId }.Count(id => id.HasValue) == 1 && new[] { x.SensorNodeId, x.UavId, x.GatewayId }.All(id => id is null or > 0)).WithMessage("Chọn đúng một thiết bị thay thế đã đăng ký.");
+        RuleFor(x => x.OldDeviceRetrieved).Equal(true).WithMessage("Xác nhận đã thu hồi thiết bị cũ.");
         RuleFor(x => x.Note).NotEmpty().MaximumLength(2000);
     }
 }
 public sealed class ServiceReplacementService(IServiceReplacementRepository repository, ServiceJobService jobs, ICurrentUser current,
     IValidator<ServiceReplacementRequest> validator, IValidator<PageQuery> pages, TimeProvider clock)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public async Task<PagedResult<ReplacementOption>> OptionsAsync(int jobId, PageQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);

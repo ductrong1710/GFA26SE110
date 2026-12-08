@@ -58,7 +58,7 @@ public sealed class PasswordRecoveryService(IAuthRepository users, IPasswordReco
         catch (Exception)
         {
             await deliveries.FinishAccountEmailAsync(deliveryId, NotificationStatus.FAILED, clock.GetUtcNow(),
-                "Password recovery email delivery could not be confirmed.", 1, null, ct);
+                "Chưa thể xác nhận việc gửi email khôi phục mật khẩu.", 1, null, ct);
             throw;
         }
         await deliveries.FinishAccountEmailAsync(deliveryId, NotificationStatus.SENT, clock.GetUtcNow(), null, 1, null, ct);
@@ -93,10 +93,10 @@ public sealed class PasswordRecoveryService(IAuthRepository users, IPasswordReco
     {
         NewPassword(request.NewPassword);
         if (string.IsNullOrEmpty(request.CurrentPassword) || request.CurrentPassword.Length > PasswordPolicy.MaximumLength)
-            throw new ValidationException("Current password is required.");
+            throw new ValidationException("Vui lòng nhập mật khẩu hiện tại.");
         var user = await users.GetUserByIdAsync(userId, ct);
         if (user is null || !user.IsActive || !passwords.Verify(user, request.CurrentPassword).Succeeded ||
             !await recovery.ReplaceAsync(user, passwords.Hash(user, request.NewPassword), null, ct))
-            throw new ValidationException("Current password is invalid or the account has changed.");
+            throw new ValidationException("Mật khẩu hiện tại không đúng hoặc tài khoản đã thay đổi.");
     }
 }

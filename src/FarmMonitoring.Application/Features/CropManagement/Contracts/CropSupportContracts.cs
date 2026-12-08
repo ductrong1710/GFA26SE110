@@ -30,15 +30,15 @@ public static class CropObservationTime
         if (text is null) return null;
         if (!text.Contains('T') || !(text.EndsWith('Z') || (text.Length >= 6 && text[^3] == ':' && text[^6] is '+' or '-'))
             || !DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var value))
-            throw new ValidationException("Time must be ISO 8601 with Z or an explicit offset.");
+            throw new ValidationException("Thời gian phải theo ISO 8601, có Z hoặc độ lệch múi giờ.");
         return new DateTimeOffset(value.UtcTicks - value.UtcTicks % 10, TimeSpan.Zero);
     }
     public static void Validate(CropEvidenceQuery query)
     {
         var from = Parse(query.From); var to = Parse(query.To);
         if (from.HasValue != to.HasValue || from > to || to - from > TimeSpan.FromDays(31))
-            throw new ValidationException("Supply both from and to, ordered and at most 31 days apart.");
-        if (query.SensorChannelId <= 0) throw new ValidationException("Sensor channel ID must be positive.");
+            throw new ValidationException("Cung cấp thời điểm bắt đầu và kết thúc theo thứ tự, cách nhau tối đa 31 ngày.");
+        if (query.SensorChannelId <= 0) throw new ValidationException("Mã kênh cảm biến phải là số dương.");
     }
     public static (DateTimeOffset? From, DateTimeOffset? To) Window(CropEvidenceQuery query, DateTimeOffset? observedAt)
         => (Parse(query.From) ?? observedAt?.AddDays(-7), Parse(query.To) ?? observedAt?.AddDays(1));
@@ -54,7 +54,7 @@ public sealed class CreateCropConditionValidator : AbstractValidator<CreateCropC
         RuleFor(x => x.Crop).NotEmpty().MaximumLength(200);
         RuleFor(x => x.Description).NotEmpty().MaximumLength(4000);
         RuleFor(x => x.SensorChannelIds).Must(ids => ids is null || ids.Length <= 50 && ids.All(id => id > 0) && ids.Distinct().Count() == ids.Length)
-            .WithMessage("Choose at most 50 distinct sensor channels with valid IDs.");
+            .WithMessage("Chọn tối đa 50 kênh cảm biến khác nhau có mã hợp lệ.");
     }
 }
 public sealed class CropConsultationValidator : AbstractValidator<CropConsultationRequest>
