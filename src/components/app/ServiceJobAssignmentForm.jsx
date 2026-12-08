@@ -1,11 +1,23 @@
-import { parseVietnamDateTime, vietnamDateTimeInput } from '../../utils/display'
+import { displayVietnameseTime, parseVietnamDateTime, vietnamDateTimeInput } from '../../utils/display'
 import { useState } from 'react'
 import { api } from '../../services/api'
-import { listAll } from '../../services/api/resources'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import ApiState from './ApiState'
 import ConsultationDraftGuard from './ConsultationDraftGuard'
 import { TablePagination } from './ui'
+
+const hour = 60 * 60 * 1000
+
+function scheduleWindow(values, job) {
+  // Preserve the stored instant when a minute-precision input was left untouched.
+  const instant = (value, stored) => stored && value === vietnamDateTimeInput(stored) ? Date.parse(stored) : +parseVietnamDateTime(value)
+  const start = instant(values.scheduledAt, job?.scheduledAt)
+  const end = values.scheduledEndAt ? instant(values.scheduledEndAt, job?.scheduledEndAt) : start + 2 * hour
+  if (!values.scheduledAt) return {}
+  if (!(start > Date.now())) return { error: 'Chọn lịch hẹn trong tương lai.' }
+  if (!(end > start && end <= start + 24 * hour)) return { error: 'Giờ kết thúc phải sau lịch hẹn và cách tối đa 24 giờ.' }
+  return { from: new Date(start).toISOString(), to: new Date(end).toISOString() }
+}
 
 export default function ServiceJobAssignmentForm({ incidentId, needsDevice = false, job, onSaved }) {
   const reopen = job?.status === 'CLOSED'
@@ -13,7 +25,12 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
   const [page, setPage] = useState(1)
   const [assignmentId, setAssignmentId] = useState('')
   const [staleAssignment, setStaleAssignment] = useState(false)
-  const [values, setValues] = useState({ type: job?.type ?? 'REPAIR', technicianId: job?.technicianId ?? '', scheduledAt: vietnamDateTimeInput(job?.scheduledAt), note: '' })
+  const [initial] = useState(() => ({
+    type: job?.type ?? 'REPAIR', technicianId: String(job?.technicianId ?? ''), scheduledAt: vietnamDateTimeInput(job?.scheduledAt),
+    scheduledEndAt: Date.parse(job?.scheduledEndAt) - Date.parse(job?.scheduledAt) === 2 * hour ? '' : vietnamDateTimeInput(job?.scheduledEndAt),
+    note: '',
+  }))
+  const [values, setValues] = useState(initial)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const assignmentsPath = `/api/device-incidents/${incidentId}/eligible-assignments`
@@ -22,9 +39,18 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
   const pagination = assignments.data?.pagination
   const selected = options.find(row => String(row.id) === assignmentId)
   const deviceRequired = needsDevice && (!selected || assignments.loading || !!assignments.error)
-  const hasScheduleDraft = Boolean(values.note || values.technicianId || values.scheduledAt || values.type !== 'REPAIR')
+  const hasScheduleDraft = values.note !== initial.note || values.type !== initial.type || values.scheduledAt !== initial.scheduledAt ||
+    values.scheduledEndAt !== initial.scheduledEndAt || Boolean(values.technicianId && values.technicianId !== initial.technicianId)
   const showSchedule = !needsDevice || Boolean(selected) || hasScheduleDraft
-  const technicians = useApiQuery('installation-technicians', signal => listAll('/api/installation-jobs/technicians', {}, signal), open && showSchedule)
+  const { from, to, error: timeError } = scheduleWindow(values, job)
+  const availability = useApiQuery(`service-availability:${job?.id ?? 'new'}:${from}:${to}`, signal =>
+    api.request('/api/operations/available-technicians', { signal, query: { from, to, ...(job && { excludeType: 'SERVICE', excludeId: job.id }) } }),
+    open && showSchedule && Boolean(from))
+  const free = availability.data?.technicians ?? []
+  const busy = availability.data?.unavailableTechnicians ?? []
+  const technician = free.find(row => String(row.id) === values.technicianId)
+  const canAssign = Boolean(technician) && !deviceRequired && !availability.loading && !availability.error
+  if (availability.data && values.technicianId && !technician) setValues({ ...values, technicianId: '' })
 
   function refreshAssignments() {
     setAssignmentId('')
@@ -33,7 +59,8 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
   }
   async function save(event) {
     event.preventDefault()
-    if (pending || deviceRequired) return
+    if (pending || !canAssign) return
+    if (Date.parse(from) <= Date.now()) { setError('Chọn lịch hẹn trong tương lai.'); return }
     setPending(true)
     setError('')
     try {
@@ -44,8 +71,9 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
         body: {
           type: values.type,
           expectedRevision: job?.revision ?? 0,
-          technicianId: Number(values.technicianId),
-          scheduledAt: parseVietnamDateTime(values.scheduledAt).toISOString(),
+          technicianId: technician.id,
+          scheduledAt: from,
+          scheduledEndAt: to,
           note: values.note,
           ...(needsDevice && { rentalDeviceAssignmentId: selected.id }),
           ...(reopen && { reopen: true }),
@@ -56,14 +84,20 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
       if (needsDevice && err.status === 422 && err.message === 'Chọn thiết bị hiện thuộc nông trại đã báo sự cố.') {
         setStaleAssignment(true)
         refreshAssignments()
-      } else setError(err.message)
+      } else {
+        setError(err.message)
+        if (err.status === 409) availability.reload()
+      }
     } finally { setPending(false) }
   }
-  const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
+  const field = name => ({ value: values[name], onChange: event => {
+    setValues({ ...values, [name]: event.target.value })
+    setError('')
+  } })
   if (!open) return <button type="button" className="app-ui-button" onClick={() => setOpen(true)}>Giao việc cho kỹ thuật viên</button>
   return <form className={job ? 'management-form' : 'management-form incident-assignment'} onSubmit={save} aria-label="Phân công dịch vụ">
-    {!job && <ConsultationDraftGuard isDirty={() => Boolean(assignmentId) || hasScheduleDraft}
-      title="Phân công chưa lưu" guardSearch busy={pending} />}
+    <ConsultationDraftGuard isDirty={() => Boolean(assignmentId) || hasScheduleDraft}
+      title="Phân công chưa lưu" guardSearch busy={pending} />
     <fieldset disabled={pending} className="management-form"><legend>{reopen ? 'Mở lại công việc dịch vụ' : job ? 'Đổi người hoặc đổi lịch' : 'Xếp lịch dịch vụ'}</legend>
       {needsDevice && <>
         <label>Thiết bị gặp sự cố<select required value={selected ? assignmentId : ''} disabled={assignments.loading || !!assignments.error || !options.length}
@@ -84,14 +118,23 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
       {showSchedule && <>
         <div className={job ? 'app-ui-stack' : 'app-ui-grid'}>
           <label>Loại dịch vụ<select required disabled={Boolean(job)} {...field('type')}><option value="REPAIR">Sửa chữa</option><option value="MAINTENANCE">Bảo trì</option></select></label>
-          <label>Kỹ thuật viên<select required disabled={technicians.loading || !!technicians.error} {...field('technicianId')}><option value="">Chọn kỹ thuật viên đang hoạt động</option>
-            {(technicians.data ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}</select></label>
-          <label>Lịch hẹn<input type="datetime-local" required {...field('scheduledAt')} /></label>
+          <label>Lịch hẹn (giờ Việt Nam)<input type="datetime-local" required {...field('scheduledAt')} /></label>
+          <label>Giờ kết thúc (tùy chọn)<input type="datetime-local" {...field('scheduledEndAt')} /></label>
         </div>
-        <ApiState loading={technicians.loading} error={technicians.error} reload={technicians.reload} />
+        {timeError && <p role="alert" className="management-error">{timeError}</p>}
+        {!values.scheduledEndAt && <p className="operations-note">{to ? 'Kết thúc dự kiến lúc ' + displayVietnameseTime(to) : 'Thời lượng mặc định là 2 giờ.'}</p>}
+        <label>Kỹ thuật viên<select required aria-label="Kỹ thuật viên" disabled={!free.length || availability.loading || !!availability.error}
+          {...field('technicianId')} value={technician ? values.technicianId : ''}>
+          <option value="">{from ? 'Chọn kỹ thuật viên rảnh' : 'Nhập lịch hẹn để tìm kỹ thuật viên'}</option>
+          {free.map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}</select></label>
+        <ApiState loading={availability.loading} error={availability.error && { message: 'Không tải được lịch kỹ thuật viên. ' + availability.error.message }} reload={availability.reload} />
+        {availability.data && !free.length && <p role="status">Không có kỹ thuật viên rảnh trong khung giờ này. Vui lòng chọn lịch khác.</p>}
+        {busy.length > 0 && <details><summary>Kỹ thuật viên bận ({busy.length})</summary><ul>
+          {busy.map(row => <li key={row.id}>{row.fullName} · {row.reason}</li>)}
+        </ul></details>}
         <label>Ghi chú phân công<textarea required maxLength={2000} {...field('note')} /></label>
       </>}
-      <button type="submit" className="app-ui-button" disabled={technicians.loading || !!technicians.error || deviceRequired}>{reopen ? 'Mở lại công việc dịch vụ' : job ? 'Lưu phân công' : 'Tạo công việc dịch vụ'}</button>
+      <button type="submit" className="app-ui-button" disabled={!canAssign}>{reopen ? 'Mở lại công việc dịch vụ' : job ? 'Lưu phân công' : 'Tạo công việc dịch vụ'}</button>
     </fieldset>{error && <p role="alert">{error}</p>}
   </form>
 }

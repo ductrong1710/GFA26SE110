@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { assertIncidentTestRun } from './incident-test-run.js'
 import { assignKnownDevice, assignReportedDevice } from './incident-assignment.js'
+import { verifyServiceAvailability } from './service-availability.js'
 import { restrictBrowserApi } from './test-isolation.js'
 
 const photo = {
@@ -14,8 +15,11 @@ async function signIn(context, email, origin, baseURL) {
     data: { email, password: process.env.SEED_ADMIN_PASSWORD },
   })
   expect(login.status()).toBe(200)
-  await context.addInitScript(session => localStorage.setItem('smartfarm.api.session', JSON.stringify(session)), (await login.json()).data)
+  const session = (await login.json()).data
+  await context.addInitScript(value => localStorage.setItem('smartfarm.api.session', JSON.stringify(value)), session)
+  return session
 }
+
 
 const cases = [
   { source: 'paper contract', width: 1440, message: 'Thiết bị hợp đồng giấy mất kết nối',
@@ -114,3 +118,10 @@ for (const scenario of cases) {
     }
   })
 }
+
+test('two administrators compete for the same service slot and recover the rejected assignment', async ({ browser, page, request, baseURL }, testInfo) => {
+  test.skip(process.env.E2E_INCIDENT_FIXTURE !== '1', 'Requires the disposable incident fixture.')
+  const origin = process.env.E2E_API_URL
+  const query = await assertIncidentTestRun(request, baseURL, origin)
+  await verifyServiceAvailability({ browser, page, request, baseURL, origin, query, signIn, testInfo })
+})

@@ -13,8 +13,8 @@ async function createTechnician(admin, incidentId) {
 
 async function fillSchedule(admin, technicianId) {
   const appointment = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10) + 'T10:00'
+  await admin.getByLabel('Lịch hẹn (giờ Việt Nam)', { exact: true }).fill(appointment)
   await admin.getByLabel('Kỹ thuật viên').selectOption(String(technicianId))
-  await admin.getByLabel('Lịch hẹn').fill(appointment)
   await admin.getByLabel('Ghi chú phân công').fill('Kiểm tra kết nối tại vườn')
   return appointment
 }
@@ -51,8 +51,8 @@ export async function assignReportedDevice(admin, record, fixture, query, testIn
   await expect(admin.getByText(/Không tải được danh sách thiết bị/)).toBeVisible()
   await admin.getByRole('button', { name: 'Thử lại' }).click()
   await select.selectOption(String(fixture.assignmentId))
-  await submit.click()
-  await expect(admin.getByLabel('Kỹ thuật viên')).toBeFocused()
+  await expect(submit).toBeDisabled()
+  await expect(admin.getByLabel('Kỹ thuật viên')).toBeDisabled()
   const appointment = await fillSchedule(admin, technicianId)
   const list = admin.getByRole('navigation', { name: 'Đường dẫn' }).getByRole('link', { name: 'Sự cố thiết bị' })
   await list.click()
@@ -75,7 +75,7 @@ export async function assignReportedDevice(admin, record, fixture, query, testIn
   await expect(select).toHaveValue('')
   await expect(submit).toBeDisabled()
   await expect(note).toHaveValue('Kiểm tra kết nối tại vườn')
-  await expect(admin.getByLabel('Lịch hẹn')).toHaveValue(appointment)
+  await expect(admin.getByLabel('Lịch hẹn (giờ Việt Nam)', { exact: true })).toHaveValue(appointment)
   await expect(admin.getByLabel('Kỹ thuật viên')).toHaveValue(String(technicianId))
   await expect(select.locator('option[value="' + fixture.assignmentId + '"]')).toHaveCount(0)
   const remaining = select.getByRole('option', { name: /fixture-uav/ })

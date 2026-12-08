@@ -17,11 +17,9 @@ import { displayTime } from '../../utils/display'
 export default function ServiceJobsPage() {
   const { can, user } = useAuth()
   const [page, setPage] = useState(1)
-  const [params] = useSearchParams()
-  const [selectedId, setSelectedId] = useState(() => {
-    const id = Number(params.get('jobId'))
-    return Number.isSafeInteger(id) && id > 0 ? id : null
-  })
+  const [params, setParams] = useSearchParams()
+  const id = Number(params.get('jobId'))
+  const selectedId = Number.isSafeInteger(id) && id > 0 ? id : null
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const query = useApiQuery(`service-jobs:${page}`, signal => api.request('/api/service-jobs', { query: { page }, signal }))
@@ -30,8 +28,11 @@ export default function ServiceJobsPage() {
   const setSelected = detail.replaceData
   function open(id) {
     setError('')
-    if (id === selectedId) detail.reload()
-    else setSelectedId(id)
+    if (id !== selectedId) setParams(previous => {
+      const next = new URLSearchParams(previous)
+      next.set('jobId', id)
+      return next
+    })
   }
   async function start() {
     if (pending) return
@@ -51,7 +52,7 @@ export default function ServiceJobsPage() {
       {selected.replacements?.length > 0 && <section aria-label="Lịch sử thay thiết bị"><h3>Lịch sử thay thiết bị</h3><ol>{selected.replacements.map(item => <li key={item.id}>
         <strong>{item.oldDeviceCode} → {item.newDeviceCode}</strong> · {displayTime(item.createdAt)} · Kỹ thuật viên #{item.technicianId}<p>{item.note}</p>
       </li>)}</ol></section>}
-      <p>Kỹ thuật viên #{selected.technicianId} · {displayTime(selected.scheduledAt)}</p>
+      <p>Kỹ thuật viên #{selected.technicianId} · {displayTime(selected.scheduledAt)}{selected.scheduledEndAt && ' đến ' + displayTime(selected.scheduledEndAt)} (giờ Việt Nam)</p>
       <p style={{ whiteSpace: 'pre-wrap' }}>{selected.description}</p><EvidenceImages images={selected.images} />
       {can(P.SERVICE_JOBS_WORK) && selected.technicianId === user?.id && selected.status === 'ASSIGNED' && <button disabled={pending} onClick={start}>Bắt đầu công việc dịch vụ</button>}
       {can(P.SERVICE_JOBS_MANAGE) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK', 'CLOSED'].includes(selected.status) && <ServiceJobAssignmentForm key={`${selected.id}:${selected.revision}`} job={selected} onSaved={row => { setSelected(row); query.reload() }} />}
@@ -62,7 +63,7 @@ export default function ServiceJobsPage() {
         canWork={can(P.SERVICE_JOBS_WORK) && selected.technicianId === user?.id} canReview={can(P.SERVICE_JOBS_MANAGE)}
         onUpdated={row => { setSelected(row); query.reload() }}>
         {ready => ready && can(P.SERVICE_JOBS_WORK) && selected.technicianId === user?.id && ['IN_PROGRESS', 'REWORK'].includes(selected.status) &&
-          <ServiceReportForm job={selected} onSaved={() => { open(selected.id); query.reload() }} />}
+          <ServiceReportForm job={selected} onSaved={() => { detail.reload(); query.reload() }} />}
       </ServicePlan>}
     </SectionCard>}
     <DataTable caption="Bảo trì và sửa chữa" rows={query.data?.items ?? []} loading={query.loading} columns={[

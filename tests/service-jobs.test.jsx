@@ -1,5 +1,5 @@
 import { MemoryRouter } from 'react-router-dom'
-import { cleanup, fireEvent, render as renderComponent, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as renderComponent, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import ServiceJobAssignmentForm from '../src/components/app/ServiceJobAssignmentForm'
 import { api } from '../src/services/api'
@@ -8,33 +8,83 @@ import { PERMISSIONS as P } from '../src/config/permissions'
 vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 3 }, can: permission => permission === P.SERVICE_JOBS_WORK }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
+const availablePath = '/api/operations/available-technicians'
+const available = { technicians: [{ id: 3, fullName: 'Kỹ thuật viên An' }], unavailableTechnicians: [] }
+const change = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+function scheduleApi(load = async () => available) {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-08T00:00:00Z'))
+  return vi.spyOn(api, 'request').mockImplementation((path, options) => path === availablePath ? load(options) : Promise.resolve({ id: 8, status: 'ASSIGNED' }))
+}
+
 test('administrator explicitly reopens closed work with a new appointment and revision', async () => {
-  vi.spyOn(api, 'get').mockResolvedValue({ items: [{ id: 3, fullName: 'Assigned technician' }], pagination: { totalPages: 1 } })
-  const request = vi.spyOn(api, 'request').mockResolvedValue({ id: 8, status: 'ASSIGNED' })
+  const request = scheduleApi()
   const saved = vi.fn()
   render(<ServiceJobAssignmentForm job={{ id: 8, type: 'REPAIR', status: 'CLOSED', technicianId: 3, revision: 12 }} onSaved={saved} />)
-  await screen.findByRole('option', { name: 'Assigned technician' })
-  fireEvent.change(screen.getByLabelText('Lịch hẹn'), { target: { value: '2027-01-01T10:00' } })
+  change(/Lịch hẹn/, '2027-01-01T10:00')
+  await screen.findByRole('option', { name: 'Kỹ thuật viên An' })
+  expect(request).toHaveBeenCalledWith(availablePath, expect.objectContaining({ query: {
+    from: '2027-01-01T03:00:00.000Z', to: '2027-01-01T05:00:00.000Z', excludeType: 'SERVICE', excludeId: 8,
+  } }))
   fireEvent.change(screen.getByLabelText('Ghi chú phân công'), { target: { value: 'Fault returned' } })
   fireEvent.click(screen.getByRole('button', { name: 'Mở lại công việc dịch vụ' }))
   await vi.waitFor(() => expect(saved).toHaveBeenCalled())
   expect(request).toHaveBeenCalledWith('/api/service-jobs/8/assignment', { method: 'POST', body: {
-    type: 'REPAIR', technicianId: 3, expectedRevision: 12, note: 'Fault returned', scheduledAt: '2027-01-01T03:00:00.000Z', reopen: true,
+    type: 'REPAIR', technicianId: 3, expectedRevision: 12, note: 'Fault returned', scheduledAt: '2027-01-01T03:00:00.000Z', scheduledEndAt: '2027-01-01T05:00:00.000Z', reopen: true,
   } })
 })
 
 test('administrator creates a typed service appointment linked to the incident', async () => {
-  vi.spyOn(api, 'get').mockResolvedValue({ items: [{ id: 3, fullName: 'Assigned technician' }], pagination: { totalPages: 1 } })
-  const request = vi.spyOn(api, 'request').mockImplementation(async (_, options) => options?.method === 'POST' ? { id: 8 } : { items: [{ id: 3, fullName: 'Assigned technician' }], pagination: { totalItems: 1 } })
+  const request = scheduleApi()
   const saved = vi.fn()
   render(<ServiceJobAssignmentForm incidentId={5} onSaved={saved} />)
-  await screen.findByRole('option', { name: 'Assigned technician' })
-  fireEvent.change(screen.getByLabelText('Kỹ thuật viên'), { target: { value: '3' } })
-  fireEvent.change(screen.getByLabelText('Lịch hẹn'), { target: { value: '2027-01-01T10:00' } })
+  change(/Lịch hẹn/, '2027-01-01T10:00')
+  change(/Giờ kết thúc/, '2027-01-02T10:00')
+  await screen.findByRole('option', { name: 'Kỹ thuật viên An' })
+  change('Kỹ thuật viên', '3')
   fireEvent.change(screen.getByLabelText('Ghi chú phân công'), { target: { value: 'Check motor' } })
   fireEvent.click(screen.getByRole('button', { name: 'Tạo công việc dịch vụ' }))
-  await vi.waitFor(() => expect(saved).toHaveBeenCalledWith({ id: 8 }))
-  expect(request).toHaveBeenCalledWith('/api/device-incidents/5/jobs', { method: 'POST', toastMessage: 'Đã tạo công việc dịch vụ.', body: { type: 'REPAIR', technicianId: 3, expectedRevision: 0, note: 'Check motor', scheduledAt: '2027-01-01T03:00:00.000Z' } })
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledWith({ id: 8, status: 'ASSIGNED' }))
+  expect(request).toHaveBeenCalledWith('/api/device-incidents/5/jobs', { method: 'POST', toastMessage: 'Đã tạo công việc dịch vụ.', body: { type: 'REPAIR', technicianId: 3, expectedRevision: 0, note: 'Check motor', scheduledAt: '2027-01-01T03:00:00.000Z', scheduledEndAt: '2027-01-02T03:00:00.000Z' } })
+})
+
+test('rejects past appointments and reversed or overlong windows before looking up staff', () => {
+  const request = scheduleApi()
+  render(<ServiceJobAssignmentForm incidentId={5} />)
+  change(/Lịch hẹn/, '2026-12-08T07:00')
+  expect(screen.getByRole('alert').textContent).toMatch(/tương lai/)
+  change(/Giờ kết thúc/, '2027-01-01T09:59')
+  change(/Lịch hẹn/, '2027-01-01T10:00')
+  expect(screen.getByRole('alert').textContent).toMatch(/sau lịch hẹn/)
+  change(/Giờ kết thúc/, '2027-01-02T10:01')
+  expect(screen.getByRole('alert').textContent).toMatch(/24 giờ/)
+  expect(screen.getByRole('button', { name: 'Tạo công việc dịch vụ' }).disabled).toBe(true)
+  expect(request).not.toHaveBeenCalled()
+})
+
+test('ignores a superseded lookup and clears a selection that became unavailable', async () => {
+  const stale = Promise.withResolvers()
+  const request = scheduleApi(async ({ query }) => {
+    if (query.from.includes('01-02')) return stale.promise
+    if (query.from.includes('01-03')) return { technicians: [], unavailableTechnicians: [
+      { id: 3, fullName: 'Kỹ thuật viên An', reason: 'Kỹ thuật viên còn chuyến chưa xác nhận về HQ.' },
+    ] }
+    return available
+  })
+  render(<ServiceJobAssignmentForm incidentId={5} />)
+  change(/Lịch hẹn/, '2027-01-01T10:00')
+  await screen.findByRole('option', { name: 'Kỹ thuật viên An' })
+  change('Kỹ thuật viên', '3')
+  change(/Lịch hẹn/, '2027-01-02T10:00')
+  expect(screen.getByLabelText('Kỹ thuật viên').disabled).toBe(true)
+  change(/Lịch hẹn/, '2027-01-03T10:00')
+  await screen.findByText(/Không có kỹ thuật viên rảnh/)
+  expect(request.mock.calls[1][1].signal.aborted).toBe(true)
+  await act(async () => stale.resolve(available))
+  expect(screen.queryByRole('option', { name: 'Kỹ thuật viên An' })).toBeNull()
+  expect(screen.getByText(/chưa xác nhận về HQ/)).toBeTruthy()
+  change(/Lịch hẹn/, '2027-01-04T10:00')
+  await screen.findByRole('option', { name: 'Kỹ thuật viên An' })
+  expect(screen.getByLabelText('Kỹ thuật viên').value).toBe('')
 })
 
 test('technician starts the assigned service job with the current revision', async () => {
