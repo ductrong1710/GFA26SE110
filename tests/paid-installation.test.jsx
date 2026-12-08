@@ -132,7 +132,7 @@ it('uses the OSRM plan window for availability and sends only the trip inputs on
       fieldAppointment: '2090-01-12T03:00:00.000Z' },
   }))
   fireEvent.change(screen.getByLabelText('Kỹ thuật viên'), { target: { value: '9' } })
-  fireEvent.change(screen.getByLabelText('Ghi chú nhiệm vụ'), { target: { value: 'Đã thống nhất với khách' } })
+  fireEvent.change(screen.getByLabelText('Ghi chú phân công'), { target: { value: 'Đã thống nhất với khách' } })
   fireEvent.click(screen.getByRole('button', { name: 'Phân công KTV' }))
   await vi.waitFor(() => expect(saved).toHaveBeenCalledWith({ id: 10 }))
   expect(request).toHaveBeenCalledWith('/api/installation-requests/12/jobs', expect.objectContaining({

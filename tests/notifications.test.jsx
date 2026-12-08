@@ -96,10 +96,24 @@ test('polls only the unread summary while the dropdown is closed', async () => {
 })
 
 
-test.each(['Yêu cầu tạo liên kết thanh toán', 'Nhắc khách hàng thanh toán đặt cọc'])('links %s to the consultation', subject => {
+test.each(['Yêu cầu tạo link thanh toán', 'Yêu cầu tạo liên kết thanh toán', 'Nhắc khách hàng thanh toán đặt cọc'])('links %s to the consultation', subject => {
   const notice = { id: 12, subject, message: 'Yêu cầu tư vấn #42. Nội dung nhắc Admin.' }
   render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
   expect(screen.getByRole('link', { name: /tư vấn|đặt cọc/i }).getAttribute('href')).toBe('/app/consultations/42')
+})
+
+test.each([
+  ['Installation request approved', 'Installation request #17 was approved for scheduling.', 'Đã duyệt yêu cầu lắp đặt'],
+  ['Đã duyệt yêu cầu lắp đặt', 'Yêu cầu lắp đặt #17 đã được duyệt để xếp lịch.', 'Đã duyệt yêu cầu lắp đặt'],
+  ['Installation correction required', 'Installation request #17 was returned for correction.', 'Cần bổ sung yêu cầu lắp đặt'],
+  ['Cần bổ sung yêu cầu lắp đặt', 'Yêu cầu lắp đặt #17 đã được trả lại để bổ sung.', 'Cần bổ sung yêu cầu lắp đặt'],
+])('opens the authorized installation request for subject %s', (subject, message, label) => {
+  const notifications = { latest: [{ ...rows[0], subject, message }], pending: null }
+  const view = render(<MemoryRouter><NotificationsPanel notifications={notifications} canViewInstallations /></MemoryRouter>)
+  expect(screen.getByRole('link', { name: new RegExp(label) }).getAttribute('href')).toBe('/app/installation-requests/17')
+  expect(screen.getByRole('link', { name: new RegExp(label) }).textContent).toContain(label)
+  view.rerender(<MemoryRouter><NotificationsPanel notifications={notifications} /></MemoryRouter>)
+  expect(screen.queryByRole('link', { name: new RegExp(label) })).toBeNull()
 })
 
 test('links the successful payment to the consultation and exact order', () => {
@@ -136,7 +150,7 @@ test.each(['Nhắc khách hàng thanh toán đặt cọc', 'Chưa tạo được
   const latest = [
     { ...rows[0], subject,
       message: 'Yêu cầu tư vấn #42. Mở /app/payments/rental-deposits/42/7. Hết hạn lúc 15:00.' },
-    { ...rows[1], subject: 'Liên kết thanh toán tiền thuê đã hết hạn',
+    { ...rows[1], subject: 'Link thanh toán tiền thuê đã hết hạn',
       message: 'Khách thử · HĐ-18 · đợt 2. /app/rental-contracts/electronic/18' },
   ]
   render(<MemoryRouter><NotificationsPanel notifications={{ latest, pending: null }} /></MemoryRouter>)

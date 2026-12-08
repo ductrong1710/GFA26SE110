@@ -11,8 +11,10 @@ export default function DashboardPage() {
   if (activeRole === ROLES.ADMINISTRATOR) return <AdminDashboard />
   if (activeRole === ROLES.AGRICULTURAL_ENGINEER) return <PageHeader title="Không gian làm việc của kỹ sư nông nghiệp" description="Xem yêu cầu tư vấn mới và theo dõi khách hàng được phân công."
     actions={<Link className="app-ui-button" to="/app/consultations">Mở danh sách tư vấn</Link>} />
-  if (activeRole === ROLES.TECHNICIAN) return <PageHeader title="Không gian làm việc của kỹ thuật viên" description="Xem lịch lắp đặt được phân công và lịch sử công việc."
-    actions={<Link className="app-ui-button" to="/app/installation-jobs">Mở công việc của tôi</Link>} />
+  if (activeRole === ROLES.TECHNICIAN) return <PageHeader title="Không gian làm việc của kỹ thuật viên" actions={<>
+    <Link className="app-ui-button" to="/app/installation-jobs">Công việc lắp đặt</Link>
+    <Link className="app-ui-button" to="/app/service-jobs">Bảo trì và sửa chữa</Link>
+  </>} />
   return activeRole === ROLES.FARM_OWNER
     ? <FarmOwnerDashboard />
     : <AccessDeniedPage />

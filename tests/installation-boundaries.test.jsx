@@ -95,6 +95,6 @@ it('loads saved geometry with existing assignments and an independent comparison
   opened.unmount()
   render(<InstallationBoundarySummary {...{ survey, geometry }} devices={[device]} />)
   expect(screen.getByText('Có lớp AE · KT-001')).toBeTruthy()
-  fireEvent.click(screen.getByRole('checkbox', { name: /Ranh giới AE hoặc nông trại chính thức/ }))
+  fireEvent.click(screen.getByRole('checkbox', { name: /Ranh giới kỹ sư hoặc nông trại chính thức/ }))
   expect(screen.getByText('Ẩn lớp AE · KT-001')).toBeTruthy()
 })

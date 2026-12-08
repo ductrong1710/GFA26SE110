@@ -30,7 +30,7 @@ it('requires consent and submits the published version and hash', async () => {
   const request = renderAgreement(agreement)
   const button = await screen.findByRole('button', { name: 'Xác nhận ký hợp đồng' })
   expect(button.disabled).toBe(true)
-  expect(screen.queryByRole('button', { name: 'Tạo link thanh toán' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tạo liên kết thanh toán' })).toBeNull()
   fireEvent.click(screen.getByRole('checkbox', { name: /Tôi xác nhận đã đọc/ }))
   fireEvent.click(button)
   const dialog = screen.getByRole('dialog')

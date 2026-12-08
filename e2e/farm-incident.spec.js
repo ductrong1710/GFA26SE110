@@ -1,18 +1,11 @@
 import { test, expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { assertIncidentTestRun } from './incident-test-run.js'
 import { postFixtureAccount } from './account-mail.js'
-import { assertIsolatedApi, restrictBrowserApi } from './test-isolation.js'
+import { restrictBrowserApi } from './test-isolation.js'
 
 test('an owner without a rental reports a farm incident and an administrator reads the open record', async ({ browser, page, request, baseURL }, testInfo) => {
   const origin = process.env.E2E_API_URL
-  await assertIsolatedApi(origin)
-  const proxy = await request.get(baseURL + '/api/public-contacts')
-  expect(proxy.headers()['x-smartfarm-test-run']).toBe(process.env.SMARTFARM_TEST_RUN_ID)
-  const cluster = dirname(process.env.E2E_MAILBOX)
-  expect(cluster).toMatch(/postgres-[a-f0-9]{32}$/)
-  const port = readFileSync(join(cluster, 'data', 'postmaster.pid'), 'utf8').split(/\r?\n/)[3]
-  expect(process.env.TEST_POSTGRES_CONNECTION?.startsWith(`Host=127.0.0.1;Port=${port};Database=postgres;Username=auth_test;`)).toBe(true)
+  const query = await assertIncidentTestRun(request, baseURL, origin)
 
   await restrictBrowserApi(page.context(), baseURL, origin)
   page.setDefaultTimeout(10000)
@@ -71,17 +64,24 @@ test('an owner without a rental reports a farm incident and an administrator rea
     const adminPage = await adminContext.newPage()
     adminPage.setDefaultTimeout(10000)
     let zoneId
+    let firstIncidentId
     for (const width of [1440, 768, 390]) {
       await page.setViewportSize({ width, height: 900 })
       await adminPage.setViewportSize({ width, height: 900 })
-      if (width !== 1440) {
+      if (width === 768) {
+        await page.goto('/app/farms')
+        await page.getByRole('link', { name: 'Báo sự cố tại khu vực' }).click()
+        await expect(farmField).toHaveValue(String(farm.id))
+      } else if (width !== 1440) {
         await listCrumb(page).click()
         await createLink.click()
         await expect(page.getByLabel('Mô tả sự cố')).toHaveValue('')
       }
-      await source.selectOption('device')
-      await source.selectOption('farm')
-      await farmField.selectOption(String(farm.id))
+      if (width !== 768) {
+        await source.selectOption('device')
+        await source.selectOption('farm')
+        await farmField.selectOption(String(farm.id))
+      }
       const zone = page.getByRole('combobox', { name: /^Khu vực quan sát/ })
       if (width === 1440) {
         await expect(zone.locator('option:checked')).toHaveText('Nông trại chưa có khu vực')
@@ -91,7 +91,8 @@ test('an owner without a rental reports a farm incident and an administrator rea
         await farmField.selectOption('')
         await farmField.selectOption(String(farm.id))
       }
-      await zone.selectOption(String(zoneId))
+      if (width === 768) await expect(zone).toHaveValue(String(zoneId))
+      else if (width === 1440) await zone.selectOption(String(zoneId))
       const description = page.getByLabel('Mô tả sự cố')
       await description.fill('   ')
       await submit.click()
@@ -144,7 +145,7 @@ test('an owner without a rental reports a farm incident and an administrator rea
         }, { times: 1 })
         await submit.click()
         await expect(page.getByText('Chưa xác nhận được kết quả gửi. Hãy thử lại với cùng nội dung.')).toBeVisible()
-        await expect(zone).toHaveValue(String(zoneId))
+        await expect(zone).toHaveValue('')
         await expect(description).toHaveValue(message)
         await page.reload()
         await expect(description).toHaveValue(message)
@@ -156,17 +157,23 @@ test('an owner without a rental reports a farm incident and an administrator rea
       const record = (await response.json()).data
       const { id } = record
       if (width === 390) expect(id).toBe(committed.id)
-      expect(record.reportedZoneId).toBe(zoneId)
+      if (width === 1440) firstIncidentId = id
+      expect(record.reportedZoneId).toBe(width === 390 ? null : zoneId)
+      console.log(`Created farm incident #${id} at ${width}px.`)
       expect(Date.parse(record.detectedAt)).toBe(Date.parse('2025-01-10T06:15:00Z'))
       expect(record.symptomCode).toBe('DATA_LOSS')
       const receipt = page.getByText('Đã gửi báo cáo sự cố #' + id + '.')
       await expect(receipt).toBeVisible()
-      await expect(page).toHaveURL(new RegExp('/app/device-incidents/' + id + '$'))
+      const contextQuery = width === 768 ? `?farmId=${farm.id}&zoneId=${zoneId}` : ''
+      await expect(page).toHaveURL(baseURL + route + '/' + id + contextQuery)
       if (width === 390) {
         await receipt.scrollIntoViewIfNeeded()
         await capture(page, 'owner-receipt-390')
       }
 
+      await page.reload()
+      await expect(page.getByRole('heading', { name: 'Sự cố thiết bị #' + id, exact: true })).toBeVisible()
+      await expect(page.getByText(message, { exact: true })).toBeVisible()
       if (width === 1440) await openAs(adminPage, admin)
       else await listCrumb(adminPage).click()
       await expect(adminPage.getByLabel('Cách báo sự cố')).toHaveCount(0)
@@ -183,6 +190,15 @@ test('an owner without a rental reports a farm incident and an administrator rea
       if (width === 1440) await expect(detail.getByAltText('Ảnh minh chứng 1')).toBeVisible()
       await heading.scrollIntoViewIfNeeded()
       await capture(adminPage, 'admin-open-' + width)
+      await detail.getByRole('button', { name: 'Giao việc cho kỹ thuật viên' }).click()
+      await expect(detail.getByText('Không có thiết bị hợp đồng giấy đủ điều kiện cho hồ sơ này.')).toBeVisible()
+      await expect(detail.getByLabel('Thiết bị gặp sự cố')).toBeDisabled()
+      for (const label of ['Rời trụ sở', 'Đến nông trại', 'Về trụ sở']) {
+        await expect(detail.getByLabel(label + ' (giờ Việt Nam)', { exact: true })).toHaveCount(0)
+      }
+      await expect(detail.getByRole('button', { name: 'Tạo công việc dịch vụ' })).toBeDisabled()
+      await detail.getByRole('button', { name: 'Tạo công việc dịch vụ' }).scrollIntoViewIfNeeded()
+      await capture(adminPage, 'assignment-empty-' + width)
     }
     await page.goto('/app/farms')
     await page.getByRole('link', { name: 'Báo sự cố tại khu vực' }).click()
@@ -206,7 +222,7 @@ test('an owner without a rental reports a farm incident and an administrator rea
     await listCrumb(page).click()
     await page.getByRole('button', { name: 'Rời hồ sơ' }).click()
     await expect(page).toHaveURL(new RegExp(route + '$'))
-    await page.goto(route + '/1')
+    await page.goto(route + '/' + firstIncidentId)
     await expect(page.getByText('Bạn không có quyền xem hồ sơ sự cố này.')).toBeVisible()
     await expect(page.getByText('Chậm tưới 1440')).toHaveCount(0)
     await adminPage.goto(route + '/2147483647')
@@ -225,10 +241,14 @@ test('an owner without a rental reports a farm incident and an administrator rea
     await page.locator('input[name=password]').fill(password)
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
     await expect(page).toHaveURL(/\/app\/dashboard$/)
+    await page.goto(route + '/' + firstIncidentId)
+    await expect(page.getByText('Bạn không có quyền xem hồ sơ sự cố này.')).toBeVisible()
     await page.goto(route + '/new?farmId=' + farm.id)
     await expect(page.getByLabel('Mô tả sự cố')).toHaveValue('')
     await expect(page.getByAltText('Ảnh minh chứng 1')).toHaveCount(0)
     await expect(submit).toBeDisabled()
+    expect(query('select count(*) from device_incidents')).toBe('3')
+    expect(query(`select count(*) from notifications where subject = 'Đã báo sự cố dữ liệu thiết bị'`)).toBe('6')
   } finally {
     await adminContext.close()
   }

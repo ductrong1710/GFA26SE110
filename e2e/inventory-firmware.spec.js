@@ -99,7 +99,7 @@ for (const width of [1440, 768, 390]) {
     await page.getByRole('button', { name: 'Nhập kho', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Nhập kho', exact: true })
     await dialog.getByRole('button', { name: 'Nhập thủ công' }).click()
-    await expect(dialog.getByText(/Không tải được catalog trình điều khiển/)).toBeVisible()
+    await expect(dialog.getByText(/Không tải được danh mục trình điều khiển/)).toBeVisible()
     await dialog.getByLabel('Tên thiết bị').fill('Test sensor')
     await dialog.getByLabel('Mã loại thiết bị (SKU)').fill('TEST-SKU')
     await dialog.getByLabel('Mã số sê-ri', { exact: true }).fill('TEST-001')

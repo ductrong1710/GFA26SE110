@@ -46,7 +46,7 @@ it('retries the existing endpoint once after a known link failure without exposi
   let resolve
   const request = fixture('FAILED', 'WAITING_DEPOSIT', () => new Promise(done => { resolve = done }))
   const retry = await screen.findByRole('button', { name: 'Thử tạo lại liên kết' })
-  expect(screen.queryByRole('link', { name: 'Mở link thanh toán' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Mở liên kết thanh toán' })).toBeNull()
   fireEvent.click(retry)
   fireEvent.click(retry)
   expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1)
@@ -108,7 +108,7 @@ it.each([['SUCCEEDED', 'DEPOSIT_CONFIRMED'], ['CANCELLED', 'CANCELLED']])('keeps
   await screen.findByRole('heading', { name: 'Giữ kho' })
   expect(screen.queryByRole('button', { name: 'Hủy phương án thuê' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Cấp lại liên kết đặt cọc' })).toBeNull()
-  expect(screen.queryByRole('link', { name: 'Mở link thanh toán' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Mở liên kết thanh toán' })).toBeNull()
   if (payment === 'CANCELLED') expect(screen.getByText('Admin thử')).toBeTruthy()
 })
 it('copies the current link with the browser clipboard', async () => {

@@ -5,7 +5,7 @@ import { restrictBrowserApi } from './test-isolation.js'
 
 export async function verifyInstallationReturnVisit({ api, request, data, read, write, auth, adminAccount, technician, field,
   image, placed, mobileGateway, stationaryGateways, gatewayCredentials, configurations, syncFieldSensors,
-  stockPath, officeCode, appointmentAt, firstSpare, returnMain, returnSpare, browser, baseURL, testInfo }) {
+  stockPath, officeCode, appointmentAt, firstSpare, returnMain, returnSpare, admin, browser, baseURL, testInfo }) {
   const gatewayHeaders = gatewayCredentials.get(mobileGateway.serialId)
   const progress = () => read(technician, field)
   const revision = async () => (await progress()).revision
@@ -80,27 +80,26 @@ export async function verifyInstallationReturnVisit({ api, request, data, read, 
   expect(partial.snapshot.isPartial).toBe(true)
   expect((await progress()).canComplete).toBe(false)
 
-  const returnAt = new Date(Date.parse(appointmentAt) + 86400000).toISOString()
+  const originalAt = new Date(Date.parse(appointmentAt) + 86400000).toISOString()
   await change('/reports', { complete: false, notes: 'Đã kiểm thử phần cấu hình còn hoạt động',
-    reason: 'Còn một serial không có spare phù hợp', proposedReturnVisitAt: returnAt, images: [image] })
+    reason: 'Còn một serial không có spare phù hợp', proposedReturnVisitAt: originalAt, images: [image] })
   const [report] = (await progress()).reports
   const saved = await read(adminAccount, field + '/reports/' + report.id)
   const shortage = saved.shortages.filter(row => row.missing > 0)
   expect(shortage).toHaveLength(1)
   const line = shortage[0]
   expect(line).toMatchObject({ lineId: original(stillMissing.serialId).lineId, passed: 1, missing: 1 })
-  await write(adminAccount, field + '/reports/review', { expectedRevision: await revision(), reportId: report.id, accept: true })
-  const schedule = { officeCode, appointmentAt: returnAt, preparationMinutes: 20, installationMinutes: 35 }
+  const schedule = { officeCode, appointmentAt: originalAt, preparationMinutes: 20, installationMinutes: 35 }
   const attemptSchedule = async trip => request.post(api + '/api' + field + '/trip/schedule',
     { headers: auth(adminAccount), data: { expectedRevision: await revision(), trip } })
+  expect((await attemptSchedule(schedule)).status()).toBe(409)
+  await write(adminAccount, field + '/reports/review', { expectedRevision: await revision(), reportId: report.id, accept: true })
   expect((await attemptSchedule(schedule)).status()).toBe(409)
   await change('/trip/start-return')
   const beforeReturn = await progress()
   await change('/trip/finish-return', { stockReturns: beforeReturn.stockReturns.map(row =>
     ({ serialId: row.serialId, condition: row.condition })) })
-  expect((await attemptSchedule({ ...schedule, appointmentAt: new Date(Date.parse(returnAt) + 3600000).toISOString() })).status()).toBe(409)
-  await data(await attemptSchedule(schedule))
-  expect((await progress()).trips).toHaveLength(2)
+  const returnAt = await verifyReturnVisitSchedule({ api, request, admin, adminAccount, technician, field, testInfo })
   const requested = await read(technician, stockPath)
   expect(requested.requiresQuantityApproval).toBe(true)
   expect(requested.requirements).toEqual([expect.objectContaining({ lineId: line.lineId, quantity: 1 })])
@@ -134,4 +133,77 @@ export async function verifyInstallationReturnVisit({ api, request, data, read, 
   expect(final.snapshot.isPartial).toBe(false)
   expect((await progress()).trips.map(trip => trip.number)).toEqual([1, 2])
   return final
+}
+
+export async function verifyReturnVisitSchedule({ api, request, admin, adminAccount, technician, field, testInfo }) {
+  const headers = account => ({ Authorization: 'Bearer ' + account.accessToken })
+  async function read(account, path) {
+    const response = await request.get(api + '/api' + path, { headers: headers(account) })
+    expect(response.ok()).toBe(true)
+    return (await response.json()).data
+  }
+  const progress = () => read(technician, field)
+  async function post(account, path, body, status = 204) {
+    const response = await request.post(api + '/api' + field + path, {
+      headers: headers(account), data: { expectedRevision: (await progress()).revision, ...body },
+    })
+    expect(response.status(), await response.text()).toBe(status)
+  }
+  const initial = await progress()
+  const [report] = initial.reports
+  const originalAt = report.proposedReturnVisitAt
+  const returnAt = new Date(Date.parse(originalAt) + 2 * 3600000).toISOString()
+  const { officeCode, preparationMinutes, installationMinutes } = initial.trips.at(-1).plan
+  const trip = { officeCode, preparationMinutes, installationMinutes, appointmentAt: returnAt }
+  const { images } = await read(technician, field + '/reports/' + report.id)
+  await post(adminAccount, '/trip/schedule', { trip }, 409)
+  const jobScreen = '/app' + field.replace('/field-work', '') + '?work=devices'
+  await admin.goto(jobScreen)
+  const disclosure = admin.getByText('Gợi ý và lập lịch chuyến lắp đặt bổ sung', { exact: true })
+  await disclosure.click()
+  await expect(admin.getByText(/Giờ đã thống nhất còn khả thi/)).toBeVisible()
+  await disclosure.click()
+  await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(originalAt) + 1000))
+  await disclosure.click()
+  await expect(admin.getByText(/Giờ quay lại đã duyệt đã qua/)).toBeVisible()
+  const reason = 'Khách đã thống nhất đổi giờ quay lại.'
+  await admin.getByRole('button', { name: 'Yêu cầu xác nhận lại giờ hẹn' }).click()
+  const dialog = admin.getByRole('dialog')
+  await dialog.getByLabel('Lý do').fill(reason)
+  await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click()
+  await expect.poll(async () => (await progress()).status).toBe('REWORK')
+  const notices = await read(technician, '/notifications?feed=true&term=' + encodeURIComponent(reason))
+  expect(notices.items).toContainEqual(expect.objectContaining({ subject: 'Cần xác nhận lại lịch lắp đặt bổ sung', message: reason }))
+  await post(technician, '/reports', { complete: false, notes: report.notes, reason: report.reason, images, proposedReturnVisitAt: returnAt })
+  const pending = await progress()
+  const revised = pending.reports[0]
+  expect(revised).toMatchObject({ tripId: report.tripId, revision: report.revision + 1, status: 'PENDING' })
+  expect(revised.id).not.toBe(report.id)
+  expect(pending.trips).toHaveLength(1)
+  await post(adminAccount, '/trip/schedule', { trip }, 409)
+  await post(adminAccount, '/reports/review', { reportId: revised.id, accept: true })
+  await admin.reload()
+  await disclosure.click()
+  await expect(admin.getByText(/Giờ đã thống nhất còn khả thi/)).toBeVisible()
+  const form = admin.getByRole('form', { name: 'Lập lịch và phân công kỹ thuật viên' })
+  await expect(form.getByLabel('Giờ hẹn lắp đặt')).toHaveAttribute('readonly', '')
+  await form.getByRole('button', { name: 'Tính lịch công tác' }).click()
+  const confirm = form.getByRole('button', { name: 'Xác nhận lịch bổ sung' })
+  await expect(confirm).toBeEnabled()
+  await confirm.scrollIntoViewIfNeeded()
+  await admin.screenshot({ path: testInfo.outputPath('approved-return-visit.png') })
+  const response = admin.waitForResponse(res => new URL(res.url()).pathname === '/api' + field + '/trip/schedule' && res.request().method() === 'POST')
+  await confirm.click()
+  expect((await response).status()).toBe(204)
+  const scheduled = await progress()
+  expect(scheduled.trips.map(trip => trip.number)).toEqual([1, 2])
+  const second = scheduled.trips[1]
+  expect(Date.parse(second.plan.appointmentAt)).toBe(Date.parse(returnAt))
+  expect(Date.parse(second.plan.earliestDepartureAt)).toBeLessThan(Date.parse(returnAt))
+  expect(Date.parse(second.plan.expectedReturnAt)).toBeGreaterThan(Date.parse(returnAt))
+  await writeFile(testInfo.outputPath('return-visit.json'), JSON.stringify({
+    job: field, originalReportId: report.id, approvedReportId: revised.id, previousTripId: report.tripId,
+    newTripId: second.id, appointmentAt: second.plan.appointmentAt,
+  }, null, 2))
+  return returnAt
 }

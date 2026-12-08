@@ -10,7 +10,7 @@ test('shows the recorded policy, due date and generated job rather than the curr
   expect(await screen.findByText('Original inspection policy')).toBeTruthy()
   expect(screen.getByText('UAV-OLD')).toBeTruthy()
   expect(screen.getByText('8')).toBeTruthy()
-  expect(screen.getByText('CLOSED')).toBeTruthy()
+  expect(screen.getByText('Đã đóng')).toBeTruthy()
 })
 
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }

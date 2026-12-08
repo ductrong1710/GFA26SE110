@@ -38,11 +38,12 @@ export function InstallationTripTimes({ trip, className, children }) {
 }
 
 export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcceptance = false, vietnamese = false,
-  requestedInstallationAt = job?.requestedInstallationAt, supplement = false, lockAppointment = false, compact = false, farmAddress }) {
+  requestedInstallationAt = job?.requestedInstallationAt, supplement = false, lockAppointment = false, suggestedReturnAt = null, compact = false, farmAddress }) {
   const label = (vi, en) => vietnamese ? vi : en
   const now = Date.now()
   const suggested = Date.parse(requestedInstallationAt) > now ? requestedInstallationAt : null
-  const initialStart = supplement ? suggested : job?.scheduledAt ?? (requiresAcceptance ? requestedInstallationAt : null)
+  const initialStart = supplement ? (lockAppointment ? requestedInstallationAt : null)
+    : job?.scheduledAt ?? (requiresAcceptance ? requestedInstallationAt : null)
   const appointmentWarningId = useId()
   const [values, setValues] = useState({ technicianId: job?.technicianId ?? '', scheduledAt: vietnamDateTimeInput(initialStart),
     officeCode: job?.trip?.officeCode ?? '', preparationHours: asHours(job?.trip?.preparationMinutes),
@@ -128,6 +129,11 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
     } finally { setPending(false) }
   }
   const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
+  function applyReturnSuggestion() {
+    setValues(current => ({ ...current, scheduledAt: vietnamDateTimeInput(suggestedReturnAt) }))
+    setPreview(null)
+    setError('')
+  }
   const durationField = name => ({ value: values[name], onChange: event => {
     const value = event.target.value.replace(/[^\d:]/g, '')
     setValues(previous => ({ ...previous, [name]: value.replace(/^(\d{2})(\d{2})$/, '$1:$2') }))
@@ -145,6 +151,8 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       <label>Giờ hẹn lắp đặt<input type="datetime-local" required readOnly={lockAppointment}
         aria-invalid={expiredAppointment || undefined} aria-describedby={expiredAppointment ? appointmentWarningId : undefined}
         {...field('scheduledAt')} /></label>
+      {supplement && suggestedReturnAt && !lockAppointment &&
+        <button type="button" className="app-ui-button" onClick={applyReturnSuggestion}>Dùng giờ gợi ý</button>}
       {expiredAppointment && <p id={appointmentWarningId} role="status">
         Giờ hẹn đã qua. Chọn giờ mới trong tương lai để tính lịch công tác.
       </p>}
@@ -220,7 +228,7 @@ export default function JobAssignmentForm({ requestId, job, onSaved, requiresAcc
       {excluded}
       <label>{label('Ghi chú nhiệm vụ', 'Ghi chú phân công')}<textarea required maxLength={2000} {...field('note')} /></label>
       <button type="submit" className="app-ui-button" disabled={!appointment || !validTechnician || availability.loading || !!availability.error}>
-        {job ? label('Lưu phân công', 'Lưu phân công') : label('Phân công kỹ thuật viên', 'Tạo công việc lắp đặt')}</button>
+        {job ? label('Lưu phân công', 'Lưu phân công') : 'Phân công kỹ thuật viên'}</button>
     </fieldset>{error && <p role="alert">{error}</p>}
   </form>
 }

@@ -29,11 +29,20 @@ function displayMessage(message) {
       value => localTime(value.replace(' ', 'T')))
     .replace(/\b(\d[\d.,]*)\s*VNĐ(?![\p{L}\p{N}])/gu, (_, amount) => money.format(Number(amount.replace(/[.,]/g, ''))) + ' ₫')
     .replace(/\s*\((?:UTC\+7|giờ Việt Nam)\)/gi, '')
-    .replace(/Link thanh toán của khách hàng ([^.]+) sắp hết hạn\. Hệ thống chưa ghi nhận thanh toán thành công\. Vui lòng liên hệ khách hàng để nhắc thanh toán và xác nhận nhu cầu tiếp tục thuê thiết bị\./g,
+    .replace(/(?:Link|Liên kết) thanh toán của khách hàng ([^.]+) sắp hết hạn\. Hệ thống chưa ghi nhận thanh toán thành công\. Vui lòng liên hệ khách hàng để nhắc thanh toán và xác nhận nhu cầu tiếp tục thuê thiết bị\./g,
       'Khách hàng $1 chưa thanh toán. Vui lòng liên hệ để xác nhận nhu cầu tiếp tục thuê.')
     .replace(/\s{2,}/g, ' ').trim()
 }
-const translatedSubjects = { 'Installation request approved': 'Đã duyệt yêu cầu lắp đặt', 'Installation correction required': 'Cần bổ sung yêu cầu lắp đặt' }
+const legacySubjects = new Map([
+  ['Installation request approved', 'Đã duyệt yêu cầu lắp đặt'],
+  ['Installation correction required', 'Cần bổ sung yêu cầu lắp đặt'],
+  ['Yêu cầu tạo link thanh toán', 'Yêu cầu tạo liên kết thanh toán'],
+  ['Đã tạo link đặt cọc thuê thiết bị', 'Đã tạo liên kết đặt cọc thuê thiết bị'],
+  ['Chưa tạo được link đặt cọc thuê thiết bị', 'Chưa tạo được liên kết đặt cọc thuê thiết bị'],
+  ['Chưa tạo được link thanh toán tiền thuê', 'Chưa tạo được liên kết thanh toán tiền thuê'],
+  ['Link thanh toán tiền thuê đã hết hạn', 'Liên kết thanh toán tiền thuê đã hết hạn'],
+  ['Link thanh toán tiền thuê đã sẵn sàng', 'Liên kết thanh toán tiền thuê đã sẵn sàng'],
+])
 const recent = value => Date.now() - Date.parse(value) < 86400000
 
 const vietnameseDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
@@ -66,22 +75,21 @@ const rentalNotificationSections = new Map([
   ['Chờ kiểm tra thông tin bên thuê', 'thong-tin-ben-thue'],
 ])
 
-function consultationLink(notification) {
-  const subject = notification.subject?.replace(/\blink\b/gi, word => word[0] === 'L' ? 'Liên kết' : 'liên kết')
+function consultationLink(subject, message) {
   if (siteVisitReportSubjects.has(subject))
-    return notification.message?.match(/^(?:Mở )?yêu cầu tư vấn #([1-9][0-9]*)\b/i)?.[1]
+    return message?.match(/^(?:Mở )?yêu cầu tư vấn #([1-9][0-9]*)\b/i)?.[1]
   if (surveyReportSubjects.has(subject) || ['Đã chốt lịch tư vấn tại vườn', 'Yêu cầu hẹn lại lịch tư vấn tại vườn'].includes(subject))
-    return notification.message?.match(/^Yêu cầu #([1-9][0-9]*)\b/)?.[1]
+    return message?.match(/^Yêu cầu #([1-9][0-9]*)\b/)?.[1]
   if (subject === 'Yêu cầu tư vấn mới')
-    return notification.message?.match(/^Yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
+    return message?.match(/^Yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
   if (['Yêu cầu tạo liên kết thanh toán', 'Nhắc khách hàng thanh toán đặt cọc', 'Đặt cọc hết hạn, chờ xử lý', 'Cần đối soát đặt cọc hết hạn'].includes(subject))
-    return notification.message?.match(/^Yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
+    return message?.match(/^Yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
   if (['Yêu cầu tư vấn cần phân công lại', 'Kỹ sư đã tiếp nhận yêu cầu tư vấn', 'Sắp hết hạn đặt cọc thuê thiết bị', 'Đặt cọc hết hạn, đã giải phóng kho', 'Khách hàng đã đặt cọc thuê thiết bị', 'Đã nhận thanh toán tư vấn tại vườn', 'Cần đối soát đặt cọc đến muộn', 'Đã tạo liên kết đặt cọc thuê thiết bị', 'Chưa tạo được liên kết đặt cọc thuê thiết bị'].includes(subject))
-    return notification.message?.match(/^Yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
+    return message?.match(/^Yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
   if (subject === 'Yêu cầu tư vấn được phân công')
-    return notification.message?.match(/^Bạn được phân công xử lý yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
+    return message?.match(/^Bạn được phân công xử lý yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
   if (subject === 'Yêu cầu tư vấn lại được phân công')
-    return notification.message?.match(/^Bạn được phân công tư vấn lại hồ sơ tư vấn #([1-9][0-9]*)\b/)?.[1]
+    return message?.match(/^Bạn được phân công tư vấn lại hồ sơ tư vấn #([1-9][0-9]*)\b/)?.[1]
 }
 
 export default function NotificationsPanel({ notifications, canViewInstallations = false, canViewAcceptance = false, page }) {
@@ -159,8 +167,8 @@ export default function NotificationsPanel({ notifications, canViewInstallations
       description={page?.search || page?.group ? 'Không tìm thấy thông báo phù hợp.'
         : unreadOnly ? 'Không có thông báo chưa đọc.' : 'Chưa có thông báo.'} />}
     <ul>{visible.map((n, index) => {
-      const subject = n.subject?.replace(/\blink\b/gi, word => word[0] === 'L' ? 'Liên kết' : 'liên kết')
-      const consultationId = consultationLink(n)
+      const subject = legacySubjects.get(n.subject) ?? n.subject?.replace(/\blink\b/gi, word => word[0] === 'L' ? 'Liên kết' : 'liên kết')
+      const consultationId = consultationLink(subject, n.message)
       const depositPath = ['Nhắc khách hàng thanh toán đặt cọc', 'Chưa tạo được liên kết đặt cọc thuê thiết bị',
         'Đặt cọc hết hạn, chờ xử lý', 'Cần đối soát đặt cọc hết hạn'].includes(subject)
         ? n.message?.match(/\/app\/payments\/rental-deposits\/[1-9]\d*\/[1-9]\d*(?=\.|\s|$)/)?.[0] : null
@@ -178,19 +186,19 @@ export default function NotificationsPanel({ notifications, canViewInstallations
       const conversionId = ['Có báo giá dự kiến chuyển đổi cây trồng', 'Khách hàng đã từ chối báo giá chuyển đổi',
         'Yêu cầu chuyển đổi cây trồng đã đóng'].includes(subject)
         ? n.message?.match(/^Mở yêu cầu chuyển đổi #([1-9][0-9]*)\b/)?.[1] : null
-      const stockRequestId = n.subject === 'Yêu cầu xuất kho chờ duyệt'
+      const stockRequestId = subject === 'Yêu cầu xuất kho chờ duyệt'
         ? n.message?.match(/^Yêu cầu xuất kho #([1-9][0-9]*)\b/)?.[1] : null
       const stockJobId = ['Đã duyệt xuất kho', 'Cần chỉnh sửa báo cáo xuất kho'].includes(subject)
         ? n.message?.match(/^Nhiệm vụ lắp đặt #([1-9][0-9]*)\b/)?.[1] : null
       const acceptanceJobId = canViewAcceptance && ['Mời nghiệm thu lắp đặt', 'Khách hàng phản ánh nghiệm thu',
         'Khách hàng đã nghiệm thu lắp đặt', 'Cần xử lý phản ánh nghiệm thu'].includes(subject)
         ? n.message?.match(/^Nhiệm vụ lắp đặt #([1-9][0-9]*)\b/)?.[1] : null
-      const installationRequestId = ['Installation request approved', 'Installation correction required', 'Đã cập nhật lịch lắp đặt',
+      const installationRequestId = ['Đã duyệt yêu cầu lắp đặt', 'Cần bổ sung yêu cầu lắp đặt', 'Đã cập nhật lịch lắp đặt',
         'Kỹ thuật viên từ chối nhiệm vụ lắp đặt', 'Nhiệm vụ lắp đặt quá hạn tiếp nhận'].includes(subject)
         ? n.message?.match(/^(?:Installation request|Yêu cầu lắp đặt) #([1-9][0-9]*)\b/)?.[1] : null
       const rental = ['Khách hàng đã đặt cọc thuê thiết bị', 'Đã tạo liên kết đặt cọc thuê thiết bị', 'Cần đối soát đặt cọc đến muộn'].includes(subject)
         ? n.message?.match(/Phương án #(\d+), giao dịch #(\d+)\.$/) : null
-      const visit = n.subject === 'Đã nhận thanh toán tư vấn tại vườn'
+      const visit = subject === 'Đã nhận thanh toán tư vấn tại vườn'
         ? n.message?.match(/Giao dịch #(\d+)\.$/) : null
       const paymentLink = depositPath || (consultationId && (rental
         ? `/app/payments/rental-deposits/${consultationId}/${rental[1]}?orderCode=${rental[2]}`
@@ -214,7 +222,7 @@ export default function NotificationsPanel({ notifications, canViewInstallations
       const unread = n.status !== 'READ'
       const group = groupFor(n.createdAt)
       const previous = visible[index - 1]
-      const label = translatedSubjects[n.subject] ?? alertTypeLabels[n.subject] ?? workflowText(n.subject) ?? 'Thông báo hệ thống'
+      const label = alertTypeLabels[subject] ?? workflowText(subject) ?? 'Thông báo hệ thống'
       const message = displayMessage(displayAlertMessage(n.message))
       const kind = n.alertId ? 'alert' : notificationKinds.find(([, pattern]) => pattern.test(label))?.[0] ?? 'other'
       const mark = () => { if (unread && pending === null) void markRead(n.id) }

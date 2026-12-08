@@ -55,6 +55,9 @@ function EquipmentGroup({ title, group, survey, period, status, admin }) {
       rows={group.devices.map(({ snapshot, termTotalVnd }, index) => ({ ...snapshot, termTotalVnd, id: index }))}
       columns={[
         { key: 'productName', header: 'Thiết bị', render: (value, device) => value || device.sku || '—' },
+        ...(group.devices.some(({ snapshot }) => ['UAV', 'UAV_GATEWAY'].includes(snapshot.deploymentRole)) ? [{
+          key: 'deploymentRole', header: 'Vai trò', render: role => ({ UAV: 'UAV', UAV_GATEWAY: 'Bộ thu trên thiết bị bay' })[role] ?? '—',
+        }] : []),
         ...(admin ? [{ key: 'sku', header: 'SKU' }] : []),
         { key: 'quantity', header: 'Số lượng', align: 'end' },
         { key: 'monthlyRentVnd', header: 'Đơn giá/tháng', align: 'end', render: formatVnd },

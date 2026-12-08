@@ -15,8 +15,8 @@ if ($env:SMARTFARM_AUTOMATED_TEST -ne '1' -or
     throw 'Run through backend/scripts/Test-Postgres.ps1 -BrowserTests to use its disposable database.'
 }
 $frontend = Split-Path -Parent $PSScriptRoot
-$backend = [IO.Path]::GetFullPath((Join-Path $frontend '../BE/GFA26SE110'))
-if (!(Test-Path (Join-Path $backend 'FarmMonitoring.slnx'))) { $backend = [IO.Path]::GetFullPath((Join-Path $frontend '../backend')) }
+$backend = Split-Path -Parent (Split-Path -Parent (Resolve-Path -LiteralPath $RunPath).Path)
+if (!(Test-Path -LiteralPath (Join-Path $backend 'FarmMonitoring.slnx'))) { throw 'Expected the disposable cluster under the backend worktree.' }
 $log = Join-Path $backend '.local/browser-api'
 $mailbox = Join-Path $RunPath 'mail'
 $jwtKeyBytes = New-Object byte[] 48

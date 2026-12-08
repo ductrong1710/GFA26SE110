@@ -45,6 +45,7 @@ import './App.css'
 
 const UavServicesPage = lazy(() => import('./pages/app/UavServicesPage'))
 const MissionDetailPage = lazy(() => import('./pages/app/MissionDetailPage'))
+const SerialTimeReviews = lazy(() => import('./pages/app/SerialTimeReviews'))
 const SensorDataPage = lazy(() => import('./pages/app/SensorDataPage'))
 const ReportsPage = lazy(() => import('./pages/app/ReportsPage'))
 const SyncPage = lazy(() => import('./pages/app/SyncPage'))
@@ -68,6 +69,8 @@ const NotificationsPage = lazy(() => import('./pages/app/NotificationsPage'))
 
 const applicationPages = { notifications: <NotificationsPage />, 'uav-services': <UavServicesPage />, 'my-consultations': <OwnerConsultationsPage />, 'my-consultations/new': <NewGardenConsultation />,
   'device-incidents/new': <DeviceIncidentsPage create />, 'device-incidents/:id': <DeviceIncidentsPage />,
+  'sensor-data/time-reviews': <SerialTimeReviews />, 'sensor-data/time-reviews/:readingId': <SerialTimeReviews />,
+  'service-jobs/:id': <ServiceJobsPage />,
   'my-consultations/:id': <OwnerConsultationDetail />,
   'farms/:farmId/surveys/:consultationId': <FarmSurveyDetailPage />,
   'system/company': <RentalContractSettings />, 'system/contract-terms': <RentalContractSettings />,

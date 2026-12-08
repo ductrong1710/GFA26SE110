@@ -35,7 +35,7 @@ it('assigns an active technician and converts the agreed appointment to UTC', as
   fireEvent.change(screen.getByLabelText('Lịch hẹn'), { target: { value: '2030-01-15T09:00' } })
   await screen.findByRole('option', { name: 'Kỹ thuật viên Linh' })
   fireEvent.change(screen.getByLabelText('Ghi chú phân công'), { target: { value: 'Customer agreed' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Tạo công việc lắp đặt' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Phân công kỹ thuật viên' }))
   await vi.waitFor(() => expect(saved).toHaveBeenCalledWith({ id: 3 }))
   expect(request).toHaveBeenCalledWith('/api/installation-requests/8/jobs', { method: 'POST', toastMessage: 'Đã phân công kỹ thuật viên.', body: { expectedRevision: 0, technicianId: 9, scheduledAt: '2030-01-15T02:00:00.000Z', note: 'Customer agreed' } })
 })

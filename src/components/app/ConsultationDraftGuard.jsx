@@ -1,8 +1,40 @@
-import { useContext } from 'react'
+import { createContext, useContext, useLayoutEffect, useState } from 'react'
 import { UNSAFE_DataRouterContext, useBeforeUnload, useBlocker } from 'react-router-dom'
 import ManagementDialog from './ManagementDialog'
 
-export default function ConsultationDraftGuard({ isDirty, title, message, guardSearch = false, busy = false }) {
+const GroupContext = createContext(null)
+
+export function DraftGuardGroup({ children }) {
+  const [drafts, setDrafts] = useState(() => new Set())
+  const active = [...drafts]
+  return <GroupContext.Provider value={setDrafts}>
+    {active.length > 0 && <NavigationGuard isDirty={() => true} busy={active.some(draft => draft.busy)}
+      title={active.length === 1 ? active[0].title : 'Công việc có thay đổi chưa lưu'} guardSearch />}
+    {children}
+  </GroupContext.Provider>
+}
+
+function GroupedGuard({ register, dirty, busy, title }) {
+  useLayoutEffect(() => {
+    if (!dirty) return
+    const entry = { busy, title }
+    register(previous => new Set(previous).add(entry))
+    return () => register(previous => {
+      const next = new Set(previous)
+      next.delete(entry)
+      return next
+    })
+  }, [register, dirty, busy, title])
+  return null
+}
+
+export default function ConsultationDraftGuard(props) {
+  const group = useContext(GroupContext)
+  return group ? <GroupedGuard register={group} dirty={props.isDirty()} busy={props.busy} title={props.title} />
+    : <NavigationGuard {...props} />
+}
+
+function NavigationGuard({ isDirty, title, message, guardSearch = false, busy = false }) {
   const router = useContext(UNSAFE_DataRouterContext)
   useBeforeUnload(event => {
     if (!isDirty()) return
