@@ -135,7 +135,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| FE | P1 | Todo | 17–19 | 2–4 giờ |
+| FE | P1 | Done | 17–19 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** Component mới `src/components/app/ServiceMaterialRequestForm.jsx` trong chi tiết Service Job; DataTable/form và API phiếu.
 
@@ -147,6 +147,10 @@
 **Nghiệm thu.** KTV sửa lại được phiếu bị trả. Dropdown, lỗi và thao tác gửi đọc được tại 390 px.
 
 **Kiểm thử hoặc bằng chứng.** Vitest fixture kiểm đủ trạng thái; browser thật chạy ca đề nghị → bị trả → sửa → được duyệt lượng.
+
+**Kết quả 08/12/2026.** KTV mở **Phiếu vật tư** từ đúng công việc. URL `?materials=list`, `new` hoặc ID phiếu cho phép quay lại danh sách, bản nháp hoặc phiếu đang xem. Danh mục SKU lấy từ `GET …/material-requests/products` khi lập hoặc sửa lượng. Khi lượng đã được giữ, form nhận danh sách serial cho từng SKU. Bản nháp gắn với tài khoản, công việc, phiếu và phiên bản trong cùng thẻ.
+
+**Kiểm chứng.** 8/8 ca Vitest với fixture, 1/1 ca HTTP quyền danh mục và 1/1 ca Edge với Backend thật trên PostgreSQL tạm. Edge kiểm lập, trả, sửa, duyệt lượng, khai serial, đọc lịch sử và quay lại công việc. Kiểm giao diện ở 1440/768/390 px, mô phỏng lỗi tải danh mục và mất phản hồi sau khi ghi. Ảnh nằm trong thư mục output của [ca Edge](../../e2e/service-material-request.spec.js). Giao diện Admin thuộc MF03-22.
 
 <a id="mf03-22"></a>
 

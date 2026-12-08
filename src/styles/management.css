@@ -240,6 +240,12 @@
 .management-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; padding: 20px 24px; border-top: 1px solid var(--ui-border); }
 .management-form { display: grid; gap: 18px; padding: 24px; }
 .management-form.incident-assignment { padding: 0; }
+.management-form.service-material-form { max-width: 56rem; padding: 12px 0; }
+.service-material-form button { justify-self: start; }
+.service-material-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6rem, 9rem) auto; align-items: end; gap: 10px; }
+.service-material-row > :only-child, .service-material-row > p, .service-material-row > label:has(textarea) { grid-column: 1 / -1; }
+.service-material-version { overflow-wrap: anywhere; }
+@media (max-width: 600px) { .service-material-row { grid-template-columns: minmax(0, 1fr); } }
 .incident-observations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 @media (max-width: 640px) { .incident-observations { grid-template-columns: minmax(0, 1fr); } }
 .management-form > p { margin: 0; }

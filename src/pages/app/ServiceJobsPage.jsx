@@ -11,6 +11,7 @@ import ServiceJobAssignmentForm from '../../components/app/ServiceJobAssignmentF
 import ServiceReportForm from '../../components/app/ServiceReportForm'
 import ServiceReports from '../../components/app/ServiceReports'
 import ServicePlan from '../../components/app/ServicePlan'
+import ServiceMaterialRequests from '../../components/app/ServiceMaterialRequests'
 import { DataTable, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
 import { displayTime } from '../../utils/display'
 import { positiveRouteNumber } from '../../utils/routeParams'
@@ -49,6 +50,8 @@ function ServiceJobList({ page, suffix, onPageChange }) {
 
 function ServiceJobDetail({ jobId, parent }) {
   const { can, user } = useAuth()
+  const [params] = useSearchParams()
+  const { state } = useLocation()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const detail = useApiQuery(`service-job:${jobId}`, signal => api.request(`/api/service-jobs/${jobId}`, { signal }))
@@ -65,6 +68,16 @@ function ServiceJobDetail({ jobId, parent }) {
       if (cause.status === 403 || cause.status === 409) detail.reload()
     } finally { setPending(false) }
   }
+  const jobParams = new URLSearchParams(params)
+  jobParams.delete('materials')
+  jobParams.delete('materialPage')
+  const jobUrl = listPath + '/' + jobId + (jobParams.size ? '?' + jobParams : '')
+  const materialsUrl = new URL(jobUrl, window.location.origin)
+  materialsUrl.searchParams.set('materials', 'list')
+  if (params.has('materials')) return selected && canWork
+    ? <ServiceMaterialRequests job={selected} parent={parent} jobUrl={jobUrl} userId={user.id} />
+    : <><PageHeader title="Vật tư dịch vụ" breadcrumbs={[parent, { to: jobUrl, label: `Công việc #${jobId}`, state }]} />
+      <ApiState {...detail} />{selected && <p role="alert">Chỉ kỹ thuật viên đang phụ trách mới mở được màn hình này.</p>}</>
   return <><PageHeader title={`Công việc dịch vụ #${jobId}`} breadcrumbs={[parent]} />
     <ApiState loading={detail.loading} error={detail.error} reload={detail.reload} />
     {pending && <p role="status">Đang bắt đầu công việc…</p>}{error && <p role="alert">{error}</p>}
@@ -79,6 +92,7 @@ function ServiceJobDetail({ jobId, parent }) {
       <p>Kỹ thuật viên #{selected.technicianId} · {displayTime(selected.scheduledAt)}{selected.scheduledEndAt && ' đến ' + displayTime(selected.scheduledEndAt)} (giờ Việt Nam)</p>
       <p style={{ whiteSpace: 'pre-wrap' }}>{selected.description}</p><EvidenceImages images={selected.images} />
       {canWork && selected.status === 'ASSIGNED' && <button className="app-ui-button app-ui-button--primary" disabled={pending} onClick={start}>Bắt đầu công việc dịch vụ</button>}
+      {canWork && <Link className="app-ui-button" to={materialsUrl.pathname + materialsUrl.search} state={state}>Phiếu vật tư</Link>}
       {can(P.SERVICE_JOBS_MANAGE) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK', 'CLOSED'].includes(selected.status) && <ServiceJobAssignmentForm key={selected.revision} job={selected} onSaved={setSelected} />}
       <h3>Lịch sử công việc</h3><ol>{selected.history.map(item => <li key={item.id}><strong>{displayStatus(item.action)}</strong> · {displayTime(item.createdAt)} · Người dùng #{item.userId}
         <p>Kỹ thuật viên #{item.technicianId} · {displayTime(item.scheduledAt)}</p><p>{item.note}</p></li>)}</ol>

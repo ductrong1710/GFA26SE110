@@ -84,7 +84,7 @@
 | [MF03-18](mf03/phase-04-materials.md#mf03-18) | 4 | BE | Duyệt hoặc trả lượng và giữ tồn dùng chung | P1 | Done | 17 |
 | [MF03-19](mf03/phase-04-materials.md#mf03-19) | 4 | BE | Khai serial và duyệt xuất nguyên tử | P1 | Done | 18 |
 | [MF03-20](mf03/phase-04-materials.md#mf03-20) | 4 | BE | Giải phóng lượng giữ và đối soát khi job thay đổi | P1 | Done | 18, 19 |
-| [MF03-21](mf03/phase-04-materials.md#mf03-21) | 4 | FE | Form yêu cầu vật tư của KTV | P1 | Todo | 17–19 |
+| [MF03-21](mf03/phase-04-materials.md#mf03-21) | 4 | FE | Form yêu cầu vật tư của KTV | P1 | Done | 17–19 |
 | [MF03-22](mf03/phase-04-materials.md#mf03-22) | 4 | FE | Màn Admin duyệt lượng và duyệt xuất | P1 | Todo | 18–20 |
 | [MF03-23](mf03/phase-04-materials.md#mf03-23) | 4 | Test | Kiểm tranh chấp MF01/MF03 và retry sau ghi | P0 | Todo | 19–22 |
 | [MF03-24](mf03/phase-05-installation-return.md#mf03-24) | 5 | Integration | Chốt nguồn dữ liệu cho gợi ý lắp lại | P1 | Partial | 01 |
@@ -116,6 +116,7 @@
 | GET/POST `J/reports`; GET `J/reports/{id}`; POST `J/confirm-operation`, `J/approve`, `J/return` | Report/ảnh hoặc quyết định trên report ID + revision → kết quả theo job | KTV/Owner/Admin | Hiện có |
 | GET `J/replacement-options` | Job và loại thiết bị → ứng viên legacy | KTV/Admin | Hiện có; lệnh thay trực tiếp bị chặn |
 | POST `M`, GET `M` và `M/{id}` | Khóa gửi, lý do và các dòng `productId/quantity` → phiếu, danh sách phân trang và lịch sử | KTV được giao tạo, Admin hoặc KTV được giao đọc | Hiện có · MF03-17 |
+| GET `M/products` | Danh mục SKU đang hoạt động để lập và sửa phiếu | KTV phụ trách công việc | Hiện có · MF03-21 |
 | POST `M/{id}/quantity-review`, `M/{id}/versions` | Phiên bản đề nghị, quyết định hoặc nội dung sửa → giữ lượng, trả hoặc nộp lại cùng phiếu | Admin duyệt/trả, KTV được giao sửa | Hiện có · MF03-18 |
 | POST `M/{id}/serials`, `…/issue-review` | Khai đủ serial → trả danh sách hoặc xuất toàn bộ | KTV khai, Admin quyết định | Đã triển khai MF03-19 |
 | POST `M/{id}/cancel` | Revision của phiếu, lý do → giải phóng vật tư chưa xuất | Admin hoặc KTV đang phụ trách | Đã triển khai MF03-20 |
