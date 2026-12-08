@@ -118,5 +118,77 @@
     "anchor": "    await expect(page.getByText('Advice provided; case resolved', { exact: true })).toBeVisible()",
     "code": "",
     "when": null
+  },
+  {
+    "path": "e2e/crop-support.spec.js",
+    "tc": "TC-243",
+    "after": 44,
+    "anchor": "  const adminUi = await login(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD)",
+    "code": "  const badLogin = await request.post(api + '/api/auth/login', { data: { email: owner.email, password: 'Invalid-fixture-password-999!' } })\n  expect(badLogin.ok()).toBe(false)\n  expect((await badLogin.json()).data?.accessToken).toBeFalsy()\n  for (const account of [ownerUi, engineerUi, adminUi]) await expect(account.page).toHaveURL(/\\/app\\//)",
+    "when": null
+  },
+  {
+    "path": "e2e/crop-support.spec.js",
+    "tc": "TC-221",
+    "after": 149,
+    "anchor": "    await expect(notifications.locator('.notification-row[data-unread=true]')).toHaveCount(0)",
+    "code": "    await page.getByRole('link', { name: 'Crop seasons', exact: true }).click()\n    for (const [name, zero] of [['R5 unknown outcome', false], ['R5 actual zero', true]]) {\n      await page.getByRole('button', { name: 'Create season', exact: true }).click()\n      await page.getByRole('combobox', { name: 'Farm', exact: true }).selectOption(String(farm.id))\n      await page.getByLabel('Season name', { exact: true }).fill(name)\n      await page.getByLabel('Crop', { exact: true }).fill('Rice')\n      await page.getByRole('button', { name: 'Save season', exact: true }).click()\n      await page.getByRole('button', { name: 'Complete season', exact: true }).click()\n      if (zero) await page.getByLabel('Yield (kg)', { exact: true }).fill('0')\n      const completed = page.waitForResponse(r => r.request().method() === 'POST' && /\\/api\\/crop-seasons\\/\\d+\\/complete$/.test(r.url()))\n      await page.getByRole('button', { name: 'Confirm completion' }).click()\n      const completion = await completed\n      expect(completion.ok(), await completion.text()).toBeTruthy()\n      const result = (await completion.json()).data\n      expect(result.status).toBe('COMPLETED')\n      expect(result.yieldKg).toBe(zero ? 0 : null)\n      expect(result.totalCostVnd).toBeNull()\n      const persisted = await request.get(api + '/api/crop-seasons/' + result.id, { headers: { Authorization: 'Bearer ' + ownerAuth.accessToken } })\n      expect(persisted.ok()).toBeTruthy()\n      expect((await persisted.json()).data.yieldKg).toBe(zero ? 0 : null)\n    }",
+    "when": null
+  },
+  {
+    "path": "e2e/crop-support.spec.js",
+    "tc": "TC-177",
+    "after": 149,
+    "anchor": "    await expect(notifications.locator('.notification-row[data-unread=true]')).toHaveCount(0)",
+    "code": "    await page.goto('/app/uav-services')\n    await page.getByRole('button', { name: 'Yêu cầu dịch vụ UAV', exact: true }).click()\n    const serviceForm = page.getByRole('form', { name: 'Yêu cầu dịch vụ UAV' })\n    await serviceForm.locator('select[name=\"farmId\"]').selectOption(String(farm.id))\n    await serviceForm.getByRole('radio', { name: 'Quay video' }).check()\n    const localStart = new Date(Date.now() + 86400000 + 7*3600000)\n    const localEnd = new Date(localStart.getTime() + 3600000)\n    await serviceForm.locator('input[name=\"desiredStartAt\"]').fill(localStart.toISOString().slice(0,16))\n    await serviceForm.locator('input[name=\"desiredEndAt\"]').fill(localEnd.toISOString().slice(0,16))\n    await serviceForm.locator('textarea[name=\"notes\"]').fill('R5 scoped browser request')\n    const sent = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/uav-services'))\n    await serviceForm.getByRole('button', { name: 'Gửi yêu cầu UAV' }).click()\n    const created = await sent\n    expect(created.ok(), await created.text()).toBeTruthy()\n    const service = (await created.json()).data\n    const serviceId = service.id ?? service\n    await expect(page.getByRole('heading', { name: 'Dịch vụ UAV #' + serviceId })).toBeVisible()\n    const serviceDetail = await request.get(api + '/api/uav-services/' + serviceId, { headers: { Authorization: 'Bearer ' + ownerAuth.accessToken } })\n    expect(serviceDetail.ok()).toBeTruthy()\n    expect((await serviceDetail.json()).data).toMatchObject({ farmId: farm.id, zoneId: null, type: 'VIDEO', status: 'SUBMITTED', notes: 'R5 scoped browser request' })",
+    "when": null
+  },
+  {
+    "path": "e2e/complete-service.js",
+    "tc": null,
+    "after": 96,
+    "anchor": "  await owner.getByLabel('Incident description').fill('Mất kết nối UAV tại điểm kiểm tra nguồn điện.')",
+    "code": "  await owner.getByLabel('Add evidence images').setInputFiles({ name: 'incident.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=', 'base64') })\n  await expect(owner.getByAltText('Evidence image 1')).toBeVisible()",
+    "when": null
+  },
+  {
+    "path": "e2e/complete-service.js",
+    "tc": "TC-197",
+    "after": 101,
+    "anchor": "  const admin = await staff(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD)",
+    "code": "  const incidentRecord = await body(await request.get(origin + '/api/device-incidents/' + incidentId, { headers }))\n  expect(incidentRecord).toMatchObject({ id: incidentId, description: 'Mất kết nối UAV tại điểm kiểm tra nguồn điện.', status: 'OPEN', serviceJobId: null })\n  expect(incidentRecord.images).toHaveLength(1)\n  expect(incidentRecord.images[0].contentType).toBe('image/png')\n  expect(incidentRecord.installedDevice.serial).toBe(device.serial)",
+    "when": null
+  },
+  {
+    "path": "e2e/complete-service.js",
+    "tc": "TC-301",
+    "after": 128,
+    "anchor": "    await expect(owner.getByRole('region', { name: 'Device incident #' + incidentId, exact: true }).getByText('Resolved', { exact: true })).toBeVisible()",
+    "code": "    const finalIncident = await body(await request.get(origin + '/api/device-incidents/' + incidentId, { headers }))\n    expect(finalIncident.serviceJobId).toBe(jobId)\n    expect(finalIncident.status).toBe('RESOLVED')",
+    "when": null
+  },
+  {
+    "path": "e2e/monitoring.spec.js",
+    "tc": null,
+    "after": 29,
+    "anchor": "  expect((await response.json()).data.accepted).toBe(devices.length)",
+    "code": "  const repeatSync = await request.post(base + '/api/device/gateways/' + gateway.id + '/sync', {\n    headers: { 'X-Gateway-Code': gateway.code, 'X-Api-Key': credential.apiKey },\n    data: { batchKey: 'browser-temperature', records: devices.map(d => ({ sensorNodeCode: d.code, channelCode: 'temperature',\n      sourceRecordKey: d.code + '-reading', measuredAt, collectedAt: measuredAt, value: d.value })) },\n  })\n  expect(repeatSync.ok()).toBeTruthy()\n  expect((await repeatSync.json()).data.accepted).toBe(devices.length)\n  const duplicateSync = await request.post(base + '/api/device/gateways/' + gateway.id + '/sync', {\n    headers: { 'X-Gateway-Code': gateway.code, 'X-Api-Key': credential.apiKey },\n    data: { batchKey: 'r5-new-batch-existing-key', records: devices.map(d => ({ sensorNodeCode: d.code, channelCode: 'temperature',\n      sourceRecordKey: d.code + '-reading', measuredAt, collectedAt: measuredAt, value: d.value })) },\n  })\n  expect(duplicateSync.ok()).toBeTruthy()\n  expect((await duplicateSync.json()).data).toMatchObject({accepted: 0, duplicates: devices.length, rejected: 0})",
+    "when": null
+  },
+  {
+    "path": "e2e/monitoring.spec.js",
+    "tc": "TC-164",
+    "after": 84,
+    "anchor": "  }",
+    "code": "  // The replay and separate duplicate-key request above must leave every displayed reading count at one.",
+    "when": null
+  },
+  {
+    "path": "e2e/monitoring.spec.js",
+    "tc": null,
+    "after": 154,
+    "anchor": "    await expect(dashboardZones.getByRole('row').filter({ hasText: 'North orchard' }).getByRole('cell', { name: '27', exact: true })).toHaveCount(3)",
+    "code": "    const latency = []\n    for (let i=0; i<5; i++) {\n      const t0 = performance.now()\n      const result = await request.get(base + '/api/sensor-nodes/' + devices[0].id + '/latest', { headers: { Authorization: 'Bearer ' + token } })\n      const payload = await result.json()\n      latency.push(Math.round(performance.now() - t0))\n      expect(result.ok()).toBeTruthy()\n      expect(Array.isArray(payload.data)).toBeTruthy()\n    }\n    console.log('REPORT5_MEASUREMENT NFR-07 API-latest-ms=' + JSON.stringify(latency))\n    expect(Math.max(...latency)).toBeLessThanOrEqual(3000)\n    await page.goto('/app/sensors/' + devices[0].id)\n    const refreshTable = page.getByRole('table', { name: 'Sensor channels and latest readings' })\n    await expect(refreshTable.getByRole('cell', { name: '32', exact: true })).toBeVisible()\n    const freshnessStart = performance.now()\n    await syncValue(33)\n    const acceptedAt = performance.now()\n    await expect(refreshTable.getByRole('cell', { name: '33', exact: true })).toBeVisible({timeout:10000})\n    const visibleAt = performance.now()\n    console.log('REPORT5_MEASUREMENT NFR-08 accepted-to-visible-ms=' + Math.round(visibleAt-acceptedAt) + ' submit-to-visible-ms=' + Math.round(visibleAt-freshnessStart))\n    expect(visibleAt-acceptedAt).toBeLessThanOrEqual(10000)",
+    "when": null
   }
 ]

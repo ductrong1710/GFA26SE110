@@ -8,7 +8,7 @@ for path in sorted({x["path"] for x in manifest}):
     for c in sorted((x for x in manifest if x["path"]==path),key=lambda x:x["after"],reverse=True):
         i=c["after"]
         assert lines[i-1]==c["anchor"], (path,c["tc"],lines[i-1])
-        marker='console.log("REPORT5_TC_PASS '+c["tc"]+'")'
-        if c["when"]: marker="if ("+c["when"]+") "+marker
-        lines[i:i]=([c["code"]] if c["code"] else [])+["    "+marker]
+        marker=('console.log("REPORT5_TC_PASS '+c["tc"]+'")') if c["tc"] else ""
+        if marker and c["when"]: marker="if ("+c["when"]+") "+marker
+        lines[i:i]=([c["code"]] if c["code"] else [])+(["    "+marker] if marker else [])
     file.write_text("\n".join(lines)+"\n")
