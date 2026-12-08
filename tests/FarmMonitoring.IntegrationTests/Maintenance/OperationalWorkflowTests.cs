@@ -48,6 +48,14 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         await Data(await admin.PostAsJsonAsync($"/api/operations/service-plans/{planId}/review",new{expectedRevision=2,approve=true,note="Method and warranty checked"}));
         await Data(await admin.PutAsJsonAsync($"/api/admin/public-components/{priceId}",new{title="Antenna",body="New price",expectedRevision=2,replacementPriceVnd=300000}));
         var executed=await Data(await technician.PostAsJsonAsync($"/api/operations/service-plans/{planId}/execute",new{expectedRevision=3,signedAgreement=new[]{Image},oldDeviceImages=new[]{Image},newDeviceImages=new[]{Image}}));Assert.Equal(400000,executed[0].GetProperty("totalVnd").GetDecimal());
+        var savedPrices = await db.ServicePlans.Where(p => p.Id == planId).Select(p => p.PriceLinesJson).SingleAsync();
+        using var snapshot = JsonDocument.Parse(savedPrices);
+        var line = Assert.Single(snapshot.RootElement.EnumerateArray());
+        Assert.Equal(200000m, line.GetProperty("UnitPriceVnd").GetDecimal());
+        Assert.Equal(2, line.GetProperty("Quantity").GetInt32());
+        Assert.False(line.GetProperty("Warranty").GetBoolean());
+        Assert.Equal(400000m, line.GetProperty("TotalVnd").GetDecimal());
+        Assert.False(await db.RentalDeviceAssignments.AnyAsync(a => a.UavId == next.Id));
         var report=await Data(await technician.PostAsJsonAsync(path+"/reports",new{expectedRevision=4,cause="Broken antenna",work="Replace and test",components="Antenna",testResults="Passed",notes="Paper signed",connectivityPassed=true,operationPassed=true,signedHandover=new[]{Image}}));
         Assert.Null((await db.RentalDeviceAssignments.AsNoTracking().SingleAsync(x=>x.Id==assignment.Id)).ReturnedAt);
         var reportId=report.GetProperty("id").GetInt32();
@@ -75,6 +83,10 @@ public sealed class OperationalWorkflowTests(ApiFactory factory)
         Assert.Single(await db.ServiceDeviceReplacements.Where(x=>x.JobId==job.Id).ToArrayAsync());
         await Data(await admin.GetAsync($"/api/operations/device-history?code={old.Code}"));
         var successor = await db.ServiceDeviceReplacements.Where(x => x.JobId == job.Id).Select(x => x.NewAssignmentId).SingleAsync();
+        var newAssignment = await db.RentalDeviceAssignments.AsNoTracking().SingleAsync(a => a.Id == successor);
+        Assert.Equal(assignment.ContractId, newAssignment.ContractId);
+        Assert.Equal(next.Id, newAssignment.UavId);
+        Assert.Null(newAssignment.ReturnedAt);
         var reopen = new { type = "REPAIR", technicianId = techId, scheduledAt = DateTimeOffset.UtcNow.AddDays(3),
             expectedRevision = approved.GetProperty("revision").GetInt32(), note = "Reinspect replacement equipment", reopen = true };
         await db.RentalDeviceAssignments.Where(x => x.Id == successor).ExecuteUpdateAsync(x => x.SetProperty(a => a.ReturnedAt, DateTimeOffset.UtcNow));

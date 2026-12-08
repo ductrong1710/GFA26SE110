@@ -2995,6 +2995,8 @@ KTV được giao nộp báo cáo sau khi phương án dịch vụ đã thực h
 
 **Căn cứ kiểm tra source.** ServiceReportRepository, MaintenanceSchedulerWorker; ServiceReport và MaintenanceSchedule; ServiceReportsController và MaintenanceSchedulesController; MaintenanceSchedulesPage.jsx; OperationalWorkflowTests.cs, service-reports.test.jsx.
 
+**Kiểm chứng ngày 08/12/2026.** Hai ca API với PostgreSQL tạm kiểm riêng lỗi kết nối và lỗi vận hành. Trong cả hai ca, bản bị trả giữ nguyên lý do, bản đã sửa cần đúng chủ hợp đồng xác nhận lại và chỉ một lần duyệt cuối đóng công việc. [Kết quả MF03-15 và ca thay thiết bị theo hợp đồng giấy](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-15)
+
 <a id="uc-029"></a>
 
 ### MF01-UC-029 · Thông báo, email và lịch sử

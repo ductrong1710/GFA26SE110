@@ -307,6 +307,18 @@ Checkout Backend lúc rà soát còn có thay đổi B9.8 đang làm. `Installat
 
 **Kiểm chứng ngày 08/12/2026.** 17/17 ca Vitest Frontend đạt với API mô phỏng, gồm giữ ảnh và nội dung báo cáo sau `409`, gửi lại theo revision vừa đọc và giữ ghi chú đúng bản. Ca Edge `service-report-review.spec.js` đạt với API mô phỏng, gồm đổi giá niêm yết, dòng bảo hành, yêu cầu chữ ký, hai phép kiểm và bản bị trả. Đã kiểm màn quyết định ở 1440, 768 và 390 px.
 
+<a id="mf03-15"></a>
+
+#### MF03-15 · Kiểm chứng từ phương án tới đóng công việc · `TESTED`
+
+**Bằng chứng ngày 08/12/2026.** 3/3 ca tích hợp gọi API với PostgreSQL tạm và TestMailbox. Đối chiếu phản hồi với dữ liệu lưu trong cùng ca.
+
+- **Sửa theo hợp đồng điện tử, hai ca.** Chủ hợp đồng báo sự cố theo serial đang thuê. KTV được giao sửa tại chỗ, dùng thỏa thuận và biên bản đã ký. KTV khác bị từ chối lập phương án. Đề xuất thay thiết bị bị từ chối. Thiếu chữ ký thì chưa thể thực hiện hoặc nộp báo cáo.
+- **Trả rồi nộp lại.** Mỗi ca kiểm riêng một lỗi, kết nối hoặc vận hành. Kể cả khi Owner đã xác nhận, Admin vẫn phải trả báo cáo chưa đạt kèm lý do để KTV sửa. Owner khác cùng Farm không thể xác nhận. Owner và Admin đều bị từ chối khi chọn bản cũ. DB giữ hai kết quả kiểm tra và lý do của bản 1. Chỉ bản 2 được duyệt sau khi Owner xác nhận lại. DB có đúng một lần đóng việc, sự cố `RESOLVED` và liên kết lắp đặt ban đầu. [Ca sửa và nộp lại](../../tests/FarmMonitoring.IntegrationTests/Maintenance/DeviceIncidentTests.ServiceReview.cs)
+- **Thay theo hợp đồng giấy, một ca.** Sau khi giá niêm yết đổi, hai linh kiện vẫn tính theo đơn giá 200.000 VNĐ đã chốt. Lượt cấp cũ còn hiệu lực qua bước thực hiện. Hai yêu cầu duyệt đồng thời cho một kết quả thành công và một phản hồi `409`. DB có một lần thay, lượt cấp cũ đã trả và lượt cấp mới còn hiệu lực trong cùng hợp đồng. [Ca giá chụp và thay thiết bị](../../tests/FarmMonitoring.IntegrationTests/Maintenance/OperationalWorkflowTests.cs)
+
+Frontend đạt 6/6 ca Vitest dùng API mô phỏng trong hai nhóm `service-replacement` và `service-reports`. Nghiệm thu trình duyệt theo ba vai trò đến khi đóng việc thuộc MF03-30.
+
 ### 6.3. KTV và Admin chuẩn bị thiết bị
 
 1. KTV đề xuất các dòng SKU và lượng cần dùng, lượng dự phòng có lý do, và vật tư nếu có trong danh mục hiện hành. Gắn yêu cầu với đúng chuyến, HQ/kho và người nhận. Nếu chỉ kiểm tra hoặc sửa tại chỗ không cần thiết bị, lưu xác nhận không cần cấp để công tác đi tiếp. Không tạo xuất kho giả cho trường hợp này.
