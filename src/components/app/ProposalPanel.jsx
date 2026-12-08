@@ -3,6 +3,7 @@ import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import EvidenceImages from './EvidenceImages'
 import ApiState from './ApiState'
+import ManagementDialog from './ManagementDialog'
 import { DataTable, SectionCard, StatusBadge, TablePagination } from './ui'
 import { displayVietnameseTime as displayTime, parseVietnamDateTime, formatVnd } from '../../utils/display'
 
@@ -16,7 +17,7 @@ const proposalStatusLabels = {
   SUBMITTED: 'Đã gửi hồ sơ', WAITING_ADMIN: 'Chờ quản trị viên duyệt', RETURNED: 'Đã trả để chỉnh sửa',
 }
 
-export default function ProposalPanel({ consultationId, editable = false, canConfirmDeposit = editable, onSubmitted, focusLatest = false, linked = true, customerName = '', customerEmail = '' }) {
+export default function ProposalPanel({ consultationId, editable = false, canConfirmDeposit = editable, onSubmitted, focusLatest = false, linked = true, customerName = '', customerEmail = '', detailsInDialog = false }) {
   const [page, setPage] = useState(1)
   const [revising, setRevising] = useState(false)
   const [draft, setDraft] = useState(null)
@@ -86,6 +87,47 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
   const canSubmit = canActOnSelected && editable && selected.status === 'DEPOSIT_CONFIRMED'
   const confirmation = canActOnSelected && selected.status === 'DRAFT' && editable ? 'confirm-plan' :
     canActOnSelected && selected.status === 'PLAN_CONFIRMED' && canConfirmDeposit ? 'confirm-deposit' : null
+  const selectedDetail = selected && <section className="consultation-proposal__detail" aria-label="Chi tiết phương án">
+    <h3>Phiên bản phương án {selected.revision}</h3><StatusBadge status={selected.status} label={proposalStatusLabels[selected.status] ?? 'Không xác định'} />
+    <dl className="consultation-visit__facts">
+      <div><dt>Khảo sát</dt><dd>#{selected.surveyId}</dd></div>
+      {selected.sourceReportId ? <div><dt>Báo cáo đã phê duyệt</dt><dd>#{selected.sourceReportId} · Phiên bản {selected.sourceReportRevision}</dd></div> :
+        <div><dt>Thời hạn thuê</dt><dd>{selected.rentalMonths} tháng</dd></div>}
+      <div><dt>Lịch lắp đặt mong muốn</dt><dd>{selected.requestedInstallationAt ? displayTime(selected.requestedInstallationAt) : 'Chưa ghi nhận'}</dd></div>
+    </dl>
+    {selected.notes && <p>{selected.notes}</p>}
+    {selected.sourceReportId ? <ApprovedRentalDetails proposal={selected} /> : <>
+    <DataTable vietnamese caption="Thiết bị đề xuất" rows={selected.lines} columns={[
+      { key: 'deviceType', header: 'Thiết bị', render: (value, line) => <span><strong>{value}</strong>
+        {line.productName && <small>{line.productName}{line.priceRevision != null && <> · Phiên bản giá {line.priceRevision}</>}</small>}</span> },
+      { key: 'surveyZoneId', header: 'Khu vực khảo sát', render: value => '#' + value },
+      { key: 'installationLocation', header: 'Vị trí lắp đặt' },
+      { key: 'quantity', header: 'Số lượng', align: 'end' },
+      { key: 'monthlyRentVnd', header: 'Đơn giá thuê/tháng', align: 'end', render: value => value == null ? '—' : formatVnd(value) },
+    ]} />
+    {selected.lines.length > 0 && selected.lines.every(line => line.monthlyRentVnd != null) &&
+      <p>Tiền thuê đã thỏa thuận ban đầu: {formatVnd(selected.lines.reduce((sum, line) => sum + line.monthlyRentVnd * line.quantity, 0) * selected.rentalMonths)}</p>}
+    </>}
+    {!selected.sourceReportId && selected.planConfirmedAt && <p>Phương án được xác nhận lúc {displayTime(selected.planConfirmedAt)} bởi người dùng #{selected.planConfirmedByUserId}: {selected.planConfirmationNote}</p>}
+    {selected.depositConfirmedAt && <p>Tiền đặt cọc được xác nhận lúc {displayTime(selected.depositConfirmedAt)} bởi người dùng #{selected.depositConfirmedByUserId}: {selected.depositConfirmationNote}</p>}
+    {!reportRental && focusLatest && editable && latest?.id === selected.id && latestSurvey.data?.items[0] &&
+      latestSurvey.data.items[0].id !== selected.surveyId && <p>Bản khảo sát đã thay đổi. Hãy lập phiên bản phương án mới từ bản khảo sát mới nhất.</p>}
+    {confirmation && <form className="management-form" onSubmit={event => { event.preventDefault(); transition(confirmation) }}><fieldset disabled={pending}>
+      <label>Minh chứng hoặc mã tham chiếu xác nhận<textarea required maxLength={2000} value={note} onChange={event => setNote(event.target.value)} /></label>
+      <button type="submit">{confirmation === 'confirm-plan' ? 'Ghi nhận khách hàng xác nhận phương án' : 'Ghi nhận xác nhận tiền cọc bên ngoài hệ thống'}</button>
+    </fieldset></form>}
+    {selected.dossierReviewNote && <p>Ý kiến của quản trị viên: {selected.dossierReviewNote}</p>}
+    <EvidenceImages vietnamese images={selected.depositBills} />
+    {canSubmit && (<form onSubmit={event => { event.preventDefault(); transition('submit-installation') }}>
+      <fieldset disabled={pending}><legend>Hồ sơ lắp đặt</legend>
+        {!linked && <><p>Quản trị viên sẽ xác minh thông tin trước khi tạo hoặc liên kết tài khoản chủ nông trại và nông trại.</p>
+          <label>Tên tài khoản khách hàng<input required maxLength={150} value={name} onChange={e => setName(e.target.value)} /></label>
+          <label>Email tài khoản khách hàng<input required maxLength={255} type="email" value={email} onChange={e => setEmail(e.target.value)} /></label></>}
+        <label>Ghi chú hồ sơ<textarea required maxLength={2000} value={note} onChange={e => setNote(e.target.value)} /></label>
+        <EvidenceImages vietnamese images={bills} onChange={setBills} onBusyChange={setReading} />
+        <button disabled={reading || !bills.length}>Gửi yêu cầu lắp đặt</button>
+      </fieldset></form>)}
+  </section>
   return <SectionCard className="consultation-proposal" title={confirmation === 'confirm-plan' ? 'Xác nhận phương án' : confirmation === 'confirm-deposit' ? 'Xác nhận tiền cọc' :
     canSubmit ? 'Hồ sơ lắp đặt' : 'Phương án thiết bị'}>
     <ApiState vietnamese {...query} /><ApiState vietnamese {...detail} /><ApiState vietnamese {...latestSurvey} />{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
@@ -117,47 +159,8 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
       <button type="submit" className="app-ui-button app-ui-button--primary" disabled={!survey.data || !!survey.error}>Lưu phiên bản phương án</button>
       <button type="button" onClick={() => { setDraft(null); setError('') }}>Hủy bản nháp phương án</button>
     </fieldset></form>}
-    {selected && <section className="consultation-proposal__detail" aria-label="Chi tiết phương án">
-      <h3>Phiên bản phương án {selected.revision}</h3><StatusBadge status={selected.status} label={proposalStatusLabels[selected.status] ?? 'Không xác định'} />
-      <dl className="consultation-visit__facts">
-        <div><dt>Khảo sát</dt><dd>#{selected.surveyId}</dd></div>
-        {selected.sourceReportId ? <div><dt>Báo cáo đã phê duyệt</dt><dd>#{selected.sourceReportId} · Phiên bản {selected.sourceReportRevision}</dd></div> :
-          <div><dt>Thời hạn thuê</dt><dd>{selected.rentalMonths} tháng</dd></div>}
-        <div><dt>Lịch lắp đặt mong muốn</dt><dd>{selected.requestedInstallationAt ? displayTime(selected.requestedInstallationAt) : 'Chưa ghi nhận'}</dd></div>
-      </dl>
-      {selected.notes && <p>{selected.notes}</p>}
-      {selected.sourceReportId ? <ApprovedRentalDetails proposal={selected} /> : <>
-      <DataTable vietnamese caption="Thiết bị đề xuất" rows={selected.lines} columns={[
-        { key: 'deviceType', header: 'Thiết bị', render: (value, line) => <><strong>{value}</strong>
-          {line.productName && <small>{line.productName}{line.priceRevision != null && <> · Phiên bản giá {line.priceRevision}</>}</small>}</> },
-        { key: 'surveyZoneId', header: 'Khu vực khảo sát', render: value => '#' + value },
-        { key: 'installationLocation', header: 'Vị trí lắp đặt' },
-        { key: 'quantity', header: 'Số lượng', align: 'end' },
-        { key: 'monthlyRentVnd', header: 'Đơn giá thuê/tháng', align: 'end', render: value => value == null ? '—' : formatVnd(value) },
-      ]} />
-      {selected.lines.length > 0 && selected.lines.every(line => line.monthlyRentVnd != null) &&
-        <p>Tiền thuê đã thỏa thuận ban đầu: {formatVnd(selected.lines.reduce((sum, line) => sum + line.monthlyRentVnd * line.quantity, 0) * selected.rentalMonths)}</p>}
-      </>}
-      {!selected.sourceReportId && selected.planConfirmedAt && <p>Phương án được xác nhận lúc {displayTime(selected.planConfirmedAt)} bởi người dùng #{selected.planConfirmedByUserId}: {selected.planConfirmationNote}</p>}
-      {selected.depositConfirmedAt && <p>Tiền đặt cọc được xác nhận lúc {displayTime(selected.depositConfirmedAt)} bởi người dùng #{selected.depositConfirmedByUserId}: {selected.depositConfirmationNote}</p>}
-      {!reportRental && focusLatest && editable && latest?.id === selected.id && latestSurvey.data?.items[0] &&
-        latestSurvey.data.items[0].id !== selected.surveyId && <p>Bản khảo sát đã thay đổi. Hãy lập phiên bản phương án mới từ bản khảo sát mới nhất.</p>}
-      {confirmation && <form className="management-form" onSubmit={event => { event.preventDefault(); transition(confirmation) }}><fieldset disabled={pending}>
-        <label>Minh chứng hoặc mã tham chiếu xác nhận<textarea required maxLength={2000} value={note} onChange={event => setNote(event.target.value)} /></label>
-        <button type="submit">{confirmation === 'confirm-plan' ? 'Ghi nhận khách hàng xác nhận phương án' : 'Ghi nhận xác nhận tiền đặt cọc bên ngoài hệ thống'}</button>
-      </fieldset></form>}
-      {selected.dossierReviewNote && <p>Ý kiến của quản trị viên: {selected.dossierReviewNote}</p>}
-      <EvidenceImages vietnamese images={selected.depositBills} />
-      {canSubmit && (<form onSubmit={event => { event.preventDefault(); transition('submit-installation') }}>
-        <fieldset disabled={pending}><legend>Hồ sơ lắp đặt</legend>
-          {!linked && <><p>Quản trị viên sẽ xác minh thông tin trước khi tạo hoặc liên kết tài khoản chủ nông trại và nông trại.</p>
-            <label>Tên tài khoản khách hàng<input required maxLength={150} value={name} onChange={e => setName(e.target.value)} /></label>
-            <label>Email tài khoản khách hàng<input required maxLength={255} type="email" value={email} onChange={e => setEmail(e.target.value)} /></label></>}
-          <label>Ghi chú hồ sơ<textarea required maxLength={2000} value={note} onChange={e => setNote(e.target.value)} /></label>
-          <EvidenceImages vietnamese images={bills} onChange={setBills} onBusyChange={setReading} />
-          <button disabled={reading || !bills.length}>Gửi yêu cầu lắp đặt</button>
-        </fieldset></form>)}
-    </section>}
+    {detailsInDialog && selected && <ManagementDialog title={`Chi tiết phương án · Phiên bản ${selected.revision}`} description="Thông tin thiết bị, khu vực, thời hạn và các xác nhận đã lưu." onClose={() => setSelectedId(null)} className="proposal-version-dialog">{selectedDetail}</ManagementDialog>}
+    {!detailsInDialog && selectedDetail}
     <ProposalVersions collapsed={focusLatest}>
       {latest && selectedId && selectedId !== latest.id && <button type="button" onClick={() => open(latest.id)}>Về phương án mới nhất</button>}
       {editable && !reportRental && latest && !['SUBMITTED', 'WAITING_ADMIN', 'RETURNED'].includes(latest.status) &&
@@ -167,7 +170,7 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
     <DataTable vietnamese caption="Các phiên bản phương án" loading={query.loading} rows={query.data?.items ?? []} columns={[
       { key: 'revision', header: 'Phiên bản' }, { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={proposalStatusLabels[value] ?? 'Không xác định'} /> },
       { key: 'createdAt', header: 'Ngày ghi nhận', render: displayTime },
-      { key: 'action', header: 'Thao tác', render: (_, row) => <button disabled={pending} onClick={() => open(row.id)}>Xem phiên bản phương án {row.revision}</button> },
+      { key: 'action', header: 'Thao tác', render: (_, row) => <button disabled={pending} onClick={() => open(row.id)}>{detailsInDialog ? `Xem phương án ${row.revision}` : `Xem phiên bản phương án ${row.revision}`}</button> },
     ]} footer={(query.data?.pagination?.totalItems ?? 0) > 0 && <TablePagination page={page} totalPages={query.data?.pagination?.totalPages} pageSize={query.data?.pagination?.pageSize} totalItems={query.data?.pagination?.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang các phiên bản phương án" />} />
     </ProposalVersions>
   </SectionCard>

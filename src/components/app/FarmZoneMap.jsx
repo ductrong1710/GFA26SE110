@@ -1,9 +1,9 @@
 import { useId } from 'react'
 import GeographicFarmMap from './GeographicFarmMap'
 
-export default function FarmZoneMap({ farm, zones, selectedZoneId, onSelect, nodes, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails }) {
+export default function FarmZoneMap({ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false }) {
   const patternId = useId()
-  if (acceptance || reference || farm?.boundary || zones.some(zone => zone.boundary)) return <GeographicFarmMap {...{ farm, zones, selectedZoneId, onSelect, nodes, acceptance, reference, placement, activePointId, onPointSelect, livePointDetails }} />
+  if (acceptance || reference || farm?.boundary || zones.some(zone => zone.boundary)) return <GeographicFarmMap {...{ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm, showZonePicker, lockToBounds }} />
   const rows = Math.ceil(zones.length / 2)
   return <div className="farm-zone-map">
     <svg viewBox={`0 0 660 ${Math.max(250, rows * 160 + 40)}`} role="group" aria-label="Sơ đồ khu vực canh tác">
@@ -16,13 +16,13 @@ export default function FarmZoneMap({ farm, zones, selectedZoneId, onSelect, nod
           <rect x={x} y={y} width="290" height="130" rx="12" fill={zone.id === selectedZoneId ? '#dcebd4' : '#edf2e5'} stroke={zone.id === selectedZoneId ? '#176346' : '#b6c6ae'} strokeWidth={zone.id === selectedZoneId ? 3 : 1} />
           <rect x={x} y={y} width="290" height="130" rx="12" fill={`url(#${patternId})`} />
           <text x={x + 18} y={y + 30} className="farm-map-name">{zone.name.length > 30 ? `${zone.name.slice(0, 29)}…` : zone.name}</text>
-          <text x={x + 18} y={y + 54} className="farm-map-caption">{zone.areaHectares} ha · {zoneNodes.length} cảm biến</text>
-          {zoneNodes.slice(0, 12).map((node, nodeIndex) => <circle key={node.id} cx={x + 25 + nodeIndex % 8 * 32} cy={y + 84 + Math.floor(nodeIndex / 8) * 22} r="6" fill={!node.isActive ? '#718078' : node.status === 'ONLINE' ? '#176346' : '#b42318'} stroke="white" strokeWidth="2"><title>{node.deviceCode}: {node.isActive ? node.status : 'DISABLED'}</title></circle>)}
+          <text x={x + 18} y={y + 54} className="farm-map-caption">{zone.areaHectares} ha · {zoneNodes.length} thiết bị</text>
+          {zoneNodes.slice(0, 12).map((node, nodeIndex) => <circle key={node.id} cx={x + 25 + nodeIndex % 8 * 32} cy={y + 84 + Math.floor(nodeIndex / 8) * 22} r="6" fill={!node.isActive ? '#718078' : node.status === 'ONLINE' ? '#176346' : '#b42318'} stroke="white" strokeWidth="2"><title>{node.deviceCode}: {node.isActive ? node.status : 'DISABLED'}{(nodeDetails?.[node.id] ?? []).map(reading => ` · ${reading.type.name}: ${reading.value} ${reading.type.unit}`).join('')}</title></circle>)}
         </g>
       })}
       {!zones.length && <text x="330" y="125" textAnchor="middle" className="farm-map-caption">Nông trại này chưa có khu vực</text>}
     </svg>
-    <p>Ranh giới minh họa · Xanh lá: trực tuyến · Đỏ: mất kết nối · Xám: đã tắt · Chọn khu vực để xem chi tiết</p>
+    <p>Ranh giới minh họa · Xanh lá: trực tuyến · Đỏ: mất kết nối · Xám: đã tắt · Chọn khu vực để lọc dữ liệu</p>
   </div>
 }
 

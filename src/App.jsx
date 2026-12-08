@@ -26,6 +26,7 @@ import PublicLayout from './layouts/PublicLayout'
 import AppShell from './layouts/AppShell'
 import DashboardPage from './pages/app/DashboardPage'
 import FarmsPage from './pages/app/FarmsPage'
+import FarmSurveyDetailPage from './pages/app/FarmSurveyDetailPage'
 import CropConversionsPage from './pages/app/CropConversions'
 import ServicePricingPage from './pages/app/ServicePricingPage'
 import SiteVisitOfficesPage from './pages/app/SiteVisitOfficesPage'
@@ -68,6 +69,7 @@ const NotificationsPage = lazy(() => import('./pages/app/NotificationsPage'))
 const applicationPages = { notifications: <NotificationsPage />, 'uav-services': <UavServicesPage />, 'my-consultations': <OwnerConsultationsPage />, 'my-consultations/new': <NewGardenConsultation />,
   'device-incidents/new': <DeviceIncidentsPage create />, 'device-incidents/:id': <DeviceIncidentsPage />,
   'my-consultations/:id': <OwnerConsultationDetail />,
+  'farms/:farmId/surveys/:consultationId': <FarmSurveyDetailPage />,
   'system/company': <RentalContractSettings />, 'system/contract-terms': <RentalContractSettings />,
   'installation-reports': <InstallationReportsAdminPage />, 'installation-reports/:jobId/:reportId': <InstallationReportAdminDetailPage />,
   'installation-jobs/:jobId/devices/:serialId/placement': <InstallationWorkspacePage devicePlacement />,

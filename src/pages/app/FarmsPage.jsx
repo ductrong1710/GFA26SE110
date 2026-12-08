@@ -1,13 +1,16 @@
 import FarmAccess from '../../components/app/FarmAccess'
 import FarmSurveys from '../../components/app/FarmSurveys'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { PERMISSIONS } from '../../config/permissions'
-import { useOperations } from '../../context/OperationsContext'
-import { PageHeader, SectionCard, EmptyState, StatusBadge } from '../../components/app/ui'
-import FarmRecordDialog from '../../components/app/FarmRecordDialog'
+import { ROLES } from '../../config/roles'
+import { PageHeader, SectionCard, EmptyState, StatusBadge, DataTable } from '../../components/app/ui'
+import ApiState from '../../components/app/ApiState'
 import FarmZoneMap from '../../components/app/FarmZoneMap'
+import { useAnalytics } from '../../services/api/useAnalytics'
+import { ANALYTICS_DEFAULT_RANGE, selectAnalytics, formatMetric, readingThreshold } from '../../services/api/analytics'
+import { displayTime } from '../../utils/display'
 import { RentalSupplementZoneAction } from './RentalSupplements'
 import { CropConversionZoneAction } from './CropConversions'
 import { ZoneExpansionFarmAction, ZoneExpansionLinks } from './ZoneExpansion'
@@ -16,81 +19,127 @@ import '../../styles/admin-workspace.css'
 
 export default function FarmsPage() {
   const { currentFarm, selectFarm, farmWorkspace, changeFarmRecord } = useOutletContext()
-  const { can } = useAuth()
-  const { operations } = useOperations()
-  const { sensorNodes } = operations
-  const canManage = can(PERMISSIONS.FARMS_MANAGE)
-  const [params, setParams] = useSearchParams()
+  const { can, activeRole } = useAuth()
+  const administrator = activeRole === ROLES.ADMINISTRATOR
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedFarmId = Number(searchParams.get('farmId'))
   const [selectedZoneId, setSelectedZoneId] = useState(null)
-  const [dialog, setDialog] = useState(null)
-  const [notice, setNotice] = useState('')
   const { farms, zones } = farmWorkspace
-  const farm = farms.find(({ id }) => id === (params.has('farmId') ? Number(params.get('farmId')) : currentFarm.id))
-  const farmZones = zones.filter(({ farmId }) => farmId === farm?.id)
-  const zone = params.has('zoneId') ? farmZones.find(({ id }) => id === Number(params.get('zoneId')))
+  const selectedFarmId = searchParams.has('farmId') ? requestedFarmId : administrator ? null : currentFarm.id
+  const farm = farms.find(({ id }) => id === selectedFarmId)
+  const farmZones = useMemo(() => zones.filter(({ farmId }) => farmId === farm?.id), [zones, farm?.id])
+  const zone = searchParams.has('zoneId') ? farmZones.find(({ id }) => id === Number(searchParams.get('zoneId')))
     : farmZones.find(({ id }) => id === selectedZoneId) ?? farmZones[0]
   useEffect(() => {
-    if (params.has('farmId') && farm && farm.id !== currentFarm.id) selectFarm(farm.id)
-  }, [params, farm, currentFarm.id, selectFarm])
-  function choose(farmId, zoneId) {
-    selectFarm(farmId)
-    setSelectedZoneId(zoneId)
-    if (params.has('farmId') || params.has('zoneId')) setParams(zoneId ? { farmId, zoneId } : { farmId }, { replace: true })
-  }
-  const zoneNodes = sensorNodes.filter(({ zoneId }) => zoneId === zone?.id)
-  const openDialog = (kind, record) => { if (canManage) setDialog({ kind, record }) }
-  const save = async (values) => {
-    if (!canManage) throw new Error('Vai trò này chỉ có quyền xem.')
-    const next = await changeFarmRecord({ kind: dialog.kind, id: dialog.record?.id, values })
-    if (!dialog.record) {
-      if (dialog.kind === 'farm') choose(next.farms.at(-1).id, null)
-      else { const added = next.zones.at(-1); choose(added.farmId, added.id) }
-    }
-    setNotice(`Đã lưu ${dialog.kind === 'farm' ? 'Nông trại' : 'Khu vực'}.`)
-    setDialog(null)
-  }
+    if (searchParams.has('farmId') && farm && farm.id !== currentFarm.id) selectFarm(farm.id)
+  }, [searchParams, farm, currentFarm.id, selectFarm])
+  const analyticsQuery = useAnalytics(farm?.id)
+  const farmNodes = useMemo(() => analyticsQuery.data?.sensorNodes ?? [], [analyticsQuery.data?.sensorNodes])
+  const zoneNodes = useMemo(() => farmNodes.filter(({ zoneId }) => zoneId === zone?.id), [farmNodes, zone?.id])
+  const handleZoneSelect = useCallback(id => {
+    setSelectedZoneId(id)
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous)
+      next.set('farmId', String(farm.id))
+      next.set('zoneId', String(id))
+      return next
+    }, { replace: true })
+  }, [farm?.id, setSearchParams])
+  const analytics = useMemo(() => analyticsQuery.data && farm ? selectAnalytics(analyticsQuery.data, farmWorkspace, {
+    ...(analyticsQuery.range ?? ANALYTICS_DEFAULT_RANGE), farmId: farm.id, zoneId: '', typeId: '',
+  }) : null, [analyticsQuery.data, analyticsQuery.range, farmWorkspace, farm?.id])
+  const latestByChannel = useMemo(() => new Map((analytics?.latest ?? []).map(reading => [reading.sensorChannelId, reading])), [analytics?.latest])
+  const nodeDetails = useMemo(() => Object.fromEntries(farmNodes.map(node => [node.id, (analytics?.latest ?? []).filter(reading => reading.node.id === node.id)])), [farmNodes, analytics?.latest])
+  const farmColumns = [
+    { key: 'name', header: 'Nông trại', render: (_, item) => <span className="farm-table-name">{item.name}</span> },
+    { key: 'description', header: 'Địa chỉ / mô tả', render: value => value || 'Chưa có thông tin' },
+    { key: 'zones', header: 'Khu vực', render: (_, item) => `${zones.filter(({ farmId }) => farmId === item.id).length} khu vực` },
+    { key: 'area', header: 'Diện tích', render: (_, item) => item.areaHectares == null ? '—' : `${item.areaHectares.toLocaleString('vi-VN', { maximumFractionDigits: 4 })} ha` },
+    { key: 'status', header: 'Trạng thái', render: (_, item) => <StatusBadge status={item.isActive ? 'SUCCESS' : 'INFO'} label={item.isActive ? 'Đang hoạt động' : 'Chưa kích hoạt'} /> },
+    { key: 'actions', header: 'Thao tác', render: (_, item) => <button type="button" className="app-ui-button farm-table-view-button" onClick={() => { selectFarm(item.id); setSelectedZoneId(null); setSearchParams({ farmId: String(item.id) }) }}>Xem chi tiết</button> },
+  ]
   return <div className="app-ui farms-page">
-    <PageHeader eyebrow="DANH MỤC NÔNG TRẠI" title="Nông trại và khu vực" description="Xem nông trại, khu vực canh tác và phạm vi đo của cảm biến."
-      actions={canManage ? <><button className="app-ui-button" onClick={() => openDialog('farm')}>+ Thêm nông trại</button><button className="app-ui-button app-ui-button--primary" disabled={!farm} onClick={() => openDialog('zone')}>+ Thêm khu vực</button></> : <StatusBadge status="INFO" label="Chỉ có quyền xem" />} />
-    <p className="admin-scope-note">Các nông trại và khu vực bạn có quyền truy cập.</p>
-    {notice && <p className="farm-success" role="status">{notice}</p>}
-    <div className="farms-layout">
-      <SectionCard title="Danh sách nông trại" description={`${farms.length} nông trại · ${zones.length} khu vực`} className="farm-hierarchy">
-        <nav aria-label="Danh sách nông trại và khu vực"><ul>{farms.map((item) => <li key={item.id}>
-          <button className="farm-tree-farm" aria-current={farm?.id === item.id ? 'true' : undefined} onClick={() => choose(item.id, null)}>{item.name}<small>{zones.filter(({ farmId }) => farmId === item.id).length} zones</small></button>
-          <ul>{zones.filter(({ farmId }) => farmId === item.id).map((child) => <li key={child.id}><button className="farm-tree-zone" aria-current={zone?.id === child.id ? 'true' : undefined} onClick={() => choose(item.id, child.id)}>{child.name}</button></li>)}</ul>
-        </li>)}</ul></nav>
-        {!farms.length && <EmptyState title="Chưa có nông trại" />}
+    <PageHeader eyebrow={farm ? 'CHI TIẾT NÔNG TRẠI' : 'DANH MỤC NÔNG TRẠI'} title="Nông trại và khu vực"
+      description={farm ? 'Thông tin ranh giới, khu vực canh tác và báo cáo của nông trại đã chọn.' : 'Tra cứu danh sách nông trại; chọn một dòng để xem bản đồ, khu vực và báo cáo.'}
+      actions={administrator && farm && <button type="button" className="app-ui-button" onClick={() => { setSelectedZoneId(null); setSearchParams({}) }}>Quay lại danh sách</button>} />
+    {(!administrator || !farm) && <SectionCard title="Danh sách nông trại" description={`${farms.length} nông trại · ${zones.length} khu vực`}>
+      <DataTable vietnamese caption="Danh sách nông trại" columns={farmColumns} rows={farms} clientPageSize={8} />
+    </SectionCard>}
+    {farm ? <>
+      <SectionCard title={farm.name} description={farm.description || 'Chưa có địa chỉ hoặc mô tả'}
+        actions={<StatusBadge status={farm.isActive ? 'SUCCESS' : 'INFO'} label={farm.isActive ? 'Đang hoạt động' : 'Chưa kích hoạt'} />}>
+        <div className="farm-summary-grid">
+          <div><span>Khu vực</span><strong>{farmZones.length}</strong></div>
+          <div><span>Diện tích</span><strong>{farm.areaHectares == null ? 'Chưa ghi nhận' : `${farm.areaHectares.toLocaleString('vi-VN', { maximumFractionDigits: 4 })} ha`}</strong></div>
+          <div><span>Ranh giới</span><strong>{farm.boundaryReference ? 'Đang tham khảo' : farm.boundary ? 'Đã ghi nhận' : 'Chưa ghi nhận'}</strong></div>
+        </div>
+        {farm.boundaryReference && <p className="farm-boundary-note">Ranh giới khảo sát chỉ mang tính tham khảo, chưa được kích hoạt.</p>}
+        {can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive && <Link to={'/app/device-incidents/new?farmId=' + farm.id}>Báo sự cố tại nông trại</Link>}
+        <div className="farm-monitoring-layout">
+          <section className="farm-monitoring-panel" aria-label="Dữ liệu cảm biến theo Zone">
+            <div className="farm-monitoring-panel__header"><div><h3>Zone và cảm biến</h3><p>Chọn một Zone để lọc thiết bị và số đo mới nhất.</p></div>
+              <button type="button" className="app-ui-button" disabled={analyticsQuery.loading} onClick={analyticsQuery.reload}>Làm mới</button></div>
+            <div className="farm-zone-tabs" role="tablist" aria-label="Chọn Zone để xem dữ liệu">
+              {farmZones.map((item, index) => <button type="button" role="tab" className="farm-zone-tabs__item" key={item.id}
+                id={`farm-zone-tab-${item.id}`} aria-controls={`farm-zone-panel-${item.id}`} aria-selected={item.id === zone?.id}
+                tabIndex={item.id === zone?.id ? 0 : -1} onClick={() => handleZoneSelect(item.id)}
+                onKeyDown={event => {
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                  event.preventDefault()
+                  const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? farmZones.length - 1
+                    : (index + (event.key === 'ArrowRight' ? 1 : -1) + farmZones.length) % farmZones.length
+                  const nextZone = farmZones[nextIndex]
+                  handleZoneSelect(nextZone.id)
+                  document.getElementById(`farm-zone-tab-${nextZone.id}`)?.focus()
+                }}>
+                <span><strong>{item.name}</strong><small>{item.areaHectares == null ? 'Chưa rõ diện tích' : `${item.areaHectares.toLocaleString('vi-VN', { maximumFractionDigits: 4 })} ha`}</small></span>
+                <span className="farm-zone-tabs__count">{farmNodes.filter(node => node.zoneId === item.id).length}</span>
+              </button>)}
+              {!farmZones.length && <EmptyState title="Chưa có Zone" description="Các khu vực khảo sát và lắp đặt sẽ xuất hiện tại đây." />}
+            </div>
+            <ApiState vietnamese {...analyticsQuery} />
+            {zone && <div className="farm-zone-reading-list" role="tabpanel" id={`farm-zone-panel-${zone.id}`} aria-labelledby={`farm-zone-tab-${zone.id}`} aria-label={`Cảm biến tại ${zone.name}`}>
+              <div className="farm-zone-reading-list__title"><div><h4>{zone.name} · {zoneNodes.length} thiết bị</h4><p>{zone.description || 'Thông tin cảm biến và số đo mới nhất'}</p></div>
+                <span>{zoneNodes.filter(({ isActive, status }) => isActive && status === 'ONLINE').length} trực tuyến</span></div>
+              {can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive && <Link to={`/app/device-incidents/new?farmId=${farm.id}&zoneId=${zone.id}`}>Báo sự cố tại khu vực</Link>}
+              {analytics && zoneNodes.length > 0 && zoneNodes.map(node => {
+                const channels = analyticsQuery.data?.sensorChannels.filter(channel => channel.sensorNodeId === node.id) ?? []
+                return <article className="farm-sensor-reading-card" key={node.id}>
+                  <header><div><strong>{node.name || node.deviceCode}</strong><small>{node.deviceCode}</small></div>
+                    <StatusBadge status={!node.isActive ? 'INFO' : node.status === 'ONLINE' ? 'SUCCESS' : 'WARNING'} label={!node.isActive ? 'Đã tắt' : node.status === 'ONLINE' ? 'Trực tuyến' : 'Mất kết nối'} /></header>
+                  {channels.length ? channels.map(channel => {
+                    const reading = latestByChannel.get(channel.id)
+                    const type = analyticsQuery.data?.sensorTypes.find(item => item.id === channel.sensorTypeId)
+                    return <div className="farm-sensor-reading-card__metric" key={channel.id}>
+                      <span>{channel.name || type?.name || channel.channelCode}</span>
+                      <strong>{reading ? `${formatMetric(reading.value, type)} ${type?.unit ?? ''}` : 'Chưa có số đo trong 12 giờ qua'}</strong>
+                      <small>{reading ? `${displayTime(reading.measuredAt)} · ${readingThreshold(reading.value, channel).label}` : 'Chưa nhận dữ liệu gần đây'}</small>
+                    </div>
+                  }) : <p className="farm-sensor-reading-card__empty">Thiết bị chưa có kênh cảm biến được cấu hình.</p>}
+                </article>
+              })}
+              {analytics && !zoneNodes.length && <EmptyState title="Zone chưa có thiết bị được lắp" description="Thiết bị cảm biến sẽ xuất hiện tại đây sau khi KTV hoàn tất lắp đặt và gán thiết bị vào Zone." />}
+            </div>}
+          </section>
+          <section className="farm-monitoring-map" aria-label="Bản đồ ranh giới và thiết bị nông trại">
+            <div className="farm-monitoring-map__header"><div><h3>Bản đồ nông trại</h3><p>Ranh giới Farm, Zone và vị trí lắp thiết bị.</p></div><span>{farmZones.length} Zone</span></div>
+            <FarmZoneMap farm={farm} zones={farmZones} selectedZoneId={zone?.id} onSelect={handleZoneSelect} nodes={farmNodes}
+              nodeDetails={nodeDetails} recenterToFarm showZonePicker={false} lockToBounds />
+          </section>
+        </div>
       </SectionCard>
-      <div className="farm-detail-column">
-        {farm ? <>
-          <SectionCard title={farm.name} description={farm.description} actions={canManage ? <button className="app-ui-button" onClick={() => openDialog('farm', farm)}>Chỉnh sửa nông trại</button>
-            : can(PERMISSIONS.RENTAL_SUPPLEMENTS) && <ZoneExpansionFarmAction key={farm.id} farmId={farm.id} />}>
-            {farm.boundaryReference && <p role="status">Ranh giới khảo sát tham khảo – Chưa kích hoạt</p>}
-            {farm.areaHectares != null && <p>Diện tích theo polygon {farm.areaHectares.toLocaleString('vi-VN', { maximumFractionDigits: 4 })} ha</p>}
-            {can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive && <Link to={'/app/device-incidents/new?farmId=' + farm.id}>Báo sự cố tại nông trại</Link>}
-            <FarmZoneMap farm={farm} zones={farmZones} selectedZoneId={zone?.id} onSelect={id => choose(farm.id, id)} nodes={sensorNodes} />
-          </SectionCard>
-          {can(PERMISSIONS.INSTALLATIONS_CONFIRM) && <InstallationAcceptanceTile farmId={farm.id} />}
-          {!canManage && can(PERMISSIONS.RENTAL_SUPPLEMENTS) && <ZoneExpansionLinks farmId={farm.id} />}
-          <FarmAccess farm={farm} onChanged={() => changeFarmRecord({ kind: 'reload' })} />
-          <FarmSurveys key={farm.id} farmId={farm.id} />
-          <SectionCard title="Chi tiết khu vực đã chọn" description={zone ? 'Phạm vi đo của cảm biến và ranh giới' : 'Chọn hoặc thêm khu vực canh tác'} actions={zone && (canManage
-            ? <button className="app-ui-button" onClick={() => openDialog('zone', zone)}>Chỉnh sửa khu vực</button>
-            : can(PERMISSIONS.RENTAL_SUPPLEMENTS) && <span key={zone.id}>
-              <RentalSupplementZoneAction zoneId={zone.id} />{' '}
-              <CropConversionZoneAction zoneId={zone.id} />
-            </span>)}>
-            {zone && can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive && <Link to={`/app/device-incidents/new?farmId=${farm.id}&zoneId=${zone.id}`}>Báo sự cố tại khu vực</Link>}
-            {zone ? <dl className="farm-detail-grid">
-              <div><dt>Tên</dt><dd>{zone.name}</dd></div><div><dt>Mô tả</dt><dd>{zone.description || 'Chưa có mô tả'}</dd></div>
-              <div><dt>Số cảm biến</dt><dd>{zoneNodes.length}</dd></div><div><dt>Số cảm biến trực tuyến / mất kết nối</dt><dd>{zoneNodes.filter(({ status }) => status === 'ONLINE').length} trực tuyến / {zoneNodes.filter(({ status }) => status === 'OFFLINE').length} offline</dd></div>
-              <div><dt>Tọa độ</dt><dd>{zone.latitude?.toFixed(5) ?? 'Chưa ghi nhận'}, {zone.longitude?.toFixed(5) ?? 'Chưa ghi nhận'}</dd></div><div><dt>Diện tích theo polygon</dt><dd>{zone.areaHectares == null ? 'Chưa ghi nhận' : zone.areaHectares.toLocaleString('vi-VN', { maximumFractionDigits: 4 }) + ' ha'}</dd></div>
-            </dl> : <EmptyState title="Chưa có khu vực" description="Khu vực và phạm vi đo của cảm biến sẽ hiển thị sau khi được cấu hình." />}
-          </SectionCard>
-        </> : <EmptyState title="Chưa chọn nông trại" description="Thêm nông trại để bắt đầu quản lý các khu vực." />}
-      </div>
-    </div>
-    {canManage && dialog && <FarmRecordDialog key={`${dialog.kind}-${dialog.record?.id ?? 'new'}`} {...dialog} farm={farm} farms={farms} onSave={save} onClose={() => setDialog(null)} />}
+      {administrator && can(PERMISSIONS.INSTALLATIONS_REVIEW) && <SectionCard title="Báo cáo lắp đặt của KTV" description="Xem, đối chiếu và xử lý báo cáo kỹ thuật viên đã gửi cho nông trại này."
+        actions={<Link className="app-ui-button" to={`/app/installation-reports?search=${encodeURIComponent(farm.name)}`}>Mở danh sách báo cáo</Link>}>
+        <p className="farm-report-hint">Danh sách báo cáo có phân trang và bộ lọc riêng; thao tác duyệt hoặc yêu cầu chỉnh sửa nằm trong chi tiết từng báo cáo.</p>
+      </SectionCard>}
+      {!administrator && can(PERMISSIONS.INSTALLATIONS_CONFIRM) && <InstallationAcceptanceTile farmId={farm.id} />}
+      <FarmSurveys key={farm.id} farmId={farm.id} />
+      {!administrator && can(PERMISSIONS.RENTAL_SUPPLEMENTS) && <>
+        <ZoneExpansionFarmAction key={farm.id} farmId={farm.id} />
+        <ZoneExpansionLinks farmId={farm.id} />
+        {zone && <div className="farm-owner-actions"><RentalSupplementZoneAction zoneId={zone.id} /><CropConversionZoneAction zoneId={zone.id} /></div>}
+      </>}
+      {(!administrator || can(PERMISSIONS.USERS_MANAGE)) && <FarmAccess farm={farm} onChanged={() => changeFarmRecord({ kind: 'reload' })} />}
+    </> : !farms.length && <EmptyState title="Chưa có nông trại" description="Thông tin nông trại sẽ xuất hiện tại đây sau khi được khởi tạo." />}
   </div>
 }

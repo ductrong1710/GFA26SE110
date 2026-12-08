@@ -14,14 +14,15 @@ export function addMapTiles(map, { onBackgroundControl, vietnamese = false, cons
   }
   const streets = L.tileLayer(TILE_URL, {
     attribution: '&copy; Những người đóng góp cho <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    maxZoom: consultation ? CONSULTATION_MAX_ZOOM : 19,
+    maxZoom: consultation ? CONSULTATION_MAX_ZOOM : 21,
     maxNativeZoom: 19,
   })
   const attribution = 'Nguồn: <a href="https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer">Esri</a>, Vantor, Earthstar Geographics và cộng đồng người dùng GIS'
   const imagery = consultation ? consultationSatelliteLayer(SATELLITE_URL, attribution) : null
   const satellite = imagery?.layer ?? L.tileLayer(SATELLITE_URL, {
     attribution,
-    maxZoom: 19,
+    maxZoom: 21,
+    maxNativeZoom: 19,
   })
   let tiles = initialBackground === 'street' ? streets : satellite
   const notice = L.control({ position: 'bottomleft' })
