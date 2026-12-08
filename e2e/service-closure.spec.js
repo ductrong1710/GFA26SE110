@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { assignKnownDevice } from './incident-assignment.js'
+import { assignKnownDevice, fillServiceVisit } from './incident-assignment.js'
+import { postFixtureAccount } from './account-mail.js'
 import { assertIncidentTestRun, signIn } from './incident-test-run.js'
 
 const materialSerial = 'MF03-30-CAP-01'
@@ -269,6 +270,122 @@ test('three roles close an electronic repair with one material issue and two rep
     console.log(`Verified incident ${incident.id}, job ${job.id}, plan ${plan.id}, material request ${material.id}, movement ${movement}, reports ${firstId}/${secondId}, installed serial ${serial}.`)
   } finally {
     await Promise.all([adminContext.close(), techContext.close()])
+  }
+})
+
+test('records an incomplete visit, receives a late spare and schedules a second visit on the same job', async ({ browser, page: admin, request, baseURL }, info) => {
+  test.skip(process.env.E2E_SERVICE_CLOSURE_FIXTURE !== '1', 'Requires the disposable service closure fixture.')
+  const origin = process.env.E2E_API_URL
+  const sql = await assertIncidentTestRun(request, baseURL, origin)
+  const fixture = JSON.parse(process.env.E2E_INCIDENT_CONTEXT)
+  const adminSession = await signIn(admin.context(), process.env.SEED_ADMIN_EMAIL, origin, baseURL)
+  const ownerContext = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } })
+  const techContext = await browser.newContext({ baseURL, viewport: { width: 768, height: 900 } })
+  await admin.setViewportSize({ width: 1440, height: 900 })
+  try {
+    const email = 'visits-tech@example.test'
+    const account = await postFixtureAccount(request, origin + '/api/users', { headers: { Authorization: 'Bearer ' + adminSession.accessToken },
+      data: { email, password: process.env.SEED_ADMIN_PASSWORD, fullName: 'Kỹ thuật viên chuyến bổ sung', roles: ['Technician'] } })
+    expect(account.status()).toBe(201)
+    const technician = await signIn(techContext, email, origin, baseURL)
+    await signIn(ownerContext, fixture.ownerEmail, origin, baseURL)
+    const job = Number(sql(`INSERT INTO service_jobs (rental_device_assignment_id, technician_id, type, status, scheduled_at, scheduled_end_at, created_at, revision)
+      VALUES (${fixture.assignmentId}, ${technician.user.id}, 'REPAIR', 'IN_PROGRESS', now(), now()+interval '2 hours', now(), 1) RETURNING id`).split(/\r?\n/)[0])
+    const product = Number(sql(`WITH p AS (INSERT INTO inventory_device_types ("Sku","Title","Active") VALUES ('VISIT-35','Spare dịch vụ',true) RETURNING "Id"),
+      r AS (INSERT INTO stock_imports ("ActorId","CreatedAt") VALUES (${fixture.adminId},now()) RETURNING "Id"),
+      d AS (INSERT INTO inventory_devices ("ProductId","StockImportId","DeviceCode","ImportDate","Status")
+      SELECT p."Id",r."Id",'VISIT-35-A',CURRENT_DATE,'Available' FROM p,r) SELECT "Id" FROM p`))
+    const jobPath = '/api/service-jobs/' + job
+    const jobUrl = '/app/service-jobs/' + job
+    async function post(session, path, data) {
+      const reply = await request.post(origin + path, { headers: { Authorization: 'Bearer ' + session.accessToken }, data })
+      expect(reply.ok(), 'Fixture API ' + path).toBe(true)
+      return (await reply.json()).data
+    }
+    const requestPath = jobPath + '/material-requests'
+    const material = await post(technician, requestPath, { requestId: 'trip-spare', reason: 'Dự phòng.', lines: [{ productId: product, quantity: 1 }] })
+    const materialPath = requestPath + '/' + material.id
+    await post(adminSession, materialPath + '/quantity-review', { expectedVersion: 1, approve: true })
+    await post(technician, materialPath + '/serials', { expectedVersion: 1, serials: [{ productId: product, serial: 'VISIT-35-A' }] })
+    const issued = await post(adminSession, materialPath + '/issue-review', { expectedVersion: 1, approve: true })
+    const serial = issued.versions[0].lines[0].serials[0]
+    const tech = await techContext.newPage()
+    const owner = await ownerContext.newPage()
+    for (const page of [tech, admin, owner]) page.setDefaultTimeout(12000)
+    await tech.goto(jobUrl)
+    const paused = Promise.withResolvers()
+    await tech.route(url => url.pathname === jobPath + '/visits', route => paused.resolve(route), { times: 1 })
+    await tech.getByRole('link', { name: 'Chuyến dịch vụ', exact: true }).click()
+    const pending = await paused.promise
+    await expect(tech.getByText('Đang tải…', { exact: true }).last()).toBeVisible()
+    await pending.fulfill({ status: 503, json: { success: false, message: 'Chưa tải được lịch sử chuyến.' } })
+    await tech.getByRole('button', { name: 'Thử lại' }).click()
+    const progress = tech.getByRole('button', { name: 'Gửi tiến độ và bắt đầu về HQ' })
+    await expect(progress).toBeDisabled()
+    await tech.getByLabel('Việc đã làm và kết quả kiểm').fill('Đã kiểm đường nguồn.')
+    await tech.getByLabel('Hạng mục còn lỗi').fill('Cần đúng loại cảm biến.')
+    await tech.getByLabel('Lý do dừng lượt').fill('Thiếu spare cùng SKU.')
+    await tech.getByLabel('Vật tư cần bổ sung').fill('Một cảm biến.')
+    await tech.getByRole('button', { name: 'Thêm SKU cho chuyến sau' }).click()
+    await tech.getByLabel('SKU cần cấp').selectOption(String(product))
+    await tech.getByLabel('Số lượng cần cấp').fill('0')
+    await expect(progress).toBeDisabled()
+    await tech.getByLabel('Số lượng cần cấp').fill('1')
+    await tech.getByLabel('Đề xuất quay lại').fill('2020-01-01T09:00')
+    await expect(tech.getByText('Chọn giờ quay lại trong tương lai.')).toBeVisible()
+    await tech.getByLabel('Đề xuất quay lại').fill('')
+    await tech.getByRole('link', { name: 'Quay lại công việc #' + job }).click()
+    await tech.getByRole('button', { name: 'Tiếp tục nhập' }).click()
+    await capture(tech, progress, 'service-progress', info)
+    await submit(tech, 'Gửi tiến độ và bắt đầu về HQ', jobPath + '/visits/1/progress')
+    const hq = tech.getByRole('button', { name: 'Xác nhận đã về HQ' })
+    await expect(hq).toBeDisabled()
+    await tech.getByLabel('VISIT-35-A · tình trạng').selectOption('missing')
+    await expect(hq).toBeDisabled()
+    await tech.getByLabel('Hiện trạng VISIT-35-A').fill('Chờ chuyến xe giao về.')
+    await submit(tech, 'Xác nhận đã về HQ', jobPath + '/visits/1/return')
+    await owner.goto(jobUrl + '?visit=1')
+    await expect(owner.getByText('Cần đúng loại cảm biến.', { exact: true })).toBeVisible()
+    await expect(owner.getByText('VISIT-35-A', { exact: false })).toHaveCount(0)
+    await capture(owner, owner.getByRole('link', { name: 'Quay lại công việc #' + job }), 'owner-progress', info)
+    await admin.goto(jobUrl + '?visit=1')
+    await fillServiceVisit(admin, technician.user.id, new Date(Date.now() + 6 * 86400000))
+    await admin.getByLabel('Ghi chú phân công').fill('Mang đúng loại cảm biến cho lượt hai.')
+    const blocked = admin.waitForResponse(r => new URL(r.url()).pathname === jobPath + '/assignment' && r.request().method() === 'POST')
+    await admin.getByRole('button', { name: 'Gửi lịch chuyến bổ sung' }).click()
+    expect((await blocked).status()).toBe(409)
+    expect(sql(`SELECT visit_number FROM service_jobs WHERE id = ${job}`)).toBe('1')
+    const receive = admin.getByRole('button', { name: 'Xác nhận thực nhận' })
+    await expect(receive).toBeDisabled()
+    await admin.getByLabel('Tình trạng thực nhận').selectOption('good')
+    await admin.getByLabel('Chứng từ và kết quả đối chiếu').fill('PN-35, đủ serial và kiểm tốt.')
+    await capture(admin, receive, 'service-receipt', info)
+    await submit(admin, 'Xác nhận thực nhận', jobPath + '/visits/1/items/' + serial.inventoryDeviceId + '/receive')
+    await expect(admin.getByText(/Đã thực nhận.*PN-35/)).toBeVisible()
+    await expect(admin.getByLabel('Ghi chú phân công')).toHaveValue('Mang đúng loại cảm biến cho lượt hai.')
+    const allocation = Number(sql(`SELECT installation_allocation_id FROM rental_device_assignments WHERE id = ${fixture.assignmentId}`))
+    sql(`UPDATE installation_device_allocations SET released_at = now() WHERE id = ${allocation}`)
+    try {
+      const outOfScope = admin.waitForResponse(r => new URL(r.url()).pathname === jobPath + '/assignment' && r.request().method() === 'POST')
+      await admin.getByRole('button', { name: 'Gửi lịch chuyến bổ sung' }).click()
+      const denied = await outOfScope
+      expect(denied.status()).toBe(409)
+      expect((await denied.json()).message).toBe('Thiết bị không còn được cấp theo hợp đồng.')
+      expect(sql(`SELECT visit_number FROM service_jobs WHERE id = ${job}`)).toBe('1')
+    } finally {
+      sql(`UPDATE installation_device_allocations SET released_at = NULL WHERE id = ${allocation}`)
+    }
+    const followUp = await submit(admin, 'Gửi lịch chuyến bổ sung', jobPath + '/assignment')
+    expect(followUp).toMatchObject({ id: job, visitNumber: 2, status: 'PENDING_ACCEPTANCE' })
+    await admin.getByRole('link', { name: 'Lượt 2', exact: true }).click()
+    await expect(admin).toHaveURL(new RegExp('visit=2$'))
+    await admin.reload()
+    await expect(admin.getByRole('heading', { name: 'Chuyến dịch vụ · Lượt 2' })).toBeVisible()
+    await admin.getByRole('link', { name: 'Lượt 1', exact: true }).click()
+    await expect(admin.getByText(/Đã thực nhận.*PN-35/)).toBeVisible()
+    expect(sql(`SELECT count(*) FROM service_visit_items WHERE job_id = ${job} AND receipt_movement_id IS NOT NULL`)).toBe('1')
+  } finally {
+    await Promise.all([ownerContext.close(), techContext.close()])
   }
 })
 

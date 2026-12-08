@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import ApiState from './ApiState'
+import { readDraft, writeDraft } from './serviceMaterialDraft'
 import ConsultationDraftGuard from './ConsultationDraftGuard'
 import { TablePagination } from './ui'
 
@@ -19,19 +20,19 @@ function scheduleWindow(values, job) {
   return { from: new Date(start).toISOString(), arrival: new Date(arrival).toISOString(), to: new Date(end).toISOString() }
 }
 
-export default function ServiceJobAssignmentForm({ incidentId, needsDevice = false, job, onSaved }) {
+export default function ServiceJobAssignmentForm({ incidentId, needsDevice = false, job, onSaved, followUp = false, suggestedAt, draftKey, onConflict }) {
   const reopen = job?.status === 'CLOSED'
   const [open, setOpen] = useState(!needsDevice)
   const [page, setPage] = useState(1)
   const [assignmentId, setAssignmentId] = useState('')
   const [staleAssignment, setStaleAssignment] = useState(false)
   const [initial] = useState(() => ({
-    type: job?.type ?? 'REPAIR', technicianId: String(job?.technicianId ?? ''), scheduledAt: vietnamDateTimeInput(job?.scheduledAt),
-    departureAt: vietnamDateTimeInput(job?.departureAt),
-    scheduledEndAt: job?.departureAt ? vietnamDateTimeInput(job.scheduledEndAt) : '',
+    type: job?.type ?? 'REPAIR', technicianId: String(job?.technicianId ?? ''), scheduledAt: vietnamDateTimeInput(followUp ? suggestedAt : job?.scheduledAt),
+    departureAt: followUp ? '' : vietnamDateTimeInput(job?.departureAt),
+    scheduledEndAt: !followUp && job?.departureAt ? vietnamDateTimeInput(job.scheduledEndAt) : '',
     note: '',
   }))
-  const [values, setValues] = useState(initial)
+  const [values, setValues] = useState(() => draftKey && readDraft(draftKey) || initial)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const assignmentsPath = `/api/device-incidents/${incidentId}/eligible-assignments`
@@ -81,6 +82,7 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
           ...(reopen && { reopen: true }),
         },
       })
+      if (draftKey) writeDraft(draftKey, null)
       onSaved(row)
     } catch (err) {
       if (needsDevice && err.status === 422 && err.message === 'Chọn thiết bị hiện thuộc nông trại đã báo sự cố.') {
@@ -88,19 +90,24 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
         refreshAssignments()
       } else {
         setError(err.message)
-        if (err.status === 409) availability.reload()
+        if (err.status === 409) {
+          availability.reload()
+          if (err.message?.includes('đã thay đổi')) onConflict?.()
+        }
       }
     } finally { setPending(false) }
   }
   const field = name => ({ value: values[name], onChange: event => {
-    setValues({ ...values, [name]: event.target.value })
+    const next = { ...values, [name]: event.target.value }
+    setValues(next)
+    if (draftKey) writeDraft(draftKey, next)
     setError('')
   } })
   if (!open) return <button type="button" className="app-ui-button" onClick={() => setOpen(true)}>Giao việc cho kỹ thuật viên</button>
   return <form className={job ? 'management-form' : 'management-form incident-assignment'} onSubmit={save} aria-label="Phân công dịch vụ">
     <ConsultationDraftGuard isDirty={() => Boolean(assignmentId) || hasScheduleDraft}
       title="Phân công chưa lưu" guardSearch busy={pending} />
-    <fieldset disabled={pending} className="management-form"><legend>{reopen ? 'Mở lại công việc dịch vụ' : job ? 'Đổi người hoặc đổi lịch' : 'Xếp lịch dịch vụ'}</legend>
+    <fieldset disabled={pending} className="management-form"><legend>{followUp ? 'Xếp chuyến bổ sung' : reopen ? 'Mở lại công việc dịch vụ' : job ? 'Đổi người hoặc đổi lịch' : 'Xếp lịch dịch vụ'}</legend>
       {needsDevice && <>
         <label>Thiết bị gặp sự cố<select required value={selected ? assignmentId : ''} disabled={assignments.loading || !!assignments.error || !options.length}
           aria-invalid={staleAssignment} aria-describedby={staleAssignment ? 'assignment-error' : undefined}
@@ -136,7 +143,7 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
         </ul></details>}
         <label>Ghi chú phân công<textarea required maxLength={2000} {...field('note')} /></label>
       </>}
-      <button type="submit" className="app-ui-button" disabled={!canAssign}>{reopen ? 'Mở lại công việc dịch vụ' : job ? 'Lưu phân công' : 'Tạo công việc dịch vụ'}</button>
+      <button type="submit" className="app-ui-button" disabled={!canAssign}>{followUp ? 'Gửi lịch chuyến bổ sung' : reopen ? 'Mở lại công việc dịch vụ' : job ? 'Lưu phân công' : 'Tạo công việc dịch vụ'}</button>
     </fieldset>{error && <p role="alert">{error}</p>}
   </form>
 }

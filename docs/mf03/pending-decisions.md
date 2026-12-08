@@ -113,24 +113,19 @@ Mốc nhận vật tư thuộc phần liên quan MF03-19, cần quyết định 
 
 <a id="mf03-35"></a>
 
-### MF03-35 · Chuyến bổ sung dịch vụ, hoàn kho ngoại lệ và phạm vi vật tư
+### MF03-35 · Chuyến bổ sung và thực nhận theo serial · `IMPLEMENTED`
 
-| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
-|---|---|---|---|---|
-| Integration | P2 | Blocked | Chủ nghiệp vụ + phụ trách kho | 1–3 giờ |
+1. KTV phụ trách mở lượt đang thực hiện, ghi việc đã làm, hạng mục còn lỗi và lý do dừng. Có thể kê SKU, lượng cần và đề xuất lịch. Owner thấy tiến độ. Admin thấy nhu cầu để điều phối.
+2. KTV về HQ và kê từng serial đã xuất hoặc tháo. Bảng kê hoàn tất lưu mốc về và giải phóng phiếu chưa xuất trong lượt. Hàng thiếu giữ dòng mở.
+3. Admin xác nhận từng serial theo tình trạng thực nhận và chứng từ kho. Spare chưa lắp đã kiểm tốt trở lại khả dụng. Serial đã lắp ở Farm và hàng lỗi tiếp tục nằm ngoài lượng có thể cấp. Dòng nhận trễ vẫn tra được sau khi công việc đóng.
+4. Khi còn việc, Admin xếp lượt bổ sung trên cùng công việc. Backend kiểm mốc về, quyền thiết bị, lịch KTV và số dư SKU đã kê. KTV nhận lời mời, bắt đầu và hoàn tất theo luồng MF03-33/34.
 
-**Bàn giao MF03 · `DESIGNED`.** Trong repo Backend, mục `mf03-35` của `docs/business/MF03_MAINTENANCE_REPLACEMENT_DESIGN.md` ghi tác nhân, dữ liệu theo lượt, xử lý ngoại lệ và ma trận mười tình huống. Phần đã chốt theo mục 9 và 12 có hai hành trình.
+| Bên phụ trách | Quyết định còn `PENDING` | Bằng chứng để triển khai |
+|---|---|---|
+| Admin và kho | Hạn theo dõi và căn cứ đóng dòng mất, tráo hoặc hỏng chưa thu. | Biên bản xác minh dẫn đúng serial, lượt, người chịu trách nhiệm và quyết định xử lý. |
+| Chủ nghiệp vụ, kho và phụ trách hợp đồng | Nguồn tồn vật tư không serial, cho mượn, đổi khác SKU, bồi thường và sửa hợp đồng. | Quyết định được duyệt, chứng từ và liên kết đến công việc/hợp đồng gốc. |
 
-1. **Thiếu spare.** KTV ghi việc đã làm, hạng mục còn lỗi và nhu cầu cấp bổ sung. Owner xem tiến độ. Admin kiểm mốc về HQ, lịch KTV, phạm vi và vật tư rồi điều phối lượt tiếp theo trên cùng công việc dịch vụ. Chỉ mời nghiệm thu sau khi đã kiểm đạt toàn bộ phạm vi. Chuyến của nhiệm vụ lắp đặt ở MF03-27 có hồ sơ nguồn riêng.
-2. **Về HQ và thực thu.** KTV đối chiếu serial đã xuất và serial lỗi đã tháo. Kho cần xác nhận từng dòng thực nhận, tình trạng và kết quả kiểm trước khi trả hàng đủ điều kiện về tồn khả dụng. Serial đã lắp ở Farm, hàng lỗi và hàng còn thiếu đều nằm ngoài lượng có thể cấp. Người nhận có thể bổ sung chứng từ nhận muộn trên dòng còn mở.
-
-| Bên cần quyết định | Đầu ra còn `PENDING` |
-|---|---|
-| Admin và phụ trách kho | Người được ký thực nhận và duyệt khả dụng, bằng chứng kiểm, hạn theo dõi thiếu và căn cứ đóng dòng mất/hỏng/tráo. |
-| Chủ nghiệp vụ, phụ trách kho và hợp đồng | Nguồn tồn theo lượng cho vật tư không có serial, điều kiện và người duyệt cho mượn, đổi khác SKU, bồi thường hoặc điều chỉnh hợp đồng. |
-| Phụ trách lịch dùng chung phối hợp với MF03 | Điểm nối chuyến dịch vụ với lịch bận và mốc về HQ, giữ lịch sử nhiều lượt trên cùng `ServiceJob`. |
-
-**Mức triển khai.** Chi tiết phiếu MF03 đã có chứng từ xuất `issueMovementId`. Dấu `ReconciliationRequired` ghi nhận yêu cầu đối soát khi đổi KTV hoặc đóng việc. Để xác nhận hàng về kho còn cần chứng từ thực nhận theo serial. Hai ca T08/T10 chưa có kết quả chạy cho MF03-35. [Điều kiện nghiệm thu cuối phase](phase-06-acceptance.md#mf03-35)
+Đặc tả Backend nằm tại `docs/business/MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-35`. Hành trình tự test và kết quả theo vai trò nằm ở [nghiệm thu T08/T10](phase-06-acceptance.md#mf03-35).
 
 ## Bàn giao
 

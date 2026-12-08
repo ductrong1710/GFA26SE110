@@ -12,6 +12,7 @@ import ServiceJobAssignmentForm from '../../components/app/ServiceJobAssignmentF
 import ServiceReportForm from '../../components/app/ServiceReportForm'
 import ServiceReports from '../../components/app/ServiceReports'
 import ServicePlan from '../../components/app/ServicePlan'
+import ServiceVisits from '../../components/app/ServiceVisits'
 import ServiceMaterialRequests from '../../components/app/ServiceMaterialRequests'
 import { DataTable, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
 import { displayTime } from '../../utils/display'
@@ -81,12 +82,19 @@ function ServiceJobDetail({ jobId, parent }) {
     } finally { setPending(false) }
   }
   const jobParams = new URLSearchParams(params)
+  jobParams.delete('visit')
   jobParams.delete('materials')
   jobParams.delete('materialPage')
   jobParams.delete('movement')
   const jobUrl = listPath + '/' + jobId + (jobParams.size ? '?' + jobParams : '')
   const materialsUrl = new URL(jobUrl, window.location.origin)
   materialsUrl.searchParams.set('materials', 'list')
+  const visitUrl = new URL(jobUrl, window.location.origin)
+  visitUrl.searchParams.set('visit', String(selected?.visitNumber ?? 1))
+  if (params.has('visit')) return selected
+    ? <ServiceVisits job={selected} number={positiveRouteNumber(params.get('visit'))} jobUrl={jobUrl} parent={parent}
+        userId={user.id} admin={canReview} technician={canWork} onUpdated={setSelected} reloadJob={detail.reload} />
+    : <><PageHeader title="Chuyến dịch vụ" breadcrumbs={[parent, { to: jobUrl, label: 'Công việc #' + jobId, state }]} /><ApiState {...detail} /></>
   if (params.has('materials')) return selected && (canWork || canReview)
     ? <ServiceMaterialRequests key={params.get('materials')} job={selected} parent={parent} jobUrl={jobUrl} userId={user.id} admin={canReview} />
     : <><PageHeader title="Vật tư dịch vụ" breadcrumbs={[parent, { to: jobUrl, label: `Công việc #${jobId}`, state }]} />
@@ -113,6 +121,7 @@ function ServiceJobDetail({ jobId, parent }) {
         <button type="button" className="app-ui-button" disabled={!reason.trim()} onClick={() => act('assignment-response', { accept: false, reason: reason.trim() })}>Từ chối công việc</button>
       </fieldset>}
       {canWork && ['ASSIGNED', 'ACCEPTED'].includes(selected.status) && <button className="app-ui-button app-ui-button--primary" disabled={pending} onClick={() => act('start')}>Bắt đầu công việc dịch vụ</button>}
+      <Link className="app-ui-button" to={visitUrl.pathname + visitUrl.search} state={state}>Chuyến dịch vụ</Link>
       {(canWork || canReview) && <Link className="app-ui-button" to={materialsUrl.pathname + materialsUrl.search} state={state}>Phiếu vật tư</Link>}
       {can(P.SERVICE_JOBS_MANAGE) && ['PENDING_ACCEPTANCE', 'ACCEPTED', 'DECLINED', 'INVITATION_EXPIRED', 'ASSIGNED', 'IN_PROGRESS', 'REWORK', 'CLOSED'].includes(selected.status) && <ServiceJobAssignmentForm key={selected.revision} job={selected} onSaved={setSelected} />}
       <h3>Lịch sử công việc</h3><ol>{selected.history.map(item => <li key={item.id}><strong>{displayStatus(item.action)}</strong> · {displayTime(item.createdAt)} · Người dùng #{item.userId}

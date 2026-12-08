@@ -1,0 +1,33 @@
+.service-visit dl {
+  display: grid;
+  gap: .75rem 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  margin-block: .75rem;
+}
+
+.service-visit dt {
+  color: #4b6257;
+  font-weight: 600;
+}
+
+.service-visit dd {
+  margin: .2rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.service-visit h3, .service-visit h4 {
+  margin-block: 1rem .4rem;
+  font-weight: 650;
+}
+
+.service-visit-need {
+  display: grid;
+  align-items: end;
+  gap: .65rem;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+}
+
+@media (max-width: 600px) {
+  .service-visit-need { grid-template-columns: 1fr; }
+}

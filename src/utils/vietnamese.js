@@ -13,6 +13,8 @@ export const statusLabels = Object.freeze({
   REPAIR: 'Sửa chữa', REPLACEMENT: 'Thay thiết bị', INSTALLATION: 'Lắp đặt', SERVICE: 'Dịch vụ', SENSOR: 'Cảm biến', SENSOR_NODE: 'Cảm biến',
   UAV: 'Thiết bị bay', GATEWAY: 'Bộ thu dữ liệu', DEVICE: 'Thiết bị', COMPONENT: 'Linh kiện', LABOR: 'Công sửa chữa', TRAVEL: 'Đi lại',
   TAKEOFF: 'Cất cánh', LAND: 'Hạ cánh', RETURN_HOME: 'Quay về', MOVE: 'Di chuyển', HOLD: 'Dừng chờ', COLLECT: 'Thu thập', COLLECT_SENSOR: 'Thu dữ liệu cảm biến',
+  RETURNING_TO_HQ: 'Đang về trụ sở', WAITING_FOLLOW_UP: 'Chờ chuyến bổ sung', VISIT_PROGRESS: 'Đã ghi tiến độ chuyến',
+  RETURNED_TO_HQ: 'Đã về trụ sở', FOLLOW_UP_SCHEDULED: 'Đã xếp chuyến bổ sung', VISITENDEDCANCELLATION: 'Đã hủy khi kết thúc lượt',
   INVITED: 'Đã gửi lời mời', INVITATION_EXPIRED: 'Đã hết hạn phản hồi',
   ACCEPTANCE_EXPIRED: 'Hết hạn nghiệm thu',
   ADJUSTING: 'Đang điều chỉnh',

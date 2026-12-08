@@ -13,7 +13,7 @@
 | 4 | [Phiếu vật tư theo Service Job](mf03/phase-04-materials.md) | Giữ lượng, duyệt serial, xuất đúng một lần qua kho chung |
 | 5 | [Gợi ý lịch lắp bổ sung](mf03/phase-05-installation-return.md) | Có ngày có căn cứ hoặc lý do cần Admin sắp lịch |
 | 6 | [E2E, nâng cấp và bàn giao](mf03/phase-06-acceptance.md) | Bằng chứng theo actor, commit, môi trường và dữ liệu cũ |
-| Sau MVP | [Quyết định 32–35](mf03/pending-decisions.md) | 32–34 đã hoàn tất. Phiếu 35 đã có bàn giao MF03, còn chờ quyết định của chủ nghiệp vụ và kho. |
+| Sau MVP | [Quyết định 32–35](mf03/pending-decisions.md) | Hoàn tất luồng web 32–35 trong phạm vi đã chốt. Chính sách xử lý mất, mượn, khác SKU và bồi thường còn mở. |
 
 ## A. Hiện trạng tại mốc lập kế hoạch
 
@@ -100,7 +100,7 @@ Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF0
 | [MF03-32](mf03/pending-decisions.md#mf03-32) | Sau MVP | Integration | Quy tắc lịch ba mốc và KTV nhận hoặc từ chối | P1 | Done | Chủ nghiệp vụ + Admin điều phối |
 | [MF03-33](mf03/pending-decisions.md#mf03-33) | Sau MVP | Integration | Quyền về phí, Owner phản ánh nghiệm thu và chứng từ điện tử | P1 | Done | Sửa tại chỗ, giữ serial |
 | [MF03-34](mf03/pending-decisions.md#mf03-34) | Sau MVP | Integration | Thay serial điện tử cùng SKU và truy vết dữ liệu | P1 | Done | MF01 + MF02 + KTV/QA |
-| [MF03-35](mf03/pending-decisions.md#mf03-35) | Sau MVP | Integration | Đã bàn giao thiết kế chuyến bổ sung, đối soát theo serial và ca T08/T10 | P2 | Blocked | Chờ quyền thực thu, tiêu chí nhập lại và chính sách vật tư ngoại lệ |
+| [MF03-35](mf03/pending-decisions.md#mf03-35) | Sau MVP | Integration | Chuyến bổ sung, bảng kê về HQ và Admin thực nhận theo chứng từ | P2 | Done | [Kiểm chứng T08/T10](mf03/phase-06-acceptance.md#mf03-35) |
 
 ## F. Ma trận tích hợp API
 
@@ -112,6 +112,7 @@ Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF0
 | POST `device-incidents`; GET danh sách hoặc `/{id}` | Một trong ba nguồn + mô tả, ảnh/Mission → hồ sơ; thêm metadata và khóa gửi tùy chọn | Owner tạo, Owner/Admin đọc theo quyền | Mở rộng tương thích |
 | GET `device-incidents/{id}/eligible-assignments` | ID sự cố và phân trang → lượt cấp thiết bị giấy đủ điều kiện | Admin | Đã triển khai MF03-09/10 |
 | POST `device-incidents/{id}/jobs`, `J/assignment` | KTV, ba mốc đi/đến/về, loại, ghi chú và revision → lời mời giữ lịch | Admin | MF03-32 |
+| GET `J/visits`, POST `J/visits/{n}/progress`, `…/return`, `…/items/{device}/receive` | Tiến độ và nhu cầu SKU, bảng kê về HQ, tình trạng thực nhận và chứng từ. `J/assignment` xếp lượt bổ sung. | Owner đọc, KTV kê khai, Admin nhận và điều phối | MF03-35 |
 | POST `J/assignment-response`, `J/start` | Phản hồi theo revision, lý do khi từ chối. Bắt đầu là thao tác riêng sau khi nhận hoặc với việc cũ `ASSIGNED`. | KTV phụ trách | MF03-32 |
 | GET `operations/available-technicians`, `operations/calendar` | Khoảng thời gian và job loại trừ → danh sách/lịch theo quyền endpoint | Admin; KTV với lịch mình | Hiện có |
 | GET/POST `maintenance-schedules`; GET/PUT `maintenance-schedules/{id}`; POST `…/disable`; GET `…/occurrences` | Cấu hình và lịch sử → lịch/occurrence | Admin | Hiện có |
@@ -154,5 +155,5 @@ SMTP kiểm thử dùng TestMailbox/mock hoặc loopback không TLS, không xác
 
 - **MVP:** Owner báo được sự cố chưa biết serial, nhận mã và Admin đọc được. Một ca khác có thiết bị hợp lệ đi từ giao việc đến KTV sửa, Owner xác nhận, Admin đóng. Có bằng chứng trình duyệt và PostgreSQL tạm.
 - **Phạm vi tương thích:** MVP đạt, vật tư qua hai lượt duyệt, tranh chấp tồn đã kiểm, gợi ý lắp lại giữ thẩm quyền, dữ liệu/client cũ sử dụng được và tài liệu Backend có bằng chứng theo slice.
-- **Đặc tả mở rộng:** MF03-32 đã triển khai lời mời KTV. Các task 33–35 chờ chủ nghiệp vụ hoặc MF01/MF02/kho chốt. Trong đặc tả dùng `DESIGNED`, `PENDING`, `IMPLEMENTED`, `TESTED` và `UNVERIFIED` theo bằng chứng. Tối ưu hiển thị sau MVP chỉ thực hiện khi có vấn đề cụ thể trong review thực tế.
+- **Đặc tả mở rộng.** Các luồng 32–35 đã có mã và bằng chứng theo từng phiếu. Phần thiết bị thực địa và chính sách vật tư ngoại lệ ghi riêng tại [bàn giao](mf03/pending-decisions.md).
 

@@ -174,14 +174,17 @@ Chủ hợp đồng có quyền tại Farm quyết định theo bản báo giá 
 
 <a id="mf03-35"></a>
 
-### MF03-35 · Nghiệm thu chuyến bổ sung và đối soát kho · `UNVERIFIED`
+### MF03-35 · Chuyến bổ sung và thực nhận theo serial · `TESTED`
 
-Đã bàn giao thiết kế và đối chiếu nguồn phiếu xuất. Hai ca dưới đây cần chạy khi có luồng chuyến dịch vụ và chứng từ kho. [Phạm vi và đầu mối còn chờ](pending-decisions.md#mf03-35)
+**Đường vào web.** Mở **Bảo trì và sửa chữa**, chọn công việc rồi chọn **Chuyến dịch vụ**. Mỗi lượt có URL `/app/service-jobs/{id}?visit={number}`. Lượt hiện hành của việc cũ bắt đầu từ 1. Người dùng quay về cùng công việc hoặc mở lịch sử qua tên lượt.
 
-| Ca | Thao tác cần kiểm | Bằng chứng để kết luận đạt |
-|---|---|---|
-| T08 · Thiếu spare | KTV xử lý được một hạng mục, ghi phần còn lỗi và nhu cầu cho lượt sau. Admin thử xếp lượt khi KTV chưa về, sau đó tạo lượt hai khi đủ điều kiện. Hai Admin cùng gửi lệnh tạo. KTV hoàn tất và gửi nghiệm thu. | Cùng ID sự cố và công việc. Đúng hai lượt, mỗi lượt có lịch và vật tư truy vết được. Owner xem được tiến độ sau lượt đầu và chỉ nhận yêu cầu nghiệm thu khi đủ kết quả kiểm. |
-| T10 · HQ và thực thu | Theo dõi một serial đã lắp, một spare tốt, một serial lỗi đã tháo và một dòng nhận trễ. Thử bảng kê trùng/sai serial, xác nhận sai quyền, gửi lại biên nhận và nhận muộn sau khi duyệt báo cáo. | Đối chiếu mốc về HQ, mốc thực nhận, kiểm định và movement theo serial. Bảng kê sai được sửa trước khi ghi. Chỉ hàng thực nhận đủ điều kiện làm tăng tồn đúng một lần. Dòng thiếu truy được đến biên nhận muộn. |
+1. **KTV** mở việc đang thực hiện. Điền việc đã làm, hạng mục còn lỗi và lý do dừng. Thêm SKU/số lượng nếu cần. Gửi tiến độ rồi kê đủ serial khi về HQ. Với hàng hỏng/thiếu, ghi hiện trạng. **Owner** mở cùng lượt để đọc lịch và tiến độ.
+2. **Admin** đối chiếu chứng từ thực nhận từng serial. Chọn tình trạng và ghi căn cứ. Khi cần quay lại Farm, nhập ba mốc lịch, KTV và ghi chú. Nếu thiếu kho hoặc quyền cấp đã đổi, xử lý nguyên nhân rồi gửi lại. Mở lượt 2, tải lại URL rồi quay về lượt 1 kiểm tra biên nhận.
+3. **KTV** nhận lời mời lượt kế tiếp trên cùng hồ sơ. Khi đủ kết quả, chuyển nghiệm thu theo MF03-33/34. Với hàng giao trễ, **Admin** mở lại đúng lượt và xác nhận theo chứng từ kể cả sau khi việc đóng.
 
-Khi chạy trên API thật với DB tạm và hộp thư kiểm thử, lưu ID hồ sơ, lượt, phiên bản, chứng từ và tồn trước/sau cùng ảnh Edge 1440/768/390 px theo vai trò. Ghi riêng kết quả dùng fixture và xác minh tại kho thực tế.
+| Ca đã chạy ngày 09/12/2026 | Kết quả |
+|---|---|
+| T08 · Lượt tiếp theo | API chặn xếp trước khi về, hai lệnh cùng revision chỉ tạo một lượt. Edge kiểm số lượng sai, giờ quá khứ, 409 khi hết spare và khi lượt cấp giấy bị giải phóng. Bản nháp lịch còn nguyên sau nhận kho. Khi đủ điều kiện, cùng ID công việc có lượt 2 và đọc lại được lượt 1. |
+| T10 · Bảng kê, nhận và nhận trễ | Integration đối chiếu bốn serial, chặn bảng kê thiếu và KTV ký nhận thay Admin. Chứng từ gửi lại có cùng kết quả, số movement đúng theo serial. Hàng nhận sau khi đóng vẫn có biên nhận. Edge kiểm biểu mẫu thiếu hiện trạng/chứng từ, màn Owner ẩn serial và Admin đọc lại chứng từ đã lưu. |
 
+**Bằng chứng.** Nhóm integration `Electronic_serial_replacement_opens_only_on_final_approval` đạt 5/5 trên PostgreSQL tạm và TestMailbox, gồm biến thể `follow-up`. Kết quả lưu ngoài Git ở Backend trong `tests/FarmMonitoring.IntegrationTests/TestResults/bao09_BILLY_2026-12-09_03_28_15_net10.0.trx`. Sau khi siết lại điều kiện lượt cấp giấy, Edge chạy `e2e/service-closure.spec.js` đạt 3/3 qua API thật trên DB tạm `farm_auth_tests_70bf5b62b4b7a0c4`. Ba ảnh chụp ở 1440 px (Admin), 768 px (KTV) và 390 px (Owner) nằm trong `.local/paid-browser-farm_auth_tests_70bf5b62b4b7a0c4/service-closure-records-an-c6dfb-econd-visit-on-the-same-job/`. Fixture tạo công việc, thiết bị và tài khoản. Độ trễ và lỗi 503 lúc mở lịch sử được mô phỏng. Hàng và chứng từ vật lý tại kho còn `UNVERIFIED`. [Chính sách còn mở](pending-decisions.md#mf03-35)
