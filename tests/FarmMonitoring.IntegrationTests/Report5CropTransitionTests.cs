@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;
-[Collection("PostgreSQL Auth")]
+[Collection("PostgreSQL Report 5")]
 public sealed class Report5CropTransitionTests(ApiFactory factory)
 {
     private async Task<HttpClient> Login(string email)

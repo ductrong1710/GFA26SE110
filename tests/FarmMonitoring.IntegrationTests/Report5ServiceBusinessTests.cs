@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;
 
-[Collection("PostgreSQL Auth")]
+[Collection("PostgreSQL Report 5")]
 public class Report5ServiceBusinessTests(ApiFactory factory)
 {
     private async Task<HttpClient> Login(string email)
