@@ -271,6 +271,23 @@ Checkout Backend lúc rà soát còn có thay đổi B9.8 đang làm. `Installat
 
 **Bằng chứng ngày 08/12/2026 · `TESTED`.** 6/6 ca tích hợp đạt trên PostgreSQL tạm. Hai Admin dùng phiên HTTP riêng. Ca worker gọi trực tiếp bộ xử lý lịch với thời gian kiểm thử cố định và kiểm người nhận bằng TestMailbox. Có hai ca hồi quy cho lịch lắp đặt và thu hồi. Nghiệm thu giao diện hai Admin trên Edge thuộc MF03-11 và còn `UNVERIFIED`. [Tranh lịch và nhắc Zone](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceSchedulingTests.cs) · [Bảo trì thiết bị hợp đồng giấy](../../tests/FarmMonitoring.IntegrationTests/Maintenance/MaintenanceDueTests.cs)
 
+<a id="mf03-13"></a>
+
+#### MF03-13 · Mở công việc dịch vụ theo hồ sơ · `IMPLEMENTED`
+
+1. KTV đã đăng nhập chọn **Công việc dịch vụ** trên dashboard và mở công việc từ danh sách phân trang theo quyền. Admin hoặc chủ hợp đồng cũng có thể mở từ sự cố thuộc phạm vi của mình. Admin có thể mở từ lượt bảo trì có công việc. Lượt chỉ nhắc bảo dưỡng theo Zone hiển thị **Nhắc bảo dưỡng**.
+2. Trang `/app/service-jobs/{id}` tải chi tiết theo ID, kể cả sau khi tải lại trang. Link cũ `/app/service-jobs?jobId={id}` chuyển đến cùng hồ sơ. Người xem đối chiếu thiết bị, Farm, Zone nếu có, KTV, giờ hẹn và lịch sử. Qua breadcrumb có thể trở lại sự cố, trang lịch sử bảo trì hoặc trang danh sách đã mở. Khi mở URL trực tiếp, breadcrumb dẫn về danh sách.
+3. Chỉ KTV được giao thấy **Bắt đầu công việc dịch vụ** khi trạng thái là `ASSIGNED`. Lệnh bắt đầu gửi revision đang xem, Backend kiểm người thực hiện và lịch, sau đó ghi `IN_PROGRESS` và lịch sử bắt đầu. Việc mở và quay lại hồ sơ chỉ đọc dữ liệu.
+
+| Ngoại lệ | Người xử lý và bước tiếp theo | Tác động |
+|---|---|---|
+| ID sai định dạng | Người xem thấy “Mã công việc dịch vụ không hợp lệ.” và có thể quay về danh sách. | Không gọi API chi tiết. |
+| Hồ sơ ngoài quyền hoặc đã mất | Backend trả `403` hoặc `404`. Người xem đọc lỗi và quay về bằng breadcrumb. | Không hiển thị dữ liệu hay nút bắt đầu. |
+| Lần bắt đầu bị từ chối | KTV đọc lý do từ Backend. Với `403` hoặc `409`, trang tải lại trạng thái và quyền hiện tại. | Lệnh bị từ chối không thêm lịch sử. |
+| Danh sách rỗng | KTV thấy “Chưa có công việc dịch vụ.” Nếu trang sau rỗng, chọn **Về trang đầu**. | Chỉ đọc. |
+
+**Kiểm chứng ngày 08/12/2026.** Ở Frontend, 14/14 ca Vitest và ca Edge `service-job-navigation.spec.js` đạt với API mô phỏng. Edge kiểm điều hướng ở dashboard KTV, trang danh sách, hồ sơ sự cố và lịch sử bảo trì, gồm tải lại, quay lại và lỗi quyền. Đã đối chiếu phạm vi đọc, người bắt đầu và revision trong repository. Kiểm thử trình duyệt xuyên suốt với Backend thật của bước này còn `UNVERIFIED`. [Phạm vi và chuyển trạng thái của Backend](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/ServiceJobRepository.cs)
+
 ### 6.3. KTV và Admin chuẩn bị thiết bị
 
 1. KTV đề xuất các dòng SKU và lượng cần dùng, lượng dự phòng có lý do, và vật tư nếu có trong danh mục hiện hành. Gắn yêu cầu với đúng chuyến, HQ/kho và người nhận. Nếu chỉ kiểm tra hoặc sửa tại chỗ không cần thiết bị, lưu xác nhận không cần cấp để công tác đi tiếp. Không tạo xuất kho giả cho trường hợp này.
