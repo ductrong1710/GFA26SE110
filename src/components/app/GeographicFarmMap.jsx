@@ -118,7 +118,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
         L.DomEvent.disableClickPropagation(button)
         L.DomEvent.on(button, 'click', event => {
           L.DomEvent.stop(event)
-          if (bounds.isValid()) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 19 })
+          if (bounds.isValid()) map.fitBounds(bounds, { padding: [16, 16], maxZoom: 21 })
         })
         return button
       }
@@ -131,7 +131,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
       const fitPadding = placement && size.x < 480
         ? { paddingTopLeft: [25, 25], paddingBottomRight: [25, 88] }
         : { padding: [25, 25] }
-      map.fitBounds(bounds, { ...fitPadding, maxZoom: 19 })
+      map.fitBounds(bounds, { ...fitPadding, maxZoom: 21 })
       fitted = true
     }
     fitVisibleMap()
