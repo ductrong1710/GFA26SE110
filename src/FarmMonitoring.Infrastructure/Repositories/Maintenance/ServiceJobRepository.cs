@@ -46,7 +46,8 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
         var legacy = row.RentalDeviceAssignment;
         var installed = legacy is null ? await ReportableRentalEquipment.IncidentDeviceAsync(db, row.IncidentId!.Value, ct) : null;
         var code = legacy?.Code ?? row.Incident!.DeviceCode;
-        return new(row.Id, row.IncidentId, legacy?.Contract.FarmId ?? row.Incident!.FarmId, code, row.Type.ToString(), row.TechnicianId, row.ScheduledAt, row.Status.ToString(), row.Revision,
+        var scheduledEndAt = row.ScheduledEndAt > row.ScheduledAt ? row.ScheduledEndAt : row.ScheduledAt.AddHours(2);
+        return new(row.Id, row.IncidentId, legacy?.Contract.FarmId ?? row.Incident!.FarmId, code, row.Type.ToString(), row.TechnicianId, row.ScheduledAt, scheduledEndAt, row.Status.ToString(), row.Revision,
             row.Incident?.Description ?? "Bảo trì định kỳ", legacy?.InstallationLocation ?? installed?.ZoneName ?? installed?.FarmName ?? "",
             EvidenceImages.Encode(row.Incident?.Images ?? []),
             row.History.OrderBy(x => x.Id).Select(x => new ServiceHistoryResponse(x.Id, x.Action.ToString(), x.UserId, x.TechnicianId, x.ScheduledAt, x.Note, x.CreatedAt)).ToArray(),

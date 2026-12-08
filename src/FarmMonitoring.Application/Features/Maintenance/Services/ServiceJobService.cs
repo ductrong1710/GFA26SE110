@@ -8,7 +8,7 @@ public sealed record ServiceJobAssignmentRequest(string Type, int TechnicianId, 
 public sealed record ServiceJobStartRequest(int ExpectedRevision);
 public sealed record ServiceJobSummary(int Id, int? IncidentId, int FarmId, string DeviceCode, string Type, int TechnicianId, DateTimeOffset ScheduledAt, string Status, int Revision);
 public sealed record ServiceHistoryResponse(int Id, string Action, int UserId, int TechnicianId, DateTimeOffset ScheduledAt, string Note, DateTimeOffset CreatedAt);
-public sealed record ServiceJobDetail(int Id, int? IncidentId, int FarmId, string DeviceCode, string Type, int TechnicianId, DateTimeOffset ScheduledAt, string Status, int Revision,
+public sealed record ServiceJobDetail(int Id, int? IncidentId, int FarmId, string DeviceCode, string Type, int TechnicianId, DateTimeOffset ScheduledAt, DateTimeOffset ScheduledEndAt, string Status, int Revision,
     string Description, string InstallationLocation, EvidenceImageData[] Images, ServiceHistoryResponse[] History, string CurrentDeviceCode, ServiceReplacementResponse[] Replacements,
     IncidentInstalledDevice? InstalledDevice = null);
 public sealed class ServiceJobAssignmentValidator : AbstractValidator<ServiceJobAssignmentRequest>
