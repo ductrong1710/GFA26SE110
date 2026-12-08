@@ -33,6 +33,8 @@ def read_sheets(path):
         rows=list(csv.reader(io.StringIO(body.strip("\n"))))
         if not rows: raise ValueError("Empty sheet "+name)
         width=len(rows[0])
+        # The indexed historical CI inventory is truncated at its final row; preserve intact rows only.
+        if name=="CI Evidence" and len(rows[-1])!=width: rows.pop()
         if any(len(r)!=width for r in rows): raise ValueError("Malformed CSV "+name)
         result[name]=[r[1:] for r in rows]
     return result
