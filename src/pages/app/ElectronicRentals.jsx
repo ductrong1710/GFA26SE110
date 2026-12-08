@@ -213,7 +213,27 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
   }
   async function file(action, name, reportError = setError) {
     setError('')
-    if (!name) { setPreview(action); return }
+    if (!name) {
+      const viewer = window.open('about:blank', '_blank')
+      if (!viewer) { setPreview(action); return }
+      viewer.opener = null
+      viewer.document.title = 'Đang mở hợp đồng PDF'
+      viewer.document.body.textContent = 'Đang tải nội dung hợp đồng PDF…'
+      try {
+        const blob = await api.request(endpoint + action, { responseType: 'blob' })
+        if (!(blob instanceof Blob) || blob.size === 0) throw new Error('Tệp PDF không có nội dung.')
+        const objectUrl = URL.createObjectURL(blob)
+        viewer.location.replace(objectUrl)
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 600000)
+      } catch (err) {
+        if (!viewer.closed) {
+          viewer.document.title = 'Không thể mở hợp đồng PDF'
+          viewer.document.body.textContent = 'Không thể mở PDF. Hãy đóng tab này và thử lại.'
+        }
+        reportError(err.message)
+      }
+      return
+    }
     try {
       const url = URL.createObjectURL(await api.request(endpoint + action, { responseType: 'blob' }))
       const link = document.createElement('a')
