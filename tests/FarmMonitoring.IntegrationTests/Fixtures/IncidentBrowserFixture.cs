@@ -21,11 +21,12 @@ public sealed record IncidentBrowserFixture(int FarmId, int ZoneId, int AdminId,
         rental.SnapshotJson = JsonSerializer.Serialize(new ElectronicRentalRepository.Snapshot(
             "Vườn kiểm thử MF03", "", "Chủ vườn", factory.SeedOwnerEmail, [], []), new JsonSerializerOptions(JsonSerializerDefaults.Web));
         var gateway = new Gateway { Code = "MF03-PAPER", Name = "Thiết bị hợp đồng giấy", GatewayType = "ESP32", CreatedAt = now };
+        var uav = new Uav { Code = "MF03-PAPER-UAV", Name = "UAV hợp đồng giấy", Status = "READY", CreatedAt = now };
         var mission = new Mission { FarmId = graph.FarmId, UavId = graph.UavId, GatewayId = graph.GatewayId,
             Name = "Nhiệm vụ kiểm thử", CreatedByUserId = graph.OwnerId, Status = MissionStatus.FAILED, CreatedAt = now };
-        db.AddRange(gateway, mission);
+        db.AddRange(gateway, uav, mission);
         await db.SaveChangesAsync();
-        await factory.SeedRentalAsync(graph.FarmId, null, gateway.Id);
+        await factory.SeedRentalAsync(graph.FarmId, uav.Id, gateway.Id);
         var paper = await db.RentalDeviceAssignments.SingleAsync(x => x.GatewayId == gateway.Id);
         var serial = await db.Set<InstallationDeviceSetup>().Where(x => x.SensorNodeId == graph.ZoneBNodeId)
             .Select(x => x.StockSerialId).SingleAsync();

@@ -232,7 +232,28 @@ Checkout Backend lúc rà soát còn có thay đổi B9.8 đang làm. `Installat
 
 **Kiểm chứng ngày 08/12/2026 · `TESTED`.** Hai nhóm `DeviceIncidentTests` và `OperationalWorkflowTests` đạt 13/13 ca trên API thật trong test host, PostgreSQL tạm và TestMailbox. Bốn ca mới kiểm quyền và lỗi tham số, hai nông trại và tổng sau lọc, hồ sơ có thiết bị giấy/điện tử hoặc đã đóng, và việc trả thiết bị giữa GET và POST. Khi đổi sang ứng viên còn hợp lệ, POST trả `201`, công việc liên kết đúng lượt cấp và giữ nguồn báo ban đầu. [Kiểm thử tích hợp MF03-09](../../tests/FarmMonitoring.IntegrationTests/Maintenance/DeviceIncidentTests.EligibleAssignments.cs)
 
-**Bàn giao MF03-10 · `PENDING`.** Frontend tải danh mục khi quản trị viên mở phần giao việc trên sự cố chưa rõ thiết bị. Kiểm tra trên trình duyệt việc chọn thiết bị, danh mục rỗng và chọn lại sau lỗi `422` trong khi giữ ghi chú. [Hợp đồng API](../api/API.md#service-job-assignment-and-start)
+<a id="mf03-10"></a>
+
+#### MF03-10 · Chọn thiết bị khi giao việc từ hồ sơ sự cố · `IMPLEMENTED`
+
+**Tác nhân và tiền điều kiện.** Quản trị viên có quyền phân công mở `/app/device-incidents/{id}`. Hồ sơ ở trạng thái `OPEN` và chưa có công việc dịch vụ.
+
+1. Đọc thiết bị khi báo sự cố, nông trại, khu vực quan sát và nhiệm vụ liên kết nếu có. Với hồ sơ đã ghi nhận thiết bị giấy hoặc serial điện tử, dùng thiết bị trên hồ sơ và chuyển sang bước 3.
+2. Với hồ sơ chưa rõ thiết bị, chọn **Giao việc cho kỹ thuật viên**. Hệ thống tải danh mục MF03-09 của nông trại theo từng trang 20 lượt cấp. Quản trị viên đối chiếu mã, tên và chọn một dòng. Đổi trang xóa lựa chọn thiết bị và giữ phần phân công đã nhập.
+3. Chọn loại sửa chữa hoặc bảo trì, kỹ thuật viên và lịch hẹn theo giờ Việt Nam. Nhập ghi chú bắt buộc, tối đa 2.000 ký tự. Backend kiểm lịch hẹn trong tương lai, tài khoản KTV, lịch làm việc và điều kiện thiết bị khi lưu. Hồ sơ chưa rõ thiết bị gửi ID của lượt cấp đã chọn vào `rentalDeviceAssignmentId`. Với hồ sơ đã biết thiết bị, Backend lấy nguồn thiết bị từ sự cố.
+4. POST thành công trả `201`. Admin mở liên kết công việc trên hồ sơ để xem thiết bị, lịch hẹn và lịch sử phân công. Thiết bị được chọn bổ sung nằm trên công việc. Khi quay lại hồ sơ, mục **Thiết bị khi báo sự cố** hiển thị thông tin ban đầu của chủ vườn.
+
+| Tình huống | Thông báo và bước tiếp theo | Tác động dữ liệu |
+|---|---|---|
+| Chưa chọn thiết bị hoặc đang tải danh mục | Admin chờ tải, đối chiếu mã và chọn thiết bị để nhập lịch. | Nút tạo công việc bị khóa. |
+| Danh mục rỗng | “Không có thiết bị hợp đồng giấy đủ điều kiện cho hồ sơ này.” Admin kiểm tra bàn giao tại nông trại rồi chọn **Tải lại danh sách thiết bị**. Nếu chỉ trang hiện tại rỗng, thông báo “Trang này không còn thiết bị.” cho phép tải lại từ trang đầu. | Hồ sơ tiếp tục mở, chưa tạo công việc. |
+| Tải danh mục lỗi | “Không tải được danh sách thiết bị.” kèm nguyên nhân từ API. Admin chọn **Thử lại** để tải trang đang xem. | Chỉ đọc. |
+| Thiết bị vừa được trả | Backend trả `422`. Form báo “Thiết bị vừa chọn không còn đủ điều kiện. Vui lòng chọn lại.” và tự tải lại trang đầu. Admin chọn một ứng viên khác rồi gửi lại. | Lượt bị từ chối chưa tạo công việc. Form giữ loại dịch vụ, KTV, lịch hẹn và ghi chú. |
+| Rời hồ sơ khi đang nhập | Hộp thoại “Phân công chưa lưu” cho Admin tiếp tục nhập hoặc xác nhận rời hồ sơ. | Tiếp tục nhập giữ bản nháp trong form. Xác nhận rời bỏ phần chưa lưu. |
+
+**Giới hạn và truy vết.** Frontend dùng danh sách KTV đang hoạt động. Lọc người rảnh theo khoảng hẹn thuộc MF03-11 (`PENDING` cho Frontend), kiểm tranh lịch hai Admin thuộc MF03-12. Quy tắc chọn thiết bị và mã lỗi khi lưu được quy định tại [MF03-09](#mf03-09) và [API giao việc](../api/API.md#service-job-assignment-and-start).
+
+**Kiểm chứng ngày 08/12/2026 · `TESTED`.** Hai nhóm Vitest `device-incidents` và `service-jobs` đạt 33/33 với API fixture. Edge đạt 1/1 ca `farm-incident.spec.js` và 3/3 ca `incident-sources.spec.js` trên PostgreSQL tạm, ở 1440, 768 và 390 px, với SMTP loopback hoặc TestMailbox theo runner. Trong ca nhiệm vụ, thiết bị được trả giữa lúc chọn và lưu. Sau phản hồi `422`, DB còn 0 công việc cho sự cố. Lần gửi lại sau khi chọn thiết bị khác trả `201`, gắn đúng một công việc vào lượt cấp mới. Admin xem ghi chú trong lịch sử rồi quay lại hồ sơ nguồn. Hai hồ sơ có thiết bị từ đầu, một hợp đồng giấy và một hợp đồng điện tử, đều tạo được công việc đúng thiết bị bằng POST không kèm ID lượt cấp. Độ trễ và lỗi tải danh mục `503` được mô phỏng. [Dữ liệu thử hai thiết bị giấy và một serial điện tử](../../tests/FarmMonitoring.IntegrationTests/Fixtures/IncidentBrowserFixture.cs)
 
 
 ### 6.3. KTV và Admin chuẩn bị thiết bị
