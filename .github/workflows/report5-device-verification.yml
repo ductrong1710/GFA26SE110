@@ -79,7 +79,19 @@ jobs:
           git rev-parse HEAD
           python -m pip install platformio
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (!(Test-Path include/Secrets.h)) { Copy-Item include/Secrets.example.h include/Secrets.h }
+          # Local-only deterministic test credentials; never provision or deploy them.
+          @'
+          #pragma once
+          namespace Secrets {
+          constexpr char GATEWAY_WIFI_PASSWORD[] = "test-only-wifi";
+          constexpr char DEVICE_SECRET[] = "test-only-node-token";
+          constexpr char GATEWAY_TOKEN[] = "test-only-gateway-token";
+          }
+          '@ | Set-Content include/Secrets.h -Encoding ascii
+          @'
+          #pragma once
+          #define NODE_PROVISIONING_SECRET "test-only-provisioning-key-0123456789abcdef"
+          '@ | Set-Content include/ProvisioningSecret.h -Encoding ascii
           pio run -e nodemcuv2 -e nodemcuv2_physical 2>&1 | Tee-Object esp8266-build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run portable firmware logic tests
@@ -87,8 +99,13 @@ jobs:
         run: |
           pio pkg install --global --tool "platformio/toolchain-gccmingw32"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tests/run_host.py 2>&1 | Tee-Object esp8266-host.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $failed = 0
+          foreach ($source in Get-ChildItem tests/host/*_test.cpp) {
+            Write-Host "RUN: $($source.BaseName)"
+            python tests/run_host.py $source.BaseName 2>&1 | Tee-Object esp8266-host.log -Append
+            if ($LASTEXITCODE -ne 0) { $failed++; "FAIL: $($source.BaseName)" | Tee-Object esp8266-host.log -Append }
+          }
+          if ($failed -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
