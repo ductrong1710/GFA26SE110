@@ -210,6 +210,16 @@ public sealed partial class InstallationFieldRepository
         if (scopeRows is not null && (approved!.ProposedReturnVisitAt is not { } agreedAt ||
             TestTimestamp(agreedAt) != TestTimestamp(plan.AppointmentAt)))
             throw new ConflictException("Giờ hẹn phải khớp báo cáo đã duyệt. Cần xác nhận lại lịch với KTV và khách hàng nếu giờ đã thay đổi.");
+        if (scopeRows is not null)
+        {
+            var typeIds = scopeRows.Where(row => row.Missing > 0).Select(row => row.TypeId).Distinct().ToArray();
+            if (typeIds.Length > 0)
+            {
+                await RentalStock.LockTypesAsync(db, typeIds, ct);
+                if (await SupplementStockReasonAsync(jobId, scope.Request, scopeRows, ct) is { } reason)
+                    throw new ConflictException(reason);
+            }
+        }
         var missing = await Faults.Where(x => x.ReplacementStockSerialId == null &&
                 Trips.Any(t => t.Id == x.TripId && t.JobId == jobId)).ToArrayAsync(ct);
         if (scopeRows is null && missing.Any(x => x.SupplementReservedAt == null))

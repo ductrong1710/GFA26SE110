@@ -559,7 +559,7 @@ Phạm vi là chuyến kế tiếp của cùng `InstallationJob`. Admin và KTV 
 | Thiếu cơ sở, vị trí, thời lượng hoặc thiếu một chiều tuyến đường | `needsScheduling` kèm dữ liệu còn thiếu. Admin kiểm tra nguồn và tính lại. |
 | KTV bận, giờ chuẩn bị đã qua, ngoài hạn hoặc không còn giờ phù hợp trong khoảng tìm | `needsScheduling` khi hết ứng viên. Admin và KTV thống nhất lại giờ. Với bản đã duyệt có bảng thiếu, Admin dùng `trip/revise-schedule` với đúng revision, report và lý do 1–2.000 ký tự sau khi bỏ khoảng trắng. KTV gửi bản mới để Admin duyệt. |
 
-**Bằng chứng và bàn giao 08/12/2026.** Ca B9.9 của harness đã ghi nhận đồng bộ một phần, còn một thiết bị thiếu, quay lại trên chuyến số 2 và kiểm lại toàn Farm. Ca PostgreSQL `B133_equipment_supplement_does_not_create_a_new_survey_checklist` đã đạt, gồm bước xác nhận KTV rảnh sau khi về HQ. Lượt MF03-24 chạy lại 2/2 ca `InstallationCompletionScopeTests`. Ví dụ thiếu dữ liệu serial: dòng cần 5, danh sách thiết bị rỗng, kết quả vẫn giữ đúng loại và thiếu 5. Backend GET của MF03-25 đã `IMPLEMENTED` và `TESTED` bằng harness PostgreSQL/TestMailbox; UI MF03-26 vẫn `PENDING`. API ngoài test host và giao diện gợi ý còn `UNVERIFIED`. [Báo cáo](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Reports.cs) · [Lập chuyến, gợi ý và thống nhất lại giờ](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Supplements.cs) · [Kiểm số thiếu](../../tests/FarmMonitoring.UnitTests/Installations/InstallationCompletionScopeTests.cs)
+**Bằng chứng và bàn giao 08/12/2026.** Ca B9.9 của harness đã ghi nhận đồng bộ một phần, còn một thiết bị thiếu, quay lại trên chuyến số 2 và kiểm lại toàn Farm. Ca PostgreSQL `B133_equipment_supplement_does_not_create_a_new_survey_checklist` đã đạt, gồm bước xác nhận KTV rảnh sau khi về HQ. Lượt MF03-24 chạy lại 2/2 ca `InstallationCompletionScopeTests`. Ví dụ thiếu dữ liệu serial: dòng cần 5, danh sách thiết bị rỗng, kết quả vẫn giữ đúng loại và thiếu 5. Backend GET của MF03-25 đã `IMPLEMENTED` và `TESTED` bằng harness PostgreSQL/TestMailbox. UI MF03-26 đã `TESTED` trên Edge với API giả lập. MF03-27 đã kiểm chốt chuyến từ Edge với Backend thật trên PostgreSQL tạm. [Báo cáo](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Reports.cs) · [Lập chuyến, gợi ý và thống nhất lại giờ](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Supplements.cs) · [Kiểm số thiếu](../../tests/FarmMonitoring.UnitTests/Installations/InstallationCompletionScopeTests.cs)
 
 <a id="mf03-25"></a>
 
@@ -583,7 +583,45 @@ Phạm vi là chuyến kế tiếp của cùng `InstallationJob`. Admin và KTV 
 
 **Bằng chứng.** `dotnet build FarmMonitoring.slnx --no-restore` đạt 0 warning/0 error. Harness `scripts/Test-Postgres.ps1` chạy trên PostgreSQL tạm/TestMailbox: `B09_scopes_field_work_keeps_calendar_locked_and_reserves_replacement` đạt 1/1. Ca kiểm quyền, chưa duyệt/chưa về HQ, thiếu kho, ServiceJob làm KTV bận rồi đóng, tuyến lỗi, gợi ý lặp và đối chiếu trạng thái trước/sau GET. Routing dùng fixture `AsymmetricRouting`; kho và hồ sơ được seed trong database dùng một lần. Không xác minh với API/database nghiệp vụ hoặc UI.
 
-**Giới hạn và truy vết.** GET là ảnh chụp điều kiện hiện tại; không phải giữ chỗ và có thể lỗi thời trước lúc lưu. Nguồn là `InstallationFieldController`, `FieldReturnVisitSuggestion`, `InstallationFieldRepository.Supplements`, `InstallationJobRepository` và `PaidInstallationWorkflowTests`. Frontend MF03-26 còn `PENDING`; tích hợp UI và kiểm thử trình duyệt thuộc slice đó.
+**Giới hạn và truy vết.** GET là ảnh chụp điều kiện hiện tại; không phải giữ chỗ và có thể lỗi thời trước lúc lưu. Nguồn là `InstallationFieldController`, `FieldReturnVisitSuggestion`, `InstallationFieldRepository.Supplements`, `InstallationJobRepository` và `PaidInstallationWorkflowTests`. Frontend MF03-26 dùng GET này ở bước lập lịch sau duyệt.
+
+<a id="mf03-26"></a>
+
+### MF03-26 · Hiển thị gợi ý trong lịch chuyến quay lại · `IMPLEMENTED` · `TESTED` (Edge, API giả lập)
+
+**Tác nhân và tiền điều kiện.** Admin hoặc KTV đang được giao mở Installation Job ở `WAITING_SUPPLEMENT`, report chưa hoàn thành hiện hành đã duyệt và chuyến hiện hành đã xác nhận về HQ. Bản nháp report ban đầu vẫn lưu giờ KTV đã thống nhất; GET MF03-25 chỉ dùng để đánh giá giờ trong giai đoạn lập chuyến bổ sung.
+
+1. Mở tab Báo cáo của nhiệm vụ, rồi mở phần gợi ý. Admin cũng có thể mở từ Thiết bị, KTV từ Sự cố và dự phòng. Frontend gọi GET khi chuyến đã về trụ sở và nhiệm vụ chờ bổ sung. Backend kiểm tra báo cáo hiện hành.
+2. Hiện giờ `suggested` theo giờ Việt Nam hoặc thông báo `needsScheduling` cùng lý do. Nếu GET lỗi, hiện lỗi và cho tải lại; response chưa có dữ liệu không tự điền giờ.
+3. Trong form lịch của Admin, nút “Dùng giờ gợi ý” chép giờ vào lịch đang soạn khi giờ không bị khóa. Nếu report thiếu đã duyệt khóa giờ, tiếp tục dùng đúng giờ report. Người dùng phải chạy bước tính lịch/kiểm khả dụng trước khi lưu chuyến.
+4. KTV được giao xem cùng kết quả nhưng không được lập chuyến; lịch chỉ được tạo qua thao tác có quyền Admin và Backend kiểm lại điều kiện.
+
+| Ngoại lệ | Thông báo/người xử lý | Tác động dữ liệu và bước tiếp nối |
+|---|---|---|
+| `needsScheduling` | Hiện lý do; Admin kiểm kho/tuyến/lịch, KTV phối hợp thống nhất giờ khi cần | Không đổi draft, report, trip hay kho; xử lý theo luồng hiện có rồi tải lại |
+| Lỗi mạng/API | Hiện lỗi và thao tác thử lại | Không gửi thao tác ghi; tải lại GET |
+| Response không có data hoặc timestamp | Hiện trạng thái chưa có gợi ý; giữ nguyên giờ đang soạn | Không tự điền; người dùng nhập theo thỏa thuận và tiếp tục bước xác nhận lịch |
+| Người dùng đóng/mở phần gợi ý hoặc chuyển job | Hủy GET đang chạy khi rời khu vực gợi ý. Bản nháp gắn với job, chuyến và phiên bản báo cáo | Giữ giờ đang soạn khi chuyển tab cùng phiên bản. Đổi hồ sơ hoặc báo cáo thì tải đúng dữ liệu của ngữ cảnh mới |
+
+**Bằng chứng.** Build Vite đạt. Edge với API giả lập đã kiểm Admin ở 1440 px (áp dụng giờ, giữ bản nháp khi chuyển tab, thử lại và kết quả rỗng), Admin ở 768 px (giờ khóa), KTV ở 390 px (thiếu kho, chỉ xem). Cả ba ca chỉ gửi GET. Ảnh cục bộ trong repo Frontend tại `.local/mf03-26-edge/`. MF03-27 đã kiểm chốt chuyến trên Backend thật của harness. Thiết bị vật lý còn `UNVERIFIED`.
+
+**Giới hạn và truy vết.** Khối đề xuất ban đầu vẫn dùng giờ nhập trong report draft; gợi ý từ Backend xuất hiện sau khi report được duyệt và chuyến đã về HQ, đúng tiền điều kiện MF03-25. Không thay đổi hành vi tạo chuyến hoặc guard phía Backend.
+
+<a id="mf03-27"></a>
+
+### MF03-27 · Chốt chuyến theo giờ duyệt mới nhất
+
+1. KTV đã gửi báo cáo chưa hoàn thành. Admin duyệt báo cáo và KTV xác nhận về trụ sở. Khi mở gợi ý, Admin thấy giờ hẹn nếu kho, tuyến và lịch KTV còn phù hợp.
+2. Nếu cần đổi giờ, Admin gửi lý do qua `trip/revise-schedule`. KTV thống nhất với khách và gửi phiên bản mới. Trong lúc chờ duyệt, lệnh lập chuyến bị từ chối. Sau duyệt, Admin tính tuyến và kiểm lịch cho giờ mới.
+3. Khi chốt, Backend kiểm revision và giờ trong báo cáo. Với bảng thiếu đã duyệt, giao dịch khóa các SKU còn thiếu theo thứ tự mã, đối chiếu lại tồn bằng cùng phép tính với GET. Nếu kho và lịch còn hợp lệ, Backend thêm chuyến số kế tiếp, liên kết báo cáo nguồn, ghi các mốc kế hoạch và gửi thông báo cho KTV qua Web và email. Việc cấp hàng vẫn qua quy trình duyệt kho.
+
+| Ngoại lệ | Thông báo, người xử lý | Tác động và bước tiếp theo |
+|---|---|---|
+| Hết hàng sau khi xem | HTTP 409 nêu SKU, số cần và số khả dụng. Admin phối hợp kho bổ sung rồi mở lại gợi ý. | Không tạo chuyến, giữ thêm kho hoặc phát thông báo. |
+| KTV vừa có lịch khác hoặc giờ gửi khác giờ đã duyệt | HTTP 409 nêu xung đột. Admin kiểm lịch hoặc trả báo cáo để thống nhất lại với khách. | Giữ nguyên chuyến cũ. Chỉ chốt sau khi điều kiện đạt và đúng phiên bản. |
+| Gửi lại lệnh đã thành công | HTTP 409 do revision hoặc trạng thái đã đổi. Admin xem chuyến mới trong cùng nhiệm vụ. | Một chuyến bổ sung và một thông báo cho mỗi kênh. |
+
+**Bằng chứng.** `TESTED` với ca PostgreSQL tạm `B09_scopes_field_work_keeps_calendar_locked_and_reserves_replacement`. Ca kiểm tồn và lịch đổi sau gợi ý, trả và duyệt phiên bản mới, liên kết báo cáo nguồn, gửi lặp và số thông báo của KTV. Edge đạt 1/1 với Backend thật qua `MF03_RETURN_VISIT_FIXTURE=1` trên PostgreSQL tạm. Admin thấy giờ cũ hết hạn, yêu cầu đổi lịch và chốt chuyến 2 theo báo cáo 2 sau khi KTV gửi lại và Admin duyệt qua API. Nhiệm vụ 1, chuyến đầu 1, báo cáo đầu 1. Routing và email dùng fixture. Kịch bản xuyên suốt từ danh mục công khai còn `UNVERIFIED` do dừng ở màn đăng sản phẩm trước MF03-27.
 
 ## 10. Kiểm thử bằng dữ liệu cảm biến/UAV
 

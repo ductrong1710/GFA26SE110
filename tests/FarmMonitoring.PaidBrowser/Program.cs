@@ -33,6 +33,7 @@ var mailbox = Environment.GetEnvironmentVariable("E2E_MAILBOX");
 if (!Directory.Exists(mailbox)) throw new InvalidOperationException("Run through the disposable PostgreSQL browser harness.");
 var incidents = Environment.GetEnvironmentVariable("E2E_INCIDENT_FIXTURE") == "1";
 var monitoring = Environment.GetEnvironmentVariable("E2E_MONITORING_FIXTURE") == "1";
+var returnVisit = Environment.GetEnvironmentVariable("MF03_RETURN_VISIT_FIXTURE") == "1";
 var publicConsultation = Environment.GetEnvironmentVariable("E2E_PUBLIC_CONSULTATION_FIXTURE") == "1";
 var siteVisitUi = Environment.GetEnvironmentVariable("E2E_SITE_VISIT_UI_FIXTURE") == "1";
 var balance = Environment.GetEnvironmentVariable("B942_BALANCE_FIXTURE") == "1";
@@ -43,7 +44,7 @@ await using var factory = farmScenario?.BrowserFixtureFactory ?? new ApiFactory
 {
     EnableFarmRentalTesting = publicConsultation,
     SeedAccountDomain = incidents ? "example.test" : "example.com",
-    SeedAccounts = incidents || monitoring || balance || deposit, EmailObserver = message =>
+    SeedAccounts = incidents || monitoring || balance || deposit || returnVisit, EmailObserver = message =>
     {
         if (message.MessageIdPrefix != "account-setup") return;
         var file = Path.Combine(mailbox!, $"setup-{message.NotificationId:D8}.eml");
@@ -73,6 +74,7 @@ var staffNotices = Environment.GetEnvironmentVariable("B942_STAFF_NOTICES") == "
 if (notificationScroll || staffNotices) await SeedNotificationInboxAsync(factory.Services, staffNotices);
 var incidentSetup = incidents ? await IncidentBrowserFixture.CreateAsync(factory) : null;
 var monitoringSetup = monitoring ? await CreateMonitoringFixtureAsync(factory) : null;
+var returnSetup = returnVisit ? await new PaidInstallationWorkflowTests(factory).PrepareBrowserReturnVisitAsync() : ((int JobId, string TechnicianEmail)?)null;
 var balanceSetup = balance ? await new PaidInstallationWorkflowTests(factory).PrepareBrowserAcceptanceAsync() : ((int JobId, int ContractId)?)null;
 IPayOsClient browserProvider = publicConsultation ? PayOsRentalDepositTests.CreateBrowserCheckoutProvider()
     : balance || deposit ? new ExpiringBrowserPayOs(deposit, clock) : payOs;
@@ -122,7 +124,7 @@ var runner = new ProcessStartInfo("node") { WorkingDirectory = args[0] };
 foreach (var arg in new[] { "node_modules/@playwright/test/cli.js", "test", "--config", args[1], "--reporter", "list",
     "--output", Path.Combine(args[0], ".local", "paid-browser-" + database),
     incidents ? "incident-sources.spec.js" : farmScenario is not null ? "b942-farm-live.spec.js" :
-        publicConsultation ? "public-consultation.spec.js" :
+        returnVisit ? "return-visit-scheduling.spec.js" : publicConsultation ? "public-consultation.spec.js" :
         siteVisitUi ? "site-visit-docker.spec.js" :
         balance ? "b942-balance-live.spec.js" :
         deposit ? "b942-deposit-live.spec.js" :
@@ -141,6 +143,11 @@ runner.Environment["E2E_API_URL"] = "http://127.0.0.1:5191";
 runner.Environment.Remove("VITE_API_BASE_URL");
 runner.Environment["VITE_API_PROXY_TARGET"] = runner.Environment["E2E_API_URL"];
 runner.Environment["VITE_LOCAL_HTTPS"] = "false";
+if (returnSetup is { } visit)
+{
+    runner.Environment["MF03_RETURN_JOB"] = visit.JobId.ToString(CultureInfo.InvariantCulture);
+    runner.Environment["MF03_RETURN_TECHNICIAN"] = visit.TechnicianEmail;
+}
 if (publicConsultation)
     runner.Environment["E2E_PUBLIC_INVENTORY_WORKBOOK"] = await PreparePublicInventoryWorkbookAsync(mailbox!, adminEmail, adminPassword);
 if (farmContract is int activatedId)
@@ -162,7 +169,7 @@ if (monitoringSetup is not null)
 }
 using var browser = Process.Start(runner)!;
 await browser.WaitForExitAsync();
-if (browser.ExitCode != 0 || notificationScroll || staffNotices || monitoring || balance || deposit || siteVisitUi || farmScenario is not null)
+if (browser.ExitCode != 0 || returnVisit || notificationScroll || staffNotices || monitoring || balance || deposit || siteVisitUi || farmScenario is not null)
     return browser.ExitCode;
 await using var scope = app.Services.CreateAsyncScope();
 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

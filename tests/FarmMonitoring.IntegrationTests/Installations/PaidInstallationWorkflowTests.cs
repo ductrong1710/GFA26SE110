@@ -325,6 +325,13 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     public Task B942_balance_exposes_configuration_failure_or_recovers_same_checkout(bool loseResponse) =>
         RunFieldWorkflowAsync(true, balanceRecovery: loseResponse ? "LostResponse" : "Unconfigured");
 
+    public async Task<(int JobId, string TechnicianEmail)> PrepareBrowserReturnVisitAsync()
+    {
+        (int JobId, string TechnicianEmail)? fixture = null;
+        await RunFieldWorkflowAsync(false, beforeReturnSchedule: (jobId, email) => fixture = (jobId, email));
+        return fixture ?? throw new InvalidOperationException("Expected an approved installation awaiting a return visit.");
+    }
+
     public async Task<(int JobId, int ContractId)> PrepareBrowserAcceptanceAsync()
     {
         (int JobId, int ContractId)? fixture = null;
@@ -337,7 +344,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         bool registerGatewayDuringExpansion = false, int rentalSupplementGatewayScenario = 0,
         bool conflictingCustomerDecision = false, bool stopAfterDecisionRace = false,
         string? cancellationOutcome = null, bool cancellationWithNewTerms = true, bool withTestBasis = false, string? balanceRecovery = null,
-        Action<int, int>? beforeCustomerAcceptance = null)
+        Action<int, int>? beforeCustomerAcceptance = null, Action<int, string>? beforeReturnSchedule = null)
     {
         var code = Guid.NewGuid().ToString("N");
         const string ownerEmail = "owner@example.com";
@@ -577,6 +584,14 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, await Action("start-return"));
         Assert.Equal(HttpStatusCode.NoContent, await Action("finish-return"));
         Assert.True(await Free());
+        if (beforeReturnSchedule is not null)
+        {
+            await using var ready = factory.Services.CreateAsyncScope();
+            var email = await ready.ServiceProvider.GetRequiredService<AppDbContext>().Users
+                .Where(user => user.Id == techId).Select(user => user.Email).SingleAsync();
+            beforeReturnSchedule(jobId, email);
+            return;
+        }
         async Task<(int Trips, int Revision, int Notifications, int Holds, int ReservedFaults)> SuggestionState()
         {
             await using var stateScope = routed.Services.CreateAsyncScope();
@@ -586,6 +601,12 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 await stateDb.Notifications.CountAsync(), await stateDb.Set<RentalStockHold>().CountAsync(),
                 await stateDb.Set<InstallationDeviceFault>().CountAsync(x => x.SupplementReservedAt != null));
         }
+        var agreed = appointment.AddDays(1);
+        async Task<HttpResponseMessage> Schedule(DateTimeOffset at) => await admin.PostAsJsonAsync(field + "/trip/schedule",
+            new FieldSchedule(await Revision(), trip with { AppointmentAt = at }));
+        var feasible = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
+        Assert.Equal("suggested", feasible.GetProperty("status").GetString());
+        var beforeConflict = await SuggestionState();
         await using (var inventoryScope = routed.Services.CreateAsyncScope())
         {
             var inventoryDb = inventoryScope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -596,6 +617,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         var noStock = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
         Assert.Equal("needsScheduling", noStock.GetProperty("status").GetString());
         Assert.Contains("Kho không đủ", noStock.GetProperty("reason").GetString());
+        using var stockConflict = await Schedule(agreed);
+        Assert.Equal(HttpStatusCode.Conflict, stockConflict.StatusCode);
+        Assert.Contains("Kho không đủ", (await stockConflict.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString());
+        Assert.Equal(beforeConflict, await SuggestionState());
         await using (var inventoryScope = routed.Services.CreateAsyncScope())
         {
             var inventoryDb = inventoryScope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -620,6 +645,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         var busy = await ReadAsync(await tech.GetAsync(field + "/return-visit-suggestion"));
         Assert.Equal("needsScheduling", busy.GetProperty("status").GetString());
         Assert.Contains("công tác hiện trường trong ngày", busy.GetProperty("reason").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(agreed)).StatusCode);
+        Assert.Equal(beforeConflict, await SuggestionState());
         await using (var calendarScope = routed.Services.CreateAsyncScope())
         {
             var calendarDb = calendarScope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -644,8 +671,32 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Contains("tuyến đường", noRoute.GetProperty("reason").GetString());
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + $"/devices/{serial}/receive", new FieldVersion(await Revision()))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(field + $"/devices/{serial}/receive", new FieldVersion(await Revision()))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/trip/schedule",
-            new FieldSchedule(await Revision(), trip with { AppointmentAt = appointment.AddDays(1) }))).StatusCode);
+        var revisedAt = agreed.AddMinutes(30);
+        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(revisedAt)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/trip/revise-schedule",
+            new FieldDecision(await Revision(), sent, false, "Khách cần đổi giờ quay lại."))).StatusCode);
+        Assert.Equal("REWORK", (await Work()).GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + "/reports",
+            partial with { ExpectedRevision = await Revision(), ProposedReturnVisitAt = revisedAt })).StatusCode);
+        var revisedReport = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();
+        Assert.NotEqual(sent, revisedReport);
+        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(revisedAt)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(field + "/reports/review",
+            new FieldDecision(await Revision(), revisedReport, true, null))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(agreed)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Schedule(revisedAt)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Schedule(revisedAt)).StatusCode);
+        await using (var check = routed.Services.CreateAsyncScope())
+        {
+            var stateDb = check.ServiceProvider.GetRequiredService<AppDbContext>();
+            var returnTrip = await stateDb.Set<InstallationTrip>().SingleAsync(x => x.JobId == jobId && x.Number == 2);
+            Assert.Equal(revisedReport, returnTrip.SupplementSourceReportId);
+            var channels = await stateDb.Notifications.Where(x => x.UserId == techId && x.Subject == "Đã lên lịch lắp đặt bổ sung" &&
+                x.Message == $"Xem lịch chuyến bổ sung của nhiệm vụ #{jobId}.").Select(x => x.Channel).ToListAsync();
+            Assert.Equal(2, channels.Count);
+            Assert.Contains(NotificationChannel.WEB, channels);
+            Assert.Contains(NotificationChannel.EMAIL, channels);
+        }
         Assert.Equal(HttpStatusCode.Conflict, await Action("depart"));
         Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(stock + "/submit",
             new SaveStockPreparation(await Revision(), [new(lineId, typeId, [code + "-replacement"])], null))).StatusCode);
