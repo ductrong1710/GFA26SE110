@@ -265,5 +265,13 @@ for (const width of [390, 768, 1440]) {
     await expect(placement.getByText('GPS gốc: 10.698000, 106.802000', { exact: true })).toBeVisible()
     await expect(placement.getByLabel('Ghi chú', { exact: true })).toHaveValue('Vị trí chưa gửi của cảm biến S-101')
     expect(submissions).toEqual([])
+    await placement.getByRole('button', { name: 'Hủy', exact: true }).click()
+    await expect(page).toHaveURL(jobUrl + '?work=devices')
+    await page.getByRole('region', { name: 'Zone A', exact: true })
+      .getByRole('button', { name: 'Xác nhận vị trí lắp đặt', exact: true }).click()
+    await expect(placement.getByLabel('Điểm AE đề xuất')).toHaveValue('')
+    await expect(placement.getByLabel('Ghi chú', { exact: true })).toHaveValue('')
+    await expect(placement.getByText(/GPS gốc:/)).toHaveCount(0)
+    expect(submissions).toEqual([])
   })
 }

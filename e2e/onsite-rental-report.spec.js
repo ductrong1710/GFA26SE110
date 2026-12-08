@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { publishRentalFixture, verifyRentalReport } from './rental-report-flow.js'
+import { publishRentalFixture, publishFarmKitFixture, verifyRentalReport } from './rental-report-flow.js'
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII='
 
@@ -50,6 +50,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
   const user = await write(admin, '/users', { email, fullName: 'AE tại vườn', roles: ['FarmEngineer'] })
   await completeFixtureAccount(email, password)
   const engineer = await login(email, password)
+  const farmKit = await publishFarmKitFixture({ admin, engineer, read, write, suffix: Date.now() })
   const rental = await publishRentalFixture({ admin, read, write, suffix })
   const createLead = (name, channel) => call('/consultations', { method: 'POST', data: {
     customerName: name, phone: '0901234567', email: 'customer-' + suffix + '@example.test',
@@ -402,7 +403,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     rentalBeforeFinish = rentalCounts()
   } : undefined
   await verifyRentalReport({ ae, admin, engineer, request, api, path, detail, visit, version,
-    auth, read, open, onSite: true, work, transition, rental, beforeReturn, checkAssignment, returnOrder, afterEarlyReturn })
+    auth, read, open, onSite: true, work, transition, rental, farmKit, beforeReturn, checkAssignment, returnOrder, afterEarlyReturn })
   if (adjustRental) {
     const previousVisit = await read(admin, visit)
     expect((await read(admin, path)).engineerTaskCompleted).toBe(true)

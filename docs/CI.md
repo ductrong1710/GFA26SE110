@@ -77,84 +77,78 @@ created browser context in `finally`; otherwise prior pages continue polling
 while later scenarios run. Edge-specific rendering was not verified in this
 review.
 
-### Application regressions retained by the tests
+### Local follow-up: static review only (UNVERIFIED)
 
-1. **Unsaved placement state is lost through browser history.** The three
-   history cases in `b913-field-placement.spec.js` reproduce this at 390, 768 and
-   1440 pixels. The placement route remounts `InstallationFieldWork`; `FieldDialog`
-   initializes from the saved API device rather than the unsaved point, original
-   GPS, adjustment reason and notes. Preserve draft state per account, job and
-   serial across route changes, and clear it on successful save or explicit
-   discard. Keep the revision/conflict and permission checks when restoring it.
-2. **An allowed onsite-proposal withdrawal is inaccessible.** The two engineer
-   cases in `consultation-b912.spec.js` reach an onsite proposal for which the API
-   exposes `canChangeProcessingChannel: true`, but `ConsultationsPage` hides both
-   the action and dialog whenever `hasSubmittedSiteVisit` is true. Reconcile that
-   gate with Backend's `BUSINESS_RULES.md`, API contract and
-   `B912_withdraws_visit_and_preserves_revision` integration coverage. Preserve the
-   required withdrawal reason, PayOS reconciliation and pre-departure restrictions.
-3. **Retrieval actions are displayed as unknown.** The public paid journey now
-   completes service repair, crop conversion and both renewal paths, then stops at
-   the first retrieval departure. `RentalRetrievals.jsx` passes already translated
-   action labels through `displayStatus`, which expects API enum values. The
-   technician's `Xuất phát` action is consequently rendered as `Chưa xác định`;
-   administrator actions are affected as well. Render the existing action-label
-   mapping directly and retain the current API action and permission checks.
+The follow-up starts from Frontend `c8a8118174933b992f387f7b03d7a318f8744f6b`
+and Backend `831d329d7ac726767e1d0cb661560a9a0121819c`. The earlier results above
+predate these edits. No tests, build, lint, browser, API, database or workflow were
+run for this follow-up, and no changes were pushed.
 
-The five mock cases and the public journey remain enabled. Updating test labels
-or removing an assertion would not repair these application behaviors. The
-retrieval steps after departure have not yet been verified in the public journey.
+- Retrieval action labels now use the existing Vietnamese mapping directly.
+  The API-provided action list and permissions remain authoritative.
+- Placement drafts live outside the route, keyed by account, job and serial.
+  The point, original GPS, adjustment reason, notes, hardware inputs and original
+  revision survive Back/Forward within the tab. Successful saves and explicit
+  cancellation clear the draft; logout/account changes clear all drafts. A full
+  document reload clears this memory-only draft. Restoring does not advance the
+  revision or bypass permissions/HTTP 409. After a conflict, cancel the stale draft
+  and reopen to start from the latest API state. The 390/768/1440 regression cases
+  retain their assertions and additionally check explicit cancellation.
+- Consultation channel action and dialog use the API capability with existing
+  assignment, workflow and version guards. Withdrawal reason, PayOS reconciliation
+  and Backend departure/payment restrictions are unchanged.
+- Renewal terminal-state checks now use `Completed`, retaining Vietnamese labels
+  and appendix access. This was a source finding, not an additional failing UI case.
 
-### Additional renewal-state finding from source review
+### Real-API and onsite fixtures (UNVERIFIED)
 
-`RentalRenewals.jsx` includes the display label `Hoàn tất` in its `closed` status
-list, while the API returns `Completed`. A completed request consequently remains
-expanded and can still display cancellation, reconciliation and deadline controls.
-Use the API enum in business-state conditions and translate only the displayed
-label. This source finding is separate from the five failing mock assertions;
-the repair does not change application code. The public browser scenario opens the
-specific renewal only when needed and still verifies access to its appendix.
+`publishFarmKitFixture` imports one UAV and one UAV Gateway, assigns each role via
+`PUT /api/admin/inventory/products/{id}`, publishes rentable products, and checks
+role, quantity and rent in the engineer rental catalog. `inventory-catalog` seeds
+these only after its initial catalog/pagination assertions. The online, onsite
+and PostgreSQL CropFlex fixtures also prepare this kit before opening the report.
 
-### Legacy real-API fixtures still need shared Farm hardware
+`farmKitProposal` supplies the two public product IDs with quantity one, independently
+of optional Zone Sensor Gateways. Farm landing/mount arrays remain empty: actual
+Farm placement belongs to the technician workflow. Zone device point, gateway,
+serial and GPS checks remain intact. Farm rent uses the longest Zone term; the
+original Zone CropFlex fees, stock-conflict checks and immutable price snapshots
+remain asserted. Report total assertions include the added Farm rent.
 
-`inventory-catalog`, `online-consultation-postgres` and the PostgreSQL case in
-`report-crop-flex` only publish sensor inventory. Current new-Farm reports require
-one available, published `UAV` and one `UAV_GATEWAY`. Update those fixtures through
-the inventory and public-device APIs before the report is submitted. Keep the
-sensor SKU, quantity, stock-conflict and CropFlex snapshot assertions.
+The ON_SITE helper fills the actual form, selects onsite source information,
+marks address/crop/monitoring and the drawn Farm boundary as verified, and marks
+Zone power explicitly while retaining automatic observed Zone checks. It retains
+survey images and verifies the source/check data across report revisions. It no
+longer fills the absent new-survey farm-description field. The later submission,
+return, approval and return-trip steps still require execution evidence.
 
-The JSON inventory-import entry does not set `deploymentRole`: set it through
-`PUT /api/admin/inventory/products/{id}`, or use the typed workbook fixture in
-Backend's `FarmMonitoring.PaidBrowser`. Publish the resulting products and verify
-their roles and availability in `/api/consultations/rental-catalog`.
+### Paired browser workflow configuration (UNVERIFIED)
 
-Shared Farm assets belong in `farmDevices.devices`, with quantity one per role.
-Current reports permit empty `landingPoints` and `gatewayMounts`; the technician
-records actual Farm equipment placement later. Keep Zone-specific point matching
-and gateway constraints distinct. A shared UAV has an actual Farm position; its
-mounted UAV Gateway has no independent GPS position or AE point.
+`mf01-browser.yml` applies to same-repository pull requests targeting `FrontEnd`,
+including `fix/frontend-ci-ui-suite`; there is no literal feature-branch gate.
+It pairs the exact PR head SHA with Backend
+`831d329d7ac726767e1d0cb661560a9a0121819c` (PR #43 repair baseline). Advance that pin
+explicitly when the paired Backend contract changes. Each job records both SHAs.
 
-When adding shared assets to pricing fixtures, include their rent in the report
-total while retaining the original Zone CropFlex fee and policy assertions.
-The existing `verifyRentalReport` helper currently handles `farmKit` inside its
-optional Sensor Gateway branch; a standard fixture must also support adding the
-Farm pair when no Sensor Gateway is supplied.
+- **Mock UI:** Windows native disposable harness, API 5189 / frontend 5179,
+  `E2E_SUITE=mock`, `E2E_PAID_FIXTURE=0`, explicit routed-spec list.
+- **Standard API/PostgreSQL:** the same native harness with `E2E_SUITE=standard`,
+  a fresh cluster per spec, real `psql`, mailbox and `postmaster.pid` checks.
+  Windows must provide native PostgreSQL binaries under `C:/Program Files/PostgreSQL`.
+  The harness retains its `-BrowserTests` path; it does not run .NET test suites.
+- **PaidBrowser:** Ubuntu with disposable PostgreSQL 18, API 5191 / frontend 5192.
+  Separate matrix entries select onsite (default), online, public consultation,
+  site-visit UI, monitoring, balance, deposit, staff notices, Farm and inbox scrolling.
+  Each entry sets only its corresponding fixture flag; the runner sets
+  `E2E_PAID_FIXTURE=1`. SQL-assisted fixtures receive the native `psql` path.
 
-### The onsite helper needs an onsite form path
+`report-crop-flex.spec.js` contains one mock and one PostgreSQL case. The
+`E2E_SUITE` filters in `playwright.config.js` assign each to its corresponding job;
+no assertion or case is removed. Without `E2E_SUITE`, local selection is unchanged.
+Paid deposit/notices share a spec with existing fixture guards: skipped cases are
+not coverage and must be reported separately from executed cases.
 
-The final default paid-onsite attempt reaches the report editor, then stops at
-`verifyRentalReport` filling `Tình trạng trang trại`. The current form intentionally
-omits that field for a new `ON_SITE` survey and exposes onsite verification fields
-instead. Update the helper's `onSite` branch against those fields and keep its
-survey evidence and report lifecycle assertions. This scenario has not yet reached
-the Farm-device submission guard or the later report-approval steps; do not count
-those downstream steps as verified.
-
-### Coverage in GitHub Actions
-
-The normal Frontend check runs Node/Vitest, and MF04 runs one three-role journey.
-The existing MF01 paired workflow is gated to the literal branch
-`feature/mf01-b911-fixes-frontend` and pins a separate older Backend commit. A green
-PR therefore does not imply all collected UI cases ran. Extend that workflow with
-an explicit tested Backend reference and the correct standard/paid fixture groups
-before treating the full browser suite as a required check.
+The workflow changes have not been uploaded or executed. Runner prerequisites,
+complete case counts, downstream paid actions, layout and runtime behavior remain
+UNVERIFIED. `git diff --check` is only a whitespace/conflict-diff check, not test,
+syntax, build or CI evidence.

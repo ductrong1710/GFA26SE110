@@ -1,4 +1,3 @@
-import { displayStatus } from '../../utils/vietnamese.js'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button, Image, Space, Tabs, Tag } from 'antd'
@@ -292,7 +291,7 @@ function Work({ id, admin }) {
             if (action === 'reschedule') setReschedule(!reschedule)
             else if (action === 'flight-revisit') setRevisit(!revisit)
             else open(action)
-          }}>{displayStatus(actionLabels[action])}</Button>)}</Space>
+          }}>{actionLabels[action]}</Button>)}</Space>
       </SectionCard>
       {reschedule && row.actions.includes('reschedule') && <Scope rental={row.rentalId} embedded work={{ ...row,
         reload: () => { setReschedule(false); query.reload() } }} />}

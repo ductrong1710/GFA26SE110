@@ -346,8 +346,7 @@ function ConsultationDetail({ id }) {
   const canRequestCancellation = editable && row.canRequestCancellation === true
   const canChooseChannel = Boolean(editable && !locked && visit.data && !visit.error &&
     (visit.data.canChangeProcessingChannel ?? (!currentVisit && !visit.data.revision)))
-  const hasSubmittedSiteVisit = currentVisit?.channel === 'ON_SITE' && currentVisit.reviewStatus !== 'WITHDRAWN'
-  const showChannelChange = admin ? editable : canChooseChannel && !hasSubmittedSiteVisit
+  const showChannelChange = admin ? editable : canChooseChannel
   const showVisitPanel = visit.data && (onSite || currentVisit && !onlineReport && currentVisit.reviewStatus !== 'WITHDRAWN')
   const awaitingMyResponse = !admin && manages && row?.engineerId === user?.id && row?.status === 'PENDING_ACCEPTANCE'
   const acceptedAssignment = !admin && inProgress && row.history.findLast(item =>
@@ -517,7 +516,7 @@ function ConsultationDetail({ id }) {
             : actualChannel === 'ON_SITE' ? [['Chi phí', onSiteFee == null ? 'Tính phí theo khoảng cách di chuyển' : formatVnd(onSiteFee)]] : []),
         ]} />}
       </SectionCard>}
-      {channelDialog && (admin || !hasSubmittedSiteVisit) && <ConsultationChannelDialog channel={channelDialog.channel} reviewStatus={channelDialog.reviewStatus} consultationId={id}
+      {channelDialog && showChannelChange && <ConsultationChannelDialog channel={channelDialog.channel} reviewStatus={channelDialog.reviewStatus} consultationId={id}
         canChange={canChooseChannel && channelDialog.processingVersion === (visit.data?.processingVersion ?? 0) &&
           channelDialog.revision === visit.data?.revision}
         onConfirm={chooseChannel} onClose={() => setChannelDialog(null)} />}

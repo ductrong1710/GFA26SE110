@@ -118,8 +118,9 @@ export function InstallationWorkspacePage({ devicePlacement = false }) {
     ]} current={devicePlacement ? 'Xác nhận vị trí lắp đặt' : 'Thực địa'} />
     <ApiState vietnamese loading={query.loading} error={query.error ??
       (!valid ? { message: 'Mã công việc lắp đặt không hợp lệ.' } : null)} reload={valid ? query.reload : undefined} />
-    {job && (allowed ? <InstallationFieldWork key={jobId + ':' + (serialId ?? '')} job={job} workspace={!devicePlacement}
-      placementSerialId={devicePlacement ? serialId : undefined} />
+    {job && (allowed ? <InstallationFieldWork key={user.id + ':' + jobId + ':' + (serialId ?? '')} job={job} workspace={!devicePlacement}
+      placementSerialId={devicePlacement ? serialId : undefined}
+      placementDraftKey={devicePlacement ? JSON.stringify([user.id, jobId, serialId]) : undefined} />
       : <p role="alert">Không có quyền làm việc trên nhiệm vụ này.</p>)}
   </div>
 }

@@ -2,6 +2,8 @@ import { defineConfig } from '@playwright/test'
 
 const browser = process.env.E2E_BROWSER ?? 'msedge'
 if (!['msedge', 'chrome', 'firefox'].includes(browser)) throw new Error('E2E_BROWSER must be msedge, chrome or firefox.')
+const suite = process.env.E2E_SUITE
+if (suite && !['mock', 'standard', 'paid'].includes(suite)) throw new Error('Unknown E2E_SUITE.')
 const paidFixture = process.env.E2E_PAID_FIXTURE === '1'
 const previewBuild = paidFixture || process.env.E2E_BUILD_PREVIEW === '1'
 const webPort = paidFixture ? 5192 : 5179
@@ -10,6 +12,9 @@ if (process.env.CONSULTATION_DEV_URL) throw new Error('Use the disposable browse
 
 export default defineConfig({
   testDir: './e2e',
+  // report-crop-flex contains both fixtures; each case belongs to exactly one CI group.
+  grepInvert: suite === 'mock' ? /supplemental CropFlex confirms two Zones once and reopens Approved on PostgreSQL/
+    : suite === 'standard' ? /CropFlex selection, draft restore and policy comparison in the existing Zone dialog/ : undefined,
   globalSetup: './e2e/test-isolation.js',
   workers: 1,
   timeout: 180000,

@@ -13,7 +13,7 @@ const labels = {
   PendingPayment: 'Chờ thanh toán', PaymentReconciliation: 'Chờ đối soát PayOS',
   PaymentException: 'Cần xử lý thanh toán', Completed: 'Đã gia hạn', Rejected: 'Đã từ chối', Cancelled: 'Đã đóng',
 }
-const closed = ['Hoàn tất', 'Rejected', 'Cancelled']
+const closed = ['Completed', 'Rejected', 'Cancelled']
 const button = 'app-ui-button'
 const primary = button + ' app-ui-button--primary'
 const titles = {

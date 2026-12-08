@@ -11,17 +11,141 @@ concurrency:
   group: mf01-browser-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+env:
+  # Paired repair baseline (fix/backend-ci-regressions, PR #43). Advance deliberately.
+  MF01_BACKEND_SHA: 831d329d7ac726767e1d0cb661560a9a0121819c
+  MF01_FRONTEND_SHA: ${{ github.event.pull_request.head.sha }}
+
 jobs:
-  mf01-browser:
-    name: MF01 browser with pinned Backend
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/mf01-b911-fixes-frontend'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+  standard-browser:
+    name: MF01 ${{ matrix.suite }} UI / standard API
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: mock
+            specs: >-
+              b913-farm-stock.spec.js b913-field-placement.spec.js b913-hardware-catalog.spec.js
+              b913-report-review.spec.js b941-electronic-rental.spec.js b942-rental-payment.spec.js
+              breadcrumb.spec.js consultation-assignment.spec.js consultation-b912.spec.js
+              consultation-survey-routes.spec.js dynamic-sensor.spec.js inventory-firmware.spec.js
+              online-consultation-report.spec.js pricing-history-comparison.spec.js report-crop-flex.spec.js
+              site-visit-offices.spec.js site-visit-route.spec.js survey-submit-gaps.spec.js
+          - suite: standard
+            specs: >-
+              affected-site-visit.spec.js crop-flex.spec.js crop-seasons.spec.js crop-support.spec.js
+              farm-incident.spec.js gateway-types.spec.js inventory-catalog.spec.js
+              online-consultation-postgres.spec.js owner-new-garden.spec.js password.spec.js
+              report-crop-flex.spec.js report-draft-live.spec.js responsive.spec.js
+              service-pricing.spec.js technical-fees.spec.js users.spec.js vietnamese-workspace.spec.js
     env:
-      MF01_BACKEND_SHA: ed7b42514ab0266d6ec3fd82ccc28b61ae3c5d88
-      MF01_FRONTEND_SHA: ${{ github.event.pull_request.head.sha }}
+      E2E_SUITE: ${{ matrix.suite }}
       E2E_BROWSER: chrome
-      E2E_PUBLIC_CONSULTATION_FIXTURE: '1'
+      E2E_BUILD_PREVIEW: '1'
+      E2E_PAID_FIXTURE: '0'
+      E2E_PUBLIC_CONSULTATION_FIXTURE: '0'
+      E2E_ONLINE_FIXTURE: '0'
+      E2E_SITE_VISIT_UI_FIXTURE: '0'
+    steps:
+      # Preserve the native harness layout and real postmaster.pid checks.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.MF01_FRONTEND_SHA }}
+          path: FE
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.MF01_BACKEND_SHA }}
+          path: BE/GFA26SE110
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: FE/package-lock.json
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Locate native PostgreSQL and record source pair
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pg = Get-ChildItem 'C:/Program Files/PostgreSQL' -Directory |
+            Sort-Object { [version]$_.Name } -Descending |
+            ForEach-Object { Join-Path $_.FullName 'bin' } |
+            Where-Object { Test-Path (Join-Path $_ 'initdb.exe') } |
+            Select-Object -First 1
+          if (!$pg) { throw 'The Windows runner must provide native PostgreSQL binaries.' }
+          "POSTGRES_BIN=$pg" >> $env:GITHUB_ENV
+          if ((git -C BE/GFA26SE110 rev-parse HEAD) -ne $env:MF01_BACKEND_SHA) { throw 'Backend ref mismatch' }
+          if ((git -C FE rev-parse HEAD) -ne $env:MF01_FRONTEND_SHA) { throw 'Frontend ref mismatch' }
+          "Backend commit: $env:MF01_BACKEND_SHA" >> $env:GITHUB_STEP_SUMMARY
+          "Frontend commit: $env:MF01_FRONTEND_SHA" >> $env:GITHUB_STEP_SUMMARY
+          "Fixture group: $env:E2E_SUITE" >> $env:GITHUB_STEP_SUMMARY
+      - name: Install Frontend and Chromium
+        working-directory: FE
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          npx playwright install chromium
+          if ($LASTEXITCODE -ne 0) { throw 'Chromium install failed' }
+          $browser = node --input-type=module -e "import { chromium } from '@playwright/test'; console.log(chromium.executablePath())"
+          if ($LASTEXITCODE -ne 0) { throw 'Chromium path lookup failed' }
+          "E2E_BROWSER_EXECUTABLE=$browser" >> $env:GITHUB_ENV
+      - name: Restore EF tools
+        working-directory: BE/GFA26SE110
+        run: dotnet tool restore
+      - name: Run selected group through the native disposable harness
+        working-directory: BE/GFA26SE110
+        shell: pwsh
+        env:
+          BROWSER_SPECS: ${{ matrix.specs }}
+        run: |
+          $specs = $env:BROWSER_SPECS.Trim() -split '\s+'
+          if ($env:E2E_SUITE -eq 'mock') {
+            ./scripts/Test-Postgres.ps1 -Configuration Release -BrowserTests -BrowserSpec $specs
+          } else {
+            # Catalog/pagination fixtures need an empty database for each spec.
+            foreach ($spec in $specs) {
+              ./scripts/Test-Postgres.ps1 -Configuration Release -BrowserTests -BrowserSpec @($spec)
+            }
+          }
+      - name: Retain browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mf01-${{ matrix.suite }}-evidence
+          path: |
+            FE/test-results
+            BE/GFA26SE110/.local/*.log
+            BE/GFA26SE110/.local/browser-api.*
+          if-no-files-found: ignore
+
+  paid-browser:
+    name: MF01 PaidBrowser / ${{ matrix.fixture }}
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [onsite, online, public, site-visit, monitoring, balance, deposit, notices, farm, scroll]
+    env:
+      E2E_BROWSER: chrome
+      E2E_SUITE: paid
+      E2E_PUBLIC_CONSULTATION_FIXTURE: ${{ matrix.fixture == 'public' && '1' || '0' }}
+      E2E_ONLINE_FIXTURE: ${{ matrix.fixture == 'online' && '1' || '0' }}
+      E2E_SITE_VISIT_UI_FIXTURE: ${{ matrix.fixture == 'site-visit' && '1' || '0' }}
+      E2E_MONITORING_FIXTURE: ${{ matrix.fixture == 'monitoring' && '1' || '0' }}
+      B942_BALANCE_FIXTURE: ${{ matrix.fixture == 'balance' && '1' || '0' }}
+      B942_DEPOSIT_FIXTURE: ${{ matrix.fixture == 'deposit' && '1' || '0' }}
+      B942_STAFF_NOTICES: ${{ matrix.fixture == 'notices' && '1' || '0' }}
+      B942_FARM_FIXTURE: ${{ matrix.fixture == 'farm' && '1' || '0' }}
+      B942_SCROLL_VERIFY: ${{ matrix.fixture == 'scroll' && '1' || '0' }}
       SMARTFARM_AUTOMATED_TEST: '1'
       SMARTFARM_DISPOSABLE_POSTGRES_RUN: '1'
       Email__Enabled: 'false'
@@ -56,6 +180,7 @@ jobs:
           {
             echo "Backend commit: $MF01_BACKEND_SHA"
             echo "Frontend commit: $MF01_FRONTEND_SHA"
+            echo "Fixture group: PaidBrowser / ${{ matrix.fixture }}"
           } >> "$GITHUB_STEP_SUMMARY"
           export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
           echo "::add-mask::$POSTGRES_PASSWORD"
@@ -77,11 +202,21 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           echo "E2E_BROWSER_EXECUTABLE=$(node --input-type=module -e "import { chromium } from '@playwright/test'; console.log(chromium.executablePath())")" >> "$GITHUB_ENV"
+      - name: Locate PostgreSQL client for SQL-assisted paid fixtures
+        shell: bash
+        run: echo "CONSULTATION_TEST_PSQL=$(command -v psql)" >> "$GITHUB_ENV"
       - name: Run MF01 paid fixture with PayOS mock
         working-directory: BackEnd
         run: >-
           dotnet run --project tests/FarmMonitoring.PaidBrowser --configuration Release --
           "$GITHUB_WORKSPACE/FrontEnd" "$GITHUB_WORKSPACE/FrontEnd/playwright.config.js"
+      - name: Retain paid browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mf01-paid-${{ matrix.fixture }}-evidence
+          path: FrontEnd/.local/paid-browser-*
+          if-no-files-found: ignore
       - name: Stop disposable PostgreSQL
         if: always()
         run: docker rm -f mf01-browser-postgres >/dev/null 2>&1 || true

@@ -1,7 +1,7 @@
 import { postFixtureAccount } from './account-mail.js'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { publishRentalFixture, verifyRentalReport } from './rental-report-flow.js'
+import { publishRentalFixture, publishFarmKitFixture, verifyRentalReport } from './rental-report-flow.js'
 
 test.use({ actionTimeout: 12000 })
 
@@ -170,6 +170,7 @@ test('AE và Admin xử lý tư vấn trực tuyến trên PostgreSQL', async ({
   await changeChannel('Tư vấn trực tuyến', 'ONLINE')
   const editorVersion = (await read(engineer, visit)).processingVersion
   expect(await read(engineer, visit)).toMatchObject({ processingChannel: 'ONLINE', current: null, history: [] })
+  const farmKit = await publishFarmKitFixture({ admin, engineer, read, write, suffix: Date.now() })
   const rental = await publishRentalFixture({ admin, read, write, suffix: Date.now() })
   const secondaryRental = await publishRentalFixture({ admin, read, write, suffix: 'SECOND-' + Date.now() })
   let workload
@@ -183,7 +184,7 @@ test('AE và Admin xử lý tư vấn trực tuyến trên PostgreSQL', async ({
   }
   const ae = page
   await verifyRentalReport({ ae, admin, engineer, request, api: origin, path: apiPath, detail: path, visit, version: editorVersion,
-    auth, read, open: async account => { await openAs(account, path); return page }, onSite: false, rental, secondaryRental })
+    auth, read, open: async account => { await openAs(account, path); return page }, onSite: false, rental, secondaryRental, farmKit })
   const channel = await read(admin, visit)
   expect(channel).toMatchObject({ channel: 'ONLINE', current: null, history: [] })
   if (paidMock) {

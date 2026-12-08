@@ -1,6 +1,6 @@
 import { completeFixtureAccount } from './account-mail.js'
 import { expect, test } from '@playwright/test'
-import { publishRentalFixture } from './rental-report-flow'
+import { publishRentalFixture, publishFarmKitFixture, farmKitProposal } from './rental-report-flow'
 
 test('supplemental CropFlex confirms two Zones once and reopens Approved on PostgreSQL', async ({ page, browser, request }) => {
   const api = process.env.E2E_API_URL
@@ -33,6 +33,8 @@ test('supplemental CropFlex confirms two Zones once and reopens Approved on Post
   const rental = await publishRentalFixture({ admin, read, write, suffix: String(consultation.id), monthlyRent: 500000 })
   await write(admin, '/admin/inventory/imports', { entries: [{ sku: rental.sku, deviceCode: rental.sku + '-03' }] })
   const [catalog] = (await read(ae, '/consultations/rental-catalog')).filter(item => item.id === rental.product.id)
+  const farmKit = await publishFarmKitFixture({ admin, engineer: ae, read, write, suffix: consultation.id })
+  const farmRent = farmKit.reduce((sum, item) => sum + item.monthlyRent, 0) * 12
   const policyPath = '/admin/crop-flex-policies/current'
   const policy = await read(ae, path + '/crop-flex-policy')
   const codes = ['BASIC', 'STANDARD', 'NONE']
@@ -47,7 +49,7 @@ test('supplemental CropFlex confirms two Zones once and reopens Approved on Post
   }))
   const reportPath = path + '/online-report'
   const report = await write(ae, reportPath + '/draft', { expectedVersion: 0, content: {
-    farmName: 'Vườn CropFlex', address: 'Cần Thơ', areaUnit: 'ha', draftStep: 2, zones, verification: 'CUSTOMER',
+    farmDevices: farmKitProposal(farmKit), farmName: 'Vườn CropFlex', address: 'Cần Thơ', areaUnit: 'ha', draftStep: 2, zones, verification: 'CUSTOMER',
     notes: 'Kiểm thử', monitoringNeeds: 'Độ ẩm', declaredArea: 3, crop: 'Lúa', description: 'Đất bằng',
     requestedInstallationAt: new Date(Date.now() + 86400000).toISOString(),
     boundary: { type: 'Polygon', coordinates: [[[106, 10], [106.01, 10], [106, 10.01], [106, 10]]] },
@@ -105,7 +107,8 @@ test('supplemental CropFlex confirms two Zones once and reopens Approved on Post
   await reviewer.route(url => url.hostname !== '127.0.0.1', route => route.abort())
   await reviewer.goto(new URL('/app' + path + '/survey/' + approved.id, page.url()).href)
   await reviewer.getByRole('button', { name: 'Phương án thuê', exact: true }).click()
-  await expect(reviewer.getByText(/Tổng chi phí dự kiến.*14\.580\.000/)).toBeVisible()
+  expect(approved.content.farmDevices.pricing.rentalTotalVnd).toBe(farmRent)
+  await expect(reviewer.locator('.report-review-total')).toContainText(fmt(14580000 + farmRent))
   await reviewer.getByRole('button', { name: 'Xem thiết bị · Zone 2' }).click()
   await expect(reviewer.locator('.report-review-zone-body')).toContainText('2.160.000 ₫')
   await expect(reviewer.locator('.report-review-zone-body')).toContainText(second.versionCode)

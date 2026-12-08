@@ -30,6 +30,34 @@ export async function publishRentalFixture({ admin, read, write, suffix, monthly
   return { sku, title, type, product, setStock }
 }
 
+export async function publishFarmKitFixture({ admin, engineer, read, write, suffix }) {
+  const kit = []
+  for (const [role, monthlyRent] of [['UAV', 20000], ['UAV_GATEWAY', 5000]]) {
+    const sku = `FARM-${role}-${suffix}`
+    const title = `${role} kiểm thử ${suffix}`
+    await write(admin, '/admin/inventory/imports', { entries: [{ sku, deviceCode: sku + '-01', title,
+      image: { contentType: 'image/png', dataBase64: png } }] })
+    let type = (await read(admin, '/admin/inventory/products')).find(item => item.sku === sku)
+    // JSON imports do not assign hardware roles. Use the inventory product contract.
+    await write(admin, '/admin/inventory/products/' + type.id, { title, measurements: [],
+      technicalSpecifications: 'Thiết bị dùng chung cấp Farm', deploymentRole: role }, 'PUT')
+    type = (await read(admin, '/admin/inventory/products')).find(item => item.id === type.id)
+    expect(type).toMatchObject({ deploymentRole: role, availableQuantity: 1 })
+    const product = await write(admin, '/admin/public-devices', { expectedRevision: 0,
+      inventoryDeviceTypeId: type.id, title, body: 'Fixture Farm', estimatedMonthlyRentVnd: monthlyRent, allowRental: true })
+    await write(admin, '/admin/public-devices/' + product.id + '/publish', { expectedRevision: 1, confirmSpecifications: true })
+    const catalog = (await read(engineer, '/consultations/rental-catalog')).find(item => item.id === product.id)
+    expect(catalog).toMatchObject({ deploymentRole: role, availableQuantity: 1, estimatedMonthlyRentVnd: monthlyRent })
+    kit.push({ sku, title, type, product, monthlyRent })
+  }
+  return kit
+}
+
+export const farmKitProposal = kit => ({
+  devices: kit.map(fixture => ({ publicContentId: fixture.product.id, quantity: 1 })),
+  landingPoints: [], gatewayMounts: [],
+})
+
 export async function verifyRentalReport({ ae, admin, engineer, request, api, path, detail, visit, version,
   auth, read, open, onSite, work, transition, rental, secondaryRental, gateway, farmKit,
   beforeReturn, checkAssignment, returnOrder, afterEarlyReturn }) {
@@ -42,9 +70,15 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   await ae.getByRole('link', { name: onSite ? 'Tạo báo cáo khảo sát' : 'Tiếp tục lập báo cáo' }).click()
   await ae.getByLabel('Tên trang trại').fill('Vườn kiểm thử báo cáo')
   await ae.getByRole('textbox', { name: 'Cây trồng chính', exact: true }).fill('Mít')
-  await ae.getByLabel('Tình trạng trang trại').fill('Đang canh tác')
-  await ae.getByLabel('Nhu cầu giám sát', { exact: true }).fill('Nhiệt độ và độ ẩm')
+  if (!onSite) await ae.getByLabel('Tình trạng trang trại').fill('Đang canh tác')
+  if (onSite) await ae.getByRole('combobox', { name: 'Nguồn thông tin', exact: true }).selectOption('ON_SITE_OBSERVED')
+  await ae.getByRole('textbox', { name: 'Nhu cầu giám sát', exact: true }).fill('Nhiệt độ và độ ẩm')
   await ae.getByLabel('Diện tích khai báo').fill('2')
+  if (onSite) {
+    const verification = ae.getByRole('group', { name: 'Xác minh tại vườn', exact: true })
+    for (const name of ['Địa chỉ', 'Cây trồng chính', 'Nhu cầu giám sát'])
+      await verification.getByRole('combobox', { name, exact: true }).selectOption('VERIFIED')
+  }
   const installationTime = ae.getByLabel('Thời gian lắp đặt mong muốn')
   await installationTime.fill('12/01/2099 09:30')
   await installationTime.press('Enter')
@@ -68,14 +102,20 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   await button('Thêm khu vực').click()
   await ae.getByRole('button', { name: /Tạo khu vực thủ công/ }).click()
   const zone = ae.getByRole('dialog', { name: 'Thiết lập khu vực canh tác' })
-  await zone.getByLabel('Tên khu vực').fill('Zone tại vườn')
-  await zone.getByLabel('Loại cây trồng').fill('Mít')
-  await zone.getByLabel('Tuổi cây hoặc giai đoạn sinh trưởng').fill('Trưởng thành')
-  await zone.getByLabel('Mô tả khu vực').fill('Gần lối đi')
-  await zone.getByLabel('Tình trạng cây trồng').fill('Tốt')
-  await zone.getByRole('combobox', { name: 'Nguồn điện', exact: true }).selectOption('GRID')
+  await zone.getByRole('textbox', { name: 'Tên khu vực', exact: true }).fill('Zone tại vườn')
+  await zone.getByRole('textbox', { name: 'Loại cây trồng', exact: true }).fill('Mít')
+  await zone.getByRole('textbox', { name: 'Tuổi cây hoặc giai đoạn sinh trưởng', exact: true }).fill('Trưởng thành')
+  await zone.getByRole('textbox', { name: 'Mô tả khu vực', exact: true }).fill('Gần lối đi')
+  await zone.getByRole('textbox', { name: 'Tình trạng cây trồng', exact: true }).fill('Tốt')
+  await zone.locator('.online-report-fields').first().getByRole('combobox', { name: 'Nguồn điện', exact: true }).selectOption('GRID')
   await zone.getByLabel('Diện tích dự kiến (ha)').fill('1')
-  await zone.getByLabel('Ghi chú kỹ thuật').fill('Đặt cạnh luống thử.')
+  await zone.getByRole('textbox', { name: 'Ghi chú kỹ thuật', exact: true }).fill('Đặt cạnh luống thử.')
+  if (onSite) {
+    await zone.getByRole('combobox', { name: 'Nguồn thông tin', exact: true }).selectOption('ON_SITE_OBSERVED')
+    const verification = zone.getByRole('group', { name: 'Xác minh tại vườn', exact: true })
+    // Observed crop/name fields are automatic; power still requires an explicit check.
+    await verification.getByRole('combobox', { name: 'Nguồn điện', exact: true }).selectOption('VERIFIED')
+  }
   const quantity = zone.getByLabel(quantityLabel, { exact: true })
   await quantity.fill('2')
   for (const measurement of ['Nhiệt độ không khí', 'Độ ẩm không khí']) {
@@ -100,14 +140,14 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   if (onSite) {
     await zone.getByRole('button', { name: 'Hủy', exact: true }).click()
   } else {
-    await zone.getByLabel('Tên khu vực').fill('Zone thứ hai')
-    await zone.getByLabel('Loại cây trồng').fill('Mít')
-    await zone.getByLabel('Tuổi cây hoặc giai đoạn sinh trưởng').fill('Trưởng thành')
-    await zone.getByLabel('Mô tả khu vực').fill('Cuối vườn')
-    await zone.getByLabel('Tình trạng cây trồng').fill('Tốt')
-    await zone.getByRole('combobox', { name: 'Nguồn điện', exact: true }).selectOption('GRID')
+    await zone.getByRole('textbox', { name: 'Tên khu vực', exact: true }).fill('Zone thứ hai')
+    await zone.getByRole('textbox', { name: 'Loại cây trồng', exact: true }).fill('Mít')
+    await zone.getByRole('textbox', { name: 'Tuổi cây hoặc giai đoạn sinh trưởng', exact: true }).fill('Trưởng thành')
+    await zone.getByRole('textbox', { name: 'Mô tả khu vực', exact: true }).fill('Cuối vườn')
+    await zone.getByRole('textbox', { name: 'Tình trạng cây trồng', exact: true }).fill('Tốt')
+    await zone.locator('.online-report-fields').first().getByRole('combobox', { name: 'Nguồn điện', exact: true }).selectOption('GRID')
     await zone.getByLabel('Diện tích dự kiến (ha)').fill('0.5')
-    await zone.getByLabel('Ghi chú kỹ thuật').fill('Theo dõi bằng dữ liệu sẵn có.')
+    await zone.getByRole('textbox', { name: 'Ghi chú kỹ thuật', exact: true }).fill('Theo dõi bằng dữ liệu sẵn có.')
     await zone.getByLabel('Số lượng ' + secondaryRental.title, { exact: true }).fill('1')
     if (gateway) await gatewayQuantity(zone).fill('1')
     await zone.getByLabel('Thời hạn thuê dự kiến (tháng)').fill('6')
@@ -120,6 +160,12 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   await expect(edit.getByLabel(quantityLabel, { exact: true })).toHaveValue('2')
   await expect(standard(edit)).toBeChecked()
   await edit.getByRole('button', { name: 'Hủy', exact: true }).click()
+  if (onSite) {
+    await ae.getByRole('button', { name: /1\. Thông tin/ }).click()
+    await ae.getByRole('group', { name: 'Xác minh tại vườn', exact: true })
+      .getByRole('combobox', { name: 'Ranh giới và diện tích', exact: true }).selectOption('VERIFIED')
+    await button('Tiếp tục').click()
+  }
   await button('Tiếp tục').click()
   await button('Lưu nháp').click()
   const reports = account => read(account, path + '/online-report')
@@ -155,19 +201,29 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
       }
       return { ...zone, boundary: { type: 'Polygon', coordinates: [[...ring, ring[0]]] }, boundaryMethod: 'DRAWN' }
     })
-    const [longitude, latitude] = centerOfFarm
-    const landingKey = randomUUID()
-    const farmDevices = farmKit && {
-      devices: farmKit.map(fixture => ({ publicContentId: fixture.product.id, quantity: 1 })),
-      landingPoints: [{ key: landingKey, publicContentId: farmKit[0].product.id, latitude, longitude }],
-      gatewayMounts: [{ publicContentId: farmKit[1].product.id, uavLandingPointKey: landingKey }],
-    }
     const saved = await request.put(api + '/api' + path + '/online-report/draft', {
       headers: auth(engineer), data: { expectedVersion: draft.version, expectedProcessingVersion: version,
-        content: { ...draft.content, zones, devicePoints, ...(farmDevices && { farmDevices }) } },
+        content: { ...draft.content, zones, devicePoints } },
     })
     expect(saved.ok(), await saved.text()).toBe(true)
     draft = (await saved.json()).data
+  }
+  // Shared Farm hardware is required even when no Zone Sensor Gateway is used.
+  if (farmKit) {
+    const saved = await request.put(api + '/api' + path + '/online-report/draft', {
+      headers: auth(engineer), data: { expectedVersion: draft.version, expectedProcessingVersion: version,
+        content: { ...draft.content, farmDevices: farmKitProposal(farmKit) } },
+    })
+    expect(saved.ok(), await saved.text()).toBe(true)
+    draft = (await saved.json()).data
+    expect(draft.content.farmDevices.devices).toMatchObject(farmKit.map(fixture => ({
+      publicContentId: fixture.product.id, deploymentRole: fixture.type.deploymentRole, quantity: 1,
+    })))
+  }
+  if (onSite) {
+    expect(draft.content.verification).toBe('ON_SITE_OBSERVED')
+    expect(draft.content.verifiedFarmChecks).toEqual(expect.arrayContaining(['address', 'crop', 'monitoring', 'boundary']))
+    expect(draft.content.zones[0]).toMatchObject({ verification: 'ON_SITE_OBSERVED', verifiedChecks: expect.arrayContaining(['power']) })
   }
   await ae.reload()
   await expect(ae.getByText('Vườn kiểm thử báo cáo', { exact: true })).toBeVisible()
@@ -257,6 +313,11 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   expect(approved.content.farmName).toBe('Vườn kiểm thử đã bổ sung')
   expect(returned.status).toBe('Returned')
   await reviewer.goto(detail + '/survey/' + approved.id)
+  await reviewer.getByRole('button', { name: 'Phương án thuê', exact: true }).click()
+  const expectedTotal = approved.content.zones.reduce((total, zone) =>
+    total + (zone.cropFlexSnapshot?.zoneTotalVnd ?? zone.estimatedRentalTotalVnd), 0) +
+    draft.content.farmDevices.devices.reduce((total, item) => total + item.monthlyRentVnd * item.quantity * 6, 0)
+  await expect(reviewer.locator('.report-review-total')).toContainText(expectedTotal.toLocaleString('vi-VN') + ' ₫')
   await reviewer.getByRole('button', { name: 'Lịch sử báo cáo', exact: true }).click()
   const versions = reviewer.getByRole('table', { name: 'Lịch sử báo cáo' })
   await expect(versions.getByRole('link', { name: 'Phiên bản 2' })).toBeVisible()
@@ -270,6 +331,13 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   expect(approved.content.zones[0].cropFlexSnapshot).toMatchObject(snapshot)
   expect(returned.content.zones[0].cropFlexSnapshot).toEqual(approved.content.zones[0].cropFlexSnapshot)
   expect(approved.content.boundary).toEqual(draft.content.boundary)
+  expect(approved.content.farmDevices).toEqual(returned.content.farmDevices)
+  const farmRent = (draft.content.farmDevices?.devices ?? []).reduce((total, item) => total + item.monthlyRentVnd * item.quantity, 0) * 6
+  expect(approved.content.farmDevices.pricing.rentalTotalVnd).toBe(farmRent)
+  if (onSite) {
+    expect(approved.content.verifiedFarmChecks).toEqual(draft.content.verifiedFarmChecks)
+    expect(approved.content.zones[0].verifiedChecks).toEqual(draft.content.zones[0].verifiedChecks)
+  }
   if (onSite) expect(approved.content.images).toEqual([{ contentType: 'image/png', dataBase64: surveyImage }])
   if (onSite) {
     expect((await read(engineer, visit)).current.arrivalImages).toHaveLength(1)
