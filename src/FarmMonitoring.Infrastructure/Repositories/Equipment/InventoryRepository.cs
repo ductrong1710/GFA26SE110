@@ -160,9 +160,10 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
               )
             """, ct);
 
-    public async Task<PagedResult<StockEvent>> HistoryAsync(string? search, PageQuery page, CancellationToken ct)
+    public async Task<PagedResult<StockEvent>> HistoryAsync(string? search, PageQuery page, CancellationToken ct, int? movementId = null)
     {
         var query = db.Set<StockMovement>().AsNoTracking();
+        if (movementId.HasValue) query = query.Where(x => x.Id == movementId.Value);
         if (!string.IsNullOrWhiteSpace(search)) query = query.Where(x => x.Device.DeviceCode.Contains(search));
         var count = await query.CountAsync(ct);
         var items = await query.OrderByDescending(x => x.Id).Skip((page.Page - 1) * page.PageSize).Take(page.PageSize)
