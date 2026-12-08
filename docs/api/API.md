@@ -1375,6 +1375,20 @@ This example reports a symptom at Zone 8 for a farm-wide device. Use IDs from th
 
 Invalid field values return `400`. A positive observed Zone ID missing from the authorized Farm returns `422`, including a Zone on another Farm owned by the same reporter. These errors create no incident or notification. The current reporter with farm access and administrators may read the details. Another owner of the same farm receives `403`.
 
+#### Retrying an incident report
+
+`POST /api/device-incidents` accepts an optional JSON string `clientRequestId` for all three incident sources. Use one key per report. It is scoped to the authenticated reporter, case-sensitive and trimmed at both ends. A supplied key must contain non-whitespace text, have at most 100 characters before trimming and contain no control characters.
+
+| Request | Result |
+|---|---|
+| First valid submission with a key | `201` with the created detail and Location. The transaction saves the incident, evidence, key, payload digest and one set of active-admin notifications. |
+| Same reporter, key and equivalent content, including concurrent submissions | `200` with current detail for the original ID and original `reportedAt`. Use this to recover after a lost response. |
+| Same reporter and key with different valid content | `409` with “Khóa gửi đã được dùng cho nội dung báo sự cố khác.” Check the existing report before submitting a separate report with a new key. |
+| Key omitted or null | Each valid request creates an incident and returns `201`. |
+| Invalid key, lost access or ineligible source | Invalid fields return `400`. Every submission rechecks current role, farm, equipment and linked Mission as applicable. A revoked farm membership returns `403`. A returned paper-rental device returns `422`. A rejected request writes no incident, key, evidence or notifications. |
+
+Comparison uses the report source (Farm, assignment or contract/stock serial), Mission, trimmed description, observed Zone, detection instant in UTC at microsecond precision, symptom code, trimmed impact and ordered images. Blank impact is equivalent to null. An omitted or null image list is equivalent to an empty list. Each image is compared by its validated media type and decoded bytes. For equipment reports, a supplied Farm or installation Zone must still match the selected source.
+
 ### Service job assignment and start
 `POST /api/device-incidents/{id}/jobs` creates one service job per incident for an Administrator: type MAINTENANCE/REPAIR, active technicianId, future scheduledAt, required note<=2000, expectedRevision0. `GET /api/service-jobs` and `GET /{id}` are scoped to Admin, currently assigned Technician, or linked current FarmOwner. Detail supplies incident description/image evidence and installation location, not unrestricted farm/rental records. Engineer access denied. `POST /{id}/assignment` requires Admin and current expectedRevision, retains service type and assignment history, resets to ASSIGNED; `POST /{id}/start` requires assigned active Technician/current revision and transitions ASSIGNED->IN_PROGRESS. Assignment/reschedule notifies technician and eligible linked owner. There is no arbitrary status PATCH; reports and acceptance use the dedicated actions below.
 

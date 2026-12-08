@@ -1250,7 +1250,7 @@ Migration `20261208044809_Mf03IncidentIntakeMetadata` adds six optional columns 
 | `symptom_code` | varchar(32) | Symptom category. |
 | `reported_impact` | varchar(1000) | Operational impact described by the reporter. |
 | `client_request_id` | varchar(100) | Opaque client key scoped to the reporter. |
-| `payload_hash` | varchar(64) | Space for the hex-encoded SHA-256 digest of the normalized request in MF03-05. |
+| `payload_hash` | varchar(64) | Uppercase hexadecimal SHA-256 digest of the normalized submission for a keyed report. Unkeyed reports store null. [API comparison rules](../api/API.md#retrying-an-incident-report) |
 
 The unique index on `(reporter_id, client_request_id)` covers rows with a non-null key. Different reporters may use the same key. The full reporter index and `ck_device_incidents_equipment_source` continue to serve historical records. A downgrade locks the table and refuses to drop the columns if any of them contains data. MF03-04 owns Farm/Zone validation and the API fields. MF03-05 owns retry responses and payload comparison.
 

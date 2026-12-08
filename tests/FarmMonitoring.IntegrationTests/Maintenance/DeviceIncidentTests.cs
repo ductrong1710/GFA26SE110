@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace FarmMonitoring.IntegrationTests;
 
 [Collection("PostgreSQL Auth")]
-public class DeviceIncidentTests(ApiFactory factory)
+public partial class DeviceIncidentTests(ApiFactory factory)
 {
     private async Task<HttpClient> Login(string email)
     {
@@ -63,9 +63,9 @@ public class DeviceIncidentTests(ApiFactory factory)
             DetectedAt: detected, SymptomCode: "DATA_LOSS", ReportedImpact: " Watering delayed ");
         var sources = new[]
         {
-            observation with { FarmId = f.FarmId },
-            observation with { RentalDeviceAssignmentId = assignment.Id },
-            observation with { RentalContractId = f.ContractId, StockSerialId = setup.StockSerialId }
+            observation with { FarmId = f.FarmId, ClientRequestId = Guid.NewGuid().ToString("N") },
+            observation with { RentalDeviceAssignmentId = assignment.Id, ClientRequestId = Guid.NewGuid().ToString("N") },
+            observation with { RentalContractId = f.ContractId, StockSerialId = setup.StockSerialId, ClientRequestId = Guid.NewGuid().ToString("N") }
         };
         var createdIds = new List<int>();
         foreach (var request in sources)
@@ -84,6 +84,9 @@ public class DeviceIncidentTests(ApiFactory factory)
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             var created = await Data(response);
             var id = created.GetProperty("id").GetInt32();
+            var replay = await owner.PostAsJsonAsync(path, request with { FarmId = f.FarmId });
+            Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            Assert.Equal(id, (await Data(replay)).GetProperty("id").GetInt32());
             createdIds.Add(id);
             Assert.Equal(HttpStatusCode.Forbidden, (await peer.GetAsync($"{path}/{id}")).StatusCode);
             foreach (var detail in new[] { created, await Data(await owner.GetAsync($"{path}/{id}")), await Data(await admin.GetAsync($"{path}/{id}")) })
@@ -104,7 +107,15 @@ public class DeviceIncidentTests(ApiFactory factory)
                 }
             }
         }
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(path, sources[1] with { ClientRequestId = sources[0].ClientRequestId })).StatusCode);
+        assignment.ReturnedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await owner.PostAsJsonAsync(path, sources[1])).StatusCode);
         (await admin.DeleteAsync($"/api/farms/{f.FarmId}/members/{f.OwnerId}")).EnsureSuccessStatusCode();
+        foreach (var request in sources)
+            Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path, request)).StatusCode);
+        var accessibleFarm = new CreateDeviceIncidentRequest(null, "Missing readings", FarmId: f.OtherFarmId, ClientRequestId: sources[0].ClientRequestId);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path, accessibleFarm)).StatusCode);
         foreach (var id in createdIds)
             Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"{path}/{id}")).StatusCode);
     }

@@ -73,7 +73,8 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
         return new(contract.FarmId, null, legacy);
     }
 
-    public async Task<int> CreateAsync(int actorId, CreateDeviceIncidentRequest request, List<EvidenceImage> images, DateTimeOffset now, CancellationToken ct)
+    public async Task<(int Id, bool Created)> CreateAsync(int actorId, CreateDeviceIncidentRequest request, List<EvidenceImage> images,
+        string? payloadHash, DateTimeOffset now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await FlightReservation.LockAsync(db, ct);
@@ -85,15 +86,31 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
             !await db.Zones.AnyAsync(z => z.Id == observedZone && z.FarmId == row.FarmId, ct))
             throw new BusinessRuleException("Zone quan sát phải thuộc nông trại của sự cố.");
 
+        if (request.ClientRequestId is not null)
+        {
+            var previous = await db.DeviceIncidents.Where(x => x.ReporterId == actorId && x.ClientRequestId == request.ClientRequestId)
+                .Select(x => new { x.Id, x.FarmId, x.PayloadHash }).SingleOrDefaultAsync(ct);
+            if (previous is not null)
+            {
+                if (previous.FarmId != row.FarmId && !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(previous.FarmId, ct))
+                    throw AccessDeniedException.OutsideScope();
+                if (previous.FarmId != row.FarmId || previous.PayloadHash != payloadHash)
+                    throw new ConflictException("Khóa gửi đã được dùng cho nội dung báo sự cố khác.");
+                await transaction.CommitAsync(ct);
+                return (previous.Id, false);
+            }
+        }
+        row.ClientRequestId = request.ClientRequestId;
+        row.PayloadHash = payloadHash;
         row.ReporterId = actorId;
         row.ReportedAt = now;
-        row.Description = request.Description.Trim();
+        row.Description = request.Description;
         row.MissionId = request.MissionId;
         row.Images = images;
         row.ReportedZoneId = request.ReportedZoneId;
-        row.DetectedAt = request.DetectedAt?.ToUniversalTime();
+        row.DetectedAt = request.DetectedAt;
         row.SymptomCode = request.SymptomCode;
-        row.ReportedImpact = string.IsNullOrWhiteSpace(request.ReportedImpact) ? null : request.ReportedImpact.Trim();
+        row.ReportedImpact = request.ReportedImpact;
         db.DeviceIncidents.Add(row);
         await db.SaveChangesAsync(ct);
 
@@ -104,7 +121,7 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
                 : $"Device incident #{row.Id} for device {row.DeviceCode}, farm #{row.FarmId}.", now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return row.Id;
+        return (row.Id, true);
     }
 
     private async Task<DeviceIncident> ResolveReportSourceAsync(int actorId, CreateDeviceIncidentRequest request,

@@ -1,7 +1,9 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Domain.Entities;
 using FluentValidation;
 
 namespace FarmMonitoring.Application.Features.TechnicalSupport;
@@ -9,7 +11,7 @@ namespace FarmMonitoring.Application.Features.TechnicalSupport;
 public sealed record CreateDeviceIncidentRequest(int? RentalDeviceAssignmentId, string Description, int? MissionId = null, EvidenceImageData[]? Images = null,
     int? FarmId = null, int? RentalContractId = null, int? StockSerialId = null, int? ZoneId = null,
     int? ReportedZoneId = null, [property: JsonConverter(typeof(DetectedAtConverter))] DateTimeOffset? DetectedAt = null,
-    string? SymptomCode = null, string? ReportedImpact = null);
+    string? SymptomCode = null, string? ReportedImpact = null, string? ClientRequestId = null);
 
 // DateTimeOffset normally accepts timestamps without an offset using the server's local time zone.
 internal sealed class DetectedAtConverter : JsonConverter<DateTimeOffset>
@@ -56,6 +58,11 @@ public sealed class CreateDeviceIncidentValidator : AbstractValidator<CreateDevi
             .WithMessage("Mã triệu chứng không hợp lệ.");
         RuleFor(x => x.ReportedImpact).MaximumLength(1000).WithMessage("Mô tả tác động tối đa 1.000 ký tự.");
         RuleFor(x => x.MissionId).GreaterThan(0).When(x => x.MissionId.HasValue);
+        When(x => x.ClientRequestId is not null, () =>
+        {
+            RuleFor(x => x.ClientRequestId).NotEmpty().MaximumLength(100)
+                .Must(key => !key!.Any(char.IsControl)).WithMessage("Khóa gửi không được chứa ký tự điều khiển.");
+        });
     }
 }
 public sealed class DeviceIncidentService(IDeviceIncidentRepository repository, ICurrentUser current, TimeProvider clock,
@@ -75,11 +82,45 @@ public sealed class DeviceIncidentService(IDeviceIncidentRepository repository, 
     }
     public Task<ReportableContractDevices> ReportableDevicesAsync(int contractId, CancellationToken ct) =>
         repository.ReportableDevicesAsync(Actor, contractId, clock.GetUtcNow(), ct);
-    public async Task<DeviceIncidentDetail> CreateAsync(CreateDeviceIncidentRequest request, CancellationToken ct)
+    public async Task<(DeviceIncidentDetail Incident, bool Created)> CreateAsync(CreateDeviceIncidentRequest request, CancellationToken ct)
     {
         await creates.ValidateAndThrowAsync(request, ct);
         var images = EvidenceImages.Decode(request.Images);
-        var id = await repository.CreateAsync(Actor, request, images, clock.GetUtcNow(), ct);
-        return await GetAsync(id, ct);
+        request = request with
+        {
+            Description = request.Description.Trim(),
+            ReportedImpact = string.IsNullOrWhiteSpace(request.ReportedImpact) ? null : request.ReportedImpact.Trim(),
+            DetectedAt = request.DetectedAt?.ToUniversalTime(),
+            ClientRequestId = request.ClientRequestId?.Trim()
+        };
+        var hash = request.ClientRequestId is null ? null : ComputePayloadHash(request, images);
+        var (id, created) = await repository.CreateAsync(Actor, request, images, hash, clock.GetUtcNow(), ct);
+        return (await GetAsync(id, ct), created);
+    }
+
+    private static string ComputePayloadHash(CreateDeviceIncidentRequest request, List<EvidenceImage> images)
+    {
+        // This format is persisted. Preserve field names, order and units for existing keys.
+        // For equipment reports the optional Farm and installation Zone are verified against the source.
+        var payload = new
+        {
+            version = 1,
+            farmId = request.RentalDeviceAssignmentId is null && request.StockSerialId is null ? request.FarmId : null,
+            assignmentId = request.RentalDeviceAssignmentId,
+            contractId = request.RentalContractId,
+            serialId = request.StockSerialId,
+            missionId = request.MissionId,
+            description = request.Description,
+            reportedZoneId = request.ReportedZoneId,
+            detectedUtcMicroseconds = request.DetectedAt?.UtcTicks / TimeSpan.TicksPerMicrosecond,
+            symptomCode = request.SymptomCode,
+            reportedImpact = request.ReportedImpact,
+            images = images.Select(image => new
+            {
+                type = image.ContentType,
+                sha256 = Convert.ToHexString(SHA256.HashData(image.Content))
+            })
+        };
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(payload)));
     }
 }

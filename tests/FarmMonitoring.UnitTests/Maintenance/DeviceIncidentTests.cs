@@ -50,5 +50,16 @@ public sealed class DeviceIncidentTests
     {
         public override DateTimeOffset GetUtcNow() => new(2026, 12, 8, 0, 0, 0, TimeSpan.Zero);
     }
+
+    [Fact]
+    public void Optional_request_keys_accept_up_to_one_hundred_characters_and_reject_blank_or_control_text()
+    {
+        var validator = new CreateDeviceIncidentValidator(TimeProvider.System);
+        var request = new CreateDeviceIncidentRequest(null, "Missing readings", FarmId: 1);
+        Assert.True(validator.Validate(request).IsValid);
+        Assert.True(validator.Validate(request with { ClientRequestId = new string('x', 100) }).IsValid);
+        foreach (var invalid in new[] { "", "  ", "key\0suffix", new string('x', 101) })
+            Assert.False(validator.Validate(request with { ClientRequestId = invalid }).IsValid);
+    }
 }
 

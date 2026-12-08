@@ -2965,6 +2965,7 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm l�
 
 #### MF01-UC-028-E01 · Luồng ngoại lệ
 
+- **Mất phản hồi sau khi gửi báo cáo có khóa.** Chủ vườn gửi lại cùng nội dung và `clientRequestId`. Nếu quyền và nguồn báo còn hợp lệ, API trả hồ sơ cũ. Cùng khóa nhưng thay đổi nội dung trả `409` để chủ vườn đối chiếu trước khi gửi báo cáo riêng. [MF03-05 và bằng chứng](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-05)
 - **Mất phản hồi hoặc báo lỗi thiết bị.** Chủ vườn vẫn báo được thiết bị còn thuộc hợp đồng. Mất kết nối không thu hồi quyền của thiết bị khác. Nếu danh sách cũ đã hết quyền hoặc serial đã thu hồi, tải lại hợp đồng và chọn phạm vi còn đủ điều kiện. Backend từ chối yêu cầu sai quyền hoặc sai thiết bị.
 - **Lịch bận hoặc phiên bản đã thay đổi.** Admin chọn lịch/KTV khả dụng. Khi gặp xung đột revision, người thao tác tải lại hồ sơ và xác minh đúng báo cáo hiện hành trước khi gửi lại. Quyết định chưa hợp lệ không ghi đè lịch sử.
 - **Thiếu chữ ký hoặc kiểm tra không đạt.** KTV bổ sung bằng chứng bắt buộc. Báo cáo có cờ không đạt vẫn được nộp để lưu hiện trạng. Admin trả báo cáo kèm lý do để công việc sang `REWORK`. KTV xử lý và nộp revision mới, chủ hợp đồng xác nhận lại revision đó. Sự cố vẫn mở cho đến lần duyệt đủ điều kiện.

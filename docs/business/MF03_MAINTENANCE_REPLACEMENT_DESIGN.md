@@ -122,7 +122,25 @@ Yêu cầu tạo bị từ chối trong các trường hợp trên không ghi s�
 
 **Bằng chứng MF03-04 · `TESTED` ngày 08/12/2026.** 13/13 ca unit đạt, gồm giới hạn độ dài, danh mục mã và thời điểm đúng bằng đồng hồ server. 4/4 ca tích hợp đạt trên PostgreSQL tạm với TestMailbox. POST và GET trả cùng triệu chứng cho cả ba nguồn. UAV offline cấp Farm báo được tại Zone B. Mission của chủ vườn khác cùng Farm và Zone ngoài Farm bị từ chối. Chủ vườn khác cùng Farm và người báo mất membership đều nhận `403` khi đọc. Ca hồi quy bao phủ payload cũ và vòng xử lý sự cố. [Unit tests](../../tests/FarmMonitoring.UnitTests/Maintenance/DeviceIncidentTests.cs) · [Integration tests](../../tests/FarmMonitoring.IntegrationTests/Maintenance/DeviceIncidentTests.cs)
 
-**Điểm tích hợp còn `PENDING`.** MF03-05 xử lý khóa gửi lại và so sánh nội dung ở Backend. MF03-06 nối form FE với bốn trường, cần kiểm chứng chủ vườn nhập và đọc lại hồ sơ qua trình duyệt.
+<a id="mf03-05"></a>
+
+#### MF03-05 · Chủ vườn gửi lại báo cáo sau khi mất phản hồi · `IMPLEMENTED`
+
+**Tác nhân và điều kiện.** FarmOwner gửi báo cáo hợp lệ qua API theo một trong ba nguồn ở MF03-04. Client có thể tạo `clientRequestId` riêng cho mỗi báo cáo. Nếu truyền khóa, chuỗi phải có nội dung, tối đa 100 ký tự trước khi bỏ khoảng trắng hai đầu và không chứa ký tự điều khiển. Khóa phân biệt chữ hoa/thường và thuộc từng người báo.
+
+1. Backend kiểm dữ liệu, ảnh và quyền báo tại thời điểm xử lý. Lần đầu, hệ thống ghi sự cố, ảnh, khóa, dấu SHA-256 của nội dung chuẩn hóa và bộ thông báo tới Admin trong một giao dịch. Client nhận `201` cùng mã hồ sơ.
+2. Khi mất phản hồi, client gửi lại cùng khóa và nội dung. Backend kiểm lại quyền Farm và nguồn thiết bị, đối chiếu Mission và Zone nếu có. Nếu nội dung khớp, chủ vườn nhận `200` với hồ sơ hiện tại, cùng mã và thời điểm tiếp nhận ban đầu. Hai yêu cầu đồng thời cũng chỉ ghi một sự cố và một bộ thông báo.
+3. Nếu chủ vườn muốn gửi một báo cáo riêng sau khi sửa nội dung, client cấp khóa mới. Hai chủ vườn có thể dùng cùng chuỗi khóa cho hai hồ sơ độc lập. Khi bỏ khóa hoặc gửi null, mỗi lần gửi hợp lệ tạo một hồ sơ.
+
+| Ngoại lệ | Thông báo, tác động và bước tiếp theo |
+|---|---|
+| Khóa rỗng, quá dài hoặc có ký tự điều khiển | `400` với lỗi trường `ClientRequestId`. Client sửa khóa rồi gửi lại. Yêu cầu bị từ chối không giữ chỗ khóa, không lưu ảnh, hồ sơ hay thông báo. |
+| Cùng người báo, cùng khóa, khác nội dung hợp lệ | `409` “Khóa gửi đã được dùng cho nội dung báo sự cố khác.” Hồ sơ gốc giữ nguyên. Chủ vườn đối chiếu hồ sơ đã gửi trước khi chọn gửi báo cáo riêng bằng khóa mới. |
+| Mất quyền Farm hoặc nguồn thuê hết điều kiện | API trả lỗi quyền hoặc nghiệp vụ hiện hành, gồm `403` khi mất membership và `422` khi assignment giấy đã trả. Yêu cầu không trả chi tiết hồ sơ hay tạo thông báo. Chủ vườn tải lại phạm vi còn quyền. |
+
+**Tích hợp FE · `PENDING` tại MF03-06.** Form hiện tại gửi payload cũ. Bước tiếp theo của FE là giữ khóa khi mất phản hồi, cấp khóa mới khi người báo đổi nội dung, xử lý `200/201/409` và kiểm chứng thao tác thực tế trên trình duyệt. [Hợp đồng gửi lại](../api/API.md#retrying-an-incident-report)
+
+**Kiểm chứng MF03-05 · `TESTED` ngày 08/12/2026.** 14/14 ca unit và 7/7 ca tích hợp đạt trên nhóm kiểm thử tiếp nhận. Hai session PostgreSQL độc lập cùng chờ khóa trước khi được cho ghi. Cùng khóa và ảnh tương đương trả `201/200`, cùng khóa với ảnh khác trả `201/409`. Cả hai trường hợp chỉ có một hàng sự cố, một ảnh và một thông báo mỗi kênh WEB/EMAIL cho từng Admin hoạt động. Ca mô phỏng mất phản hồi bỏ nội dung phản hồi đầu và lấy đúng ID khi gửi lại. Các ca còn lại kiểm khóa của hai người báo, ba nguồn báo, thay đổi Mission, thiết bị đã trả, mất quyền Farm và client cũ. API chạy với PostgreSQL tạm và TestMailbox. [Kiểm thử gửi lại](../../tests/FarmMonitoring.IntegrationTests/Maintenance/DeviceIncidentTests.Retries.cs) · [Kiểm thử phạm vi](../../tests/FarmMonitoring.IntegrationTests/Maintenance/DeviceIncidentTests.cs)
 
 ### 6.2. Admin tiếp nhận và điều phối
 
