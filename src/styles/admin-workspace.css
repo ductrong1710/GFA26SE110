@@ -57,11 +57,12 @@
 .farm-detail-grid { gap: 14px 24px; }
 .farm-monitoring-layout { display: grid; grid-template-columns: minmax(310px, .82fr) minmax(0, 1.65fr); gap: 18px; align-items: start; }
 .farm-monitoring-panel, .farm-monitoring-map { min-width: 0; padding: 14px; border: 1px solid var(--ui-border); border-radius: 12px; background: #fff; }
-.farm-monitoring-panel { max-height: 540px; overflow-y: auto; overscroll-behavior: contain; }
+.farm-monitoring-panel { max-height: min(78vh, 900px); overflow-y: auto; overscroll-behavior: contain; }
 .farm-monitoring-panel__header, .farm-monitoring-map__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.farm-monitoring-panel__actions, .farm-monitoring-map__actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .farm-monitoring-panel__header h3, .farm-monitoring-map__header h3 { margin: 0; color: var(--ui-text); font-size: 16px; }
 .farm-monitoring-panel__header p, .farm-monitoring-map__header p { margin: 4px 0 0; color: var(--ui-muted); font-size: 12px; }
-.farm-monitoring-map__header > span { flex: 0 0 auto; padding: 5px 9px; border-radius: 999px; color: var(--ui-primary); background: #eaf4ed; font-size: 12px; font-weight: 600; }
+.farm-monitoring-map__actions > span { flex: 0 0 auto; padding: 5px 9px; border-radius: 999px; color: var(--ui-primary); background: #eaf4ed; font-size: 12px; font-weight: 600; }
 .farm-zone-picker { display: grid; gap: 6px; max-height: 170px; margin-bottom: 12px; overflow-y: auto; }
 .farm-zone-picker__item { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 11px; border: 1px solid var(--ui-border); border-radius: 9px; background: #fff; color: var(--ui-text); text-align: left; cursor: pointer; }
 .farm-zone-picker__item:hover, .farm-zone-picker__item[aria-pressed='true'] { border-color: #8cb7a0; background: #edf6f0; }
@@ -85,9 +86,36 @@
 .farm-sensor-reading-card__metric > small { grid-column: 1 / -1; color: var(--ui-muted); font-size: 10px; text-align: right; }
 .farm-sensor-reading-card__empty { margin: 0; color: var(--ui-muted); font-size: 11px; }
 .farm-monitoring-map > .geographic-farm-map { min-width: 0; }
-.farm-monitoring-map .boundary-map { height: 500px; border-radius: 10px; }
+.farm-monitoring-map .boundary-map { height: clamp(560px, 72vh, 900px); border-radius: 10px; }
 .farm-monitoring-map > .geographic-farm-map > p { margin-bottom: 0; }
 .farm-monitoring-map .farm-zone-map { margin: 0; }
+.farm-monitoring-map--expanded { position: fixed; z-index: 1400; inset: 16px; display: flex; flex-direction: column; overflow: auto; box-shadow: 0 18px 70px rgb(7 28 20 / 28%); }
+.farm-monitoring-map--expanded::before { content: ''; position: fixed; z-index: -1; inset: -16px; background: rgb(8 26 20 / 58%); }
+.farm-monitoring-map--expanded .geographic-farm-map { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.farm-monitoring-map--expanded .boundary-map { flex: 1; height: calc(100dvh - 112px); min-height: 420px; }
+.farm-monitoring-map--expanded .farm-zone-map { flex: 1; }
+.farm-zone-demo-backdrop { position: fixed; z-index: 1600; inset: 0; display: grid; place-items: center; padding: 20px; background: rgb(8 26 20 / 54%); }
+.farm-zone-demo { width: min(1080px, 100%); max-height: min(780px, 92dvh); overflow: auto; padding: 22px; border: 1px solid var(--ui-border); border-radius: 16px; background: #fff; box-shadow: 0 24px 80px rgb(7 28 20 / 28%); }
+.farm-zone-demo > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.farm-zone-demo > header h3 { margin: 0; color: var(--ui-text); font-size: 20px; }
+.farm-zone-demo > header p { margin: 5px 0 0; color: var(--ui-muted); font-size: 13px; }
+.farm-zone-demo__notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; padding: 10px 13px; border: 1px solid #ead9a7; border-radius: 9px; color: #6c571c; background: #fff9e8; font-size: 12px; }
+.farm-zone-demo__layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
+.farm-zone-demo__layout nav { display: grid; gap: 8px; }
+.farm-zone-demo__layout nav button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 12px; border: 1px solid var(--ui-border); border-radius: 9px; background: #fff; color: var(--ui-text); text-align: left; cursor: pointer; }
+.farm-zone-demo__layout nav button[aria-pressed='true'] { border-color: var(--ui-primary); background: #edf6f0; box-shadow: inset 3px 0 var(--ui-primary); }
+.farm-zone-demo__layout nav button > span { display: grid; gap: 3px; }
+.farm-zone-demo__layout nav button small { color: var(--ui-muted); font-size: 11px; }
+.farm-zone-demo__layout nav button b { display: grid; place-items: center; flex: 0 0 26px; height: 26px; border-radius: 50%; color: var(--ui-primary); background: #e4f0e8; font-size: 12px; }
+.farm-zone-demo__table-wrap { min-width: 0; overflow: auto; border: 1px solid var(--ui-border); border-radius: 10px; }
+.farm-zone-demo__table-wrap h4 { margin: 0; padding: 13px 15px; color: var(--ui-text); font-size: 14px; }
+.farm-zone-demo table { width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap; }
+.farm-zone-demo th, .farm-zone-demo td { padding: 11px 13px; border-top: 1px solid var(--ui-border); text-align: left; }
+.farm-zone-demo thead th { color: var(--ui-muted); background: #f5f8f6; font-weight: 600; }
+.farm-zone-demo tbody th { font-weight: 550; }
+.farm-zone-demo .is-online, .farm-zone-demo .is-offline { display: inline-block; padding: 4px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.farm-zone-demo .is-online { color: #176346; background: #e7f4eb; }
+.farm-zone-demo .is-offline { color: #9f3125; background: #fbecea; }
 .farm-report-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
 .farm-report-list > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--ui-border); }
 .farm-report-list > li:last-child { padding-bottom: 0; border-bottom: 0; }
@@ -153,10 +181,11 @@
 .farm-form-note { color: var(--ui-muted); margin: 0; font-size: 12px; }
 .farm-form-error { margin: 0 24px 20px; padding: 12px; color: var(--ui-danger); background: var(--ui-danger-bg); border-radius: 8px; }
 @media (max-width: 1300px) { .admin-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .farms-layout { grid-template-columns: 240px minmax(0, 1fr); } }
-@media (max-width: 1000px) { .farm-monitoring-layout { grid-template-columns: minmax(0, 1fr); } .farm-monitoring-panel { max-height: none; } .farm-monitoring-map .boundary-map { height: 430px; } }
+@media (max-width: 1000px) { .farm-monitoring-layout { grid-template-columns: minmax(0, 1fr); } .farm-monitoring-panel { max-height: none; } .farm-monitoring-map .boundary-map { height: clamp(480px, 68vh, 760px); } }
 @media (max-width: 900px) { .farms-layout { grid-template-columns: minmax(0, 1fr); } .farm-hierarchy nav { max-height: 300px; overflow: auto; } }
 @media (max-width: 700px) { .admin-grid { grid-template-columns: minmax(0, 1fr); } .admin-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .farm-detail-grid { grid-template-columns: minmax(0, 1fr); } .farm-summary-grid { grid-template-columns: minmax(0, 1fr); } .farm-report-list > li { align-items: flex-start; flex-direction: column; } .admin-user-activity li { flex-wrap: wrap; } .admin-user-activity time { margin-left: 50px; } }
 @media (max-width: 640px) { .proposal-version-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); } .proposal-version-dialog .consultation-proposal__detail { gap: 12px; padding: 16px; } .proposal-version-dialog .consultation-visit__facts { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .farm-zone-demo-backdrop { padding: 8px; } .farm-zone-demo { max-height: 96dvh; padding: 14px; border-radius: 12px; } .farm-zone-demo__layout { grid-template-columns: minmax(0, 1fr); } .farm-zone-demo__layout nav { grid-template-columns: repeat(3, minmax(0, 1fr)); } .farm-zone-demo__layout nav button { align-items: flex-start; padding: 9px; } .farm-zone-demo__layout nav button b { display: none; } .farm-monitoring-map--expanded { inset: 6px; } .farm-monitoring-map--expanded .boundary-map { height: calc(100dvh - 95px); min-height: 320px; } }
 @media (max-width: 420px) { .farm-form-pair { grid-template-columns: minmax(0, 1fr); } .farm-dialog-fields, .farm-dialog header, .farm-dialog footer { padding: 16px; } }
 
 .admin-history { list-style: none; padding: 0; max-height: 20rem; overflow: auto; }

@@ -24,6 +24,8 @@ export default function FarmsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedFarmId = Number(searchParams.get('farmId'))
   const [selectedZoneId, setSelectedZoneId] = useState(null)
+  const [mapExpanded, setMapExpanded] = useState(false)
+  const [showZoneDemo, setShowZoneDemo] = useState(false)
   const { farms, zones } = farmWorkspace
   const selectedFarmId = Number.isInteger(requestedFarmId) && farms.some(({ id }) => id === requestedFarmId)
     ? requestedFarmId
@@ -67,7 +69,10 @@ export default function FarmsPage() {
         <div className="farm-monitoring-layout">
           <section className="farm-monitoring-panel" aria-label="Dữ liệu cảm biến theo Zone">
             <div className="farm-monitoring-panel__header"><div><h3>Zone và cảm biến</h3><p>Chọn một Zone để lọc thiết bị và số đo mới nhất.</p></div>
-              <button type="button" className="app-ui-button" disabled={analyticsQuery.loading} onClick={analyticsQuery.reload}>Làm mới</button></div>
+              <div className="farm-monitoring-panel__actions">
+                {administrator && farmZones.length < 3 && <button type="button" className="app-ui-button" onClick={() => setShowZoneDemo(true)}>Xem demo nhiều Zone</button>}
+                <button type="button" className="app-ui-button" disabled={analyticsQuery.loading} onClick={analyticsQuery.reload}>Làm mới</button>
+              </div></div>
             <div className="farm-zone-picker" role="group" aria-label="Chọn Zone">
               {farmZones.map(item => <button type="button" className="farm-zone-picker__item" key={item.id} aria-pressed={item.id === zone?.id} onClick={() => handleZoneSelect(item.id)}>
                 <span><strong>{item.name}</strong><small>{item.areaHectares == null ? 'Chưa rõ diện tích' : `${item.areaHectares.toLocaleString('vi-VN', { maximumFractionDigits: 4 })} ha`}</small></span>
@@ -98,12 +103,14 @@ export default function FarmsPage() {
               {analytics && !zoneNodes.length && <EmptyState title="Zone chưa có thiết bị được lắp" description="Thiết bị cảm biến sẽ xuất hiện tại đây sau khi KTV hoàn tất lắp đặt và gán thiết bị vào Zone." />}
             </div>}
           </section>
-          <section className="farm-monitoring-map" aria-label="Bản đồ ranh giới và thiết bị nông trại">
-            <div className="farm-monitoring-map__header"><div><h3>Bản đồ nông trại</h3><p>Ranh giới Farm, Zone và vị trí lắp thiết bị.</p></div><span>{farmZones.length} Zone</span></div>
+          <section className={`farm-monitoring-map${mapExpanded ? ' farm-monitoring-map--expanded' : ''}`} aria-label="Bản đồ ranh giới và thiết bị nông trại">
+            <div className="farm-monitoring-map__header"><div><h3>Bản đồ nông trại</h3><p>Ranh giới Farm, Zone và vị trí lắp thiết bị.</p></div><div className="farm-monitoring-map__actions"><span>{farmZones.length} Zone</span>
+              <button type="button" className="app-ui-button" aria-pressed={mapExpanded} onClick={() => setMapExpanded(value => !value)}>{mapExpanded ? 'Thu nhỏ bản đồ' : 'Phóng lớn bản đồ'}</button></div></div>
             <FarmZoneMap farm={farm} zones={farmZones} selectedZoneId={zone?.id} onSelect={handleZoneSelect} nodes={farmNodes}
-              nodeDetails={nodeDetails} recenterToFarm showZonePicker={false} lockToBounds />
+              nodeDetails={nodeDetails} recenterToFarm showZonePicker={false} lockToBounds fitKey={mapExpanded} />
           </section>
         </div>
+        {showZoneDemo && <FarmMultiZoneDemo onClose={() => setShowZoneDemo(false)} />}
       </SectionCard>
       {administrator && can(PERMISSIONS.INSTALLATIONS_REVIEW) && <SectionCard title="Báo cáo lắp đặt của KTV" description="Xem, đối chiếu và xử lý báo cáo kỹ thuật viên đã gửi cho nông trại này."
         actions={<Link className="app-ui-button" to={`/app/installation-reports?search=${encodeURIComponent(farm.name)}`}>Mở danh sách báo cáo</Link>}>
@@ -117,5 +124,39 @@ export default function FarmsPage() {
       </>}
       {(!administrator || can(PERMISSIONS.USERS_MANAGE)) && <FarmAccess farm={farm} onChanged={() => changeFarmRecord({ kind: 'reload' })} />}
     </> : !farms.length && <EmptyState title="Chưa có nông trại" description="Thông tin nông trại sẽ xuất hiện tại đây sau khi được khởi tạo." />}
+  </div>
+}
+
+const multiZoneDemo = [
+  { name: 'Zone A', crop: 'Cà chua', sensors: [
+    { name: 'Cảm biến DHT11 · GW-A1', status: 'Trực tuyến', temperature: '30,2 °C', humidity: '68 %', at: '09:42' },
+    { name: 'Cảm biến đất · GW-A2', status: 'Trực tuyến', temperature: '26,8 °C', humidity: '54 %', at: '09:40' },
+  ] },
+  { name: 'Zone B', crop: 'Dưa lưới', sensors: [
+    { name: 'Cảm biến DHT11 · GW-B1', status: 'Trực tuyến', temperature: '29,4 °C', humidity: '72 %', at: '09:41' },
+    { name: 'Cảm biến đất · GW-B2', status: 'Mất kết nối', temperature: '—', humidity: '—', at: '08:16' },
+  ] },
+  { name: 'Zone C', crop: 'Rau ăn lá', sensors: [
+    { name: 'Cảm biến DHT11 · GW-C1', status: 'Trực tuyến', temperature: '28,7 °C', humidity: '75 %', at: '09:39' },
+  ] },
+]
+
+function FarmMultiZoneDemo({ onClose }) {
+  const [activeZone, setActiveZone] = useState(multiZoneDemo[0].name)
+  const zone = multiZoneDemo.find(item => item.name === activeZone)
+  return <div className="farm-zone-demo-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
+    <section className="farm-zone-demo" role="dialog" aria-modal="true" aria-labelledby="farm-zone-demo-title">
+      <header><div><h3 id="farm-zone-demo-title">Bố cục khi có nhiều Zone</h3><p>Chọn Zone bên trái để xem thiết bị và số đo của riêng khu vực đó.</p></div>
+        <button type="button" className="app-ui-button" onClick={onClose}>Đóng</button></header>
+      <div className="farm-zone-demo__notice"><strong>Dữ liệu minh họa</strong><span>Số đo dưới đây là giả lập giao diện, không lấy từ Backend.</span></div>
+      <div className="farm-zone-demo__layout">
+        <nav aria-label="Các Zone mẫu">{multiZoneDemo.map(item => <button type="button" key={item.name} aria-pressed={item.name === activeZone} onClick={() => setActiveZone(item.name)}>
+          <span><strong>{item.name}</strong><small>{item.crop}</small></span><b>{item.sensors.length}</b>
+        </button>)}</nav>
+        <div className="farm-zone-demo__table-wrap"><h4>{zone.name} · {zone.crop}</h4><table><thead><tr><th>Thiết bị</th><th>Trạng thái</th><th>Nhiệt độ</th><th>Độ ẩm</th><th>Cập nhật</th></tr></thead>
+          <tbody>{zone.sensors.map(sensor => <tr key={sensor.name}><th scope="row">{sensor.name}</th><td><span className={sensor.status === 'Trực tuyến' ? 'is-online' : 'is-offline'}>{sensor.status}</span></td><td>{sensor.temperature}</td><td>{sensor.humidity}</td><td>{sensor.at}</td></tr>)}</tbody>
+        </table></div>
+      </div>
+    </section>
   </div>
 }

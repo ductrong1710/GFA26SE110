@@ -6,7 +6,7 @@ import '../../styles/boundary-map.css'
 import CurrentLocationControl from './CurrentLocationControl'
 import { validateLatitude, validateLongitude } from '../../utils/geo'
 
-export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDetails = {}, mission, selectedZoneId, onSelect, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false }) {
+export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDetails = {}, mission, selectedZoneId, onSelect, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false, fitKey }) {
   const container = useRef(null)
   const mapRef = useRef(null)
   const mapBoundsRef = useRef(null)
@@ -118,7 +118,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
         L.DomEvent.disableClickPropagation(button)
         L.DomEvent.on(button, 'click', event => {
           L.DomEvent.stop(event)
-          if (bounds.isValid()) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 18 })
+          if (bounds.isValid()) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 19 })
         })
         return button
       }
@@ -131,7 +131,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
       const fitPadding = placement && size.x < 480
         ? { paddingTopLeft: [25, 25], paddingBottomRight: [25, 88] }
         : { padding: [25, 25] }
-      map.fitBounds(bounds, { ...fitPadding, maxZoom: 18 })
+      map.fitBounds(bounds, { ...fitPadding, maxZoom: 19 })
       fitted = true
     }
     fitVisibleMap()
@@ -142,6 +142,13 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     observer.observe(container.current)
     return () => { observer.disconnect(); map.remove(); mapRef.current = null; mapBoundsRef.current = null; pointLayers.current.clear(); zoneLayers.current.clear(); nodeLayers.current.clear() }
   }, [farm, zones, nodes, mission, acceptance, reference, placement, onPointSelect, recenterToFarm])
+  useEffect(() => {
+    const map = mapRef.current
+    const bounds = mapBoundsRef.current
+    if (!fitKey || !map || !bounds?.isValid()) return
+    map.invalidateSize({ pan: false })
+    map.fitBounds(bounds, { padding: [32, 32], maxZoom: 19, animate: false })
+  }, [fitKey])
   useEffect(() => {
     for (const { layer, zone, index } of zoneLayers.current.values()) {
       if (layer.setStyle) layer.setStyle({
