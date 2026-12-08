@@ -15,7 +15,9 @@
 | 6 | [E2E, nâng cấp và bàn giao](mf03/phase-06-acceptance.md) | Bằng chứng theo actor, commit, môi trường và dữ liệu cũ |
 | Chờ | [Quyết định 32–35](mf03/pending-decisions.md) | Người phụ trách, phần cần chốt và bộ ca nghiệm thu |
 
-## A. Hiện trạng đã đối chiếu
+## A. Hiện trạng tại mốc lập kế hoạch
+
+Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF03-27 và mức kiểm chứng nằm ở [đối chiếu MF03-28](mf03/phase-06-acceptance.md#mf03-28).
 
 | Module | Source hiện có | Hành vi xác định từ mã | Phần cần bổ sung |
 |---|---|---|---|
@@ -91,7 +93,7 @@
 | [MF03-25](mf03/phase-05-installation-return.md#mf03-25) | 5 | BE | Thêm truy vấn gợi ý chỉ đọc | P1 | Done | 24 |
 | [MF03-26](mf03/phase-05-installation-return.md#mf03-26) | 5 | FE | Hiện gợi ý giờ quay lại cho KTV và Admin sau khi duyệt báo cáo | P1 | Done | 25 |
 | [MF03-27](mf03/phase-05-installation-return.md#mf03-27) | 5 | Test | Kiểm từ đề xuất đến tạo chuyến có duyệt | P1 | Done | 26 |
-| [MF03-28](mf03/phase-06-acceptance.md#mf03-28) | 6 | Integration | Đồng bộ đặc tả và API với bằng chứng từng slice | P0 | Todo | Từng slice; tổng duyệt sau 27 |
+| [MF03-28](mf03/phase-06-acceptance.md#mf03-28) | 6 | Integration | Đồng bộ đặc tả và API với bằng chứng từng slice | P0 | Done | Từng slice; tổng duyệt sau 27 |
 | [MF03-29](mf03/phase-06-acceptance.md#mf03-29) | 6 | Test | E2E nguồn tiếp nhận, phân công và điều hướng | P0 | Todo | 08, 12, 13 |
 | [MF03-30](mf03/phase-06-acceptance.md#mf03-30) | 6 | Test | E2E theo ba vai trò đến khi đóng | P0 | Todo | 15, 23 |
 | [MF03-31](mf03/phase-06-acceptance.md#mf03-31) | 6 | Test | Diễn tập nâng cấp và bàn giao demo | P0 | Todo | 27–30 |
@@ -108,7 +110,7 @@
 |---|---|---|---|
 | GET `farms`, `farms/{id}/zones`, `device-incidents/reportable-contracts`, `…/{id}/devices` | Scope người đăng nhập → Farm/Zone, hợp đồng, thiết bị | Owner | Hiện có |
 | POST `device-incidents`; GET danh sách hoặc `/{id}` | Một trong ba nguồn + mô tả, ảnh/Mission → hồ sơ; thêm metadata và khóa gửi tùy chọn | Owner tạo, Owner/Admin đọc theo quyền | Mở rộng tương thích |
-| GET `device-incidents/{id}/eligible-assignments` | ID sự cố → assignment legacy đủ điều kiện | Admin | Đề xuất |
+| GET `device-incidents/{id}/eligible-assignments` | ID sự cố và phân trang → lượt cấp thiết bị giấy đủ điều kiện | Admin | Đã triển khai MF03-09/10 |
 | POST `device-incidents/{id}/jobs`, `J/assignment`, `J/start` | KTV/giờ hẹn/loại/ghi chú và revision theo thao tác → job | Admin/KTV | Hiện có |
 | GET `operations/available-technicians`, `operations/calendar` | Khoảng thời gian và job loại trừ → danh sách/lịch theo quyền endpoint | Admin; KTV với lịch mình | Hiện có |
 | GET/POST `maintenance-schedules`; GET/PUT `maintenance-schedules/{id}`; POST `…/disable`; GET `…/occurrences` | Cấu hình và lịch sử → lịch/occurrence | Admin | Hiện có |
@@ -120,7 +122,7 @@
 | POST `M/{id}/quantity-review`, `M/{id}/versions` | Phiên bản đề nghị, quyết định hoặc nội dung sửa → giữ lượng, trả hoặc nộp lại cùng phiếu | Admin duyệt/trả, KTV được giao sửa | Hiện có · MF03-18 |
 | POST `M/{id}/serials`, `…/issue-review` | Khai đủ serial → trả danh sách hoặc xuất toàn bộ | KTV khai, Admin quyết định | Đã triển khai MF03-19 |
 | POST `M/{id}/cancel` | Revision của phiếu, lý do → giải phóng vật tư chưa xuất | Admin hoặc KTV đang phụ trách | Đã triển khai MF03-20 |
-| GET `F/return-visit-suggestion` | Khoảng tìm và ngữ cảnh → ngày gợi ý hoặc `needsScheduling` | Actor đủ quyền theo Installation Job | Đề xuất |
+| GET `F/return-visit-suggestion` | Chỉ nhận `jobId` trên URL → `status`, `proposedReturnVisitAt`, `reason` | Admin hoặc KTV được giao | Đã triển khai MF03-25/26 |
 | POST `F/trip/schedule`, `F/trip/revise-schedule` | Lịch hoặc quyết định trả và revision → kết quả lịch bổ sung | Admin trong luồng lắp | Hiện có |
 
 ## G. Thứ tự triển khai
