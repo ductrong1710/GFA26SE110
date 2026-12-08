@@ -14,16 +14,8 @@ public sealed partial class OperationsRepository(AppDbContext db, TimeProvider c
         .Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
     private async Task Admin(int actor, CancellationToken ct)
     { if (!(await Roles(actor,ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Cần quyền quản trị viên."); }
-    private async Task<ServiceJob> Job(int actor, int id, bool write, CancellationToken ct)
-    {
-        var roles = await Roles(actor,ct);
-        var job = write ? await db.ServiceJobs.FromSqlInterpolated($"SELECT * FROM service_jobs WHERE id={id} FOR UPDATE").SingleOrDefaultAsync(ct)
-            : await db.ServiceJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id,ct);
-        if (job is null) throw new NotFoundException("Không tìm thấy công việc dịch vụ.");
-        if (!roles.Contains(RoleNames.FarmAdministrator) && !(roles.Contains(RoleNames.Technician) && job.TechnicianId == actor))
-            throw new AccessDeniedException("Chỉ kỹ thuật viên được phân công hoặc quản trị viên mới được thực hiện.");
-        return job;
-    }
+    private Task<ServiceJob> Job(int actor, int id, bool write, CancellationToken ct) =>
+        ServiceJobStaffAccess.GetAsync(db, actor, id, write, ct);
     private static void Revision(ServiceJob job, int revision)
     { if (revision != job.Revision) throw new ConflictException("Công việc đã thay đổi. Vui lòng tải lại phiên bản hiện tại."); }
     private static void History(ServiceJob job,int actor,ServiceJobAction action,string note,DateTimeOffset now) =>

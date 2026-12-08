@@ -41,6 +41,8 @@ MF03-05 cho phép chủ vườn gửi lại cùng báo cáo bằng khóa tùy ch
 
 MF03 sửa tại chỗ dùng phương án do KTV được giao đề xuất, Admin duyệt, thỏa thuận và biên bản có chữ ký, hai kết quả kiểm tra kết nối/vận hành, xác nhận của chủ hợp đồng và quyết định của Admin trên revision hiện tại. Khi duyệt, công việc `CLOSED` và sự cố `RESOLVED` được ghi cùng nhau. Lịch bảo trì định kỳ trên assignment legacy có worker riêng. Xem [MF01-UC-028](MF01_BUSINESS_WORKFLOWS.md#uc-028).
 
+Trong MF03-17, KTV đang được giao việc gửi đề nghị vật tư khi công việc đang thực hiện hoặc làm lại. Mỗi dòng tham chiếu một loại thiết bị kho đang hoạt động và có lượng nguyên dương. Cùng công việc và khóa gửi chỉ có một phiếu. Khi đổi KTV, quyền chuyển cho người mới và lịch sử giữ người gửi ban đầu. Admin có quyền đọc. Đề nghị ghi nhận nhu cầu, việc giữ tồn bắt đầu ở bước duyệt lượng. [Quy trình MF03-17](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-17)
+
 **Thiết kế tạm hoãn.** Đổi serial MF01 sau kích hoạt sẽ cần giữ cùng SKU, hợp đồng, giá và kỳ thuê. Admin duyệt số lượng và serial xuất kho. Chỉ chuyển quyền sau khi kiểm thử đạt, giữ lịch sử đo và nhận thiết bị lỗi khi KTV đã mang thực tế về kho. Hiện API từ chối phương án thay thiết bị qua MF03 cho hợp đồng điện tử. Quy trình đổi thiết bị trên hợp đồng giấy tiếp tục dùng assignment legacy.
 
 ### Nhập kho bằng workbook

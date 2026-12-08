@@ -1,0 +1,41 @@
+using FarmMonitoring.Api.Authorization;
+using FarmMonitoring.Api.Contracts;
+using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.TechnicalSupport;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FarmMonitoring.Api.Controllers;
+
+[ApiController]
+[Route("api/service-jobs/{jobId:int}/material-requests")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+[Authorize(Policy = AccessPolicies.OperationalUser)]
+[ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
+[ProducesResponseType(StatusCodes.Status401Unauthorized)]
+[ProducesResponseType(StatusCodes.Status403Forbidden)]
+[ProducesResponseType(typeof(ApiError), StatusCodes.Status404NotFound)]
+public sealed class ServiceMaterialsController(ServiceMaterialService service) : ControllerBase
+{
+    [HttpPost]
+    [ProducesResponseType(typeof(ApiResponse<ServiceMaterialDetail>), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiResponse<ServiceMaterialDetail>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<ServiceMaterialDetail>>> Submit(int jobId, CreateServiceMaterialRequest request, CancellationToken ct)
+    {
+        var (detail, created) = await service.SubmitAsync(jobId, request, ct);
+        var response = ApiResponse<ServiceMaterialDetail>.Ok(detail);
+        return created ? CreatedAtAction(nameof(Get), new { jobId, id = detail.Id }, response) : Ok(response);
+    }
+
+    [HttpGet]
+    [ProducesResponseType(typeof(ApiPageResponse<ServiceMaterialSummary>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiPageResponse<ServiceMaterialSummary>>> List(int jobId, [FromQuery] PageQuery query, CancellationToken ct) =>
+        Ok(ApiPageResponse<ServiceMaterialSummary>.From(await service.ListAsync(jobId, query, ct)));
+
+    [HttpGet("{id:int}")]
+    [ProducesResponseType(typeof(ApiResponse<ServiceMaterialDetail>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse<ServiceMaterialDetail>>> Get(int jobId, int id, CancellationToken ct) =>
+        Ok(ApiResponse<ServiceMaterialDetail>.Ok(await service.GetAsync(jobId, id, ct)));
+}

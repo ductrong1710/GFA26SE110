@@ -103,6 +103,8 @@ public static class ApiServiceExtensions
         services.AddScoped<MaintenanceScheduleService>();
         services.AddScoped<IValidator<MaintenanceScheduleRequest>, MaintenanceScheduleValidator>();
         services.AddScoped<ServiceReportService>();
+        services.AddScoped<ServiceMaterialService>();
+        services.AddScoped<IValidator<CreateServiceMaterialRequest>, ServiceMaterialValidator>();
         services.AddScoped<ServiceReplacementService>();
         services.AddScoped<IValidator<ServiceReplacementRequest>, ServiceReplacementValidator>();
         services.AddScoped<IValidator<ServiceReportRequest>, ServiceReportValidator>();

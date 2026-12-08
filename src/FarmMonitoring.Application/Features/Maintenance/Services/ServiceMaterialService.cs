@@ -1,0 +1,58 @@
+using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Interfaces;
+using FluentValidation;
+
+namespace FarmMonitoring.Application.Features.TechnicalSupport;
+
+public sealed record MaterialQuantity(int ProductId, int Quantity);
+public sealed record CreateServiceMaterialRequest(string RequestId, string Reason, MaterialQuantity[] Lines);
+public sealed record ServiceMaterialSummary(int Id, int JobId, string RequestId, int Revision, string Status);
+public sealed record ServiceMaterialLineResponse(int ProductId, string? Sku, string Title, int Quantity);
+public sealed record ServiceMaterialVersionResponse(int Version, int SubmittedById, DateTimeOffset SubmittedAt,
+    string Reason, IReadOnlyList<ServiceMaterialLineResponse> Lines);
+public sealed record ServiceMaterialDetail(int Id, int JobId, string RequestId, int Revision, string Status,
+    IReadOnlyList<ServiceMaterialVersionResponse> Versions);
+
+public sealed class ServiceMaterialValidator : AbstractValidator<CreateServiceMaterialRequest>
+{
+    public ServiceMaterialValidator()
+    {
+        RuleFor(x => x.RequestId).NotEmpty().WithMessage("Nhập khóa gửi phiếu.")
+            .MaximumLength(100).WithMessage("Khóa gửi phiếu dài tối đa 100 ký tự.");
+        RuleFor(x => x.Reason).NotEmpty().WithMessage("Nhập lý do yêu cầu vật tư.")
+            .MaximumLength(2000).WithMessage("Lý do dài tối đa 2.000 ký tự.");
+        RuleFor(x => x.Lines).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("Chọn ít nhất một SKU.")
+            .Must(lines => lines.DistinctBy(line => line?.ProductId).Count() == lines.Length)
+            .WithMessage("Mỗi SKU chỉ được xuất hiện một lần.");
+        RuleForEach(x => x.Lines).NotNull().WithMessage("Nhập SKU và số lượng.").ChildRules(line =>
+        {
+            line.RuleFor(x => x.ProductId).GreaterThan(0).WithMessage("Chọn SKU hợp lệ.");
+            line.RuleFor(x => x.Quantity).GreaterThan(0).WithMessage("Số lượng phải lớn hơn 0.");
+        });
+    }
+}
+
+public sealed class ServiceMaterialService(IServiceMaterialRepository repository, ICurrentUser current,
+    IValidator<CreateServiceMaterialRequest> requests, IValidator<PageQuery> pages)
+{
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
+
+    public async Task<(ServiceMaterialDetail Detail, bool Created)> SubmitAsync(int jobId, CreateServiceMaterialRequest request, CancellationToken ct)
+    {
+        await requests.ValidateAndThrowAsync(request, ct);
+        return await repository.SubmitAsync(jobId, Actor, request with
+        {
+            RequestId = request.RequestId.Trim(), Reason = request.Reason.Trim(),
+            Lines = request.Lines.OrderBy(line => line.ProductId).ToArray()
+        }, ct);
+    }
+
+    public async Task<PagedResult<ServiceMaterialSummary>> ListAsync(int jobId, PageQuery query, CancellationToken ct)
+    {
+        await pages.ValidateAndThrowAsync(query, ct);
+        return await repository.ListAsync(jobId, Actor, query, ct);
+    }
+
+    public Task<ServiceMaterialDetail> GetAsync(int jobId, int id, CancellationToken ct) =>
+        repository.GetAsync(jobId, id, Actor, ct);
+}

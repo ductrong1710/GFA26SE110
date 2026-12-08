@@ -334,9 +334,33 @@ Frontend đạt 6/6 ca Vitest dùng API mô phỏng trong hai nhóm `service-rep
 2. Mỗi quyết định của Admin gắn với phiên bản đã xem và bước duyệt lượng hoặc duyệt xuất. Lưu kết quả, giờ duyệt, người duyệt và lý do khi trả. Mỗi lần khai serial gắn đúng dòng phiếu và người chọn. Khi giải phóng, lưu thời điểm để tra cứu lịch sử.
 3. Sổ kho chung có thể liên kết movement với lần cấp serial dịch vụ. DB từ chối hai lượt cấp dịch vụ cùng hiệu lực trên một thiết bị, nguồn movement sai thiết bị hoặc trùng movement xuất trên cùng lần cấp. FK bảo vệ các bản ghi đang được tham chiếu. [Bảng, khóa và migration](../architecture/DATABASE.md#mf03-16--service-material-requests)
 
-**Điểm tích hợp còn chờ.** API tạo/đọc và kiểm quyền KTV theo công việc thuộc MF03-17. Duyệt giữ lượng, đối chiếu cả kho MF01 và MF03 dưới khóa, kiểm SKU của thiết bị và ghi xuất trong giao dịch thuộc MF03-18/19. Hủy hoặc giải phóng khi công việc đổi thuộc MF03-20. Các thao tác này còn `PENDING`.
+**Điểm tích hợp.** API tạo và đọc phiếu đã triển khai ở MF03-17. Duyệt giữ lượng, đối chiếu kho MF01/MF03 và ghi xuất thuộc MF03-18/19. Hủy hoặc giải phóng khi công việc đổi thuộc MF03-20. Các bước kho này còn `PENDING`.
 
 **Kiểm chứng ngày 08/12/2026 · `TESTED` ở tầng DB.** 2/2 ca PostgreSQL tạm đạt. Sau nâng cấp, phiếu lắp đặt đã duyệt, thiết bị `Issued` và movement có hoặc không có nguồn lắp đặt đều đọc được. DB chặn số lượng 0, trùng SKU, duyệt cùng bước hai lần trên một bản, cấp trùng serial, ghi xuất sai thiết bị hoặc trùng lần xuất và xóa nguồn đã dùng. Có thể cấp lại sau khi giải phóng. Hạ phiên bản thành công khi chưa có phiếu dịch vụ và bị chặn khi đã có lịch sử. [Ca migration và ràng buộc](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialMigrationTests.cs)
+
+<a id="mf03-17"></a>
+
+#### MF03-17 · KTV gửi đề nghị vật tư và đọc lịch sử · `IMPLEMENTED`
+
+**Tác nhân và điều kiện.** KTV có tài khoản hoạt động và đang được phân công. Tạo phiếu mới khi công việc ở `IN_PROGRESS` hoặc `REWORK`. Admin và KTV hiện được giao có thể tra cứu ở mọi trạng thái.
+
+1. KTV nhập lý do (bắt buộc, tối đa 2.000 ký tự) và chọn ít nhất một loại thiết bị từ danh mục kho. Mỗi dòng có `productId` là ID loại thiết bị và `quantity` là số nguyên dương. Mỗi loại chỉ xuất hiện một lần. Client tạo khóa `requestId` bắt buộc, tối đa 100 ký tự cho một lần gửi, giữ lại khóa khi thử lại.
+2. Server khóa công việc, kiểm quyền và tra khóa gửi trong công việc. Với phiếu mới, hệ thống kiểm trạng thái và các loại thiết bị đang hoạt động rồi ghi phiếu, bản 1 và toàn bộ dòng trong cùng giao dịch. Phiếu có mã số riêng, revision 1 và trạng thái `QuantityPending`. Mỗi bản lưu ID người gửi, giờ server, lý do và lượng theo loại thiết bị.
+3. Admin hoặc KTV mở danh sách phân trang theo công việc rồi chọn mã phiếu để xem các phiên bản. Khi đổi người, KTV mới đọc được lịch sử của người cũ. Tên thiết bị và mã SKU dạng chữ lấy từ danh mục hiện tại.
+
+| Trường hợp | Phản hồi và người xử lý | Dữ liệu và bước tiếp |
+|---|---|---|
+| Gửi lại cùng khóa và nội dung, kể cả đồng thời | KTV nhận `200` và phiếu đã tạo. So sánh với bản 1 sau khi bỏ khoảng trắng đầu/cuối và sắp dòng theo ID. | Chỉ một phiếu. Kiểm lại phân công trước khi trả. KTV có thể mở chi tiết. |
+| Cùng khóa, khác lý do hoặc dòng | `409` “Khóa gửi đã dùng cho phiếu vật tư có nội dung khác.” | Giữ phiếu cũ. KTV xem lại hoặc dùng khóa mới cho nhu cầu mới. |
+| Thiếu khóa/lý do/dòng, vượt giới hạn, SKU lặp hoặc lượng sai | `400` “Dữ liệu chưa hợp lệ.” kèm lỗi trường. | Không ghi phiếu. KTV sửa trường được chỉ ra rồi gửi lại. |
+| Loại thiết bị không tồn tại hoặc ngừng hoạt động | `422` “Có SKU không tồn tại hoặc đã ngừng hoạt động. Vui lòng chọn lại.” | Không ghi bất kỳ dòng nào. KTV chọn lại từ danh mục kho. |
+| Tạo mới sai trạng thái | `409` “Chỉ gửi được phiếu vật tư khi công việc đang thực hiện hoặc làm lại.” | KTV tải lại công việc và kiểm tra trạng thái. Phiếu đã ghi vẫn tra được bằng khóa cũ. |
+| Sai quyền hoặc đã đổi người phụ trách | `403`; khi gửi hiện “Chỉ kỹ thuật viên được phân công mới được gửi phiếu vật tư.” | Dừng thao tác. Admin kiểm tra phân công, KTV hiện phụ trách tiếp tục. |
+| Mã phiếu sai hoặc thuộc việc khác | `404` “Không tìm thấy phiếu vật tư trong công việc này.” | Người đọc mở lại danh sách của đúng công việc. |
+
+**Giới hạn.** Duyệt/giữ lượng và khai/duyệt xuất serial thuộc MF03-18/19. Form KTV thuộc MF03-21 và cần nguồn chọn SKU theo quyền KTV. Chủ nghiệp vụ và phụ trách kho chốt vật tư ngoài danh mục có nguồn tồn theo serial ở MF03-35. Các phần này còn `PENDING`. [Hợp đồng API](../api/API.md#service-job-material-requests-mf03-17)
+
+**Kiểm chứng 08/12/2026 · `TESTED` qua HTTP.** 2/2 ca trên PostgreSQL tạm với TestMailbox đạt. Hai POST đồng thời nhận 201 và 200, DB có một phiếu, một bản và hai dòng. Đã kiểm khóa trùng khác nội dung, lỗi biểu mẫu, SKU ngừng hoạt động hoặc thiếu, trạng thái công việc, ID khác job, quyền Admin/Owner/KTV và giữ nguyên người gửi sau đổi KTV. Worker tư vấn ghi lỗi lúc khởi tạo schema tạm như ở baseline. Nghiệm thu giao diện xuyên suốt thuộc MF03-30. [Ca tích hợp](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialRequestTests.cs)
 
 ### 6.4. KTV chẩn đoán tại Farm
 
