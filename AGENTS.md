@@ -238,6 +238,7 @@ PostgreSQL
 
 ### 6.1 General
 
+- For each new or edited text file, use `git check-attr text eol -- <path>` to determine its checkout line endings. On Windows with `core.autocrlf=true`, use CRLF in the working tree unless the path requires LF. Before handoff, verify edited paths with `git ls-files --eol` and new paths with `git ls-files --others --exclude-standard --eol`. Limit normalization to files changed by the task.
 - Use `async` / `await` for database and I/O operations.
 - Use `CancellationToken` in controller, service, repository, and long-running operations.
 - Avoid `.Result` and `.Wait()`.

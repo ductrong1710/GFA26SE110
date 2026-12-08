@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.TechnicalSupport;
+using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace FarmMonitoring.IntegrationTests;
 
-public sealed class ServiceMaterialRequestTests : IAsyncLifetime
+public sealed partial class ServiceMaterialRequestTests : IAsyncLifetime
 {
     private readonly ApiFactory factory = new() { SeedAccountDomain = "example.test" };
     private const string TechnicianEmail = "material-tech@example.test";
@@ -405,6 +407,12 @@ public sealed class ServiceMaterialRequestTests : IAsyncLifetime
         job.Incident.InstallationSetupId = setup.Id;
         job.Incident.InstalledZoneId = farm.ZoneBId;
         (await db.Set<ElectronicRental>().FindAsync(farm.ElectronicRentalId))!.ActivatedAt = DateTimeOffset.UtcNow;
+        var allocation = new InstallationDeviceAllocation { JobId = farm.JobId, ProposalLineId = farm.ZoneALineId,
+            UavId = farm.UavId, Code = "MF01-UAV", Name = "UAV", AllocatedByUserId = farm.AdminId, AllocatedAt = DateTimeOffset.UtcNow };
+        db.InstallationDeviceAllocations.Add(allocation);
+        await db.SaveChangesAsync();
+        db.RentalDeviceAssignments.Add(new RentalDeviceAssignment { ContractId = farm.ContractId,
+            InstallationAllocationId = allocation.Id, UavId = farm.UavId, Code = allocation.Code, Name = allocation.Name });
         await db.SaveChangesAsync();
 
         var path = await ApproveQuantitiesAsync(admin, technician, jobId, [new(productId, 1)]);
@@ -422,7 +430,33 @@ public sealed class ServiceMaterialRequestTests : IAsyncLifetime
         Assert.NotNull((await db.Set<ServiceMaterialSerial>().AsNoTracking().SingleAsync()).ReleasedAt);
         await DataAsync(await next.PostAsJsonAsync(jobPath + "/start", new { expectedRevision = assigned.GetProperty("revision").GetInt32() }));
         await DataAsync(await next.PostAsJsonAsync(path + "/serials", selection with { ExpectedVersion = 2 }));
+        var assignments = db.RentalDeviceAssignments.OrderBy(a => a.Id)
+            .Select(a => new { a.Id, a.ContractId, a.InstallationAllocationId, a.SensorNodeId, a.UavId, a.GatewayId, a.ReturnedAt });
+        var zoneSerials = db.Set<RentalInstalledSerial>().OrderBy(s => s.Id)
+            .Select(s => new { s.Id, s.RentalZoneId, s.SetupId, s.Setup.StockSerial.InventoryDeviceId });
+        var farmSerials = db.Set<ElectronicRentalFarmSerial>().OrderBy(s => s.Id)
+            .Select(s => new { s.Id, s.ElectronicRentalId, s.SetupId, s.Setup.StockSerial.InventoryDeviceId });
+        var assignedBefore = await assignments.ToArrayAsync();
+        var zoneBefore = await zoneSerials.ToArrayAsync();
+        var farmBefore = await farmSerials.ToArrayAsync();
+        Assert.Single(assignedBefore);
+        Assert.Equal(2, zoneBefore.Length);
+        Assert.Equal(2, farmBefore.Length);
+        var missions = scope.ServiceProvider.GetRequiredService<IMissionRepository>();
+        async Task CheckMissionAccessAsync()
+        {
+            var mission = new Mission { FarmId = farm.FarmId, CreatedByUserId = farm.OwnerId,
+                UavId = farm.UavId, GatewayId = farm.GatewayId };
+            await missions.EnsureRentalAsync(mission, DateTimeOffset.UtcNow, default);
+            mission.FarmId = farm.OtherFarmId;
+            await Assert.ThrowsAsync<BusinessRuleException>(() => missions.EnsureRentalAsync(mission, DateTimeOffset.UtcNow, default));
+        }
+        await CheckMissionAccessAsync();
         var issued = await DataAsync(await admin.PostAsJsonAsync(path + "/issue-review", new ReviewMaterialQuantity(2, true, null)));
+        Assert.Equal(assignedBefore, await assignments.ToArrayAsync());
+        Assert.Equal(zoneBefore, await zoneSerials.ToArrayAsync());
+        Assert.Equal(farmBefore, await farmSerials.ToArrayAsync());
+        await CheckMissionAccessAsync();
         Assert.Equal(HttpStatusCode.Conflict, (await next.PostAsJsonAsync(path + "/cancel",
             new CancelServiceMaterial(issued.GetProperty("revision").GetInt32(), "Hủy sau xuất."))).StatusCode);
         var pending = await ApproveQuantitiesAsync(admin, next, jobId, [new(secondProductId, 1)], "other-request");

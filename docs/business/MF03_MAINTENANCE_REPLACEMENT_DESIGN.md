@@ -378,7 +378,7 @@ Frontend đạt 6/6 ca Vitest dùng API mô phỏng trong hai nhóm `service-rep
 | Bỏ trống quyết định, thiếu lý do trả, sai dòng hoặc quá giới hạn | `400` kèm lỗi trường. SKU không tồn tại hoặc đã ngừng khi nộp bản sửa trả `422`. | Admin hoặc KTV sửa theo lỗi, gửi lại cùng phiên bản. Giữ nguyên lịch sử. |
 | Sai vai trò, phân công, mã phiếu hoặc trạng thái việc | `403` khi thiếu quyền, `404` khi mã phiếu ngoài công việc, `409` khi công việc không còn ở trạng thái cho xử lý. | Người thao tác mở lại đúng công việc và kiểm tra phân công. Không ghi quyết định hoặc giữ lượng. |
 
-**Phần tiếp theo.** MF03-19 chuyển lượng giữ sang lượt xuất thực tế khi Admin duyệt serial. MF03-20 giải phóng vật tư chưa xuất khi hủy hoặc đóng việc. Nghiệm thu tranh chấp xuyên luồng lắp đặt và dịch vụ thuộc MF03-23. [API duyệt và sửa phiếu](../api/API.md#service-material-quantity-review-mf03-18)
+MF03-19 chuyển lượng giữ sang lượt xuất thực tế khi Admin duyệt serial. MF03-20 giải phóng vật tư chưa xuất khi hủy hoặc đóng việc. Hai luồng thuê và dịch vụ tranh lượng cuối đã được kiểm qua HTTP. [Bằng chứng MF03-23](#mf03-23) · [API duyệt và sửa phiếu](../api/API.md#service-material-quantity-review-mf03-18)
 
 **Kiểm chứng 08/12/2026 · `TESTED`.** 4/4 ca HTTP trong nhóm phiếu vật tư đạt trên PostgreSQL tạm với TestMailbox, gồm 2 ca mới. Hai Admin duyệt bản 2 sau khi trả bản 1 nhận một `200` và một `409`; gửi lại quyết định thắng giữ nguyên revision. Hai phiếu ở hai công việc tranh SKU còn một đơn vị chỉ giữ được một lần. Phiếu còn lại vẫn chờ, dòng SKU khác không bị giữ một phần. Danh mục thuê MF01 và sổ tồn Admin phản ánh số dư sau duyệt, cả ba thiết bị vẫn khả dụng về mặt vật lý và số movement bằng 0. Worker tư vấn ghi lỗi lúc khởi tạo schema tạm như ở baseline. [Ca tích hợp](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialRequestTests.cs)
 
@@ -401,7 +401,7 @@ Frontend đạt 6/6 ca Vitest dùng API mô phỏng trong hai nhóm `service-rep
 | Gửi lặp, sai phiên bản hoặc sai trạng thái | `200` khi cùng người gửi lại cùng nội dung trên bản hiện tại. Nội dung xung đột hoặc phiên bản cũ trả `409`. | KTV hoặc Admin đọc lại chi tiết và tiếp tục từ trạng thái trả về. Gửi lặp thành công chỉ có một lượt ghi. |
 | Sai phân công, vai trò hoặc mã hồ sơ | `403` khi thiếu quyền, `404` khi thiếu hồ sơ trong công việc. | Người thao tác kiểm tra phân công và mở đúng phiếu. Lịch sử và tồn giữ nguyên. |
 
-**Giới hạn.** Backend kiểm kho chung. Mốc nhận vật tư riêng và mã kho của serial chưa có trong dữ liệu. Chủ nghiệp vụ cần chốt quy tắc mốc nhận tại MF03-32 trước khi nghiệm thu việc chặn theo giờ. Kiểm tranh chấp HTTP giữa cả hai luồng MF01 và MF03 thuộc MF03-23, hiện `UNVERIFIED`.
+**Giới hạn.** Backend kiểm kho chung. Mốc nhận vật tư riêng và mã kho của serial chưa có trong dữ liệu. Chủ nghiệp vụ cần chốt quy tắc mốc nhận tại MF03-32 trước khi nghiệm thu việc chặn theo giờ. Tranh chấp HTTP giữa MF01 và MF03 đã được kiểm trên PostgreSQL tạm. [Bằng chứng MF03-23](#mf03-23)
 
 **Kiểm chứng 08/12/2026 · `TESTED` qua HTTP.** Nhóm phiếu vật tư đạt 6/6 trên PostgreSQL tạm với TestMailbox. Hai ca MF03-19 kiểm rollback cả phiếu khi một serial đã xuất, trả rồi khai bản mới, gửi lại quyết định và liên kết từng bút toán. Hai job dịch vụ tranh một serial chỉ một job giữ được. Ca kiểm serial do lắp đặt giữ dùng dữ liệu MF01 dựng sẵn. [Ca tích hợp](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialRequestTests.cs) · [Hợp đồng API](../api/API.md#service-material-serial-selection-and-issue-review-mf03-19)
 
@@ -463,9 +463,19 @@ Frontend đạt 6/6 ca Vitest dùng API mô phỏng trong hai nhóm `service-rep
 | Mất quyền duyệt | API trả 403. Màn hình khóa quyết định và đọc lại hồ sơ. Nếu còn quyền xem, Admin có thể xem kết quả. Nếu mất cả quyền đọc, màn hình hiển thị lỗi truy cập. | Lệnh bị từ chối không đổi kho. Admin kiểm tra lại quyền. |
 | URL chứng từ sai | Màn hình báo “Chứng từ không thuộc phiếu vật tư này.” Nếu ID thuộc phiếu nhưng lịch sử trả rỗng, báo “Không tìm thấy bút toán xuất kho.” | Chỉ đọc. Admin quay về phiếu và chọn chứng từ từ đúng serial. |
 
-**Nguồn truy vết.** FE dùng `ServiceMaterialReview`, `ServiceMaterialRequests` và `ServiceIssueMovement`. BE dùng `ServiceMaterialRepository` và `InventoryRepository.HistoryAsync`. Tranh chấp kho giữa hai luồng lắp đặt và dịch vụ thuộc MF03-23 (`PENDING`). [API chứng từ xuất](../api/API.md#service-issue-receipt-lookup-mf03-22)
+**Nguồn truy vết.** FE dùng `ServiceMaterialReview`, `ServiceMaterialRequests` và `ServiceIssueMovement`. BE dùng `ServiceMaterialRepository` và `InventoryRepository.HistoryAsync`. [Tranh chấp kho giữa lắp đặt và dịch vụ](#mf03-23) · [API chứng từ xuất](../api/API.md#service-issue-receipt-lookup-mf03-22)
 
 **Kiểm chứng 08/12/2026 · `TESTED`.** Build FE và BE Release đạt. FE đạt 13/13 ca trong `tests/service-material-request.test.jsx` với fixture. Ca Edge `e2e/service-material-request.spec.js` đạt trên API thật, PostgreSQL tạm và SMTP giả ở 1440/768/390 px. Hai Admin đọc cùng phiếu, tab cũ nhận 409 và thấy đúng người đã trả lượng. KTV sửa lượng rồi khai lại serial sau khi bị trả. Khi chặn phản hồi sau commit, DB ghi đúng một quyết định duyệt xuất và một bút toán cho serial. Mở chứng từ qua ID, tải lại, Back và breadcrumb đều về đúng hồ sơ. Phản hồi 403 mất quyền duyệt được mô phỏng. Lượt này dùng công việc dựng sẵn theo Farm và thiết bị, chưa kiểm hồ sơ có Zone.
+
+<a id="mf03-23"></a>
+
+#### MF03-23 · Tranh chấp kho giữa MF01 và MF03 · `TESTED`
+
+1. Với một đơn vị SKU còn khả dụng, Admin duyệt đồng thời báo cáo thuê MF01 và lượng đề nghị MF03. Hai giao dịch cùng chờ khóa SKU trong PostgreSQL. Một lệnh trả 200, lệnh còn lại trả 409 kèm SKU thiếu. Hồ sơ bị từ chối vẫn chờ duyệt. Kho giữ một đơn vị, khả dụng bằng 0, chưa ghi bút toán xuất. Admin kiểm tra lại tồn hoặc trả đề nghị để sửa.
+2. Với hai đơn vị cùng SKU, công việc lắp đặt và công việc dịch vụ mỗi bên đã giữ một đơn vị. Hai KTV gửi cùng serial. Một lệnh trả 200, lệnh còn lại trả 409 nêu serial bị giữ. KTV nhận 409 gửi lại bằng serial thứ hai. Admin duyệt xuất cả hai, sau đó gửi lại cùng phiên bản và quyết định để mô phỏng mất phản hồi. Lắp đặt trả 204, dịch vụ trả 200 và trả về mã chứng từ. Hai mã bút toán giữ nguyên, mỗi serial thuộc đúng một công việc, lượng giữ và khả dụng đều bằng 0.
+3. Khi Admin đóng việc có cả phiếu đã xuất và phiếu đang giữ serial, phiếu chưa xuất chuyển sang `Cancelled` và nhả vật tư. Phiếu đã xuất giữ bút toán và được đánh dấu `ReconciliationRequired`. Công việc không có phiếu đóng được sau khi Owner xác nhận báo cáo đã sửa và Admin duyệt. Trước và sau xuất, hệ thống giữ nguyên liên kết phân bổ, serial theo Zone và serial cấp Farm. Kiểm quyền Mission cho UAV/Gateway vẫn cho phép đúng Farm và từ chối Farm khác.
+
+**Bằng chứng 08/12/2026.** Build Release đạt và 5/5 ca tích hợp đạt trên PostgreSQL tạm với TestMailbox. Các lệnh tranh kho, duyệt xuất và đóng việc đi qua HTTP của Backend. Fixture dựng hồ sơ thuê và lắp đặt ban đầu. Quyền Mission được kiểm trực tiếp bằng `IMissionRepository.EnsureRentalAsync`. Bước này kiểm quy tắc hiện hành. Kiểm trình duyệt ba vai trò thuộc MF03-30. [Hai ca tranh kho và gửi lại](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialRequestTests.SharedStock.cs) · [Đóng việc có phiếu](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialRequestTests.cs) · [Đóng việc không có phiếu](../../tests/FarmMonitoring.IntegrationTests/Maintenance/DeviceIncidentTests.ServiceReview.cs)
 
 ### 6.4. KTV chẩn đoán tại Farm
 

@@ -16,10 +16,12 @@ public partial class DeviceIncidentTests
     [InlineData(true, false)]
     public async Task Electronic_repair_closes_only_after_owner_confirms_the_corrected_report(bool connectivityPassed, bool operationPassed)
     {
-        using var admin = await Login(factory.SeedAdminEmail);
-        using var owner = await Login(factory.SeedOwnerEmail);
-        var farm = await new RentalEntitlementTests(factory).SeedMf01FarmGraphAsync();
-        await using var scope = factory.Services.CreateAsyncScope();
+        await using var isolated = new ApiFactory { SeedAccountDomain = "example.test" };
+        await isolated.InitializeAsync();
+        using var admin = await Login(isolated, isolated.SeedAdminEmail);
+        using var owner = await Login(isolated, isolated.SeedOwnerEmail);
+        var farm = await new RentalEntitlementTests(isolated).SeedMf01FarmGraphAsync();
+        await using var scope = isolated.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await db.Set<ElectronicRental>().Where(r => r.Id == farm.ElectronicRentalId)
             .ExecuteUpdateAsync(q => q.SetProperty(r => r.ActivatedAt, DateTimeOffset.UtcNow));
@@ -28,16 +30,16 @@ public partial class DeviceIncidentTests
         async Task<(int Id, string Email)> CreateActor(string role)
         {
             var email = $"service-{Guid.NewGuid():N}@example.test";
-            var actor = await Data(await factory.CreateFixtureUserAsync(admin, new
+            var actor = await Data(await isolated.CreateFixtureUserAsync(admin, new
                 { email, fullName = "Tài khoản kiểm thử", password = "Test-password-123!", roles = new[] { role } }));
             return (actor.GetProperty("id").GetInt32(), email);
         }
         var assigned = await CreateActor("Technician");
-        using var technician = await Login(assigned.Email);
-        using var otherTechnician = await Login((await CreateActor("Technician")).Email);
+        using var technician = await Login(isolated, assigned.Email);
+        using var otherTechnician = await Login(isolated, (await CreateActor("Technician")).Email);
         var peer = await CreateActor("FarmOwner");
-        await factory.AssignFarmAsync(farm.FarmId, peer.Email);
-        using var otherOwner = await Login(peer.Email);
+        await isolated.AssignFarmAsync(farm.FarmId, peer.Email);
+        using var otherOwner = await Login(isolated, peer.Email);
 
         const string incidents = "/api/device-incidents";
         var incident = await Data(await owner.PostAsJsonAsync(incidents, new
@@ -108,6 +110,7 @@ public partial class DeviceIncidentTests
         });
         var saved = await db.ServiceJobs.AsNoTracking().Include(j => j.Incident).Include(j => j.History).SingleAsync(j => j.Id == jobId);
         Assert.Equal(ServiceJobStatus.CLOSED, saved.Status);
+        Assert.False(await db.Set<ServiceMaterialRequest>().AnyAsync(r => r.JobId == jobId));
         Assert.Equal(DeviceIncidentStatus.RESOLVED, saved.Incident!.Status);
         Assert.Equal(setup.Id, saved.Incident.InstallationSetupId);
         Assert.Single(saved.History, h => h.Action == ServiceJobAction.RETURNED);

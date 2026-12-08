@@ -13,9 +13,11 @@ namespace FarmMonitoring.IntegrationTests;
 [Collection("PostgreSQL Auth")]
 public partial class DeviceIncidentTests(ApiFactory factory)
 {
-    private async Task<HttpClient> Login(string email)
+    private Task<HttpClient> Login(string email) => Login(factory, email);
+
+    private static async Task<HttpClient> Login(ApiFactory api, string email)
     {
-        var client = factory.CreateApiClient();
+        var client = api.CreateApiClient();
         var token = await Data(await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Test-password-123!" }));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.GetProperty("accessToken").GetString());
         return client;
