@@ -2682,6 +2682,69 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(2, await db.InstallationJobs.CountAsync(j => bookingIds.Contains(j.Id) && j.Status == InstallationJobStatus.ASSIGNED));
     }
 
+    [Fact]
+    public async Task Report5_TC_147_activation_requires_signature_and_full_balance()
+    {
+        var (proposalId, _, _) = await SeedPaidAsync("owner@example.com");
+        using var admin = await LoginAsync("admin@example.com");
+        using var owner = await LoginAsync("owner@example.com");
+        var dossier = await ReadAsync(await admin.PostAsJsonAsync($"/api/installation-dossiers/{proposalId}/confirm-paid", new ConfirmPaidDossier(1)));
+        var requestId = dossier.GetProperty("installationRequestId").GetInt32();
+        var gate = await ReadAsync(await admin.GetAsync($"/api/electronic-rentals/assignment/{requestId}"));
+        var id = gate.GetProperty("contractId").GetInt32();
+        var endpoint = "/api/electronic-rentals/" + id;
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(endpoint + "/activate", null)).StatusCode);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var row = await db.Set<ElectronicRental>().AsNoTracking().SingleAsync(x => x.Id == id);
+            Assert.Null(row.ActivatedAt);
+            Assert.Null(row.RentalContractId);
+            Assert.True(row.BalanceVnd > 0);
+        }
+        await PublishAndSignAsync(admin, owner, requestId);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(endpoint + "/activate", null)).StatusCode);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var row = await db.Set<ElectronicRental>().AsNoTracking().SingleAsync(x => x.Id == id);
+            Assert.Null(row.ActivatedAt);
+            Assert.Null(row.RentalContractId);
+            Assert.True(row.BalanceVnd > 0);
+        }
+    }
+
+    [Fact]
+    public async Task Report5_TC_293_verified_deposit_and_signed_agreement_allow_deployment()
+    {
+        var (proposalId, _, holdId) = await SeedPaidAsync("owner@example.com");
+        using var routedHost = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton<ISiteVisitRoutingClient, AsymmetricRouting>()));
+        using var admin = await LoginAsync("admin@example.com", routedHost.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false
+        }));
+        using var owner = await LoginAsync("owner@example.com");
+        var (techId, technician) = await TechnicianAsync(admin);
+        using var tech = technician;
+        var dossier = await ReadAsync(await admin.PostAsJsonAsync($"/api/installation-dossiers/{proposalId}/confirm-paid", new ConfirmPaidDossier(1)));
+        var requestId = dossier.GetProperty("installationRequestId").GetInt32();
+        var start = new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).Date.AddDays(1).AddHours(10), TimeSpan.FromHours(7));
+        var trip = new InstallationTripRequest(await SeedOfficeAsync(), start, 15, 60);
+        var assignment = new JobAssignmentRequest(techId, start, "R5 verified deployment", Trip: trip);
+        var jobsPath = $"/api/installation-requests/{requestId}/jobs";
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(jobsPath, assignment)).StatusCode);
+        var contract = await PublishAndSignAsync(admin, owner, requestId);
+        Assert.NotEqual(JsonValueKind.Null, (await ReadAsync(await owner.GetAsync(contract))).GetProperty("document").GetProperty("acceptedAt").ValueKind);
+        var job = await ReadAsync(await admin.PostAsJsonAsync(jobsPath, assignment));
+        Assert.Equal("PENDING_ACCEPTANCE", job.GetProperty("status").GetString());
+        var jobId = job.GetProperty("id").GetInt32();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(RentalStockHoldStatus.Confirmed, await db.Set<RentalStockHold>().Where(x => x.Id == holdId).Select(x => x.Status).SingleAsync());
+        Assert.True(await db.InstallationJobs.AnyAsync(x => x.Id == jobId));
+    }
+
     private async Task<(int ProposalId, int ZoneId, int HoldId)> SeedPaidAsync(string email, int? farmId = null, int? ownerId = null,
         ApiFactory? source = null, bool prepaid = false, int months = 3, (string Name, long CropFlex, bool SharedFarm)? depositCase = null)
     {
