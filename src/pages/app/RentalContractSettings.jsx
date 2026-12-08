@@ -146,10 +146,22 @@ function TermsContents({ text }) {
   const sections = parts
   return <>
     {intro && !expanded && <p className="rental-terms-text">{intro}</p>}
-    {sections.length > 1 && <button type="button" className="app-ui-button" onClick={() => setExpanded(!expanded)}>
-      {expanded ? 'Xem theo từng điều' : 'Xem toàn bộ nội dung'}
-    </button>}
-    {expanded ? <p className="rental-terms-text">{normalizedText}</p> : sections.map((section, index) => {
+    {sections.length > 1 && <div className="rental-terms-toggle">
+      <button type="button" className="app-ui-button app-ui-button--primary" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>
+        {expanded ? 'Xem theo từng điều' : 'Xem toàn bộ nội dung'}
+      </button>
+    </div>}
+    {expanded ? <div className="rental-terms-document">
+      {intro && <p className="rental-terms-document-intro">{intro}</p>}
+      {sections.map((section, index) => {
+        const [title, ...lines] = section.split('\n')
+        return <section key={index} className="rental-terms-document-clause">
+          <h3>{title}</h3>
+          {lines.length > 0 && <div className="rental-terms-document-body">{lines.join('\n').trim()}</div>}
+        </section>
+      })}
+    </div> : sections.map((section, index) => {
       const [title, ...lines] = section.trim().split('\n')
       return <details key={index} className="rental-terms-section">
         <summary>{title}</summary>{lines.length > 0 && <p className="rental-terms-text">{lines.join('\n')}</p>}
