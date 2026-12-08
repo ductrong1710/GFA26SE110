@@ -19,6 +19,7 @@ p.add_argument("--run",required=True)
 p.add_argument("--sha",required=True)
 p.add_argument("--date",required=True)
 p.add_argument("--artifact",required=True)
+p.add_argument("--browser-evidence",type=Path)
 p.add_argument("--out",required=True,type=Path)
 a=p.parse_args()
 a.out.mkdir(parents=True,exist_ok=True)
@@ -74,6 +75,10 @@ for r in raw:
     name_index[r["name"]].append(r)
     for n in set(re.findall(r"(?<![A-Za-z0-9])TC[-_](\d{3})(?!\d)",r["name"]+" "+r["method"])):
         direct[tcid(int(n))].append(r)
+reviewed=json.loads((ROOT/"reviewed_integration_cases.json").read_text(encoding="utf-8"))
+for tc,cls,method,argument,condition in reviewed:
+    matches=[r for r in raw if cls in r["class"]+" "+r["name"] and re.search(r"\b"+re.escape(method)+r"\b",r["method"]+" "+r["name"]) and (argument is None or argument in r["name"])]
+    if matches: direct[tc]=matches
 old_evidence={c["TC ID"]:c.get("Evidence / assertion","") for c in cases}
 old_counted={c["TC ID"]:c["Counted"] for c in cases}
 original_fields=list(base["Test Cases"][0])
@@ -141,6 +146,14 @@ browser=[("TC-299","public-rental-and-repair","147303790621",
 for id,scenario,job,description in browser:
     c=byid[id];c.update({"Selected run result":"Passed","Round 3":"Passed","Run 3":"CI-48015606576",
         "Execution mode":"CI","Evidence / assertion":description+" | "+REPO+"/actions/runs/48015606576/job/"+job})
+# Explicit checkpoint IDs must appear in a successful browser job log; no inference from totals.
+if a.browser_evidence:
+    for evidence in json.loads(a.browser_evidence.read_text(encoding="utf-8")):
+        id=evidence["tc"]
+        c=byid[id]
+        assert c["Level"]=="System"
+        c.update({"Selected run result":"Passed","Round 3":"Passed","Run 3":"CI-"+str(evidence["run"]),
+            "Execution mode":"CI","Evidence / assertion":evidence["source"]+" | "+evidence["url"]})
 # Preserve all historical raw rows; append current exact test rows.
 rawheader=base["CI Evidence"][0]
 base["CI Evidence"] += [[r["level"],r["name"],r["outcome"],r["duration"],r["start"],r["id"],r["file"],url] for r in raw]
@@ -214,6 +227,13 @@ base["Test Runs"].append([runid,a.date,a.sha,"ubuntu-24.04 / .NET 10 / PostgreSQ
     outcomes["Passed"],outcomes["Failed"],len(raw)-outcomes["Passed"]-outcomes["Failed"],url,artifact,
     "dotnet test FarmMonitoring.slnx --configuration Release --no-build --no-restore --logger trx --results-directory TestResults",
     "Product source "+BASE_BE+"; verification-only changes; no staging or physical acceptance"])
+if a.browser_evidence:
+    ev=json.loads(a.browser_evidence.read_text(encoding="utf-8"))
+    if ev:
+        br=str(ev[0]["run"])
+        base["Test Runs"].append(["CI-"+br,a.date,BASE_BE+" / "+BASE_FE,"Integrated Playwright / disposable PostgreSQL",
+            "Explicit system-condition checkpoints","","",len(ev),len(ev),0,0,REPO+"/actions/runs/"+br,"",
+            "Report 5 browser verification with explicit checkpoints","Only checkpoint markers from passed jobs; not staging UAT"])
 base["Test Runs"].append(["CI-48015606576","08/12/2026",BASE_BE+" / "+BASE_FE,"Integrated Playwright / disposable PostgreSQL",
     "Browser matrix: 7 jobs","","",7,7,0,0,REPO+"/actions/runs/48015606576","",
     "Report 5 browser verification workflow","Seven successful scenario jobs; not seven additional counted TCs; not UAT"])

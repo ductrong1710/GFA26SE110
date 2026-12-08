@@ -1,0 +1,37 @@
+[
+  [
+    "TC-133",
+    "PayOsRentalDepositTests",
+    "Verified_payment_confirms_hold_once_and_mismatched_amount_needs_reconciliation",
+    "WrongAmount",
+    "Wrong amount branch leaves proposal WAITING_DEPOSIT, hold Temporary and transaction RECONCILIATION_REQUIRED."
+  ],
+  [
+    "TC-140",
+    "PaidInstallationWorkflowTests",
+    "B09_scopes_field_work_keeps_calendar_locked_and_reserves_replacement",
+    null,
+    "Missing fresh test reading: canComplete false; final report HTTP 409."
+  ],
+  [
+    "TC-292",
+    "OnlineConsultationReportTests",
+    "ConcurrentApprovalsShareSkuCapacityAcrossConsultationsAndZones",
+    "overflow: True",
+    "Competing approvals exceed stock capacity and rejected approvals do not produce duplicate holds."
+  ],
+  [
+    "TC-294",
+    "OnlineConsultationReportTests",
+    "AssignedEngineerCanResubmitAndAdminApprovesWithoutOperationalSideEffects",
+    null,
+    "WAITING_DEPOSIT proposal rejects submit-installation and dossier submission; no farm/user side effects."
+  ],
+  [
+    "TC-298",
+    "PaidInstallationWorkflowTests",
+    "B12_Stops_activation_when_paid_at_the_wrong_time",
+    "late-payment",
+    "Late payment leaves rental inactive; activate endpoint rejects with conflict."
+  ]
+]

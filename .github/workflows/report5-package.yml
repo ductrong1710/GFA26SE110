@@ -2,7 +2,7 @@ name: Report 5 evidence package
 on:
   push:
     branches: [test/report5-verification]
-    paths: ['docs/testing/report5/build_report5.py', 'docs/testing/report5/new_component_cases.json', '.github/workflows/report5-package.yml']
+    paths: ['docs/testing/report5/build_report5.py', 'docs/testing/report5/new_component_cases.json', 'docs/testing/report5/reviewed_integration_cases.json', 'docs/testing/report5/collect_browser_evidence.py', '.github/workflows/report5-package.yml']
   workflow_dispatch:
     inputs:
       backend_run:
@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
+      BROWSER_RUN: '48023443228'
       BACKEND_RUN: ${{ inputs.backend_run || '48020296516' }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -40,10 +41,14 @@ jobs:
           test -n "$artifact"
           echo "TRX_ARTIFACT=$artifact" >> "$GITHUB_ENV"
           gh run download "$BACKEND_RUN" -p 'report5-full-backend-trx-*' -D evidence
+      - name: Collect verified browser checkpoints
+        run: |
+          gh run watch "$BROWSER_RUN" --interval 10
+          python docs/testing/report5/collect_browser_evidence.py "$BROWSER_RUN" "$GITHUB_REPOSITORY" browser-evidence.json
       - name: Build synchronized Word and Excel reports
         run: |
           python -m pip install xlsxwriter==3.2.5 python-docx==1.2.0
-          python docs/testing/report5/build_report5.py --trx evidence --run "$BACKEND_RUN" --sha "$BACKEND_SHA" --date "$RUN_DATE" --artifact "$TRX_ARTIFACT" --out report5
+          python docs/testing/report5/build_report5.py --trx evidence --run "$BACKEND_RUN" --sha "$BACKEND_SHA" --date "$RUN_DATE" --artifact "$TRX_ARTIFACT" --browser-evidence browser-evidence.json --out report5
           cat report5/verification_summary.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
