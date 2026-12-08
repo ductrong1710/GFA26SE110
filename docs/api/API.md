@@ -1445,6 +1445,10 @@ Both endpoints are under `/api/service-jobs/{jobId}/material-requests/{id}`. Suc
 - New actions require an `IN_PROGRESS` or `REWORK` job. Selection and approval also require the technician to have returned from any applicable prior trip. Stock is checked against the shared inventory. A pickup appointment and a site-specific warehouse are outside the current data model.
 - Invalid fields return **400**, unauthenticated access **401**, denied access **403**, and unknown or cross-job IDs **404**. A stale version, conflicting retry, ineligible state, open trip, mismatched quantities or unavailable serial returns **409**. The failed action commits no stock or review changes. Reload the detail, then correct the list or return it for revision.
 
+### Service issue receipt lookup (MF03-22)
+
+An authenticated Admin opens a serial's receipt using its positive `issueMovementId` from the request detail. **GET `/api/admin/inventory/history?movementId={issueMovementId}&pageSize=1`** returns the standard history envelope with `data[]` and `pagination`. The optional integer filter matches the stock movement primary key, combines with the existing serial search, and applies before counting and paging. With the first page selected, an unknown ID returns **200** with an empty list. The row includes `id,deviceCode,actorId,createdAt,status,reason`. The request detail supplies the SKU. This is an Admin inventory read. The service-job UI only links movement IDs recorded on serials of the open request.
+
 ### Service material cancellation and reconciliation (MF03-20)
 
 **POST `/api/service-jobs/{jobId}/material-requests/{id}/cancel`** accepts e.g. `{"expectedRevision":3,"reason":"Không cần cấp thêm thiết bị."}`. The active assigned Technician or an active Admin can cancel an unissued request. Use the positive header `revision`. The reason must be nonblank and at most 2,000 characters before trimming. HTTP 200 returns current detail with status `Cancelled`. All unissued serial selections are released and the quantities become available in the shared stock balance.

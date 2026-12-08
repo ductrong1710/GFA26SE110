@@ -22,6 +22,8 @@ Tài liệu này mô tả hợp đồng Backend hiện hành và các phần MF0
 
 ### Bằng chứng và phần bàn giao còn mở
 
+MF03-22 cung cấp chứng từ xuất kho theo từng serial của phiếu dịch vụ (`issueMovementId`). Admin dùng chứng từ để truy vết xuất kho. Việc xác minh lắp serial mới, kiểm thử tại Farm và chuyển quyền sau kích hoạt thuộc luồng thay thiết bị, chờ MF03-34 (`PENDING`). [Quy trình cấp vật tư](../business/MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-22)
+
 - **Đã kiểm thử xuyên suốt trên một hồ sơ.** Ca Edge `public-consultation.spec.js` dùng PostgreSQL tạm, PayOS mock, hộp thư giả và bốn thiết bị giả lập. Ca liên kết UAV với UAV Gateway, gán Sensor Gateway và DHT11 theo Zone, kiểm driver, pin, hai channel, version/hash ACK, mẫu InstallationTest và đồng bộ. Sau nghiệm thu và callback số dư mock, ca xác minh chủ vườn đọc được thiết bị, gateway nhận collection targets đúng Zone và sự cố MF03 được đóng sau sửa tại chỗ.
 - **Giới hạn vận hành.** Farm rental guard vẫn áp dụng trên Docker nghiệp vụ. Quyền fixture chỉ có ở môi trường kiểm thử. Webhook đăng ký đã kiểm chứng trên Docker, còn giao dịch PayOS thật, firmware, wiring, cảm biến thực tế, ACK thực tế và chất lượng phép đo chưa được nghiệm thu.
 - **Thiết kế tạm hoãn.** Đổi serial MF01 qua MF03 sau kích hoạt cần bằng chứng xuất/thu hồi, kiểm thử serial mới, đối chiếu gateway/driver/pin/channel và chuyển entitlement chỉ sau khi đạt. Backend hiện chặn nhánh thay này, giữ nguyên bản ghi và dữ liệu của serial cũ. Xem [trạng thái phát hành](../business/MF01_BUSINESS_WORKFLOWS.md#kiem-chung-b943-b944).

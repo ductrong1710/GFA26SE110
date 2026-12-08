@@ -445,6 +445,28 @@ Frontend đạt 6/6 ca Vitest dùng API mô phỏng trong hai nhóm `service-rep
 
 **Kiểm chứng 08/12/2026 · `TESTED`.** 1/1 ca HTTP danh mục đạt trên PostgreSQL tạm và TestMailbox, gồm SKU ngừng hoạt động và KTV khác. Frontend đạt 8/8 ca Vitest fixture. Edge gọi Backend thật qua harness dùng DB tạm cùng SMTP giả. Ca trình duyệt dựng sẵn công việc và hàng trong kho, thao tác lập phiếu, Admin trả qua API, KTV sửa, Admin duyệt lượng qua API, KTV đọc lịch sử và khai serial. Đã kiểm bố cục 1440/768/390 px, bản nháp, khóa gửi, lỗi tải danh mục và mất phản hồi. [Ca HTTP danh mục](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialRequestTests.cs)
 
+<a id="mf03-22"></a>
+
+#### MF03-22 · Admin duyệt phiếu vật tư theo công việc · `IMPLEMENTED`
+
+**Tác nhân và điều kiện.** Admin mở **Phiếu vật tư** từ công việc dịch vụ hoặc URL trực tiếp. Hệ thống lấy mã công việc, Farm, Zone nếu có, người đề nghị, SKU, lượng, serial và phiên bản từ hồ sơ. Quyết định mới yêu cầu công việc ở `IN_PROGRESS` hoặc `REWORK` và phiếu đang chờ đúng bước. Ghi chú tối đa 2.000 ký tự, bắt buộc có nội dung sau khi bỏ khoảng trắng nếu trả phiếu.
+
+1. Chọn phiếu và đọc bản hiện hành. **Lịch sử phiếu** hiển thị các bản trước, mã người quyết định, thời điểm và lý do. Khi phiếu chờ duyệt lượng, Admin chọn **Duyệt giữ số lượng** để giữ đủ lượng từng SKU hoặc **Trả đề nghị số lượng** để KTV sửa.
+2. KTV khai serial theo lượng đã duyệt. Khi phiếu chờ xuất, Admin đối chiếu serial rồi chọn **Duyệt xuất serial** hoặc **Trả danh sách serial**. Form gửi số phiên bản đang xem và khóa cả hai nút trong lúc ghi. Trả danh sách sẽ nhả serial và giữ lượng cho KTV khai lại. Duyệt thành công ghi một bút toán cho mỗi serial trong cùng giao dịch.
+3. Từ serial đã xuất, mở **Chứng từ xuất** để đọc SKU, serial, mã người xuất, thời điểm và lý do. Tải lại URL vẫn mở đúng chứng từ. Breadcrumb về đúng phiếu hoặc công việc. Việc cấp quyền thiết bị và chốt serial trên hợp đồng thuộc luồng thay thiết bị.
+
+| Tình huống | Phản hồi và người xử lý | Dữ liệu và bước tiếp theo |
+|---|---|---|
+| Trả phiếu khi ghi chú trống | Form báo “Nhập lý do trả phiếu.” Admin bổ sung ghi chú. | Chưa gửi quyết định. |
+| Tab cũ hoặc kho thiếu lượng/serial | Sau 409, màn hình đọc lại phiếu. Nếu đã có quyết định, Admin thấy người và thời gian ghi. Nếu phiếu vẫn chờ, Admin thấy lý do kho từ API. | Lượt bị từ chối không ghi quyết định. Admin xem kết quả hoặc trả cho KTV sửa. |
+| Mất phản hồi sau khi gửi | Màn hình đọc lại kết quả. Nếu đọc lỗi, hiện “Chưa đọc được kết quả. Tải lại phiếu để kiểm tra quyết định.” | Quyết định có thể đã ghi. Khóa thao tác cho tới khi đọc được phiếu. |
+| Mất quyền duyệt | API trả 403. Màn hình khóa quyết định và đọc lại hồ sơ. Nếu còn quyền xem, Admin có thể xem kết quả. Nếu mất cả quyền đọc, màn hình hiển thị lỗi truy cập. | Lệnh bị từ chối không đổi kho. Admin kiểm tra lại quyền. |
+| URL chứng từ sai | Màn hình báo “Chứng từ không thuộc phiếu vật tư này.” Nếu ID thuộc phiếu nhưng lịch sử trả rỗng, báo “Không tìm thấy bút toán xuất kho.” | Chỉ đọc. Admin quay về phiếu và chọn chứng từ từ đúng serial. |
+
+**Nguồn truy vết.** FE dùng `ServiceMaterialReview`, `ServiceMaterialRequests` và `ServiceIssueMovement`. BE dùng `ServiceMaterialRepository` và `InventoryRepository.HistoryAsync`. Tranh chấp kho giữa hai luồng lắp đặt và dịch vụ thuộc MF03-23 (`PENDING`). [API chứng từ xuất](../api/API.md#service-issue-receipt-lookup-mf03-22)
+
+**Kiểm chứng 08/12/2026 · `TESTED`.** Build FE và BE Release đạt. FE đạt 13/13 ca trong `tests/service-material-request.test.jsx` với fixture. Ca Edge `e2e/service-material-request.spec.js` đạt trên API thật, PostgreSQL tạm và SMTP giả ở 1440/768/390 px. Hai Admin đọc cùng phiếu, tab cũ nhận 409 và thấy đúng người đã trả lượng. KTV sửa lượng rồi khai lại serial sau khi bị trả. Khi chặn phản hồi sau commit, DB ghi đúng một quyết định duyệt xuất và một bút toán cho serial. Mở chứng từ qua ID, tải lại, Back và breadcrumb đều về đúng hồ sơ. Phản hồi 403 mất quyền duyệt được mô phỏng. Lượt này dùng công việc dựng sẵn theo Farm và thiết bị, chưa kiểm hồ sơ có Zone.
+
 ### 6.4. KTV chẩn đoán tại Farm
 
 1. Ghi khởi hành, đến Farm, bắt đầu thao tác và kết thúc thao tác theo chuyến được giao. Xác minh lại Farm, Zone, vị trí, serial, SKU và phạm vi hợp đồng trước khi tác động thiết bị. Báo lệch hiện trạng cho Admin. Với hồ sơ chưa rõ serial, ghi từng hạng mục được kiểm tra, liên kết thiết bị khi xác minh được.

@@ -3005,6 +3005,8 @@ Khi hủy phiếu chưa xuất hoặc duyệt đóng việc, lượng giữ và 
 
 Trong chi tiết công việc, KTV phụ trách mở **Phiếu vật tư**, chọn SKU, gửi lượng và lý do. KTV đọc lý do trả, sửa cùng phiếu và khai serial khi lượng đã được giữ. URL chi tiết giữ ngữ cảnh công việc và cho phép xem lại phiên bản cũ. [Biểu mẫu và ngoại lệ MF03-21](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-21)
 
+Admin mở cùng phiếu từ công việc, duyệt giữ lượng hoặc duyệt xuất theo phiên bản hiện hành. Khi trả, Admin nhập lý do cho KTV. Sau xung đột hoặc mất phản hồi, màn hình đọc lại kết quả trước khi nhận quyết định tiếp. Sau xuất, từng serial dẫn tới bút toán tương ứng. [Màn Admin và các ngoại lệ MF03-22](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-22)
+
 <a id="uc-029"></a>
 
 ### MF01-UC-029 · Thông báo, email và lịch sử
