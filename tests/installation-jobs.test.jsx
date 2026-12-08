@@ -32,7 +32,7 @@ it('assigns an active technician and converts the agreed appointment to UTC', as
   render(<JobAssignmentForm requestId={8} onSaved={saved} />)
   await screen.findByRole('option', { name: 'Kỹ thuật viên Linh' })
   fireEvent.change(screen.getByLabelText('Kỹ thuật viên'), { target: { value: '9' } })
-  fireEvent.change(screen.getByLabelText('Giờ hẹn lắp đặt'), { target: { value: '2030-01-15T09:00' } })
+  fireEvent.change(screen.getByLabelText('Lịch hẹn'), { target: { value: '2030-01-15T09:00' } })
   await screen.findByRole('option', { name: 'Kỹ thuật viên Linh' })
   fireEvent.change(screen.getByLabelText('Ghi chú phân công'), { target: { value: 'Customer agreed' } })
   fireEvent.click(screen.getByRole('button', { name: 'Tạo công việc lắp đặt' }))

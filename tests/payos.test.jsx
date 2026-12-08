@@ -21,7 +21,7 @@ it.each([
     amountVnd: 398000, paymentDeadlineAt: '2026-11-26T04:22:00Z', paymentLinkValidityMinutes: 120,
   } }
   render(<SiteVisitPanel consultationId={8} visit={data} admin />)
-  const button = screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })
+  const button = screen.queryByRole('button', { name: 'Tạo liên kết thanh toán PayOS' })
   if (expected) {
     expect(button.disabled).toBe(false)
     expect(screen.getByText('Liên kết dự kiến hết hạn').nextElementSibling.textContent).toMatch(expected)
@@ -36,7 +36,7 @@ it('offers rescheduling after the Vietnam payment date even before the visit', (
     ...visit.current, proposedAt: '2099-01-01T12:00:00Z', paymentDeadlineDate: '2020-01-01',
   } }
   render(<SiteVisitPanel consultationId={8} visit={data} admin onSaved={vi.fn()} />)
-  expect(screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tạo liên kết thanh toán PayOS' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Yêu cầu kỹ sư hẹn lại' })).toBeTruthy()
   expect(screen.getByText(/Hạn thanh toán đến hết ngày 01\/01\/2020/)).toBeTruthy()
 })
@@ -44,7 +44,7 @@ it('offers rescheduling after the Vietnam payment date even before the visit', (
 it('offers rescheduling instead of checkout when the appointment has passed', async () => {
   const request = vi.spyOn(api, 'request').mockResolvedValue(expiredVisit)
   render(<SiteVisitPanel consultationId={8} visit={expiredVisit} admin onSaved={vi.fn()} />)
-  expect(screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tạo liên kết thanh toán PayOS' })).toBeNull()
   expect(screen.getByText(/Giờ hẹn dự kiến đã qua/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Yêu cầu kỹ sư hẹn lại' }))
   await waitFor(() => expect(request).toHaveBeenCalledWith('/api/consultations/8/site-visit/review', {
@@ -74,14 +74,14 @@ it('creates and copies a PayOS link without marking the payment confirmed', asyn
     return <SiteVisitPanel consultationId={8} visit={data} admin onSaved={setData} />
   }
   render(<AdminCheckout />)
-  fireEvent.click(screen.getByRole('button', { name: 'Tạo link thanh toán PayOS' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo liên kết thanh toán PayOS' }))
   await screen.findByDisplayValue(checkout.checkoutUrl)
   expect(screen.getByText(/Chờ thanh toán/)).toBeTruthy()
   expect(screen.getByText('Số tiền: 100.000 đ')).toBeTruthy()
   expect(screen.getByText('Mã QR thanh toán PayOS')).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/consultations/8/site-visit/payments/payos/checkout', expect.objectContaining({ method: 'POST', body: { expectedRevision: 2 }, retry: false }))
   expect(screen.getByText('Chưa thanh toán')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Sao chép link' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sao chép liên kết' }))
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(checkout.checkoutUrl))
   expect(request).toHaveBeenNthCalledWith(2, '/api/consultations/8/site-visit')
 })
@@ -89,7 +89,7 @@ it('creates and copies a PayOS link without marking the payment confirmed', asyn
 it.each(['CREATING', 'PENDING', 'RECONCILIATION_REQUIRED'])('blocks manual confirmation during %s', async status => {
   const request = vi.spyOn(api, 'request').mockResolvedValue({ status })
   render(<SiteVisitPanel consultationId={8} visit={{ ...visit, current: { ...visit.current, payOs: { ...checkout, status } } }} admin onSaved={vi.fn()} />)
-  expect(screen.getByRole('button', { name: 'Tạo link thanh toán PayOS' }).disabled).toBe(true)
+  expect(screen.getByRole('button', { name: 'Tạo liên kết thanh toán PayOS' }).disabled).toBe(true)
   expect(screen.getByLabelText('Số tiền thực nhận (VND)').closest('fieldset').disabled).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra thanh toán với PayOS' }))
   expect(request).toHaveBeenCalledWith('/api/payments/payos/987654321/reconcile', expect.objectContaining({ method: 'POST', retry: false }))
@@ -99,7 +99,7 @@ it.each(['CREATING', 'PENDING', 'RECONCILIATION_REQUIRED'])('blocks manual confi
 it('allows assigned staff to view and copy the PayOS checkout link', () => {
   render(<SiteVisitPanel consultationId={8} visit={{ ...visit, current: { ...visit.current, payOs: checkout } }} editable />)
   expect(screen.getByLabelText('Liên kết thanh toán PayOS').value).toBe(checkout.checkoutUrl)
-  expect(screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tạo liên kết thanh toán PayOS' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Kiểm tra thanh toán với PayOS' })).toBeNull()
 })
 
@@ -110,14 +110,14 @@ it('retains manual receipt flow after a failed PayOS order', () => {
 
 it('does not expose checkout controls to non-admin staff', () => {
   render(<SiteVisitPanel consultationId={8} visit={visit} />)
-  expect(screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tạo liên kết thanh toán PayOS' })).toBeNull()
 })
 
 it.each(['FAILED', 'EXPIRED'])('makes checkout available after a resolved %s attempt', status => {
   render(<SiteVisitPanel consultationId={8} visit={{ ...visit, current: {
     ...visit.current, payOs: { status, orderCode: checkout.orderCode },
   } }} admin requiresPayOs />)
-  expect(screen.getByRole('button', { name: 'Tạo link thanh toán PayOS' }).disabled).toBe(false)
+  expect(screen.getByRole('button', { name: 'Tạo liên kết thanh toán PayOS' }).disabled).toBe(false)
   expect(screen.getByRole('button', { name: 'Kiểm tra thanh toán với PayOS' }).disabled).toBe(false)
 })
 
@@ -179,7 +179,7 @@ it('shows the receipt and schedule action separately after payment', () => {
   expect(screen.getByText(/receipt-test/)).toBeTruthy()
   expect(screen.getAllByText('Chưa chốt').length).toBeGreaterThan(0)
   expect(screen.getByRole('button', { name: 'Chốt lịch và thông báo kỹ sư' })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tạo liên kết thanh toán PayOS' })).toBeNull()
 })
 
 it('hides scheduling after work starts even when there is a paid receipt', () => {
@@ -201,7 +201,7 @@ it('shows a free scheduled visit without checkout or schedule actions', () => {
   expect(screen.getAllByText('Không cần thanh toán').length).toBeGreaterThan(0)
   expect(screen.getAllByText('Đã chốt lịch').length).toBeGreaterThan(0)
   expect(screen.queryByRole('button', { name: 'Chốt lịch và thông báo kỹ sư' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tạo liên kết thanh toán PayOS' })).toBeNull()
 })
 
 it('offers approval evidence in the report dialog and keeps the return reason visible', () => {
@@ -216,5 +216,5 @@ it('offers approval evidence in the report dialog and keeps the return reason vi
   rerender(<SiteVisitPanel consultationId={8}
     visit={{ ...visit, current: { ...report, reviewStatus: 'RETURNED', reviewReason: 'Bổ sung bản đồ' } }} editable />)
   expect(screen.getByText('Bổ sung bản đồ').closest('details')).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tạo liên kết thanh toán PayOS' })).toBeNull()
 })

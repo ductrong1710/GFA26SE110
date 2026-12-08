@@ -13,7 +13,7 @@ test('saving a threshold preserves zero bounds and uses threshold-specific feedb
   const reload = vi.fn()
   render(<SensorConfiguration node={{ channels: [{ id: 17, channelCode: 'temperature', type: { name: 'Nhiệt độ' } }] }} types={[]} reload={reload} />)
   fireEvent.click(screen.getByRole('button', { name: 'Cấu hình ngưỡng' }))
-  fireEvent.change(await screen.findByLabelText('Lớn nhất'), { target: { value: '40' } })
+  fireEvent.change(await screen.findByLabelText('Cao nhất'), { target: { value: '40' } })
   fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
   await screen.findByText('Đã lưu cấu hình.')
   expect(api.request).toHaveBeenCalledWith('/api/sensor-channels/17/threshold', { method: 'PUT', toastMessage: 'Đã cập nhật ngưỡng cảnh báo.',

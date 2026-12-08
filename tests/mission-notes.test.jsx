@@ -18,7 +18,7 @@ test('mission creation feedback is sent only for a new persisted mission', async
   const wrapper = ({ children }) => <MemoryRouter><ApiOperationsProvider>{children}</ApiOperationsProvider></MemoryRouter>
   const { result } = renderHook(() => useOperations(), { wrapper })
   await act(async () => result.current.savePlannedMission({}, true))
-  expect(api.request).toHaveBeenCalledWith('/api/missions', expect.objectContaining({ method: 'POST', toastMessage: 'Đã tạo nhiệm vụ thu thập thành công.' }))
+  expect(api.request).toHaveBeenCalledWith('/api/missions', expect.objectContaining({ method: 'POST', toastMessage: 'Đã tạo nhiệm vụ bay.' }))
   expect(result.current.missionWizard.plan.missionId).toBe(7)
   await act(async () => result.current.savePlannedMission({}, true))
   expect(api.request).toHaveBeenCalledTimes(1)

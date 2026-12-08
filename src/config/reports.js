@@ -2,7 +2,7 @@ import { ROLES } from './roles.js'
 import { hasPermission, PERMISSIONS } from './permissions.js'
 
 export const REPORT_TYPES = [
-  { id: 'sensor', name: 'Báo cáo dữ liệu cảm biến' }, { id: 'mission', name: 'Báo cáo nhiệm vụ' },
+  { id: 'sensor', name: 'Báo cáo dữ liệu cảm biến' }, { id: 'mission', name: 'Báo cáo nhiệm vụ bay' },
   { id: 'device', name: 'Báo cáo thiết bị' }, { id: 'alert', name: 'Báo cáo cảnh báo' },
 ]
 const roleReports = {

@@ -110,7 +110,7 @@ it.each([false, true])('shows approved zone totals without legacy actions (edita
   render(<ProposalPanel consultationId={42} editable={editable} canConfirmDeposit focusLatest />)
   expect(await screen.findByText('Tổng chi phí thuê')).toBeTruthy()
   expect(screen.getByText(/118[.\s]000/)).toBeTruthy()
-  expect(screen.getByText(/Khu vực Bắc/)).toBeTruthy()
+  expect(screen.getByText(/Zone Bắc/)).toBeTruthy()
   expect(screen.getByText(/Zone Nam/)).toBeTruthy()
   expect(screen.getByText('Chờ xử lý đặt cọc', { selector: 'section > span' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: /Lập phương án|Chuẩn bị phiên bản mới|khách hàng xác nhận|tiền đặt cọc|Gửi yêu cầu lắp đặt/i })).toBeNull()

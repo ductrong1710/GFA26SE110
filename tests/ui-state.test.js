@@ -41,3 +41,9 @@ test('battery thresholds, empty battery and unavailable telemetry', () => {
   assert.equal(getBatteryState(null).tone, 'neutral')
   assert.equal(getBatteryState(null).level, null)
 })
+
+test('existing maintenance and incident workflow statuses remain translated', () => {
+  for (const [status, label] of Object.entries({ SAVED: 'Đã lưu', PROPOSED: 'Đã đề xuất', EXECUTED: 'Đã thực hiện', SUPERSEDED: 'Đã có bản thay thế' })) {
+    assert.equal(getStatusMeta(status).label, label)
+  }
+})

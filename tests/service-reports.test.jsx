@@ -40,7 +40,7 @@ test('owner confirms the displayed latest report and preserves evidence and note
   expect(screen.getByAltText('Ảnh minh chứng 1')).toBeTruthy()
   expect(screen.queryByLabelText('Thêm ảnh minh chứng')).toBeNull()
   fireEvent.change(screen.getByLabelText('Ghi chú quyết định'), { target: { value: 'Đã xác nhận nghiệm thu' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận nghiệm thu' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận vận hành' }))
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('Job changed'))
   expect(screen.getByLabelText('Ghi chú quyết định').value).toBe('Đã xác nhận nghiệm thu')
   expect(request).toHaveBeenCalledWith('/api/service-jobs/8/confirm-operation', { method: 'POST', body: { expectedRevision: 5, reportId: 5, note: 'Đã xác nhận nghiệm thu' } })
@@ -52,15 +52,15 @@ test('administrator can return failed checks but cannot approve them or review a
     : { items: [failed, { id: 4, revision: 1 }], pagination: { totalItems: 2 } })
   render(<ServiceReports job={{ id: 8, revision: 6, status: 'OWNER_CONFIRMED' }} canReview onUpdated={vi.fn()} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản báo cáo 2' }))
-  expect((await screen.findByRole('button', { name: 'Phê duyệt kết quả dịch vụ' })).disabled).toBe(true)
-  expect(screen.getByRole('button', { name: 'Yêu cầu làm lại dịch vụ' }).disabled).toBe(false)
+  expect((await screen.findByRole('button', { name: 'Duyệt kết quả dịch vụ' })).disabled).toBe(true)
+  expect(screen.getByRole('button', { name: 'Yêu cầu thực hiện lại dịch vụ' }).disabled).toBe(false)
   fireEvent.click(screen.getByRole('button', { name: 'Xem phiên bản báo cáo 1' }))
   await screen.findByRole('heading', { name: 'Phiên bản báo cáo 1' })
-  expect(screen.queryByRole('button', { name: 'Yêu cầu làm lại dịch vụ' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Yêu cầu thực hiện lại dịch vụ' })).toBeNull()
 })
 
 
-test.each([[true, 'Đã ghi nhận thay thế thiết bị.'], [false, 'Đã ghi nhận quyết định dịch vụ.']])(
+test.each([[true, 'Đã ghi nhận thay thế thiết bị.'], [false, 'Đã ghi nhận quyết định xử lý.']])(
   'approval uses the committed replacement history (replacement added: %s)', async (added, message) => {
     const job = { id: 8, revision: 6, status: 'OWNER_CONFIRMED', replacements: [{ id: 2 }] }
     const notify = vi.spyOn(toast, 'success').mockImplementation(() => {})
@@ -74,6 +74,6 @@ test.each([[true, 'Đã ghi nhận thay thế thiết bị.'], [false, 'Đã ghi
     render(<ServiceReports job={job} canReview onUpdated={vi.fn()} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản báo cáo 2' }))
     fireEvent.change(await screen.findByLabelText('Ghi chú quyết định'), { target: { value: 'Approved' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Phê duyệt kết quả dịch vụ' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Duyệt kết quả dịch vụ' }))
     await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(message))
   })

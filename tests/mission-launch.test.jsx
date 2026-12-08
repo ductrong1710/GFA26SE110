@@ -16,7 +16,7 @@ test('requires both confirmations and posts explicit readiness', async () => {
   for (const checkbox of screen.getAllByRole('checkbox')) fireEvent.click(checkbox)
   fireEvent.click(button)
   await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/missions/4/launch/approve', { confirmAircraftReady: true, confirmAreaClear: true, planRevision: 2, session: 'boot' }))
-  await screen.findByText(/Đã xác nhận. Bộ thu sẽ chuẩn bị vào giờ đã lên lịch/)
+  await screen.findByText(/Đã xác nhận. Bộ thu sẽ bắt đầu chuẩn bị vào giờ đã định/)
 })
 test('readers and expired missions cannot confirm', async () => {
   api.get.mockResolvedValue({ ...ready, state: 'MISSED' })
@@ -28,6 +28,6 @@ test('readers and expired missions cannot confirm', async () => {
 test('a stale displayed route cannot approve a new revision', async () => {
   api.get.mockResolvedValue({ ...ready, planRevision: 3 })
   render(<MissionLaunchPanel missionId={4} planRevision={2} canManage />)
-  await screen.findByText(/Chờ tuyến cập nhật/)
+  await screen.findByText(/đợi tải đường bay mới/)
   expect(screen.queryByRole('button', { name: 'Xác nhận chuyến bay theo lịch' })).toBeNull()
 })

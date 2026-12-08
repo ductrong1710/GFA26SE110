@@ -379,7 +379,7 @@ it('reads only the requested detail and clears it before resolving a different U
   expect(screen.getByRole('link', { name: 'Sự cố thiết bị' }).getAttribute('href')).toBe('/app/device-incidents?page=2')
   await act(() => router.navigate('/app/device-incidents/42'))
   expect(screen.queryByAltText('Ảnh minh chứng 1')).toBeNull()
-  expect(screen.getByText('Đang tải…')).toBeTruthy()
+  expect(screen.getByText('Đang tải dữ liệu...')).toBeTruthy()
   await act(() => unavailable.reject(Object.assign(new Error(), { status: 404 })))
   await screen.findByText('Không tìm thấy hồ sơ sự cố.')
   await act(() => router.navigate('/app/device-incidents/invalid'))

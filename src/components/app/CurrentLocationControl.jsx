@@ -15,11 +15,11 @@ export default function CurrentLocationControl({ mapRef, onLocation }) {
   const locate = () => {
     setError('')
     if (window.isSecureContext === false) {
-      setError('Cần truy cập qua HTTPS hoặc localhost để xác định vị trí.')
+      setError('Trình duyệt cần kết nối HTTPS hoặc localhost để lấy vị trí. Bạn vẫn có thể nhập tọa độ.')
       return
     }
     if (!navigator.geolocation) {
-      setError('Trình duyệt này không hỗ trợ xác định vị trí.')
+      setError('Trình duyệt này chưa hỗ trợ lấy vị trí. Bạn có thể nhập tọa độ.')
       return
     }
     const map = mapRef.current
@@ -39,9 +39,9 @@ export default function CurrentLocationControl({ mapRef, onLocation }) {
         attempt += 1
         setPending(false)
         setError(failure.code === 1
-          ? 'Quyền truy cập vị trí bị từ chối. Hãy cho phép trong cài đặt trình duyệt.'
-          : failure.code === 3 ? 'Đã hết thời gian xác định vị trí sau hai lần thử. Hãy kiểm tra kết nối và cài đặt vị trí rồi thử lại.'
-            : 'Không thể xác định vị trí hiện tại. Hãy kiểm tra kết nối và cài đặt vị trí rồi thử lại.')
+          ? 'Quyền vị trí đã bị từ chối. Hãy cấp quyền trong cài đặt trình duyệt hoặc nhập tọa độ.'
+          : failure.code === 3 ? 'Không xác định được vị trí sau hai lần thử. Kiểm tra kết nối Internet và cài đặt vị trí, rồi thử lại hoặc nhập tọa độ.'
+            : 'Chưa lấy được vị trí hiện tại. Kiểm tra kết nối Internet và cài đặt vị trí, rồi thử lại hoặc nhập tọa độ.')
       }
       try {
         navigator.geolocation.getCurrentPosition(({ coords }) => {
@@ -75,7 +75,7 @@ export default function CurrentLocationControl({ mapRef, onLocation }) {
       {pending ? 'Đang xác định vị trí…' : 'Vị trí hiện tại'}
     </button>
     {location && <p role="status" aria-label={'Tọa độ hiện tại'}>
-      Vị trí của bạn: {location.latitude.toFixed(7)}, {location.longitude.toFixed(7)} · {'Độ chính xác: khoảng'} {Math.round(location.accuracy)} m.
+      {'Vị trí của bạn:'} {location.latitude.toFixed(7)}, {location.longitude.toFixed(7)} · {'Độ chính xác khoảng'} {Math.round(location.accuracy)} m.
     </p>}
     {error && <p role="alert" className="farm-form-error">{error}</p>}
   </div>

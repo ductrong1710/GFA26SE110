@@ -29,9 +29,9 @@ export default function InstallationReports({ job, canConfirm, canReview, onUpda
     setPending(true); setError(''); setNotice('')
     try {
       const updated = await api.request(`${path}/${action}`, { method: 'POST',
-        ...(action === 'approve' && { toastMessage: 'Đã phê duyệt lắp đặt.' }),
+        ...(action === 'approve' && { toastMessage: 'Đã duyệt kết quả lắp đặt.' }),
         body: { expectedRevision: job.revision, reportId: report.id, note } })
-      onUpdated(updated); setSelected(null); setNote(''); query.reload(); setNotice('Đã ghi nhận quyết định lắp đặt.')
+      onUpdated(updated); setSelected(null); setNote(''); query.reload(); setNotice('Đã lưu quyết định về lắp đặt.')
     } catch (err) { setError(err.message) } finally { setPending(false) }
   }
   const detail = useApiQuery(`installation-report:${job.id}:${reportId}:${job.revision}`,
@@ -44,18 +44,18 @@ export default function InstallationReports({ job, canConfirm, canReview, onUpda
     <ApiState vietnamese loading={query.loading || detail.loading} error={query.error || detail.error} />{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {report && <section aria-label="Chi tiết báo cáo lắp đặt"><h3>Phiên bản báo cáo {report.revision}</h3><p>{report.notes}</p>{report.issues && <p>Vấn đề: {report.issues}</p>}
       <ul>{report.devices.map((device, index) => <li key={index}>
-        <strong>{device.sensorNodeId ? `Cảm biến #${device.sensorNodeId}` : device.uavId ? `UAV #${device.uavId}` : `Bộ thu #${device.gatewayId}`}</strong> · {device.installationLocation}
-        <p>Phụ kiện: {device.accessoriesChecked ? 'Đã kiểm tra' : 'Không đạt'} · Kết nối: {device.connectivityPassed ? 'Passed' : 'Không đạt'} · Vận hành: {device.operationPassed ? 'Passed' : 'Không đạt'}</p>
+        <strong>{device.sensorNodeId ? `Cảm biến #${device.sensorNodeId}` : device.uavId ? `Thiết bị bay #${device.uavId}` : `Bộ thu dữ liệu #${device.gatewayId}`}</strong> · {device.installationLocation}
+        <p>Phụ kiện: {device.accessoriesChecked ? 'Đã kiểm tra' : 'Thất bại'} · Kết nối: {device.connectivityPassed ? 'Đạt' : 'Thất bại'} · Vận hành: {device.operationPassed ? 'Đạt' : 'Thất bại'}</p>
         <p>{device.testResults}</p></li>)}</ul>
       <EvidenceImages images={report.images} />
-      {report.paperworkJson && Object.entries({ contract: 'Hợp đồng đã ký', handover: 'Biên bản bàn giao lắp đặt đã ký', bills: 'Chứng từ thanh toán' }).map(([key, label]) => <PaperGroup key={key} label={label} images={readPaper(report.paperworkJson)?.[key]} />)}
+      {report.paperworkJson && Object.entries({ contract: 'Hợp đồng đã ký', handover: 'Biên bản bàn giao lắp đặt đã ký', bills: 'Minh chứng thanh toán' }).map(([key, label]) => <PaperGroup key={key} label={label} images={readPaper(report.paperworkJson)?.[key]} />)}
       {report.confirmedAt && <p>Đã xác nhận bàn giao {displayTime(report.confirmedAt)} · {report.confirmationNote}</p>}
       {report.reviewedAt && <p>{report.approved ? 'Đã duyệt' : 'Đã trả lại'} {displayTime(report.reviewedAt)} · {report.reviewNote}</p>}
       {(confirm || review) && <form className="management-form" onSubmit={decide}><fieldset disabled={pending}>
         <label>Ghi chú quyết định<textarea required maxLength={2000} value={note} onChange={event => setNote(event.target.value)} /></label>
         {confirm && <button type="submit" value="confirm-handover">Xác nhận bàn giao</button>}
-        {review && <><button type="submit" value="return">Yêu cầu lắp đặt lại</button>
-          {job.status === 'OWNER_CONFIRMED' && <button type="submit" value="approve">Phê duyệt lắp đặt</button>}</>}
+        {review && <><button type="submit" value="return">Yêu cầu thực hiện lại lắp đặt</button>
+          {job.status === 'OWNER_CONFIRMED' && <button type="submit" value="approve">Duyệt kết quả lắp đặt</button>}</>}
       </fieldset></form>}
     </section>}
     <DataTable caption="Các phiên bản báo cáo lắp đặt" loading={query.loading} rows={query.data?.items ?? []} columns={[

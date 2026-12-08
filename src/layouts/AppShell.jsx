@@ -75,7 +75,7 @@ export default function AppShell() {
   return <div className="app-shell">
     <a className="app-skip-link" href="#app-main" inert={showDrawer}>Chuyển đến nội dung chính</a>
     <AppSidebar sidebarRef={sidebarRef} mobile={mobile} open={showDrawer} onClose={closeDrawer} />
-    {showDrawer && <button type="button" className="app-sidebar-backdrop" tabIndex={-1} aria-label="Đóng bảng điều hướng" onClick={closeDrawer} />}
+    {showDrawer && <button type="button" className="app-sidebar-backdrop" tabIndex={-1} aria-label="Đóng lớp phủ điều hướng" onClick={closeDrawer} />}
     <div className="app-workspace" inert={showDrawer}>
       <AppTopbar menuButtonRef={menuButtonRef} drawerOpen={showDrawer} onOpenMenu={() => setDrawerOpen(true)} />
       <div className="app-breadcrumb-slot" ref={setBreadcrumbTarget} />

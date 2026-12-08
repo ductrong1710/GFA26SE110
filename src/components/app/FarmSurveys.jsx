@@ -12,11 +12,11 @@ export default function FarmSurveys({ farmId }) {
   const query = useApiQuery(`farm-survey-consultations:${farmId}:${page}`, signal => api.request(`/api/farms/${farmId}/survey-consultations`, { query: { page }, signal }))
   return <SectionCard title="Hồ sơ khảo sát nông trại">
     <ApiState {...query} />
-    {!query.loading && !query.error && !query.data?.items.length && <p>Chưa có tư vấn khảo sát liên kết với nông trại này.</p>}
+    {!query.loading && !query.error && !query.data?.items.length && <p>Nông trại này chưa có hồ sơ tư vấn khảo sát.</p>}
     <div className="management-row-actions">{query.data?.items.map(row => <button key={row.id} className="app-ui-button" aria-pressed={selected === row.id}
       onClick={() => setSelected(row.id)}>Tư vấn #{row.id}: {row.serviceNeed}</button>)}</div>
-    {query.data && <div className="management-row-actions"><button disabled={page === 1 || query.loading} onClick={() => setPage(page - 1)}>Trước</button>
-      <span>Trang {page}</span><button disabled={page * 20 >= query.data.pagination.totalItems || query.loading} onClick={() => setPage(page + 1)}>Sau</button></div>}
+    {query.data && <div className="management-row-actions"><button disabled={page === 1 || query.loading} onClick={() => setPage(page - 1)}>Trang trước</button>
+      <span>Trang {page}</span><button disabled={page * 20 >= query.data.pagination.totalItems || query.loading} onClick={() => setPage(page + 1)}>Trang sau</button></div>}
     {selected && <SurveyPanel key={selected} consultationId={selected} editable={false} />}
     {selected && <ProposalPanel key={`proposal:${selected}`} consultationId={selected} />}
   </SectionCard>

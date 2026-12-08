@@ -19,15 +19,15 @@ export default function ServiceReportForm({ job, onSaved }) {
       setReceipt(report.id); onSaved(report)
     } catch (err) { setError(err.message) } finally { setPending(false) }
   }
-  return <section aria-label="Báo cáo dịch vụ của kỹ thuật viên">
+  return <section aria-label="Báo cáo của kỹ thuật viên">
     {error && <p role="alert">{error}</p>}
-    {receipt ? <p role="status">Báo cáo #{receipt} đã gửi. Đang chờ xác nhận nghiệm thu.</p>
+    {receipt ? <p role="status">Báo cáo #{receipt} đã được gửi. Đang chờ xác nhận vận hành.</p>
       : <form className="management-form" onSubmit={submit}><fieldset disabled={pending || readingImages} className="management-form"><legend>Báo cáo dịch vụ</legend>
         {[['cause', 'Nguyên nhân'], ['work', 'Công việc đã thực hiện'], ['components', 'Linh kiện đã sử dụng'], ['testResults', 'Kết quả kiểm tra'], ['notes', 'Ghi chú']].map(([name, label]) =>
           <label key={name}>{label}<textarea required maxLength={name === 'testResults' ? 2000 : 4000} {...field(name)} /></label>)}
-        <p>Ghi “Không có” nếu không sử dụng linh kiện.</p>
+        <p>Nhập “Không có” nếu không sử dụng linh kiện.</p>
         {[['connectivityPassed', 'Kết nối'], ['operationPassed', 'Vận hành']].map(([name, label]) =>
-          <label key={name}>{label}<select required {...field(name)}><option value="">Ghi kết quả</option><option value="true">Đạt</option><option value="false">Không đạt</option></select></label>)}
+          <label key={name}>{label}<select required {...field(name)}><option value="">Chọn kết quả</option><option value="true">Đạt</option><option value="false">Thất bại</option></select></label>)}
         <EvidenceImages images={draft.images} onChange={images => setDraft(value => ({ ...value, images }))} onBusyChange={setReadingImages} />
         <PaperGroup label="Biên bản bàn giao dịch vụ đã ký" images={draft.signedHandover} onBusyChange={setReadingImages} onChange={signedHandover => setDraft(value => ({ ...value, signedHandover }))} />
         <button type="submit" disabled={!draft.signedHandover.length}>Gửi báo cáo dịch vụ</button>

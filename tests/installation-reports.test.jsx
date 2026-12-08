@@ -5,8 +5,8 @@ import { api } from '../src/services/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 it.each([
-  ['Phê duyệt lắp đặt', 'approve', 'Đã phê duyệt lắp đặt.'],
-  ['Yêu cầu lắp đặt lại', 'return', undefined],
+  ['Duyệt kết quả lắp đặt', 'approve', 'Đã duyệt kết quả lắp đặt.'],
+  ['Yêu cầu thực hiện lại lắp đặt', 'return', undefined],
 ])('uses approval feedback only for %s', async (label, action, toastMessage) => {
   const report = { id: 5, revision: 1, notes: 'Đã kiểm tra', devices: [] }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
@@ -18,7 +18,7 @@ it.each([
   fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản báo cáo 1' }))
   fireEvent.change(await screen.findByLabelText('Ghi chú quyết định'), { target: { value: 'Reviewed results' } })
   fireEvent.click(screen.getByRole('button', { name: label }))
-  await screen.findByText('Đã ghi nhận quyết định lắp đặt.')
+  await screen.findByText('Đã lưu quyết định về lắp đặt.')
   const options = request.mock.calls.find(([path]) => path.endsWith('/' + action))[1]
   expect(options.toastMessage).toBe(toastMessage)
   expect(updated).toHaveBeenCalledWith({ id: 3, revision: 6 })

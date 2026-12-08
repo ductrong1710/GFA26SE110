@@ -1,0 +1,12 @@
+.rental-contract-settings { display: grid; gap: 1rem; }
+.rental-settings-fields { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 0; padding: 0; margin: 0; min-width: 0; }
+.rental-settings-fields label, .rental-settings-terms { display: grid; gap: .375rem; min-width: 0; }
+.rental-settings-wide { grid-column: 1 / -1; }
+.rental-settings-brand { display: inline-flex; gap: .75rem; align-items: center; }
+.rental-settings-brand .app-brand-mark { width: 26px; height: 26px; }
+.rental-terms-section { margin-top: .75rem; padding: .75rem; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
+.rental-terms-section summary { cursor: pointer; font-weight: 600; }
+.rental-terms-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .rental-settings-fields { grid-template-columns: 1fr; }
+}

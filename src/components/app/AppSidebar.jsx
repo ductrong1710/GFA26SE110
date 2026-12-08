@@ -4,6 +4,13 @@ import { getCurrentNavigationItem, getNavigationForRole } from '../../config/nav
 import { useAuth } from '../../context/AuthContext'
 import AppIcon from './AppIcon'
 
+const groupLabels = {
+  Workspace: 'KHÔNG GIAN LÀM VIỆC',
+  Operations: 'VẬN HÀNH',
+  Administration: 'QUẢN TRỊ',
+  SystemConfiguration: 'CẤU HÌNH HỆ THỐNG',
+}
+
 export default function AppSidebar({ sidebarRef, mobile, open, onClose }) {
   const { activeRole, canAny } = useAuth()
   const navigation = getNavigationForRole(activeRole, canAny)
@@ -13,18 +20,18 @@ export default function AppSidebar({ sidebarRef, mobile, open, onClose }) {
 
   return <aside ref={sidebarRef} id="app-sidebar" className={`app-sidebar${open ? ' is-open' : ''}`}
     inert={mobile && !open} role={mobile && open ? 'dialog' : undefined}
-    aria-modal={mobile && open ? true : undefined} aria-label="Điều hướng hệ thống">
+    aria-modal={mobile && open ? true : undefined} aria-label="Điều hướng không gian làm việc">
     <div className="app-sidebar-brand">
       <Link to="/app/dashboard" className="app-brand" onClick={onClose} aria-label="Tổng quan Smart Farm">
         <span className="app-brand-mark" aria-hidden="true"><i /><i /><i /></span>
-        <span>Smart Farm<small>KẾT NỐI NÔNG TRẠI</small></span>
+        <span>Smart Farm<small>MẠNG LƯỚI NÔNG TRẠI</small></span>
       </Link>
-      <button type="button" className="app-icon-button app-sidebar-close" onClick={onClose} aria-label="Đóng menu"><AppIcon name="close" /></button>
+      <button type="button" className="app-icon-button app-sidebar-close" onClick={onClose} aria-label="Đóng thanh điều hướng"><AppIcon name="close" /></button>
     </div>
-    <nav className="app-sidebar-nav" aria-label="Menu chính">
+    <nav className="app-sidebar-nav" aria-label="Điều hướng chính">
       {groups.map((group) => <div className="app-nav-group" key={group}>
-        {group === 'Quản trị' ? <details className="app-nav-disclosure" open>
-          <summary className="app-nav-label"><span>{group}</span><AppIcon name="down" size={14} /></summary>
+        {group === 'Administration' ? <details className="app-nav-disclosure" open>
+          <summary className="app-nav-label"><span>{groupLabels[group]}</span><AppIcon name="down" size={14} /></summary>
           <ul>{navigation.filter((item) => item.group === group).map(({ path, label, icon }) => <li key={path}>
             <NavLink to={path} end={path === '/app/dashboard'} onClick={onClose}
               className={({ isActive }) => `app-nav-link${isActive ? ' is-active' : ''}`}>
@@ -32,7 +39,7 @@ export default function AppSidebar({ sidebarRef, mobile, open, onClose }) {
             </NavLink>
           </li>)}</ul>
         </details> : <>
-          <p className="app-nav-label">{group}</p>
+          <p className="app-nav-label">{groupLabels[group]}</p>
           <ul>{navigation.filter(item => item.group === group).map((item, index, items) => {
             if (!item.section) return <NavigationLink key={item.path} {...{ item, onClose }} />
             if (items[index - 1]?.section === item.section) return null
@@ -43,7 +50,7 @@ export default function AppSidebar({ sidebarRef, mobile, open, onClose }) {
       </div>)}
     </nav>
     <div className="app-sidebar-footer">
-      <div className="app-workspace-label"><span className="app-status-dot" /><span>Quản lý nông trại</span></div>
+      <div className="app-workspace-label"><span className="app-status-dot" /><span>Không gian nông trại</span></div>
       <Link to="/" className="app-public-link">Về trang chủ <AppIcon name="arrow" size={16} /></Link>
     </div>
   </aside>

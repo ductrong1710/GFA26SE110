@@ -4,8 +4,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ElectronicRentalDetailPage from '../src/pages/app/ElectronicRentals'
 import { api } from '../src/services/api'
 
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: () => false }) }))
-afterEach(() => { cleanup(); vi.restoreAllMocks(); Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal'); Reflect.deleteProperty(HTMLDialogElement.prototype, 'close') })
+const { can } = vi.hoisted(() => ({ can: vi.fn(() => false) }))
+vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can }) }))
+afterEach(() => { cleanup(); can.mockReset(); vi.restoreAllMocks(); Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal'); Reflect.deleteProperty(HTMLDialogElement.prototype, 'close') })
 
 const path = '/api/electronic-rentals/18'
 const agreement = {
@@ -42,10 +43,22 @@ it('requires consent and submits the published version and hash', async () => {
 it('allows only an eligible administrator to retry a failed balance checkout', async () => {
   const request = renderAgreement({ ...agreement, admin: true, canConfirm: false, canCheckout: true,
     status: 'WAITING_BALANCE', paymentStage: 'LINK_CREATION_FAILED', acceptanceId: 12, jobId: 7 })
-  const checkout = await screen.findByRole('button', { name: 'Cấp lại link thanh toán' })
+  const checkout = await screen.findByRole('button', { name: 'Cấp lại liên kết thanh toán' })
   expect(screen.getByRole('link', { name: 'Xem biên bản nghiệm thu' }).getAttribute('href')).toBe('/app/installation-jobs/7/acceptance?round=12')
   fireEvent.click(checkout)
   await waitFor(() => expect(request).toHaveBeenCalledWith(path + '/checkout', { method: 'POST', retry: false, body: undefined }))
+})
+
+it.each([
+  { requestId: 71, canViewRequest: true },
+  { requestId: 71, canViewRequest: false },
+  { requestId: null, canViewRequest: true },
+])('shows the linked installation request when accessible ($requestId, $canViewRequest)', async ({ requestId, canViewRequest }) => {
+  can.mockImplementation(permission => permission === 'installations.view' && canViewRequest)
+  renderAgreement({ ...agreement, requestId })
+  await screen.findByRole('heading', { name: agreement.snapshot.farmName })
+  const link = screen.queryByRole('link', { name: 'Chuyển đến yêu cầu lắp đặt' })
+  expect(link?.getAttribute('href')).toBe(requestId && canViewRequest ? '/app/installation-requests/71' : undefined)
 })
 
 it('lets the owner open the live balance link without checkout or cancellation actions', async () => {
@@ -54,8 +67,8 @@ it('lets the owner open the live balance link without checkout or cancellation a
     acceptanceId: 12, status: 'WAITING_BALANCE', paymentStage: 'PENDING' }, [
       { orderCode: 51, amountVnd: 115500, status: 'PENDING', actualLinkExpiresAt: expiresAt, checkoutUrl: 'https://checkout.invalid/51' },
     ])
-  expect(await screen.findByRole('link', { name: 'Mở link thanh toán' })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Cấp lại link thanh toán' })).toBeNull()
+  expect(await screen.findByRole('link', { name: 'Mở liên kết thanh toán' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Cấp lại liên kết thanh toán' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Hủy hợp đồng' })).toBeNull()
 })
 

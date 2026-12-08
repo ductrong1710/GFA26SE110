@@ -1,0 +1,62 @@
+.installation-field-workspace {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.installation-field-workspace > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.installation-field-workspace h1 { margin: 3px 0; font-size: clamp(1.3rem, 2vw, 1.75rem); }
+.installation-field-workspace header p { margin: 0; color: var(--ui-muted); }
+.installation-workspace-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-weight: 600; }
+.installation-workspace-scope select,
+.installation-workspace-map > label select {
+  padding: 7px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  background: var(--ui-card);
+  color: var(--ui-text);
+}
+.installation-workspace-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 14px;
+}
+.installation-workspace-map,
+.installation-workspace-panel {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-card);
+  overflow-wrap: anywhere;
+}
+.installation-workspace-map h2,
+.installation-workspace-panel h2 { margin: 0 0 10px; font-size: 1rem; }
+.installation-workspace-map > label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.installation-workspace-map .boundary-map { height: clamp(340px, 60vh, 690px); }
+.installation-workspace-panel > .management-form { padding: 0; gap: 12px; }
+.installation-workspace-panel .field-boundary-inputs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); }
+@media (max-width: 1050px) {
+  .installation-workspace-columns { grid-template-columns: minmax(0, 1fr); }
+}
+.installation-boundary-pin {
+  border-radius: 50%;
+  border: 2px solid white;
+  background: #176346;
+  box-shadow: 0 0 0 1px #176346;
+}
+.installation-boundary-review { display: grid; gap: 14px; min-width: 0; }
+.installation-workspace-panel.installation-boundary-notes { padding: 14px; gap: 12px; }
+.installation-boundary-notes .app-ui-actions { justify-content: flex-end; }

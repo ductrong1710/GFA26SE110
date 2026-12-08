@@ -96,8 +96,9 @@ function AddDeviceDialog({ product, onClose, onSaved }) {
       showToast('success', 'Đã nhập thêm thiết bị vào kho.')
       onSaved()
     } catch (cause) {
-      let message = cause.errors?.find(error => error.message)?.message ?? cause.message
-      if (cause.status === 400 && ['Dữ liệu chưa hợp lệ.', 'Validation failed.'].includes(message)) {
+      const detail = cause.errors?.find(error => error.message)
+      let message = detail?.message ?? cause.message
+      if (cause.status === 400 && !detail && (cause.cause ?? cause.message) === 'Validation failed.') {
         const matches = await api.request(root + '/history', {
           query: { search: deviceCode, pageSize: 100 }, toast: false,
         }).catch(() => null)
@@ -222,7 +223,7 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
           </div>
           {hardware.error && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
           <HardwareProfileField label="Trình điều khiển cảm biến" options={drivers} value={driverCode} onChange={value => { setDriverCode(value); if (value) setSensorBoardCode('') }} />
-          <HardwareProfileField label="Profile bo mạch bộ thu cảm biến" options={boards} value={sensorBoardCode} onChange={value => { setSensorBoardCode(value); if (value) setDriverCode('') }} />
+          <HardwareProfileField label="Cấu hình bo mạch bộ thu dữ liệu cảm biến" options={boards} value={sensorBoardCode} onChange={value => { setSensorBoardCode(value); if (value) setDriverCode('') }} />
           <FirmwareDriverField value={firmwareDriverId} onChange={setFirmwareDriverId} compatible={!sensorBoardCode} disabled={busy} />
           {driver && <p>Chức năng đo theo trình điều khiển: {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>}
           {!driverCode && !sensorBoardCode && <><div className="inventory-import-measure">
@@ -369,14 +370,14 @@ function EditInventoryType({ product, onClose, onSaved }) {
         <label>Loại nghiệp vụ<select name="deploymentRole" value={deploymentRole} onChange={event => setDeploymentRole(event.target.value)} disabled={saving}>
           <option value="">Chưa phân loại</option>
           <option value="UAV">UAV</option>
-          <option value="UAV_GATEWAY">Bộ thu UAV</option>
-          <option value="SENSOR_GATEWAY">Bộ thu cảm biến</option>
+          <option value="UAV_GATEWAY">Bộ thu trên thiết bị bay</option>
+          <option value="SENSOR_GATEWAY">Bộ thu dữ liệu cảm biến</option>
           <option value="SENSOR">Cảm biến</option>
           <option value="OTHER">Thiết bị khác</option>
         </select></label>
         {hardware.error && ['SENSOR', 'SENSOR_GATEWAY'].includes(deploymentRole) && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
         {deploymentRole === 'SENSOR' && <HardwareProfileField label="Trình điều khiển cảm biến" options={drivers} value={driverCode} onChange={setDriverCode} disabled={saving || !drivers.length} />}
-        {deploymentRole === 'SENSOR_GATEWAY' && <HardwareProfileField label="Profile bo mạch bộ thu cảm biến" options={boards} value={sensorBoardCode} onChange={setSensorBoardCode} disabled={saving || !boards.length} />}
+        {deploymentRole === 'SENSOR_GATEWAY' && <HardwareProfileField label="Cấu hình bo mạch bộ thu dữ liệu cảm biến" options={boards} value={sensorBoardCode} onChange={setSensorBoardCode} disabled={saving || !boards.length} />}
         {(deploymentRole === 'SENSOR' || firmwareDriverId > 0) && <FirmwareDriverField value={firmwareDriverId}
           current={product.firmwareDriver} onChange={setFirmwareDriverId} compatible={deploymentRole === 'SENSOR'} disabled={saving} />}
         {deploymentRole === 'SENSOR' && driverCode ? <p>Chức năng đo theo trình điều khiển: {(driver?.measurements ?? measurementsList(product.measurementsJson)).map(code => measurementLabels[code] ?? code).join(' · ')}</p> :
@@ -521,8 +522,8 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         </div>
       </header>
       <InventorySpecifications key={product.id} text={product.technicalSpecifications} />
-      <p>Trình điều khiển phần mềm thiết bị của SKU: {product.firmwareDriver
-        ? `${product.firmwareDriver.driverCode} · ${product.firmwareDriver.boardType} · FW ${product.firmwareDriver.firmwareVersion} / driver ${product.firmwareDriver.driverVersion} · ${product.firmwareDriver.status === 'DEPRECATED' ? 'Ngừng chọn mới' : 'Đã phát hành'}`
+      <p>Trình điều khiển phần mềm nhúng của SKU: {product.firmwareDriver
+        ? `${product.firmwareDriver.driverCode} · ${product.firmwareDriver.boardType} · Phần mềm nhúng ${product.firmwareDriver.firmwareVersion} / Trình điều khiển ${product.firmwareDriver.driverVersion} · ${product.firmwareDriver.status === 'DEPRECATED' ? 'Ngừng chọn mới' : 'Đã phát hành'}`
         : 'Chưa cấu hình'}.</p>
       <dl className="inventory-detail-stats">
         <div><dt>Tổng thiết bị</dt><dd>{product.total}</dd></div>

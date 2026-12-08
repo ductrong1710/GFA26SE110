@@ -1,13 +1,12 @@
 import { useState } from 'react'
 import { Calendar, ConfigProvider } from 'antd'
-import viVN from 'antd/locale/vi_VN'
 import { Link } from 'react-router-dom'
 import Breadcrumb from '../../components/Breadcrumb'
 import ApiState from '../../components/app/ApiState'
-import { SectionCard } from '../../components/app/ui'
+import ManagementDialog from '../../components/app/ManagementDialog'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
-import { displayVietnameseTime } from '../../utils/display'
+import '../../styles/site-visit-calendar.css'
 
 const dateKey = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' })
 const hour = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' })
@@ -20,10 +19,20 @@ const statuses = {
   COMPLETED: ['Đã hoàn thành', 'success'],
   AFFECTED: ['Lịch bị ảnh hưởng', 'danger'],
 }
-const format = value => value ? displayVietnameseTime(value) : '—'
+const displayDay = day => day.split('-').reverse().join('/')
+
+function VisitTime({ label, value }) {
+  const time = value ? new Date(value) : null
+  return <div>
+    <dt>{label}</dt>
+    <dd><strong>{time ? hour.format(time) : '—'}</strong>
+      {time && <span>{displayDay(dateKey.format(time))}</span>}
+    </dd>
+  </div>
+}
 
 function VisitStatus({ status }) {
-  const [label, tone] = statuses[status] ?? [status, 'neutral']
+  const [label, tone] = statuses[status] ?? ['Không xác định', 'neutral']
   return <span className="app-ui-status-badge" data-tone={tone}>
     <span className="app-ui-badge-dot" aria-hidden="true" />{label}
   </span>
@@ -32,6 +41,7 @@ function VisitStatus({ status }) {
 export default function SiteVisitCalendarPage() {
   const today = dateKey.format(new Date())
   const [selectedDay, setSelectedDay] = useState(today)
+  const [openedDay, setOpenedDay] = useState(null)
   const [month, setMonth] = useState(today.slice(0, 7))
   const [year, monthNumber] = month.split('-').map(Number)
   const query = useApiQuery('site-visit-calendar:' + month, signal =>
@@ -49,37 +59,60 @@ export default function SiteVisitCalendarPage() {
   return <div className="app-ui app-ui-page app-ui-stack">
     <Breadcrumb parents={[{ to: '/app/consultations', label: 'Tư vấn' }]} current="Lịch công tác" />
     <ApiState loading={query.loading} error={query.error} reload={query.reload} vietnamese />
-    <ConfigProvider locale={viVN} theme={{ token: { colorPrimary: '#176346' } }}>
-      <Calendar onSelect={select} onPanelChange={select}
-        headerRender={({ value, onChange }) => <div className="app-ui-actions">
-          <strong>Tháng {monthNumber}/{year}</strong>
-          <button type="button" className="app-ui-button" onClick={() => onChange(value.subtract(1, 'month'))}>Tháng trước</button>
-          <button type="button" className="app-ui-button" onClick={() => onChange(value.add(1, 'month'))}>Tháng sau</button>
-          <button type="button" className="app-ui-button" onClick={() =>
+    <section className="site-visit-calendar" aria-label="Lịch công tác">
+    <ConfigProvider theme={{ token: { colorPrimary: '#176346' } }}>
+      <Calendar onSelect={(day, { source }) => {
+        select(day)
+        if (source === 'date') {
+          const key = day.format('YYYY-MM-DD')
+          const visitsOnDay = forDay(key)
+          if (visitsOnDay.length) setOpenedDay({ key, visits: visitsOnDay })
+        }
+      }} onPanelChange={select}
+        headerRender={({ value, onChange }) => <header className="site-visit-calendar__header">
+          <h1>Lịch công tác</h1>
+          <div className="site-visit-calendar__navigation">
+          <button type="button" aria-label="Tháng trước" title="Tháng trước" onClick={() => onChange(value.subtract(1, 'month'))}>‹</button>
+          <button type="button" className="site-visit-calendar__month" aria-label={`Tháng ${monthNumber}, ${year}. Về hôm nay`} title="Về hôm nay" onClick={() =>
             onChange(value.set('date', 1).set('year', Number(today.slice(0, 4))).set('month', Number(today.slice(5, 7)) - 1)
-              .set('date', Number(today.slice(8))))}>Hôm nay</button>
-        </div>}
-        cellRender={(value, info) => info.type === 'date' && forDay(value.format('YYYY-MM-DD')).map(visit =>
-          <div key={`${visit.consultationId}:${visit.revision}`}>
-            <strong>{hour.format(new Date(visit.appointment))} · {visit.customerName}</strong>
-            <div><VisitStatus status={visit.status} /></div>
-          </div>)}
+              .set('date', Number(today.slice(8))))}>Tháng {monthNumber}, {year}</button>
+          <button type="button" aria-label="Tháng sau" title="Tháng sau" onClick={() => onChange(value.add(1, 'month'))}>›</button>
+          </div>
+        </header>}
+        fullCellRender={(value, info) => info.type === 'date'
+          ? <button type="button" className="site-visit-calendar__day" data-outside={value.format('YYYY-MM') !== month}
+              data-selected={value.format('YYYY-MM-DD') === selectedDay}>
+              <span>{value.date()}</span>
+              {forDay(value.format('YYYY-MM-DD')).length > 0 && <span className="site-visit-calendar__visit">Khảo sát</span>}
+            </button>
+          : info.originNode}
       />
     </ConfigProvider>
-    <SectionCard title={`Lịch ngày ${selectedDay.split('-').reverse().join('/')}`}>
-      {!query.loading && !query.error && !forDay(selectedDay).length && <p>Ngày này chưa có lịch công tác.</p>}
-      {forDay(selectedDay).map(visit => <article key={`${visit.consultationId}:${visit.revision}`}>
-        <h3>{visit.customerName} <VisitStatus status={visit.status} /></h3>
-        <dl>
-          <dt>Địa chỉ trang trại</dt><dd>{visit.address || '—'}</dd>
-          <dt>Trụ sở xuất phát</dt><dd>{visit.office || '—'}</dd>
-          <dt>Giờ hẹn</dt><dd>{format(visit.appointment)}</dd>
-          <dt>Bắt đầu công tác</dt><dd>{format(visit.workStartAt ?? visit.start)}</dd>
-          <dt>Về công ty dự kiến</dt><dd>{format(visit.expectedReturnAt)}</dd>
-          <dt>Về công ty thực tế</dt><dd>{format(visit.returnedAt)}</dd>
-        </dl>
-        <Link className="app-ui-button" to={`/app/consultations/${visit.consultationId}`}>Xem chi tiết hồ sơ tư vấn</Link>
-      </article>)}
-    </SectionCard>
+    </section>
+    {openedDay && <ManagementDialog className="site-visit-dialog" title="Chi tiết lịch công tác"
+      description={`Ngày ${displayDay(openedDay.key)}`} onClose={() => setOpenedDay(null)}>
+      <div className="site-visit-dialog__body">
+        {openedDay.visits.map(visit => <article key={`${visit.consultationId}:${visit.revision}`}>
+          <div className="site-visit-dialog__heading">
+            <div><h3>{visit.customerName}</h3><p>Khảo sát tại vườn</p></div>
+            <VisitStatus status={visit.status} />
+          </div>
+          <dl className="site-visit-dialog__times">
+            <VisitTime label="Giờ hẹn khảo sát" value={visit.appointment} />
+            <VisitTime label="Bắt đầu công tác" value={visit.workStartAt ?? visit.start} />
+            <VisitTime label="Về công ty dự kiến" value={visit.expectedReturnAt} />
+            {visit.returnedAt && <VisitTime label="Về công ty thực tế" value={visit.returnedAt} />}
+          </dl>
+          <dl className="site-visit-dialog__locations">
+            <div><dt>Trụ sở xuất phát</dt><dd>{visit.office || '—'}</dd></div>
+            <div><dt>Địa chỉ nông trại</dt><dd>{visit.address || '—'}</dd></div>
+          </dl>
+          <footer>
+            <button type="button" className="app-ui-button" onClick={() => setOpenedDay(null)}>Đóng</button>
+            <Link className="app-ui-button app-ui-button--primary" to={`/app/consultations/${visit.consultationId}`}>Xem chi tiết hồ sơ tư vấn →</Link>
+          </footer>
+        </article>)}
+      </div>
+    </ManagementDialog>}
   </div>
 }

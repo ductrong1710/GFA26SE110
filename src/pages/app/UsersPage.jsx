@@ -11,7 +11,7 @@ function UserDialog({ mode, record, onSave, onClose }) {
   const [values, setValues] = useState(() => ({ fullName: record?.fullName ?? '', email: record?.email ?? '', roles: record?.roles?.filter(role => USER_ASSIGNABLE_ROLES.includes(role)) ?? [ROLES.FARM_OWNER], status: mode === 'status' ? record.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' : record?.status ?? 'ACTIVE' }))
   const [error, setError] = useState('')
   const statusAction = values.status === 'ACTIVE' ? 'Kích hoạt' : 'Ngừng hoạt động'
-  const title = mode === 'status' ? `${statusAction} tài khoản` : mode === 'edit' ? 'Chỉnh sửa tài khoản' : 'Thêm tài khoản'
+  const title = mode === 'status' ? `${statusAction} người dùng` : mode === 'edit' ? 'Chỉnh sửa người dùng' : 'Thêm người dùng'
   return <ManagementDialog title={title} onClose={onClose}>
     <form onSubmit={async (event) => { event.preventDefault(); setPending(true); try { await onSave(values) } catch (err) { setError(err.message) } finally { setPending(false) } }}>
       <div className="management-form">
@@ -40,15 +40,15 @@ export default function UsersPage() {
   const visibleRows = rows.slice((page - 1) * pageSize, page * pageSize)
   const save = async (values) => { await changeManagement({ kind: 'user', id: dialog.record?.id, mode: dialog.mode, values }); setDialog(null) }
   return <div className="app-ui management-page">
-    <PageHeader eyebrow="QUẢN TRỊ" title="Tài khoản và phân quyền" description="Quản lý tài khoản và phân quyền trong hệ thống nông trại." actions={<button className="app-ui-button app-ui-button--primary" onClick={() => setDialog({ mode: 'add' })}>+ Thêm tài khoản</button>} />
-    {loading && <p role="status">Đang tải tài khoản…</p>}
+    <PageHeader eyebrow="QUẢN TRỊ" title="Người dùng và vai trò" description="Quản lý tài khoản và phân quyền người dùng trong hệ thống." actions={<button className="app-ui-button app-ui-button--primary" onClick={() => setDialog({ mode: 'add' })}>+ Thêm người dùng</button>} />
+    {loading && <p role="status">Đang tải danh sách người dùng…</p>}
     {error && <p role="alert">{error.message} <button className="app-ui-button" onClick={reload}>Thử lại</button></p>}
-    <FilterBar label="Tìm tài khoản"><label>Tìm tài khoản<input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1) }} placeholder="Tên hoặc email" /></label></FilterBar>
-    <DataTable caption="Tài khoản và vai trò" rows={visibleRows} columns={[
+    <FilterBar label="Tìm người dùng"><label>Tìm người dùng<input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1) }} placeholder="Tên hoặc email" /></label></FilterBar>
+    <DataTable caption="Người dùng và vai trò" rows={visibleRows} columns={[
       { key: 'fullName', header: 'Tên' }, { key: 'email', header: 'Email' },
-      { key: 'roles', header: 'Vai trò', render: (roles) => <div className="management-role-list">{roles.map((role) => <span key={role}>{role === ROLES.TECHNICIAN ? 'Technician' : ROLE_LABELS[role]}</span>)}</div> },
+      { key: 'roles', header: 'Vai trò', render: (roles) => <div className="management-role-list">{roles.map((role) => <span key={role}>{role === ROLES.TECHNICIAN ? 'Kỹ thuật viên' : ROLE_LABELS[role]}</span>)}</div> },
       { key: 'status', header: 'Trạng thái', render: (status) => <StatusBadge status={status} /> },
-      { key: 'createdAt', header: 'Đã tạo', render: (at) => at ? <time dateTime={at}>{displayTime(at)}</time> : 'Chưa ghi nhận' },
+      { key: 'createdAt', header: 'Ngày tạo', render: (at) => at ? <time dateTime={at}>{displayTime(at)}</time> : 'Chưa ghi nhận' },
       { key: 'actions', header: 'Thao tác', render: (_, record) => {
         const isAdministrator = record.roles.includes(ROLES.ADMINISTRATOR)
         return <div className="management-row-actions">
@@ -57,7 +57,7 @@ export default function UsersPage() {
         </div>
       } },
     ]} footer={rows.length > 0 && <TablePagination page={page} totalPages={totalPages} pageSize={pageSize} totalItems={rows.length}
-      onPageChange={setPage} disabled={loading} label="Phân trang tài khoản" />} />
+      onPageChange={setPage} disabled={loading} label="Phân trang danh sách người dùng" />} />
     {dialog && <UserDialog {...dialog} onSave={save} onClose={() => setDialog(null)} />}
   </div>
 }

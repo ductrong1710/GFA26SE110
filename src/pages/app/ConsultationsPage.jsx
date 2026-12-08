@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Button, ConfigProvider, Input, Select, Tabs } from 'antd'
 import { api } from '../../services/api'
 import { useConsultationExpansion, zoneExpansionPath } from './ZoneExpansion'
 import { cropConversionPath } from './CropConversions'
-import { paymentStatusLabels } from './PaymentsPage'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import ApiState from '../../components/app/ApiState'
 import Icon from '../../components/Icon'
 import Breadcrumb from '../../components/Breadcrumb'
 import ConsultationAssignmentDialog from '../../components/app/ConsultationAssignmentDialog'
 import ManagementDialog from '../../components/app/ManagementDialog'
-import SurveyPanel from '../../components/app/SurveyPanel'
 import SiteVisitPanel from '../../components/app/SiteVisitPanel'
 import SiteVisitWorkProgressPanel from '../../components/app/SiteVisitWorkProgressPanel'
 import { ConsultationSurveyCard, consultationSurveyAccess } from './ConsultationSurveyPage'
@@ -19,25 +18,35 @@ import PaidInstallationDossier from '../../components/app/PaidInstallationDossie
 import ConsultationBinding from '../../components/app/ConsultationBinding'
 import { useAuth } from '../../context/AuthContext'
 import { PERMISSIONS as P } from '../../config/permissions'
-import { DataTable, EmptyState, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
+import { DataTable, EmptyState, PageHeader, PageTitle, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
 import { displayVietnameseTime as displayTime, vietnamDateTimeInput, formatVnd } from '../../utils/display'
 import { showToast } from '../../utils/toast'
 import '../../styles/management.css'
 import '../../styles/consultation-detail.css'
+import '../../styles/consultation-list.css'
 
 const channelLabels = { ONLINE: 'Trực tuyến', ON_SITE: 'Tại vườn' }
 const assignmentRefreshInterval = 15000
 const consultationFilters = {
-  all: { label: 'Tất cả yêu cầu', icon: 'listFilter', query: { inbox: false } },
-  inbox: { label: 'Chờ phân công', icon: 'clock3', query: { inbox: true } },
-  pending: { label: 'Chờ tiếp nhận', icon: 'userCheck', query: { pendingAcceptance: true } },
+  all: { label: 'Tất cả yêu cầu', query: { inbox: false } },
+  inbox: { label: 'Chờ phân công', query: { inbox: true } },
+  pending: { label: 'Chờ tiếp nhận', query: { pendingAcceptance: true } },
   'online-review': { label: 'Báo cáo chờ duyệt', query: { pendingOnlineReview: true } },
 }
-const paymentFilters = { NONE: 'Chưa phát sinh', VISIT_WAITING: 'Chờ thanh toán phí tư vấn', VISIT_PAID: 'Đã thanh toán phí tư vấn',
-  DEPOSIT_WAITING: 'Chờ đặt cọc', DEPOSIT_PAID: 'Đã đặt cọc', DEPOSIT_EXPIRED: 'Đặt cọc hết hạn', RECONCILIATION_REQUIRED: 'Cần đối soát' }
 
 const statusLabels = { NEW: 'Mới', IN_PROGRESS: 'Đang xử lý', COMPLETED: 'Hoàn thành', CANCELLED: 'Đã hủy',
-  PENDING_ACCEPTANCE: 'Chờ kỹ sư tiếp nhận', NEEDS_REASSIGNMENT: 'Cần phân công lại' }
+  PENDING_ACCEPTANCE: 'Chờ tiếp nhận', NEEDS_REASSIGNMENT: 'Cần phân công lại' }
+const consultationStatusFilters = {
+  all: { label: 'Tất cả trạng thái' },
+  unassigned: { label: consultationFilters.inbox.label, statuses: ['NEW', 'NEEDS_REASSIGNMENT'] },
+  PENDING_ACCEPTANCE: { label: consultationFilters.pending.label, statuses: ['PENDING_ACCEPTANCE'] },
+  IN_PROGRESS: { label: 'Đang tư vấn', statuses: ['IN_PROGRESS'] },
+  ONLINE_REPORT_PENDING: { label: consultationFilters['online-review'].label, statuses: ['ONLINE_REPORT_PENDING'] },
+}
+const consultationStatusOptions = Object.entries(consultationStatusFilters).map(([value, { label }]) => ({ value, label }))
+const consultationToolbarTheme = {
+  token: { controlHeight: 40, colorPrimary: '#146449', colorPrimaryHover: '#10583e', colorPrimaryActive: '#0d4734' },
+}
 const endedByCustomerLabel = 'Đã kết thúc – Khách hàng không còn nhu cầu'
 
 const adjustmentLabels = {
@@ -86,6 +95,8 @@ function historyNotes(item) {
       return <>Kỹ sư được phân công: {item.assignedEngineerName || unknownName}</>
     case 'REASSIGNED':
       return <>Từ: {item.previousEngineerName || unknownName}<br />Sang: {item.assignedEngineerName || unknownName}</>
+    case 'ASSIGNMENT_EXPIRED':
+      return <>Kỹ sư hết hạn: {item.actorName || unknownName}{item.notes ? <><br />{item.notes}</> : null}</>
     case 'PROCESSING_CHANNEL_SELECTED': return channelLabels[item.notes] ?? ''
     case 'CHANNEL_CHANGED': {
       const [before, after] = item.notes?.split(/\s*->\s*/) ?? []
@@ -111,11 +122,9 @@ export default function ConsultationsPage() {
   const { can } = useAuth()
   const admin = can(P.USERS_MANAGE)
   const [params, setParams] = useSearchParams()
-  const { search: listSearch } = useLocation()
   const filter = Object.hasOwn(consultationFilters, params.get('queue')) ? params.get('queue') : 'all'
   const page = Math.max(1, Number.parseInt(params.get('page'), 10) || 1)
   const term = params.get('search') ?? ''
-  const payment = params.get('payment') ?? ''
   const [search, setSearch] = useState(term)
   useEffect(() => setSearch(term), [term])
   function updateList(values) {
@@ -130,17 +139,20 @@ export default function ConsultationsPage() {
   }
   const setPage = page => updateList({ page })
   const activeFilter = admin ? filter : 'all'
+  const requestedStatus = params.get('status')
+  const status = admin && Object.hasOwn(consultationStatusFilters, requestedStatus) ? requestedStatus : 'all'
   function selectFilter(value) {
     updateList({ queue: value === 'all' ? '' : value, payment: '', page: 1 })
   }
   const counts = {
+    all: useConsultationCount('all', admin),
     inbox: useConsultationCount('inbox', admin),
     pending: useConsultationCount('pending', admin),
     'online-review': useConsultationCount('online-review', admin),
   }
-  const query = useApiQuery(`consultations:${activeFilter}:${page}:${term}:${payment}`, signal =>
+  const query = useApiQuery(`consultations:${activeFilter}:${page}:${term}`, signal =>
     api.request('/api/consultations', {
-      query: { ...consultationFilters[activeFilter].query, page, ...(admin && term && { search: term }), ...(admin && payment && { payment }) },
+      query: { ...consultationFilters[activeFilter].query, page, ...(admin && term && { search: term }) },
       signal,
     }), true, assignmentRefreshInterval)
   const pagination = query.data?.pagination
@@ -148,67 +160,106 @@ export default function ConsultationsPage() {
     pageSize={pagination.pageSize} totalItems={pagination.totalItems} onPageChange={setPage}
     disabled={query.loading} label="Phân trang yêu cầu tư vấn" />
   if (!admin) {
-    const jobs = query.data?.items ?? []
-    return <div className="app-ui-stack">
+    return <div className="consultation-list-layout">
       <PageHeader title="Công việc tư vấn được giao" description="Xem yêu cầu quản trị viên giao và phản hồi các công việc đang chờ bạn." />
-      <DataTable vietnamese caption="Công việc tư vấn được giao" rows={jobs} loading={query.loading}
-        error={query.error?.message} errorAction={<button type="button" className="app-ui-button" onClick={query.reload}>Thử lại</button>}
-        emptyState={<EmptyState title="Chưa có công việc được giao" />} footer={footer} columns={[
-          { key: 'id', header: 'Mã hồ sơ', render: value => `#${value}` },
-          { key: 'customerName', header: 'Khách hàng' },
-          { key: 'serviceNeed', header: 'Dịch vụ quan tâm', render: (value, job) => job.rentalAdjustmentStatus ? 'Điều chỉnh phương án thuê' : value },
-          { key: 'createdAt', header: 'Ngày yêu cầu', render: displayTime },
-          { key: 'status', header: 'Trạng thái', render: value =>
-            <StatusBadge status={value} label={value === 'PENDING_ACCEPTANCE' ? 'Chờ bạn tiếp nhận' : statusLabels[value] ?? 'Không xác định'} /> },
-          { key: 'action', header: 'Thao tác', align: 'end', render: (_, job) =>
-            <Link className="app-ui-button consultation-detail-link" to={`/app/consultations/${job.id}`} state={{ consultationListSearch: listSearch }}>
-              Xem chi tiết <Icon name="chevron" size={14} />
-            </Link> },
-        ]} />
+      <section className="consultation-list-page consultation-list-page--engineer" aria-labelledby="consultation-work-list-title">
+        <header className="consultation-list-card-heading">
+          <h2 id="consultation-work-list-title">Danh sách công việc</h2>
+          <span>{pagination?.totalItems ?? '—'} hồ sơ</span>
+        </header>
+        <DataTable className="consultation-list-table" vietnamese caption="Công việc tư vấn được giao"
+          rows={query.data?.items ?? []} columns={consultationWorkColumns} loading={query.loading}
+          error={query.error?.message} errorAction={<button type="button" className="app-ui-button" onClick={query.reload}>Thử lại</button>}
+          emptyState={<EmptyState title="Chưa có công việc được giao" />} footer={footer} />
+      </section>
     </div>
   }
-  return <>
-    <PageHeader title="Tư vấn" description="Tiếp nhận yêu cầu tư vấn và theo dõi các khách hàng được phân công." />
-    <form className="consultation-filters consultation-search" role="search" onSubmit={e => { e.preventDefault(); updateList({ search: search.trim(), page: 1 }) }}>
-      <label>Tìm yêu cầu<input value={search} onChange={e => setSearch(e.target.value)} maxLength={100} placeholder="Mã, tên khách, địa chỉ hoặc nhu cầu" /></label>
-      <button type="submit" className="app-ui-button">Tìm</button>
-      {term && <button type="button" className="app-ui-button" onClick={() => { setSearch(''); updateList({ search: '', page: 1 }) }}>Xóa tìm kiếm</button>}
-      {activeFilter === 'all' && <label>Thanh toán<select value={payment} onChange={e => { updateList({ payment: e.target.value, page: 1 }) }}>
-        <option value="">Tất cả</option>
-        {Object.entries(paymentFilters).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select></label>}
-    </form>
-    <div className="consultation-filters" role="group" aria-label="Lọc yêu cầu tư vấn">
-      {Object.entries(consultationFilters).map(([value, { label, icon }]) => (
-        <button key={value} type="button" aria-pressed={activeFilter === value} onClick={() => selectFilter(value)}>
-          {icon && <Icon name={icon} size={18} />}
-          <span>{label}</span>
-          {counts[value] > 0 && <span className="consultation-filters__count">{counts[value]}</span>}
-        </button>
-      ))}
-    </div>
-    <ApiState vietnamese {...query} />
-    <DataTable vietnamese caption="Yêu cầu tư vấn" loading={query.loading} rows={query.data?.items ?? []} columns={[
-      { key: 'id', header: 'Mã yêu cầu', render: value => `#${value}` },
-      { key: 'customerName', header: 'Khách hàng', render: (value, row) =>
-        <>{value}<small className="consultation-customer-type">{row.ownerId != null ? 'Khách hàng hiện hữu' : 'Khách hàng mới'}</small></> },
-      { key: 'farmLocation', header: 'Địa chỉ' },
-      { key: 'engineerName', header: 'Kỹ sư' },
-      { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={statusLabels[value] ?? 'Không xác định'} /> },
-      { key: 'payment', header: 'Thanh toán', render: (_, row) => {
-        const visit = paymentStatusLabels[row.siteVisitPaymentStatus]
-        const deposit = paymentStatusLabels[row.rentalPaymentStatus]
-        return <>{visit && <div>Phí tư vấn: {visit}</div>}{deposit && <div>Đặt cọc: {deposit}</div>}
-          {!visit && !deposit && 'Chưa phát sinh'}
-          {row.rentalAdjustmentStatus && <div>Đang điều chỉnh phương án thuê · {adjustmentLabels[row.rentalAdjustmentStatus]}</div>}</>
-      } },
-      { key: 'action', header: 'Thao tác', render: (_, row) => (
-        <Link className="app-ui-button consultation-detail-link" to={`/app/consultations/${row.id}`} state={{ consultationListSearch: listSearch }}>
-          Xem chi tiết <Icon name="chevron" size={14} />
-        </Link>
-      ) },
-    ]} footer={footer} />
-  </>
+  function applySearch(value) {
+    updateList({ search: value.trim(), page: 1 })
+  }
+  function changeSearch(event) {
+    const value = event.target.value
+    setSearch(value)
+    if (!value && term) applySearch('')
+  }
+  const rows = query.data?.items ?? []
+  const matchingStatuses = consultationStatusFilters[status].statuses
+  const visibleRows = matchingStatuses ? rows.filter(row => matchingStatuses.includes(consultationListStatus(row))) : rows
+  return <div className="consultation-list-layout">
+    <PageHeader title="Quản lý yêu cầu tư vấn"
+      description="Tiếp nhận, phân công kỹ sư và theo dõi tiến độ tư vấn khách hàng." />
+    <section className="consultation-list-page" aria-labelledby="consultation-list-title">
+      <header className="consultation-list-card-heading">
+        <h2 id="consultation-list-title">Danh sách yêu cầu</h2>
+        <span>{counts.all ?? '—'} hồ sơ</span>
+      </header>
+      <Tabs className="consultation-list-tabs" type="line" animated={false} activeKey={activeFilter} onChange={selectFilter}
+        items={Object.entries(consultationFilters).map(([key, { label }]) => ({
+          key,
+          label: <span className="consultation-list-tab-label">{label}
+            <span className="consultation-list-tab-count">{counts[key] ?? '—'}</span>
+          </span>,
+        }))} />
+      <ConfigProvider theme={consultationToolbarTheme}>
+        <div className="consultation-list-toolbar" role="search">
+          <Input.Search className="consultation-list-search"
+            aria-label="Tìm kiếm mã yêu cầu, tên khách hàng, địa chỉ hoặc nhu cầu"
+            placeholder="Tìm kiếm mã yêu cầu, tên khách hàng, địa chỉ hoặc nhu cầu..."
+            allowClear maxLength={100}
+            enterButton={<Button type="primary" aria-label="Tìm kiếm" icon={<Icon name="search" size={16} />} />}
+            value={search} onChange={changeSearch} onSearch={applySearch} />
+          <Select className="consultation-list-status-filter" aria-label="Lọc trạng thái"
+            value={status} options={consultationStatusOptions}
+            onChange={value => updateList({ status: value === 'all' ? '' : value })} />
+        </div>
+      </ConfigProvider>
+      <DataTable className="consultation-list-table" vietnamese caption="Yêu cầu tư vấn" loading={query.loading}
+        rows={visibleRows} columns={consultationListColumns}
+        error={query.error?.message} errorAction={<button type="button" className="app-ui-button" onClick={query.reload}>Thử lại</button>}
+        emptyState={<EmptyState title="Không có hồ sơ phù hợp với trạng thái đã chọn." />}
+        footer={<TablePagination page={page} totalPages={pagination?.totalPages ?? page}
+          pageSize={pagination?.pageSize} totalItems={pagination?.totalItems} onPageChange={setPage}
+          disabled={!pagination || query.loading} label="Phân trang yêu cầu tư vấn" />} />
+    </section>
+  </div>
+}
+
+const consultationWorkColumns = [
+  { key: 'id', header: 'Mã hồ sơ', render: value => <span className="consultation-list-id">#{value}</span> },
+  { key: 'customerName', header: 'Khách hàng', render: value => <span className="consultation-list-customer">{value ?? '—'}</span> },
+  { key: 'serviceNeed', header: 'Dịch vụ quan tâm', render: (value, job) => job.rentalAdjustmentStatus ? 'Điều chỉnh phương án thuê' : value },
+  { key: 'createdAt', header: 'Ngày yêu cầu', render: displayTime },
+  { key: 'status', header: 'Trạng thái', render: value => <ConsultationListStatus status={value} /> },
+  { key: 'action', header: 'Thao tác', align: 'end', render: (_, row) => <ConsultationListDetailLink id={row.id} /> },
+]
+
+const consultationListColumns = [
+  { key: 'id', header: 'Mã yêu cầu', render: value => <span className="consultation-list-id">#{value}</span> },
+  { key: 'customerName', header: 'Khách hàng', render: (value, row) =>
+    <><strong className="consultation-list-customer">{value}</strong><small className="consultation-customer-type">{row.ownerId != null ? 'Khách hàng hiện hữu' : 'Khách hàng mới'}</small></> },
+  { key: 'farmLocation', header: 'Địa chỉ', render: value => <span className="consultation-list-address">{value || '—'}</span> },
+  { key: 'engineerName', header: 'Kỹ sư phụ trách', render: value => value || <span className="consultation-list-unassigned">Chưa phân công</span> },
+  { key: 'status', header: 'Trạng thái', render: (_, row) => <ConsultationListStatus status={consultationListStatus(row)} /> },
+  { key: 'action', header: 'Thao tác', align: 'end', render: (_, row) => <ConsultationListDetailLink id={row.id} /> },
+]
+
+function ConsultationListDetailLink({ id }) {
+  const { search } = useLocation()
+  return <Link className="consultation-list-action" to={`/app/consultations/${id}`} state={{ consultationListSearch: search }}>
+    Chi tiết <Icon name="chevron" size={14} />
+  </Link>
+}
+
+function consultationListStatus(row) {
+  return String(row.onlineReportStatus ?? '').toUpperCase() === 'PENDING' ? 'ONLINE_REPORT_PENDING' : row.status
+}
+
+function ConsultationListStatus({ status }) {
+  const reportPending = status === 'ONLINE_REPORT_PENDING'
+  const label = reportPending ? consultationFilters['online-review'].label : statusLabels[status] ?? 'Không xác định'
+  const tone = reportPending || ['NEW', 'NEEDS_REASSIGNMENT', 'PENDING_ACCEPTANCE'].includes(status) ? 'warning'
+    : ['IN_PROGRESS', 'COMPLETED'].includes(status) ? 'success' : 'neutral'
+  return <span className="consultation-list-status" data-status={status} data-tone={tone}><span>{label}</span></span>
 }
 
 export function ConsultationDetailPage() {
@@ -217,7 +268,7 @@ export function ConsultationDetailPage() {
 }
 
 function ConsultationDetail({ id }) {
-  const { hash, search, state } = useLocation()
+  const { hash, search, state, key: locationKey } = useLocation()
   const navigate = useNavigate()
   const siteVisitOrder = new URLSearchParams(search).get("siteVisitOrder")
   const [tool, setTool] = useState('')
@@ -250,23 +301,28 @@ function ConsultationDetail({ id }) {
     row?.history.some(item => item.status === 'IN_PROGRESS')
   const pendingResponse = !admin && row?.status === 'PENDING_ACCEPTANCE'
   const work = !pendingResponse && (inProgress || showVisitHistory)
+  const visitSection = admin ? 'visit' : 'survey'
+  const adjustment = row?.rentalAdjustment
+  const hasProposal = row?.history.some(item => item.action === 'PROPOSAL_CREATED')
+  const showProposalTab = !admin || Boolean(hasProposal || adjustment)
   const sections = [
-    ['overview', admin ? 'Tổng quan' : 'Thông tin yêu cầu'],
-    ...(admin || pendingResponse || inProgress && !row?.engineerTaskCompleted ? [['assignment', admin ? 'Phân công AE' : 'Tiếp nhận và xử lý']] : []),
-    ...(work ? [['visit', admin ? 'Lịch khảo sát' : 'Liên hệ và lịch khảo sát'],
+    ['overview', admin ? 'Tổng quan hồ sơ' : 'Thông tin yêu cầu'],
+    ...(work ? [...(admin ? [['visit', 'Lịch khảo sát']] : []),
       ['survey', admin ? 'Khảo sát' : 'Khảo sát và báo cáo'],
-      ['proposal', admin ? 'Phương án tư vấn' : 'Đề xuất thiết bị']] : []),
+      ...(showProposalTab ? [['proposal', admin ? 'Phương án tư vấn' : 'Đề xuất thiết bị']] : [])] : []),
     ...(!pendingResponse ? [['history', 'Lịch sử xử lý']] : []),
   ]
   const landing = hash === '#approved-rental-proposal' ? 'proposal'
     : hash.startsWith('#report-verify-') ? 'survey'
-    : new URLSearchParams(search).get('step') === 'assignment' || pendingResponse ||
-      admin && ['NEW', 'NEEDS_REASSIGNMENT', 'PENDING_ACCEPTANCE'].includes(row?.status) ? 'assignment'
-    : !admin && inProgress ? 'visit' : 'overview'
-  const wanted = new URLSearchParams(search).get('section') ?? landing
-  const activeSection = sections.some(([id]) => id === wanted) ? wanted : 'overview'
+    : 'overview'
+  const requestedSection = new URLSearchParams(search).get('section')
+  const wanted = pendingResponse || requestedSection === 'assignment' ? 'overview'
+    : !admin && requestedSection === 'visit' ? 'survey' : requestedSection ?? landing
+  const activeSection = sections.some(([id]) => id === wanted) ? wanted
+    : wanted === 'proposal' && work ? 'survey' : 'overview'
+  const reportLinkKey = activeSection === visitSection && new URLSearchParams(search).get('openReport') === '1' ? locationKey : null
   const opened = id => sections.some(([key]) => key === id) && (activeSection === id || visited.includes(id))
-  const needsVisit = ['visit', 'survey', 'proposal', 'history'].some(opened)
+  const needsVisit = (!admin && inProgress && activeSection === 'overview') || ['visit', 'survey', 'proposal', 'history'].some(opened)
   function selectSection(id) {
     setVisited(previous => previous.includes(activeSection) ? previous : [...previous, activeSection])
     const params = new URLSearchParams(search)
@@ -275,8 +331,9 @@ function ConsultationDetail({ id }) {
   }
   const expansion = useConsultationExpansion(row?.zoneExpansionId ? id : null).data
   const isExpansion = Boolean(row?.zoneExpansionId)
-  const visit = useApiQuery('site-visit:' + id, signal => api.request('/api/consultations/' + id + '/site-visit', { signal }), needsVisit && Boolean(inProgress || (row?.status !== 'PENDING_ACCEPTANCE' && showVisitHistory)), activeSection === 'visit' ? 5000 : 0)
+  const visit = useApiQuery('site-visit:' + id, signal => api.request('/api/consultations/' + id + '/site-visit', { signal }), needsVisit && Boolean(inProgress || (row?.status !== 'PENDING_ACCEPTANCE' && showVisitHistory)), activeSection === visitSection ? 5000 : 0)
   const currentVisit = visit.data?.current
+  const onSiteFee = currentVisit?.channel === 'ON_SITE' && currentVisit.reviewStatus !== 'WITHDRAWN' ? currentVisit.amountVnd : null
   const withdrawalNote = row?.history?.findLast(item => item.contactResult === 'SITE_VISIT_WITHDRAWN' &&
     item.notes?.startsWith('Phiên bản ' + currentVisit?.revision + ' ('))?.notes
   const { channel: actualChannel, onSite, onSiteReady: onSiteArrived, onlineReady: onlineReport,
@@ -284,23 +341,26 @@ function ConsultationDetail({ id }) {
   const onSiteComplete = Boolean(onSite && !currentVisit?.workIssue && (currentVisit?.workStatus === 'COMPLETED' || visit.data?.completedAt))
   const assignedEngineer = !admin && manages && row?.engineerId === user?.id
   const taskCompleted = row?.engineerTaskCompleted === true
-  const adjustment = row?.rentalAdjustment
   const editable = assignedEngineer && inProgress && !taskCompleted && !adjustment
   const canRequestReturn = editable && row.canRequestReturn === true
   const canRequestCancellation = editable && row.canRequestCancellation === true
   const canChooseChannel = Boolean(editable && !locked && visit.data && !visit.error &&
     (visit.data.canChangeProcessingChannel ?? (!currentVisit && !visit.data.revision)))
+  const hasSubmittedSiteVisit = currentVisit?.channel === 'ON_SITE' && currentVisit.reviewStatus !== 'WITHDRAWN'
+  const showChannelChange = admin ? editable : canChooseChannel && !hasSubmittedSiteVisit
   const showVisitPanel = visit.data && (onSite || currentVisit && !onlineReport && currentVisit.reviewStatus !== 'WITHDRAWN')
   const awaitingMyResponse = !admin && manages && row?.engineerId === user?.id && row?.status === 'PENDING_ACCEPTANCE'
+  const acceptedAssignment = !admin && inProgress && row.history.findLast(item =>
+    item.action === 'ASSIGNMENT_ACCEPTED' && item.userId === row.engineerId)
   const hasSurvey = row?.history.some(item => ['SURVEY_RECORDED', 'PROPOSAL_CREATED', 'SURVEY_REPORT_SUBMITTED', 'SURVEY_REPORT_APPROVED'].includes(item.action))
   const hasSurveyReport = row?.history.some(item => ['SURVEY_REPORT_SUBMITTED', 'SURVEY_REPORT_APPROVED', 'SURVEY_REPORT_RETURNED'].includes(item.action))
-  const hasProposal = row?.history.some(item => item.action === 'PROPOSAL_CREATED')
+  const loadAdminProposal = admin && (opened('proposal') || activeSection === 'overview')
   const proposalsPath = '/api/consultations/' + id + '/proposals'
   const proposals = useApiQuery('admin-rental-proposals:' + id,
-    signal => api.request(proposalsPath, { query: { page: 1, pageSize: 1 }, signal }), Boolean(admin && hasProposal && opened('proposal')), activeSection === 'proposal' ? 5000 : 0)
+    signal => api.request(proposalsPath, { query: { page: 1, pageSize: 1 }, signal }), Boolean(hasProposal && loadAdminProposal), loadAdminProposal ? 5000 : 0)
   const latestProposalId = proposals.data?.items[0]?.id
   const proposal = useApiQuery('admin-rental-proposal:' + id + ':' + latestProposalId,
-    signal => api.request(proposalsPath + '/' + latestProposalId, { signal }), Boolean(admin && latestProposalId && opened('proposal')), activeSection === 'proposal' ? 5000 : 0)
+    signal => api.request(proposalsPath + '/' + latestProposalId, { signal }), Boolean(latestProposalId && loadAdminProposal), loadAdminProposal ? 5000 : 0)
   const approvedRental = !isExpansion && proposal.data?.sourceReportId && proposal.data?.zones ? proposal.data : null
   const depositStep = approvedRental && ['WAITING_DEPOSIT', 'WAITING_CUSTOMER_RESPONSE', 'CANCELLED'].includes(approvedRental.status)
   const canBindFarm = admin && inProgress && !row.farmId && row.history.some(item =>
@@ -356,6 +416,21 @@ function ConsultationDetail({ id }) {
     setTool('')
     setReviewingEnd(null)
   }
+  const assignmentContent = <>
+    {admin && <AssignmentSummary row={row} canAssign={canAssign} onOpen={() => setAssigningEngineer({ engineerId: row.engineerId, pendingAssignmentId })} />}
+    {inProgress && pendingRequest && (admin || editable) && <PendingAssignmentRequest key={pendingRequest.id} id={id}
+      request={pendingRequest} admin={admin} canApprove={row.canApproveAssignmentRequest === true}
+      onConfirmEnd={() => setReviewingEnd(pendingRequest.id)} onSaved={assignmentRequestSaved} />}
+    {inProgress && <>
+      {admin && tools.length > 0 && <ConsultationTools tools={tools} activeTool={activeTool} onSelect={setTool} />}
+      {['end', 'return'].includes(activeTool) && <AssignmentRequestDialog key={activeTool} id={id} end={activeTool === 'end'}
+        onSaved={assignmentRequestSaved} onClose={() => setTool('')} fallbackFocusRef={headingRef} />}
+      {admin && reviewingEnd != null && pendingRequest?.id === reviewingEnd && row.canApproveAssignmentRequest === true &&
+        <AssignmentRequestDialog key={reviewingEnd} id={id} end requestId={reviewingEnd}
+          onSaved={assignmentRequestSaved} onClose={() => setReviewingEnd(null)} fallbackFocusRef={headingRef} />}
+      {activeTool === 'farm' && <ConsultationBinding consultation={row} onSaved={reload} />}
+    </>}
+  </>
   const hasDossier = row?.history.some(item => item.action === 'DEPOSIT_CONFIRMED') || Boolean(dossier)
   const assigning = ['NEW', 'PENDING_ACCEPTANCE', 'NEEDS_REASSIGNMENT'].includes(row?.status)
   const rentalPaid = approvedRental?.status === 'DEPOSIT_CONFIRMED' ||
@@ -366,75 +441,94 @@ function ConsultationDetail({ id }) {
   const progress = <ConsultationProgress admin={admin} phase={currentPhase}
     depositComplete={approvedRental ? rentalPaid : hasDossier}
     approved={dossier?.action === 'INSTALLATION_APPROVED'} closed={['COMPLETED', 'CANCELLED'].includes(row?.status)} />
-  return <div className="app-ui consultation-dashboard" data-admin-detail={admin || undefined} data-ui>
+  const surveyReport = row && <>
+    {!awaitingMyResponse && !adjustment && (canSurvey || hasSurveyReport || row.onlineReportStatus) &&
+      <ConsultationSurveyCard row={row} channel={actualChannel} ready={canSurvey} admin={admin} onReviewed={reload}
+        editable={!admin && editable && canSurvey && !locked} />}
+    {!canSurvey && !hasSurveyReport && !row.onlineReportStatus && (admin || !onSite) && <p>
+      {onSite ? 'Báo cáo thực địa mở sau khi AE xác nhận đến vườn bằng ảnh và bắt đầu khảo sát.' : 'Báo cáo mở khi hồ sơ đủ điều kiện tư vấn trực tuyến.'}
+    </p>}
+  </>
+  return <div className="app-ui consultation-dashboard" data-admin-detail={admin || undefined} data-engineer-detail={!admin || undefined} data-ui>
     <Breadcrumb parents={[{ to: '/app/consultations' + (state?.consultationListSearch?.startsWith('?') ? state.consultationListSearch : ''), label: admin ? 'Tư vấn' : 'Công việc được giao' }]}
       current={`${admin ? 'Chi tiết tư vấn' : 'Công việc tư vấn'} #${id}`} />
-    <h1 className="consultation-record-title" ref={headingRef} tabIndex={-1}>{admin ? 'Chi tiết tư vấn' : 'Công việc tư vấn'} #{id}</h1>
     <ApiState vietnamese {...query} />
     {admin && row && /^\d+$/.test(siteVisitOrder ?? '') &&
       <Navigate replace to={'/app/payments/site-visits/' + id + '/' + siteVisitOrder} state={state} />}
     {row && <>
-      <div className="consultation-dashboard__meta">
-        {row.customerName && <strong>{row.customerName}</strong>}
-        {row.farmLocation && <span>{row.farmLocation}</span>}
-        <StatusBadge status={showCompletedBadge ? 'COMPLETED' : row.status}
-          label={endedByCustomer ? endedByCustomerLabel : showCompletedBadge ? 'Đã hoàn thành' : statusLabels[row.status] ?? unknownName} />
-        <span>Ngày tạo <time dateTime={row.createdAt}>{row.createdAt ? displayTime(row.createdAt) : 'Chưa cung cấp'}</time></span>
-      </div>
-      {taskLabel && <p role="status">{taskLabel}</p>}
+      <div className="consultation-record-card">
+      <header className="consultation-record-header">
+        <span className="consultation-record-header__icon" aria-hidden="true"><Icon name="clipboard" size={20} /></span>
+        <div className="consultation-record-header__title">
+          <span>{admin ? 'MÃ TƯ VẤN' : 'Mã hồ sơ'} #{id}</span>
+          <PageTitle ref={headingRef} tabIndex={-1}>{admin ? 'Hồ sơ tư vấn' : 'Công việc tư vấn'}</PageTitle>
+        </div>
+        {canAssign && <button type="button" className="app-ui-button app-ui-button--primary consultation-record-header__action"
+          onClick={() => setAssigningEngineer({ engineerId: row.engineerId, pendingAssignmentId })}>
+          <Icon name="userCog" size={16} /> {row.engineerId || row.status === 'NEEDS_REASSIGNMENT' ? 'Phân công lại AE' : 'Phân công AE'}
+        </button>}
+        {!admin && tools.length > 0 && <div className="consultation-record-header__tools" inert={activeSection !== 'overview'}>
+          <ConsultationTools tools={tools} activeTool={activeTool} onSelect={setTool} />
+        </div>}
+        <div className="consultation-record-header__meta">
+          <div><span>Khách hàng</span><strong>{row.customerName || 'Chưa cung cấp'}</strong></div>
+          <div><span>{admin ? 'Ngày tiếp nhận' : 'Ngày tiếp nhận hồ sơ'}</span><strong>{row.createdAt ? displayTime(row.createdAt) : 'Chưa cung cấp'}</strong></div>
+          <div><span>Trạng thái</span><StatusBadge status={showCompletedBadge ? 'COMPLETED' : row.status}
+            label={endedByCustomer ? endedByCustomerLabel : showCompletedBadge ? 'Đã hoàn thành' : statusLabels[row.status] ?? unknownName} /></div>
+        </div>
+      </header>
       <div className="consultation-filters consultation-sections" role="group" aria-label="Nội dung hồ sơ">
         {sections.map(([key, label]) => <button key={key} type="button" aria-pressed={activeSection === key}
           onClick={() => selectSection(key)}>{label}</button>)}
       </div>
+      {!admin && taskLabel && <p className="consultation-record-task-status" role="status">{taskLabel}</p>}
       {opened('overview') && <section className="consultation-section" hidden={activeSection !== 'overview'}>
+      {admin && activeSection === 'overview' && approvedRental?.status === 'DEPOSIT_CONFIRMED' &&
+        <PaidInstallationDossier key={approvedRental.id} proposalId={approvedRental.id} onConfirmed={reload} accountActionOnly />}
       {progress}
-      <ConsultationOverview row={row} />
+      <ConsultationOverview row={row} admin={admin} />
+      {awaitingMyResponse && row.assignment && <AssignmentResponse key={row.assignment.id} id={id} assignment={row.assignment}
+        onAccepted={() => { selectSection('survey'); query.reload() }} onExpired={refreshExpired} />}
+      {!admin && assignmentContent}
+      {acceptedAssignment && <ConsultationFacts title="Thông tin tiếp nhận" fields={[
+        ['Kỹ sư tiếp nhận', row.engineerName || acceptedAssignment.actorName],
+        ['Thời điểm tiếp nhận', <time dateTime={acceptedAssignment.createdAt}>{historyTime(acceptedAssignment.createdAt)}</time>],
+      ]} />}
       {expansion && <p><Link to={zoneExpansionPath(expansion.id)}>Thuê cho khu vực mới</Link> · {expansion.farmName} · HĐ-{expansion.contractId}</p>}
       {row.cropConversionId && <p><Link to={cropConversionPath(row.cropConversionId)}>Tư vấn chuyển đổi cây trồng #{row.cropConversionId}</Link></p>}
+      {admin && <div className="consultation-assignment-area">{assignmentContent}</div>}
       </section>}
-      {opened('assignment') && <section className="consultation-section" hidden={activeSection !== 'assignment'}>
-      {admin && <AssignmentSummary row={row} canAssign={canAssign} onOpen={() => setAssigningEngineer({ engineerId: row.engineerId, pendingAssignmentId })} />}
-      {awaitingMyResponse && row.assignment && <SectionCard title="Phản hồi công việc">
-        <AssignmentResponse key={row.assignment.id} id={id} assignment={row.assignment} onAccepted={() => { selectSection('visit'); query.reload() }} onExpired={refreshExpired} />
+      {opened(visitSection) && <section className="consultation-section" hidden={activeSection !== visitSection}>
+      {inProgress && visit.data && <SectionCard title={<><Icon name="swap" size={17} /> {admin ? 'Hình thức xử lý tư vấn' : 'Hình thức tư vấn'}</>}
+        className="consultation-channel-card" actions={showChannelChange && <button type="button"
+          className={admin ? 'app-ui-button' : 'app-ui-button app-ui-button--primary'}
+          aria-haspopup="dialog" disabled={!canChooseChannel} onClick={() => setChannelDialog({ channel: actualChannel, revision: visit.data.revision, processingVersion: visit.data.processingVersion ?? 0, reviewStatus: currentVisit?.reviewStatus })}>{admin && <Icon name="swap" size={16} />}Đổi hình thức</button>}>
+        {admin ? <>
+          {actualChannel === row.preferredChannel && <p>Đang dùng lựa chọn ban đầu của khách.</p>}
+          <div className="consultation-channel-card__value">
+            <strong>{actualChannel ? 'Tư vấn ' + channelLabels[actualChannel].toLowerCase() : 'Chưa xác nhận'}</strong>
+            {actualChannel && <span>{actualChannel === 'ONLINE' ? 'Miễn phí (0 đ)' : 'Tính phí theo khoảng cách di chuyển'}</span>}
+          </div>
+          {currentVisit?.reviewStatus === 'PENDING' && <p>Đang chờ quản trị viên duyệt {currentVisit.channel === 'ONLINE' ? 'đề nghị chuyển sang trực tuyến' : 'báo cáo tại vườn'}.</p>}
+        </> : <ConsultationFactList fields={[
+          ['Hình thức khách hàng yêu cầu ban đầu', channelLabels[row.preferredChannel]],
+          ['Hình thức tư vấn hiện tại', channelLabels[actualChannel] ?? 'Chưa xác nhận'],
+          ...(actualChannel === 'ONLINE' ? [['Chi phí', 'Miễn phí (0 đ)']]
+            : actualChannel === 'ON_SITE' ? [['Chi phí', onSiteFee == null ? 'Tính phí theo khoảng cách di chuyển' : formatVnd(onSiteFee)]] : []),
+        ]} />}
       </SectionCard>}
-
-      {inProgress && <>
-        {pendingRequest && (admin || editable) && <PendingAssignmentRequest key={pendingRequest.id} id={id}
-          request={pendingRequest} admin={admin} canApprove={row.canApproveAssignmentRequest === true}
-          onConfirmEnd={() => setReviewingEnd(pendingRequest.id)} onSaved={assignmentRequestSaved} />}
-      </>}
-      {inProgress && <>
-        {tools.length > 0 && <ConsultationTools tools={tools} activeTool={activeTool} onSelect={setTool} />}
-        {['end', 'return'].includes(activeTool) && <AssignmentRequestDialog key={activeTool} id={id} end={activeTool === 'end'}
-          onSaved={assignmentRequestSaved} onClose={() => setTool('')} fallbackFocusRef={headingRef} />}
-        {admin && reviewingEnd != null && pendingRequest?.id === reviewingEnd && row.canApproveAssignmentRequest === true &&
-          <AssignmentRequestDialog key={reviewingEnd} id={id} end requestId={reviewingEnd}
-            onSaved={assignmentRequestSaved} onClose={() => setReviewingEnd(null)} fallbackFocusRef={headingRef} />}
-        {activeTool === 'farm' && <ConsultationBinding consultation={row} onSaved={reload} />}
-      </>}
-      </section>}
-      {opened('visit') && <section className="consultation-section" hidden={activeSection !== 'visit'}>
-      {inProgress && visit.data && <SectionCard title={<><Icon name="swap" size={17} /> Hình thức xử lý tư vấn</>}
-        className="consultation-channel-card" actions={editable && <button type="button" className="app-ui-button"
-          aria-haspopup="dialog" disabled={!canChooseChannel} onClick={() => setChannelDialog({ channel: actualChannel, revision: visit.data.revision, processingVersion: visit.data.processingVersion ?? 0, reviewStatus: currentVisit?.reviewStatus })}><Icon name="swap" size={16} /> Đổi hình thức</button>}>
-        {actualChannel === row.preferredChannel && <p>Đang dùng lựa chọn ban đầu của khách.</p>}
-        <div className="consultation-channel-card__value">
-          <strong>{actualChannel ? 'Tư vấn ' + channelLabels[actualChannel].toLowerCase() : 'Chưa xác nhận'}</strong>
-          {actualChannel && <span>{actualChannel === 'ONLINE' ? 'Miễn phí (0 đ)' : 'Tính phí theo khoảng cách di chuyển'}</span>}
-        </div>
-        {currentVisit?.reviewStatus === 'PENDING' && <p>Đang chờ quản trị viên duyệt {currentVisit.channel === 'ONLINE' ? 'đề nghị chuyển sang trực tuyến' : 'báo cáo tại vườn'}.</p>}
-      </SectionCard>}
-      {channelDialog && <ConsultationChannelDialog channel={channelDialog.channel} reviewStatus={channelDialog.reviewStatus} consultationId={id}
+      {channelDialog && (admin || !hasSubmittedSiteVisit) && <ConsultationChannelDialog channel={channelDialog.channel} reviewStatus={channelDialog.reviewStatus} consultationId={id}
         canChange={canChooseChannel && channelDialog.processingVersion === (visit.data?.processingVersion ?? 0) &&
           channelDialog.revision === visit.data?.revision}
         onConfirm={chooseChannel} onClose={() => setChannelDialog(null)} />}
       <ApiState vietnamese {...visit} />
-      {!inProgress && visit.data?.current && <SiteVisitPanel consultationId={id} visit={visit.data} readOnly />}
+      {!inProgress && visit.data?.current && <SiteVisitPanel consultationId={id} visit={visit.data} reportLinkKey={reportLinkKey} readOnly />}
       {inProgress && currentVisit?.reviewStatus === "WITHDRAWN" && !onSite && <SiteVisitPanel consultationId={id} visit={visit.data} readOnly managedChannel withdrawalNote={withdrawalNote} />}
       {inProgress && showVisitPanel && (onSiteComplete ? <details>
               <summary>Báo cáo chi phí và lịch khảo sát · Đã hoàn thành</summary>
-              <SiteVisitPanel consultationId={id} visit={visit.data} readOnly managedChannel />
+              <SiteVisitPanel consultationId={id} visit={visit.data} reportLinkKey={reportLinkKey} readOnly managedChannel />
             </details> : <SiteVisitPanel consultationId={id} visit={visit.data}
+              reportLinkKey={reportLinkKey}
               preferredChannel={row.preferredChannel} farmLocation={row.farmLocation} requiresPayOs={Boolean(row.preferredChannel)}
               onSaved={visitSaved} editable={editable && !locked} admin={admin} managedChannel
               initialChannel={onSite ? 'ON_SITE' : undefined} />)}
@@ -446,17 +540,12 @@ function ConsultationDetail({ id }) {
               </details>
               : <SiteVisitWorkProgressPanel consultationId={id} visit={visit.data} editable={editable && (!locked || returning)}
                 admin={admin} onSaved={visitSaved} engineerTaskCompleted={row.engineerTaskCompleted === true} />)}
-            {onSite && !onSiteArrived && <p>Báo cáo khảo sát và đề xuất kỹ thuật sẽ được mở sau khi AE bắt đầu khảo sát.</p>}
+      {onSite && !onSiteArrived && <p>{admin ? 'Báo cáo khảo sát và đề xuất kỹ thuật sẽ được mở sau khi AE bắt đầu khảo sát.'
+        : 'Báo cáo khảo sát và đề xuất kỹ thuật mở sau khi AE xác nhận đến vườn bằng ảnh và bắt đầu khảo sát.'}</p>}
       {!inProgress && !showVisitPanel && <p>Xem lịch đã lưu trong lịch sử hồ sơ.</p>}
+      {!admin && surveyReport}
       </section>}
-      {opened('survey') && <section className="consultation-section" hidden={activeSection !== 'survey'}>
-      {!awaitingMyResponse && !adjustment && (canSurvey || hasSurveyReport || row.onlineReportStatus) &&
-        <ConsultationSurveyCard row={row} channel={actualChannel} ready={canSurvey} admin={admin}
-          editable={!admin && editable && canSurvey && !locked} />}
-      {!canSurvey && !hasSurveyReport && !row.onlineReportStatus && <p>
-        {onSite ? 'Báo cáo thực địa mở sau khi AE xác nhận đến vườn bằng ảnh và bắt đầu khảo sát.' : 'Báo cáo mở khi hồ sơ đủ điều kiện tư vấn trực tuyến.'}
-      </p>}
-      </section>}
+      {admin && opened('survey') && <section className="consultation-section" hidden={activeSection !== 'survey'}>{surveyReport}</section>}
       {opened('proposal') && <section className="consultation-section" hidden={activeSection !== 'proposal'}>
       {admin && hasProposal && <><ApiState vietnamese {...proposals} />{latestProposalId && <ApiState vietnamese {...proposal} />}</>}
       {adjustment && <ConsultationFacts title="Điều chỉnh phương án thuê" fields={[
@@ -471,7 +560,7 @@ function ConsultationDetail({ id }) {
         : assignedEngineer && inProgress && adjustment.status === 'ADJUSTING' &&
           <Link className="app-ui-button" to={`/app/consultations/${id}/survey/edit`}>Mở bản nháp điều chỉnh</Link>} />}
       {approvedRental && <RentalDepositSummary proposal={approvedRental} />}
-      {admin && approvedRental && ['DEPOSIT_CONFIRMED', 'SUBMITTED'].includes(approvedRental.status) &&
+      {admin && activeSection === 'proposal' && approvedRental && ['DEPOSIT_CONFIRMED', 'SUBMITTED'].includes(approvedRental.status) &&
         <PaidInstallationDossier key={approvedRental.id} proposalId={approvedRental.id} onConfirmed={reload} />}
             {inProgress && !isExpansion && !approvedRental && canSurvey && (hasProposal || row.history.some(item => item.action === 'SURVEY_RECORDED')) && activeTool !== 'survey' && <ProposalPanel consultationId={id} linked={Boolean(row.ownerId && row.farmId)}
               key={dossier?.id} customerName={row.customerName} customerEmail={row.email ?? ''} onSubmitted={reload}
@@ -484,8 +573,9 @@ function ConsultationDetail({ id }) {
       </section>}
       {opened('history') && <section className="consultation-section" hidden={activeSection !== 'history'}>
       {!awaitingMyResponse && <ConsultationArchive row={row} visit={visit.data} showVisit={!inProgress || (canSurvey && !showVisitPanel)}
-        hasSurvey={hasSurvey} showProposal={hasProposal && !approvedRental && (!inProgress || !canSurvey || activeTool === 'survey')} admin={admin} />}
+        showProposal={hasProposal && !approvedRental && (!inProgress || !canSurvey || activeTool === 'survey')} admin={admin} />}
       </section>}
+      </div>
     </>}
     {admin && assigningEngineer && <ConsultationAssignmentDialog id={id} engineerId={assigningEngineer.engineerId} pendingAssignmentId={assigningEngineer.pendingAssignmentId}
       preferredEngineerLabel={row?.cropConversionId ? 'AE đã phụ trách hồ sơ chuyển đổi' : undefined}
@@ -631,7 +721,7 @@ function RentalDepositSummary({ proposal }) {
   </SectionCard>
 }
 
-function ConsultationOverview({ row }) {
+function ConsultationOverview({ row, admin }) {
   const contact = [
     ['Họ tên', row.customerName],
     ['Số điện thoại', row.phone && <a key="phone" href={'tel:' + row.phone}>{row.phone}</a>],
@@ -646,7 +736,7 @@ function ConsultationOverview({ row }) {
   ]
   return <>
     <div className="consultation-dashboard__overview">
-      <ConsultationFacts title="Khách hàng và liên hệ" fields={contact} />
+      <ConsultationFacts title={admin ? 'Khách hàng và liên hệ' : 'Thông tin khách hàng'} fields={contact} />
       <ConsultationFacts title="Nhu cầu tư vấn" fields={request} />
     </div>
     <SectionCard title="Nội dung khách hàng gửi">
@@ -668,19 +758,23 @@ function ConsultationFactList({ fields }) {
     </dl>
 }
 
-function ConsultationArchive({ row, visit, showVisit, hasSurvey, showProposal, admin }) {
+function ConsultationArchive({ row, visit, showVisit, showProposal, admin }) {
   const [open, setOpen] = useState(false)
-  return <details className="consultation-archive consultation-dashboard__archive" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><span className="consultation-dashboard__archive-label"><Icon name="history" size={17} /><span>Lịch sử xử lý</span><span className="consultation-dashboard__history-count" aria-label={row.history.length + ' bản ghi'}>{row.history.length}</span></span><Icon name="down" size={17} /></summary>
-    {open && <div className="consultation-dashboard__archive-body" role="region" aria-label="Bản ghi xử lý">
+  const content = <div className="consultation-dashboard__archive-body" role="region" aria-label="Bản ghi xử lý">
       {admin && row.assignment && row.status !== 'PENDING_ACCEPTANCE' && <AssignmentTiming assignment={row.assignment} />}
       {admin && row.rentalAdjustment && <p>Đang điều chỉnh phương án thuê · {adjustmentLabels[row.rentalAdjustment.status]}</p>}
-      <ConsultationHistory row={row} />
+      <ConsultationHistory row={row} admin={admin} />
       {showVisit && visit?.current && <SiteVisitPanel consultationId={row.id} visit={visit} readOnly />}
-      {hasSurvey && <SurveyPanel consultationId={row.id} />}
       {showProposal && <ProposalPanel consultationId={row.id} />}
       {admin && row.farmId && <ConsultationBinding consultation={row} />}
-    </div>}
+    </div>
+  if (admin) return <section className="consultation-archive consultation-dashboard__archive" aria-label="Lịch sử xử lý">
+    <h2 className="consultation-history-heading"><Icon name="history" size={17} /> Lịch sử xử lý <span>{row.history.length}</span></h2>
+    {content}
+  </section>
+  return <details className="consultation-archive consultation-dashboard__archive" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary><span className="consultation-dashboard__archive-label"><Icon name="history" size={17} /><span>Lịch sử xử lý</span><span className="consultation-dashboard__history-count" aria-label={row.history.length + ' bản ghi'}>{row.history.length}</span></span><Icon name="down" size={17} /></summary>
+    {open && content}
   </details>
 }
 
@@ -717,13 +811,15 @@ function AssignmentResponse({ id, assignment, onAccepted, onExpired }) {
     } finally { setPending(false) }
   }
 
-  return <div className="consultation-history__candidates">
-    <AssignmentTiming assignment={{ ...assignment, status: 'PENDING_ACCEPTANCE' }} compact />
-    {overdue && <p role="status">Đã hết thời hạn tiếp nhận.</p>}
-    <div className="management-row-actions">
-      <button type="button" className="app-ui-button app-ui-button--primary" disabled={pending || overdue} onClick={() => respond(true)}>Chấp nhận</button>
-      <button type="button" className="app-ui-button" disabled={pending || overdue} onClick={() => { setError(''); setRejecting(true) }}>Từ chối</button>
+  return <SectionCard className="consultation-response-card" title={<><Icon name="userCheck" size={16} /> Phản hồi công việc</>}>
+    <div className="consultation-response-card__row">
+      <AssignmentTiming assignment={{ ...assignment, status: 'PENDING_ACCEPTANCE' }} compact />
+      <div className="app-ui-actions consultation-response-card__actions">
+        <button type="button" className="app-ui-button" disabled={pending || overdue} onClick={() => { setError(''); setRejecting(true) }}>Từ chối</button>
+        <button type="button" className="app-ui-button app-ui-button--primary" disabled={pending || overdue} onClick={() => respond(true)}>Chấp nhận</button>
+      </div>
     </div>
+    {overdue && <p role="status">Đã hết thời hạn tiếp nhận.</p>}
     {!rejecting && error && <p role="alert">{error}</p>}
     {rejecting && !overdue && <ManagementDialog title="Từ chối phân công" onClose={() => { if (!pending) { setRejecting(false); setError('') } }}>
       <form className="management-form" onSubmit={event => { event.preventDefault(); respond(false) }}>
@@ -733,7 +829,7 @@ function AssignmentResponse({ id, assignment, onAccepted, onExpired }) {
         <button type="submit" className="app-ui-button app-ui-button--primary" disabled={pending || !reason.trim()}>Xác nhận từ chối</button>
       </form>
     </ManagementDialog>}
-  </div>
+  </SectionCard>
 }
 
 function AssignmentTiming({ assignment, compact = false, showAssignedAt = !compact }) {
@@ -747,8 +843,12 @@ function AssignmentTiming({ assignment, compact = false, showAssignedAt = !compa
   const seconds = Math.max(0, Math.ceil((Date.parse(assignment.responseDeadline) - now) / 1000))
   const remaining = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map(value => String(value).padStart(2, '0')).join(':')
+  if (compact) return <dl className="consultation-response-card__timing">
+    <div><dt>Hạn tiếp nhận</dt><dd><time dateTime={assignment.responseDeadline}>{historyTime(assignment.responseDeadline)}</time></dd></div>
+    {pending && <div><dt>Thời gian còn lại</dt><dd className="consultation-response-card__countdown">{remaining}</dd></div>}
+  </dl>
   return <div className="consultation-history__timing">
-    {!compact && <p>Kỹ sư được phân công: <strong>{assignment.engineerName || unknownName}</strong></p>}
+    <p>Kỹ sư được phân công: <strong>{assignment.engineerName || unknownName}</strong></p>
     <p>{showAssignedAt && <>Phân công lúc <time dateTime={assignment.assignedAt}>{historyTime(assignment.assignedAt)}</time> · </>}
       Hạn tiếp nhận <time dateTime={assignment.responseDeadline}>{historyTime(assignment.responseDeadline)}</time></p>
     {pending && <p>Thời gian còn lại: <strong>{remaining}</strong></p>}
@@ -759,24 +859,25 @@ function AssignmentTiming({ assignment, compact = false, showAssignedAt = !compa
 function AssignmentSummary({ row, canAssign, onOpen }) {
   const assignment = row.assignment
   const status = {
-    PENDING_ACCEPTANCE: 'Chờ kỹ sư tiếp nhận', ACCEPTED: 'Đã tiếp nhận',
+    PENDING_ACCEPTANCE: 'Chờ tiếp nhận', ACCEPTED: 'Đã tiếp nhận',
     REJECTED: 'Đã từ chối', EXPIRED: 'Đã hết hạn',
   }[assignment?.status]
+  const assignmentLabel = status ?? (row.status === 'NEEDS_REASSIGNMENT' ? 'Chờ phân công lại' : 'Đang chờ phân công')
   return <SectionCard title={<span className="consultation-visit__title"><Icon name="userCog" size={17} />Kỹ sư phụ trách</span>} className="consultation-assignment-summary"
     actions={canAssign && <button type="button" className="app-ui-button app-ui-button--primary" onClick={onOpen}>
       {row.rentalAdjustment ? 'Phân công kỹ sư' : row.engineerId || row.status === 'NEEDS_REASSIGNMENT' ? 'Phân công lại' : 'Phân công'}
     </button>}>
     <div className="consultation-assignment-summary__person">
       <strong>{row.engineerId ? row.engineerName || assignment?.engineerName || unknownName : 'Chưa phân công'}</strong>
-      {status && <StatusBadge status={assignment.status} label={status} />}
+      <StatusBadge status={assignment?.status ?? row.status} label={assignmentLabel} />
       {row.engineerId && row.status === 'PENDING_ACCEPTANCE' && assignment?.responseDeadline && <span className="consultation-assignment-summary__deadline">Hạn tiếp nhận <time dateTime={assignment.responseDeadline}>
         {historyTime(assignment.responseDeadline)}</time></span>}
     </div>
   </SectionCard>
 }
 
-function ConsultationHistory({ row }) {
-  const history = row.history
+function ConsultationHistory({ row, admin = false }) {
+  const history = admin ? [...row.history].reverse() : row.history
   return <>
     {history.length ? <ol className="consultation-history__timeline">
       {history.map(item => {

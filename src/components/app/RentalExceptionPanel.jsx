@@ -47,13 +47,13 @@ export default function RentalExceptionPanel({ path, status, revision, busy, onA
           <div style={{ overflowWrap: 'anywhere' }}>SHA-256 {quote.sha256}</div>
         </li>)}</ul> : <p>Chưa có báo giá.</p>}
         {data.holds.length ? <ul>{data.holds.map(hold => <li key={hold.id}>
-          <strong>Giữ kho #{hold.id}</strong> · {holdStates[hold.status] ?? hold.status} · Xác nhận {date(hold.confirmedAt)} · Giải phóng {date(hold.releasedAt)}
+          <strong>Giữ kho #{hold.id}</strong> · {holdStates[hold.status] ?? 'Không xác định'} · Xác nhận {date(hold.confirmedAt)} · Giải phóng {date(hold.releasedAt)}
           {!!hold.lines.length && <div>{hold.lines.map(line => (line.sku ?? 'Chưa có SKU') + ' × ' + line.quantity).join(' · ')}</div>}
           {hold.releaseReason && <div>{hold.releaseReason}</div>}
         </li>)}</ul> : <p>Chưa có lượt giữ kho.</p>}
         <h3>Giao dịch PayOS</h3>
         {data.payments.length ? <ul>{data.payments.map(payment => <li key={payment.orderCode}>
-          <strong>Giao dịch #{payment.orderCode}</strong> · {paymentStates[payment.status] ?? payment.status} · Báo giá v{payment.quoteVersion}
+          <strong>Giao dịch #{payment.orderCode}</strong> · {paymentStates[payment.status] ?? 'Không xác định'} · Báo giá v{payment.quoteVersion}
           <dl>
             <dt>Giá trị yêu cầu</dt><dd>{amount(payment.amountVnd)}</dd>
             <dt>Số tiền đã xác minh</dt><dd>{amount(payment.verifiedAmountVnd)}</dd>

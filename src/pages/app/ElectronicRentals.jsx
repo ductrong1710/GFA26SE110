@@ -1,12 +1,13 @@
 import Icon from '../../components/Icon'
 import RentalPdfPreview from './RentalPdfPreview'
-import { useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import RentalPaymentLink, { rentalPaymentLabels, usePaymentRemaining } from '../../components/app/RentalPaymentLink'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { useAuth } from '../../context/AuthContext'
 import { PERMISSIONS as P } from '../../config/permissions'
+import { companySettingsPath, rentalTermsEndpoint, termsSettingsPath } from '../../config/rentalContractSettings'
 import ApiState from '../../components/app/ApiState'
 import ManagementDialog from '../../components/app/ManagementDialog'
 import { DataTable, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
@@ -50,13 +51,17 @@ function EquipmentGroup({ title, group, survey, period, status, admin }) {
       <span>{status} · {group.rentalMonths} tháng · {formatVnd(group.rentalTotalVnd)}</span>
       {period && <span>{dateOnly(period.startsAt)} – {dateOnly(period.endsAt)}</span>}
     </summary>
-    <ul className="rental-equipment-items">{group.devices.map(({ snapshot: device, termTotalVnd }, index) =>
-      <li key={device.sku + ':' + index}>
-        <strong>{device.productName}</strong>
-        <span>{({ UAV: 'UAV', UAV_GATEWAY: 'UAV Gateway' })[device.deploymentRole]} {device.quantity} thiết bị · {formatVnd(device.monthlyRentVnd)}/tháng</span>
-        {termTotalVnd != null && <span>Tiền thuê {formatVnd(termTotalVnd)}</span>}
-        {admin && device.sku && <small>SKU {device.sku}</small>}
-      </li>)}</ul>
+    <DataTable vietnamese caption={'Thiết bị · ' + title}
+      rows={group.devices.map(({ snapshot, termTotalVnd }, index) => ({ ...snapshot, termTotalVnd, id: index }))}
+      columns={[
+        { key: 'productName', header: 'Thiết bị', render: (value, device) => value || device.sku || '—' },
+        ...(admin ? [{ key: 'sku', header: 'SKU' }] : []),
+        { key: 'quantity', header: 'Số lượng', align: 'end' },
+        { key: 'monthlyRentVnd', header: 'Đơn giá/tháng', align: 'end', render: formatVnd },
+        { key: 'months', header: 'Thời hạn', render: () => group.rentalMonths + ' tháng' },
+        { key: 'termTotalVnd', header: 'Thành tiền', align: 'end', render: value => value == null ? '—' : formatVnd(value) },
+        { key: 'status', header: 'Trạng thái', render: () => status },
+      ]} />
     {group.cropFlex && <dl className="rental-finance">
       <div><dt>CropFlex {group.cropFlex.packageCode}</dt><dd>Phí {formatVnd(group.cropFlex.enrollmentFeeVnd)}</dd></div>
       <div><dt>Hạn mức hỗ trợ</dt><dd>{formatVnd(group.cropFlex.supportLimitVnd)}</dd></div>
@@ -157,9 +162,10 @@ export default function ElectronicRentalDetailPage() {
 }
 
 function ElectronicRentalDetail({ contractId, orderCode }) {
+  const { state, hash, key } = useLocation()
   const { can } = useAuth()
-  const { state } = useLocation()
   const endpoint = root + '/' + contractId
+  const signatureDescriptionId = useId()
   const [confirmed, setConfirmed] = useState(false)
   const [dialog, setDialog] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
@@ -173,11 +179,24 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
   const pay = useApiQuery(endpoint + '/payments', signal => api.request(endpoint + '/payments', { signal }), Boolean(query.data), 5000)
   const row = query.data
   const tenant = useApiQuery(endpoint + '/tenant', signal => api.request(endpoint + '/tenant', { signal }), Boolean(row?.requestId))
+  const configuration = useApiQuery(rentalTermsEndpoint, signal => api.request(rentalTermsEndpoint, { signal }),
+    Boolean(row?.admin && !row.document))
   const versions = useApiQuery(endpoint + '/document-history', signal => api.request(endpoint + '/document-history', { signal }), Boolean(row?.admin))
   const acceptancePath = row?.jobId ? '/api/installation-acceptances/' + row.jobId : null
   const acceptance = useApiQuery(acceptancePath + ':' + row?.acceptanceId,
     signal => api.request(acceptancePath, { signal, query: { roundId: row.acceptanceId } }),
     Boolean(acceptancePath && row?.acceptanceId && row?.admin && row?.cancellation))
+  const sectionReady = Boolean(row && (hash === '#tong-quan-hop-dong' || (hash === '#thong-tin-ben-thue' && row.requestId)))
+  useEffect(() => {
+    if (!sectionReady) return
+    const frame = requestAnimationFrame(() => {
+      const section = document.getElementById(hash.slice(1))
+      section?.focus({ preventScroll: true })
+      section?.scrollIntoView({ block: 'start' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [hash, key, sectionReady])
+
   async function run(action, body) {
     setBusy(true); setError(''); setCancelError('')
     try {
@@ -215,6 +234,9 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
   const canRetry = row?.admin && row.canCheckout && !cancelled && !historical && !pay.loading && !pay.error &&
     ['LINK_CREATION_FAILED', 'FAILED', 'EXPIRED'].includes(stage)
   const pdfPath = row?.document && '/documents/' + row.document.version
+  function closeSignatureDialog() {
+    if (!busy) setDialog(false)
+  }
   return <div className="app-ui electronic-rental-detail" data-ui>
     <PageHeader title={orderCode ? 'Chi tiết thanh toán tiền thuê' : 'Chi tiết hợp đồng HĐ-' + contractId}
       breadcrumbs={[orderCode ? { to: state?.paymentList ?? '/app/payments', label: 'Quản lý thanh toán' }
@@ -223,8 +245,19 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
     <ApiState vietnamese {...query} />
     {error && <p role="alert">{error}</p>}
     {row && <>
-      <SectionCard title={row.snapshot.farmName} actions={<StatusBadge status={row.status} label={labels[row.status]} />}>
+      <SectionCard id="tong-quan-hop-dong" tabIndex={-1} title={row.snapshot.farmName}
+        actions={<StatusBadge status={row.status} label={labels[row.status]} />}
+        footer={!orderCode && row.requestId && can(P.INSTALLATIONS_VIEW) ? <Link className={primaryButton}
+          to={'/app/installation-requests/' + row.requestId}>
+          Chuyển đến yêu cầu lắp đặt <Icon name="arrowRight" size={16} />
+        </Link> : null}>
         <p>HĐ-{row.id} · {row.snapshot.address}</p>
+        <dl className="farm-detail-grid">
+          <div><dt>Khách hàng</dt><dd>{row.snapshot.customerName}</dd></div>
+          {row.snapshot.email && <div><dt>Email</dt><dd>{row.snapshot.email}</dd></div>}
+          {row.document && <div><dt>Ngày phát hành</dt><dd>{displayVietnameseTime(row.document.publishedAt)}</dd></div>}
+          {row.document?.acceptedAt && <div><dt>Ngày xác nhận</dt><dd>{displayVietnameseTime(row.document.acceptedAt)}</dd></div>}
+        </dl>
         <ContractProgress row={row} />
         {!orderCode && row.status === 'ACTIVE' && can(P.INCIDENTS_CREATE) &&
           <Link to={'/app/device-incidents/new?electronicRentalId=' + row.id}>Báo sự cố thiết bị thuê</Link>}
@@ -253,12 +286,12 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
         </div>
         {pay.data?.length > 0 && <details className="rental-equipment-group">
           <summary>Lịch sử giao dịch</summary>
-          <ul>{pay.data.map(payment => <li key={payment.orderCode}>#{payment.orderCode} · {formatVnd(payment.amountVnd)} · {rentalPaymentLabels[payment.status] ?? payment.status}
-            {payment.actualLinkExpiresAt && ' · Hạn liên kết ' + displayVietnameseTime(payment.actualLinkExpiresAt)}</li>)}</ul>
+          <ul>{pay.data.map(payment => <li key={payment.orderCode}>#{payment.orderCode} · {formatVnd(payment.amountVnd)} · {rentalPaymentLabels[payment.status] ?? 'Không xác định'}
+            {payment.actualLinkExpiresAt && ' · Hạn link ' + displayVietnameseTime(payment.actualLinkExpiresAt)}</li>)}</ul>
         </details>}
       </SectionCard>}
       {cancelled && <RentalRetrieval row={row} acceptance={acceptance.data} />}
-      {row.requestId && <SectionCard title="Thông tin bên thuê">
+      {row.requestId && <SectionCard id="thong-tin-ben-thue" tabIndex={-1} title="Bên B · Bên thuê dịch vụ">
         <ApiState vietnamese {...tenant} />
         {tenant.data?.details && <TenantDetails key={contractId + ':' + tenant.data.revision + ':' + tenant.data.status}
           profile={tenant.data} admin={row.admin} locked={Boolean(row.document)}
@@ -282,6 +315,8 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
       <SectionCard title="Giá trị hợp đồng">
         <p>{row.snapshot.customerName} · {row.snapshot.address}</p>
         <dl className="rental-finance">
+          <div><dt>Tổng tiền thuê thiết bị</dt><dd>{formatVnd(row.rentalVnd)}</dd></div>
+          <div><dt>Phí CropFlex</dt><dd>{formatVnd(row.cropFlexVnd)}</dd></div>
           <div className="rental-finance-total"><dt>Tổng giá trị hợp đồng</dt><dd>{formatVnd(row.rentalVnd + row.cropFlexVnd)}</dd></div>
           <div><dt>Đã thanh toán cọc</dt><dd>{formatVnd(row.depositVnd)}</dd></div>
           <div><dt>Đã thanh toán CropFlex</dt><dd>{formatVnd(row.cropFlexVnd)}</dd></div>
@@ -315,7 +350,9 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
         <RentalCropConversionLinks contractId={row.id} /><RentalSupplementLinks contractId={row.id} /><ZoneExpansionLinks contractId={row.id} /></>}
       <SectionCard title="Tài liệu hợp đồng">
         {pdfPath ? <>
-          <p>Hợp đồng thuê thiết bị IoT.pdf · HĐ-{contractId} · Phiên bản {row.document.version}</p>
+          <p>Hợp đồng thuê thiết bị IoT.pdf · HĐ-{contractId} · Tài liệu phiên bản {row.document.version} · Điều khoản phiên bản {row.document.termsVersionId}</p>
+          <p>{row.document.acceptedAt ? 'FarmOwner đã xác nhận hợp đồng.' : 'Đã phát hành PDF · Chờ FarmOwner xác nhận.'}</p>
+          <p>Thông tin Bên A và điều khoản áp dụng được lưu trong PDF đã phát hành.</p>
           <div className="rental-document-actions">
             <button className={actionButton} type="button" onClick={() => file(pdfPath)}><Icon name="eye" size={16} /> Xem hợp đồng</button>
             <button className={actionButton} type="button" onClick={() => file(pdfPath, 'hop-dong-' + contractId + '.pdf')}><Icon name="download" size={16} /> Tải PDF</button>
@@ -323,7 +360,29 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           {row.document.acceptedAt && <p>Đã xác nhận lúc {displayVietnameseTime(row.document.acceptedAt)} · <button type="button" onClick={() => file(pdfPath + '?confirmation=true')}>Xem xác nhận điện tử</button></p>}
           {row.activatedAt && !tenant.data?.revision && <button type="button" onClick={() => file('/activation-document')}>Xem xác nhận kích hoạt</button>}
         </> : row.admin ? <>
-          <p>{!row.requestId ? 'Cần xác nhận hồ sơ đã thanh toán để liên kết chủ trang trại.' : !row.canPublish ? 'Cần hoàn thiện cấu hình doanh nghiệp và điều khoản.' : 'Có thể phát hành bản PDF để khách hàng xác nhận.'}</p>
+          <p>Chưa phát hành PDF · Chưa xác nhận hợp đồng.</p>
+          <ApiState vietnamese {...configuration} />
+          {!configuration.loading && !configuration.error && (configuration.data ? <>
+            <p>Điều khoản đang áp dụng · Phiên bản #{configuration.data.id}</p>
+            <details className="rental-equipment-group">
+              <summary>Bên A · Bên cung cấp dịch vụ</summary>
+              <dl className="farm-detail-grid">
+                <div><dt>Tên doanh nghiệp</dt><dd>{configuration.data.company}</dd></div>
+                <div><dt>Địa chỉ</dt><dd>{configuration.data.address}</dd></div>
+                <div><dt>Mã số thuế</dt><dd>{configuration.data.taxId}</dd></div>
+                <div><dt>Người đại diện</dt><dd>{configuration.data.representative}</dd></div>
+                <div><dt>Liên hệ</dt><dd>{configuration.data.contact}</dd></div>
+              </dl>
+            </details>
+          </> : <p>Hệ thống chưa có phiên bản chứa tên doanh nghiệp, địa chỉ, mã số thuế, người đại diện, thông tin liên hệ và điều khoản hợp đồng.</p>)}
+          <div className="rental-document-actions">
+            <Link className={actionButton} to={companySettingsPath}>Cấu hình doanh nghiệp</Link>
+            <Link className={actionButton} to={termsSettingsPath}>Cấu hình điều khoản</Link>
+          </div>
+          {!row.requestId && <p>Cần xác nhận hồ sơ đã thanh toán và liên kết chủ trang trại.</p>}
+          {row.requestId && !tenant.loading && !tenant.error && tenant.data?.status !== 'APPROVED' &&
+            <p>Cần duyệt thông tin bên thuê trước khi phát hành.</p>}
+          {row.canPublish && <p>Có thể phát hành bản PDF để khách hàng xác nhận.</p>}
           {row.canPublish && <button className={primaryButton} type="button" disabled={busy} onClick={() => run('/publish')}>Phát hành hợp đồng</button>}
         </> : <p>Hợp đồng đang chờ phát hành.</p>}
         {row.canConfirm && <div className="management-form">
@@ -363,12 +422,25 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
         </div>
       </form>
     </ManagementDialog>}
-    {dialog && row?.canConfirm && <ManagementDialog title="Xác nhận ký hợp đồng" closeLabel="Đóng" onClose={() => setDialog(false)} closeDisabled={busy}>
-      <p>Bạn đồng ý với phiên bản {row.document.version} của hợp đồng HĐ-{contractId}?</p>
+    {dialog && row?.canConfirm && <ManagementDialog className="rental-signature-dialog" title={<>
+      <span className="rental-signature-dialog__icon" aria-hidden="true">
+        <Icon name="report" size={34} />
+        <Icon name="check" size={18} className="rental-signature-dialog__check" />
+      </span>
+      <span>Xác nhận ký hợp đồng</span>
+    </>} aria-describedby={signatureDescriptionId} closeLabel="Đóng" closeIcon={<Icon name="close" size={24} />}
+      onClose={closeSignatureDialog} closeDisabled={busy}>
+      <p id={signatureDescriptionId}>Bạn đồng ý với phiên bản {row.document.version} của hợp đồng <strong>HĐ-{contractId}</strong>?</p>
       {error && <p role="alert">{error}</p>}
-      <button className={primaryButton} type="button" disabled={busy || !confirmed} onClick={() => run('/confirm', {
-        version: row.document.version, sha256: row.document.sha256, agreed: confirmed,
-      })}>Đồng ý và xác nhận</button>
+      <footer>
+        <button className={actionButton} type="button" disabled={busy} onClick={closeSignatureDialog}>Hủy</button>
+        <button className={primaryButton} type="button" disabled={busy || !confirmed} onClick={() => run('/confirm', {
+          version: row.document.version, sha256: row.document.sha256, agreed: confirmed,
+        })}>
+          <Icon name="edit" size={20} />
+          {busy ? 'Đang xác nhận…' : 'Đồng ý và xác nhận'}
+        </button>
+      </footer>
     </ManagementDialog>}
   </div>
 }
@@ -416,6 +488,7 @@ const tenantStatus = { DRAFT: 'Cần bổ sung', PENDING: 'Chờ quản trị vi
 
 function TenantDetails({ profile, admin, locked, openDocument, run, busy }) {
   const [reason, setReason] = useState('')
+  const [requestingCorrection, setRequestingCorrection] = useState(false)
   const edit = !admin && !locked && ['DRAFT', 'RETURNED'].includes(profile.status)
   return <>
     <p role="status">{tenantStatus[profile.status]}</p>
@@ -439,13 +512,20 @@ function TenantDetails({ profile, admin, locked, openDocument, run, busy }) {
     </dl>}
     {profile.status === 'APPROVED' && openDocument &&
       <button className={actionButton} type="button" onClick={openDocument}>Xem CCCD trên PDF đã phát hành</button>}
-    {admin && profile.status === 'PENDING' && <div className="management-form">
-      <label>Lý do yêu cầu chỉnh sửa<textarea value={reason} maxLength={1000} onChange={event => setReason(event.target.value)} /></label>
+    {admin && profile.status === 'PENDING' && (requestingCorrection ? <form className="management-form" onSubmit={event => {
+      event.preventDefault()
+      if (!busy && reason.trim()) run('/tenant/review', { revision: profile.revision, approve: false, reason: reason.trim() })
+    }}>
+      <label>Lý do yêu cầu chỉnh sửa
+        <textarea autoFocus required value={reason} maxLength={1000} disabled={busy} onChange={event => setReason(event.target.value)} />
+      </label>
       <div className="app-ui-actions">
-        <button className={primaryButton} type="button" disabled={busy} onClick={() => run('/tenant/review', { revision: profile.revision, approve: true })}>Duyệt thông tin</button>
-        <button className={actionButton} type="button" disabled={busy || !reason.trim()} onClick={() => run('/tenant/review',
-          { revision: profile.revision, approve: false, reason })}>Yêu cầu chỉnh sửa</button>
+        <button className={actionButton} type="button" disabled={busy} onClick={() => { setReason(''); setRequestingCorrection(false) }}>Hủy</button>
+        <button className={primaryButton} type="submit" disabled={busy || !reason.trim()}>Gửi yêu cầu chỉnh sửa</button>
       </div>
-    </div>}
+    </form> : <div className="app-ui-actions">
+        <button className={primaryButton} type="button" disabled={busy} onClick={() => run('/tenant/review', { revision: profile.revision, approve: true })}>Duyệt thông tin</button>
+        <button className={actionButton} type="button" disabled={busy} onClick={() => setRequestingCorrection(true)}>Yêu cầu chỉnh sửa</button>
+    </div>)}
   </>
 }

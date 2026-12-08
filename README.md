@@ -101,7 +101,7 @@ npm run lint
 npm run build
 ```
 
-Use `npm run test:mock-data` to validate the isolated fixture selectors.
+Use `npm run test:mock-data` to validate the isolated fixture selectors. UI tests use one isolated fork at a time; this avoids the stalled VM-worker run observed on Windows with Node 26. Long rental-editor interaction scenarios have an explicit 15-second budget; assertions and API payload checks remain enabled.
 
 ### Maintenance schedules
 Administrators can manage `/app/maintenance-schedules`: create/edit/disable recurring service policy, choose a device type or an unreturned rental device, set a responsible technician and inspect generated work. List/search and rental selection are paginated. Conflicts preserve the draft until explicit reload; disabling overdue work does not require a new date. Occurrence history shows the policy/device recorded for each visit and links to its service job. All writes use the backend and its current revision; server authorization remains authoritative. The public-consultation browser scenario exercises the recurring maintenance and service workflow.

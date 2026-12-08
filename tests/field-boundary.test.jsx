@@ -78,7 +78,8 @@ it('previews an outside GPS point, allows confirmation, and releases loading on 
     expect(screen.getByText('Trang trại · 0 điểm')).toBeTruthy()
     expect(outsideChanges).toHaveBeenCalledWith(true)
     expect(screen.queryByRole('button', { name: 'Xác nhận điểm P1' }).disabled).toBe(false)
-    fireEvent.click(collect)
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận điểm P1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Thu thập tọa độ điểm P2' }))
     const [late] = geo.getCurrentPosition.mock.lastCall
     act(() => vi.advanceTimersByTime(15000))
     expect(collect.disabled).toBe(false)

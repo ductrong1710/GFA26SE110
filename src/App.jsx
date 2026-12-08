@@ -17,7 +17,7 @@ import ConsultationsPage, { ConsultationDetailPage } from './pages/app/Consultat
 import { OwnerConsultationsPage, OwnerConsultationDetail, NewGardenConsultation } from './pages/app/OwnerConsultationsPage'
 import ConsultationSurveyPage from './pages/app/ConsultationSurveyPage'
 import InstallationRequestsPage, { InstallationRequestDetailPage, LegacyInstallationDossiersPage, PaidInstallationRequestPage } from './pages/app/InstallationRequestsPage'
-import InstallationJobsPage, { InstallationJobDetailPage } from './pages/app/InstallationJobsPage'
+import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspacePage } from './pages/app/InstallationJobsPage'
 import StockRequestsPage, { StockRequestDetailPage } from './pages/app/StockRequestsPage'
 import DeviceIncidentsPage from './pages/app/DeviceIncidentsPage'
 import ProtectedRoute from './components/app/ProtectedRoute'
@@ -59,6 +59,7 @@ const ZoneExpansionPage = lazy(() => import('./pages/app/ZoneExpansion'))
 const RentalSupplementsPage = lazy(() => import('./pages/app/RentalSupplements'))
 const RentalContractsPage = lazy(() => import('./pages/app/RentalContractsPage'))
 const ElectronicRentalDetailPage = lazy(() => import('./pages/app/ElectronicRentals'))
+const RentalContractSettings = lazy(() => import('./pages/app/RentalContractSettings'))
 const RentalRetrievalsPage = lazy(() => import('./pages/app/RentalRetrievals'))
 
 const NotificationsPage = lazy(() => import('./pages/app/NotificationsPage'))
@@ -66,9 +67,11 @@ const NotificationsPage = lazy(() => import('./pages/app/NotificationsPage'))
 const applicationPages = { notifications: <NotificationsPage />, 'uav-services': <UavServicesPage />, 'my-consultations': <OwnerConsultationsPage />, 'my-consultations/new': <NewGardenConsultation />,
   'device-incidents/new': <DeviceIncidentsPage create />, 'device-incidents/:id': <DeviceIncidentsPage />,
   'my-consultations/:id': <OwnerConsultationDetail />,
+  'system/company': <RentalContractSettings />, 'system/contract-terms': <RentalContractSettings />,
   'installation-reports': <InstallationReportsAdminPage />, 'installation-reports/:jobId/:reportId': <InstallationReportAdminDetailPage />,
+  'installation-jobs/:jobId/devices/:serialId/placement': <InstallationWorkspacePage devicePlacement />,
   'installation-acceptances': <InstallationAcceptanceAdminListPage />, 'installation-acceptances/:jobId': <InstallationAcceptancePage adminList />,
-  'installation-requests/proposals/:proposalId': <PaidInstallationRequestPage />, 'site-visit-calendar': <SiteVisitCalendarPage />, 'crop-seasons': <CropSeasonsPage />, 'crop-support': <CropSupportPage />, 'maintenance-schedules': <MaintenanceSchedulesPage />, 'service-jobs': <ServiceJobsPage />, 'device-incidents': <DeviceIncidentsPage />, 'rental-contracts': <RentalContractsPage />, 'installation-jobs': <InstallationJobsPage />, 'installation-jobs/:jobId': <InstallationJobDetailPage />, 'inventory/stock-requests': <StockRequestsPage />, 'inventory/stock-requests/:reportId': <StockRequestDetailPage />, 'installation-requests': <InstallationRequestsPage />, 'installation-requests/:requestId': <InstallationRequestDetailPage />, 'installation-requests/dossiers': <LegacyInstallationDossiersPage />, consultations: <ConsultationsPage />, 'consultations/:id': <ConsultationDetailPage />, payments: <PaymentsPage />, 'payments/site-visits/:consultationId/:orderCode': <SiteVisitPaymentPage />, 'payments/rental-deposits/:consultationId/:proposalId': <RentalDepositPaymentPage />, 'consultations/:id/survey/edit': <ConsultationSurveyPage edit />, 'consultations/:id/survey/:reportId': <ConsultationSurveyPage />, dashboard: <DashboardPage />, farms: <FarmsPage />, users: <UsersPage />, 'service-pricing': <ServicePricingPage />, 'site-visit-offices': <SiteVisitOfficesPage />, alerts: <AlertsPage />, inventory: <InventoryPage />, 'inventory/:typeId': <InventoryPage />, settings: <SettingsPage />, sensors: <SensorsPage />, 'sensors/:id': <SensorDetailPage />, devices: <DevicesPage />, missions: <MissionsPage />, 'missions/create': <CreateMissionPage />, 'missions/:id': <MissionDetailPage />, sync: <SyncPage />, 'sensor-data': <SensorDataPage />, 'sensor-data/compare-zones': <SensorDataPage compareOnly />, reports: <ReportsPage /> }
+  'installation-requests/proposals/:proposalId': <PaidInstallationRequestPage />, 'site-visit-calendar': <SiteVisitCalendarPage />, 'crop-seasons': <CropSeasonsPage />, 'crop-support': <CropSupportPage />, 'maintenance-schedules': <MaintenanceSchedulesPage />, 'service-jobs': <ServiceJobsPage />, 'device-incidents': <DeviceIncidentsPage />, 'rental-contracts': <RentalContractsPage />, 'installation-jobs': <InstallationJobsPage />, 'installation-jobs/:jobId': <InstallationJobDetailPage />, 'installation-jobs/:jobId/field-workspace': <InstallationWorkspacePage />, 'inventory/stock-requests': <StockRequestsPage />, 'inventory/stock-requests/:reportId': <StockRequestDetailPage />, 'installation-requests': <InstallationRequestsPage />, 'installation-requests/:requestId': <InstallationRequestDetailPage />, 'installation-requests/dossiers': <LegacyInstallationDossiersPage />, consultations: <ConsultationsPage />, 'consultations/:id': <ConsultationDetailPage />, payments: <PaymentsPage />, 'payments/site-visits/:consultationId/:orderCode': <SiteVisitPaymentPage />, 'payments/rental-deposits/:consultationId/:proposalId': <RentalDepositPaymentPage />, 'consultations/:id/survey/edit': <ConsultationSurveyPage edit />, 'consultations/:id/survey/:reportId': <ConsultationSurveyPage />, dashboard: <DashboardPage />, farms: <FarmsPage />, users: <UsersPage />, 'service-pricing': <ServicePricingPage />, 'site-visit-offices': <SiteVisitOfficesPage />, alerts: <AlertsPage />, inventory: <InventoryPage />, 'inventory/:typeId': <InventoryPage />, settings: <SettingsPage />, sensors: <SensorsPage />, 'sensors/:id': <SensorDetailPage />, devices: <DevicesPage />, missions: <MissionsPage />, 'missions/create': <CreateMissionPage />, 'missions/:id': <MissionDetailPage />, sync: <SyncPage />, 'sensor-data': <SensorDataPage />, 'sensor-data/compare-zones': <SensorDataPage compareOnly />, reports: <ReportsPage /> }
 
 export default function App() {
   return <>
@@ -92,7 +95,7 @@ export default function App() {
         <Route element={<OperationsProvider><ManagementProvider><AppShell /></ManagementProvider></OperationsProvider>}>
           <Route index element={<Navigate to="dashboard" replace />} />
           {appRoutes.map(({ path, permissions }) => <Route key={path} path={path} element={
-            <ProtectedRoute permissions={permissions}><Suspense fallback={<p role="status">Đang tải…</p>}>{path === 'installation-jobs/:jobId/acceptance'
+            <ProtectedRoute permissions={permissions}><Suspense fallback={<p role="status">Đang tải dữ liệu...</p>}>{path === 'installation-jobs/:jobId/acceptance'
               ? <InstallationAcceptancePage /> : path.startsWith('rental-supplements')
                 ? <RentalSupplementsPage /> : path.startsWith('zone-expansions/')
                   ? <ZoneExpansionPage /> : path.startsWith('crop-conversions')

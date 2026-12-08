@@ -17,7 +17,7 @@ export function getAdminDashboard(workspace, management, operations) {
       const nodes = operations.sensorNodes.filter(({ zoneId }) => zones.some(({ id }) => id === zoneId))
       return { ...farm, zoneCount: zones.length, sensorCount: nodes.length, onlineCount: nodes.filter(({ status, isActive }) => status === 'ONLINE' && isActive).length }
     }),
-    deviceGroups: [['Thiết bị cảm biến', operations.sensorNodes.filter(({ isActive }) => isActive)], ['Thiết bị bay', operations.uavs], ['Bộ thu dữ liệu', operations.gateways]].map(([name, records]) => ({
+    deviceGroups: [['Nút cảm biến', operations.sensorNodes.filter(({ isActive }) => isActive)], ['Thiết bị bay', operations.uavs], ['Bộ thu dữ liệu', operations.gateways]].map(([name, records]) => ({
       name, total: records.length, offline: records.filter(({ status }) => status !== 'ONLINE').length,
       lowBattery: records.filter(({ batteryPercent }) => batteryPercent != null && batteryPercent <= (management?.settings?.lowBatteryPercent ?? 20)).length,
     })),
@@ -25,15 +25,15 @@ export function getAdminDashboard(workspace, management, operations) {
     activity: [
       ...(management?.activity ?? []).map((event) => ({ ...event, id: `management-${event.id}` })),
       ...(workspace.activity ?? []).map((event) => ({ ...event, id: `local-${event.id}` })),
-      ...currentAlerts.filter(({ acknowledgedByUserId }) => acknowledgedByUserId).map((alert) => ({ id: `alert-${alert.id}`, userId: alert.acknowledgedByUserId, at: alert.acknowledgedAt, title: 'Đã tiếp nhận cảnh báo', description: alert.title })),
+      ...currentAlerts.filter(({ acknowledgedByUserId }) => acknowledgedByUserId).map((alert) => ({ id: `alert-${alert.id}`, userId: alert.acknowledgedByUserId, at: alert.acknowledgedAt, title: 'Cảnh báo đã ghi nhận', description: alert.title })),
     ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-      .map((event) => ({ ...event, userName: directory.find(({ id }) => id === event.userId)?.fullName ?? 'Người dùng chưa xác định' })).slice(0, 6),
+      .map((event) => ({ ...event, userName: directory.find(({ id }) => id === event.userId)?.fullName ?? 'Người dùng không xác định' })).slice(0, 6),
   }
 }
 
 import { missionPlanProgress } from './planning.js'
 export function formatSnapshotAge(timestamp) {
-  if (!timestamp) return 'Chưa có thông tin'
+  if (!timestamp) return 'Không có dữ liệu'
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(timestamp)) / 60000))
   if (minutes < 1) return 'Vừa xong'
   if (minutes < 60) return `${minutes} phút trước`
@@ -76,13 +76,13 @@ export function getFarmOwnerDashboard(farmId, workspace, alertRecords, nodeRecor
   const activity = [
     ...batches.filter(({ acceptedCount }) => acceptedCount > 0).map((batch) => ({
       id: `sync-${batch.id}`, title: 'Đã đồng bộ dữ liệu cảm biến',
-      description: `${batch.acceptedCount} số đo nhận từ ${farmMissions.find(({ id }) => id === batch.missionId).name}.`,
+      description: `Đã nhận ${batch.acceptedCount} kết quả đo từ ${farmMissions.find(({ id }) => id === batch.missionId).name}.`,
       at: batch.completedAt ?? batch.records.filter(({ status }) => status === 'ACCEPTED')
         .map(({ readingId }) => received.find(({ id }) => id === readingId)?.receivedAt)
         .filter(Boolean).sort().at(-1), icon: 'database',
     })),
-    ...farmMissions.filter(({ status }) => status === 'COMPLETED').map((mission) => ({ id: `mission-${mission.id}`, title: 'Nhiệm vụ hoàn tất', description: mission.name, at: mission.completedAt, icon: 'mission' })),
-    ...alertRecords.filter((alert) => alert.farmId === farmId && alert.acknowledgedAt).map((alert) => ({ id: `alert-${alert.id}`, title: 'Đã tiếp nhận cảnh báo', description: alert.title, at: alert.acknowledgedAt, icon: 'check' })),
+    ...farmMissions.filter(({ status }) => status === 'COMPLETED').map((mission) => ({ id: `mission-${mission.id}`, title: 'Đã hoàn thành nhiệm vụ bay', description: mission.name, at: mission.completedAt, icon: 'mission' })),
+    ...alertRecords.filter((alert) => alert.farmId === farmId && alert.acknowledgedAt).map((alert) => ({ id: `alert-${alert.id}`, title: 'Đã ghi nhận cảnh báo', description: alert.title, at: alert.acknowledgedAt, icon: 'check' })),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 7)
   return { farm, zones, nodes, onlineSensors: nodes.filter(({ status, isActive }) => status === 'ONLINE' && isActive).length,
     activeMissionCount: activeMissions.length, currentMission: activeMissions.length ? operations ? {
@@ -92,5 +92,5 @@ export function getFarmOwnerDashboard(farmId, workspace, alertRecords, nodeRecor
       targets: operations.missionTargets.filter(({ missionId }) => missionId === activeMissions[0].id).map((target) => ({ ...target, sensorNode: nodeRecords.find(({ id }) => id === target.sensorNodeId) })),
     } : null : null,
     openAlertCount: openAlerts.length, importantAlerts, environment, activity, latestSyncAt,
-    health: importantAlerts.some(({ severity }) => severity === 'CRITICAL') ? 'Cần chú ý' : openAlerts.length ? 'Cần theo dõi' : nodes.length ? 'Tốt' : 'Chưa có dữ liệu' }
+    health: importantAlerts.some(({ severity }) => severity === 'CRITICAL') ? 'Cần kiểm tra' : openAlerts.length ? 'Cần theo dõi' : nodes.length ? 'Ổn định' : 'Không có dữ liệu' }
 }

@@ -103,8 +103,8 @@ it('shows arrival as a separate waiting state and starts the survey only after c
   const view = render(<SiteVisitWorkProgressPanel consultationId={1} visit={visit} editable onSaved={onSaved} />)
   rerender = view.rerender
   expect(screen.getByText('Đã đến, chờ khảo sát')).toBeTruthy()
-  expect(screen.getByText('Thời gian chờ bắt đầu khảo sát')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu khảo sát' }))
+  expect(screen.getByText('Thời gian chờ khảo sát')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu khảo sát →' }))
   expect(screen.getByText('Bạn xác nhận khách hàng đã sẵn sàng và đồng ý bắt đầu khảo sát tại trang trại?')).toBeTruthy()
   fireEvent.click(screen.getAllByRole('button', { name: 'Bắt đầu khảo sát' }).at(-1))
   await screen.findByText('Mở biểu mẫu từ thẻ Khảo sát và đề xuất thiết bị.')
@@ -119,7 +119,8 @@ it('shows early arrival and live survey duration from stored timestamps', () => 
     surveyStartedAt: '2026-11-28T09:30:00.000Z',
   }, '2026-11-28T10:05:00.000Z')
   render(<SiteVisitWorkProgressPanel consultationId={1} visit={visit} />)
-  expect(screen.getByText('Đến sớm 8 giờ 1 phút 0 giây')).toBeTruthy()
+  expect(screen.getByText('Đến sớm')).toBeTruthy()
+  expect(screen.getByText('8 giờ 1 phút 0 giây')).toBeTruthy()
   expect(screen.getByText('00:30:00')).toBeTruthy()
   expect(screen.getByText('00:35:00')).toBeTruthy()
   expect(screen.queryByText('Thời gian còn lại đến lịch hẹn')).toBeNull()

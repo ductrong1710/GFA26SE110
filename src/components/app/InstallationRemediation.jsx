@@ -57,7 +57,7 @@ export default function InstallationRemediation({ jobId, revision, canWork, visi
             <span>
               <strong>{item.name}</strong>
               <small>{item.zone?.name} · SKU {item.sensor.sku} · số sê-ri {item.sensor.serial}</small>
-              <small>{reasons[item.result.status] ?? item.result.status}
+              <small>{reasons[item.result.status] ?? 'Không xác định'}
                 {item.device.positionConfirmed && ' · ' + item.sensor.latitude + ', ' + item.sensor.longitude}</small>
             </span>
           </button>
@@ -148,7 +148,7 @@ function RemediationForm({ target, path, revision, ready, unresolvedRecorded, sp
       <p>Lần {target.number} · {target.farmName} · {target.zone?.name}</p>
       <div className="installation-remediation-identifiers">
         <DeviceIdentifier label="Số sê-ri" value={target.sensor.serial} />
-        <DeviceIdentifier label="Bộ thu cảm biến" value={target.gateway} />
+        <DeviceIdentifier label="Bộ thu dữ liệu cảm biến" value={target.gateway} />
       </div>
       {testReason && <p><strong>Kết quả kiểm thử</strong> · {testReason}</p>}
       {gaps.length > 0 && <p>Chưa có số đo hợp lệ · {gaps.join(', ')}</p>}

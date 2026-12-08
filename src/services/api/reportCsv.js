@@ -10,8 +10,8 @@ export function csvCell(value) {
   return `"${safe.replaceAll('"', '""')}"`
 }
 export function reportCsv(report, role) {
-  if (report.role !== role || !hasBackendPermission(role, PERMISSIONS.REPORTS_GENERATE) || !REPORT_TYPES.some(type => type.id === report.type)) throw new Error('Vai trò hiện tại không được xuất báo cáo này.')
-  const rows = [['Báo cáo', report.title], ['Nông trại', report.farm], ['Khu vực', report.zone], ['Từ (giờ Việt Nam UTC+7)', report.filters.from], ['Đến (giờ Việt Nam UTC+7)', report.filters.to], ['Thời điểm dữ liệu (UTC)', report.snapshotAt], [], ['Tổng hợp', 'Giá trị'], ...report.kpis]
+  if (report.role !== role || !hasBackendPermission(role, PERMISSIONS.REPORTS_GENERATE) || !REPORT_TYPES.some(type => type.id === report.type)) throw new Error('Vai trò hiện tại chưa được cấp quyền xuất báo cáo này.')
+  const rows = [['Báo cáo', report.title], ['Nông trại', report.farm], ['Khu vực', report.zone], ['Từ (giờ Việt Nam UTC+7)', report.filters.from], ['Đến (giờ Việt Nam UTC+7)', report.filters.to], ['Thời điểm lấy dữ liệu (UTC)', report.snapshotAt], [], ['Tổng hợp', 'Giá trị'], ...report.kpis]
   for (const item of [...report.tables, ...(report.detail ? [report.detail] : [])]) {
     rows.push([], [item.title], item.columns.map(({ header }) => header), ...item.rows.map((row) => item.columns.map(({ key }) => row[key])))
   }

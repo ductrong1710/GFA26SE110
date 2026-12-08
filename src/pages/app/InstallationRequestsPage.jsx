@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Tabs } from 'antd'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
@@ -14,6 +15,7 @@ import { ROLES } from '../../config/roles'
 import JobAssignmentForm, { InstallationTripTimes } from '../../components/app/JobAssignmentForm'
 import { DataTable, FilterBar, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
 import { displayVietnameseTime, formatVnd } from '../../utils/display'
+import '../../styles/installation-request-detail.css'
 
 const listPath = '/app/installation-requests'
 const apiPath = '/api/installation-requests'
@@ -22,11 +24,11 @@ const labels = {
   WAITING_CONFIRMATION: 'Chờ xác nhận hồ sơ lắp đặt',
   WAITING_CONTRACT_SIGNATURE: 'Chờ khách hàng xác nhận hợp đồng',
   READY_TO_ASSIGN: 'Chờ phân công', SUBMITTED: 'Chờ duyệt', RETURNED: 'Đã trả lại', ASSIGNED: 'Đã phân công',
-  PENDING_ACCEPTANCE: 'Chờ kỹ thuật viên tiếp nhận', ACCEPTED: 'Đã tiếp nhận – Chờ chuẩn bị thiết bị',
+  PENDING_ACCEPTANCE: 'Chờ tiếp nhận', ACCEPTED: 'Đã tiếp nhận – Chờ chuẩn bị thiết bị',
   DECLINED: 'Đã từ chối – Chờ phân công lại', ACCEPTANCE_EXPIRED: 'Quá hạn – Chờ phân công lại',
   IN_PROGRESS: 'Đang lắp đặt', REPORT_SUBMITTED: 'Đã nộp báo cáo', OWNER_CONFIRMED: 'Khách hàng đã xác nhận',
   APPROVED: 'Đã nghiệm thu', REWORK: 'Cần chỉnh sửa',
-  STOCK_REVIEW: 'Chờ duyệt xuất kho', READY_TO_TRAVEL: 'Sẵn sàng di chuyển',
+  STOCK_REVIEW: 'Chờ duyệt xuất kho', AWAITING_DEVICE_RECEIPT: 'Chờ nhận thiết bị', READY_TO_TRAVEL: 'Sẵn sàng di chuyển',
   TRAVELING: 'Đang di chuyển', AT_FARM: 'Đã đến trang trại', WAITING_SUPPLEMENT: 'Chờ bổ sung thiết bị',
   AWAITING_CUSTOMER_ACCEPTANCE: 'Chờ khách hàng nghiệm thu',
   AWAITING_ACCEPTANCE_RESOLUTION: 'Chờ xử lý phản ánh nghiệm thu',
@@ -113,9 +115,24 @@ export default function InstallationRequestsPage() {
 }
 
 function Facts({ fields }) {
-  return <dl className="consultation-visit__facts">{fields.map(([label, value]) =>
-    <div key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></div>)}</dl>
+  return <dl className="installation-request-facts">{fields.map(([label, value, icon]) =>
+    <div key={label}><dt>{label}</dt><dd>{icon && <span className="installation-request-fact-icon">
+      <Icon name={icon} size={15} /></span>}{value ?? '—'}</dd></div>)}</dl>
 }
+
+function DetailCard({ title, icon, ...props }) {
+  return <SectionCard {...props} title={<span className="installation-request-card-title">
+    <span className="installation-request-card-icon"><Icon name={icon} size={19} /></span>{title}
+  </span>} />
+}
+
+const assignmentSteps = [
+  ['Phân công', []],
+  ['Tiếp nhận', ['ACCEPTED', 'STOCK_REVIEW', 'AWAITING_DEVICE_RECEIPT', 'READY_TO_TRAVEL']],
+  ['Thực hiện', ['TRAVELING', 'AT_FARM', 'IN_PROGRESS', 'WAITING_SUPPLEMENT', 'REPORT_SUBMITTED', 'REWORK',
+    'AWAITING_CUSTOMER_ACCEPTANCE', 'AWAITING_ACCEPTANCE_RESOLUTION']],
+  ['Hoàn thành', ['APPROVED', 'OWNER_CONFIRMED', 'AWAITING_CONTRACT_CONFIRMATION', 'AWAITING_RENTAL_BALANCE']],
+]
 
 export function PaidInstallationRequestPage() {
   const { proposalId } = useParams()
@@ -137,7 +154,7 @@ export function InstallationRequestDetailPage() {
 }
 
 function InstallationRequestDetail({ requestId }) {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const { can } = useAuth()
   const [note, setNote] = useState('')
   const [pending, setPending] = useState(false)
@@ -154,6 +171,20 @@ function InstallationRequestDetail({ requestId }) {
   const contractGate = useApiQuery('installation-contract:' + requestId,
     signal => api.request('/api/electronic-rentals/assignment/' + requestId, { signal }),
     reviewer && Boolean(request?.requiresAcceptance) && !request.cropConversionEstimateId && !assignment, 5000)
+  const listFilters = new URLSearchParams(params)
+  listFilters.delete('section')
+  const backPath = withFilters(listPath, listFilters)
+  const section = params.get('section')
+  const activeTab = ['assignment', 'records', 'history'].includes(section) ? section
+    : request?.status === 'SUBMITTED' || request?.status === 'RETURNED' ? 'records' : 'assignment'
+  const jobStatus = job?.status ?? assignment?.status
+  const needsContract = request?.requiresAcceptance && !request.cropConversionEstimateId && !assignment && !contractGate.data?.canAssign
+  const contractPending = reviewer && needsContract
+  const status = jobStatus ?? (needsContract && !request.zoneExpansionId ? 'WAITING_CONTRACT_SIGNATURE' : null)
+  const canAssign = reviewer && request?.status === 'APPROVED' && (assignment ? job && assignable.includes(job.status)
+    : request.cropConversionEstimateId || !request.requiresAcceptance || contractGate.data?.canAssign)
+  const technicianName = (job?.technicianName ?? assignment?.technicianName)?.trim()
+  const currentStep = Math.max(0, assignmentSteps.findIndex(([, statuses]) => statuses.includes(jobStatus)))
 
   async function review(event) {
     event.preventDefault()
@@ -169,34 +200,91 @@ function InstallationRequestDetail({ requestId }) {
   }
 
   function assignmentSaved(row) {
-    query.replaceData({ ...request, assignment: { id: row.id, technicianName: row.technicianName } })
+    query.replaceData({ ...request, assignment: { id: row.id, technicianName: row.technicianName, status: row.status } })
     if (assignment?.id === row.id) jobQuery.replaceData(row)
     setNotice(request.requiresAcceptance ? 'Đã phân công. Chờ kỹ thuật viên tiếp nhận.' : 'Đã lưu phân công kỹ thuật viên.')
   }
 
-  return <div className="consultation-dashboard">
-    <Breadcrumb parents={[{ to: withFilters(listPath, params), label: 'Yêu cầu lắp đặt' }]} current={title} />
-    <PageHeader title={title} actions={request && badge(request.status, job?.status ?? assignment?.status ??
-      (!request.zoneExpansionId && !request.cropConversionEstimateId && request.requiresAcceptance && !assignment && !contractGate.data?.canAssign ? 'WAITING_CONTRACT_SIGNATURE' : null))} />
+  return <div className="app-ui installation-request-detail">
+    <Breadcrumb parents={[{ to: backPath, label: 'Yêu cầu lắp đặt' }]} current={title} />
+    <PageHeader className="installation-request-heading" title={title} />
     {!validId(requestId) && <p role="alert">Mã yêu cầu lắp đặt không hợp lệ.</p>}
     <ApiState vietnamese {...query} error={errorText(query.error, 'Không thể tải chi tiết yêu cầu lắp đặt.')} />
     {notice && <p role="status">{notice}</p>}
-    {request && <>
-      <div className="app-ui-grid">
-        <SectionCard title="Khách hàng"><Facts fields={[
+    {request && <div className="installation-request-sheet">
+      <section className="installation-request-progress" aria-label="Trạng thái công việc">
+        <ol className="installation-request-steps">
+          {assignmentSteps.map(([label], index) => <li key={label} aria-current={currentStep === index ? 'step' : undefined}
+            data-complete={index < currentStep}><span className="installation-request-step-dot" aria-hidden="true" /><span>{label}</span></li>)}
+        </ol>
+      </section>
+      <DetailCard className="installation-request-summary" title="Thông tin yêu cầu" icon="report">
+        <Facts fields={[
+          ['Loại công việc', request.zoneExpansionId ? 'Lắp đặt khu vực mới' : request.rentalSupplementId
+            ? 'Lắp đặt thiết bị bổ sung' : request.cropConversionId ? 'Lắp đặt khi chuyển đổi cây trồng' : 'Lắp đặt thiết bị', 'settings'],
+          ['Trang trại', request.farmName ?? ('#' + request.farmId), 'home'],
+          ['Phân công', technicianName || 'Chưa phân công kỹ thuật viên', 'userCheck'],
+          ['Trạng thái', badge(request.status, status)],
+        ]} />
+        {((canAssign && activeTab !== 'assignment') || (assignment?.id && can(P.INSTALLATION_JOBS_VIEW))) && <div className="installation-request-summary-actions">
+          {canAssign && activeTab !== 'assignment' && <a className="app-ui-button app-ui-button--primary" href="#installation-assignment"
+            onClick={event => {
+              event.preventDefault()
+              setParams(previous => {
+                const next = new URLSearchParams(previous)
+                next.set('section', 'assignment')
+                return next
+              })
+            }}>Phân công KTV</a>}
+          {assignment?.id && can(P.INSTALLATION_JOBS_VIEW) && <Link className="app-ui-button" to={'/app/installation-jobs/' + assignment.id}>Xem công việc</Link>}
+        </div>}
+      </DetailCard>
+      <Tabs className="installation-request-tabs" activeKey={activeTab} animated={false} destroyOnHidden={false}
+        onChange={key => setParams(previous => {
+          const next = new URLSearchParams(previous)
+          next.set('section', key)
+          return next
+        })} items={[
+        { key: 'assignment', label: 'Lịch và phân công', children: <div className="installation-request-workspace">
+        <DetailCard id="installation-assignment" tabIndex={-1} className="installation-request-assignment" title="Nội dung phân công" icon="clipboardList">
+          <ApiState vietnamese {...jobQuery} error={errorText(jobQuery.error, 'Không thể tải thông tin phân công.')} />
+          {contractPending && <p>{contractGate.error?.message ?? (contractGate.loading ? 'Đang kiểm tra điều kiện triển khai…' : request.zoneExpansionId ? 'Cần xác nhận báo giá dự kiến và giữ kho hợp lệ.' : 'Khách hàng cần xác nhận hợp đồng trước khi phân công.')}
+            {contractGate.data?.contractId && <> <Link to={'/app/rental-contracts/electronic/' + contractGate.data.contractId}>Xem hợp đồng</Link></>}</p>}
+          {job && <details className="installation-request-saved-trip">
+            <summary>Lịch công tác đã lưu</summary>
+            <Facts fields={[['Giờ hẹn đã lưu', date(job.scheduledAt)], ['Hạn tiếp nhận', date(job.acceptanceDeadlineAt)]]} />
+            {job.trip && <InstallationTripTimes trip={job.trip} />}
+          </details>}
+          {canAssign && <JobAssignmentForm key={job ? job.id + ':' + job.revision : request.id} requestId={request.id} job={job}
+            vietnamese compact farmAddress={request.farmLocation} requiresAcceptance={request.requiresAcceptance}
+            requestedInstallationAt={request.requestedInstallationAt} onSaved={assignmentSaved} />}
+          {!job?.trip && !canAssign && !contractPending && !jobQuery.loading && !jobQuery.error && <p>
+            {job ? labels[jobStatus] ?? 'Đã ghi nhận phân công.' : reviewer && request.status !== 'APPROVED'
+              ? 'Yêu cầu cần được duyệt trước khi phân công.' : 'Chưa có nội dung phân công.'}
+          </p>}
+        </DetailCard>
+      </div> },
+      { key: 'history', label: 'Lịch sử', children: <DetailCard title="Lịch sử phân công" icon="history">
+        {job?.history?.length ? <DataTable vietnamese caption="Lịch sử phân công" rows={job.history} columns={[
+          { key: 'action', header: 'Thao tác', render: value => actions[value] ?? 'Cập nhật nhiệm vụ' },
+          { key: 'createdAt', header: 'Thời điểm', render: date },
+          { key: 'technicianId', header: 'Kỹ thuật viên', render: value => value ? '#' + value : '—' },
+          { key: 'scheduledAt', header: 'Lịch lắp đặt', render: date }, { key: 'note', header: 'Ghi chú' },
+        ]} /> : !jobQuery.loading && !jobQuery.error && <div className="installation-request-empty"><Icon name="clipboardList" size={26} />Chưa có lịch sử phân công.</div>}
+      </DetailCard> },
+      { key: 'records', label: 'Hồ sơ và thiết bị', children: <div className="installation-request-tab-content">
+      <div className="installation-request-records">
+        <DetailCard title="Khách hàng và hồ sơ" icon="phone"><Facts fields={[
           ['Họ và tên', request.customerName ?? ('#' + request.ownerId)], ['Số điện thoại', request.phone], ['Email', request.email],
-        ]} /></SectionCard>
-        <SectionCard title="Trang trại"><Facts fields={[
-          ['Tên trang trại', request.farmName ?? ('#' + request.farmId)], ['Địa chỉ', request.farmLocation],
-          ['Lịch lắp đặt đề nghị', date(request.requestedInstallationAt)], request.zoneExpansionId
-            ? ['Thuê cho khu vực mới', <Link to={'/app/zone-expansions/' + request.zoneExpansionId}>#{request.zoneExpansionId}</Link>]
+          request.zoneExpansionId
+            ? ['Thuê cho khu vực mới', <Link key="zone-expansion" to={'/app/zone-expansions/' + request.zoneExpansionId}>#{request.zoneExpansionId}</Link>]
             : request.rentalSupplementId
-            ? ['Yêu cầu thuê bổ sung', <Link to={'/app/rental-supplements/' + request.rentalSupplementId}>#{request.rentalSupplementId}</Link>]
-            : request.cropConversionId ? ['Chuyển đổi cây trồng', <Link to={'/app/crop-conversions/' + request.cropConversionId}>#{request.cropConversionId}</Link>]
-            : ['Hồ sơ tư vấn', can(P.CONSULTATIONS_VIEW)
-              ? <Link to={'/app/consultations/' + request.consultationId}>Tư vấn #{request.consultationId}</Link> : '#' + request.consultationId],
-        ]} /></SectionCard>
-        <SectionCard title="Xác nhận thanh toán">
+            ? ['Yêu cầu thuê bổ sung', <Link key="supplement" to={'/app/rental-supplements/' + request.rentalSupplementId}>#{request.rentalSupplementId}</Link>]
+            : request.cropConversionId ? ['Chuyển đổi cây trồng', <Link key="crop-conversion" to={'/app/crop-conversions/' + request.cropConversionId}>#{request.cropConversionId}</Link>]
+            : ['Hồ sơ tư vấn', request.consultationId && (can(P.CONSULTATIONS_VIEW)
+              ? <Link key="consultation" to={'/app/consultations/' + request.consultationId}>Tư vấn #{request.consultationId}</Link> : '#' + request.consultationId)],
+        ]} /></DetailCard>
+        <DetailCard title="Xác nhận thanh toán" icon="check">
           {request.cropConversionId ? <p>Quyết toán trên hồ sơ chuyển cây sau khi nghiệm thu.</p>
             : request.zoneExpansionId ? <p>Thanh toán tiền thuê sau khi khách hàng nghiệm thu và xác nhận báo giá chính thức.</p> : request.payment ? <Facts fields={[
             ['Trạng thái', 'Đã thanh toán qua PayOS'], ['Số tiền đã thanh toán', formatVnd(request.payment.amountPaidVnd)],
@@ -206,46 +294,19 @@ function InstallationRequestDetail({ requestId }) {
               ['Thời điểm xác nhận', date(request.depositConfirmedAt)]]} />
               <EvidenceImages vietnamese images={request.depositBills} />
           </>}
-        </SectionCard>
-      </div>
-      <div className="app-ui-grid">
-        <SectionCard title="Khu vực và thiết bị cần lắp">
+        </DetailCard>
+        <DetailCard title="Khu vực và thiết bị cần lắp" icon="mapPin">
           {(request.zones?.length ? request.zones : [{ id: null, name: null, rentalMonths: request.rentalMonths }]).map(zone =>
-            <section key={zone.id ?? 'legacy'}>
+            <section className="installation-request-zone" key={zone.id ?? 'legacy'}>
               {zone.name && <h3>{zone.name}</h3>}
               <p>Thời hạn thuê {zone.rentalMonths != null ? zone.rentalMonths + ' tháng' : 'chưa ghi nhận'}</p>
               <ul>{(request.lines ?? []).filter(line => zone.id == null || line.surveyZoneId === zone.id).map(line =>
                 <li key={line.id}>{line.quantity} × {line.productName || line.deviceType}
                   {line.installationLocation && ' · ' + line.installationLocation}</li>)}</ul>
             </section>)}
-        </SectionCard>
-        <SectionCard title="Lịch và phân công kỹ thuật viên">
-          <ApiState vietnamese {...jobQuery} error={errorText(jobQuery.error, 'Không thể tải thông tin phân công.')} />
-          {job && <>
-            <Facts fields={[['Kỹ thuật viên', job.technicianName ?? assignment?.technicianName],
-              ['Trạng thái tiếp nhận', labels[job.status]], ['Lịch lắp đặt', date(job.scheduledAt)],
-              ['Hạn tiếp nhận', date(job.acceptanceDeadlineAt)]]} />
-            {job.trip && <InstallationTripTimes trip={job.trip} />}
-          </>}
-          {reviewer && request.requiresAcceptance && !request.cropConversionEstimateId && !assignment && !contractGate.data?.canAssign &&
-            <p>{contractGate.error?.message ?? (contractGate.loading ? 'Đang kiểm tra điều kiện triển khai…' : request.zoneExpansionId ? 'Cần xác nhận báo giá dự kiến và giữ kho hợp lệ.' : 'Khách hàng cần xác nhận hợp đồng trước khi phân công.')}
-              {contractGate.data?.contractId && <> <Link to={'/app/rental-contracts/electronic/' + contractGate.data.contractId}>Xem hợp đồng</Link></>}</p>}
-          {reviewer && request.status === 'APPROVED' && (assignment ? job && assignable.includes(job.status)
-            : request.cropConversionEstimateId || !request.requiresAcceptance || contractGate.data?.canAssign) &&
-            <JobAssignmentForm key={job ? job.id + ':' + job.revision : request.id} requestId={request.id} job={job}
-              vietnamese requiresAcceptance={request.requiresAcceptance} requestedInstallationAt={request.requestedInstallationAt} onSaved={assignmentSaved} />}
-          {!reviewer && !assignment && <p>Chưa phân công kỹ thuật viên.</p>}
-        </SectionCard>
+        </DetailCard>
       </div>
-      <SectionCard title="Lịch sử phân công">
-        {job?.history?.length ? <DataTable vietnamese caption="Lịch sử phân công" rows={job.history} columns={[
-          { key: 'action', header: 'Thao tác', render: value => actions[value] ?? 'Cập nhật nhiệm vụ' },
-          { key: 'createdAt', header: 'Thời điểm', render: date },
-          { key: 'technicianId', header: 'Kỹ thuật viên', render: value => value ? '#' + value : '—' },
-          { key: 'scheduledAt', header: 'Lịch lắp đặt', render: date }, { key: 'note', header: 'Ghi chú' },
-        ]} /> : !jobQuery.loading && !jobQuery.error && <p>Chưa có lịch sử phân công.</p>}
-      </SectionCard>
-      {(request.reviewedAt || request.status !== 'APPROVED') && <SectionCard title="Duyệt yêu cầu">
+      {(request.reviewedAt || request.status !== 'APPROVED') && <DetailCard title="Duyệt yêu cầu" icon="clipboard">
         {request.reviewedAt && <p>Đã xử lý lúc {date(request.reviewedAt)}{request.reviewNote && ' · ' + request.reviewNote}</p>}
         {request.status === 'RETURNED' && <p>Kỹ sư phụ trách cập nhật phương án và gửi lại sau khi khách hàng xác nhận.</p>}
         {reviewer && request.status === 'SUBMITTED' && <form className="management-form" onSubmit={review}>
@@ -256,8 +317,10 @@ function InstallationRequestDetail({ requestId }) {
           <button className="app-ui-button" type="submit" value="return">Trả lại để chỉnh sửa</button></fieldset>
         </form>}
         {error && <p role="alert">{error}</p>}
-      </SectionCard>}
-    </>}
+      </DetailCard>}
+      </div> },
+      ]} />
+    </div>}
   </div>
 }
 

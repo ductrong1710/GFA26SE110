@@ -1,4 +1,3 @@
-import { displayStatus } from '../../utils/vietnamese.js'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
@@ -6,6 +5,8 @@ import { useApiQuery } from '../../services/api/useApiQuery'
 import { useAuth } from '../../context/AuthContext'
 import { PERMISSIONS as P } from '../../config/permissions'
 import ApiState from '../../components/app/ApiState'
+import { operationHistoryLabels } from '../../config/operationLabels'
+import { getStatusLabel } from '../../components/app/ui/uiState'
 import { DataTable, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
 import { displayTime, parseVietnamDateTime, vietnamDateTimeInput } from '../../utils/display'
 import { ElectronicRentalList } from './ElectronicRentals'
@@ -46,11 +47,11 @@ export default function RentalContractsPage() {
       if (values.action === 'confirm-start') body.startAt = parseVietnamDateTime(values.startAt).toISOString()
       if (values.action === 'extend') {
         const end = parseVietnamDateTime(values.endAt)
-        if (!Number.isFinite(end.getTime()) || end <= new Date(selected.endAt)) throw new Error('Chọn ngày kết thúc thuê sau ngày hiện tại của hợp đồng.')
+        if (!Number.isFinite(end.getTime()) || end <= new Date(selected.endAt)) throw new Error('Chọn ngày kết thúc thuê mới sau ngày kết thúc hiện tại.')
         body.endAt = end.toISOString()
       }
       if (values.action === 'end') {
-        if (!values.devicesReturned) throw new Error('Xác nhận đã nhận lại toàn bộ thiết bị trước khi kết thúc hợp đồng.')
+        if (!values.devicesReturned) throw new Error('Xác nhận đã nhận lại toàn bộ thiết bị đã gán trước khi kết thúc hợp đồng.')
         body.devicesReturned = true
       }
       select(await api.request(`/api/rental-contracts/${selected.id}/${values.action}`, { method: 'POST', body,
@@ -65,31 +66,30 @@ export default function RentalContractsPage() {
     {selected && <SectionCard title={`Hợp đồng thuê #${selected.id}`} actions={<StatusBadge status={selected.status} />}>
       <dl><dt>Nông trại</dt><dd>#{selected.farmId}</dd><dt>Chủ nông trại</dt><dd>#{selected.ownerId}</dd><dt>Công việc lắp đặt</dt><dd>#{selected.installationJobId}</dd>
         <dt>Bắt đầu thuê</dt><dd>{displayTime(selected.startAt)}</dd><dt>Kết thúc thuê</dt><dd>{displayTime(selected.endAt)}</dd></dl>
-      <h3>Thiết bị được giao</h3><ul>{selected.devices.map(device => <li key={device.id}><strong>{device.code} · {device.name}</strong>
-        <p>{device.installationLocation}</p><p>{device.returnedAt ? `Đã trả ${displayTime(device.returnedAt)}` : 'Được giao theo hợp đồng này'}</p>
+      <h3>Thiết bị được gán</h3><ul>{selected.devices.map(device => <li key={device.id}><strong>{device.code} · {device.name}</strong>
+        <p>{device.installationLocation}</p><p>{device.returnedAt ? `Đã hoàn trả ${displayTime(device.returnedAt)}` : 'Đã gán vào hợp đồng này'}</p>
         {can(P.INCIDENTS_CREATE) && !device.returnedAt && selected.status !== 'ENDED' &&
           <Link to={`/app/device-incidents/new?contractId=${selected.id}&assignmentId=${device.id}`}>Báo sự cố thiết bị {device.code}</Link>}</li>)}</ul>
       {can(P.RENTALS_MANAGE) && ['DRAFT', 'ACTIVE', 'EXPIRED'].includes(selected.status) && <form className="management-form" onSubmit={decide} aria-label="Quản lý hợp đồng thuê">
         <fieldset disabled={pending} className="management-form"><legend>Quản lý hợp đồng</legend>
-          <label>Thao tác hợp đồng<select {...field('action')}>
-            {selected.status === 'DRAFT' ? <><option value="activate">Kích hoạt thuê đã thống nhất</option><option value="confirm-start">Xác nhận hoặc đổi ngày bắt đầu thuê</option></> : <option value="extend">Ghi nhận gia hạn đã xác nhận</option>}
-            <option value="end">Kết thúc sau khi trả thiết bị</option>
+          <label>Thao tác với hợp đồng<select {...field('action')}>
+            {selected.status === 'DRAFT' ? <><option value="activate">Kích hoạt hợp đồng đã thống nhất</option><option value="confirm-start">Xác nhận hoặc đổi ngày bắt đầu thuê</option></> : <option value="extend">Ghi nhận gia hạn đã xác nhận</option>}
+            <option value="end">Kết thúc sau khi nhận lại thiết bị</option>
           </select></label>
           {values.action === 'confirm-start' && <label>Ngày bắt đầu thuê đã thống nhất<input type="datetime-local" required {...field('startAt')} /></label>}
-          {values.action === 'activate' && <p>Kích hoạt ngay nếu ngày thuê đã thống nhất và đã đến hạn bắt đầu. Để đặt lịch kích hoạt, chọn “Xác nhận hoặc đổi ngày bắt đầu thuê”.</p>}
-          {values.action === 'extend' && <><p>Ghi nhận gia hạn đã được xác nhận ngoài hệ thống.</p><label>Ngày kết thúc thuê mới<input type="datetime-local" required {...field('endAt')} /></label></>}
-          {values.action === 'end' && <label><input type="checkbox" required checked={values.devicesReturned} onChange={event => setValues({ ...values, devicesReturned: event.target.checked })} />Đã nhận lại toàn bộ thiết bị thực tế</label>}
+          {values.action === 'activate' && <p>Kích hoạt ngay nếu các bên đã thống nhất thời hạn thuê và đã đến ngày bắt đầu. Để lên lịch kích hoạt, chọn “Xác nhận hoặc đổi ngày bắt đầu thuê”.</p>}
+          {values.action === 'extend' && <><p>Nhập thông tin gia hạn đã được các bên xác nhận bên ngoài hệ thống.</p><label>Ngày kết thúc thuê mới<input type="datetime-local" required {...field('endAt')} /></label></>}
+          {values.action === 'end' && <label><input type="checkbox" required checked={values.devicesReturned} onChange={event => setValues({ ...values, devicesReturned: event.target.checked })} />Đã nhận lại toàn bộ thiết bị đã gán</label>}
           <label>Ghi chú quyết định<textarea required maxLength={2000} {...field('note')} /></label>
-          <button type="submit">Lưu thao tác hợp đồng</button>
+          <button type="submit">Lưu thao tác với hợp đồng</button>
         </fieldset>
       </form>}
-      <h3>Lịch sử hợp đồng</h3><ol>{selected.history.map(item => <li key={item.id}><strong>{displayStatus(item.action)}</strong> · {displayTime(item.createdAt)} · {item.userId == null ? 'Hệ thống' : `Người dùng #${item.userId}`}<p>{item.note}</p></li>)}</ol>
+      <h3>Lịch sử hợp đồng</h3><ol>{selected.history.map(item => <li key={item.id}><strong>{operationHistoryLabels[item.action] ?? getStatusLabel(item.action)}</strong> · {displayTime(item.createdAt)} · {item.userId == null ? 'Hệ thống' : `Người dùng #${item.userId}`}<p>{item.note?.replace(/^Automatically activated at agreed rental start\.$/, 'Tự động kích hoạt vào ngày bắt đầu thuê đã thống nhất.').replace(/^Rental period expired; devices remain reserved until recorded retrieval\.$/, 'Hợp đồng đã hết hạn. Thiết bị vẫn được giữ cho hợp đồng cho đến khi ghi nhận thu hồi.')}</p></li>)}</ol>
     </SectionCard>}
     {query.data?.items?.length > 0 && <DataTable caption="Hợp đồng luồng lịch sử" loading={query.loading} rows={query.data?.items ?? []} columns={[
       { key: 'id', header: 'Hợp đồng' }, { key: 'farmId', header: 'Nông trại' }, { key: 'startAt', header: 'Bắt đầu thuê', render: displayTime },
       { key: 'endAt', header: 'Kết thúc thuê', render: displayTime }, { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} /> },
-      { key: 'action', header: 'Thao tác', render: (_, row) => <button disabled={pending}
-        onClick={() => linkedId && Number(linkedId) !== row.id ? setParams({ contractId: row.id }) : open(row.id)}>Mở hợp đồng #{row.id}</button> },
+      { key: 'action', header: 'Thao tác', render: (_, row) => <button disabled={pending} onClick={() => linkedId && Number(linkedId) !== row.id ? setParams({ contractId: row.id }) : open(row.id)}>Mở hợp đồng #{row.id}</button> },
     ]} footer={query.data?.pagination.totalItems > 0 && <TablePagination page={page} totalPages={query.data.pagination.totalPages} pageSize={query.data.pagination.pageSize}
       totalItems={query.data.pagination.totalItems} onPageChange={setPage} disabled={query.loading} label="Phân trang hợp đồng thuê" />} />}
   </>

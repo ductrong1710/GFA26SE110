@@ -29,7 +29,7 @@ it.each(['', 'token=forged', 'code=00'])('does not request status without a vali
 it('shows success only after backend status confirms payment', async () => {
   vi.spyOn(api, 'request').mockResolvedValue({ status: 'SUCCEEDED' })
   openReturn('/payments/payos/return', `token=${token}&code=00`)
-  expect(await screen.findByText('PayOS đã xác nhận thanh toán thành công.')).toBeTruthy()
+  expect(await screen.findByText('Giao dịch của bạn đã được xác nhận thành công.')).toBeTruthy()
 })
 
 it('shows cancellation as incomplete and checks actual backend status', async () => {
@@ -54,5 +54,5 @@ it.each(['FAILED', 'EXPIRED', 'RECONCILIATION_REQUIRED'])('never displays succes
   vi.spyOn(api, 'request').mockResolvedValue({ status })
   openReturn()
   expect(await screen.findByRole('status')).toBeTruthy()
-  expect(screen.queryByText('PayOS đã xác nhận thanh toán thành công.')).toBeNull()
+  expect(screen.queryByText('Giao dịch của bạn đã được xác nhận thành công.')).toBeNull()
 })

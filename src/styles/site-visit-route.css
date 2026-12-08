@@ -14,6 +14,15 @@
 .visit-route-map { position: relative; isolation: isolate; min-width: 0; }
 .visit-route-map__canvas { height: clamp(500px, 66vh, 600px); border-radius: .5rem; border: 1px solid var(--ui-border); background: var(--ui-subtle); }
 .visit-route-map__route-label { font-weight: 700; color: #1553a1; pointer-events: none; }
+.leaflet-tooltip.visit-route-map__route-label--compact {
+  padding: 4px 8px;
+  border-color: var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: #fff;
+  color: var(--ui-primary, #176346);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
 .visit-route-map__search li button { display: grid; gap: .15rem; }
 .visit-route-map__search li button[aria-selected=true] { background: var(--ui-subtle); }
 .visit-route-facts { display: grid; gap: .5rem; margin: 0; }
@@ -47,6 +56,7 @@
 .visit-route-map__search li button:hover { background: var(--ui-subtle); }
 .visit-route-map__actions { bottom: 1.5rem; left: .6rem; display: flex; flex-wrap: wrap; gap: .35rem; max-width: calc(100% - 4rem); }
 .visit-route-map__actions button { background: var(--ui-card); }
+.visit-route-map__expand-control .app-ui-button { min-height: 32px; padding: 4px 9px; }
 .visit-route-map .map-tile-notice { margin-bottom: 4.75rem; }
 .visit-route-map__metrics { top: 3.45rem; right: .6rem; max-width: calc(100% - 1.2rem); }
 .visit-route-pin { display: grid; place-items: center; border: 2px solid #fff; border-radius: 50%; color: #fff; font: 700 14px system-ui; background: #176346; }
@@ -70,4 +80,249 @@
 .visit-report-note {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.management-dialog.visit-report-dialog--engineer { width: min(860px, calc(100vw - 24px)); max-width: 860px; }
+.visit-report-dialog--engineer .consultation-visit__report-dialog-body { display: grid; gap: 12px; container-type: inline-size; }
+.visit-report-reference { display: block; margin-bottom: 4px; color: var(--ui-muted); font-size: 12px; font-weight: 400; }
+.visit-report-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--ui-muted); }
+.visit-report-dialog--engineer .consultation-visit__detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.visit-report-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); gap: 12px; padding: 14px; background: var(--ui-subtle); border-radius: 8px; }
+.visit-report-summary :is(dl, dd, h3, p) { margin: 0; }
+.visit-report-summary :is(dt, h3, p) { font-size: 12px; color: var(--ui-muted); }
+.visit-report-summary dd { font-weight: 600; }
+.visit-report-summary dl > div:first-child dd, .visit-report-fee strong { color: var(--ui-primary); font-size: 19px; }
+.visit-report-fee { display: grid; justify-items: end; align-content: start; text-align: end; }
+.visit-report-fee .visit-proposal-policy { display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; border: 0; background: transparent; color: var(--ui-primary); cursor: pointer; }
+.visit-report-dialog--engineer .consultation-visit__detail-grid > section,
+.visit-report-map-panel { min-width: 0; padding: 12px; border: 1px solid var(--ui-border); border-radius: 8px; overflow-wrap: anywhere; }
+.visit-report-map-panel h3 { margin: 0 0 8px; font-size: 14px; }
+.management-dialog.visit-payos-dialog { width: min(720px, calc(100vw - 24px)); max-width: 720px; }
+.visit-payos-dialog > header h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; }
+.visit-payos-dialog > header h2 svg { box-sizing: content-box; flex: none; padding: 8px; border-radius: 10px; color: var(--ui-primary); background: var(--ui-success-bg); }
+.visit-payos-dialog > header p { margin: 0 0 0 46px; color: var(--ui-muted); font-size: 13px; }
+.visit-payos-dialog > header > .app-ui-button { border-color: transparent; }
+.visit-payos-dialog .visit-payos-body { display: grid; container-type: inline-size; gap: 16px; }
+.visit-payos-amount { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0 16px; border-bottom: 1px solid var(--ui-border); }
+.visit-payos-amount > div { display: grid; gap: 4px; }
+.visit-payos-amount span:first-child { color: var(--ui-muted); font-size: 13px; }
+.visit-payos-amount strong { color: var(--ui-primary); font-size: 24px; font-weight: 650; }
+.visit-payos-layout { display: grid; gap: 16px; }
+.visit-payos-layout :is(h3, dd, dl, p) { margin: 0; }
+.visit-payos-layout h3 { font-size: 15px; font-weight: 600; }
+.visit-payos-data { min-width: 0; }
+.visit-payos-data section + section { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--ui-border); }
+.visit-payos-data dl { display: grid; gap: 8px 14px; margin-top: 10px; }
+.visit-payos-data .visit-payos-dates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.visit-payos-data dt { color: var(--ui-muted); font-size: 12px; }
+.visit-payos-data dd { margin-top: 3px; overflow-wrap: anywhere; }
+.visit-payos-data time { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+.visit-payos-data time span { font-size: 12px; }
+.visit-payos-copy-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.visit-payos-copy { display: grid; flex: none; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ui-primary); cursor: pointer; }
+.visit-payos-copy:hover { background: var(--ui-success-bg); }
+.visit-payos-value { flex: 1; min-width: 0; padding: 8px; overflow: hidden; border-radius: 6px; background: var(--ui-subtle); text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+a.visit-payos-value { color: var(--ui-primary); }
+.visit-payos-qr { display: grid; justify-items: center; align-self: start; gap: 12px; padding: 12px; border: 1px solid var(--ui-border); border-radius: 12px; text-align: center; }
+.visit-payos-qr p, .visit-payos-copy-message { color: var(--ui-muted); font-size: 13px; }
+.visit-payos-qr .app-ui-button { width: 100%; }
+.site-payment-card { display: grid; gap: 16px; padding: 16px; border: 1px solid var(--ui-border); border-radius: 12px; background: var(--ui-card); }
+.site-payment-card > header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.site-payment-card > header h2 { margin: 2px 0 0; color: var(--ui-page-title-color); font-size: 19px; }
+.site-payment-card > header > a { margin-inline-start: auto; }
+.site-payment-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 8px; background: var(--ui-success-bg); color: var(--ui-primary); }
+.site-payment-card :is(dt, small) { color: var(--ui-muted); font-size: 13px; }
+.site-payment-card dl, .site-payment-card dd { margin: 0; }
+.site-payment-card dd { overflow-wrap: anywhere; font-weight: 500; }
+.site-payment-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; }
+.site-payment-fields--three { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.site-payment-details { display: grid; gap: 18px; }
+.site-payment-summary { display: grid; gap: 14px; padding: 15px; border-radius: 8px; background: #edf4ef; }
+.site-payment-summary__main { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+.site-payment-summary__main > div { display: grid; gap: 4px; }
+.site-payment-summary__main > div:first-child strong { color: var(--ui-primary); font-size: 23px; }
+.site-payment-summary__status { margin-inline-start: auto; text-align: end; justify-items: end; }
+.site-payment-summary__status strong { display: flex; align-items: center; gap: 5px; color: var(--ui-primary); }
+.site-payment-summary__provider { padding-top: 14px; border-top: 1px solid var(--ui-border); }
+.site-payment-details section + section { padding-top: 18px; border-top: 1px solid var(--ui-border); }
+.site-payment-details h3 { margin: 0 0 12px; font-size: 15px; }
+.site-payment-links { display: grid; gap: 10px; }
+.site-payment-link { justify-content: space-between; margin-top: 8px; padding: 5px 9px; border-radius: 7px; background: var(--ui-subtle); }
+.site-payment-link a { min-width: 0; overflow-wrap: anywhere; }
+.management-dialog.visit-payos-dialog.visit-payos-dialog--succeeded { width: min(640px, calc(100vw - 24px)); max-width: 640px; }
+.visit-payos-dialog--succeeded .visit-payos-body { padding: 16px; }
+.visit-payos-dialog--succeeded .visit-payos-amount { padding: 12px; border: 0; border-radius: 8px; background: #eef5f1; }
+.visit-payos-dialog--succeeded .visit-payos-amount > .visit-payos-paid { margin-inline-start: auto; text-align: end; }
+.visit-payos-dialog--succeeded .visit-payos-paid > strong { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 14px; }
+.visit-payos-dialog--succeeded time { display: inline-flex; flex-wrap: wrap; gap: 4px; font-size: 12px; }
+.visit-payos-dialog--succeeded time span { color: inherit; font-size: inherit; }
+.visit-payos-dialog--succeeded time span::before { content: '· '; }
+.visit-payos-dialog--succeeded time strong { color: inherit; font-size: inherit; font-weight: inherit; }
+.visit-payos-paid time { color: var(--ui-muted); justify-content: flex-end; }
+.visit-payos-receipt__card { margin-top: 10px; padding: 10px; border: 1px solid var(--ui-border); border-radius: 7px; }
+.visit-payos-receipt__card > dl { margin-top: 0; }
+.visit-payos-receipt__card dd > strong { color: var(--ui-primary); font-size: 17px; }
+.visit-payos-receipt__card > p { display: flex; align-items: center; gap: 5px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--ui-border); color: var(--ui-primary); font-size: 12px; }
+@container (min-width: 480px) {
+  .visit-payos-layout--payment { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+}
+.visit-report-dialog--engineer .consultation-visit__detail-grid > :is(.visit-report-location, .visit-report-travel) { padding: 15px; }
+.visit-report-dialog--engineer :is(.visit-report-location, .visit-report-travel) h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 14px; font-size: 16px; }
+.visit-report-dialog--engineer :is(.visit-report-location, .visit-report-travel) h3 svg { color: var(--ui-primary); flex: none; }
+.visit-report-dialog--engineer .visit-report-location .consultation-visit__facts { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.visit-report-location .consultation-visit__facts > div:nth-child(2) { border-top: 1px solid var(--ui-border); padding-top: 14px; }
+.visit-report-location dd a { display: flex; align-items: center; gap: 4px; width: fit-content; margin-top: 4px; color: var(--ui-primary); font-size: 12px; font-weight: 400; }
+.visit-report-dialog--engineer .visit-report-travel .consultation-visit__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.visit-report-travel__total { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--ui-border); }
+.visit-report-travel__total > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.visit-report-travel__total dt { color: var(--ui-muted); }
+.visit-report-travel__total dd { margin: 0 0 0 auto; font-weight: 600; text-align: end; }
+.visit-report-map-panel .visit-route-map:not(.visit-route-map--expanded) .visit-route-map__canvas { height: auto; aspect-ratio: 2 / 1; min-height: 200px; }
+.visit-report-schedule__heading, .visit-report-schedule__deadline { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.visit-report-schedule__heading h3, .visit-report-schedule__deadline span { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.visit-report-schedule__heading svg { color: var(--ui-primary); }
+.visit-report-schedule__date { margin: 12px 0 0; color: var(--ui-muted); }
+.visit-report-schedule__deadline {
+  margin-top: 20px;
+  padding: 13px 12px;
+  border-radius: 8px;
+  background: #f3f6f4;
+  color: var(--ui-text);
+  font-size: 15px;
+}
+.visit-report-schedule__deadline span { gap: 9px; }
+.visit-report-schedule__deadline svg { flex: none; color: var(--ui-muted); }
+.visit-report-schedule__deadline strong { margin-inline-start: auto; text-align: end; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.visit-report-timeline { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 16px 0; padding: 0; list-style: none; }
+.visit-report-timeline li { display: grid; grid-template-rows: auto 16px 1fr; gap: 5px; position: relative; text-align: center; }
+.visit-report-timeline li:not(:last-child)::after { content: ''; position: absolute; inset: 32px auto auto 50%; width: 100%; height: 2px; background: #d2e3d9; }
+.visit-report-timeline strong { color: var(--ui-primary); line-height: 20px; font-variant-numeric: tabular-nums; }
+.visit-report-timeline i { position: relative; z-index: 1; place-self: center; width: 14px; height: 14px; border: 2px solid var(--ui-card); border-radius: 50%; background: var(--ui-primary); }
+.visit-report-timeline span { padding-inline: 3px; color: var(--ui-muted); font-size: 12px; }
+@container (min-width: 490px) {
+  .visit-report-dialog--engineer .consultation-visit__detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .visit-report-summary, .visit-report-schedule { grid-column: 1 / -1; }
+}
+
+.consultation-dashboard .visit-proposal-form--compact {
+  container-type: inline-size;
+  gap: 16px;
+}
+
+.visit-proposal-form--compact .visit-route-layout {
+  --visit-route-field-inset: 0px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.visit-proposal-form--compact .visit-route-fields { align-content: start; }
+.visit-proposal-form--compact .visit-route-map:not(.visit-route-map--expanded) .visit-route-map__canvas { height: auto; aspect-ratio: 16 / 9; }
+.visit-proposal-form--compact .visit-route-fields > p { margin: 0; }
+
+.visit-proposal-feedback {
+  min-block-size: 2.8em;
+  max-block-size: 2.8em;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.visit-proposal-feedback p { margin: 0; }
+
+.visit-proposal-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px 16px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-subtle);
+}
+
+.visit-proposal-summary :is(dl, dt, dd, h3) { margin: 0; }
+.visit-proposal-summary :is(dt, h3, small) { color: var(--ui-muted); font-size: 13px; font-weight: 500; }
+.visit-proposal-summary dd { margin-top: 4px; font-weight: 600; overflow-wrap: anywhere; }
+.visit-proposal-summary--route { row-gap: 8px; }
+.visit-proposal-summary__column { display: grid; gap: 8px; min-width: 0; }
+
+.visit-proposal-summary__footer,
+.visit-proposal-summary--route .visit-route-comparison { grid-column: 1 / -1; }
+.visit-proposal-summary__actions { display: grid; align-items: center; gap: 0 12px; min-width: 0; }
+.visit-proposal-summary__actions > .app-ui-actions { min-block-size: var(--ui-control-height, 40px); }
+.visit-proposal-fee { display: contents; }
+.visit-proposal-fee__policy { min-block-size: 24px; }
+.visit-proposal-fee .visit-route-fee__total { color: var(--ui-primary); font-size: 1.4rem; overflow-wrap: anywhere; }
+
+.visit-proposal-form--compact .visit-proposal-policy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.visit-proposal-policy:hover { text-decoration: underline; }
+.visit-proposal-policy svg { flex: none; }
+
+.visit-proposal-schedule { display: grid; gap: 12px; min-width: 0; }
+.visit-proposal-schedule h3,
+.visit-proposal-schedule p { margin: 0; }
+.visit-proposal-schedule h3 { font-size: 16px; }
+.visit-proposal-schedule__durations { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px 20px; }
+.visit-proposal-schedule .visit-proposal-schedule__label { margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.visit-proposal-schedule .visit-proposal-schedule__guidance { color: var(--ui-muted); font-size: 12px; }
+.visit-proposal-schedule__controls + .visit-proposal-policy { margin-top: 4px; }
+.visit-proposal-schedule__controls { display: flex; align-items: center; gap: 8px 12px; min-width: 0; }
+.visit-proposal-schedule__controls--appointment { flex-wrap: wrap; }
+.visit-proposal-schedule__controls--appointment :is(.ant-picker, .visit-appointment-time-input) { flex: 1 1 190px; min-width: min(100%, 190px); }
+.management-form .visit-proposal-schedule__controls--appointment input.visit-appointment-time-input { width: auto; }
+.management-form.visit-proposal-form--compact .visit-proposal-schedule input.visit-duration-input {
+  flex: 0 0 auto;
+  width: 100px;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.app-ui .visit-proposal-schedule :is(.ant-picker, .ant-input-number) input:focus-visible { outline: none; }
+.visit-proposal-schedule__feedback { min-block-size: 1.35em; }
+.visit-proposal-schedule__feedback [role='alert'] { color: var(--ui-danger); }
+.visit-proposal-form--compact .visit-submit { justify-self: end; }
+
+@container (min-width: 500px) {
+  .visit-proposal-summary--route {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 14px;
+    padding: 16px 20px;
+  }
+  .visit-proposal-summary--route::before {
+    content: '';
+    grid-area: 2 / 1 / 3 / -1;
+    border-top: 1px solid var(--ui-border);
+  }
+  .visit-proposal-summary__column { grid-area: 1 / 1 / 4 / 2; grid-template-rows: subgrid; gap: inherit; }
+  .visit-proposal-summary__column > :nth-child(2) { grid-row: 3; }
+  .visit-proposal-summary__column--center { grid-column: 2 / 3; text-align: center; }
+  .visit-proposal-summary__column--end { grid-column: 3 / 4; text-align: end; }
+  .visit-proposal-summary__actions { grid-template-columns: minmax(240px, 1fr) minmax(0, 1fr); }
+  .visit-proposal-summary--schedule,
+  .visit-proposal-schedule__durations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container (min-width: 780px) {
+  .visit-proposal-form--compact .visit-route-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  .visit-proposal-summary--schedule { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@container (max-width: 499px) {
+  .visit-proposal-form--compact .visit-route-map:not(.visit-route-map--expanded) .visit-route-map__canvas { aspect-ratio: 4 / 3; }
+  .visit-proposal-form--compact .visit-route-map__search { width: calc(100% - 1.2rem); }
+  .visit-proposal-form--compact .visit-route-map:has(.visit-route-map__search) .map-background-control { margin-top: 3.2rem; }
+  .visit-proposal-form--compact .visit-route-map:has(.visit-route-map__search) .visit-route-map__metrics { top: 5rem; }
 }

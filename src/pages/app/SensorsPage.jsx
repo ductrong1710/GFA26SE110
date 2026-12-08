@@ -32,21 +32,21 @@ export default function SensorsPage() {
   const save = async (values) => { await changeOperations({ kind: 'sensor', id: dialog.record?.id, action: dialog.mode === 'toggle' ? 'toggle' : 'save', values }, farmWorkspace); setNotice('Đã lưu cảm biến.'); setDialog(null) }
   return <div className="app-ui operations-page">
     <ApiState loading={loading} error={error} reload={reload} />
-    <PageHeader eyebrow="MẠNG CẢM BIẾN" title="Thiết bị cảm biến" description="Đăng ký, tình trạng khả dụng và thu thập tại các nông trại." actions={create ? <button className="app-ui-button app-ui-button--primary" onClick={() => open()}>+ Đăng ký cảm biến</button> : <StatusBadge status="INFO" label="Chỉ được xem" />} />
-    <p className="operations-note">Cảm biến đang bật được phép thu thập. Cảm biến đã tắt vẫn giữ số đo. Thời gian theo giờ Việt Nam (UTC+7).</p>
+    <PageHeader eyebrow="MẠNG LƯỚI CẢM BIẾN" title="Quản lý nút cảm biến" description="Quản lý đăng ký và theo dõi tình trạng thu thập của các cảm biến." actions={create ? <button className="app-ui-button app-ui-button--primary" onClick={() => open()}>+ Đăng ký cảm biến</button> : <StatusBadge status="INFO" label="Chỉ có quyền xem" />} />
+    <p className="operations-note">Hệ thống thu thập dữ liệu từ cảm biến đang bật và giữ lại kết quả đo của cảm biến đã tắt. Thời gian hiển thị theo giờ Việt Nam (UTC+7).</p>
     {notice && <p role="status" className="management-success">{notice}</p>}
     <FilterBar label="Bộ lọc cảm biến" actions={<button type="button" className="app-ui-button" onClick={() => setFilters({ farm: '', zone: '', status: '', protocol: '', search: '' })}>Đặt lại bộ lọc</button>}>
-      {select('farm', 'Nông trại', farmWorkspace.farms.map(({ id, name }) => [id, name]))}{select('zone', 'Khu vực', farmWorkspace.zones.filter(({ farmId }) => !filters.farm || farmId === Number(filters.farm)).map(({ id, name }) => [id, name]))}
-      {select('status', 'Trạng thái', [['ONLINE', 'Đang kết nối'], ['OFFLINE', 'Mất kết nối'], ['INACTIVE', 'Đã tắt']])}{select('protocol', 'Giao thức', SENSOR_PROTOCOLS.map((value) => [value, value]))}
+      {select('nông trại', 'Nông trại', farmWorkspace.farms.map(({ id, name }) => [id, name]))}{select('khu vực', 'Khu vực', farmWorkspace.zones.filter(({ farmId }) => !filters.farm || farmId === Number(filters.farm)).map(({ id, name }) => [id, name]))}
+      {select('status', 'Trạng thái', [['ONLINE', 'Trực tuyến'], ['OFFLINE', 'Mất kết nối'], ['INACTIVE', 'Đã tắt']])}{select('protocol', 'Giao thức', SENSOR_PROTOCOLS.map((value) => [value, value]))}
       <label>Tìm kiếm<input type="search" value={filters.search} placeholder="Mã, tên, địa chỉ MAC hoặc số sê-ri" onChange={(event) => setFilters({ ...filters, search: event.target.value })} /></label>
     </FilterBar>
-    <DataTable caption="Thiết bị cảm biến" rows={rows} columns={[
+    <DataTable caption="Nút cảm biến" rows={rows} columns={[
       { key: 'deviceCode', header: 'Mã thiết bị', render: (code, row) => <Link className="operations-link" to={`/app/sensors/${row.id}`}>{code}</Link> },
       { key: 'name', header: 'Tên' }, { key: 'farm', header: 'Nông trại', render: farm => farm?.name ?? 'Chưa phân công' }, { key: 'zone', header: 'Khu vực', render: (zone) => zone?.name ?? 'Chưa phân công' }, { key: 'protocol', header: 'Giao thức' },
-      { key: 'asset', header: 'Asset / warranty', render: (_, row) => <><AssetMetadata record={row} />{manage && <button type="button" onClick={() => setHistory(row)}>Lịch sử</button>}</> },
-      { key: 'rental', header: 'Thuê thiết bị', render: rental => rental ? <><StatusBadge status={rental.status} /><p>Nông trại #{rental.farmId} · {displayTime(rental.endAt)}</p></> : 'Chưa gán hợp đồng thuê' },
+      { key: 'asset', header: 'Thiết bị / bảo hành', render: (_, row) => <><AssetMetadata record={row} />{manage && <button type="button" onClick={() => setHistory(row)}>Lịch sử</button>}</> },
+      { key: 'rental', header: 'Thuê thiết bị', render: rental => rental ? <><StatusBadge status={rental.status} /><p>Nông trại #{rental.farmId} · {displayTime(rental.endAt)}</p></> : 'Chưa gán vào hợp đồng thuê' },
       { key: 'batteryPercent', header: 'Pin', render: (value) => <BatteryIndicator value={value} /> }, { key: 'displayStatus', header: 'Trạng thái', render: (status) => <StatusBadge status={status} label={status === 'INACTIVE' ? 'Đã tắt' : undefined} /> },
-      { key: 'lastSeenAt', header: 'Liên lạc gần nhất', render: displayTime }, { key: 'lastCollectedAt', header: 'Thu thập gần nhất', render: displayTime },
+      { key: 'lastSeenAt', header: 'Liên lạc lần cuối', render: displayTime }, { key: 'lastCollectedAt', header: 'Thu thập lần cuối', render: displayTime },
       { key: 'actions', header: 'Thao tác', render: (_, row) => manage ? <div className="management-row-actions"><button onClick={() => open(row)}>Chỉnh sửa cảm biến</button><button onClick={() => open(row, 'assign')}>Gán vào khu vực</button><button onClick={() => open(row, 'toggle')}>{row.isActive ? 'Tắt' : 'Bật'}</button></div> : <Link className="operations-link" to={`/app/sensors/${row.id}`}>Xem</Link> },
     ]} clientPageSize={10} footer={`${rows.length} trên ${operations.sensorNodes.length} cảm biến`} />
     {dialog && (manage || (create && !dialog.record)) && <EquipmentDialog kind="sensor" {...dialog} workspace={farmWorkspace} operations={operations} currentFarm={currentFarm} onSave={save} onClose={() => setDialog(null)} />}

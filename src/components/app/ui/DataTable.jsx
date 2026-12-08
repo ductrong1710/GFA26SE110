@@ -19,7 +19,7 @@ export default function DataTable({ columns = [], rows = [], rowKey = 'id', capt
   useEffect(() => { setClientPage(1) }, [rows.length, clientPageSize])
   const getRowKey = typeof rowKey === 'function' ? rowKey : (row) => row[rowKey]
   return <div {...props} className={`app-ui app-ui-data-table ${className}`}>
-    <div className="app-ui-table-scroll" role="region" aria-label={vietnamese ? `Vùng cuộn: ${caption}` : `${caption} vùng cuộn`} tabIndex={0}>
+    <div className="app-ui-table-scroll" role="region" aria-label={vietnamese ? `Vùng cuộn: ${caption}` : `Vùng cuộn của ${caption}`} tabIndex={0}>
       <table aria-busy={loading}>
         <caption className="app-ui-sr-only">{caption}</caption>
         <thead><tr>{columns.map((column) => {
@@ -33,14 +33,14 @@ export default function DataTable({ columns = [], rows = [], rowKey = 'id', capt
           </th>
         })}</tr></thead>
         <tbody>{loading || error || !rows.length ? <tr><td colSpan={Math.max(1, columns.length)}>
-          {loading ? <p className="app-ui-loading" role="status">Đang tải dữ liệu…</p>
-            : error ? <div role="alert"><EmptyState title={vietnamese ? 'Không thể tải dữ liệu' : 'Không tải được dữ liệu'} description={error} actions={errorAction} /></div>
-              : emptyState ?? <EmptyState title={vietnamese ? 'Chưa có dữ liệu' : 'Không tìm thấy kết quả.'} description={vietnamese ? undefined : 'Thử đổi bộ lọc hoặc quay lại sau.'} />}
+          {loading ? <p className="app-ui-loading" role="status">{vietnamese ? 'Đang tải dữ liệu…' : 'Đang tải dữ liệu...'}</p>
+            : error ? <div role="alert"><EmptyState title={vietnamese ? 'Không thể tải dữ liệu' : 'Không thể tải dữ liệu'} description={error} actions={errorAction} /></div>
+              : emptyState ?? <EmptyState title={vietnamese ? 'Chưa có dữ liệu' : 'Không tìm thấy kết quả.'} description={vietnamese ? undefined : 'Hãy điều chỉnh bộ lọc hoặc thử lại sau.'} />}
         </td></tr> : displayedRows.map((row) => <tr key={getRowKey(row)} data-clickable={Boolean(onRowClick)} onClick={onRowClick ? (event) => { if (!event.target.closest('button, a, input, select, textarea')) onRowClick(row) } : undefined}>{columns.map((column) => <td key={column.key} data-align={column.align ?? 'start'}>
           {column.render ? column.render(row[column.key], row) : cellValue(row[column.key], missingValue)}
         </td>)}</tr>)}</tbody>
       </table>
     </div>
-    {(footer || (clientPageSize > 0 && rows.length > 0)) && <div className="app-ui-table-footer">{footer}{clientPageSize > 0 && rows.length > 0 && <TablePagination page={currentPage} totalPages={clientPages} pageSize={clientPageSize} totalItems={rows.length} onPageChange={setClientPage} label={`${caption} phân trang`} />}</div>}
+    {(footer || (clientPageSize > 0 && rows.length > 0)) && <div className="app-ui-table-footer">{footer}{clientPageSize > 0 && rows.length > 0 && <TablePagination page={currentPage} totalPages={clientPages} pageSize={clientPageSize} totalItems={rows.length} onPageChange={setClientPage} label={`Phân trang ${caption}`} />}</div>}
   </div>
 }

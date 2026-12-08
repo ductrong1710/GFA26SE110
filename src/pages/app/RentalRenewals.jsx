@@ -33,7 +33,7 @@ function RenewalRequest({ request, admin, action, open, file, reload, busy }) {
   const time = remaining > 0 ? [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60]
     .map(value => String(value).padStart(2, '0')).join(':') : null
   return <details className="rental-equipment-group" open={!closed.includes(status)}>
-    <summary>#{id} · {duration} · {labels[status] ?? status}</summary>
+    <summary>#{id} · {duration} · {labels[status] ?? 'Không xác định'}</summary>
     <dl className="rental-finance">
       <div><dt>Kỳ cũ kết thúc</dt><dd>{displayVietnameseTime(quote.oldEndsAt)}</dd></div>
       <div><dt>{request.effectiveFrom ? 'Kỳ gia hạn' : 'Kỳ gia hạn dự kiến'}</dt>

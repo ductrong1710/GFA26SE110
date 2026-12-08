@@ -1,4 +1,3 @@
-import { displayStatus } from '../../utils/vietnamese.js'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
@@ -6,6 +5,8 @@ import { PERMISSIONS as P } from '../../config/permissions'
 import { API_BASE_URL } from '../../config/api'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
+import { operationHistoryLabels } from '../../config/operationLabels'
+import { getStatusLabel } from '../../components/app/ui/uiState'
 import { displayTime, formatVnd } from '../../utils/display'
 import ApiState from '../../components/app/ApiState'
 import UavServiceCreateForm from '../../components/app/UavServiceCreateForm'
@@ -79,10 +80,10 @@ export default function UavServicesPage() {
       {row.videos?.length > 0 && <section aria-label="Video kết quả"><h3>Video đã lưu</h3>{row.videos.map(video => <UavVideo key={video.id} requestId={row.id} video={video} />)}</section>}
       {can(P.UAV_SERVICES_ACCEPT) && action('ACCEPTANCE') && <UavAcceptanceForm key={`acceptance:${row.id}:${row.revision}`} row={row} onSaved={saved} />}
       <details><summary>Lịch sử báo giá ({row.quotes?.length ?? 0})</summary>{row.quotes?.map(quote => <p key={quote.version}>v{quote.version} · {formatVnd(quote.totalVnd)} · {displayTime(quote.createdAt)} · {quote.acceptedAt ? 'Đã chấp nhận' : 'Chưa chấp nhận'}</p>)}</details>
-      <h3>Lịch sử xử lý</h3><ol>{row.history?.map((item, index) => <li key={index}>{displayStatus(item.action)} · Người dùng #{item.actorId} · {displayTime(item.at)}<p>{item.note}</p></li>)}</ol>
+      <h3>Lịch sử xử lý</h3><ol>{row.history?.map((item, index) => <li key={index}>{operationHistoryLabels[item.action] ?? getStatusLabel(item.action)} · Người dùng #{item.actorId} · {displayTime(item.at)}<p>{item.note === item.action ? operationHistoryLabels[item.note] ?? getStatusLabel(item.note) : item.note}</p></li>)}</ol>
     </SectionCard>}
     <DataTable caption="Yêu cầu dịch vụ UAV" loading={list.loading} rows={list.data?.items ?? []} columns={[
-      { key: 'id', header: 'Mã' }, { key: 'farmId', header: 'Nông trại' }, { key: 'type', header: 'Nhu cầu', render: value => typeLabels[value] ?? value },
+      { key: 'id', header: 'Mã' }, { key: 'farmId', header: 'Nông trại' }, { key: 'type', header: 'Nhu cầu', render: value => typeLabels[value] ?? 'Không xác định' },
       { key: 'desiredStartAt', header: 'Giờ mong muốn', render: displayTime }, { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} /> },
       { key: 'action', header: 'Thao tác', render: (_, item) => <button type="button" onClick={() => { setCreating(false); if (id === item.id) detail.reload(); else setId(item.id) }}>Mở yêu cầu #{item.id}</button> },
     ]} footer={list.data?.pagination.totalItems > 0 && <TablePagination page={page} totalPages={list.data.pagination.totalPages} pageSize={list.data.pagination.pageSize} totalItems={list.data.pagination.totalItems} onPageChange={setPage} disabled={list.loading} label="Phân trang dịch vụ UAV" />} />

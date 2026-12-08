@@ -23,18 +23,18 @@ export default function CropSeasonForm({ season, onSaved, onCancel }) {
     setError('')
     try {
       const result = await api.request(season ? `/api/crop-seasons/${season.id}` : '/api/crop-seasons', { method: season ? 'PUT' : 'POST', body,
-        ...(!season && { toastMessage: 'Đã tạo mùa vụ thành công.' }) })
+        ...(!season && { toastMessage: 'Đã tạo mùa vụ.' }) })
       onSaved(result)
     } catch (cause) { setError(cause.message) }
     finally { setPending(false) }
   }
   return <form aria-label="Chi tiết mùa vụ" onSubmit={submit}><fieldset className="management-form" disabled={pending}>
     <legend>{season ? 'Chỉnh sửa mùa vụ' : 'Tạo mùa vụ'}</legend>
-    {season ? <p>Nông trại #{farmId} · {zoneId ? `Khu vực #${zoneId}` : 'Toàn nông trại'}</p> : <>
+    {season ? <p>Nông trại #{farmId} · {zoneId ? `Khu vực #${zoneId}` : 'Toàn bộ nông trại'}</p> : <>
       <ApiState loading={farms.loading} error={farms.error} reload={farms.reload} /><label>Nông trại<select required value={farmId} onChange={event => { setFarmId(event.target.value); setZoneId('') }}>
         <option value="">Chọn nông trại</option>{farms.data?.filter(f => f.isActive).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
       <ApiState loading={zones.loading} error={zones.error} reload={zones.reload} /><label>Khu vực<select disabled={!farmId} value={zoneId} onChange={event => setZoneId(event.target.value)}>
-        <option value="">Toàn nông trại</option>{zones.data?.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}</select></label></>}
+        <option value="">Toàn bộ nông trại</option>{zones.data?.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}</select></label></>}
     <label>Tên mùa vụ<input name="name" required maxLength={200} defaultValue={season?.name} /></label>
     <label>Cây trồng<input name="crop" required maxLength={200} defaultValue={season?.crop} /></label>
     <label>Diện tích (ha)<input name="areaHectares" type="number" min="0.0001" step="0.0001" defaultValue={season?.areaHectares} /></label>

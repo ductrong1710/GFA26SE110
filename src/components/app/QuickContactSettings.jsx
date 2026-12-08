@@ -70,7 +70,7 @@ export default function QuickContactSettings() {
   const query = useApiQuery('admin-quick-contacts', signal => api.request('/api/admin/public-contacts', { signal }))
   return <section className="quick-contact-management" aria-labelledby="quick-contact-heading">
     <header className="quick-contact-management-heading">
-      <h2 id="quick-contact-heading">Liên hệ nhanh trên Homepage</h2>
+      <h2 id="quick-contact-heading">Liên hệ nhanh trên trang chủ</h2>
       <p>Cập nhật Zalo, Messenger và số điện thoại. Bật hiển thị rồi lưu để công khai biểu tượng liên hệ.</p>
     </header>
     {query.loading && <p role="status">Đang tải liên hệ…</p>}

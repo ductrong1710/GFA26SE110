@@ -8,6 +8,11 @@ import InstallationFieldWork from '../src/components/app/InstallationFieldWork'
 import { api } from '../src/services/api'
 import { PERMISSIONS as P } from '../src/config/permissions'
 
+vi.mock('../src/components/app/SiteVisitRouteMap', () => ({
+  default: ({ origin, destination }) => <div>{origin && 'Điểm A'}{destination && 'Điểm B'}</div>,
+  routeDistance: meters => `${meters / 1000} km`,
+  routeDuration: seconds => `${seconds / 60} phút`,
+}))
 vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
@@ -70,7 +75,8 @@ it('shows approved stock and readiness without a technician receipt action', asy
   render(<MemoryRouter initialEntries={['/app/installation-jobs/3']}><Routes>
     <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
   </Routes></MemoryRouter>)
-  expect(await screen.findByText('Sẵn sàng di chuyển')).toBeTruthy()
+  expect((await screen.findAllByText('Sẵn sàng di chuyển'))[0]).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Nhận thiết bị' }))
   expect(await screen.findByText('Đã xuất kho')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Xác nhận đã nhận đủ thiết bị' })).toBeNull()
   expect(request.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
@@ -88,7 +94,7 @@ it('reads B09 progress from the server and submits the current revision to depar
   fireEvent.click(await screen.findByRole('button', { name: 'Bắt đầu di chuyển' }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xác nhận' }))
   expect(await screen.findByRole('button', { name: 'Xác nhận đến nơi' })).toBeTruthy()
-  expect(screen.getByText(/00:05:00/)).toBeTruthy()
+  expect(screen.getAllByText(/00:05:00/)[0]).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/field-work/trip/depart',
     expect.objectContaining({ method: 'POST', body: expect.objectContaining({ expectedRevision: 14 }) }))
 })
@@ -104,12 +110,15 @@ it('uses the OSRM plan window for availability and sends only the trip inputs on
     return { id: 10 }
   })
   const saved = vi.fn()
-  render(<MemoryRouter><JobAssignmentForm requestId={12} requiresAcceptance onSaved={saved} /></MemoryRouter>)
+  render(<MemoryRouter><JobAssignmentForm requestId={12} requiresAcceptance requestedInstallationAt="2090-01-12T03:00:00Z"
+    onSaved={saved} /></MemoryRouter>)
   await screen.findByRole('option', { name: 'Trụ sở A' })
   fireEvent.change(screen.getByLabelText('Trụ sở'), { target: { value: 'SITE_OFFICE_7' } })
-  fireEvent.change(screen.getByLabelText('Giờ hẹn lắp đặt'), { target: { value: '2090-01-12T10:00' } })
-  fireEvent.change(screen.getByLabelText('Thời gian chuẩn bị (giờ)'), { target: { value: '0,5' } })
-  fireEvent.change(screen.getByLabelText('Thời gian lắp đặt dự kiến (giờ)'), { target: { value: '1.5' } })
+  expect(screen.getByLabelText('Giờ hẹn lắp đặt').value).toBe('2090-01-12T10:00')
+  fireEvent.change(screen.getByLabelText('Thời gian chuẩn bị'), { target: { value: '0030' } })
+  const duration = screen.getByLabelText('Thời gian lắp đặt dự kiến')
+  fireEvent.change(duration, { target: { value: '0130' } })
+  expect(duration.value).toBe('01:30')
   fireEvent.click(screen.getByRole('button', { name: 'Tính lịch công tác' }))
   await screen.findByRole('option', { name: 'KTV A' })
   expect(request).toHaveBeenCalledWith('/api/operations/available-technicians', expect.objectContaining({
@@ -124,5 +133,53 @@ it('uses the OSRM plan window for availability and sends only the trip inputs on
     method: 'POST', body: { expectedRevision: 0, technicianId: 9, scheduledAt: '2090-01-12T03:00:00.000Z',
       note: 'Đã thống nhất với khách', trip: { officeCode: 'SITE_OFFICE_7', appointmentAt: '2090-01-12T03:00:00.000Z',
         preparationMinutes: 30, installationMinutes: 90 } },
+  }))
+})
+
+it('keeps the expired report appointment visible until the administrator enters a future time', async () => {
+  vi.spyOn(api, 'request').mockResolvedValue([{ code: 'OFFICE_1', label: 'Trụ sở A', coordinates: { latitude: 10, longitude: 105 } }])
+  render(<JobAssignmentForm requestId={12} requiresAcceptance requestedInstallationAt="2020-01-12T03:00:00Z" />)
+  const appointment = screen.getByLabelText('Giờ hẹn lắp đặt')
+  const preview = screen.getByRole('button', { name: 'Tính lịch công tác' })
+  expect(appointment.value).toBe('2020-01-12T10:00')
+  expect(screen.getByText(/Giờ hẹn đã qua/)).toBeTruthy()
+  await screen.findByRole('option', { name: 'Trụ sở A' })
+  fireEvent.change(screen.getByLabelText('Trụ sở'), { target: { value: 'OFFICE_1' } })
+  fireEvent.change(screen.getByLabelText('Thời gian chuẩn bị'), { target: { value: '0000' } })
+  fireEvent.change(screen.getByLabelText('Thời gian lắp đặt dự kiến'), { target: { value: '0100' } })
+  expect(preview.disabled).toBe(true)
+  fireEvent.change(appointment, { target: { value: '2090-01-12T11:00' } })
+  expect(screen.queryByText(/Giờ hẹn đã qua/)).toBeNull()
+  expect(preview.disabled).toBe(false)
+})
+
+it('loads the farm marker and recalculates the route on office changes without scheduling inputs', async () => {
+  const destination = { latitude: 11, longitude: 106 }
+  const request = vi.spyOn(api, 'request').mockImplementation(async (path, options) => {
+    if (path === '/api/site-visit-offices') return ['A1', 'A2'].map(code => ({
+      code, label: code, coordinates: { latitude: 10, longitude: 105 },
+    }))
+    if (path.endsWith('/route-preview')) return { destination, route: options.query?.officeCode
+      ? { distanceMeters: options.query.officeCode === 'A1' ? 12000 : 20000, durationSeconds: 1200 } : null }
+    if (path.endsWith('/trip-preview')) return { officeName: 'A2', appointmentAt: options.body.appointmentAt }
+    if (path.endsWith('/available-technicians')) return { technicians: [{ id: 2, fullName: 'KTV sẵn sàng' }] }
+    return null
+  })
+  render(<JobAssignmentForm compact requestId={12} requiresAcceptance />)
+  expect(await screen.findByText('Điểm B')).toBeTruthy()
+  const office = screen.getByLabelText('Trụ sở')
+  await screen.findByRole('option', { name: 'A1' })
+  fireEvent.change(office, { target: { value: 'A1' } })
+  expect(await screen.findByText(/12 km/)).toBeTruthy()
+  fireEvent.change(office, { target: { value: 'A2' } })
+  expect(await screen.findByText(/20 km/)).toBeTruthy()
+  expect(request.mock.calls.some(([url]) => url.endsWith('/trip-preview'))).toBe(false)
+  expect(screen.queryByRole('button', { name: 'Tính lịch công tác' })).toBeNull()
+  fireEvent.change(screen.getByLabelText('Giờ hẹn lắp đặt'), { target: { value: '2090-01-12T11:00' } })
+  fireEvent.change(screen.getByLabelText('Thời gian chuẩn bị'), { target: { value: '0030' } })
+  fireEvent.change(screen.getByLabelText('Thời gian lắp đặt dự kiến'), { target: { value: '0130' } })
+  expect(await screen.findByRole('option', { name: 'KTV sẵn sàng' })).toBeTruthy()
+  expect(request).toHaveBeenCalledWith('/api/installation-requests/12/trip-preview', expect.objectContaining({
+    body: { officeCode: 'A2', appointmentAt: '2090-01-12T04:00:00.000Z', preparationMinutes: 30, installationMinutes: 90 },
   }))
 })

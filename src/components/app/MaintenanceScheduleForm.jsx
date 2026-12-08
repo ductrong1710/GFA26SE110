@@ -23,7 +23,7 @@ export default function MaintenanceScheduleForm({ schedule, onSaved, onReload, o
   async function save(event) {
     event.preventDefault(); if (pending || busy) return
     setError('')
-    if (mode === 'DEVICE' && !devices.some(row => row.id === Number(assignmentId))) { setError('Chọn thiết bị thuê hiện đang được giao.'); return }
+    if (mode === 'DEVICE' && !devices.some(row => row.id === Number(assignmentId))) { setError('Chọn thiết bị đang được gán cho hợp đồng thuê.'); return }
     setPending(true); onBusyChange?.(true)
     try {
       onSaved(await api.request(schedule ? `/api/maintenance-schedules/${schedule.id}` : '/api/maintenance-schedules', {
@@ -37,7 +37,7 @@ export default function MaintenanceScheduleForm({ schedule, onSaved, onReload, o
   return <form className="management-form" aria-label="Lịch bảo trì" onSubmit={save}>
     <ApiState loading={technicians.loading} error={technicians.error} reload={technicians.reload} />
     <fieldset disabled={pending || busy} className="management-form"><legend>{schedule ? 'Chỉnh sửa lịch' : 'Tạo lịch bảo trì'}</legend>
-      <label>Phạm vi lịch<select value={mode} onChange={event => { setMode(event.target.value); setContractId(''); setAssignmentId('') }}>
+      <label>Phạm vi áp dụng<select value={mode} onChange={event => { setMode(event.target.value); setContractId(''); setAssignmentId('') }}>
         <option value="TYPE">Loại thiết bị</option><option value="DEVICE">Chọn thiết bị thuê</option>
         {schedule?.rentalDeviceAssignmentId && <option value="CURRENT">Giữ thiết bị thuê hiện tại #{schedule.rentalDeviceAssignmentId}</option>}
       </select></label>
@@ -47,18 +47,18 @@ export default function MaintenanceScheduleForm({ schedule, onSaved, onReload, o
         <label>Hợp đồng thuê<select required value={contractId} onChange={event => { setContractId(event.target.value); setAssignmentId('') }}>
           <option value="">Chọn hợp đồng</option>{(contracts.data?.items ?? []).filter(row => row.status !== 'ENDED').map(row => <option key={row.id} value={row.id}>Hợp đồng #{row.id} · Nông trại #{row.farmId}</option>)}
         </select></label>
-        <div className="management-row-actions"><button type="button" disabled={page === 1 || contracts.loading} onClick={() => { setPage(page - 1); setContractId(''); setAssignmentId('') }}>Hợp đồng trước</button><span>Trang {page}</span>
-          <button type="button" disabled={contracts.loading || page * 20 >= (contracts.data?.pagination?.totalItems ?? 0)} onClick={() => { setPage(page + 1); setContractId(''); setAssignmentId('') }}>Hợp đồng tiếp theo</button></div>
+        <div className="management-row-actions"><button type="button" disabled={page === 1 || contracts.loading} onClick={() => { setPage(page - 1); setContractId(''); setAssignmentId('') }}>Danh sách hợp đồng trước</button><span>Trang {page}</span>
+          <button type="button" disabled={contracts.loading || page * 20 >= (contracts.data?.pagination?.totalItems ?? 0)} onClick={() => { setPage(page + 1); setContractId(''); setAssignmentId('') }}>Danh sách hợp đồng tiếp theo</button></div>
         <ApiState loading={contract.loading} error={contract.error} reload={contract.reload} />
         <label>Thiết bị thuê<select required value={assignmentId} onChange={event => setAssignmentId(event.target.value)} disabled={!contract.data || contract.loading}>
           <option value="">Chọn thiết bị</option>{devices.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name}</option>)}
         </select></label>
       </>}
-      <label>Chính sách dịch vụ<textarea required maxLength={2000} {...field('policy')} /></label>
+      <label>Chính sách bảo trì<textarea required maxLength={2000} {...field('policy')} /></label>
       <label>Chu kỳ (ngày)<input type="number" required min="1" max="3650" step="1" {...field('intervalDays')} /></label>
-      <label>Lần bảo trì tiếp theo<input type="datetime-local" required {...field('nextDueAt')} /></label>
+      <label>Lần bảo trì tới<input type="datetime-local" required {...field('nextDueAt')} /></label>
       <label>Kỹ thuật viên<select required {...field('technicianId')}><option value="">Chọn kỹ thuật viên đang hoạt động</option>{(technicians.data ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}</select></label>
-      <label><input type="checkbox" checked={values.enabled} onChange={event => setValues({ ...values, enabled: event.target.checked })} />Đang bật</label>
+      <label><input type="checkbox" checked={values.enabled} onChange={event => setValues({ ...values, enabled: event.target.checked })} />Đã bật</label>
       <button className="app-ui-button" disabled={technicians.loading || !!technicians.error || (mode === 'DEVICE' && (contract.loading || !!contract.error))}>{schedule ? 'Lưu lịch' : 'Tạo lịch'}</button>
     </fieldset>
     {error && <p role="alert">{error}</p>}

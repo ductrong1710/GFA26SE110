@@ -34,7 +34,7 @@ function MapTool({ icon, label, onClick, disabled, pressed }) {
 
 export default function ConsultationReportMap({ farm, zones, selected, onSelect, onBoundary, onDeleteBoundary, readOnly = false, drawTarget, onDrawStart, onDrawCancel, onDrawZone, onModeChange, onZoneDetails, preview = false, draftHandle, resumeDraft, onResumeDraft, savingDraft, draftError, summary = false, fieldBoundary, fieldPosition,
   testGpsEnabled = false, testGpsAccuracy = 5, onTestPosition, onFarmPosition, onFieldPointDrag, onPendingPointDrag,
-  allowGpsLocate = false, directBoundary, editingBoundary, onDrawFarm, installationSnapshot = false, farmReadOnly = false, referenceZones, devicePoints, onPlaceDevice }) {
+  allowGpsLocate = false, directBoundary, editingBoundary, onDrawFarm, installationSnapshot = false, farmReadOnly = false, referenceZones, devicePoints, onPlaceDevice, surveyModal = false }) {
   const container = useRef(null)
   const mapRef = useRef(null)
   const zooming = useRef(false)
@@ -97,7 +97,7 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
       setZoom(map.getZoom())
       if (focusRequested.current) {
         focusRequested.current = false
-        if (latest.current.farm.boundary) fit()
+        if (surveyModal || latest.current.farm.boundary) fit()
       }
     })
     addMapTiles(map, { onBackgroundControl: change => { backgroundControl.current = change },
@@ -211,7 +211,7 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
       if (!boundary) continue
       seen.add(key)
       const isCollecting = collectingTarget === key
-      const style = { color, weight: key === selected ? 5 : 3, opacity: isCollecting ? 0 : key === 'farm' || selected === 'farm' || key === selected ? 1 : .6,
+      const style = { color: surveyModal && key !== 'farm' ? (key === selected ? '#176346' : '#64748b') : color, weight: key === selected ? 5 : 3, opacity: isCollecting ? 0 : key === 'farm' || selected === 'farm' || key === selected ? 1 : .6,
         fillOpacity: isCollecting ? 0 : key === selected ? .24 : key === 'farm' ? .08 : .09,
         dashArray: reference || summary && !measuredBoundary(fieldPoints) ? '7 5' : null }
       let layer = layers.current.get(key)
@@ -259,7 +259,7 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
     }
     if (selected !== 'farm') layers.current.get(selected)?.bringToFront()
     layers.current.get('farm')?.bringToBack()
-  }, [farm.boundary, farm.fieldPoints, zones, selected, summary, collectingTarget, farmReadOnly, referenceZones])
+  }, [farm.boundary, farm.fieldPoints, zones, selected, summary, collectingTarget, farmReadOnly, referenceZones, surveyModal])
 
   function drawPointPreview(points, mode, showArea = false) {
     const positions = mode ? points.map(point => [point.latitude, point.longitude]) : []
@@ -652,7 +652,8 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
     try { candidate = normalizePolygonGeoJson({ type: 'Polygon', coordinates: [vertices] }) } catch { /* Wait for a valid ring. */ }
   }
   return <section aria-label="Bản đồ trang trại" className={'online-report-map' + (expanded ? ' online-map-expanded' : '')}>
-    {installationSnapshot && <CurrentLocationControl mapRef={mapRef} vietnamese />}
+    {installationSnapshot && !surveyModal && <CurrentLocationControl mapRef={mapRef} vietnamese />}
+    {surveyModal && <button type="button" className="app-ui-button survey-map-fit" onClick={focusFarm}>Toàn Farm</button>}
     <div className="online-map-canvas">
       <div className="online-report-leaflet" ref={container} inert={savingDraft || undefined} />
       {!readOnly && <form className="online-map-search" ref={searchForm} onSubmit={event => {
@@ -684,7 +685,7 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
             searchInput.current?.focus()
           }}><Icon name="mapPin" size={16} /><span><strong>{result.name}</strong>{result.address}</span></button>
         </li>)}
-          <li className="online-map-search-attribution"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></li>
+          <li className="online-map-search-attribution"><a href="https://www.openstreetmap.org/copyright">© Những người đóng góp cho OpenStreetMap</a></li>
         </ul>}
       </form>}
       {!preview && <div className="online-map-layers">
@@ -733,13 +734,13 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
               setError('Chế độ trực tuyến không dùng GPS của AE để xác định trang trại.')
             }
           }} />}
-        <MapTool icon={expanded ? 'close' : 'expand'} label={expanded ? 'Thu gọn bản đồ' : 'Mở rộng bản đồ'} pressed={expanded}
-          onClick={() => setExpanded(!expanded)} />
+        {!surveyModal && <MapTool icon={expanded ? 'close' : 'expand'} label={expanded ? 'Thu gọn bản đồ' : 'Mở rộng bản đồ'} pressed={expanded}
+          onClick={() => setExpanded(!expanded)} />}
       </div>}
       {!preview && background === 'satellite' && zoom > SATELLITE_NATIVE_ZOOM &&
         <small className="online-map-zoom-note">Đã đạt độ chi tiết tối đa của ảnh vệ tinh.</small>}
     </div>
-    {installationSnapshot && <p>Ranh giới trang trại và các khu vực canh tác theo báo cáo khảo sát đã duyệt.</p>}
+    {installationSnapshot && !surveyModal && <p>Ranh giới trang trại và các khu vực canh tác theo báo cáo khảo sát đã duyệt.</p>}
     {!readOnly && <output ref={previewArea} hidden />}
     {(editing || drawingActive || error || draftError) && <div className="online-map-footer">
       {editing && <div className="online-map-drawing">
@@ -790,6 +791,6 @@ export default function ConsultationReportMap({ farm, zones, selected, onSelect,
       {error && <p role="alert" className="online-map-error">{error}</p>}
       {draftError && <p role="alert" className="online-map-error">{draftError}</p>}
     </div>}
-    {readOnly && !preview && <ul className="online-report-legend">{hasFarmBoundary && <li><span style={{ background: '#54d895' }} />Trang trại</li>}{zones.map(zone => <li key={zone.key}><span style={{ background: zoneColor(zone.key) }} />{zone.name || 'Khu vực'}</li>)}</ul>}
+    {readOnly && !preview && !surveyModal && <ul className="online-report-legend">{hasFarmBoundary && <li><span style={{ background: '#54d895' }} />Trang trại</li>}{zones.map(zone => <li key={zone.key}><span style={{ background: zoneColor(zone.key) }} />{zone.name || 'Khu vực'}</li>)}</ul>}
   </section>
 }

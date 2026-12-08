@@ -315,7 +315,7 @@ function Work({ id, admin }) {
                 row={{ ...visit, fieldFinishedAt: visit.finishedAt }} />
             </details>)}
             <ul className="retrieval-list">{[...row.history].reverse().map(event =>
-            <li key={event.revision}><strong>{historyLabels[event.action] || actionLabels[event.action] || event.action}</strong>
+            <li key={event.revision}><strong>{historyLabels[event.action] || actionLabels[event.action] || 'Cập nhật chuyến thu hồi'}</strong>
               <span>{time(event.at)} · Người dùng #{event.actorId}</span>
               <div>{event.data?.note && <p>{event.data.note}</p>}
                 {event.data?.images?.length > 0 && <EvidenceImages images={event.data.images} vietnamese />}</div></li>)}</ul></> },

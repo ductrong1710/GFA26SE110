@@ -28,7 +28,7 @@ describe('Users page role selection', () => {
       <UsersPage />
     </ManagementContext.Provider>)
 
-    fireEvent.click(screen.getByRole('button', { name: '+ Thêm tài khoản' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ Thêm người dùng' }))
     const owner = screen.getByRole('radio', { name: 'Chủ nông trại' })
     const engineer = screen.getByRole('radio', { name: 'Kỹ sư nông nghiệp' })
     expect(owner.checked).toBe(true)

@@ -23,9 +23,9 @@ export default function ServiceJobAssignmentForm({ incidentId, job, onSaved }) {
     } catch (err) { setError(err.message) } finally { setPending(false) }
   }
   const field = name => ({ value: values[name], onChange: event => setValues({ ...values, [name]: event.target.value }) })
-  return <form className="management-form" onSubmit={save} aria-label="Phân công dịch vụ">
+  return <form className="management-form" onSubmit={save} aria-label="Phân công công việc dịch vụ">
     <ApiState loading={technicians.loading} error={technicians.error} />
-    <fieldset disabled={pending} className="management-form"><legend>{reopen ? 'Mở lại công việc dịch vụ' : job ? 'Đổi người hoặc đổi lịch' : 'Xếp lịch dịch vụ'}</legend>
+    <fieldset disabled={pending} className="management-form"><legend>{reopen ? 'Mở lại công việc dịch vụ' : job ? 'Phân công lại hoặc đổi lịch' : 'Đặt lịch dịch vụ'}</legend>
       <label>Loại dịch vụ<select required disabled={Boolean(job)} {...field('type')}><option value="REPAIR">Sửa chữa</option><option value="MAINTENANCE">Bảo trì</option></select></label>
       <label>Kỹ thuật viên<select required {...field('technicianId')}><option value="">Chọn kỹ thuật viên đang hoạt động</option>
         {(technicians.data ?? []).map(row => <option key={row.id} value={row.id}>{row.fullName}</option>)}</select></label>

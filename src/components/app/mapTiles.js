@@ -3,22 +3,21 @@ import { consultationSatelliteLayer, CONSULTATION_MAX_ZOOM } from './consultatio
 
 export const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 export const SATELLITE_URL = 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+export const mapZoomTitles = { zoomInTitle: 'Phóng to', zoomOutTitle: 'Thu nhỏ' }
 
 // A failed background must not disable locally rendered boundaries or editing.
 export function addMapTiles(map, { onBackgroundControl, vietnamese = false, consultation = false, onBackgroundChange, initialBackground = 'satellite', unavailableMessage } = {}) {
   if (map.zoomControl) {
-    for (const [selector, title] of [['.leaflet-control-zoom-in', 'Phóng to'], ['.leaflet-control-zoom-out', 'Thu nhỏ']]) {
-      const button = map.zoomControl.getContainer()?.querySelector(selector)
-      button?.setAttribute('title', title)
-      button?.setAttribute('aria-label', title)
-    }
+    map.zoomControl.remove()
+    L.setOptions(map.zoomControl, mapZoomTitles)
+    map.zoomControl.addTo(map)
   }
   const streets = L.tileLayer(TILE_URL, {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    attribution: '&copy; Những người đóng góp cho <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     maxZoom: consultation ? CONSULTATION_MAX_ZOOM : 19,
     maxNativeZoom: 19,
   })
-  const attribution = 'Source: <a href="https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer">Esri</a>, Vantor, Earthstar Geographics, and the GIS User Community'
+  const attribution = 'Nguồn: <a href="https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer">Esri</a>, Vantor, Earthstar Geographics và cộng đồng người dùng GIS'
   const imagery = consultation ? consultationSatelliteLayer(SATELLITE_URL, attribution) : null
   const satellite = imagery?.layer ?? L.tileLayer(SATELLITE_URL, {
     attribution,
@@ -34,7 +33,7 @@ export function addMapTiles(map, { onBackgroundControl, vietnamese = false, cons
     const message = document.createElement('p')
     message.textContent = consultation && tiles === satellite ? 'Ảnh vệ tinh tại khu vực này hiện chưa khả dụng.'
       : unavailableMessage ?? (vietnamese ? 'Không tải được lớp nền. Bạn vẫn có thể kéo bản đồ và chỉnh sửa ranh giới.'
-      : 'Không tải được nền bản đồ. Kiểm tra kết nối mạng. Tọa độ và ranh giới vẫn được giữ.')
+      : 'Không tải được nền bản đồ. Hãy kiểm tra kết nối Internet hoặc DNS. Tọa độ và ranh giới vẫn có thể sử dụng.')
     const retry = document.createElement('button')
     retry.type = 'button'
     retry.className = 'app-ui-button'
@@ -94,7 +93,7 @@ export function addMapTiles(map, { onBackgroundControl, vietnamese = false, cons
     const select = document.createElement('select')
     select.setAttribute('aria-label', 'Nền bản đồ')
     const labels = vietnamese ? [['satellite', 'Ảnh vệ tinh'], ['street', 'Bản đồ đường phố']]
-      : [['satellite', 'Vệ tinh'], ['street', 'Bản đồ đường phố']]
+      : [['satellite', 'Ảnh vệ tinh'], ['street', 'Bản đồ đường phố']]
     for (const [value, label] of labels) {
       const option = document.createElement('option')
       option.value = value

@@ -2,7 +2,7 @@ export const SENSOR_PROTOCOLS = []
 export const UAV_PLATFORMS = []
 export const UAV_GATEWAY = 'UAV_GATEWAY'
 export const SENSOR_GATEWAY = 'SENSOR_GATEWAY'
-export const GATEWAY_LABELS = { [UAV_GATEWAY]: 'UAV Gateway', [SENSOR_GATEWAY]: 'Sensor Gateway' }
+export const GATEWAY_LABELS = { [UAV_GATEWAY]: 'Bộ thu trên thiết bị bay', [SENSOR_GATEWAY]: 'Bộ thu dữ liệu cảm biến' }
 export function assignedUavLabel(gateway, uavs) {
   if (gateway.gatewayType === SENSOR_GATEWAY) return 'Không áp dụng'
   if (!gateway.uavId) return 'Chưa phân công'

@@ -11,7 +11,7 @@ function MissionTable() {
   return (
     <div className="mission-board">
       <div className="mission-board-top"><div><span className="eyebrow">ĐIỀU PHỐI THU THẬP</span><h3>Ví dụ về nhiệm vụ UAV</h3></div></div>
-      <div className="mission-table-wrap"><table className="mission-table"><thead><tr><th>Mã nhiệm vụ</th><th>Khu vực</th><th>Điểm thu thập</th><th>Trạng thái</th></tr></thead><tbody>{missions.map((mission) => <tr key={mission.id}><td className="mission-id">{mission.id}</td><td>{mission.area}</td><td>{mission.progress}</td><td><span className={`mission-state ${mission.state === 'Đang chạy' ? 'is-running' : ''}`}><i />{mission.state}</span></td></tr>)}</tbody></table></div>
+      <div className="mission-table-wrap"><table className="mission-table"><thead><tr><th>Mã nhiệm vụ</th><th>Khu vực</th><th>Điểm bay</th><th>Trạng thái</th></tr></thead><tbody>{missions.map((mission) => <tr key={mission.id}><td className="mission-id">{mission.id}</td><td>{mission.area}</td><td>{mission.progress}</td><td><span className={`mission-state ${mission.state === 'Đang chạy' ? 'is-running' : ''}`}><i />{mission.state}</span></td></tr>)}</tbody></table></div>
       <div className="mission-board-foot"><span>Dữ liệu minh họa</span><span>3 nhiệm vụ mẫu</span></div>
     </div>
   )
@@ -19,7 +19,7 @@ function MissionTable() {
 
 const steps = [
   { n: '01', title: 'Chọn khu vực', text: 'Lập nhiệm vụ cho vùng trồng và các cảm biến cần ghé thăm.' },
-  { n: '02', title: 'Thu thập dữ liệu', text: 'Bộ thu UAV tìm thiết bị đã đăng ký tại từng waypoint.' },
+  { n: '02', title: 'Thu thập dữ liệu', text: 'Bộ thu dữ liệu UAV tìm thiết bị đã đăng ký tại từng waypoint.' },
   { n: '03', title: 'Theo dõi & đồng bộ', text: 'Xem kết quả, cảnh báo và trạng thái đồng bộ trên bảng điều khiển.' },
 ]
 

@@ -26,7 +26,7 @@ export default function CropSupportPage() {
     finally { setBusy(false) }
   }
   return <>
-    <PageHeader title="Hỗ trợ tình trạng cây trồng" description="Báo triệu chứng và nhận tư vấn từ kỹ sư nông nghiệp." />
+    <PageHeader title="Hỗ trợ tình trạng cây trồng" description="Báo cáo triệu chứng và nhận tư vấn từ kỹ sư nông nghiệp." />
     {can(P.CROP_SUPPORT_CREATE) && <CropReportForm onSaved={saved} busy={busy} onBusyChange={setBusy} />}
     {notice && <p role="status">{notice}</p>}
     <ApiState loading={detail.loading} error={detail.error} reload={reloadReport} />
@@ -34,7 +34,7 @@ export default function CropSupportPage() {
     <ApiState loading={query.loading} error={query.error} reload={query.reload} />
     <DataTable caption="Báo cáo cây trồng" rows={query.data?.items ?? []} loading={query.loading} columns={[
       { key: 'id', header: 'Báo cáo' }, { key: 'farmId', header: 'Nông trại' }, { key: 'crop', header: 'Cây trồng' },
-      { key: 'description', header: 'Triệu chứng' }, { key: 'reportedAt', header: 'Đã báo cáo', render: displayTime },
+      { key: 'description', header: 'Triệu chứng' }, { key: 'reportedAt', header: 'Thời điểm báo cáo', render: displayTime },
       { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} /> },
       { key: 'action', header: 'Thao tác', render: (_, row) => <button disabled={busy} onClick={() => { setId(row.id); setNotice('') }}>Mở báo cáo cây trồng #{row.id}</button> },
     ]} footer={query.data?.pagination.totalItems > 0 && <TablePagination page={page} totalPages={query.data.pagination.totalPages} pageSize={query.data.pagination.pageSize}

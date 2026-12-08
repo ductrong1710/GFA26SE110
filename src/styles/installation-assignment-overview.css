@@ -1,0 +1,102 @@
+.installation-assignment-overview { display: grid; gap: 12px; margin-block: 16px; padding: 14px; border: 1px solid #e2e8e4; border-radius: 16px; background: #fff; }
+.installation-overview-header { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.installation-overview-header > div { min-width: 0; overflow-wrap: anywhere; }
+.installation-overview-header h1 { margin: 4px 0; font-size: clamp(19px, 2vw, 24px); }
+.installation-overview-header p { margin: 0; color: #58635d; }
+.installation-overview-header p:first-child { font-size: 12px; text-transform: uppercase; }
+.installation-overview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; }
+.installation-overview-grid > *, .installation-overview-section { min-width: 0; overflow-wrap: anywhere; }
+.installation-overview-section { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--ui-border, #e2e8e4); }
+.installation-overview-section h3 { margin: 0 0 8px; font-size: 16px; }
+.installation-overview-section p { margin: 0; white-space: pre-wrap; }
+.installation-overview-location-actions { margin-top: 10px; }
+.installation-overview-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 12px; margin: 0; }
+.installation-overview-metrics dt { color: #58635d; }
+.installation-overview-metrics dd { margin: 4px 0 0; font-weight: 650; }
+.installation-overview-facts { display: grid; align-content: start; gap: 12px; margin: 0; }
+.installation-overview-facts dt { color: #58635d; font-size: 13px; }
+.installation-overview-facts dd { margin: 2px 0 0; }
+.installation-overview-location-actions .ant-btn { border-radius: 999px; }
+.installation-overview-response h3 { margin: 0 0 6px; font-size: 16px; }
+.installation-overview-response p { margin: 0 0 8px; }
+.installation-overview-response-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.installation-overview-response-actions > :first-child { flex: 1 1 180px; }
+.installation-overview-response-actions .installation-overview-accept.ant-btn:not(:disabled) {
+  background: #176346;
+  border-color: #176346;
+  color: #fff;
+}
+.installation-overview-response-actions .installation-overview-accept.ant-btn:not(:disabled):hover {
+  background: #125439;
+  border-color: #125439;
+}
+.installation-overview-response [role='timer'] { font-weight: 700; font-variant-numeric: tabular-nums; }
+.installation-survey-zone-select { display: grid; gap: 6px; max-width: 320px; }
+@media (max-width: 640px) {
+  .installation-overview-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .installation-assignment-overview { padding: 10px; }
+}
+.installation-progress {
+  margin-block: 0 16px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #dfe8e3;
+  border-radius: 12px;
+}
+.installation-progress header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+.installation-progress h2 { margin: 0; font-size: 1.125rem; }
+.installation-progress header span { color: #53665e; font-size: .875rem; }
+.installation-progress ol {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.installation-progress li::before {
+  display: block;
+  content: '';
+  height: 6px;
+  margin-bottom: 9px;
+  border-radius: 999px;
+  background: #e9edeb;
+}
+.installation-progress li[data-reached='true']::before { background: #176346; }
+.installation-progress button {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  width: 100%;
+  min-height: 76px;
+  padding: 8px;
+  text-align: start;
+  font: inherit;
+  font-weight: 600;
+  color: #18372c;
+  background: white;
+  border: 1px solid #dfe8e3;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.installation-progress button:disabled { color: #52625b; background: #f6f8f7; cursor: default; }
+.installation-progress button[aria-current='step'] { border-color: #176346; background: #f2f9f5; }
+.installation-progress button > span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #e8edeb;
+}
+.installation-progress li[data-reached='true'] button > span { background: #dcefe4; color: #176346; }
+@media (max-width: 680px) {
+  .installation-progress ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Avatar, Badge, Button, ConfigProvider, Dropdown, Empty, Input, Segmented, Select, Skeleton, Typography } from 'antd'
 import { Link } from 'react-router-dom'
 import { displayVietnameseTime } from '../../utils/display'
+import { alertTypeLabels, displayAlertMessage } from '../../config/operationLabels'
 import Icon from '../Icon'
 
 const notificationIcons = {
@@ -58,14 +59,28 @@ function relativeTime(value) {
   return Math.floor(minutes / 1440) + ' ngày trước'
 }
 
+const siteVisitReportSubjects = new Set(['Báo cáo tư vấn chờ duyệt', 'Báo cáo tư vấn đã được duyệt', 'Báo cáo tư vấn cần chỉnh sửa'])
+const surveyReportSubjects = new Set(['Báo cáo khảo sát chờ duyệt', 'Báo cáo khảo sát đã được duyệt', 'Báo cáo khảo sát cần chỉnh sửa'])
+const rentalNotificationSections = new Map([
+  ['Khách hàng đã xác nhận hợp đồng', 'tong-quan-hop-dong'],
+  ['Chờ kiểm tra thông tin bên thuê', 'thong-tin-ben-thue'],
+])
+
 function consultationLink(notification) {
-  if (['Yêu cầu tạo liên kết thanh toán', 'Nhắc khách hàng thanh toán đặt cọc', 'Đặt cọc hết hạn, chờ xử lý', 'Cần đối soát đặt cọc hết hạn'].includes(notification.subject))
+  const subject = notification.subject?.replace(/\blink\b/gi, word => word[0] === 'L' ? 'Liên kết' : 'liên kết')
+  if (siteVisitReportSubjects.has(subject))
+    return notification.message?.match(/^(?:Mở )?yêu cầu tư vấn #([1-9][0-9]*)\b/i)?.[1]
+  if (surveyReportSubjects.has(subject) || ['Đã chốt lịch tư vấn tại vườn', 'Yêu cầu hẹn lại lịch tư vấn tại vườn'].includes(subject))
+    return notification.message?.match(/^Yêu cầu #([1-9][0-9]*)\b/)?.[1]
+  if (subject === 'Yêu cầu tư vấn mới')
     return notification.message?.match(/^Yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
-  if (['Yêu cầu tư vấn cần phân công lại', 'Kỹ sư đã tiếp nhận yêu cầu tư vấn', 'Sắp hết hạn đặt cọc thuê thiết bị', 'Đặt cọc hết hạn, đã giải phóng kho', 'Khách hàng đã đặt cọc thuê thiết bị', 'Đã nhận thanh toán tư vấn tại vườn', 'Cần đối soát đặt cọc đến muộn', 'Đã tạo liên kết đặt cọc thuê thiết bị', 'Chưa tạo được liên kết đặt cọc thuê thiết bị'].includes(notification.subject))
+  if (['Yêu cầu tạo liên kết thanh toán', 'Nhắc khách hàng thanh toán đặt cọc', 'Đặt cọc hết hạn, chờ xử lý', 'Cần đối soát đặt cọc hết hạn'].includes(subject))
     return notification.message?.match(/^Yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
-  if (notification.subject === 'Yêu cầu tư vấn được phân công')
+  if (['Yêu cầu tư vấn cần phân công lại', 'Kỹ sư đã tiếp nhận yêu cầu tư vấn', 'Sắp hết hạn đặt cọc thuê thiết bị', 'Đặt cọc hết hạn, đã giải phóng kho', 'Khách hàng đã đặt cọc thuê thiết bị', 'Đã nhận thanh toán tư vấn tại vườn', 'Cần đối soát đặt cọc đến muộn', 'Đã tạo liên kết đặt cọc thuê thiết bị', 'Chưa tạo được liên kết đặt cọc thuê thiết bị'].includes(subject))
+    return notification.message?.match(/^Yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
+  if (subject === 'Yêu cầu tư vấn được phân công')
     return notification.message?.match(/^Bạn được phân công xử lý yêu cầu tư vấn #([1-9][0-9]*)\b/)?.[1]
-  if (notification.subject === 'Yêu cầu tư vấn lại được phân công')
+  if (subject === 'Yêu cầu tư vấn lại được phân công')
     return notification.message?.match(/^Bạn được phân công tư vấn lại hồ sơ tư vấn #([1-9][0-9]*)\b/)?.[1]
 }
 
@@ -106,7 +121,7 @@ export default function NotificationsPanel({ notifications, canViewInstallations
   return <ConfigProvider theme={theme}>
     {fullPage ? <>
       <header className="notification-page-heading">
-        <Typography.Title level={1}>Thông báo</Typography.Title>
+        <Typography.Title level={1} className="app-ui-page-title">Thông báo</Typography.Title>
         <Button disabled={!hasUnread || pending !== null} onClick={() => void markRead()}>
           Đánh dấu tất cả đã đọc
         </Button>
@@ -144,32 +159,36 @@ export default function NotificationsPanel({ notifications, canViewInstallations
       description={page?.search || page?.group ? 'Không tìm thấy thông báo phù hợp.'
         : unreadOnly ? 'Không có thông báo chưa đọc.' : 'Chưa có thông báo.'} />}
     <ul>{visible.map((n, index) => {
+      const subject = n.subject?.replace(/\blink\b/gi, word => word[0] === 'L' ? 'Liên kết' : 'liên kết')
       const consultationId = consultationLink(n)
       const depositPath = ['Nhắc khách hàng thanh toán đặt cọc', 'Chưa tạo được liên kết đặt cọc thuê thiết bị',
-        'Đặt cọc hết hạn, chờ xử lý', 'Cần đối soát đặt cọc hết hạn'].includes(n.subject)
+        'Đặt cọc hết hạn, chờ xử lý', 'Cần đối soát đặt cọc hết hạn'].includes(subject)
         ? n.message?.match(/\/app\/payments\/rental-deposits\/[1-9]\d*\/[1-9]\d*(?=\.|\s|$)/)?.[0] : null
       const balancePath = ['Chưa tạo được liên kết thanh toán tiền thuê', 'Nhắc thanh toán tiền thuê còn lại',
         'Liên kết thanh toán tiền thuê đã hết hạn', 'Cần đối soát tiền thuê còn lại', 'Liên kết thanh toán tiền thuê đã sẵn sàng',
         'Hợp đồng đã hủy, chờ thu hồi', 'Hợp đồng đã hủy, cần xử lý tài chính', 'Khoản thu sau khi hủy hợp đồng',
-        'Hợp đồng đã kích hoạt'].includes(n.subject)
+        'Hợp đồng đã kích hoạt'].includes(subject)
         ? n.message?.match(/\bHĐ-([1-9]\d*)\b/)?.[1] : null
-      const contractId = ['Bổ sung thông tin bên thuê', 'Cần chỉnh sửa thông tin bên thuê', 'Hợp đồng đã sẵn sàng để ký',
-        'Hợp đồng đang được cập nhật'].includes(n.subject)
+      const rentalSection = rentalNotificationSections.get(subject)
+      const contractId = rentalSection
+        ? n.message?.match(/\bHĐ-([1-9]\d*)\b/)?.[1]
+        : ['Bổ sung thông tin bên thuê', 'Cần chỉnh sửa thông tin bên thuê', 'Hợp đồng đã sẵn sàng để ký',
+        'Hợp đồng đang được cập nhật'].includes(subject)
         ? n.message?.match(/^Mở hồ sơ HĐ-([1-9][0-9]*)\b/)?.[1] : null
       const conversionId = ['Có báo giá dự kiến chuyển đổi cây trồng', 'Khách hàng đã từ chối báo giá chuyển đổi',
-        'Yêu cầu chuyển đổi cây trồng đã đóng'].includes(n.subject)
+        'Yêu cầu chuyển đổi cây trồng đã đóng'].includes(subject)
         ? n.message?.match(/^Mở yêu cầu chuyển đổi #([1-9][0-9]*)\b/)?.[1] : null
       const stockRequestId = n.subject === 'Yêu cầu xuất kho chờ duyệt'
         ? n.message?.match(/^Yêu cầu xuất kho #([1-9][0-9]*)\b/)?.[1] : null
-      const stockJobId = ['Đã duyệt xuất kho', 'Cần chỉnh sửa báo cáo xuất kho'].includes(n.subject)
+      const stockJobId = ['Đã duyệt xuất kho', 'Cần chỉnh sửa báo cáo xuất kho'].includes(subject)
         ? n.message?.match(/^Nhiệm vụ lắp đặt #([1-9][0-9]*)\b/)?.[1] : null
       const acceptanceJobId = canViewAcceptance && ['Mời nghiệm thu lắp đặt', 'Khách hàng phản ánh nghiệm thu',
-        'Khách hàng đã nghiệm thu lắp đặt', 'Cần xử lý phản ánh nghiệm thu'].includes(n.subject)
+        'Khách hàng đã nghiệm thu lắp đặt', 'Cần xử lý phản ánh nghiệm thu'].includes(subject)
         ? n.message?.match(/^Nhiệm vụ lắp đặt #([1-9][0-9]*)\b/)?.[1] : null
       const installationRequestId = ['Installation request approved', 'Installation correction required', 'Đã cập nhật lịch lắp đặt',
-        'Kỹ thuật viên từ chối nhiệm vụ lắp đặt', 'Nhiệm vụ lắp đặt quá hạn tiếp nhận'].includes(n.subject)
+        'Kỹ thuật viên từ chối nhiệm vụ lắp đặt', 'Nhiệm vụ lắp đặt quá hạn tiếp nhận'].includes(subject)
         ? n.message?.match(/^(?:Installation request|Yêu cầu lắp đặt) #([1-9][0-9]*)\b/)?.[1] : null
-      const rental = ['Khách hàng đã đặt cọc thuê thiết bị', 'Đã tạo liên kết đặt cọc thuê thiết bị', 'Cần đối soát đặt cọc đến muộn'].includes(n.subject)
+      const rental = ['Khách hàng đã đặt cọc thuê thiết bị', 'Đã tạo liên kết đặt cọc thuê thiết bị', 'Cần đối soát đặt cọc đến muộn'].includes(subject)
         ? n.message?.match(/Phương án #(\d+), giao dịch #(\d+)\.$/) : null
       const visit = n.subject === 'Đã nhận thanh toán tư vấn tại vườn'
         ? n.message?.match(/Giao dịch #(\d+)\.$/) : null
@@ -177,18 +196,26 @@ export default function NotificationsPanel({ notifications, canViewInstallations
         ? `/app/payments/rental-deposits/${consultationId}/${rental[1]}?orderCode=${rental[2]}`
         : visit ? `/app/payments/site-visits/${consultationId}/${visit[1]}` : null))
       const consultation = consultationId && '/app/consultations/' + consultationId
+      const surveyRevision = surveyReportSubjects.has(n.subject)
+        ? n.message?.match(/^Yêu cầu #[1-9][0-9]*, phiên bản ([1-9][0-9]*)\b/)?.[1] : null
       const apiPath = /^\/app\/(?:payments\/rental-deposits\/\d+\/\d+|rental-contracts\/electronic\/\d+(?:\?renewZone=\d+)?)$/.test(n.navigationPath ?? '') ? n.navigationPath : null
       const target = apiPath || paymentLink || ((balancePath || contractId) && '/app/rental-contracts/electronic/' + (balancePath || contractId))
         || (conversionId && '/app/crop-conversions/' + conversionId)
         || (stockRequestId && '/app/inventory/stock-requests/' + stockRequestId)
         || (acceptanceJobId && '/app/installation-jobs/' + acceptanceJobId + '/acceptance')
         || (stockJobId && '/app/installation-jobs/' + stockJobId)
-        || (installationRequestId && canViewInstallations && '/app/installation-requests/' + installationRequestId) || consultation
+        || (installationRequestId && canViewInstallations && '/app/installation-requests/' + installationRequestId)
+        || (consultation && siteVisitReportSubjects.has(n.subject) && consultation + '?section=visit&openReport=1')
+        || (consultation && surveyRevision && consultation + '?section=survey&reportRevision=' + surveyRevision)
+        || (consultation && ['Đã chốt lịch tư vấn tại vườn', 'Yêu cầu hẹn lại lịch tư vấn tại vườn'].includes(subject) && consultation + '?section=visit')
+        || consultation
+      const destination = rentalSection && target && target.startsWith('/app/rental-contracts/electronic/')
+        ? target + '#' + rentalSection : target
       const unread = n.status !== 'READ'
       const group = groupFor(n.createdAt)
       const previous = visible[index - 1]
-      const label = translatedSubjects[n.subject] ?? workflowText(n.subject) ?? 'Thông báo hệ thống'
-      const message = displayMessage(n.message)
+      const label = translatedSubjects[n.subject] ?? alertTypeLabels[n.subject] ?? workflowText(n.subject) ?? 'Thông báo hệ thống'
+      const message = displayMessage(displayAlertMessage(n.message))
       const kind = n.alertId ? 'alert' : notificationKinds.find(([, pattern]) => pattern.test(label))?.[0] ?? 'other'
       const mark = () => { if (unread && pending === null) void markRead(n.id) }
       const contents = <>
@@ -200,7 +227,7 @@ export default function NotificationsPanel({ notifications, canViewInstallations
       return <li key={n.id}>
         {(!previous || groupFor(previous.createdAt) !== group) && <h3>{group}</h3>}
         <div className="notification-entry">
-        {target ? <Link className="notification-row" data-unread={unread} to={target} onClick={mark}>{contents}</Link>
+        {destination ? <Link className="notification-row" data-unread={unread} to={destination} onClick={mark}>{contents}</Link>
           : <button className="notification-row" data-unread={unread} type="button" disabled={!unread || pending !== null} onClick={mark}>{contents}</button>}
         {fullPage && <Dropdown trigger={['click']} menu={{ items: [{
           key: 'read-state', label: unread ? 'Đánh dấu đã đọc' : 'Đánh dấu chưa đọc',

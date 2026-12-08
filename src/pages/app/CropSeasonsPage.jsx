@@ -11,6 +11,7 @@ import CropSeasonForm from '../../components/app/CropSeasonForm'
 import CropReportForm from '../../components/app/CropReportForm'
 import CropSupportDetail from '../../components/app/CropSupportDetail'
 import { DataTable, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
+import { getStatusLabel } from '../../components/app/ui/uiState'
 
 export default function CropSeasonsPage() {
   const { can, user } = useAuth()
@@ -47,23 +48,25 @@ export default function CropSeasonsPage() {
           onChange={event => setSelected(event.target.checked ? [...selected, row.id] : selected.filter(id => id !== row.id))} /> }] : []),
       { key: 'open', header: 'Chi tiết', render: (_, row) => <button disabled={Boolean(form) || supportBusy} onClick={() => { setId(row.id); setNotice(''); setSupport(null) }}>Mở mùa vụ #{row.id}</button> },
     ]} footer={list.data?.pagination.totalItems > 0 && <TablePagination page={page} totalPages={list.data.pagination.totalPages} pageSize={list.data.pagination.pageSize}
-      totalItems={list.data.pagination.totalItems} onPageChange={setPage} disabled={list.loading} label="Phân trang mùa vụ" />} />
-    {selected.length > 0 && <p>{selected.length} đã chọn · Chọn 2–50 mùa vụ để so sánh. <button onClick={() => setSelected([])}>Bỏ chọn</button></p>}
+      totalItems={list.data.pagination.totalItems} onPageChange={setPage} disabled={list.loading} label="Phân trang danh sách mùa vụ" />} />
+    {selected.length > 0 && <p>{selected.length} đã chọn · Chọn từ 2 đến 50 mùa vụ để so sánh. <button onClick={() => setSelected([])}>Bỏ chọn</button></p>}
     {can(P.CROP_SEASONS_MANAGE) && selected.length >= 2 && <CropSeasonComparison ids={selected} />}
     <ApiState loading={detail.loading} error={detail.error} reload={detail.reload} />
     {season && <SectionCard title={season.name}>
-      <dl>{Object.entries({ Crop: season.crop, Farm: season.farmId, Zone: season.zoneId ?? 'Toàn nông trại', Status: season.status,
-        'Area (ha)': season.areaHectares, 'Crop age (days)': season.cropAgeDays, 'Start date': season.startDate,
-        'Expected end date': season.expectedEndDate, Notes: season.notes, 'End date': season.endDate, 'Yield (kg)': season.yieldKg,
-        'Total cost (VND)': season.totalCostVnd, 'Revenue (VND)': season.revenueVnd, 'Completion notes': season.completionNotes })
-        .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></div>)}</dl>
+      <dl>{[
+        ['Cây trồng', season.crop], ['Nông trại', season.farmId], ['Khu vực', season.zoneId ?? 'Toàn bộ nông trại'],
+        ['Trạng thái', getStatusLabel(season.status)], ['Diện tích (ha)', season.areaHectares], ['Tuổi cây (ngày)', season.cropAgeDays],
+        ['Ngày bắt đầu', season.startDate], ['Ngày kết thúc dự kiến', season.expectedEndDate], ['Ghi chú', season.notes],
+        ['Ngày kết thúc', season.endDate], ['Sản lượng (kg)', season.yieldKg], ['Tổng chi phí (VNĐ)', season.totalCostVnd],
+        ['Doanh thu (VNĐ)', season.revenueVnd], ['Ghi chú khi hoàn thành', season.completionNotes],
+      ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></div>)}</dl>
       {!form && can(P.CROP_SEASONS_MANAGE) && season.ownerId === user.id && season.status === 'ACTIVE' && <><button onClick={() => setForm('edit')}>Chỉnh sửa mùa vụ</button>
         <button onClick={() => setForm('activity')}>Ghi hoạt động</button>
-        <button onClick={() => setForm('complete')}>Hoàn tất mùa vụ</button></>}
+        <button onClick={() => setForm('complete')}>Hoàn thành mùa vụ</button></>}
       {form === 'activity' && <CultivationActivityForm season={season} onSaved={saved} onCancel={() => setForm(null)} />}
-      {!form && can(P.CROP_SUPPORT_CREATE) && season.ownerId === user.id && <button disabled={supportBusy} onClick={() => setForm('report')}>Báo tình trạng cây bất thường</button>}
+      {!form && can(P.CROP_SUPPORT_CREATE) && season.ownerId === user.id && <button disabled={supportBusy} onClick={() => setForm('report')}>Báo cáo dấu hiệu bất thường của cây trồng</button>}
       {form === 'report' && <><CropReportForm key={season.id} initialSeason={season} busy={supportBusy} onBusyChange={setSupportBusy}
-        onSaved={row => { setSupport(row); setForm(null); setNotice('Đã gửi báo cáo cây trồng. Mùa vụ giữ nguyên.') }} />
+        onSaved={row => { setSupport(row); setForm(null); setNotice('Đã gửi báo cáo tình trạng cây trồng. Mùa vụ tiếp tục theo trạng thái hiện tại.') }} />
         <button disabled={supportBusy} onClick={() => setForm(null)}>Hủy báo cáo</button></>}
       {support && <CropSupportDetail key={`support:${support.id}`} report={support} onSaved={setSupport} busy={supportBusy} onBusyChange={setSupportBusy}
         onReload={async () => { try { setSupport(await api.request(`/api/crop-condition-reports/${support.id}`)) } catch (error) { setNotice(error.message) } }} />}

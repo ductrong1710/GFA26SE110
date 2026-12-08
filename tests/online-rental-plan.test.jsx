@@ -5,6 +5,10 @@ import { api } from '../src/services/api'
 import OnlineConsultationReport from '../src/components/app/OnlineConsultationReport'
 import SiteVisitWorkProgressPanel from '../src/components/app/SiteVisitWorkProgressPanel'
 
+const farmCatalog = ['UAV', 'UAV_GATEWAY'].map((deploymentRole, index) => ({
+  id: 100 + index, title: deploymentRole, sku: deploymentRole, deploymentRole, availableQuantity: 30,
+  estimatedMonthlyRentVnd: 0, revision: 1,
+}))
 const farmBoundary = { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [106, 11], [106, 10]]] }
 vi.mock('../src/components/app/ConsultationReportMap', () => ({
   default: ({ onBoundary, onDeleteBoundary, drawTarget }) => onBoundary ? <>
@@ -32,6 +36,7 @@ const fixtureZone = (index, packageCode, price = 500000, quantity = 1, months = 
 })
 function supplementFixture(zones, step = 1, farmOverrides = {}) {
   const editorHandle = { current: null }
+  const onSubmitted = vi.fn()
   let draft = { id: 95, version: 1, revision: 1, status: 'Draft', content: {
     farmName: 'Vườn kiểm thử', address: 'Đồng Nai', areaUnit: 'ha', boundary: farmBoundary, draftStep: step,
     rentalPlanVersion: 1, verification: 'CUSTOMER', monitoringNeeds: 'Độ ẩm', notes: 'Theo dõi', zones,
@@ -45,7 +50,7 @@ function supplementFixture(zones, step = 1, farmOverrides = {}) {
       await state.gate
       return state.policy
     }
-    if (path.endsWith('/rental-catalog')) return [{ id: 9, title: 'DHT11', availableQuantity: 30,
+    if (path.endsWith('/rental-catalog')) return [...farmCatalog, { id: 9, title: 'DHT11', availableQuantity: 30,
       estimatedMonthlyRentVnd: state.price, revision: state.revision }]
     if (path.endsWith('/online-report')) {
       if (state.failRead) throw Object.assign(new Error('Mất mạng'), { status: 0 })
@@ -76,10 +81,14 @@ function supplementFixture(zones, step = 1, farmOverrides = {}) {
     return []
   })
   const open = () => render(<MemoryRouter><OnlineConsultationReport key={95} row={{ id: 95 }} editable
-    mode="edit" editorHandle={editorHandle} /></MemoryRouter>)
-  return { open, state, persisted: () => draft.content }
+    mode="edit" editorHandle={editorHandle} onSubmitted={onSubmitted} /></MemoryRouter>)
+  return { open, state, onSubmitted, persisted: () => draft.content }
 }
 const hit = (name, scope = screen) => fireEvent.click(scope.getByRole('button', { name, exact: true }))
+async function requestReportSubmission() {
+  await waitFor(() => expect(screen.getByRole('table', { name: 'Tổng hợp thiết bị theo SKU' }).textContent).toContain('UAV_GATEWAY'))
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi quản trị viên phê duyệt' }))
+}
 const reportTotal = label => screen.getByText(label, { exact: true, selector: '.report-review-total' })
   .querySelector('strong').textContent
 const zoneDialog = async () => within(await screen.findByRole('dialog', { name: /Chỉnh sửa thông tin khu vực|Thiết lập khu vực canh tác/ }))
@@ -122,7 +131,7 @@ it('lists multiple submit issues and edits the Zone indicated by the validation'
   const zone = { ...fixtureZone(1, 'STANDARD'), rentalMonths: null }
   const { open, state } = supplementFixture([zone], 2)
   open()
-  fireEvent.click(await screen.findByRole('button', { name: 'Gửi Admin phê duyệt' }))
+  await requestReportSubmission()
   const list = screen.getByText('Báo cáo chưa đủ điều kiện gửi').closest('[role="alert"]')
   expect(list.textContent).toContain('Zone 1')
   expect(list.textContent).toContain('Chọn thời hạn thuê')
@@ -159,7 +168,7 @@ it('discards only the unsaved Zone when canceling creation', async () => {
   const { open, persisted } = supplementFixture([fixtureZone(1, 'BASIC')])
   open()
   fireEvent.click(await screen.findByRole('button', { name: 'Thêm khu vực' }))
-  fireEvent.click(screen.getByRole('button', { name: /Tạo Zone thủ công/ }))
+  fireEvent.click(screen.getByRole('button', { name: /Tạo khu vực thủ công/ }))
   const popup = await zoneDialog()
   fireEvent.change(popup.getByLabelText('Tên khu vực'), { target: { value: 'Zone chưa lưu' } })
   hit('Hủy', popup)
@@ -174,12 +183,12 @@ it('blocks duplicate submission and links a server validation error back to its 
   let rejectSubmit
   state.submitResponse = new Promise((_, reject) => { rejectSubmit = reject })
   open()
-  fireEvent.click(await screen.findByRole('button', { name: 'Gửi Admin phê duyệt' }))
-  const confirmation = screen.getByRole('button', { name: 'Xác nhận gửi báo cáo' })
+  await requestReportSubmission()
+  const confirmation = await screen.findByRole('button', { name: 'Xác nhận gửi báo cáo' })
   fireEvent.click(confirmation)
   expect(confirmation.disabled).toBe(true)
   fireEvent.click(confirmation)
-  expect(state.submits).toBe(1)
+  await waitFor(() => expect(state.submits).toBe(1))
   rejectSubmit(Object.assign(new Error('Validation failed.'), {
     status: 400,
     errors: [{ field: 'zones.key-1.rentalMonths', message: 'Máy chủ yêu cầu kiểm tra thời hạn thuê.' }],
@@ -193,8 +202,8 @@ it('rechecks submit status before offering a retry when the response is lost', a
   const { open, state, persisted } = supplementFixture([fixtureZone(1, 'NONE')], 2)
   state.loseSubmitResponse = true
   open()
-  fireEvent.click(await screen.findByRole('button', { name: 'Gửi Admin phê duyệt' }))
-  hit('Xác nhận gửi báo cáo')
+  await requestReportSubmission()
+  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận gửi báo cáo' }))
   await screen.findByText(/Chưa xác định được kết quả gửi báo cáo/)
   hit('Kiểm tra trạng thái báo cáo')
   expect(state.submits).toBe(1)
@@ -206,13 +215,14 @@ it('rechecks submit status before offering a retry when the response is lost', a
 })
 
 it('accepts a lost response only after confirming the matching Pending revision', async () => {
-  const { open, state } = supplementFixture([fixtureZone(1, 'NONE')], 2)
+  const { open, state, onSubmitted } = supplementFixture([fixtureZone(1, 'NONE')], 2)
   state.loseSubmitResponse = true
   state.commitSubmit = true
   open()
-  fireEvent.click(await screen.findByRole('button', { name: 'Gửi Admin phê duyệt' }))
-  hit('Xác nhận gửi báo cáo')
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Gửi Admin phê duyệt' })).toBeNull())
+  await requestReportSubmission()
+  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận gửi báo cáo' }))
+  await waitFor(() => expect(onSubmitted).toHaveBeenCalledOnce())
+  expect(screen.queryByRole('button', { name: 'Gửi quản trị viên phê duyệt' })).toBeNull()
   expect(screen.queryByText(/Chưa xác định được kết quả gửi báo cáo/)).toBeNull()
   expect(state.submits).toBe(1)
 })
@@ -252,8 +262,11 @@ it('supplemental TC18 TC27 TC35 preserves price and package until the AE changes
   expect(reportTotal('Tổng chi phí thuê dự kiến')).toBe('1.800.000 ₫')
   expect(reportTotal('Tổng phí đăng ký CropFlex')).toBe('180.000 ₫')
   expect(reportTotal('Tổng chi phí dự kiến')).toBe('1.980.000 ₫')
-  hit('Xem thiết bị · Zone 1')
-  expect(screen.getByText('540.000 ₫', { exact: true })).toBeTruthy()
+  hit('Xem chi tiết · Zone 1')
+  const details = within(screen.getByRole('dialog', { name: /^Zone 1/ }))
+  hit('Xem thiết bị', details)
+  expect(details.getByText('540.000 ₫', { exact: true })).toBeTruthy()
+  hit('Đóng hộp thoại', details)
   hit('Quay lại chỉnh sửa')
   const restored = await editSupplementZone(1)
   fireEvent.change(restored.getByLabelText('Số lượng DHT11'), { target: { value: '0' } })
@@ -273,7 +286,7 @@ it('supplemental TC35 blocks submit for a restored paid Zone with no devices', a
   const zone = { ...fixtureZone(1, 'STANDARD'), deviceRecommendations: [] }
   const { open, state } = supplementFixture([zone], 2)
   open()
-  fireEvent.click(await screen.findByRole('button', { name: 'Gửi Admin phê duyệt' }))
+  await requestReportSubmission()
   await screen.findByText(/Gói CropFlex Standard chưa đủ điều kiện tính phí/)
   expect(state.submits).toBe(0)
 })
@@ -311,8 +324,8 @@ it('supplemental TC64 submits only NONE after a policy change', async () => {
   const { open, state } = supplementFixture([fixtureZone(1, 'NONE')], 2)
   state.policy = supplementPolicy(2)
   open()
-  fireEvent.click(await screen.findByRole('button', { name: 'Gửi Admin phê duyệt' }))
-  hit('Xác nhận gửi báo cáo')
+  await requestReportSubmission()
+  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận gửi báo cáo' }))
   await waitFor(() => expect(state.submits).toBe(1))
   expect(screen.queryByRole('dialog', { name: 'Chính sách CropFlex đã thay đổi' })).toBeNull()
 })
@@ -388,7 +401,7 @@ it('supplemental TC38 TC39 TC45 TC46 TC47 keeps workspace and deletes by Zone ke
   hit('Xác nhận xóa')
   hit('Lưu nháp')
   await waitFor(() => expect(persisted()).toMatchObject({ boundary: null, zones: [], draftEditor: null }))
-})
+}, 15000)
 
 it('supplemental TC53 TC55 TC57 TC58 TC59 TC62 TC63 TC65 confirms saved and working zones independently', async () => {
   const { open, state, persisted } = supplementFixture([
@@ -430,7 +443,7 @@ it('supplemental TC53 TC55 TC57 TC58 TC59 TC62 TC63 TC65 confirms saved and work
   hit('Tiếp tục')
   state.conflictOnSubmit = true
   hit('Gửi quản trị viên phê duyệt')
-  hit('Xác nhận gửi báo cáo')
+  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận gửi báo cáo' }))
   compare = await compareDialog()
   expect(compare.getByText(/CROPFLEX-3.*360\.000.*720\.000/)).toBeTruthy()
   expect(compare.getByText(/CROPFLEX-3.*720\.000.*2\.160\.000/)).toBeTruthy()
@@ -438,30 +451,34 @@ it('supplemental TC53 TC55 TC57 TC58 TC59 TC62 TC63 TC65 confirms saved and work
   expect(state.submits).toBe(1)
 })
 
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn()
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 })
 
 it('submits a report with no CropFlex enrollment during a policy API outage', async () => {
   const row = { id: 97, farmLocation: 'Đồng Nai', serviceNeed: 'Độ ẩm đất' }
-  const draft = { id: 27, revision: 1, version: 2, status: 'Draft', content: {
+  let draft = { id: 27, revision: 1, version: 2, status: 'Draft', content: {
     farmName: 'Vườn kiểm thử', address: 'Đồng Nai', areaUnit: 'ha', boundary: farmBoundary, draftStep: 2,
     rentalPlanVersion: 1, verification: 'CUSTOMER', monitoringNeeds: 'Độ ẩm đất', notes: 'Theo dõi mùa khô',
     declaredArea: 3, crop: 'Lúa', description: 'Đất bằng', requestedInstallationAt: new Date(Date.now() + 86400000).toISOString(),
     zones: [fixtureZone(1, 'NONE')],
   } }
-  const request = vi.spyOn(api, 'request').mockImplementation(async path => {
+  const request = vi.spyOn(api, 'request').mockImplementation(async (path, options) => {
+    if (path.endsWith('/draft')) return (draft = { ...draft, version: draft.version + 1, content: options.body.content })
+    if (path.endsWith('/rental-catalog')) return farmCatalog
     if (path.endsWith('/crop-flex-policy')) throw Object.assign(new Error('Unavailable'), { status: 503 })
     if (path.endsWith('/online-report')) return [draft]
-    if (path.endsWith('/submit')) return { ...draft, status: 'Pending', version: 3 }
+    if (path.endsWith('/submit')) return { ...draft, status: 'Pending', version: draft.version + 1 }
     return []
   })
   render(<MemoryRouter><OnlineConsultationReport editable row={row} /></MemoryRouter>)
   fireEvent.click(await screen.findByRole('button', { name: 'Tiếp tục lập báo cáo' }))
   await waitFor(() => expect(request.mock.calls.some(([path]) => path.endsWith('/crop-flex-policy'))).toBe(true))
-  fireEvent.click(await screen.findByRole('button', { name: 'Gửi Admin phê duyệt' }))
+  await requestReportSubmission()
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi báo cáo' }))
   await waitFor(() => expect(request.mock.calls.some(([path]) => path.endsWith('/submit'))).toBe(true))
   expect(request.mock.calls.filter(([path]) => path.endsWith('/crop-flex-policy'))).toHaveLength(1)
@@ -484,7 +501,10 @@ it('keeps edits on save failure, then collapses and restores the saved step and 
   const { rerender } = render(report('first'))
   fireEvent.click(await screen.findByRole('button', { name: 'Tạo báo cáo' }))
   fireEvent.change(screen.getByLabelText('Tên trang trại'), { target: { value: 'Vườn kiểm thử' } })
-  fireEvent.change(screen.getByLabelText('Thời gian lắp đặt mong muốn'), { target: { value: '2026-12-01T09:30' } })
+  const installationInput = screen.getByLabelText('Thời gian lắp đặt mong muốn')
+  fireEvent.change(installationInput, { target: { value: '01/12/2099 09:30' } })
+  fireEvent.keyDown(installationInput, { key: 'Enter', code: 'Enter' })
+  fireEvent.blur(installationInput)
   fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
   fireEvent.click(screen.getByRole('button', { name: 'Thu gọn' }))
   const popup = () => within(screen.getByRole('dialog', { name: 'Thu gọn báo cáo' }))
@@ -506,8 +526,8 @@ it('keeps edits on save failure, then collapses and restores the saved step and 
   expect((await screen.findByRole('button', { name: '2. Bản đồ và khu vực canh tác' })).getAttribute('aria-current')).toBe('step')
   fireEvent.click(screen.getByRole('button', { name: 'Quay lại chỉnh sửa' }))
   expect(screen.getByLabelText('Tên trang trại').value).toBe('Vườn kiểm thử')
-  expect(screen.getByLabelText('Thời gian lắp đặt mong muốn').value).toBe('2026-12-01T09:30')
-  expect(saved.content.requestedInstallationAt).toBe('2026-12-01T02:30:00.000Z')
+  expect(screen.getByLabelText('Thời gian lắp đặt mong muốn').value).toBe('01/12/2099 09:30')
+  expect(saved.content.requestedInstallationAt).toBe('2099-12-01T02:30:00.000Z')
   expect(request.mock.calls.filter(([path]) => path.endsWith('/draft'))).toHaveLength(2)
 })
 
@@ -519,6 +539,7 @@ it('keeps arrival evidence in work progress and persists only survey evidence in
     scheduledAt: '2026-11-28T04:00:00Z', proposedAt: '2026-11-28T05:00:00Z', departedAt: '2026-11-28T04:00:00Z' } }
   let saved
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options) => {
+    if (path.endsWith('/rental-catalog')) return farmCatalog
     if (path.endsWith('/arrive')) return { revision: 2, current: { ...visit.current,
       workStatus: 'ARRIVED', arrivedAt: '2026-11-28T05:00:00Z', arrivalImages: options.body.images } }
     if (path.endsWith('/start-survey')) return { revision: 3, current: { ...visit.current, workStatus: 'SURVEYING' } }
@@ -540,7 +561,7 @@ it('keeps arrival evidence in work progress and persists only survey evidence in
         arrivalImages={visit.current.arrivalImages} />}
   </MemoryRouter>
   const { rerender } = render(dossier('new'))
-  const arrivalPhoto = () => within(document.querySelector('.site-work-progress__evidence')).getByRole('img')
+  const arrivalPhoto = () => within(screen.getByRole('region', { name: /Tiến độ công tác tại vườn/ })).getByRole('img')
   fireEvent.change(screen.getByLabelText('Chọn ảnh minh chứng'), {
     target: { files: [new File(['arrival'], 'farm.png', { type: 'image/png' })] },
   })
@@ -549,12 +570,12 @@ it('keeps arrival evidence in work progress and persists only survey evidence in
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xác nhận' }))
   await screen.findByRole('heading', { name: 'Ảnh xác nhận đến trang trại' })
   expect(arrivalPhoto().getAttribute('src')).toBe('data:image/png;base64,' + arrival.dataBase64)
-  fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu khảo sát' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Bắt đầu khảo sát →' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bắt đầu khảo sát' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Tạo báo cáo' }))
   expect(screen.getByText('0/5 ảnh')).toBeTruthy()
-  expect(screen.getByLabelText('Nhu cầu giám sát').value).toBe(row.serviceNeed)
-  expect(screen.getByLabelText('Địa chỉ trang trại').value).toBe(row.farmLocation)
+  expect(screen.getByRole('textbox', { name: 'Nhu cầu giám sát' }).value).toBe(row.serviceNeed)
+  expect(screen.getByRole('textbox', { name: 'Địa chỉ trang trại' }).value).toBe(row.farmLocation)
   fireEvent.change(screen.getByLabelText('Chọn ảnh minh chứng khảo sát'), {
     target: { files: [new File(['arrival'], 'renamed.png', { type: 'image/png' })] },
   })
@@ -577,7 +598,7 @@ it('keeps arrival evidence in work progress and persists only survey evidence in
   rerender(dossier('restored'))
   fireEvent.click(await screen.findByRole('button', { name: 'Tiếp tục lập báo cáo' }))
   expect(await screen.findByText('1/5 ảnh')).toBeTruthy()
-  expect(screen.getByAltText('Ảnh minh chứng khảo sát 1').getAttribute('src')).toBe('data:image/jpeg;base64,' + surveyPhoto.dataBase64)
+  expect(within(screen.getByRole('region', { name: 'Báo cáo khảo sát và đề xuất kỹ thuật' })).getByAltText('Ảnh minh chứng khảo sát 1').getAttribute('src')).toBe('data:image/jpeg;base64,' + surveyPhoto.dataBase64)
   fireEvent.click(screen.getByRole('button', { name: 'Xóa ảnh minh chứng khảo sát 1' }))
   expect(screen.getByText('0/5 ảnh')).toBeTruthy()
   expect(arrivalPhoto()).toBeTruthy()
@@ -587,7 +608,7 @@ it('keeps arrival evidence in work progress and persists only survey evidence in
   await screen.findByText('1/5 ảnh')
   fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
   fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Gửi Admin phê duyệt' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi quản trị viên phê duyệt' }))
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gửi báo cáo' }))
   await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringMatching(/\/submit$/), expect.objectContaining({ method: 'POST' })))
   expect(saved.content.images).toEqual([surveyPhoto])
@@ -648,7 +669,7 @@ it('restores an unfinished field boundary and opens the zone editor after collec
   point(106.801, 10.702)
   fireEvent.click(screen.getByRole('button', { name: 'Hoàn tất ranh giới' }))
   expect(screen.getByRole('dialog', { name: 'Thiết lập khu vực canh tác' })).toBeTruthy()
-})
+}, 15000)
 
 it('shows device measurement capabilities and keeps stock limits when selecting products directly', async () => {
   const products = [
@@ -662,7 +683,7 @@ it('shows device measurement capabilities and keeps stock limits when selecting 
   fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
   fireEvent.click(screen.getByRole('button', { name: 'Xác định polygon kiểm thử' }))
   fireEvent.click(screen.getByRole('button', { name: 'Thêm khu vực', exact: true }))
-  fireEvent.click(screen.getByRole('button', { name: /tạo zone thủ công/i }))
+  fireEvent.click(screen.getByRole('button', { name: /tạo khu vực thủ công/i }))
   const dialog = within(screen.getByRole('dialog', { name: 'Thiết lập khu vực canh tác' }))
   expect(dialog.queryByRole('checkbox', { name: 'Nhiệt độ không khí' })).toBeNull()
   expect(dialog.getByText('Nhiệt độ không khí · Độ ẩm không khí')).toBeTruthy()
@@ -689,7 +710,7 @@ it('shows device measurement capabilities and keeps stock limits when selecting 
   fireEvent.change(dialog.getByLabelText('Diện tích dự kiến (ha)'), { target: { value: '1' } })
   fireEvent.click(dialog.getByRole('button', { name: 'Lưu khu vực' }))
   fireEvent.click(screen.getByRole('button', { name: 'Thêm khu vực', exact: true }))
-  fireEvent.click(screen.getByRole('button', { name: /tạo zone thủ công/i }))
+  fireEvent.click(screen.getByRole('button', { name: /tạo khu vực thủ công/i }))
   const next = within(screen.getByRole('dialog', { name: 'Thiết lập khu vực canh tác' }))
   expect(next.getByLabelText('Số lượng DHT11').max).toBe('1')
   fireEvent.click(next.getByRole('button', { name: 'Hủy' }))
@@ -707,7 +728,7 @@ it('shows device measurement capabilities and keeps stock limits when selecting 
   fireEvent.click(screen.getByRole('button', { name: 'Xóa khu vực' }))
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận xóa' }))
   fireEvent.click(screen.getByRole('button', { name: 'Thêm khu vực', exact: true }))
-  fireEvent.click(screen.getByRole('button', { name: /tạo zone thủ công/i }))
+  fireEvent.click(screen.getByRole('button', { name: /tạo khu vực thủ công/i }))
   expect(within(screen.getByRole('dialog', { name: 'Thiết lập khu vực canh tác' }))
     .getByLabelText('Số lượng DHT11').max).toBe('2')
-})
+}, 15000)

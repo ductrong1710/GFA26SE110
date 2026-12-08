@@ -18,10 +18,11 @@ vi.mock('../src/components/app/InstallationFieldWork', async importOriginal => (
 }))
 
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 const page = items => ({ items, pagination: { totalItems: 40, totalPages: 2, pageSize: 20 } })
 
 function show(path) {

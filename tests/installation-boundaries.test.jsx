@@ -32,12 +32,19 @@ it('requires explicit on-site confirmation and can save a farm-only draft', () =
     expect.objectContaining({ method: 'SURVEY_CONFIRMED', confirmedOnSite: true, boundary }) }))
 })
 
-it('B133 inherits B13 vertices, measures one, and preserves them when switching and reopening', () => {
+it('B133 remeasures saved B13 vertices and preserves them when switching and reopening', () => {
   vi.stubGlobal('isSecureContext', true)
   vi.stubGlobal('navigator', { geolocation: { getCurrentPosition: fn => fn({
     coords: { longitude: 106.009, latitude: 10.001, accuracy: 3 }, timestamp: Date.now(),
   }) } })
-  const readonly = { ...initial, surveyGeometry: { ...survey, farmReadOnly: true } }
+  const savedPoints = boundary.coordinates[0].slice(0, -1).map(([longitude, latitude], index) => ({
+    id: 'AE-' + (index + 1), originPointId: 'AE-' + (index + 1), longitude, latitude, source: 'DRAWN',
+  }))
+  const readonly = { ...initial, surveyGeometry: { ...survey, farmReadOnly: true }, actualGeometry: {
+    farmId: survey.farmId, farm: null, zones: [{ zoneId: zone.id, shape: {
+      ...shape, method: 'GPS', points: savedPoints, confirmedOnSite: false,
+    } }],
+  } }
   const workspace = { current: {} }
   const onSave = vi.fn()
   const show = () => render(<InstallationBoundaryEditor view={readonly} workspace={workspace} onSave={onSave} />)
@@ -88,6 +95,6 @@ it('loads saved geometry with existing assignments and an independent comparison
   opened.unmount()
   render(<InstallationBoundarySummary {...{ survey, geometry }} devices={[device]} />)
   expect(screen.getByText('Có lớp AE · KT-001')).toBeTruthy()
-  fireEvent.click(screen.getByRole('checkbox', { name: /Ranh giới AE hoặc Farm chính thức/ }))
+  fireEvent.click(screen.getByRole('checkbox', { name: /Ranh giới AE hoặc nông trại chính thức/ }))
   expect(screen.getByText('Ẩn lớp AE · KT-001')).toBeTruthy()
 })

@@ -36,7 +36,7 @@ export default function FarmRecordDialog({ kind, record, farm, farms, onSave, on
   }
   return <dialog ref={ref} className="app-ui farm-dialog" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onClose() }}>
     <form onSubmit={submit}>
-      <header><div><p className="farm-dialog-eyebrow">QUẢN LÝ NÔNG TRẠI</p><h2 id={titleId}>{title}</h2></div><button type="button" className="app-ui-button" aria-label="Đóng hộp thoại" onClick={onClose}>×</button></header>
+      <header><div><p className="farm-dialog-eyebrow">KHÔNG GIAN NÔNG TRẠI</p><h2 id={titleId}>{title}</h2></div><button type="button" className="app-ui-button" aria-label="Đóng hộp thoại" onClick={onClose}>×</button></header>
       <div className="farm-dialog-fields">
         {kind === 'zone' && <label>Nông trại<select aria-label="Nông trại" name="farmId" value={values.farmId} onChange={change} disabled={Boolean(record)} required>{farms.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
         {field('name', 'Tên', { required: true, maxLength: 120 })}
@@ -44,7 +44,7 @@ export default function FarmRecordDialog({ kind, record, farm, farms, onSave, on
         {!farm?.boundaryReadOnly || !record ? <><BoundaryEditorMap boundary={values.boundary} parentBoundary={kind === 'zone' ? parentFarm?.boundary : null}
           center={values} onChange={changeBoundary} onValidityChange={setBoundaryValid} isZone={kind === 'zone'} />
         <div className="farm-form-pair">{field('latitude', 'Vĩ độ tâm', { type: 'number', min: -90, max: 90, step: 'any', readOnly: Boolean(values.boundary) })}{field('longitude', 'Kinh độ tâm', { type: 'number', min: -180, max: 180, step: 'any', readOnly: Boolean(values.boundary) })}</div>
-        <p className="farm-form-note">Tâm được tính từ ranh giới. Hồ sơ cũ có thể chỉ lưu tọa độ tâm.</p></>
+        <p className="farm-form-note">Tọa độ tâm được tính từ ranh giới. Hồ sơ cũ có thể chỉ lưu tọa độ tâm.</p></>
           : <p>Ranh giới và tọa độ được quản lý qua báo cáo lắp đặt và nghiệm thu.</p>}
       </div>
       {error && <p className="farm-form-error" role="alert">{error}</p>}

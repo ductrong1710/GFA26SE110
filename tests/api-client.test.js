@@ -17,7 +17,7 @@ test('a video upload can extend its timeout without changing the default for oth
       signal.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')) }, { once: true })
     }) })
   assert.equal(await api.request('/api/uav-services/1/videos', { method: 'POST', timeout: 1000, toast: false }), 'uploaded')
-  await assert.rejects(api.get('/api/farms'), { message: 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.' })
+  await assert.rejects(api.get('/api/farms'), { message: 'Hệ thống phản hồi quá chậm. Vui lòng thử lại.' })
 })
 
 test('login stores backend tokens and roles; failed login does not create a session', async () => {
@@ -45,7 +45,7 @@ test('missing resource shows a standard mutation toast and preserves endpoint de
   const notify = t.mock.method(toast, 'error', () => {})
   const { api } = setup(async () => response({ message: 'Không tìm thấy nông trại.' }, 404))
   await assert.rejects(api.put('/api/farms/42', {}), { status: 404, message: 'Không tìm thấy nông trại.' })
-  assert.deepEqual(notify.mock.calls[0].arguments, ['Không tìm thấy nội dung được yêu cầu.'])
+  assert.deepEqual(notify.mock.calls[0].arguments, ['Không tìm thấy nông trại.'])
   await assert.rejects(api.get('/api/farms/42'), { status: 404 })
   assert.equal(notify.mock.callCount(), 1)
 })
@@ -202,8 +202,8 @@ test('validation messages displayed by forms include the backend field guidance'
   ] }, 400))
   await assert.rejects(api.post('/api/users', {}), error => {
     assert.equal(error.status, 400)
-    assert.match(error.message, /Password must be at least 12 characters/)
-    assert.match(error.message, /Email is required/)
+    assert.match(error.message, /Mật khẩu phải có ít nhất 12 ký tự/)
+    assert.match(error.message, /Vui lòng nhập địa chỉ email/)
     assert.equal(error.errors.length, 2)
     return true
   })
@@ -279,7 +279,7 @@ test('request timeout aborts fetch and reports the safe request failure message'
       signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
     }),
   })
-  await assert.rejects(api.get('/api/farms'), { message: 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.' })
+  await assert.rejects(api.get('/api/farms'), { message: 'Hệ thống phản hồi quá chậm. Vui lòng thử lại.' })
 })
 
 test('session serializes to storage and restores the saved session', () => {

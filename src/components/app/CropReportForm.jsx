@@ -1,5 +1,5 @@
-import { displayStatus } from '../../utils/vietnamese.js'
 import { useState } from 'react'
+import { getStatusLabel } from './ui/uiState'
 import { useAuth } from '../../context/AuthContext'
 import { api } from '../../services/api'
 import { listAll } from '../../services/api/resources'
@@ -35,8 +35,8 @@ export default function CropReportForm({ onSaved, busy = false, onBusyChange, in
     event.preventDefault(); if (pending || reading || busy) return
     setError('')
     if (!farms.data?.some(farm => farm.id === Number(farmId) && farm.isActive) || !crop.trim() || !description.trim()) { setError('Chọn nông trại đang hoạt động và mô tả triệu chứng cây trồng.'); return }
-    if (zoneId && !zones.data?.some(zone => zone.id === Number(zoneId))) { setError('Chọn một khu vực trong nông trại này.'); return }
-    if (!observedAt || !Number.isFinite(new Date(observedAt).getTime())) { setError('Nhập thời điểm phát hiện triệu chứng.'); return }
+    if (zoneId && !zones.data?.some(zone => zone.id === Number(zoneId))) { setError('Chọn khu vực thuộc nông trại này.'); return }
+    if (!observedAt || !Number.isFinite(new Date(observedAt).getTime())) { setError('Nhập thời điểm quan sát triệu chứng.'); return }
     setPending(true); onBusyChange?.(true)
     try {
       const row = await api.request('/api/crop-condition-reports', { method: 'POST', toastMessage: 'Đã gửi báo cáo tình trạng cây trồng.', body: { farmId: Number(farmId), zoneId: zoneId ? Number(zoneId) : null,
@@ -44,7 +44,7 @@ export default function CropReportForm({ onSaved, busy = false, onBusyChange, in
       setDescription(''); setImages([]); setSelected([]); setObservedAt(''); onSaved(row)
     } catch (cause) { setError(cause.message) } finally { setPending(false); onBusyChange?.(false) }
   }
-  return <SectionCard title="Báo tình trạng cây trồng"><form onSubmit={submit} className="management-form" aria-label="Báo tình trạng cây trồng">
+  return <SectionCard title="Báo cáo tình trạng cây trồng"><form onSubmit={submit} className="management-form" aria-label="Báo cáo tình trạng cây trồng">
     {error && <p role="alert">{error}</p>}
     <fieldset disabled={pending || reading || busy} className="management-form"><legend>Triệu chứng cây trồng</legend>
       <ApiState loading={farms.loading} error={farms.error} reload={farms.reload} />
@@ -53,24 +53,24 @@ export default function CropReportForm({ onSaved, busy = false, onBusyChange, in
       </select></label>
       <ApiState loading={zones.loading} error={zones.error} reload={zones.reload} />
       <label>Khu vực<select disabled={!farmId} value={zoneId} onChange={event => { setZoneId(event.target.value); setNodeId(''); setSelected([]); setSeason(null); setSeasonPage(1) }}>
-        <option value="">Toàn nông trại</option>{(zones.data ?? []).map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
+        <option value="">Toàn bộ nông trại</option>{(zones.data ?? []).map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
       </select></label>
       <ApiState loading={seasons.loading} error={seasons.error} reload={seasons.reload} />
-      <label>Mùa vụ (không bắt buộc)<select disabled={!farmId} value={season?.id ?? ''} onChange={event => {
+      <label>Mùa vụ (tùy chọn)<select disabled={!farmId} value={season?.id ?? ''} onChange={event => {
         const chosen = options.find(item => item.id === Number(event.target.value)) ?? null
         setSeason(chosen); if (chosen) setCrop(chosen.crop)
-      }}><option value="">Không gắn mùa vụ / báo cáo riêng</option>
+      }}><option value="">Báo cáo riêng, chưa gắn mùa vụ</option>
         {season && !options.some(item => item.id === season.id) && <option value={season.id}>{season.name}</option>}
-        {options.map(item => <option key={item.id} value={item.id}>{item.name} ({displayStatus(item.status)})</option>)}
+        {options.map(item => <option key={item.id} value={item.id}>{item.name} ({getStatusLabel(item.status)})</option>)}
       </select></label>
-      <div><button type="button" disabled={seasonPage === 1 || seasons.loading} onClick={() => setSeasonPage(seasonPage - 1)}>Mùa vụ trang trước</button>
-        <span> Trang {seasonPage} </span><button type="button" disabled={seasons.loading || seasonPage >= (seasons.data?.pagination?.totalPages ?? 0)} onClick={() => setSeasonPage(seasonPage + 1)}>Mùa vụ trang sau</button></div>
+      <div><button type="button" disabled={seasonPage === 1 || seasons.loading} onClick={() => setSeasonPage(seasonPage - 1)}>Danh sách mùa vụ trước</button>
+        <span> Trang {seasonPage} </span><button type="button" disabled={seasons.loading || seasonPage >= (seasons.data?.pagination?.totalPages ?? 0)} onClick={() => setSeasonPage(seasonPage + 1)}>Danh sách mùa vụ tiếp theo</button></div>
       <label>Cây trồng<input required readOnly={Boolean(season)} maxLength={200} value={crop} onChange={event => setCrop(event.target.value)} /></label>
-      <label>Thời điểm phát hiện (giờ địa phương)<input required type="datetime-local" value={observedAt} onChange={event => setObservedAt(event.target.value)} /></label>
+      <label>Thời điểm quan sát (giờ địa phương)<input required type="datetime-local" value={observedAt} onChange={event => setObservedAt(event.target.value)} /></label>
       <label>Triệu chứng<textarea required maxLength={4000} value={description} onChange={event => setDescription(event.target.value)} /></label>
       <EvidenceImages images={images} onChange={setImages} onBusyChange={value => { setReading(value); onBusyChange?.(value) }} />
       <ApiState loading={nodes.loading} error={nodes.error} reload={nodes.reload} />
-      <label>Cảm biến liên quan (không bắt buộc)<select disabled={!farmId} value={nodeId} onChange={event => setNodeId(event.target.value)}>
+      <label>Nút cảm biến liên quan (tùy chọn)<select disabled={!farmId} value={nodeId} onChange={event => setNodeId(event.target.value)}>
         <option value="">Chọn cảm biến</option>{(nodes.data ?? []).map(node => <option key={node.id} value={node.id}>{node.name} ({node.deviceCode})</option>)}
       </select></label>
       <ApiState loading={channels.loading} error={channels.error} reload={channels.reload} />

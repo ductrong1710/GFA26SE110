@@ -67,8 +67,8 @@ test('mission target assignments reference submitted waypoint sequences and UTC 
 })
 test('mission rejects missing target waypoint and half scheduling window', () => {
   const plan = { name: 'Survey', farmId: 1, sensorIds: [], points: [], waypoints: [], scheduledLocal: '2026-10-11T09:00' }
-  assert.throws(() => missionRequest(plan), /(?:Lưu để tạo nhiệm vụ chờ\. Nhập đủ giờ bắt đầu và kết thúc để xếp lịch trên hệ thống\.|Nhập đủ giờ bắt đầu và kết thúc dự kiến\.)/)
-  assert.throws(() => missionRequest({ ...plan, scheduledLocal: '', sensorIds: [7] }), /(?:Gán từng cảm biến vào một điểm thu thập trước khi lưu\.|Mỗi điểm thu thập cần một bước thu dữ liệu\.)/)
+  assert.throws(() => missionRequest(plan), /Nhập cả giờ bắt đầu và kết thúc dự kiến\./)
+  assert.throws(() => missionRequest({ ...plan, scheduledLocal: '', sensorIds: [7] }), /Gán tất cả cảm biến vào điểm bay thu thập trước khi lưu\./)
 })
 test('backend mission can resume without fabricating targets or coordinates', () => {
   const plan = planFromMission({ id: 1, name: 'Draft', farm: { id: 3 }, targets: [], waypoints: [], scheduledStartAt: null })

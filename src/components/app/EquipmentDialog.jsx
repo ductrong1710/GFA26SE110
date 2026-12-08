@@ -13,7 +13,7 @@ export default function EquipmentDialog({ kind, record, mode = 'edit', workspace
     ...record, ...(mode === 'edit' ? { commissionedAt: localDate(record?.commissionedAt), warrantyUntil: localDate(record?.warrantyUntil) } : {}), ...(mode === 'toggle' ? { isActive: !record.isActive } : {}) }))
   const [error, setError] = useState('')
   const label = kind === 'sensor' ? 'Cảm biến' : kind === 'uav' ? 'UAV' : 'Bộ thu dữ liệu'
-  const title = mode === 'assign' ? kind === 'sensor' ? 'Gán vào khu vực' : 'Gán / gỡ bộ thu dữ liệu'
+  const title = mode === 'assign' ? kind === 'sensor' ? 'Gán vào khu vực' : 'Gán hoặc gỡ liên kết bộ thu'
     : mode === 'toggle' ? `${values.isActive ? 'Bật' : 'Tắt'} ${label}` : `${record ? 'Chỉnh sửa' : 'Đăng ký'} ${label}`
   const change = (key, value) => {
     setError('')
@@ -41,14 +41,14 @@ export default function EquipmentDialog({ kind, record, mode = 'edit', workspace
   const chooseFarm = <label>Nông trại<select aria-label="Nông trại" required disabled={pending} value={values.farmId} onChange={(event) => setValues({ ...values, farmId: event.target.value, zoneId: workspace.zones.find((zone) => zone.farmId === Number(event.target.value))?.id ?? '' })}>{workspace.farms.map((farm) => <option key={farm.id} value={farm.id}>{farm.name}</option>)}</select></label>
   return <ManagementDialog title={title} onClose={onClose}><form onSubmit={submit} aria-busy={pending}>
     <div className="management-form">
-      {mode === 'toggle' ? <p>{values.isActive ? 'Bật' : 'Tắt'} <strong>{record.deviceCode ?? record.code}</strong> cho lần thu thập sau? Dữ liệu đã đo và trạng thái liên lạc được giữ nguyên.</p>
+      {mode === 'toggle' ? <p>{values.isActive ? 'Bật' : 'Tắt'} <strong>{record.deviceCode ?? record.code}</strong> cho các lần thu thập sau? Kết quả đo và trạng thái liên lạc hiện tại vẫn được lưu.</p>
         : mode === 'assign' && kind === 'gateway' ? <>
           <p>{record.code} · {workspace.farms.find(({ id }) => id === record.farmId)?.name}</p>
           {assignedUav}
-          {assignmentLocked && <p className="management-note">Bộ thu đang tham gia nhiệm vụ. Chỉ có thể đổi phân công khi nhiệm vụ kết thúc.</p>}
+          {assignmentLocked && <p className="management-note">Bộ thu này đang tham gia một nhiệm vụ bay. Có thể thay đổi liên kết sau khi nhiệm vụ kết thúc.</p>}
         </> : <>
-          {kind === 'gateway' && select('gatewayType', 'Loại bộ thu', [
-            ['', record?.gatewayType && !Object.hasOwn(GATEWAY_LABELS, record.gatewayType) ? `Xác nhận loại thiết bị (trước đây là ${record.gatewayType})` : 'Chọn loại bộ thu'],
+          {kind === 'gateway' && select('gatewayType', 'Loại bộ thu dữ liệu', [
+            ['', record?.gatewayType && !Object.hasOwn(GATEWAY_LABELS, record.gatewayType) ? `Xác nhận loại bộ thu (trước đây: ${record.gatewayType})` : 'Chọn loại bộ thu'],
             ...Object.entries(GATEWAY_LABELS),
           ], { required: true, disabled: pending, value: Object.hasOwn(GATEWAY_LABELS, values.gatewayType) ? values.gatewayType : '' })}
           {mode !== 'assign' && <>{text(kind === 'sensor' ? 'deviceCode' : 'code', 'Mã thiết bị', { required: true, disabled: Boolean(record), maxLength: 40 })}{text('name', 'Tên', { required: true })}</>}
@@ -59,23 +59,23 @@ export default function EquipmentDialog({ kind, record, mode = 'edit', workspace
             {text('model', 'Mẫu thiết bị', { required: true })}
           </> : <>
             {assignedUav}
-            {values.gatewayType === SENSOR_GATEWAY && <p className="management-note">Thiết bị được gán cho nông trại thông qua hợp đồng thuê.{record?.rental && ` Nông trại được gán: ${workspace.farms.find(farm => farm.id === record.rental.farmId)?.name ?? '#' + record.rental.farmId}.`}</p>}
-            {text('softwareVersion', 'Phiên bản phần mềm thiết bị', { maxLength: 100 })}
+            {values.gatewayType === SENSOR_GATEWAY && <p className="management-note">Nông trại sử dụng thiết bị được xác định theo hợp đồng thuê.{record?.rental && ` Nông trại được gán: ${workspace.farms.find(farm => farm.id === record.rental.farmId)?.name ?? '#' + record.rental.farmId}.`}</p>}
+            {text('softwareVersion', 'Phiên bản phần mềm nhúng', { maxLength: 100 })}
             {text('batteryPercent', 'Mức pin (%) (tùy chọn)', { type: 'number', min: 0, max: 100, step: 'any' })}
           </>}
-          {!record && <p className="management-note">Thiết bị mới chưa có dữ liệu đo. Đăng ký không tự tạo kết nối hoặc kênh cảm biến.</p>}
+          {!record && <p className="management-note">Thiết bị mới đăng ký sẽ hiển thị dữ liệu sau khi kết nối và cấu hình kênh đo.</p>}
         </>}
       {kind === 'sensor' && mode === 'edit' && <SensorLocationMap latitude={values.latitude} longitude={values.longitude}
         farm={workspace.farms.find(farm => farm.id === Number(values.farmId))}
         zone={zones.find(zone => zone.id === Number(values.zoneId))} disabled={pending}
         onChange={coordinates => setValues(current => ({ ...current, ...coordinates }))} />}
-      {mode !== 'toggle' && mode !== 'assign' && <>{text('status', 'Trạng thái ghi nhận', { required: true, readOnly: kind === 'gateway' })}{kind === 'gateway' && <p className="management-note">Trạng thái bộ thu dựa trên lần liên lạc gần nhất với hệ thống.</p>}{kind === 'sensor' && <>{text('latitude', 'Vĩ độ', { type: 'number', step: 'any' })}{text('longitude', 'Kinh độ', { type: 'number', step: 'any' })}{text('localX', 'Tọa độ X cục bộ', { type: 'number', step: 'any' })}{text('localY', 'Tọa độ Y cục bộ', { type: 'number', step: 'any' })}</>}</>}
+      {mode !== 'toggle' && mode !== 'assign' && <>{text('status', 'Trạng thái ghi nhận', { required: true, readOnly: kind === 'gateway' })}{kind === 'gateway' && <p className="management-note">Trạng thái bộ thu dựa trên lần liên lạc gần nhất với hệ thống.</p>}{kind === 'sensor' && <>{text('latitude', 'Vĩ độ', { type: 'number', step: 'any' })}{text('longitude', 'Kinh độ', { type: 'number', step: 'any' })}{text('localX', 'Tọa độ X tương đối', { type: 'number', step: 'any' })}{text('localY', 'Tọa độ Y tương đối', { type: 'number', step: 'any' })}</>}</>}
       {mode === 'edit' && <>
         {text('serialNumber', 'Số sê-ri (tùy chọn)', { maxLength: 150, autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false })}
-        {text('manufacturer', 'Manufacturer (optional)', { maxLength: 150 })}
-        {text('commissionedAt', 'Ngày đưa vào sử dụng theo giờ Việt Nam (tùy chọn)', { type: 'date' })}
-        {text('warrantyUntil', 'Ngày hết bảo hành theo giờ Việt Nam (tùy chọn)', { type: 'date', min: values.commissionedAt || undefined })}
-        <label>Điều khoản / đơn vị bảo hành (tùy chọn)<textarea name="warrantyNotes" maxLength={2000} value={values.warrantyNotes ?? ''} onChange={event => change('warrantyNotes', event.target.value)} /></label>
+        {text('manufacturer', 'Nhà sản xuất (tùy chọn)', { maxLength: 150 })}
+        {text('commissionedAt', 'Ngày đưa vào sử dụng · Giờ Việt Nam (tùy chọn)', { type: 'date' })}
+        {text('warrantyUntil', 'Ngày hết bảo hành · Giờ Việt Nam (tùy chọn)', { type: 'date', min: values.commissionedAt || undefined })}
+        <label>Điều khoản / Đơn vị bảo hành (tùy chọn)<textarea name="warrantyNotes" maxLength={2000} value={values.warrantyNotes ?? ''} onChange={event => change('warrantyNotes', event.target.value)} /></label>
       </>}
       {error && <p className="management-error" role="alert">{error}</p>}
     </div>

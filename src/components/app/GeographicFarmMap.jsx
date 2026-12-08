@@ -6,9 +6,10 @@ import '../../styles/boundary-map.css'
 import CurrentLocationControl from './CurrentLocationControl'
 import { validateLatitude, validateLongitude } from '../../utils/geo'
 
-export default function GeographicFarmMap({ farm, zones = [], nodes = [], mission, selectedZoneId, onSelect, acceptance = false, reference, placement }) {
+export default function GeographicFarmMap({ farm, zones = [], nodes = [], mission, selectedZoneId, onSelect, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails }) {
   const container = useRef(null)
   const mapRef = useRef(null)
+  const pointLayers = useRef(new Map())
   useEffect(() => {
     const map = L.map(container.current, placement ? { zoomSnap: 0.25, zoomAnimation: false } : undefined).setView([10.7777, 106.8053], 15)
     mapRef.current = map
@@ -39,7 +40,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
     if (placement) surveyOutlines.forEach(layer => layer.bringToFront())
     nodes.filter(node => zones.some(zone => zone.id === node.zoneId)).forEach(node => {
       const layer = marker(node, acceptance ? '#176346' : !node.isActive ? '#718078' : node.status === 'ONLINE' ? '#176346' : '#b42318')
-      if (acceptance && layer) layer.bindPopup(label(node.name + ' · Serial ' + node.serial))
+      if (acceptance && layer) layer.bindPopup(label(node.name + ' · Số sê-ri ' + node.serial))
     })
     for (const point of placement?.points ?? []) {
       const color = point.actual ? '#176346' : '#245b91'
@@ -55,6 +56,10 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
         popup.append(document.createElement('br'), label(detail))
       }
       pin.bindPopup(popup, { autoPan: point.popupAutoPan ?? true })
+      if (point.id != null) {
+        pointLayers.current.set(point.id, pin)
+        if (onPointSelect) pin.on('click', () => onPointSelect(point.id))
+      }
       const element = pin.getElement()
       element?.setAttribute('tabindex', '0')
       element?.setAttribute('role', 'button')
@@ -62,6 +67,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
       element?.addEventListener('keydown', event => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
+          if (point.id != null) onPointSelect?.(point.id)
           pin.openPopup()
         }
       })
@@ -91,12 +97,35 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], missio
       fitVisibleMap()
     })
     observer.observe(container.current)
-    return () => { observer.disconnect(); map.remove(); mapRef.current = null }
-  }, [farm, zones, nodes, mission, selectedZoneId, onSelect, acceptance, reference, placement])
+    return () => { observer.disconnect(); map.remove(); mapRef.current = null; pointLayers.current.clear() }
+  }, [farm, zones, nodes, mission, selectedZoneId, onSelect, acceptance, reference, placement, onPointSelect])
+  useEffect(() => {
+    for (const point of placement?.points ?? []) {
+      const live = livePointDetails?.get(point.id)
+      const pin = pointLayers.current.get(point.id)
+      if (!live || !pin) continue
+      const content = document.createElement('div')
+      const title = document.createElement('strong')
+      title.textContent = point.name
+      content.append(title)
+      for (const line of [...point.details, ...live]) {
+        const detail = document.createElement('div')
+        detail.textContent = line
+        content.append(detail)
+      }
+      pin.setPopupContent(content)
+      const tooltip = content.cloneNode(true)
+      if (pin.getTooltip()) pin.setTooltipContent(tooltip)
+      else pin.bindTooltip(tooltip)
+    }
+  }, [livePointDetails, placement, onPointSelect])
+  useEffect(() => {
+    if (activePointId != null) pointLayers.current.get(activePointId)?.openPopup()
+  }, [activePointId, placement])
   return <div className={placement ? 'installation-placement-map' : undefined}>
     {!acceptance && <CurrentLocationControl mapRef={mapRef} />}
-    <div className="boundary-map" ref={container} aria-label={placement ? 'Bản đồ đối chiếu vị trí lắp đặt' : acceptance ? 'Bản đồ vị trí thiết bị đã lắp đặt' : 'Bản đồ địa lý nông trại'} />
-    {!placement && <p>{acceptance ? 'Chọn một điểm để xem tên thiết bị và số sê-ri.' : 'Vị trí địa lý đã ghi nhận. Hồ sơ chưa có ranh giới được hiển thị bằng điểm tâm nếu có.'}</p>}
+    <div className="boundary-map" ref={container} aria-label={placement ? 'Bản đồ đối chiếu vị trí lắp đặt' : acceptance ? 'Bản đồ vị trí thiết bị đã lắp đặt' : 'Bản đồ địa lý của nông trại'} />
+    {!placement && <p>{acceptance ? 'Chọn một điểm để xem tên thiết bị và số sê-ri.' : 'Vị trí đã ghi nhận. Nông trại hoặc khu vực chưa có ranh giới sẽ hiển thị theo tọa độ tâm nếu có.'}</p>}
     {onSelect && <div className="boundary-actions" aria-label={acceptance ? 'Chọn khu vực' : 'Chọn khu vực'}>{zones.map(zone =>
       <button type="button" className="app-ui-button" key={zone.id} aria-pressed={zone.id === selectedZoneId} onClick={() => onSelect(zone.id)}>{zone.name}</button>)}</div>}
   </div>

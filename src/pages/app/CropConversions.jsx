@@ -431,12 +431,12 @@ function CropSettlementPayments({ detail, reload }) {
     {current && <dl className="farm-detail-grid">
       <div><dt>Mã giao dịch</dt><dd>{current.orderCode}</dd></div>
       <div><dt>Số tiền</dt><dd>{formatVnd(current.amountVnd)}</dd></div>
-      <div><dt>Trạng thái thanh toán</dt><dd>{paymentLabels[current.status] ?? current.status}</dd></div>
+      <div><dt>Trạng thái thanh toán</dt><dd>{paymentLabels[current.status] ?? 'Không xác định'}</dd></div>
     </dl>}
     {payments.data?.length > 1 && <details>
       <summary>Giao dịch trước</summary>
       <ul>{payments.data.slice(1).map(row => <li key={row.orderCode}>
-        {row.orderCode} · {formatVnd(row.amountVnd)} · {paymentLabels[row.status] ?? row.status}
+        {row.orderCode} · {formatVnd(row.amountVnd)} · {paymentLabels[row.status] ?? 'Không xác định'}
       </li>)}</ul>
     </details>}
     {detail.result?.snapshot.customerPayableVnd === 0 && <p>Số tiền phải trả 0 VNĐ.</p>}
@@ -565,7 +565,7 @@ export function RentalCropConversionLinks({ contractId }) {
     <ApiState vietnamese {...query} />
     <ul>{(query.data ?? []).map(row => <li key={row.id}>
       <Link to={cropConversionPath(row.id)}>Chuyển cây #{row.id} · {row.zone}</Link>
-      {' · '}{row.requestedCrop} · {statuses[row.status] ?? row.status}
+      {' · '}{row.requestedCrop} · {statuses[row.status] ?? 'Không xác định'}
     </li>)}</ul>
   </SectionCard>
 }

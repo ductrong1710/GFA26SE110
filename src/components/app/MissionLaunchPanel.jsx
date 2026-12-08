@@ -5,14 +5,14 @@ import { displayTime } from '../../utils/display'
 import { SectionCard } from './ui'
 
 const labels = {
-  WAITING_FOR_GATEWAY: 'Chờ bộ thu tải kế hoạch và báo sẵn sàng.',
-  AWAITING_CONFIRMATION: 'Bộ thu đã sẵn sàng. Kiểm tra thiết bị bay và khu vực bay trước khi khởi hành.',
-  WAITING_FOR_TIME: 'Đã xác nhận. Bộ thu sẽ chuẩn bị vào giờ đã lên lịch.',
-  READY_TO_START: 'Đã xác nhận và đến giờ. Chờ bộ thu nhận lệnh.',
-  CONSUMED: 'Bộ thu đã nhận lệnh. Cần kiểm tra dữ liệu thực tế để xác nhận thiết bị đã cất cánh.',
-  MISSED: 'Đã quá thời gian khởi hành. Hãy tạo nhiệm vụ mới hoặc đổi lịch.',
-  TERMINAL: 'Nhiệm vụ đã đóng. Hệ thống không gửi lệnh khởi hành.',
-  UNAVAILABLE: 'Trạng thái nhiệm vụ hiện tại chưa cho phép khởi hành.',
+  WAITING_FOR_GATEWAY: 'Đang chờ bộ thu tải kế hoạch và báo sẵn sàng.',
+  AWAITING_CONFIRMATION: 'Bộ thu đã sẵn sàng. Xác nhận thiết bị và khu vực bay trước khi khởi hành.',
+  WAITING_FOR_TIME: 'Đã xác nhận. Bộ thu sẽ bắt đầu chuẩn bị vào giờ đã định.',
+  READY_TO_START: 'Đã xác nhận và đã đến giờ. Đang chờ bộ thu tiếp nhận.',
+  CONSUMED: 'Bộ thu đã tiếp nhận yêu cầu khởi hành. Kiểm tra dữ liệu bay để xác nhận đã cất cánh.',
+  MISSED: 'Đã quá thời gian khởi hành. Hãy tạo nhiệm vụ mới hoặc đổi lịch nhiệm vụ này.',
+  TERMINAL: 'Nhiệm vụ đã đóng. Yêu cầu khởi hành sẽ không được gửi.',
+  UNAVAILABLE: 'Trạng thái hiện tại chưa cho phép khởi hành.',
 }
 
 export default function MissionLaunchPanel({ missionId, planRevision, canManage }) {
@@ -41,18 +41,18 @@ export default function MissionLaunchPanel({ missionId, planRevision, canManage 
     } catch (cause) { setError(cause.message) }
     finally { setPending(false) }
   }
-  return <SectionCard title="Khởi hành theo lịch">
-    <p role="status">{launch ? labels[launch.state] ?? launch.state : 'Đang kiểm tra sẵn sàng khởi hành…'}</p>
-    {launch && <p>Lịch dự kiến: {displayTime(launch.scheduledStartAt)} · Hạn bắt đầu: {displayTime(launch.expiresAt)}</p>}
+  return <SectionCard title="Xác nhận khởi hành theo lịch">
+    <p role="status">{launch ? labels[launch.state] ?? launch.state : 'Đang kiểm tra điều kiện khởi hành…'}</p>
+    {launch && <p>Lịch bay: {displayTime(launch.scheduledStartAt)} · Hạn khởi hành: {displayTime(launch.expiresAt)}</p>}
     <p>Giữ máy tính kết nối Internet. Xác nhận trong vòng 10 phút trước giờ khởi hành.</p>
-    <p>Nếu dùng trạm mặt đất Raspberry Pi, giữ một giao diện Wi-Fi kết nối với Tello và dành một điểm truy cập riêng trên Pi cho GPS ESP32 và cảm biến ESP8266. Chế độ trực tuyến cần đường truyền Internet độc lập. Giữ nguyên các kết nối này trong suốt chuyến bay.</p>
-    <p>Khi chỉ có hai giao diện Wi-Fi và mất Internet, trạm vẫn có thể lưu GPS và số đo tại chỗ. Chỉ được khởi hành khi hệ thống đã phê duyệt và xác nhận lệnh bay. Dữ liệu đang chờ sẽ đồng bộ khi có Internet trở lại.</p>
-    <p>Bộ thu đời cũ dùng một bộ phát Wi-Fi có thể chuyển sang mạng Tello sau khi nhận lệnh bay. Hãy làm theo cấu hình mạng của bộ thu đang sử dụng.</p>
-    <p>Trang này không có lệnh dừng máy bay tức thời. Luôn quan sát máy bay và giữ bộ điều khiển hạ cánh tại chỗ trong tầm tay.</p>
+    <p>Nếu dùng trạm mặt đất Raspberry Pi, duy trì một kết nối Wi-Fi với Tello và một điểm truy cập riêng cho ESP32 GPS và cảm biến ESP8266. Chế độ trực tuyến cần kết nối Internet riêng. Giữ nguyên các kết nối trong suốt chuyến bay.</p>
+    <p>Khi chỉ có hai kết nối Wi-Fi và mất Internet, hệ thống vẫn có thể lưu dữ liệu GPS và cảm biến tại chỗ. Chỉ khởi hành khi máy chủ đã phê duyệt và xác nhận. Dữ liệu đang chờ sẽ đồng bộ khi có Internet trở lại.</p>
+    <p>Bộ thu đời cũ chỉ có một kết nối Wi-Fi có thể chuyển sang mạng Tello sau khi xác nhận khởi hành. Hãy làm theo cấu hình mạng của bộ thu đang dùng.</p>
+    <p>Luôn giữ thiết bị bay trong tầm nhìn và sẵn sàng dùng bộ điều khiển tại chỗ để hạ cánh khẩn cấp.</p>
     {(query.error || error) && <p role="alert">{error || query.error.message}</p>}
-    {launch && planRevision !== launch.planRevision && <p role="status">Kế hoạch đã đổi. Chờ tuyến cập nhật trước khi xác nhận.</p>}
+    {launch && planRevision !== launch.planRevision && <p role="status">Kế hoạch bay đã thay đổi. Vui lòng đợi tải đường bay mới trước khi xác nhận.</p>}
     {canManage && planRevision === launch?.planRevision && launch?.state === 'AWAITING_CONFIRMATION' && <form className="monitor-report-form" onSubmit={confirm}>
-      <label><input type="checkbox" checked={sameVersion && aircraft} onChange={e => changeCheck('aircraft', e.target.checked)} /> Thiết bị bay đã bật, đang trên mặt đất và sẵn sàng bay</label>
+      <label><input type="checkbox" checked={sameVersion && aircraft} onChange={e => changeCheck('aircraft', e.target.checked)} /> Thiết bị bay đã bật, đang ở mặt đất và sẵn sàng cất cánh</label>
       <label><input type="checkbox" checked={sameVersion && area} onChange={e => changeCheck('area', e.target.checked)} /> Khu vực bay thông thoáng và tôi sẽ giám sát chuyến bay</label>
       <button className="app-ui-button app-ui-button--primary" type="submit" disabled={pending || !!query.error || !sameVersion || !aircraft || !area}>Xác nhận chuyến bay theo lịch</button>
     </form>}

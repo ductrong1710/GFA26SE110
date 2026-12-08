@@ -60,6 +60,97 @@
 .rental-document-actions, .rental-pdf-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-block: 8px; }
 .management-form label.rental-consent { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; cursor: pointer; }
 .management-form .rental-consent input { flex: 0 0 auto; width: auto; min-height: 0; margin: 2px 0 0; }
+
+.management-dialog.rental-signature-dialog {
+  --signature-ink: #303534;
+  --signature-accent: #106b47;
+  width: min(720px, calc(100vw - 24px));
+  max-width: none;
+  padding: clamp(16px, 4vw, 24px);
+  border: 0;
+  border-radius: 18px;
+  color: var(--signature-ink);
+  box-shadow: 0 12px 32px rgb(10 35 25 / 24%), 0 2px 5px rgb(10 35 25 / 16%);
+}
+.rental-signature-dialog.management-dialog > header {
+  position: static;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 0 0 16px;
+  background: var(--ui-card);
+}
+.rental-signature-dialog.management-dialog > header h2 {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 2vw, 16px);
+  color: #10372a;
+  font-size: clamp(19px, 3.6vw, 29px);
+  font-weight: 750;
+  line-height: 1.2;
+}
+.rental-signature-dialog__icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: clamp(44px, 8vw, 60px);
+  aspect-ratio: 1;
+  border-radius: 12px;
+  background: var(--ui-success-bg);
+  color: var(--signature-accent);
+}
+.rental-signature-dialog__icon > svg:first-child { width: 60%; height: 60%; }
+.rental-signature-dialog__check {
+  position: absolute;
+  right: 12%;
+  bottom: 12%;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--signature-accent);
+  color: var(--ui-card);
+  box-shadow: 0 0 0 2px var(--ui-success-bg);
+}
+.rental-signature-dialog > header .app-ui-button {
+  flex: 0 0 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 9px;
+  color: var(--signature-ink);
+}
+#root .rental-signature-dialog > p {
+  margin: 16px 0 0;
+  font-size: clamp(16px, 2.5vw, 20px);
+  overflow-wrap: anywhere;
+}
+#root .rental-signature-dialog > p[role='alert'] {
+  color: var(--ui-danger);
+  font-size: 14px;
+}
+.rental-signature-dialog.management-dialog > footer {
+  gap: clamp(8px, 2vw, 12px);
+  padding: clamp(22px, 5vw, 32px) 0 0;
+  border: 0;
+  font-size: clamp(14px, 2.4vw, 17px);
+}
+.rental-signature-dialog > footer .app-ui-button {
+  min-height: 48px;
+  padding: 8px clamp(14px, 2.8vw, 20px);
+  border-radius: 10px;
+  font-weight: 700;
+}
+.rental-signature-dialog > footer .app-ui-button:first-child {
+  min-width: clamp(64px, calc(30vw - 32px), 90px);
+  border-color: #cbd0ce;
+  color: var(--signature-ink);
+}
+.rental-signature-dialog > footer .app-ui-button--primary {
+  min-width: min(224px, 55vw, 100%);
+  border-color: var(--signature-accent);
+  background: var(--signature-accent);
+}
+.rental-signature-dialog > footer .app-ui-button--primary:hover:not(:disabled) { background: #0c573a; }
+.rental-signature-dialog > footer .app-ui-button--primary svg { flex: none; }
+
 .management-dialog.rental-pdf-dialog { width: min(1040px, calc(100vw - 16px)); max-width: none; max-height: calc(100dvh - 16px); }
 .rental-pdf-page { display: block; width: 100%; height: auto; background: white; }
 .rental-pdf-page[hidden] { display: none; }

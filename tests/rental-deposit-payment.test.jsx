@@ -45,7 +45,7 @@ function fixture(paymentStatus, status = 'WAITING_DEPOSIT', post = async () => u
 it('retries the existing endpoint once after a known link failure without exposing any link', async () => {
   let resolve
   const request = fixture('FAILED', 'WAITING_DEPOSIT', () => new Promise(done => { resolve = done }))
-  const retry = await screen.findByRole('button', { name: 'Thử tạo lại link' })
+  const retry = await screen.findByRole('button', { name: 'Thử tạo lại liên kết' })
   expect(screen.queryByRole('link', { name: 'Mở link thanh toán' })).toBeNull()
   fireEvent.click(retry)
   fireEvent.click(retry)
@@ -65,7 +65,7 @@ it.each(['SUCCEEDED', 'RECONCILIATION_REQUIRED', 'ERROR'])('reconciles through t
   const text = status === 'ERROR' ? 'PayOS chưa phản hồi' : status === 'SUCCEEDED' ? 'Đã thanh toán' : 'Cần đối soát'
   expect(await screen.findByText(text, { selector: 'p' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Hủy phương án thuê' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Thử tạo lại link' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Thử tạo lại liên kết' })).toBeNull()
 })
 
 it.each(['LINK', 'STOCK', 'ACCEPTED'])('resumes with %s and displays the verified result', async result => {
@@ -73,7 +73,7 @@ it.each(['LINK', 'STOCK', 'ACCEPTED'])('resumes with %s and displays the verifie
     if (result === 'STOCK') throw new Error('Kho không đủ DHT11 (SKU D1): cần 2, khả dụng 1, thiếu 1.')
     return result === 'LINK' ? { checkoutUrl: 'https://payos.invalid/new' } : { linkCreated: false }
   })
-  fireEvent.click(await screen.findByRole('button', { name: 'Cấp lại link đặt cọc' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Cấp lại liên kết đặt cọc' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xác nhận tiếp tục' }))
   expect(request).toHaveBeenCalledWith('/api/consultations/42/proposals/7/resume-rental', expect.objectContaining({ method: 'POST', retry: false }))
   const text = result === 'LINK' ? 'Đã có liên kết thanh toán.' : result === 'STOCK'
@@ -107,9 +107,9 @@ it.each([['SUCCEEDED', 'DEPOSIT_CONFIRMED'], ['CANCELLED', 'CANCELLED']])('keeps
   fixture(payment, status)
   await screen.findByRole('heading', { name: 'Giữ kho' })
   expect(screen.queryByRole('button', { name: 'Hủy phương án thuê' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Cấp lại link đặt cọc' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Cấp lại liên kết đặt cọc' })).toBeNull()
   expect(screen.queryByRole('link', { name: 'Mở link thanh toán' })).toBeNull()
-  if (payment === 'CANCELLED') expect(screen.getByText('Quản trị viên thử')).toBeTruthy()
+  if (payment === 'CANCELLED') expect(screen.getByText('Admin thử')).toBeTruthy()
 })
 it('copies the current link with the browser clipboard', async () => {
   const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
@@ -117,7 +117,7 @@ it('copies the current link with the browser clipboard', async () => {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
   try {
     fixture('PENDING')
-    fireEvent.click(await screen.findByRole('button', { name: 'Sao chép link' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sao chép liên kết' }))
     expect(writeText).toHaveBeenCalledWith('https://payos.invalid/current')
     expect(await screen.findByText('Đã sao chép liên kết.')).toBeTruthy()
   } finally {
@@ -133,7 +133,7 @@ it('shows loading, isolates read errors and lets Admin retry the read', async ()
   render(<MemoryRouter initialEntries={['/app/payments/rental-deposits/42/7']}><Routes>
     <Route path="/app/payments/rental-deposits/:consultationId/:proposalId" element={<RentalDepositPaymentPage />} />
   </Routes></MemoryRouter>)
-  expect(screen.getByRole('status').textContent).toBe('Đang tải…')
+  expect(screen.getByRole('status').textContent).toBe('Đang tải dữ liệu...')
   reject(new Error('Không tải được dữ liệu'))
   fireEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Thử lại' }))
   await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
@@ -163,14 +163,14 @@ it('validates the adjustment request and retains entered content when PayOS is u
 
 it('shows the adjustment request and keeps the superseded checkout read-only except reconciliation', async () => {
   fixture('CANCELLED', 'SUPERSEDED', async () => undefined, { adjustment: {
-    sourceProposalId: 7, status: 'WAITING_RETURN', reason: 'Đổi thời hạn thuê', adminName: 'Quản trị viên thử',
+    sourceProposalId: 7, status: 'WAITING_RETURN', reason: 'Đổi thời hạn thuê', adminName: 'Admin thử',
   } })
   expect(await screen.findByText('Chờ kỹ sư hoàn thành chuyến về')).toBeTruthy()
   expect(screen.getByText('Đã được thay thế')).toBeTruthy()
   expect(screen.getByText('Liên kết thanh toán không còn hiệu lực')).toBeTruthy()
   expect(screen.getByText('Đã giải phóng kho', { exact: true })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Điều chỉnh phương án thuê' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Thử tạo lại link' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Thử tạo lại liên kết' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Hủy phương án thuê' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Gửi email thanh toán' }).disabled).toBe(true)
   expect(screen.getByRole('button', { name: 'Kiểm tra thanh toán với PayOS' })).toBeTruthy()

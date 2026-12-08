@@ -1,10 +1,11 @@
 import ApiState from '../../components/app/ApiState'
+import Icon from '../../components/Icon'
 import { PayOsDetailsDialog } from '../../components/app/SiteVisitPanel'
 import '../../styles/consultation-detail.css'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
-import { DataTable, FilterBar, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../components/app/ui'
+import { DataTable, FilterBar, PageHeader, StatusBadge, TablePagination } from '../../components/app/ui'
 import { displayVietnameseTime, formatVnd } from '../../utils/display'
 
 export const paymentStatusLabels = {
@@ -58,7 +59,7 @@ export default function PaymentsPage() {
         { key: 'customerName', header: 'Khách hàng' },
         { key: 'paymentType', header: 'Loại thanh toán', render: value => paymentTypes[value] },
         { key: 'amountVnd', header: 'Số tiền', render: formatVnd },
-        { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={paymentStatusLabels[value] ?? value} /> },
+        { key: 'status', header: 'Trạng thái', render: value => <StatusBadge status={value} label={paymentStatusLabels[value]} /> },
         { key: 'createdAt', header: 'Ngày tạo', render: date },
         { key: 'paidAt', header: 'Ngày thanh toán', render: date },
         { key: 'action', header: 'Thao tác', render: (_, row) => <Link className="app-ui-button"
@@ -82,18 +83,21 @@ export function SiteVisitPaymentPage() {
     return result.items.find(row => String(row.orderCode) === orderCode && String(row.consultationId) === consultationId && row.paymentType === "SITE_VISIT") ?? null
   }, /^\d+$/.test(orderCode))
   const row = payment.data
-  return <div className="app-ui consultation-dashboard">
+  return <div className="app-ui consultation-dashboard site-payment-page">
     <PageHeader title="Chi tiết thanh toán phí tư vấn tại vườn"
-      breadcrumbs={[{ to: state?.paymentList ?? '/app/payments', label: 'Quản lý thanh toán', accessibleLabel: 'Quản lý thanh toán · Quay lại danh sách thanh toán' }]}
-      actions={row && <Link className="app-ui-button" to={consultationPath + '?section=visit'}>Xem hồ sơ tư vấn</Link>} />
+      breadcrumbs={[{ to: state?.paymentList ?? '/app/payments', label: 'Quản lý thanh toán', accessibleLabel: 'Quản lý thanh toán · Quay lại danh sách thanh toán' }]} />
     <ApiState vietnamese {...payment} />
-    {row ? <SectionCard title="Phí tư vấn tại vườn">
-      <dl className="consultation-dashboard__facts">
-        <div><dt>Mã hồ sơ tư vấn</dt><dd>#{consultationId}</dd></div>
+    {row ? <section className="site-payment-card" aria-labelledby="site-payment-title">
+      <header><span className="site-payment-icon"><Icon name="report" size={19} /></span>
+        <div><small>Hồ sơ tư vấn #{consultationId}</small><h2 id="site-payment-title">Phí tư vấn tại vườn</h2></div>
+        <Link className="app-ui-button" to={consultationPath + '?section=visit'}>Xem hồ sơ tư vấn <Icon name="arrow" size={14} /></Link>
+      </header>
+      <dl className="site-payment-fields site-payment-fields--three">
         <div><dt>Khách hàng</dt><dd>{row.customerName ?? "—"}</dd></div>
-        <div><dt>Trạng thái thanh toán</dt><dd><StatusBadge status={row.status} label={paymentStatusLabels[row.status]} /></dd></div>
+        <div><dt>Mã hồ sơ tư vấn</dt><dd>#{consultationId}</dd></div>
+        <div><dt>Phương thức thanh toán</dt><dd>PayOS</dd></div>
       </dl>
       <PayOsDetailsDialog key={orderCode} attempt={row} admin inline />
-    </SectionCard> : !payment.loading && !payment.error && <p role="alert">Không tìm thấy giao dịch phí tư vấn trong hồ sơ này.</p>}
+    </section> : !payment.loading && !payment.error && <p role="alert">Không tìm thấy giao dịch phí tư vấn trong hồ sơ này.</p>}
   </div>
 }

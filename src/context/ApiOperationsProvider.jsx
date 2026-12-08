@@ -55,12 +55,12 @@ export default function ApiOperationsProvider({ children }) {
     const plan = missionWizard.plan
     const uav = operations.uavs.find(u => u.id === Number(plan.uavId))
     if (plan.gatewayId && !operations.gateways.some(gateway => gateway.id === Number(plan.gatewayId) && gateway.gatewayType === UAV_GATEWAY)) {
-      throw new Error('Chọn bộ thu trên UAV cho nhiệm vụ này.')
+      throw new Error('Chọn bộ thu trên thiết bị bay cho nhiệm vụ này.')
     }
     if (!draft) { const errors = validateMissionPlan(plan, operations, workspace).flat(); if (errors.length) throw new Error(errors.join(' ')) }
     const request = draft && !plan.points.length ? { ...missionRequest({ ...plan, sensorIds: [] }, uav), sensorNodeIds: plan.sensorIds, targetAssignments: null } : missionRequest(plan, uav)
     const result = plan.missionId ? await api.put(`/api/missions/${plan.missionId}`, request)
-      : await api.request('/api/missions', { method: 'POST', body: request, toastMessage: 'Đã tạo nhiệm vụ thu thập thành công.' })
+      : await api.request('/api/missions', { method: 'POST', body: request, toastMessage: 'Đã tạo nhiệm vụ bay.' })
     setMissionWizard({ ...missionWizard, plan: { ...plan, missionId: result.id } })
     query.reload()
     if (!draft && request.scheduledStartAt) await api.post(`/api/missions/${result.id}/schedule`, { scheduledStartAt: request.scheduledStartAt, scheduledEndAt: request.scheduledEndAt })
@@ -74,5 +74,5 @@ export default function ApiOperationsProvider({ children }) {
     else await api.patch(`/api/missions/${id}/status`, { status: change.status, note: change.note })
     query.reload()
   }
-  return <OperationsContext.Provider value={{ operations, ...query, changeOperations, missionWizard, setMissionWizard, startMissionPlan, savePlannedMission, reportMission, retrySync: async () => { throw new Error('Đồng bộ chỉ được thực hiện từ bộ thu dữ liệu.') } }}>{children}</OperationsContext.Provider>
+  return <OperationsContext.Provider value={{ operations, ...query, changeOperations, missionWizard, setMissionWizard, startMissionPlan, savePlannedMission, reportMission, retrySync: async () => { throw new Error('Bộ thu tự thực hiện đồng bộ dữ liệu.') } }}>{children}</OperationsContext.Provider>
 }

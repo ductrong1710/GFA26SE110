@@ -1,7 +1,8 @@
-import { displayStatus } from '../../utils/vietnamese.js'
 import { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import { displayTime } from '../../utils/display'
+import { operationHistoryLabels } from '../../config/operationLabels'
+import { getStatusLabel } from './ui/uiState'
 import ManagementDialog from './ManagementDialog'
 
 export default function AssetHistoryDialog({ kind, record, onClose }) {
@@ -16,7 +17,7 @@ export default function AssetHistoryDialog({ kind, record, onClose }) {
     return () => controller.abort()
   }, [kind, record.id])
   return <ManagementDialog title={`Lịch sử thiết bị · ${record.deviceCode ?? record.code}`} onClose={onClose}>
-    {error ? <p role="alert">{error}</p> : !rows ? <p role="status">Đang tải lịch sử…</p> : rows.length === 0 ? <p>Chưa ghi nhận lịch sử. Thiết bị cũ có thể đã được đưa vào sử dụng trước khi hệ thống bắt đầu lưu lịch sử.</p> :
-      <ol>{rows.map(row => <li key={`${row.source}-${row.id}`}><strong>{displayStatus(row.action)}</strong> · {displayTime(row.createdAt)} · {row.actorId ? `Người dùng #${row.actorId}` : 'Hệ thống'}<p>{row.note}{row.farmId ? ` · Nông trại #${row.farmId}` : ''}</p></li>)}</ol>}
+    {error ? <p role="alert">{error}</p> : !rows ? <p role="status">Đang tải lịch sử…</p> : rows.length === 0 ? <p>Chưa có lịch sử. Thiết bị cũ có thể được đăng ký trước khi hệ thống bắt đầu lưu lịch sử.</p> :
+      <ol>{rows.map(row => <li key={`${row.source}-${row.id}`}><strong>{operationHistoryLabels[row.action] ?? getStatusLabel(row.action)}</strong> · {displayTime(row.createdAt)} · {row.actorId ? `Người dùng #${row.actorId}` : 'Hệ thống'}<p>{row.note}{row.farmId ? ` · Nông trại #${row.farmId}` : ''}</p></li>)}</ol>}
   </ManagementDialog>
 }

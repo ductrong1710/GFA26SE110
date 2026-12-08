@@ -174,7 +174,7 @@ export default function InstallationTests({ jobId, revision, canWork, farmName, 
             farmName: attempt.snapshot.farmName, sensor, zone, name, gateway })}>Xử lý sự cố</button>}
       </div>
       <DeviceIdentifier label="Số sê-ri" value={sensor.serial} ambiguous={ambiguousIdentifier(sensor.serial, row => row.sensor.serial)} />
-      <DeviceIdentifier label="Bộ thu cảm biến" value={gateway}
+      <DeviceIdentifier label="Bộ thu dữ liệu cảm biến" value={gateway}
         ambiguous={ambiguousIdentifier(gateway, row => row.item.configuration.sensorGatewaySerial)} />
       {entry && <ul>{sensor.channels.map(channel => {
         const measurement = entry.target.measurements.find(row => row.measurementCode === channel.measurementCode)
@@ -260,7 +260,7 @@ export function SensorResultMap({ location, onClose, closeLabel = 'Quay lại k�
         <p className="installation-test-needs-check">{location.reason}</p>
         <p>Tọa độ đã xác nhận {location.sensor.latitude}, {location.sensor.longitude}</p>
         <DeviceIdentifier label="Số sê-ri" value={location.sensor.serial} />
-        <DeviceIdentifier label="Bộ thu cảm biến" value={location.gateway} />
+        <DeviceIdentifier label="Bộ thu dữ liệu cảm biến" value={location.gateway} />
         <FarmZoneMap {...locationMap} acceptance />
       </div>
     </ManagementDialog>

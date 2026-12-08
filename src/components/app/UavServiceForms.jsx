@@ -60,7 +60,7 @@ export function UavQuoteForm({ row, onSaved }) {
       <label>Căn cứ dịch vụ trong gói (bắt buộc)<textarea name="coverageReason" required maxLength={1000} defaultValue={row.coverageReason ?? ''} /></label></>}
     {lines.map((line, index) => <fieldset key={line.kind}><legend>{quoteKinds[index][1]}</legend>
       <label>Diễn giải {quoteKinds[index][1].toLowerCase()}<input name={`description-${line.kind}`} required maxLength={300} value={line.description} onChange={event => setLines(lines.map((item, i) => i === index ? { ...item, description: event.target.value } : item))} /></label>
-      <label>Số tiền {quoteKinds[index][1].toLowerCase()} (VND)<input name={`amount-${line.kind}`} type="number" min="0" max="1000000000" step="1" required disabled={covered} value={covered ? 0 : line.amountVnd} onChange={event => setLines(lines.map((item, i) => i === index ? { ...item, amountVnd: event.target.value } : item))} /></label>
+      <label>Số tiền {quoteKinds[index][1].toLowerCase()}  (VNĐ)<input name={`amount-${line.kind}`} type="number" min="0" max="1000000000" step="1" required disabled={covered} value={covered ? 0 : line.amountVnd} onChange={event => setLines(lines.map((item, i) => i === index ? { ...item, amountVnd: event.target.value } : item))} /></label>
     </fieldset>)}
     <p>Tổng dự kiến: {formatVnd(covered ? 0 : lines.reduce((sum, line) => sum + Number(line.amountVnd), 0))}. Server kiểm tra và tính tổng khi phát hành.</p>
   </UavActionForm>
@@ -92,7 +92,7 @@ export function UavScheduleForm({ row, onSaved }) {
   }}>
     <ApiState loading={catalogs.loading} error={catalogs.error} reload={catalogs.reload} />
     <label>UAV (bắt buộc)<select name="uavId" required><option value="">Chọn UAV</option>{catalogs.data?.uavs.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}</select></label>
-    <label>Bộ thu dữ liệu {row.type !== 'VIDEO' && '(bắt buộc)'}<select name="gatewayId" required={row.type !== 'VIDEO'}><option value="">Chọn bộ thu</option>{catalogs.data?.gateways.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}</select></label>
+    <label>Bộ thu dữ liệu {row.type !== 'VIDEO' && '(bắt buộc)'}<select name="gatewayId" required={row.type !== 'VIDEO'}><option value="">Chọn bộ thu dữ liệu</option>{catalogs.data?.gateways.filter(item => item.isActive).map(item => <option key={item.id} value={item.id}>{item.name} · {item.code}</option>)}</select></label>
     {row.type !== 'VIDEO' && <label>Nhiệm vụ cảm biến (bắt buộc)<select name="missionId" required><option value="">Chọn nhiệm vụ đang chờ của khách</option>{catalogs.data?.missions.map(item => <option key={item.id} value={item.id}>#{item.id} · {item.name}</option>)}</select></label>}
     <p>Thiết bị phải thuộc hợp đồng hợp lệ của nông trại. Nhiệm vụ cảm biến phải do khách tạo, cùng nông trại và khu vực. Server kiểm tra trùng lịch và phạm vi trước khi lưu.</p>
     <label>Bắt đầu (giờ Việt Nam, bắt buộc)<input name="startAt" type="datetime-local" required defaultValue={vietnamDateTimeInput(row.desiredStartAt)} /></label>

@@ -20,6 +20,7 @@ vi.mock('../src/components/app/SiteVisitRouteMap', () => ({
 }))
 
 beforeAll(() => {
+  globalThis.ResizeObserver = class ResizeObserver { observe() {} unobserve() {} disconnect() {} }
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 })
@@ -63,17 +64,21 @@ it('opens all consultations for the administrator and can filter unassigned requ
   }))
   await useAuth.withImplementation(() => ({ can: () => true }), async () => {
     render(<ConsultationsPage />)
-    const all = screen.getByRole('button', { name: 'Tất cả yêu cầu', pressed: true })
-    const inbox = screen.getByRole('button', { name: /Chờ phân công/, pressed: false })
+    const pageTitle = screen.getByRole('heading', { name: 'Quản lý yêu cầu tư vấn' })
+    expect(pageTitle.classList.contains('app-ui-page-title')).toBe(true)
+    expect(screen.getByText('Tiếp nhận, phân công kỹ sư và theo dõi tiến độ tư vấn khách hàng.')
+      .classList.contains('app-ui-description')).toBe(true)
+    const all = screen.getByRole('tab', { name: /^Tất cả yêu cầu/, selected: true })
+    const inbox = screen.getByRole('tab', { name: /^Chờ phân công/, selected: false })
     await waitFor(() => expect(inbox.textContent).toContain('7'))
     expect(request).toHaveBeenCalledWith('/api/consultations', expect.objectContaining({ query: { inbox: true, page: 1, pageSize: 1 } }))
     expect(request).toHaveBeenCalledWith('/api/consultations', expect.objectContaining({ query: { inbox: false, page: 1 } }))
     fireEvent.click(inbox)
-    expect(inbox.getAttribute('aria-pressed')).toBe('true')
+    expect(inbox.getAttribute('aria-selected')).toBe('true')
     expect(request).toHaveBeenLastCalledWith('/api/consultations', expect.objectContaining({ query: { inbox: true, page: 1 } }))
-    const pending = screen.getByRole('button', { name: 'Chờ tiếp nhận', pressed: false })
+    const pending = screen.getByRole('tab', { name: /^Chờ tiếp nhận/, selected: false })
     fireEvent.click(pending)
-    expect(pending.getAttribute('aria-pressed')).toBe('true')
+    expect(pending.getAttribute('aria-selected')).toBe('true')
     expect(request).toHaveBeenLastCalledWith('/api/consultations', expect.objectContaining({ query: { pendingAcceptance: true, page: 1 } }))
     fireEvent.click(all)
     expect(request).toHaveBeenLastCalledWith('/api/consultations', expect.objectContaining({ query: { inbox: false, page: 1 } }))
@@ -92,12 +97,12 @@ it('shows totals for every admin queue and uses the same filters on later pages'
   })
   await useAuth.withImplementation(() => ({ can: () => true }), async () => {
     render(<ConsultationsPage />)
-    const tab = name => screen.getByRole('button', { name: new RegExp(`^${name}`) })
-    const badge = name => tab(name).querySelector('.consultation-filters__count')?.textContent
+    const tab = name => screen.getByRole('tab', { name: new RegExp(`^${name}`) })
+    const badge = name => tab(name).querySelector('.consultation-list-tab-count')?.textContent
     const review = 'Báo cáo chờ duyệt'
     const acceptance = 'Chờ tiếp nhận'
     await waitFor(() => expect([badge('Chờ phân công'), badge(acceptance), badge(review)]).toEqual(['7', '3', '21']))
-    expect(tab(review).getAttribute('aria-pressed')).toBe('false')
+    expect(tab(review).getAttribute('aria-selected')).toBe('false')
     expect(request).toHaveBeenCalledWith('/api/consultations', expect.objectContaining({
       query: { pendingOnlineReview: true, page: 1, pageSize: 1 },
     }))
@@ -111,7 +116,7 @@ it('shows totals for every admin queue and uses the same filters on later pages'
     const row = (await screen.findByText('#18', { exact: true })).closest('tr')
     const table = screen.getByRole('table', { name: 'Yêu cầu tư vấn' })
     expect(within(table).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual([
-      'Mã yêu cầu', 'Khách hàng', 'Địa chỉ', 'Kỹ sư', 'Trạng thái', 'Thanh toán', 'Thao tác',
+      'Mã yêu cầu', 'Khách hàng', 'Địa chỉ', 'Kỹ sư phụ trách', 'Trạng thái', 'Thao tác',
     ])
     expect(within(row).getByText('Hà Nội')).toBeTruthy()
     expect(within(row).getByText('Kỹ sư phụ trách')).toBeTruthy()
@@ -122,9 +127,9 @@ it('shows totals for every admin queue and uses the same filters on later pages'
     }))
 
     expect(screen.queryByRole('combobox', { name: 'Thanh toán' })).toBeNull()
-    expect(screen.getByRole('columnheader', { name: 'Thanh toán' })).toBeTruthy()
+    expect(screen.queryByRole('columnheader', { name: 'Thanh toán' })).toBeNull()
     fireEvent.click(tab(acceptance))
-    expect(tab(review).getAttribute('aria-pressed')).toBe('false')
+    expect(tab(review).getAttribute('aria-selected')).toBe('false')
     expect(badge(review)).toBe('21')
   })
 })
@@ -144,17 +149,17 @@ it('refreshes inactive admin queue badges through the existing polling interval'
     }))
     await useAuth.withImplementation(() => ({ can: () => true }), async () => {
       render(<ConsultationsPage />)
-      const review = screen.getByRole('button', { name: /^Báo cáo chờ duyệt/, pressed: false })
-      const acceptance = screen.getByRole('button', { name: /^Chờ tiếp nhận/, pressed: false })
-      const badge = tab => tab.querySelector('.consultation-filters__count')?.textContent
+      const review = screen.getByRole('tab', { name: /^Báo cáo chờ duyệt/, selected: false })
+      const acceptance = screen.getByRole('tab', { name: /^Chờ tiếp nhận/, selected: false })
+      const badge = tab => tab.querySelector('.consultation-list-tab-count')?.textContent
       await act(async () => {})
-      expect(badge(review)).toBeUndefined()
+      expect(badge(review)).toBe('0')
       for (const [status, awaiting] of [['Pending', true], ['Approved', false], ['Pending', true], ['Returned', false]]) {
         reportStatus = status
         awaitingAcceptance = awaiting
         await act(async () => { await vi.advanceTimersByTimeAsync(15000) })
-        expect(badge(review)).toBe(status === 'Pending' ? '1' : undefined)
-        expect(badge(acceptance)).toBe(awaiting ? '1' : undefined)
+        expect(badge(review)).toBe(status === 'Pending' ? '1' : '0')
+        expect(badge(acceptance)).toBe(awaiting ? '1' : '0')
       }
     })
   } finally {
@@ -169,7 +174,7 @@ it('shows assigned consultation details to the engineer', async () => {
     pagination: { totalItems: 1 },
   })
   render(<ConsultationsPage />)
-  expect((await screen.findByRole('link', { name: 'Xem chi tiết', exact: true })).getAttribute('href')).toBe('/app/consultations/42')
+  expect((await screen.findByRole('link', { name: 'Chi tiết', exact: true })).getAttribute('href')).toBe('/app/consultations/42')
   expect(screen.getByRole('heading', { name: 'Công việc tư vấn được giao' })).toBeTruthy()
   const table = screen.getByRole('table', { name: 'Công việc tư vấn được giao' })
   expect(within(table).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual([
@@ -210,7 +215,7 @@ it('uses the server page once and opens and returns from the existing detail rou
   const pagination = screen.getByRole('navigation', { name: 'Phân trang yêu cầu tư vấn' })
   expect(within(pagination).getByText('1–20 / 21')).toBeTruthy()
   fireEvent.click(within(pagination).getByRole('button', { name: 'Trang tiếp theo' }))
-  const link = await screen.findByRole('link', { name: 'Xem chi tiết', exact: true })
+  const link = await screen.findByRole('link', { name: 'Chi tiết', exact: true })
   expect(link.getAttribute('href')).toBe('/app/consultations/42')
   const cells = within(link.closest('tr')).getAllByRole('cell')
   expect(cells.slice(0, 3).map(cell => cell.textContent)).toEqual(['#42', 'Khách thử', 'Cảm biến'])
@@ -220,7 +225,7 @@ it('uses the server page once and opens and returns from the existing detail rou
   expect(request.mock.calls.filter(([path, options]) => path === '/api/consultations' && options.query.page === 2)).toHaveLength(1)
   fireEvent.click(link)
   fireEvent.click(await screen.findByRole('button', { name: 'Thông tin yêu cầu', exact: true }))
-  expect(await screen.findByRole('heading', { name: 'Khách hàng và liên hệ' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Thông tin khách hàng' })).toBeTruthy()
   fireEvent.click(screen.getByRole('link', { name: /Công việc được giao/ }))
   expect(await screen.findByRole('table', { name: 'Công việc tư vấn được giao' })).toBeTruthy()
 })
@@ -229,7 +234,7 @@ it('keeps the follow-up form out of the primary consultation workflow', async ()
   vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/site-visit') ? { revision: 0, channel: null } :
     ({ id: 42, engineerId: 4, customerName: 'Khách hàng', phone: '0901234567', farmLocation: 'Can Tho', serviceNeed: 'Sensors', content: 'Monitoring', status: 'IN_PROGRESS', canRequestCancellation: true, history: [] }))
   renderComponent(<MemoryRouter initialEntries={['/app/consultations/42']}><Routes><Route path="/app/consultations/:id" element={<ConsultationDetailPage />} /></Routes></MemoryRouter>)
-  fireEvent.click(await screen.findByRole('button', { name: 'Tiếp nhận và xử lý', exact: true }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Thông tin yêu cầu', exact: true }))
   expect(await screen.findByText('Thao tác khác')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Ghi nhận kết quả theo dõi' })).toBeNull()
 })
@@ -241,6 +246,7 @@ it('lets the engineer respond to their assignment before showing consultation co
   let accepted = false
   let visit = { revision: 0, channel: null, processingVersion: 0 }
   const request = vi.spyOn(api, 'request').mockImplementation(async path => {
+    if (path.endsWith('/online-report')) return []
     if (path.endsWith('/assignment-response')) { accepted = true; return null }
     if (path.endsWith('/site-visit')) return visit
     if (path.endsWith('/channel')) return (visit = { ...visit, processingChannel: 'ON_SITE', processingVersion: 1 })
@@ -284,7 +290,7 @@ it.each(['NEW', 'IN_PROGRESS'])('assigns an eligible engineer from %s and refres
   })
   await useAuth.withImplementation(() => ({ user: { id: 1 }, can: () => true }), async () => {
     renderComponent(<MemoryRouter initialEntries={['/app/consultations/42?step=farm']}><Routes><Route path="/app/consultations/:id" element={<ConsultationDetailPage />} /></Routes></MemoryRouter>)
-    fireEvent.click(await screen.findByRole('button', { name: 'Phân công AE', exact: true }))
+    expect(await screen.findByRole('button', { name: status === 'NEW' ? 'Phân công AE' : 'Phân công lại AE', exact: true })).toBeTruthy()
     const card = within(await screen.findByRole('region', { name: 'Kỹ sư phụ trách' }))
     const action = status === 'NEW' ? 'Phân công' : 'Phân công lại'
     expect(screen.queryByRole('searchbox')).toBeNull()
@@ -317,14 +323,13 @@ it.each(['NEW', 'IN_PROGRESS'])('assigns an eligible engineer from %s and refres
     fireEvent.click(dialog.getByRole('button', { name: 'Phân công', exact: true }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const updated = within(await screen.findByRole('region', { name: 'Kỹ sư phụ trách' }))
-    expect(updated.getByText('Chờ kỹ sư tiếp nhận')).toBeTruthy()
+    expect(updated.getByText('Chờ tiếp nhận')).toBeTruthy()
     expect(updated.getByText('Hạn tiếp nhận', { exact: false })).toBeTruthy()
     expect(updated.getByText('Trần Thị Mai')).toBeTruthy()
     expect(request).toHaveBeenCalledWith('/api/consultations/42/assign', {
       method: 'POST', body: { engineerId: 5, expectedEngineerId }, retry: false,
     })
     fireEvent.click(screen.getByRole('button', { name: 'Lịch sử xử lý', exact: true }))
-    fireEvent.click(document.querySelector('.consultation-archive summary'))
     expect(await screen.findByText(/Kỹ sư được phân công: Trần Thị Mai|Sang: Trần Thị Mai/)).toBeTruthy()
   })
 })
@@ -350,7 +355,7 @@ it.each([
   })
   await useAuth.withImplementation(() => ({ user: { id: 1 }, can: () => true }), async () => {
     renderComponent(<MemoryRouter initialEntries={['/app/consultations/42']}><Routes><Route path="/app/consultations/:id" element={<ConsultationDetailPage />} /></Routes></MemoryRouter>)
-    fireEvent.click(await screen.findByRole('button', { name: 'Phân công AE', exact: true }))
+    expect(await screen.findByRole('button', { name: initialStatus === 'NEW' ? 'Phân công AE' : 'Phân công lại AE', exact: true })).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: initialStatus === 'NEW' ? 'Phân công' : 'Phân công lại', exact: true }))
     const dialog = within(screen.getByRole('dialog'))
     fireEvent.click(await dialog.findByRole('radio'))
@@ -521,40 +526,57 @@ it.each([
       expect(within(summary).getByText(text => text.replace(/\s/g, '') === `${value}VNĐ`)).toBeTruthy()
     expect(within(summary).getByText('30%')).toBeTruthy()
     expect(within(summary).getByRole('link', { name: 'Xem chi tiết thanh toán' }).getAttribute('href')).toBe('/app/payments/rental-deposits/42/7')
-    fireEvent.click(screen.getByRole('button', { name: 'Tổng quan', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tổng quan hồ sơ', exact: true }))
     const progress = screen.getByRole('list', { name: 'Tiến độ tư vấn' })
     expect(progress.children).toHaveLength(6)
     expect(progress.querySelector('[aria-current="step"]')?.textContent ?? null).toEqual(phase ? expect.stringContaining(phase) : null)
     expect(progress.children[4].dataset.state === 'complete').toBe(paymentStatus === 'SUCCEEDED')
     fireEvent.click(screen.getByRole('button', { name: 'Lịch sử xử lý', exact: true }))
-    expect(document.querySelector('details.consultation-dashboard__archive').open).toBe(false)
+    expect(screen.getByRole('region', { name: 'Lịch sử xử lý' })).toBeTruthy()
   })
 })
-it('shows the two payment types separately and sends payment filters before server pagination', async () => {
+it('keeps payment data out of the consultation list and preserves server pagination', async () => {
   const request = vi.spyOn(api, 'request').mockImplementation(async (_, { query }) => ({
     items: query.inbox ? [] : [
-      { id: 8, channel: 'ONLINE' },
-      { id: 9, channel: 'ON_SITE', siteVisitPaymentStatus: 'FREE' },
-      { id: 10, channel: 'ON_SITE', siteVisitPaymentStatus: 'SUCCEEDED', rentalPaymentStatus: 'PENDING' },
-      { id: 11, channel: 'ON_SITE', siteVisitPaymentStatus: 'SUCCEEDED', rentalPaymentStatus: 'SUPERSEDED', rentalAdjustmentStatus: 'WAITING_RETURN' },
+      { id: 8, status: 'NEW', channel: 'ONLINE' },
+      { id: 9, status: 'IN_PROGRESS', channel: 'ON_SITE', siteVisitPaymentStatus: 'FREE' },
+      { id: 10, status: 'COMPLETED', channel: 'ON_SITE', siteVisitPaymentStatus: 'SUCCEEDED', rentalPaymentStatus: 'PENDING' },
+      { id: 11, status: 'CANCELLED', channel: 'ON_SITE', siteVisitPaymentStatus: 'SUCCEEDED', rentalPaymentStatus: 'SUPERSEDED', rentalAdjustmentStatus: 'WAITING_RETURN' },
     ],
     pagination: { totalItems: 30, totalPages: 2, pageSize: 20 },
   }))
   await useAuth.withImplementation(() => ({ can: () => true }), async () => {
     render(<ConsultationsPage />)
-    expect(await screen.findByText('Chưa phát sinh')).toBeTruthy()
-    expect(screen.getByText('Phí tư vấn: Miễn phí')).toBeTruthy()
-    const paidVisit = screen.getByText('Đặt cọc: Chưa thanh toán').closest('tr')
-    expect(within(paidVisit).getByText('Phí tư vấn: Đã thanh toán')).toBeTruthy()
-    const adjusting = screen.getByText('Đang điều chỉnh phương án thuê · Chờ kỹ sư hoàn thành chuyến về').closest('tr')
-    expect(within(adjusting).getByText('Phí tư vấn: Đã thanh toán')).toBeTruthy()
-    expect(within(adjusting).queryByText('Đặt cọc: Chưa thanh toán')).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'Quản lý yêu cầu tư vấn' })).toBeTruthy()
+    expect(screen.queryByText(/Phí tư vấn:|Đặt cọc:|Chưa phát sinh/)).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Thanh toán' })).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: 'Thanh toán' })).toBeNull()
     expect(request.mock.calls.every(([url]) => url === '/api/consultations')).toBe(true)
+    expect(request.mock.calls.every(([, options]) => options.query?.payment === undefined)).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Trang tiếp theo' }))
     await waitFor(() => expect(request).toHaveBeenLastCalledWith('/api/consultations',
       expect.objectContaining({ query: { inbox: false, page: 2 } })))
-    fireEvent.change(screen.getByRole('combobox', { name: 'Thanh toán' }), { target: { value: 'DEPOSIT_WAITING' } })
-    await waitFor(() => expect(request).toHaveBeenLastCalledWith('/api/consultations',
-      expect.objectContaining({ query: { inbox: false, page: 1, payment: 'DEPOSIT_WAITING' } })))
+  })
+})
+
+it('applies and clears Admin search through the server list query without changing the queue', async () => {
+  const request = vi.spyOn(api, 'request').mockResolvedValue({
+    items: [], pagination: { totalItems: 0, totalPages: 1, pageSize: 20 },
+  })
+  await useAuth.withImplementation(() => ({ can: () => true }), async () => {
+    renderComponent(<MemoryRouter initialEntries={['/app/consultations?queue=pending&page=3&search=old']}>
+      <Routes><Route path="/app/consultations" element={<ConsultationsPage />} /></Routes>
+    </MemoryRouter>)
+    const search = await screen.findByRole('searchbox', { name: /Tìm kiếm mã yêu cầu/ })
+    fireEvent.change(search, { target: { value: '  cảm biến  ' } })
+    fireEvent.keyDown(search, { key: 'Enter', code: 'Enter', charCode: 13 })
+    await waitFor(() => expect(request).toHaveBeenLastCalledWith('/api/consultations', expect.objectContaining({
+      query: { pendingAcceptance: true, page: 1, search: 'cảm biến' },
+    })))
+    fireEvent.change(search, { target: { value: '' } })
+    await waitFor(() => expect(request).toHaveBeenLastCalledWith('/api/consultations', expect.objectContaining({
+      query: { pendingAcceptance: true, page: 1 },
+    })))
+    expect(screen.getByRole('tab', { name: /^Chờ tiếp nhận/, selected: true })).toBeTruthy()
   })
 })

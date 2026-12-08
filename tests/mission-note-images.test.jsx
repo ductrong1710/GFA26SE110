@@ -17,9 +17,9 @@ test('mission evidence is loaded only when opened and rendered read-only', async
 })
 
 test('failed evidence loads expose an error instead of fabricated images', async () => {
-  api.get.mockRejectedValue(new Error('Access denied'))
+  api.get.mockRejectedValue(Object.assign(new Error('Access denied'), { status: 403 }))
   render(<MissionNoteImages missionId={7} noteId={11} count={1} />)
   fireEvent.click(screen.getByRole('button', { name: 'Xem 1 ảnh minh chứng' }))
-  expect(await screen.findByText('Access denied')).toBeTruthy()
+  expect(await screen.findByText('Bạn không có quyền truy cập.')).toBeTruthy()
   expect(screen.queryByRole('img')).toBeNull()
 })

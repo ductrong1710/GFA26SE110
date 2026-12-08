@@ -21,7 +21,7 @@ const states = {
   Cancelled: 'Đã hủy', Exception: 'Cần xử lý ngoại lệ',
 }
 const jobStates = {
-  PENDING_ACCEPTANCE: 'Chờ kỹ thuật viên tiếp nhận', ACCEPTED: 'Đang chuẩn bị thiết bị', STOCK_REVIEW: 'Chờ duyệt xuất kho',
+  PENDING_ACCEPTANCE: 'Chờ tiếp nhận', ACCEPTED: 'Đang chuẩn bị thiết bị', STOCK_REVIEW: 'Chờ duyệt xuất kho',
   READY_TO_TRAVEL: 'Sẵn sàng di chuyển', TRAVELING: 'Đang di chuyển', AT_FARM: 'Đang lắp đặt',
   REPORT_SUBMITTED: 'Chờ quản trị viên duyệt báo cáo', AWAITING_CUSTOMER_ACCEPTANCE: 'Chờ khách hàng nghiệm thu',
   AWAITING_ACCEPTANCE_RESOLUTION: 'Chờ xử lý phản ánh', WAITING_SUPPLEMENT: 'Chờ thiết bị thay thế',
@@ -75,7 +75,7 @@ function RequestDialog({ zone, prior, close, saved }) {
         <input type="number" aria-label={'Số lượng ' + p.title} min="0" max={p.availableQuantity} step="1"
           value={counts[p.id] ?? ''} onChange={e => setCounts({ ...counts, [p.id]: e.target.value })} />
       </label>)}
-      <p>Đơn giá theo số lượng đã chọn: {formatVnd(monthly)}/tháng. quản trị viên sẽ kiểm tra và gửi báo phí trước khi triển khai.</p>
+      <p>Đơn giá theo số lượng đã chọn: {formatVnd(monthly)}/tháng. Quản trị viên sẽ kiểm tra và gửi báo phí trước khi triển khai.</p>
       {error && <p role="alert">{error}</p>}
       <button type="submit" disabled={busy || invalid || !selected.length}>Gửi yêu cầu</button>
     </form>

@@ -9,9 +9,9 @@ import { PageHeader } from '../../components/app/ui'
 export default function DashboardPage() {
   const { activeRole } = useAuth()
   if (activeRole === ROLES.ADMINISTRATOR) return <AdminDashboard />
-  if (activeRole === ROLES.AGRICULTURAL_ENGINEER) return <PageHeader title="Không gian kỹ sư nông nghiệp" description="Xem yêu cầu tư vấn mới và theo dõi khách hàng được giao."
+  if (activeRole === ROLES.AGRICULTURAL_ENGINEER) return <PageHeader title="Không gian làm việc của kỹ sư nông nghiệp" description="Xem yêu cầu tư vấn mới và theo dõi khách hàng được phân công."
     actions={<Link className="app-ui-button" to="/app/consultations">Mở danh sách tư vấn</Link>} />
-  if (activeRole === ROLES.TECHNICIAN) return <PageHeader title="Không gian kỹ thuật viên" description="Xem lịch lắp đặt được giao và lịch sử công việc."
+  if (activeRole === ROLES.TECHNICIAN) return <PageHeader title="Không gian làm việc của kỹ thuật viên" description="Xem lịch lắp đặt được phân công và lịch sử công việc."
     actions={<Link className="app-ui-button" to="/app/installation-jobs">Mở công việc của tôi</Link>} />
   return activeRole === ROLES.FARM_OWNER
     ? <FarmOwnerDashboard />

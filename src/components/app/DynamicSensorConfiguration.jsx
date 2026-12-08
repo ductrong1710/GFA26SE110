@@ -1,5 +1,5 @@
-import { displayStatus } from '../../utils/vietnamese.js'
 import { useRef, useState } from 'react'
+import { getStatusLabel } from './ui/uiState'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import ManagementDialog from './ManagementDialog'
@@ -39,10 +39,10 @@ export default function DynamicSensorConfiguration({ jobId, gateway, farmName, z
   const close = () => {
     if (!guard.current.pending && (!guard.current.dirty || window.confirm('Bỏ thay đổi cấu hình chưa lưu?'))) onClose()
   }
-  return <ManagementDialog title="Cấu hình phần mềm thiết bị cảm biến" className="installation-connection-dialog" onClose={close} closeLabel="Đóng">
+  return <ManagementDialog title="Cấu hình phần mềm nhúng cảm biến" className="installation-connection-dialog" onClose={close} closeLabel="Đóng">
     <div className="management-form" style={{ minHeight: 0, overflowY: 'auto' }}>
     <p>{farmName} · {zoneName} · Công việc #{jobId}</p>
-    <p>Bộ thu cảm biến {gateway.serial}</p>
+    <p>Bộ thu dữ liệu cảm biến {gateway.serial}</p>
     <ApiState vietnamese {...query} />
     {query.data && <Editor view={query.data} path={path} guard={guard} setGuard={next => { guard.current = { ...guard.current, ...next } }}
       close={close} replaceData={query.replaceData} onSaved={onSaved} />}
@@ -105,7 +105,7 @@ function Editor({ view, path, guard, setGuard, close, replaceData, onSaved }) {
   }
   return <>
     <ConsultationDraftGuard isDirty={() => guard.current.dirty || guard.current.pending} title="Cấu hình cảm biến chưa lưu" />
-    <p>Nút {view.sensorNodeCode ?? 'chưa liên kết'} · {view.boardType ?? 'chưa rõ bo mạch'} · phần mềm thiết bị {view.firmwareVersion ?? 'chưa báo cáo'}</p>
+    <p>Nút cảm biến {view.sensorNodeCode ?? 'chưa liên kết'} · {view.boardType ?? 'chưa rõ board'} · Phần mềm nhúng {view.firmwareVersion ?? 'chưa báo cáo'}</p>
     <p>Lưu cấu hình chưa cấp quyền thu dữ liệu và chưa xác nhận thiết bị đã áp dụng.</p>
     {view.blockedReason && <p role="status">{view.blockedReason}</p>}
     {!view.canEdit && <p role="status">Chỉ KTV phụ trách trong giai đoạn lắp đặt được lưu cấu hình.</p>}
@@ -143,10 +143,10 @@ function Editor({ view, path, guard, setGuard, close, replaceData, onSaved }) {
       {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
       {(stale || conflict) && <p role="status">Dữ liệu đã thay đổi hoặc không còn tương thích. Bản nháp được giữ; đóng rồi mở lại để lấy phiên bản mới.</p>}
       <footer><button type="button" className={button} disabled={pending} onClick={close}>Đóng</button>
-        <button className={button + ' app-ui-button--primary'} disabled={pending || !view.canEdit || stale || conflict || !Object.keys(draft).length}>Lưu cấu hình phần mềm thiết bị</button></footer>
+        <button className={button + ' app-ui-button--primary'} disabled={pending || !view.canEdit || stale || conflict || !Object.keys(draft).length}>Lưu cấu hình phần mềm nhúng</button></footer>
     </form>
     <details><summary>Lịch sử cấu hình ({view.history.length})</summary>
-      {view.history.map(item => <section key={item.id}><h3>Phiên bản {item.version} · {displayStatus(item.status)}</h3>
+      {view.history.map(item => <section key={item.id}><h3>Phiên bản {item.version} · {getStatusLabel(item.status)}</h3>
         <p>{new Date(item.savedAt).toLocaleString('vi-VN')} · Người lưu #{item.savedByUserId}</p>
         <p style={{ overflowWrap: 'anywhere' }}>SHA-256: {item.payloadHash}</p>
         {item.configuration.sensors.map(sensor => <div key={sensor.serialId}><p>{sensor.serial} · {sensor.driverCode} {sensor.driverVersion} · {sensor.samplingIntervalMs} ms</p>
