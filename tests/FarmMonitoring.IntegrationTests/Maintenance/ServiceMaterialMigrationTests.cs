@@ -16,13 +16,15 @@ public sealed class ServiceMaterialMigrationTests
     [Fact]
     public async Task Upgrading_preserves_issued_installation_serials_and_existing_movements()
     {
-        await using var factory = new ApiFactory { SeedAccountDomain = "example.test", InitialMigration = Previous };
+        await using var factory = new ApiFactory { SeedAccountDomain = "example.test" };
         await factory.InitializeAsync();
         var farm = await new RentalEntitlementTests(factory).SeedMf01FarmGraphAsync();
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var serial = await db.Set<InstallationStockSerial>().AsNoTracking().Include(s => s.Report)
-            .SingleAsync(s => s.Id == farm.ZoneASerialId);
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(Previous);
+        var serial = await db.Set<InstallationStockSerial>().Where(s => s.Id == farm.ZoneASerialId)
+            .Select(s => new { s.Id, s.ReportId, s.InventoryDeviceId, s.Report.Version }).SingleAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO stock_movements ("DeviceId", "ActorId", "CreatedAt", "PreviousStatus", "Status", "InstallationStockReportId")
             VALUES ({serial.InventoryDeviceId}, {farm.AdminId}, CURRENT_TIMESTAMP, NULL, 'Available', NULL),
@@ -31,17 +33,17 @@ public sealed class ServiceMaterialMigrationTests
         var legacy = db.Set<StockMovement>().AsNoTracking().OrderBy(m => m.Id)
             .Select(m => new { m.Id, m.InstallationStockReportId, DeviceId = m.Device.Id, m.ActorId, m.CreatedAt, m.PreviousStatus, m.Status });
         var before = await legacy.ToArrayAsync();
-        var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync(Materials);
         Assert.Equal(before, await legacy.ToArrayAsync());
         Assert.Equal(2, await db.Set<StockMovement>().CountAsync(m => m.ServiceMaterialSerialId == null));
-        var saved = await db.Set<InstallationStockSerial>().AsNoTracking().Include(s => s.Report).Include(s => s.Device)
-            .SingleAsync(s => s.Id == serial.Id);
+        var saved = await db.Set<InstallationStockSerial>().Where(s => s.Id == serial.Id)
+            .Select(s => new { s.ReportId, s.Report.Version, ReportStatus = s.Report.Status,
+                s.InventoryDeviceId, DeviceStatus = s.Device.Status, s.ReleasedAt }).SingleAsync();
         Assert.Equal(serial.ReportId, saved.ReportId);
-        Assert.Equal(serial.Report.Version, saved.Report.Version);
-        Assert.Equal(InstallationStockReportStatus.Approved, saved.Report.Status);
-        Assert.Equal(serial.InventoryDeviceId, saved.Device.Id);
-        Assert.Equal(InventoryDeviceStatus.Issued, saved.Device.Status);
+        Assert.Equal(serial.Version, saved.Version);
+        Assert.Equal(InstallationStockReportStatus.Approved, saved.ReportStatus);
+        Assert.Equal(serial.InventoryDeviceId, saved.InventoryDeviceId);
+        Assert.Equal(InventoryDeviceStatus.Issued, saved.DeviceStatus);
         Assert.Null(saved.ReleasedAt);
         Assert.False(await db.Set<ServiceMaterialRequest>().AnyAsync());
         await migrator.MigrateAsync(Previous);

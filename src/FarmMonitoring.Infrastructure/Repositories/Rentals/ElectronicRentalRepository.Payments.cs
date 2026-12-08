@@ -5,6 +5,7 @@ using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
@@ -82,12 +83,24 @@ public sealed partial class ElectronicRentalRepository
             attempt = new PayOsTransaction
             {
                 ElectronicRentalId = id, PaymentType = "RENTAL_BALANCE", AmountVnd = rental.BalanceVnd,
-                OrderCode = now.ToUnixTimeMilliseconds() * 1000 + RandomNumberGenerator.GetInt32(1000),
                 PublicStatusToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
                 CreatedBy = user, CreatedAt = now, ExpiresAt = now.Add(PayOsService.RentalLinkLifetime)
             };
             db.Add(attempt);
-            await db.SaveChangesAsync(ct);
+            for (var retry = 0; ; retry++)
+            {
+                attempt.OrderCode = (now.ToUnixTimeMilliseconds() + retry) * 1000 + RandomNumberGenerator.GetInt32(1000);
+                try
+                {
+                    await db.SaveChangesAsync(ct);
+                    break;
+                }
+                catch (DbUpdateException ex) when (retry < 3 && ex.InnerException is PostgresException
+                    { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_payos_transactions_OrderCode" })
+                {
+                    // EF rolls back to the transaction savepoint. Reserve a fresh code before contacting PayOS.
+                }
+            }
             await transaction.CommitAsync(ct);
         }
 

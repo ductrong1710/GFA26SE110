@@ -2263,6 +2263,8 @@ Thông báo Admin, duy trì hợp đồng chờ quyết định.
 
 ##### Luồng ngoại lệ 21.3 · Link lỗi hoặc chưa chắc kết quả
 
+Khi lập giao dịch số dư, nếu mã đơn đã có trong PostgreSQL, Backend thử mã khác tối đa ba lần trước khi gọi PayOS. Giao dịch trùng mã không tạo link hay thay đổi khoản phải thu. Ca `B942_cancels_expired_signed_rental_and_preserves_retrieval_inventory` kiểm tra cấp lại link khi toàn bộ mã của cùng một mili giây đã được sử dụng. TESTED ngày 09/12/2026 trên PostgreSQL tạm, PayOS giả lập và TestMailbox.
+
 Giữ nghiệm thu, báo Admin mở chi tiết hợp đồng. Admin khôi phục cấu hình hoặc đối soát ngay order đã reserve. Chưa có link thì chưa nhắc hạn.
 
 ##### Luồng ngoại lệ 21.4 · Nhắc và hết hạn

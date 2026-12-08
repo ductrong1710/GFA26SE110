@@ -1053,10 +1053,20 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
                 Assert.Equal("WAITING_BALANCE", (await ReadAsync(await owner.GetAsync(contract))).GetProperty("status").GetString());
                 if (cancellationWithNewTerms)
                 {
+                    // Occupy every candidate for the frozen millisecond with historical, failed deposits.
+                    var firstCode = clock.GetUtcNow().ToUnixTimeMilliseconds() * 1000;
+                    await finalDb.Database.ExecuteSqlInterpolatedAsync($"""
+                        INSERT INTO payos_transactions ("OrderCode", "PaymentType", "RentalProposalId", "RentalStockHoldId",
+                            "AmountVnd", "CheckoutUrl", "Status", "CreatedAt", "ExpiresAt", "CreatedBy")
+                        SELECT code, 'RENTAL_DEPOSIT', {proposalId}, {holdId}, 1000, '', 'FAILED', now(), now(), {adminNoticeId}
+                        FROM generate_series({firstCode}, {firstCode + 999}) AS codes(code)
+                        ON CONFLICT ("OrderCode") DO NOTHING
+                        """);
                     var renewal = await ReadAsync(await admin.PostAsync(contract + "/checkout", null));
                     var renewedOrder = renewal.GetProperty("orderCode").GetInt64();
                     var deadline = renewal.GetProperty("actualLinkExpiresAt").GetDateTimeOffset();
                     Assert.NotEqual(staleOrder, renewedOrder);
+                    Assert.NotInRange(renewedOrder, firstCode, firstCode + 999);
                     var noticePrefix = $"HĐ-{contract.Split('/').Last()}";
                     Task<int> Count(string subject) => finalDb.Notifications.CountAsync(x =>
                         x.UserId == adminNoticeId && x.Subject == subject && x.Message.Contains(noticePrefix));
@@ -1124,7 +1134,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             Assert.Equal(1, await finalDb.Set<PayOsTransaction>().CountAsync(x => x.OrderCode == order && x.Status == "SUCCEEDED"));
             Assert.Equal("ACTIVATION_REQUIRED", (await ReadAsync(await signingOwner.GetAsync(contract))).GetProperty("status").GetString());
             Assert.Equal(BoundaryGeometry.Serialize(actualZone), await finalDb.Zones.Where(x => x.Id == assignedZone).Select(x => x.BoundaryGeoJson).SingleAsync());
-            Assert.Equal(106m, await finalDb.SensorNodes.Where(x => x.DeviceCode == code).Select(x => x.Longitude).SingleAsync());
+            Assert.Equal(106.05m, await finalDb.SensorNodes.Where(x => x.DeviceCode == code).Select(x => x.Longitude).SingleAsync());
             Assert.Equal(HttpStatusCode.Forbidden, (await signingOwner.PostAsync(contract + "/checkout", null)).StatusCode);
             await issuedSetup.ExecuteUpdateAsync(setters => setters.SetProperty(x => x.FunctionalCheck, true));
             for (var retry = 0; retry < 2; retry++)

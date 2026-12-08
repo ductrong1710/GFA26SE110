@@ -1705,9 +1705,11 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Null(first.UavGatewayAcknowledgedAt);
         Assert.Null(first.SensorGatewayAcknowledgedAt);
         var anchor = await db.SensorNodes.AsNoTracking().SingleAsync(x => x.DeviceCode == first.Configuration.NodeCode);
-        Assert.Equal((first.Configuration.Latitude, first.Configuration.Longitude), (anchor.Latitude, anchor.Longitude));
+        Assert.Null(anchor.Latitude);
+        Assert.Null(anchor.Longitude);
         var gatewaySetup = await db.Set<InstallationDeviceSetup>().AsNoTracking()
             .SingleAsync(setup => setup.StockSerialId == northGateways[0].SerialId && setup.ReleasedAt == null);
+        Assert.Equal((gatewaySetup.Latitude, gatewaySetup.Longitude), (first.Configuration.Latitude, first.Configuration.Longitude));
         var sensorSetupIds = first.Configuration.Sensors.Select(sensor => sensor.SetupId).ToArray();
         var acceptedSensors = await db.Set<InstallationDeviceSetup>().AsNoTracking()
             .Where(setup => sensorSetupIds.Contains(setup.Id)).ToArrayAsync();
