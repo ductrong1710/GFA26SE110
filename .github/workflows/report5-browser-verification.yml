@@ -1,0 +1,185 @@
+name: Report 5 browser verification
+
+on:
+  push:
+    branches: [test/report5-verification]
+    paths: ['.github/workflows/report5-browser-verification.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scenario: crop-chrome
+            browser: chrome
+            fixture: standard
+          - scenario: crop-firefox
+            browser: firefox
+            fixture: standard
+          - scenario: crop-edge
+            browser: msedge
+            fixture: standard
+          - scenario: public-rental-and-repair
+            browser: chrome
+            fixture: public
+          - scenario: monitoring
+            browser: chrome
+            fixture: monitoring
+          - scenario: online-consultation
+            browser: chrome
+            fixture: online
+          - scenario: onsite-rental
+            browser: chrome
+            fixture: onsite
+    env:
+      ASPNETCORE_ENVIRONMENT: Development
+      DOTNET_ENVIRONMENT: Development
+      Jwt__Issuer: BrowserTests
+      Jwt__Audience: BrowserTests
+      SEED_ADMIN_EMAIL: browser-admin@example.com
+      Monitoring__Enabled: 'false'
+      SMARTFARM_AUTOMATED_TEST: '1'
+      SMARTFARM_TEST_SMTP_PORT: '5190'
+      TEST_POSTGRES_PORT: '55432'
+      MaintenanceScheduler__Enabled: 'false'
+      RentalExpiration__Enabled: 'false'
+      Cors__AllowedOrigins__0: http://127.0.0.1:5179
+      VITE_API_PROXY_TARGET: http://127.0.0.1:5189
+      E2E_API_URL: http://127.0.0.1:5189
+      E2E_BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 3f29b01bc5cb4a8ac9015dd11b254f0c60fcef39
+          path: FrontEnd
+          persist-credentials: false
+      - name: Check out backend contract
+        uses: actions/checkout@v6
+        with:
+          ref: 5473f66d05c53cb7815c8c1b220afc562befb9d9
+          path: BackEnd
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: FrontEnd/package-lock.json
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Set disposable credentials and record tested backend
+        shell: bash
+        run: |
+          pg_password=$(openssl rand -hex 32)
+          echo "::add-mask::$pg_password"
+          docker run -d --rm --name browser-postgres -p "127.0.0.1:${TEST_POSTGRES_PORT}:5432" \
+            -e POSTGRES_USER=auth_test -e POSTGRES_PASSWORD="$pg_password" postgres:18
+          for attempt in $(seq 1 30); do
+            if docker exec browser-postgres pg_isready -h 127.0.0.1 -U auth_test -d postgres; then break; fi
+            sleep 1
+          done
+          docker exec browser-postgres pg_isready -h 127.0.0.1 -U auth_test -d postgres
+          conn="Host=127.0.0.1;Port=${TEST_POSTGRES_PORT};Database=postgres;Username=auth_test;Password=$pg_password"
+          echo "TEST_POSTGRES_CONNECTION=$conn" >> "$GITHUB_ENV"
+          echo "ConnectionStrings__DefaultConnection=$conn" >> "$GITHUB_ENV"
+          echo "Jwt__SecretKey=$(openssl rand -base64 48 | tr -d '\n')" >> "$GITHUB_ENV"
+          echo "SEED_ADMIN_PASSWORD=Browser-$(openssl rand -hex 16)-1!" >> "$GITHUB_ENV"
+          echo "SMARTFARM_TEST_RUN_ID=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "E2E_MAILBOX=$(mktemp -d "$RUNNER_TEMP/mf04-mail.XXXXXXXX")" >> "$GITHUB_ENV"
+          echo "Backend commit: $(git -C BackEnd rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Install browser and frontend dependencies
+        working-directory: FrontEnd
+        run: |
+          npm ci
+          case "$E2E_BROWSER" in
+            firefox) npx playwright install --with-deps firefox ;;
+            msedge) npx playwright install --with-deps msedge ;;
+            chrome) npx playwright install --with-deps chrome ;;
+          esac
+      - name: Build and migrate disposable API
+        if: matrix.fixture == 'standard'
+        working-directory: BackEnd
+        run: |
+          dotnet build src/FarmMonitoring.Api --configuration Release
+          dotnet tool restore
+          dotnet ef database update --project src/FarmMonitoring.Infrastructure --startup-project src/FarmMonitoring.Api --configuration Release --no-build
+      - name: Start loopback SMTP mailbox
+        if: matrix.fixture == 'standard'
+        working-directory: FrontEnd
+        shell: bash
+        run: |
+          node e2e/test-mailbox.js > "$RUNNER_TEMP/mf04-smtp.log" 2>&1 &
+          mailbox_pid=$!
+          echo "MF04_SMTP_PID=$mailbox_pid" >> "$GITHUB_ENV"
+          for attempt in $(seq 1 40); do
+            if [ -f "$E2E_MAILBOX/ready" ]; then exit 0; fi
+            kill -0 "$mailbox_pid" 2>/dev/null || break
+            sleep 0.25
+          done
+          cat "$RUNNER_TEMP/mf04-smtp.log"
+          exit 1
+      - name: Start API
+        if: matrix.fixture == 'standard'
+        working-directory: BackEnd/src/FarmMonitoring.Api
+        shell: bash
+        run: |
+          dotnet bin/Release/net10.0/FarmMonitoring.Api.dll --urls "$E2E_API_URL" > "$RUNNER_TEMP/mf04-api.log" 2>&1 &
+          echo "MF04_API_PID=$!" >> "$GITHUB_ENV"
+          for attempt in $(seq 1 60); do
+            if curl -fsS "$E2E_API_URL/swagger/v1/swagger.json" -o "$RUNNER_TEMP/mf04-swagger.json"; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/mf04-api.log"
+          exit 1
+      - name: Run three-role MF-04 browser scenario
+        if: matrix.fixture == 'standard'
+        working-directory: FrontEnd
+        run: npx playwright test e2e/crop-support.spec.js --reporter=list,junit
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: report5-browser.xml
+      - name: Run repository isolated paid-browser harness
+        if: matrix.fixture != 'standard'
+        working-directory: BackEnd
+        shell: bash
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+          ASPNETCORE_TEST_CONTENTROOT_FARMMONITORING_API: ${{ github.workspace }}/BackEnd/src/FarmMonitoring.Api
+          Email__Enabled: 'false'
+          Email__WorkerEnabled: 'false'
+        run: |
+          set -o pipefail
+          case "$FIXTURE" in
+            public) export E2E_PUBLIC_CONSULTATION_FIXTURE=1 ;;
+            monitoring) export E2E_MONITORING_FIXTURE=1 ;;
+            online) export E2E_ONLINE_FIXTURE=1 ;;
+            onsite) ;;
+          esac
+          dotnet run --project tests/FarmMonitoring.PaidBrowser --configuration Release -- "$GITHUB_WORKSPACE/FrontEnd" "$GITHUB_WORKSPACE/FrontEnd/playwright.config.js" 2>&1 | tee "$RUNNER_TEMP/report5-browser.log"
+      - name: Stop API
+        if: always()
+        shell: bash
+        run: |
+          if [ -n "$MF04_API_PID" ]; then kill "$MF04_API_PID" || true; fi
+          if [ -n "$MF04_SMTP_PID" ]; then kill "$MF04_SMTP_PID" || true; fi
+          docker stop browser-postgres >/dev/null 2>&1 || true
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report5-${{ matrix.scenario }}
+          path: |
+            FrontEnd/test-results/
+            FrontEnd/report5-browser.xml
+            FrontEnd/.local/paid-browser-*/
+            ${{ runner.temp }}/report5-browser.log
+            ${{ runner.temp }}/mf04-api.log
+            ${{ runner.temp }}/mf04-swagger.json
+          if-no-files-found: warn
+          retention-days: 7
