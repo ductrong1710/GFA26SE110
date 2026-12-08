@@ -104,7 +104,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| BE | P0 | Todo | 03, 04 | 2–4 giờ |
+| BE | P0 | Done | 03, 04 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** Lệnh tạo và transaction của `DeviceIncidentRepository`, index MF03-03.
 
@@ -116,6 +116,10 @@
 **Nghiệm thu.** Hai request trùng tạo một incident và một bộ notification; client cũ không truyền khóa tiếp tục hoạt động.
 
 **Kiểm thử hoặc bằng chứng.** Hai kết nối PostgreSQL gửi đồng thời; retry sau mất phản hồi; dùng lại khóa sau mất quyền; kiểm số hàng và thông báo.
+
+**Hợp đồng cho MF03-06.** Form có thể gửi `clientRequestId` trong JSON (tối đa 100 ký tự). Khi mất phản hồi, gửi lại cùng khóa và nội dung. `201` trả hồ sơ vừa tạo. `200` trả đúng ID và thời điểm tiếp nhận của hồ sơ trước. Cùng khóa nhưng sửa nội dung hợp lệ trả `409`. Chủ vườn kiểm tra báo cáo đã gửi trước khi dùng khóa mới. API kiểm lại quyền trên cả ba nguồn. Form hiện tại dùng payload cũ chưa có khóa.
+
+**Kiểm chứng ngày 08/12/2026.** BE đạt 14/14 unit và 7/7 integration trên PostgreSQL tạm với TestMailbox. Hai kết nối đồng thời chỉ tạo một sự cố, một ảnh và một bộ thông báo Admin, cả khi nội dung tương đương và khi ảnh khác nhau. Kiểm thêm mất phản hồi, khóa riêng theo người, thay đổi Mission, mất quyền, thiết bị đã trả và payload cũ. Log BE tại `.local/mf03-05-unit.log` và `.local/mf03-05-integration.log`. Hai worker ghi `42P01` lúc khởi tạo DB như baseline. FE đạt 17/17 ca `tests/device-incidents.test.jsx` với API fixture.
 
 <a id="mf03-06"></a>
 
