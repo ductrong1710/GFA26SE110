@@ -1,0 +1,149 @@
+# MF03 · Kế hoạch triển khai bảo trì và sửa chữa thiết bị
+
+**Bắt đầu từ luồng FarmOwner báo sự cố khi chưa biết serial.** Backend đã nhận báo cáo theo Farm; UI hiện yêu cầu chọn thiết bị. Hoàn thiện luồng này trước, sau đó nối giao việc, sửa chữa, nghiệm thu, cấp vật tư và tích hợp lịch lắp bổ sung.
+
+**Mốc source:** FE `3f29b01b`, BE `5473f66d`. Bản kế hoạch ngày 08/12/2026 dành cho một người thực hiện cả FE và BE. Mỗi phase là một slice có thể chạy và kiểm độc lập. Đường dẫn source trong các file chi tiết tính từ gốc repo FE hoặc BE được ghi tại đó. Tên endpoint/entity ghi “đề xuất” là giao diện dự kiến.
+
+| Thứ tự | Mở kế hoạch chi tiết | Đầu ra kiểm chứng |
+|---|---|---|
+| 0 | [Source và test nền](mf03/phase-00-baseline.md) | Chốt commit, luật đang chạy và kết quả test gốc |
+| 1 | [Owner báo và theo dõi sự cố](mf03/phase-01-incident-intake.md) | Có mã sự cố và thông báo Admin dù Owner chưa biết serial |
+| 2 | [Admin xác định thiết bị và giao việc](mf03/phase-02-assignment.md) | Job đúng thiết bị, KTV rảnh, chống giao trùng |
+| 3 | [Thực hiện, nghiệm thu và đóng job](mf03/phase-03-service-job.md) | Ca sửa có chứng từ, phiên bản report và quyết định cuối |
+| 4 | [Phiếu vật tư theo Service Job](mf03/phase-04-materials.md) | Giữ lượng, duyệt serial, xuất đúng một lần qua kho chung |
+| 5 | [Gợi ý lịch lắp bổ sung](mf03/phase-05-installation-return.md) | Có ngày có căn cứ hoặc lý do cần Admin sắp lịch |
+| 6 | [E2E, nâng cấp và bàn giao](mf03/phase-06-acceptance.md) | Bằng chứng theo actor, commit, môi trường và dữ liệu cũ |
+| Chờ | [Quyết định 32–35](mf03/pending-decisions.md) | Người phụ trách, phần cần chốt và bộ ca nghiệm thu |
+
+## A. Hiện trạng đã đối chiếu
+
+| Module | Source hiện có | Hành vi xác định từ mã | Phần cần bổ sung |
+|---|---|---|---|
+| Incident và quyền | `DeviceIncidentService`, `DeviceIncidentRepository`, `ReportableRentalEquipment`, `WorkflowNotifications`, FE `DeviceIncidentsPage.jsx` | Có nguồn Farm, assignment legacy hoặc serial hợp đồng điện tử; xác minh Mission nếu đính kèm. Ghi sự cố và thông báo trong transaction. | Khai báo triệu chứng theo Zone, UI Farm-only, chống gửi lặp và URL chi tiết. Thiết bị offline còn quyền thuê vẫn được báo. |
+| Bảo trì | `MaintenanceSchedulerWorker`, `MaintenanceDueRepository`, `MaintenanceScheduleRepository` | Worker tạo job cho assignment legacy đủ điều kiện. Lịch Zone điện tử gửi nhắc và ghi occurrence. | Hồi quy đúng hiệu ứng của từng loại, kể cả khi chạy lặp. |
+| Phân công | `ServiceJobRepository`, `TechnicianCalendar`, `OperationsRepository`, FE `ServiceJobAssignmentForm.jsx` | BE kiểm revision, xung đột và công tác theo ngày Việt Nam; có truy vấn người rảnh. FE tải KTV từ danh mục lắp đặt. | Nối lịch rảnh và giúp Admin chọn assignment legacy hợp lệ. |
+| Job, dashboard, quyền | `ProtectedRoute.jsx`, `appRoutes.js`, `ServiceJobsPage.jsx`, `DashboardPage.jsx` | Link cũ dùng `?jobId=`. KTV được giao bắt đầu từ `ASSIGNED`. Lắp đặt có API phản hồi phân công riêng. | URL chi tiết, lối vào việc dịch vụ, draft, breadcrumb và kiểm quyền bằng URL trực tiếp. |
+| Phương án, phí, báo cáo | `OperationsRepository`, `ServiceReportRepository`, `ServicePlan.jsx`, `ServiceReports.jsx` | Giá snapshot, bảo hành bằng 0, Admin duyệt phương án, giấy ký khi thực hiện và bàn giao, Owner xác nhận bản mới nhất, Admin đóng/trả. | Làm rõ chứng từ và phiên bản. Thẩm quyền mới về phí và nghiệm thu chờ task 33. |
+| Vật tư và thay thế | `RentalStock`, `InstallationStockRepository`, `ServiceReplacementRepository` | Đã có tồn và sổ xuất dùng cho lắp đặt. Thay assignment legacy chốt ở lần Admin duyệt báo cáo. Sửa tại chỗ điện tử giữ serial. | Phiếu vật tư dịch vụ có nguồn job riêng; hai bước duyệt dùng kho chung. Thay serial điện tử chờ task 34. |
+| Lịch quay lại | `InstallationFieldRepository.Supplements`, `InstallationFieldWork.jsx` | Có báo cáo thiếu, duyệt, thống nhất lại lịch và chốt chuyến. | Gợi ý ngày chỉ đọc trước khi chốt; trả lý do khi dữ liệu thiếu. |
+
+## B. Ánh xạ Flow A–J
+
+| Flow | Dữ liệu và màn hình | Task | Tiêu chí chính |
+|---|---|---|---|
+| A1 bảo trì / A2 sự cố | Schedule, occurrence, job / incident, ảnh, Farm, Zone, Mission | 01–08, 12, 29 | Hiệu ứng đúng nguồn, không nhân đôi |
+| B Admin tiếp nhận | Incident, assignment, lịch KTV | 09–13, 32 | Đúng thiết bị và người, kiểm lại khi ghi |
+| C KTV phản hồi | ServiceJob và history | 12, 13, 32 | Kiểm bắt đầu theo rule gốc; từ chối/nhả lịch chờ chốt |
+| D phương án và phí | ServicePlan, dòng giá, giấy ký | 14, 15, 33 | Có duyệt đúng phiên bản và chứng từ |
+| E vật tư | Phiếu dịch vụ, SKU, serial, StockMovement | 16–23 | Duyệt lượng trước, xuất sau |
+| F thực hiện và thay | Plan, report, assignment cũ/mới | 14, 15, 23, 34 | Chỉ chốt thay legacy tại duyệt cuối |
+| G lắp lại | InstallationReport, InstallationTrip | 24–27 | Gợi ý không tự ghi lịch |
+| H nộp report | ServiceReport theo revision | 13–15, 30 | Nộp xong ở `REPORT_SUBMITTED` |
+| I Owner nghiệm thu | Report mới nhất và chủ hợp đồng còn quyền | 14, 15, 30, 33 | Kiểm người, bản và phạm vi Farm |
+| J Admin đóng/trả | Report, job, incident, history | 15, 28, 30, 31 | Duyệt ghi `CLOSED` và `RESOLVED` nguyên tử |
+
+## C. Kiến trúc và quy tắc tương thích
+
+- BE dùng Controller → Application service/validator → Repository → EF Core/PostgreSQL. FE dùng route có quyền, Axios, `useApiQuery` và bộ UI SmartFarm.
+- Luồng chính của Service Job là `ASSIGNED → IN_PROGRESS → REPORT_SUBMITTED → OWNER_CONFIRMED → CLOSED`. Admin trả báo cáo về `REWORK` theo trạng thái nguồn cho phép. Đóng sự cố đi qua Service Job.
+- Phiếu vật tư có vòng đời và version riêng. Job không cần vật tư tiếp tục thực hiện/đóng bình thường. Xuất vật tư không tự đổi thiết bị hợp đồng, mở quyền Mission hoặc thu tiền.
+- Quyền xem sự cố, quyền KTV theo người được giao và quyền Owner quyết định theo hợp đồng là các kiểm tra độc lập phía server. Màn FE phải dùng cùng rule khi điều hướng và khi gửi lệnh.
+
+## D. Dữ liệu và migration
+
+| Nhóm | Bổ sung | Tính toàn vẹn | Task |
+|---|---|---|---|
+| DeviceIncident | Zone bị ảnh hưởng, thời điểm phát hiện, loại triệu chứng, mô tả tác động, khóa gửi, dấu nhận diện payload | Nullable với hàng cũ; FK Zone; giữ constraint nguồn thiết bị; unique có điều kiện theo người báo và khóa gửi | 03–05 |
+| Phiếu vật tư | Header gắn Service Job, dòng SKU/lượng, quyết định theo version, serial và liên kết nguồn dịch vụ ở movement | FK restrict, lượng dương, khóa theo SKU, một lần cấp hiệu lực/serial, rollback toàn phiếu | 16–20 |
+| Job/report/lịch/hợp đồng | Dùng trạng thái và revision hiện hành | Kiểm tương thích với job dở dang, lịch nhắc Zone và giấy tờ/assignment legacy | 12–15, 31 |
+
+## E. Master task board
+
+**36 task:** 10 FE, 8 BE, 2 DB, 9 Test, 7 Integration. `Partial` chỉ phần đã có hoặc kiểm một phần. `Done` tại MF03-00 chỉ audit source. Kết quả đã ghi nhận là **24/24 test FE fixture** ở baseline. Harness PostgreSQL dừng trước bước chạy bộ test BE, xem MF03-01.
+
+| ID | Phase | Loại | Công việc | Ưu tiên | Trạng thái | Phụ thuộc |
+|---|---|---|---|---|---|---|
+| [MF03-00](mf03/phase-00-baseline.md#mf03-00) | 0 | Integration | Chốt baseline và quy tắc nguồn | P0 | Done | — |
+| [MF03-01](mf03/phase-00-baseline.md#mf03-01) | 0 | Test | Chạy test nền và phân loại lỗi | P0 | Partial | 00 |
+| [MF03-02](mf03/phase-01-incident-intake.md#mf03-02) | 1 | FE | Cho báo theo Farm khi chưa biết serial | P0 | Partial | 01 |
+| [MF03-03](mf03/phase-01-incident-intake.md#mf03-03) | 1 | DB | Bổ sung cột triệu chứng và khóa gửi | P0 | Todo | 01 |
+| [MF03-04](mf03/phase-01-incident-intake.md#mf03-04) | 1 | BE | Lưu và đọc triệu chứng đúng phạm vi | P0 | Partial | 03 |
+| [MF03-05](mf03/phase-01-incident-intake.md#mf03-05) | 1 | BE | Chống tạo trùng khi Owner gửi lại | P0 | Todo | 03, 04 |
+| [MF03-06](mf03/phase-01-incident-intake.md#mf03-06) | 1 | FE | Nối form triệu chứng và retry | P0 | Partial | 02, 04, 05 |
+| [MF03-07](mf03/phase-01-incident-intake.md#mf03-07) | 1 | FE | Mở hồ sơ từ URL và giữ draft đúng ngữ cảnh | P0 | Partial | 06 |
+| [MF03-08](mf03/phase-01-incident-intake.md#mf03-08) | 1 | Test | Nghiệm thu Owner → Admin | P0 | Todo | 06, 07 |
+| [MF03-09](mf03/phase-02-assignment.md#mf03-09) | 2 | BE | Trả các assignment legacy hợp lệ của Farm | P1 | Partial | 04 |
+| [MF03-10](mf03/phase-02-assignment.md#mf03-10) | 2 | FE | Admin chọn thiết bị đã xác định | P1 | Todo | 09 |
+| [MF03-11](mf03/phase-02-assignment.md#mf03-11) | 2 | FE | Lọc KTV rảnh bằng thời gian thực sự sẽ lưu | P0 | Partial | 01 |
+| [MF03-12](mf03/phase-02-assignment.md#mf03-12) | 2 | Test | Kiểm tranh lịch và hai nguồn bảo trì | P0 | Partial | 10, 11 |
+| [MF03-13](mf03/phase-03-service-job.md#mf03-13) | 3 | FE | Mở đúng Service Job từ URL và dashboard KTV | P0 | Partial | 11 |
+| [MF03-14](mf03/phase-03-service-job.md#mf03-14) | 3 | FE | Làm rõ giá, bằng chứng và bản report đang quyết định | P1 | Partial | 13 |
+| [MF03-15](mf03/phase-03-service-job.md#mf03-15) | 3 | Test | Khóa quy tắc hiện hành từ plan đến đóng job | P0 | Partial | 13, 14 |
+| [MF03-16](mf03/phase-04-materials.md#mf03-16) | 4 | DB | Lưu phiếu vật tư, quyết định và nguồn movement | P1 | Todo | 01 |
+| [MF03-17](mf03/phase-04-materials.md#mf03-17) | 4 | BE | Tạo, đọc và lưu lịch sử yêu cầu theo job | P1 | Todo | 16 |
+| [MF03-18](mf03/phase-04-materials.md#mf03-18) | 4 | BE | Duyệt hoặc trả lượng và giữ tồn dùng chung | P1 | Todo | 17 |
+| [MF03-19](mf03/phase-04-materials.md#mf03-19) | 4 | BE | Khai serial và duyệt xuất nguyên tử | P1 | Todo | 18 |
+| [MF03-20](mf03/phase-04-materials.md#mf03-20) | 4 | BE | Giải phóng lượng giữ và đối soát khi job thay đổi | P1 | Todo | 18, 19 |
+| [MF03-21](mf03/phase-04-materials.md#mf03-21) | 4 | FE | Form yêu cầu vật tư của KTV | P1 | Todo | 17–19 |
+| [MF03-22](mf03/phase-04-materials.md#mf03-22) | 4 | FE | Màn Admin duyệt lượng và duyệt xuất | P1 | Todo | 18–20 |
+| [MF03-23](mf03/phase-04-materials.md#mf03-23) | 4 | Test | Kiểm tranh chấp MF01/MF03 và retry sau ghi | P0 | Todo | 19–22 |
+| [MF03-24](mf03/phase-05-installation-return.md#mf03-24) | 5 | Integration | Chốt nguồn dữ liệu cho gợi ý lắp lại | P1 | Partial | 01 |
+| [MF03-25](mf03/phase-05-installation-return.md#mf03-25) | 5 | BE | Thêm truy vấn gợi ý chỉ đọc | P1 | Todo | 24 |
+| [MF03-26](mf03/phase-05-installation-return.md#mf03-26) | 5 | FE | Hiện ngày gợi ý trong bản đề xuất của KTV | P1 | Todo | 25 |
+| [MF03-27](mf03/phase-05-installation-return.md#mf03-27) | 5 | Test | Kiểm từ đề xuất đến tạo chuyến có duyệt | P1 | Partial | 26 |
+| [MF03-28](mf03/phase-06-acceptance.md#mf03-28) | 6 | Integration | Đồng bộ đặc tả và API với bằng chứng từng slice | P0 | Todo | Từng slice; tổng duyệt sau 27 |
+| [MF03-29](mf03/phase-06-acceptance.md#mf03-29) | 6 | Test | E2E nguồn tiếp nhận, phân công và điều hướng | P0 | Todo | 08, 12, 13 |
+| [MF03-30](mf03/phase-06-acceptance.md#mf03-30) | 6 | Test | E2E theo ba vai trò đến khi đóng | P0 | Todo | 15, 23 |
+| [MF03-31](mf03/phase-06-acceptance.md#mf03-31) | 6 | Test | Diễn tập nâng cấp và bàn giao demo | P0 | Todo | 27–30 |
+| [MF03-32](mf03/pending-decisions.md#mf03-32) | Chờ | Integration | Quy tắc lịch ba mốc và KTV nhận hoặc từ chối | P1 | Blocked | Chủ nghiệp vụ + Admin điều phối |
+| [MF03-33](mf03/pending-decisions.md#mf03-33) | Chờ | Integration | Quyền về phí, Owner trả nghiệm thu và chứng từ điện tử | P1 | Blocked | Chủ nghiệp vụ + phụ trách hợp đồng |
+| [MF03-34](mf03/pending-decisions.md#mf03-34) | Chờ | Integration | Thay serial điện tử và truy vết dữ liệu | P1 | Blocked | MF01 + MF02 + chủ nghiệp vụ |
+| [MF03-35](mf03/pending-decisions.md#mf03-35) | Chờ | Integration | Chuyến bổ sung dịch vụ, hoàn kho ngoại lệ và phạm vi vật tư | P2 | Blocked | Chủ nghiệp vụ + phụ trách kho |
+
+## F. Ma trận tích hợp API
+
+Đường dẫn dưới đây tính từ `/api`. `J` là `service-jobs/{jobId}`, `M` là `J/material-requests`, `F` là `installation-jobs/{jobId}/field-work`.
+
+| Method và endpoint | Input → kết quả | Người dùng | Trạng thái |
+|---|---|---|---|
+| GET `farms`, `farms/{id}/zones`, `device-incidents/reportable-contracts`, `…/{id}/devices` | Scope người đăng nhập → Farm/Zone, hợp đồng, thiết bị | Owner | Hiện có |
+| POST `device-incidents`; GET danh sách hoặc `/{id}` | Một trong ba nguồn + mô tả, ảnh/Mission → hồ sơ; thêm metadata và khóa gửi tùy chọn | Owner tạo, Owner/Admin đọc theo quyền | Mở rộng tương thích |
+| GET `device-incidents/{id}/eligible-assignments` | ID sự cố → assignment legacy đủ điều kiện | Admin | Đề xuất |
+| POST `device-incidents/{id}/jobs`, `J/assignment`, `J/start` | KTV/giờ hẹn/loại/ghi chú và revision theo thao tác → job | Admin/KTV | Hiện có |
+| GET `operations/available-technicians`, `operations/calendar` | Khoảng thời gian và job loại trừ → danh sách/lịch theo quyền endpoint | Admin; KTV với lịch mình | Hiện có |
+| GET/POST `maintenance-schedules`; GET/PUT `maintenance-schedules/{id}`; POST `…/disable`; GET `…/occurrences` | Cấu hình và lịch sử → lịch/occurrence | Admin | Hiện có |
+| GET/POST `operations/service-jobs/{id}/plans`; POST `operations/service-plans/{id}/review`, `…/execute` | Dòng giá/duyệt/chữ ký + revision → plan | KTV/Admin | Hiện có |
+| GET/POST `J/reports`; GET `J/reports/{id}`; POST `J/confirm-operation`, `J/approve`, `J/return` | Report/ảnh hoặc quyết định trên report ID + revision → kết quả theo job | KTV/Owner/Admin | Hiện có |
+| GET `J/replacement-options` | Job và loại thiết bị → ứng viên legacy | KTV/Admin | Hiện có; lệnh thay trực tiếp bị chặn |
+| GET/POST `M`; GET `M/{id}`; POST `M/{id}/quantity-review`, `…/serials`, `…/issue-review`, `…/cancel` | SKU/lượng/lý do, khóa gửi, version, quyết định/serial → phiếu và lịch sử | KTV/Admin theo bước | Đề xuất |
+| GET `F/return-visit-suggestion` | Khoảng tìm và ngữ cảnh → ngày gợi ý hoặc `needsScheduling` | Actor đủ quyền theo Installation Job | Đề xuất |
+| POST `F/trip/schedule`, `F/trip/revise-schedule` | Lịch hoặc quyết định trả và revision → kết quả lịch bổ sung | Admin trong luồng lắp | Hiện có |
+
+## G. Thứ tự triển khai
+
+1. Ghi baseline (00–01) rồi giao thay đổi FE nhỏ nhất dùng API hiện tại (02).
+2. Hoàn thiện metadata và retry từ DB tới form (03–08). Tiếp theo nối Admin giao đúng người và KTV xử lý (09–15).
+3. Chạy ca E2E MVP (29) trước khi thêm kho. Thực hiện 16–23 theo từng cặp API–UI, rồi chạy 30.
+4. Chốt tích hợp Installation Job và chạy 24–27. Cập nhật 28 sau mỗi slice và diễn tập nâng cấp ở 31 sau khi các phần tích hợp đạt.
+
+## H. Bằng chứng và kiểm thử
+
+| Rủi ro | Ca cần chạy | Task |
+|---|---|---|
+| Sai hồ sơ hoặc quyền | Hai Farm/Owner, hai KTV, URL trực tiếp, serial hết quyền, Mission khác người, mất quyền trong lúc nhập | 08, 12, 29 |
+| Tranh lịch hoặc gửi lặp | Hai Admin, cùng ngày Việt Nam, chuyến chưa về; hai kết nối cùng gửi một khóa | 05, 12 |
+| Sai phí/trạng thái đóng | Giá snapshot, giấy ký thiếu, fail phép kiểm, report cũ, duyệt sớm, trả và nộp lại | 15, 30 |
+| Trùng cấp và mất lịch sử | MF01/MF03 tranh SKU/serial cuối, retry movement, khôi phục giao dịch, thay legacy khi duyệt cuối | 15, 23, 30 |
+| Gợi ý thành lịch khi chưa duyệt | Hết tồn, thiếu tuyến, lịch vừa đổi, ngày khác ngày đã chốt | 25–27 |
+| Hỏng hồ sơ cũ | Dữ liệu ba loại nguồn sự cố, assignment cũ, job đang làm, movement cũ và client cũ | 03, 16, 31 |
+
+Với mỗi slice FE, thao tác Edge ở **1440, 768 và 390 px**: thử dữ liệu đúng/sai, loading, empty, error, disabled, mở URL, Back, draft, breadcrumb và lịch sử. Chụp ảnh, sửa và kiểm lại lỗi trong slice. Kết quả ghi riêng fixture, API thật + PostgreSQL tạm và thiết bị thật. Ưu tiên ca có mã hồ sơ để tra được từ UI tới API/DB. [Harness kiểm thử trình duyệt](../README.md#browser-verification-with-a-disposable-database)
+
+SMTP kiểm thử dùng TestMailbox/mock hoặc loopback không TLS, không xác thực, kể cả worker; dùng địa chỉ `example.test`. Kiểm API URL và database tạm của đúng lượt trước khi ghi dữ liệu. Khi harness chưa đảm bảo cách ly, dừng ca ghi và báo blocker. Log, ảnh tạm, credential và dump để ngoài Git.
+
+## I. Điều kiện hoàn thành
+
+- **MVP:** Owner báo được sự cố chưa biết serial, nhận mã và Admin đọc được. Một ca khác có thiết bị hợp lệ đi từ giao việc đến KTV sửa, Owner xác nhận, Admin đóng. Có bằng chứng trình duyệt và PostgreSQL tạm.
+- **Phạm vi tương thích:** MVP đạt, vật tư qua hai lượt duyệt, tranh chấp tồn đã kiểm, gợi ý lắp lại giữ thẩm quyền, dữ liệu/client cũ sử dụng được và tài liệu Backend có bằng chứng theo slice.
+- **Đặc tả mở rộng:** các task 32–35 chờ chủ nghiệp vụ hoặc MF01/MF02/kho chốt. Trong đặc tả dùng `DESIGNED`, `PENDING`, `IMPLEMENTED`, `TESTED` và `UNVERIFIED` theo bằng chứng. Tối ưu hiển thị sau MVP chỉ thực hiện khi có vấn đề cụ thể trong review thực tế.
+

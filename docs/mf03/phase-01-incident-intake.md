@@ -1,0 +1,154 @@
+# Phase 1 · FarmOwner báo và theo dõi sự cố
+
+[Kế hoạch tổng và thứ tự triển khai](../MF03_IMPLEMENTATION_PLAN.md)
+
+**Đầu ra.** Chủ vườn có thể báo triệu chứng theo Farm/Zone ngay khi chưa biết serial, hoặc chọn đúng thiết bị thuê. Admin đọc được hồ sơ và ảnh đã gửi.
+
+**Điều kiện bắt đầu.** Có tài khoản Owner còn quyền Farm, quyền báo sự cố hiện hành và kết quả baseline. Chuẩn bị hai Owner ở hai Farm, một thiết bị cấp Farm, một thiết bị cấp Zone và một Mission của Owner.
+
+## Điểm vào trong mã nguồn
+
+- FE `src/pages/app/DeviceIncidentsPage.jsx`, `src/pages/app/MissionDetailPage.jsx`, `src/pages/app/FarmsPage.jsx`, `src/pages/app/ElectronicRentals.jsx`, `src/services/api/resources.js`, `src/components/app/ConsultationDraftGuard.jsx`.
+- BE `src/FarmMonitoring.Application/Features/Maintenance/Services/DeviceIncidentService.cs`, `src/FarmMonitoring.Infrastructure/Repositories/Maintenance/DeviceIncidentRepository.cs`, `ReportableRentalEquipment.cs` cùng thư mục, `src/FarmMonitoring.Infrastructure/Repositories/Notifications/WorkflowNotifications.cs`.
+- API gốc nhận `rentalContractId + stockSerialId`, `rentalDeviceAssignmentId` hoặc `farmId`. `zoneId` hiện gắn với kiểm tra thiết bị điện tử. `reportedZoneId` bên dưới là trường mới, cho biết nơi người báo quan sát được triệu chứng.
+
+## Task theo thứ tự thực hiện
+
+<a id="mf03-02"></a>
+
+### MF03-02 · Cho báo theo Farm khi chưa biết serial
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| FE | P0 | Partial | 01 | 2–3 giờ |
+
+**Vị trí và dữ liệu.** `DeviceIncidentsPage.jsx`, `listAll` từ `src/services/api/resources.js`; dùng POST `/api/device-incidents` hiện có.
+
+**Các bước**
+
+1. Thêm lựa chọn “Chưa xác định thiết bị”. Chỉ tải danh sách Farm thuộc quyền khi chọn cách này. Khi mở từ Mission, kiểm Farm của Mission.
+2. Với báo theo Farm, gửi `farmId`, mô tả, ảnh và `missionId` nếu hợp lệ. Với thiết bị đã biết, giữ cặp ID hiện hành và danh mục hợp đồng đã phân trang.
+
+**Nghiệm thu.** Không có hợp đồng vẫn báo theo Farm được. Thông báo có mã hồ sơ; Admin mở được sự cố `OPEN`.
+
+**Kiểm thử hoặc bằng chứng.** Mở rộng `tests/device-incidents.test.jsx`; kiểm nhánh Farm rỗng, hợp đồng rỗng và chọn lại thiết bị. Review Edge ba kích thước.
+
+<a id="mf03-03"></a>
+
+### MF03-03 · Bổ sung cột triệu chứng và khóa gửi
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| DB | P0 | Todo | 01 | 2–3 giờ |
+
+**Vị trí và dữ liệu.** BE `src/FarmMonitoring.Domain/Entities/Maintenance/DeviceIncident.cs`, `src/FarmMonitoring.Infrastructure/Persistence/Configurations/Maintenance/DeviceIncidentConfiguration.cs`, migration EF mới và `AppDbContextModelSnapshot.cs`.
+
+**Các bước**
+
+1. Thêm nullable `ReportedZoneId`, `DetectedAt`, `SymptomCode`, `ReportedImpact`, `ClientRequestId` và dấu nhận diện nội dung.
+2. FK Zone hạn chế xóa. Thêm unique index có điều kiện trên `(ReporterId, ClientRequestId)` cho hàng có khóa. Giữ nguyên check constraint nguồn thiết bị.
+
+**Nghiệm thu.** Nâng cấp được khi có hồ sơ của cả ba nguồn. Các trường lịch sử chưa thu thập vẫn null.
+
+**Kiểm thử hoặc bằng chứng.** Chạy migration trên DB tạm chứa hàng cũ. Đọc trước/sau; thử trùng khóa cùng người và khóa giống nhau của hai người.
+
+<a id="mf03-04"></a>
+
+### MF03-04 · Lưu và đọc triệu chứng đúng phạm vi
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| BE | P0 | Partial | 03 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** Mở rộng DTO create/detail, validator và `DeviceIncidentRepository`; dùng thời gian server từ `TimeProvider`.
+
+**Các bước**
+
+1. Thêm trường tùy chọn `reportedZoneId`, `detectedAt`, `symptomCode`, `reportedImpact`. Hỗ trợ mất dữ liệu, dữ liệu bất thường, lỗi vận hành và khác.
+2. Sau khi xác định Farm từ nguồn đủ quyền, kiểm Zone thuộc Farm đó; giữ kiểm tra Mission theo người lập, Farm và thiết bị nếu đã xác định.
+3. Kiểm mô tả bắt buộc tối đa 4.000 ký tự, tác động tối đa 1.000 ký tự, thời điểm phát hiện có múi giờ và không ở tương lai. Ghi `reportedAt` từ server và trả metadata trong detail.
+
+**Nghiệm thu.** Thiết bị dùng chung Farm có thể báo ảnh hưởng tại một Zone. Dữ liệu lắp và các quyền vận hành giữ nguyên.
+
+**Kiểm thử hoặc bằng chứng.** Unit validator và PostgreSQL cho Zone khác Farm, thời gian tương lai, ảnh sai, Mission sai người, thiết bị offline còn quyền thuê và payload cũ.
+
+<a id="mf03-05"></a>
+
+### MF03-05 · Chống tạo trùng khi Owner gửi lại
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| BE | P0 | Todo | 03, 04 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** Lệnh tạo và transaction của `DeviceIncidentRepository`, index MF03-03.
+
+**Các bước**
+
+1. Nhận `clientRequestId` tùy chọn. Chuẩn hóa các trường có ý nghĩa, gồm nguồn, Mission, triệu chứng và ảnh, rồi tính dấu nhận diện nội dung.
+2. Kiểm quyền hiện hành trước khi trả hồ sơ cũ. Ghi incident và notification trong một transaction. Cùng khóa/khác nội dung trả `409`.
+
+**Nghiệm thu.** Hai request trùng tạo một incident và một bộ notification; client cũ không truyền khóa tiếp tục hoạt động.
+
+**Kiểm thử hoặc bằng chứng.** Hai kết nối PostgreSQL gửi đồng thời; retry sau mất phản hồi; dùng lại khóa sau mất quyền; kiểm số hàng và thông báo.
+
+<a id="mf03-06"></a>
+
+### MF03-06 · Nối form triệu chứng và retry
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| FE | P0 | Partial | 02, 04, 05 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** `DeviceIncidentsPage.jsx`, `src/utils/display.js`, EvidenceImages, API Farm/Zone và incident.
+
+**Các bước**
+
+1. Tải Zone khi có Farm. Thêm trường thời gian Việt Nam, loại hiện tượng và tác động. Dùng API đã xác minh lại khi đổi Farm hoặc thiết bị.
+2. Giữ khóa cho retry cùng nội dung; tạo khóa mới khi sửa nội dung. Lỗi xác thực hoặc danh mục thay đổi thì giữ draft và tải lại phạm vi phù hợp.
+
+**Nghiệm thu.** Payload đúng thời điểm UTC và đúng ID. Đang tải ảnh, mất quyền hoặc Mission không hợp lệ thì nút gửi phản ánh đúng trạng thái.
+
+**Kiểm thử hoặc bằng chứng.** Vitest kiểm nội dung POST, `400/403/409`, timeout và tải ảnh; Edge kiểm nhập hợp lệ/sai và trạng thái rỗng.
+
+<a id="mf03-07"></a>
+
+### MF03-07 · Mở hồ sơ từ URL và giữ draft đúng ngữ cảnh
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| FE | P0 | Partial | 06 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** `src/App.jsx`, `src/config/appRoutes.js`, trang incident, các điểm vào Farm/Zone/thiết bị/Mission và `ConsultationDraftGuard.jsx`.
+
+**Các bước**
+
+1. Thêm `/app/device-incidents/new` và `/app/device-incidents/:id`, giữ link Mission cũ. Lấy ID từ URL, gọi API kiểm quyền trước khi hiển thị.
+2. Gắn breadcrumb và đường quay lại màn cha. Khóa draft bằng người dùng và hồ sơ/ngữ cảnh; cảnh báo khi rời trang có sửa. Giữ ảnh trong bộ nhớ riêng của form.
+
+**Nghiệm thu.** Dán URL, refresh, Back hoặc đổi Farm vẫn hiện đúng hồ sơ; người dùng tiếp theo không thấy draft hay ảnh của người trước.
+
+**Kiểm thử hoặc bằng chứng.** Test điều hướng trực tiếp, ID không tồn tại, đổi vai trò, rời trang có draft và gửi xong. Kiểm bằng Edge ở 1440/768/390 px.
+
+<a id="mf03-08"></a>
+
+### MF03-08 · Nghiệm thu Owner → Admin
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| Test | P0 | Todo | 06, 07 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** FE `tests/device-incidents.test.jsx`, BE `tests/FarmMonitoring.IntegrationTests/Maintenance/DeviceIncidentTests.cs`; thêm ca browser trong `e2e/`.
+
+**Các bước**
+
+1. Chạy ca theo Farm, Zone, serial legacy, serial điện tử và Mission. Dùng hai Owner để kiểm mất quyền và truy cập chéo.
+2. Từ form thật trên DB tạm, gửi và lấy ID, mở lại bằng Owner và Admin, đối chiếu ảnh, phạm vi, số thông báo. Dùng fixture cho lỗi mạng khó tái hiện.
+
+**Nghiệm thu.** Có ít nhất một ca trình duyệt với Backend thật và bằng chứng cho từng loại lỗi; phân biệt dữ liệu fixture và dữ liệu trong DB tạm.
+
+**Kiểm thử hoặc bằng chứng.** Ảnh ba kích thước, assertion API/DB và kết quả test. Cập nhật API, đặc tả MF03, MF01 UC-028 nếu ảnh hưởng và handover liên quan.
+
+## Bàn giao
+
+Bàn giao ID sự cố, ảnh và kết quả API trên dữ liệu cô lập. Sự cố chưa biết serial vẫn mở để Admin xác định thiết bị hợp lệ ở Phase 2.
+
