@@ -2997,7 +2997,7 @@ KTV được giao nộp báo cáo sau khi phương án dịch vụ đã thực h
 
 **Kiểm chứng ngày 08/12/2026.** Hai ca API với PostgreSQL tạm kiểm riêng lỗi kết nối và lỗi vận hành. Trong cả hai ca, bản bị trả giữ nguyên lý do, bản đã sửa cần đúng chủ hợp đồng xác nhận lại và chỉ một lần duyệt cuối đóng công việc. [Kết quả MF03-15 và ca thay thiết bị theo hợp đồng giấy](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-15)
 
-**Vật tư dịch vụ · `IMPLEMENTED`.** Trong công việc đang thực hiện hoặc làm lại, KTV được giao có thể gửi đề nghị theo SKU và lượng. Admin và KTV hiện phụ trách đọc được các bản đề nghị theo công việc, kể cả sau khi đổi người. Đề nghị chỉ ghi nhu cầu. Hai bước duyệt lượng và duyệt xuất qua sổ kho dùng chung với lắp đặt còn `PENDING` tại MF03-18/19. [Luồng, ngoại lệ và kiểm chứng MF03-17](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-17)
+**Vật tư dịch vụ · `IMPLEMENTED`.** Trong công việc đang thực hiện hoặc làm lại, KTV được giao gửi đề nghị theo SKU và lượng. Admin và KTV hiện phụ trách đọc được các bản đề nghị kể cả sau khi đổi người. Khi Admin duyệt lượng, toàn bộ lượng đã duyệt trừ vào số khả dụng dùng chung của MF01/MF03. Nếu thiếu hàng, Admin có thể trả kèm lý do để KTV sửa trên cùng phiếu. Hai quyết định cạnh tranh chỉ có một lượt giữ cho lượng khả dụng cuối. Duyệt xuất serial thuộc MF03-19 và còn `PENDING`. [Tạo phiếu](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-17) · [Duyệt, trả và sửa phiếu](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-18)
 
 <a id="uc-029"></a>
 

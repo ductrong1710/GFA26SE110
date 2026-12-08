@@ -105,6 +105,8 @@ public static class ApiServiceExtensions
         services.AddScoped<ServiceReportService>();
         services.AddScoped<ServiceMaterialService>();
         services.AddScoped<IValidator<CreateServiceMaterialRequest>, ServiceMaterialValidator>();
+        services.AddScoped<IValidator<ReviseServiceMaterialRequest>, RevisedMaterialValidator>();
+        services.AddScoped<IValidator<ReviewMaterialQuantity>, MaterialQuantityReviewValidator>();
         services.AddScoped<ServiceReplacementService>();
         services.AddScoped<IValidator<ServiceReplacementRequest>, ServiceReplacementValidator>();
         services.AddScoped<IValidator<ServiceReportRequest>, ServiceReportValidator>();

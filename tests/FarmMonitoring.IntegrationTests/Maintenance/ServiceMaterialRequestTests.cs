@@ -139,6 +139,121 @@ public sealed class ServiceMaterialRequestTests : IAsyncLifetime
         Assert.Equal(1, await db.Set<ServiceMaterialRequest>().CountAsync());
     }
 
+    [Fact]
+    public async Task Quantity_review_preserves_returned_versions_and_records_only_one_admin_decision_per_version()
+    {
+        await SeedStockAsync();
+        using var admin = await LoginAsync(factory.SeedAdminEmail);
+        var secondEmail = $"disabled@{factory.SeedAccountDomain}";
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var secondAdmin = await db.Users.SingleAsync(u => u.Email == secondEmail);
+            secondAdmin.IsActive = true;
+            await db.SaveChangesAsync();
+        }
+        using var second = await LoginAsync(secondEmail);
+        using var technician = await LoginAsync(TechnicianEmail);
+        using var other = await LoginAsync(NextTechnicianEmail);
+        var submitted = await DataAsync(await technician.PostAsJsonAsync(Path, Request));
+        var path = Path + "/" + submitted.GetProperty("id").GetInt32();
+        var review = path + "/quantity-review";
+        var correction = new ReviseServiceMaterialRequest(1, "Chỉ cần một cảm biến.", [new(productId, 1)]);
+        var returned = new ReviewMaterialQuantity(1, false, "Kiểm tra lại số lượng.");
+        Assert.Equal(HttpStatusCode.Forbidden, (await technician.PostAsJsonAsync(review, returned)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(review, returned with { Reason = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(review, new { expectedVersion = 1 })).StatusCode);
+        var result = await DataAsync(await admin.PostAsJsonAsync(review, returned));
+        Assert.Equal("QuantityReturned", result.GetProperty("status").GetString());
+        Assert.Equal(2, result.GetProperty("revision").GetInt32());
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsJsonAsync(path + "/versions", correction)).StatusCode);
+        var revised = await DataAsync(await technician.PostAsJsonAsync(path + "/versions", correction));
+        Assert.Equal("QuantityPending", revised.GetProperty("status").GetString());
+        Assert.Equal(3, revised.GetProperty("revision").GetInt32());
+        Assert.Equal(HttpStatusCode.Conflict, (await technician.PostAsJsonAsync(path + "/versions", correction)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(review, returned)).StatusCode);
+        var approve = new ReviewMaterialQuantity(2, true, null);
+        var results = await Task.WhenAll(admin.PostAsJsonAsync(review, approve), second.PostAsJsonAsync(review, approve));
+        using var winner = Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        using var rejected = Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        var reviewer = winner == results[0] ? admin : second;
+        var accepted = await DataAsync(winner);
+        Assert.Equal("QuantityApproved", accepted.GetProperty("status").GetString());
+        Assert.Equal(4, accepted.GetProperty("revision").GetInt32());
+        Assert.Equal(accepted.GetRawText(), (await DataAsync(await reviewer.PostAsJsonAsync(review, approve))).GetRawText());
+        Assert.Equal(accepted.GetRawText(), (await DataAsync(await technician.GetAsync(path))).GetRawText());
+        var versions = accepted.GetProperty("versions");
+        Assert.Equal(2, versions.GetArrayLength());
+        Assert.Equal(2, versions[0].GetProperty("lines").GetArrayLength());
+        var firstReview = versions[0].GetProperty("quantityReview");
+        Assert.False(firstReview.GetProperty("approved").GetBoolean());
+        Assert.Equal(returned.Reason, firstReview.GetProperty("reason").GetString());
+        Assert.True(versions[1].GetProperty("quantityReview").GetProperty("approved").GetBoolean());
+        var stock = (await DataAsync(await admin.GetAsync("/api/admin/inventory/products"))).EnumerateArray();
+        Assert.Equal(1, stock.Single(p => p.GetProperty("id").GetInt32() == productId).GetProperty("heldQuantity").GetInt32());
+        Assert.Equal(0, stock.Single(p => p.GetProperty("id").GetInt32() == secondProductId).GetProperty("heldQuantity").GetInt32());
+    }
+
+    [Fact]
+    public async Task Concurrent_quantity_reviews_on_different_jobs_reserve_the_last_unit_in_the_shared_catalog_once()
+    {
+        await SeedStockAsync();
+        using var admin = await LoginAsync(factory.SeedAdminEmail);
+        using var technician = await LoginAsync(TechnicianEmail);
+        using var engineer = await LoginAsync(factory.SeedEngineerEmail);
+        const string catalogPath = "/api/consultations/rental-catalog";
+        async Task<int[]> CatalogAvailability() =>
+            (await DataAsync(await engineer.GetAsync(catalogPath))).EnumerateArray().Where(p => p.GetProperty("sku").GetString() == "MF03-S")
+                .Select(p => p.GetProperty("availableQuantity").GetInt32()).ToArray();
+        Assert.Equal(new[] { 1 }, await CatalogAvailability());
+        var request = Request with { Lines = [new(secondProductId, 1), new(productId, 1)] };
+        async Task<string> Submit(int job)
+        {
+            var collection = $"/api/service-jobs/{job}/material-requests";
+            var data = await DataAsync(await technician.PostAsJsonAsync(collection, request));
+            return collection + "/" + data.GetProperty("id").GetInt32();
+        }
+        var paths = new[] { await Submit(jobId), await Submit(otherJobId) };
+        var approve = new ReviewMaterialQuantity(1, true, null);
+        var results = await Task.WhenAll(paths.Select(path => admin.PostAsJsonAsync(path + "/quantity-review", approve)));
+        using var winner = Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        using var loser = Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        var error = (await loser.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString();
+        Assert.Contains("MF03-S", error);
+        Assert.Contains("khả dụng 0", error);
+        var pending = await DataAsync(await technician.GetAsync(paths[Array.IndexOf(results, loser)]));
+        Assert.Equal("QuantityPending", pending.GetProperty("status").GetString());
+        Assert.Equal(1, pending.GetProperty("revision").GetInt32());
+        Assert.Equal(JsonValueKind.Null, pending.GetProperty("versions")[0].GetProperty("quantityReview").ValueKind);
+        Assert.Empty(await CatalogAvailability());
+        var stock = (await DataAsync(await admin.GetAsync("/api/admin/inventory/products"))).EnumerateArray();
+        var secondSku = stock.Single(p => p.GetProperty("id").GetInt32() == secondProductId);
+        Assert.Equal(1, secondSku.GetProperty("availableQuantity").GetInt32());
+        Assert.Equal(1, secondSku.GetProperty("heldQuantity").GetInt32());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(1, await db.Set<ServiceMaterialDecision>().CountAsync());
+        Assert.Equal(3, await db.Set<InventoryDevice>().CountAsync(d => d.Status == InventoryDeviceStatus.Available));
+        Assert.False(await db.Set<StockMovement>().AnyAsync());
+        Assert.False(await db.Set<ServiceMaterialSerial>().AnyAsync());
+    }
+
+    private async Task SeedStockAsync()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var adminId = await db.Users.Where(u => u.Email == factory.SeedAdminEmail).Select(u => u.Id).SingleAsync();
+        var import = new StockImport { ActorId = adminId, CreatedAt = now };
+        foreach (var typeId in new[] { productId, secondProductId, secondProductId })
+            import.Devices.Add(new InventoryDevice { ProductId = typeId, DeviceCode = $"MF03-{import.Devices.Count}",
+                ImportDate = DateOnly.FromDateTime(now.UtcDateTime) });
+        db.Add(import);
+        db.Add(new PublicContent { Kind = PublicContentKind.DEVICE, InventoryDeviceTypeId = productId, Sku = "MF03-S",
+            Title = "Cảm biến", Published = true, AllowRental = true, EstimatedMonthlyRentVnd = 10000 });
+        await db.SaveChangesAsync();
+    }
+
     private async Task<int> CreateTechnicianAsync(HttpClient admin, string email)
     {
         using var result = await factory.CreateFixtureUserAsync(admin,

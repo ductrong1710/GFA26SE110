@@ -8,4 +8,6 @@ public interface IServiceMaterialRepository
     Task<(ServiceMaterialDetail Detail, bool Created)> SubmitAsync(int jobId, int actor, CreateServiceMaterialRequest request, CancellationToken ct);
     Task<PagedResult<ServiceMaterialSummary>> ListAsync(int jobId, int actor, PageQuery query, CancellationToken ct);
     Task<ServiceMaterialDetail> GetAsync(int jobId, int id, int actor, CancellationToken ct);
+    Task<ServiceMaterialDetail> ReviseAsync(int jobId, int id, int actor, ReviseServiceMaterialRequest request, CancellationToken ct);
+    Task<ServiceMaterialDetail> ReviewAsync(int jobId, int id, int actor, ReviewMaterialQuantity review, CancellationToken ct);
 }

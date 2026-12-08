@@ -42,7 +42,13 @@ internal static class RentalStock
                     (issued.Status == InstallationStockReportStatus.Pending || issued.Status == InstallationStockReportStatus.Approved) &&
                     issued.TripId == line.Report.TripId))
             .Sum(line => (int?)line.Quantity) ?? 0
-        let held = quantityHeld - mainSerials - unreservedFaults + pendingSerials + spareQuantityHeld
+        let serviceQuantityHeld = (from line in db.Set<ServiceMaterialLine>()
+            join request in db.Set<ServiceMaterialRequest>() on line.RequestId equals request.Id
+            where line.ProductId == type.Id && (request.Status == ServiceMaterialStatus.QuantityApproved ||
+                request.Status == ServiceMaterialStatus.IssuePending || request.Status == ServiceMaterialStatus.IssueReturned) &&
+                !db.Set<ServiceMaterialVersion>().Any(v => v.RequestId == line.RequestId && v.Version > line.Version)
+            select (int?)line.Quantity).Sum() ?? 0
+        let held = quantityHeld - mainSerials - unreservedFaults + pendingSerials + spareQuantityHeld + serviceQuantityHeld
         select new Balance { TypeId = type.Id, Held = held, Available = Math.Max(0, physical - held) };
 
     internal static Task<List<InventoryDeviceType>> LockTypesAsync(AppDbContext db, int[] ids, CancellationToken ct)
@@ -87,6 +93,19 @@ internal static class RentalStock
     internal static async Task<RentalStockHold> HoldAsync(AppDbContext db, RentalStockHold hold,
         IReadOnlyDictionary<int, int> demand, DateTimeOffset now, CancellationToken ct)
     {
+        var types = await CheckDemandAsync(db, demand, ct);
+        hold.Status = RentalStockHoldStatus.Temporary;
+        hold.CreatedAt = now;
+        hold.Lines = types.Select(type => new RentalStockHoldLine
+        {
+            InventoryDeviceTypeId = type.Id, Sku = type.Sku, Quantity = demand[type.Id]
+        }).ToList();
+        return db.Add(hold).Entity;
+    }
+
+    internal static async Task<List<InventoryDeviceType>> CheckDemandAsync(AppDbContext db,
+        IReadOnlyDictionary<int, int> demand, CancellationToken ct)
+    {
         var ids = demand.Keys.ToArray();
         var types = await LockTypesAsync(db, ids, ct);
         if (types.Count != ids.Length) throw new ConflictException("Không tìm thấy loại thiết bị trong snapshot.");
@@ -97,12 +116,6 @@ internal static class RentalStock
             var available = type.Active ? balances[type.Id].Available : 0;
             if (demand[type.Id] > available) throw Shortage(type.Title, type.Sku, demand[type.Id], available);
         }
-        hold.Status = RentalStockHoldStatus.Temporary;
-        hold.CreatedAt = now;
-        hold.Lines = types.Select(type => new RentalStockHoldLine
-        {
-            InventoryDeviceTypeId = type.Id, Sku = type.Sku, Quantity = demand[type.Id]
-        }).ToList();
-        return db.Add(hold).Entity;
+        return types;
     }
 }

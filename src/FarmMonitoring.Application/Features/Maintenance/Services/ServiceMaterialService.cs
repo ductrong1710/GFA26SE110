@@ -5,20 +5,22 @@ using FluentValidation;
 namespace FarmMonitoring.Application.Features.TechnicalSupport;
 
 public sealed record MaterialQuantity(int ProductId, int Quantity);
-public sealed record CreateServiceMaterialRequest(string RequestId, string Reason, MaterialQuantity[] Lines);
+public abstract record ServiceMaterialProposal(string Reason, MaterialQuantity[] Lines);
+public sealed record CreateServiceMaterialRequest(string RequestId, string Reason, MaterialQuantity[] Lines) : ServiceMaterialProposal(Reason, Lines);
+public sealed record ReviseServiceMaterialRequest(int ExpectedVersion, string Reason, MaterialQuantity[] Lines) : ServiceMaterialProposal(Reason, Lines);
+public sealed record ReviewMaterialQuantity(int ExpectedVersion, bool? Approve, string? Reason);
 public sealed record ServiceMaterialSummary(int Id, int JobId, string RequestId, int Revision, string Status);
 public sealed record ServiceMaterialLineResponse(int ProductId, string? Sku, string Title, int Quantity);
+public sealed record MaterialQuantityDecision(bool Approved, string Reason, int ReviewedById, DateTimeOffset ReviewedAt);
 public sealed record ServiceMaterialVersionResponse(int Version, int SubmittedById, DateTimeOffset SubmittedAt,
-    string Reason, IReadOnlyList<ServiceMaterialLineResponse> Lines);
+    string Reason, IReadOnlyList<ServiceMaterialLineResponse> Lines, MaterialQuantityDecision? QuantityReview);
 public sealed record ServiceMaterialDetail(int Id, int JobId, string RequestId, int Revision, string Status,
     IReadOnlyList<ServiceMaterialVersionResponse> Versions);
 
-public sealed class ServiceMaterialValidator : AbstractValidator<CreateServiceMaterialRequest>
+public abstract class ServiceMaterialProposalValidator<T> : AbstractValidator<T> where T : ServiceMaterialProposal
 {
-    public ServiceMaterialValidator()
+    protected ServiceMaterialProposalValidator()
     {
-        RuleFor(x => x.RequestId).NotEmpty().WithMessage("Nhập khóa gửi phiếu.")
-            .MaximumLength(100).WithMessage("Khóa gửi phiếu dài tối đa 100 ký tự.");
         RuleFor(x => x.Reason).NotEmpty().WithMessage("Nhập lý do yêu cầu vật tư.")
             .MaximumLength(2000).WithMessage("Lý do dài tối đa 2.000 ký tự.");
         RuleFor(x => x.Lines).Cascade(CascadeMode.Stop).NotEmpty().WithMessage("Chọn ít nhất một SKU.")
@@ -32,8 +34,31 @@ public sealed class ServiceMaterialValidator : AbstractValidator<CreateServiceMa
     }
 }
 
+public sealed class ServiceMaterialValidator : ServiceMaterialProposalValidator<CreateServiceMaterialRequest>
+{
+    public ServiceMaterialValidator() => RuleFor(x => x.RequestId).NotEmpty().WithMessage("Nhập khóa gửi phiếu.")
+        .MaximumLength(100).WithMessage("Khóa gửi phiếu dài tối đa 100 ký tự.");
+}
+
+public sealed class RevisedMaterialValidator : ServiceMaterialProposalValidator<ReviseServiceMaterialRequest>
+{
+    public RevisedMaterialValidator() => RuleFor(x => x.ExpectedVersion).GreaterThan(0).WithMessage("Chọn phiên bản đề nghị hợp lệ.");
+}
+
+public sealed class MaterialQuantityReviewValidator : AbstractValidator<ReviewMaterialQuantity>
+{
+    public MaterialQuantityReviewValidator()
+    {
+        RuleFor(x => x.ExpectedVersion).GreaterThan(0).WithMessage("Chọn phiên bản đề nghị hợp lệ.");
+        RuleFor(x => x.Approve).NotNull().WithMessage("Chọn duyệt hoặc trả đề nghị.");
+        RuleFor(x => x.Reason).MaximumLength(2000).WithMessage("Lý do dài tối đa 2.000 ký tự.");
+        RuleFor(x => x.Reason).NotEmpty().When(x => x.Approve == false).WithMessage("Nhập lý do trả đề nghị vật tư.");
+    }
+}
+
 public sealed class ServiceMaterialService(IServiceMaterialRepository repository, ICurrentUser current,
-    IValidator<CreateServiceMaterialRequest> requests, IValidator<PageQuery> pages)
+    IValidator<CreateServiceMaterialRequest> requests, IValidator<PageQuery> pages,
+    IValidator<ReviseServiceMaterialRequest> revisions, IValidator<ReviewMaterialQuantity> reviews)
 {
     private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
 
@@ -55,4 +80,16 @@ public sealed class ServiceMaterialService(IServiceMaterialRepository repository
 
     public Task<ServiceMaterialDetail> GetAsync(int jobId, int id, CancellationToken ct) =>
         repository.GetAsync(jobId, id, Actor, ct);
+
+    public async Task<ServiceMaterialDetail> ReviseAsync(int jobId, int id, ReviseServiceMaterialRequest request, CancellationToken ct)
+    {
+        await revisions.ValidateAndThrowAsync(request, ct);
+        return await repository.ReviseAsync(jobId, id, Actor, request, ct);
+    }
+
+    public async Task<ServiceMaterialDetail> ReviewAsync(int jobId, int id, ReviewMaterialQuantity review, CancellationToken ct)
+    {
+        await reviews.ValidateAndThrowAsync(review, ct);
+        return await repository.ReviewAsync(jobId, id, Actor, review, ct);
+    }
 }

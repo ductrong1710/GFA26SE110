@@ -29,6 +29,19 @@ public sealed class ServiceMaterialsController(ServiceMaterialService service) :
         return created ? CreatedAtAction(nameof(Get), new { jobId, id = detail.Id }, response) : Ok(response);
     }
 
+    [HttpPost("{id:int}/quantity-review")]
+    [ProducesResponseType(typeof(ApiResponse<ServiceMaterialDetail>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApiResponse<ServiceMaterialDetail>>> Review(int jobId, int id, ReviewMaterialQuantity review, CancellationToken ct) =>
+        Ok(ApiResponse<ServiceMaterialDetail>.Ok(await service.ReviewAsync(jobId, id, review, ct)));
+
+    [HttpPost("{id:int}/versions")]
+    [ProducesResponseType(typeof(ApiResponse<ServiceMaterialDetail>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ApiResponse<ServiceMaterialDetail>>> Revise(int jobId, int id, ReviseServiceMaterialRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<ServiceMaterialDetail>.Ok(await service.ReviseAsync(jobId, id, request, ct)));
+
     [HttpGet]
     [ProducesResponseType(typeof(ApiPageResponse<ServiceMaterialSummary>), StatusCodes.Status200OK)]
     public async Task<ActionResult<ApiPageResponse<ServiceMaterialSummary>>> List(int jobId, [FromQuery] PageQuery query, CancellationToken ct) =>
