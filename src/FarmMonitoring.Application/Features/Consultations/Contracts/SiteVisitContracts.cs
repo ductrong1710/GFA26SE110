@@ -31,12 +31,13 @@ public sealed record SiteVisitProposeRequest(int? ExpectedRevision, string? Offi
     string? MapsUrl = null, DateTimeOffset? ProposedAt = null, string? PricingVersion = null, long? ManualAmountVnd = null,
     string? ManualReason = null, string? Channel = null, string? Reason = null, string? GardenAddress = null,
     decimal? PreparationHours = null, int? ExpectedProcessingVersion = null,
-    Guid? QuoteId = null, SiteVisitCoordinates? Destination = null, string? VisitNotes = null, int? SurveyDurationMinutes = null);
+    Guid? QuoteId = null, SiteVisitCoordinates? Destination = null, string? VisitNotes = null, int? SurveyDurationMinutes = null,
+    string? PreparationDuration = null, string? SurveyDuration = null);
 public sealed record SiteVisitReviewRequest(int? ExpectedRevision, string Decision, string? Reason = null);
 public sealed record SiteVisitConfirmRequest(int? ExpectedRevision, long PaidAmountVnd, DateTimeOffset PaidAt, string Reference, EvidenceImageData[] Bills);
 public sealed record SiteVisitScheduleRequest(int? ExpectedRevision);
 public sealed record SiteVisitDepartRequest(int? ExpectedRevision);
-public sealed record SiteVisitArriveRequest(int? ExpectedRevision, EvidenceImageData[]? Images);
+public sealed record SiteVisitArriveRequest(int? ExpectedRevision, EvidenceImageData[]? Images, bool UpdateEvidence = false);
 public sealed record SiteVisitStartSurveyRequest(int? ExpectedRevision);
 public sealed record SiteVisitPaymentView(long PaidAmountVnd, DateTimeOffset PaidAt, string Reference, int? VerifiedBy, DateTimeOffset VerifiedAt, EvidenceImageData[]? Bills, string Source);
 public sealed record PayOsAttemptView(long OrderCode, string? PaymentLinkId, string Status, DateTimeOffset ExpiresAt,

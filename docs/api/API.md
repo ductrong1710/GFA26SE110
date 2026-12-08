@@ -27,6 +27,7 @@
 - `POST /api/consultations/{id}/online-report/review` nhận `{ expectedVersion, approve, note }`. Chỉ Admin được quyết định và lý do là bắt buộc nếu trả sửa. Xung đột phiên bản hoặc trạng thái trả 409.
 - `GET /api/consultations/{id}/site-visit` trả `current.workStatus`, `canDepart`, `canDepartReason`, `workStartAt` và `expectedDepartureAt`. Lịch cũ có `work_status` null được suy ra chỉ để đọc từ các timestamp và điều kiện lịch; GET không ghi database. Khi thiếu `workStartAt`, Backend tính lại từ `proposedAt`, `preparationDurationSeconds` và `drivingDurationSeconds`; nếu thiếu dữ liệu thì không cho xuất phát. `POST …/depart` áp dụng cùng điều kiện, quyền AE, revision, duyệt/chốt và thanh toán; AE có thể xuất phát trước `workStartAt`. Backend ghi `departedAt` theo giờ máy chủ.
 - Luồng tại vườn là `WAITING_DEPARTURE → TRAVELING → ARRIVED → SURVEYING → COMPLETED`. `POST /api/consultations/{id}/site-visit/arrive` lưu ảnh minh chứng do AE cung cấp và `arrivedAt`, nhưng chưa ghi `surveyStartedAt` hoặc mở báo cáo. `ARRIVED` được suy ra từ `arrivedAt` khi chưa có `surveyStartedAt`, nên không cần cột hoặc migration mới. `POST …/start-survey` nhận `{expectedRevision}`, ghi `surveyStartedAt` và chuyển sang `SURVEYING`; báo cáo dùng endpoint chung chỉ mở từ bước này. Báo cáo khảo sát gửi thành công lần đầu chuyển tiến độ sang `COMPLETED` trong cùng transaction với lưu báo cáo.
+- Khi lịch đang ở `ARRIVED`, AE được phân công có thể gửi `POST …/arrive` với `expectedRevision`, `updateEvidence: true` và bộ `images` đầy đủ (1–5 ảnh hợp lệ) để thêm hoặc thay ảnh trước khi khảo sát. Thao tác giữ nguyên giờ đến và trạng thái công tác. Yêu cầu đến nơi thông thường vẫn có thể gửi lại an toàn.
 
 The dated phase-checkpoint sections preserve implementation history. Their statements about work pending at that checkpoint must be read with the subsequent workflow sections and the current verification table in [Current functional evidence](../superpowers/plans/2026-11-04-srs-current-evidence.md). The current code includes installation reports and approval, rental activation and scope, service plans and replacement, maintenance scheduling, crop support and crop seasons.
 
@@ -1514,6 +1515,7 @@ Backend dùng payOS SDK 2.1.1. Cấu hình bí mật nằm ở `PayOS:ClientId`,
 | GET `/api/payments/payos/{orderCode}` | Admin | Trạng thái và dữ liệu đối soát của giao dịch |
 | POST `/api/payments/payos/{orderCode}/reconcile` | Admin | Hỏi payOS trạng thái hiện tại và áp dụng quy tắc xác nhận |
 | GET `/api/payments/payos/public/{token}` | Công khai | Chỉ trả `{status}` theo token opaque 64 ký tự hex; không nhận orderCode và không lộ số tiền/hồ sơ |
+| GET `/api/payments/payos/public/{token}/receipt` | Người giữ token thanh toán | Chỉ trả `orderCode`, `amountVnd`, `paymentType` và `paidAt` cho giao dịch đã xác nhận thành công. Token sai hoặc giao dịch chưa thành công trả 404. Không trả dữ liệu khách hàng hay thông tin ngân hàng. |
 
 Trong Docker, `PayOS__ReturnUrl` và `PayOS__CancelUrl` lấy từ `PUBLIC_BASE_URL` với lần lượt `/payments/payos/return` và `/payments/payos/cancel`. Giá trị `checkoutUrl` vẫn là URL do PayOS trả. Webhook phải xác minh chữ ký. Payload đăng ký có `orderCode <= 0` được xác nhận bằng ACK `error: 0`. Callback hợp lệ của đơn chưa biết, kể cả mẫu đăng ký dùng mã dương, được ACK mà không tạo phiếu thu. Callback thanh toán phải được đối chiếu trước khi đổi trạng thái. Trình duyệt quay về hoặc hủy từ PayOS chỉ hiển thị kết quả theo Backend. Với email thông báo, đường dẫn hồ sơ cọc/hợp đồng được nhận diện trong nội dung cũ chỉ chuyển thành link tuyệt đối khi cấu hình có origin HTTPS hợp lệ.
 
@@ -1531,6 +1533,8 @@ Mỗi revision định tuyến mới trả `workStartAt`, `paymentDeadlineAt`, `
 
 
 **Chính sách AE-HOURS-v1.** Gửi hoặc hẹn lại qua POST site-visit/proposals với preparationHours (số dương, có thể là số thập phân). Snapshot trả preparationDurationSeconds cùng thời gian OSRM gốc và paymentDeadlineAt. PreparationReason và các trường ngày cũ chỉ dành cho revision lịch sử.
+
+Kỹ sư phụ trách có thể gửi chuỗi `preparationDuration` và `surveyDuration` theo định dạng `HH.mm` hoặc `HHmm`. Backend ưu tiên từng trường chuỗi khi có, quy đổi thời lượng chuẩn bị sang số giờ và thời lượng khảo sát sang tổng số phút. Các trường số `preparationHours` và `surveyDurationMinutes` vẫn được hỗ trợ. Chuỗi sai định dạng hoặc có phần phút ngoài 00–59 trả HTTP 400. Quy tắc lập lịch, giới hạn thời lượng và dữ liệu lưu giữ nguyên.
 # B06.2 — Chính sách đặt cọc thuê thiết bị
 
 Admin dùng `GET /api/admin/rental-deposit-policies` để xem lịch sử, `GET .../current` để xem phiên bản hiện hành và `PUT .../current` với `{ expectedVersion, rateBps, changeReason }` để cập nhật. `rateBps` hợp lệ từ 1 đến 10000 (0,01%–100%); cập nhật sai phiên bản trả 409. CropFlex không có tỷ lệ thu riêng: toàn bộ phí đăng ký được cộng vào thanh toán lần đầu.
@@ -1618,12 +1622,21 @@ Danh sách quản trị `GET /api/consultations` trả thêm `ownerId` (null n�
 
 ### Xác nhận vị trí tại hiện trường
 
-- `GET /api/installation-jobs/{jobId}/field-work` trả `surveyGeometry.proposedDevicePoints` từ phiên bản AE đã được duyệt. Mỗi điểm có `key`, `proposalLineId`, `name`, `sku`, `equipmentScope`, `zoneId`, `latitude` và `longitude`. Vị trí Zone có thể tham chiếu `sensorGatewayKey`. Vị trí UAV cấp Farm là điểm cất/hạ cánh. Lượt gắn UAV Gateway có khóa riêng ổn định theo phiên bản nguồn, `uavLandingPointKey` tham chiếu điểm UAV và hai tọa độ để null.
+- `GET /api/installation-jobs/{jobId}/field-work/devices/{serialId}/sensor-gateway-options` cho KTV phụ trách chọn Sensor Gateway đang hoạt động và khả dụng cho serial đã xuất kho. Trả tên và mã IoT để gửi qua `hardwareCode` trong API lưu vị trí hiện có.
+
+- `PUT /api/installation-jobs/{jobId}/field-work/reports/draft` nhận thêm `geometry.scopeDiscrepancies` tùy chọn. Mỗi mục có `zoneId` (null cho Toàn Farm), `discrepancy` và `changesAgreedScope`. Mỗi phạm vi chỉ xuất hiện một lần và phải thuộc nhiệm vụ. Ghi chú tối đa 4.000 ký tự và bắt buộc khi bật cờ ảnh hưởng phạm vi thuê. `GET .../field-work` trả danh sách trong `actualGeometry.scopeDiscrepancies`. Cờ tổng hợp `actualGeometry.changesAgreedScope` vẫn dùng để chặn duyệt hồ sơ nếu bất kỳ phạm vi nào bị ảnh hưởng.
+
+- `GET /api/installation-jobs/{jobId}/field-work` trả `surveyGeometry.proposedDevicePoints` của thiết bị theo Zone từ phiên bản AE đã được duyệt. Mỗi điểm có `key`, `proposalLineId`, `name`, `sku`, `equipmentScope`, `zoneId`, `latitude` và `longitude`. Vị trí Zone có thể tham chiếu `sensorGatewayKey`. UAV và UAV Gateway cấp Farm bỏ qua điểm AE cũ khi xác nhận thiết bị.
 - `PUT /api/installation-jobs/{jobId}/field-work/devices/{serialId}` dùng `serialId` của phiếu xuất đã duyệt và `expectedRevision`. Dòng có điểm đã duyệt yêu cầu `proposedPointKey` đúng dòng SKU và phạm vi. Backend giữ khóa đang gắn với serial hoặc chuyển khóa sang spare đã thay. Hồ sơ legacy có dòng chưa có điểm vẫn lưu vị trí thực tế như trước.
 - Thiết bị Zone và UAV phải gửi cặp tọa độ xác nhận trong ranh giới thực tế tương ứng. GPS gốc là cặp tùy chọn và có thể ở ngoài. Khác điểm AE đã chọn hoặc GPS gốc ở độ chính xác lưu cần `positionAdjustmentReason`. UAV Gateway cấp Farm bỏ trống hoặc gửi null cho cả tọa độ xác nhận lẫn GPS gốc.
 - `devices[]` trả riêng `equipmentScope`, `proposedPointKey`, tọa độ xác nhận, GPS gốc, lý do, `positionConfirmed`, `confirmedByUserId` và `confirmedAt`. `positionConfirmed` độc lập với `passed`. Sau thay spare, khóa điểm xuất hiện trên serial mới trước khi KTV xác nhận lại. `canConfigureFarm` chỉ bật cho KTV được phân công trong fixture cô lập.
+- `POST /api/installation-jobs/{jobId}/field-work/devices/{serialId}/faults` nhận `expectedRevision`, `reason`, `images` tùy chọn và `replacementSerialId` tùy chọn. KTV được phân công có thể báo lỗi UAV/UAV Gateway cấp Farm trong nhiệm vụ hiện hành. Nếu chọn replacement, Backend yêu cầu serial dự phòng đã xuất cho cùng nhiệm vụ, chưa được dùng/báo lỗi và có cùng SKU; serial đó được chuyển vào dòng Farm của serial lỗi. Serial hỏng được giữ lịch sử và trạng thái damaged để bàn giao kho. Sau thay UAV Gateway cấp Farm, KTV cấu hình và ghép serial mới với UAV trước khi kiểm thử lại. Cấu hình Farm tổng quát ngoài luồng thay thế vẫn theo giới hạn fixture cô lập.
 
 ### Kết nối hiện trường
+
+- `GET .../field-work` có thêm `devices[].latestReadings` cho bản đồ tổng quan, gồm số đo hợp lệ mới nhất theo kênh. `devices[].readings` tiếp tục phục vụ ngữ cảnh kiểm thử hiện có.
+
+- `PUT /api/installation-jobs/{jobId}/field-work/reports/draft` nhận `wiring` với các mục `gatewaySerialId`, `sensorSerialId` và `pin`. Hai serial phải đã xác nhận vị trí trong cùng Zone. Backend kiểm tra driver, profile board và chân trùng. Báo cáo đã gửi lưu danh sách này trong snapshot để xem lại.
 
 ### B9.3.1 — Kiểm thử lắp đặt
 
@@ -1807,8 +1820,8 @@ The server rechecks scope, role, revision and renewal state before modifying a t
 ## B9.11 · Field calendar and supplement quote decline
 
 - `GET /api/operations/available-technicians` accepts optional `fieldAppointment` within the requested work interval. Schedule conflicts use the Vietnam calendar day as well as the time interval. The response keeps `technicians` and adds `unavailableTechnicians` with the reason. Assignment, acceptance and departure can return `409` after a concurrent update.
+- `GET /api/installation-requests/{id}/route-preview` returns `destination` for an approved installation request. Pass `officeCode` to also receive `route` with the outbound OSRM geometry, distance in meters and duration in seconds. It uses the destination from the same business record as trip planning. This review-authorized endpoint does not save an assignment or require appointment and duration fields.
+- For regular installation requests, route and trip previews use the coordinates in the approved equipment survey report linked to the proposal. If the report lacks valid point coordinates, they use the center of that report's survey boundary.
 - Overnight conflict notices use the existing web notification feed. Each notice links to its affected installation, retrieval, onsite visit or service job.
 - `POST /api/rental-supplements/{id}/decline` accepts `{ revision, version, sha256, reason? }` for the FarmOwner. The API returns `204` when the decision is recorded. Read the detail for `Cancelled` or `Exception` and the recorded `declinedAt` / `declineReason`. A repeated decision on the same quote is idempotent. A superseded revision returns `409`.
 - The existing `/payments/{order}/reconcile` can recheck a declined supplement. The checkout route is unavailable after decline. Payments with unresolved or verified paid evidence retain the stock hold for Admin review.
-- `GET /api/installation-requests/{id}/route-preview` returns `destination` for an approved installation request. Pass `officeCode` to also receive `route` with the outbound OSRM geometry, distance in meters and duration in seconds. It uses the destination from the same business record as trip planning. This review-authorized endpoint does not save an assignment or require appointment and duration fields.
-- For regular installation requests, route and trip previews use the coordinates in the approved equipment survey report linked to the proposal. If the report lacks valid point coordinates, they use the center of that report's survey boundary.

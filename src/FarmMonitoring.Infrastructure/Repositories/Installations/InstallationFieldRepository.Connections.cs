@@ -29,7 +29,8 @@ public sealed partial class InstallationFieldRepository
     private async Task<ConnectionAsset[]> ConnectionAssetsAsync(Scope scope, Layout layout, DateTimeOffset now, CancellationToken ct)
     {
         var jobId = scope.Job.Id;
-        var allowFarm = CanConfigureFarm(scope) || scope.Admin && farmRentalTesting?.Enabled == true && scope.Expansion is null;
+        var allowFarm = CanConfigureFarm(scope) || scope.Admin && farmRentalTesting?.Enabled == true && scope.Expansion is null ||
+            await HasFarmFaultReplacementAsync(scope, null, ct);
         var reuse = scope.Expansion is not null || scope.Request.RentalSupplementId is not null || scope.Crop is not null;
         var retained = scope.Crop?.Plan.Items.Where(x => x.Before is not null &&
                 x.Action is CropConversionAction.Keep or CropConversionAction.Relocate)

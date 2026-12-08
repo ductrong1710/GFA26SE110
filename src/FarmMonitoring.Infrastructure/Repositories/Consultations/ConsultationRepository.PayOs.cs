@@ -282,6 +282,12 @@ public sealed partial class ConsultationRepository : IPayOsRepository
         return row.Status == "PENDING" && row.ExpiresAt <= DateTimeOffset.UtcNow ? "RECONCILIATION_REQUIRED" : row.Status;
     }
 
+    public Task<PayOsPublicReceipt?> GetPublicReceiptAsync(string token, CancellationToken ct) =>
+        db.Set<PayOsTransaction>().AsNoTracking()
+            .Where(x => x.PublicStatusToken == token && x.Status == "SUCCEEDED")
+            .Select(x => new PayOsPublicReceipt(x.OrderCode, x.AmountVnd, x.PaymentType, x.PaidAt))
+            .SingleOrDefaultAsync(ct);
+
     public Task<bool> ApplyVerifiedAsync(PayOsVerifiedWebhook webhook, DateTimeOffset verifiedAt, CancellationToken ct) =>
         ApplyProviderUpdateAsync(webhook, null, verifiedAt, ct);
 

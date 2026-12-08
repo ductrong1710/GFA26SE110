@@ -16,6 +16,10 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
 {
     private int Actor => user.UserId ?? throw new AuthException("Cần đăng nhập.");
 
+    [HttpGet("devices/{serialId:int}/sensor-gateway-options")]
+    public async Task<ApiResponse<SensorGatewayOption[]>> SensorGatewayOptions(int jobId, int serialId, CancellationToken ct) =>
+        ApiResponse<SensorGatewayOption[]>.Ok(await field.SensorGatewayOptionsAsync(jobId, serialId, Actor, ct));
+
     [HttpGet("tests")]
     public async Task<ApiResponse<InstallationTestView[]>> Tests(int jobId, CancellationToken ct) =>
         ApiResponse<InstallationTestView[]>.Ok(await field.TestsAsync(jobId, Actor, clock.GetUtcNow(), ct));

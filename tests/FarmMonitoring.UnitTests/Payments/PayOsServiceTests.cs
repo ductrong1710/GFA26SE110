@@ -243,6 +243,7 @@ public sealed class PayOsServiceTests
         }
         public Task<PayOsTransaction?> FindAsync(long orderCode, int actor, bool administrator, CancellationToken ct) => Task.FromResult(Transaction);
         public Task<string?> GetPublicStatusAsync(string token, CancellationToken ct) => Task.FromResult<string?>(Transaction?.Status);
+        public Task<PayOsPublicReceipt?> GetPublicReceiptAsync(string token, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> ApplyVerifiedAsync(PayOsVerifiedWebhook webhook, DateTimeOffset verifiedAt, CancellationToken ct) { WebhookCalls++; return Task.FromResult(false); }
         public Task ApplyReconciliationAsync(long orderCode, PayOsProviderStatus status, DateTimeOffset verifiedAt, CancellationToken ct)
         {

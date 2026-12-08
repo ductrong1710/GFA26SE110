@@ -41,6 +41,17 @@ public sealed class PayOsController(PayOsService service, ILogger<PayOsControlle
         return Ok(ApiResponse<object>.Ok(new { status = await service.PublicStatusAsync(token, ct) }));
     }
 
+    [HttpGet("/api/payments/payos/public/{token}/receipt")]
+    [AllowAnonymous]
+    public async Task<ActionResult<ApiResponse<PayOsPublicReceipt>>> PublicReceipt(string token,
+        [FromServices] IPayOsRepository repository, CancellationToken ct)
+    {
+        if (token.Length != 64 || !token.All(Uri.IsHexDigit)) return NotFound();
+        var receipt = await repository.GetPublicReceiptAsync(token, ct);
+        if (receipt is null) return NotFound();
+        return Ok(ApiResponse<PayOsPublicReceipt>.Ok(receipt));
+    }
+
     [HttpPost("/api/payments/payos/{orderCode:long}/reconcile")]
     [Authorize(Policy = AccessPolicies.ManageUsers)]
     public async Task<ActionResult<ApiResponse<PayOsTransactionView>>> Reconcile(long orderCode, CancellationToken ct) =>

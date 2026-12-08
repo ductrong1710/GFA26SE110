@@ -115,8 +115,7 @@ public static class SurveyVerification
             var impact = input.Impact?.Trim();
             if (actual?.Length > 2000 || note?.Length > 2000 || input.Outcome is not ("VERIFIED" or "DIFFERENT" or "UNAVAILABLE") ||
                 check.VerifiedBySurvey && !check.ConfirmOnSite && input.Outcome != "DIFFERENT" ||
-                check.ConfirmOnSite && input.Outcome == "DIFFERENT" && string.IsNullOrWhiteSpace(note) ||
-                input.Outcome != "UNAVAILABLE" && string.IsNullOrWhiteSpace(actual) ||
+                input.Outcome == "DIFFERENT" && string.IsNullOrWhiteSpace(actual) ||
                 input.Outcome == "UNAVAILABLE" && string.IsNullOrWhiteSpace(note) ||
                 input.Outcome != "VERIFIED" && impact is not ("NONE" or "SCOPE" or "INSTALLATION" or "OPERATION") ||
                 input.Outcome == "VERIFIED" && impact is not (null or "" or "NONE"))
@@ -138,8 +137,12 @@ public static class SurveyVerification
             if (shape is not { ConfirmedOnSite: true, ConfirmedBy: int actor, ConfirmedAt: DateTimeOffset at }) continue;
             var before = check.ZoneId is int zoneId ? survey?.Zones.FirstOrDefault(x => x.Id == zoneId)?.Boundary : survey?.Boundary;
             var different = before is not null && shape.Boundary is { } boundary && !BoundaryGeometry.SameArea(before, boundary);
-            results.Add(new(check.Id, different ? "DIFFERENT" : "VERIFIED", BoundaryValue(shape.Boundary), actual?.Discrepancy,
-                different && actual?.ChangesAgreedScope == true ? "SCOPE" : null, null, actor, at));
+            var scoped = actual?.ScopeDiscrepancies?.FirstOrDefault(item => item.ZoneId == check.ZoneId);
+            var legacyFarmNote = check.ZoneId is null && actual?.ScopeDiscrepancies is null;
+            var note = legacyFarmNote ? actual?.Discrepancy : scoped?.Discrepancy;
+            var changesAgreedScope = legacyFarmNote ? actual?.ChangesAgreedScope : scoped?.ChangesAgreedScope;
+            results.Add(new(check.Id, different ? "DIFFERENT" : "VERIFIED", BoundaryValue(shape.Boundary), note,
+                different && changesAgreedScope == true ? "SCOPE" : null, null, actor, at));
         }
         return new(checks, results.ToArray());
     }

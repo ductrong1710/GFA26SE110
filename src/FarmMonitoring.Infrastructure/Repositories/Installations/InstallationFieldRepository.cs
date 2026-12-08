@@ -130,27 +130,6 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
                 line => (Zone: line.ZoneId!.Value, Product: line.PublicContentId),
                 (point, line) => new SurveyDevicePointReference(point.Key, line.ZoneId!.Value, line.Id, line.Sku,
                     point.Latitude, point.Longitude, point.SensorGatewayKey, Name: line.Name));
-        if (survey.FarmDevices is { } sharedDevices)
-        {
-            var farmLines = lines.Where(line => !line.ZoneId.HasValue).ToDictionary(line => line.PublicContentId!.Value);
-            var landingPoints = sharedDevices.LandingPoints.Where(point => farmLines.ContainsKey(point.PublicContentId))
-                .Select(point =>
-                {
-                    var line = farmLines[point.PublicContentId];
-                    return new SurveyDevicePointReference(point.Key, null, line.Id, line.Sku,
-                        point.Latitude, point.Longitude, null, "FARM", line.Name);
-                });
-            // Approved mounts have no key of their own. The source revision and slot distinguish even identical mounts.
-            var mounts = sharedDevices.GatewayMounts.Select((mount, index) => (mount, index))
-                .Where(item => farmLines.ContainsKey(item.mount.PublicContentId)).Select(item =>
-                {
-                    var line = farmLines[item.mount.PublicContentId];
-                    var slotKey = new Guid(source.Id, (short)(item.index + 1), 0, [0, 0, 0, 0, 0, 0, 0, 0]);
-                    return new SurveyDevicePointReference(slotKey, null, line.Id, line.Sku,
-                        null, null, null, "FARM", line.Name, item.mount.UavLandingPointKey);
-                });
-            points = points.Concat(landingPoints).Concat(mounts);
-        }
         return new(lines, surveyZones, survey.Boundary, reference with { ProposedDevicePoints = points.ToArray() },
             survey.RentalPlanVersion > 0 ? SurveyVerification.Build(survey, zoneIds) : null);
     }
@@ -317,11 +296,23 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             reports.Select(ReportView).ToArray(), draft?.Report, block.Reason is null,
             remote is null ? null : remote.OtherIssue ? devices.Where(IsMain).Select(x => x.SerialId).ToArray() : remote.AffectedSerialIds,
             required, actual, layout.Survey, verification, CanConfigureFarm(scope), readiness, stockReturns, retained,
-            layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages);
+            layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages,
+            draft?.Report.Wiring ?? stored?.Wiring);
     }
 
     private bool CanConfigureFarm(Scope scope) =>
         scope.Technician && scope.Expansion is null && farmRentalTesting?.Enabled == true;
+
+    private Task<bool> HasFarmFaultReplacementAsync(Scope scope, int? serialId, CancellationToken ct)
+    {
+        var farmLineIds = scope.Request.Proposal.Lines.Where(line => line.EquipmentScope == "FARM")
+            .Select(line => line.Id).ToArray();
+        return scope.Technician && farmLineIds.Length > 0
+            ? Faults.AnyAsync(fault => fault.ReplacementStockSerialId != null && fault.ProposalLineId.HasValue &&
+                farmLineIds.Contains(fault.ProposalLineId.Value) && (!serialId.HasValue || fault.ReplacementStockSerialId == serialId) &&
+                Trips.Any(trip => trip.Id == fault.TripId && trip.JobId == scope.Job.Id), ct)
+            : Task.FromResult(false);
+    }
 
     private static Layout WithActualGeometry(Layout layout, InstallationGeometry? actual) => layout with
     {

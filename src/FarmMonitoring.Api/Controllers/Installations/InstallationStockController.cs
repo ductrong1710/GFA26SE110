@@ -25,6 +25,11 @@ public sealed class InstallationStockController(IInstallationStockRepository sto
     public async Task<ApiResponse<StockSerialCheck>> Check(int jobId, CheckStockSerial request, CancellationToken ct) =>
         ApiResponse<StockSerialCheck>.Ok(await stock.CheckAsync(jobId, Actor, request, ct));
 
+    [HttpGet("/api/installation-jobs/{jobId:int}/stock-preparation/serials")]
+    public async Task<ApiResponse<IReadOnlyList<string>>> Serials(int jobId, [FromQuery] int typeId,
+        [FromQuery] int? proposalLineId, [FromQuery] string? search, CancellationToken ct) =>
+        ApiResponse<IReadOnlyList<string>>.Ok(await stock.ListSerialsAsync(jobId, Actor, typeId, proposalLineId, search, ct));
+
     [HttpPost("/api/installation-jobs/{jobId:int}/stock-preparation/quantities")]
     public async Task<ApiResponse<StockPreparationView>> Quantities(int jobId, RequestStockQuantities request, CancellationToken ct) =>
         ApiResponse<StockPreparationView>.Ok(await stock.RequestQuantitiesAsync(jobId, Actor, request, clock.GetUtcNow(), ct));

@@ -1591,6 +1591,8 @@ Khi chuyến trước chưa xác nhận về, chưa thể mở chuyến bổ sun
 
 **B9.11 · Lịch thực địa và điều phối.** Backend kiểm một chuyến mỗi ngày theo `Asia/Ho_Chi_Minh` cùng với khoảng giờ bận. Khóa lịch theo nhân viên trong transaction phân công, nhận việc hoặc xuất phát để hai yêu cầu cùng lúc không vượt giới hạn. Áp dụng cho khảo sát onsite, lắp đặt, các chuyến B9.5/B9.6/B9.9, bổ sung Zone, thu hồi và công tác dùng chung lịch. Tư vấn online được loại khỏi truy vấn onsite. Admin thấy lý do KTV bận và giữ thông tin đã nhập để đổi ngày hoặc người. Lịch đã hoàn thành giữ lịch sử. Với lịch khảo sát tại vườn đã duyệt, đã chốt và đã thanh toán nếu có phí, AE được xuất phát trước `workStartAt` khi đủ dữ liệu lịch trình. Backend ghi giờ xuất phát thực tế và chuyển sang `TRAVELING`. Quy định chặn trước `workStartAt` đã được thay thế. Kiểm thử tích hợp đã cập nhật, chưa chạy.
 
+Trong trạng thái **Đã đến, chờ khảo sát**, AE được phân công có thể thêm hoặc thay ảnh đến trang trại rồi bấm **Lưu ảnh**. Backend xác thực bộ ảnh từ 1 đến 5 ảnh PNG/JPEG, tối đa 2 MiB mỗi ảnh, trên phiên bản lịch hiện hành. Thao tác lưu ảnh giữ nguyên thời điểm đến và tình trạng khảo sát. Sau khi bắt đầu khảo sát, Backend từ chối thay đổi ảnh đến nơi. Kiểm thử tích hợp đã được cập nhật.
+
 Khi lịch bảo trì tự động tạo nhiều chuyến cho cùng KTV, sau khi đặt một chuyến, worker bắt đầu tìm lịch cho thiết bị kế tiếp từ ngày Việt Nam tiếp theo.
 
 Khi bắt đầu lắp đặt hoặc sửa chữa theo luồng cũ, Backend kiểm ngày xuất phát thực tế và dùng thời lượng đã đặt để tính khoảng cần rảnh kể từ lúc bắt đầu.
@@ -1650,6 +1652,32 @@ Chặn thay thiết bị/cấu hình trong các pha bảo vệ. Hoàn thành ho�
 ##### Điểm xử lý bổ sung · Đối chiếu serial, GPS và điểm AE
 
 Nếu tọa độ nằm ngoài phạm vi, sửa vị trí hoặc xử lý sai lệch ranh giới trước khi gửi báo cáo. [Chi tiết MF01-UC-015](#uc-015).
+
+KTV mở trang xác nhận vị trí riêng theo số sê-ri từ danh sách thiết bị hoặc không gian thực địa. Bản đồ và kiểm tra tọa độ sử dụng ranh giới đúng Farm hoặc Zone mà KTV đã hoàn tất và lưu. Nếu Zone chưa có ranh giới đã xác nhận, trang đưa KTV về phần đo ranh giới. KTV chọn điểm trên bản đồ, lấy GPS hoặc nhập tọa độ, rồi lưu qua API thiết bị hiện có. Sau khi lưu thành công, giao diện trở về danh sách thiết bị của nhiệm vụ.
+
+Khi xác nhận vị trí Sensor Gateway của Zone, KTV chọn thiết bị vật lý theo tên, SKU và số sê-ri đã xuất kho. Với dòng lắp chính chưa lắp, KTV có thể chọn một thiết bị dự phòng khả dụng cùng SKU. Backend lưu serial được chọn cho vị trí lắp và đưa serial còn lại về nhóm dự phòng trong cùng giao dịch. Thiết bị dư còn tốt được khai báo trả kho khi xác nhận về trụ sở. Hệ thống dùng mã IoT nếu có đúng một liên kết phù hợp. Khi thiếu liên kết, vị trí vật lý vẫn lưu được, còn chức năng kết nối và kiểm thử cần thiết bị IoT được đăng ký.
+
+Trong phần Kết nối thiết bị, KTV chọn **Cấu hình chân nối thực tế** sau khi lưu vị trí Gateway và cảm biến cùng Zone. Hệ thống kiểm tra chân tương thích với driver và board, ngăn trùng chân và lưu theo serial vật lý vào nháp. Khi KTV gửi báo cáo, chân nối được lưu cùng phiên bản báo cáo để Admin xem. Liên kết IoT và cấu hình firmware dùng cho kiểm thử tự động theo quy tắc hiện hành.
+
+Trong tổng quan vị trí lắp đặt, KTV lọc theo Farm hoặc Zone và chọn ghim của thiết bị đã xác nhận vị trí. Popup và bảng cạnh bản đồ hiển thị số đo mới nhất theo kênh, đơn vị, thời điểm và chân nối đã lưu. Giao diện cập nhật theo lần đọc dữ liệu nhiệm vụ. Thiết bị chưa có số đo hiển thị trạng thái chờ dữ liệu.
+
+KTV được phân công có thể mở lại bước yêu cầu kho và nhận thiết bị sau khi chuyển sang công tác hoặc lắp đặt nếu nhiệm vụ đã có yêu cầu kho gửi duyệt. Quyền xem lại chỉ áp dụng khi đọc dữ liệu. Các thao tác chuẩn bị và gửi duyệt tiếp tục kiểm tra trạng thái nhiệm vụ.
+
+AE đề xuất UAV và UAV Gateway theo danh mục và số lượng dùng chung cấp Farm. KTV thiết lập thiết bị cấp Farm theo dữ liệu thực tế và các điều kiện xác nhận hiện hành. Các điểm cất/hạ cánh trong hồ sơ AE cũ được giữ trong hồ sơ lịch sử và bỏ qua khi đối chiếu serial lắp đặt. Điểm đề xuất cho thiết bị theo Zone vẫn dùng để đối chiếu.
+
+Bảng lắp đặt hiển thị tiến độ xác nhận vị trí cho thiết bị theo Zone. UAV và UAV Gateway nằm trong danh sách dùng chung cấp Farm, với thao tác báo lỗi khi KTV đang lắp đặt. Bản đồ tổng quan hiển thị ranh giới và vị trí thiết bị Zone đã được xác nhận. Phần kết nối hiển thị bảng tên cảm biến, serial và chân nối theo từng Sensor Gateway từ cấu hình đã lưu, áp dụng bộ lọc Zone của bản đồ. Khi thiếu cấu hình, giao diện hiển thị trạng thái tương ứng.
+
+KTV được phân công mở hộp thoại từ trạng thái **Chưa xác minh** trong bảng chi tiết công việc hoặc trong phần đối chiếu của phạm vi đang đo. Chọn **Xác minh** để xác nhận, sử dụng giá trị khảo sát nếu có. Chọn **Có sai lệch** để nhập thông tin thực tế và đánh giá ảnh hưởng. Cả hai thao tác lưu vào bản nháp qua API hiện có và ghi chú là tùy chọn. Các mục ranh giới tiếp tục cập nhật từ dữ liệu đo đã lưu. Giao diện hiển thị lỗi lưu trong hộp thoại và cập nhật bảng khi Backend trả thành công.
+
+Khi KTV hoàn tất ranh giới, giao diện dựng đa giác từ danh sách điểm hiện tại, kể cả khi bản nháp chỉ lưu điểm. Nếu thứ tự đo tạo cạnh cắt nhau hoặc điểm không tạo được vùng có diện tích, giao diện ghi rõ lý do và hướng dẫn chỉnh điểm hoặc sắp lại thứ tự trước khi hoàn tất.
+
+Với bốn điểm có phương án nối hợp lệ, KTV có thể bấm **Sắp lại 4 điểm quanh ranh giới** để đổi thứ tự nối và giữ các tọa độ đã đo. Bản đồ cập nhật đường mở để KTV kiểm tra trước khi bấm **Hoàn tất ranh giới**.
+
+KTV chọn Toàn Farm hoặc Zone theo ID từ khảo sát của nhiệm vụ. Điểm GPS chờ xác nhận, kết quả đo, diện tích, ghi chú và cờ ảnh hưởng phạm vi thuê được giữ riêng theo phạm vi. KTV có thể hoàn tất đa giác hợp lệ của Zone tại chỗ và lưu nháp trong trình duyệt. Khi lưu lên hệ thống, Backend vẫn kiểm tra ranh giới Farm, Zone nằm trong Farm, các Zone không chồng lấn và yêu cầu ghi chú cho phạm vi được đánh dấu ảnh hưởng phạm vi thuê. Cờ ảnh hưởng ở bất kỳ phạm vi nào vẫn chặn duyệt toàn hồ sơ. Ghi chú lịch sử vốn lưu chung được hiển thị ở Toàn Farm trong trình chỉnh sửa.
+
+Trong không gian thực địa, hệ thống đối chiếu các điểm AE và KTV của cùng Farm hoặc cùng ID Zone. Hệ thống ghép tối đa số cặp một–một với tổng khoảng cách Haversine nhỏ nhất, kể cả khi hai bên bắt đầu tại vị trí khác nhau hoặc đo theo hướng ngược nhau. Bảng giữ số thứ tự riêng của mỗi bên và hiển thị cả điểm chưa có cặp. Kết quả tạm tính được cập nhật khi thu thập, xác nhận, sửa hoặc xóa điểm. Sau khi hoàn tất ranh giới, giao diện hiển thị kết quả cuối cùng từ tọa độ đã xác nhận. Kết quả đối chiếu được tính trên Frontend từ dữ liệu của phạm vi đang xem.
+
+KTV có quyền chỉnh ranh giới trong không gian thực địa có thể xóa từng điểm đã đo của Farm hoặc Zone, kể cả sau khi bấm hoàn tất. Thao tác mở lại ranh giới thực đo và giữ nguyên số điểm còn lại cùng dữ liệu đối chiếu AE. Khi có nhiều vị trí trống, nút GPS và thao tác thêm tọa độ thủ công điền theo thứ tự số điểm tăng dần. KTV có thể lưu phần đang thiếu dưới dạng nháp trên trình duyệt. Sau khi điền đủ và qua kiểm tra hình học hiện có, KTV hoàn tất lại rồi lưu lên hệ thống. Giao diện đã triển khai, thao tác trình duyệt chưa được xác minh.
 
 ##### Điểm xử lý bổ sung · Thiếu ACK hoặc không khớp cấu hình
 
@@ -1867,8 +1895,8 @@ Serial đã xuất, mô tả lỗi, chọn sửa/thay/không khắc phục và s
 
 1. KTV xem sự cố theo serial.
 2. KTV ghi mô tả và phân biệt thiếu dữ liệu với hư thực tế.
-3. KTV sửa hoặc thay spare đúng SKU.
-4. KTV xác nhận vị trí và kết nối.
+3. KTV sửa hoặc thay spare đúng SKU đã xuất cho cùng nhiệm vụ. Với UAV hoặc UAV Gateway cấp Farm, spare thay thế được gán vào đúng dòng Farm đã duyệt; serial lỗi giữ nguyên lịch sử và trạng thái hỏng.
+4. KTV xác nhận lại cấu hình và liên kết UAV–UAV Gateway cho serial thay thế. UAV Gateway dùng điểm gắn của UAV, không có tọa độ riêng.
 5. KTV kiểm lại toàn Farm.
 
 ##### Luồng thay thế 18.1 · Sửa tại chỗ
@@ -1895,6 +1923,8 @@ Lưu bằng chứng lỗi, thao tác khắc phục và kết quả của lượt
 
 **Lưu ý xử lý.** Hết spare, sai SKU hoặc không khắc phục: báo chưa hoàn thành để Admin duyệt cấp bổ sung và xếp chuyến sau. Thiết bị tốt giữ tại Farm.
 
+Với thiết bị cấp Farm, KTV có thể báo lỗi trong nhiệm vụ lắp đặt thông thường. Chỉ spare cùng SKU đã xuất và còn khả dụng cho chính nhiệm vụ mới được thay. Sau khi thay UAV Gateway, KTV phải cấu hình serial Gateway mới, xác nhận gắn với UAV và chạy lại kiểm thử toàn Farm. Hành vi cấu hình Farm tổng quát khác vẫn giữ giới hạn theo fixture cô lập.
+
 **Điểm tiếp theo.** Bước 17 hoặc 20. Tra cứu [MF01-UC-018](#uc-018).
 
 #### Tóm tắt bàn giao trong Use Case
@@ -1912,6 +1942,7 @@ Nếu có thể tiếp tục, KTV tự xử lý và thử lại; không bắt g�
 - **Spare sai SKU.** Từ chối thay, kiểm lại thiết bị đúng SKU đã xuất.
 - **Thiếu thiết bị.** Ghi danh sách thiếu để Admin duyệt cấp và xếp chuyến.
 - **Sửa không thành công.** Báo kết quả chưa đạt, xử lý thay thế hoặc lên chuyến bổ sung. Giữ thiết bị tốt đã lắp.
+- **Thay UAV Gateway cấp Farm.** Chỉ nhận spare cùng SKU còn khả dụng của nhiệm vụ. Nếu cấu hình Gateway mới hoặc ghép UAV bị chặn, giữ serial lỗi và replacement trong lịch sử, báo cáo chưa hoàn thành để Admin xử lý; không tự chuyển serial dự phòng khác loại.
 
 #### MF01-BR-018 · Quy tắc và chuyển trạng thái
 
