@@ -9,8 +9,8 @@ for (const width of [1440, 768, 390]) {
     const timestamp = '2026-12-06T01:00:00Z'
     const trip = { id: 1, number: 1, departedAt: timestamp, arrivedAt: timestamp, installationStartedAt: timestamp,
       plan: { appointmentAt: timestamp, expectedReturnAt: timestamp, outboundMeters: 100, returnMeters: 100 } }
-    const zones = [{ id: 10, name: 'Zone A' }]
-    const job = { id: 41, status: 'IN_PROGRESS', technicianId: 8, history: [], lines: [], trip, farmName: 'Farm A', acceptanceDeadlineAt: timestamp, scheduledAt: timestamp, scheduledEndAt: timestamp }
+    const zones = [{ id: 10, name: 'khu vực A' }]
+    const job = { id: 41, status: 'IN_PROGRESS', technicianId: 8, history: [], lines: [], trip, farmName: 'Nông trại A', acceptanceDeadlineAt: timestamp, scheduledAt: timestamp, scheduledEndAt: timestamp }
     const view = { revision: 8, status: 'IN_PROGRESS', canWork: true, serverTime: timestamp, trips: [trip], zones, faults: [], reports: [], requirements: [], devices: [] }
     const gateway = { serialId: 5, kind: 'SENSOR_GATEWAY', name: 'Sensor Gateway A', serial: 'SG-102', zoneId: 10, measurements: [] }
     const definition = { requiredPins: ['data'], pinConstraints: { data: [4, 5] }, measurements: [{ measurementCode: 'TEMPERATURE', defaultChannelCode: 'temperature' }],
@@ -45,16 +45,16 @@ for (const width of [1440, 768, 390]) {
     })
     await page.goto('/app/installation-jobs/41?work=devices')
     const open = () => page.getByRole('button', { name: 'Cấu hình firmware cảm biến', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Nhiệm vụ lắp đặt #41' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Công việc lắp đặt #41', exact: true })).toBeVisible()
     await open()
-    const dialog = page.getByRole('dialog', { name: 'Cấu hình firmware cảm biến' })
+    const dialog = page.getByRole('dialog', { name: 'Cấu hình phần mềm nhúng cảm biến', exact: true })
     await expect(dialog.getByRole('alert')).toContainText('Không thể hoàn tất yêu cầu. Vui lòng thử lại.')
     load = 'empty'; await dialog.getByRole('button', { name: 'Thử lại' }).click()
     await expect(dialog.getByText('Chưa có số sê-ri cảm biến trong khu vực này.')).toBeVisible()
     await dialog.getByRole('button', { name: 'Đóng' }).first().click()
     load = 'blocked'; await open()
     await expect(dialog.getByText('Chưa có capability hợp lệ.')).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Lưu cấu hình firmware' })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Lưu cấu hình phần mềm nhúng', exact: true })).toBeDisabled()
     await dialog.getByRole('button', { name: 'Đóng' }).first().click()
     load = 'ready'; await open()
     await expect(dialog.getByText('Nông trại A · khu vực A · Công việc #41')).toBeVisible()
@@ -62,36 +62,36 @@ for (const width of [1440, 768, 390]) {
     await dialog.getByLabel('GPIO / chân data').selectOption('5')
     await expect(dialog.getByLabel('pin', { exact: true })).toHaveCount(0)
     await dialog.getByLabel('Chu kỳ lấy mẫu (ms)').fill('1')
-    await dialog.getByRole('button', { name: 'Lưu cấu hình firmware' }).click()
+    await dialog.getByRole('button', { name: 'Lưu cấu hình phần mềm nhúng', exact: true }).click()
     expect(submitted).toBeUndefined()
     await dialog.getByLabel('Chu kỳ lấy mẫu (ms)').fill('7000')
-    await dialog.getByRole('button', { name: 'Lưu cấu hình firmware' }).click()
+    await dialog.getByRole('button', { name: 'Lưu cấu hình phần mềm nhúng', exact: true }).click()
     await expect(dialog.getByRole('alert')).toContainText('Không thể hoàn tất yêu cầu. Vui lòng thử lại.')
     await expect(dialog.getByLabel('Chu kỳ lấy mẫu (ms)')).toHaveValue('7000')
     await dialog.screenshot({ path: info.outputPath('draft-retry-' + width + '.png') })
     fails = false
-    await dialog.getByRole('button', { name: 'Lưu cấu hình firmware' }).click()
+    await dialog.getByRole('button', { name: 'Lưu cấu hình phần mềm nhúng', exact: true }).click()
     await expect(dialog.getByText(/Đã lưu phiên bản 1/)).toBeVisible()
     expect(submitted.expectedRevision).toBe(8); expect(submitted.expectedConfigurationVersion).toBe(0)
     expect(submitted.sensors[0].pins.data).toBe('5'); expect(submitted.sensors[0].configuration.pin).toBe(5)
     await dialog.getByText('Lịch sử cấu hình (1)', { exact: true }).click()
-    await expect(dialog.getByText('Phiên bản 1 · SAVED')).toBeVisible()
+    await expect(dialog.getByRole('heading', { name: 'Phiên bản 1 · Đã lưu', exact: true })).toBeVisible()
     await dialog.screenshot({ path: info.outputPath('saved-history-' + width + '.png') })
     await dialog.getByRole('button', { name: 'Đóng' }).first().click()
     user.roles = ['FarmAdministrator']; config.canEdit = false
     await page.evaluate(user => localStorage.setItem('smartfarm.api.session', JSON.stringify({ user, accessToken: 'fixture', refreshToken: 'fixture' })), user)
     await page.reload(); await open()
-    await expect(dialog.getByRole('button', { name: 'Lưu cấu hình firmware' })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Lưu cấu hình phần mềm nhúng', exact: true })).toBeDisabled()
     await dialog.getByText('Lịch sử cấu hình (1)', { exact: true }).click()
-    await expect(dialog.getByText('Phiên bản 1 · SAVED')).toBeVisible()
+    await expect(dialog.getByRole('heading', { name: 'Phiên bản 1 · Đã lưu', exact: true })).toBeVisible()
     await dialog.screenshot({ path: info.outputPath('admin-history-' + width + '.png') })
     expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     await dialog.getByRole('button', { name: 'Đóng' }).first().click()
     config.history = Array.from({ length: 20 }, (_, index) => ({ ...config.history[0], id: index + 1, version: 20 - index }))
     await open()
     await dialog.getByText('Lịch sử cấu hình (20)', { exact: true }).click()
-    await dialog.getByText('Phiên bản 1 · SAVED', { exact: true }).scrollIntoViewIfNeeded()
-    await expect(dialog.getByText('Phiên bản 1 · SAVED', { exact: true })).toBeInViewport()
+    await dialog.getByRole('heading', { name: 'Phiên bản 1 · Đã lưu', exact: true }).scrollIntoViewIfNeeded()
+    await expect(dialog.getByRole('heading', { name: 'Phiên bản 1 · Đã lưu', exact: true })).toBeInViewport()
     await dialog.screenshot({ path: info.outputPath('long-history-' + width + '.png') })
     await dialog.getByRole('button', { name: 'Đóng' }).first().click()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)

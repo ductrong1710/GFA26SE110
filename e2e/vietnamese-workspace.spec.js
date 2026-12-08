@@ -23,12 +23,12 @@ test('each role can navigate its Vietnamese workspace at desktop, tablet and pho
   }
   const admin = await login(process.env.SEED_ADMIN_EMAIL)
   const roles = [
-    ['FarmAdministrator', 'Quản trị viên', '/app/users'],
-    ['FarmOwner', 'Chủ nông trại', '/app/device-incidents'],
-    ['FarmEngineer', 'Kỹ sư nông nghiệp', '/app/consultations'],
-    ['Technician', 'Kỹ thuật viên', '/app/service-jobs'],
+    ['FarmAdministrator', 'Quản trị viên', '/app/users', 'Người dùng và vai trò'],
+    ['FarmOwner', 'Chủ nông trại', '/app/device-incidents', 'Sự cố thiết bị'],
+    ['FarmEngineer', 'Kỹ sư nông nghiệp', '/app/consultations', 'Công việc tư vấn được giao'],
+    ['Technician', 'Kỹ thuật viên', '/app/service-jobs', 'Công việc dịch vụ'],
   ]
-  for (const [role, label, route] of roles) {
+  for (const [role, label, route, title] of roles) {
     let session = admin
     if (role !== 'FarmAdministrator') {
       const email = 'vi-' + role.toLowerCase() + '@example.test'
@@ -56,11 +56,10 @@ test('each role can navigate its Vietnamese workspace at desktop, tablet and pho
         await expect(nav).toBeVisible()
         await expect(nav).not.toContainText(/Workspace|Operations|Dashboard|Device incidents|Service jobs/)
         const destination = nav.locator('a[href="' + route + '"]')
-        const title = (await destination.innerText()).trim()
         await destination.click()
         await expect(page).toHaveURL(new RegExp(route + '$'))
         await expect(page.getByRole('heading', { name: title, exact: true }).first()).toBeVisible()
-        await expect(page.getByText('Đang tải…', { exact: true })).toHaveCount(0)
+        await expect(page.getByText('Đang tải dữ liệu...', { exact: true })).toHaveCount(0)
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
         await page.screenshot({ path: testInfo.outputPath(role + '-' + width + '.png'), animations: 'disabled' })
       }

@@ -270,7 +270,7 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
       await map.click({ position })
     await button('Hoàn tất ranh giới').click()
     await button('Thêm khu vực').click()
-    await ae.getByRole('button', { name: /tạo zone thủ công/i }).click()
+    await ae.getByRole('button', { name: /tạo khu vực thủ công/i }).click()
     const zone = ae.getByRole('dialog', { name: 'Thiết lập khu vực canh tác' })
     await zone.getByLabel('Tên khu vực').fill('Khu vực kiểm thử')
     await zone.getByLabel('Loại cây trồng').fill('Cà phê')
@@ -376,12 +376,12 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
       await visitor.goto('/app/missions/create')
       const trail = visitor.getByRole('navigation', { name: 'Đường dẫn' })
       if (role === 'FarmOwner') {
-        await expect(trail.locator('[aria-current="page"]')).toHaveText('Tạo nhiệm vụ')
+        await expect(trail.locator('[aria-current="page"]')).toHaveText('Tạo nhiệm vụ bay')
         await visitor.reload()
-        await trail.getByRole('link', { name: 'Nhiệm vụ thu thập' }).click()
+        await trail.getByRole('link', { name: 'Nhiệm vụ bay' }).click()
         await expect(visitor).toHaveURL(/\/app\/missions$/)
       } else {
-        await expect(visitor.getByText(/access denied|permission|not authorized/i).first()).toBeVisible()
+        await expect(visitor.getByRole('heading', { name: 'Bạn không có quyền truy cập', exact: true })).toBeVisible()
         await expect(trail).toHaveCount(0)
       }
     } finally { await visitor.close() }

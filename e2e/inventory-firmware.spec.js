@@ -38,7 +38,7 @@ for (const width of [1440, 768, 390]) {
     await page.goto('/app/inventory')
     await page.getByRole('button', { name: 'Nhập kho', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Nhập kho', exact: true })
-    await dialog.getByText('Tra cứu trình điều khiển phần mềm thiết bị cho Excel', { exact: true }).click()
+    await dialog.getByText('Tra cứu trình điều khiển phần mềm nhúng cho Excel', { exact: true }).click()
     await dialog.getByLabel('Trình điều khiển IoT tương thích').selectOption('91')
     await expect(dialog.getByText(/ID 91/)).toBeVisible()
     expect(posts).toBe(0)
@@ -104,10 +104,10 @@ for (const width of [1440, 768, 390]) {
     await dialog.getByLabel('Mã loại thiết bị (SKU)').fill('TEST-SKU')
     await dialog.getByLabel('Mã số sê-ri', { exact: true }).fill('TEST-001')
     catalogState = 'empty'
-    await dialog.getByRole('button', { name: 'Tải lại catalog driver' }).click()
+    await dialog.getByRole('button', { name: 'Tải lại catalog trình điều khiển', exact: true }).click()
     await expect(dialog.getByText(/Chưa có trình điều khiển được phát hành/)).toBeVisible()
     catalogState = 'active'
-    await dialog.getByRole('button', { name: 'Tải lại catalog driver' }).click()
+    await dialog.getByRole('button', { name: 'Tải lại catalog trình điều khiển', exact: true }).click()
     await dialog.getByLabel('Trình điều khiển IoT tương thích').selectOption('91')
     await dialog.getByLabel('Trình điều khiển IoT tương thích').scrollIntoViewIfNeeded()
     await dialog.screenshot({ path: info.outputPath('driver-selection-' + width + '.png') })

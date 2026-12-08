@@ -34,7 +34,7 @@ test('owner reads synchronized measurements and compares sensors while admin mai
     const signedIn = tab.waitForResponse(res => res.request().method() === 'POST' && res.url().endsWith('/api/auth/login'))
     await tab.locator('button[type=submit]').click()
     expect((await signedIn).ok()).toBeTruthy()
-    await expect(tab.getByRole('button', { name: /(?:Tài khoản: )/ })).toBeVisible({ timeout: 15000 })
+    await expect(tab.getByRole('button', { name: /^Tài khoản / })).toBeVisible({ timeout: 15000 })
   }
   const quietZone = await post('/api/farms/' + farm.id + '/zones', { name: 'Offline devices' })
   const offlineNodes = []

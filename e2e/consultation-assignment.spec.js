@@ -34,7 +34,7 @@ test('consultation payment layout and archive at supported widths', async ({ pag
     await page.setViewportSize({ width, height })
     await page.goto('/app/consultations/1')
     await page.getByRole('button', { name: 'Lịch khảo sát', exact: true }).click()
-    const checkout = page.getByRole('button', { name: 'Tạo link thanh toán PayOS' })
+    const checkout = page.getByRole('button', { name: 'Tạo liên kết thanh toán PayOS', exact: true })
     await expect(checkout).toBeVisible()
     if ([390, 1440].includes(width)) {
       const phase = process.env.CONSULTATION_LAYOUT_BASELINE ? 'before' : 'after'
@@ -55,7 +55,7 @@ test('consultation payment layout and archive at supported widths', async ({ pag
     if (width === 1920) await expect(payment.getByText('Mã QR thanh toán PayOS')).toBeVisible()
     const reportDetails = report.getByRole('button', { name: 'Xem chi tiết báo cáo' })
     await reportDetails.click()
-    const modal = page.getByRole('dialog', { name: 'Chi tiết báo cáo chi phí và lịch khảo sát' })
+    const modal = page.getByRole('dialog', { name: 'Hồ sơ tư vấn #1 · Phiên bản 1 Báo cáo chi phí và lịch khảo sát', exact: true })
     await expect(modal.getByText('Trụ sở Đồng Tháp')).toBeVisible()
     const bounds = await modal.boundingBox()
     const expectedWidth = width === 390 ? width - 24 : width === 768 ? width * .94 : Math.min(960, width * .9)

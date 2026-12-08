@@ -14,6 +14,7 @@ export default defineConfig({
   workers: 1,
   timeout: 180000,
   use: { baseURL: webUrl, browserName: browser === 'firefox' ? 'firefox' : 'chromium',
+    actionTimeout: 15000, navigationTimeout: 30000,
     channel: browser === 'firefox' ? undefined : browser,
     launchOptions: { executablePath: process.env.E2E_BROWSER_EXECUTABLE },
     headless: true, screenshot: 'only-on-failure', trace: 'retain-on-failure' },

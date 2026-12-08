@@ -60,7 +60,7 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
     const login = page.waitForResponse(r => r.url().endsWith('/api/auth/login') && r.ok())
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
     const session = (await (await login).json()).data
-    await expect(page.getByRole('button', { name: /^Tài khoản:/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Tài khoản / })).toBeVisible()
     await page.goto(url + '?section=' + section)
     return session.accessToken
   }
@@ -176,7 +176,7 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
     images: [{ contentType: 'image/png' }], zones: [{ name: 'Zone A', boundary: { type: 'Polygon' } }],
     draftEditor: { zonePaused: true, zone: { name: 'Zone B', rentalMonths: 6, deviceRecommendations: [{ quantity: 6, monthlyRentVnd: 25000 }] } },
   })
-  await page.getByRole('button', { name: /^Tài khoản:/ }).click()
+  await page.getByRole('button', { name: /^Tài khoản / }).click()
   await page.getByRole('button', { name: 'Đăng xuất' }).click()
   await expect(page).toHaveURL(/dang-nhap/)
   token = await signIn('survey')
@@ -264,7 +264,7 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
   await addZoneButton.click()
   const addZone = page.getByRole('dialog', { name: 'Thêm khu vực', exact: true })
   await expect(addZone.getByRole('button', { name: /Vẽ khu vực trên bản đồ/ })).toBeEnabled()
-  await expect(addZone.getByRole('button', { name: /Tạo Zone thủ công/ })).toBeEnabled()
+  await expect(addZone.getByRole('button', { name: /Tạo khu vực thủ công/ })).toBeEnabled()
   await addZone.getByRole('button', { name: 'Hủy', exact: true }).click()
   await page.locator('.online-zone-farm').getByRole('button', { name: 'Trang trại' }).click()
   await page.getByRole('button', { name: 'Vẽ lại ranh giới trang trại' }).click()
@@ -282,7 +282,7 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
   await expect(page.locator('.online-zone-list')).toContainText('(0)')
   await expect(addZoneButton).toBeDisabled()
   await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click()
-  await page.getByRole('button', { name: 'Gửi Admin phê duyệt', exact: true }).click()
+  await page.getByRole('button', { name: 'Gửi quản trị viên phê duyệt', exact: true }).click()
   await expect(page.getByText('Chưa xác định ranh giới trang trại trên bản đồ.', { exact: true })).toBeVisible()
   await expect(page.getByText('Hãy thêm ít nhất một khu vực canh tác.', { exact: true })).toBeVisible()
   await expect.poll(async () => (await endpoints('GET', reportApi, undefined, token)).map(row => row.status)).toEqual(['Draft'])

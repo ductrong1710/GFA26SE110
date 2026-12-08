@@ -64,7 +64,7 @@ for (const width of [390, 1440]) {
         driverCode: width === 390 ? 'SOIL_MOISTURE_ANALOG' : 'SOIL_MOISTURE', measurementsJson: '["soil_moisture"]' },
     ].map(product => ({ ...product, revision: 1, inventoryDeviceTypeId: product.id, availableQuantity: 9, estimatedMonthlyRentVnd: 25000 }))
     const recommendation = (publicContentId, quantity) => ({ publicContentId, quantity, priceRevision: 1, monthlyRentVnd: 25000 })
-    const zone = { key, name: 'Zone A', crop: 'Mít', power: 'GRID', verification: 'CUSTOMER', rentalMonths: 3, declaredAreaHa: 0.2,
+    const zone = { key, name: 'Khu vực A', crop: 'Mít', power: 'GRID', verification: 'CUSTOMER', rentalMonths: 3, declaredAreaHa: 0.2,
       growth: 'Trưởng thành', description: 'Zone A', cropCondition: 'Tốt', boundary: rect(105, 105.002),
       deviceRecommendations: [recommendation(8, 1), recommendation(9, 2)] }
     let saves = 0
@@ -72,7 +72,7 @@ for (const width of [390, 1440]) {
       farmName: 'Vườn kiểm thử', address: 'Cần Thơ', areaUnit: 'ha', verification: 'CUSTOMER', declaredArea: 1,
       crop: 'Mít', description: 'Khảo sát', monitoringNeeds: 'Độ ẩm', requestedInstallationAt: '2099-01-01T00:00:00Z',
       surveyChannel: channel, draftStep: 2, rentalPlanVersion: 1, images: [], boundary: rect(104.999, 105.005),
-      zones: [zone, { ...zone, key: '583404d0-909f-4724-81dc-85027b00d113', name: 'Zone B',
+      zones: [zone, { ...zone, key: '583404d0-909f-4724-81dc-85027b00d113', name: 'Khu vực B',
         boundary: rect(105.002, 105.004), deviceRecommendations: [recommendation(8, 3)] }],
     } }
     await setup(page, width, 'FarmEngineer', (path, request) => {

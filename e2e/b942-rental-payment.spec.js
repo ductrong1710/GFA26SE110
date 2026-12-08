@@ -69,19 +69,19 @@ for (const width of [1440, 768, 390]) {
     }
     try {
       const owner = await open(false)
-      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toBeVisible()
+      await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toBeVisible()
       await owner.reload()
-      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toBeVisible()
+      await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toBeVisible()
       await capture(owner, 'owner-balance')
       stage = 'EXPIRED'
       await owner.reload()
       await expect(owner.getByText('Vui lòng liên hệ quản trị viên để được hỗ trợ thanh toán.')).toBeVisible()
-      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
-      await expect(owner.getByRole('button', { name: /Cấp lại link|Hủy hợp đồng/ })).toHaveCount(0)
+      await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toHaveCount(0)
+      await expect(owner.getByRole('button', { name: /^(?:Cấp lại liên kết thanh toán|Hủy hợp đồng)$/ })).toHaveCount(0)
       stage = 'LINK_CREATION_FAILED'
       const admin = await open(true)
-      await admin.getByRole('button', { name: 'Cấp lại link thanh toán' }).click()
-      await expect(admin.getByRole('link', { name: 'Mở link thanh toán' })).toBeVisible()
+      await admin.getByRole('button', { name: 'Cấp lại liên kết thanh toán', exact: true }).click()
+      await expect(admin.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toBeVisible()
       stage = 'EXPIRED'
       await admin.reload()
       await admin.getByRole('button', { name: 'Hủy hợp đồng' }).click()
@@ -103,7 +103,7 @@ for (const width of [1440, 768, 390]) {
       paid = true
       await owner.reload()
       await expect(owner.getByText(/Bạn không cần thanh toán lại/)).toBeVisible()
-      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+      await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toHaveCount(0)
       await owner.getByRole('button', { name: 'Thử kích hoạt lại' }).click()
       await expect(owner.getByText('Hết hạn toàn nông trại')).toBeVisible()
       await owner.getByText('Zone C', { exact: true }).click()
@@ -116,7 +116,7 @@ for (const width of [1440, 768, 390]) {
       stage = 'NOT_CREATED'
       await owner.reload()
       await expect(owner.getByText(/Số dư 0/)).toBeVisible()
-      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+      await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toHaveCount(0)
     } finally {
       await Promise.all(contexts.map(context => context.close()))
     }

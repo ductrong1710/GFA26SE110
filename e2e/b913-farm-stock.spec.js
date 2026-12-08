@@ -27,7 +27,7 @@ for (const width of [390, 1440]) {
     await page.goto('/app/installation-jobs/41')
     await expect(page.getByRole('heading', { name: 'Dùng chung toàn Farm' })).toBeVisible()
     await expect(page.getByText('UAV Gateway', { exact: true })).toBeVisible()
-    await expect(page.getByLabel('Serial 1')).toHaveCount(0)
+    await expect(page.getByRole('combobox', { name: 'Số sê-ri 1 · UAV Gateway', exact: true })).toHaveCount(0)
     await page.getByRole('tab', { name: 'Thiết bị dự phòng' }).click()
     await page.getByRole('button', { name: 'Tăng số lượng UAV Gateway' }).click()
     await page.getByRole('tab', { name: 'Tổng hợp yêu cầu' }).click()

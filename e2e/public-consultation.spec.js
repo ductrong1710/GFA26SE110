@@ -28,7 +28,7 @@ test('activates the public Farm rental, declines a supplement, repairs a device,
   await expect(admin.getByRole('search').getByRole('status')).toHaveText('Không tìm thấy kết quả.')
   await search.press('Escape')
   await importWorkbook(admin, testInfo)
-  await admin.getByRole('button', { name: /(?:Tài khoản: )/ }).click()
+  await admin.getByRole('button', { name: /^Tài khoản / }).click()
   await admin.getByRole('link', { name: 'Nội dung trang chủ' }).click()
   const title = 'Cảm biến độ ẩm vườn'
   const sku = 'PUBLIC-SOIL-' + Date.now()
@@ -419,7 +419,7 @@ async function verifyRentalRenewal({ api, request, data, read, admin, adminAccou
   await ownerPage.reload()
   await ownerPage.getByRole('button', { name: 'Xác nhận báo giá' }).click()
   await ownerPage.getByRole('dialog').getByRole('button', { name: 'Xác nhận' }).click()
-  await expect(ownerPage.getByRole('link', { name: 'Mở link PayOS' })).toBeVisible()
+  await expect(ownerPage.getByRole('link', { name: 'Mở liên kết PayOS' })).toBeVisible()
   const payment = (await read(owner, path)).requests[0]
   const link = new URL(payment.checkoutUrl)
   expect(link.hostname).toBe('payos.invalid')
@@ -468,7 +468,7 @@ async function verifyAssistedRenewal({ api, request, data, read, admin, adminAcc
   await dialog.getByLabel('Đơn vị').selectOption('days')
   await dialog.getByLabel('Lý do').fill('Customer accepted the assisted renewal.')
   await dialog.getByRole('button', { name: 'Tạo yêu cầu và link 24 giờ' }).click()
-  await expect(admin.getByRole('link', { name: 'Mở link PayOS' })).toBeVisible()
+  await expect(admin.getByRole('link', { name: 'Mở liên kết PayOS' })).toBeVisible()
   const payment = (await read(adminAccount, path)).requests.find(row => row.zoneId === expired.zoneId)
   expect(payment.assisted).toBe(true)
   expect(Date.parse(payment.deadlineAt) - now.getTime()).toBe(24 * 60 * 60 * 1000)

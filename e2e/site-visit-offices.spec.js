@@ -33,8 +33,8 @@ test('office form layout and skip link remain usable after saving', async ({ pag
   await expect(skip).toBeFocused()
   await expect(skip).toBeInViewport()
 
-  const linkInput = form.getByRole('textbox', { name: /Link Google Maps/ })
-  const paste = form.getByRole('button', { name: 'Dán link' })
+  const linkInput = form.getByRole('textbox', { name: 'Liên kết Google Maps của trụ sở *', exact: true })
+  const paste = form.getByRole('button', { name: 'Dán liên kết', exact: true })
   for (const width of [1280, 768, 390]) {
     await page.setViewportSize({ width, height: 850 })
     const inputBox = await linkInput.boundingBox()

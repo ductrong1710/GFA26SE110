@@ -55,7 +55,7 @@ for (const width of [1440, 390]) {
       zone(3, { deviceRecommendations: [], cropFlex: { packageCode: 'STANDARD', policyVersionId: 1,
         policyVersionCode: 'CROPFLEX-1', previewTerms: policy.standard } }),
     ], { farm: { monitoringNeeds: '', description: '', requestedInstallationAt: null } })
-    const send = page.getByRole('button', { name: 'Gửi Admin phê duyệt' })
+    const send = page.getByRole('button', { name: 'Gửi quản trị viên phê duyệt', exact: true })
     const errors = page.getByRole('alert').filter({ hasText: 'Báo cáo chưa đủ điều kiện gửi' })
     await send.click()
     await expect(errors.locator('li')).toHaveCount(8)
@@ -113,7 +113,7 @@ for (const failure of [
 ]) {
   test('responds once when submit returns ' + failure.status + ' ' + failure.message, async ({ page, baseURL }) => {
     const posts = await setup(page, baseURL, [zone(1)], { rejection: failure })
-    await page.getByRole('button', { name: 'Gửi Admin phê duyệt' }).click()
+    await page.getByRole('button', { name: 'Gửi quản trị viên phê duyệt', exact: true }).click()
     await page.getByRole('button', { name: 'Xác nhận gửi báo cáo' }).click()
     if (failure.status === 401) {
       await expect(page).toHaveURL(/\/dang-nhap(?:[?#]|$)/)

@@ -50,7 +50,7 @@ test('an owner without a rental reports a farm incident and an administrator rea
   await page.route(url => url.origin === baseURL && url.pathname === '/api/farms', route => farmRequest.resolve(route), { times: 1 })
   await source.selectOption('farm')
   const intercepted = await farmRequest.promise
-  await expect(page.getByText('Đang tải…', { exact: true })).toBeVisible()
+  await expect(page.getByText('Đang tải dữ liệu...', { exact: true })).toBeVisible()
   await expect(submit).toBeDisabled()
   await intercepted.fulfill({ status: 503, json: { success: false } })
   await expect(page.getByText('Không tải được danh sách nông trại.')).toBeVisible()
