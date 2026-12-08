@@ -53,7 +53,7 @@ public sealed partial class ServiceMaterialRepository(AppDbContext db, TimeProvi
         }
 
         RequireActiveJob(job);
-        header = new ServiceMaterialRequest { JobId = jobId, ClientRequestId = request.RequestId, Status = ServiceMaterialStatus.QuantityPending };
+        header = new ServiceMaterialRequest { JobId = jobId, VisitNumber = job.VisitNumber, ClientRequestId = request.RequestId, Status = ServiceMaterialStatus.QuantityPending };
         db.Add(header);
         await db.SaveChangesAsync(ct);
         await AddVersionAsync(header.Id, 1, actor, request, ct);

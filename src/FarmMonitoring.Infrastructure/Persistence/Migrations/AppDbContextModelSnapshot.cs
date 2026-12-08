@@ -7199,6 +7199,12 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("type");
 
+                    b.Property<int>("VisitNumber")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("visit_number");
+
                     b.HasKey("Id");
 
                     b.HasIndex("IncidentId")
@@ -7405,6 +7411,12 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("status");
+
+                    b.Property<int>("VisitNumber")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("visit_number");
 
                     b.HasKey("Id");
 
@@ -7800,6 +7812,154 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("service_reports", (string)null);
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceVisit", b =>
+                {
+                    b.Property<int>("JobId")
+                        .HasColumnType("integer")
+                        .HasColumnName("job_id");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<string>("CompletedWork")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("completed_work");
+
+                    b.Property<DateTimeOffset?>("DepartureAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("departure_at");
+
+                    b.Property<string>("MaterialsNeeded")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("materials_needed");
+
+                    b.Property<DateTimeOffset?>("ProposedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proposed_at");
+
+                    b.Property<string>("RemainingWork")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("remaining_work");
+
+                    b.Property<DateTimeOffset?>("ReturnedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("returned_at");
+
+                    b.Property<DateTimeOffset>("ScheduledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_at");
+
+                    b.Property<DateTimeOffset>("ScheduledEndAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_end_at");
+
+                    b.Property<string>("StopReason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("stop_reason");
+
+                    b.Property<DateTimeOffset?>("StoppedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("stopped_at");
+
+                    b.Property<int>("TechnicianId")
+                        .HasColumnType("integer")
+                        .HasColumnName("technician_id");
+
+                    b.HasKey("JobId", "Number");
+
+                    b.HasIndex("TechnicianId");
+
+                    b.ToTable("service_visits", (string)null);
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceVisitItem", b =>
+                {
+                    b.Property<int>("JobId")
+                        .HasColumnType("integer")
+                        .HasColumnName("job_id");
+
+                    b.Property<int>("VisitNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("visit_number");
+
+                    b.Property<int>("DeviceId")
+                        .HasColumnType("integer")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("Disposition")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("disposition");
+
+                    b.Property<int?>("IssueMovementId")
+                        .HasColumnType("integer")
+                        .HasColumnName("issue_movement_id");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("ReceiptEvidence")
+                        .HasMaxLength(900)
+                        .HasColumnType("character varying(900)")
+                        .HasColumnName("receipt_evidence");
+
+                    b.Property<int?>("ReceiptMovementId")
+                        .HasColumnType("integer")
+                        .HasColumnName("receipt_movement_id");
+
+                    b.HasKey("JobId", "VisitNumber", "DeviceId");
+
+                    b.HasIndex("DeviceId");
+
+                    b.HasIndex("IssueMovementId");
+
+                    b.HasIndex("ReceiptMovementId")
+                        .IsUnique();
+
+                    b.ToTable("service_visit_items", (string)null);
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceVisitNeed", b =>
+                {
+                    b.Property<int>("JobId")
+                        .HasColumnType("integer")
+                        .HasColumnName("job_id");
+
+                    b.Property<int>("VisitNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("visit_number");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer")
+                        .HasColumnName("product_id");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.HasKey("JobId", "VisitNumber", "ProductId");
+
+                    b.HasIndex("ProductId");
+
+                    b.ToTable("service_visit_needs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_service_visit_need_quantity", "quantity > 0");
+                        });
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.SiteVisitBill", b =>
@@ -11953,6 +12113,61 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Navigation("Replacement");
                 });
 
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceVisit", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServiceJob", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("TechnicianId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceVisitItem", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.InventoryDevice", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.StockMovement", null)
+                        .WithMany()
+                        .HasForeignKey("IssueMovementId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.StockMovement", null)
+                        .WithMany()
+                        .HasForeignKey("ReceiptMovementId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServiceVisit", null)
+                        .WithMany("Items")
+                        .HasForeignKey("JobId", "VisitNumber")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceVisitNeed", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.InventoryDeviceType", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FarmMonitoring.Domain.Entities.ServiceVisit", null)
+                        .WithMany("Needs")
+                        .HasForeignKey("JobId", "VisitNumber")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.SiteVisitBill", b =>
                 {
                     b.HasOne("FarmMonitoring.Domain.Entities.SiteVisitPayment", null)
@@ -12449,6 +12664,13 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceReport", b =>
                 {
                     b.Navigation("Images");
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.ServiceVisit", b =>
+                {
+                    b.Navigation("Items");
+
+                    b.Navigation("Needs");
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.SiteVisitPayment", b =>

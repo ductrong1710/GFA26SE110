@@ -27,6 +27,7 @@ internal sealed class ServiceMaterialConfiguration : IEntityTypeConfiguration<Se
         b.ToTable("service_material_requests", t => t.HasCheckConstraint("ck_service_material_request", "revision > 0 AND btrim(client_request_id) <> ''"));
         b.Property(x => x.Id).HasColumnName("id");
         b.Property(x => x.JobId).HasColumnName("job_id");
+        b.Property(x => x.VisitNumber).HasColumnName("visit_number").HasDefaultValue(1);
         b.Property(x => x.ClientRequestId).HasColumnName("client_request_id").HasMaxLength(100);
         b.Property(x => x.Revision).HasColumnName("revision").IsConcurrencyToken();
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(24);

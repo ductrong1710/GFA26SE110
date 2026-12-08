@@ -16,13 +16,13 @@ internal static partial class ElectronicServiceReplacement
         join product in db.Set<InventoryDeviceType>() on device.ProductId equals product.Id
         where job.ElectronicAcceptance && incident.Id == job.IncidentId && incident.InstallationSetupId != null &&
             incident.InstallationSetup!.StockSerial.Device.ProductId == product.Id && device.Id != incident.InstallationSetup!.StockSerial.InventoryDeviceId &&
-            request.JobId == job.Id && request.Status == ServiceMaterialStatus.Issued && claim.SelectedById == job.TechnicianId &&
+            request.JobId == job.Id && request.VisitNumber == job.VisitNumber && request.Status == ServiceMaterialStatus.Issued && claim.SelectedById == job.TechnicianId &&
             claim.ProductId == product.Id && claim.ReleasedAt == null && device.Status == InventoryDeviceStatus.Issued &&
             db.Set<StockMovement>().Any(m => m.ServiceMaterialSerialId == claim.Id && m.Device.Id == device.Id && m.Status == InventoryDeviceStatus.Issued) &&
             !db.Set<InstallationStockSerial>().Any(s => s.InventoryDeviceId == device.Id && s.ReleasedAt == null)
         select new ReplacementOption { MaterialSerialId = claim.Id, Code = device.DeviceCode, Name = product.Title };
 
-    private static async Task<DeviceIncident> ScopeAsync(AppDbContext db, ServiceJob job, DateTimeOffset now, CancellationToken ct)
+    internal static async Task<DeviceIncident> RequireScopeAsync(AppDbContext db, ServiceJob job, DateTimeOffset now, CancellationToken ct)
     {
         var incident = await db.DeviceIncidents.Include(x => x.InstallationSetup!).ThenInclude(s => s.StockSerial).ThenInclude(s => s.Device)
             .Include(x => x.InstallationSetup!).ThenInclude(s => s.Channels).SingleAsync(x => x.Id == job.IncidentId, ct);
@@ -39,9 +39,16 @@ internal static partial class ElectronicServiceReplacement
     internal static async Task<string> AdvanceAsync(AppDbContext db, ServiceJob job, ServicePlan plan, ExecuteServicePlan input,
         int actor, DateTimeOffset now, CancellationToken ct)
     {
-        var incident = await ScopeAsync(db, job, now, ct);
+        var incident = await RequireScopeAsync(db, job, now, ct);
         var old = incident.InstallationSetup!;
         var note = input.FieldNote?.Trim();
+        if (job.VisitNumber > 1 && plan.InstalledAt == null && input.ReplacementStep is "remove" or "install")
+        {
+            // A returned spare can be issued again on a later visit under a new claim for the same physical device.
+            var currentClaim = await Options(db, job).Where(o => o.Code == plan.SpareCode)
+                .Select(o => o.MaterialSerialId).SingleOrDefaultAsync(ct);
+            if (currentClaim.HasValue) plan.MaterialSerialId = currentClaim;
+        }
         if (input.ReplacementStep == "remove" && plan.RemovedAt == null)
         {
             await ServiceJobRental.CheckInstalledEquipmentAsync(db, job, now, ct);
@@ -119,7 +126,7 @@ internal static partial class ElectronicServiceReplacement
 
     internal static async Task<InstallationDeviceSetup> ValidateAsync(AppDbContext db, ServiceJob job, ServicePlan plan, DateTimeOffset now, CancellationToken ct)
     {
-        var incident = await ScopeAsync(db, job, now, ct);
+        var incident = await RequireScopeAsync(db, job, now, ct);
         var setup = await db.Set<InstallationDeviceSetup>().Include(s => s.StockSerial).ThenInclude(s => s.Device)
             .SingleOrDefaultAsync(s => s.ServicePlanId == plan.Id && s.ReleasedAt == null && s.StockSerial.ReleasedAt == null &&
                 s.StockSerial.Device.Status == InventoryDeviceStatus.Issued && s.StockSerial.ServiceMaterialSerialId == plan.MaterialSerialId, ct);

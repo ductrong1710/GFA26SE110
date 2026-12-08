@@ -116,6 +116,9 @@ public sealed class ServiceReportRepository(AppDbContext db, ServiceReplacementR
             }
             report.ReviewedByUserId = actorId; report.ReviewedAt = now; report.ReviewNote = request.Note.Trim(); report.Approved = action == "approve";
             job.Status = action == "approve" ? ServiceJobStatus.CLOSED : ServiceJobStatus.REWORK;
+            if (job.Status == ServiceJobStatus.REWORK && await db.Set<ServiceVisit>().AnyAsync(v =>
+                v.JobId == jobId && v.Number == job.VisitNumber && v.ReturnedAt != null, ct))
+                job.Status = ServiceJobStatus.WAITING_FOLLOW_UP;
             if (action == "approve" && job.IncidentId is int incidentId)
                 (await db.DeviceIncidents.SingleAsync(x => x.Id == incidentId, ct)).Status = DeviceIncidentStatus.RESOLVED;
             await WorkflowNotifications.AddForUserAsync(db, job.TechnicianId, action == "approve" ? "Đã đóng công việc dịch vụ" : "Cần làm lại công việc dịch vụ", $"Xem quyết định cho công việc dịch vụ #{jobId}.", now, ct);

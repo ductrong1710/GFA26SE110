@@ -15,13 +15,15 @@ namespace FarmMonitoring.IntegrationTests;
 public partial class DeviceIncidentTests
 {
     [Theory]
+    [InlineData("follow-up")]
     [InlineData("sensor")]
     [InlineData("uav")]
     [InlineData("gateway")]
     [InlineData("relay")]
     public async Task Electronic_serial_replacement_opens_only_on_final_approval(string kind)
     {
-        var sensor = kind == "sensor";
+        var followUp = kind == "follow-up";
+        var sensor = kind == "sensor" || followUp;
         await using var api = new ApiFactory { SeedAccountDomain = "example.test" };
         await api.InitializeAsync();
         using var admin = await Login(api, api.SeedAdminEmail);
@@ -55,6 +57,17 @@ public partial class DeviceIncidentTests
         var newStock = new InventoryDevice { ProductId = old.StockSerial.Device.ProductId, StockImportId = old.StockSerial.Device.StockImportId,
             DeviceCode = "MF03-SPARE-B", Status = InventoryDeviceStatus.Available, ImportDate = DateOnly.FromDateTime(DateTime.UtcNow) };
         db.Add(newStock);
+        var spares = new List<InventoryDevice> { newStock };
+        if (followUp)
+        {
+            foreach (var code in new[] { "MF03-UNUSED", "MF03-LATE" })
+            {
+                var spare = new InventoryDevice { ProductId = newStock.ProductId, StockImportId = newStock.StockImportId,
+                    DeviceCode = code, Status = InventoryDeviceStatus.Available, ImportDate = newStock.ImportDate };
+                db.Add(spare);
+                spares.Add(spare);
+            }
+        }
         await db.SaveChangesAsync();
         if (kind == "gateway")
         {
@@ -79,16 +92,38 @@ public partial class DeviceIncidentTests
         var path = $"/api/service-jobs/{id}";
         await Post(tech, path + "/assignment-response", new { expectedRevision = 1, accept = true });
         await Post(tech, path + "/start", new { expectedRevision = 2 });
+        var rev = 3;
+        if (followUp)
+        {
+            var progress = new { expectedRevision = rev++, completedWork = "Đã kiểm đường nguồn.", remainingWork = "Thay cảm biến.",
+                stopReason = "Thiếu spare.", materialsNeeded = "Cần cảm biến cùng SKU.", needs = new[] { new { productId = newStock.ProductId, quantity = 3 } }, proposedAt = visit.AddDays(2) };
+            await Post(tech, path + "/visits/1/progress", progress);
+            await Post(tech, path + "/visits/1/progress", progress);
+            var schedule = new { expectedRevision = rev, technicianId = technician.GetProperty("id"), type = "REPAIR",
+                departureAt = visit.AddDays(2).AddMinutes(-30), scheduledAt = visit.AddDays(2), scheduledEndAt = visit.AddDays(2).AddHours(2), note = "Bổ sung cảm biến." };
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/assignment", schedule)).StatusCode);
+            var progressView = await Data(await owner.GetAsync(path + "/visits"));
+            Assert.Equal(progress.remainingWork, progressView[0].GetProperty("remainingWork").GetString());
+            var returned = await Post(tech, path + "/visits/1/return", new { expectedRevision = rev++, items = Array.Empty<object>() });
+            Assert.Equal("WAITING_FOLLOW_UP", returned.GetProperty("status").GetString());
+            var assignments = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
+                admin.PostAsJsonAsync(path + "/assignment", schedule with { expectedRevision = rev })));
+            Assert.Single(assignments, result => result.IsSuccessStatusCode);
+            Assert.Single(assignments, result => result.StatusCode == HttpStatusCode.Conflict);
+            rev++;
+            await Post(tech, path + "/assignment-response", new { expectedRevision = rev++, accept = true });
+            await Post(tech, path + "/start", new { expectedRevision = rev++ });
+        }
         var materials = path + "/material-requests";
         var productId = newStock.ProductId;
-        var request = await Post(tech, materials, new { requestId = Guid.NewGuid().ToString("N"), reason = "Thay cùng SKU.", lines = new[] { new { productId, quantity = 1 } } });
+        var request = await Post(tech, materials, new { requestId = Guid.NewGuid().ToString("N"), reason = "Thay cùng SKU.", lines = new[] { new { productId, quantity = spares.Count } } });
         var item = materials + "/" + request.GetProperty("id");
         await Post(admin, item + "/quantity-review", new { expectedVersion = 1, approve = true });
-        await Post(tech, item + "/serials", new { expectedVersion = 1, serials = new[] { new { productId, serial = newStock.DeviceCode } } });
+        await Post(tech, item + "/serials", new { expectedVersion = 1, serials = spares.Select(s => new { productId, serial = s.DeviceCode }) });
         Assert.Empty((await Data(await tech.GetAsync(path + "/replacement-options"))).EnumerateArray());
         await Post(admin, item + "/issue-review", new { expectedVersion = 1, approve = true });
-        var option = Assert.Single((await Data(await tech.GetAsync(path + "/replacement-options"))).EnumerateArray());
-        var rev = 3;
+        var option = Assert.Single((await Data(await tech.GetAsync(path + "/replacement-options"))).EnumerateArray(),
+            x => x.GetProperty("code").GetString() == newStock.DeviceCode);
         var plans = await Post(tech, $"/api/operations/service-jobs/{id}/plans", new { expectedRevision = rev++, materialSerialId = option.GetProperty("materialSerialId"),
             note = "Thay serial cùng SKU.", lines = Array.Empty<object>() });
         var planId = plans[0].GetProperty("id").GetInt32();
@@ -163,6 +198,27 @@ public partial class DeviceIncidentTests
         var report = await Post(tech, path + "/reports", new { expectedRevision = rev++, cause = "Thiết bị hỏng.", work = "Thay serial.", components = newStock.DeviceCode,
             testResults = "Đạt.", notes = "Đã ghi nhận.", connectivityPassed = true, operationPassed = true });
         Assert.Contains(newStock.DeviceCode, report.GetProperty("serialReplacementJson").GetString());
+        if (followUp)
+        {
+            var views = await Data(await tech.GetAsync(path + "/visits"));
+            Assert.Equal(2, views.GetArrayLength());
+            Assert.Equal(4, views[0].GetProperty("items").GetArrayLength());
+            var entries = new[] {
+                new { deviceId = newStock.Id, disposition = "installed", note = "" },
+                new { deviceId = old.StockSerial.InventoryDeviceId, disposition = "damaged", note = "Đã tháo, lỗi nguồn." },
+                new { deviceId = spares[1].Id, disposition = "unused", note = "" },
+                new { deviceId = spares[2].Id, disposition = "missing", note = "Đang chuyển về sau." } };
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await tech.PostAsJsonAsync(path + "/visits/2/return",
+                new { expectedRevision = rev, items = entries.Skip(1) })).StatusCode);
+            await Post(tech, path + "/visits/2/return", new { expectedRevision = rev++, items = entries });
+            var receive = path + $"/visits/2/items/{spares[1].Id}/receive";
+            var receipt = new { expectedRevision = rev++, condition = "good", evidence = "Phiếu nhận 01, spare kiểm tốt." };
+            Assert.Equal(HttpStatusCode.Forbidden, (await tech.PostAsJsonAsync(receive, receipt)).StatusCode);
+            await Post(admin, receive, receipt);
+            await Post(admin, receive, receipt);
+            await Post(admin, path + $"/visits/2/items/{old.StockSerial.InventoryDeviceId}/receive",
+                new { expectedRevision = rev++, condition = "damaged", evidence = "Phiếu nhận 02, lỗi nguồn." });
+        }
         var reportId = report.GetProperty("id").GetInt32();
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path + "/approve", new { expectedRevision = rev, reportId, note = "Duyệt." })).StatusCode);
         await Post(owner, path + "/confirm-operation", new { expectedRevision = rev++, reportId, note = "Đã kiểm tra đúng bản." });
@@ -187,6 +243,17 @@ public partial class DeviceIncidentTests
             Assert.Equal(175000m, device.MonthlyRentVnd);
             Assert.Equal(terms.StartsAt, device.StartsAt);
             Assert.Equal(terms.EndsAt, device.EndsAt);
+        }
+        if (followUp)
+        {
+            var late = path + $"/visits/2/items/{spares[2].Id}/receive";
+            await Post(admin, late, new { expectedRevision = rev + 1, condition = "good", evidence = "Phiếu nhận bổ sung, đã kiểm tốt." });
+            var view = (await Data(await admin.GetAsync(path + "/visits")))[0];
+            Assert.Equal(3, view.GetProperty("items").EnumerateArray().Count(i => i.GetProperty("receiptMovementId").ValueKind == JsonValueKind.Number));
+            Assert.Empty((await Data(await owner.GetAsync(path + "/visits")))[0].GetProperty("items").EnumerateArray());
+            var returnedIds = spares.Skip(1).Select(s => s.Id).ToArray();
+            Assert.Equal(2, await db.Set<StockMovement>().CountAsync(m => returnedIds.Contains(m.Device.Id) && m.Status == InventoryDeviceStatus.Available));
+            Assert.Equal(InventoryDeviceStatus.Damaged, await db.Set<InventoryDevice>().Where(d => d.Id == old.StockSerial.InventoryDeviceId).Select(d => d.Status).SingleAsync());
         }
         var nextIncident = await Post(owner, "/api/device-incidents", new { rentalContractId = farm.ContractId,
             stockSerialId = setup.StockSerialId, description = "Kiểm tra serial đang vận hành." });

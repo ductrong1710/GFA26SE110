@@ -6,7 +6,7 @@ using FarmMonitoring.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
-public sealed class ServiceJobRepository(AppDbContext db, TimeProvider clock) : IServiceJobRepository
+public sealed partial class ServiceJobRepository(AppDbContext db, TimeProvider clock) : IServiceJobRepository
 {
     private Task<string[]> RolesAsync(int actor, CancellationToken ct) => db.UserRoles.Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
     private async Task<IQueryable<ServiceJob>> ScopeAsync(int actor, CancellationToken ct)
@@ -60,7 +60,7 @@ public sealed class ServiceJobRepository(AppDbContext db, TimeProvider clock) : 
             row.History.OrderBy(x => x.Id).Select(x => new ServiceHistoryResponse(x.Id, x.Action.ToString(), x.UserId, x.TechnicianId, x.ScheduledAt, x.Note, x.CreatedAt)).ToArray(),
             currentCode,
             row.Replacements.OrderBy(x => x.Id).Select(ServiceReplacementResponse.From).ToArray(), installed, row.DepartureAt, row.ResponseDeadlineAt, row.ElectronicAcceptance,
-            await ServiceJobRental.IsCurrentOwnerAsync(db, id, actorId, ct));
+            await ServiceJobRental.IsCurrentOwnerAsync(db, id, actorId, ct), row.VisitNumber);
     }
     public async Task<int> AssignAsync(int id, bool create, int actorId, ServiceJobAssignmentRequest request, DateTimeOffset now, CancellationToken ct)
     {
@@ -70,6 +70,7 @@ public sealed class ServiceJobRepository(AppDbContext db, TimeProvider clock) : 
         if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw new AccessDeniedException("Cần quyền quản trị viên.");
         if (!(await RolesAsync(request.TechnicianId, ct)).Contains(RoleNames.Technician)) throw new BusinessRuleException("Chọn kỹ thuật viên đang hoạt động.");
         ServiceJob job;
+        var followUp = false;
         if (create)
         {
             if (request.Reopen) throw new ConflictException("Chỉ được mở lại công việc đã đóng.");
@@ -121,6 +122,23 @@ public sealed class ServiceJobRepository(AppDbContext db, TimeProvider clock) : 
                     incident.Status = DeviceIncidentStatus.OPEN;
                 }
             }
+            else if (job.Status == ServiceJobStatus.WAITING_FOLLOW_UP)
+            {
+                followUp = true;
+                var previous = await db.Set<ServiceVisit>().SingleAsync(v => v.JobId == id && v.Number == job.VisitNumber, ct);
+                if (previous.ReturnedAt == null ||
+                    TechnicianCalendar.FieldDayStart(request.ScheduledAt) <= TechnicianCalendar.FieldDayStart(previous.ReturnedAt.Value) &&
+                    previous.TechnicianId == request.TechnicianId)
+                    throw new ConflictException("Kiểm tra mốc về HQ và chọn ngày công tác mới cho kỹ thuật viên.");
+                if (job.RentalDeviceAssignmentId.HasValue)
+                    await CheckFollowUpAssignmentAsync(job, ct);
+                else
+                    await ElectronicServiceReplacement.RequireScopeAsync(db, job, now, ct);
+                var needed = await db.Set<ServiceVisitNeed>().Where(n => n.JobId == id && n.VisitNumber == job.VisitNumber)
+                    .ToDictionaryAsync(n => n.ProductId, n => n.Quantity, ct);
+                if (needed.Count > 0) await RentalStock.CheckDemandAsync(db, needed, ct);
+                job.VisitNumber++;
+            }
             else if (job.Status is not (ServiceJobStatus.ASSIGNED or ServiceJobStatus.IN_PROGRESS or ServiceJobStatus.REWORK or ServiceJobStatus.PENDING_ACCEPTANCE or ServiceJobStatus.ACCEPTED or ServiceJobStatus.DECLINED or ServiceJobStatus.INVITATION_EXPIRED)) throw new ConflictException("Không thể phân công lại công việc này.");
             if (job.Type.ToString() != request.Type) throw new ConflictException("Giữ loại dịch vụ đã ghi nhận khi đổi lịch.");
             job.Revision++;
@@ -133,10 +151,13 @@ public sealed class ServiceJobRepository(AppDbContext db, TimeProvider clock) : 
         job.DepartureAt = departure;
         job.ResponseDeadlineAt = now.AddHours(5) < departure ? now.AddHours(5) : departure;
         var previousTechnician = job.TechnicianId;
+        if (request.Reopen && await db.Set<ServiceVisit>().AnyAsync(v => v.JobId == job.Id && v.Number == job.VisitNumber && v.ReturnedAt != null, ct))
+            job.VisitNumber++;
         if (!create && previousTechnician != request.TechnicianId)
             await ServiceMaterialRepository.OnJobChangedAsync(db, job.Id, actorId, now, closing: false, ct);
         job.ScheduledEndAt = end;
         job.TechnicianId = request.TechnicianId; job.ScheduledAt = request.ScheduledAt.ToUniversalTime(); job.Status = ServiceJobStatus.PENDING_ACCEPTANCE;
+        if (followUp) History(job, ServiceJobAction.FOLLOW_UP_SCHEDULED, actorId, $"Xếp chuyến bổ sung lần {job.VisitNumber}.", now);
         if (request.Reopen) History(job, ServiceJobAction.REOPENED, actorId, request.Note, now);
         History(job, ServiceJobAction.INVITED, actorId, request.Note, now);
         await db.SaveChangesAsync(ct);
@@ -157,7 +178,13 @@ public sealed class ServiceJobRepository(AppDbContext db, TimeProvider clock) : 
         if (job.Revision != expectedRevision || job.Status is not (ServiceJobStatus.ASSIGNED or ServiceJobStatus.ACCEPTED)) throw new ConflictException("Công việc dịch vụ đã thay đổi hoặc đã bắt đầu.");
         var workEnd = TechnicianCalendar.ActualWorkEnd(now, job.ScheduledAt, job.ScheduledEndAt);
         await TechnicianCalendar.EnsureFreeAsync(db, actorId, now, workEnd, null, job.Id, ct, now);
-        await ServiceJobRental.CheckInstalledEquipmentAsync(db, job, now, ct);
+        if (job.VisitNumber > 1 && job.RentalDeviceAssignmentId.HasValue)
+            await CheckFollowUpAssignmentAsync(job, ct);
+        else if (job.VisitNumber > 1 && job.ElectronicAcceptance &&
+            await db.ServicePlans.AnyAsync(p => p.JobId == id && p.RemovedAt != null && p.Status != ServicePlanStatus.APPLIED, ct))
+            await ElectronicServiceReplacement.RequireScopeAsync(db, job, now, ct);
+        else
+            await ServiceJobRental.CheckInstalledEquipmentAsync(db, job, now, ct);
         job.Status = ServiceJobStatus.IN_PROGRESS; job.Revision++;
         History(job, ServiceJobAction.STARTED, actorId, "Đã bắt đầu công việc dịch vụ.", now);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
@@ -233,6 +260,16 @@ public sealed class ServiceJobRepository(AppDbContext db, TimeProvider clock) : 
     private Task NotifyDispatchAsync(ServiceJob job, string title, DateTimeOffset now, CancellationToken ct) =>
         WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, title,
             $"Công việc dịch vụ #{job.Id} cần phân công lại.", now, ct);
+
+    private async Task CheckFollowUpAssignmentAsync(ServiceJob job, CancellationToken ct)
+    {
+        var farmId = await ServiceJobRental.ContractFor(db, job.Id).Select(c => c.FarmId).SingleAsync(ct);
+        var successor = await db.ServiceDeviceReplacements.Where(r => r.JobId == job.Id)
+            .OrderByDescending(r => r.Id).Select(r => (int?)r.NewAssignmentId).FirstOrDefaultAsync(ct);
+        var assignment = successor ?? job.RentalDeviceAssignmentId;
+        if (!await ReportableRentalEquipment.EligibleServiceAssignments(db, farmId).AnyAsync(a => a.Id == assignment, ct))
+            throw new ConflictException("Thiết bị không còn được cấp theo hợp đồng.");
+    }
 
     private async Task<ServiceJob> LockAsync(int id, CancellationToken ct) =>
         await db.ServiceJobs.FromSqlInterpolated($"SELECT * FROM service_jobs WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)

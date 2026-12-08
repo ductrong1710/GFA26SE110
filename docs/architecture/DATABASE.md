@@ -1182,6 +1182,14 @@ Migration `20261208190421_OfflineSerialTimeReview` thêm purpose `PendingTimeRev
 
 `20261208194043_ServiceReportSerialEvidence` lưu ảnh chụp bằng chứng thay trong `service_reports.SerialReplacementJson` theo bản báo cáo. `20261208194918_ServiceReplacementClusterBindings` cho phép một phương án có nhiều cụm, với chỉ mục duy nhất theo phương án, setup gateway cảm biến và phiên bản. Các bản cũ giữ lịch sử ACK. Duyệt cuối tạo liên kết mới trên dòng thuê Farm hoặc Zone với `EffectiveAt` và đánh dấu setup đạt kiểm tra. Mẫu cũ tiếp tục tham chiếu serial/setup gốc. Hai migration thay serial và bằng chứng báo cáo chặn hạ schema khi đã có dữ liệu phụ thuộc.
 
+<a id="mf03-service-visits"></a>
+
+### MF03-35 · Lượt dịch vụ và chứng từ thực nhận
+
+`20261208201638_Mf03ServiceVisits` thêm `visit_number` vào `service_jobs` và `service_material_requests`, mặc định 1 cho dữ liệu cũ. Lượt hiện hành đọc từ công việc tới khi KTV ghi tiến độ hoặc xác nhận về HQ. `service_visits` có khóa `(job_id, number)`, giữ KTV, lịch, mốc dừng, phần còn việc và giờ về. `service_visit_items` dùng khóa `(job_id, visit_number, device_id)`, liên kết lượt và thiết bị kho. Chứng từ xuất có thể trống với serial cũ đã tháo. Chỉ mục duy nhất trên `receipt_movement_id` liên kết một chứng từ thực nhận với một dòng. Người nhận, giờ nhận và trạng thái sau kiểm nằm trên movement, bằng chứng ở dòng kê.
+
+`20261208202431_Mf03FollowUpMaterialNeeds` thêm `service_visit_needs`, khóa `(job_id, visit_number, product_id)`, FK đến lượt và SKU, số lượng dương. Khi xếp chuyến, Backend kiểm số dư hiện hành cho từng SKU. Lượng giữ và xuất từ phiếu mới thuộc lượt tiếp. Hai migration chặn hạ schema khi đã có dữ liệu chuyến hoặc nhu cầu liên quan. [Luồng MF03-35](../business/MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-35)
+
 # B9.1.3 — Xác nhận vị trí lắp đặt
 
 Migration `20261204160833_B913FieldPlacementConfirmation` cho phép bỏ cặp tọa độ trên `installation_device_setups` khi setup là gateway cấp Farm. Cấu hình Zone và UAV vẫn cần cả hai tọa độ. Thêm `ConfirmedByUserId` nullable với khóa ngoại RESTRICT, dùng `ConfiguredAt` làm thời điểm xác nhận. Dữ liệu cũ giữ nguyên vị trí và thời điểm. Người xác nhận cũ để null nếu trước đó chưa được lưu.

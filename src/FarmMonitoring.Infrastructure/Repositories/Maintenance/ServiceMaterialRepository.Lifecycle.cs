@@ -68,6 +68,17 @@ public sealed partial class ServiceMaterialRepository
         }
     }
 
+    internal static async Task FinishVisitAsync(AppDbContext db, ServiceJob job, int actor, DateTimeOffset now, CancellationToken ct)
+    {
+        var open = await db.Set<ServiceMaterialRequest>().Where(r => r.JobId == job.Id && r.VisitNumber == job.VisitNumber &&
+            r.Status != ServiceMaterialStatus.Issued && r.Status != ServiceMaterialStatus.Cancelled).ToArrayAsync(ct);
+        if (open.Length == 0) return;
+        await ReleaseSerialsAsync(db, open.Select(r => r.Id).ToArray(), now, ct);
+        foreach (var request in open)
+            RecordDisposition(db, request, ServiceMaterialDispositionKind.VisitEndedCancellation, actor, now,
+                $"Đã kết thúc lượt {job.VisitNumber}. Hủy phần vật tư chưa xuất.");
+    }
+
     private static Task<int> ReleaseSerialsAsync(AppDbContext db, int[] requestIds, DateTimeOffset now, CancellationToken ct) =>
         db.Set<ServiceMaterialSerial>().Where(s => requestIds.Contains(s.RequestId) && s.ReleasedAt == null)
             .ExecuteUpdateAsync(update => update.SetProperty(s => s.ReleasedAt, now), ct);

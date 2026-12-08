@@ -1499,6 +1499,22 @@ For an electronic MF01 job, legacy target IDs are invalid. Same-SKU service stoc
 3. KTV nộp báo cáo. Chi tiết từng bản trả `serialReplacementJson`. Owner xác nhận đúng `reportId`, Admin duyệt cuối. Giao dịch duyệt mở quyền từ `EffectiveAt`, ghi lịch sử và đóng việc. Gửi lại cùng quyết định duyệt cuối đã ghi trả thành công.
 4. Sai vai trò trả 403. Revision cũ, sai nguồn spare, lịch bay bận, thiếu ACK hoặc kết quả MF02 chưa đạt trả 409. Giữ bước đã ghi. KTV đọc lại hồ sơ, đối chiếu hiện trường và sửa đúng nguyên nhân trước khi gửi bước tiếp.
 
+<a id="mf03-service-visits"></a>
+
+### MF03-35 · Chuyến dịch vụ và thực nhận
+
+`J = /api/service-jobs/{id}`. Chi tiết công việc có `visitNumber` (từ 1). Mỗi lệnh ghi dưới đây trả chi tiết công việc sau khi ghi. Dùng revision mới nhất của công việc, kể cả khi nhận hàng của lượt trước.
+
+| Method và đường dẫn | Quyền và dữ liệu | Kết quả |
+|---|---|---|
+| GET `J/visits` | Admin, KTV phụ trách hoặc Owner trong phạm vi | Danh sách từ lượt mới về cũ, gồm lịch, tiến độ, nhu cầu và mốc về. `items` chỉ có dữ liệu cho nhân sự có quyền. Lượt đang mở có thể chưa có dòng lưu trong DB. |
+| POST `J/visits/{number}/progress` | KTV. `expectedRevision, completedWork, remainingWork, stopReason` bắt buộc. Ba trường chữ tối đa 2.000 ký tự. Tùy chọn `materialsNeeded` (2.000), `proposedAt` trong tương lai, `needs: [{productId,quantity}]` tối đa 100 SKU hoạt động khác nhau, mỗi lượng 1–1.000. | Ghi mốc dừng và thông báo. Công việc chuyển `RETURNING_TO_HQ`. |
+| POST `J/visits/{number}/return` | KTV. `expectedRevision, items: [{deviceId,disposition,note}]`. Mỗi serial đúng một dòng. `installed/unused/damaged/missing`. Thiếu/hỏng cần ghi chú, tối đa 1.000 ký tự. Khai đã lắp ngoài gợi ý cần ghi chú. Serial lỗi đã tháo chỉ nhận `damaged/missing`. | Ghi giờ về HQ và đóng các phiếu chưa xuất của lượt. Còn việc thì chuyển `WAITING_FOLLOW_UP`. Chấp nhận bảng kê rỗng khi thực tế không có serial. |
+| POST `J/visits/{number}/items/{device}/receive` | Admin. `device` là ID thiết bị kho. `expectedRevision, condition, evidence`. Chọn `good/damaged`, chứng từ bắt buộc tối đa 900 ký tự. | Ghi người nhận, mốc nhận, trạng thái và movement. Cho phép nhận trễ. Cùng Admin gửi lại biên nhận giống hệt trả 200. |
+| POST `J/assignment` | Admin. Từ `WAITING_FOLLOW_UP`, gửi hợp đồng phân công MF03-32 gồm KTV, loại dịch vụ hiện hành, ba mốc lịch, ghi chú và `expectedRevision`. | Kiểm lượt trước đã về, lịch, phạm vi và tồn SKU đã kê. Tạo lời mời `PENDING_ACCEPTANCE`, tăng `visitNumber` trên cùng công việc. KTV dùng `assignment-response` rồi `start`. |
+
+Lượt trước có thể đọc lại theo số lượt. `items` đã kê trả `deviceId, serial, disposition, note, issueMovementId, receiptMovementId, receiptEvidence, receivedAt, receivedById, receivedCondition`. Client hiển thị lịch sử khi có chứng từ. Số giờ và người ghi do Backend xác định. Sai trường trả 400, sai quyền 403, dòng thực nhận không tồn tại 404. Lịch, kho, revision hoặc chứng từ bị xung đột trả 409. Bảng kê không khớp hoặc điều kiện hoàn tốt không đạt trả 422. Gửi lặp cùng nội dung tiến độ/bảng kê của người có quyền giữ nguyên kết quả. [Luồng và bằng chứng](../business/MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-35)
+
 ### Maintenance schedule administration
 Admin-only `GET /api/maintenance-schedules` lists legacy device schedules. Electronic rental Zone reminders are excluded before pagination and counting. The endpoint supports page/pageSize and policy search; `GET /{id}` returns the schedule and creator/updater metadata. `POST` creates (expectedRevision0); `PUT /{id}` edits using current expectedRevision. Body: exactly one of `rentalDeviceAssignmentId` or `deviceType` (SENSOR/GATEWAY/UAV), required policy<=2000, intervalDays1..3650, future nextDueAt, active technicianId, enabled and expectedRevision. Eligibility follows recorded replacement successors while retaining the original schedule assignment. A current successor that has been returned, an ended contract, or missing active farm/current linked Owner is ineligible. `POST /{id}/disable` takes expectedRevision, works without rescheduling an overdue date and retains all history. No hard-delete endpoint. Stale revisions return409; invalid request400; ineligible technician/assignment422; missing schedule/assignment404. Current roles are checked on every operation, including when using an older JWT. Administrators create, edit and disable schedules at `/app/maintenance-schedules` and can open the occurrence history for the selected schedule.
 
