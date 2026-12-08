@@ -1,20 +1,76 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import SurveyPanel from '../src/components/app/SurveyPanel'
 import { api } from '../src/services/api'
 import FarmSurveys from '../src/components/app/FarmSurveys'
+import FarmSurveyDetailPage from '../src/pages/app/FarmSurveyDetailPage'
 
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+const dialogMethods = ['showModal', 'close'].map(name => [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)])
+afterEach(() => {
+  cleanup()
+  for (const [name, descriptor] of dialogMethods) {
+    if (descriptor) Object.defineProperty(HTMLDialogElement.prototype, name, descriptor)
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, name)
+  }
+  vi.restoreAllMocks()
+})
+
+function CurrentRoute() {
+  return <output aria-label="Current route">{useLocation().pathname}</output>
+}
 
 it('opens linked surveys from a farm without exposing survey editing', async () => {
-  vi.spyOn(api, 'request').mockImplementation(async path => path.includes('/survey-consultations')
-    ? { items: [{ id: 42, serviceNeed: 'Sensors' }], pagination: { totalItems: 1 } }
-    : { items: [{ id: 3, revision: 1, farmName: 'Rice farm' }], pagination: { totalItems: 1 } })
-  render(<FarmSurveys farmId={8} />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Tư vấn #42: Sensors' }))
-  await screen.findByRole('button', { name: 'Xem phiên bản 1' })
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  const survey = { id: 3, revision: 1, farmName: 'Rice farm', farmLocation: 'Can Tho', monitoringNeeds: 'Soil moisture',
+    zones: [{ id: 5, name: 'North', crop: 'Rice', installationLocation: 'Canal edge' }], images: [] }
+  const proposal = { id: 7, revision: 1, surveyId: 3, status: 'DEPOSIT_CONFIRMED', rentalMonths: 6,
+    lines: [{ surveyZoneId: 5, deviceType: 'Soil moisture sensor', quantity: 2, installationLocation: 'Canal edge' }] }
+  const page = items => ({ items, pagination: { totalItems: items.length, totalPages: 1, pageSize: 20 } })
+  const request = vi.spyOn(api, 'request').mockImplementation(async path => {
+    if (path === '/api/farms/8/survey-consultations') return page([{ id: 42, serviceNeed: 'Sensors' }])
+    if (path === '/api/consultations/42/surveys') return page([survey])
+    if (path === '/api/consultations/42/surveys/3') return survey
+    if (path === '/api/consultations/42/proposals') return page([proposal])
+    if (path === '/api/consultations/42/proposals/7') return proposal
+    throw new Error(`Unexpected API request: ${path}`)
+  })
+  render(<MemoryRouter initialEntries={['/app/farms?farmId=8']}>
+    <CurrentRoute />
+    <Routes><Route path="/app" element={<Outlet context={{ farmWorkspace: { farms: [{ id: 8, name: 'Rice farm' }] } }} />}>
+      <Route path="farms" element={<FarmSurveys farmId={8} />} />
+      <Route path="farms/:farmId/surveys/:consultationId" element={<FarmSurveyDetailPage />} />
+    </Route></Routes>
+  </MemoryRouter>)
+  const link = await screen.findByRole('link', { name: 'Mở hồ sơ khảo sát' })
+  expect(link.getAttribute('href')).toBe('/app/farms/8/surveys/42')
+  expect(link.tabIndex).toBe(0)
+  link.focus()
+  expect(document.activeElement).toBe(link)
+  fireEvent.click(link)
+  expect(await screen.findByRole('heading', { name: 'Khảo sát và hướng dẫn thiết bị · Yêu cầu #42' })).toBeTruthy()
+  expect(screen.getByLabelText('Current route').textContent).toBe('/app/farms/8/surveys/42')
+  expect(screen.getByText('Rice farm · xem các phiên bản khảo sát của AE và phương án thiết bị do Admin lập, duyệt.')).toBeTruthy()
+  expect(screen.getByRole('link', { name: '← Quay lại nông trại' }).getAttribute('href')).toBe('/app/farms?farmId=8')
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản 1' }))
+  const surveyDetail = await screen.findByRole('region', { name: 'Chi tiết khảo sát' })
+  expect(within(surveyDetail).getByRole('heading', { name: 'Phiên bản 1: Rice farm' })).toBeTruthy()
+  expect(within(surveyDetail).getByText('Soil moisture')).toBeTruthy()
+  expect(within(surveyDetail).getByText('North')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Chỉnh sửa bản khảo sát mới nhất' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Ghi nhận khảo sát' })).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: 'Xem phương án 1' }))
+  const proposalDialog = await screen.findByRole('dialog', { name: 'Chi tiết phương án · Phiên bản 1' })
+  expect(within(proposalDialog).getByText('#3')).toBeTruthy()
+  expect(within(proposalDialog).getByText('Soil moisture sensor')).toBeTruthy()
+  expect(within(proposalDialog).getByText('6 tháng')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Lập phương án' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Gửi yêu cầu lắp đặt' })).toBeNull()
+  expect(screen.queryByLabelText('Minh chứng hoặc mã tham chiếu xác nhận')).toBeNull()
+  expect(request).toHaveBeenCalledWith('/api/consultations/42/surveys/3')
+  expect(request).toHaveBeenCalledWith('/api/consultations/42/proposals/7', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+  expect(request.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
 })
 
 it('records structured survey information without inventing crop age or farm area', async () => {

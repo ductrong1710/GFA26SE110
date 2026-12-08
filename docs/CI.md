@@ -14,6 +14,28 @@ Push the resolved merge and workflow to activate CI. Manual dispatch requires th
 workflow on the repository default branch. Optionally require the `Lint, test and
 build` check in GitHub branch protection after its first run.
 
+## CI #96 fixture alignment (UNVERIFIED)
+
+Static review of commit `2feb9bd106aa73cc389bc8f5f2cf32c7963aa62e` aligns the four
+reported Vitest failures with the current UI. The geographic overview selector
+checks `North · 2 thiết bị`, retaining the five Leaflet overlays and Zone ID
+assertion. Both linked/unlinked proposal cases use the current deposit button
+label, retaining confirmation evidence, receipt images, revision and submission
+payload checks, with an explicit `confirm-plan` assertion.
+
+The farm survey fixture uses real `MemoryRouter` navigation and an `Outlet`
+providing `farmWorkspace`. It checks the survey link's href, tab index and focus,
+the resulting URL, AE survey details and the related proposal dialog, with no
+editing controls or write requests. Dialog browser APIs are supplied locally
+and restored after React cleanup; Router and page components are not mocked.
+
+Backend `docs/api/API.md` (linked survey access and proposal confirmations) and
+`docs/business/MF01_BUSINESS_WORKFLOWS.md` (survey workflow) were reviewed. These
+test-only changes preserve the existing UI, permissions and API contracts, so
+business workflow documentation does not need changes. No tests, lint, build,
+browser or Actions were run, and nothing was pushed. The supplied 386/390 result
+predates this patch; CI success and real keyboard interaction remain unverified.
+
 ## Component test browser APIs
 
 The paid-installation component fixture supplies `ResizeObserver` before each

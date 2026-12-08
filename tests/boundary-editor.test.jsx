@@ -131,7 +131,7 @@ test('geographic overview renders real sensors, route and accessible zone select
   const { container } = render(<GeographicFarmMap zones={zones} nodes={nodes} onSelect={onSelect}
     mission={{ targets: [{ sensorNodeId: 1 }, { sensorNodeId: 2 }], progress: { collectedTargets: 2 } }} />)
   expect(container.querySelectorAll('.leaflet-overlay-pane path').length).toBe(5)
-  fireEvent.click(screen.getByRole('button', { name: 'North' }))
+  fireEvent.click(screen.getByRole('button', { name: 'North · 2 thiết bị' }))
   expect(onSelect).toHaveBeenCalledWith(1)
 })
 function Editor({ parentBoundary }) {
