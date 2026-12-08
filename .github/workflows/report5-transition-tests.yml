@@ -3,7 +3,7 @@ name: Report 5 targeted transition tests
 on:
   push:
     branches: [test/report5-verification]
-    paths: ['.github/workflows/report5-transition-tests.yml', 'tests/FarmMonitoring.IntegrationTests/Report5*.cs']
+    paths: ['.github/workflows/report5-transition-tests.yml', 'tests/FarmMonitoring.IntegrationTests/Report5*.cs', 'tests/FarmMonitoring.UnitTests/Report5*.cs']
   workflow_dispatch:
 
 permissions:
@@ -69,7 +69,7 @@ jobs:
 
       - name: Run unit and PostgreSQL integration tests
         run: >-
-          dotnet test tests/FarmMonitoring.IntegrationTests/FarmMonitoring.IntegrationTests.csproj
+          dotnet test FarmMonitoring.slnx
           --filter FullyQualifiedName~Report5
           --configuration Release --no-build --no-restore
           --logger trx
