@@ -66,7 +66,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| BE | P1 | Todo | 17 | 2–4 giờ |
+| BE | P1 | Done | 17 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** POST `…/{id}/quantity-review`; `RentalStock.Balances` và `RentalStock.LockTypesAsync`.
 
@@ -78,6 +78,10 @@
 **Nghiệm thu.** Duyệt lượng chưa sinh movement hoặc `Issued`. Khi thiếu, hiện SKU và lượng khả dụng, không giữ một phần.
 
 **Kiểm thử hoặc bằng chứng.** Hai Admin duyệt cùng phiên bản và hai phiếu tranh đơn vị cuối trên PostgreSQL tạm. Đọc lại tồn qua cả hai workflow.
+
+**Hợp đồng cho FE.** Admin gửi `{expectedVersion,approve,reason}` đến `…/{id}/quantity-review`. Lấy `expectedVersion` từ bản đề nghị mới nhất trong `versions[]`. Sau khi trả, KTV gửi `{expectedVersion,reason,lines}` đến `…/{id}/versions` trên cùng phiếu. Đọc lý do trả, người duyệt và thời điểm từ `quantityReview` trên từng bản. Nếu gặp `409`, đọc thông báo thiếu kho hoặc tải lại phiên bản trước khi quyết định tiếp.
+
+**Kiểm chứng 08/12/2026.** Nhóm `ServiceMaterialRequestTests` đạt 4/4 qua HTTP trên PostgreSQL tạm với TestMailbox. Hai Admin cùng duyệt một bản chỉ ghi một quyết định. Hai job tranh SKU cuối chỉ giữ đủ cho một phiếu. Danh mục thuê MF01 và tồn Admin đã phản ánh lượng giữ, các serial vẫn ở kho và chưa có movement. Đã đọc lại lý do trả trên bản cũ sau khi bản sửa được duyệt.
 
 <a id="mf03-19"></a>
 

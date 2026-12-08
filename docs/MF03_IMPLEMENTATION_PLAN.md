@@ -81,7 +81,7 @@
 | [MF03-15](mf03/phase-03-service-job.md#mf03-15) | 3 | Test | Khóa quy tắc hiện hành từ plan đến đóng job | P0 | Done | 13, 14 |
 | [MF03-16](mf03/phase-04-materials.md#mf03-16) | 4 | DB | Lưu phiếu vật tư, quyết định và nguồn movement | P1 | Done | 01 |
 | [MF03-17](mf03/phase-04-materials.md#mf03-17) | 4 | BE | Tạo, đọc và lưu lịch sử yêu cầu theo job | P1 | Done | 16 |
-| [MF03-18](mf03/phase-04-materials.md#mf03-18) | 4 | BE | Duyệt hoặc trả lượng và giữ tồn dùng chung | P1 | Todo | 17 |
+| [MF03-18](mf03/phase-04-materials.md#mf03-18) | 4 | BE | Duyệt hoặc trả lượng và giữ tồn dùng chung | P1 | Done | 17 |
 | [MF03-19](mf03/phase-04-materials.md#mf03-19) | 4 | BE | Khai serial và duyệt xuất nguyên tử | P1 | Todo | 18 |
 | [MF03-20](mf03/phase-04-materials.md#mf03-20) | 4 | BE | Giải phóng lượng giữ và đối soát khi job thay đổi | P1 | Todo | 18, 19 |
 | [MF03-21](mf03/phase-04-materials.md#mf03-21) | 4 | FE | Form yêu cầu vật tư của KTV | P1 | Todo | 17–19 |
@@ -116,7 +116,8 @@
 | GET/POST `J/reports`; GET `J/reports/{id}`; POST `J/confirm-operation`, `J/approve`, `J/return` | Report/ảnh hoặc quyết định trên report ID + revision → kết quả theo job | KTV/Owner/Admin | Hiện có |
 | GET `J/replacement-options` | Job và loại thiết bị → ứng viên legacy | KTV/Admin | Hiện có; lệnh thay trực tiếp bị chặn |
 | POST `M`, GET `M` và `M/{id}` | Khóa gửi, lý do và các dòng `productId/quantity` → phiếu, danh sách phân trang và lịch sử | KTV được giao tạo, Admin hoặc KTV được giao đọc | Hiện có · MF03-17 |
-| POST `M/{id}/quantity-review`, `…/serials`, `…/issue-review`, `…/cancel` | Phiên bản, quyết định, serial → giữ lượng, xuất hoặc giải phóng | KTV/Admin theo bước | Đề xuất |
+| POST `M/{id}/quantity-review`, `M/{id}/versions` | Phiên bản đề nghị, quyết định hoặc nội dung sửa → giữ lượng, trả hoặc nộp lại cùng phiếu | Admin duyệt/trả, KTV được giao sửa | Hiện có · MF03-18 |
+| POST `M/{id}/serials`, `…/issue-review`, `…/cancel` | Phiên bản, serial, quyết định → xuất hoặc giải phóng | KTV/Admin theo bước | Đề xuất |
 | GET `F/return-visit-suggestion` | Khoảng tìm và ngữ cảnh → ngày gợi ý hoặc `needsScheduling` | Actor đủ quyền theo Installation Job | Đề xuất |
 | POST `F/trip/schedule`, `F/trip/revise-schedule` | Lịch hoặc quyết định trả và revision → kết quả lịch bổ sung | Admin trong luồng lắp | Hiện có |
 
