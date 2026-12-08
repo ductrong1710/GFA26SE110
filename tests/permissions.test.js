@@ -14,6 +14,7 @@ const expectedModules = {
 }
 const contextualRouteRoles = {
   notifications: HUMAN_ROLES,
+  'device-incidents/new': [ROLES.FARM_OWNER],
   'missions/create': [ROLES.FARM_OWNER],
   'sensor-data/compare-zones': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR],
   'zone-expansions/:id': [ROLES.FARM_OWNER, ROLES.ADMINISTRATOR, ROLES.AGRICULTURAL_ENGINEER],

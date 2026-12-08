@@ -1,13 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import DeviceIncidentsPage from '../src/pages/app/DeviceIncidentsPage'
 import { api } from '../src/services/api'
 import { PERMISSIONS as P } from '../src/config/permissions'
 
-const auth = vi.hoisted(() => ({ owner: true, manage: false }))
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: permission => auth.owner && permission === P.INCIDENTS_CREATE || auth.manage && permission === P.SERVICE_JOBS_MANAGE }) }))
-afterEach(() => { cleanup(); vi.restoreAllMocks(); auth.owner = true; auth.manage = false })
+const auth = vi.hoisted(() => ({ owner: true, manage: false, userId: 1 }))
+vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: auth.userId }, activeRole: auth.owner ? 'FARM_OWNER' : 'ADMINISTRATOR',
+  can: permission => auth.owner && permission === P.INCIDENTS_CREATE || auth.manage && permission === P.SERVICE_JOBS_MANAGE }) }))
+afterEach(() => { cleanup(); vi.restoreAllMocks(); auth.owner = true; auth.manage = false; auth.userId++; sessionStorage.clear() })
 const incident = { id: 1, farmId: 8, rentalDeviceAssignmentId: 44, deviceCode: 'SN-42', description: 'No signal', reportedAt: '2026-10-29T00:00:00Z', status: 'OPEN', reporterId: 9, missionId: null, images: [{ contentType: 'image/png', dataBase64: 'aGVsbG8=' }] }
 const reportable = '/api/device-incidents/reportable-contracts'
 const legacyDevice = { id: 44, uavId: 2, serial: 'SN-42', name: 'UAV', installationLocation: 'Canal edge', farmId: 8, kind: 'LEGACY' }
@@ -23,7 +24,15 @@ function mockApi(fail = false) {
     return { items: [incident], pagination: { totalItems: 1 } }
   })
 }
-function mount(url = '/app/device-incidents') { render(<MemoryRouter initialEntries={[url]}><DeviceIncidentsPage /></MemoryRouter>) }
+function mount(url = auth.owner ? '/app/device-incidents/new' : '/app/device-incidents') {
+  const router = createMemoryRouter([
+    { path: '/app/device-incidents', element: <DeviceIncidentsPage /> },
+    { path: '/app/device-incidents/new', element: <DeviceIncidentsPage create /> },
+    { path: '/app/device-incidents/:id', element: <DeviceIncidentsPage /> },
+  ], { initialEntries: [url] })
+  render(<RouterProvider router={router} />)
+  return router
+}
 const activeFarm = { id: 8, name: 'North farm', isActive: true }
 function farmCatalog(items) {
   return vi.spyOn(api, 'get').mockImplementation(async path => ({ items: path === '/api/farms' ? items : [], pagination: { totalPages: 1 } }))
@@ -90,10 +99,10 @@ it.each([
   const request = mockApi()
   const normal = request.getMockImplementation()
   request.mockImplementation((path, options) => path === '/api/missions/13' ? Promise.reject(new Error('Access denied')) : normal(path, options))
-  mount('/app/device-incidents' + (missionId ? '?missionId=' + missionId : ''))
-  changeSource('farm')
+  mount('/app/device-incidents/new' + (missionId ? '?missionId=' + missionId : ''))
+  if (missionId !== 'bad') changeSource('farm')
   await screen.findByText(message)
-  expect(screen.getByRole('button', { name: 'Report incident' }).disabled).toBe(true)
+  expect(screen.queryByRole('button', { name: 'Report incident' })?.disabled ?? true).toBe(true)
   expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(0)
 })
 it('clears source identities and preserves the description when switching back to equipment', async () => {
@@ -119,7 +128,7 @@ it('shows a resolved incident without offering another service job', async () =>
   vi.spyOn(api, 'get').mockResolvedValue({ items: [], pagination: { totalPages: 1 } })
   vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/1') ? resolved : { items: [resolved], pagination: { totalItems: 1 } })
   mount()
-  fireEvent.click(await screen.findByRole('button', { name: 'Open incident #1' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Open incident #1' }))
   await screen.findByAltText('Evidence image 1')
   expect(screen.queryByRole('button', { name: 'Create service job' })).toBeNull()
 })
@@ -164,7 +173,7 @@ it('reuses the key after a timeout and sends UTC and the observed zone independe
   expect(submissions[0]).toEqual({ rentalDeviceAssignmentId: 44, reportedZoneId: 51, description: 'No signal', detectedAt: '2025-01-09T17:15:00.000Z',
     symptomCode: 'ABNORMAL_DATA', reportedImpact: 'Tưới chậm', images: [], clientRequestId: expect.stringMatching(/^[0-9a-f]{32}$/) })
   expect(submissions[1]).toEqual(submissions[0])
-  expect(screen.getByLabelText('Tác động ghi nhận').value).toBe('')
+  expect(screen.queryByLabelText('Tác động ghi nhận')).toBeNull()
 })
 
 it('preserves field errors and conflicts and issues a new key for edited content', async () => {
@@ -269,7 +278,7 @@ it('keeps the owner draft after rejection', async () => {
 })
 it('lets administrators read incident details without reporting or rental lookups', async () => {
   auth.owner = false; const request = mockApi(); mount()
-  fireEvent.click(await screen.findByRole('button', { name: 'Open incident #1' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Open incident #1' }))
   expect(await screen.findByAltText('Evidence image 1')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Report incident' })).toBeNull()
   expect(request.mock.calls.some(([path]) => path.startsWith(reportable))).toBe(false)
@@ -331,4 +340,70 @@ it('submits the canonical stock serial and clears device selection when switchin
   await screen.findByText(sent)
   expect(request).toHaveBeenCalledWith('/api/device-incidents', { method: 'POST', toast: false,
     body: { clientRequestId: expect.any(String), rentalContractId: 9, stockSerialId: 44, description: 'No signal', images: [] } })
+})
+
+it('keeps separate drafts and photos when switching farms and users', async () => {
+  mockApi()
+  farmCatalog([activeFarm, { ...activeFarm, id: 9, name: 'West farm' }])
+  const router = mount()
+  changeSource('farm')
+  await screen.findByRole('option', { name: activeFarm.name })
+  const farm = screen.getByLabelText('Nông trại')
+  const description = screen.getByLabelText('Incident description')
+  fireEvent.change(farm, { target: { value: '8' } })
+  fireEvent.change(description, { target: { value: 'North draft' } })
+  fireEvent.change(screen.getByLabelText('Add evidence images'), { target: { files: [new File(['private'], 'farm.png', { type: 'image/png' })] } })
+  await screen.findByAltText('Evidence image 1')
+  fireEvent.change(farm, { target: { value: '9' } })
+  expect(description.value).toBe('')
+  expect(screen.queryByAltText('Evidence image 1')).toBeNull()
+  fireEvent.change(description, { target: { value: 'West draft' } })
+  fireEvent.change(farm, { target: { value: '8' } })
+  expect(description.value).toBe('North draft')
+  expect(screen.getByAltText('Evidence image 1')).toBeTruthy()
+  expect(Object.values(sessionStorage).join('')).not.toContain(btoa('private'))
+  cleanup()
+  router.dispose()
+  auth.userId++
+  mount()
+  expect(screen.getByLabelText('Incident description').value).toBe('')
+  expect(screen.queryByAltText('Evidence image 1')).toBeNull()
+})
+
+it('reads only the requested detail and clears it before resolving a different URL', async () => {
+  const request = mockApi()
+  const unavailable = Promise.withResolvers()
+  request.mockImplementation(path => path.endsWith('/1') ? Promise.resolve(incident) : unavailable.promise)
+  const router = mount('/app/device-incidents/1?page=2')
+  await screen.findByAltText('Evidence image 1')
+  expect(screen.getByRole('link', { name: 'Sự cố thiết bị' }).getAttribute('href')).toBe('/app/device-incidents?page=2')
+  await act(() => router.navigate('/app/device-incidents/42'))
+  expect(screen.queryByAltText('Evidence image 1')).toBeNull()
+  expect(screen.getByText('Đang tải…')).toBeTruthy()
+  await act(() => unavailable.reject(Object.assign(new Error(), { status: 404 })))
+  await screen.findByText('Không tìm thấy hồ sơ sự cố.')
+  await act(() => router.navigate('/app/device-incidents/invalid'))
+  expect(screen.getByText('Mã hồ sơ sự cố không hợp lệ.')).toBeTruthy()
+  expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/device-incidents/1', '/api/device-incidents/42'])
+})
+
+it.each([
+  ['contractId=6&assignmentId=44', { id: 6, farmId: 8 }, { rentalDeviceAssignmentId: 44 }, '/app/rental-contracts?contractId=6'],
+  ['electronicRentalId=73', { id: 6, farmId: 8, electronicRentalId: 73 }, { rentalContractId: 6, stockSerialId: 44 }, '/app/rental-contracts/electronic/73'],
+])('resolves a rental entry against the authorized catalog (%s)', async (search, row, source, parent) => {
+  const request = mockApi()
+  const normal = request.getMockImplementation()
+  api.get.mockImplementation(async path => ({ items: path === reportable ? [row] : [], pagination: { totalPages: 1 } }))
+  request.mockImplementation((path, options) => path.endsWith('/devices')
+    ? Promise.resolve({ ...row, devices: [legacyDevice] }) : normal(path, options))
+  mount('/app/device-incidents/new?' + search)
+  await screen.findByRole('option', { name: /SN-42/ })
+  const device = screen.getByLabelText('Assigned device')
+  if (row.electronicRentalId) fireEvent.change(device, { target: { value: '44' } })
+  else expect(device.disabled).toBe(true)
+  expect(screen.getByRole('link', { name: /Hợp đồng/ }).getAttribute('href')).toBe(parent)
+  fireEvent.change(screen.getByLabelText('Incident description'), { target: { value: 'Check device' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Report incident' }))
+  await screen.findByText(sent)
+  expect(request).toHaveBeenCalledWith('/api/device-incidents', expect.objectContaining({ method: 'POST', body: expect.objectContaining(source) }))
 })

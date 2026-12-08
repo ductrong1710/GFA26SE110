@@ -85,7 +85,7 @@ export async function verifyRepair({ browser, request, baseURL, origin, owner, s
   expect(devices.map(row => row.kind)).toEqual(expect.arrayContaining(['UAV', 'UAV_GATEWAY', 'SENSOR', 'SENSOR_GATEWAY']))
   const device = devices.find(row => row.kind === 'UAV')
   expect(device.status).toBe('OFFLINE')
-  await owner.goto('/app/device-incidents')
+  await owner.goto('/app/device-incidents/new')
   const contractPicker = owner.getByRole('combobox', { name: 'Rental contract' })
   await contractPicker.selectOption(String(contract.id))
   await screenshot(owner, '01-contract', contractPicker)
@@ -102,7 +102,7 @@ export async function verifyRepair({ browser, request, baseURL, origin, owner, s
   const technician = await staff(technicianEmail, technicianPassword)
   try {
     await admin.page.goto('/app/device-incidents')
-    await admin.page.getByRole('button', { name: 'Open incident #' + incidentId, exact: true }).click()
+    await admin.page.getByRole('link', { name: 'Open incident #' + incidentId, exact: true }).click()
     const detail = admin.page.getByRole('region', { name: 'Device incident #' + incidentId, exact: true })
     await expect(detail.getByText(/Hợp đồng #/)).toContainText(device.serial)
     await screenshot(admin.page, '04-admin', detail.getByRole('heading'))
@@ -124,7 +124,7 @@ export async function verifyRepair({ browser, request, baseURL, origin, owner, s
     await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(appointment.getTime()))
     await completeService(owner, admin.page, technician.page, jobId, 1, 'Loose power connector', 'Reseat and check the power connector')
     await owner.goto('/app/device-incidents')
-    await owner.getByRole('button', { name: 'Open incident #' + incidentId, exact: true }).click()
+    await owner.getByRole('link', { name: 'Open incident #' + incidentId, exact: true }).click()
     await expect(owner.getByRole('region', { name: 'Device incident #' + incidentId, exact: true }).getByText('Resolved', { exact: true })).toBeVisible()
   } finally {
     await Promise.all([admin.ctx.close(), technician.ctx.close()])

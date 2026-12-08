@@ -154,7 +154,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| FE | P0 | Partial | 06 | 2–4 giờ |
+| FE | P0 | Done | 06 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** `src/App.jsx`, `src/config/appRoutes.js`, trang incident, các điểm vào Farm/Zone/thiết bị/Mission và `ConsultationDraftGuard.jsx`.
 
@@ -166,6 +166,17 @@
 **Nghiệm thu.** Dán URL, refresh, Back hoặc đổi Farm vẫn hiện đúng hồ sơ; người dùng tiếp theo không thấy draft hay ảnh của người trước.
 
 **Kiểm thử hoặc bằng chứng.** Test điều hướng trực tiếp, ID không tồn tại, đổi vai trò, rời trang có draft và gửi xong. Kiểm bằng Edge ở 1440/768/390 px.
+
+**Kết quả ngày 08/12/2026.** Danh sách, form mới và chi tiết có URL riêng. Biên nhận mở đúng hồ sơ sau khi kiểm quyền đọc. Breadcrumb giữ trang danh sách hoặc ngữ cảnh nguồn. Bản nháp trong thẻ được tách theo người dùng, vai trò và nguồn. Quay lại trong ứng dụng lấy lại cả ảnh. Sau khi tải lại, chủ vườn chọn lại ảnh hoặc xác nhận dùng các ảnh hiện có. Gửi thành công xóa bản nháp đang báo.
+
+| Kiểm chứng | Kết quả |
+|---|---|
+| Vitest với API fixture | 40/40 ca ở `device-incidents`, `evidence-images`, `rental-contracts` và `electronic-rentals`. Kiểm link Mission cũ, hai nguồn hợp đồng, vùng dữ liệu riêng khi đổi Farm/người, URL không hợp lệ, chi tiết đang tải, số trang khi quay lại và ca hồi quy gửi báo cáo. |
+| Quyền và dữ liệu Farm | 14/14 ca Node trong `tests/permissions.test.js` và `tests/farm-workspace.test.js`. Route tạo dành cho Owner, route đọc áp dụng quyền xem sự cố. |
+| Edge với API thật | `e2e/farm-incident.spec.js` đạt 1/1 với PostgreSQL tạm và SMTP loopback. Kiểm Owner/Admin trên 1440/768/390 px, Back và reload với bản nháp có ảnh, biên nhận sau retry, chi tiết sau reload, quay về đúng Zone, mất quyền đọc và ID không tồn tại. Đăng xuất rồi đăng nhập bằng Owner thứ hai trên cùng thẻ cho form trống. Phản hồi `503` khi tải Farm và việc cắt phản hồi POST đầu tiên do kịch bản mô phỏng. |
+| Rà giao diện | Đã sửa khoảng cách trong hộp cảnh báo. Ảnh trước sửa ở `.local/mf03-07/guard-before.png`. Ảnh hai vai trò, biên nhận mobile và hộp cảnh báo sau sửa nằm trong `.local/mf03-07/evidence/` của FE. |
+
+Các ca Edge ở bước này tập trung vào báo theo Farm và điểm vào Zone. Nghiệm thu đủ các nguồn với dữ liệu thật thuộc MF03-08.
 
 <a id="mf03-08"></a>
 

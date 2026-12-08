@@ -157,6 +157,7 @@ export default function ElectronicRentalDetailPage() {
 }
 
 function ElectronicRentalDetail({ contractId, orderCode }) {
+  const { can } = useAuth()
   const { state } = useLocation()
   const endpoint = root + '/' + contractId
   const [confirmed, setConfirmed] = useState(false)
@@ -225,6 +226,8 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
       <SectionCard title={row.snapshot.farmName} actions={<StatusBadge status={row.status} label={labels[row.status]} />}>
         <p>HĐ-{row.id} · {row.snapshot.address}</p>
         <ContractProgress row={row} />
+        {!orderCode && row.status === 'ACTIVE' && can(P.INCIDENTS_CREATE) &&
+          <Link to={'/app/device-incidents/new?electronicRentalId=' + row.id}>Báo sự cố thiết bị thuê</Link>}
       </SectionCard>
       {(row.acceptanceId || current || row.canCancel) && <SectionCard title="Thanh toán đợt 2 · Tiền thuê còn lại">
         <ApiState vietnamese {...pay} />

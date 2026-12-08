@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { useAuth } from '../../context/AuthContext'
@@ -17,14 +18,24 @@ export default function RentalContractsPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const query = useApiQuery(`rental-contracts:${page}`, signal => api.request('/api/rental-contracts', { query: { page }, signal }))
+  const [params, setParams] = useSearchParams()
+  const linkedId = params.get('contractId')
+  useEffect(() => {
+    if (!/^[1-9]\d*$/.test(linkedId)) return
+    const controller = new AbortController()
+    open(linkedId, controller.signal)
+    return () => controller.abort()
+  }, [linkedId])
   function select(row) {
     setSelected(row)
     setValues({ action: row.status === 'DRAFT' ? 'activate' : 'extend', startAt: vietnamDateTimeInput(row.startAt), note: '', endAt: '', devicesReturned: false })
   }
-  async function open(id) {
+  async function open(id, signal) {
     setPending(true); setError(''); setNotice(''); setSelected(null)
-    try { select(await api.request(`/api/rental-contracts/${id}`)) }
-    catch (err) { setError(err.message) } finally { setPending(false) }
+    try {
+      const row = await api.request(`/api/rental-contracts/${id}`, { signal })
+      if (!signal?.aborted) select(row)
+    } catch (err) { if (!signal?.aborted) setError(err.message) } finally { if (!signal?.aborted) setPending(false) }
   }
   async function decide(event) {
     event.preventDefault(); if (pending) return
@@ -54,7 +65,9 @@ export default function RentalContractsPage() {
       <dl><dt>Farm</dt><dd>#{selected.farmId}</dd><dt>Farm Owner</dt><dd>#{selected.ownerId}</dd><dt>Installation job</dt><dd>#{selected.installationJobId}</dd>
         <dt>Rental start</dt><dd>{displayTime(selected.startAt)}</dd><dt>Rental end</dt><dd>{displayTime(selected.endAt)}</dd></dl>
       <h3>Assigned devices</h3><ul>{selected.devices.map(device => <li key={device.id}><strong>{device.code} · {device.name}</strong>
-        <p>{device.installationLocation}</p><p>{device.returnedAt ? `Returned ${displayTime(device.returnedAt)}` : 'Assigned to this contract'}</p></li>)}</ul>
+        <p>{device.installationLocation}</p><p>{device.returnedAt ? `Returned ${displayTime(device.returnedAt)}` : 'Assigned to this contract'}</p>
+        {can(P.INCIDENTS_CREATE) && !device.returnedAt && selected.status !== 'ENDED' &&
+          <Link to={`/app/device-incidents/new?contractId=${selected.id}&assignmentId=${device.id}`}>Báo sự cố thiết bị {device.code}</Link>}</li>)}</ul>
       {can(P.RENTALS_MANAGE) && ['DRAFT', 'ACTIVE', 'EXPIRED'].includes(selected.status) && <form className="management-form" onSubmit={decide} aria-label="Manage rental contract">
         <fieldset disabled={pending} className="management-form"><legend>Manage contract</legend>
           <label>Contract action<select {...field('action')}>
@@ -74,7 +87,8 @@ export default function RentalContractsPage() {
     {query.data?.items?.length > 0 && <DataTable caption="Hợp đồng luồng lịch sử" loading={query.loading} rows={query.data?.items ?? []} columns={[
       { key: 'id', header: 'Contract' }, { key: 'farmId', header: 'Farm' }, { key: 'startAt', header: 'Rental start', render: displayTime },
       { key: 'endAt', header: 'Rental end', render: displayTime }, { key: 'status', header: 'Status', render: value => <StatusBadge status={value} /> },
-      { key: 'action', header: 'Action', render: (_, row) => <button disabled={pending} onClick={() => open(row.id)}>Open contract #{row.id}</button> },
+      { key: 'action', header: 'Action', render: (_, row) => <button disabled={pending}
+        onClick={() => linkedId && Number(linkedId) !== row.id ? setParams({ contractId: row.id }) : open(row.id)}>Open contract #{row.id}</button> },
     ]} footer={query.data?.pagination.totalItems > 0 && <TablePagination page={page} totalPages={query.data.pagination.totalPages} pageSize={query.data.pagination.pageSize}
       totalItems={query.data.pagination.totalItems} onPageChange={setPage} disabled={query.loading} label="Rental contracts table pagination" />} />}
   </>

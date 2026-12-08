@@ -10,7 +10,7 @@ export async function repairDevice(owner, admin, technician, contractId, uav, te
   const incidentId = Number(heading.match(/#(\d+)/)[1])
   const incidentButton = 'Open incident #' + incidentId
   await admin.getByRole('link', { name: 'Device incidents', exact: true }).click()
-  await admin.getByRole('button', { name: incidentButton, exact: true }).click()
+  await admin.getByRole('link', { name: incidentButton, exact: true }).click()
   await admin.getByRole('combobox', { name: 'Service type' }).selectOption('REPAIR')
   await admin.getByRole('combobox', { name: 'Technician' }).selectOption(String(technicianId))
   const day = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)
@@ -19,7 +19,7 @@ export async function repairDevice(owner, admin, technician, contractId, uav, te
   await admin.getByRole('button', { name: 'Create service job' }).click()
   const receipt = await admin.getByText(/Service job #\d+ created/).innerText()
   const jobId = Number(receipt.match(/#(\d+)/)[1])
-  await admin.getByRole('button', { name: incidentButton, exact: true }).click()
+  await admin.reload()
   await expect(admin.getByRole('link', { name: 'View service job #' + jobId })).toBeVisible()
   await expect(admin.getByRole('button', { name: 'Create service job' })).toHaveCount(0)
   for (const cycle of [1, 2]) {
@@ -28,8 +28,7 @@ export async function repairDevice(owner, admin, technician, contractId, uav, te
       await admin.getByLabel('Assignment note').fill('Owner reported the connector fault again')
       await admin.getByRole('button', { name: 'Reopen service work', exact: true }).click()
       await expect(admin.getByRole('region', { name: 'Service job #' + jobId, exact: true }).getByText('REOPENED', { exact: true })).toBeVisible()
-      await owner.reload()
-      await owner.getByRole('button', { name: incidentButton, exact: true }).click()
+      await owner.goto('/app/device-incidents/' + incidentId)
       await expect(owner.getByRole('region', { name: heading, exact: true }).getByText('Open', { exact: true })).toBeVisible()
     }
     const replacement = cycle === 2 ? spare : null
@@ -37,7 +36,7 @@ export async function repairDevice(owner, admin, technician, contractId, uav, te
     await completeService(owner, admin, technician, jobId, cycle, 'Loose terminal at dock', work, replacement)
     if (replacement) await expect(admin.getByRole('region', { name: 'Device replacement history' }).getByText(uav.code + ' → ' + spare.code)).toBeVisible()
     await owner.getByRole('link', { name: 'Device incidents', exact: true }).click()
-    await owner.getByRole('button', { name: incidentButton, exact: true }).click()
+    await owner.getByRole('link', { name: incidentButton, exact: true }).click()
     await expect(owner.getByRole('region', { name: heading, exact: true }).getByText('Resolved', { exact: true })).toBeVisible()
   }
   await admin.goto('/app/dashboard')

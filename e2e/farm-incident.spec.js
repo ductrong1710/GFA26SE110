@@ -30,7 +30,8 @@ test('an owner without a rental reports a farm incident and an administrator rea
   const owner = await signIn(email)
   const route = '/app/device-incidents'
   async function openAs(tab, session) {
-    await tab.addInitScript(value => localStorage.setItem('smartfarm.api.session', JSON.stringify(value)), session)
+    await tab.goto('/dang-nhap')
+    await tab.evaluate(value => localStorage.setItem('smartfarm.api.session', JSON.stringify(value)), session)
     await tab.goto(route)
   }
   async function capture(tab, name) {
@@ -41,6 +42,9 @@ test('an owner without a rental reports a farm incident and an administrator rea
   const farmField = page.getByRole('combobox', { name: /^Nông trại/ })
   const submit = page.getByRole('button', { name: 'Report incident', exact: true })
   await openAs(page, owner)
+  const listCrumb = tab => tab.getByRole('navigation', { name: 'Đường dẫn' }).getByRole('link', { name: 'Sự cố thiết bị' })
+  const createLink = page.getByRole('link', { name: 'Báo sự cố', exact: true })
+  await createLink.click()
   await expect(page.getByText('Không có hợp đồng đủ điều kiện báo sự cố.')).toBeVisible()
   const farmRequest = Promise.withResolvers()
   await page.route(url => url.origin === baseURL && url.pathname === '/api/farms', route => farmRequest.resolve(route), { times: 1 })
@@ -70,6 +74,11 @@ test('an owner without a rental reports a farm incident and an administrator rea
     for (const width of [1440, 768, 390]) {
       await page.setViewportSize({ width, height: 900 })
       await adminPage.setViewportSize({ width, height: 900 })
+      if (width !== 1440) {
+        await listCrumb(page).click()
+        await createLink.click()
+        await expect(page.getByLabel('Incident description')).toHaveValue('')
+      }
       await source.selectOption('device')
       await source.selectOption('farm')
       await farmField.selectOption(String(farm.id))
@@ -97,11 +106,28 @@ test('an owner without a rental reports a farm incident and an administrator rea
       await page.getByLabel('Loại triệu chứng').selectOption('DATA_LOSS')
       await page.getByLabel('Tác động ghi nhận').fill('Chậm tưới ' + width)
       if (width === 1440) {
-        await page.getByLabel('Add evidence images').setInputFiles({
+        const photo = {
           name: 'sensor.png', mimeType: 'image/png',
           buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jCfoAAAAASUVORK5CYII=', 'base64'),
-        })
+        }
+        await page.getByLabel('Add evidence images').setInputFiles(photo)
         await expect(page.getByRole('form', { name: 'Report device incident' }).getByAltText('Evidence image 1')).toBeVisible()
+        await listCrumb(page).click()
+        await expect(page.getByRole('dialog')).toBeVisible()
+        await capture(page, 'owner-draft-guard')
+        await page.getByRole('button', { name: 'Tiếp tục nhập' }).click()
+        await expect(description).toHaveValue(message)
+        await listCrumb(page).click()
+        await page.getByRole('button', { name: 'Rời hồ sơ' }).click()
+        await page.goBack()
+        await expect(description).toHaveValue(message)
+        await expect(page.getByAltText('Evidence image 1')).toBeVisible()
+        await page.reload()
+        await expect(description).toHaveValue(message)
+        await expect(submit).toBeDisabled()
+        await expect(page.getByText(/Chọn lại 1 ảnh/)).toBeVisible()
+        await page.getByLabel('Add evidence images').setInputFiles(photo)
+        await expect(page.getByAltText('Evidence image 1')).toBeVisible()
       }
       await zone.scrollIntoViewIfNeeded()
       await capture(page, 'owner-farm-' + width)
@@ -118,6 +144,8 @@ test('an owner without a rental reports a farm incident and an administrator rea
         await expect(page.getByText('Chưa xác nhận được kết quả gửi. Hãy thử lại với cùng nội dung.')).toBeVisible()
         await expect(zone).toHaveValue(String(zoneId))
         await expect(description).toHaveValue(message)
+        await page.reload()
+        await expect(description).toHaveValue(message)
       }
       const saved = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/api/device-incidents'))
       await submit.click()
@@ -131,15 +159,17 @@ test('an owner without a rental reports a farm incident and an administrator rea
       expect(record.symptomCode).toBe('DATA_LOSS')
       const receipt = page.getByText('Đã gửi báo cáo sự cố #' + id + '.')
       await expect(receipt).toBeVisible()
+      await expect(page).toHaveURL(new RegExp('/app/device-incidents/' + id + '$'))
       if (width === 390) {
         await receipt.scrollIntoViewIfNeeded()
         await capture(page, 'owner-receipt-390')
       }
 
       if (width === 1440) await openAs(adminPage, admin)
-      else await adminPage.reload()
+      else await listCrumb(adminPage).click()
       await expect(adminPage.getByLabel('Cách báo sự cố')).toHaveCount(0)
-      await adminPage.getByRole('button', { name: 'Open incident #' + id, exact: true }).click()
+      await adminPage.getByRole('link', { name: 'Open incident #' + id, exact: true }).click()
+      await adminPage.reload()
       const heading = adminPage.getByRole('heading', { name: 'Device incident #' + id, exact: true })
       await expect(heading).toBeVisible()
       const detail = adminPage.getByRole('region', { name: 'Device incident #' + id, exact: true })
@@ -152,6 +182,17 @@ test('an owner without a rental reports a farm incident and an administrator rea
       await heading.scrollIntoViewIfNeeded()
       await capture(adminPage, 'admin-open-' + width)
     }
+    await page.goto('/app/farms')
+    await page.getByRole('link', { name: 'Báo sự cố tại khu vực' }).click()
+    await expect(farmField).toHaveValue(String(farm.id))
+    const linkedZone = page.getByRole('combobox', { name: /^Khu vực quan sát/ })
+    await expect(linkedZone).toHaveValue(String(zoneId))
+    await linkedZone.locator('option:checked').waitFor({ state: 'attached' })
+    await expect(linkedZone).toBeEnabled()
+    await page.getByRole('link', { name: 'Khu vực #' + zoneId, exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Khu tưới số 1', exact: true })).toHaveAttribute('aria-current', 'true')
+    await page.getByRole('link', { name: 'Báo sự cố tại nông trại' }).click()
+    await expect(submit).toBeEnabled()
     const remove = await request.delete(membersUrl + '/' + userId, { headers })
     expect(remove.ok()).toBe(true)
     await page.getByLabel('Incident description').fill('Chưa gửi do mất quyền')
@@ -160,9 +201,31 @@ test('an owner without a rental reports a farm incident and an administrator rea
     await expect(page.getByText('Bạn chưa có nông trại đang hoạt động để báo sự cố.')).toBeVisible()
     await expect(submit).toBeDisabled()
     await expect(page.getByLabel('Incident description')).toHaveValue('Chưa gửi do mất quyền')
-    await adminPage.goto('/app/dashboard')
-    await adminPage.goBack()
-    await expect(adminPage.getByRole('button', { name: /Open incident/ })).toHaveCount(3)
+    await listCrumb(page).click()
+    await page.getByRole('button', { name: 'Rời hồ sơ' }).click()
+    await page.goto(route + '/1')
+    await expect(page.getByText('Bạn không có quyền xem hồ sơ sự cố này.')).toBeVisible()
+    await expect(page.getByText('Chậm tưới 1440')).toHaveCount(0)
+    await adminPage.goto(route + '/2147483647')
+    await expect(adminPage.getByText('Không tìm thấy hồ sơ sự cố.')).toBeVisible()
+    await listCrumb(adminPage).click()
+    await expect(adminPage.getByRole('link', { name: /Open incident/ })).toHaveCount(3)
+    // Sign out on the same tab that holds the first owner's unsent farm draft.
+    await page.getByRole('button', { name: /^Account:/ }).click()
+    await page.getByRole('button', { name: 'Đăng xuất' }).click()
+    await expect(page).toHaveURL(/\/dang-nhap$/)
+    expect(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('smartfarm.incident-draft:')))).toHaveLength(0)
+    const otherEmail = 'second-incident-owner@example.test'
+    const other = await postFixtureAccount(request, origin + '/api/users', { headers, data: { email: otherEmail, password, fullName: 'Second Owner', roles: ['FarmOwner'] } })
+    expect(other.status()).toBe(201)
+    await page.getByLabel('Email', { exact: true }).fill(otherEmail)
+    await page.locator('input[name=password]').fill(password)
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
+    await expect(page).toHaveURL(/\/app\/dashboard$/)
+    await page.goto(route + '/new?farmId=' + farm.id)
+    await expect(page.getByLabel('Incident description')).toHaveValue('')
+    await expect(page.getByAltText('Evidence image 1')).toHaveCount(0)
+    await expect(submit).toBeDisabled()
   } finally {
     await adminContext.close()
   }

@@ -8,6 +8,8 @@ export const appRoutes = [
   { path: 'maintenance-schedules', title: 'Lịch bảo trì', permissions: [P.MAINTENANCE_MANAGE] },
   { path: 'service-jobs', title: 'Công việc dịch vụ', permissions: [P.SERVICE_JOBS_VIEW] },
   { path: 'device-incidents', title: 'Sự cố thiết bị', permissions: [P.INCIDENTS_VIEW] },
+  { path: 'device-incidents/new', title: 'Báo sự cố', permissions: [P.INCIDENTS_CREATE] },
+  { path: 'device-incidents/:id', title: 'Chi tiết sự cố', permissions: [P.INCIDENTS_VIEW] },
   { path: 'rental-contracts', title: 'Hợp đồng thuê', permissions: [P.RENTALS_VIEW] },
   { path: 'rental-retrievals', title: 'Thu hồi thiết bị', permissions: [P.RENTAL_RETRIEVALS] },
   { path: 'rental-retrievals/:id', title: 'Chi tiết chuyến thu hồi', permissions: [P.RENTAL_RETRIEVALS] },
