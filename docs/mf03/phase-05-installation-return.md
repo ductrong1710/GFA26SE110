@@ -44,7 +44,7 @@
 
 **Ví dụ đã đối chiếu.** Trong ca [quay lại lắp đặt](../../e2e/installation-return-visit.js), một dòng có 2 thiết bị cần lắp, 1 đạt, 1 thiếu. KTV đề xuất cùng giờ ngày hôm sau, chuẩn bị 20 phút và lắp 35 phút. Lệnh chốt trước khi về HQ trả 409. Sau khi về, đổi giờ thêm một tiếng cũng trả 409. Đúng giờ đã duyệt thì tạo chuyến số 2 trên cùng nhiệm vụ.
 
-**Đầu ra dự kiến của MF03-25.** Với ca trên, nếu giờ đã duyệt còn khả thi theo kho, tuyến và lịch KTV thì trả chính giờ đó. Nếu thiếu tuyến về hoặc thiếu mốc về HQ thì trả `needsScheduling`, để trống ngày gợi ý và nêu nguyên nhân. Trong chuyến đầu, KTV vẫn có thể nhập giờ đã trao đổi với khách để nộp báo cáo trước khi về HQ. Đây là ví dụ thiết kế cho truy vấn sắp làm. Lượt này đối chiếu bằng chứng harness B9.9 đã có và chạy lại 2/2 unit test tính số thiếu, gồm ca có yêu cầu nhưng chưa có serial.
+**Kết quả MF03-25.** GET trả giờ đã duyệt khi job, báo cáo/chuyến hiện hành, xác nhận về HQ, kho, hai chiều tuyến và lịch KTV đều đạt. Nếu thiếu điều kiện, trả `needsScheduling`, timestamp null và lý do. Trong chuyến đầu, KTV vẫn nhập giờ đã thống nhất với khách để gửi báo cáo trước khi về HQ; GET chỉ đọc, còn lệnh ghi kiểm tra lại.
 
 <a id="mf03-25"></a>
 
@@ -52,18 +52,19 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| BE | P1 | Todo | 24 | 2–4 giờ |
+| BE | P1 | Done | 24 | 2–4 giờ |
 
-**Vị trí và dữ liệu.** Đề xuất GET `/api/installation-jobs/{id}/field-work/return-visit-suggestion` trên module field-work; trả ngày ứng viên hoặc `needsScheduling` kèm lý do.
+**Vị trí và dữ liệu.** GET `/api/installation-jobs/{jobId}/field-work/return-visit-suggestion`; `data` trả `{ status, proposedReturnVisitAt, reason }`. `suggested` dùng đúng giờ đã duyệt; `needsScheduling` để timestamp null và nêu nguyên nhân. Admin và KTV đang được giao qua kiểm tra scope trước khi đọc.
 
 **Các bước**
 
-1. Xác minh người đọc và scope của job. Tìm trong khoảng yêu cầu bằng dữ liệu tuyến, lịch KTV, mốc về của chuyến trước và điều kiện kho đã xác định ở MF03-24.
-2. Nếu chưa đủ đầu vào hoặc không có ứng viên, trả trạng thái cần sắp lịch. Tách việc đọc gợi ý khỏi lệnh ghi chính thức; lệnh lưu kiểm lại điều kiện.
+1. Chọn chuyến thật mới nhất và báo cáo chưa hoàn thành mới nhất của chuyến; yêu cầu job đang chờ chuyến bổ sung, report đã duyệt có snapshot, chuyến đã về HQ thật và giờ đề xuất còn trong tương lai.
+2. Tính khả năng kho theo snapshot, preview đủ tuyến đi/về và kiểm lịch KTV toàn khoảng chuẩn bị/di chuyển/làm việc/về. Nếu mọi điều kiện đạt, chỉ trả lại đúng giờ đã duyệt.
+3. Nếu thiếu đầu vào hoặc có xung đột, trả `needsScheduling` với timestamp null và lý do. Khi ghi lịch/chuyến, quy trình hiện hành kiểm tra lại trạng thái, revision, kho và lịch.
 
 **Nghiệm thu.** Hai lần GET không tạo trip, không giữ người/tồn, không gửi notification. Hết hiệu lực giữa xem và lưu thì lệnh ghi từ chối theo luồng cũ.
 
-**Kiểm thử hoặc bằng chứng.** Integration test có ứng viên, hết tồn, bận, chưa về HQ, tuyến thiếu và sai quyền; so sánh số lượng bản ghi trước/sau GET.
+**Kiểm thử hoặc bằng chứng.** Build solution đạt 0 warning/0 error. Harness `scripts/Test-Postgres.ps1` trên PostgreSQL tạm/TestMailbox: `B09_scopes_field_work_keeps_calendar_locked_and_reserves_replacement` đạt 1/1; gồm chưa duyệt, chưa về HQ, sai quyền, hết tồn, lịch bận do ServiceJob, tuyến lỗi, gợi ý lặp và so sánh trip/revision/notification/hold/reservation trước/sau GET. Routing dùng fixture `AsymmetricRouting`; kho/hồ sơ dùng dữ liệu seed, không phải API ngoài harness. API deployed và UI chưa kiểm tra trong MF03-25; UI thuộc MF03-26.
 
 <a id="mf03-26"></a>
 
