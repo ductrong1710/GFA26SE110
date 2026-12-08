@@ -2956,6 +2956,8 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm l�
 
 #### MF01-UC-028-A01 · Luồng thay thế
 
+- **Triệu chứng tại một Zone.** Với cả ba nguồn báo, API cho phép chủ vườn ghi nơi quan sát, thời điểm phát hiện, mã triệu chứng và tác động. Ví dụ, UAV dùng chung bị mất dữ liệu ở Zone B thì Admin thấy Zone B trong chi tiết sự cố, cùng phạm vi lắp đặt cấp Farm của UAV. Backend từ chối Zone ngoài Farm của sự cố trước khi ghi hồ sơ hay thông báo. Phần nhập trên giao diện thuộc MF03-06. [Trường, ngoại lệ và kiểm chứng MF03-04](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-04)
+
 - **Thiết bị thuộc hợp đồng giấy.** Dùng assignment đã bàn giao, chưa trả, hợp đồng chưa `ENDED` và không trùng thiết bị do MF01 quản lý. Thiết bị giấy có thể báo ngay khi đã bàn giao dù kỳ thuê bắt đầu ngày hôm sau, hoặc sau hết hạn khi còn chờ trả. Giữ quy trình thay thiết bị legacy.
 - **Chưa xác định thiết bị.** Chủ vườn chọn “Chưa xác định thiết bị”, chọn Farm đang hoạt động thuộc quyền hoặc dùng Farm của Mission do mình lập, nhập mô tả và gửi. Hệ thống trả mã hồ sơ `OPEN` để chủ vườn và Admin tra cứu. Admin phải xác định assignment hợp lệ của Farm trước khi tạo công việc qua nhánh này. Trường nhập, lỗi và bằng chứng thuộc [MF03-02](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#61-farmowner-báo-và-theo-dõi).
 - **Bảo trì định kỳ.** Worker xử lý lịch đủ điều kiện trên assignment legacy, tạo công việc `MAINTENANCE`, lịch sử kỳ xử lý và thông báo đến hạn. Nếu chưa có thiết bị đủ điều kiện hoặc KTV không hoạt động, lịch vẫn quá hạn để Admin xử lý. Đây là luồng khác với việc chủ vườn báo sự cố trên serial MF01.

@@ -26,7 +26,7 @@ Phạm vi Backend hiện tại thể hiện ở `DeviceIncidentRepository.ScopeA
 
 ## 4. Danh sách nghiệp vụ MF03
 
-- **MF03-UC-01 · Báo sự cố từ serial điện tử hoặc triệu chứng** — `PARTIALLY_IMPLEMENTED`. Báo theo serial hợp đồng điện tử và kiểm phạm vi có ca tích hợp. MF03-02 đã nối form chủ vườn với API báo theo Farm khi chưa rõ serial. Chọn Zone quan sát, thời điểm phát hiện, mã hiện tượng và điều phối điện tử sau tiếp nhận còn `PENDING`.
+- **MF03-UC-01 · Báo sự cố từ serial điện tử hoặc triệu chứng** — `PARTIALLY_IMPLEMENTED`. Form hỗ trợ báo theo Farm khi chưa rõ serial. API nhận và trả triệu chứng cho cả ba nguồn báo. Phần nhập triệu chứng trên form và điều phối điện tử sau tiếp nhận còn `PENDING`. [MF03-04](#mf03-04)
 - **MF03-UC-02 · Tiếp nhận, lập lịch và giao KTV** — `PARTIALLY_IMPLEMENTED`. Job và kiểm chồng lịch đã có. Cần dùng chung kế hoạch chuyến, quy tắc một công tác/ngày, kiểm giờ chuẩn bị, mốc thực tế, qua đêm và điều phối chuyến bổ sung.
 - **MF03-UC-03 · Duyệt lượng và xuất serial** — `DESIGNED / PENDING` cho MF03. Dùng cơ chế hai lần duyệt và tồn kho MF01, nối với công việc dịch vụ.
 - **MF03-UC-04 · Chẩn đoán và sửa giữ serial** — `IMPLEMENTED / TESTED` cho ca sửa tại chỗ trên hợp đồng điện tử qua luồng hiện hữu có giấy. Chẩn đoán nhiều hạng mục và luồng sửa, test, báo cáo không giấy thuộc thiết kế này.
@@ -99,7 +99,30 @@ Sự cố, chuyến, vòng nghiệm thu và kho có vòng đời riêng. Chuyế
 
 **Kiểm chứng schema · `TESTED` ngày 08/12/2026.** PostgreSQL 18.6 tạm giữ đủ ba nguồn hồ sơ sau nâng cấp, chặn trùng khóa của cùng người, cho hai người dùng cùng khóa và cho phép nhiều hàng không có khóa. Thử xóa Zone đang được tham chiếu hoặc hạ schema sau khi có metadata đều bị từ chối. Ca hồi quy API sự cố hiện hành đạt trên cùng lượt harness. [Kiểm thử migration](../../tests/FarmMonitoring.IntegrationTests/Maintenance/IncidentIntakeMigrationTests.cs)
 
-**Điểm tích hợp còn `PENDING`.** MF03-04 phụ trách nhận/trả metadata qua API và kiểm Zone thuộc Farm đã xác thực. MF03-05 phụ trách tạo hash, so sánh nội dung khi gửi lại và trả hồ sơ cũ hoặc `409`. Biểu mẫu thu thập triệu chứng thuộc MF03-06. API đang chạy vẫn kiểm `zoneId` theo cặp hợp đồng và serial đã lắp. [Validator hiện hành](../../src/FarmMonitoring.Application/Features/Maintenance/Services/DeviceIncidentService.cs#L7-L29)
+<a id="mf03-04"></a>
+
+#### MF03-04 · Lưu và đọc triệu chứng qua API · `IMPLEMENTED`
+
+**Tác nhân và tiền điều kiện.** FarmOwner còn quyền báo theo một trong ba nguồn tại mục 6.1. Admin có quyền đọc toàn bộ hồ sơ. Chủ vườn đọc hồ sơ do mình lập khi còn quyền tại Farm.
+
+1. Chủ vườn gửi mô tả bắt buộc, tối đa 4.000 ký tự. Có thể bổ sung Zone quan sát, thời điểm phát hiện có múi giờ, mã triệu chứng và tác động tối đa 1.000 ký tự. Bốn trường đều có thể bỏ qua. Mã tương ứng với mất dữ liệu (`DATA_LOSS`), dữ liệu bất thường (`ABNORMAL_DATA`), lỗi vận hành (`OPERATIONAL_ERROR`) và khác (`OTHER`).
+2. Backend xác định Farm từ quyền trên hợp đồng/serial, assignment giấy hoặc Farm được chọn. Nếu có Mission, kiểm người lập, Farm và thiết bị đã xác định. Nếu có Zone quan sát, kiểm Zone thuộc Farm của sự cố. `zoneId` trên nhánh điện tử vẫn được đối chiếu riêng với vị trí lắp.
+3. Backend lưu thời điểm phát hiện theo UTC, ghi `reportedAt` bằng đồng hồ server, cắt khoảng trắng hai đầu phần tác động và lưu nội dung toàn khoảng trắng thành null. Hồ sơ `OPEN` và thông báo Admin được ghi trong cùng giao dịch. Chủ vườn nhận `201` kèm chi tiết. Khi mở lại hồ sơ, người có quyền nhận lại bốn trường qua `GET /api/device-incidents/{id}`.
+
+| Tình huống | Phản hồi và cách tiếp tục |
+|---|---|
+| Zone quan sát không dương hoặc mã triệu chứng ngoài danh mục | `400` kèm lỗi trường “Mã Zone quan sát phải là số dương.” hoặc “Mã triệu chứng không hợp lệ.” Chủ vườn sửa trường tương ứng hoặc bỏ trống rồi gửi lại. |
+| Zone quan sát không tồn tại hoặc thuộc Farm khác | `422` “Zone quan sát phải thuộc nông trại của sự cố.” Chủ vườn chọn lại Zone của Farm đang báo, kể cả khi có quyền trên cả hai Farm. |
+| Thời điểm phát hiện sai định dạng, thiếu múi giờ hoặc ở tương lai | `400`. Lỗi đọc JSON trả “Invalid request value.” tại trường liên quan. Thời điểm tương lai trả “Thời điểm phát hiện không được ở tương lai.” Chủ vườn sửa giờ, thêm `Z` hoặc `±HH:mm`, hoặc bỏ trống. |
+| Tác động dài quá giới hạn, mô tả trống/quá dài hoặc ảnh sai | `400` kèm lỗi trường. Với tác động, thông báo là “Mô tả tác động tối đa 1.000 ký tự.” Chủ vườn sửa nội dung hoặc thay ảnh rồi gửi lại. |
+| Mission sai người lập, sai Farm hoặc sai thiết bị | `422`. Nhánh theo Farm trả “Mission must belong to this farm.” Nhánh có thiết bị yêu cầu nhiệm vụ cùng nông trại và dùng đúng thiết bị. Chủ vườn chọn Mission hợp lệ hoặc bỏ liên kết. |
+| Chủ vườn khác hoặc người báo đã mất quyền Farm mở hồ sơ | `403`. Người xem quay về danh sách thuộc quyền. Admin có thể tiếp tục xử lý hồ sơ đã lưu. |
+
+Yêu cầu tạo bị từ chối trong các trường hợp trên không ghi sự cố hoặc thông báo. Hợp đồng cụ thể và ví dụ JSON nằm trong [API tiếp nhận](../api/API.md#optional-observations-on-incident-intake-and-detail).
+
+**Bằng chứng MF03-04 · `TESTED` ngày 08/12/2026.** 13/13 ca unit đạt, gồm giới hạn độ dài, danh mục mã và thời điểm đúng bằng đồng hồ server. 4/4 ca tích hợp đạt trên PostgreSQL tạm với TestMailbox. POST và GET trả cùng triệu chứng cho cả ba nguồn. UAV offline cấp Farm báo được tại Zone B. Mission của chủ vườn khác cùng Farm và Zone ngoài Farm bị từ chối. Chủ vườn khác cùng Farm và người báo mất membership đều nhận `403` khi đọc. Ca hồi quy bao phủ payload cũ và vòng xử lý sự cố. [Unit tests](../../tests/FarmMonitoring.UnitTests/Maintenance/DeviceIncidentTests.cs) · [Integration tests](../../tests/FarmMonitoring.IntegrationTests/Maintenance/DeviceIncidentTests.cs)
+
+**Điểm tích hợp còn `PENDING`.** MF03-05 xử lý khóa gửi lại và so sánh nội dung ở Backend. MF03-06 nối form FE với bốn trường, cần kiểm chứng chủ vườn nhập và đọc lại hồ sơ qua trình duyệt.
 
 ### 6.2. Admin tiếp nhận và điều phối
 
@@ -320,7 +343,7 @@ Các tên dưới đây là đề xuất cho trạng thái mới hoặc giá tr�
 
 `J` dưới đây là `/api/service-jobs/{jobId}`. Các route có chữ **đề xuất** là phương án triển khai cho nhóm phụ trách. Mở rộng DTO và serializer sao cho client legacy tiếp tục hoạt động. Các thao tác danh sách dùng phân trang và lọc phạm vi trước khi đếm.
 
-- **Hiện có, mở rộng tiếp nhận.** `GET /api/device-incidents/reportable-contracts`, `GET /api/device-incidents/reportable-contracts/{id}/devices`, `GET /api/device-incidents`, `GET /api/device-incidents/{id}`, `POST /api/device-incidents`. FarmOwner gửi `farmId`, `reportedZoneId?`, giữ cặp `rentalContractId`/`stockSerialId` nếu biết, `detectedAt?`, loại hiện tượng, `description`, `missionId?`, `images?`. Giữ `rentalDeviceAssignmentId` cho nhánh giấy. Trả sự cố, context thiết bị và hành động khả dụng. [Controller](../../src/FarmMonitoring.Api/Controllers/Maintenance/DeviceIncidentsController.cs#L10-L37) · [Contract](../../src/FarmMonitoring.Application/Features/Maintenance/Services/DeviceIncidentService.cs#L7-L29)
+- **Tiếp nhận hiện có.** FarmOwner tra hợp đồng và serial qua `GET /api/device-incidents/reportable-contracts` và `GET /api/device-incidents/reportable-contracts/{id}/devices`. `POST /api/device-incidents` và `GET /api/device-incidents/{id}` trả chi tiết cùng bốn trường triệu chứng tùy chọn. `GET /api/device-incidents` trả danh sách tóm tắt theo quyền. Hành động khả dụng theo hồ sơ còn `PENDING`. [Hợp đồng API](../api/API.md#device-incident-intake)
 - **Hiện có, mở rộng giao việc.** Admin dùng `POST /api/device-incidents/{id}/jobs` và `POST J/assignment`. Backend nhận loại, KTV, lịch, ghi chú và revision, thêm `tripPlan` hoặc ID/phiên bản phương án lịch đã kiểm. `GET /api/operations/calendar` và `/available-technicians` dùng chung. **Đề xuất** `POST /api/device-incidents/{id}/triage` để lưu phạm vi/ảnh hưởng và `POST J/trips/preview`, `GET J/trips`, `POST J/trips` để xem thử, tra cứu và lập lượt tiếp. `POST J/trips/{tripId}/transitions/{step}` nhận revision, ảnh nếu cần, lý do kết thúc chưa đạt hoặc manifest. Dùng chung xử lý `depart`, `arrive`, `start-work`, `finish-work`, `start-return`, `finish-return`. Giữ `/start` hiện hữu cho hồ sơ cũ. [Controller job](../../src/FarmMonitoring.Api/Controllers/Maintenance/ServiceJobsController.cs#L10-L29) · [Job DTO](../../src/FarmMonitoring.Application/Features/Maintenance/Services/ServiceJobService.cs#L7-L8) · [Controller lịch](../../src/FarmMonitoring.Api/Controllers/Maintenance/OperationsController.cs#L20-L24)
 - **Đề xuất, cấp phát và nhận lại.** Cung cấp context `serviceJobId`/`tripId` cho dịch vụ chuẩn bị kho chung. Đọc yêu cầu, gửi số lượng, duyệt/trả cả lượt, tra serial đúng SKU, gửi danh sách và duyệt xuất với `expectedVersion`. KTV xác nhận manifest ở transition về HQ. Luồng nhận trễ dùng thao tác nhận kho chung với `tripId`, `serialId`, tình trạng thực nhận, lý do và version. Kho trả danh sách serial đã xuất, trạng thái dùng/thực thu, và lỗi theo serial nếu validation thất bại.
 - **Đề xuất, chẩn đoán và thay.** `POST J/trips/{tripId}/work-items` lưu hạng mục, thao tác, bằng chứng và trạng thái còn vướng. `GET J/trips/{tripId}/replacement-options?workItemId=…` chỉ trả serial đã cấp còn hợp lệ, đúng cùng SKU. `POST J/trips/{tripId}/replacements` ghi xác nhận vật lý theo `workItemId`, `oldSetupId`, `newStockSerialId`, `expectedRevision`, mốc tháo/lắp và ghi chú, dùng khóa thao tác. Trả phiên mapping, trạng thái chờ ACK/kiểm thử, danh sách việc cần làm tiếp. Giữ `POST J/replacements` legacy với hành vi hiện hữu và dùng route gắn chuyến cho workflow điện tử. [Controller thay hiện hữu](../../src/FarmMonitoring.Api/Controllers/Maintenance/ServiceReplacementsController.cs#L10-L17) · [Contract thay legacy](../../src/FarmMonitoring.Application/Features/Maintenance/Services/ServiceReplacementService.cs#L7)

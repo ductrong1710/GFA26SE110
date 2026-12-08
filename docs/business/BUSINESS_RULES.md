@@ -33,6 +33,8 @@ MF03 đọc serial từ liên kết lắp đặt của hợp đồng điện t�
 
 Nhánh hợp đồng giấy cho phép báo thiết bị sau bàn giao đã duyệt kể cả khi hợp đồng còn `DRAFT` đến ngày bắt đầu, hoặc đã hết hạn nhưng thiết bị chưa trả. Hợp đồng đã `ENDED`, thiết bị đã trả, allocation đã giải phóng và thiết bị thuộc liên kết MF01 đều bị loại. Nhánh này không cấp quyền vận hành trước ngày bắt đầu thuê.
 
+MF03-04 cho phép chủ vườn ghi Zone quan sát, thời điểm phát hiện, loại triệu chứng và tác động khi báo theo Farm, assignment giấy hoặc serial điện tử. Zone quan sát phải thuộc Farm xác định từ nguồn đã kiểm quyền. Việc chọn Zone chỉ ghi nhận nơi có triệu chứng. Backend lưu thời điểm phát hiện theo UTC và tự ghi thời điểm nhận báo cáo. Người báo còn quyền Farm và Admin đọc được thông tin này trong chi tiết sự cố. [Quy trình và ngoại lệ](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-04)
+
 MF03 sửa tại chỗ dùng phương án do KTV được giao đề xuất, Admin duyệt, thỏa thuận và biên bản có chữ ký, hai kết quả kiểm tra kết nối/vận hành, xác nhận của chủ hợp đồng và quyết định của Admin trên revision hiện tại. Khi duyệt, công việc `CLOSED` và sự cố `RESOLVED` được ghi cùng nhau. Lịch bảo trì định kỳ trên assignment legacy có worker riêng. Xem [MF01-UC-028](MF01_BUSINESS_WORKFLOWS.md#uc-028).
 
 **Thiết kế tạm hoãn.** Đổi serial MF01 sau kích hoạt sẽ cần giữ cùng SKU, hợp đồng, giá và kỳ thuê. Admin duyệt số lượng và serial xuất kho. Chỉ chuyển quyền sau khi kiểm thử đạt, giữ lịch sử đo và nhận thiết bị lỗi khi KTV đã mang thực tế về kho. Hiện API từ chối phương án thay thiết bị qua MF03 cho hợp đồng điện tử. Quy trình đổi thiết bị trên hợp đồng giấy tiếp tục dùng assignment legacy.

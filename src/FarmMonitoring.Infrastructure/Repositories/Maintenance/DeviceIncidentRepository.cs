@@ -36,7 +36,8 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
         }
         var jobId = await db.ServiceJobs.Where(x => x.IncidentId == id).Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
         var device = row.InstallationSetupId is null ? null : await ReportableRentalEquipment.IncidentDeviceAsync(db, row.Id, ct);
-        return new(row.Id, row.FarmId, row.RentalDeviceAssignmentId, row.DeviceCode, row.Description, row.ReportedAt, row.Status.ToString(), row.MissionId, row.ReporterId, EvidenceImages.Encode(row.Images), jobId, device);
+        return new(row.Id, row.FarmId, row.RentalDeviceAssignmentId, row.DeviceCode, row.Description, row.ReportedAt, row.Status.ToString(), row.MissionId, row.ReporterId, EvidenceImages.Encode(row.Images), jobId, device,
+            row.ReportedZoneId, row.DetectedAt, row.SymptomCode, row.ReportedImpact);
     }
     public async Task<PagedResult<ReportableContract>> ReportableContractsAsync(int actorId, PageQuery query, DateTimeOffset now, CancellationToken ct)
     {
@@ -79,6 +80,36 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
         if (!await db.UserRoles.AnyAsync(x => x.UserId == actorId && x.User.IsActive && x.Role.Name == RoleNames.FarmOwner, ct))
             throw new AccessDeniedException("Farm Owner access required.");
+        var row = await ResolveReportSourceAsync(actorId, request, now, ct);
+        if (request.ReportedZoneId is int observedZone &&
+            !await db.Zones.AnyAsync(z => z.Id == observedZone && z.FarmId == row.FarmId, ct))
+            throw new BusinessRuleException("Zone quan sát phải thuộc nông trại của sự cố.");
+
+        row.ReporterId = actorId;
+        row.ReportedAt = now;
+        row.Description = request.Description.Trim();
+        row.MissionId = request.MissionId;
+        row.Images = images;
+        row.ReportedZoneId = request.ReportedZoneId;
+        row.DetectedAt = request.DetectedAt?.ToUniversalTime();
+        row.SymptomCode = request.SymptomCode;
+        row.ReportedImpact = string.IsNullOrWhiteSpace(request.ReportedImpact) ? null : request.ReportedImpact.Trim();
+        db.DeviceIncidents.Add(row);
+        await db.SaveChangesAsync(ct);
+
+        var unidentified = row.RentalDeviceAssignmentId is null && row.InstallationSetupId is null;
+        await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator,
+            unidentified ? "Device data issue reported" : "Device incident reported",
+            unidentified ? $"Incident #{row.Id} for farm #{row.FarmId}; device identification required."
+                : $"Device incident #{row.Id} for device {row.DeviceCode}, farm #{row.FarmId}.", now, ct);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return row.Id;
+    }
+
+    private async Task<DeviceIncident> ResolveReportSourceAsync(int actorId, CreateDeviceIncidentRequest request,
+        DateTimeOffset now, CancellationToken ct)
+    {
         if (request.RentalContractId is int contractId && request.StockSerialId is int serialId)
         {
             var rentals = FarmAccessQuery.ActiveElectronicRentals(db, new FarmAccessScope(actorId, false), now);
@@ -90,25 +121,22 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
             if (device is null || request.FarmId is int farm && farm != device.FarmId || request.ZoneId is int zone && zone != device.ZoneId)
                 throw new BusinessRuleException("Thiết bị không thuộc phạm vi thuê của hợp đồng này.");
             await EnsureMissionAsync(request.MissionId, actorId, device.FarmId, device.Device.UavId, device.Device.GatewayId, device.Device.SensorNodeId, ct);
-            var incident = new DeviceIncident
+            return new DeviceIncident
             {
                 FarmId = device.FarmId, ElectronicRentalId = device.ElectronicRentalId, InstallationSetupId = device.SetupId,
-                InstalledZoneId = device.ZoneId, DeviceCode = device.Device.Serial, ReporterId = actorId,
-                Description = request.Description.Trim(), ReportedAt = now, MissionId = request.MissionId, Images = images
+                InstalledZoneId = device.ZoneId, DeviceCode = device.Device.Serial
             };
-            var id = await SaveReportAsync(incident, ct);
-            await transaction.CommitAsync(ct);
-            return id;
         }
         if (!request.RentalDeviceAssignmentId.HasValue)
         {
-            if (request.FarmId is not int farmId || !await FarmAccessQuery.AssignedFarmIds(db,actorId).ContainsAsync(farmId,ct)) throw new AccessDeniedException("Choose your farm.");
-            if (!await db.Farms.AnyAsync(x => x.Id == farmId && x.IsActive,ct)) throw new BusinessRuleException("Farm must be active.");
-            if (request.MissionId.HasValue && !await db.Missions.AnyAsync(x=>x.Id == request.MissionId && x.CreatedByUserId == actorId && x.FarmId == farmId,ct)) throw new BusinessRuleException("Mission must belong to this farm.");
-            var unknown = new DeviceIncident { FarmId=farmId,ReporterId=actorId,Description=request.Description.Trim(),ReportedAt=now,MissionId=request.MissionId,Images=images };
-            db.DeviceIncidents.Add(unknown); await db.SaveChangesAsync(ct);
-            await WorkflowNotifications.AddForRoleAsync(db,RoleNames.FarmAdministrator,"Device data issue reported",$"Incident #{unknown.Id} for farm #{farmId}; device identification required.",now,ct);
-            await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return unknown.Id;
+            if (request.FarmId is not int farmId || !await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(farmId, ct))
+                throw new AccessDeniedException("Choose your farm.");
+            if (!await db.Farms.AnyAsync(x => x.Id == farmId && x.IsActive, ct))
+                throw new BusinessRuleException("Farm must be active.");
+            if (request.MissionId is int missionId &&
+                !await db.Missions.AnyAsync(x => x.Id == missionId && x.CreatedByUserId == actorId && x.FarmId == farmId, ct))
+                throw new BusinessRuleException("Mission must belong to this farm.");
+            return new DeviceIncident { FarmId = farmId };
         }
         var assignment = await db.RentalDeviceAssignments.AsNoTracking().Include(x => x.Contract).SingleOrDefaultAsync(x => x.Id == request.RentalDeviceAssignmentId, ct)
             ?? throw new NotFoundException("Rental device assignment not found.");
@@ -120,11 +148,7 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
             !await ReportableRentalEquipment.UnclaimedLegacyDevices(db).AnyAsync(x => x.Id == assignment.Id, ct))
             throw new BusinessRuleException("Thiết bị không còn đủ điều kiện báo sự cố qua hợp đồng này.");
         await EnsureMissionAsync(request.MissionId, actorId, rental.FarmId, assignment.UavId, assignment.GatewayId, assignment.SensorNodeId, ct);
-        var row = new DeviceIncident { FarmId = rental.FarmId, RentalDeviceAssignmentId = assignment.Id, DeviceCode = assignment.Code,
-            ReporterId = actorId, Description = request.Description.Trim(), ReportedAt = now, MissionId = request.MissionId, Images = images };
-        var reportId = await SaveReportAsync(row, ct);
-        await transaction.CommitAsync(ct);
-        return reportId;
+        return new DeviceIncident { FarmId = rental.FarmId, RentalDeviceAssignmentId = assignment.Id, DeviceCode = assignment.Code };
     }
 
     private async Task EnsureMissionAsync(int? missionId, int actorId, int farmId, int? uavId, int? gatewayId, int? nodeId, CancellationToken ct)
@@ -133,15 +157,5 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
             (uavId != null && x.UavId == uavId || gatewayId != null && x.GatewayId == gatewayId ||
              nodeId != null && x.Targets.Any(t => t.SensorNodeId == nodeId)), ct))
             throw new BusinessRuleException("Nhiệm vụ liên kết phải thuộc cùng nông trại và có sử dụng thiết bị này.");
-    }
-
-    private async Task<int> SaveReportAsync(DeviceIncident row, CancellationToken ct)
-    {
-        db.DeviceIncidents.Add(row);
-        await db.SaveChangesAsync(ct);
-        await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Device incident reported",
-            $"Device incident #{row.Id} for device {row.DeviceCode}, farm #{row.FarmId}.", row.ReportedAt, ct);
-        await db.SaveChangesAsync(ct);
-        return row.Id;
     }
 }
