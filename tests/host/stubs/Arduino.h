@@ -9,11 +9,13 @@
 using std::isnan;
 using std::isfinite;
 constexpr int A0 = 17;
+#define PROGMEM
 namespace HardwareStub {
 extern int adc;
 extern int adcReads;
 extern int randomReads;
 extern int lastAnalogPin;
+extern unsigned long now;
 }
 inline int analogRead(int pin) {
     HardwareStub::lastAnalogPin = pin;
@@ -26,7 +28,7 @@ inline long random(long min, long max) {
 }
 struct SerialStub { template<class... Args> void printf(const char*, Args...) {} };
 extern SerialStub Serial;
-inline unsigned long millis() { return 1000; }
+inline unsigned long millis() { return HardwareStub::now; }
 inline void yield() {}
 class String : public std::string {
 public:

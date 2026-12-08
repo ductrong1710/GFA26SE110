@@ -1,5 +1,11 @@
 # ESP8266 feature map — IoT Phases 3–4
 
+Current additions: `src/settings/DeviceSettings.*` owns persisted identity/connections;
+`RuntimeSettings.h` supplies the validated runtime values. `src/setup/SetupPortal.*`
+and `SetupPage.h` serve the bounded phone setup session. NodeApp switches exclusive
+setup/operational networking and handles the physical button. See
+[Local Device Setup](../deployment/LOCAL_DEVICE_SETUP.md) for current behavior.
+
 Paths are relative to ESP6288 repository root. Phase 3 organized modules; Phase 4 adds drivers and an authenticated manifest while preserving measurement packets and persistent layout.
 
 | Feature | Implementation | Tests / evidence |

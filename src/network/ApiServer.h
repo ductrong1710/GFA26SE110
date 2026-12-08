@@ -10,6 +10,7 @@ public:
     ApiServer(MeasurementQueue& queue, TimeManager& time, const DriverRegistry& drivers, ConfigurationManager* configuration = nullptr)
         : queue_(queue), time_(time), drivers_(drivers), configuration_(configuration) {}
     void begin();
+    void stop() { server_.stop(); }
     void handleClient() { server_.handleClient(); }
 private:
     ESP8266WebServer server_{Config::HTTP_PORT};
@@ -19,6 +20,7 @@ private:
     ConfigurationManager* configuration_;
     DynamicJsonDocument doc_{Config::RECORD_JSON_CAPACITY};
     char output_[Config::MAX_RECORD_BYTES + 32]{};
+    bool routesReady_ = false;
     bool authenticate();
     bool body();
     void info();

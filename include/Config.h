@@ -30,6 +30,7 @@ constexpr uint16_t HTTP_PORT = 80;
 constexpr size_t MAX_LOCAL_RECORDS = 256;
 constexpr size_t MAX_API_BATCH_SIZE = 10;
 constexpr size_t MAX_API_BODY_BYTES = 1024;
+constexpr size_t MAX_SETUP_BODY_BYTES = 2048;
 constexpr size_t MAX_PROVISIONING_BODY_BYTES = 6144;
 constexpr size_t MAX_RECORD_BYTES = 2048;
 constexpr size_t RECORD_JSON_CAPACITY = 3072;

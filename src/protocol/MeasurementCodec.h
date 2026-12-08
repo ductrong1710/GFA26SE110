@@ -1,4 +1,5 @@
 #pragma once
+#include "settings/RuntimeSettings.h"
 #include <ArduinoJson.h>
 #include <stdio.h>
 #include <string.h>
@@ -6,14 +7,14 @@
 #include "Models.h"
 namespace MeasurementCodec {
 inline void recordId(uint32_t sequence, char* out, size_t size) {
-    snprintf(out, size, "%s-%lu", Config::DEVICE_CODE, static_cast<unsigned long>(sequence));
+    snprintf(out, size, "%s-%lu", RuntimeSettings::get().deviceCode.c_str(), static_cast<unsigned long>(sequence));
 }
 inline void optional(JsonObject o, const char* key, float v) {
     if (isfinite(v)) o[key] = v; else o[key] = nullptr;
 }
 inline void toJson(const Measurement& r, JsonObject o) {
     char id[80]; recordId(r.sequence,id,sizeof(id));
-    o["recordId"] = id; o["deviceCode"] = Config::DEVICE_CODE;
+    o["recordId"] = id; o["deviceCode"] = RuntimeSettings::get().deviceCode.c_str();
     o["sequence"] = r.sequence; o["measuredAt"] = r.measuredAt;
     o["timeSynced"] = r.timeSynced; o["uptimeMs"] = r.uptimeMs;
     o["state"] = r.state == MeasurementState::Pending ? "PENDING" : "ACKED";
@@ -75,7 +76,7 @@ inline bool fromJson(JsonObjectConst o, Measurement& r) {
     r.sequence = o["sequence"]; r.measuredAt = o["measuredAt"];
     r.uptimeMs = o["uptimeMs"]; r.timeSynced = o["timeSynced"];
     char id[80]; recordId(r.sequence,id,sizeof(id));
-    if (!textEquals(o["recordId"],id) || !textEquals(o["deviceCode"],Config::DEVICE_CODE) ||
+    if (!textEquals(o["recordId"],id) || !textEquals(o["deviceCode"],RuntimeSettings::get().deviceCode.c_str()) ||
         !textEquals(o["state"],"PENDING")) return false;
     if (r.timeSynced ? (r.measuredAt < 1577836800ULL || r.measuredAt > 4102444800ULL) : r.measuredAt != 0) return false;
     if (r.schemaVersion == 2) {

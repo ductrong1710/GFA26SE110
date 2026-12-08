@@ -22,25 +22,34 @@ for relative in ['hash/sha2small.c', 'mac/hmac.c', 'codec/dec32be.c', 'codec/enc
 for source in sorted((ROOT / 'tests/host').glob('*_test.cpp')):
     if len(sys.argv) > 1 and source.stem not in sys.argv[1:]:
         continue
-    target = BUILD / (source.stem + '.exe')
+    # Avoid Windows legacy installer-name detection for an ordinary host test.
+    target = BUILD / (('portal_test' if source.stem == 'setup_portal_test' else source.stem) + '.exe')
     extra = [str(ROOT / 'src/storage/MeasurementQueue.cpp')] if source.stem == 'queue_test' else []
     if source.stem == 'time_test': extra = [str(ROOT / 'src/time/TimeManager.cpp')]
     flags = []
-    driver_test = source.stem.startswith(('driver_', 'provisioning_'))
+    driver_test = source.stem.startswith(('driver_', 'provisioning_')) or source.stem == 'runtime_settings_test'
     if driver_test:
         extra = [str(p) for p in sorted((ROOT / 'src/drivers').rglob('*.cpp'))]
         extra += [str(ROOT / 'src/protocol/DriverManifest.cpp'), str(ROOT / 'src/sensors/SensorManager.cpp'), str(ROOT / 'tests/host/stubs/Hardware.cpp')]
         flags = ['-I' + str(ROOT / 'tests/host/stubs')]
-    if source.stem in ('driver_api_test', 'provisioning_api_test'):
+    if source.stem in ('driver_api_test', 'provisioning_api_test', 'runtime_settings_test'):
         extra += [str(ROOT / path) for path in ['src/network/ApiServer.cpp',
                   'src/storage/MeasurementQueue.cpp', 'src/time/TimeManager.cpp']]
-    if source.stem.startswith('provisioning_') or source.stem == 'driver_api_test':
+    if source.stem.startswith('provisioning_') or source.stem in ('driver_api_test', 'runtime_settings_test'):
         extra += [str(ROOT / 'src/provisioning/ConfigurationManager.cpp'), *crypto_objects]
         flags += ['-I' + str(BEARSSL / 'inc')]
+    if source.stem in ('device_settings_test', 'setup_portal_test'):
+        extra += [str(ROOT / 'src/settings/DeviceSettings.cpp')]
+    if source.stem == 'setup_portal_test':
+        extra += [str(ROOT / 'src/setup/SetupPortal.cpp'), str(ROOT / 'tests/host/stubs/Hardware.cpp')]
+        flags += ['-I' + str(ROOT / 'tests/host/stubs')]
+    if source.stem == 'wifi_runtime_test':
+        extra += [str(ROOT / 'src/network/WiFiManager.cpp'), str(ROOT / 'tests/host/stubs/Hardware.cpp')]
     modes = ['true', 'false'] if driver_test else [None]
     for mode in modes:
         output = target if mode is None else BUILD / (source.stem + ('_demo' if mode == 'true' else '_physical') + '.exe')
         subprocess.run([str(GCC), '-std=c++17', '-Wall', '-Wextra', '-Werror', *flags,
+                    '-DSMARTFARM_HOST_TEST_LEGACY_SETTINGS', '-I' + str(ROOT / 'tests/host/stubs'),
                     *(['-DDEMO_MODE=' + mode] if mode else []),
                     '-I' + str(ROOT / 'include'), '-I' + str(ROOT / 'src'),
                     '-I' + str(ROOT / '.pio/libdeps/nodemcuv2/ArduinoJson/src'),

@@ -1,5 +1,19 @@
 # ESP8266 Sensor Node
 
+## Local Device Setup (current)
+
+Use the same physical firmware on each node and configure identity/network from a
+phone at `http://192.168.4.1`, on `SmartFarm-Setup-{ChipID}`. Per the owner's updated
+requirement this setup Wi-Fi is open, without a password. It expires after ten minutes
+and closes after a successful save. Existing-device changes require the current
+Device Secret; installed identity cannot be reassigned through this portal.
+
+Follow [phone setup, flashing preparation, wiring and recovery](docs/deployment/LOCAL_DEVICE_SETUP.md).
+Firmware no longer formats LittleFS automatically, including blank flash. Missing or
+corrupt established settings preserve queue and sequence evidence and fail closed.
+Settings live in `/device-settings.json`; signed sensor configuration stays separate
+in `/node-config.json`. Historical implementation notes below do not override this flow.
+
 Firmware for **UAV-Assisted IoT Platform for Farm Monitoring and Sensor Data Collection**.
 The node samples sensors, stores measurements in LittleFS, joins the configured UAV_GATEWAY
 AP (the Pi gateway in the current architecture) when available, and exposes records for collection. Only an authenticated exact-ID
@@ -37,7 +51,7 @@ before the API/Wi-Fi phases; [contract differences](docs/protocol/ESP32_CONTRACT
 `main.cpp` only calls `NodeApp.begin()` and `NodeApp.update()`. NodeApp coordinates
 SensorManager, MeasurementQueue, StorageManager, ApiServer, WiFiManager,
 GatewayClient and TimeManager. Only StorageManager knows LittleFS. The same
-measurement, queue, network, registration and ACK code serves both sensor modes.
+measurement, queue, network, registration and ACK code serves both sensor modes. DeviceSettings loads identity first; SetupPortal runs only in a bounded setup window.
 
 Persistent layout on the device:
 
@@ -81,7 +95,7 @@ NodeMCU 1.0 / ESP-12E with 4 MB flash and a 1 MB LittleFS partition. Confirm you
 actual board and flash size before upload; adjust board and linker partition in
 platformio.ini if necessary. This is not a claim that your hardware is NodeMCU.
 
-Edit `include/Config.h`:
+Runtime identity and connection settings now come from the [Local Device Setup Portal](docs/deployment/LOCAL_DEVICE_SETUP.md). The following compile-time table describes the historical baseline; device identity, Gateway SSID/URL and credentials are no longer production defaults. Hardware, protocol bounds and timing constants remain in `include/Config.h`:
 
 | Values | Default / action |
 |---|---|
@@ -107,7 +121,7 @@ Edit `include/Config.h`:
 Set disabled sensor flags to false for sensors not installed. Light, pH, water level
 and battery fields remain null until real hardware/driver choices are made.
 
-## Secrets
+## Legacy credential headers
 
 `include/Secrets.h` is ignored by Git. An empty local copy is provided; from a fresh
 clone copy `include/Secrets.example.h` to `include/Secrets.h` without overwriting an
@@ -121,9 +135,7 @@ Provide these values inside namespace `Secrets`:
 | DEVICE_SECRET | Exact secret in ESP32 `TRUSTED_DEVICES` for Config::DEVICE_CODE; use printable ASCII, preferably <=128 bytes to fit bounded HTTP headers. |
 | GATEWAY_TOKEN | Empty for current gateway; configure only with REQUIRE_GATEWAY_AUTH and a gateway that sends X-Gateway-Code/Token. |
 
-Empty Wi-Fi credentials disable association; empty device secret prevents registration
-and makes authenticated node endpoints reject requests. Sampling and storage still
-run. Tokens/passwords, registration response bodies and incoming request bodies
+Production boot now requires valid DeviceSettings before sampling, queue recovery or registration. Legacy headers do not silently configure a new node. Tokens/passwords, registration response bodies and incoming request bodies
 are never printed. Do not enable upstream HTTP debug logging in a secret-bearing build.
 
 ## Build and host verification (PowerShell)

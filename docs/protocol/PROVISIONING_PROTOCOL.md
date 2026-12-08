@@ -1,5 +1,11 @@
 # Configuration provisioning (firmware 1.2.0)
 
+Current firmware uses runtime DeviceSettings for installed identity and the provisioning
+secret; the [local setup guide](../deployment/LOCAL_DEVICE_SETUP.md) supersedes source-header
+credential installation and rotation instructions below. The HMAC request/response,
+driver manifest and measurement contracts are unchanged. Rotation occurs in a physical
+setup session authorized by the existing Device Secret, with matching Pi updates.
+
 This documents the Phase10 contract. Firmware1.3.0 retains the wire/authentication contract and adds opt-in `measurementSchemaVersion:2`; new manifests/configurations must target1.3.0. See [Dynamic measurements](DYNAMIC_MEASUREMENTS.md). Stored1.2.0 configs can restore as legacy v1 without rewriting queued records.
 
 Phase 10 adds GET/PUT `/api/node/config`; existing collection/ACK/time/drivers routes remain. Provisioning is disabled without a separate private key.

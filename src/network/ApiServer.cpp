@@ -1,3 +1,4 @@
+#include "settings/RuntimeSettings.h"
 #include "network/ApiServer.h"
 #include "Credentials.h"
 #include "protocol/MeasurementCodec.h"
@@ -7,14 +8,10 @@
 #include "Logger.h"
 #include <ESP8266WiFi.h>
 #include "provisioning/Crypto.h"
-#if __has_include("ProvisioningSecret.h")
-#include "ProvisioningSecret.h"
-#endif
-#ifndef NODE_PROVISIONING_SECRET
-#define NODE_PROVISIONING_SECRET ""
-#endif
 
 void ApiServer::begin() {
+    if (routesReady_) { server_.begin(); return; }
+    routesReady_ = true;
     server_.collectHeaders("X-Device-Code","X-Device-Token","X-Gateway-Code","X-Gateway-Token","Content-Type","Content-Length","Transfer-Encoding", "X-Provisioning-Signature", "X-Provisioning-Nonce");
     server_.on("/api/node/info",HTTP_GET,[this]() { if (authenticate()) info(); });
     server_.on("/api/node/data",HTTP_GET,[this]() { if (authenticate()) data(); });
@@ -28,10 +25,10 @@ void ApiServer::begin() {
     server_.begin(); Logger::log("API","HTTP server started on port 80");
 }
 void ApiServer::configuration(bool write) {
-    const std::string key = NODE_PROVISIONING_SECRET;
-    if (!configuration_ || key.size() < 32 || key.size() > 128 || key == Secrets::DEVICE_SECRET || key == Secrets::GATEWAY_TOKEN ||
-        server_.header("X-Device-Code") != Config::DEVICE_CODE || !strlen(Secrets::DEVICE_SECRET) ||
-        server_.header("X-Device-Token") != Secrets::DEVICE_SECRET || !authenticate()) {
+    const std::string& key = RuntimeSettings::get().provisioningSecret;
+    if (!configuration_ || key.size() < 32 || key.size() > 128 || key == RuntimeSettings::get().deviceSecret.c_str() || key == Secrets::GATEWAY_TOKEN ||
+        server_.header("X-Device-Code") != RuntimeSettings::get().deviceCode.c_str() || !strlen(RuntimeSettings::get().deviceSecret.c_str()) ||
+        server_.header("X-Device-Token") != RuntimeSettings::get().deviceSecret.c_str() || !authenticate()) {
         error(401, ErrorCodes::UNAUTHORIZED, "Provisioning credentials required"); return;
     }
     const std::string signature = server_.header("X-Provisioning-Signature").c_str();
@@ -52,7 +49,7 @@ void ApiServer::configuration(bool write) {
         if (!ConfigurationManager::decode(raw, envelope)) { error(400, ErrorCodes::INVALID_REQUEST, "Invalid configuration envelope"); return; }
         message = ConfigurationManager::requestMessage(envelope.as<JsonVariantConst>(), nonce);
     } else {
-        message = std::string("GET\n") + Config::DEVICE_CODE + "\n" + nonce;
+        message = std::string("GET\n") + RuntimeSettings::get().deviceCode.c_str() + "\n" + nonce;
     }
     if (!ProvisionCrypto::equal(signature, ProvisionCrypto::sign(key, message))) { error(401, ErrorCodes::UNAUTHORIZED, "Invalid provisioning signature"); return; }
     message.clear(); message.shrink_to_fit();
@@ -79,8 +76,8 @@ void ApiServer::drivers() {
 }
 bool ApiServer::authenticate() {
     bool valid = true;
-    if (Config::REQUIRE_DEVICE_AUTH) valid = strlen(Secrets::DEVICE_SECRET) &&
-        server_.header("X-Device-Code") == Config::DEVICE_CODE && server_.header("X-Device-Token") == Secrets::DEVICE_SECRET;
+    if (Config::REQUIRE_DEVICE_AUTH) valid = strlen(RuntimeSettings::get().deviceSecret.c_str()) &&
+        server_.header("X-Device-Code") == RuntimeSettings::get().deviceCode.c_str() && server_.header("X-Device-Token") == RuntimeSettings::get().deviceSecret.c_str();
     if (Config::REQUIRE_GATEWAY_AUTH) valid = valid && strlen(Secrets::GATEWAY_TOKEN) &&
         server_.header("X-Gateway-Code") == Config::GATEWAY_CODE && server_.header("X-Gateway-Token") == Secrets::GATEWAY_TOKEN;
     if (!valid) error(401,ErrorCodes::UNAUTHORIZED,"Valid node credentials required");
@@ -109,8 +106,8 @@ void ApiServer::error(int status, const char* code, const char* message) {
 void ApiServer::info() {
     Logger::log("API","GET /api/node/info");
     if (!queue_.healthy()) { error(503,ErrorCodes::STORAGE_ERROR,"Queue requires recovery"); return; }
-    doc_.clear(); doc_["success"] = true; doc_["deviceCode"] = Config::DEVICE_CODE;
-    doc_["nodeId"] = Config::NODE_ID; doc_["farmId"] = Config::FARM_ID; doc_["zoneId"] = Config::ZONE_ID;
+    doc_.clear(); doc_["success"] = true; doc_["deviceCode"] = RuntimeSettings::get().deviceCode.c_str();
+    doc_["nodeId"] = RuntimeSettings::get().nodeId; doc_["farmId"] = RuntimeSettings::get().farmId; doc_["zoneId"] = RuntimeSettings::get().zoneId;
     doc_["firmwareVersion"] = Config::FIRMWARE_VERSION; doc_["deviceType"] = Config::DEVICE_TYPE;
     doc_["pendingRecords"] = queue_.pendingCount(); send();
 }
@@ -120,7 +117,7 @@ void ApiServer::data() {
     if (server_.hasArg("limit") && !JsonSafety::limit(server_.arg("limit").c_str(),limit)) { error(400,ErrorCodes::INVALID_LIMIT,"limit must be a positive integer"); return; }
     if (!queue_.healthy()) { error(503,ErrorCodes::STORAGE_ERROR,"Queue requires recovery"); return; }
     const size_t count = std::min(limit,queue_.pendingCount());
-    doc_.clear(); doc_["success"] = true; doc_["deviceCode"] = Config::DEVICE_CODE; doc_["count"] = count;
+    doc_.clear(); doc_["success"] = true; doc_["deviceCode"] = RuntimeSettings::get().deviceCode.c_str(); doc_["count"] = count;
     serializeJson(doc_,output_,sizeof(output_));
     String prefix(output_); prefix.remove(prefix.length() - 1); prefix += ",\"records\":[";
     size_t length = prefix.length() + 2 + (count ? count - 1 : 0);
@@ -159,7 +156,7 @@ void ApiServer::ack() {
 }
 void ApiServer::health() {
     Logger::log("API","GET /api/node/health");
-    doc_.clear(); doc_["success"] = true; doc_["deviceCode"] = Config::DEVICE_CODE;
+    doc_.clear(); doc_["success"] = true; doc_["deviceCode"] = RuntimeSettings::get().deviceCode.c_str();
     doc_["status"] = !queue_.healthy() ? "STORAGE_ERROR" : queue_.full() ? "STORAGE_FULL" : "OK";
     doc_["uptimeMs"] = millis(); doc_["freeHeap"] = ESP.getFreeHeap();
     doc_["gatewayConnected"] = WiFi.status() == WL_CONNECTED;

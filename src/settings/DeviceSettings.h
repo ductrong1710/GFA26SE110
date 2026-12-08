@@ -1,0 +1,24 @@
+#pragma once
+#include "storage/RecordStore.h"
+#include <string>
+
+struct DeviceSettingsData {
+    std::string deviceCode, gatewaySsid, gatewayPassword, gatewayBaseUrl;
+    std::string deviceSecret, provisioningSecret;
+    int nodeId = 0, farmId = 0, zoneId = 0;
+};
+enum class DeviceSettingsState { Missing, Ready, Corrupt, StorageError, LegacyLocked };
+class DeviceSettings {
+public:
+    explicit DeviceSettings(RecordStore& store) : store_(store) {}
+    DeviceSettingsState begin();
+    DeviceSettingsState state() const { return state_; }
+    const DeviceSettingsData& get() const { return data_; }
+    // nullptr means saved; callers activate only after a controlled restart.
+    const char* save(const DeviceSettingsData& data);
+    static const char* validate(const DeviceSettingsData& data);
+private:
+    RecordStore& store_;
+    DeviceSettingsData data_;
+    DeviceSettingsState state_ = DeviceSettingsState::StorageError;
+};

@@ -1,7 +1,7 @@
+#include "settings/RuntimeSettings.h"
 #include "network/GatewayClient.h"
 #include <ESP8266HTTPClient.h>
 #include "Config.h"
-#include "Credentials.h"
 #include "protocol/GatewayProtocol.h"
 #include "protocol/JsonSafety.h"
 #include "Logger.h"
@@ -51,14 +51,14 @@ void GatewayClient::update() {
     }
     const uint32_t interval = registered_ ? Config::REGISTRATION_HEARTBEAT_MS : Config::REGISTRATION_RETRY_INTERVAL_MS;
     if (!retry_.due(millis(),interval)) return;
-    if (!strlen(Secrets::DEVICE_SECRET)) {
-        retry_.mark(millis()); Logger::log("WARN","Configure Secrets.h device secret; registration disabled"); return;
+    if (!strlen(RuntimeSettings::get().deviceSecret.c_str())) {
+        retry_.mark(millis()); Logger::log("WARN","Device credentials unavailable; registration disabled"); return;
     }
     registered_ = registerNode(); retry_.mark(millis());
     Logger::log(registered_ ? "GATEWAY" : "WARN",registered_ ? "Registration successful" : "Registration failed; will retry");
 }
 bool GatewayClient::registerNode() {
-    Serial.printf("[GATEWAY] Registering %s\n",Config::DEVICE_CODE);
+    Serial.printf("[GATEWAY] Registering %s\n",RuntimeSettings::get().deviceCode.c_str());
     StaticJsonDocument<768> doc;
     const String ip = WiFi.localIP().toString();
     GatewayProtocol::registration(doc,ip.c_str());
@@ -69,12 +69,12 @@ bool GatewayClient::registerNode() {
     HTTPClient http;
     http.setTimeout(Config::HTTP_REQUEST_TIMEOUT_MS);
     http.setReuse(false); http.useHTTP10(true);
-    const String url = String(Config::GATEWAY_BASE_URL) + Config::GATEWAY_REGISTER_ENDPOINT;
+    const String url = String(RuntimeSettings::get().gatewayBaseUrl.c_str()) + Config::GATEWAY_REGISTER_ENDPOINT;
     if (!url.startsWith("http://") || !http.begin(socket,url)) return false;
     const char* headers[] = {"Transfer-Encoding"}; http.collectHeaders(headers,1);
     http.addHeader("Content-Type","application/json");
-    http.addHeader("X-Device-Code",Config::DEVICE_CODE);
-    http.addHeader("X-Device-Token",Secrets::DEVICE_SECRET);
+    http.addHeader("X-Device-Code",RuntimeSettings::get().deviceCode.c_str());
+    http.addHeader("X-Device-Token",RuntimeSettings::get().deviceSecret.c_str());
     const int status = http.POST(reinterpret_cast<uint8_t*>(body),bodySize);
     const int length = http.getSize();
     bool valid = status >= 200 && status < 300 && length > 0 && length < 512 && !http.hasHeader("Transfer-Encoding");

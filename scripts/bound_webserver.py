@@ -73,7 +73,9 @@ guard = '''      if (++nodeHeaderCount > 20 || headerName.equalsIgnoreCase("Tran
         if (nodeLengthSeen) return nodeReject(400);
         nodeLengthSeen = true;
         const size_t nodeBodyLimit = method == HTTP_PUT && _currentUri == F("/api/node/config")
-            ? Config::MAX_PROVISIONING_BODY_BYTES : Config::MAX_API_BODY_BYTES;
+            ? Config::MAX_PROVISIONING_BODY_BYTES
+            : method == HTTP_POST && _currentUri == F("/api/setup/settings")
+                ? Config::MAX_SETUP_BODY_BYTES : Config::MAX_API_BODY_BYTES;
         if (!HttpBounds::contentLength(headerValue.c_str(),nodeBodyLimit,nodeLength)) return nodeReject(413);
       }
 '''

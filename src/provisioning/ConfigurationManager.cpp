@@ -1,3 +1,4 @@
+#include "settings/RuntimeSettings.h"
 #include "provisioning/ConfigurationManager.h"
 #include "provisioning/Crypto.h"
 #include "protocol/MeasurementCodec.h"
@@ -27,7 +28,7 @@ bool ConfigurationManager::decode(const std::string& envelope, JsonDocument& doc
         doc["payloadHash"].is<const char*>() && doc["payloadHash"].as<JsonString>().size() == 64;
 }
 std::string ConfigurationManager::requestMessage(JsonVariantConst body, const std::string& nonce) {
-    return std::string("PUT\n") + Config::DEVICE_CODE + "\n" + nonce + "\n" + std::to_string(body["configurationId"].as<int>()) + "\n" +
+    return std::string("PUT\n") + RuntimeSettings::get().deviceCode.c_str() + "\n" + nonce + "\n" + std::to_string(body["configurationId"].as<int>()) + "\n" +
         std::to_string(body["version"].as<int>()) + "\n" + body["payloadHash"].as<const char*>() + "\n" + body["payloadJson"].as<const char*>();
 }
 const char* ConfigurationManager::validate(JsonVariantConst envelope, Settings& settings, bool restoring) {
@@ -36,9 +37,9 @@ const char* ConfigurationManager::validate(JsonVariantConst envelope, Settings& 
     if (!ProvisionCrypto::equal(ProvisionCrypto::hash(raw), envelope["payloadHash"].as<const char*>())) return "HASH_MISMATCH";
     DynamicJsonDocument doc(8192);
     if (deserializeJson(doc, raw.c_str(), raw.size(), DeserializationOption::NestingLimit(8)) || doc.overflowed()) return "INVALID_PAYLOAD";
-    if (!doc["schemaVersion"].is<int>() || doc["schemaVersion"] != 1 || !doc["farmId"].is<int>() || doc["farmId"] != Config::FARM_ID ||
-        !doc["zoneId"].is<int>() || doc["zoneId"] != Config::ZONE_ID || !doc["sensorNodeId"].is<int>() || doc["sensorNodeId"] != Config::NODE_ID ||
-        !text(doc["sensorNodeCode"], Config::DEVICE_CODE) || !positive(doc["sensorGatewayId"])) return "WRONG_TARGET";
+    if (!doc["schemaVersion"].is<int>() || doc["schemaVersion"] != 1 || !doc["farmId"].is<int>() || doc["farmId"] != RuntimeSettings::get().farmId ||
+        !doc["zoneId"].is<int>() || doc["zoneId"] != RuntimeSettings::get().zoneId || !doc["sensorNodeId"].is<int>() || doc["sensorNodeId"] != RuntimeSettings::get().nodeId ||
+        !text(doc["sensorNodeCode"], RuntimeSettings::get().deviceCode.c_str()) || !positive(doc["sensorGatewayId"])) return "WRONG_TARGET";
     // Only restore the exact known predecessor; new requests must target this build.
     const bool legacyRestore = restoring && text(doc["firmwareVersion"], "1.2.0");
     if (!text(doc["boardType"], "ESP8266") || (!text(doc["firmwareVersion"], Config::FIRMWARE_VERSION) && !legacyRestore)) return "CAPABILITY_MISMATCH";

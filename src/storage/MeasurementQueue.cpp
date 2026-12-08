@@ -1,3 +1,4 @@
+#include "settings/RuntimeSettings.h"
 #include "storage/MeasurementQueue.h"
 #include "protocol/MeasurementCodec.h"
 #include <algorithm>
@@ -60,8 +61,9 @@ bool MeasurementQueue::scan(const char* path, void* context) {
 }
 bool MeasurementQueue::begin() {
     healthy_ = false; count_ = 0; reserved_ = 0; next_ = 0; full_ = false;
-    for (const char* p = Config::DEVICE_CODE; *p; ++p)
+    for (const char* p = RuntimeSettings::get().deviceCode.c_str(); *p; ++p)
         if (static_cast<unsigned char>(*p) < 33 || static_cast<unsigned char>(*p) > 126) return false;
+    if (RuntimeSettings::get().deviceCode.empty()) return false;
     unsigned int found = 0;
     for (unsigned int i = 0; i < 2; ++i) {
         const char* path = i ? "/sequence1" : "/sequence0";
@@ -69,7 +71,7 @@ bool MeasurementQueue::begin() {
         const ReadResult status = readFrame(store_,path,doc,frame_);
         if (status == ReadResult::Error) return false; // Never roll back past corrupt metadata.
         if (status == ReadResult::Missing) continue;
-        if (!doc["high"].is<uint32_t>() || !MeasurementCodec::textEquals(doc["deviceCode"],Config::DEVICE_CODE)) return false;
+        if (!doc["high"].is<uint32_t>() || !MeasurementCodec::textEquals(doc["deviceCode"],RuntimeSettings::get().deviceCode.c_str())) return false;
         const uint32_t high = doc["high"];
         if (!found || high >= reserved_) { reserved_ = high; slot_ = 1 - i; }
         ++found;
@@ -77,17 +79,17 @@ bool MeasurementQueue::begin() {
     StaticJsonDocument<256> identity;
     const ReadResult identityStatus = readFrame(store_,"/identity",identity,frame_);
     if (identityStatus == ReadResult::Error || (identityStatus == ReadResult::Ok &&
-        (found != 2 || !MeasurementCodec::textEquals(identity["deviceCode"],Config::DEVICE_CODE)))) return false;
+        (found != 2 || !MeasurementCodec::textEquals(identity["deviceCode"],RuntimeSettings::get().deviceCode.c_str())))) return false;
     if (identityStatus == ReadResult::Missing) {
         // Commit sequence metadata BEFORE the marker: interrupted first provisioning
         // remains recoverable, but losing both metadata slots later never resets IDs.
         if (found < 2) {
             if (reserved_ != 0) return false;
-            identity["deviceCode"] = Config::DEVICE_CODE; identity["high"] = uint32_t(0);
+            identity["deviceCode"] = RuntimeSettings::get().deviceCode.c_str(); identity["high"] = uint32_t(0);
             if (!writeFrame(store_,"/sequence0",identity,frame_) || !writeFrame(store_,"/sequence1",identity,frame_)) return false;
             slot_ = 1;
         }
-        identity.clear(); identity["deviceCode"] = Config::DEVICE_CODE;
+        identity.clear(); identity["deviceCode"] = RuntimeSettings::get().deviceCode.c_str();
         if (!writeFrame(store_,"/identity",identity,frame_)) return false;
     }
     if (!store_.visit("/pending",scan,this)) return false;
@@ -103,7 +105,7 @@ bool MeasurementQueue::reserve() {
     if (!amount) return false;
     const uint32_t high = reserved_ + amount;
     StaticJsonDocument<256> doc;
-    doc["deviceCode"] = Config::DEVICE_CODE; doc["high"] = high;
+    doc["deviceCode"] = RuntimeSettings::get().deviceCode.c_str(); doc["high"] = high;
     if (!writeFrame(store_,slot_ ? "/sequence1" : "/sequence0",doc,frame_)) { healthy_ = false; return false; }
     reserved_ = high; slot_ = 1 - slot_; return true;
 }

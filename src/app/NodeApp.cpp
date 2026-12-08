@@ -1,17 +1,57 @@
 #include "app/NodeApp.h"
 #include "Logger.h"
+#include "settings/RuntimeSettings.h"
 void NodeApp::begin() {
     Serial.begin(Config::SERIAL_BAUD_RATE);
     Logger::log("NODE", "Boot");
-    if (storage_.begin() && !queue_.begin()) Logger::log("ERROR", "Queue recovery failed; stored files preserved");
+    pinMode(0, INPUT_PULLUP);
+    WiFi.persistent(false);
+    WiFi.mode(WIFI_OFF);
+    storage_.begin();
+    const auto state = settings_.begin();
+    if (state != DeviceSettingsState::Ready) {
+        Logger::log("SETUP", state == DeviceSettingsState::Missing ? "Local setup required" : "Settings recovery required; files preserved");
+        if (state == DeviceSettingsState::Missing) openSetup();
+        return;
+    }
+    RuntimeSettings::activate(settings_.get());
+    if (!queue_.begin()) Logger::log("ERROR", "Queue recovery failed; stored files preserved");
     if (queue_.healthy()) Serial.printf("[STORAGE] Recovered %u pending records\n", static_cast<unsigned int>(queue_.pendingCount()));
     if (!configuration_.begin()) Logger::log("ERROR", "Configuration recovery failed; queue preserved, sampling stopped");
     wifi_.begin();
     api_.begin();
+    initialized_ = true;
     lastSample_ = millis();
     lastDhtLog_ = lastSample_;
 }
+void NodeApp::openSetup() {
+    api_.stop();
+    if (!portal_.begin() && initialized_) { wifi_.begin(); api_.begin(); }
+}
+void NodeApp::checkSetupButton() {
+    // Require release after boot/activation; holding GPIO0 during reset enters the ROM loader.
+    if (digitalRead(0) != LOW) { buttonArmed_ = true; buttonHeld_ = false; return; }
+    if (!buttonArmed_) return;
+    if (!buttonHeld_) { buttonHeld_ = true; buttonStarted_ = millis(); }
+    if (uint32_t(millis() - buttonStarted_) < 5000) return;
+    buttonArmed_ = false; buttonHeld_ = false;
+    if (!portal_.active()) openSetup();
+}
 void NodeApp::update() {
+    if (restarting_) {
+        if (uint32_t(millis() - restartStarted_) >= 750) { portal_.stop(); ESP.restart(); }
+        yield(); return;
+    }
+    checkSetupButton();
+    if (portal_.active()) {
+        portal_.loop();
+        if (portal_.saved()) {
+            // Let the HTTP success response drain before restarting with durable settings.
+            restarting_ = true; restartStarted_ = millis();
+        } else if (!portal_.active() && initialized_) { wifi_.begin(); api_.begin(); }
+        yield(); return;
+    }
+    if (!initialized_) { yield(); return; }
     time_.update(millis());
     api_.handleClient();
     wifi_.update();
@@ -32,8 +72,8 @@ void NodeApp::update() {
         record.measuredAt = time_.unixTime();
         const SaveResult result = queue_.append(record);
         if (result == SaveResult::Saved) {
-            Serial.printf("[SENSOR] Measurement created: %s-%lu\n", Config::DEVICE_CODE, static_cast<unsigned long>(record.sequence));
-            Serial.printf("[STORAGE] Saved %s-%lu\n", Config::DEVICE_CODE, static_cast<unsigned long>(record.sequence));
+            Serial.printf("[SENSOR] Measurement created: %s-%lu\n", RuntimeSettings::get().deviceCode.c_str(), static_cast<unsigned long>(record.sequence));
+            Serial.printf("[STORAGE] Saved %s-%lu\n", RuntimeSettings::get().deviceCode.c_str(), static_cast<unsigned long>(record.sequence));
         } else Logger::log("ERROR", result == SaveResult::Full ? "Storage full; pending records preserved, sample not stored" : "Measurement not stored; storage/sequence error");
     }
     gateway_.update();

@@ -1,37 +1,15 @@
 #include "storage/StorageManager.h"
 #include <LittleFS.h>
-#include <flash_hal.h>
-#include "storage/FlashPartitionCheck.h"
 #include "Logger.h"
 bool StorageManager::begin() {
     LittleFSConfig options;
     options.setAutoFormat(false);
     LittleFS.setConfig(options);
     healthy_ = LittleFS.begin();
-    if (!healthy_) {
-        const auto state = checkFlashPartition(FS_PHYS_ADDR, FS_PHYS_SIZE,
-            ESP.getFlashChipRealSize(),
-            [](uint32_t address, uint32_t* data, size_t size) {
-                return ESP.flashRead(address, data, size);
-            }, []() { yield(); });
-        if (state != FlashPartitionState::Blank) {
-            Logger::log("ERROR", state == FlashPartitionState::NonBlank
-                ? "LittleFS mount failed; nonblank partition preserved (no format)"
-                : "LittleFS mount failed; flash range/read check failed (no format)");
-            return false;
-        }
-        Logger::log("NODE", "LittleFS partition is entirely blank; initializing first-use filesystem");
-        healthy_ = LittleFS.format() && LittleFS.begin();
-        if (!healthy_) {
-            Logger::log("ERROR", "LittleFS first-use initialization failed");
-            return false;
-        }
-    }
-    healthy_ = (LittleFS.exists("/pending") || LittleFS.mkdir("/pending")) &&
-        (LittleFS.exists("/acked") || LittleFS.mkdir("/acked"));
-    Logger::log(healthy_ ? "NODE" : "ERROR", healthy_ ? "LittleFS mounted" : "LittleFS mounted but queue directories unavailable");
+    Logger::log(healthy_ ? "NODE" : "ERROR", healthy_ ? "LittleFS mounted" : "LittleFS mount failed; partition preserved, offline preparation required");
     return healthy_;
 }
+
 ReadResult StorageManager::read(const char* path, char* bytes, size_t capacity, size_t& length) {
     length = 0;
     if (!healthy_) return ReadResult::Error;
@@ -45,6 +23,9 @@ ReadResult StorageManager::read(const char* path, char* bytes, size_t capacity, 
 }
 bool StorageManager::writeAtomic(const char* path, const char* bytes, size_t length) {
     if (!healthy_) return false;
+    if (strncmp(path, "/pending/", 9) == 0 && !LittleFS.exists("/pending") && !LittleFS.mkdir("/pending")) {
+        healthy_ = false; return false;
+    }
     const String temp = String(path) + ".tmp";
     File file = LittleFS.open(temp,"w");
     if (!file) { healthy_ = false; return false; }
@@ -65,6 +46,9 @@ bool StorageManager::writeAtomic(const char* path, const char* bytes, size_t len
     return true;
 }
 bool StorageManager::rename(const char* from, const char* to) {
+    if (healthy_ && strncmp(to, "/acked/", 7) == 0 && !LittleFS.exists("/acked") && !LittleFS.mkdir("/acked")) {
+        healthy_ = false; return false;
+    }
     if (!healthy_ || LittleFS.exists(to) || !LittleFS.rename(from,to)) { healthy_ = false; return false; }
     return true;
 }
