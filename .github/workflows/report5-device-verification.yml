@@ -2,6 +2,7 @@ name: Report 5 device verification
 on:
   push:
     branches: [test/report5-verification]
+    paths: ['.github/workflows/report5-device-verification.yml']
   workflow_dispatch:
 permissions:
   contents: read
