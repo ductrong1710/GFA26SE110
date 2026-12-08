@@ -6,12 +6,15 @@ import '../../styles/boundary-map.css'
 import { validateLatitude, validateLongitude } from '../../utils/geo'
 
 const COLORS = ['#16823b', '#1878bd', '#9652a4', '#a45a1e', '#b8435a']
+const MAP_MAX_ZOOM = 21
 
 export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDetails = {}, selectedZoneId, onSelect, onSelectNode,
   activeNodeId, focusZoneRequest = 0, recenterToFarm = true, noFallback = true }) {
   const container = useRef(null)
   const mapRef = useRef(null)
   const farmBounds = useRef(null)
+  const boundsSource = useRef(null)
+  const pendingInitialFit = useRef(false)
   const geometryLayer = useRef(null)
   const nodeLayer = useRef(null)
   const zoneLayers = useRef(new Map())
@@ -28,7 +31,7 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
     const center = hasCenter
       ? [Number(farm.latitude), Number(farm.longitude)] : [0, 0]
     const map = L.map(container.current, {
-      zoomSnap: 0.25, maxZoom: 21, zoomAnimation: false,
+      zoomSnap: 0.25, minZoom: 2, maxZoom: MAP_MAX_ZOOM, zoomAnimation: false,
       wheelDebounceTime: 60,
     }).setView(center, hasCenter ? 15 : 2)
     mapRef.current = map
@@ -40,18 +43,23 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
     recenter.onAdd = () => {
       const button = L.DomUtil.create('button', 'farm-map-recenter-control leaflet-bar')
       button.type = 'button'
-      button.setAttribute('aria-label', 'Đưa bản đồ về toàn nông trại')
-      button.title = 'Đưa bản đồ về toàn nông trại'
+      button.setAttribute('aria-label', 'Đưa bản đồ về ranh giới nông trại')
+      button.title = 'Đưa bản đồ về ranh giới nông trại'
       button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7.25"/><circle cx="12" cy="12" r="2.3"/><path d="M12 1.75v3.1M12 19.15v3.1M1.75 12h3.1m14.3 0h3.1"/></svg>'
       L.DomEvent.disableClickPropagation(button)
       L.DomEvent.on(button, 'click', event => {
         L.DomEvent.stop(event)
-        if (farmBounds.current?.isValid()) map.fitBounds(farmBounds.current, { padding: [36, 36], maxZoom: 18, animate: false })
+        if (farmBounds.current?.isValid()) fitBoundsToMap(map, farmBounds.current)
       })
       return button
     }
     if (recenterToFarm) recenter.addTo(map)
-    const observer = new ResizeObserver(() => map.invalidateSize({ pan: false }))
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize({ pan: false })
+      if (pendingInitialFit.current && farmBounds.current?.isValid()) {
+        pendingInitialFit.current = !fitBoundsToMap(map, farmBounds.current)
+      }
+    })
     observer.observe(container.current)
     return () => {
       observer.disconnect()
@@ -60,6 +68,8 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
       geometryLayer.current = null
       nodeLayer.current = null
       farmBounds.current = null
+      boundsSource.current = null
+      pendingInitialFit.current = false
       zoneLayers.current.clear()
       nodeLayers.current.clear()
     }
@@ -85,7 +95,16 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
     })
     const bounds = farmPolygon?.getBounds()
     farmBounds.current = bounds?.isValid() ? bounds : zoneBounds(zones)
-    if (farmBounds.current?.isValid()) map.fitBounds(farmBounds.current, { padding: [36, 36], maxZoom: 18, animate: false })
+    boundsSource.current = bounds?.isValid() ? 'farm' : farmBounds.current?.isValid() ? 'zones' : null
+    const recenterButton = container.current?.querySelector('.farm-map-recenter-control')
+    if (recenterButton && boundsSource.current === 'zones') {
+      recenterButton.setAttribute('aria-label', 'Đưa bản đồ về ranh giới các Zone')
+      recenterButton.title = 'Đưa bản đồ về ranh giới các Zone'
+    } else if (recenterButton) {
+      recenterButton.setAttribute('aria-label', 'Đưa bản đồ về ranh giới nông trại')
+      recenterButton.title = 'Đưa bản đồ về ranh giới nông trại'
+    }
+    if (farmBounds.current?.isValid()) pendingInitialFit.current = !fitBoundsToMap(map, farmBounds.current)
     else if (!noFallback && validPosition(farm?.latitude, farm?.longitude)) map.setView([Number(farm.latitude), Number(farm.longitude)], 16, { animate: false })
   }, [farm?.id, farm?.boundary, zones, noFallback])
 
@@ -106,7 +125,7 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
     const selected = zones.find(zone => zone.id === selectedZoneId)
     if (validPolygon(selected?.boundary)) {
       const bounds = L.geoJSON(selected.boundary).getBounds()
-      if (bounds.isValid()) map.fitBounds(bounds, { padding: [54, 54], maxZoom: 19, animate: true, duration: 0.35 })
+      if (bounds.isValid()) fitBoundsToMap(map, bounds, { animate: true, duration: 0.35 })
     }
   }, [focusZoneRequest, selectedZoneId, zones])
 
@@ -159,6 +178,7 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
   return <div className="farm-monitoring-map__canvas">
     <div className="boundary-map farm-monitoring-map__leaflet" ref={container} aria-label="Bản đồ ranh giới Farm, Zone và vị trí thiết bị" />
     {!hasGeometry && <div className="farm-monitoring-map__empty" role="status"><strong>Chưa có ranh giới bản đồ</strong><span>Bản đồ sẽ hiển thị sau khi hình học thực tế được Admin duyệt.</span></div>}
+    {!validPolygon(farm?.boundary) && zones.some(zone => validPolygon(zone.boundary)) && <p className="farm-monitoring-map__source">Chưa có ranh giới Farm hợp lệ; khung bản đồ đang căn theo ranh giới Zone.</p>}
     <div className="farm-monitoring-map__legend" aria-label="Chú giải bản đồ">
       <span><i className="farm-map-legend__farm" />Ranh giới Farm</span>
       <span><i className="farm-map-legend__selected" />Zone đang chọn</span>
@@ -166,6 +186,15 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
       <span><i className="farm-map-legend__sensor" />Thiết bị cảm biến</span>
     </div>
   </div>
+}
+
+function fitBoundsToMap(map, bounds, animation = {}) {
+  if (!bounds?.isValid()) return false
+  const size = map.getSize()
+  if (!size.x || !size.y) return false
+  const padding = [Math.max(16, Math.round(size.x * 0.05)), Math.max(16, Math.round(size.y * 0.05))]
+  map.fitBounds(bounds, { padding, maxZoom: MAP_MAX_ZOOM, animate: false, ...animation })
+  return true
 }
 
 function validPosition(latitude, longitude) {

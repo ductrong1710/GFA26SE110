@@ -90,6 +90,7 @@
 .farm-sensor-reading-card__empty { margin: 0; color: var(--ui-muted); font-size: 11px; }
 .farm-monitoring-map > .geographic-farm-map { min-width: 0; }
 .farm-monitoring-map__canvas { position: relative; min-width: 0; }
+.farm-monitoring-map__source { margin: 8px 0 0; color: var(--ui-muted); font-size: 11px; line-height: 1.4; }
 .farm-monitoring-map .boundary-map { height: clamp(650px, 75vh, 800px); border: 1px solid #dbe4de; border-radius: 10px; background: #edf2ed; }
 .farm-monitoring-map__leaflet { z-index: 0; }
 .farm-monitoring-map__empty { position: absolute; inset: 50% auto auto 50%; z-index: 400; display: grid; gap: 5px; width: min(340px, calc(100% - 36px)); padding: 16px 18px; transform: translate(-50%, -50%); border: 1px solid #d9e6dd; border-radius: 12px; background: rgb(255 255 255 / 95%); box-shadow: 0 8px 24px rgb(20 44 32 / 12%); color: var(--ui-text); text-align: center; }
