@@ -1,0 +1,122 @@
+[
+  {
+    "path": "e2e/public-consultation.spec.js",
+    "tc": "TC-103",
+    "after": 174,
+    "anchor": "  const engineer = await data(await request.post(api + '/api/auth/login', { data: { email: engineerEmail, password } }))",
+    "code": "    const submittedLead = await read(adminAccount, path)\n    expect(submittedLead.id).toBe(consultationId)\n    expect(submittedLead.status).toBe('NEW')\n    expect(submittedLead.history.filter(event => event.action === 'SUBMITTED')).toHaveLength(1)",
+    "when": null
+  },
+  {
+    "path": "e2e/public-consultation.spec.js",
+    "tc": "TC-128",
+    "after": 226,
+    "anchor": "    await expect.poll(async () => (await read(adminAccount, path + '/proposals'))[0].status).toBe('DEPOSIT_CONFIRMED')",
+    "code": "    const verifiedDeposit = await read(adminAccount, payment)\n    const verifiedOrder = await read(adminAccount, '/payments/payos/' + order.orderCode)\n    expect(verifiedOrder).toMatchObject({ orderCode: order.orderCode, amountVnd: paymentDetails.depositOverview.initialPaymentVnd, status: 'SUCCEEDED' })\n    expect(verifiedDeposit.holds.find(hold => hold.id === paymentDetails.currentHoldId)?.status).toBe('Confirmed')",
+    "when": null
+  },
+  {
+    "path": "e2e/public-consultation.spec.js",
+    "tc": "TC-136",
+    "after": 892,
+    "anchor": "  await write(technician, field + '/trip/start-return', { expectedRevision: await revision() })",
+    "code": "  expect(report.id).toBeGreaterThan(0)\n  expect(placed.devices.filter(device => device.lineId != null).every(device => device.positionConfirmed && device.proposedPointKey)).toBe(true)",
+    "when": null
+  },
+  {
+    "path": "e2e/public-consultation.spec.js",
+    "tc": "TC-144",
+    "after": 920,
+    "anchor": "  expect((await read(owner, '/uavs/' + aircraftId)).id).toBe(aircraftId)",
+    "code": "",
+    "when": null
+  },
+  {
+    "path": "e2e/rental-report-flow.js",
+    "tc": "TC-109",
+    "after": 268,
+    "anchor": "  if (onSite) {",
+    "code": "",
+    "when": "onSite"
+  },
+  {
+    "path": "e2e/rental-report-flow.js",
+    "tc": "TC-122",
+    "after": 259,
+    "anchor": "  await expect(reviewer.getByText('Bổ sung ghi chú tại vườn.', { exact: false }).first()).toBeVisible()",
+    "code": "",
+    "when": null
+  },
+  {
+    "path": "e2e/rental-report-flow.js",
+    "tc": "TC-118",
+    "after": 279,
+    "anchor": "  expect(approved.content.zones[0].deviceRecommendations).toMatchObject(expectedDevices)",
+    "code": "",
+    "when": null
+  },
+  {
+    "path": "e2e/online-consultation-postgres.spec.js",
+    "tc": "TC-105",
+    "after": 188,
+    "anchor": "  expect(channel).toMatchObject({ channel: 'ONLINE', current: null, history: [] })",
+    "code": "",
+    "when": null
+  },
+  {
+    "path": "e2e/monitoring.spec.js",
+    "tc": "TC-170",
+    "after": 84,
+    "anchor": "  }",
+    "code": "",
+    "when": null
+  },
+  {
+    "path": "e2e/monitoring.spec.js",
+    "tc": "TC-174",
+    "after": 154,
+    "anchor": "    await expect(dashboardZones.getByRole('row').filter({ hasText: 'North orchard' }).getByRole('cell', { name: '27', exact: true })).toHaveCount(3)",
+    "code": "    await page.goto('/app/sensors/' + devices[0].id)\n    await syncValue(0)\n    await expect(page.getByRole('table', { name: 'Sensor channels and latest readings' }).getByRole('cell', { name: '0', exact: true })).toBeVisible({ timeout: 10000 })\n    await page.goto('/app/sensors/' + offlineNodes[1].id)\n    await expect(page.getByText('Device is offline. No contact time has been recorded.', { exact: true })).toBeVisible()\n    await expect(page.getByRole('table', { name: 'Channel history' }).getByText('No sensor data available for the selected criteria.')).toBeVisible()",
+    "when": null
+  },
+  {
+    "path": "e2e/complete-service.js",
+    "tc": "TC-204",
+    "after": 42,
+    "anchor": "  await expect(technician.getByRole('button', { name: revision })).toBeVisible()",
+    "code": "",
+    "when": null
+  },
+  {
+    "path": "e2e/crop-support.spec.js",
+    "tc": "TC-217",
+    "after": 75,
+    "anchor": "    await expect(engineer.getByText('Journal inspection before crop report', { exact: true })).toBeVisible()",
+    "code": "",
+    "when": null
+  },
+  {
+    "path": "e2e/crop-support.spec.js",
+    "tc": "TC-225",
+    "after": 63,
+    "anchor": "    await expect(page.getByRole('heading', { name: /Crop report #/ })).toBeVisible()",
+    "code": "    const initialCropSession = await post('/api/auth/login', { email: owner.email, password })\n    const initialCropId = Number((await page.getByRole('heading', { name: /Crop report #/ }).innerText()).match(/#(\\d+)/)[1])\n    const initialCropResponse = await request.get(api + '/api/crop-condition-reports/' + initialCropId, { headers: { Authorization: 'Bearer ' + initialCropSession.accessToken } })\n    expect(initialCropResponse.ok()).toBeTruthy()\n    const initialCrop = (await initialCropResponse.json()).data\n    expect(initialCrop.status).toBe('NEW')\n    expect(initialCrop.farmId).toBe(farm.id)\n    expect(initialCrop.cropSeasonId).toBeGreaterThan(0)\n    expect(initialCrop.description).toBe('Yellow leaves observed this morning')\n    expect(initialCrop.observedAt).toBeTruthy()",
+    "when": null
+  },
+  {
+    "path": "e2e/crop-support.spec.js",
+    "tc": "TC-240",
+    "after": 108,
+    "anchor": "    await expect(page.getByText('Watered yesterday', { exact: true })).toBeVisible()",
+    "code": "",
+    "when": null
+  },
+  {
+    "path": "e2e/crop-support.spec.js",
+    "tc": "TC-234",
+    "after": 107,
+    "anchor": "    await expect(page.getByText('Advice provided; case resolved', { exact: true })).toBeVisible()",
+    "code": "",
+    "when": null
+  }
+]

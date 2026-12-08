@@ -3,7 +3,7 @@ name: Report 5 browser verification
 on:
   push:
     branches: [test/report5-verification]
-    paths: ['.github/workflows/report5-browser-verification.yml']
+    paths: ['.github/workflows/report5-browser-verification.yml', 'docs/testing/report5/browser_checkpoints.json', 'docs/testing/report5/instrument_browser.py']
   workflow_dispatch:
 
 permissions:
@@ -60,6 +60,13 @@ jobs:
           ref: 3f29b01bc5cb4a8ac9015dd11b254f0c60fcef39
           path: FrontEnd
           persist-credentials: false
+      - name: Check out verification overlay
+        uses: actions/checkout@v6
+        with:
+          path: Verification
+          persist-credentials: false
+      - name: Attach explicit Report 5 checkpoint assertions
+        run: python Verification/docs/testing/report5/instrument_browser.py FrontEnd
       - name: Check out backend contract
         uses: actions/checkout@v6
         with:
@@ -141,7 +148,9 @@ jobs:
       - name: Run three-role MF-04 browser scenario
         if: matrix.fixture == 'standard'
         working-directory: FrontEnd
-        run: npx playwright test e2e/crop-support.spec.js --reporter=list,junit
+        run: |
+          set -o pipefail
+          npx playwright test e2e/crop-support.spec.js --reporter=list,junit 2>&1 | tee "$RUNNER_TEMP/report5-browser.log"
         env:
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: report5-browser.xml
       - name: Run repository isolated paid-browser harness
