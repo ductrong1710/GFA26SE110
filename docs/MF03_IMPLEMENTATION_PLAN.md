@@ -59,12 +59,12 @@
 
 ## E. Master task board
 
-**36 task:** 10 FE, 8 BE, 2 DB, 9 Test, 7 Integration. `Partial` chỉ phần đã có hoặc kiểm một phần. `Done` tại MF03-00 chỉ audit source. Kết quả đã ghi nhận là **24/24 test FE fixture** ở baseline. Harness PostgreSQL dừng trước bước chạy bộ test BE, xem MF03-01.
+**36 task:** 10 FE, 8 BE, 2 DB, 9 Test, 7 Integration. `Partial` chỉ phần đã có hoặc kiểm một phần. `Done` tại MF03-00 chỉ audit source. Baseline MF03-01 đạt **24/24 FE fixture, 14/14 BE unit và 5/5 BE integration trên PostgreSQL tạm**. [Bằng chứng và lỗi worker ghi nhận khi khởi tạo DB](mf03/phase-00-baseline.md#mf03-01)
 
 | ID | Phase | Loại | Công việc | Ưu tiên | Trạng thái | Phụ thuộc |
 |---|---|---|---|---|---|---|
 | [MF03-00](mf03/phase-00-baseline.md#mf03-00) | 0 | Integration | Chốt baseline và quy tắc nguồn | P0 | Done | — |
-| [MF03-01](mf03/phase-00-baseline.md#mf03-01) | 0 | Test | Chạy test nền và phân loại lỗi | P0 | Partial | 00 |
+| [MF03-01](mf03/phase-00-baseline.md#mf03-01) | 0 | Test | Chạy test nền và phân loại lỗi | P0 | Done | 00 |
 | [MF03-02](mf03/phase-01-incident-intake.md#mf03-02) | 1 | FE | Cho báo theo Farm khi chưa biết serial | P0 | Partial | 01 |
 | [MF03-03](mf03/phase-01-incident-intake.md#mf03-03) | 1 | DB | Bổ sung cột triệu chứng và khóa gửi | P0 | Todo | 01 |
 | [MF03-04](mf03/phase-01-incident-intake.md#mf03-04) | 1 | BE | Lưu và đọc triệu chứng đúng phạm vi | P0 | Partial | 03 |
