@@ -17,7 +17,7 @@ public sealed record MaintenanceOccurrenceResponse(int Id, int JobId, int Rental
 public sealed class MaintenanceScheduleService(IMaintenanceScheduleRepository repository, ICurrentUser current, TimeProvider clock,
     IValidator<PageQuery> pages, IValidator<MaintenanceScheduleRequest> schedules)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public async Task<PagedResult<MaintenanceOccurrenceResponse>> OccurrencesAsync(int id, PageQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);
@@ -36,7 +36,7 @@ public sealed class MaintenanceScheduleService(IMaintenanceScheduleRepository re
     }
     public Task<MaintenanceScheduleResponse> DisableAsync(int id, DisableMaintenanceScheduleRequest request, CancellationToken ct)
     {
-        if (request.ExpectedRevision is <= 0 or int.MaxValue) throw new ValidationException("A valid expectedRevision is required.");
+        if (request.ExpectedRevision is <= 0 or int.MaxValue) throw new ValidationException("Số phiên bản dự kiến không hợp lệ.");
         return repository.DisableAsync(id, Actor, request.ExpectedRevision, clock.GetUtcNow(), ct);
     }
 }

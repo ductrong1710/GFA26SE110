@@ -42,6 +42,6 @@ public sealed class ReadingQueryValidator : AbstractValidator<ReadingQuery>
         RuleFor(x => x.FarmId).GreaterThan(0);
         RuleFor(x => x.ZoneId).GreaterThan(0);
         RuleFor(x => x.MissionId).GreaterThan(0);
-        RuleFor(x => x).Must(x => !x.From.HasValue || !x.To.HasValue || x.To >= x.From).WithMessage("Invalid reading date range.");
+        RuleFor(x => x).Must(x => !x.From.HasValue || !x.To.HasValue || x.To >= x.From).WithMessage("Khoảng thời gian đo không hợp lệ.");
     }
 }

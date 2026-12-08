@@ -643,7 +643,7 @@ internal sealed class InstallationStockRepository(AppDbContext db, TimeProvider 
         {
             devices.TryGetValue(code, out var device);
             var error = DeviceError(device, entry.TypeId);
-            if (error is not null) throw new ConflictException($"Serial {code}: {error}");
+            if (error is not null) throw new ConflictException($"Sê-ri {code}: {error}");
             if (unavailable.Contains(device!.Id)) throw new ConflictException($"Serial {code} đã được giữ cho nhiệm vụ khác.");
             result.Add((entry.ProposalLineId, device));
         }

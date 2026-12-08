@@ -18,13 +18,13 @@ public static class PaperEvidence
 {
     public static void Required(EvidenceImageData[]? images, string name)
     {
-        if (images is not { Length: > 0 }) throw new ValidationException($"Attach signed paper evidence: {name}.");
+        if (images is not { Length: > 0 }) throw new ValidationException($"Đính kèm chứng từ giấy đã ký: {name}.");
         EvidenceImages.Decode(images);
     }
     public static void Installation(PaperInstallation paper)
     {
         Required(paper.Contract, "contract"); Required(paper.Handover, "handover");
         EvidenceImages.Decode(paper.Bills);
-        if (paper.PaperContractNumber?.Length > 100) throw new ValidationException("Paper contract number is too long.");
+        if (paper.PaperContractNumber?.Length > 100) throw new ValidationException("Số hợp đồng giấy quá dài.");
     }
 }

@@ -28,7 +28,7 @@ public sealed class DeviceMediaService(IDeviceMediaRepository repository)
             m.ContentType!="video/mp4" || m.Codec!="h264" || m.Width is <1 or >1920 || m.Height is <1 or >1080 ||
             !double.IsFinite(m.DurationSeconds) || m.DurationSeconds is <=0 or >300 || m.TotalBytes is <=0 or >104857600 || !Hash(m.Sha256) ||
             m.StartedAt>=m.EndedAt || (m.EndedAt-m.StartedAt).TotalSeconds>310)
-            throw new ValidationException("Invalid bounded H.264 MP4 manifest.");
+            throw new ValidationException("Thông tin mô tả tệp MP4 H.264 hoặc giới hạn tệp không hợp lệ.");
     }
     public Task<DeviceMediaPolicy> Policy(int g,int m,CancellationToken ct)=>repository.Policy(g,m,ct);
     public Task<DeviceMediaView> Create(int g,int m,DeviceMediaManifest value,CancellationToken ct) { Validate(value); return repository.Create(g,m,value,ct); }
@@ -36,12 +36,12 @@ public sealed class DeviceMediaService(IDeviceMediaRepository repository)
     public Task<DeviceMediaView> Append(int g,int m,int id,long offset,string hash,byte[] bytes,CancellationToken ct)
     {
         if (offset<0 || !Hash(hash) || bytes.Length is <1 or >ChunkBytes || Convert.ToHexStringLower(SHA256.HashData(bytes))!=hash)
-            throw new ValidationException("Invalid media chunk size, offset or checksum.");
+            throw new ValidationException("Kích thước, vị trí hoặc mã kiểm tra của phần dữ liệu không hợp lệ.");
         return repository.Append(g,m,id,offset,hash,bytes,ct);
     }
     public Task<DeviceMediaView> Complete(int g,int m,int id,DeviceMediaCompletion value,CancellationToken ct)
     {
-        if (value.TotalBytes<=0 || !Hash(value.Sha256)) throw new ValidationException("Invalid media completion checksum.");
+        if (value.TotalBytes<=0 || !Hash(value.Sha256)) throw new ValidationException("Mã kiểm tra khi hoàn tất tải lên không hợp lệ.");
         return repository.Complete(g,m,id,value,ct);
     }
 }

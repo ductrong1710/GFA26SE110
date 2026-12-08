@@ -21,7 +21,7 @@ public sealed class CreateRentalValidator : AbstractValidator<CreateRentalReques
     public CreateRentalValidator(TimeProvider clock)
     {
         RuleFor(x => x.StartAt).NotEqual(default(DateTimeOffset));
-        RuleFor(x => x.EndAt).GreaterThan(x => x.StartAt).Must(x => x > clock.GetUtcNow()).WithMessage("Rental end must be in the future and after its start.");
+        RuleFor(x => x.EndAt).GreaterThan(x => x.StartAt).Must(x => x > clock.GetUtcNow()).WithMessage("Thời điểm kết thúc thuê phải ở tương lai và sau thời điểm bắt đầu.");
         RuleFor(x => x.Note).NotEmpty().MaximumLength(2000);
     }
 }
@@ -34,7 +34,7 @@ public sealed class ExtendRentalValidator : AbstractValidator<ExtendRentalReques
     public ExtendRentalValidator(TimeProvider clock)
     {
         RuleFor(x => x.ExpectedRevision).InclusiveBetween(1, int.MaxValue - 1); RuleFor(x => x.Note).NotEmpty().MaximumLength(2000);
-        RuleFor(x => x.EndAt).Must(x => x > clock.GetUtcNow()).WithMessage("Confirmed extension must end in the future.");
+        RuleFor(x => x.EndAt).Must(x => x > clock.GetUtcNow()).WithMessage("Thời điểm kết thúc sau gia hạn phải ở tương lai.");
     }
 }
 public sealed class EndRentalValidator : AbstractValidator<EndRentalRequest>
@@ -42,13 +42,13 @@ public sealed class EndRentalValidator : AbstractValidator<EndRentalRequest>
     public EndRentalValidator()
     {
         RuleFor(x => x.ExpectedRevision).InclusiveBetween(1, int.MaxValue - 1); RuleFor(x => x.Note).NotEmpty().MaximumLength(2000);
-        RuleFor(x => x.DevicesReturned).Equal(true).WithMessage("Confirm retrieval of all assigned devices before ending the contract.");
+        RuleFor(x => x.DevicesReturned).Equal(true).WithMessage("Xác nhận đã thu hồi tất cả thiết bị được cấp trước khi kết thúc hợp đồng.");
     }
 }
 public sealed class RentalService(IRentalRepository repository, ICurrentUser current, TimeProvider clock, IValidator<PageQuery> pages,
     IValidator<CreateRentalRequest> creates, IValidator<RentalActionRequest> actions, IValidator<ExtendRentalRequest> extensions, IValidator<EndRentalRequest> endings)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public async Task<PagedResult<RentalSummary>> ListAsync(PageQuery query, CancellationToken ct)
     { await pages.ValidateAndThrowAsync(query, ct); return await repository.ListAsync(Actor, query, clock.GetUtcNow(), ct); }
     public Task<RentalDetail> GetAsync(int id, CancellationToken ct) => repository.GetAsync(id, Actor, clock.GetUtcNow(), ct);
@@ -61,7 +61,7 @@ public sealed class RentalService(IRentalRepository repository, ICurrentUser cur
     public async Task<RentalDetail> ConfirmStartAsync(int id, ConfirmRentalStartRequest request, CancellationToken ct)
     {
         await actions.ValidateAndThrowAsync(new RentalActionRequest(request.ExpectedRevision, request.Note), ct);
-        if (request.StartAt == default || request.StartAt.Year > 9988) throw new ValidationException("Choose a valid agreed rental start.");
+        if (request.StartAt == default || request.StartAt.Year > 9988) throw new ValidationException("Chọn thời điểm bắt đầu thuê đã thống nhất và hợp lệ.");
         await repository.ChangeAsync(id, Actor, "START_CONFIRMED", request.ExpectedRevision, request.Note,
             request.StartAt.ToUniversalTime(), clock.GetUtcNow(), ct);
         return await GetAsync(id, ct);

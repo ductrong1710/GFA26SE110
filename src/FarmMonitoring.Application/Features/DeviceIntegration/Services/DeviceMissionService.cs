@@ -10,7 +10,7 @@ public sealed class DeviceMissionService(IMissionRepository repository, MissionL
 {
     private static void CheckIdentity(int gatewayId, int authenticatedGateway)
     {
-        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Gateway identity does not match the route.");
+        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Danh tính bộ thu không khớp với đường dẫn.");
     }
     public async Task<DeviceMissionResponse?> GetNextForGatewayAsync(int gatewayId, int authenticatedGateway, CancellationToken ct)
     {
@@ -31,11 +31,11 @@ public sealed class DeviceMissionService(IMissionRepository repository, MissionL
             await LockEquipment(mission, gatewayId, ct);
             var downloaded = await repository.HasDeviceLogAsync(missionId, gatewayId, "DOWNLOADED", ct);
             if (mission.Status != MissionStatus.SCHEDULED && !(mission.Status == MissionStatus.RUNNING && downloaded))
-                throw new ConflictException("Only scheduled missions or previously downloaded running missions can acknowledge a download.");
+                throw new ConflictException("Chỉ có thể xác nhận tải xuống nhiệm vụ đã lên lịch hoặc nhiệm vụ đang chạy đã từng tải xuống.");
             if (!downloaded)
             {
                 await lifecycle.ValidateRental(mission, ct);
-                lifecycle.Log(mission, null, gatewayId, "DOWNLOADED", "Gateway verified and persisted the mission download.");
+                lifecycle.Log(mission, null, gatewayId, "DOWNLOADED", "Bộ thu đã xác minh và lưu nhiệm vụ tải xuống.");
                 await repository.SaveAsync(ct);
             }
             return State(mission);
@@ -58,19 +58,19 @@ public sealed class DeviceMissionService(IMissionRepository repository, MissionL
         {
             var mission = await FindAssigned(missionId, gatewayId, ct);
             await actions.ValidateAndThrowAsync(request, ct);
-            if (status == MissionStatus.FAILED && string.IsNullOrWhiteSpace(request.FailureReason)) throw new ValidationException("A failure reason is required.");
+            if (status == MissionStatus.FAILED && string.IsNullOrWhiteSpace(request.FailureReason)) throw new ValidationException("Vui lòng nhập lý do thất bại.");
             await LockEquipment(mission, gatewayId, ct);
             if (status == MissionStatus.RUNNING && TelloMissionRules.Applies(mission) &&
                 !await repository.HasDeviceLogAsync(missionId, gatewayId, "DOWNLOADED", ct))
-                throw new ConflictException("The gateway must acknowledge the Tello mission download before starting.");
+                throw new ConflictException("Bộ thu phải xác nhận đã tải nhiệm vụ Tello trước khi bắt đầu.");
             if (mission.Status == status)
             {
                 if (status == MissionStatus.FAILED && mission.FailureReason != request.FailureReason!.Trim())
-                    throw new ConflictException("Mission already failed with a different reason.");
+                    throw new ConflictException("Nhiệm vụ đã được ghi nhận thất bại với lý do khác.");
                 return State(mission);
             }
             if (status == MissionStatus.RUNNING && mission.RentalRetrievalId != null)
-                throw new ConflictException("The technical flight must start through the approved gateway launch session.");
+                throw new ConflictException("Chuyến bay kỹ thuật phải khởi hành qua phiên đã được phê duyệt của bộ thu.");
             await lifecycle.ChangeStatusAsync(mission, status, request, null, gatewayId, ct);
             await repository.SaveAsync(ct);
             return State(mission);
@@ -78,15 +78,15 @@ public sealed class DeviceMissionService(IMissionRepository repository, MissionL
     }
     private async Task<Mission> FindAssigned(int missionId, int gatewayId, CancellationToken ct)
     {
-        var mission = await repository.FindAsync(missionId, true, ct) ?? throw new NotFoundException("Mission not found.");
-        if (mission.GatewayId != gatewayId) throw new AccessDeniedException("Gateway is not assigned to this mission.");
+        var mission = await repository.FindAsync(missionId, true, ct) ?? throw new NotFoundException("Không tìm thấy nhiệm vụ.");
+        if (mission.GatewayId != gatewayId) throw new AccessDeniedException("Bộ thu không được gán cho nhiệm vụ này.");
         return mission;
     }
     private async Task LockEquipment(Mission mission, int gatewayId, CancellationToken ct)
     {
         // Match SyncService and human transitions: mission -> UAV -> gateway.
         if (mission.UavId is int uavId) mission.Uav = await repository.LockUavAsync(uavId, ct);
-        if (await repository.LockGatewayAsync(gatewayId, ct) is not { IsActive: true, GatewayType: GatewayTypes.Uav }) throw new AccessDeniedException("An active UAV gateway is required.");
+        if (await repository.LockGatewayAsync(gatewayId, ct) is not { IsActive: true, GatewayType: GatewayTypes.Uav }) throw new AccessDeniedException("Cần một bộ thu UAV đang hoạt động.");
     }
     private static DeviceMissionStateResponse State(Mission m) => new(m.Id, m.Status.ToString(), m.StartedAt, m.CompletedAt, m.FailureReason);
 }

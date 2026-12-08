@@ -84,9 +84,9 @@ public sealed class SensorDataRepository(AppDbContext db) : ISensorDataRepositor
     }
     public async Task<IReadOnlyList<ZoneComparisonResponse>> CompareAsync(int[] zoneIds, int typeId, DateTimeOffset from, DateTimeOffset to, FarmAccessScope scope, CancellationToken ct)
     {
-        var type = await db.SensorTypes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == typeId, ct) ?? throw new NotFoundException("Sensor type not found.");
+        var type = await db.SensorTypes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == typeId, ct) ?? throw new NotFoundException("Không tìm thấy loại cảm biến.");
         var zones = await db.Zones.AsNoTracking().Where(x => zoneIds.Contains(x.Id)).OrderBy(x => x.Id).Select(x => new { x.Id, x.Name }).ToArrayAsync(ct);
-        if (zones.Length != zoneIds.Length) throw new NotFoundException("A selected zone was not found.");
+        if (zones.Length != zoneIds.Length) throw new NotFoundException("Không tìm thấy một trong các khu vực đã chọn.");
         var readings = db.SensorReadings.AsNoTracking().Where(x => x.IsValid && x.Purpose == SensorReadingPurpose.Operational &&
             x.SensorChannel.SensorTypeId == typeId && x.MeasuredAt >= from && x.MeasuredAt <= to);
         if (scope.IsAdministrator)

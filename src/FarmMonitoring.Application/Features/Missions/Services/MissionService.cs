@@ -27,7 +27,7 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
             var mission = new Mission { CreatedByUserId = actor, CreatedAt = clock.GetUtcNow() };
             await ApplyPlan(mission, request, ct);
             repository.Add(mission);
-            Log(mission, actor, "CREATED", "Mission created.");
+            Log(mission, actor, "CREATED", "Đã tạo nhiệm vụ.");
             await repository.SaveAsync(ct);
             return await MapAsync(mission, ct);
         }, ct);
@@ -42,7 +42,7 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
         var mission = new Mission { RentalRetrievalId = retrievalId, CreatedByUserId = actor, CreatedAt = clock.GetUtcNow() };
         await ApplyPlan(mission, workPlan, ct);
         repository.Add(mission);
-        Log(mission, actor, "CREATED", $"Technical flight for rental retrieval #{retrievalId}.");
+        Log(mission, actor, "CREATED", $"Chuyến bay kỹ thuật cho yêu cầu thu hồi thiết bị #{retrievalId}.");
         await repository.SaveAsync(ct);
         return mission.Id;
     }, ct);
@@ -67,11 +67,11 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
         {
             var mission = await Find(id, true, ct);
             if (mission.Status is not (MissionStatus.PENDING or MissionStatus.SCHEDULED))
-                throw new ConflictException("Only pending or scheduled missions can be edited.");
+                throw new ConflictException("Chỉ được chỉnh sửa nhiệm vụ đang chờ hoặc đã lên lịch.");
             await repository.EnsureNoServicePlanChangeAsync(id, ct);
             await ApplyPlan(mission, request, ct);
             mission.UpdatedAt = clock.GetUtcNow();
-            Log(mission, actor, "UPDATED", "Mission plan updated.");
+            Log(mission, actor, "UPDATED", "Đã cập nhật kế hoạch nhiệm vụ.");
             await repository.SaveAsync(ct);
             return await MapAsync(mission, ct);
         }, ct);
@@ -136,7 +136,7 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
         {
             var mission = await Find(id, true, ct);
             if (mission.Status is not (MissionStatus.PENDING or MissionStatus.SCHEDULED))
-                throw new ConflictException("Only pending or scheduled missions can be scheduled.");
+                throw new ConflictException("Chỉ được xếp lịch cho nhiệm vụ đang chờ hoặc đã lên lịch.");
             await repository.EnsureNoServicePlanChangeAsync(id, ct);
             mission.ScheduledStartAt = request.ScheduledStartAt.ToUniversalTime();
             mission.ScheduledEndAt = request.ScheduledEndAt.ToUniversalTime();
@@ -146,7 +146,7 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
             mission.Status = MissionStatus.SCHEDULED;
             MissionLaunchRules.Invalidate(mission);
             mission.UpdatedAt = clock.GetUtcNow();
-            Log(mission, actor, "SCHEDULED", "Mission scheduled.");
+            Log(mission, actor, "SCHEDULED", "Đã lên lịch nhiệm vụ.");
             await repository.SaveAsync(ct);
             return await MapAsync(mission, ct);
         }, ct);
@@ -155,7 +155,7 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
     public async Task AddNoteAsync(int id, MissionNoteRequest request, int actor, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Note) || request.Note.Length > 2000)
-            throw new ValidationException("Provide an operational note of at most 2000 characters.");
+            throw new ValidationException("Nhập ghi chú vận hành tối đa 2.000 ký tự.");
         var images = EvidenceImages.Decode(request.Images);
         await repository.InTransactionAsync(async () =>
         {
@@ -188,16 +188,16 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
 
     public Task<MissionResponse> PatchStatusAsync(int id, MissionStatusRequest request, int actor, CancellationToken ct)
     {
-        if (!Enum.GetNames<MissionStatus>().Contains(request.Status)) throw new ValidationException("Invalid mission status.");
+        if (!Enum.GetNames<MissionStatus>().Contains(request.Status)) throw new ValidationException("Trạng thái nhiệm vụ không hợp lệ.");
         return ChangeStatusAsync(id, Enum.Parse<MissionStatus>(request.Status), new(null, null, request.Note, null), actor, ct);
     }
 
     private async Task<Mission> Find(int id, bool write, CancellationToken ct)
     {
-        var mission = await repository.FindAsync(id, write, ct) ?? throw new NotFoundException("Mission not found.");
+        var mission = await repository.FindAsync(id, write, ct) ?? throw new NotFoundException("Không tìm thấy nhiệm vụ.");
         await access.EnsureAsync(FarmResource.Mission, id, ct);
         if (write && (mission.RentalRetrievalId != null || mission.CreatedByUserId != (await access.GetScopeAsync(ct)).UserId))
-            throw new AccessDeniedException("Only the mission owner can change this mission.");
+            throw new AccessDeniedException("Chỉ chủ nhiệm vụ mới được thay đổi nhiệm vụ này.");
         return mission;
     }
     private void Log(Mission mission, int actor, string type, string message) => repository.AddLog(new MissionLog

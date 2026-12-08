@@ -11,7 +11,7 @@ public sealed class CropSeasonRepository(AppDbContext db) : ICropSeasonRepositor
     public async Task<SeasonComparison[]> CompareAsync(int actor, int[] ids, CancellationToken ct)
     {
         if (!await db.UserRoles.AnyAsync(x => x.UserId == actor && x.User.IsActive && x.Role.Name == RoleNames.FarmOwner, ct))
-            throw new AccessDeniedException("Farm Owner access required.");
+            throw new AccessDeniedException("Cần quyền chủ nông trại.");
         var farms = FarmAccessQuery.AssignedFarmIds(db, actor);
         var seasons = db.CropSeasons.AsNoTracking().Where(x => ids.Contains(x.Id) && x.OwnerId == actor && farms.Contains(x.FarmId));
         var selected = await seasons.Select(x => new { x.Id, x.Name, x.Crop, x.AreaHectares, x.StartDate, x.EndDate,
@@ -19,7 +19,7 @@ public sealed class CropSeasonRepository(AppDbContext db) : ICropSeasonRepositor
         if (selected.Count != ids.Length)
         {
             if (await db.CropSeasons.CountAsync(x => ids.Contains(x.Id), ct) != ids.Length)
-                throw new NotFoundException("A selected season was not found.");
+                throw new NotFoundException("Không tìm thấy một trong các mùa vụ đã chọn.");
             throw AccessDeniedException.OutsideScope();
         }
         var counts = await db.CultivationActivities.Where(x => seasons.Any(s => s.Id == x.SeasonId))
@@ -37,7 +37,7 @@ public sealed class CropSeasonRepository(AppDbContext db) : ICropSeasonRepositor
     {
         var roles = await db.UserRoles.Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
         var admin = roles.Contains(RoleNames.FarmAdministrator);
-        if (!admin && !roles.Contains(RoleNames.FarmOwner)) throw new AccessDeniedException("Crop season access denied.");
+        if (!admin && !roles.Contains(RoleNames.FarmOwner)) throw new AccessDeniedException("Bạn không có quyền truy cập mùa vụ này.");
         var farms = FarmAccessQuery.AssignedFarmIds(db, actor);
         return db.CropSeasons.AsNoTracking().Where(x => admin || x.OwnerId == actor && farms.Contains(x.FarmId));
     }
@@ -53,9 +53,9 @@ public sealed class CropSeasonRepository(AppDbContext db) : ICropSeasonRepositor
         if (query.ZoneId is int selectedZone)
         {
             zoneFarmId = await db.Zones.Where(x => x.Id == selectedZone).Select(x => (int?)x.FarmId).SingleOrDefaultAsync(ct)
-                ?? throw new NotFoundException("Zone not found.");
+                ?? throw new NotFoundException("Không tìm thấy khu vực.");
             if (query.FarmId.HasValue && query.FarmId != zoneFarmId)
-                throw new BusinessRuleException("The selected zone must belong to the requested farm.");
+                throw new BusinessRuleException("Khu vực đã chọn phải thuộc nông trại được yêu cầu.");
         }
         if ((query.FarmId ?? zoneFarmId) is int requestedFarm)
         {
@@ -76,17 +76,17 @@ public sealed class CropSeasonRepository(AppDbContext db) : ICropSeasonRepositor
         var result = await Details(rows.Where(x => x.Id == id)).SingleOrDefaultAsync(ct);
         if (result is not null) return result;
         if (await db.CropSeasons.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
-        throw new NotFoundException("Crop season not found.");
+        throw new NotFoundException("Không tìm thấy mùa vụ.");
     }
     private async Task LockOwnerAsync(int actor, CancellationToken ct)
     {
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actor} FOR UPDATE").ToArrayAsync(ct);
         if (!await db.UserRoles.AnyAsync(x => x.UserId == actor && x.User.IsActive && x.Role.Name == RoleNames.FarmOwner, ct))
-            throw new AccessDeniedException("Farm Owner access required.");
+            throw new AccessDeniedException("Cần quyền chủ nông trại.");
     }
     private async Task<CropSeason> LockSeasonAsync(int id, CancellationToken ct) =>
         await db.CropSeasons.FromSqlInterpolated($"SELECT * FROM crop_seasons WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
-        ?? throw new NotFoundException("Crop season not found.");
+        ?? throw new NotFoundException("Không tìm thấy mùa vụ.");
 
     private async Task RequireFarmAccessAsync(int actor, CropSeason row, CancellationToken ct)
     {
@@ -94,12 +94,12 @@ public sealed class CropSeasonRepository(AppDbContext db) : ICropSeasonRepositor
             $"SELECT * FROM user_farms WHERE user_id = {actor} AND farm_id = {row.FarmId} FOR UPDATE").AnyAsync(ct))
             throw AccessDeniedException.OutsideScope();
         if (!await db.Farms.AnyAsync(x => x.Id == row.FarmId && x.IsActive, ct))
-            throw new BusinessRuleException("An active farm is required.");
+            throw new BusinessRuleException("Cần một nông trại đang hoạt động.");
     }
     private static void Advance(CropSeason row, int revision, DateTimeOffset now)
     {
         if (row.Status != CropSeasonStatus.ACTIVE || row.Revision != revision)
-            throw new ConflictException("The season changed or is complete. Reload the season.");
+            throw new ConflictException("Mùa vụ đã thay đổi hoặc hoàn tất. Vui lòng tải lại.");
         row.Revision++;
         row.UpdatedAt = now;
     }
@@ -129,7 +129,7 @@ public sealed class CropSeasonRepository(AppDbContext db) : ICropSeasonRepositor
         if (!await seasons.AnyAsync(ct))
         {
             if (await db.CropSeasons.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
-            throw new NotFoundException("Crop season not found.");
+            throw new NotFoundException("Không tìm thấy mùa vụ.");
         }
         return db.CultivationActivities.AsNoTracking().Where(x => seasons.Any(s => s.Id == x.SeasonId));
     }
@@ -147,7 +147,7 @@ public sealed class CropSeasonRepository(AppDbContext db) : ICropSeasonRepositor
     {
         var rows = await VisibleActivitiesAsync(actor, id, ct);
         var activity = await rows.Include(x => x.Images).SingleOrDefaultAsync(x => x.Id == activityId, ct)
-            ?? throw new NotFoundException("Activity not found in this season.");
+            ?? throw new NotFoundException("Không tìm thấy hoạt động trong mùa vụ này.");
         return EvidenceImages.Encode(activity.Images);
     }
     public async Task CompleteAsync(int actor, int id, CompleteCropSeasonRequest request, DateTimeOffset now, CancellationToken ct)
@@ -155,7 +155,7 @@ public sealed class CropSeasonRepository(AppDbContext db) : ICropSeasonRepositor
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var row = await LockActiveSeasonAsync(actor, id, request.ExpectedRevision, now, ct);
         if (request.EndDate < row.StartDate)
-            throw new BusinessRuleException("End date must not precede start date.");
+            throw new BusinessRuleException("Ngày kết thúc không được trước ngày bắt đầu.");
         row.Status = CropSeasonStatus.COMPLETED;
         row.CompletedAt = now;
         row.EndDate = request.EndDate;
@@ -174,9 +174,9 @@ public sealed class CropSeasonRepository(AppDbContext db) : ICropSeasonRepositor
             : new CropSeason { FarmId = request.FarmId, ZoneId = request.ZoneId, OwnerId = actor, CreatedAt = now };
         await RequireFarmAccessAsync(actor, row, ct);
         if (row.FarmId != request.FarmId || row.ZoneId != request.ZoneId)
-            throw new BusinessRuleException("The season farm and zone cannot change.");
+            throw new BusinessRuleException("Không thể đổi nông trại và khu vực của mùa vụ.");
         if (row.ZoneId is int zone && !await db.Zones.AnyAsync(x => x.Id == zone && x.FarmId == row.FarmId, ct))
-            throw new BusinessRuleException("Choose a zone in this farm.");
+            throw new BusinessRuleException("Chọn khu vực thuộc nông trại này.");
         if (id.HasValue)
             Advance(row, request.ExpectedRevision, now);
         else db.CropSeasons.Add(row);

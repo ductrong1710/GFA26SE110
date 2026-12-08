@@ -14,7 +14,7 @@ namespace FarmMonitoring.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class RentalRenewalsController(RentalRenewalRepository renewals, ICurrentUser current) : ControllerBase
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
 
     [HttpGet]
     public async Task<ApiResponse<RentalRenewalRepository.View>> Get(int rental, CancellationToken ct) =>

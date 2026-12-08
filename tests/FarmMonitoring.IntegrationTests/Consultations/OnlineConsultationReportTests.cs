@@ -1476,8 +1476,9 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         }).Concat(spareQuantities.Select(spare => new StockPreparationEntry(null, spare.TypeId,
             [byType[spare.TypeId].Dequeue()], "Transport or sensor spare"))).ToArray();
         var save = new SaveStockPreparation(view.GetProperty("jobRevision").GetInt32(), entries, null);
-        Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(path + "/submit", save)).StatusCode);
-        clock.FixedUtcNow = appointment.AddMinutes(-40);
+        Assert.True(clock.GetUtcNow() < appointment.AddMinutes(-40));
+        Assert.True(view.GetProperty("canReceiveEquipment").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("equipmentPickupBlockedReason").ValueKind);
         var incorrect = entries.ToArray();
         var otherIndex = Array.FindIndex(incorrect, entry => entry.TypeId != incorrect[0].TypeId);
         static string[] ReplaceFirst(string[] current, string value) => [value, .. current.Skip(1)];
@@ -1496,6 +1497,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Equal(2, await db.Set<InventoryDevice>().CountAsync(x => x.ProductId == spareType && x.Status == InventoryDeviceStatus.Issued));
         var reportId = issue.GetProperty("report").GetProperty("id").GetInt32();
         Assert.Equal(entries.Sum(entry => entry.Serials.Length), await db.Set<StockMovement>().CountAsync(x => x.InstallationStockReportId == reportId));
+        clock.FixedUtcNow = appointment.AddMinutes(-40);
         await VerifyFieldPlacementAsync(tech, admin, host, db, jobId, technician.GetProperty("id").GetInt32(), clock.GetUtcNow(), paymentProvider is not null, verifyMismatch);
     }
 
@@ -1519,15 +1521,12 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         var view = await Work(tech);
         var survey = Assert.IsType<InstallationSurveyGeometry>(view.SurveyGeometry);
         Assert.Equal(verifyActivation ? 3 : 2, survey.Zones.Length);
-        Assert.Equal(verifyActivation ? 11 : 9, survey.ProposedDevicePoints!.Length);
+        Assert.Equal(verifyActivation ? 9 : 7, survey.ProposedDevicePoints!.Length);
+        Assert.All(survey.ProposedDevicePoints, point => Assert.NotNull(point.ZoneId));
         Assert.Equal(2, view.Devices.Count(device => device.EquipmentScope == "FARM"));
         var uav = Assert.Single(view.Devices, device => device.DeploymentRole == "UAV" && device.LineId.HasValue);
         var gateway = Assert.Single(view.Devices, device => device.DeploymentRole == "UAV_GATEWAY" && device.LineId.HasValue);
         var spare = Assert.Single(view.Devices, device => device.LineId is null && device.TypeId == uav.TypeId);
-        var landing = Assert.Single(survey.ProposedDevicePoints, point => point.ProposalLineId == uav.LineId);
-        var mount = Assert.Single(survey.ProposedDevicePoints, point => point.ProposalLineId == gateway.LineId);
-        Assert.Equal(landing.Key, mount.UavLandingPointKey);
-        Assert.Null(mount.Latitude);
         var geometry = new InstallationGeometryInput(survey.FarmId, new(survey.Boundary, "SURVEY_CONFIRMED", true),
             survey.Zones.Select(zone => new InstallationZoneBoundaryInput(zone.Id, new(zone.Boundary, "SURVEY_CONFIRMED", true))).ToArray());
         await using var responseScope = host.Services.CreateAsyncScope();
@@ -1538,7 +1537,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         if (!await verifyDb.Set<SensorType>().AnyAsync(type => type.Code == "soil_moisture"))
             verifyDb.Add(new SensorType { Code = "soil_moisture", Name = "Soil moisture" });
         await verifyDb.SaveChangesAsync();
-        var uavSetup = new FieldSetup(0, "uav", setupUav.Code, landing.Latitude, landing.Longitude, [], false, null, ProposedPointKey: landing.Key);
+        var uavSetup = new FieldSetup(0, "uav", setupUav.Code, 10.704m, 106.804m, [], false, null);
         Assert.Equal(HttpStatusCode.Conflict, await Configure(tech, uav, uavSetup));
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PutAsJsonAsync(path + "/reports/draft",
             new FieldReportInput(view.Revision, false, null, null, null, null, geometry))).StatusCode);
@@ -1551,9 +1550,9 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, await Configure(guardedTech, uav, uavSetup));
         Assert.Equal(HttpStatusCode.BadRequest, await Configure(tech, uav, uavSetup with { Latitude = 11, PositionAdjustmentReason = "Outside Farm" }));
         Assert.Equal(HttpStatusCode.Conflict, await Configure(tech, spare, uavSetup));
-        Assert.Equal(HttpStatusCode.BadRequest, await Configure(tech, uav, uavSetup with { ProposedPointKey = mount.Key }));
-        Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, uav, uavSetup));
-        var gatewaySetup = new FieldSetup(0, "gateway", setupGateway.Code, null, null, [], false, null, ProposedPointKey: mount.Key);
+        Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, uav, uavSetup with { ProposedPointKey = Guid.NewGuid() }));
+        Assert.Null(Assert.Single((await Work(tech)).Devices, device => device.SerialId == uav.SerialId).ProposedPointKey);
+        var gatewaySetup = new FieldSetup(0, "gateway", setupGateway.Code, null, null, [], false, null);
         Assert.Equal(HttpStatusCode.BadRequest, await Configure(tech, gateway, gatewaySetup with { Latitude = 10.704m, Longitude = 106.804m }));
         Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, gateway, gatewaySetup));
         var foreignSerial = await SeedForeignStockSerialAsync(verifyDb, jobId, gateway, actor, now);
@@ -1611,10 +1610,12 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(path + $"/devices/{uav.SerialId}/faults",
             new FieldFault(beforeFault.Revision, spare.SerialId, "Aircraft power failure", []))).StatusCode);
         var replacement = Assert.Single((await Work(tech)).Devices, device => device.SerialId == spare.SerialId);
-        Assert.Equal(landing.Key, replacement.ProposedPointKey);
+        Assert.Null(replacement.ProposedPointKey);
         Assert.False(replacement.PositionConfirmed);
         Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, replacement, uavSetup with { ProposedPointKey = null }));
-        var history = await db.Set<InstallationDeviceSetup>().AsNoTracking().Where(setup => setup.ProposedPointKey == landing.Key).ToArrayAsync();
+        var history = await db.Set<InstallationDeviceSetup>().AsNoTracking()
+            .Where(setup => setup.StockSerialId == uav.SerialId || setup.StockSerialId == spare.SerialId).ToArrayAsync();
+        Assert.All(history, setup => Assert.Null(setup.ProposedPointKey));
         Assert.NotNull(Assert.Single(history, setup => setup.StockSerialId == uav.SerialId).ReleasedAt);
         var current = Assert.Single(history, setup => setup.ReleasedAt == null);
         Assert.Equal(spare.SerialId, current.StockSerialId);
@@ -1646,10 +1647,10 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
     {
         var revision = (await Read(await tech.GetAsync(path))).GetProperty("revision").GetInt32();
         var pair = new FieldUavAssignment(revision, uavSerialId, uavGatewaySerialId);
-        Assert.Equal(HttpStatusCode.Conflict, (await guardedTech.PutAsJsonAsync(path + "/connections/assign-uav", pair)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await tech.PutAsJsonAsync(path + "/connections/assign-uav",
             pair with { UavSerialId = uavGatewaySerialId })).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await tech.PutAsJsonAsync(path + "/connections/assign-uav", pair)).StatusCode);
+        // A same-job Farm fault replacement allows reconnection outside the general Farm test gate.
+        Assert.Equal(HttpStatusCode.NoContent, (await guardedTech.PutAsJsonAsync(path + "/connections/assign-uav", pair)).StatusCode);
         revision++;
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PutAsJsonAsync(path + "/connections/assign-uav",
             pair with { ExpectedRevision = revision })).StatusCode);

@@ -14,8 +14,8 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
             db.UserRoles.Any(role => role.UserId == actorId && role.User.IsActive && role.Role.Name == RoleNames.FarmEngineer));
         if (!await reports.AnyAsync(ct))
         {
-            if (!await db.CropConditionReports.AnyAsync(r => r.Id == id, ct)) throw new NotFoundException("Crop condition report not found.");
-            throw new AccessDeniedException("Only the assigned Engineer can view supporting seasons.");
+            if (!await db.CropConditionReports.AnyAsync(r => r.Id == id, ct)) throw new NotFoundException("Không tìm thấy báo cáo tình trạng cây trồng.");
+            throw new AccessDeniedException("Chỉ kỹ sư được phân công mới được xem các mùa vụ liên quan.");
         }
         var seasons = db.CropSeasons.Where(s => reports.Any(r => r.ReporterId == s.OwnerId && r.FarmId == s.FarmId &&
             (r.ZoneId == null || r.ZoneId == s.ZoneId)));
@@ -33,7 +33,7 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
         if (!await reports.AnyAsync(ct))
         {
             if (await db.CropConditionReports.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
-            throw new NotFoundException("Crop condition report not found.");
+            throw new NotFoundException("Không tìm thấy báo cáo tình trạng cây trồng.");
         }
         var rows = db.SensorReadings.AsNoTracking().Where(reading => reports.Any(report =>
             report.Sensors.Any(sensor => sensor.SensorChannelId == reading.SensorChannelId) &&
@@ -60,24 +60,24 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
         var assign = action == CropConsultationAction.ASSIGNED;
         var role = assign ? RoleNames.FarmAdministrator : reply ? RoleNames.FarmOwner : RoleNames.FarmEngineer;
         if (!await db.UserRoles.AnyAsync(x => x.UserId == actorId && x.User.IsActive && x.Role.Name == role, ct))
-            throw new AccessDeniedException("This crop support action is not permitted for your role.");
+            throw new AccessDeniedException("Vai trò của bạn không được thực hiện thao tác hỗ trợ cây trồng này.");
         var row = await db.CropConditionReports.FromSqlInterpolated($"SELECT * FROM crop_condition_reports WHERE id = {id} FOR UPDATE")
-            .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Crop condition report not found.");
+            .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy báo cáo tình trạng cây trồng.");
         if (reply)
         {
             if (row.ReporterId != actorId || !await db.UserFarms.FromSqlInterpolated(
                 $"SELECT * FROM user_farms WHERE user_id = {actorId} AND farm_id = {row.FarmId} FOR UPDATE").AnyAsync(ct))
-                throw new AccessDeniedException("Only the reporter with current farm access can reply.");
+                throw new AccessDeniedException("Chỉ người lập báo cáo còn quyền truy cập nông trại mới được phản hồi.");
         }
         else if (!assign && action != CropConsultationAction.CLAIMED && row.EngineerId != actorId)
-            throw new AccessDeniedException("Only the assigned Engineer can process this report.");
+            throw new AccessDeniedException("Chỉ kỹ sư được phân công mới được xử lý báo cáo này.");
         if (action != CropConsultationAction.CLAIMED && (request is null || request.ExpectedRevision != row.Revision))
-            throw new ConflictException("The report changed. Reload its latest revision.");
+            throw new ConflictException("Báo cáo đã thay đổi. Vui lòng tải lại phiên bản mới nhất.");
         switch (action)
         {
             case CropConsultationAction.ASSIGNED when row.Status == CropConditionStatus.NEW && row.EngineerId is null:
                 if (!await db.UserRoles.AnyAsync(x => x.UserId == request!.EngineerId && x.User.IsActive && x.Role.Name == RoleNames.FarmEngineer, ct))
-                    throw new BusinessRuleException("Choose an active FarmEngineer.");
+                    throw new BusinessRuleException("Chọn kỹ sư nông nghiệp đang hoạt động.");
                 row.EngineerId = request!.EngineerId; row.Status = CropConditionStatus.IN_REVIEW;
                 break;
             case CropConsultationAction.CLAIMED when row.Status == CropConditionStatus.NEW && row.EngineerId is null:
@@ -97,14 +97,14 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
             case CropConsultationAction.FOLLOW_UP when row.Status != CropConditionStatus.NEW:
                 if (row.Status == CropConditionStatus.RESOLVED)
                 {
-                    if (request!.FollowUpType != "NOT_IMPROVED") throw new ConflictException("A closed report accepts a non-improvement review request; only its engineer can reopen it.");
+                    if (request!.FollowUpType != "NOT_IMPROVED") throw new ConflictException("Với báo cáo đã đóng, có thể yêu cầu xem xét khi tình trạng chưa cải thiện. Chỉ kỹ sư phụ trách mới được mở lại.");
                     action = CropConsultationAction.REVIEW_REQUESTED;
                 }
                 else if (!await db.CropConsultationUpdates.AnyAsync(x => x.ReportId == id && x.Action == CropConsultationAction.RECOMMENDED, ct))
-                    throw new ConflictException("Follow-up is available after a recommendation.");
+                    throw new ConflictException("Có thể theo dõi sau khi đã có khuyến nghị.");
                 if (request!.CultivationActivityId is int activityId && !await LinkedActivities(row)
                     .AnyAsync(x => x.Id == activityId, ct))
-                    throw new BusinessRuleException("The activity must belong to the linked season owned by this reporter.");
+                    throw new BusinessRuleException("Hoạt động phải thuộc mùa vụ liên kết do người lập báo cáo sở hữu.");
                 break;
             case CropConsultationAction.REOPENED when row.Status == CropConditionStatus.RESOLVED:
                 row.Status = CropConditionStatus.IN_REVIEW;
@@ -113,30 +113,30 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
                 if (request!.DeviceIncidentId is int incidentId)
                 {
                     if (!await db.CropConsultationUpdates.AnyAsync(x => x.ReportId == id && x.ReferralType == "DEVICE_INCIDENT", ct))
-                        throw new ConflictException("An engineer must request a device referral first.");
+                        throw new ConflictException("Kỹ sư phải yêu cầu chuyển hỗ trợ thiết bị trước.");
                     var incident = await incidents.GetAsync(incidentId, actorId, ct);
-                    if (incident.FarmId != row.FarmId) throw new BusinessRuleException("Incident must belong to the report farm.");
+                    if (incident.FarmId != row.FarmId) throw new BusinessRuleException("Sự cố phải thuộc nông trại của báo cáo.");
                     var node = await db.DeviceIncidents.Where(x => x.Id == incidentId)
                         .Select(x => x.InstallationSetupId != null ? x.InstallationSetup!.SensorNodeId :
                             x.RentalDeviceAssignment == null ? null : x.RentalDeviceAssignment.SensorNodeId).SingleAsync(ct);
                     if (incident.InstalledDevice?.ZoneId is int installedZoneId && row.ZoneId is int reportZoneId && installedZoneId != reportZoneId)
-                        throw new BusinessRuleException("Incident device must match the report zone.");
+                        throw new BusinessRuleException("Thiết bị gặp sự cố phải thuộc khu vực của báo cáo.");
                     if (node is int nodeId && !await db.SensorNodes.AnyAsync(x => x.Id == nodeId &&
                         x.Zone.FarmId == row.FarmId && (row.ZoneId == null || x.ZoneId == row.ZoneId) &&
                         (!db.Set<CropConditionSensor>().Any(s => s.ReportId == id) || db.SensorChannels.Any(c => c.SensorNodeId == nodeId &&
                             db.Set<CropConditionSensor>().Any(s => s.ReportId == id && s.SensorChannelId == c.Id) &&
                             (incident.InstalledDevice == null || db.Set<InstallationChannelBinding>().Any(b => b.SensorChannelId == c.Id &&
                                 db.DeviceIncidents.Any(i => i.Id == incidentId && i.InstallationSetupId == b.SetupId))))), ct))
-                        throw new BusinessRuleException("Incident device must match the report zone and attached channels.");
+                        throw new BusinessRuleException("Thiết bị gặp sự cố phải khớp với khu vực và các kênh đính kèm báo cáo.");
                 }
                 break;
             default:
-                throw new ConflictException("This action is not allowed in the current report state.");
+                throw new ConflictException("Không được thực hiện thao tác này ở trạng thái báo cáo hiện tại.");
         }
-        if (row.Revision == int.MaxValue) throw new ConflictException("Report revision limit reached.");
+        if (row.Revision == int.MaxValue) throw new ConflictException("Báo cáo đã đạt giới hạn số phiên bản.");
         row.Revision++;
         db.CropConsultationUpdates.Add(new() { ReportId = id, UserId = actorId, Action = action,
-            Content = request?.Content.Trim() ?? "Engineer accepted the report.", RecommendSiteSurvey = request?.RecommendSiteSurvey ?? false,
+            Content = request?.Content.Trim() ?? "Kỹ sư đã tiếp nhận báo cáo.", RecommendSiteSurvey = request?.RecommendSiteSurvey ?? false,
             FollowUpType = request?.FollowUpType, CultivationActivityId = request?.CultivationActivityId,
             AssignedEngineerId = assign ? row.EngineerId : action == CropConsultationAction.CLAIMED ? actorId : null,
             ReferralType = request?.ReferralType, DeviceIncidentId = request?.DeviceIncidentId,
@@ -145,11 +145,11 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
         if (recipient is int userId && (reply
             ? await db.UserRoles.AnyAsync(x => x.UserId == userId && x.Role.Name == RoleNames.FarmEngineer, ct)
             : await FarmAccessQuery.AssignedFarmIds(db, userId).ContainsAsync(row.FarmId, ct)))
-            await WorkflowNotifications.AddForUserAsync(db, userId, "Crop support updated",
-                $"Crop report #{id}: {action}. Open the report to review the update.", now, ct);
+            await WorkflowNotifications.AddForUserAsync(db, userId, "Đã cập nhật hỗ trợ cây trồng",
+                $"Báo cáo cây trồng #{id}: {action}. Mở báo cáo để xem cập nhật.", now, ct);
         if (assign && row.EngineerId is int assignedId)
-            await WorkflowNotifications.AddForUserAsync(db, assignedId, "Crop support assigned",
-                $"Crop report #{id} was assigned to you by user #{actorId}.", now, ct);
+            await WorkflowNotifications.AddForUserAsync(db, assignedId, "Đã phân công hỗ trợ cây trồng",
+                $"Người dùng #{actorId} đã giao báo cáo cây trồng #{id} cho bạn.", now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
@@ -159,7 +159,7 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
         var admin = roles.Contains(RoleNames.FarmAdministrator);
         var owner = roles.Contains(RoleNames.FarmOwner);
         var engineer = roles.Contains(RoleNames.FarmEngineer);
-        if (!admin && !owner && !engineer) throw new AccessDeniedException("Crop support access denied.");
+        if (!admin && !owner && !engineer) throw new AccessDeniedException("Bạn không có quyền truy cập yêu cầu hỗ trợ cây trồng này.");
         var farms = FarmAccessQuery.AssignedFarmIds(db, actor);
         return db.CropConditionReports.AsNoTracking().Where(x => admin ||
             owner && x.ReporterId == actor && farms.Contains(x.FarmId) ||
@@ -181,7 +181,7 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
         if (row is null)
         {
             if (await db.CropConditionReports.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
-            throw new NotFoundException("Crop condition report not found.");
+            throw new NotFoundException("Không tìm thấy báo cáo tình trạng cây trồng.");
         }
         var roles = await db.UserRoles.Where(x => x.UserId == actorId && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
         var evidence = roles.Contains(RoleNames.FarmAdministrator) || row.EngineerId == actorId && roles.Contains(RoleNames.FarmEngineer)
@@ -195,7 +195,7 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
         if (row is null)
         {
             if (await db.CropConditionReports.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
-            throw new NotFoundException("Crop condition report not found.");
+            throw new NotFoundException("Không tìm thấy báo cáo tình trạng cây trồng.");
         }
         var linked = await LinkedSeasons(row).Select(s => new SupportingCropSeason(s.Id, s.Name, s.Crop, s.StartDate, s.EndDate, s.Status.ToString())).SingleOrDefaultAsync(ct);
         var historyCount = await db.CropConsultationUpdates.CountAsync(x => x.ReportId == id, ct);
@@ -209,7 +209,7 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
         if (!await db.UserRoles.AnyAsync(x => x.UserId == actorId && x.User.IsActive && x.Role.Name == RoleNames.FarmOwner, ct))
-            throw new AccessDeniedException("Farm Owner access required.");
+            throw new AccessDeniedException("Cần quyền chủ nông trại.");
         if (!await FarmAccessQuery.AssignedFarmIds(db, actorId).ContainsAsync(request.FarmId, ct))
             throw AccessDeniedException.OutsideScope();
         if (!await db.UserFarms.FromSqlInterpolated($"SELECT * FROM user_farms WHERE user_id = {actorId} AND farm_id = {request.FarmId} FOR UPDATE").AnyAsync(ct))
@@ -218,20 +218,20 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
         if (request.CropSeasonId is int seasonId)
         {
             var season = await db.CropSeasons.FromSqlInterpolated($"SELECT * FROM crop_seasons WHERE id = {seasonId} FOR UPDATE")
-                .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Crop season not found.");
+                .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("Không tìm thấy mùa vụ.");
             if (season.OwnerId != actorId) throw AccessDeniedException.OutsideScope();
             if (season.FarmId != request.FarmId || season.ZoneId != request.ZoneId || season.Crop != crop)
-                throw new BusinessRuleException("Farm, zone and crop must match the selected season.");
+                throw new BusinessRuleException("Nông trại, khu vực và cây trồng phải khớp với mùa vụ đã chọn.");
             crop = season.Crop;
         }
         if (!await db.Farms.AnyAsync(x => x.Id == request.FarmId && x.IsActive, ct))
-            throw new BusinessRuleException("An active farm is required.");
+            throw new BusinessRuleException("Cần một nông trại đang hoạt động.");
         if (request.ZoneId is int zone && !await db.Zones.AnyAsync(x => x.Id == zone && x.FarmId == request.FarmId, ct))
-            throw new BusinessRuleException("The selected zone must belong to this farm.");
+            throw new BusinessRuleException("Khu vực đã chọn phải thuộc nông trại này.");
         var sensorIds = request.SensorChannelIds ?? [];
         if (await db.SensorChannels.CountAsync(x => sensorIds.Contains(x.Id) && x.SensorNode.Zone.FarmId == request.FarmId &&
             (request.ZoneId == null || x.SensorNode.ZoneId == request.ZoneId), ct) != sensorIds.Length)
-            throw new BusinessRuleException("Sensor channels must belong to the selected farm and zone.");
+            throw new BusinessRuleException("Các kênh cảm biến phải thuộc nông trại và khu vực đã chọn.");
         var row = new CropConditionReport { FarmId = request.FarmId, ZoneId = request.ZoneId, ReporterId = actorId,
             Crop = crop, CropSeasonId = request.CropSeasonId, ObservedAt = CropObservationTime.Parse(request.ObservedAt),
             Description = request.Description.Trim(), ReportedAt = now, Images = images,
@@ -240,8 +240,8 @@ public sealed partial class CropSupportRepository(AppDbContext db, IDeviceIncide
                 Content = request.Description.Trim(), CreatedAt = now }] };
         db.CropConditionReports.Add(row);
         await db.SaveChangesAsync(ct);
-        await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmEngineer, "Crop condition reported",
-            $"Crop condition report #{row.Id} for farm #{row.FarmId} requires review.", now, ct);
+        await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmEngineer, "Đã báo cáo tình trạng cây trồng",
+            $"Báo cáo tình trạng cây trồng #{row.Id} tại nông trại #{row.FarmId} đang chờ xem xét.", now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return row.Id;

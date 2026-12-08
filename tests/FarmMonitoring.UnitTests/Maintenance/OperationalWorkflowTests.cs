@@ -41,7 +41,7 @@ public sealed class OperationalWorkflowTests
     [Fact]
     public void Unknown_device_report_needs_farm_but_no_code_or_photo()
     {
-        var validator=new CreateDeviceIncidentValidator();
+        var validator = new CreateDeviceIncidentValidator(TimeProvider.System);
         Assert.True(validator.Validate(new CreateDeviceIncidentRequest(null,"No sensor data",FarmId:1)).IsValid);
         Assert.False(validator.Validate(new CreateDeviceIncidentRequest(null,"No sensor data")).IsValid);
     }

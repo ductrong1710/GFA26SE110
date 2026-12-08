@@ -93,7 +93,12 @@ public sealed class B913ProposalPlacementTests
         Assert.Single(checks, item => item.Kind == "device-connection");
         var result = Assert.Single(SurveyVerification.Merge(checks, [], [new(position.Id, "VERIFIED")], 1, DateTimeOffset.UtcNow));
         Assert.Equal(position.SurveyValue, result.Actual);
-        Assert.Throws<ValidationException>(() => SurveyVerification.Merge(checks, [],
+        var changed = Assert.Single(SurveyVerification.Merge(checks, [],
             [new(position.Id, "DIFFERENT", "10.4, 105.5", Impact: "INSTALLATION")], 1, DateTimeOffset.UtcNow));
+        Assert.Equal("10.4, 105.5", changed.Actual);
+        Assert.Equal("INSTALLATION", changed.Impact);
+        Assert.Null(changed.Note);
+        Assert.Throws<ValidationException>(() => SurveyVerification.Merge(checks, [],
+            [new(position.Id, "DIFFERENT", "", Impact: "INSTALLATION")], 1, DateTimeOffset.UtcNow));
     }
 }

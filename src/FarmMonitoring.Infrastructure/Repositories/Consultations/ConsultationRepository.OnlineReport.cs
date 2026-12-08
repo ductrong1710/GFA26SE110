@@ -30,7 +30,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         var lead = await db.Consultations.AsNoTracking()
             .Include(x => x.History.Where(entry => entry.Action == ConsultationAction.PROCESSING_CHANNEL_SELECTED).OrderBy(entry => entry.Id))
             .SingleOrDefaultAsync(x => x.Id == consultationId, ct)
-            ?? throw new NotFoundException("Consultation not found.");
+            ?? throw new NotFoundException("Không tìm thấy yêu cầu tư vấn.");
         await AuthorizeReportAsync(actor, lead, true, false, ct);
         var adjustment = await OpenAdjustmentAsync(consultationId, ct);
         if (adjustment?.Status != RentalAdjustmentStatus.ADJUSTING)
@@ -60,7 +60,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
     public async Task<OnlineReportResponse[]> ListAsync(int consultationId, int actor, CancellationToken ct, int? focusReportId = null)
     {
         var lead = await db.Consultations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == consultationId, ct)
-            ?? throw new NotFoundException("Consultation not found.");
+            ?? throw new NotFoundException("Không tìm thấy yêu cầu tư vấn.");
         var admin = await AuthorizeReportAsync(actor, lead, false, false, ct);
         var reports = db.Set<OnlineConsultationReport>().AsNoTracking().Where(x => x.ConsultationId == consultationId
             && (!admin || x.Status != OnlineReportStatus.Draft));
@@ -447,7 +447,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         }
         db.DeviceProposals.Add(proposal);
         lead.History.Add(new() { Action = ConsultationAction.PROPOSAL_CREATED, Status = lead.Status, UserId = actor,
-            CreatedAt = now, Notes = $"Proposal revision {proposal.Revision} created from approved survey report." });
+            CreatedAt = now, Notes = $"Đã tạo đề xuất phiên bản {proposal.Revision} từ báo cáo khảo sát đã duyệt." });
         await db.SaveChangesAsync(ct);
     }
 
@@ -550,7 +550,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         }
         else db.DeviceProposals.Add(proposal);
         lead.History.Add(new() { Action = ConsultationAction.PROPOSAL_CREATED, Status = lead.Status, UserId = actor,
-            CreatedAt = now, Notes = $"Rental proposal created from approved report #{report.Id}, revision {report.Revision}." });
+            CreatedAt = now, Notes = $"Đã tạo đề xuất thuê từ báo cáo #{report.Id}, phiên bản {report.Revision}." });
     }
 
     private async Task<OnlineReportContent> CaptureRecommendationProductsAsync(OnlineReportContent content, CancellationToken ct, RentalZoneExpansion? expansion = null)

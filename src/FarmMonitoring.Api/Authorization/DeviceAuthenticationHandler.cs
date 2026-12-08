@@ -16,20 +16,20 @@ public sealed class DeviceAuthenticationHandler(IOptionsMonitor<AuthenticationSc
     {
         var codes = Request.Headers["X-Gateway-Code"];
         var keys = Request.Headers["X-Api-Key"];
-        if (codes.Count != 1 || keys.Count != 1) return AuthenticateResult.Fail("Device authentication required.");
+        if (codes.Count != 1 || keys.Count != 1) return AuthenticateResult.Fail("Cần xác thực thiết bị.");
         var id = await authenticator.AuthenticateAsync(codes.ToString(), keys.ToString(), Context.RequestAborted);
-        if (id is null) return AuthenticateResult.Fail("Invalid device credentials.");
+        if (id is null) return AuthenticateResult.Fail("Thông tin xác thực thiết bị không hợp lệ.");
         var identity = new ClaimsIdentity([new Claim("gateway_id", id.Value.ToString(CultureInfo.InvariantCulture))], SchemeName);
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
     }
     protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
     {
         Response.StatusCode = StatusCodes.Status401Unauthorized;
-        await Response.WriteAsJsonAsync(ApiError.Create(Context, "Device authentication required."), Context.RequestAborted);
+        await Response.WriteAsJsonAsync(ApiError.Create(Context, "Cần xác thực thiết bị."), Context.RequestAborted);
     }
     protected override async Task HandleForbiddenAsync(AuthenticationProperties properties)
     {
         Response.StatusCode = StatusCodes.Status403Forbidden;
-        await Response.WriteAsJsonAsync(ApiError.Create(Context, "Access denied."), Context.RequestAborted);
+        await Response.WriteAsJsonAsync(ApiError.Create(Context, "Bạn không có quyền truy cập."), Context.RequestAborted);
     }
 }

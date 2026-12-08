@@ -52,7 +52,7 @@ public sealed partial class CropConversionRepository
     // Called by finalization in its transaction after validating the final quote and completion.
     private static async Task ConsumeAllocationAsync(AppDbContext db, CropConversion conversion, int version, long amount, DateTimeOffset now, CancellationToken ct)
     {
-        if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("CropFlex settlement requires a transaction.");
+        if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Cần giao dịch để quyết toán CropFlex.");
         var id = conversion.Id;
         if (conversion.Status != CropConversionStatus.Completed)
             throw new ConflictException("Chỉ ghi nhận sử dụng CropFlex khi yêu cầu hoàn tất.");

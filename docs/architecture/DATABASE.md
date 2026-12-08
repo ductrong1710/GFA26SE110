@@ -1239,6 +1239,21 @@ Migration `20261206125533_B943Mf01DeviceIncidents` adds nullable `device_inciden
 
 `service_jobs.rental_device_assignment_id` becomes nullable. A service job requires either the legacy assignment or an incident, through which an MF01 job resolves its equipment and contract. `service_plans.old_assignment_id` becomes nullable for in-place plans. A plan targeting a replacement sensor, UAV or gateway still requires the old assignment. Existing assignments and reports remain linked. Downgrade is blocked while electronic-rental incidents exist because that history cannot be represented by the earlier schema.
 
+## MF03 incident intake metadata
+
+Migration `20261208044809_Mf03IncidentIntakeMetadata` adds six optional columns to `device_incidents`. Existing rows retain NULL in all six.
+
+| Column | PostgreSQL type | Purpose |
+|---|---|---|
+| `reported_zone_id` | integer | Zone where the reporter observed the symptom. Indexed FK to `zones.id` with `ON DELETE RESTRICT`. Equipment location remains in `installed_zone_id`. |
+| `detected_at` | timestamptz | Time of observation supplied by the reporter. The server records receipt in `reported_at`. |
+| `symptom_code` | varchar(32) | Symptom category. |
+| `reported_impact` | varchar(1000) | Operational impact described by the reporter. |
+| `client_request_id` | varchar(100) | Opaque client key scoped to the reporter. |
+| `payload_hash` | varchar(64) | Uppercase hexadecimal SHA-256 digest of the normalized submission for a keyed report. Unkeyed reports store null. [API comparison rules](../api/API.md#retrying-an-incident-report) |
+
+The unique index on `(reporter_id, client_request_id)` covers rows with a non-null key. Different reporters may use the same key. The full reporter index and `ck_device_incidents_equipment_source` continue to serve historical records. A downgrade locks the table and refuses to drop the columns if any of them contains data. MF03-04 owns Farm/Zone validation and the API fields. MF03-05 owns retry responses and payload comparison.
+
 ## B9.4.4 — Inventory workbook imports
 
 Migration `20261206145950_B944InventoryThreeSheet` adds `inventory_categories` with an identity key, unique normalized `code` (64 characters) and `name` (200 characters). `inventory_device_types.category_id` is nullable with an indexed restricted FK. `description` is nullable and bounded to 2,000 characters. The hardware driver and board columns remain on the SKU from `20261204173637_B913InstallationDriverCatalog`. Serial rows reference the SKU and retain their individual import date, price and stock history. Existing SKU and serial rows persist.

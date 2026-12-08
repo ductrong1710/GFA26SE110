@@ -29,7 +29,7 @@ public sealed class CropSeasonValidator : AbstractValidator<CropSeasonRequest>
         RuleFor(x => x.AreaHectares).GreaterThan(0).PrecisionScale(18, 4, true);
         RuleFor(x => x.CropAgeDays).GreaterThanOrEqualTo(0);
         RuleFor(x => x).Must(x => !x.StartDate.HasValue || !x.ExpectedEndDate.HasValue || x.ExpectedEndDate >= x.StartDate)
-            .WithMessage("Expected end date must not precede start date.");
+            .WithMessage("Ngày kết thúc dự kiến không được trước ngày bắt đầu.");
         RuleFor(x => x.Notes).MaximumLength(4000);
     }
 }
@@ -51,7 +51,7 @@ public sealed class CultivationActivityValidator : AbstractValidator<Cultivation
         RuleFor(x => x.ExpectedRevision).InclusiveBetween(1, int.MaxValue - 1);
         RuleFor(x => x.Date).NotEmpty();
         RuleFor(x => x.Type).Must(x => x is "WATERING" or "FERTILIZING" or "PESTICIDE" or "INSPECTION" or "OTHER")
-            .WithMessage("Choose watering, fertilizing, pesticide, inspection or other.");
+            .WithMessage("Chọn tưới nước, bón phân, phun thuốc, kiểm tra hoặc hoạt động khác.");
         RuleFor(x => x.Description).NotEmpty().MaximumLength(4000);
         RuleFor(x => x.CostVnd).GreaterThanOrEqualTo(0).PrecisionScale(18, 2, true);
         RuleFor(x => x.Notes).MaximumLength(4000);

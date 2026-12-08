@@ -14,7 +14,7 @@ public sealed class EquipmentRepository(AppDbContext db) : IEquipmentRepository
     private async Task<bool> IsAdminAsync(int actorId, CancellationToken ct)
     {
         var roles = await db.UserRoles.Where(x => x.UserId == actorId && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
-        if (!roles.Contains(RoleNames.FarmAdministrator) && !roles.Contains(RoleNames.FarmOwner)) throw new AccessDeniedException("Equipment access denied.");
+        if (!roles.Contains(RoleNames.FarmAdministrator) && !roles.Contains(RoleNames.FarmOwner)) throw new AccessDeniedException("Bạn không có quyền truy cập thiết bị này.");
         return roles.Contains(RoleNames.FarmAdministrator);
     }
     private IQueryable<RentalDeviceAssignment> Rentals(int actorId, bool admin) =>
@@ -49,7 +49,7 @@ public sealed class EquipmentRepository(AppDbContext db) : IEquipmentRepository
                 .Select(x => new EquipmentRental(x.Rental.RentalContract!.FarmId, x.StartsAt, x.EndsAt, "ACTIVE"))
                 .FirstOrDefaultAsync(ct);
         }
-        if (!admin && rental is null) throw new AccessDeniedException("This equipment is not assigned to your rental.");
+        if (!admin && rental is null) throw new AccessDeniedException("Thiết bị này chưa được gán cho hợp đồng thuê của bạn.");
         return rental;
     }
     public async Task<PagedResult<UavResponse>> ListUavsAsync(PageQuery query, int actorId, DateTimeOffset now, CancellationToken ct)
@@ -138,36 +138,36 @@ public sealed class EquipmentRepository(AppDbContext db) : IEquipmentRepository
         foreach (var entry in db.ChangeTracker.Entries<Gateway>().Where(x => x.State is EntityState.Modified or EntityState.Added))
         {
             if (await FlightReservation.Active(db, DateTimeOffset.UtcNow).AnyAsync(x => x.GatewayId == entry.Entity.Id || x.UavId == entry.Entity.UavId, ct))
-                throw new ConflictException("Gateway or assigned UAV is reserved by a flight test.");
+                throw new ConflictException("Bộ thu hoặc UAV được gán đã được giữ cho chuyến bay thử.");
             if (entry.Entity.UavId is int assignedUav && (entry.State == EntityState.Added || entry.Property(x => x.UavId).IsModified))
             {
                 var active = await db.Uavs.Where(x => x.Id == assignedUav).Select(x => (bool?)x.IsActive).SingleOrDefaultAsync(ct);
-                if (active is null) throw new NotFoundException("UAV not found.");
-                if (active == false) throw new ConflictException("An inactive UAV cannot be assigned to a gateway.");
+                if (active is null) throw new NotFoundException("Không tìm thấy UAV.");
+                if (active == false) throw new ConflictException("Không thể gán UAV đã ngừng hoạt động cho bộ thu.");
             }
             if (entry.State == EntityState.Modified && entry.Property(x => x.GatewayType).IsModified)
             {
                 var id = entry.Entity.Id;
                 if (entry.Property(x => x.UavId).OriginalValue.HasValue && entry.Entity.GatewayType == GatewayTypes.Sensor)
-                    throw new ConflictException("Detach the assigned UAV before changing the gateway type.");
+                    throw new ConflictException("Gỡ UAV đang được gán trước khi đổi loại bộ thu.");
                 if (await db.Missions.AnyAsync(x => x.GatewayId == id && (x.Status == MissionStatus.PENDING ||
                     x.Status == MissionStatus.SCHEDULED || x.Status == MissionStatus.RUNNING), ct)
                     || await FlightReservation.Services(db).AnyAsync(x => x.GatewayId == id, ct))
-                    throw new ConflictException("The gateway type cannot change while assigned to an open mission or UAV service.");
+                    throw new ConflictException("Không thể đổi loại bộ thu đang được gán cho nhiệm vụ hoặc dịch vụ UAV chưa kết thúc.");
                 if (await db.RentalDeviceAssignments.AnyAsync(x => x.GatewayId == id && x.ReturnedAt == null, ct)
                     || await db.InstallationDeviceAllocations.AnyAsync(x => x.GatewayId == id && x.ReleasedAt == null, ct))
-                    throw new ConflictException("Return the rental or release the installation assignment before changing the gateway type.");
+                    throw new ConflictException("Trả thiết bị thuê hoặc giải phóng phân công lắp đặt trước khi đổi loại bộ thu.");
             }
         }
         foreach (var entry in db.ChangeTracker.Entries<Uav>().Where(x => x.State == EntityState.Modified))
             if (await FlightReservation.Active(db, DateTimeOffset.UtcNow).AnyAsync(x => x.UavId == entry.Entity.Id, ct))
-                throw new ConflictException("UAV is reserved by a flight test.");
+                throw new ConflictException("UAV đã được giữ cho chuyến bay thử.");
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException)
-        { throw new ConflictException("The equipment assignment changed. Refresh the gateway and try again."); }
+        { throw new ConflictException("Phân công thiết bị đã thay đổi. Vui lòng tải lại thông tin bộ thu và thử lại."); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg
             && pg.ConstraintName is "IX_uavs_code" or "IX_gateways_code")
-        { throw new ConflictException("The equipment code is already registered."); }
+        { throw new ConflictException("Mã thiết bị đã được đăng ký."); }
         await transaction.CommitAsync(ct);
     }
 }

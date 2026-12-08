@@ -47,12 +47,12 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
     {
         var owner = await RequireOwnerAsync(ct);
         return await repository.OwnerConsultationAsync(owner.Id, id, ct)
-            ?? throw new NotFoundException("Consultation not found.");
+            ?? throw new NotFoundException("Không tìm thấy yêu cầu tư vấn.");
     }
 
     private async Task<User> RequireOwnerAsync(CancellationToken ct)
     {
-        var id = current.UserId ?? throw new AuthException("Authentication required.");
+        var id = current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
         var user = await users.GetUserByIdAsync(id, ct);
         if (user is not { IsActive: true } || !user.UserRoles.Any(x => x.Role.Name == RoleNames.FarmOwner))
             throw AccessDeniedException.OutsideScope();
@@ -85,8 +85,8 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
     public async Task<ConsultationResponse> GetAsync(int id, CancellationToken ct)
     {
         var actor = await RequireReaderAsync(ct);
-        var row = await repository.GetAsync(id, ct) ?? throw new NotFoundException("Consultation not found.");
-        if (!actor.Admin && row.EngineerId != actor.Id) throw new AccessDeniedException("Only the assigned engineer or administrator can access this consultation.");
+        var row = await repository.GetAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy yêu cầu tư vấn.");
+        if (!actor.Admin && row.EngineerId != actor.Id) throw new AccessDeniedException("Chỉ kỹ sư được phân công hoặc quản trị viên mới được xem yêu cầu tư vấn này.");
         var history = row.History.OrderBy(x => x.Id).Select(item => new
         {
             Item = item,
@@ -158,7 +158,7 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
 
     public async Task<IReadOnlyList<ConsultationAssignmentCandidate>> AssignmentCandidatesAsync(int id, CancellationToken ct)
     {
-        if (!(await RequireReaderAsync(ct)).Admin) throw new AccessDeniedException("Administrator access required.");
+        if (!(await RequireReaderAsync(ct)).Admin) throw new AccessDeniedException("Cần quyền quản trị viên.");
         return await repository.ListAssignmentCandidatesAsync(id, ct);
     }
 
@@ -174,7 +174,7 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
     public async Task<ConsultationResponse> ReviewReturnAsync(int id, ConsultationReturnDecision request, CancellationToken ct)
     {
         var actor = await RequireReaderAsync(ct);
-        if (!actor.Admin) throw new AccessDeniedException("Administrator access required.");
+        if (!actor.Admin) throw new AccessDeniedException("Cần quyền quản trị viên.");
         if (request.RequestId <= 0) throw new ValidationException("Chọn yêu cầu cần xử lý.");
         await repository.ReviewReturnAsync(id, actor.Id, request, clock.GetUtcNow(), ct);
         return await GetAsync(id, ct);
@@ -183,7 +183,7 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
     public async Task<ConsultationResponse> AssignAsync(int id, AssignConsultationRequest request, CancellationToken ct)
     {
         var actor = await RequireReaderAsync(ct);
-        if (!actor.Admin) throw new AccessDeniedException("Administrator access required.");
+        if (!actor.Admin) throw new AccessDeniedException("Cần quyền quản trị viên.");
         if (request.EngineerId <= 0)
             throw new ValidationException("Vui lòng chọn kỹ sư cần phân công.");
         var reason = Optional(request.ReplacementReason);
@@ -213,10 +213,10 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
 
     private async Task<int> RequireEngineerAsync(CancellationToken ct)
     {
-        var id = current.UserId ?? throw new AuthException("Authentication required.");
+        var id = current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
         var user = await users.GetUserByIdAsync(id, ct);
         if (user is not { IsActive: true } || !user.UserRoles.Any(x => x.Role.Name == RoleNames.FarmEngineer))
-            throw new AccessDeniedException("Agricultural Engineer access required.");
+            throw new AccessDeniedException("Cần quyền kỹ sư nông nghiệp.");
         return id;
     }
 
@@ -246,16 +246,16 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
     public async Task<SurveyResponse> GetSurveyAsync(int id, int surveyId, CancellationToken ct)
     {
         await EnsureRecordReadAsync(id, ct);
-        return ToSurveyResponse(await repository.GetSurveyAsync(id, surveyId, ct) ?? throw new NotFoundException("Survey not found."));
+        return ToSurveyResponse(await repository.GetSurveyAsync(id, surveyId, ct) ?? throw new NotFoundException("Không tìm thấy khảo sát."));
     }
 
     private static string? Optional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     public async Task<PagedResult<ConsultationSummary>> FarmConsultationsAsync(int farmId, PageQuery query, CancellationToken ct)
     {
-        var id = current.UserId ?? throw new AuthException("Authentication required.");
+        var id = current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
         var user = await users.GetUserByIdAsync(id, ct);
-        if (user is not { IsActive: true }) throw new AccessDeniedException("Access denied.");
+        if (user is not { IsActive: true }) throw new AccessDeniedException("Bạn không có quyền truy cập.");
         var admin = user.UserRoles.Any(x => x.Role.Name == RoleNames.FarmAdministrator);
         if (!admin && !await farms.IsUserAssignedToFarmAsync(id, farmId, ct)) throw AccessDeniedException.OutsideScope();
         await pageValidator.ValidateAndThrowAsync(query, ct);
@@ -265,28 +265,28 @@ public sealed class ConsultationService(IConsultationRepository repository, ICur
     public async Task<ConsultationResponse> BindCustomerAsync(int id, CustomerFarmRequest request, CancellationToken ct)
     {
         var actor = await RequireReaderAsync(ct);
-        if (!actor.Admin) throw new AccessDeniedException("Administrator access required.");
-        if (request.OwnerId <= 0 || request.FarmId <= 0) throw new ValidationException("Positive ownerId and farmId are required.");
+        if (!actor.Admin) throw new AccessDeniedException("Cần quyền quản trị viên.");
+        if (request.OwnerId <= 0 || request.FarmId <= 0) throw new ValidationException("Mã chủ nông trại và mã nông trại phải là số dương.");
         await repository.BindCustomerAsync(id, actor.Id, request, clock.GetUtcNow(), ct);
         return await GetAsync(id, ct);
     }
 
     private async Task<(int Id, bool Admin)> RequireReaderAsync(CancellationToken ct)
     {
-        var id = current.UserId ?? throw new AuthException("Authentication required.");
+        var id = current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
         var user = await users.GetUserByIdAsync(id, ct);
-        if (user is not { IsActive: true }) throw new AccessDeniedException("Access denied.");
+        if (user is not { IsActive: true }) throw new AccessDeniedException("Bạn không có quyền truy cập.");
         var admin = user.UserRoles.Any(x => x.Role.Name == RoleNames.FarmAdministrator);
-        if (!admin && !user.UserRoles.Any(x => x.Role.Name == RoleNames.FarmEngineer)) throw new AccessDeniedException("Access denied.");
+        if (!admin && !user.UserRoles.Any(x => x.Role.Name == RoleNames.FarmEngineer)) throw new AccessDeniedException("Bạn không có quyền truy cập.");
         return (id, admin);
     }
 
     public async Task EnsureRecordReadAsync(int consultationId, CancellationToken ct)
     {
-        var id = current.UserId ?? throw new AuthException("Authentication required.");
+        var id = current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
         var user = await users.GetUserByIdAsync(id, ct);
-        if (user is not { IsActive: true }) throw new AccessDeniedException("Access denied.");
-        var row = await repository.GetAsync(consultationId, ct) ?? throw new NotFoundException("Consultation not found.");
+        if (user is not { IsActive: true }) throw new AccessDeniedException("Bạn không có quyền truy cập.");
+        var row = await repository.GetAsync(consultationId, ct) ?? throw new NotFoundException("Không tìm thấy yêu cầu tư vấn.");
         var roles = user.UserRoles.Select(x => x.Role.Name).ToArray();
         if (roles.Contains(RoleNames.FarmAdministrator) || roles.Contains(RoleNames.FarmEngineer) && row.EngineerId == id) return;
         if (roles.Contains(RoleNames.FarmOwner) && row.OwnerId == id && row.FarmId is int farmId && await farms.IsUserAssignedToFarmAsync(id, farmId, ct)) return;

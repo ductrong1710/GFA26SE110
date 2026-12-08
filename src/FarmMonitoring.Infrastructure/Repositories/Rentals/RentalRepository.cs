@@ -13,7 +13,7 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
     {
         var roles = await db.UserRoles.Where(x => x.UserId == actor && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
         var admin = roles.Contains(RoleNames.FarmAdministrator); var engineer = roles.Contains(RoleNames.FarmEngineer);
-        if (!admin && !engineer && !roles.Contains(RoleNames.FarmOwner)) throw new AccessDeniedException("Rental access denied.");
+        if (!admin && !engineer && !roles.Contains(RoleNames.FarmOwner)) throw new AccessDeniedException("Bạn không có quyền truy cập hợp đồng thuê này.");
         var farms = FarmAccessQuery.AssignedFarmIds(db, actor);
         return db.RentalContracts.AsNoTracking().Where(x => !db.Set<ElectronicRental>().Any(e => e.RentalContractId == x.Id) &&
             (admin || x.OwnerId == actor && farms.Contains(x.FarmId) ||
@@ -34,7 +34,7 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
         if (row is null)
         {
             if (await db.RentalContracts.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
-            throw new NotFoundException("Rental contract not found.");
+            throw new NotFoundException("Không tìm thấy hợp đồng thuê.");
         }
         var proposal = row.InstallationJob.InstallationRequest.Proposal;
         var paper = await db.InstallationReports.Where(x => x.JobId == row.InstallationJobId && x.Approved == true).OrderByDescending(x => x.Revision).Select(x => x.PaperworkJson).FirstOrDefaultAsync(ct);
@@ -55,24 +55,24 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
     {
         await LockAdminAsync(actorId, ct);
         var job = await db.InstallationJobs.FromSqlInterpolated($"SELECT * FROM installation_jobs WHERE id = {jobId} FOR UPDATE").SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException("Installation job not found.");
-        if (job.Status != InstallationJobStatus.APPROVED) throw new ConflictException("Approve installation before creating a rental.");
-        if (await db.RentalContracts.AnyAsync(x => x.InstallationJobId == jobId, ct)) throw new ConflictException("This installation already has a rental contract.");
+            ?? throw new NotFoundException("Không tìm thấy công việc lắp đặt.");
+        if (job.Status != InstallationJobStatus.APPROVED) throw new ConflictException("Duyệt lắp đặt trước khi tạo hợp đồng thuê.");
+        if (await db.RentalContracts.AnyAsync(x => x.InstallationJobId == jobId, ct)) throw new ConflictException("Công việc lắp đặt này đã có hợp đồng thuê.");
         var installation = await db.InstallationRequests.SingleAsync(x => x.Id == job.InstallationRequestId, ct);
         if (installation.SurveyZoneLinksJson is not null)
             throw new ConflictException("Hồ sơ này sử dụng hợp đồng điện tử và kích hoạt sau nghiệm thu, thanh toán.");
         var report = await db.InstallationReports.Include(x => x.Devices).Where(x => x.JobId == jobId).OrderByDescending(x => x.Revision).FirstAsync(ct);
-        if (report.Approved != true || report.PaperworkJson is null && report.ConfirmedAt is null) throw new ConflictException("Confirmed and approved installation evidence is required.");
+        if (report.Approved != true || report.PaperworkJson is null && report.ConfirmedAt is null) throw new ConflictException("Cần minh chứng lắp đặt đã xác nhận và được duyệt.");
         if (request.StartAt != OperationalRules.RentalStart(report.CompletedAt ?? report.CreatedAt))
-            throw new BusinessRuleException("Rental must start at midnight Vietnam time on the day after completed installation handover.");
+            throw new BusinessRuleException("Hợp đồng thuê phải bắt đầu lúc 0 giờ Việt Nam của ngày sau khi hoàn tất bàn giao lắp đặt.");
         var allocations = await db.InstallationDeviceAllocations.Where(x => x.JobId == jobId && x.ReleasedAt == null).ToArrayAsync(ct);
-        if (allocations.Length == 0 || allocations.Length != report.Devices.Count) throw new ConflictException("Installation device allocation no longer matches approval.");
+        if (allocations.Length == 0 || allocations.Length != report.Devices.Count) throw new ConflictException("Danh sách thiết bị lắp đặt không còn khớp với phương án đã duyệt.");
         var rental = new RentalContract { InstallationJobId = jobId, FarmId = installation.FarmId, OwnerId = installation.OwnerId,
             StartAt = request.StartAt, EndAt = request.EndAt, Status = RentalStatus.DRAFT, CreatedAt = now };
         foreach (var allocation in allocations)
         {
             var check = report.Devices.SingleOrDefault(x => x.ProposalLineId == allocation.ProposalLineId && x.SensorNodeId == allocation.SensorNodeId && x.UavId == allocation.UavId && x.GatewayId == allocation.GatewayId);
-            if (check is null) throw new ConflictException("Approved report must match the allocated devices.");
+            if (check is null) throw new ConflictException("Báo cáo đã duyệt phải khớp với danh sách thiết bị được cấp.");
             rental.Devices.Add(new() { InstallationAllocationId = allocation.Id, SensorNodeId = allocation.SensorNodeId, UavId = allocation.UavId,
                 GatewayId = allocation.GatewayId, Code = allocation.Code, Name = allocation.Name, InstallationLocation = check.InstallationLocation });
         }
@@ -86,33 +86,33 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
         await FlightReservation.LockAsync(db, ct);
         await LockAdminAsync(actorId, ct);
         var rental = await db.RentalContracts.FromSqlInterpolated($"SELECT * FROM rental_contracts WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException("Rental contract not found.");
+            ?? throw new NotFoundException("Không tìm thấy hợp đồng thuê.");
         if (await db.Set<ElectronicRental>().AnyAsync(x => x.RentalContractId == id, ct))
             throw new ConflictException("Hợp đồng điện tử được quản lý theo quy trình kích hoạt dịch vụ.");
         await db.Entry(rental).Collection(x => x.Devices).LoadAsync(ct);
-        if (rental.Revision != expectedRevision) throw new ConflictException("Rental changed. Reload the latest revision.");
-        if (rental.Status == RentalStatus.ENDED) throw new ConflictException("Ended contracts cannot be changed.");
+        if (rental.Revision != expectedRevision) throw new ConflictException("Hợp đồng thuê đã thay đổi. Vui lòng tải lại phiên bản mới nhất.");
+        if (rental.Status == RentalStatus.ENDED) throw new ConflictException("Không thể thay đổi hợp đồng đã kết thúc.");
         if (action == "START_CONFIRMED")
         {
-            if (rental.Status != RentalStatus.DRAFT || agreedDate is null) throw new ConflictException("Only a draft rental can change its agreed start.");
+            if (rental.Status != RentalStatus.DRAFT || agreedDate is null) throw new ConflictException("Chỉ được đổi thời điểm bắt đầu đã thống nhất khi hợp đồng còn là bản nháp.");
             var agreement = await db.InstallationReports.Where(x => x.JobId == rental.InstallationJobId && x.Approved == true)
                 .Select(x => new { Handover = x.CompletedAt ?? x.CreatedAt, x.Job.InstallationRequest.Proposal.RentalMonths }).SingleAsync(ct);
             var vietnam = TimeSpan.FromHours(7);
             if (agreedDate.Value.ToOffset(vietnam).Date < agreement.Handover.ToOffset(vietnam).Date)
-                throw new BusinessRuleException("Rental cannot start before the installation handover date.");
-            var agreedEnd = agreedDate.Value.ToOffset(vietnam).AddMonths(agreement.RentalMonths ?? throw new ConflictException("A legacy rental term is required.")).ToUniversalTime();
-            if (agreedEnd <= now) throw new BusinessRuleException("The agreed rental period has already ended.");
+                throw new BusinessRuleException("Hợp đồng thuê không thể bắt đầu trước ngày bàn giao lắp đặt.");
+            var agreedEnd = agreedDate.Value.ToOffset(vietnam).AddMonths(agreement.RentalMonths ?? throw new ConflictException("Cần thời hạn thuê của hợp đồng cũ.")).ToUniversalTime();
+            if (agreedEnd <= now) throw new BusinessRuleException("Thời hạn thuê đã thống nhất đã kết thúc.");
             rental.StartAt = agreedDate.Value; rental.EndAt = agreedEnd;
         }
         else if (action == "ACTIVATED")
         {
-            if (rental.Status != RentalStatus.DRAFT || rental.StartAt > now || rental.EndAt <= now) throw new ConflictException("Activation requires a draft within its agreed rental period.");
+            if (rental.Status != RentalStatus.DRAFT || rental.StartAt > now || rental.EndAt <= now) throw new ConflictException("Chỉ được kích hoạt hợp đồng nháp trong thời hạn thuê đã thống nhất.");
             await EnsureEligibleAsync(rental, ct); rental.Status = RentalStatus.ACTIVE;
         }
         else if (action == "EXTENDED")
         {
             if (rental.Status is not (RentalStatus.ACTIVE or RentalStatus.EXPIRED) || agreedDate is null || agreedDate <= rental.EndAt || agreedDate <= now)
-                throw new ConflictException("Extend an active or expired rental to a later confirmed end date.");
+                throw new ConflictException("Hãy chọn ngày kết thúc mới muộn hơn ngày đã xác nhận để gia hạn hợp đồng đang hiệu lực hoặc đã hết hạn.");
             await EnsureEligibleAsync(rental, ct); rental.EndAt = agreedDate.Value; rental.WarnedForEndAt = null; rental.Status = RentalStatus.ACTIVE;
         }
         else if (action == "ENDED")
@@ -122,16 +122,16 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             if (await db.Missions.AnyAsync(x => x.Status == MissionStatus.RUNNING &&
                 (x.UavId.HasValue && uavs.Contains(x.UavId.Value) || x.GatewayId.HasValue && gateways.Contains(x.GatewayId.Value)), ct) ||
                 await FlightReservation.Active(db, now).AnyAsync(x => gateways.Contains(x.GatewayId) || uavs.Contains(x.UavId), ct))
-                throw new ConflictException("Finish active flight operations before recording equipment retrieval.");
+                throw new ConflictException("Hoàn tất các chuyến bay đang hoạt động trước khi ghi nhận thu hồi thiết bị.");
             var allocationIds = rental.Devices.Where(x => x.ReturnedAt == null).Select(x => x.InstallationAllocationId).ToArray();
             var allocations = await db.InstallationDeviceAllocations.Where(x => allocationIds.Contains(x.Id)).ToArrayAsync(ct);
             foreach (var device in rental.Devices.Where(x => x.ReturnedAt == null)) device.ReturnedAt = now;
             foreach (var allocation in allocations.Where(x => x.ReleasedAt == null)) allocation.ReleasedAt = now;
             rental.Status = RentalStatus.ENDED;
         }
-        else throw new BusinessRuleException("Unsupported rental action.");
+        else throw new BusinessRuleException("Thao tác hợp đồng thuê không được hỗ trợ.");
         rental.Revision++; History(rental, action, actorId, note, now);
-        await NotifyAsync(rental, $"Rental {action.ToLowerInvariant()}", now, ct);
+        await NotifyAsync(rental, $"Cập nhật hợp đồng thuê: {action.ToLowerInvariant()}", now, ct);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
     }
     public async Task MonitorAsync(DateTimeOffset now, int warningDays, int batchSize, CancellationToken ct)
@@ -145,8 +145,8 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             await db.Entry(rental).Collection(x => x.Devices).LoadAsync(ct);
             await EnsureEligibleAsync(rental, ct);
             rental.Status = RentalStatus.ACTIVE; rental.Revision++;
-            History(rental, "ACTIVATED", null, "Automatically activated at agreed rental start.", now);
-            await NotifyAsync(rental, "Rental activated", now, ct);
+            History(rental, "ACTIVATED", null, "Đã tự động kích hoạt vào thời điểm bắt đầu thuê đã thống nhất.", now);
+            await NotifyAsync(rental, "Đã kích hoạt hợp đồng thuê", now, ct);
         }
         var due = await db.RentalContracts.FromSqlInterpolated($"""
             SELECT r.* FROM rental_contracts r
@@ -160,13 +160,13 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
             if (rental.EndAt <= now)
             {
                 rental.Status = RentalStatus.EXPIRED; rental.Revision++;
-                History(rental, "EXPIRED", null, "Rental period expired; devices remain reserved until recorded retrieval.", now);
-                await NotifyAsync(rental, "Rental expired", now, ct);
+                History(rental, "EXPIRED", null, "Thời hạn thuê đã kết thúc. Thiết bị vẫn được giữ cho đến khi ghi nhận thu hồi.", now);
+                await NotifyAsync(rental, "Hợp đồng thuê đã hết hạn", now, ct);
             }
             else
             {
                 rental.WarnedForEndAt = rental.EndAt;
-                await NotifyAsync(rental, "Rental expiring soon", now, ct, $"Rental contract #{rental.Id} will expire on {rental.EndAt:O}.");
+                await NotifyAsync(rental, "Hợp đồng thuê sắp hết hạn", now, ct, $"Hợp đồng thuê #{rental.Id} sẽ hết hạn vào {rental.EndAt:O}.");
             }
         }
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
@@ -175,26 +175,26 @@ public sealed class RentalRepository(AppDbContext db) : IRentalRepository
     {
         await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {actorId} FOR UPDATE").ToArrayAsync(ct);
         if (!await db.UserRoles.AnyAsync(x => x.UserId == actorId && x.User.IsActive && x.Role.Name == RoleNames.FarmAdministrator, ct))
-            throw new AccessDeniedException("Administrator access required.");
+            throw new AccessDeniedException("Cần quyền quản trị viên.");
     }
     private async Task EnsureEligibleAsync(RentalContract rental, CancellationToken ct)
     {
         if (!await db.Farms.AnyAsync(x => x.Id == rental.FarmId && x.IsActive, ct) || !await FarmAccessQuery.AssignedFarmIds(db, rental.OwnerId).ContainsAsync(rental.FarmId, ct))
-            throw new BusinessRuleException("An active farm and current linked Farm Owner are required.");
-        if (!rental.Devices.Any(x => x.ReturnedAt == null)) throw new BusinessRuleException("Rental devices must still be assigned.");
+            throw new BusinessRuleException("Cần nông trại đang hoạt động và chủ nông trại hiện còn liên kết.");
+        if (!rental.Devices.Any(x => x.ReturnedAt == null)) throw new BusinessRuleException("Các thiết bị thuê phải vẫn đang được cấp.");
         var ids = rental.Devices.Where(x => x.ReturnedAt == null).Select(x => x.InstallationAllocationId).ToArray();
         if (await db.InstallationDeviceAllocations.CountAsync(x => ids.Contains(x.Id) && x.ReleasedAt == null, ct) != ids.Length)
-            throw new BusinessRuleException("Device reservations are no longer valid.");
+            throw new BusinessRuleException("Quyền giữ thiết bị không còn hiệu lực.");
         var sensors = rental.Devices.Where(x => x.ReturnedAt == null && x.SensorNodeId.HasValue).Select(x => x.SensorNodeId!.Value).ToArray();
         var uavs = rental.Devices.Where(x => x.ReturnedAt == null && x.UavId.HasValue).Select(x => x.UavId!.Value).ToArray();
         var gateways = rental.Devices.Where(x => x.ReturnedAt == null && x.GatewayId.HasValue).Select(x => x.GatewayId!.Value).ToArray();
         if (await db.SensorNodes.CountAsync(x => sensors.Contains(x.Id) && x.IsActive && x.Zone.FarmId == rental.FarmId, ct) != sensors.Length ||
             await db.Uavs.CountAsync(x => uavs.Contains(x.Id) && x.IsActive, ct) != uavs.Length || await db.Gateways.CountAsync(x => gateways.Contains(x.Id) && x.IsActive, ct) != gateways.Length)
-            throw new BusinessRuleException("Rental devices must be active and sensor nodes must remain in the assigned farm.");
+            throw new BusinessRuleException("Thiết bị thuê phải đang hoạt động và cảm biến phải vẫn thuộc nông trại được phân công.");
     }
     private async Task NotifyAsync(RentalContract rental, string subject, DateTimeOffset now, CancellationToken ct, string? message = null)
     {
-        message ??= $"Rental contract #{rental.Id} for farm #{rental.FarmId}; confirmed end {rental.EndAt:O}.";
+        message ??= $"Hợp đồng thuê #{rental.Id} của nông trại #{rental.FarmId} kết thúc vào {rental.EndAt:O} theo xác nhận.";
         if (await FarmAccessQuery.AssignedFarmIds(db, rental.OwnerId).ContainsAsync(rental.FarmId, ct)) await WorkflowNotifications.AddForUserAsync(db, rental.OwnerId, subject, message, now, ct);
         await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, subject, message, now, ct);
     }

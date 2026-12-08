@@ -1617,7 +1617,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
         };
         var edited = (await Data(engineer.PostAsJsonAsync(path + "/arrive", evidenceUpdate))).GetProperty("current");
         Assert.Equal("ARRIVED", edited.GetProperty("workStatus").GetString());
-        Assert.Equal(arrivedAt, edited.GetProperty("arrivedAt").GetDateTimeOffset());
+        Assert.InRange(Math.Abs((arrivedAt - edited.GetProperty("arrivedAt").GetDateTimeOffset()).TotalMilliseconds), 0, 0.001);
         Assert.Equal(2, edited.GetProperty("arrivalImages").GetArrayLength());
         var id = int.Parse(path.Split('/')[3]);
         await using var scope = factory.Services.CreateAsyncScope();

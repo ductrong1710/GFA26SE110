@@ -16,7 +16,7 @@ public sealed class AuthService(
         var user = await repository.GetUserByEmailAsync(request.Email.Trim().ToLowerInvariant(), ct);
         var check = passwords.Verify(user, request.Password);
         if (user is null || !check.Succeeded || !user.IsActive || !user.UserRoles.Any(x => RoleNames.IsSupported(x.Role.Name)))
-            throw new AuthException("Invalid email or password.");
+            throw new AuthException("Email hoặc mật khẩu không đúng.");
 
         var now = clock.GetUtcNow();
         if (check.NeedsRehash)
@@ -38,7 +38,7 @@ public sealed class AuthService(
         var refresh = tokens.CreateRefreshToken(now);
         var user = await repository.RotateAsync(tokens.HashRefreshToken(request.RefreshToken), NewStoredToken(refresh, now), ct);
         if (user is null)
-            throw new AuthException("Invalid or expired refresh token.");
+            throw new AuthException("Mã làm mới phiên không hợp lệ hoặc đã hết hạn.");
         return CreateResponse(user, refresh, clock.GetUtcNow());
     }
 
@@ -46,14 +46,14 @@ public sealed class AuthService(
     {
         await refreshValidator.ValidateAndThrowAsync(request, ct);
         if (!await repository.RevokeAsync(userId, tokens.HashRefreshToken(request.RefreshToken), ct))
-            throw new AuthException("Invalid or expired refresh token.");
+            throw new AuthException("Mã làm mới phiên không hợp lệ hoặc đã hết hạn.");
     }
 
     public async Task<UserResponse> GetCurrentUserAsync(int userId, CancellationToken ct)
     {
         var user = await repository.GetUserByIdAsync(userId, ct);
         if (user is null || !user.IsActive || !user.UserRoles.Any(x => RoleNames.IsSupported(x.Role.Name)))
-            throw new AuthException("Authentication required.");
+            throw new AuthException("Vui lòng đăng nhập.");
         return ToResponse(user);
     }
 

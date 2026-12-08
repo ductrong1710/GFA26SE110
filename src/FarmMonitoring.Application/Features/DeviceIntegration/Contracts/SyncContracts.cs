@@ -20,12 +20,12 @@ public sealed class SyncValidator : AbstractValidator<SyncRequest>
 {
     public SyncValidator()
     {
-        RuleFor(x => x.BatchKey).NotEmpty().MaximumLength(150).Must(x => x is null || !x.Contains('\0')).WithMessage("Batch key contains an unsupported character.");
+        RuleFor(x => x.BatchKey).NotEmpty().MaximumLength(150).Must(x => x is null || !x.Contains('\0')).WithMessage("Mã lô chứa ký tự không được hỗ trợ.");
         RuleFor(x => x.MissionId).GreaterThan(0);
-        RuleFor(x => x.Records).NotNull().Must(x => x is null || x.Length <= 1000).WithMessage("At most 1000 records per batch.");
-        RuleFor(x => x.UnresolvedRecords).Must(x => x is null || x.Length <= 100).WithMessage("At most 100 unresolved records per batch.");
-        RuleFor(x => x.CollectionResults).Must(x => x is null || x.Length <= 1000).WithMessage("At most 1000 collection results per batch.");
+        RuleFor(x => x.Records).NotNull().Must(x => x is null || x.Length <= 1000).WithMessage("Mỗi lô có tối đa 1.000 bản ghi.");
+        RuleFor(x => x.UnresolvedRecords).Must(x => x is null || x.Length <= 100).WithMessage("Mỗi lô có tối đa 100 bản ghi chưa xử lý.");
+        RuleFor(x => x.CollectionResults).Must(x => x is null || x.Length <= 1000).WithMessage("Mỗi lô có tối đa 1.000 kết quả thu thập.");
         RuleFor(x => x).Must(x => x.MissionId.HasValue || x.CollectionResults is null || x.CollectionResults.Length == 0)
-            .WithMessage("Collection results require a mission.");
+            .WithMessage("Kết quả thu thập phải gắn với nhiệm vụ.");
     }
 }

@@ -98,6 +98,6 @@ public sealed class FarmRepository(AppDbContext db) : IFarmRepository
     {
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_zones_farm_id_name" })
-        { throw new ConflictException("Zone name is already in use in this farm."); }
+        { throw new ConflictException("Tên khu vực đã được sử dụng trong nông trại này."); }
     }
 }

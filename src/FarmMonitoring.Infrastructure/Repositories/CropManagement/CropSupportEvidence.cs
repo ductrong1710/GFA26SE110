@@ -15,12 +15,12 @@ public sealed partial class CropSupportRepository
         if (row is null)
         {
             if (await db.CropConditionReports.AnyAsync(x => x.Id == id, ct)) throw AccessDeniedException.OutsideScope();
-            throw new NotFoundException("Crop condition report not found.");
+            throw new NotFoundException("Không tìm thấy báo cáo tình trạng cây trồng.");
         }
         var roles = await db.UserRoles.Where(x => x.UserId == actorId && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
         if (!(roles.Contains(RoleNames.FarmAdministrator) || roles.Contains(RoleNames.FarmEngineer) && row.EngineerId == actorId ||
               roles.Contains(RoleNames.FarmOwner) && row.ReporterId == actorId))
-            throw new AccessDeniedException("Evidence is available only after assignment to this engineer.");
+            throw new AccessDeniedException("Kỹ sư chỉ được xem minh chứng sau khi được phân công.");
         return row;
     }
 
@@ -54,7 +54,7 @@ public sealed partial class CropSupportRepository
     {
         var report = await EvidenceReportAsync(id, actorId, ct);
         var row = await LinkedActivities(report).Include(a => a.Images).SingleOrDefaultAsync(a => a.Id == activityId, ct)
-            ?? throw new NotFoundException("Activity not found in this report's linked season.");
+            ?? throw new NotFoundException("Không tìm thấy hoạt động trong mùa vụ liên kết với báo cáo này.");
         return EvidenceImages.Encode(row.Images);
     }
 

@@ -23,10 +23,10 @@ public sealed class InstallationReportValidator : AbstractValidator<Installation
         RuleFor(x => x.ExpectedRevision).InclusiveBetween(1, int.MaxValue - 1);
         RuleFor(x => x.Notes).NotEmpty().MaximumLength(4000);
         RuleFor(x => x.Issues).MaximumLength(4000);
-        RuleFor(x => x.Devices).NotNull().Must(x => x is { Length: > 0 and <= 1000 }).WithMessage("Provide 1 to 1000 installed device checks.");
+        RuleFor(x => x.Devices).NotNull().Must(x => x is { Length: > 0 and <= 1000 }).WithMessage("Cung cấp kết quả kiểm tra cho từ 1 đến 1.000 thiết bị đã lắp.");
         RuleForEach(x => x.Devices).NotNull().SetValidator(new InstalledDeviceValidator());
         RuleFor(x => x).Must(x => x.Devices is null || x.Devices.All(d => d is null || d.AccessoriesChecked == true && d.ConnectivityPassed == true && d.OperationPassed == true) || !string.IsNullOrWhiteSpace(x.Issues))
-            .WithMessage("Describe issues when a device check fails.");
+            .WithMessage("Mô tả vấn đề khi có hạng mục kiểm tra thiết bị không đạt.");
     }
 }
 public sealed class InstalledDeviceValidator : AbstractValidator<InstalledDeviceRequest>
@@ -35,7 +35,7 @@ public sealed class InstalledDeviceValidator : AbstractValidator<InstalledDevice
     {
         RuleFor(x => x.ProposalLineId).GreaterThan(0);
         RuleFor(x => x).Must(x => new[] { x.SensorNodeId, x.UavId, x.GatewayId }.Count(id => id.HasValue) == 1 && new[] { x.SensorNodeId, x.UavId, x.GatewayId }.All(id => id is null or > 0))
-            .WithMessage("Select exactly one registered device.");
+            .WithMessage("Chọn đúng một thiết bị đã đăng ký.");
         RuleFor(x => x.InstallationLocation).NotEmpty().MaximumLength(1000);
         RuleFor(x => x.AccessoriesChecked).NotNull(); RuleFor(x => x.ConnectivityPassed).NotNull(); RuleFor(x => x.OperationPassed).NotNull();
         RuleFor(x => x.TestResults).NotEmpty().MaximumLength(2000);
@@ -44,7 +44,7 @@ public sealed class InstalledDeviceValidator : AbstractValidator<InstalledDevice
 public sealed class InstallationReportService(IInstallationReportRepository repository, InstallationJobService jobs,
     ICurrentUser current, IValidator<InstallationReportRequest> validator, IValidator<PageQuery> pages, TimeProvider clock)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public async Task<PagedResult<ReportSummary>> ListAsync(int jobId, PageQuery query, CancellationToken ct)
     {
         await jobs.GetAsync(jobId, ct); await pages.ValidateAndThrowAsync(query, ct);
@@ -53,7 +53,7 @@ public sealed class InstallationReportService(IInstallationReportRepository repo
     public async Task<InstallationReportResponse> GetAsync(int jobId, int id, CancellationToken ct)
     {
         await jobs.GetAsync(jobId, ct);
-        return Response(await repository.GetAsync(jobId, id, ct) ?? throw new NotFoundException("Installation report not found."));
+        return Response(await repository.GetAsync(jobId, id, ct) ?? throw new NotFoundException("Không tìm thấy báo cáo lắp đặt."));
     }
     public async Task<InstallationReportResponse> SubmitAsync(int jobId, InstallationReportRequest request, CancellationToken ct)
     {
@@ -64,7 +64,7 @@ public sealed class InstallationReportService(IInstallationReportRepository repo
     public async Task<JobDetail> DecideAsync(int jobId, string action, ReportDecisionRequest request, CancellationToken ct)
     {
         if (request.ExpectedRevision <= 0 || request.ExpectedRevision == int.MaxValue || request.ReportId <= 0 || string.IsNullOrWhiteSpace(request.Note) || request.Note.Length > 2000)
-            throw new ValidationException("Valid revision, reportId and a note up to 2000 characters are required.");
+            throw new ValidationException("Cần phiên bản hợp lệ, mã báo cáo và ghi chú tối đa 2.000 ký tự.");
         await repository.DecideAsync(jobId, Actor, action, request, clock.GetUtcNow(), ct);
         return await jobs.GetAsync(jobId, ct);
     }

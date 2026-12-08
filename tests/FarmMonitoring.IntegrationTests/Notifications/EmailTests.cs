@@ -28,7 +28,7 @@ public class EmailTests(ApiFactory factory)
         var user = await db.Users.FirstAsync(x => x.IsActive);
         var notice = new Notification
         {
-            UserId = user.Id, Channel = NotificationChannel.EMAIL, Subject = "Maintenance due",
+            UserId = user.Id, Channel = NotificationChannel.EMAIL, Subject = "Đến hạn bảo trì",
             Message = "Inspect fixture gateway.", Status = NotificationStatus.PENDING, CreatedAt = DateTimeOffset.UtcNow
         };
         db.Notifications.Add(notice);

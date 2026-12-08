@@ -401,6 +401,8 @@ Hết SLA hoặc bị thay người thì AE tải lại hồ sơ và căn cứ l
 
 #### Bước 03 · AE tiếp nhận và chọn hình thức
 
+**Bổ sung Frontend 08/12/2026 — UNVERIFIED (chỉ rà source).** AE đang được giao và xử lý hồ sơ được mở nút/dialog đổi hình thức khi API cho phép `canChangeProcessingChannel`; có đề xuất tại vườn chưa rút không tự chặn thao tác. Nộp vẫn kiểm phiên bản, lý do rút khi bắt buộc, đối soát PayOS và cấm đổi sau xuất phát/thanh toán theo Backend. HTTP 409 yêu cầu đối chiếu trạng thái mới; không sửa lịch sử đề xuất cũ. Chưa chạy lại B912 sau sửa.
+
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** AE đã nhận hồ sơ và thống nhất hình thức với khách.
 
 ##### Thông tin đầu vào
@@ -1439,7 +1441,7 @@ Admin không duyệt một phần, KTV chỉnh theo kết quả xử lý thiếu
 
 #### Bước 14 · Duyệt số lượng, chọn serial, bàn giao
 
-**Bối cảnh, đối tượng và điều kiện bắt đầu.** Đã duyệt lượng và đến mốc được nhận thiết bị.
+**Bối cảnh, đối tượng và điều kiện bắt đầu.** Với thuê lần đầu, nhiệm vụ đã được KTV tiếp nhận, Admin đã duyệt lượng cho lượt giữ kho hiện tại và KTV không có chuyến lắp đặt chưa về. KTV được chọn serial và nhận thiết bị trước mốc chuẩn bị theo lịch. Luồng cấp bổ sung vẫn kiểm mốc nhận theo chuyến tương ứng.
 
 ##### Thông tin đầu vào
 
@@ -1461,9 +1463,9 @@ KTV chỉnh danh sách đúng lý do rồi gửi lại.
 
 Backend chặn xuất serial đó; chọn serial đúng scope và khả dụng.
 
-##### Luồng ngoại lệ 14.2 · Chưa đến mốc chuẩn bị
+##### Luồng ngoại lệ 14.2 · Cấp bổ sung chưa đến mốc chuẩn bị
 
-Chưa bàn giao; KTV chờ mốc hoặc Admin kiểm lại lịch.
+Chưa bàn giao bổ sung; KTV chờ mốc hoặc Admin kiểm lại lịch. Điều kiện thời gian này không áp dụng cho nhận thiết bị thuê lần đầu.
 
 ##### Luồng ngoại lệ 14.3 · Serial đã có trong cùng đề nghị
 
@@ -1471,7 +1473,7 @@ Sửa danh sách serial trước khi xác nhận. Một mã vật lý không đ�
 
 ##### Luồng ngoại lệ 14.4 · Chuyến trước chưa xác nhận về
 
-Backend chặn bàn giao bổ sung. KTV kết thúc chuyến thực tế trước rồi dùng thời gian nhận hợp lệ của chuyến mới.
+Backend chặn nhận thiết bị khi KTV còn chuyến lắp đặt chưa về. KTV kết thúc chuyến thực tế trước; cấp bổ sung còn phải thỏa thời gian nhận của chuyến mới.
 
 ##### Điểm xử lý bổ sung · Kiểm tra số lượng và serial ở hai cổng
 
@@ -1479,18 +1481,18 @@ KTV chỉ tiếp tục nhận thiết bị từ danh sách serial đã được 
 
 ##### Kết quả và bàn giao
 
-**Điểm vào và thao tác.** Admin duyệt toàn bộ lượng. Tại mốc chuẩn bị hợp lệ, KTV chọn serial theo SKU; Admin xác nhận xuất kho lần hai.
+**Điểm vào và thao tác.** Admin duyệt toàn bộ lượng. Khi đủ điều kiện nhận thiết bị, KTV chọn serial theo SKU; Admin xác nhận xuất kho lần hai.
 
 **Dữ liệu, trạng thái và bàn giao.** Backend kiểm serial, lượng, trạng thái kho và lịch. Lưu bàn giao và lịch sử serial. KTV nhận đồ trước khi khởi hành.
 
-**Lưu ý xử lý.** Sai SKU, serial trùng, quá sớm hoặc chuyến trước chưa đóng: chặn xuất. Admin có thể từ chối kèm lý do, KTV chỉnh và trình lại.
+**Lưu ý xử lý.** Sai SKU, serial trùng, cấp bổ sung quá sớm hoặc chuyến trước chưa đóng: chặn xuất. Admin có thể từ chối kèm lý do, KTV chỉnh và trình lại.
 
 **Điểm tiếp theo.** Bước 15. Tra cứu [MF01-UC-013](#uc-013).
 
 #### Tóm tắt bàn giao trong Use Case
 
 1. KTV gửi yêu cầu số lượng; Admin duyệt toàn bộ hoặc từ chối có lý do, tái sử dụng hold và chỉ giữ phần tăng.
-2. Tới mốc chuẩn bị, KTV chọn serial và Admin xác nhận xuất kho; Backend kiểm trạng thái, số lượng và ghi lịch sử.
+2. Khi đủ điều kiện nhận thiết bị, KTV chọn serial và Admin xác nhận xuất kho; Backend kiểm trạng thái, số lượng và ghi lịch sử. Thuê lần đầu không phải chờ mốc chuẩn bị.
 
 #### MF01-UC-013-A01 · Luồng thay thế
 
@@ -1501,8 +1503,8 @@ Cần spare thì xin thêm có lý do trước khi nhận; nếu từ chối s�
 - **Thiếu lượng.** Quay về xét yêu cầu cấp trước khi duyệt xuất.
 - **Serial sai SKU.** Chọn đúng SKU dự kiến.
 - **Serial trùng hoặc thuộc nhiệm vụ khác.** Tải lại danh sách và chọn serial còn khả dụng.
-- **Chưa tới thời điểm xuất.** Chờ mốc được phép.
-- **Chuyến trước chưa về.** Xác nhận về rồi kiểm lại điều kiện xuất bổ sung.
+- **Cấp bổ sung chưa tới thời điểm xuất.** Chờ mốc được phép.
+- **Chuyến trước chưa về.** Xác nhận về rồi kiểm lại điều kiện nhận thiết bị.
 
 #### MF01-BR-013 · Quy tắc và chuyển trạng thái
 
@@ -1628,6 +1630,8 @@ Khi bắt đầu lắp đặt hoặc sửa chữa theo luồng cũ, Backend ki�
 <a id="buoc-16"></a>
 
 #### Bước 16 · Xác nhận vị trí và kết nối
+
+**Bổ sung Frontend 08/12/2026 — UNVERIFIED (chỉ rà source).** KTV còn quyền trên job/serial nhập vị trí, điểm AE, GPS gốc, lý do điều chỉnh, ghi chú và cấu hình. Khi dùng Back rồi Forward trong cùng tab, bản nháp theo tài khoản + job + serial khôi phục ngoài component route cùng revision ban đầu. Chỉ lưu API thành công mới xóa nháp; nút Hủy chủ động bỏ nháp, đăng xuất/đổi tài khoản xóa toàn bộ nháp. Tải lại toàn bộ trang làm mất nháp bộ nhớ. Nháp không ghi dữ liệu nghiệp vụ hay lịch sử trước khi lưu. Nếu API báo 409, giữ nháp và lỗi để đối chiếu; KTV có thể Hủy rồi mở lại để lấy trạng thái/revision mới. Quyền, ranh giới, serial và revision vẫn được kiểm. Ba ca 390/768/1440 giữ kiểm tra Back/Forward và thêm bỏ nháp, chưa thực thi sau sửa.
 
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Thiết bị đã đặt vào phạm vi cần xác minh.
 
@@ -2007,6 +2011,8 @@ Revision, thiết bị, vị trí, cấu hình, kết quả, sự cố và bằn
 5. Owner nghiệm thu hoặc phản ánh.
 
 ##### Tra cứu báo cáo từ màn Nông trại và khu vực
+
+**Đối chiếu merge — UNVERIFIED.** Giữ đường dẫn tạo/xem sự cố MF03 và liên kết báo sự cố tại Farm/Zone trên giao diện giám sát mới. Khi mở trực tiếp `farmId`/`zoneId`, trang giữ đúng phạm vi được chỉ định; ID không thuộc danh sách có quyền không tự chuyển sang Farm/Zone khác. Chọn Zone cập nhật query để quay lại đúng ngữ cảnh. Owner đủ quyền vẫn mở yêu cầu bổ sung Zone từ Farm. Các kiểm tra quyền và trạng thái Farm hoạt động của liên kết báo sự cố được giữ nguyên. Lần merge này chỉ rà source và `git diff --check`, không chạy kiểm thử hoặc trình duyệt.
 
 Admin vào trang sẽ thấy bảng danh sách có phân trang, chưa mở sẵn hồ sơ nào. Bấm **Xem chi tiết** trên một dòng mới mở nông trại tương ứng, giữ ID trong query `farmId` để có thể tải lại hoặc mở trực tiếp. Màn chi tiết là hồ sơ vận hành nông trại: bản đồ ranh giới có điểm thiết bị, bộ chọn Zone, tình trạng cảm biến và số đo hợp lệ mới nhất trong 12 giờ theo Zone; nút định vị nằm trong bản đồ và đưa góc nhìn về ranh giới Farm thay vì xin vị trí GPS của Admin. Bấm Zone trên bản đồ hoặc nút chọn Zone để đổi bảng thông tin/thiết bị/số đo phía dưới, đồng thời đưa phần chi tiết vào tầm nhìn. Trạng thái Farm và hợp đồng được kích hoạt tự động khi luồng nghiệm thu, xác minh thanh toán và kích hoạt thuê hoàn tất; trang chỉ hiển thị trạng thái, còn Admin quản lý thành viên được quyền truy cập. Danh sách yêu cầu tư vấn dẫn tới trang riêng có lịch sử khảo sát AE và phương án thiết bị. Đối với yêu cầu Zone mở rộng, luồng hiển thị là Admin phân công AE, AE khảo sát và gửi báo cáo, Admin duyệt phương án rồi phân công KTV để lắp/test; khách nghiệm thu và thanh toán để hệ thống kích hoạt hợp đồng bổ sung và quyền thuê của Zone mới, Farm hiện hữu tiếp tục hoạt động. Thẻ **Báo cáo lắp đặt của KTV** mở danh sách báo cáo có phân trang, lọc theo nông trại; Admin mở báo cáo để kiểm revision, bằng chứng và basis rồi duyệt hoặc yêu cầu chỉnh sửa theo các bước trên. Nút quay lại đưa Admin về danh sách. Bố cục Frontend không đổi hợp đồng API hoặc quyền `ManageFarms`.
 
@@ -2806,6 +2812,8 @@ Dùng bản báo cáo và nghiệm thu hiện hành khi kích hoạt Zone. Ranh 
 
 #### Bước 27 · Gia hạn
 
+**Bổ sung Frontend 08/12/2026 — UNVERIFIED (chỉ rà source).** Khi Owner/Admin mở yêu cầu có enum API `Completed`, UI coi yêu cầu đã đóng như `Rejected`/`Cancelled`: không hiển thị hạn xử lý, hủy hay đối soát cho yêu cầu hoàn tất. Nhãn vẫn là “Đã gia hạn”, phụ lục và lịch sử còn truy cập được. Ngoại lệ đối soát Admin cho `Cancelled` giữ nguyên; không thay đổi tiền, kỳ thuê hoặc phụ lục. Chưa có bằng chứng thực thi cho thay đổi này.
+
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Worker nhắc từng Zone trong cửa sổ bảy ngày trước hạn. Mỗi người nhận chỉ có một nhắc cho mỗi mốc kỳ thuê. Owner nhận liên kết gia hạn đúng Zone. Admin nhận thông tin chủ thuê và trạng thái yêu cầu.
 
 ##### Thông tin đầu vào
@@ -2907,6 +2915,8 @@ Snapshot serial, Farm/Zone, lịch, mốc thực thu và tình trạng từng th
 6. Sau khi về HQ và duyệt báo cáo, Admin tiếp nhận từng serial rồi kiểm kê. Serial tốt vào tồn khả dụng, serial hỏng vào chờ sửa chữa. Hoàn tất nếu đã xử lý đủ serial. Một chuyến còn thiếu kết thúc ở `Incomplete` sau khi Admin ghi phương án tiếp tục.
 
 <a id="b98-bay-kiem-tra"></a>
+
+**Bổ sung Frontend 08/12/2026 — UNVERIFIED (chỉ rà source).** Nút thu hồi dùng trực tiếp nhãn tiếng Việt đã ánh xạ (Xuất phát, Đổi lịch hoặc KTV, Hủy lịch). Chỉ các action API cho phép và đúng quyền mới được hiển thị; renderer không đổi trạng thái, dữ liệu hoặc lịch sử chuyến. Hành trình public sau bước xuất phát vẫn chưa được kiểm chứng sau sửa.
 
 ##### Luồng thay thế 29.1 · Thu hồi riêng một Zone
 
@@ -3019,13 +3029,17 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm l�
 
 #### MF01-UC-028-A01 · Luồng thay thế
 
+- **Triệu chứng tại một Zone.** Với cả ba nguồn báo, chủ vườn có thể chọn khu vực quan sát theo Farm, nhập giờ phát hiện theo giờ Việt Nam, chọn loại triệu chứng và ghi tác động. Ví dụ, khi UAV dùng chung mất dữ liệu ở Zone B, Admin thấy mã của Zone B trong chi tiết sự cố và phạm vi lắp đặt cấp Farm của UAV. Backend từ chối Zone ngoài Farm trước khi ghi hồ sơ hay thông báo. [Form, ngoại lệ và bằng chứng MF03-06](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-06)
+
 - **Thiết bị thuộc hợp đồng giấy.** Dùng assignment đã bàn giao, chưa trả, hợp đồng chưa `ENDED` và không trùng thiết bị do MF01 quản lý. Thiết bị giấy có thể báo ngay khi đã bàn giao dù kỳ thuê bắt đầu ngày hôm sau, hoặc sau hết hạn khi còn chờ trả. Giữ quy trình thay thiết bị legacy.
-- **Chưa xác định thiết bị.** Chủ vườn báo theo Farm. Admin phải xác định assignment hợp lệ của Farm trước khi tạo công việc qua nhánh này.
+- **Mở form từ hợp đồng.** Chủ vườn mở form từ hợp đồng điện tử đang hiệu lực hoặc từ thiết bị trên hợp đồng giấy. Form đối chiếu danh mục còn quyền trước khi cho gửi. Breadcrumb đưa người dùng về đúng hợp đồng. Sau khi gửi, chủ vườn và Admin có thể mở URL hồ sơ theo quyền đọc hiện tại. [Điều hướng và ngoại lệ MF03-07](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-07)
+- **Chưa xác định thiết bị.** Chủ vườn chọn “Chưa xác định thiết bị”, chọn Farm đang hoạt động thuộc quyền hoặc dùng Farm của Mission do mình lập, nhập mô tả và gửi. Hệ thống trả mã hồ sơ `OPEN` để chủ vườn và Admin tra cứu. Admin phải xác định assignment hợp lệ của Farm trước khi tạo công việc qua nhánh này. Trường nhập, lỗi và bằng chứng thuộc [MF03-02](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#61-farmowner-báo-và-theo-dõi).
 - **Bảo trì định kỳ.** Worker xử lý lịch đủ điều kiện trên assignment legacy, tạo công việc `MAINTENANCE`, lịch sử kỳ xử lý và thông báo đến hạn. Nếu chưa có thiết bị đủ điều kiện hoặc KTV không hoạt động, lịch vẫn quá hạn để Admin xử lý. Đây là luồng khác với việc chủ vườn báo sự cố trên serial MF01.
 - **Chi phí và trách nhiệm.** Điều khoản bảo hành, lỗi công ty hoặc trường hợp khách gây hư/mất là căn cứ để Admin duyệt phương án. Hệ thống lưu các dòng chi phí được đưa vào phương án, không tự quyết trách nhiệm dựa trên sự cố.
 
 #### MF01-UC-028-E01 · Luồng ngoại lệ
 
+- **Mất phản hồi sau khi gửi báo cáo.** Chủ vườn có thể tiếp tục từ bản nháp cùng ngữ cảnh trong thẻ hiện tại và gửi lại cùng nội dung, kể cả ảnh. Nếu đã tải lại trang, cần chọn lại ảnh. Form dùng lại khóa. Nếu hồ sơ đã được ghi và nguồn báo còn đủ quyền, biên nhận hiện đúng mã cũ. Khi nhận `409`, chủ vườn đối chiếu danh sách trước khi sửa và gửi báo cáo riêng. [Hành vi API](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-05) · [Khôi phục bản nháp](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-07)
 - **Mất phản hồi hoặc báo lỗi thiết bị.** Chủ vườn vẫn báo được thiết bị còn thuộc hợp đồng. Mất kết nối không thu hồi quyền của thiết bị khác. Nếu danh sách cũ đã hết quyền hoặc serial đã thu hồi, tải lại hợp đồng và chọn phạm vi còn đủ điều kiện. Backend từ chối yêu cầu sai quyền hoặc sai thiết bị.
 - **Lịch bận hoặc phiên bản đã thay đổi.** Admin chọn lịch/KTV khả dụng. Khi gặp xung đột revision, người thao tác tải lại hồ sơ và xác minh đúng báo cáo hiện hành trước khi gửi lại. Quyết định chưa hợp lệ không ghi đè lịch sử.
 - **Thiếu chữ ký hoặc kiểm tra không đạt.** KTV bổ sung bằng chứng bắt buộc. Báo cáo có cờ không đạt vẫn được nộp để lưu hiện trạng. Admin trả báo cáo kèm lý do để công việc sang `REWORK`. KTV xử lý và nộp revision mới, chủ hợp đồng xác nhận lại revision đó. Sự cố vẫn mở cho đến lần duyệt đủ điều kiện.

@@ -47,14 +47,14 @@ public sealed class AlertQueryValidator : AbstractValidator<AlertQuery>
     public AlertQueryValidator()
     {
         Include(new PageQueryValidator());
-        RuleFor(x => x.Status).Must(x => x is null || Enum.GetNames<AlertStatus>().Contains(x)).WithMessage("Invalid alert status.");
-        RuleFor(x => x.Severity).Must(x => x is null || Enum.GetNames<AlertSeverity>().Contains(x)).WithMessage("Invalid severity.");
-        RuleFor(x => x.AlertType).Must(x => x is null || Enum.GetNames<Domain.Entities.AlertType>().Contains(x)).WithMessage("Invalid alert type.");
+        RuleFor(x => x.Status).Must(x => x is null || Enum.GetNames<AlertStatus>().Contains(x)).WithMessage("Trạng thái cảnh báo không hợp lệ.");
+        RuleFor(x => x.Severity).Must(x => x is null || Enum.GetNames<AlertSeverity>().Contains(x)).WithMessage("Mức độ nghiêm trọng không hợp lệ.");
+        RuleFor(x => x.AlertType).Must(x => x is null || Enum.GetNames<Domain.Entities.AlertType>().Contains(x)).WithMessage("Loại cảnh báo không hợp lệ.");
         RuleFor(x => x.FarmId).GreaterThan(0);
         RuleFor(x => x.ZoneId).GreaterThan(0);
         RuleFor(x => x.SensorNodeId).GreaterThan(0);
         RuleFor(x => x.GatewayId).GreaterThan(0);
         RuleFor(x => x.MissionId).GreaterThan(0);
-        RuleFor(x => x).Must(x => !x.From.HasValue || !x.To.HasValue || x.To >= x.From).WithMessage("Invalid date range.");
+        RuleFor(x => x).Must(x => !x.From.HasValue || !x.To.HasValue || x.To >= x.From).WithMessage("Khoảng ngày không hợp lệ.");
     }
 }

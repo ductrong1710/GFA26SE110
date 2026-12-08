@@ -30,7 +30,7 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
     public async Task<IReadOnlyList<Role>> GetRolesAsync(string[] names, CancellationToken ct)
     {
         var roles = await db.Roles.Where(x => names.Contains(x.Name)).ToArrayAsync(ct);
-        if (roles.Length != names.Length) throw new ConflictException("One or more roles are unavailable.");
+        if (roles.Length != names.Length) throw new ConflictException("Một hoặc nhiều vai trò không khả dụng.");
         return roles;
     }
 
@@ -83,6 +83,6 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
     {
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_users_email" })
-        { throw new ConflictException("Email is already in use."); }
+        { throw new ConflictException("Email đã được sử dụng."); }
     }
 }

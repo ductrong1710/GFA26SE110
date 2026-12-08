@@ -111,10 +111,10 @@ public sealed class SiteVisitPricing(SiteVisitPricingSettings settings)
         ValidateDistance(distanceKm);
         bool validOffices = offices.Count > 0 && offices.All(x =>
             !string.IsNullOrWhiteSpace(x.Code) && x.Code.Length <= 32 && !string.IsNullOrWhiteSpace(x.Label) && x.Label.Length <= 120);
-        if (string.IsNullOrWhiteSpace(officeCode) || officeCode.Length > 32) throw new ValidationException("Invalid officeCode.");
+        if (string.IsNullOrWhiteSpace(officeCode) || officeCode.Length > 32) throw new ValidationException("Mã trụ sở không hợp lệ.");
         if (!validOffices) return new(officeCode, "", distanceKm, "PRICING_NOT_CONFIGURED", null, null);
         var office = offices.SingleOrDefault(x => x.Code == officeCode);
-        if (office is null) throw new ValidationException("Unknown site visit officeCode.");
+        if (office is null) throw new ValidationException("Không tìm thấy trụ sở công tác theo mã đã chọn.");
         var version = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             tariff.Version, Office = office, distanceKm

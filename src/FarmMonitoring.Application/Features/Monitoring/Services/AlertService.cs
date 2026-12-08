@@ -16,12 +16,12 @@ public sealed class AlertService(FarmAccessService access, IAlertRepository repo
         if (threshold is not { IsEnabled: true } || !threshold.SensorChannel.IsActive || !threshold.SensorChannel.SensorNode.IsActive) return;
         if ((threshold.MinValue.HasValue && reading.Value < threshold.MinValue) || (threshold.MaxValue.HasValue && reading.Value > threshold.MaxValue))
             await RaiseAsync(new(AlertType.SENSOR_THRESHOLD, AlertSeverity.WARNING, threshold.SensorChannel.SensorNodeId,
-                reading.SensorChannelId, reading.GatewayId, null, reading.MissionId, "Sensor value is outside the configured threshold.", reading.Value,
+                reading.SensorChannelId, reading.GatewayId, null, reading.MissionId, "Giá trị cảm biến nằm ngoài ngưỡng đã cấu hình.", reading.Value,
                 reading.HistoricalFarmId, reading.HistoricalZoneId, reading.HistoricalOwnerId), ct);
     }
     public async Task RaiseAsync(AlertSignal signal, CancellationToken ct)
     {
-        if (signal.Type == AlertType.GATEWAY_ERROR && !signal.GatewayId.HasValue) throw new BusinessRuleException("Gateway errors require a gateway reference.");
+        if (signal.Type == AlertType.GATEWAY_ERROR && !signal.GatewayId.HasValue) throw new BusinessRuleException("Cảnh báo lỗi bộ thu phải chỉ rõ bộ thu liên quan.");
         await repository.LockSubjectAsync(signal, ct);
         if (await repository.FindActiveAsync(signal, ct) is not null) return;
         var now = clock.GetUtcNow();
@@ -52,30 +52,30 @@ public sealed class AlertService(FarmAccessService access, IAlertRepository repo
     public async Task<AlertResponse> GetAsync(int id, CancellationToken ct)
     {
         await access.EnsureAsync(FarmResource.Alert, id, ct);
-        return Map(await repository.FindAsync(id, false, ct) ?? throw new NotFoundException("Alert not found."));
+        return Map(await repository.FindAsync(id, false, ct) ?? throw new NotFoundException("Không tìm thấy cảnh báo."));
     }
     public async Task<AlertResponse> HandleAsync(int id, AlertAction action, AlertNoteRequest request, int userId, CancellationToken ct)
     {
         if (request.Note?.Length > 10000 || request.Note?.Contains('\0') == true || (action == AlertAction.NOTE_ADDED && string.IsNullOrWhiteSpace(request.Note)))
-            throw new ValidationException("Provide a valid note of at most 10000 characters.");
+            throw new ValidationException("Nhập ghi chú hợp lệ, tối đa 10.000 ký tự.");
         return await repository.InTransactionAsync(async () =>
         {
             await access.EnsureAsync(FarmResource.Alert, id, ct);
-            var alert = await repository.FindAsync(id, true, ct) ?? throw new NotFoundException("Alert not found.");
+            var alert = await repository.FindAsync(id, true, ct) ?? throw new NotFoundException("Không tìm thấy cảnh báo.");
             var now = clock.GetUtcNow();
             if (action == AlertAction.ACKNOWLEDGED)
             {
-                if (alert.Status != AlertStatus.OPEN) throw new ConflictException("Only open alerts can be acknowledged.");
+                if (alert.Status != AlertStatus.OPEN) throw new ConflictException("Chỉ được tiếp nhận cảnh báo đang mở.");
                 alert.Status = AlertStatus.ACKNOWLEDGED;
                 alert.AcknowledgedAt = now;
             }
             else if (action == AlertAction.CLOSED)
             {
-                if (alert.Status == AlertStatus.CLOSED) throw new ConflictException("Alert is already closed.");
+                if (alert.Status == AlertStatus.CLOSED) throw new ConflictException("Cảnh báo đã đóng.");
                 alert.Status = AlertStatus.CLOSED;
                 alert.ClosedAt = now;
             }
-            else if (action != AlertAction.NOTE_ADDED) throw new ValidationException("Unsupported alert action.");
+            else if (action != AlertAction.NOTE_ADDED) throw new ValidationException("Thao tác cảnh báo không được hỗ trợ.");
             alert.History.Add(new AlertHistory { UserId = userId, Action = action, Note = request.Note?.Trim(), CreatedAt = now });
             await repository.SaveAsync(ct);
             return Map(alert);
@@ -84,16 +84,16 @@ public sealed class AlertService(FarmAccessService access, IAlertRepository repo
     public async Task<PagedResult<NotificationResponse>> NotificationsAsync(int userId, NotificationQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);
-        if (query.AlertId <= 0) throw new ValidationException("Invalid alert ID.");
+        if (query.AlertId <= 0) throw new ValidationException("Mã cảnh báo không hợp lệ.");
         var result = await repository.NotificationsAsync(userId, query, ct);
         return result with { Items = result.Items.Select(DisplayNotification).ToArray() };
     }
     public async Task<NotificationFeed> NotificationFeedAsync(int userId, NotificationFeedQuery query, CancellationToken ct)
     {
         if (query.BeforeCreatedAt.HasValue != query.BeforeId.HasValue || query.BeforeId <= 0)
-            throw new ValidationException("Invalid notification cursor.");
+            throw new ValidationException("Mốc phân trang thông báo không hợp lệ.");
         if (query.Term?.Length > 120 || query.Group is not (null or "consultation" or "payment" or "contract" or "installation" or "device" or "crop"))
-            throw new ValidationException("Invalid notification filter.");
+            throw new ValidationException("Bộ lọc thông báo không hợp lệ.");
         var feed = await repository.NotificationFeedAsync(userId, query, ct);
         return feed with { Items = feed.Items.Select(DisplayNotification).ToArray() };
     }
@@ -103,7 +103,7 @@ public sealed class AlertService(FarmAccessService access, IAlertRepository repo
 
     public async Task<NotificationResponse> ReadAsync(int userId, int id, bool read, CancellationToken ct)
     {
-        var notification = await repository.SetNotificationReadAsync(userId, id, read, ct) ?? throw new NotFoundException("Notification not found.");
+        var notification = await repository.SetNotificationReadAsync(userId, id, read, ct) ?? throw new NotFoundException("Không tìm thấy thông báo.");
         return DisplayNotification(new(notification.Id, notification.AlertId, notification.Channel.ToString(), notification.Subject,
             notification.Message, notification.Status.ToString(), notification.SentAt, notification.CreatedAt, notification.NavigationPath));
     }

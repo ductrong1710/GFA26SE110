@@ -83,14 +83,14 @@ public sealed class FarmAccessRepository(AppDbContext db, TimeProvider clock) : 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Same user-row lock as user status/role mutations: eligibility cannot change during assignment.
         var user = await db.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id = {userId} FOR UPDATE").SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException("User not found.");
+            ?? throw new NotFoundException("Không tìm thấy người dùng.");
         var roles = await db.UserRoles.Where(x => x.UserId == userId).Select(x => x.Role.Name).Order().ToArrayAsync(ct);
         if (!user.IsActive || roles.Contains(RoleNames.FarmAdministrator) || !roles.Any(x => x is RoleNames.FarmOwner))
-            throw new BusinessRuleException("Membership requires an active FarmOwner without FarmAdministrator role.");
+            throw new BusinessRuleException("Thành viên phải là chủ nông trại đang hoạt động và không kiêm quyền quản trị viên.");
         db.UserFarms.Add(new UserFarm { UserId = userId, FarmId = farmId, CreatedAt = now });
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        { throw new ConflictException("User is already assigned to this farm."); }
+        { throw new ConflictException("Người dùng đã được gán cho nông trại này."); }
         await transaction.CommitAsync(ct);
         return new(user.Id, user.Email, user.FullName, roles, now);
     }

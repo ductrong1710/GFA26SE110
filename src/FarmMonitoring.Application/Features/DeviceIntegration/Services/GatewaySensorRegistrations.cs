@@ -40,22 +40,22 @@ public interface IGatewaySensorRegistrationRepository
 public sealed class GatewaySensorRegistrationService(IGatewaySensorRegistrationRepository repository,
     IRentalEntitlementService entitlements, ICurrentUser current, TimeProvider clock)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
 
     public Task<GatewaySensorRegistrationResponse> RegisterAsync(int uavGatewayId, RegisterSensorGatewayRequest request, CancellationToken ct) =>
         repository.InTransactionAsync(async () =>
     {
         var context = await repository.ResolveAsync(uavGatewayId, request.SensorGatewayId, request.SensorNodeId, ct)
-            ?? throw new NotFoundException("Gateway or SensorNode not found.");
+            ?? throw new NotFoundException("Không tìm thấy bộ thu hoặc thiết bị cảm biến.");
         RequireRolesAndActive(context);
         var now = clock.GetUtcNow();
         if (!await repository.IsSensorGatewayInstalledInZoneAsync(request.SensorGatewayId, context.FarmId, context.ZoneId, ct))
-            throw new BusinessRuleException("Sensor Gateway must have an approved, issued installation setup in the SensorNode Zone.");
+            throw new BusinessRuleException("Bộ thu cảm biến phải có cấu hình lắp đặt đã duyệt và đã cấp tại khu vực của cảm biến.");
         await RequireCurrentRightsAsync(context, now, ct);
         if (await repository.FindActiveAsync(uavGatewayId, request.SensorGatewayId, ct) is not null)
-            throw new ConflictException("This Sensor Gateway is already registered to the UAV Gateway.");
+            throw new ConflictException("Bộ thu cảm biến này đã đăng ký với bộ thu UAV.");
         if (await repository.HasActiveSensorGatewayRegistrationAsync(request.SensorGatewayId, ct))
-            throw new ConflictException("This Sensor Gateway is already registered to another UAV Gateway.");
+            throw new ConflictException("Bộ thu cảm biến này đã đăng ký với một bộ thu UAV khác.");
 
         var row = new GatewaySensorRegistration
         {
@@ -71,7 +71,7 @@ public sealed class GatewaySensorRegistrationService(IGatewaySensorRegistrationR
         repository.InTransactionAsync(async () =>
     {
         var currentLink = await repository.FindActiveAsync(uavGatewayId, sensorGatewayId, ct)
-            ?? throw new NotFoundException("Active Sensor Gateway registration not found.");
+            ?? throw new NotFoundException("Không tìm thấy đăng ký còn hiệu lực của bộ thu cảm biến.");
         var actor = Actor;
         var at = clock.GetUtcNow();
         await repository.RevokeAsync(currentLink, actor, at, ct);
@@ -87,9 +87,9 @@ public sealed class GatewaySensorRegistrationService(IGatewaySensorRegistrationR
 
     public async Task<IReadOnlyList<CollectionTargetResponse>> AuthorizedTargetsAsync(int gatewayId, int authenticatedGateway, CancellationToken ct)
     {
-        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Gateway identity does not match the route.");
+        if (gatewayId != authenticatedGateway) throw new AccessDeniedException("Danh tính bộ thu không khớp với đường dẫn.");
         if (!await repository.IsActiveUavGatewayAsync(gatewayId, ct))
-            throw new AccessDeniedException("An active UAV Gateway is required.");
+            throw new AccessDeniedException("Cần bộ thu UAV đang hoạt động.");
         var now = clock.GetUtcNow();
         var farmAuthorized = false;
         foreach (var farmId in await repository.UavGatewayFarmIdsAsync(gatewayId, ct))
@@ -100,7 +100,7 @@ public sealed class GatewaySensorRegistrationService(IGatewaySensorRegistrationR
                     farmAuthorized = true;
                     break;
                 }
-        if (!farmAuthorized) throw new AccessDeniedException("The UAV Gateway has no current Farm rental entitlement.");
+        if (!farmAuthorized) throw new AccessDeniedException("Bộ thu UAV chưa có quyền thuê hiện hành tại nông trại.");
 
         var links = await repository.ListForGatewayAsync(gatewayId, true, ct);
         if (links.Count == 0) return [];
@@ -133,7 +133,7 @@ public sealed class GatewaySensorRegistrationService(IGatewaySensorRegistrationR
     private async Task RequireCurrentRightsAsync(GatewaySensorRegistrationContext context, DateTimeOffset at, CancellationToken ct)
     {
         if (!await HasCurrentRightsAsync(context, at, ct))
-            throw new BusinessRuleException("Both gateways, the SensorNode and the Farm must have an active matching rental entitlement.");
+            throw new BusinessRuleException("Hai bộ thu, thiết bị cảm biến và nông trại phải cùng thuộc quyền thuê đang có hiệu lực.");
     }
 
     private async Task<bool> HasCurrentRightsAsync(GatewaySensorRegistrationContext context, DateTimeOffset at, CancellationToken ct)
@@ -159,9 +159,9 @@ public sealed class GatewaySensorRegistrationService(IGatewaySensorRegistrationR
     private static void RequireRolesAndActive(GatewaySensorRegistrationContext context)
     {
         if (context.UavGatewayType != GatewayTypes.Uav || context.SensorGatewayType != GatewayTypes.Sensor)
-            throw new BusinessRuleException("Registration requires a UAV Gateway and a Sensor Gateway with their matching roles.");
+            throw new BusinessRuleException("Đăng ký cần một bộ thu UAV và một bộ thu cảm biến đúng vai trò.");
         if (!context.UavGatewayActive || !context.SensorGatewayActive || !context.SensorNodeActive)
-            throw new BusinessRuleException("Inactive or unaccepted devices cannot be registered for official collection.");
+            throw new BusinessRuleException("Thiết bị ngừng hoạt động hoặc chưa được nghiệm thu không thể đăng ký thu thập chính thức.");
     }
 
     private static GatewaySensorRegistrationResponse ToResponse(GatewaySensorRegistrationContext x) => new(

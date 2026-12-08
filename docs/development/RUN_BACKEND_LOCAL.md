@@ -67,6 +67,44 @@ Trên Windows, sau khi restore, dùng script sau để chạy các bài kiểm t
 
 Các ca kiểm tra upload video trên Windows cần `ffprobe`. Đặt `UavVideos__FfprobePath` cho tiến trình chạy test nếu binary chưa có trong `PATH`. Có thể dùng `-TestProject FarmMonitoring.IntegrationTests` cùng `-Filter` để chạy riêng ca tích hợp. Với Edge, chọn các file bằng `-BrowserSpec` và đặt `E2E_BUILD_PREVIEW=1` để phục vụ bản build Frontend riêng trên loopback.
 
+### B13: đồng hồ và lịch quay lại trong fixture (UNVERIFIED)
+
+Rà soát tĩnh Backend CI #99, commit `4f1b9b8`, ghi nhận từ kết quả đã cung cấp:
+`B13_uses_active_farm_through_scoped_installation_and_payment(late: true)` nhận
+409 thay vì 204 khi đặt lịch sau xử lý nghiệm thu `OnSite`. Cả hai giá trị `late`
+đều chạy cùng đoạn này; nhánh thanh toán muộn chỉ bắt đầu trong
+`VerifyZoneExpansionAsync`, sau khi luồng lắp đặt ban đầu hoàn tất.
+
+Fixture cũ lấy lịch từ `DateTimeOffset.UtcNow`, rồi cố định đồng hồ ở giờ hẹn
+chuyến bổ sung cộng một giây. Lịch xử lý OnSite lại lấy từ giờ hẹn ban đầu cộng
+hai ngày, không đối chiếu ngày về HQ thực tế. Nếu giờ hẹn là 23:59:59.x giờ Việt
+Nam, cộng một giây đẩy mốc về HQ sang ngày trùng với lịch OnSite. `TechnicianCalendar`
+đúng khi chặn cả ngày có chuyến thực địa đã về, kể cả chuyến thuộc cùng job.
+Đây là rủi ro fixture chứng minh được từ source; chưa có response body của lượt
+CI lỗi để khẳng định đó chính là guard đã trả 409. Metadata GitHub xác nhận đúng
+commit/job; raw log chưa truy cập được trong lượt rà soát này.
+
+`RunFieldWorkflowAsync` nay chụp giờ hệ thống một lần vào `TestClock`, dùng đồng
+hồ đó cho lịch và dữ liệu chuẩn bị của các chuyến ban đầu. Lịch bổ sung được
+chọn 10:00 ngày Việt Nam kế tiếp, giữ cùng mốc trong báo cáo và yêu cầu đặt lịch.
+Lịch OnSite lấy sau cả thời điểm giả lập hiện tại và mốc về HQ; lịch lắp Zone mở
+rộng cũng tiến từ đồng hồ giả lập thay vì quay về giờ máy CI. Mốc 10:00 chừa đủ
+thời gian cho route giả lập đi 20 phút, lắp 30 phút và về 25 phút trong cùng ngày.
+Nhánh `late` vẫn tạo thanh toán lúc 23:58 và nhận callback sau bốn phút để kiểm
+tra qua nửa đêm; không thay đổi các assertion thanh toán, phiên bản hoặc lịch sử.
+
+Assertion đặt lịch vẫn yêu cầu đúng HTTP 204, bổ sung body, status, revision,
+nhánh, giờ hiện tại, giờ hẹn và lịch sử chuyến khi thất bại. Assertion xử lý
+`OnSite` cũng ghi body. Có kiểm tra trạng thái `WAITING_SUPPLEMENT` và lịch mới
+nằm sau ngày về HQ. Không sửa guard `ScheduleAsync`, `PreviewTripAsync`,
+`TechnicianCalendar`, `AcceptanceResolution`, migration B09 hoặc phạm vi Zone
+của B911. API và quy trình nghiệp vụ không đổi, nên không sửa đặc tả nghiệp vụ.
+
+Chỉ sửa local và rà soát tĩnh; không chạy test/build, không trigger CI, không
+push. Kết quả cũ 409 unit và 513/514 integration không xác nhận bản sửa mới.
+Cần lần thực thi được cho phép sau này để xác nhận cả hai nhánh B13 và các ca
+B09/B11/B911 dùng chung helper; nếu vẫn 409, đọc body mới trước khi sửa tiếp.
+
 ### Cách ly SMTP và kiểm thử trình duyệt
 
 - Với Playwright, chạy `./scripts/Test-Postgres.ps1 -Configuration Release -BrowserTests`. Có thể thêm `-BrowserSpec password.spec.js` để thử riêng khôi phục mật khẩu. Với thao tác thủ công, dùng `./scripts/Test-Postgres.ps1 -Configuration Release -ManualBrowser`, rồi mở `http://127.0.0.1:5179` sau khi runner báo sẵn sàng.

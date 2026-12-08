@@ -1358,7 +1358,40 @@ Mission note POST optionally accepts `images: [{ contentType, dataBase64 }]`, us
 ### Device incident intake
 `GET /api/device-incidents/reportable-contracts` returns a paginated list for the current FarmOwner with contract `id`, `farmId`, `farmName`, `status` and nullable `electronicRentalId`. `GET /api/device-incidents/reportable-contracts/{id}/devices` returns the device selection for that contract. For MF01, each entry uses the stock serial ID and includes the catalog name, SKU, serial, device status, Farm and optional Zone. Farm-scoped UAVs and UAV gateways use the main rental period. Other hardware also requires a current Zone term. Released equipment and expired or unactivated MF01 contracts are ineligible. Offline or faulty hardware remains reportable while still rented. Eligible legacy entries use the assignment ID.
 
-`GET /api/device-incidents` lists scoped incidents. `GET /api/device-incidents/{id}` returns evidence and reporter. `POST /api/device-incidents` accepts `rentalContractId` with `stockSerialId` for an active MF01 rental, `rentalDeviceAssignmentId` for a legacy rental, or `farmId` for a report without identified equipment. For MF01, supplied `farmId` or `zoneId` must match the installation. Supply a description (max 4,000), optional `missionId` and bounded images. Only the current FarmOwner can submit. If supplied, the mission must belong to the reporter and farm and include the affected equipment. Legacy paper rentals can report assigned, unreturned equipment after approved handover, including drafts that start the next day and expired rentals awaiting return. The legacy path excludes ended rentals, released allocations and equipment claimed by MF01. Success is `201 OPEN`. Report and active-admin notifications commit together. Incident and service job detail include `installedDevice` for MF01 with contract, stock serial, Farm and optional Zone.
+`GET /api/device-incidents` lists scoped incidents. `GET /api/device-incidents/{id}` returns evidence and reporter. `POST /api/device-incidents` accepts `rentalContractId` with `stockSerialId` for an active MF01 rental, `rentalDeviceAssignmentId` for a legacy rental, or `farmId` for a report without identified equipment. For MF01, supplied `farmId` or `zoneId` must match the installation. Supply a description (max 4,000), optional `missionId` and bounded images. Only the current FarmOwner can submit. A linked mission must belong to the reporter and the same farm. A farm-only report requires an active farm within the reporter's current membership. If the request identifies equipment, the mission must also include it. Legacy paper rentals can report assigned, unreturned equipment after approved handover, including drafts that start the next day and expired rentals awaiting return. The legacy path excludes ended rentals, released allocations and equipment claimed by MF01. Success is `201 OPEN`. Report and active-admin notifications commit together. Incident and service job detail include `installedDevice` for MF01 with contract, stock serial, Farm and optional Zone.
+
+#### Optional observations on incident intake and detail
+
+The following fields apply to all three sources. The reporter can omit any field or send `null`. Both the `201` response and the scoped detail response return the stored values.
+
+| Field | Accepted value |
+|---|---|
+| `reportedZoneId` | Positive Zone ID belonging to the Farm resolved from the authorized report source. A farm-wide UAV may have a reported Zone even when `installedDevice.zoneId` is null. |
+| `detectedAt` | ISO date and time with `Z` or an explicit `±HH:mm` offset. Must be at or before the server time. Returned in UTC. The server supplies `reportedAt` separately. |
+| `symptomCode` | One of `DATA_LOSS`, `ABNORMAL_DATA`, `OPERATIONAL_ERROR`, `OTHER`. Codes are case-sensitive. |
+| `reportedImpact` | Up to 1,000 characters before trimming. Blank text is stored as null. |
+
+This example reports a symptom at Zone 8 for a farm-wide device. Use IDs from the current owner's rental and farm.
+
+```json
+{"rentalContractId":14,"stockSerialId":52,"description":"Thiếu số đo sau chuyến bay","reportedZoneId":8,"detectedAt":"2026-12-07T17:30:00+07:00","symptomCode":"DATA_LOSS","reportedImpact":"Chưa xác định được khu vực cần tưới."}
+```
+
+Invalid field values return `400`. A positive observed Zone ID missing from the authorized Farm returns `422`, including a Zone on another Farm owned by the same reporter. These errors create no incident or notification. The current reporter with farm access and administrators may read the details. Another owner of the same farm receives `403`.
+
+#### Retrying an incident report
+
+`POST /api/device-incidents` accepts an optional JSON string `clientRequestId` for all three incident sources. Use one key per report. It is scoped to the authenticated reporter, case-sensitive and trimmed at both ends. A supplied key must contain non-whitespace text, have at most 100 characters before trimming and contain no control characters.
+
+| Request | Result |
+|---|---|
+| First valid submission with a key | `201` with the created detail and Location. The transaction saves the incident, evidence, key, payload digest and one set of active-admin notifications. |
+| Same reporter, key and equivalent content, including concurrent submissions | `200` with current detail for the original ID and original `reportedAt`. Use this to recover after a lost response. |
+| Same reporter and key with different valid content | `409` with “Khóa gửi đã được dùng cho nội dung báo sự cố khác.” Check the existing report before submitting a separate report with a new key. |
+| Key omitted or null | Each valid request creates an incident and returns `201`. |
+| Invalid key, lost access or ineligible source | Invalid fields return `400`. Every submission rechecks current role, farm, equipment and linked Mission as applicable. A revoked farm membership returns `403`. A returned paper-rental device returns `422`. A rejected request writes no incident, key, evidence or notifications. |
+
+Comparison uses the report source (Farm, assignment or contract/stock serial), Mission, trimmed description, observed Zone, detection instant in UTC at microsecond precision, symptom code, trimmed impact and ordered images. Blank impact is equivalent to null. An omitted or null image list is equivalent to an empty list. Each image is compared by its validated media type and decoded bytes. For equipment reports, a supplied Farm or installation Zone must still match the selected source.
 
 ### Service job assignment and start
 `POST /api/device-incidents/{id}/jobs` creates one service job per incident for an Administrator: type MAINTENANCE/REPAIR, active technicianId, future scheduledAt, required note<=2000, expectedRevision0. `GET /api/service-jobs` and `GET /{id}` are scoped to Admin, currently assigned Technician, or linked current FarmOwner. Detail supplies incident description/image evidence and installation location, not unrestricted farm/rental records. Engineer access denied. `POST /{id}/assignment` requires Admin and current expectedRevision, retains service type and assignment history, resets to ASSIGNED; `POST /{id}/start` requires assigned active Technician/current revision and transitions ASSIGNED->IN_PROGRESS. Assignment/reschedule notifies technician and eligible linked owner. There is no arbitrary status PATCH; reports and acceptance use the dedicated actions below.

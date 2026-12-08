@@ -43,8 +43,8 @@ public sealed class JobAssignmentValidator : AbstractValidator<JobAssignmentRequ
     public JobAssignmentValidator(TimeProvider clock)
     {
         RuleFor(x => x.TechnicianId).GreaterThan(0);
-        RuleFor(x => x).Must(x => !x.ScheduledEndAt.HasValue || x.ScheduledEndAt > x.ScheduledAt && x.ScheduledEndAt <= x.ScheduledAt.AddHours(24)).WithMessage("End must follow start within 24 hours.");
-        RuleFor(x => x.ScheduledAt).Must(x => x > clock.GetUtcNow()).WithMessage("Appointment must be in the future.");
+        RuleFor(x => x).Must(x => !x.ScheduledEndAt.HasValue || x.ScheduledEndAt > x.ScheduledAt && x.ScheduledEndAt <= x.ScheduledAt.AddHours(24)).WithMessage("Thời điểm kết thúc phải sau thời điểm bắt đầu và cách tối đa 24 giờ.");
+        RuleFor(x => x.ScheduledAt).Must(x => x > clock.GetUtcNow()).WithMessage("Lịch hẹn phải ở tương lai.");
         RuleFor(x => x.Note).NotEmpty().MaximumLength(2000);
         RuleFor(x => x.ExpectedRevision).InclusiveBetween(0, int.MaxValue - 1);
     }
@@ -52,7 +52,7 @@ public sealed class JobAssignmentValidator : AbstractValidator<JobAssignmentRequ
 public sealed class InstallationJobService(IInstallationJobRepository repository, ICurrentUser current,
     IValidator<JobAssignmentRequest> validator, IValidator<PageQuery> pages, TimeProvider clock)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public async Task<PagedResult<JobSummary>> ListAsync(InstallationJobListQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);
@@ -81,7 +81,7 @@ public sealed class InstallationJobService(IInstallationJobRepository repository
     }
     public async Task<JobDetail> StartAsync(int id, JobStartRequest request, CancellationToken ct)
     {
-        if (request.ExpectedRevision <= 0 || request.ExpectedRevision == int.MaxValue) throw new ValidationException("A valid expectedRevision is required.");
+        if (request.ExpectedRevision <= 0 || request.ExpectedRevision == int.MaxValue) throw new ValidationException("Số phiên bản dự kiến không hợp lệ.");
         await repository.StartAsync(id, Actor, request.ExpectedRevision, clock.GetUtcNow(), ct);
         return await GetAsync(id, ct);
     }

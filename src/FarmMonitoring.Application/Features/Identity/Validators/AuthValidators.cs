@@ -9,7 +9,7 @@ public sealed class LoginRequestValidator : AbstractValidator<LoginRequest>
     {
         RuleFor(x => x.Email).Cascade(CascadeMode.Stop).NotEmpty().MaximumLength(255)
             .Must(email => new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email.Trim()))
-            .WithMessage("A valid email address is required.").OverridePropertyName("email");
+            .WithMessage("Vui lòng nhập địa chỉ email hợp lệ.").OverridePropertyName("email");
         RuleFor(x => x.Password).NotEmpty().MaximumLength(PasswordPolicy.MaximumLength).OverridePropertyName("password");
     }
 }

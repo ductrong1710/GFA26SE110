@@ -38,9 +38,9 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
     public async Task<PayOsCheckout> CheckoutAsync(int id, int revision, CancellationToken ct)
     {
         if (revision <= 0) throw new BusinessRuleException("expectedRevision is required.");
-        if (!client.IsConfigured) throw new BusinessRuleException("PayOS is not configured.");
+        if (!client.IsConfigured) throw new BusinessRuleException("Chưa cấu hình PayOS.");
         var now = clock.GetUtcNow();
-        var (row, created) = await repository.ReserveAsync(id, revision, user.UserId ?? throw new AuthException("Authentication required."), now, ct);
+        var (row, created) = await repository.ReserveAsync(id, revision, user.UserId ?? throw new AuthException("Vui lòng đăng nhập."), now, ct);
         if (!created) return new(row.OrderCode, row.PaymentLinkId ?? "", row.CheckoutUrl, row.QrCode ?? "", row.Status, row.ExpiresAt);
         try
         {
@@ -60,7 +60,7 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
     }
 
     public Task<PayOsCheckout?> CheckoutRentalDepositAsync(int consultationId, int proposalId, CancellationToken ct) =>
-        CheckoutRentalDepositAsync(consultationId, proposalId, user.UserId ?? throw new AuthException("Authentication required."), false, ct);
+        CheckoutRentalDepositAsync(consultationId, proposalId, user.UserId ?? throw new AuthException("Vui lòng đăng nhập."), false, ct);
 
     private async Task<PayOsCheckout?> CheckoutRentalDepositAsync(int consultationId, int proposalId, int actor,
         bool firstOnly, CancellationToken ct)
@@ -70,7 +70,7 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
         if (!client.IsConfigured)
         {
             await repository.RecordDepositConfigurationFailureAsync(consultationId, proposalId, clock.GetUtcNow(), ct);
-            throw new BusinessRuleException("PayOS is not configured.");
+            throw new BusinessRuleException("Chưa cấu hình PayOS.");
         }
         var now = clock.GetUtcNow();
         var previous = await repository.CurrentRentalAttemptAsync(proposalId, ct);
@@ -130,7 +130,7 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
 
     public async Task<PayOsCheckout> RentalDepositCheckoutViewAsync(int consultationId, int proposalId, CancellationToken ct)
     {
-        _ = user.UserId ?? throw new AuthException("Authentication required.");
+        _ = user.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
         var row = await repository.LatestRentalAttemptAsync(proposalId, ct);
         if (row is null || row.RentalProposal?.ConsultationId != consultationId)
             throw new NotFoundException("Không tìm thấy giao dịch đặt cọc.");
@@ -145,7 +145,7 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
         var proposalId = await repository.FindApprovedRentalProposalIdAsync(consultationId, ct);
         if (proposalId is null || await repository.LatestRentalAttemptAsync(proposalId.Value, ct) is not null) return;
         await RecoverFirstRentalDepositAsync(consultationId, proposalId.Value,
-            user.UserId ?? throw new AuthException("Authentication required."), ct);
+            user.UserId ?? throw new AuthException("Vui lòng đăng nhập."), ct);
     }
 
     public async Task RecoverFirstRentalDepositAsync(int consultationId, int proposalId, int actor, CancellationToken ct)
@@ -190,7 +190,7 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
 
     private async Task ChangeRentalAsync(int consultationId, int proposalId, string? cancellationReason, CancellationToken ct, string? adjustmentReason = null)
     {
-        var actor = user.UserId ?? throw new AuthException("Authentication required.");
+        var actor = user.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
         if (cancellationReason is null && await repository.HasSupersededPaymentAsync(consultationId, ct))
             throw new ConflictException("Cần đối soát khoản thanh toán của phương án đã thay thế.");
         var attempts = await repository.RentalLifecycleAttemptsAsync(consultationId, proposalId, cancellationReason is null && adjustmentReason is null, ct, adjustmentReason is not null);
@@ -265,23 +265,23 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
     public async Task<PayOsAck> WebhookAsync(string rawJson, CancellationToken ct)
     {
         var webhook = await client.VerifyWebhookAsync(rawJson, ct);
-        if (webhook.OrderCode <= 0) return new(0, "Webhook registration payload acknowledged.", null);
+        if (webhook.OrderCode <= 0) return new(0, "Đã tiếp nhận yêu cầu đăng ký webhook.", null);
         var handled = await repository.ApplyVerifiedAsync(webhook, clock.GetUtcNow(), ct);
         if (handled && webhook.Success && webhook.Code == "00")
             await ProtectCurrentRentalCheckoutAsync(webhook.OrderCode, ct);
         // Unknown orders include PayOS's URL registration test callback and are safely acknowledged without creating receipts.
-        return new(0, handled ? "Webhook processed." : "Webhook acknowledged.", null);
+        return new(0, handled ? "Đã xử lý webhook." : "Đã tiếp nhận webhook.", null);
     }
 
     public async Task<PayOsTransactionView> StatusAsync(long orderCode, int actor, bool administrator, CancellationToken ct)
     {
-        var row = await repository.FindAsync(orderCode, actor, administrator, ct) ?? throw new NotFoundException("Payment not found.");
+        var row = await repository.FindAsync(orderCode, actor, administrator, ct) ?? throw new NotFoundException("Không tìm thấy giao dịch thanh toán.");
         return await PaymentViewAsync(row, ct);
     }
 
     public async Task<PayOsTransactionView> ReconcileAsync(long orderCode, int actor, CancellationToken ct)
     {
-        var row = await repository.FindAsync(orderCode, actor, true, ct) ?? throw new NotFoundException("Payment not found.");
+        var row = await repository.FindAsync(orderCode, actor, true, ct) ?? throw new NotFoundException("Không tìm thấy giao dịch thanh toán.");
         var provider = await client.GetPaymentStatusAsync(orderCode, ct);
         await repository.ApplyReconciliationAsync(orderCode, provider, clock.GetUtcNow(), ct);
         await ProtectCurrentRentalCheckoutAsync(orderCode, ct);
@@ -290,7 +290,7 @@ public sealed class PayOsService(IPayOsRepository repository, IPayOsClient clien
     }
 
     public async Task<string> PublicStatusAsync(string token, CancellationToken ct) =>
-        await repository.GetPublicStatusAsync(token, ct) ?? throw new NotFoundException("Payment status not found.");
+        await repository.GetPublicStatusAsync(token, ct) ?? throw new NotFoundException("Không tìm thấy trạng thái thanh toán.");
 
     private async Task ProtectCurrentRentalCheckoutAsync(long orderCode, CancellationToken ct)
     {

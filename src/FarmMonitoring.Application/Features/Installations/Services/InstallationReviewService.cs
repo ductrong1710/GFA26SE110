@@ -35,12 +35,12 @@ public sealed class InstallationReviewService(IInstallationRepository repository
     ConsultationService consultations, IValidator<PageQuery> pages, IValidator<InstallationReviewRequest> validator, TimeProvider clock,
     IFarmAccessRepository farmAccess)
 {
-    private int Actor => current.UserId ?? throw new AuthException("Authentication required.");
+    private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
     public async Task<PagedResult<InstallationSummary>> ListAsync(InstallationRequestQuery query, CancellationToken ct)
     {
         var id = Actor;
         var user = await users.GetUserByIdAsync(id, ct);
-        if (user is not { IsActive: true }) throw new AccessDeniedException("Access denied.");
+        if (user is not { IsActive: true }) throw new AccessDeniedException("Bạn không có quyền truy cập.");
         await pages.ValidateAndThrowAsync(query, ct);
         if (!string.IsNullOrEmpty(query.Status) && query.Status is not ("SUBMITTED" or "RETURNED" or "READY_TO_ASSIGN" or "WAITING_CONTRACT_SIGNATURE") &&
             !Enum.GetNames<InstallationJobStatus>().Contains(query.Status))
@@ -92,7 +92,7 @@ public sealed class InstallationReviewService(IInstallationRepository repository
 
     public async Task<InstallationDetail> GetAsync(int id, CancellationToken ct)
     {
-        var row = await repository.GetAsync(id, ct) ?? throw new NotFoundException("Installation request not found.");
+        var row = await repository.GetAsync(id, ct) ?? throw new NotFoundException("Không tìm thấy yêu cầu lắp đặt.");
         if (row.RentalSupplementId.HasValue || row.CropConversionEstimateId.HasValue)
         {
             var actor = await users.GetUserByIdAsync(Actor, ct);

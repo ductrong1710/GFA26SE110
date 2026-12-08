@@ -175,7 +175,7 @@ public sealed class CropSupportApiTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await engineer.PostAsJsonAsync($"{path}/request-information", new { expectedRevision = 2, content = "More photos", recommendSiteSurvey = true })).StatusCode);
         await db.Database.ExecuteSqlRawAsync("""
             CREATE FUNCTION test_reject_crop_notification() RETURNS trigger LANGUAGE plpgsql AS
-            $$ BEGIN IF NEW.subject = 'Crop support updated' THEN RAISE EXCEPTION 'crop-test-failure'; END IF; RETURN NEW; END; $$;
+            $$ BEGIN IF NEW.subject = 'Đã cập nhật hỗ trợ cây trồng' THEN RAISE EXCEPTION 'crop-test-failure'; END IF; RETURN NEW; END; $$;
             CREATE TRIGGER test_reject_crop_notification BEFORE INSERT ON notifications
             FOR EACH ROW EXECUTE FUNCTION test_reject_crop_notification();
             """);
@@ -230,7 +230,7 @@ public sealed class CropSupportApiTests(ApiFactory factory)
         var updates = detail.GetProperty("updates").EnumerateArray().ToArray();
         Assert.Equal(new[] { "SUBMITTED", "CLAIMED", "INFORMATION_REQUESTED", "OWNER_REPLIED", "RECOMMENDED", "RESOLVED" }, updates.Select(x => x.GetProperty("action").GetString()));
         Assert.True(updates[4].GetProperty("recommendSiteSurvey").GetBoolean()); Assert.Single(updates[3].GetProperty("images").EnumerateArray());
-        Assert.Equal(10, await db.Notifications.CountAsync(x => x.Subject == "Crop support updated" && x.Message.Contains($"#{id}:")));
+        Assert.Equal(10, await db.Notifications.CountAsync(x => x.Subject == "Đã cập nhật hỗ trợ cây trồng" && x.Message.Contains($"#{id}:")));
     }
     private async Task<HttpClient> Login(string email)
     {
@@ -291,7 +291,7 @@ public sealed class CropSupportApiTests(ApiFactory factory)
         var list = await owner.GetFromJsonAsync<JsonElement>(path);
         Assert.Contains(list.GetProperty("data").EnumerateArray(), x => x.GetProperty("id").GetInt32() == id);
         Assert.False(list.GetProperty("data")[0].TryGetProperty("images", out _));
-        Assert.True(await db.Notifications.AnyAsync(x => x.Subject == "Crop condition reported" && x.Message.Contains($"#{id}")));
+        Assert.True(await db.Notifications.AnyAsync(x => x.Subject == "Đã báo cáo tình trạng cây trồng" && x.Message.Contains($"#{id}")));
         await db.UserFarms.Where(x => x.FarmId == farm.Id).ExecuteDeleteAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"{path}/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"{path}/{id}/sensor-readings")).StatusCode);

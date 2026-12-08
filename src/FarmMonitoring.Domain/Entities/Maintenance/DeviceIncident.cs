@@ -16,6 +16,12 @@ public sealed class DeviceIncident
     public string DeviceCode { get; set; } = "";
     public int ReporterId { get; set; }
     public string Description { get; set; } = "";
+    public int? ReportedZoneId { get; set; }
+    public DateTimeOffset? DetectedAt { get; set; }
+    public string? SymptomCode { get; set; }
+    public string? ReportedImpact { get; set; }
+    public string? ClientRequestId { get; set; }
+    public string? PayloadHash { get; set; }
     public DateTimeOffset ReportedAt { get; set; }
     public DeviceIncidentStatus Status { get; set; } = DeviceIncidentStatus.OPEN;
     public int? MissionId { get; set; }
