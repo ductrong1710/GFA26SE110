@@ -1,8 +1,10 @@
 import { useId } from 'react'
 import GeographicFarmMap from './GeographicFarmMap'
+import FarmMonitoringMap from './FarmMonitoringMap'
 
-export default function FarmZoneMap({ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false }) {
+export default function FarmZoneMap({ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false, monitoring = false, onSelectNode, activeNodeId, focusZoneRequest }) {
   const patternId = useId()
+  if (monitoring) return <FarmMonitoringMap {...{ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, onSelectNode, activeNodeId, focusZoneRequest, recenterToFarm }} />
   if (acceptance || reference || farm?.boundary || zones.some(zone => zone.boundary)) return <GeographicFarmMap {...{ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm, showZonePicker, lockToBounds }} />
   const rows = Math.ceil(zones.length / 2)
   return <div className="farm-zone-map">
