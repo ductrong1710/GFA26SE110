@@ -256,6 +256,21 @@ Checkout Backend lúc rà soát còn có thay đổi B9.8 đang làm. `Installat
 **Kiểm chứng ngày 08/12/2026 · `TESTED`.** Hai nhóm Vitest `device-incidents` và `service-jobs` đạt 33/33 với API fixture. Edge đạt 1/1 ca `farm-incident.spec.js` và 3/3 ca `incident-sources.spec.js` trên PostgreSQL tạm, ở 1440, 768 và 390 px, với SMTP loopback hoặc TestMailbox theo runner. Trong ca nhiệm vụ, thiết bị được trả giữa lúc chọn và lưu. Sau phản hồi `422`, DB còn 0 công việc cho sự cố. Lần gửi lại sau khi chọn thiết bị khác trả `201`, gắn đúng một công việc vào lượt cấp mới. Admin xem ghi chú trong lịch sử rồi quay lại hồ sơ nguồn. Hai hồ sơ có thiết bị từ đầu, một hợp đồng giấy và một hợp đồng điện tử, đều tạo được công việc đúng thiết bị bằng POST không kèm ID lượt cấp. Độ trễ và lỗi tải danh mục `503` được mô phỏng. [Dữ liệu thử hai thiết bị giấy và một serial điện tử](../../tests/FarmMonitoring.IntegrationTests/Fixtures/IncidentBrowserFixture.cs)
 
 
+<a id="mf03-12"></a>
+
+#### MF03-12 · Kiểm chứng tranh lịch và bảo trì định kỳ
+
+**Tranh lịch.** Hai Admin đã đăng nhập, sự cố còn mở, thiết bị đủ điều kiện và KTV đang hoạt động. Mỗi Admin gửi loại dịch vụ, KTV, giờ hẹn tương lai và ghi chú. Khi cả hai giao cùng sự cố, một lệnh tạo thành công (`201`), lệnh còn lại nhận `409` với thông báo “Sự cố này đã có công việc dịch vụ.” Admin mở công việc đã tạo. Khi giao hai sự cố khác nhau cho cùng KTV trong cùng ngày Việt Nam, kể cả khi giờ hẹn cách nhau 14 giờ, lệnh bị từ chối báo “Kỹ thuật viên đã có một công tác hiện trường trong ngày theo giờ Việt Nam.” Sự cố bên thua còn mở để Admin chọn KTV hoặc ngày khác. Trong cả hai ca, chỉ một lần ghi phân công và gửi email tới KTV và chủ hợp đồng.
+
+**Đổi lịch và bắt đầu.** Admin đổi lịch với revision hiện hành nhận `200`. Revision cũ nhận `409`, Admin tải lại hồ sơ. Khi còn chuyến chưa xác nhận về HQ, đổi sang ngày khác vẫn nhận `409`, Admin cần chọn người khác hoặc chờ KTV xác nhận về. KTV khác gọi lệnh bắt đầu nhận `403`. Các lệnh bị từ chối giữ nguyên lịch, revision và lịch sử đã lưu.
+
+**Hai nguồn bảo trì.** Khi lịch đủ điều kiện đến hạn, worker xử lý theo nguồn:
+
+1. Với lượt cấp thiết bị của hợp đồng giấy, worker tạo một công việc bảo trì và một lượt xử lý cho thiết bị trong kỳ. KTV và chủ hợp đồng mỗi người nhận một thông báo web và một email.
+2. Với Zone của hợp đồng điện tử đang hoạt động, khi đến mốc nhắc trước hạn bảy ngày, worker ghi một lượt nhắc với `jobId` rỗng. Admin đang hoạt động và chủ hợp đồng nhận thông báo web. Chạy lại ở cùng thời điểm không sinh thêm lượt, công việc hay thông báo.
+
+**Bằng chứng ngày 08/12/2026 · `TESTED`.** 6/6 ca tích hợp đạt trên PostgreSQL tạm. Hai Admin dùng phiên HTTP riêng. Ca worker gọi trực tiếp bộ xử lý lịch với thời gian kiểm thử cố định và kiểm người nhận bằng TestMailbox. Có hai ca hồi quy cho lịch lắp đặt và thu hồi. Nghiệm thu giao diện hai Admin trên Edge thuộc MF03-11 và còn `UNVERIFIED`. [Tranh lịch và nhắc Zone](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceSchedulingTests.cs) · [Bảo trì thiết bị hợp đồng giấy](../../tests/FarmMonitoring.IntegrationTests/Maintenance/MaintenanceDueTests.cs)
+
 ### 6.3. KTV và Admin chuẩn bị thiết bị
 
 1. KTV đề xuất các dòng SKU và lượng cần dùng, lượng dự phòng có lý do, và vật tư nếu có trong danh mục hiện hành. Gắn yêu cầu với đúng chuyến, HQ/kho và người nhận. Nếu chỉ kiểm tra hoặc sửa tại chỗ không cần thiết bị, lưu xác nhận không cần cấp để công tác đi tiếp. Không tạo xuất kho giả cho trường hợp này.
