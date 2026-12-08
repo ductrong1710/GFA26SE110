@@ -1283,3 +1283,38 @@ Xem [Bước 20 trong luồng MF01](MF01_BUSINESS_WORKFLOWS.md#buoc-20).
 - Mỗi nhân viên chỉ nhận một công tác thực địa trong ngày theo `Asia/Ho_Chi_Minh`, kể cả hai khung giờ không trùng. Khảo sát online nằm ngoài giới hạn này. Kiểm tra lại dưới khóa nhân viên khi ghi lịch và trước khi khởi hành. Chuyến qua ngày tiếp tục giữ trạng thái bận đến mốc về HQ thực tế.
 - Khi chuyến KTV chưa về sang ngày mới, Admin nhận thông báo web riêng cho từng lịch đã đặt bị ảnh hưởng từ ngày hiện tại trở đi. Lịch, người phụ trách và trạng thái di chuyển tiếp tục do người có quyền xác nhận.
 - FarmOwner có thể từ chối báo phí dự kiến B9.6 đã đối chiếu phiên bản. Giữ quyết định và lý do nếu có. Kho chỉ nhả hold tạm khi không có giao dịch hoặc PayOS đã xác nhận chưa thu tiền và link không còn hiệu lực. Hồ sơ khi đó đóng `Cancelled`. Nếu đã thu hoặc chưa rõ, giữ `Exception` và báo Admin đối soát. Quyết định từ chối không phát sinh quyền thuê, công tác hoặc giao dịch mới.
+
+
+## Ground Collection execution mode (2026-12-09)
+
+Ground collection is an explicit mission mode, never inferred from an unavailable
+UAV. Default/legacy missions remain UAV_FLIGHT and retain all flight guards.
+Ground collection uses the existing assigned Pi UAV_GATEWAY rental entitlement,
+current Farm/Zone sensor registrations and per-channel operational entitlement;
+it neither assigns nor controls an aircraft. Existing FarmOwner creation and
+Admin monitoring permissions remain unchanged.
+
+Main flow: the owner selects Farm, optional Zone, gateway and sensor targets,
+then schedules; Pi durably downloads the current revision; a device-authenticated
+ground/start transaction checks the download, time window and current rights;
+Pi collects only assigned targets; immutable sync ACKs persist readings and actual
+attempts; Pi drains its local outbox before complete; backend reconciles every
+target and recorded batch, then records COMPLETED for all-success or FAILED for
+any FAILED/TIMEOUT/SKIPPED result. Empty buffers are SKIPPED, not successful reads.
+No flight readiness, launch consent, takeoff, waypoint or landing evidence exists
+in this mode, and human manual completion cannot bypass device evidence.
+
+Alternatives/recovery: edits invalidate downloaded revision; stale revisions are
+409 and must be downloaded again. Before/after the schedule, start is denied.
+Revoked registration/rental stops new reads; buffered data is retained and only
+accepted under the existing sync authority. A lost start/complete response is
+reconciled using device state and idempotent same-revision retries. Terminal
+completion retries do not re-run rental checks. Known rejected sync batches block
+completion; the gateway must also enforce that no unknown local data remains.
+Partial failure preserves all accepted readings and attempts and completes
+reconciliation as FAILED, never disguising unsuccessful targets as collected.
+No-new-data SKIPPED is a failed mission under the all-target-success policy.
+
+The detailed wire contract, timing bounds and downgrade guard are specified in
+`docs/api/API.md` under Ground collection missions. This mode adds no MF01 rental
+workflow and does not change its entitlement rules or historical snapshots.

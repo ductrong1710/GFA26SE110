@@ -18,6 +18,7 @@ public interface IMissionRepository
     Task<Gateway?> LockGatewayAsync(int id, CancellationToken ct);
     Task EnsureRentalAsync(Mission mission, DateTimeOffset now, CancellationToken ct);
     Task EnsureNoServicePlanChangeAsync(int missionId, CancellationToken ct);
+    Task<bool> GroundCompletionAsync(Mission mission, CancellationToken ct);
     Task<MissionDataTransfer> DataTransferAsync(int missionId, CancellationToken ct);
     Task<IReadOnlyList<string>> ReservationConflictsAsync(Mission mission, bool starting, FarmAccessScope? scope, CancellationToken ct, int? excludeServiceId = null);
     Task ReplacePlanAsync(Mission mission, IReadOnlyList<MissionTarget> targets, IReadOnlyList<MissionWaypoint> waypoints, CancellationToken ct);

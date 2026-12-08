@@ -1060,7 +1060,7 @@ Base route: `/api/device/gateways/{gatewayId}/missions`
 | POST `{missionId}/fail` | RUNNING -> FAILED; required nonblank failureReason, optional note. Sets failureReason/completedAt, raises existing MISSION_ERROR alert. Already FAILED succeeds only with the same trimmed reason; different reason is 409. |
 | POST `{missionId}/cancel` | Existing PENDING/SCHEDULED/RUNNING -> CANCELLED semantics; optional reason. Already CANCELLED succeeds without rewriting original reason/log. Reports a locally handled physical abort, never controls motors. |
 
-Downloaded/start/complete require no JSON body. Fail body:
+For UAV_FLIGHT, downloaded/start/complete require no JSON body. Ground missions use the revision-aware routes described below. Fail body:
 `{"failureReason":"SENSOR_TIMEOUT","note":"Sensor SENSOR-002 was not discovered."}`.
 Cancel body: `{"reason":"Operator aborted mission."}` (or `{}`).
 Action text is bounded to 10,000 characters by existing action validation.
@@ -1093,7 +1093,7 @@ Action responses are HTTP 200 with standard envelope:
 {"success":true,"data":{"id":15,"status":"RUNNING","startedAt":"2026-10-09T01:00:00Z","completedAt":null,"failureReason":null},"message":null}
 ```
 
-Required gateway workflow: pull -> validate/persist/verify -> downloaded ACK ->
+Legacy UAV gateway workflow: pull -> validate/persist/verify -> downloaded ACK ->
 local START -> await backend start success -> switch STA to Tello -> execute
 offline -> safely land -> reconnect Internet -> existing `/sync` with missionId,
 readings and collectionResults -> inspect per-item outcomes/retry failures ->
@@ -1858,3 +1858,136 @@ The server rechecks scope, role, revision and renewal state before modifying a t
 - Overnight conflict notices use the existing web notification feed. Each notice links to its affected installation, retrieval, onsite visit or service job.
 - `POST /api/rental-supplements/{id}/decline` accepts `{ revision, version, sha256, reason? }` for the FarmOwner. The API returns `204` when the decision is recorded. Read the detail for `Cancelled` or `Exception` and the recorded `declinedAt` / `declineReason`. A repeated decision on the same quote is idempotent. A superseded revision returns `409`.
 - The existing `/payments/{order}/reconcile` can recheck a declined supplement. The checkout route is unavailable after decline. Payments with unresolved or verified paid evidence retain the stock hold for Admin review.
+
+
+## Ground collection missions (Phase 2, 2026-12-09)
+
+### Identity, planning and compatibility
+
+`executionMode` is `UAV_FLIGHT` (default for omitted values and all migrated rows)
+or `GROUND_COLLECTION`. Human create/update, mission list/detail and device
+`missions/next` expose the same string. Existing UAV validation, launch consent,
+flight reservations and device authentication remain in force. A ground mission
+uses an active **UAV_GATEWAY** rental/registration as its Raspberry Pi identity;
+this equipment classification grants no flight permission. Sensor Gateways remain
+registered Zone equipment, not alternate authenticated mission executors.
+
+Human authorization is unchanged: the assigned FarmOwner creates and operates
+its own missions, Admin can monitor; Engineer/Technician membership does not grant
+general mission access. Ground plans require a valid Farm, optional Zone, assigned
+gateway and at least one active registered/entitled sensor. `uavId` is null,
+`waypoints` is empty, and `targetAssignments` is omitted; use `sensorNodeIds`.
+
+```json
+{
+  "name": "Thu thập mặt đất", "farmId": 8, "zoneId": 12,
+  "executionMode": "GROUND_COLLECTION", "uavId": null, "gatewayId": 3,
+  "sensorNodeIds": [40, 41], "waypoints": [],
+  "scheduledStartAt": "2030-01-01T03:00:00Z",
+  "scheduledEndAt": "2030-01-01T03:20:00Z"
+}
+```
+
+POST `/api/missions` with both future schedule fields creates `SCHEDULED`; omit
+both for `PENDING`, then use the existing schedule endpoint. Farm/Zone targets,
+current rental coverage for the entire schedule, sensor registration and equipment
+reservation conflicts are checked. Replanning/rescheduling increments revision
+and clears the ground download acknowledgment.
+
+### Device lifecycle
+
+All routes below require `X-Api-Key` and `X-Gateway-Code`, with the authenticated
+identity matching both path gateway ID and mission assignment. Human JWTs are not
+accepted. Responses use the existing `{ "success": true, "data": ... }` envelope.
+
+1. GET `/api/device/gateways/{gatewayId}/missions/next` returns a scheduled plan
+   including execution mode, revision and sensor targets; ground plans contain no
+   UAV/flight waypoints. Pi validates and persists the plan before acknowledgment.
+2. POST `.../missions/{missionId}/downloaded` with `{ "planRevision": 2 }` binds
+   acknowledgment to exactly that ground revision. Empty-body UAV calls retain
+   their old semantics. A matching running-ground retry is idempotent.
+3. POST `.../missions/{missionId}/ground/start` with `{ "planRevision": 2 }`
+   checks downloaded revision, current entitlement and registration, active
+   resources, reservations and server time in `[scheduledStartAt, scheduledEndAt)`.
+   A transaction changes `SCHEDULED -> RUNNING` and writes `startedAt`. Retrying
+   the same revision while running revalidates current collection eligibility
+   and returns the original start time. No UAV ready/consume or human manual
+   start can start ground missions.
+4. GET `.../missions/{missionId}` returns current state for recovery. This read
+   intentionally remains available after rental expiry/revocation so the gateway
+   can reconcile history; it does **not** authorize new sensor collection.
+5. POST `.../sync` carries the existing immutable batch plus ground `planRevision`.
+   Record-level ACKs are still `ACCEPTED`, `DUPLICATE`, `REJECTED`; a rejected item
+   remains rejected until its original immutable batch can be retried successfully.
+6. POST `.../missions/{missionId}/complete` with `{ "planRevision": 2 }` derives
+   `COMPLETED` only when all targets succeeded; any terminal FAILED/TIMEOUT/SKIPPED
+   target derives `FAILED` and `GROUND_TARGETS_NOT_SUCCESSFUL`. The same terminal
+   response is returned on retry even after the scheduled window/rental expires.
+
+Example state response (`downloaded`, `ground/start`, GET state, `complete`):
+
+```json
+{"success":true,"data":{"id":7,"status":"RUNNING","startedAt":"2030-01-01T03:00:00Z","completedAt":null,"failureReason":null,"planRevision":2,"executionMode":"GROUND_COLLECTION"}}
+```
+
+Missing/stale ground revision is 409 on downloaded/start/sync/complete/fail/cancel;
+wrong identity is 403; missing key is 401; absent mission is 404. Before/after the
+start window and missing acknowledgment return 409. Eligibility errors retain
+existing 403/422 meanings. Ground `/fail` and `/cancel` also require `planRevision`
+alongside their existing reason fields so old local plans cannot stop new ones.
+
+### Sync, outcomes and completion evidence
+
+Operational readings retain original `sourceRecordKey`, `measuredAt`, value and
+physical-instance identity. A stored sensor measurement may predate mission
+start; its actual `collectedAt` must be within `[startedAt, scheduledEndAt)`.
+Ground sync requires a started mission in RUNNING, FAILED or CANCELLED. Delayed
+upload after cancellation/failure is accepted only for collection at/before
+`completedAt` and under current registration/entitlement; revoked authority never
+becomes an offline fallback. For COMPLETED, only exact completed-batch retries
+are accepted. No ground offline grants or aircraft telemetry are accepted.
+
+Each `collectionResults` entry retains sensorNodeId, attemptNo, status,
+recordsReceived, startedAt/finishedAt and optional errorCode/errorMessage.
+SUCCESS requires at least one accepted operational reading for that node and a
+positive count. Zero-new-records uses SKIPPED, never SUCCESS. Timeout/offline
+results remain TIMEOUT/FAILED; previously accepted attempts are immutable.
+For ground targets the highest `attemptNo` determines the current target status;
+a later FAILED attempt replaces an earlier SUCCESS status, while a delayed older
+attempt cannot overwrite the latest result. UAV sticky-success behavior is unchanged.
+A target never attempted before window expiry may report SKIPPED with
+`startedAt:null`, `finishedAt` after the window, zero records and
+`errorCode:"GROUND_WINDOW_EXPIRED"`; this records a non-attempt honestly.
+Other attempts require a real start inside the window; finish may be later due
+to timeout handling. All submitted timestamps remain bounded against server time.
+
+For ground unresolved records add `collectedAt` to the wrapper:
+`{sensorNodeCode, sourceRecordKey, payload, collectedAt}`; never rewrite the sensor
+payload. Null optional ground fields are omitted from stored hashing to preserve
+legacy UAV batch replay compatibility. Source keys cannot be reassigned from
+another mission or from unscoped (`missionId:null`) records.
+
+Completion requires every target to have an accepted, finished attempt, no known
+partial/rejected batch and enough distinct accepted physical records (operational
+readings union archived records) to cover reported counts. SUCCESS additionally
+requires an operational reading; archived data alone does not imply valid sensor
+measurements. Pi must withhold complete until its entire local mission outbox and
+attempts are ACKed: the server cannot infer a batch never transmitted by a device.
+
+For ground only, `dataTransfer.syncedRecords` counts distinct node/source record
+pairs, including archived records, rather than individual channel rows.
+`syncStatus` is PENDING while targets/counts are incomplete, REJECTED with known
+partial batches, or ACKNOWLEDGED when known outcomes/counts are reconciled. It does
+not assert knowledge of unknown local device queues. Existing UAV count semantics
+are unchanged. `/api/missions/{id}/collection-attempts` and `/api/sensor-readings`
+remain the authoritative result/history views with existing human authorization.
+
+### Schema and verification boundary
+
+EF migration `20261208171148_GroundCollectionMission` adds nonnullable
+`execution_mode` default UAV_FLIGHT and nullable `downloaded_plan_revision`.
+It also makes collection-attempt `started_at` nullable to preserve a ground SKIPPED
+non-attempt; existing UAV timestamps are unchanged.
+Downgrade refuses when any ground mission exists, preserving execution history.
+No production database or physical Pi/UAV is changed by source implementation.
+Isolated test evidence is recorded in `docs/development/RUN_BACKEND_LOCAL.md`.

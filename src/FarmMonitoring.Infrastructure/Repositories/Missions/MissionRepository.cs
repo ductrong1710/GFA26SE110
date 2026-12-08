@@ -23,9 +23,42 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
         var collected = await db.CollectionAttempts.Where(x => x.MissionId == missionId).GroupBy(x => x.MissionId)
             .Select(group => (long?)group.Sum(x => (long)x.RecordsReceived)).SingleOrDefaultAsync(ct);
         var readings = db.SensorReadings.Where(x => x.MissionId == missionId && x.Purpose == SensorReadingPurpose.Operational);
-        var synced = await readings.LongCountAsync(ct);
+        var ground = await db.Missions.AnyAsync(x => x.Id == missionId && x.ExecutionMode == MissionExecutionMode.GROUND_COLLECTION, ct);
+        var synced = ground ? await readings.Select(x => new { NodeId = x.HistoricalSensorNodeId ?? x.SensorChannel.SensorNodeId, x.SourceRecordKey })
+            .Union(db.ArchivedSensorRecords.Where(x => x.MissionId == missionId).Select(x => new { NodeId = x.SensorNodeId, x.SourceRecordKey })).LongCountAsync(ct)
+            : await readings.LongCountAsync(ct);
         var last = await readings.MaxAsync(x => (DateTimeOffset?)x.ReceivedAt, ct);
-        return new(collected, synced, last);
+        string? syncStatus = null;
+        if (ground)
+        {
+            var partial = await db.SyncBatches.AnyAsync(x => x.MissionId == missionId && x.Status != SyncBatchStatuses.Completed, ct);
+            var pending = await db.MissionTargets.AnyAsync(x => x.MissionId == missionId && x.Status == MissionTargetStatus.PENDING, ct);
+            syncStatus = partial ? "REJECTED" : pending || collected is null || synced < collected ? "PENDING" : "ACKNOWLEDGED";
+        }
+        return new(collected, synced, last, syncStatus);
+    }
+    public async Task<bool> GroundCompletionAsync(Mission mission, CancellationToken ct)
+    {
+        if (mission.Targets.Count == 0 || mission.Targets.Any(x => x.Status == MissionTargetStatus.PENDING))
+            throw new ConflictException("Mọi mục tiêu mặt đất phải có kết quả đã đồng bộ.");
+        if (await db.SyncBatches.AnyAsync(x => x.MissionId == mission.Id && x.Status != SyncBatchStatuses.Completed, ct))
+            throw new ConflictException("Còn lô đồng bộ có dữ liệu bị từ chối hoặc chưa được ghi nhận đầy đủ.");
+        var attempts = await db.CollectionAttempts.Where(x => x.MissionId == mission.Id).ToListAsync(ct);
+        foreach (var target in mission.Targets)
+        {
+            var targetAttempts = attempts.Where(x => x.MissionTargetId == target.Id).ToArray();
+            if (targetAttempts.Length == 0 || targetAttempts.Any(x => x.FinishedAt is null))
+                throw new ConflictException("Còn mục tiêu chưa có lần thu thập hoàn tất.");
+            var readings = db.SensorReadings.Where(x => x.MissionId == mission.Id && x.HistoricalSensorNodeId == target.SensorNodeId && x.Purpose == SensorReadingPurpose.Operational);
+            var physical = readings.Select(x => x.SourceRecordKey).Union(db.ArchivedSensorRecords
+                .Where(x => x.MissionId == mission.Id && x.SensorNodeId == target.SensorNodeId).Select(x => x.SourceRecordKey));
+            if (await physical.LongCountAsync(ct) < targetAttempts.Sum(x => (long)x.RecordsReceived))
+                throw new ConflictException("Chưa ghi nhận đủ bản ghi của cảm biến theo các kết quả đã báo.");
+            if (target.Status == MissionTargetStatus.COLLECTED &&
+                (targetAttempts.MaxBy(x => x.AttemptNo) is not { Status: CollectionStatuses.Success, RecordsReceived: > 0 } || !await readings.AnyAsync(ct)))
+                throw new ConflictException("Kết quả thành công phải có số đo cảm biến đã được chấp nhận.");
+        }
+        return mission.Targets.All(x => x.Status == MissionTargetStatus.COLLECTED);
     }
     public async Task EnsureRentalAsync(Mission mission, DateTimeOffset now, CancellationToken ct)
     {
@@ -117,7 +150,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
             .AsSplitQuery().FirstOrDefaultAsync(ct);
         if (mission is not null)
         {
-            if (mission.Uav is not { IsActive: true } || mission.Gateway?.UavId is int assigned && assigned != mission.UavId)
+            if (mission.ExecutionMode == MissionExecutionMode.UAV_FLIGHT && (mission.Uav is not { IsActive: true } || mission.Gateway?.UavId is int assigned && assigned != mission.UavId))
                 throw new BusinessRuleException("Thiết bị bay theo lịch đã ngừng hoạt động hoặc được phân công lại.");
             await EnsureRentalAsync(mission, (clock ?? TimeProvider.System).GetUtcNow(), ct);
         }
@@ -211,7 +244,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
         if (!string.IsNullOrWhiteSpace(query.Search)) missions = missions.Where(x => x.Name.Contains(query.Search.Trim()));
         var count = await missions.CountAsync(ct);
         var items = await missions.OrderByDescending(x => x.Id).Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
-            .Select(x => new MissionSummary(x.Id, x.Name, x.FarmId, x.UavId, x.GatewayId, x.Status.ToString(), x.ScheduledStartAt, x.ScheduledEndAt, x.StartedAt, x.CompletedAt, x.ZoneId, x.CreatedByUserId)).ToArrayAsync(ct);
+            .Select(x => new MissionSummary(x.Id, x.Name, x.FarmId, x.UavId, x.GatewayId, x.Status.ToString(), x.ScheduledStartAt, x.ScheduledEndAt, x.StartedAt, x.CompletedAt, x.ZoneId, x.CreatedByUserId, x.ExecutionMode.ToString())).ToArrayAsync(ct);
         return new(items, count, query.Page, query.PageSize);
     }
     public async Task<PagedResult<MissionLogResponse>> LogsAsync(int id, PageQuery query, CancellationToken ct)

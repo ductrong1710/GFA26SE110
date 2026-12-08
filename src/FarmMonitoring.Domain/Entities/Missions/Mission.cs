@@ -1,5 +1,6 @@
 namespace FarmMonitoring.Domain.Entities;
 
+public enum MissionExecutionMode { UAV_FLIGHT, GROUND_COLLECTION }
 public enum MissionStatus { PENDING, SCHEDULED, RUNNING, COMPLETED, FAILED, CANCELLED }
 public enum MissionTargetStatus { PENDING, COLLECTED, FAILED, SKIPPED }
 
@@ -18,6 +19,8 @@ public sealed class Mission
 {
     public int? RentalRetrievalId { get; set; }
     public int PlanRevision { get; set; }
+    public MissionExecutionMode ExecutionMode { get; set; } = MissionExecutionMode.UAV_FLIGHT;
+    public int? DownloadedPlanRevision { get; set; }
     public string? LaunchSession { get; set; }
     public DateTimeOffset? LaunchReadyAt { get; set; }
     public DateTimeOffset? LaunchApprovedAt { get; set; }

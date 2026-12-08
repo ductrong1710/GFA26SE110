@@ -90,6 +90,7 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
         {
             Id = mission.Id, RentalRetrievalId = mission.RentalRetrievalId, CreatedByUserId = mission.CreatedByUserId,
             Name = request.Name.Trim(), FarmId = request.FarmId, ZoneId = request.ZoneId,
+            ExecutionMode = Enum.Parse<MissionExecutionMode>(request.ExecutionMode),
             UavId = request.UavId, GatewayId = request.GatewayId, OperatorNotes = request.OperatorNotes?.Trim(),
             ScheduledStartAt = request.ScheduledStartAt?.ToUniversalTime(), ScheduledEndAt = request.ScheduledEndAt?.ToUniversalTime()
         };
@@ -111,6 +112,7 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
             await lifecycle.CheckOverlap(candidate, false, ct);
             candidate.Status = MissionStatus.SCHEDULED;
         }
+        mission.ExecutionMode = candidate.ExecutionMode;
         mission.Name = candidate.Name;
         mission.FarmId = candidate.FarmId;
         mission.Farm = candidate.Farm;
@@ -231,5 +233,5 @@ public sealed class MissionService(FarmAccessService access, IMissionRepository 
     private async Task<MissionResponse> MapAsync(Mission x, CancellationToken ct) => new(x.Id, x.Name, x.Status.ToString(), new(x.FarmId, x.Farm.Name),
         x.Uav is null ? null : new(x.Uav.Id, x.Uav.Name), x.Gateway is null ? null : new(x.Gateway.Id, x.Gateway.Name),
         x.ScheduledStartAt, x.ScheduledEndAt, x.StartedAt, x.CompletedAt, x.CreatedByUserId, x.OperatorNotes, x.FailureReason,
-        x.CreatedAt, x.UpdatedAt, await TargetsAsync(x, ct), Waypoints(x), Progress(x), x.PlanRevision, x.Purpose, x.Zone is null ? null : new(x.Zone.Id, x.Zone.Name), await repository.DataTransferAsync(x.Id, ct));
+        x.CreatedAt, x.UpdatedAt, await TargetsAsync(x, ct), Waypoints(x), Progress(x), x.PlanRevision, x.Purpose, x.Zone is null ? null : new(x.Zone.Id, x.Zone.Name), await repository.DataTransferAsync(x.Id, ct), x.ExecutionMode.ToString());
 }

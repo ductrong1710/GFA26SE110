@@ -14,7 +14,7 @@ using System.Data.Common;
 
 namespace FarmMonitoring.IntegrationTests;
 
-public sealed class DeviceMissionTests : IAsyncLifetime
+public sealed partial class DeviceMissionTests : IAsyncLifetime
 {
     private readonly ApiFactory factory = new();
     private int gatewayId, otherGatewayId, sensorGatewayId, farmId, sensorId, uavId;

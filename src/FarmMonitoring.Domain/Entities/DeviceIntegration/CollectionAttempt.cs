@@ -10,7 +10,7 @@ public sealed class CollectionAttempt
     public int? GatewayId { get; set; }
     public Gateway? Gateway { get; set; }
     public int AttemptNo { get; set; }
-    public DateTimeOffset StartedAt { get; set; }
+    public DateTimeOffset? StartedAt { get; set; }
     public DateTimeOffset? FinishedAt { get; set; }
     public string Status { get; set; } = "";
     public int RecordsReceived { get; set; }

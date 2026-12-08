@@ -9,9 +9,11 @@ public sealed record SyncRecordRequest(string? SensorNodeCode, string? ChannelCo
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? SensorInstanceCode = null);
 public sealed record CollectionResultRequest(int SensorNodeId, string? Status, int AttemptNo, int RecordsReceived,
     DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string? ErrorCode, string? ErrorMessage);
-public sealed record UnresolvedRecordRequest(string? SensorNodeCode, string? SourceRecordKey, JsonElement? Payload);
+public sealed record UnresolvedRecordRequest(string? SensorNodeCode, string? SourceRecordKey, JsonElement? Payload,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? CollectedAt = null);
 public sealed record SyncRequest(string BatchKey, int? MissionId, SyncRecordRequest?[] Records, CollectionResultRequest?[]? CollectionResults,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] UnresolvedRecordRequest?[]? UnresolvedRecords = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] UnresolvedRecordRequest?[]? UnresolvedRecords = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? PlanRevision = null);
 public sealed record SyncRecordOutcome(int Index, string? SourceRecordKey, string Status, string? Error);
 public sealed record CollectionOutcome(int Index, int? SensorNodeId, int? AttemptNo, string Status, string? Error);
 public sealed record SyncResponse(string BatchKey, int Accepted, int Duplicates, int Rejected,

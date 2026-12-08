@@ -9,6 +9,7 @@ public interface ISyncRepository
     Task<IReadOnlyList<SensorChannel>> LockChannelsAsync(string[] nodeCodes, CancellationToken ct);
     Task<SensorReading?> FindReadingAsync(int channelId, string key, CancellationToken ct);
     Task<IReadOnlyList<CollectionAttempt>> AttemptsAsync(int missionId, CancellationToken ct);
+    Task<long> OperationalRecordCountAsync(int missionId, int nodeId, CancellationToken ct);
     void AddReading(SensorReading reading);
     void AddAttempt(CollectionAttempt attempt);
     void AddBatch(SyncBatch batch);

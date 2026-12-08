@@ -26,6 +26,16 @@ public sealed class MissionValidator : AbstractValidator<MissionRequest>
     public MissionValidator()
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(150);
+        RuleFor(x => x.ExecutionMode).Must(x => Enum.GetNames<MissionExecutionMode>().Contains(x))
+            .WithMessage("Chế độ thực hiện nhiệm vụ không hợp lệ.");
+        When(x => x.ExecutionMode == "GROUND_COLLECTION", () =>
+        {
+            RuleFor(x => x.UavId).Null().WithMessage("Nhiệm vụ mặt đất không gán UAV.");
+            RuleFor(x => x.GatewayId).NotNull();
+            RuleFor(x => x.Waypoints).Must(x => x is { Length: 0 }).WithMessage("Nhiệm vụ mặt đất không có điểm bay.");
+            RuleFor(x => x.TargetAssignments).Null().WithMessage("Nhiệm vụ mặt đất dùng SensorNodeIds, không gán điểm bay.");
+            RuleFor(x => x.SensorNodeIds).NotEmpty();
+        });
         RuleFor(x => x.ZoneId).GreaterThan(0);
         RuleFor(x => x.Purpose).MaximumLength(2000);
         RuleFor(x => x.FarmId).GreaterThan(0);

@@ -317,7 +317,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("records_received");
 
-                    b.Property<DateTimeOffset>("StartedAt")
+                    b.Property<DateTimeOffset?>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
 
@@ -3981,6 +3981,18 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("created_by_user_id");
 
+                    b.Property<int?>("DownloadedPlanRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("downloaded_plan_revision");
+
+                    b.Property<string>("ExecutionMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("UAV_FLIGHT")
+                        .HasColumnName("execution_mode");
+
                     b.Property<string>("FailureReason")
                         .HasColumnType("text")
                         .HasColumnName("failure_reason");
@@ -4083,6 +4095,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.ToTable("missions", null, t =>
                         {
+                            t.HasCheckConstraint("CK_missions_execution_mode", "execution_mode IN ('UAV_FLIGHT','GROUND_COLLECTION')");
+
                             t.HasCheckConstraint("CK_missions_schedule", "(scheduled_start_at IS NULL AND scheduled_end_at IS NULL) OR (scheduled_start_at IS NOT NULL AND scheduled_end_at IS NOT NULL AND scheduled_end_at > scheduled_start_at)");
 
                             t.HasCheckConstraint("CK_missions_status", "status IN ('PENDING','SCHEDULED','RUNNING','COMPLETED','FAILED','CANCELLED')");

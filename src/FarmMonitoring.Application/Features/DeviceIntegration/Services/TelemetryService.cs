@@ -18,6 +18,7 @@ public sealed class TelemetryService(FarmAccessService access, ITelemetryReposit
             var mission = await missions.FindAsync(request.MissionId, true, ct) ?? throw new NotFoundException("Không tìm thấy nhiệm vụ.");
             if ((request.GatewayId.HasValue && request.GatewayId != authenticatedGateway) || mission.GatewayId != authenticatedGateway)
                 throw new AccessDeniedException("Bộ thu không được gán cho nhiệm vụ này.");
+            if (mission.ExecutionMode != MissionExecutionMode.UAV_FLIGHT) throw new BusinessRuleException("Nhiệm vụ mặt đất không nhận dữ liệu chuyến bay.");
             if (request.UavId.HasValue && request.UavId != mission.UavId)
                 throw new BusinessRuleException("UAV phải khớp với phân công của nhiệm vụ.");
             if (mission.UavId is int uavId) await missions.LockUavAsync(uavId, ct);

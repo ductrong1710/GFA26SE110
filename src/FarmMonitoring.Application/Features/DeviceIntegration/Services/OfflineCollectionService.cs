@@ -50,7 +50,7 @@ public sealed class OfflineCollectionService(IOfflineCollectionRepository reposi
             var mission = await missions.FindAsync(request.MissionId, true, ct)
                 ?? throw new NotFoundException("Không tìm thấy nhiệm vụ.");
             var launchExpires = MissionLaunchRules.ExpiresAt(mission);
-            if (mission.GatewayId != gatewayId || mission.RentalRetrievalId != null || mission.Status != MissionStatus.SCHEDULED ||
+            if (mission.ExecutionMode != MissionExecutionMode.UAV_FLIGHT || mission.GatewayId != gatewayId || mission.RentalRetrievalId != null || mission.Status != MissionStatus.SCHEDULED ||
                 mission.LaunchApprovedAt is null || string.IsNullOrWhiteSpace(mission.LaunchSession) ||
                 mission.LaunchConsumedAt is not null || mission.ScheduledStartAt is null ||
                 mission.ScheduledEndAt is null || launchExpires is null || now >= launchExpires ||

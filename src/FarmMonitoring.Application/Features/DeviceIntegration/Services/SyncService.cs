@@ -1,4 +1,5 @@
 using FarmMonitoring.Domain.Constants;
+using FarmMonitoring.Application.Features.Missions;
 using FarmMonitoring.Application.Features.Alerts;
 using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.Rentals;
@@ -35,6 +36,8 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             if (gateway is not { IsActive: true }) throw new AccessDeniedException("Bộ thu đã ngừng hoạt động.");
             if (gateway.GatewayType != GatewayTypes.Uav)
                 throw new AccessDeniedException("Đồng bộ dữ liệu vận hành cần bộ thu UAV.");
+            if (mission?.ExecutionMode == MissionExecutionMode.GROUND_COLLECTION)
+                GroundMissionRules.RequireRevision(mission, request.PlanRevision);
             var previous = await repository.FindBatchAsync(gatewayId, request.BatchKey, ct);
             SyncResponse? savedResponse = null;
             if (previous is not null)
@@ -49,10 +52,15 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                     return savedResponse;
                 }
             }
+            if (mission?.ExecutionMode == MissionExecutionMode.GROUND_COLLECTION &&
+                (mission.Status is not (MissionStatus.RUNNING or MissionStatus.FAILED or MissionStatus.CANCELLED) || mission.StartedAt is null))
+                throw new BusinessRuleException("Nhiệm vụ mặt đất chưa được bắt đầu hoặc không còn nhận dữ liệu mới.");
             if (mission is { Status: MissionStatus.PENDING } || mission is { Status: MissionStatus.SCHEDULED } &&
                 (mission.RentalRetrievalId != null || request.Records.Any(x => x?.OfflineEvidence is null)))
                 throw new BusinessRuleException("Chỉ được thu thập khi nhiệm vụ đã bắt đầu.");
             var now = clock.GetUtcNow();
+            if (mission?.ExecutionMode == MissionExecutionMode.GROUND_COLLECTION)
+                await missions.EnsureRentalAsync(mission, now, ct);
             IReadOnlyList<CollectionTargetResponse> authorizedTargets = [];
             var containsOfflineEvidence = request.Records.Any(x => x?.OfflineEvidence is not null);
             var needsCurrentTargets = !containsOfflineEvidence || request.Records.Any(x => x?.OfflineEvidence is null) ||
@@ -92,9 +100,10 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
                 }
             }
             var attempts = mission is null ? [] : (await repository.AttemptsAsync(mission.Id, ct)).ToList();
-            var collection = (request.CollectionResults ?? []).Select((item, index) =>
-                savedResponse?.CollectionResults[index] is { Status: not SyncOutcomeStatuses.Rejected } saved
-                    ? saved : ProcessAttempt(index, item, mission!, registeredNodeIds, gatewayId, now, attempts)).ToArray();
+            var collection = new List<CollectionOutcome>();
+            for (var index = 0; index < (request.CollectionResults?.Length ?? 0); index++)
+                collection.Add(savedResponse?.CollectionResults[index] is { Status: not SyncOutcomeStatuses.Rejected } saved
+                    ? saved : await ProcessAttempt(index, request.CollectionResults![index], mission!, registeredNodeIds, gatewayId, now, attempts, ct));
             var unresolved = new List<SyncRecordOutcome>();
             for (var index = 0; index < (request.UnresolvedRecords?.Length ?? 0); index++)
                 unresolved.Add(savedResponse?.UnresolvedRecords?.ElementAtOrDefault(index) is { Status: not SyncOutcomeStatuses.Rejected } saved
@@ -129,6 +138,12 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
             string.IsNullOrWhiteSpace(request.SourceRecordKey) || request.SourceRecordKey.Length > 150 ||
             !SafeText(request.SensorNodeCode) || !SafeText(request.SourceRecordKey) || request.Payload is not { ValueKind: JsonValueKind.Object } p)
             return Reject("Cần cảm biến hợp lệ, mã nguồn bản ghi và nội dung đối tượng ban đầu.");
+        if (mission?.ExecutionMode == MissionExecutionMode.GROUND_COLLECTION)
+        {
+            // Archived records retain the original sensor payload; collection time is supplied separately.
+            if (!ParseTime(request.CollectedAt, out var archivedCollectedAt) || archivedCollectedAt > now.AddMinutes(5) || !GroundMissionRules.CanAcceptCollection(mission, archivedCollectedAt))
+                return Reject("Thời điểm thu thập bản ghi chưa xử lý nằm ngoài nhiệm vụ mặt đất.");
+        }
         var version = p.TryGetProperty("schemaVersion", out var schema) ? schema.ValueKind == JsonValueKind.Number && schema.TryGetInt32(out var v) ? v : 0 : 1;
         if (version is not (1 or 2) || p.GetRawText().Length > (version == 2 ? 16384 : 4096) || HasUnsupportedJsonText(p) || !p.TryGetProperty("deviceCode", out var device) || device.ValueKind != JsonValueKind.String || device.GetString() != request.SensorNodeCode ||
             !p.TryGetProperty("recordId", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != request.SourceRecordKey ||
@@ -185,6 +200,9 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         if (!ParseTime(request.MeasuredAt, out var measured) || !ParseTime(request.CollectedAt, out var submittedCollected) ||
             measured > submittedCollected || request.OfflineEvidence is null && submittedCollected > now.AddMinutes(5))
             return Rejected("Thời điểm đo và thu thập phải hợp lệ và đúng thứ tự.");
+        if (mission?.ExecutionMode == MissionExecutionMode.GROUND_COLLECTION &&
+            (request.OfflineEvidence is not null || !GroundMissionRules.CanAcceptCollection(mission, submittedCollected)))
+            return Rejected("Nhiệm vụ mặt đất cần thu thập trực tuyến trong khoảng thời gian đã bắt đầu.");
         if (request.QualityStatus?.Length > 50) return Rejected("Trạng thái chất lượng quá dài.");
         var channel = channels.SingleOrDefault(x => x.SensorNode.DeviceCode == request.SensorNodeCode && x.ChannelCode == request.ChannelCode);
         if (channel is null) return Rejected("Không tìm thấy cảm biến hoặc kênh.");
@@ -278,9 +296,9 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         (mission is null || node.Zone.FarmId == mission.FarmId && (mission.ZoneId is null || node.ZoneId == mission.ZoneId) &&
             mission.Targets.Any(missionTarget => missionTarget.SensorNodeId == node.Id));
 
-    private CollectionOutcome ProcessAttempt(int index, CollectionResultRequest? request, Mission mission,
+    private async Task<CollectionOutcome> ProcessAttempt(int index, CollectionResultRequest? request, Mission mission,
         IReadOnlySet<int> registeredNodeIds, int gatewayId,
-        DateTimeOffset now, List<CollectionAttempt> attempts)
+        DateTimeOffset now, List<CollectionAttempt> attempts, CancellationToken ct)
     {
         CollectionOutcome Rejected(string error) => new(index, request?.SensorNodeId, request?.AttemptNo, SyncOutcomeStatuses.Rejected, error);
         if (request is null) return Rejected("Cần có kết quả thu thập.");
@@ -293,16 +311,29 @@ public sealed class SyncService(ISyncRepository repository, IMissionRepository m
         var started = Normalize(request.StartedAt ?? request.FinishedAt ?? now);
         var finished = Normalize(request.FinishedAt ?? request.StartedAt ?? now);
         if (finished < started || finished > now.AddMinutes(5)) return Rejected("Thời điểm của lần thử không hợp lệ.");
+        if (mission.ExecutionMode == MissionExecutionMode.GROUND_COLLECTION)
+        {
+            var expiredWithoutAttempt = request.Status == CollectionStatuses.Skipped && request.StartedAt is null &&
+                request.ErrorCode == "GROUND_WINDOW_EXPIRED" && request.RecordsReceived == 0 &&
+                mission.ScheduledEndAt is { } end && finished >= end;
+            if (request.FinishedAt is null || !(expiredWithoutAttempt || request.StartedAt.HasValue && GroundMissionRules.CanAcceptCollection(mission, started)))
+                return Rejected("Lần thu thập phải có thời điểm thật nằm trong nhiệm vụ mặt đất.");
+            if (request.Status == CollectionStatuses.Success && (request.RecordsReceived == 0 ||
+                await repository.OperationalRecordCountAsync(mission.Id, target.SensorNodeId, ct) == 0))
+                return Rejected("Không thể báo thành công khi chưa có số đo cảm biến được chấp nhận.");
+        }
         var previous = attempts.SingleOrDefault(x => x.MissionTargetId == target.Id && x.AttemptNo == request.AttemptNo);
         if (previous is not null)
             return previous.Status == request.Status && previous.RecordsReceived == request.RecordsReceived && previous.ErrorCode == request.ErrorCode && previous.ErrorMessage == request.ErrorMessage
                 && (!request.StartedAt.HasValue || previous.StartedAt == started) && (!request.FinishedAt.HasValue || previous.FinishedAt == finished)
                 ? new(index, request.SensorNodeId, request.AttemptNo, SyncOutcomeStatuses.Duplicate, null) : Rejected("Số thứ tự lần thử đã được dùng cho dữ liệu khác.");
         var attempt = new CollectionAttempt { MissionId = mission.Id, MissionTargetId = target.Id, GatewayId = gatewayId, AttemptNo = request.AttemptNo,
-            StartedAt = started, FinishedAt = finished, Status = request.Status, RecordsReceived = request.RecordsReceived, ErrorCode = request.ErrorCode, ErrorMessage = request.ErrorMessage };
+            StartedAt = mission.ExecutionMode == MissionExecutionMode.GROUND_COLLECTION && request.StartedAt is null ? null : started, FinishedAt = finished, Status = request.Status, RecordsReceived = request.RecordsReceived, ErrorCode = request.ErrorCode, ErrorMessage = request.ErrorMessage };
         repository.AddAttempt(attempt);
         attempts.Add(attempt);
-        if (target.Status != MissionTargetStatus.COLLECTED && (request.Status == CollectionStatuses.Success || !attempts.Any(x => x.MissionTargetId == target.Id && x.AttemptNo > request.AttemptNo)))
+        var newerAttemptExists = attempts.Any(x => x.MissionTargetId == target.Id && x.AttemptNo > request.AttemptNo);
+        if (mission.ExecutionMode == MissionExecutionMode.GROUND_COLLECTION ? !newerAttemptExists :
+            target.Status != MissionTargetStatus.COLLECTED && (request.Status == CollectionStatuses.Success || !newerAttemptExists))
             target.Status = request.Status switch { CollectionStatuses.Success => MissionTargetStatus.COLLECTED, CollectionStatuses.Skipped => MissionTargetStatus.SKIPPED, _ => MissionTargetStatus.FAILED };
         return new(index, request.SensorNodeId, request.AttemptNo, SyncOutcomeStatuses.Accepted, null);
     }

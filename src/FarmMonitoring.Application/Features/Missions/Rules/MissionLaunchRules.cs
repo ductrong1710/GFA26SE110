@@ -5,13 +5,14 @@ namespace FarmMonitoring.Application.Features.Missions;
 public static class MissionLaunchRules
 {
     public static bool RequiresGatewayConfirmation(Mission mission) =>
-        mission.RentalRetrievalId != null || TelloMissionRules.Applies(mission);
+        mission.ExecutionMode == MissionExecutionMode.UAV_FLIGHT && (mission.RentalRetrievalId != null || TelloMissionRules.Applies(mission));
 
     public static DateTimeOffset? ExpiresAt(Mission m) => m.ScheduledStartAt is { } start && m.ScheduledEndAt is { } end
         ? (start.AddSeconds(60) < end ? start.AddSeconds(60) : end) : null;
 
     public static string State(Mission m, DateTimeOffset now)
     {
+        if (m.ExecutionMode != MissionExecutionMode.UAV_FLIGHT) return "UNAVAILABLE";
         if (m.Status is MissionStatus.COMPLETED or MissionStatus.FAILED or MissionStatus.CANCELLED) return "TERMINAL";
         if (m.LaunchConsumedAt.HasValue) return "CONSUMED";
         if (m.Status != MissionStatus.SCHEDULED || !m.ScheduledStartAt.HasValue) return "UNAVAILABLE";
@@ -25,6 +26,7 @@ public static class MissionLaunchRules
     public static void Invalidate(Mission m)
     {
         m.PlanRevision++;
+        m.DownloadedPlanRevision = null;
         m.LaunchSession = null;
         m.LaunchReadyAt = m.LaunchApprovedAt = m.LaunchConsumedAt = null;
     }

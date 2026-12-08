@@ -11,10 +11,13 @@ public sealed class MissionConfiguration : IEntityTypeConfiguration<Mission>
         b.ToTable("missions", t =>
         {
             t.HasCheckConstraint("CK_missions_schedule", "(scheduled_start_at IS NULL AND scheduled_end_at IS NULL) OR (scheduled_start_at IS NOT NULL AND scheduled_end_at IS NOT NULL AND scheduled_end_at > scheduled_start_at)");
+            t.HasCheckConstraint("CK_missions_execution_mode", "execution_mode IN ('UAV_FLIGHT','GROUND_COLLECTION')");
             t.HasCheckConstraint("CK_missions_status", "status IN ('PENDING','SCHEDULED','RUNNING','COMPLETED','FAILED','CANCELLED')");
         });
         b.HasKey(x => x.Id);
         b.Property(x => x.PlanRevision).HasColumnName("plan_revision");
+        b.Property(x => x.ExecutionMode).HasColumnName("execution_mode").HasConversion<string>().HasMaxLength(30).HasDefaultValue(MissionExecutionMode.UAV_FLIGHT);
+        b.Property(x => x.DownloadedPlanRevision).HasColumnName("downloaded_plan_revision");
         b.Property(x => x.RentalRetrievalId).HasColumnName("rental_retrieval_id");
         b.HasOne<RentalZoneRetrieval>().WithMany().HasForeignKey(x => x.RentalRetrievalId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.LaunchSession).HasColumnName("launch_session").HasMaxLength(32);

@@ -22,7 +22,7 @@ public sealed record ReadingResponse(long Id, int SensorChannelId, int SensorNod
     string? TimeVerificationStatus = null, int? TimeUncertaintyMilliseconds = null);
 public sealed record LatestChannelResponse(int SensorChannelId, string ChannelCode, string? Unit, ReadingResponse? Reading);
 public sealed record CollectionAttemptResponse(int Id, int MissionId, int MissionTargetId, int? GatewayId, int AttemptNo,
-    DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, string Status, int RecordsReceived, string? ErrorCode, string? ErrorMessage);
+    DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string Status, int RecordsReceived, string? ErrorCode, string? ErrorMessage);
 public sealed class ZoneComparisonQuery
 {
     public string ZoneIds { get; init; } = "";

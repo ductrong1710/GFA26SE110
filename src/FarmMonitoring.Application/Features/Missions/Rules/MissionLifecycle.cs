@@ -15,6 +15,9 @@ public sealed class MissionLifecycle(IMissionRepository repository, TimeProvider
     public async Task ChangeStatusAsync(Mission mission, MissionStatus status, MissionActionRequest request,
         int? userId, int? gatewayId, CancellationToken ct)
     {
+        if (mission.ExecutionMode == MissionExecutionMode.GROUND_COLLECTION &&
+            (status == MissionStatus.RUNNING || status == MissionStatus.COMPLETED) && gatewayId is null)
+            throw new ConflictException("Nhiệm vụ mặt đất chỉ bắt đầu và hoàn tất qua bộ thu được phân công.");
         if (!MissionRules.CanTransition(mission.Status, status))
             throw new ConflictException($"Không thể chuyển nhiệm vụ từ {mission.Status} sang {status}.");
         if (mission.RentalRetrievalId != null && status == MissionStatus.COMPLETED && (gatewayId is null || request.ManualCompletion))
@@ -86,6 +89,14 @@ public sealed class MissionLifecycle(IMissionRepository repository, TimeProvider
         if (mission.Uav is { IsActive: false } || mission.Gateway is { IsActive: false })
             throw new BusinessRuleException("UAV và bộ thu được phân công phải đang hoạt động.");
         await ValidateRental(mission, ct);
+        if (mission.ExecutionMode == MissionExecutionMode.GROUND_COLLECTION)
+        {
+            if (mission.UavId is not null || mission.Waypoints.Count != 0 || mission.RentalRetrievalId is not null)
+                throw new BusinessRuleException("Nhiệm vụ mặt đất không chứa UAV, điểm bay hoặc chuyến thu hồi kỹ thuật.");
+            if (mission.Gateway is null || mission.Targets.Count == 0 || sensors.Any(x => !x.IsActive))
+                throw new BusinessRuleException("Nhiệm vụ mặt đất cần bộ thu hợp lệ và ít nhất một cảm biến đang hoạt động.");
+            return;
+        }
         if (ready && (mission.Uav is null || mission.Gateway is null || mission.Targets.Count == 0 || mission.Waypoints.Count == 0))
             throw new BusinessRuleException("Để lên lịch hoặc bắt đầu, cần UAV, bộ thu, ít nhất một mục tiêu và một điểm hành trình.");
         if (ready && mission.Targets.Any(t => t.Waypoint is null || !mission.Waypoints.Contains(t.Waypoint)))

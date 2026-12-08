@@ -7,7 +7,7 @@ namespace FarmMonitoring.Application.Features.Missions;
 public static class TelloMissionRules
 {
     public static bool Applies(Mission mission) =>
-        mission.Uav?.Model?.Contains("Tello", StringComparison.OrdinalIgnoreCase) == true;
+        mission.ExecutionMode == MissionExecutionMode.UAV_FLIGHT && mission.Uav?.Model?.Contains("Tello", StringComparison.OrdinalIgnoreCase) == true;
 
     public static void ValidateAndNormalize(Mission mission)
     {

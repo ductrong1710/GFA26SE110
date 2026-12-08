@@ -71,6 +71,7 @@ public sealed class MissionLaunchService(IMissionRepository repository, FarmAcce
             if (m.UavId is int uavId) m.Uav = await repository.LockUavAsync(uavId, ct);
             if (await repository.LockGatewayAsync(gatewayId, ct) is not { IsActive: true, GatewayType: GatewayTypes.Uav })
                 throw new AccessDeniedException("Cần một bộ thu UAV đang hoạt động.");
+            if (m.ExecutionMode != MissionExecutionMode.UAV_FLIGHT) throw new ConflictException("Nhiệm vụ mặt đất không có phiên khởi hành UAV.");
             if (request.PlanRevision != m.PlanRevision) throw new ConflictException("PLAN_CHANGED_DOWNLOAD_AGAIN");
             if (m.Status != MissionStatus.SCHEDULED || m.LaunchConsumedAt.HasValue)
                 return View(m); // A consumed launch is never returned as executable, even on retry.

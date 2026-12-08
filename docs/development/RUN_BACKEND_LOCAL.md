@@ -190,3 +190,43 @@ dotnet ef database update --project src/FarmMonitoring.Infrastructure --startup-
 ```
 
 Không chạy lệnh migration này khi `.env` hoặc biến môi trường có thể trỏ sang database thật mà chưa có backup và xác nhận.
+
+## 7. Kiểm chứng Ground Collection cục bộ
+
+Ground Collection dùng migration `20261208171148_GroundCollectionMission` và
+contract trong `docs/api/API.md`. Migration mặc định các mission đã tồn tại thành
+`UAV_FLIGHT`, lưu revision đã tải xuống và cho phép `started_at` của một kết quả
+SKIPPED chưa từng đọc sensor là null. Không downgrade khi còn lịch sử ground.
+
+Các lệnh đã dùng trong worktree backend (không dùng database production):
+
+```powershell
+dotnet test tests/FarmMonitoring.UnitTests/FarmMonitoring.UnitTests.csproj --filter 'FullyQualifiedName~GroundMissionRulesTests|FullyQualifiedName~MissionRulesTests|FullyQualifiedName~MissionTargetValidationTests|FullyQualifiedName~TelloMissionRulesTests|FullyQualifiedName~MissionLaunchRulesTests|FullyQualifiedName~LegacyOfflineHashTests' --nologo --verbosity quiet
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test-Postgres.ps1 -PostgresBin 'D:/IDECode/PostgreSQL/18/bin' -TestProject FarmMonitoring.IntegrationTests -Filter 'FullyQualifiedName~DeviceMissionTests' -LogName ground-device-regression.log
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test-Postgres.ps1 -PostgresBin 'D:/IDECode/PostgreSQL/18/bin' -TestProject FarmMonitoring.IntegrationTests -Filter 'FullyQualifiedName~DeviceMissionTests.Ground_' -LogName ground-final.log
+```
+
+`Test-Postgres.ps1` tạo cluster PostgreSQL mới trong `.local`, chọn cổng loopback
+riêng, dùng database kiểm thử và TestMailbox; dừng cluster khi kết thúc. Không chạy
+integration trực tiếp với connection string của stack đang vận hành.
+
+Đã xác minh lại 48/48 unit test trong nhóm nêu trên sau các chỉnh sửa cuối,
+không skip. Có 30/30 integration test DeviceMissionTests đạt ở lượt hồi quy trước
+các chỉnh sửa cuối về nullable SKIPPED,
+kết quả lần thử mới nhất và kiểm tra quyền thuê khi sync. Kết quả này không phải
+kết quả của toàn bộ integration suite. Nhóm Ground cuối chạy riêng sau các chỉnh
+sửa đó đạt **8/8**, không skip; log `.local/ground-final.log` ghi nhận Test Run
+Successful, tổng thời gian 1,67 phút. Hai ca bổ sung xác minh SUCCESS rồi FAILED
+cho mission FAILED, FAILED rồi SUCCESS cho mission COMPLETED khi có dữ liệu thật.
+
+Build của lượt Ground cuối: 0 warning, 0 error. EF `has-pending-model-changes`
+trên assembly vừa build xác nhận không có chênh lệch model/migration. Lệnh EF
+dùng môi trường Testing và connection string thiết kế trỏ loopback không hoạt
+động, không khởi động web host hoặc áp dụng migration vào database thật.
+
+Các test kiểm tra gateway/revision/lịch, đọc dữ liệu có timestamp nguồn trước
+mission, sync idempotent, kết quả SUCCESS/FAILED/TIMEOUT/SKIPPED, partial rejection,
+thu hồi registration, hoàn thành và mất ACK. Route launch/consume, telemetry UAV
+và hoàn thành thủ công bị từ chối cho ground. Test không điều khiển ESP8266, Pi
+hoặc UAV thật; chưa xác minh độ ổn định mạng/phần cứng hay end-to-end trên thiết bị.
+Không chạy GitHub Actions, không push, không thay đổi database production.

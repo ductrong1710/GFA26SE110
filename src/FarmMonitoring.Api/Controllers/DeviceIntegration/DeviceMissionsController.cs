@@ -30,14 +30,20 @@ public sealed class DeviceMissionsController(DeviceMissionService missions, Miss
     public async Task<ActionResult<ApiResponse<DeviceMissionResponse?>>> Next(int gatewayId, CancellationToken ct) =>
         Ok(ApiResponse<DeviceMissionResponse?>.Ok(await missions.GetNextForGatewayAsync(gatewayId, Gateway, ct)));
     [HttpPost("{missionId:int}/downloaded")]
-    public async Task<ActionResult<ApiResponse<DeviceMissionStateResponse>>> Downloaded(int gatewayId, int missionId, CancellationToken ct) =>
-        Ok(ApiResponse<DeviceMissionStateResponse>.Ok(await missions.MarkDownloadedAsync(gatewayId, Gateway, missionId, ct)));
+    public async Task<ActionResult<ApiResponse<DeviceMissionStateResponse>>> Downloaded(int gatewayId, int missionId, CancellationToken ct, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] DeviceMissionRevisionRequest? request = null) =>
+        Ok(ApiResponse<DeviceMissionStateResponse>.Ok(await missions.MarkDownloadedAsync(gatewayId, Gateway, missionId, ct, request)));
+    [HttpGet("{missionId:int}")]
+    public async Task<ActionResult<ApiResponse<DeviceMissionStateResponse>>> State(int gatewayId, int missionId, CancellationToken ct) =>
+        Ok(ApiResponse<DeviceMissionStateResponse>.Ok(await missions.GetStateAsync(gatewayId, Gateway, missionId, ct)));
+    [HttpPost("{missionId:int}/ground/start")]
+    public async Task<ActionResult<ApiResponse<DeviceMissionStateResponse>>> StartGround(int gatewayId, int missionId, DeviceMissionRevisionRequest request, CancellationToken ct) =>
+        Ok(ApiResponse<DeviceMissionStateResponse>.Ok(await missions.StartGroundAsync(gatewayId, Gateway, missionId, request, ct)));
     [HttpPost("{missionId:int}/start")]
     public async Task<ActionResult<ApiResponse<DeviceMissionStateResponse>>> Start(int gatewayId, int missionId, CancellationToken ct) =>
         Ok(ApiResponse<DeviceMissionStateResponse>.Ok(await missions.StartAsync(gatewayId, Gateway, missionId, ct)));
     [HttpPost("{missionId:int}/complete")]
-    public async Task<ActionResult<ApiResponse<DeviceMissionStateResponse>>> Complete(int gatewayId, int missionId, CancellationToken ct) =>
-        Ok(ApiResponse<DeviceMissionStateResponse>.Ok(await missions.CompleteAsync(gatewayId, Gateway, missionId, ct)));
+    public async Task<ActionResult<ApiResponse<DeviceMissionStateResponse>>> Complete(int gatewayId, int missionId, CancellationToken ct, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] DeviceMissionRevisionRequest? request = null) =>
+        Ok(ApiResponse<DeviceMissionStateResponse>.Ok(await missions.CompleteAsync(gatewayId, Gateway, missionId, ct, request)));
     [HttpPost("{missionId:int}/fail")]
     public async Task<ActionResult<ApiResponse<DeviceMissionStateResponse>>> Fail(int gatewayId, int missionId, DeviceMissionFailureRequest request, CancellationToken ct) =>
         Ok(ApiResponse<DeviceMissionStateResponse>.Ok(await missions.FailAsync(gatewayId, Gateway, missionId, request, ct)));
