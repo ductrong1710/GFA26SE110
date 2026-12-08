@@ -12,6 +12,8 @@ import '../styles/app-shell.css'
 import '../styles/app-tokens.css'
 
 const mobileQuery = '(max-width: 1023px)'
+const rentalSettingsPaths = new Set(['/app/system/company', '/app/system/contract-terms'])
+const rentalSettingsBoundaryKey = '/app/system/rental-settings'
 
 export default function AppShell() {
   const { activeRole, can } = useAuth()
@@ -26,6 +28,7 @@ export default function AppShell() {
   const menuButtonRef = useRef(null)
   const mainRef = useRef(null)
   const location = useLocation()
+  const previousPathnameRef = useRef(location.pathname)
   const [lastLocationKey, setLastLocationKey] = useState(location.key)
   // Reset transient drawer state on navigation without remounting the shell.
   if (lastLocationKey !== location.key) {
@@ -45,7 +48,10 @@ export default function AppShell() {
   }, [])
 
   useEffect(() => {
-    mainRef.current?.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+    const previous = previousPathnameRef.current
+    const keepSettingsPosition = rentalSettingsPaths.has(previous) && rentalSettingsPaths.has(location.pathname)
+    if (!keepSettingsPosition) mainRef.current?.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+    previousPathnameRef.current = location.pathname
   }, [location.key])
 
   useEffect(() => {
@@ -81,7 +87,7 @@ export default function AppShell() {
       <div className="app-breadcrumb-slot" ref={setBreadcrumbTarget} />
       <main ref={mainRef} id="app-main" className="app-main" tabIndex={-1}>
         <ApiState key={real.key} loading={real.loading} error={real.error} reload={real.reload} />
-        <AppPageBoundary key={`${location.pathname}:${activeRole}`}>
+        <AppPageBoundary key={`${rentalSettingsPaths.has(location.pathname) ? rentalSettingsBoundaryKey : location.pathname}:${activeRole}`}>
           <BreadcrumbTarget.Provider value={breadcrumbTarget}>
             <Outlet context={{ currentFarm, selectFarm: setFarmId, farmWorkspace, changeFarmRecord }} />
           </BreadcrumbTarget.Provider>

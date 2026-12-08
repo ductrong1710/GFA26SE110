@@ -1,4 +1,5 @@
-.admin-dashboard, .farms-page { display: grid; gap: 24px; max-width: 1600px; margin: 0 auto; }
+.admin-dashboard, .farms-page { display: grid; gap: 20px; max-width: 1600px; margin: 0 auto; }
+.farms-page { --farm-detail-gap: 14px; }
 .admin-scope-note { margin: -8px 0 0; color: var(--ui-muted); font-size: 12px; }
 .admin-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
 .admin-kpis .app-ui-stat-card { --ui-card-padding: 18px; box-shadow: var(--ui-shadow-sm); }
@@ -43,6 +44,21 @@
 .farm-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin: 0; }
 .farm-detail-grid dt { color: var(--ui-muted); font-size: 12px; margin-bottom: 6px; }
 .farm-detail-grid dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.farms-page .app-ui-data-table tr[data-clickable] { cursor: pointer; }
+.farms-page .farm-table-name { color: var(--ui-primary); font-weight: 650; }
+.farms-page .app-ui-data-table td { vertical-align: middle; }
+.farms-page .farm-table-view-button { min-height: 34px; padding: 6px 11px; white-space: nowrap; }
+.farm-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: var(--farm-detail-gap); }
+.farm-summary-grid > div { min-width: 0; display: grid; gap: 4px; padding: 11px 13px; border: 1px solid var(--ui-border); border-radius: 9px; background: var(--ui-surface-muted, #f7faf8); }
+.farm-summary-grid span { color: var(--ui-muted); font-size: 12px; }
+.farm-summary-grid strong { color: var(--ui-text); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.farm-boundary-note { margin: 0 0 var(--farm-detail-gap); color: var(--ui-muted); font-size: 13px; }
+.farm-report-hint { margin: 0; color: var(--ui-muted); font-size: 13px; line-height: 1.6; }
+.farm-detail-grid { gap: 14px 24px; }
+.farm-report-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.farm-report-list > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--ui-border); }
+.farm-report-list > li:last-child { padding-bottom: 0; border-bottom: 0; }
+.farm-owner-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .farm-zone-map { background: #f4f6ee; border: 1px solid #e3e9df; border-radius: 12px; padding: 8px; }
 .farm-zone-map svg { display: block; width: 100%; height: auto; }
 .farm-zone-map p { margin: 4px 10px 10px; color: var(--ui-muted); font-size: 11px; }
@@ -69,7 +85,7 @@
 .farm-form-error { margin: 0 24px 20px; padding: 12px; color: var(--ui-danger); background: var(--ui-danger-bg); border-radius: 8px; }
 @media (max-width: 1300px) { .admin-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .farms-layout { grid-template-columns: 240px minmax(0, 1fr); } }
 @media (max-width: 900px) { .farms-layout { grid-template-columns: minmax(0, 1fr); } .farm-hierarchy nav { max-height: 300px; overflow: auto; } }
-@media (max-width: 700px) { .admin-grid { grid-template-columns: minmax(0, 1fr); } .admin-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .farm-detail-grid { grid-template-columns: minmax(0, 1fr); } .admin-user-activity li { flex-wrap: wrap; } .admin-user-activity time { margin-left: 50px; } }
+@media (max-width: 700px) { .admin-grid { grid-template-columns: minmax(0, 1fr); } .admin-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .farm-detail-grid { grid-template-columns: minmax(0, 1fr); } .farm-summary-grid { grid-template-columns: minmax(0, 1fr); } .farm-report-list > li { align-items: flex-start; flex-direction: column; } .admin-user-activity li { flex-wrap: wrap; } .admin-user-activity time { margin-left: 50px; } }
 @media (max-width: 420px) { .farm-form-pair { grid-template-columns: minmax(0, 1fr); } .farm-dialog-fields, .farm-dialog header, .farm-dialog footer { padding: 16px; } }
 
 .admin-history { list-style: none; padding: 0; max-height: 20rem; overflow: auto; }
