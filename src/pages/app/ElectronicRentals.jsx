@@ -25,7 +25,7 @@ const root = '/api/electronic-rentals'
 const path = '/app/rental-contracts/electronic'
 const actionButton = 'app-ui-button'
 const primaryButton = actionButton + ' app-ui-button--primary'
-const consent = 'Tôi xác nhận đã đọc, hiểu và đồng ý với toàn bộ nội dung và điều khoản của hợp đồng thuê thiết bị.'
+const consent = 'Tôi xác nhận đã đọc, hiểu và đồng ý với toàn bộ nội dung và các điều khoản của hợp đồng thuê thiết bị.'
 const labels = {
   WAITING_TENANT: 'Cần bổ sung thông tin bên thuê', WAITING_TENANT_REVIEW: 'Chờ duyệt thông tin', TENANT_RETURNED: 'Cần chỉnh sửa thông tin',
   WAITING_DOCUMENT: 'Chờ phát hành hợp đồng', WAITING_SIGNATURE: 'Chờ xác nhận hợp đồng',
@@ -344,7 +344,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
         </dl>
         {!cancelled && !row.acceptanceId && !row.balanceVerifiedAt && row.balanceVnd > 0 && <p>Thanh toán tiền thuê còn lại sau khi nghiệm thu lắp đặt.</p>}
         {row.acceptanceId && row.jobId && <Link to={'/app/installation-jobs/' + row.jobId + '/acceptance?round=' + row.acceptanceId}>Xem biên bản nghiệm thu</Link>}
-        {row.activatedAt && <div className="rental-finance">
+        {row.activatedAt && <div className="rental-finance rental-activation-dates">
           <div><strong>Ngày kích hoạt hợp đồng</strong><p>{displayVietnameseTime(row.activatedAt)}</p></div>
           <div><strong>Hết hạn toàn nông trại</strong><p>{displayVietnameseTime(row.farmEndsAt)}</p></div>
           <div><strong>Bảo hành đến</strong><p>{displayVietnameseTime(row.warrantyEndsAt)}</p></div>

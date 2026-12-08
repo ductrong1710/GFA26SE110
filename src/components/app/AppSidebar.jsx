@@ -23,7 +23,7 @@ export default function AppSidebar({ sidebarRef, mobile, open, onClose }) {
     aria-modal={mobile && open ? true : undefined} aria-label="Điều hướng không gian làm việc">
     <div className="app-sidebar-brand">
       <Link to="/app/dashboard" className="app-brand" onClick={onClose} aria-label="Tổng quan Smart Farm">
-        <span className="app-brand-mark" aria-hidden="true"><i /><i /><i /></span>
+        <span className="app-brand-mark app-brand-mark-image" aria-hidden="true"><img src="/images/smartfarm-logo.png" alt="" /></span>
         <span>Smart Farm<small>MẠNG LƯỚI NÔNG TRẠI</small></span>
       </Link>
       <button type="button" className="app-icon-button app-sidebar-close" onClick={onClose} aria-label="Đóng thanh điều hướng"><AppIcon name="close" /></button>
