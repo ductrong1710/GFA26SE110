@@ -4,6 +4,8 @@
 .rental-settings-wide { grid-column: 1 / -1; }
 .rental-settings-brand { display: inline-flex; gap: .75rem; align-items: center; }
 .rental-settings-brand .app-brand-mark { width: 26px; height: 26px; }
+.rental-settings-brand .app-brand-mark-image { flex-basis: 26px; }
+.rental-settings-brand .app-brand-mark-image img { left: -6.5px; width: 39px; height: 26px; }
 .rental-terms-section { margin-top: .625rem; overflow: hidden; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-surface, #fff); }
 .rental-terms-section summary { display: flex; min-height: 3rem; align-items: flex-start; gap: .625rem; padding: .875rem 1rem; cursor: pointer; font-weight: 600; line-height: 1.5; list-style: none; }
 .rental-terms-section summary::-webkit-details-marker { display: none; }

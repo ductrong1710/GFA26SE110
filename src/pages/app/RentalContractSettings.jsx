@@ -109,7 +109,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
     </SectionCard>
     {editing ? <form className="rental-contract-settings" onSubmit={save}>
       {(companyPage || !version) && <SectionCard title={<span className="rental-settings-brand">
-        <span className="app-brand-mark" aria-hidden="true"><i /><i /><i /></span>Thông tin doanh nghiệp</span>}>
+        <span className="app-brand-mark app-brand-mark-image" aria-hidden="true"><img src="/images/smartfarm-logo.png" alt="" /></span>Thông tin doanh nghiệp</span>}>
         <fieldset disabled={saving} className="rental-settings-fields">
           {companyFields.map(([key, label, wide]) => <label key={key} className={wide ? 'rental-settings-wide' : undefined}>
             {label}<input required maxLength={300} value={draft[key]} onChange={event => update(key, event.target.value)} />
