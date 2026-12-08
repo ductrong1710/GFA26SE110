@@ -316,7 +316,8 @@ public sealed partial class InstallationFieldRepository
             node = new SensorNode
             {
                 DeviceCode = hardware, Name = hardware, ZoneId = zoneId, IsActive = true, Status = "OFFLINE",
-                Latitude = setup.Latitude, Longitude = setup.Longitude, CreatedAt = now,
+                // Keep the official map position unchanged until Admin approves the field report.
+                Latitude = null, Longitude = null, CreatedAt = now,
                 PendingRentalSupplementId = supplement, PendingCropConversionId = conversion
             };
             db.SensorNodes.Add(node);
