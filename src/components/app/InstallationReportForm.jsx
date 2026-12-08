@@ -36,7 +36,7 @@ export default function InstallationReportForm({ job, onSaved }) {
       {draft.devices.map((device, index) => <fieldset key={device.id} className="management-form"><legend>{device.code} · {device.name}</legend>
         <label>Vị trí lắp đặt của {device.code}<textarea required maxLength={1000} {...deviceField(index, 'installationLocation')} /></label>
         {[['accessoriesChecked', 'Phụ kiện'], ['connectivityPassed', 'Kết nối'], ['operationPassed', 'Vận hành']].map(([key, label]) =>
-          <label key={key}>{label} for {device.code}<select required {...deviceField(index, key)}><option value="">Chọn kết quả</option><option value="true">Đạt</option><option value="false">Thất bại</option></select></label>)}
+          <label key={key}>{label} cho {device.code}<select required {...deviceField(index, key)}><option value="">Chọn kết quả</option><option value="true">Đạt</option><option value="false">Thất bại</option></select></label>)}
         <label>Minh chứng kiểm tra của {device.code}<textarea required maxLength={2000} {...deviceField(index, 'testResults')} /></label>
       </fieldset>)}
       <label>Ghi chú lắp đặt và bàn giao<textarea required maxLength={4000} value={draft.notes} onChange={event => setDraft({ ...draft, notes: event.target.value })} /></label>

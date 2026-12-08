@@ -3,5 +3,5 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   plugins: [react()],
-  test: { include: ['tests/**/*.test.jsx'], environment: 'jsdom', pool: 'vmThreads', maxWorkers: 1 },
+  test: { include: ['tests/**/*.test.jsx'], environment: 'jsdom', pool: 'forks', maxWorkers: 1 },
 })

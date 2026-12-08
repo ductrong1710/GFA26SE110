@@ -7,9 +7,9 @@ import { displayVietnameseTime as time, parseVietnamDateTime } from '../../utils
 
 const statuses = { SCHEDULED: 'Đã lên lịch', RUNNING: 'Đang bay', COMPLETED: 'Đã có kết quả Mission',
   FAILED: 'Bay kiểm tra thất bại', CANCELLED: 'Đã hủy' }
-const launchStates = { AWAITING_CONFIRMATION: 'Gateway chờ xác nhận an toàn', WAITING_FOR_TIME: 'Chờ giờ bay',
-  READY_TO_START: 'Gateway đã sẵn sàng', START_ACCEPTED: 'Gateway đã nhận lệnh', MISSED: 'Đã quá cửa sổ cất cánh',
-  WAITING_FOR_GATEWAY: 'Chờ Gateway tải kế hoạch' }
+const launchStates = { AWAITING_CONFIRMATION: 'Bộ thu chờ xác nhận an toàn', WAITING_FOR_TIME: 'Chờ giờ bay',
+  READY_TO_START: 'Bộ thu đã sẵn sàng', START_ACCEPTED: 'Bộ thu đã nhận lệnh', MISSED: 'Đã quá cửa sổ cất cánh',
+  WAITING_FOR_GATEWAY: 'Chờ bộ thu tải kế hoạch' }
 
 function FlightPlan({ row, zone, path, reload }) {
   const query = useApiQuery(path + '/flight-equipment/' + zone.zoneId, signal =>

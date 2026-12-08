@@ -23,12 +23,12 @@ test('activates the public Farm rental, declines a supplement, repairs a device,
   await admin.getByLabel('Email', { exact: true }).fill(process.env.SEED_ADMIN_EMAIL)
   await admin.locator('input[name=password]').fill(process.env.SEED_ADMIN_PASSWORD)
   await admin.locator('button[type=submit]').click()
-  const search = admin.getByRole('searchbox', { name: 'Search workspace pages' })
+  const search = admin.getByRole('searchbox', { name: 'Tìm kiếm trang trong không gian làm việc' })
   await search.fill('no-such-page-908')
-  await expect(admin.getByRole('search').getByRole('status')).toHaveText('No results found.')
+  await expect(admin.getByRole('search').getByRole('status')).toHaveText('Không tìm thấy kết quả.')
   await search.press('Escape')
   await importWorkbook(admin, testInfo)
-  await admin.getByRole('button', { name: /^Account:/ }).click()
+  await admin.getByRole('button', { name: /^Tài khoản / }).click()
   await admin.getByRole('link', { name: 'Nội dung trang chủ' }).click()
   const title = 'Cảm biến độ ẩm vườn'
   const sku = 'PUBLIC-SOIL-' + Date.now()
@@ -177,7 +177,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
     await aeContext.route(url => url.origin !== new URL(baseURL).origin, route => route.abort())
     const ae = await aeContext.newPage()
     await admin.goto(detail + '?section=assignment')
-    await admin.getByRole('button', { name: 'Phân công', exact: true }).click()
+    await admin.getByRole('button', { name: 'Phân công AE', exact: true }).click()
     const assignment = admin.getByRole('dialog')
     await assignment.getByRole('radio', { name: new RegExp(staff.fullName) }).check()
     await assignment.getByRole('button', { name: 'Phân công', exact: true }).click()
@@ -324,13 +324,23 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       },
     }, 'PUT')
     const unusedPoints = new Set(survey.proposedDevicePoints)
+    const farmCorners = survey.boundary.coordinates[0].slice(0, -1)
+    expect(farmCorners).toHaveLength(3)
+    const [farmLongitude, farmLatitude] = farmCorners[0].map((_, axis) =>
+      farmCorners.reduce((sum, point) => sum + point[axis], 0) / farmCorners.length)
+    expect(work.canConfigureFarm).toBe(true)
     const hardware = new Map()
     for (const device of work.devices) {
       if (device.lineId == null) continue
-      const point = [...unusedPoints].find(candidate => candidate.proposalLineId === device.lineId)
-      expect(point).toBeTruthy()
-      unusedPoints.delete(point)
       const role = device.deploymentRole
+      const isFarm = device.equipmentScope === 'FARM'
+      const point = isFarm ? null : [...unusedPoints].find(candidate =>
+        candidate.proposalLineId === device.lineId && candidate.zoneId === device.zoneId)
+      if (isFarm) expect(['UAV', 'UAV_GATEWAY']).toContain(role)
+      else {
+        expect(point, 'Each Zone serial must match its approved placement point').toBeTruthy()
+        unusedPoints.delete(point)
+      }
       const kind = role === 'UAV' ? 'uav' : role === 'SENSOR' ? 'sensor' : 'gateway'
       if (kind === 'uav') {
         hardware.set(device.serialId, await write(adminAccount, '/uavs', {
@@ -344,12 +354,32 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       await write(technician, field + '/devices/' + device.serialId, {
         expectedRevision: (await read(technician, field)).revision, kind,
         hardwareCode: kind === 'sensor' ? null : device.serial,
-        latitude: point.latitude, longitude: point.longitude, proposedPointKey: point.key, functionalCheck: false,
+        latitude: isFarm ? role === 'UAV' ? farmLatitude : null : point.latitude,
+        longitude: isFarm ? role === 'UAV' ? farmLongitude : null : point.longitude,
+        proposedPointKey: point?.key ?? null, functionalCheck: false,
       }, 'PUT')
     }
     const placed = await read(technician, field)
-    expect(placed.devices.filter(device => device.lineId != null)).toHaveLength(7)
-    expect(placed.devices.filter(device => device.lineId != null).every(device => device.positionConfirmed && device.proposedPointKey)).toBe(true)
+    const assignedDevices = placed.devices.filter(device => device.lineId != null)
+    expect(assignedDevices).toHaveLength(7)
+    expect(assignedDevices.every(device => device.positionConfirmed)).toBe(true)
+    expect(unusedPoints.size).toBe(0)
+    const zoneDevices = assignedDevices.filter(device => device.equipmentScope === 'ZONE')
+    expect(zoneDevices).toHaveLength(5)
+    for (const device of zoneDevices) {
+      const point = survey.proposedDevicePoints.find(candidate => candidate.key === device.proposedPointKey)
+      expect(point).toMatchObject({ proposalLineId: device.lineId, zoneId: device.zoneId })
+      expect(device.latitude).toBeCloseTo(point.latitude, 6)
+      expect(device.longitude).toBeCloseTo(point.longitude, 6)
+    }
+    const farmDevices = assignedDevices.filter(device => device.equipmentScope === 'FARM')
+    expect(farmDevices.map(device => device.deploymentRole).sort()).toEqual(['UAV', 'UAV_GATEWAY'])
+    expect(farmDevices.every(device => device.proposedPointKey == null)).toBe(true)
+    const farmUav = farmDevices.find(device => device.deploymentRole === 'UAV')
+    expect(farmUav.latitude).toBeCloseTo(farmLatitude, 6)
+    expect(farmUav.longitude).toBeCloseTo(farmLongitude, 6)
+    expect(farmDevices.find(device => device.deploymentRole === 'UAV_GATEWAY'))
+      .toMatchObject({ latitude: null, longitude: null })
     expect(placed.canComplete).toBe(false)
     const gatewayCredentials = await testAndActivateFarm({ api, request, data, read, write, auth, adminAccount, technician, owner, field,
       image, placed, hardware, job, contract, paymentReference: consultationId,
@@ -406,7 +436,7 @@ async function verifyRentalRenewal({ api, request, data, read, admin, adminAccou
   const before = await read(owner, contract)
   const initialZone = before.zonePeriods.find(zone => zone.zoneId === zoneId)
   await ownerPage.goto(screen)
-  const renewal = ownerPage.getByRole('heading', { name: 'Gia hạn thuê theo Zone' })
+  const renewal = ownerPage.getByRole('heading', { name: 'Gia hạn thuê theo khu vực' })
   await expect(renewal).toBeVisible()
   await ownerPage.getByRole('button', { name: 'Gia hạn ngay' }).click()
   await ownerPage.getByRole('dialog').getByLabel('Thời lượng gia hạn').fill('1')
@@ -419,7 +449,7 @@ async function verifyRentalRenewal({ api, request, data, read, admin, adminAccou
   await ownerPage.reload()
   await ownerPage.getByRole('button', { name: 'Xác nhận báo giá' }).click()
   await ownerPage.getByRole('dialog').getByRole('button', { name: 'Xác nhận' }).click()
-  await expect(ownerPage.getByRole('link', { name: 'Mở link PayOS' })).toBeVisible()
+  await expect(ownerPage.getByRole('link', { name: 'Mở liên kết PayOS' })).toBeVisible()
   const payment = (await read(owner, path)).requests[0]
   const link = new URL(payment.checkoutUrl)
   expect(link.hostname).toBe('payos.invalid')
@@ -439,8 +469,12 @@ async function verifyRentalRenewal({ api, request, data, read, admin, adminAccou
   expect(Date.parse(updated.zonePeriods.find(zone => zone.zoneId === zoneId).endsAt)).toBeGreaterThan(Date.parse(initialZone.endsAt))
   expect(updated.zonePeriods.filter(zone => zone.zoneId !== zoneId)).toEqual(before.zonePeriods.filter(zone => zone.zoneId !== zoneId))
   await ownerPage.reload()
-  await ownerPage.locator('#rental-renewals summary').click()
-  await expect(ownerPage.getByRole('button', { name: 'Xem phụ lục' })).toBeVisible()
+  const completedRenewal = ownerPage.locator('#rental-renewals details').filter({
+    has: ownerPage.locator('summary').filter({ hasText: new RegExp('^#' + payment.id + ' ·') }),
+  })
+  await expect(completedRenewal).toBeVisible()
+  if (!(await completedRenewal.evaluate(element => element.open))) await completedRenewal.locator('summary').click()
+  await expect(completedRenewal.getByRole('button', { name: 'Xem phụ lục' })).toBeVisible()
   for (const width of [390, 768, 1440]) {
     await ownerPage.setViewportSize({ width, height: 940 })
     await renewal.scrollIntoViewIfNeeded()
@@ -459,7 +493,7 @@ async function verifyAssistedRenewal({ api, request, data, read, admin, adminAcc
   await ownerPage.clock.setFixedTime(now)
   const screen = '/app/rental-contracts/electronic/' + contract.split('/').at(-1) + '?renewZone=' + expired.zoneId
   await ownerPage.goto(screen, { waitUntil: 'domcontentloaded' })
-  await expect(ownerPage.getByRole('heading', { name: 'Gia hạn thuê theo Zone' })).toBeVisible()
+  await expect(ownerPage.getByRole('heading', { name: 'Gia hạn thuê theo khu vực' })).toBeVisible()
   await expect(ownerPage.getByRole('button', { name: 'Hỗ trợ gia hạn sau hạn' })).toHaveCount(0)
   await admin.goto(screen, { waitUntil: 'domcontentloaded' })
   await admin.getByRole('button', { name: 'Hỗ trợ gia hạn sau hạn' }).click()
@@ -467,8 +501,8 @@ async function verifyAssistedRenewal({ api, request, data, read, admin, adminAcc
   await dialog.getByLabel('Thời lượng gia hạn').fill('1')
   await dialog.getByLabel('Đơn vị').selectOption('days')
   await dialog.getByLabel('Lý do').fill('Customer accepted the assisted renewal.')
-  await dialog.getByRole('button', { name: 'Tạo yêu cầu và link 24 giờ' }).click()
-  await expect(admin.getByRole('link', { name: 'Mở link PayOS' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Tạo yêu cầu và liên kết 24 giờ' }).click()
+  await expect(admin.getByRole('link', { name: 'Mở liên kết PayOS' })).toBeVisible()
   const payment = (await read(adminAccount, path)).requests.find(row => row.zoneId === expired.zoneId)
   expect(payment.assisted).toBe(true)
   expect(Date.parse(payment.deadlineAt) - now.getTime()).toBe(24 * 60 * 60 * 1000)

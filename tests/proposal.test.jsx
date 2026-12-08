@@ -58,7 +58,7 @@ it.each([true, false])('submits the confirmed installation dossier (linked custo
   })
   render(<ProposalPanel consultationId={42} editable linked={linked} customerName="Garden owner" customerEmail="owner@example.com" />)
   fireEvent.click(await screen.findByRole('button', { name: 'Xem phiên bản phương án 1' }))
-  for (const [button, evidence] of [['Ghi nhận khách hàng xác nhận phương án', 'Customer accepted by phone'], ['Ghi nhận xác nhận tiền đặt cọc bên ngoài hệ thống', 'Bank receipt REF-42']]) {
+  for (const [button, evidence] of [['Ghi nhận khách hàng xác nhận phương án', 'Customer accepted by phone'], ['Ghi nhận xác nhận tiền cọc bên ngoài hệ thống', 'Bank receipt REF-42']]) {
     const action = await screen.findByRole('button', { name: button })
     fireEvent.change(screen.getByLabelText('Minh chứng hoặc mã tham chiếu xác nhận'), { target: { value: evidence } })
     fireEvent.click(action)
@@ -73,6 +73,7 @@ it.each([true, false])('submits the confirmed installation dossier (linked custo
     method: 'POST', toastMessage: 'Đã gửi yêu cầu lắp đặt.', body: { expectedRevision: 1, note: 'Receipt attached', ...(!linked && { customer: { fullName: 'Garden owner', email: 'owner@example.com' } }), bills: [expect.objectContaining({ contentType: 'image/png' })] },
   }))
   expect(await screen.findByText('Đã gửi hồ sơ #7 để quản trị viên duyệt.')).toBeTruthy()
+  expect(request).toHaveBeenCalledWith('/api/consultations/42/proposals/7/confirm-plan', { method: 'POST', body: { note: 'Customer accepted by phone' } })
   expect(request).toHaveBeenCalledWith('/api/consultations/42/proposals/7/confirm-deposit', { method: 'POST', body: { note: 'Bank receipt REF-42' } })
 })
 

@@ -30,7 +30,7 @@ export async function verifyInstallationReturnVisit({ api, request, data, read, 
     const screen = '/app' + field.replace('/field-work', '') + '?work=issues'
     await page.goto(screen)
     const picker = page.getByRole('list', { name: 'Thiết bị cần xử lý' })
-    await page.getByLabel('Zone kiểm thử').selectOption(String(companion.configuration.zoneId))
+    await page.getByLabel('Khu vực kiểm thử').selectOption(String(companion.configuration.zoneId))
     const deviceCard = picker.getByRole('button').filter({ hasText: repair.serial })
     await expect(deviceCard.locator('img')).toBeVisible()
     await deviceCard.click()

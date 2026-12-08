@@ -4,6 +4,7 @@ import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { displayVietnameseTime as time, parseVietnamDateTime, vietnamDateTimeInput } from '../../utils/display'
 import { actualDuration, appointmentCountdown, arrivalTiming, departureTone } from '../../utils/siteVisitTime'
+import { loadPlacementDraft, savePlacementDraft, clearPlacementDraft } from './installationPlacementDraft'
 import ApiState from './ApiState'
 import CatalogProductImage from './CatalogProductImage'
 import EvidenceImages from './EvidenceImages'
@@ -29,11 +30,11 @@ const actions = {
   depart: 'Bắt đầu di chuyển', arrive: 'Xác nhận đến nơi', 'start-installation': 'Bắt đầu lắp đặt',
   'start-return': 'Bắt đầu quay về', 'finish-return': 'Xác nhận đã về trụ sở',
 }
-const reportStatus = { PENDING: 'Chờ Admin xử lý', APPROVED: 'Đã xác nhận', RETURNED: 'Cần chỉnh sửa' }
+const reportStatus = { PENDING: 'Chờ quản trị viên xử lý', APPROVED: 'Đã xác nhận', RETURNED: 'Cần chỉnh sửa' }
 const button = 'app-ui-button'
 const primary = button + ' app-ui-button--primary'
 
-export default function InstallationFieldWork({ job, onChanged, defaultWork = 'progress', progressOnly = false, workspace = false, placementSerialId }) {
+export default function InstallationFieldWork({ job, onChanged, defaultWork = 'progress', progressOnly = false, workspace = false, placementSerialId, placementDraftKey }) {
   const path = '/api/installation-jobs/' + job.id + '/field-work'
   const jobLink = '/app/installation-jobs/' + job.id
   const devicesLink = jobLink + '?work=devices'
@@ -81,16 +82,17 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     })
   }
 
-  async function change(pathname, data = {}, method = 'POST') {
+  async function change(pathname, data = {}, method = 'POST', expectedRevision = dialog?.revision ?? view.revision) {
     if (pending) return
     setPending(true)
     setError('')
     try {
       const confirmingReplacement = dialog?.type === 'setup' && replacement?.replacementSerialId === dialog.data?.serialId
       await api.request(path + pathname, {
-        method, retry: false, toast: !confirmingReplacement, body: { ...data, expectedRevision: dialog?.revision ?? view.revision },
+        method, retry: false, toast: !confirmingReplacement, body: { ...data, expectedRevision },
       })
       if (placementSerialId != null) {
+        clearPlacementDraft(placementDraftKey)
         navigate(devicesLink, { replace: true })
         return
       }
@@ -158,8 +160,8 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         : needsBoundary && !boundary ? <section className="installation-workspace-panel">
           <p role="status">Cần hoàn tất và lưu ranh giới thực đo của {isFarm ? 'Farm' : 'Zone này'} trước khi xác nhận vị trí thiết bị.</p>
           <Link className={button} to={workspaceLink}>Mở trang đo ranh giới</Link>
-        </section> : <FieldDialog inline dialog={{ type: 'setup', data: device }} view={actualView}
-          {...{ pending, error, change }} close={() => navigate(devicesLink)} />}
+        </section> : <FieldDialog key={placementDraftKey} inline draftKey={placementDraftKey} dialog={{ type: 'setup', data: device }} view={actualView}
+          {...{ pending, error, change }} close={() => { clearPlacementDraft(placementDraftKey); navigate(devicesLink) }} />}
     </div>
   }
 
@@ -773,20 +775,22 @@ function SpareSummary({ devices }) {
   </li>)}</ul> : <p>Không có thiết bị dự phòng còn dư.</p>
 }
 
-function FieldDialog({ dialog, view, change, close, pending, error, inline = false }) {
+function FieldDialog({ dialog, view, change, close, pending, error, inline = false, draftKey }) {
   const { type, data } = dialog
+  const [placementDraft] = useState(() => draftKey ? loadPlacementDraft(draftKey) : null)
+  const [placementRevision] = useState(placementDraft?.revision ?? view.revision)
   const draft = type === 'report' ? view.draft : null
   const [images, setImages] = useState(draft?.images ?? [])
   const [readingImages, setReadingImages] = useState(false)
   const [reason, setReason] = useState(draft?.reason ?? '')
-  const [notes, setNotes] = useState(draft?.notes ?? data?.notes ?? '')
+  const [notes, setNotes] = useState(placementDraft?.notes ?? draft?.notes ?? data?.notes ?? '')
   const [date, setDate] = useState(vietnamDateTimeInput(draft?.proposedReturnVisitAt))
   const [cropActions, setCropActions] = useState(() => Object.fromEntries(
     (draft?.cropActions ?? []).map(item => [item.setupId, item])))
   const [preview, setPreview] = useState(false)
   const [replacement, setReplacement] = useState('')
-  const [point, setPoint] = useState({ latitude: data?.latitude ?? '', longitude: data?.longitude ?? '' })
-  const [proposedPointKey, setProposedPointKey] = useState(data?.proposedPointKey ?? '')
+  const [point, setPoint] = useState(placementDraft?.point ?? { latitude: data?.latitude ?? '', longitude: data?.longitude ?? '' })
+  const [proposedPointKey, setProposedPointKey] = useState(placementDraft?.proposedPointKey ?? data?.proposedPointKey ?? '')
   const isFarm = data?.equipmentScope === 'FARM'
   const mountedGateway = isFarm && data?.deploymentRole === 'UAV_GATEWAY'
   const allPoints = view.surveyGeometry?.proposedDevicePoints ?? []
@@ -794,25 +798,29 @@ function FieldDialog({ dialog, view, change, close, pending, error, inline = fal
   const plannedPoints = linePoints.filter(item => !view.devices.some(device => device.serialId !== data?.serialId &&
     device.lineId === item.proposalLineId && device.proposedPointKey === item.key))
   const planned = plannedPoints.find(item => item.key === proposedPointKey)
-  const [rawGps, setRawGps] = useState(data?.rawGpsLatitude == null ? null :
+  const [rawGps, setRawGps] = useState(placementDraft ? placementDraft.rawGps : data?.rawGpsLatitude == null ? null :
     { latitude: data.rawGpsLatitude, longitude: data.rawGpsLongitude })
-  const [positionReason, setPositionReason] = useState(data?.positionAdjustmentReason ?? '')
-  const [hardware, setHardware] = useState(data?.hardwareCode ?? '')
+  const [positionReason, setPositionReason] = useState(placementDraft?.positionReason ?? (data?.positionAdjustmentReason ?? ''))
+  const [hardware, setHardware] = useState(placementDraft?.hardware ?? (data?.hardwareCode ?? ''))
   const selectSensorGateway = inline && type === 'setup' && data?.deploymentRole === 'SENSOR_GATEWAY'
-  const [physicalSerialId, setPhysicalSerialId] = useState(() => data?.positionConfirmed ? String(data.serialId) : '')
+  const [physicalSerialId, setPhysicalSerialId] = useState(() => placementDraft?.physicalSerialId ?? (data?.positionConfirmed ? String(data.serialId) : ''))
   const physicalOptions = selectSensorGateway ? [data, ...(!data.positionConfirmed ? view.devices.filter(device =>
     device.lineId == null && device.typeId === data.typeId && !view.faults.some(fault =>
       fault.serialId === device.serialId || fault.replacementSerialId === device.serialId)) : [])] : []
-  const [functional, setFunctional] = useState(false)
+  const [functional, setFunctional] = useState(placementDraft?.functional ?? false)
   const [returnCondition, setReturnCondition] = useState('')
   const declaredKind = data?.deploymentRole === 'UAV' ? 'uav'
     : ['UAV_GATEWAY', 'SENSOR_GATEWAY'].includes(data?.deploymentRole) ? 'gateway'
       : data?.measurements?.length ? 'sensor' : ''
-  const [kind, setKind] = useState(declaredKind || (data?.gatewayType ? 'gateway' : ''))
+  const [kind, setKind] = useState(placementDraft?.kind ?? (declaredKind || (data?.gatewayType ? 'gateway' : '')))
   const spares = type === 'fault' ? view.devices.filter(row => row.serialId !== data.serialId && row.typeId === data.typeId &&
     (row.lineId == null || row.isSupplementReplacement && row.lineId === data.lineId)) : []
   const positionOnly = kind === 'sensor' && !view.remoteSetupSerialIds?.includes(data?.serialId)
-  const [channels, setChannels] = useState(() => Object.fromEntries((data?.readings ?? []).map(x => [x.measurementCode, x.channelCode])))
+  const [channels, setChannels] = useState(() => placementDraft?.channels ?? Object.fromEntries((data?.readings ?? []).map(x => [x.measurementCode, x.channelCode])))
+  useEffect(() => {
+    if (draftKey) savePlacementDraft(draftKey, { revision: placementRevision, point, proposedPointKey, rawGps,
+      positionReason, notes, hardware, physicalSerialId, functional, kind, channels })
+  }, [draftKey, placementRevision, point, proposedPointKey, rawGps, positionReason, notes, hardware, physicalSerialId, functional, kind, channels])
   const zone = view.zones.find(item => item.id === data?.zoneId)
   const boundary = isFarm ? view.farmBoundary : zone?.boundary
   const hasPoint = point.latitude !== '' && point.longitude !== '' && Number.isFinite(Number(point.latitude)) && Number.isFinite(Number(point.longitude))
@@ -834,7 +842,7 @@ function FieldDialog({ dialog, view, change, close, pending, error, inline = fal
     setup: 'Xác nhận thiết bị lắp đặt', report: 'Báo cáo lắp đặt', fault: 'Báo lỗi và thay thế thiết bị',
     receive: 'Xác nhận nhận lại thiết bị',
     'revise-schedule': 'Yêu cầu xác nhận lại giờ hẹn',
-    'crop-return': 'Xác nhận nhập lại serial thu hồi',
+    'crop-return': 'Xác nhận nhập lại số sê-ri thu hồi',
   })[type]
   const requirements = view.cropRequirements ?? []
   const setAction = (setupId, field, value) => setCropActions(current => ({
@@ -859,7 +867,7 @@ function FieldDialog({ dialog, view, change, close, pending, error, inline = fal
       channels: positionOnly ? [] : data.measurements.map(code => ({ measurementCode: code, channelCode: channels[code] })),
       rawGpsLatitude: rawGps?.latitude, rawGpsLongitude: rawGps?.longitude, positionAdjustmentReason: positionReason,
       proposedPointKey: isFarm ? undefined : proposedPointKey || undefined,
-    }, 'PUT')
+    }, 'PUT', draftKey ? placementRevision : undefined)
     if (type === 'fault') return change('/devices/' + data.serialId + '/faults', { reason, images, replacementSerialId: replacement ? Number(replacement) : null })
     if (type === 'receive') return change('/devices/' + data.serialId + '/receive')
     if (type === 'revise-schedule') return change('/trip/revise-schedule', { reportId: data.id, accept: false, reason })

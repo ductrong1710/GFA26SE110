@@ -13,7 +13,7 @@ test('every agreed status has the correct semantic color', () => {
   for (const [tone, statuses] of Object.entries(groups)) {
     for (const status of statuses.split(' ')) assert.equal(getStatusMeta(status).tone, tone, status)
   }
-  assert.deepEqual(getStatusMeta(' in-progress '), { status: 'IN_PROGRESS', label: 'In progress', tone: 'info' })
+  assert.deepEqual(getStatusMeta(' in-progress '), { status: 'IN_PROGRESS', label: 'Đang thực hiện', tone: 'info' })
 })
 
 test('unknown statuses never imply success or throw', () => {
@@ -40,4 +40,10 @@ test('battery thresholds, empty battery and unavailable telemetry', () => {
   assert.equal(getBatteryState(-1).level, 0)
   assert.equal(getBatteryState(null).tone, 'neutral')
   assert.equal(getBatteryState(null).level, null)
+})
+
+test('existing maintenance and incident workflow statuses remain translated', () => {
+  for (const [status, label] of Object.entries({ SAVED: 'Đã lưu', PROPOSED: 'Đã đề xuất', EXECUTED: 'Đã thực hiện', SUPERSEDED: 'Đã có bản thay thế' })) {
+    assert.equal(getStatusMeta(status).label, label)
+  }
 })

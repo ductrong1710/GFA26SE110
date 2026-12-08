@@ -15,7 +15,7 @@ import { CropConversionSurveyEditor, useCropConversion } from './CropConversions
 const detailPath = id => '/app/consultations/' + id
 const surveyPath = (id, reportId) => detailPath(id) + '/survey/' + reportId
 const channelName = channel => channel === 'ON_SITE' ? 'Tư vấn tại vườn' : 'Tư vấn trực tuyến'
-const statusName = { ...reportStatus, Draft: 'Đã lưu bản nháp', Pending: 'Chờ Admin phê duyệt' }
+const statusName = { ...reportStatus, Draft: 'Đã lưu bản nháp', Pending: 'Chờ quản trị viên phê duyệt' }
 const validId = value => /^[1-9]\d*$/.test(value ?? '') && Number(value) <= 2147483647
 
 export function consultationSurveyAccess(row, visit) {

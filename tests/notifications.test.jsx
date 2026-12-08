@@ -10,7 +10,7 @@ vi.mock('../src/services/api', () => ({ api: { request: vi.fn(), get: vi.fn() } 
 vi.mock('../src/utils/toast', () => ({ showToast: vi.fn() }))
 
 const rows = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, subject: `Notice ${i + 1}`,
-  message: 'Message', createdAt: `2026-10-${20 + i}T00:00:00Z`, status: i === 0 ? 'UNREAD' : 'READ' }))
+  message: 'Nội dung', createdAt: `2026-10-${20 + i}T00:00:00Z`, status: i === 0 ? 'UNREAD' : 'READ' }))
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('matchMedia', vi.fn(query => ({
@@ -96,7 +96,7 @@ test('polls only the unread summary while the dropdown is closed', async () => {
 })
 
 
-test.each(['Yêu cầu tạo link thanh toán', 'Nhắc khách hàng thanh toán đặt cọc'])('links %s to the consultation', subject => {
+test.each(['Yêu cầu tạo liên kết thanh toán', 'Nhắc khách hàng thanh toán đặt cọc'])('links %s to the consultation', subject => {
   const notice = { id: 12, subject, message: 'Yêu cầu tư vấn #42. Nội dung nhắc Admin.' }
   render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
   expect(screen.getByRole('link', { name: /tư vấn|đặt cọc/i }).getAttribute('href')).toBe('/app/consultations/42')
@@ -136,12 +136,12 @@ test.each(['Nhắc khách hàng thanh toán đặt cọc', 'Chưa tạo được
   const latest = [
     { ...rows[0], subject,
       message: 'Yêu cầu tư vấn #42. Mở /app/payments/rental-deposits/42/7. Hết hạn lúc 15:00.' },
-    { ...rows[1], subject: 'Link thanh toán tiền thuê đã hết hạn',
+    { ...rows[1], subject: 'Liên kết thanh toán tiền thuê đã hết hạn',
       message: 'Khách thử · HĐ-18 · đợt 2. /app/rental-contracts/electronic/18' },
   ]
   render(<MemoryRouter><NotificationsPanel notifications={{ latest, pending: null }} /></MemoryRouter>)
   expect(screen.getByRole('link', { name: /đặt cọc/i }).getAttribute('href')).toBe('/app/payments/rental-deposits/42/7')
-  expect(screen.getByRole('link', { name: /Link thanh toán tiền thuê đã hết hạn/ }).getAttribute('href')).toBe('/app/rental-contracts/electronic/18')
+  expect(screen.getByRole('link', { name: /Liên kết thanh toán tiền thuê đã hết hạn/ }).getAttribute('href')).toBe('/app/rental-contracts/electronic/18')
 })
 
 test('requests the unread filter and marks a destination row as read', () => {
@@ -163,4 +163,31 @@ test('requests the unread filter and marks a destination row as read', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Tùy chọn thông báo' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Đánh dấu tất cả là đã đọc' }))
   expect(markRead).toHaveBeenLastCalledWith()
+})
+
+
+test.each([
+  'Link thanh toán tiền thuê đã hết hạn',
+  'Link thanh toán tiền thuê đã sẵn sàng',
+  'Liên kết thanh toán tiền thuê đã hết hạn',
+  'Liên kết thanh toán tiền thuê đã sẵn sàng',
+  'Chưa tạo được link thanh toán tiền thuê',
+  'Chưa tạo được liên kết thanh toán tiền thuê',
+])('preserves the rental destination for legacy and localized subject: %s', subject => {
+  const notice = { ...rows[0], subject, message: 'Khách thử · HĐ-18 · đợt 2.' }
+  render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
+  expect(screen.getByRole('link', { name: /thanh toán tiền thuê/ }).getAttribute('href')).toBe('/app/rental-contracts/electronic/18')
+})
+
+
+test.each([
+  ['Device incident reported', 'Báo cáo sự cố thiết bị'],
+  ['Service job closed', 'Công việc dịch vụ đã đóng'],
+  ['Maintenance due', 'Đến hạn bảo trì'],
+  ['Installation request approved', 'Đã duyệt yêu cầu lắp đặt'],
+])('keeps known workflow subject translations after merging notification labels: %s', (subject, label) => {
+  const notice = { ...rows[0], subject }
+  render(<MemoryRouter><NotificationsPanel notifications={{ latest: [notice], pending: null }} /></MemoryRouter>)
+  expect(screen.getByRole('button', { name: new RegExp(label) })).toBeTruthy()
+  expect(screen.queryByText(subject, { exact: true })).toBeNull()
 })

@@ -75,9 +75,9 @@ function AddDeviceDialog({ product, onClose, onSaved }) {
       const input = form.elements.namedItem(name)
       if (!input.validity.valid) nextErrors[name] = input.validationMessage
     }
-    if (!deviceCode.trim()) nextErrors.deviceCode = 'Vui lòng nhập mã serial.'
+    if (!deviceCode.trim()) nextErrors.deviceCode = 'Vui lòng nhập mã số sê-ri.'
     else if (deviceCode !== deviceCode.trim() || /[\u0000-\u001f\u007f]/.test(deviceCode))
-      nextErrors.deviceCode = 'Mã serial không được có khoảng trắng ở đầu, cuối hoặc ký tự điều khiển.'
+      nextErrors.deviceCode = 'Mã số sê-ri không được có khoảng trắng ở đầu, cuối hoặc ký tự điều khiển.'
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length) {
       form.elements.namedItem(Object.keys(nextErrors)[0]).focus()
@@ -104,7 +104,7 @@ function AddDeviceDialog({ product, onClose, onSaved }) {
         }).catch(() => null)
         message = matches?.items.some(item => item.deviceCode === deviceCode)
           ? 'Mã thiết bị đã có trong kho.'
-          : 'Thông tin nhập kho không hợp lệ. Vui lòng kiểm tra mã serial, giá và ngày nhập.'
+          : 'Thông tin nhập kho không hợp lệ. Vui lòng kiểm tra mã số sê-ri, giá và ngày nhập.'
       }
       setErrors(/mã thiết bị.*(đã có|trùng)/i.test(message ?? '') ? { deviceCode: message } :
         { form: message || 'Không thể nhập thiết bị. Vui lòng thử lại.' })
@@ -189,7 +189,7 @@ function ImportDialog({ products, productId, locked = false, onClose, onSaved })
   const submit = event => {
     event.preventDefault()
     if (newType && firmwareDriverId && sensorBoardCode) {
-      setError('Driver firmware chỉ áp dụng cho cảm biến, không áp dụng cho Sensor Gateway.')
+      setError('Trình điều khiển phần mềm thiết bị chỉ áp dụng cho cảm biến, không áp dụng cho bộ thu cảm biến.')
       return
     }
     const values = new FormData(event.currentTarget)
@@ -305,7 +305,7 @@ function EditInventoryType({ product, onClose, onSaved }) {
     event.preventDefault()
     if (pending.current || !title.trim()) return
     if (firmwareDriverId && deploymentRole !== 'SENSOR') {
-      setError('Bỏ liên kết driver firmware trước khi đổi sang loại khác.')
+      setError('Bỏ liên kết trình điều khiển phần mềm thiết bị trước khi đổi sang loại khác.')
       return
     }
     const fields = new FormData(event.currentTarget)

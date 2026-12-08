@@ -30,13 +30,13 @@ const definitions = [
     createdAt: '2026-10-06T00:26:00.000Z', startedAt: '2026-10-06T00:26:00.000Z', completedAt: '2026-10-06T00:27:00.000Z',
     records: [...recoveryRecords, { ...recoveryRecords[0], status: 'DUPLICATE' }, {
       readingId: null, sensorChannelId: 903, sourceRecordKey: 'gateway:2:invalid:903:1',
-      status: 'REJECTED', errorCode: 'OUT_OF_RANGE', errorMessage: 'Soil moisture payload was outside the sensor range.',
+      status: 'REJECTED', errorCode: 'OUT_OF_RANGE', errorMessage: 'Dữ liệu độ ẩm đất nằm ngoài phạm vi cảm biến.',
     }],
   },
   {
     id: 5, gatewayId: 2, missionId: 5, status: 'FAILED',
     createdAt: '2026-10-05T23:25:00.000Z', startedAt: '2026-10-05T23:25:00.000Z', completedAt: '2026-10-05T23:26:00.000Z',
-    records: recordsFor(5).map((record) => ({ ...record, status: 'REJECTED', errorCode: 'INVALID_SIGNATURE', errorMessage: 'Gateway payload signature could not be verified.' })),
+    records: recordsFor(5).map((record) => ({ ...record, status: 'REJECTED', errorCode: 'INVALID_SIGNATURE', errorMessage: 'Không xác minh được chữ ký dữ liệu bộ thu.' })),
   },
 ]
 

@@ -194,7 +194,7 @@ export default function ZoneExpansionPage() {
       {current && <SectionCard title="Thanh toán PayOS">
         <p>Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)} · {paymentStatusLabels[current.status] ?? 'Không xác định'}</p>
         {row.isOwner && current.status === 'PENDING' && Date.parse(current.expiresAt) > Date.now() && <>
-          <p>Link thanh toán hết hạn {date(current.expiresAt)}</p>
+          <p>Liên kết thanh toán hết hạn {date(current.expiresAt)}</p>
           {current.qrCode && <QRCode value={current.qrCode} />}
           {current.checkoutUrl && <a target="_blank" rel="noreferrer" href={current.checkoutUrl}>Mở trang thanh toán PayOS</a>}
         </>}

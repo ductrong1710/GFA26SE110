@@ -40,7 +40,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     const label = text => { const element = document.createElement('span'); element.textContent = text; return element }
     const marker = (record, color, radius = 6) => {
       if (validateLatitude(record.latitude) && validateLongitude(record.longitude))
-        return L.circleMarker([Number(record.latitude), Number(record.longitude)], { radius, color, weight: 3, fillOpacity: 0.9 }).addTo(group).bindTooltip(label(record.name || record.deviceCode || 'Location'))
+        return L.circleMarker([Number(record.latitude), Number(record.longitude)], { radius, color, weight: 3, fillOpacity: 0.9 }).addTo(group).bindTooltip(label(record.name || record.deviceCode || 'Vị trí'))
     }
     if (farm?.boundary) L.geoJSON(farm.boundary, { style: { color: '#50645c', fillOpacity: 0.04 } }).addTo(group)
     else if (farm) marker(farm, '#50645c')

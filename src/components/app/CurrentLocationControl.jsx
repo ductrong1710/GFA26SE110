@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 
-export default function CurrentLocationControl({ mapRef, vietnamese = false, onLocation }) {
-  const label = (english, translated) => vietnamese ? translated : english
+export default function CurrentLocationControl({ mapRef, onLocation }) {
   const [pending, setPending] = useState(false)
   const [location, setLocation] = useState(null)
   const [error, setError] = useState('')
@@ -16,13 +15,11 @@ export default function CurrentLocationControl({ mapRef, vietnamese = false, onL
   const locate = () => {
     setError('')
     if (window.isSecureContext === false) {
-      setError(label('Trình duyệt cần kết nối HTTPS hoặc localhost để lấy vị trí. Bạn vẫn có thể nhập tọa độ.',
-        'Cần truy cập qua HTTPS hoặc localhost để xác định vị trí.'))
+      setError('Trình duyệt cần kết nối HTTPS hoặc localhost để lấy vị trí. Bạn vẫn có thể nhập tọa độ.')
       return
     }
     if (!navigator.geolocation) {
-      setError(label('Trình duyệt này chưa hỗ trợ lấy vị trí. Bạn có thể nhập tọa độ.',
-        'Trình duyệt này không hỗ trợ xác định vị trí.'))
+      setError('Trình duyệt này chưa hỗ trợ lấy vị trí. Bạn có thể nhập tọa độ.')
       return
     }
     const map = mapRef.current
@@ -42,12 +39,9 @@ export default function CurrentLocationControl({ mapRef, vietnamese = false, onL
         attempt += 1
         setPending(false)
         setError(failure.code === 1
-          ? label('Quyền vị trí đã bị từ chối. Hãy cấp quyền trong cài đặt trình duyệt hoặc nhập tọa độ.',
-            'Quyền truy cập vị trí bị từ chối. Hãy cho phép trong cài đặt trình duyệt.')
-          : failure.code === 3 ? label('Không xác định được vị trí sau hai lần thử. Kiểm tra kết nối Internet và cài đặt vị trí, rồi thử lại hoặc nhập tọa độ.',
-            'Đã hết thời gian xác định vị trí sau hai lần thử. Hãy kiểm tra kết nối và cài đặt vị trí rồi thử lại.')
-            : label('Chưa lấy được vị trí hiện tại. Kiểm tra kết nối Internet và cài đặt vị trí, rồi thử lại hoặc nhập tọa độ.',
-              'Không thể xác định vị trí hiện tại. Hãy kiểm tra kết nối và cài đặt vị trí rồi thử lại.'))
+          ? 'Quyền vị trí đã bị từ chối. Hãy cấp quyền trong cài đặt trình duyệt hoặc nhập tọa độ.'
+          : failure.code === 3 ? 'Không xác định được vị trí sau hai lần thử. Kiểm tra kết nối Internet và cài đặt vị trí, rồi thử lại hoặc nhập tọa độ.'
+            : 'Chưa lấy được vị trí hiện tại. Kiểm tra kết nối Internet và cài đặt vị trí, rồi thử lại hoặc nhập tọa độ.')
       }
       try {
         navigator.geolocation.getCurrentPosition(({ coords }) => {
@@ -78,10 +72,10 @@ export default function CurrentLocationControl({ mapRef, vietnamese = false, onL
   }
   return <div className="current-location-control">
     <button type="button" className="app-ui-button" onClick={locate} disabled={pending}>
-      {pending ? label('Đang xác định vị trí…', 'Đang xác định vị trí…') : label('Vị trí hiện tại', 'Vị trí hiện tại')}
+      {pending ? 'Đang xác định vị trí…' : 'Vị trí hiện tại'}
     </button>
-    {location && <p role="status" aria-label={label('Tọa độ hiện tại', 'Tọa độ hiện tại')}>
-      {label('Vị trí của bạn:', 'Vị trí của bạn:')} {location.latitude.toFixed(7)}, {location.longitude.toFixed(7)} · {label('Độ chính xác khoảng', 'Độ chính xác: khoảng')} {Math.round(location.accuracy)} m.
+    {location && <p role="status" aria-label={'Tọa độ hiện tại'}>
+      {'Vị trí của bạn:'} {location.latitude.toFixed(7)}, {location.longitude.toFixed(7)} · {'Độ chính xác khoảng'} {Math.round(location.accuracy)} m.
     </p>}
     {error && <p role="alert" className="farm-form-error">{error}</p>}
   </div>

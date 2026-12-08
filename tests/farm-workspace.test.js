@@ -14,7 +14,7 @@ test('geographic mock CRUD keeps boundaries and rejects farm shrink around exist
   state = change(state, { kind: 'zone', values: { ...values, farmId: farm.id, boundary: box(106.2, 10.2, 0.2) } })
   assert.equal(state.zones.at(-1).boundary.type, 'Polygon')
   assert.ok(state.zones.at(-1).areaHectares > 0)
-  assert.throws(() => change(state, { kind: 'farm', id: farm.id, values: { ...values, boundary: box(106, 10, 0.1) } }), /completely inside/)
+  assert.throws(() => change(state, { kind: 'farm', id: farm.id, values: { ...values, boundary: box(106, 10, 0.1) } }), /(?:Ranh giới khu vực phải nằm hoàn toàn trong nông trại\.)/)
 })
 
 test('local CRUD preserves immutable fixtures and monotonically increasing identities', () => {
@@ -26,7 +26,7 @@ test('local CRUD preserves immutable fixtures and monotonically increasing ident
   const zoneId = state.zones.at(-1).id
   assert.equal(getFarmOwnerDashboard(farm.id, state).zones.length, 1)
   assert.equal(getFarmOwnerDashboard(farm.id, state).nodes.length, 0)
-  assert.match(getDeletionBlock(state, 'farm', farm.id), /contains zones/)
+  assert.match(getDeletionBlock(state, 'farm', farm.id), /(?:Nông trại còn khu vực\. Hãy xóa các khu vực trống trước\.)/)
   state = change(state, { kind: 'farm', id: farm.id, values: { ...values, name: 'Renamed Farm' } })
   assert.equal(state.farms.at(-1).name, 'Renamed Farm')
   assert.equal(state.farms.at(-1).id, farm.id)
@@ -40,14 +40,14 @@ test('local CRUD preserves immutable fixtures and monotonically increasing ident
 
 test('mutations reject read-only roles, invalid forms, and orphaning records', () => {
   const state = createFarmWorkspace()
-  assert.throws(() => change(state, { kind: 'farm', values }, false), /permission/)
-  assert.throws(() => change(state, { kind: 'zone', id: 1, remove: true }), /linked sensors/)
-  assert.throws(() => change(state, { kind: 'farm', id: 1, remove: true }), /contains zones/)
-  for (const invalid of [{ name: '  ' }, { latitude: 91 }, { longitude: '' }, { areaHectares: -1 }, { name: ' green valley farm ' }]) {
+  assert.throws(() => change(state, { kind: 'farm', values }, false), /(?:Chưa được cấp quyền vị trí\. Hãy cho phép trong cài đặt trình duyệt hoặc nhập tọa độ thủ công\.|Bạn không còn quyền quản lý khóa truy cập này\.|Bạn không có quyền quản lý nông trại và khu vực\.)/)
+  assert.throws(() => change(state, { kind: 'zone', id: 1, remove: true }), /(?:Khu vực có cảm biến liên kết\. Gỡ hoặc chuyển cảm biến trước khi xóa khu vực\.)/)
+  assert.throws(() => change(state, { kind: 'farm', id: 1, remove: true }), /(?:Nông trại còn khu vực\. Hãy xóa các khu vực trống trước\.)/)
+  for (const invalid of [{ name: '  ' }, { latitude: 91 }, { longitude: '' }, { areaHectares: -1 }, { name: ' nông trại thung lũng xanh ' }]) {
     assert.throws(() => change(state, { kind: 'farm', values: { ...values, ...invalid } }))
   }
-  assert.throws(() => change(state, { kind: 'zone', values: { ...values, farmId: 999 } }), /existing farm/)
-  assert.throws(() => change(state, { kind: 'farm', id: 999, values }), /no longer exists/)
+  assert.throws(() => change(state, { kind: 'zone', values: { ...values, farmId: 999 } }), /(?:Chọn nông trại đã có\.)/)
+  assert.throws(() => change(state, { kind: 'farm', id: 999, values }), /(?:Bản ghi không còn tồn tại\.)/)
 })
 
 test('administrator indicators and activity derive from linked records and local edits', () => {
@@ -62,6 +62,6 @@ test('administrator indicators and activity derive from linked records and local
   assert.ok(dashboard.criticalAlerts.every(({ severity, status }) => severity === 'CRITICAL' && status !== 'CLOSED'))
   state = change(state, { kind: 'farm', values })
   assert.equal(getAdminDashboard(state).farms.length, 3)
-  assert.equal(getAdminDashboard(state).activity[0].title, 'Added farm')
+  assert.equal(getAdminDashboard(state).activity[0].title, 'Đã thêm nông trại')
   assert.equal(getAdminDashboard(state).activity[0].userName, 'Alex Nguyen')
 })

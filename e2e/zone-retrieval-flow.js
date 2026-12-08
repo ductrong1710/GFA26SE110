@@ -27,9 +27,9 @@ export async function verifyZoneRetrieval({ api, browser, baseURL, request, data
     expect(scope.protected.filter(item => item.zoneId === null)).toHaveLength(2)
   } else expect(scope.eligible.some(item => item.zoneId === null)).toBe(true)
   await screen.getByRole('checkbox', { name: zone.name, exact: true }).check()
-  if (!checkZoneId) await screen.getByRole('checkbox', { name: 'Thiết bị dùng chung cấp Farm' }).check()
+  if (!checkZoneId) await screen.getByRole('checkbox', { name: 'Thiết bị dùng chung cấp nông trại' }).check()
   await screen.getByLabel('Trụ sở').selectOption(officeCode)
-  await screen.getByLabel('Giờ hẹn tại Farm (UTC+7)').fill(vietnamDate(appointment))
+  await screen.getByLabel('Giờ hẹn tại nông trại (UTC+7)').fill(vietnamDate(appointment))
   await screen.getByLabel('Thời gian chuẩn bị (phút)').fill('20')
   await screen.getByLabel('Thời gian làm việc (phút)').fill('30')
   await screen.getByRole('button', { name: 'Tính lộ trình và kiểm tra lịch KTV' }).click()
@@ -61,15 +61,15 @@ export async function verifyZoneRetrieval({ api, browser, baseURL, request, data
     }
     await confirm(ktv, 'Xuất phát')
     await setTime(onSite)
-    await confirm(ktv, 'Đã đến Farm', dialog => dialog.locator('input[type="file"]').setInputFiles({
+    await confirm(ktv, 'Đã đến nông trại', dialog => dialog.locator('input[type="file"]').setInputFiles({
       name: 'arrived.png', mimeType: image.contentType, buffer: Buffer.from(image.dataBase64, 'base64'),
     }))
     await confirm(ktv, 'Bắt đầu thu hồi')
     for (const item of serials) {
       const card = ktv.locator('.retrieval-device').filter({ hasText: item.serial })
-      await card.getByRole('button', { name: 'Ghi nhận serial' }).click()
+      await card.getByRole('button', { name: 'Ghi nhận số sê-ri' }).click()
       const dialog = ktv.getByRole('dialog')
-      await dialog.getByLabel('Tình trạng tại Farm').selectOption('Removed')
+      await dialog.getByLabel('Tình trạng tại nông trại').selectOption('Removed')
       await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click()
       await expect(dialog).toHaveCount(0)
     }
@@ -80,7 +80,7 @@ export async function verifyZoneRetrieval({ api, browser, baseURL, request, data
     }
     await setTime(plan.expectedCompletionAt)
     await confirm(ktv, 'Gửi báo cáo')
-    await confirm(ktv, 'Rời Farm về HQ')
+    await confirm(ktv, 'Rời nông trại về HQ')
     await setTime(plan.expectedReturnAt)
     await confirm(ktv, 'Xác nhận đã về HQ')
     await admin.reload()
@@ -117,7 +117,7 @@ async function verifyTechnicalFlight({ page, api, request, data, read, owner, te
   await page.getByRole('tab', { name: 'Bay kiểm tra' }).click()
   const equipment = await read(technician, endpoint + '/flight-equipment/' + checkZoneId)
   expect(equipment).toHaveLength(1)
-  await page.getByRole('combobox', { name: 'UAV và Gateway' }).selectOption(String(gateway.id))
+  await page.getByRole('combobox', { name: 'UAV và bộ thu dữ liệu' }).selectOption(String(gateway.id))
   const occursAt = new Date(onSite.getTime() + 10 * 60000)
   await page.getByLabel('Bắt đầu bay (UTC+7)').fill(vietnamDate(occursAt))
   await page.getByLabel('Kết thúc dự kiến (UTC+7)').fill(vietnamDate(onSite.getTime() + 20 * 60000))
@@ -139,7 +139,7 @@ async function verifyTechnicalFlight({ page, api, request, data, read, owner, te
   await page.getByRole('checkbox', { name: 'Thiết bị đã sẵn sàng trên mặt đất' }).check()
   await page.getByRole('checkbox', { name: 'Khu vực bay an toàn' }).check()
   await page.getByRole('button', { name: 'Xác nhận an toàn cất cánh' }).click()
-  await expect(page.getByText(/Gateway đã sẵn sàng/)).toBeVisible()
+  await expect(page.getByText(/Bộ thu đã sẵn sàng/)).toBeVisible()
   expect((await post(missionApi + '/launch/consume', launch)).state).toBe('START_ACCEPTED')
   const allowed = await data(await request.get(gatewayApi + '/collection-targets', { headers }))
   expect([...new Set(allowed.map(target => target.zoneId))]).toEqual([checkZoneId])

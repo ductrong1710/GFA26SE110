@@ -1,3 +1,4 @@
+import { statusLabels } from '../../../utils/vietnamese.js'
 const statusGroups = {
   success: ['ACTIVE', 'ONLINE', 'SUCCESS', 'COMPLETED', 'CLOSED', 'RESOLVED', 'COLLECTED', 'ACCEPTED'],
   info: ['READY', 'SCHEDULED', 'IN_PROGRESS', 'SYNCING', 'INFO', 'ACKNOWLEDGED', 'DUPLICATE', 'PROCESSING'],
@@ -11,6 +12,7 @@ export const STATUS_TONES = Object.freeze(Object.fromEntries(
 ))
 
 export const STATUS_LABELS = Object.freeze({
+  ...statusLabels,
   ACCEPTANCE_EXPIRED: 'Hết hạn tiếp nhận',
   ACCEPTED: 'Đã tiếp nhận',
   ACKNOWLEDGED: 'Đã ghi nhận',

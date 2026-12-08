@@ -22,7 +22,7 @@ test('Admin publishes a travel tariff and reopens its previous version', async (
   await page.addInitScript(user => localStorage.setItem('smartfarm.api.session', JSON.stringify(user)), account)
   await page.goto('/app/service-pricing')
   await expect(page.getByRole('heading', { name: 'Cấu hình giá dịch vụ' })).toBeVisible()
-  await expect(page.locator('details').filter({ hasText: 'Administration' })
+  await expect(page.locator('details').filter({ hasText: 'Quản trị' })
     .getByRole('link', { name: 'Cấu hình giá dịch vụ' })).toBeVisible()
   await expect(page.getByRole('table', { name: 'Biểu phí đang áp dụng' })).toContainText('100.000 đ')
   const original = await current()
@@ -135,14 +135,14 @@ test('Admin publishes a travel tariff and reopens its previous version', async (
   await expect(page.getByRole('table', { name: 'Biểu phí đang áp dụng' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Chỉnh sửa biểu phí' })).toHaveCount(0)
   await offices.getByRole('textbox', { name: /Tên trụ sở/ }).fill('Trụ sở kiểm thử biểu phí')
-  await offices.getByRole('textbox', { name: /Link Google Maps/ }).fill('https://maps.google.com/?q=10.1,105.1')
+  await offices.getByRole('textbox', { name: /Liên kết Google Maps/ }).fill('https://maps.google.com/?q=10.1,105.1')
   await offices.getByRole('button', { name: 'Thêm trụ sở' }).click()
   await expect(page.getByRole('cell', { name: 'Trụ sở kiểm thử biểu phí' })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('cell', { name: 'Trụ sở kiểm thử biểu phí' })).toBeVisible()
 })
 
-test('Các vai trò ngoài Admin không có mục quản lý biểu phí', async ({ request, browser, baseURL }) => {
+test('non-administrator roles cannot manage service pricing', async ({ request, browser, baseURL }) => {
   const api = process.env.E2E_API_URL
   if (api !== 'http://127.0.0.1:5189' || !/^Host=127\.0\.0\.1;Port=(?!5432;)[0-9]+;Database=postgres;Username=auth_test;/.test(process.env.TEST_POSTGRES_CONNECTION ?? '')) {
     throw new Error('Expected the isolated PostgreSQL browser fixture')

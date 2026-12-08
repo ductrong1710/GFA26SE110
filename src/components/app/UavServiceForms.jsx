@@ -114,7 +114,7 @@ export function UavUploadForm({ row, onSaved }) {
     if (!file?.size || !file.name.toLowerCase().endsWith('.mp4')) throw new Error('Chọn file MP4 có nội dung.')
     return data
   }}><label>Video MP4 (bắt buộc)<input name="file" type="file" accept="video/mp4,.mp4" required /></label>
-    <p>Server kiểm tra nội dung và giới hạn dung lượng. Nếu upload lỗi, chọn lại file và thử lại; video chỉ phát sau khi lưu thành công.</p>
+    <p>Server kiểm tra nội dung và giới hạn dung lượng. Nếu tải lên lỗi, chọn lại file và thử lại; video chỉ phát sau khi lưu thành công.</p>
   </UavActionForm>
 }
 

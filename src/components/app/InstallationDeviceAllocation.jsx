@@ -32,7 +32,7 @@ export default function InstallationDeviceAllocation({ job, onSaved }) {
       <p>Chọn đầy đủ thiết bị cho lần lắp đặt này. Khi lưu bộ thiết bị mới, hệ thống giữ lịch sử phân bổ trước đó.</p>
       {job.lines.flatMap(line => Array.from({ length: line.quantity }, (_, index) => {
         const key = `${line.id}:${index}`
-        return <label key={key}>Thiết bị {index + 1} for {line.deviceType}<select required value={selected[key] ?? ''} onChange={event => setSelected({ ...selected, [key]: event.target.value })}>
+        return <label key={key}>Thiết bị {index + 1} cho {line.deviceType}<select required value={selected[key] ?? ''} onChange={event => setSelected({ ...selected, [key]: event.target.value })}>
           <option value="">Chọn thiết bị đã đăng ký</option>{catalog.data?.map(d => <option key={d.value} value={d.value} disabled={Object.entries(selected).some(([k, value]) => k !== key && value === d.value)}>{d.label}</option>)}
         </select></label>
       }))}

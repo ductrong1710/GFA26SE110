@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { publishRentalFixture, verifyRentalReport } from './rental-report-flow.js'
+import { publishRentalFixture, publishFarmKitFixture, verifyRentalReport } from './rental-report-flow.js'
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII='
 
@@ -50,6 +50,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
   const user = await write(admin, '/users', { email, fullName: 'AE tại vườn', roles: ['FarmEngineer'] })
   await completeFixtureAccount(email, password)
   const engineer = await login(email, password)
+  const farmKit = await publishFarmKitFixture({ admin, engineer, read, write, suffix: Date.now() })
   const rental = await publishRentalFixture({ admin, read, write, suffix })
   const createLead = (name, channel) => call('/consultations', { method: 'POST', data: {
     customerName: name, phone: '0901234567', email: 'customer-' + suffix + '@example.test',
@@ -104,7 +105,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     capacityProbe = await createLead('Hồ sơ thứ mười một', 'ONLINE')
     expect(await candidate(capacityProbe.id)).toMatchObject({ openCount: 10, canAssign: false })
     const countPage = await open(admin, '/app/consultations/' + capacityProbe.id)
-    await countPage.getByRole('button', { name: 'Phân công', exact: true }).click()
+    await countPage.getByRole('button', { name: 'Phân công AE', exact: true }).click()
     await expect(countPage.getByRole('radio', { name: /AE tại vườn/ })).toBeDisabled()
     await expect(countPage.getByText('10/10 hồ sơ', { exact: true })).toBeVisible()
     await countPage.close()
@@ -147,12 +148,17 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     const { data: fee } = await (await feeResponse).json()
     expect(fee).toMatchObject({ status: 'CALCULATED', amountVnd: 100000, routeDistanceMeters: 50000 })
     expect(fee.route.destination).toMatchObject({ latitude: 10.25, longitude: 106.75 })
-    await expect(ae.locator('.visit-route-fee').getByRole('status')).toHaveText('100.000 đ')
+    await expect(ae.locator('.visit-proposal-fee .visit-route-fee__total')).toHaveText('100.000 đ')
     await ae.getByLabel('Điểm đến (B)').fill('Cần Thơ')
-    await ae.getByLabel('Thời gian chuẩn bị và dự phòng (giờ)').fill('1')
-    await ae.getByLabel('Số giờ', { exact: true }).fill('1')
+    await ae.getByRole('textbox', { name: 'Thời gian chuẩn bị và dự phòng', exact: true }).fill('01:00')
+    await ae.getByRole('textbox', { name: 'Thời lượng khảo sát dự kiến', exact: true }).fill('01:00')
     const vietNam = new Date(Date.now() + 5 * 86400000 + 7 * 3600000).toISOString().slice(0, 16)
-    await ae.getByLabel(/Ngày giờ tư vấn tại vườn dự kiến/).fill(vietNam)
+    const appointmentDate = ae.getByRole('textbox', { name: 'Ngày tư vấn tại vườn dự kiến', exact: true })
+    const appointmentTime = ae.getByRole('textbox', { name: 'Giờ khảo sát', exact: true })
+    const displayedDate = vietNam.slice(0, 10).split('-').reverse().join('/')
+    await appointmentDate.fill(displayedDate)
+    await appointmentDate.blur()
+    await appointmentTime.fill(vietNam.slice(11))
     if (reprice) {
       const note = ae.getByLabel('Ghi chú địa chỉ cụ thể (không bắt buộc)')
       await note.fill('Cổng phía đông')
@@ -195,13 +201,14 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
           route: { appliedDistanceMeters: 52000, adjustment, systemRoute: { distanceMeters: 50000 } },
         })
       }
-      await expect(ae.locator('.visit-route-fee').getByRole('status')).toHaveText(amountLabel)
+      await expect(ae.locator('.visit-proposal-fee .visit-route-fee__total')).toHaveText(amountLabel)
       expect(await read(engineer, visit)).toMatchObject({ revision: 0, processingVersion: version, current: null })
       await expect(ae.getByLabel('Trụ sở xuất phát')).toHaveValue(office.code)
       await expect(ae.getByLabel('Điểm đến (B)')).toHaveValue('Cần Thơ')
-      await expect(ae.getByLabel(/Ngày giờ tư vấn tại vườn dự kiến/)).toHaveValue(vietNam)
-      await expect(ae.getByLabel('Thời gian chuẩn bị và dự phòng (giờ)')).toHaveValue('1')
-      await expect(ae.getByLabel('Số giờ', { exact: true })).toHaveValue('1')
+      await expect(appointmentDate).toHaveValue(displayedDate)
+      await expect(appointmentTime).toHaveValue(vietNam.slice(11))
+      await expect(ae.getByRole('textbox', { name: 'Thời gian chuẩn bị và dự phòng', exact: true })).toHaveValue('01:00')
+      await expect(ae.getByRole('textbox', { name: 'Thời lượng khảo sát dự kiến', exact: true })).toHaveValue('01:00')
       await expect(note).toHaveValue('Cổng phía đông')
       await pricing.close()
     }
@@ -229,9 +236,9 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     if (adjust) {
       const declined = operator.waitForResponse(response => response.url().endsWith(visit + '/payments/payos/checkout') &&
         response.request().method() === 'POST')
-      await operator.getByRole('button', { name: 'Tạo link thanh toán PayOS' }).click()
+      await operator.getByRole('button', { name: 'Tạo liên kết thanh toán PayOS' }).click()
       expect((await declined).status()).toBe(500)
-      await expect(operator.getByText('Không thể tạo link thanh toán PayOS. Hãy kiểm tra trạng thái giao dịch trước khi thử lại.')).toBeVisible()
+      await expect(operator.getByText('Không thể tạo liên kết thanh toán PayOS. Hãy kiểm tra trạng thái giao dịch trước khi thử lại.')).toBeVisible()
       const afterDecline = (await read(admin, visit)).current
       expect(afterDecline).toMatchObject({
         revision: 1, amountVnd: amount, payment: null,
@@ -295,14 +302,14 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
   advanceWorkflow(Date.parse(scheduled.workStartAt) + 60_000)
   const work = async () => (await read(engineer, visit)).current.workStatus
   await ae.reload()
-  await button('Liên hệ và lịch khảo sát').click()
+  await button('Khảo sát và báo cáo').click()
   const transition = async (label, confirmation = 'Xác nhận') => {
     await button(label).click()
     await ae.getByRole('dialog').getByRole('button', { name: confirmation, exact: true }).click()
   }
   await button('Khảo sát và báo cáo').click()
   await expect(ae.getByRole('link', { name: 'Tạo báo cáo khảo sát' })).toHaveCount(0)
-  await button('Liên hệ và lịch khảo sát').click()
+  await button('Khảo sát và báo cáo').click()
   await transition('Bắt đầu di chuyển')
   await expect.poll(work).toBe('TRAVELING')
   await checkAssignment?.('TRAVELING')
@@ -310,7 +317,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
   await ae.locator('.site-work-progress input[type=file]').setInputFiles(file)
   await transition('Xác nhận đến trang trại')
   await expect.poll(work).toBe('ARRIVED')
-  await transition('Bắt đầu khảo sát', 'Bắt đầu khảo sát')
+  await transition('Bắt đầu khảo sát →', 'Bắt đầu khảo sát')
   await expect.poll(work).toBe('SURVEYING')
   await checkAssignment?.('SURVEYING')
   const adjustRental = paid && process.env.B0671_ONSITE_ADJUSTMENT === '1'
@@ -396,7 +403,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     rentalBeforeFinish = rentalCounts()
   } : undefined
   await verifyRentalReport({ ae, admin, engineer, request, api, path, detail, visit, version,
-    auth, read, open, onSite: true, work, transition, rental, beforeReturn, checkAssignment, returnOrder, afterEarlyReturn })
+    auth, read, open, onSite: true, work, transition, rental, farmKit, beforeReturn, checkAssignment, returnOrder, afterEarlyReturn })
   if (adjustRental) {
     const previousVisit = await read(admin, visit)
     expect((await read(admin, path)).engineerTaskCompleted).toBe(true)
@@ -414,7 +421,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     capacityProbe = adjustmentProbe
     expect((await read(admin, path)).canAssignNormally).toBe(false)
     const assignmentPage = await open(admin)
-    await assignmentPage.getByRole('button', { name: 'Phân công kỹ sư', exact: true }).click()
+    await assignmentPage.getByRole('button', { name: 'Phân công lại AE', exact: true }).click()
     const assignmentDialog = assignmentPage.getByRole('dialog')
     await assignmentDialog.getByRole('radio', { name: /AE tại vườn/ }).check()
     await assignmentDialog.getByRole('button', { name: 'Phân công', exact: true }).click()
@@ -430,7 +437,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
       await page.locator('input[name=email]').fill(email)
       await page.locator('input[name=password]').fill(password)
       await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
-      await expect(page.getByRole('button', { name: /^Account:/ })).toBeVisible()
+      await expect(page.getByRole('button', { name: /^Tài khoản / })).toBeVisible()
     }
     const [draft] = await read(engineer, path + '/online-report')
     expect(draft.revision).toBe(sourceReport.revision + 1)
@@ -452,7 +459,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     await expect.poll(async () => (await reports())[0].content.zones[0].rentalMonths).toBe(7)
     await page.reload()
     await expect(step).toHaveAttribute('aria-current', 'step')
-    await page.getByRole('button', { name: /^Account:/ }).click()
+    await page.getByRole('button', { name: /^Tài khoản / }).click()
     await page.getByRole('button', { name: 'Đăng xuất' }).click()
     await expect(page).toHaveURL(/dang-nhap/)
     await signIn()
@@ -472,7 +479,7 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     await page.getByRole('button', { name: /3\. Tổng hợp/ }).click()
     await page.getByRole('button', { name: 'Xác nhận giá và CropFlex hiện hành' }).click()
     await page.getByRole('button', { name: 'Áp dụng giá hiện hành' }).click()
-    await page.getByRole('button', { name: 'Gửi Admin phê duyệt' }).click()
+    await page.getByRole('button', { name: 'Gửi quản trị viên phê duyệt' }).click()
     await page.getByRole('button', { name: 'Xác nhận gửi báo cáo' }).click()
     await expect.poll(async () => (await reports())[0].status).toBe('Pending')
     const [pending] = await reports()

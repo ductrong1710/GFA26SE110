@@ -6,7 +6,7 @@ test('API zone comparison separates units and aligns missing hours without inven
   const workspace = { zones: [{ id: 1, farmId: 1 }, { id: 2, farmId: 1 }, { id: 3, farmId: 2 }] }
   const operations = {
     sensorNodes: [{ id: 1, zoneId: 1 }, { id: 2, zoneId: 2 }, { id: 3, zoneId: 3 }],
-    sensorTypes: [{ id: 1, name: 'Temperature', unit: 'C' }, { id: 2, name: 'Humidity', unit: '%' }],
+    sensorTypes: [{ id: 1, name: 'Nhiệt độ', unit: 'C' }, { id: 2, name: 'Độ ẩm', unit: '%' }],
     sensorChannels: [
       { id: 1, sensorNodeId: 1, sensorTypeId: 1 },
       { id: 2, sensorNodeId: 2, sensorTypeId: 1 },

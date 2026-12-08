@@ -1,0 +1,172 @@
+# Phase 4 · KTV yêu cầu vật tư, Admin duyệt lượng và xuất serial
+
+[Kế hoạch tổng và thứ tự triển khai](../MF03_IMPLEMENTATION_PLAN.md)
+
+**Đầu ra.** Cho phép yêu cầu vật tư theo từng Service Job và truy vết từng lần duyệt, xuất, trả. Việc không phát sinh vật tư tiếp tục dùng được quy trình cũ.
+
+**Điều kiện bắt đầu.** Có job `IN_PROGRESS` hoặc `REWORK`, Admin, KTV được giao và SKU có thể kiểm tồn. Đọc cơ chế giữ lượng và serial của MF01 trước khi ghi dữ liệu mới.
+
+## Điểm vào trong mã nguồn
+
+- BE `src/FarmMonitoring.Infrastructure/Repositories/Rentals/RentalStock.cs` tính khả dụng và khóa SKU. `src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationStockRepository.cs` chứa logic duyệt lượng/serial và xuất. `src/FarmMonitoring.Domain/Entities/Equipment/InventoryDevice.cs` chứa `StockMovement`.
+- `InstallationStockReport` đòi `InstallationJob` và `RentalStockHold`. Dữ liệu dịch vụ tham chiếu Service Job thật. Dùng chung cách tính tồn, thứ tự khóa và sổ movement để cả hai nghiệp vụ quan sát cùng một số dư.
+- FE đọc mẫu gồm `src/components/app/StockPreparation.jsx`, `src/pages/app/StockRequestsPage.jsx`, `src/pages/app/ServiceJobsPage.jsx`. Tái sử dụng form/lịch sử ở phần áp dụng được.
+
+## Task theo thứ tự thực hiện
+
+<a id="mf03-16"></a>
+
+### MF03-16 · Lưu phiếu vật tư, quyết định và nguồn movement
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| DB | P1 | Todo | 01 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** Entity mới `ServiceMaterialRequest` trong Domain/Maintenance, dòng SKU, quyết định theo version, dòng serial; EF config, migration và snapshot.
+
+**Các bước**
+
+1. Dùng FK tới job, loại thiết bị, serial kho và actor. Lượng phải dương, một SKU không lặp trong cùng phiên bản; ghi version và thời gian server.
+2. Liên kết movement với nguồn dịch vụ bằng FK nullable. Bảo vệ một lần cấp hiệu lực và một movement cho cùng lần xuất/serial; giữ khả năng đọc movement cũ.
+
+**Nghiệm thu.** Nâng lên DB đã có thiết bị `Issued` và chứng từ lắp đặt. Các phiếu legacy đọc được nguyên vẹn.
+
+**Kiểm thử hoặc bằng chứng.** Migration test dữ liệu cũ; DB test sai FK, trùng dòng, trùng serial, số lượng bằng 0 và xóa bản ghi đang tham chiếu.
+
+<a id="mf03-17"></a>
+
+### MF03-17 · Tạo, đọc và lưu lịch sử yêu cầu theo job
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| BE | P1 | Todo | 16 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** Controller, service/validator, repository mới theo mẫu Maintenance. GET/POST `/api/service-jobs/{jobId}/material-requests`, GET `…/{id}`.
+
+**Các bước**
+
+1. KTV được giao gửi `requestId`, SKU, lượng và lý do. Kiểm trạng thái job, SKU hoạt động, quyền và trùng lặp khi ghi.
+2. Admin hoặc KTV đủ quyền đọc đúng phiếu thuộc job. Lưu người gửi và phiên bản; giữ lịch sử nếu người phụ trách thay đổi.
+
+**Nghiệm thu.** Một lần bấm lại không tạo hai phiếu. Không dùng được ID phiếu từ job khác. Hàng không có nguồn tồn tin cậy chuyển phần chờ MF03-35.
+
+**Kiểm thử hoặc bằng chứng.** Test API với KTV được giao, KTV khác và Admin. Bao gồm SKU ngừng hoạt động, lý do trắng, gửi lại cùng khóa và payload khác.
+
+<a id="mf03-18"></a>
+
+### MF03-18 · Duyệt hoặc trả lượng và giữ tồn dùng chung
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| BE | P1 | Todo | 17 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** POST `…/{id}/quantity-review`; `RentalStock.Balances` và `RentalStock.LockTypesAsync`.
+
+**Các bước**
+
+1. Khóa theo thứ tự SKU hiện hành trong transaction; kiểm `expectedVersion`. Admin duyệt hoặc trả toàn phiếu, trả phải ghi lý do.
+2. Khi duyệt, giữ lượng đủ điều kiện đúng một lần và đưa vào số dư dùng chung với MF01. Khi gửi bản chỉnh sửa, giữ lịch sử quyết định trước.
+
+**Nghiệm thu.** Duyệt lượng chưa sinh movement hoặc `Issued`. Khi thiếu, hiện SKU và lượng khả dụng, không giữ một phần.
+
+**Kiểm thử hoặc bằng chứng.** Hai Admin duyệt cùng phiên bản và hai phiếu tranh đơn vị cuối trên PostgreSQL tạm. Đọc lại tồn qua cả hai workflow.
+
+<a id="mf03-19"></a>
+
+### MF03-19 · Khai serial và duyệt xuất nguyên tử
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| BE | P1 | Todo | 18 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** POST `…/{id}/serials`, `…/{id}/issue-review`; `InventoryDevice`, `StockMovement`.
+
+**Các bước**
+
+1. KTV chọn serial đúng SKU và đủ lượng đã duyệt. Kiểm trùng, khả dụng, phạm vi kho có dữ liệu và claim đang hiệu lực trong cả MF01/MF03.
+2. Admin quyết định trên version hiện tại. Khi duyệt xuất, tái kiểm dưới khóa, đổi trạng thái thiết bị và ghi một movement mỗi serial trong cùng transaction.
+
+**Nghiệm thu.** Một serial sai khiến cả phiếu không xuất. Retry sau mất phản hồi trả đúng kết quả cũ và không ghi movement lần hai.
+
+**Kiểm thử hoặc bằng chứng.** Integration test serial đã xuất, sai SKU, serial trùng, một dòng lỗi và hai người chọn cùng serial. Kiểm stock, hold và movement sau rollback.
+
+<a id="mf03-20"></a>
+
+### MF03-20 · Giải phóng lượng giữ và đối soát khi job thay đổi
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| BE | P1 | Todo | 18, 19 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** POST `…/{id}/cancel`; liên kết vòng đời phiếu với đổi người/đóng Service Job và truy vấn số dư.
+
+**Các bước**
+
+1. Khi hủy/trả phiếu hoặc job đóng, giải phóng phần đã giữ nhưng chưa xuất. Chỉ cho phép hủy theo quyền và trạng thái phù hợp; lưu tác nhân, lý do.
+2. Chuyển quyền thao tác sang người mới được giao. Giữ trace vật tư thực xuất và phần cần đối soát; tình trạng thực tế quyết định nhập lại kho.
+
+**Nghiệm thu.** Job không có phiếu vẫn đóng như trước. Không giữ tồn vô hạn; hàng đã xuất hoặc hỏng không tự quay về `Available`.
+
+**Kiểm thử hoặc bằng chứng.** Kiểm hủy hai lần, đóng khi đang giữ, đổi người trong lúc khai serial và job đóng sau khi xuất.
+
+<a id="mf03-21"></a>
+
+### MF03-21 · Form yêu cầu vật tư của KTV
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| FE | P1 | Todo | 17–19 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** Component mới `src/components/app/ServiceMaterialRequestForm.jsx` trong chi tiết Service Job; DataTable/form và API phiếu.
+
+**Các bước**
+
+1. Cho KTV chọn SKU, lượng, lý do; phân biệt cần cấp, đã giữ và được khai serial. Dùng danh mục từ BE và tải khi mở khu vực vật tư.
+2. Hiện version, lịch sử trả, lỗi từng dòng. Giữ draft đúng job khi gửi thất bại và ngăn gửi lặp khi pending.
+
+**Nghiệm thu.** KTV sửa lại được phiếu bị trả. Dropdown, lỗi và thao tác gửi đọc được tại 390 px.
+
+**Kiểm thử hoặc bằng chứng.** Vitest fixture kiểm đủ trạng thái; browser thật chạy ca đề nghị → bị trả → sửa → được duyệt lượng.
+
+<a id="mf03-22"></a>
+
+### MF03-22 · Màn Admin duyệt lượng và duyệt xuất
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| FE | P1 | Todo | 18–20 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** Chi tiết Service Job, màn phiếu có URL và breadcrumb về đúng job. Tận dụng `StockPreparation.jsx` và UI dùng chung.
+
+**Các bước**
+
+1. Hiện người đề nghị, SKU, lượng, serial và version. Chỉ hiển thị nút cho bước cần quyết định; trả thì yêu cầu lý do.
+2. Sau `409`, tải lại phiên bản và hiển thị ai đã quyết định. Sau duyệt xuất, có thể mở lịch sử và chứng từ phát sinh.
+
+**Nghiệm thu.** Không nhầm hành động duyệt lượng với xuất; không thể phê duyệt hai lần bằng nhấp đôi hoặc tab cũ.
+
+**Kiểm thử hoặc bằng chứng.** Vitest và Edge 1440/768/390; lỗi mạng sau submit, hai Admin mở cùng phiếu, Back/refresh.
+
+<a id="mf03-23"></a>
+
+### MF03-23 · Kiểm tranh chấp MF01/MF03 và retry sau ghi
+
+| Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
+|---|---|---|---|---|
+| Test | P0 | Todo | 19–22 | 2–4 giờ |
+
+**Vị trí và dữ liệu.** Nhóm integration mới dưới `tests/FarmMonitoring.IntegrationTests/Maintenance/`; đối chiếu bằng `RentalStock`, movement và dòng serial.
+
+**Các bước**
+
+1. Sắp xếp hai giao dịch cùng giữ lượng cuối và hai lượt cùng xin một serial từ lắp đặt/dịch vụ. Kiểm rollback, mất phản hồi và gửi lại.
+2. Chạy lại đóng job có/không có phiếu. So sánh assignment, thiết bị trên hợp đồng và quyền Mission trước/sau xuất.
+
+**Nghiệm thu.** Không âm tồn, không cấp đôi serial, số movement khớp lượng thực xuất. Xuất vật tư không tự đổi thiết bị trên hợp đồng.
+
+**Kiểm thử hoặc bằng chứng.** Dùng PostgreSQL tạm, ghi trạng thái HTTP, movement và số dư sau mỗi ca. Bàn giao ca browser ba vai trò cho MF03-30.
+
+## Bàn giao
+
+Ghi số phiếu → version quyết định → serial → movement. Đối soát thiết bị thực xuất còn tồn đọng theo chứng từ; các tình huống mất, hỏng, khác SKU và bồi thường chuyển MF03-35.
+

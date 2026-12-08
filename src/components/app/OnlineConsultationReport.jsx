@@ -57,15 +57,15 @@ function ZoneConnectionWarnings({ zone, devicePoints, products, hardware }) {
     }
     const signalLabel = signal === 'ANALOG' ? 'Analog (A0)' : 'Digital'
     const result = []
-    if (required > available) result.push(`Cần ${required} chân ${signalLabel}, có ${available} chân theo profile board.`)
+    if (required > available) result.push(`Cần ${required} chân ${signalLabel}, có ${available} chân theo profile bo mạch.`)
     if ([...assigned].some(([key, count]) => {
       const line = productById.get(pointByKey.get(key)?.publicContentId)
       return line?.deploymentRole !== 'SENSOR_GATEWAY' || count > capacity(line, signal)
-    })) result.push(`Có Sensor Gateway được gán vượt số chân ${signalLabel}.`)
+    })) result.push(`Có bộ thu cảm biến được gán vượt số chân ${signalLabel}.`)
     return result
   })
   if (planned.length && !drivers.length) warnings.push('Chưa tải được catalog để kiểm tra chân kết nối.')
-  if (hasLegacy) warnings.push('Có SKU cảm biến chưa cài driver. Kiểm tra với Admin để xác định số chân cần dùng.')
+  if (hasLegacy) warnings.push('Có SKU cảm biến chưa cài trình điều khiển. Kiểm tra với quản trị viên để xác định số chân cần dùng.')
   if (!warnings.length) return null
   return <ReportWarning><strong>{zone.name} · Kiểm tra kết nối</strong>
     <ul>{warnings.map(message => <li key={message}>{message}</li>)}</ul>
@@ -109,7 +109,7 @@ const reportError = error => ({
   404: 'Không tìm thấy báo cáo tư vấn.',
   409: error.message || 'Có xung đột khi xử lý báo cáo. Vui lòng tải lại và thử lại.',
 }[error.status] ?? (error.status >= 500 ? 'Không thể xử lý báo cáo. Vui lòng thử lại.'
-  : error.message && !['Validation failed.', 'Invalid request.'].includes(error.message)
+  : error.message && !['Dữ liệu chưa hợp lệ.', 'Yêu cầu không hợp lệ.', 'Validation failed.', 'Invalid request.'].includes(error.message)
     ? error.message : 'Dữ liệu báo cáo chưa hợp lệ. Vui lòng kiểm tra thông tin đã nhập.'))
 
 function ReportWarning({ children, ...props }) {
@@ -436,11 +436,11 @@ function ProposedDeviceMap({ content, products, zoneKey, onChange, showMap = tru
     if (!chosen || !zone || !onChange) return
     const role = details(chosen.publicContentId).role
     if (role === 'UAV' || role === 'UAV_GATEWAY') {
-      setMessage('SKU này thuộc phạm vi Farm và không thể đặt trong Zone.')
+      setMessage('SKU này thuộc phạm vi nông trại và không thể đặt trong khu vực.')
       return
     }
     if (!zone.boundary || !isPointInsidePolygon({ longitude, latitude }, zone.boundary)) {
-      setMessage('Chọn một điểm trong ranh giới Zone.')
+      setMessage('Chọn một điểm trong ranh giới khu vực.')
       return
     }
     if (points.filter(point => point.publicContentId === chosen.publicContentId).length >= chosen.quantity) {
@@ -489,17 +489,17 @@ function ReportRevisionChanges({ consultationId, previous, content }) {
     signal => api.request('/api/consultations/' + consultationId + '/online-report',
       { query: { focusReportId: previous.id }, signal }), open)
   const before = query.data?.find(item => item.id === previous.id)?.content
-  const farmFields = { farmName: 'Tên Farm', address: 'Địa chỉ', declaredArea: 'Diện tích khai báo', areaUnit: 'Đơn vị diện tích',
-    crop: 'Cây trồng', description: 'Hiện trạng', monitoringNeeds: 'Nhu cầu', boundary: 'Ranh giới Farm', devicePoints: 'Điểm và liên kết thiết bị' }
+  const farmFields = { farmName: 'Tên nông trại', address: 'Địa chỉ', declaredArea: 'Diện tích khai báo', areaUnit: 'Đơn vị diện tích',
+    crop: 'Cây trồng', description: 'Hiện trạng', monitoringNeeds: 'Nhu cầu', boundary: 'Ranh giới nông trại', devicePoints: 'Điểm và liên kết thiết bị' }
   const changed = (a, b) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)
   const oldZones = new Map((before?.zones ?? []).map(zone => [zone.key, zone]))
   const newZones = new Map(content.zones.map(zone => [zone.key, zone]))
   const zoneChanges = before ? [...new Set([...oldZones.keys(), ...newZones.keys()])].flatMap(key => {
     const old = oldZones.get(key)
     const current = newZones.get(key)
-    if (!old) return ['Thêm Zone ' + current.name]
-    if (!current) return ['Bỏ Zone ' + old.name]
-    return changed(old, current) ? ['Cập nhật Zone ' + current.name] : []
+    if (!old) return ['Thêm khu vực ' + current.name]
+    if (!current) return ['Bỏ khu vực ' + old.name]
+    return changed(old, current) ? ['Cập nhật khu vực ' + current.name] : []
   }) : []
   const changes = before ? [...Object.entries(farmFields).filter(([key]) => changed(before[key], content[key]))
     .map(([, label]) => label), ...zoneChanges] : []
@@ -718,7 +718,7 @@ function ReportReview({ row, record, content, surveyChannel, products, admin, in
       ]} />
       <ReviewFacts className="report-review-stats" fields={[
         ['Diện tích khai báo', ha(declared)], ['Diện tích tính từ bản đồ', ha(measured)],
-        ['Số khu vực canh tác', zones.length], ['Tổng diện tích các Zone', ha(zoneAreas.length ? zoneAreas.reduce((a, b) => a + b, 0) : null)],
+        ['Số khu vực canh tác', zones.length], ['Tổng diện tích các khu vực', ha(zoneAreas.length ? zoneAreas.reduce((a, b) => a + b, 0) : null)],
       ]} />
       {differences.length > 0 && <ul>{differences.map(value => <li key={value}>{value}</li>)}</ul>}
       <ReviewFacts className="report-review-notes" fields={[
@@ -798,7 +798,7 @@ function ReportReview({ row, record, content, surveyChannel, products, admin, in
     {visible('rental') && <section className="report-review-section">
       <h3>Đề xuất kỹ thuật</h3>
       <ReviewFacts className="report-review-stats" fields={[
-        ['Tổng số Zone', zones.length], ['Tổng số thiết bị', recommendations.reduce((sum, item) => sum + item.quantity, 0)],
+        ['Tổng số khu vực', zones.length], ['Tổng số thiết bị', recommendations.reduce((sum, item) => sum + item.quantity, 0)],
         ['Tổng chi phí thuê dự kiến', formatVnd(totalCost)],
       ]} />
       {content.rentalMonths && <p>Thời hạn thuê của báo cáo: {content.rentalMonths} tháng</p>}
@@ -1290,7 +1290,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     } catch (err) { setError(boundaryError(err)) }
   }
 
-  const boundaryError = err => err.message.startsWith('Boundary')
+  const boundaryError = err => err.message.startsWith('Ranh giới')
     ? 'Ranh giới không hợp lệ. Kiểm tra điểm trùng, thẳng hàng và đường tự cắt.' : err.message
 
   function completeFieldBoundary(fieldClosure = null) {
@@ -1338,7 +1338,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
       add('Bản đồ và ranh giới', 'Tổng diện tích các khu vực vượt diện tích trang trại đo từ bản đồ.', 1)
     if (!form.zones.length) add('Khu vực', 'Hãy thêm ít nhất một khu vực canh tác.', 1)
     if (expansion && form.zones.length && (form.zones.length !== 1 || !form.zones[0].boundary))
-      add('Khu vực', 'Xác định ranh giới cho đúng một Zone mới.', 1)
+      add('Khu vực', 'Xác định ranh giới cho đúng một khu vực mới.', 1)
     const quotes = form.zones.map(zone => {
       const scope = zone.name?.trim() || 'Khu vực chưa có tên'
       const zoneIssue = (message, field) => add(scope, message, 1, field, zone.key)
@@ -1566,7 +1566,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
       } else if (err.status === 409 && /giá thuê/i.test(err.message ?? '')) {
         catalog.reload()
         if (submit) failSubmission(adjustment ? 'Giá thuê đã thay đổi. Kiểm tra và xác nhận lại giá hiện hành trước khi gửi.'
-          : 'Giá thuê đã thay đổi. Mở Zone và chọn Dùng giá mới sau khi kiểm tra danh mục.')
+          : 'Giá thuê đã thay đổi. Mở khu vực và chọn Dùng giá mới sau khi kiểm tra danh mục.')
         else setError(err.message)
       } else if ((err.status === 409 && /kho không đủ/i.test(err.message ?? '')) ||
         (err.status === 400 && /ngừng cung cấp/i.test(err.message ?? ''))) {

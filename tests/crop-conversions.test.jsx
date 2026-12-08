@@ -86,13 +86,13 @@ test('engineer restores the draft, edits it with the current version and submits
   const notes = await screen.findByLabelText('Ghi chú phương án')
   expect(notes.value).toBe('Đã lưu')
   fireEvent.change(notes, { target: { value: 'Cập nhật dự kiến' } })
-  expect(screen.getByRole('button', { name: 'Gửi Admin duyệt' }).disabled).toBe(true)
+  expect(screen.getByRole('button', { name: 'Gửi quản trị viên duyệt' }).disabled).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }))
   await screen.findByText('Phiên bản 3 · Bản nháp')
   expect(request).toHaveBeenCalledWith(route + '/plan', expect.objectContaining({
     method: 'PUT', body: { expectedVersion: 2, input: { ...snapshot.input, notes: 'Cập nhật dự kiến' } },
   }))
-  fireEvent.click(screen.getByRole('button', { name: 'Gửi Admin duyệt' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi quản trị viên duyệt' }))
   await waitFor(() => expect(request).toHaveBeenCalledWith(route + '/plan/3/submit', expect.objectContaining({ method: 'POST' })))
   await screen.findByRole('heading', { name: 'Phương án chuyển đổi · Phiên bản 3' })
 })

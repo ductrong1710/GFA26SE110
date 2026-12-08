@@ -15,9 +15,9 @@ const endpoint = '/api/crop-conversions'
 const statuses = { Consulting: 'Đang tư vấn và khảo sát', Planning: 'Chờ phương án thiết bị',
   PlanReview: 'Chờ duyệt phương án', EstimateOffered: 'Chờ xác nhận báo giá dự kiến', EstimateExpired: 'Báo giá đã hết hạn',
   EstimateDeclined: 'Khách từ chối – Chờ xử lý', Reconsulting: 'Đang tư vấn lại',
-  ReadyForFieldWork: 'Chờ xử lý công tác', ReadyWithoutFieldWork: 'Chờ Admin ghi nhận kết quả',
+  ReadyForFieldWork: 'Chờ xử lý công tác', ReadyWithoutFieldWork: 'Chờ quản trị viên ghi nhận kết quả',
   AwaitingOwnerResult: 'Chờ chủ vườn xác nhận kết quả',
-  AwaitingSettlement: 'Chờ Admin chốt quyết toán', AwaitingPayment: 'Chờ thanh toán chuyển cây',
+  AwaitingSettlement: 'Chờ quản trị viên chốt quyết toán', AwaitingPayment: 'Chờ thanh toán chuyển cây',
   Completed: 'Đã hoàn tất', Cancelled: 'Đã hủy', Exception: 'Cần xử lý ngoại lệ' }
 const planStatuses = { Draft: 'Bản nháp', Submitted: 'Chờ duyệt', Returned: 'Cần chỉnh sửa', Approved: 'Đã duyệt' }
 const estimateStatuses = { Offered: 'Chờ xác nhận', Accepted: 'Đã xác nhận', Expired: 'Đã hết hạn', Cancelled: 'Đã hủy', Declined: 'Đã từ chối' }

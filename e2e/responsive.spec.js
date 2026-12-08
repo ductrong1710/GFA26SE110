@@ -57,9 +57,9 @@ test('public pages and role navigation remain usable on narrow screens', async (
         await expect(page).toHaveURL(/\/app\/dashboard$/)
         await expect(page.getByRole('main')).toBeVisible()
         await fits()
-        const menu = page.getByRole('button', { name: 'Open navigation', exact: true })
+        const menu = page.getByRole('button', { name: 'Mở thanh điều hướng', exact: true })
         await menu.click()
-        const drawer = page.getByRole('dialog', { name: 'Workspace navigation' })
+        const drawer = page.getByRole('dialog', { name: 'Điều hướng không gian làm việc' })
         await expect(drawer).toBeVisible()
         await page.keyboard.press('Escape')
         await expect(menu).toBeFocused()
@@ -129,18 +129,17 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
     return route.fulfill({ json: { success: true, data } })
   })
   await page.goto('/app/consultations/42?section=survey')
-  await expect(page.getByRole('link', { name: 'Xem chi tiết báo cáo' })).toHaveAttribute('href', '/app/consultations/42/survey/1')
+  await expect(page.getByRole('navigation', { name: 'Nội dung duyệt báo cáo' })).toBeVisible()
+  await expect(page).toHaveURL('/app/consultations/42?section=survey')
   await page.getByRole('button', { name: 'Lịch sử xử lý', exact: true }).click()
-  const archive = page.locator('.consultation-dashboard__archive')
-  await expect(archive).not.toHaveAttribute('open', '')
-  await archive.locator('summary').click()
+  const archive = page.getByRole('region', { name: 'Lịch sử xử lý', exact: true })
   await expect(archive.getByRole('region', { name: 'Bản ghi xử lý' })).toBeVisible()
-  await archive.locator('summary').click()
+  await expect(archive.locator('.consultation-history__timeline > li')).toHaveCount(1)
   await page.getByRole('button', { name: 'Phương án tư vấn', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Tóm tắt đặt cọc thuê thiết bị' })).toBeVisible()
   const paymentLink = page.getByRole('link', { name: 'Xem chi tiết thanh toán' })
   await expect(paymentLink).toHaveAttribute('href', '/app/payments/rental-deposits/42/7')
-  await page.getByRole('button', { name: 'Tổng quan', exact: true }).click()
+  await page.getByRole('button', { name: 'Tổng quan hồ sơ', exact: true }).click()
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
@@ -153,7 +152,7 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
   await expect(page.getByText('66.000 VNĐ')).toBeVisible()
   await expect(page.getByLabel('Mã QR thanh toán PayOS')).toBeVisible()
   await expect(page.getByText(/^Hiệu lực đến /)).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Mở link thanh toán' })).toHaveAttribute('href', 'https://payos.invalid/current')
+  await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveAttribute('href', 'https://payos.invalid/current')
   await page.getByRole('button', { name: 'Gửi email thanh toán' }).click()
   const emailDialog = page.getByRole('dialog', { name: 'Xác nhận gửi email thanh toán' })
   await expect(emailDialog.getByText('deposit-prospect@example.test')).toBeVisible()
@@ -164,7 +163,7 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
   await expect(page.getByText('#11', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Lịch sử gửi email' })).toBeVisible()
   await expect(page.getByText('Máy chủ thư đã chấp nhận', { exact: true }).last()).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(1)
+  await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveCount(1)
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
@@ -174,7 +173,7 @@ test('Admin rental deposit detail fits desktop and small screens', async ({ page
   await expect(page.getByText('66.000 VNĐ')).toBeVisible()
   const beforeExpiry = detailReads
   await page.clock.fastForward(3601000)
-  await expect(page.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveCount(0)
   await expect.poll(() => detailReads).toBeGreaterThan(beforeExpiry)
   await expect(page.getByText('Giữ tạm thời', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Xem hồ sơ tư vấn' }).click()
@@ -230,7 +229,7 @@ test('Admin payment management opens the selected rental and site visit attempts
     const data = {
       '/api/auth/me': user,
       '/api/notifications': [
-        { id: 1, subject: 'Đã tạo link đặt cọc thuê thiết bị', message: 'Yêu cầu tư vấn #42. Phương án #7, giao dịch #22.', status: 'UNREAD', createdAt: '2026-11-30T08:00:00Z' },
+        { id: 1, subject: 'Đã tạo liên kết đặt cọc thuê thiết bị', message: 'Yêu cầu tư vấn #42. Phương án #7, giao dịch #22.', status: 'UNREAD', createdAt: '2026-11-30T08:00:00Z' },
         { id: 2, subject: 'Cần đối soát đặt cọc đến muộn', message: 'Yêu cầu tư vấn #42. Phương án #8, giao dịch #12.', status: 'UNREAD', createdAt: '2026-11-30T08:00:00Z' },
       ],
       [base]: customer,
@@ -260,8 +259,8 @@ test('Admin payment management opens the selected rental and site visit attempts
   })
   await page.goto('/app/consultations/42')
   await page.getByRole('link', { name: 'Quản lý thanh toán', exact: true }).click()
-  await page.getByRole('button', { name: 'Thử lại', exact: true }).click()
   const table = page.getByRole('table', { name: 'Giao dịch thanh toán PayOS' })
+  await table.getByRole('button', { name: 'Thử lại', exact: true }).click()
   await expect(table.getByRole('row')).toHaveCount(4)
   await expect(table.getByText('Phí tư vấn tại vườn')).toBeVisible()
   await expect(table.getByText('Đặt cọc thuê thiết bị')).toHaveCount(2)
@@ -269,23 +268,23 @@ test('Admin payment management opens the selected rental and site visit attempts
   await expect(table.getByText('44', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Trang trước' }).click()
   await expect(table.getByText('44', { exact: true })).toHaveCount(0)
-  await page.getByRole('searchbox', { name: 'Tìm kiếm' }).fill('Nguyễn')
+  await page.getByRole('searchbox', { name: 'Tìm kiếm', exact: true }).fill('Nguyễn')
   await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('EXPIRED')
   await expect(table.getByRole('row')).toHaveCount(2)
   await table.getByRole('link', { name: 'Xem chi tiết' }).click()
-  const retryDetails = page.getByRole('button', { name: 'Thử lại', exact: true })
+  const retryDetails = page.locator('.rental-deposit-payment').getByRole('button', { name: 'Thử lại', exact: true })
   await expect(retryDetails).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveCount(0)
   await expect(page.getByText('Đã thanh toán', { exact: true })).toHaveCount(0)
   await retryDetails.click()
   await expect(page.getByRole('heading', { name: 'Giao dịch lịch sử #11' })).toBeVisible()
   await expect(page).toHaveURL(/\/rental-deposits\/42\/7\?orderCode=11$/)
-  for (const name of ['Khởi tạo thanh toán', 'Thử tạo lại link', 'Tiếp tục thuê',
-    'Sao chép link', 'Gửi email thanh toán', 'Gửi lại email', 'Hủy phương án thuê', 'Kiểm tra thanh toán với PayOS']) {
+  for (const name of ['Khởi tạo thanh toán', 'Thử tạo lại liên kết', 'Tiếp tục thuê',
+    'Sao chép liên kết', 'Gửi email thanh toán', 'Gửi lại email', 'Hủy phương án thuê', 'Kiểm tra thanh toán với PayOS']) {
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
   }
   await expect(page.getByLabel('Mã QR thanh toán PayOS')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveCount(0)
   await page.getByRole('link', { name: 'Quay lại quản lý thanh toán' }).click()
   await expect(page.getByRole('combobox', { name: 'Trạng thái', exact: true })).toHaveValue('EXPIRED')
   await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('')
@@ -305,7 +304,7 @@ test('Admin payment management opens the selected rental and site visit attempts
   await expect(page.getByRole('combobox', { name: 'Loại thanh toán', exact: true })).toHaveValue('SITE_VISIT')
   await page.setViewportSize({ width: 390, height: 900 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)
-  await page.getByRole('searchbox', { name: 'Tìm kiếm' }).fill('Không có')
+  await page.getByRole('searchbox', { name: 'Tìm kiếm', exact: true }).fill('Không có')
   await expect(table.getByText('Chưa có dữ liệu')).toBeVisible()
 
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -319,7 +318,7 @@ test('Admin payment management opens the selected rental and site visit attempts
     if (order === 12) {
       await expect(page.getByRole('heading', { name: 'Giao dịch lịch sử #12' })).toBeVisible()
       await expect(page.getByLabel('Mã QR thanh toán PayOS')).toHaveCount(0)
-      await expect(page.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+      await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveCount(0)
     }
   }
   await expect.poll(() => [...readNotices].sort()).toEqual([1, 2])
@@ -335,12 +334,12 @@ test('rental payment state matrix and shortage response', async ({ page, baseURL
   const expiresAt = new Date(requestStartedAt + 48 * 3600000).toISOString()
   const states = [
     ['PENDING', 'WAITING_DEPOSIT', 'Temporary', 'Chờ thanh toán', true, true, false, false, true],
-    ['FAILED', 'WAITING_DEPOSIT', 'Temporary', 'Tạo link thất bại', false, true, true, false, true],
+    ['FAILED', 'WAITING_DEPOSIT', 'Temporary', 'Tạo liên kết thất bại', false, true, true, false, true],
     ['RECONCILIATION_REQUIRED', 'WAITING_DEPOSIT', 'Temporary', 'Cần đối soát', false, true, false, false, false],
     ['EXPIRED', 'WAITING_CUSTOMER_RESPONSE', 'Released', 'Chờ phản hồi khách hàng', false, false, false, true, true],
     ['SUCCEEDED', 'DEPOSIT_CONFIRMED', 'Confirmed', 'Đã thanh toán', false, false, false, false, false],
     ['CANCELLED', 'CANCELLED', 'Released', 'Đã hủy phương án', false, false, false, false, false],
-    ['SUPERSEDED', 'SUPERSEDED', 'Released', 'Link thanh toán không còn hiệu lực', false, true, false, false, false],
+    ['SUPERSEDED', 'SUPERSEDED', 'Released', 'Liên kết thanh toán không còn hiệu lực', false, true, false, false, false],
   ]
   let state = states[0]
   let posts = 0
@@ -387,10 +386,10 @@ test('rental payment state matrix and shortage response', async ({ page, baseURL
     await expect(page.getByText({ Temporary: 'Giữ tạm thời', Released: 'Đã giải phóng kho', Confirmed: 'Đã xác nhận giữ kho' }[hold],
       { exact: true }).first()).toBeVisible()
     await expect(page.getByLabel('Mã QR thanh toán PayOS')).toHaveCount(Number(link))
-    await expect(page.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(Number(link))
+    await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveCount(Number(link))
     await expect(page.getByText(/^Còn lại /)).toHaveCount(Number(link))
-    for (const [name, allowed] of [['Kiểm tra thanh toán với PayOS', reconcile], ['Thử tạo lại link', retry],
-      ['Cấp lại link đặt cọc', resume], ['Hủy phương án thuê', cancel], ['Sao chép link', link]]) {
+    for (const [name, allowed] of [['Kiểm tra thanh toán với PayOS', reconcile], ['Thử tạo lại liên kết', retry],
+      ['Cấp lại liên kết đặt cọc', resume], ['Hủy phương án thuê', cancel], ['Sao chép liên kết', link]]) {
       await expect(page.getByRole('button', { name, exact: true })).toHaveCount(Number(allowed))
     }
     await expect(page.getByRole('button', { name: 'Điều chỉnh phương án thuê' }))
@@ -410,11 +409,11 @@ test('rental payment state matrix and shortage response', async ({ page, baseURL
       await expect(page.getByRole('button', { name: 'Gửi lại email' })).toBeDisabled()
     }
     if (payment === 'EXPIRED') {
-      await page.getByRole('button', { name: 'Cấp lại link đặt cọc', exact: true }).click()
+      await page.getByRole('button', { name: 'Cấp lại liên kết đặt cọc', exact: true }).click()
       await page.getByRole('dialog', { name: 'Tiếp tục thuê' }).getByRole('button', { name: 'Xác nhận tiếp tục' }).click()
       await expect(page.getByRole('alert').filter({ hasText: shortage })).toBeVisible()
       expect(posts).toBe(1)
-      await expect(page.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+      await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toHaveCount(0)
     }
   }
 })
@@ -476,13 +475,13 @@ for (const outcome of ['success', 'shortage', 'failed', 'lost']) {
       await expect(page.getByText(/DHT11 .*thiếu 1/)).toBeVisible()
       await expect(open).toBeVisible()
     } else {
-      await expect(page.getByRole('button', { name: 'Thử tạo lại link' })).toHaveCount(Number(outcome === 'failed'))
+      await expect(page.getByRole('button', { name: 'Thử tạo lại liên kết' })).toHaveCount(Number(outcome === 'failed'))
       await expect(page.getByText('57.750 VNĐ').first()).toBeVisible()
       await expect(open).toHaveCount(0)
       if (outcome === 'success') {
         await expect(page.getByLabel('Mã QR thanh toán PayOS')).toBeVisible()
         await expect(page.getByText(/^Còn lại /)).toBeVisible()
-        await expect(page.getByRole('link', { name: 'Mở link thanh toán' })).toBeVisible()
+        await expect(page.getByRole('link', { name: 'Mở liên kết thanh toán' })).toBeVisible()
       }
     }
     expect(posts).toBe(1)

@@ -1,3 +1,4 @@
+import { displayStatus } from '../utils/vietnamese.js'
 import Icon from './Icon'
 import Reveal from './Reveal'
 
@@ -14,7 +15,7 @@ function SensorTable() {
       <div className="sensor-table-wrap">
         <table className="sensor-table">
           <thead><tr><th>Chỉ số</th><th>Khu vực</th><th>Giá trị</th><th>Trạng thái</th></tr></thead>
-          <tbody>{readings.map((row) => <tr key={row.sensor}><td><span className="table-sensor-name"><Icon name={row.icon} size={15} />{row.sensor}</span></td><td>{row.zone}</td><td className="table-value">{row.value}</td><td><span className="table-status">{row.status}</span></td></tr>)}</tbody>
+          <tbody>{readings.map((row) => <tr key={row.sensor}><td><span className="table-sensor-name"><Icon name={row.icon} size={15} />{row.sensor}</span></td><td>{row.zone}</td><td className="table-value">{row.value}</td><td><span className="table-status">{displayStatus(row.status)}</span></td></tr>)}</tbody>
         </table>
       </div>
       <div className="sensor-table-foot"><span>3 thiết bị đang hoạt động</span><span>Đồng bộ tự động <Icon name="arrow" size={13} /></span></div>

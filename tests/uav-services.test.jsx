@@ -41,7 +41,7 @@ test('payment not confirmed means no schedule UI', async () => {
   render(<MemoryRouter initialEntries={['/app/uav-services?requestId=8']}><UavServicesPage /></MemoryRouter>)
   expect(await screen.findByRole('button', { name: 'Xác nhận đã thu phí' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Xếp lịch dịch vụ' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Upload video MP4' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tải video MP4 lên' })).toBeNull()
 })
 
 test('MP4 upload failure retains file and supports retry with current revision', async () => {

@@ -54,7 +54,7 @@ const adjustmentLabels = {
   WAITING_ASSIGNMENT: 'Chờ phân công điều chỉnh',
   WAITING_ACCEPTANCE: 'Chờ kỹ sư tiếp nhận điều chỉnh',
   ADJUSTING: 'Kỹ sư đang điều chỉnh',
-  WAITING_REVIEW: 'Chờ Admin duyệt điều chỉnh',
+  WAITING_REVIEW: 'Chờ quản trị viên duyệt điều chỉnh',
 }
 const actionLabels = {
   RENTAL_ADJUSTMENT_REQUESTED: 'Đã ghi nhận yêu cầu điều chỉnh phương án thuê',
@@ -103,7 +103,7 @@ function historyNotes(item) {
       return `${historyChannels[before] ?? unknownName} → ${historyChannels[after] ?? unknownName}`
     }
     case 'CUSTOMER_BOUND':
-      return item.notes?.startsWith('Linked owner #') ? <>Chủ nông trại: {item.linkedOwnerName || unknownName}</> : item.notes
+      return item.notes?.startsWith('Chủ nông trại liên kết #') ? <>Chủ nông trại: {item.linkedOwnerName || unknownName}</> : item.notes
     default:
       return item.notes
   }
@@ -346,8 +346,7 @@ function ConsultationDetail({ id }) {
   const canRequestCancellation = editable && row.canRequestCancellation === true
   const canChooseChannel = Boolean(editable && !locked && visit.data && !visit.error &&
     (visit.data.canChangeProcessingChannel ?? (!currentVisit && !visit.data.revision)))
-  const hasSubmittedSiteVisit = currentVisit?.channel === 'ON_SITE' && currentVisit.reviewStatus !== 'WITHDRAWN'
-  const showChannelChange = admin ? editable : canChooseChannel && !hasSubmittedSiteVisit
+  const showChannelChange = admin ? editable : canChooseChannel
   const showVisitPanel = visit.data && (onSite || currentVisit && !onlineReport && currentVisit.reviewStatus !== 'WITHDRAWN')
   const awaitingMyResponse = !admin && manages && row?.engineerId === user?.id && row?.status === 'PENDING_ACCEPTANCE'
   const acceptedAssignment = !admin && inProgress && row.history.findLast(item =>
@@ -517,7 +516,7 @@ function ConsultationDetail({ id }) {
             : actualChannel === 'ON_SITE' ? [['Chi phí', onSiteFee == null ? 'Tính phí theo khoảng cách di chuyển' : formatVnd(onSiteFee)]] : []),
         ]} />}
       </SectionCard>}
-      {channelDialog && (admin || !hasSubmittedSiteVisit) && <ConsultationChannelDialog channel={channelDialog.channel} reviewStatus={channelDialog.reviewStatus} consultationId={id}
+      {channelDialog && showChannelChange && <ConsultationChannelDialog channel={channelDialog.channel} reviewStatus={channelDialog.reviewStatus} consultationId={id}
         canChange={canChooseChannel && channelDialog.processingVersion === (visit.data?.processingVersion ?? 0) &&
           channelDialog.revision === visit.data?.revision}
         onConfirm={chooseChannel} onClose={() => setChannelDialog(null)} />}
@@ -627,7 +626,7 @@ function ConsultationChannelDialog({ channel, reviewStatus, consultationId, canC
       {withdrawing && <label>Lý do thu hồi {reasonRequired && '(bắt buộc)'}
         <textarea value={reason} onChange={event => setReason(event.target.value)} maxLength={1000} required={reasonRequired} disabled={busy} />
       </label>}
-      {withdrawing && reviewStatus === 'APPROVED' && <p>Hệ thống sẽ xác minh và đóng link thanh toán còn mở trước khi đổi hình thức.</p>}
+      {withdrawing && reviewStatus === 'APPROVED' && <p>Hệ thống sẽ xác minh và đóng liên kết thanh toán còn mở trước khi đổi hình thức.</p>}
       {!canChange && <p role="status">Hồ sơ đã thay đổi. Hãy đóng hộp thoại và kiểm tra trạng thái mới nhất.</p>}
       {error && <p role="alert">{error}</p>}
       <footer>
@@ -685,15 +684,15 @@ function ConsultationProgress({ admin, phase, approved, closed, depositComplete 
 
 const rentalPaymentLabels = {
   PENDING: 'Chờ thanh toán',
-  CREATING: 'Đang tạo link',
-  FAILED: 'Tạo link thất bại',
-  LINK_UNCONFIRMED: 'Chưa xác nhận tạo link · Cần đối soát',
+  CREATING: 'Đang tạo liên kết',
+  FAILED: 'Tạo liên kết thất bại',
+  LINK_UNCONFIRMED: 'Chưa xác nhận tạo liên kết · Cần đối soát',
   RECONCILIATION_REQUIRED: 'Cần đối soát',
   SUCCEEDED: 'Đã thanh toán',
-  EXPIRED: 'Link đã hết hạn',
-  CANCELLED: 'Link đã hủy',
-  NOT_CREATED: 'Đang chuẩn bị tạo link thanh toán',
-  LINK_CREATION_FAILED: 'Tạo link thất bại',
+  EXPIRED: 'Liên kết đã hết hạn',
+  CANCELLED: 'Liên kết đã hủy',
+  NOT_CREATED: 'Đang chuẩn bị tạo liên kết thanh toán',
+  LINK_CREATION_FAILED: 'Tạo liên kết thất bại',
 }
 const rentalHoldLabels = { Temporary: 'Đang giữ tạm thời', Confirmed: 'Đã xác nhận giữ kho', Released: 'Đã giải phóng kho' }
 
@@ -930,7 +929,7 @@ function AssignmentRequestDialog({ id, end, requestId, onSaved, onClose, fallbac
   }
 
   const description = review ? 'Xác nhận kết thúc hồ sơ tư vấn vì khách hàng không còn nhu cầu thuê thiết bị.'
-    : end ? 'Khách hàng không còn nhu cầu thuê thiết bị. Vui lòng cung cấp lý do để Admin xem xét kết thúc hồ sơ.' : undefined
+    : end ? 'Khách hàng không còn nhu cầu thuê thiết bị. Vui lòng cung cấp lý do để quản trị viên xem xét kết thúc hồ sơ.' : undefined
   return <ManagementDialog title={title} description={description} closeLabel="Đóng hộp thoại" closeDisabled={pending}
     onClose={() => { if (!busy.current) onClose() }} initialFocusRef={reasonField} fallbackFocusRef={fallbackFocusRef}>
     <form className="management-form" onSubmit={save}>
@@ -954,7 +953,7 @@ function PendingAssignmentRequest({ id, request, admin, canApprove, onConfirmEnd
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const end = request.action === 'CANCEL_REQUESTED'
-  const status = end ? (admin ? 'Chờ xác nhận kết thúc' : 'Chờ Admin xác nhận kết thúc') : 'Chờ Admin duyệt trả hồ sơ'
+  const status = end ? (admin ? 'Chờ xác nhận kết thúc' : 'Chờ quản trị viên xác nhận kết thúc') : 'Chờ quản trị viên duyệt trả hồ sơ'
 
   async function review(approve) {
     setPending(true)

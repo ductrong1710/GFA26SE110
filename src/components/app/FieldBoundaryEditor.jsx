@@ -59,7 +59,7 @@ export function fieldPolygon(points) {
     return sum + (point.longitude - longitude) * (next.latitude - latitude) -
       (point.latitude - latitude) * (next.longitude - longitude)
   }, 0)
-  if (Math.abs(doubleArea) <= Number.EPSILON) throw new Error('Boundary vertices are collinear.')
+  if (Math.abs(doubleArea) <= Number.EPSILON) throw new Error('Các đỉnh của ranh giới nằm trên cùng một đường thẳng.')
   return polygon
 }
 

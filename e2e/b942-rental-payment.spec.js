@@ -55,7 +55,8 @@ for (const width of [1440, 768, 390]) {
             ] } : null,
         } : path === root + '/payments' && !zero && stage !== 'LINK_CREATION_FAILED' ? [
           { orderCode: 69, amountVnd: 5_000_000, status: paid ? 'SUCCEEDED' : stage, checkoutUrl: 'https://checkout.invalid/69', actualLinkExpiresAt: expiresAt },
-        ] : path === '/api/installation-acceptances/7' ? { zones: [{ id: 1, name: 'Zone A' }], devices: [] } : []
+        ] : path === root + '/renewals' ? { admin, zones: [], requests: [] }
+          : path === '/api/installation-acceptances/7' ? { zones: [{ id: 1, name: 'Zone A' }], devices: [] } : []
         await intercepted.fulfill({ json: { success: true, data,
           pagination: new URL(intercepted.request().url()).searchParams.has('page')
             ? { page: 1, pageSize: 20, totalPages: 1, totalItems: 0 } : undefined } })
@@ -69,19 +70,19 @@ for (const width of [1440, 768, 390]) {
     }
     try {
       const owner = await open(false)
-      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toBeVisible()
+      await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toBeVisible()
       await owner.reload()
-      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toBeVisible()
+      await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toBeVisible()
       await capture(owner, 'owner-balance')
       stage = 'EXPIRED'
       await owner.reload()
-      await expect(owner.getByText('Vui lòng liên hệ Admin để được hỗ trợ thanh toán.')).toBeVisible()
-      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
-      await expect(owner.getByRole('button', { name: /Cấp lại link|Hủy hợp đồng/ })).toHaveCount(0)
+      await expect(owner.getByText('Vui lòng liên hệ quản trị viên để được hỗ trợ thanh toán.')).toBeVisible()
+      await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toHaveCount(0)
+      await expect(owner.getByRole('button', { name: /^(?:Cấp lại liên kết thanh toán|Hủy hợp đồng)$/ })).toHaveCount(0)
       stage = 'LINK_CREATION_FAILED'
       const admin = await open(true)
-      await admin.getByRole('button', { name: 'Cấp lại link thanh toán' }).click()
-      await expect(admin.getByRole('link', { name: 'Mở link thanh toán' })).toBeVisible()
+      await admin.getByRole('button', { name: 'Cấp lại liên kết thanh toán', exact: true }).click()
+      await expect(admin.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toBeVisible()
       stage = 'EXPIRED'
       await admin.reload()
       await admin.getByRole('button', { name: 'Hủy hợp đồng' }).click()
@@ -93,9 +94,9 @@ for (const width of [1440, 768, 390]) {
       await capture(admin, 'admin-cancel')
       await confirm.click()
       await expect(admin.getByRole('heading', { name: 'Đã hủy – Chờ thu hồi thiết bị' })).toBeVisible()
-      await admin.getByText('Thiết bị dùng chung cấp Farm · 1 thiết bị').click()
+      await admin.getByText('Thiết bị dùng chung cấp nông trại · 1 thiết bị').click()
       await expect(admin.getByText(serial, { exact: true })).toBeVisible()
-      await expect(admin.getByText('Cần Admin xử lý tài chính.')).toBeVisible()
+      await expect(admin.getByText('Cần quản trị viên xử lý tài chính.')).toBeVisible()
       await capture(admin, 'admin-retrieval')
 
       cancelled = false
@@ -103,9 +104,9 @@ for (const width of [1440, 768, 390]) {
       paid = true
       await owner.reload()
       await expect(owner.getByText(/Bạn không cần thanh toán lại/)).toBeVisible()
-      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+      await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toHaveCount(0)
       await owner.getByRole('button', { name: 'Thử kích hoạt lại' }).click()
-      await expect(owner.getByText('Hết hạn toàn Farm')).toBeVisible()
+      await expect(owner.getByText('Hết hạn toàn nông trại')).toBeVisible()
       await owner.getByText('Zone C', { exact: true }).click()
       await expect(owner.locator('details').filter({ has: owner.getByText('Zone C', { exact: true }) }).getByText(/Thời hạn từ.*01\/04\/2027/)).toBeVisible()
       await capture(owner, 'owner-active')
@@ -116,9 +117,9 @@ for (const width of [1440, 768, 390]) {
       stage = 'NOT_CREATED'
       await owner.reload()
       await expect(owner.getByText(/Số dư 0/)).toBeVisible()
-      await expect(owner.getByRole('link', { name: 'Mở link thanh toán' })).toHaveCount(0)
+      await expect(owner.getByRole('link', { name: 'Mở liên kết thanh toán', exact: true })).toHaveCount(0)
     } finally {
-      await Promise.all(contexts.map(context => context.close()))
+      await Promise.allSettled(contexts.map(context => context.close()))
     }
   })
 }

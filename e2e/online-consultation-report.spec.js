@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test'
 
+const farmProducts = [
+  { id: 91, title: 'UAV kiểm thử', sku: 'UAV-TEST', deploymentRole: 'UAV', revision: 1,
+    estimatedMonthlyRentVnd: 100000, availableQuantity: 2 },
+  { id: 92, title: 'Bộ thu trên thiết bị bay kiểm thử', sku: 'UAV-GATEWAY-TEST', deploymentRole: 'UAV_GATEWAY', revision: 1,
+    estimatedMonthlyRentVnd: 50000, availableQuantity: 2 },
+]
+
 test.use({ actionTimeout: 10000, ignoreHTTPSErrors: true })
 
 test('collects, edits and reviews confirmed boundaries on the survey route', async ({ page, context, baseURL }) => {
@@ -19,7 +26,7 @@ test('collects, edits and reviews confirmed boundaries on the survey route', asy
     const data = /\/(draft|submit)$/.test(path) ? draft : path.endsWith('/online-report') ? (draft ? [draft] : [])
       : path === '/api/auth/me' ? user
       : path.endsWith('/rental-catalog') ? [{ id: 9, title: 'DHT11', measurementsJson: '["air_humidity"]',
-        inventoryDeviceTypeId: 4, availableQuantity: 2, estimatedMonthlyRentVnd: 12000 }]
+        inventoryDeviceTypeId: 4, availableQuantity: 2, estimatedMonthlyRentVnd: 12000 }, ...farmProducts]
       : path.endsWith('/site-visit') ? { channel: 'ON_SITE', revision: 1, current: {
         workStatus: 'SURVEYING', reviewStatus: 'APPROVED', amountVnd: 0, scheduledAt: '2026-11-28T01:00:00Z',
         arrivedAt: '2026-11-28T01:00:00Z', surveyStartedAt: '2026-11-28T01:01:00Z',
@@ -41,7 +48,7 @@ test('collects, edits and reviews confirmed boundaries on the survey route', asy
   await page.getByLabel('Tên trang trại').fill('Vườn kiểm thử')
   await button('Tiếp tục').click()
   const farmAction = 'Thu thập ranh giới trang trại'
-  const zoneAction = 'Thu thập ranh giới Zone'
+  const zoneAction = 'Thu thập ranh giới khu vực'
   const start = async (action, target, method = 'MANUAL') => {
     await button(action).click()
     const choice = page.getByRole('dialog', { name: /^Thu thập ranh giới/ })
@@ -148,10 +155,9 @@ test('collects, edits and reviews confirmed boundaries on the survey route', asy
   await finish()
   await zoneDialog.getByRole('button', { name: 'Đóng hộp thoại' }).click()
   await button('Tiếp tục chỉnh sửa khu vực').click()
-  await expect(zoneDialog.getByLabel('Tên khu vực')).toHaveValue('Zone A')
-  const terrain = zoneDialog.getByRole('checkbox', { name: 'Địa hình', exact: true })
-  await expect(terrain).toBeDisabled()
-  await expect(terrain).not.toBeChecked()
+  await expect(zoneDialog.getByRole('textbox', { name: 'Tên khu vực', exact: true })).toHaveValue('Zone A')
+  await expect(zoneDialog.getByRole('checkbox', { name: 'Địa hình', exact: true })).toHaveCount(0)
+  await expect(zoneDialog.getByRole('textbox', { name: 'Địa hình', exact: true })).toHaveCount(0)
   const description = zoneDialog.getByLabel('Mô tả khu vực')
   await expect(description).toHaveAttribute('placeholder', 'Ví dụ: Khu phía bắc, địa hình dốc nhẹ, gần đường nội bộ và mương nước.')
   const growth = zoneDialog.getByLabel('Tuổi cây hoặc giai đoạn sinh trưởng')
@@ -198,7 +204,7 @@ test('collects, edits and reviews confirmed boundaries on the survey route', asy
   await page.setViewportSize({ width: 1920, height: 1080 })
 
   await button('Vẽ ranh giới khu vực canh tác').click()
-  await button('Vẽ Zone mới').click()
+  await button('Vẽ khu vực mới').click()
   const bounds = await map.boundingBox()
   for (const [x, y] of [[.55,.40],[.61,.40],[.58,.45]]) {
     await map.click({ position: { x: Math.floor(bounds.width * x), y: Math.floor(bounds.height * y) } })
@@ -208,7 +214,7 @@ test('collects, edits and reviews confirmed boundaries on the survey route', asy
   await button('Lưu khu vực').click()
   await expect(controls.getByRole('button')).toHaveText([farmAction, zoneAction])
   await start(zoneAction, 'Zone B', 'GPS')
-  await expect(editor.getByText('Zone B · 3 điểm')).toBeVisible()
+  await expect(editor.getByText('Zone B · 3 điểm', { exact: true })).toBeVisible()
   const zonePolygon = map.locator('[data-report-boundary]').last()
   await expect(zonePolygon).toHaveAttribute('fill-opacity', '0')
   await context.setGeolocation({ latitude: 10.6, longitude: 105.6, accuracy: 5 })
@@ -249,14 +255,20 @@ test('collects, edits and reviews confirmed boundaries on the survey route', asy
   await expect.poll(() => draft.content.zones[0].description).toBe('Gần đường nội bộ và mương nước.')
   expect(draft.content.zones[0].terrain).toBe('Địa hình đã lưu từ bản cũ')
   await button('Tiếp tục').click()
-  for (const label of ['Trang trại (5 điểm)', 'Zone A (3 điểm)', 'Zone B (3 điểm)']) {
-    await page.getByText('Tọa độ · ' + label, { exact: true }).click()
+  await button('Xem bản đồ trang trại').click()
+  const farmPreview = page.getByRole('dialog', { name: 'Bản đồ trang trại', exact: true })
+  await farmPreview.getByText('Tọa độ · Trang trại (5 điểm)', { exact: true }).click()
+  await expect(farmPreview.locator('.boundary-point-list tbody tr')).toHaveCount(5)
+  await farmPreview.getByRole('button', { name: 'Đóng hộp thoại', exact: true }).click()
+  for (const name of ['Zone A', 'Zone B']) {
+    await button('Xem chi tiết · ' + name).click()
+    const preview = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: new RegExp('^' + name + ' ') }) })
+    await preview.getByText('Tọa độ ranh giới (3 điểm)', { exact: true }).click()
+    await expect(preview.locator('.boundary-point-list tbody tr')).toHaveCount(3)
+    await expect(preview.locator('input')).toHaveCount(0)
+    await preview.getByRole('button', { name: 'Đóng hộp thoại', exact: true }).click()
   }
-  await expect(page.locator('.report-review .boundary-point-list tbody tr')).toHaveCount(11)
-  await button('Zone B').click()
-  await expect(page.getByRole('dialog', { name: 'Zone B' }).locator('input')).toHaveCount(0)
-  await page.getByRole('dialog', { name: 'Zone B' }).getByRole('button', { name: 'Đóng hộp thoại' }).click()
-  await button('Gửi Admin phê duyệt').click()
+  await button('Gửi quản trị viên phê duyệt').click()
   await button('Xác nhận gửi báo cáo').click()
   await expect.poll(() => draft.status).toBe('Pending')
 })
@@ -331,9 +343,10 @@ test('restores unfinished map vertices and an unconfirmed zone from the same dra
   await map.click({ position: { x: 240, y: 310 } })
   await page.getByRole('button', { name: 'Hoàn tất ranh giới' }).click()
   await page.getByRole('button', { name: 'Thêm khu vực', exact: true }).click()
-  await page.getByRole('button', { name: /tạo zone thủ công/i }).click()
+  await page.getByRole('dialog', { name: 'Thêm khu vực', exact: true })
+    .getByRole('button', { name: 'Tạo khu vực thủ công Áp dụng khi chưa xác định được ranh giới GPS.', exact: true }).click()
   const zone = page.getByRole('dialog', { name: 'Thiết lập khu vực canh tác' })
-  await zone.getByLabel('Tên khu vực').fill('Khu vực đang nhập')
+  await zone.getByRole('textbox', { name: 'Tên khu vực', exact: true }).fill('Khu vực đang nhập')
   const filter = zone.getByRole('button', { name: 'Lọc thiết bị phù hợp' })
   const options = zone.locator('[popover]')
   await expect(options).toBeHidden()
@@ -371,7 +384,7 @@ test('restores unfinished map vertices and an unconfirmed zone from the same dra
   await expect(zone.getByText('Đang lọc Độ pH')).toBeVisible()
   rejectCatalog = true
   await page.clock.fastForward(30_000)
-  await expect(zone.getByText('Unable to complete the request. Please try again.')).toBeVisible()
+  await expect(zone.getByText('Không thể hoàn tất yêu cầu. Vui lòng thử lại.')).toBeVisible()
   await expect(zone.getByRole('button', { name: 'Bỏ thiết bị' })).toHaveCount(0)
   await expect(zone.getByText('Đang lọc Độ pH')).toBeVisible()
   rejectCatalog = false
@@ -426,7 +439,7 @@ test('restores unfinished map vertices and an unconfirmed zone from the same dra
   await save.click()
   await expect(page.locator('.online-report').getByRole('alert')).toBeVisible()
   await reopenZone.click()
-  await expect(zone.getByLabel('Tên khu vực')).toHaveValue('Khu vực đang nhập')
+  await expect(zone.getByRole('textbox', { name: 'Tên khu vực', exact: true })).toHaveValue('Khu vực đang nhập')
   await expect(zone.getByLabel('Số lượng DHT11')).toHaveValue('6')
   await zone.getByRole('button', { name: 'Đóng hộp thoại' }).click()
   rejectSave = false
@@ -441,7 +454,7 @@ test('restores unfinished map vertices and an unconfirmed zone from the same dra
   expect(draft.content.draftEditor.zone.deviceRecommendations[0].quantity).toBe(6)
   await page.reload()
   await reopenZone.click()
-  await expect(zone.getByLabel('Tên khu vực')).toHaveValue('Khu vực đang nhập')
+  await expect(zone.getByRole('textbox', { name: 'Tên khu vực', exact: true })).toHaveValue('Khu vực đang nhập')
   await expect(zone.getByLabel('Số lượng DHT11')).toHaveValue('6')
   expect(saves).toEqual([0, 1, 2])
 })
@@ -485,13 +498,13 @@ test('Admin reviews the selected snapshot with read-only geometry and rental pri
   await page.route(url => url.origin !== origin, route => route.abort())
   await page.goto('/app/consultations/42/survey/12')
   await expect(page.getByText('Phiên bản 1', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Thông tin Zone', exact: true }).click()
-  await expect(page.getByText('Tọa độ · Zone A lịch sử (3 điểm)')).toBeVisible()
+  await page.getByRole('button', { name: 'Thông tin khu vực', exact: true }).click()
+  await expect(page.getByText('Tọa độ · Zone A lịch sử (3 điểm)', { exact: true })).toBeVisible()
   const map = page.locator('.report-review .online-report-leaflet')
   const zoneB = map.locator('[data-report-boundary="zone-b"]')
   const zoneBounds = await zoneB.boundingBox()
   await zoneB.click({ position: { x: zoneBounds.width * 0.25, y: zoneBounds.height * 0.75 } })
-  const zoneCoordinates = page.getByText('Tọa độ · Zone B lịch sử (3 điểm)')
+  const zoneCoordinates = page.getByText('Tọa độ · Zone B lịch sử (3 điểm)', { exact: true })
   await expect(zoneCoordinates).toBeVisible()
   const farm = map.locator('[data-report-boundary="farm"]')
   await expect(farm).toBeAttached()
@@ -522,8 +535,8 @@ test('Admin reviews the selected snapshot with read-only geometry and rental pri
   await expect(page.getByRole('button', { name: 'Phê duyệt báo cáo' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Lịch sử báo cáo', exact: true }).click()
   await page.getByRole('link', { name: 'Phiên bản 2', exact: true }).click()
-  await page.getByRole('button', { name: 'Thông tin Zone', exact: true }).click()
-  await expect(page.getByText('Tọa độ · Zone mới (3 điểm)')).toBeVisible()
+  await page.getByRole('button', { name: 'Thông tin khu vực', exact: true }).click()
+  await expect(page.getByText('Tọa độ · Zone mới (3 điểm)', { exact: true })).toBeVisible()
   await expect(page.getByText('Địa hình lắp đặt', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Zone mới', exact: true }).click()
   const details = page.getByRole('dialog', { name: 'Zone mới' })
@@ -602,7 +615,7 @@ test('AE reopens an adjustment draft on step 2 and can save only rental fields',
   await page.getByRole('button', { name: '2. Bản đồ và khu vực canh tác' }).click()
   await page.getByRole('button', { name: 'Điều chỉnh Zone A' }).click()
   const dialog = page.getByRole('dialog', { name: 'Điều chỉnh thiết bị thuê' })
-  await expect(dialog.getByLabel('Tên khu vực')).toBeDisabled()
+  await expect(dialog.getByRole('textbox', { name: 'Tên khu vực', exact: true })).toBeDisabled()
   await dialog.getByLabel('Thời hạn thuê dự kiến (tháng)', { exact: true }).fill('7')
   await dialog.getByRole('button', { name: 'Lưu khu vực' }).click()
   await page.getByRole('button', { name: /^Lưu nháp/ }).click()
@@ -612,7 +625,7 @@ test('AE reopens an adjustment draft on step 2 and can save only rental fields',
   await expect(dialog.getByLabel('Thời hạn thuê dự kiến (tháng)', { exact: true })).toHaveValue('7')
   await dialog.getByRole('button', { name: 'Hủy', exact: true }).click()
   await page.getByRole('button', { name: '3. Tổng hợp và gửi báo cáo' }).click()
-  const send = page.getByRole('button', { name: 'Gửi Admin phê duyệt' })
+  const send = page.getByRole('button', { name: 'Gửi quản trị viên phê duyệt', exact: true })
   await expect(send).toBeDisabled()
   await page.getByRole('button', { name: 'Xác nhận giá và CropFlex hiện hành' }).click()
   const pricing = page.getByRole('dialog', { name: 'Xác nhận giá và CropFlex hiện hành' })

@@ -16,7 +16,7 @@ export const collectionAttempts = missionTargets.filter(({ status }) => ['COLLEC
       status: success ? 'SUCCESS' : 'FAILED',
       recordsReceived: success ? sensorChannels.filter(({ sensorNodeId }) => sensorNodeId === target.sensorNodeId).length : 0,
       errorCode: success ? null : gatewayError ? 'GATEWAY_BUFFER_ERROR' : 'SENSOR_TIMEOUT',
-      errorMessage: success ? null : gatewayError ? 'Gateway cache could not accept the payload.' : 'No response within the collection window.',
+      errorMessage: success ? null : gatewayError ? 'Bộ nhớ đệm bộ thu không nhận được dữ liệu.' : 'Không có phản hồi trong thời gian thu thập.',
     }
   })
 })

@@ -59,7 +59,7 @@ export function selectAnalytics(operations, workspace, filters) {
   const channels = [...new Map(rows.map(({ channel }) => [channel.id, channel])).values()]
   const bounds = [...new Set(channels.map(({ warningMin, warningMax }) => `${warningMin}:${warningMax}`))]
   const threshold = bounds.length === 1 && channels.length && channels[0].warningMin != null && channels[0].warningMax != null ? { min: channels[0].warningMin, max: channels[0].warningMax } : null
-  return { error, rows, latest, stats, threshold, channels, zones, nodes, type: (operations.sensorTypes ?? []).find(({ id }) => id === Number(filters.typeId)) ?? { name: 'Metric', unit: '', id: null }, series: hourlySeries(rows, filters) }
+  return { error, rows, latest, stats, threshold, channels, zones, nodes, type: (operations.sensorTypes ?? []).find(({ id }) => id === Number(filters.typeId)) ?? { name: 'Chỉ số', unit: '', id: null }, series: hourlySeries(rows, filters) }
 }
 
 export function hourlySeries(rows, range) {

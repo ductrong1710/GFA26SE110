@@ -152,7 +152,7 @@ test('approves an online rental, observes automatic checkout and retains stock o
   }
   try {
     const first = await approve(firstSeed)
-    const link = page.getByRole('link', { name: 'Mở link thanh toán' })
+    const link = page.getByRole('link', { name: 'Mở liên kết thanh toán' })
     await expect(link).toBeVisible()
     const old = await link.getAttribute('href')
     await capture('admin-deposit-pending')
@@ -175,7 +175,7 @@ test('approves an online rental, observes automatic checkout and retains stock o
       })
       expect(denied.status()).toBe(403)
     }
-    await page.getByRole('button', { name: 'Cấp lại link đặt cọc' }).click()
+    await page.getByRole('button', { name: 'Cấp lại liên kết đặt cọc' }).click()
     await page.getByRole('button', { name: 'Xác nhận tiếp tục' }).click()
     await expect(link).toBeVisible()
     expect(await link.getAttribute('href')).not.toBe(old)
@@ -184,12 +184,12 @@ test('approves an online rental, observes automatic checkout and retains stock o
 
     const second = await approve(secondSeed)
     if (process.env.B942_NOTICE_VERIFY === '1')
-      await openNotice('Chưa tạo được link đặt cọc thuê thiết bị', 'deposit-checkout-failed-notice')
+      await openNotice('Chưa tạo được liên kết đặt cọc thuê thiết bị', 'deposit-checkout-failed-notice')
     await expect(link).toHaveCount(0)
     await expect(page.getByText('Cần kiểm tra với PayOS trước khi thực hiện thao tác khác.')).toBeVisible()
     await page.getByRole('button', { name: 'Kiểm tra thanh toán với PayOS' }).click()
-    await expect(page.getByRole('button', { name: 'Thử tạo lại link' })).toBeVisible()
-    await page.getByRole('button', { name: 'Thử tạo lại link' }).click()
+    await expect(page.getByRole('button', { name: 'Thử tạo lại liên kết' })).toBeVisible()
+    await page.getByRole('button', { name: 'Thử tạo lại liên kết' }).click()
     await expect(link).toBeVisible()
 
     if (process.env.B942_MAILBOX) {

@@ -6,8 +6,8 @@ for (const width of [390, 1440]) {
     const user = { id: 8, fullName: 'KTV thử nghiệm', roles: ['Technician'] }
     const job = { id: 41, status: 'ACCEPTED', technicianId: user.id, history: [], lines: [],
       acceptanceDeadlineAt: '2031-01-01T08:00:00Z', scheduledAt: '2031-01-01T10:00:00Z', scheduledEndAt: '2031-01-01T12:00:00Z' }
-    const view = { jobId: job.id, jobStatus: job.status, jobRevision: 2, history: [],
-      requirements: [{ lineId: 1, zoneId: null, zoneName: 'Dùng chung cấp Farm', name: 'UAV Gateway', sku: 'GW-01',
+    const view = { jobId: job.id, jobStatus: job.status, jobRevision: 2, history: [], requiresQuantityApproval: true, canRequestQuantities: true,
+      requirements: [{ lineId: 1, zoneId: null, zoneName: 'Dùng chung cấp nông trại', name: 'UAV Gateway', sku: 'GW-01',
         quantity: 1, typeId: 5, equipmentScope: 'FARM' }], types: [{ id: 5, name: 'UAV Gateway', sku: 'GW-01', available: 1 }] }
     await page.addInitScript(value => localStorage.setItem('smartfarm.api.session',
       JSON.stringify({ user: value, accessToken: 'fixture', refreshToken: 'fixture' })), user)
@@ -17,7 +17,7 @@ for (const width of [390, 1440]) {
         : url.pathname === '/api/installation-jobs/41' ? job : []
       if (url.pathname.endsWith('/quantities')) {
         expect(route.request().postDataJSON()).toEqual({ expectedRevision: 2,
-          spares: [{ typeId: 5, quantity: 1, reason: 'Thiết bị dự phòng' }] })
+          spares: [{ typeId: 5, quantity: 1 }] })
         data = { ...view, jobRevision: 3, report: { id: 11, status: 'QuantityPending', entries: [],
           spareQuantities: [{ typeId: 5, quantity: 1, reason: 'Thiết bị dự phòng' }] } }
       }
@@ -25,20 +25,22 @@ for (const width of [390, 1440]) {
         ? { page: 1, totalPages: 1, totalItems: 0, pageSize: 20 } : undefined } })
     })
     await page.goto('/app/installation-jobs/41')
-    await expect(page.getByText('Dùng chung cấp Farm · UAV Gateway × 1', { exact: true })).toBeVisible()
-    await expect(page.getByLabel('Serial 1')).toHaveCount(0)
-    await page.getByLabel('Dự phòng UAV Gateway (GW-01)').fill('1')
-    await page.getByLabel('Lý do dự phòng').fill('Thiết bị dự phòng')
-    await page.getByRole('button', { name: 'Gửi yêu cầu duyệt số lượng' }).click()
-    await expect(page.getByText('Chờ duyệt số lượng', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Dùng chung toàn Farm' })).toBeVisible()
+    await expect(page.getByText('UAV Gateway', { exact: true })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Số sê-ri 1 · UAV Gateway', exact: true })).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Thiết bị dự phòng' }).click()
+    await page.getByRole('button', { name: 'Tăng số lượng UAV Gateway' }).click()
+    await page.getByRole('tab', { name: 'Tổng hợp yêu cầu' }).click()
+    await page.getByRole('button', { name: 'Gửi yêu cầu Admin duyệt' }).click()
+    await expect(page.getByText('Chờ Admin phê duyệt', { exact: true })).toBeVisible()
   })
 
   test('shows separate quantity and serial approval for shared equipment at ' + width, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
     const user = { id: 1, fullName: 'Admin thử nghiệm', roles: ['FarmAdministrator'] }
     const requirements = [
-      { lineId: 1, zoneId: null, zoneName: 'Dùng chung cấp Farm', name: 'UAV Gateway', sku: 'GW-01', quantity: 1, typeId: 5, equipmentScope: 'FARM' },
-      { lineId: 2, zoneId: 10, zoneName: 'Zone Bắc', name: 'Cảm biến', sku: 'S-01', quantity: 1, typeId: 6, equipmentScope: 'ZONE' },
+      { lineId: 1, zoneId: null, zoneName: 'Dùng chung cấp nông trại', name: 'UAV Gateway', sku: 'GW-01', quantity: 1, typeId: 5, equipmentScope: 'FARM' },
+      { lineId: 2, zoneId: 10, zoneName: 'Khu vực Bắc', name: 'Cảm biến', sku: 'S-01', quantity: 1, typeId: 6, equipmentScope: 'ZONE' },
     ]
     let approved = false
     await page.addInitScript(value => localStorage.setItem('smartfarm.api.session',
@@ -61,7 +63,8 @@ for (const width of [390, 1440]) {
         ? { page: 1, totalPages: 1, totalItems: 0, pageSize: 20 } : undefined } })
     })
     await page.goto('/app/inventory/stock-requests/11')
-    await expect(page.getByText('Dự phòng vận chuyển', { exact: false })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Duyệt yêu cầu cấp phát thiết bị' })).toBeVisible()
+    await expect(page.getByRole('row').filter({ hasText: 'UAV Gateway' })).toContainText('1')
     await page.getByRole('button', { name: 'Duyệt số lượng', exact: true }).click()
     await page.getByRole('button', { name: 'Xác nhận duyệt' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Đã duyệt số lượng' })).toBeVisible()

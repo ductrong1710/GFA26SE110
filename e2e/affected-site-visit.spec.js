@@ -25,7 +25,7 @@ const connection = /^Host=127\.0\.0\.1;Port=(\d+);Database=postgres;Username=aut
 const psql = process.env.TEST_POSTGRES_PSQL
 const hour = 3_600_000
 
-test.skip(api !== 'http://127.0.0.1:5189' || !connection || !psql, 'Cần PostgreSQL tạm từ Test-Postgres.ps1')
+test.skip(api !== 'http://127.0.0.1:5189' || !connection || !psql, 'Requires the disposable PostgreSQL browser harness.')
 test.use({ actionTimeout: 12000 })
 
 function sql(statement) {
@@ -124,13 +124,17 @@ async function setup(request, code, finishReturn = false, pending = false) {
   return { call, admin, original, replacement, target, current, notified, receipt, appointment, paymentRows, engineer, lead, trip, date }
 }
 
+async function expectReassignmentUnavailable(page) {
+  await page.getByRole('button', { name: 'Tổng quan hồ sơ', exact: true }).click()
+  await expect(page.getByRole('button', { name: /^Phân công(?: lại)?(?: AE)?$/ })).toHaveCount(0)
+}
+
 async function requestReschedule(openAs, fixture) {
   const { admin, original, replacement, target, call, current, notified } = fixture
   const adminPage = await openAs(admin, target.url + '?section=visit')
   const changeEngineer = { engineerId: replacement.user.id, expectedEngineerId: original.user.id }
   await expect(adminPage.getByRole('button', { name: 'Yêu cầu kỹ sư hẹn lại' })).toBeVisible()
-  await adminPage.getByRole('button', { name: 'Phân công AE', exact: true }).click()
-  await expect(adminPage.getByRole('button', { name: 'Phân công lại', exact: true })).toHaveCount(0)
+  await expectReassignmentUnavailable(adminPage)
   await adminPage.getByRole('button', { name: 'Lịch khảo sát', exact: true }).click()
   await call(target.path + '/assign', admin, changeEngineer, 409)
   await call(target.visit + '/proposals', admin, { expectedRevision: 1, proposedAt: fixture.date(72) }, 403)
@@ -142,11 +146,11 @@ async function requestReschedule(openAs, fixture) {
   await call(target.path + '/assign', admin, changeEngineer, 409)
   await call(target.path + '/assignment-candidates', admin, undefined, 409)
   await notified(original, 'Yêu cầu hẹn lại lịch tư vấn tại vườn')
-  const engineerPage = await openAs(original, target.url)
+  const engineerPage = await openAs(original, target.url + '?section=visit')
   return { adminPage, engineerPage, changeEngineer }
 }
 
-test('BE03 · AE đề xuất giờ mới sau khi khách đồng ý', async ({ openAs, request }) => {
+test('BE03 · engineer proposes a new appointment after customer agreement', async ({ openAs, request }) => {
   const f = await setup(request, 'BE03')
   const { adminPage, engineerPage } = await requestReschedule(openAs, f)
   const proposal = engineerPage.getByRole('button', { name: 'Gửi giờ hẹn mới để duyệt' })
@@ -179,7 +183,7 @@ test('BE03 · AE đề xuất giờ mới sau khi khách đồng ý', async ({ o
   expect(f.paymentRows()).toBe('1|0')
 })
 
-test('BE13 · khách từ chối, Admin đổi AE và giữ giờ hẹn cùng phí đã trả', async ({ openAs, request }) => {
+test('BE13 · customer refusal permits reassignment while preserving the appointment and payment', async ({ openAs, request }) => {
   const f = await setup(request, 'BE13', true)
   const { adminPage, engineerPage, changeEngineer } = await requestReschedule(openAs, f)
   const reason = 'Khách chỉ có mặt ở vườn vào giờ đã chốt'
@@ -214,8 +218,7 @@ test('BE13 · khách từ chối, Admin đổi AE và giữ giờ hẹn cùng ph
   expect(await readLead()).toMatchObject({ status: 'NEEDS_REASSIGNMENT', engineerId: null })
 
   await adminPage.reload()
-  await adminPage.getByRole('button', { name: 'Phân công AE', exact: true }).click()
-  await adminPage.getByRole('button', { name: 'Phân công lại', exact: true }).click()
+  await adminPage.getByRole('button', { name: 'Phân công lại AE', exact: true }).click()
   const assignmentDialog = adminPage.getByRole('dialog')
   await assignmentDialog.getByRole('radio', { name: /BE13 replacement/ }).check()
   await assignmentDialog.getByRole('button', { name: 'Phân công', exact: true }).click()
@@ -233,7 +236,7 @@ test('BE13 · khách từ chối, Admin đổi AE và giữ giờ hẹn cùng ph
   expect(f.paymentRows()).toBe('1|0')
 })
 
-test('FIX01–03, FIX09 · chặn đổi AE và giữ nguyên dữ liệu khi chưa có từ chối hợp lệ', async ({ openAs, request }) => {
+test('FIX01–03, FIX09 · blocks reassignment and preserves data without a current refusal', async ({ openAs, request }) => {
   const f = await setup(request, 'BE13-pending', true)
   const { adminPage, changeEngineer } = await requestReschedule(openAs, f)
   const snapshot = () => sql(`
@@ -267,25 +270,25 @@ test('FIX01–03, FIX09 · chặn đổi AE và giữ nguyên dữ liệu khi ch
   await expect(adminPage.getByRole('button', { name: 'Yêu cầu kỹ sư hẹn lại' })).toHaveCount(0)
   const approve = adminPage.getByRole('button', { name: 'Duyệt báo giá' })
   await expect(approve).toBeVisible()
-  await adminPage.getByRole('button', { name: 'Phân công AE', exact: true }).click()
-  await expect(adminPage.getByRole('button', { name: 'Phân công lại', exact: true })).toHaveCount(0)
+  await expectReassignmentUnavailable(adminPage)
   await adminPage.getByRole('button', { name: 'Lịch khảo sát', exact: true }).click()
   await approve.click()
   await expect.poll(async () => (await f.current()).reviewStatus).toBe('APPROVED')
   expect((await f.current()).scheduledAt).toBeNull()
   await assertBlocked()
-  await adminPage.getByRole('button', { name: 'Phân công AE', exact: true }).click()
-  await expect(adminPage.getByRole('button', { name: 'Phân công lại', exact: true })).toHaveCount(0)
+  await expectReassignmentUnavailable(adminPage)
 })
 
-test('FIX05, FIX07, FIX08 · cho hẹn lại lịch PENDING bị ảnh hưởng và giữ phân công thường', async ({ openAs, request }) => {
+test('FIX05, FIX07, FIX08 · reschedules affected pending visits and retains ordinary reassignment', async ({ openAs, request }) => {
   const f = await setup(request, 'FIX05', true, true)
   expect((await f.current()).reviewStatus).toBe('PENDING')
   await requestReschedule(openAs, f)
   const ordinary = await f.lead(f.original)
   const adminPage = await openAs(f.admin, ordinary.url)
-  await adminPage.getByRole('button', { name: 'Phân công AE', exact: true }).click()
-  await expect(adminPage.getByRole('button', { name: 'Phân công lại', exact: true })).toBeVisible()
+  await adminPage.getByRole('button', { name: 'Phân công lại AE', exact: true }).click()
+  const assignmentDialog = adminPage.getByRole('dialog', { name: 'Phân công kỹ sư nông nghiệp', exact: true })
+  await expect(assignmentDialog.getByRole('radio', { name: /FIX05 replacement/ })).toBeEnabled()
+  await assignmentDialog.getByRole('button', { name: 'Hủy', exact: true }).click()
   await adminPage.getByRole('button', { name: 'Lịch khảo sát', exact: true }).click()
   await expect(adminPage.getByRole('button', { name: 'Yêu cầu kỹ sư hẹn lại' })).toHaveCount(0)
   await f.call(ordinary.path + '/assign', f.admin, {

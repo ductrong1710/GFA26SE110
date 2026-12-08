@@ -27,16 +27,28 @@ export default function FarmsPage() {
   const [activeNodeId, setActiveNodeId] = useState(null)
   const [zoneFocusRequest, setZoneFocusRequest] = useState(0)
   const { farms, zones } = farmWorkspace
-  const selectedFarmId = Number.isInteger(requestedFarmId) && farms.some(({ id }) => id === requestedFarmId)
-    ? requestedFarmId
-    : administrator ? null : currentFarm.id
+  const selectedFarmId = searchParams.has('farmId') ? requestedFarmId : administrator ? null : currentFarm.id
   const farm = farms.find(({ id }) => id === selectedFarmId)
   const farmZones = useMemo(() => zones.filter(({ farmId }) => farmId === farm?.id), [zones, farm?.id])
-  const zone = farmZones.find(({ id }) => id === selectedZoneId) ?? farmZones[0]
+  const zone = searchParams.has('zoneId') ? farmZones.find(({ id }) => id === Number(searchParams.get('zoneId')))
+    : farmZones.find(({ id }) => id === selectedZoneId) ?? farmZones[0]
+  useEffect(() => {
+    if (searchParams.has('farmId') && farm && farm.id !== currentFarm.id) selectFarm(farm.id)
+  }, [searchParams, farm, currentFarm.id, selectFarm])
   const analyticsQuery = useAnalytics(farm?.id)
   const farmNodes = useMemo(() => analyticsQuery.data?.sensorNodes ?? [], [analyticsQuery.data?.sensorNodes])
   const zoneNodes = useMemo(() => farmNodes.filter(({ zoneId }) => zoneId === zone?.id), [farmNodes, zone?.id])
-  const handleZoneSelect = useCallback(id => { setSelectedZoneId(id); setActiveNodeId(null); setZoneFocusRequest(value => value + 1) }, [])
+  const handleZoneSelect = useCallback(id => {
+    setSelectedZoneId(id)
+    setActiveNodeId(null)
+    setZoneFocusRequest(value => value + 1)
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous)
+      next.set('farmId', String(farm.id))
+      next.set('zoneId', String(id))
+      return next
+    }, { replace: true })
+  }, [farm?.id, setSearchParams])
   useEffect(() => {
     if (activeNodeId == null) return
     const panel = document.querySelector('.farm-monitoring-panel')
@@ -77,6 +89,7 @@ export default function FarmsPage() {
           <div><span>Ranh giới</span><strong>{farm.boundaryReference ? 'Đang tham khảo' : farm.boundary ? 'Đã ghi nhận' : 'Chưa ghi nhận'}</strong></div>
         </div>
         {farm.boundaryReference && <p className="farm-boundary-note">Ranh giới khảo sát chỉ mang tính tham khảo, chưa được kích hoạt.</p>}
+        {can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive && <Link to={'/app/device-incidents/new?farmId=' + farm.id}>Báo sự cố tại nông trại</Link>}
         <div className="farm-monitoring-layout">
           <section className="farm-monitoring-panel" aria-label="Dữ liệu cảm biến theo Zone">
             <div className="farm-monitoring-panel__header"><div><h3>Zone và cảm biến</h3><p>Chọn một Zone để lọc thiết bị và số đo mới nhất.</p></div>
@@ -103,6 +116,7 @@ export default function FarmsPage() {
             {zone && <div className="farm-zone-reading-list" role="tabpanel" id={`farm-zone-panel-${zone.id}`} aria-labelledby={`farm-zone-tab-${zone.id}`} aria-label={`Cảm biến tại ${zone.name}`}>
               <div className="farm-zone-reading-list__title"><div><h4>{zone.name} · {zoneNodes.length} thiết bị</h4><p>{zone.description || 'Thông tin cảm biến và số đo mới nhất'}</p></div>
                 <span>{zoneNodes.filter(({ isActive, status }) => isActive && status === 'ONLINE').length} trực tuyến</span></div>
+              {can(PERMISSIONS.INCIDENTS_CREATE) && farm.isActive && <Link to={`/app/device-incidents/new?farmId=${farm.id}&zoneId=${zone.id}`}>Báo sự cố tại khu vực</Link>}
               {analytics && zoneNodes.length > 0 && zoneNodes.map(node => {
                 const channels = analyticsQuery.data?.sensorChannels.filter(channel => channel.sensorNodeId === node.id) ?? []
                 return <article id={`farm-sensor-card-${node.id}`} className={`farm-sensor-reading-card${node.id === activeNodeId ? ' is-focused' : ''}`} key={node.id}>
@@ -139,6 +153,7 @@ export default function FarmsPage() {
       {!administrator && can(PERMISSIONS.INSTALLATIONS_CONFIRM) && <InstallationAcceptanceTile farmId={farm.id} />}
       <FarmSurveys key={farm.id} farmId={farm.id} />
       {!administrator && can(PERMISSIONS.RENTAL_SUPPLEMENTS) && <>
+        <ZoneExpansionFarmAction key={farm.id} farmId={farm.id} />
         <ZoneExpansionLinks farmId={farm.id} />
         {zone && <div className="farm-owner-actions"><RentalSupplementZoneAction zoneId={zone.id} /><CropConversionZoneAction zoneId={zone.id} /></div>}
       </>}

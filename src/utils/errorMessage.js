@@ -63,6 +63,8 @@ function translateMessage(message) {
 function translateValidation({ field, message } = {}) {
   const translated = translateMessage(message)
   if (translated || typeof message !== 'string') return translated
+  const passwordLength = /^Password must be at least (\d+) characters\.?$/i.exec(message.trim())
+  if (passwordLength) return `Mật khẩu phải có ít nhất ${passwordLength[1]} ký tự.`
   const fieldName = typeof field === 'string' ? field.split('.').at(-1).toLowerCase() : undefined
   const label = ({ name: 'tên', fullname: 'họ và tên', email: 'email', phone: 'số điện thoại',
     phonenumber: 'số điện thoại', password: 'mật khẩu', address: 'địa chỉ', code: 'mã' })[fieldName]

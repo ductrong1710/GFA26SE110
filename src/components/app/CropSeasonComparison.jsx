@@ -11,7 +11,7 @@ export default function CropSeasonComparison({ ids, description }) {
   const query = useApiQuery(path, signal => api.request(path, { signal }))
   return <SectionCard title="So sánh mùa vụ" description={description}>
     <ApiState loading={query.loading} error={query.error} reload={query.reload} />
-    <DataTable caption="Kết quả các mùa vụ đã chọn" missingValue="No data recorded for this criterion." rows={query.data ?? []} loading={query.loading} columns={[
+    <DataTable caption="Kết quả các mùa vụ đã chọn" missingValue="Chưa có dữ liệu cho tiêu chí này." rows={query.data ?? []} loading={query.loading} columns={[
       { key: 'name', header: 'Mùa vụ' }, { key: 'crop', header: 'Cây trồng' }, { key: 'areaHectares', header: 'Diện tích (ha)' },
       { key: 'startDate', header: 'Bắt đầu' }, { key: 'endDate', header: 'Kết thúc' }, { key: 'durationDays', header: 'Số ngày' },
       { key: 'yieldKg', header: 'Sản lượng (kg)' }, { key: 'totalCostVnd', header: 'Chi phí (VNĐ)' }, { key: 'revenueVnd', header: 'Doanh thu (VNĐ)' },

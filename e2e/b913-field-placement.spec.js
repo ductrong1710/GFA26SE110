@@ -24,146 +24,185 @@ const timestamp = '2026-12-04T08:00:00Z'
 const user = { id: 8, fullName: 'KTV thử nghiệm', roles: ['Technician'] }
 const trip = { id: 1, number: 1, departedAt: timestamp, arrivedAt: timestamp, installationStartedAt: timestamp,
   plan: { appointmentAt: timestamp, expectedReturnAt: '2026-12-04T10:00:00Z', outboundMeters: 1500, returnMeters: 1500 } }
+const jobUrl = '/app/installation-jobs/41'
+const placementUrl = serialId => jobUrl + '/devices/' + serialId + '/placement'
+
+async function setup(page, testInfo, width) {
+  const pageErrors = []
+  page.on('pageerror', error => pageErrors.push(error.message))
+  await page.setViewportSize({ width, height: 900 })
+  const origin = new URL(testInfo.project.use.baseURL).origin
+  await page.context().grantPermissions(['geolocation'], { origin })
+  await page.context().setGeolocation({ latitude: 10.698, longitude: 106.802 })
+  const job = { id: 41, status: 'IN_PROGRESS', technicianId: user.id, history: [], lines: [], trip,
+    farmName: 'Farm A', acceptanceDeadlineAt: timestamp, scheduledAt: timestamp, scheduledEndAt: timestamp }
+  const view = {
+    revision: 8, status: 'IN_PROGRESS', canWork: true, canConfigureFarm: true, serverTime: timestamp, trips: [trip],
+    zones, farmBoundary: farm, faults: [], reports: [], surveyGeometry: { farmName: job.farmName, boundary: farm, zones, proposedDevicePoints: points },
+    actualGeometry: { farm: { boundary: farm, confirmedOnSite: true, method: 'GPS' },
+      zones: zones.map(zone => ({ zoneId: zone.id, shape: { boundary: zone.boundary, confirmedOnSite: true, method: 'GPS' } })) },
+    requirements: rows.map(row => ({ lineId: row.lineId, zoneId: row.zoneId, name: row.name, sku: row.sku, quantity: 1, equipmentScope: row.equipmentScope })),
+    devices: rows.map(row => ({ ...row, typeId: row.lineId, measurements: row.serialId === 3 ? ['soil_moisture'] : [], readings: [], positionConfirmed: false })),
+  }
+  const submissions = []
+  let configurationAttempts = 0
+  const driverCode = width === 768 ? null : 'SOIL_MOISTURE'
+  const topology = {
+    canEdit: true,
+    assets: [...rows.map(row => ({ ...row, kind: row.deploymentRole, driverCode: row.serialId === 3 ? driverCode : null,
+      measurements: row.serialId === 3 ? ['soil_moisture'] : [] })),
+      ...(driverCode ? [{ ...rows[2], serialId: 6, serial: 'S-102', kind: 'SENSOR', driverCode, measurements: ['soil_moisture'] }] : []),
+      { serialId: 5, kind: 'SENSOR_GATEWAY', name: 'Sensor Gateway A', sku: 'SG-01', serial: 'SG-102', zoneId: 10,
+        latitude: 10.7015, longitude: 106.8025, measurements: [], sensorBoardCode: 'NODEMCU_V2_ESP12E' }],
+    configurations: [],
+  }
+  await page.addInitScript(value => localStorage.setItem('smartfarm.api.session',
+    JSON.stringify({ user: value, accessToken: 'fixture', refreshToken: 'fixture' })), user)
+  await page.route(/^https:\/\/(?:services\.arcgisonline\.com|tile\.openstreetmap\.org)\//, route => route.abort())
+  await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+    const url = new URL(route.request().url())
+    if (route.request().method() === 'PUT' && url.pathname.includes('/field-work/devices/')) {
+      const body = route.request().postDataJSON()
+      const id = Number(url.pathname.split('/').at(-1))
+      submissions.push({ id, body })
+      if (id === 3 && submissions.filter(item => item.id === 3).length === 1)
+        return route.fulfill({ status: 409, json: { success: false, message: 'Nhiệm vụ đã thay đổi. Hãy tải lại.' } })
+      const device = view.devices.find(row => row.serialId === id)
+      Object.assign(device, body, { positionConfirmed: true, confirmedAt: timestamp, confirmedByUserId: user.id })
+      view.revision += 1
+      return route.fulfill({ status: 204 })
+    }
+    if (route.request().method() === 'PUT' && url.pathname.endsWith('/connections/assign-uav')) {
+      expect(route.request().postDataJSON()).toEqual({ expectedRevision: view.revision, uavGatewaySerialId: 2, uavSerialId: 1 })
+      topology.assets[1].mountedOnUavSerialId = 1
+      view.revision += 1
+      return route.fulfill({ status: 204 })
+    }
+    if (route.request().method() === 'PUT' && url.pathname.endsWith('/connections/sensor-gateways/5')) {
+      const body = route.request().postDataJSON()
+      expect(body).toEqual({ expectedRevision: view.revision, uavGatewaySerialId: 2, sensors: [
+        { serialId: 3, ...(driverCode && { signalPin: 'A0' }) },
+      ] })
+      if (++configurationAttempts === 1 && width === 390) {
+        view.revision++
+        return route.fulfill({ status: 409, json: { success: false, message: 'Nhiệm vụ đã thay đổi. Hãy tải lại.' } })
+      }
+      const saved = { id: 1, version: 1, configuration: { sensorGatewaySerialId: 5, uavGatewaySerial: 'UG-101',
+        nodeCode: 'MF01-SG-5', wiringValidated: Boolean(driverCode), sensors: [{ ...rows[2], ...points[2], ...body.sensors[0], driverCode,
+          channels: [{ measurementCode: 'soil_moisture', channelCode: 'mf01-3-soil_moisture' }] }] } }
+      topology.configurations.push(saved)
+      view.revision += 1
+      return route.fulfill({ json: { success: true, data: saved } })
+    }
+    const hardware = { drivers: [{ code: 'SOIL_MOISTURE', label: 'Cảm biến độ ẩm đất', signal: 'ANALOG' }],
+      boards: [{ code: 'NODEMCU_V2_ESP12E', label: 'NodeMCU', pins: [{ code: 'A0', label: 'A0 · Analog', signal: 'ANALOG' },
+        { code: 'GPIO4', label: 'D2 · GPIO4', signal: 'DIGITAL' }] }] }
+    const data = url.pathname === '/api/installations/hardware-catalog' ? hardware
+      : url.pathname === '/api/auth/me' ? user : url.pathname.endsWith('/field-work') ? view
+      : /\/field-work\/sensor-configurations\/\d+$/.test(url.pathname) ? { history: [] }
+      : url.pathname.endsWith('/field-work/connections') ? { ...topology, revision: view.revision } : url.pathname === '/api/installation-jobs/41' ? job : []
+    return route.fulfill({ json: { success: true, data } })
+  })
+  return { view, submissions, driverCode, pageErrors, configurationAttempts: () => configurationAttempts }
+}
 
 for (const width of [390, 768, 1440]) {
   test('technician compares approved positions and confirms equipment at ' + width, async ({ page }, testInfo) => {
     test.setTimeout(45000)
-    const pageErrors = []
-    page.on('pageerror', error => pageErrors.push(error.message))
-    await page.setViewportSize({ width, height: 900 })
-    const origin = new URL(testInfo.project.use.baseURL).origin
-    await page.context().grantPermissions(['geolocation'], { origin })
-    await page.context().setGeolocation({ latitude: 10.698, longitude: 106.802 })
-    const job = { id: 41, status: 'IN_PROGRESS', technicianId: user.id, history: [], lines: [], trip,
-      farmName: 'Farm A', acceptanceDeadlineAt: timestamp, scheduledAt: timestamp, scheduledEndAt: timestamp }
-    const view = {
-      revision: 8, status: 'IN_PROGRESS', canWork: true, canConfigureFarm: true, serverTime: timestamp, trips: [trip],
-      zones, farmBoundary: farm, faults: [], reports: [], surveyGeometry: { farmName: job.farmName, boundary: farm, zones, proposedDevicePoints: points },
-      requirements: rows.map(row => ({ lineId: row.lineId, zoneId: row.zoneId, name: row.name, sku: row.sku, quantity: 1, equipmentScope: row.equipmentScope })),
-      devices: rows.map(row => ({ ...row, typeId: row.lineId, measurements: row.serialId === 3 ? ['soil_moisture'] : [], readings: [], positionConfirmed: false })),
-    }
-    const submissions = []
-    let configurationAttempts = 0
-    const driverCode = width === 768 ? null : 'SOIL_MOISTURE'
-    const topology = {
-      canEdit: true,
-      assets: [...rows.map(row => ({ ...row, kind: row.deploymentRole, driverCode: row.serialId === 3 ? driverCode : null,
-        measurements: row.serialId === 3 ? ['soil_moisture'] : [] })),
-        ...(driverCode ? [{ ...rows[2], serialId: 6, serial: 'S-102', kind: 'SENSOR', driverCode, measurements: ['soil_moisture'] }] : []),
-        { serialId: 5, kind: 'SENSOR_GATEWAY', name: 'Sensor Gateway A', sku: 'SG-01', serial: 'SG-102', zoneId: 10,
-          latitude: 10.7015, longitude: 106.8025, measurements: [], sensorBoardCode: 'NODEMCU_V2_ESP12E' }],
-      configurations: [],
-    }
-    await page.addInitScript(value => localStorage.setItem('smartfarm.api.session',
-      JSON.stringify({ user: value, accessToken: 'fixture', refreshToken: 'fixture' })), user)
-    await page.route(/^https:\/\/(?:services\.arcgisonline\.com|tile\.openstreetmap\.org)\//, route => route.abort())
-    await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
-      const url = new URL(route.request().url())
-      if (route.request().method() === 'PUT' && url.pathname.includes('/field-work/devices/')) {
-        const body = route.request().postDataJSON()
-        const id = Number(url.pathname.split('/').at(-1))
-        submissions.push({ id, body })
-        if (id === 3 && submissions.filter(item => item.id === 3).length === 1)
-          return route.fulfill({ status: 409, json: { success: false, message: 'Nhiệm vụ đã thay đổi. Hãy tải lại.' } })
-        const device = view.devices.find(row => row.serialId === id)
-        Object.assign(device, body, { positionConfirmed: true, confirmedAt: timestamp, confirmedByUserId: user.id })
-        view.revision += 1
-        return route.fulfill({ status: 204 })
-      }
-      if (route.request().method() === 'PUT' && url.pathname.endsWith('/connections/assign-uav')) {
-        expect(route.request().postDataJSON()).toEqual({ expectedRevision: view.revision, uavGatewaySerialId: 2, uavSerialId: 1 })
-        topology.assets[1].mountedOnUavSerialId = 1
-        view.revision += 1
-        return route.fulfill({ status: 204 })
-      }
-      if (route.request().method() === 'PUT' && url.pathname.endsWith('/connections/sensor-gateways/5')) {
-        const body = route.request().postDataJSON()
-        expect(body).toEqual({ expectedRevision: view.revision, uavGatewaySerialId: 2, sensors: [
-          { serialId: 3, ...(driverCode && { signalPin: 'A0' }) },
-        ] })
-        if (++configurationAttempts === 1 && width === 390) {
-          view.revision++
-          return route.fulfill({ status: 409, json: { success: false, message: 'Nhiệm vụ đã thay đổi. Hãy tải lại.' } })
-        }
-        const saved = { id: 1, version: 1, configuration: { sensorGatewaySerialId: 5, uavGatewaySerial: 'UG-101',
-          nodeCode: 'MF01-SG-5', wiringValidated: Boolean(driverCode), sensors: [{ ...rows[2], ...points[2], ...body.sensors[0], driverCode,
-            channels: [{ measurementCode: 'soil_moisture', channelCode: 'mf01-3-soil_moisture' }] }] } }
-        topology.configurations.push(saved)
-        view.revision += 1
-        return route.fulfill({ json: { success: true, data: saved } })
-      }
-      const hardware = { drivers: [{ code: 'SOIL_MOISTURE', label: 'Cảm biến độ ẩm đất', signal: 'ANALOG' }],
-        boards: [{ code: 'NODEMCU_V2_ESP12E', label: 'NodeMCU', pins: [{ code: 'A0', label: 'A0 · Analog', signal: 'ANALOG' },
-          { code: 'GPIO4', label: 'D2 · GPIO4', signal: 'DIGITAL' }] }] }
-      const data = url.pathname === '/api/installations/hardware-catalog' ? hardware
-        : url.pathname === '/api/auth/me' ? user : url.pathname.endsWith('/field-work') ? view
-        : url.pathname.endsWith('/field-work/connections') ? { ...topology, revision: view.revision } : url.pathname === '/api/installation-jobs/41' ? job : []
-      return route.fulfill({ json: { success: true, data } })
-    })
-    await page.goto('/app/installation-jobs/41?work=reports')
+    const { view, submissions, driverCode, pageErrors, configurationAttempts } = await setup(page, testInfo, width)
+    await page.goto(jobUrl + '?work=reports')
     const workAreas = page.getByRole('navigation', { name: 'Khu vực công việc lắp đặt' })
     await workAreas.getByRole('button', { name: 'Thiết bị', exact: true }).click()
-    const mapCard = page.getByRole('region', { name: 'Bản đồ lắp đặt', exact: true })
-    await expect(page.getByRole('heading', { name: 'Nhiệm vụ lắp đặt #41' })).toBeVisible()
+    const mapCard = page.getByRole('region', { name: 'Tổng quan vị trí lắp đặt', exact: true })
+    await expect(page.getByRole('heading', { name: 'Công việc lắp đặt #41', exact: true })).toBeVisible()
     const focus = mapCard.getByLabel('Phạm vi hiển thị')
-    const showProposal = (name) => mapCard.getByRole('button', { name })
-    await expect(showProposal('AE đề xuất · UAV khảo sát')).toBeVisible()
-    await showProposal('AE đề xuất · UAV khảo sát').press('Enter')
-    await expect(mapCard.locator('.leaflet-popup-content')).toContainText('UAV Gateway')
-    await expect(mapCard.locator('.leaflet-popup-content')).toContainText('SKU UAV-01')
+    await expect(mapCard.getByRole('button', { name: /^AE đề xuất ·/ })).toHaveCount(0)
+    await expect(mapCard.getByRole('button', { name: /^Thực tế ·/ })).toHaveCount(0)
+    await expect(mapCard.getByText('Phạm vi này chưa có thiết bị đã xác nhận vị trí.', { exact: true })).toBeVisible()
     await focus.selectOption('10')
-    await expect(showProposal('AE đề xuất · Sensor Gateway')).toHaveCount(0)
     const north = page.getByRole('region', { name: 'Zone A', exact: true })
-    await north.getByRole('button', { name: 'Xác nhận lắp đặt' }).click()
-    const dialog = page.getByRole('dialog')
-    await expect(dialog.getByLabel('Mã nhận diện IoT')).toHaveCount(0)
-    const submit = dialog.getByRole('button', { name: 'Xác nhận', exact: true })
-    await expect(submit).toBeDisabled()
-    await dialog.getByLabel('Điểm AE đề xuất').selectOption('north')
-    await dialog.getByRole('button', { name: 'Dùng tọa độ đề xuất' }).click()
-    await dialog.getByRole('button', { name: 'Vị trí hiện tại', exact: true }).click()
-    await expect(dialog.getByText(/GPS gốc nằm ngoài ranh giới/)).toBeVisible()
-    await expect(submit).toBeDisabled()
-    await dialog.getByLabel('Lý do điều chỉnh vị trí').fill('GPS nằm ngoài Zone, giữ điểm AE')
-    await page.goBack()
-    await expect(page).toHaveURL(/work=reports$/)
-    await expect(dialog.getByLabel('Lý do điều chỉnh vị trí')).toHaveValue('GPS nằm ngoài Zone, giữ điểm AE')
-    await page.goForward()
-    await expect(page).toHaveURL(/work=devices$/)
-    await expect(dialog.getByLabel('Lý do điều chỉnh vị trí')).toHaveValue('GPS nằm ngoài Zone, giữ điểm AE')
-    await submit.click()
-    await expect(dialog.getByRole('alert')).toContainText('Nhiệm vụ đã thay đổi')
-    await expect(dialog.getByLabel('Lý do điều chỉnh vị trí')).toHaveValue('GPS nằm ngoài Zone, giữ điểm AE')
-    await submit.click()
-    await expect(dialog).toHaveCount(0)
-    expect(submissions.at(-1).body).toMatchObject({ proposedPointKey: 'north', rawGpsLatitude: 10.698, latitude: 10.702, hardwareCode: null, channels: [] })
-    await expect(mapCard.getByRole('button', { name: 'Thực tế · Cảm biến độ ẩm · S-101' })).toBeVisible()
-    await focus.selectOption('')
-    const gatewayRow = page.getByRole('row').filter({ hasText: 'UG-101' })
-    await gatewayRow.getByRole('button', { name: 'Xác nhận lắp đặt' }).click()
-    await dialog.getByLabel('Mã nhận diện IoT').fill('uav-gateway')
-    await dialog.getByLabel('Điểm AE đề xuất').selectOption('mount')
-    await expect(dialog.getByLabel('Vĩ độ')).toHaveCount(0)
-    await submit.click()
-    await expect(dialog).toHaveCount(0)
-    expect(submissions.at(-1).body).toMatchObject({ kind: 'gateway', proposedPointKey: 'mount', latitude: null, longitude: null })
-    await expect(gatewayRow.getByText('Đã xác nhận', { exact: true })).toBeVisible()
+    const placement = page.locator('.installation-field-workspace')
+    const submit = placement.getByRole('button', { name: 'Xác nhận', exact: true })
+    await test.step('Require a confirmed on-site boundary on the dedicated placement route', async () => {
+      view.actualGeometry.zones[0].shape.confirmedOnSite = false
+      await north.getByRole('button', { name: 'Xác nhận vị trí lắp đặt', exact: true }).click()
+      await expect(page).toHaveURL(placementUrl(3))
+      await expect(placement.getByRole('heading', { name: 'Xác nhận vị trí lắp đặt', exact: true })).toBeVisible()
+      await expect(placement.getByRole('status')).toHaveText('Cần hoàn tất và lưu ranh giới thực đo của Zone này trước khi xác nhận vị trí thiết bị.')
+      await expect(placement.getByRole('link', { name: 'Mở trang đo ranh giới', exact: true })).toHaveAttribute('href', jobUrl + '/field-workspace')
+      await expect(submit).toHaveCount(0)
+      await page.reload()
+      await expect(placement.getByRole('status')).toHaveText('Cần hoàn tất và lưu ranh giới thực đo của Zone này trước khi xác nhận vị trí thiết bị.')
+      view.actualGeometry.zones[0].shape.confirmedOnSite = true
+      await page.reload()
+      await expect(placement.getByRole('link', { name: 'Về danh sách thiết bị', exact: true })).toHaveAttribute('href', jobUrl + '?work=devices')
+    })
+    await test.step('Keep original GPS and adjustment reason through a position conflict', async () => {
+      await expect(placement.getByLabel('Mã nhận diện IoT')).toHaveCount(0)
+      await expect(submit).toBeDisabled()
+      await placement.getByLabel('Điểm AE đề xuất').selectOption('north')
+      await placement.getByRole('button', { name: 'Dùng tọa độ đề xuất', exact: true }).click()
+      await placement.getByRole('button', { name: 'Vị trí hiện tại', exact: true }).click()
+      await expect(placement.getByText(/GPS gốc nằm ngoài ranh giới/)).toBeVisible()
+      await expect(submit).toBeDisabled()
+      await placement.getByLabel('Lý do điều chỉnh vị trí').fill('GPS nằm ngoài Zone, giữ điểm AE')
+      await submit.click()
+      await expect(placement.getByRole('alert')).toContainText('Nhiệm vụ đã thay đổi')
+      await expect(placement.getByLabel('Lý do điều chỉnh vị trí')).toHaveValue('GPS nằm ngoài Zone, giữ điểm AE')
+      await expect(placement.getByLabel('Vĩ độ', { exact: true })).toHaveValue('10.702')
+      await expect(placement.getByLabel('Điểm AE đề xuất')).toHaveValue('north')
+      await submit.click()
+      await expect(page).toHaveURL(jobUrl + '?work=devices')
+      expect(submissions.filter(item => item.id === 3)).toHaveLength(2)
+      expect(submissions.at(-1).body).toMatchObject({ proposedPointKey: 'north', rawGpsLatitude: 10.698,
+        rawGpsLongitude: 106.802, latitude: 10.702, longitude: 106.802,
+        positionAdjustmentReason: 'GPS nằm ngoài Zone, giữ điểm AE', hardwareCode: null, channels: [] })
+    })
+    await test.step('Show only confirmed zone equipment in the installation overview', async () => {
+      const actual = mapCard.getByRole('button', { name: 'Thực tế · Cảm biến độ ẩm · S-101', exact: true })
+      await expect(actual).toBeVisible()
+      await actual.press('Enter')
+      await expect(mapCard.locator('.leaflet-popup-content')).toContainText('SKU S-01')
+      await expect(mapCard.locator('.leaflet-popup-content')).toContainText('Serial S-101')
+      await expect(mapCard.getByRole('region', { name: 'Dữ liệu thiết bị đã lắp', exact: true })).toContainText('Chưa có dữ liệu cảm biến.')
+      await focus.selectOption('11')
+      await expect(actual).toHaveCount(0)
+      await focus.selectOption('10')
+      await expect(actual).toBeVisible()
+      await expect(mapCard.getByRole('button', { name: /^AE đề xuất ·/ })).toHaveCount(0)
+    })
+    await test.step('Configure a farm gateway without legacy proposal coordinates', async () => {
+      await page.goto(placementUrl(2))
+      await placement.getByLabel('Mã nhận diện IoT').fill('uav-gateway')
+      await expect(placement.getByLabel('Điểm AE đề xuất')).toHaveCount(0)
+      await expect(placement.getByLabel('Vĩ độ')).toHaveCount(0)
+      await expect(placement.getByLabel('Kinh độ')).toHaveCount(0)
+      await submit.click()
+      await expect(page).toHaveURL(jobUrl + '?work=devices')
+      expect(submissions.at(-1).body).toMatchObject({ kind: 'gateway', hardwareCode: 'uav-gateway', latitude: null, longitude: null })
+      expect(submissions.at(-1).body.proposedPointKey).toBeUndefined()
+      const gatewayRow = page.getByRole('row').filter({ hasText: 'UG-101' })
+      await gatewayRow.getByText('Xem thông tin thiết bị', { exact: true }).click()
+      await expect(gatewayRow.getByText('Mã IoT uav-gateway', { exact: true })).toBeVisible()
+      await expect(mapCard.getByRole('button', { name: /UG-101/ })).toHaveCount(0)
+    })
     const connections = page.getByRole('region', { name: 'Kết nối thiết bị', exact: true })
-    await connections.getByRole('button', { name: 'Xác nhận gắn UAV Gateway' }).click()
+    const dialog = page.getByRole('dialog')
+    await connections.getByRole('button', { name: 'Xác nhận gắn bộ thu trên thiết bị bay', exact: true }).click()
     await dialog.getByRole('combobox', { name: 'UAV', exact: true }).selectOption('1')
-    await dialog.getByRole('combobox', { name: 'UAV Gateway', exact: true }).selectOption('2')
+    await dialog.getByRole('combobox', { name: 'Bộ thu trên thiết bị bay', exact: true }).selectOption('2')
     await dialog.getByRole('button', { name: 'Lưu xác nhận gắn' }).click()
     await expect(connections.getByText(/Đã ghi nhận gắn trên UAV-101/)).toBeVisible()
     await focus.selectOption('10')
     await connections.getByRole('button', { name: 'Cấu hình cảm biến' }).click()
-    await expect(dialog.getByRole('combobox', { name: 'UAV Gateway', exact: true })).toHaveCount(0)
-    await expect(dialog.locator('summary[aria-label="Serial UAV Gateway UG-101"]')).toBeVisible()
+    await expect(dialog.getByRole('combobox', { name: 'Bộ thu trên thiết bị bay', exact: true })).toHaveCount(0)
+    await expect(dialog.locator('summary[aria-label="Số sê-ri bộ thu trên thiết bị bay UG-101"]')).toBeVisible()
     await dialog.getByLabel('Kết nối cảm biến này').check()
     if (driverCode) await expect(dialog.getByText('Chân tín hiệu · A0 · Analog')).toBeVisible()
     await dialog.getByRole('button', { name: 'Lưu cấu hình', exact: true }).scrollIntoViewIfNeeded()
     await expect(dialog.getByRole('button', { name: 'Lưu cấu hình', exact: true })).toBeInViewport()
     await page.screenshot({ path: testInfo.outputPath('sensor-gateway-dialog-' + width + '.png') })
-    await expect(dialog.getByLabel('Chân tín hiệu')).toHaveCount(0)
+    await expect(dialog.getByRole('group', { name: 'Chân tín hiệu', exact: true })).toHaveCount(0)
     await expect(dialog.getByLabel(/Mã kênh/)).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Lưu cấu hình' }).click()
     if (width === 390) {
@@ -175,12 +214,14 @@ for (const width of [390, 768, 1440]) {
       await connections.getByRole('button', { name: 'Cấu hình cảm biến' }).click()
       await dialog.getByLabel('Kết nối cảm biến này').check()
       await dialog.getByRole('button', { name: 'Lưu cấu hình' }).click()
-      await expect.poll(() => configurationAttempts).toBe(2)
+      await expect.poll(configurationAttempts).toBe(2)
     }
     await expect(connections.getByText('Đã lưu cấu hình kết nối.', { exact: true })).toHaveCount(1)
+    await connections.getByText('Trạng thái cấu hình', { exact: true }).click()
     await expect(connections.getByText(driverCode ? /Phiên bản 1 đã lưu · Chân hợp lệ theo catalog/ : /Phiên bản 1 đã lưu · Chưa xác minh đấu nối phần cứng/)).toBeVisible()
     await expect(connections.getByText('Chưa có xác nhận thiết bị đã áp dụng cấu hình.')).toBeVisible()
-    await expect(connections.getByText(/Sensor Gateway chưa báo nhận/)).toBeVisible()
+    await expect(connections.getByText('Bộ thu dữ liệu cảm biến chưa báo nhận', { exact: true })).toBeVisible()
+    await expect(connections.getByText('Bộ thu trên thiết bị bay chưa báo nhận', { exact: true })).toBeVisible()
     if (driverCode) {
       await connections.getByRole('button', { name: 'Sửa cấu hình', exact: true }).click()
       await dialog.getByRole('combobox', { name: 'Cảm biến', exact: true }).selectOption('6')
@@ -198,5 +239,39 @@ for (const width of [390, 768, 1440]) {
     await mapCard.screenshot({ path: testInfo.outputPath('installation-map-' + width + '.png') })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     expect(pageErrors).toEqual([])
+  })
+
+  test('technician keeps an unsaved placement draft through browser history at ' + width, async ({ page }, testInfo) => {
+    const { submissions } = await setup(page, testInfo, width)
+    await page.goto(jobUrl + '?work=devices')
+    await page.getByRole('region', { name: 'Zone A', exact: true })
+      .getByRole('button', { name: 'Xác nhận vị trí lắp đặt', exact: true }).click()
+    await expect(page).toHaveURL(placementUrl(3))
+    const placement = page.locator('.installation-field-workspace')
+    await placement.getByLabel('Điểm AE đề xuất').selectOption('north')
+    await placement.getByRole('button', { name: 'Dùng tọa độ đề xuất', exact: true }).click()
+    await placement.getByRole('button', { name: 'Vị trí hiện tại', exact: true }).click()
+    await expect(placement.getByText(/GPS gốc nằm ngoài ranh giới/)).toBeVisible()
+    await placement.getByLabel('Lý do điều chỉnh vị trí').fill('GPS nằm ngoài Zone, giữ điểm AE')
+    await placement.getByLabel('Ghi chú', { exact: true }).fill('Vị trí chưa gửi của cảm biến S-101')
+    await page.goBack()
+    await expect(page).toHaveURL(jobUrl + '?work=devices')
+    await page.goForward()
+    await expect(page).toHaveURL(placementUrl(3))
+    await expect(placement.getByLabel('Lý do điều chỉnh vị trí')).toHaveValue('GPS nằm ngoài Zone, giữ điểm AE')
+    await expect(placement.getByLabel('Điểm AE đề xuất')).toHaveValue('north')
+    await expect(placement.getByLabel('Vĩ độ', { exact: true })).toHaveValue('10.702')
+    await expect(placement.getByLabel('Kinh độ', { exact: true })).toHaveValue('106.802')
+    await expect(placement.getByText('GPS gốc: 10.698000, 106.802000', { exact: true })).toBeVisible()
+    await expect(placement.getByLabel('Ghi chú', { exact: true })).toHaveValue('Vị trí chưa gửi của cảm biến S-101')
+    expect(submissions).toEqual([])
+    await placement.getByRole('button', { name: 'Hủy', exact: true }).click()
+    await expect(page).toHaveURL(jobUrl + '?work=devices')
+    await page.getByRole('region', { name: 'Zone A', exact: true })
+      .getByRole('button', { name: 'Xác nhận vị trí lắp đặt', exact: true }).click()
+    await expect(placement.getByLabel('Điểm AE đề xuất')).toHaveValue('')
+    await expect(placement.getByLabel('Ghi chú', { exact: true })).toHaveValue('')
+    await expect(placement.getByText(/GPS gốc:/)).toHaveCount(0)
+    expect(submissions).toEqual([])
   })
 }

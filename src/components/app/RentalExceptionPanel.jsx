@@ -13,7 +13,7 @@ const quoteNames = { Service: 'Phí dịch vụ', Rent: 'Tiền thuê', Estimate
 const holdStates = { Temporary: 'Giữ tạm', Confirmed: 'Đã xác nhận giữ', Released: 'Đã giải phóng' }
 const acceptanceStates = { Open: 'Chờ nghiệm thu', Accepted: 'Đã nghiệm thu', Disputed: 'Không đạt' }
 const paymentStates = {
-  CREATING: 'Đang tạo link', PENDING: 'Chờ thanh toán', SUCCEEDED: 'Đã xác minh tiền',
+  CREATING: 'Đang tạo liên kết', PENDING: 'Chờ thanh toán', SUCCEEDED: 'Đã xác minh tiền',
   FAILED: 'Không thành công', EXPIRED: 'Đã hết hạn', RECONCILIATION_REQUIRED: 'Cần đối soát',
 }
 
@@ -59,7 +59,7 @@ export default function RentalExceptionPanel({ path, status, revision, busy, onA
             <dt>Số tiền đã xác minh</dt><dd>{amount(payment.verifiedAmountVnd)}</dd>
             <dt>Giờ trả tiền PayOS ghi nhận</dt><dd>{date(payment.paidAt)}</dd>
             <dt>Giờ nhận webhook đầu tiên</dt><dd>{date(payment.webhookReceivedAt)}</dd>
-            <dt>Backend kiểm tra lần cuối</dt><dd>{date(payment.verifiedAt)}</dd>
+            <dt>Máy chủ kiểm tra lần cuối</dt><dd>{date(payment.verifiedAt)}</dd>
             <dt>Mã tham chiếu PayOS</dt><dd style={{ overflowWrap: 'anywhere' }}>{payment.providerReference || payment.linkId || missing}</dd>
           </dl>
           {['CREATING', 'PENDING', 'RECONCILIATION_REQUIRED', 'EXPIRED'].includes(payment.status) &&

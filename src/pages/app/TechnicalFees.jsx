@@ -13,7 +13,7 @@ const items = [
   ['removalUnitPriceVnd', 'Tháo thiết bị', 'Thiết bị', 'thiết bị', 2],
   ['installationUnitPriceVnd', 'Lắp đặt thiết bị', 'Thiết bị', 'thiết bị', 3],
   ['relocationUnitPriceVnd', 'Di dời thiết bị', 'Thiết bị', 'thiết bị', 1],
-  ['configurationUnitPriceVnd', 'Cấu hình thiết bị', 'Zone', 'Zone', 1],
+  ['configurationUnitPriceVnd', 'Cấu hình thiết bị', 'Khu vực', 'Khu vực', 1],
 ]
 const money = value => value.toLocaleString('vi-VN') + ' VNĐ'
 

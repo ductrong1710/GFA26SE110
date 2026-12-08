@@ -77,7 +77,7 @@ function ContractProgress({ row }) {
   const installationComplete = Boolean(row.acceptanceId || ['WAITING_ACCEPTANCE', 'ACCEPTANCE_DISPUTED'].includes(row.status))
   const steps = [
     ['Đặt cọc', Boolean(row.requestId || row.document)], ['Bổ sung thông tin', Boolean(row.document || ['WAITING_TENANT_REVIEW', 'WAITING_DOCUMENT'].includes(row.status))],
-    ['Admin kiểm tra', Boolean(row.document || row.status === 'WAITING_DOCUMENT')], ['Ký hợp đồng', signed],
+    ['Quản trị viên kiểm tra', Boolean(row.document || row.status === 'WAITING_DOCUMENT')], ['Ký hợp đồng', signed],
     ['Lắp đặt', installationComplete], ['Nghiệm thu', Boolean(row.acceptanceId)],
     [row.acceptanceId && row.balanceVnd === 0 ? 'Không cần thanh toán thêm' : 'Thanh toán đợt 2',
       Boolean(row.balanceVerifiedAt || row.acceptanceId && row.balanceVnd === 0)],
@@ -279,6 +279,8 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           {row.document?.acceptedAt && <div><dt>Ngày ký hợp đồng điện tử</dt><dd>{displayVietnameseTime(row.document.acceptedAt)}</dd></div>}
         </dl>
         <ContractProgress row={row} />
+        {!orderCode && row.status === 'ACTIVE' && can(P.INCIDENTS_CREATE) &&
+          <Link to={'/app/device-incidents/new?electronicRentalId=' + row.id}>Báo sự cố thiết bị thuê</Link>}
       </SectionCard>
       {(row.acceptanceId || current || row.canCancel) && <SectionCard title="Thanh toán đợt 2 · Tiền thuê còn lại">
         <ApiState vietnamese {...pay} />
@@ -297,7 +299,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           {!cancelled && current && ['PENDING', 'CREATING', 'RECONCILIATION_REQUIRED'].includes(current.status) &&
             <button className={actionButton} type="button" disabled={busy}
               onClick={() => run('/payments/' + current.orderCode + '/reconcile')}>Kiểm tra thanh toán với PayOS</button>}
-          {canRetry && <button className={actionButton} type="button" disabled={busy} onClick={() => run('/checkout')}>Cấp lại link thanh toán</button>}
+          {canRetry && <button className={actionButton} type="button" disabled={busy} onClick={() => run('/checkout')}>Cấp lại liên kết thanh toán</button>}
           {row.status === 'ACTIVATION_REQUIRED' && <button className={actionButton} type="button" disabled={busy} onClick={() => run('/activate')}>Thử kích hoạt lại</button>}
           {row.admin && row.canCancel && !historical && <button className={actionButton + ' app-ui-button--danger'} type="button" disabled={busy}
             onClick={() => { setCancelError(''); setCancelReason(''); setContactOutcome(''); setCancelOpen(true) }}>Hủy hợp đồng</button>}
@@ -502,7 +504,7 @@ const tenantFields = [
   ['phone', 'Số điện thoại', 'tel', 16], ['email', 'Email liên hệ', 'email', 255],
   ['address', 'Địa chỉ liên hệ', 'text', 500],
 ]
-const tenantStatus = { DRAFT: 'Cần bổ sung', PENDING: 'Chờ Admin kiểm tra', APPROVED: 'Đã duyệt', RETURNED: 'Cần chỉnh sửa' }
+const tenantStatus = { DRAFT: 'Cần bổ sung', PENDING: 'Chờ quản trị viên kiểm tra', APPROVED: 'Đã duyệt', RETURNED: 'Cần chỉnh sửa' }
 
 function TenantDetails({ profile, admin, locked, openDocument, run, busy }) {
   const [reason, setReason] = useState('')

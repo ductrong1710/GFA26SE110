@@ -36,7 +36,7 @@ export default function AppShell() {
     setDrawerOpen(false)
   }
   const closeDrawer = useCallback(() => setDrawerOpen(false), [])
-  const currentFarm = farms.find((farm) => farm.id === farmId) ?? farms[0] ?? { id: '', name: 'No farms' }
+  const currentFarm = farms.find((farm) => farm.id === farmId) ?? farms[0] ?? { id: '', name: 'Chưa có nông trại' }
   const changeFarmRecord = real.changeFarmRecord
   const showDrawer = mobile && drawerOpen
 

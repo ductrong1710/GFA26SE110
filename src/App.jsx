@@ -67,8 +67,9 @@ const rentalSettingsPermissions = appRoutes.find(({ path }) => path === 'system/
 const NotificationsPage = lazy(() => import('./pages/app/NotificationsPage'))
 
 const applicationPages = { notifications: <NotificationsPage />, 'uav-services': <UavServicesPage />, 'my-consultations': <OwnerConsultationsPage />, 'my-consultations/new': <NewGardenConsultation />,
-    'my-consultations/:id': <OwnerConsultationDetail />,
-    'farms/:farmId/surveys/:consultationId': <FarmSurveyDetailPage />,
+  'device-incidents/new': <DeviceIncidentsPage create />, 'device-incidents/:id': <DeviceIncidentsPage />,
+  'my-consultations/:id': <OwnerConsultationDetail />,
+  'farms/:farmId/surveys/:consultationId': <FarmSurveyDetailPage />,
   'system/company': <RentalContractSettings />, 'system/contract-terms': <RentalContractSettings />,
   'installation-reports': <InstallationReportsAdminPage />, 'installation-reports/:jobId/:reportId': <InstallationReportAdminDetailPage />,
   'installation-jobs/:jobId/devices/:serialId/placement': <InstallationWorkspacePage devicePlacement />,

@@ -10,11 +10,11 @@ import { displayVietnameseTime, formatVnd } from '../../utils/display'
 
 export const paymentStatusLabels = {
   UNPAID: 'Chưa thanh toán', FREE: 'Miễn phí', PENDING: 'Chưa thanh toán',
-  CREATING: 'Đang tạo link', SUCCEEDED: 'Đã thanh toán', FAILED: 'Tạo link thất bại',
+  CREATING: 'Đang tạo liên kết', SUCCEEDED: 'Đã thanh toán', FAILED: 'Tạo liên kết thất bại',
   RECONCILIATION_REQUIRED: 'Cần đối soát', EXPIRED: 'Hết hạn', CANCELLED: 'Đã hủy',
 }
 const paymentTypes = { SITE_VISIT: 'Phí tư vấn tại vườn', RENTAL_DEPOSIT: 'Đặt cọc thuê thiết bị', RENTAL_BALANCE: 'Thanh toán tiền thuê còn lại',
-  ZONE_EXPANSION_RENT: 'Thuê cho Zone mới', CROP_CONVERSION: 'Quyết toán chuyển cây' }
+  ZONE_EXPANSION_RENT: 'Thuê cho khu vực mới', CROP_CONVERSION: 'Quyết toán chuyển cây' }
 const transactionStatuses = ['CREATING', 'PENDING', 'SUCCEEDED', 'FAILED', 'RECONCILIATION_REQUIRED', 'EXPIRED', 'CANCELLED']
 const date = value => value ? displayVietnameseTime(value) : '—'
 

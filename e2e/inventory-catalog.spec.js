@@ -1,5 +1,6 @@
 import { postFixtureAccount } from './account-mail.js'
 import { expect, test } from '@playwright/test'
+import { publishFarmKitFixture, farmKitProposal } from './rental-report-flow.js'
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=', 'base64')
 
@@ -233,11 +234,21 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
   const session = await request.post(origin + '/api/auth/login', { data: { email, password } })
   expect(session.ok()).toBeTruthy()
   const { data: engineerAccount } = await session.json()
+  // Seed after catalog and pagination checks so their fixture counts stay unchanged.
+  async function write(actor, path, data, method = 'POST') {
+    const response = await request.fetch(origin + '/api' + path, {
+      method, headers: { Authorization: 'Bearer ' + actor.accessToken }, data,
+    })
+    expect(response.ok(), await response.text()).toBe(true)
+    return response.status() === 204 ? null : (await response.json()).data
+  }
+  const read = (actor, path) => write(actor, path, undefined, 'GET')
+  const farmKit = await publishFarmKitFixture({ admin: account, engineer: engineerAccount, read, write, suffix: sku })
   const ae = await browser.newPage({ baseURL: new URL(page.url()).origin, viewport: { width: 1920, height: 1080 } })
   try {
     const button = name => ae.getByRole('button', { name, exact: true })
     const submit = async () => {
-      await button('Gửi Admin phê duyệt').click()
+      await button('Gửi quản trị viên phê duyệt').click()
       await button('Xác nhận gửi báo cáo').click()
       await button('Khảo sát và báo cáo').click()
       await expect(ae.getByRole('link', { name: 'Xem báo cáo', exact: true })).toBeVisible()
@@ -262,7 +273,13 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
     await ae.getByLabel('Cây trồng chính').fill('Cà phê')
     await ae.getByLabel('Tình trạng trang trại').fill('Đang hoạt động')
     await ae.getByLabel('Nhu cầu giám sát', { exact: true }).fill('Theo dõi độ pH')
-    await ae.getByLabel('Thời gian lắp đặt mong muốn').fill(new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 16))
+    const installationDay = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
+    const installationDisplay = installationDay.split('-').reverse().join('/') + ' 09:30'
+    const installationAt = Date.parse(installationDay + 'T09:30:00+07:00')
+    const installationField = ae.getByLabel('Thời gian lắp đặt mong muốn')
+    await installationField.fill(installationDisplay)
+    await installationField.press('Enter')
+    await expect(installationField).toHaveValue(installationDisplay)
     await button('Tiếp tục').click()
     await button('Vẽ ranh giới trang trại').click()
     const map = ae.locator('.online-report-grid > .online-report-map .online-report-leaflet')
@@ -270,9 +287,9 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
       await map.click({ position })
     await button('Hoàn tất ranh giới').click()
     await button('Thêm khu vực').click()
-    await ae.getByRole('button', { name: /tạo zone thủ công/i }).click()
+    await ae.getByRole('button', { name: /tạo khu vực thủ công/i }).click()
     const zone = ae.getByRole('dialog', { name: 'Thiết lập khu vực canh tác' })
-    await zone.getByLabel('Tên khu vực').fill('Zone kiểm thử')
+    await zone.getByLabel('Tên khu vực').fill('Khu vực kiểm thử')
     await zone.getByLabel('Loại cây trồng').fill('Cà phê')
     await zone.getByLabel('Tuổi cây hoặc giai đoạn sinh trưởng').fill('Trưởng thành')
     await zone.getByLabel('Mô tả khu vực').fill('Vườn phía nam')
@@ -290,18 +307,35 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
     await zone.getByRole('button', { name: 'Lưu khu vực', exact: true }).click()
     await expect(zone).toHaveCount(0)
     await button('Tiếp tục').click()
+    const draftSaved = ae.waitForResponse(response => response.url().endsWith('/api/consultations/' + consultation.id + '/online-report/draft') && response.request().method() === 'PUT')
     await button('Lưu nháp').click()
+    const savedDraft = await draftSaved
+    expect(savedDraft.ok(), await savedDraft.text()).toBe(true)
+    const reportDraft = (await savedDraft.json()).data
+    expect(Date.parse(reportDraft.content.requestedInstallationAt)).toBe(installationAt)
+    const withFarm = await write(engineerAccount, '/consultations/' + consultation.id + '/online-report/draft', {
+      expectedVersion: reportDraft.version,
+      content: { ...reportDraft.content, farmDevices: farmKitProposal(farmKit) },
+    }, 'PUT')
+    expect(withFarm.content.farmDevices.devices).toMatchObject(farmKit.map(item => ({
+      publicContentId: item.product.id, quantity: 1, deploymentRole: item.type.deploymentRole,
+    })))
+    expect(withFarm.content.farmDevices.pricing.rentalTotalVnd).toBe(150000)
+    expect(withFarm.content.zones[0].estimatedRentalTotalVnd).toBe(90000)
     await expect(ae.getByText(/Đã lưu bản nháp/).first()).toBeVisible()
     await ae.reload()
-    await expect(button('Gửi Admin phê duyệt')).toBeVisible()
+    await expect(button('Gửi quản trị viên phê duyệt')).toBeVisible()
     await submit()
 
     await page.goto('/app/consultations/' + consultation.id)
     await page.getByRole('button', { name: 'Khảo sát', exact: true }).click()
     await page.getByRole('link', { name: 'Xem chi tiết báo cáo' }).click()
+    await page.getByRole('button', { name: 'Phương án thuê', exact: true }).click()
+    await expect(page.locator('.report-review-total')).toContainText('240.000 ₫')
     await page.getByRole('button', { name: 'Trả lại báo cáo' }).click()
-    await page.getByLabel('Lý do chỉnh sửa').fill('Bổ sung ghi chú cho Zone kiểm thử.')
-    await page.getByRole('dialog', { name: 'Yêu cầu chỉnh sửa' }).getByRole('button', { name: 'Xác nhận', exact: true }).click()
+    const returnDialog = page.getByRole('dialog', { name: 'Trả lại báo cáo', exact: true })
+    await returnDialog.getByLabel('Lý do trả lại (bắt buộc)').fill('Bổ sung ghi chú cho khu vực kiểm thử.')
+    await returnDialog.getByRole('button', { name: 'Xác nhận trả lại', exact: true }).click()
     await page.getByRole('button', { name: 'Khảo sát', exact: true }).click()
     await expect(page.getByText(/Yêu cầu chỉnh sửa/).first()).toBeVisible()
     await ae.reload()
@@ -342,9 +376,9 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
   }
   await page.getByRole('button', { name: 'Nhập thêm thiết bị', exact: true }).click()
   const modal = page.getByRole('dialog', { name: 'Nhập thêm thiết bị' })
-  const serial = modal.getByLabel('Mã serial')
+  const serial = modal.getByLabel('Mã số sê-ri')
   await modal.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-  await expect(modal.getByRole('alert')).toContainText('Vui lòng nhập mã serial')
+  await expect(modal.getByRole('alert')).toContainText('Vui lòng nhập mã số sê-ri')
   await serial.fill('000-' + sku)
   await modal.getByLabel('Giá nhập').fill('28000')
   await modal.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
@@ -376,12 +410,12 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
       await visitor.goto('/app/missions/create')
       const trail = visitor.getByRole('navigation', { name: 'Đường dẫn' })
       if (role === 'FarmOwner') {
-        await expect(trail.locator('[aria-current="page"]')).toHaveText('Create Mission')
+        await expect(trail.locator('[aria-current="page"]')).toHaveText('Tạo nhiệm vụ bay')
         await visitor.reload()
-        await trail.getByRole('link', { name: 'Missions' }).click()
+        await trail.getByRole('link', { name: 'Nhiệm vụ bay' }).click()
         await expect(visitor).toHaveURL(/\/app\/missions$/)
       } else {
-        await expect(visitor.getByText(/access denied|permission|not authorized/i).first()).toBeVisible()
+        await expect(visitor.getByRole('heading', { name: 'Bạn không có quyền truy cập', exact: true })).toBeVisible()
         await expect(trail).toHaveCount(0)
       }
     } finally { await visitor.close() }

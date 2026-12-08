@@ -132,7 +132,7 @@ export default function SiteVisitWorkProgressPanel({ consultationId, visit, edit
         await api.request(base + '/follow-ups', {
           method: 'POST', retry: false, toast: true,
           body: { notes: note.trim(), contactResult: action === 'late' ? 'SITE_VISIT_LATE' : 'AFFECTED_RESCHEDULE_DECLINED',
-            nextAction: action === 'late' ? 'Tiếp tục công tác' : 'Đề nghị Admin phân công kỹ sư khác' },
+            nextAction: action === 'late' ? 'Tiếp tục công tác' : 'Đề nghị quản trị viên phân công kỹ sư khác' },
         })
         setConfirm('')
         setNote('')

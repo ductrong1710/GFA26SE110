@@ -18,24 +18,24 @@ const route = '/app/rental-retrievals'
 const statusLabels = {
   Scheduled: 'Đã phân công', OnSite: 'Đang thu hồi', Reported: 'Chờ duyệt báo cáo',
   RevisionRequested: 'Cần chỉnh báo cáo', Approved: 'Đã duyệt báo cáo', Completed: 'Đã hoàn tất',
-  Incomplete: 'Còn serial cần xử lý', Cancelled: 'Đã hủy',
+  Incomplete: 'Còn số sê-ri cần xử lý', Cancelled: 'Đã hủy',
 }
 const outcomes = { Pending: 'Chưa ghi nhận', Removed: 'Đã tháo', Damaged: 'Đã tháo, thiết bị hỏng',
   Missing: 'Không tìm thấy', Unable: 'Chưa thu được' }
 const renewal = { PendingPayment: 'Chờ thanh toán gia hạn', PaymentReconciliation: 'Chờ đối soát PayOS',
   PaymentException: 'Cần xử lý giao dịch gia hạn', Completed: 'Đã gia hạn', Cancelled: 'Đã đóng yêu cầu gia hạn',
-  Rejected: 'Đã từ chối gia hạn', PendingAdminApproval: 'Chờ Admin duyệt gia hạn', PendingOwnerConfirmation: 'Chờ chủ thuê xác nhận gia hạn' }
+  Rejected: 'Đã từ chối gia hạn', PendingAdminApproval: 'Chờ quản trị viên duyệt gia hạn', PendingOwnerConfirmation: 'Chờ chủ thuê xác nhận gia hạn' }
 const actionLabels = {
-  reschedule: 'Đổi lịch hoặc KTV', cancel: 'Hủy lịch', depart: 'Xuất phát', arrive: 'Đã đến Farm',
+  reschedule: 'Đổi lịch hoặc KTV', cancel: 'Hủy lịch', depart: 'Xuất phát', arrive: 'Đã đến nông trại',
   start: 'Bắt đầu thu hồi', abort: 'Dừng chuyến và quay về HQ', submit: 'Gửi báo cáo',
-  approve: 'Duyệt báo cáo', revise: 'Yêu cầu chỉnh báo cáo', 'start-return': 'Rời Farm về HQ',
-  'finish-return': 'Xác nhận đã về HQ', complete: 'Kết thúc chuyến', record: 'Ghi nhận serial',
+  approve: 'Duyệt báo cáo', revise: 'Yêu cầu chỉnh báo cáo', 'start-return': 'Rời nông trại về HQ',
+  'finish-return': 'Xác nhận đã về HQ', complete: 'Kết thúc chuyến', record: 'Ghi nhận số sê-ri',
   receive: 'Xác nhận HQ tiếp nhận', inspect: 'Kiểm kê tình trạng',
   'flight-revisit': 'Xếp lịch bay kiểm tra lại',
 }
 const historyLabels = { scheduled: 'Đã phân công', rescheduled: 'Đã đổi lịch hoặc KTV',
-  'serial-outcome': 'KTV ghi nhận serial', 'hq-receipt': 'HQ tiếp nhận serial', 'stock-inspection': 'Kho kiểm kê serial',
-  'cancelled-by-renewal': 'Hủy lịch do Zone đã gia hạn', 'technical-revisit': 'Đã phân công bay kiểm tra lại' }
+  'serial-outcome': 'KTV ghi nhận số sê-ri', 'hq-receipt': 'HQ tiếp nhận số sê-ri', 'stock-inspection': 'Kho kiểm kê số sê-ri',
+  'cancelled-by-renewal': 'Hủy lịch do khu vực đã gia hạn', 'technical-revisit': 'Đã phân công bay kiểm tra lại' }
 
 function DeviceList({ devices, zones }) {
   if (!devices.length) return <p className="retrieval-muted">Không có thiết bị.</p>
@@ -178,8 +178,8 @@ function ScheduleForm({ row, devices, work, technical = false }) {
 function TripTimes({ plan, row }) {
   const timings = [
     ['Chuẩn bị và xuất phát', plan.earliestDepartureAt, row?.departedAt],
-    ['Đến Farm', plan.appointmentAt, row?.arrivedAt],
-    ['Thu hồi tại Farm', plan.expectedCompletionAt, row?.fieldFinishedAt],
+    ['Đến nông trại', plan.appointmentAt, row?.arrivedAt],
+    ['Thu hồi tại nông trại', plan.expectedCompletionAt, row?.fieldFinishedAt],
     ['Về HQ', plan.expectedReturnAt, row?.returnedAt],
   ]
   return <ol className="retrieval-timeline">{timings.map(([label, scheduled, actual]) => <li key={label}>

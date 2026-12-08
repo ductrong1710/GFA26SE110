@@ -174,7 +174,7 @@ it('shows assigned consultation details to the engineer', async () => {
     pagination: { totalItems: 1 },
   })
   render(<ConsultationsPage />)
-  expect((await screen.findByRole('link', { name: 'Xem chi tiết', exact: true })).getAttribute('href')).toBe('/app/consultations/42')
+  expect((await screen.findByRole('link', { name: 'Chi tiết', exact: true })).getAttribute('href')).toBe('/app/consultations/42')
   expect(screen.getByRole('heading', { name: 'Công việc tư vấn được giao' })).toBeTruthy()
   const table = screen.getByRole('table', { name: 'Công việc tư vấn được giao' })
   expect(within(table).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual([
@@ -215,7 +215,7 @@ it('uses the server page once and opens and returns from the existing detail rou
   const pagination = screen.getByRole('navigation', { name: 'Phân trang yêu cầu tư vấn' })
   expect(within(pagination).getByText('1–20 / 21')).toBeTruthy()
   fireEvent.click(within(pagination).getByRole('button', { name: 'Trang tiếp theo' }))
-  const link = await screen.findByRole('link', { name: 'Xem chi tiết', exact: true })
+  const link = await screen.findByRole('link', { name: 'Chi tiết', exact: true })
   expect(link.getAttribute('href')).toBe('/app/consultations/42')
   const cells = within(link.closest('tr')).getAllByRole('cell')
   expect(cells.slice(0, 3).map(cell => cell.textContent)).toEqual(['#42', 'Khách thử', 'Cảm biến'])
@@ -225,16 +225,16 @@ it('uses the server page once and opens and returns from the existing detail rou
   expect(request.mock.calls.filter(([path, options]) => path === '/api/consultations' && options.query.page === 2)).toHaveLength(1)
   fireEvent.click(link)
   fireEvent.click(await screen.findByRole('button', { name: 'Thông tin yêu cầu', exact: true }))
-  expect(await screen.findByRole('heading', { name: 'Khách hàng và liên hệ' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Thông tin khách hàng' })).toBeTruthy()
   fireEvent.click(screen.getByRole('link', { name: /Công việc được giao/ }))
   expect(await screen.findByRole('table', { name: 'Công việc tư vấn được giao' })).toBeTruthy()
 })
 
 it('keeps the follow-up form out of the primary consultation workflow', async () => {
   vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/site-visit') ? { revision: 0, channel: null } :
-    ({ id: 42, engineerId: 4, customerName: 'Customer', phone: '0901234567', farmLocation: 'Can Tho', serviceNeed: 'Sensors', content: 'Monitoring', status: 'IN_PROGRESS', canRequestCancellation: true, history: [] }))
+    ({ id: 42, engineerId: 4, customerName: 'Khách hàng', phone: '0901234567', farmLocation: 'Can Tho', serviceNeed: 'Sensors', content: 'Monitoring', status: 'IN_PROGRESS', canRequestCancellation: true, history: [] }))
   renderComponent(<MemoryRouter initialEntries={['/app/consultations/42']}><Routes><Route path="/app/consultations/:id" element={<ConsultationDetailPage />} /></Routes></MemoryRouter>)
-  fireEvent.click(await screen.findByRole('button', { name: 'Tiếp nhận và xử lý', exact: true }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Thông tin yêu cầu', exact: true }))
   expect(await screen.findByText('Thao tác khác')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Ghi nhận kết quả theo dõi' })).toBeNull()
 })
@@ -246,6 +246,7 @@ it('lets the engineer respond to their assignment before showing consultation co
   let accepted = false
   let visit = { revision: 0, channel: null, processingVersion: 0 }
   const request = vi.spyOn(api, 'request').mockImplementation(async path => {
+    if (path.endsWith('/online-report')) return []
     if (path.endsWith('/assignment-response')) { accepted = true; return null }
     if (path.endsWith('/site-visit')) return visit
     if (path.endsWith('/channel')) return (visit = { ...visit, processingChannel: 'ON_SITE', processingVersion: 1 })
@@ -322,7 +323,7 @@ it.each(['NEW', 'IN_PROGRESS'])('assigns an eligible engineer from %s and refres
     fireEvent.click(dialog.getByRole('button', { name: 'Phân công', exact: true }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const updated = within(await screen.findByRole('region', { name: 'Kỹ sư phụ trách' }))
-    expect(updated.getByText('Chờ kỹ sư tiếp nhận')).toBeTruthy()
+    expect(updated.getByText('Chờ tiếp nhận')).toBeTruthy()
     expect(updated.getByText('Hạn tiếp nhận', { exact: false })).toBeTruthy()
     expect(updated.getByText('Trần Thị Mai')).toBeTruthy()
     expect(request).toHaveBeenCalledWith('/api/consultations/42/assign', {
@@ -392,7 +393,7 @@ it('renders pending reports read-only and prefills the returned revision', () =>
   const panel = reviewStatus => <SiteVisitPanel consultationId={8} editable preferredChannel="ONLINE" requiresPayOs
     visit={{ revision: 2, channel: 'ONLINE', offices: [{ code: 'A', label: 'Trụ sở A' }], current: { ...current, reviewStatus, reviewReason: 'Kiểm tra địa chỉ' } }} />
   const { rerender } = render(panel('PENDING'))
-  expect(screen.getByText(/Chờ Admin duyệt/)).toBeTruthy()
+  expect(screen.getByText(/Chờ quản trị viên duyệt/)).toBeTruthy()
   expect(screen.queryByLabelText('Hình thức tư vấn thực tế')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Tạo link thanh toán PayOS' })).toBeNull()
   rerender(panel('RETURNED'))
@@ -493,8 +494,8 @@ it('shows rejected engineers and sends one manual replacement with the snapshot 
 
 it.each([
   ['WAITING_DEPOSIT', 'PENDING', 'Chờ thanh toán', 'Đặt cọc'],
-  ['WAITING_DEPOSIT', 'CREATING', 'Đang tạo link', 'Đặt cọc'],
-  ['WAITING_DEPOSIT', 'FAILED', 'Tạo link thất bại', 'Đặt cọc'],
+  ['WAITING_DEPOSIT', 'CREATING', 'Đang tạo liên kết', 'Đặt cọc'],
+  ['WAITING_DEPOSIT', 'FAILED', 'Tạo liên kết thất bại', 'Đặt cọc'],
   ['WAITING_DEPOSIT', 'RECONCILIATION_REQUIRED', 'Cần đối soát', 'Đặt cọc'],
   ['WAITING_CUSTOMER_RESPONSE', 'EXPIRED', 'Chờ phản hồi khách hàng', 'Đặt cọc'],
   ['DEPOSIT_CONFIRMED', 'SUCCEEDED', 'Đã thanh toán', 'Hồ sơ lắp đặt'],

@@ -223,7 +223,7 @@ function ConnectionDialog({ dialog: initialDialog, path, uavs, uavGateways, hard
   const stale = currentRevision !== dialog.revision
   const [conflict, setConflict] = useState(false)
   const blocked = pending || stale || conflict || invalid || !selectedGateway || (pairing && !uav)
-  const title = pairing ? 'Xác nhận gắn UAV Gateway' : 'Cấu hình cảm biến'
+  const title = pairing ? 'Xác nhận gắn bộ thu UAV' : 'Cấu hình cảm biến'
   const sensors = dialog.available ?? []
   const [focusedSensor, setFocusedSensor] = useState(dialog.preferredSerialId ?? sensors[0]?.serialId)
   const focused = sensors.find(asset => asset.serialId === focusedSensor)
@@ -261,7 +261,7 @@ function ConnectionDialog({ dialog: initialDialog, path, uavs, uavGateways, hard
       }))
       await api.request(path + (pairing ? '/assign-uav' : '/sensor-gateways/' + dialog.gateway.serialId),
         { method: 'PUT', retry: false, toast: false, body })
-      onSaved(pairing ? 'Đã xác nhận gắn UAV Gateway.' : 'Đã lưu cấu hình kết nối.')
+      onSaved(pairing ? 'Đã xác nhận gắn bộ thu UAV.' : 'Đã lưu cấu hình kết nối.')
     } catch (failure) {
       if (failure.status === 409 && failure.message?.includes('Nhiệm vụ đã thay đổi')) {
         setConflict(true)

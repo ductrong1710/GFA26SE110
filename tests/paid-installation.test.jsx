@@ -15,10 +15,15 @@ vi.mock('../src/components/app/SiteVisitRouteMap', () => ({
 }))
 vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 it('confirms a paid snapshot without sending financial details or another receipt', async () => {
   let confirmed = false
@@ -60,6 +65,7 @@ it('accepts a pending assignment using its revision and does not offer to start 
   fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Tiếp nhận nhiệm vụ' }))
   expect(await screen.findByText('Đã tiếp nhận nhiệm vụ. Chờ chuẩn bị thiết bị.')).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Nhận thiết bị' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Bắt đầu lắp đặt' })).toBeNull()
   expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/assignment-response', {
     method: 'POST', retry: false, body: { expectedRevision: 2, accept: true, reason: null },
@@ -75,7 +81,8 @@ it('shows approved stock and readiness without a technician receipt action', asy
   render(<MemoryRouter initialEntries={['/app/installation-jobs/3']}><Routes>
     <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
   </Routes></MemoryRouter>)
-  expect(await screen.findByText('Sẵn sàng di chuyển')).toBeTruthy()
+  expect((await screen.findAllByText('Sẵn sàng di chuyển'))[0]).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Nhận thiết bị' }))
   expect(await screen.findByText('Đã xuất kho')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Xác nhận đã nhận đủ thiết bị' })).toBeNull()
   expect(request.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
@@ -93,7 +100,7 @@ it('reads B09 progress from the server and submits the current revision to depar
   fireEvent.click(await screen.findByRole('button', { name: 'Bắt đầu di chuyển' }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xác nhận' }))
   expect(await screen.findByRole('button', { name: 'Xác nhận đến nơi' })).toBeTruthy()
-  expect(screen.getByText(/00:05:00/)).toBeTruthy()
+  expect(screen.getAllByText(/00:05:00/)[0]).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/field-work/trip/depart',
     expect.objectContaining({ method: 'POST', body: expect.objectContaining({ expectedRevision: 14 }) }))
 })

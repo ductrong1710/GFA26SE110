@@ -24,25 +24,25 @@ const equal = (a, b) => a[0] === b[0] && a[1] === b[1]
 // A single exterior ring for the MVP; never silently discard holes or extra dimensions.
 export function normalizePolygonGeoJson(value) {
   if (value?.type !== 'Polygon' || !Array.isArray(value.coordinates) || value.coordinates.length !== 1 ||
-      !Array.isArray(value.coordinates[0])) throw new Error('Boundary must be a Polygon with one exterior ring.')
+      !Array.isArray(value.coordinates[0])) throw new Error('Ranh giới phải là một vùng khép kín, không có lỗ bên trong.')
   const ring = value.coordinates[0].map(pair => {
     if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(n => typeof n === 'number') ||
-        !validateLongitude(pair[0]) || !validateLatitude(pair[1])) throw new Error('Boundary coordinates must contain valid longitude and latitude.')
+        !validateLongitude(pair[0]) || !validateLatitude(pair[1])) throw new Error('Tọa độ ranh giới phải có kinh độ và vĩ độ hợp lệ.')
     return [...pair]
   })
   if (ring.length > 1 && equal(ring[0], ring.at(-1))) ring.pop()
   if (ring.length < 3 || new Set(ring.map(p => p.join(','))).size !== ring.length)
-    throw new Error('Boundary needs at least three distinct vertices, without repeated corners.')
+    throw new Error('Ranh giới cần ít nhất ba đỉnh khác nhau, không lặp lại.')
   ring.push([...ring[0]])
   const feature = polygon([ring])
-  if (kinks(feature).features.length || !(area(feature) > 0)) throw new Error('Boundary must have non-zero area and must not intersect itself.')
+  if (kinks(feature).features.length || !(area(feature) > 0)) throw new Error('Ranh giới phải có diện tích lớn hơn 0 và không tự cắt nhau.')
   return feature.geometry
 }
 
 export function manualPointsToGeoJson(points) {
   const coordinates = points.map(({ latitude, longitude }) => {
     if (!validateLatitude(latitude) || !validateLongitude(longitude))
-      throw new Error('Complete every point: latitude must be -90 to 90 and longitude -180 to 180.')
+      throw new Error('Nhập đủ từng điểm: vĩ độ từ -90 đến 90, kinh độ từ -180 đến 180.')
     return [Number(longitude), Number(latitude)]
   })
   return normalizePolygonGeoJson({ type: 'Polygon', coordinates: [coordinates] })

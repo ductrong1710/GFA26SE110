@@ -24,7 +24,7 @@ afterAll(() => {
 
 const mapsUrl = 'https://maps.app.goo.gl/TestPin'
 const nameField = scope => scope.getByRole('textbox', { name: /Tên trụ sở/ })
-const mapField = scope => scope.getByRole('textbox', { name: /Link Google Maps của trụ sở/ })
+const mapField = scope => scope.getByRole('textbox', { name: /Liên kết Google Maps của trụ sở/ })
 const renderOffices = () => render(<MemoryRouter><SiteVisitOfficesPage /></MemoryRouter>)
 
 it('paginates the office catalog using the shared table controls', async () => {
@@ -55,13 +55,13 @@ it('validates empty fields, pastes without submitting, and adds three offices wi
   const add = screen.getByRole('button', { name: 'Thêm trụ sở' })
   fireEvent.click(add)
   expect(screen.getByText('Nhập tên trụ sở.')).toBeTruthy()
-  expect(screen.getByText('Nhập link Google Maps của trụ sở.')).toBeTruthy()
+  expect(screen.getByText('Nhập liên kết Google Maps của trụ sở.')).toBeTruthy()
   expect(request).toHaveBeenCalledTimes(1)
   expect(screen.getByRole('link', { name: 'Mở Google Maps' }).target).toBe('_blank')
 
   for (let index = 1; index <= 3; index++) {
     fireEvent.change(nameField(screen), { target: { value: 'Cơ sở ' + index } })
-    fireEvent.click(screen.getByRole('button', { name: 'Dán link' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dán liên kết' }))
     await waitFor(() => expect(mapField(screen).value).toBe(mapsUrl))
     expect(nameField(screen).value).toBe('Cơ sở ' + index)
     expect(request).toHaveBeenCalledTimes(index)

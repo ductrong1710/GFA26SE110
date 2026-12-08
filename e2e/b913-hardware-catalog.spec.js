@@ -38,14 +38,14 @@ for (const width of [390, 1440]) {
     await page.getByRole('button', { name: 'Nhập kho', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Nhập kho' })
     await dialog.getByRole('button', { name: 'Nhập thủ công' }).click()
-    const driver = dialog.getByLabel('Driver cảm biến')
+    const driver = dialog.getByLabel('Trình điều khiển cảm biến')
     await driver.selectOption('SOIL_MOISTURE')
-    await expect(dialog.getByText('Chức năng đo theo driver: Độ ẩm đất', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('Chức năng đo theo trình điều khiển: Độ ẩm đất', { exact: true })).toBeVisible()
     await driver.selectOption('DHT11')
     await expect(dialog.getByText(/Nhiệt độ không khí · Độ ẩm không khí/)).toBeVisible()
     await dialog.getByLabel('Tên thiết bị').fill('DHT11')
     await dialog.getByLabel('Mã loại thiết bị (SKU)').fill('TEST-DHT')
-    await dialog.getByLabel('Mã serial').fill('TEST-DHT-001')
+    await dialog.getByLabel('Mã số sê-ri').fill('TEST-DHT-001')
     await dialog.locator('input[type=file]').setInputFiles({ name: 'sensor.png', mimeType: 'image/png', buffer: image })
     await dialog.screenshot({ path: testInfo.outputPath('inventory-driver-' + width + '.png') })
     await dialog.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
@@ -64,7 +64,7 @@ for (const width of [390, 1440]) {
         driverCode: width === 390 ? 'SOIL_MOISTURE_ANALOG' : 'SOIL_MOISTURE', measurementsJson: '["soil_moisture"]' },
     ].map(product => ({ ...product, revision: 1, inventoryDeviceTypeId: product.id, availableQuantity: 9, estimatedMonthlyRentVnd: 25000 }))
     const recommendation = (publicContentId, quantity) => ({ publicContentId, quantity, priceRevision: 1, monthlyRentVnd: 25000 })
-    const zone = { key, name: 'Zone A', crop: 'Mít', power: 'GRID', verification: 'CUSTOMER', rentalMonths: 3, declaredAreaHa: 0.2,
+    const zone = { key, name: 'Khu vực A', crop: 'Mít', power: 'GRID', verification: 'CUSTOMER', rentalMonths: 3, declaredAreaHa: 0.2,
       growth: 'Trưởng thành', description: 'Zone A', cropCondition: 'Tốt', boundary: rect(105, 105.002),
       deviceRecommendations: [recommendation(8, 1), recommendation(9, 2)] }
     let saves = 0
@@ -72,7 +72,7 @@ for (const width of [390, 1440]) {
       farmName: 'Vườn kiểm thử', address: 'Cần Thơ', areaUnit: 'ha', verification: 'CUSTOMER', declaredArea: 1,
       crop: 'Mít', description: 'Khảo sát', monitoringNeeds: 'Độ ẩm', requestedInstallationAt: '2099-01-01T00:00:00Z',
       surveyChannel: channel, draftStep: 2, rentalPlanVersion: 1, images: [], boundary: rect(104.999, 105.005),
-      zones: [zone, { ...zone, key: '583404d0-909f-4724-81dc-85027b00d113', name: 'Zone B',
+      zones: [zone, { ...zone, key: '583404d0-909f-4724-81dc-85027b00d113', name: 'Khu vực B',
         boundary: rect(105.002, 105.004), deviceRecommendations: [recommendation(8, 3)] }],
     } }
     await setup(page, width, 'FarmEngineer', (path, request) => {
@@ -90,10 +90,10 @@ for (const width of [390, 1440]) {
       if (path === '/api/consultations/945') return { id: 945, engineerId: 4, status: 'IN_PROGRESS', farmLocation: 'Cần Thơ', history: [] }
     })
     await page.goto('/app/consultations/945/survey/edit')
-    const warning = page.getByText('Cần 2 chân Analog (A0), có 1 chân theo profile board.', { exact: true })
+    const warning = page.getByText('Cần 2 chân Analog (A0), có 1 chân theo profile bo mạch.', { exact: true })
     await expect(warning).toBeVisible()
-    await expect(page.getByText('Zone A · Kiểm tra kết nối')).toBeVisible()
-    await expect(page.getByText('Zone B · Kiểm tra kết nối')).toHaveCount(0)
+    await expect(page.getByText('Khu vực A · Kiểm tra kết nối')).toBeVisible()
+    await expect(page.getByText('Khu vực B · Kiểm tra kết nối')).toHaveCount(0)
     await warning.scrollIntoViewIfNeeded()
     await page.screenshot({ path: testInfo.outputPath('engineer-zone-capacity-' + width + '.png') })
     await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click()

@@ -65,7 +65,7 @@ export default function DevicesPage() {
       event.preventDefault()
       const next = event.key === 'Home' ? 'uav' : event.key === 'End' ? 'gateway' : tab === 'uav' ? 'gateway' : 'uav'
       setTab(next); event.currentTarget.querySelector(`#devices-${next}-tab`).focus()
-    }}>{[['uav', 'Thiết bị bay'], ['bộ thu dữ liệu', 'Bộ thu dữ liệu']].map(([key, label]) => <button key={key} id={`devices-${key}-tab`} role="tab" aria-selected={tab === key} aria-controls={`devices-${key}-panel`} tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}>{label}</button>)}</div>
+    }}>{[['uav', 'Thiết bị bay'], ['gateway', 'Bộ thu dữ liệu']].map(([key, label]) => <button key={key} id={`devices-${key}-tab`} role="tab" aria-selected={tab === key} aria-controls={`devices-${key}-panel`} tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}>{label}</button>)}</div>
     <FilterBar label="Bộ lọc thiết bị"><label>Nông trại<select aria-label="Nông trại" value={farmId} onChange={(event) => setFarmId(event.target.value)}><option value="">Tất cả nông trại</option>{farmWorkspace.farms.map((farm) => <option key={farm.id} value={farm.id}>{farm.name}</option>)}</select></label>
       {tab === 'gateway' && <label>Loại bộ thu dữ liệu<select value={gatewayType} onChange={event => {
         const next = new URLSearchParams(params)

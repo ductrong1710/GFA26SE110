@@ -17,7 +17,7 @@ test('farm and zone adapters preserve GeoJSON and nullable legacy centers', () =
 })
 
 test('missing and one-sided thresholds do not become zero-value alarm limits', () => {
-  assert.equal(readingThreshold(20, { warningMin: null, warningMax: null }).label, 'Not configured')
+  assert.equal(readingThreshold(20, { warningMin: null, warningMax: null }).label, 'Chưa cấu hình')
   assert.equal(readingThreshold(-5, { warningMin: null, warningMax: 10 }).status, 'SUCCESS')
   assert.equal(readingThreshold(20, { warningMin: 5, warningMax: null }).status, 'SUCCESS')
   assert.equal(readingThreshold(20, { warningMin: null, warningMax: 10 }).status, 'WARNING')
@@ -67,8 +67,8 @@ test('mission target assignments reference submitted waypoint sequences and UTC 
 })
 test('mission rejects missing target waypoint and half scheduling window', () => {
   const plan = { name: 'Survey', farmId: 1, sensorIds: [], points: [], waypoints: [], scheduledLocal: '2026-10-11T09:00' }
-  assert.throws(() => missionRequest(plan), /both scheduled/)
-  assert.throws(() => missionRequest({ ...plan, scheduledLocal: '', sensorIds: [7] }), /collection waypoint/)
+  assert.throws(() => missionRequest(plan), /Nhập cả giờ bắt đầu và kết thúc dự kiến\./)
+  assert.throws(() => missionRequest({ ...plan, scheduledLocal: '', sensorIds: [7] }), /Gán tất cả cảm biến vào điểm bay thu thập trước khi lưu\./)
 })
 test('backend mission can resume without fabricating targets or coordinates', () => {
   const plan = planFromMission({ id: 1, name: 'Draft', farm: { id: 3 }, targets: [], waypoints: [], scheduledStartAt: null })

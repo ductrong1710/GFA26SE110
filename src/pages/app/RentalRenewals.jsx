@@ -9,7 +9,7 @@ import { useApiQuery } from '../../services/api/useApiQuery'
 import { displayVietnameseTime, formatVnd } from '../../utils/display'
 
 const labels = {
-  PendingAdminApproval: 'Chờ Admin duyệt', PendingOwnerConfirmation: 'Chờ chủ thuê xác nhận',
+  PendingAdminApproval: 'Chờ quản trị viên duyệt', PendingOwnerConfirmation: 'Chờ chủ thuê xác nhận',
   PendingPayment: 'Chờ thanh toán', PaymentReconciliation: 'Chờ đối soát PayOS',
   PaymentException: 'Cần xử lý thanh toán', Completed: 'Đã gia hạn', Rejected: 'Đã từ chối', Cancelled: 'Đã đóng',
 }
@@ -55,9 +55,9 @@ function RenewalRequest({ request, admin, action, open, file, reload, busy }) {
       </>}
       {!admin && status === 'PendingOwnerConfirmation' &&
         <button className={primary} type="button" disabled={busy} onClick={() => open('confirm', request)}>Xác nhận báo giá</button>}
-      {time && request.checkoutUrl && <a className={primary} href={request.checkoutUrl} target="_blank" rel="noreferrer">Mở link PayOS</a>}
+      {time && request.checkoutUrl && <a className={primary} href={request.checkoutUrl} target="_blank" rel="noreferrer">Mở liên kết PayOS</a>}
       {time && !request.checkoutUrl && !request.orderCode && (admin || !request.assisted) &&
-        <button className={primary} type="button" disabled={busy} onClick={() => action(id, 'checkout')}>Tạo link thanh toán</button>}
+        <button className={primary} type="button" disabled={busy} onClick={() => action(id, 'checkout')}>Tạo liên kết thanh toán</button>}
       {request.orderCode && (!closed.includes(status) || admin && status === 'Cancelled') &&
         <button className={button} type="button" disabled={busy} onClick={() => action(id, 'reconcile')}>Đối soát PayOS</button>}
       {!closed.includes(status) && status !== 'PaymentException' && (admin || !request.assisted) &&
@@ -151,10 +151,10 @@ export default function RentalRenewals({ endpoint, file, reloadContract }) {
           </select></label>}
           {(dialog.kind === 'confirm' || dialog.kind === 'approve') &&
             <p>Báo giá v{dialog.request.version} · {formatVnd(dialog.request.amountVnd)}</p>}
-          {dialog.kind === 'cancel' && <p>Backend sẽ đối soát với PayOS trước khi đóng yêu cầu có giao dịch.</p>}
+          {dialog.kind === 'cancel' && <p>Máy chủ sẽ đối soát với PayOS trước khi đóng yêu cầu có giao dịch.</p>}
           {error && <p role="alert">{error}</p>}
           <button type="submit" disabled={busy}>{busy ? 'Đang xử lý…' :
-            dialog.kind === 'assist' ? 'Tạo yêu cầu và link 24 giờ' : dialog.kind === 'request' ? 'Gửi yêu cầu' : 'Xác nhận'}</button>
+            dialog.kind === 'assist' ? 'Tạo yêu cầu và liên kết 24 giờ' : dialog.kind === 'request' ? 'Gửi yêu cầu' : 'Xác nhận'}</button>
         </form>
       </ManagementDialog>}
     </SectionCard>
