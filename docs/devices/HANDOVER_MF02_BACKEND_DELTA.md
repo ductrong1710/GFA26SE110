@@ -740,6 +740,8 @@ Backend kiểm tra thiết bị chịu tác động theo Zone và đối chiếu
 
 ### B9.9 · Kiểm thử lắp đặt khi thiếu thiết bị hoặc đổi serial
 
+**MF03-24 · `DESIGNED`.** Backend lấy kết quả của lượt InstallationTest và vị trí đã xác nhận để tính số đạt/thiếu trước khi nộp. Khi đã nộp, dùng snapshot theo đúng job, chuyến và phiên bản báo cáo. MF02 tiếp tục cung cấp bằng chứng theo đúng serial, cấu hình và lần đồng bộ. Lượt kiểm một phần có thể làm căn cứ báo thiếu. Sau chuyến bổ sung vẫn cần kiểm lại toàn Farm. BE phụ trách gợi ý chỉ đọc ở MF03-25, FE đưa vào bản nháp ở MF03-26. Khi nghiệm thu, đối chiếu cùng dòng, Zone, SKU, số đạt/thiếu, mốc về HQ và mã báo cáo nguồn trên chuyến mới. [Đặc tả nguồn dữ liệu và ca thiếu đầu vào](../business/MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-24)
+
 **Backend.** KTV có thể đồng bộ lần thử một phần từ cấu hình hiện hành đã được Sensor Gateway và UAV Gateway ACK để chứng minh phần thiết bị đã lắp đạt. Kết quả một phần được lưu theo lần thử và không mở nghiệm thu. Khi thay serial, KTV cập nhật mapping, lấy ACK của version/hash mới rồi kiểm thử lại. Báo cáo hoàn thành cần lần thử toàn Farm hợp lệ. Các API thiết bị, BoardProfile và GPIO dùng quy tắc hiện hành.
 
 **Kiểm thử phần mềm.** Kịch bản Playwright trên PostgreSQL cô lập dùng API thiết bị để đồng bộ thiếu dữ liệu, lưu sửa chữa, thay spare, ACK cấu hình mới, đồng bộ một phần và kiểm thử toàn Farm sau chuyến bổ sung. FarmOwner nghiệm thu điện tử và dùng PayOS mock. Hồi quy B9.8 gửi số đo từ các kênh gắn với thiết bị đang có quyền của Zone còn hạn. Quyết định mở bộ thiết bị dùng chung cấp Farm ở môi trường vận hành vẫn thuộc giai đoạn triển khai phần cứng.

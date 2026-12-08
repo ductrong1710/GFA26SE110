@@ -1577,6 +1577,8 @@ Mỗi người một chuyến onsite/ngày theo giờ Việt Nam; online không 
 
 Khi chuyến trước chưa xác nhận về, chưa thể mở chuyến bổ sung. Sau khi đã về và có báo cáo chưa hoàn thành hợp lệ, kiểm tra giờ khởi hành tương lai, lịch onsite và lượng giữ bổ sung. Nếu xung đột, thay ngày/KTV theo thao tác được phép trước khi cấp hàng.
 
+Với báo cáo có bảng thiếu theo dòng, Zone và SKU, Admin chỉ chốt đúng giờ quay lại đã duyệt. Khi giờ đó hết khả thi, Admin trả hồ sơ kèm lý do để KTV thống nhất lại với khách và nộp bản mới. Với báo cáo không có bảng thiếu, hệ thống kiểm lượng đã giữ theo các lỗi chưa thay thiết bị. Mốc về HQ lấy từ chuyến của cùng nhiệm vụ. Gợi ý trước khi chốt đã được thiết kế ở MF03-24; API đọc thuộc MF03-25. [Nguồn dữ liệu, quyền và ngoại lệ](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-24)
+
 **B9.11 · Lịch thực địa và điều phối.** Backend kiểm một chuyến mỗi ngày theo `Asia/Ho_Chi_Minh` cùng với khoảng giờ bận. Khóa lịch theo nhân viên trong transaction phân công, nhận việc hoặc xuất phát để hai yêu cầu cùng lúc không vượt giới hạn. Áp dụng cho khảo sát onsite, lắp đặt, các chuyến B9.5/B9.6/B9.9, bổ sung Zone, thu hồi và công tác dùng chung lịch. Tư vấn online được loại khỏi truy vấn onsite. Admin thấy lý do KTV bận và giữ thông tin đã nhập để đổi ngày hoặc người. Lịch đã hoàn thành giữ lịch sử.
 
 Khi lịch bảo trì tự động tạo nhiều chuyến cho cùng KTV, sau khi đặt một chuyến, worker bắt đầu tìm lịch cho thiết bị kế tiếp từ ngày Việt Nam tiếp theo.
