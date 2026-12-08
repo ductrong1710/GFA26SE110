@@ -1,0 +1,99 @@
+name: Report 5 device verification
+on:
+  push:
+    branches: [test/report5-verification]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  raspberry-pi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 755dd16600a4381165b6451f329c2e2f3d117da2
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run gateway simulation and automated tests
+        shell: bash
+        run: |
+          set -o pipefail
+          git rev-parse HEAD
+          python -m pip install -e '.[test]'
+          python -m pytest -q --junitxml=pi-test-results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pi-test-evidence
+          path: pi-test-results.xml
+          if-no-files-found: warn
+  esp32:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4e313ba43d9ab2ca2a445e52b0e5daafea261ae6
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run mock protocol tests
+        shell: bash
+        run: |
+          set -o pipefail
+          git rev-parse HEAD
+          python -m unittest discover -s tests -p test_mock_protocols.py -v 2>&1 | tee esp32-protocol.log
+      - name: Compile default ground-test firmware
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pip install platformio
+          if [ ! -f include/Secrets.h ]; then cp include/Secrets.example.h include/Secrets.h; fi
+          pio run -e esp32dev 2>&1 | tee esp32-build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: esp32-test-evidence
+          path: |
+            esp32-protocol.log
+            esp32-build.log
+          if-no-files-found: warn
+  esp8266:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1c3e1abab8a77552ddf963b86e7a80307716c7c6
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile demo and physical-mode firmware (no upload)
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          python -m pip install platformio
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path include/Secrets.h)) { Copy-Item include/Secrets.example.h include/Secrets.h }
+          pio run -e nodemcuv2 -e nodemcuv2_physical 2>&1 | Tee-Object esp8266-build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run portable firmware logic tests
+        shell: pwsh
+        run: |
+          pio pkg install --global --tool "platformio/toolchain-gccmingw32"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/run_host.py 2>&1 | Tee-Object esp8266-host.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: esp8266-test-evidence
+          path: |
+            esp8266-build.log
+            esp8266-host.log
+          if-no-files-found: warn
