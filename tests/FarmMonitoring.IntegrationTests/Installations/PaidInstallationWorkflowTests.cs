@@ -722,7 +722,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.True(initial.GetProperty("hasActualGeometry").GetBoolean());
         Assert.Equal(detail.GetProperty("farmBoundary").GetRawText(), initial.GetProperty("farmBoundary").GetRawText());
         Assert.Equal(detail.GetProperty("zones")[0].GetProperty("boundary").GetRawText(), initial.GetProperty("zones")[0].GetProperty("boundary").GetRawText());
-        Assert.Equal(BoundaryGeometry.Serialize(referenceZone), await finalDb.Zones.Where(x => x.Id == assignedZone).Select(x => x.BoundaryGeoJson).SingleAsync());
+        Assert.Equal(BoundaryGeometry.Serialize(actualZone), await finalDb.Zones.Where(x => x.Id == assignedZone).Select(x => x.BoundaryGeoJson).SingleAsync());
         Assert.True(initial.GetProperty("canDecide").GetBoolean());
         Assert.Equal(25m, initial.GetProperty("devices")[0].GetProperty("latest")[0].GetProperty("value").GetDecimal());
         Assert.DoesNotContain("hardwareCode", initial.GetRawText());
