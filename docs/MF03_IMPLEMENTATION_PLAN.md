@@ -96,7 +96,7 @@ Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF0
 | [MF03-28](mf03/phase-06-acceptance.md#mf03-28) | 6 | Integration | Đồng bộ đặc tả và API với bằng chứng từng slice | P0 | Done | Từng slice; tổng duyệt sau 27 |
 | [MF03-29](mf03/phase-06-acceptance.md#mf03-29) | 6 | Test | E2E nguồn tiếp nhận, phân công và điều hướng | P0 | Done | 08, 12, 13 |
 | [MF03-30](mf03/phase-06-acceptance.md#mf03-30) | 6 | Test | E2E theo ba vai trò đến khi đóng | P0 | Done | 15, 23 |
-| [MF03-31](mf03/phase-06-acceptance.md#mf03-31) | 6 | Test | Diễn tập nâng cấp và bàn giao demo | P0 | Todo | 27–30 |
+| [MF03-31](mf03/phase-06-acceptance.md#mf03-31) | 6 | Test | Diễn tập nâng cấp và bàn giao demo | P0 | Done | 27–30 |
 | [MF03-32](mf03/pending-decisions.md#mf03-32) | Chờ | Integration | Quy tắc lịch ba mốc và KTV nhận hoặc từ chối | P1 | Blocked | Chủ nghiệp vụ + Admin điều phối |
 | [MF03-33](mf03/pending-decisions.md#mf03-33) | Chờ | Integration | Quyền về phí, Owner trả nghiệm thu và chứng từ điện tử | P1 | Blocked | Chủ nghiệp vụ + phụ trách hợp đồng |
 | [MF03-34](mf03/pending-decisions.md#mf03-34) | Chờ | Integration | Thay serial điện tử và truy vết dữ liệu | P1 | Blocked | MF01 + MF02 + chủ nghiệp vụ |

@@ -116,7 +116,7 @@ Bộ B/C đạt 5/5 trên Edge với TestMailbox. Bộ xử lý đến hạn th�
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| Test | P0 | Todo | 27–30 | 2–4 giờ |
+| Test | P0 | Done | 27–30 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** Các migration MF03-03/16 trên DB tạm từ schema gốc cùng hai bản FE/API. Dữ liệu công khai giả và fixture có nguồn rõ ràng.
 
@@ -129,7 +129,27 @@ Bộ B/C đạt 5/5 trên Edge với TestMailbox. Bộ xử lý đến hạn th�
 
 **Kiểm thử hoặc bằng chứng.** Lưu test report, số liệu đối soát và hướng dẫn demo ngoài Git cho file chạy tạm. Nêu rõ các task 32–35 vẫn đang chờ.
 
+**Kết quả ngày 09/12/2026 · `TESTED`.** Edge đạt 4/4 lượt trên API thật và cùng PostgreSQL tạm `farm_auth_tests_fad8df19c6bde086`. Mốc gốc FE/BE là `3f29b01b` / `5473f66d`, mốc ứng dụng hiện hành là `cca027a2` / `58cfde1d`. Trước khi ghi, ca kiểm tra mã lượt chạy ở API và proxy FE, tên DB và cổng cluster. API gốc dùng SMTP giả loopback, API hiện hành dùng TestMailbox.
+
+| Lượt | FE / API và chiều rộng Edge | Thao tác và kết quả | Tổng sự cố |
+|---|---|---|---:|
+| `baseline` | Gốc / gốc, 1440 px | Dựng ba sự cố theo Farm, hợp đồng giấy và serial điện tử ở schema `20261207120000_Mf01ReturnVisitScope`. Owner mở bản báo cáo 1 đã bị trả. | 3 |
+| `old-client` | Gốc / hiện hành, 1440 px | Sau migration tới `20261208101253_Mf03MaterialDisposition`, Owner chọn hợp đồng giấy, thiết bị được giao và nhập mô tả. API trả `201 OPEN`. | 4 |
+| `current` | Hiện hành / hiện hành, 390 px | Owner mở sự cố vừa gửi từ FE cũ, rồi nhập mô tả và chọn triệu chứng mất dữ liệu trên form theo Farm. API trả `201`, lưu `DATA_LOSS`. | 5 |
+| `rollback` | Gốc / hiện hành, 768 px | Phục vụ lại đúng bundle gốc trên schema đã nâng cấp. Owner mở lại báo cáo 1 và sự cố mới số 5. DB vẫn lưu `DATA_LOSS`. | 5 |
+
+**Đối soát.** Cuối mỗi lượt, số hàng và hash của 24 hàng lịch sử khớp theo từng bảng. Có 3 sự cố cũ, 1 công việc `REWORK` ở revision 7, 1 sự kiện, 1 báo cáo, 1 bút toán xuất lắp đặt, 5 thiết bị kho, 4 serial lắp, 4 cấu hình lắp, 2 hàng trong bảng `rental_contracts` và 2 lượt cấp. Hash chỉ so các cột thuộc schema gốc. Cả 43 định nghĩa khóa ngoại gốc còn trong 45 khóa ngoại đã xác thực trên 10 bảng sau nâng cấp. Tồn ở cả bốn lượt là 1 `Available`, 4 `Issued`. Ba lượt sau migration đều có 0 phiếu vật tư dịch vụ, 0 bút toán liên kết serial vật tư dịch vụ và trả `403` khi Owner đọc lịch sử kho Admin. Owner tiếp tục xem lịch sử báo cáo qua công việc được phép đọc.
+
+**Tái hiện và tra bằng chứng.** Từ repo FE trên Windows có Edge, PostgreSQL, .NET SDK, dependencies FE đã cài và solution BE đã restore, chạy `./scripts/Test-Mf03Upgrade.ps1 -BackendPath '../GFA26SE110-backend'`. Trong FE, mở `.local/paid-browser-farm_auth_tests_fad8df19c6bde086/{baseline,old-client,current,rollback}/`. Mỗi thư mục có `.last-run.json`, và thư mục ca có `upgrade-evidence.json` cùng ảnh báo cáo. Tệp JSON ghi hash của từng bảng, danh sách khóa ngoại và bundle thực tế. Lượt rollback có thêm `rollback-incident.png`. Bundle gốc là `index-BqzKkSWS.js`, bundle hiện hành là `index-DFHYH0Ds.js`. Ở 768 px, nhãn “Open” trong bảng danh sách của FE gốc xuống dòng theo ký tự, phần chi tiết vẫn đọc được. Worker có cảnh báo truy vấn khi khởi tạo schema tạm và Vite có cảnh báo chunk/import. Harness kết thúc với mã 0. [Script diễn tập](../../scripts/Test-Mf03Upgrade.ps1) · [Ca Edge](../../e2e/mf03-upgrade.spec.js)
+
 ## Bàn giao
 
-Chỉ công nhận đã hoàn thành phạm vi tương thích khi qua ca báo Farm-only, E2E sửa đến đóng, bảo trì đúng nguồn, cấp vật tư hai bước, gợi ý lắp lại và nâng cấp dữ liệu cũ. Tổng hợp riêng lỗi còn mở và người tiếp nhận.
+**Trình tự demo.** Các ca dưới đây có bộ dữ liệu riêng. Dùng ảnh và kết quả của từng ca để trình bày theo thứ tự sau.
+
+1. Mở sự cố Owner báo theo Farm, sau đó mở cùng mã bằng tài khoản Admin. Cho xem kết quả tranh lịch của hai Admin và lịch sử bảo trì theo hợp đồng giấy hoặc Zone điện tử. [MF03-29](#mf03-29)
+2. Theo hồ sơ sửa tại chỗ từ Owner sang Admin và KTV. Mở chứng từ xuất cáp sau hai lượt duyệt, so sánh báo cáo bị trả với bản Owner xác nhận, rồi xem trạng thái cuối của công việc và sự cố. [MF03-30](#mf03-30)
+3. Trên nhiệm vụ lắp đặt, mở lý do giờ cũ hết hạn, báo cáo đã duyệt lại và chuyến số 2. Ca riêng đã đạt với API thật. Ca tổng từ danh mục công khai dừng ở bước đăng sản phẩm. Chuỗi đó và kiểm tra thiết bị thực địa còn `UNVERIFIED`. [MF03-27](phase-05-installation-return.md#mf03-27)
+4. Mở ảnh báo cáo cũ ở hai bản FE, sau đó mở ảnh sự cố mới trên FE đã quay lui. Dùng bốn tệp JSON của cùng lượt diễn tập để đối chiếu revision, tồn và bút toán. [MF03-31](#mf03-31)
+
+**Quyết định tiếp theo · `PENDING`.** MF03-32 chờ chủ nghiệp vụ và Admin điều phối chốt ba mốc lịch và quyền nhận/từ chối. MF03-33 chờ chủ nghiệp vụ và phụ trách hợp đồng chốt phí và quyền trả nghiệm thu. MF03-34 cần MF01, MF02 và chủ nghiệp vụ thống nhất thời điểm đổi serial và cách truy vết số đo. MF03-35 chờ chủ nghiệp vụ và phụ trách kho chốt chuyến bổ sung, thực thu và vật tư ngoại lệ. [Phạm vi, điểm tích hợp và ca nghiệm thu 32–35](pending-decisions.md)
 
