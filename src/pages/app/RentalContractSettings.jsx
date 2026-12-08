@@ -140,18 +140,19 @@ function SettingsForm({ version, companyPage, onSaved }) {
 
 function TermsContents({ text }) {
   const [expanded, setExpanded] = useState(false)
-  const parts = text.trim().split(/\n(?=\s*điều\s+\d+\b)/iu)
-  const intro = /^điều\s+\d+\b/iu.test(parts[0]) ? null : parts.shift()
+  const normalizedText = String(text ?? '').replace(/\r\n?/gu, '\n').trim()
+  const parts = normalizedText.split(/\n(?=\s*điều\s+\d+\b)/iu).map(part => part.trim()).filter(Boolean)
+  const intro = /^điều\s+\d+\b/iu.test(parts[0] ?? '') ? null : parts.shift()
   const sections = parts
   return <>
     {intro && !expanded && <p className="rental-terms-text">{intro}</p>}
     {sections.length > 1 && <button type="button" className="app-ui-button" onClick={() => setExpanded(!expanded)}>
       {expanded ? 'Xem theo từng điều' : 'Xem toàn bộ nội dung'}
     </button>}
-    {expanded ? <p className="rental-terms-text">{text}</p> : sections.map((section, index) => {
+    {expanded ? <p className="rental-terms-text">{normalizedText}</p> : sections.map((section, index) => {
       const [title, ...lines] = section.trim().split('\n')
       return <details key={index} className="rental-terms-section">
-        <summary>{title}</summary><p className="rental-terms-text">{lines.join('\n') || title}</p>
+        <summary>{title}</summary>{lines.length > 0 && <p className="rental-terms-text">{lines.join('\n')}</p>}
       </details>
     })}
   </>

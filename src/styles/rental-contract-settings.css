@@ -4,9 +4,18 @@
 .rental-settings-wide { grid-column: 1 / -1; }
 .rental-settings-brand { display: inline-flex; gap: .75rem; align-items: center; }
 .rental-settings-brand .app-brand-mark { width: 26px; height: 26px; }
-.rental-terms-section { margin-top: .75rem; padding: .75rem; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
-.rental-terms-section summary { cursor: pointer; font-weight: 600; }
-.rental-terms-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rental-terms-section { margin-top: .625rem; overflow: hidden; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-surface, #fff); }
+.rental-terms-section summary { display: flex; min-height: 3rem; align-items: flex-start; gap: .625rem; padding: .875rem 1rem; cursor: pointer; font-weight: 600; line-height: 1.5; list-style: none; }
+.rental-terms-section summary::-webkit-details-marker { display: none; }
+.rental-terms-section summary::before { content: '▸'; flex: 0 0 auto; color: var(--ui-primary, #17664d); transition: transform .16s ease; }
+.rental-terms-section[open] summary { border-bottom: 1px solid var(--ui-border); background: var(--ui-surface-muted, #f5f8f6); }
+.rental-terms-section[open] summary::before { transform: rotate(90deg); }
+.rental-terms-section > .rental-terms-text { margin: 0; padding: .875rem 1rem 1rem 2.25rem; line-height: 1.7; }
+.rental-terms-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+@media (max-width: 640px) {
+  .rental-terms-section summary { min-height: 2.75rem; padding: .75rem; }
+  .rental-terms-section > .rental-terms-text { padding: .75rem; }
+}
 @media (max-width: 640px) {
   .rental-settings-fields { grid-template-columns: 1fr; }
 }
