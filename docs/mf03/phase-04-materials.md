@@ -89,7 +89,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| BE | P1 | Todo | 18 | 2–4 giờ |
+| BE | P1 | Done | 18 | 2–4 giờ |
 
 **Vị trí và dữ liệu.** POST `…/{id}/serials`, `…/{id}/issue-review`; `InventoryDevice`, `StockMovement`.
 
@@ -101,6 +101,10 @@
 **Nghiệm thu.** Một serial sai khiến cả phiếu không xuất. Retry sau mất phản hồi trả đúng kết quả cũ và không ghi movement lần hai.
 
 **Kiểm thử hoặc bằng chứng.** Integration test serial đã xuất, sai SKU, serial trùng, một dòng lỗi và hai người chọn cùng serial. Kiểm stock, hold và movement sau rollback.
+
+**Hợp đồng cho FE.** KTV gửi `{expectedVersion,serials:[{productId,serial}]}`. Lần đầu dùng phiên bản đã duyệt lượng. Nếu Admin trả danh sách ở bản 1, KTV gửi toàn bộ danh sách sửa với `expectedVersion: 2`. Lượng vẫn được giữ và quyết định duyệt lượng nằm trên bản gốc. Admin gửi `{expectedVersion,approve,reason}` cho bản đang chờ duyệt xuất. Đọc lý do trả từ `versions[].issueReview` và bút toán xuất từ `lines[].serials[].issueMovementId`.
+
+**Kiểm chứng 08/12/2026.** Build Release đạt và 6/6 ca HTTP của nhóm phiếu vật tư đạt trên PostgreSQL tạm với TestMailbox. Một serial mất khả dụng chặn cả lượt xuất. Hai job dịch vụ tranh cùng serial chỉ có một job giữ được. Gửi lại quyết định duyệt chỉ ghi một bút toán cho mỗi serial. Ca MF01 dùng dữ liệu giữ serial dựng sẵn. Kiểm tranh chấp giữa hai luồng HTTP thuộc MF03-23. Kho hiện dùng chung, quy tắc giờ nhận vật tư riêng chờ [MF03-32](pending-decisions.md#mf03-32).
 
 <a id="mf03-20"></a>
 
