@@ -269,7 +269,7 @@ Checkout Backend lúc rà soát còn có thay đổi B9.8 đang làm. `Installat
 1. Với lượt cấp thiết bị của hợp đồng giấy, worker tạo một công việc bảo trì và một lượt xử lý cho thiết bị trong kỳ. KTV và chủ hợp đồng mỗi người nhận một thông báo web và một email.
 2. Với Zone của hợp đồng điện tử đang hoạt động, khi đến mốc nhắc trước hạn bảy ngày, worker ghi một lượt nhắc với `jobId` rỗng. Admin đang hoạt động và chủ hợp đồng nhận thông báo web. Chạy lại ở cùng thời điểm không sinh thêm lượt, công việc hay thông báo.
 
-**Bằng chứng ngày 08/12/2026 · `TESTED`.** 6/6 ca tích hợp đạt trên PostgreSQL tạm. Hai Admin dùng phiên HTTP riêng. Ca worker gọi trực tiếp bộ xử lý lịch với thời gian kiểm thử cố định và kiểm người nhận bằng TestMailbox. Có hai ca hồi quy cho lịch lắp đặt và thu hồi. Nghiệm thu giao diện hai Admin trên Edge thuộc MF03-11 và còn `UNVERIFIED`. [Tranh lịch và nhắc Zone](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceSchedulingTests.cs) · [Bảo trì thiết bị hợp đồng giấy](../../tests/FarmMonitoring.IntegrationTests/Maintenance/MaintenanceDueTests.cs)
+**Bằng chứng ngày 08/12/2026 · `TESTED`.** 6/6 ca tích hợp đạt trên PostgreSQL tạm. Hai Admin dùng phiên HTTP riêng. Ca worker gọi trực tiếp bộ xử lý lịch với thời gian kiểm thử cố định và kiểm người nhận bằng TestMailbox. Có hai ca hồi quy cho lịch lắp đặt và thu hồi. Ca hai Admin trên Edge được kiểm sau đó ở [MF03-29](#mf03-29). [Tranh lịch và nhắc Zone](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceSchedulingTests.cs) · [Bảo trì thiết bị hợp đồng giấy](../../tests/FarmMonitoring.IntegrationTests/Maintenance/MaintenanceDueTests.cs)
 
 <a id="mf03-13"></a>
 
@@ -286,7 +286,7 @@ Checkout Backend lúc rà soát còn có thay đổi B9.8 đang làm. `Installat
 | Lần bắt đầu bị từ chối | KTV đọc lý do từ Backend. Với `403` hoặc `409`, trang tải lại trạng thái và quyền hiện tại. | Lệnh bị từ chối không thêm lịch sử. |
 | Danh sách rỗng | KTV thấy “Chưa có công việc dịch vụ.” Nếu trang sau rỗng, chọn **Về trang đầu**. | Chỉ đọc. |
 
-**Kiểm chứng ngày 08/12/2026.** Ở Frontend, 14/14 ca Vitest và ca Edge `service-job-navigation.spec.js` đạt với API mô phỏng. Edge kiểm điều hướng ở dashboard KTV, trang danh sách, hồ sơ sự cố và lịch sử bảo trì, gồm tải lại, quay lại và lỗi quyền. Đã đối chiếu phạm vi đọc, người bắt đầu và revision trong repository. Kiểm thử trình duyệt xuyên suốt với Backend thật của bước này còn `UNVERIFIED`. [Phạm vi và chuyển trạng thái của Backend](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/ServiceJobRepository.cs)
+**Kiểm chứng ngày 08/12/2026.** Ở Frontend, 14/14 ca Vitest và ca Edge `service-job-navigation.spec.js` đạt với API mô phỏng. Edge kiểm điều hướng ở dashboard KTV, trang danh sách, hồ sơ sự cố và lịch sử bảo trì, gồm tải lại, quay lại và lỗi quyền. Đã đối chiếu phạm vi đọc, người bắt đầu và revision trong repository. Điều hướng trên Backend thật được kiểm ở [MF03-29](#mf03-29). [Phạm vi và chuyển trạng thái của Backend](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/ServiceJobRepository.cs)
 
 <a id="mf03-14"></a>
 
@@ -838,7 +838,7 @@ Các tên dưới đây là đề xuất cho trạng thái mới hoặc giá tr�
 
 | Phạm vi | Bằng chứng hiện có | Phần còn mở |
 |---|---|---|
-| Báo sự cố và giao việc | Sáu báo cáo từ Edge qua API thật. API/DB đã kiểm tranh lịch và hai nguồn bảo trì. [Nguồn báo](#mf03-08) · [Giao việc](#mf03-10) · [Lịch](#mf03-12) | Hai Admin giành lịch qua Edge còn `UNVERIFIED`. Ba mốc lịch và quyền nhận/từ chối việc chờ MF03-32. |
+| Báo sự cố và giao việc | Sáu báo cáo từ Edge qua API thật. API/DB đã kiểm tranh lịch và hai nguồn bảo trì. [Nguồn báo](#mf03-08) · [Giao việc](#mf03-10) · [Lịch](#mf03-12) | Tại mốc MF03-28, hai Admin giành lịch qua Edge còn `UNVERIFIED`. Kết quả chạy sau đó ở [MF03-29](#mf03-29). Ba mốc lịch và quyền nhận/từ chối việc chờ MF03-32. |
 | Sửa tại chỗ và đóng việc | Edge với fixture đã kiểm URL, giá và chứng từ. Ba ca tích hợp trên PostgreSQL tạm kiểm sửa tại chỗ điện tử, làm lại báo cáo và thay thiết bị giấy ở lần duyệt cuối. [Điều hướng](#mf03-13) · [Chứng từ](#mf03-14) · [Đóng việc](#mf03-15) | Quyền phí, Owner trả nghiệm thu và chứng từ điện tử chờ MF03-33. |
 | Vật tư | Edge với API thật đã kiểm phiếu và chứng từ xuất. Năm ca API/DB kiểm tranh kho, gửi lặp và quyền hợp đồng. [KTV](#mf03-21) · [Admin](#mf03-22) · [Tranh kho](#mf03-23) | Chuyển entitlement khi thay serial điện tử chờ MF03-34. Chuyến dịch vụ bổ sung và thực thu ngoại lệ chờ MF03-35. |
 | Chuyến quay lại của nhiệm vụ lắp đặt | GET đã kiểm qua API/DB. Edge dùng fixture để kiểm UI gợi ý. Ca Edge riêng dùng Backend thật để trả lịch và chốt chuyến theo giờ duyệt mới. [Gợi ý](#mf03-25) · [Giao diện](#mf03-26) · [Chốt chuyến](#mf03-27) | Ca tổng dừng trước lắp đặt. Thiết bị và tuyến dùng fixture. Phần cứng thật còn `UNVERIFIED`. |
@@ -857,6 +857,16 @@ Mỗi ca dưới đây có kỳ vọng cho Backend, Frontend và E2E. Chạy Bac
 10. **T10 · HQ và thực thu.** **Backend** manifest đủ, serial đã lắp, spare tốt, đồ lỗi, thiếu/nhận muộn, manifest sai và request lặp. `Available` đổi đúng một lần khi thực thu đủ điều kiện. **Frontend** danh sách theo serial, tình trạng phải chọn, bằng chứng/trạng thái nhận trễ. **E2E** KTV về trước ngày duyệt, spare tốt về kho, đồ hỏng chờ kiểm, đồ thiếu ngoài khả dụng. Duyệt báo cáo sau không tạo movement trùng.
 11. **T11 · Entitlement và lịch sử.** **Backend** Zone B tiếp tục thu khi Zone A mất dữ liệu, kiểm quyền khi Zone thực sự hết hạn, khi Owner bị thu hồi membership, Gateway đổi và backlog trước/sau mốc đổi. **Frontend** tách tình trạng thiết bị và kỳ thuê, số đo/nhiệm vụ cũ giữ serial gốc. **E2E** sensor lỗi trong Farm còn quyền, các Zone khỏe tiếp tục theo lịch, swap cùng SKU, biểu đồ giữ số đo cũ theo đúng định danh.
 12. **T12 · Tương thích legacy.** **Backend** báo cáo/ảnh giấy đã có vẫn đọc được, yêu cầu giấy còn đúng ở nhánh legacy, `UnclaimedLegacyDevices` vẫn chống claim chéo và đổi assignment tại `approve`. **Frontend** hiển thị giấy cho hồ sơ đúng loại, giữ lịch sử phiên bản. **E2E** đọc và tiếp tục hồ sơ giấy dở dang theo chính sách chuyển tiếp, hồ sơ điện tử mới chạy không cần ký tay. [Ca legacy thay tại approve](../../tests/FarmMonitoring.IntegrationTests/Maintenance/OperationalWorkflowTests.cs#L25-L91) · [Ca hiện có báo sự cố điện tử trên UI](https://github.com/ductrong1710/GFA26SE110/blob/FrontEnd/tests/device-incidents.test.jsx#L102)
+
+<a id="mf03-29"></a>
+
+### MF03-29 · Từ tiếp nhận tới công việc được giao trên Edge
+
+1. **Sự cố do chủ vườn báo.** Owner còn quyền Farm gửi mô tả và nguồn báo theo Farm, lượt cấp giấy hoặc serial điện tử, rồi mở lại mã sự cố. Admin mở cùng hồ sơ, xác định thiết bị nếu cần, chọn KTV rảnh, giờ hẹn tương lai, giờ kết thúc tùy chọn và ghi chú. Khi giao thành công, KTV đi từ dashboard tới công việc, tải lại và đối chiếu nội dung báo, thiết bị và Farm. KTV khác mở URL nhận `403`, không đọc được hồ sơ. Người đó quay về danh sách công việc được giao. [Các trường, validation và xử lý khi thiết bị vừa trả](#mf03-10)
+2. **Hai Admin giao cùng ca.** Mỗi người chọn cùng KTV trên một sự cố khác nhau. Một lệnh nhận `201`, lệnh kia nhận `409`. Một công việc được lưu. Form bên bị từ chối tải lại danh sách KTV, hiện lý do bận và giữ giờ cùng ghi chú. Admin chọn ngày còn trống rồi gửi lại thành công. [Quy tắc kiểm lịch và thông báo lỗi](#mf03-12)
+3. **Kỳ bảo trì.** Lịch giấy đến hạn với thiết bị còn được giao và KTV đang hoạt động tạo một công việc cho người đã chọn. Admin mở công việc từ bảng lịch sử, tải lại và quay về lịch bằng breadcrumb. KTV mở cùng công việc từ dashboard. Lịch Zone của hợp đồng điện tử đến mốc nhắc gửi thông báo web cho Admin và chủ hợp đồng. Hai vai trò xem tên Zone và ngày dự kiến trong mục Thông báo. Chạy lại từng kỳ không sinh thêm bản ghi. Màn Lịch bảo trì diễn giải hai nguồn trên và hiển thị trạng thái công việc bằng tiếng Việt.
+
+**Bằng chứng ngày 09/12/2026.** Edge dùng API thật và PostgreSQL tạm ở 1440/768/390 px. Ca Farm độc lập dùng SMTP loopback. Các ca hợp đồng, Mission, tranh lịch và bảo trì dùng TestMailbox. Worker được kiểm qua bộ xử lý thật với mốc đến hạn do fixture cung cấp. Độ trễ, lỗi đọc `503`, danh sách KTV rỗng và mất phản hồi được mô phỏng. Việc bắt đầu, nộp báo cáo và đóng xuyên suốt theo ba vai trò thuộc MF03-30. [Dữ liệu kỳ bảo trì và xử lý lặp](../../tests/FarmMonitoring.IntegrationTests/Fixtures/IncidentBrowserFixture.cs)
 
 ## 20. Checklist bàn giao cho thành viên MF03
 

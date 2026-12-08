@@ -41,6 +41,43 @@ public sealed record IncidentBrowserFixture(int FarmId, int ZoneId, int AdminId,
             paper.ContractId, paper.Id, rental.Id, graph.ContractId, serial, mission.Id);
     }
 
+    public sealed record MaintenanceRun(int PaperId, int ZoneId, int JobId, int TechnicianId, string TechnicianEmail);
+
+    public async Task<MaintenanceRun> PrepareMaintenanceAsync(ApiFactory factory)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var tech = new User { Email = "maintenance-technician@example.test", FullName = "Kỹ thuật viên bảo trì", IsActive = true, CreatedAt = now };
+        tech.PasswordHash = scope.ServiceProvider.GetRequiredService<IPasswordService>().Hash(tech, "Test-password-123!");
+        tech.UserRoles.Add(new UserRole { RoleId = await db.Roles.Where(r => r.Name == RoleNames.Technician).Select(r => r.Id).SingleAsync() });
+        db.Users.Add(tech);
+        await db.SaveChangesAsync();
+
+        var term = await db.Set<ElectronicRentalZone>().SingleAsync(x => x.ZoneId == ZoneId && x.ElectronicRentalId == ElectronicRentalId);
+        var reminderAt = term.StartsAt.ToOffset(TimeSpan.FromHours(7)).AddMonths(3).ToUniversalTime().AddDays(-7);
+        var paper = new MaintenanceSchedule { RentalDeviceAssignmentId = AssignmentId, TechnicianId = tech.Id, Policy = "Bảo trì cổng kết nối",
+            IntervalDays = 30, NextDueAt = now, CreatedById = AdminId, UpdatedById = AdminId, CreatedAt = now, UpdatedAt = now };
+        var zone = new MaintenanceSchedule { ElectronicRentalZoneId = term.Id, TechnicianId = tech.Id, Policy = "Nhắc bảo dưỡng khu vực",
+            IntervalMonths = 3, NextDueAt = reminderAt, CreatedById = AdminId, UpdatedById = AdminId, CreatedAt = now, UpdatedAt = now };
+        db.MaintenanceSchedules.AddRange(paper, zone);
+        await db.SaveChangesAsync();
+
+        foreach (var (schedule, at) in new[] { (paper, now), (zone, reminderAt) })
+        {
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                await using var worker = factory.Services.CreateAsyncScope();
+                var repository = worker.ServiceProvider.GetRequiredService<IMaintenanceScheduleRepository>();
+                Assert.Equal(attempt == 0 ? 1 : 0, await repository.ProcessDueAsync(schedule.Id, at, default));
+            }
+        }
+        var scheduledJob = await db.MaintenanceOccurrences.SingleAsync(x => x.ScheduleId == paper.Id);
+        Assert.NotNull(scheduledJob.JobId);
+        Assert.Null((await db.MaintenanceOccurrences.SingleAsync(x => x.ScheduleId == zone.Id)).JobId);
+        return new(paper.Id, zone.Id, scheduledJob.JobId.Value, tech.Id, tech.Email);
+    }
+
     public async Task VerifyReceiptsAsync(AppDbContext db)
     {
         var records = await db.DeviceIncidents.OrderBy(x => x.Id).ToListAsync();

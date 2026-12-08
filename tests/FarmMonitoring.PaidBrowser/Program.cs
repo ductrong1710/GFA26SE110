@@ -160,7 +160,11 @@ if (balanceSetup is { } acceptance)
     runner.Environment["B942_ACCEPTANCE_JOB"] = acceptance.JobId.ToString(CultureInfo.InvariantCulture);
 }
 if (incidentSetup is not null)
-    runner.Environment["E2E_INCIDENT_CONTEXT"] = JsonSerializer.Serialize(incidentSetup, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+{
+    var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+    runner.Environment["E2E_INCIDENT_CONTEXT"] = JsonSerializer.Serialize(incidentSetup, json);
+    runner.Environment["E2E_INCIDENT_MAINTENANCE"] = JsonSerializer.Serialize(await incidentSetup.PrepareMaintenanceAsync(factory), json);
+}
 if (monitoringSetup is not null)
 {
     runner.Environment["E2E_MONITORING_TOPOLOGY"] = monitoringSetup;
