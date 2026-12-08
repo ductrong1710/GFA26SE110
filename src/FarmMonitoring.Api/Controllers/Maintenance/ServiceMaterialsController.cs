@@ -60,6 +60,10 @@ public sealed class ServiceMaterialsController(ServiceMaterialService service) :
     public async Task<ActionResult<ApiResponse<ServiceMaterialDetail>>> Cancel(int jobId, int id, CancelServiceMaterial request, CancellationToken ct) =>
         Ok(ApiResponse<ServiceMaterialDetail>.Ok(await service.CancelAsync(jobId, id, request, ct)));
 
+    [HttpGet("products")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<ServiceMaterialProduct>>>> Products(int jobId, CancellationToken ct) =>
+        Ok(ApiResponse<IReadOnlyList<ServiceMaterialProduct>>.Ok(await service.ProductsAsync(jobId, ct)));
+
     [HttpGet]
     [ProducesResponseType(typeof(ApiPageResponse<ServiceMaterialSummary>), StatusCodes.Status200OK)]
     public async Task<ActionResult<ApiPageResponse<ServiceMaterialSummary>>> List(int jobId, [FromQuery] PageQuery query, CancellationToken ct) =>

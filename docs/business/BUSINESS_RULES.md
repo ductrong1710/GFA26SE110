@@ -45,6 +45,8 @@ Trong MF03-17, KTV đang được giao việc gửi đề nghị vật tư khi c
 
 MF03-18 dùng cùng số dư khả dụng và thứ tự khóa SKU với MF01. Admin duyệt toàn bộ lượng trên bản đề nghị hiện tại hoặc trả toàn bộ kèm lý do. Thiếu một dòng thì cả phiếu vẫn chờ và không phát sinh giữ lượng. Bản KTV sửa sau khi trả phải được duyệt lại. Quyết định và số lượng trên bản cũ vẫn tra cứu được. Khi duyệt thành công, danh mục thuê và kho cùng phản ánh lượng đã giữ cho dịch vụ. [Quy trình MF03-18](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-18)
 
+KTV hiện phụ trách chọn loại thiết bị kho đang hoạt động khi lập hoặc sửa phiếu. Cả loại chưa có hàng vẫn có thể được đề nghị. Bước duyệt lượng kiểm lại tồn khả dụng. Form chỉ mở khai serial sau khi lượng đã được duyệt hoặc khi danh sách serial bị trả. [Màn hình KTV MF03-21](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-21)
+
 Ở MF03-19, KTV đang phụ trách khai đủ serial khả dụng theo từng SKU đã duyệt. Một thiết bị chỉ được giữ cho một hồ sơ lắp đặt hoặc dịch vụ tại một thời điểm. Khi Admin trả danh sách kèm lý do, hệ thống nhả các serial và giữ lượng để KTV khai lại. Khi Admin duyệt xuất, một serial mất khả dụng sẽ chặn toàn phiếu. Khi tất cả hợp lệ, hệ thống kết thúc giữ lượng, chuyển thiết bị sang `Issued` và ghi một bút toán xuất trên mỗi serial trong cùng giao dịch. [Quy trình MF03-19](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-19)
 
 Admin hoặc KTV hiện phụ trách có thể hủy phiếu chưa xuất kèm lý do. Hủy phiếu và đóng việc trả toàn bộ lượng cùng serial chưa xuất về kho khả dụng. Khi đổi KTV, hệ thống trả danh sách đang chờ duyệt xuất, giải phóng serial và giữ lượng cho người mới. Hàng đã xuất cần đối soát theo chứng từ và hiện trạng khi đổi người hoặc đóng việc. [Quy trình MF03-20](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-20)

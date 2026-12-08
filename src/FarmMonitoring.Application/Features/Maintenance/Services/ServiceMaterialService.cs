@@ -5,6 +5,7 @@ using FluentValidation;
 namespace FarmMonitoring.Application.Features.TechnicalSupport;
 
 public sealed record MaterialQuantity(int ProductId, int Quantity);
+public sealed record ServiceMaterialProduct(int ProductId, string? Sku, string Title);
 public abstract record ServiceMaterialProposal(string Reason, MaterialQuantity[] Lines);
 public sealed record CreateServiceMaterialRequest(string RequestId, string Reason, MaterialQuantity[] Lines) : ServiceMaterialProposal(Reason, Lines);
 public sealed record ReviseServiceMaterialRequest(int ExpectedVersion, string Reason, MaterialQuantity[] Lines) : ServiceMaterialProposal(Reason, Lines);
@@ -122,6 +123,9 @@ public sealed class ServiceMaterialService(IServiceMaterialRepository repository
 
     public Task<ServiceMaterialDetail> GetAsync(int jobId, int id, CancellationToken ct) =>
         repository.GetAsync(jobId, id, Actor, ct);
+
+    public Task<IReadOnlyList<ServiceMaterialProduct>> ProductsAsync(int jobId, CancellationToken ct) =>
+        repository.ProductsAsync(jobId, Actor, ct);
 
     public async Task<ServiceMaterialDetail> ReviseAsync(int jobId, int id, ReviseServiceMaterialRequest request, CancellationToken ct)
     {

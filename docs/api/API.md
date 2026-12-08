@@ -1418,6 +1418,8 @@ Service-job list/detail `incidentId` is nullable for jobs created by the mainten
 
 Collection route `/api/service-jobs/{jobId}/material-requests`. Active Admin and the currently assigned active Technician can read. Only the assigned Technician can submit.
 
+- **GET collection/products (MF03-21)** returns `data: [{productId,sku,title}]` for active inventory device types ordered by title then ID. The active Technician assigned to this job uses these IDs for quantity requests. The catalog includes active items with zero available units. Stock is checked at quantity review. An unknown job returns 404, other callers without the assigned Technician role return 403, and unauthenticated calls return 401.
+
 - **POST collection** accepts e.g. `{"requestId":"mobile-17","reason":"Thay cảm biến.","lines":[{"productId":42,"quantity":2}]}`. Use the inventory device type ID for `productId`. Supply a nonblank client key (up to 100 characters), a nonblank reason (up to 2,000) and one or more distinct active products with positive integer quantities. Length limits apply before trimming.
 - A new request requires an `IN_PROGRESS` or `REWORK` job. It returns **201**, a detail URL in `Location`, and the detail envelope. The server commits a `QuantityPending` header with revision 1, submission version 1, server time, actor and lines together. Stock reservation and serial issue have separate steps.
 - The client key is case-sensitive within the job. A retry with the same trimmed reason and product quantities returns **200** and current detail, even after the job state or catalog activity changes, provided the caller still has submission access. Line order and outer whitespace in key/reason are ignored. Changed content for the same key returns **409**.

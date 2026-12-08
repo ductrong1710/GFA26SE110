@@ -3003,6 +3003,8 @@ KTV khai đủ serial theo từng SKU. Kho lắp đặt và kho dịch vụ cùn
 
 Khi hủy phiếu chưa xuất hoặc duyệt đóng việc, lượng giữ và serial chưa xuất được giải phóng trong giao dịch xử lý hồ sơ. Khi đổi KTV, người mới nhận quyền trên phiếu và khai lại danh sách serial đang chờ theo lượng đã duyệt. Đối với hàng đã xuất, Admin và KTV tra bút toán theo từng serial để đối soát hiện trạng trước khi xử lý nhập kho. [Quy trình và ngoại lệ MF03-20](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-20)
 
+Trong chi tiết công việc, KTV phụ trách mở **Phiếu vật tư**, chọn SKU, gửi lượng và lý do. KTV đọc lý do trả, sửa cùng phiếu và khai serial khi lượng đã được giữ. URL chi tiết giữ ngữ cảnh công việc và cho phép xem lại phiên bản cũ. [Biểu mẫu và ngoại lệ MF03-21](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-21)
+
 <a id="uc-029"></a>
 
 ### MF01-UC-029 · Thông báo, email và lịch sử

@@ -5,6 +5,7 @@ namespace FarmMonitoring.Application.Interfaces;
 
 public interface IServiceMaterialRepository
 {
+    Task<IReadOnlyList<ServiceMaterialProduct>> ProductsAsync(int jobId, int actor, CancellationToken ct);
     Task<ServiceMaterialDetail> CancelAsync(int jobId, int id, int actor, CancelServiceMaterial request, CancellationToken ct);
     Task<(ServiceMaterialDetail Detail, bool Created)> SubmitAsync(int jobId, int actor, CreateServiceMaterialRequest request, CancellationToken ct);
     Task<PagedResult<ServiceMaterialSummary>> ListAsync(int jobId, int actor, PageQuery query, CancellationToken ct);

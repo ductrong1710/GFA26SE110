@@ -51,6 +51,22 @@ public sealed class ServiceMaterialRequestTests : IAsyncLifetime
     public Task DisposeAsync() => factory.DisposeAsync().AsTask();
 
     [Fact]
+    public async Task Product_options_are_active_inventory_types_for_the_assigned_technician()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Set<InventoryDeviceType>().Where(p => p.Id == secondProductId)
+            .ExecuteUpdateAsync(update => update.SetProperty(p => p.Active, false));
+        using var assigned = await LoginAsync(TechnicianEmail);
+        using var other = await LoginAsync(NextTechnicianEmail);
+        var path = Path + "/products";
+        var options = (await DataAsync(await assigned.GetAsync(path))).EnumerateArray().ToArray();
+        Assert.Contains(options, p => p.GetProperty("productId").GetInt32() == productId && p.GetProperty("sku").GetString() == "MF03-S");
+        Assert.DoesNotContain(options, p => p.GetProperty("productId").GetInt32() == secondProductId);
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(path)).StatusCode);
+    }
+
+    [Fact]
     public async Task Concurrent_submissions_preserve_one_version_and_history_follows_current_assignment()
     {
         using var technician = await LoginAsync(TechnicianEmail);

@@ -358,7 +358,7 @@ Frontend đạt 6/6 ca Vitest dùng API mô phỏng trong hai nhóm `service-rep
 | Sai quyền hoặc đã đổi người phụ trách | `403`; khi gửi hiện “Chỉ kỹ thuật viên được phân công mới được gửi phiếu vật tư.” | Dừng thao tác. Admin kiểm tra phân công, KTV hiện phụ trách tiếp tục. |
 | Mã phiếu sai hoặc thuộc việc khác | `404` “Không tìm thấy phiếu vật tư trong công việc này.” | Người đọc mở lại danh sách của đúng công việc. |
 
-**Giới hạn.** Duyệt và giữ lượng đã triển khai ở MF03-18. Khai và duyệt xuất serial đã triển khai ở MF03-19. Form KTV thuộc MF03-21 và cần nguồn chọn SKU theo quyền KTV. Chủ nghiệp vụ và phụ trách kho chốt vật tư ngoài danh mục có nguồn tồn theo serial ở MF03-35. [Hợp đồng API](../api/API.md#service-job-material-requests-mf03-17)
+**Giới hạn.** Duyệt và giữ lượng đã triển khai ở MF03-18. Khai và duyệt xuất serial đã triển khai ở MF03-19. Form MF03-21 dùng danh mục loại thiết bị đang hoạt động theo quyền KTV phụ trách. Chủ nghiệp vụ và phụ trách kho chốt vật tư ngoài danh mục có nguồn tồn theo serial ở MF03-35. [Hợp đồng API](../api/API.md#service-job-material-requests-mf03-17)
 
 **Kiểm chứng 08/12/2026 · `TESTED` qua HTTP.** 2/2 ca trên PostgreSQL tạm với TestMailbox đạt. Hai POST đồng thời nhận 201 và 200, DB có một phiếu, một bản và hai dòng. Đã kiểm khóa trùng khác nội dung, lỗi biểu mẫu, SKU ngừng hoạt động hoặc thiếu, trạng thái công việc, ID khác job, quyền Admin/Owner/KTV và giữ nguyên người gửi sau đổi KTV. Worker tư vấn ghi lỗi lúc khởi tạo schema tạm như ở baseline. Nghiệm thu giao diện xuyên suốt thuộc MF03-30. [Ca tích hợp](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialRequestTests.cs)
 
@@ -424,6 +424,26 @@ Frontend đạt 6/6 ca Vitest dùng API mô phỏng trong hai nhóm `service-rep
 **Giới hạn.** Việc ghi nhận đã bàn giao, sử dụng, hỏng hoặc nhập lại từng serial cần nghiệp vụ thực địa và bằng chứng thu hồi. Dấu đối soát ghi nhận lần đầu phát sinh nhu cầu kiểm, còn các lần đổi người và đóng việc tra ở lịch sử công việc. [API hủy và đối soát](../api/API.md#service-material-cancellation-and-reconciliation-mf03-20) · [Dữ liệu vòng đời](../architecture/DATABASE.md#mf03-20--service-material-dispositions)
 
 **Kiểm chứng 08/12/2026 · `TESTED`.** Build Release đạt. Bốn ca HTTP trên PostgreSQL tạm với TestMailbox đạt, gồm hủy đồng thời cùng nội dung, đổi KTV rồi khai lại, đóng việc có cả phiếu đã xuất và chưa xuất, cùng hai biến thể đóng việc sửa chữa không có phiếu. Ca vật tư dựng báo cáo đã được Owner xác nhận trước khi gọi API đóng. Ca sửa chữa đi qua bước xác nhận thật của Owner trên API tạm. Chuyển đổi hồ sơ lịch sử đang có trên môi trường nghiệp vụ còn `UNVERIFIED`. [Ca vật tư](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialRequestTests.cs) · [Ca đóng việc](../../tests/FarmMonitoring.IntegrationTests/Maintenance/DeviceIncidentTests.ServiceReview.cs)
+
+<a id="mf03-21"></a>
+
+#### MF03-21 · KTV lập, sửa phiếu vật tư và khai serial · `IMPLEMENTED`
+
+1. KTV hiện phụ trách mở **Phiếu vật tư** từ chi tiết công việc. Danh sách phân trang và từng phiếu có URL riêng, có đường quay lại công việc. KTV xem được lịch sử cả khi việc đã đóng. Công việc đang thực hiện hoặc làm lại cho phép lập phiếu mới.
+2. Chọn **Lập phiếu** để tải danh mục kho của công việc. Nhập lý do 1–2.000 ký tự, chọn ít nhất một SKU đang hoạt động và lượng nguyên dương cho từng dòng. Một SKU chỉ được xuất hiện một lần. Gửi thành công mở chi tiết phiếu chờ duyệt lượng. Người gửi, ID công việc, thời gian và tên vật tư lấy từ hệ thống.
+3. Khi Admin trả lượng, KTV đọc lý do, chỉnh bản đã điền sẵn và gửi lại cùng mã phiếu theo số phiên bản đang xem. Khi Admin duyệt lượng, màn hình hiện lượng đã giữ và ô khai serial theo SKU. Mỗi dòng nhập một serial, đủ lượng đã duyệt, tối đa 120 ký tự/mã, không trùng trên phiếu. Nếu danh sách serial bị trả, gửi bản kế tiếp theo MF03-19. **Cập nhật trạng thái** đọc lại quyết định, các bản cũ nằm trong lịch sử.
+
+| Tình huống | Phản hồi và xử lý | Tác động |
+|---|---|---|
+| Thiếu lý do, trùng SKU, số lượng hoặc serial sai | Form hiện lỗi ở lý do hoặc dòng tương ứng. KTV sửa rồi gửi. | Chưa gửi yêu cầu đến kho. |
+| Danh mục đang tải, rỗng, tải lỗi hoặc SKU ngừng hoạt động | Khóa gửi khi chưa có danh mục dùng được. KTV bấm **Thử lại** khi lỗi tải hoặc chọn lại SKU sau lỗi 422. | Bản nháp vẫn thuộc đúng người, công việc và phiên bản phiếu. |
+| Mất phản hồi hoặc nhấn gửi hai lần | Khóa nút khi gửi, giữ nội dung và khóa gửi trong thẻ. KTV thử lại cùng phiếu. Nếu nội dung đã đổi sau lúc máy chủ ghi phiếu, có thể mở phiếu đã ghi để kiểm tra. | Một khóa chỉ tạo một phiếu trong công việc. |
+| Quyết định đã đổi hoặc serial mất khả dụng | Backend trả 409. KTV chọn **Đọc lại phiếu** và xử lý theo bản hiện hành. Khi mất phân công, API trả 403. | Giao dịch thất bại giữ nguyên dữ liệu kho. |
+| Rời form đang nhập | Hộp thoại cho phép tiếp tục nhập hoặc rời hồ sơ. Mở lại cùng form trong thẻ sẽ khôi phục bản nháp. | Gửi thành công xóa bản nháp. |
+
+**Phạm vi.** KTV gửi lệnh đề nghị, sửa và khai serial. Admin duyệt qua API hiện hành; giao diện Admin thuộc MF03-22. Tồn kho, lượng giữ và bút toán xuất tuân theo MF03-17 đến MF03-20. [API danh mục và phiếu](../api/API.md#service-job-material-requests-mf03-17)
+
+**Kiểm chứng 08/12/2026 · `TESTED`.** 1/1 ca HTTP danh mục đạt trên PostgreSQL tạm và TestMailbox, gồm SKU ngừng hoạt động và KTV khác. Frontend đạt 8/8 ca Vitest fixture. Edge gọi Backend thật qua harness dùng DB tạm cùng SMTP giả. Ca trình duyệt dựng sẵn công việc và hàng trong kho, thao tác lập phiếu, Admin trả qua API, KTV sửa, Admin duyệt lượng qua API, KTV đọc lịch sử và khai serial. Đã kiểm bố cục 1440/768/390 px, bản nháp, khóa gửi, lỗi tải danh mục và mất phản hồi. [Ca HTTP danh mục](../../tests/FarmMonitoring.IntegrationTests/Maintenance/ServiceMaterialRequestTests.cs)
 
 ### 6.4. KTV chẩn đoán tại Farm
 

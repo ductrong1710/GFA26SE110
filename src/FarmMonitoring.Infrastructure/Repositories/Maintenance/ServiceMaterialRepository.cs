@@ -11,6 +11,14 @@ public sealed partial class ServiceMaterialRepository(AppDbContext db, TimeProvi
     private IQueryable<ServiceMaterialRequest> Requests(int jobId) =>
         db.Set<ServiceMaterialRequest>().AsNoTracking().Where(request => request.JobId == jobId);
 
+    public async Task<IReadOnlyList<ServiceMaterialProduct>> ProductsAsync(int jobId, int actor, CancellationToken ct)
+    {
+        await ServiceJobStaffAccess.GetAsync(db, actor, jobId, false, ct, ServiceJobStaffRole.AssignedTechnician);
+        return await db.Set<InventoryDeviceType>().AsNoTracking().Where(p => p.Active)
+            .OrderBy(p => p.Title).ThenBy(p => p.Id)
+            .Select(p => new ServiceMaterialProduct(p.Id, p.Sku, p.Title)).ToArrayAsync(ct);
+    }
+
     public async Task<PagedResult<ServiceMaterialSummary>> ListAsync(int jobId, int actor, PageQuery query, CancellationToken ct)
     {
         await ServiceJobStaffAccess.GetAsync(db, actor, jobId, false, ct);
