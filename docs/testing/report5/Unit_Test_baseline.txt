@@ -1,0 +1,613 @@
+<PARSED TEXT FOR SHEET: 1 / 22 TABS
+TAB NAME: Cover>
+index,Field,Value
+0,Project,UAV-Assisted IoT Platform for Farm Monitoring and Sensor Data Collection
+1,Project code,FA26SE181
+2,Document,Report 5 — Unit Test
+3,Document issue date,08/12/2026
+4,Prepared by,Pham Tuyet Ngoc
+5,Backend tested revision,5473f66d05c53cb7815c8c1b220afc562befb9d9
+6,Frontend tested revision,3f29b01bc5cb4a8ac9015dd11b254f0c60fcef39
+7,Source repository,https://github.com/ductrong1710/GFA26SE110
+8,CI run,https://github.com/ductrong1710/GFA26SE110/actions/runs/47767769016/job/147241321461
+9,TRX artifact,https://github.com/ductrong1710/GFA26SE110/actions/runs/47767769016/artifacts/16138944811
+10,Commitment status,Component designs and verified TRX evidence; one function per sheet; grouped source tests remain one registered TC.
+11,Counting rule,"One TC, one Covers, one owner. Count only Counted=Yes with actual run result on the selected revision pair; coverage extension and raw CI inventory are separate."
+12,Round policy,Round 1 retains backend CI-01; Round 2 records CI-04 backend and CI-03 browser for the same revision pair. Select the backend round below.
+13,Selected backend run,CI-04
+<PARSED TEXT FOR SHEET: 2 / 22 TABS
+TAB NAME: Functions>
+index,Sheet,Function,Related,Designed cases,Verified passed,TC IDs
+0,U01 SubmitConsultation,SubmitConsultationValidator.Validate,FR-002; BR-003,3,2,"TC-001, TC-002, TC-311"
+1,U02 SurveyValidator,SurveyValidator.Validate,FR-006; BR-003,3,1,"TC-003, TC-312, TC-313"
+2,U03 SiteVisitPricing,SiteVisitPricing.CalculateRoadFee,FR-075; BR-064,4,3,"TC-004, TC-005, TC-006, TC-314"
+3,U04 SiteVisitPricing,SiteVisitPricing.Preview,FR-075; BR-064,3,1,"TC-007, TC-315, TC-316"
+4,U05 ProposalValidator,ProposalValidator.Validate,FR-007; BR-003,3,1,"TC-008, TC-317, TC-318"
+5,U06 InstallationReport,InstallationReportValidator.Validate,FR-018; BR-033; BR-051,3,1,"TC-009, TC-319, TC-320"
+6,U07 OperationalRules,OperationalRules.Overlaps,FR-070; BR-052,3,1,"TC-010, TC-321, TC-322"
+7,U08 OperationalRules,OperationalRules.RentalStart,FR-020; BR-014,3,1,"TC-011, TC-323, TC-324"
+8,U09 MissionRules,MissionRules.CanTransition,FR-071; BR-054,3,1,"TC-012, TC-325, TC-326"
+9,U10 CreateDeviceIncide,CreateDeviceIncidentValidator.Validate,FR-046; BR-031,4,2,"TC-013, TC-021, TC-327, TC-328"
+10,U11 CultivationActivit,CultivationActivityValidator.Validate,FR-053; BR-037,3,1,"TC-014, TC-329, TC-330"
+11,U12 CompleteCropSeason,CompleteCropSeasonValidator.Validate,FR-062; FR-079; BR-068,3,1,"TC-015, TC-331, TC-332"
+12,U13 CropFlexCalculator,CropFlexCalculator.Enrollment,FR-011; BR-007,3,2,"TC-016, TC-017, TC-333"
+13,U14 CropFlexCalculator,CropFlexCalculator.Support,FR-023; BR-008,3,2,"TC-018, TC-334, TC-335"
+14,U15 MissionValidator,MissionValidator.Validate,FR-087; BR-059,3,3,"TC-019, TC-020, TC-336"
+15,U16 CreateCropConditio,CreateCropConditionValidator.Validate,FR-054; BR-038,3,1,"TC-022, TC-337, TC-338"
+16,U17 CropConsultationVa,CropConsultationValidator.Validate,FR-058; BR-061,3,1,"TC-023, TC-339, TC-340"
+17,U18 LoginRequestValida,LoginRequestValidator.Validate,FR-063; BR-070,3,3,"TC-024, TC-025, TC-341"
+<PARSED TEXT FOR SHEET: 3 / 22 TABS
+TAB NAME: Unit Register>
+index,TC ID,Function,Type N/A/B,Counted,Selected run result,Selected run,Evidence
+0,TC-001,SubmitConsultationValidator.Validate,N,Yes,Passed,CI-04,"FarmMonitoring.UnitTests.ConsultationValidationTests.Contact_phone_requires_digits(phone: ""0901234567"", valid: True) | 21c931b5-1321-3dc1-f1e9-b5a9ba786ce9 | backend-test-results-2"
+1,TC-002,SubmitConsultationValidator.Validate,A,Yes,Passed,CI-04,"FarmMonitoring.UnitTests.ConsultationValidationTests.Contact_phone_requires_digits(phone: ""-------"", valid: False) | b22ea8c0-75d1-2840-d62b-ddd8c14d851d | backend-test-results-2"
+2,TC-311,SubmitConsultationValidator.Validate,B,No,Not run,,
+3,TC-003,SurveyValidator.Validate,N,Yes,Passed,CI-04,FarmMonitoring.UnitTests.ConsultationValidationTests.Survey_rejects_null_duplicate_and_invalid_zones_but_preserves_unknown_values | aa7ef06d-04a0-beda-883a-51b16b607b68 | backend-test-results-2
+4,TC-312,SurveyValidator.Validate,B,No,Not run,,
+5,TC-313,SurveyValidator.Validate,A,No,Not run,,
+6,TC-004,SiteVisitPricing.CalculateRoadFee,N,Yes,Passed,CI-04,"FarmMonitoring.UnitTests.SiteVisitPricingTests.Rates_use_original_km_and_inclusive_upper_bound(text: ""150"", fee: 350000) | 908a8169-ff44-ae2c-455b-cd49eff1d09d | backend-test-results-2"
+7,TC-005,SiteVisitPricing.CalculateRoadFee,B,Yes,Passed,CI-04,"FarmMonitoring.UnitTests.SiteVisitPricingTests.Rates_use_original_km_and_inclusive_upper_bound(text: ""40"", fee: 100000) | 5af5495f-4e74-0e3e-8dbf-8d9849628cc8 | backend-test-results-2"
+8,TC-006,SiteVisitPricing.CalculateRoadFee,B,Yes,Passed,CI-04,"FarmMonitoring.UnitTests.SiteVisitPricingTests.Rates_use_original_km_and_inclusive_upper_bound(text: ""65.001"", fee: 200000) | 95dd3dc0-1127-c09c-010a-c5ca72e17bb2 | backend-test-results-2"
+9,TC-314,SiteVisitPricing.CalculateRoadFee,A,No,Not run,,
+10,TC-007,SiteVisitPricing.Preview,A,No,Passed,CI-04,"FarmMonitoring.UnitTests.SiteVisitPricingTests.Invalid_input_is_rejected(office: ""OFFICE_1"", text: ""0"") | 899eff0b-0523-64be-7c1f-d59f09022917 | backend-test-results-2"
+11,TC-315,SiteVisitPricing.Preview,N,No,Not run,,
+12,TC-316,SiteVisitPricing.Preview,B,No,Not run,,
+13,TC-008,ProposalValidator.Validate,N,No,Passed,CI-04,FarmMonitoring.UnitTests.ConsultationValidationTests.Proposal_requires_device_lines_positive_quantities_and_future_installation | f07aef37-a467-c723-059c-b2518ff61014 | backend-test-results-2
+14,TC-317,ProposalValidator.Validate,B,No,Not run,,
+15,TC-318,ProposalValidator.Validate,A,No,Not run,,
+16,TC-009,InstallationReportValidator.Validate,A,Yes,Passed,CI-04,FarmMonitoring.UnitTests.ConsultationValidationTests.Installation_report_requires_explicit_device_checks_and_issue_details_for_failures | 2335dd85-55ac-90cd-04f4-c0696d137010 | backend-test-results-2
+17,TC-319,InstallationReportValidator.Validate,N,No,Not run,,
+18,TC-320,InstallationReportValidator.Validate,B,No,Not run,,
+19,TC-010,OperationalRules.Overlaps,B,Yes,Passed,CI-04,FarmMonitoring.UnitTests.OperationalWorkflowTests.Travel_buffer_rejects_nearby_appointments_but_allows_exact_boundary | 8eb8ae8c-055b-bd07-46f4-717bf8a7b224 | backend-test-results-2
+20,TC-321,OperationalRules.Overlaps,N,No,Not run,,
+21,TC-322,OperationalRules.Overlaps,A,No,Not run,,
+22,TC-011,OperationalRules.RentalStart,B,Yes,Passed,CI-04,"FarmMonitoring.UnitTests.OperationalWorkflowTests.Rental_start_is_next_Vietnam_day_not_next_UTC_day(completed: ""2026-11-02T17:00:00Z"", expected: ""2026-11-03T17:00:00Z"") | 7852a36f-ea2b-802e-76e0-de87702e4857 | backend-test-results-2"
+23,TC-323,OperationalRules.RentalStart,N,No,Not run,,
+24,TC-324,OperationalRules.RentalStart,B,No,Not run,,
+25,TC-012,MissionRules.CanTransition,N,Yes,Passed,CI-04,FarmMonitoring.UnitTests.MissionRulesTests.State_machine_allows_only_documented_edges | e6aaaa06-7451-e77d-a0d1-26c9034bda08 | backend-test-results-2
+26,TC-325,MissionRules.CanTransition,B,No,Not run,,
+27,TC-326,MissionRules.CanTransition,A,No,Not run,,
+28,TC-013,CreateDeviceIncidentValidator.Validate,A,Yes,Passed,CI-04,FarmMonitoring.UnitTests.OperationalWorkflowTests.Unknown_device_report_needs_farm_but_no_code_or_photo | 3d7f8602-f4c3-7b16-50ac-3cca2379eb05 | backend-test-results-2
+29,TC-021,CreateDeviceIncidentValidator.Validate,B,Yes,Passed,CI-04,FarmMonitoring.UnitTests.DeviceIncidentTests.Description_limit_is_enforced | 67bcc609-b345-bcb6-d47a-85916a07a75b | backend-test-results-2
+30,TC-327,CreateDeviceIncidentValidator.Validate,N,No,Not run,,
+31,TC-328,CreateDeviceIncidentValidator.Validate,B,No,Not run,,
+32,TC-014,CultivationActivityValidator.Validate,N,Yes,Passed,CI-04,FarmMonitoring.UnitTests.CropSeasonValidationTests.Activity_requires_known_taxonomy_date_and_description_and_keeps_cost_optional | 5778dda3-f5a5-8621-e908-a4adb846bca0 | backend-test-results-2
+33,TC-329,CultivationActivityValidator.Validate,B,No,Not run,,
+34,TC-330,CultivationActivityValidator.Validate,A,No,Not run,,
+35,TC-015,CompleteCropSeasonValidator.Validate,B,Yes,Passed,CI-04,FarmMonitoring.UnitTests.CropSeasonValidationTests.Completion_accepts_unknown_and_zero_results_without_estimating_them | d593fcc7-7bd8-d832-fa1d-0706b6f6e127 | backend-test-results-2
+36,TC-331,CompleteCropSeasonValidator.Validate,N,No,Not run,,
+37,TC-332,CompleteCropSeasonValidator.Validate,A,No,Not run,,
+38,TC-016,CropFlexCalculator.Enrollment,N,Yes,Passed,CI-04,"FarmMonitoring.UnitTests.CropFlexTests.Computes_enrollment(rental: 6000000, rate: 500, multiplier: 2, fee: 300000, limit: 600000, total: 6300000) | 816069ae-4f07-d091-630a-d13e370fc526 | backend-test-results-2"
+39,TC-017,CropFlexCalculator.Enrollment,B,Yes,Passed,CI-04,"FarmMonitoring.UnitTests.CropFlexTests.Computes_enrollment(rental: 0, rate: 500, multiplier: 2, fee: 0, limit: 0, total: 0) | d96e0125-60db-b7b4-e23f-b9a0190b3f5c | backend-test-results-2"
+40,TC-333,CropFlexCalculator.Enrollment,A,No,Not run,,
+41,TC-018,CropFlexCalculator.Support,B,Yes,Passed,CI-04,"FarmMonitoring.UnitTests.CropFlexTests.Limits_support(remaining: 0, support: 0, payable: 900000, updated: 0) | 168425fd-8430-f8e9-ed15-6b54cebb322d | backend-test-results-2"
+42,TC-334,CropFlexCalculator.Support,N,No,Passed,CI-04,"FarmMonitoring.UnitTests.CropFlexTests.Limits_support(remaining: 1800000, support: 450000, payable: 450000, updated: 1350000) | 46c1d720-14dc-4e27-d466-a76a48bbdb5b | backend-test-results-2"
+43,TC-335,CropFlexCalculator.Support,A,No,Not run,,
+44,TC-019,MissionValidator.Validate,N,Yes,Passed,CI-04,FarmMonitoring.UnitTests.MissionTargetValidationTests.Explicit_assignments_allow_omitted_legacy_ids_but_reject_conflicting_sets | a036a001-2500-b31b-a1a2-16ef6be27270 | backend-test-results-2
+45,TC-020,MissionValidator.Validate,A,Yes,Passed,CI-04,"FarmMonitoring.UnitTests.MissionTargetValidationTests.Invalid_identity_or_mapping_is_rejected(sensor: 5, waypoint: 99, sequence: 1) | f9cddcc3-898a-f7bd-ba94-c1897c22b3e5 | backend-test-results-2"
+46,TC-336,MissionValidator.Validate,B,No,Passed,CI-04,"FarmMonitoring.UnitTests.MissionTargetValidationTests.Invalid_identity_or_mapping_is_rejected(sensor: 5, waypoint: 2, sequence: 0) | 6ce7ff67-8048-080c-6414-0e0c7dc96e36 | backend-test-results-2"
+47,TC-022,CreateCropConditionValidator.Validate,N,Yes,Passed,CI-04,FarmMonitoring.UnitTests.CropSupportValidationTests.Intake_requires_scope_crop_symptoms_and_bounded_distinct_sensor_references | f7447d6d-b983-2fe6-fa52-b44a595d90a2 | backend-test-results-2
+48,TC-337,CreateCropConditionValidator.Validate,B,No,Not run,,
+49,TC-338,CreateCropConditionValidator.Validate,A,No,Not run,,
+50,TC-023,CropConsultationValidator.Validate,A,Yes,Passed,CI-04,FarmMonitoring.UnitTests.CropSupportValidationTests.Communication_requires_content_and_current_revision | 367929c6-0729-3d19-f128-d166f1b5bc90 | backend-test-results-2
+51,TC-339,CropConsultationValidator.Validate,N,No,Not run,,
+52,TC-340,CropConsultationValidator.Validate,B,No,Not run,,
+53,TC-024,LoginRequestValidator.Validate,N,Yes,Passed,CI-04,FarmMonitoring.UnitTests.AuthValidationTests.Login_accepts_valid_email_with_outer_whitespace | 497e0026-5593-8dda-ee93-cd0d78317d34 | backend-test-results-2
+54,TC-025,LoginRequestValidator.Validate,A,Yes,Passed,CI-04,"FarmMonitoring.UnitTests.AuthValidationTests.Login_rejects_missing_or_invalid_credentials(email: ""not-an-email"", password: ""password"") | bb83e385-114a-5268-d192-d654286612c3 | backend-test-results-2"
+55,TC-341,LoginRequestValidator.Validate,B,No,Passed,CI-04,"FarmMonitoring.UnitTests.AuthValidationTests.Login_rejects_missing_or_invalid_credentials(email: ""user@example.com"", password: """") | d90cabfc-f912-b756-a5cd-449bbff3498d | backend-test-results-2"
+<PARSED TEXT FOR SHEET: 4 / 22 TABS
+TAB NAME: Statistics>
+index,Case type,Designed,Passed,Failed,Not run,Share
+0,N,18,11,0,7,0.32142857142857145
+1,B,21,10,0,11,0.375
+2,A,17,7,0,10,0.30357142857142855
+3,Total,56,28,0,28,1.0
+<PARSED TEXT FOR SHEET: 5 / 22 TABS
+TAB NAME: U01 SubmitConsultation>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,SubmitConsultationValidator.Validate,SubmitConsultationValidator.Validate,SubmitConsultationValidator.Validate
+1,TC ID,TC-001,TC-002,TC-311
+2,Precondition,Isolated fixture; no database or live provider,Isolated fixture; no database or live provider,Isolated fixture
+3,Input / selected test condition,"phone=""0901234567"", other fields as fixture","phone=""-------""; same valid remaining fields","phone=""""; other fields valid"
+4,"Condition: phone=""0901234567"", other fields as fixture",O,,
+5,"Condition: phone=""-------""; same valid remaining fields",,O,
+6,"Condition: phone=""""; other fields valid",,,O
+7,Procedure,"Validate SubmitConsultationRequest with Customer, customer@example.com, Farm location, area 4, Monitoring, Coffee, ONLINE.",Validate SubmitConsultationRequest.,Validate request
+8,Expected return / exception,IsValid = true,IsValid = false,IsValid=false
+9,Confirm: IsValid = true,O,,
+10,Confirm: IsValid = false,,O,
+11,Confirm: IsValid=false,,,O
+12,Type (N/A/B),N,A,B
+13,Round 1 (P/F),P,P,Not run
+14,Run 1,CI-01,CI-01,
+15,Date 1,07/12/2026,07/12/2026,
+16,Round 2 (P/F),P,P,
+17,Run 2,CI-04,CI-04,
+18,Date 2,08/12/2026,08/12/2026,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),"FarmMonitoring.UnitTests.ConsultationValidationTests.Contact_phone_requires_digits(phone: ""0901234567"", valid: True) | 21c931b5-1321-3dc1-f1e9-b5a9ba786ce9 | backend-test-results-2","FarmMonitoring.UnitTests.ConsultationValidationTests.Contact_phone_requires_digits(phone: ""-------"", valid: False) | b22ea8c0-75d1-2840-d62b-ddd8c14d851d | backend-test-results-2",
+24,Counted in Commitment,Yes,Yes,No
+<PARSED TEXT FOR SHEET: 6 / 22 TABS
+TAB NAME: U02 SurveyValidator>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,SurveyValidator.Validate,SurveyValidator.Validate,SurveyValidator.Validate
+1,TC ID,TC-003,TC-312,TC-313
+2,Precondition,Isolated fixture; no database or live provider,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"SurveyRequest(0, Farm, Location, null, Monitoring, null, [North])","North, "" north """,CropAgeDays=-1
+4,"Condition: SurveyRequest(0, Farm, Location, null, Monitoring, null, [North])",O,,
+5,"Condition: North, "" north """,,O,
+6,Condition: CropAgeDays=-1,,,O
+7,Procedure,Validate a single valid zone; exercise the null/duplicate/negative cases in source fixture.,Validate SurveyRequest with both zones,Validate SurveyRequest
+8,Expected return / exception,"Valid survey and unknown age allowed; null/duplicate zones, negative age/revision rejected.",IsValid=false,IsValid=false
+9,"Confirm: Valid survey and unknown age allowed; null/duplicate zones, negative age/revision rejected.",O,,
+10,Confirm: IsValid=false,,O,
+11,Confirm: IsValid=false,,,O
+12,Type (N/A/B),N,B,A
+13,Round 1 (P/F),P,Not run,Not run
+14,Run 1,CI-01,,
+15,Date 1,07/12/2026,,
+16,Round 2 (P/F),P,,
+17,Run 2,CI-04,,
+18,Date 2,08/12/2026,,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),FarmMonitoring.UnitTests.ConsultationValidationTests.Survey_rejects_null_duplicate_and_invalid_zones_but_preserves_unknown_values | aa7ef06d-04a0-beda-883a-51b16b607b68 | backend-test-results-2,,
+24,Counted in Commitment,Yes,No,No
+<PARSED TEXT FOR SHEET: 7 / 22 TABS
+TAB NAME: U03 SiteVisitPricing>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03,UTCID04
+0,Function,SiteVisitPricing.CalculateRoadFee,SiteVisitPricing.CalculateRoadFee,SiteVisitPricing.CalculateRoadFee,SiteVisitPricing.CalculateRoadFee
+1,TC ID,TC-004,TC-005,TC-006,TC-314
+2,Precondition,Isolated fixture; no database or live provider,Isolated fixture; no database or live provider,Isolated fixture; no database or live provider,Isolated fixture
+3,Input / selected test condition,150 km; default ROAD-40-65-100-v3 tariff,40 km; default tariff,65.001 km; default tariff,1000m beyond base; tariff BaseVnd=9007199254740991 and ExtraVndPerKm=1
+4,Condition: 150 km; default ROAD-40-65-100-v3 tariff,O,,,
+5,Condition: 40 km; default tariff,,O,,
+6,Condition: 65.001 km; default tariff,,,O,
+7,Condition: 1000m beyond base; tariff BaseVnd=9007199254740991 and ExtraVndPerKm=1,,,,O
+8,Procedure,"Call Preview(OFFICE_1,150) and CalculateRoadFee(150000).",Call Preview and CalculateRoadFee(40000).,Call Preview and CalculateRoadFee(65001).,Invoke CalculateRoadFee with meters=101000
+9,Expected return / exception,CALCULATED; 350000 VND; pricing version present.,CALCULATED; 100000 VND.,CALCULATED; 200000 VND.,ValidationException
+10,Confirm: CALCULATED; 350000 VND; pricing version present.,O,,,
+11,Confirm: CALCULATED; 100000 VND.,,O,,
+12,Confirm: CALCULATED; 200000 VND.,,,O,
+13,Confirm: ValidationException,,,,O
+14,Type (N/A/B),N,B,B,A
+15,Round 1 (P/F),P,P,P,Not run
+16,Run 1,CI-01,CI-01,CI-01,
+17,Date 1,07/12/2026,07/12/2026,07/12/2026,
+18,Round 2 (P/F),P,P,P,
+19,Run 2,CI-04,CI-04,CI-04,
+20,Date 2,08/12/2026,08/12/2026,08/12/2026,
+21,Round 3 (P/F),,,,
+22,Run 3,,,,
+23,Date 3,,,,
+24,Defect ID,,,,
+25,Evidence (TRX test name / ID),"FarmMonitoring.UnitTests.SiteVisitPricingTests.Rates_use_original_km_and_inclusive_upper_bound(text: ""150"", fee: 350000) | 908a8169-ff44-ae2c-455b-cd49eff1d09d | backend-test-results-2","FarmMonitoring.UnitTests.SiteVisitPricingTests.Rates_use_original_km_and_inclusive_upper_bound(text: ""40"", fee: 100000) | 5af5495f-4e74-0e3e-8dbf-8d9849628cc8 | backend-test-results-2","FarmMonitoring.UnitTests.SiteVisitPricingTests.Rates_use_original_km_and_inclusive_upper_bound(text: ""65.001"", fee: 200000) | 95dd3dc0-1127-c09c-010a-c5ca72e17bb2 | backend-test-results-2",
+26,Counted in Commitment,Yes,Yes,Yes,No
+<PARSED TEXT FOR SHEET: 8 / 22 TABS
+TAB NAME: U04 SiteVisitPricing>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,SiteVisitPricing.Preview,SiteVisitPricing.Preview,SiteVisitPricing.Preview
+1,TC ID,TC-007,TC-315,TC-316
+2,Precondition,Isolated fixture; no database or live provider,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"OFFICE_1, 0 km",OFFICE_1; 150 km; default tariff,OFFICE_1; 0.001 km
+4,"Condition: OFFICE_1, 0 km",O,,
+5,Condition: OFFICE_1; 150 km; default tariff,,O,
+6,Condition: OFFICE_1; 0.001 km,,,O
+7,Procedure,Call Preview with configured fixture office.,Call Preview,Call Preview
+8,Expected return / exception,ValidationException; no fee.,CALCULATED; 350000 VND,CALCULATED; 0 VND
+9,Confirm: ValidationException; no fee.,O,,
+10,Confirm: CALCULATED; 350000 VND,,O,
+11,Confirm: CALCULATED; 0 VND,,,O
+12,Type (N/A/B),A,N,B
+13,Round 1 (P/F),P,Not run,Not run
+14,Run 1,CI-01,,
+15,Date 1,07/12/2026,,
+16,Round 2 (P/F),P,,
+17,Run 2,CI-04,,
+18,Date 2,08/12/2026,,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),"FarmMonitoring.UnitTests.SiteVisitPricingTests.Invalid_input_is_rejected(office: ""OFFICE_1"", text: ""0"") | 899eff0b-0523-64be-7c1f-d59f09022917 | backend-test-results-2",,
+24,Counted in Commitment,No,No,No
+<PARSED TEXT FOR SHEET: 9 / 22 TABS
+TAB NAME: U05 ProposalValidator>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,ProposalValidator.Validate,ProposalValidator.Validate,ProposalValidator.Validate
+1,TC ID,TC-008,TC-317,TC-318
+2,Precondition,Isolated fixture; no database or live provider,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"ProposalRequest with one Sensor line quantity 3, rental 6 months, installation +7 days",Single line quantity 1000; valid term and future date,Single line quantity 1001; otherwise valid
+4,"Condition: ProposalRequest with one Sensor line quantity 3, rental 6 months, installation +7 days",O,,
+5,Condition: Single line quantity 1000; valid term and future date,,O,
+6,Condition: Single line quantity 1001; otherwise valid,,,O
+7,Procedure,"Validate fixture; vary null/empty lines, zero or >1000 quantity, invalid zone, term and past appointment.",Validate proposal,Validate proposal
+8,Expected return / exception,Valid baseline; invalid variants rejected.,IsValid=true,IsValid=false
+9,Confirm: Valid baseline; invalid variants rejected.,O,,
+10,Confirm: IsValid=true,,O,
+11,Confirm: IsValid=false,,,O
+12,Type (N/A/B),N,B,A
+13,Round 1 (P/F),P,Not run,Not run
+14,Run 1,CI-01,,
+15,Date 1,07/12/2026,,
+16,Round 2 (P/F),P,,
+17,Run 2,CI-04,,
+18,Date 2,08/12/2026,,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),FarmMonitoring.UnitTests.ConsultationValidationTests.Proposal_requires_device_lines_positive_quantities_and_future_installation | f07aef37-a467-c723-059c-b2518ff61014 | backend-test-results-2,,
+24,Counted in Commitment,No,No,No
+<PARSED TEXT FOR SHEET: 10 / 22 TABS
+TAB NAME: U06 InstallationReport>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,InstallationReportValidator.Validate,InstallationReportValidator.Validate,InstallationReportValidator.Validate
+1,TC ID,TC-009,TC-319,TC-320
+2,Precondition,Isolated fixture; no database or live provider,Isolated fixture,Isolated fixture
+3,Input / selected test condition,InstalledDeviceRequest; OperationPassed=false; issues absent/present,All three checks true; nonempty test results,ConnectivityPassed=null; other fields valid
+4,Condition: InstalledDeviceRequest; OperationPassed=false; issues absent/present,O,,
+5,Condition: All three checks true; nonempty test results,,O,
+6,Condition: ConnectivityPassed=null; other fields valid,,,O
+7,Procedure,Validate complete report and variant with failed operation check; add issues.,Validate report,Validate report
+8,Expected return / exception,Complete report valid; failed check without issue invalid; recorded issue allows report.,IsValid=true,IsValid=false
+9,Confirm: Complete report valid; failed check without issue invalid; recorded issue allows report.,O,,
+10,Confirm: IsValid=true,,O,
+11,Confirm: IsValid=false,,,O
+12,Type (N/A/B),A,N,B
+13,Round 1 (P/F),P,Not run,Not run
+14,Run 1,CI-01,,
+15,Date 1,07/12/2026,,
+16,Round 2 (P/F),P,,
+17,Run 2,CI-04,,
+18,Date 2,08/12/2026,,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),FarmMonitoring.UnitTests.ConsultationValidationTests.Installation_report_requires_explicit_device_checks_and_issue_details_for_failures | 2335dd85-55ac-90cd-04f4-c0696d137010 | backend-test-results-2,,
+24,Counted in Commitment,Yes,No,No
+<PARSED TEXT FOR SHEET: 11 / 22 TABS
+TAB NAME: U07 OperationalRules>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,OperationalRules.Overlaps,OperationalRules.Overlaps,OperationalRules.Overlaps
+1,TC ID,TC-010,TC-321,TC-322
+2,Precondition,Isolated fixture; no database or live provider,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"start 01:00Z, 2h visit, second at end+29 or +30 min","First ends 03:00Z, second starts 04:00Z","First 01:00–03:00Z, second 02:00–04:00Z"
+4,"Condition: start 01:00Z, 2h visit, second at end+29 or +30 min",O,,
+5,"Condition: First ends 03:00Z, second starts 04:00Z",,O,
+6,"Condition: First 01:00–03:00Z, second 02:00–04:00Z",,,O
+7,Procedure,Call Overlaps for both adjacent appointments.,Call Overlaps,Call Overlaps
+8,Expected return / exception,29 min overlap true; 30 min overlap false.,false,true
+9,Confirm: 29 min overlap true; 30 min overlap false.,O,,
+10,Confirm: false,,O,
+11,Confirm: true,,,O
+12,Type (N/A/B),B,N,A
+13,Round 1 (P/F),P,Not run,Not run
+14,Run 1,CI-01,,
+15,Date 1,07/12/2026,,
+16,Round 2 (P/F),P,,
+17,Run 2,CI-04,,
+18,Date 2,08/12/2026,,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),FarmMonitoring.UnitTests.OperationalWorkflowTests.Travel_buffer_rejects_nearby_appointments_but_allows_exact_boundary | 8eb8ae8c-055b-bd07-46f4-717bf8a7b224 | backend-test-results-2,,
+24,Counted in Commitment,Yes,No,No
+<PARSED TEXT FOR SHEET: 12 / 22 TABS
+TAB NAME: U08 OperationalRules>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,OperationalRules.RentalStart,OperationalRules.RentalStart,OperationalRules.RentalStart
+1,TC ID,TC-011,TC-323,TC-324
+2,Precondition,Isolated fixture; no database or live provider,Isolated fixture,Isolated fixture
+3,Input / selected test condition,completed 2026-11-02T17:00:00Z,46328.041666666664,46387.75
+4,Condition: completed 2026-11-02T17:00:00Z,O,,
+5,Condition: 2026-11-02T01:00:00Z,,O,
+6,Condition: 2026-12-31T18:00:00Z,,,O
+7,Procedure,Invoke RentalStart with fixture.,Call RentalStart,Call RentalStart
+8,Expected return / exception,2026-11-03T17:00:00Z.,46328.708333333336,46388.708333333336
+9,Confirm: 2026-11-03T17:00:00Z.,O,,
+10,Confirm: 2026-11-02T17:00:00Z,,O,
+11,Confirm: 2027-01-01T17:00:00Z,,,O
+12,Type (N/A/B),B,N,B
+13,Round 1 (P/F),P,Not run,Not run
+14,Run 1,CI-01,,
+15,Date 1,07/12/2026,,
+16,Round 2 (P/F),P,,
+17,Run 2,CI-04,,
+18,Date 2,08/12/2026,,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),"FarmMonitoring.UnitTests.OperationalWorkflowTests.Rental_start_is_next_Vietnam_day_not_next_UTC_day(completed: ""2026-11-02T17:00:00Z"", expected: ""2026-11-03T17:00:00Z"") | 7852a36f-ea2b-802e-76e0-de87702e4857 | backend-test-results-2",,
+24,Counted in Commitment,Yes,No,No
+25,Abnormal input: not applicable to valid DateTimeOffset values; caller validates handover.,,,
+<PARSED TEXT FOR SHEET: 13 / 22 TABS
+TAB NAME: U09 MissionRules>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,MissionRules.CanTransition,MissionRules.CanTransition,MissionRules.CanTransition
+1,TC ID,TC-012,TC-325,TC-326
+2,Precondition,Isolated fixture; no database or live provider,Isolated fixture,Isolated fixture
+3,Input / selected test condition,All from/to pairs of MissionStatus enum,COMPLETED → RUNNING,PENDING → RUNNING
+4,Condition: All from/to pairs of MissionStatus enum,O,,
+5,Condition: COMPLETED → RUNNING,,O,
+6,Condition: PENDING → RUNNING,,,O
+7,Procedure,Enumerate all status pairs and compare with documented eight allowed edges.,Call CanTransition,Call CanTransition
+8,Expected return / exception,Exactly the eight allowed pairs return true; all other pairs false.,false,false
+9,Confirm: Exactly the eight allowed pairs return true; all other pairs false.,O,,
+10,Confirm: false,,O,
+11,Confirm: false,,,O
+12,Type (N/A/B),N,B,A
+13,Round 1 (P/F),P,Not run,Not run
+14,Run 1,CI-01,,
+15,Date 1,07/12/2026,,
+16,Round 2 (P/F),P,,
+17,Run 2,CI-04,,
+18,Date 2,08/12/2026,,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),FarmMonitoring.UnitTests.MissionRulesTests.State_machine_allows_only_documented_edges | e6aaaa06-7451-e77d-a0d1-26c9034bda08 | backend-test-results-2,,
+24,Counted in Commitment,Yes,No,No
+<PARSED TEXT FOR SHEET: 14 / 22 TABS
+TAB NAME: U10 CreateDeviceIncide>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03,UTCID04
+0,Function,CreateDeviceIncidentValidator.Validate,CreateDeviceIncidentValidator.Validate,CreateDeviceIncidentValidator.Validate,CreateDeviceIncidentValidator.Validate
+1,TC ID,TC-013,TC-021,TC-327,TC-328
+2,Precondition,Isolated fixture; no database or live provider,Isolated fixture,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"null device, No sensor data; FarmId=1 vs omitted","assignment=1, descriptions length 4000 and 4001","null device, No sensor data, FarmId=1","null device, FarmId=null"
+4,"Condition: null device, No sensor data; FarmId=1 vs omitted",O,,,
+5,"Condition: assignment=1, descriptions length 4000 and 4001",,O,,
+6,"Condition: null device, No sensor data, FarmId=1",,,O,
+7,"Condition: null device, FarmId=null",,,,O
+8,Procedure,Validate both requests.,Validate both requests.,Validate request,Validate request
+9,Expected return / exception,With farm valid; missing farm invalid.,4000 valid; 4001 invalid.,IsValid=true,IsValid=false
+10,Confirm: With farm valid; missing farm invalid.,O,,,
+11,Confirm: 4000 valid; 4001 invalid.,,O,,
+12,Confirm: IsValid=true,,,O,
+13,Confirm: IsValid=false,,,,O
+14,Type (N/A/B),A,B,N,B
+15,Round 1 (P/F),P,P,Not run,Not run
+16,Run 1,CI-01,CI-01,,
+17,Date 1,07/12/2026,07/12/2026,,
+18,Round 2 (P/F),P,P,,
+19,Run 2,CI-04,CI-04,,
+20,Date 2,08/12/2026,08/12/2026,,
+21,Round 3 (P/F),,,,
+22,Run 3,,,,
+23,Date 3,,,,
+24,Defect ID,,,,
+25,Evidence (TRX test name / ID),FarmMonitoring.UnitTests.OperationalWorkflowTests.Unknown_device_report_needs_farm_but_no_code_or_photo | 3d7f8602-f4c3-7b16-50ac-3cca2379eb05 | backend-test-results-2,FarmMonitoring.UnitTests.DeviceIncidentTests.Description_limit_is_enforced | 67bcc609-b345-bcb6-d47a-85916a07a75b | backend-test-results-2,,
+26,Counted in Commitment,Yes,Yes,No,No
+<PARSED TEXT FOR SHEET: 15 / 22 TABS
+TAB NAME: U11 CultivationActivit>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,CultivationActivityValidator.Validate,CultivationActivityValidator.Validate,CultivationActivityValidator.Validate
+1,TC ID,TC-014,TC-329,TC-330
+2,Precondition,Isolated fixture; no database or live provider,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"WATERING, 2026-11-02, Watered north beds, optional cost",WATERING with CostVnd=0; valid date and description,WATERING with CostVnd=-1
+4,"Condition: WATERING, 2026-11-02, Watered north beds, optional cost",O,,
+5,Condition: WATERING with CostVnd=0; valid date and description,,O,
+6,Condition: WATERING with CostVnd=-1,,,O
+7,Procedure,"Validate supported types and cost 0; try HARVEST_ESTIMATE, default date, negative cost, empty description, revision 0.",Validate request,Validate request
+8,Expected return / exception,Supported values valid; invalid variants rejected.,IsValid=true,IsValid=false
+9,Confirm: Supported values valid; invalid variants rejected.,O,,
+10,Confirm: IsValid=true,,O,
+11,Confirm: IsValid=false,,,O
+12,Type (N/A/B),N,B,A
+13,Round 1 (P/F),P,Not run,Not run
+14,Run 1,CI-01,,
+15,Date 1,07/12/2026,,
+16,Round 2 (P/F),P,,
+17,Run 2,CI-04,,
+18,Date 2,08/12/2026,,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),FarmMonitoring.UnitTests.CropSeasonValidationTests.Activity_requires_known_taxonomy_date_and_description_and_keeps_cost_optional | 5778dda3-f5a5-8621-e908-a4adb846bca0 | backend-test-results-2,,
+24,Counted in Commitment,Yes,No,No
+<PARSED TEXT FOR SHEET: 16 / 22 TABS
+TAB NAME: U12 CompleteCropSeason>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,CompleteCropSeasonValidator.Validate,CompleteCropSeasonValidator.Validate,CompleteCropSeasonValidator.Validate
+1,TC ID,TC-015,TC-331,TC-332
+2,Precondition,Isolated fixture; no database or live provider,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"CompleteCropSeasonRequest(1,null,null,null,null,null); zero amounts; negative amounts",Outcome null; revision=1,YieldKg=-1; revision=1
+4,"Condition: CompleteCropSeasonRequest(1,null,null,null,null,null); zero amounts; negative amounts",O,,
+5,Condition: Outcome null; revision=1,,O,
+6,Condition: YieldKg=-1; revision=1,,,O
+7,Procedure,"Validate null and zero results, then negative amounts and invalid revision.",Validate completion request,Validate completion request
+8,Expected return / exception,Unknown and zero accepted; negative / invalid revision rejected.,IsValid=true,IsValid=false
+9,Confirm: Unknown and zero accepted; negative / invalid revision rejected.,O,,
+10,Confirm: IsValid=true,,O,
+11,Confirm: IsValid=false,,,O
+12,Type (N/A/B),B,N,A
+13,Round 1 (P/F),P,Not run,Not run
+14,Run 1,CI-01,,
+15,Date 1,07/12/2026,,
+16,Round 2 (P/F),P,,
+17,Run 2,CI-04,,
+18,Date 2,08/12/2026,,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),FarmMonitoring.UnitTests.CropSeasonValidationTests.Completion_accepts_unknown_and_zero_results_without_estimating_them | d593fcc7-7bd8-d832-fa1d-0706b6f6e127 | backend-test-results-2,,
+24,Counted in Commitment,Yes,No,No
+<PARSED TEXT FOR SHEET: 17 / 22 TABS
+TAB NAME: U13 CropFlexCalculator>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,CropFlexCalculator.Enrollment,CropFlexCalculator.Enrollment,CropFlexCalculator.Enrollment
+1,TC ID,TC-016,TC-017,TC-333
+2,Precondition,Isolated fixture,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"rental=6000000, rate=500 bps, multiplier=2","rental=0, rate=500, multiplier=2","rental=-1, terms(500,2000,2)"
+4,"Condition: rental=6000000, rate=500 bps, multiplier=2",O,,
+5,"Condition: rental=0, rate=500, multiplier=2",,O,
+6,"Condition: rental=-1, terms(500,2000,2)",,,O
+7,Procedure,"Call Enrollment with terms(500,2000,2).",Call Enrollment.,Call Enrollment.
+8,Expected return / exception,"fee=300000, limit=600000, total=6300000","fee=0, limit=0, total=0",ArgumentOutOfRangeException
+9,"Confirm: fee=300000, limit=600000, total=6300000",O,,
+10,"Confirm: fee=0, limit=0, total=0",,O,
+11,Confirm: ArgumentOutOfRangeException,,,O
+12,Type (N/A/B),N,B,A
+13,Round 1 (P/F),P,P,Not run
+14,Run 1,CI-01,CI-01,
+15,Date 1,07/12/2026,07/12/2026,
+16,Round 2 (P/F),P,P,
+17,Run 2,CI-04,CI-04,
+18,Date 2,08/12/2026,08/12/2026,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),"FarmMonitoring.UnitTests.CropFlexTests.Computes_enrollment(rental: 6000000, rate: 500, multiplier: 2, fee: 300000, limit: 600000, total: 6300000) | 816069ae-4f07-d091-630a-d13e370fc526 | backend-test-results-2","FarmMonitoring.UnitTests.CropFlexTests.Computes_enrollment(rental: 0, rate: 500, multiplier: 2, fee: 0, limit: 0, total: 0) | d96e0125-60db-b7b4-e23f-b9a0190b3f5c | backend-test-results-2",
+24,Counted in Commitment,Yes,Yes,No
+<PARSED TEXT FOR SHEET: 18 / 22 TABS
+TAB NAME: U14 CropFlexCalculator>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,CropFlexCalculator.Support,CropFlexCalculator.Support,CropFlexCalculator.Support
+1,TC ID,TC-018,TC-334,TC-335
+2,Precondition,Isolated fixture,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"old/new price=1200000/600000, costs=100000/200000, rate=5000, remaining=0","old/new 1200000/600000, costs 100000/200000, rate 5000, remaining 1800000","old price=MaximumAmountVnd, new price=0, cost=1, other cost=0, rate=5000, remaining=0"
+4,"Condition: old/new price=1200000/600000, costs=100000/200000, rate=5000, remaining=0",O,,
+5,"Condition: old/new 1200000/600000, costs 100000/200000, rate 5000, remaining 1800000",,O,
+6,"Condition: old price=MaximumAmountVnd, new price=0, cost=1, other cost=0, rate=5000, remaining=0",,,O
+7,Procedure,Call Support.,Call Support.,Call Support.
+8,Expected return / exception,support=0; payable=900000; updated=0,support=450000; payable=450000; updated=1350000,OverflowException
+9,Confirm: support=0; payable=900000; updated=0,O,,
+10,Confirm: support=450000; payable=450000; updated=1350000,,O,
+11,Confirm: OverflowException,,,O
+12,Type (N/A/B),B,N,A
+13,Round 1 (P/F),P,Not run,Not run
+14,Run 1,CI-01,,
+15,Date 1,07/12/2026,,
+16,Round 2 (P/F),P,P,
+17,Run 2,CI-04,CI-04,
+18,Date 2,08/12/2026,08/12/2026,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),"FarmMonitoring.UnitTests.CropFlexTests.Limits_support(remaining: 0, support: 0, payable: 900000, updated: 0) | 168425fd-8430-f8e9-ed15-6b54cebb322d | backend-test-results-2","FarmMonitoring.UnitTests.CropFlexTests.Limits_support(remaining: 1800000, support: 450000, payable: 450000, updated: 1350000) | 46c1d720-14dc-4e27-d466-a76a48bbdb5b | backend-test-results-2",
+24,Counted in Commitment,Yes,No,No
+<PARSED TEXT FOR SHEET: 19 / 22 TABS
+TAB NAME: U15 MissionValidator>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,MissionValidator.Validate,MissionValidator.Validate,MissionValidator.Validate
+1,TC ID,TC-019,TC-020,TC-336
+2,Precondition,Isolated fixture,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"sensor 5, waypoint 2, sequence 1; optional legacy IDs","sensor=5, waypoint=99, sequence=1","sensor=5, waypoint=2, sequence=0"
+4,"Condition: sensor 5, waypoint 2, sequence 1; optional legacy IDs",O,,
+5,"Condition: sensor=5, waypoint=99, sequence=1",,O,
+6,"Condition: sensor=5, waypoint=2, sequence=0",,,O
+7,Procedure,"Validate Plan fixture, including matching and conflicting IDs.",Validate Plan fixture.,Validate Plan fixture.
+8,Expected return / exception,Matching assignments valid; conflicting IDs rejected.,IsValid=false,IsValid=false
+9,Confirm: Matching assignments valid; conflicting IDs rejected.,O,,
+10,Confirm: IsValid=false,,O,
+11,Confirm: IsValid=false,,,O
+12,Type (N/A/B),N,A,B
+13,Round 1 (P/F),P,P,Not run
+14,Run 1,CI-01,CI-01,
+15,Date 1,07/12/2026,07/12/2026,
+16,Round 2 (P/F),P,P,P
+17,Run 2,CI-04,CI-04,CI-04
+18,Date 2,08/12/2026,08/12/2026,08/12/2026
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),FarmMonitoring.UnitTests.MissionTargetValidationTests.Explicit_assignments_allow_omitted_legacy_ids_but_reject_conflicting_sets | a036a001-2500-b31b-a1a2-16ef6be27270 | backend-test-results-2,"FarmMonitoring.UnitTests.MissionTargetValidationTests.Invalid_identity_or_mapping_is_rejected(sensor: 5, waypoint: 99, sequence: 1) | f9cddcc3-898a-f7bd-ba94-c1897c22b3e5 | backend-test-results-2","FarmMonitoring.UnitTests.MissionTargetValidationTests.Invalid_identity_or_mapping_is_rejected(sensor: 5, waypoint: 2, sequence: 0) | 6ce7ff67-8048-080c-6414-0e0c7dc96e36 | backend-test-results-2"
+24,Counted in Commitment,Yes,Yes,No
+<PARSED TEXT FOR SHEET: 20 / 22 TABS
+TAB NAME: U16 CreateCropConditio>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,CreateCropConditionValidator.Validate,CreateCropConditionValidator.Validate,CreateCropConditionValidator.Validate
+1,TC ID,TC-022,TC-337,TC-338
+2,Precondition,Isolated fixture,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"FarmId=1, ZoneId=2, Tomato, Leaves turning yellow, sensor=[3]",Valid intake; SensorChannelIds=1..51,"Valid intake with Crop="" """
+4,"Condition: FarmId=1, ZoneId=2, Tomato, Leaves turning yellow, sensor=[3]",O,,
+5,Condition: Valid intake; SensorChannelIds=1..51,,O,
+6,"Condition: Valid intake with Crop="" """,,,O
+7,Procedure,"Validate fixture; omit optional zone/sensors; vary missing scope, blank/oversize crop/description and duplicate/excess sensor refs.",Validate intake.,Validate intake.
+8,Expected return / exception,Valid fixture and optional values accepted; invalid input rejected.,IsValid=false,IsValid=false
+9,Confirm: Valid fixture and optional values accepted; invalid input rejected.,O,,
+10,Confirm: IsValid=false,,O,
+11,Confirm: IsValid=false,,,O
+12,Type (N/A/B),N,B,A
+13,Round 1 (P/F),P,Not run,Not run
+14,Run 1,CI-01,,
+15,Date 1,07/12/2026,,
+16,Round 2 (P/F),P,,
+17,Run 2,CI-04,,
+18,Date 2,08/12/2026,,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),FarmMonitoring.UnitTests.CropSupportValidationTests.Intake_requires_scope_crop_symptoms_and_bounded_distinct_sensor_references | f7447d6d-b983-2fe6-fa52-b44a595d90a2 | backend-test-results-2,,
+24,Counted in Commitment,Yes,No,No
+<PARSED TEXT FOR SHEET: 21 / 22 TABS
+TAB NAME: U17 CropConsultationVa>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,CropConsultationValidator.Validate,CropConsultationValidator.Validate,CropConsultationValidator.Validate
+1,TC ID,TC-023,TC-339,TC-340
+2,Precondition,Isolated fixture,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"revision=1, Inspect leaf undersides; variants 0, int.MaxValue, blank, 4001 chars","revision=1, content=""Inspect leaf undersides""","revision=0, valid content"
+4,"Condition: revision=1, Inspect leaf undersides; variants 0, int.MaxValue, blank, 4001 chars",O,,
+5,"Condition: revision=1, content=""Inspect leaf undersides""",,O,
+6,"Condition: revision=0, valid content",,,O
+7,Procedure,Validate fixture and each variant.,Validate request.,Validate request.
+8,Expected return / exception,Valid baseline; invalid revisions/content rejected.,IsValid=true,IsValid=false
+9,Confirm: Valid baseline; invalid revisions/content rejected.,O,,
+10,Confirm: IsValid=true,,O,
+11,Confirm: IsValid=false,,,O
+12,Type (N/A/B),A,N,B
+13,Round 1 (P/F),P,Not run,Not run
+14,Run 1,CI-01,,
+15,Date 1,07/12/2026,,
+16,Round 2 (P/F),P,,
+17,Run 2,CI-04,,
+18,Date 2,08/12/2026,,
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),FarmMonitoring.UnitTests.CropSupportValidationTests.Communication_requires_content_and_current_revision | 367929c6-0729-3d19-f128-d166f1b5bc90 | backend-test-results-2,,
+24,Counted in Commitment,Yes,No,No
+<PARSED TEXT FOR SHEET: 22 / 22 TABS
+TAB NAME: U18 LoginRequestValida>
+index,Condition / assertion,UTCID01,UTCID02,UTCID03
+0,Function,LoginRequestValidator.Validate,LoginRequestValidator.Validate,LoginRequestValidator.Validate
+1,TC ID,TC-024,TC-025,TC-341
+2,Precondition,Isolated fixture,Isolated fixture,Isolated fixture
+3,Input / selected test condition,"email=""  ADMIN@example.com "", password=""valid-password""","email=""not-an-email"", password=""password""","email=user@example.com, password="""""
+4,"Condition: email=""  ADMIN@example.com "", password=""valid-password""",O,,
+5,"Condition: email=""not-an-email"", password=""password""",,O,
+6,"Condition: email=user@example.com, password=""""",,,O
+7,Procedure,Validate LoginRequest.,Validate LoginRequest.,Validate login request.
+8,Expected return / exception,"IsValid=true (validation only, not authentication success).",IsValid=false,IsValid=false
+9,"Confirm: IsValid=true (validation only, not authentication success).",O,,
+10,Confirm: IsValid=false,,O,
+11,Confirm: IsValid=false,,,O
+12,Type (N/A/B),N,A,B
+13,Round 1 (P/F),P,P,Not run
+14,Run 1,CI-01,CI-01,
+15,Date 1,07/12/2026,07/12/2026,
+16,Round 2 (P/F),P,P,P
+17,Run 2,CI-04,CI-04,CI-04
+18,Date 2,08/12/2026,08/12/2026,08/12/2026
+19,Round 3 (P/F),,,
+20,Run 3,,,
+21,Date 3,,,
+22,Defect ID,,,
+23,Evidence (TRX test name / ID),FarmMonitoring.UnitTests.AuthValidationTests.Login_accepts_valid_email_with_outer_whitespace | 497e0026-5593-8dda-ee93-cd0d78317d34 | backend-test-results-2,"FarmMonitoring.UnitTests.AuthValidationTests.Login_rejects_missing_or_invalid_credentials(email: ""not-an-email"", password: ""password"") | bb83e385-114a-5268-d192-d654286612c3 | backend-test-results-2","FarmMonitoring.UnitTests.AuthValidationTests.Login_rejects_missing_or_invalid_credentials(email: ""user@example.com"", password: """") | d90cabfc-f912-b756-a5cd-449bbff3498d | backend-test-results-2"
+24,Counted in Commitment,Yes,Yes,No
