@@ -132,7 +132,7 @@
     "tc": "TC-221",
     "after": 149,
     "anchor": "    await expect(notifications.locator('.notification-row[data-unread=true]')).toHaveCount(0)",
-    "code": "    await page.getByRole('link', { name: 'Crop seasons', exact: true }).click()\n    for (const [name, zero] of [['R5 unknown outcome', false], ['R5 actual zero', true]]) {\n      await page.getByRole('button', { name: 'Create season', exact: true }).click()\n      await page.getByRole('combobox', { name: 'Farm', exact: true }).selectOption(String(farm.id))\n      await page.getByLabel('Season name', { exact: true }).fill(name)\n      await page.getByLabel('Crop', { exact: true }).fill('Rice')\n      await page.getByRole('button', { name: 'Save season', exact: true }).click()\n      await page.getByRole('button', { name: 'Complete season', exact: true }).click()\n      if (zero) await page.getByLabel('Yield (kg)', { exact: true }).fill('0')\n      const completed = page.waitForResponse(r => r.request().method() === 'POST' && /\\/api\\/crop-seasons\\/\\d+\\/complete$/.test(r.url()))\n      await page.getByRole('button', { name: 'Confirm completion' }).click()\n      const completion = await completed\n      expect(completion.ok(), await completion.text()).toBeTruthy()\n      const result = (await completion.json()).data\n      expect(result.status).toBe('COMPLETED')\n      expect(result.yieldKg).toBe(zero ? 0 : null)\n      expect(result.totalCostVnd).toBeNull()\n      const persisted = await request.get(api + '/api/crop-seasons/' + result.id, { headers: { Authorization: 'Bearer ' + ownerAuth.accessToken } })\n      expect(persisted.ok()).toBeTruthy()\n      expect((await persisted.json()).data.yieldKg).toBe(zero ? 0 : null)\n    }",
+    "code": "    await page.getByRole('link', { name: 'Crop seasons', exact: true }).click()\n    for (const [name, zero] of [['R5 unknown outcome', false], ['R5 actual zero', true]]) {\n      await page.getByRole('button', { name: 'Create season', exact: true }).click()\n      await page.getByRole('combobox', { name: 'Farm', exact: true }).selectOption(String(farm.id))\n      await page.getByLabel('Season name', { exact: true }).fill(name)\n      await page.getByLabel('Crop', { exact: true }).fill('Rice')\n      await page.getByRole('button', { name: 'Save season', exact: true }).click()\n      await page.getByRole('button', { name: 'Complete season', exact: true }).click()\n      if (zero) await page.getByLabel('Yield (kg)', { exact: true }).fill('0')\n      const completed = page.waitForResponse(r => r.request().method() === 'POST' && /\\/api\\/crop-seasons\\/\\d+\\/complete$/.test(r.url()))\n      await page.getByRole('button', { name: 'Confirm completion' }).click()\n      const completion = await completed\n      expect(completion.ok(), await completion.text()).toBeTruthy()\n      const result = (await completion.json()).data\n      expect(result.status).toBe('COMPLETED')\n      expect(result.yieldKg).toBe(zero ? 0 : null)\n      expect(result.totalCostVnd).toBeNull()\n      const persisted = await request.get(api + '/api/crop-seasons/' + result.id, { headers: { Authorization: 'Bearer ' + ownerAuth.accessToken } })\n      expect(persisted.ok()).toBeTruthy()\n      expect((await persisted.json()).data.yieldKg).toBe(zero ? 0 : null)\n    }\n    const scopePath = api + '/api/crop-seasons/' + detail.cropSeasonId\n    const scopeHeaders = { Authorization: 'Bearer ' + ownerAuth.accessToken }\n    expect((await request.get(scopePath, { headers: scopeHeaders })).ok()).toBeTruthy()\n    const revoke = await request.delete(api + '/api/farms/' + farm.id + '/members/' + owner.id, { headers: { Authorization: 'Bearer ' + admin.accessToken } })\n    expect(revoke.ok(), await revoke.text()).toBeTruthy()\n    expect([403,404]).toContain((await request.get(scopePath, { headers: scopeHeaders })).status())\n    await page.goto('/app/crop-seasons')\n    await expect(page.getByRole('heading', { name: 'Crop seasons', exact: true })).toBeVisible()\n    await expect(page.getByText('Browser autumn', { exact: true })).toHaveCount(0)\n    console.log('REPORT5_TC_PASS TC-246')",
     "when": null
   },
   {
@@ -215,5 +215,22 @@
     "code": "",
     "when": null,
     "evidenceOnly": true
+  },
+  {
+    "path": "e2e/crop-support.spec.js",
+    "tc": "TC-246",
+    "after": 149,
+    "anchor": "    await expect(notifications.locator('.notification-row[data-unread=true]')).toHaveCount(0)",
+    "code": "",
+    "when": null,
+    "evidenceOnly": true
+  },
+  {
+    "path": "e2e/crop-support.spec.js",
+    "tc": "TC-249",
+    "after": 128,
+    "anchor": "    await expect(notifications.getByRole('listitem').first()).toBeVisible()",
+    "when": null,
+    "code": "    const engineerNoticeAuth = await post('/api/auth/login', { email: 'browser-engineer@example.com', password })\n    const ownerFeedResponse = await request.get(api + '/api/notifications?feed=true', { headers: { Authorization: 'Bearer ' + ownerAuth.accessToken } })\n    const engineerFeedResponse = await request.get(api + '/api/notifications?feed=true', { headers: { Authorization: 'Bearer ' + engineerNoticeAuth.accessToken } })\n    expect(ownerFeedResponse.ok()).toBeTruthy()\n    expect(engineerFeedResponse.ok()).toBeTruthy()\n    const ownerFeedRows = (await ownerFeedResponse.json()).data.items\n    const engineerFeedRows = (await engineerFeedResponse.json()).data.items\n    expect(ownerFeedRows.length).toBeGreaterThan(0)\n    expect(engineerFeedRows.length).toBeGreaterThan(0)\n    expect(engineerFeedRows.filter(row => ownerFeedRows.some(mine => mine.id === row.id))).toEqual([])\n    const shownNotices = await notifications.locator('.notification-row').count()\n    expect(shownNotices).toBeGreaterThan(0)\n    for (const item of ownerFeedRows.slice(0, shownNotices)) {\n      await expect(notifications.locator('.notification-row').filter({ hasText: item.subject }).first()).toBeVisible()\n    }\n    const dashboard = await ownerUi.context.newPage()\n    await dashboard.goto('/app/dashboard')\n    await expect(dashboard).toHaveURL(/\\/app\\/dashboard$/)\n    await expect(dashboard.getByText('Browser rice farm', { exact: true }).first()).toBeVisible()\n    await dashboard.close()"
   }
 ]
