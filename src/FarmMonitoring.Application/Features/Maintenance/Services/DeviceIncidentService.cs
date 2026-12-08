@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FarmMonitoring.Application.Common;
+using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
@@ -30,6 +31,7 @@ internal sealed class DetectedAtConverter : JsonConverter<DateTimeOffset>
     public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value);
 }
+public sealed record EligibleIncidentAssignment(int Id, string Code, string Name);
 public sealed record ReportableContract(int Id, int FarmId, string FarmName, string Status, int? ElectronicRentalId);
 public sealed record ReportableDevice(int Id, string Name, string? Sku, string Serial, string Status, int FarmId, string FarmName,
     int? ZoneId, string? ZoneName, string Kind, int? UavId, int? GatewayId, int? SensorNodeId, string? InstallationLocation);
@@ -65,7 +67,7 @@ public sealed class CreateDeviceIncidentValidator : AbstractValidator<CreateDevi
         });
     }
 }
-public sealed class DeviceIncidentService(IDeviceIncidentRepository repository, ICurrentUser current, TimeProvider clock,
+public sealed class DeviceIncidentService(IDeviceIncidentRepository repository, ICurrentUser current, TimeProvider clock, FarmAccessService access,
     IValidator<PageQuery> pages, IValidator<CreateDeviceIncidentRequest> creates)
 {
     private int Actor => current.UserId ?? throw new AuthException("Vui lòng đăng nhập.");
@@ -75,6 +77,12 @@ public sealed class DeviceIncidentService(IDeviceIncidentRepository repository, 
         return await repository.ListAsync(Actor, query, ct);
     }
     public Task<DeviceIncidentDetail> GetAsync(int id, CancellationToken ct) => repository.GetAsync(id, Actor, ct);
+    public async Task<PagedResult<EligibleIncidentAssignment>> EligibleAssignmentsAsync(int id, PageQuery query, CancellationToken ct)
+    {
+        await access.EnsureAdministratorAsync(ct);
+        await pages.ValidateAndThrowAsync(query, ct);
+        return await repository.EligibleAssignmentsAsync(id, query, ct);
+    }
     public async Task<PagedResult<ReportableContract>> ReportableContractsAsync(PageQuery query, CancellationToken ct)
     {
         await pages.ValidateAndThrowAsync(query, ct);

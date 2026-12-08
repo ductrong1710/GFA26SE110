@@ -79,9 +79,7 @@ public sealed class ServiceJobRepository(AppDbContext db) : IServiceJobRepositor
             {
                 assignmentId = incident.RentalDeviceAssignmentId ?? request.RentalDeviceAssignmentId ??
                     throw new BusinessRuleException("Xác định thiết bị gặp sự cố tại nông trại trước khi tạo công việc dịch vụ.");
-                if (!await ReportableRentalEquipment.UnclaimedLegacyDevices(db).AnyAsync(x => x.Id == assignmentId &&
-                        x.Contract.FarmId == incident.FarmId && x.Contract.Status != RentalStatus.ENDED &&
-                        !db.Set<ElectronicRental>().Any(r => r.RentalContractId == x.ContractId), ct))
+                if (!await ReportableRentalEquipment.EligibleServiceAssignments(db, incident.FarmId).AnyAsync(x => x.Id == assignmentId, ct))
                     throw new BusinessRuleException("Chọn thiết bị hiện thuộc nông trại đã báo sự cố.");
             }
             job = new() { Incident = incident, IncidentId = id, RentalDeviceAssignmentId = assignmentId, Type = Enum.Parse<ServiceJobType>(request.Type), CreatedAt = now };

@@ -209,6 +209,32 @@ Tại thời điểm MF03-06, form chỉ giữ khóa trong lần mở hiện t�
 
 Checkout Backend lúc rà soát còn có thay đổi B9.8 đang làm. `InstallationJobRepository.PlanFieldTripAsync` đã tách phần định tuyến dùng chung và được `RentalRetrievalRepository` gọi. `TechnicianCalendar` hiện cũng xét chuyến thu hồi và chuyến đã rời HQ chưa về. Khi triển khai MF03, dùng điểm vào lập tuyến này và mở rộng điều phối chung để kiểm cả lắp đặt, chuyển cây, thu hồi và công việc dịch vụ. `OperationsRepository.CalendarAsync` hiện chỉ trả hai nhóm lắp đặt/dịch vụ, nên giao diện lịch phải đồng bộ với các nguồn xung đột mà Backend kiểm. [Lập tuyến dùng chung](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationJobRepository.cs#L159-L202) · [Lập lịch thu hồi](../../src/FarmMonitoring.Infrastructure/Repositories/Rentals/RentalRetrievalRepository.cs#L162-L223) · [Lịch KTV](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/TechnicianCalendar.cs#L10-L63) · [API lịch hiện tại](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/OperationsRepository.cs#L31-L59)
 
+<a id="mf03-09"></a>
+
+#### MF03-09 · Tra cứu thiết bị để giao việc · `IMPLEMENTED`
+
+**Tác nhân và tiền điều kiện.** Quản trị viên đang hoạt động xử lý sự cố `OPEN` mà chủ vườn đã báo theo nông trại. Hồ sơ cần xác định thiết bị và chưa có công việc. Nông trại được lấy từ hồ sơ.
+
+1. Quản trị viên đọc danh mục phân trang từ `GET /api/device-incidents/{id}/eligible-assignments`. Mỗi dòng có ID lượt cấp thiết bị, mã và tên. Danh mục chỉ đọc, không giữ chỗ thiết bị.
+2. Backend lọc theo nông trại, lượt cấp chưa giải phóng, thiết bị chưa trả, hợp đồng giấy chưa `ENDED` và tài sản không có liên kết MF01 chồng lấn. Hợp đồng giấy `EXPIRED` vẫn được xét theo các điều kiện này. Backend đếm sau khi lọc rồi sắp ID tăng dần và lấy trang yêu cầu.
+3. Sau khi xác định đúng thiết bị, quản trị viên gửi ID ở trường `rentalDeviceAssignmentId` cùng thông tin giao việc hiện hành. Backend kiểm lại quyền, thiết bị và lịch, sau đó lưu liên kết trên công việc. Hồ sơ chủ vườn giữ nguyên triệu chứng và nguồn báo ban đầu.
+
+| Tình huống | Phản hồi, người xử lý và bước tiếp theo | Tác động dữ liệu |
+|---|---|---|
+| Chưa có ứng viên | `200` với danh sách rỗng và tổng 0. Quản trị viên kiểm tra bàn giao hoặc thu hồi của nông trại và tra cứu lại. | Hồ sơ tiếp tục mở. |
+| Hồ sơ đã biết thiết bị, đã có công việc hoặc đã đóng | `200` với danh sách rỗng và tổng 0. Quản trị viên xem thiết bị, công việc hoặc kết quả đã ghi trên hồ sơ. | Chỉ đọc. |
+| Trang vượt trang cuối | `200` với danh sách rỗng và tổng sau lọc. Quản trị viên quay về trang hợp lệ. | Chỉ đọc. |
+| Trang hoặc kích thước ngoài phạm vi | `400` “Dữ liệu chưa hợp lệ.” Bên gọi sửa tham số theo hợp đồng API rồi tải lại. | Chỉ đọc. |
+| Thiếu đăng nhập hoặc quyền | `401` “Vui lòng đăng nhập.” Chủ vườn gặp `403` “Cần quyền quản trị viên.” KTV gặp `403` “Bạn không có quyền thực hiện thao tác này.” Người dùng đăng nhập lại hoặc chuyển hồ sơ cho quản trị viên. | Không cung cấp danh mục. |
+| Mã hồ sơ không tồn tại | `404` “Không tìm thấy sự cố thiết bị.” Quản trị viên mở lại danh sách sự cố. | Chỉ đọc. |
+| Thiết bị hết điều kiện sau khi tải | POST trả `422` “Chọn thiết bị hiện thuộc nông trại đã báo sự cố.” Quản trị viên tải lại danh mục và chọn lại. | Không tạo công việc. |
+| Quản trị viên khác đã tạo công việc | POST trả `409` “Sự cố này đã có công việc dịch vụ.” Quản trị viên mở lại hồ sơ để xem công việc hiện có. | Giữ công việc đã tạo. |
+
+**Kiểm chứng ngày 08/12/2026 · `TESTED`.** Hai nhóm `DeviceIncidentTests` và `OperationalWorkflowTests` đạt 13/13 ca trên API thật trong test host, PostgreSQL tạm và TestMailbox. Bốn ca mới kiểm quyền và lỗi tham số, hai nông trại và tổng sau lọc, hồ sơ có thiết bị giấy/điện tử hoặc đã đóng, và việc trả thiết bị giữa GET và POST. Khi đổi sang ứng viên còn hợp lệ, POST trả `201`, công việc liên kết đúng lượt cấp và giữ nguồn báo ban đầu. [Kiểm thử tích hợp MF03-09](../../tests/FarmMonitoring.IntegrationTests/Maintenance/DeviceIncidentTests.EligibleAssignments.cs)
+
+**Bàn giao MF03-10 · `PENDING`.** Frontend tải danh mục khi quản trị viên mở phần giao việc trên sự cố chưa rõ thiết bị. Kiểm tra trên trình duyệt việc chọn thiết bị, danh mục rỗng và chọn lại sau lỗi `422` trong khi giữ ghi chú. [Hợp đồng API](../api/API.md#service-job-assignment-and-start)
+
+
 ### 6.3. KTV và Admin chuẩn bị thiết bị
 
 1. KTV đề xuất các dòng SKU và lượng cần dùng, lượng dự phòng có lý do, và vật tư nếu có trong danh mục hiện hành. Gắn yêu cầu với đúng chuyến, HQ/kho và người nhận. Nếu chỉ kiểm tra hoặc sửa tại chỗ không cần thiết bị, lưu xác nhận không cần cấp để công tác đi tiếp. Không tạo xuất kho giả cho trường hợp này.

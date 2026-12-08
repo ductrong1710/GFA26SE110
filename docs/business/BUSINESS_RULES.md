@@ -33,6 +33,8 @@ MF03 đọc serial từ liên kết lắp đặt của hợp đồng điện t�
 
 Nhánh hợp đồng giấy cho phép báo thiết bị sau bàn giao đã duyệt kể cả khi hợp đồng còn `DRAFT` đến ngày bắt đầu, hoặc đã hết hạn nhưng thiết bị chưa trả. Hợp đồng đã `ENDED`, thiết bị đã trả, allocation đã giải phóng và thiết bị thuộc liên kết MF01 đều bị loại. Nhánh này không cấp quyền vận hành trước ngày bắt đầu thuê.
 
+Khi quản trị viên xác định thiết bị cho sự cố báo theo nông trại, danh mục và lệnh giao việc dùng chung điều kiện đối với lượt cấp của hợp đồng giấy tại nông trại đó. Thiết bị được xác định sau nằm trên công việc để bảo toàn nội dung chủ vườn đã báo. [MF03-09](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-09)
+
 MF03-04 cho phép chủ vườn ghi Zone quan sát, thời điểm phát hiện, loại triệu chứng và tác động khi báo theo Farm, assignment giấy hoặc serial điện tử. Zone quan sát phải thuộc Farm xác định từ nguồn đã kiểm quyền. Việc chọn Zone chỉ ghi nhận nơi có triệu chứng. Backend lưu thời điểm phát hiện theo UTC và tự ghi thời điểm nhận báo cáo. Người báo còn quyền Farm và Admin đọc được thông tin này trong chi tiết sự cố. [Quy trình và ngoại lệ](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-04)
 
 MF03-05 cho phép chủ vườn gửi lại cùng báo cáo bằng khóa tùy chọn. Một người báo và một khóa chỉ tạo một hồ sơ cùng một bộ thông báo Admin. Hệ thống kiểm lại quyền và phạm vi trước khi trả hồ sơ cũ. Dùng lại khóa cho nội dung khác trả `409`. [Quy trình gửi lại](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-05)

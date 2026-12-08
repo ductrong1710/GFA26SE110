@@ -32,6 +32,10 @@ internal static class ReportableRentalEquipment
                select assignment;
     }
 
+    internal static IQueryable<RentalDeviceAssignment> EligibleServiceAssignments(AppDbContext db, int farmId) =>
+        UnclaimedLegacyDevices(db).Where(x => x.Contract.FarmId == farmId && x.Contract.Status != RentalStatus.ENDED &&
+            !db.Set<ElectronicRental>().Any(r => r.RentalContractId == x.ContractId));
+
     internal sealed class ElectronicDevice
     {
         public int ElectronicRentalId { get; init; }

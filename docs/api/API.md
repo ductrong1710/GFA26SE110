@@ -1394,6 +1394,19 @@ The owner and administrator detail reads, evidence, and retry behavior were veri
 Comparison uses the report source (Farm, assignment or contract/stock serial), Mission, trimmed description, observed Zone, detection instant in UTC at microsecond precision, symptom code, trimmed impact and ordered images. Blank impact is equivalent to null. An omitted or null image list is equivalent to an empty list. Each image is compared by its validated media type and decoded bytes. For equipment reports, a supplied Farm or installation Zone must still match the selected source.
 
 ### Service job assignment and start
+
+**MF03-09 · Danh mục thiết bị cho sự cố chưa xác định thiết bị**
+
+`GET /api/device-incidents/{id}/eligible-assignments?page=1&pageSize=20` yêu cầu quyền quản trị viên hiện tại. Backend lấy nông trại từ sự cố. `page` mặc định 1, phạm vi 1–21.474.836. `pageSize` mặc định 20, phạm vi 1–100. Các dòng được sắp theo ID lượt cấp thiết bị tăng dần.
+
+```json
+{"success":true,"data":[{"id":42,"code":"GW-01","name":"Cổng kết nối"}],"pagination":{"page":1,"pageSize":20,"totalItems":1,"totalPages":1}}
+```
+
+Danh mục dùng khi sự cố `OPEN`, chưa rõ thiết bị và chưa có công việc. Thiếu ứng viên hoặc hồ sơ đã xác định thiết bị, đã có công việc hay đã đóng thì trả `200`, `data: []`, `totalItems: 0`. Trang vượt trang cuối cũng có mảng rỗng nhưng giữ tổng sau lọc. Lỗi phân trang trả `400`, thiếu đăng nhập `401`, thiếu quyền `403`, mã sự cố không tồn tại `404`.
+
+Khi tạo công việc cho hồ sơ chưa biết thiết bị, gửi giá trị `data[].id` trong `rentalDeviceAssignmentId` của lệnh POST bên dưới. Lệnh tạo kiểm lại điều kiện ngay lúc ghi. Nếu thiết bị vừa được trả, phản hồi `422` cho phép tải lại và chọn thiết bị khác. [Luồng và ngoại lệ MF03-09](../business/MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-09)
+
 `POST /api/device-incidents/{id}/jobs` creates one service job per incident for an Administrator: type MAINTENANCE/REPAIR, active technicianId, future scheduledAt, required note<=2000, expectedRevision0. `GET /api/service-jobs` and `GET /{id}` are scoped to Admin, currently assigned Technician, or linked current FarmOwner. Detail supplies incident description/image evidence and installation location, not unrestricted farm/rental records. Engineer access denied. `POST /{id}/assignment` requires Admin and current expectedRevision, retains service type and assignment history, resets to ASSIGNED; `POST /{id}/start` requires assigned active Technician/current revision and transitions ASSIGNED->IN_PROGRESS. Assignment/reschedule notifies technician and eligible linked owner. There is no arbitrary status PATCH; reports and acceptance use the dedicated actions below.
 
 ### Independent service jobs
