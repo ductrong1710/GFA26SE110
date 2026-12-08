@@ -2956,7 +2956,7 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm l�
 
 #### MF01-UC-028-A01 · Luồng thay thế
 
-- **Triệu chứng tại một Zone.** Với cả ba nguồn báo, API cho phép chủ vườn ghi nơi quan sát, thời điểm phát hiện, mã triệu chứng và tác động. Ví dụ, UAV dùng chung bị mất dữ liệu ở Zone B thì Admin thấy Zone B trong chi tiết sự cố, cùng phạm vi lắp đặt cấp Farm của UAV. Backend từ chối Zone ngoài Farm của sự cố trước khi ghi hồ sơ hay thông báo. Phần nhập trên giao diện thuộc MF03-06. [Trường, ngoại lệ và kiểm chứng MF03-04](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-04)
+- **Triệu chứng tại một Zone.** Với cả ba nguồn báo, chủ vườn có thể chọn khu vực quan sát theo Farm, nhập giờ phát hiện theo giờ Việt Nam, chọn loại triệu chứng và ghi tác động. Ví dụ, khi UAV dùng chung mất dữ liệu ở Zone B, Admin thấy mã của Zone B trong chi tiết sự cố và phạm vi lắp đặt cấp Farm của UAV. Backend từ chối Zone ngoài Farm trước khi ghi hồ sơ hay thông báo. [Form, ngoại lệ và bằng chứng MF03-06](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-06)
 
 - **Thiết bị thuộc hợp đồng giấy.** Dùng assignment đã bàn giao, chưa trả, hợp đồng chưa `ENDED` và không trùng thiết bị do MF01 quản lý. Thiết bị giấy có thể báo ngay khi đã bàn giao dù kỳ thuê bắt đầu ngày hôm sau, hoặc sau hết hạn khi còn chờ trả. Giữ quy trình thay thiết bị legacy.
 - **Chưa xác định thiết bị.** Chủ vườn chọn “Chưa xác định thiết bị”, chọn Farm đang hoạt động thuộc quyền hoặc dùng Farm của Mission do mình lập, nhập mô tả và gửi. Hệ thống trả mã hồ sơ `OPEN` để chủ vườn và Admin tra cứu. Admin phải xác định assignment hợp lệ của Farm trước khi tạo công việc qua nhánh này. Trường nhập, lỗi và bằng chứng thuộc [MF03-02](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#61-farmowner-báo-và-theo-dõi).
@@ -2965,7 +2965,7 @@ Hủy trước kích hoạt tạo yêu cầu và snapshot serial. B9.8 kiểm l�
 
 #### MF01-UC-028-E01 · Luồng ngoại lệ
 
-- **Mất phản hồi sau khi gửi báo cáo có khóa.** Chủ vườn gửi lại cùng nội dung và `clientRequestId`. Nếu quyền và nguồn báo còn hợp lệ, API trả hồ sơ cũ. Cùng khóa nhưng thay đổi nội dung trả `409` để chủ vườn đối chiếu trước khi gửi báo cáo riêng. [MF03-05 và bằng chứng](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-05)
+- **Mất phản hồi sau khi gửi báo cáo.** Chủ vườn giữ form đang mở và gửi lại cùng nội dung, kể cả ảnh. Form dùng lại khóa. Nếu hồ sơ đã được ghi và nguồn báo còn đủ quyền, biên nhận hiện đúng mã cũ. Khi nhận `409`, chủ vườn đối chiếu danh sách trước khi sửa và gửi báo cáo riêng. [Hành vi API](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-05) · [Kiểm chứng trên form](MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-06)
 - **Mất phản hồi hoặc báo lỗi thiết bị.** Chủ vườn vẫn báo được thiết bị còn thuộc hợp đồng. Mất kết nối không thu hồi quyền của thiết bị khác. Nếu danh sách cũ đã hết quyền hoặc serial đã thu hồi, tải lại hợp đồng và chọn phạm vi còn đủ điều kiện. Backend từ chối yêu cầu sai quyền hoặc sai thiết bị.
 - **Lịch bận hoặc phiên bản đã thay đổi.** Admin chọn lịch/KTV khả dụng. Khi gặp xung đột revision, người thao tác tải lại hồ sơ và xác minh đúng báo cáo hiện hành trước khi gửi lại. Quyết định chưa hợp lệ không ghi đè lịch sử.
 - **Thiếu chữ ký hoặc kiểm tra không đạt.** KTV bổ sung bằng chứng bắt buộc. Báo cáo có cờ không đạt vẫn được nộp để lưu hiện trạng. Admin trả báo cáo kèm lý do để công việc sang `REWORK`. KTV xử lý và nộp revision mới, chủ hợp đồng xác nhận lại revision đó. Sự cố vẫn mở cho đến lần duyệt đủ điều kiện.
