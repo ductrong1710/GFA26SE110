@@ -2006,6 +2006,12 @@ Revision, thiết bị, vị trí, cấu hình, kết quả, sự cố và bằn
 4. Owner mở bản đã duyệt từ thông báo.
 5. Owner nghiệm thu hoặc phản ánh.
 
+##### Tra cứu báo cáo từ màn Nông trại và khu vực
+
+Admin dùng trang này để chọn nông trại từ bảng có phân trang, xem ranh giới/Zone và mở hồ sơ khảo sát của AE. Thẻ **Báo cáo lắp đặt của KTV** dẫn sang danh sách báo cáo lắp đặt có phân trang; bộ lọc được điền theo tên nông trại. Admin mở chi tiết báo cáo để kiểm revision, bằng chứng và basis rồi mới duyệt hoặc yêu cầu chỉnh sửa theo các bước trên. Trang nông trại chỉ trình bày dữ liệu và lối vào báo cáo; không tạo/sửa nông trại, Zone hoặc quyền thành viên từ màn này. Quyền API `ManageFarms` hiện hành không bị thay đổi bởi bố cục Frontend này.
+
+**Tình trạng thiết kế.** Màn tra cứu Frontend được thiết kế read-only theo nông trại và liên kết đến luồng báo cáo có sẵn. Việc dùng bộ lọc nông trại qua tên dựa vào tham số tìm kiếm của danh sách báo cáo; kết quả lọc với dữ liệu sản xuất chưa được xác minh trong task này.
+
 ##### Luồng thay thế 20.1 · Duyệt khi KTV đang về
 
 Có thể duyệt trước xác nhận về trụ sở, không hoàn kho ở thao tác duyệt.
