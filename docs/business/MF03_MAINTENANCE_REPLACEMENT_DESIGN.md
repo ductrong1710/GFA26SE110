@@ -95,7 +95,11 @@ Sự cố, chuyến, vòng nghiệm thu và kho có vòng đời riêng. Chuyế
 
 **Bằng chứng MF03-02 · TESTED ngày 08/12/2026.** FE `tests/device-incidents.test.jsx` đạt 17/17 ca với API fixture, gồm Mission và đổi nguồn thiết bị. FE `e2e/farm-incident.spec.js` đạt 1/1 trên Edge 1440/768/390 px, API thật, PostgreSQL tạm và SMTP loopback. Chủ vườn không có hợp đồng nhận mã sau POST 201, Admin đọc cùng hồ sơ `OPEN` và ảnh. Thu hồi membership sau khi mở form khiến yêu cầu tiếp theo bị từ chối và số hồ sơ vẫn là ba. Riêng lỗi tải danh mục 503 dùng phản hồi mô phỏng. Chưa kiểm Mission qua Edge trong bước này.
 
-API hiện từ chối `zoneId` khi thiếu cặp `rentalContractId`–`stockSerialId`. Trường `reportedZoneId` để ghi Zone quan sát còn `PENDING` ở MF03-03/04. [Validator yêu cầu hiện tại](../../src/FarmMonitoring.Application/Features/Maintenance/Services/DeviceIncidentService.cs#L7-L29) · [Nhánh báo theo Farm](../../src/FarmMonitoring.Infrastructure/Repositories/Maintenance/DeviceIncidentRepository.cs#L103-L112)
+**MF03-03 · Lưu triệu chứng và khóa gửi ở tầng dữ liệu — `IMPLEMENTED`.** Schema cho phép lưu Zone nơi chủ vườn quan sát triệu chứng, thời điểm phát hiện, mã triệu chứng và mô tả tác động. Zone quan sát độc lập với Zone lắp đặt. Hồ sơ cũ giữ nguyên nguồn thiết bị và để trống sáu trường mới. Khóa gửi có phạm vi từng người báo, kèm cột lưu dấu nhận diện nội dung. [Schema và migration](../architecture/DATABASE.md#mf03-incident-intake-metadata)
+
+**Kiểm chứng schema · `TESTED` ngày 08/12/2026.** PostgreSQL 18.6 tạm giữ đủ ba nguồn hồ sơ sau nâng cấp, chặn trùng khóa của cùng người, cho hai người dùng cùng khóa và cho phép nhiều hàng không có khóa. Thử xóa Zone đang được tham chiếu hoặc hạ schema sau khi có metadata đều bị từ chối. Ca hồi quy API sự cố hiện hành đạt trên cùng lượt harness. [Kiểm thử migration](../../tests/FarmMonitoring.IntegrationTests/Maintenance/IncidentIntakeMigrationTests.cs)
+
+**Điểm tích hợp còn `PENDING`.** MF03-04 phụ trách nhận/trả metadata qua API và kiểm Zone thuộc Farm đã xác thực. MF03-05 phụ trách tạo hash, so sánh nội dung khi gửi lại và trả hồ sơ cũ hoặc `409`. Biểu mẫu thu thập triệu chứng thuộc MF03-06. API đang chạy vẫn kiểm `zoneId` theo cặp hợp đồng và serial đã lắp. [Validator hiện hành](../../src/FarmMonitoring.Application/Features/Maintenance/Services/DeviceIncidentService.cs#L7-L29)
 
 ### 6.2. Admin tiếp nhận và điều phối
 

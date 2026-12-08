@@ -20,6 +20,12 @@ public sealed class DeviceIncidentConfiguration : IEntityTypeConfiguration<Devic
         b.Property(x => x.DeviceCode).HasColumnName("device_code").HasMaxLength(150).IsRequired();
         b.Property(x => x.ReporterId).HasColumnName("reporter_id");
         b.Property(x => x.Description).HasColumnName("description").HasMaxLength(4000).IsRequired();
+        b.Property(x => x.ReportedZoneId).HasColumnName("reported_zone_id");
+        b.Property(x => x.DetectedAt).HasColumnName("detected_at");
+        b.Property(x => x.SymptomCode).HasColumnName("symptom_code").HasMaxLength(32);
+        b.Property(x => x.ReportedImpact).HasColumnName("reported_impact").HasMaxLength(1000);
+        b.Property(x => x.ClientRequestId).HasColumnName("client_request_id").HasMaxLength(100);
+        b.Property(x => x.PayloadHash).HasColumnName("payload_hash").HasMaxLength(64);
         b.Property(x => x.ReportedAt).HasColumnName("reported_at");
         b.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(30).IsRequired();
         b.Property(x => x.MissionId).HasColumnName("mission_id");
@@ -28,8 +34,11 @@ public sealed class DeviceIncidentConfiguration : IEntityTypeConfiguration<Devic
         b.HasOne(x => x.ElectronicRental).WithMany().HasForeignKey(x => x.ElectronicRentalId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.InstallationSetup).WithMany().HasForeignKey(x => x.InstallationSetupId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.InstalledZone).WithMany().HasForeignKey(x => x.InstalledZoneId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Zone>().WithMany().HasForeignKey(x => x.ReportedZoneId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.ReporterId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Mission>().WithMany().HasForeignKey(x => x.MissionId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.FarmId, x.Id });
+        b.HasIndex(x => x.ReporterId);
+        b.HasIndex(x => new { x.ReporterId, x.ClientRequestId }).IsUnique().HasFilter("client_request_id IS NOT NULL");
     }
 }
