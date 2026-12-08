@@ -6,18 +6,18 @@ on:
   workflow_dispatch:
     inputs:
       backend_run:
-        description: Completed full regression run ID
+        description: Full regression run ID
         required: true
-        default: '48015883908'
+        default: '48020296516'
 permissions:
   contents: read
   actions: read
 jobs:
   package:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     env:
-      BACKEND_RUN: ${{ inputs.backend_run || '48015883908' }}
+      BACKEND_RUN: ${{ inputs.backend_run || '48020296516' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v6
@@ -30,6 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          gh run watch "$BACKEND_RUN" --interval 10
           metadata=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BACKEND_RUN")
           test "$(jq -r .status <<< "$metadata")" = completed
           test "$(jq -r .name <<< "$metadata")" = 'Report 5 full backend verification'
