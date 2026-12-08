@@ -76,7 +76,7 @@ public partial class DeviceIncidentTests
         var adminIds = await db.Users.Where(x => x.IsActive && x.UserRoles.Any(r => r.Role.Name == RoleNames.FarmAdministrator))
             .Select(x => x.Id).ToArrayAsync();
         var notifications = await db.Notifications.Where(x => x.Subject == "Đã báo sự cố dữ liệu thiết bị" &&
-            x.Message.Contains($"Incident #{id} for farm #{farm.Id};")).ToArrayAsync();
+            x.Message.Contains($"Sự cố #{id} tại nông trại #{farm.Id} cần xác định thiết bị.")).ToArrayAsync();
         Assert.NotEmpty(adminIds);
         Assert.Equal(adminIds.Length * 2, notifications.Length);
         foreach (var admin in adminIds)

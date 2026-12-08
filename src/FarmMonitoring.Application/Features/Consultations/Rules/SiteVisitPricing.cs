@@ -12,11 +12,11 @@ public sealed class SiteVisitDistanceConverter : JsonConverter<decimal>
     public override decimal Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
     {
         if (reader.TokenType != JsonTokenType.Number || (reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length) > 11)
-            throw new JsonException("distanceKm must be a decimal number with up to three fractional digits.");
+            throw new JsonException("Khoảng cách phải là số thập phân với tối đa ba chữ số sau dấu phẩy.");
         var token = reader.HasValueSequence ? reader.ValueSequence.ToArray().AsSpan() : reader.ValueSpan;
         var point = token.IndexOf((byte)'.');
         if (token.IndexOfAny((byte)'E', (byte)'e') >= 0 || (point >= 0 && token.Length - point - 1 > 3))
-            throw new JsonException("distanceKm must use fixed-point notation with up to three fractional digits.");
+            throw new JsonException("Nhập khoảng cách ở dạng thập phân thường với tối đa ba chữ số sau dấu phẩy.");
         return reader.GetDecimal();
     }
 
@@ -133,7 +133,7 @@ public sealed class SiteVisitPricing(SiteVisitPricingSettings settings)
         if (mapsUrl is not { Length: > 0 and <= 2048 } || mapsUrl.Any(char.IsWhiteSpace) || mapsUrl.Any(char.IsControl)
             || mapsUrl.Contains('\\') || !Uri.TryCreate(mapsUrl, UriKind.Absolute, out var uri)
             || uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0)
-            throw new ValidationException("mapsUrl must be a valid HTTPS Google Maps link.");
+            throw new ValidationException("Liên kết Google Maps phải hợp lệ và sử dụng HTTPS.");
         var path = uri.AbsolutePath;
         var isMapPath = path == "/maps" || path.StartsWith("/maps/", StringComparison.Ordinal);
         bool allowed = uri.IdnHost switch
@@ -143,7 +143,7 @@ public sealed class SiteVisitPricing(SiteVisitPricingSettings settings)
             "google.com" or "www.google.com" or "google.com.vn" or "www.google.com.vn" => isMapPath,
             _ => false
         };
-        if (!allowed) throw new ValidationException("mapsUrl must be an allowed Google Maps reference.");
+        if (!allowed) throw new ValidationException("Liên kết bản đồ phải thuộc địa chỉ Google Maps được hỗ trợ.");
         return mapsUrl;
     }
 }

@@ -795,7 +795,7 @@ public sealed class ConsultationTests : IAsyncLifetime
         Assert.True(afterWarning > beforeWarning);
         await using (var warningScope = factory.Services.CreateAsyncScope())
         {
-            var message = $"Rental contract #{rentalId} will expire on {agreedEnd:O}.";
+            var message = $"Hợp đồng thuê #{rentalId} sẽ hết hạn vào {agreedEnd:O}.";
             Assert.True(await warningScope.ServiceProvider.GetRequiredService<AppDbContext>().Notifications
                 .AnyAsync(x => x.Subject == "Hợp đồng thuê sắp hết hạn" && x.Message == message));
         }

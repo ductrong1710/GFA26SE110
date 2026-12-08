@@ -62,7 +62,7 @@ public sealed partial class InstallationFieldRepository
 
     public async Task<SensorProvisioningOffer[]> SensorProvisioningAsync(int gatewayId, int afterId, DateTimeOffset now, CancellationToken ct)
     {
-        if (afterId < 0) throw new ValidationException("afterId must be nonnegative.");
+        if (afterId < 0) throw new ValidationException("Mã bản ghi bắt đầu (afterId) phải lớn hơn hoặc bằng 0.");
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         var rows = await ProvisioningRows(gatewayId).AsNoTracking().Where(x => x.Id > afterId).OrderBy(x => x.Id).ToArrayAsync(ct);
         foreach (var row in rows)

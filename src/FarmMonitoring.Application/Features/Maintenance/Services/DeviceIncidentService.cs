@@ -51,7 +51,7 @@ public sealed class CreateDeviceIncidentValidator : AbstractValidator<CreateDevi
             x.StockSerialId > 0 && x.RentalContractId > 0 && x.RentalDeviceAssignmentId is null)
             .WithMessage("Hãy chọn đúng hợp đồng và thiết bị cần báo sự cố.");
         RuleFor(x => x.Description).NotEmpty().MaximumLength(4000);
-        RuleFor(x => x.ReportedZoneId).GreaterThan(0).WithMessage("Mã Zone quan sát phải là số dương.");
+        RuleFor(x => x.ReportedZoneId).GreaterThan(0).WithMessage("Mã khu vực quan sát phải là số dương.");
         RuleFor(x => x.DetectedAt).Must(value => value is null || value <= clock.GetUtcNow())
             .WithMessage("Thời điểm phát hiện không được ở tương lai.");
         RuleFor(x => x.SymptomCode).Must(code => code is null or "DATA_LOSS" or "ABNORMAL_DATA" or "OPERATIONAL_ERROR" or "OTHER")

@@ -379,10 +379,10 @@ public class MissionTests(ApiFactory factory)
         var successful = await Data(outcomes.Single(x => x.StatusCode == HttpStatusCode.OK));
         var conflict = await outcomes.Single(x => x.StatusCode == HttpStatusCode.Conflict).Content.ReadFromJsonAsync<JsonElement>();
         var message = conflict.GetProperty("message").GetString()!;
-        Assert.Contains($"Mission #{successful.GetProperty("id").GetInt32()}", message);
+        Assert.Contains($"Nhiệm vụ #{successful.GetProperty("id").GetInt32()}", message);
         Assert.Contains("Morning collection", message);
         Assert.Contains($"UAV #{setup.uav}", message);
-        Assert.Contains($"Gateway #{setup.gateway}", message);
+        Assert.Contains($"Bộ thu #{setup.gateway}", message);
         Assert.Contains("SCHEDULED", message);
         Assert.Contains("UTC:", message);
         (await op.PostAsJsonAsync($"/api/missions/{successful.GetProperty("id").GetInt32()}/cancel", new { note = "Release reservation" })).EnsureSuccessStatusCode();

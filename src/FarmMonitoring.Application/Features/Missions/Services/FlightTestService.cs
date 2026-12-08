@@ -10,7 +10,7 @@ public sealed class FlightTestService(IFlightTestRepository repository, FarmAcce
     public async Task<FlightTestResponse> CreateAsync(int gatewayId, CreateFlightTestRequest request, CancellationToken ct)
     {
         await access.EnsureAdministratorAsync(ct);
-        if (string.IsNullOrWhiteSpace(request.RequestKey) || request.RequestKey.Length > 100 || request.RequestKey.Any(char.IsControl)) throw new ValidationException("requestKey must contain 1 to 100 non-control characters.");
+        if (string.IsNullOrWhiteSpace(request.RequestKey) || request.RequestKey.Length > 100 || request.RequestKey.Any(char.IsControl)) throw new ValidationException("Mã yêu cầu phải có từ 1 đến 100 ký tự và không được chứa ký tự điều khiển.");
         return await repository.InTransactionAsync(async () => {
             var old = await repository.FindRequestAsync(gatewayId, request.RequestKey, ct);
             if (old is not null) { await Expire(old, ct); return Response(old); }

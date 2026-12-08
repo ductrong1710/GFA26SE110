@@ -31,6 +31,7 @@ if (source.Host != "127.0.0.1" || source.Port == 5432 || source.Database != "pos
 Environment.SetEnvironmentVariable("SMARTFARM_TEST_RUN_ID", Guid.NewGuid().ToString("N"));
 var mailbox = Environment.GetEnvironmentVariable("E2E_MAILBOX");
 if (!Directory.Exists(mailbox)) throw new InvalidOperationException("Run through the disposable PostgreSQL browser harness.");
+var incidents = Environment.GetEnvironmentVariable("E2E_INCIDENT_FIXTURE") == "1";
 var monitoring = Environment.GetEnvironmentVariable("E2E_MONITORING_FIXTURE") == "1";
 var publicConsultation = Environment.GetEnvironmentVariable("E2E_PUBLIC_CONSULTATION_FIXTURE") == "1";
 var siteVisitUi = Environment.GetEnvironmentVariable("E2E_SITE_VISIT_UI_FIXTURE") == "1";
@@ -41,7 +42,8 @@ var farmScenario = Environment.GetEnvironmentVariable("B942_FARM_FIXTURE") == "1
 await using var factory = farmScenario?.BrowserFixtureFactory ?? new ApiFactory
 {
     EnableFarmRentalTesting = publicConsultation,
-    SeedAccounts = monitoring || balance || deposit, EmailObserver = message =>
+    SeedAccountDomain = incidents ? "example.test" : "example.com",
+    SeedAccounts = incidents || monitoring || balance || deposit, EmailObserver = message =>
     {
         if (message.MessageIdPrefix != "account-setup") return;
         var file = Path.Combine(mailbox!, $"setup-{message.NotificationId:D8}.eml");
@@ -50,7 +52,7 @@ await using var factory = farmScenario?.BrowserFixtureFactory ?? new ApiFactory
     }
 };
 await factory.InitializeAsync();
-var adminEmail = factory.SeedAccounts ? "admin@example.com" : "paid-browser-admin@example.test";
+var adminEmail = factory.SeedAccounts ? factory.SeedAdminEmail : "paid-browser-admin@example.test";
 var adminPassword = factory.SeedAccounts ? "Test-password-123!" : Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 if (!factory.SeedAccounts)
 {
@@ -69,6 +71,7 @@ var freeVisit = Environment.GetEnvironmentVariable("E2E_FREE_VISIT_FIXTURE") == 
 var notificationScroll = Environment.GetEnvironmentVariable("B942_SCROLL_VERIFY") == "1";
 var staffNotices = Environment.GetEnvironmentVariable("B942_STAFF_NOTICES") == "1";
 if (notificationScroll || staffNotices) await SeedNotificationInboxAsync(factory.Services, staffNotices);
+var incidentSetup = incidents ? await IncidentBrowserFixture.CreateAsync(factory) : null;
 var monitoringSetup = monitoring ? await CreateMonitoringFixtureAsync(factory) : null;
 var balanceSetup = balance ? await new PaidInstallationWorkflowTests(factory).PrepareBrowserAcceptanceAsync() : ((int JobId, int ContractId)?)null;
 IPayOsClient browserProvider = publicConsultation ? PayOsRentalDepositTests.CreateBrowserCheckoutProvider()
@@ -118,7 +121,7 @@ Console.WriteLine($"Paid E2E PostgreSQL 127.0.0.1:{source.Port}/{database}, migr
 var runner = new ProcessStartInfo("node") { WorkingDirectory = args[0] };
 foreach (var arg in new[] { "node_modules/@playwright/test/cli.js", "test", "--config", args[1], "--reporter", "list",
     "--output", Path.Combine(args[0], ".local", "paid-browser-" + database),
-    farmScenario is not null ? "b942-farm-live.spec.js" :
+    incidents ? "incident-sources.spec.js" : farmScenario is not null ? "b942-farm-live.spec.js" :
         publicConsultation ? "public-consultation.spec.js" :
         siteVisitUi ? "site-visit-docker.spec.js" :
         balance ? "b942-balance-live.spec.js" :
@@ -149,6 +152,8 @@ if (balanceSetup is { } acceptance)
     runner.Environment["B942_BALANCE_CONTRACT"] = acceptance.ContractId.ToString(CultureInfo.InvariantCulture);
     runner.Environment["B942_ACCEPTANCE_JOB"] = acceptance.JobId.ToString(CultureInfo.InvariantCulture);
 }
+if (incidentSetup is not null)
+    runner.Environment["E2E_INCIDENT_CONTEXT"] = JsonSerializer.Serialize(incidentSetup, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 if (monitoringSetup is not null)
 {
     runner.Environment["E2E_MONITORING_TOPOLOGY"] = monitoringSetup;
@@ -161,6 +166,11 @@ if (browser.ExitCode != 0 || notificationScroll || staffNotices || monitoring ||
     return browser.ExitCode;
 await using var scope = app.Services.CreateAsyncScope();
 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+if (incidentSetup is not null)
+{
+    await incidentSetup.VerifyReceiptsAsync(db);
+    return 0;
+}
 if (publicConsultation)
 {
     var checkout = await db.Set<PayOsTransaction>().AsNoTracking().SingleAsync(x => x.PaymentType == "RENTAL_DEPOSIT");

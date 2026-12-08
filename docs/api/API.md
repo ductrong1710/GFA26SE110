@@ -185,14 +185,16 @@ For collection/list APIs:
 
 ## 3. Standard Error Response
 
+Ứng dụng hiển thị thông báo nghiệp vụ và lỗi nhập liệu bằng tiếng Việt. Ví dụ sau minh họa lỗi đọc giá trị của trường JSON. Khi xử lý lỗi, dùng mã HTTP và khóa trường trong `errors[].field`. Câu chữ trong `message` có thể thay đổi.
+
 ```json
 {
   "success": false,
-  "message": "Validation failed.",
+  "message": "Dữ liệu chưa hợp lệ.",
   "errors": [
     {
       "field": "name",
-      "message": "Name is required."
+      "message": "Giá trị trong yêu cầu chưa hợp lệ."
     }
   ],
   "traceId": "..."
@@ -1374,6 +1376,8 @@ This example reports a symptom at Zone 8 for a farm-wide device. Use IDs from th
 ```
 
 Invalid field values return `400`. A positive observed Zone ID missing from the authorized Farm returns `422`, including a Zone on another Farm owned by the same reporter. These errors create no incident or notification. The current reporter with farm access and administrators may read the details. Another owner of the same farm receives `403`.
+
+The owner and administrator detail reads, evidence, and retry behavior were verified against the real API for MF03 intake. [MF03-08 acceptance results](../business/MF03_MAINTENANCE_REPLACEMENT_DESIGN.md#mf03-08)
 
 #### Retrying an incident report
 

@@ -84,7 +84,7 @@ public sealed class DeviceIncidentRepository(AppDbContext db) : IDeviceIncidentR
         var row = await ResolveReportSourceAsync(actorId, request, now, ct);
         if (request.ReportedZoneId is int observedZone &&
             !await db.Zones.AnyAsync(z => z.Id == observedZone && z.FarmId == row.FarmId, ct))
-            throw new BusinessRuleException("Zone quan sát phải thuộc nông trại của sự cố.");
+            throw new BusinessRuleException("Khu vực quan sát phải thuộc nông trại của sự cố.");
 
         if (request.ClientRequestId is not null)
         {

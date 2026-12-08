@@ -321,6 +321,7 @@ Do not store local timezone-dependent timestamps as plain strings.
 
 ### 6.5 Project Language
 
+- Use Vietnamese for user-facing text, accessibility labels, business and validation messages, system-generated history and email. Preserve user input, proper names and machine-readable contract values.
 - Use English for source code identifiers and Git commit messages.
 - In all unit, integration, and E2E tests, use English for test names, descriptions, technical comments, assertion messages, and logs emitted by tests.
 - Preserve Vietnamese UI text, business messages, and localized test data where application behavior requires them, including expected values in assertions.

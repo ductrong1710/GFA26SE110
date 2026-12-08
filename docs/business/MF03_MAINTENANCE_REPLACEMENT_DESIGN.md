@@ -111,11 +111,11 @@ Sự cố, chuyến, vòng nghiệm thu và kho có vòng đời riêng. Chuyế
 
 | Tình huống | Phản hồi và cách tiếp tục |
 |---|---|
-| Zone quan sát không dương hoặc mã triệu chứng ngoài danh mục | `400` kèm lỗi trường “Mã Zone quan sát phải là số dương.” hoặc “Mã triệu chứng không hợp lệ.” Chủ vườn sửa trường tương ứng hoặc bỏ trống rồi gửi lại. |
-| Zone quan sát không tồn tại hoặc thuộc Farm khác | `422` “Zone quan sát phải thuộc nông trại của sự cố.” Chủ vườn chọn lại Zone của Farm đang báo, kể cả khi có quyền trên cả hai Farm. |
-| Thời điểm phát hiện sai định dạng, thiếu múi giờ hoặc ở tương lai | `400`. Lỗi đọc JSON trả “Invalid request value.” tại trường liên quan. Thời điểm tương lai trả “Thời điểm phát hiện không được ở tương lai.” Chủ vườn sửa giờ, thêm `Z` hoặc `±HH:mm`, hoặc bỏ trống. |
+| Zone quan sát không dương hoặc mã triệu chứng ngoài danh mục | `400` kèm lỗi trường “Mã khu vực quan sát phải là số dương.” hoặc “Mã triệu chứng không hợp lệ.” Chủ vườn sửa trường tương ứng hoặc bỏ trống rồi gửi lại. |
+| Zone quan sát không tồn tại hoặc thuộc Farm khác | `422` “Khu vực quan sát phải thuộc nông trại của sự cố.” Chủ vườn chọn lại Zone của Farm đang báo, kể cả khi có quyền trên cả hai Farm. |
+| Thời điểm phát hiện sai định dạng, thiếu múi giờ hoặc ở tương lai | `400`. Lỗi đọc JSON trả “Giá trị trong yêu cầu chưa hợp lệ.” tại trường liên quan. Thời điểm tương lai trả “Thời điểm phát hiện không được ở tương lai.” Chủ vườn sửa giờ, thêm `Z` hoặc `±HH:mm`, hoặc bỏ trống. |
 | Tác động dài quá giới hạn, mô tả trống/quá dài hoặc ảnh sai | `400` kèm lỗi trường. Với tác động, thông báo là “Mô tả tác động tối đa 1.000 ký tự.” Chủ vườn sửa nội dung hoặc thay ảnh rồi gửi lại. |
-| Mission sai người lập, sai Farm hoặc sai thiết bị | `422`. Nhánh theo Farm trả “Mission must belong to this farm.” Nhánh có thiết bị yêu cầu nhiệm vụ cùng nông trại và dùng đúng thiết bị. Chủ vườn chọn Mission hợp lệ hoặc bỏ liên kết. |
+| Mission sai người lập, sai Farm hoặc sai thiết bị | `422`. Nhánh theo Farm trả “Nhiệm vụ phải thuộc nông trại này.” Nhánh có thiết bị yêu cầu nhiệm vụ cùng nông trại và dùng đúng thiết bị. Chủ vườn chọn Mission hợp lệ hoặc bỏ liên kết. |
 | Chủ vườn khác hoặc người báo đã mất quyền Farm mở hồ sơ | `403`. Người xem quay về danh sách thuộc quyền. Admin có thể tiếp tục xử lý hồ sơ đã lưu. |
 
 Yêu cầu tạo bị từ chối trong các trường hợp trên không ghi sự cố hoặc thông báo. Hợp đồng cụ thể và ví dụ JSON nằm trong [API tiếp nhận](../api/API.md#optional-observations-on-incident-intake-and-detail).
@@ -185,7 +185,19 @@ Tại thời điểm MF03-06, form chỉ giữ khóa trong lần mở hiện t�
 
 **Giới hạn.** Lưu nháp là thao tác của trình duyệt. Khi trình duyệt chặn bộ nhớ phiên, dữ liệu chỉ còn trong bộ nhớ của trang. Mỗi lần gửi và đọc vẫn dùng hợp đồng API MF03-04/05. [Trường dữ liệu](../api/API.md#optional-observations-on-incident-intake-and-detail) · [Gửi lại](../api/API.md#retrying-an-incident-report)
 
-**Kiểm chứng ngày 08/12/2026 · `TESTED`.** Kịch bản FE `e2e/farm-incident.spec.js` chạy trên Edge 1440/768/390 px với API thật, PostgreSQL tạm và SMTP loopback. Chủ vườn hủy rồi xác nhận rời form, dùng Back lấy lại ảnh và nội dung, tải lại trang rồi đính kèm lại ảnh. Trên mobile, tải lại sau khi mất phản hồi rồi gửi lại nhận `200` cùng ID. Admin tải lại đúng chi tiết. Breadcrumb của Zone đưa về đúng Zone trong cây Farm. Kiểm thêm `403` sau thu hồi quyền Farm, `404` cho hồ sơ không tồn tại và đăng nhập chủ vườn khác trên cùng thẻ sau khi đăng xuất. Lỗi tải danh mục `503` được mô phỏng. Các điểm vào Mission và hai nguồn hợp đồng được kiểm ở cấp component với API fixture. Nghiệm thu xuyên suốt các nguồn báo thuộc MF03-08 (`PENDING`).
+**Kiểm chứng ngày 08/12/2026 · `TESTED`.** Kịch bản FE `e2e/farm-incident.spec.js` chạy trên Edge 1440/768/390 px với API thật, PostgreSQL tạm và SMTP loopback. Chủ vườn hủy rồi xác nhận rời form, dùng Back lấy lại ảnh và nội dung, tải lại trang rồi đính kèm lại ảnh. Trên mobile, tải lại sau khi mất phản hồi rồi gửi lại nhận `200` cùng ID. Admin tải lại đúng chi tiết. Breadcrumb của Zone đưa về đúng Zone trong cây Farm. Kiểm thêm `403` sau thu hồi quyền Farm, `404` cho hồ sơ không tồn tại và đăng nhập chủ vườn khác trên cùng thẻ sau khi đăng xuất. Lỗi tải danh mục `503` được mô phỏng. Các điểm vào Mission và hai nguồn hợp đồng được kiểm ở cấp component với API fixture. Các ca Edge xuyên suốt được ghi ở [MF03-08](#mf03-08).
+
+<a id="mf03-08"></a>
+
+#### MF03-08 · Nghiệm thu chủ vườn báo sự cố và quản trị viên mở hồ sơ
+
+**Kết quả ngày 08/12/2026 · `TESTED`.** Chủ vườn còn quyền tại nông trại đã gửi từ form thật trên Edge. Cả chủ vườn và quản trị viên mở lại đúng mã sau khi tải lại trang.
+
+1. Báo theo nông trại khi chưa rõ thiết bị, hoặc mở form từ khu vực để lấy sẵn nông trại và khu vực quan sát. Khi mất phản hồi sau lúc ghi, gửi lại cùng nội dung nhận `200` với mã ban đầu.
+2. Mở từ thiết bị trên hợp đồng giấy, từ hợp đồng điện tử còn hiệu lực hoặc từ nhiệm vụ thất bại của người báo. Ba báo cáo lưu lần lượt mã bàn giao, số sê-ri đã lắp, hoặc mã nhiệm vụ cùng nông trại. Chủ vườn kiểm lại hồ sơ nguồn qua đường dẫn điều hướng.
+3. Quản trị viên chọn mã trong danh sách và tải lại chi tiết. Hai vai trò đọc cùng mô tả, khu vực, ảnh và trạng thái `OPEN`. Với một quản trị viên hoạt động, mỗi báo cáo tạo một thông báo web và một thông báo email cho người đó.
+
+**Bằng chứng.** Hai lượt Edge độc lập trên PostgreSQL tạm ở 1440/768/390 px, mỗi lượt ghi ba hồ sơ và sáu thông báo. Lượt nông trại/khu vực dùng SMTP loopback và mô phỏng lỗi tải danh mục cùng mất phản hồi. Lượt hợp đồng/nhiệm vụ dùng dữ liệu đã chuẩn bị trong DB và hộp thư giả. Truy cập chéo hoặc thu hồi quyền trả `403`. Mã không tồn tại trả `404`. Sáu ca tích hợp bổ sung kiểm dữ liệu sai, xung đột khóa gửi, sai phạm vi và số lần ghi khi gửi đồng thời. [Bộ dữ liệu và đối chiếu thông báo](../../tests/FarmMonitoring.IntegrationTests/Fixtures/IncidentBrowserFixture.cs) · [Kiểm thử API và phạm vi](../../tests/FarmMonitoring.IntegrationTests/Maintenance/DeviceIncidentTests.cs)
 
 ### 6.2. Admin tiếp nhận và điều phối
 

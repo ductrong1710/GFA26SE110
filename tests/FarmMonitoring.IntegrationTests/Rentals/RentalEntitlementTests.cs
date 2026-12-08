@@ -348,9 +348,9 @@ public sealed class RentalEntitlementTests(ApiFactory factory)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var ownerId = await db.Users.Where(x => x.Email == "owner@example.com").Select(x => x.Id).SingleAsync();
-        var engineerId = await db.Users.Where(x => x.Email == "engineer@example.com").Select(x => x.Id).SingleAsync();
-        var adminId = await db.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
+        var ownerId = await db.Users.Where(x => x.Email == factory.SeedOwnerEmail).Select(x => x.Id).SingleAsync();
+        var engineerId = await db.Users.Where(x => x.Email == factory.SeedEngineerEmail).Select(x => x.Id).SingleAsync();
+        var adminId = await db.Users.Where(x => x.Email == factory.SeedAdminEmail).Select(x => x.Id).SingleAsync();
         var now = DateTimeOffset.UtcNow;
         var contractEnd = now.AddDays(45);
         var zoneAEnd = now.AddDays(-1);

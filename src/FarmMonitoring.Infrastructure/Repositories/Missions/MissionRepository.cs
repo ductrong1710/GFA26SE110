@@ -159,8 +159,8 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
         var visible = scope is null ? rows.Where(x => x.GatewayId == mission.GatewayId) : rows.ForFarms(db, scope, x => x.FarmId);
         var details = await visible.OrderBy(x => x.Id).Take(10).Select(x => new {
             x.Id, x.Name, x.Status, x.UavId, x.GatewayId, x.ScheduledStartAt, x.ScheduledEndAt }).ToArrayAsync(ct);
-        var messages = details.Select(x => $"Mission #{x.Id} '{x.Name}' [{x.Status}] holds " +
-            Resources(x.UavId, x.GatewayId, mission) + $" (UTC: {x.ScheduledStartAt:yyyy-MM-dd HH:mm} to {x.ScheduledEndAt:yyyy-MM-dd HH:mm})").ToList();
+        var messages = details.Select(x => $"Nhiệm vụ #{x.Id} '{x.Name}' [{x.Status}] đang giữ " +
+            Resources(x.UavId, x.GatewayId, mission) + $" (UTC: {x.ScheduledStartAt:yyyy-MM-dd HH:mm} đến {x.ScheduledEndAt:yyyy-MM-dd HH:mm})").ToList();
         if (await rows.CountAsync(ct) > details.Length)
             messages.Add("Còn có các lượt giữ thiết bị khác. Một số thông tin cần quyền quản trị viên để xem.");
         var tests = FlightReservation.Active(db, DateTimeOffset.UtcNow)
@@ -170,7 +170,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
         {
             var allowedTests = scope is null ? tests.Where(x => x.GatewayId == mission.GatewayId) : tests;
             var testDetails = await allowedTests.OrderBy(x => x.Id).Take(10).ToArrayAsync(ct);
-            messages.AddRange(testDetails.Select(x => $"Flight Test #{x.Id} [{x.Status}] holds " + Resources(x.UavId, x.GatewayId, mission)));
+            messages.AddRange(testDetails.Select(x => $"Chuyến bay thử #{x.Id} [{x.Status}] đang giữ " + Resources(x.UavId, x.GatewayId, mission)));
             if (await tests.CountAsync(ct) > testDetails.Length) messages.Add("Còn có các lượt giữ thiết bị bay thử cần quản trị viên xem xét.");
         }
         else if (await tests.AnyAsync(ct)) messages.Add("Thiết bị đã được giữ cho chuyến bay thử đang hoạt động. Vui lòng liên hệ quản trị viên để biết chi tiết.");
@@ -182,7 +182,7 @@ public sealed class MissionRepository(AppDbContext db, IRentalEntitlementService
             messages.Add("Thiết bị đã được giữ cho dịch vụ UAV đã lên lịch hoặc đang chạy. Vui lòng liên hệ quản trị viên để biết chi tiết.");
         return messages;
     }
-    private static string Resources(int? uavId, int? gatewayId, Mission mission) => string.Join(" and ",
+    private static string Resources(int? uavId, int? gatewayId, Mission mission) => string.Join(" và ",
         new[] { uavId.HasValue && uavId == mission.UavId ? $"UAV #{uavId}" : null,
             gatewayId.HasValue && gatewayId == mission.GatewayId ? $"Bộ thu #{gatewayId}" : null }.Where(x => x is not null));
     public async Task ReplacePlanAsync(Mission mission, IReadOnlyList<MissionTarget> targets, IReadOnlyList<MissionWaypoint> waypoints, CancellationToken ct)
