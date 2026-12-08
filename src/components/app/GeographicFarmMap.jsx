@@ -6,7 +6,7 @@ import '../../styles/boundary-map.css'
 import CurrentLocationControl from './CurrentLocationControl'
 import { validateLatitude, validateLongitude } from '../../utils/geo'
 
-export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDetails = {}, mission, selectedZoneId, onSelect, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false, fitKey }) {
+export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDetails = {}, mission, selectedZoneId, onSelect, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false }) {
   const container = useRef(null)
   const mapRef = useRef(null)
   const mapBoundsRef = useRef(null)
@@ -38,9 +38,9 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
         surveyOutlines.push(L.geoJSON(boundary, { style: outline, interactive: false }).addTo(group)))
     }
     const label = text => { const element = document.createElement('span'); element.textContent = text; return element }
-    const marker = (record, color) => {
+    const marker = (record, color, radius = 6) => {
       if (validateLatitude(record.latitude) && validateLongitude(record.longitude))
-        return L.circleMarker([Number(record.latitude), Number(record.longitude)], { radius: 6, color, fillOpacity: 0.8 }).addTo(group).bindTooltip(label(record.name || record.deviceCode || 'Location'))
+        return L.circleMarker([Number(record.latitude), Number(record.longitude)], { radius, color, weight: 3, fillOpacity: 0.9 }).addTo(group).bindTooltip(label(record.name || record.deviceCode || 'Location'))
     }
     if (farm?.boundary) L.geoJSON(farm.boundary, { style: { color: '#50645c', fillOpacity: 0.04 } }).addTo(group)
     else if (farm) marker(farm, '#50645c')
@@ -57,7 +57,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     })
     if (placement) surveyOutlines.forEach(layer => layer.bringToFront())
     nodes.filter(node => zones.some(zone => zone.id === node.zoneId)).forEach(node => {
-      const layer = marker(node, acceptance ? '#176346' : !node.isActive ? '#718078' : node.status === 'ONLINE' ? '#176346' : '#b42318')
+      const layer = marker(node, acceptance ? '#176346' : !node.isActive ? '#718078' : node.status === 'ONLINE' ? '#176346' : '#b42318', 10)
       if (layer) {
         nodeLayers.current.set(node.id, { layer, node })
         const content = createNodePopup(node, nodeDetailsRef.current, acceptance)
@@ -142,13 +142,6 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     observer.observe(container.current)
     return () => { observer.disconnect(); map.remove(); mapRef.current = null; mapBoundsRef.current = null; pointLayers.current.clear(); zoneLayers.current.clear(); nodeLayers.current.clear() }
   }, [farm, zones, nodes, mission, acceptance, reference, placement, onPointSelect, recenterToFarm])
-  useEffect(() => {
-    const map = mapRef.current
-    const bounds = mapBoundsRef.current
-    if (!fitKey || !map || !bounds?.isValid()) return
-    map.invalidateSize({ pan: false })
-    map.fitBounds(bounds, { padding: [32, 32], maxZoom: 19, animate: false })
-  }, [fitKey])
   useEffect(() => {
     for (const { layer, zone, index } of zoneLayers.current.values()) {
       if (layer.setStyle) layer.setStyle({

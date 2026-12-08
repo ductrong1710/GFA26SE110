@@ -1,9 +1,9 @@
 import { useId } from 'react'
 import GeographicFarmMap from './GeographicFarmMap'
 
-export default function FarmZoneMap({ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false, fitKey }) {
+export default function FarmZoneMap({ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false }) {
   const patternId = useId()
-  if (acceptance || reference || farm?.boundary || zones.some(zone => zone.boundary)) return <GeographicFarmMap {...{ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm, showZonePicker, lockToBounds, fitKey }} />
+  if (acceptance || reference || farm?.boundary || zones.some(zone => zone.boundary)) return <GeographicFarmMap {...{ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm, showZonePicker, lockToBounds }} />
   const rows = Math.ceil(zones.length / 2)
   return <div className="farm-zone-map">
     <svg viewBox={`0 0 660 ${Math.max(250, rows * 160 + 40)}`} role="group" aria-label="Sơ đồ khu vực canh tác">
