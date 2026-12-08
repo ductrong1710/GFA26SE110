@@ -51,7 +51,8 @@ html:has(.app-shell), body:has(.app-shell) { overflow: hidden; }
 .app-brand-mark i:nth-child(2) { height: 30px; background: #d2efdd; }
 .app-brand-mark i:nth-child(3) { height: 24px; }
 .app-brand-mark-image { position: relative; display: block; flex: 0 0 36px; width: 36px; height: 36px; overflow: hidden; transform: none; }
-.app-brand-mark-image img { position: absolute; top: 0; left: -9px; width: 54px; height: 36px; max-width: none; object-fit: fill; mix-blend-mode: screen; }
+.app-brand-mark-image img { position: absolute; top: 0; left: -9px; width: 54px; height: 36px; max-width: none; object-fit: fill; filter: brightness(2.8) contrast(1.2) saturate(1.35); mix-blend-mode: screen; }
+.app-sidebar .app-brand-mark-image { border: 1px solid rgb(183 223 180 / 36%); border-radius: 8px; background: #214934; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 4%); }
 .app-sidebar-nav { flex: 1; min-height: 0; padding: 10px 16px 20px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #456354 transparent; }
 .app-nav-group + .app-nav-group { margin-top: 25px; }
 .app-nav-label { margin: 0 14px 10px; color: #829e90; font-size: 10px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; }
