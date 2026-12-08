@@ -20,7 +20,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| FE | P0 | Partial | 01 | 2–3 giờ |
+| FE | P0 | Done | 01 | 2–3 giờ |
 
 **Vị trí và dữ liệu.** `DeviceIncidentsPage.jsx`, `listAll` từ `src/services/api/resources.js`; dùng POST `/api/device-incidents` hiện có.
 
@@ -32,6 +32,13 @@
 **Nghiệm thu.** Không có hợp đồng vẫn báo theo Farm được. Thông báo có mã hồ sơ; Admin mở được sự cố `OPEN`.
 
 **Kiểm thử hoặc bằng chứng.** Mở rộng `tests/device-incidents.test.jsx`; kiểm nhánh Farm rỗng, hợp đồng rỗng và chọn lại thiết bị. Review Edge ba kích thước.
+
+**Kết quả 08/12/2026 · IMPLEMENTED / TESTED**
+
+- **Vitest, API fixture.** 17 ca sự cố và 15 ca hồi quy Service Job, phương án và báo cáo đạt 32/32. Đã kiểm tải nhiều trang Farm khi cần, bỏ Farm ngừng hoạt động, liên kết Mission hợp lệ, Mission sai hoặc mất quyền, giữ ảnh và mô tả khi đổi nguồn. Payload của thiết bị giấy và điện tử giữ đúng định danh. Mission trong bước này được kiểm ở mức component.
+- **Edge, API thật trên PostgreSQL tạm.** `e2e/farm-incident.spec.js` đạt 1/1 trên bản build. FarmOwner không có hợp đồng đã gửi ở 1440, 768 và 390 px. Mỗi lần POST trả 201, mã trả về khớp với hồ sơ `OPEN` Admin mở từ danh sách. Đã kiểm gửi có ảnh và không có ảnh, mô tả chỉ có khoảng trắng, Farm rỗng, mất quyền sau khi chọn Farm, khóa gửi, giữ mô tả và quay lại danh sách bằng Back. Lỗi danh mục 503 và thời gian chờ phản hồi được mô phỏng trên trình duyệt; nút “Thử lại” gọi lại API thật.
+- **Review giao diện.** Đã chuyển mã hồ sơ về sát nút gửi, dùng kiểu nút chính SmartFarm và kiểm lại trên Edge. Bảy ảnh lượt cuối ở `.local/mf03-02-runner/evidence/`, gồm `owner-receipt-390.png`. Ảnh trước khi sửa ở `.local/mf03-02-runner/before-owner-390.png`.
+- **Tái hiện.** Dùng harness Backend `scripts/Test-Postgres.ps1 -BrowserTests -BrowserSpec farm-incident.spec.js -Configuration Release` với `E2E_BUILD_PREVIEW=1`. Trên checkout lồng này, bản chạy trong `.local/mf03-02-runner/` chỉ chỉnh đường dẫn hai checkout. Kiểm marker ở API và qua Vite, cổng cluster trong `postmaster.pid` và mailbox riêng trước khi tạo dữ liệu. Harness kết thúc với mã 0 và dọn cluster. Log lượt cuối ở `.local/mf03-02-runner/final.out`.
 
 <a id="mf03-03"></a>
 

@@ -2,6 +2,7 @@ import ServiceJobAssignmentForm from '../../components/app/ServiceJobAssignmentF
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
+import { listAll } from '../../services/api/resources'
 import { useApiQuery } from '../../services/api/useApiQuery'
 import { useAuth } from '../../context/AuthContext'
 import { PERMISSIONS as P } from '../../config/permissions'
@@ -11,6 +12,7 @@ import { DataTable, PageHeader, SectionCard, StatusBadge, TablePagination } from
 import { displayTime } from '../../utils/display'
 
 const reportableContractsPath = '/api/device-incidents/reportable-contracts'
+const unidentifiedDevice = 'Chưa xác định thiết bị'
 const equipmentStatus = {
   ONLINE: 'Đang kết nối',
   OFFLINE: 'Mất kết nối',
@@ -27,9 +29,9 @@ function belongsToMission(device, mission) {
   )
 }
 
-function detailError(error, message) {
+function detailError(error, message, forbidden = 'Bạn không có quyền báo sự cố theo hợp đồng này.') {
   if (!error) return null
-  return { message: error.status === 403 ? 'Bạn không có quyền báo sự cố theo hợp đồng này.' : message }
+  return { message: error.status === 403 ? forbidden : message }
 }
 
 function deviceLabel(device) {
@@ -41,22 +43,36 @@ function deviceLabel(device) {
 function IncidentForm({ onSaved }) {
   const [params] = useSearchParams()
   const [page, setPage] = useState(1)
+  const [byFarm, setByFarm] = useState(false)
+  const [farmId, setFarmId] = useState('')
   const [contractId, setContractId] = useState('')
   const [deviceId, setDeviceId] = useState('')
   const [description, setDescription] = useState('')
   const [images, setImages] = useState([])
+  const [savedId, setSavedId] = useState(null)
   const [reading, setReading] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const missionId = Number(params.get('missionId'))
   const validMissionId = Number.isSafeInteger(missionId) && missionId > 0
-  const mission = useApiQuery(`incident-mission:${missionId}`, signal => api.request(`/api/missions/${missionId}`, { signal }), params.has('missionId') && validMissionId)
-  const contracts = useApiQuery(`incident-rentals:${page}`, signal => api.request(reportableContractsPath, { query: { page }, signal }))
-  const contract = useApiQuery(`incident-rental:${contractId}`, signal => api.request(`${reportableContractsPath}/${contractId}/devices`, { signal }), Boolean(contractId))
+  const linkedMission = params.has('missionId')
+  const mission = useApiQuery(`incident-mission:${missionId}`, signal => api.request(`/api/missions/${missionId}`, { signal }), linkedMission && validMissionId)
+  const contracts = useApiQuery(`incident-rentals:${page}`, signal => api.request(reportableContractsPath, { query: { page }, signal }), !byFarm)
+  const contract = useApiQuery(`incident-rental:${contractId}`, signal => api.request(`${reportableContractsPath}/${contractId}/devices`, { signal }), !byFarm && Boolean(contractId))
+  const farms = useApiQuery('incident-farms', signal => listAll('/api/farms', {}, signal), byFarm)
+  const availableFarms = (farms.data ?? []).filter(farm => farm.isActive && (!linkedMission || farm.id === mission.data?.farm?.id))
+  const selectedFarm = availableFarms.find(farm => farm.id === (linkedMission ? mission.data?.farm?.id : Number(farmId)))
   const devices = contract.data?.devices ?? []
   const matchingMissionDevices = mission.data ? devices.filter(device => belongsToMission(device, mission.data)) : devices
   const selectedDevice = matchingMissionDevices.find(device => device.id === Number(deviceId)) ||
     (mission.data && matchingMissionDevices.length === 1 ? matchingMissionDevices[0] : null)
+  const sourceReady = byFarm ? selectedFarm && !farms.loading && !farms.error : selectedDevice && !contract.loading && !contract.error
+  function changeSource(value) {
+    setByFarm(value === 'farm')
+    setFarmId('')
+    changeContract('')
+    if (value === 'farm') farms.reload()
+  }
   function changeContract(value) {
     setContractId(value); setDeviceId(''); setError('')
   }
@@ -64,56 +80,82 @@ function IncidentForm({ onSaved }) {
     event.preventDefault()
     if (pending || reading) return
     setError('')
-    if (!selectedDevice || !description.trim()) { setError('Hãy chọn thiết bị và mô tả sự cố.'); return }
-    const equipment = contract.data.electronicRentalId
-      ? { rentalContractId: Number(contractId), stockSerialId: selectedDevice.id }
-      : { rentalDeviceAssignmentId: selectedDevice.id }
-    const body = { ...equipment, description: description.trim(), images }
-    if (params.has('missionId')) {
+    if (!sourceReady) return
+    if (!description.trim()) { setError('Hãy nhập mô tả sự cố.'); return }
+    const body = { description: description.trim(), images }
+    if (byFarm) {
+      body.farmId = selectedFarm.id
+    } else if (contract.data.electronicRentalId) {
+      body.rentalContractId = Number(contractId)
+      body.stockSerialId = selectedDevice.id
+    } else {
+      body.rentalDeviceAssignmentId = selectedDevice.id
+    }
+    if (linkedMission) {
       if (!validMissionId || !mission.data) { setError('Hãy mở lại báo cáo từ nhiệm vụ cần liên kết.'); return }
       body.missionId = missionId
     }
     setPending(true)
     try {
-      onSaved(await api.request('/api/device-incidents', { method: 'POST', toast: false, body }))
+      const incident = await api.request('/api/device-incidents', { method: 'POST', toast: false, body })
+      onSaved(incident)
+      setSavedId(incident.id)
       setDescription(''); setImages([])
     } catch (cause) {
-      setError(detailError(cause, [400, 409, 422].includes(cause.status)
-        ? 'Không thể gửi báo cáo với thiết bị đã chọn. Vui lòng kiểm tra hợp đồng, thiết bị và nội dung báo cáo.'
-        : 'Không thể gửi báo cáo sự cố. Vui lòng thử lại.').message)
+      const invalidSource = byFarm ? 'Vui lòng kiểm tra nông trại, nhiệm vụ liên kết và nội dung báo cáo.'
+        : 'Không thể gửi báo cáo với thiết bị đã chọn. Vui lòng kiểm tra hợp đồng, thiết bị và nội dung báo cáo.'
+      setError(detailError(cause, [400, 409, 422].includes(cause.status) ? invalidSource : 'Không thể gửi báo cáo sự cố. Vui lòng thử lại.',
+        byFarm ? 'Bạn không có quyền báo sự cố tại nông trại này.' : undefined).message)
+      if (byFarm && [403, 422].includes(cause.status)) farms.reload()
     } finally { setPending(false) }
   }
   return <SectionCard title="Report a device incident">
-    <ApiState vietnamese loading={contracts.loading} error={detailError(contracts.error, 'Không tải được danh sách hợp đồng.')} reload={contracts.reload} />
-    <form className="management-form" onSubmit={submit} aria-label="Report device incident">
-      {error && <p role="alert">{error}</p>}
+    <form className="management-form" onSubmit={submit} onChange={() => setSavedId(null)} aria-label="Report device incident">
       <fieldset disabled={pending || reading} className="management-form"><legend>Incident details</legend>
-        {params.has('missionId') && <><ApiState vietnamese loading={mission.loading} error={mission.error && { message: 'Không tải được nhiệm vụ liên kết.' }} reload={mission.reload} />
+        <label>Cách báo sự cố<select value={byFarm ? 'farm' : 'device'} onChange={event => changeSource(event.target.value)}>
+          <option value="device">Chọn thiết bị theo hợp đồng</option>
+          <option value="farm">{unidentifiedDevice}</option>
+        </select></label>
+        {linkedMission && <><ApiState vietnamese loading={mission.loading} error={mission.error && { message: 'Không tải được nhiệm vụ liên kết.' }} reload={mission.reload} />
           {!validMissionId && <p role="alert">Nhiệm vụ liên kết không hợp lệ.</p>}
-          {mission.data && <p>Linked mission #{mission.data.id}: {mission.data.name}. Select the affected device from its rental.</p>}</>}
-        <label>Rental contract<select required value={contractId} disabled={contracts.loading || !!contracts.error} onChange={event => changeContract(event.target.value)}>
-          <option value="">Choose a rental contract</option>
-          {(contracts.data?.items ?? []).map(row => <option key={row.id} value={row.id}>{row.electronicRentalId ? 'Hợp đồng điện tử' : 'Contract'} #{row.id} · {row.farmName}</option>)}
-        </select></label>
-        <div className="management-row-actions"><button type="button" disabled={page === 1 || contracts.loading} onClick={() => { setPage(page - 1); changeContract('') }}>Previous contracts</button>
-          <span>Contracts page {page}</span><button type="button" disabled={contracts.loading || page >= (contracts.data?.pagination.totalPages ?? 0)} onClick={() => { setPage(page + 1); changeContract('') }}>Next contracts</button></div>
-        {contracts.data && !contracts.data.items.length && <p>Không có hợp đồng đủ điều kiện báo sự cố.</p>}
-        <ApiState vietnamese loading={contract.loading} error={detailError(contract.error, 'Không tải được danh sách thiết bị của hợp đồng.')} reload={contract.reload} />
-        <label>Assigned device<select required value={selectedDevice?.id ?? ''} disabled={!contract.data || contract.loading || !!contract.error} onChange={event => { setDeviceId(event.target.value); setError('') }}>
-          <option value="">Choose an assigned device</option>
-          {matchingMissionDevices.map(device => <option key={device.id} value={device.id}>{deviceLabel(device)}</option>)}
-        </select></label>
-        {contract.data && !matchingMissionDevices.length && <p>{mission.data ? 'Không có thiết bị liên kết với nhiệm vụ trong hợp đồng này.' : 'Hợp đồng này không có thiết bị đủ điều kiện báo sự cố.'}</p>}
-        {contract.data?.electronicRentalId && selectedDevice && <dl style={{ overflowWrap: 'anywhere' }}>
-          <dt>Thiết bị đã chọn</dt><dd>{selectedDevice.name}</dd>
-          <dt>Serial</dt><dd>{selectedDevice.serial}</dd>
-          {selectedDevice.sku && <><dt>SKU</dt><dd>{selectedDevice.sku}</dd></>}
-          <dt>Vị trí</dt><dd>{selectedDevice.farmName} · {selectedDevice.zoneName || 'Cấp nông trại'}</dd>
-          {selectedDevice.status && <><dt>Trạng thái</dt><dd>{equipmentStatus[selectedDevice.status] ?? selectedDevice.status}</dd></>}
-        </dl>}
-        <label>Incident description<textarea required maxLength={4000} rows={4} value={description} onChange={event => setDescription(event.target.value)} /></label>
+          {mission.data && <p>Linked mission #{mission.data.id}: {mission.data.name}</p>}</>}
+        {byFarm ? <>
+          <ApiState vietnamese loading={farms.loading} error={farms.error && { message: 'Không tải được danh sách nông trại.' }} reload={farms.reload} />
+          <label>Nông trại<select required value={selectedFarm?.id ?? ''} disabled={linkedMission || !availableFarms.length || !!farms.error}
+            onChange={event => { setFarmId(event.target.value); setError('') }}>
+            <option value="">Chọn nông trại</option>
+            {availableFarms.map(farm => <option key={farm.id} value={farm.id}>{farm.name}</option>)}
+          </select></label>
+          {farms.data && !farms.error && (!linkedMission || mission.data) && !availableFarms.length &&
+            <p>{linkedMission ? 'Nông trại của nhiệm vụ không đủ điều kiện báo sự cố.' : 'Bạn chưa có nông trại đang hoạt động để báo sự cố.'}</p>}
+        </> : <>
+          <ApiState vietnamese loading={contracts.loading} error={detailError(contracts.error, 'Không tải được danh sách hợp đồng.')} reload={contracts.reload} />
+          <label>Rental contract<select required value={contractId} disabled={contracts.loading || !!contracts.error} onChange={event => changeContract(event.target.value)}>
+            <option value="">Choose a rental contract</option>
+            {(contracts.data?.items ?? []).map(row => <option key={row.id} value={row.id}>{row.electronicRentalId ? 'Hợp đồng điện tử' : 'Contract'} #{row.id} · {row.farmName}</option>)}
+          </select></label>
+          <div className="management-row-actions"><button type="button" disabled={page === 1 || contracts.loading} onClick={() => { setPage(page - 1); changeContract('') }}>Previous contracts</button>
+            <span>Contracts page {page}</span><button type="button" disabled={contracts.loading || page >= (contracts.data?.pagination.totalPages ?? 0)} onClick={() => { setPage(page + 1); changeContract('') }}>Next contracts</button></div>
+          {contracts.data && !contracts.data.items.length && <p>Không có hợp đồng đủ điều kiện báo sự cố.</p>}
+          <ApiState vietnamese loading={contract.loading} error={detailError(contract.error, 'Không tải được danh sách thiết bị của hợp đồng.')} reload={contract.reload} />
+          <label>Assigned device<select required value={selectedDevice?.id ?? ''} disabled={!contract.data || contract.loading || !!contract.error} onChange={event => { setDeviceId(event.target.value); setError('') }}>
+            <option value="">Choose an assigned device</option>
+            {matchingMissionDevices.map(device => <option key={device.id} value={device.id}>{deviceLabel(device)}</option>)}
+          </select></label>
+          {contract.data && !matchingMissionDevices.length && <p>{mission.data ? 'Không có thiết bị liên kết với nhiệm vụ trong hợp đồng này.' : 'Hợp đồng này không có thiết bị đủ điều kiện báo sự cố.'}</p>}
+          {contract.data?.electronicRentalId && selectedDevice && <dl style={{ overflowWrap: 'anywhere' }}>
+            <dt>Thiết bị đã chọn</dt><dd>{selectedDevice.name}</dd>
+            <dt>Serial</dt><dd>{selectedDevice.serial}</dd>
+            {selectedDevice.sku && <><dt>SKU</dt><dd>{selectedDevice.sku}</dd></>}
+            <dt>Vị trí</dt><dd>{selectedDevice.farmName} · {selectedDevice.zoneName || 'Cấp nông trại'}</dd>
+            {selectedDevice.status && <><dt>Trạng thái</dt><dd>{equipmentStatus[selectedDevice.status] ?? selectedDevice.status}</dd></>}
+          </dl>}
+        </>}
+        <label>Incident description<textarea required maxLength={4000} rows={4} value={description} onChange={event => { setDescription(event.target.value); setError('') }} /></label>
         <EvidenceImages images={images} onChange={setImages} onBusyChange={setReading} />
-        <button type="submit" disabled={pending || reading || !selectedDevice || contract.loading || !!contract.error || (params.has('missionId') && !mission.data)}>Report incident</button>
+        {error && <p role="alert" className="management-error">{error}</p>}
+        <button type="submit" className="app-ui-button app-ui-button--primary" disabled={pending || reading || !sourceReady || (linkedMission && !mission.data)}>Report incident</button>
+        {savedId && <p role="status" className="management-success">Đã gửi báo cáo sự cố #{savedId}.</p>}
       </fieldset>
     </form>
   </SectionCard>
@@ -132,11 +174,11 @@ export default function DeviceIncidentsPage() {
     try { setSelected(await api.request(`/api/device-incidents/${id}`)) }
     catch (cause) { setError(cause.message) } finally { setPending(false) }
   }
-  return <><PageHeader title="Device incidents" description="Report assigned equipment problems and review recorded evidence." />
-    {can(P.INCIDENTS_CREATE) && <IncidentForm onSaved={incident => { setSelected(incident); setNotice('Đã gửi báo cáo sự cố.'); query.reload() }} />}
+  return <><PageHeader title="Device incidents" description="Báo và theo dõi sự cố thiết bị tại nông trại." />
+    {can(P.INCIDENTS_CREATE) && <IncidentForm onSaved={incident => { setSelected(incident); query.reload() }} />}
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}{pending && <p role="status">Loading incident…</p>}
     {selected && <SectionCard title={`Device incident #${selected.id}`} actions={<StatusBadge status={selected.status} />}>
-      <dl><dt>Device</dt><dd>{selected.deviceCode}</dd><dt>Farm</dt><dd>#{selected.farmId}</dd>
+      <dl><dt>Device</dt><dd>{selected.deviceCode || unidentifiedDevice}</dd><dt>Farm</dt><dd>#{selected.farmId}</dd>
         <dt>Reported by</dt><dd>User #{selected.reporterId}</dd><dt>Reported at</dt><dd>{displayTime(selected.reportedAt)}</dd></dl>
       {selected.installedDevice && <p>{selected.installedDevice.name} · {selected.installedDevice.sku} · {selected.installedDevice.serial} · {selected.installedDevice.farmName}
         {' · '}{selected.installedDevice.zoneName || 'Cấp nông trại'} · Hợp đồng #{selected.installedDevice.rentalContractId}</p>}
@@ -152,7 +194,7 @@ export default function DeviceIncidentsPage() {
     </SectionCard>}
     <ApiState loading={query.loading} error={query.error} reload={query.reload} />
     <DataTable caption="Device incidents" loading={query.loading} rows={query.data?.items ?? []} columns={[
-      { key: 'id', header: 'Incident' }, { key: 'farmId', header: 'Farm' }, { key: 'deviceCode', header: 'Device' },
+      { key: 'id', header: 'Incident' }, { key: 'farmId', header: 'Farm' }, { key: 'deviceCode', header: 'Device', render: value => value || unidentifiedDevice },
       { key: 'description', header: 'Description' }, { key: 'reportedAt', header: 'Reported at', render: displayTime },
       { key: 'status', header: 'Status', render: value => <StatusBadge status={value} /> },
       { key: 'action', header: 'Action', render: (_, row) => <button disabled={pending} onClick={() => open(row.id)}>Open incident #{row.id}</button> },

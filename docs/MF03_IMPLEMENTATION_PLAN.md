@@ -1,6 +1,6 @@
 # MF03 · Kế hoạch triển khai bảo trì và sửa chữa thiết bị
 
-**Bắt đầu từ luồng FarmOwner báo sự cố khi chưa biết serial.** Backend đã nhận báo cáo theo Farm; UI hiện yêu cầu chọn thiết bị. Hoàn thiện luồng này trước, sau đó nối giao việc, sửa chữa, nghiệm thu, cấp vật tư và tích hợp lịch lắp bổ sung.
+**Bắt đầu từ luồng FarmOwner báo sự cố khi chưa biết serial.** MF03-02 nối form báo theo Farm với API hiện có. Các bước sau bổ sung thông tin triệu chứng, giao việc, sửa chữa, nghiệm thu, cấp vật tư và tích hợp lịch lắp bổ sung.
 
 **Mốc source:** FE `3f29b01b`, BE `5473f66d`. Bản kế hoạch ngày 08/12/2026 dành cho một người thực hiện cả FE và BE. Mỗi phase là một slice có thể chạy và kiểm độc lập. Đường dẫn source trong các file chi tiết tính từ gốc repo FE hoặc BE được ghi tại đó. Tên endpoint/entity ghi “đề xuất” là giao diện dự kiến.
 
@@ -19,7 +19,7 @@
 
 | Module | Source hiện có | Hành vi xác định từ mã | Phần cần bổ sung |
 |---|---|---|---|
-| Incident và quyền | `DeviceIncidentService`, `DeviceIncidentRepository`, `ReportableRentalEquipment`, `WorkflowNotifications`, FE `DeviceIncidentsPage.jsx` | Có nguồn Farm, assignment legacy hoặc serial hợp đồng điện tử; xác minh Mission nếu đính kèm. Ghi sự cố và thông báo trong transaction. | Khai báo triệu chứng theo Zone, UI Farm-only, chống gửi lặp và URL chi tiết. Thiết bị offline còn quyền thuê vẫn được báo. |
+| Incident và quyền | `DeviceIncidentService`, `DeviceIncidentRepository`, `ReportableRentalEquipment`, `WorkflowNotifications`, FE `DeviceIncidentsPage.jsx` | Form gửi theo Farm, assignment legacy hoặc serial hợp đồng điện tử. Backend xác minh Mission nếu đính kèm và ghi sự cố cùng thông báo trong transaction. | Khai báo triệu chứng theo Zone, chống gửi lặp và URL chi tiết. Thiết bị offline còn quyền thuê vẫn được báo. |
 | Bảo trì | `MaintenanceSchedulerWorker`, `MaintenanceDueRepository`, `MaintenanceScheduleRepository` | Worker tạo job cho assignment legacy đủ điều kiện. Lịch Zone điện tử gửi nhắc và ghi occurrence. | Hồi quy đúng hiệu ứng của từng loại, kể cả khi chạy lặp. |
 | Phân công | `ServiceJobRepository`, `TechnicianCalendar`, `OperationsRepository`, FE `ServiceJobAssignmentForm.jsx` | BE kiểm revision, xung đột và công tác theo ngày Việt Nam; có truy vấn người rảnh. FE tải KTV từ danh mục lắp đặt. | Nối lịch rảnh và giúp Admin chọn assignment legacy hợp lệ. |
 | Job, dashboard, quyền | `ProtectedRoute.jsx`, `appRoutes.js`, `ServiceJobsPage.jsx`, `DashboardPage.jsx` | Link cũ dùng `?jobId=`. KTV được giao bắt đầu từ `ASSIGNED`. Lắp đặt có API phản hồi phân công riêng. | URL chi tiết, lối vào việc dịch vụ, draft, breadcrumb và kiểm quyền bằng URL trực tiếp. |
@@ -65,7 +65,7 @@
 |---|---|---|---|---|---|---|
 | [MF03-00](mf03/phase-00-baseline.md#mf03-00) | 0 | Integration | Chốt baseline và quy tắc nguồn | P0 | Done | — |
 | [MF03-01](mf03/phase-00-baseline.md#mf03-01) | 0 | Test | Chạy test nền và phân loại lỗi | P0 | Done | 00 |
-| [MF03-02](mf03/phase-01-incident-intake.md#mf03-02) | 1 | FE | Cho báo theo Farm khi chưa biết serial | P0 | Partial | 01 |
+| [MF03-02](mf03/phase-01-incident-intake.md#mf03-02) | 1 | FE | Cho báo theo Farm khi chưa biết serial | P0 | Done | 01 |
 | [MF03-03](mf03/phase-01-incident-intake.md#mf03-03) | 1 | DB | Bổ sung cột triệu chứng và khóa gửi | P0 | Todo | 01 |
 | [MF03-04](mf03/phase-01-incident-intake.md#mf03-04) | 1 | BE | Lưu và đọc triệu chứng đúng phạm vi | P0 | Partial | 03 |
 | [MF03-05](mf03/phase-01-incident-intake.md#mf03-05) | 1 | BE | Chống tạo trùng khi Owner gửi lại | P0 | Todo | 03, 04 |
