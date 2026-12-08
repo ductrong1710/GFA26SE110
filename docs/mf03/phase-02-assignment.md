@@ -20,7 +20,7 @@
 
 | Loại | Ưu tiên | Trạng thái | Phụ thuộc | Ước lượng |
 |---|---|---|---|---|
-| BE | P1 | Partial | 04 | 2–3 giờ |
+| BE | P1 | Done | 04 | 2–3 giờ |
 
 **Vị trí và dữ liệu.** `DeviceIncidentsController.cs`, `DeviceIncidentService.cs`, `IDeviceIncidentRepository.cs`, `DeviceIncidentRepository.cs`, điều kiện tại `ServiceJobRepository.AssignAsync`.
 
@@ -32,6 +32,10 @@
 **Nghiệm thu.** Kết quả chỉ thuộc Farm sự cố; tạo job vẫn tái kiểm quyền và tình trạng thiết bị lúc ghi.
 
 **Kiểm thử hoặc bằng chứng.** Integration test với hai Farm, assignment vừa bị trả, danh sách rỗng, Owner/KTV gọi trực tiếp.
+
+**Kết quả ngày 08/12/2026 · `TESTED`.** Backend build Release thành công. Hai nhóm `DeviceIncidentTests` và `OperationalWorkflowTests` đạt 13/13 ca trên PostgreSQL tạm với TestMailbox. Bốn ca mới kiểm phạm vi nông trại và phân trang, quyền, trạng thái hồ sơ và giao việc khi thiết bị vừa được trả. MF03-10 phụ trách kiểm thử giao diện chọn thiết bị.
+
+**Bàn giao API cho MF03-10.** Gọi `GET /api/device-incidents/{id}/eligible-assignments?page=1&pageSize=20` khi quản trị viên mở phần giao việc của sự cố chưa xác định thiết bị. Mỗi dòng trong `data` có `id`, `code`, `name`. Phân trang theo `pagination.totalItems` và `pagination.totalPages`. Dùng `id` làm `rentalDeviceAssignmentId` khi POST. Tổng bằng 0 cũng có thể do hồ sơ đã xác định thiết bị, có công việc hoặc đã đóng. Khi ghi gặp `422` do thiết bị vừa hết điều kiện, giữ ghi chú, tải lại danh mục và yêu cầu chọn lại.
 
 <a id="mf03-10"></a>
 

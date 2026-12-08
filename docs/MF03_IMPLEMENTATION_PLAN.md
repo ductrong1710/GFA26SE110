@@ -72,7 +72,7 @@
 | [MF03-06](mf03/phase-01-incident-intake.md#mf03-06) | 1 | FE | Nối form triệu chứng và retry | P0 | Done | 02, 04, 05 |
 | [MF03-07](mf03/phase-01-incident-intake.md#mf03-07) | 1 | FE | Mở hồ sơ từ URL và giữ draft đúng ngữ cảnh | P0 | Done | 06 |
 | [MF03-08](mf03/phase-01-incident-intake.md#mf03-08) | 1 | Test | Nghiệm thu chủ vườn → quản trị viên | P0 | Done | 06, 07 |
-| [MF03-09](mf03/phase-02-assignment.md#mf03-09) | 2 | BE | Trả các assignment legacy hợp lệ của Farm | P1 | Partial | 04 |
+| [MF03-09](mf03/phase-02-assignment.md#mf03-09) | 2 | BE | Trả các assignment legacy hợp lệ của Farm | P1 | Done | 04 |
 | [MF03-10](mf03/phase-02-assignment.md#mf03-10) | 2 | FE | Admin chọn thiết bị đã xác định | P1 | Todo | 09 |
 | [MF03-11](mf03/phase-02-assignment.md#mf03-11) | 2 | FE | Lọc KTV rảnh bằng thời gian thực sự sẽ lưu | P0 | Partial | 01 |
 | [MF03-12](mf03/phase-02-assignment.md#mf03-12) | 2 | Test | Kiểm tranh lịch và hai nguồn bảo trì | P0 | Partial | 10, 11 |
