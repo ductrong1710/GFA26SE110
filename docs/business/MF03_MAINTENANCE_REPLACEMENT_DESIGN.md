@@ -163,7 +163,29 @@ Form sử dụng khóa gửi theo quy trình MF03-06 bên dưới. [Hợp đồn
 
 **Kiểm chứng ngày 08/12/2026 · `TESTED`.** FE đạt 27/27 ca Vitest với API fixture trong `tests/device-incidents.test.jsx` và `tests/evidence-images.test.jsx`. Edge đạt 1/1 kịch bản `e2e/farm-incident.spec.js` trên 1440, 768 và 390 px với API thật, PostgreSQL tạm và SMTP loopback. Chủ vườn gửi theo Farm, Admin mở đúng hồ sơ. Trên mobile, API đã tạo hồ sơ trước khi kịch bản cắt phản hồi. Gửi lại nhận cùng mã và tổng số vẫn là ba hồ sơ cho ba lượt báo. Lỗi tải Farm `503` được mô phỏng. Mission, hai nguồn hợp đồng và lỗi `400/409` được kiểm bằng fixture ở bước này.
 
-**Giới hạn và bước phụ thuộc.** Khóa gửi có hiệu lực trong phiên form đang mở. MF03-07 (`PENDING`, FE) phụ trách URL chi tiết, cảnh báo rời trang và khôi phục bản nháp đúng ngữ cảnh. Nghiệm thu bước đó bằng thao tác mở URL, tải lại, quay lại và đổi người dùng.
+Tại thời điểm MF03-06, form chỉ giữ khóa trong lần mở hiện tại. MF03-07 mở rộng phạm vi khôi phục sang bản nháp của cùng người dùng trong cùng thẻ trình duyệt.
+
+<a id="mf03-07"></a>
+
+#### MF03-07 · Mở đúng hồ sơ và tiếp tục bản nháp · `IMPLEMENTED`
+
+**Tác nhân và tiền điều kiện.** FarmOwner tạo báo cáo từ danh sách, Farm, Zone, thiết bị của hợp đồng giấy, hợp đồng điện tử đang hoạt động hoặc Mission. FarmOwner và Admin có quyền xem danh sách và chi tiết theo phạm vi API ở MF03-04. Quyền tạo và quyền đọc được kiểm riêng.
+
+1. Từ danh sách `/app/device-incidents`, chủ vườn chọn **Báo sự cố** để mở `/app/device-incidents/new`. Nếu mở từ Farm hoặc Zone, form tự chọn Farm sau khi đọc danh mục thuộc quyền và đối chiếu Zone. Với thiết bị giấy, form kiểm lại cả hợp đồng lẫn assignment. Với hợp đồng điện tử, form tra hợp đồng đủ điều kiện rồi cho chọn serial. Link Mission cũ có `?missionId=` chuyển đến form mới và kiểm lại Mission.
+2. Chủ vườn nhập các trường và ảnh theo MF03-06. Trong cùng thẻ, form giữ nội dung, lựa chọn và thông tin gửi lại theo người dùng, vai trò và ngữ cảnh mở form. Trên form báo theo Farm, đổi giữa hai Farm đã chọn sẽ giữ bản nháp riêng của từng Farm. Khi có thay đổi, hộp thoại **Báo cáo sự cố chưa gửi** cho chọn **Tiếp tục nhập** hoặc **Rời hồ sơ**. Rời rồi quay lại trong ứng dụng khôi phục cả ảnh đã đọc. Thao tác này chưa ghi sự cố ở Backend.
+3. Nếu tải lại trang, form phục hồi nội dung từ bộ nhớ phiên của thẻ. Ảnh chỉ nằm trong bộ nhớ đang chạy. Khi thiếu ảnh, form nêu số ảnh cần chọn lại và khóa gửi cho tới khi chủ vườn đính kèm lại hoặc chọn **Dùng các ảnh hiện có**. Khi kết quả gửi chưa rõ, chủ vườn gửi lại cùng nội dung và ảnh để dùng khóa đã lưu trong bản nháp.
+4. Khi API xác nhận tạo mới hoặc gửi lại thành công, form xóa bản nháp tương ứng và mở `/app/device-incidents/{id}`. Mỗi lần mở link hoặc tải lại chi tiết, FE gọi GET bằng phiên hiện tại. Khi được phép, trang hiện hồ sơ đúng ID. Breadcrumb về danh sách giữ số trang. Nếu vào từ ngữ cảnh nghiệp vụ, breadcrumb cho quay lại Farm/Zone, hợp đồng hoặc Mission tương ứng.
+
+| Tình huống | Thông báo, tác động dữ liệu và bước tiếp theo |
+|---|---|
+| ID hoặc tổ hợp ngữ cảnh trên URL sai định dạng | Form báo “Ngữ cảnh báo sự cố không hợp lệ.” hoặc lỗi Mission. Trang chi tiết báo “Mã hồ sơ sự cố không hợp lệ.” Người dùng trở về danh sách hoặc mở lại từ nguồn đúng. Chưa ghi dữ liệu. |
+| Quyền hoặc thiết bị thay đổi từ lúc lấy link | Form báo Farm, hợp đồng hoặc thiết bị đã chọn không còn đủ điều kiện. Zone đã biến mất cần xác minh lại như MF03-06. Chủ vườn kiểm tra ở trang cha hoặc chọn nguồn còn quyền. |
+| Dán link chi tiết sau khi mất quyền, hoặc hồ sơ không tồn tại | Với `403`, trang báo “Bạn không có quyền xem hồ sơ sự cố này.” Với `404`, trang báo “Không tìm thấy hồ sơ sự cố.” Người xem thử lại hoặc về danh sách. Chi tiết và ảnh của hồ sơ trước được lấy ra khỏi màn hình khi đổi URL. |
+| Đăng xuất hoặc chuyển người dùng | Đăng xuất dọn bản nháp và ảnh của phiên trong thẻ. Người tiếp theo bắt đầu với phạm vi của mình. Việc đăng xuất không tác động tới hồ sơ đã tiếp nhận. |
+
+**Giới hạn.** Lưu nháp là thao tác của trình duyệt. Khi trình duyệt chặn bộ nhớ phiên, dữ liệu chỉ còn trong bộ nhớ của trang. Mỗi lần gửi và đọc vẫn dùng hợp đồng API MF03-04/05. [Trường dữ liệu](../api/API.md#optional-observations-on-incident-intake-and-detail) · [Gửi lại](../api/API.md#retrying-an-incident-report)
+
+**Kiểm chứng ngày 08/12/2026 · `TESTED`.** Kịch bản FE `e2e/farm-incident.spec.js` chạy trên Edge 1440/768/390 px với API thật, PostgreSQL tạm và SMTP loopback. Chủ vườn hủy rồi xác nhận rời form, dùng Back lấy lại ảnh và nội dung, tải lại trang rồi đính kèm lại ảnh. Trên mobile, tải lại sau khi mất phản hồi rồi gửi lại nhận `200` cùng ID. Admin tải lại đúng chi tiết. Breadcrumb của Zone đưa về đúng Zone trong cây Farm. Kiểm thêm `403` sau thu hồi quyền Farm, `404` cho hồ sơ không tồn tại và đăng nhập chủ vườn khác trên cùng thẻ sau khi đăng xuất. Lỗi tải danh mục `503` được mô phỏng. Các điểm vào Mission và hai nguồn hợp đồng được kiểm ở cấp component với API fixture. Nghiệm thu xuyên suốt các nguồn báo thuộc MF03-08 (`PENDING`).
 
 ### 6.2. Admin tiếp nhận và điều phối
 
