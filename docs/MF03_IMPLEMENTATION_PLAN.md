@@ -51,12 +51,6 @@
 
 ## D. Dữ liệu và migration
 
-| Nhóm | Bổ sung | Tính toàn vẹn | Task |
-|---|---|---|---|
-| DeviceIncident | Zone bị ảnh hưởng, thời điểm phát hiện, loại triệu chứng, mô tả tác động, khóa gửi, dấu nhận diện payload | Nullable với hàng cũ; FK Zone; giữ constraint nguồn thiết bị; unique có điều kiện theo người báo và khóa gửi | 03–05 |
-| Phiếu vật tư | Header gắn Service Job, dòng SKU/lượng, quyết định theo version, serial và liên kết nguồn dịch vụ ở movement | FK restrict, lượng dương, khóa theo SKU, một lần cấp hiệu lực/serial, rollback toàn phiếu | 16–20 |
-| Job/report/lịch/hợp đồng | Dùng trạng thái và revision hiện hành | Kiểm tương thích với job dở dang, lịch nhắc Zone và giấy tờ/assignment legacy | 12–15, 31 |
-
 ## E. Master task board
 
 **36 task:** 10 FE, 8 BE, 2 DB, 9 Test, 7 Integration. `Partial` chỉ phần đã có hoặc kiểm một phần. `Done` tại MF03-00 chỉ audit source. Baseline MF03-01 đạt **24/24 FE fixture, 14/14 BE unit và 5/5 BE integration trên PostgreSQL tạm**. [Bằng chứng và lỗi worker ghi nhận khi khởi tạo DB](mf03/phase-00-baseline.md#mf03-01)
