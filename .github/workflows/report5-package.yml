@@ -1,0 +1,52 @@
+name: Report 5 evidence package
+on:
+  push:
+    branches: [test/report5-verification]
+    paths: ['docs/testing/report5/build_report5.py', 'docs/testing/report5/new_component_cases.json', '.github/workflows/report5-package.yml']
+  workflow_dispatch:
+    inputs:
+      backend_run:
+        description: Completed full regression run ID
+        required: true
+        default: '48015883908'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BACKEND_RUN: ${{ inputs.backend_run || '48015883908' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve exact regression evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          metadata=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BACKEND_RUN")
+          test "$(jq -r .status <<< "$metadata")" = completed
+          test "$(jq -r .name <<< "$metadata")" = 'Report 5 full backend verification'
+          echo "BACKEND_SHA=$(jq -r .head_sha <<< "$metadata")" >> "$GITHUB_ENV"
+          echo "RUN_DATE=$(date -u -d "$(jq -r .created_at <<< "$metadata")" +%d/%m/%Y)" >> "$GITHUB_ENV"
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BACKEND_RUN/artifacts" --jq '.artifacts[] | select(.name|startswith("report5-full-backend-trx-")) | select(.expired==false) | .id' | head -n 1)
+          test -n "$artifact"
+          echo "TRX_ARTIFACT=$artifact" >> "$GITHUB_ENV"
+          gh run download "$BACKEND_RUN" -p 'report5-full-backend-trx-*' -D evidence
+      - name: Build synchronized Word and Excel reports
+        run: |
+          python -m pip install xlsxwriter==3.2.5 python-docx==1.2.0
+          python docs/testing/report5/build_report5.py --trx evidence --run "$BACKEND_RUN" --sha "$BACKEND_SHA" --date "$RUN_DATE" --artifact "$TRX_ARTIFACT" --out report5
+          cat report5/verification_summary.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: report5-verification-documents
+          path: report5/
+          if-no-files-found: error
+          retention-days: 30
