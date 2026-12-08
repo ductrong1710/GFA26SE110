@@ -61,6 +61,7 @@ const RentalContractsPage = lazy(() => import('./pages/app/RentalContractsPage')
 const ElectronicRentalDetailPage = lazy(() => import('./pages/app/ElectronicRentals'))
 const RentalContractSettings = lazy(() => import('./pages/app/RentalContractSettings'))
 const RentalRetrievalsPage = lazy(() => import('./pages/app/RentalRetrievals'))
+const rentalSettingsPermissions = appRoutes.find(({ path }) => path === 'system/company')?.permissions ?? []
 
 const NotificationsPage = lazy(() => import('./pages/app/NotificationsPage'))
 
@@ -93,7 +94,10 @@ export default function App() {
       <Route path="/app" element={<ProtectedRoute />}>
         <Route element={<OperationsProvider><ManagementProvider><AppShell /></ManagementProvider></OperationsProvider>}>
           <Route index element={<Navigate to="dashboard" replace />} />
-          {appRoutes.map(({ path, permissions }) => <Route key={path} path={path} element={
+          <Route path="system/*" element={<ProtectedRoute permissions={rentalSettingsPermissions}>
+            <Suspense fallback={<p role="status">Đang tải dữ liệu...</p>}><RentalContractSettings /></Suspense>
+          </ProtectedRoute>} />
+          {appRoutes.filter(({ path }) => !path.startsWith('system/')).map(({ path, permissions }) => <Route key={path} path={path} element={
             <ProtectedRoute permissions={permissions}><Suspense fallback={<p role="status">Đang tải dữ liệu...</p>}>{path === 'installation-jobs/:jobId/acceptance'
               ? <InstallationAcceptancePage /> : path.startsWith('rental-supplements')
                 ? <RentalSupplementsPage /> : path.startsWith('zone-expansions/')
