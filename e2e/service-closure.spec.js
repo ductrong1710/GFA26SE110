@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { assignKnownDevice } from './incident-assignment.js'
-import { assertIncidentTestRun, photo, signIn } from './incident-test-run.js'
+import { assertIncidentTestRun, signIn } from './incident-test-run.js'
 
 const materialSerial = 'MF03-30-CAP-01'
 const returnNote = 'Cố định lại đầu nối và kiểm tra vận hành lần nữa.'
@@ -15,10 +15,15 @@ async function submit(page, button, path) {
   return (await response.json()).data
 }
 
-async function attachPaper(page, label) {
-  const group = page.getByRole('group', { name: label, exact: true })
-  await group.getByLabel('Thêm ảnh minh chứng').setInputFiles(photo)
-  await expect(group.getByAltText('Ảnh minh chứng 1')).toBeVisible()
+async function proposeRepair(tech, jobId, priceId, quantity) {
+  await tech.getByLabel('Ghi chú phương án dịch vụ').fill('Kiểm tra đầu nối và thay cáp tại chỗ.')
+  await tech.getByRole('button', { name: 'Thêm linh kiện có giá' }).click()
+  await tech.getByLabel('Giá niêm yết dự kiến').selectOption(String(priceId))
+  await tech.getByLabel('Số lượng', { exact: true }).fill(String(quantity))
+  await tech.getByLabel('Lý do tính phí hoặc bảo hành').fill('Cáp ngoài phạm vi bảo hành.')
+  const [plan] = await submit(tech, 'Gửi phương án dịch vụ', '/api/operations/service-jobs/' + jobId + '/plans')
+  expect(plan.totalVnd).toBe(quantity * 150000)
+  return plan
 }
 
 async function capture(page, target, stage, info) {
@@ -57,13 +62,15 @@ async function submitReport(tech, jobId, revision) {
   await form.getByLabel('Nguyên nhân', { exact: true }).fill('Lỏng đầu nối nguồn cảm biến.')
   await form.getByLabel('Công việc đã thực hiện').fill(corrected ? 'Cố định lại đầu nối.' : 'Lắp cáp nguồn mới.')
   await form.getByLabel('Linh kiện đã sử dụng').fill('Cáp nguồn ' + materialSerial)
-  await form.getByLabel('Kết quả kiểm tra').fill(corrected ? 'Kết nối và vận hành đều đạt.' : 'Đã kết nối, tín hiệu vận hành chưa ổn định.')
+  await form.getByLabel('Kết quả kiểm tra').fill(corrected ? 'Kết nối và vận hành đều đạt.' : 'Cảm biến đã đạt cả hai phép kiểm tại vườn.')
   await form.getByLabel('Ghi chú', { exact: true }).fill('Đã kiểm tra tại vườn.')
   await form.getByRole('combobox', { name: /^Kết nối/ }).selectOption('true')
-  await form.getByRole('combobox', { name: /^Vận hành/ }).selectOption(String(corrected))
-  await attachPaper(form, 'Biên bản bàn giao dịch vụ đã ký')
+  await form.getByRole('combobox', { name: /^Vận hành/ }).selectOption('false')
+  await expect(form.getByRole('button', { name: 'Gửi báo cáo dịch vụ' })).toBeDisabled()
+  await form.getByRole('combobox', { name: /^Vận hành/ }).selectOption('true')
+  await expect(form.getByRole('group', { name: 'Biên bản bàn giao dịch vụ đã ký' })).toHaveCount(0)
   const report = await submit(tech, 'Gửi báo cáo dịch vụ', '/api/service-jobs/' + jobId + '/reports')
-  expect(report).toMatchObject({ revision, connectivityPassed: true, operationPassed: corrected, confirmedAt: null })
+  expect(report).toMatchObject({ revision, connectivityPassed: true, operationPassed: true, confirmedAt: null })
   return report.id
 }
 
@@ -84,7 +91,15 @@ test('three roles close an electronic repair with one material issue and two rep
   const adminContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } })
   const techContext = await browser.newContext({ baseURL, viewport: { width: 768, height: 900 } })
   try {
-    await signIn(adminContext, process.env.SEED_ADMIN_EMAIL, origin, baseURL)
+    const adminSession = await signIn(adminContext, process.env.SEED_ADMIN_EMAIL, origin, baseURL)
+    async function publish(path, data) {
+      const response = await request.post(origin + path, { headers: { Authorization: 'Bearer ' + adminSession.accessToken }, data })
+      expect(response.ok()).toBe(true)
+      return (await response.json()).data
+    }
+    const catalog = '/api/admin/public-components'
+    const price = await publish(catalog, { title: 'Cáp nguồn MF03', body: 'Cáp cảm biến', expectedRevision: 0, replacementPriceVnd: 150000 })
+    await publish(catalog + '/' + price.id + '/publish', { expectedRevision: price.revision })
     const admin = await adminContext.newPage()
     const tech = await techContext.newPage()
     for (const tab of [owner, admin, tech]) tab.setDefaultTimeout(10000)
@@ -119,24 +134,82 @@ test('three roles close an electronic repair with one material issue and two rep
     const jobUrl = '/app/service-jobs/' + job.id
     const jobPath = '/api/service-jobs/' + job.id
     await tech.goto(jobUrl)
+    await expect(tech.getByRole('button', { name: 'Bắt đầu công việc dịch vụ' })).toHaveCount(0)
+    await capture(tech, tech.getByRole('button', { name: 'Nhận công việc' }), 'invitation', info)
+    await submit(tech, 'Nhận công việc', jobPath + '/assignment-response')
     await submit(tech, 'Bắt đầu công việc dịch vụ', jobPath + '/start')
-    await tech.getByLabel('Ghi chú phương án dịch vụ').fill('Kiểm tra đầu nối và thay cáp tại chỗ.')
-    const [plan] = await submit(tech, 'Gửi phương án dịch vụ', '/api/operations/service-jobs/' + job.id + '/plans')
+    const declinedPlan = await proposeRepair(tech, job.id, price.id, 1)
+    const declinedPath = '/api/operations/service-plans/' + declinedPlan.id
+    await admin.goto(jobUrl)
+    await admin.getByLabel('Ghi chú duyệt phương án').fill('Đã kiểm tra đơn giá.')
+    await submit(admin, 'Duyệt phương án dịch vụ', declinedPath + '/review')
+    await owner.goto(jobUrl)
+    await expect(owner.getByRole('button', { name: 'Từ chối báo giá' })).toBeDisabled()
+    await owner.getByLabel('Ghi chú phản hồi báo giá').fill('Vui lòng kiểm tra lại số lượng cáp.')
+    await submit(owner, 'Từ chối báo giá', declinedPath + '/quote-response')
+    await tech.reload()
+    const firstPlan = await proposeRepair(tech, job.id, price.id, 2)
+    const firstPath = '/api/operations/service-plans/' + firstPlan.id
+    await admin.goto(jobUrl)
+    await admin.getByLabel('Ghi chú duyệt phương án').fill('Duyệt báo giá đầu tiên.')
+    await submit(admin, 'Duyệt phương án dịch vụ', firstPath + '/review')
+    await owner.goto(jobUrl)
+    await expect(owner.getByRole('button', { name: 'Từ chối báo giá' })).toBeDisabled()
+    const ownerHeaders = { Authorization: 'Bearer ' + ownerSession.accessToken }
+    const currentJob = (await (await request.get(origin + jobPath, { headers: ownerHeaders })).json()).data
+    const premature = await request.post(origin + firstPath + '/execute', {
+      headers: { Authorization: 'Bearer ' + techSession.accessToken }, data: { expectedRevision: currentJob.revision },
+    })
+    expect(premature.status()).toBe(409)
+    const acceptedQuote = await request.post(origin + firstPath + '/quote-response', {
+      headers: ownerHeaders, data: { expectedRevision: currentJob.revision, approve: true },
+    })
+    expect(acceptedQuote.status()).toBe(200)
+    await admin.reload()
+    await admin.getByText('Yêu cầu sửa phương án', { exact: true }).click()
+    await admin.getByLabel('Lý do thu hồi').fill('Cần thêm một cáp.')
+    await submit(admin, 'Thu hồi để lập lại', firstPath + '/review')
+    const [conflict] = await Promise.all([
+      owner.waitForResponse(r => r.url().endsWith(firstPath + '/quote-response')),
+      owner.getByRole('button', { name: 'Đồng ý báo giá' }).click(),
+    ])
+    expect(conflict.status()).toBe(409)
+    await owner.getByRole('button', { name: 'Đọc lại công việc và phương án hiện tại' }).click()
+    await expect(owner.getByRole('heading', { name: /Đã thu hồi/ })).toBeVisible()
+    await expect(owner.getByRole('button', { name: 'Đồng ý báo giá' })).toHaveCount(0)
+    await tech.reload()
+    const plan = await proposeRepair(tech, job.id, price.id, 3)
     const planPath = '/api/operations/service-plans/' + plan.id
     await admin.goto(jobUrl)
     await admin.getByLabel('Ghi chú duyệt phương án').fill('Đồng ý sửa tại chỗ.')
     await submit(admin, 'Duyệt phương án dịch vụ', planPath + '/review')
     await tech.reload()
+    await expect(tech.getByText('Chờ chủ hợp đồng đồng ý báo giá #' + plan.id + ' trước khi thực hiện.')).toBeVisible()
+    await expect(tech.getByRole('button', { name: 'Ghi nhận thực hiện phương án' })).toHaveCount(0)
+    await owner.reload()
+    const quoteDecision = owner.getByRole('group', { name: /Phản hồi báo giá.*450.000/ })
+    await owner.getByText('Báo giá trước #' + firstPlan.id, { exact: false }).click()
+    await expect(owner.getByRole('heading', { name: /Đã thu hồi/ })).toBeVisible()
+    await owner.getByText('Báo giá trước #' + firstPlan.id, { exact: false }).click()
+    await capture(owner, quoteDecision.getByRole('button', { name: 'Đồng ý báo giá' }), 'revised-quote', info)
+    await submit(owner, 'Đồng ý báo giá', planPath + '/quote-response')
     const material = await issueMaterial(tech, admin, job.id, product, info)
     await tech.goto(jobUrl)
-    await attachPaper(tech, 'Thỏa thuận dịch vụ đã ký')
+    await expect(tech.getByRole('group', { name: 'Thỏa thuận dịch vụ đã ký' })).toHaveCount(0)
     await submit(tech, 'Ghi nhận thực hiện phương án', planPath + '/execute')
     const firstId = await submitReport(tech, job.id, 1)
     const first = await openReport(admin, jobUrl, 1)
     await expect(first.getByRole('button', { name: 'Phê duyệt kết quả dịch vụ' })).toBeDisabled()
-    await first.getByLabel('Ghi chú quyết định').fill(returnNote)
-    await capture(admin, first.getByRole('button', { name: 'Yêu cầu làm lại dịch vụ' }), 'return-report', info)
-    const returned = await submit(admin, 'Yêu cầu làm lại dịch vụ', jobPath + '/return')
+    const objection = await openReport(owner, jobUrl, 1)
+    await expect(objection.getByRole('button', { name: 'Phản ánh kết quả' })).toBeDisabled()
+    await objection.getByLabel('Ghi chú quyết định').fill('Cảm biến vẫn ngắt kết nối sau bàn giao.')
+    const disputed = await submit(owner, 'Phản ánh kết quả', jobPath + '/dispute-operation')
+    expect(disputed.status).toBe('REPORT_DISPUTED')
+    const disputedReport = await openReport(admin, jobUrl, 1)
+    await expect(disputedReport.getByText(/Cảm biến vẫn ngắt kết nối/)).toBeVisible()
+    await disputedReport.getByLabel('Ghi chú quyết định').fill(returnNote)
+    await capture(admin, disputedReport.getByRole('button', { name: 'Giao xử lý phản ánh' }), 'resolve-dispute', info)
+    const returned = await submit(admin, 'Giao xử lý phản ánh', jobPath + '/resolve-dispute')
     expect(returned.status).toBe('REWORK')
     const statuses = `SELECT j.status, i.status FROM service_jobs j JOIN device_incidents i ON i.id = j.incident_id
       WHERE j.id = ${job.id} AND i.id = ${incident.id} AND i.installation_setup_id = ${setupId} AND i.electronic_rental_id = ${fixture.electronicRentalId}`
@@ -163,14 +236,16 @@ test('three roles close an electronic repair with one material issue and two rep
     expect(sql(statuses)).toBe('CLOSED|RESOLVED')
     expect(sql(installedSerial)).toBe(original)
     expect(sql(`SELECT count(*) FROM service_device_replacements WHERE job_id = ${job.id}`)).toBe('0')
-    expect(sql(`SELECT id, status FROM service_plans WHERE job_id = ${job.id}`)).toBe(plan.id + '|APPLIED')
+    expect(sql(`SELECT id, status, owner_approved, total_vnd::integer FROM service_plans WHERE job_id = ${job.id} ORDER BY id`).split(/\r?\n/)).toEqual([`${declinedPlan.id}|REJECTED|f|150000`, `${firstPlan.id}|SUPERSEDED|t|300000`, `${plan.id}|APPLIED|t|450000`])
     expect(sql(`SELECT id, approved, coalesce(confirmed_by_user_id, 0), reviewed_by_user_id FROM service_reports
       WHERE job_id = ${job.id} ORDER BY revision`).split(/\r?\n/)).toEqual([
       `${firstId}|f|0|${fixture.adminId}`, `${secondId}|t|${ownerSession.user.id}|${fixture.adminId}`,
     ])
     expect(sql(`SELECT action FROM service_job_history WHERE job_id = ${job.id} ORDER BY id`).split(/\r?\n/)).toEqual([
-      'ASSIGNED', 'STARTED', 'PLAN_PROPOSED', 'PLAN_APPROVED', 'PLAN_EXECUTED',
-      'REPORT_SUBMITTED', 'RETURNED', 'REPORT_SUBMITTED', 'OWNER_CONFIRMED', 'CLOSED',
+      'INVITED', 'ACCEPTED', 'STARTED', 'PLAN_PROPOSED', 'PLAN_APPROVED', 'QUOTE_DECLINED',
+      'PLAN_PROPOSED', 'PLAN_APPROVED', 'QUOTE_ACCEPTED', 'PLAN_WITHDRAWN',
+      'PLAN_PROPOSED', 'PLAN_APPROVED', 'QUOTE_ACCEPTED', 'PLAN_EXECUTED',
+      'REPORT_SUBMITTED', 'REPORT_DISPUTED', 'RETURNED', 'REPORT_SUBMITTED', 'OWNER_CONFIRMED', 'CLOSED',
     ])
     expect(sql(`SELECT r.id, r.status, d.kind FROM service_material_requests r
       LEFT JOIN service_material_dispositions d ON d.request_id = r.id WHERE r.job_id = ${job.id}`))
@@ -195,4 +270,79 @@ test('three roles close an electronic repair with one material issue and two rep
   } finally {
     await Promise.all([adminContext.close(), techContext.close()])
   }
+})
+
+test('declines, releases and expires service invitations while preserving legacy starts', async ({ page: admin, browser, request, baseURL }, info) => {
+  test.skip(process.env.E2E_SERVICE_CLOSURE_FIXTURE !== '1', 'Requires the isolated service closure fixture.')
+  const origin = process.env.E2E_API_URL
+  const sql = await assertIncidentTestRun(request, baseURL, origin)
+  const fixture = JSON.parse(process.env.E2E_INCIDENT_CONTEXT)
+  const adminSession = await signIn(admin.context(), process.env.SEED_ADMIN_EMAIL, origin, baseURL)
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 900 } })
+  try {
+    const login = await request.post(origin + '/api/auth/login', { data: { email: fixture.ownerEmail, password: process.env.SEED_ADMIN_PASSWORD } })
+    expect(login.status()).toBe(200)
+    const owner = (await login.json()).data
+    const post = (session, path, data) => request.post(origin + path, {
+      headers: { Authorization: 'Bearer ' + session.accessToken }, data,
+    })
+    async function incident(description) {
+      const result = await post(owner, '/api/device-incidents', {
+        rentalContractId: fixture.contractId, stockSerialId: fixture.serialId, description,
+      })
+      expect(result.status()).toBe(201)
+      return (await result.json()).data
+    }
+    const a = await incident('Kiểm tra lịch tiếp nhận lần đầu.')
+    const b = await incident('Kiểm tra lịch sau khi nhả.')
+    await admin.setViewportSize({ width: 1440, height: 900 })
+    await admin.goto('/app/device-incidents/' + a.id)
+    const first = await assignKnownDevice(admin, a)
+    const tech = await signIn(context, `incident-technician-${a.id}@example.test`, origin, baseURL)
+    const mobile = await context.newPage()
+    const path = '/api/service-jobs/' + first.id
+    const invite = {
+      technicianId: first.technicianId, type: first.type, scheduledAt: first.scheduledAt,
+      departureAt: first.departureAt, scheduledEndAt: first.scheduledEndAt, note: 'Kiểm tra lịch công tác.',
+    }
+    const jobB = '/api/device-incidents/' + b.id + '/jobs'
+    expect((await post(adminSession, jobB, invite)).status()).toBe(409)
+    expect((await post(adminSession, jobB, { ...invite, departureAt: null })).ok()).toBe(false)
+    expect((await post(owner, path + '/assignment-response', { accept: true, expectedRevision: first.revision })).status()).toBe(403)
+    await mobile.goto('/app/service-jobs/' + first.id)
+    await expect(mobile.getByRole('button', { name: 'Từ chối công việc' })).toBeDisabled()
+    await mobile.getByLabel('Lý do từ chối').fill('Không thể đi công tác ngày này.')
+    await capture(mobile, mobile.getByRole('button', { name: 'Từ chối công việc' }), 'decline', info)
+    const declined = await submit(mobile, 'Từ chối công việc', path + '/assignment-response')
+    expect(declined.status).toBe('DECLINED')
+    expect((await post(adminSession, path + '/assignment', { ...invite, expectedRevision: declined.revision })).status()).toBe(409)
+    await admin.goto('/app/service-jobs/' + first.id)
+    await capture(admin, admin.getByText('Không thể đi công tác ngày này.', { exact: true }), 'decline-history', info)
+    const next = await post(adminSession, jobB, invite)
+    expect(next.status()).toBe(201)
+    const second = (await next.json()).data
+    const secondPath = '/api/service-jobs/' + second.id
+    expect(Date.parse(second.responseDeadlineAt) - Date.now()).toBeGreaterThan(4.9 * 3600000)
+    sql(`UPDATE service_jobs SET response_deadline_at = now() WHERE id = ${second.id}`)
+    expect((await post(tech, secondPath + '/assignment-response', { accept: true, expectedRevision: second.revision })).status()).toBe(409)
+    await mobile.goto('/app/service-jobs/' + second.id)
+    await expect(mobile.locator('[data-status="INVITATION_EXPIRED"]')).toBeVisible()
+    const revision = Number(sql('SELECT revision FROM service_jobs WHERE id = ' + second.id))
+    const soon = new Date(Date.now() + 60 * 60000).toISOString()
+    const fresh = await post(adminSession, secondPath + '/assignment', {
+      ...invite, departureAt: soon, scheduledAt: soon, scheduledEndAt: new Date(Date.parse(soon) + 3600000).toISOString(), expectedRevision: revision,
+    })
+    expect(fresh.status()).toBe(200)
+    const renewed = (await fresh.json()).data
+    expect(Date.parse(renewed.responseDeadlineAt)).toBe(Date.parse(soon))
+    expect((await post(tech, secondPath + '/assignment-response', { accept: true, expectedRevision: second.revision })).status()).toBe(409)
+    expect(sql(`SELECT count(*) FROM service_job_history WHERE job_id = ${second.id} AND action = 'INVITATION_EXPIRED'`)).toBe('1')
+    // Simulate an assignment imported from the previous schema on another date.
+    const old = sql(`INSERT INTO service_jobs (rental_device_assignment_id, technician_id, type, status, scheduled_at, scheduled_end_at, created_at, revision)
+      VALUES (${fixture.assignmentId}, ${tech.user.id}, 'REPAIR', 'ASSIGNED', now()+interval '7 days', now()+interval '7 days 1 hour', now(), 1) RETURNING id`).split(/\r?\n/)[0]
+    // Release the newer invitation before the legacy technician starts work today.
+    expect((await post(tech, secondPath + '/assignment-response', { accept: false, reason: 'Trùng việc phát sinh.', expectedRevision: renewed.revision })).status()).toBe(200)
+    await mobile.goto('/app/service-jobs/' + old)
+    expect((await submit(mobile, 'Bắt đầu công việc dịch vụ', '/api/service-jobs/' + old + '/start')).status).toBe('IN_PROGRESS')
+  } finally { await context.close() }
 })

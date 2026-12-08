@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test'
+import { vietnamDateTimeInput } from '../src/utils/display.js'
 import { postFixtureAccount } from './account-mail.js'
 
 async function createTechnician(admin, incidentId) {
@@ -11,10 +12,17 @@ async function createTechnician(admin, incidentId) {
   return (await technician.json()).data.id
 }
 
+export async function fillServiceVisit(admin, technicianId, arrival) {
+  const hour = 3600000
+  await admin.getByLabel('Rời trụ sở (giờ Việt Nam)').fill(vietnamDateTimeInput(new Date(arrival.getTime() - hour)))
+  await admin.getByLabel('Đến nông trại (giờ Việt Nam)').fill(vietnamDateTimeInput(arrival))
+  await admin.getByLabel('Về trụ sở (giờ Việt Nam)').fill(vietnamDateTimeInput(new Date(arrival.getTime() + 2 * hour)))
+  await admin.getByLabel('Kỹ thuật viên').selectOption(String(technicianId))
+}
+
 async function fillSchedule(admin, technicianId) {
   const appointment = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10) + 'T10:00'
-  await admin.getByLabel('Lịch hẹn (giờ Việt Nam)', { exact: true }).fill(appointment)
-  await admin.getByLabel('Kỹ thuật viên').selectOption(String(technicianId))
+  await fillServiceVisit(admin, technicianId, new Date(appointment + ':00+07:00'))
   await admin.getByLabel('Ghi chú phân công').fill('Kiểm tra kết nối tại vườn')
   return appointment
 }
@@ -30,7 +38,7 @@ export async function assignKnownDevice(admin, record) {
   expect(response.status()).toBe(201)
   expect(response.request().postDataJSON()).not.toHaveProperty('rentalDeviceAssignmentId')
   const job = (await response.json()).data
-  expect(job).toMatchObject({ incidentId: record.id, deviceCode: record.deviceCode, installedDevice: record.installedDevice, technicianId, status: 'ASSIGNED' })
+  expect(job).toMatchObject({ incidentId: record.id, deviceCode: record.deviceCode, installedDevice: record.installedDevice, technicianId, status: 'PENDING_ACCEPTANCE' })
   await expect(admin.getByRole('link', { name: 'Xem công việc dịch vụ #' + job.id })).toBeVisible()
   return job
 }
@@ -76,7 +84,7 @@ export async function assignReportedDevice(admin, record, fixture, query, testIn
   await expect(select).toHaveValue('')
   await expect(submit).toBeDisabled()
   await expect(note).toHaveValue('Kiểm tra kết nối tại vườn')
-  await expect(admin.getByLabel('Lịch hẹn (giờ Việt Nam)', { exact: true })).toHaveValue(appointment)
+  await expect(admin.getByLabel('Đến nông trại (giờ Việt Nam)', { exact: true })).toHaveValue(appointment)
   await expect(admin.getByLabel('Kỹ thuật viên')).toHaveValue(String(technicianId))
   await expect(select.locator('option[value="' + fixture.assignmentId + '"]')).toHaveCount(0)
   const remaining = select.getByRole('option', { name: /fixture-uav/ })
@@ -90,7 +98,7 @@ export async function assignReportedDevice(admin, record, fixture, query, testIn
   expect(response.status()).toBe(201)
   expect(response.request().postDataJSON().rentalDeviceAssignmentId).toBe(remainingId)
   const job = (await response.json()).data
-  expect(job).toMatchObject({ incidentId: record.id, farmId: fixture.farmId, deviceCode: 'fixture-uav', technicianId, status: 'ASSIGNED' })
+  expect(job).toMatchObject({ incidentId: record.id, farmId: fixture.farmId, deviceCode: 'fixture-uav', technicianId, status: 'PENDING_ACCEPTANCE' })
   expect(query(`select rental_device_assignment_id from service_jobs where incident_id = ${record.id}`)).toBe(String(remainingId))
   const link = admin.getByRole('link', { name: 'Xem công việc dịch vụ #' + job.id })
   await link.click()

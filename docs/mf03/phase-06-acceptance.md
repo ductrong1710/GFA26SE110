@@ -45,7 +45,7 @@
 | [21–23 · Thao tác kho và tranh chấp](phase-04-materials.md#mf03-23) | `62e52eba` / `8c222c4f` | Edge/API thật kiểm phiếu KTV, hai Admin duyệt, tải lại chứng từ và quay về đúng phiếu. Lỗi mất quyền được mô phỏng. Năm ca tích hợp MF03-23 kiểm tranh kho, gửi lặp và quyền hợp đồng sau xuất. [Ca Edge vật tư](../../e2e/service-material-request.spec.js) |
 | [24–27 · Chuyến quay lại của nhiệm vụ lắp đặt](phase-05-installation-return.md#mf03-27) | `73a1f964` / `33d51ffd` | B09 đạt 1/1 trên PostgreSQL tạm. MF03-26 kiểm UI gợi ý bằng Edge với fixture. Ca Edge riêng MF03-27 đạt 1/1 với API thật. Admin trả lịch và chốt qua UI, KTV nộp lại và Admin duyệt qua API. Nhiệm vụ 1 có báo cáo 2 và chuyến 2. Tuyến, email và thiết bị dùng fixture. [Ca Edge chốt chuyến](../../e2e/return-visit-scheduling.spec.js) |
 
-**Giới hạn bàn giao.** Ca tổng `public-consultation.spec.js` ở lượt MF03-27 dừng khi đăng sản phẩm, trước bước lắp đặt. Chuỗi xuyên suốt ở hai mốc mã nguồn trên và phần cứng ngoài thực địa còn `UNVERIFIED`. MF03-29–31 dành cho E2E và diễn tập nâng cấp. Quy tắc ba mốc lịch, quyền phí/nghiệm thu, thay serial điện tử và hoàn kho ngoại lệ còn `PENDING`. [Người phụ trách và điều kiện nghiệm thu MF03-32–35](pending-decisions.md)
+**Giới hạn bàn giao.** Ca tổng `public-consultation.spec.js` ở lượt MF03-27 dừng khi đăng sản phẩm, trước bước lắp đặt. Chuỗi xuyên suốt ở hai mốc mã nguồn trên và phần cứng ngoài thực địa còn `UNVERIFIED`. MF03-29–31 dành cho E2E và diễn tập nâng cấp. Tại lượt MF03-27, các quy tắc mở rộng còn `PENDING`. Kết quả cho ba mốc và lời mời KTV được ghi ở phần bàn giao bên dưới. [Người phụ trách và điều kiện nghiệm thu MF03-32–35](pending-decisions.md)
 
 <a id="mf03-29"></a>
 
@@ -151,5 +151,26 @@ Bộ B/C đạt 5/5 trên Edge với TestMailbox. Bộ xử lý đến hạn th�
 3. Trên nhiệm vụ lắp đặt, mở lý do giờ cũ hết hạn, báo cáo đã duyệt lại và chuyến số 2. Ca riêng đã đạt với API thật. Ca tổng từ danh mục công khai dừng ở bước đăng sản phẩm. Chuỗi đó và kiểm tra thiết bị thực địa còn `UNVERIFIED`. [MF03-27](phase-05-installation-return.md#mf03-27)
 4. Mở ảnh báo cáo cũ ở hai bản FE, sau đó mở ảnh sự cố mới trên FE đã quay lui. Dùng bốn tệp JSON của cùng lượt diễn tập để đối chiếu revision, tồn và bút toán. [MF03-31](#mf03-31)
 
-**Quyết định tiếp theo · `PENDING`.** MF03-32 chờ chủ nghiệp vụ và Admin điều phối chốt ba mốc lịch và quyền nhận/từ chối. MF03-33 chờ chủ nghiệp vụ và phụ trách hợp đồng chốt phí và quyền trả nghiệm thu. MF03-34 cần MF01, MF02 và chủ nghiệp vụ thống nhất thời điểm đổi serial và cách truy vết số đo. MF03-35 chờ chủ nghiệp vụ và phụ trách kho chốt chuyến bổ sung, thực thu và vật tư ngoại lệ. [Phạm vi, điểm tích hợp và ca nghiệm thu 32–35](pending-decisions.md)
+**MF03-32 · `TESTED`.** Trên Edge và DB tạm `farm_auth_tests_d6cf506cc98694ab`, cả bốn lượt baseline, FE cũ/API mới, FE mới/API mới và quay lui FE đều đạt. 24 hàng lịch sử trong 10 bảng khớp giá trị gốc, giữ đủ 43 khóa ngoại gốc. Trên FE cũ, Admin gửi biểu mẫu một mốc nhận HTTP 400, thấy lỗi ba mốc bằng tiếng Việt và sự cố vẫn mở để phân công trên FE mới. Ảnh `legacy-assignment-error.png` và bốn tệp `upgrade-evidence.json` ở `.local/paid-browser-farm_auth_tests_d6cf506cc98694ab/`. Ca quay lui dùng lại bundle FE cũ trên schema đã nâng cấp. Hạ schema còn `UNVERIFIED`. [Ca nâng cấp](../../e2e/mf03-upgrade.spec.js) · [Nghiệp vụ và bằng chứng xử lý hạn phản hồi](pending-decisions.md#mf03-32)
+
+**Quyết định tiếp theo.** MF03-34 đã hoàn tất luồng phần mềm và kiểm chứng theo SKU. MF03-35 chờ chủ nghiệp vụ và phụ trách kho chốt chuyến bổ sung, thực thu và vật tư ngoại lệ. [Phạm vi, điểm tích hợp và ca nghiệm thu 32–35](pending-decisions.md)
+
+<a id="mf03-33"></a>
+
+### MF03-33 · Báo giá và nghiệm thu sửa chữa điện tử · `TESTED`
+
+Chủ hợp đồng có quyền tại Farm quyết định theo bản báo giá và báo cáo. Lượt triển khai giữ quy trình giấy cho việc đã mở trước nâng cấp. Ma trận vai trò, điều kiện và ngoại lệ nằm trong [phiếu MF03-33](pending-decisions.md#mf03-33). Ba ca API tích hợp trên PostgreSQL tạm đã đạt (một việc điện tử mới, hai trường hợp hồ sơ theo quy trình giấy). Vitest đạt 17/17 với API mô phỏng.
+
+1. Edge trên API thật và PostgreSQL tạm, tài khoản fixture và TestMailbox. Owner ở 390 px từ chối 150.000 đồng. Khi Owner đang mở báo giá 300.000 đồng, một yêu cầu API đại diện cho lượt đồng ý khác. Admin thu hồi bản đã duyệt. Gửi từ màn cũ trả 409. Owner đọc lại, xem lịch sử và đồng ý bản mới 450.000 đồng. KTV ở 768 px chỉ ghi nhận thực hiện sau khi đủ duyệt.
+2. Admin ở 1440 px duyệt xuất vật tư. KTV gửi báo cáo 1 với hai phép kiểm đạt. Owner phản ánh, Admin ghi hướng xử lý, KTV nộp bản 2. Owner xác nhận bản 2 rồi Admin đóng. SQL đối chiếu hai báo cáo, ba quyết định báo giá, chứng từ xuất và serial lắp ban đầu. Một ca MF03-33 và một ca hồi quy MF03-32 đạt. Ảnh trong FE `.local/paid-browser-farm_auth_tests_60fa9a8c12928f1f/`. Đối chiếu ảnh `revised-quote-390.png` trước sửa trong lượt `32f2aa88c9529734` và sau sửa ở lượt này. Màn quyết định hiện số tiền bản mới cạnh nút đồng ý và thu gọn các bản trước.
+3. Diễn tập nâng cấp đạt 4/4 chặng với database tạm `farm_auth_tests_54d2be87db0a620f`. Bốn bộ `upgrade-evidence.json` và ảnh nằm trong FE `.local/paid-browser-farm_auth_tests_54d2be87db0a620f/`. Việc đang xử lý giữ revision 7 và cờ điện tử bằng false. Rollback trong bài tập là quay lại client cũ trên schema mới.
+4. Phần cứng thật, hạ schema có dữ liệu điện tử và toàn bộ hành trình từ tư vấn MF01 chưa được chạy ở bước này. Helper sửa chữa dùng chung với hành trình tư vấn đã được cập nhật. Phần thu tiền/bồi thường giao phụ trách hợp đồng. Đổi serial thuộc MF03-34. [Ca Edge nghiệp vụ](../../e2e/service-closure.spec.js) · [Ca diễn tập](../../e2e/mf03-upgrade.spec.js)
+
+<a id="mf03-34"></a>
+
+### MF03-34 · Thay serial cùng SKU · `TESTED`
+
+1. KTV mở công việc, chọn serial đã duyệt xuất, ghi tháo, xác nhận lắp. Khoảng giữa hai mốc hiển thị chờ lắp. Form UAV/gateway yêu cầu mã đã đăng ký, cảm biến dùng node cũ. Vị trí mặc định theo hồ sơ. Nếu điều chỉnh, phải nhập đủ hai tọa độ hợp lệ. Khi chờ ACK, KTV có thể ghi bằng chứng, đọc lại xác nhận và tiếp tục sau khi đủ hai ACK mỗi cụm.
+2. Trên Edge với API giả lập, KTV nhập và nộp báo cáo, Owner xem đúng phiên bản, Admin duyệt cuối. Ca đối soát kiểm dữ liệu rỗng, tải lại sau lỗi, giờ thu sai/đúng đến microsecond, bảo vệ bản nháp và quyết định duyệt/loại. Hai kịch bản đạt trên Edge tại 1440, 768 và 390 px. Ảnh sau sửa ở `.local/mf03-34-review/final/`. [Thay serial](../../e2e/service-serial-replacement.spec.js) · [Đối soát](../../e2e/serial-time-review.spec.js)
+3. API Backend trên PostgreSQL tạm với TestMailbox đã kiểm hành trình cho cảm biến, UAV, gateway cảm biến và gateway UAV nối hai Zone, gồm chặn thiếu ACK, chặn duyệt sớm, cấp quyền tại mốc duyệt và gửi lại quyết định cuối. Ca UAV có lịch Mission xác minh chặn lắp và giữ nguyên dữ liệu. Phần cứng thật, hạn ACK và các ngưỡng chất lượng riêng theo SKU cần bằng chứng MF02/KTV tại vườn.
 

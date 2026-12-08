@@ -12,6 +12,12 @@ export async function verifyAssignedJob(page, job, testInfo) {
   await expect(detail.getByText('Thiết bị hiện tại: ' + job.deviceCode, { exact: true })).toBeVisible()
   await expect(detail.getByText(new RegExp('Nông trại #' + job.farmId + '$'))).toBeVisible()
   if (job.installedDevice) await expect(detail.getByText(job.installedDevice.serial, { exact: false }).filter({ hasText: 'Hợp đồng #' })).toBeVisible()
+  const accept = detail.getByRole('button', { name: 'Nhận công việc', exact: true })
+  if (job.status === 'PENDING_ACCEPTANCE') await accept.click()
+  else {
+    expect(job.status).toBe('ASSIGNED')
+    await expect(accept).toHaveCount(0)
+  }
   await expect(detail.getByRole('button', { name: 'Bắt đầu công việc dịch vụ' })).toBeEnabled()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('technician-job-' + job.id + '-' + page.viewportSize().width + '.png') })
@@ -51,7 +57,7 @@ export async function verifyMaintenanceIntake({ browser, page, baseURL, origin, 
     const session = await signIn(owner, fixture.ownerEmail, origin, baseURL)
     await signIn(technician, technicianEmail, origin, baseURL)
     const tech = await technician.newPage()
-    await verifyAssignedJob(tech, { id: jobId, technicianId, farmId: fixture.farmId, deviceCode: 'fixture-gateway', description: 'Bảo trì định kỳ' }, testInfo)
+    await verifyAssignedJob(tech, { id: jobId, status: 'ASSIGNED', technicianId, farmId: fixture.farmId, deviceCode: 'fixture-gateway', description: 'Bảo trì định kỳ' }, testInfo)
     const paperNotices = query(`select user_id, channel from notifications where subject = 'Đến hạn bảo trì' and message like '%Công việc #${jobId}:%' order by user_id, channel`)
     const expectedUsers = [session.user.id, technicianId].sort((a, b) => a - b)
     expect(paperNotices.split(/\r?\n/)).toEqual(expectedUsers.flatMap(id => [id + '|EMAIL', id + '|WEB']))

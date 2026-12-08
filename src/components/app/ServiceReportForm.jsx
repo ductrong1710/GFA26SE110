@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../../services/api'
 import { PaperGroup } from './PaperEvidence'
+import ConsultationDraftGuard from './ConsultationDraftGuard'
 import EvidenceImages from './EvidenceImages'
 
 export default function ServiceReportForm({ job, onSaved, available = true, needsRefresh = false, onConflict }) {
@@ -28,6 +29,8 @@ export default function ServiceReportForm({ job, onSaved, available = true, need
   }
   if (!available && !conflictedDraft) return null
   return <section aria-label="Báo cáo dịch vụ của kỹ thuật viên">
+    <ConsultationDraftGuard isDirty={() => !receipt && Object.values(draft).some(value => value.length > 0)}
+      title="Báo cáo dịch vụ chưa gửi" busy={pending || readingImages} />
     {error && <p role="alert">{error}</p>}
     {!available && <p>Bản nháp được giữ để đối chiếu. Công việc hiện chưa cho phép gửi báo cáo.</p>}
     {receipt ? <p role="status">Báo cáo #{receipt} đã gửi. Đang chờ xác nhận nghiệm thu.</p>
@@ -38,8 +41,9 @@ export default function ServiceReportForm({ job, onSaved, available = true, need
         {[['connectivityPassed', 'Kết nối'], ['operationPassed', 'Vận hành']].map(([name, label]) =>
           <label key={name}>{label}<select required {...field(name)}><option value="">Ghi kết quả</option><option value="true">Đạt</option><option value="false">Không đạt</option></select></label>)}
         <EvidenceImages images={draft.images} onChange={images => setDraft(value => ({ ...value, images }))} onBusyChange={setReadingImages} />
-        <PaperGroup label="Biên bản bàn giao dịch vụ đã ký" images={draft.signedHandover} onBusyChange={setReadingImages} onChange={signedHandover => setDraft(value => ({ ...value, signedHandover }))} />
-        <button type="submit" disabled={!draft.signedHandover.length}>Gửi báo cáo dịch vụ</button>
+        {job.electronicAcceptance && [draft.connectivityPassed, draft.operationPassed].includes('false') && <p role="alert">Kiểm tra kết nối và vận hành phải đạt trước khi gửi báo cáo điện tử.</p>}
+        {!job.electronicAcceptance && <PaperGroup label="Biên bản bàn giao dịch vụ đã ký" images={draft.signedHandover} onBusyChange={setReadingImages} onChange={signedHandover => setDraft(value => ({ ...value, signedHandover }))} />}
+        <button type="submit" disabled={job.electronicAcceptance ? draft.connectivityPassed !== 'true' || draft.operationPassed !== 'true' : !draft.signedHandover.length}>Gửi báo cáo dịch vụ</button>
       </fieldset></form>}
   </section>
 }

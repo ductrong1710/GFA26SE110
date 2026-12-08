@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { assertIncidentTestRun, signIn } from './incident-test-run.js'
 
 const baseline = '20261207120000_Mf01ReturnVisitScope'
-const latest = '20261208101253_Mf03MaterialDisposition'
+const latest = '20261208183136_Mf03ElectronicAcceptance'
 const stage = process.env.E2E_UPGRADE_STAGE
 const work = 'Đã kiểm tra đầu nối trước khi nâng cấp.'
 const newDescription = 'Báo theo nông trại sau nâng cấp.'
@@ -40,7 +40,7 @@ function seedHistoricalRows(sql, f, ownerId) {
     COMMIT;`)
 }
 
-// Compare complete historical rows, ignoring only the nullable columns added by the upgrade.
+// Compare complete historical rows, ignoring only the columns added by the upgrade.
 function snapshot(sql, lastIncident) {
   const tables = ['device_incidents', 'service_jobs', 'service_job_history', 'service_reports', 'stock_movements',
     'inventory_devices', 'installation_stock_serials', 'installation_device_setups', 'rental_contracts', 'rental_device_assignments']
@@ -48,7 +48,9 @@ function snapshot(sql, lastIncident) {
   for (const table of tables) {
     const exclude = table === 'device_incidents'
       ? " - '{client_request_id,detected_at,payload_hash,reported_impact,reported_zone_id,symptom_code}'::text[]"
-      : table === 'stock_movements' ? " - 'service_material_serial_id'" : ''
+      : table === 'service_jobs' ? " - '{departure_at,response_deadline_at,electronic_acceptance}'::text[]"
+        : table === 'service_reports' ? " - '{disputed_at,disputed_by_user_id,dispute_note}'::text[]"
+        : table === 'stock_movements' ? " - 'service_material_serial_id'" : ''
     const filter = table === 'device_incidents' ? 'WHERE id <= ' + lastIncident : ''
     data[table] = JSON.parse(sql(`SELECT json_build_object('count',count(*),'hash',md5(string_agg(row::text,'|' ORDER BY row::text)))
       FROM (SELECT to_jsonb(t)${exclude} AS row FROM ${table} t ${filter}) rows`))
@@ -69,7 +71,7 @@ async function createIncident(page, button) {
   return (await response.json()).data
 }
 
-test('preserves historical service records across the ' + (stage ?? 'isolated') + ' deployment', async ({ page, request, baseURL }, info) => {
+test('preserves historical service records across the ' + (stage ?? 'isolated') + ' deployment', async ({ page, browser, request, baseURL }, info) => {
   test.skip(!process.env.E2E_UPGRADE_BASELINE, 'Requires the isolated upgrade rehearsal.')
   expect(['baseline', 'old-client', 'current', 'rollback']).toContain(stage)
   const sql = await assertIncidentTestRun(request, baseURL, process.env.E2E_API_URL)
@@ -94,6 +96,7 @@ test('preserves historical service records across the ' + (stage ?? 'isolated') 
   } else {
     state = JSON.parse(await readFile(stateFile, 'utf8'))
     expect(state.database).toBe(process.env.E2E_TEST_DATABASE)
+    expect(sql('SELECT electronic_acceptance FROM service_jobs WHERE id = ' + state.job)).toBe('f')
     expect(sql('SELECT count(*) FROM device_incidents')).toBe(String({ 'old-client': 3, current: 4, rollback: 5 }[stage]))
   }
   await page.goto(current ? '/app/service-jobs/' + state.job : '/app/service-jobs?jobId=' + state.job)
@@ -115,6 +118,27 @@ test('preserves historical service records across the ' + (stage ?? 'isolated') 
     const created = await createIncident(page, page.getByRole('button', { name: /^(Report incident|Gửi báo cáo sự cố)$/ }))
     expect(created).toMatchObject({ rentalDeviceAssignmentId: fixture.assignmentId, status: 'OPEN' })
     state.paper = created.id
+    const adminContext = await browser.newContext({ baseURL, viewport: { width, height: 900 } })
+    try {
+      await signIn(adminContext, process.env.SEED_ADMIN_EMAIL, process.env.E2E_API_URL, baseURL)
+      const admin = await adminContext.newPage()
+      await admin.goto('/app/device-incidents')
+      await admin.getByRole('button', { name: 'Open incident #' + created.id, exact: true }).click()
+      const form = admin.getByRole('form', { name: 'Service assignment' })
+      await form.getByLabel('Technician').selectOption({ label: 'KTV cũ' })
+      await form.getByLabel('Appointment').fill(new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10) + 'T10:00')
+      await form.getByLabel('Assignment note').fill('Kiểm tra thiết bị tại nông trại.')
+      const [response] = await Promise.all([
+        admin.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/device-incidents/' + created.id + '/jobs')),
+        form.getByRole('button', { name: 'Create service job' }).click(),
+      ])
+      expect(response.status()).toBe(400)
+      const alert = form.getByRole('alert')
+      await expect(alert).toHaveText('Nhập giờ rời trụ sở trong tương lai, giờ đến nông trại và giờ về trụ sở theo đúng thứ tự.')
+      expect(sql('SELECT count(*) FROM service_jobs WHERE incident_id = ' + created.id)).toBe('0')
+      await alert.scrollIntoViewIfNeeded()
+      await admin.screenshot({ path: info.outputPath('legacy-assignment-error.png'), animations: 'disabled' })
+    } finally { await adminContext.close() }
   }
   if (current) {
     await page.goto('/app/device-incidents/' + state.paper)

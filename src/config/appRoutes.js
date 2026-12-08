@@ -48,6 +48,8 @@ export const appRoutes = [
   { path: 'sensors', title: 'Cảm biến', permissions: [P.SENSORS_VIEW] },
   { path: 'sensors/:id', title: 'Chi tiết cảm biến', permissions: [P.SENSORS_VIEW] },
   { path: 'sensor-data', title: 'Dữ liệu cảm biến', permissions: [P.SENSOR_DATA_VIEW] },
+  { path: 'sensor-data/time-reviews', title: 'Đối soát thời điểm thu', permissions: [P.DEVICES_MANAGE] },
+  { path: 'sensor-data/time-reviews/:readingId', title: 'Hồ sơ đối soát', permissions: [P.DEVICES_MANAGE] },
   { path: 'sensor-data/compare-zones', title: 'So sánh khu vực', permissions: [P.ZONES_COMPARE] },
   { path: 'devices', title: 'Thiết bị', permissions: [P.DEVICES_VIEW] },
   { path: 'missions', title: 'Nhiệm vụ', permissions: [P.MISSIONS_VIEW] },

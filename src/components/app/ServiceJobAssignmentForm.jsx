@@ -1,4 +1,4 @@
-import { displayVietnameseTime, parseVietnamDateTime, vietnamDateTimeInput } from '../../utils/display'
+import { parseVietnamDateTime, vietnamDateTimeInput } from '../../utils/display'
 import { useState } from 'react'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
@@ -6,17 +6,17 @@ import ApiState from './ApiState'
 import ConsultationDraftGuard from './ConsultationDraftGuard'
 import { TablePagination } from './ui'
 
-const hour = 60 * 60 * 1000
-
 function scheduleWindow(values, job) {
   // Preserve the stored instant when a minute-precision input was left untouched.
   const instant = (value, stored) => stored && value === vietnamDateTimeInput(stored) ? Date.parse(stored) : +parseVietnamDateTime(value)
-  const start = instant(values.scheduledAt, job?.scheduledAt)
-  const end = values.scheduledEndAt ? instant(values.scheduledEndAt, job?.scheduledEndAt) : start + 2 * hour
-  if (!values.scheduledAt) return {}
-  if (!(start > Date.now())) return { error: 'Chọn lịch hẹn trong tương lai.' }
-  if (!(end > start && end <= start + 24 * hour)) return { error: 'Giờ kết thúc phải sau lịch hẹn và cách tối đa 24 giờ.' }
-  return { from: new Date(start).toISOString(), to: new Date(end).toISOString() }
+  if (!values.departureAt || !values.scheduledAt || !values.scheduledEndAt) return {}
+  const start = instant(values.departureAt, job?.departureAt)
+  const arrival = instant(values.scheduledAt, job?.scheduledAt)
+  const end = instant(values.scheduledEndAt, job?.scheduledEndAt)
+  if (!(start > Date.now())) return { error: 'Chọn giờ rời trụ sở trong tương lai.' }
+  if (!(start <= arrival && arrival <= end && start < end)) return { error: 'Kiểm tra thứ tự giờ rời trụ sở, đến nông trại và về trụ sở.' }
+  if (end - arrival > 24 * 3600000) return { error: 'Giờ về trụ sở cách giờ đến nông trại tối đa 24 giờ.' }
+  return { from: new Date(start).toISOString(), arrival: new Date(arrival).toISOString(), to: new Date(end).toISOString() }
 }
 
 export default function ServiceJobAssignmentForm({ incidentId, needsDevice = false, job, onSaved }) {
@@ -27,7 +27,8 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
   const [staleAssignment, setStaleAssignment] = useState(false)
   const [initial] = useState(() => ({
     type: job?.type ?? 'REPAIR', technicianId: String(job?.technicianId ?? ''), scheduledAt: vietnamDateTimeInput(job?.scheduledAt),
-    scheduledEndAt: Date.parse(job?.scheduledEndAt) - Date.parse(job?.scheduledAt) === 2 * hour ? '' : vietnamDateTimeInput(job?.scheduledEndAt),
+    departureAt: vietnamDateTimeInput(job?.departureAt),
+    scheduledEndAt: job?.departureAt ? vietnamDateTimeInput(job.scheduledEndAt) : '',
     note: '',
   }))
   const [values, setValues] = useState(initial)
@@ -39,17 +40,17 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
   const pagination = assignments.data?.pagination
   const selected = options.find(row => String(row.id) === assignmentId)
   const deviceRequired = needsDevice && (!selected || assignments.loading || !!assignments.error)
-  const hasScheduleDraft = values.note !== initial.note || values.type !== initial.type || values.scheduledAt !== initial.scheduledAt ||
+  const hasScheduleDraft = values.note !== initial.note || values.type !== initial.type || values.departureAt !== initial.departureAt || values.scheduledAt !== initial.scheduledAt ||
     values.scheduledEndAt !== initial.scheduledEndAt || Boolean(values.technicianId && values.technicianId !== initial.technicianId)
   const showSchedule = !needsDevice || Boolean(selected) || hasScheduleDraft
-  const { from, to, error: timeError } = scheduleWindow(values, job)
-  const availability = useApiQuery(`service-availability:${job?.id ?? 'new'}:${from}:${to}`, signal =>
-    api.request('/api/operations/available-technicians', { signal, query: { from, to, ...(job && { excludeType: 'SERVICE', excludeId: job.id }) } }),
+  const { from, arrival, to, error: timeError } = scheduleWindow(values, job)
+  const availability = useApiQuery(`service-availability:${job?.id ?? 'new'}:${from}:${arrival}:${to}`, signal =>
+    api.request('/api/operations/available-technicians', { signal, query: { from, to, fieldAppointment: arrival, installationTrip: true, ...(job && { excludeType: 'SERVICE', excludeId: job.id }) } }),
     open && showSchedule && Boolean(from))
   const free = availability.data?.technicians ?? []
   const busy = availability.data?.unavailableTechnicians ?? []
   const technician = free.find(row => String(row.id) === values.technicianId)
-  const canAssign = Boolean(technician) && !deviceRequired && !availability.loading && !availability.error
+  const canAssign = Boolean(from && technician) && !deviceRequired && !availability.loading && !availability.error
   if (availability.data && values.technicianId && !technician) setValues({ ...values, technicianId: '' })
 
   function refreshAssignments() {
@@ -72,7 +73,8 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
           type: values.type,
           expectedRevision: job?.revision ?? 0,
           technicianId: technician.id,
-          scheduledAt: from,
+          departureAt: from,
+          scheduledAt: arrival,
           scheduledEndAt: to,
           note: values.note,
           ...(needsDevice && { rentalDeviceAssignmentId: selected.id }),
@@ -118,11 +120,11 @@ export default function ServiceJobAssignmentForm({ incidentId, needsDevice = fal
       {showSchedule && <>
         <div className={job ? 'app-ui-stack' : 'app-ui-grid'}>
           <label>Loại dịch vụ<select required disabled={Boolean(job)} {...field('type')}><option value="REPAIR">Sửa chữa</option><option value="MAINTENANCE">Bảo trì</option></select></label>
-          <label>Lịch hẹn (giờ Việt Nam)<input type="datetime-local" required {...field('scheduledAt')} /></label>
-          <label>Giờ kết thúc (tùy chọn)<input type="datetime-local" {...field('scheduledEndAt')} /></label>
+          <label>Rời trụ sở (giờ Việt Nam)<input type="datetime-local" required {...field('departureAt')} /></label>
+          <label>Đến nông trại (giờ Việt Nam)<input type="datetime-local" required {...field('scheduledAt')} /></label>
+          <label>Về trụ sở (giờ Việt Nam)<input type="datetime-local" required {...field('scheduledEndAt')} /></label>
         </div>
         {timeError && <p role="alert" className="management-error">{timeError}</p>}
-        {!values.scheduledEndAt && <p className="operations-note">{to ? 'Kết thúc dự kiến lúc ' + displayVietnameseTime(to) : 'Thời lượng mặc định là 2 giờ.'}</p>}
         <label>Kỹ thuật viên<select required aria-label="Kỹ thuật viên" disabled={!free.length || availability.loading || !!availability.error}
           {...field('technicianId')} value={technician ? values.technicianId : ''}>
           <option value="">{from ? 'Chọn kỹ thuật viên rảnh' : 'Nhập lịch hẹn để tìm kỹ thuật viên'}</option>

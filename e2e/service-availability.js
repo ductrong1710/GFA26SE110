@@ -1,8 +1,8 @@
 import { expect } from '@playwright/test'
 import { postFixtureAccount } from './account-mail.js'
 
-const clockField = page => page.getByLabel(/Lịch hẹn \(giờ Việt Nam\)/)
-const endField = page => page.getByLabel(/Giờ kết thúc/)
+const clockField = page => page.getByLabel(/Đến nông trại \(giờ Việt Nam\)/)
+const endField = page => page.getByLabel(/Về trụ sở/)
 const staffField = page => page.getByLabel('Kỹ thuật viên', { exact: true })
 const submit = page => page.getByRole('button', { name: 'Tạo công việc dịch vụ' })
 const availabilityPath = '/api/operations/available-technicians'
@@ -37,6 +37,8 @@ export async function verifyServiceAvailability({ browser, page, request, baseUR
     for (const [index, tab] of tabs.entries()) {
       await tab.goto('/app/device-incidents/' + incidents[index])
       await expect(staffField(tab)).toBeDisabled()
+      await tab.getByLabel(/Rời trụ sở/).fill(date + 'T09:30')
+      await endField(tab).fill(to)
       if (index === 0) {
         const delayed = Promise.withResolvers()
         await tab.route(url => url.pathname === availabilityPath, route => delayed.resolve(route), { times: 1 })
@@ -53,7 +55,7 @@ export async function verifyServiceAvailability({ browser, page, request, baseUR
         await expect(tab.getByText(/Không có kỹ thuật viên rảnh/)).toBeVisible()
       } else await clockField(tab).fill(from)
       await endField(tab).fill(date + 'T09:00')
-      await expect(tab.getByText(/Giờ kết thúc phải sau lịch hẹn/)).toBeVisible()
+      await expect(tab.getByText(/Kiểm tra thứ tự giờ/)).toBeVisible()
       await expect(submit(tab)).toBeDisabled()
       const lookup = tab.waitForResponse(r => new URL(r.url()).pathname === availabilityPath &&
         new URL(r.url()).searchParams.get('to') === date + 'T06:30:00.000Z')
@@ -108,6 +110,8 @@ export async function verifyServiceAvailability({ browser, page, request, baseUR
     await expect(winner.getByRole('link', { name: 'Xem công việc dịch vụ #' + job.id })).toBeVisible()
     await endField(loser).fill('')
     const nextDay = new Date(Date.parse(date) + 86400000).toISOString().slice(0, 10)
+    await loser.getByLabel(/Rời trụ sở/).fill(nextDay + 'T09:30')
+    await endField(loser).fill(nextDay + 'T13:30')
     await clockField(loser).fill(nextDay + 'T10:00')
     await staffField(loser).selectOption(String(technicianId))
     const retried = loser.waitForResponse(r => r.url().endsWith('/api/device-incidents/' + incidents[1 - won] + '/jobs'))
@@ -115,7 +119,7 @@ export async function verifyServiceAvailability({ browser, page, request, baseUR
     const response = await retried
     expect(response.status()).toBe(201)
     const recovered = (await response.json()).data
-    expect(Date.parse(recovered.scheduledEndAt) - Date.parse(recovered.scheduledAt)).toBe(7200000)
+    expect(Date.parse(recovered.scheduledEndAt)).toBe(Date.parse(nextDay + 'T13:30+07:00'))
   } finally {
     await rivalContext.close()
   }

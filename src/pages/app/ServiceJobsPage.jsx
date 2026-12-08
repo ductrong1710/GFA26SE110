@@ -1,5 +1,5 @@
 import { displayStatus } from '../../utils/vietnamese.js'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../services/api'
 import { useApiQuery } from '../../services/api/useApiQuery'
@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext'
 import { PERMISSIONS as P } from '../../config/permissions'
 import ApiState from '../../components/app/ApiState'
 import EvidenceImages from '../../components/app/EvidenceImages'
+import ConsultationDraftGuard, { DraftGuardGroup } from '../../components/app/ConsultationDraftGuard'
 import ServiceJobAssignmentForm from '../../components/app/ServiceJobAssignmentForm'
 import ServiceReportForm from '../../components/app/ServiceReportForm'
 import ServiceReports from '../../components/app/ServiceReports'
@@ -59,11 +60,21 @@ function ServiceJobDetail({ jobId, parent }) {
   const setSelected = detail.replaceData
   const canWork = selected && can(P.SERVICE_JOBS_WORK) && selected.technicianId === user?.id
   const canReview = can(P.SERVICE_JOBS_MANAGE)
-  async function start() {
+  const canDecideAsOwner = can(P.SERVICE_JOBS_CONFIRM) && selected?.canDecideAsOwner !== false
+  const [reason, setReason] = useState('')
+  const deadline = selected?.status === 'PENDING_ACCEPTANCE' ? selected.responseDeadlineAt : null
+  const reload = detail.reload
+  useEffect(() => {
+    if (!deadline) return
+    const timer = setTimeout(reload, Math.max(0, Date.parse(deadline) - Date.now()) + 150)
+    return () => clearTimeout(timer)
+  }, [deadline, reload])
+  async function act(action, fields = {}) {
     if (pending) return
     setPending(true); setError('')
     try {
-      setSelected(await api.request(`/api/service-jobs/${jobId}/start`, { method: 'POST', body: { expectedRevision: selected.revision } }))
+      setSelected(await api.request(`/api/service-jobs/${jobId}/${action}`, { method: 'POST', body: { expectedRevision: selected.revision, ...fields } }))
+      setReason('')
     } catch (cause) {
       setError(cause.message)
       if (cause.status === 403 || cause.status === 409) detail.reload()
@@ -80,25 +91,35 @@ function ServiceJobDetail({ jobId, parent }) {
     ? <ServiceMaterialRequests key={params.get('materials')} job={selected} parent={parent} jobUrl={jobUrl} userId={user.id} admin={canReview} />
     : <><PageHeader title="Vật tư dịch vụ" breadcrumbs={[parent, { to: jobUrl, label: `Công việc #${jobId}`, state }]} />
       <ApiState {...detail} />{selected && <p role="alert">Chỉ quản trị viên hoặc kỹ thuật viên phụ trách được xem phiếu vật tư.</p>}</>
-  return <><PageHeader title={`Công việc dịch vụ #${jobId}`} breadcrumbs={[parent]} />
+  return <DraftGuardGroup><PageHeader title={`Công việc dịch vụ #${jobId}`} breadcrumbs={[parent]} />
     <ApiState loading={detail.loading} error={detail.error} reload={detail.reload} />
-    {pending && <p role="status">Đang bắt đầu công việc…</p>}{error && <p role="alert">{error}</p>}
+    {pending && <p role="status">Đang lưu…</p>}{error && <p role="alert">{error}</p>}
     {selected && <SectionCard title={`Công việc dịch vụ #${selected.id}`} actions={<StatusBadge status={selected.status} />}>
       <p>{displayStatus(selected.type)} · {selected.deviceCode} · Nông trại #{selected.farmId}</p><p>{selected.installationLocation}</p>
       {selected.installedDevice && <p>{selected.installedDevice.name} · {selected.installedDevice.sku} · {selected.installedDevice.serial} · {selected.installedDevice.farmName}
         {' · '}{selected.installedDevice.zoneName || 'Cấp nông trại'} · Hợp đồng #{selected.installedDevice.rentalContractId}</p>}
-      <p>Thiết bị hiện tại: {selected.currentDeviceCode ?? selected.deviceCode}</p>
+      <p>{selected.currentDeviceCode === null ? 'Đã tháo thiết bị cũ, đang chờ lắp thiết bị thay thế.' : `Thiết bị hiện tại: ${selected.currentDeviceCode ?? selected.deviceCode}`}</p>
       {selected.replacements?.length > 0 && <section aria-label="Lịch sử thay thiết bị"><h3>Lịch sử thay thiết bị</h3><ol>{selected.replacements.map(item => <li key={item.id}>
         <strong>{item.oldDeviceCode} → {item.newDeviceCode}</strong> · {displayTime(item.createdAt)} · Kỹ thuật viên #{item.technicianId}<p>{item.note}</p>
       </li>)}</ol></section>}
-      <p>Kỹ thuật viên #{selected.technicianId} · {displayTime(selected.scheduledAt)}{selected.scheduledEndAt && ' đến ' + displayTime(selected.scheduledEndAt)} (giờ Việt Nam)</p>
+      <p>Kỹ thuật viên #{selected.technicianId}{!selected.departureAt && <> · {displayTime(selected.scheduledAt)}{selected.scheduledEndAt && ' đến ' + displayTime(selected.scheduledEndAt)} (giờ Việt Nam)</>}</p>
       <p style={{ whiteSpace: 'pre-wrap' }}>{selected.description}</p><EvidenceImages images={selected.images} />
-      {canWork && selected.status === 'ASSIGNED' && <button className="app-ui-button app-ui-button--primary" disabled={pending} onClick={start}>Bắt đầu công việc dịch vụ</button>}
+      {selected.departureAt && <p>Rời trụ sở {displayTime(selected.departureAt)} · Đến nông trại {displayTime(selected.scheduledAt)} · Về trụ sở {displayTime(selected.scheduledEndAt)}</p>}
+      {deadline && <p>Hạn phản hồi: {displayTime(deadline)} (giờ Việt Nam)</p>}
+      {canWork && deadline && <fieldset disabled={pending} className="management-form"><legend>Phản hồi lời mời</legend>
+        <ConsultationDraftGuard isDirty={() => Boolean(reason.trim())} busy={pending} title="Lý do từ chối chưa gửi" />
+        <button type="button" className="app-ui-button app-ui-button--primary" onClick={() => act('assignment-response', { accept: true })}>Nhận công việc</button>
+        <label>Lý do từ chối<textarea maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} /></label>
+        <button type="button" className="app-ui-button" disabled={!reason.trim()} onClick={() => act('assignment-response', { accept: false, reason: reason.trim() })}>Từ chối công việc</button>
+      </fieldset>}
+      {canWork && ['ASSIGNED', 'ACCEPTED'].includes(selected.status) && <button className="app-ui-button app-ui-button--primary" disabled={pending} onClick={() => act('start')}>Bắt đầu công việc dịch vụ</button>}
       {(canWork || canReview) && <Link className="app-ui-button" to={materialsUrl.pathname + materialsUrl.search} state={state}>Phiếu vật tư</Link>}
-      {can(P.SERVICE_JOBS_MANAGE) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK', 'CLOSED'].includes(selected.status) && <ServiceJobAssignmentForm key={selected.revision} job={selected} onSaved={setSelected} />}
+      {can(P.SERVICE_JOBS_MANAGE) && ['PENDING_ACCEPTANCE', 'ACCEPTED', 'DECLINED', 'INVITATION_EXPIRED', 'ASSIGNED', 'IN_PROGRESS', 'REWORK', 'CLOSED'].includes(selected.status) && <ServiceJobAssignmentForm key={selected.revision} job={selected} onSaved={setSelected} />}
       <h3>Lịch sử công việc</h3><ol>{selected.history.map(item => <li key={item.id}><strong>{displayStatus(item.action)}</strong> · {displayTime(item.createdAt)} · Người dùng #{item.userId}
         <p>Kỹ thuật viên #{item.technicianId} · {displayTime(item.scheduledAt)}</p><p>{item.note}</p></li>)}</ol>
-      <ServiceReports job={selected} canConfirm={can(P.SERVICE_JOBS_CONFIRM)} canReview={can(P.SERVICE_JOBS_MANAGE)} onUpdated={setSelected} />
+      {selected.electronicAcceptance && canDecideAsOwner &&
+        <ServicePlan job={selected} ownerView onUpdated={setSelected} />}
+      <ServiceReports job={selected} canConfirm={canDecideAsOwner} canReview={can(P.SERVICE_JOBS_MANAGE)} onUpdated={setSelected} />
       {(can(P.SERVICE_JOBS_MANAGE) || canWork) && <ServicePlan job={selected}
         canWork={canWork} canReview={can(P.SERVICE_JOBS_MANAGE)} onUpdated={setSelected}>
         {(ready, needsRefresh, onConflict) => canWork &&
@@ -106,5 +127,5 @@ function ServiceJobDetail({ jobId, parent }) {
             needsRefresh={needsRefresh} onConflict={onConflict} onSaved={detail.reload} />}
       </ServicePlan>}
     </SectionCard>}
-  </>
+  </DraftGuardGroup>
 }

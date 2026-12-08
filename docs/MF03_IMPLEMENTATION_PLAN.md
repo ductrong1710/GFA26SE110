@@ -24,9 +24,9 @@ Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF0
 | Incident và quyền | `DeviceIncidentService`, `DeviceIncidentRepository`, `ReportableRentalEquipment`, `WorkflowNotifications`, FE `DeviceIncidentsPage.jsx` | Form gửi theo Farm, assignment legacy hoặc serial hợp đồng điện tử. Backend xác minh Mission nếu đính kèm và ghi sự cố cùng thông báo trong transaction. | Khai báo triệu chứng theo Zone, chống gửi lặp và URL chi tiết. Thiết bị offline còn quyền thuê vẫn được báo. |
 | Bảo trì | `MaintenanceSchedulerWorker`, `MaintenanceDueRepository`, `MaintenanceScheduleRepository` | Worker tạo job cho assignment legacy đủ điều kiện. Lịch Zone điện tử gửi nhắc và ghi occurrence. | Hồi quy đúng hiệu ứng của từng loại, kể cả khi chạy lặp. |
 | Phân công | `ServiceJobRepository`, `TechnicianCalendar`, `OperationsRepository`, FE `ServiceJobAssignmentForm.jsx` | BE kiểm revision, xung đột và công tác theo ngày Việt Nam; có truy vấn người rảnh. FE tải KTV từ danh mục lắp đặt. | Nối lịch rảnh và giúp Admin chọn assignment legacy hợp lệ. |
-| Job, dashboard, quyền | `ProtectedRoute.jsx`, `appRoutes.js`, `ServiceJobsPage.jsx`, `DashboardPage.jsx` | Link cũ dùng `?jobId=`. KTV được giao bắt đầu từ `ASSIGNED`. Lắp đặt có API phản hồi phân công riêng. | URL chi tiết, lối vào việc dịch vụ, draft, breadcrumb và kiểm quyền bằng URL trực tiếp. |
+| Job, dashboard, quyền | `ProtectedRoute.jsx`, `appRoutes.js`, `ServiceJobsPage.jsx`, `DashboardPage.jsx` | Link cũ dùng `?jobId=`. KTV được giao bắt đầu từ `ASSIGNED` tại mốc lập kế hoạch. Lắp đặt có API phản hồi phân công riêng. | URL chi tiết, lối vào việc dịch vụ, draft, breadcrumb và kiểm quyền bằng URL trực tiếp. |
 | Phương án, phí, báo cáo | `OperationsRepository`, `ServiceReportRepository`, `ServicePlan.jsx`, `ServiceReports.jsx` | Giá snapshot, bảo hành bằng 0, Admin duyệt phương án, giấy ký khi thực hiện và bàn giao, Owner xác nhận bản mới nhất, Admin đóng/trả. | Làm rõ chứng từ và phiên bản. Thẩm quyền mới về phí và nghiệm thu chờ task 33. |
-| Vật tư và thay thế | `RentalStock`, `InstallationStockRepository`, `ServiceReplacementRepository` | Đã có tồn và sổ xuất dùng cho lắp đặt. Thay assignment legacy chốt ở lần Admin duyệt báo cáo. Sửa tại chỗ điện tử giữ serial. | Phiếu vật tư dịch vụ có nguồn job riêng; hai bước duyệt dùng kho chung. Thay serial điện tử chờ task 34. |
+| Vật tư và thay thế | `RentalStock`, `InstallationStockRepository`, `ServiceReplacementRepository` | Đã có tồn và sổ xuất dùng cho lắp đặt. Thay assignment legacy chốt ở lần Admin duyệt báo cáo. Sửa tại chỗ điện tử giữ serial. | Phiếu vật tư dịch vụ có nguồn job riêng; hai bước duyệt dùng kho chung. MF03-34 ghi tháo/lắp và chuyển quyền sau duyệt cuối. |
 | Lịch quay lại | `InstallationFieldRepository.Supplements`, `InstallationFieldWork.jsx` | Có báo cáo thiếu, duyệt, thống nhất lại lịch và chốt chuyến. | Gợi ý ngày chỉ đọc trước khi chốt; trả lý do khi dữ liệu thiếu. |
 
 ## B. Ánh xạ Flow A–J
@@ -97,9 +97,9 @@ Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF0
 | [MF03-29](mf03/phase-06-acceptance.md#mf03-29) | 6 | Test | E2E nguồn tiếp nhận, phân công và điều hướng | P0 | Done | 08, 12, 13 |
 | [MF03-30](mf03/phase-06-acceptance.md#mf03-30) | 6 | Test | E2E theo ba vai trò đến khi đóng | P0 | Done | 15, 23 |
 | [MF03-31](mf03/phase-06-acceptance.md#mf03-31) | 6 | Test | Diễn tập nâng cấp và bàn giao demo | P0 | Done | 27–30 |
-| [MF03-32](mf03/pending-decisions.md#mf03-32) | Chờ | Integration | Quy tắc lịch ba mốc và KTV nhận hoặc từ chối | P1 | Blocked | Chủ nghiệp vụ + Admin điều phối |
-| [MF03-33](mf03/pending-decisions.md#mf03-33) | Chờ | Integration | Quyền về phí, Owner trả nghiệm thu và chứng từ điện tử | P1 | Blocked | Chủ nghiệp vụ + phụ trách hợp đồng |
-| [MF03-34](mf03/pending-decisions.md#mf03-34) | Chờ | Integration | Thay serial điện tử và truy vết dữ liệu | P1 | Blocked | MF01 + MF02 + chủ nghiệp vụ |
+| [MF03-32](mf03/pending-decisions.md#mf03-32) | Sau MVP | Integration | Quy tắc lịch ba mốc và KTV nhận hoặc từ chối | P1 | Done | Chủ nghiệp vụ + Admin điều phối |
+| [MF03-33](mf03/pending-decisions.md#mf03-33) | Sau MVP | Integration | Quyền về phí, Owner phản ánh nghiệm thu và chứng từ điện tử | P1 | Done | Sửa tại chỗ, giữ serial |
+| [MF03-34](mf03/pending-decisions.md#mf03-34) | Sau MVP | Integration | Thay serial điện tử cùng SKU và truy vết dữ liệu | P1 | Done | MF01 + MF02 + KTV/QA |
 | [MF03-35](mf03/pending-decisions.md#mf03-35) | Chờ | Integration | Chuyến bổ sung dịch vụ, hoàn kho ngoại lệ và phạm vi vật tư | P2 | Blocked | Chủ nghiệp vụ + phụ trách kho |
 
 ## F. Ma trận tích hợp API
@@ -111,12 +111,15 @@ Bảng này ghi nhận mã nguồn trước MF03-02. Các thay đổi đến MF0
 | GET `farms`, `farms/{id}/zones`, `device-incidents/reportable-contracts`, `…/{id}/devices` | Scope người đăng nhập → Farm/Zone, hợp đồng, thiết bị | Owner | Hiện có |
 | POST `device-incidents`; GET danh sách hoặc `/{id}` | Một trong ba nguồn + mô tả, ảnh/Mission → hồ sơ; thêm metadata và khóa gửi tùy chọn | Owner tạo, Owner/Admin đọc theo quyền | Mở rộng tương thích |
 | GET `device-incidents/{id}/eligible-assignments` | ID sự cố và phân trang → lượt cấp thiết bị giấy đủ điều kiện | Admin | Đã triển khai MF03-09/10 |
-| POST `device-incidents/{id}/jobs`, `J/assignment`, `J/start` | KTV/giờ hẹn/loại/ghi chú và revision theo thao tác → job | Admin/KTV | Hiện có |
+| POST `device-incidents/{id}/jobs`, `J/assignment` | KTV, ba mốc đi/đến/về, loại, ghi chú và revision → lời mời giữ lịch | Admin | MF03-32 |
+| POST `J/assignment-response`, `J/start` | Phản hồi theo revision, lý do khi từ chối. Bắt đầu là thao tác riêng sau khi nhận hoặc với việc cũ `ASSIGNED`. | KTV phụ trách | MF03-32 |
 | GET `operations/available-technicians`, `operations/calendar` | Khoảng thời gian và job loại trừ → danh sách/lịch theo quyền endpoint | Admin; KTV với lịch mình | Hiện có |
 | GET/POST `maintenance-schedules`; GET/PUT `maintenance-schedules/{id}`; POST `…/disable`; GET `…/occurrences` | Cấu hình và lịch sử → lịch/occurrence | Admin | Hiện có |
 | GET/POST `operations/service-jobs/{id}/plans`; POST `operations/service-plans/{id}/review`, `…/execute` | Dòng giá/duyệt/chữ ký + revision → plan | KTV/Admin | Hiện có |
 | GET/POST `J/reports`; GET `J/reports/{id}`; POST `J/confirm-operation`, `J/approve`, `J/return` | Report/ảnh hoặc quyết định trên report ID + revision → kết quả theo job | KTV/Owner/Admin | Hiện có |
-| GET `J/replacement-options` | Job và loại thiết bị → ứng viên legacy | KTV/Admin | Hiện có; lệnh thay trực tiếp bị chặn |
+| GET `J/replacement-options` | Job → ứng viên legacy hoặc serial cùng SKU đã xuất cho việc điện tử | KTV/Admin | MF03-34 |
+| POST `operations/service-plans/{id}/execute` | `replacementStep` và revision → tháo, lắp, chuẩn bị lần kiểm hoặc xác minh bằng chứng | KTV phụ trách | MF03-34 |
+| GET `sensor-readings/time-reviews`, GET `…/{readingId}`, POST `…/{readingId}/decision` | Mẫu chờ → duyệt giờ thu trên serial gốc hoặc loại với lý do | Admin | MF03-34 |
 | POST `M`, GET `M` và `M/{id}` | Khóa gửi, lý do và các dòng `productId/quantity` → phiếu, danh sách phân trang và lịch sử | KTV được giao tạo, Admin hoặc KTV được giao đọc | Hiện có · MF03-17 |
 | GET `M/products` | Danh mục SKU đang hoạt động để lập và sửa phiếu | KTV phụ trách công việc | Hiện có · MF03-21 |
 | POST `M/{id}/quantity-review`, `M/{id}/versions` | Phiên bản đề nghị, quyết định hoặc nội dung sửa → giữ lượng, trả hoặc nộp lại cùng phiếu | Admin duyệt/trả, KTV được giao sửa | Hiện có · MF03-18 |
@@ -151,5 +154,5 @@ SMTP kiểm thử dùng TestMailbox/mock hoặc loopback không TLS, không xác
 
 - **MVP:** Owner báo được sự cố chưa biết serial, nhận mã và Admin đọc được. Một ca khác có thiết bị hợp lệ đi từ giao việc đến KTV sửa, Owner xác nhận, Admin đóng. Có bằng chứng trình duyệt và PostgreSQL tạm.
 - **Phạm vi tương thích:** MVP đạt, vật tư qua hai lượt duyệt, tranh chấp tồn đã kiểm, gợi ý lắp lại giữ thẩm quyền, dữ liệu/client cũ sử dụng được và tài liệu Backend có bằng chứng theo slice.
-- **Đặc tả mở rộng:** các task 32–35 chờ chủ nghiệp vụ hoặc MF01/MF02/kho chốt. Trong đặc tả dùng `DESIGNED`, `PENDING`, `IMPLEMENTED`, `TESTED` và `UNVERIFIED` theo bằng chứng. Tối ưu hiển thị sau MVP chỉ thực hiện khi có vấn đề cụ thể trong review thực tế.
+- **Đặc tả mở rộng:** MF03-32 đã triển khai lời mời KTV. Các task 33–35 chờ chủ nghiệp vụ hoặc MF01/MF02/kho chốt. Trong đặc tả dùng `DESIGNED`, `PENDING`, `IMPLEMENTED`, `TESTED` và `UNVERIFIED` theo bằng chứng. Tối ưu hiển thị sau MVP chỉ thực hiện khi có vấn đề cụ thể trong review thực tế.
 
