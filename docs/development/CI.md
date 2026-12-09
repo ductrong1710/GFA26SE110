@@ -6,9 +6,11 @@ GitHub Actions runs on pushes to `BackEnd`, pull requests targeting `BackEnd`,
 and manual dispatch. Branch names are case-sensitive. New commits cancel an older
 run for the same branch or pull request.
 
-The Ubuntu runner installs .NET 10, restores and builds `FarmMonitoring.slnx` in
-Release, then runs both unit and integration tests. PostgreSQL 18 runs as an
-isolated service container. `TEST_POSTGRES_CONNECTION` points only to that service;
+The Ubuntu runners install .NET 10. Build/EF validation gates four integration
+shards; unit tests run independently to provide early feedback. Each test runner
+restores and builds its own Release project, then uses `--no-build --no-restore`.
+PostgreSQL 18 runs in an isolated container on each integration runner.
+`TEST_POSTGRES_CONNECTION` points only to that container;
 the integration fixture creates unique databases, applies migrations and removes
 the databases afterward. The disposable CI account can create databases.
 
@@ -52,11 +54,289 @@ PostgreSQL integration suites; targeted execution alone is not full verification
 Commit and push the workflow with the backend code it tests to activate push/PR
 runs. Manual dispatch through the Actions UI requires the workflow to exist on
 the repository's default branch. Branch protection can optionally require the
-`Build and test (.NET 10 / PostgreSQL 18)` check; configure that in GitHub after
-the first run. This change does not modify repository protection settings.
+`Backend CI result` check; replace the old `Build and test (.NET 10 / PostgreSQL 18)`
+requirement in GitHub after reviewing the first run. This change does not modify
+repository protection settings.
 
 For Windows local verification using a temporary PostgreSQL instance:
 
 ```powershell
 .\scripts\Test-Postgres.ps1 -PostgresBin 'D:\IDECode\PostgreSQL\18\bin' -Configuration Release
 ```
+
+## CI performance change — 2026-12-10
+
+Baseline: `e121aaf5c180c1cede3eeb4095b3d25df5221aaf`, [run 48165099403](https://github.com/ductrong1710/GFA26SE110/actions/runs/48165099403).
+The public run page confirms failure and 22m01s. The supplied handover reports
+419 unit passes, 542/553 integration passes (11 failures), approximately 19 minutes
+integration time. Authenticated TRX download was unavailable in this session;
+there is **no measured historical top-20 list or per-class timing**. Do not treat
+the structural weights below as timings. The aggregate will publish measured top
+20 cases from the next run, including failed cases and class/method names.
+
+### Architecture and build trade-off
+
+Before: one runner starts PostgreSQL, restores/builds the solution, validates EF,
+then runs both assemblies sequentially in one job.
+
+After: build/EF/discovery + independent unit job; four integration runners after
+the build gate; final aggregate with `always()` and all jobs in `needs`.
+All jobs retain a 60-minute timeout, branch/PR concurrency cancellation is unchanged,
+and the matrix has `fail-fast: false`. EF snapshot validation remains the exact
+same command and design-only connection; it runs only in the build job.
+
+Chosen initial strategy: each test job builds once from the checked-out commit.
+No cross-commit binary cache. Sharing build artifacts could reduce compilation,
+but WebApplicationFactory content-root metadata, absolute MSBuild/project paths,
+runtime/native assets and NuGet probing would need a Linux relocation trial.
+Per-job builds are the conservative choice; their total-time advantage over
+artifact transfer is **not benchmarked**. Unit has no PostgreSQL or FFmpeg setup.
+All integration shards keep FFmpeg until transitive media dependencies have been
+runtime-verified (UavServiceTests includes partial UavVideoTests).
+
+NuGet cache stores only `~/.nuget/packages`, keyed by OS/architecture, global.json,
+project files, Directory props/targets, NuGet config, any future lock files and tool
+manifest. There are no packages.lock.json files at this baseline, so setup-dotnet
+lock-file caching is not enabled. Restore still validates project dependencies.
+SDK selection remains 10.0.x/global.json roll-forward; an SDK update can change
+build behavior and should be recorded during benchmark. No credentials or DB data
+are cached. Concurrent cache misses may duplicate downloads; they do not reuse
+another commit's compiled output.
+
+### Shard policy and isolation
+
+`scripts/ci/integration-groups.json` records 26 indivisible groups covering 80
+integration classes. All 55 classes sharing `PostgreSQL Auth` stay together.
+`PaidInstallationWorkflowTests` (52 cases) injects this shared factory; its full
+workflow helper uses per-call clocks/PayOS stubs but shares DB and mailbox state.
+It is not safely splittable merely because some rows have GUID names. Its 33
+full-field-workflow wrapper cases and historical migration tests remain together.
+Other full-flow classes with per-test ApiFactory lifetimes (notably
+OnlineConsultationReportTests, PayOsRentalDepositTests and DeviceMissionTests)
+are placed on different runners. No xUnit concurrency setting is changed.
+
+Each integration runner owns a new Docker PostgreSQL 18 instance, random password,
+ci_test role, loopback port, health check, then explicit shutdown with `always()`.
+Same role/container names on different runners do not share credentials or data.
+ApiFactory safety checks, generated database names, migration initialization,
+per-factory pool cleanup and database removal are unchanged. TestMailbox, disabled
+external email workers and PayOS test adapters remain fixture-owned. No production
+DB, SMTP, payment transaction or physical device is contacted by this change.
+
+ApiFactory.InitializeAsync creates a database, migrates to InitialMigration/latest,
+then seeds accounts. Repeated per-case databases are a likely cost driver, but no
+timing instrumentation was added to fixtures. Source has 141 primary migration
+files at this exact baseline (not the handover's 143); no migrations were edited.
+
+### Coverage validation and reports
+
+`shards.py` discovers from current Release assemblies, validates every discovered
+class against the manifest, checks source collection membership, and greedily
+places whole groups by reviewed structural weight. A new class, removed class,
+duplicate mapping or changed collection fails validation. New methods/theory rows
+inside an existing class are included automatically. Partial class declarations
+are combined. Each class filter includes the full namespace/class plus trailing
+dot; its actual VSTest discovery is compared as a multiset against the plan.
+No fixed 553/419 limit is used. Theory display-name duplicates retain multiplicity.
+
+Build publishes plan.json; each shard verifies its own filtered discovery before
+execution. Aggregate compares actual TRX methods and case multiplicity to the
+plan, rejects missing/duplicate reports and cross-shard duplicates, and rejects
+failed, aborted, skipped/not-executed or unknown outcomes. TRX cannot always
+distinguish skip from not-executed, so they are labelled together rather than
+invented separately. Run status records restore/build/test phases and timestamps.
+GitHub job/step metadata separately identifies build/migration/setup failure,
+timed_out and cancelled. If cancellation prevents final aggregation, the run is
+cancelled, never a complete successful suite.
+
+Artifacts use `backend-tests-<label>-<attempt>` and `backend-plan-<attempt>`;
+aggregate downloads only this attempt. Missing status/TRX/plan/metadata is a failed
+gate. A test failure retains the native nonzero exit and fails its job; a successful
+summary upload cannot override that. Summary includes totals by assembly,
+failed cases/messages/classes, top 20 slow cases, elapsed test-job spans and slowest
+shard. Those spans include restore/build but exclude earlier runner setup and queue
+time; use GitHub run duration for actual end-to-end wall time. Existing PowerShell
+summary and its tests remain unchanged for local compatibility.
+
+Use **Re-run all jobs**, not only failed jobs, for a new attempt. Partial reruns
+do not produce all current-attempt artifacts and intentionally cannot pass the
+completeness gate. Do not silently mix old successful shards with a newer attempt.
+
+### Performance target, cost and benchmark
+
+8–12 minutes is a target, **not an observed improvement**. Ideal four-way division
+of 19 minutes is 4.75 minutes, but this is not a prediction: Auth collection has
+341 cases and roughly twice the structural weight of each other shard. Critical
+path is build gate + slowest shard setup/build/test + aggregate/queue time. Runner
+concurrency limits, cache misses, apt and repeated compilation can exceed 12 minutes.
+
+Old runner cost is roughly 22 runner-minutes per completed baseline run. New cost
+is build job + unit job + sum of four shard durations + aggregate, not four times
+the wall time. If integration work stays around 19 runner-minutes and each new
+job adds 1–3 minutes of setup/build, a planning envelope is roughly 25–40
+runner-minutes; this is an assumption, not billing/benchmark evidence. Private-repo
+quota and available runner slots can change both cost and wall time.
+
+After review, the owner can publish changes and choose **Actions → Backend CI →
+Run workflow → BackEnd**. No dispatch/push was performed here. Benchmark at least
+one cold-cache and one warm-cache run of the same SHA; record SDK, runner image,
+queue time, each job's duration, case totals, unchanged 11 failures and top 20.
+Do not accept a faster run with missing cases. Preserve artifacts and use measured
+class durations to revise weights while keeping collections intact. Future work:
+audit state independence before splitting Auth, benchmark build-artifact relocation,
+then evaluate template DB cloning only for nonhistorical fixtures. Historical
+upgrade/downgrade tests must retain their explicit migration paths. No fixture
+reuse, template DB, durability or isolation changes are implemented now.
+
+### Verification in this session
+
+- Local .NET 10.0.401 Release solution build: success, 0 warnings/errors.
+- Discovery only: 419 unit and 553 integration; four filtered discovery outputs
+  equal the full discovery multiset, 341/71/66/75. No application tests executed.
+- 20 CI helper synthetic tests passed (unittest; no DB/application tests): mapping,
+  collection changes, theory multiplicity, filter mismatch, phase failure propagation,
+  artifact layout, missing/duplicate/malformed/failed/aborted TRX and summary coverage.
+- actionlint 1.7.12 passed YAML/expressions/jobs/matrix checks; shellcheck/pyflakes
+  integrations were unavailable and disabled for this invocation. Python helpers
+  were imported/exercised by self-tests. Remote action execution remains unverified.
+- `git diff --check` passed; changed/new text is UTF-8/CRLF. Production and test
+  directories have no diff in this worktree. Existing PowerShell scripts are untouched.
+- No full 972-test run, PostgreSQL test run, EF command execution, workflow trigger,
+  artifact transfer benchmark or Linux runner execution occurred in this task.
+- No src/test fixture/assertion/migration/API/business changes. Reviewed architecture
+  and fixture safety contracts; business workflow specifications need no change.
+- Work is isolated from the owner's dirty Inventory checkout in a separate worktree
+  based on e121aaf. Integrate only this CI diff after review.
+
+### Current mapping (discovery-verified)
+
+| Shard | Cases | Fixture groups |
+|---|---:|---|
+| integration-1 | 341 | PostgreSQL Auth |
+| integration-2 | 71 | FarmMonitoring.IntegrationTests.PayOsRentalDepositTests, FarmMonitoring.IntegrationTests.ConsultationTests, FarmMonitoring.IntegrationTests.FlightTestTests, FarmMonitoring.IntegrationTests.RentalRenewalTests, PostgreSQL Dynamic Sensors, FarmMonitoring.IntegrationTests.CropFlexPolicyTests, FarmMonitoring.IntegrationTests.RecoveryProxyTests |
+| integration-3 | 66 | FarmMonitoring.IntegrationTests.DeviceMissionTests, FarmMonitoring.IntegrationTests.ServiceMaterialRequestTests, FarmMonitoring.IntegrationTests.FarmScopeSecurityTests, FarmMonitoring.IntegrationTests.ServiceSchedulingTests, FarmMonitoring.IntegrationTests.ServiceMaterialMigrationTests, FarmMonitoring.IntegrationTests.FarmMembershipMigrationTests, FarmMonitoring.IntegrationTests.BoundaryMigrationTests, FarmMonitoring.IntegrationTests.ConsultationAddressSearchTests, FarmMonitoring.IntegrationTests.RequestErrorStatusTests, Isolated runtime configuration |
+| integration-4 | 75 | FarmMonitoring.IntegrationTests.OnlineConsultationReportTests, FarmMonitoring.IntegrationTests.PasswordTests, FarmMonitoring.IntegrationTests.RentalRetrievalTests, FarmMonitoring.IntegrationTests.DeviceMediaTests, FarmMonitoring.IntegrationTests.RentalDepositPolicyTests, FarmMonitoring.IntegrationTests.TechnicalFeePolicyTests, FarmMonitoring.IntegrationTests.CorsTests, FarmMonitoring.IntegrationTests.SmtpTransportTests |
+
+### Source inventory by module
+
+| Project/module | Classes | Source cases |
+|---|---:|---:|
+| FarmMonitoring.IntegrationTests/Common | 5 | 15 |
+| FarmMonitoring.IntegrationTests/Consultations | 4 | 79 |
+| FarmMonitoring.IntegrationTests/CropManagement | 5 | 14 |
+| FarmMonitoring.IntegrationTests/DeviceIntegration | 7 | 50 |
+| FarmMonitoring.IntegrationTests/Equipment | 4 | 43 |
+| FarmMonitoring.IntegrationTests/Farms | 5 | 17 |
+| FarmMonitoring.IntegrationTests/Identity | 15 | 81 |
+| FarmMonitoring.IntegrationTests/Installations | 3 | 70 |
+| FarmMonitoring.IntegrationTests/Maintenance | 12 | 48 |
+| FarmMonitoring.IntegrationTests/Missions | 2 | 28 |
+| FarmMonitoring.IntegrationTests/Monitoring | 4 | 11 |
+| FarmMonitoring.IntegrationTests/Notifications | 2 | 14 |
+| FarmMonitoring.IntegrationTests/Payments | 2 | 36 |
+| FarmMonitoring.IntegrationTests/PublicInformation | 1 | 3 |
+| FarmMonitoring.IntegrationTests/Rentals | 6 | 30 |
+| FarmMonitoring.IntegrationTests/Reports | 1 | 2 |
+| FarmMonitoring.IntegrationTests/Sensors | 1 | 3 |
+| FarmMonitoring.IntegrationTests/UavServices | 1 | 9 |
+| FarmMonitoring.UnitTests/Common | 4 | 24 |
+| FarmMonitoring.UnitTests/Consultations | 8 | 95 |
+| FarmMonitoring.UnitTests/CropManagement | 3 | 16 |
+| FarmMonitoring.UnitTests/DeviceIntegration | 7 | 34 |
+| FarmMonitoring.UnitTests/Equipment | 3 | 24 |
+| FarmMonitoring.UnitTests/Farms | 2 | 8 |
+| FarmMonitoring.UnitTests/Identity | 4 | 26 |
+| FarmMonitoring.UnitTests/Installations | 6 | 35 |
+| FarmMonitoring.UnitTests/Maintenance | 8 | 47 |
+| FarmMonitoring.UnitTests/Missions | 6 | 48 |
+| FarmMonitoring.UnitTests/Monitoring | 1 | 2 |
+| FarmMonitoring.UnitTests/Payments | 1 | 10 |
+| FarmMonitoring.UnitTests/PublicInformation | 1 | 3 |
+| FarmMonitoring.UnitTests/RentalRetrievalRulesTests.cs | 1 | 2 |
+| FarmMonitoring.UnitTests/Rentals | 5 | 43 |
+| FarmMonitoring.UnitTests/Sensors | 1 | 2 |
+
+### Integration classes by shard
+
+| Shard | Class | Source cases |
+|---|---|---:|
+| integration-1 | FarmMonitoring.IntegrationTests.AccountLifecycleTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.AccountProvisioningTests | 5 |
+| integration-1 | FarmMonitoring.IntegrationTests.AdminSeedTests | 2 |
+| integration-1 | FarmMonitoring.IntegrationTests.AlertTests | 3 |
+| integration-1 | FarmMonitoring.IntegrationTests.AuthBoundaryTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.AuthContractTests | 7 |
+| integration-1 | FarmMonitoring.IntegrationTests.AuthFlowTests | 7 |
+| integration-1 | FarmMonitoring.IntegrationTests.AuthSecurityTests | 12 |
+| integration-1 | FarmMonitoring.IntegrationTests.CropConversionMigrationTests | 2 |
+| integration-1 | FarmMonitoring.IntegrationTests.CropSeasonApiTests | 4 |
+| integration-1 | FarmMonitoring.IntegrationTests.CropSeasonPersistenceTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.CropSupportApiTests | 6 |
+| integration-1 | FarmMonitoring.IntegrationTests.CropSupportPersistenceTests | 2 |
+| integration-1 | FarmMonitoring.IntegrationTests.DatabaseContractTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.DeviceIncidentTests | 18 |
+| integration-1 | FarmMonitoring.IntegrationTests.DriverCatalogApiTests | 8 |
+| integration-1 | FarmMonitoring.IntegrationTests.DynamicMeasurementSyncTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.EmailTests | 7 |
+| integration-1 | FarmMonitoring.IntegrationTests.EquipmentTests | 11 |
+| integration-1 | FarmMonitoring.IntegrationTests.ExceptionResponseTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.FarmAccessTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.FarmZoneTests | 4 |
+| integration-1 | FarmMonitoring.IntegrationTests.GatewayCredentialTests | 20 |
+| integration-1 | FarmMonitoring.IntegrationTests.HistoricalSensorDataTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.HumanRoleTests | 7 |
+| integration-1 | FarmMonitoring.IntegrationTests.IncidentIntakeMigrationTests | 2 |
+| integration-1 | FarmMonitoring.IntegrationTests.InstallationDossierTests | 5 |
+| integration-1 | FarmMonitoring.IntegrationTests.InventoryApiTests | 6 |
+| integration-1 | FarmMonitoring.IntegrationTests.InventoryFirmwareDriverTests | 6 |
+| integration-1 | FarmMonitoring.IntegrationTests.MaintenanceDueTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.MaintenanceScheduleApiTests | 2 |
+| integration-1 | FarmMonitoring.IntegrationTests.MaintenanceSchedulePersistenceTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.MissionTests | 19 |
+| integration-1 | FarmMonitoring.IntegrationTests.OfflineSyncTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.OperationalWorkflowTests | 3 |
+| integration-1 | FarmMonitoring.IntegrationTests.PaidInstallationWorkflowTests | 52 |
+| integration-1 | FarmMonitoring.IntegrationTests.PayOsPaymentTests | 2 |
+| integration-1 | FarmMonitoring.IntegrationTests.PublicContentApiTests | 3 |
+| integration-1 | FarmMonitoring.IntegrationTests.RentalEntitlementTests | 7 |
+| integration-1 | FarmMonitoring.IntegrationTests.ReportTests | 2 |
+| integration-1 | FarmMonitoring.IntegrationTests.RoleMigrationTests | 3 |
+| integration-1 | FarmMonitoring.IntegrationTests.RotationTransactionTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.SampleAdminMigrationTests | 3 |
+| integration-1 | FarmMonitoring.IntegrationTests.SensorDataIntegrityTests | 5 |
+| integration-1 | FarmMonitoring.IntegrationTests.SensorManagementTests | 3 |
+| integration-1 | FarmMonitoring.IntegrationTests.ServiceJobMigrationTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.ServiceReplacementTests | 2 |
+| integration-1 | FarmMonitoring.IntegrationTests.SiteVisitTests | 45 |
+| integration-1 | FarmMonitoring.IntegrationTests.SyncTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.TelemetryTests | 1 |
+| integration-1 | FarmMonitoring.IntegrationTests.ThresholdTests | 2 |
+| integration-1 | FarmMonitoring.IntegrationTests.TokenLockExpiryTests | 2 |
+| integration-1 | FarmMonitoring.IntegrationTests.UavServiceTests | 9 |
+| integration-1 | FarmMonitoring.IntegrationTests.UserManagementTests | 11 |
+| integration-1 | FarmMonitoring.IntegrationTests.ZoneExpansionTests | 7 |
+| integration-2 | FarmMonitoring.IntegrationTests.ConsultationTests | 10 |
+| integration-2 | FarmMonitoring.IntegrationTests.CropFlexPolicyTests | 1 |
+| integration-2 | FarmMonitoring.IntegrationTests.DynamicSensorConfigurationTests | 13 |
+| integration-2 | FarmMonitoring.IntegrationTests.FlightTestTests | 9 |
+| integration-2 | FarmMonitoring.IntegrationTests.PayOsRentalDepositTests | 34 |
+| integration-2 | FarmMonitoring.IntegrationTests.RecoveryProxyTests | 1 |
+| integration-2 | FarmMonitoring.IntegrationTests.RentalRenewalTests | 3 |
+| integration-3 | FarmMonitoring.IntegrationTests.BoundaryMigrationTests | 1 |
+| integration-3 | FarmMonitoring.IntegrationTests.ConsultationAddressSearchTests | 1 |
+| integration-3 | FarmMonitoring.IntegrationTests.DeviceMissionTests | 32 |
+| integration-3 | FarmMonitoring.IntegrationTests.EnvironmentStartupTests | 2 |
+| integration-3 | FarmMonitoring.IntegrationTests.FarmMembershipMigrationTests | 1 |
+| integration-3 | FarmMonitoring.IntegrationTests.FarmScopeSecurityTests | 10 |
+| integration-3 | FarmMonitoring.IntegrationTests.RequestErrorStatusTests | 2 |
+| integration-3 | FarmMonitoring.IntegrationTests.ServiceMaterialMigrationTests | 2 |
+| integration-3 | FarmMonitoring.IntegrationTests.ServiceMaterialRequestTests | 11 |
+| integration-3 | FarmMonitoring.IntegrationTests.ServiceSchedulingTests | 4 |
+| integration-4 | FarmMonitoring.IntegrationTests.CorsTests | 9 |
+| integration-4 | FarmMonitoring.IntegrationTests.DeviceMediaTests | 6 |
+| integration-4 | FarmMonitoring.IntegrationTests.OnlineConsultationReportTests | 23 |
+| integration-4 | FarmMonitoring.IntegrationTests.PasswordTests | 18 |
+| integration-4 | FarmMonitoring.IntegrationTests.RentalDepositPolicyTests | 2 |
+| integration-4 | FarmMonitoring.IntegrationTests.RentalRetrievalTests | 9 |
+| integration-4 | FarmMonitoring.IntegrationTests.SmtpTransportTests | 7 |
+| integration-4 | FarmMonitoring.IntegrationTests.TechnicalFeePolicyTests | 1 |

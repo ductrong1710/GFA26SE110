@@ -14,25 +14,98 @@ concurrency:
   group: backend-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_CLI_UI_LANGUAGE: en-US
+
 jobs:
-  build-and-test:
-    name: Build and test (.NET 10 / PostgreSQL 18)
+  build:
+    name: Build and validate EF migration
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      DOTNET_NOLOGO: 'true'
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
     steps:
-      - name: Check out source
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', '**/*.csproj', 'Directory.*.props', 'Directory.*.targets', '**/NuGet.Config', '**/nuget.config', '**/packages.lock.json', '.config/dotnet-tools.json') }}
+      - name: Validate CI helpers
+        run: python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+      - name: Restore
+        run: dotnet restore FarmMonitoring.slnx
+      - name: Build
+        run: dotnet build FarmMonitoring.slnx --configuration Release --no-restore
+      - name: Validate EF migration snapshot
+        env:
+          ConnectionStrings__DefaultConnection: Host=127.0.0.1;Port=1;Database=smartfarm_design_only
+        run: |
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes --configuration Release --no-build \
+            --project src/FarmMonitoring.Infrastructure --startup-project src/FarmMonitoring.Api --context AppDbContext
+      - name: Discover tests and validate shard coverage
+        run: python3 scripts/ci/shards.py --verify-filters
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-plan-${{ github.run_attempt }}
+          path: TestResults/plan.json
+          if-no-files-found: error
+          retention-days: 14
 
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', '**/*.csproj', 'Directory.*.props', 'Directory.*.targets', '**/NuGet.Config', '**/nuget.config', '**/packages.lock.json', '.config/dotnet-tools.json') }}
+      - name: Restore, build and run unit tests
+        run: python3 scripts/ci/run_job.py unit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-tests-unit-${{ github.run_attempt }}
+          path: TestResults/unit/
+          if-no-files-found: error
+          retention-days: 14
+
+  integration:
+    name: PostgreSQL (${{ matrix.shard }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [integration-1, integration-2, integration-3, integration-4]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', '**/*.csproj', 'Directory.*.props', 'Directory.*.targets', '**/NuGet.Config', '**/nuget.config', '**/packages.lock.json', '.config/dotnet-tools.json') }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-plan-${{ github.run_attempt }}
+          path: TestResults
       - name: Start disposable PostgreSQL
         shell: bash
         run: |
@@ -50,41 +123,76 @@ jobs:
             sleep 2
           done
           exit 1
-
-      - name: Restore
-        run: dotnet restore FarmMonitoring.slnx
-
       - name: Install MP4 verifier
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
-
-      - name: Build
-        run: dotnet build FarmMonitoring.slnx --configuration Release --no-restore
-
-      - name: Validate EF migration snapshot
+      - name: Restore, build and run shard
         env:
-          ConnectionStrings__DefaultConnection: Host=127.0.0.1;Port=1;Database=smartfarm_design_only
-        run: |
-          dotnet tool restore
-          dotnet ef migrations has-pending-model-changes --configuration Release --no-build \
-            --project src/FarmMonitoring.Infrastructure --startup-project src/FarmMonitoring.Api --context AppDbContext
-
-      - name: Run unit and PostgreSQL integration tests
-        run: >-
-          dotnet test FarmMonitoring.slnx
-          --configuration Release --no-build --no-restore
-          --logger trx
-          --results-directory TestResults
-
-      - name: Summarize test results
-        if: always()
-        shell: pwsh
-        run: ./scripts/Write-TestSummary.ps1
-
-      - name: Upload test reports
-        if: always()
+          SHARD: ${{ matrix.shard }}
+        run: python3 scripts/ci/run_job.py "$SHARD"
+      - name: Upload shard evidence
         uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: backend-test-results-${{ github.run_attempt }}
-          path: TestResults/**/*.trx
-          if-no-files-found: warn
+          name: backend-tests-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: TestResults/${{ matrix.shard }}/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Stop disposable PostgreSQL
+        if: always()
+        run: docker rm --force farm-ci-postgres
+
+  aggregate:
+    name: Backend CI result
+    permissions:
+      contents: read
+      actions: read
+    needs: [build, unit, integration]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download available evidence
+        uses: actions/download-artifact@v4
+        with:
+          pattern: backend-*-${{ github.run_attempt }}
+          path: TestResults/downloads
+      - name: Record job and step conclusions
+        if: always()
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const fs = require('fs');
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+              ...context.repo, run_id: context.runId,
+              attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT), per_page: 100
+            });
+            fs.mkdirSync('TestResults', {recursive: true});
+            fs.writeFileSync('TestResults/jobs.json', JSON.stringify(jobs));
+      - name: Aggregate and enforce complete results
+        if: always()
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 scripts/ci/collect.py
+          python3 scripts/ci/summarize.py --results TestResults/reports --output TestResults/summary.md --plan TestResults/plan.json --needs "$NEEDS_JSON" --jobs TestResults/jobs.json
+      - name: Publish summary
+        if: always()
+        run: |
+          if [ -f TestResults/summary.md ]; then
+            cat TestResults/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '## Incomplete CI evidence - inspect failed setup, cancelled or timed-out jobs.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-summary-${{ github.run_attempt }}
+          path: |
+            TestResults/summary.md
+            TestResults/jobs.json
+          if-no-files-found: error
           retention-days: 14

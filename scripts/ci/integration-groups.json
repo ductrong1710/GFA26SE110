@@ -1,0 +1,294 @@
+{
+  "schemaVersion": 1,
+  "weightDescription": "Static source inventory; no discovery or tests run. Source cases = Fact attributes + InlineData rows; no MemberData/ClassData found. All method names and source lines retained. Partial UavServiceTests aggregated. Weight proxy = source cases + HTTP call sites + 20*migration call sites + 20*explicit factory sites + 50*RunFieldWorkflow wrapper case rows; a dimensionless prioritization heuristic, NOT timings or projected minutes. Factory sites do not count target-typed new or helper expansion; per-test lifecycle flag is separately recorded. Revised weight adds 141 migration-step equivalents for each source-estimated database initialization (141 migration files). Direct InitializeAsync and RentalRetrieval Scenario.CreateAsync calls are row-weighted; IAsyncLifetime cases each add one. Collection fixture adds 141 at group level. Historical target and helper/loop execution vary: this is a rough structural proxy, not actual migration execution count or elapsed time.",
+  "groups": [
+    {
+      "name": "FarmMonitoring.IntegrationTests.BoundaryMigrationTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.BoundaryMigrationTests"
+      ],
+      "weight": 182,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.ConsultationAddressSearchTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.ConsultationAddressSearchTests"
+      ],
+      "weight": 5,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.ConsultationTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.ConsultationTests"
+      ],
+      "weight": 1587,
+      "sourceCases": 10
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.CorsTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.CorsTests"
+      ],
+      "weight": 12,
+      "sourceCases": 9
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.CropFlexPolicyTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.CropFlexPolicyTests"
+      ],
+      "weight": 188,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.DeviceMediaTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.DeviceMediaTests"
+      ],
+      "weight": 881,
+      "sourceCases": 6
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.DeviceMissionTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.DeviceMissionTests"
+      ],
+      "weight": 4710,
+      "sourceCases": 32
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.FarmMembershipMigrationTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.FarmMembershipMigrationTests"
+      ],
+      "weight": 202,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.FarmScopeSecurityTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.FarmScopeSecurityTests"
+      ],
+      "weight": 1527,
+      "sourceCases": 10
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.FlightTestTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.FlightTestTests"
+      ],
+      "weight": 1332,
+      "sourceCases": 9
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.OnlineConsultationReportTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.OnlineConsultationReportTests"
+      ],
+      "weight": 3855,
+      "sourceCases": 23
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.PasswordTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.PasswordTests"
+      ],
+      "weight": 2603,
+      "sourceCases": 18
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.PayOsRentalDepositTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.PayOsRentalDepositTests"
+      ],
+      "weight": 5323,
+      "sourceCases": 34
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.RecoveryProxyTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RecoveryProxyTests"
+      ],
+      "weight": 163,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.RentalDepositPolicyTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RentalDepositPolicyTests"
+      ],
+      "weight": 354,
+      "sourceCases": 2
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.RentalRenewalTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RentalRenewalTests"
+      ],
+      "weight": 486,
+      "sourceCases": 3
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.RentalRetrievalTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RentalRetrievalTests"
+      ],
+      "weight": 1367,
+      "sourceCases": 9
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.RequestErrorStatusTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RequestErrorStatusTests"
+      ],
+      "weight": 2,
+      "sourceCases": 2
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.ServiceMaterialMigrationTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.ServiceMaterialMigrationTests"
+      ],
+      "weight": 404,
+      "sourceCases": 2
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.ServiceMaterialRequestTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.ServiceMaterialRequestTests"
+      ],
+      "weight": 1656,
+      "sourceCases": 11
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.ServiceSchedulingTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.ServiceSchedulingTests"
+      ],
+      "weight": 579,
+      "sourceCases": 4
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.SmtpTransportTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.SmtpTransportTests"
+      ],
+      "weight": 10,
+      "sourceCases": 7
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.TechnicalFeePolicyTests",
+      "collection": null,
+      "classes": [
+        "FarmMonitoring.IntegrationTests.TechnicalFeePolicyTests"
+      ],
+      "weight": 186,
+      "sourceCases": 1
+    },
+    {
+      "name": "Isolated runtime configuration",
+      "collection": "Isolated runtime configuration",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.EnvironmentStartupTests"
+      ],
+      "weight": 2,
+      "sourceCases": 2
+    },
+    {
+      "name": "PostgreSQL Auth",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.AccountLifecycleTests",
+        "FarmMonitoring.IntegrationTests.AccountProvisioningTests",
+        "FarmMonitoring.IntegrationTests.AdminSeedTests",
+        "FarmMonitoring.IntegrationTests.AlertTests",
+        "FarmMonitoring.IntegrationTests.AuthBoundaryTests",
+        "FarmMonitoring.IntegrationTests.AuthContractTests",
+        "FarmMonitoring.IntegrationTests.AuthFlowTests",
+        "FarmMonitoring.IntegrationTests.AuthSecurityTests",
+        "FarmMonitoring.IntegrationTests.CropConversionMigrationTests",
+        "FarmMonitoring.IntegrationTests.CropSeasonApiTests",
+        "FarmMonitoring.IntegrationTests.CropSeasonPersistenceTests",
+        "FarmMonitoring.IntegrationTests.CropSupportApiTests",
+        "FarmMonitoring.IntegrationTests.CropSupportPersistenceTests",
+        "FarmMonitoring.IntegrationTests.DatabaseContractTests",
+        "FarmMonitoring.IntegrationTests.DeviceIncidentTests",
+        "FarmMonitoring.IntegrationTests.DriverCatalogApiTests",
+        "FarmMonitoring.IntegrationTests.DynamicMeasurementSyncTests",
+        "FarmMonitoring.IntegrationTests.EmailTests",
+        "FarmMonitoring.IntegrationTests.EquipmentTests",
+        "FarmMonitoring.IntegrationTests.ExceptionResponseTests",
+        "FarmMonitoring.IntegrationTests.FarmAccessTests",
+        "FarmMonitoring.IntegrationTests.FarmZoneTests",
+        "FarmMonitoring.IntegrationTests.GatewayCredentialTests",
+        "FarmMonitoring.IntegrationTests.HistoricalSensorDataTests",
+        "FarmMonitoring.IntegrationTests.HumanRoleTests",
+        "FarmMonitoring.IntegrationTests.IncidentIntakeMigrationTests",
+        "FarmMonitoring.IntegrationTests.InstallationDossierTests",
+        "FarmMonitoring.IntegrationTests.InventoryApiTests",
+        "FarmMonitoring.IntegrationTests.InventoryFirmwareDriverTests",
+        "FarmMonitoring.IntegrationTests.MaintenanceDueTests",
+        "FarmMonitoring.IntegrationTests.MaintenanceScheduleApiTests",
+        "FarmMonitoring.IntegrationTests.MaintenanceSchedulePersistenceTests",
+        "FarmMonitoring.IntegrationTests.MissionTests",
+        "FarmMonitoring.IntegrationTests.OfflineSyncTests",
+        "FarmMonitoring.IntegrationTests.OperationalWorkflowTests",
+        "FarmMonitoring.IntegrationTests.PaidInstallationWorkflowTests",
+        "FarmMonitoring.IntegrationTests.PayOsPaymentTests",
+        "FarmMonitoring.IntegrationTests.PublicContentApiTests",
+        "FarmMonitoring.IntegrationTests.RentalEntitlementTests",
+        "FarmMonitoring.IntegrationTests.ReportTests",
+        "FarmMonitoring.IntegrationTests.RoleMigrationTests",
+        "FarmMonitoring.IntegrationTests.RotationTransactionTests",
+        "FarmMonitoring.IntegrationTests.SampleAdminMigrationTests",
+        "FarmMonitoring.IntegrationTests.SensorDataIntegrityTests",
+        "FarmMonitoring.IntegrationTests.SensorManagementTests",
+        "FarmMonitoring.IntegrationTests.ServiceJobMigrationTests",
+        "FarmMonitoring.IntegrationTests.ServiceReplacementTests",
+        "FarmMonitoring.IntegrationTests.SiteVisitTests",
+        "FarmMonitoring.IntegrationTests.SyncTests",
+        "FarmMonitoring.IntegrationTests.TelemetryTests",
+        "FarmMonitoring.IntegrationTests.ThresholdTests",
+        "FarmMonitoring.IntegrationTests.TokenLockExpiryTests",
+        "FarmMonitoring.IntegrationTests.UavServiceTests",
+        "FarmMonitoring.IntegrationTests.UserManagementTests",
+        "FarmMonitoring.IntegrationTests.ZoneExpansionTests"
+      ],
+      "weight": 18273,
+      "sourceCases": 341
+    },
+    {
+      "name": "PostgreSQL Dynamic Sensors",
+      "collection": "PostgreSQL Dynamic Sensors",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.DynamicSensorConfigurationTests"
+      ],
+      "weight": 206,
+      "sourceCases": 13
+    }
+  ]
+}
