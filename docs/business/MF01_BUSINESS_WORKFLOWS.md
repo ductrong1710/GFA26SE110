@@ -728,7 +728,7 @@ Admin duyệt đúng revision. Nếu tồn không đủ tại thời điểm duy
 **Phân loại** IMPLEMENTED\
 **Tác nhân chính và phối hợp** Admin/MF02\
 **Mục đích, trigger và tiền điều kiện** Có sản phẩm hoặc lô hàng cần quản lý.\
-**Dữ liệu đầu vào** Danh mục, SKU, thuộc tính, DriverCode, serial, giá nhập và lô.\
+**Dữ liệu đầu vào** Danh mục, SKU, thuộc tính, DriverCode, giá nhập và lô; API auto dùng Quantity, nhánh legacy/Excel v1 dùng serial.\
 **Kết quả và điều kiện kết thúc** Phiếu nhập và lịch sử biến động được lưu, serial mới hợp lệ chuyển sang Available.
 
 #### Luồng chính
@@ -736,6 +736,27 @@ Admin duyệt đúng revision. Nếu tồn không đủ tại thời điểm duy
 1. Admin quản lý danh mục và SKU; driver ở SKU quy định chức năng đo, board profile và yêu cầu chân.
 2. Serial quản lý từng thiết bị; nhiều serial không tạo nhiều sản phẩm công khai.
 3. Giá nhập độc lập giá thuê.
+
+#### Nhập thủ công theo số lượng — Backend Phase 1 và Frontend Phase 2 IMPLEMENTED
+
+**Tiền điều kiện:** Admin có quyền ManageUsers; SKU đã có đang hoạt động hoặc thông tin SKU mới hợp lệ. Admin mở Quản lý kho → Nhập kho để chọn SKU mới/cũ, hoặc mở chi tiết SKU → Nhập thêm thiết bị. Cần Backend Phase1 cùng migration serial counter đã được triển khai; trong lượt này chỉ chạy migration ở DB test.
+
+1. Admin điền Số lượng mặc định1 (nguyên1–500) và Mã lô bắt buộc; form không có ô serial. Frontend gửi một entry cho một SKU, request-level Quantity nguyên1–500; giá nhập VND nguyên không âm tối đa18 chữ số hoặc để trống, NCC tối đa200, ghi chú tối đa1000. Ngày không vượt ngày Việt Nam hiện tại; để trống dùng ngày hiện tại. SKU mới giữ yêu cầu tên/ảnh/metadata và lựa chọn driver/board/firmware hiện hữu. `deviceCode` phải bỏ trống trong nhánh auto.
+2. Backend kiểm đầu vào và metadata, chuẩn hóa lô bằng `UPPER(BTRIM(...))`, khóa import → firmware → SKU trong transaction. Tạo SKU nếu cần, cấp serial theo counter ProductId+lô và kiểm prefix/chiều dài/unique. Serial theo mẫu `{SKU}-{BatchCode}-{Sequence:D4}`, vượt9999 tiếp tục10000, không tái dùng serial đã cấp/Retired.
+3. Ghi một phiếu, Quantity thiết bị Available, giá và metadata trên từng thiết bị, mỗi thiết bị có biến động nhập với actor/thời điểm. Counter và mọi thay đổi cùng commit; RentalStock cấp phần bổ sung đang chờ theo quy tắc hiện hữu.
+4. Trả ID phiếu; form tự GET chi tiết và hiện “Đã nhập kho”, số lượng, tổng giá và serial thực tế có phân trang. Admin bấm Hoàn tất để đóng và tải lại tồn kho. Giá trống hiển thị “Chưa nhập giá”, giá0 là0đ. Giá18 chữ số và tổng vượt JS safe integer được xử lý chính xác trong form/kết quả, không đổi các màn đọc khác. Nhập lại cùng SKU/lô tiếp tục sequence, không tạo SKU mới; mẫu serial khi nhập không cấp số.
+
+**Ngoại lệ:** Quantity sai/thiếu lô/serial nhập tay trong auto/chiều dài quá giới hạn trả400, Admin sửa trường báo lỗi rồi gửi lại, không lưu dở phiếu. `newType=true` trùng SKU hoặc prefix mơ hồ trả409; Admin chọn nhập thêm hoặc mã lô không xung đột. Lỗi DB rollback cả SKU mới/counter/phiếu/serial/movement. Mất response cần kiểm phiếu/lịch sử trước retry vì manual chưa có idempotency key. Thiếu quyền trả401/403, không ghi kho.
+
+**Ngoại lệ trên form Phase2:**
+
+- Dữ liệu không hợp lệ: giữ bản nháp, báo lỗi cạnh trường quantity/batch/giá và đưa focus tới trường sai đầu tiên. Nếu API chỉ trả `Validation failed.` mà không có chi tiết, hiện hướng dẫn kiểm tra SKU/thông tin thiết bị/giá/ngày; không tự suy đoán lỗi là trùng serial. Admin sửa rồi gửi lại.
+- Đang lưu: khóa trường, nút xác nhận, đổi phương thức và đóng/Escape để tránh gửi trùng. Đang đọc ảnh: khóa Loại nhập đến khi hoàn tất hoặc đọc lỗi, tránh bỏ dở FileReader rồi kẹt form.
+- POST bị mất phản hồi hoặc trả5xx, chưa có ID: giữ nội dung, khóa gửi tiếp, yêu cầu Admin đóng form và kiểm “Lịch sử kho” trước khi nhập lại. Chưa có idempotency key, không tự POST retry.
+- POST đã trả ID nhưng GET phiếu lỗi: giữ ID/nhãn đã lưu; “Tải lại phiếu” chỉ GET lại. Admin có thể Hoàn tất rồi tra lịch sử; không ghi thêm dữ liệu khi retry GET.
+- Thiếu hỗ trợ đọc số lớn chính xác ở trình duyệt cũ: hiện lỗi tải phiếu, yêu cầu dùng trình duyệt mới; không hiển thị số đã bị làm tròn.
+
+**Tương thích và tác động:** request không Quantity giữ một serial tay và batch tùy chọn để Frontend cũ tiếp tục dùng. Excel vẫn v1 đến Phase3. Serial/batch lịch sử và binding firmware không đổi; không tự gán lô cũ, không đổi hold/thuê/xuất/gán. Migration thêm counter và batch key phụ trợ, không sửa trạng thái hoặc dữ liệu cũ. Bằng chứng thực tế và giới hạn tại [tiến độ Inventory](../development/INVENTORY_IMPLEMENTATION_PROGRESS.md).
 
 #### Nhập kho qua Excel
 
@@ -745,7 +766,7 @@ Admin duyệt đúng revision. Nếu tồn không đủ tại thời điểm duy
 4. Với tệp `.xlsx` hợp lệ tối đa 1.500.000 byte và 500 dòng dữ liệu mỗi sheet, Admin bấm **Kiểm tra dữ liệu**. Màn hình hiện ba tab, đánh dấu dữ liệu đã tồn tại, hiện lỗi theo sheet/dòng/cột và đếm số serial hợp lệ cùng tổng giá nhập tương ứng. Preview chỉ đọc và nút xác nhận bị khóa khi có lỗi hoặc không có serial hợp lệ.
    Với SKU SENSOR cần provisioning động, Admin mở **Tra cứu driver firmware cho Excel**, lấy ID định nghĩa đã phát hành và điền `FirmwareDriverId` vào cột K của `San_Pham`. Chọn trong mục tra cứu chỉ hiển thị ID, không tự sửa workbook hoặc gửi nhập kho. ID này độc lập với `DriverCode` lắp đặt, không tự ánh xạ hai catalog. Preview hiển thị binding; mọi serial kế thừa binding của SKU. Có thể để trống với SKU chưa cấu hình, nhưng nhập kho không cấp quyền vận hành thiết bị.
 5. Admin xác nhận đúng tệp đã xem. Backend đọc lại tệp, khóa dữ liệu liên quan, kiểm tra lại theo tồn kho hiện tại và tạo tất cả phiếu trong một giao dịch. Mỗi mã phiếu tạo một phiếu, mỗi serial mới vào `Available` và có biến động nhập kho. Màn hình trả mã phiếu, số lượng và cho phép mở chi tiết để đối chiếu lịch sử.
-6. Admin liên kết nội dung công khai với SKU, nhập mô tả, giá thuê nguyên dương và xác nhận đã đối chiếu thông số kỹ thuật. Công khai cần SKU hoạt động, ảnh kho và ít nhất một serial `Available`. UAV, UAV Gateway và Sensor Gateway được công khai với danh sách đo rỗng nếu đủ điều kiện khác. Cảm biến và các SKU còn lại cần chức năng đo. Giữ hàng, phê duyệt xuất serial, lắp đặt và cấp quyền theo các bước sau. Nhập thủ công vẫn nhận một serial cho mỗi lần nhập.
+6. Admin liên kết nội dung công khai với SKU, nhập mô tả, giá thuê nguyên dương và xác nhận đã đối chiếu thông số kỹ thuật. Công khai cần SKU hoạt động, ảnh kho và ít nhất một serial `Available`. UAV, UAV Gateway và Sensor Gateway được công khai với danh sách đo rỗng nếu đủ điều kiện khác. Cảm biến và các SKU còn lại cần chức năng đo. Giữ hàng, phê duyệt xuất serial, lắp đặt và cấp quyền theo các bước sau. Nhập thủ công legacy nhận một serial; nhánh API Quantity được mô tả riêng ở trên.
 
 #### MF01-UC-006-E01 · Luồng ngoại lệ
 

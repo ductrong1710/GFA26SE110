@@ -208,13 +208,16 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         return new(receipt.Id, receipt.ActorId, receipt.CreatedAt, receipt.SourceFile, devices.Length, total, devices, receipt.Code);
     }
 
-    public async Task<StockImportRow[]> PreviewAsync(StockEntry[] entries, CancellationToken ct)
+    public Task<StockImportRow[]> PreviewAsync(StockEntry[] entries, CancellationToken ct) =>
+        PreviewEntriesAsync(entries, false, ct);
+
+    private async Task<StockImportRow[]> PreviewEntriesAsync(StockEntry[] entries, bool automatic, CancellationToken ct)
     {
         if (entries is not { Length: >= 1 and <= 500 })
             throw new ValidationException("Nhập từ 1 đến 500 thiết bị mỗi phiếu.");
         var today = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime);
         var skus = entries.Where(x => !string.IsNullOrWhiteSpace(x?.Sku)).Select(x => x.Sku.Trim().ToUpperInvariant()).Distinct().ToArray();
-        var codes = entries.Where(x => !string.IsNullOrWhiteSpace(x?.DeviceCode)).Select(x => x.DeviceCode)
+        var codes = entries.Where(x => !string.IsNullOrWhiteSpace(x?.DeviceCode)).Select(x => x.DeviceCode!)
             .GroupBy(x => x, StringComparer.Ordinal).ToDictionary(x => x.Key, x => x.Count(), StringComparer.Ordinal);
         var codeList = codes.Keys.ToArray();
         var products = await db.Set<InventoryDeviceType>().AsNoTracking().Where(x => x.Sku != null && skus.Contains(x.Sku))
@@ -229,25 +232,39 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         {
             string? error = null;
             if (entry is null || string.IsNullOrWhiteSpace(entry.Sku) || entry.Sku.Length > 64 ||
-                string.IsNullOrWhiteSpace(entry.DeviceCode) || entry.DeviceCode.Length > 120 ||
-                entry.DeviceCode != entry.DeviceCode.Trim() || entry.DeviceCode.Any(char.IsControl) ||
+                (!automatic && (string.IsNullOrWhiteSpace(entry.DeviceCode) || entry.DeviceCode.Length > 120 ||
+                entry.DeviceCode != entry.DeviceCode.Trim() || entry.DeviceCode.Any(char.IsControl))) ||
                 entry.PurchasePrice is < 0 or > 999999999999999999m ||
                 (entry.PurchasePrice is decimal price && price != decimal.Truncate(price)) ||
                 entry.BatchCode?.Length > 120 || entry.Supplier?.Length > 200 || entry.Note?.Length > 1000 ||
                 entry.ImportDate > today)
                 error = "Thông tin nhập kho không hợp lệ.";
-            else if (codes[entry.DeviceCode] > 1) error = "Mã thiết bị trùng trong phiếu.";
-            else if (existing.Contains(entry.DeviceCode)) error = "Mã thiết bị đã có trong kho.";
+            else if (!automatic && codes[entry.DeviceCode!] > 1) error = "Mã thiết bị trùng trong phiếu.";
+            else if (!automatic && existing.Contains(entry.DeviceCode!)) error = "Mã thiết bị đã có trong kho.";
             else error = groupErrors[NormalizeSku(entry.Sku)];
             return new StockImportRow(entry?.SourceRow ?? index + 1, entry, error);
         }).ToArray();
     }
 
-    public async Task<int> ImportAsync(StockEntry[] entries, int actorId, CancellationToken ct, string? sourceFile = null, bool newType = false)
+    public async Task<int> ImportAsync(StockEntry[] entries, int actorId, CancellationToken ct, string? sourceFile = null,
+        bool newType = false, int? quantity = null)
     {
+        if (quantity is not null)
+        {
+            if (quantity is < 1 or > 500)
+                throw new ValidationException([new("quantity", "Số lượng phải là số nguyên từ 1 đến 500.")]);
+            if (entries is not { Length: 1 } || entries[0] is null)
+                throw new ValidationException([new("entries", "Chọn một SKU cho mỗi phiếu nhập thủ công.")]);
+            if (!string.IsNullOrEmpty(entries[0].DeviceCode))
+                throw new ValidationException([new("deviceCode", "Không nhập serial khi sử dụng Quantity.")]);
+            if (string.IsNullOrWhiteSpace(entries[0].BatchCode) || entries[0].BatchCode!.Length > 120 ||
+                entries[0].BatchCode!.Any(char.IsControl) || entries[0].Sku?.Any(char.IsControl) == true)
+                throw new ValidationException([new("batchCode", "Nhập mã lô tối đa 120 ký tự, không chứa ký tự điều khiển.")]);
+        }
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await InventorySerialAllocator.LockImportsAsync(db, ct);
         await LockFirmwareCatalogAsync(ct);
-        var preview = await PreviewAsync(entries, ct);
+        var preview = await PreviewEntriesAsync(entries, quantity.HasValue, ct);
         var invalid = preview.FirstOrDefault(x => x.Error != null);
         if (invalid is not null)
             throw new ValidationException($"Dòng {invalid.Row}: {invalid.Error}");
@@ -291,20 +308,29 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         var receipt = new StockImport { ActorId = actorId, CreatedAt = now, SourceFile = sourceFile };
         var typeIds = products.Values.Select(x => x.Id).ToArray();
         await RentalStock.LockTypesAsync(db, typeIds, ct);
+        if (quantity is int count)
+        {
+            var entry = entries[0];
+            var batch = await InventorySerialAllocator.CanonicalBatchAsync(db, entry.BatchCode!, ct);
+            var serials = await InventorySerialAllocator.AllocateAsync(db, products[NormalizeSku(entry.Sku)], batch, count, ct);
+            entries = serials.Select(serial => entry with { DeviceCode = serial, BatchCode = batch }).ToArray();
+        }
         for (var i = 0; i < entries.Length; i++)
         {
             var entry = entries[i];
             var productId = products[NormalizeSku(entry.Sku)].Id;
-            AddReceivedDevice(receipt, productId, entry.DeviceCode, entry.ImportDate ?? today,
+            AddReceivedDevice(receipt, productId, entry.DeviceCode!, entry.ImportDate ?? today,
                 entry.PurchasePrice, entry.BatchCode, entry.Supplier, entry.Note);
         }
         db.Add(receipt);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_inventory_device_code" })
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_inventory_device_code" or "ux_inventory_serial_prefix" })
         {
             throw new ConflictException("Một hoặc nhiều mã thiết bị đã có trong kho.");
         }
+        if (!quantity.HasValue)
+            await InventorySerialAllocator.ObserveLegacyAsync(db, entries.Select(x => x.DeviceCode!).ToArray(), ct);
         await RentalStock.GrantInstallationSupplementsAsync(db, typeIds, now, ct);
         await transaction.CommitAsync(ct);
         return receipt.Id;

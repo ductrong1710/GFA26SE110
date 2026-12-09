@@ -3739,6 +3739,12 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<string>("BatchKey")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("batch_key")
+                        .HasComputedColumnSql("NULLIF(UPPER(BTRIM(\"BatchCode\")), '')", true);
+
                     b.Property<string>("DeviceCode")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -3777,6 +3783,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ux_inventory_device_code");
 
                     b.HasIndex("StockImportId");
+
+                    b.HasIndex("ProductId", "BatchKey");
 
                     b.HasIndex("ProductId", "Status");
 
@@ -3852,6 +3860,39 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ux_inventory_type_sku");
 
                     b.ToTable("inventory_device_types", (string)null);
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.InventorySerialCounter", b =>
+                {
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer")
+                        .HasColumnName("product_id");
+
+                    b.Property<string>("BatchKey")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("batch_key");
+
+                    b.Property<long>("LastSequence")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_sequence");
+
+                    b.Property<string>("Prefix")
+                        .IsRequired()
+                        .HasMaxLength(116)
+                        .HasColumnType("character varying(116)")
+                        .HasColumnName("prefix");
+
+                    b.HasKey("ProductId", "BatchKey");
+
+                    b.HasIndex("Prefix")
+                        .IsUnique()
+                        .HasDatabaseName("ux_inventory_serial_prefix");
+
+                    b.ToTable("inventory_serial_counters", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_inventory_serial_sequence", "last_sequence >= 0");
+                        });
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.MaintenanceOccurrence", b =>
@@ -10814,6 +10855,15 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Navigation("Category");
 
                     b.Navigation("FirmwareDriver");
+                });
+
+            modelBuilder.Entity("FarmMonitoring.Domain.Entities.InventorySerialCounter", b =>
+                {
+                    b.HasOne("FarmMonitoring.Domain.Entities.InventoryDeviceType", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FarmMonitoring.Domain.Entities.MaintenanceOccurrence", b =>

@@ -65,6 +65,14 @@ Gợi ý chuyến quay lại thuộc nhiệm vụ lắp đặt. Admin hoặc KTV
 
 Quy tắc tạm hoãn thay điện tử đã được thay bằng MF03-34. Quy trình giấy tiếp tục dùng assignment legacy. MF03-35 phụ trách xác nhận thực thu và ngoại lệ kho.
 
+### Nhập kho thủ công theo số lượng — Inventory Phase 1–2
+
+Admin gửi một SKU với `Quantity` nguyên 1–500 và mã lô bắt buộc. SKU mới vẫn cần tên/ảnh và metadata hợp lệ; SKU đã có giữ nguyên firmware binding, driver, phép đo và board. Bỏ serial nhập tay trong request auto. Backend chuẩn hóa mã lô bằng `UPPER(BTRIM(...))`, cấp `{SKU}-{BatchCode}-{Sequence:D4}` trong transaction cùng SKU/phiếu/thiết bị/biến động nhập. Mỗi thiết bị mới ở Available, có cùng metadata nhập và giá đơn vị. Counter theo ProductId + batch canonical không tái sử dụng serial đã cấp kể cả thiết bị Retired; D4 là padding tối thiểu, không giới hạn 9999. Tổng serial tối đa120 ký tự, không cắt ngắn mã để né giới hạn.
+
+Counter và unique DeviceCode bảo vệ nhập đồng thời. Tiền tố mơ hồ giữa hai cặp SKU/lô bị từ chối409, không tự gán quyền sở hữu hoặc sửa dữ liệu lịch sử. Lỗi validation/DB rollback toàn phiếu và counter. Serial/mã lô cũ giữ nguyên, thiết bị chưa có lô không được gán lô giả. Hold/khả dụng vẫn theo RentalStock hiện hữu; không thay trạng thái thuê, xuất hoặc gán tại vườn.
+
+Trong rollout Phase1→2, request thiếu Quantity vẫn nhận đúng một serial như trước, batch tùy chọn; đây là nhánh tương thích legacy, không phải form auto mới. Nhánh này và Excel v1 cùng tham gia lock/cập nhật high-water của counter để serial nhập tay không bị auto cấp lại. Nhập thủ công chưa có idempotency key: nếu mất response, Admin kiểm tra phiếu trước khi gửi lại. Frontend Phase2 đã chuyển cả hai form thủ công sang Quantity, bắt buộc mã lô, bỏ serial tay, giữ metadata/ảnh/driver. Tổng VND tính chính xác và giá trống không coi là0. Sau commit đọc phiếu để hiện serial thực tế. Chỉ GET lại khi tải phiếu lỗi; mất kết quả POST phải kiểm lịch sử, không tự gửi lại. Khóa đóng/submit khi đang lưu và giữ draft khi validation/API từ chối. Excel v1 giữ nguyên, chưa thực hiện Phase3.
+
 ### Nhập kho bằng workbook
 
 Mẫu một sheet được thay bằng `Danh_Muc`, `San_Pham` và `Nhap_Kho_Serial` cho Admin. Danh mục liên kết SKU, còn mã phiếu nhóm các serial có cùng ngày nhập. Serial nhập hợp lệ vào `Available`. Giá nhập ghi trên từng serial và độc lập với giá thuê công khai. Phép đo của SKU cảm biến lấy từ DriverCode trong catalog, Sensor Gateway cần BoardProfile hợp lệ. Dòng tham chiếu SKU tồn tại không đổi driver, BoardProfile, phép đo hay các thuộc tính đã xác nhận của SKU.

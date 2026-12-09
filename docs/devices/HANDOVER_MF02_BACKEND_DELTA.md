@@ -778,3 +778,11 @@ Phương án có thiết bị cấp Farm giữ tồn 48 giờ kể từ khi duy�
 Admin khởi tạo hồ sơ và 19 điều khoản qua `POST /api/electronic-rentals/terms/initialize`. Khi đã có phiên bản, thao tác này trả phiên bản hiện hành. `GET /api/electronic-rentals/terms/history` và `GET /api/electronic-rentals/terms/{version}` phục vụ xem bản lưu. Các PDF tiếp tục dùng snapshot và ID phiên bản được ghi tại thời điểm phát hành.
 
 Bộ điều khoản ghi ba chuyến UAV mỗi ngày, video miễn phí tối đa 21 video trong bảy ngày đầu, lưu video 30 hoặc 90 ngày và mua thêm chuyến bay. Việc khởi tạo bộ điều khoản không kích hoạt lịch bay, ghi video, lưu trữ hoặc thanh toán dịch vụ UAV. Phần tích hợp vận hành UAV và lưu trữ tiếp tục theo phạm vi MF02/B10. Bảo hành và lịch bảo trì lấy mốc từ luồng kích hoạt hiện hành. Thu hồi từng Zone dùng quy trình B9.8 hiện có.
+
+### IoT Phase14 · Xác minh bổ sung sau PR34 — 07/12/2026
+
+**SOFTWARE VERIFIED trên commit `5473f66d05c53cb7815c8c1b220afc562befb9d9`.** [Backend CI run47767769016](https://github.com/ductrong1710/GFA26SE110/actions/runs/47767769016) đã restore/build Release, kiểm EF và chạy399unit+506integration=905test thành công,0fail/skip, PostgreSQL18 cô lập. Build0warning/error, EF không có model changes; integration13m38s. Kết quả này khép khoảng trống sau PR34 được nêu ở phần lịch sử phía trên.
+
+Local chạy lại restore/Release build (0warning/error,85,80s),399unit và EF đạt. Sau khi xác minh CI toàn suite đúng SHA đã hoàn tất, chủ động dừng lượt integration local trùng sau83ca; lượt local là ABORTED, không tính full PASS. Không thay source/API/schema/migration; không chạy DB nghiệp vụ. Frontend/Pi/ESP không đổi source nên giữ kết quả kiểm tra trước, không tuyên bố đã chạy lại trong lượt này.
+
+**HARDWARE NOT VERIFIED.** Các giới hạn phần cứng/controller/rollout bên trên giữ nguyên. Roadmap dừng tại Phase14, không có Phase15. Lượt xác minh bổ sung chỉ cập nhật tài liệu, không commit/push/merge. Báo cáo đầy đủ tại workspace `docs/development/PHASE_14_POST_MERGE_VERIFICATION.md`, bằng chứng `.iot-phase14-final/`.

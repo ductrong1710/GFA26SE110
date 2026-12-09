@@ -114,7 +114,7 @@ public sealed class InventoryApiTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task ManualReceiptAcceptsExactlyOneDevice()
+    public async Task LegacyManualReceiptAcceptsExactlyOneDevice()
     {
         using var admin = factory.CreateApiClient();
         var login = await Data(await admin.PostAsJsonAsync("/api/auth/login",

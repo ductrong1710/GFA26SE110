@@ -74,8 +74,9 @@ public sealed class InventoryController(IInventoryRepository inventory, ICurrent
     public async Task<ApiResponse<int>> Import(StockImportRequest request, CancellationToken ct)
     {
         if (request.Entries is not { Length: 1 })
-            throw new ValidationException("Mỗi lần nhập thủ công chỉ nhận một thiết bị. Dùng Excel để nhập nhiều thiết bị.");
-        return ApiResponse<int>.Ok(await inventory.ImportAsync(request.Entries, current.UserId!.Value, ct, newType: request.NewType));
+            throw new ValidationException([new("entries", "Mỗi phiếu nhập thủ công nhận một SKU. Dùng Quantity để nhập nhiều thiết bị cùng lô.")]);
+        return ApiResponse<int>.Ok(await inventory.ImportAsync(request.Entries, current.UserId!.Value, ct,
+            newType: request.NewType, quantity: request.Quantity));
     }
 
     [HttpGet("imports/template")]

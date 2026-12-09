@@ -22,7 +22,7 @@ public sealed partial class InventoryRepository
         string sourceFile, string workbookHash, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(47344, 1)", ct);
+        await InventorySerialAllocator.LockImportsAsync(db, ct);
         await LockFirmwareCatalogAsync(ct);
         var existingReceipts = await db.Set<StockImport>().AsNoTracking().Where(x => x.WorkbookHash == workbookHash)
             .OrderBy(x => x.Id).Select(x => new WorkbookReceiptResult(x.Id, x.Code!, x.Devices.Count)).ToArrayAsync(ct);
@@ -81,6 +81,7 @@ public sealed partial class InventoryRepository
             throw new ConflictException("Dữ liệu nhập kho vừa thay đổi. Hãy kiểm tra lại tệp trước khi xác nhận.");
         }
         var typeIds = workbook.Serials.Select(row => records.Products[row.Sku].Id).Distinct().ToArray();
+        await InventorySerialAllocator.ObserveLegacyAsync(db, workbook.Serials.Select(row => row.Serial).ToArray(), ct);
         await RentalStock.GrantInstallationSupplementsAsync(db, typeIds, now, ct);
         await transaction.CommitAsync(ct);
         return new(receipts.Values.Select(x => new WorkbookReceiptResult(x.Id, x.Code!, x.Devices.Count)).ToArray(), false);

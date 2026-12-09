@@ -1278,6 +1278,18 @@ The unique index on `(reporter_id, client_request_id)` covers rows with a non-nu
 
 ## B9.4.4 — Inventory workbook imports
 
+### Inventory Phase 1 — quantity serial allocation
+
+Migration `20261208054005_InventoryQuantitySerials` adds `inventory_devices.batch_key` as a nullable stored generated text column (`NULLIF(UPPER(BTRIM("BatchCode")), '')`) and index `(ProductId, batch_key)`. It is an EF shadow property so existing inventory device JSON is unchanged. Text avoids truncating historical Unicode case expansions; new automatic batch input is separately validated. Original BatchCode and DeviceCode values remain untouched, including null/blank legacy batches.
+
+`inventory_serial_counters` has composite PK `(product_id, batch_key)`, Restrict FK to inventory_device_types.Id, unique `prefix` (max116), and bigint `last_sequence >= 0`. It is a high-water record, not a stock balance. Numeric suffixes are seeded from existing globally occupied serials for unambiguous metadata pairs, including Retired; nonnumeric suffixes are ignored and values above bigint saturate to its maximum so allocation fails safely. Ambiguous prefixes are left unclaimed and refused at allocation rather than changing historical records. There is no COUNT+1 or string MAX sequence.
+
+All import writes take transaction advisory lock `(47344,1)` before the existing firmware advisory lock and sorted SKU row locks. The allocator only runs inside this transaction. This common lock serializes counter creation/update, so a second counter row-lock protocol is unnecessary. Unique serial/prefix constraints are the final database safeguards. Legacy imports advance matching counters even when their batch metadata is absent; Quantity imports reserve and save counters with receipt/devices/movements. Failure rolls back the whole import. No rental/installation tables, states or formulas change.
+
+Apply with the repository EF tooling after backup and deployment review. Only isolated PostgreSQL test databases are used during development; the application database is not migrated automatically by this task. Down drops the new index/computed key/counter table, not old inventory rows; nevertheless it loses allocation high-water history. Do not downgrade a live system that has used automatic serials without an explicit reconciliation/rollback plan. An older application may run against the additive schema, but resume the new allocator only after reconciling imports made by that older version.
+
+### Existing workbook schema
+
 Migration `20261206145950_B944InventoryThreeSheet` adds `inventory_categories` with an identity key, unique normalized `code` (64 characters) and `name` (200 characters). `inventory_device_types.category_id` is nullable with an indexed restricted FK. `description` is nullable and bounded to 2,000 characters. The hardware driver and board columns remain on the SKU from `20261204173637_B913InstallationDriverCatalog`. Serial rows reference the SKU and retain their individual import date, price and stock history. Existing SKU and serial rows persist.
 
 `stock_imports.code` has a unique index and is nullable for manual or historical imports. `stock_imports.workbook_hash` stores the SHA-256 of uploaded bytes and has a nonunique index because one workbook can create several receipts. Confirmation uses a database transaction and locks relevant SKUs, checks for receipts with the same file hash, and inserts new category, SKU, receipt, `Available` serial and stock movement rows atomically. Existing SKU metadata is reused, with category assignment allowed for a previously uncategorized SKU. Downgrade removes the workbook fields and catalog categories while leaving legacy inventory, receipts, serials and movements in their existing tables.

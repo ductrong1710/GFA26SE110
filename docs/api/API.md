@@ -1805,7 +1805,42 @@ An imported `UAV`, `UAV_GATEWAY` or `SENSOR_GATEWAY` can be published with valid
 
 The template uses the installation hardware catalog for DriverCode and BoardProfile. The generated formula in `San_Pham` column G displays measurements for the selected driver. The parser accepts the original generated formula, a blank cell or matching text. Backend derives the stored measurements from its catalog. A workbook using the former one-sheet layout needs conversion to the new template.
 
-Preview is read-only and returns HTTP 200 with `categories`, `products`, `serials`, `issues: [{sheet,row,column,message}]`, `totalDevices`, `validDevices` and `totalPurchaseValue` for readable workbooks. File-level validation can return 400 before preview. Confirmation validates again in a transaction and returns HTTP 200 with `{receipts: [{id,code,quantity}], alreadyImported}`. Validation issues return 400 with the first location and reason. A concurrent unique-key conflict may return 409. Replaying identical file bytes returns the saved receipts with `alreadyImported: true`. Manual `POST /imports` keeps the single-entry contract.
+Preview is read-only and returns HTTP 200 with `categories`, `products`, `serials`, `issues: [{sheet,row,column,message}]`, `totalDevices`, `validDevices` and `totalPurchaseValue` for readable workbooks. File-level validation can return 400 before preview. Confirmation validates again in a transaction and returns HTTP 200 with `{receipts: [{id,code,quantity}], alreadyImported}`. Validation issues return 400 with the first location and reason. A concurrent unique-key conflict may return 409. Replaying identical file bytes returns the saved receipts with `alreadyImported: true`. Manual `POST /imports` accepts one entry (SKU) with optional request-level `quantity` as described below; without quantity the legacy one-serial behavior remains.
+
+### Inventory Phase 1 — manual quantity imports
+
+`POST /api/admin/inventory/imports` requires the existing `ManageUsers` policy (FarmAdministrator). Route, HTTP 200 envelope and integer receipt ID response are unchanged. New automatic mode supplies request-level `quantity`, an integer from 1 to 500, and exactly one entry. `batchCode` is required, at most 120 input characters, cannot contain control characters, and is canonicalized by PostgreSQL `UPPER(BTRIM(...))`. SKU uses its existing canonicalization. `deviceCode` must be omitted, null or empty in this mode; a supplied nonempty serial is rejected rather than silently ignored.
+
+Example for an **existing SKU** (fixture SKU below must already exist):
+
+```json
+{
+  "quantity": 2,
+  "newType": false,
+  "entries": [{
+    "sku": "TEST-SENSOR",
+    "batchCode": "20261208-01",
+    "purchasePrice": 28000,
+    "supplier": "Test supplier",
+    "importDate": "2026-12-08",
+    "note": "Quantity import"
+  }]
+}
+```
+
+With a fresh pair, the committed devices are `TEST-SENSOR-20261208-01-0001` and `TEST-SENSOR-20261208-01-0002`. Reusing the pair continues its sequence; a different pair starts at 0001 unless matching legacy serials already occupy the namespace. Sequence 9999 continues to 10000, never wraps. Whole serial length cannot exceed 120. Ambiguous prefixes (`A-B` + `C` versus `A` + `B-C`) return 409. These are examples, not seeded production data.
+
+The response retains `{ "success": true, "data": 123 }` inside the existing envelope, where `123` is an illustrative receipt ID. Read `GET /api/admin/inventory/imports/123` for actual `quantity`, `purchaseTotal` and `devices[].deviceCode`, batch, supplier, date, price and note. New SKU requests retain the existing title/image/measurement/hardware/firmware requirements; all devices inherit the SKU binding. `newType=true` with an existing SKU still returns 409. Nullable purchase price, whole VND limits (up to 18 digits), dates and other metadata limits are unchanged. Clients must preserve numeric precision when totals exceed JavaScript's safe integer range.
+
+Validation returns 400; new quantity/batch/serial-input errors use the existing field-error array. Prefix ownership or sequence exhaustion returns 409. Anonymous/unauthorized roles receive 401/403. All SKU, receipt, device, movement and serial-counter writes commit or roll back together. Concurrent imports serialize using the shared import lock before firmware/SKU locks; global DeviceCode uniqueness remains enforced by the database.
+
+**Frontend manual forms (Phase 2):** both “Nhập kho” and “Nhập thêm thiết bị” submit the quantity contract. Quantity defaults to 1; batch is required. Unit price is sent as a decimal string (for example `"999999999999999999"`) or null, using the existing ASP.NET JSON decimal binding. There is no new DTO, route or response. Local totals use BigInt; the saved receipt is read as raw JSON through the existing API client to preserve exact VND before formatting. Null price displays “Chưa nhập giá”, distinct from 0 VND. Only the receipt's committed serials are displayed as actual serials; the draft shows a prefix example without reserving a range.
+
+While POST is pending, controls and dialog dismissal are locked. A 400/409 rejection keeps the draft. A network/5xx result with no confirmed receipt ID locks further manual submissions and directs Admin to “Lịch sử kho” before retrying. Once POST returns a receipt ID, “Tải lại phiếu” retries only GET; it never creates another import. Older browsers without lossless JSON reviver support may display a receipt-read error for unsafe integer amounts rather than silently round them. This handling is limited to the manual import form/result; existing stock/history read views are unchanged.
+
+**Transition compatibility:** without `quantity` (or with null), exactly one explicit serial entry uses the legacy contract; batch remains optional only in this branch. This deprecated branch remains available for older clients; the Phase 2 Frontend manual forms now send quantity and omit deviceCode. Excel remains v1 with three sheets and explicit serials until Phase 3. Legacy manual/Excel imports update any matching serial counter without rewriting submitted serials or batch metadata; previews never allocate numbers. Batch keys are persistence metadata and are not added to the existing device JSON.
+
+Manual imports do not have a new idempotency key: a second successful request creates another receipt and new serials. After an unknown HTTP outcome, inspect receipts/history before resubmitting. Excel's identical-byte replay behavior remains unchanged.
 - Submit/approve báo cáo khảo sát kiểm tra chân theo SKU hiện tại, từng Zone và các điểm đã gán cho gateway. Bản nháp chấp nhận dữ liệu còn thiếu khả năng kết nối.
 - PUT `/field-work/connections/sensor-gateways/{serialId}` nhận mỗi cảm biến với `serialId`, `signalPin` và `channels`. `signalPin` bắt buộc cho SKU có driver, các kênh của một serial chia sẻ chân này. Khi driver hoặc board của SKU thay đổi, GET phía KTV trả `requiresReview` và bỏ ACK hiệu lực khỏi bản đọc. GET phía thiết bị chỉ trả phiên bản có hiệu lực. Phiên bản mới cần ACK mới từ từng gateway.
 

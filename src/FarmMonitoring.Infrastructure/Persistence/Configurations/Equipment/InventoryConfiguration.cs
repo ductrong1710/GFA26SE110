@@ -6,7 +6,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Configurations;
 
 internal sealed class InventoryConfiguration : IEntityTypeConfiguration<InventoryDevice>,
     IEntityTypeConfiguration<StockImport>, IEntityTypeConfiguration<StockMovement>, IEntityTypeConfiguration<InventoryDeviceType>,
-    IEntityTypeConfiguration<InventoryCategory>
+    IEntityTypeConfiguration<InventoryCategory>, IEntityTypeConfiguration<InventorySerialCounter>
 {
     public void Configure(EntityTypeBuilder<InventoryCategory> builder)
     {
@@ -43,10 +43,27 @@ internal sealed class InventoryConfiguration : IEntityTypeConfiguration<Inventor
         builder.HasIndex(x => x.DeviceCode).IsUnique().HasDatabaseName("ux_inventory_device_code");
         builder.Property(x => x.PurchasePrice).HasPrecision(18, 0);
         builder.Property(x => x.BatchCode).HasMaxLength(120);
+        // Shadow property keeps the existing entity JSON contract unchanged.
+        builder.Property<string>("BatchKey").HasColumnName("batch_key").HasColumnType("text")
+            .HasComputedColumnSql("NULLIF(UPPER(BTRIM(\"BatchCode\")), '')", stored: true);
+        builder.HasIndex("ProductId", "BatchKey");
         builder.Property(x => x.Supplier).HasMaxLength(200);
         builder.Property(x => x.Note).HasMaxLength(1000);
         builder.Property(x => x.Status).HasConversion<string>().IsConcurrencyToken();
         builder.HasIndex(x => new { x.ProductId, x.Status });
+        builder.HasOne<InventoryDeviceType>().WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
+    }
+
+    public void Configure(EntityTypeBuilder<InventorySerialCounter> builder)
+    {
+        builder.ToTable("inventory_serial_counters", table =>
+            table.HasCheckConstraint("ck_inventory_serial_sequence", "last_sequence >= 0"));
+        builder.HasKey(x => new { x.ProductId, x.BatchKey });
+        builder.Property(x => x.ProductId).HasColumnName("product_id");
+        builder.Property(x => x.BatchKey).HasColumnName("batch_key").HasMaxLength(120);
+        builder.Property(x => x.Prefix).HasColumnName("prefix").HasMaxLength(116).IsRequired();
+        builder.Property(x => x.LastSequence).HasColumnName("last_sequence");
+        builder.HasIndex(x => x.Prefix).IsUnique().HasDatabaseName("ux_inventory_serial_prefix");
         builder.HasOne<InventoryDeviceType>().WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
     }
 

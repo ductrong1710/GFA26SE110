@@ -4,12 +4,12 @@ using FarmMonitoring.Domain.Entities;
 
 namespace FarmMonitoring.Application.Interfaces;
 
-public sealed record StockEntry(string Sku, string DeviceCode, decimal? PurchasePrice, string? BatchCode,
+public sealed record StockEntry(string Sku, string? DeviceCode, decimal? PurchasePrice, string? BatchCode,
     string? Supplier, DateOnly? ImportDate, string? Note, int? SourceRow = null, string? Title = null,
     string[]? Measurements = null, EvidenceImageData? Image = null, string? TechnicalSpecifications = null,
     string? DriverCode = null, string? SensorBoardCode = null, int? FirmwareDriverId = null);
 public sealed record StockImportRow(int Row, StockEntry? Entry, string? Error);
-public sealed record StockImportRequest(StockEntry[] Entries, bool NewType = false);
+public sealed record StockImportRequest(StockEntry[] Entries, bool NewType = false, int? Quantity = null);
 public sealed record StockStatusRequest(InventoryDeviceStatus Status, InventoryDeviceStatus ExpectedStatus, string Reason,
     bool InspectionPassed = false);
 public sealed record UpdateInventoryTypeRequest(string Title, string[] Measurements, EvidenceImageData? Image, string? TechnicalSpecifications = null,
@@ -45,7 +45,7 @@ public interface IInventoryRepository
     Task<StockReceipt> ReceiptAsync(int id, CancellationToken ct);
     Task<PagedResult<StockReceiptSummary>> ReceiptsAsync(PageQuery page, CancellationToken ct);
     Task<StockImportRow[]> PreviewAsync(StockEntry[] entries, CancellationToken ct);
-    Task<int> ImportAsync(StockEntry[] entries, int actorId, CancellationToken ct, string? sourceFile = null, bool newType = false);
+    Task<int> ImportAsync(StockEntry[] entries, int actorId, CancellationToken ct, string? sourceFile = null, bool newType = false, int? quantity = null);
     Task<InventoryWorkbookPreview> PreviewWorkbookAsync(InventoryWorkbookInput workbook, CancellationToken ct);
     Task<InventoryWorkbookResult> ImportWorkbookAsync(InventoryWorkbookInput workbook, int actorId, string sourceFile, string workbookHash, CancellationToken ct);
     Task ChangeStatusAsync(int id, StockStatusRequest request, int actorId, CancellationToken ct);
