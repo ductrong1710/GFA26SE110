@@ -15,12 +15,21 @@ Install frontend dependencies with `npm ci`. Apply backend migration `2026102008
 Frontend:
 - package.json, package-lock.json
 - src/shared/utils/geo.js
-- src/shared/components/BoundaryEditorMap.jsx, GeographicFarmMap.jsx, FarmRecordDialog.jsx, FarmZoneMap.jsx, FarmOverviewMap.jsx
+- src/shared/components/BoundaryEditorMap.jsx
+- src/features/farms/components/GeographicFarmMap.jsx
+- src/features/farms/components/FarmRecordDialog.jsx
+- src/features/farms/components/FarmZoneMap.jsx
+- src/features/farms/components/FarmOverviewMap.jsx
 - src/shared/styles/boundary-map.css
-- src/features/farms/pages/FarmsPage.jsx, FarmOwnerDashboard.jsx
-- src/shared/api/adapters.js, useFarmWorkspace.js
+- src/features/farms/pages/FarmsPage.jsx
+- src/features/dashboard/pages/FarmOwnerDashboard.jsx
+- src/shared/api/adapters.js
+- src/features/farms/hooks/useFarmWorkspace.js
 - src/data/mock/farmWorkspace.js
-- tests/geo.test.js, boundary-editor.test.jsx, api-adapters.test.js, farm-workspace.test.js
+- tests/geo.test.js
+- tests/boundary-editor.test.jsx
+- tests/api-adapters.test.js
+- tests/farm-workspace.test.js
 
 Backend:
 - src/FarmMonitoring.Application/FarmMonitoring.Application.csproj
