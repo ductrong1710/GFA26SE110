@@ -66,6 +66,23 @@ For Windows local verification using a temporary PostgreSQL instance:
 
 ## CI performance change — 2026-12-10
 
+### Inventory integration before publication
+
+The publication also includes the existing Inventory quantity/serial changes.
+`InventoryQuantityTests` (23 cases) and `InventorySerialMigrationTests` (1 case)
+belong to PostgreSQL Auth and are added to that same indivisible manifest group.
+The historical baseline tables below remain e121aaf measurements/inventory, not
+claims about the combined commit. Combined expected discovery is 419 unit and
+577 integration cases, with shards 365/71/66/75. No existing test/assertion is
+removed to accommodate the added migration or CI changes.
+
+Combined pre-push checks: Release build succeeded with zero warnings/errors;
+EF reported no pending model changes; discovery verified all 419/577 cases and
+four filters; 20 CI helper self-tests and actionlint passed. No application tests
+or PostgreSQL migration execution were run during this publication check. Earlier
+Inventory test results in its phase reports apply to their documented snapshots,
+not a full regression of this combined commit.
+
 Baseline: `e121aaf5c180c1cede3eeb4095b3d25df5221aaf`, [run 48165099403](https://github.com/ductrong1710/GFA26SE110/actions/runs/48165099403).
 The public run page confirms failure and 22m01s. The supplied handover reports
 419 unit passes, 542/553 integration passes (11 failures), approximately 19 minutes

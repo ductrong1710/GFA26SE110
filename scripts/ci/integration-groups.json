@@ -276,10 +276,12 @@
         "FarmMonitoring.IntegrationTests.TokenLockExpiryTests",
         "FarmMonitoring.IntegrationTests.UavServiceTests",
         "FarmMonitoring.IntegrationTests.UserManagementTests",
-        "FarmMonitoring.IntegrationTests.ZoneExpansionTests"
+        "FarmMonitoring.IntegrationTests.ZoneExpansionTests",
+        "FarmMonitoring.IntegrationTests.InventoryQuantityTests",
+        "FarmMonitoring.IntegrationTests.InventorySerialMigrationTests"
       ],
-      "weight": 18273,
-      "sourceCases": 341
+      "weight": 18297,
+      "sourceCases": 365
     },
     {
       "name": "PostgreSQL Dynamic Sensors",
