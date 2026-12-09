@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import InventoryManagement from '../src/components/app/InventoryManagement'
+import InventoryManagement from '../src/features/inventory/components/InventoryManagement'
 
 afterEach(cleanup)
 

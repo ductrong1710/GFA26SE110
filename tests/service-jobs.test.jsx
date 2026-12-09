@@ -1,11 +1,11 @@
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { act, cleanup, fireEvent, render as renderComponent, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import ServiceJobAssignmentForm from '../src/components/app/ServiceJobAssignmentForm'
-import { api } from '../src/services/api'
-import ServiceJobsPage from '../src/pages/app/ServiceJobsPage'
-import { PERMISSIONS as P } from '../src/config/permissions'
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 3 }, can: permission => permission === P.SERVICE_JOBS_WORK }) }))
+import ServiceJobAssignmentForm from '../src/features/service-jobs/components/ServiceJobAssignmentForm'
+import { api } from '../src/shared/api'
+import ServiceJobsPage from '../src/features/service-jobs/pages/ServiceJobsPage'
+import { PERMISSIONS as P } from '../src/app/config/permissions'
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 3 }, can: permission => permission === P.SERVICE_JOBS_WORK }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 const availablePath = '/api/operations/available-technicians'

@@ -1,13 +1,13 @@
 import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
-import CropSupportDetail from '../src/components/app/CropSupportDetail'
-import CropReportForm from '../src/components/app/CropReportForm'
-import CropSupportPage from '../src/pages/app/CropSupportPage'
-import { api } from '../src/services/api'
-import { PERMISSIONS as P } from '../src/config/permissions'
+import CropSupportDetail from '../src/features/crop-management/components/CropSupportDetail'
+import CropReportForm from '../src/features/crop-management/components/CropReportForm'
+import CropSupportPage from '../src/features/crop-management/pages/CropSupportPage'
+import { api } from '../src/shared/api'
+import { PERMISSIONS as P } from '../src/app/config/permissions'
 const auth = vi.hoisted(() => ({ user: { id: 4 }, can: () => true }))
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => auth }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => auth }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); auth.user = { id: 4 }; auth.can = () => true })
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
 const report = { id: 9, farmId: 1, crop: 'Rice', description: 'Yellow leaves', reporterId: 3, engineerId: 4, revision: 4, status: 'IN_REVIEW', images: [], updates: [] }

@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { cropFlexEnrollment } from '../src/utils/cropFlex.js'
+import { cropFlexEnrollment } from '../src/features/crop-management/utils/cropFlex.js'
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII='
 

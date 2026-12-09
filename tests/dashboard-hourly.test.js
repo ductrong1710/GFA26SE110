@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getFarmOwnerDashboard } from '../src/services/api/dashboard.js'
+import { getFarmOwnerDashboard } from '../src/features/dashboard/api/dashboard.js'
 
 test('owner trend retains the hour without samples between two measurements', () => {
   const hour = 3600000

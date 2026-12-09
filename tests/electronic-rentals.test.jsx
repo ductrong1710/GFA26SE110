@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import ElectronicRentalDetailPage from '../src/pages/app/ElectronicRentals'
-import { api } from '../src/services/api'
+import ElectronicRentalDetailPage from '../src/features/rentals/pages/ElectronicRentals'
+import { api } from '../src/shared/api'
 
 const { can } = vi.hoisted(() => ({ can: vi.fn(() => false) }))
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can }) }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ can }) }))
 afterEach(() => { cleanup(); can.mockReset(); vi.restoreAllMocks(); Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal'); Reflect.deleteProperty(HTMLDialogElement.prototype, 'close') })
 
 const path = '/api/electronic-rentals/18'

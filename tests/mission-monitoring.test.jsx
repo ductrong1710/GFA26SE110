@@ -1,8 +1,8 @@
 import React from 'react'
 import { afterEach, expect, test } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
-import MissionMonitoringMap from '../src/components/app/MissionMonitoringMap'
-import { displayTime } from '../src/utils/display'
+import MissionMonitoringMap from '../src/features/missions/components/MissionMonitoringMap'
+import { displayTime } from '../src/shared/utils/display'
 
 afterEach(cleanup)
 const data = {

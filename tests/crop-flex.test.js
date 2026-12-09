@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cropFlexEnrollment, readCropFlexTerms } from '../src/utils/cropFlex.js'
+import { cropFlexEnrollment, readCropFlexTerms } from '../src/features/crop-management/utils/cropFlex.js'
 
 test('CropFlex preview uses the same exact enrollment cases as Backend', () => {
   for (const [rentalTotal, packageRateBps, supportMultiplier, packageFee, supportLimit, zoneTotal] of [

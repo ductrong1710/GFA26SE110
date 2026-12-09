@@ -6,7 +6,7 @@ import { getAdminDashboard } from '../src/data/mock/adminDashboard.js'
 import { getFarmOwnerDashboard } from '../src/data/mock/farmOwnerDashboard.js'
 import { getAlertDetails, filterAlerts, localDate } from '../src/data/mock/alertSelectors.js'
 import { getAlertsForUser } from '../src/data/mock/selectors.js'
-import { ROLES } from '../src/config/roles.js'
+import { ROLES } from '../src/app/config/roles.js'
 
 const admin = { id: 1, activeRole: ROLES.ADMINISTRATOR }
 const update = (state, change, actor = admin) => applyManagementChange(state, change, actor)

@@ -1,12 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import InstallationJobsPage, { InstallationJobDetailPage } from '../src/pages/app/InstallationJobsPage'
-import JobAssignmentForm from '../src/components/app/JobAssignmentForm'
-import { api } from '../src/services/api'
-import { PERMISSIONS as P } from '../src/config/permissions'
+import InstallationJobsPage, { InstallationJobDetailPage } from '../src/features/installations/pages/InstallationJobsPage'
+import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
+import { api } from '../src/shared/api'
+import { PERMISSIONS as P } from '../src/app/config/permissions'
 
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
 

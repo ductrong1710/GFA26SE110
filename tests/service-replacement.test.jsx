@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import ServiceReports from '../src/components/app/ServiceReports'
-import { api } from '../src/services/api'
+import ServiceReports from '../src/features/service-jobs/components/ServiceReports'
+import { api } from '../src/shared/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 test('reopening historical reports shows the replacement recorded at each approval', async () => {

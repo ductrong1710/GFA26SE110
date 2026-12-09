@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import FirmwareDriverField from '../src/components/app/FirmwareDriverField'
-import { api } from '../src/services/api'
+import FirmwareDriverField from '../src/features/inventory/components/FirmwareDriverField'
+import { api } from '../src/shared/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 const driver = { id: 91, driverCode: 'NEW_DRIVER', driverVersion: '2.0.0', boardType: 'TEST_BOARD', firmwareVersion: '3.0.0', displayName: 'New sensor', status: 'ACTIVE' }

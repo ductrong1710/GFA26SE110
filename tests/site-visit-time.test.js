@@ -8,7 +8,7 @@ import {
   formatDaysClock,
   formatElapsed,
   formatEstimatedDuration,
-} from '../src/utils/siteVisitTime.js'
+} from '../src/features/consultations/utils/siteVisitTime.js'
 
 test('formats stored route duration in seconds without padded zero units or rounding', () => {
   assert.equal(formatEstimatedDuration(2312), '38 phút 32 giây')

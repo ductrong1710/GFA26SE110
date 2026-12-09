@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import App from '../src/App'
-import { api } from '../src/services/api'
+import { api } from '../src/shared/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers() })
 beforeEach(() => { vi.spyOn(window, 'scrollTo').mockImplementation(() => {}) })

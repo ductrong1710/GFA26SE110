@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { vietnamDateTimeInput } from '../src/utils/display.js'
+import { vietnamDateTimeInput } from '../src/shared/utils/display.js'
 import { postFixtureAccount } from './account-mail.js'
 
 async function createTechnician(admin, incidentId) {

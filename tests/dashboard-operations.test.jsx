@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import DashboardOperations from '../src/components/app/DashboardOperations'
-import AdminHistory from '../src/components/app/AdminHistory'
+import DashboardOperations from '../src/features/dashboard/components/DashboardOperations'
+import AdminHistory from '../src/shared/components/AdminHistory'
 
 afterEach(cleanup)
 

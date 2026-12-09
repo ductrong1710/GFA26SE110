@@ -1,9 +1,9 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import ServiceReportForm from '../src/components/app/ServiceReportForm'
-import ServiceReports from '../src/components/app/ServiceReports'
+import ServiceReportForm from '../src/features/service-jobs/components/ServiceReportForm'
+import ServiceReports from '../src/features/service-jobs/components/ServiceReports'
 import { toast } from 'react-toastify'
-import { api } from '../src/services/api'
+import { api } from '../src/shared/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 

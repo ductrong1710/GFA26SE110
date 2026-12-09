@@ -1,11 +1,11 @@
 import { MemoryRouter } from 'react-router-dom'
 import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import MaintenanceScheduleForm from '../src/components/app/MaintenanceScheduleForm'
-import MaintenanceSchedulesPage from '../src/pages/app/MaintenanceSchedulesPage'
-import { api } from '../src/services/api'
+import MaintenanceScheduleForm from '../src/features/maintenance/components/MaintenanceScheduleForm'
+import MaintenanceSchedulesPage from '../src/features/maintenance/pages/MaintenanceSchedulesPage'
+import { api } from '../src/shared/api'
 const auth = vi.hoisted(() => ({ allowed: true }))
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: () => auth.allowed }) }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ can: () => auth.allowed }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); auth.allowed = true })
 function technicians() {
   vi.spyOn(api, 'get').mockResolvedValue({ items: [{ id: 3, fullName: 'Maintenance technician' }], pagination: { totalPages: 1 } })

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { assertIsolatedApi } from './test-isolation.js'
 import { publishRentalFixture } from './rental-report-flow.js'
-import { localDate } from '../src/utils/display.js'
+import { localDate } from '../src/shared/utils/display.js'
 
 test.use({ actionTimeout: 10000 })
 

@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import AppSidebar from '../src/components/app/AppSidebar'
-import InstallationRequestsPage, { InstallationRequestDetailPage, PaidInstallationRequestPage } from '../src/pages/app/InstallationRequestsPage'
-import InstallationJobsPage from '../src/pages/app/InstallationJobsPage'
-import InstallationAcceptancePage from '../src/pages/app/InstallationAcceptancePage'
-import { InstallationReportAdminDetailPage, InstallationReportsAdminPage, InstallationAcceptanceAdminListPage } from '../src/pages/app/InstallationAdminPages'
-import { getNavigationForRole } from '../src/config/navigation'
-import { ROLES } from '../src/config/roles'
-import { api } from '../src/services/api'
+import AppSidebar from '../src/app/layouts/AppSidebar'
+import InstallationRequestsPage, { InstallationRequestDetailPage, PaidInstallationRequestPage } from '../src/features/installations/pages/InstallationRequestsPage'
+import InstallationJobsPage from '../src/features/installations/pages/InstallationJobsPage'
+import InstallationAcceptancePage from '../src/features/installations/pages/InstallationAcceptancePage'
+import { InstallationReportAdminDetailPage, InstallationReportsAdminPage, InstallationAcceptanceAdminListPage } from '../src/features/installations/pages/InstallationAdminPages'
+import { getNavigationForRole } from '../src/app/config/navigation'
+import { ROLES } from '../src/app/config/roles'
+import { api } from '../src/shared/api'
 
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ activeRole: ROLES.ADMINISTRATOR, can: () => true }) }))
-vi.mock('../src/components/app/InstallationFieldWork', async importOriginal => ({
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ activeRole: ROLES.ADMINISTRATOR, can: () => true }) }))
+vi.mock('../src/features/installations/components/InstallationFieldWork', async importOriginal => ({
   ...await importOriginal(),
   default: () => null,
   FieldReportContent: ({ data }) => <p>{data.report.notes}</p>,

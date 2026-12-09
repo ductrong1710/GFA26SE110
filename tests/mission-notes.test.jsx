@@ -1,14 +1,14 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import ApiOperationsProvider from '../src/context/ApiOperationsProvider'
-import { useOperations } from '../src/context/OperationsContext'
-import { api } from '../src/services/api'
-import { getMissionMonitoring } from '../src/services/api/monitoring'
+import ApiOperationsProvider from '../src/app/providers/ApiOperationsProvider'
+import { useOperations } from '../src/app/providers/OperationsContext'
+import { api } from '../src/shared/api'
+import { getMissionMonitoring } from '../src/features/monitoring/api/monitoring'
 
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 }, activeRole: 'FarmOwner' }) }))
-vi.mock('../src/services/api/useApiQuery', () => ({ useApiQuery: () => ({ reload: vi.fn() }) }))
-vi.mock('../src/services/api', () => ({ api: { post: vi.fn(), patch: vi.fn(), request: vi.fn(), put: vi.fn() } }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 }, activeRole: 'FarmOwner' }) }))
+vi.mock('../src/shared/hooks/useApiQuery', () => ({ useApiQuery: () => ({ reload: vi.fn() }) }))
+vi.mock('../src/shared/api', () => ({ api: { post: vi.fn(), patch: vi.fn(), request: vi.fn(), put: vi.fn() } }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 test('mission creation feedback is sent only for a new persisted mission', async () => {

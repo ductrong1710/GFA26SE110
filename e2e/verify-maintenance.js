@@ -1,6 +1,6 @@
 import { completeService } from './complete-service'
 import { expect } from '@playwright/test'
-import { vietnamDateTimeInput } from '../src/utils/display.js'
+import { vietnamDateTimeInput } from '../src/shared/utils/display.js'
 
 export async function verifyMaintenance(owner, admin, technician, contractId, uav, technicianId) {
   await admin.goto('/app/maintenance-schedules')

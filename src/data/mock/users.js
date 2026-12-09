@@ -1,4 +1,4 @@
-import { ROLES } from '../../config/roles.js'
+import { ROLES } from '../../app/config/roles.js'
 
 // Public domain identities. Passwords belong only to the separate demo login fixtures.
 export const users = [

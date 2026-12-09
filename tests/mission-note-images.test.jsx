@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import MissionNoteImages from '../src/components/app/MissionNoteImages'
-import { api } from '../src/services/api'
+import MissionNoteImages from '../src/features/missions/components/MissionNoteImages'
+import { api } from '../src/shared/api'
 
-vi.mock('../src/services/api', () => ({ api: { get: vi.fn() } }))
+vi.mock('../src/shared/api', () => ({ api: { get: vi.fn() } }))
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
 test('mission evidence is loaded only when opened and rendered read-only', async () => {

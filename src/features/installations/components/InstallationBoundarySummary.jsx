@@ -1,0 +1,44 @@
+import { useMemo, useState } from 'react'
+import FarmZoneMap from '../../farms/components/FarmZoneMap'
+import { calculatePolygonArea } from '../../../shared/utils/geo'
+import { methods, area } from '../utils/boundaryDiscrepancies.js'
+import { PointComparison } from './BoundaryPointComparison.jsx'
+
+export function InstallationBoundarySummary({ survey, geometry, devices = [], showMap = true }) {
+  const [showReference, setShowReference] = useState(true)
+  const [showActual, setShowActual] = useState(true)
+  const actual = geometry?.zones ?? []
+  const mapKey = JSON.stringify({
+    farm: { boundary: showActual && !survey.farmReadOnly ? geometry?.farm?.boundary : null },
+    zones: survey.zones.map(zone => ({ id: zone.id, name: zone.name, boundary: showActual ? actual.find(item => item.zoneId === zone.id)?.shape.boundary : null })),
+    nodes: devices.filter(device => device.latitude != null && device.longitude != null).map(device => ({
+      id: device.serialId, zoneId: device.zoneId, name: device.name, serial: device.serial, latitude: device.latitude, longitude: device.longitude,
+    })),
+    reference: showReference ? { boundary: survey.boundary, zones: survey.zones.map(zone => ({ boundary: zone.boundary })) } : undefined,
+  })
+  const map = useMemo(() => JSON.parse(mapKey), [mapKey])
+  const rows = [
+    { name: survey.farmName, recorded: survey.boundary ? calculatePolygonArea(survey.boundary) : survey.areaM2, shape: survey.farmReadOnly ? null : geometry?.farm, reference: survey.boundary, key: 'farm' },
+    ...survey.zones.map(zone => ({ name: zone.name, recorded: zone.boundary ? calculatePolygonArea(zone.boundary) : zone.surveyAreaM2,
+      shape: actual.find(item => item.zoneId === zone.id)?.shape, reference: zone.boundary, key: zone.id })),
+  ]
+  return <>
+    <p>{survey.farmName}{survey.address && ' · ' + survey.address}</p>
+    {showMap && <><label className="management-check"><input type="checkbox" checked={showReference}
+      onChange={event => setShowReference(event.target.checked)} /> Ranh giới kỹ sư hoặc nông trại chính thức (nét đứt)</label>
+    <label className="management-check"><input type="checkbox" checked={showActual}
+      onChange={event => setShowActual(event.target.checked)} /> Ranh giới thực tế KTV (nét liền)</label>
+    {(map.farm.boundary || map.zones.some(zone => zone.boundary) || map.nodes.length ||
+      map.reference && (map.reference.boundary || map.reference.zones.some(zone => zone.boundary))) && <FarmZoneMap {...map} acceptance />}</>}
+    <ul>{rows.map(({ name, recorded, shape, reference, key }) => <li key={key}>
+      <strong>{name}</strong> · Khảo sát {area(recorded)} · Thực tế {area(shape?.areaM2)}
+      {recorded != null && shape?.areaM2 != null && <> · Chênh lệch {(shape.areaM2 - recorded).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} m²
+        {recorded > 0 && ' (' + ((shape.areaM2 - recorded) / recorded).toLocaleString('vi-VN', { style: 'percent', maximumFractionDigits: 2 }) + ')'}</>}
+      {shape?.method && <p>{methods[shape.method]}{shape.confirmedAt && ' · ' + new Date(shape.confirmedAt).toLocaleString('vi-VN')}
+        {shape.confirmedBy != null && ' · KTV #' + shape.confirmedBy}</p>}
+      {shape?.boundary && <PointComparison reference={reference} shape={shape} />}
+    </li>)}</ul>
+    {geometry?.discrepancy && <p>Sai lệch thực tế: {geometry.discrepancy}</p>}
+    {geometry?.changesAgreedScope && <p role="status">Sai lệch phạm vi thuê cần quản trị viên xử lý trước khi duyệt.</p>}
+  </>
+}

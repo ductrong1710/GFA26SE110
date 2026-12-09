@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createSession } from '../src/services/api/session.js'
-import { createAuthStorage, authStorage } from '../src/services/api/authStorage.js'
-import { createApiClient } from '../src/services/api/apiClient.js'
+import { createSession } from '../src/shared/api/session.js'
+import { createAuthStorage, authStorage } from '../src/shared/api/authStorage.js'
+import { createApiClient } from '../src/shared/api/apiClient.js'
 
 const tokens = (id, token) => ({ accessToken: token, refreshToken: `refresh-${token}`, user: { id } })
 const response = data => new Response(JSON.stringify({ success: true, data }))

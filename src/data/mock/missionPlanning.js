@@ -4,7 +4,7 @@ import { missionWaypoints } from './missionWaypoints.js'
 import { sensorNodes } from './sensorNodes.js'
 import { farms } from './farms.js'
 import { MOCK_NOW } from './scenario.js'
-import { hasPermission, PERMISSIONS } from '../../config/permissions.js'
+import { hasPermission, PERMISSIONS } from '../../app/config/permissions.js'
 
 export const MISSION_STATUSES = ['DRAFT', 'SCHEDULED', 'READY', 'IN_PROGRESS', 'COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED']
 export const WAYPOINT_ACTIONS = ['TAKEOFF', 'MOVE', 'COLLECT_SENSOR', 'WAIT', 'RETURN_HOME', 'LAND']

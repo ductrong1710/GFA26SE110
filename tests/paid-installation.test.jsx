@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import PaidInstallationDossier from '../src/components/app/PaidInstallationDossier'
-import InstallationJobsPage, { InstallationJobDetailPage } from '../src/pages/app/InstallationJobsPage'
-import JobAssignmentForm from '../src/components/app/JobAssignmentForm'
-import InstallationFieldWork from '../src/components/app/InstallationFieldWork'
-import { api } from '../src/services/api'
-import { PERMISSIONS as P } from '../src/config/permissions'
+import PaidInstallationDossier from '../src/features/installations/components/PaidInstallationDossier'
+import InstallationJobsPage, { InstallationJobDetailPage } from '../src/features/installations/pages/InstallationJobsPage'
+import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
+import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
+import { api } from '../src/shared/api'
+import { PERMISSIONS as P } from '../src/app/config/permissions'
 
-vi.mock('../src/components/app/SiteVisitRouteMap', () => ({
+vi.mock('../src/features/consultations/components/SiteVisitRouteMap', () => ({
   default: ({ origin, destination }) => <div>{origin && 'Điểm A'}{destination && 'Điểm B'}</div>,
   routeDistance: meters => `${meters / 1000} km`,
   routeDuration: seconds => `${seconds / 60} phút`,
 }))
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }

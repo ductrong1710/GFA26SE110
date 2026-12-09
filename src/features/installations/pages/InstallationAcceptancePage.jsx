@@ -1,0 +1,262 @@
+import { useMemo, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { ROLES } from '../../../app/config/roles'
+import { useAuth } from '../../../app/providers/AuthContext'
+import { PERMISSIONS as P } from '../../../app/config/permissions'
+import { api } from '../../../shared/api'
+import { useApiQuery } from '../../../shared/hooks/useApiQuery'
+import { displayVietnameseTime as time } from '../../../shared/utils/display'
+import ApiState from '../../../shared/components/ApiState'
+import ChannelHistory from '../../sensors/components/ChannelHistory'
+import EvidenceImages from '../../../shared/components/EvidenceImages'
+import FarmZoneMap from '../../farms/components/FarmZoneMap'
+import ManagementDialog from '../../../shared/components/ManagementDialog'
+import { DataTable, PageHeader, SectionCard, StatusBadge } from '../../../shared/ui'
+import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
+import { measurementLabels } from '../api/installationHardware'
+
+const outcome = { Open: 'Chờ nghiệm thu', Disputed: 'Chưa đồng ý nghiệm thu', Accepted: 'Đã nghiệm thu' }
+const resolution = { Remote: 'Kiểm tra và chỉnh sửa từ xa', OnSite: 'Xử lý tại trang trại' }
+const button = 'app-ui-button'
+const primary = button + ' app-ui-button--primary'
+function AcceptanceRentalLink({ jobId, requestId }) {
+  const contracts = useApiQuery('acceptance-rental:' + jobId,
+    signal => api.request('/api/electronic-rentals', { signal }), Boolean(requestId))
+  const rental = contracts.data?.find(row => row.requestId === requestId)
+  return <Link to={rental ? '/app/rental-contracts/electronic/' + rental.id : '/app/rental-contracts'}>
+    Xem hợp đồng và tình trạng thanh toán
+  </Link>
+}
+
+const consent = 'Tôi xác nhận đã kiểm tra kết quả lắp đặt thiết bị tại trang trại và đồng ý nghiệm thu kết quả lắp đặt.'
+export const acceptancePath = jobId => '/app/installation-jobs/' + jobId + '/acceptance'
+
+export default function InstallationAcceptancePage({ adminList = false }) {
+  const { jobId } = useParams()
+  const [params, setParams] = useSearchParams()
+  const roundId = params.get('round')
+  const { can, activeRole } = useAuth()
+  const admin = adminList || activeRole === ROLES.ADMINISTRATOR
+  const path = '/api/installation-acceptances/' + jobId
+  const query = useApiQuery(path + ':' + roundId, signal => api.get(path, roundId ? { roundId } : {}, signal))
+  const [dialog, setDialog] = useState(null)
+  const [notice, setNotice] = useState('')
+  const view = query.data
+  const round = view?.round
+  const isHistory = round && round.id !== view.history[0]?.id
+
+  const listParams = new URLSearchParams(params)
+  listParams.delete('round')
+  const listTarget = '/app/installation-acceptances' + (listParams.size ? '?' + listParams : '')
+
+  function reloadLatest() {
+    setParams(listParams, { replace: true })
+    query.reload()
+  }
+
+  return <>
+    <PageHeader title={'Nghiệm thu nhiệm vụ #' + jobId} breadcrumbs={admin ? [{ to: listTarget, label: 'Nghiệm thu' }] : [
+      { to: '/app/installation-jobs', label: 'Công việc lắp đặt' },
+      { to: '/app/installation-jobs/' + jobId, label: 'Nhiệm vụ #' + jobId },
+    ]} actions={round && <StatusBadge status={round.outcome} label={outcome[round.outcome]} />} />
+    <ApiState vietnamese {...query} />
+    {notice && <p role="status">{notice}</p>}
+    {view && <>
+      <SectionCard title="Kết quả lắp đặt">
+        <p><strong>{view.farmName}</strong> · {view.zones.length} Khu vực</p>
+        <dl className="farm-detail-grid">
+          <div><dt>Lắp đặt</dt><dd><strong>{view.devices.length}/{view.requirements.reduce((sum, row) => sum + row.quantity, 0)} thiết bị đã lắp</strong></dd></div>
+          <div><dt>Kiểm tra thiết bị</dt><dd>{view.devices.filter(device => device.passed).length}/{view.devices.length} đạt</dd></div>
+          {view.testTotal != null && <div><dt>Kiểm thử toàn nông trại</dt><dd><strong>{view.testPassed}/{view.testTotal} cảm biến đạt</strong></dd></div>}
+        </dl>
+        <dl className="farm-detail-grid">
+          <div><dt>Hồ sơ lắp đặt</dt><dd>#{view.requestId} · Báo cáo phiên bản {round.reportRevision}</dd></div>
+          <div><dt>Khách hàng</dt><dd>{view.customerName}</dd></div>
+          <div><dt>Địa chỉ trang trại</dt><dd>{view.address || 'Chưa ghi nhận địa chỉ'}</dd></div>
+          <div><dt>Ngày hoàn thành</dt><dd>{time(view.completedAt)}</dd></div>
+          <div><dt>Ngày duyệt kỹ thuật</dt><dd>{time(view.reviewedAt)}</dd></div>
+        </dl>
+        {view.canDecide && <div className="app-ui-actions">
+          <button type="button" className={primary} onClick={() => setDialog('confirm')}>Xác nhận nghiệm thu</button>
+          <button type="button" className={button} onClick={() => setDialog('dispute')}>Chưa đồng ý nghiệm thu</button>
+        </div>}
+        {view.canResolve && <button type="button" className={primary} onClick={() => setDialog('resolve')}>Xử lý phản ánh</button>}
+        {isHistory && <button type="button" className={button} onClick={reloadLatest}>Xem lượt mới nhất</button>}
+        {!view.cropConversionId && (view.canDecide || view.jobStatus === 'AWAITING_CONTRACT_CONFIRMATION') && !isHistory &&
+          <p>Sau khi nghiệm thu, hoàn tất xác nhận hợp đồng và thanh toán phần còn lại nếu có để kích hoạt quyền thuê.</p>}
+        {view.jobStatus === 'AWAITING_RENTAL_BALANCE' && !isHistory && <p role="status">Đã nghiệm thu. {view.cropConversionId
+          ? <Link to={'/app/crop-conversions/' + view.cropConversionId}>Xem quyết toán chuyển cây</Link> : view.zoneExpansionId
+          ? <Link to={'/app/zone-expansions/' + view.zoneExpansionId}>Xem báo giá chính thức thuê cho khu vực mới</Link>
+          : view.rentalSupplementId
+          ? <Link to={'/app/rental-supplements/' + view.rentalSupplementId}>Xem yêu cầu thuê bổ sung và thanh toán</Link>
+          : <AcceptanceRentalLink jobId={view.jobId} requestId={view.requestId} />}.</p>}
+      </SectionCard>
+      {view.cropActions?.length > 0 && <SectionCard title="Kết quả trên thiết bị hiện hữu">
+        <ul>{view.cropActions.map(action => <li key={action.setupId}>Thiết bị #{action.setupId} · {action.note}
+          {action.latitude != null && ' · ' + action.latitude + ', ' + action.longitude}</li>)}</ul>
+      </SectionCard>}
+      {view.devices.some(device => device.zoneId == null) && <SectionCard title="Thiết bị dùng chung cấp nông trại">
+        <ul>{view.devices.filter(device => device.zoneId == null).map(device => <li key={device.serialId}>
+          <strong>{device.name}</strong>
+          <DeviceIdentifier label="Số sê-ri" value={device.serial} />
+          <AcceptancePosition device={device} />
+        </li>)}</ul>
+      </SectionCard>}
+      {round.outcome !== 'Open' && <SectionCard title={outcome[round.outcome]}>
+        <p>{time(round.decidedAt)}</p>
+        {round.confirmationText && <p>{round.confirmationText}</p>}
+        {round.note && <p>{round.note}</p>}
+        {round.otherIssue && <p>Vấn đề khác liên quan đến lắp đặt</p>}
+        {round.serialIds.length > 0 && <ul>{view.devices.filter(device => round.serialIds.includes(device.serialId)).map(device =>
+          <li key={device.serialId}>{view.zones.find(zone => zone.id === device.zoneId)?.name} · {device.name} · {device.serial}</li>)}</ul>}
+        <EvidenceImages vietnamese images={view.complaintImages} />
+        {round.resolution && <p>{resolution[round.resolution]} · {time(round.resolvedAt)}</p>}
+        {round.resolutionNote && <p>Nội dung kiểm tra: {round.resolutionNote}</p>}
+        {round.resolution === 'OnSite' && !isHistory && <Link className={button} to={'/app/installation-jobs/' + jobId}>Xem nhiệm vụ và lịch xử lý</Link>}
+        {round.resolution === 'Remote' && round.resolutionNote && !isHistory && <Link className={button} to={'/app/installation-jobs/' + jobId}>Mở nhiệm vụ để xử lý</Link>}
+      </SectionCard>}
+      <div id="acceptance-map" tabIndex={-1}><SectionCard title={view.hasActualGeometry ? 'Ranh giới thực tế và vị trí thiết bị' : 'Bản đồ vị trí thiết bị'}>
+        {view.hasActualGeometry && <p>Diện tích trang trại thực tế {areaInHectares(view.farmAreaM2)}</p>}
+        <AcceptanceMap view={view} />
+      </SectionCard></div>
+      {view.zones.map(zone => {
+        const devices = view.devices.filter(device => device.zoneId === zone.id)
+        const required = view.requirements.filter(row => row.zoneId === zone.id).reduce((sum, row) => sum + row.quantity, 0)
+        return <SectionCard title={zone.name} key={zone.id}>
+          <p>{zone.crop || 'Chưa ghi nhận cây trồng'} · {view.hasActualGeometry ? 'Diện tích thực tế ' + areaInHectares(zone.actualAreaM2) :
+            zone.declaredAreaHa == null ? 'Chưa ghi nhận diện tích' : zone.declaredAreaHa + ' ha'}
+            {' · Đã lắp '}{devices.length}/{required} thiết bị</p>
+          <DataTable vietnamese rows={devices.map(device => ({ ...device, id: device.serialId }))} columns={[
+            { key: 'name', header: 'Thiết bị' }, { key: 'serial', header: 'Số sê-ri', render: value => <DeviceIdentifier label="Số sê-ri" value={value} /> },
+            { key: 'measurements', header: 'Chức năng giám sát', render: value => value.map(code => measurementLabels[code] ?? code).join(', ') || '—' },
+            { key: 'passed', header: 'Kết quả kiểm tra', render: value => value ? 'Đạt' : 'Chưa đạt' },
+            { key: 'position', header: 'Vị trí', render: (_, row) => <AcceptancePosition device={row} /> },
+            { key: 'readings', header: 'Số đo', render: (_, row) => <DeviceReadings device={row} history={can(P.SENSORS_VIEW)} /> },
+          ]} />
+        </SectionCard>
+      })}
+      <SectionCard title="Ảnh minh chứng lắp đặt"><EvidenceImages vietnamese images={view.installationImages} /></SectionCard>
+      <details><summary>Lịch sử nghiệm thu</summary><DataTable vietnamese rows={view.history} columns={[
+        { key: 'reportRevision', header: 'Phiên bản báo cáo' },
+        { key: 'outcome', header: 'Kết quả', render: value => outcome[value] },
+        { key: 'decidedAt', header: 'Thời điểm', render: time },
+        { key: 'resolution', header: 'Hướng xử lý', render: value => resolution[value] ?? '—' },
+        { key: 'view', header: 'Thao tác', render: (_, row) => <button type="button" className={button}
+          onClick={() => {
+            const next = new URLSearchParams(listParams)
+            next.set('round', row.id)
+            setParams(next)
+          }}>Xem lượt nghiệm thu</button> },
+      ]} /></details>
+    </>}
+    {dialog && view && <AcceptanceDialog key={dialog} {...{ dialog, view, path }} close={() => setDialog(null)}
+      finish={message => { setDialog(null); setNotice(message); reloadLatest() }} />}
+  </>
+}
+
+const areaInHectares = squareMeters => squareMeters == null ? 'Chưa ghi nhận' :
+  (squareMeters / 10000).toLocaleString('vi-VN', { maximumFractionDigits: 4 }) + ' ha'
+
+function AcceptancePosition({ device }) {
+  return Number.isFinite(device.latitude) && Number.isFinite(device.longitude)
+    ? <a href="#acceptance-map">Xem trên bản đồ</a> : null
+}
+
+function AcceptanceMap({ view }) {
+  const key = JSON.stringify([view.farmBoundary, view.zones.map(({ id, name, boundary }) => ({ id, name, boundary })),
+    view.devices.map(({ serialId, zoneId, name, serial, latitude, longitude }) => ({ id: serialId, zoneId, name, serial, latitude, longitude }))])
+  const [boundary, zones, nodes] = useMemo(() => JSON.parse(key), [key])
+  const farm = useMemo(() => ({ boundary }), [boundary])
+  if (!boundary && !zones.some(zone => zone.boundary) && !nodes.some(node => node.latitude != null && node.longitude != null))
+    return <p>Chưa có ranh giới hoặc tọa độ đã ghi nhận.</p>
+  return <FarmZoneMap acceptance {...{ farm, zones, nodes }} />
+}
+
+function DeviceReadings({ device, history }) {
+  const [showHistory, setShowHistory] = useState(false)
+  const reading = row => row.value == null ? 'Chưa có dữ liệu mới' : row.value + ' ' + (row.unit ?? '') + ' · ' + time(row.measuredAt)
+  return <details><summary>Xem dữ liệu</summary>
+    <h4>Kết quả kiểm tra khi lắp đặt</h4>
+    {device.checkedReadings.length ? <ul>{device.checkedReadings.map(row =>
+      <li key={row.channelCode || row.measurementCode}>{measurementLabels[row.measurementCode] ?? row.name}: {reading(row)}</li>)}</ul> : <p>Không có số đo trong báo cáo kiểm tra.</p>}
+    {device.latest.length > 0 && <><h4>Dữ liệu giám sát mới nhất</h4>
+      <ul>{device.latest.map(row => <li key={row.id}>{row.name}: {reading(row)}</li>)}</ul></>}
+    {history && device.latest.length > 0 && <button type="button" className={button} aria-expanded={showHistory}
+      onClick={() => setShowHistory(value => !value)}>Lịch sử dữ liệu thiết bị</button>}
+    {showHistory && <ChannelHistory vietnamese channels={device.latest.map(row => ({ ...row, channelCode: row.code }))} />}
+  </details>
+}
+
+function AcceptanceDialog({ dialog, view, path, close, finish }) {
+  const [agree, setAgree] = useState(false)
+  const [other, setOther] = useState(false)
+  const [serialIds, setSerialIds] = useState([])
+  const [note, setNote] = useState('')
+  const [images, setImages] = useState([])
+  const [reading, setReading] = useState(false)
+  const [mode, setMode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const confirming = dialog === 'confirm'
+  const resolving = dialog === 'resolve'
+  const valid = confirming ? agree : resolving ? mode && note.trim() : (other || serialIds.length) && note.trim()
+  const title = confirming ? 'Xác nhận nghiệm thu lắp đặt' : resolving ? 'Xử lý phản ánh nghiệm thu' : 'Chưa đồng ý nghiệm thu'
+
+  async function submit(event) {
+    event.preventDefault()
+    if (!valid || busy || reading) return
+    setBusy(true)
+    setError('')
+    try {
+      const round = view.round
+      const body = resolving
+        ? { roundId: round.id, expectedRevision: view.jobRevision, mode, note }
+        : { roundId: round.id, reportRevision: round.reportRevision, agree: confirming, note, serialIds, otherIssue: other, images }
+      await api.request(path + (resolving ? '/resolution' : '/decision'), { method: 'POST', retry: false, toast: false, body })
+      finish(confirming ? 'Đã xác nhận nghiệm thu.' : resolving ? 'Đã gửi yêu cầu xử lý cho kỹ thuật viên.' : 'Đã gửi phản ánh nghiệm thu.')
+    } catch (err) {
+      if (err.status === 409) finish('Lượt nghiệm thu hoặc báo cáo đã thay đổi. Đã tải lại phiên bản mới nhất.')
+      else setError(err.message)
+    } finally { setBusy(false) }
+  }
+
+  return <ManagementDialog title={title} closeLabel="Đóng" onClose={busy ? () => {} : close} closeDisabled={busy}>
+    <form className="management-form" onSubmit={submit}>
+      {confirming && <>
+        <p>Tôi xác nhận đã kiểm tra kết quả lắp đặt thiết bị tại trang trại.</p>
+        <label><input type="checkbox" required checked={agree} onChange={e => setAgree(e.target.checked)} /> {consent}</label>
+      </>}
+      {resolving && <label>Hướng xử lý<select required value={mode} onChange={e => setMode(e.target.value)}>
+        <option value="">Chọn hướng xử lý</option>
+        {Object.entries(resolution).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>}
+      {dialog === 'dispute' && <>
+        {view.zones.map(zone => <fieldset key={zone.id}><legend>{zone.name}</legend>
+          {view.devices.filter(device => device.zoneId === zone.id).map(device => <label key={device.serialId}>
+            <input type="checkbox" checked={serialIds.includes(device.serialId)} onChange={e => {
+              const checked = e.target.checked
+              setSerialIds(ids => checked ? [...ids, device.serialId] : ids.filter(id => id !== device.serialId))
+            }} /> {device.name} · {device.serial}
+          </label>)}
+        </fieldset>)}
+        {view.devices.some(device => device.zoneId == null) && <fieldset><legend>Thiết bị dùng chung cấp nông trại</legend>
+          {view.devices.filter(device => device.zoneId == null).map(device => <label key={device.serialId}>
+            <input type="checkbox" checked={serialIds.includes(device.serialId)} onChange={event =>
+              setSerialIds(ids => event.target.checked ? [...ids, device.serialId] : ids.filter(id => id !== device.serialId))} />
+            {device.name} · {device.serial}
+          </label>)}
+        </fieldset>}
+        <label><input type="checkbox" checked={other} onChange={e => setOther(e.target.checked)} /> Vấn đề khác liên quan đến lắp đặt</label>
+        <EvidenceImages vietnamese images={images} onChange={setImages} onBusyChange={setReading} />
+      </>}
+      <label>{confirming ? 'Ghi chú (không bắt buộc)' : resolving ? 'Nội dung cần kiểm tra' : 'Lý do chưa đồng ý nghiệm thu'}
+        <textarea required={!confirming} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
+      </label>
+      {error && <p role="alert">{error}</p>}
+      <div className="app-ui-actions">
+        <button className={button} type="button" disabled={busy} onClick={close}>Hủy</button>
+        <button className={primary} disabled={!valid || reading || busy}>{confirming ? 'Xác nhận nghiệm thu' : resolving ? 'Gửi yêu cầu xử lý' : 'Gửi phản ánh'}</button>
+      </div>
+    </form>
+  </ManagementDialog>
+}

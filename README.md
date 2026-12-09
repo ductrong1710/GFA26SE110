@@ -26,14 +26,14 @@ npm run dev
 Administrators create user accounts. The frontend maps supported backend roles
 to application roles and only allows switching between roles assigned to the
 signed-in user. Access tokens and user information are managed through
-`src/services/api/authStorage.js`; refresh-token session handling and the
-Axios client live in `src/services/api/`. API URL and timeout defaults are in
-`src/config/api.js`.
+`src/shared/api/authStorage.js`; refresh-token session handling and the
+Axios client live in `src/shared/api/`. API URL and timeout defaults are in
+`src/app/config/api.js`.
 
 The shared Axios client adds the access token, unwraps API response data,
 refreshes sessions when possible, clears auth state on an unrecoverable 401,
 and shows React Toastify notifications for write requests. `ToastContainer`
-is mounted in `src/main.jsx`; use `src/utils/toast.js` for explicit UI notices.
+is mounted in `src/main.jsx`; use `src/shared/utils/toast.js` for explicit UI notices.
 
 ## Backend-backed pages
 
@@ -104,16 +104,13 @@ hardware end-to-end run has been verified here.
 
 ## Project structure
 
-- `src/config/`: API settings, routes, navigation, roles, and permissions.
-- `src/services/api/`: Axios client, auth storage, session, adapters, API
-  resources, and data hooks.
-- `src/context/`: authentication and backend-backed page state.
-- `src/pages/` and `src/components/`: routes and UI.
-- `src/utils/toast.js`: React Toastify helper.
+- `src/app/routes/` registers pages, route permissions and guards. `src/App.jsx` composes the public and protected route trees.
+- `src/app/layouts/`, `providers/` and `config/` own the shell, shared workspace state, navigation and role configuration.
+- `src/features/<domain>/` contains each workflow's pages, components, queries, utilities and styles.
+- `src/shared/` contains the Axios client and session, query infrastructure, UI primitives and cross-feature components.
+- `src/data/mock/` contains fixtures. Static media lives in `src/assets/` and `public/`.
 
-The reusable authenticated UI primitives are documented in
-`src/components/app/ui/README.md`. `src/config/appRoutes.js` lists the `/app`
-routes; `src/App.jsx` defines public and protected routes.
+See the [architecture guide](docs/FRONTEND_ARCHITECTURE.md), [refactor verification report](docs/FRONTEND_REFACTOR_REPORT.md) and [shared UI reference](src/shared/ui/README.md).
 
 ## MF01 and MF02 handoff
 

@@ -1,12 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import DeviceIncidentsPage from '../src/pages/app/DeviceIncidentsPage'
-import { api } from '../src/services/api'
-import { PERMISSIONS as P } from '../src/config/permissions'
+import DeviceIncidentsPage from '../src/features/incidents/pages/DeviceIncidentsPage'
+import { api } from '../src/shared/api'
+import { PERMISSIONS as P } from '../src/app/config/permissions'
 
 const auth = vi.hoisted(() => ({ owner: true, manage: false, userId: 1 }))
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: auth.userId }, activeRole: auth.owner ? 'FARM_OWNER' : 'ADMINISTRATOR',
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: auth.userId }, activeRole: auth.owner ? 'FARM_OWNER' : 'ADMINISTRATOR',
   can: permission => auth.owner && permission === P.INCIDENTS_CREATE || auth.manage && permission === P.SERVICE_JOBS_MANAGE }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); auth.owner = true; auth.manage = false; auth.userId++; sessionStorage.clear() })
 const incident = { id: 1, farmId: 8, rentalDeviceAssignmentId: 44, deviceCode: 'SN-42', description: 'No signal', reportedAt: '2026-10-29T00:00:00Z', status: 'OPEN', reporterId: 9, missionId: null, images: [{ contentType: 'image/png', dataBase64: 'aGVsbG8=' }] }

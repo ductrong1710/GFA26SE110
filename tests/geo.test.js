@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { manualPointsToGeoJson, geoJsonToManualPoints, calculatePolygonArea, calculatePolygonCentroid,
-  normalizePolygonGeoJson, isPolygonInsidePolygon, isPointInsidePolygon } from '../src/utils/geo.js'
+  normalizePolygonGeoJson, isPolygonInsidePolygon, isPointInsidePolygon } from '../src/shared/utils/geo.js'
 
 const points = [
   { latitude: 10, longitude: 106 }, { latitude: 10, longitude: 107 },

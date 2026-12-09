@@ -1,0 +1,63 @@
+/* Give the equipment consultation its own surface, separate from the platform feature panel. */
+.equipment-consultation { padding: 0 0 72px; }
+.equipment-consultation-inner { padding: clamp(28px, 4vw, 44px) clamp(24px, 5vw, 58px); border-radius: 14px; display: flex; align-items: center; justify-content: space-between; gap: 32px; color: #fff; background: #176346; }
+.equipment-consultation-inner h2 { margin: 0; color: #fff; font-size: clamp(24px, 3vw, 34px); font-weight: 500; line-height: 1.1; letter-spacing: -.04em; text-wrap: balance; }
+.equipment-consultation .consultation-trigger { flex: 0 0 auto; }
+@media (max-width: 680px) {
+  .equipment-consultation { padding-bottom: 48px; }
+  .equipment-consultation-inner { align-items: flex-start; flex-direction: column; gap: 20px; border-radius: 11px; }
+}
+.equipment-page-intro { padding-top: 62px; }
+.equipment-page-intro > .eyebrow { color: #68766a; }
+.equipment-page-intro h1 { margin: 12px 0 10px; color: #142019; font-size: clamp(34px, 4.5vw, 56px); font-weight: 500; line-height: 1.05; letter-spacing: -.05em; text-wrap: balance; }
+.equipment-page-intro p { max-width: 520px; margin: 0; color: #657067; font-size: 14px; line-height: 1.7; }
+.equipment-page-catalog { padding-top: 30px; }
+.equipment-pagination { margin-top: 32px; display: flex; align-items: center; justify-content: center; gap: 18px; color: #526257; font-size: 12px; }
+.equipment-pagination button { min-height: 40px; padding: 0 15px; border: 1px solid #d6e1d7; border-radius: 7px; color: #176346; background: #fff; cursor: pointer; font: inherit; font-weight: 600; }
+.equipment-pagination button:hover:not(:disabled) { color: #fff; background: #176346; }
+.equipment-pagination button:disabled { color: #9aa39b; cursor: not-allowed; }
+.feature-band { background: #fff; }
+.feature-band .feature-panel { background: #f5f6f3; }
+.equipment-band { background: #f5f6f3; }
+@media (max-width: 680px) {
+  .equipment-page-intro { padding-top: 40px; }
+  .equipment-page-catalog { padding-top: 24px; }
+  .equipment-pagination { gap: 10px; }
+  .equipment-pagination button { padding-inline: 10px; }
+}
+
+.consultation-page { min-height: 60vh; padding: 48px 0 72px; background: #f5f6f3; }
+.consultation-page-inner { width: min(760px, 88%); margin-inline: auto; }
+.consultation-page .consultation-form { padding: 24px; border: 1px solid #dce5da; border-radius: 12px; background: #fff; }
+.consultation-page .consultation-fields { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.consultation-page .consultation-field-wide { grid-column: 1 / -1; }
+.consultation-page .consultation-fields > button { justify-self: start; }
+.consultation-success { padding: 18px 22px; border-radius: 10px; background: #e6f2e8; }
+@media (max-width: 680px) {
+  .consultation-page { padding: 34px 0 50px; }
+  .consultation-page .consultation-form { padding: 18px; }
+  .consultation-page .consultation-fields { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .consultation-page .consultation-field-wide { grid-column: auto; }
+}
+
+@media (max-width: 680px) {
+  .account-screen.account-screen--recovery {
+    display: block;
+    min-height: 100svh;
+    height: auto;
+    overflow: visible;
+  }
+  .account-screen--recovery .account-card {
+    height: auto;
+    grid-template-rows: clamp(140px, 25svh, 220px) auto;
+  }
+  .account-screen--recovery .account-card .account-form-panel {
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+    padding: 18px 20px 28px;
+  }
+  .account-screen--recovery .account-card .account-brand-group { position: static; }
+}

@@ -1,13 +1,13 @@
 import { MemoryRouter } from 'react-router-dom'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { useNotifications } from '../src/services/api/useNotifications'
-import NotificationsPanel from '../src/components/app/NotificationsPanel'
-import { api } from '../src/services/api'
-import { showToast } from '../src/utils/toast'
+import { useNotifications } from '../src/features/notifications/hooks/useNotifications'
+import NotificationsPanel from '../src/features/notifications/components/NotificationsPanel'
+import { api } from '../src/shared/api'
+import { showToast } from '../src/shared/utils/toast'
 
-vi.mock('../src/services/api', () => ({ api: { request: vi.fn(), get: vi.fn() } }))
-vi.mock('../src/utils/toast', () => ({ showToast: vi.fn() }))
+vi.mock('../src/shared/api', () => ({ api: { request: vi.fn(), get: vi.fn() } }))
+vi.mock('../src/shared/utils/toast', () => ({ showToast: vi.fn() }))
 
 const rows = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, subject: `Notice ${i + 1}`,
   message: 'Nội dung', createdAt: `2026-10-${20 + i}T00:00:00Z`, status: i === 0 ? 'UNREAD' : 'READ' }))

@@ -1,12 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import RentalContractsPage from '../src/pages/app/RentalContractsPage'
-import { api } from '../src/services/api'
-import { PERMISSIONS as P } from '../src/config/permissions'
+import RentalContractsPage from '../src/features/rentals/pages/RentalContractsPage'
+import { api } from '../src/shared/api'
+import { PERMISSIONS as P } from '../src/app/config/permissions'
 
 const auth = vi.hoisted(() => ({ admin: true }))
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: permission => auth.admin && permission === P.RENTALS_MANAGE }) }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ can: permission => auth.admin && permission === P.RENTALS_MANAGE }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); auth.admin = true })
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
 const row = { id: 6, installationJobId: 3, farmId: 8, ownerId: 9, revision: 2, status: 'ACTIVE', startAt: '2026-01-01T00:00:00Z', endAt: '2030-01-01T00:00:00Z',

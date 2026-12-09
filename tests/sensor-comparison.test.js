@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { compareSensorAnalytics } from '../src/services/api/analytics.js'
+import { compareSensorAnalytics } from '../src/features/monitoring/api/analytics.js'
 
 test('sensor comparison keeps sensors in the same zone separate and excludes invalid or foreign readings', () => {
   const workspace = { zones: [{ id: 1, farmId: 1 }, { id: 2, farmId: 2 }] }

@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import ConsultationBinding from '../src/components/app/ConsultationBinding'
-import { api } from '../src/services/api'
-import * as resources from '../src/services/api/resources'
+import ConsultationBinding from '../src/features/consultations/components/ConsultationBinding'
+import { api } from '../src/shared/api'
+import * as resources from '../src/shared/api/resources'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 

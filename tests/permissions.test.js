@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getActiveRole, HUMAN_ROLES, ROLES, USER_ASSIGNABLE_ROLES, isHumanRole } from '../src/config/roles.js'
-import { getAlertScope, hasAnyPermission, hasPermission, PERMISSIONS as P } from '../src/config/permissions.js'
-import { hasBackendPermission } from '../src/config/backendPermissions.js'
-import { getNavigationForRole, navigation } from '../src/config/navigation.js'
-import { appRoutes } from '../src/config/appRoutes.js'
+import { getActiveRole, HUMAN_ROLES, ROLES, USER_ASSIGNABLE_ROLES, isHumanRole } from '../src/app/config/roles.js'
+import { getAlertScope, hasAnyPermission, hasPermission, PERMISSIONS as P } from '../src/app/config/permissions.js'
+import { hasBackendPermission } from '../src/app/config/backendPermissions.js'
+import { getNavigationForRole, navigation } from '../src/app/config/navigation.js'
+import { appRoutes } from '../src/app/routes/appRoutes.js'
 
 const expectedModules = {
   FARM_OWNER: ['dashboard', 'uav-services', 'my-consultations', 'installation-requests', 'installation-jobs', 'rental-contracts', 'rental-supplements', 'crop-conversions', 'service-jobs', 'device-incidents', 'crop-seasons', 'crop-support', 'farms', 'sensors', 'sensor-data', 'devices', 'missions', 'alerts', 'reports'],

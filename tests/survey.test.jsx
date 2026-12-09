@@ -1,13 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom'
-import SurveyPanel from '../src/components/app/SurveyPanel'
-import { api } from '../src/services/api'
-import FarmSurveys from '../src/components/app/FarmSurveys'
-import FarmSurveyDetailPage from '../src/pages/app/FarmSurveyDetailPage'
-import { AuthContext } from '../src/context/AuthContext'
-import { ROLES } from '../src/config/roles'
-import { hasBackendPermission } from '../src/config/backendPermissions'
+import SurveyPanel from '../src/features/consultations/components/SurveyPanel'
+import { api } from '../src/shared/api'
+import FarmSurveys from '../src/features/farms/components/FarmSurveys'
+import FarmSurveyDetailPage from '../src/features/farms/pages/FarmSurveyDetailPage'
+import { AuthContext } from '../src/app/providers/AuthContext'
+import { ROLES } from '../src/app/config/roles'
+import { hasBackendPermission } from '../src/app/config/backendPermissions'
 
 const dialogMethods = ['showModal', 'close'].map(name => [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)])
 afterEach(() => {

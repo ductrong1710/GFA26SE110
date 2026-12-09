@@ -1,12 +1,12 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import InstallationBoundaryEditor, { InstallationBoundarySummary } from '../src/components/app/InstallationBoundaries'
-import { manualPointsToGeoJson } from '../src/utils/geo'
+import InstallationBoundaryEditor, { InstallationBoundarySummary } from '../src/features/installations/components/InstallationBoundaries'
+import { manualPointsToGeoJson } from '../src/shared/utils/geo'
 
-vi.mock('../src/components/app/FarmZoneMap', () => ({
+vi.mock('../src/features/farms/components/FarmZoneMap', () => ({
   default: ({ reference, nodes }) => <div>{reference ? 'Có lớp AE' : 'Ẩn lớp AE'} · {nodes.map(node => node.serial).join(', ')}</div>,
 }))
-vi.mock('../src/components/app/BoundaryEditorMap', () => ({ default: () => <p>Công cụ vẽ</p> }))
+vi.mock('../src/shared/components/BoundaryEditorMap', () => ({ default: () => <p>Công cụ vẽ</p> }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const boundary = manualPointsToGeoJson([

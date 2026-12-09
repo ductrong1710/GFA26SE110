@@ -5,7 +5,7 @@ import { missions } from './missions.js'
 import { uavs } from './uavs.js'
 import { gateways } from './gateways.js'
 import { MOCK_NOW } from './scenario.js'
-import { normalizePolygonGeoJson, calculatePolygonArea, calculatePolygonCentroid, isPolygonInsidePolygon } from '../../utils/geo.js'
+import { normalizePolygonGeoJson, calculatePolygonArea, calculatePolygonCentroid, isPolygonInsidePolygon } from '../../shared/utils/geo.js'
 
 export function createFarmWorkspace() {
   return {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import DynamicSensorConfiguration from '../src/components/app/DynamicSensorConfiguration'
-import { api } from '../src/services/api'
+import DynamicSensorConfiguration from '../src/features/sensors/components/DynamicSensorConfiguration'
+import { api } from '../src/shared/api'
 
 const definition = { requiredPins: ['data'], pinConstraints: { data: [4, 5] }, measurements: [{ measurementCode: 'TEMPERATURE', defaultChannelCode: 'temperature' }],
   configurationSchema: { type: 'object', properties: { pin: { type: 'integer', enum: [4, 5], default: 4 }, enabled: { type: 'boolean', default: true } }, required: ['pin', 'enabled'] } }

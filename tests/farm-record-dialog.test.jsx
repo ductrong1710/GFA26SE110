@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import FarmRecordDialog from '../src/components/app/FarmRecordDialog'
+import FarmRecordDialog from '../src/features/farms/components/FarmRecordDialog'
 
-vi.mock('../src/components/app/BoundaryEditorMap', () => ({
+vi.mock('../src/shared/components/BoundaryEditorMap', () => ({
   default: ({ onValidityChange, onChange }) => <>
     <button type="button" onClick={() => onValidityChange(false)}>Invalid boundary</button>
     <button type="button" onClick={() => { onValidityChange(true); onChange({ type: 'Polygon', coordinates: [[[106, 10], [107, 10], [107, 11], [106, 11], [106, 10]]] }) }}>Valid boundary</button>

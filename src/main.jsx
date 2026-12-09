@@ -9,9 +9,9 @@ import { ToastContainer } from 'react-toastify'
 import 'react-toastify/dist/ReactToastify.css'
 import './index.css'
 import App from './App.jsx'
-import { AuthProvider } from './context/AuthProvider'
-import { APP_NAME } from './config/api'
-import { PageErrorState } from './components/app/AppPageBoundary'
+import { AuthProvider } from './app/providers/AuthProvider'
+import { APP_NAME } from './app/config/api'
+import { PageErrorState } from './app/routes/AppPageBoundary'
 
 if (APP_NAME) document.title = APP_NAME
 dayjs.locale('vi')

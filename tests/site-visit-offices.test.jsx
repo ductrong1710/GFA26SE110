@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import SiteVisitOfficesPage from '../src/pages/app/SiteVisitOfficesPage'
-import { api } from '../src/services/api'
+import SiteVisitOfficesPage from '../src/features/consultations/pages/SiteVisitOfficesPage'
+import { api } from '../src/shared/api'
 import { MemoryRouter } from 'react-router-dom'
 
 const { toast } = vi.hoisted(() => ({ toast: vi.fn() }))
-vi.mock('../src/utils/toast', () => ({ showToast: toast }))
+vi.mock('../src/shared/utils/toast', () => ({ showToast: toast }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); toast.mockClear() })
 const dialogMethods = ['showModal', 'close']
 const originalMethods = dialogMethods.map(method => Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, method))

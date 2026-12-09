@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import PasswordPage from '../src/pages/PasswordPage'
-import { api } from '../src/services/api'
-import { AuthContext } from '../src/context/AuthContext'
+import PasswordPage from '../src/features/auth/pages/PasswordPage'
+import { api } from '../src/shared/api'
+import { AuthContext } from '../src/app/providers/AuthContext'
 
 beforeEach(() => vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {} })))
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); sessionStorage.clear() })

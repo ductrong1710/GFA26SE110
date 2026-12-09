@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { missionRequest, equipmentRequest, farmView, farmRecordRequest, zoneView, nodeView } from '../src/services/api/adapters.js'
-import { availableUavs, availableGateways, planFromMission } from '../src/services/api/planning.js'
-import { readingThreshold } from '../src/services/api/analytics.js'
+import { missionRequest, equipmentRequest, farmView, farmRecordRequest, zoneView, nodeView } from '../src/shared/api/adapters.js'
+import { availableUavs, availableGateways, planFromMission } from '../src/features/missions/api/planning.js'
+import { readingThreshold } from '../src/features/monitoring/api/analytics.js'
 
 test('farm and zone adapters preserve GeoJSON and nullable legacy centers', () => {
   const boundary = { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [107, 11], [106, 10]]] }

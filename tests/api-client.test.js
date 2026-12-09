@@ -1,10 +1,10 @@
 import test from 'node:test'
 import { toast } from 'react-toastify'
 import assert from 'node:assert/strict'
-import { createApiClient } from '../src/services/api/apiClient.js'
-import { authStorage, createAuthStorage } from '../src/services/api/authStorage.js'
-import { createSession } from '../src/services/api/session.js'
-import { normalizeUser } from '../src/services/api/roles.js'
+import { createApiClient } from '../src/shared/api/apiClient.js'
+import { authStorage, createAuthStorage } from '../src/shared/api/authStorage.js'
+import { createSession } from '../src/shared/api/session.js'
+import { normalizeUser } from '../src/shared/api/roles.js'
 
 const response = (data, status = 200) => new Response(status === 204 ? null : JSON.stringify(data), { status })
 const tokens = (token = 'first') => ({ accessToken: token, refreshToken: `refresh-${token}`, user: { id: 1, fullName: 'Test', email: 'test@example.com', roles: ['FarmOwner'] } })

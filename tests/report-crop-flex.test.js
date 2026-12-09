@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cropFlexEnrollment } from '../src/utils/cropFlex.js'
-import { cropFlexQuote, rentalAmount, reopenCropFlex, selectCropFlex, sumRentalMoney } from '../src/utils/reportCropFlex.js'
+import { cropFlexEnrollment } from '../src/features/crop-management/utils/cropFlex.js'
+import { cropFlexQuote, rentalAmount, reopenCropFlex, selectCropFlex, sumRentalMoney } from '../src/features/crop-management/utils/reportCropFlex.js'
 
 const policy = {
   policyVersionId: 1, policyVersionCode: 'CROPFLEX-1',

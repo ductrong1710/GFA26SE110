@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import InstallationAcceptancePage from '../src/pages/app/InstallationAcceptancePage'
-import { api } from '../src/services/api'
-import { ApiError } from '../src/services/api/apiClient'
+import InstallationAcceptancePage from '../src/features/installations/pages/InstallationAcceptancePage'
+import { api } from '../src/shared/api'
+import { ApiError } from '../src/shared/api/apiClient'
 
-vi.mock('../src/context/AuthContext', () => ({
+vi.mock('../src/app/providers/AuthContext', () => ({
   useAuth: () => ({ can: () => true, canAny: () => true, activeRole: 'FARM_OWNER' }),
 }))
 

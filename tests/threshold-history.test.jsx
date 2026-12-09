@@ -1,10 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import SensorConfiguration from '../src/components/app/SensorConfiguration'
-import { api } from '../src/services/api'
+import SensorConfiguration from '../src/features/sensors/components/SensorConfiguration'
+import { api } from '../src/shared/api'
 
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: () => true }) }))
-vi.mock('../src/services/api', () => ({ api: { request: vi.fn(), get: vi.fn(), put: vi.fn() } }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ can: () => true }) }))
+vi.mock('../src/shared/api', () => ({ api: { request: vi.fn(), get: vi.fn(), put: vi.fn() } }))
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
 test('saving a threshold preserves zero bounds and uses threshold-specific feedback', async () => {

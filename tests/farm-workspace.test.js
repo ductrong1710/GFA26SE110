@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createFarmWorkspace, updateFarmWorkspace, getDeletionBlock } from '../src/data/mock/farmWorkspace.js'
 import { getAdminDashboard } from '../src/data/mock/adminDashboard.js'
 import { getFarmOwnerDashboard } from '../src/data/mock/farmOwnerDashboard.js'
-import { resolveSelectedZone } from '../src/pages/app/farmSelection.js'
+import { resolveSelectedZone } from '../src/features/farms/utils/farmSelection.js'
 
 const values = { name: 'Test Farm', description: 'New growing site', location: 'Can Tho', latitude: 10.1, longitude: 105.7, areaHectares: 4 }
 const change = (state, operation, allowed = true) => updateFarmWorkspace(state, { ...operation, userId: 1 }, allowed)

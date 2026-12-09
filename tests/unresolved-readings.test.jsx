@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import UnresolvedReadings from '../src/components/app/UnresolvedReadings'
-import { api } from '../src/services/api/index'
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 }, activeRole: 'FARM_OWNER' }) }))
-vi.mock('../src/services/api/index', () => ({ api: { get: vi.fn() } }))
+import UnresolvedReadings from '../src/features/monitoring/components/UnresolvedReadings'
+import { api } from '../src/shared/api/index'
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 }, activeRole: 'FARM_OWNER' }) }))
+vi.mock('../src/shared/api/index', () => ({ api: { get: vi.fn() } }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 test('preserves unknown measurement time and pages the separate archive', async () => {

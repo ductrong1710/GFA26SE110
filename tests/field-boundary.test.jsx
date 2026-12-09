@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import FieldBoundaryEditor, { BoundaryPointList, boundaryLabel, boundaryVertices, orderedPoints } from '../src/components/app/FieldBoundaryEditor'
-import { isPolygonInsidePolygon, manualPointsToGeoJson } from '../src/utils/geo'
+import FieldBoundaryEditor, { BoundaryPointList, boundaryLabel, boundaryVertices, orderedPoints } from '../src/shared/components/FieldBoundaryEditor'
+import { isPolygonInsidePolygon, manualPointsToGeoJson } from '../src/shared/utils/geo'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 

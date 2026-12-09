@@ -13,7 +13,7 @@ import { gateways } from './gateways.js'
 import { users } from './users.js'
 import { alerts } from './alerts.js'
 import { notifications } from './notifications.js'
-import { getAlertScope } from '../../config/permissions.js'
+import { getAlertScope } from '../../app/config/permissions.js'
 
 export const getZonesByFarmId = (farmId) => zones.filter((zone) => zone.farmId === farmId)
 

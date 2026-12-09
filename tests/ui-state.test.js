@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getStatusMeta, getBatteryState, getProgress } from '../src/components/app/ui/uiState.js'
+import { getStatusMeta, getBatteryState, getProgress } from '../src/shared/ui/uiState.js'
 
 test('every agreed status has the correct semantic color', () => {
   const groups = {

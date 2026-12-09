@@ -1,9 +1,9 @@
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import SiteVisitWorkProgressPanel from '../src/components/app/SiteVisitWorkProgressPanel'
-import { api } from '../src/services/api'
+import SiteVisitWorkProgressPanel from '../src/features/consultations/components/SiteVisitWorkProgressPanel'
+import { api } from '../src/shared/api'
 
-vi.mock('../src/components/app/EvidenceImages', () => ({
+vi.mock('../src/shared/components/EvidenceImages', () => ({
   default: ({ onChange }) => onChange
     ? <button type="button" onClick={() => onChange([{ contentType: 'image/png', dataBase64: 'image' }])}>Thêm ảnh</button>
     : <div>Ảnh minh chứng</div>,

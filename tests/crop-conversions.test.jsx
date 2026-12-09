@@ -1,12 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
-import CropConversionsPage, { CropConversionZoneAction } from '../src/pages/app/CropConversions'
-import { api } from '../src/services/api'
+import CropConversionsPage, { CropConversionZoneAction } from '../src/features/crop-management/pages/CropConversions'
+import { api } from '../src/shared/api'
 
 const access = vi.hoisted(() => ({ can: vi.fn(() => false) }))
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => access }))
-vi.mock('../src/components/app/ManagementDialog', () => ({
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => access }))
+vi.mock('../src/shared/components/ManagementDialog', () => ({
   default: ({ title, children }) => <section aria-label={title}>{children}</section>,
 }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); access.can.mockReset().mockReturnValue(false) })

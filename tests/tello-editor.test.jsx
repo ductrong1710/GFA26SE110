@@ -1,9 +1,9 @@
 import React from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import WaypointEditor from '../src/components/app/WaypointEditor'
-import MissionRouteMap from '../src/components/app/MissionRouteMap'
-import { allowedMissionStatuses } from '../src/services/api/monitoring'
+import WaypointEditor from '../src/features/missions/components/WaypointEditor'
+import MissionRouteMap from '../src/features/missions/components/MissionRouteMap'
+import { allowedMissionStatuses } from '../src/features/monitoring/api/monitoring'
 
 afterEach(cleanup)
 test('Tello editor generates local collection actions at one meter without GPS', () => {

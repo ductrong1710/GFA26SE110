@@ -1,0 +1,434 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { api } from '../../../shared/api'
+import { useApiQuery } from '../../../shared/hooks/useApiQuery'
+import { clearPlacementDraft } from '../utils/installationPlacementDraft'
+import ApiState from '../../../shared/components/ApiState'
+import { VerificationEditor, VerificationTable } from '../../consultations/components/SurveyVerification'
+import ManagementDialog from '../../../shared/components/ManagementDialog'
+import Icon from '../../../shared/components/Icon'
+import InstallationBoundaryEditor from './InstallationBoundaries'
+import { InstallationBoundarySummary } from './InstallationBoundarySummary.jsx'
+import InstallationPlacementMap from './InstallationPlacementMap'
+import InstallationConnections from './InstallationConnections'
+import InstallationTests from './InstallationTests'
+import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
+import { displaySerial } from '../../../shared/utils/deviceIdentifier.js'
+import InstallationRemediation from './InstallationRemediation'
+import { DataTable, SectionCard } from '../../../shared/ui'
+import { isPointInsidePolygon } from '../../../shared/utils/geo'
+import { hasPosition } from '../utils/installationPlacement'
+import '../../consultations/styles/consultation-detail.css'
+import '../styles/installation-field-workspace.css'
+import { actions, button, primary } from '../constants/fieldWork.js'
+import { ReportVersionList, FieldReportContent, ReportTestEvidence } from './FieldReportContent.jsx'
+import { StockReturnDialog } from './StockReturnDialog.jsx'
+import { InstallationActualTimes, TripProgress } from './TripProgress.jsx'
+import { DeviceGroups } from './InstallationDeviceGroups.jsx'
+import { FaultDeviceCards, ShortageList, FaultList } from './FieldFaults.jsx'
+import { ReturnVisitSchedule } from './ReturnVisitSchedule.jsx'
+import { FieldDialog } from './FieldDialog.jsx'
+
+export { ReportVersionList, FieldReportContent } from './FieldReportContent.jsx'
+
+export default function InstallationFieldWork({ job, onChanged, defaultWork = 'progress', progressOnly = false, workspace = false, placementSerialId, placementDraftKey }) {
+  const path = '/api/installation-jobs/' + job.id + '/field-work'
+  const jobLink = '/app/installation-jobs/' + job.id
+  const devicesLink = jobLink + '?work=devices'
+  const navigate = useNavigate()
+  const openPlacement = device => navigate(jobLink + '/devices/' + device.serialId + '/placement')
+  const query = useApiQuery(path, signal => api.request(path, { signal }), true, 8000, { keepDataOnReload: true })
+  const [dialog, setDialog] = useState(null)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [reportId, setReportId] = useState(null)
+  const [selectedZone, setSelectedZone] = useState('')
+  const [faultZone, setFaultZone] = useState('')
+  const [remediation, setRemediation] = useState(null)
+  const [remediationSaved, setRemediationSaved] = useState(false)
+  const [replacement, setReplacement] = useState(null)
+  const [openingReplacement, setOpeningReplacement] = useState(false)
+  const [connectionMessage, setConnectionMessage] = useState('')
+  const [returnResult, setReturnResult] = useState(null)
+  const [params, setParams] = useSearchParams()
+  const [workspaceTab, setWorkspaceTab] = useState('boundary')
+  const [workspaceScope, setWorkspaceScope] = useState('')
+  const requested = params.get('work')
+  const [opened, setOpened] = useState(() => new Set(requested ? [requested] : []))
+  useEffect(() => {
+    if (requested) setOpened(previous => previous.has(requested) ? previous : new Set([...previous, requested]))
+  }, [requested])
+  const boundaryWorkspace = useRef({})
+  const report = useApiQuery(path + '/reports/' + reportId, signal => api.request(path + '/reports/' + reportId, { signal }), reportId != null)
+  const view = query.data
+  const trip = view?.trips.at(-1)
+  const basisReportId = view?.canReview && requested === 'tests' ? view.reports[0]?.id : null
+  const basisPath = path + '/reports/' + basisReportId
+  const basisReport = useApiQuery(basisPath, signal => api.request(basisPath, { signal }), basisReportId != null)
+
+  function open(type, data) {
+    setError('')
+    setDialog({ type, data, revision: view.revision })
+  }
+
+  function goToWork(area) {
+    setParams(previous => {
+      const updated = new URLSearchParams(previous)
+      updated.set('work', area === 'connections' ? 'devices' : area)
+      return updated
+    })
+  }
+
+  async function change(pathname, data = {}, method = 'POST', expectedRevision = dialog?.revision ?? view.revision) {
+    if (pending) return
+    setPending(true)
+    setError('')
+    try {
+      const confirmingReplacement = dialog?.type === 'setup' && replacement?.replacementSerialId === dialog.data?.serialId
+      await api.request(path + pathname, {
+        method, retry: false, toast: !confirmingReplacement, body: { ...data, expectedRevision },
+      })
+      if (placementSerialId != null) {
+        clearPlacementDraft(placementDraftKey)
+        navigate(devicesLink, { replace: true })
+        return
+      }
+      if (pathname === '/trip/finish-return') setReturnResult({ tripId: trip.id, rows: data.stockReturns })
+      setDialog(null)
+      query.reload()
+      onChanged?.()
+    } catch (err) { setError(err.message) }
+    finally { setPending(false) }
+  }
+
+  if (!view) return <ApiState vietnamese {...query} />
+  const reportable = trip.installationStartedAt && (!trip.installationCompletedAt || view.status === 'REWORK')
+  const missingVerification = view.verification?.checks.some(item => item.required && !view.verification.results.some(result => result.id === item.id))
+  const installing = reportable && !trip.installationCompletedAt
+  const edit = view.canWork && installing
+  const openVerification = view.canWork && reportable ? (row, result) => open('verification', { row, result }) : undefined
+  const verificationDialog = dialog?.type === 'verification' && openVerification && <ManagementDialog
+    title={dialog.data.row.title} closeDisabled={pending} onClose={() => { if (!pending) setDialog(null) }}>
+    <div className="management-drawer-body">
+      <VerificationEditor key={dialog.data.row.id} {...dialog.data} {...{ pending, error }}
+        save={result => change('/reports/draft', { ...view.draft, complete: false, verification: [result] }, 'PUT')} />
+    </div>
+  </ManagementDialog>
+  const outsideDevices = view.devices.filter(device => {
+    const boundary = device.zoneId == null ? view.farmBoundary : view.zones.find(zone => zone.id === device.zoneId)?.boundary
+    return boundary && hasPosition(device) && !isPointInsidePolygon(device, boundary)
+  })
+  const next = view.canReturnFromException ? (trip.returnStartedAt ? 'finish-return' : 'start-return')
+    : !trip.departedAt ? (view.status === 'READY_TO_TRAVEL' ? 'depart' : null)
+    : !trip.arrivedAt ? 'arrive' : !trip.installationStartedAt ? 'start-installation'
+      : !trip.installationCompletedAt ? null : !trip.returnStartedAt ? 'start-return'
+        : !trip.returnedAt ? 'finish-return' : null
+  const waiting = view.faults.filter(fault => !fault.replacementSerial && fault.requested && !fault.reserved)
+  const latest = view.reports[0]
+  const tripReport = view.reports.find(row => row.tripId === trip.id)
+  const spares = view.devices.filter(device => device.lineId == null)
+  const groups = view.canReview ? [['progress', 'Tiến độ'], ['devices', 'Thiết bị'], ['tests', 'Kết quả kiểm thử'], ['reports', 'Báo cáo']] :
+    [['progress', 'Tiến độ'], ...(trip.departedAt || trip.arrivedAt || view.status === 'READY_TO_TRAVEL'
+    ? [['devices', 'Thiết bị']] : []), ...(trip.installationStartedAt ? [['tests', 'Kiểm thử']] : []),
+    ['issues', 'Sự cố và dự phòng'], ['reports', 'Báo cáo']]
+  const visibleGroups = progressOnly ? groups.filter(([id]) => id === 'progress') : groups
+  const desired = requested ?? defaultWork
+  const group = visibleGroups.some(([id]) => id === desired) ? desired : 'progress'
+  const show = key => group === (view.canReview && key === 'issues' ? 'devices' : key)
+  const workspaceLink = jobLink + '/field-workspace'
+
+  if (placementSerialId != null) {
+    const device = view.devices.find(row => String(row.serialId) === placementSerialId && row.lineId != null)
+    const isFarm = device?.zoneId == null
+    const farmFaultReplacement = isFarm && view.faults.some(fault => fault.replacementSerial === device?.serial)
+    const remote = view.remoteSetupSerialIds?.includes(device?.serialId)
+    const allowed = device && view.canWork && (installing || remote) && (!isFarm || view.canConfigureFarm || farmFaultReplacement)
+    const actual = view.actualGeometry
+    const confirmedBoundary = shape => shape?.confirmedOnSite ? shape.boundary : null
+    const farmBoundary = confirmedBoundary(actual?.farm) ??
+      (view.surveyGeometry?.farmReadOnly && actual?.farm?.method === 'OFFICIAL' ? actual.farm.boundary : null)
+    const actualView = { ...view, farmBoundary, zones: view.zones.map(zone => ({
+      ...zone, boundary: confirmedBoundary(actual?.zones?.find(item => item.zoneId === zone.id)?.shape),
+    })) }
+    const boundary = isFarm ? farmBoundary : actualView.zones.find(zone => zone.id === device.zoneId)?.boundary
+    const needsBoundary = device?.deploymentRole !== 'UAV_GATEWAY'
+    return <div className="installation-field-workspace">
+      <header><h1>Xác nhận vị trí lắp đặt</h1><Link className={button} to={devicesLink}>Về danh sách thiết bị</Link></header>
+      {!allowed ? <p role="alert">Thiết bị không khả dụng để xác nhận vị trí trong nhiệm vụ này.</p>
+        : needsBoundary && !boundary ? <section className="installation-workspace-panel">
+          <p role="status">Cần hoàn tất và lưu ranh giới thực đo của {isFarm ? 'Farm' : 'Zone này'} trước khi xác nhận vị trí thiết bị.</p>
+          <Link className={button} to={workspaceLink}>Mở trang đo ranh giới</Link>
+        </section> : <FieldDialog key={placementDraftKey} inline draftKey={placementDraftKey} dialog={{ type: 'setup', data: device }} view={actualView}
+          {...{ pending, error, change }} close={() => { clearPlacementDraft(placementDraftKey); navigate(devicesLink) }} />}
+    </div>
+  }
+
+  if (workspace) {
+    if (!view.canWork || !reportable || !view.surveyGeometry)
+      return <p role="status">Không gian thực địa mở cho KTV được phân công khi nhiệm vụ đang lắp đặt và có hồ sơ khảo sát.</p>
+    const boundaryZones = view.surveyGeometry.zones
+    const scope = workspaceScope || (view.surveyGeometry.farmReadOnly ? String(boundaryZones[0]?.id ?? 'farm') : 'farm')
+    const zone = view.zones.find(row => String(row.id) === scope)
+    const farmScope = scope === 'farm'
+    const checks = view.verification?.checks.filter(row => farmScope ? row.zoneId == null : String(row.zoneId) === scope) ?? []
+    const geometry = view.actualGeometry
+    const shape = farmScope ? geometry?.farm : geometry?.zones?.find(row => row.zoneId === zone?.id)?.shape
+    const existingBoundary = farmScope ? view.farmBoundary : zone?.boundary
+    const validBoundary = Boolean(!view.requiresActualBoundary || (farmScope && view.surveyGeometry.farmReadOnly)
+      ? existingBoundary : shape?.boundary && (shape.confirmedOnSite || shape.method === 'OFFICIAL'))
+    const mapZone = farmScope ? 'farm' : scope
+    const changeTab = value => { setWorkspaceTab(value); setDialog(null); setError('') }
+    return <div className="installation-field-workspace">
+      <header>
+        <PageHeading job={job} farm={view.surveyGeometry.farmName} />
+        <Link className={button} to={'/app/installation-jobs/' + job.id + '?work=devices'}>Về công việc lắp đặt</Link>
+      </header>
+      <nav className="app-ui-actions" aria-label="Khu vực thực địa">
+        {[['boundary', 'Đo và xác minh ranh giới'], ['position', 'Vị trí thiết bị']]
+          .map(([key, label]) => <button type="button" key={key} className={workspaceTab === key ? primary : button}
+            aria-current={workspaceTab === key ? 'page' : undefined} disabled={pending} onClick={() => changeTab(key)}>{label}</button>)}
+      </nav>
+      <label className="installation-workspace-scope">Phạm vi làm việc
+        <select value={scope} disabled={pending} onChange={event => {
+          setWorkspaceScope(event.target.value); setDialog(null); setError('')
+        }}>
+          <option value="farm">Toàn Farm</option>
+          {boundaryZones.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        </select>
+      </label>
+      {workspaceTab === 'boundary' && (view.requiresActualBoundary && !(farmScope && view.surveyGeometry.farmReadOnly)
+        ? <InstallationBoundaryEditor key={scope} workspaceLayout scope={scope} workspace={boundaryWorkspace}
+            draftKey={`installation-boundary:${job.technicianId}:${job.id}:${trip.id}`}
+            {...{ view, pending, error }} onSave={geometry => change('/reports/draft', { ...view.draft, complete: false, geometry }, 'PUT')} />
+        : <section className="installation-workspace-map">
+          <h2>Ranh giới tham chiếu</h2>
+          <p>Phạm vi này sử dụng ranh giới hiện có theo hồ sơ nhiệm vụ.</p>
+          <InstallationPlacementMap view={view} selectedZone={mapZone} />
+        </section>)}
+      {workspaceTab === 'boundary' && checks.length > 0 && <section className="installation-workspace-panel">
+        <h2>Đối chiếu kết quả khảo sát</h2>
+        <VerificationTable verification={{ ...view.verification, checks }} technicianStatus edit={openVerification} />
+      </section>}
+      {verificationDialog}
+      {workspaceTab === 'position' && <div className="installation-workspace-columns">
+          <section className="installation-workspace-map"><h2>Bản đồ vị trí lắp đặt</h2>
+            <InstallationPlacementMap view={view} selectedZone={mapZone} /></section>
+          <section className="installation-workspace-panel">
+            <h2>Thiết bị đã cấp</h2>
+            {!validBoundary && <p role="status">Cần lưu và xác nhận ranh giới thực tế hợp lệ trước khi đặt thiết bị.</p>}
+            <DeviceGroups {...view} selectedZone={mapZone} showDeviceMaps={false}
+              canPlaceLocally={validBoundary && installing} onSetup={validBoundary && installing ? openPlacement : undefined} />
+          </section>
+        </div>}
+    </div>
+  }
+
+  return <>
+    <ApiState vietnamese {...query} />
+    {visibleGroups.length > 1 && <nav className="app-ui installation-work-nav" aria-label="Khu vực công việc lắp đặt">
+      {visibleGroups.map(([id, label]) => <button key={id} type="button" className={button} aria-current={show(id) ? 'page' : undefined}
+        onClick={() => setParams(previous => {
+          const updated = new URLSearchParams(previous)
+          updated.set('work', id)
+          return updated
+        })}>{label}</button>)}
+    </nav>}
+    {show('progress') &&
+    <SectionCard className="site-work-progress" title={<span className="site-work-progress__title">
+      <Icon name="route" size={17} />Tiến độ công tác lắp đặt
+    </span>} actions={view.canWork && next && (
+      <button type="button" className={primary} onClick={() => open(next)}>{actions[next]}</button>
+    )}>
+      <TripProgress trip={trip} serverTime={view.serverTime} />
+      {returnResult?.tripId === trip.id && <p role="status">Đã xác nhận về trụ sở.
+        {' '}{returnResult.rows.filter(row => row.condition === 'good').length} thiết bị còn tốt đã trả,
+        {' '}{returnResult.rows.filter(row => row.condition === 'damaged').length} thiết bị chờ kiểm tra,
+        {' '}{returnResult.rows.filter(row => row.condition === 'missing').length} chưa thu hồi.</p>}
+      {view.trips.length > 1 && <details><summary>Lịch sử chuyến công tác</summary>
+        {view.trips.slice(0, -1).map(previous => <TripProgress key={previous.id} trip={previous} serverTime={view.serverTime} archived />)}
+      </details>}
+    </SectionCard>}
+
+    {!show('progress') && trip.arrivedAt && <InstallationActualTimes trip={trip} serverTime={view.serverTime} />}
+
+    {show('devices') && <>
+    {reportable && view.canWork && view.surveyGeometry &&
+      <Link className={primary} to={workspaceLink}>Mở không gian khảo sát &amp; lắp đặt</Link>}
+    {replacement && <SectionCard title="Xác nhận thiết bị thay thế">
+      <DeviceIdentifier label="Số sê-ri mới" value={replacement.replacementSerial} />
+      <p>Xác nhận vị trí và đấu nối trước khi kiểm thử lại.</p>
+      <button type="button" className={button} disabled={!edit || !view.devices.some(device => device.serialId === replacement.replacementSerialId)}
+        onClick={() => open('setup', view.devices.find(device => device.serialId === replacement.replacementSerialId))}>Xác nhận vị trí</button>
+      {view.devices.some(device => device.serialId === replacement.replacementSerialId && device.positionConfirmed) && <>
+        <p>Đã xác nhận vị trí số sê-ri mới.</p>
+        <button type="button" className={button} onClick={() => setOpeningReplacement(true)}>Xác nhận kết nối</button>
+      </>}
+      <button type="button" className={button} onClick={() => goToWork('tests')}>Quay lại kiểm thử</button>
+    </SectionCard>}
+    {view.requiresActualBoundary && view.canWork && reportable && <SectionCard title="Thiết lập ranh giới thực tế"
+      actions={<Link className={button} to={workspaceLink}>Đo và xác minh ranh giới</Link>}>
+      <InstallationBoundarySummary survey={view.surveyGeometry} geometry={view.actualGeometry} showMap={false} />
+      {outsideDevices.length > 0 && <p role="alert">Cần kiểm tra lại các số sê-ri nằm ngoài ranh giới: {outsideDevices.map(device => device.serial).join(', ')}.</p>}
+    </SectionCard>}
+
+    {view.verification && <SectionCard title="Xác minh thông tin khảo sát">
+      <VerificationTable verification={view.verification} edit={openVerification} />
+    </SectionCard>}
+
+    {(view.status === 'READY_TO_TRAVEL' || trip.departedAt) && <SectionCard title="Tổng quan vị trí lắp đặt">
+      {(view.canReview || !job.farmName || (view.surveyGeometry?.farmName && view.surveyGeometry.farmName !== job.farmName)) &&
+        <p>{view.surveyGeometry?.farmName ?? job.farmName}</p>}
+      <label className="management-form">Phạm vi hiển thị<select value={selectedZone} onChange={event => setSelectedZone(event.target.value)}>
+        <option value="">Toàn nông trại</option>
+        {view.zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
+      </select></label>
+      <InstallationPlacementMap view={view} selectedZone={selectedZone} installedOnly />
+    </SectionCard>}
+
+    {trip.arrivedAt && <SectionCard title="Thiết bị lắp đặt">
+      <DeviceGroups {...view} selectedZone={selectedZone} onSetup={edit || view.remoteSetupSerialIds != null ? openPlacement : undefined}
+        farmSetupSerials={view.faults.map(fault => fault.replacementSerial).filter(Boolean)}
+        showFarmAcrossZones onFault={edit ? device => open('fault', device) : undefined} />
+    </SectionCard>}
+
+    </>}
+    {trip.installationStartedAt && (show('devices') || opened.has('devices')) && <div hidden={!show('devices')}>
+      <InstallationConnections jobId={job.id} revision={view.revision}
+      farmName={view.surveyGeometry?.farmName ?? job.farmName} zones={view.zones} selectedZone={selectedZone}
+      devices={view.devices} onCheckGateway={edit ? openPlacement : undefined}
+      wiring={view.draft?.wiring ?? []} onSaveWiring={edit ? wiring =>
+        change('/reports/draft', { ...view.draft, complete: false, wiring }, 'PUT') : undefined} wiringPending={pending} wiringError={error}
+      replacementGateway={replacement?.gateway}
+      replacementSerialId={replacement?.replacementSerialId}
+      openReplacement={openingReplacement && show('devices')} onCloseReplacement={() => setOpeningReplacement(false)}
+      savedMessage={connectionMessage}
+      onSaved={message => { setConnectionMessage(message); query.reload(); onChanged?.() }} />
+    </div>}
+    {view.canReview && show('tests') && <SectionCard title="Kết quả kiểm thử của báo cáo">
+      <ApiState vietnamese {...basisReport} />
+      {basisReport.data ? <ReportTestEvidence tests={basisReport.data.tests} basisId={basisReport.data.basisTestId} /> :
+        basisReportId == null && <p>Chưa có phiên bản báo cáo để đối chiếu kết quả.</p>}
+    </SectionCard>}
+    {!view.canReview && trip.installationStartedAt && (show('tests') || opened.has('tests')) && <div hidden={!show('tests')}>
+      <InstallationTests jobId={job.id} revision={view.revision}
+        canWork={edit} farmName={view.surveyGeometry?.farmName ?? job.farmName} farmBoundary={view.farmBoundary}
+        activeSensors={new Set(view.devices.filter(device => device.positionConfirmed).map(device => device.serialId))}
+        onReport={() => goToWork('reports')}
+        onRemediate={target => {
+          setRemediationSaved(false)
+          setRemediation(target)
+          setParams(previous => {
+            const updated = new URLSearchParams(previous)
+            updated.set('work', 'issues')
+            return updated
+          })
+        }} />
+    </div>}
+
+    {trip.installationStartedAt && (show('issues') || remediation) && <div hidden={!show('issues')}>
+      {remediationSaved && <p role="status">Đã lưu xử lý sự cố.</p>}
+      {replacement && <div className="app-ui">
+        <DeviceIdentifier label="Số sê-ri mới" value={replacement.replacementSerial} />
+        <p>Cần xác nhận lại cấu hình.</p>
+        <button type="button" className={button} onClick={() => {
+          setSelectedZone(String(replacement.zoneId ?? ''))
+          goToWork('devices')
+        }}>Xác nhận vị trí và kết nối</button>
+      </div>}
+      <InstallationRemediation jobId={job.id} revision={view.revision} canWork={edit} visible={show('issues')}
+        target={remediation} onSelect={setRemediation} devices={view.devices} spares={spares} farmBoundary={view.farmBoundary}
+        onSaved={(entry, zoneId, gateway) => {
+          if (entry?.replacementSerialId) setReplacement({ ...entry, zoneId, gateway })
+          setRemediationSaved(true)
+          query.reload()
+          onChanged()
+        }} />
+    </div>}
+    {show('issues') &&
+    <SectionCard title="Thiết bị dự phòng, thiết bị lỗi và cấp bổ sung">
+      {!view.canReview && edit && <details><summary>Chọn thiết bị cần báo lỗi</summary>
+        <label>Khu vực có thiết bị lỗi<select value={faultZone} onChange={event => setFaultZone(event.target.value)}>
+          <option value="">Chọn khu vực</option>
+          {view.zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
+          {view.canConfigureFarm && <option value="FARM">Dùng chung cấp nông trại</option>}
+        </select></label>
+        {faultZone && <FaultDeviceCards devices={view.devices.filter(row => row.lineId != null &&
+          (faultZone === 'FARM' ? row.zoneId == null : String(row.zoneId) === faultZone))}
+          path={path} onFault={device => open('fault', device)} />}
+      </details>}
+      <h3>Thiết bị dự phòng còn lại</h3>
+      {spares.length ? <DataTable vietnamese rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
+        { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' },
+        { key: 'serial', header: 'Số sê-ri', render: serial => <DeviceIdentifier label="Số sê-ri" value={serial}
+          ambiguous={displaySerial(serial, spares.map(spare => spare.serial)) === serial} /> },
+        { key: 'receipt', header: 'Hoàn kho', render: (_, row) => view.canReview && view.trips.some(x => x.returnedAt) &&
+          <button className={button} type="button" onClick={() => open('receive', row)}>Xác nhận đã nhận lại</button> },
+      ]} /> : <p>Không còn thiết bị dự phòng đã xuất.</p>}
+      <FaultList faults={view.faults} onReceive={view.canReview && view.trips.some(x => x.returnedAt) ? row => open('receive', row) : null} />
+      {view.cropWarehouseReturns?.length > 0 && <>
+        <h3>Thiết bị chuyển cây chờ nhập lại kho</h3>
+        <ul>{view.cropWarehouseReturns.map(row => <li key={row.serialId}>{row.name} · Số sê-ri {row.serial}{' '}
+          <button className={button} type="button" onClick={() => open('crop-return', row)}>Xác nhận thực nhận</button>
+        </li>)}</ul>
+      </>}
+      {view.status === 'WAITING_SUPPLEMENT' && view.supplementScope && <ShortageList rows={view.supplementScope} zones={view.zones} />}
+      {view.status === 'WAITING_SUPPLEMENT' && !view.supplementScope && <p role="status">{waiting.length
+        ? 'Còn ' + waiting.length + ' thiết bị chưa giữ được. Kho sẽ ưu tiên cấp theo thời điểm xác nhận.'
+        : 'Đã giữ đủ thiết bị bổ sung hoặc chuyến sau chỉ cần hoàn tất kiểm tra.'}</p>}
+      {view.canReview && view.status === 'WAITING_SUPPLEMENT' && view.supplementScope && tripReport?.status === 'APPROVED' && <button className={button}
+        type="button" onClick={() => open('revise-schedule', tripReport)}>Yêu cầu xác nhận lại giờ hẹn</button>}
+    </SectionCard>}
+
+    {(view.canReview || view.canWork) && view.status === 'WAITING_SUPPLEMENT' && trip.returnedAt &&
+      <ReturnVisitSchedule key={[job.id, trip.id, tripReport?.id, tripReport?.revision].join(':')}
+        path={path} visible={show('issues') || show('reports')} job={job} view={view} report={tripReport}
+        canSchedule={view.canReview && (Boolean(view.supplementScope) || !waiting.length)}
+        onSaved={() => { query.reload(); onChanged() }} />}
+
+    {show('reports') && <SectionCard title="Báo cáo theo chuyến" actions={view.canWork && reportable &&
+      <button className={primary} type="button" disabled={view.reportReadiness?.canSubmit === false || view.canComplete && missingVerification}
+        onClick={() => open('report')}>{view.status === 'REWORK' ? 'Chỉnh sửa và gửi lại báo cáo' :
+          view.canComplete ? 'Lập báo cáo hoàn thành' : 'Lập báo cáo chưa hoàn thành'}</button>}>
+      {view.status === 'REWORK' && latest?.reviewNote && <p role="status"><strong>Quản trị viên yêu cầu chỉnh sửa</strong> · {latest.reviewNote}</p>}
+      {view.reportReadiness && <>
+        <p><strong>{view.canComplete ? 'Đủ điều kiện báo cáo hoàn thành' : view.reportReadiness.reason}</strong></p>
+        <dl className="farm-detail-grid">
+          <div><dt>Đã xác nhận lắp đặt</dt><dd>{view.reportReadiness.installed}/{view.requirements.reduce((total, row) => total + row.quantity, 0)} thiết bị</dd></div>
+          <div><dt>Kiểm thử toàn nông trại</dt><dd>{view.reportReadiness.total != null
+            ? view.reportReadiness.passed + '/' + view.reportReadiness.total + ' cảm biến đạt' : 'Chưa có kết quả'}</dd></div>
+        </dl>
+        {view.reportReadiness.unresolved > 0 && <p><strong>{view.reportReadiness.unresolved} cảm biến chưa đạt trong lần kiểm thử mới nhất</strong></p>}
+        <details><summary>Lịch sử xử lý sự cố</summary>
+          <p>Sửa chữa {view.reportReadiness.repairs} · Thay thế {view.reportReadiness.replacements}
+            {' · Từng ghi nhận chưa khắc phục '}{view.reportReadiness.historicalUnresolved ?? 0}</p>
+        </details>
+        {view.canWork && view.reportReadiness.workArea && <button className={button} type="button"
+          onClick={() => goToWork(view.reportReadiness.workArea)}>{view.reportReadiness.workArea === 'tests' ? 'Mở kiểm thử' : 'Mở thiết bị'}</button>}
+      </>}
+      {view.canWork && reportable && view.canComplete && missingVerification && <p role="status">Hoàn tất các mục xác minh bắt buộc trước khi gửi báo cáo hoàn chỉnh.</p>}
+      {view.reports.length ? <ReportVersionList rows={view.reports} trips={view.trips} action={row =>
+        view.canReview ? <Link className={button} to={'/app/installation-reports/' + job.id + '/' + row.id}>Xem báo cáo</Link>
+          : <button className={button} type="button" onClick={() => setReportId(row.id)}>Xem báo cáo</button>} />
+        : <p>Chưa có báo cáo đã gửi.</p>}
+    </SectionCard>}
+
+    {reportId != null && !dialog && <ManagementDialog title="Báo cáo lắp đặt" onClose={() => setReportId(null)} closeLabel="Đóng">
+      <ApiState vietnamese {...report} />
+      {report.data && <FieldReportContent data={report.data} serverTime={view.serverTime} />}
+    </ManagementDialog>}
+
+    {dialog?.type === 'finish-return' && <StockReturnDialog rows={view.stockReturns ?? []} retained={view.stockRetainedAtFarm ?? 0} {...{ job, pending, error }}
+      save={stockReturns => change('/trip/finish-return', { stockReturns })} close={() => setDialog(null)} />}
+    {verificationDialog}
+    {dialog && !['boundary', 'verification', 'finish-return'].includes(dialog.type) && <FieldDialog key={dialog.type + ':' + (dialog.data?.serialId ?? '')} {...{ dialog, view, pending, error, change }}
+      close={() => setDialog(null)} />}
+  </>
+}
+
+function PageHeading({ job, farm }) {
+  return <div>
+    <p>Công việc lắp đặt #{job.id} / Thực địa</p>
+    <h1>Khảo sát và thiết kế lắp đặt</h1>
+    <p>{farm}{job.technicianName && ' · KTV ' + job.technicianName}</p>
+  </div>
+}

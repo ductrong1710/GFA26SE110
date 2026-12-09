@@ -4,7 +4,7 @@ import { createOperationsState, changeOperationsState, sensorDisplayStatus } fro
 import { createFarmWorkspace, getDeletionBlock, updateFarmWorkspace } from '../src/data/mock/farmWorkspace.js'
 import { getOperationalSensorDetails, getOperatorDashboard } from '../src/data/mock/operationsSelectors.js'
 import { getAdminDashboard } from '../src/data/mock/adminDashboard.js'
-import { ROLES } from '../src/config/roles.js'
+import { ROLES } from '../src/app/config/roles.js'
 
 const administrator = { id: 2, activeRole: ROLES.ADMINISTRATOR }
 const workspace = createFarmWorkspace()

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { technicalFee } from '../src/utils/technicalFee.js'
+import { technicalFee } from '../src/features/service-jobs/utils/technicalFee.js'
 
 test('technical fee matches the backend examples and rejects invalid totals', () => {
   const rates = [15000, 30000, 25000, 50000]

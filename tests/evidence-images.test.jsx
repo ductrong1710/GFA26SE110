@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import EvidenceImages from '../src/components/app/EvidenceImages'
+import EvidenceImages from '../src/shared/components/EvidenceImages'
 import { toast, ToastContainer } from 'react-toastify'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })

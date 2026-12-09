@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import RentalSupplementsPage from '../src/pages/app/RentalSupplements'
-import { api } from '../src/services/api'
+import RentalSupplementsPage from '../src/features/rentals/pages/RentalSupplements'
+import { api } from '../src/shared/api'
 
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: () => false }) }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ can: () => false }) }))
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()

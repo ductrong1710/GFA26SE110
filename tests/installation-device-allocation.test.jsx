@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import InstallationDeviceAllocation from '../src/components/app/InstallationDeviceAllocation'
-import { api } from '../src/services/api'
+import InstallationDeviceAllocation from '../src/features/installations/components/InstallationDeviceAllocation'
+import { api } from '../src/shared/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 it('allocates a registered farm sensor against the proposed line', async () => {

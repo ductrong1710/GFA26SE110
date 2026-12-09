@@ -1,9 +1,9 @@
-import { displayStatus } from '../../utils/vietnamese.js'
+import { displayStatus } from '../../shared/utils/vietnamese.js'
 import { collectionAttempts } from './collectionAttempts.js'
 import { missionWaypoints } from './missionWaypoints.js'
 import { MOCK_NOW, offsetMinutes } from './scenario.js'
 import { missionPlanProgress, waypointPosition, availableUavs, availableGateways, validateMissionPlan } from './missionPlanning.js'
-import { hasPermission, PERMISSIONS } from '../../config/permissions.js'
+import { hasPermission, PERMISSIONS } from '../../app/config/permissions.js'
 
 const terminal = ['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED']
 export const supportsTelemetry = (uav) => Boolean(uav?.supports_telemetry ?? uav?.telemetrySupport)

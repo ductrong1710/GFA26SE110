@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import InstallationReports from '../src/components/app/InstallationReports'
-import { api } from '../src/services/api'
+import InstallationReports from '../src/features/installations/components/InstallationReports'
+import { api } from '../src/shared/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 it.each([

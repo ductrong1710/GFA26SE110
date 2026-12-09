@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import ServicePlan from '../src/components/app/ServicePlan'
-import { api } from '../src/services/api'
+import ServicePlan from '../src/features/service-jobs/components/ServicePlan'
+import { api } from '../src/shared/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 const job = { id: 8, revision: 4, status: 'IN_PROGRESS' }

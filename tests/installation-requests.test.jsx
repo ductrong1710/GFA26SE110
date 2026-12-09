@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import InstallationRequestsPage, { InstallationRequestDetailPage, LegacyInstallationDossiersPage } from '../src/pages/app/InstallationRequestsPage'
-import { api } from '../src/services/api'
+import InstallationRequestsPage, { InstallationRequestDetailPage, LegacyInstallationDossiersPage } from '../src/features/installations/pages/InstallationRequestsPage'
+import { api } from '../src/shared/api'
 
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: () => true }) }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ can: () => true }) }))
 beforeEach(() => vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function render(path = '/app/installation-requests') {

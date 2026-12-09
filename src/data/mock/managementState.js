@@ -2,8 +2,8 @@ import { users } from './users.js'
 import { alerts } from './alerts.js'
 import { sensorTypes } from './sensorTypes.js'
 import { sensorChannels } from './sensorChannels.js'
-import { HUMAN_ROLES } from '../../config/roles.js'
-import { hasPermission, PERMISSIONS } from '../../config/permissions.js'
+import { HUMAN_ROLES } from '../../app/config/roles.js'
+import { hasPermission, PERMISSIONS } from '../../app/config/permissions.js'
 import { MOCK_NOW, offsetMinutes } from './scenario.js'
 
 export function createManagementState() {

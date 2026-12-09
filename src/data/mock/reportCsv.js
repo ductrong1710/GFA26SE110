@@ -1,4 +1,4 @@
-import { canExportReport } from '../../config/reports.js'
+import { canExportReport } from '../../features/reports/constants/reports.js'
 
 // Quote all fields and neutralize spreadsheet formula prefixes in user-entered text.
 export function csvCell(value) {

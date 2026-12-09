@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import InstallationReportForm from '../src/components/app/InstallationReportForm'
-import { api } from '../src/services/api'
+import InstallationReportForm from '../src/features/installations/components/InstallationReportForm'
+import { api } from '../src/shared/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 it('reports only allocated devices with explicit checks and current revision', async () => {

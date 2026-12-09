@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import ProposalPanel from '../src/components/app/ProposalPanel'
-import { api } from '../src/services/api'
+import ProposalPanel from '../src/features/consultations/components/ProposalPanel'
+import { api } from '../src/shared/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 

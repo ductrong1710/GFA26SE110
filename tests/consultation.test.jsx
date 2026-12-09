@@ -1,14 +1,14 @@
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render as renderComponent, screen, waitFor, within } from '@testing-library/react'
-import ConsultationPage from '../src/pages/ConsultationPage'
-import SiteVisitPanel from '../src/components/app/SiteVisitPanel'
-import { api } from '../src/services/api/index.js'
+import ConsultationPage from '../src/features/public/pages/ConsultationPage'
+import SiteVisitPanel from '../src/features/consultations/components/SiteVisitPanel'
+import { api } from '../src/shared/api/index.js'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import ConsultationsPage, { ConsultationDetailPage } from '../src/pages/app/ConsultationsPage'
-import HeroSection from '../src/components/HeroSection'
-import { useAuth } from '../src/context/AuthContext'
-vi.mock('../src/context/AuthContext', () => ({ useAuth: vi.fn(() => ({ user: { id: 4 }, can: permission => ['consultations.manage', 'consultations.view'].includes(permission) })) }))
-vi.mock('../src/components/app/SiteVisitRouteMap', () => ({
+import ConsultationsPage, { ConsultationDetailPage } from '../src/features/consultations/pages/ConsultationsPage'
+import HeroSection from '../src/features/public/components/HeroSection'
+import { useAuth } from '../src/app/providers/AuthContext'
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: vi.fn(() => ({ user: { id: 4 }, can: permission => ['consultations.manage', 'consultations.view'].includes(permission) })) }))
+vi.mock('../src/features/consultations/components/SiteVisitRouteMap', () => ({
   default: ({ onConfirm, onAddressResolved }) => onConfirm && <button type="button" onClick={() => {
     const point = { latitude: 10.3, longitude: 106.3 }
     onConfirm(point)

@@ -1,14 +1,14 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
-import { AuthContext } from '../src/context/AuthContext'
-import { ROLES } from '../src/config/roles'
-import { hasBackendPermission } from '../src/config/backendPermissions'
-import ApiOperationsProvider from '../src/context/ApiOperationsProvider'
-import CreateMissionPage from '../src/pages/app/CreateMissionPage'
-import MissionDetailPage from '../src/pages/app/MissionDetailPage'
-import MissionsPage from '../src/pages/app/MissionsPage'
-import { api } from '../src/services/api'
+import { AuthContext } from '../src/app/providers/AuthContext'
+import { ROLES } from '../src/app/config/roles'
+import { hasBackendPermission } from '../src/app/config/backendPermissions'
+import ApiOperationsProvider from '../src/app/providers/ApiOperationsProvider'
+import CreateMissionPage from '../src/features/missions/pages/CreateMissionPage'
+import MissionDetailPage from '../src/features/missions/pages/MissionDetailPage'
+import MissionsPage from '../src/features/missions/pages/MissionsPage'
+import { api } from '../src/shared/api'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 const workspace = { farms: [{ id: 1, name: 'Rice farm' }], zones: [{ id: 3, farmId: 1, name: 'North' }] }

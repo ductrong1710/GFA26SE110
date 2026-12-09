@@ -1,5 +1,5 @@
-import { getReportTypes } from '../../config/reports.js'
-import { ROLES } from '../../config/roles.js'
+import { getReportTypes } from '../../features/reports/constants/reports.js'
+import { ROLES } from '../../app/config/roles.js'
 import { selectAnalytics, analyticsTypes, compareZoneAnalytics, validateAnalyticsRange, parseAnalyticsTime } from './sensorAnalytics.js'
 import { collectionAttempts } from './collectionAttempts.js'
 import { MOCK_NOW } from './scenario.js'

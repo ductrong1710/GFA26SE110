@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { ManagementContext } from '../src/context/ManagementContext'
-import UsersPage from '../src/pages/app/UsersPage'
+import { ManagementContext } from '../src/app/providers/ManagementContext'
+import UsersPage from '../src/features/users/pages/UsersPage'
 
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ activeRole: 'ADMINISTRATOR', canAny: () => true }) }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ activeRole: 'ADMINISTRATOR', canAny: () => true }) }))
 
 afterEach(() => {
   cleanup()

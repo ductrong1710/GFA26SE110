@@ -182,7 +182,7 @@ async function main() {
     await page.waitForURL('**/dang-nhap')
     check(true, 'Guest redirect')
     await page.evaluate(() => localStorage.setItem('smartfarm-mock-session', JSON.stringify({ id: 1, activeRole: 'ADMINISTRATOR' })))
-    await page.route('**/src/pages/app/ReportsPage.jsx', (route) => route.abort())
+    await page.route('**/src/features/reports/pages/ReportsPage.jsx', (route) => route.abort())
     await page.goto(base + '/app/reports')
     await page.getByText('Unable to display this page', { exact: true }).waitFor()
     check(await page.locator('#app-sidebar').isVisible(), 'Failed page keeps navigation available')

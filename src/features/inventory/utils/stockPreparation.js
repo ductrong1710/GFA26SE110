@@ -1,0 +1,30 @@
+export const stockReportLabels = { Draft: 'Bản nháp', Pending: 'Chờ duyệt xuất kho', Returned: 'Cần chỉnh sửa', Approved: 'Đã xuất kho',
+  QuantityPending: 'Chờ duyệt số lượng', QuantityApproved: 'Đã duyệt số lượng', QuantityReturned: 'Cần sửa số lượng' }
+
+export const status = value => stockReportLabels[value] ?? 'Chưa gửi'
+
+export const fieldKey = (entry, index) => (entry.proposalLineId ?? 'spare-' + entry.typeId) + ':' + index
+
+export function quantityRows(view, stockVerified) {
+  const types = new Map(view.types.map(type => [type.id, type]))
+  const requirements = Map.groupBy(view.requirements, line => line.typeId)
+  return Array.from(requirements, ([id, lines]) => {
+    const type = types.get(id)
+    const available = stockVerified && Number.isSafeInteger(type?.available) && type.available >= 0 ? type.available : null
+    return {
+      id, lines, name: type?.name || lines[0].name, sku: type?.sku || lines[0].sku,
+      main: lines.reduce((sum, line) => sum + line.quantity, 0),
+      available, maximum: available == null ? null : Math.min(1000, available),
+    }
+  })
+}
+
+export function quantityError(row, entry) {
+  const quantity = entry?.quantity ?? 0
+  if (row.maximum == null) return 'Chưa xác định tồn kho'
+  if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > row.maximum)
+    return 'Điều chỉnh số lượng dự phòng về từ 0 đến ' + row.maximum + '.'
+  return ''
+}
+
+export const stockScope = line => line.equipmentScope === 'FARM' ? 'Dùng chung toàn Farm' : line.zoneName || 'Zone chưa có tên'

@@ -1,10 +1,10 @@
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
-import RentalDepositPaymentPage from '../src/pages/app/RentalDepositPaymentPage'
-import { api } from '../src/services/api'
+import RentalDepositPaymentPage from '../src/features/payments/pages/RentalDepositPaymentPage'
+import { api } from '../src/shared/api'
 
-vi.mock('../src/context/AuthContext', () => ({
+vi.mock('../src/app/providers/AuthContext', () => ({
   useAuth: () => ({ activeRole: 'FarmAdministrator', canAny: () => true }),
 }))
 

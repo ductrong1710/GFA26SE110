@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyMissionPlan, validateMissionPlan, planFromMission, availableGateways } from '../src/services/api/planning.js'
-import { missionRequest, missionView } from '../src/services/api/adapters.js'
-import { allowedMissionStatuses } from '../src/services/api/monitoring.js'
+import { emptyMissionPlan, validateMissionPlan, planFromMission, availableGateways } from '../src/features/missions/api/planning.js'
+import { missionRequest, missionView } from '../src/shared/api/adapters.js'
+import { allowedMissionStatuses } from '../src/features/monitoring/api/monitoring.js'
 
 const rental = { farmId: 1, status: 'ACTIVE', startAt: '2020-01-01T00:00:00Z', endAt: '2099-01-01T00:00:00Z' }
 const state = { uavs: [], missions: [], gateways: [{ id: 4, gatewayType: 'UAV_GATEWAY', isActive: true, uavId: 99, rental }],

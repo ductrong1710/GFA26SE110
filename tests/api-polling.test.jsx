@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { useApiQuery } from '../src/services/api/useApiQuery'
+import { useApiQuery } from '../src/shared/hooks/useApiQuery'
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
 

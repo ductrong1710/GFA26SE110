@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
-import ServiceMaterialRequests from '../src/components/app/ServiceMaterialRequests'
-import { validateDraft } from '../src/components/app/serviceMaterialDraft'
-import { api } from '../src/services/api'
+import ServiceMaterialRequests from '../src/features/service-jobs/components/ServiceMaterialRequests'
+import { validateDraft } from '../src/features/service-jobs/utils/serviceMaterialDraft'
+import { api } from '../src/shared/api'
 
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ activeRole: 'Technician', canAny: () => true }) }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ activeRole: 'Technician', canAny: () => true }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 test.each([

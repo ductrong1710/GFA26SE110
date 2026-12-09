@@ -1,0 +1,403 @@
+/* Smart Farm split-screen sign-in and registration */
+.account-screen { min-height: 100vh; display: grid; grid-template-columns: minmax(430px, .92fr) minmax(480px, 1.08fr); background: #fff; }
+.account-form-panel { min-height: 100vh; padding: 32px clamp(34px, 6vw, 92px) 24px; display: flex; flex-direction: column; justify-content: space-between; }
+.account-brand { width: fit-content; display: inline-flex; align-items: center; gap: 9px; color: #142019; font-size: 22px; font-weight: 650; letter-spacing: -.045em; text-decoration: none; }
+.account-brand .wordmark-mark { width: 26px; height: 26px; }
+.account-brand .wordmark-mark i { background: #176346; }
+.account-form-content { width: min(410px, 100%); margin: 50px auto; }
+.account-tabs { width: fit-content; margin-bottom: 35px; padding: 4px; border: 1px solid #e5ebe4; border-radius: 30px; display: flex; gap: 3px; background: #f7f9f6; }
+.account-tabs a { min-width: 112px; padding: 10px 15px; border-radius: 24px; color: #68736a; font-size: 13px; font-weight: 600; text-align: center; text-decoration: none; transition: color .2s ease, background .2s ease, box-shadow .2s ease; }
+.account-tabs a.is-active { color: #fff; background: #176346; box-shadow: 0 3px 10px rgba(23,99,70,.18); }
+.account-form-content > .eyebrow { color: #548066; font-size: 10px; letter-spacing: .11em; }
+.account-form-content h1 { margin: 12px 0 9px; color: #18231b; font-size: clamp(32px, 3vw, 42px); font-weight: 600; letter-spacing: -.055em; line-height: 1.08; }
+.account-intro { margin: 0 0 27px; color: #737d74; font-size: 14px; line-height: 1.65; }
+.account-form-content form { display: grid; gap: 17px; }
+.account-form-content form label { display: grid; gap: 8px; color: #303d33; font-size: 13px; font-weight: 600; }
+.account-form-content form input { width: 100%; min-height: 49px; padding: 0 14px; border: 1px solid #dfe6de; border-radius: 8px; outline: none; color: #202b22; background: #fff; font: inherit; font-size: 14px; transition: border-color .18s ease, box-shadow .18s ease; }
+.account-form-content form input::placeholder { color: #a0a9a1; }
+.account-form-content form input:focus { border-color: #176346; box-shadow: 0 0 0 3px rgba(23,99,70,.1); }
+.account-forgot { margin-top: -6px; justify-self: end; color: #176346; font-size: 12px; font-weight: 600; text-decoration: none; }
+#root .account-form-content .account-submit { min-height: 50px; margin-top: 4px; padding: 0 18px; border: 0; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 10px; color: #fff; background: #176346; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .2s ease, transform .2s ease; }
+#root .account-form-content .account-submit:hover { background: #123e2c; transform: translateY(-1px); }
+.account-switch { margin: 22px 0 0; color: #737d74; font-size: 13px; text-align: center; }
+.account-switch a, .account-back { color: #176346; font-weight: 600; text-decoration: none; }
+.account-back { margin-top: 20px; display: inline-block; font-size: 13px; }
+.account-brand-group { width: fit-content; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.account-home-link { width: fit-content; margin: 0; padding: 6px 11px; border: 1px solid #dfe6de; border-radius: 999px; display: inline-flex; align-items: center; color: #176346; background: #fff; font-size: 12px; font-weight: 600; text-decoration: none; transition: color .18s ease, background .18s ease, border-color .18s ease; }
+.account-home-link:hover { color: #fff; border-color: #176346; background: #176346; }
+.account-legal { color: #9aa39b; font-size: 11px; }
+.account-message { margin: 15px 0 0; padding: 11px 13px; border: 1px solid #dce9df; border-radius: 8px; color: #176346; background: #f3f8f3; font-size: 12px; line-height: 1.5; }
+.account-visual { min-height: 100vh; padding: clamp(30px, 5vw, 68px); position: relative; overflow: hidden; order: 1; display: flex; align-items: flex-end; color: #fff; background-color: #315b42; background-position: center; background-size: cover; }
+.account-screen--register .account-visual { order: -1; }
+.account-screen--register .account-form-panel { order: 1; }
+.account-visual-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(12,31,20,.08) 10%, rgba(12,31,20,.22) 44%, rgba(12,31,20,.83) 100%), linear-gradient(90deg, rgba(12,31,20,.1), transparent 60%); }
+.account-visual-caption { max-width: 500px; position: relative; z-index: 2; }
+.account-visual-caption .eyebrow { color: #d7eadc; font-size: 10px; letter-spacing: .13em; }
+.account-visual-caption h2 { margin: 13px 0 12px; color: #fff; font-size: clamp(32px, 4vw, 52px); font-weight: 500; letter-spacing: -.05em; line-height: 1.06; }
+.account-visual-caption > p { max-width: 440px; margin: 0; color: rgba(255,255,255,.8); font-size: 14px; line-height: 1.7; }
+.account-visual-status { margin-top: 22px; display: flex; align-items: center; gap: 8px; color: #e3f3e7; font-size: 10px; font-weight: 600; letter-spacing: .1em; }
+.account-visual-status i { width: 7px; height: 7px; border-radius: 50%; background: #b9ef89; box-shadow: 0 0 0 5px rgba(185,239,137,.15); }
+.account-drone-mark { width: 74px; height: 74px; position: absolute; top: 28%; left: 57%; z-index: 1; border: 1px solid rgba(255,255,255,.48); border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(23,99,70,.64); box-shadow: 0 0 0 12px rgba(255,255,255,.08), 0 12px 38px rgba(0,0,0,.2); backdrop-filter: blur(6px); animation: account-float 4s ease-in-out infinite; }
+.account-signal-ring { width: 115px; height: 115px; position: absolute; border: 1px solid rgba(223,247,227,.43); border-radius: 50%; animation: account-pulse 2.8s ease-out infinite; }
+.account-signal { padding: 10px 13px; position: absolute; z-index: 2; border: 1px solid rgba(255,255,255,.38); border-radius: 10px; display: flex; align-items: center; gap: 10px; color: #eaf4ec; background: rgba(16,54,35,.68); box-shadow: 0 10px 30px rgba(0,0,0,.15); backdrop-filter: blur(9px); }
+.account-signal span { display: grid; gap: 2px; font-size: 10px; }.account-signal strong { color: #fff; font-size: 12px; }
+.account-signal--one { top: 17%; left: 12%; }.account-signal--two { top: 48%; right: 10%; }
+.account-screen--register .account-drone-mark { left: 48%; }
+@keyframes account-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+@keyframes account-pulse { 0% { transform: scale(.7); opacity: .8; } 100% { transform: scale(1.35); opacity: 0; } }
+@media (max-width: 900px) { .account-screen { grid-template-columns: minmax(350px, .95fr) minmax(340px, 1.05fr); }.account-form-panel { padding-inline: 30px; }.account-visual { padding: 34px; }.account-signal--two { right: 5%; } }
+@media (max-width: 680px) {
+  .account-screen { min-height: 100dvh; grid-template-columns: 1fr; }
+  .account-form-panel { min-height: 100dvh; padding: 21px 24px 18px; }
+  .account-form-content { margin: 40px auto; }
+  .account-tabs { margin-bottom: 27px; }
+  .account-visual, .account-screen--register .account-visual { min-height: 390px; max-height: 46dvh; padding: 24px; order: -1; }
+  .account-screen--login .account-visual { order: 1; }
+  .account-screen--register .account-form-panel { order: 1; }
+  .account-screen--login .account-form-panel { order: 0; }
+  .account-visual-caption h2 { font-size: 34px; }
+  .account-visual-caption > p { font-size: 12px; }
+  .account-drone-mark { top: 19%; left: 56%; transform: scale(.85); }
+  .account-signal--one { top: 10%; left: 7%; }.account-signal--two { top: 37%; right: 5%; }
+  .account-legal { font-size: 10px; }
+}
+/* Use the supplied UAV farm image and keep auth views within the viewport. */
+.account-screen { width: 100%; height: 100svh; min-height: 560px; overflow: hidden; grid-template-columns: minmax(420px, .92fr) minmax(460px, 1.08fr); }
+.account-form-panel { height: 100%; min-height: 0; overflow: hidden; padding: 24px clamp(32px, 5.3vw, 82px) 18px; }
+.account-form-content { margin: 12px auto; }
+.account-tabs button { min-width: 112px; padding: 10px 15px; border: 0; border-radius: 24px; color: #68736a; background: transparent; font: inherit; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; transition: color .25s ease, background .25s ease, box-shadow .25s ease; }
+.account-tabs button.is-active { color: #fff; background: #176346; box-shadow: 0 3px 10px rgba(23,99,70,.18); }
+.account-tabs a { display: none; }
+.account-switch button { padding: 0; border: 0; color: #176346; background: none; font: inherit; font-weight: 600; cursor: pointer; }
+.account-switch { margin: 15px 0 0; }
+.account-back { margin-top: 13px; }
+.account-visual { height: 100%; min-height: 0; padding: 0; background: #e8efe8; animation: account-image-in-right .45s ease both; }
+.account-visual img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: center; }
+.account-screen--register .account-visual { animation-name: account-image-in-left; }
+.account-form-content h1 { animation: account-copy-in .32s ease both; }
+@keyframes account-image-in-right { from { opacity: .5; transform: translateX(18px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes account-image-in-left { from { opacity: .5; transform: translateX(-18px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes account-copy-in { from { opacity: .45; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 900px) and (min-width: 681px) {
+  .account-screen { grid-template-columns: minmax(360px, .98fr) minmax(330px, 1.02fr); }
+  .account-form-panel { padding-inline: 26px; }
+  .account-form-content { width: min(390px, 100%); }
+}
+@media (max-width: 680px) {
+  .account-screen { height: 100svh; min-height: 560px; grid-template-columns: minmax(0, 1fr); grid-template-rows: 25svh minmax(0, 75svh); }
+  .account-visual, .account-screen--register .account-visual, .account-screen--login .account-visual { min-height: 0; max-height: none; height: auto; grid-row: 1; order: -1; }
+  .account-visual img { object-position: center 42%; }
+  .account-form-panel, .account-screen--register .account-form-panel, .account-screen--login .account-form-panel { height: auto; min-height: 0; grid-row: 2; order: 1; padding: 13px 22px 10px; }
+  .account-form-content { width: min(430px, 100%); margin: 8px auto; }
+  .account-tabs { margin-bottom: 15px; }
+  .account-tabs button { min-width: 100px; padding-block: 8px; }
+  .account-form-content h1 { margin: 6px 0 4px; font-size: 28px; }
+  .account-intro { margin-bottom: 14px; font-size: 12px; line-height: 1.4; }
+  .account-form-content form { gap: 10px; }
+  .account-form-content form label { gap: 5px; font-size: 12px; }
+  .account-form-content form input { min-height: 41px; }
+  #root .account-form-content .account-submit { min-height: 44px; }
+  .account-switch { margin-top: 11px; font-size: 12px; }
+  .account-back { margin-top: 9px; font-size: 12px; }
+  .account-legal { display: none; }
+}
+@media (max-height: 680px) {
+  .account-form-panel { padding-block: 14px 10px; }
+  .account-form-content { margin-block: 5px; }
+  .account-tabs { margin-bottom: 14px; }
+  .account-intro { margin-bottom: 14px; }
+  .account-form-content form { gap: 11px; }
+  .account-form-content form input { min-height: 42px; }
+  .account-switch { margin-top: 10px; }
+  .account-back, .account-legal { display: none; }
+}
+@media (max-width: 680px) and (max-height: 680px) {
+  .account-screen { grid-template-rows: 20svh minmax(0, 80svh); }
+  .account-brand { font-size: 19px; }
+  .account-form-content h1 { font-size: 24px; }
+  .account-intro { display: none; }
+  .account-tabs { margin-bottom: 10px; }
+  .account-form-content form { gap: 8px; }
+  .account-form-content form input { min-height: 37px; }
+  #root .account-form-content .account-submit { min-height: 40px; }
+}
+/* Double-slider transition between the login and registration panels. */
+.account-screen--register .account-visual { animation: account-slide-in-from-right .62s cubic-bezier(.22,.72,.18,1) both; }
+.account-screen--login .account-visual { animation: account-slide-in-from-left .62s cubic-bezier(.22,.72,.18,1) both; }
+.account-screen--register .account-form-panel { animation: account-form-in-from-left .62s cubic-bezier(.22,.72,.18,1) both; }
+.account-screen--login .account-form-panel { animation: account-form-in-from-right .62s cubic-bezier(.22,.72,.18,1) both; }
+@keyframes account-slide-in-from-right { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes account-slide-in-from-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes account-form-in-from-left { from { transform: translateX(-18%); opacity: .72; } to { transform: translateX(0); opacity: 1; } }
+@keyframes account-form-in-from-right { from { transform: translateX(18%); opacity: .72; } to { transform: translateX(0); opacity: 1; } }
+@media (max-width: 680px) {
+  .account-screen--register .account-visual, .account-screen--login .account-visual { animation: account-mobile-fade .4s ease both; }
+  .account-screen--register .account-form-panel, .account-screen--login .account-form-panel { animation: account-mobile-fade .4s ease both; }
+}
+@keyframes account-mobile-fade { from { opacity: .55; } to { opacity: 1; } }
+/* Auth action buttons follow the reference's outlined switch + rounded submit style. */
+.account-tabs { padding: 0; border: 0; border-radius: 0; gap: 10px; background: transparent; }
+.account-tabs button { min-width: 108px; padding: 9px 18px; border: 1px solid #176346; border-radius: 999px; color: #176346; background: transparent; }
+.account-tabs button.is-active { border-color: #176346; color: #fff; background: #176346; box-shadow: none; }
+.account-tabs button:not(.is-active):hover { color: #176346; background: rgba(23,99,70,.08); }
+#root .account-form-content .account-submit { min-height: 48px; border-radius: 999px; }
+.account-visual { position: relative; }
+.account-visual::after { content: ''; position: absolute; inset: 46% 0 0; background: linear-gradient(180deg, transparent, rgba(12,42,27,.72)); pointer-events: none; }
+.account-visual-content { position: absolute; z-index: 2; right: clamp(24px, 6%, 70px); bottom: clamp(25px, 7%, 70px); left: clamp(24px, 6%, 70px); color: #fff; animation: account-copy-in .4s ease both; }
+.account-visual-content .eyebrow { color: rgba(255,255,255,.82); font-size: 10px; letter-spacing: .13em; }
+.account-visual-content h2 { margin: 10px 0 7px; color: #fff; font-size: clamp(27px, 3vw, 40px); font-weight: 600; letter-spacing: -.045em; line-height: 1.08; text-shadow: 0 2px 16px rgba(0,0,0,.18); }
+.account-visual-content p { max-width: 420px; margin: 0 0 17px; color: rgba(255,255,255,.92); font-size: 13px; line-height: 1.55; }
+.account-visual-content button { min-width: 142px; min-height: 42px; padding: 0 22px; border: 1px solid rgba(255,255,255,.9); border-radius: 999px; color: #176346; background: rgba(255,255,255,.94); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: background .2s ease, transform .2s ease; }
+.account-visual-content button:hover { background: #fff; transform: translateY(-2px); }
+@media (max-width: 680px) {
+  .account-tabs { margin-bottom: 12px; }
+  .account-visual::after { inset: 30% 0 0; }
+  .account-visual-content { right: 16px; bottom: 12px; left: 16px; }
+  .account-visual-content .eyebrow { font-size: 8px; }
+  .account-visual-content h2 { margin: 3px 0; font-size: 19px; }
+  .account-visual-content p { max-width: 290px; margin-bottom: 7px; font-size: 10px; }
+  .account-visual-content button { min-width: 98px; min-height: 30px; padding-inline: 14px; font-size: 11px; }
+}
+@media (max-width: 680px) and (max-height: 680px) {
+  .account-visual-content .eyebrow, .account-visual-content p { display: none; }
+  .account-visual-content button { min-height: 28px; }
+}
+/* Auth layout ratio and minimalist underline fields from the supplied reference. */
+.account-screen { grid-template-columns: 40% 60%; }
+.account-screen--register { grid-template-columns: 60% 40%; }
+.account-form-panel { min-width: 0; }
+.account-form-content { width: min(430px, 100%); }
+.account-form-content form { gap: 17px; }
+.account-form-content form label { gap: 3px; color: #303a32; font-size: 12px; font-weight: 400; }
+.account-form-content form input { min-height: 39px; padding: 2px 0 7px; border: 0; border-bottom: 1px solid #d2d9d3; border-radius: 0; color: #1e2720; background: transparent; font-size: 14px; box-shadow: none; }
+.account-form-content form input:focus { border-bottom-color: #176346; box-shadow: 0 1px 0 #176346; }
+.account-form-content form input::placeholder { color: #7b847d; opacity: 1; }
+@media (max-width: 900px) and (min-width: 681px) {
+  .account-screen { grid-template-columns: 40% 60%; }
+  .account-screen--register { grid-template-columns: 60% 40%; }
+  .account-form-panel { padding-inline: 24px; }
+  .account-form-content { width: 100%; }
+}
+/* Inset the complete auth card inside a calm Smart Farm backdrop. */
+.account-screen { width: 100%; height: 100svh; min-height: 560px; padding: 32px; display: grid; place-items: center; overflow: hidden; background: radial-gradient(ellipse at 20% 15%, #24553f 0%, #123e2c 46%, #0c2a1d 100%); }
+.account-card { width: min(1280px, 100%); height: min(820px, calc(100svh - 64px)); min-height: 560px; display: grid; grid-template-columns: 40% 60%; overflow: hidden; border: 1px solid rgba(255,255,255,.55); border-radius: 22px; background: #fff; box-shadow: 0 28px 80px rgba(0,0,0,.28); }
+.account-screen--register .account-card { grid-template-columns: 60% 40%; }
+.account-card .account-form-panel, .account-card .account-visual { height: 100%; min-height: 0; }
+.account-card .account-form-panel { padding: 24px clamp(28px, 4vw, 64px) 18px; }
+.account-card .account-visual { padding: 0; }
+@media (max-width: 900px) and (min-width: 681px) {
+  .account-screen { padding: 22px; }
+  .account-card { height: calc(100svh - 44px); min-height: 540px; border-radius: 18px; }
+  .account-screen--register .account-card { grid-template-columns: 60% 40%; }
+  .account-card .account-form-panel { padding-inline: 24px; }
+}
+@media (max-width: 680px) {
+  .account-screen { width: 100%; height: 100svh; min-height: 0; padding: 12px; }
+  .account-card, .account-screen--register .account-card { width: 100%; height: 100%; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: 25svh minmax(0, 75svh); border-radius: 16px; }
+  .account-card .account-visual, .account-screen--register .account-visual, .account-screen--login .account-visual { height: auto; min-height: 0; max-height: none; grid-column: 1; grid-row: 1; order: 0; }
+  .account-card .account-form-panel, .account-screen--register .account-form-panel, .account-screen--login .account-form-panel { height: auto; min-height: 0; grid-column: 1; grid-row: 2; order: 0; padding: 13px 22px 10px; }
+}
+@media (max-width: 680px) and (max-height: 680px) {
+  .account-screen { padding: 8px; }
+  .account-card, .account-screen--register .account-card { grid-template-rows: 20svh minmax(0, 80svh); border-radius: 13px; }
+}
+/* Keep the backdrop as one centered stage; apply the 40/60 split only inside the card. */
+.account-screen.account-screen--login, .account-screen.account-screen--register { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.account-card { width: min(1280px, 100%); margin-inline: auto; }
+.account-card .account-form-panel { padding-inline: clamp(24px, 2.4vw, 40px); }
+.account-card > .account-visual { padding: 0; }
+.account-card .account-form-content { width: min(430px, 100%); }
+@media (max-width: 900px) and (min-width: 681px) {
+  .account-screen.account-screen--login, .account-screen.account-screen--register { grid-template-columns: minmax(0, 1fr); }
+  .account-card .account-form-panel { padding-inline: 25px; }
+}
+@media (max-width: 680px) {
+  .account-screen.account-screen--login, .account-screen.account-screen--register { grid-template-columns: minmax(0, 1fr); }
+  .account-card, .account-screen--register .account-card { width: 100%; margin: 0; }
+}
+/* Remove the outer backdrop and card frame; retain the split auth layout. */
+.account-screen { width: 100%; height: 100svh; min-height: 0; padding: 0; background: #fff; }
+.account-card { width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
+@media (max-width: 900px) and (min-width: 681px) {
+  .account-screen { padding: 0; }
+  .account-card { height: 100%; min-height: 0; border-radius: 0; }
+}
+@media (max-width: 680px) {
+  .account-screen { padding: 0; }
+  .account-card, .account-screen--register .account-card { width: 100%; height: 100%; min-height: 0; border-radius: 0; }
+}
+/* Rounded auth card on a white page background. */
+.account-screen { padding: 20px; background: #fff; }
+.account-card { width: 100%; height: calc(100% - 0px); border: 1px solid #e7ece7; border-radius: 22px; box-shadow: 0 12px 34px rgba(19,55,34,.08); }
+@media (max-width: 900px) and (min-width: 681px) { .account-screen { padding: 16px; }.account-card { border-radius: 18px; } }
+@media (max-width: 680px) { .account-screen { padding: 10px; }.account-card, .account-screen--register .account-card { border: 1px solid #e7ece7; border-radius: 16px; } }
+/* Round the photo pane itself while keeping the image edge-to-edge. */
+.account-card > .account-visual { overflow: hidden; border-radius: 18px; }
+.account-card > .account-visual img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+@media (max-width: 680px) { .account-card > .account-visual { border-radius: 14px; } }
+/* Round only the outside corners of the image pane; keep the form divider square. */
+.account-screen--login .account-card > .account-visual { border-radius: 0 21px 21px 0; }
+.account-screen--register .account-card > .account-visual { border-radius: 21px 0 0 21px; }
+@media (max-width: 680px) {
+  .account-screen--login .account-card > .account-visual,
+  .account-screen--register .account-card > .account-visual { border-radius: 15px 15px 0 0; }
+}
+/* Remove inherited account-card padding so the photo fills its complete grid pane. */
+.account-card { padding: 0; gap: 0; }
+.account-card > .account-visual { margin: 0; padding: 0; }
+.account-card > .account-visual img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Center the auth form in its white panel while keeping the brand at the top. */
+.account-card .account-form-panel { position: relative; display: flex; align-items: center; justify-content: center; }
+.account-card .account-brand-group { position: absolute; top: 28px; left: clamp(24px, 2.4vw, 40px); z-index: 2; gap: 10px; }
+.account-card .account-brand { position: static; }
+.account-card .account-form-content { width: min(430px, calc(100% - 48px)); margin: 0 auto; }
+@media (max-width: 900px) and (min-width: 681px) {
+  .account-card .account-brand-group { top: 22px; left: 25px; }
+  .account-card .account-form-content { width: calc(100% - 42px); }
+}
+@media (max-width: 680px) {
+  .account-card .account-form-panel { align-items: center; justify-content: center; padding: 55px 20px 15px; }
+  .account-card .account-brand-group { top: 14px; left: 20px; }
+  .account-card .account-form-content { width: min(430px, 100%); margin: 0 auto; }
+}
+/* Registration fields and distinct user/engineer actions. */
+.account-form-content form.account-form--register { gap: 12px; }
+.account-register-actions { margin-top: 2px; display: grid; gap: 10px; }
+.account-register-actions .account-submit { width: 100%; min-height: 44px; padding-inline: 14px; font-size: 13px; }
+#root .account-register-actions .account-submit--engineer { border: 1px solid #176346; color: #176346; background: #fff; }
+#root .account-register-actions .account-submit--engineer:hover { color: #123e2c; background: #f1f6f1; }
+.account-form--register label { min-width: 0; }
+.account-form--register input { width: 100%; }
+@media (max-width: 680px) {
+  .account-form-content form.account-form--register { gap: 8px; }
+  .account-register-actions { gap: 7px; }
+  .account-register-actions .account-submit { min-height: 38px; font-size: 12px; }
+}
+@media (max-width: 680px) and (max-height: 680px) {
+  .account-form--register label { gap: 2px; }
+  .account-form--register input { min-height: 32px; }
+  .account-register-actions .account-submit { min-height: 34px; }
+}
+/* Account type selection */
+.account-type-picker > p { margin: 7px 0 22px; color: #718075; font-size: 13px; line-height: 1.5; }
+.account-type-picker h1 { margin-top: 7px; font-size: clamp(27px, 2.6vw, 36px); }
+.account-type-option { width: 100%; min-height: 74px; margin-top: 12px; padding: 11px 13px; border: 1px solid #e1e8e1; border-radius: 10px; display: grid; grid-template-columns: 38px minmax(0,1fr) 20px; align-items: center; gap: 12px; color: #26352a; background: #fff; text-align: left; cursor: pointer; transition: border-color .2s ease, background .2s ease, transform .2s ease; }
+.account-type-option:hover { transform: translateY(-2px); border-color: #176346; background: #f8fbf8; }
+.account-type-symbol { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: #176346; background: #eaf2eb; font-size: 14px; font-weight: 700; }
+.account-type-option > span:nth-child(2) { min-width: 0; display: grid; gap: 4px; }.account-type-option strong { font-size: 13px; }.account-type-option small { color: #778178; font-size: 11px; line-height: 1.3; }.account-type-option i { color: #176346; font-size: 18px; font-style: normal; }
+.account-step-back { margin: 0 0 8px; padding: 0; border: 0; color: #176346; background: none; font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
+/* Engineer registration wizard */
+.engineer-wizard { width: min(490px, 100%); max-height: 100%; overflow: auto; scrollbar-width: thin; scrollbar-color: #cad6ca transparent; }
+.engineer-progress { margin: 3px 0 13px; display: grid; grid-template-columns: repeat(3,1fr); }
+.engineer-progress > span { min-width: 0; position: relative; display: flex; align-items: center; gap: 6px; color: #89938a; font-size: 10px; }
+.engineer-progress > span:not(:last-child)::after { content: ''; height: 1px; margin: 0 6px; flex: 1; background: #dfe6de; }
+.engineer-progress > span.is-active:not(:last-child)::after { background: #176346; }
+.engineer-progress i { width: 22px; height: 22px; flex: 0 0 auto; border: 1px solid #d7e0d7; border-radius: 50%; display: grid; place-items: center; color: #758076; background: #fff; font-size: 10px; font-style: normal; }
+.engineer-progress .is-active i { border-color: #176346; color: #fff; background: #176346; }
+.engineer-progress .is-active b { color: #176346; }
+.engineer-progress b { overflow: hidden; font-size: 10px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.engineer-step-form { display: grid; gap: 9px; }
+.engineer-step-form h1 { margin: 0 0 2px; font-size: clamp(24px, 2.4vw, 31px); }
+.engineer-step-form > label { gap: 2px !important; font-size: 11px !important; }
+.engineer-step-form > label > input, .engineer-step-form select, .engineer-step-form textarea { min-height: 34px !important; padding: 3px 0 5px !important; border: 0 !important; border-bottom: 1px solid #d2d9d3 !important; border-radius: 0 !important; outline: 0; color: #253229; background: transparent; font: inherit; font-size: 12px !important; }
+.engineer-step-form select:focus, .engineer-step-form textarea:focus, .engineer-step-form > label > input:focus { border-bottom-color: #176346 !important; box-shadow: 0 1px 0 #176346 !important; }
+.engineer-step-form textarea { min-height: 46px !important; resize: vertical; }
+.engineer-step-form--expertise { gap: 8px; }
+.engineer-fieldset { min-width: 0; margin: 1px 0; padding: 0; border: 0; }
+.engineer-fieldset legend, .engineer-field-title { margin-bottom: 7px; color: #303a32; font-size: 11px; font-weight: 600; }
+.engineer-fieldset legend span { color: #8a948b; font-size: 10px; font-weight: 400; }
+.engineer-specialty-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+.engineer-specialty-list label, .engineer-confirm { padding: 6px 8px; border: 1px solid #e4eae3; border-radius: 7px; display: flex !important; align-items: center; gap: 7px !important; color: #48564b !important; background: #fff; font-size: 10px !important; cursor: pointer; }
+.engineer-specialty-list input[type="checkbox"], .engineer-confirm input[type="checkbox"] { width: 14px; height: 14px; min-height: 0 !important; margin: 0; accent-color: #176346; }
+.engineer-actions { margin-top: 2px; display: grid; grid-template-columns: 1fr 1.3fr; gap: 10px; }
+.engineer-actions button { min-height: 40px !important; margin: 0 !important; border-radius: 999px !important; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.engineer-actions .engineer-secondary { border: 1px solid #176346; color: #176346; background: #fff; }
+.engineer-actions .engineer-secondary:hover { background: #f2f7f2; }
+.engineer-actions .account-submit { width: 100%; }
+.account-message--error { margin: 0; border-color: #f0d1cd; color: #9c3f35; background: #fff7f6; }
+/* Verification documents */
+.engineer-step-form--documents { gap: 8px; }
+.engineer-upload-intro { margin: -1px 0 3px; color: #728075; font-size: 11px; line-height: 1.45; }
+.engineer-upload-field { min-width: 0; }
+.engineer-field-title { margin-bottom: 5px; display: block; }.engineer-field-title b { color: #b74b3b; }
+.engineer-upload-trigger { min-height: 37px; padding: 7px 10px; position: relative; border: 1px dashed #b8c9ba; border-radius: 7px; display: flex !important; align-items: center; gap: 8px !important; color: #176346 !important; background: #f7faf7; font-size: 10px !important; cursor: pointer; }
+.engineer-upload-trigger input[type="file"] { width: 100%; height: 100%; min-height: 0; position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.engineer-upload-trigger > span:first-of-type { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: #176346; font-size: 14px; }
+.engineer-file-row { min-width: 0; margin-top: 5px; padding: 6px 8px; border: 1px solid #e4eae3; border-radius: 7px; display: grid; grid-template-columns: 29px minmax(0,1fr) auto 22px; align-items: center; gap: 7px; }
+.engineer-file-type { padding: 5px 2px; border-radius: 4px; color: #176346; background: #edf5ee; font-size: 8px; font-weight: 700; text-align: center; }
+.engineer-file-meta { min-width: 0; display: grid; gap: 3px; }.engineer-file-meta strong { overflow: hidden; color: #38463a; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }.engineer-file-meta > span { color: #7d887e; font-size: 9px; }
+.engineer-file-status { color: #176346; font-size: 9px; white-space: nowrap; }
+.engineer-file-row > button { width: 22px; height: 22px; border: 0; border-radius: 50%; color: #718075; background: #f3f6f1; font-size: 17px; cursor: pointer; }
+.engineer-confirm { margin: 2px 0; border: 0; padding: 0; background: transparent; font-size: 10px !important; }
+.engineer-success { text-align: center; }
+.engineer-success-icon { width: 48px; height: 48px; margin: 0 auto 14px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: #176346; font-size: 25px; }
+.engineer-success h1 { margin: 8px 0; font-size: 30px; }.engineer-success > p { color: #6f7c71; font-size: 13px; line-height: 1.6; }
+.engineer-pending-status { margin: 12px auto 18px; padding: 9px 13px; border: 1px solid #e7dfbf; border-radius: 30px; display: flex; align-items: center; justify-content: center; gap: 8px; color: #816b1d; background: #fbf8e9; font-size: 12px; }
+.engineer-pending-status i { width: 7px; height: 7px; border-radius: 50%; background: #d8ae2f; }
+.engineer-success > .account-submit { width: 100%; min-height: 42px; border: 0; border-radius: 999px; color: #fff; background: #176346; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+@media (max-width: 680px) {
+  .account-type-picker h1 { font-size: 27px; }.account-type-picker > p { margin-bottom: 14px; }
+  .account-type-option { min-height: 65px; margin-top: 8px; }
+  .engineer-wizard { width: 100%; }
+  .engineer-progress { margin-bottom: 9px; }
+  .engineer-progress b { font-size: 9px; }
+  .engineer-step-form { gap: 7px; }
+  .engineer-step-form h1 { font-size: 23px; }
+  .engineer-step-form--expertise { gap: 6px; }
+  .engineer-specialty-list { gap: 5px; }
+  .engineer-specialty-list label { padding: 5px 6px; }
+}
+@media (max-height: 680px) {
+  .engineer-wizard { max-height: calc(100svh - 50px); }
+  .engineer-step-form { gap: 6px; }
+  .engineer-step-form > label > input, .engineer-step-form select { min-height: 30px !important; }
+  .engineer-upload-trigger { min-height: 32px; }
+}
+.engineer-step-form { margin: 0 !important; }
+.account-user-registration { max-height: 100%; overflow-y: auto; }
+.account-user-registration > .account-step-back { margin-bottom: 11px; }
+.account-user-registration form { margin: 12px 0 0; }
+/* Account type selector styled as a compact native dropdown. */
+.account-type-picker h1 { margin-bottom: 24px; }
+.account-type-select-label { margin-bottom: 7px; display: block; color: #303a32; font-size: 13px; font-weight: 600; }
+.account-type-select { width: 100%; min-height: 48px; padding: 0 40px 0 13px; border: 1px solid #d4ddd5; border-radius: 7px; outline: 0; color: #35463a; background-color: #fff; font: inherit; font-size: 14px; cursor: pointer; }
+.account-type-select:focus { border-color: #176346; box-shadow: 0 0 0 3px rgba(23,99,70,.1); }
+/* Improve readability throughout the agricultural engineer registration flow. */
+.engineer-progress b { font-size: 12px; }
+.engineer-progress i { width: 24px; height: 24px; font-size: 11px; }
+.engineer-step-form { gap: 11px; }
+.engineer-step-form h1 { font-size: clamp(27px, 2.5vw, 32px); }
+.engineer-step-form > label { font-size: 13px !important; }
+.engineer-step-form > label > input, .engineer-step-form select, .engineer-step-form textarea { min-height: 39px !important; font-size: 14px !important; }
+.engineer-fieldset legend, .engineer-field-title { font-size: 13px; }
+.engineer-fieldset legend span { font-size: 11px; }
+.engineer-specialty-list label, .engineer-confirm { padding: 7px 9px; font-size: 12px !important; }
+.engineer-actions button { min-height: 44px !important; font-size: 14px; }
+.engineer-upload-intro { font-size: 13px; }
+.engineer-upload-trigger { min-height: 42px; font-size: 12px !important; }
+.engineer-file-meta strong { font-size: 12px; }
+.engineer-file-meta > span, .engineer-file-status { font-size: 10px; }
+.engineer-success h1 { font-size: 32px; }
+.engineer-success > p { font-size: 14px; }
+.engineer-pending-status { font-size: 13px; }
+@media (max-width: 680px) {
+  .engineer-progress b { font-size: 10px; }
+  .engineer-step-form { gap: 9px; }
+  .engineer-step-form h1 { font-size: 26px; }
+  .engineer-step-form > label { font-size: 12px !important; }
+  .engineer-step-form > label > input, .engineer-step-form select, .engineer-step-form textarea { min-height: 36px !important; font-size: 13px !important; }
+  .engineer-specialty-list label, .engineer-confirm { font-size: 11px !important; }
+}
+.password-field { min-width: 0; position: relative; display: block; }
+.password-field > input { padding-right: 44px !important; }
+.password-field > input { padding-right: 40px !important; }
+.password-visibility { width: 18px; height: 18px; padding: 0; position: absolute; top: 50%; right: 10px; transform: translateY(-50%); border: 0; border-radius: 0; display: grid; place-items: center; color: #a0a9a1; background: transparent; cursor: pointer; transition: color .18s ease; }
+.password-visibility:hover { color: #176346; }
+.password-visibility:focus-visible { color: #176346; outline: 2px solid rgba(23,99,70,.35); outline-offset: 2px; }
+.password-visibility svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.account-card form .password-visibility { width: 18px !important; min-width: 18px !important; height: 18px !important; min-height: 18px !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; color: #a0a9a1; background: transparent !important; box-shadow: none !important; }
+.account-card form .password-visibility:hover { color: #176346; background: transparent !important; }
+.account-card form .password-visibility:focus-visible { color: #176346; background: transparent !important; outline: 2px solid rgba(23,99,70,.35); outline-offset: 2px; }
+.engineer-step-form .password-field > input { min-height: 34px !important; padding: 3px 34px 5px 0 !important; border: 0 !important; border-bottom: 1px solid #d2d9d3 !important; border-radius: 0 !important; outline: 0; color: #253229; background: transparent; font: inherit; font-size: 12px !important; }
+.engineer-step-form .password-field > input:focus { border-bottom-color: #176346 !important; box-shadow: 0 1px 0 #176346 !important; }
+@media (max-width: 680px) { .engineer-step-form .password-field > input { min-height: 30px !important; } }

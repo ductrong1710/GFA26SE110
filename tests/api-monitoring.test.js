@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getMissionMonitoring } from '../src/services/api/monitoring.js'
+import { getMissionMonitoring } from '../src/features/monitoring/api/monitoring.js'
 
 test('latest error follows backend attempt timestamps and ID tie-break regardless of input order', () => {
   const attempts = [

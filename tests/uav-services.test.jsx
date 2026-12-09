@@ -1,13 +1,13 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
-import { api } from '../src/services/api'
-import UavServicesPage, { UavVideo } from '../src/pages/app/UavServicesPage'
-import { UavActionForm, UavScheduleForm, UavUploadForm, UavAcceptanceForm } from '../src/components/app/UavServiceForms'
-import { PERMISSIONS as P } from '../src/config/permissions'
+import { api } from '../src/shared/api'
+import UavServicesPage, { UavVideo } from '../src/features/missions/pages/UavServicesPage'
+import { UavActionForm, UavScheduleForm, UavUploadForm, UavAcceptanceForm } from '../src/features/missions/components/UavServiceForms'
+import { PERMISSIONS as P } from '../src/app/config/permissions'
 
 const auth = vi.hoisted(() => ({ permissions: [] }))
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 3 }, can: permission => auth.permissions.includes(permission) }) }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 3 }, can: permission => auth.permissions.includes(permission) }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); auth.permissions = [] })
 const row = { id: 8, revision: 4, type: 'VIDEO', farmId: 1, requestedById: 2, currentQuote: { version: 2, totalVnd: 445000, lines: [], acceptedAt: null, paid: false }, history: [], quotes: [], videos: [], desiredStartAt: '2027-01-01T03:00:00Z', desiredEndAt: '2027-01-01T04:00:00Z' }
 

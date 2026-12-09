@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import ZoneExpansionPage from '../src/pages/app/ZoneExpansion'
-import { api } from '../src/services/api'
-import { estimateExpansionTerm } from '../src/utils/zoneExpansionTerm'
+import ZoneExpansionPage from '../src/features/rentals/pages/ZoneExpansion'
+import { api } from '../src/shared/api'
+import { estimateExpansionTerm } from '../src/features/rentals/utils/zoneExpansionTerm'
 
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ can: () => false }) }))
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ can: () => false }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 const endpoint = '/api/zone-expansions/5'

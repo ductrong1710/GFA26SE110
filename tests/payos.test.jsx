@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import SiteVisitPanel from '../src/components/app/SiteVisitPanel'
-import { api } from '../src/services/api'
+import SiteVisitPanel from '../src/features/consultations/components/SiteVisitPanel'
+import { api } from '../src/shared/api'
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 const visit = { revision: 2, channel: 'ON_SITE', payOsEnabled: true,

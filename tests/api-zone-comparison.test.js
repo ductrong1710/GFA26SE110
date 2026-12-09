@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { compareZoneAnalytics } from '../src/services/api/analytics.js'
+import { compareZoneAnalytics } from '../src/features/monitoring/api/analytics.js'
 
 test('API zone comparison separates units and aligns missing hours without inventing zero readings', () => {
   const workspace = { zones: [{ id: 1, farmId: 1 }, { id: 2, farmId: 1 }, { id: 3, farmId: 2 }] }

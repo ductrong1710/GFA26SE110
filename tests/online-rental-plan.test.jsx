@@ -1,16 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import { api } from '../src/services/api'
-import OnlineConsultationReport from '../src/components/app/OnlineConsultationReport'
-import SiteVisitWorkProgressPanel from '../src/components/app/SiteVisitWorkProgressPanel'
+import { api } from '../src/shared/api'
+import OnlineConsultationReport from '../src/features/consultations/components/OnlineConsultationReport'
+import SiteVisitWorkProgressPanel from '../src/features/consultations/components/SiteVisitWorkProgressPanel'
 
 const farmCatalog = ['UAV', 'UAV_GATEWAY'].map((deploymentRole, index) => ({
   id: 100 + index, title: deploymentRole, sku: deploymentRole, deploymentRole, availableQuantity: 30,
   estimatedMonthlyRentVnd: 0, revision: 1,
 }))
 const farmBoundary = { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [106, 11], [106, 10]]] }
-vi.mock('../src/components/app/ConsultationReportMap', () => ({
+vi.mock('../src/features/consultations/components/ConsultationReportMap', () => ({
   default: ({ onBoundary, onDeleteBoundary, drawTarget }) => onBoundary ? <>
     <button onClick={() => onBoundary('farm', farmBoundary)}>Xác định polygon kiểm thử</button>
     {onDeleteBoundary && <button onClick={() => onDeleteBoundary('farm')}>Xóa Farm kiểm thử</button>}

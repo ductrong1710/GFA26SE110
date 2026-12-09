@@ -1,10 +1,10 @@
 import React from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import MissionLaunchPanel from '../src/components/app/MissionLaunchPanel'
-import { api } from '../src/services/api'
+import MissionLaunchPanel from '../src/features/missions/components/MissionLaunchPanel'
+import { api } from '../src/shared/api'
 
-vi.mock('../src/services/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
+vi.mock('../src/shared/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 const ready = { state: 'AWAITING_CONFIRMATION', planRevision: 2, session: 'boot', scheduledStartAt: '2026-10-24T10:00:00Z', expiresAt: '2026-10-24T10:01:00Z' }
 test('requires both confirmations and posts explicit readiness', async () => {

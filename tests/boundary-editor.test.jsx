@@ -2,9 +2,9 @@ import React, { StrictMode, useState } from 'react'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import L from 'leaflet'
-import BoundaryEditorMap from '../src/components/app/BoundaryEditorMap'
-import GeographicFarmMap from '../src/components/app/GeographicFarmMap'
-import { addMapTiles, TILE_URL } from '../src/components/app/mapTiles'
+import BoundaryEditorMap from '../src/shared/components/BoundaryEditorMap'
+import GeographicFarmMap from '../src/features/farms/components/GeographicFarmMap'
+import { addMapTiles, TILE_URL } from '../src/shared/utils/mapTiles'
 
 test('satellite is the default and changing background preserves boundaries and view', () => {
   const container = document.createElement('div')

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import * as planning from '../src/services/api/planning.js'
-import { missionRequest } from '../src/services/api/adapters.js'
+import * as planning from '../src/features/missions/api/planning.js'
+import { missionRequest } from '../src/shared/api/adapters.js'
 const rental = { farmId: 1, status: 'ACTIVE', startAt: '2020-01-01T00:00:00Z', endAt: '2099-01-01T00:00:00Z' }
 const uav = { id: 1, model: 'DJI TeLLo EDU', isActive: true, rental }
 const state = { uavs: [uav], missions: [], gateways: [{ id: 1, gatewayType: 'UAV_GATEWAY', isActive: true, uavId: 1, rental }], sensorNodes: [{ id: 1, zoneId: 1, isActive: true }] }

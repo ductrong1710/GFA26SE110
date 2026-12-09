@@ -1,7 +1,7 @@
 import React from 'react'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import EquipmentDialog from '../src/components/app/EquipmentDialog'
+import EquipmentDialog from '../src/features/public/components/EquipmentDialog'
 import L from 'leaflet'
 
 afterEach(cleanup)

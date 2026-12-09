@@ -1,11 +1,11 @@
 import { expect, test, vi } from 'vitest'
-import { useDashboard } from '../src/services/api/useDashboard'
+import { useDashboard } from '../src/features/dashboard/hooks/useDashboard'
 
-vi.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 }, activeRole: 'FarmOwner' }) }))
-vi.mock('../src/services/api/useApiQuery', () => ({ useApiQuery: (_key, load) => load() }))
-vi.mock('../src/services/api/index', () => ({ api: { get: async () => ({}) } }))
-vi.mock('../src/services/api/useAnalytics', () => ({ loadAnalytics: async () => ({ sensorNodes: [] }) }))
-vi.mock('../src/services/api/resources', () => ({ listAll: async path =>
+vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 }, activeRole: 'FarmOwner' }) }))
+vi.mock('../src/shared/hooks/useApiQuery', () => ({ useApiQuery: (_key, load) => load() }))
+vi.mock('../src/shared/api/index', () => ({ api: { get: async () => ({}) } }))
+vi.mock('../src/features/monitoring/hooks/useAnalytics', () => ({ loadAnalytics: async () => ({ sensorNodes: [] }) }))
+vi.mock('../src/shared/api/resources', () => ({ listAll: async path =>
   ['/api/uavs', '/api/gateways'].includes(path)
     ? [{ id: 1, rental: { farmId: 10 } }, { id: 2, rental: { farmId: 20 } }, { id: 3 }]
     : [] }))

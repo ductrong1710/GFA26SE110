@@ -1,14 +1,14 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import RentalDepositPolicy from '../src/pages/app/RentalDepositPolicy'
-import { api } from '../src/services/api'
+import RentalDepositPolicy from '../src/features/rentals/components/RentalDepositPolicy'
+import { api } from '../src/shared/api'
 
 const { reload } = vi.hoisted(() => ({ reload: vi.fn() }))
-vi.mock('../src/services/api/useApiQuery', () => ({ useApiQuery: () => ({ data: [
+vi.mock('../src/shared/hooks/useApiQuery', () => ({ useApiQuery: () => ({ data: [
   { id: 2, versionCode: 'DEPOSIT-2', rateBps: 3000, effectiveAt: '2026-11-30T00:00:00Z', updatedByName: 'Admin', changeReason: 'Test' },
   { id: 1, versionCode: 'DEPOSIT-1', rateBps: 2500, effectiveAt: '2026-11-29T00:00:00Z', updatedByName: null, changeReason: 'Seed' },
 ], loading: false, error: null, reload }) }))
-vi.mock('../src/services/api', () => ({ api: { request: vi.fn() } }))
+vi.mock('../src/shared/api', () => ({ api: { request: vi.fn() } }))
 
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
