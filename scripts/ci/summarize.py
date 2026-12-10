@@ -4,13 +4,15 @@ from collections import Counter
 from datetime import datetime, timedelta
 import html
 import json
+import math
 from pathlib import Path
 import re
 import sys
 import xml.etree.ElementTree as ET
+from config import expected_labels
 
 
-DEFAULT_LABELS = ['unit', *[f'integration-{i}' for i in range(1, 5)]]
+DEFAULT_LABELS = expected_labels()
 
 
 def escape(value):
@@ -29,6 +31,8 @@ def duration(value):
     if not match:
         raise ValueError(f'invalid TRX duration: {value}')
     days, hours, minutes, seconds = match.groups()
+    if int(minutes) > 59 or float(seconds) >= 60:
+        raise ValueError(f'invalid TRX duration: {value}')
     return int(days or 0) * 86400 + int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
 
@@ -132,12 +136,21 @@ def aggregate(results, expected, plan=None, needs=None):
                 raise ValueError('endUtc precedes startUtc')
             if type(status['exitCode']) is not int or status['exitCode'] != 0:
                 errors.append(f'{label}: exitCode {status["exitCode"]}')
+            phase_seconds = status.get('phaseSeconds', {})
+            if not isinstance(phase_seconds, dict) or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0
+                                                        for v in phase_seconds.values()):
+                raise ValueError('invalid phaseSeconds')
+            if status.get('cacheHit') is not None and type(status['cacheHit']) is not bool:
+                raise ValueError('cacheHit must be boolean or null')
+            if status['phases'].get('discovery', 'skipped') not in ('success', 'skipped'):
+                errors.append(f'{label}: discovery phase {status["phases"]["discovery"]}')
             for phase in ('restore', 'build', 'migration', 'test'):
                 value = status['phases'][phase]
                 if value != 'success' and not (phase == 'migration' and value == 'skipped'):
                     errors.append(f'{label}: {phase} phase {value}')
             statuses[label] = dict(start=start, end=end, seconds=(end-start).total_seconds(),
-                                   sha=status['githubSha'], attempt=status['attempt'])
+                                   sha=status['githubSha'], attempt=status['attempt'],
+                                   phaseSeconds=status.get('phaseSeconds', {}), cacheHit=status.get('cacheHit'))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             errors.append(f'{label}: malformed status: {error}')
     for path in sorted(set(reports) - used_reports | set(status_files) - used_status):
@@ -203,14 +216,112 @@ def aggregate(results, expected, plan=None, needs=None):
         if shards:
             slowest = max(shards, key=lambda k: shards[k]['seconds'])
             lines.append(f'Slowest shard: **{escape(slowest)}**, {shards[slowest]["seconds"]:.3f} s.')
-    lines += ['', '### Top 20 slowest test cases', '', '| Job | Class and method | Case | Duration | Outcome |',
+    lines += ['', '### Phase and shard balance', '',
+              '| Job | Cases | Restore | Build | Discovery | Test phase | TRX case sum | NuGet cache hit |',
+              '|---|---:|---:|---:|---:|---:|---:|---|']
+    case_seconds = Counter()
+    class_seconds = Counter()
+    for case in cases:
+        case_seconds[case['label']] += case['seconds']
+        class_seconds[case['method'].rsplit('.', 1)[0]] += case['seconds']
+    for label in expected:
+        status = statuses.get(label, {})
+        phases = status.get('phaseSeconds', {})
+        times = [f'{phases[p]:.3f} s' if isinstance(phases, dict) and type(phases.get(p)) in (int, float)
+                 else 'Unavailable' for p in ('restore', 'build', 'discovery', 'test')]
+        cache = {True: 'hit', False: 'miss', None: 'Unavailable'}.get(status.get('cacheHit'), 'Unavailable')
+        actual_text = f'{case_seconds[label]:.3f} s' if label in case_seconds else 'Unavailable'
+        count = sum(case['label'] == label for case in cases)
+        lines.append(f'| {escape(label)} | {count} | ' + ' | '.join(times) + f' | {actual_text} | {cache} |')
+    integration_times = [case_seconds[label] for label in expected if label != 'unit' and label in case_seconds]
+    if integration_times and sum(integration_times):
+        average = sum(integration_times) / len(integration_times)
+        lines += ['', f'Observed integration TRX balance: max/mean **{max(integration_times)/average:.3f}**, '
+                  f'min **{min(integration_times):.3f} s**, max **{max(integration_times):.3f} s**. '
+                  'Case sums can include parallel execution and are not wall time; missing shards are excluded.']
+    if isinstance(plan, dict) and isinstance(plan.get('shards'), list):
+        lines += ['', '| Shard | Estimated test seconds | Actual TRX case sum | Actual / estimate |',
+                  '|---|---:|---:|---:|']
+        for shard in plan['shards']:
+            if not isinstance(shard, dict):
+                continue
+            name, estimate = shard.get('name', ''), shard.get('estimatedSeconds')
+            actual = case_seconds.get(name)
+            valid = type(estimate) in (int, float) and estimate > 0
+            estimate_text = f'{estimate:.3f} s' if valid else 'Unavailable (no seconds estimate)'
+            actual_text = f'{actual:.3f} s' if actual is not None else 'Unavailable'
+            ratio = f'{actual/estimate:.3f}' if valid and actual is not None else 'Unavailable'
+            lines.append(f'| {escape(name)} | {estimate_text} | {actual_text} | {ratio} |')
+        benchmark = plan.get('benchmark')
+        if isinstance(benchmark, dict):
+            job_seconds, test_seconds = benchmark.get('jobSeconds', {}), benchmark.get('integrationTestSeconds', {})
+            if (isinstance(job_seconds, dict) and isinstance(test_seconds, dict) and test_seconds
+                    and all(type(v) in (int, float) and math.isfinite(v) and v >= 0
+                            for v in [*job_seconds.values(), *test_seconds.values()])
+                    and all(name in job_seconds and job_seconds[name] >= seconds for name, seconds in test_seconds.items())):
+                overhead = sum(job_seconds[name]-seconds for name, seconds in test_seconds.items()) / len(test_seconds)
+                fixed = sum(seconds for name, seconds in job_seconds.items() if name not in test_seconds)
+                estimated = (sum(test_seconds.values()) + overhead * len(plan['shards']) + fixed) / 60
+                lines += ['', f'Illustrative estimated runner minutes: **{estimated:.3f}**. '
+                          f'Assumptions: baseline summed console test time stays {sum(test_seconds.values()):.3f} s; '
+                          f'each of {len(plan["shards"])} integration jobs adds the historical mean non-test overhead '
+                          f'of {overhead:.3f} s; other jobs retain {fixed:.3f} s in total. '
+                          'This failed-baseline scenario assumes comparable execution, fixture overhead and cache behavior; '
+                          'it is not a measured Stage A result or a billing estimate. TRX class sums are not substituted for wall time.']
+    lines += ['', '### Top 10 slowest classes (TRX case duration sum)', '', '| Class | Duration |', '|---|---:|']
+    for name, seconds in class_seconds.most_common(10):
+        lines.append(f'| {escape(name)} | {seconds:.3f} s |')
+    lines += ['', 'Reference benchmark: **1149 s wall time**, **419 unit / 577 integration cases**. '
+              'This historical reference is not a coverage expectation; current discovery defines coverage.',
+              '', '### Top 20 slowest test cases', '', '| Job | Class and method | Case | Duration | Outcome |',
               '|---|---|---|---:|---|']
     for case in sorted(cases, key=lambda c: c['seconds'], reverse=True)[:20]:
         lines.append(f'| {escape(case["label"])} | {escape(case["method"])} | {escape(case["name"])} | '
                      f'{case["seconds"]:.3f} s | {escape(case["outcome"])} |')
     lines += ['', '### Errors and completeness', '']
-    lines += [f'- {escape(error)}' for error in errors] if errors else ['All expected reports and checks passed.']
+    lines += [f'- {escape(error)}' for error in errors] if errors else [
+        'Artifact completeness and supplied needs checks passed. Job lifecycle evidence is evaluated separately when provided.']
     return '\n'.join(lines) + '\n', bool(errors)
+
+
+def job_lifecycle(jobs):
+    if not isinstance(jobs, list) or not jobs:
+        raise ValueError('expected a nonempty jobs array')
+    lines = ['', '### GitHub job lifecycle (current attempt)', '',
+             '| Job | Conclusion | Actual job wall | Non-successful steps |', '|---|---|---:|---|']
+    intervals, failed, incomplete = [], False, False
+    for job in jobs:
+        conclusion = job.get('conclusion') or job['status']
+        current_aggregator = job.get('name') == 'Backend CI result' and job.get('status') == 'in_progress'
+        steps = ', '.join(f'{s["name"]}: {s.get("conclusion")}' for s in job.get('steps', [])
+                          if s.get('conclusion') not in ('success', None))
+        elapsed = 'Unavailable (unfinished or missing timestamps)'
+        if job.get('started_at') and job.get('completed_at'):
+            start, end = utc(job['started_at']), utc(job['completed_at'])
+            if end < start:
+                raise ValueError('job completed before it started')
+            intervals.append((start, end))
+            elapsed = f'{(end-start).total_seconds():.3f} s'
+        else:
+            incomplete = True
+            if not current_aggregator:
+                failed = True
+        if conclusion != 'success' and not current_aggregator:
+            failed = True
+        lines.append(f'| {escape(job["name"])} | {escape(conclusion)} | {elapsed} | {escape(steps)} |')
+    if intervals:
+        seconds = sum((end-start).total_seconds() for start, end in intervals)
+        wall = (max(end for _, end in intervals)-min(start for start, _ in intervals)).total_seconds()
+        qualifier = 'partial snapshot; unfinished jobs excluded' if incomplete else 'completed jobs'
+        lines += ['', f'Observed workflow job span: **{wall:.3f} s** ({qualifier}).',
+                  f'Total runner minutes: **{seconds/60:.3f}** (sum of actual job durations; {qualifier}; not billed minutes).',
+                  f'Wall/reference ratio: **{wall/1149:.3f}** versus 1149 s; compare only equivalent workloads.']
+    lines += ['', 'Failure evidence: TRX failures, discovery coverage errors, and job conclusions are reported separately. '
+              'Only explicit timed_out/cancelled conclusions establish job timeout/cancellation. '
+              'A failed PostgreSQL startup or migration step is setup evidence; absent TRX alone does not establish database initialization failure.']
+    if incomplete:
+        lines.append('Job lifecycle metadata is incomplete. Only the currently running Backend CI result job may be unfinished without failing this check.')
+    return '\n'.join(lines) + '\n', failed
 
 
 def main():
@@ -239,13 +350,10 @@ def main():
         if args.jobs:
             try:
                 jobs = json.loads(args.jobs.read_text(encoding='utf-8-sig'))
-                markdown += '\n### GitHub job lifecycle (current attempt)\n\n| Job | Conclusion | Non-successful steps |\n|---|---|---|\n'
-                for job in jobs:
-                    steps = ', '.join(f'{s["name"]}: {s.get("conclusion")}' for s in job.get('steps', [])
-                                      if s.get('conclusion') not in ('success', None))
-                    markdown += f'| {escape(job["name"])} | {escape(job.get("conclusion") or job["status"])} | {escape(steps)} |\n'
-                markdown += '\nUse timed_out/cancelled job conclusions separately from test failures. Restore/build/migration step failures explain absent TRX; an absent TRX alone does not prove a timeout.\n'
-            except (OSError, ValueError, KeyError, TypeError) as error:
+                lifecycle, jobs_failed = job_lifecycle(jobs)
+                markdown += lifecycle
+                failed |= jobs_failed
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
                 markdown += f'\nJob lifecycle metadata unavailable: {escape(error)}\n'
                 failed = True
     except (OSError, ValueError, TypeError) as error:

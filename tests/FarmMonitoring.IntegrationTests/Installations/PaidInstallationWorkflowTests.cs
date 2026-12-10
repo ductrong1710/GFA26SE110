@@ -16,12 +16,51 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using Xunit.Abstractions;
 
 namespace FarmMonitoring.IntegrationTests;
 
 [Collection("PostgreSQL Auth")]
-public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
+public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutputHelper? output = null)
 {
+    // Keep server exceptions in the failing test's TRX without logging payment
+    // payloads, connection strings or provider tokens.
+    private sealed class RequestErrorOutput(ITestOutputHelper output) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => new RequestLogger(output, categoryName);
+        public void Dispose() { }
+
+        private sealed class RequestLogger(ITestOutputHelper output, string category) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel level) => level >= LogLevel.Error;
+            public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                if (!IsEnabled(level) || exception is null ||
+                    !category.EndsWith("ExceptionHandlingMiddleware", StringComparison.Ordinal)) return;
+                var trace = (state as IEnumerable<KeyValuePair<string, object?>>)?
+                    .FirstOrDefault(x => x.Key == "TraceId").Value;
+                try
+                {
+                    output.WriteLine($"Unhandled request exception; TraceId={trace}");
+                    for (var current = exception; current is not null; current = current.InnerException)
+                    {
+                        output.WriteLine($"Exception type: {current.GetType().FullName}");
+                        if (current is PostgresException pg)
+                            output.WriteLine($"SQLSTATE={pg.SqlState}; Constraint={pg.ConstraintName}; Table={pg.TableName}");
+                        output.WriteLine(current.StackTrace ?? "No stack trace.");
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // A background host can finish after xUnit closes this test's output.
+                }
+            }
+        }
+    }
     [Fact]
 
     public async Task B12_Migration_preserves_existing_schema_85_rows()
@@ -303,6 +342,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         RunFieldWorkflowAsync(true, prepaid: true, supplement: true);
 
     [Fact]
+    public Task Supplement_checkouts_reserve_unique_orders_before_provider_calls_and_reuse_pending_links() =>
+        RunFieldWorkflowAsync(true, prepaid: true, supplement: true, forceSupplementOrderCollision: true);
+
+    [Fact]
     public Task B2_2_2_assigned_technician_records_gateway_registration_during_field_configuration() =>
         RunFieldWorkflowAsync(true, prepaid: true, registerGatewayDuringConfiguration: true);
 
@@ -351,7 +394,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         bool registerGatewayDuringExpansion = false, int rentalSupplementGatewayScenario = 0,
         bool conflictingCustomerDecision = false, bool stopAfterDecisionRace = false,
         string? cancellationOutcome = null, bool cancellationWithNewTerms = true, bool withTestBasis = false, string? balanceRecovery = null,
-        Action<int, int>? beforeCustomerAcceptance = null, Action<int, string>? beforeReturnSchedule = null)
+        Action<int, int>? beforeCustomerAcceptance = null, Action<int, string>? beforeReturnSchedule = null,
+        bool forceSupplementOrderCollision = false)
     {
         var code = Guid.NewGuid().ToString("N");
         const string ownerEmail = "owner@example.com";
@@ -365,6 +409,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         var clock = new TestClock { FixedUtcNow = DateTimeOffset.UtcNow };
         using var routed = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
+            if (output is not null) services.AddSingleton<ILoggerProvider>(new RequestErrorOutput(output));
             services.AddSingleton<ISiteVisitRoutingClient, AsymmetricRouting>();
             services.AddSingleton<IPayOsClient>(provider);
             services.AddSingleton<TimeProvider>(clock);
@@ -1248,7 +1293,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, await Action("start-return"));
         Assert.Equal(HttpStatusCode.NoContent, await Action("finish-return"));
         await VerifyRentalSupplementAsync(finalDb, admin, signingOwner, otherOwner, tech, techId, trip, zoneTerm, typeId, code, image,
-            zeroService, edge, clock, CreateRoutedClient, rentalSupplementGatewayScenario, provider);
+            zeroService, edge, clock, CreateRoutedClient, rentalSupplementGatewayScenario, provider, forceSupplementOrderCollision);
     }
 
     private static async Task VerifyGatewayMetadataPreservesStockSetupAsync(AppDbContext db, HttpClient admin, int stockSerialId, string code)
@@ -1860,7 +1905,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     private async Task VerifyRentalSupplementAsync(AppDbContext db, HttpClient admin, HttpClient owner, HttpClient outsider,
         HttpClient tech, int techId, InstallationTripRequest trip, ElectronicRentalZone zone,
         int typeId, string code, EvidenceImageData image, bool zeroService, string? edge, TestClock clock,
-        Func<HttpClient> createDeviceClient, int gatewayScenario, PayOsRentalDepositTests.AdjustedCheckoutProvider provider)
+        Func<HttpClient> createDeviceClient, int gatewayScenario, PayOsRentalDepositTests.AdjustedCheckoutProvider provider,
+        bool forceOrderCollision = false)
     {
         const string root = "/api/rental-supplements";
         var existingGateways = gatewayScenario == 0 ? null : await SeedExistingSupplementGatewayAsync(db, zone, techId, code);
@@ -1967,8 +2013,32 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
             new { version = 1, sha256 = quote.GetProperty("sha256").GetString(), accepted = true })).StatusCode);
         async Task Pay(string action, long expected, Action? beforeWebhook = null)
         {
+            var firstCode = clock.GetUtcNow().ToUnixTimeMilliseconds() * 1000;
+            if (forceOrderCollision)
+            {
+                var actor = await db.Users.Where(x => x.Email == "admin@example.com").Select(x => x.Id).SingleAsync();
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO payos_transactions ("OrderCode", "PaymentType", "ElectronicRentalId", "AmountVnd",
+                        "CheckoutUrl", "Status", "CreatedAt", "ExpiresAt", "CreatedBy")
+                    SELECT code, 'RENTAL_BALANCE', {zone.ElectronicRentalId}, 1000, '', 'FAILED', now(), now(), {actor}
+                    FROM generate_series({firstCode}, {firstCode + 999}) AS codes(code)
+                    ON CONFLICT ("OrderCode") DO NOTHING
+                    """);
+            }
+            var createsBefore = provider.Creates;
             var info = await ReadAsync(await owner.PostAsync(path + action, null));
             Assert.Equal(expected, info.GetProperty("amountVnd").GetInt64());
+            if (forceOrderCollision)
+            {
+                var order = info.GetProperty("orderCode").GetInt64();
+                Assert.NotInRange(order, firstCode, firstCode + 999);
+                Assert.Equal(createsBefore + 1, provider.Creates);
+                var repeated = await ReadAsync(await owner.PostAsync(path + action, null));
+                Assert.Equal(order, repeated.GetProperty("orderCode").GetInt64());
+                Assert.Equal(info.GetProperty("paymentLinkId").GetString(), repeated.GetProperty("paymentLinkId").GetString());
+                Assert.Equal(createsBefore + 1, provider.Creates);
+                Assert.Equal(1, await db.Set<PayOsTransaction>().CountAsync(x => x.OrderCode == order));
+            }
             beforeWebhook?.Invoke();
             var payment = new PayOsVerifiedWebhook(true, "00", info.GetProperty("orderCode").GetInt64(), expected,
                 info.GetProperty("paymentLinkId").GetString()!, "fixture-b12", clock.GetUtcNow().ToString("O"));
@@ -3087,7 +3157,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory)
     private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)
     {
         var content = await response.Content.ReadAsStringAsync();
-        Assert.True(response.IsSuccessStatusCode, content);
+        Assert.True(response.IsSuccessStatusCode,
+            $"{response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.AbsolutePath}: HTTP {(int)response.StatusCode}; {content}");
         using var json = JsonDocument.Parse(content);
         return json.RootElement.GetProperty("data").Clone();
     }

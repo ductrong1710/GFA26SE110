@@ -4,6 +4,7 @@ using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
@@ -48,16 +49,34 @@ public sealed partial class RentalSupplementRepository
             attempt = new PayOsTransaction
             {
                 RentalSupplementQuoteId = quote.Id, PaymentType = ServicePaymentType, AmountVnd = amount,
-                OrderCode = now.ToUnixTimeMilliseconds() * 1000 + RandomNumberGenerator.GetInt32(1000),
                 PublicStatusToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
                 CreatedBy = actor, CreatedAt = now, ExpiresAt = quote.ExpiresAt
             };
             db.Add(attempt);
-            await db.SaveChangesAsync(ct);
+            await ReserveSupplementOrderAsync(attempt, now, ct);
             await transaction.CommitAsync(ct);
         }
 
         return await CreateLinkAsync(attempt, provider, ct);
+    }
+
+    private async Task ReserveSupplementOrderAsync(PayOsTransaction attempt, DateTimeOffset now, CancellationToken ct)
+    {
+        for (var retry = 0; ; retry++)
+        {
+            attempt.OrderCode = (now.ToUnixTimeMilliseconds() + retry) * 1000 + RandomNumberGenerator.GetInt32(1000);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return;
+            }
+            catch (DbUpdateException ex) when (retry < 3 && ex.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_payos_transactions_OrderCode" })
+            {
+                // EF restores the transaction savepoint. Move beyond the occupied
+                // millisecond; the caller commits the reservation before contacting PayOS.
+            }
+        }
     }
 
     private async Task<PayOsTransactionView> CreateLinkAsync(PayOsTransaction attempt, IPayOsClient provider, CancellationToken ct)

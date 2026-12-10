@@ -1,0 +1,446 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "runId": 48362373498,
+    "commit": "86830a2d0f37d842423361cc36ac1e57d5834d64",
+    "url": "https://github.com/ductrong1710/GFA26SE110/actions/runs/48362373498",
+    "description": "Measured integration TRX case durations summed per class, including theory cases and failed outcomes. Single failed baseline run; class sums exclude fixture lifecycle overhead and are not wall time. All 82 discovered integration classes are retained. Benchmark integrationTestSeconds are rounded VSTest console durations; status phases contain outcomes only."
+  },
+  "classSeconds": {
+    "FarmMonitoring.IntegrationTests.AccountLifecycleTests": 0.0935509,
+    "FarmMonitoring.IntegrationTests.AccountProvisioningTests": 2.7837143,
+    "FarmMonitoring.IntegrationTests.AdminSeedTests": 7.3820706,
+    "FarmMonitoring.IntegrationTests.AlertTests": 3.8584711,
+    "FarmMonitoring.IntegrationTests.AuthBoundaryTests": 0.0020962,
+    "FarmMonitoring.IntegrationTests.AuthContractTests": 0.9009747,
+    "FarmMonitoring.IntegrationTests.AuthFlowTests": 0.5260036,
+    "FarmMonitoring.IntegrationTests.AuthSecurityTests": 1.0696843,
+    "FarmMonitoring.IntegrationTests.BoundaryMigrationTests": 8.3783366,
+    "FarmMonitoring.IntegrationTests.ConsultationAddressSearchTests": 4.8434981,
+    "FarmMonitoring.IntegrationTests.ConsultationTests": 18.6960048,
+    "FarmMonitoring.IntegrationTests.CorsTests": 9.051016,
+    "FarmMonitoring.IntegrationTests.CropConversionMigrationTests": 14.8966544,
+    "FarmMonitoring.IntegrationTests.CropFlexPolicyTests": 33.3287653,
+    "FarmMonitoring.IntegrationTests.CropSeasonApiTests": 0.9560128,
+    "FarmMonitoring.IntegrationTests.CropSeasonPersistenceTests": 6.6613234,
+    "FarmMonitoring.IntegrationTests.CropSupportApiTests": 3.1745528,
+    "FarmMonitoring.IntegrationTests.CropSupportPersistenceTests": 11.9602846,
+    "FarmMonitoring.IntegrationTests.DatabaseContractTests": 0.0305909,
+    "FarmMonitoring.IntegrationTests.DeviceIncidentTests": 49.5019028,
+    "FarmMonitoring.IntegrationTests.DeviceMediaTests": 3.7993815,
+    "FarmMonitoring.IntegrationTests.DeviceMissionTests": 16.1927568,
+    "FarmMonitoring.IntegrationTests.DriverCatalogApiTests": 4.7948732,
+    "FarmMonitoring.IntegrationTests.DynamicMeasurementSyncTests": 0.541214,
+    "FarmMonitoring.IntegrationTests.DynamicSensorConfigurationTests": 3.8465934,
+    "FarmMonitoring.IntegrationTests.EmailTests": 2.2057284,
+    "FarmMonitoring.IntegrationTests.EnvironmentStartupTests": 0.5763171,
+    "FarmMonitoring.IntegrationTests.EquipmentTests": 20.8562907,
+    "FarmMonitoring.IntegrationTests.ExceptionResponseTests": 0.3592418,
+    "FarmMonitoring.IntegrationTests.FarmAccessTests": 0.2124704,
+    "FarmMonitoring.IntegrationTests.FarmMembershipMigrationTests": 4.2087025,
+    "FarmMonitoring.IntegrationTests.FarmScopeSecurityTests": 7.331574,
+    "FarmMonitoring.IntegrationTests.FarmZoneTests": 0.7698913,
+    "FarmMonitoring.IntegrationTests.FlightTestTests": 2.8705392,
+    "FarmMonitoring.IntegrationTests.GatewayCredentialTests": 7.0223566,
+    "FarmMonitoring.IntegrationTests.HistoricalSensorDataTests": 0.7715645,
+    "FarmMonitoring.IntegrationTests.HumanRoleTests": 2.7153688,
+    "FarmMonitoring.IntegrationTests.IncidentIntakeMigrationTests": 7.1183884,
+    "FarmMonitoring.IntegrationTests.InstallationDossierTests": 3.6698352,
+    "FarmMonitoring.IntegrationTests.InventoryApiTests": 8.2419207,
+    "FarmMonitoring.IntegrationTests.InventoryFirmwareDriverTests": 5.4469455,
+    "FarmMonitoring.IntegrationTests.InventoryQuantityTests": 3.6298021,
+    "FarmMonitoring.IntegrationTests.InventorySerialMigrationTests": 4.5019697,
+    "FarmMonitoring.IntegrationTests.MaintenanceDueTests": 2.0034287,
+    "FarmMonitoring.IntegrationTests.MaintenanceScheduleApiTests": 0.918783,
+    "FarmMonitoring.IntegrationTests.MaintenanceSchedulePersistenceTests": 0.1047959,
+    "FarmMonitoring.IntegrationTests.MissionTests": 7.0127893,
+    "FarmMonitoring.IntegrationTests.OfflineSyncTests": 1.9284641,
+    "FarmMonitoring.IntegrationTests.OnlineConsultationReportTests": 123.6020813,
+    "FarmMonitoring.IntegrationTests.OperationalWorkflowTests": 4.4639992,
+    "FarmMonitoring.IntegrationTests.PaidInstallationWorkflowTests": 259.741446,
+    "FarmMonitoring.IntegrationTests.PasswordTests": 5.8726363,
+    "FarmMonitoring.IntegrationTests.PayOsPaymentTests": 1.5245389,
+    "FarmMonitoring.IntegrationTests.PayOsRentalDepositTests": 36.5785473,
+    "FarmMonitoring.IntegrationTests.PublicContentApiTests": 2.440046,
+    "FarmMonitoring.IntegrationTests.RecoveryProxyTests": 33.0045504,
+    "FarmMonitoring.IntegrationTests.RentalDepositPolicyTests": 43.9483427,
+    "FarmMonitoring.IntegrationTests.RentalEntitlementTests": 15.9344812,
+    "FarmMonitoring.IntegrationTests.RentalRenewalTests": 64.0474179,
+    "FarmMonitoring.IntegrationTests.RentalRetrievalTests": 148.3274845,
+    "FarmMonitoring.IntegrationTests.ReportTests": 2.0342778,
+    "FarmMonitoring.IntegrationTests.RequestErrorStatusTests": 0.0049089,
+    "FarmMonitoring.IntegrationTests.RoleMigrationTests": 24.1723407,
+    "FarmMonitoring.IntegrationTests.RotationTransactionTests": 0.110589,
+    "FarmMonitoring.IntegrationTests.SampleAdminMigrationTests": 10.5758583,
+    "FarmMonitoring.IntegrationTests.SensorDataIntegrityTests": 0.1379979,
+    "FarmMonitoring.IntegrationTests.SensorManagementTests": 1.2326383,
+    "FarmMonitoring.IntegrationTests.ServiceJobMigrationTests": 6.8052045,
+    "FarmMonitoring.IntegrationTests.ServiceMaterialMigrationTests": 34.9251374,
+    "FarmMonitoring.IntegrationTests.ServiceMaterialRequestTests": 7.8142274,
+    "FarmMonitoring.IntegrationTests.ServiceReplacementTests": 1.8198603,
+    "FarmMonitoring.IntegrationTests.ServiceSchedulingTests": 5.8357584,
+    "FarmMonitoring.IntegrationTests.SiteVisitTests": 70.803608,
+    "FarmMonitoring.IntegrationTests.SmtpTransportTests": 0.2608339,
+    "FarmMonitoring.IntegrationTests.SyncTests": 1.6281543,
+    "FarmMonitoring.IntegrationTests.TechnicalFeePolicyTests": 10.5450006,
+    "FarmMonitoring.IntegrationTests.TelemetryTests": 0.1814721,
+    "FarmMonitoring.IntegrationTests.ThresholdTests": 0.4824378,
+    "FarmMonitoring.IntegrationTests.TokenLockExpiryTests": 0.899451,
+    "FarmMonitoring.IntegrationTests.UavServiceTests": 9.3546116,
+    "FarmMonitoring.IntegrationTests.UserManagementTests": 2.0373234,
+    "FarmMonitoring.IntegrationTests.ZoneExpansionTests": 5.2176699
+  },
+  "classCases": {
+    "FarmMonitoring.IntegrationTests.AccountLifecycleTests": 1,
+    "FarmMonitoring.IntegrationTests.AccountProvisioningTests": 5,
+    "FarmMonitoring.IntegrationTests.AdminSeedTests": 2,
+    "FarmMonitoring.IntegrationTests.AlertTests": 3,
+    "FarmMonitoring.IntegrationTests.AuthBoundaryTests": 1,
+    "FarmMonitoring.IntegrationTests.AuthContractTests": 7,
+    "FarmMonitoring.IntegrationTests.AuthFlowTests": 7,
+    "FarmMonitoring.IntegrationTests.AuthSecurityTests": 12,
+    "FarmMonitoring.IntegrationTests.BoundaryMigrationTests": 1,
+    "FarmMonitoring.IntegrationTests.ConsultationAddressSearchTests": 1,
+    "FarmMonitoring.IntegrationTests.ConsultationTests": 10,
+    "FarmMonitoring.IntegrationTests.CorsTests": 9,
+    "FarmMonitoring.IntegrationTests.CropConversionMigrationTests": 2,
+    "FarmMonitoring.IntegrationTests.CropFlexPolicyTests": 1,
+    "FarmMonitoring.IntegrationTests.CropSeasonApiTests": 4,
+    "FarmMonitoring.IntegrationTests.CropSeasonPersistenceTests": 1,
+    "FarmMonitoring.IntegrationTests.CropSupportApiTests": 6,
+    "FarmMonitoring.IntegrationTests.CropSupportPersistenceTests": 2,
+    "FarmMonitoring.IntegrationTests.DatabaseContractTests": 1,
+    "FarmMonitoring.IntegrationTests.DeviceIncidentTests": 18,
+    "FarmMonitoring.IntegrationTests.DeviceMediaTests": 6,
+    "FarmMonitoring.IntegrationTests.DeviceMissionTests": 32,
+    "FarmMonitoring.IntegrationTests.DriverCatalogApiTests": 8,
+    "FarmMonitoring.IntegrationTests.DynamicMeasurementSyncTests": 1,
+    "FarmMonitoring.IntegrationTests.DynamicSensorConfigurationTests": 13,
+    "FarmMonitoring.IntegrationTests.EmailTests": 7,
+    "FarmMonitoring.IntegrationTests.EnvironmentStartupTests": 2,
+    "FarmMonitoring.IntegrationTests.EquipmentTests": 11,
+    "FarmMonitoring.IntegrationTests.ExceptionResponseTests": 1,
+    "FarmMonitoring.IntegrationTests.FarmAccessTests": 1,
+    "FarmMonitoring.IntegrationTests.FarmMembershipMigrationTests": 1,
+    "FarmMonitoring.IntegrationTests.FarmScopeSecurityTests": 10,
+    "FarmMonitoring.IntegrationTests.FarmZoneTests": 4,
+    "FarmMonitoring.IntegrationTests.FlightTestTests": 9,
+    "FarmMonitoring.IntegrationTests.GatewayCredentialTests": 20,
+    "FarmMonitoring.IntegrationTests.HistoricalSensorDataTests": 1,
+    "FarmMonitoring.IntegrationTests.HumanRoleTests": 7,
+    "FarmMonitoring.IntegrationTests.IncidentIntakeMigrationTests": 2,
+    "FarmMonitoring.IntegrationTests.InstallationDossierTests": 5,
+    "FarmMonitoring.IntegrationTests.InventoryApiTests": 6,
+    "FarmMonitoring.IntegrationTests.InventoryFirmwareDriverTests": 6,
+    "FarmMonitoring.IntegrationTests.InventoryQuantityTests": 23,
+    "FarmMonitoring.IntegrationTests.InventorySerialMigrationTests": 1,
+    "FarmMonitoring.IntegrationTests.MaintenanceDueTests": 1,
+    "FarmMonitoring.IntegrationTests.MaintenanceScheduleApiTests": 2,
+    "FarmMonitoring.IntegrationTests.MaintenanceSchedulePersistenceTests": 1,
+    "FarmMonitoring.IntegrationTests.MissionTests": 19,
+    "FarmMonitoring.IntegrationTests.OfflineSyncTests": 1,
+    "FarmMonitoring.IntegrationTests.OnlineConsultationReportTests": 23,
+    "FarmMonitoring.IntegrationTests.OperationalWorkflowTests": 3,
+    "FarmMonitoring.IntegrationTests.PaidInstallationWorkflowTests": 52,
+    "FarmMonitoring.IntegrationTests.PasswordTests": 18,
+    "FarmMonitoring.IntegrationTests.PayOsPaymentTests": 2,
+    "FarmMonitoring.IntegrationTests.PayOsRentalDepositTests": 34,
+    "FarmMonitoring.IntegrationTests.PublicContentApiTests": 3,
+    "FarmMonitoring.IntegrationTests.RecoveryProxyTests": 1,
+    "FarmMonitoring.IntegrationTests.RentalDepositPolicyTests": 2,
+    "FarmMonitoring.IntegrationTests.RentalEntitlementTests": 7,
+    "FarmMonitoring.IntegrationTests.RentalRenewalTests": 3,
+    "FarmMonitoring.IntegrationTests.RentalRetrievalTests": 9,
+    "FarmMonitoring.IntegrationTests.ReportTests": 2,
+    "FarmMonitoring.IntegrationTests.RequestErrorStatusTests": 2,
+    "FarmMonitoring.IntegrationTests.RoleMigrationTests": 3,
+    "FarmMonitoring.IntegrationTests.RotationTransactionTests": 1,
+    "FarmMonitoring.IntegrationTests.SampleAdminMigrationTests": 3,
+    "FarmMonitoring.IntegrationTests.SensorDataIntegrityTests": 5,
+    "FarmMonitoring.IntegrationTests.SensorManagementTests": 3,
+    "FarmMonitoring.IntegrationTests.ServiceJobMigrationTests": 1,
+    "FarmMonitoring.IntegrationTests.ServiceMaterialMigrationTests": 2,
+    "FarmMonitoring.IntegrationTests.ServiceMaterialRequestTests": 11,
+    "FarmMonitoring.IntegrationTests.ServiceReplacementTests": 2,
+    "FarmMonitoring.IntegrationTests.ServiceSchedulingTests": 4,
+    "FarmMonitoring.IntegrationTests.SiteVisitTests": 45,
+    "FarmMonitoring.IntegrationTests.SmtpTransportTests": 7,
+    "FarmMonitoring.IntegrationTests.SyncTests": 1,
+    "FarmMonitoring.IntegrationTests.TechnicalFeePolicyTests": 1,
+    "FarmMonitoring.IntegrationTests.TelemetryTests": 1,
+    "FarmMonitoring.IntegrationTests.ThresholdTests": 2,
+    "FarmMonitoring.IntegrationTests.TokenLockExpiryTests": 2,
+    "FarmMonitoring.IntegrationTests.UavServiceTests": 9,
+    "FarmMonitoring.IntegrationTests.UserManagementTests": 11,
+    "FarmMonitoring.IntegrationTests.ZoneExpansionTests": 7
+  },
+  "classOutcomes": {
+    "FarmMonitoring.IntegrationTests.AccountLifecycleTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.AccountProvisioningTests": {
+      "Passed": 5
+    },
+    "FarmMonitoring.IntegrationTests.AdminSeedTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.AlertTests": {
+      "Passed": 3
+    },
+    "FarmMonitoring.IntegrationTests.AuthBoundaryTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.AuthContractTests": {
+      "Passed": 7
+    },
+    "FarmMonitoring.IntegrationTests.AuthFlowTests": {
+      "Passed": 7
+    },
+    "FarmMonitoring.IntegrationTests.AuthSecurityTests": {
+      "Passed": 12
+    },
+    "FarmMonitoring.IntegrationTests.BoundaryMigrationTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.ConsultationAddressSearchTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.ConsultationTests": {
+      "Passed": 10
+    },
+    "FarmMonitoring.IntegrationTests.CorsTests": {
+      "Passed": 9
+    },
+    "FarmMonitoring.IntegrationTests.CropConversionMigrationTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.CropFlexPolicyTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.CropSeasonApiTests": {
+      "Passed": 4
+    },
+    "FarmMonitoring.IntegrationTests.CropSeasonPersistenceTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.CropSupportApiTests": {
+      "Passed": 6
+    },
+    "FarmMonitoring.IntegrationTests.CropSupportPersistenceTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.DatabaseContractTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.DeviceIncidentTests": {
+      "Passed": 18
+    },
+    "FarmMonitoring.IntegrationTests.DeviceMediaTests": {
+      "Passed": 6
+    },
+    "FarmMonitoring.IntegrationTests.DeviceMissionTests": {
+      "Passed": 32
+    },
+    "FarmMonitoring.IntegrationTests.DriverCatalogApiTests": {
+      "Passed": 8
+    },
+    "FarmMonitoring.IntegrationTests.DynamicMeasurementSyncTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.DynamicSensorConfigurationTests": {
+      "Passed": 13
+    },
+    "FarmMonitoring.IntegrationTests.EmailTests": {
+      "Passed": 7
+    },
+    "FarmMonitoring.IntegrationTests.EnvironmentStartupTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.EquipmentTests": {
+      "Passed": 11
+    },
+    "FarmMonitoring.IntegrationTests.ExceptionResponseTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.FarmAccessTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.FarmMembershipMigrationTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.FarmScopeSecurityTests": {
+      "Passed": 10
+    },
+    "FarmMonitoring.IntegrationTests.FarmZoneTests": {
+      "Passed": 4
+    },
+    "FarmMonitoring.IntegrationTests.FlightTestTests": {
+      "Passed": 9
+    },
+    "FarmMonitoring.IntegrationTests.GatewayCredentialTests": {
+      "Passed": 20
+    },
+    "FarmMonitoring.IntegrationTests.HistoricalSensorDataTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.HumanRoleTests": {
+      "Passed": 7
+    },
+    "FarmMonitoring.IntegrationTests.IncidentIntakeMigrationTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.InstallationDossierTests": {
+      "Passed": 5
+    },
+    "FarmMonitoring.IntegrationTests.InventoryApiTests": {
+      "Passed": 6
+    },
+    "FarmMonitoring.IntegrationTests.InventoryFirmwareDriverTests": {
+      "Passed": 6
+    },
+    "FarmMonitoring.IntegrationTests.InventoryQuantityTests": {
+      "Passed": 23
+    },
+    "FarmMonitoring.IntegrationTests.InventorySerialMigrationTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.MaintenanceDueTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.MaintenanceScheduleApiTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.MaintenanceSchedulePersistenceTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.MissionTests": {
+      "Passed": 19
+    },
+    "FarmMonitoring.IntegrationTests.OfflineSyncTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.OnlineConsultationReportTests": {
+      "Passed": 23
+    },
+    "FarmMonitoring.IntegrationTests.OperationalWorkflowTests": {
+      "Passed": 3
+    },
+    "FarmMonitoring.IntegrationTests.PaidInstallationWorkflowTests": {
+      "Failed": 11,
+      "Passed": 41
+    },
+    "FarmMonitoring.IntegrationTests.PasswordTests": {
+      "Passed": 18
+    },
+    "FarmMonitoring.IntegrationTests.PayOsPaymentTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.PayOsRentalDepositTests": {
+      "Passed": 34
+    },
+    "FarmMonitoring.IntegrationTests.PublicContentApiTests": {
+      "Passed": 3
+    },
+    "FarmMonitoring.IntegrationTests.RecoveryProxyTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.RentalDepositPolicyTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.RentalEntitlementTests": {
+      "Passed": 7
+    },
+    "FarmMonitoring.IntegrationTests.RentalRenewalTests": {
+      "Passed": 3
+    },
+    "FarmMonitoring.IntegrationTests.RentalRetrievalTests": {
+      "Passed": 9
+    },
+    "FarmMonitoring.IntegrationTests.ReportTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.RequestErrorStatusTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.RoleMigrationTests": {
+      "Passed": 3
+    },
+    "FarmMonitoring.IntegrationTests.RotationTransactionTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.SampleAdminMigrationTests": {
+      "Passed": 3
+    },
+    "FarmMonitoring.IntegrationTests.SensorDataIntegrityTests": {
+      "Passed": 5
+    },
+    "FarmMonitoring.IntegrationTests.SensorManagementTests": {
+      "Passed": 3
+    },
+    "FarmMonitoring.IntegrationTests.ServiceJobMigrationTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.ServiceMaterialMigrationTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.ServiceMaterialRequestTests": {
+      "Passed": 11
+    },
+    "FarmMonitoring.IntegrationTests.ServiceReplacementTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.ServiceSchedulingTests": {
+      "Passed": 4
+    },
+    "FarmMonitoring.IntegrationTests.SiteVisitTests": {
+      "Passed": 45
+    },
+    "FarmMonitoring.IntegrationTests.SmtpTransportTests": {
+      "Passed": 7
+    },
+    "FarmMonitoring.IntegrationTests.SyncTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.TechnicalFeePolicyTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.TelemetryTests": {
+      "Passed": 1
+    },
+    "FarmMonitoring.IntegrationTests.ThresholdTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.TokenLockExpiryTests": {
+      "Passed": 2
+    },
+    "FarmMonitoring.IntegrationTests.UavServiceTests": {
+      "Passed": 9
+    },
+    "FarmMonitoring.IntegrationTests.UserManagementTests": {
+      "Passed": 11
+    },
+    "FarmMonitoring.IntegrationTests.ZoneExpansionTests": {
+      "Passed": 7
+    }
+  },
+  "benchmark": {
+    "wallSeconds": 1149,
+    "unitCases": 419,
+    "integrationCases": 577,
+    "jobSeconds": {
+      "build": 147,
+      "unit": 110,
+      "integration-1": 977,
+      "integration-2": 539,
+      "integration-3": 449,
+      "integration-4": 549,
+      "summary": 15
+    },
+    "integrationTestSeconds": {
+      "integration-1": 794,
+      "integration-2": 256,
+      "integration-3": 183,
+      "integration-4": 272
+    }
+  }
+}

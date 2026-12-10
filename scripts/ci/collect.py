@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import shutil
+from config import expected_labels
 
 
 def main():
@@ -9,7 +10,7 @@ def main():
     downloads = Path('TestResults/downloads')
     reports = Path('TestResults/reports')
     reports.mkdir(parents=True, exist_ok=True)
-    for label in ['unit', *[f'integration-{i}' for i in range(1, 5)]]:
+    for label in expected_labels():
         source = downloads / f'backend-tests-{label}-{attempt}'
         if source.is_dir():
             shutil.copytree(source, reports / label)

@@ -147,6 +147,94 @@ class SummaryTests(unittest.TestCase):
         code, text = self.run_summary()
         self.assertNotEqual(code, 0, text)
 
+    def test_actual_jobs_times_and_failure_propagation(self):
+        path = self.root / 'jobs.json'
+        jobs = [dict(name='Unit', status='completed', conclusion='success',
+                     started_at='2026-12-10T00:00:00Z', completed_at='2026-12-10T00:01:00Z'),
+                dict(name='Shard', status='completed', conclusion='success',
+                     started_at='2026-12-10T00:00:30Z', completed_at='2026-12-10T00:02:00Z'),
+                dict(name='Backend CI result', status='in_progress', conclusion=None)]
+        path.write_text(json.dumps(jobs))
+        code, text = self.run_summary('--jobs', str(path))
+        self.assertEqual(code, 0, text)
+        self.assertIn('**120.000 s**', text)
+        self.assertIn('**2.500**', text)
+        self.assertIn('partial snapshot', text)
+        jobs[1]['conclusion'] = 'timed_out'
+        path.write_text(json.dumps(jobs))
+        self.assertNotEqual(self.run_summary('--jobs', str(path))[0], 0)
+
+    def test_malformed_jobs_and_phase_times_fail_closed(self):
+        path = self.root / 'jobs.json'
+        for value in ('{}', '[]', '[null]', '{broken'):
+            path.write_text(value)
+            code, text = self.run_summary('--jobs', str(path))
+            self.assertNotEqual(code, 0, text)
+            self.assertIn('Backend Test Report', text)
+        status_path = self.root / 'unit' / 'status.json'
+        status = json.loads(status_path.read_text())
+        status['phaseSeconds'] = {'build': -1}
+        status_path.write_text(json.dumps(status))
+        self.assertNotEqual(self.run_summary()[0], 0)
+
+    def test_estimates_classes_and_reference(self):
+        path = self.root / 'plan.json'
+        path.write_text(json.dumps(dict(unitMethods=['Example.unit.Check'], shards=[dict(
+            name='integration-1', methods=['Example.integration-1.Check'], estimatedSeconds=2.5)])))
+        code, text = self.run_summary('--plan', str(path))
+        self.assertEqual(code, 0, text)
+        self.assertIn('| integration-1 | 2.500 s | 1.250 s | 0.500 |', text)
+        self.assertIn('Top 10 slowest classes', text)
+        self.assertIn('419 unit / 577 integration', text)
+
+    def test_missing_plan_is_failure(self):
+        code, text = self.run_summary('--plan', str(self.root / 'missing.json'))
+        self.assertNotEqual(code, 0)
+        self.assertIn('Missing discovery plan', text)
+
+    def test_theory_expected_case_multiplicity_is_enforced(self):
+        path = self.root / 'plan.json'
+        path.write_text(json.dumps(dict(unitMethods=['Example.unit.Check'],
+            unitExpectedCases=['Check(0)', 'Check(0)'], shards=[dict(name='integration-1',
+            methods=['Example.integration-1.Check'], expectedCases=['Check(0)'])])))
+        code, text = self.run_summary('--plan', str(path))
+        self.assertNotEqual(code, 0)
+        self.assertIn('incomplete or unexpected planned test cases', text)
+
+    def test_invalid_duration_is_malformed_report(self):
+        path = self.root / 'unit' / 'results.trx'
+        path.write_text(path.read_text().replace('00:00:01.2500000', '00:99:00'))
+        code, text = self.run_summary()
+        self.assertNotEqual(code, 0)
+        self.assertIn('malformed report', text)
+
+    def test_incomplete_upstream_job_metadata_fails(self):
+        path = self.root / 'jobs.json'
+        for status, conclusion in [('in_progress', None), ('completed', 'success'), ('completed', 'skipped')]:
+            path.write_text(json.dumps([dict(name='Unit tests', status=status, conclusion=conclusion)]))
+            code, text = self.run_summary('--jobs', str(path))
+            self.assertNotEqual(code, 0, text)
+            self.assertIn('metadata is incomplete', text)
+
+    def test_default_six_shard_coverage_is_required(self):
+        output = self.root / 'default-summary.md'
+        result = subprocess.run([sys.executable, str(Path(__file__).with_name('summarize.py')),
+            '--results', str(self.root), '--output', str(output)], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('integration-6: expected one TRX report, found 0', output.read_text())
+
+    def test_case_counts_and_runner_estimate_assumptions(self):
+        path = self.root / 'plan.json'
+        path.write_text(json.dumps(dict(unitMethods=['Example.unit.Check'], shards=[dict(
+            name='integration-1', methods=['Example.integration-1.Check'], estimatedSeconds=2.5)],
+            benchmark=dict(jobSeconds={'integration-1': 120, 'unit': 60},
+                           integrationTestSeconds={'integration-1': 90}))))
+        code, text = self.run_summary('--plan', str(path))
+        self.assertEqual(code, 0, text)
+        self.assertIn('| integration-1 | 1 | Unavailable', text)
+        self.assertIn('estimated runner minutes: **3.000**', text)
+        self.assertIn('not a measured Stage A result', text)
+
 
 if __name__ == '__main__':
     unittest.main()

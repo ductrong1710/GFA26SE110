@@ -1351,3 +1351,7 @@ No-new-data SKIPPED is a failed mission under the all-target-success policy.
 The detailed wire contract, timing bounds and downgrade guard are specified in
 `docs/api/API.md` under Ground collection missions. This mode adds no MF01 rental
 workflow and does not change its entitlement rules or historical snapshots.
+
+### Supplement checkout collision handling (2026-12-10)
+
+Service and rent supplement checkout preserve existing contracts and guards. Reservation retries only SQLSTATE 23505 on IX_payos_transactions_OrderCode (initial attempt plus at most three retries), inside the existing transaction and before PayOS. Other failures propagate; pending links and reconciliation behavior remain unchanged. No schema or API change. See the detailed flow and exceptions in docs/business/MF01_BUSINESS_WORKFLOWS.md, section Supplement checkout OrderCode collision recovery. Runtime verification is recorded in docs/development/CI.md.

@@ -2138,3 +2138,7 @@ non-attempt; existing UAV timestamps are unchanged.
 Downgrade refuses when any ground mission exists, preserving execution history.
 No production database or physical Pi/UAV is changed by source implementation.
 Isolated test evidence is recorded in `docs/development/RUN_BACKEND_LOCAL.md`.
+
+### Supplement checkout collision handling (2026-12-10)
+
+Service and rent supplement checkout preserve existing contracts and guards. Reservation retries only SQLSTATE 23505 on IX_payos_transactions_OrderCode (initial attempt plus at most three retries), inside the existing transaction and before PayOS. Other failures propagate; pending links and reconciliation behavior remain unchanged. No schema or API change. See the detailed flow and exceptions in docs/business/MF01_BUSINESS_WORKFLOWS.md, section Supplement checkout OrderCode collision recovery. Runtime verification is recorded in docs/development/CI.md.

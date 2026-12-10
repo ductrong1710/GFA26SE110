@@ -6,7 +6,7 @@ GitHub Actions runs on pushes to `BackEnd`, pull requests targeting `BackEnd`,
 and manual dispatch. Branch names are case-sensitive. New commits cancel an older
 run for the same branch or pull request.
 
-The Ubuntu runners install .NET 10. Build/EF validation gates four integration
+The Ubuntu runners install .NET 10. Build/EF validation gates six integration
 shards; unit tests run independently to provide early feedback. Each test runner
 restores and builds its own Release project, then uses `--no-build --no-restore`.
 PostgreSQL 18 runs in an isolated container on each integration runner.
@@ -63,6 +63,199 @@ For Windows local verification using a temporary PostgreSQL instance:
 ```powershell
 .\scripts\Test-Postgres.ps1 -PostgresBin 'D:\IDECode\PostgreSQL\18\bin' -Configuration Release
 ```
+
+## Phase 2 Stage A — current implementation (2026-12-10)
+
+This section supersedes the four-shard mappings and source-only estimates below.
+Stage B is intentionally excluded: no production code, Inventory changes,
+assertions, collection attributes, fixtures or migrations are modified.
+
+### Evidence and bottleneck
+
+Baseline [run 48362373498](https://github.com/ductrong1710/GFA26SE110/actions/runs/48362373498)
+checks commit `86830a2d0f37d842423361cc36ac1e57d5834d64`. Authenticated read-only
+artifact retrieval succeeded: all five TRX reports, plan, status and job metadata
+match this run. 419 unit + 577 integration = 996 cases; 985 passed, 11 failed,
+zero skipped. All failures belong to PaidInstallationWorkflowTests and are
+retained in timing input. A failed-path duration can underestimate a repaired
+full workflow; refresh timings after Stage B.
+
+The old indivisible Auth group held 365 cases; its runner lasted 977 seconds
+(test console 794 seconds), dominating the measured 1149-second workflow.
+Other integration runners took 539/449/549 seconds. Summed integration TRX
+case durations are 1238.112 seconds, versus 1505 seconds summed console test
+execution. Setup, fixture construction, concurrent collections and TRX semantics
+prevent treating these sums as job wall time. Apt/FFmpeg steps varied
+20/125/164/123 seconds. Build job 147 seconds; unit 110; summary 15.
+
+### Execution and isolation
+
+Build/EF/discovery generates the dynamic matrix; unit runs independently.
+Six PostgreSQL runners consume that plan, then Backend CI result aggregates
+all evidence with `always()`. `settings.json` is the shard-count source of truth
+(validated 1–6, currently 6); matrix maximum parallelism derives from that count.
+Fail-fast remains false; timeout remains 60 minutes; concurrency cancellation
+is unchanged. Each runner has a private PostgreSQL 18 container, loopback port,
+random masked password and independent workspace. ApiFactory still checks the
+connection, creates random database names, runs real migrations and owns cleanup.
+No PostgreSQL data or credentials are cached.
+
+[Per-class isolation audit](CI-ISOLATION.md) covers all 57 Auth classes and partials.
+They are intact scheduling units, keeping existing xUnit attributes/serialization
+inside each process. Each process reconstructs its collection fixture and seeds;
+helpers remain available from the full assembly even when their tests are filtered.
+No mandatory cross-class dependency was found in source. `coLocate` supports
+reviewed dependent classes in the same manifest group; partial classes inherently
+stay together. Static inspection is not proof of independence. Background workers,
+shared seeded state inside a process and time-sensitive workflows remain risks.
+
+### Scheduling and coverage
+
+`timings.json` records provenance, per-class measured seconds, case counts,
+outcomes and baseline job metrics. LPT assigns the heaviest reviewed group to
+the currently lightest shard. PaidInstallation remains an intact 52-case group;
+method-level splitting is deferred. Timing estimates below are historical case
+sums, not projected runner duration.
+
+| Shard | Cases | Historical TRX case sum (s) | Classes |
+|---|---:|---:|---|
+| integration-1 | 52 | 259.741 | PaidInstallationWorkflowTests |
+| integration-2 | 61 | 195.648 | RentalRetrievalTests, TechnicalFeePolicyTests, InventoryApiTests, ServiceJobMigrationTests, ZoneExpansionTests, DriverCatalogApiTests, InstallationDossierTests, AccountProvisioningTests, ReportTests, PayOsPaymentTests, AuthContractTests, DynamicMeasurementSyncTests, SmtpTransportTests |
+| integration-3 | 107 | 195.649 | OnlineConsultationReportTests, EquipmentTests, CropConversionMigrationTests, AdminSeedTests, MissionTests, ServiceSchedulingTests, OperationalWorkflowTests, InventoryQuantityTests, PublicContentApiTests, EmailTests, ServiceReplacementTests, HistoricalSensorDataTests, ThresholdTests, FarmAccessTests, DatabaseContractTests, RequestErrorStatusTests, AuthBoundaryTests |
+| integration-4 | 166 | 195.696 | SiteVisitTests, ServiceMaterialMigrationTests, RoleMigrationTests, DeviceMissionTests, SampleAdminMigrationTests, CorsTests, FarmScopeSecurityTests, PasswordTests, ConsultationAddressSearchTests, DynamicSensorConfigurationTests, HumanRoleTests, UserManagementTests, SyncTests, TokenLockExpiryTests, AuthFlowTests, TelemetryTests, AccountLifecycleTests |
+| integration-5 | 126 | 195.674 | RentalRenewalTests, PayOsRentalDepositTests, RecoveryProxyTests, RentalEntitlementTests, UavServiceTests, ServiceMaterialRequestTests, GatewayCredentialTests, InventoryFirmwareDriverTests, InventorySerialMigrationTests, AlertTests, CropSupportApiTests, OfflineSyncTests, AuthSecurityTests, MaintenanceScheduleApiTests, FarmZoneTests, SensorDataIntegrityTests, RotationTransactionTests |
+| integration-6 | 65 | 195.704 | DeviceIncidentTests, RentalDepositPolicyTests, CropFlexPolicyTests, ConsultationTests, CropSupportPersistenceTests, BoundaryMigrationTests, IncidentIntakeMigrationTests, CropSeasonPersistenceTests, FarmMembershipMigrationTests, DeviceMediaTests, FlightTestTests, MaintenanceDueTests, SensorManagementTests, CropSeasonApiTests, EnvironmentStartupTests, ExceptionResponseTests, MaintenanceSchedulePersistenceTests |
+
+All 82 current classes have timing coverage. Missing timing for a reviewed new
+class uses its explicit source weight, scaled to the observed seconds/weight
+ratio; plan timingCoverage exposes this fallback. Invalid/nonfinite/negative or
+stale timing classes fail validation. Zero measured duration is allowed.
+Update classSeconds/classCases/classOutcomes from complete current-run TRX
+TestDefinitions and leaf UnitTestResults, retaining every Theory row and outcome;
+record the run URL/SHA. Review the diff before using the new manifest.
+
+Assembly discovery is authoritative, not the historic 419/577 counts. Unmapped
+or stale class mappings and duplicates fail. Collection membership is checked
+against source; reviewed Auth membership and normalized SHA256 hashes of fixture
+source require renewed review when changed. Every generated class filter is
+rediscovered in the build job and again in its runner. Multiset comparison
+preserves duplicate display names and all Theory rows. Aggregate matches actual
+TRX methods/case multiplicities to the discovery plan. Empty shards fail.
+New test methods within known classes are automatically discovered; new classes
+require explicit isolation mapping/fallback weight. Never simply update a hash
+without reviewing the fixture's lifecycle/dependencies.
+
+### Build, cache and setup decisions
+
+Retain independent Release project builds. Each test job restores once, builds
+once with --no-restore and tests/discovers with --no-build --no-restore. This
+avoids stale binaries and preserves independent early unit feedback. Shared build
+artifacts would need full bin/obj, deps/runtimeconfig, native dependencies,
+WebApplicationFactory content-root metadata and copied JSON/MP4 fixtures; DLL-only
+copy is insufficient. No transfer/compatibility benchmark establishes a win, so
+shared binaries are deferred. Build/EF validation still runs once upstream.
+
+NuGet cache key now includes resolved SDK version, OS, architecture and dependency
+files; no lock files exist, so actions/cache is used instead of setup-dotnet's
+lock-file caching. Baseline build/unit missed; all four integration jobs hit the
+exact key. The new key intentionally causes a first-run cold cache. Do not compare
+that run directly with a warm-cache benchmark.
+
+Node24 actions are upgraded to cache@v6, upload-artifact@v7, download-artifact@v8.
+Tagged action contracts preserve cache-hit, named ZIP artifacts and directory
+layout; download keeps digest validation enabled. Hosted runner baseline2.338.2
+exceeds minimum2.327.1. Sources: [cache](https://github.com/actions/cache/releases/tag/v6.1.0),
+[upload](https://github.com/actions/upload-artifact/releases/tag/v7.0.2),
+[download](https://github.com/actions/download-artifact/releases/tag/v8.0.2).
+This compatibility review does not replace remote execution verification.
+
+Keep FFmpeg installation on all integration shards for this iteration. Direct
+real MP4 callers are UavServiceTests/UavVideoTests and DeviceMediaTests; selective
+installation is deferred pending runtime verification of every selected subset
+and transitive host behavior. Template databases and seed reuse are also deferred:
+ApiFactory has historical migration targets, password hashes, host seeding and
+workers. No fixture behavior changes were justified or benchmarked; historical
+upgrade/downgrade tests still execute actual paths.
+
+### Reporting and failure propagation
+
+Each current-attempt artifact has a unique unit/shard label. Missing plan/status,
+malformed TRX, duplicate/missing cases and incomplete shard reports fail closed.
+Native test exit codes remain failures, including all eleven known failures.
+Aggregate cannot override a failing upstream job. Partial reruns deliberately
+lack complete same-attempt evidence; use Re-run all jobs for complete validation.
+
+Status records restore/build/discovery/test durations and NuGet hit/miss. Summary
+includes cases/outcomes, missing evidence, test phase versus TRX sums, top20 tests,
+top10 classes, slowest shard, balance, per-job lifecycle and runner minutes.
+GitHub step/conclusion metadata distinguishes setup/build/EF failure from business
+test failures; absent TRX alone never proves a database failure. Timeout/cancel
+claims require explicit conclusions. The aggregate job is still running while
+it writes its report, so workflow span/runner-minute totals are explicitly a
+partial snapshot. Final run duration is available in Actions after it finishes.
+
+### Performance expectation and benchmark procedure
+
+Historical LPT sums are 259.741 seconds for shard1 and roughly195.7 seconds for
+others; this is a scheduling estimate only. The largest intact class imposes a
+floor. Goals remain under12 minutes, preferably8–10, not measured results.
+There is no defensible exact wall-time prediction before six-runner execution.
+Baseline runner sum is46.433 minutes (2786 seconds). A simple scenario holding
+summed console test work fixed and repeating mean non-test integration overhead
+on six runners gives54.842 runner-minutes; it excludes new contention, fixture
+repetition, queueing, cold cache and changes in parallel execution. Faster wall
+time may cost more runner-minutes. Reports label this assumption explicitly.
+
+After reviewing/publishing these changes yourself, run Backend CI on BackEnd via
+Actions (or the authorized push trigger). Do not run only failed jobs. Collect
+all six shard artifacts plus unit/plan/summary, verify current discovery totals,
+zero missing/duplicate cases and unchanged failure selection. Compare a warm-cache
+run with baseline1149s; inspect workflow wall, each job and test phase, apt/setup,
+cache hits, top classes, runner sum and queued time. Repeat comparable runs before
+claiming improvement. Preserve raw artifacts and refresh timing manifest after
+business regressions are fixed in separately authorized Stage B.
+
+### Historical top20 cases from the retrieved baseline
+
+| Case (including Theory identity) | Seconds | Outcome |
+|---|---:|---|
+| FarmMonitoring.IntegrationTests.OnlineConsultationReportTests.AssignedEngineerCanResubmitAndAdminApprovesWithoutOperationalSideEffects(onlineCheckout: False, farmDevices: True, verifyActivation: "BALANCE") | 38.776 | Passed |
+| FarmMonitoring.IntegrationTests.RentalRetrievalTests.Zone_retrieval_preserves_Farm_equipment_and_only_inspection_changes_stock(outcome: "Unable", inspection: null, result: Incomplete, stockStatus: Issued) | 38.712 | Passed |
+| FarmMonitoring.IntegrationTests.RentalRenewalTests.Concurrent_requests_and_missing_or_late_payment_cannot_bypass_admin_or_return_guards | 34.196 | Passed |
+| FarmMonitoring.IntegrationTests.CropFlexPolicyTests.Seed_permissions_validation_publication_conflict_and_rollback_preserve_history_and_travel | 33.329 | Passed |
+| FarmMonitoring.IntegrationTests.RecoveryProxyTests.Only_the_configured_proxy_can_select_the_recovery_ip_budget | 33.005 | Passed |
+| FarmMonitoring.IntegrationTests.RentalRetrievalTests.Zone_retrieval_preserves_Farm_equipment_and_only_inspection_changes_stock(outcome: "Damaged", inspection: "WaitingRepair", result: Completed, stockStatus: WaitingRepair) | 25.486 | Passed |
+| FarmMonitoring.IntegrationTests.OnlineConsultationReportTests.AssignedEngineerCanResubmitAndAdminApprovesWithoutOperationalSideEffects(onlineCheckout: False, farmDevices: True, verifyActivation: "MISMATCH") | 24.747 | Passed |
+| FarmMonitoring.IntegrationTests.RentalDepositPolicyTests.Schema75_upgrade_seeds_default_policy | 24.029 | Passed |
+| FarmMonitoring.IntegrationTests.ServiceMaterialMigrationTests.Versioned_lines_decisions_serial_claims_and_issue_movements_enforce_database_constraints | 23.287 | Passed |
+| FarmMonitoring.IntegrationTests.RentalDepositPolicyTests.Seeds_thirty_percent_and_restricts_validated_versioned_updates_to_admin | 19.920 | Passed |
+| FarmMonitoring.IntegrationTests.RentalRenewalTests.Owner_renews_one_zone_after_verified_payment_and_reminders_are_per_term | 18.817 | Passed |
+| FarmMonitoring.IntegrationTests.OnlineConsultationReportTests.AssignedEngineerCanResubmitAndAdminApprovesWithoutOperationalSideEffects(onlineCheckout: False, farmDevices: True, verifyActivation: "PREPAID") | 17.514 | Passed |
+| FarmMonitoring.IntegrationTests.RentalRetrievalTests.Zone_retrieval_preserves_Farm_equipment_and_only_inspection_changes_stock(outcome: "Missing", inspection: null, result: Incomplete, stockStatus: Issued) | 14.402 | Passed |
+| FarmMonitoring.IntegrationTests.RentalRetrievalTests.Technical_flight_uses_active_Zone_and_failed_or_missing_device_evidence_blocks_approval | 14.118 | Passed |
+| FarmMonitoring.IntegrationTests.RentalRetrievalTests.Zone_retrieval_preserves_Farm_equipment_and_only_inspection_changes_stock(outcome: "Removed", inspection: "Available", result: Completed, stockStatus: Available) | 13.418 | Passed |
+| FarmMonitoring.IntegrationTests.RentalRetrievalTests.Whole_Farm_becomes_eligible_and_one_field_assignment_per_day_is_enforced | 12.321 | Passed |
+| FarmMonitoring.IntegrationTests.RentalRetrievalTests.Upgrade_from_B97_keeps_existing_installation_trip_rental_and_readings | 11.648 | Passed |
+| FarmMonitoring.IntegrationTests.ServiceMaterialMigrationTests.Upgrading_preserves_issued_installation_serials_and_existing_movements | 11.638 | Passed |
+| FarmMonitoring.IntegrationTests.RentalRenewalTests.Assisted_expiry_reconciles_before_closing_and_new_rights_do_not_cover_the_gap | 11.034 | Passed |
+| FarmMonitoring.IntegrationTests.PaidInstallationWorkflowTests.B13_uses_active_farm_through_scoped_installation_and_payment(late: False) | 10.848 | Passed |
+
+### Local verification for Stage A
+
+Completed locally: 37 Python CI helper tests passed; actionlint1.7.12 passed
+(YAML, expressions and workflow structure; shellcheck/pyflakes unavailable).
+Current Release assembly discovery and all six filters match exactly419 unit /
+577 integration cases. Replaying the five historical TRX files through the new
+aggregator yields996 total,985 passed,11 failed and a failing aggregate result.
+Targeted isolated PostgreSQL18 runs passed19 Identity cases,24 Inventory cases,
+and24 Farm/Gateway cases (67 total), each selection in a separate disposable
+cluster/process. These are sample subsets, not complete shard runs. Existing
+Release binaries were reused because no C# source/project changed; no new build
+or EF snapshot run was needed. Database cleanup completed for all three runs. No full
+996-case suite, GitHub Actions dispatch, commit or push is performed by this task.
+The source audit and targeted samples do not prove all six partitions independent.
+No application workflow changed; architecture and local testing documentation
+were checked, so API/business workflow documents need no modification.
 
 ## CI performance change — 2026-12-10
 
@@ -357,3 +550,47 @@ reuse, template DB, durability or isolation changes are implemented now.
 | integration-4 | FarmMonitoring.IntegrationTests.RentalRetrievalTests | 9 |
 | integration-4 | FarmMonitoring.IntegrationTests.SmtpTransportTests | 7 |
 | integration-4 | FarmMonitoring.IntegrationTests.TechnicalFeePolicyTests | 1 |
+
+## Stage B — verified checkout collision diagnosis (2026-12-10)
+
+Stage A changes remain local and intact. Before the fix, the entire
+PaidInstallationWorkflowTests class reproduced exactly the eleven CI failures:
+41 passed / 11 failed, 52 cases. A single B133 execution passed, demonstrating
+why isolated success did not exclude shared-state interaction. Historical TRX
+stdout and the local class run identify DbUpdateException -> PostgresException,
+SQLSTATE 23505, constraint IX_payos_transactions_OrderCode at CheckoutAsync SaveChanges.
+No alternative constraint or provider exception was substituted as the root cause.
+
+Production changes are limited to service/rent supplement order reservation.
+Use the existing transaction/savepoint pattern and bounded retry already used
+by balance checkout; keep that balance implementation unchanged. The two supplement
+paths share a private helper. No schema or fixture lifecycle changes are needed.
+Existing tests still occupy the full candidate code range; no assertion/fixture
+was weakened to hide the collision.
+
+The new full-workflow regression occupies every initial candidate before both
+service and rent checkout, verifies one provider creation and one reserved order,
+reuses the pending link, and retains duplicate webhook and activation checks.
+Request error diagnostics in this test class emit types/inner types, stack traces,
+SQLSTATE, constraint and TraceId, without logging SQL parameter values, secrets or
+payment payloads. HTTP assertions include method, path, status and sanitized API body.
+Production error responses are unchanged. Optional output injection preserves
+manual PaidBrowser construction of the test workflow.
+
+Release build succeeded with zero warnings/errors. The new collision regression
+passed alone. Filtered discovery includes 419 unit and 578 integration cases; the
+new case belongs to integration-1, now 53 cases. Historical timings remain historical,
+not silently replaced by local timings. Broader validation results follow below.
+
+Stage B final validation: PaidInstallationWorkflowTests **53/53 passed**, including
+all eleven previously failed case identities and the new collision regression.
+PayOsRentalDepositTests + PayOsPaymentTests **36/36 passed** on another disposable
+PostgreSQL18 cluster. The new regression also passed alone (1/1). Thus89 distinct
+affected integration cases passed after the fix; no complete997-case suite ran.
+All disposable clusters were stopped and cleaned by the harness. B09/B911 guards,
+late-payment,decline,inventory and gateway reuse assertions remain in the passing
+workflow class. Build:0 warnings/0 errors; git diff --check clean; six discovery
+filters cover419 unit/578 integration. No unit suite,remote CI,commit or push was
+performed. Existing background-worker missing-table logs during historical schema
+initialization remain outside this fix; they did not fail these tests. Linux CI,
+full-suite cross-class interaction and real PayOS remain unverified.

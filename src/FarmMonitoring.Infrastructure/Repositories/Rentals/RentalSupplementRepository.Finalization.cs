@@ -136,12 +136,11 @@ public sealed partial class RentalSupplementRepository
             row = new PayOsTransaction
             {
                 RentalSupplementFinalQuoteId = quote.Id, PaymentType = RentPaymentType, AmountVnd = quote.AmountVnd,
-                OrderCode = now.ToUnixTimeMilliseconds() * 1000 + RandomNumberGenerator.GetInt32(1000),
                 PublicStatusToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
                 CreatedAt = now, CreatedBy = actor, ExpiresAt = quote.ExpiresAt
             };
             db.Add(row);
-            await db.SaveChangesAsync(ct);
+            await ReserveSupplementOrderAsync(row, now, ct);
             await tx.CommitAsync(ct);
         }
         return await CreateLinkAsync(row, provider, ct);

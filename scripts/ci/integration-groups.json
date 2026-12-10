@@ -1,7 +1,79 @@
 {
-  "schemaVersion": 1,
-  "weightDescription": "Static source inventory; no discovery or tests run. Source cases = Fact attributes + InlineData rows; no MemberData/ClassData found. All method names and source lines retained. Partial UavServiceTests aggregated. Weight proxy = source cases + HTTP call sites + 20*migration call sites + 20*explicit factory sites + 50*RunFieldWorkflow wrapper case rows; a dimensionless prioritization heuristic, NOT timings or projected minutes. Factory sites do not count target-typed new or helper expansion; per-test lifecycle flag is separately recorded. Revised weight adds 141 migration-step equivalents for each source-estimated database initialization (141 migration files). Direct InitializeAsync and RentalRetrieval Scenario.CreateAsync calls are row-weighted; IAsyncLifetime cases each add one. Collection fixture adds 141 at group level. Historical target and helper/loop execution vary: this is a rough structural proxy, not actual migration execution count or elapsed time.",
+  "schemaVersion": 2,
+  "weightDescription": "Reviewed source fallback only; timings.json historical class seconds take priority. Existing source weights retained; Auth split by class with InventoryQuantity=49 and InventorySerialMigration=182. These are dimensionless estimates, not measured seconds. New classes require mapping, weight and collection review. See CI-ISOLATION.md; repeated fixture setup is not represented in TRX sums.",
   "groups": [
+    {
+      "name": "FarmMonitoring.IntegrationTests.AccountLifecycleTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.AccountLifecycleTests"
+      ],
+      "weight": 4,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.AccountProvisioningTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.AccountProvisioningTests"
+      ],
+      "weight": 11,
+      "sourceCases": 5
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.AdminSeedTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.AdminSeedTests"
+      ],
+      "weight": 324,
+      "sourceCases": 2
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.AlertTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.AlertTests"
+      ],
+      "weight": 14,
+      "sourceCases": 3
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.AuthBoundaryTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.AuthBoundaryTests"
+      ],
+      "weight": 2,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.AuthContractTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.AuthContractTests"
+      ],
+      "weight": 10,
+      "sourceCases": 7
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.AuthFlowTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.AuthFlowTests"
+      ],
+      "weight": 15,
+      "sourceCases": 7
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.AuthSecurityTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.AuthSecurityTests"
+      ],
+      "weight": 23,
+      "sourceCases": 12
+    },
     {
       "name": "FarmMonitoring.IntegrationTests.BoundaryMigrationTests",
       "collection": null,
@@ -39,6 +111,15 @@
       "sourceCases": 9
     },
     {
+      "name": "FarmMonitoring.IntegrationTests.CropConversionMigrationTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.CropConversionMigrationTests"
+      ],
+      "weight": 537,
+      "sourceCases": 2
+    },
+    {
       "name": "FarmMonitoring.IntegrationTests.CropFlexPolicyTests",
       "collection": null,
       "classes": [
@@ -46,6 +127,60 @@
       ],
       "weight": 188,
       "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.CropSeasonApiTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.CropSeasonApiTests"
+      ],
+      "weight": 39,
+      "sourceCases": 4
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.CropSeasonPersistenceTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.CropSeasonPersistenceTests"
+      ],
+      "weight": 182,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.CropSupportApiTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.CropSupportApiTests"
+      ],
+      "weight": 90,
+      "sourceCases": 6
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.CropSupportPersistenceTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.CropSupportPersistenceTests"
+      ],
+      "weight": 384,
+      "sourceCases": 2
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.DatabaseContractTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.DatabaseContractTests"
+      ],
+      "weight": 1,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.DeviceIncidentTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.DeviceIncidentTests"
+      ],
+      "weight": 1373,
+      "sourceCases": 18
     },
     {
       "name": "FarmMonitoring.IntegrationTests.DeviceMediaTests",
@@ -66,6 +201,60 @@
       "sourceCases": 32
     },
     {
+      "name": "FarmMonitoring.IntegrationTests.DriverCatalogApiTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.DriverCatalogApiTests"
+      ],
+      "weight": 226,
+      "sourceCases": 8
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.DynamicMeasurementSyncTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.DynamicMeasurementSyncTests"
+      ],
+      "weight": 6,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.EmailTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.EmailTests"
+      ],
+      "weight": 7,
+      "sourceCases": 7
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.EquipmentTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.EquipmentTests"
+      ],
+      "weight": 906,
+      "sourceCases": 11
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.ExceptionResponseTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.ExceptionResponseTests"
+      ],
+      "weight": 2,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.FarmAccessTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.FarmAccessTests"
+      ],
+      "weight": 12,
+      "sourceCases": 1
+    },
+    {
       "name": "FarmMonitoring.IntegrationTests.FarmMembershipMigrationTests",
       "collection": null,
       "classes": [
@@ -84,6 +273,15 @@
       "sourceCases": 10
     },
     {
+      "name": "FarmMonitoring.IntegrationTests.FarmZoneTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.FarmZoneTests"
+      ],
+      "weight": 32,
+      "sourceCases": 4
+    },
+    {
       "name": "FarmMonitoring.IntegrationTests.FlightTestTests",
       "collection": null,
       "classes": [
@@ -91,6 +289,132 @@
       ],
       "weight": 1332,
       "sourceCases": 9
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.GatewayCredentialTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.GatewayCredentialTests"
+      ],
+      "weight": 269,
+      "sourceCases": 20
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.HistoricalSensorDataTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.HistoricalSensorDataTests"
+      ],
+      "weight": 5,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.HumanRoleTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.HumanRoleTests"
+      ],
+      "weight": 25,
+      "sourceCases": 7
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.IncidentIntakeMigrationTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.IncidentIntakeMigrationTests"
+      ],
+      "weight": 404,
+      "sourceCases": 2
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.InstallationDossierTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.InstallationDossierTests"
+      ],
+      "weight": 40,
+      "sourceCases": 5
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.InventoryApiTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.InventoryApiTests"
+      ],
+      "weight": 241,
+      "sourceCases": 6
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.InventoryFirmwareDriverTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.InventoryFirmwareDriverTests"
+      ],
+      "weight": 208,
+      "sourceCases": 6
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.InventoryQuantityTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.InventoryQuantityTests"
+      ],
+      "weight": 49,
+      "sourceCases": 23
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.InventorySerialMigrationTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.InventorySerialMigrationTests"
+      ],
+      "weight": 182,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.MaintenanceDueTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.MaintenanceDueTests"
+      ],
+      "weight": 2,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.MaintenanceScheduleApiTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.MaintenanceScheduleApiTests"
+      ],
+      "weight": 31,
+      "sourceCases": 2
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.MaintenanceSchedulePersistenceTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.MaintenanceSchedulePersistenceTests"
+      ],
+      "weight": 1,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.MissionTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.MissionTests"
+      ],
+      "weight": 122,
+      "sourceCases": 19
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.OfflineSyncTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.OfflineSyncTests"
+      ],
+      "weight": 11,
+      "sourceCases": 1
     },
     {
       "name": "FarmMonitoring.IntegrationTests.OnlineConsultationReportTests",
@@ -102,6 +426,24 @@
       "sourceCases": 23
     },
     {
+      "name": "FarmMonitoring.IntegrationTests.OperationalWorkflowTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.OperationalWorkflowTests"
+      ],
+      "weight": 72,
+      "sourceCases": 3
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.PaidInstallationWorkflowTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.PaidInstallationWorkflowTests"
+      ],
+      "weight": 3835,
+      "sourceCases": 52
+    },
+    {
       "name": "FarmMonitoring.IntegrationTests.PasswordTests",
       "collection": null,
       "classes": [
@@ -111,6 +453,15 @@
       "sourceCases": 18
     },
     {
+      "name": "FarmMonitoring.IntegrationTests.PayOsPaymentTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.PayOsPaymentTests"
+      ],
+      "weight": 3,
+      "sourceCases": 2
+    },
+    {
       "name": "FarmMonitoring.IntegrationTests.PayOsRentalDepositTests",
       "collection": null,
       "classes": [
@@ -118,6 +469,15 @@
       ],
       "weight": 5323,
       "sourceCases": 34
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.PublicContentApiTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.PublicContentApiTests"
+      ],
+      "weight": 30,
+      "sourceCases": 3
     },
     {
       "name": "FarmMonitoring.IntegrationTests.RecoveryProxyTests",
@@ -138,6 +498,15 @@
       "sourceCases": 2
     },
     {
+      "name": "FarmMonitoring.IntegrationTests.RentalEntitlementTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RentalEntitlementTests"
+      ],
+      "weight": 228,
+      "sourceCases": 7
+    },
+    {
       "name": "FarmMonitoring.IntegrationTests.RentalRenewalTests",
       "collection": null,
       "classes": [
@@ -156,6 +525,15 @@
       "sourceCases": 9
     },
     {
+      "name": "FarmMonitoring.IntegrationTests.ReportTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.ReportTests"
+      ],
+      "weight": 12,
+      "sourceCases": 2
+    },
+    {
       "name": "FarmMonitoring.IntegrationTests.RequestErrorStatusTests",
       "collection": null,
       "classes": [
@@ -163,6 +541,60 @@
       ],
       "weight": 2,
       "sourceCases": 2
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.RoleMigrationTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RoleMigrationTests"
+      ],
+      "weight": 592,
+      "sourceCases": 3
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.RotationTransactionTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.RotationTransactionTests"
+      ],
+      "weight": 4,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.SampleAdminMigrationTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.SampleAdminMigrationTests"
+      ],
+      "weight": 506,
+      "sourceCases": 3
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.SensorDataIntegrityTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.SensorDataIntegrityTests"
+      ],
+      "weight": 5,
+      "sourceCases": 5
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.SensorManagementTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.SensorManagementTests"
+      ],
+      "weight": 30,
+      "sourceCases": 3
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.ServiceJobMigrationTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.ServiceJobMigrationTests"
+      ],
+      "weight": 202,
+      "sourceCases": 1
     },
     {
       "name": "FarmMonitoring.IntegrationTests.ServiceMaterialMigrationTests",
@@ -183,6 +615,15 @@
       "sourceCases": 11
     },
     {
+      "name": "FarmMonitoring.IntegrationTests.ServiceReplacementTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.ServiceReplacementTests"
+      ],
+      "weight": 11,
+      "sourceCases": 2
+    },
+    {
       "name": "FarmMonitoring.IntegrationTests.ServiceSchedulingTests",
       "collection": null,
       "classes": [
@@ -190,6 +631,15 @@
       ],
       "weight": 579,
       "sourceCases": 4
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.SiteVisitTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.SiteVisitTests"
+      ],
+      "weight": 6716,
+      "sourceCases": 45
     },
     {
       "name": "FarmMonitoring.IntegrationTests.SmtpTransportTests",
@@ -201,6 +651,15 @@
       "sourceCases": 7
     },
     {
+      "name": "FarmMonitoring.IntegrationTests.SyncTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.SyncTests"
+      ],
+      "weight": 21,
+      "sourceCases": 1
+    },
+    {
       "name": "FarmMonitoring.IntegrationTests.TechnicalFeePolicyTests",
       "collection": null,
       "classes": [
@@ -208,6 +667,60 @@
       ],
       "weight": 186,
       "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.TelemetryTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.TelemetryTests"
+      ],
+      "weight": 10,
+      "sourceCases": 1
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.ThresholdTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.ThresholdTests"
+      ],
+      "weight": 13,
+      "sourceCases": 2
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.TokenLockExpiryTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.TokenLockExpiryTests"
+      ],
+      "weight": 4,
+      "sourceCases": 2
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.UavServiceTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.UavServiceTests"
+      ],
+      "weight": 55,
+      "sourceCases": 9
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.UserManagementTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.UserManagementTests"
+      ],
+      "weight": 35,
+      "sourceCases": 11
+    },
+    {
+      "name": "FarmMonitoring.IntegrationTests.ZoneExpansionTests",
+      "collection": "PostgreSQL Auth",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.ZoneExpansionTests"
+      ],
+      "weight": 189,
+      "sourceCases": 7
     },
     {
       "name": "Isolated runtime configuration",
@@ -219,8 +732,18 @@
       "sourceCases": 2
     },
     {
-      "name": "PostgreSQL Auth",
-      "collection": "PostgreSQL Auth",
+      "name": "PostgreSQL Dynamic Sensors",
+      "collection": "PostgreSQL Dynamic Sensors",
+      "classes": [
+        "FarmMonitoring.IntegrationTests.DynamicSensorConfigurationTests"
+      ],
+      "weight": 206,
+      "sourceCases": 13
+    }
+  ],
+  "partitionedCollections": {
+    "PostgreSQL Auth": {
+      "review": "docs/development/CI-ISOLATION.md",
       "classes": [
         "FarmMonitoring.IntegrationTests.AccountLifecycleTests",
         "FarmMonitoring.IntegrationTests.AccountProvisioningTests",
@@ -251,6 +774,8 @@
         "FarmMonitoring.IntegrationTests.InstallationDossierTests",
         "FarmMonitoring.IntegrationTests.InventoryApiTests",
         "FarmMonitoring.IntegrationTests.InventoryFirmwareDriverTests",
+        "FarmMonitoring.IntegrationTests.InventoryQuantityTests",
+        "FarmMonitoring.IntegrationTests.InventorySerialMigrationTests",
         "FarmMonitoring.IntegrationTests.MaintenanceDueTests",
         "FarmMonitoring.IntegrationTests.MaintenanceScheduleApiTests",
         "FarmMonitoring.IntegrationTests.MaintenanceSchedulePersistenceTests",
@@ -276,21 +801,15 @@
         "FarmMonitoring.IntegrationTests.TokenLockExpiryTests",
         "FarmMonitoring.IntegrationTests.UavServiceTests",
         "FarmMonitoring.IntegrationTests.UserManagementTests",
-        "FarmMonitoring.IntegrationTests.ZoneExpansionTests",
-        "FarmMonitoring.IntegrationTests.InventoryQuantityTests",
-        "FarmMonitoring.IntegrationTests.InventorySerialMigrationTests"
-      ],
-      "weight": 18297,
-      "sourceCases": 365
-    },
-    {
-      "name": "PostgreSQL Dynamic Sensors",
-      "collection": "PostgreSQL Dynamic Sensors",
-      "classes": [
-        "FarmMonitoring.IntegrationTests.DynamicSensorConfigurationTests"
-      ],
-      "weight": 206,
-      "sourceCases": 13
+        "FarmMonitoring.IntegrationTests.ZoneExpansionTests"
+      ]
     }
-  ]
+  },
+  "coLocate": [],
+  "fixtureFiles": {
+    "tests/FarmMonitoring.IntegrationTests/Fixtures/ApiFactory.cs": "73ba71931c7e207803cacad75f929cdc3de63495c82564312df60ce7b8ad433c",
+    "tests/FarmMonitoring.IntegrationTests/Fixtures/FixtureAccounts.cs": "0e636fe6cd269cf7a56c4d85f954430f41f2f869ddba910253884f32333cae74",
+    "tests/FarmMonitoring.IntegrationTests/Fixtures/IncidentBrowserFixture.cs": "61c32fb180e32fc3216b0b1bf55a485bb2df13aabb9be1fe1fd2937f97cef5c1",
+    "tests/FarmMonitoring.IntegrationTests/Fixtures/TestMailbox.cs": "d69ac59b0bac493dbf9bc1a3991115e9f1bc239f8f6aa3d3014c5521bf887e2b"
+  }
 }

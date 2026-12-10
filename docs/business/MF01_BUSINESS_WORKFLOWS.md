@@ -3349,3 +3349,32 @@ Các hàng UC/BR trong ma trận dẫn thẳng vào quy tắc gắn theo từng 
 - Bổ sung tên entity, bảng và API chính xác cho từng UC ngoài nhóm API đã liệt kê, kèm phương thức và điều kiện cạnh tranh.
 - Lập ma trận sự kiện thông báo theo producer với người nhận, lỗi, retry và khóa chống trùng; xác minh các sự kiện chưa có producer rõ.
 - Đối chiếu seed/snapshot từng gói CropFlex và công thức quy đổi. Hạn mức hiện hành tính bằng tiền. Quy tắc đếm lượt cần quyết định riêng nếu phát sinh. Kiểm chứng bay sau thu hồi trên phần cứng theo handover MF02.
+
+### Supplement checkout OrderCode collision recovery (2026-12-10)
+
+Stage B evidence: baseline run 48362373498 contains eleven request failures with
+DbUpdateException -> Npgsql.PostgresException, SQLSTATE 23505,
+constraint IX_payos_transactions_OrderCode, at RentalSupplementRepository.CheckoutAsync.
+The failing trace IDs include 0HNQM3BAISEAA and 0HNQM3BAISHD1. The shared fixture's
+balance recovery scenario occupies all 1000 candidate codes for a frozen millisecond;
+other supplement scenarios can subsequently use that same timestamp. This exposes
+a real checkout defect rather than a permission/payment-validation failure.
+
+For an eligible FarmOwner, service checkout and final rent checkout retain their
+existing authorization, quote acceptance/revision/expiry, active Zone, stock and
+acceptance guards. Within the existing locked transaction, reserve the payment
+row before contacting PayOS. If and only if its OrderCode unique index collides,
+retry at most three times after the initial attempt, moving to the next millisecond
+and relying on EF's transaction savepoint. No provider call occurs before reservation
+commit. Other constraints/errors propagate; exhausted collisions roll back and
+retain sanitized API errors. Do not retry provider calls as part of this recovery.
+
+Existing pending links are reused; uncertain provider outcomes still require
+reconciliation. Webhook amount/link/time validation, duplicate callbacks, late
+payment protection, customer decline and inventory reservation/release stay unchanged.
+No schema migration, new endpoint or payment status is introduced.
+
+Regression coverage forces collisions for both supplement service and rent checkout,
+checks one provider creation, one reserved order and reuse of the same pending link,
+then completes the existing full workflow including duplicate webhook assertions.
+Validation results are recorded in docs/development/CI.md after execution.

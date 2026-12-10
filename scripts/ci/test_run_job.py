@@ -22,6 +22,7 @@ class RunnerTests(unittest.TestCase):
                 status = json.loads(Path('TestResults/unit/status.json').read_text())
                 self.assertEqual(status['phases']['build'], 'failure')
                 self.assertEqual(status['phases']['test'], 'not-run')
+                self.assertGreaterEqual(status['phaseSeconds']['build'], 0)
             finally:
                 os.chdir(previous)
 
@@ -35,6 +36,42 @@ class RunnerTests(unittest.TestCase):
                 with patch('sys.argv', ['run_job.py', 'integration-1']), patch('run_job.subprocess.run') as command, patch('run_job.discover', return_value=['B']):
                     self.assertEqual(run_job.main(), 1)
                     self.assertEqual(command.call_count, 2)
+                status = json.loads(Path('TestResults/integration-1/status.json').read_text())
+                self.assertEqual(status['phases']['discovery'], 'failure')
+                self.assertEqual(status['phases']['test'], 'not-run')
+            finally:
+                os.chdir(previous)
+
+    def test_sixth_shard_and_cache_hit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                Path('TestResults').mkdir()
+                Path('TestResults/plan.json').write_text(json.dumps({'shards': [dict(
+                    name='integration-6', filter='F', expectedCases=['A', 'A'])]}))
+                with patch('sys.argv', ['run_job.py', 'integration-6']), patch('run_job.subprocess.run'), \
+                     patch('run_job.discover', return_value=['A', 'A']), patch.dict(os.environ, {'NUGET_CACHE_HIT': 'true'}):
+                    self.assertEqual(run_job.main(), 0)
+                status = json.loads(Path('TestResults/integration-6/status.json').read_text())
+                self.assertIs(status['cacheHit'], True)
+                self.assertEqual(set(status['phaseSeconds']), {'restore', 'build', 'discovery', 'test'})
+            finally:
+                os.chdir(previous)
+
+    def test_collector_handles_missing_plan_and_current_attempt_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                for attempt in (1, 2):
+                    source = Path(f'TestResults/downloads/backend-tests-integration-6-{attempt}')
+                    source.mkdir(parents=True)
+                    (source / 'results.trx').write_text(str(attempt))
+                with patch.dict(os.environ, {'GITHUB_RUN_ATTEMPT': '2'}):
+                    collect.main()
+                self.assertEqual(Path('TestResults/reports/integration-6/results.trx').read_text(), '2')
+                self.assertFalse(Path('TestResults/plan.json').exists())
             finally:
                 os.chdir(previous)
 
