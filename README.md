@@ -103,3 +103,18 @@ Phase11 supports mixed v1/v2 sensor records with current channel/physical-instan
 Phase12 adds opt-in [offline collection with boot-bound grants](docs/api/OFFLINE_COLLECTION.md), frozen evidence and SQLite schema3. Default online behavior remains. Existing migrations001/002 are preserved; migration003 adds grant/evidence storage. A grant never grants flight permission, and real issuance still needs Backend-approved readiness unavailable from the current aircraft boundary.
 
 Run the full test suite from the repository root. A feature can be checked alone, e.g. `python -m pytest tests/navigation -q`. Build a distributable wheel using `python -m pip wheel . --no-deps --wheel-dir dist`. When updating an existing checkout, keep a backup of generated build artifacts outside the project before rebuilding so stale pre-refactor modules cannot enter the wheel. Do not copy a working `.env`, database or venv into a package.
+
+
+## One-click ESP8266 setup publication
+
+An operator may explicitly publish an installed ESP8266's existing trusted credentials for Administrator Copy on SmartFarm. This is not key generation or rotation. Enable signed provisioning, configure boardType=ESP8266 and the correct sourceGatewayId/farmId/zoneId/token environment variable/separate provisioning secret in trusted_nodes. The node must already be authorized in Backend collection-targets; bootstrap does not bypass installation or entitlement.
+
+Provide `ESP_SETUP_GATEWAY_SSID` and `ESP_SETUP_GATEWAY_PASSWORD` in the protected process environment from the **actual** sensor AP profile. The command does not read NetworkManager automatically or infer sample passwords. Use the same protected environment used by the service; do not put secrets in command arguments, Git or shell history. Gateway URL is `http://` plus configured sensor_ip, where registration listens on port 80.
+
+```sh
+python -m gateway.main --config /etc/pi-gateway/gateway.json publish-setup DEVICE_CODE
+```
+
+The command checks trusted identity against authenticated GET collection-targets, then PUTs `/api/device/gateways/{id}/sensor-bootstrap/{sourceGatewayId}` using the existing gateway API key over HTTPS. Backend must configure DeviceBootstrap__Directory and persistent Data Protection keys. A generic failure prints no payload/secrets; inspect configuration and scope without enabling HTTP-body logging. A successful response means Backend stored the export, not that ESP hardware is connected. It never modifies trusted_nodes, SQLite, outbox, registration, signed provisioning or ACK.
+
+Publish again before setup and after changing AP credentials/token/signing key. Backend rejects exports older than 24 hours, but cannot detect an out-of-band credential rotation immediately; coordinate rotation explicitly. Administrator opens the installed Sensor Node, Copy configuration; technician pastes into ESP Quick Setup, previews and saves. No GPIO/driver config is included. Validate registration, signed provisioning ACK and actual measurements separately. Hardware end-to-end remains unverified.
