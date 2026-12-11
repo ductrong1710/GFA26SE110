@@ -217,3 +217,6 @@ Firmware metadata version is now 1.1.0. Existing measurement keys and LittleFS l
 - [Phase 4 report and verification](docs/development/SENSOR_DRIVER_REGISTRY_REPORT.md)
 
 The paragraph above describes the Phase4 baseline. Phase10 added signed runtime provisioning; Phase11 firmware1.3.0 adds explicit dynamic measurement v2 while retaining legacy v1 queues. See [Provisioning](docs/protocol/PROVISIONING_PROTOCOL.md) and [Dynamic measurements](docs/protocol/DYNAMIC_MEASUREMENTS.md) for the current contract and rollout limits.
+
+
+Quick Setup now accepts schemaVersion 1 JSON copied from SmartFarm: paste, preview and Save. Manual Setup, current-secret authentication, identity locking and atomic DeviceSettings persistence remain unchanged. See [phone setup](docs/deployment/LOCAL_DEVICE_SETUP.md#quick-setup-from-smartfarm-schemaversion-1); no firmware recompile is needed per node and no GPIO configuration is placed in bootstrap.

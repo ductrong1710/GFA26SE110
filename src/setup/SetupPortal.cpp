@@ -51,6 +51,7 @@ bool SetupPortal::begin() {
         server_.on("/", HTTP_GET, [this]() { if (allowed()) { headers(); server_.send_P(200, "text/html; charset=utf-8", SETUP_PAGE); } });
         server_.on("/api/setup/settings", HTTP_GET, [this]() { if (allowed()) read(); });
         server_.on("/api/setup/settings", HTTP_POST, [this]() { if (allowed()) save(); });
+        server_.on("/api/setup/preview", HTTP_POST, [this]() { if (allowed()) save(true); });
         server_.onNotFound([this]() { error(404, "NOT_FOUND"); });
         routesReady_ = true;
     }
@@ -101,7 +102,7 @@ void SetupPortal::read() {
     doc["csrfToken"] = token_;
     String response; serializeJson(doc, response); headers(); server_.send(200, "application/json", response);
 }
-void SetupPortal::save() {
+void SetupPortal::save(bool preview) {
     const String origin = server_.header("Origin");
     if ((origin != "http://192.168.4.1" && origin != "http://192.168.4.1:80") || !equal(server_.header("X-Setup-Token").c_str(), token_)) { error(403, "INVALID_SETUP_TOKEN"); return; }
     // One authorization attempt each second; no delay blocking acquisition or timeout handling.
@@ -119,6 +120,9 @@ void SetupPortal::save() {
         error(401, "CURRENT_DEVICE_SECRET_REQUIRED"); return;
     }
     DeviceSettingsData value;
+    if ((preview || doc.containsKey("schemaVersion")) && (!doc["schemaVersion"].is<int>() || doc["schemaVersion"].as<int>() != 1)) {
+        error(400, "UNSUPPORTED_SCHEMA_VERSION"); return;
+    }
     if (!text(doc["deviceCode"], value.deviceCode) || !text(doc["gatewaySsid"], value.gatewaySsid) ||
         !text(doc["gatewayBaseUrl"], value.gatewayBaseUrl) || !text(doc["gatewayPassword"], value.gatewayPassword) ||
         !text(doc["deviceSecret"], value.deviceSecret) || !text(doc["provisioningSecret"], value.provisioningSecret) ||
@@ -128,9 +132,15 @@ void SetupPortal::save() {
     value.nodeId = doc["nodeId"]; value.farmId = doc["farmId"]; value.zoneId = doc["zoneId"];
     if (configured) {
         const auto& prior = settings_.get();
+        if (value.deviceCode != prior.deviceCode || value.nodeId != prior.nodeId ||
+            value.farmId != prior.farmId || value.zoneId != prior.zoneId) { error(400, "IDENTITY_LOCKED"); return; }
         if (value.gatewayPassword.empty()) value.gatewayPassword = prior.gatewayPassword;
         if (value.deviceSecret.empty()) value.deviceSecret = prior.deviceSecret;
         if (value.provisioningSecret.empty()) value.provisioningSecret = prior.provisioningSecret;
+    }
+    if (const char* invalid = DeviceSettings::validate(value)) { error(400, invalid); return; }
+    if (preview) {
+        headers(); server_.send(200, "application/json", "{\"success\":true}"); return;
     }
     const char* failure = settings_.save(value);
     if (failure) { error(400, failure); return; }

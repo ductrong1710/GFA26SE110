@@ -23,5 +23,5 @@ private:
     void headers();
     void error(int status, const char* code);
     void read();
-    void save();
+    void save(bool preview = false);
 };

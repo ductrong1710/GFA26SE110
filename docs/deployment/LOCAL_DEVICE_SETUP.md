@@ -112,3 +112,16 @@ radio behavior, sensor wiring, phone rendering or end-to-end field operation.
 The button/NodeApp restart interaction has build and source-review coverage only;
 portal lifetime and Wi-Fi retry behavior have host coverage. Live heap/stack under
 Wi-Fi load, physical power interruption and mobile browser usability remain UNVERIFIED.
+
+
+## Quick Setup from SmartFarm (schemaVersion 1)
+
+Manual Setup remains available. For an installed and authorized node, the Pi operator first publishes its current trusted-node configuration using `python -m gateway.main --config /etc/pi-gateway/gateway.json publish-setup DEVICE_CODE`. An Administrator opens the Sensor Node detail page and selects **Copy cấu hình ESP8266**, then **Sao chép JSON cấu hình**. Website clipboard requires HTTPS (or localhost).
+
+1. Open the existing bounded setup window using first boot or the documented physical/authenticated maintenance procedure. Connect to SmartFarm-Setup-{ChipID} and browse http://192.168.4.1. The AP remains open under the existing configuration; perform setup in a trusted location.
+2. Paste the entire JSON into Quick Setup. Required keys: schemaVersion (integer 1), deviceCode, nodeId, farmId, zoneId, gatewaySsid, gatewayPassword, gatewayBaseUrl, deviceSecret, provisioningSecret. IDs must be integers. No pins, driver definition or measurement mapping belong here.
+3. On an already configured device, enter its current Device Secret in the authorization field. Preview uses POST /api/setup/preview with the same origin, CSRF, rate limit, heap guard, authentication and DeviceSettings validation as Save. It performs no write and returns no secrets. JSON is limited to 2048 bytes. Preview fills the manual fields, masks credentials and clears pasted text; verify node/farm/zone before Save.
+4. Select Save and restart device. The existing atomic write/readback commits /device-settings.json, then AP stops and the device reboots into STA. Identity fields cannot change. Invalid JSON/version/identity/authorization/persistence leaves existing settings and pending measurements intact. Manual Save remains backwards-compatible without schemaVersion; Quick Preview requires version 1.
+5. Clear the phone clipboard. Check actual STA connection, Pi registration, signed configuration ACK and measurements on SmartFarm. Wrong AP password requires the existing physical/authenticated setup procedure, not an automatic unsecured fallback. Do not format LittleFS or uploadfs to retry.
+
+Preview is not proof of Wi-Fi reachability or provisioning success. There is no hardware end-to-end result yet. ESP8266 RAM/flash build reports and host tests are software evidence only; validate power-loss recovery and queued-data preservation on a supervised test board before deployment.

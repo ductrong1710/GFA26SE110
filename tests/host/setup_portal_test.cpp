@@ -72,6 +72,19 @@ int main() {
     server.headers.erase("Transfer-Encoding");
     ESP.freeHeap = 1000; post(server, body(), 503); ESP.freeHeap = 40000;
     assert(store.files.empty());
+    // Quick Setup preview uses the same validation but never persists or reboots.
+    HardwareStub::now += 1000;
+    auto quick = body(); quick.insert(1, "\"schemaVersion\":1,");
+    server.args["plain"] = quick; server.request("/api/setup/preview", HTTP_POST);
+    assert(server.status == 200 && store.files.empty() && !portal.saved());
+    assert(server.response.find("collection-test-secret") == std::string::npos);
+    HardwareStub::now += 1000;
+    server.args["plain"] = body(); server.request("/api/setup/preview", HTTP_POST);
+    assert(server.status == 400 && store.files.empty());
+    HardwareStub::now += 1000;
+    quick.replace(quick.find("schemaVersion\":1") + 15, 1, "2");
+    server.args["plain"] = quick; server.request("/api/setup/preview", HTTP_POST);
+    assert(server.status == 400 && store.files.empty());
     store.failWrite = true; post(server, body(), 400); assert(!portal.saved()); store.failWrite = false;
     post(server, body(), 200); assert(portal.saved());
     assert(server.response.find("collection-test-secret") == std::string::npos);
@@ -86,6 +99,13 @@ int main() {
     assert(server.response.find("gateway-test-password") == std::string::npos);
     server.headers["X-Setup-Token"] = firstToken; post(server, body(), 403);
     server.headers["X-Setup-Token"] = secondToken;
+    for (const auto& item : {std::make_pair(body(), 401), std::make_pair(body("collection-test-secret", true, "OTHER-NODE"), 400),
+                              std::make_pair(body("collection-test-secret", true), 200)}) {
+        HardwareStub::now += 1000;
+        auto raw = item.first; raw.insert(1, "\"schemaVersion\":1,");
+        server.args["plain"] = raw; server.request("/api/setup/preview", HTTP_POST);
+        assert(server.status == item.second && store.files == persisted && !portal.saved());
+    }
     post(server, body(), 401); assert(store.files == persisted);
     post(server, body("wrong"), 401); assert(store.files == persisted);
     post(server, body("collection-test-secret", true, "OTHER-NODE"), 400); assert(store.files == persisted);
