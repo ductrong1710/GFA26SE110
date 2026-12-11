@@ -168,3 +168,12 @@ $env:E2E_BROWSER = 'firefox'
 Use `npm run test:e2e -- -BrowserSpec users.spec.js` (or another spec basename) to run one scenario. The business scenarios cover consultation through rental activation, mission telemetry and device repair/maintenance; crop support; crop seasons; monitoring/alerts; user management; and emailed password recovery. Failure screenshots/traces stay in ignored `test-results/`; password recovery disables both to keep the emailed code out of these artifacts.
 
 The responsive scenario checks the homepage, four role dashboards and role-specific navigation at 390px and 768px: no page-wide horizontal overflow, menu open/close, Escape focus return and route selection. This checks representative layouts with a disposable database, not all populated forms or physical mobile browsers.
+
+
+## Copy ESP8266 configuration
+
+Administrator with device-management permission opens an active installed Sensor Node with rental metadata and selects **Copy cấu hình ESP8266**. The dialog fetches GET `/api/sensor-nodes/{id}/bootstrap` on demand, masks credentials, copies the complete schemaVersion 1 JSON using the HTTPS Clipboard API, and drops its in-memory payload on close or account/role/node change. It does not cache secrets in localStorage or query state and Copy never rotates credentials. Missing/stale Pi publication is an actionable Backend error; configure the real Pi rather than hardcoding values.
+
+Pi operator must explicitly publish existing trusted credentials and real AP settings first. Then technician connects to ESP setup AP, pastes JSON, previews and saves; configured ESP still requires its current secret and cannot change identity. Clear clipboard afterward. Full actor/prerequisite/exception/data-effect specification remains in Backend `docs/business/MF01_BUSINESS_WORKFLOWS.md` (One-click ESP8266 bootstrap); API and operational prerequisites are in Backend `docs/api/API.md`. Hardware end-to-end is UNVERIFIED.
+
+Targeted verification: `npx vitest run tests/device-bootstrap.test.jsx --environment jsdom --maxWorkers=1`; isolated Edge check `node tests/device-bootstrap.browser.mjs` (requires sibling ESP6288 checkout or ESP_SETUP_PAGE path). The browser harness uses component/firmware HTML and intercepted APIs only, at 1440/768/390 px; it does not prove full authenticated page routing or hardware operation. Screenshots stay in ignored test-results/bootstrap.

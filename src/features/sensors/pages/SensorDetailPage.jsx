@@ -1,6 +1,7 @@
 import ChannelHistory from '../components/ChannelHistory'
 import UnresolvedReadings from '../../monitoring/components/UnresolvedReadings'
 import SensorConfiguration from '../components/SensorConfiguration'
+import DeviceBootstrap from '../components/DeviceBootstrap'
 import ApiState from '../../../shared/components/ApiState'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
@@ -54,6 +55,7 @@ export default function SensorDetailPage() {
     <ChannelHistory channels={node.channels} />
     <UnresolvedReadings key={node.id} nodeId={node.id} />
     <SensorConfiguration node={node} types={operations.sensorTypes} reload={reload} />
+    {manage && node.isActive && node.rental && <DeviceBootstrap key={`${user?.id}:${activeRole}:${node.id}`} nodeId={node.id} />}
     <SectionCard title="Lịch sử thu thập" description="Các lần thu thập được ghi theo từng nhiệm vụ bay.">
       <p>Mở nhiệm vụ bay để xem các lượt thu thập của cảm biến, lượt thử lại và lỗi. <Link to="/app/missions">Xem nhiệm vụ bay</Link></p>
     </SectionCard>
