@@ -1355,3 +1355,7 @@ workflow and does not change its entitlement rules or historical snapshots.
 ### Supplement checkout collision handling (2026-12-10)
 
 Service and rent supplement checkout preserve existing contracts and guards. Reservation retries only SQLSTATE 23505 on IX_payos_transactions_OrderCode (initial attempt plus at most three retries), inside the existing transaction and before PayOS. Other failures propagate; pending links and reconciliation behavior remain unchanged. No schema or API change. See the detailed flow and exceptions in docs/business/MF01_BUSINESS_WORKFLOWS.md, section Supplement checkout OrderCode collision recovery. Runtime verification is recorded in docs/development/CI.md.
+
+
+### ESP8266 bootstrap export
+Admin được export credential của node đã có rental/installation/registration hợp lệ; server kiểm lại quyền collection tại mỗi GET/PUT. Copy không tạo/rotate khóa. Pi là nguồn Device Secret và Provisioning Secret, ba credential phải độc lập. Bản publish tối đa 24 giờ; missing/stale/không giải mã được phải chặn, không thay bằng dữ liệu mẫu. Backend mã hóa kho, response no-store; web chỉ giữ secret trong dialog. Identity đã lưu trên ESP không được đổi qua portal. Xem luồng và ngoại lệ trong [MF01](MF01_BUSINESS_WORKFLOWS.md#one-click-esp8266-bootstrap--implemented-hardware-unverified).

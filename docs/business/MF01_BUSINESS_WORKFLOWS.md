@@ -3378,3 +3378,34 @@ Regression coverage forces collisions for both supplement service and rent check
 checks one provider creation, one reserved order and reuse of the same pending link,
 then completes the existing full workflow including duplicate webhook assertions.
 Validation results are recorded in docs/development/CI.md after execution.
+
+
+## One-click ESP8266 bootstrap — IMPLEMENTED, hardware UNVERIFIED
+
+**Tác nhân:** Admin trên web; người vận hành Pi cấp bản cấu hình; KTV thao tác thiết bị tại chỗ. Quyền Copy là ManageDevices (Administrator), không mở rộng quyền AE/Owner/KTV. Bootstrap không thay bước lắp đặt/nghiệm thu hay signed runtime provisioning.
+
+**Tiền điều kiện:** Sensor Node đã được lắp đặt, hoạt động, có quyền thuê hiện hành và đăng ký Sensor Gateway → Pi trong collection-targets. Pi có trusted-node ESP8266 với Device Code/Farm/Zone/sourceGatewayId đúng Backend, token và provisioningSecret riêng biệt; provisioning_enabled=true. SSID/password phải lấy từ cấu hình AP thật, không từ file mẫu. Backend cấu hình kho bootstrap và Data Protection bền vững (xem API).
+
+**Trường bắt buộc:** schemaVersion=1; deviceCode (1–64 ASCII, chữ/số đầu, chỉ chữ/số/-_.:); nodeId/farmId/zoneId số nguyên dương; gatewaySsid ASCII 1–32; gatewayPassword ASCII 8–63; gatewayBaseUrl HTTP không userinfo/query/fragment/path; deviceSecret ASCII không khoảng trắng 1–128; provisioningSecret ASCII không khoảng trắng 32–128. Ba secret khác nhau. Pi xuất URL từ sensor_ip đang phục vụ registration. Không đưa chân cảm biến hay cấu hình driver vào bootstrap.
+
+**Luồng chính:**
+1. Người vận hành cấu hình ESP_SETUP_GATEWAY_SSID và ESP_SETUP_GATEWAY_PASSWORD bằng AP thật trong môi trường bảo mật của Pi, rồi chạy `python -m gateway.main --config /etc/pi-gateway/gateway.json publish-setup DEVICE_CODE`.
+2. Pi lấy collection-targets qua gateway authentication, đối chiếu đúng node, gửi nguyên credential trusted-node qua HTTPS. Không sinh hoặc rotate credential. Backend kiểm lại gateway/scope/installation/entitlement, mã hóa cấu hình bằng Data Protection rồi thay file nguyên tử. Không sửa database nghiệp vụ.
+3. Admin mở chi tiết Sensor Node có rental, chọn **Copy cấu hình ESP8266**. Backend kiểm role, farm scope và collection-targets hiện hành. Dialog tải theo yêu cầu, che ba secret mặc định, chỉ giữ trong bộ nhớ đến khi đóng; không đưa vào query cache/localStorage.
+4. Admin chọn **Sao chép JSON cấu hình** trên HTTPS, chuyển cấu hình cho KTV qua kênh được phép. KTV kết nối SmartFarm-Setup-{ChipID}, mở http://192.168.4.1, dán Quick Setup, Preview, kiểm tra định danh. Thiết bị đã cấu hình vẫn yêu cầu currentDeviceSecret.
+5. KTV Save. ESP kiểm lại cùng DeviceSettings validator, giữ identity bất biến, atomic write/readback, đóng AP và reboot STA theo luồng cũ. Preview không ghi dữ liệu. Manual Setup còn nguyên.
+6. KTV xóa clipboard; xác minh registration, signed configuration/ACK và measurement upload theo luồng hiện hành. Không giả lập kết quả phần cứng.
+
+**Ngoại lệ và phục hồi:**
+- Thiếu trusted mapping/Wi-Fi/secret hoặc chưa publish: không tạo giá trị giả. Người vận hành sửa nguồn Pi và publish lại, rồi Admin mở lại dialog. Không khôi phục secret từ hash.
+- Sai gateway/node/farm/zone hoặc entitlement hết hiệu lực: 403; chỉnh quan hệ được phép trong quy trình quản trị, không bypass hay sửa identity trên ESP.
+- Backend chưa có kho, file hỏng/không giải mã được, bản publish quá 24 giờ hoặc timestamp tương lai: 409. Quản trị kiểm tra kho/khóa rồi Pi publish lại. Đóng/mở dialog để tải lại.
+- Clipboard bị từ chối: hiển thị lỗi, giữ nút thử lại; mở HTTPS và cấp quyền clipboard. Không ghi payload ra console.
+- JSON sai version/kiểu/quá 2048 byte: ESP từ chối, không ghi file. Sửa bằng bản export đúng; không bỏ validation.
+- Identity khác thiết bị đã cấu hình: IDENTITY_LOCKED, không thay cấu hình/queue. Tái cấp phát cần quy trình riêng, chưa triển khai qua portal này.
+- Secret hiện tại sai, mất nguồn, lỗi lưu/readback: cơ chế authorization/recovery hiện có giữ nguyên. Kiểm tra thiết bị và dùng lại quy trình Local Device Setup, không format/erase/uploadfs.
+- Thay credential trên Pi: người vận hành phải publish lại trước Copy. TTL chỉ giới hạn độ cũ, không phát hiện tức thời thay đổi ngoài hệ thống; không có cam kết đồng bộ tự động. Không rotate bằng Copy.
+
+**Tác động dữ liệu:** chỉ thêm file bootstrap mã hóa ở Backend và cập nhật /device-settings.json khi Save thành công trên ESP. Không thay measurement schema, sequence high-water, pending queue, registration/collection/ACK hoặc signed provisioning protocol. Setup AP vẫn mở theo yêu cầu cấu hình trước đó: HTTP không mã hóa, chỉ thao tác tại nơi tin cậy.
+
+**Bằng chứng/giới hạn:** unit Backend kiểm validation/scope/expiry và encrypted-store restart/corruption; Pi test publication không rotate; UI test masking/copy/error; host ESP kiểm preview không lưu cùng validation/authentication. Chạy demo liên thông Backend thật → Pi thật → ESP thật vẫn UNVERIFIED. Người phụ trách triển khai cần cung cấp AP thật, mapping/entitlement, kho khóa và thiết bị thử; nghiệm thu bằng registration, signed ACK và bản ghi đo thật, không chỉ thông báo Saved.

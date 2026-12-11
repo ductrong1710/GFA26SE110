@@ -786,3 +786,14 @@ Bộ điều khoản ghi ba chuyến UAV mỗi ngày, video miễn phí tối đ
 Local chạy lại restore/Release build (0warning/error,85,80s),399unit và EF đạt. Sau khi xác minh CI toàn suite đúng SHA đã hoàn tất, chủ động dừng lượt integration local trùng sau83ca; lượt local là ABORTED, không tính full PASS. Không thay source/API/schema/migration; không chạy DB nghiệp vụ. Frontend/Pi/ESP không đổi source nên giữ kết quả kiểm tra trước, không tuyên bố đã chạy lại trong lượt này.
 
 **HARDWARE NOT VERIFIED.** Các giới hạn phần cứng/controller/rollout bên trên giữ nguyên. Roadmap dừng tại Phase14, không có Phase15. Lượt xác minh bổ sung chỉ cập nhật tài liệu, không commit/push/merge. Báo cáo đầy đủ tại workspace `docs/development/PHASE_14_POST_MERGE_VERIFICATION.md`, bằng chứng `.iot-phase14-final/`.
+
+
+## One-click ESP8266 bootstrap
+IMPLEMENTED: Pi publish trusted credential hiện có qua device-authenticated PUT sensor-bootstrap; Admin GET bootstrap để Copy; ESP Preview/Save dùng DeviceSettings. Contract và cấu hình kho: [API](../api/API.md#esp8266-bootstrap-schemaversion-1). Luồng đầy đủ: [MF01](../business/MF01_BUSINESS_WORKFLOWS.md#one-click-esp8266-bootstrap--implemented-hardware-unverified).
+PENDING (người vận hành Pi/Backend): cấp AP profile thật, publish sau mọi rotation, persist/bảo vệ Data Protection key ring và volume bootstrap; không commit secrets. UNVERIFIED: AP/registration/signed ACK/measurement trên phần cứng thật và restart nhiều Backend instance. Không có quyền tự động cấp phát hoặc bỏ rental guard cho thiết bị chưa được lắp đặt. Cấu hình driver/GPIO tiếp tục theo signed runtime provisioning, không nằm trong bootstrap.
+
+
+### Bằng chứng kiểm thử bootstrap (2026-12-11)
+- Backend: 22 unit case mới đạt (validation, gateway/identity scope, role/pending scope, TTL, encrypted-file restart/corruption). API Release build đạt khi dùng override cục bộ `-p:NuGetAudit=false`; build thông thường bị NU1903 Microsoft.Bcl.Cryptography 10.0.2 và NU1902 Microsoft.Extensions.Identity.Core 10.0.12 chặn. Không sửa hoặc tắt audit trong repo/CI; dependency cần được xử lý riêng. Chưa chạy HTTP integration/PostgreSQL cho endpoint mới.
+- Pi: 6 publication tests đạt; ESP: DeviceSettings/SetupPortal host tests đạt. PlatformIO nodemcuv2 và nodemcuv2_physical đều build đạt. RAM/flash tĩnh lần lượt 48144/416755 byte và 48552/419235 byte; không phải peak heap đo trên board.
+- Frontend: 3 Vitest case đạt, build đạt (còn cảnh báo chunk), kiểm tra oxlint có mục tiêu không báo lỗi. Edge fixture browser kiểm Copy/masking/error/clipboard và firmware Paste/invalid JSON/Preview/Save ở 1440/768/390 px đạt; API đều intercepted. Không xác nhận trang chi tiết đầy đủ bằng backend thật hoặc phần cứng end-to-end. Hướng dẫn browser harness trong FrontEnd README.

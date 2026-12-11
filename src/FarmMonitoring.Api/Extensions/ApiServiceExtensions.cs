@@ -41,6 +41,9 @@ public static class ApiServiceExtensions
     public static IServiceCollection AddApiServices(this IServiceCollection services)
     {
         services.AddDataProtection();
+        services.AddScoped<FarmMonitoring.Application.Features.Sensors.DeviceBootstrapService>();
+        services.AddScoped<FarmMonitoring.Application.Features.Sensors.IDeviceBootstrapStore,
+            FarmMonitoring.Infrastructure.Persistence.Repositories.DeviceBootstrapStore>();
         services.AddOptions<ReverseGeocodingSettings>().BindConfiguration("ConsultationGeocoding");
         services.AddHttpClient("ConsultationReverseGeocoding", client =>
             client.DefaultRequestHeaders.UserAgent.ParseAdd("SmartFarm-Consultation/1.0"))
