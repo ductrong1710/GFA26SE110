@@ -69,6 +69,27 @@ it('requires reconciliation before issuing another checkout', async () => {
   }))
 })
 
+it('offers a new rental quote before accepting outdated terms', async () => {
+  const http = show({ ...request, status: 'FinalQuote', final: { ...quote, termsReviewRequired: true } })
+  const replace = await screen.findByRole('button', { name: 'Tính báo giá chính thức' })
+  expect(screen.queryByRole('button', { name: 'Xác nhận báo giá' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Thanh toán tiền thuê' })).toBeNull()
+  await waitFor(() => expect(replace.disabled).toBe(false))
+  fireEvent.click(replace)
+  await waitFor(() => expect(http).toHaveBeenCalledWith(endpoint + '/final-quote', { method: 'POST', body: undefined }))
+})
+
+it('exposes the existing PayOS order when an accepted quote uses outdated terms', async () => {
+  const checkoutUrl = 'https://checkout.example.test/123'
+  show({ ...request, status: 'AwaitingPayment', final: { ...quote, termsReviewRequired: true } }, [
+    { orderCode: '123', status: 'PENDING', amountVnd: 16500, checkoutUrl, expiresAt: '2099-07-01T01:00:00Z' },
+  ])
+  const checkout = await screen.findByRole('link', { name: 'Mở trang thanh toán PayOS' })
+  expect(checkout.getAttribute('href')).toBe(checkoutUrl)
+  expect(screen.queryByRole('button', { name: 'Thanh toán tiền thuê' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tính báo giá chính thức' })).toBeNull()
+})
+
 it('uses whole calendar months and leap days in the estimate preview', () => {
   expect(estimateExpansionTerm({ months: 1, days: 1, contractEndsAt: '2028-05-01T00:00:00Z' },
     new Date('2028-01-31T03:00:00Z'))).toEqual({ numerator: 32, denominator: 31 })

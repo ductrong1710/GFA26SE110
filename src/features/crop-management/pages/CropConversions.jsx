@@ -69,14 +69,14 @@ export default function CropConversionsPage() {
         <CropSettlementPayments detail={detail} reload={result.reload} />}
       <SectionCard title="Ranh giới đang vận hành"><Boundaries detail={detail} /></SectionCard>
       <SectionCard title="Thiết bị đang thuê"><DeviceList devices={detail.devices} /></SectionCard>
-      <SectionCard title="Quyền lợi và lịch sử CropFlex">
+      {(detail.cropFlex?.limitVnd > 0 || detail.history?.length > 0) && <SectionCard title="Quyền lợi và lịch sử CropFlex">
         <CropFlexLimit balance={detail.cropFlex} />
         <DataTable vietnamese caption="Lịch sử CropFlex" rows={detail.history} rowKey={item => item.requestId + ':' + item.quoteVersion}
           columns={[{ key: 'requestId', header: 'Yêu cầu' }, { key: 'quoteVersion', header: 'Phiên bản' },
             { key: 'amountVnd', header: 'Số tiền', render: value => formatVnd(value) },
             { key: 'releasedAmountVnd', header: 'Phần đã giải phóng', render: value => value ? formatVnd(value) : '—' },
             { key: 'status', header: 'Trạng thái', render: value => ({ Held: 'Đang giữ', Released: 'Đã giải phóng', Consumed: 'Đã sử dụng' })[value] }]} />
-      </SectionCard>
+      </SectionCard>}
       {detail.canEditPlan && <PlanEditor key={row.id + ':' + (detail.plan?.version ?? 0)} detail={detail} reload={result.reload} />}
       {!detail.result && !detail.canPublishResult && <ConversionDecisions key={row.id + ':' + (detail.estimate?.version ?? 0)}
         detail={detail} reload={result.reload} />}

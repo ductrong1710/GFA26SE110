@@ -19,7 +19,9 @@ export function RentalRetrieval({ row, acceptance }) {
         <div><dt>Tiền cọc đã thu</dt><dd>{formatVnd(info.depositVnd)}</dd></div>
         {info.cropFlexVnd > 0 && <div><dt>Phí CropFlex đã thu</dt><dd>{formatVnd(info.cropFlexVnd)}</dd></div>}
       </dl>
-      {info.forfeitureApplies && <p>Theo hợp đồng đã ký, các khoản cọc và phí CropFlex đã thu không được hoàn lại.</p>}
+      {info.forfeitureApplies && <p>{info.cropFlexVnd > 0
+        ? 'Theo hợp đồng đã ký, các khoản cọc và phí CropFlex đã thu không được hoàn lại.'
+        : 'Theo hợp đồng đã ký, tiền đặt cọc đã thu không được hoàn lại.'}</p>}
       {info.financialReviewRequired && <p role="status">Cần quản trị viên xử lý tài chính.</p>}
       <h3>Thông tin thu hồi</h3>
       <p>Phạm vi ghi lúc hủy · Yêu cầu #{info.retrievalRequestId} · {row.snapshot.farmName}</p>

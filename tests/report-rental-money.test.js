@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { draftRentalAmount, rentalAmount, sumRentalMoney } from '../src/features/crop-management/utils/reportCropFlex.js'
+import { draftRentalAmount, rentalAmount, sumRentalMoney } from '../src/features/consultations/utils/reportRentalMoney.js'
 
 const items = [{ monthlyRentVnd: 25000, quantity: 10 }, { monthlyRentVnd: 30000, quantity: 5 }]
 test('quotes each rental duration independently of retired fields', () => {

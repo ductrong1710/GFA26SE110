@@ -13,7 +13,7 @@ concurrency:
 
 env:
   # Paired repair baseline (fix/backend-ci-regressions, PR #43). Advance deliberately.
-  MF01_BACKEND_SHA: 9927e7384c11381a915aadc7ce0ea0801ae5b476
+  MF01_BACKEND_SHA: fafef9c187f3ca834ebbcbe776998d6bf3fd4767
   MF01_FRONTEND_SHA: ${{ github.event.pull_request.head.sha }}
 
 jobs:

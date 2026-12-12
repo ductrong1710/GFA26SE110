@@ -1,7 +1,7 @@
 import { farmSubmissionFields, zoneSubmissionFields } from './surveySubmission.js'
 import { polygonHa, zonesHa } from './surveyArea.js'
 import { defaultFarmRoles, emptyFarmDevices } from './farmDeviceProposal.js'
-import { draftRentalAmount, sumRentalMoney } from '../../crop-management/utils/reportCropFlex.js'
+import { draftRentalAmount, sumRentalMoney } from './reportRentalMoney.js'
 
 export function reportSubmissionIssues({ canSubmit, submitBlockedReason, pendingInput, editingWorkspace,
   legacyFarmItems, form, showFarmDevices, farmDefaultsReady, catalogById, catalogLoaded, surveyChannel, expansion }) {

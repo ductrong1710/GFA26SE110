@@ -1,5 +1,6 @@
 import { DataTable, SectionCard } from '../../../shared/ui'
-import { cropFlexLabels, cropFlexPercent } from '../../crop-management/utils/reportCropFlex'
+import { cropFlexLabels } from '../../crop-management/utils/reportCropFlex'
+import { percentFromBasisPoints } from '../utils/reportRentalMoney.js'
 import { formatVnd, periodRental } from '../utils/reportPricing.js'
 
 export function AdjustmentComparison({ source, content, adjustment, depositPolicy, preview = false }) {
@@ -39,7 +40,7 @@ export function AdjustmentComparison({ source, content, adjustment, depositPolic
       ]} />
     <p>Tổng nguồn {source ? formatVnd(old.rental + old.fee) : '—'} · Tổng mới {formatVnd(current.rental + current.fee)}
       {source && <> · Chênh lệch {formatVnd(current.rental + current.fee - old.rental - old.fee)}</>}</p>
-    {depositPolicy && <p>Tỷ lệ cọc hiện hành {cropFlexPercent(depositPolicy.rateBps)} · Tiền đặt cọc dự kiến {formatVnd(estimatedDeposit)} · Thanh toán lần đầu dự kiến
-      {' '}{formatVnd(estimatedDeposit + current.fee)}</p>}
+    {depositPolicy && <p>Tỷ lệ cọc hiện hành {percentFromBasisPoints(depositPolicy.rateBps)} · Tiền đặt cọc dự kiến {formatVnd(estimatedDeposit)} · Thanh toán lần đầu dự kiến
+      {' '}{formatVnd(estimatedDeposit)}</p>}
   </SectionCard>
 }

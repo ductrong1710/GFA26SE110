@@ -87,14 +87,15 @@ function RentalDepositPayment({ consultationId, proposalId }) {
     return latest.items[0]?.id === plan.id && reports.some(row =>
       row.id === plan.sourceReportId && row.status.toUpperCase() === 'APPROVED')
   }, Boolean(legacy))
-  const canInitialize = legacy && eligibility.data === true && !eligibility.error
+  const retiredFee = (payment?.cropFlexFeeVnd ?? plan?.cropFlexFeeVnd ?? 0) > 0
+  const canInitialize = legacy && !retiredFee && eligibility.data === true && !eligibility.error
   const policyPath = '/api/admin/rental-deposit-policies/current'
   const policy = useApiQuery(policyPath, signal => api.request(policyPath, { signal }), dialog === 'initialize' && Boolean(canInitialize))
   const rate = policy.data?.rateBps
   const estimate = Number.isInteger(rate) && rate > 0 && rate <= 10000 && Number.isSafeInteger(plan?.rentalTotalVnd)
     ? Number((BigInt(plan.rentalTotalVnd) * BigInt(rate) + 5000n) / 10000n) : null
-  const retry = safe && !waiting && stock?.status === 'Temporary' && ['FAILED', 'LINK_CREATION_FAILED'].includes(paymentStatus)
-  const canResume = safe && waiting && ['Temporary', 'Released'].includes(stock?.status)
+  const retry = safe && !retiredFee && !waiting && stock?.status === 'Temporary' && ['FAILED', 'LINK_CREATION_FAILED'].includes(paymentStatus)
+  const canResume = safe && !retiredFee && waiting && ['Temporary', 'Released'].includes(stock?.status)
   const canCancel = safe && (waiting || currentLink || ['FAILED', 'LINK_CREATION_FAILED', 'CANCELLED', 'EXPIRED'].includes(paymentStatus))
   const canAdjust = actionable && !creating && data?.canRequestAdjustment
   const reconcileOrder = (actionable || superseded || data?.blockedByPriorPayment) && !creating
@@ -214,6 +215,8 @@ function RentalDepositPayment({ consultationId, proposalId }) {
       </div>
       <SectionCard title="Thông tin thanh toán">
         {legacy && <ApiState vietnamese {...eligibility} />}
+        {retiredFee && safe && (legacy || waiting || stock?.status === 'Temporary') && !currentLink &&
+          <p role="status">Phương án cũ có phí CropFlex. Cần điều chỉnh về phương án chỉ gồm tiền thuê trước khi tạo liên kết mới.</p>}
         {canInitialize && <><h3>Phương án chưa được khởi tạo thanh toán.</h3>
           <p>Hệ thống sẽ kiểm tra tồn kho, xác lập tiền đặt cọc và tạo liên kết thanh toán theo phương án đã duyệt.</p>
           <button className="app-ui-button app-ui-button--primary" disabled={busy} onClick={() => {
@@ -343,8 +346,8 @@ function RentalDepositPayment({ consultationId, proposalId }) {
       <div className="management-form"><ApiState vietnamese {...policy} />
         {estimate != null && <Facts fields={[
           ['Mã phương án', '#' + proposalId], ['Tổng tiền thuê thiết bị', formatVnd(plan.rentalTotalVnd)],
-          ...(plan.cropFlexFeeVnd > 0 ? [['Tổng phí CropFlex', formatVnd(plan.cropFlexFeeVnd)]] : []), ['Tỷ lệ đặt cọc dự kiến', (rate / 100).toLocaleString('vi-VN') + '%'],
-          ['Tiền đặt cọc dự kiến', formatVnd(estimate)], ['Tổng thanh toán lần đầu dự kiến', formatVnd(estimate + plan.cropFlexFeeVnd)],
+          ['Tỷ lệ đặt cọc dự kiến', (rate / 100).toLocaleString('vi-VN') + '%'],
+          ['Tiền đặt cọc dự kiến', formatVnd(estimate)], ['Tổng thanh toán lần đầu dự kiến', formatVnd(estimate)],
           ['Tiền thuê còn lại dự kiến', formatVnd(plan.rentalTotalVnd - estimate)],
         ]} />}
         <p>Sau khi xác nhận, hệ thống sẽ kiểm tra và giữ thiết bị trong kho, xác lập tiền đặt cọc và thực hiện tạo liên kết PayOS. Thời hạn thanh toán là 48 giờ kể từ thời điểm khởi tạo yêu cầu tạo liên kết.</p>

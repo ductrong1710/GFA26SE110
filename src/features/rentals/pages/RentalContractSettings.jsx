@@ -82,6 +82,20 @@ function SettingsForm({ version, companyPage, onSaved }) {
     }
   }
 
+  async function loadTemplate() {
+    if (saving || draft.terms !== (version?.terms ?? '')) return
+    setSaving(true)
+    setError('')
+    try {
+      const template = await api.request(rentalTermsEndpoint + '/template', { retry: false, toast: false })
+      update('terms', template)
+    } catch (err) {
+      setError(err.message || 'Không thể tải mẫu điều khoản thuê.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function save(event) {
     event.preventDefault()
     if (saving || !dirty) return
@@ -93,12 +107,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
         setError('Nhập đầy đủ thông tin doanh nghiệp và nội dung điều khoản đã được phê duyệt.')
         return
       }
-      const current = await api.request(rentalTermsEndpoint, { retry: false, toast: false })
-      if ((current?.id ?? null) !== (version?.id ?? null)) {
-        setError('Một phiên bản mới đã được lưu. Tải lại trang để đối chiếu trước khi gửi lại.')
-        return
-      }
-      const id = await api.request(rentalTermsEndpoint, { method: 'POST', body, retry: false, toast: false })
+      const id = await api.request(rentalTermsEndpoint, { method: 'POST', body: { ...body, expectedVersion: version?.id ?? 0 }, retry: false, toast: false })
       const stored = await api.request(rentalTermsEndpoint, { retry: false, toast: false })
       if (stored?.id !== id) {
         setError('API đã ghi nhận phiên bản. Tải lại trang để xem phiên bản đang áp dụng.')
@@ -120,7 +129,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
         <p>Phiên bản #{version.id} · {displayVietnameseTime(version.createdAt)} · Tài khoản cập nhật #{version.authorId}</p>
         <p>Mỗi lần lưu tạo một phiên bản cho lần phát hành tiếp theo. PDF đã phát hành giữ nguyên phiên bản của mình.</p>
       </> : <div className="rental-contract-settings">
-        <p>Khởi tạo thông tin doanh nghiệp SmartFarm và bộ 19 điều khoản MF01 V1.0.</p>
+        <p>Khởi tạo thông tin doanh nghiệp SmartFarm và mẫu điều khoản thuê hiện hành.</p>
         <div className="app-ui-actions">
           <button type="button" className="app-ui-button app-ui-button--primary" disabled={saving || dirty} onClick={initialize}>
             {saving ? 'Đang xử lý…' : 'Khởi tạo cấu hình mặc định'}
@@ -137,7 +146,9 @@ function SettingsForm({ version, companyPage, onSaved }) {
           </label>)}
         </fieldset>
       </SectionCard>}
-      {(!companyPage || !version) && <SectionCard title="Nội dung điều khoản">
+      {(!companyPage || !version) && <SectionCard title="Nội dung điều khoản" actions={<button type="button" className="app-ui-button"
+        disabled={saving || draft.terms !== (version?.terms ?? '')} onClick={loadTemplate}>Nạp mẫu điều khoản thuê</button>}>
+        <p>Mẫu được nạp vào bản nháp để quản trị viên rà soát trước khi lưu phiên bản.</p>
         <label className="rental-settings-terms">Điều khoản đã được phê duyệt
           <textarea required rows={14} maxLength={32000} disabled={saving} value={draft.terms} onChange={event => update('terms', event.target.value)} />
         </label>

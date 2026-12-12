@@ -272,6 +272,10 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           {!row.requestId && <p>Cần xác nhận hồ sơ đã thanh toán và liên kết chủ trang trại.</p>}
           {row.requestId && !tenant.loading && !tenant.error && tenant.data?.status !== 'APPROVED' &&
             <p>Cần duyệt thông tin bên thuê trước khi phát hành.</p>}
+          {row.termsReviewRequired && <p role="status">
+            Điều khoản hiện hành cần được duyệt và lưu phiên bản mới trước khi phát hành.
+            {' '}<Link to={termsSettingsPath}>Mở cấu hình điều khoản</Link>
+          </p>}
           {row.canPublish && <p>Có thể phát hành bản PDF để khách hàng xác nhận.</p>}
           {row.canPublish && <button className={primaryButton} type="button" disabled={busy} onClick={() => run('/publish')}>Phát hành hợp đồng</button>}
         </> : <p>Hợp đồng đang chờ phát hành.</p>}

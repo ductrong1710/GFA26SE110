@@ -25,7 +25,7 @@ export function Quote({ quote, final, allowDecision, busy, action, download }) {
       { key: 'quantity', header: 'Số lượng', render: (_, item) => item.snapshot.quantity },
       { key: 'price', header: 'Đơn giá thuê/tháng', render: (_, item) => formatVnd(item.snapshot.monthlyRentVnd) },
     ]} />
-    <p>Tiền thuê {formatVnd(period.price.amountVnd)}{cropFlex && <> · CropFlex {packageLabels[cropFlex.packageCode]} ({formatVnd(cropFlex.enrollmentFeeVnd)}) · Hạn mức hỗ trợ {formatVnd(cropFlex.supportLimitVnd)}</>}</p>
+    <p>Tiền thuê {formatVnd(period.price.amountVnd)}{cropFlex?.packageCode !== 'NONE' && cropFlex?.enrollmentFeeVnd > 0 && <> · CropFlex {packageLabels[cropFlex.packageCode]} ({formatVnd(cropFlex.enrollmentFeeVnd)}) · Hạn mức hỗ trợ {formatVnd(cropFlex.supportLimitVnd)}</>}</p>
     <p>Di chuyển, lắp đặt và cấu hình ban đầu {formatVnd(0)} · Tổng {formatVnd(quote.amountVnd)}</p>
     {!final && <p>Tiền thuê chính thức được tính lại sau nghiệm thu theo thời điểm kích hoạt. Phí khảo sát tại vườn, nếu có, được xử lý riêng.</p>}
     {quote.terms && <details><summary>Điều khoản áp dụng</summary><div style={{ whiteSpace: 'pre-wrap' }}>{quote.terms}</div></details>}

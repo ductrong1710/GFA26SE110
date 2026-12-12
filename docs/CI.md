@@ -148,7 +148,7 @@ return, approval and return-trip steps still require execution evidence.
 `mf01-browser.yml` applies to same-repository pull requests targeting `FrontEnd`,
 including `fix/frontend-ci-ui-suite`; there is no literal feature-branch gate.
 It pairs the exact PR head SHA with Backend
-`831d329d7ac726767e1d0cb661560a9a0121819c` (CropFlex sales retirement). Advance that pin
+`fafef9c187f3ca834ebbcbe776998d6bf3fd4767` (rental-only terms and Zone quote review). Advance that pin
 explicitly when the paired Backend contract changes. Each job records both SHAs.
 
 - **Mock UI:** Windows native disposable harness, API 5189 / frontend 5179,
@@ -170,3 +170,7 @@ The hosted matrix is UNVERIFIED for the CropFlex retirement. Local Edge runs
 covered the paired PostgreSQL online rental report, desktop and mobile survey
 validation, multi-Zone review, and the remaining pricing tabs at 1440, 768 and
 390 px. The pricing and responsive validation cases use API fixtures.
+
+### Rental-only contracts after CropFlex retirement
+
+The regression exercises Admin staging, explicit terms approval, owner confirmation and rental-only deposit calculations. It also verifies the historic fee blocks a new checkout while the existing recorded transaction remains available. Use the disposable PostgreSQL harness with PayOS mock and the test mailbox.

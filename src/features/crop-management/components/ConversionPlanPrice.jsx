@@ -9,9 +9,9 @@ export function PlanPrice({ price, final = false }) {
         <div><dt>Chênh lệch</dt><dd>{formatVnd(price.cost.rentalDifference)}</dd></div>
         <div><dt>Phí di chuyển</dt><dd>{formatVnd(price.roadFeeVnd)}</dd></div>
         <div><dt>Phí kỹ thuật</dt><dd>{formatVnd(price.technicalFeeVnd)}</dd></div>
-        <div><dt>CropFlex hỗ trợ</dt><dd>{formatVnd(price.cost.supportAmount)}</dd></div>
+        {price.cost.supportAmount > 0 && <div><dt>CropFlex hỗ trợ</dt><dd>{formatVnd(price.cost.supportAmount)}</dd></div>}
         {!final && <div><dt>Khách dự kiến thanh toán</dt><dd>{formatVnd(price.cost.customerPayable)}</dd></div>}
-        {!final && <div><dt>Hạn mức dự kiến còn lại</dt><dd>{formatVnd(price.cost.remainingSupportLimit)}</dd></div>}
+        {!final && (price.cost.supportAmount > 0 || price.cost.remainingSupportLimit > 0) && <div><dt>Hạn mức dự kiến còn lại</dt><dd>{formatVnd(price.cost.remainingSupportLimit)}</dd></div>}
       </dl>
 }
 
@@ -30,7 +30,7 @@ export function PlanItems({ snapshot }) {
           : item.before && item.action <= 1 ? `${item.before.serial} · ${formatVnd(item.before.monthlyRentVnd)}/tháng` : '—' },
         { key: 'reason', header: 'Lý do' },
       ]} />
-    <p>Hạn mức khả dụng trước báo giá {formatVnd(snapshot.availableBeforeVnd)} · Gói {packages[snapshot.enrollment?.packageCode] ?? 'Không mua'}</p>
+    {snapshot.enrollment && <p>Hạn mức khả dụng trước báo giá {formatVnd(snapshot.availableBeforeVnd)} · Gói {packages[snapshot.enrollment.packageCode]}</p>}
     {snapshot.road && <p>Di chuyển một chiều từ {snapshot.road.office} · {(snapshot.road.distanceMeters / 1000).toLocaleString('vi-VN')} km · Bảng giá {snapshot.road.tariff.version}</p>}
   </>
 }

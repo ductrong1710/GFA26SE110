@@ -1,4 +1,5 @@
-import { cropFlexLabels, cropFlexPercent, paidCropFlex } from '../../crop-management/utils/reportCropFlex'
+import { cropFlexLabels, paidCropFlex } from '../../crop-management/utils/reportCropFlex'
+import { percentFromBasisPoints } from '../utils/reportRentalMoney.js'
 import { formatVnd } from '../utils/reportPricing.js'
 import { ha } from '../utils/surveyArea.js'
 
@@ -22,9 +23,9 @@ export function CropFlexFacts({ zone }) {
   return <ReviewFacts fields={[
     ['Gói dịch vụ', cropFlexLabels[snapshot.packageCode]],
     ['Phiên bản CropFlex', snapshot.policyVersionCode],
-    ['Tỷ lệ phí đăng ký', cropFlexPercent(snapshot.packageRateBps)],
+    ['Tỷ lệ phí đăng ký', percentFromBasisPoints(snapshot.packageRateBps)],
     ['Phí đăng ký CropFlex', formatVnd(snapshot.enrollmentFeeVnd)],
-    ['Tỷ lệ hỗ trợ', cropFlexPercent(snapshot.supportRateBps)],
+    ['Tỷ lệ hỗ trợ', percentFromBasisPoints(snapshot.supportRateBps)],
     ['Hạn mức hỗ trợ tối đa', formatVnd(snapshot.supportLimitVnd)],
     ['Tổng chi phí dự kiến', formatVnd(snapshot.zoneTotalVnd)],
   ]} />

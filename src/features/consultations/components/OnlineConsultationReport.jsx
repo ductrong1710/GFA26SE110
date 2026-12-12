@@ -22,7 +22,7 @@ import { farmSubmissionFields, installationDate, rentalMonthsError, validRentalM
 import { useConsultationExpansion } from '../../rentals/hooks/useConsultationExpansion.js'
 import { zoneExpansionPath } from '../../rentals/utils/zoneExpansion.js'
 import { estimateExpansionTerm } from '../../rentals/utils/zoneExpansionTerm'
-import { rentalAmount } from '../../crop-management/utils/reportCropFlex'
+import { rentalAmount } from '../utils/reportRentalMoney.js'
 import '../styles/online-consultation-report.css'
 import { reportStatus, reportError, steps, draftStep, containsDraftSnapshot, serializeZone, initial } from '../utils/reportDraft.js'
 import { formatVnd, monthlyRental, periodRental, rentalPriceChanged, proposedQuantity } from '../utils/reportPricing.js'

@@ -175,3 +175,14 @@ it('shows the adjustment request and keeps the superseded checkout read-only exc
   expect(screen.getByRole('button', { name: 'Gửi email thanh toán' }).disabled).toBe(true)
   expect(screen.getByRole('button', { name: 'Kiểm tra thanh toán với PayOS' })).toBeTruthy()
 })
+it('keeps the old fee visible for reconciliation and blocks another checkout', async () => {
+  const request = fixture('FAILED', 'WAITING_DEPOSIT', undefined, {
+    depositOverview: { paymentStatus: 'FAILED', rentalVnd: 165000, cropFlexFeeVnd: 16500 },
+    canRequestAdjustment: true,
+  })
+  expect(await screen.findByText(/Phương án cũ có phí CropFlex/)).toBeTruthy()
+  expect(screen.getByText('Phí CropFlex', { exact: true })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Điều chỉnh phương án thuê' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Thử tạo lại liên kết' })).toBeNull()
+  expect(request.mock.calls.every(([, options]) => options?.method !== 'POST')).toBe(true)
+})

@@ -25,7 +25,7 @@ export function EquipmentGroup({ title, group, survey, period, status, admin }) 
         { key: 'termTotalVnd', header: 'Thành tiền', align: 'end', render: value => value == null ? '—' : formatVnd(value) },
         { key: 'status', header: 'Trạng thái', render: () => status },
       ]} />
-    {group.cropFlex && <dl className="rental-finance">
+    {group.cropFlex?.packageCode !== 'NONE' && group.cropFlex?.enrollmentFeeVnd > 0 && <dl className="rental-finance">
       <div><dt>CropFlex {group.cropFlex.packageCode}</dt><dd>Phí {formatVnd(group.cropFlex.enrollmentFeeVnd)}</dd></div>
       <div><dt>Hạn mức hỗ trợ</dt><dd>{formatVnd(group.cropFlex.supportLimitVnd)}</dd></div>
     </dl>}

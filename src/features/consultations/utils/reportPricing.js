@@ -1,6 +1,6 @@
 import { formatVnd as formatLegacyVnd } from '../../../shared/utils/display'
 import { validRentalMonths } from './surveySubmission'
-import { draftRentalAmount, rentalAmount } from '../../crop-management/utils/reportCropFlex'
+import { draftRentalAmount, rentalAmount } from './reportRentalMoney.js'
 
 export const formatVnd = value => formatLegacyVnd(value).replace(/\s*VNĐ$/, ' ₫')
 

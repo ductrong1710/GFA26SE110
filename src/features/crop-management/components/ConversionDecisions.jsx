@@ -68,7 +68,7 @@ export function ConversionDecisions({ detail, reload }) {
         <div><dt>Cây trồng sau chuyển đổi</dt><dd>{result.snapshot.requestedCrop}</dd></div>
         <div><dt>Kết quả thực hiện</dt><dd>{result.snapshot.note}</dd></div>
         <div><dt>Phải thanh toán</dt><dd>{formatVnd(result.snapshot.customerPayableVnd)}</dd></div>
-        <div><dt>{result.completedAt ? 'Hỗ trợ đã sử dụng' : 'Hỗ trợ dự kiến ghi nhận'}</dt><dd>{formatVnd(result.snapshot.supportUsedVnd)}</dd></div>
+        {result.snapshot.supportUsedVnd > 0 && <div><dt>{result.completedAt ? 'Hỗ trợ đã sử dụng' : 'Hỗ trợ dự kiến ghi nhận'}</dt><dd>{formatVnd(result.snapshot.supportUsedVnd)}</dd></div>}
         {result.completedAt && <div><dt>Có hiệu lực từ</dt><dd>{displayVietnameseTime(result.completedAt)}</dd></div>}
       </dl>}
       {result?.snapshot.price && <PlanPrice price={result.snapshot.price} final />}
@@ -107,8 +107,8 @@ export function ConversionDecisions({ detail, reload }) {
     </SectionCard>}
     {estimate && <SectionCard title={'Báo giá dự kiến · Phiên bản ' + estimate.version}>
       <EstimateDetails estimate={estimate} />
-      <p>Hạn mức CropFlex giữ theo báo giá {formatVnd(estimate.status === 'Offered' || estimate.status === 'Accepted'
-        ? estimate.snapshot.plan.price.cost.supportAmount : 0)}</p>
+      {estimate.snapshot.plan.price.cost.supportAmount > 0 && <p>Hạn mức CropFlex giữ theo báo giá {formatVnd(
+        estimate.status === 'Offered' || estimate.status === 'Accepted' ? estimate.snapshot.plan.price.cost.supportAmount : 0)}</p>}
       {estimate.installationRequestId && <p>Hồ sơ thực hiện #{estimate.installationRequestId} · {statuses[request.status]}</p>}
       {canConfirmEstimate && <><form className="management-form" onSubmit={event => {
         event.preventDefault()
