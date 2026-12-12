@@ -343,7 +343,7 @@ function RentalDepositPayment({ consultationId, proposalId }) {
       <div className="management-form"><ApiState vietnamese {...policy} />
         {estimate != null && <Facts fields={[
           ['Mã phương án', '#' + proposalId], ['Tổng tiền thuê thiết bị', formatVnd(plan.rentalTotalVnd)],
-          ['Tổng phí CropFlex', formatVnd(plan.cropFlexFeeVnd)], ['Tỷ lệ đặt cọc dự kiến', (rate / 100).toLocaleString('vi-VN') + '%'],
+          ...(plan.cropFlexFeeVnd > 0 ? [['Tổng phí CropFlex', formatVnd(plan.cropFlexFeeVnd)]] : []), ['Tỷ lệ đặt cọc dự kiến', (rate / 100).toLocaleString('vi-VN') + '%'],
           ['Tiền đặt cọc dự kiến', formatVnd(estimate)], ['Tổng thanh toán lần đầu dự kiến', formatVnd(estimate + plan.cropFlexFeeVnd)],
           ['Tiền thuê còn lại dự kiến', formatVnd(plan.rentalTotalVnd - estimate)],
         ]} />}

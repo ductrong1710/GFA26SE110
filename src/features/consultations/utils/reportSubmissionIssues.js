@@ -1,7 +1,7 @@
 import { farmSubmissionFields, zoneSubmissionFields } from './surveySubmission.js'
 import { polygonHa, zonesHa } from './surveyArea.js'
 import { defaultFarmRoles, emptyFarmDevices } from './farmDeviceProposal.js'
-import { cropFlexLabels, cropFlexQuote, paidCropFlex, sumRentalMoney } from '../../crop-management/utils/reportCropFlex.js'
+import { draftRentalAmount, sumRentalMoney } from '../../crop-management/utils/reportCropFlex.js'
 
 export function reportSubmissionIssues({ canSubmit, submitBlockedReason, pendingInput, editingWorkspace,
   legacyFarmItems, form, showFarmDevices, farmDefaultsReady, catalogById, catalogLoaded, surveyChannel, expansion }) {
@@ -30,19 +30,16 @@ export function reportSubmissionIssues({ canSubmit, submitBlockedReason, pending
   if (!form.zones.length) add('Khu vực', 'Hãy thêm ít nhất một khu vực canh tác.', 1)
   if (expansion && form.zones.length && (form.zones.length !== 1 || !form.zones[0].boundary))
     add('Khu vực', 'Xác định ranh giới cho đúng một khu vực mới.', 1)
-  const quotes = form.zones.map(zone => {
+  const rentals = form.zones.map(zone => {
     const scope = zone.name?.trim() || 'Khu vực chưa có tên'
     const zoneIssue = (message, field) => add(scope, message, 1, field, zone.key)
     for (const [field, message] of Object.entries(zoneSubmissionFields(zone, surveyChannel === 'ON_SITE')))
       if (!expansion || field !== 'rentalMonths') zoneIssue(message, field)
-    const quote = cropFlexQuote(zone)
-    if (!quote) {
-      if (paidCropFlex(zone.cropFlex)) zoneIssue(`Gói ${cropFlexLabels[zone.cropFlex.packageCode]} chưa đủ điều kiện tính phí.`, 'cropFlex')
-      else zoneIssue('Kiểm tra thiết bị, thời hạn, gói CropFlex và giới hạn số tiền của báo cáo.', 'devices')
-    }
-    return quote
+    const rental = draftRentalAmount(zone)
+    if (rental === null) zoneIssue('Kiểm tra thiết bị, thời hạn và giới hạn số tiền của báo cáo.', 'devices')
+    return rental
   })
-  if (quotes.every(Boolean) && sumRentalMoney(quotes.map(quote => quote.zoneTotalVnd)) === null)
-    add('Thiết bị và CropFlex', 'Tổng chi phí báo cáo vượt giới hạn hệ thống.')
+  if (rentals.every(amount => amount !== null) && sumRentalMoney(rentals) === null)
+    add('Thiết bị thuê', 'Tổng chi phí báo cáo vượt giới hạn hệ thống.')
   return issues
 }

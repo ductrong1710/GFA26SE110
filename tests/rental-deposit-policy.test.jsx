@@ -21,7 +21,8 @@ test('previews deposit from current rate, saves the policy and opens version det
   expect(screen.getByText('49.500 đ')).toBeTruthy()
   fireEvent.change(screen.getByLabelText('Tỷ lệ đặt cọc (%)'), { target: { value: '40' } })
   expect(screen.getByText('66.000 đ')).toBeTruthy()
-  expect(screen.getByText('82.500 đ')).toBeTruthy()
+  expect(screen.getByText('99.000 đ')).toBeTruthy()
+  expect(screen.queryByText(/CropFlex/)).toBeNull()
   fireEvent.change(screen.getByLabelText('Lý do thay đổi *'), { target: { value: 'Điều chỉnh' } })
   fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
   await waitFor(() => expect(api.request).toHaveBeenCalledWith('/api/admin/rental-deposit-policies/current', expect.objectContaining({

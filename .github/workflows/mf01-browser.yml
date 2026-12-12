@@ -13,7 +13,7 @@ concurrency:
 
 env:
   # Paired repair baseline (fix/backend-ci-regressions, PR #43). Advance deliberately.
-  MF01_BACKEND_SHA: 831d329d7ac726767e1d0cb661560a9a0121819c
+  MF01_BACKEND_SHA: 9927e7384c11381a915aadc7ce0ea0801ae5b476
   MF01_FRONTEND_SHA: ${{ github.event.pull_request.head.sha }}
 
 jobs:
@@ -32,14 +32,14 @@ jobs:
               b913-report-review.spec.js b941-electronic-rental.spec.js b942-rental-payment.spec.js
               breadcrumb.spec.js consultation-assignment.spec.js consultation-b912.spec.js
               consultation-survey-routes.spec.js dynamic-sensor.spec.js inventory-firmware.spec.js
-              online-consultation-report.spec.js pricing-history-comparison.spec.js report-crop-flex.spec.js
+              online-consultation-report.spec.js pricing-history-comparison.spec.js
               site-visit-offices.spec.js site-visit-route.spec.js survey-submit-gaps.spec.js
           - suite: standard
             specs: >-
-              affected-site-visit.spec.js crop-flex.spec.js crop-seasons.spec.js crop-support.spec.js
+              affected-site-visit.spec.js crop-seasons.spec.js crop-support.spec.js
               farm-incident.spec.js gateway-types.spec.js inventory-catalog.spec.js
               online-consultation-postgres.spec.js owner-new-garden.spec.js password.spec.js
-              report-crop-flex.spec.js report-draft-live.spec.js responsive.spec.js
+              report-draft-live.spec.js responsive.spec.js
               service-pricing.spec.js technical-fees.spec.js users.spec.js vietnamese-workspace.spec.js
     env:
       E2E_SUITE: ${{ matrix.suite }}

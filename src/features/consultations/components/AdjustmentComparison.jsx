@@ -1,23 +1,23 @@
 import { DataTable, SectionCard } from '../../../shared/ui'
-import { cropFlexLabels, cropFlexPercent, cropFlexQuote } from '../../crop-management/utils/reportCropFlex'
+import { cropFlexLabels, cropFlexPercent } from '../../crop-management/utils/reportCropFlex'
 import { formatVnd, periodRental } from '../utils/reportPricing.js'
 
 export function AdjustmentComparison({ source, content, adjustment, depositPolicy, preview = false }) {
   const zoneTotal = zone => {
     const rental = zone.estimatedRentalTotalVnd ?? periodRental(zone) ?? 0
-    const crop = zone.cropFlexSnapshot ?? cropFlexQuote(zone)
+    const crop = zone.cropFlexSnapshot
     return { rental, fee: crop?.enrollmentFeeVnd ?? 0, support: crop?.supportLimitVnd ?? 0, version: crop?.policyVersionCode ?? zone.cropFlex?.policyVersionCode }
   }
   const fields = zone => {
     if (!zone) return '—'
     const money = zoneTotal(zone)
     return <div>
-      <p>{zone.rentalMonths ?? '—'} tháng · {cropFlexLabels[zone.cropFlexSnapshot?.packageCode ?? zone.cropFlex?.packageCode] ?? 'Không mua CropFlex'}</p>
+      <p>{zone.rentalMonths ?? '—'} tháng{money.fee > 0 && ' · ' + cropFlexLabels[zone.cropFlexSnapshot.packageCode]}</p>
       <ul>{zone.deviceRecommendations?.map(item => <li key={item.publicContentId}>
         {item.productName ?? 'Thiết bị #' + item.publicContentId} × {item.quantity} · {formatVnd(item.monthlyRentVnd)}/tháng
       </li>)}</ul>
-      <p>Tiền thuê {formatVnd(money.rental)} · Phí gói {formatVnd(money.fee)}{money.version ? ' · ' + money.version : ''}</p>
-      <p>Hạn mức {formatVnd(money.support)} · Tổng {formatVnd(money.rental + money.fee)}</p>
+      <p>Tiền thuê {formatVnd(money.rental)}{money.fee > 0 && <> · Phí gói {formatVnd(money.fee)}{money.version ? ' · ' + money.version : ''}</>}</p>
+      {money.fee > 0 && <p>Hạn mức {formatVnd(money.support)} · Tổng {formatVnd(money.rental + money.fee)}</p>}
     </div>
   }
   const totals = zones => zones.reduce((sum, zone) => {

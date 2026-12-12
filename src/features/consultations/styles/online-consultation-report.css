@@ -277,32 +277,7 @@
 .online-rental-product img { display: block; margin-bottom: .35rem; }
 .online-rental-quantity { display: grid; grid-template-columns: auto minmax(3.5rem, 5rem) auto; gap: .25rem; width: fit-content; }
 .online-rental-quantity input { min-width: 0; text-align: center; }
-.zone-crop-flex { display: grid; min-width: 0; gap: .55rem; }
-.zone-crop-flex legend small { color: var(--ui-muted); font-weight: 400; }
-.zone-crop-flex-option {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: .5rem;
-  padding: .55rem .7rem;
-  border: 1px solid var(--ui-border);
-  border-radius: .5rem;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.zone-crop-flex .zone-crop-flex-option > input[type='radio'] {
-  appearance: auto;
-  width: 1rem;
-  height: 1rem;
-  min-height: 0;
-  margin: .2rem 0 0;
-  accent-color: var(--ui-primary);
-}
-.zone-crop-flex-option:has(input:checked) { border-color: var(--ui-primary); background: var(--ui-success-bg); }
-.zone-crop-flex-option:has(input:disabled) { cursor: default; }
-.zone-crop-flex-option small, .zone-crop-flex-option span > span, .report-zone-package { display: block; }
-.crop-flex-comparison { min-width: 0; overflow: auto; max-height: 48vh; overflow-wrap: anywhere; }
-.crop-flex-comparison section + section { border-top: 1px solid var(--ui-border); }
+.report-zone-package { display: block; }
 .online-report-warning {
   display: flex;
   align-items: flex-start;

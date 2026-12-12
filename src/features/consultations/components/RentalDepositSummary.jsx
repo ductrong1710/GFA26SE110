@@ -26,7 +26,7 @@ export function RentalDepositSummary({ proposal }) {
         : rentalPaymentLabels[deposit?.paymentStatus ?? 'NOT_CREATED']
   const fields = [
     ['Tổng tiền thuê thiết bị', formatVnd(deposit?.rentalVnd ?? proposal.rentalTotalVnd)],
-    ['Tổng phí CropFlex', formatVnd(deposit?.cropFlexFeeVnd ?? proposal.cropFlexFeeVnd)],
+    ...((deposit?.cropFlexFeeVnd ?? proposal.cropFlexFeeVnd) > 0 ? [['Tổng phí CropFlex', formatVnd(deposit?.cropFlexFeeVnd ?? proposal.cropFlexFeeVnd)]] : []),
     ['Tỷ lệ đặt cọc đã chốt', deposit?.rateBps == null ? 'Chưa xác lập' : (deposit.rateBps / 100).toLocaleString('vi-VN') + '%'],
     ['Tiền đặt cọc thuê thiết bị', formatVnd(deposit?.depositVnd)],
     ['Thanh toán lần đầu', formatVnd(deposit?.initialPaymentVnd)],

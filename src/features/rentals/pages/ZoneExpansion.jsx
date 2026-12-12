@@ -31,7 +31,7 @@ export default function ZoneExpansionPage() {
   const [error, setError] = useState('')
   const current = payments.data?.[0]
   const problem = ['CREATING', 'PENDING', 'RECONCILIATION_REQUIRED', 'EXPIRED', 'SUCCEEDED'].includes(current?.status)
-  const finalCurrent = row?.final && Date.parse(row.final.expiresAt) > Date.now()
+  const finalCurrent = row?.final && !row.final.snapshot?.cropFlex && Date.parse(row.final.expiresAt) > Date.now()
   async function act(suffix, body) {
     setBusy(true)
     setError('')
@@ -73,9 +73,9 @@ export default function ZoneExpansionPage() {
       {admin && row.status === 'QuoteClosed' && <button className="app-ui-button" type="button" disabled={busy} onClick={() => act('/estimate')}>Kiểm tra tồn kho và lập lại báo giá</button>}
       {row.isOwner && ['FinalQuote', 'AwaitingPayment'].includes(row.status) && !finalCurrent && !problem &&
         <button className="app-ui-button" type="button" disabled={busy} onClick={() => act('/final-quote')}>Tính báo giá chính thức</button>}
-      {row.final && <Quote key={'f' + row.final.sha256} quote={row.final} final allowDecision={row.isOwner && row.status === 'FinalQuote'} busy={busy} action={act} download={download} />}
+      {row.final && <Quote key={'f' + row.final.sha256} quote={row.final} final allowDecision={row.isOwner && row.status === 'FinalQuote' && !row.final.snapshot?.cropFlex} busy={busy} action={act} download={download} />}
       {row.isOwner && row.status === 'AwaitingPayment' && finalCurrent && !problem && !payments.loading && !payments.error &&
-        <button className="app-ui-button app-ui-button--primary" type="button" disabled={busy} onClick={() => act('/checkout')}>Thanh toán tiền thuê và CropFlex</button>}
+        <button className="app-ui-button app-ui-button--primary" type="button" disabled={busy} onClick={() => act('/checkout')}>Thanh toán tiền thuê</button>}
       <ApiState vietnamese {...payments} />
       {current && <SectionCard title="Thanh toán PayOS">
         <p>Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)} · {paymentStatusLabels[current.status] ?? 'Không xác định'}</p>

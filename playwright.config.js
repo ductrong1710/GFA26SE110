@@ -12,9 +12,6 @@ if (process.env.CONSULTATION_DEV_URL) throw new Error('Use the disposable browse
 
 export default defineConfig({
   testDir: './e2e',
-  // report-crop-flex contains both fixtures; each case belongs to exactly one CI group.
-  grepInvert: suite === 'mock' ? /supplemental CropFlex confirms two Zones once and reopens Approved on PostgreSQL/
-    : suite === 'standard' ? /CropFlex selection, draft restore and policy comparison in the existing Zone dialog/ : undefined,
   globalSetup: './e2e/test-isolation.js',
   workers: 1,
   timeout: 180000,

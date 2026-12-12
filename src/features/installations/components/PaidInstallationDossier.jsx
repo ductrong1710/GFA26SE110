@@ -83,7 +83,7 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
           ...(zone.devices.some(device => device.termTotalVnd != null)
             ? [{ key: 'termTotalVnd', header: 'Thành tiền', align: 'end', render: formatVnd }] : []),
         ]} />
-        {zone.cropFlex && <div className="consultation-dossier__cropflex">
+        {zone.cropFlex?.enrollmentFeeVnd > 0 && <div className="consultation-dossier__cropflex">
           <h5>CropFlex</h5>
           <DossierFacts fields={[
             ['Gói', zone.cropFlex.packageCode], ['Phí', formatVnd(zone.cropFlex.enrollmentFeeVnd)],
@@ -97,7 +97,7 @@ export default function PaidInstallationDossier({ proposalId, onConfirmed, reque
       <div className="consultation-dossier__payment">
       <section><h4>Chi tiết các khoản tiền</h4><DossierFacts fields={[
         ['Tổng tiền thuê', formatVnd(data.payment.rentalVnd)], ['Đặt cọc', formatVnd(data.payment.depositVnd)],
-        ['Phí CropFlex', formatVnd(data.payment.cropFlexFeeVnd)], ['Đã thanh toán', formatVnd(data.payment.amountPaidVnd)],
+        ...(data.payment.cropFlexFeeVnd > 0 ? [['Phí CropFlex', formatVnd(data.payment.cropFlexFeeVnd)]] : []), ['Đã thanh toán', formatVnd(data.payment.amountPaidVnd)],
         ['Tiền thuê còn lại', formatVnd(data.payment.remainingVnd)],
       ]} /></section>
       <section><h4>Thông tin giao dịch và xác nhận</h4><DossierFacts fields={[

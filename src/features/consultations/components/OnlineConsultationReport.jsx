@@ -22,7 +22,7 @@ import { farmSubmissionFields, installationDate, rentalMonthsError, validRentalM
 import { useConsultationExpansion } from '../../rentals/hooks/useConsultationExpansion.js'
 import { zoneExpansionPath } from '../../rentals/utils/zoneExpansion.js'
 import { estimateExpansionTerm } from '../../rentals/utils/zoneExpansionTerm'
-import { cropFlexLabels, cropFlexQuote, paidCropFlex, rentalAmount, reopenCropFlex, selectCropFlex, validReportCropFlexPolicy } from '../../crop-management/utils/reportCropFlex'
+import { rentalAmount } from '../../crop-management/utils/reportCropFlex'
 import '../styles/online-consultation-report.css'
 import { reportStatus, reportError, steps, draftStep, containsDraftSnapshot, serializeZone, initial } from '../utils/reportDraft.js'
 import { formatVnd, monthlyRental, periodRental, rentalPriceChanged, proposedQuantity } from '../utils/reportPricing.js'
@@ -32,8 +32,6 @@ import { verification, withoutCheck, draftSurveyChecks } from '../utils/reportVe
 import { ReportWarning } from './ReportWarning.jsx'
 import { number, ha, polygonHa, zonesHa, declaredHa } from '../utils/surveyArea.js'
 import { zoneFieldPlaceholders } from './SurveyReportFields.jsx'
-import { ZoneCropFlex, CropFlexComparison } from './SurveyCropFlex.jsx'
-import { staleCropFlex } from '../utils/reportCropFlexPolicy.js'
 import { farmDeviceRole, emptyFarmDevices, defaultFarmRoles } from '../utils/farmDeviceProposal.js'
 import { FarmDeviceEditor } from './FarmDeviceEditor.jsx'
 import { ReportReview } from './ReportReview.jsx'
@@ -59,10 +57,6 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
   const catalog = useApiQuery('online-report-products:' + Boolean(admin), signal => loadReportProducts(admin, signal), true, 30_000)
   const hardware = useInstallationHardware(Boolean(editable && !admin))
   const [form, setForm] = useState(null)
-  const policyPath = '/api/consultations/' + row.id + '/crop-flex-policy'
-  const policyQuery = useApiQuery(policyPath, signal => api.request(policyPath, { signal, toast: false }), Boolean(form && editable && !admin))
-  const policy = validReportCropFlexPolicy(policyQuery.data) ? policyQuery.data : null
-  const [comparisonPolicy, setComparisonPolicy] = useState(null)
   const [step, setStep] = useState(0)
   const [collapsed, setCollapsed] = useState(false)
   const [collapseDialog, setCollapseDialog] = useState(false)
@@ -132,38 +126,6 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     signal => api.request("/api/admin/rental-deposit-policies/current", { signal }), Boolean(admin && adjustment && dedicatedView))
   const record = dedicatedView ? rows.find(r => r.id === reportId) : rows.find(r => r.id === view) ?? latest
   const opened = useRef(false)
-  const paidZones = form?.zones.filter(zone => paidCropFlex(zone.cropFlex)) ?? []
-  const stalePolicy = [...paidZones, zoneEditor?.value, newZone].some(zone => staleCropFlex(zone, policy))
-  const promptedPolicy = useRef(null)
-  const cropFlexEnabled = Boolean(form && editable && !admin)
-  useEffect(() => {
-    if (!cropFlexEnabled) return
-    window.addEventListener('focus', policyQuery.reload)
-    return () => window.removeEventListener('focus', policyQuery.reload)
-  }, [cropFlexEnabled, policyQuery.reload])
-  useEffect(() => {
-    if (policyQuery.error?.status === 403) {
-      setPermissionLost(true)
-      setError(reportError(policyQuery.error))
-    }
-  }, [policyQuery.error])
-  useEffect(() => {
-    if (!stalePolicy || busy || comparisonPolicy || promptedPolicy.current === policy.policyVersionId) return
-    promptedPolicy.current = policy.policyVersionId
-    setSubmitDialog(false)
-    setComparisonPolicy(policy)
-  }, [stalePolicy, busy, comparisonPolicy, policy])
-
-  function acceptCropFlexPolicy(accepted) {
-    const confirmZone = zone => staleCropFlex(zone, accepted)
-      ? { ...zone, cropFlex: selectCropFlex(zone.cropFlex.packageCode, accepted) } : zone
-    update(content => ({ ...content, zones: content.zones.map(confirmZone) }))
-    setZoneEditor(editor => editor && { ...editor, original: confirmZone(editor.original), value: confirmZone(editor.value) })
-    setNewZone(confirmZone)
-    setComparisonPolicy(null)
-    setError('')
-  }
-
   function matchesArrivalImage(image) {
     return arrivalImages.some(arrival =>
       arrival.contentType === image.contentType && arrival.dataBase64 === image.dataBase64)
@@ -245,12 +207,11 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     setFieldBoundary(surveyChannel === 'ON_SITE' ? restorePoints(workspace?.fieldBoundary) : null)
     setBoundaryEdit(restorePoints(workspace?.boundaryEdit))
     setFieldPosition(null)
-    promptedPolicy.current = null
     setShowSubmitIssues(false)
     setServerSubmitIssues([])
     setSubmitFailure('')
     const zones = content.zones.map(zone => applyTerm({
-      ...reopenCropFlex(zone), rentalMonths: zone.rentalMonths ?? (zone.deviceRecommendations?.length ? content.rentalMonths : null),
+      ...zone, cropFlex: null, cropFlexSnapshot: null, rentalMonths: zone.rentalMonths ?? (zone.deviceRecommendations?.length ? content.rentalMonths : null),
     }, content.requestedInstallationAt))
     setForm({ ...content, zones, images: surveyImages(content) })
     setStep(draftStep(content))
@@ -273,7 +234,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     do { name = 'Zone ' + (index < 26 ? String.fromCharCode(65 + index) : index + 1); index++ }
     while (content.zones.some(z => z.name === name))
     const zone = applyTerm({ key, name: expansion?.zoneName ?? name, crop: expansion?.crop ?? '', declaredAreaHa: expansion?.areaHa ?? '', power: '',
-      monitoring: [], verification: 'UNVERIFIED', boundary: null, deviceRecommendations: [], cropFlex: { packageCode: 'NONE' } })
+      monitoring: [], verification: 'UNVERIFIED', boundary: null, deviceRecommendations: [] })
     if (draw) {
       setNewZone(zone)
       if (fieldMethod) setFieldBoundary({ target: key, points: [], method: fieldMethod })
@@ -348,8 +309,6 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     else if (overStock && (!adjustment || overStock.quantity > (zoneEditor.original?.deviceRecommendations?.find(item => item.publicContentId === overStock.publicContentId)?.quantity ?? 0))) errors.devices = 'Số lượng đề xuất vượt tồn kho hoặc thiết bị đã ngừng cung cấp.'
     if (!expansion && (!adjustment || value.rentalMonths != null && value.rentalMonths !== "") && !validRentalMonths(value.rentalMonths))
       errors.rentalMonths = rentalMonthsError
-    else if (!adjustment && paidCropFlex(value.cropFlex) && !cropFlexQuote(value))
-      errors.cropFlex = 'Cần thiết bị, thời hạn thuê và số tiền hợp lệ cho gói CropFlex. Bạn vẫn có thể lưu bản nháp.'
     if (!adjustment && !value.name?.trim()) errors.name = 'Vui lòng nhập tên khu vực.'
     if (!adjustment && (!value.boundary || value.declaredAreaHa) && (!(number(value.declaredAreaHa) > 0) || number(value.declaredAreaHa) > 1e12))
       errors.declaredAreaHa = 'Nhập diện tích lớn hơn 0 và không vượt quá 10¹² ha.'
@@ -529,8 +488,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     setServerSubmitIssues([])
     if (submissionIssues().length) { revealSubmissionIssues(); return }
     setShowSubmitIssues(false)
-    if (stalePolicy) setComparisonPolicy(policy)
-    else setSubmitDialog(true)
+    setSubmitDialog(true)
   }
 
   function completeSubmission(saved) {
@@ -607,35 +565,12 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     try {
       let saved = editingRecord.current
       const workspace = currentWorkspace()
-      if (submit) {
-        if (paidZones.length) {
-          let currentPolicy
-          try { currentPolicy = await api.request(policyPath, { retry: false, toast: false }) }
-          catch (err) {
-            if ([401, 403].includes(err.status)) throw err
-            policyQuery.reload()
-            failSubmission('Không thể xác thực chính sách CropFlex. Vui lòng thử lại.')
-            return false
-          }
-          if (!validReportCropFlexPolicy(currentPolicy)) {
-            failSubmission('Chính sách CropFlex chưa hợp lệ. Vui lòng thử lại.')
-            return false
-          }
-          policyQuery.replaceData(currentPolicy)
-          if (paidZones.some(zone => staleCropFlex(zone, currentPolicy))) {
-            promptedPolicy.current = currentPolicy.policyVersionId
-            setSubmitDialog(false)
-            setComparisonPolicy(currentPolicy)
-            return false
-          }
-        }
-      }
       if (!submit || unsavedDraft || !saved || !saved.content.rentalPlanVersion || saved.status === 'Returned' || saved.content.draftEditor ||
           form.images.length !== (saved.content.images?.length ?? 0)) {
         const content = adjustment ? { ...saved.content, draftStep: step, draftEditor: null, devicePoints: form.devicePoints,
           zones: saved.content.zones.map((base, index) => ({
             ...base, deviceRecommendations: (confirmedPricing ?? form).zones[index].deviceRecommendations,
-            rentalMonths: number(form.zones[index].rentalMonths), cropFlex: (confirmedPricing ?? form).zones[index].cropFlex,
+            rentalMonths: number(form.zones[index].rentalMonths), cropFlex: null, cropFlexSnapshot: null,
           })) } : { ...form, draftStep: step, draftEditor: workspace, declaredArea: number(form.declaredArea),
           requestedInstallationAt: installationDate(form.requestedInstallationAt)?.toISOString() ?? null,
           zones: form.zones.map(serializeZone) }
@@ -668,13 +603,8 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
       if (adjustment && err.status === 409) {
         setForm(current => ({ ...current, rentalPricesConfirmed: false }))
         catalog.reload()
-        policyQuery.reload()
       }
-      if (err.status === 409 && err.errors?.some(item => item.field === 'cropFlexPolicyVersion')) {
-        policyQuery.reload()
-        setSubmitDialog(false)
-        setError(err.message)
-      } else if (err.status === 409 && /giá thuê/i.test(err.message ?? '')) {
+      if (err.status === 409 && /giá thuê/i.test(err.message ?? '')) {
         catalog.reload()
         if (submit) failSubmission(adjustment ? 'Giá thuê đã thay đổi. Kiểm tra và xác nhận lại giá hiện hành trước khi gửi.'
           : 'Giá thuê đã thay đổi. Mở khu vực và chọn Dùng giá mới sau khi kiểm tra danh mục.')
@@ -773,19 +703,15 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     setZoneEditor(editor => ({ ...editor, value: { ...editor.value, [key]: value,
       ...(check && editor.value.verifiedChecks ? { verifiedChecks: editor.value.verifiedChecks.filter(item => item !== check) } : {}),
     } }))
-    if (fieldErrors[key] && !['devices', 'cropFlex'].includes(key) &&
+    if (fieldErrors[key] && key !== 'devices' &&
         !zoneSubmissionFields({ ...zoneDraft, [key]: value }, surveyChannel === 'ON_SITE')[key])
       setFieldErrors(({ [key]: cleared, ...errors }) => errors)
-    if (key === 'rentalMonths' && validRentalMonths(value) ||
-        key === 'cropFlex' && (value.packageCode === 'NONE' || cropFlexQuote(zoneDraft, value))) {
+    if (key === 'rentalMonths' && validRentalMonths(value)) {
       setFieldErrors(errors => {
         const next = { ...errors }
         delete next[key]
         return next
       })
-    }
-    if (['deviceRecommendations', 'rentalMonths'].includes(key) && cropFlexQuote({ ...zoneDraft, [key]: value })) {
-      setFieldErrors(({ cropFlex, ...rest }) => rest)
     }
   }
   const recommendationDetails = product => ({
@@ -829,18 +755,16 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
     update({ ...form, zones, devicePoints, farmDevices: { ...emptyFarmDevices, devices, pricing: devicesMatch ? farm.pricing : null } })
   })
   const adjustmentPricing = adjustment && form && !catalog.error && catalog.data &&
-    form.zones.every(zone => zone.deviceRecommendations?.length && zone.deviceRecommendations.every(item => catalogById.has(item.publicContentId))) &&
-    (!form.zones.some(zone => paidCropFlex(zone.cropFlex)) || policy && !policyQuery.error) ? {
+    form.zones.every(zone => zone.deviceRecommendations?.length && zone.deviceRecommendations.every(item => catalogById.has(item.publicContentId))) ? {
       ...form, zones: form.zones.map(zone => ({
         ...zone, cropFlexSnapshot: null, estimatedRentalTotalVnd: null, monthlyRentalTotalVnd: null,
-        cropFlex: paidCropFlex(zone.cropFlex) ? selectCropFlex(zone.cropFlex.packageCode, policy) : zone.cropFlex,
         deviceRecommendations: zone.deviceRecommendations.map(item => ({
           ...item, ...recommendationDetails(catalogById.get(item.publicContentId)), quantity: item.quantity,
         })),
       })),
     } : null
   const adjustmentPricesReady = Boolean(adjustmentPricing && form.rentalPricesConfirmed && editingRecord.current?.status === 'Draft' && !unsavedDraft &&
-    form.zones.every(zone => !staleCropFlex(zone, policy) && zone.deviceRecommendations.every(item =>
+    form.zones.every(zone => zone.deviceRecommendations.every(item =>
       !rentalPriceChanged(item, catalogById.get(item.publicContentId)))))
   const visibleSubmitIssues = form && step === 2 && (showSubmitIssues || !canSubmit)
     ? [...submissionIssues(), ...serverSubmitIssues] : []
@@ -1196,7 +1120,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
           </div>}
         </aside>
         </>}
-        {zoneEditor && !zonePaused && !comparisonPolicy && <ManagementDialog title={adjustment ? 'Điều chỉnh thiết bị thuê' : zoneEditor.creating ? 'Thiết lập khu vực canh tác' : 'Chỉnh sửa thông tin khu vực'}
+        {zoneEditor && !zonePaused && <ManagementDialog title={adjustment ? 'Điều chỉnh thiết bị thuê' : zoneEditor.creating ? 'Thiết lập khu vực canh tác' : 'Chỉnh sửa thông tin khu vực'}
           description={zoneEditor.creating && zoneDraft.boundary ? 'Nhập thông tin cho khu vực vừa xác định ranh giới.' : undefined}
           className="online-zone-dialog" initialFocusRef={zoneNameRef} fallbackFocusRef={addZoneRef} closeLabel="Đóng hộp thoại" closeDisabled={busy}
           onClose={() => { if (!busy) { if (adjustment) { closeZone(); return } setZonePaused(true); requestAnimationFrame(() => saveDraftButton.current?.focus({ preventScroll: true })) } }}>
@@ -1295,12 +1219,6 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
               <ZoneConnectionWarnings zone={zoneDraft} devicePoints={form.devicePoints} products={catalogById} hardware={hardware} />
             </fieldset>
             {fieldErrors.devices && <p role="alert">{fieldErrors.devices}</p>}
-            {paidCropFlex(zoneDraft.cropFlex) && !selectedDevices.some(item => item.quantity > 0) && <ReportWarning>
-              Chưa có thiết bị thuê. Bạn đang chọn {cropFlexLabels[zoneDraft.cropFlex.packageCode]}. Vui lòng bổ sung thiết bị hoặc chọn không đăng ký CropFlex.
-            </ReportWarning>}
-            <ZoneCropFlex zone={zoneDraft} policy={policy} query={policyQuery} stale={staleCropFlex(zoneDraft, policy)}
-              onChange={choice => changeZone('cropFlex', choice)} compare={() => setComparisonPolicy(policy)} />
-            {fieldErrors.cropFlex && <p role="alert">{fieldErrors.cropFlex}</p>}
             </div>
           </div>
           <footer className="online-report-controls">
@@ -1338,14 +1256,12 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
       </div>}
       {adjustment && step === 2 && <AdjustmentComparison source={sourceReport}
         content={adjustmentPricing ?? form} adjustment={adjustment} preview />}
-      {adjustment && step === 2 && !adjustmentPricing && <p role="alert">Kiểm tra thiết bị còn cung cấp và chính sách CropFlex trước khi xác nhận giá.</p>}
+      {adjustment && step === 2 && !adjustmentPricing && <p role="alert">Kiểm tra thiết bị còn cung cấp và giá thuê trước khi xác nhận giá.</p>}
       {step === 2 && form.zones.map(zone => <ZoneConnectionWarnings key={zone.key} zone={zone} devicePoints={form.devicePoints} products={catalogById} hardware={hardware} />)}
       {step === 2 && <ReportReview row={row} record={latest} content={form} surveyChannel={surveyChannel} products={catalog.data ?? []}
         compactZones
         draftChecks={surveyChannel === 'ON_SITE' && !expansion && !adjustment && !form.isCropConversion
           ? draftSurveyChecks(form, latest?.surveyChecks) : undefined} />}
-      {!adjustment && step === 2 && stalePolicy && <p role="alert">Cần xác nhận chính sách CropFlex trước khi gửi. <button type="button" onClick={() => setComparisonPolicy(policy)}>Đối chiếu chính sách</button></p>}
-      {!adjustment && step === 2 && paidZones.length > 0 && !policy && <p role="status">Chưa xác thực được chính sách CropFlex. <button type="button" onClick={policyQuery.reload}>Thử lại</button></p>}
       {step === 2 && submitFailure && <ReportWarning className="online-report-warning online-report-error" tabIndex={-1} ref={submitIssuesRef}>
         <strong>{unconfirmedSubmit ? 'Chưa xác định kết quả gửi báo cáo' : 'Gửi báo cáo thất bại'}</strong>
         <p>{submitFailure}</p><p>Dữ liệu đã nhập vẫn được giữ nguyên.</p>
@@ -1363,7 +1279,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
       <div className="online-report-controls">
         {step > 0 && <button type="button" className="app-ui-button" disabled={Boolean(mapMode || fieldBoundary)} onClick={() => goTo(step - 1)}>Quay lại chỉnh sửa</button>}
         {adjustment && step === 2 && <button type="button" className="app-ui-button"
-          disabled={busy || !adjustmentPricing} onClick={() => setPricingOpen(true)}>Xác nhận giá và CropFlex hiện hành</button>}
+          disabled={busy || !adjustmentPricing} onClick={() => setPricingOpen(true)}>Xác nhận giá thuê hiện hành</button>}
         <button type="button" className="app-ui-button app-ui-button--primary"
           disabled={busy || (step === 2 ? !canSubmit || Boolean(adjustment && !adjustmentPricesReady) : reading)}
           onClick={() => step === 2 ? confirmSubmit() : goTo(step + 1)}>{step === 2
@@ -1404,10 +1320,8 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
         <button type="button" className="app-ui-button" disabled={busy} onClick={() => navigate(exitPath)}>Rời khỏi không lưu</button>
       </footer>
     </ManagementDialog>}
-    {comparisonPolicy && formAllowed && <CropFlexComparison zones={form.zones} editor={zoneEditor} drawingZone={newZone}
-      policy={comparisonPolicy} dismiss={() => setComparisonPolicy(null)} confirm={acceptCropFlexPolicy} />}
-    {pricingOpen && <ManagementDialog title="Xác nhận giá và CropFlex hiện hành"
-      description="Áp dụng giá và chính sách hiện hành cho toàn bộ khu vực, kể cả các mục không đổi." closeDisabled={busy}
+    {pricingOpen && <ManagementDialog title="Xác nhận giá thuê hiện hành"
+      description="Áp dụng giá thuê hiện hành cho toàn bộ khu vực, kể cả các mục không đổi." closeDisabled={busy}
       onClose={() => { if (!busy) setPricingOpen(false) }}>
       <AdjustmentComparison source={sourceReport} content={adjustmentPricing ?? form} adjustment={adjustment} preview />
       <footer className="online-report-controls">

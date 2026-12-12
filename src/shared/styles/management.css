@@ -123,7 +123,6 @@
 .technical-fee-preview { display: grid; gap: 6px; margin: 0; }
 .technical-fee-preview div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
 .technical-fee-preview dd { margin: 0; font-weight: 650; }
-.management-dialog.crop-flex-dialog { width: min(760px, calc(100vw - 32px)); }
 .management-dialog.pricing-history-dialog { width: min(760px, calc(100vw - 32px)); }
 .management-dialog.installation-connection-dialog[open] {
   display: flex;
@@ -227,8 +226,6 @@
   .installation-test-identifier summary { min-height: 44px; }
 }
 .pricing-history-detail { min-width: 0; overflow-wrap: anywhere; }
-.app-ui-data-table.crop-flex-table table { min-width: 480px; }
-.crop-flex-notes { list-style: disc; padding-inline-start: 20px; }
 .management-success, .management-error { margin: 0; padding: 12px 16px; border-radius: 8px; font-size: 13px; overflow-wrap: anywhere; }
 .management-success { background: var(--ui-success-bg); color: var(--ui-primary); }
 .management-error { background: var(--ui-danger-bg); color: var(--ui-danger); }

@@ -10,11 +10,11 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
 const endpoint = '/api/zone-expansions/5'
 const quote = {
-  version: 2, sha256: 'new-zone-hash', expiresAt: '2099-07-01T01:00:00Z', amountVnd: 16500,
+  version: 2, sha256: 'new-zone-hash', expiresAt: '2099-07-01T01:00:00Z', amountVnd: 15000,
   snapshot: {
     term: { start: '2027-06-01', end: '2027-06-10', capped: true, price: { months: 0, days: 9, amountVnd: 15000 } },
     devices: [{ snapshot: { publicContentId: 3, productName: 'Cảm biến', sku: 'DHT11', quantity: 1, monthlyRentVnd: 50000 } }],
-    cropFlex: { packageCode: 'STANDARD', enrollmentFeeVnd: 1500, supportLimitVnd: 4500 }, requestedMonths: 1, requestedDays: 5,
+    cropFlex: null, requestedMonths: 1, requestedDays: 5,
   },
 }
 const request = { id: 5, farmName: 'Nông trại A', zoneName: 'Zone mới', contractId: 2, months: 1, days: 5,
@@ -42,6 +42,18 @@ it('confirms the specific estimate without checkout and displays the capped term
   fireEvent.click(confirm)
   await waitFor(() => expect(http).toHaveBeenCalledWith(endpoint + '/estimate/decision', {
     method: 'POST', body: { version: 2, sha256: quote.sha256, accepted: true },
+  }))
+})
+
+it('allows declining an obsolete estimate with a retired package', async () => {
+  const legacy = { ...quote, amountVnd: 16500, snapshot: { ...quote.snapshot,
+    cropFlex: { packageCode: 'STANDARD', enrollmentFeeVnd: 1500, supportLimitVnd: 4500 } } }
+  const http = show({ ...request, estimate: legacy })
+  const decline = await screen.findByRole('button', { name: 'Từ chối báo giá' })
+  expect(screen.queryByRole('button', { name: 'Xác nhận báo giá' })).toBeNull()
+  fireEvent.click(decline)
+  await waitFor(() => expect(http).toHaveBeenCalledWith(endpoint + '/estimate/decision', {
+    method: 'POST', body: { version: 2, sha256: quote.sha256, accepted: false },
   }))
 })
 

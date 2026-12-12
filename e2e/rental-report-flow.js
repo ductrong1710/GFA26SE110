@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { cropFlexEnrollment } from '../src/features/crop-management/utils/cropFlex.js'
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII='
 
@@ -129,10 +128,6 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   }
   await zone.getByLabel('Thời hạn thuê dự kiến (tháng)').fill('6')
   await expect(zone.getByText('Tổng dự kiến: ' + firstZoneTotal.toLocaleString('vi-VN'), { exact: false })).toBeVisible()
-  const policy = await read(engineer, path + '/crop-flex-policy')
-  const enrollment = cropFlexEnrollment(firstZoneTotal, policy.standard)
-  const standard = dialog => dialog.getByRole('radio', { name: /^CropFlex Standard/ })
-  await standard(zone).check()
   await button('Lưu khu vực').click()
   await button('Thêm khu vực').click()
   await ae.getByRole('button', { name: /Tạo khu vực thủ công/ }).click()
@@ -158,7 +153,6 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   const edit = ae.getByRole('dialog', { name: 'Chỉnh sửa thông tin khu vực' })
   await expect(edit.getByLabel(quantityLabel, { exact: true })).toHaveAttribute('max', '2')
   await expect(edit.getByLabel(quantityLabel, { exact: true })).toHaveValue('2')
-  await expect(standard(edit)).toBeChecked()
   await edit.getByRole('button', { name: 'Hủy', exact: true }).click()
   if (onSite) {
     await ae.getByRole('button', { name: /1\. Thông tin/ }).click()
@@ -175,7 +169,6 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   }).toEqual({ status: 'Draft', zones: onSite ? 1 : 2 })
   let [draft] = await reports(engineer)
   const draftZone = draft.content.zones[0]
-  expect(draftZone.cropFlex).toMatchObject({ packageCode: 'STANDARD', policyVersionId: policy.policyVersionId })
   expect(draftZone.deviceRecommendations).toHaveLength(gateway ? 2 : 1)
   expect(draftZone.deviceRecommendations[0]).toMatchObject({ inventoryDeviceTypeId: type.id, publicContentId: product.id,
     quantity: 2, sku, monthlyRentVnd: 12000 })
@@ -274,8 +267,6 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   }
   await button('Khảo sát và báo cáo').click()
   await ae.getByRole('link', { name: 'Chỉnh sửa báo cáo' }).click()
-  const confirmation = ae.getByRole('dialog', { name: 'Chính sách CropFlex đã thay đổi' })
-  await confirmation.getByRole('button', { name: 'Xác nhận chính sách mới' }).click()
   await ae.getByRole('button', { name: /1\. Thông tin/ }).click()
   await ae.getByLabel('Tên trang trại').fill('Vườn kiểm thử đã bổ sung')
   await button('Tiếp tục').click()
@@ -324,11 +315,7 @@ export async function verifyRentalReport({ ae, admin, engineer, request, api, pa
   await versions.getByRole('link', { name: 'Phiên bản 1' }).click()
   await expect(reviewer).toHaveURL(new RegExp('/survey/' + returned.id + '$'))
   await expect(reviewer.getByText('Bổ sung ghi chú tại vườn.', { exact: false }).first()).toBeVisible()
-  const snapshot = {
-    packageCode: 'STANDARD', policyVersionId: policy.policyVersionId, policyVersionCode: policy.policyVersionCode,
-    rentalBaseVnd: firstZoneTotal, enrollmentFeeVnd: enrollment.packageFee, supportLimitVnd: enrollment.supportLimit, zoneTotalVnd: enrollment.zoneTotal,
-  }
-  expect(approved.content.zones[0].cropFlexSnapshot).toMatchObject(snapshot)
+  expect(approved.content.zones[0].cropFlexSnapshot).toBeNull()
   expect(returned.content.zones[0].cropFlexSnapshot).toEqual(approved.content.zones[0].cropFlexSnapshot)
   expect(approved.content.boundary).toEqual(draft.content.boundary)
   expect(approved.content.farmDevices).toEqual(returned.content.farmDevices)

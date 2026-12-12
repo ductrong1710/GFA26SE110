@@ -393,7 +393,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       await verifyRepair({ browser, request, baseURL, origin: api, owner: ownerPage, session: owner, electronicId: contractId,
         testInfo, technicianEmail, technicianPassword: password })
       const zoneId = (await Promise.all([...new Set(placed.devices.map(device => device.zoneId).filter(Boolean))]
-        .map(id => read(owner, '/crop-conversions/zones/' + id + '/eligibility')))).find(zone => zone.cropFlex.limitVnd > 0)?.zoneId
+        .map(id => read(owner, '/crop-conversions/zones/' + id + '/eligibility')))).find(zone => zone.cropFlex.limitVnd === 0)?.zoneId
       expect(zoneId).toBeTruthy()
       await test.step('Owner declines the supplement after opening mock checkout', () =>
         verifyDeclinedSupplement({ read, write, adminAccount, owner, ownerPage, zoneId, officeCode: office.code, rental, testInfo }))
@@ -787,7 +787,7 @@ async function verifyFieldConversion({ api, request, data, read, write, admin, a
   await expect.poll(async () => (await read(owner, path)).request.status).toBe('AwaitingOwnerResult')
   const final = (await read(owner, path)).result
   expect(final.snapshot.customerPayableVnd).toBeGreaterThan(0)
-  expect(final.snapshot.supportUsedVnd).toBeGreaterThan(0)
+  expect(final.snapshot.supportUsedVnd).toBe(0)
   await ownerPage.goto('/app' + path)
   await ownerPage.getByRole('checkbox', { name: 'Tôi đồng ý với kết quả chuyển đổi đã ghi nhận.' }).check()
   await ownerPage.getByRole('button', { name: 'Xác nhận kết quả', exact: true }).click()

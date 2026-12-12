@@ -10,7 +10,7 @@ import Icon from '../../../shared/components/Icon'
 import { BoundaryPointList, boundaryLabel } from '../../../shared/components/FieldBoundaryEditor'
 import { DataTable } from '../../../shared/ui'
 import { validRentalMonths } from '../utils/surveySubmission'
-import { cropFlexLabels, cropFlexQuote, rentalAmount, sumRentalMoney } from '../../crop-management/utils/reportCropFlex'
+import { cropFlexLabels, paidCropFlex, rentalAmount, sumRentalMoney } from '../../crop-management/utils/reportCropFlex'
 import { reportStatus, hasTimeZone } from '../utils/reportDraft.js'
 import { formatVnd, monthlyRental, periodRental, proposedQuantity } from '../utils/reportPricing.js'
 import { measurementLabel, productMeasurements } from '../utils/reportMeasurements.js'
@@ -70,8 +70,7 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
     ? Math.max(...zones.map(zone => Number(zone.rentalMonths))) : null
   const farmRental = farmPricing?.rentalTotalVnd ?? (farmMonths ? rentalAmount(farmDevices?.devices ?? [], farmMonths) : null)
   const totalCost = sumRentalMoney([...zones.map(periodRental), ...(farmDevices?.devices?.length ? [farmRental] : [])])
-  const quotes = zones.map(zone => zone.cropFlexSnapshot ?? cropFlexQuote(zone))
-  const totalFees = sumRentalMoney(quotes.map(quote => quote?.enrollmentFeeVnd))
+  const totalFees = sumRentalMoney(zones.map(zone => zone.cropFlexSnapshot?.enrollmentFeeVnd ?? 0))
   const grandTotal = sumRentalMoney([totalCost, totalFees])
   const bySku = new Map()
   for (const item of recommendations) {
@@ -131,7 +130,7 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
           ['Chi phí mỗi tháng', formatVnd(monthlyRental(zone))],
           ['Tổng tiền thuê Zone', formatVnd(periodRental(zone))],
         ]} />
-        <CropFlexFacts zone={zone} showRental={false} />
+        <CropFlexFacts zone={zone} />
     </div>
   }
   return <div className="online-report-summary report-review">
@@ -270,7 +269,7 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
         zoneColumns[3],
         { key: 'rentalMonths', header: 'Thời hạn thuê', render: months => months ? months + ' tháng' : '—' },
         { key: 'cost', header: 'Chi phí thuê', render: (_, zone) => <>{formatVnd(periodRental(zone))}
-          <small className="report-zone-package">{cropFlexLabels[(zone.cropFlexSnapshot ?? zone.cropFlex)?.packageCode] ?? 'Chưa áp dụng CropFlex'}</small></> },
+          {paidCropFlex(zone.cropFlexSnapshot) && <small className="report-zone-package">{cropFlexLabels[zone.cropFlexSnapshot.packageCode]}</small>}</> },
         { key: 'details', header: 'Chi tiết', render: (_, zone) => <button type="button" className="app-ui-button"
           aria-label={'Xem thiết bị · ' + zone.name} aria-expanded={deviceZoneKey === zone.key} onClick={() => setDeviceZoneKey(deviceZoneKey === zone.key ? null : zone.key)}>Xem thiết bị</button> },
       ]} />}
@@ -279,8 +278,10 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
         <DataTable caption="Tổng hợp thiết bị theo SKU" rows={[...bySku.values()]} vietnamese
           columns={[{ key: 'sku', header: 'SKU' }, { key: 'name', header: 'Tên thiết bị' }, { key: 'quantity', header: 'Tổng số lượng', align: 'end' }]} /></>}
       <p className="report-review-total">Tổng chi phí thuê dự kiến <strong>{formatVnd(totalCost)}</strong></p>
-      <p className="report-review-total">Tổng phí đăng ký CropFlex <strong>{formatVnd(totalFees)}</strong></p>
-      <p className="report-review-total">Tổng chi phí dự kiến <strong>{formatVnd(grandTotal)}</strong></p>
+      {totalFees > 0 && <>
+        <p className="report-review-total">Tổng phí đăng ký CropFlex <strong>{formatVnd(totalFees)}</strong></p>
+        <p className="report-review-total">Tổng chi phí dự kiến <strong>{formatVnd(grandTotal)}</strong></p>
+      </>}
     </section>}
     {admin && tab === 'history' && <section className="report-review-section">
       <h3>Phiên bản báo cáo</h3>

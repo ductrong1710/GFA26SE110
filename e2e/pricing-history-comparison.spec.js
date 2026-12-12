@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('compares pricing versions across pagination and keeps the history dialog contained', async ({ page, baseURL }) => {
+test('compares pricing versions across pagination and keeps the history dialog contained', async ({ page, baseURL }, testInfo) => {
   const origin = new URL(baseURL).origin
   const user = { id: 1, fullName: 'Admin kiểm thử', roles: ['FarmAdministrator'] }
   const versions = Array.from({ length: 11 }, (_, index) => {
@@ -16,11 +16,8 @@ test('compares pricing versions across pagination and keeps the history dialog c
     version: 'TRAVEL-' + row.id, freeBelowKm: row.id === 1 ? 40 : 42, firstTierThroughKm: 65,
     baseThroughKm: 100, firstTierVnd: 100000, baseVnd: 200000, extraVndPerKm: 3000,
   } }))
-  const crop = versions.slice(-2).map(row => ({ ...row, versionCode: 'CROPFLEX-' + row.id, packages: {
-    basic: { packageRateBps: row.id === 1 ? 500 : 612, supportRateBps: 2000, supportMultiplier: 2 },
-    standard: { packageRateBps: 1000, supportRateBps: 5000, supportMultiplier: 3 },
-    premium: { packageRateBps: 1500, supportRateBps: 10000, supportMultiplier: 3 },
-  } }))
+  const deposit = [{ id: 1, versionCode: 'DEPOSIT-1', rateBps: 3000, changeReason: 'Initial policy',
+    effectiveAt: '2026-11-30T01:00:00Z' }]
   const writes = []
   await page.addInitScript(account => localStorage.setItem('smartfarm.api.session',
     JSON.stringify({ user: account, accessToken: 'test', refreshToken: 'test' })), user)
@@ -30,7 +27,9 @@ test('compares pricing versions across pagination and keeps the history dialog c
     if (request.method() !== 'GET') { writes.push(request.method()); return route.abort() }
     const path = new URL(request.url()).pathname
     const data = path === '/api/auth/me' ? user : path.endsWith('/travel-fee-policies') ? travel
-      : path.endsWith('/technical-fee-policies') ? versions : path.endsWith('/crop-flex-policies') ? crop : []
+      : path.endsWith('/technical-fee-policies') ? versions
+      : path.endsWith('/rental-deposit-policies') ? deposit
+      : path === '/api/farms' ? { items: [], pagination: { totalPages: 1 } } : []
     return route.fulfill({ json: { success: true, data } })
   })
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -61,10 +60,17 @@ test('compares pricing versions across pagination and keeps the history dialog c
   await expect(dialog.getByText('Phiên bản khởi tạo', { exact: true })).toBeVisible()
   await expect(dialog.getByRole('columnheader', { name: 'Giá trị cũ' })).toHaveCount(0)
   await close()
-  await page.getByRole('tab', { name: 'Gói dịch vụ CropFlex' }).click()
-  await open('CROPFLEX-2')
-  await expect(dialog.getByText('+1,12 điểm phần trăm', { exact: true })).toBeVisible()
-  await expect(dialog.getByRole('row')).toHaveCount(10)
-  await close()
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(page.getByRole('tab', { name: /CropFlex/ })).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Đặt cọc thuê thiết bị' }).click()
+    await expect(page.getByRole('tab', { name: 'Đặt cọc thuê thiết bị' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('button', { name: 'Chỉnh sửa tỷ lệ đặt cọc' })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('rental-pricing-' + width + '.png') })
+  }
+  await page.getByRole('button', { name: 'Chỉnh sửa tỷ lệ đặt cọc' }).click()
+  await dialog.getByLabel('Tỷ lệ đặt cọc (%)').fill('0')
+  await expect(dialog.getByRole('button', { name: 'Lưu cấu hình' })).toBeDisabled()
+  await expect(dialog.getByText(/CropFlex/)).toHaveCount(0)
   expect(writes).toEqual([])
 })

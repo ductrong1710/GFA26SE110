@@ -107,7 +107,7 @@ try {
   expect(approved.reason ?? null).toBeNull()
   const financial = {
     A: [6687000, 15603000, 0, 30], Rate35: [7801500, 14488500, 0, 35],
-    B: [8916000, 13374000, 0, 40], CropFlex: [8916000, 13374000, 429000, 40],
+    B: [8916000, 13374000, 0, 40],
   }[financialCase]
   if (financial) {
     const expected = financial.slice(0, 3)
@@ -119,7 +119,8 @@ try {
   const finance = owner.getByRole('region', { name: 'Giá trị hợp đồng' })
   for (const [label, amount] of [
     ['Tổng giá trị hợp đồng', contract.rentalVnd + contract.cropFlexVnd],
-    ['Đã thanh toán cọc', contract.depositVnd], ['Đã thanh toán CropFlex', contract.cropFlexVnd],
+    ['Đã thanh toán cọc', contract.depositVnd],
+    ...(contract.cropFlexVnd > 0 ? [['Đã thanh toán CropFlex', contract.cropFlexVnd]] : []),
     ['Tiền thuê còn lại', contract.balanceVnd],
   ]) {
     await expect(finance.locator('dl > div').filter({ hasText: label }).locator('dd'))
