@@ -22,7 +22,8 @@ namespace FarmMonitoring.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, bool development = false)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, bool development = false,
+        bool demonstrationEnvironment = false)
     {
         services.AddOptions<DatabaseOptions>()
             .Configure(options => options.ConnectionString = configuration.GetConnectionString("DefaultConnection") ?? "")
@@ -79,7 +80,11 @@ public static class DependencyInjection
         services.AddScoped<IRentalRepository, RentalRepository>();
         services.AddScoped<IRentalEntitlementRepository, RentalEntitlementRepository>();
         services.AddScoped<IRentalEntitlementService, RentalEntitlementService>();
-        services.AddOptions<RentalDocumentSettings>().Bind(configuration.GetSection("RentalDocuments"));
+        var allowDemonstration = development || demonstrationEnvironment;
+        services.AddOptions<RentalDocumentSettings>()
+            .Configure(options => options.Demonstration = allowDemonstration)
+            .Bind(configuration.GetSection("RentalDocuments"))
+            .PostConfigure(options => options.Demonstration &= allowDemonstration);
         services.AddScoped<ElectronicRentalRepository>();
         services.AddScoped<RentalRenewalRepository>();
         services.AddScoped<RentalRetrievalRepository>();

@@ -2595,6 +2595,52 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
     }
 
     [Fact]
+    public async Task RentalTermsValidationIdentifiesInvalidFieldsWithoutCreatingAVersion()
+    {
+        using var admin = await LoginAsync("admin@example.com");
+        const string endpoint = "/api/electronic-rentals/terms";
+        var before = await ReadAsync(await admin.GetAsync(endpoint + "/history"));
+        var current = await ReadAsync(await admin.GetAsync(endpoint));
+        var expectedVersion = current.ValueKind == JsonValueKind.Null ? 0 : current.GetProperty("id").GetInt32();
+        var input = new
+        {
+            company = "SmartFarm", address = "Cần Thơ", representative = "Đại diện kiểm thử",
+            contact = "support@example.test", taxId = "", terms = (await ReadAsync(await admin.GetAsync(endpoint + "/template"))).GetString(),
+            expectedVersion
+        };
+        using var invalid = await admin.PostAsJsonAsync(endpoint, input with
+        {
+            company = " ", address = "", representative = new string('x', 301), contact = " ",
+            terms = new string('x', 32001)
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        var problems = (await invalid.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").EnumerateArray().ToArray();
+        Assert.Equal(new[] { "address", "company", "contact", "representative", "taxId", "terms" },
+            problems.Select(problem => problem.GetProperty("field").GetString()).Order(StringComparer.Ordinal));
+        Assert.All(problems, problem => Assert.False(string.IsNullOrWhiteSpace(problem.GetProperty("message").GetString())));
+        Assert.Contains(problems, problem => problem.GetProperty("field").GetString() == "terms" &&
+            problem.GetProperty("message").GetString()!.Contains("32.000", StringComparison.Ordinal));
+        using var missingTax = await admin.PostAsJsonAsync(endpoint, input);
+        Assert.Equal(HttpStatusCode.BadRequest, missingTax.StatusCode);
+        var taxProblem = (await missingTax.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors")[0];
+        Assert.Equal("taxId", taxProblem.GetProperty("field").GetString());
+        Assert.Equal("Cần nhập mã số thuế.", taxProblem.GetProperty("message").GetString());
+
+        using var invalidVersion = await admin.PostAsJsonAsync(endpoint, input with { expectedVersion = -1 });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidVersion.StatusCode);
+        Assert.Equal("expectedVersion", (await invalidVersion.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("errors")[0].GetProperty("field").GetString());
+        using var nonDemo = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.PostConfigure<FarmMonitoring.Infrastructure.RentalDocumentSettings>(options => options.Demonstration = false)));
+        using var nonDemoAdmin = await LoginAsync("admin@example.com", nonDemo.CreateClient());
+        using var simulatedTaxOutsideDemo = await nonDemoAdmin.PostAsJsonAsync(endpoint, input with { taxId = "0000000000" });
+        Assert.Equal(HttpStatusCode.BadRequest, simulatedTaxOutsideDemo.StatusCode);
+        Assert.Contains("chỉ dùng cho hồ sơ mô phỏng",
+            (await simulatedTaxOutsideDemo.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors")[0].GetProperty("message").GetString());
+        Assert.Equal(before.GetRawText(), (await ReadAsync(await admin.GetAsync(endpoint + "/history"))).GetRawText());
+    }
+
+    [Fact]
     public async Task SmartFarmDefaultsAreInitializedOnceAndPublishedAsAnImmutableVersion()
     {
         // Initialization must start without versions published by other workflow tests.
@@ -2613,13 +2659,13 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(0, (await ReadAsync(await admin.GetAsync(terms + "/history"))).GetArrayLength());
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync(terms + "/initialize", null)).StatusCode);
         var company = new { company = "SmartFarm", address = "Địa điểm trình diễn, Cần Thơ",
-            representative = "Đại diện trình diễn", contact = "lien-he@example.test" };
+            representative = "Đại diện trình diễn", contact = "lien-he@example.test", taxId = "0000000000" };
         var initialized = await Task.WhenAll(Enumerable.Range(0, 2)
             .Select(async _ => (await ReadAsync(await admin.PostAsJsonAsync(terms + "/initialize", company))).GetInt32()));
         Assert.Equal(initialized[0], initialized[1]);
         var version = await ReadAsync(await admin.GetAsync(terms + "/" + initialized[0]));
         var content = version.GetProperty("terms").GetString()!;
-        Assert.Equal("", version.GetProperty("taxId").GetString());
+        Assert.Equal("0000000000", version.GetProperty("taxId").GetString());
         Assert.Equal(company.company, version.GetProperty("company").GetString());
         Assert.Equal(19, System.Text.RegularExpressions.Regex.Matches(content, @"(?m)^Điều \d+\.").Count);
         Assert.Contains("Đối tượng hợp đồng", content);
@@ -2685,7 +2731,15 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             terms = content.Replace("Điều 19.", "Điều 18.", StringComparison.Ordinal)
         })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(terms, input with { expectedVersion = initialized[0] })).StatusCode);
-        var revised = await ReadAsync(await admin.PostAsJsonAsync(terms, input));
+        var markdown = System.Text.RegularExpressions.Regex.Replace(
+            content.Replace("Phiên bản điều khoản V3.0", "**Phiên bản: V3.0**", StringComparison.Ordinal),
+            @"(?m)^(Điều [0-9]+\.)", "## $1");
+        var revised = await ReadAsync(await admin.PostAsJsonAsync(terms, input with { terms = markdown }));
+        var saved = await ReadAsync(await admin.GetAsync(terms));
+        Assert.Equal(revised.GetInt32(), saved.GetProperty("id").GetInt32());
+        Assert.Equal("0000000000", saved.GetProperty("taxId").GetString());
+        Assert.Equal(content, saved.GetProperty("terms").GetString());
+        Assert.Equal(content, (await ReadAsync(await admin.GetAsync(terms + "/" + revised.GetInt32()))).GetProperty("terms").GetString());
         Assert.Equal(retired, (await ReadAsync(await admin.GetAsync(terms + "/" + legacy.Id))).GetProperty("terms").GetString());
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(next + "/publish", null)).StatusCode);
         var nextRental = await ReadAsync(await owner.GetAsync(next));
@@ -2724,7 +2778,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             var headings = System.Text.RegularExpressions.Regex.Matches(body, @"(?mi)^Điều ([0-9]+)\.");
             Assert.Equal(Enumerable.Range(1, 19), headings.Select(x => int.Parse(x.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)));
             Assert.Contains("TÀI LIỆU MÔ PHỎNG", body);
-            Assert.DoesNotContain("0000000000 ", body);
+            Assert.Contains("Mã số thuế: 0000000000", body);
             Assert.DoesNotMatch(@"(?i)\b(backend|admin|api|mf01)\b", body);
         }
     }
@@ -2739,7 +2793,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync(terms, new
         {
             company = "SmartFarm", address = "Địa điểm trình diễn, Cần Thơ", representative = "Đại diện trình diễn",
-            contact = "contract@example.test", terms = template
+            contact = "contract@example.test", taxId = "0000000000", terms = template
         })).StatusCode);
         if (afterTermsSaved is not null) await afterTermsSaved();
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(endpoint + "/publish", null)).StatusCode);

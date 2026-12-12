@@ -14,6 +14,22 @@ public static partial class RentalTermsContent
     public sealed record Article(string Title, string Body);
     public sealed record Version3(string Introduction, IReadOnlyList<Article> Articles);
 
+    public static string NormalizeSubmittedVersion3(string terms)
+    {
+        var marker = MarkdownVersionMarker().Match(terms);
+        if (marker.Success && terms[..marker.Index].Count(character => character == '\n') < 4)
+            terms = terms[..marker.Index] + Version3Header + terms[(marker.Index + marker.Length)..];
+        return MarkdownArticlePrefix().Replace(terms, "");
+    }
+
+    [GeneratedRegex(@"^[ \t]*(?:\*\*[ \t]*)?Phiên bản[ \t]*:[ \t]*V3\.0(?:[ \t]*\*\*)?[ \t]*(?=\r?$)",
+        RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MarkdownVersionMarker();
+
+    [GeneratedRegex(@"^[ \t]*#{1,6}[ \t]+(?=Điều[ \t]+[0-9]+\.[ \t]+\S)",
+        RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MarkdownArticlePrefix();
+
     public static Version3? ReadVersion3(string terms)
     {
         var content = terms.Normalize(NormalizationForm.FormC).ReplaceLineEndings("\n");

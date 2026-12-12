@@ -13,7 +13,7 @@ public sealed partial class ElectronicRentalRepository
         RentalTermsVersion terms, RentalTermsContent.Version3 clauses, TenantInput tenant, int version, int? rateBps, bool demonstration)
     {
         var company = new List<string> { terms.Company, $"Địa chỉ: {terms.Address}", $"Đại diện: {terms.Representative}", $"Liên hệ: {terms.Contact}" };
-        if (RentalDocumentSettings.TaxIdForDisplay(terms.TaxId) is { } taxId)
+        if (RentalDocumentSettings.TaxIdForDisplay(terms.TaxId, demonstration) is { } taxId)
             company.Add($"Mã số thuế: {taxId}");
         var scope = new List<string>
         {

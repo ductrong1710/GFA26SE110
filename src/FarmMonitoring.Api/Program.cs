@@ -69,7 +69,8 @@ builder.Services.AddOptions<ForwardedHeadersOptions>()
             options.KnownProxies.Add(IPAddress.Parse(proxy));
     });
 
-builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment());
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsDevelopment(),
+    demonstrationEnvironment: builder.Environment.IsEnvironment("Demo") || builder.Environment.IsEnvironment("Testing"));
 builder.Services.AddApiServices();
 builder.Services.AddRateLimiter(options =>
 {

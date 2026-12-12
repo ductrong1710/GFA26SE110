@@ -2,11 +2,13 @@ namespace FarmMonitoring.Infrastructure;
 
 public sealed class RentalDocumentSettings
 {
-    public bool Demonstration { get; set; } = true;
+    public const string DemonstrationTaxId = "0000000000";
+    public bool Demonstration { get; set; }
 
-    internal static string? TaxIdForDisplay(string? taxId)
+    internal static string? TaxIdForDisplay(string? taxId, bool demonstration = false)
     {
         var value = taxId?.Trim();
+        if (demonstration && value == DemonstrationTaxId) return value;
         return string.IsNullOrEmpty(value) || value.All(character => character == '0') ? null : value;
     }
 }

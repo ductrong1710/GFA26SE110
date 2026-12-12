@@ -7,6 +7,7 @@ using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -15,6 +16,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProvider clock,
     IOptions<RentalDocumentSettings>? documentSettings = null)
 {
+    private bool IsDemonstration => documentSettings?.Value.Demonstration == true;
+
     public const string Consent = "Tôi xác nhận đã đọc, hiểu và đồng ý với toàn bộ nội dung và các điều khoản của hợp đồng thuê thiết bị.";
     public sealed record CompanyInput(string Company, string Address, string? TaxId, string Representative, string Contact);
     public sealed record TermsInput(string Company, string Address, string? TaxId, string Representative, string Contact, string Terms,
@@ -150,6 +153,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
     public async Task<int> SaveTermsAsync(int user, TermsInput input, CancellationToken ct)
     {
         if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
+        if (input.ExpectedVersion is < 0)
+            throw new ValidationException([new ValidationFailure("expectedVersion", "Phiên bản điều khoản phải là số nguyên không âm.")]);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockTermsAsync(ct);
         if (input.ExpectedVersion is int expected && expected != ((await CurrentTermsAsync(ct))?.Id ?? 0))
@@ -166,7 +171,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         await LockTermsAsync(ct);
         var current = await db.Set<RentalTermsVersion>().MaxAsync(x => (int?)x.Id, ct);
         if (current is int currentId) return currentId;
-        if (input is null) throw new ValidationException("Nhập thông tin bên cho thuê trước khi lưu điều khoản.");
+        if (input is null)
+            throw new ValidationException([new ValidationFailure("company", "Nhập thông tin bên cho thuê trước khi lưu điều khoản.")]);
         var content = await ReadTermsTemplateAsync(ct);
         var id = await InsertTermsAsync(user, new(input.Company, input.Address, input.TaxId, input.Representative, input.Contact, content), ct);
         await transaction.CommitAsync(ct);
@@ -200,17 +206,39 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
 
     private async Task<int> InsertTermsAsync(int user, TermsInput input, CancellationToken ct)
     {
-        var fields = new[] { input.Company, input.Address, input.Representative, input.Contact };
-        if (fields.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 300) || input.TaxId?.Length > 300 ||
-            string.IsNullOrWhiteSpace(input.Terms) || input.Terms.Length > 32000)
-            throw new ValidationException("Nhập đầy đủ thông tin doanh nghiệp và điều khoản đã được phê duyệt.");
-        if (RentalTermsContent.ReadVersion3(input.Terms) is null)
+        var fields = new (string Key, string Label, string? Value, int MaxLength)[]
+        {
+            ("company", "Tên doanh nghiệp", input.Company, 300),
+            ("address", "Địa chỉ đăng ký", input.Address, 300),
+            ("representative", "Người đại diện và chức vụ", input.Representative, 300),
+            ("contact", "Thông tin liên hệ", input.Contact, 300),
+            ("taxId", "Mã số thuế", input.TaxId, 300),
+            ("terms", "Nội dung điều khoản", input.Terms, 32000)
+        };
+        var errors = new List<ValidationFailure>();
+        foreach (var (key, label, value, maxLength) in fields)
+        {
+            var length = value?.Trim().Length ?? 0;
+            if (length == 0)
+                errors.Add(new(key, $"Cần nhập {label.ToLowerInvariant()}."));
+            else if (length > maxLength)
+                errors.Add(new(key, $"{label} tối đa {maxLength.ToString("N0", CultureInfo.GetCultureInfo("vi-VN"))} ký tự."));
+        }
+        var taxId = RentalDocumentSettings.TaxIdForDisplay(input.TaxId, IsDemonstration);
+        if (taxId is null && !string.IsNullOrWhiteSpace(input.TaxId))
+            errors.Add(new("taxId", input.TaxId.Trim() == RentalDocumentSettings.DemonstrationTaxId
+                ? "Mã số thuế 0000000000 chỉ dùng cho hồ sơ mô phỏng. Hãy nhập mã số thuế của doanh nghiệp."
+                : "Mã số thuế chưa hợp lệ."));
+        if (errors.Count > 0) throw new ValidationException(errors);
+
+        var terms = RentalTermsContent.NormalizeSubmittedVersion3(input.Terms.Trim());
+        if (RentalTermsContent.ReadVersion3(terms) is null)
             throw new ConflictException("Nạp mẫu V3.0 và rà soát đủ 19 điều khoản theo thứ tự trước khi lưu.");
         var version = new RentalTermsVersion
         {
-            Company = input.Company.Trim(), Address = input.Address.Trim(), TaxId = RentalDocumentSettings.TaxIdForDisplay(input.TaxId) ?? "",
-            Representative = input.Representative.Trim(), Contact = input.Contact.Trim(), Terms = input.Terms.Trim(),
-            VideoPolicyVersion = RentalTermsVersion.FirstWeekVideoPolicy, NonPaymentForfeiture = input.Terms.Contains(RentalNonPaymentClause, StringComparison.Ordinal),
+            Company = input.Company.Trim(), Address = input.Address.Trim(), TaxId = taxId!,
+            Representative = input.Representative.Trim(), Contact = input.Contact.Trim(), Terms = terms,
+            VideoPolicyVersion = RentalTermsVersion.FirstWeekVideoPolicy, NonPaymentForfeiture = terms.Contains(RentalNonPaymentClause, StringComparison.Ordinal),
             AuthorId = user, CreatedAt = clock.GetUtcNow()
         };
         db.Add(version);
@@ -249,7 +277,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
                                  deposit.RemainingVnd == rental.BalanceVnd
                              select (int?)deposit.RateBps).SingleOrDefaultAsync(ct);
         var (content, pdf) = RenderAgreement(rental, snapshot, terms, articles, approved.Details, version, rateBps,
-            documentSettings?.Value.Demonstration ?? true);
+            IsDemonstration);
         rental.Documents.Add(new RentalDocument { TermsVersionId = terms.Id, Version = version, Content = content,
             Pdf = pdf, Sha256 = Convert.ToHexString(SHA256.HashData(pdf)), PublishedAt = clock.GetUtcNow() });
         await NotifyTenantAsync(rental, "Hợp đồng đã sẵn sàng để ký", clock.GetUtcNow(), ct);
