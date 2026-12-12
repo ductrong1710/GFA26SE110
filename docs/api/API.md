@@ -1939,6 +1939,13 @@ For the full notification page, `term` searches subject, message and internal re
 
 To run the notification browser fixture, set `B942_SCROLL_VERIFY=1` in the test process and run `scripts/Test-Postgres.ps1 -Configuration Release -PaidBrowserTests`. The runner uses a disposable database and PayOS mock.
 
+## Electronic rental terms versioning
+
+- `GET /api/electronic-rentals/terms/template` returns the bundled V2.1 text to Admin for review without saving a version.
+- `POST /api/electronic-rentals/terms` accepts optional `expectedVersion` with the approved company fields and terms. Use the current ID, or zero for an empty history. A concurrent change or retired terms return `409`. Each successful save appends a version. `POST /api/electronic-rentals/terms/initialize` inserts the default only when the version store is empty.
+- Admin rental views expose `termsReviewRequired` when the current terms prevent publication. `POST /api/electronic-rentals/{id}/publish` returns `409` when retired terms would be used for a new document. Each issued document keeps its original terms, file hash and consent.
+- `GET /api/zone-expansions/{id}` exposes `termsReviewRequired` on affected quotes. For a new checkout, request a fresh final quote and confirm its version and hash. If an earlier estimate used retired terms, the replacement final quote requires an approved clean version. Existing PayOS orders use their original quote and amount. Pending or uncertain orders require reconciliation before replacement.
+
 ## Crop conversion and retired CropFlex sales
 
 The consultation policy route `GET /api/consultations/{id}/crop-flex-policy` and the admin `GET /api/admin/crop-flex-policies`, `GET/PUT /api/admin/crop-flex-policies/current` routes were removed. Draft save and submit discard legacy CropFlex selections, including restored Zone drafts. Approving an earlier pending report with a paid package returns `409`; return it for revision. A new PayOS order with an obsolete package fee returns `409`. Existing issued orders remain reconcilable. Zone-expansion estimates and newly versioned final quotes price rent only; owners decline the obsolete preliminary quote or regenerate the obsolete final quote and confirm its new version and hash. Crop conversion and settlement continue with existing entitlements when applicable.

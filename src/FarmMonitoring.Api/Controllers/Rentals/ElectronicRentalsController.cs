@@ -41,6 +41,10 @@ public sealed class ElectronicRentalsController(ElectronicRentalRepository renta
     public async Task<ApiResponse<int>> InitializeTerms(CancellationToken ct) =>
         ApiResponse<int>.Ok(await rentals.InitializeTermsAsync(Actor, ct));
 
+    [HttpGet("terms/template")]
+    public async Task<ApiResponse<string>> TermsTemplate(CancellationToken ct) =>
+        ApiResponse<string>.Ok(await rentals.TermsTemplateAsync(Actor, ct));
+
     [HttpGet("terms/history")]
     public async Task<ApiResponse<ElectronicRentalRepository.TermsHistoryItem[]>> TermsHistory(CancellationToken ct) =>
         ApiResponse<ElectronicRentalRepository.TermsHistoryItem[]>.Ok(await rentals.TermsHistoryAsync(Actor, ct));

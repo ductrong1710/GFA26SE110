@@ -2,7 +2,6 @@ using System.Text.Json;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
-using FarmMonitoring.Application.Features.CropFlex;
 using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Features.Rentals;
@@ -708,7 +707,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
 
     private static long SafeRentalAmount(decimal amount, string scope)
     {
-        if (amount < 0 || amount > CropFlexCalculator.MaximumAmountVnd || amount != decimal.Truncate(amount))
+        if (amount < 0 || amount > VndAmount.Maximum || amount != decimal.Truncate(amount))
             throw new FluentValidation.ValidationException([new("rentalTotal", $"Số tiền thuê hoặc tổng chi phí của {scope} phải là VNĐ nguyên và nằm trong giới hạn hệ thống.")]);
         return (long)amount;
     }

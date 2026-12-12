@@ -1,4 +1,4 @@
-Bộ điều khoản mặc định SmartFarm MF01 · V2.0
+Bộ điều khoản mặc định SmartFarm MF01 · V2.1
 
 Điều 1. Đối tượng và phạm vi hợp đồng
 
@@ -33,14 +33,14 @@ Thanh toán được chia thành hai đợt:
 
 Đợt 1 – Thanh toán đặt cọc
 
-- Thanh toán 30% tổng giá trị thuê thiết bị.
+- Thanh toán tiền đặt cọc theo tỷ lệ và số tiền ghi trong bảng tiến độ thanh toán của hợp đồng.
 - Thời hạn thanh toán mặc định là 48 giờ kể từ khi phương án thuê được phê duyệt.
 
 Bên B nhận thông tin phương án thuê và đường dẫn thanh toán qua email.
 
 Đợt 2 – Thanh toán phần còn lại
 
-- Thanh toán 70% giá trị thuê thiết bị còn lại sau khi hoàn thành nghiệm thu lắp đặt.
+- Thanh toán số tiền thuê còn lại ghi trong bảng tiến độ thanh toán sau khi hoàn thành nghiệm thu lắp đặt.
 
 Thanh toán được thực hiện thông qua phương thức thanh toán do hệ thống cung cấp.
 

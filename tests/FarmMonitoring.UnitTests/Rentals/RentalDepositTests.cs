@@ -1,3 +1,4 @@
+using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Domain.Entities;
 
@@ -8,12 +9,12 @@ public sealed class RentalDepositTests
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-30T00:00:00Z");
 
     [Theory]
-    [InlineData(false, 3, 1_200_000, 360_000, 420_000, 840_000)]
-    [InlineData(true, 6, 2_700_000, 810_000, 870_000, 1_890_000)]
-    public void Shared_farm_assets_use_longest_zone_once_without_changing_cropflex(bool multiZone, int months,
-        long rental, long deposit, long initial, long remaining)
+    [InlineData(false, 3, 1_200_000, 360_000, 840_000)]
+    [InlineData(true, 6, 2_700_000, 810_000, 1_890_000)]
+    public void Shared_farm_assets_use_longest_zone_once(bool multiZone, int months,
+        long rental, long deposit, long remaining)
     {
-        List<ApprovedRentalZone> zones = [Zone(600_000, 60_000) with { RentalMonths = 3 }];
+        List<ApprovedRentalZone> zones = [Zone(600_000, 0) with { RentalMonths = 3 }];
         if (multiZone) zones.Add(Zone(900_000, 0) with { RentalMonths = 6 });
         OnlineReportDeviceRecommendation[] farmDevices =
         [
@@ -27,26 +28,10 @@ public sealed class RentalDepositTests
         Assert.Equal(2, farm.Devices.Sum(line => line.Snapshot.Quantity));
         var result = RentalDepositCalculator.Establish(new() { Id = 1, RateBps = 3000 }, zones, Now, farm);
         Assert.Equal(rental, result.RentalVnd);
-        Assert.Equal(60_000, result.CropFlexFeeVnd);
+        Assert.Equal(0, result.CropFlexFeeVnd);
         Assert.Equal(deposit, result.DepositVnd);
-        Assert.Equal(initial, result.InitialPaymentVnd);
+        Assert.Equal(deposit, result.InitialPaymentVnd);
         Assert.Equal(remaining, result.RemainingVnd);
-    }
-
-    [Fact]
-    public void Sums_zone_snapshots_and_collects_cropflex_in_full()
-    {
-        var zones = new[]
-        {
-            Zone(100000, 10000),
-            Zone(65000, 6500),
-        };
-        var deposit = RentalDepositCalculator.Establish(new RentalDepositPolicyVersion { Id = 1, RateBps = 3000 }, zones, Now);
-        Assert.Equal(165000, deposit.RentalVnd);
-        Assert.Equal(16500, deposit.CropFlexFeeVnd);
-        Assert.Equal(49500, deposit.DepositVnd);
-        Assert.Equal(66000, deposit.InitialPaymentVnd);
-        Assert.Equal(115500, deposit.RemainingVnd);
     }
 
     [Fact]
@@ -68,20 +53,30 @@ public sealed class RentalDepositTests
         Assert.Throws<ArgumentOutOfRangeException>(() => RentalDepositCalculator.Establish(new() { Id = 1, RateBps = 0 }, [Zone(1, 0)], Now));
         Assert.Throws<ArgumentOutOfRangeException>(() => RentalDepositCalculator.Establish(new() { Id = 1, RateBps = 10001 }, [Zone(1, 0)], Now));
         Assert.Throws<ArgumentOutOfRangeException>(() => RentalDepositCalculator.Establish(new() { Id = 1, RateBps = 10000 },
-            [Zone(9_007_199_254_740_991m, 1)], Now));
+            [Zone(9_007_199_254_740_991m, 0), Zone(1, 0)], Now));
     }
 
     [Fact]
-    public void Multiple_zones_exclude_support_from_first_payment_and_remaining_balance()
+    public void Multiple_zones_pay_a_deposit_based_only_on_rent()
     {
-        var zones = new[] { Zone(6_000_000, 600_000, 1_800_000), Zone(2_000_000, 0) };
+        var zones = new[] { Zone(6_000_000, 0), Zone(2_000_000, 0) };
         var deposit = RentalDepositCalculator.Establish(new() { Id = 1, RateBps = 3000 }, zones, Now);
         Assert.Equal(8_000_000, deposit.RentalVnd);
-        Assert.Equal(600_000, deposit.CropFlexFeeVnd);
+        Assert.Equal(0, deposit.CropFlexFeeVnd);
         Assert.Equal(2_400_000, deposit.DepositVnd);
-        Assert.Equal(3_000_000, deposit.InitialPaymentVnd);
+        Assert.Equal(2_400_000, deposit.InitialPaymentVnd);
         Assert.Equal(5_600_000, deposit.RemainingVnd);
-        Assert.Equal(8_600_000, deposit.InitialPaymentVnd + deposit.RemainingVnd);
+        Assert.Equal(8_000_000, deposit.InitialPaymentVnd + deposit.RemainingVnd);
+    }
+
+    [Fact]
+    public void Rejects_deposits_for_retired_packages_even_when_the_fee_is_zero()
+    {
+        var historical = Zone(165_000, 16_500);
+        var policy = new RentalDepositPolicyVersion { Id = 1, RateBps = 3000 };
+        Assert.Throws<ConflictException>(() => RentalDepositCalculator.Establish(policy, [historical], Now));
+        Assert.Throws<ConflictException>(() => RentalDepositCalculator.Establish(policy,
+            [historical with { CropFlex = historical.CropFlex! with { EnrollmentFeeVnd = 0 } }], Now));
     }
 
     private static ApprovedRentalZone Zone(decimal rental, long cropFlex, long supportLimit = 49500) => new(Guid.NewGuid(), 1, "Zone", 1, 0, rental,

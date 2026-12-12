@@ -12,7 +12,8 @@ public sealed record ZoneExpansionEligibility(int FarmId, string Farm, string? A
 public sealed record ZoneExpansionQuoteSnapshot(ZoneExpansionTerm.Term Term, ZoneCropFlexSnapshot? CropFlex,
     ApprovedRentalDevice[] Devices, int RequestedMonths, int RequestedDays, string ZoneName);
 public sealed record ZoneExpansionQuoteView(int Version, string Sha256, DateTimeOffset ExpiresAt, long AmountVnd,
-    DateTimeOffset? AcceptedAt, DateTimeOffset? PublishedAt, ZoneExpansionQuoteSnapshot Snapshot, string? Terms);
+    DateTimeOffset? AcceptedAt, DateTimeOffset? PublishedAt, ZoneExpansionQuoteSnapshot Snapshot, string? Terms,
+    bool TermsReviewRequired = false);
 public sealed record ZoneExpansionReferenceZone(int Id, string Name, BoundaryPolygon? Boundary);
 public sealed record ZoneExpansionListItem(int Id, string ZoneName, string Status, DateTimeOffset? ActivatedAt);
 public sealed record ZoneExpansionView(int Id, int ConsultationId, int ContractId, int? ProposalId, int? JobId, int? RequestId,

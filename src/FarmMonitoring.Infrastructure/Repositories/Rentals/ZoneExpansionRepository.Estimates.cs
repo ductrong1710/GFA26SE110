@@ -121,6 +121,8 @@ public sealed partial class ZoneExpansionRepository
             throw new ConflictException("CropFlex đã ngừng bán. Vui lòng xác nhận lại báo giá chỉ gồm tiền thuê Zone.");
         if (final)
         {
+            if (await QuoteTermsNeedReviewAsync(quote, ct))
+                throw new ConflictException("Hãy lập lại báo giá Zone với điều khoản đã cập nhật trước khi xác nhận.");
             await RequireAcceptedAsync(db, row, ct);
             if (quote.AcceptanceId != row.AcceptanceId) throw new ConflictException("Lượt nghiệm thu đã thay đổi.");
             row.Status = ZoneExpansionStatus.AwaitingPayment;

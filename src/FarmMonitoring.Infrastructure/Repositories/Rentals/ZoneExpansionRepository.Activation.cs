@@ -110,7 +110,7 @@ public sealed partial class ZoneExpansionRepository
                 .AppendLine($"Diện tích đã nghiệm thu: {shape.AreaM2:N2} m²")
                 .AppendLine($"Kỳ thuê: {snapshot.Term.Start:dd/MM/yyyy} đến {snapshot.Term.End:dd/MM/yyyy}")
                 .AppendLine($"Tiền thuê: {Money(snapshot.Term.Price.AmountVnd)}");
-            if (snapshot.CropFlex is { } cropFlex)
+            if (snapshot.CropFlex is { PackageCode: not "NONE", EnrollmentFeeVnd: > 0 } cropFlex)
                 body.AppendLine($"CropFlex {cropFlex.PackageCode}: {Money(cropFlex.EnrollmentFeeVnd)} · Hạn mức {Money(cropFlex.SupportLimitVnd)}");
             body.AppendLine($"Tổng thanh toán: {Money(quote.AmountVnd)}")
                 .AppendLine($"Nghiệm thu #{acceptance.Id}, báo cáo #{acceptance.ReportId} phiên bản {acceptance.ReportRevision}")

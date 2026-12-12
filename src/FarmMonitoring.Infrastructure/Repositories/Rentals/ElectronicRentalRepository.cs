@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
+using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
 using FluentValidation;
@@ -14,7 +15,8 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProvider clock)
 {
     public const string Consent = "Tôi xác nhận đã đọc, hiểu và đồng ý với toàn bộ nội dung và các điều khoản của hợp đồng thuê thiết bị.";
-    public sealed record TermsInput(string Company, string Address, string TaxId, string Representative, string Contact, string Terms);
+    public sealed record TermsInput(string Company, string Address, string TaxId, string Representative, string Contact, string Terms,
+        int? ExpectedVersion = null);
     public sealed record TermsHistoryItem(int Id, int AuthorId, DateTimeOffset CreatedAt);
     public sealed record Confirmation(int Version, string Sha256, bool Agreed);
     public sealed record SurveyZoneSnapshot(Guid Key, string? Crop, decimal? DeclaredAreaHa, double? PolygonAreaM2,
@@ -30,7 +32,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         long RentalVnd, long DepositVnd, long CropFlexVnd, long BalanceVnd, string Status, bool Admin,
         bool CanPublish, bool CanConfirm, bool CanCheckout, DocumentInfo? Document, DateTimeOffset? BalanceVerifiedAt,
         DateTimeOffset? ActivatedAt, DateTimeOffset? WarrantyEndsAt, ZonePeriod[] ZonePeriods,
-        DateTimeOffset? FarmEndsAt, RentalCancellation? Cancellation, bool CanCancel = false, string? PaymentStage = null);
+        DateTimeOffset? FarmEndsAt, RentalCancellation? Cancellation, bool CanCancel = false, string? PaymentStage = null,
+        bool TermsReviewRequired = false);
     private sealed record Actor(int Id, string FullName, bool Admin);
 
     private async Task<Actor> ActorAsync(int id, CancellationToken ct)
@@ -70,8 +73,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         var requestIds = rentals.Where(x => x.RequestId.HasValue).Select(x => x.RequestId!.Value).ToArray();
         var jobs = await db.InstallationJobs.AsNoTracking().Where(x => requestIds.Contains(x.InstallationRequestId))
             .ToArrayAsync(ct);
-        var configured = actor.Admin && await db.Set<RentalTermsVersion>().AnyAsync(ct);
-        return rentals.Select(r => ToView(r, actor, jobs.FirstOrDefault(j => j.InstallationRequestId == r.RequestId), configured)).ToArray();
+        var terms = actor.Admin ? await CurrentTermsAsync(ct) : null;
+        return rentals.Select(r => ToView(r, actor, jobs.FirstOrDefault(j => j.InstallationRequestId == r.RequestId), terms)).ToArray();
     }
 
     public async Task<View> GetAsync(int user, int id, CancellationToken ct)
@@ -82,7 +85,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         var job = await db.InstallationJobs.AsNoTracking().FirstOrDefaultAsync(x => x.InstallationRequestId == rental.RequestId, ct);
         var latest = await BalanceAttempts(db, id).AsNoTracking().OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
         var now = clock.GetUtcNow();
-        var view = ToView(rental, actor, job, actor.Admin && await db.Set<RentalTermsVersion>().AnyAsync(ct));
+        var view = ToView(rental, actor, job, actor.Admin ? await CurrentTermsAsync(ct) : null);
         return view with
         {
             CanCancel = actor.Admin && EligibleForCancellation(rental, latest, now) && latest?.ProviderCode != "00",
@@ -130,7 +133,16 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
     public async Task<RentalTermsVersion?> TermsAsync(int user, CancellationToken ct)
     {
         if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
-        return await db.Set<RentalTermsVersion>().AsNoTracking().OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+        return await CurrentTermsAsync(ct);
+    }
+
+    private Task<RentalTermsVersion?> CurrentTermsAsync(CancellationToken ct) =>
+        db.Set<RentalTermsVersion>().AsNoTracking().OrderByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+
+    public async Task<string> TermsTemplateAsync(int user, CancellationToken ct)
+    {
+        if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
+        return await ReadTermsTemplateAsync(ct);
     }
 
     public async Task<int> SaveTermsAsync(int user, TermsInput input, CancellationToken ct)
@@ -138,6 +150,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         if (!(await ActorAsync(user, ct)).Admin) throw AccessDeniedException.OutsideScope();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockTermsAsync(ct);
+        if (input.ExpectedVersion is int expected && expected != ((await CurrentTermsAsync(ct))?.Id ?? 0))
+            throw new ConflictException("Phiên bản điều khoản hiện hành đã thay đổi. Vui lòng tải lại trước khi lưu.");
         var id = await InsertTermsAsync(user, input, ct);
         await transaction.CommitAsync(ct);
         return id;
@@ -150,10 +164,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         await LockTermsAsync(ct);
         var current = await db.Set<RentalTermsVersion>().MaxAsync(x => (int?)x.Id, ct);
         if (current is int currentId) return currentId;
-        using var stream = typeof(ElectronicRentalRepository).Assembly.GetManifestResourceStream("SmartFarm.Rental.Terms.V2.txt")
-            ?? throw new InvalidOperationException("Không tìm thấy mẫu điều khoản thuê SmartFarm.");
-        using var reader = new StreamReader(stream);
-        var content = await reader.ReadToEndAsync(ct);
+        var content = await ReadTermsTemplateAsync(ct);
         var id = await InsertTermsAsync(user, new("Công ty TNHH Công nghệ Nông nghiệp SmartFarm",
             "TP. Hồ Chí Minh, Việt Nam", "0000000000", "Hoàng Nhật Lệ · Giám đốc", "farm.vn2026@gmail.com", content), ct);
         await transaction.CommitAsync(ct);
@@ -174,6 +185,14 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
             ?? throw new NotFoundException("Không tìm thấy phiên bản điều khoản.");
     }
 
+    private static async Task<string> ReadTermsTemplateAsync(CancellationToken ct)
+    {
+        using var stream = typeof(ElectronicRentalRepository).Assembly.GetManifestResourceStream("SmartFarm.Rental.Terms.V2.txt")
+            ?? throw new InvalidOperationException("Không tìm thấy mẫu điều khoản thuê SmartFarm.");
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync(ct);
+    }
+
     private Task<int> LockTermsAsync(CancellationToken ct) =>
         db.Database.ExecuteSqlRawAsync("LOCK TABLE rental_terms_versions IN SHARE ROW EXCLUSIVE MODE", ct);
 
@@ -182,6 +201,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         var fields = new[] { input.Company, input.Address, input.TaxId, input.Representative, input.Contact };
         if (fields.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 300) || string.IsNullOrWhiteSpace(input.Terms) || input.Terms.Length > 32000)
             throw new ValidationException("Nhập đầy đủ thông tin doanh nghiệp và điều khoản đã được phê duyệt.");
+        if (RentalTermsContent.RequiresReview(input.Terms))
+            throw new ConflictException(RentalTermsContent.ReviewMessage);
         var version = new RentalTermsVersion
         {
             Company = input.Company.Trim(), Address = input.Address.Trim(), TaxId = input.TaxId.Trim(),
@@ -206,7 +227,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         await ValidateDepositAsync(rental, ct);
         if (Profile(rental) is not { Status: "APPROVED" } approved)
             throw new ConflictException("Cần duyệt thông tin bên thuê trước khi phát hành hợp đồng.");
-        var terms = await TermsAsync(user, ct) ?? throw new ConflictException("Cần cấu hình thông tin doanh nghiệp và điều khoản.");
+        var terms = await CurrentTermsAsync(ct) ?? throw new ConflictException("Cần cấu hình thông tin doanh nghiệp và điều khoản.");
+        if (RentalTermsContent.RequiresReview(terms.Terms)) throw new ConflictException(RentalTermsContent.ReviewMessage);
         var snapshot = ReadSnapshot(rental);
         var owner = await db.Users.Where(x => x.Id == rental.Request.OwnerId && x.IsActive &&
                 x.UserRoles.Any(y => y.Role.Name == RoleNames.FarmOwner) &&
@@ -251,7 +273,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
                 new[] { line.Snapshot.ProductName ?? "Thiết bị", line.Snapshot.Sku ?? "—", line.Snapshot.Quantity.ToString(),
                     Money(line.Snapshot.MonthlyRentVnd ?? 0), $"{zone.RentalMonths} tháng",
                     Money(line.TermTotalVnd) }).ToArray()));
-            if (zone.CropFlex is { } package)
+            if (zone.CropFlex is { PackageCode: not "NONE", EnrollmentFeeVnd: > 0 } package)
                 body.AppendLine($"CropFlex {package.PackageCode}: {Money(package.EnrollmentFeeVnd)} | Tỷ lệ {package.SupportRateBps / 100m}% | Hạn mức {Money(package.SupportLimitVnd)}");
             body.AppendLine($"Tổng khu vực: {Money(zone.TotalVnd)}");
         }
@@ -366,7 +388,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
     private static string Area(SurveyZoneSnapshot? zone) => zone?.DeclaredAreaHa is decimal ha ? $"{ha} ha"
         : zone?.PolygonAreaM2 is double m2 ? $"{m2:N2} m²" : "Chưa ghi nhận";
 
-    private View ToView(ElectronicRental rental, Actor actor, InstallationJob? job, bool configured)
+    private View ToView(ElectronicRental rental, Actor actor, InstallationJob? job, RentalTermsVersion? terms)
     {
         var doc = Latest(rental);
         var profileStatus = Profile(rental)?.Status;
@@ -382,15 +404,17 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
             : job is null ? "WAITING_INSTALLATION"
             : job.Status == InstallationJobStatus.AWAITING_CUSTOMER_ACCEPTANCE ? "WAITING_ACCEPTANCE"
             : job.Status == InstallationJobStatus.AWAITING_ACCEPTANCE_RESOLUTION ? "ACCEPTANCE_DISPUTED" : "INSTALLING";
+        var needsTermsReview = doc is null && terms is not null && RentalTermsContent.RequiresReview(terms.Terms);
         return new(rental.Id, rental.ProposalId, rental.RequestId, job?.Id, rental.AcceptanceId, ReadSnapshot(rental),
             rental.RentalVnd, rental.DepositVnd, rental.CropFlexVnd, rental.BalanceVnd, status, actor.Admin,
-            actor.Admin && doc is null && rental.RequestId.HasValue && configured && Profile(rental)?.Status == "APPROVED", !actor.Admin && doc is { AcceptedAt: null },
+            actor.Admin && doc is null && rental.RequestId.HasValue && terms is not null && !needsTermsReview && Profile(rental)?.Status == "APPROVED", !actor.Admin && doc is { AcceptedAt: null },
             actor.Admin && status == "WAITING_BALANCE" && rental.BalanceVnd > 0,
             doc is null ? null : new(doc.Version, doc.TermsVersionId, doc.Sha256, doc.PublishedAt, doc.AcceptedAt),
             rental.BalanceVerifiedAt, rental.ActivatedAt, rental.WarrantyEndsAt,
             rental.Zones.Select(x => new ZonePeriod(x.SurveyZoneId, x.StartsAt, x.EndsAt,
                 Enumerable.Range(1, (x.Months - 1) / 3).Select(n => CalendarMonths(x.StartsAt, n * 3)).ToArray(), x.ZoneId)).ToArray(),
             farmEndsAt,
-            actor.Admin && rental.CancellationJson is { } cancellation ? ReadCancellation(cancellation) : null);
+            actor.Admin && rental.CancellationJson is { } cancellation ? ReadCancellation(cancellation) : null,
+            TermsReviewRequired: needsTermsReview);
     }
 }

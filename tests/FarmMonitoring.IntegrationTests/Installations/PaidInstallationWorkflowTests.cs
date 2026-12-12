@@ -196,7 +196,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task B11_owner_signs_before_installation_and_activates_after_acceptance(bool prepaid) => RunFieldWorkflowAsync(true, prepaid);
+    public Task B11_owner_signs_before_installation_and_activates_after_acceptance(bool prepaid) => RunFieldWorkflowAsync(true, prepaid, legacyCropFlex: false);
 
     [Fact]
     public async Task B10_upgrades_schema_83_on_disposable_postgres()
@@ -395,11 +395,11 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         bool conflictingCustomerDecision = false, bool stopAfterDecisionRace = false,
         string? cancellationOutcome = null, bool cancellationWithNewTerms = true, bool withTestBasis = false, string? balanceRecovery = null,
         Action<int, int>? beforeCustomerAcceptance = null, Action<int, string>? beforeReturnSchedule = null,
-        bool forceSupplementOrderCollision = false)
+        bool forceSupplementOrderCollision = false, bool legacyCropFlex = true)
     {
         var code = Guid.NewGuid().ToString("N");
         const string ownerEmail = "owner@example.com";
-        var (proposalId, zoneId, holdId) = await SeedPaidAsync(ownerEmail, prepaid: prepaid, months: prepaid ? 9 : 3);
+        var (proposalId, zoneId, holdId) = await SeedPaidAsync(ownerEmail, prepaid: prepaid, months: prepaid ? 9 : 3, legacyCropFlex: legacyCropFlex);
         var provider = new PayOsRentalDepositTests.AdjustedCheckoutProvider
         {
             IsConfigured = balanceRecovery != "Unconfigured",
@@ -1428,6 +1428,22 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             new SaveOnlineReport(0, content, processingVersion)));
         var submitted = await ReadAsync(await engineer.PostAsJsonAsync(reportPath + "/submit",
             new OnlineReportVersion(saved.GetProperty("version").GetInt32(), processingVersion)));
+        const string termsPath = "/api/electronic-rentals/terms";
+        RentalTermsVersion? legacyTerms = null;
+        RentalTermsVersion? priorTerms = null;
+        if (late)
+        {
+            priorTerms = await db.Set<RentalTermsVersion>().AsNoTracking().OrderByDescending(x => x.Id).FirstAsync();
+            legacyTerms = new RentalTermsVersion
+            {
+                Company = priorTerms.Company, Address = priorTerms.Address, TaxId = priorTerms.TaxId,
+                Representative = priorTerms.Representative, Contact = priorTerms.Contact,
+                AuthorId = priorTerms.AuthorId, CreatedAt = clock.GetUtcNow(),
+                Terms = "Thanh toán 70% giá trị thuê thiết bị còn lại sau khi hoàn thành nghiệm thu lắp đặt."
+            };
+            db.Add(legacyTerms);
+            await db.SaveChangesAsync();
+        }
         await ReadAsync(await admin.PostAsJsonAsync(reportPath + "/review",
             new ReviewOnlineReport(submitted.GetProperty("version").GetInt32(), true, null)));
 
@@ -1744,8 +1760,27 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             var vietnam = TimeSpan.FromHours(7);
             clock.FixedUtcNow = new DateTimeOffset(now.ToOffset(vietnam).Date.AddDays(1).AddHours(23).AddMinutes(58), vietnam).ToUniversalTime();
         }
+        int? approvedTermsId = null;
+        if (legacyTerms is not null && priorTerms is not null)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync(viewPath + "/final-quote", null)).StatusCode);
+            approvedTermsId = (await ReadAsync(await admin.PostAsJsonAsync(termsPath, new
+            {
+                priorTerms.Company, priorTerms.Address, priorTerms.TaxId, priorTerms.Representative, priorTerms.Contact,
+                priorTerms.Terms, expectedVersion = legacyTerms.Id
+            }))).GetInt32();
+        }
         Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsync(viewPath + "/final-quote", null)).StatusCode);
         var final = (await ReadAsync(await owner.GetAsync(viewPath))).GetProperty("final");
+        Assert.False(final.GetProperty("termsReviewRequired").GetBoolean());
+        if (approvedTermsId is int cleanId)
+        {
+            var savedFinal = await db.Set<RentalZoneExpansionQuote>().AsNoTracking()
+                .SingleAsync(q => q.ExpansionId == id && q.Kind == ZoneExpansionQuoteKind.Final);
+            Assert.Equal(cleanId, savedFinal.TermsVersionId);
+            Assert.Equal(legacyTerms!.Terms, (await ReadAsync(await admin.GetAsync(termsPath + "/" + legacyTerms.Id)))
+                .GetProperty("terms").GetString());
+        }
         var finalVersion = final.GetProperty("version").GetInt32();
         var finalAmount = final.GetProperty("amountVnd").GetInt64();
         var pdfPath = viewPath + "/appendices/" + finalVersion;
@@ -2416,7 +2451,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             var consultationId = await db.DeviceProposals.Where(row => row.Id == id).Select(row => row.ConsultationId).SingleAsync();
             var path = $"/api/consultations/{consultationId}/proposals/{id}";
             using var confirmed = await admin.PostAsync(path + "/stock-hold", null);
-            Assert.True(confirmed.IsSuccessStatusCode, await confirmed.Content.ReadAsStringAsync());
+            if (cropFlex > 0)
+                Assert.Equal(HttpStatusCode.Conflict, confirmed.StatusCode);
+            else
+                Assert.True(confirmed.IsSuccessStatusCode, await confirmed.Content.ReadAsStringAsync());
             return (id, path);
         }
 
@@ -2563,6 +2601,9 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         using var ownerHistory = await owner.GetAsync(terms + "/history");
         Assert.Equal(HttpStatusCode.Forbidden, ownerHistory.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(terms + "/template")).StatusCode);
+        var template = (await ReadAsync(await admin.GetAsync(terms + "/template"))).GetString()!;
+        Assert.Equal(0, (await ReadAsync(await admin.GetAsync(terms + "/history"))).GetArrayLength());
         var initialized = await Task.WhenAll(Enumerable.Range(0, 2)
             .Select(async _ => (await ReadAsync(await admin.PostAsync(terms + "/initialize", null))).GetInt32()));
         Assert.Equal(initialized[0], initialized[1]);
@@ -2571,6 +2612,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal("0000000000", version.GetProperty("taxId").GetString());
         Assert.Equal(19, System.Text.RegularExpressions.Regex.Matches(content, @"(?m)^Điều \d+\.").Count);
         Assert.Contains("Mọi thay đổi phát sinh sau đó", content);
+        Assert.Contains("V2.1", content);
+        Assert.Equal(template.Trim(), content);
+        Assert.DoesNotContain("30%", content);
+        Assert.DoesNotContain("70%", content);
         Assert.Single((await ReadAsync(await admin.GetAsync(terms + "/history"))).EnumerateArray());
 
         var (proposalId, _, _) = await SeedPaidAsync("owner@example.com");
@@ -2591,11 +2636,63 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         var stored = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<RentalDocument>().SingleAsync();
         Assert.Contains(content, stored.Content);
 
-        var revised = await ReadAsync(await admin.PostAsJsonAsync(terms, new { company = "SmartFarm phiên bản sau", address = "Cần Thơ",
-            taxId = "0000000000", representative = "Đại diện kiểm thử", contact = "test@example.test", terms = content }));
+        using var signed = await owner.PostAsJsonAsync(endpoint + "/confirm", new
+        {
+            version = 1, sha256 = published.GetProperty("sha256").GetString(), agreed = true
+        });
+        Assert.Equal(HttpStatusCode.NoContent, signed.StatusCode);
+
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        const string retired = "Phí đăng ký CropFlex Standard. Thanh toán 30% tổng giá trị thuê thiết bị.";
+        var legacy = new RentalTermsVersion
+        {
+            Company = "SmartFarm", Address = "Cần Thơ", TaxId = "0000000000", Representative = "Đại diện kiểm thử",
+            Contact = "test@example.test", Terms = retired, AuthorId = version.GetProperty("authorId").GetInt32(),
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+        db.Add(legacy);
+        await db.SaveChangesAsync();
+
+        var (nextProposal, _, _) = await SeedPaidAsync("owner@example.com", legacyCropFlex: false);
+        var nextDossier = await ReadAsync(await admin.PostAsJsonAsync($"/api/installation-dossiers/{nextProposal}/confirm-paid", new ConfirmPaidDossier(1)));
+        var nextRequestId = nextDossier.GetProperty("installationRequestId").GetInt32();
+        var nextGate = await ReadAsync(await admin.GetAsync($"/api/electronic-rentals/assignment/{nextRequestId}"));
+        var next = "/api/electronic-rentals/" + nextGate.GetProperty("contractId").GetInt32();
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync(next + "/tenant", tenant)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(next + "/tenant/review", new { revision = 1, approve = true })).StatusCode);
+        var blocked = await ReadAsync(await admin.GetAsync(next));
+        Assert.True(blocked.GetProperty("termsReviewRequired").GetBoolean());
+        Assert.False(blocked.GetProperty("canPublish").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(next + "/publish", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(next + "/documents/1")).StatusCode);
+
+        var input = new { company = "SmartFarm phiên bản sau", address = "Cần Thơ", taxId = "0000000000",
+            representative = "Đại diện kiểm thử", contact = "test@example.test", terms = content, expectedVersion = legacy.Id };
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(terms, input with { terms = retired })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(terms, input with { expectedVersion = initialized[0] })).StatusCode);
+        var revised = await ReadAsync(await admin.PostAsJsonAsync(terms, input));
+        Assert.Equal(retired, (await ReadAsync(await admin.GetAsync(terms + "/" + legacy.Id))).GetProperty("terms").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(next + "/publish", null)).StatusCode);
+        var nextRental = await ReadAsync(await owner.GetAsync(next));
+        var nextDocument = nextRental.GetProperty("document");
+        Assert.Equal(0, nextRental.GetProperty("cropFlexVnd").GetInt64());
+        Assert.Equal(revised.GetInt32(), nextDocument.GetProperty("termsVersionId").GetInt32());
+        var nextPdf = await owner.GetByteArrayAsync(next + "/documents/1");
+        Assert.Equal(nextDocument.GetProperty("sha256").GetString(),
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(nextPdf)));
+        var nextStored = await db.Set<RentalDocument>().AsNoTracking().SingleAsync(x => x.TermsVersionId == revised.GetInt32());
+        Assert.DoesNotContain("CropFlex", nextStored.Content);
+        Assert.Contains(content, nextStored.Content);
+        if (Environment.GetEnvironmentVariable("B941_PDF_OUTPUT") is { Length: > 0 } output)
+        {
+            Directory.CreateDirectory(output);
+            await File.WriteAllBytesAsync(Path.Combine(output, "rental-v2.1.pdf"), nextPdf);
+        }
+        Assert.Equal(published.GetProperty("sha256").GetString(),
+            (await ReadAsync(await owner.GetAsync(endpoint))).GetProperty("document").GetProperty("sha256").GetString());
         Assert.Equal(revised.GetInt32(), (await ReadAsync(await admin.PostAsync(terms + "/initialize", null))).GetInt32());
         Assert.Equal(pdf, await owner.GetByteArrayAsync(endpoint + "/documents/1"));
-        Assert.Equal(2, (await ReadAsync(await admin.GetAsync(terms + "/history"))).GetArrayLength());
+        Assert.Equal(3, (await ReadAsync(await admin.GetAsync(terms + "/history"))).GetArrayLength());
     }
 
     internal static async Task<string> PublishAndSignAsync(HttpClient admin, HttpClient owner, int requestId, HttpClient? outsider = null,
@@ -3006,7 +3103,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
     }
 
     private async Task<(int ProposalId, int ZoneId, int HoldId)> SeedPaidAsync(string email, int? farmId = null, int? ownerId = null,
-        ApiFactory? source = null, bool prepaid = false, int months = 3, (string Name, long CropFlex, bool SharedFarm)? depositCase = null)
+        ApiFactory? source = null, bool prepaid = false, int months = 3, (string Name, long CropFlex, bool SharedFarm)? depositCase = null,
+        bool legacyCropFlex = true)
     {
         var now = DateTimeOffset.UtcNow;
         var key = Guid.NewGuid();
@@ -3028,13 +3126,16 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
                 latitude = 10, longitude = 106, areaUnit = "ha", zones = new[] { new { key, name = zone.Name, crop = "Mít", power = "GRID" } } }) };
         db.Add(report);
         await db.SaveChangesAsync();
+        var rentalAmount = 55000 * months;
+        var package = legacyCropFlex
+            ? new ZoneCropFlexSnapshot("STANDARD", null, null, 1000, 3000, 1, rentalAmount, 16500, 49500, rentalAmount + 16500)
+            : null;
         var proposal = new DeviceProposal { ConsultationId = lead.Id, SurveyId = survey.Id, SourceReportId = report.Id,
             SourceReportRevision = 1, CreatedByUserId = engineerId, CreatedAt = now, Revision = 1,
             Status = ProposalStatus.DEPOSIT_CONFIRMED, DepositConfirmedAt = now, RequestedInstallationAt = now.AddDays(1),
             ApprovedRentalZonesJson = JsonSerializer.Serialize(new[] { new ApprovedRentalZone(key, zone.Id, zone.Name,
-                months, 55000, 55000 * months, new ZoneCropFlexSnapshot("STANDARD", null, null, 1000, 3000, 1,
-                    55000 * months, 16500, 49500, 55000 * months + 16500),
-                [new ApprovedRentalDevice(new(1, 1, "Trong vườn", "Cảm biến", MonthlyRentVnd: 55000, Sku: "DHT11"), 55000 * months)]) },
+                months, 55000, rentalAmount, package,
+                [new ApprovedRentalDevice(new(1, 1, "Trong vườn", "Cảm biến", MonthlyRentVnd: 55000, Sku: "DHT11"), rentalAmount)]) },
                 new JsonSerializerOptions(JsonSerializerDefaults.Web)),
             Lines = [new ProposalLine { SurveyZoneId = zone.Id, DeviceType = "Cảm biến", InstallationLocation = "Trong vườn", Quantity = 1 }] };
         db.Add(proposal);
@@ -3095,9 +3196,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             ConfirmedAt = now, Lines = [new() { InventoryDeviceTypeId = type.Id, Sku = type.Sku, Quantity = 1 }] };
         var rent = 55000 * months;
         var deposit = prepaid ? rent : rent * 3 / 10;
-        var initial = deposit + 16500;
+        var packageFee = package?.EnrollmentFeeVnd ?? 0;
+        var initial = deposit + packageFee;
         db.Add(new RentalDeposit { Hold = hold, PolicyVersionId = 1, RateBps = prepaid ? 10000 : 3000, RentalVnd = rent,
-            DepositVnd = deposit, CropFlexFeeVnd = 16500, InitialPaymentVnd = initial, RemainingVnd = rent - deposit, CreatedAt = now });
+            DepositVnd = deposit, CropFlexFeeVnd = packageFee, InitialPaymentVnd = initial, RemainingVnd = rent - deposit, CreatedAt = now });
         await db.SaveChangesAsync();
         db.Add(new PayOsTransaction { OrderCode = now.ToUnixTimeMilliseconds() * 1000 + proposal.Id, PaymentType = "RENTAL_DEPOSIT", RentalProposalId = proposal.Id,
             RentalStockHoldId = hold.Id, AmountVnd = initial, ProviderAmountVnd = initial, Status = "SUCCEEDED", PaidAt = now,

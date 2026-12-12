@@ -1,3 +1,4 @@
+using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.CropFlex;
 
 namespace FarmMonitoring.UnitTests;
@@ -16,6 +17,6 @@ public sealed class CropFlexTests
     public void Rejects_invalid_amounts_and_never_refunds_negative_rental_difference()
     {
         Assert.Equal(new CropFlexSupport(0, 100, 50, 50, 450), CropFlexCalculator.Support(50, 100, 60, 40, 5000, 500));
-        Assert.Throws<OverflowException>(() => CropFlexCalculator.Support(CropFlexCalculator.MaximumAmountVnd, 0, 1, 0, 5000, 0));
+        Assert.Throws<OverflowException>(() => CropFlexCalculator.Support(VndAmount.Maximum, 0, 1, 0, 5000, 0));
     }
 }

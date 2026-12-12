@@ -1,3 +1,5 @@
+using FarmMonitoring.Application.Common;
+
 namespace FarmMonitoring.Application.Features.CropFlex;
 
 public sealed record CropFlexSupport(long RentalDifference, long EligibleCost, long SupportAmount,
@@ -5,8 +7,6 @@ public sealed record CropFlexSupport(long RentalDifference, long EligibleCost, l
 
 public static class CropFlexCalculator
 {
-    public const long MaximumAmountVnd = 9_007_199_254_740_991;
-
     public static CropFlexSupport Support(long newRental, long oldRental, long oneWayTravelFee,
         long technicalFee, int supportRateBps, long remainingLimit)
     {
@@ -28,10 +28,10 @@ public static class CropFlexCalculator
 
     private static void Validate(long amount)
     {
-        if (amount is < 0 or > MaximumAmountVnd) throw new ArgumentOutOfRangeException(nameof(amount));
+        if (amount is < 0 or > VndAmount.Maximum) throw new ArgumentOutOfRangeException(nameof(amount));
     }
 
-    private static long Result(decimal amount) => amount > MaximumAmountVnd
+    private static long Result(decimal amount) => amount > VndAmount.Maximum
         ? throw new OverflowException("Số tiền CropFlex vượt giới hạn hệ thống.")
         : (long)amount;
 }

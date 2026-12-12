@@ -1118,7 +1118,7 @@ Giờ rời trụ sở dự kiến bằng giờ hẹn trừ thời gian lái xe 
 
 # B06.2 — Tiền đặt cọc thuê thiết bị
 
-Chính sách đặt cọc được quản lý theo phiên bản, Admin cập nhật với lý do và expected version; tỷ lệ từ 0,01% đến 100%. Khi khởi tạo giữ kho cho phương án đã duyệt, hệ thống chụp tổng tiền thuê và phí CropFlex từ DeviceProposal snapshot. Tiền cọc là tổng tiền thuê nhân tỷ lệ, làm tròn VNĐ midpoint away from zero. Phương án mới chỉ thu khoản cọc trong đợt đầu. Snapshot trước khi ngừng bán có thể gồm phí CropFlex và tiếp tục được dùng để đối soát giao dịch đã phát hành. Phần còn lại bằng tiền thuê trừ tiền cọc. Hạn mức hỗ trợ CropFlex không phải khoản phải trả. Snapshot theo hold không đổi khi chính sách cập nhật; khởi tạo lặp lại không tính lại.
+Chính sách đặt cọc được quản lý theo phiên bản, Admin cập nhật với lý do và expected version; tỷ lệ từ 0,01% đến 100%. Khi khởi tạo giữ kho cho phương án đã duyệt, hệ thống chụp tổng tiền thuê từ snapshot DeviceProposal. Tiền cọc là tổng tiền thuê nhân tỷ lệ, làm tròn VNĐ midpoint away from zero. Phương án mới chỉ thu khoản cọc trong đợt đầu. Snapshot trước khi ngừng bán có thể gồm phí CropFlex và tiếp tục được dùng để đối soát giao dịch đã phát hành. Phần còn lại bằng tiền thuê trừ tiền cọc. Hạn mức hỗ trợ CropFlex không phải khoản phải trả. Snapshot theo hold không đổi khi chính sách cập nhật; khởi tạo lặp lại không tính lại.
 
 ### B06.3 — Thanh toán cọc qua PayOS
 
@@ -1237,7 +1237,7 @@ Chỉ gateway được cấp đúng Farm/job, gắn UAV active và registration 
 
 Duyệt phương án giữ số lượng trước khi tạo link đặt cọc. Đối soát hết hạn giữ nguyên lượt giữ kho, Admin tiếp tục dùng lượt giữ hiện có hoặc hủy hợp lệ mới giải phóng kho. Nghiệm thu hợp lệ tự tạo link đợt 2 hoặc kích hoạt nếu số dư bằng 0. Tạo link lỗi giữ nguyên kết quả đã duyệt và báo Admin; tạo lại phải kiểm tra giao dịch cũ.
 
-Admin chỉ hủy hợp đồng đã ký chưa kích hoạt sau khi hết hạn và bảo đảm PayOS chưa thu tiền. Áp dụng chính sách không hoàn tiền cọc và CropFlex theo phiên bản hợp đồng đã ký có điều khoản tương ứng. Hợp đồng cũ hoặc khoản thu muộn cần xử lý tài chính thủ công. Khi hủy, lưu yêu cầu thu hồi và serial; việc tháo, bàn giao và hoàn kho thuộc B9.8.
+Admin chỉ hủy hợp đồng đã ký chưa kích hoạt sau khi hết hạn và bảo đảm PayOS chưa thu tiền. Áp dụng chính sách không hoàn tiền cọc theo điều khoản đã ký. Chỉ nêu phí CropFlex khi giao dịch lịch sử có khoản phí đã thu và bản ký có điều khoản tương ứng. Hợp đồng cũ hoặc khoản thu muộn cần xử lý tài chính thủ công. Khi hủy, lưu yêu cầu thu hồi và serial; việc tháo, bàn giao và hoàn kho thuộc B9.8.
 
 
 The worker recovers a missing first checkout from the approved proposal or accepted rental. When a provider order was reserved and the creation result is uncertain, the worker looks up that same order. A confirmed checkout configuration failure is recorded on the proposal or rental and alerts the Admin once. A configured Admin retry clears the marker when reserving a real order. The existing stock hold and the approval or acceptance remain valid.
@@ -1363,3 +1363,5 @@ Admin được export credential của node đã có rental/installation/registr
 ### Ngừng bán CropFlex
 
 AE lập báo cáo thuê theo SKU, số lượng, Zone và kỳ thuê. Admin duyệt phương án và dùng luồng đặt cọc hiện có. Báo cáo cũ chờ duyệt có gói phải được trả để AE gửi lại. Với phương án cũ chưa phát hành giao dịch, Admin dùng luồng điều chỉnh thuê. Đối soát và hoàn tất giao dịch đã phát hành theo số tiền gốc. FarmOwner từ chối báo giá mở Zone dự kiến có gói để Admin lập lại hoặc tạo và xác nhận báo giá chính thức mới sau nghiệm thu. Quyền đã mua và dữ liệu hợp đồng đã ký tiếp tục có hiệu lực theo hồ sơ gốc. Chuyển đổi cây tính phí thiết bị và công tác theo báo giá. Hạn mức cũ được sử dụng nếu Zone có quyền hợp lệ. MF02 và MF03 tiếp tục dùng các quy trình kiểm tra thiết bị theo công việc thực tế.
+
+Admin xác nhận điều khoản mới bằng cách lưu một phiên bản. Mẫu V2.1 đi theo lịch thanh toán chốt trên từng hợp đồng. Phát hành mới bị chặn khi bản hiện hành còn CropFlex hoặc công thức 30%/70% cố định của mẫu cũ. Đối với mở Zone, nếu báo giá dự kiến ghim bản cũ thì báo giá chính thức mới dùng phiên bản sạch đã duyệt, với số tiền thuê tính theo kỳ mở Zone. FarmOwner xác nhận phiên bản và hash của báo giá chính thức trước khi tạo đơn mới. Giao dịch đã phát hành được đối soát theo bản gốc. PDF, SHA-256, xác nhận, điều khoản cũ và quyền lợi đã phát sinh tiếp tục dùng dữ liệu đã chốt.

@@ -20,7 +20,10 @@ Baseline của bản đặc tả trước đợt rà soát này là Backend `da5
 1. AE mở báo cáo đang xử lý, chọn thiết bị theo SKU, số lượng, Zone và kỳ thuê. Hệ thống bỏ lựa chọn gói cũ khi lưu hoặc gửi nháp, gồm cả Zone chỉnh sửa dở.
 2. Admin duyệt báo cáo để giữ kho và thu cọc theo tỷ lệ hiện hành. Với báo cáo đã gửi trước đây có gói, Admin trả về để AE gửi lại. Nếu phương án đã duyệt chưa có giao dịch, Admin đối soát và yêu cầu điều chỉnh theo luồng thuê hiện có. Hệ thống giữ bản cũ và chặn tạo link mới theo phí gói.
 3. FarmOwner tiếp tục lắp đặt và nghiệm thu theo phạm vi thuê. Đối với mở Zone, Owner từ chối báo giá dự kiến cũ có gói để Admin lập lại. Nếu Zone đã lắp, Owner lập báo giá chính thức chỉ gồm tiền thuê rồi xác nhận đúng phiên bản mới. Báo giá có giao dịch đang xử lý phải đối soát trước khi lập lại.
-4. Giao dịch PayOS đã phát hành và hồ sơ đã thu tiền tiếp tục theo snapshot gốc. Hợp đồng, quyền mua trước đây và lịch sử hỗ trợ được giữ. Mẫu điều khoản mặc định mới chỉ mô tả thuê và chuyển đổi cây. Phiên bản điều khoản do Admin đã lưu tiếp tục theo cấu hình đã ban hành.
+4. Giao dịch PayOS đã phát hành và hồ sơ đã thu tiền tiếp tục theo snapshot gốc. Hợp đồng, quyền mua trước đây và lịch sử hỗ trợ được giữ. Hợp đồng mới dùng điều khoản thuê V2.1 hoặc bản tương đương được Admin duyệt. Bản mặc định dùng số tiền và lịch thanh toán chốt theo từng hợp đồng.
+
+5. Với cơ sở dữ liệu đã có điều khoản cũ, Admin vào **Điều khoản hợp đồng → Tạo phiên bản mới → Nạp mẫu điều khoản thuê**, đối chiếu các nội dung hợp lệ, bổ sung điều khoản doanh nghiệp đã duyệt và chọn **Lưu phiên bản mới**. Mẫu chỉ nạp vào bản nháp. Hợp đồng mới bị chặn phát hành khi bản hiện hành còn điều khoản CropFlex hoặc câu thanh toán cố định 30%/70% của mẫu cũ. PDF và xác nhận đã phát hành giữ phiên bản gốc.
+6. Báo giá chính thức mở Zone chưa có giao dịch cần lập lại nếu còn điều khoản cũ. Nếu báo giá dự kiến ghim điều khoản cũ, báo giá chính thức mới chờ Admin lưu bản sạch. Giao dịch đang chờ, đã thu hoặc cần đối soát dùng báo giá đã chốt.
 
 **TESTED trên PostgreSQL cô lập và PayOS mock.** Hai nhánh B13 kiểm tra mở Zone, lắp đặt, nghiệm thu và thanh toán chỉ tiền thuê. `CropFlexPolicyTests` kiểm tra endpoint đã rút. `OnlineConsultationReportTests` kiểm tra báo cáo có dữ liệu gói cũ vẫn gửi với phạm vi thuê. `PayOsRentalDepositTests` kiểm tra chặn tạo link mới có phí gói. `CropConversionMigrationTests` bao phủ chuyển đổi cây với và không có quyền đã mua. Giao dịch PayOS và thiết bị trên môi trường vận hành vẫn UNVERIFIED.
 
@@ -55,7 +58,7 @@ Danh sách dưới đây dẫn đến quy trình chi tiết nằm trong từng U
 - [Bước 23 · Vận hành trong kỳ thuê](#buoc-23)
 - [Bước 24 · Thuê thêm thiết bị](#buoc-24)
 - [Bước 25 · Bổ sung Zone](#buoc-25)
-- [Bước 26 · Chuyển cây và CropFlex](#buoc-26)
+- [Bước 26 · Chuyển đổi cây trồng](#buoc-26)
 - [Bước 27 · Gia hạn](#buoc-27)
 - [Bước 28 · Kết thúc hoặc hủy](#buoc-28)
 - [Bước 29 · Thu hồi, kiểm tra và nhập lại](#buoc-29)
@@ -126,7 +129,7 @@ Xem [MF01-UC-029](#uc-029) để kiểm quyền đọc, cursor và retry fronten
 
 - [MF01-UC-021 · Đợt 2, kích hoạt và hủy trước kích hoạt](#uc-021) · FarmOwner/Admin/PayOS/Worker · IMPLEMENTED
 - [MF01-UC-022 · Quyền thuê và quyền lợi UAV/video](#uc-022) · FarmOwner/MF02 · PARTIALLY_IMPLEMENTED
-- [MF01-UC-023 · CropFlex và chuyển đổi cây](#uc-023) · FarmOwner/AE/Admin/KTV · IMPLEMENTED / TESTED (phần mềm)
+- [MF01-UC-023 · Chuyển đổi cây trồng](#uc-023) · FarmOwner/AE/Admin/KTV · IMPLEMENTED / TESTED (phần mềm)
 - [MF01-UC-024 · Thuê bổ sung trong Zone](#uc-024) · FarmOwner/Admin/KTV · PARTIALLY_IMPLEMENTED
 - [MF01-UC-025 · Mở rộng Zone](#uc-025) · FarmOwner/AE/Admin/KTV · PARTIALLY_IMPLEMENTED
 - [MF01-UC-026 · Gia hạn hợp đồng điện tử](#uc-026) · FarmOwner/Admin · IMPLEMENTED
@@ -270,7 +273,7 @@ Hồ sơ NEW chuyển đến Admin để giao AE. Tại mốc này chưa tạo F
 
 #### MF01-UC-001-A01 · Luồng thay thế
 
-Owner sửa số gợi ý trước khi gửi; thuê bổ sung, mở Zone và CropFlex đi luồng riêng.
+Owner sửa số gợi ý trước khi gửi. Thuê bổ sung, mở Zone và chuyển đổi cây đi luồng riêng.
 
 #### MF01-UC-001-E01 · Luồng ngoại lệ
 
@@ -604,7 +607,7 @@ Xung đột revision thì tải lại bản khảo sát trước khi lưu. Khi o
 **Phân loại** PARTIALLY_IMPLEMENTED\
 **Tác nhân chính và phối hợp** AE/Admin\
 **Mục đích, trigger và tiền điều kiện** Có dữ liệu khảo sát.\
-**Dữ liệu đầu vào** SKU, số lượng, kỳ thuê theo Zone, phí dịch vụ, CropFlex và tuyến.\
+**Dữ liệu đầu vào** SKU, số lượng, kỳ thuê theo Zone, phí công tác và tuyến.\
 **Kết quả và điều kiện kết thúc** Báo cáo trình duyệt → duyệt tạo phương án hoặc trả sửa.
 
 <a id="buoc-05"></a>
@@ -711,7 +714,7 @@ Sửa theo revision; Farm dùng chung UAV và UAV Gateway theo thiết kế, gat
 
 #### MF01-BR-005 · Quy tắc và chuyển trạng thái
 
-Phí đi tính theo đường một chiều, không cộng đường về; lịch vẫn dùng cả hai chiều. Tổng tiền thuê = tổng thành tiền các dòng; phí ngoài và CropFlex được ghi riêng.
+Phí đi tính theo đường một chiều, không cộng đường về; lịch vẫn dùng cả hai chiều. Tổng tiền thuê = tổng thành tiền các dòng; phí công tác được ghi riêng.
 
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|
@@ -804,7 +807,7 @@ InventoryRepository.cs
 **Phân loại** IMPLEMENTED\
 **Tác nhân chính và phối hợp** Admin, khách hàng, hệ thống SmartFarm và PayOS\
 **Mục đích, trigger và tiền điều kiện** Admin duyệt phương án hợp lệ.\
-**Dữ liệu đầu vào** SKU, lượng, tỷ lệ cọc snapshot, phí CropFlex, số tiền PayOS.\
+**Dữ liệu đầu vào** SKU, số lượng, tỷ lệ cọc đã chốt và số tiền PayOS.\
 **Kết quả và điều kiện kết thúc** WAITING_DEPOSIT → DEPOSIT_CONFIRMED; hold CONFIRMED, giao dịch SUCCEEDED.
 
 <a id="buoc-07"></a>
@@ -822,7 +825,7 @@ SKU và lượng theo snapshot là bắt buộc; tỷ lệ lấy từ chính sá
 1. Backend xác định SKU và tổng lượng theo proposal.
 2. Backend kiểm tồn khả dụng khi các lượt cạnh tranh cùng SKU.
 3. Backend ghi hold theo lượng, chưa chọn serial.
-4. Backend lưu snapshot tiền thuê, cọc, CropFlex và số dư.
+4. Backend lưu snapshot tiền thuê, cọc và số dư.
 5. Sau commit mới kích hoạt bước tạo link.
 
 ##### Luồng thay thế 07.1 · Tái sử dụng hold
@@ -841,7 +844,7 @@ Backend chỉ xác nhận các lượt đủ khả dụng sau kiểm tra nguyên
 
 **Điểm vào và thao tác.** Backend kiểm khả dụng theo SKU trong transaction duyệt. Kiểm tổng lượng đã giữ và nhu cầu của phương án.
 
-**Dữ liệu, trạng thái và bàn giao.** Giữ số lượng, chưa chỉ định serial. Chụp tổng thuê, tỷ lệ cọc và phí CropFlex. Commit thành công mới gọi PayOS ở bước 08.
+**Dữ liệu, trạng thái và bàn giao.** Giữ số lượng, chưa chỉ định serial. Chụp tổng thuê và tỷ lệ cọc. Commit thành công mới gọi PayOS ở bước 08.
 
 **Lưu ý xử lý.** Thiếu kho hoặc duyệt cạnh tranh không đủ lượng: chặn giao dịch, chưa tạo link cho phương án thất bại.
 
@@ -952,7 +955,7 @@ Cọc = tiền thuê × tỷ lệ snapshot, làm tròn VNĐ midpoint away from z
 |---|---|---|
 | Admin duyệt phương án hợp lệ | Admin/PayOS/Worker/Khách thực hiện luồng và thỏa kiểm tra | WAITING_DEPOSIT → DEPOSIT_CONFIRMED; hold CONFIRMED, giao dịch SUCCEEDED |
 
-**Ví dụ** Thuê 10 triệu, cọc 30%, CropFlex 500 nghìn: đợt đầu 3,5 triệu, còn 7 triệu.
+**Ví dụ** Thuê 10 triệu với tỷ lệ cọc 30%, đợt đầu 3 triệu và còn 7 triệu. Giao dịch lịch sử đã phát hành có phí CropFlex tiếp tục được đối soát theo số tiền gốc.
 
 **Tham chiếu** `ConsultationRepository.RentalDepositExpiry.cs`, Frontend `payments/rental-deposits/:consultationId/:proposalId`, [API](../api/API.md), [database](../architecture/DATABASE.md), [quy tắc](BUSINESS_RULES.md), [ma trận kiểm thử](#ma-tran-truy-vet).
 
@@ -1285,7 +1288,7 @@ Bản bị thu hồi quay về Admin phát hành; bản đã ký chuyển sang k
 
 #### Tóm tắt bàn giao trong Use Case
 
-1. Admin phát hành PDF gồm bên thuê, Farm/Zone, bảng thiết bị, giá, lịch trả, CropFlex và điều khoản.
+1. Admin phát hành PDF gồm bên thuê, Farm/Zone, bảng thiết bị, giá, lịch thanh toán và điều khoản. Khoản phí CropFlex chỉ xuất hiện khi hồ sơ lịch sử thực tế đã phát sinh khoản phí này.
 2. Chủ hồ sơ xem/tải rồi ký bằng tài khoản, checkbox, phiên bản và SHA-256.
 3. Backend bảo toàn tệp đã ký.
 
@@ -2383,7 +2386,7 @@ Hết 48 giờ Admin liên hệ, đối soát rồi cấp lại link nếu khác
 
 #### MF01-BR-021 · Quy tắc và chuyển trạng thái
 
-Điều khoản không hoàn cọc và CropFlex áp dụng theo PDF/phiên bản điều khoản đã ký; bản cũ không hồi tố, tài chính xử lý thủ công. Khi hủy chỉ tạo yêu cầu thu hồi serial.
+Điều khoản không hoàn tiền cọc và phí CropFlex đã thu (nếu có) áp dụng theo PDF/phiên bản điều khoản đã ký; bản cũ không hồi tố, tài chính xử lý thủ công. Khi hủy chỉ tạo yêu cầu thu hồi serial.
 
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|
@@ -2543,7 +2546,7 @@ Kích hoạt áp dụng theo phạm vi hợp đồng đã nghiệm thu và thanh
 
 <a id="uc-023"></a>
 
-### MF01-UC-023 · CropFlex và chuyển đổi cây
+### MF01-UC-023 · Chuyển đổi cây trồng
 
 **Cập nhật phạm vi · IMPLEMENTED.** Việc bán CropFlex đã kết thúc. Quy trình và công thức đăng ký bên dưới mô tả hồ sơ lịch sử. FarmOwner tiếp tục gửi yêu cầu chuyển đổi cây cho Zone đang thuê. Hạn mức chỉ được áp dụng cho quyền lợi đã thanh toán từ trước. Zone không có quyền này vẫn có thể chuyển đổi cây và thanh toán thiết bị hoặc công tác theo quyết toán.
 
@@ -2555,13 +2558,13 @@ Kích hoạt áp dụng theo phạm vi hợp đồng đã nghiệm thu và thanh
 
 <a id="buoc-26"></a>
 
-#### Bước 26 · Chuyển cây và CropFlex
+#### Bước 26 · Chuyển đổi cây trồng
 
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Owner đề nghị chuyển cây trên hồ sơ đủ điều kiện.
 
 ##### Thông tin đầu vào
 
-Loại cây, gói CropFlex snapshot, thiết bị cần giữ/thay, tiền thuê và phần hạn mức còn lại.
+Loại cây, thiết bị cần giữ/thay và tiền thuê. Hạn mức còn lại chỉ áp dụng cho Zone có quyền lợi lịch sử.
 
 ##### Trình tự thao tác
 
@@ -2607,9 +2610,9 @@ Không tự tạo khoản hoàn; giữ snapshot để xử lý theo chính sách
 
 **Điểm tiếp theo.** Bước 23. Tra cứu [MF01-UC-023](#uc-023).
 
-##### Công thức và snapshot CropFlex
+##### Công thức và snapshot CropFlex trong hồ sơ lịch sử
 
-Migration `20261129173014_CropFlexPolicyVersions` khởi tạo chính sách `CROPFLEX-1`. Các giá trị dưới đây thuộc phiên bản seed. Khi Admin đổi cấu hình, báo giá và đăng ký đã chốt tiếp tục sử dụng snapshot đã lưu.
+Migration `20261129173014_CropFlexPolicyVersions` khởi tạo chính sách `CROPFLEX-1`. Các giá trị dưới đây thuộc phiên bản seed. Báo giá và đăng ký lịch sử tiếp tục sử dụng snapshot đã lưu. API quản trị chính sách đã được rút.
 
 | Gói | Tỷ lệ phí trên tiền thuê Zone | Tỷ lệ hỗ trợ | Hạn mức ban đầu |
 | --- | ---: | ---: | ---: |
@@ -2647,7 +2650,7 @@ Backend chặn việc đóng báo giá nếu thao tác đó cần giải phóng 
 
 **Đối chiếu triển khai.** `RequireCommercialScopeEditableAsync` khóa phương án và `ApplyFaultAsync` kiểm serial dự phòng đã xuất đúng SKU/công tác. `CropConversionInstallation` bảo vệ Gateway dùng chung. `CompleteResultAsync` ghi hoàn tất và hạn mức thực dùng. [Khóa phương án](../../src/FarmMonitoring.Infrastructure/Repositories/Rentals/CropConversionRepository.Estimates.cs) · [Sự cố thiết bị](../../src/FarmMonitoring.Infrastructure/Repositories/Installations/InstallationFieldRepository.Devices.cs) · [Quyết toán](../../src/FarmMonitoring.Infrastructure/Repositories/Rentals/CropConversionRepository.Results.cs)
 
-**Đối chiếu kiểm thử.** `CropConversionMigrationTests.cs` và `e2e/public-consultation.spec.js` xác nhận hai nhánh đến `Completed` trên PostgreSQL cô lập với PayOS mock. E2E kiểm cả sửa SKU/số lượng bị từ chối, từ chối serial ngoài công tác, dùng spare cùng SKU, ACK và sync giả lập, nghiệm thu, thanh toán và ghi CropFlex thực dùng. Bài PostgreSQL kiểm thêm chặn gỡ, thay hoặc di chuyển Gateway còn phục vụ Zone có quyền. Phiên bản chính sách đang áp dụng và phần cứng thật cần kiểm chứng riêng. [Kiểm thử Backend](../../tests/FarmMonitoring.IntegrationTests/Rentals/CropConversionMigrationTests.cs)
+**Đối chiếu kiểm thử.** `CropConversionMigrationTests.cs` và `e2e/public-consultation.spec.js` xác nhận hai nhánh đến `Completed` trên PostgreSQL cô lập với PayOS mock. E2E kiểm cả sửa SKU/số lượng bị từ chối, từ chối serial ngoài công tác, dùng spare cùng SKU, ACK và sync giả lập, nghiệm thu, thanh toán và ghi CropFlex thực dùng. Bài PostgreSQL kiểm thêm chặn gỡ, thay hoặc di chuyển Gateway còn phục vụ Zone có quyền. Dữ liệu các quyền lợi đã mua trong môi trường vận hành và phần cứng thật cần kiểm chứng riêng. [Kiểm thử Backend](../../tests/FarmMonitoring.IntegrationTests/Rentals/CropConversionMigrationTests.cs)
 #### Tóm tắt bàn giao trong Use Case
 
 1. Khách đề nghị chuyển, AE tư vấn thiết bị giữ/di chuyển/thu hồi/thay/bổ sung, Admin lập báo giá có hạn, giữ kho và hạn mức hợp lệ.
@@ -3024,7 +3027,7 @@ Yêu cầu thu hồi chưa đồng nghĩa đã nhận serial vào kho. Thiết b
 
 Đây là dữ liệu minh họa. Giữ các giá thuê nhất quán với [tình huống Farm A](#chuong-5). Zone A thuê 3 tháng với 1.500.000 ₫, B thuê 6 tháng với 2.400.000 ₫, C thuê 9 tháng với 3.600.000 ₫. Bộ UAV/UG dùng chung minh họa 2.500.000 ₫, tổng 10.000.000 ₫. Bộ chung theo thiết kế, runtime vẫn chịu Farm rental guard.
 
-- **Bước 05–08.** Giả sử ba Zone cần 5 sensor cùng SKU và kho có 20 serial tốt. Giữ 5 theo SKU làm khả dụng còn 15, chưa giao serial. Tỷ lệ snapshot 30% và phí CropFlex giả lập 500.000 ₫ cho lần đầu 3.500.000 ₫. Nếu hết hạn link, vẫn giữ 5. Chỉ thay lượng giữ sau quyết định đủ điều kiện.
+- **Bước 05–08.** Giả sử ba Zone cần 5 sensor cùng SKU và kho có 20 serial tốt. Giữ 5 theo SKU làm khả dụng còn 15, chưa giao serial. Với tiền thuê 10.000.000 ₫ và tỷ lệ đã chốt 30%, lần đầu thu 3.000.000 ₫. Nếu hết hạn link, vẫn giữ 5. Chỉ thay lượng giữ sau quyết định đủ điều kiện.
 - **Bước 13–20.** KTV xin thêm 2 spare có lý do. Sau duyệt giữ thêm, khả dụng còn 13. Xuất tổng 7 serial tương ứng lượng đã giữ. Giả sử lắp 5 và một serial đã lắp bị lỗi, dùng 1 spare cùng SKU để thay và bay thử lại toàn Farm. Vẫn giữ 5 serial tốt tại vườn. KTV đem về 1 spare tốt và 1 serial lỗi. Khi xác nhận về trụ sở, khả dụng tăng từ 13 lên 14 vì chỉ spare tốt được hoàn khả dụng. Serial lỗi chờ kiểm tra đạt. Báo cáo duyệt trên đường về không đổi con số này.
 - **Bước 21–23.** Nghiệm thu phát sinh số dư 7.000.000 ₫. Khi xác minh trả đủ và kích hoạt thành công, chỉ đổi quyền và mốc thuê, không xuất thêm serial hay đổi PDF. Zone A hết hạn trước thì dừng thu mới cho A, B/C tiếp tục trong kỳ. Chỉ thu hồi bộ chung khi phạm vi Farm đã đủ điều kiện.
 
@@ -3248,7 +3251,7 @@ Bảng này chỉ rõ phần đã có trong hành trình, nội dung được b�
 - **Giá tuyến hiện hành.** `SiteVisitPricing.cs` định nghĩa `ROAD-40-65-100-v3`: <40 km miễn phí; 40–65 km inclusive 100.000 ₫; >65–100 km 200.000 ₫; >100 km 200.000 ₫ + 3.000 ₫/km vượt, làm tròn VNĐ. 165 km = 395.000 ₫. Đường về chỉ phục vụ lịch. Nếu không xác định được tuyến/giá thì giữ dữ liệu khảo sát, chưa xác nhận phí cho đến khi có dữ liệu hoặc điều chỉnh có căn cứ.
 - **PARTIALLY_IMPLEMENTED — Farm dùng chung.** Hỗ trợ placement và test có phạm vi Farm, nhưng Farm rental guard vẫn đóng. Các ca fixture đi qua guard không chứng minh luồng production đã mở.
 - **PENDING_VERIFICATION — MF02/video.** Điều khoản 7 ngày/21 video và lưu 30/90 ngày đã vào hợp đồng. Lịch thật, lưu Google Drive, xử lý xóa, video trả phí, hạ cánh, waypoint, Home Point, Wi-Fi và đồng bộ ngoài vườn còn đối chiếu theo handover.
-- **Các mốc còn mở.** Trọng xác minh bay kiểm tra B9.8 và cập nhật chứng cứ firmware/phần cứng trong handover MF02. Cần xác minh phiên bản chính sách CropFlex ở môi trường vận hành. Nếu bản hợp đồng đã ký thiếu điều khoản không hoàn tương ứng, hồ sơ đi qua xử lý tài chính thủ công.
+- **Các mốc còn mở.** Trọng xác minh bay kiểm tra B9.8 và cập nhật chứng cứ firmware/phần cứng trong handover MF02. Cần đối chiếu snapshot khi xử lý quyền lợi CropFlex đã mua. Nếu bản hợp đồng đã ký thiếu điều khoản không hoàn tương ứng, hồ sơ đi qua xử lý tài chính thủ công.
 
 <a id="kiem-chung-b943-b944"></a>
 
@@ -3271,7 +3274,7 @@ Bảng này chỉ rõ phần đã có trong hành trình, nội dung được b�
 
 ### Tình huống xuyên suốt Farm A
 
-Giả sử Zone A thuê 3 tháng, B 6 tháng, C 9 tháng. Giá minh họa cho thiết bị Zone lần lượt 1.500.000 ₫, 2.400.000 ₫ và 3.600.000 ₫. Bộ UAV/UAV Gateway dùng chung theo thiết kế 2.500.000 ₫ cho kỳ Farm 9 tháng. Tổng thuê 10.000.000 ₫, tỷ lệ cọc snapshot 30%. Nếu giả sử thêm CropFlex 500.000 ₫, đợt đầu 3.500.000 ₫, đợt cuối 7.000.000 ₫. Kịch bản có thiết bị dùng chung minh họa thiết kế, runtime vẫn chịu Farm rental guard.
+Giả sử Zone A thuê 3 tháng, B 6 tháng, C 9 tháng. Giá minh họa cho thiết bị Zone lần lượt 1.500.000 ₫, 2.400.000 ₫ và 3.600.000 ₫. Bộ UAV/UAV Gateway dùng chung theo thiết kế 2.500.000 ₫ cho kỳ Farm 9 tháng. Tổng thuê 10.000.000 ₫, tỷ lệ cọc snapshot 30%. Đợt đầu 3.000.000 ₫ và đợt cuối 7.000.000 ₫. Kịch bản có thiết bị dùng chung minh họa thiết kế, runtime vẫn chịu Farm rental guard.
 
 1. Khách gửi nhu cầu. Admin giao AE đủ tải, AE tiếp nhận trong 5 giờ. AE khảo sát hoặc tư vấn online, ghi ranh giới và thiết bị đề xuất, lập phương án và gửi Admin.
 2. Admin duyệt, Backend giữ đủ lượng SKU và mở link cọc. Thiếu hàng thì giữ quyết định chưa hoàn tất và xử lý lượng đề xuất. Link hết hạn không nhả kho. Nếu khách muốn điều chỉnh, đối soát và xác nhận link đóng chưa thu trước khi giải phóng và trả AE sửa revision.
@@ -3294,9 +3297,9 @@ Cột Backend chỉ điểm bắt đầu đọc logic. API chính xác xem [API]
 | [UC-002](#uc-002) / BR-002 | Admin/AE | `Giới hạn 10 hồ sơ mở khác giới hạn một chuyến tại vườn mỗi ngày. Không gán lại AE vừa trả hồ sơ theo luồng trả đã duyệt.` | `NEW → PENDING_ACCEPTANCE → AE nhận, CANCELLED khi Admin duyệt kết thúc` | IMPLEMENTED |
 | [UC-003](#uc-003) / BR-003 | AE/Admin/Khách | `Return URL không xác nhận thanh toán. Tiền khảo sát độc lập với cọc và tiền thuê.` | `Revision trình duyệt → được duyệt → chốt lịch, giao dịch chưa rõ giữ khóa` | IMPLEMENTED |
 | [UC-004](#uc-004) / BR-004 | AE/KTV/Admin | `Phân biệt dữ liệu khách, đề xuất và xác minh thực tế. Ranh giới đã duyệt giữ theo revision.` | `Bản nháp → gửi duyệt → duyệt hoặc trả sửa` | PARTIALLY_IMPLEMENTED |
-| [UC-005](#uc-005) / BR-005 | AE/Admin | `Phí đi tính theo đường một chiều, không cộng đường về; lịch vẫn dùng cả hai chiều. Tổng tiền thuê = tổng thành tiền các dòng; phí ngoài và CropFlex được ghi riêng.` | `Báo cáo trình duyệt → duyệt tạo phương án hoặc trả sửa` | PARTIALLY_IMPLEMENTED |
+| [UC-005](#uc-005) / BR-005 | AE/Admin | `Phí đi tính theo đường một chiều, không cộng đường về; lịch vẫn dùng cả hai chiều. Tổng tiền thuê = tổng thành tiền các dòng; phí công tác được ghi riêng.` | `Báo cáo trình duyệt → duyệt tạo phương án hoặc trả sửa` | PARTIALLY_IMPLEMENTED |
 | [UC-006](#uc-006) / BR-006 | Admin/MF02 | `InventoryRepository.Workbook.cs` | `Serial mới hợp lệ → Available, Excel ba sheet trong một giao dịch` | IMPLEMENTED |
-| [UC-007](#uc-007) / BR-007 | Admin/PayOS/Worker/Khách | `Cọc = tiền thuê × tỷ lệ snapshot, làm tròn VNĐ midpoint away from zero; đợt đầu cộng 100% phí CropFlex. Mặc định 30%, cấu hình 0,01–100%; nhắc trước 12 giờ theo hạn thực tế, mặc định 48 giờ.` | `WAITING_DEPOSIT → DEPOSIT_CONFIRMED, hold CONFIRMED, giao dịch SUCCEEDED` | IMPLEMENTED |
+| [UC-007](#uc-007) / BR-007 | Admin/PayOS/Worker/Khách | `Cọc = tiền thuê × tỷ lệ snapshot, làm tròn VNĐ midpoint away from zero; đợt đầu chỉ thu tiền cọc. Mặc định 30%, cấu hình 0,01–100%; nhắc trước 12 giờ theo hạn thực tế, mặc định 48 giờ.` | `WAITING_DEPOSIT → DEPOSIT_CONFIRMED, hold CONFIRMED, giao dịch SUCCEEDED` | IMPLEMENTED |
 | [UC-008](#uc-008) / BR-008 | Admin/AE | `Giữ revision, giao dịch và ranh giới cũ; điều chỉnh thương mại không buộc khảo sát lại. Hủy phải có lý do.` | `Phương án cũ SUPERSEDED khi được thay thế, giữ lịch sử` | IMPLEMENTED |
 | [UC-009](#uc-009) / BR-009 | Admin/FarmOwner | `Tài khoản có quyền vào hồ sơ chưa kích hoạt; quyền IoT/UAV chính thức mở khi thuê có hiệu lực.` | `Hồ sơ cọc xác nhận → liên kết chủ và bước thông tin bên thuê` | IMPLEMENTED |
 | [UC-010](#uc-010) / BR-010 | FarmOwner/Admin | `Không cập nhật thông tin đăng nhập hoặc tiền snapshot khi sửa thông tin bên thuê.` | `Bổ sung → gửi duyệt → duyệt hoặc yêu cầu sửa` | IMPLEMENTED |
@@ -3310,7 +3313,7 @@ Cột Backend chỉ điểm bắt đầu đọc logic. API chính xác xem [API]
 | [UC-018](#uc-018) / BR-018 | KTV/Admin | `Mô tả lỗi tự do; thiếu dữ liệu và hỏng vật lý là hai kết luận khác nhau.` | `Kết quả cũ mất hiệu lực khi cấu hình/serial đổi → test mới` | IMPLEMENTED |
 | [UC-019](#uc-019) / BR-019 | KTV/Admin/FarmOwner | `Nghiệm thu khác kích hoạt; nếu còn tiền thì chờ xác nhận đợt 2.` | `AWAITING_CUSTOMER_ACCEPTANCE → quyết định nghiệm thu hoặc phản ánh` | IMPLEMENTED |
 | [UC-020](#uc-020) / BR-020 | KTV/Admin | `Báo cáo hoặc Admin duyệt báo cáo không trả kho; giữ lịch sử serial.` | `Spare tốt → Available, lỗi → chờ kiểm tra theo bản ghi kho` | IMPLEMENTED |
-| [UC-021](#uc-021) / BR-021 | FarmOwner/Admin/PayOS/Worker | `Điều khoản không hoàn cọc và CropFlex áp dụng theo PDF/phiên bản điều khoản đã ký; bản cũ không hồi tố, tài chính xử lý thủ công. Khi hủy chỉ tạo yêu cầu thu hồi serial.` | `Checkout PENDING → SUCCEEDED/EXPIRED, ký chưa kích hoạt → kích hoạt hoặc hủy chờ thu hồi` | IMPLEMENTED |
+| [UC-021](#uc-021) / BR-021 | FarmOwner/Admin/PayOS/Worker | `Điều khoản không hoàn tiền cọc và phí CropFlex đã thu (nếu có) áp dụng theo PDF/phiên bản điều khoản đã ký; bản cũ không hồi tố, tài chính xử lý thủ công. Khi hủy chỉ tạo yêu cầu thu hồi serial.` | `Checkout PENDING → SUCCEEDED/EXPIRED, ký chưa kích hoạt → kích hoạt hoặc hủy chờ thu hồi` | IMPLEMENTED |
 | [UC-022](#uc-022) / BR-022 | FarmOwner/MF02 | `Lịch thu thập định kỳ đã chốt vào 08:00, 12:00 và 16:00 giờ Việt Nam. Quay tổng quan miễn phí trong 7 ngày đầu, tối đa 21 video/Farm. Lưu video miễn phí 30 ngày và video trả phí 90 ngày; xóa file hết hạn bảo toàn lịch sử. Bộ lập lịch, thực thi UAV và tích hợp lưu trữ video thuộc B10/MF02.` | `Zone hết hiệu lực → chặn thu mới theo scope, hợp đồng và lịch sử giữ` | PARTIALLY_IMPLEMENTED |
 | [UC-023](#uc-023) / BR-023 | FarmOwner/AE/Admin/KTV | Phí gói khác tiền cọc. Hỗ trợ bị chặn bởi hạn mức tiền còn lại. Phương án đã chấp nhận hoặc đã xuất serial được khóa. [Công thức và snapshot tại Bước 26](#buoc-26) | Báo giá → chấp nhận và quyết toán đến `Completed`, hoặc từ chối/hết hạn | IMPLEMENTED / TESTED (phần mềm) |
 | [UC-024](#uc-024) / BR-024 | FarmOwner/Admin/KTV | `Tiền theo kỳ còn lại; không kéo dài Zone hoặc reset quyền video; chứng từ bổ sung tách hợp đồng chính.` | `Yêu cầu → báo giá → lắp/kiểm → nghiệm thu → thanh toán và quyền bổ sung` | PARTIALLY_IMPLEMENTED |
@@ -3360,7 +3363,7 @@ Các hàng UC/BR trong ma trận dẫn thẳng vào quy tắc gắn theo từng 
 - Lập danh mục từng nhánh A/E riêng cho các UC đang gom nhiều nhánh; xác nhận điểm rẽ và điểm quay lại bằng method/test tương ứng.
 - Bổ sung tên entity, bảng và API chính xác cho từng UC ngoài nhóm API đã liệt kê, kèm phương thức và điều kiện cạnh tranh.
 - Lập ma trận sự kiện thông báo theo producer với người nhận, lỗi, retry và khóa chống trùng; xác minh các sự kiện chưa có producer rõ.
-- Đối chiếu seed/snapshot từng gói CropFlex và công thức quy đổi. Hạn mức hiện hành tính bằng tiền. Quy tắc đếm lượt cần quyết định riêng nếu phát sinh. Kiểm chứng bay sau thu hồi trên phần cứng theo handover MF02.
+- Khi đối soát quyền lợi lịch sử, dùng snapshot đã chốt và công thức quy đổi trên hồ sơ. Hạn mức hiện hành tính bằng tiền. Quy tắc đếm lượt cần quyết định riêng nếu phát sinh. Kiểm chứng bay sau thu hồi trên phần cứng theo handover MF02.
 
 ### Supplement checkout OrderCode collision recovery (2026-12-10)
 
