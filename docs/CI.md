@@ -148,7 +148,7 @@ return, approval and return-trip steps still require execution evidence.
 `mf01-browser.yml` applies to same-repository pull requests targeting `FrontEnd`,
 including `fix/frontend-ci-ui-suite`; there is no literal feature-branch gate.
 It pairs the exact PR head SHA with Backend
-`fafef9c187f3ca834ebbcbe776998d6bf3fd4767` (rental-only terms and Zone quote review). Advance that pin
+`357c4a0c01cfc0cf14f7b98bf97454824c6d9bf2` (rental-only terms and Zone quote review). Advance that pin
 explicitly when the paired Backend contract changes. Each job records both SHAs.
 
 - **Mock UI:** Windows native disposable harness, API 5189 / frontend 5179,
