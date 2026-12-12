@@ -150,8 +150,6 @@ if (returnSetup is { } visit)
     runner.Environment["MF03_RETURN_JOB"] = visit.JobId.ToString(CultureInfo.InvariantCulture);
     runner.Environment["MF03_RETURN_TECHNICIAN"] = visit.TechnicianEmail;
 }
-if (publicConsultation)
-    runner.Environment["E2E_PUBLIC_INVENTORY_WORKBOOK"] = await PreparePublicInventoryWorkbookAsync(mailbox!, adminEmail, adminPassword);
 if (farmContract is int activatedId)
     runner.Environment["B942_FARM_CONTRACT"] = activatedId.ToString(CultureInfo.InvariantCulture);
 if (farmTechnician is not null)
@@ -177,6 +175,8 @@ if (monitoringSetup is not null)
 if (upgradeBaseline is not null)
     return await UpgradeRehearsal.RunAsync(factory, runner, upgradeBaseline, () => app.StartServer());
 app.StartServer();
+if (publicConsultation)
+    runner.Environment["E2E_PUBLIC_INVENTORY_WORKBOOK"] = await PreparePublicInventoryWorkbookAsync(mailbox!, adminEmail, adminPassword);
 using var browser = Process.Start(runner)!;
 await browser.WaitForExitAsync();
 if (browser.ExitCode != 0 || serviceClosure || returnVisit || notificationScroll || staffNotices || monitoring || balance || deposit || siteVisitUi || farmScenario is not null)
