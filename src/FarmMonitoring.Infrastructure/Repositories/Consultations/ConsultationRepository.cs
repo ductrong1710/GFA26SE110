@@ -11,7 +11,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 // Registered explicitly by the isolated integration fixture, never bound from application configuration.
 public sealed record FarmRentalTestingOptions(bool Enabled);
 
-public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider clock, CropFlexPolicyRepository cropFlexPolicies,
+public sealed partial class ConsultationRepository(AppDbContext db, TimeProvider clock,
     FarmMonitoring.Application.Features.Alerts.EmailDeliverySettings? emailSettings = null,
     FarmMonitoring.Application.Features.Consultations.BoundaryRuntimeOptions? runtimeOptions = null,
     IPayOsClient? conversionPaymentProvider = null) : IConsultationRepository

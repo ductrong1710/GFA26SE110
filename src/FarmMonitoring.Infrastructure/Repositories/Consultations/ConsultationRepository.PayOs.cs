@@ -56,6 +56,8 @@ public sealed partial class ConsultationRepository : IPayOsRepository
             throw new ConflictException("Link đặt cọc đã đến hạn. Phương án cần được đối soát.");
         if (existing is { Status: "CREATING" or "RECONCILIATION_REQUIRED" })
             throw new ConflictException("Giao dịch đặt cọc trước đó cần đối soát trước khi tạo link khác.");
+        if (deposit.CropFlexFeeVnd > 0)
+            throw new ConflictException("CropFlex đã ngừng bán. Cần điều chỉnh phương án thuê trước khi tạo link đặt cọc mới.");
         var expiresAt = proposal.ApprovedRentalFarmJson is not null
             ? hold.ExpiresAt ?? hold.CreatedAt.Add(PayOsService.RentalLinkLifetime)
             : now.Add(PayOsService.RentalLinkLifetime);

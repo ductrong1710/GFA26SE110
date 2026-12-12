@@ -11,6 +11,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 public sealed partial class ElectronicRentalRepository
 {
+    private const string RentalNonPaymentClause = "Nếu bên thuê không hoàn tất thanh toán đợt 2 và hợp đồng bị hủy theo thỏa thuận này, tiền cọc đã thanh toán không được hoàn lại.";
     private const string NonPaymentClause = "Nếu bên thuê không hoàn tất thanh toán đợt 2 và hợp đồng bị hủy theo thỏa thuận này, tiền cọc và phí CropFlex đã thanh toán không được hoàn lại. Quyền lợi CropFlex không được kích hoạt.";
     public sealed record CancelInput(string ContactOutcome, string Reason);
     public sealed record RetrievalSerial(int SetupId, int StockSerialId, int? ZoneId, string EquipmentScope, string Serial);
@@ -68,7 +69,8 @@ public sealed partial class ElectronicRentalRepository
         var acceptance = await RequireAcceptedAsync(db, rental, ct);
         var document = Latest(rental)!;
         var terms = await db.Set<RentalTermsVersion>().AsNoTracking().SingleAsync(x => x.Id == document.TermsVersionId, ct);
-        var applies = terms.NonPaymentForfeiture && document.Content.Contains(NonPaymentClause, StringComparison.Ordinal);
+        var applies = terms.NonPaymentForfeiture && (document.Content.Contains(NonPaymentClause, StringComparison.Ordinal) ||
+            rental.CropFlexVnd == 0 && document.Content.Contains(RentalNonPaymentClause, StringComparison.Ordinal));
         var serials = await db.Set<InstallationDeviceSetup>().AsNoTracking()
             .Where(x => x.StockSerial.Report.JobId == acceptance.JobId && x.StockSerial.Report.Status == InstallationStockReportStatus.Approved &&
                 x.ReleasedAt == null && x.StockSerial.ReleasedAt == null && x.StockSerial.Device.Status == InventoryDeviceStatus.Issued)

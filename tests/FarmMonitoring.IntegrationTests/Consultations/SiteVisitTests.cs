@@ -1257,8 +1257,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
         var visit = await Data(engineer.GetAsync(lead + "/site-visit"));
         Assert.Equal("ONLINE", visit.GetProperty("processingChannel").GetString());
         Assert.Equal(0, visit.GetProperty("processingVersion").GetInt32());
-        var policy = await engineer.GetAsync(lead + "/crop-flex-policy");
-        Assert.Equal(HttpStatusCode.OK, policy.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await engineer.GetAsync(lead + "/crop-flex-policy")).StatusCode);
         await Expect(HttpStatusCode.Conflict, engineer.PostAsJsonAsync(lead + "/site-visit/proposals",
             new { channel = "ON_SITE", expectedRevision = 0 }));
         await Data(ChangeChannel(engineer, lead, "ON_SITE", 0, 0));
@@ -1315,7 +1314,6 @@ public sealed class SiteVisitTests : IAsyncLifetime
         await Expect(HttpStatusCode.Conflict, Review(admin, path, 1, true));
         await Expect(HttpStatusCode.Conflict, Depart(engineer, path, 1));
         await Expect(HttpStatusCode.Conflict, ChangeChannel(engineer, lead, "ONLINE", 1));
-        Assert.Equal(HttpStatusCode.OK, (await engineer.GetAsync(lead + "/crop-flex-policy")).StatusCode);
         if (phase == "APPROVED_FREE")
         {
             var next = await Lead("ON_SITE") + "/site-visit";
@@ -1458,7 +1456,6 @@ public sealed class SiteVisitTests : IAsyncLifetime
         var switched = await Data(ChangeChannel(engineer, lead, "ONLINE", 0));
         Assert.Equal("ONLINE", switched.GetProperty("channel").GetString());
         Assert.Equal(JsonValueKind.Null, switched.GetProperty("current").ValueKind);
-        await Expect(HttpStatusCode.OK, engineer.GetAsync(lead + "/crop-flex-policy"));
         await Expect(HttpStatusCode.Conflict, Survey(engineer, lead));
     }
 
@@ -1697,7 +1694,6 @@ public sealed class SiteVisitTests : IAsyncLifetime
         Assert.Equal("Offer remote consultation first", original.GetProperty("reviewReason").GetString());
         Assert.Equal(165m, original.GetProperty("distanceKm").GetDecimal());
         await Expect(HttpStatusCode.Conflict, Review(admin, path, 1, true));
-        await Expect(HttpStatusCode.OK, engineer.GetAsync(lead + "/crop-flex-policy"));
         await Expect(HttpStatusCode.Conflict, Survey(engineer, lead));
     }
 

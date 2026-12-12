@@ -1,4 +1,4 @@
-Bộ điều khoản mặc định SmartFarm MF01 · V1.0
+Bộ điều khoản mặc định SmartFarm MF01 · V2.0
 
 Điều 1. Đối tượng và phạm vi hợp đồng
 
@@ -34,7 +34,6 @@ Thanh toán được chia thành hai đợt:
 Đợt 1 – Thanh toán đặt cọc
 
 - Thanh toán 30% tổng giá trị thuê thiết bị.
-- Thanh toán 100% phí CropFlex nếu có đăng ký.
 - Thời hạn thanh toán mặc định là 48 giờ kể từ khi phương án thuê được phê duyệt.
 
 Bên B nhận thông tin phương án thuê và đường dẫn thanh toán qua email.
@@ -126,13 +125,7 @@ Các dịch vụ bổ sung được tính phí theo chính sách giá tại th�
 
 Không tự đặt giá chuyến bay hoặc giá video nếu Backend chưa có chính sách giá được xác nhận.
 
-Điều 8. Dịch vụ CropFlex
-
-CropFlex là dịch vụ hỗ trợ thay đổi loại cây trồng trong khu vực canh tác theo phạm vi gói dịch vụ đã đăng ký.
-
-Bên B thanh toán toàn bộ phí CropFlex cùng đợt thanh toán đặt cọc.
-
-Quyền sử dụng CropFlex được ghi nhận theo gói dịch vụ đã mua.
+Điều 8. Chuyển đổi cây trồng
 
 Khi Bên B yêu cầu chuyển đổi cây trồng, Bên A đánh giá lại nhu cầu thiết bị và điều kiện giám sát.
 
@@ -140,7 +133,7 @@ Trường hợp không cần thay đổi thiết bị hoặc phát sinh công t�
 
 Trường hợp cần bổ sung, thay thế thiết bị hoặc thực hiện công tác tại trang trại, các chi phí phát sinh được xác định theo phương án chuyển đổi đã được phê duyệt.
 
-Việc sử dụng CropFlex không tự động gia hạn thời gian thuê thiết bị.
+Việc chuyển đổi cây trồng không tự động gia hạn thời gian thuê thiết bị.
 
 Điều 9. Bảo hành, sửa chữa và thay thế thiết bị
 
@@ -214,7 +207,7 @@ Trong thời gian hợp đồng còn hiệu lực, Bên B có thể yêu cầu:
 
 - Thuê bổ sung thiết bị.
 - Bổ sung khu vực canh tác.
-- Chuyển đổi loại cây trồng theo CropFlex.
+- Chuyển đổi loại cây trồng.
 - Đăng ký dịch vụ bổ sung.
 
 Các yêu cầu được xử lý theo quy trình đánh giá, phê duyệt, thanh toán và triển khai tương ứng.
@@ -231,7 +224,7 @@ Hệ thống thông báo cho Bên B và Admin trước 7 ngày khi Zone sắp h�
 
 Chi phí gia hạn được xác định theo phương án gia hạn và chính sách giá thuê đã thống nhất.
 
-Gia hạn không yêu cầu đặt cọc mới và không tự động mua thêm CropFlex.
+Gia hạn không yêu cầu đặt cọc mới.
 
 Thời hạn thuê chỉ được cập nhật sau khi giao dịch gia hạn được xác nhận thành công.
 

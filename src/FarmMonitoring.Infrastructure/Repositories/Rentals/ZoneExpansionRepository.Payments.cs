@@ -36,7 +36,8 @@ public sealed partial class ZoneExpansionRepository
         var accepted = await RequireAcceptedAsync(db, row, ct);
         var today = SupplementRent.VietnamDate(now);
         var latest = await LatestAsync(db, id, ZoneExpansionQuoteKind.Final, ct);
-        if (latest is not null && latest.AcceptanceId == accepted.Id && latest.RentDate == today && latest.ExpiresAt > now)
+        if (latest is not null && latest.AcceptanceId == accepted.Id && latest.RentDate == today && latest.ExpiresAt > now &&
+            ReadQuote(latest).CropFlex is null)
         {
             await tx.CommitAsync(ct);
             return;
@@ -48,7 +49,7 @@ public sealed partial class ZoneExpansionRepository
         var prior = ReadQuote(estimate);
         var term = ZoneExpansionTerm.Calculate(today, SupplementRent.VietnamDate(contract.EndAt), row.RequestedMonths, row.RequestedDays,
             prior.Devices.Sum(x => x.Snapshot.MonthlyRentVnd!.Value * x.Snapshot.Quantity));
-        var priced = prior with { Term = term, CropFlex = RepriceCropFlex(prior.CropFlex, term.Price.AmountVnd) };
+        var priced = prior with { Term = term, CropFlex = null };
         var endOfDay = new DateTimeOffset(today.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)).ToUniversalTime();
         var expires = endOfDay < contract.EndAt ? endOfDay : contract.EndAt;
         var json = System.Text.Json.JsonSerializer.Serialize(priced, Json);
@@ -56,7 +57,7 @@ public sealed partial class ZoneExpansionRepository
         {
             ExpansionId = id, Kind = ZoneExpansionQuoteKind.Final, Version = (latest?.Version ?? 0) + 1, ProposalId = estimate.ProposalId,
             AcceptanceId = accepted.Id, TermsVersionId = estimate.TermsVersionId, RentDate = today, ExpiresAt = expires,
-            AmountVnd = priced.CropFlex?.ZoneTotalVnd ?? term.Price.AmountVnd, SnapshotJson = json, Sha256 = Hash(json)
+            AmountVnd = term.Price.AmountVnd, SnapshotJson = json, Sha256 = Hash(json)
         });
         row.Status = ZoneExpansionStatus.FinalQuote;
         await db.SaveChangesAsync(ct);
@@ -100,6 +101,8 @@ public sealed partial class ZoneExpansionRepository
                 return PaymentView(active, now);
             }
             if (current.Length != 0) throw new ConflictException("Cần đối soát giao dịch đang tồn tại.");
+            if (ReadQuote(quote).CropFlex is not null)
+                throw new ConflictException("CropFlex đã ngừng bán. Hãy lập và xác nhận lại báo giá chỉ gồm tiền thuê Zone.");
             attempt = new PayOsTransaction
             {
                 ZoneExpansionQuoteId = quote.Id, PaymentType = PaymentType, AmountVnd = quote.AmountVnd, CreatedBy = actor,

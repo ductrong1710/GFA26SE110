@@ -1118,7 +1118,7 @@ Giờ rời trụ sở dự kiến bằng giờ hẹn trừ thời gian lái xe 
 
 # B06.2 — Tiền đặt cọc thuê thiết bị
 
-Chính sách đặt cọc được quản lý theo phiên bản, Admin cập nhật với lý do và expected version; tỷ lệ từ 0,01% đến 100%. Khi khởi tạo giữ kho cho phương án đã duyệt, hệ thống chụp tổng tiền thuê và phí CropFlex từ DeviceProposal snapshot. Tiền cọc là tổng tiền thuê nhân tỷ lệ, làm tròn VNĐ midpoint away from zero; thanh toán lần đầu bằng tiền cọc cộng 100% phí CropFlex, phần còn lại bằng tiền thuê trừ tiền cọc. Hạn mức hỗ trợ CropFlex không phải khoản phải trả. Snapshot theo hold không đổi khi chính sách cập nhật; khởi tạo lặp lại không tính lại.
+Chính sách đặt cọc được quản lý theo phiên bản, Admin cập nhật với lý do và expected version; tỷ lệ từ 0,01% đến 100%. Khi khởi tạo giữ kho cho phương án đã duyệt, hệ thống chụp tổng tiền thuê và phí CropFlex từ DeviceProposal snapshot. Tiền cọc là tổng tiền thuê nhân tỷ lệ, làm tròn VNĐ midpoint away from zero. Phương án mới chỉ thu khoản cọc trong đợt đầu. Snapshot trước khi ngừng bán có thể gồm phí CropFlex và tiếp tục được dùng để đối soát giao dịch đã phát hành. Phần còn lại bằng tiền thuê trừ tiền cọc. Hạn mức hỗ trợ CropFlex không phải khoản phải trả. Snapshot theo hold không đổi khi chính sách cập nhật; khởi tạo lặp lại không tính lại.
 
 ### B06.3 — Thanh toán cọc qua PayOS
 
@@ -1359,3 +1359,7 @@ Service and rent supplement checkout preserve existing contracts and guards. Res
 
 ### ESP8266 bootstrap export
 Admin được export credential của node đã có rental/installation/registration hợp lệ; server kiểm lại quyền collection tại mỗi GET/PUT. Copy không tạo/rotate khóa. Pi là nguồn Device Secret và Provisioning Secret, ba credential phải độc lập. Bản publish tối đa 24 giờ; missing/stale/không giải mã được phải chặn, không thay bằng dữ liệu mẫu. Backend mã hóa kho, response no-store; web chỉ giữ secret trong dialog. Identity đã lưu trên ESP không được đổi qua portal. Xem luồng và ngoại lệ trong [MF01](MF01_BUSINESS_WORKFLOWS.md#one-click-esp8266-bootstrap--implemented-hardware-unverified).
+
+### Ngừng bán CropFlex
+
+AE lập báo cáo thuê theo SKU, số lượng, Zone và kỳ thuê. Admin duyệt phương án và dùng luồng đặt cọc hiện có. Báo cáo cũ chờ duyệt có gói phải được trả để AE gửi lại. Với phương án cũ chưa phát hành giao dịch, Admin dùng luồng điều chỉnh thuê. Đối soát và hoàn tất giao dịch đã phát hành theo số tiền gốc. FarmOwner từ chối báo giá mở Zone dự kiến có gói để Admin lập lại hoặc tạo và xác nhận báo giá chính thức mới sau nghiệm thu. Quyền đã mua và dữ liệu hợp đồng đã ký tiếp tục có hiệu lực theo hồ sơ gốc. Chuyển đổi cây tính phí thiết bị và công tác theo báo giá. Hạn mức cũ được sử dụng nếu Zone có quyền hợp lệ. MF02 và MF03 tiếp tục dùng các quy trình kiểm tra thiết bị theo công việc thực tế.

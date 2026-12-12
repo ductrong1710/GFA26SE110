@@ -1,5 +1,4 @@
 using FarmMonitoring.Application.Features.Consultations;
-using FarmMonitoring.Application.Features.CropFlex;
 using FarmMonitoring.Domain.Entities;
 
 namespace FarmMonitoring.UnitTests;
@@ -75,10 +74,8 @@ public sealed class RentalDepositTests
     [Fact]
     public void Multiple_zones_exclude_support_from_first_payment_and_remaining_balance()
     {
-        var standard = CropFlexCalculator.Enrollment(6_000_000, new(1000, 5000, 3));
-        var zones = new[] { Zone(6_000_000, standard.PackageFee, standard.SupportLimit), Zone(2_000_000, 0) };
+        var zones = new[] { Zone(6_000_000, 600_000, 1_800_000), Zone(2_000_000, 0) };
         var deposit = RentalDepositCalculator.Establish(new() { Id = 1, RateBps = 3000 }, zones, Now);
-        Assert.Equal(1_800_000, standard.SupportLimit);
         Assert.Equal(8_000_000, deposit.RentalVnd);
         Assert.Equal(600_000, deposit.CropFlexFeeVnd);
         Assert.Equal(2_400_000, deposit.DepositVnd);

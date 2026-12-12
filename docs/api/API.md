@@ -1675,7 +1675,7 @@ Mỗi revision định tuyến mới trả `workStartAt`, `paymentDeadlineAt`, `
 Kỹ sư phụ trách có thể gửi chuỗi `preparationDuration` và `surveyDuration` theo định dạng `HH.mm` hoặc `HHmm`. Backend ưu tiên từng trường chuỗi khi có, quy đổi thời lượng chuẩn bị sang số giờ và thời lượng khảo sát sang tổng số phút. Các trường số `preparationHours` và `surveyDurationMinutes` vẫn được hỗ trợ. Chuỗi sai định dạng hoặc có phần phút ngoài 00–59 trả HTTP 400. Quy tắc lập lịch, giới hạn thời lượng và dữ liệu lưu giữ nguyên.
 # B06.2 — Chính sách đặt cọc thuê thiết bị
 
-Admin dùng `GET /api/admin/rental-deposit-policies` để xem lịch sử, `GET .../current` để xem phiên bản hiện hành và `PUT .../current` với `{ expectedVersion, rateBps, changeReason }` để cập nhật. `rateBps` hợp lệ từ 1 đến 10000 (0,01%–100%); cập nhật sai phiên bản trả 409. CropFlex không có tỷ lệ thu riêng: toàn bộ phí đăng ký được cộng vào thanh toán lần đầu.
+Admin dùng `GET /api/admin/rental-deposit-policies` để xem lịch sử, `GET .../current` để xem phiên bản hiện hành và `PUT .../current` với `{ expectedVersion, rateBps, changeReason }` để cập nhật. `rateBps` hợp lệ từ 1 đến 10000 (0,01%–100%); cập nhật sai phiên bản trả 409. Phương án mới thu tiền cọc thuê theo tỷ lệ hiệu lực. Snapshot đã tồn tại giữ số tiền ban đầu để đối soát.
 
 Khi Admin khởi tạo giữ kho qua `POST /api/consultations/{id}/proposals/{proposalId}/stock-hold`, hệ thống lấy các tổng giá từ snapshot Zone của DeviceProposal đã duyệt và ghi một `rental_deposit` gắn với hold. API khởi tạo hiện hữu vẫn trả 204; gọi lại không tạo hoặc tính lại snapshot cọc.
 
@@ -1939,7 +1939,9 @@ For the full notification page, `term` searches subject, message and internal re
 
 To run the notification browser fixture, set `B942_SCROLL_VERIFY=1` in the test process and run `scripts/Test-Postgres.ps1 -Configuration Release -PaidBrowserTests`. The runner uses a disposable database and PayOS mock.
 
-## CropFlex and crop conversion
+## Crop conversion and retired CropFlex sales
+
+The consultation policy route `GET /api/consultations/{id}/crop-flex-policy` and the admin `GET /api/admin/crop-flex-policies`, `GET/PUT /api/admin/crop-flex-policies/current` routes were removed. Draft save and submit discard legacy CropFlex selections, including restored Zone drafts. Approving an earlier pending report with a paid package returns `409`; return it for revision. A new PayOS order with an obsolete package fee returns `409`. Existing issued orders remain reconcilable. Zone-expansion estimates and newly versioned final quotes price rent only; owners decline the obsolete preliminary quote or regenerate the obsolete final quote and confirm its new version and hash. Crop conversion and settlement continue with existing entitlements when applicable.
 
 `GET /api/installations/hardware-catalog` and the three-sheet inventory workbook expose `SOIL_MOISTURE` for the analog `soil_moisture` driver. Manual imports, SKU updates and Excel preview/import accept the legacy spelling `SOIL_MOISTURE_ANALOG` and normalize the stored SKU code. Previously saved installation configuration payloads preserve their original version/hash and acknowledgement.
 

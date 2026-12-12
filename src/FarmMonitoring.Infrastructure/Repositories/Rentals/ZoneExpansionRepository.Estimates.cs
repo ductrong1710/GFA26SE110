@@ -1,7 +1,6 @@
 using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
-using FarmMonitoring.Application.Features.CropFlex;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Features.Rentals;
 using FarmMonitoring.Domain.Constants;
@@ -31,15 +30,6 @@ public sealed partial class ZoneExpansionRepository
             throw new ConflictException("Cần báo giá dự kiến đã xác nhận và giữ kho hợp lệ cho Zone mới.");
     }
 
-    internal static ZoneCropFlexSnapshot? RepriceCropFlex(ZoneCropFlexSnapshot? prior, long rent)
-    {
-        if (prior is null || prior.PackageCode == "NONE") return null;
-        var plan = new CropFlexTerms(prior.PackageRateBps, prior.SupportRateBps, prior.SupportMultiplier);
-        var enrollment = CropFlexCalculator.Enrollment(rent, plan);
-        return prior with { RentalBaseVnd = rent, EnrollmentFeeVnd = enrollment.PackageFee,
-            SupportLimitVnd = enrollment.SupportLimit, ZoneTotalVnd = enrollment.ZoneTotal };
-    }
-
     internal static async Task CreateEstimateAsync(AppDbContext store, RentalZoneExpansion expansion, DeviceProposal proposal,
         ApprovedRentalZone zone, BoundaryPolygon? boundary, DateTimeOffset now, CancellationToken ct)
     {
@@ -60,14 +50,14 @@ public sealed partial class ZoneExpansionRepository
             ?? throw new ConflictException("Cần cấu hình điều khoản hợp đồng trước khi lập báo giá.");
         var version = (await store.Set<RentalZoneExpansionQuote>().Where(q => q.ExpansionId == expansion.Id && q.Kind == ZoneExpansionQuoteKind.Estimate)
             .MaxAsync(q => (int?)q.Version, ct) ?? 0) + 1;
-        var snapshot = new ZoneExpansionQuoteSnapshot(term, RepriceCropFlex(zone.CropFlex, term.Price.AmountVnd),
+        var snapshot = new ZoneExpansionQuoteSnapshot(term, null,
             zone.Devices.Select(d => d with { TermTotalVnd = SupplementRent.Calculate(term.Start, term.End, d.Snapshot.MonthlyRentVnd!.Value * d.Snapshot.Quantity).AmountVnd }).ToArray(), expansion.RequestedMonths, expansion.RequestedDays, zone.Name);
         var json = JsonSerializer.Serialize(snapshot, Json);
         store.Add(new RentalZoneExpansionQuote
         {
             ExpansionId = expansion.Id, Kind = ZoneExpansionQuoteKind.Estimate, Version = version, ProposalId = proposal.Id,
             HoldId = stock.Id, TermsVersionId = termsId, RentDate = start, ExpiresAt = expires,
-            AmountVnd = snapshot.CropFlex?.ZoneTotalVnd ?? term.Price.AmountVnd, SnapshotJson = json, Sha256 = Hash(json)
+            AmountVnd = term.Price.AmountVnd, SnapshotJson = json, Sha256 = Hash(json)
         });
         expansion.ProposalId = proposal.Id;
         expansion.ZoneName = zone.Name;
@@ -127,6 +117,8 @@ public sealed partial class ZoneExpansionRepository
         if (quote.ExpiresAt <= now || quote.AcceptedAt != null ||
             (final ? row.Status != ZoneExpansionStatus.FinalQuote || !input.Accepted : row.Status != ZoneExpansionStatus.EstimatedQuote))
             throw new ConflictException("Báo giá đã hết hiệu lực hoặc đã xử lý.");
+        if (input.Accepted && ReadQuote(quote).CropFlex is not null)
+            throw new ConflictException("CropFlex đã ngừng bán. Vui lòng xác nhận lại báo giá chỉ gồm tiền thuê Zone.");
         if (final)
         {
             await RequireAcceptedAsync(db, row, ct);

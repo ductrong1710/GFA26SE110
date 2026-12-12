@@ -18,11 +18,6 @@ public sealed class OnlineConsultationReportsController(OnlineReportService serv
     public async Task<ApiResponse<OnlineReportResponse[]>> List(int id, [FromQuery] int? focusReportId, CancellationToken ct) =>
         ApiResponse<OnlineReportResponse[]>.Ok(await service.ListAsync(id, ct, focusReportId));
 
-    [HttpGet("/api/consultations/{id:int}/crop-flex-policy")]
-    [Authorize(Policy = AccessPolicies.ProcessConsultations)]
-    public async Task<ApiResponse<ReportCropFlexPolicy>> CropFlexPolicy(int id, CancellationToken ct) =>
-        ApiResponse<ReportCropFlexPolicy>.Ok(await service.CropFlexPolicyAsync(id, ct));
-
     [HttpPut("draft")]
     [Authorize(Policy = AccessPolicies.ProcessConsultations)]
     [RequestSizeLimit(20971520)]

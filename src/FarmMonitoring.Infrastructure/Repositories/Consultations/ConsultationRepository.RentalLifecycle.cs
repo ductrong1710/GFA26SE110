@@ -56,6 +56,8 @@ public sealed partial class ConsultationRepository
         if (resume)
         {
             if (holds.Length == 0) throw new ConflictException("Phương án chưa có lượt giữ kho.");
+            if (await db.Set<RentalDeposit>().AnyAsync(deposit => deposit.Hold.DeviceProposalId == proposalId && deposit.CropFlexFeeVnd > 0, ct))
+                throw new ConflictException("CropFlex đã ngừng bán. Cần điều chỉnh phương án thuê trước khi tiếp tục.");
             var retained = holds.SingleOrDefault(hold => hold.Status == RentalStockHoldStatus.Temporary);
             if (retained is not null)
             {

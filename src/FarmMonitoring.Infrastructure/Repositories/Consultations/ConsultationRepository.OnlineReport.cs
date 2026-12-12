@@ -25,26 +25,6 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
     public Task<int?> GetCropConversionIdAsync(int id, CancellationToken ct) =>
         db.Set<CropConversion>().Where(x => x.ConsultationId == id).Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
 
-    public async Task<ReportCropFlexPolicy> CropFlexPolicyAsync(int consultationId, int actor, CancellationToken ct)
-    {
-        var lead = await db.Consultations.AsNoTracking()
-            .Include(x => x.History.Where(entry => entry.Action == ConsultationAction.PROCESSING_CHANNEL_SELECTED).OrderBy(entry => entry.Id))
-            .SingleOrDefaultAsync(x => x.Id == consultationId, ct)
-            ?? throw new NotFoundException("Không tìm thấy yêu cầu tư vấn.");
-        await AuthorizeReportAsync(actor, lead, true, false, ct);
-        var adjustment = await OpenAdjustmentAsync(consultationId, ct);
-        if (adjustment?.Status != RentalAdjustmentStatus.ADJUSTING)
-            await EnsureReportReadyAsync(lead, submitting: false, ct);
-        else if (lead.Status != ConsultationStatus.IN_PROGRESS)
-            throw new ConflictException("Hồ sơ điều chỉnh không còn đang xử lý.");
-        var status = await db.Set<OnlineConsultationReport>().Where(x => x.ConsultationId == consultationId)
-            .OrderByDescending(x => x.Revision).Select(x => (OnlineReportStatus?)x.Status).FirstOrDefaultAsync(ct);
-        if (status is OnlineReportStatus.Pending or OnlineReportStatus.Approved)
-            throw new ConflictException("Phiên bản đã gửi đang bị khóa.");
-        var policy = await cropFlexPolicies.CurrentAsync(ct);
-        return new(policy.Id, policy.VersionCode, policy.EffectiveAt, policy.Packages.Basic, policy.Packages.Standard, policy.Packages.Premium);
-    }
-
     private async Task EnsureReportReadyAsync(Consultation lead, bool submitting, CancellationToken ct)
     {
         var visits = await db.Set<SiteVisitProposal>().AsNoTracking().Include(x => x.Payment).Include(x => x.PayOsTransactions)
@@ -174,11 +154,11 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
                     await ZoneExpansionRepository.ValidateBoundaryAsync(db, expansion, savedDraft.Zones[0].Boundary, ct);
             }
             if (adjustment != null && !savedDraft.RentalPricesConfirmed)
-                throw new ConflictException("Cần xác nhận giá thuê và chính sách CropFlex hiện hành trước khi gửi.");
+                throw new ConflictException("Cần xác nhận giá thuê hiện hành trước khi gửi.");
             var submittedContent = submit(savedDraft with { SurveyChannel = adjustment is null ? channel : savedDraft.SurveyChannel });
             submittedContent = await CaptureRecommendationProductsAsync(submittedContent, ct, expansion);
-            if (submittedContent.RentalPlanVersion > 0 || submittedContent.Zones.Any(zone => zone.CropFlex is not null))
-                submittedContent = await CaptureCropFlexAsync(submittedContent, ct);
+            if (submittedContent.RentalPlanVersion > 0)
+                SafeRentalAmount(submittedContent.Zones.Sum(zone => zone.EstimatedRentalTotalVnd ?? 0), "toàn báo cáo");
             if (submittedContent.VerificationVersion > 0)
                 ProposedDevicePlacement.Validate(submittedContent, requireCompletePlacement: false);
             SensorConnectionPlanning.Validate(submittedContent);
@@ -222,6 +202,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             if (row.EngineerId == actor) throw AccessDeniedException.OutsideScope();
             if (review.Approve && ReadContent(row) is { } approvedContent)
             {
+                EnsureRentalOnlyReport(approvedContent);
                 if (approvedContent.RentalPlanVersion > 0) await EnsureApprovedStockAsync(approvedContent, ct);
                 else SensorConnectionPlanning.Validate(await CaptureLegacyHardwareAsync(approvedContent, ct));
             }
@@ -279,6 +260,7 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
                 .Where(survey => survey.ConsultationId == consultationId && survey.EngineerId == report.EngineerId &&
                     survey.CreatedAt == report.ReviewedAt).Take(2).ToArrayAsync(ct);
             var content = ReadContent(report);
+            EnsureRentalOnlyReport(content);
             if (candidates.Length != 1 || !candidates[0].Zones.Select(zone => zone.Name)
                 .SequenceEqual(content.Zones.Select(zone => zone.Name), StringComparer.Ordinal))
                 throw new ConflictException("Không xác định được duy nhất khảo sát nguồn của báo cáo đã duyệt.");
@@ -304,9 +286,12 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             throw new ConflictException("Chỉ khởi tạo giữ kho cho phương án từ báo cáo đã duyệt đang chờ đặt cọc.");
         var hold = await db.Set<RentalStockHold>().SingleOrDefaultAsync(row => row.DeviceProposalId == proposalId && row.Status != RentalStockHoldStatus.Released, ct);
         var farm = ReadApprovedFarmEquipment(proposal);
+        var zones = JsonSerializer.Deserialize<ApprovedRentalZone[]>(proposal.ApprovedRentalZonesJson, ReportJson)!;
+        if ((hold is null || !await db.Set<RentalDeposit>().AnyAsync(row => row.HoldId == hold.Id, ct)) &&
+            zones.Any(zone => zone.CropFlex is { PackageCode: not "NONE" }))
+            throw new ConflictException("CropFlex đã ngừng bán. Cần điều chỉnh phương án thuê trước khi giữ kho.");
         if (hold is null)
         {
-            var zones = JsonSerializer.Deserialize<ApprovedRentalZone[]>(proposal.ApprovedRentalZonesJson, ReportJson)!;
             await RentalStock.HoldAsync(db, proposal, zones, clock.GetUtcNow(), ct, farm);
             await db.SaveChangesAsync(ct);
             hold = await db.Set<RentalStockHold>().SingleAsync(row => row.DeviceProposalId == proposalId && row.Status != RentalStockHoldStatus.Released, ct);
@@ -314,7 +299,6 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
         if (!await db.Set<RentalDeposit>().AnyAsync(row => row.HoldId == hold.Id, ct))
         {
             var policy = await RentalDepositPolicyRepository.LockCurrentAsync(db, ct);
-            var zones = JsonSerializer.Deserialize<ApprovedRentalZone[]>(proposal.ApprovedRentalZonesJson, ReportJson)!;
             var deposit = RentalDepositCalculator.Establish(policy, zones, clock.GetUtcNow(), farm);
             deposit.HoldId = hold.Id;
             db.Add(deposit);
@@ -510,11 +494,9 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             }
             var monthly = SafeRentalAmount(devices.Sum(device => device.Snapshot.MonthlyRentVnd!.Value * device.Snapshot.Quantity), zone.Name);
             var rental = term?.Price.AmountVnd ?? SafeRentalAmount(devices.Sum(device => device.TermTotalVnd), zone.Name);
-            var flex = term is null ? zone.CropFlexSnapshot : ZoneExpansionRepository.RepriceCropFlex(zone.CropFlexSnapshot, rental);
-            if (zone.MonthlyRentalTotalVnd != monthly || term is null && (zone.EstimatedRentalTotalVnd != rental ||
-                flex is { } cropFlex && (cropFlex.RentalBaseVnd != rental || cropFlex.ZoneTotalVnd != rental + cropFlex.EnrollmentFeeVnd)))
+            if (zone.MonthlyRentalTotalVnd != monthly || term is null && zone.EstimatedRentalTotalVnd != rental)
                 throw new ConflictException("Tổng tiền trong snapshot báo cáo không nhất quán.");
-            zones.Add(new(zone.Key, surveyZone.Id, zone.Name, zone.RentalMonths, monthly, rental, flex, devices));
+            zones.Add(new(zone.Key, surveyZone.Id, zone.Name, zone.RentalMonths, monthly, rental, null, devices));
         }
         ApprovedRentalFarm? shared = null;
         if (content.FarmDevices is { Devices.Length: > 0 } farm)
@@ -718,53 +700,17 @@ public sealed partial class ConsultationRepository : IOnlineReportRepository
             expansion.RequestedMonths, expansion.RequestedDays, monthly);
     }
 
+    private static void EnsureRentalOnlyReport(OnlineReportContent content)
+    {
+        if (content.Zones.Any(zone => (zone.CropFlexSnapshot?.PackageCode ?? zone.CropFlex?.PackageCode) is not (null or "NONE")))
+            throw new ConflictException("CropFlex đã ngừng bán. Cần lập lại phương án chỉ gồm thuê thiết bị trước khi tiếp tục.");
+    }
+
     private static long SafeRentalAmount(decimal amount, string scope)
     {
         if (amount < 0 || amount > CropFlexCalculator.MaximumAmountVnd || amount != decimal.Truncate(amount))
             throw new FluentValidation.ValidationException([new("rentalTotal", $"Số tiền thuê hoặc tổng chi phí của {scope} phải là VNĐ nguyên và nằm trong giới hạn hệ thống.")]);
         return (long)amount;
-    }
-
-    private async Task<OnlineReportContent> CaptureCropFlexAsync(OnlineReportContent content, CancellationToken ct)
-    {
-        var paid = content.Zones.Where(zone => zone.CropFlex is { PackageCode: not "NONE" }).ToArray();
-        foreach (var zone in paid)
-            if (zone.CropFlex!.PolicyVersionId is not > 0 || zone.EstimatedRentalTotalVnd is not > 0 ||
-                !content.IsZoneExpansion && zone.RentalMonths is not (>= 1 and <= 12))
-                throw new FluentValidation.ValidationException([new($"zones.{zone.Key}.cropFlex", $"Cần thiết bị, thời hạn thuê và xác nhận chính sách CropFlex cho khu vực {zone.Name}.")]);
-
-        // The consultation lock is already held. Admin policy updates only acquire the policy lock.
-        var policy = paid.Length == 0 ? null : await cropFlexPolicies.CurrentForSubmissionAsync(ct);
-        if (paid.Any(zone => zone.CropFlex!.PolicyVersionId != policy!.Id))
-            throw new CropFlexVersionConflict();
-
-        decimal reportTotal = 0;
-        var zones = new List<OnlineReportZone>();
-        foreach (var zone in content.Zones)
-        {
-            var rental = SafeRentalAmount(zone.EstimatedRentalTotalVnd ?? 0, zone.Name);
-            var choice = zone.CropFlex;
-            var terms = choice?.PackageCode switch
-            {
-                "BASIC" => policy!.Packages.Basic,
-                "STANDARD" => policy!.Packages.Standard,
-                "PREMIUM" => policy!.Packages.Premium,
-                _ => null
-            };
-            CropFlexEnrollment enrollment;
-            try { enrollment = terms is null ? new(0, 0, rental) : CropFlexCalculator.Enrollment(rental, terms); }
-            catch (OverflowException)
-            {
-                throw new FluentValidation.ValidationException([new($"zones.{zone.Key}.cropFlex", $"Phí hoặc hạn mức CropFlex của khu vực {zone.Name} vượt giới hạn hệ thống.")]);
-            }
-            reportTotal += enrollment.ZoneTotal;
-            zones.Add(zone with { CropFlex = null, CropFlexSnapshot = choice is null ? null : new(
-                choice.PackageCode, terms is null ? null : policy!.Id, terms is null ? null : policy!.VersionCode,
-                terms?.PackageRateBps ?? 0, terms?.SupportRateBps ?? 0, terms?.SupportMultiplier ?? 0,
-                rental, enrollment.PackageFee, enrollment.SupportLimit, enrollment.ZoneTotal) });
-        }
-        SafeRentalAmount(reportTotal, "toàn báo cáo");
-        return content with { Zones = zones.ToArray() };
     }
 
     private async Task EnsureApprovedStockAsync(OnlineReportContent content, CancellationToken ct)

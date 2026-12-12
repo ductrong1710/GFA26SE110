@@ -4,7 +4,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
-using FarmMonitoring.Application.Features.CropFlex;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Interfaces;
@@ -100,252 +99,6 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Equal(engineer.FullName, row.GetProperty("engineerName").GetString());
         Assert.Equal(sender.FullName, row.GetProperty("onlineReportSubmittedByName").GetString());
         Assert.Equal(lead.FarmLocation, row.GetProperty("farmLocation").GetString());
-    }
-
-    [Fact]
-    public async Task CropFlexSupplementalChecksKeepPricesStockAndApprovedSnapshotIndependent()
-    {
-        using var admin = await Login("admin@example.com");
-        using var ae = await Login(await ConsultationTestAssignment.CreateEngineerAsync(factory, admin));
-        using var guest = factory.CreateApiClient();
-        var receipt = await Read(await guest.PostAsJsonAsync("/api/consultations", new {
-            customerName = "Khách kiểm thử", phone = "0901234567", email = "cropflex-extra@example.com",
-            farmLocation = "Cần Thơ", farmArea = 3, cropType = "Lúa", preferredChannel = "ONLINE",
-            serviceNeed = "Độ ẩm", content = "Kiểm thử báo cáo"
-        }));
-        var id = receipt.GetProperty("id").GetInt32();
-        var lead = $"/api/consultations/{id}";
-        var path = lead + "/online-report";
-        const string policyPath = "/api/admin/crop-flex-policies/current";
-        await ConsultationTestAssignment.AssignAsync(admin, ae, lead);
-        var policy = (await Read(await ae.GetAsync(lead + "/crop-flex-policy")))
-            .Deserialize<ReportCropFlexPolicy>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        var item = await ImportTestProduct(admin, 13);
-        await using var scope = factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var product = db.PublicContent.Where(x => x.Id == item.PublicContentId);
-        var typeId = await product.Select(x => x.InventoryDeviceTypeId).SingleAsync();
-        var stock = db.Set<InventoryDevice>().AsNoTracking().Where(x => x.ProductId == typeId).OrderBy(x => x.Id);
-        var beforeStock = await stock.Select(x => new { x.Id, x.Status }).ToArrayAsync();
-        Assert.Equal(13, beforeStock.Length);
-        Assert.All(beforeStock, x => Assert.Equal(InventoryDeviceStatus.Available, x.Status));
-        var allocationCount = await db.Set<InstallationDeviceAllocation>().CountAsync();
-        var paymentCount = await db.Set<SiteVisitPayment>().CountAsync();
-        var transactionCount = await db.Set<PayOsTransaction>().CountAsync();
-        var contractCount = await db.RentalContracts.CountAsync();
-        var schema = await db.Database.SqlQueryRaw<string>("SELECT tablename AS \"Value\" FROM pg_tables WHERE schemaname='public' ORDER BY tablename").ToArrayAsync();
-        Assert.Equal(new[] { "crop_flex_allocations", "crop_flex_policy_versions" },
-            schema.Where(name => name.Contains("crop_flex") || name.Contains("ledger")));
-        var beforeCropFlexAllocations = await db.Set<CropFlexAllocation>().AsNoTracking().OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync();
-        var zone = new OnlineReportZone(Guid.NewGuid(), "Zone A", null, 1, null, null, null, null, "UNKNOWN", null,
-            ["LIGHT"], null, null, null, null, "Theo dõi", "UNVERIFIED", null, RentalMonths: 6,
-            CropFlex: new("STANDARD", policy.PolicyVersionId));
-        var content = new OnlineReportContent("Vườn A", "Cần Thơ", 3, "ha", null, null, null, "Theo dõi",
-            "CUSTOMER", new FarmMonitoring.Application.Features.Farms.BoundaryPolygon("Polygon",
-                [[[106.8, 10.7], [106.81, 10.7], [106.8, 10.71]]]), null, null, [zone]);
-        content = CompleteFixture(content);
-        zone = content.Zones[0];
-        var version = 0;
-        async Task Save(OnlineReportZone input, params OnlineReportZone[] moreZones)
-        {
-            var draft = await Read(await ae.PutAsJsonAsync(path + "/draft", new SaveOnlineReport(version, content with { Zones = [input, .. moreZones] })));
-            version = draft.GetProperty("version").GetInt32();
-        }
-        Task<HttpResponseMessage> Submit() => ae.PostAsJsonAsync(path + "/submit", new OnlineReportVersion(version));
-        async Task AssertNoOperations(bool approved = false)
-        {
-            Assert.Equal(beforeStock, await stock.Select(x => new { x.Id, x.Status }).ToArrayAsync());
-            Assert.Equal(allocationCount, await db.Set<InstallationDeviceAllocation>().CountAsync());
-            Assert.Equal(beforeCropFlexAllocations, await db.Set<CropFlexAllocation>().AsNoTracking().OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync());
-            Assert.Equal(paymentCount, await db.Set<SiteVisitPayment>().CountAsync());
-            Assert.Equal(transactionCount, await db.Set<PayOsTransaction>().CountAsync());
-            Assert.Equal(contractCount, await db.RentalContracts.CountAsync());
-            Assert.Equal(approved ? 1 : 0, await db.DeviceProposals.CountAsync(x => x.ConsultationId == id));
-            Assert.Equal(schema, await db.Database.SqlQueryRaw<string>("SELECT tablename AS \"Value\" FROM pg_tables WHERE schemaname='public' ORDER BY tablename").ToArrayAsync());
-        }
-        await Save(zone);
-        using var invalid = await Submit();
-        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
-        using var invalidBody = JsonDocument.Parse(await invalid.Content.ReadAsStringAsync());
-        Assert.Contains(invalidBody.RootElement.GetProperty("errors").EnumerateArray(),
-            error => error.GetProperty("field").GetString() == $"zones.{zone.Key}.devices");
-        Assert.Equal("Draft", (await Read(await ae.GetAsync(path)))[0].GetProperty("status").GetString());
-        await product.ExecuteUpdateAsync(x => x.SetProperty(p => p.EstimatedMonthlyRentVnd, 30000m));
-        zone = zone with { DeviceRecommendations = [item with { Quantity = 10, MonthlyRentVnd = 25000 }] };
-        await Save(zone);
-        var priceConflict = await Submit();
-        Assert.Equal(HttpStatusCode.Conflict, priceConflict.StatusCode);
-        Assert.Contains("Giá thuê", JsonDocument.Parse(await priceConflict.Content.ReadAsStringAsync()).RootElement.GetProperty("message").GetString());
-        var publish = new UpdateCropFlexPolicy(policy.PolicyVersionId, policy.Basic, policy.Standard,
-            policy.Premium with { PackageRateBps = policy.Premium.PackageRateBps + 100 }, "Kiểm thử thay đổi Premium");
-        var current = await Read(await admin.PutAsJsonAsync(policyPath, publish));
-        zone = zone with { DeviceRecommendations = [item with { Quantity = 10, MonthlyRentVnd = 30000 }] };
-        await Save(zone);
-        var policyConflict = await Submit();
-        Assert.Equal(HttpStatusCode.Conflict, policyConflict.StatusCode);
-        Assert.Contains("cropFlexPolicyVersion", await policyConflict.Content.ReadAsStringAsync());
-        var currentId = current.GetProperty("id").GetInt32();
-        await Save(zone with { CropFlex = new("STANDARD", currentId) });
-        var third = await Read(await admin.PutAsJsonAsync(policyPath, publish with {
-            ExpectedVersion = currentId, Premium = policy.Premium with { PackageRateBps = policy.Premium.PackageRateBps + 200 } }));
-        var thirdId = third.GetProperty("id").GetInt32();
-        var superseded = await Submit();
-        Assert.Equal(HttpStatusCode.Conflict, superseded.StatusCode);
-        Assert.Contains("cropFlexPolicyVersion", await superseded.Content.ReadAsStringAsync());
-        var otherZones = new[] { "NONE", "BASIC", "PREMIUM" }.Select((package, index) => zone with
-        {
-            Key = Guid.NewGuid(), Name = package, RentalMonths = (index + 1) * 3, DeclaredAreaHa = 0.5m,
-            CropFlex = new(package, package == "NONE" ? null : thirdId),
-            DeviceRecommendations = [item with { Quantity = 1, MonthlyRentVnd = 30000 }]
-        }).ToArray();
-        await Save(zone with { CropFlex = new("STANDARD", thirdId) }, otherZones);
-        await AssertNoOperations();
-        var pending = await Read(await Submit());
-        await AssertNoOperations();
-        var fourth = await Read(await admin.PutAsJsonAsync(policyPath, publish with
-        {
-            ExpectedVersion = thirdId, Standard = policy.Standard with { PackageRateBps = 1200 }
-        }));
-        var approved = await Read(await admin.PostAsJsonAsync(path + "/review", new ReviewOnlineReport(pending.GetProperty("version").GetInt32(), true, null)));
-        await AssertNoOperations(approved: true);
-        var snapshot = approved.GetProperty("content").GetProperty("zones")[0].GetProperty("cropFlexSnapshot");
-        Assert.Equal(1800000, snapshot.GetProperty("rentalBaseVnd").GetInt64());
-        Assert.Equal(180000, snapshot.GetProperty("enrollmentFeeVnd").GetInt64());
-        Assert.Equal(540000, snapshot.GetProperty("supportLimitVnd").GetInt64());
-        Assert.Equal(1980000, snapshot.GetProperty("zoneTotalVnd").GetInt64());
-        var proposalId = await db.DeviceProposals.Where(x => x.ConsultationId == id).Select(x => x.Id).SingleAsync();
-        var rental = await Read(await admin.GetAsync(lead + "/proposals/" + proposalId));
-        var zonesByPackage = rental.GetProperty("zones").EnumerateArray()
-            .ToDictionary(z => z.GetProperty("cropFlex").GetProperty("packageCode").GetString()!);
-        Assert.Equal(4, zonesByPackage.Count);
-        Assert.Equal(0, zonesByPackage["NONE"].GetProperty("cropFlexFeeVnd").GetInt64());
-        Assert.Equal(0, zonesByPackage["NONE"].GetProperty("cropFlex").GetProperty("supportLimitVnd").GetInt64());
-        foreach (var package in new[] { "BASIC", "STANDARD", "PREMIUM" })
-            Assert.Equal(thirdId, zonesByPackage[package].GetProperty("cropFlex").GetProperty("policyVersionId").GetInt32());
-        Assert.NotEqual(thirdId, fourth.GetProperty("id").GetInt32());
-        Assert.Equal(2340000m, rental.GetProperty("rentalTotalVnd").GetDecimal());
-        Assert.Equal(rental.GetProperty("rentalTotalVnd").GetDecimal() + rental.GetProperty("cropFlexFeeVnd").GetDecimal(),
-            rental.GetProperty("totalVnd").GetDecimal());
-        Assert.True((await Read(await admin.GetAsync(lead))).GetProperty("engineerTaskCompleted").GetBoolean());
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.GetAsync(lead + "/assignment-candidates")).StatusCode);
-        var reopened = (await Read(await admin.GetAsync(path)))[0];
-        Assert.Equal("Approved", reopened.GetProperty("status").GetString());
-        Assert.Equal(approved.GetProperty("content").GetRawText(), reopened.GetProperty("content").GetRawText());
-    }
-
-    [Fact]
-    public async Task CropFlexScopeDraftConflictAndSnapshotUseServerTerms()
-    {
-        using var admin = await Login("admin@example.com");
-        using var engineer = await Login("engineer@example.com");
-        using var owner = await Login("owner@example.com");
-        using var guest = factory.CreateApiClient();
-        var email = $"unassigned-cropflex-{Guid.NewGuid():N}@example.com";
-        await Read(await factory.CreateFixtureUserAsync(admin,
-            new { email, fullName = "Unassigned engineer", password = "Test-password-123!", roles = new[] { "FarmEngineer" } }));
-        using var other = await Login(email);
-        var technicianEmail = $"tech-cropflex-{Guid.NewGuid():N}@example.com";
-        await Read(await factory.CreateFixtureUserAsync(admin, new { email = technicianEmail, fullName = "CropFlex Technician",
-            password = "Test-password-123!", roles = new[] { "Technician" } }));
-        using var technician = await Login(technicianEmail);
-        var receipt = await Read(await guest.PostAsJsonAsync("/api/consultations", new
-        {
-            customerName = "Khách CropFlex", phone = "0901234567", email = "cropflex-customer@example.com",
-            farmLocation = "Cần Thơ", farmArea = 3, cropType = "Cà phê", preferredChannel = "ONLINE",
-            serviceNeed = "Theo dõi độ ẩm", content = "Trang trại cần tư vấn"
-        }));
-        var lead = $"/api/consultations/{receipt.GetProperty("id").GetInt32()}";
-        var path = lead + "/online-report";
-        var policyPath = lead + "/crop-flex-policy";
-        const string adminPolicyPath = "/api/admin/crop-flex-policies/current";
-        await ConsultationTestAssignment.AssignAsync(admin, engineer, lead);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await guest.GetAsync(policyPath)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(policyPath)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(policyPath)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync(policyPath)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(policyPath)).StatusCode);
-        var policy = (await Read(await engineer.GetAsync(policyPath))).Deserialize<ReportCropFlexPolicy>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        Assert.Empty((await Read(await engineer.GetAsync(path))).EnumerateArray());
-        var publish = new UpdateCropFlexPolicy(policy.PolicyVersionId, policy.Basic, policy.Standard with { PackageRateBps = 1200 },
-            policy.Premium, "Kiểm thử xác nhận CropFlex");
-        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.PutAsJsonAsync(adminPolicyPath, publish)).StatusCode);
-        var product = await ImportTestProduct(admin);
-        var choice = new ZoneCropFlexChoice("STANDARD", policy.PolicyVersionId, "forged", new(1, 1, 1));
-        var forged = new ZoneCropFlexSnapshot("STANDARD", policy.PolicyVersionId, "forged", 1, 1, 1, 0, 0, 0, 0);
-        var zone = new OnlineReportZone(Guid.NewGuid(), "Zone A", null, 1, null, null, null, null, "UNKNOWN", null,
-            [], null, null, null, null, "Theo dõi", "UNVERIFIED", null, DeviceRecommendations: [product],
-            RentalMonths: 3, CropFlex: choice, CropFlexSnapshot: forged);
-        var content = new OnlineReportContent("Vườn CropFlex", "Cần Thơ", 3, "ha", null, null, null, "Theo dõi",
-            "CUSTOMER", new FarmMonitoring.Application.Features.Farms.BoundaryPolygon("Polygon",
-                [[[106.8, 10.7], [106.81, 10.7], [106.8, 10.71]]]), null, null, [zone]);
-        content = CompleteFixture(content);
-        zone = content.Zones[0];
-        Assert.Equal(HttpStatusCode.BadRequest, (await engineer.PutAsJsonAsync(path + "/draft",
-            new SaveOnlineReport(0, content with { Zones = [zone with { CropFlex = new("INVALID") }] }))).StatusCode);
-        var draft = await Read(await engineer.PutAsJsonAsync(path + "/draft", new SaveOnlineReport(0, content)));
-        var version = draft.GetProperty("version").GetInt32();
-        Assert.Equal(JsonValueKind.Null, draft.GetProperty("content").GetProperty("zones")[0].GetProperty("cropFlexSnapshot").ValueKind);
-        var persistedDraft = (await Read(await engineer.GetAsync(path)))[0];
-        var latest = await Read(await admin.PutAsJsonAsync(adminPolicyPath, publish));
-        var conflict = await engineer.PostAsJsonAsync(path + "/submit", new OnlineReportVersion(version));
-        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
-        var error = JsonDocument.Parse(await conflict.Content.ReadAsStringAsync()).RootElement;
-        Assert.Equal("cropFlexPolicyVersion", error.GetProperty("errors")[0].GetProperty("field").GetString());
-        Assert.Equal(persistedDraft.GetRawText(), (await Read(await engineer.GetAsync(path)))[0].GetRawText());
-        zone = zone with { CropFlex = choice with { PolicyVersionId = latest.GetProperty("id").GetInt32() } };
-        draft = await Read(await engineer.PutAsJsonAsync(path + "/draft", new SaveOnlineReport(version, content with { Zones = [zone] })));
-        using var blockerScope = factory.Services.CreateScope();
-        using var observerScope = factory.Services.CreateScope();
-        var blocker = blockerScope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var observer = observerScope.ServiceProvider.GetRequiredService<AppDbContext>();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        await using var transaction = await blocker.Database.BeginTransactionAsync(deadline.Token);
-        await blocker.Database.ExecuteSqlRawAsync("LOCK TABLE online_consultation_reports IN SHARE MODE", deadline.Token);
-        var submit = engineer.PostAsJsonAsync(path + "/submit", new OnlineReportVersion(draft.GetProperty("version").GetInt32()), deadline.Token);
-        await WaitForPolicyLock("ShareLock", true);
-        var nextPublication = admin.PutAsJsonAsync(adminPolicyPath, publish with {
-            ExpectedVersion = latest.GetProperty("id").GetInt32(), Standard = policy.Standard }, deadline.Token);
-        await WaitForPolicyLock("ExclusiveLock", false);
-        await transaction.CommitAsync(deadline.Token);
-        var pending = await Read(await submit);
-        var newest = await Read(await nextPublication);
-
-        async Task WaitForPolicyLock(string mode, bool granted)
-        {
-            while (!await observer.Database.SqlQuery<bool>($"""
-                SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 47102204
-                    AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                    AND mode = {mode} AND granted = {granted}) AS "Value"
-                """).SingleAsync(deadline.Token))
-                await Task.Delay(30, deadline.Token);
-        }
-        var snapshot = pending.GetProperty("content").GetProperty("zones")[0].GetProperty("cropFlexSnapshot");
-        Assert.Equal("Pending", pending.GetProperty("status").GetString());
-        Assert.Equal(latest.GetProperty("versionCode").GetString(), snapshot.GetProperty("policyVersionCode").GetString());
-        Assert.Equal(36000, snapshot.GetProperty("rentalBaseVnd").GetInt64());
-        Assert.Equal(4320, snapshot.GetProperty("enrollmentFeeVnd").GetInt64());
-        Assert.Equal(12960, snapshot.GetProperty("supportLimitVnd").GetInt64());
-        Assert.Equal(40320, snapshot.GetProperty("zoneTotalVnd").GetInt64());
-        Assert.Equal(HttpStatusCode.Conflict, (await engineer.GetAsync(policyPath)).StatusCode);
-        Assert.Equal(snapshot.GetRawText(), (await Read(await admin.GetAsync(path)))[0]
-            .GetProperty("content").GetProperty("zones")[0].GetProperty("cropFlexSnapshot").GetRawText());
-        var returned = await Read(await admin.PostAsJsonAsync(path + "/review",
-            new ReviewOnlineReport(pending.GetProperty("version").GetInt32(), false, "Kiểm tra lại đề xuất")));
-        Assert.Equal(snapshot.GetRawText(), returned.GetProperty("content").GetProperty("zones")[0].GetProperty("cropFlexSnapshot").GetRawText());
-        draft = await Read(await engineer.PutAsJsonAsync(path + "/draft", new SaveOnlineReport(returned.GetProperty("version").GetInt32(),
-            content with { Zones = [zone with { CropFlex = choice with { PolicyVersionId = null } }] })));
-        Assert.Equal(2, draft.GetProperty("revision").GetInt32());
-        var nextVersion = draft.GetProperty("version").GetInt32();
-        Assert.Equal(HttpStatusCode.BadRequest, (await engineer.PostAsJsonAsync(path + "/submit", new OnlineReportVersion(nextVersion))).StatusCode);
-        draft = await Read(await engineer.PutAsJsonAsync(path + "/draft", new SaveOnlineReport(nextVersion,
-            content with { Zones = [zone with { CropFlex = choice with { PolicyVersionId = newest.GetProperty("id").GetInt32() } }] })));
-        pending = await Read(await engineer.PostAsJsonAsync(path + "/submit", new OnlineReportVersion(draft.GetProperty("version").GetInt32())));
-        var approved = await Read(await admin.PostAsJsonAsync(path + "/review",
-            new ReviewOnlineReport(pending.GetProperty("version").GetInt32(), true, null)));
-        Assert.Equal("Approved", approved.GetProperty("status").GetString());
-        Assert.Equal(3600, approved.GetProperty("content").GetProperty("zones")[0].GetProperty("cropFlexSnapshot").GetProperty("enrollmentFeeVnd").GetInt64());
-        Assert.Equal(snapshot.GetRawText(), (await Read(await admin.GetAsync(path)))[1]
-            .GetProperty("content").GetProperty("zones")[0].GetProperty("cropFlexSnapshot").GetRawText());
     }
 
     [Theory]
@@ -463,13 +216,10 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                             new(Guid.NewGuid(), zoneC.Key, gatewayProductId, 10.7052m, 106.8012m)] };
                 }
             }
-            var cropPolicy = await Read(await engineer.GetAsync(lead + "/crop-flex-policy"));
-            var cropFlex = new ZoneCropFlexChoice("STANDARD", cropPolicy.GetProperty("policyVersionId").GetInt32());
             var saved = await Read(await engineer.PutAsJsonAsync(path + "/draft",
                 new SaveOnlineReport(0, content with
                 {
-                    FarmDevices = checkPlacement ? new([uav, gateway], [landing], [mount]) : new([uav, gateway], [], []),
-                    Zones = [content.Zones[0] with { CropFlex = cropFlex }, .. content.Zones.Skip(1)]
+                    FarmDevices = checkPlacement ? new([uav, gateway], [landing], [mount]) : new([uav, gateway], [], [])
                 })));
             var submitVersion = new OnlineReportVersion(saved.GetProperty("version").GetInt32());
             int? plannedGatewayType = null;
@@ -536,8 +286,8 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             Assert.Equal(verifyActivation is not null ? new[] { 1, 1, 4, 5 } : checkPlacement ? new[] { 1, 1, 3, 4 } : new[] { 1, 1, 2 }, hold.Lines.Select(line => line.Quantity).Order());
             var amount = await db.Set<RentalDeposit>().SingleAsync(row => row.HoldId == hold.Id);
             Assert.Equal(verifyActivation is not null ? 756000 : checkPlacement ? 468000 : 252000, amount.RentalVnd);
-            Assert.Equal(checkPlacement ? 18000 : 3600, amount.CropFlexFeeVnd);
-            Assert.Equal(verifyActivation == "PREPAID" ? 774000 : verifyActivation is not null ? 244800 : checkPlacement ? 158400 : 79200, amount.InitialPaymentVnd);
+            Assert.Equal(0, amount.CropFlexFeeVnd);
+            Assert.Equal(verifyActivation == "PREPAID" ? 756000 : verifyActivation is not null ? 226800 : checkPlacement ? 140400 : 75600, amount.InitialPaymentVnd);
             Assert.Equal(verifyActivation == "PREPAID" ? 0 : verifyActivation is not null ? 529200 : checkPlacement ? 327600 : 176400, amount.RemainingVnd);
             var adminId = await db.Users.Where(user => user.Email == "admin@example.com").Select(user => user.Id).SingleAsync();
             await using var paymentScope = factory.Services.CreateAsyncScope();
@@ -623,9 +373,6 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
 
         if (onlineCheckout)
         {
-            var policy = await Read(await engineer.GetAsync(lead + "/crop-flex-policy"));
-            var standard = new ZoneCropFlexChoice("STANDARD", policy.GetProperty("policyVersionId").GetInt32());
-            content = content with { Zones = [content.Zones[0] with { CropFlex = standard }, content.Zones[1]] };
             var saved = await Read(await engineer.PutAsJsonAsync(path + "/draft", new SaveOnlineReport(0, content)));
             var submitted = await Read(await engineer.PostAsJsonAsync(path + "/submit",
                 new OnlineReportVersion(saved.GetProperty("version").GetInt32())));
@@ -656,8 +403,8 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             var order = await db.Set<PayOsTransaction>().AsNoTracking().SingleAsync(x => x.RentalProposalId == plan.Id);
             var deposit = await db.Set<RentalDeposit>().AsNoTracking().SingleAsync(x => x.HoldId == booking.Id);
             Assert.Equal(108000, deposit.RentalVnd);
-            Assert.Equal(3600, deposit.CropFlexFeeVnd);
-            Assert.Equal(36000, order.AmountVnd);
+            Assert.Equal(0, deposit.CropFlexFeeVnd);
+            Assert.Equal(32400, order.AmountVnd);
             var paymentDetails = await Read(await admin.GetAsync(lead + $"/proposals/{plan.Id}/deposit-payment/details"));
             Assert.Equal(order.OrderCode, paymentDetails.GetProperty("currentCheckout").GetProperty("orderCode").GetInt64());
             Assert.Equal(order.AmountVnd, paymentDetails.GetProperty("depositOverview").GetProperty("initialPaymentVnd").GetInt64());
@@ -1025,8 +772,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         } }));
         await Read(await engineer.PostAsJsonAsync(visit + "/start-survey", new { expectedRevision = 1 }));
         Assert.Equal(HttpStatusCode.Conflict, (await admin.GetAsync(lead + "/assignment-candidates")).StatusCode);
-        var offer = await Read(await engineer.GetAsync(lead + "/crop-flex-policy"));
-        var currentPolicyId = offer.GetProperty("policyVersionId").GetInt32();
+        Assert.Equal(HttpStatusCode.NotFound, (await engineer.GetAsync(lead + "/crop-flex-policy")).StatusCode);
         var at = DateTimeOffset.UtcNow;
         FieldBoundaryPoint[] points = [
             new(106.8, 10.7, "GPS", 4, at),
@@ -1048,15 +794,10 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         var completedDraft = content with { Verification = "ON_SITE_OBSERVED", FieldPoints = points, Boundary = boundary };
         var updated = await Read(await engineer.PutAsJsonAsync(report + "/draft",
             new SaveOnlineReport(fieldDraft.GetProperty("version").GetInt32(),
-                completedDraft with { Zones = [zone with { CropFlex = new("BASIC", currentPolicyId + 1) }] }, 3)));
-        Assert.Equal(HttpStatusCode.Conflict, (await engineer.PostAsJsonAsync(report + "/submit",
-            new OnlineReportVersion(updated.GetProperty("version").GetInt32(), 3))).StatusCode);
-        Assert.Equal("SURVEYING", (await Read(await admin.GetAsync(visit))).GetProperty("current").GetProperty("workStatus").GetString());
-        updated = await Read(await engineer.PutAsJsonAsync(report + "/draft",
-            new SaveOnlineReport(updated.GetProperty("version").GetInt32(),
-                completedDraft with { Zones = [zone with { CropFlex = new("BASIC", currentPolicyId) }] }, 3)));
+                completedDraft with { Zones = [zone with { CropFlex = new("BASIC", 1) }] }, 3)));
         var pending = await Read(await engineer.PostAsJsonAsync(report + "/submit",
             new OnlineReportVersion(updated.GetProperty("version").GetInt32(), 3)));
+        Assert.Equal(JsonValueKind.Null, pending.GetProperty("content").GetProperty("zones")[0].GetProperty("cropFlex").ValueKind);
         Assert.Equal("ON_SITE", pending.GetProperty("content").GetProperty("surveyChannel").GetString());
         Assert.Equal(3, pending.GetProperty("content").GetProperty("fieldPoints").GetArrayLength());
         Assert.Equal("Pending", pending.GetProperty("status").GetString());

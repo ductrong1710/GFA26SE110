@@ -1,20 +1,11 @@
 namespace FarmMonitoring.Application.Features.CropFlex;
 
-public sealed record CropFlexEnrollment(long PackageFee, long SupportLimit, long ZoneTotal);
 public sealed record CropFlexSupport(long RentalDifference, long EligibleCost, long SupportAmount,
     long CustomerPayable, long RemainingSupportLimit);
 
 public static class CropFlexCalculator
 {
     public const long MaximumAmountVnd = 9_007_199_254_740_991;
-
-    public static CropFlexEnrollment Enrollment(long rentalTotal, CropFlexTerms terms)
-    {
-        Validate(rentalTotal);
-        if (!terms.IsValid) throw new ArgumentOutOfRangeException(nameof(terms));
-        var fee = Percentage(rentalTotal, terms.PackageRateBps);
-        return new(fee, Result((decimal)fee * terms.SupportMultiplier), Result((decimal)rentalTotal + fee));
-    }
 
     public static CropFlexSupport Support(long newRental, long oldRental, long oneWayTravelFee,
         long technicalFee, int supportRateBps, long remainingLimit)

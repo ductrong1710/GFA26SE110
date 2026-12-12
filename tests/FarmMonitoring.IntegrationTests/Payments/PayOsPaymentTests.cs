@@ -96,8 +96,7 @@ public sealed class PayOsPaymentTests(ApiFactory factory)
             .AddInterceptors(new InterruptBeforeCommit()).Options;
         await using (var interruptedDb = new AppDbContext(faultOptions))
         {
-            var interrupted = new ConsultationRepository(interruptedDb, TimeProvider.System,
-                new CropFlexPolicyRepository(interruptedDb, TimeProvider.System));
+            var interrupted = new ConsultationRepository(interruptedDb, TimeProvider.System);
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => interrupted.ApplyVerifiedAsync(webhook, now, default));
             Assert.Equal("Simulated payment commit interruption.", error.Message);
         }

@@ -150,8 +150,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         await LockTermsAsync(ct);
         var current = await db.Set<RentalTermsVersion>().MaxAsync(x => (int?)x.Id, ct);
         if (current is int currentId) return currentId;
-        using var stream = typeof(ElectronicRentalRepository).Assembly.GetManifestResourceStream("SmartFarm.Rental.Terms.V1.txt")
-            ?? throw new InvalidOperationException("Không tìm thấy tài liệu điều khoản SmartFarm MF01 V1.0.");
+        using var stream = typeof(ElectronicRentalRepository).Assembly.GetManifestResourceStream("SmartFarm.Rental.Terms.V2.txt")
+            ?? throw new InvalidOperationException("Không tìm thấy mẫu điều khoản thuê SmartFarm.");
         using var reader = new StreamReader(stream);
         var content = await reader.ReadToEndAsync(ct);
         var id = await InsertTermsAsync(user, new("Công ty TNHH Công nghệ Nông nghiệp SmartFarm",
@@ -276,8 +276,8 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         tables.Add(new("Tiến độ thanh toán theo thỏa thuận", ["Khoản mục", "Số tiền"], [350, 153], paymentRows,
             KeepTogether: true, Note: "Các khoản tiền trên thể hiện tiến độ thanh toán theo thỏa thuận tại thời điểm ký hợp đồng. Trạng thái thanh toán thực tế được cập nhật trên hệ thống SmartFarm."));
         body.AppendLine().AppendLine("ĐIỀU 3. THANH TOÁN VÀ XÁC NHẬN ĐIỆN TỬ")
-            .AppendLine("Tiến độ thanh toán gồm đợt đặt cọc (kèm phí CropFlex nếu đăng ký) và đợt thanh toán sau nghiệm thu. Chi tiết từng đợt được ghi trong bảng tiến độ thanh toán theo thỏa thuận. Bên thuê xác nhận hợp đồng qua tài khoản trên website.");
-        if (terms.NonPaymentForfeiture) body.AppendLine(NonPaymentClause);
+            .AppendLine("Tiến độ thanh toán gồm đợt đặt cọc và đợt thanh toán sau nghiệm thu. Chi tiết từng đợt được ghi trong bảng tiến độ thanh toán theo thỏa thuận. Bên thuê xác nhận hợp đồng qua tài khoản trên website.");
+        if (terms.NonPaymentForfeiture) body.AppendLine(rental.CropFlexVnd > 0 ? NonPaymentClause : RentalNonPaymentClause);
         body.AppendLine().AppendLine("ĐIỀU 4. QUYỀN SỬ DỤNG IoT, UAV VÀ DỮ LIỆU");
         if (terms.VideoPolicyVersion == RentalTermsVersion.FirstWeekVideoPolicy)
         {

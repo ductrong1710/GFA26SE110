@@ -8,7 +8,6 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FarmMonitoring.Application.Features.Consultations;
-using FarmMonitoring.Application.Features.CropFlex;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
@@ -94,6 +93,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
     [Theory]
     [InlineData("Paid")]
     [InlineData("PaidOnly")]
+    [InlineData("LegacyUnpaidCropFlex")]
     [InlineData("RecoverMissingCheckout")]
     [InlineData("RecoverLostCheckout")]
     [InlineData("RecoverUnconfiguredCheckout")]
@@ -165,7 +165,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             await db.SaveChangesAsync();
             reportId = report.Id;
             proposal.SourceReportId = reportId;
-            if (outcome.StartsWith("Recover", StringComparison.Ordinal))
+            if (outcome == "LegacyUnpaidCropFlex" || outcome.StartsWith("Recover", StringComparison.Ordinal))
             {
                 proposal.PlanConfirmedAt = now.AddMinutes(-5);
                 proposal.PlanConfirmedByUserId = adminId;
@@ -194,11 +194,27 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             await db.SaveChangesAsync();
             holdId = hold.Id;
             var policyId = await db.Set<RentalDepositPolicyVersion>().Where(x => x.Id == 1).Select(x => x.Id).SingleAsync();
+            var legacyFee = outcome == "LegacyUnpaidCropFlex" ? 16500 : 0;
             db.Add(new RentalDeposit { HoldId = hold.Id, PolicyVersionId = policyId, RateBps = 3000, RentalVnd = 165000,
-                CropFlexFeeVnd = 16500, DepositVnd = 49500, InitialPaymentVnd = 66000, RemainingVnd = 115500, CreatedAt = now });
+                CropFlexFeeVnd = legacyFee, DepositVnd = 49500, InitialPaymentVnd = 49500 + legacyFee, RemainingVnd = 115500, CreatedAt = now });
             await db.SaveChangesAsync();
         }
         await CheckStock(0);
+        if (outcome == "LegacyUnpaidCropFlex")
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var repository = scope.ServiceProvider.GetRequiredService<ConsultationRepository>();
+            var legacyProvider = new AdjustedCheckoutProvider();
+            var checkout = new PayOsService(repository, legacyProvider, new Actor(adminId), TimeProvider.System);
+            await repository.RecoverRentalDepositsAsync(checkout, legacyProvider, now.AddMinutes(5), default);
+            await Assert.ThrowsAsync<FarmMonitoring.Application.Common.ConflictException>(() =>
+                checkout.CheckoutRentalDepositAsync(consultationId, proposalId, default));
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(0, legacyProvider.Creates);
+            Assert.False(await db.Set<PayOsTransaction>().AnyAsync(x => x.RentalProposalId == proposalId));
+            Assert.Equal(66_000, await db.Set<RentalDeposit>().Where(x => x.HoldId == holdId).Select(x => x.InitialPaymentVnd).SingleAsync());
+            return;
+        }
         if (outcome.StartsWith("Recover", StringComparison.Ordinal))
         {
             var checkoutProvider = new AdjustedCheckoutProvider
@@ -298,7 +314,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             var history = await db.Set<ConsultationHistory>().SingleAsync(x => x.ConsultationId == consultationId && x.Action == ConsultationAction.RENTAL_CANCELLED);
             Assert.Equal(adminId, history.UserId);
             Assert.Contains(cancel.Reason!, history.Notes);
-            Assert.Equal(66000, await db.Set<RentalDeposit>().Where(x => x.HoldId == holdId).Select(x => x.InitialPaymentVnd).SingleAsync());
+            Assert.Equal(49500, await db.Set<RentalDeposit>().Where(x => x.HoldId == holdId).Select(x => x.InitialPaymentVnd).SingleAsync());
             await Assert.ThrowsAsync<FarmMonitoring.Application.Common.ConflictException>(Checkout);
             await Assert.ThrowsAsync<FarmMonitoring.Application.Common.ConflictException>(Resume);
         }
@@ -327,7 +343,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             Assert.Equal(ConsultationStatus.IN_PROGRESS, await db.Consultations.Where(x => x.Id == consultationId).Select(x => x.Status).SingleAsync());
             Assert.Equal(OnlineReportStatus.Approved, await db.Set<OnlineConsultationReport>().Where(x => x.Id == reportId).Select(x => x.Status).SingleAsync());
             Assert.Equal(RentalStockHoldStatus.Released, await db.Set<RentalStockHold>().Where(x => x.Id == holdId).Select(x => x.Status).SingleAsync());
-            Assert.Equal(66000, await db.Set<RentalDeposit>().Where(x => x.HoldId == holdId).Select(x => x.InitialPaymentVnd).SingleAsync());
+            Assert.Equal(49500, await db.Set<RentalDeposit>().Where(x => x.HoldId == holdId).Select(x => x.InitialPaymentVnd).SingleAsync());
             await CheckStock(1);
             return adjustment;
         }
@@ -362,7 +378,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             await using var readScope = factory.Services.CreateAsyncScope();
             var overview = await readScope.ServiceProvider.GetRequiredService<IProposalRepository>()
                 .GetDepositOverviewAsync(proposalId, default);
-            Assert.Equal(new RentalDepositOverview("Temporary", "PENDING", 3000, 165000, 16500, 49500, 66000, 115500), overview);
+            Assert.Equal(new RentalDepositOverview("Temporary", "PENDING", 3000, 165000, 0, 49500, 49500, 115500), overview);
             var details = await readScope.ServiceProvider.GetRequiredService<IProposalRepository>()
                 .GetRentalPaymentDetailsAsync(proposalId, default);
             Assert.Equal(overview, details.DepositOverview);
@@ -440,7 +456,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             }
         }
 
-        var callback = new PayOsVerifiedWebhook(true, "00", orderCode, 66000, link, "provider-reference",
+        var callback = new PayOsVerifiedWebhook(true, "00", orderCode, 49500, link, "provider-reference",
             now.AddMinutes(2).AddHours(7).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
         async Task RunDeadline(DateTimeOffset at)
         {
@@ -653,7 +669,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             {
                 var newDeposit = await verify.Set<RentalDeposit>().SingleAsync(x => x.HoldId == holds[0].Id);
                 Assert.Equal(3000, newDeposit.RateBps);
-                Assert.Equal(66000, newDeposit.InitialPaymentVnd);
+                Assert.Equal(49500, newDeposit.InitialPaymentVnd);
                 Assert.Equal(RentalStockHoldStatus.Temporary, holds[0].Status);
                 Assert.Equal(outcome == "ResumeError" ? "RECONCILIATION_REQUIRED" : "PENDING", orders[2].Status);
                 Assert.Null(orders[2].RentalReminderAt);
@@ -740,7 +756,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             Assert.Equal(ConsultationStatus.IN_PROGRESS, await db.Consultations.Where(x => x.Id == consultationId).Select(x => x.Status).SingleAsync());
             var proposal = await db.DeviceProposals.SingleAsync(x => x.Id == proposalId);
             Assert.Equal("[]", proposal.ApprovedRentalZonesJson);
-            Assert.Equal(66000, await db.Set<RentalDeposit>().Where(x => x.HoldId == holdId).Select(x => x.InitialPaymentVnd).SingleAsync());
+            Assert.Equal(49500, await db.Set<RentalDeposit>().Where(x => x.HoldId == holdId).Select(x => x.InitialPaymentVnd).SingleAsync());
             Assert.Equal(releaseExpected ? ProposalStatus.WAITING_CUSTOMER_RESPONSE : ProposalStatus.WAITING_DEPOSIT, proposal.Status);
             Assert.Equal(releaseExpected ? "EXPIRED" : "RECONCILIATION_REQUIRED", await db.Set<PayOsTransaction>()
                 .Where(x => x.OrderCode == orderCode).Select(x => x.Status).SingleAsync());
@@ -847,7 +863,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         public Task<PayOsLinkResult> CreatePaymentLinkAsync(long orderCode, long amountVnd, string description,
             string publicStatusToken, DateTimeOffset expiresAt, CancellationToken ct)
         {
-            Assert.Equal(66000, amountVnd);
+            Assert.Equal(49500, amountVnd);
             Creates++;
             if (Creates == 2) OrderCode = orderCode;
             if (Creates > 2 && !FailNew)
@@ -858,9 +874,9 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         public Task<PayOsProviderStatus> GetPaymentStatusAsync(long orderCode, CancellationToken ct) =>
             Task.FromResult(orderCode == OrderCode
                 ? Outcome == "Timeout" ? throw new TimeoutException() :
-                    new PayOsProviderStatus(Outcome == "WrongAmount" ? "Expired" : Outcome, Outcome == "Paid" ? 66000 : 0,
-                        LinkId, "", PaidAt, orderCode, Outcome == "WrongAmount" ? 66001 : 66000, Url)
-                : new PayOsProviderStatus("Failed", 0, "", "", "", orderCode, 66000));
+                    new PayOsProviderStatus(Outcome == "WrongAmount" ? "Expired" : Outcome, Outcome == "Paid" ? 49500 : 0,
+                        LinkId, "", PaidAt, orderCode, Outcome == "WrongAmount" ? 49501 : 49500, Url)
+                : new PayOsProviderStatus("Failed", 0, "", "", "", orderCode, 49500));
 
         public Task<PayOsVerifiedWebhook> VerifyWebhookAsync(string rawJson, CancellationToken ct) =>
             throw new NotSupportedException();
@@ -971,7 +987,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         Assert.Equal(sent.Recipient, message.Recipient);
         Assert.Contains(checkout.CheckoutUrl, message.Body);
         Assert.Contains("Thanh toán đặt cọc", message.HtmlBody);
-        foreach (var fragment in new[] { "165.000 VNĐ", "30%", "49.500 VNĐ", "16.500 VNĐ", "66.000 VNĐ", "115.500 VNĐ", "giờ Việt Nam" })
+        foreach (var fragment in new[] { "165.000 VNĐ", "30%", "49.500 VNĐ", "115.500 VNĐ", "giờ Việt Nam" })
             Assert.Contains(fragment, message.Body);
 
         sender.Deliver = () => throw new SmtpException(SmtpStatusCode.MailboxUnavailable, "secret-transport-detail");
@@ -1143,8 +1159,6 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         var source = JsonSerializer.Deserialize<OnlineReportContent>(reports[0].ContentJson, options)!;
         var draft = JsonSerializer.Deserialize<OnlineReportContent>(reports[1].ContentJson, options)!;
         Assert.Equal(1, draft.DraftStep);
-        using var cropFlex = await engineer.GetAsync(path + "/crop-flex-policy");
-        Assert.True(cropFlex.IsSuccessStatusCode, await cropFlex.Content.ReadAsStringAsync());
         Assert.Equal(source.Zones.Select(x => x.Key), draft.Zones.Select(x => x.Key));
         Assert.Equal(source.Images!.Single().DataBase64, draft.Images!.Single().DataBase64);
         Assert.Equal(JsonSerializer.Serialize(source.Boundary), JsonSerializer.Serialize(draft.Boundary));
@@ -1190,13 +1204,10 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         var extra = new InventoryDevice { ProductId = typeId, DeviceCode = Guid.NewGuid().ToString("N"), Status = InventoryDeviceStatus.Available };
         db.Add(new StockImport { ActorId = adminId, CreatedAt = DateTimeOffset.UtcNow, Devices = [extra] });
         await db.SaveChangesAsync();
-        var cropFlex = (await engineer.GetFromJsonAsync<JsonElement>(basePath + "/crop-flex-policy")).GetProperty("data");
-        var policyVersion = cropFlex.GetProperty("policyVersionId").GetInt32();
-
         async Task<int> Confirm(int v, decimal price, int priceVersion)
         {
             var item = new OnlineReportDeviceRecommendation(product.Id, 1, null, PriceRevision: priceVersion, MonthlyRentVnd: price);
-            var content = draft with { Zones = [draft.Zones[0] with { DeviceRecommendations = [item], CropFlex = new("STANDARD", policyVersion) },
+            var content = draft with { Zones = [draft.Zones[0] with { DeviceRecommendations = [item] },
                 draft.Zones[1] with { DeviceRecommendations = [item] }] };
             using var response = await engineer.PutAsJsonAsync(path + "/draft", new SaveOnlineReport(v, content, 0, true));
             Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
@@ -1218,26 +1229,6 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             using var response = await engineer.PostAsJsonAsync(path + "/submit", new OnlineReportVersion(v, 0));
             Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
             return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("version").GetInt32();
-        }
-
-        if (outcome == "AdjustDraftAgain")
-        {
-            const string policyPath = "/api/admin/crop-flex-policies/current";
-            var currentPolicy = (await admin.GetFromJsonAsync<JsonElement>(policyPath))
-                .GetProperty("data").Deserialize<CropFlexPolicy>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-            var packages = currentPolicy.Packages;
-            using var changed = await admin.PutAsJsonAsync(policyPath, new UpdateCropFlexPolicy(currentPolicy.Id,
-                packages.Basic, packages.Standard with { PackageRateBps = packages.Standard.PackageRateBps + 1 },
-                packages.Premium, "B06.7 isolated policy change"));
-            Assert.True(changed.IsSuccessStatusCode, await changed.Content.ReadAsStringAsync());
-            policyVersion = (await changed.Content.ReadFromJsonAsync<JsonElement>())
-                .GetProperty("data").GetProperty("id").GetInt32();
-            Assert.NotEqual(currentPolicy.Id, policyVersion);
-
-            using var stalePolicy = await engineer.PostAsJsonAsync(path + "/submit", new OnlineReportVersion(version, 0));
-            Assert.Equal(HttpStatusCode.Conflict, stalePolicy.StatusCode);
-            Assert.Equal(1, await db.DeviceProposals.CountAsync(x => x.ConsultationId == id));
-            version = await Confirm(version, 31000, product.Revision);
         }
 
         Assert.Equal(baselineWorkload + 1, await workload());
@@ -1292,7 +1283,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
         Assert.Equal(310000, deposit.RentalVnd);
         Assert.Equal(rate, deposit.RateBps);
         Assert.Equal((long)Math.Round(deposit.RentalVnd * rate / 10000m, MidpointRounding.AwayFromZero), deposit.DepositVnd);
-        Assert.True(deposit.CropFlexFeeVnd > 0);
+        Assert.Equal(0, deposit.CropFlexFeeVnd);
         Assert.Equal(deposit.DepositVnd + deposit.CropFlexFeeVnd, deposit.InitialPaymentVnd);
         Assert.Null(hold.ExpiresAt);
         Assert.False(await db.Set<PayOsTransaction>().AnyAsync(x => x.RentalProposalId == current.Id));
@@ -1350,13 +1341,6 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             product.EstimatedMonthlyRentVnd = 95000;
             product.Revision++;
             await db.SaveChangesAsync();
-            var policyUrl = "/api/admin/crop-flex-policies/current";
-            var policy = (await admin.GetFromJsonAsync<JsonElement>(policyUrl)).GetProperty("data")
-                .Deserialize<CropFlexPolicy>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-            using var cropChanged = await admin.PutAsJsonAsync(policyUrl, new UpdateCropFlexPolicy(policy.Id, policy.Packages.Basic,
-                policy.Packages.Standard with { PackageRateBps = policy.Packages.Standard.PackageRateBps + 1 },
-                policy.Packages.Premium, "B06.7.1 snapshot exercise"));
-            Assert.True(cropChanged.IsSuccessStatusCode, await cropChanged.Content.ReadAsStringAsync());
             using var rateChanged = await admin.PutAsJsonAsync("/api/admin/rental-deposit-policies/current",
                 new UpdateRentalDepositPolicy(policyId, rate == 4000 ? 4500 : 4000, "B06.7.1 snapshot exercise"));
             Assert.True(rateChanged.IsSuccessStatusCode, await rateChanged.Content.ReadAsStringAsync());
@@ -1545,7 +1529,7 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             Assert.Equal(before, await DownstreamCounts());
             return;
         }
-        var webhook = JsonSerializer.Serialize(new PayOsVerifiedWebhook(true, "00", previous.OrderCode, 66000,
+        var webhook = JsonSerializer.Serialize(new PayOsVerifiedWebhook(true, "00", previous.OrderCode, 49500,
             previous.PaymentLinkId, "late-proof", DateTimeOffset.UtcNow.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)));
         await lateService.WebhookAsync(webhook, default);
         Assert.Equal(ProposalStatus.SUPERSEDED, await db.DeviceProposals.Where(x => x.Id == proposals[0].Id).Select(x => x.Status).SingleAsync());

@@ -14,6 +14,16 @@ Baseline của bản đặc tả trước đợt rà soát này là Backend `da5
 
 **Vai trò và thuật ngữ.** Admin điều phối và duyệt hồ sơ. AE là kỹ sư nông nghiệp. KTV thực hiện công tác kỹ thuật. FarmOwner là chủ vườn có tài khoản. Farm là vườn, Zone là vùng trong vườn. SKU là mã loại thiết bị, serial nhận diện từng thiết bị. Giữ kho dành trước số lượng, còn xuất kho chỉ định serial. Snapshot là dữ liệu được chốt tại một thời điểm và giữ để đối chiếu.
 
+
+### Ngừng bán CropFlex
+
+1. AE mở báo cáo đang xử lý, chọn thiết bị theo SKU, số lượng, Zone và kỳ thuê. Hệ thống bỏ lựa chọn gói cũ khi lưu hoặc gửi nháp, gồm cả Zone chỉnh sửa dở.
+2. Admin duyệt báo cáo để giữ kho và thu cọc theo tỷ lệ hiện hành. Với báo cáo đã gửi trước đây có gói, Admin trả về để AE gửi lại. Nếu phương án đã duyệt chưa có giao dịch, Admin đối soát và yêu cầu điều chỉnh theo luồng thuê hiện có. Hệ thống giữ bản cũ và chặn tạo link mới theo phí gói.
+3. FarmOwner tiếp tục lắp đặt và nghiệm thu theo phạm vi thuê. Đối với mở Zone, Owner từ chối báo giá dự kiến cũ có gói để Admin lập lại. Nếu Zone đã lắp, Owner lập báo giá chính thức chỉ gồm tiền thuê rồi xác nhận đúng phiên bản mới. Báo giá có giao dịch đang xử lý phải đối soát trước khi lập lại.
+4. Giao dịch PayOS đã phát hành và hồ sơ đã thu tiền tiếp tục theo snapshot gốc. Hợp đồng, quyền mua trước đây và lịch sử hỗ trợ được giữ. Mẫu điều khoản mặc định mới chỉ mô tả thuê và chuyển đổi cây. Phiên bản điều khoản do Admin đã lưu tiếp tục theo cấu hình đã ban hành.
+
+**TESTED trên PostgreSQL cô lập và PayOS mock.** Hai nhánh B13 kiểm tra mở Zone, lắp đặt, nghiệm thu và thanh toán chỉ tiền thuê. `CropFlexPolicyTests` kiểm tra endpoint đã rút. `OnlineConsultationReportTests` kiểm tra báo cáo có dữ liệu gói cũ vẫn gửi với phạm vi thuê. `PayOsRentalDepositTests` kiểm tra chặn tạo link mới có phí gói. `CropConversionMigrationTests` bao phủ chuyển đổi cây với và không có quyền đã mua. Giao dịch PayOS và thiết bị trên môi trường vận hành vẫn UNVERIFIED.
+
 ## Hành trình vận hành từ nhu cầu thuê đến thu hồi
 
 Các liên kết dưới đây theo thứ tự bàn giao giữa khách hàng, Admin, AE, KTV và hệ thống. Bước 06–07 là một quyết định duyệt và giữ kho nguyên tử, còn gọi PayOS ở bước 08 diễn ra sau commit. Bước 19 và 20 độc lập về nghiệp vụ. Báo cáo có thể được duyệt khi KTV đang về, còn tồn khả dụng chỉ cập nhật khi xác nhận về trụ sở. Các bước 24–27 là những nhánh có thể phát sinh trong kỳ thuê, mỗi nhánh có điều kiện riêng.
@@ -57,7 +67,7 @@ Danh sách dưới đây dẫn đến quy trình chi tiết nằm trong từng U
 |---|---|---|
 | Danh mục, SKU, DriverCode, board profile, serial | Admin quản lý catalog/kho, AE chọn SKU ở bước 05, KTV chọn serial ở 14 và xác nhận chân/channel ở 16 | Giá nhập tách giá thuê. Driver thuộc SKU, chân thuộc board, channel là phép đo, serial là thiết bị vật lý. Thêm serial không tự tạo sản phẩm công khai. Excel ba sheet có tải mẫu, xem trước và xác nhận. |
 | Số khả dụng, hold và cấp serial | Kiểm nguyên tử ở bước 07, dùng lại hold khi duyệt lượng bước 13, di chuyển serial khi xuất bước 14 | Không trừ hai lần khi xuất hoặc kích hoạt. Trả chỉ theo mốc thực thu ở 19 hoặc thu hồi thực tế ở 29 |
-| Bảng giá, chính sách và báo giá | AE dùng tuyến OSRM một chiều và giá/chi phí phù hợp, Backend chụp giá và tỷ lệ khi chốt | Lịch dùng cả hai chiều. Tiền cọc tính trên thuê, phí CropFlex thanh toán đủ trong đợt đầu. Phiên bản báo giá cũ và PDF đã ký giữ nguyên |
+| Bảng giá, chính sách và báo giá | AE dùng tuyến OSRM một chiều và giá/chi phí phù hợp, Backend chụp giá và tỷ lệ khi chốt | Lịch dùng cả hai chiều. Tiền cọc phương án mới chỉ tính trên tiền thuê. Phiên bản báo giá cũ và PDF đã ký giữ nguyên |
 | Tài khoản và scope | Lead công khai hoặc của Owner, Admin liên kết chủ ở bước 09, AE/KTV theo nhiệm vụ được giao | Phân biệt quyền vào hồ sơ và quyền vận hành. Thao tác ngoài hồ sơ không được tiến hành dù đã biết ID hoặc URL |
 | Lịch và mốc thực tế | Admin/AE/KTV dùng thời gian chuẩn bị, đi/về và làm việc; từ bước 03 hoặc 12 tới khi về | Một chuyến onsite một ngày. Chuyến qua đêm vẫn giữ khóa. Báo cáo và kho là hai mốc riêng |
 | PayOS và lịch sử checkout | Tách phí khảo sát, cọc và số dư. Mỗi giao dịch lưu order, kết quả, mốc hết hạn và chứng từ | Đối soát trước cấp lại hoặc hủy. Không nhầm redirect với thanh toán. Webhook lặp không lặp giao dịch |
@@ -605,7 +615,7 @@ Xung đột revision thì tải lại bản khảo sát trước khi lưu. Khi o
 
 ##### Thông tin đầu vào
 
-SKU, số lượng, Zone, kỳ thuê và giá snapshot theo từng dòng; tuyến một chiều để tính phí đi và kỳ/gói CropFlex nếu chọn.
+SKU, số lượng, Zone, kỳ thuê và giá snapshot theo từng dòng; tuyến một chiều để tính phí đi và kỳ thuê.
 
 ##### Trình tự thao tác
 
@@ -633,7 +643,7 @@ Phân biệt giá dự kiến và số tiền snapshot được chốt cùng lư
 
 ##### Kết quả và bàn giao
 
-**Điểm vào và thao tác.** AE chọn SKU và lượng theo từng Zone, kỳ thuê, vị trí dự kiến, CropFlex nếu có. Dùng danh mục và năng lực DriverCode để xem khả năng bố trí.
+**Điểm vào và thao tác.** AE chọn SKU và lượng theo từng Zone, kỳ thuê, vị trí dự kiến. Dùng danh mục và năng lực DriverCode để xem khả năng bố trí.
 
 **Dữ liệu, trạng thái và bàn giao.** Tính thành tiền từ giá và kỳ thuê từng dòng, lưu báo cáo/giá theo phiên bản. Hồ sơ nháp chưa giữ kho. Gửi Admin xem ở bước 06.
 
@@ -936,7 +946,7 @@ Xem từng ngoại lệ ở [bước giữ kho](#buoc-07) và [bước thanh to�
 
 #### MF01-BR-007 · Quy tắc và chuyển trạng thái
 
-Cọc = tiền thuê × tỷ lệ snapshot, làm tròn VNĐ midpoint away from zero; đợt đầu cộng 100% phí CropFlex. Mặc định 30%, cấu hình 0,01–100%; nhắc trước 12 giờ theo hạn thực tế, mặc định 48 giờ.
+Cọc = tiền thuê × tỷ lệ snapshot, làm tròn VNĐ midpoint away from zero; đợt đầu của phương án mới chỉ thu tiền cọc. Mặc định 30%, cấu hình 0,01–100%; nhắc trước 12 giờ theo hạn thực tế, mặc định 48 giờ.
 
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|
@@ -2535,6 +2545,8 @@ Kích hoạt áp dụng theo phạm vi hợp đồng đã nghiệm thu và thanh
 
 ### MF01-UC-023 · CropFlex và chuyển đổi cây
 
+**Cập nhật phạm vi · IMPLEMENTED.** Việc bán CropFlex đã kết thúc. Quy trình và công thức đăng ký bên dưới mô tả hồ sơ lịch sử. FarmOwner tiếp tục gửi yêu cầu chuyển đổi cây cho Zone đang thuê. Hạn mức chỉ được áp dụng cho quyền lợi đã thanh toán từ trước. Zone không có quyền này vẫn có thể chuyển đổi cây và thanh toán thiết bị hoặc công tác theo quyết toán.
+
 **Phân loại** IMPLEMENTED / TESTED cho hai nhánh B9.5 Phase 2. UNVERIFIED trên phần cứng thật.\
 **Tác nhân chính và phối hợp** FarmOwner/AE/Admin/KTV\
 **Mục đích, trigger và tiền điều kiện** Farm/Zone hợp lệ, chính sách/gói được chụp.\
@@ -2759,7 +2771,7 @@ Sau nghiệm thu, lập phí thuê theo kỳ Zone còn lại từ thông tin đ�
 **Phân loại** PARTIALLY_IMPLEMENTED\
 **Tác nhân chính và phối hợp** FarmOwner/AE/Admin/KTV\
 **Mục đích, trigger và tiền điều kiện** Farm hiện có đủ điều kiện.\
-**Dữ liệu đầu vào** Ranh mới, thời hạn, cấu hình và SKU, CropFlex nếu chọn.\
+**Dữ liệu đầu vào** Ranh mới, thời hạn, cấu hình và SKU.\
 **Kết quả và điều kiện kết thúc** Báo giá → lắp → nghiệm thu → công bố đủ điều kiện.
 
 <a id="buoc-25"></a>
@@ -2770,7 +2782,7 @@ Sau nghiệm thu, lập phí thuê theo kỳ Zone còn lại từ thông tin đ�
 
 ##### Thông tin đầu vào
 
-Ranh giới, giá, thời hạn, thiết bị, CropFlex nếu chọn và dữ liệu khảo sát AE.
+Ranh giới, giá, thời hạn, thiết bị và dữ liệu khảo sát AE.
 
 ##### Trình tự thao tác
 

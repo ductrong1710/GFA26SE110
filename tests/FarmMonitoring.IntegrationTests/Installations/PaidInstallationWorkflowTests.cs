@@ -1413,12 +1413,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             new { channel = "ONLINE", expectedRevision = 0 }));
         var processingVersion = processing.GetProperty("processingVersion").GetInt32();
         var item = await OnlineConsultationReportTests.ImportTestProduct(admin, verifying ? 2 : 1);
-        var policy = await ReadAsync(await engineer.GetAsync(lead + "/crop-flex-policy"));
         var newShape = new BoundaryPolygon("Polygon", [[[105.81, 9.81], [105.84, 9.81], [105.84, 9.84], [105.81, 9.84], [105.81, 9.81]]]);
         var wrongShape = new BoundaryPolygon("Polygon", [[[104, 9], [107, 9], [107, 11], [104, 11], [104, 9]]]);
         var zone = new OnlineReportZone(Guid.NewGuid(), request.ZoneName, "Mít", 1, null, null, null, null, "GRID",
-            null, null, null, null, null, null, null, "UNVERIFIED", newShape, DeviceRecommendations: [item], RentalMonths: 0,
-            CropFlex: new("STANDARD", policy.GetProperty("policyVersionId").GetInt32()));
+            null, null, null, null, null, null, null, "UNVERIFIED", newShape, DeviceRecommendations: [item], RentalMonths: 0);
         var content = OnlineConsultationReportTests.CompleteFixture(new OnlineReportContent("Không sử dụng tên nhập tay",
             "", 1, "ha", "Mít", null, null, null, "CUSTOMER", null, null, null, [zone]));
         using var invalidBoundary = await engineer.PutAsJsonAsync(reportPath + "/draft",
@@ -1441,7 +1439,9 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(RentalStockHoldStatus.Temporary, hold.Status);
         Assert.Equal(TimeSpan.FromHours(48), hold.ExpiresAt - hold.CreatedAt);
         Assert.False(await db.Set<PayOsTransaction>().AnyAsync(x => x.RentalProposalId == proposalId));
-        Assert.True(estimate.GetProperty("snapshot").GetProperty("cropFlex").GetProperty("enrollmentFeeVnd").GetInt64() > 0);
+        Assert.Equal(JsonValueKind.Null, estimate.GetProperty("snapshot").GetProperty("cropFlex").ValueKind);
+        Assert.Equal(estimate.GetProperty("snapshot").GetProperty("term").GetProperty("price").GetProperty("amountVnd").GetInt64(),
+            estimate.GetProperty("amountVnd").GetInt64());
         var agree = new { version = estimate.GetProperty("version").GetInt32(), sha256 = estimate.GetProperty("sha256").GetString(), accepted = true };
         Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(viewPath + "/estimate/decision", agree with { version = -1 })).StatusCode);
         var decisions = await Task.WhenAll(owner.PostAsJsonAsync(viewPath + "/estimate/decision", agree),
@@ -2439,14 +2439,15 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(4000, forty.GetProperty("rateBps").GetInt32());
         var b = await ConfirmQuote("B", 0);
         var flex = await ConfirmQuote("CropFlex", 429000);
-        Assert.Equal(4, provider.Creates);
+        using var retiredCheckout = await admin.PostAsync(flex.Path + "/deposit-payment", null);
+        Assert.Equal(HttpStatusCode.Conflict, retiredCheckout.StatusCode);
+        Assert.Equal(3, provider.Creates);
 
         foreach (var (name, plan, rate, deposit, remaining, fee) in new[]
         {
             ("A", a, 3000, 6687000L, 15603000L, 0L),
             ("Rate35", middle, 3500, 7801500L, 14488500L, 0L),
-            ("B", b, 4000, 8916000L, 13374000L, 0L),
-            ("CropFlex", flex, 4000, 8916000L, 13374000L, 429000L)
+            ("B", b, 4000, 8916000L, 13374000L, 0L)
         })
         {
             var quote = await ReadAsync(await admin.GetAsync(plan.Path));

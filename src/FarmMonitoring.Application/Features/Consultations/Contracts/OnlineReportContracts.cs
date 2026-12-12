@@ -45,17 +45,12 @@ public sealed record OnlineReportZone(Guid Key, string Name, string? Crop, decim
     FieldBoundaryClosure? FieldClosure = null, string? BoundaryMethod = null,
     ZoneCropFlexChoice? CropFlex = null, ZoneCropFlexSnapshot? CropFlexSnapshot = null, string[]? VerifiedChecks = null);
 
-public sealed record ReportCropFlexPolicy(int PolicyVersionId, string PolicyVersionCode, DateTimeOffset EffectiveAt,
-    CropFlexTerms Basic, CropFlexTerms Standard, CropFlexTerms Premium);
-
 public sealed record ZoneCropFlexChoice(string PackageCode, int? PolicyVersionId = null, string? PolicyVersionCode = null,
     CropFlexTerms? PreviewTerms = null);
 
 public sealed record ZoneCropFlexSnapshot(string PackageCode, int? PolicyVersionId, string? PolicyVersionCode,
     int PackageRateBps, int SupportRateBps, int SupportMultiplier, long RentalBaseVnd,
     long EnrollmentFeeVnd, long SupportLimitVnd, long ZoneTotalVnd);
-
-public sealed class CropFlexVersionConflict() : Exception("Chính sách CropFlex đã thay đổi. Vui lòng đối chiếu và xác nhận lại.");
 
 public sealed record OnlineReportDeviceRecommendation(int? PublicContentId, int Quantity, string? InstallationLocation,
     string? ProductName = null, int? PriceRevision = null, decimal? MonthlyRentVnd = null, string? Sku = null,

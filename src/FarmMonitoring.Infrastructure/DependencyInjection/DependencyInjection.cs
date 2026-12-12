@@ -1,7 +1,6 @@
 using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Features.Auth;
 using FarmMonitoring.Application.Features.TechnicalFees;
-using FarmMonitoring.Application.Features.CropFlex;
 using FarmMonitoring.Application.Features.PublicInformation;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Application.Features.CropSeasons;
@@ -65,8 +64,6 @@ public static class DependencyInjection
         services.AddScoped<ITravelFeePolicies, TravelFeePolicyRepository>();
         services.AddScoped<ITechnicalFeePolicies, TechnicalFeePolicyRepository>();
         services.AddScoped<IRentalDepositPolicies, RentalDepositPolicyRepository>();
-        services.AddScoped<CropFlexPolicyRepository>();
-        services.AddScoped<ICropFlexPolicies>(provider => provider.GetRequiredService<CropFlexPolicyRepository>());
         services.AddScoped<IConsultationRepository>(provider => provider.GetRequiredService<ConsultationRepository>());
         services.AddHostedService<ConsultationAssignmentWorker>();
         services.AddScoped<IProposalRepository, ProposalRepository>();

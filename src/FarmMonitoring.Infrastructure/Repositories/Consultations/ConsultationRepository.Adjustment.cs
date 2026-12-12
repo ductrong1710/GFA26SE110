@@ -1,7 +1,6 @@
 using System.Text.Json;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
-using FarmMonitoring.Application.Features.CropFlex;
 using FarmMonitoring.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -48,10 +47,7 @@ public sealed partial class ConsultationRepository
         if (latest.Id != source.Id) throw new ConflictException("Báo cáo nguồn không còn là phiên bản mới nhất.");
         var original = ReadContent(source);
         var content = original with { DraftStep = 1, DraftSavedAt = now, DraftEditor = null, RentalPricesConfirmed = false,
-            Zones = original.Zones.Select(zone => zone.CropFlexSnapshot is not { } snapshot ? zone :
-                zone with { CropFlexSnapshot = null, CropFlex = new(snapshot.PackageCode, snapshot.PolicyVersionId,
-                    snapshot.PolicyVersionCode, snapshot.PackageCode == "NONE" ? null :
-                        new CropFlexTerms(snapshot.PackageRateBps, snapshot.SupportRateBps, snapshot.SupportMultiplier)) }).ToArray() };
+            Zones = original.Zones.Select(zone => zone with { CropFlex = null, CropFlexSnapshot = null }).ToArray() };
         var draft = new OnlineConsultationReport { ConsultationId = lead.Id, EngineerId = engineerId,
             Revision = latest.Revision + 1, Version = latest.Version + 1, Status = OnlineReportStatus.Draft,
             CreatedAt = now, ContentJson = JsonSerializer.Serialize(content, ReportJson) };
@@ -87,9 +83,6 @@ public sealed partial class ConsultationRepository
                                  type.DeploymentRole, type.DriverCode, type.SensorBoardCode))
                              .ToDictionaryAsync(x => x.PublicContentId!.Value, ct);
         var zones = new List<OnlineReportZone>();
-        var previewPolicy = draft.Zones.Where((zone, index) => zone.CropFlex is { PackageCode: not "NONE" } &&
-            zone.CropFlex.PackageCode != previous.Zones[index].CropFlex?.PackageCode).Any()
-            ? await cropFlexPolicies.CurrentAsync(ct) : null;
         foreach (var (zone, index) in draft.Zones.Select((zone, index) => (zone, index)))
         {
             var oldZone = previous.Zones[index];
@@ -109,13 +102,8 @@ public sealed partial class ConsultationRepository
                 recommendations.Add((old ?? supplied!) with { Quantity = item.Quantity });
             }
             var rate = recommendations.Sum(item => (item.MonthlyRentVnd ?? 0) * item.Quantity);
-            var cropFlex = oldZone.CropFlex?.PackageCode == zone.CropFlex?.PackageCode ? oldZone.CropFlex :
-                zone.CropFlex is not { } choice ? null : choice.PackageCode == "NONE" ? new("NONE") :
-                    new ZoneCropFlexChoice(choice.PackageCode, previewPolicy!.Id, previewPolicy.VersionCode,
-                        choice.PackageCode switch { "BASIC" => previewPolicy.Packages.Basic,
-                            "STANDARD" => previewPolicy.Packages.Standard, _ => previewPolicy.Packages.Premium });
             zones.Add(source.Zones[index] with { DeviceRecommendations = recommendations.ToArray(), RentalMonths = zone.RentalMonths,
-                CropFlex = cropFlex, CropFlexSnapshot = null, MonthlyRentalTotalVnd = rate,
+                CropFlex = null, CropFlexSnapshot = null, MonthlyRentalTotalVnd = rate,
                 EstimatedRentalTotalVnd = zone.RentalMonths is { } months ? rate * months : null });
         }
 
@@ -146,7 +134,6 @@ public sealed partial class ConsultationRepository
             throw new FluentValidation.ValidationException("Mỗi Zone cần có ít nhất một thiết bị thuê.");
 
         var confirmation = result with { Zones = result.Zones.Select((zone, index) => zone with {
-            CropFlex = draft.Zones[index].CropFlex,
             DeviceRecommendations = (zone.DeviceRecommendations ?? []).Select(item => {
                 var acknowledged = draft.Zones[index].DeviceRecommendations!.Single(x => x.PublicContentId == item.PublicContentId);
                 if (!acknowledged.PriceRevision.HasValue)
@@ -155,8 +142,7 @@ public sealed partial class ConsultationRepository
             }).ToArray()
         }).ToArray() };
         confirmation = await CaptureZoneRentalPlansAsync(confirmation, ct);
-        var checkedCropFlex = await CaptureCropFlexAsync(confirmation, ct);
-        return confirmation with { RentalPricesConfirmed = true, Zones = confirmation.Zones.Select((zone, index) =>
-            zone with { CropFlexSnapshot = checkedCropFlex.Zones[index].CropFlexSnapshot }).ToArray() };
+        SafeRentalAmount(confirmation.Zones.Sum(zone => zone.EstimatedRentalTotalVnd ?? 0), "toàn báo cáo");
+        return confirmation with { RentalPricesConfirmed = true };
     }
 }

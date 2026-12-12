@@ -1143,6 +1143,8 @@ Migration `20261126053721_SiteVisitPaymentTiming` thêm năm cột nullable cho 
 **SiteVisitPreparationDuration.** Migration bổ sung hai cột nullable vào site_visit_proposals: PreparationDurationSeconds (numeric) và PreparationReason (varchar 1000). Dữ liệu lịch sử và hạn giao dịch payos_transactions không đổi. Hẹn lại sau thanh toán tiếp tục sử dụng biên nhận từ revision cũ và không tạo thêm biên nhận.
 # Chính sách đặt cọc thuê thiết bị — 2026-11-30
 
+CropFlex sales retirement changes application behavior only. The `crop_flex_policy_versions` table, its seed and references, historical quote JSON, `rental_deposits.crop_flex_fee_vnd`, rental entitlements and `crop_flex_allocations` stay in place for previously issued payments, contracts and benefits. No DDL or backfill is required. New rent snapshots store zero package fee and new Zones have no purchased support limit.
+
 Migration `20261130070409_RentalDepositPolicies` bổ sung lịch sử `rental_deposit_policy_versions` và snapshot duy nhất theo hold trong `rental_deposits`; seed phiên bản đầu 30% (3000 bps). Cọc giữ phiên bản/tỷ lệ, tổng tiền thuê theo snapshot DeviceProposal đã duyệt, tổng phí CropFlex, tiền cọc, thanh toán lần đầu và phần còn lại. Không lưu hoặc thu hạn mức hỗ trợ CropFlex. Downgrade chặn khi đã có snapshot cọc. Migration cộng thêm từ schema 75; chưa áp dụng lên database dùng chung/UAV.
 
 Migration `20261130073609_RentalDepositPayOs` mở rộng `payos_transactions` với loại `SITE_VISIT` mặc định hoặc `RENTAL_DEPOSIT`, và FK tùy chọn tới phương án thuê/hold. Giao dịch lịch sử giữ loại SiteVisit khi migrate. Chỉ một giao dịch đang tạo/chờ/đối soát tồn tại trên mỗi proposal thuê. Downgrade chặn nếu đã có giao dịch đặt cọc.

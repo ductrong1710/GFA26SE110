@@ -11,7 +11,6 @@ public interface IOnlineReportRepository
     Task InitializeRentalHoldAsync(int consultationId, int proposalId, int actor, CancellationToken ct);
     Task MaterializeExistingApprovedRentalAsync(int consultationId, int reportId, int actor, CancellationToken ct);
     Task<OnlineReportResponse[]> ListAsync(int consultationId, int actor, CancellationToken ct, int? focusReportId = null);
-    Task<ReportCropFlexPolicy> CropFlexPolicyAsync(int consultationId, int actor, CancellationToken ct);
     Task<OnlineReportResponse> ChangeAsync(int consultationId, int actor, int expectedVersion, int? expectedProcessingVersion, OnlineReportContent? content,
         ReviewOnlineReport? review, Func<OnlineReportContent, OnlineReportContent>? submit, CancellationToken ct, bool confirmCurrentPrices = false);
 }
@@ -27,7 +26,6 @@ public sealed class OnlineReportService(IOnlineReportRepository repository, ICur
         repository.MaterializeExistingApprovedRentalAsync(id, reportId, Actor, ct);
 
     public Task<OnlineReportResponse[]> ListAsync(int id, CancellationToken ct, int? focusReportId = null) => repository.ListAsync(id, Actor, ct, focusReportId);
-    public Task<ReportCropFlexPolicy> CropFlexPolicyAsync(int id, CancellationToken ct) => repository.CropFlexPolicyAsync(id, Actor, ct);
     public async Task<OnlineReportResponse> SaveAsync(int id, SaveOnlineReport request, CancellationToken ct)
     {
         var isExpansion = await repository.IsZoneExpansionAsync(id, ct);
@@ -106,7 +104,7 @@ public sealed class OnlineReportService(IOnlineReportRepository repository, ICur
             foreach (var previous in zones)
                 if (BoundaryGeometry.InteriorsOverlap(shape, previous.Boundary))
                     throw new FluentValidation.ValidationException($"Khu vực {zone.Name} chồng lấn với {previous.Name}.");
-            zones.Add(ValidateCropFlex(zone) with { Name = zone.Name?.Trim() ?? "", Boundary = shape, PolygonAreaM2 = Area(shape), Monitoring = monitoring.Distinct().ToArray() });
+            zones.Add(WithoutCropFlex(zone) with { Name = zone.Name?.Trim() ?? "", Boundary = shape, PolygonAreaM2 = Area(shape), Monitoring = monitoring.Distinct().ToArray() });
         }
         if (zones.Select(z => z.Name).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Count() != zones.Count(z => z.Name.Length > 0))
             throw new FluentValidation.ValidationException("Tên khu vực trong cùng trang trại phải khác nhau.");
@@ -121,18 +119,12 @@ public sealed class OnlineReportService(IOnlineReportRepository repository, ICur
         return content with { FarmName = content.FarmName?.Trim() ?? "", Address = content.Address?.Trim() ?? "",
             Zones = zones.ToArray(), Boundary = boundary, PolygonAreaM2 = Area(boundary),
             Images = EvidenceImages.Encode(EvidenceImages.Decode(content.Images)), DraftEditor = submit || content.DraftEditor is not { } editor
-                ? null : editor with { Zone = editor.Zone is null ? null : ValidateCropFlex(editor.Zone),
-                    DrawingZone = editor.DrawingZone is null ? null : ValidateCropFlex(editor.DrawingZone) } };
+                ? null : editor with { Zone = editor.Zone is null ? null : WithoutCropFlex(editor.Zone),
+                    DrawingZone = editor.DrawingZone is null ? null : WithoutCropFlex(editor.DrawingZone) } };
     }
 
-    private static OnlineReportZone ValidateCropFlex(OnlineReportZone zone)
-    {
-        var choice = zone.CropFlex;
-        if (choice is not null && (choice.PackageCode is not ("NONE" or "BASIC" or "STANDARD" or "PREMIUM") ||
-            choice.PolicyVersionCode?.Length > 100 || choice.PreviewTerms is { IsValid: false }))
-            throw new FluentValidation.ValidationException([new("cropFlex", $"Gói CropFlex của khu vực {zone.Name} không hợp lệ.")]);
-        return zone with { CropFlexSnapshot = null, CropFlex = choice?.PackageCode == "NONE" ? new("NONE") : choice };
-    }
+    private static OnlineReportZone WithoutCropFlex(OnlineReportZone zone) =>
+        zone with { CropFlex = null, CropFlexSnapshot = null };
 
     private static void ValidateZoneRentalMonths(OnlineReportZone zone, int rentalPlanVersion)
     {
