@@ -232,13 +232,13 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         if (errors.Count > 0) throw new ValidationException(errors);
 
         var terms = input.Terms.Trim();
-        if (RentalTermsContent.ReadForPublication(terms) is null)
-            throw new ValidationException([new ValidationFailure("terms", "Đánh số điều khoản liên tục từ Điều 1, nhập tiêu đề và nội dung cho từng điều. Tỷ lệ thanh toán lấy từ phương án thuê.")]);
+        if (RentalTermsContent.ReadForPublication(terms, out var error) is null)
+            throw new ValidationException([new ValidationFailure("terms", error!)]);
         var version = new RentalTermsVersion
         {
             Company = input.Company.Trim(), Address = input.Address.Trim(), TaxId = taxId!,
             Representative = input.Representative.Trim(), Contact = input.Contact.Trim(), Terms = terms,
-            VideoPolicyVersion = RentalTermsVersion.FirstWeekVideoPolicy, NonPaymentForfeiture = terms.Contains(RentalNonPaymentClause, StringComparison.Ordinal),
+            VideoPolicyVersion = RentalTermsVersion.FirstWeekVideoPolicy, NonPaymentForfeiture = RentalTermsContent.HasForfeiture(terms),
             AuthorId = user, CreatedAt = clock.GetUtcNow()
         };
         db.Add(version);

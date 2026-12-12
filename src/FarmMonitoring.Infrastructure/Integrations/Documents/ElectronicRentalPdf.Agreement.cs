@@ -48,7 +48,7 @@ public static partial class ElectronicRentalPdf
             NewPage();
             drawing!.DrawString("HỢP ĐỒNG THUÊ THIẾT BỊ", title, accent, left, 87);
             drawing.DrawString("VÀ CUNG CẤP DỊCH VỤ", title, accent, left, 115);
-            drawing.DrawString($"Số hợp đồng {number}  ·  Bản phát hành {version}  ·  Điều khoản #{termsVersion}",
+            drawing.DrawString($"Số hợp đồng {number}  ·  Bản phát hành {version}  ·  Phiên bản điều khoản #{termsVersion}",
                 font, muted, left, 137);
             drawing.DrawLine(border, left, 150, right, 150);
             y = 174;

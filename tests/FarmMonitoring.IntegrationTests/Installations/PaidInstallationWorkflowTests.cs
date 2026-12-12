@@ -364,10 +364,11 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         RunFieldWorkflowAsync(true, prepaid: true, withTestBasis: true);
 
     [Theory]
-    [InlineData("DECLINED", true)]
-    [InlineData("UNREACHABLE", false)]
-    public Task B942_cancels_expired_signed_rental_and_preserves_retrieval_inventory(string contactOutcome, bool newTerms) =>
-        RunFieldWorkflowAsync(true, cancellationOutcome: contactOutcome, cancellationWithNewTerms: newTerms);
+    [InlineData("DECLINED", true, false)]
+    [InlineData("UNREACHABLE", false, false)]
+    [InlineData("DECLINED", true, true)]
+    public Task B942_cancels_expired_signed_rental_and_preserves_retrieval_inventory(string contactOutcome, bool newTerms, bool legacyFee) =>
+        RunFieldWorkflowAsync(true, cancellationOutcome: contactOutcome, cancellationWithNewTerms: newTerms, legacyCropFlex: legacyFee);
 
     [Theory]
     [InlineData(true)]
@@ -1139,8 +1140,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
                 var repeatedCancellation = await ReadAsync(await admin.PostAsJsonAsync(contract + "/cancel", request));
                 Assert.Equal(cancellation.GetProperty("retrievalRequestId").GetInt32(), repeatedCancellation.GetProperty("retrievalRequestId").GetInt32());
                 Assert.NotEmpty(cancellation.GetProperty("serials").EnumerateArray());
-                Assert.Equal(cancellationWithNewTerms, cancellation.GetProperty("forfeitureApplies").GetBoolean());
-                Assert.Equal(!cancellationWithNewTerms, cancellation.GetProperty("financialReviewRequired").GetBoolean());
+                // A deposit-only provision cannot establish forfeiture of an additional legacy fee.
+                var canForfeit = cancellationWithNewTerms && !legacyCropFlex;
+                Assert.Equal(canForfeit, cancellation.GetProperty("forfeitureApplies").GetBoolean());
+                Assert.Equal(!canForfeit, cancellation.GetProperty("financialReviewRequired").GetBoolean());
                 Assert.Equal(moves, await finalDb.Set<StockMovement>().CountAsync());
                 var late = new PayOsVerifiedWebhook(true, "00", staleOrder, 115500, checkout.GetProperty("paymentLinkId").GetString()!,
                     "b942-late", DateTimeOffset.UtcNow.ToString("O"));
@@ -2641,6 +2644,59 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
     }
 
     [Fact]
+    public void ForfeitureRequiresAnUnqualifiedCompleteProvision()
+    {
+        const string original = "Nếu bên thuê không hoàn tất thanh toán đợt 2 và hợp đồng bị hủy theo thỏa thuận này, tiền cọc đã thanh toán không được hoàn lại.";
+        const string equivalent = "Trường hợp Bên B không hoàn thành nghĩa vụ thanh toán đợt thứ hai đúng hạn và hợp đồng bị hủy theo thỏa thuận, Bên A được giữ lại khoản tiền đặt cọc đã thanh toán.";
+        Assert.True(RentalTermsContent.HasForfeiture(original));
+        Assert.True(RentalTermsContent.HasForfeiture(original.Replace("đợt 2", "đợt\n 2")));
+        Assert.False(RentalTermsContent.HasForfeiture(original, requireLegacyFee: true));
+        var legacy = original.Replace("tiền cọc", "tiền cọc và phí CropFlex") + " Quyền lợi CropFlex không được kích hoạt.";
+        Assert.True(RentalTermsContent.HasForfeiture(legacy, requireLegacyFee: true));
+        Assert.True(RentalTermsContent.HasForfeiture("Điều 3. Trách nhiệm\n3.4. " + equivalent.ToUpperInvariant().Replace(",", "  ;  ")));
+        foreach (var ambiguous in new[] {
+            "Không hoàn tiền.", "Không áp dụng: " + original, "Ví dụ:\n" + equivalent,
+            original + " Trừ khi thiên tai.", original + "\nNgoại lệ: thiên tai.",
+            original + "\nBên thuê được nhận lại tiền cọc.", equivalent + "\nBên A phải hoàn trả toàn bộ.",
+            original + "\n" + equivalent, original.Replace("không được", "được"),
+            equivalent.Replace("và hợp đồng bị hủy theo thỏa thuận,", ""),
+            original.Replace("đợt 2", "đợt 1"), "Không áp dụng quy định sau:\n" + original })
+            Assert.False(RentalTermsContent.HasForfeiture(ambiguous), ambiguous);
+    }
+
+    [Fact]
+    public async Task RentalTermsCanBeSavedWithoutTemplateAndOnlyOneConcurrentEditWins()
+    {
+        await using var isolated = new ApiFactory();
+        await isolated.InitializeAsync();
+        factory = isolated;
+        using var admin = await LoginAsync("admin@example.com");
+        using var other = await LoginAsync("admin@example.com");
+        const string endpoint = "/api/electronic-rentals/terms";
+        var input = new { company = "SmartFarm", address = "Cần Thơ", taxId = "0000000000",
+            representative = "Đại diện", contact = "contract@example.test", terms = "", expectedVersion = 0 };
+        foreach (var count in new[] { 18, 19, 20, 25 })
+        {
+            var text = "Lời mở đầu\n" + string.Join("\n", Enumerable.Range(1, count)
+                .Select(n => $"Điều {n}. Chủ đề {count - n}\nNội dung {n} với độ ẩm 40%."));
+            input = input with { terms = text };
+            var id = (await ReadAsync(await admin.PostAsJsonAsync(endpoint, input))).GetInt32();
+            var saved = await ReadAsync(await admin.GetAsync(endpoint));
+            Assert.Equal(text, saved.GetProperty("terms").GetString());
+            Assert.False(saved.GetProperty("nonPaymentForfeiture").GetBoolean());
+            var parsed = RentalTermsContent.ReadForPublication(text)!;
+            Assert.Equal("Lời mở đầu", parsed.Introduction);
+            Assert.Equal(count, parsed.Articles.Count);
+            input = input with { expectedVersion = id };
+        }
+        var results = await Task.WhenAll(admin.PostAsJsonAsync(endpoint, input),
+            other.PostAsJsonAsync(endpoint, input with { company = "Bản chỉnh sửa khác" }));
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal(5, (await ReadAsync(await admin.GetAsync(endpoint + "/history"))).GetArrayLength());
+    }
+
+    [Fact]
     public async Task RentalTermsSupportVariableArticleCountsAndKeepPublishedDocumentsImmutable()
     {
         // Initialization must start without versions published by other workflow tests.
@@ -2692,6 +2748,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         await using var scope = factory.Services.CreateAsyncScope();
         var stored = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<RentalDocument>().SingleAsync();
         AssertTermsBody(stored.Content, 19);
+        Assert.True(RentalTermsContent.HasForfeiture(stored.Content));
+        Assert.Contains(content.ReplaceLineEndings("\n").Split("Điều 1.")[0].Trim(), stored.Content);
 
         using var signed = await owner.PostAsJsonAsync(endpoint + "/confirm", new
         {

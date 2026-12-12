@@ -38,10 +38,7 @@ public sealed partial class ElectronicRentalRepository
             new("PHẠM VI VÀ THỜI HẠN THUÊ", string.Join('\n', scope)),
             new("ĐIỀU KHOẢN HỢP ĐỒNG", clauses.Introduction)
         };
-        sections.AddRange(clauses.Articles.Select(article => new Section(article.Title,
-            rental.CropFlexVnd > 0 && terms.NonPaymentForfeiture
-                ? article.Body.Replace(RentalNonPaymentClause, NonPaymentClause, StringComparison.Ordinal)
-                : article.Body)));
+        sections.AddRange(clauses.Articles.Select(article => new Section(article.Title, article.Body)));
         var tables = new List<Table>();
         if (snapshot.FarmEquipment is { } farm)
             tables.Add(EquipmentTable("Thiết bị dùng chung của trang trại", farm.RentalMonths, farm.Devices, farm.RentalTotalVnd));
