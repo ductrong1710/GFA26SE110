@@ -15,11 +15,36 @@ const companyFields = [
   ['taxId', 'Mã số thuế'], ['representative', 'Người đại diện và chức vụ'],
   ['contact', 'Thông tin liên hệ (email, số điện thoại)'],
 ]
+const fieldLabels = { ...Object.fromEntries(companyFields), terms: 'Nội dung điều khoản', expectedVersion: 'Phiên bản điều khoản' }
 const fields = [...companyFields.map(([key]) => key), 'terms']
-const formValues = version => Object.fromEntries(fields.map(key => [key,
-  key === 'taxId' && /^0+$/.test(version?.taxId?.trim() ?? '') ? '' : version?.[key] ?? '']))
+const termsLimit = 32000
+const companyLimit = 300
+const unsupportedTerms = 'Backend đang chạy chưa hỗ trợ điều khoản V3.0. Hãy kết nối với phiên bản Backend mới rồi thử lại.'
+const formValues = version => Object.fromEntries(fields.map(key => [key, version?.[key] ?? '']))
 const isV3 = version => String(version?.terms ?? '').split(/\r?\n/, 4).some(line => line.trim() === 'Phiên bản điều khoản V3.0')
 const draftCache = new Map()
+
+function validateDraft(body) {
+  for (const key of fields) {
+    const label = fieldLabels[key]
+    if (!body[key]) return 'Cần nhập ' + label.toLowerCase() + '.'
+    const limit = key === 'terms' ? termsLimit : companyLimit
+    if (body[key].length > limit) return label + ' tối đa ' + limit.toLocaleString('vi-VN') + ' ký tự.'
+  }
+  return ''
+}
+
+function saveError(error) {
+  if (Array.isArray(error.errors) && error.errors.length) {
+    const reasons = error.errors.map(({ field, message }) => {
+      const key = field?.replace(/^\$\./, '')
+      return message === 'Giá trị trong yêu cầu chưa hợp lệ.' && fieldLabels[key]
+        ? fieldLabels[key] + ' có định dạng không hợp lệ.' : message
+    }).filter(Boolean)
+    if (reasons.length) return [...new Set(reasons)].join(' ')
+  }
+  return error.message || 'Không thể lưu cấu hình hợp đồng.'
+}
 
 export default function RentalContractSettings() {
   const { pathname } = useLocation()
@@ -63,6 +88,16 @@ function SettingsForm({ version, companyPage, onSaved }) {
   const [editing, setEditing] = useState(!version || companyPage)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const template = useApiQuery(rentalTermsEndpoint + '/template', async signal => {
+    try {
+      const terms = await api.request(rentalTermsEndpoint + '/template', { signal, retry: false, toast: false })
+      if (!isV3({ terms })) throw new Error(unsupportedTerms)
+      return terms
+    } catch (err) {
+      if (err.status === 404) throw new Error(unsupportedTerms)
+      throw err
+    }
+  }, editing)
   const initial = formValues(version)
   const requiresV3 = !isV3(version)
   const dirty = fields.some(key => draft[key] !== initial[key])
@@ -72,31 +107,18 @@ function SettingsForm({ version, companyPage, onSaved }) {
     return next
   })
 
-  async function loadTemplate() {
-    if (saving || draft.terms !== (version?.terms ?? '')) return
-    setSaving(true)
-    setError('')
-    try {
-      const template = await api.request(rentalTermsEndpoint + '/template', { retry: false, toast: false })
-      update('terms', template)
-    } catch (err) {
-      setError(err.message || 'Không thể tải mẫu điều khoản thuê.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
   async function save(event) {
     event.preventDefault()
-    if (saving || !dirty) return
+    if (saving || !dirty || !template.data) return
+    const body = Object.fromEntries(fields.map(key => [key, draft[key].trim()]))
+    const invalid = validateDraft(body)
+    if (invalid) {
+      setError(invalid)
+      return
+    }
     setSaving(true)
     setError('')
     try {
-      const body = Object.fromEntries(fields.map(key => [key, draft[key].trim()]))
-      if (fields.some(key => key !== 'taxId' && !body[key])) {
-        setError('Nhập đầy đủ thông tin doanh nghiệp và nội dung điều khoản đã được phê duyệt.')
-        return
-      }
       const id = await api.request(rentalTermsEndpoint, { method: 'POST', body: { ...body, expectedVersion: version?.id ?? 0 }, retry: false, toast: false })
       const stored = await api.request(rentalTermsEndpoint, { retry: false, toast: false })
       if (stored?.id !== id) {
@@ -106,7 +128,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
       draftCache.delete(draftKey)
       onSaved(stored)
     } catch (err) {
-      setError(err.message || 'Không thể lưu cấu hình hợp đồng.')
+      setError(saveError(err))
     } finally {
       setSaving(false)
     }
@@ -121,29 +143,32 @@ function SettingsForm({ version, companyPage, onSaved }) {
         <p>Mỗi lần lưu tạo một phiên bản cho lần phát hành tiếp theo. PDF đã phát hành giữ nguyên phiên bản của mình.</p>
       </> : <p>Nhập thông tin bên cho thuê và nạp mẫu điều khoản V3.0 để lưu phiên bản đầu tiên.</p>}
     </SectionCard>
-    {editing ? <form className="rental-contract-settings" onSubmit={save}>
-      {(companyPage || requiresV3) && <SectionCard title={<span className="rental-settings-brand">
+    {editing ? <form className="rental-contract-settings" onSubmit={save} noValidate>
+      <ApiState {...template} />
+      {(companyPage || requiresV3 || companyFields.some(([key]) => !initial[key].trim())) && <SectionCard title={<span className="rental-settings-brand">
         <span className="app-brand-mark app-brand-mark-image" aria-hidden="true"><img src="/images/smartfarm-logo.png" alt="" /></span>Thông tin doanh nghiệp</span>}>
         <fieldset disabled={saving} className="rental-settings-fields">
           {companyFields.map(([key, label, wide]) => <label key={key} className={wide ? 'rental-settings-wide' : undefined}>
-            {label}{key === 'taxId' && ' (nếu có)'}<input required={key !== 'taxId'} maxLength={300} value={draft[key]} onChange={event => update(key, event.target.value)} />
+            {label}<input required value={draft[key]}
+              onChange={event => update(key, event.target.value)} />
           </label>)}
         </fieldset>
       </SectionCard>}
       {(!companyPage || requiresV3) && <SectionCard title="Nội dung điều khoản" actions={<button type="button" className="app-ui-button"
-        disabled={saving || draft.terms !== (version?.terms ?? '')} onClick={loadTemplate}>Nạp mẫu điều khoản V3.0</button>}>
+        disabled={saving || !template.data || draft.terms !== (version?.terms ?? '')}
+        onClick={() => { setError(''); update('terms', template.data) }}>Nạp mẫu điều khoản V3.0</button>}>
         <p>Mẫu được nạp vào bản nháp để quản trị viên rà soát trước khi lưu phiên bản.</p>
         <label className="rental-settings-terms">Điều khoản đã được phê duyệt
-          <textarea required rows={14} maxLength={32000} disabled={saving} value={draft.terms} onChange={event => update('terms', event.target.value)} />
+          <textarea required rows={14} disabled={saving} value={draft.terms} onChange={event => update('terms', event.target.value)} />
         </label>
       </SectionCard>}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert" className="management-error">{error}</p>}
       <div className="app-ui-actions">
         <button type="button" className="app-ui-button" disabled={saving || companyPage && !dirty} onClick={() => {
           draftCache.delete(draftKey); setDraft(formValues(version)); setError('')
           if (!companyPage && version) setEditing(false)
         }}>Hủy thay đổi</button>
-        <button type="submit" className="app-ui-button app-ui-button--primary" disabled={saving || !dirty}>
+        <button type="submit" className="app-ui-button app-ui-button--primary" disabled={saving || !dirty || !template.data}>
           {saving ? 'Đang lưu…' : companyPage ? 'Lưu thay đổi' : 'Lưu phiên bản mới'}
         </button>
       </div>

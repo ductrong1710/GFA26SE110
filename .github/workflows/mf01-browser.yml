@@ -12,8 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Paired repair baseline (fix/backend-ci-regressions, PR #43). Advance deliberately.
-  MF01_BACKEND_SHA: 3911d74444bff0260d8e3a3cc4a746a5dfa696cf
+  # Paired Backend revision for the MF01 browser suites.
+  MF01_BACKEND_SHA: 4ed9b831f85a15120c905bb7c5101690128f2227
   MF01_FRONTEND_SHA: ${{ github.event.pull_request.head.sha }}
 
 jobs:
@@ -38,7 +38,7 @@ jobs:
             specs: >-
               affected-site-visit.spec.js crop-seasons.spec.js crop-support.spec.js
               farm-incident.spec.js gateway-types.spec.js inventory-catalog.spec.js
-              online-consultation-postgres.spec.js owner-new-garden.spec.js password.spec.js
+              online-consultation-postgres.spec.js rental-terms-postgres.spec.js owner-new-garden.spec.js password.spec.js
               report-draft-live.spec.js responsive.spec.js
               service-pricing.spec.js technical-fees.spec.js users.spec.js vietnamese-workspace.spec.js
     env:

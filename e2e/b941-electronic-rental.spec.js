@@ -95,6 +95,7 @@ for (const width of [390, 1440]) {
       authorId: 1, createdAt: '2026-12-05T00:00:00Z' }
     let current = original
     const edits = []
+    let invalid = true
     await page.addInitScript(actor => localStorage.setItem('smartfarm.api.session',
       JSON.stringify({ user: actor, accessToken: 'fixture', refreshToken: 'fixture' })), admin)
     await page.route(/^https?:\/\/[^/]+\/api\//, route => {
@@ -105,6 +106,11 @@ for (const width of [390, 1440]) {
       if (path === termsPath) {
         if (route.request().method() === 'POST') {
           const { expectedVersion, ...body } = route.request().postDataJSON()
+          if (invalid) {
+            invalid = false
+            return route.fulfill({ status: 400, json: { success: false, message: 'Dữ liệu chưa hợp lệ.',
+              errors: [{ field: 'contact', message: 'Cần nhập thông tin liên hệ.' }] } })
+          }
           edits.push({ expectedVersion, ...body })
           current = { ...current, ...body, id: current.id + 1 }
           data = current.id
@@ -120,15 +126,46 @@ for (const width of [390, 1440]) {
     await page.getByRole('button', { name: 'Tạo phiên bản mới' }).click()
     const draft = page.getByRole('textbox', { name: 'Điều khoản đã được phê duyệt' })
     await expect(draft).toHaveValue(original.terms)
-    await expect(page.getByRole('textbox', { name: /Mã số thuế/ })).toHaveValue('')
+    await expect(page.getByRole('textbox', { name: /Mã số thuế/ })).toHaveValue('0000000000')
     await page.getByRole('button', { name: 'Nạp mẫu điều khoản V3.0' }).click()
     await expect(draft).toHaveValue(template)
     expect(edits).toHaveLength(0)
     await page.screenshot({ path: testInfo.outputPath('terms-draft.png') })
-    await page.getByRole('button', { name: 'Lưu phiên bản mới' }).click()
+    const save = page.getByRole('button', { name: 'Lưu phiên bản mới' })
+    await save.click()
+    await expect(page.getByRole('alert').filter({ hasText: 'Cần nhập thông tin liên hệ.' })).toBeVisible()
+    await expect(draft).toHaveValue(template)
+    expect(edits).toHaveLength(0)
+    await page.screenshot({ path: testInfo.outputPath('terms-validation.png') })
+    await save.click()
     await expect(page.getByText('Đã lưu phiên bản #12.')).toBeVisible()
-    expect(edits).toEqual([{ company: original.company, address: original.address, taxId: '',
+    expect(edits).toEqual([{ company: original.company, address: original.address, taxId: '0000000000',
       representative: original.representative, contact: original.contact, expectedVersion: original.id, terms: template }])
     await page.screenshot({ path: testInfo.outputPath('terms-published.png') })
   })
 }
+
+
+test('An older Backend cannot receive a V3 terms save', async ({ page }, testInfo) => {
+  const admin = { id: 1, fullName: 'Admin kiểm thử', roles: ['FarmAdministrator'] }
+  const endpoint = '/api/electronic-rentals/terms'
+  let writes = 0
+  await page.addInitScript(user => localStorage.setItem('smartfarm.api.session',
+    JSON.stringify({ user, accessToken: 'fixture', refreshToken: 'fixture' })), admin)
+  await page.route(/^https?:\/\/[^/]+\/api\//, route => {
+    const url = new URL(route.request().url())
+    if (url.pathname === endpoint + '/template') return route.fulfill({ status: 404, body: '' })
+    if (url.pathname === endpoint && route.request().method() === 'POST') writes += 1
+    const data = url.pathname === '/api/auth/me' ? admin : url.pathname === endpoint ? null : []
+    const pagination = url.searchParams.has('page')
+      ? { page: 1, pageSize: 20, totalPages: 1, totalItems: 0 } : undefined
+    return route.fulfill({ json: { success: true, data, pagination } })
+  })
+  await page.goto('/app/system/contract-terms')
+  await expect(page.getByRole('alert').filter({ hasText: 'Backend đang chạy chưa hỗ trợ điều khoản V3.0.' })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Điều khoản đã được phê duyệt' }).fill('Nội dung bản nháp')
+  await expect(page.getByRole('button', { name: 'Nạp mẫu điều khoản V3.0' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Lưu phiên bản mới' })).toBeDisabled()
+  await page.screenshot({ path: testInfo.outputPath('terms-outdated-backend.png') })
+  expect(writes).toBe(0)
+})

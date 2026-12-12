@@ -240,7 +240,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
     expect((await read(owner, contract)).proposalId).toBe(plan.id)
     await write(adminAccount, '/electronic-rentals/terms', {
       company: 'SmartFarm', address: 'Địa điểm trình diễn, Đồng Tháp', representative: 'Đại diện trình diễn',
-      contact: 'support@example.test', terms: await read(adminAccount, '/electronic-rentals/terms/template'),
+      contact: 'support@example.test', taxId: '0000000000', terms: await read(adminAccount, '/electronic-rentals/terms/template'),
     })
     await write(owner, contract + '/tenant', { name: 'Khách tư vấn', identityNumber: '000000000001',
       phone: '0901234567', email: customerEmail, address: 'Địa chỉ kiểm thử, Đồng Tháp' })
