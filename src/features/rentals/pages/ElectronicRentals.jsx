@@ -259,7 +259,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
               <dl className="farm-detail-grid">
                 <div><dt>Tên doanh nghiệp</dt><dd>{configuration.data.company}</dd></div>
                 <div><dt>Địa chỉ</dt><dd>{configuration.data.address}</dd></div>
-                <div><dt>Mã số thuế</dt><dd>{configuration.data.taxId}</dd></div>
+                <div><dt>Mã số thuế</dt><dd>{configuration.data.taxId || '—'}</dd></div>
                 <div><dt>Người đại diện</dt><dd>{configuration.data.representative}</dd></div>
                 <div><dt>Liên hệ</dt><dd>{configuration.data.contact}</dd></div>
               </dl>
@@ -273,7 +273,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           {row.requestId && !tenant.loading && !tenant.error && tenant.data?.status !== 'APPROVED' &&
             <p>Cần duyệt thông tin bên thuê trước khi phát hành.</p>}
           {row.termsReviewRequired && <p role="status">
-            Điều khoản hiện hành cần được duyệt và lưu phiên bản mới trước khi phát hành.
+            Cần rà soát và lưu điều khoản V3.0 trước khi phát hành hợp đồng mới.
             {' '}<Link to={termsSettingsPath}>Mở cấu hình điều khoản</Link>
           </p>}
           {row.canPublish && <p>Có thể phát hành bản PDF để khách hàng xác nhận.</p>}

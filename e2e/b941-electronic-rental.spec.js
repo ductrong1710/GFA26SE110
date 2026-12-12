@@ -89,7 +89,7 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     const admin = { id: 1, fullName: 'Admin kiểm thử', email: 'admin@example.test', roles: ['FarmAdministrator'] }
     const termsPath = '/api/electronic-rentals/terms'
-    const template = 'SMARTFARM MF01 V2.1\n\nĐiều 1. Thuê thiết bị và bàn giao.'
+    const template = 'Phiên bản điều khoản V3.0\n\nĐiều 1. Thuê thiết bị và bàn giao.'
     const original = { id: 11, company: 'SmartFarm kiểm thử', address: 'Cần Thơ', taxId: '0000000000',
       representative: 'Đại diện kiểm thử', contact: 'test@example.test', terms: 'Phí đăng ký CropFlex',
       authorId: 1, createdAt: '2026-12-05T00:00:00Z' }
@@ -120,13 +120,14 @@ for (const width of [390, 1440]) {
     await page.getByRole('button', { name: 'Tạo phiên bản mới' }).click()
     const draft = page.getByRole('textbox', { name: 'Điều khoản đã được phê duyệt' })
     await expect(draft).toHaveValue(original.terms)
-    await page.getByRole('button', { name: 'Nạp mẫu điều khoản thuê' }).click()
+    await expect(page.getByRole('textbox', { name: /Mã số thuế/ })).toHaveValue('')
+    await page.getByRole('button', { name: 'Nạp mẫu điều khoản V3.0' }).click()
     await expect(draft).toHaveValue(template)
     expect(edits).toHaveLength(0)
     await page.screenshot({ path: testInfo.outputPath('terms-draft.png') })
     await page.getByRole('button', { name: 'Lưu phiên bản mới' }).click()
     await expect(page.getByText('Đã lưu phiên bản #12.')).toBeVisible()
-    expect(edits).toEqual([{ company: original.company, address: original.address, taxId: original.taxId,
+    expect(edits).toEqual([{ company: original.company, address: original.address, taxId: '',
       representative: original.representative, contact: original.contact, expectedVersion: original.id, terms: template }])
     await page.screenshot({ path: testInfo.outputPath('terms-published.png') })
   })

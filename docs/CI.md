@@ -148,7 +148,7 @@ return, approval and return-trip steps still require execution evidence.
 `mf01-browser.yml` applies to same-repository pull requests targeting `FrontEnd`,
 including `fix/frontend-ci-ui-suite`; there is no literal feature-branch gate.
 It pairs the exact PR head SHA with Backend
-`357c4a0c01cfc0cf14f7b98bf97454824c6d9bf2` (rental-only terms and Zone quote review). Advance that pin
+`3911d74444bff0260d8e3a3cc4a746a5dfa696cf` (rental-only terms and Zone quote review). Advance that pin
 explicitly when the paired Backend contract changes. Each job records both SHAs.
 
 - **Mock UI:** Windows native disposable harness, API 5189 / frontend 5179,
@@ -174,3 +174,7 @@ validation, multi-Zone review, and the remaining pricing tabs at 1440, 768 and
 ### Rental-only contracts after CropFlex retirement
 
 The regression exercises Admin staging, explicit terms approval, owner confirmation and rental-only deposit calculations. It also verifies the historic fee blocks a new checkout while the existing recorded transaction remains available. Use the disposable PostgreSQL harness with PayOS mock and the test mailbox.
+
+### SmartFarm V3.0 contracts
+
+The isolated contract fixtures load the official 19-article template through the terms API. The contract suite verifies 30% and 40% deposit snapshots, the edition and demonstration label, signature hashes and preserved history. Set SMARTFARM_V3_PDF_OUTPUT for sample exports from the PostgreSQL integration test. The browser exercises Admin review and approval plus FarmOwner signing and the paid installation workflow.

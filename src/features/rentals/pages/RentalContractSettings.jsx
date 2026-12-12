@@ -16,7 +16,9 @@ const companyFields = [
   ['contact', 'Thông tin liên hệ (email, số điện thoại)'],
 ]
 const fields = [...companyFields.map(([key]) => key), 'terms']
-const formValues = version => Object.fromEntries(fields.map(key => [key, version?.[key] ?? '']))
+const formValues = version => Object.fromEntries(fields.map(key => [key,
+  key === 'taxId' && /^0+$/.test(version?.taxId?.trim() ?? '') ? '' : version?.[key] ?? '']))
+const isV3 = version => String(version?.terms ?? '').split(/\r?\n/, 4).some(line => line.trim() === 'Phiên bản điều khoản V3.0')
 const draftCache = new Map()
 
 export default function RentalContractSettings() {
@@ -61,26 +63,14 @@ function SettingsForm({ version, companyPage, onSaved }) {
   const [editing, setEditing] = useState(!version || companyPage)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const dirty = fields.some(key => draft[key] !== (version?.[key] ?? ''))
+  const initial = formValues(version)
+  const requiresV3 = !isV3(version)
+  const dirty = fields.some(key => draft[key] !== initial[key])
   const update = (key, value) => setDraft(current => {
     const next = { ...current, [key]: value }
     draftCache.set(draftKey, next)
     return next
   })
-
-  async function initialize() {
-    if (saving) return
-    setSaving(true)
-    setError('')
-    try {
-      await api.request(rentalTermsEndpoint + '/initialize', { method: 'POST', retry: false, toast: false })
-      onSaved(await api.request(rentalTermsEndpoint, { retry: false, toast: false }))
-    } catch (err) {
-      setError(err.message || 'Không thể khởi tạo cấu hình mặc định.')
-    } finally {
-      setSaving(false)
-    }
-  }
 
   async function loadTemplate() {
     if (saving || draft.terms !== (version?.terms ?? '')) return
@@ -103,7 +93,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
     setError('')
     try {
       const body = Object.fromEntries(fields.map(key => [key, draft[key].trim()]))
-      if (fields.some(key => !body[key])) {
+      if (fields.some(key => key !== 'taxId' && !body[key])) {
         setError('Nhập đầy đủ thông tin doanh nghiệp và nội dung điều khoản đã được phê duyệt.')
         return
       }
@@ -126,28 +116,22 @@ function SettingsForm({ version, companyPage, onSaved }) {
     <SectionCard title="Phiên bản hiện hành" actions={<StatusBadge status={version ? 'SUCCESS' : 'WARNING'}
       label={version ? 'Đang áp dụng' : 'Chưa cấu hình'} />}>
       {version ? <>
-        <p>Phiên bản #{version.id} · {displayVietnameseTime(version.createdAt)} · Tài khoản cập nhật #{version.authorId}</p>
+        <p>Phiên bản #{version.id}{!requiresV3 && ' · V3.0'} · {displayVietnameseTime(version.createdAt)} · Tài khoản cập nhật #{version.authorId}</p>
+        {requiresV3 && <p role="status">Lưu bản điều khoản V3.0 đã rà soát để phát hành hợp đồng mới.</p>}
         <p>Mỗi lần lưu tạo một phiên bản cho lần phát hành tiếp theo. PDF đã phát hành giữ nguyên phiên bản của mình.</p>
-      </> : <div className="rental-contract-settings">
-        <p>Khởi tạo thông tin doanh nghiệp SmartFarm và mẫu điều khoản thuê hiện hành.</p>
-        <div className="app-ui-actions">
-          <button type="button" className="app-ui-button app-ui-button--primary" disabled={saving || dirty} onClick={initialize}>
-            {saving ? 'Đang xử lý…' : 'Khởi tạo cấu hình mặc định'}
-          </button>
-        </div>
-      </div>}
+      </> : <p>Nhập thông tin bên cho thuê và nạp mẫu điều khoản V3.0 để lưu phiên bản đầu tiên.</p>}
     </SectionCard>
     {editing ? <form className="rental-contract-settings" onSubmit={save}>
-      {(companyPage || !version) && <SectionCard title={<span className="rental-settings-brand">
+      {(companyPage || requiresV3) && <SectionCard title={<span className="rental-settings-brand">
         <span className="app-brand-mark app-brand-mark-image" aria-hidden="true"><img src="/images/smartfarm-logo.png" alt="" /></span>Thông tin doanh nghiệp</span>}>
         <fieldset disabled={saving} className="rental-settings-fields">
           {companyFields.map(([key, label, wide]) => <label key={key} className={wide ? 'rental-settings-wide' : undefined}>
-            {label}<input required maxLength={300} value={draft[key]} onChange={event => update(key, event.target.value)} />
+            {label}{key === 'taxId' && ' (nếu có)'}<input required={key !== 'taxId'} maxLength={300} value={draft[key]} onChange={event => update(key, event.target.value)} />
           </label>)}
         </fieldset>
       </SectionCard>}
-      {(!companyPage || !version) && <SectionCard title="Nội dung điều khoản" actions={<button type="button" className="app-ui-button"
-        disabled={saving || draft.terms !== (version?.terms ?? '')} onClick={loadTemplate}>Nạp mẫu điều khoản thuê</button>}>
+      {(!companyPage || requiresV3) && <SectionCard title="Nội dung điều khoản" actions={<button type="button" className="app-ui-button"
+        disabled={saving || draft.terms !== (version?.terms ?? '')} onClick={loadTemplate}>Nạp mẫu điều khoản V3.0</button>}>
         <p>Mẫu được nạp vào bản nháp để quản trị viên rà soát trước khi lưu phiên bản.</p>
         <label className="rental-settings-terms">Điều khoản đã được phê duyệt
           <textarea required rows={14} maxLength={32000} disabled={saving} value={draft.terms} onChange={event => update('terms', event.target.value)} />

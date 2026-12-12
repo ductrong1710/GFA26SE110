@@ -39,20 +39,13 @@ try {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await page.screenshot({ path: join(output, 'live-' + (financialCase ? financialCase + '-' : '') + name + '-' + width + '.png') })
   }
-  const terms = {
-    company: 'Công ty TNHH Thiết bị Nông nghiệp An Phú', address: 'Cần Thơ', taxId: 'FIXTURE', representative: 'Phạm Minh An',
-    contact: 'support@example.test',
-    terms: [
-      '7.1. Bàn giao theo hồ sơ lắp đặt được duyệt. Biên bản ghi vị trí, thiết bị, số lượng và kết quả vận hành.',
-      '7.2. Bên thuê sử dụng thiết bị theo hướng dẫn và thông báo cho bên cung cấp khi phát hiện sự cố.',
-      '7.3. Hai bên phối hợp bố trí lịch tiếp cận để bảo trì và ghi nhận tình trạng thiết bị tại Farm.',
-      '7.4. Tài khoản người dùng được cấp theo Farm. Dữ liệu được truy cập trong phạm vi quyền được cấp.',
-      '7.5. Thay đổi phạm vi, thuê bổ sung hoặc gia hạn cần có xác nhận của các bên trước khi áp dụng.',
-      '7.6. Khi kết thúc thuê, các bên lập biên bản kiểm kê và thu hồi theo tình trạng từng thiết bị.',
-      '7.7. Tài liệu điện tử ghi mã xác thực nội dung, phiên bản và thời điểm xác nhận của bên thuê.',
-    ].join('\n'),
-  }
   const token = await admin.evaluate(() => JSON.parse(localStorage.getItem('smartfarm.api.session')).accessToken)
+  const template = await admin.request.get(origin + '/api/electronic-rentals/terms/template', { headers: { Authorization: 'Bearer ' + token } })
+  expect(template.ok()).toBe(true)
+  const terms = {
+    company: 'SmartFarm', address: 'Địa điểm trình diễn, Cần Thơ', representative: 'Đại diện trình diễn',
+    contact: 'support@example.test', terms: (await template.json()).data,
+  }
   expect((await admin.request.post(origin + '/api/electronic-rentals/terms', { data: terms, headers: { Authorization: 'Bearer ' + token } })).ok()).toBe(true)
   const send = owner.getByRole('button', { name: 'Gửi thông tin để kiểm tra' })
   const identity = owner.getByLabel('CCCD', { exact: true })
@@ -160,11 +153,11 @@ try {
     const { depositVnd: deposit, cropFlexVnd: fee, balanceVnd: balance, rentalVnd: rental } = contract
     const rate = financial?.[3] ?? 30
     const rows = fee > 0
-      ? [['Tổng tiền thuê', rental], ['Phí CropFlex', fee], ['Tổng giá trị hợp đồng', rental + fee],
-        ['Tiền đặt cọc (' + rate + '%)', deposit], ['Phí CropFlex thanh toán đợt đầu', fee],
+      ? [['Tổng tiền thuê', rental], ['Phí CropFlex đã phát sinh theo phương án đã thanh toán', fee], ['Tổng giá trị hợp đồng', rental + fee],
+        ['Đợt 1 - Tiền đặt cọc (' + rate + '%)', deposit],
         ['Tổng thanh toán đợt 1', deposit + fee]]
-      : [['Tổng giá trị hợp đồng', rental], ['Thanh toán đợt 1 – Đặt cọc (' + rate + '%)', deposit]]
-    rows.push(['Thanh toán đợt 2 – Sau nghiệm thu', balance])
+      : [['Tổng giá trị hợp đồng', rental], ['Đợt 1 - Tiền đặt cọc (' + rate + '%)', deposit]]
+    rows.push(['Đợt 2 - Thanh toán phần còn lại sau nghiệm thu', balance])
     for (const [label, amount] of rows) {
       expect(text, 'The issued PDF payment row must match the contract snapshot')
         .toContain(label + ' ' + amount.toLocaleString('vi-VN') + ' VNĐ')

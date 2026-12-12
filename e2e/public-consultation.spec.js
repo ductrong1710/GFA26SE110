@@ -239,14 +239,8 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
     const contract = '/electronic-rentals/' + contractId
     expect((await read(owner, contract)).proposalId).toBe(plan.id)
     await write(adminAccount, '/electronic-rentals/terms', {
-      company: 'Trang trại kiểm thử', address: 'Đồng Tháp', taxId: 'FIXTURE', representative: 'Người quản lý',
-      contact: 'support@example.test',
-      terms: [
-        'Hai bên đối chiếu chủng loại, số lượng và vị trí của thiết bị theo bản vẽ lắp đặt.',
-        'Bên thuê phối hợp nghiệm thu và liên hệ bộ phận hỗ trợ khi phát sinh sự cố kỹ thuật.',
-        'Lịch bảo trì, thay đổi phạm vi và thu hồi thiết bị được xác nhận trong hồ sơ dịch vụ.',
-        'Hệ thống ghi phiên bản và mã xác thực khi các bên ký hợp đồng điện tử.',
-      ].join('\n'),
+      company: 'SmartFarm', address: 'Địa điểm trình diễn, Đồng Tháp', representative: 'Đại diện trình diễn',
+      contact: 'support@example.test', terms: await read(adminAccount, '/electronic-rentals/terms/template'),
     })
     await write(owner, contract + '/tenant', { name: 'Khách tư vấn', identityNumber: '000000000001',
       phone: '0901234567', email: customerEmail, address: 'Địa chỉ kiểm thử, Đồng Tháp' })
