@@ -41,6 +41,7 @@ public sealed partial class RentalRenewalRepository
 
         var location = await store.Zones.Where(x => x.Id == zone).Select(x => new { x.Name, Farm = x.Farm.Name }).SingleAsync(ct);
         var appendix = ElectronicRentalPdf.Generate("PHỤ LỤC GIA HẠN THUÊ THIẾT BỊ",
+            ElectronicRentalPdf.DemonstrationPrefix(term.Rental.Documents.Single(x => x.Version == quote.DocumentVersion).Content) +
             $"Hợp đồng HĐ-{row.ElectronicRentalId} · tài liệu v{quote.DocumentVersion} · {quote.DocumentHash}\n" +
             $"{location.Farm} · {location.Name} · gia hạn #{row.Id} v{row.QuoteVersion}\n" +
             $"Kỳ cũ: {VietnamTime(term.StartsAt)} đến {VietnamTime(term.EndsAt)}\n" +
@@ -48,9 +49,9 @@ public sealed partial class RentalRenewalRepository
             $"Gián đoạn: {(start > term.EndsAt ? VietnamTime(term.EndsAt) + " đến " + VietnamTime(start) : "Không")}\n" +
             $"Thanh toán: {payment.AmountVnd:N0} VNĐ · PayOS #{payment.OrderCode} · {VietnamTime(payment.PaidAt.Value)}\n" +
             $"Xác minh: {VietnamTime(now)} · SHA-256 báo giá {row.QuoteHash}\n" +
-            (row.OwnerConfirmedAt is { } confirmed ? $"FarmOwner #{row.OwnerId} xác nhận báo giá lúc {VietnamTime(confirmed)}.\n"
-                : $"Đề nghị hỗ trợ bởi Admin #{row.CreatedById}. Phụ lục ghi nhận giao dịch đã xác minh.\n") +
-            (row.ResolvedById is int resolver ? $"Xử lý bởi Admin #{resolver}. {row.ResolutionNote}" : ""));
+            (row.OwnerConfirmedAt is { } confirmed ? $"Bên thuê (tài khoản số {row.OwnerId}) xác nhận báo giá lúc {VietnamTime(confirmed)}.\n"
+                : $"Đề nghị do Bên cho thuê hỗ trợ (tài khoản số {row.CreatedById}). Phụ lục ghi nhận giao dịch đã xác minh.\n") +
+            (row.ResolvedById is int resolver ? $"Xác nhận xử lý bởi Bên cho thuê (tài khoản số {resolver}). {row.ResolutionNote}" : ""));
         term.EndsAt = end;
         var otherEnd = await Terms(store, row.ElectronicRentalId).Where(x => x.Id != term.Id)
             .MaxAsync(x => (DateTimeOffset?)x.EndsAt, ct);

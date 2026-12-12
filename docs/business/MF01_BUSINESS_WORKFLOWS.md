@@ -20,9 +20,9 @@ Baseline của bản đặc tả trước đợt rà soát này là Backend `da5
 1. AE mở báo cáo đang xử lý, chọn thiết bị theo SKU, số lượng, Zone và kỳ thuê. Hệ thống bỏ lựa chọn gói cũ khi lưu hoặc gửi nháp, gồm cả Zone chỉnh sửa dở.
 2. Admin duyệt báo cáo để giữ kho và thu cọc theo tỷ lệ hiện hành. Với báo cáo đã gửi trước đây có gói, Admin trả về để AE gửi lại. Nếu phương án đã duyệt chưa có giao dịch, Admin đối soát và yêu cầu điều chỉnh theo luồng thuê hiện có. Hệ thống giữ bản cũ và chặn tạo link mới theo phí gói.
 3. FarmOwner tiếp tục lắp đặt và nghiệm thu theo phạm vi thuê. Đối với mở Zone, Owner từ chối báo giá dự kiến cũ có gói để Admin lập lại. Nếu Zone đã lắp, Owner lập báo giá chính thức chỉ gồm tiền thuê rồi xác nhận đúng phiên bản mới. Báo giá có giao dịch đang xử lý phải đối soát trước khi lập lại.
-4. Giao dịch PayOS đã phát hành và hồ sơ đã thu tiền tiếp tục theo snapshot gốc. Hợp đồng, quyền mua trước đây và lịch sử hỗ trợ được giữ. Hợp đồng mới dùng điều khoản thuê V2.1 hoặc bản tương đương được Admin duyệt. Bản mặc định dùng số tiền và lịch thanh toán chốt theo từng hợp đồng.
+4. Giao dịch PayOS đã phát hành và hồ sơ đã thu tiền tiếp tục theo snapshot gốc. Hợp đồng, quyền mua trước đây và lịch sử hỗ trợ được giữ. Hợp đồng phát hành mới dùng V3.0 với đủ 19 điều đã được Admin duyệt. Bản mặc định dùng số tiền và lịch thanh toán chốt theo từng hợp đồng.
 
-5. Với cơ sở dữ liệu đã có điều khoản cũ, Admin vào **Điều khoản hợp đồng → Tạo phiên bản mới → Nạp mẫu điều khoản thuê**, đối chiếu các nội dung hợp lệ, bổ sung điều khoản doanh nghiệp đã duyệt và chọn **Lưu phiên bản mới**. Mẫu chỉ nạp vào bản nháp. Hợp đồng mới bị chặn phát hành khi bản hiện hành còn điều khoản CropFlex hoặc câu thanh toán cố định 30%/70% của mẫu cũ. PDF và xác nhận đã phát hành giữ phiên bản gốc.
+5. Với cơ sở dữ liệu đã có điều khoản cũ, Admin vào **Điều khoản hợp đồng → Tạo phiên bản mới → Nạp mẫu điều khoản V3.0**, đối chiếu các nội dung hợp lệ, bổ sung điều khoản doanh nghiệp đã duyệt và chọn **Lưu phiên bản mới**. Mẫu chỉ nạp vào bản nháp. Hợp đồng mới bị chặn phát hành khi chưa có V3.0 hợp lệ. Admin nhập hoặc rà soát thông tin Bên A trong cùng biểu mẫu. Mã số thuế là thông tin tùy chọn, không sinh mã mặc định. PDF và xác nhận đã phát hành giữ phiên bản gốc.
 6. Báo giá chính thức mở Zone chưa có giao dịch cần lập lại nếu còn điều khoản cũ. Nếu báo giá dự kiến ghim điều khoản cũ, báo giá chính thức mới chờ Admin lưu bản sạch. Giao dịch đang chờ, đã thu hoặc cần đối soát dùng báo giá đã chốt.
 
 **TESTED trên PostgreSQL cô lập và PayOS mock.** Hai nhánh B13 kiểm tra mở Zone, lắp đặt, nghiệm thu và thanh toán chỉ tiền thuê. `CropFlexPolicyTests` kiểm tra endpoint đã rút. `OnlineConsultationReportTests` kiểm tra báo cáo có dữ liệu gói cũ vẫn gửi với phạm vi thuê. `PayOsRentalDepositTests` kiểm tra chặn tạo link mới có phí gói. `CropConversionMigrationTests` bao phủ chuyển đổi cây với và không có quyền đã mua. Giao dịch PayOS và thiết bị trên môi trường vận hành vẫn UNVERIFIED.
@@ -1288,7 +1288,10 @@ Bản bị thu hồi quay về Admin phát hành; bản đã ký chuyển sang k
 
 #### Tóm tắt bàn giao trong Use Case
 
-1. Admin phát hành PDF gồm bên thuê, Farm/Zone, bảng thiết bị, giá, lịch thanh toán và điều khoản. Khoản phí CropFlex chỉ xuất hiện khi hồ sơ lịch sử thực tế đã phát sinh khoản phí này.
+1. Admin phát hành PDF sau khi duyệt thông tin bên thuê, xác minh cọc và lưu cấu hình V3.0. PDF có số hợp đồng, hai bên, phạm vi và kỳ thuê, 19 điều khoản theo thứ tự, phụ lục thiết bị và tiến độ thanh toán, thông tin xác nhận điện tử. Bảng giá và tỷ lệ cọc lấy từ phương án đã chốt. Khoản phí CropFlex chỉ xuất hiện khi hồ sơ lịch sử thực tế đã phát sinh khoản phí này.
+   - Bản mới có nhãn mô phỏng theo cấu hình RentalDocuments__Demonstration, mặc định bật. Xác nhận và phụ lục mới kế thừa nhãn từ bản hợp đồng đã phát hành.
+   - Điều 16.6 ghi điều kiện xử lý tiền cọc khi hủy trước kích hoạt do thiếu khoản thanh toán cuối. Giữ căn cứ đã ký cho việc hủy, không thay xử lý PayOS, thứ tự nghiệm thu hoặc giá trị lịch sử.
+   - PostgreSQL cô lập kiểm tra bố cục một bộ 19 điều, số tiền theo tỷ lệ cọc 30% và 40%, tranh chấp phiên bản, xác nhận bằng SHA-256 và đọc lại PDF trước V3.0.
 2. Chủ hồ sơ xem/tải rồi ký bằng tài khoản, checkbox, phiên bản và SHA-256.
 3. Backend bảo toàn tệp đã ký.
 
@@ -2528,7 +2531,7 @@ Có thuê bổ sung, chuyển cây hoặc gia hạn mà không reset quyền l�
 
 #### MF01-BR-022 · Quy tắc và chuyển trạng thái
 
-Lịch thu thập định kỳ đã chốt vào 08:00, 12:00 và 16:00 giờ Việt Nam. Quay tổng quan miễn phí trong 7 ngày đầu, tối đa 21 video/Farm. Lưu video miễn phí 30 ngày và video trả phí 90 ngày; xóa file hết hạn bảo toàn lịch sử. Bộ lập lịch, thực thi UAV và tích hợp lưu trữ video thuộc B10/MF02.
+Lịch thu thập định kỳ đã chốt vào 08:00, 12:00 và 16:00 giờ Việt Nam. Quay tổng quan miễn phí trong 7 ngày đầu, tối đa 21 video/Farm. Lưu video miễn phí 30 ngày và video trả phí 90 ngày; xóa file hết hạn bảo toàn lịch sử. Bộ lập lịch, thực thi UAV và tích hợp lưu trữ video thuộc B10/MF02. Điều 11 của V3.0 ghi lịch dự kiến và quyền ghi hình khi có trong phương án xác nhận. Cấu hình hiện hành giữ video mặc định 30 ngày từ lúc tải lên. Mốc 90 ngày của video trả phí cần báo giá xác nhận và phương án lưu trữ tương ứng.
 
 | Trước | Sự kiện và tác nhân | Sau và tác động |
 |---|---|---|

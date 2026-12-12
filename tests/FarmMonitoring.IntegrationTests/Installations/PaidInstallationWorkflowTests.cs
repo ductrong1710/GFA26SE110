@@ -2555,13 +2555,19 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             return dossier.GetProperty("installationRequestId").GetInt32();
         }
 
-        var legacyPath = await PublishAndSignAsync(admin, owner, await ConfirmDossier(), afterTermsSaved: async () =>
-        {
-            // Reproduce a terms version that predates the video-policy migration.
-            var version = await db.Set<RentalTermsVersion>().OrderByDescending(row => row.Id).FirstAsync();
-            version.VideoPolicyVersion = 0;
-            await db.SaveChangesAsync();
-        });
+        var legacyPath = await PublishAndSignAsync(admin, owner, await ConfirmDossier());
+        var priorId = (await ReadAsync(await owner.GetAsync(legacyPath))).GetProperty("document").GetProperty("termsVersionId").GetInt32();
+        var version = await db.Set<RentalTermsVersion>().SingleAsync(x => x.Id == priorId);
+        var historical = await db.Set<RentalDocument>().SingleAsync(x => x.TermsVersionId == priorId);
+        // Seed the bytes and consent of an agreement issued before the current format.
+        version.VideoPolicyVersion = 0;
+        version.Terms = "Điều 1. Nội dung lịch sử";
+        historical.Content = "ĐIỀU 1. THÔNG TIN CÁC BÊN\nĐiều 1. Nội dung lịch sử của hợp đồng đã ký.";
+        historical.Pdf = FarmMonitoring.Infrastructure.ElectronicRentalPdf.Generate("HỢP ĐỒNG THUÊ THIẾT BỊ", historical.Content);
+        historical.Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(historical.Pdf));
+        historical.ConfirmationPdf = FarmMonitoring.Infrastructure.ElectronicRentalPdf.Generate("XÁC NHẬN HỢP ĐỒNG ĐIỆN TỬ", historical.Sha256);
+        await db.SaveChangesAsync();
+        var legacyReceipt = await owner.GetByteArrayAsync(legacyPath + "/documents/1?confirmation=true");
         var legacyInfo = (await ReadAsync(await owner.GetAsync(legacyPath))).GetProperty("document");
         var legacyBytes = await owner.GetByteArrayAsync(legacyPath + "/documents/1");
         var legacyTermsId = legacyInfo.GetProperty("termsVersionId").GetInt32();
@@ -2573,13 +2579,14 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             .Select(row => row.VideoPolicyVersion).SingleAsync());
         var legacy = await db.Set<RentalDocument>().AsNoTracking().SingleAsync(row => row.TermsVersionId == legacyTermsId);
         var current = await db.Set<RentalDocument>().AsNoTracking().SingleAsync(row => row.TermsVersionId == currentTermsId);
-        Assert.DoesNotContain("tối đa 21 video miễn phí", legacy.Content);
-        Assert.Contains("08:00, 12:00 và 16:00", current.Content);
-        Assert.Contains("7 ngày liên tiếp đầu tiên", current.Content);
-        Assert.Contains("tối đa 21 video miễn phí", current.Content);
-        Assert.Contains("Từ ngày thứ 8", current.Content);
-        Assert.Contains("Dịch vụ UAV trả phí duy nhất là mua thêm chuyến bay theo yêu cầu", current.Content);
-        Assert.Contains("Video miễn phí lưu 30 ngày và video chuyến bay trả phí lưu 90 ngày", current.Content);
+        Assert.Contains("Nội dung lịch sử", legacy.Content);
+        Assert.Contains("08 giờ 00, 12 giờ 00 và 16 giờ 00", current.Content);
+        Assert.Contains("bảy ngày liên tiếp đầu tiên", current.Content);
+        Assert.Contains("21 video", current.Content);
+        Assert.Contains("chuyến bay bổ sung", current.Content);
+        Assert.Contains("Thời hạn lưu video mặc định là 30 ngày kể từ ngày tải lên", current.Content);
+        Assert.Contains("Thời hạn 90 ngày cho video chuyến bay trả phí chỉ áp dụng khi được xác nhận trong báo giá", current.Content);
+        Assert.Equal(legacyReceipt, await owner.GetByteArrayAsync(legacyPath + "/documents/1?confirmation=true"));
         Assert.Equal(legacyBytes, await owner.GetByteArrayAsync(legacyPath + "/documents/1"));
         Assert.Equal(legacyInfo.GetProperty("sha256").GetString(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(legacyBytes)));
@@ -2604,21 +2611,25 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(terms + "/template")).StatusCode);
         var template = (await ReadAsync(await admin.GetAsync(terms + "/template"))).GetString()!;
         Assert.Equal(0, (await ReadAsync(await admin.GetAsync(terms + "/history"))).GetArrayLength());
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync(terms + "/initialize", null)).StatusCode);
+        var company = new { company = "SmartFarm", address = "Địa điểm trình diễn, Cần Thơ",
+            representative = "Đại diện trình diễn", contact = "lien-he@example.test" };
         var initialized = await Task.WhenAll(Enumerable.Range(0, 2)
-            .Select(async _ => (await ReadAsync(await admin.PostAsync(terms + "/initialize", null))).GetInt32()));
+            .Select(async _ => (await ReadAsync(await admin.PostAsJsonAsync(terms + "/initialize", company))).GetInt32()));
         Assert.Equal(initialized[0], initialized[1]);
         var version = await ReadAsync(await admin.GetAsync(terms + "/" + initialized[0]));
         var content = version.GetProperty("terms").GetString()!;
-        Assert.Equal("0000000000", version.GetProperty("taxId").GetString());
+        Assert.Equal("", version.GetProperty("taxId").GetString());
+        Assert.Equal(company.company, version.GetProperty("company").GetString());
         Assert.Equal(19, System.Text.RegularExpressions.Regex.Matches(content, @"(?m)^Điều \d+\.").Count);
-        Assert.Contains("Mọi thay đổi phát sinh sau đó", content);
-        Assert.Contains("V2.1", content);
+        Assert.Contains("Đối tượng hợp đồng", content);
+        Assert.Contains("V3.0", content);
         Assert.Equal(template.Trim(), content);
         Assert.DoesNotContain("30%", content);
         Assert.DoesNotContain("70%", content);
         Assert.Single((await ReadAsync(await admin.GetAsync(terms + "/history"))).EnumerateArray());
 
-        var (proposalId, _, _) = await SeedPaidAsync("owner@example.com");
+        var (proposalId, _, _) = await SeedPaidAsync("owner@example.com", legacyCropFlex: false);
         var dossier = await ReadAsync(await admin.PostAsJsonAsync($"/api/installation-dossiers/{proposalId}/confirm-paid", new ConfirmPaidDossier(1)));
         var requestId = dossier.GetProperty("installationRequestId").GetInt32();
         var gate = await ReadAsync(await admin.GetAsync($"/api/electronic-rentals/assignment/{requestId}"));
@@ -2634,7 +2645,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(pdf, 0, 5));
         await using var scope = factory.Services.CreateAsyncScope();
         var stored = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<RentalDocument>().SingleAsync();
-        Assert.Contains(content, stored.Content);
+        AssertV3Body(stored.Content);
 
         using var signed = await owner.PostAsJsonAsync(endpoint + "/confirm", new
         {
@@ -2643,7 +2654,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.NoContent, signed.StatusCode);
 
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        const string retired = "Phí đăng ký CropFlex Standard. Thanh toán 30% tổng giá trị thuê thiết bị.";
+        const string retired = "Phiên bản V2.1. Điều khoản thuê trước khi áp dụng bố cục V3.0.";
         var legacy = new RentalTermsVersion
         {
             Company = "SmartFarm", Address = "Cần Thơ", TaxId = "0000000000", Representative = "Đại diện kiểm thử",
@@ -2653,7 +2664,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         db.Add(legacy);
         await db.SaveChangesAsync();
 
-        var (nextProposal, _, _) = await SeedPaidAsync("owner@example.com", legacyCropFlex: false);
+        var (nextProposal, _, _) = await SeedPaidAsync("owner@example.com", legacyCropFlex: false, depositRateBps: 4000);
         var nextDossier = await ReadAsync(await admin.PostAsJsonAsync($"/api/installation-dossiers/{nextProposal}/confirm-paid", new ConfirmPaidDossier(1)));
         var nextRequestId = nextDossier.GetProperty("installationRequestId").GetInt32();
         var nextGate = await ReadAsync(await admin.GetAsync($"/api/electronic-rentals/assignment/{nextRequestId}"));
@@ -2666,9 +2677,13 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(next + "/publish", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(next + "/documents/1")).StatusCode);
 
-        var input = new { company = "SmartFarm phiên bản sau", address = "Cần Thơ", taxId = "0000000000",
-            representative = "Đại diện kiểm thử", contact = "test@example.test", terms = content, expectedVersion = legacy.Id };
+        var input = new { company = "SmartFarm", address = "Địa điểm trình diễn, Cần Thơ", taxId = "0000000000",
+            representative = "Đại diện trình diễn", contact = "lien-he@example.test", terms = content, expectedVersion = legacy.Id };
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(terms, input with { terms = retired })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(terms, input with
+        {
+            terms = content.Replace("Điều 19.", "Điều 18.", StringComparison.Ordinal)
+        })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(terms, input with { expectedVersion = initialized[0] })).StatusCode);
         var revised = await ReadAsync(await admin.PostAsJsonAsync(terms, input));
         Assert.Equal(retired, (await ReadAsync(await admin.GetAsync(terms + "/" + legacy.Id))).GetProperty("terms").GetString());
@@ -2682,17 +2697,36 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(nextPdf)));
         var nextStored = await db.Set<RentalDocument>().AsNoTracking().SingleAsync(x => x.TermsVersionId == revised.GetInt32());
         Assert.DoesNotContain("CropFlex", nextStored.Content);
-        Assert.Contains(content, nextStored.Content);
-        if (Environment.GetEnvironmentVariable("B941_PDF_OUTPUT") is { Length: > 0 } output)
+        AssertV3Body(nextStored.Content);
+        Assert.Equal(165000, nextRental.GetProperty("rentalVnd").GetInt64());
+        Assert.Equal(66000, nextRental.GetProperty("depositVnd").GetInt64());
+        Assert.Equal(99000, nextRental.GetProperty("balanceVnd").GetInt64());
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync(next + "/confirm",
+            new { version = 1, sha256 = published.GetProperty("sha256").GetString(), agreed = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync(next + "/confirm",
+            new { version = 1, sha256 = nextDocument.GetProperty("sha256").GetString(), agreed = true })).StatusCode);
+        if (Environment.GetEnvironmentVariable("SMARTFARM_V3_PDF_OUTPUT") is { Length: > 0 } output)
         {
             Directory.CreateDirectory(output);
-            await File.WriteAllBytesAsync(Path.Combine(output, "rental-v2.1.pdf"), nextPdf);
+            await File.WriteAllBytesAsync(Path.Combine(output, "SmartFarm-V3.0-Coc-30.pdf"), pdf);
+            await File.WriteAllBytesAsync(Path.Combine(output, "SmartFarm-V3.0-Coc-40.pdf"), nextPdf);
+            await File.WriteAllBytesAsync(Path.Combine(output, "SmartFarm-V3.0-Xac-nhan-Coc-40.pdf"),
+                await owner.GetByteArrayAsync(next + "/documents/1?confirmation=true"));
         }
         Assert.Equal(published.GetProperty("sha256").GetString(),
             (await ReadAsync(await owner.GetAsync(endpoint))).GetProperty("document").GetProperty("sha256").GetString());
         Assert.Equal(revised.GetInt32(), (await ReadAsync(await admin.PostAsync(terms + "/initialize", null))).GetInt32());
         Assert.Equal(pdf, await owner.GetByteArrayAsync(endpoint + "/documents/1"));
         Assert.Equal(3, (await ReadAsync(await admin.GetAsync(terms + "/history"))).GetArrayLength());
+
+        static void AssertV3Body(string body)
+        {
+            var headings = System.Text.RegularExpressions.Regex.Matches(body, @"(?mi)^Điều ([0-9]+)\.");
+            Assert.Equal(Enumerable.Range(1, 19), headings.Select(x => int.Parse(x.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)));
+            Assert.Contains("TÀI LIỆU MÔ PHỎNG", body);
+            Assert.DoesNotContain("0000000000 ", body);
+            Assert.DoesNotMatch(@"(?i)\b(backend|admin|api|mf01)\b", body);
+        }
     }
 
     internal static async Task<string> PublishAndSignAsync(HttpClient admin, HttpClient owner, int requestId, HttpClient? outsider = null,
@@ -2700,19 +2734,12 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
     {
         var gate = await ReadAsync(await admin.GetAsync($"/api/electronic-rentals/assignment/{requestId}"));
         var endpoint = "/api/electronic-rentals/" + gate.GetProperty("contractId").GetInt32();
-        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/api/electronic-rentals/terms", new
+        const string terms = "/api/electronic-rentals/terms";
+        var template = (await ReadAsync(await admin.GetAsync(terms + "/template"))).GetString()!;
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync(terms, new
         {
-            company = "Doanh nghiệp kiểm thử", address = "Cần Thơ", taxId = "TEST", representative = "Đại diện thử",
-            contact = "test@example.test", terms = """
-                7.1. Phạm vi bàn giao. Hai bên đối chiếu thiết bị, số lượng, vị trí và kết quả vận hành theo hồ sơ lắp đặt được duyệt. Biên bản nghiệm thu ghi nhận kết quả tại thời điểm bàn giao.
-                7.2. Sử dụng thiết bị. Bên thuê bố trí điều kiện tiếp cận và sử dụng thiết bị theo hướng dẫn. Khi có dấu hiệu bất thường, bên thuê thông báo để bên cung cấp kiểm tra.
-                7.3. Hỗ trợ kỹ thuật. Bên cung cấp tiếp nhận sự cố và phối hợp với bên thuê để kiểm tra, sửa chữa hoặc thay thế theo chính sách bảo hành trong hợp đồng.
-                7.4. Bảo trì định kỳ. Hai bên thống nhất thời điểm tiếp cận Farm để kiểm tra hiện trạng và ghi nhận kết quả bảo trì. Thiết bị đang vận hành được xử lý theo quy trình bàn giao.
-                7.5. Quyền truy cập dữ liệu. Bên thuê sử dụng tài khoản được cấp cho Farm của mình và bảo vệ thông tin xác thực. Quyền truy cập lịch sử dữ liệu tuân theo phạm vi được cấp.
-                7.6. Điều chỉnh phạm vi. Các bên xác nhận nội dung thuê thêm thiết bị, bổ sung Zone hoặc gia hạn trước khi thực hiện. Các khoản phát sinh áp dụng theo thỏa thuận được xác nhận.
-                7.7. Kết thúc thuê. Hai bên phối hợp kiểm kê và bàn giao thiết bị thu hồi, ghi nhận tình trạng thực tế theo từng thiết bị.
-                7.8. Hồ sơ điện tử. Bên thuê xem nội dung hợp đồng trước khi xác nhận. Hệ thống lưu phiên bản, mã xác thực nội dung và thời điểm xác nhận để đối chiếu.
-                """
+            company = "SmartFarm", address = "Địa điểm trình diễn, Cần Thơ", representative = "Đại diện trình diễn",
+            contact = "contract@example.test", terms = template
         })).StatusCode);
         if (afterTermsSaved is not null) await afterTermsSaved();
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync(endpoint + "/publish", null)).StatusCode);
@@ -3104,7 +3131,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
 
     private async Task<(int ProposalId, int ZoneId, int HoldId)> SeedPaidAsync(string email, int? farmId = null, int? ownerId = null,
         ApiFactory? source = null, bool prepaid = false, int months = 3, (string Name, long CropFlex, bool SharedFarm)? depositCase = null,
-        bool legacyCropFlex = true)
+        bool legacyCropFlex = true, int depositRateBps = 3000)
     {
         var now = DateTimeOffset.UtcNow;
         var key = Guid.NewGuid();
@@ -3195,10 +3222,11 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         var hold = new RentalStockHold { DeviceProposalId = proposal.Id, Status = RentalStockHoldStatus.Confirmed, CreatedAt = now,
             ConfirmedAt = now, Lines = [new() { InventoryDeviceTypeId = type.Id, Sku = type.Sku, Quantity = 1 }] };
         var rent = 55000 * months;
-        var deposit = prepaid ? rent : rent * 3 / 10;
+        var rate = prepaid ? 10000 : depositRateBps;
+        var deposit = (long)decimal.Round(rent * (decimal)rate / 10000, 0, MidpointRounding.AwayFromZero);
         var packageFee = package?.EnrollmentFeeVnd ?? 0;
         var initial = deposit + packageFee;
-        db.Add(new RentalDeposit { Hold = hold, PolicyVersionId = 1, RateBps = prepaid ? 10000 : 3000, RentalVnd = rent,
+        db.Add(new RentalDeposit { Hold = hold, PolicyVersionId = 1, RateBps = rate, RentalVnd = rent,
             DepositVnd = deposit, CropFlexFeeVnd = packageFee, InitialPaymentVnd = initial, RemainingVnd = rent - deposit, CreatedAt = now });
         await db.SaveChangesAsync();
         db.Add(new PayOsTransaction { OrderCode = now.ToUnixTimeMilliseconds() * 1000 + proposal.Id, PaymentType = "RENTAL_DEPOSIT", RentalProposalId = proposal.Id,

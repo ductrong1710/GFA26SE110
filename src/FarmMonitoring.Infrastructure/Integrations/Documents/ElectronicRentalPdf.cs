@@ -5,7 +5,7 @@ using PdfSharp.Pdf;
 
 namespace FarmMonitoring.Infrastructure;
 
-public static class ElectronicRentalPdf
+public static partial class ElectronicRentalPdf
 {
     public sealed record Table(string Name, string[] Headers, double[] Widths, string[][] Rows, bool KeepTogether = false, string? Note = null);
     private static readonly Lazy<XFont> Font = new(() =>
@@ -60,7 +60,8 @@ public static class ElectronicRentalPdf
     }
 
     private static void DrawTables(PdfDocument document, IReadOnlyList<Table> tables, XFont font,
-        XFont heading, XBrush ink, XPen border)
+        XFont heading, XBrush ink, XPen border, Action<XGraphics>? drawHeader = null, Section? closing = null,
+        double? appendAt = null)
     {
         if (tables.Count == 0) return;
         XGraphics? drawing = null;
@@ -69,12 +70,20 @@ public static class ElectronicRentalPdf
         {
             drawing?.Dispose();
             drawing = XGraphics.FromPdfPage(AddPage(document));
-            drawing.DrawString("PHỤ LỤC THIẾT BỊ VÀ CHI PHÍ", heading, ink, 46, 47);
-            y = 66;
+            drawHeader?.Invoke(drawing);
+            drawing.DrawString("PHỤ LỤC THIẾT BỊ VÀ CHI PHÍ", heading, ink, 46, drawHeader is null ? 47 : 76);
+            y = drawHeader is null ? 66 : 91;
         }
         try
         {
-            NewPage();
+            if (appendAt is double top)
+            {
+                drawing = XGraphics.FromPdfPage(document.Pages[document.PageCount - 1], XGraphicsPdfPageOptions.Append);
+                drawing.DrawLine(border, 46, top, 549, top);
+                drawing.DrawString("PHỤ LỤC THIẾT BỊ VÀ CHI PHÍ", heading, ink, 46, top + 22);
+                y = top + 38;
+            }
+            else NewPage();
             foreach (var table in tables)
             {
                 var lineHeight = table.KeepTogether ? 12 : 13;
@@ -148,6 +157,18 @@ public static class ElectronicRentalPdf
                 }
                 y += 15;
             }
+            if (closing is not null)
+            {
+                var lines = Wrap(closing.Body, drawing!, font).ToArray();
+                if (y + 33 + lines.Length * 15 > 769) NewPage();
+                drawing!.DrawLine(border, 46, y + 2, 549, y + 2);
+                drawing.DrawString(closing.Heading, heading, ink, 46, y + 22);
+                foreach (var line in lines)
+                {
+                    y += 15;
+                    drawing.DrawString(line, font, XBrushes.Black, 46, y + 27);
+                }
+            }
         }
         finally { drawing?.Dispose(); }
     }
@@ -176,9 +197,13 @@ public static class ElectronicRentalPdf
 
     private sealed class VietnameseFontResolver : IFontResolver
     {
-        public FontResolverInfo ResolveTypeface(string familyName, bool bold, bool italic) => new("rental-regular");
-        public byte[] GetFont(string faceName) => File.ReadAllBytes(OperatingSystem.IsWindows()
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arial.ttf")
-            : "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
+        public FontResolverInfo ResolveTypeface(string familyName, bool bold, bool italic) => new(bold ? "rental-bold" : "rental-regular");
+        public byte[] GetFont(string faceName)
+        {
+            var bold = faceName == "rental-bold";
+            return File.ReadAllBytes(OperatingSystem.IsWindows()
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), bold ? "arialbd.ttf" : "arial.ttf")
+                : bold ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" : "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
+        }
     }
 }

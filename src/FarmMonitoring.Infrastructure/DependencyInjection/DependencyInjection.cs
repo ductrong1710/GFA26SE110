@@ -79,6 +79,7 @@ public static class DependencyInjection
         services.AddScoped<IRentalRepository, RentalRepository>();
         services.AddScoped<IRentalEntitlementRepository, RentalEntitlementRepository>();
         services.AddScoped<IRentalEntitlementService, RentalEntitlementService>();
+        services.AddOptions<RentalDocumentSettings>().Bind(configuration.GetSection("RentalDocuments"));
         services.AddScoped<ElectronicRentalRepository>();
         services.AddScoped<RentalRenewalRepository>();
         services.AddScoped<RentalRetrievalRepository>();

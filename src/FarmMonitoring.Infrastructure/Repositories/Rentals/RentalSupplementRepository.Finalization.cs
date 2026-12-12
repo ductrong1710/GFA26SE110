@@ -266,8 +266,10 @@ public sealed partial class RentalSupplementRepository
             var company = await db.Set<RentalTermsVersion>().SingleAsync(x => x.Id == service.TermsVersionId, ct);
             var location = await db.Zones.Where(x => x.Id == zone.ZoneId).Select(x => new { x.Name, Farm = x.Farm.Name }).SingleAsync(ct);
             var owner = await db.Users.Where(x => x.Id == request.OwnerId).Select(x => x.FullName).SingleAsync(ct);
-            var text = new StringBuilder().AppendLine($"Yêu cầu #{id} · Hợp đồng HĐ-{zone.ElectronicRentalId}")
-                .AppendLine($"{company.Company} · MST {company.TaxId} · {company.Address}")
+            var text = new StringBuilder(await ElectronicRentalFlow.AppendixDemonstrationPrefixAsync(db, zone.ElectronicRentalId, ct))
+                .AppendLine($"Yêu cầu #{id} · Hợp đồng HĐ-{zone.ElectronicRentalId}")
+                .AppendLine($"{company.Company} · {company.Address}" +
+                    (RentalDocumentSettings.TaxIdForDisplay(company.TaxId) is { } tax ? $" · Mã số thuế {tax}" : ""))
                 .AppendLine($"{company.Representative} · {company.Contact}")
                 .AppendLine($"Khách hàng: {owner} · {location.Farm} · {location.Name}")
                 .AppendLine($"Thuê từ {now.AddHours(7):HH:mm dd/MM/yyyy} đến {zone.EndsAt.AddHours(7):HH:mm dd/MM/yyyy}")

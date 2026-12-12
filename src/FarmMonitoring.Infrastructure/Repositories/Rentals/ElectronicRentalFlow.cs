@@ -8,6 +8,14 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
 internal static class ElectronicRentalFlow
 {
+    internal static async Task<string> AppendixDemonstrationPrefixAsync(AppDbContext db, int rentalId, CancellationToken ct)
+    {
+        var demonstration = await db.Set<RentalDocument>().AnyAsync(
+            row => row.ElectronicRentalId == rentalId && row.AcceptedAt != null && row.RevokedAt == null &&
+                row.Content.StartsWith(ElectronicRentalPdf.DemonstrationNotice), ct);
+        return demonstration ? ElectronicRentalPdf.DemonstrationNotice + "\n\n" : "";
+    }
+
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal static async Task<ElectronicRental?> EnsureAsync(AppDbContext db, DeviceProposal proposal,

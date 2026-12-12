@@ -1941,9 +1941,9 @@ To run the notification browser fixture, set `B942_SCROLL_VERIFY=1` in the test 
 
 ## Electronic rental terms versioning
 
-- `GET /api/electronic-rentals/terms/template` returns the bundled V2.1 text to Admin for review without saving a version.
-- `POST /api/electronic-rentals/terms` accepts optional `expectedVersion` with the approved company fields and terms. Use the current ID, or zero for an empty history. A concurrent change or retired terms return `409`. Each successful save appends a version. `POST /api/electronic-rentals/terms/initialize` inserts the default only when the version store is empty.
-- Admin rental views expose `termsReviewRequired` when the current terms prevent publication. `POST /api/electronic-rentals/{id}/publish` returns `409` when retired terms would be used for a new document. Each issued document keeps its original terms, file hash and consent.
+- `GET /api/electronic-rentals/terms/template` returns the bundled V3.0 text to Admin for review without saving a version.
+- `POST /api/electronic-rentals/terms` accepts optional `expectedVersion` with the approved company fields and terms. Use the current ID, or zero for an empty history. Saving requires the V3.0 marker and articles 1 through 19 in sequence. Set rates and amounts through the rental proposal. A concurrent change or incompatible terms return `409`. Each successful save appends a version. The tax ID may be omitted. `POST /api/electronic-rentals/terms/initialize` requires an Admin-supplied company name, address, representative and contact for the first save, with an optional tax ID. If a version already exists it returns its ID without changing it.
+- Admin rental views expose `termsReviewRequired` when the current terms prevent publication. `POST /api/electronic-rentals/{id}/publish` returns `409` when the current terms are not valid V3.0. An existing issued document remains downloadable and signable under its original terms. The confirmation receipt and any new annex retain the issued contract’s demonstration status. Each issued document keeps its original terms, file hash and consent.
 - `GET /api/zone-expansions/{id}` exposes `termsReviewRequired` on affected quotes. For a new checkout, request a fresh final quote and confirm its version and hash. If an earlier estimate used retired terms, the replacement final quote requires an approved clean version. Existing PayOS orders use their original quote and amount. Pending or uncertain orders require reconciliation before replacement.
 
 ## Crop conversion and retired CropFlex sales
