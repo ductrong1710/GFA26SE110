@@ -16,6 +16,8 @@ test('Saves all nineteen V3 articles with the demonstration tax ID and reloads t
     expect(response.ok()).toBe(true)
     return (await response.json()).data
   }
+  let templateRequests = 0
+  page.on('request', req => { if (new URL(req.url()).pathname === endpoint + '/template') templateRequests++ })
   const template = await read(endpoint + '/template')
   const initial = await read(endpoint)
   expect(initial).toBeNull()
@@ -63,7 +65,7 @@ test('Saves all nineteen V3 articles with the demonstration tax ID and reloads t
   await expect(page.getByRole('heading', { name: /^Điều \d+\./u })).toHaveCount(19)
   await page.getByRole('heading', { name: /^Điều 19\./u }).scrollIntoViewIfNeeded()
   await page.screenshot({ path: testInfo.outputPath('terms-reloaded-mobile.png') })
-  await page.getByRole('button', { name: 'Tạo phiên bản mới' }).click()
+  await page.getByRole('button', { name: 'Chỉnh sửa', exact: true }).click()
   await expect(draft).toHaveValue(textareaTerms)
   const reviewed = textareaTerms.replace('Phiên bản điều khoản V3.0', 'Điều khoản áp dụng hiện hành')
     + '\n\nĐiều 20. Trao đổi thông tin\n\nHai bên dùng thông tin liên hệ đã xác nhận.'
@@ -78,6 +80,33 @@ test('Saves all nineteen V3 articles with the demonstration tax ID and reloads t
   await expect(page.locator('.rental-terms-section summary')).toHaveCount(20)
   await expect(page.locator('.rental-terms-section summary').last()).toHaveText('Điều 20. Trao đổi thông tin')
   expect((await read(endpoint + '/' + id)).terms).toBe(submittedTerms)
+  await page.getByRole('button', { name: 'Tạo phiên bản mới' }).click()
+  await expect(draft).toHaveValue('')
+  await expect(page.getByLabel('Tên doanh nghiệp')).toHaveCount(0)
+  const invalidTerms = 'Điều 2. Sai số thứ tự\nThiết bị theo phương án thuê.'
+  await draft.fill(invalidTerms)
+  await save.click()
+  await expect(page.getByRole('alert').filter({ hasText: /đánh số liên tục/i })).toBeVisible()
+  await expect(draft).toHaveValue(invalidTerms)
+  expect((await read(endpoint)).id).toBe(revisedId)
+  const fresh = 'Điều 1. Phạm vi thuê\nThiết bị theo phương án đã duyệt.'
+  await draft.fill(fresh)
+  const post = page.waitForResponse(reply => new URL(reply.url()).pathname === endpoint && reply.request().method() === 'POST')
+  await save.click()
+  const created = await post
+  expect(created.status()).toBe(200)
+  expect(created.request().postDataJSON()).toEqual({ company, address, representative, contact, taxId, expectedVersion: revisedId, terms: fresh })
+  const freshId = (await created.json()).data
+  expect(freshId).toBeGreaterThan(revisedId)
+  await expect(page.getByText('Đã lưu phiên bản #' + freshId + '.')).toBeVisible()
+  await expect(draft).toHaveCount(0)
+  expect((await read(endpoint + '/' + revisedId)).terms).toBe(reviewed)
+  expect((await read(endpoint + '/history')).map(item => item.id)).toEqual([freshId, revisedId, id])
+  await page.getByRole('button', { name: 'Xem điều khoản' }).first().click()
+  await expect(page.locator('.rental-history-detail')).toContainText('Điều 20. Trao đổi thông tin')
+  await page.getByRole('button', { name: 'Chỉnh sửa', exact: true }).click()
+  await expect(draft).toHaveValue(fresh)
+  expect(templateRequests).toBe(0)
   await page.getByRole('link', { name: /Thông tin doanh nghiệp Thông tin pháp lý/ }).click()
   await expect(page.getByRole('textbox', { name: /Mã số thuế/ })).toHaveValue(taxId)
 })

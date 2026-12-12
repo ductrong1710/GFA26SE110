@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
+import Icon from '../../../shared/components/Icon'
 import ApiState from '../../../shared/components/ApiState'
 import { PageHeader, SectionCard, StatusBadge } from '../../../shared/ui'
 import { useAuth } from '../../../app/providers/AuthContext'
@@ -19,7 +20,11 @@ const fieldLabels = { ...Object.fromEntries(companyFields), terms: 'Nội dung �
 const fields = [...companyFields.map(([key]) => key), 'terms']
 const termsLimit = 32000
 const companyLimit = 300
-const formValues = version => Object.fromEntries(fields.map(key => [key, version?.[key] ?? '']))
+function formValues(version, mode) {
+  const values = Object.fromEntries(fields.map(key => [key, version?.[key] ?? '']))
+  if (mode === 'create') values.terms = ''
+  return values
+}
 const draftCache = new Map()
 
 function validateDraft(body) {
@@ -81,18 +86,40 @@ function SettingsNavigation({ companyPage }) {
 }
 
 function SettingsForm({ version, companyPage, onSaved }) {
-  const draftKey = `${companyPage ? 'company' : 'terms'}:${version?.id ?? 'new'}`
-  const [draft, setDraft] = useState(() => draftCache.get(draftKey) ?? formValues(version))
-  const [editing, setEditing] = useState(!version || companyPage)
+  const { user } = useAuth()
+  const scope = `${user.id}:${version?.id ?? 'new'}`
+  const [mode, setMode] = useState(() => {
+    if (companyPage) return 'company'
+    if (!version || draftCache.has(scope + ':create')) return 'create'
+    return draftCache.has(scope + ':edit') ? 'edit' : 'view'
+  })
+  const draftKey = scope + ':' + mode
+  const initial = formValues(version, mode)
+  const [draft, setDraft] = useState(() => draftCache.get(draftKey) ?? initial)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const initial = formValues(version)
   const dirty = fields.some(key => draft[key] !== initial[key])
-  const update = (key, value) => setDraft(current => {
-    const next = { ...current, [key]: value }
-    draftCache.set(draftKey, next)
-    return next
-  })
+
+  function openEditor(nextMode) {
+    setDraft(formValues(version, nextMode))
+    setMode(nextMode)
+  }
+
+  function update(key, value) {
+    const next = { ...draft, [key]: value }
+    if (fields.some(field => next[field] !== initial[field])) draftCache.set(draftKey, next)
+    else draftCache.delete(draftKey)
+    setDraft(next)
+    setError('')
+  }
+
+  function cancel() {
+    if (dirty && !window.confirm('Bỏ bản nháp chưa lưu? Các thay đổi sẽ bị mất.')) return
+    draftCache.delete(draftKey)
+    setDraft(initial)
+    setError('')
+    if (!companyPage && version) setMode('view')
+  }
 
   async function save(event) {
     event.preventDefault()
@@ -127,9 +154,17 @@ function SettingsForm({ version, companyPage, onSaved }) {
       {version ? <>
         <p>Phiên bản #{version.id} · {displayVietnameseTime(version.createdAt)} · Tài khoản cập nhật #{version.authorId}</p>
         <p>Mỗi lần lưu tạo một phiên bản cho lần phát hành tiếp theo. PDF đã phát hành giữ nguyên phiên bản của mình.</p>
+        {mode === 'view' && <div className="rental-terms-actions">
+          <button type="button" className="app-ui-button" onClick={() => openEditor('edit')}>
+            <Icon name="pencil" size={16} />Chỉnh sửa
+          </button>
+          <button type="button" className="app-ui-button app-ui-button--primary" onClick={() => openEditor('create')}>
+            <Icon name="plus" size={16} />Tạo phiên bản mới
+          </button>
+        </div>}
       </> : <p>Nhập thông tin bên cho thuê và nội dung điều khoản để lưu phiên bản đầu tiên.</p>}
     </SectionCard>
-    {editing ? <form className="rental-contract-settings" onSubmit={save} noValidate>
+    {mode !== 'view' ? <form className="rental-contract-settings" onSubmit={save} noValidate>
       {(companyPage || !version || companyFields.some(([key]) => !initial[key].trim())) && <SectionCard title={<span className="rental-settings-brand">
         <span className="app-brand-mark app-brand-mark-image" aria-hidden="true"><img src="/images/smartfarm-logo.png" alt="" /></span>Thông tin doanh nghiệp</span>}>
         <fieldset disabled={saving} className="rental-settings-fields">
@@ -139,24 +174,24 @@ function SettingsForm({ version, companyPage, onSaved }) {
           </label>)}
         </fieldset>
       </SectionCard>}
-      {(!companyPage || !version) && <SectionCard title="Nội dung điều khoản">
+      {(!companyPage || !version) && <SectionCard title={mode === 'edit' ? 'Chỉnh sửa điều khoản hiện hành' : 'Tạo phiên bản điều khoản mới'}>
+        {mode === 'edit' && <p>Nội dung sau khi chỉnh sửa sẽ được lưu thành phiên bản mới. Các hợp đồng đã phát hành không bị ảnh hưởng.</p>}
         <p>Dùng tiêu đề dạng “Điều 1. Tên điều khoản”, tiếp theo là nội dung. Đánh số các điều liên tục.</p>
         <label className="rental-settings-terms">Điều khoản đã được phê duyệt
-          <textarea required rows={14} disabled={saving} value={draft.terms} onChange={event => update('terms', event.target.value)} />
+          <textarea required aria-describedby="terms-count" rows={16} disabled={saving} value={draft.terms} onChange={event => update('terms', event.target.value)} />
         </label>
+        <p id="terms-count" className={'rental-terms-count' + (draft.terms.length > termsLimit ? ' is-over' : '')}>
+          {draft.terms.length.toLocaleString('vi-VN')} / {termsLimit.toLocaleString('vi-VN')} ký tự
+        </p>
       </SectionCard>}
       {error && <p role="alert" className="management-error">{error}</p>}
       <div className="app-ui-actions">
-        <button type="button" className="app-ui-button" disabled={saving || companyPage && !dirty} onClick={() => {
-          draftCache.delete(draftKey); setDraft(formValues(version)); setError('')
-          if (!companyPage && version) setEditing(false)
-        }}>Hủy thay đổi</button>
+        <button type="button" className="app-ui-button" disabled={saving || companyPage && !dirty} onClick={cancel}>{companyPage ? 'Hủy thay đổi' : 'Hủy'}</button>
         <button type="submit" className="app-ui-button app-ui-button--primary" disabled={saving || !dirty}>
           {saving ? 'Đang lưu…' : companyPage ? 'Lưu thay đổi' : 'Lưu phiên bản mới'}
         </button>
       </div>
-    </form> : <SectionCard title="Nội dung điều khoản" actions={<button type="button" className="app-ui-button app-ui-button--primary"
-      onClick={() => setEditing(true)}>Tạo phiên bản mới</button>}>
+    </form> : <SectionCard title="Nội dung điều khoản">
       <TermsContents text={version.terms} />
     </SectionCard>}
   </>
