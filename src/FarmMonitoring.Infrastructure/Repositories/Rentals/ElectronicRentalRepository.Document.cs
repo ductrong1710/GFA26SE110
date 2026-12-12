@@ -10,7 +10,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 public sealed partial class ElectronicRentalRepository
 {
     private static (string Content, byte[] Pdf) RenderAgreement(ElectronicRental rental, Snapshot snapshot,
-        RentalTermsVersion terms, RentalTermsContent.Version3 clauses, TenantInput tenant, int version, int? rateBps, bool demonstration)
+        RentalTermsVersion terms, RentalTermsContent.AgreementTerms clauses, TenantInput tenant, int version, int? rateBps, bool demonstration)
     {
         var company = new List<string> { terms.Company, $"Địa chỉ: {terms.Address}", $"Đại diện: {terms.Representative}", $"Liên hệ: {terms.Contact}" };
         if (RentalDocumentSettings.TaxIdForDisplay(terms.TaxId, demonstration) is { } taxId)
@@ -19,7 +19,7 @@ public sealed partial class ElectronicRentalRepository
         {
             $"Trang trại: {snapshot.FarmName}",
             $"Địa điểm thuê: {snapshot.Address}",
-            "Kỳ thuê bắt đầu khi hoàn tất nghiệm thu, thanh toán và kích hoạt theo Điều 6."
+            "Kỳ thuê bắt đầu khi hoàn tất nghiệm thu, thanh toán và kích hoạt theo hợp đồng."
         };
         if (snapshot.Latitude is double latitude && snapshot.Longitude is double longitude)
             scope.Add(FormattableString.Invariant($"Tọa độ khảo sát: {latitude}, {longitude}"));
@@ -54,7 +54,7 @@ public sealed partial class ElectronicRentalRepository
             "Bên B xác nhận bản hợp đồng này trên SmartFarm. Chứng từ xác nhận điện tử được lưu riêng và ghi nhận người xác nhận, thời điểm, phiên bản tài liệu cùng mã kiểm tra tính toàn vẹn của bản hợp đồng đã phát hành.");
         var content = string.Join("\n\n", sections.Select(section => section.Heading + "\n" + section.Body));
         if (demonstration) content = DemonstrationNotice + "\n\n" + content;
-        var pdf = GenerateAgreement($"HĐ-{rental.Id}", version, demonstration, sections, tables, confirmation);
+        var pdf = GenerateAgreement($"HĐ-{rental.Id}", version, terms.Id, demonstration, sections, tables, confirmation);
         return (content, pdf);
     }
 

@@ -11,7 +11,7 @@ public static partial class ElectronicRentalPdf
 
     public sealed record Section(string Heading, string Body);
 
-    public static byte[] GenerateAgreement(string number, int version, bool demonstration, IReadOnlyList<Section> sections,
+    public static byte[] GenerateAgreement(string number, int version, int termsVersion, bool demonstration, IReadOnlyList<Section> sections,
         IReadOnlyList<Table> tables, Section confirmation)
     {
         const double left = 46;
@@ -48,7 +48,7 @@ public static partial class ElectronicRentalPdf
             NewPage();
             drawing!.DrawString("HỢP ĐỒNG THUÊ THIẾT BỊ", title, accent, left, 87);
             drawing.DrawString("VÀ CUNG CẤP DỊCH VỤ", title, accent, left, 115);
-            drawing.DrawString($"Số hợp đồng {number}  ·  Bản phát hành {version}  ·  Điều khoản V3.0",
+            drawing.DrawString($"Số hợp đồng {number}  ·  Bản phát hành {version}  ·  Điều khoản #{termsVersion}",
                 font, muted, left, 137);
             drawing.DrawLine(border, left, 150, right, 150);
             y = 174;
@@ -60,6 +60,7 @@ public static partial class ElectronicRentalPdf
                 if (y + titles.Length * 15 + Math.Min(firstLines, 38) * 14 + 18 > bottom) NewPage();
                 foreach (var line in titles)
                 {
+                    if (y > bottom) NewPage();
                     drawing!.DrawString(line, heading, accent, left, y);
                     y += 15;
                 }

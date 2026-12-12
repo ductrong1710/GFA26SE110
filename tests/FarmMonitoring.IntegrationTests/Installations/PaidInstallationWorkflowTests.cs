@@ -2641,7 +2641,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
     }
 
     [Fact]
-    public async Task SmartFarmDefaultsAreInitializedOnceAndPublishedAsAnImmutableVersion()
+    public async Task RentalTermsSupportVariableArticleCountsAndKeepPublishedDocumentsImmutable()
     {
         // Initialization must start without versions published by other workflow tests.
         await using var isolated = new ApiFactory();
@@ -2691,7 +2691,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(pdf, 0, 5));
         await using var scope = factory.Services.CreateAsyncScope();
         var stored = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<RentalDocument>().SingleAsync();
-        AssertV3Body(stored.Content);
+        AssertTermsBody(stored.Content, 19);
 
         using var signed = await owner.PostAsJsonAsync(endpoint + "/confirm", new
         {
@@ -2725,21 +2725,26 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
 
         var input = new { company = "SmartFarm", address = "Địa điểm trình diễn, Cần Thơ", taxId = "0000000000",
             representative = "Đại diện trình diễn", contact = "lien-he@example.test", terms = content, expectedVersion = legacy.Id };
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(terms, input with { terms = retired })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(terms, input with
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(terms, input with { terms = retired })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(terms, input with
         {
             terms = content.Replace("Điều 19.", "Điều 18.", StringComparison.Ordinal)
         })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(terms, input with { expectedVersion = initialized[0] })).StatusCode);
         var markdown = System.Text.RegularExpressions.Regex.Replace(
-            content.Replace("Phiên bản điều khoản V3.0", "**Phiên bản: V3.0**", StringComparison.Ordinal),
-            @"(?m)^(Điều [0-9]+\.)", "## $1");
+            content.Replace("Phiên bản điều khoản V3.0", "Điều khoản áp dụng cho kỳ thuê mới", StringComparison.Ordinal),
+            @"(?m)^(Điều [0-9]+\.)", "## $1")
+            + "\n\n## Điều 20. Đầu mối trao đổi\n\nHai bên dùng thông tin liên hệ đã xác nhận.";
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(terms, input with
+        {
+            terms = "Điều 1. Thanh toán\n\nTiền đặt cọc là 30%."
+        })).StatusCode);
         var revised = await ReadAsync(await admin.PostAsJsonAsync(terms, input with { terms = markdown }));
         var saved = await ReadAsync(await admin.GetAsync(terms));
         Assert.Equal(revised.GetInt32(), saved.GetProperty("id").GetInt32());
         Assert.Equal("0000000000", saved.GetProperty("taxId").GetString());
-        Assert.Equal(content, saved.GetProperty("terms").GetString());
-        Assert.Equal(content, (await ReadAsync(await admin.GetAsync(terms + "/" + revised.GetInt32()))).GetProperty("terms").GetString());
+        Assert.Equal(markdown, saved.GetProperty("terms").GetString());
+        Assert.Equal(markdown, (await ReadAsync(await admin.GetAsync(terms + "/" + revised.GetInt32()))).GetProperty("terms").GetString());
         Assert.Equal(retired, (await ReadAsync(await admin.GetAsync(terms + "/" + legacy.Id))).GetProperty("terms").GetString());
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync(next + "/publish", null)).StatusCode);
         var nextRental = await ReadAsync(await owner.GetAsync(next));
@@ -2751,7 +2756,9 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(nextPdf)));
         var nextStored = await db.Set<RentalDocument>().AsNoTracking().SingleAsync(x => x.TermsVersionId == revised.GetInt32());
         Assert.DoesNotContain("CropFlex", nextStored.Content);
-        AssertV3Body(nextStored.Content);
+        AssertTermsBody(nextStored.Content, 20);
+        Assert.DoesNotContain("V3.0", nextStored.Content);
+        Assert.Contains("Điều 20. Đầu mối trao đổi", nextStored.Content);
         Assert.Equal(165000, nextRental.GetProperty("rentalVnd").GetInt64());
         Assert.Equal(66000, nextRental.GetProperty("depositVnd").GetInt64());
         Assert.Equal(99000, nextRental.GetProperty("balanceVnd").GetInt64());
@@ -2773,10 +2780,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(pdf, await owner.GetByteArrayAsync(endpoint + "/documents/1"));
         Assert.Equal(3, (await ReadAsync(await admin.GetAsync(terms + "/history"))).GetArrayLength());
 
-        static void AssertV3Body(string body)
+        static void AssertTermsBody(string body, int articleCount)
         {
             var headings = System.Text.RegularExpressions.Regex.Matches(body, @"(?mi)^Điều ([0-9]+)\.");
-            Assert.Equal(Enumerable.Range(1, 19), headings.Select(x => int.Parse(x.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)));
+            Assert.Equal(Enumerable.Range(1, articleCount), headings.Select(x => int.Parse(x.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)));
             Assert.Contains("TÀI LIỆU MÔ PHỎNG", body);
             Assert.Contains("Mã số thuế: 0000000000", body);
             Assert.DoesNotMatch(@"(?i)\b(backend|admin|api|mf01)\b", body);

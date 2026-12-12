@@ -231,9 +231,9 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
                 : "Mã số thuế chưa hợp lệ."));
         if (errors.Count > 0) throw new ValidationException(errors);
 
-        var terms = RentalTermsContent.NormalizeSubmittedVersion3(input.Terms.Trim());
-        if (RentalTermsContent.ReadVersion3(terms) is null)
-            throw new ConflictException("Nạp mẫu V3.0 và rà soát đủ 19 điều khoản theo thứ tự trước khi lưu.");
+        var terms = input.Terms.Trim();
+        if (RentalTermsContent.ReadForPublication(terms) is null)
+            throw new ValidationException([new ValidationFailure("terms", "Đánh số điều khoản liên tục từ Điều 1, nhập tiêu đề và nội dung cho từng điều. Tỷ lệ thanh toán lấy từ phương án thuê.")]);
         var version = new RentalTermsVersion
         {
             Company = input.Company.Trim(), Address = input.Address.Trim(), TaxId = taxId!,
@@ -259,7 +259,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
         if (Profile(rental) is not { Status: "APPROVED" } approved)
             throw new ConflictException("Cần duyệt thông tin bên thuê trước khi phát hành hợp đồng.");
         var terms = await CurrentTermsAsync(ct) ?? throw new ConflictException("Cần cấu hình thông tin doanh nghiệp và điều khoản.");
-        var articles = RentalTermsContent.ReadVersion3(terms.Terms) ?? throw new ConflictException(RentalTermsContent.ReviewMessage);
+        var articles = RentalTermsContent.ReadForPublication(terms.Terms) ?? throw new ConflictException(RentalTermsContent.ReviewMessage);
         var snapshot = ReadSnapshot(rental);
         var owner = await db.Users.Where(x => x.Id == rental.Request.OwnerId && x.IsActive &&
                 x.UserRoles.Any(y => y.Role.Name == RoleNames.FarmOwner) &&
@@ -360,7 +360,7 @@ public sealed partial class ElectronicRentalRepository(AppDbContext db, TimeProv
             : job is null ? "WAITING_INSTALLATION"
             : job.Status == InstallationJobStatus.AWAITING_CUSTOMER_ACCEPTANCE ? "WAITING_ACCEPTANCE"
             : job.Status == InstallationJobStatus.AWAITING_ACCEPTANCE_RESOLUTION ? "ACCEPTANCE_DISPUTED" : "INSTALLING";
-        var needsTermsReview = doc is null && terms is not null && RentalTermsContent.ReadVersion3(terms.Terms) is null;
+        var needsTermsReview = doc is null && terms is not null && RentalTermsContent.ReadForPublication(terms.Terms) is null;
         return new(rental.Id, rental.ProposalId, rental.RequestId, job?.Id, rental.AcceptanceId, ReadSnapshot(rental),
             rental.RentalVnd, rental.DepositVnd, rental.CropFlexVnd, rental.BalanceVnd, status, actor.Admin,
             actor.Admin && doc is null && rental.RequestId.HasValue && terms is not null && !needsTermsReview && Profile(rental)?.Status == "APPROVED", !actor.Admin && doc is { AcceptedAt: null },
