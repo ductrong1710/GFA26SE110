@@ -273,7 +273,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
           {row.requestId && !tenant.loading && !tenant.error && tenant.data?.status !== 'APPROVED' &&
             <p>Cần duyệt thông tin bên thuê trước khi phát hành.</p>}
           {row.termsReviewRequired && <p role="status">
-            Cần rà soát và lưu điều khoản V3.0 trước khi phát hành hợp đồng mới.
+            Cần rà soát và lưu điều khoản hợp lệ trước khi phát hành hợp đồng mới.
             {' '}<Link to={termsSettingsPath}>Mở cấu hình điều khoản</Link>
           </p>}
           {row.canPublish && <p>Có thể phát hành bản PDF để khách hàng xác nhận.</p>}
