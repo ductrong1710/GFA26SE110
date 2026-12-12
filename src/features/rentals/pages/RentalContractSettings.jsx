@@ -19,9 +19,7 @@ const fieldLabels = { ...Object.fromEntries(companyFields), terms: 'Nội dung �
 const fields = [...companyFields.map(([key]) => key), 'terms']
 const termsLimit = 32000
 const companyLimit = 300
-const unsupportedTerms = 'Backend đang chạy chưa hỗ trợ điều khoản V3.0. Hãy kết nối với phiên bản Backend mới rồi thử lại.'
 const formValues = version => Object.fromEntries(fields.map(key => [key, version?.[key] ?? '']))
-const isV3 = version => String(version?.terms ?? '').split(/\r?\n/, 4).some(line => line.trim() === 'Phiên bản điều khoản V3.0')
 const draftCache = new Map()
 
 function validateDraft(body) {
@@ -88,18 +86,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
   const [editing, setEditing] = useState(!version || companyPage)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const template = useApiQuery(rentalTermsEndpoint + '/template', async signal => {
-    try {
-      const terms = await api.request(rentalTermsEndpoint + '/template', { signal, retry: false, toast: false })
-      if (!isV3({ terms })) throw new Error(unsupportedTerms)
-      return terms
-    } catch (err) {
-      if (err.status === 404) throw new Error(unsupportedTerms)
-      throw err
-    }
-  }, editing)
   const initial = formValues(version)
-  const requiresV3 = !isV3(version)
   const dirty = fields.some(key => draft[key] !== initial[key])
   const update = (key, value) => setDraft(current => {
     const next = { ...current, [key]: value }
@@ -109,7 +96,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
 
   async function save(event) {
     event.preventDefault()
-    if (saving || !dirty || !template.data) return
+    if (saving || !dirty) return
     const body = Object.fromEntries(fields.map(key => [key, draft[key].trim()]))
     const invalid = validateDraft(body)
     if (invalid) {
@@ -138,14 +125,12 @@ function SettingsForm({ version, companyPage, onSaved }) {
     <SectionCard title="Phiên bản hiện hành" actions={<StatusBadge status={version ? 'SUCCESS' : 'WARNING'}
       label={version ? 'Đang áp dụng' : 'Chưa cấu hình'} />}>
       {version ? <>
-        <p>Phiên bản #{version.id}{!requiresV3 && ' · V3.0'} · {displayVietnameseTime(version.createdAt)} · Tài khoản cập nhật #{version.authorId}</p>
-        {requiresV3 && <p role="status">Lưu bản điều khoản V3.0 đã rà soát để phát hành hợp đồng mới.</p>}
+        <p>Phiên bản #{version.id} · {displayVietnameseTime(version.createdAt)} · Tài khoản cập nhật #{version.authorId}</p>
         <p>Mỗi lần lưu tạo một phiên bản cho lần phát hành tiếp theo. PDF đã phát hành giữ nguyên phiên bản của mình.</p>
-      </> : <p>Nhập thông tin bên cho thuê và nạp mẫu điều khoản V3.0 để lưu phiên bản đầu tiên.</p>}
+      </> : <p>Nhập thông tin bên cho thuê và nội dung điều khoản để lưu phiên bản đầu tiên.</p>}
     </SectionCard>
     {editing ? <form className="rental-contract-settings" onSubmit={save} noValidate>
-      <ApiState {...template} />
-      {(companyPage || requiresV3 || companyFields.some(([key]) => !initial[key].trim())) && <SectionCard title={<span className="rental-settings-brand">
+      {(companyPage || !version || companyFields.some(([key]) => !initial[key].trim())) && <SectionCard title={<span className="rental-settings-brand">
         <span className="app-brand-mark app-brand-mark-image" aria-hidden="true"><img src="/images/smartfarm-logo.png" alt="" /></span>Thông tin doanh nghiệp</span>}>
         <fieldset disabled={saving} className="rental-settings-fields">
           {companyFields.map(([key, label, wide]) => <label key={key} className={wide ? 'rental-settings-wide' : undefined}>
@@ -154,10 +139,8 @@ function SettingsForm({ version, companyPage, onSaved }) {
           </label>)}
         </fieldset>
       </SectionCard>}
-      {(!companyPage || requiresV3) && <SectionCard title="Nội dung điều khoản" actions={<button type="button" className="app-ui-button"
-        disabled={saving || !template.data || draft.terms !== (version?.terms ?? '')}
-        onClick={() => { setError(''); update('terms', template.data) }}>Nạp mẫu điều khoản V3.0</button>}>
-        <p>Mẫu được nạp vào bản nháp để quản trị viên rà soát trước khi lưu phiên bản.</p>
+      {(!companyPage || !version) && <SectionCard title="Nội dung điều khoản">
+        <p>Dùng tiêu đề dạng “Điều 1. Tên điều khoản”, tiếp theo là nội dung. Đánh số các điều liên tục.</p>
         <label className="rental-settings-terms">Điều khoản đã được phê duyệt
           <textarea required rows={14} disabled={saving} value={draft.terms} onChange={event => update('terms', event.target.value)} />
         </label>
@@ -168,7 +151,7 @@ function SettingsForm({ version, companyPage, onSaved }) {
           draftCache.delete(draftKey); setDraft(formValues(version)); setError('')
           if (!companyPage && version) setEditing(false)
         }}>Hủy thay đổi</button>
-        <button type="submit" className="app-ui-button app-ui-button--primary" disabled={saving || !dirty || !template.data}>
+        <button type="submit" className="app-ui-button app-ui-button--primary" disabled={saving || !dirty}>
           {saving ? 'Đang lưu…' : companyPage ? 'Lưu thay đổi' : 'Lưu phiên bản mới'}
         </button>
       </div>
@@ -182,9 +165,12 @@ function SettingsForm({ version, companyPage, onSaved }) {
 function TermsContents({ text }) {
   const [expanded, setExpanded] = useState(false)
   const normalizedText = String(text ?? '').replace(/\r\n?/gu, '\n').trim()
-  const parts = normalizedText.split(/\n(?=\s*điều\s+\d+\b)/iu).map(part => part.trim()).filter(Boolean)
-  const intro = /^điều\s+\d+\b/iu.test(parts[0] ?? '') ? null : parts.shift()
-  const sections = parts
+  const headings = [...normalizedText.matchAll(/^[ \t]*(?:#{1,6}[ \t]+)?(Điều[ \t]+[0-9]+\.[ \t]+\S[^\n]*)/gimu)]
+  const intro = normalizedText.slice(0, headings[0]?.index ?? normalizedText.length).trim()
+  const sections = headings.map((heading, index) => ({
+    title: heading[1].trimEnd(),
+    body: normalizedText.slice(heading.index + heading[0].length, headings[index + 1]?.index ?? normalizedText.length).trim(),
+  }))
   return <>
     {intro && !expanded && <p className="rental-terms-text">{intro}</p>}
     {sections.length > 1 && <div className="rental-terms-toggle">
@@ -195,19 +181,13 @@ function TermsContents({ text }) {
     </div>}
     {expanded ? <div className="rental-terms-document">
       {intro && <p className="rental-terms-document-intro">{intro}</p>}
-      {sections.map((section, index) => {
-        const [title, ...lines] = section.split('\n')
-        return <section key={index} className="rental-terms-document-clause">
-          <h3>{title}</h3>
-          {lines.length > 0 && <div className="rental-terms-document-body">{lines.join('\n').trim()}</div>}
-        </section>
-      })}
-    </div> : sections.map((section, index) => {
-      const [title, ...lines] = section.trim().split('\n')
-      return <details key={index} className="rental-terms-section">
-        <summary>{title}</summary>{lines.length > 0 && <p className="rental-terms-text">{lines.join('\n')}</p>}
-      </details>
-    })}
+      {sections.map(({ title, body }, index) => <section key={index} className="rental-terms-document-clause">
+        <h3>{title}</h3>
+        <div className="rental-terms-document-body">{body}</div>
+      </section>)}
+    </div> : sections.map(({ title, body }, index) => <details key={index} className="rental-terms-section">
+      <summary>{title}</summary>{body && <p className="rental-terms-text">{body}</p>}
+    </details>)}
   </>
 }
 
