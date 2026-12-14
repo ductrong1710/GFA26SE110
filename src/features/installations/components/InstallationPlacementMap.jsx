@@ -11,7 +11,7 @@ const readingValue = reading => reading.value == null ? 'Chưa có số đo'
   : new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 }).format(reading.value) + (reading.unit ? ' ' + reading.unit : '')
 const sensorReadings = device => device.latestReadings?.length ? device.latestReadings : device.readings ?? []
 
-export default function InstallationPlacementMap({ view, selectedZone, installedOnly = false, preview, onPick, outside, children }) {
+export default function InstallationPlacementMap({ view, selectedZone, installedOnly = false, preview, onPick, outside, gps, locate, children }) {
   const [activeSerial, setActiveSerial] = useState(null)
   const [preferredLayer, setPreferredLayer] = useState('actual')
   const { surveyGeometry: survey, farmBoundary, zones, devices } = view
@@ -97,7 +97,7 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
     </div>
     <div className="installation-overview-layout" data-layer={mode}>
       <FarmZoneMap {...map} recenterToFarm acceptance activePointId={activeDevice?.serialId} onPointSelect={setActiveSerial}
-        locationEditor={onPick || preview ? { preview, onPick, outside } : undefined} livePointDetails={livePointDetails} />
+        locationEditor={onPick || preview ? { preview, onPick, outside, gps, locate } : undefined} livePointDetails={livePointDetails} />
       {children}
       {installed.length > 0 && (!children || activeDevice) && <section className="installation-device-inspector" aria-label="Dữ liệu thiết bị đã lắp">
         <h3>Thiết bị đã lắp</h3>

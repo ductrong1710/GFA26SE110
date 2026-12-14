@@ -154,11 +154,34 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     observer.observe(container.current)
     return () => { observer.disconnect(); map.remove(); mapRef.current = null; mapBoundsRef.current = null; pointLayers.current.clear(); zoneLayers.current.clear(); nodeLayers.current.clear() }
   }, [farm, zones, nodes, mission, acceptance, reference, placement, onPointSelect, recenterToFarm])
-  // Keep the current pan and zoom while the technician edits a draft point.
+  // Fit once per GPS fix. Moving the draft marker must not reset the viewport.
+  const fix = locationEditor?.gps
+  useEffect(() => {
+    const map = mapRef.current
+    if (map && fix && mapBoundsRef.current) showZoneAndPoint(map, mapBoundsRef.current, fix)
+  }, [fix, placement])
   useEffect(() => {
     const map = mapRef.current
     if (!map || !locationEditor) return
     const { preview, onPick, outside } = locationEditor
+    let gpsControl
+    if (locationEditor.locate || locationEditor.gps) {
+      gpsControl = L.control({ position: 'topleft' })
+      gpsControl.onAdd = () => {
+        const button = L.DomUtil.create('button', 'farm-map-recenter-control leaflet-bar')
+        button.type = 'button'
+        button.textContent = 'GPS'
+        button.title = preview ? 'Hiện ghim và khu vực' : 'Lấy vị trí GPS trên bản đồ'
+        button.setAttribute('aria-label', button.title)
+        L.DomEvent.disableClickPropagation(button)
+        button.onclick = () => {
+          if (preview && mapBoundsRef.current) showZoneAndPoint(map, mapBoundsRef.current, preview)
+          else locationEditor.locate?.()
+        }
+        return button
+      }
+      gpsControl.addTo(map)
+    }
     const pick = ({ latlng }) => onPick?.({ latitude: latlng.lat, longitude: latlng.lng })
     if (onPick) map.on('click', pick)
     let handle
@@ -167,10 +190,15 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
         draggable: !!onPick, autoPan: true, title: 'Vị trí đang chọn',
         icon: L.divIcon({ className: 'placement-handle' + (outside ? ' is-outside' : ''), iconSize: [24, 24] }),
       }).addTo(map)
-      handle.on('dragend', () => pick({ latlng: handle.getLatLng() }))
+      handle.on('dragend', () => {
+        const latlng = handle.getLatLng()
+        pick({ latlng })
+        if (outside && mapBoundsRef.current) showZoneAndPoint(map, mapBoundsRef.current, latlng)
+      })
     }
     return () => {
       map.off('click', pick)
+      gpsControl?.remove()
       handle?.remove()
     }
   }, [locationEditor, farm, zones, nodes, mission, acceptance, reference, placement, onPointSelect, recenterToFarm])
@@ -219,6 +247,12 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     {showZonePicker && onSelect && <><p className="boundary-actions__hint">Chọn Zone để lọc thông tin, thiết bị và số đo.</p><div className="boundary-actions" aria-label="Chọn Zone để xem chi tiết">{zones.map(zone =>
       <button type="button" className="app-ui-button" key={zone.id} aria-pressed={zone.id === selectedZoneId} title={`Xem thiết bị và dữ liệu cảm biến tại ${zone.name}`} onClick={() => onSelect(zone.id)}>{zone.name} · {nodes.filter(node => node.zoneId === zone.id).length} thiết bị</button>)}</div></>}
   </div>
+}
+
+function showZoneAndPoint(map, bounds, point) {
+  const visible = L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast())
+  visible.extend([point.latitude ?? point.lat, point.longitude ?? point.lng])
+  map.fitBounds(visible, { paddingTopLeft: [60, 62], paddingBottomRight: [44, 48], maxZoom: 21, animate: false })
 }
 
 function createNodePopup(node, nodeDetails, acceptance) {

@@ -112,6 +112,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   }
   function locate() {
     if (!navigator.geolocation) return setError('Trình duyệt không hỗ trợ GPS.')
+    setMethod('gps')
     clearPoint()
     const token = request.current
     setLocating(true)
@@ -182,6 +183,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   }
 
   return <InstallationPlacementMap view={view} selectedZone={String(zone.id)} installedOnly
+    gps={gps} locate={editable && !entered ? locate : undefined}
     preview={valid ? point : null} onPick={editable ? pickPoint : undefined} outside={valid && !inside}>
     <form onSubmit={save}>
       <fieldset disabled={pending} className="installation-device-inspector">
@@ -218,7 +220,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
             </>}
           </>}
           {entered && !valid && <p role="alert">{point ? 'Vĩ độ hoặc kinh độ không hợp lệ.' : 'Nhập đủ vĩ độ và kinh độ.'}</p>}
-          {valid && !inside && <p role="alert">{gps && !adjusted ? 'Vị trí GPS' : 'Điểm đã chọn'} nằm ngoài {zone.name}. Chọn lại điểm trên bản đồ.</p>}
+          {valid && !inside && <p role="alert">{gps && !adjusted ? 'Vị trí GPS' : 'Điểm đã chọn'} nằm ngoài {zone.name}. Kéo ghim đỏ vào khu vực hoặc chạm bản đồ để chọn lại.</p>}
           {positioned && <p>Vị trí đã lưu · {device.latitude}, {device.longitude}</p>}
           {sensor && <>
             <ApiState vietnamese {...catalog} />
