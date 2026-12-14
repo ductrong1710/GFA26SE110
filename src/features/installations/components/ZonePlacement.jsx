@@ -100,8 +100,11 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const adjusted = gps && adjustment && (gps.latitude !== adjustment.latitude || gps.longitude !== adjustment.longitude)
   const positioned = device?.positionConfirmed && !entered && isPointInsidePolygon(device, zone.boundary)
   const boundSensor = sensor && device.sensorNodeId != null
+  const savedPin = sensor?.positionConfirmed && connections.get(sensor.serialId)?.pin
+  const connectionChanged = pinCode !== savedPin || notes !== (device?.notes ?? '') ||
+    (valid && (point.latitude !== device?.latitude || point.longitude !== device?.longitude))
   const canSave = serial != null && !(sensor && spare) && (positioned || inside) && (!sensor || pinReady) &&
-    (!boundSensor || positioned)
+    (!boundSensor || positioned) && (!savedPin || connectionChanged)
   const editable = gateways.length > 0 && !pending && !locating && !boundSensor && !(sensor && spare)
   function pickPoint(next) {
     setError('')
@@ -214,7 +217,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
         {sensor && spare && <button type="button" className={button} disabled={!target}
           onClick={() => onFault({ ...target, selectedSpareId: device.serialId })}>Báo lỗi và thay cảm biến</button>}
         {!!gateways.length && !(sensor && spare) && <>
-          <strong>{sensor ? 'Vị trí cảm biến' : 'Vị trí Sensor Gateway'}</strong>
+          <strong>{savedPin ? 'Chỉnh sửa kết nối cảm biến' : sensor ? 'Vị trí cảm biến' : 'Vị trí Sensor Gateway'}</strong>
           <div className="installation-collection-method">
             {[['manual', 'Nhập thủ công'], ['gps', 'GPS thiết bị']].map(([id, title]) =>
               <button key={id} type="button" className={button} aria-pressed={method === id}
@@ -264,7 +267,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
           {error && <p role="alert">{error}</p>}
           {message && <p role="status">{message}</p>}
           <button className={primary} disabled={!canSave || locating || (!sensor && positioned && notes === (device.notes ?? ''))}>
-            {pending ? 'Đang lưu…' : sensor && positioned ? 'Lưu kết nối' : 'Xác nhận thiết bị'}
+            {pending ? 'Đang lưu…' : savedPin ? 'Cập nhật kết nối' : sensor && positioned ? 'Lưu kết nối' : 'Xác nhận thiết bị'}
           </button>
           {!spare && <button type="button" className={button} disabled={!device} onClick={() => onFault(device)}>Báo lỗi</button>}
         </>}

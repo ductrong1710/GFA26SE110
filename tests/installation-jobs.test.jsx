@@ -62,7 +62,7 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   const view = {
     revision: 10, draft: { wiring: [other], notes: 'Giữ lại' }, zones: [{ id: 1, name: 'Zone A' }],
     actualGeometry: { farm: shape, zones: [{ zoneId: 1, shape }] },
-    devices: [{ ...device(7, 'SENSOR'), positionConfirmed: true },
+    devices: [{ ...device(7, 'SENSOR'), positionConfirmed: true, driverCode: 'DHT11', latitude: 10.2, longitude: 106.2 },
       { ...device(12, 'SENSOR'), driverCode: 'DHT11', positionConfirmed: true },
       { ...device(1, 'SENSOR'), typeId: 9, driverCode: 'DHT11' },
       { ...device(2, 'SENSOR_GATEWAY'), sensorBoardCode: 'BOARD', positionConfirmed: true,
@@ -108,6 +108,15 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   pick(select, '5')
   expect(screen.queryByRole('link', { name: /Chỉ đường bằng Google Maps/ })).toBeNull()
   expect(screen.getByLabelText('Cảm biến cần thay').closest('.placement-picker').textContent).toContain('SN-1')
+  pick(select, '7')
+  screen.getByText('Chỉnh sửa kết nối cảm biến')
+  const update = screen.getByRole('button', { name: 'Cập nhật kết nối' })
+  await screen.findByRole('option', { name: 'D1' })
+  expect(update.disabled).toBe(true)
+  change(screen.getByLabelText('Chân kết nối'), 'D2')
+  expect(update.disabled).toBe(false)
+  change(screen.getByLabelText('Chân kết nối'), 'D1')
+  expect(update.disabled).toBe(true)
   pick(select, '9')
   await screen.findByRole('option', { name: 'A0' })
   expect(values(screen.getByLabelText('Chân kết nối'))).toEqual(['A0'])
@@ -124,7 +133,7 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   expect(save.disabled).toBe(true)
   change(screen.getByLabelText('Vĩ độ'), '10.1')
   const previewKey = screen.getByText('DHT11 · Đang chọn').querySelector('.zone-preview-key')
-  const gatewayKey = document.querySelector('.installation-map-swatch--actual')
+  const gatewayKey = screen.getByText('Sensor Gateway', { selector: 'li' }).querySelector('.installation-map-swatch--actual')
   expect(previewKey.style.backgroundColor).not.toBe(gatewayKey.style.backgroundColor)
   fireEvent.click(save)
   await screen.findByText(/D2 đã lưu/)
