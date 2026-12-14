@@ -156,11 +156,6 @@
 .farm-zone-detail-anchor { scroll-margin-top: 24px; }
 .farm-survey-detail-page { display: grid; gap: 20px; max-width: 1600px; margin: 0 auto; }
 .boundary-map .leaflet-top.leaflet-left { z-index: 700; }
-.boundary-map .farm-map-recenter-control { display: grid; place-items: center; width: 34px; height: 34px; margin-top: 5px; padding: 0; border: 2px solid rgb(0 0 0 / 20%); border-radius: 4px; background: #fff; color: #176346; box-shadow: 0 1px 5px rgb(0 0 0 / 35%); cursor: pointer; }
-.boundary-map .farm-map-recenter-control:hover { background: #f1f7f3; color: #0d5137; }
-.boundary-map .farm-map-recenter-control:focus-visible { outline: 3px solid #2d75e8; outline-offset: 2px; }
-.boundary-map .farm-map-recenter-control:disabled { opacity: .5; cursor: not-allowed; }
-.boundary-map .farm-map-recenter-control svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .boundary-actions button[aria-pressed='true'] { border-color: var(--ui-primary); color: var(--ui-primary); background: #eaf4ed; box-shadow: inset 0 0 0 1px var(--ui-primary); }
 .boundary-actions__hint { margin: 12px 0 6px; color: var(--ui-muted); font-size: 12px; }
 .proposal-version-dialog { width: min(1080px, calc(100vw - 32px)); max-width: 1080px; max-height: calc(100dvh - 32px); padding: 0; overflow: auto; }

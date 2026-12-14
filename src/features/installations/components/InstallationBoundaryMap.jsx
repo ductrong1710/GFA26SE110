@@ -1,3 +1,5 @@
+import { addFarmRecenter } from '../../../shared/utils/farmRecenter'
+import '../../../shared/styles/boundary-map.css'
 import { surveyOutline } from '../../../shared/utils/surveyOutline'
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
@@ -43,6 +45,13 @@ export default function InstallationBoundaryMap({ farmReference, farmActual, ref
         .addTo(layer).bindTooltip('AE P' + (index + 1)).on('click', () => onFocus(index, 'survey')))
     }
   }, [farmReference, reference, aePoints, layers, onFocus])
+
+  useEffect(() => {
+    const boundary = farmReference ?? farmActual ?? reference ?? actual
+    if (!boundary) return
+    const control = addFarmRecenter(mapRef.current, L.geoJSON(boundary).getBounds(), 18)
+    return () => { control.remove() }
+  }, [farmReference, farmActual, reference, actual])
 
   useEffect(() => {
     if (fitted.current) return

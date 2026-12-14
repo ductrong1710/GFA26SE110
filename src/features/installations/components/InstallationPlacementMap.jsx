@@ -78,7 +78,7 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
     </ul>
     {installedOnly ? <div className="installation-workspace-columns">
       <div className="installation-workspace-map">
-        <FarmZoneMap {...map} acceptance activePointId={activeDevice?.serialId} onPointSelect={setActiveSerial} livePointDetails={livePointDetails} />
+        <FarmZoneMap {...map} recenterToFarm acceptance activePointId={activeDevice?.serialId} onPointSelect={setActiveSerial} livePointDetails={livePointDetails} />
       </div>
       <section className="installation-workspace-panel" aria-label="Dữ liệu thiết bị đã lắp">
         <h2>Dữ liệu thiết bị đã lắp</h2>
@@ -102,6 +102,6 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
             : <p>Chưa lưu chân nối.</p>}
         </>}
       </section>
-    </div> : <FarmZoneMap {...map} acceptance />}
+    </div> : <FarmZoneMap {...map} recenterToFarm acceptance />}
   </>
 }

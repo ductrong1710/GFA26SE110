@@ -25,3 +25,9 @@
 .map-tile-notice { max-width: 300px; padding: 10px; background: #fff; color: #334155; border: 1px solid #cbd5e1; border-radius: 6px; box-shadow: 0 1px 5px #0002; }
 .map-tile-notice p { margin: 0 0 8px; }
 .map-background-control select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #334155; font: inherit; box-shadow: 0 1px 5px #0002; cursor: pointer; }
+
+.boundary-map .farm-map-recenter-control { display: grid; place-items: center; width: 34px; height: 34px; margin-top: 5px; padding: 0; border: 2px solid rgb(0 0 0 / 20%); border-radius: 4px; background: #fff; color: #176346; box-shadow: 0 1px 5px rgb(0 0 0 / 35%); cursor: pointer; }
+.boundary-map .farm-map-recenter-control:hover { background: #f1f7f3; color: #0d5137; }
+.boundary-map .farm-map-recenter-control:focus-visible { outline: 3px solid #2d75e8; outline-offset: 2px; }
+.boundary-map .farm-map-recenter-control:disabled { opacity: .5; cursor: not-allowed; }
+.boundary-map .farm-map-recenter-control svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
