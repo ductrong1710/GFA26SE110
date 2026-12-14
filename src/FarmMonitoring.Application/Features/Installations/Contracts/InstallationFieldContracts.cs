@@ -30,7 +30,8 @@ public sealed record FieldDevice(int SerialId, int? LineId, int? ZoneId, int Typ
     decimal? RawGpsLatitude = null, decimal? RawGpsLongitude = null, string? PositionAdjustmentReason = null, string? DeploymentRole = null,
     int? GatewayId = null, string? GatewayType = null, int? UavGatewayId = null, int? SensorGatewayId = null, Guid? ProposedPointKey = null,
     string EquipmentScope = "ZONE", int? ConfirmedByUserId = null, DateTimeOffset? ConfirmedAt = null, bool PositionConfirmed = false,
-    bool HasImage = false, bool IsSupplementReplacement = false, int? SetupId = null, IReadOnlyList<FieldReading>? LatestReadings = null);
+    bool HasImage = false, bool IsSupplementReplacement = false, int? SetupId = null, IReadOnlyList<FieldReading>? LatestReadings = null,
+    string? DriverCode = null, string? SensorBoardCode = null);
 public sealed record FieldZone(int Id, string Name, string? Crop, BoundaryPolygon? Boundary, decimal? DeclaredAreaHa = null, double? SurveyAreaM2 = null, double? ActualAreaM2 = null);
 public sealed record FieldRequirement(int LineId, int? ZoneId, int Quantity, string Name, string? Sku,
     string EquipmentScope = "ZONE", int TypeId = 0);

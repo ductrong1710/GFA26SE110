@@ -434,7 +434,7 @@ public sealed partial class InstallationFieldRepository
                 setup?.GatewayId, gatewayType, registration?.UavGatewayId, registration?.SensorGatewayId, null,
                 line is { ZoneId: null } ? "FARM" : "ZONE", setup?.ConfirmedByUserId, setup?.ConfiguredAt, positionConfirmed,
                 type.ImageType != null, followupTrip.HasValue && !positionConfirmed && serial.Report.TripId == followupTrip, setup?.Id,
-                LatestReadings: readings));
+                LatestReadings: readings, DriverCode: type.DriverCode, SensorBoardCode: type.SensorBoardCode));
         }
         return [.. result];
     }

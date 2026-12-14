@@ -1766,6 +1766,7 @@ Danh sách quản trị `GET /api/consultations` trả thêm `ownerId` (null n�
 
 ### Xác nhận vị trí tại hiện trường
 
+- `GET /api/installation-jobs/{jobId}/field-work` trả thêm `devices[].driverCode` và `devices[].sensorBoardCode` (có thể null) từ loại thiết bị để tra `GET /api/installations/hardware-catalog`. Giao diện lọc theo Zone và chân khả dụng. Backend vẫn kiểm tra liên kết khi lưu bản nháp.
 - `GET /api/installation-jobs/{jobId}/field-work/trips/{tripId}/arrival-images` trả mảng EvidenceImageData của chuyến thuộc nhiệm vụ cho KTV được giao hoặc Admin. Không cần báo cáo. Không có ảnh trả [], sai chuyến trả 404. Không lưu cache.
 - `GET /api/installation-jobs/{jobId}/field-work/devices/{serialId}/sensor-gateway-options` cho KTV phụ trách chọn Sensor Gateway đang hoạt động và khả dụng cho serial đã xuất kho. Trả tên và mã IoT để gửi qua `hardwareCode` trong API lưu vị trí hiện có.
 
