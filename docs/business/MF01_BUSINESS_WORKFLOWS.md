@@ -1800,7 +1800,13 @@ Khi xác nhận vị trí Sensor Gateway của Zone, KTV chọn thiết bị v�
 
 Trong phần Kết nối thiết bị, KTV chọn **Cấu hình chân nối thực tế** sau khi lưu vị trí Gateway và cảm biến cùng Zone. Hệ thống kiểm tra chân tương thích với driver và board, ngăn trùng chân và lưu theo serial vật lý vào nháp. Khi KTV gửi báo cáo, chân nối được lưu cùng phiên bản báo cáo để Admin xem. Liên kết IoT và cấu hình firmware dùng cho kiểm thử tự động theo quy tắc hiện hành.
 
-Trong tổng quan vị trí lắp đặt, KTV lọc theo Farm hoặc Zone và chọn ghim của thiết bị đã xác nhận vị trí. Ranh giới thực tế dùng nét liền theo màu nông trại và từng Zone, lớp khảo sát AE đối chiếu dùng nét đứt trắng. Khi có cả hai lớp, bỏ tích **Ranh giới AE** để xem riêng nét liền mà vẫn giữ mức thu phóng. Thao tác này không sửa tọa độ. Nếu chưa có ranh giới thực tế, bản đồ giữ lớp AE và thông báo cho KTV. Đã kiểm tra hai lớp trùng nhau trên Edge với dữ liệu mô phỏng. Popup và bảng cạnh bản đồ hiển thị số đo mới nhất theo kênh, đơn vị, thời điểm và chân nối đã lưu. Giao diện cập nhật theo lần đọc dữ liệu nhiệm vụ. Thiết bị chưa có số đo hiển thị trạng thái chờ dữ liệu.
+Trong tổng quan vị trí lắp đặt, KTV lọc theo Farm hoặc Zone và chọn lớp ranh giới. Ba chế độ thay thế ô bật/tắt lớp AE.
+
+1. **KTV thực tế** là mặc định khi đã có ranh giới xác nhận. Nét liền 5 px dùng màu nông trại và từng Zone.
+2. **AE khảo sát** hiển thị ranh giới khảo sát bằng nét đứt trắng ngà 4 px viền xám. Khi chỉ có dữ liệu AE, hệ thống hiển thị lớp này và khóa hai chế độ cần ranh giới thực tế.
+3. **Đối chiếu** hiển thị cả hai lớp. FE tô cam bán trong suốt phần chỉ thuộc một trong hai đa giác của Farm hoặc từng cặp Zone cùng mã. Phạm vi thiếu một lớp không được tô. Đổi chế độ giữ mức thu phóng và ghim, không ghi dữ liệu, không thay đổi chỉ số xác minh của Backend.
+
+KTV chọn ghim để xem số đo mới nhất theo kênh, đơn vị, thời điểm và chân nối đã lưu. Thiết bị chưa có số đo hiển thị trạng thái chờ dữ liệu. TESTED trên Edge với dữ liệu mô phỏng trùng, lệch, thiếu ranh giới, lọc một Zone và hiển thị tới 100 Zone ở 1440, 768 và 390 px.
 
 **Màu bản đồ dùng chung (IMPLEMENTED, TESTED với dữ liệu mô phỏng).** Admin, AE, KTV và khách xem nông trại màu nâu vàng. Màu Zone dựa trên tên chuẩn hóa để giữ ổn định khi lọc và khi mã nội bộ thay đổi. Nếu chưa có tên, giao diện dùng khóa hoặc mã Zone. Màu nền ghim thể hiện loại thiết bị, viền trên bản đồ giám sát thể hiện trạng thái kết nối. Ghim thiếu thông tin nhận diện loại dùng màu xám. Chọn Zone tăng độ đậm và độ dày nét, không đổi màu hoặc ghi dữ liệu. Đã đối chiếu màu bằng `tests/map-colors.test.js` và Edge ở 1440, 768, 390 px trên bản đồ khảo sát, lắp đặt, giám sát và nghiệm thu. Chưa xác minh toàn bộ hồ sơ thật.
 
