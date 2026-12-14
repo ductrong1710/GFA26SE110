@@ -39,7 +39,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   const [cropActions, setCropActions] = useState(() => Object.fromEntries(
     (draft?.cropActions ?? []).map(item => [item.setupId, item])))
   const [preview, setPreview] = useState(false)
-  const [replacement, setReplacement] = useState('')
+  const [replacement, setReplacement] = useState(() => String(data?.selectedSpareId ?? ''))
   const [point, setPoint] = useState(placementDraft?.point ?? { latitude: data?.latitude ?? '', longitude: data?.longitude ?? '' })
   const isFarm = data?.equipmentScope === 'FARM'
   const mountedGateway = isFarm && data?.deploymentRole === 'UAV_GATEWAY'
@@ -50,7 +50,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   const selectSensorGateway = inline && type === 'setup' && data?.deploymentRole === 'SENSOR_GATEWAY'
   const [physicalSerialId, setPhysicalSerialId] = useState(() => placementDraft?.physicalSerialId ?? (data?.positionConfirmed ? String(data.serialId) : ''))
   const physicalOptions = selectSensorGateway ? [data, ...(!data.positionConfirmed ? view.devices.filter(device =>
-    device.lineId == null && device.typeId === data.typeId && !view.faults.some(fault =>
+    device.lineId == null && (device.zoneId == null || device.zoneId === data.zoneId) && device.typeId === data.typeId && !view.faults.some(fault =>
       fault.serialId === device.serialId || fault.replacementSerialId === device.serialId)) : [])] : []
   const [functional, setFunctional] = useState(placementDraft?.functional ?? false)
   const [returnCondition, setReturnCondition] = useState('')
@@ -59,6 +59,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
       : data?.measurements?.length ? 'sensor' : ''
   const [kind, setKind] = useState(placementDraft?.kind ?? (declaredKind || (data?.gatewayType ? 'gateway' : '')))
   const spares = type === 'fault' ? view.devices.filter(row => row.serialId !== data.serialId && row.typeId === data.typeId &&
+    (row.zoneId == null || row.zoneId === data.zoneId) &&
     (row.lineId == null || row.isSupplementReplacement && row.lineId === data.lineId)) : []
   const positionOnly = kind === 'sensor' && !view.remoteSetupSerialIds?.includes(data?.serialId)
   const [channels, setChannels] = useState(() => placementDraft?.channels ?? Object.fromEntries((data?.readings ?? []).map(x => [x.measurementCode, x.channelCode])))

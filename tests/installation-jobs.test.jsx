@@ -62,17 +62,33 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   const view = {
     revision: 10, draft: { wiring: [other], notes: 'Giữ lại' }, zones: [{ id: 1, name: 'Zone A' }],
     actualGeometry: { farm: shape, zones: [{ zoneId: 1, shape }] },
-    devices: [device(1, 'SENSOR'), { ...device(2, 'SENSOR_GATEWAY'), positionConfirmed: true },
-      device(3, 'UAV'), device(4, 'SENSOR_GATEWAY', 2), { ...device(5, 'SENSOR'), lineId: null }],
+    devices: [{ ...device(1, 'SENSOR'), typeId: 9, driverCode: 'DHT11' },
+      { ...device(2, 'SENSOR_GATEWAY'), sensorBoardCode: 'BOARD', positionConfirmed: true },
+      device(3, 'UAV'), device(4, 'SENSOR_GATEWAY', 2), { ...device(5, 'SENSOR', null), typeId: 9, lineId: null },
+      { ...device(6, 'SENSOR', 2), typeId: 9 }, { ...device(8, 'SENSOR', 2), typeId: 9, lineId: null },
+      { ...device(9, 'SENSOR'), driverCode: 'SOIL_MOISTURE' }, { ...device(10, 'SENSOR_GATEWAY'), typeId: 10 },
+      { ...device(11, null, null), typeId: 10, lineId: null }],
   }
   const request = vi.spyOn(api, 'request').mockImplementation(async path =>
-    path.endsWith('catalog') ? { boards: [{ pins: ['D1', 'D2'].map(code => ({ code, label: code })) }] } : { ...view, revision: 11 })
+    path.endsWith('catalog') ? { drivers: [{ code: 'DHT11', signal: 'DIGITAL' }, { code: 'SOIL_MOISTURE', signal: 'ANALOG' }],
+      boards: [{ code: 'BOARD', pins: ['D1', 'D2', 'A0'].map(code => ({ code, label: code, signal: code === 'A0' ? 'ANALOG' : 'DIGITAL' })) }] } : { ...view, revision: 11 })
   render(<ZonePlacement view={view} path="/field" workspaceLink="/workspace" setPending={vi.fn()} reload={vi.fn()} />)
-  const select = screen.getByRole('combobox', { name: 'Thiết bị' })
-  expect([...select.options].map(row => row.value)).toEqual(['', '1', '2'])
+  const gateway = screen.getByRole('combobox', { name: 'Sensor Gateway' })
+  const values = select => [...select.options].map(row => row.value)
+  expect(values(gateway)).toEqual(['', '2', '10', '11'])
   const change = (element, value) => fireEvent.change(element, { target: { value } })
+  change(gateway, '11')
+  expect(screen.getByLabelText('Gateway cần thay').value).toBe('10')
+  change(gateway, '2')
+  const select = screen.getByRole('combobox', { name: 'Cảm biến' })
+  expect(values(select)).toEqual(['', '1', '9', '5'])
+  change(select, '5')
+  expect(screen.getByLabelText('Cảm biến cần thay').value).toBe('1')
+  change(select, '9')
+  await screen.findByRole('option', { name: 'A0' })
+  expect(values(screen.getByLabelText('Chân kết nối'))).toEqual(['', 'A0'])
   change(select, '1')
-  expect((await screen.findByRole('option', { name: 'D1' })).disabled).toBe(true)
+  expect(values(screen.getByLabelText('Chân kết nối'))).toEqual(['', 'D2'])
   change(screen.getByRole('combobox', { name: 'Chân kết nối' }), 'D2')
   change(screen.getByLabelText('Vĩ độ'), '12')
   change(screen.getByLabelText('Kinh độ'), '106.3')
@@ -81,6 +97,8 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   change(screen.getByLabelText('Vĩ độ'), '10.1')
   fireEvent.click(save)
   await screen.findByText(/D2 đã lưu/)
+  expect(gateway.value).toBe('2')
+  expect(select.value).toBe('')
   expect(request.mock.calls.filter(([, options]) => options?.method === 'PUT').map(([, options]) => options.body))
     .toEqual([expect.objectContaining({ expectedRevision: 10, latitude: 10.1, longitude: 106.3, notes: '', rawGpsLatitude: undefined }),
       expect.objectContaining({ expectedRevision: 11, notes: 'Giữ lại', wiring: [other, { sensorSerialId: 1, gatewaySerialId: 2, pin: 'D2' }] })])
