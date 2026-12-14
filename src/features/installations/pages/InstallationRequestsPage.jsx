@@ -25,7 +25,7 @@ const labels = {
   WAITING_CONFIRMATION: 'Chờ xác nhận hồ sơ lắp đặt',
   WAITING_CONTRACT_SIGNATURE: 'Chờ khách hàng xác nhận hợp đồng',
   READY_TO_ASSIGN: 'Chờ phân công', SUBMITTED: 'Chờ duyệt', RETURNED: 'Đã trả lại', ASSIGNED: 'Đã phân công',
-  PENDING_ACCEPTANCE: 'Chờ tiếp nhận', ACCEPTED: 'Đã tiếp nhận – Chờ chuẩn bị thiết bị',
+  PENDING_ACCEPTANCE: 'Chờ tiếp nhận', ACCEPTED: 'Chờ chuẩn bị',
   DECLINED: 'Đã từ chối – Chờ phân công lại', ACCEPTANCE_EXPIRED: 'Quá hạn – Chờ phân công lại',
   IN_PROGRESS: 'Đang lắp đặt', REPORT_SUBMITTED: 'Đã nộp báo cáo', OWNER_CONFIRMED: 'Khách hàng đã xác nhận',
   APPROVED: 'Đã nghiệm thu', REWORK: 'Cần chỉnh sửa',

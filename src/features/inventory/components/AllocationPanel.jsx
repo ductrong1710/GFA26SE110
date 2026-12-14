@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Alert, Button, Checkbox, Table } from 'antd'
+import { Alert, Button, Checkbox, ConfigProvider, Table } from 'antd'
 import { DataTable } from '../../../shared/ui'
 import { api } from '../../../shared/api'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
@@ -157,8 +157,10 @@ export default function AllocationPanel({ view, path, onSaved, offline }) {
     {report?.status === 'Allocated' && <>
       <div>Cần nhận <strong>{summary.total} thiết bị</strong>{view.serialEntryOpensAt && <> · Giờ nhận dự kiến <strong>{time(view.serialEntryOpensAt)}</strong></>}. Với cảm biến không có tem, đối chiếu loại, số lượng và tình trạng.</div>
       {!view.canReceiveEquipment && !view.automaticAllocation && <Alert type="info" title={view.equipmentPickupBlockedReason} />}
-      <Checkbox checked={checked} disabled={disabled || !view.canReceiveEquipment}
-        onChange={e => setChecked(e.target.checked)}>Tôi đã nhận đủ thiết bị đúng loại và tình trạng.</Checkbox>
+      <ConfigProvider theme={{ token: { colorPrimary: '#176346', colorPrimaryHover: '#114b35' } }}>
+        <Checkbox checked={checked} disabled={disabled || !view.canReceiveEquipment}
+          onChange={e => setChecked(e.target.checked)}>Tôi đã nhận đủ thiết bị đúng loại và tình trạng.</Checkbox>
+      </ConfigProvider>
       <button className={primary} disabled={disabled || !view.canReceiveEquipment || !checked}
         onClick={() => send('/receive', { reportId: report.id, receivedInFull: true })}>Xác nhận đã nhận thiết bị</button>
       {!disabled && <Link className="app-ui-button pickup-report-link"

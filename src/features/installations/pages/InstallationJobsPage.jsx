@@ -21,7 +21,7 @@ import { DataTable, FilterBar, PageHeader, SectionCard, StatusBadge, TablePagina
 import { displayVietnameseTime } from '../../../shared/utils/display'
 import '../styles/installation-assignment-overview.css'
 
-const acceptanceLabels = { PENDING_ACCEPTANCE: 'Chờ tiếp nhận', ACCEPTED: 'Đã tiếp nhận – Chờ chuẩn bị thiết bị',
+const acceptanceLabels = { PENDING_ACCEPTANCE: 'Chờ tiếp nhận', ACCEPTED: 'Chờ chuẩn bị',
   DECLINED: 'Đã từ chối – Chờ phân công lại', ACCEPTANCE_EXPIRED: 'Quá hạn – Chờ phân công lại' }
 const assignmentActions = { ASSIGNED: 'Đã phân công', REASSIGNED: 'Đã phân công lại', ACCEPTED: 'Đã tiếp nhận',
   DECLINED: 'Đã từ chối', ACCEPTANCE_EXPIRED: 'Quá hạn tiếp nhận' }
