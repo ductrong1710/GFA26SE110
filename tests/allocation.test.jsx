@@ -152,17 +152,17 @@ it('keeps allocated items read-only after pickup', async () => {
   expect(screen.queryByRole('button', { name: 'Gửi yêu cầu cấp phát' })).toBeNull()
 })
 
-it('paginates individual serials and filters main and spare devices across pages', () => {
+it('paginates main and spare serials in one table and searches across pages', () => {
   const entries = [{ typeId: 8, proposalLineId: 10, serials: Array.from({ length: 10 }, (_, i) => 'MAIN-' + i) },
     { typeId: 8, proposalLineId: null, serials: ['SPARE-1'] }]
   render(<AllocationPanel view={{ ...view, canRequestQuantities: false, report: { status: 'Approved', id: 4, entries } }} />)
   expect(screen.queryByText('SPARE-1')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Trang tiếp theo' }))
   expect(screen.getByText('SPARE-1')).toBeTruthy()
-  fireEvent.click(screen.getByText('Chính (10)'))
+  expect(screen.queryByRole('group', { name: 'Lọc theo phân loại' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Trang trước' }))
   expect(screen.queryByText('SPARE-1')).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Trang tiếp theo' })).toBeNull()
-  fireEvent.click(screen.getByText('Tất cả (11)'))
+  expect(screen.getByText('MAIN-0')).toBeTruthy()
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'spare-1' } })
   expect(screen.getByText('SPARE-1')).toBeTruthy()
   expect(screen.queryByText('MAIN-0')).toBeNull()

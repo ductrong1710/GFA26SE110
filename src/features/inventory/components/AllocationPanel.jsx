@@ -30,7 +30,6 @@ function SpareControl({ row, onChange, disabled }) {
 const serialPageSize = 10
 
 function AllocatedDevices({ view, entries, rows }) {
-  const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const byType = new Map(rows.map(row => [row.id, row]))
   const byLine = new Map(view.requirements.map(line => [line.lineId, line]))
@@ -43,24 +42,18 @@ function AllocatedDevices({ view, entries, rows }) {
       kind: spare ? 'spare' : 'main', location: spare ? '—' : line ? scope(line) : 'Chưa rõ phạm vi',
     }))
   })
-  const mainCount = devices.filter(device => device.kind === 'main').length
   const query = search.trim().toLocaleLowerCase('vi')
-  const visible = devices.filter(device => (filter === 'all' || filter === device.kind) &&
+  const visible = devices.filter(device =>
     [device.name, device.sku, device.serial, device.location].some(value => value?.toLocaleLowerCase('vi').includes(query)))
   const title = view.receivedAt ? 'Thiết bị đã nhận' : 'Thiết bị được cấp'
   return <section className="allocation-serials">
-    <h3>{title}</h3>
     <div className="serial-toolbar">
-      <div role="group" aria-label="Lọc theo phân loại">
-        {[['all', 'Tất cả', devices.length], ['main', 'Chính', mainCount], ['spare', 'Dự phòng', devices.length - mainCount]]
-          .map(([id, label, count]) => <button key={id} type="button" aria-pressed={filter === id}
-            onClick={() => setFilter(id)}>{label} ({count})</button>)}
-      </div>
+      <h3>{title} · {devices.length} thiết bị</h3>
       <input type="search" aria-label="Tìm thiết bị đã cấp" placeholder="Tìm tên, SKU, mã serial, khu vực"
         value={search} onChange={event => setSearch(event.target.value)} />
     </div>
-    <DataTable vietnamese key={filter + ':' + query} rowKey="serial" caption={title} rows={visible}
-      clientPageSize={visible.length > serialPageSize ? serialPageSize : 0}
+    <DataTable vietnamese key={query} rowKey="serial" caption={title} rows={visible}
+      clientPageSize={serialPageSize}
       emptyState={<p>Không tìm thấy thiết bị phù hợp.</p>}
       columns={[
         { key: 'name', header: 'Thiết bị', render: (name, row) => <><strong>{name}</strong><small>{row.sku}</small></> },
