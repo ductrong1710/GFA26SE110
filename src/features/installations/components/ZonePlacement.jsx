@@ -41,7 +41,6 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const [targetId, setTargetId] = useState('')
   const [method, setMethod] = useState('gps')
   const [adjustment, setAdjustment] = useState(null)
-  const [reason, setReason] = useState('')
   const [manual, setManual] = useState({ latitude: '', longitude: '' })
   const [gps, setGps] = useState(null)
   const [locating, setLocating] = useState(false)
@@ -49,7 +48,6 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const [error, setError] = useState('')
   const [notes, setNotes] = useState('')
   const [pinCode, setPinCode] = useState('')
-  const [functional, setFunctional] = useState(false)
   const request = useRef(0)
   const wiring = view.draft?.wiring ?? view.wiring ?? []
   const gateways = devices.filter(row => row.deploymentRole === 'SENSOR_GATEWAY')
@@ -87,7 +85,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const positioned = device?.positionConfirmed && !entered && isPointInsidePolygon(device, zone.boundary)
   const boundSensor = sensor && device.sensorNodeId != null
   const canSave = serial != null && !(sensor && spare) && (positioned || inside) && (!sensor || pinReady) &&
-    (!boundSensor || positioned) && (!adjusted || !!reason.trim())
+    (!boundSensor || positioned)
   const editable = gateways.length > 0 && !pending && !locating && !boundSensor && !(sensor && spare)
   function pickPoint(next) {
     setError('')
@@ -107,7 +105,6 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
     setLocating(false)
     setGps(null)
     setAdjustment(null)
-    setReason('')
     setManual({ latitude: '', longitude: '' })
   }
   function locate() {
@@ -136,7 +133,6 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
     setTargetId('')
     setNotes(row?.notes ?? '')
     setPinCode(wiring.find(item => item.sensorSerialId === row?.serialId)?.pin ?? '')
-    setFunctional(false)
     setMessage('')
     setError('')
   }
@@ -148,15 +144,15 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
     setMessage('')
     let saved = false
     try {
-      if (!positioned || (!boundSensor && notes !== (device.notes ?? '')) || functional) {
+      if (!positioned || (!boundSensor && notes !== (device.notes ?? ''))) {
         const location = positioned ? device : point
         await api.request(path + '/devices/' + serial, { method: 'PUT', retry: false, toast: false, body: {
           expectedRevision: view.revision, kind: sensor ? 'sensor' : 'gateway', channels: [], notes,
-          physicalSerialId: sensor ? undefined : device.serialId, functionalCheck: !sensor && functional,
+          physicalSerialId: sensor ? undefined : device.serialId, functionalCheck: false,
           latitude: location.latitude, longitude: location.longitude,
           rawGpsLatitude: positioned ? device.rawGpsLatitude : gps?.latitude,
           rawGpsLongitude: positioned ? device.rawGpsLongitude : gps?.longitude,
-          positionAdjustmentReason: positioned ? device.positionAdjustmentReason : adjusted ? reason.trim() : undefined,
+          positionAdjustmentReason: positioned ? device.positionAdjustmentReason : undefined,
         } })
         saved = true
         clearPoint()
@@ -215,8 +211,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
             {gps && <p>GPS gốc · {gps.latitude}, {gps.longitude}</p>}
             {adjusted && <>
               <p>Vị trí đã chỉnh · {point.latitude}, {point.longitude}</p>
-              <label>Lý do điều chỉnh GPS<input required maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></label>
-              <button type="button" className={button} onClick={() => { setAdjustment(null); setReason('') }}>Dùng lại GPS gốc</button>
+              <button type="button" className={button} onClick={() => setAdjustment(null)}>Dùng lại GPS gốc</button>
             </>}
           </>}
           {entered && !valid && <p role="alert">{point ? 'Vĩ độ hoặc kinh độ không hợp lệ.' : 'Nhập đủ vĩ độ và kinh độ.'}</p>}
@@ -231,14 +226,12 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
             </select></label>
             {catalog.data && !pins.length && <p role="alert">{!board || !driver ? 'Thiếu cấu hình bo mạch hoặc cảm biến.' : 'Gateway này không còn chân tương thích. Hãy chọn Gateway khác.'}</p>}
           </>}
-          {!sensor && <label className="zone-functional"><input type="checkbox" disabled={!device} checked={functional}
-            onChange={event => setFunctional(event.target.checked)} /> Đã kiểm tra hoạt động tại chỗ</label>}
           {boundSensor && <p>Thiết bị đã liên kết phần cứng. Dùng vị trí đã lưu để cập nhật chân nối.{' '}
             <button type="button" className={button} onClick={() => openPlacement(device)}>Cập nhật vị trí</button></p>}
           <label>Ghi chú (không bắt buộc)<textarea disabled={!device || boundSensor} rows={2} maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)} /></label>
           {error && <p role="alert">{error}</p>}
           {message && <p role="status">{message}</p>}
-          <button className={primary} disabled={!canSave || locating || (!sensor && positioned && notes === (device.notes ?? '') && !functional)}>
+          <button className={primary} disabled={!canSave || locating || (!sensor && positioned && notes === (device.notes ?? ''))}>
             {pending ? 'Đang lưu…' : sensor && positioned ? 'Lưu kết nối' : 'Xác nhận thiết bị'}
           </button>
           {!spare && <button type="button" className={button} disabled={!device} onClick={() => onFault(device)}>Báo lỗi</button>}

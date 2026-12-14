@@ -75,6 +75,7 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   render(<ZonePlacement view={view} path="/field" workspaceLink="/workspace" setPending={vi.fn()} reload={vi.fn()} />)
   const gateway = screen.getByRole('combobox', { name: 'Sensor Gateway' })
   expect(screen.getByRole('button', { name: 'Lấy vị trí GPS' }).disabled).toBe(false)
+  expect(screen.queryByLabelText('Đã kiểm tra hoạt động tại chỗ')).toBeNull()
   expect(screen.getByRole('button', { name: 'Báo lỗi' }).disabled).toBe(true)
   expect(screen.getByRole('button', { name: 'Xác nhận thiết bị' }).disabled).toBe(true)
   const values = select => [...select.options].map(row => row.value)
@@ -116,7 +117,7 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   expect(gateway.closest('.placement-picker').textContent).toContain('SN-2')
   expect(select.closest('.placement-picker').textContent).toContain('Chọn cảm biến')
   expect(request.mock.calls.filter(([, options]) => options?.method === 'PUT').map(([, options]) => options.body))
-    .toEqual([expect.objectContaining({ expectedRevision: 10, latitude: 10.1, longitude: 106.3, notes: '', rawGpsLatitude: undefined }),
+    .toEqual([expect.objectContaining({ expectedRevision: 10, latitude: 10.1, longitude: 106.3, notes: '', rawGpsLatitude: undefined, functionalCheck: false }),
       expect.objectContaining({ expectedRevision: 11, notes: 'Giữ lại', wiring: [other, { sensorSerialId: 1, gatewaySerialId: 2, pin: 'D2' }] })])
 })
 

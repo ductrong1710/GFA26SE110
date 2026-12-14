@@ -253,8 +253,6 @@
   border-radius: 8px;
 }
 .zone-placement .zone-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.zone-placement label.zone-functional { display: flex; align-items: center; }
-.zone-functional input { accent-color: var(--ui-primary); }
 .zone-placement p[role="alert"] { color: #a53920; }
 .zone-placement p[role="status"] { color: var(--ui-primary); }
 .zone-preview-key { width: 14px; height: 14px; border-radius: 50%; border: 2px dashed #245b91; }

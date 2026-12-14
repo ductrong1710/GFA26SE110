@@ -42,6 +42,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   const [replacement, setReplacement] = useState(() => String(data?.selectedSpareId ?? ''))
   const [point, setPoint] = useState(placementDraft?.point ?? { latitude: data?.latitude ?? '', longitude: data?.longitude ?? '' })
   const isFarm = data?.equipmentScope === 'FARM'
+  const zoneDevice = !isFarm && data?.zoneId != null && ['SENSOR', 'SENSOR_GATEWAY'].includes(data.deploymentRole)
   const mountedGateway = isFarm && data?.deploymentRole === 'UAV_GATEWAY'
   const [rawGps, setRawGps] = useState(placementDraft ? placementDraft.rawGps : data?.rawGpsLatitude == null ? null :
     { latitude: data.rawGpsLatitude, longitude: data.rawGpsLongitude })
@@ -82,7 +83,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
     if (boundary && isPointInsidePolygon(raw, boundary)) setPoint(raw)
   }
   const readySetup = kind && (selectSensorGateway ? physicalOptions.some(device => String(device.serialId) === physicalSerialId)
-    : positionOnly || hardware.trim()) && (mountedGateway || hasPoint && boundary && !outside && (!positionAdjusted || positionReason.trim())) &&
+    : positionOnly || hardware.trim()) && (mountedGateway || hasPoint && boundary && !outside && (zoneDevice || !positionAdjusted || positionReason.trim())) &&
     (positionOnly || (data?.measurements ?? []).every(code => channels[code]?.trim()))
   const title = actions[type] ?? ({
     setup: 'Xác nhận thiết bị lắp đặt', report: 'Báo cáo lắp đặt', fault: 'Báo lỗi và thay thế thiết bị',
@@ -109,9 +110,10 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
       kind, hardwareCode: positionOnly || selectSensorGateway ? null : hardware,
       physicalSerialId: selectSensorGateway ? Number(physicalSerialId) : undefined,
       latitude: mountedGateway ? null : Number(point.latitude),
-      longitude: mountedGateway ? null : Number(point.longitude), notes, functionalCheck: !positionOnly && functional,
+      longitude: mountedGateway ? null : Number(point.longitude), notes, functionalCheck: !zoneDevice && !positionOnly && functional,
       channels: positionOnly ? [] : data.measurements.map(code => ({ measurementCode: code, channelCode: channels[code] })),
-      rawGpsLatitude: rawGps?.latitude, rawGpsLongitude: rawGps?.longitude, positionAdjustmentReason: positionReason,
+      rawGpsLatitude: rawGps?.latitude, rawGpsLongitude: rawGps?.longitude,
+      positionAdjustmentReason: zoneDevice ? (differs(data) ? undefined : data.positionAdjustmentReason) : positionReason,
     }, 'PUT', draftKey ? placementRevision : undefined)
     if (type === 'fault') return change('/devices/' + data.serialId + '/faults', { reason, images, replacementSerialId: replacement ? Number(replacement) : null })
     if (type === 'receive') return change('/devices/' + data.serialId + '/receive')
@@ -160,11 +162,11 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
         </div>
         {!inline && positionMap}
         {rawGps && <p>GPS gốc: {rawGps.latitude.toFixed(6)}, {rawGps.longitude.toFixed(6)}</p>}
-        {rawOutside && <p role="status">GPS gốc nằm ngoài ranh giới. Chọn vị trí xác nhận trong {isFarm ? 'Nông trại' : 'Khu vực'} và ghi lý do.</p>}
-        {positionAdjusted && <label>Lý do điều chỉnh vị trí<textarea required maxLength={1000} value={positionReason}
+        {rawOutside && <p role="status">GPS gốc nằm ngoài ranh giới. Chọn vị trí xác nhận trong {isFarm ? 'Nông trại' : 'Khu vực'}{!zoneDevice && ' và ghi lý do'}.</p>}
+        {!zoneDevice && positionAdjusted && <label>Lý do điều chỉnh vị trí<textarea required maxLength={1000} value={positionReason}
           onChange={event => setPositionReason(event.target.value)} /></label>}
         {outside && <p role="alert">Vị trí xác nhận nằm ngoài {isFarm ? 'Nông trại' : 'Khu vực'}.</p>}</>}
-        {!isFarm && !positionOnly && <label><input type="checkbox" checked={functional} onChange={e => setFunctional(e.target.checked)} /> Đã kiểm tra hoạt động tại chỗ</label>}
+        {!isFarm && !zoneDevice && !positionOnly && <label><input type="checkbox" checked={functional} onChange={e => setFunctional(e.target.checked)} /> Đã kiểm tra hoạt động tại chỗ</label>}
       </>}
       {type === 'fault' && <><PlacementDeviceSelect title="Dự phòng cùng SKU" value={replacement}
         devices={spares} disabled={pending} onChange={setReplacement} placeholder="Cần cấp bổ sung" />
