@@ -321,17 +321,20 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
       publicContentId: item.product.id, quantity: 1, deploymentRole: item.type.deploymentRole,
     })))
     expect(withFarm.content.farmDevices.pricing.rentalTotalVnd).toBe(150000)
-    expect(withFarm.content.zones[0].estimatedRentalTotalVnd).toBe(90000)
+    expect(withFarm.content.zones[0].rentalMonths).toBe(6)
     await expect(ae.getByText(/Đã lưu bản nháp/).first()).toBeVisible()
     await ae.reload()
     await expect(button('Gửi quản trị viên phê duyệt')).toBeVisible()
+    // The API captures zone prices on submission, after revalidating the catalog.
+    const snapshot = ae.waitForResponse(response => response.url().endsWith('/api/consultations/' + consultation.id + '/online-report/submit') && response.request().method() === 'POST')
     await submit()
+    expect((await (await snapshot).json()).data.content.zones[0].estimatedRentalTotalVnd).toBe(90000)
 
     await page.goto('/app/consultations/' + consultation.id)
     await page.getByRole('button', { name: 'Khảo sát', exact: true }).click()
-    await page.getByRole('link', { name: 'Xem chi tiết báo cáo' }).click()
+    await expect(page.getByRole('navigation', { name: 'Nội dung duyệt báo cáo' })).toBeVisible()
     await page.getByRole('button', { name: 'Phương án thuê', exact: true }).click()
-    await expect(page.locator('.report-review-total')).toContainText('240.000 ₫')
+    await expect(page.locator('.report-review-total').filter({ hasText: 'Tổng chi phí thuê dự kiến' })).toContainText('240.000 ₫')
     await page.getByRole('button', { name: 'Trả lại báo cáo' }).click()
     const returnDialog = page.getByRole('dialog', { name: 'Trả lại báo cáo', exact: true })
     await returnDialog.getByLabel('Lý do trả lại (bắt buộc)').fill('Bổ sung ghi chú cho khu vực kiểm thử.')
@@ -339,6 +342,7 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
     await page.getByRole('button', { name: 'Khảo sát', exact: true }).click()
     await expect(page.getByText(/Yêu cầu chỉnh sửa/).first()).toBeVisible()
     await ae.reload()
+    await button('Khảo sát và báo cáo').click()
     await ae.getByRole('link', { name: 'Chỉnh sửa báo cáo' }).click()
     await ae.getByRole('button', { name: '3. Tổng hợp và gửi báo cáo' }).click()
     await submit()
@@ -347,7 +351,7 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
   }
   await page.goto('/app/consultations/' + consultation.id)
   await page.getByRole('button', { name: 'Khảo sát', exact: true }).click()
-  await page.getByRole('link', { name: 'Xem chi tiết báo cáo' }).click()
+  await expect(page.getByRole('navigation', { name: 'Nội dung duyệt báo cáo' })).toBeVisible()
   await page.getByRole('button', { name: 'Phê duyệt báo cáo' }).click()
   await page.getByRole('dialog', { name: 'Xác nhận phê duyệt' }).getByRole('button', { name: 'Xác nhận', exact: true }).click()
   await expect(page.getByText(/Đã phê duyệt/).first()).toBeVisible()
@@ -376,6 +380,7 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
   }
   await page.getByRole('button', { name: 'Nhập thêm thiết bị', exact: true }).click()
   const modal = page.getByRole('dialog', { name: 'Nhập thêm thiết bị' })
+  await modal.getByLabel('Cách cấp mã').selectOption('list')
   const serial = modal.getByLabel('Mã số sê-ri')
   await modal.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
   await expect(modal.getByRole('alert')).toContainText('Vui lòng nhập mã số sê-ri')
@@ -386,6 +391,8 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
   await expect(modal.getByLabel('Giá nhập')).toHaveValue('28000')
   await serial.fill('001-' + sku)
   await modal.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
+  await expect(modal).toContainText('001-' + sku)
+  await modal.getByRole('button', { name: 'Hoàn tất' }).click()
   await expect(modal).toHaveCount(0)
   await expect(page.getByRole('table', { name: 'Thiết bị vật lý' })).toContainText('001-' + sku)
   await expect(page.locator('.inventory-detail-stats')).toContainText('28.000')
@@ -421,3 +428,37 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
     } finally { await visitor.close() }
   }
 })
+
+for (const width of [390, 768, 1440]) {
+  test('Receive a batch and inspect committed inventory at ' + width, async ({ page, request }, info) => {
+    const origin = process.env.E2E_API_URL
+    const login = await request.post(origin + '/api/auth/login', { data: {
+      email: process.env.SEED_ADMIN_EMAIL, password: process.env.SEED_ADMIN_PASSWORD } })
+    expect(login.ok()).toBeTruthy()
+    await page.addInitScript(account => localStorage.setItem('smartfarm.api.session', JSON.stringify(account)), (await login.json()).data)
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/app/inventory')
+    await page.getByRole('button', { name: 'Nhập kho', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Nhập thủ công' }).click()
+    if (await dialog.getByLabel('Loại nhập').count()) await dialog.getByLabel('Loại nhập').selectOption('new')
+    const sku = 'PI-' + width + '-' + Date.now()
+    await dialog.getByLabel('Tên thiết bị').fill('Raspberry Pi')
+    await dialog.getByLabel('Mã loại thiết bị (SKU)').fill(sku)
+    await dialog.getByLabel('Vai trò triển khai').selectOption('UAV_GATEWAY')
+    await dialog.locator('input[type=file]').setInputFiles({ name: 'pi.png', mimeType: 'image/png', buffer: png })
+    await dialog.getByLabel('Số lượng', { exact: true }).fill('2')
+    await dialog.getByLabel('Mã lô').fill('lot-' + width)
+    await dialog.getByLabel('Giá nhập').fill('999999999999999999')
+    await dialog.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
+    await expect(dialog).toContainText('1.999.999.999.999.999.998')
+    await expect(dialog).toContainText(sku + '-LOT-' + width + '-0002')
+    await dialog.screenshot({ path: info.outputPath('receipt-' + width + '.png') })
+    await dialog.getByRole('button', { name: 'Hoàn tất' }).click()
+    await page.getByRole('button', { name: 'Lô hàng', exact: true }).click()
+    await page.getByLabel('Tìm mã lô').fill('lot-' + width)
+    await page.getByRole('button', { name: 'LOT-' + width, exact: true }).click()
+    await expect(page.getByRole('table')).toContainText(sku + '-LOT-' + width + '-0001')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}

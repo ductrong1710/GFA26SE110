@@ -24,6 +24,7 @@ export function StockSerialSelect({ path, typeId, proposalLineId, value, seen, d
 
 export function StockPickupModal({ group, path, usedElsewhere, disabled, onApply, onClose }) {
   const [search, setSearch] = useState('')
+  const [scan, setScan] = useState('')
   const [selected, setSelected] = useState(() => [...new Set(group.entries.flatMap(entry => entry.serials).filter(Boolean))])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -34,6 +35,24 @@ export function StockPickupModal({ group, path, usedElsewhere, disabled, onApply
   const capacity = group.entries.reduce((sum, entry) => sum + entry.serials.length, 0)
   const options = [...new Set([...selected, ...(query.data ?? [])])].filter(serial =>
     selected.includes(serial) || !usedElsewhere.has(serial))
+
+  async function scanSerial(event) {
+    event.preventDefault()
+    const serial = scan.trim()
+    if (!serial || disabled || busy) return
+    if (usedElsewhere.has(serial) || selected.includes(serial)) return setError('Serial đã được chọn.')
+    if (selected.length >= capacity) return setError('Đã đủ số lượng. Bỏ một mã trước khi thay thế.')
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api.request(path + '/check-serial', { method: 'POST', retry: false, toast: false,
+        body: { typeId: group.id, proposalLineId: first.proposalLineId, serial } })
+      if (!result.valid) return setError(result.message)
+      setSelected(previous => [...previous, serial])
+      setScan('')
+    } catch (err) { setError(err.message) }
+    finally { setBusy(false) }
+  }
 
   async function apply() {
     if (disabled || busy || selected.length > capacity) return
@@ -67,18 +86,21 @@ export function StockPickupModal({ group, path, usedElsewhere, disabled, onApply
   }
 
   return <Modal title="Chọn thiết bị từ kho" open width={880} onCancel={onClose}
-    closable={!busy} keyboard={!busy} maskClosable={false}
+    closable={!busy} keyboard={!busy} mask={{ closable: false }}
     footer={<><Button disabled={busy} onClick={onClose}>Hủy</Button>
       <Button type="primary" className="stock-pickup-confirm" loading={busy}
         disabled={disabled || selected.length > capacity} onClick={apply}>Xác nhận lựa chọn</Button></>}>
     <div className="stock-pickup-modal">
       <div className="stock-pickup-heading"><strong>{group.name} · {group.sku || 'Chưa có SKU'}</strong>
         <Tag>Đã chọn {selected.length}/{capacity}</Tag></div>
+      <Input aria-label="Quét mã thiết bị" placeholder="Quét mã hoặc nhập serial rồi nhấn Enter"
+        maxLength={120} value={scan} readOnly={busy || disabled} onPressEnter={scanSerial}
+        onChange={event => setScan(event.target.value)} />
       <Input.Search placeholder="Tìm theo mã serial" aria-label="Tìm theo mã serial" maxLength={120}
         allowClear loading={query.loading} disabled={busy || disabled}
         onSearch={setSearch} onChange={event => { if (!event.target.value) setSearch('') }} />
-      {error && <Alert type="error" showIcon message={error} />}
-      {query.error && <Alert type="warning" showIcon message={query.error.message}
+      {error && <Alert type="error" showIcon title={error} />}
+      {query.error && <Alert type="warning" showIcon title={query.error.message}
         action={<Button size="small" onClick={query.reload}>Thử lại</Button>} />}
       <div className="stock-pickup-options" aria-busy={query.loading}>
         {options.map(serial => {

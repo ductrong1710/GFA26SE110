@@ -55,7 +55,7 @@
 .installation-progress header span { color: #53665e; font-size: .875rem; }
 .installation-progress ol {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -99,4 +99,30 @@
 .installation-progress li[data-reached='true'] button > span { background: #dcefe4; color: #176346; }
 @media (max-width: 680px) {
   .installation-progress ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.installation-direction {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+  border-left: 4px solid #176346;
+  background: #f2f9f5;
+  color: #214c39;
+}
+.installation-evidence {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+.installation-evidence dt { color: #53665e; font-size: .875rem; }
+.installation-evidence dd { margin: 2px 0 0; font-weight: 600; }
+@media (max-width: 500px) {
+  .installation-progress ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .installation-progress button { display: flex; align-items: center; min-height: 58px; }
+  .installation-progress button > span { flex-shrink: 0; }
+  .installation-progress li:last-child { grid-column: 1 / -1; }
 }

@@ -82,7 +82,11 @@ it('shows approved stock and readiness without a technician receipt action', asy
     <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
   </Routes></MemoryRouter>)
   expect((await screen.findAllByText('Sẵn sàng di chuyển'))[0]).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Nhận thiết bị' }))
+  const steps = within(screen.getByRole('region', { name: 'Tiến trình lắp đặt' })).getAllByRole('button')
+  expect(steps).toHaveLength(5)
+  expect(steps[2].getAttribute('aria-current')).toBe('step')
+  expect(steps[3].disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Chuẩn bị thiết bị' }))
   expect(await screen.findByText('Đã xuất kho')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Xác nhận đã nhận đủ thiết bị' })).toBeNull()
   expect(request.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
@@ -188,4 +192,23 @@ it('loads the farm marker and recalculates the route on office changes without s
   expect(request).toHaveBeenCalledWith('/api/installation-requests/12/trip-preview', expect.objectContaining({
     body: { officeCode: 'A2', appointmentAt: '2090-01-12T04:00:00.000Z', preparationMinutes: 30, installationMinutes: 90 },
   }))
+})
+
+it('keeps the return trip actionable while the customer is reviewing, without suggesting activation', async () => {
+  const job = { id: 48, revision: 7, progress: { stage: 'HANDOVER', acceptance: 'Open',
+    contractConfirmed: true, paymentVerified: false, activated: false, outstandingReturns: 0 } }
+  const trip = { id: 1, number: 1, plan: {}, departedAt: '2090-01-11T01:00:00Z', arrivedAt: '2090-01-11T02:00:00Z',
+    installationStartedAt: '2090-01-11T03:00:00Z', installationCompletedAt: '2090-01-11T04:00:00Z' }
+  const request = vi.spyOn(api, 'request').mockResolvedValue({
+    revision: 7, canWork: true, status: 'AWAITING_CUSTOMER_ACCEPTANCE', trips: [trip],
+    serverTime: '2090-01-11T04:10:00Z', faults: [], devices: [], zones: [], requirements: [],
+    reports: [{ id: 5, tripId: 1, revision: 2, complete: true, status: 'APPROVED', createdAt: trip.installationCompletedAt }],
+  })
+  render(<MemoryRouter><InstallationFieldWork job={job} defaultWork="reports" showChecklist /></MemoryRouter>)
+  const summary = within(await screen.findByRole('region', { name: 'Đối chiếu bàn giao' }))
+  expect(summary.getByText('Chờ phản hồi')).toBeTruthy()
+  expect(summary.queryByText('Đã ghi nhận kích hoạt')).toBeNull()
+  fireEvent.click(summary.getByRole('button', { name: 'Bắt đầu quay về' }))
+  expect(await screen.findByRole('dialog')).toBeTruthy()
+  expect(request.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
 })

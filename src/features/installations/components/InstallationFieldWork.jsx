@@ -31,7 +31,7 @@ import { FieldDialog } from './FieldDialog.jsx'
 
 export { ReportVersionList, FieldReportContent } from './FieldReportContent.jsx'
 
-export default function InstallationFieldWork({ job, onChanged, defaultWork = 'progress', progressOnly = false, workspace = false, placementSerialId, placementDraftKey }) {
+export default function InstallationFieldWork({ job, onChanged, defaultWork = 'progress', progressOnly = false, showChecklist = false, workspace = false, placementSerialId, placementDraftKey }) {
   const path = '/api/installation-jobs/' + job.id + '/field-work'
   const jobLink = '/app/installation-jobs/' + job.id
   const devicesLink = jobLink + '?work=devices'
@@ -225,6 +225,10 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
 
   return <>
     <ApiState vietnamese {...query} />
+    {showChecklist && <InstallationChecklist view={view} trip={trip} progress={job.revision === view.revision ? job.progress : null}
+      latest={latest} missingVerification={missingVerification} goToWork={goToWork}
+      returnAction={view.canWork && !show('progress') && ['start-return', 'finish-return'].includes(next) &&
+        <button type="button" className={primary} onClick={() => open(next)}>{actions[next]}</button>} />}
     {visibleGroups.length > 1 && <nav className="app-ui installation-work-nav" aria-label="Khu vực công việc lắp đặt">
       {visibleGroups.map(([id, label]) => <button key={id} type="button" className={button} aria-current={show(id) ? 'page' : undefined}
         onClick={() => setParams(previous => {
@@ -431,4 +435,44 @@ function PageHeading({ job, farm }) {
     <h1>Khảo sát và thiết kế lắp đặt</h1>
     <p>{farm}{job.technicianName && ' · KTV ' + job.technicianName}</p>
   </div>
+}
+
+function InstallationChecklist({ view, trip, progress, latest, missingVerification, goToWork, returnAction }) {
+  const ready = view.reportReadiness
+  const handover = progress?.stage === 'HANDOVER' || Boolean(trip.installationCompletedAt && view.status !== 'REWORK')
+  const outcome = { Accepted: 'Đã đồng ý', Disputed: 'Có phản ánh', Open: 'Chờ phản hồi' }
+  const result = value => value == null ? 'Chưa có dữ liệu' : value ? 'Đã xác nhận' : 'Chưa xác nhận'
+  const checks = view.verification?.checks.filter(item => item.required) ?? []
+  const required = view.requirements.reduce((sum, line) => sum + line.quantity, 0)
+  const rows = handover ? [
+    ['Báo cáo', latest ? (latest.complete ? 'Đã gửi bản hoàn thành' : 'Đã gửi bản chưa hoàn thành') : 'Chưa gửi'],
+    ['Admin duyệt', { APPROVED: 'Đã duyệt', RETURNED: 'Cần sửa' }[latest?.status] ?? (latest ? 'Chờ duyệt' : 'Chưa gửi')],
+    ['Nghiệm thu', outcome[progress?.acceptance] ?? 'Chưa có kết quả'],
+    ['Chuyến công tác', trip.returnedAt ? 'Đã về trụ sở' : trip.returnStartedAt ? 'Đang trở về' : 'Chưa về trụ sở'],
+    ['Đối soát kho', progress?.outstandingReturns > 0 ? progress.outstandingReturns + ' serial cần kiểm tra'
+      : !trip.returnedAt ? 'Chờ bàn giao khi về' : progress ? 'Không còn serial chờ trả' : 'Đang đối chiếu'],
+    ['Hợp đồng / phụ lục', result(progress?.contractConfirmed)],
+    ['Thanh toán', result(progress?.paymentVerified)],
+    ['Kích hoạt', progress?.activated === true ? 'Đã ghi nhận kích hoạt' : result(progress?.activated)],
+  ] : [
+    ...(checks.length ? [['Xác minh thực địa', missingVerification ? 'Còn mục bắt buộc' : 'Đã ghi nhận đủ mục']] : []),
+    ...(view.requiresActualBoundary ? [['Ranh giới thực địa', view.actualGeometry?.farm?.boundary &&
+      (view.actualGeometry.farm.confirmedOnSite || view.actualGeometry.farm.method === 'OFFICIAL') &&
+      view.zones.every(zone => view.actualGeometry.zones?.some(entry => entry.zoneId === zone.id &&
+        entry.shape?.confirmedOnSite && entry.shape.boundary)) ? 'Đã có ranh giới xác nhận' : 'Cần kiểm tra Farm và Zone']] : []),
+    ['Vị trí thiết bị', ready ? ready.installed + '/' + required + ' đã xác nhận' : 'Chưa có dữ liệu'],
+    ['Kết nối và cấu hình', 'Xem đăng ký, chân nối và phản hồi từng thiết bị'],
+    ['Số liệu cảm biến', view.devices.filter(device => device.readings?.some(reading =>
+      reading.measuredAt && reading.value != null)).length + ' thiết bị có dữ liệu đo'],
+    ['Kết quả kiểm thử', ready?.total != null ? ready.passed + '/' + ready.total + ' cảm biến đạt' : 'Chưa có kết quả tổng hợp'],
+    ['Sự cố', ready ? ready.unresolved + ' cảm biến chưa đạt' : 'Xem chi tiết sự cố'],
+  ]
+  return <SectionCard title={handover ? 'Đối chiếu bàn giao' : 'Việc cần kiểm tra tại vườn'} actions={returnAction}>
+    <dl className="installation-evidence">{rows.map(([name, text]) => <div key={name}><dt>{name}</dt><dd>{text}</dd></div>)}</dl>
+    {!handover && ready?.reason && <p>{ready.reason}</p>}
+    {!handover && view.canWork && trip.installationStartedAt &&
+      <button className={button} type="button" onClick={() => goToWork(ready?.workArea || 'reports')}>
+        {ready?.workArea === 'tests' ? 'Đến phần kiểm thử' : ready?.workArea ? 'Kiểm tra thiết bị' : 'Xem điều kiện báo cáo'}
+      </button>}
+  </SectionCard>
 }

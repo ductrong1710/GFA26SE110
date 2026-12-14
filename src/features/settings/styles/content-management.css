@@ -268,3 +268,11 @@
   }
   .inventory-physical-cards .app-ui-actions { flex-wrap: wrap; }
 }
+
+.inventory-import-dialog .inventory-add-device-body { display: grid; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.inventory-import-dialog .inventory-add-device-body > label { display: grid; gap: 4px; }
+.inventory-import-dialog .receiving-product { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.inventory-import-dialog .receiving-product img { width: 42px; height: 42px; object-fit: contain; }
+.inventory-import-dialog .receiving-product p, .inventory-add-device-body p { margin: 0; }
+.inventory-import-dialog fieldset { min-inline-size: 0; }
+.inventory-import-dialog .app-ui-data-table { min-width: 0; overflow-x: auto; }

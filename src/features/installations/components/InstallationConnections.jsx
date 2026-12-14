@@ -104,10 +104,12 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
               <h4>{label(gateway)}</h4>
               {gateway.latitude != null && <p>Vị trí bộ thu dữ liệu {gateway.latitude}, {gateway.longitude}</p>}
               {bootstrap(gateway, zone)}
+              {current && <p>Phản hồi phiên bản {current.version} · Pi {current.uavGatewayAcknowledgedAt ? 'đã nhận' : 'đang chờ'}
+                {' · '}Bộ thu cảm biến {current.sensorGatewayAcknowledgedAt ? 'đã nhận' : 'đang chờ'}</p>}
+              {current && <details><summary>Trạng thái cấu hình</summary><ConfigurationSummary version={current} /></details>}
               <details><summary>Thông tin và cấu hình nâng cao</summary>
               {physicalWiring(gateway)}
               <GatewayWiringOverview key={currentRevision} jobId={jobId} gateway={gateway} sensors={sensors} clusterVersion={current} />
-              {current && <details><summary>Trạng thái cấu hình</summary><ConfigurationSummary version={current} /></details>}
               <button type="button" className={button} onClick={() => setDynamicGateway({ gateway, zoneName: zone.name })}>Cấu hình firmware cảm biến</button>
               {view.canEdit && clusterGateways.length > 0 &&
                 <button type="button" className={button} onClick={() => setDialog(configuration)}>

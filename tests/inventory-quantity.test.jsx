@@ -1,0 +1,119 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
+import { AddDeviceDialog } from '../src/features/inventory/components/AddDeviceDialog'
+import { ImportDialog } from '../src/features/inventory/components/InventoryImportDialog'
+import InventoryLedger from '../src/features/inventory/components/InventoryLedger'
+import { api } from '../src/shared/api'
+
+const product = { id: 11, title: 'Sensor', sku: 'DHT', hasImage: false, availableQuantity: 1 }
+const receipt = { id: 7, quantity: 2, purchaseTotalVnd: '1999999999999999998',
+  devices: [{ id: 10, deviceCode: 'DHT-LOT-0009' }, { id: 11, deviceCode: 'DHT-LOT-0010' }] }
+const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+const click = name => fireEvent.click(screen.getByRole('button', { name }))
+const submit = () => click('Xác nhận nhập kho')
+function open(locked = true) {
+  const props = { onClose: vi.fn(), onSaved: vi.fn() }
+  render(<MemoryRouter>{locked ? <AddDeviceDialog product={product} {...props} />
+    : <ImportDialog products={[product]} productId={11} {...props} />}</MemoryRouter>)
+}
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  HTMLDialogElement.prototype.close = vi.fn()
+})
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+it.each([true, false])('uses one quantity receipt without SKU metadata, locked=%s', async locked => {
+  const request = vi.spyOn(api, 'request').mockResolvedValueOnce(7).mockResolvedValueOnce(receipt)
+  open(locked)
+  fill('Số lượng', '2')
+  fill('Mã lô', 'lot')
+  fill(/Giá nhập/, '999999999999999999')
+  expect(screen.getByText(/1.999.999.999.999.999.998/)).toBeTruthy()
+  submit()
+  await screen.findByText(/Đã nhập kho/)
+  await waitFor(() => expect(screen.getAllByText('DHT-LOT-0010').length).toBeGreaterThan(0))
+  expect(request.mock.calls[0][1].body).toEqual({ requestId: expect.any(String), newType: false, quantity: 2,
+    entries: [{ sku: 'DHT', purchasePrice: '999999999999999999', batchCode: 'lot', supplier: null, note: null, importDate: null }] })
+  expect(request.mock.calls[1][0]).toBe('/api/admin/inventory/imports/7')
+})
+
+it('replays an uncertain request verbatim and retries only GET after commit', async () => {
+  const request = vi.spyOn(api, 'request').mockRejectedValueOnce(new Error('Timeout')).mockResolvedValueOnce(7)
+    .mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(receipt)
+  open()
+  fill('Mã lô', 'lot')
+  submit()
+  await screen.findByText('Timeout')
+  click('Thử lại cùng yêu cầu')
+  await screen.findByText('Tải lại phiếu')
+  click('Tải lại phiếu')
+  await waitFor(() => expect(screen.getAllByText('DHT-LOT-0009').length).toBeGreaterThan(0))
+  expect(request.mock.calls[0][1].body).toEqual(request.mock.calls[1][1].body)
+  expect(request.mock.calls.slice(2).map(([path]) => path)).toEqual(Array(2).fill('/api/admin/inventory/imports/7'))
+})
+
+it('rejects duplicate scans, preserves the draft on conflicts and blocks parallel submits', async () => {
+  const request = vi.spyOn(api, 'request').mockRejectedValueOnce(Object.assign(new Error('Đã tồn tại'), { status: 409 }))
+    .mockImplementation(() => new Promise(() => {}))
+  open()
+  fill('Cách cấp mã', 'list')
+  fill('Mã số sê-ri', 'A\na')
+  submit()
+  expect(request).not.toHaveBeenCalled()
+  fill('Mã số sê-ri', 'A\nB')
+  submit()
+  await screen.findByText('Đã tồn tại')
+  expect(screen.getByLabelText('Mã số sê-ri').value).toBe('A\nB')
+  fill('Mã số sê-ri', 'C\nD')
+  submit()
+  fireEvent.submit(screen.getByLabelText('Mã số sê-ri').form)
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(request.mock.calls[1][1].body.serials).toEqual(['C', 'D'])
+  expect(request.mock.calls[1][1].body.requestId).not.toEqual(request.mock.calls[0][1].body.requestId)
+})
+
+it('keeps a legacy unbatched group scoped to its own SKU and receipt', async () => {
+  const pagination = { totalItems: 1, totalPages: 1 }
+  const request = vi.spyOn(api, 'request').mockResolvedValueOnce({ pagination, items: [
+    { productId: 11, sku: 'DHT', batchKey: null, quantity: 1, receipts: 1 },
+  ] }).mockResolvedValueOnce({ pagination, items: [
+    { id: 42, deviceCode: 'LEGACY', stockImportId: 77, status: 'Available', supplier: 'Farm supplies' },
+  ] })
+  render(<MemoryRouter initialEntries={['/app/inventory?tab=batches&sku=11']}>
+    <InventoryLedger tab="batches" stock={{ data: [product] }} />
+  </MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Chưa có mã lô' }))
+  await screen.findByText('LEGACY')
+  expect(request.mock.calls[0][1].query.productId).toBe('11')
+  expect(request.mock.calls[1][0]).toBe('/api/admin/inventory/products/11/devices')
+  expect(request.mock.calls[1][1].query).toMatchObject({ unbatched: true, batchKey: null })
+  expect(screen.getByRole('link', { name: 'Phiếu #77' }).getAttribute('href')).toBe('/app/inventory?tab=history&receipt=77')
+  expect(screen.getByText('Farm supplies')).toBeTruthy()
+})
+
+it.each([['', null], ['0', '0']])('keeps an absent price distinct from zero for a single scanned code (%s)', async (input, price) => {
+  const request = vi.spyOn(api, 'request').mockResolvedValueOnce(7).mockResolvedValueOnce({
+    id: 7, quantity: 1, purchaseTotalVnd: price, devices: [{ id: 1, deviceCode: 'P-1' }],
+  })
+  open()
+  fill('Cách cấp mã', 'list')
+  fill('Mã số sê-ri', 'P-1')
+  fill(/Giá nhập/, input)
+  submit()
+  await screen.findByText(price === null ? /Chưa nhập giá/ : /1 thiết bị · 0 ₫/)
+  expect(request.mock.calls[0][1].body).toMatchObject({ quantity: 1, serials: ['P-1'], entries: [{ purchasePrice: price }] })
+})
+
+it('distinguishes returns, repairs and receiving and links to the originating installation', async () => {
+  vi.spyOn(api, 'request').mockResolvedValue({ pagination: { totalItems: 3, totalPages: 1 }, items:
+    [null, 'Issued', 'WaitingRepair'].map((previousStatus, id) => ({
+      id, previousStatus, status: 'Available', stockImportId: 8, installationJobId: id === 1 ? 42 : null,
+      deviceCode: 'TAG-' + id, createdAt: '2026-12-14T10:00:00Z',
+    })) })
+  render(<MemoryRouter><InventoryLedger tab="movements" stock={{}} /></MemoryRouter>)
+  await screen.findByText('Nhập kho')
+  expect(screen.getByText('Trả kho')).toBeTruthy()
+  expect(screen.getByText('Khôi phục sau kiểm tra')).toBeTruthy()
+  expect(screen.getByRole('link', { name: '#42' }).getAttribute('href')).toBe('/app/installation-jobs/42')
+})

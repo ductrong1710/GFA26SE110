@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import InstallationQueue from '../components/InstallationQueue'
 import { Button, Card, Skeleton } from 'antd'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
@@ -34,16 +35,21 @@ const labels = { ...acceptanceLabels, STOCK_REVIEW: 'Chờ duyệt xuất kho', 
   OWNER_CONFIRMED: 'Khách hàng đã xác nhận', APPROVED: 'Đã nghiệm thu', REWORK: 'Cần chỉnh sửa' }
 const jobGroups = { IN_FLIGHT: 'Đang thực hiện', NEEDS_ACTION: 'Cần xử lý', HANDED_OFF: 'Đã chuyển bước' }
 const jobRoute = '/app/installation-jobs'
-const installationSteps = ['Tiếp nhận', 'Yêu cầu kho', 'Nhận thiết bị', 'Công tác', 'Lắp đặt', 'Hoàn tất']
+const installationSteps = ['Tiếp nhận', 'Chuẩn bị thiết bị', 'Công tác', 'Lắp đặt và kiểm thử', 'Bàn giao và hoàn tất']
 const workSections = ['progress', 'devices', 'tests', 'issues', 'reports']
 
-function jobStep(status, stock) {
-  if (status === 'ACCEPTED') return stock?.status === status && stock.receiving ? 2 : 1
-  if (status === 'STOCK_REVIEW') return 2
-  if (['READY_TO_TRAVEL', 'TRAVELING', 'AT_FARM'].includes(status)) return 3
-  if (['IN_PROGRESS', 'REWORK', 'WAITING_SUPPLEMENT'].includes(status)) return 4
+const stages = ['INTAKE', 'PREPARATION', 'TRAVEL', 'FIELD', 'HANDOVER']
+
+function jobStep(job) {
+  const stage = stages.indexOf(job?.progress?.stage)
+  if (stage >= 0) return stage
+  // Older APIs and a stock mutation awaiting its next job refresh.
+  const status = job?.status
+  if (['ACCEPTED', 'STOCK_REVIEW'].includes(status)) return 1
+  if (['READY_TO_TRAVEL', 'TRAVELING', 'AT_FARM'].includes(status)) return 2
+  if (['IN_PROGRESS', 'REWORK', 'WAITING_SUPPLEMENT'].includes(status)) return 3
   if (['REPORT_SUBMITTED', 'OWNER_CONFIRMED', 'APPROVED', 'AWAITING_CUSTOMER_ACCEPTANCE',
-    'AWAITING_ACCEPTANCE_RESOLUTION', 'AWAITING_CONTRACT_CONFIRMATION', 'AWAITING_RENTAL_BALANCE'].includes(status)) return 5
+    'AWAITING_ACCEPTANCE_RESOLUTION', 'AWAITING_CONTRACT_CONFIRMATION', 'AWAITING_RENTAL_BALANCE'].includes(status)) return 4
   return 0
 }
 
@@ -75,6 +81,7 @@ export default function InstallationJobsPage() {
   const pagination = query.data?.pagination
   return <>
     <PageHeader title="Công việc lắp đặt" />
+    {admin && <InstallationQueue />}
     <FilterBar key={search} label="Tìm nhiệm vụ lắp đặt" onSubmit={event =>
       setParams({ ...filters, search: new FormData(event.currentTarget).get('search').trim() })}
       actions={<button type="submit" className="app-ui-button">Tìm kiếm</button>}>
@@ -134,7 +141,6 @@ function InstallationJobDetail({ jobId }) {
   const [declining, setDeclining] = useState(false)
   const [reason, setReason] = useState('')
   const [now, setNow] = useState(() => Date.now())
-  const [stock, setStock] = useState(null)
   const [viewedStep, setViewedStep] = useState(null)
   const validJobId = /^[1-9]\d*$/.test(jobId ?? '') && Number(jobId) <= 2147483647
   const query = useApiQuery('installation-job:' + jobId, signal => api.request('/api/installation-jobs/' + jobId, { signal }), validJobId, 8000)
@@ -143,13 +149,13 @@ function InstallationJobDetail({ jobId }) {
   const paidJob = Boolean(selected?.acceptanceDeadlineAt)
   const technicianCanWork = can(P.INSTALLATIONS_WORK) && selected?.technicianId === user?.id
   const canViewField = paidJob && selected?.trip && (can(P.INSTALLATIONS_REVIEW) || technicianCanWork)
-  const currentStep = jobStep(selected?.status, stock)
+  const currentStep = jobStep(selected)
   const requestedWork = params.get('work')
-  const hasWorkLink = canViewField && currentStep >= 3 && workSections.includes(requestedWork)
+  const hasWorkLink = canViewField && currentStep >= 2 && workSections.includes(requestedWork)
   const viewingStep = viewedStep?.phase === currentStep ? viewedStep.index : currentStep
   const showOverview = !paidJob || viewingStep === 0
-  const fieldSection = canViewField && viewingStep >= 3
-  const showStock = paidJob && technicianCanWork && currentStep >= 1 && viewingStep > 0 && viewingStep < 3
+  const fieldSection = canViewField && viewingStep >= 2
+  const showStock = paidJob && technicianCanWork && currentStep >= 1 && viewingStep === 1
   const waiting = selected?.status === 'PENDING_ACCEPTANCE'
   const hasDeadline = Number.isFinite(Date.parse(selected?.acceptanceDeadlineAt))
   const timeLeft = hasDeadline ? Math.max(0, Math.ceil((Date.parse(selected.acceptanceDeadlineAt) - now) / 1000)) : 0
@@ -205,6 +211,10 @@ function InstallationJobDetail({ jobId }) {
       : <ApiState vietnamese error={overviewError} reload={validJobId ? query.reload : undefined} />}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {paidJob && <InstallationProgress current={currentStep} viewing={viewingStep} onSelect={selectStep} />}
+    {paidJob && selected.progress && <div className="installation-direction">
+      <strong>{selected.progress.responsible} · {selected.progress.instruction}</strong>
+      {viewingStep !== currentStep && <button type="button" className="app-ui-button" onClick={() => selectStep(currentStep)}>Về bước hiện tại</button>}
+    </div>}
     {selected && showOverview && <InstallationAssignmentOverview job={selected} farm={farm} technician={technician}
       status={<StatusBadge status={selected.status} label={labels[selected.status]} />}
       response={waiting && <Card size="small" className="installation-overview-response">
@@ -239,15 +249,15 @@ function InstallationJobDetail({ jobId }) {
       {can(P.RENTALS_MANAGE) && selected.status === 'APPROVED' && <p><Link to="/app/rental-contracts">Mở hợp đồng thuê</Link> để xác nhận ngày bắt đầu.</p>}
     </InstallationAssignmentOverview>}
     {(showStock || (!paidJob && technicianCanWork && ['ACCEPTED', 'STOCK_REVIEW', 'READY_TO_TRAVEL'].includes(selected?.status))) &&
-      <StockPreparation job={selected} onStage={setStock} step={paidJob ? viewingStep : undefined} currentStep={currentStep}
-      onChanged={fresh => setSelected({ ...selected, status: fresh.jobStatus, revision: fresh.jobRevision })} />}
+      <StockPreparation job={selected} paidJob={paidJob}
+      onChanged={fresh => setSelected({ ...selected, progress: undefined, status: fresh.jobStatus, revision: fresh.jobRevision })} />}
     {paidJob && !showOverview && !showStock && !fieldSection &&
       <Card size="small" title={installationSteps[viewingStep]}><p>{labels[selected.status] ?? 'Chưa có nội dung cho bước này.'}</p></Card>}
-    {fieldSection && <InstallationFieldWork job={selected} progressOnly={viewingStep === 3 && !hasWorkLink} defaultWork={viewingStep === 3 ? 'progress'
-      : viewingStep === 5 ? 'reports' : 'devices'} onChanged={() => {
+    {fieldSection && <InstallationFieldWork job={selected} showChecklist={viewingStep >= 3} progressOnly={viewingStep === 2 && !hasWorkLink} defaultWork={viewingStep === 2 ? 'progress'
+      : viewingStep === 4 ? 'reports' : 'devices'} onChanged={() => {
         api.request('/api/installation-jobs/' + jobId, { toast: false }).then(setSelected, () => {})
       }} />}
-    {paidJob && viewingStep === 5 && selected.hasCustomerAcceptance && can(P.INSTALLATION_ACCEPTANCE_VIEW) &&
+    {paidJob && viewingStep === 4 && selected.hasCustomerAcceptance && can(P.INSTALLATION_ACCEPTANCE_VIEW) &&
       <Link className="app-ui-button" to={jobRoute + '/' + selected.id + '/acceptance'}>Xem kết quả lắp đặt</Link>}
   </>
 }

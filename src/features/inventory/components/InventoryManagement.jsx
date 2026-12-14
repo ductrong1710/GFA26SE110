@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
-import { formatVnd, displayVietnameseTime } from '../../../shared/utils/display'
+import { displayVietnameseTime } from '../../../shared/utils/display'
 import { DataTable, FilterBar, TablePagination } from '../../../shared/ui'
 import Icon from '../../../shared/components/Icon'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
@@ -14,6 +14,9 @@ import { InventorySpecifications } from './InventorySpecifications.jsx'
 import { AddDeviceDialog } from './AddDeviceDialog.jsx'
 import { ImportDialog } from './InventoryImportDialog.jsx'
 import { EditInventoryType } from './EditInventoryType.jsx'
+
+const money = (value, exact) => exact != null ? stockCurrency.format(BigInt(exact)) : value == null ? '—' : stockCurrency.format(value)
+const balances = [['onShelf', 'Trong kho'], ['heldQuantity', 'Đang giữ'], ['issued', 'Đã xuất'], ['damaged', 'Hỏng'], ['waitingRepair', 'Chờ sửa'], ['retired', 'Ngừng sử dụng']]
 
 export default function InventoryManagement({ stock, historyOnly = false, typeId }) {
   const selected = typeId ? Number(typeId) : null
@@ -42,7 +45,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
   const [importProduct, setImportProduct] = useState(null)
   const [editing, setEditing] = useState(null)
   const [editingType, setEditingType] = useState(null)
-  const [receiptId, setReceiptId] = useState(null)
+  const [receiptId, setReceiptId] = useState(historyOnly ? Number(params.get('receipt')) || null : null)
   const [historySerial, setHistorySerial] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -60,6 +63,8 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     total: sum.total + entry.total, available: sum.available + entry.availableQuantity,
     damaged: sum.damaged + entry.damaged, retired: sum.retired + entry.retired,
   }), { total: 0, available: 0, damaged: 0, retired: 0 })
+  const details = Object.fromEntries(balances.map(([key]) => [key, products.reduce((n, x) =>
+    n + (x[key] ?? 0) - (key === 'damaged' ? x.waitingRepair ?? 0 : 0), 0)]))
   const visible = products.filter(entry => [entry.title, entry.sku, measurementsText(entry.measurementsJson)].some(value => value?.toLowerCase().includes(search.toLowerCase())))
     .filter(entry => !status || selected || historyOnly || (status === 'in-stock' ? entry.availableQuantity > 0 : entry.availableQuantity === 0))
   const reload = () => { stock.reload(); list.reload() }
@@ -88,12 +93,12 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     { key: 'actorId', header: 'Người thực hiện' },
     { key: 'sourceFile', header: 'Hình thức', render: value => value ? 'Excel' : 'Thủ công' },
     { key: 'quantity', header: 'Số lượng' },
-    { key: 'purchaseTotal', header: 'Giá trị nhập', render: value => value == null ? '—' : formatVnd(value) },
+    { key: 'purchaseTotal', header: 'Giá trị nhập', render: (value, row) => money(value, row.purchaseTotalVnd) },
     { key: 'actions', header: 'Thao tác', render: (_, row) =>
       <button type="button" className="app-ui-button" onClick={() => setReceiptId(row.id)}>Xem chi tiết</button> },
   ] : selected ? [
     { key: 'order', header: 'STT', render: (_, row) => (page - 1) * pageSize + (list.data?.items ?? []).indexOf(row) + 1 },
-    { key: 'deviceCode', header: 'Mã số sê-ri' }, { key: 'purchasePrice', header: 'Giá nhập', render: value => value == null ? '—' : formatVnd(value) },
+    { key: 'deviceCode', header: 'Mã số sê-ri' }, { key: 'purchasePrice', header: 'Giá nhập', render: (value, row) => money(value, row.purchasePriceVnd) },
     { key: 'batchCode', header: 'Mã lô' }, { key: 'supplier', header: 'Nhà cung cấp' }, { key: 'importDate', header: 'Ngày nhập' },
     { key: 'status', header: 'Trạng thái', render: statusLabel }, { key: 'note', header: 'Ghi chú' },
     { key: 'actions', header: 'Thao tác', render: (_, row) => deviceActions(row) },
@@ -107,7 +112,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     { key: 'total', header: 'Tổng số lượng', align: 'center' },
     { key: 'heldQuantity', header: 'Đang giữ', align: 'center', render: value => value ?? 0 },
     { key: 'availableQuantity', header: 'Khả dụng', align: 'center' },
-    { key: 'purchaseTotal', header: 'Giá trị nhập', align: 'end', render: value => value == null ? '—' : stockCurrency.format(value) },
+    { key: 'purchaseTotal', header: 'Giá trị nhập', align: 'end', render: (value, row) => money(value, row.purchaseTotalVnd) },
     { key: 'published', header: 'Công khai', render: (_, row) => <span className="inventory-stock-publication" data-published={row.published}>
       {row.published ? 'Đã công khai' : row.publicContentId ? 'Nháp hoặc ẩn' : 'Chưa đăng'}
     </span> },
@@ -139,6 +144,8 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
           }}>Nhập thêm thiết bị</button>
         </div>
       </header>
+      <Link to={'/app/inventory?tab=batches&sku=' + product.id}>Xem lô hàng của SKU</Link>
+      <p>Vai trò triển khai: {product.deploymentRole ?? 'Chưa gán'} · Bo mạch: {product.sensorBoardCode ?? 'Chưa gán'} · Trình điều khiển cảm biến: {product.driverCode ?? 'Chưa gán'}</p>
       <InventorySpecifications key={product.id} text={product.technicalSpecifications} />
       <p>Trình điều khiển phần mềm nhúng của SKU: {product.firmwareDriver
         ? `${product.firmwareDriver.driverCode} · ${product.firmwareDriver.boardType} · Phần mềm nhúng ${product.firmwareDriver.firmwareVersion} / Trình điều khiển ${product.firmwareDriver.driverVersion} · ${product.firmwareDriver.status === 'DEPRECATED' ? 'Ngừng chọn mới' : 'Đã phát hành'}`
@@ -148,13 +155,14 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         <div><dt>Đang giữ</dt><dd>{product.heldQuantity ?? 0}</dd></div>
         <div><dt>Khả dụng</dt><dd>{product.availableQuantity}</dd></div>
         <div><dt>Không khả dụng</dt><dd>{product.total - product.availableQuantity}</dd></div>
-        <div><dt>Giá trị nhập</dt><dd>{product.purchaseTotal == null ? '—' : formatVnd(product.purchaseTotal)}</dd></div>
+        <div><dt>Giá trị nhập</dt><dd>{money(product.purchaseTotal, product.purchaseTotalVnd)}</dd></div>
       </dl>
     </> : listing && <>
       <dl className="inventory-detail-stats inventory-stock-stats">
         <div><dt>Loại thiết bị</dt><dd>{stock.data ? products.length : '—'}</dd></div>
         <div><dt>Tổng thiết bị</dt><dd>{stock.data ? totals.total : '—'}</dd></div>
         <div><dt>Khả dụng</dt><dd>{stock.data ? totals.available : '—'}</dd></div>
+        {balances.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{stock.data ? details[key] : '—'}</dd></div>)}
         <div><dt>Không khả dụng</dt><dd>{stock.data ? totals.total - totals.available : '—'}</dd></div>
       </dl>
       <header className="inventory-stock-heading">
@@ -182,6 +190,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         }}>Xóa bộ lọc</button>}
       </FilterBar>
     </>}
+    {historyOnly && <h2>Phiếu nhập</h2>}
     {historyOnly && <label className="content-catalog-search">Tìm theo mã số sê-ri
       <input value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} /></label>}
     {product && <>
@@ -231,11 +240,11 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     {receiptId && <ManagementDialog title={'Phiếu nhập #' + receiptId} onClose={() => setReceiptId(null)}>
       {receipt.data && <p>{receipt.data.sourceFile ? 'Excel · ' + receipt.data.sourceFile : 'Nhập thủ công'} ·
         {' '}{receipt.data.quantity} thiết bị · {displayVietnameseTime(receipt.data.createdAt)} · Người nhập #{receipt.data.actorId}
-        {receipt.data.purchaseTotal != null && ' · ' + formatVnd(receipt.data.purchaseTotal)}</p>}
+        {receipt.data.purchaseTotal != null && ' · ' + money(receipt.data.purchaseTotal, receipt.data.purchaseTotalVnd)}</p>}
       <DataTable vietnamese caption="Thiết bị trong phiếu nhập" loading={receipt.loading} error={receipt.error?.message}
         rows={receipt.data?.devices ?? []} clientPageSize={10}
         columns={[{ key: 'deviceCode', header: 'Mã thiết bị' }, { key: 'batchCode', header: 'Mã lô' },
-          { key: 'purchasePrice', header: 'Giá nhập', render: value => value == null ? '—' : formatVnd(value) }]} />
+          { key: 'purchasePrice', header: 'Giá nhập', render: (value, row) => money(value, row.purchasePriceVnd) }]} />
     </ManagementDialog>}
     {historySerial && <ManagementDialog title="Lịch sử thiết bị" onClose={() => setHistorySerial(null)}>
       <DeviceIdentifier label="Số sê-ri" value={historySerial} />

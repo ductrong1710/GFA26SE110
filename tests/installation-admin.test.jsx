@@ -135,3 +135,18 @@ it('opens exactly the acceptance round from the Admin list without offering conf
   expect(get).toHaveBeenCalledWith('/api/installation-acceptances/3', { roundId: '8' }, expect.anything())
   expect(screen.getByRole('link', { name: 'Nghiệm thu' }).getAttribute('href')).toBe('/app/installation-acceptances?status=Disputed&page=2')
 })
+
+it('keeps parallel handover and return decisions linked to their own records', async () => {
+  vi.spyOn(api, 'request').mockImplementation(async path => ({
+    items: path.endsWith('/pending-tasks') ? ['ISSUE', 'RETURN', 'DISPUTE', 'ASSIGN', 'REVIEW'].map(action => ({
+      action, id: 12, jobId: action === 'ASSIGN' ? null : 17, reportId: 93, farm: 'Farm A', technician: 'KTV A',
+    })) : [],
+  }))
+  show('/app/installation-jobs')
+  expect((await screen.findByRole('link', { name: 'Chờ bàn giao vật lý' })).getAttribute('href')).toBe('/app/inventory/stock-requests/93')
+  for (const [name, path] of [['Còn serial cần đối soát', 'installation-jobs/17?work=devices'],
+    ['Khách hàng phản ánh', 'installation-jobs/17/acceptance'], ['Chưa phân công', 'installation-requests/12'],
+    ['Chờ duyệt báo cáo', 'installation-reports/17/93']]) {
+    expect(screen.getByRole('link', { name }).getAttribute('href')).toBe('/app/' + path)
+  }
+})

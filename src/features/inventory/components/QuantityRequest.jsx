@@ -20,10 +20,11 @@ export function QuantityRequest({ view, path, editable, onSaved, onRefresh, stoc
   const validMain = view.requirements.length > 0 && view.requirements.every(line =>
     Number.isSafeInteger(line.typeId) && line.typeId > 0 && Number.isSafeInteger(line.quantity) && line.quantity > 0)
   const spares = rows.filter(row => entries[row.id]?.quantity > 0)
-    .map(({ id }) => ({ typeId: id, quantity: entries[id].quantity }))
+    .map(({ id }) => ({ typeId: id, quantity: entries[id].quantity, reason: entries[id].reason?.trim() || undefined }))
   const removedSelections = Object.keys(entries).some(id => entries[id].quantity > 0 && !rows.some(row => row.id === Number(id)))
   const invalidRows = rows.filter(row => quantityError(row, entries[row.id]))
-  const canSubmit = editable && validMain && spares.length <= 100 && !removedSelections && !invalidRows.length
+  const missingReason = spares.some(spare => !spare.reason)
+  const canSubmit = editable && !missingReason && validMain && spares.length <= 100 && !removedSelections && !invalidRows.length
   const mainTotal = rows.reduce((sum, row) => sum + row.main, 0)
   const spareTotal = spares.reduce((sum, item) => sum + item.quantity, 0)
   const groups = [...Map.groupBy(view.requirements, line => line.equipmentScope === 'FARM'
@@ -37,6 +38,7 @@ export function QuantityRequest({ view, path, editable, onSaved, onRefresh, stoc
     QuantityReturned: 'Admin đã trả lại yêu cầu',
     QuantityApproved: 'Đã phê duyệt yêu cầu cấp phát',
   }[quantityStatus]
+  const useHold = view.canUseConfirmedHold === true && !spares.length && editable
   const showSubmit = editable || (view.requiresQuantityApproval && (!quantityStatus || quantityStatus === 'QuantityReturned'))
 
   function updateEntry(id, fields) {
@@ -51,7 +53,7 @@ export function QuantityRequest({ view, path, editable, onSaved, onRefresh, stoc
     try {
       const latest = await api.request(path)
       const latestRows = quantityRows(latest, true)
-      if (!latest.canRequestQuantities || latest.jobStatus !== view.jobStatus || latest.jobRevision !== view.jobRevision ||
+      if (!latest.canRequestQuantities || (useHold && !latest.canUseConfirmedHold) || latest.jobStatus !== view.jobStatus || latest.jobRevision !== view.jobRevision ||
           spares.some(spare => !latestRows.some(row => row.id === spare.typeId)) ||
           latestRows.some(row => quantityError(row, entries[row.id]))) {
         onRefresh(latest)
@@ -59,7 +61,7 @@ export function QuantityRequest({ view, path, editable, onSaved, onRefresh, stoc
         return
       }
       onSaved(await api.request(path + '/quantities', {
-        method: 'POST', retry: false, body: { expectedRevision: view.jobRevision, spares },
+        method: 'POST', retry: false, body: { expectedRevision: view.jobRevision, spares, ...(useHold ? { useConfirmedHold: true } : {}) },
       }))
     } catch (err) { setError(err.message) }
     finally { setBusy(false) }
@@ -119,14 +121,18 @@ export function QuantityRequest({ view, path, editable, onSaved, onRefresh, stoc
               </div> : quantity}
             </div>
           </div>
-          {editable && overLimit && <Alert type="warning" showIcon message={quantityError(row, entry)}
+          {quantity > 0 && <label>Lý do dự phòng · {row.name}
+            <textarea maxLength={1000} disabled={!editable || busy} value={entry.reason ?? ''}
+              onChange={event => updateEntry(row.id, { reason: event.target.value })} />
+          </label>}
+          {editable && overLimit && <Alert type="warning" showIcon title={quantityError(row, entry)}
             action={row.maximum === 0 && <Button htmlType="button" size="small" disabled={busy}
               onClick={() => updateEntry(row.id, { quantity: 0 })}>Đặt về 0</Button>} />}
         </li>
       })}
       </ul>
     </div>
-    {editable && removedSelections && <Alert type="warning" showIcon message="Một SKU đã rời khỏi yêu cầu."
+    {editable && removedSelections && <Alert type="warning" showIcon title="Một SKU đã rời khỏi yêu cầu."
       action={<Button htmlType="button" disabled={busy} onClick={() => setEntries(previous =>
         Object.fromEntries(rows.filter(row => previous[row.id]).map(row => [row.id, previous[row.id]])))}>
         Bỏ lựa chọn của SKU đó
@@ -152,26 +158,31 @@ export function QuantityRequest({ view, path, editable, onSaved, onRefresh, stoc
       <div><dt>Tổng yêu cầu cấp phát</dt><dd>{mainTotal + spareTotal}</dd></div>
     </dl>
     {editable && invalidRows.length > 0 && <Alert type="warning" showIcon
-      message={invalidRows[0].name + ' · ' + quantityError(invalidRows[0], entries[invalidRows[0].id])}
+      title={invalidRows[0].name + ' · ' + quantityError(invalidRows[0], entries[invalidRows[0].id])}
       action={<Button size="small" htmlType="button" onClick={() => setTab('spares')}>Xem dự phòng</Button>} />}
-    {editable && removedSelections && <Alert type="warning" message="Kiểm tra SKU đã rời khỏi yêu cầu ở tab Thiết bị dự phòng." />}
-    {editable && spares.length > 100 && <Alert type="warning" message="Mỗi yêu cầu được đề nghị tối đa 100 SKU dự phòng." />}
-    {showSubmit && !editable && <Alert type="warning" showIcon message={!stockVerified ? 'Chưa xác định tồn kho.'
+    {editable && removedSelections && <Alert type="warning" title="Kiểm tra SKU đã rời khỏi yêu cầu ở tab Thiết bị dự phòng." />}
+    {editable && spares.length > 100 && <Alert type="warning" title="Mỗi yêu cầu được đề nghị tối đa 100 SKU dự phòng." />}
+    {showSubmit && !editable && <Alert type="warning" showIcon title={!stockVerified ? 'Chưa xác định tồn kho.'
       : view.quantityRequestBlockedReason || 'Backend chưa xác nhận nhiệm vụ có thể gửi yêu cầu số lượng.'} />}
+    {editable && missingReason && <Alert type="warning" title="Nhập lý do cho từng SKU dự phòng trước khi gửi."
+      action={<Button htmlType="button" onClick={() => setTab('spares')}>Bổ sung lý do</Button>} />}
+    {useHold && <p>Thiết bị chính đã được giữ theo phương án. Admin xác nhận bàn giao sau khi bạn chọn serial.</p>}
     {showSubmit && <div className="quantity-request-actions">
-      <Button type="primary" htmlType="submit" loading={busy} disabled={!canSubmit}>Gửi yêu cầu Admin duyệt</Button>
+      <Button type="primary" htmlType="submit" loading={busy} disabled={!canSubmit}>
+        {useHold ? 'Nhận thiết bị theo phương án' : 'Gửi yêu cầu Admin duyệt'}
+      </Button>
     </div>}
   </>
 
   return <form onSubmit={submit} className="quantity-request">
     <header><span>Công việc #{view.jobId} · {view.farmName}</span>{approvalLabel &&
-      <Tag color={quantityStatus === 'QuantityApproved' ? 'green' : undefined}>{approvalLabel}</Tag>}</header>
+      <Tag color={quantityStatus === 'QuantityApproved' ? 'green' : undefined}>{view.authorizedHoldId ? 'Tự cấp theo lượt giữ #' + view.authorizedHoldId : approvalLabel}</Tag>}</header>
     {quantityStatus === 'QuantityReturned' && view.report?.reviewReason &&
-      <Alert type="warning" showIcon message={view.report.reviewReason} />}
+      <Alert type="warning" showIcon title={view.report.reviewReason} />}
     {view.report?.status === 'QuantityApproved' &&
-      <Alert type="success" message="Mở bước Nhận thiết bị để xem điều kiện nhận hàng và chọn serial." />}
-    {!validMain && <Alert type="warning" showIcon message="Thiếu dữ liệu thiết bị lắp chính hợp lệ." />}
-    {error && <Alert type="error" showIcon message={error} />}
+      <Alert type="success" title="Số lượng đã duyệt. Kiểm tra điều kiện nhận hàng và chọn serial trong phần Chuẩn bị thiết bị." />}
+    {!validMain && <Alert type="warning" showIcon title="Thiếu dữ liệu thiết bị lắp chính hợp lệ." />}
+    {error && <Alert type="error" showIcon title={error} />}
     <Tabs activeKey={tab} onChange={setTab} destroyOnHidden items={[
       { key: 'main', label: 'Thiết bị lắp chính', children: mainTab },
       { key: 'spares', label: 'Thiết bị dự phòng', children: sparesTab },
