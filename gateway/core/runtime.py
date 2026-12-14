@@ -11,6 +11,7 @@ import time
 from gateway.backend.delivery import BackendClient, ResultWorker, SyncWorker, TelemetryWorker
 from gateway.backend.catalog import CatalogWorker
 from gateway.backend.provisioning import ProvisioningWorker
+from gateway.backend.managed_setup import ManagedSetup
 from gateway.backend.offline import OfflineCollection
 from gateway.backend.targets import AuthorizedCollectionTargets, CollectionAuthorizationError
 from gateway.missions.engine import MissionEngine
@@ -75,6 +76,7 @@ class Runtime:
         self.result = ResultWorker(self.store,self.backend)
         self.catalog = CatalogWorker(self.store, self.collector, self.backend)
         self.provisioning = ProvisioningWorker(self.store, self.collector, self.backend)
+        self.managed_setup = ManagedSetup(cfg, self.backend, self.registry, self.authorization) if cfg.managed_setup_enabled else None
         self.offline = OfflineCollection(self.store,self.backend,cfg.trusted_nodes) if cfg.offline_collection_enabled else None
         self.recorder.recover()
         self.engine.recover()
@@ -174,6 +176,8 @@ class Runtime:
         if self.safety.airborne_possible:
             return
         self._every("heartbeat",30,self.backend.heartbeat)
+        if self.managed_setup:
+            self._every("managed setup",30,self.managed_setup.poll_once)
         self._every('collection targets',self.cfg.collection_targets_refresh_seconds,self.authorization.refresh)
         self._every("mission",30,self._download)
         if self.offline:

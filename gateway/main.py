@@ -29,6 +29,7 @@ def main(argv=None):
     subs = parser.add_subparsers(dest="action")
     setup = subs.add_parser('publish-setup', help='publish existing trusted ESP bootstrap credentials over authenticated HTTPS')
     setup.add_argument('device_code')
+    setup.add_argument('--job-id', type=int, help='explicit installation setup scope; does not authorize collection')
     for action in ("simulate","dry-run","service","status","diagnose","gps-status","camera-status"):
         subs.add_parser(action)
     record = subs.add_parser('record-video',help='explicit bounded ground recording; never starts an aircraft')
@@ -64,11 +65,11 @@ def main(argv=None):
         backend = BackendClient(cfg.backend_url, cfg.gateway_id, cfg.gateway_code, cfg.api_key,
                                 RoutedHttp(cfg.wan_interface, cfg.wan_ip, timeout=4))
         try:
-            publish_setup(cfg, backend, args.device_code)
+            publish_setup(cfg, backend, args.device_code, job_id=args.job_id)
         except Exception:
             print('Bootstrap publication failed. Check trusted-node scope, AP environment and Backend configuration.', file=sys.stderr)
             return 2
-        print('Bootstrap published. Authorized administrators may copy it for 24 hours; credentials were not rotated.')
+        print('Bootstrap published. Authorized users in the selected scope may copy it for 24 hours; credentials were not rotated.')
         return 0
     if args.action == 'diagnose':
         backend = BackendClient(cfg.backend_url,cfg.gateway_id,cfg.gateway_code,cfg.api_key,

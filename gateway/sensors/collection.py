@@ -114,7 +114,7 @@ class RegistrationRegistry:
         if header_code != code:
             raise RegistrationError(400, "DEVICE_CODE_MISMATCH")
         trusted = self.trusted.get(code)
-        if trusted is None:
+        if trusted is None or trusted.get("_managedUntil", float("inf")) <= time.time():
             raise RegistrationError(401, "UNKNOWN_DEVICE")
         if not isinstance(token, str) or not hmac.compare_digest(token.encode(), trusted["token"].encode()):
             raise RegistrationError(401, "AUTHENTICATION_FAILED")
@@ -135,7 +135,7 @@ class RegistrationRegistry:
         nodes = []
         for row in self.store.query("SELECT * FROM nodes WHERE last_seen >= ? AND last_seen <= ? ORDER BY device_code", (now - 30, now)):
             trusted = self.trusted.get(row["device_code"])
-            if trusted and (row["farm_id"], row["zone_id"]) == (trusted["farmId"], trusted["zoneId"]):
+            if trusted and trusted.get("_managedUntil", float("inf")) > now and (row["farm_id"], row["zone_id"]) == (trusted["farmId"], trusted["zoneId"]):
                 self._peer(row["ip"])
                 nodes.append({**json.loads(row["metadata"]), **trusted, "ip": row["ip"]})
         return nodes

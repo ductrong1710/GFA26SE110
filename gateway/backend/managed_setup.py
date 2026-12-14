@@ -1,0 +1,128 @@
+"""Explicit installation enrollment; persisted credentials are never operational authority."""
+import json
+import os
+from pathlib import Path
+import secrets
+import time
+from types import SimpleNamespace
+
+from gateway.backend.bootstrap import publish_setup
+
+
+class ManagedSetup:
+    def __init__(self, settings, backend, registry, authorization, *, env=None, clock=time.time):
+        self.settings, self.backend, self.registry, self.authorization = settings, backend, registry, authorization
+        self.env, self.clock = env, clock
+        if not backend.base_url.startswith('https://'):
+            raise ValueError('MANAGED_SETUP_REQUIRES_HTTPS')
+        self.manual = {n['deviceCode']: dict(n) for n in settings.trusted_nodes}
+        self.path = settings.data_dir / 'managed-setup.json'
+        self.scope = dict(origin=backend.base_url, gatewayId=backend.gateway_id)
+        self.published = {}
+        self.nodes = {}
+        if self.path.exists():
+            if self.path.is_symlink() or os.name != 'nt' and self.path.stat().st_mode & 0o077:
+                raise ValueError('MANAGED_STORE_PERMISSIONS')
+            doc = json.loads(self.path.read_text(encoding='utf-8'))
+            if doc.get('scope') != self.scope or doc.get('schemaVersion') != 1 or not isinstance(doc.get('nodes'), dict):
+                raise ValueError('MANAGED_STORE_SCOPE')
+            self.nodes = doc['nodes']
+            if len(self.nodes) > 20:
+                raise ValueError('MANAGED_STORE_LIMIT')
+            for code, node in self.nodes.items():
+                if node.get('deviceCode') != code or not all(isinstance(node.get(k), str) and 32 <= len(node[k]) <= 128 for k in ('token', 'provisioningSecret')) or node['token'] == node['provisioningSecret']:
+                    raise ValueError('MANAGED_STORE_INVALID')
+        # Cached keys alone never authorize registration after restart.
+
+    def _save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path.is_symlink():
+            raise ValueError('MANAGED_STORE_SYMLINK')
+        data = dict(schemaVersion=1, scope=self.scope, nodes=self.nodes)
+        temporary = self.path.with_name(self.path.name + '.' + secrets.token_hex(8) + '.tmp')
+        try:
+            with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w', encoding='utf-8') as stream:
+                json.dump(data, stream, separators=(',', ':'))
+                stream.flush(); os.fsync(stream.fileno())
+            if json.loads(temporary.read_text(encoding='utf-8')) != data:
+                raise ValueError('MANAGED_STORE_READBACK')
+            os.replace(temporary, self.path)
+            if os.name != 'nt':
+                fd = os.open(self.path.parent, os.O_RDONLY)
+                try: os.fsync(fd)
+                finally: os.close(fd)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    @staticmethod
+    def _matches(node, target):
+        return (node.get('sensorNodeId', target.get('sensorNodeId')) == target.get('sensorNodeId')) and all(node.get(local) == target.get(remote) for local, remote in (
+            ('deviceCode', 'sensorNodeCode'), ('sourceGatewayId', 'sensorGatewayId'), ('farmId', 'farmId'), ('zoneId', 'zoneId')))
+
+    def poll_once(self):
+        now = self.clock()
+        targets = self.backend.request('GET', self.backend.root + '/installation-setup-targets')
+        if not isinstance(targets, list) or len(targets) > 20:
+            raise ValueError('SETUP_TARGET_LIMIT')
+        codes, ids = set(), set()
+        for target in targets:
+            if not isinstance(target, dict) or any(type(target.get(k)) is not int or not 0 < target[k] <= 2147483647
+                for k in ('jobId', 'serialId', 'gatewayId', 'sensorGatewayId', 'sensorNodeId', 'farmId', 'zoneId')):
+                raise ValueError('SETUP_TARGET_IDENTITY')
+            code = target.get('sensorNodeCode')
+            if not isinstance(code, str) or not 1 <= len(code) <= 64 or not all(33 <= ord(c) <= 126 for c in code) or code in codes or target['sensorGatewayId'] in ids or target['gatewayId'] != self.backend.gateway_id or target['sensorGatewayId'] == self.backend.gateway_id:
+                raise ValueError('SETUP_TARGET_SCOPE')
+            codes.add(code); ids.add(target['sensorGatewayId'])
+        active = dict(self.manual)
+        for target in targets:
+            code = target['sensorNodeCode']
+            if any(other != code and node.get('sourceGatewayId') == target['sensorGatewayId']
+                   for other, node in (self.nodes | self.manual).items()):
+                raise ValueError('SOURCE_GATEWAY_ALREADY_ENROLLED')
+            node = self.manual.get(code) or self.nodes.get(code)
+            if node is None:
+                if len(set(self.manual) | set(self.nodes) | {code}) > 20:
+                    raise ValueError('MANAGED_NODE_LIMIT')
+                # Never replace a previously authenticated physical node whose credentials are unknown.
+                if self.registry.store.query('SELECT 1 FROM nodes WHERE device_code=?', (code,)):
+                    raise ValueError('EXISTING_NODE_REQUIRES_CREDENTIAL_IMPORT')
+                node = dict(deviceCode=code, sensorNodeId=target['sensorNodeId'], sourceGatewayId=target['sensorGatewayId'], farmId=target['farmId'],
+                    zoneId=target['zoneId'], boardType='ESP8266', token=secrets.token_hex(32), provisioningSecret=secrets.token_hex(32))
+                self.nodes[code] = node
+                try: self._save()
+                except Exception:
+                    self.nodes.pop(code, None)
+                    raise
+            if not self._matches(node, target) or node.get('boardType') != 'ESP8266' or not node.get('provisioningSecret'):
+                raise ValueError('EXISTING_NODE_SCOPE_REQUIRES_REENROLLMENT')
+            active[code] = dict(node, _managedUntil=now + 60) if code not in self.manual else node
+        # Preserve enrolled nodes in operational mode only with fresh Backend entitlement.
+        operational = self.backend.collection_targets()
+        if not isinstance(operational, list):
+            raise ValueError('INVALID_OPERATIONAL_TARGETS')
+        for target in operational:
+            code = target.get('sensorNodeCode')
+            node = self.nodes.get(code)
+            if node and self._matches(node, target):
+                active[code] = dict(node, _managedUntil=now + 60)
+        self.registry.trusted = active
+        self.authorization.trusted = {k: dict(v) for k, v in active.items()}
+        for target in targets:
+            code = target['sensorNodeCode']
+            node = active[code]
+            key = (target['jobId'], target['serialId'], target['sensorNodeId'])
+            if now - self.published.get(key, float('-inf')) >= 300:
+                settings = SimpleNamespace(trusted_nodes=(node,), provisioning_enabled=True,
+                    sensor_ip=self.settings.sensor_ip, gateway_id=self.settings.gateway_id,
+                    setup_gateway_ssid=getattr(self.settings, 'setup_gateway_ssid', None),
+                    setup_gateway_password=getattr(self.settings, 'setup_gateway_password', None))
+                publish_setup(settings, self.backend, code, self.env, job_id=target['jobId'])
+                self.published[key] = now
+            # A POST reconciles saved intent only; real capability validation remains server-side.
+            try:
+                self.backend.request('POST', self.backend.root + '/installation-jobs/' + str(target['jobId']) +
+                    '/sensor-bootstrap/' + str(target['serialId']) + '/reconcile', {})
+            except (OSError, ValueError) as error:
+                if getattr(error, 'status', None) != 409:
+                    raise
+        return bool(targets)

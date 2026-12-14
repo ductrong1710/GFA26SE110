@@ -102,6 +102,9 @@ class Settings:
     network_profile: str = 'full_online'
     driver_catalog_enabled: bool = False
     provisioning_enabled: bool = False
+    managed_setup_enabled: bool = False
+    setup_gateway_ssid: str | None = field(default=None, repr=False)
+    setup_gateway_password: str | None = field(default=None, repr=False)
     ground_collection_enabled: bool = False
     offline_collection_enabled: bool = False
     camera_enabled: bool = False
@@ -127,6 +130,7 @@ class Settings:
             'GROUND_TEST_MODE': ('ground_test', _boolean), 'DRY_RUN': ('dry_run', _boolean),
             'DRIVER_CATALOG_ENABLED': ('driver_catalog_enabled', _boolean),
             'PROVISIONING_ENABLED': ('provisioning_enabled', _boolean),
+            'MANAGED_SETUP_ENABLED': ('managed_setup_enabled', _boolean),
             'GROUND_COLLECTION_ENABLED': ('ground_collection_enabled', _boolean),
             'OFFLINE_COLLECTION_ENABLED': ('offline_collection_enabled', _boolean),
             'CAMERA_ENABLED': ('camera_enabled', _boolean),
@@ -188,6 +192,9 @@ class Settings:
         values.setdefault('dry_run', True)
         values.setdefault('driver_catalog_enabled', False)
         values.setdefault('provisioning_enabled', False)
+        values.setdefault('managed_setup_enabled', False)
+        values['setup_gateway_ssid'] = env.get('ESP_SETUP_GATEWAY_SSID')
+        values['setup_gateway_password'] = env.get('ESP_SETUP_GATEWAY_PASSWORD')
         values.setdefault('offline_collection_enabled', False)
         if values['ground_collection_enabled'] and values['offline_collection_enabled']:
             raise ValueError('ground collection requires online authority; disable offline collection')
@@ -198,7 +205,7 @@ class Settings:
         refresh = values.setdefault('collection_targets_refresh_seconds', 30)
         if type(refresh) is not int or not 1 <= refresh <= 300:
             raise ValueError('collection_targets_refresh_seconds must be 1..300')
-        for key in ("media_contract_enabled","ground_test", "dry_run", "driver_catalog_enabled", "provisioning_enabled", "offline_collection_enabled", "ground_collection_enabled"):
+        for key in ("managed_setup_enabled","media_contract_enabled","ground_test", "dry_run", "driver_catalog_enabled", "provisioning_enabled", "offline_collection_enabled", "ground_collection_enabled"):
             if type(values[key]) is not bool:
                 raise ValueError("invalid boolean " + key)
         def secret(key):
@@ -206,6 +213,8 @@ class Settings:
             if not value or not value.isascii() or any(ord(c)<33 or ord(c)>126 for c in value):
                 raise ValueError("missing or invalid secret environment variable " + key)
             return value
+        if values['managed_setup_enabled'] and not (values['provisioning_enabled'] and values['driver_catalog_enabled']):
+            raise ValueError('managed setup requires signed provisioning and driver catalog')
         trusted = []
         catalog_sources = set()
         for node in values["trusted_nodes"]:
