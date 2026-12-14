@@ -9,7 +9,7 @@ const imageTypes = ['image/png', 'image/jpeg']
 export const canPreview = image => imageTypes.includes(image.contentType) && typeof image.dataBase64 === 'string' &&
   image.dataBase64.length <= Math.ceil(maxBytes / 3) * 4 && /^[A-Za-z0-9+/]+={0,2}$/.test(image.dataBase64)
 
-export default function EvidenceImages({ images = [], maxImages = 5, onChange, onBusyChange, vietnamese = false, dropzone = false, inventoryPhoto = false, surveyUpload = false, arrivalUpload = false, validateSelection }) {
+export default function EvidenceImages({ images = [], maxImages = 5, onChange, onBusyChange, vietnamese = false, dropzone = false, uploadIcon, inventoryPhoto = false, surveyUpload = false, arrivalUpload = false, validateSelection }) {
   const label = (vi, en) => vietnamese ? vi : en
   const [error, setError] = useState('')
   const [preview, setPreview] = useState(null)
@@ -164,7 +164,7 @@ export default function EvidenceImages({ images = [], maxImages = 5, onChange, o
       {dropzone ? <>
         <label className={`evidence-upload${dragging ? ' is-dragging' : ''}${images.length >= maxImages ? ' is-full' : ''}`} onDragEnter={event => { event.preventDefault(); setDragging(true) }} onDragOver={event => event.preventDefault()} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false) }} onDrop={event => { event.preventDefault(); setDragging(false); void addFiles(event.dataTransfer.files) }}>
           <input className="evidence-upload__input" type="file" accept="image/png,image/jpeg" multiple disabled={reading || images.length >= maxImages} onChange={add} aria-label={label('Chọn ảnh minh chứng', 'Chọn ảnh minh chứng')} />
-          <span className="evidence-upload__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg></span>
+          {uploadIcon ?? (<span className="evidence-upload__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg></span>)}
           <strong>{reading ? label('Đang xử lý ảnh…', 'Đang xử lý ảnh…') : images.length >= maxImages ? label('Đã đủ số lượng ảnh tối đa', 'Đã chọn đủ số ảnh tối đa') : label('Thả ảnh vào đây hoặc chọn ảnh', 'Kéo thả hoặc chọn ảnh')}</strong>
           <span>{label('Cần ít nhất 1 ảnh để bật nút xác nhận đến nơi.', 'Cần ít nhất một ảnh để xác nhận đã đến nơi.')}</span>
           <small>{label(`PNG hoặc JPEG · tối đa ${maxImages} ảnh · 2 MiB mỗi ảnh`, `PNG hoặc JPEG · Tối đa ${maxImages} ảnh · 2 MiB mỗi ảnh`)}</small>

@@ -14,6 +14,18 @@ import { actions, button, primary } from '../constants/fieldWork.js'
 import { DeviceGroups, SpareSummary } from './InstallationDeviceGroups.jsx'
 import { FaultList } from './FieldFaults.jsx'
 
+function ArrivalUploadIcon() {
+  return <span className="site-work-progress__upload-icon" aria-hidden="true">
+    <svg width="34" height="34" viewBox="0 0 36 36" fill="none">
+      <rect x="2" y="5" width="27" height="22" rx="3" fill="#fff" stroke="#176346" strokeWidth="2.5" />
+      <circle cx="22" cy="11.5" r="3" fill="#efa931" />
+      <path d="M3 23l9-10 6 7 3-3 7 7v2H3Z" fill="#218455" />
+      <circle cx="26" cy="25" r="9" fill="#176346" stroke="#e3efe8" strokeWidth="2" />
+      <path d="M26 21v8m-4-4h8" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" />
+    </svg>
+  </span>
+}
+
 export function FieldDialog({ dialog, view, change, close, pending, error, inline = false, draftKey }) {
   const { type, data } = dialog
   const [placementDraft] = useState(() => draftKey ? loadPlacementDraft(draftKey) : null)
@@ -214,7 +226,8 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
         <textarea maxLength={type === 'report' ? 4000 : 2000} required
           value={reason} onChange={e => setReason(e.target.value)} />
       </label>}
-      {['arrive', 'fault', 'report'].includes(type) && <EvidenceImages vietnamese dropzone={type === 'arrive'} images={images} onChange={setImages} onBusyChange={setReadingImages} />}
+      {['arrive', 'fault', 'report'].includes(type) && <EvidenceImages vietnamese dropzone={type === 'arrive'}
+        uploadIcon={type === 'arrive' ? <ArrivalUploadIcon /> : undefined} images={images} onChange={setImages} onBusyChange={setReadingImages} />}
       {error && <p role="alert">{error}</p>}
       <div className={type === 'arrive' ? 'site-work-progress__dialog-actions' : 'app-ui-actions'}>
         {(inline || type === 'arrive') && <button className={button} type="button" disabled={pending} onClick={close}>Hủy</button>}
