@@ -80,6 +80,7 @@ for (const width of [1440, 768, 390]) {
         if (catalogState === 'error') return route.fulfill({ status: 503, json: { success: false, message: 'Catalog unavailable' } })
         return route.fulfill({ json: { success: true, data: catalogState === 'empty' ? [] : [{ ...driver, status: catalogState === 'deprecated' ? 'DEPRECATED' : 'ACTIVE' }], pagination: { page: 1, totalPages: 1, totalCount: 1, pageSize: 100 } } })
       }
+      if (path === '/api/admin/inventory/imports/1') return ok({ id: 1, quantity: 1, devices: submitted.serials.map(deviceCode => ({ id: 1, deviceCode })) })
       if (path === '/api/admin/inventory/products') return ok(products)
       if (path === '/api/admin/inventory/imports' && request.method() === 'POST') {
         submitted = request.postDataJSON()
@@ -99,9 +100,10 @@ for (const width of [1440, 768, 390]) {
     await page.getByRole('button', { name: 'Nhập kho', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Nhập kho', exact: true })
     await dialog.getByRole('button', { name: 'Nhập thủ công' }).click()
-    await expect(dialog.getByText(/Không tải được danh mục trình điều khiển/)).toBeVisible()
+    await expect(dialog.getByText(/Không tải được catalog trình điều khiển/)).toBeVisible()
     await dialog.getByLabel('Tên thiết bị').fill('Test sensor')
     await dialog.getByLabel('Mã loại thiết bị (SKU)').fill('TEST-SKU')
+    await dialog.getByLabel('Cách cấp mã').selectOption('list')
     await dialog.getByLabel('Mã số sê-ri', { exact: true }).fill('TEST-001')
     catalogState = 'empty'
     await dialog.getByRole('button', { name: 'Tải lại catalog trình điều khiển', exact: true }).click()
@@ -120,6 +122,8 @@ for (const width of [1440, 768, 390]) {
     await dialog.screenshot({ path: info.outputPath('create-retry-' + width + '.png') })
     importFails = false
     await dialog.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
+    await expect(dialog.getByText('TEST-001', { exact: true }).first()).toBeVisible()
+    await dialog.getByRole('button', { name: 'Hoàn tất' }).click()
     await expect(dialog).toHaveCount(0)
     catalogState = 'deprecated'
     await page.getByRole('button', { name: 'Chỉnh sửa', exact: true }).click()
@@ -139,10 +143,12 @@ for (const width of [1440, 768, 390]) {
     await page.getByRole('button', { name: 'Nhập thêm thiết bị', exact: true }).click()
     const serial = page.getByRole('dialog', { name: 'Nhập thêm thiết bị' })
     await expect(serial.getByLabel('Trình điều khiển IoT tương thích')).toHaveCount(0)
+    await serial.getByLabel('Cách cấp mã').selectOption('list')
     await serial.getByLabel('Mã số sê-ri').fill('TEST-002')
     await serial.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-    await expect.poll(() => submitted.entries?.[0]?.deviceCode).toBe('TEST-002')
+    await expect.poll(() => submitted.serials?.[0]).toBe('TEST-002')
     expect(submitted.entries[0].firmwareDriverId).toBeUndefined()
+    await serial.getByRole('button', { name: 'Hoàn tất' }).click()
     await page.getByRole('navigation', { name: 'Đường dẫn' }).getByRole('link', { name: 'Quản lý kho' }).click()
     await expect(page).toHaveURL(/\/app\/inventory$/)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)

@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { Collapse, Table, Tabs, Tag } from 'antd'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../../../app/providers/AuthContext'
+import { PERMISSIONS } from '../../../app/config/permissions'
+import StockSourceList from '../components/StockSourceList'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
 import ApiState from '../../../shared/components/ApiState'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
@@ -18,13 +21,31 @@ const location = (path, params) => params.size ? path + '?' + params : path
 
 export default function StockRequestsPage() {
   const [params, setParams] = useSearchParams()
+  const { can } = useAuth()
+  const sources = [
+    [PERMISSIONS.SERVICE_JOBS_MANAGE, 'service-jobs', 'Vật tư dịch vụ và thay thế'],
+    [PERMISSIONS.RENTAL_SUPPLEMENTS, 'rental-supplements', 'Thuê bổ sung'],
+    [PERMISSIONS.RENTAL_RETRIEVALS, 'rental-retrievals', 'Thu hồi và hoàn trả'],
+  ].filter(([permission]) => can(permission))
+  const selected = sources.find(([, path]) => path === params.get('source'))
   const value = Number(params.get('page'))
   const page = Number.isInteger(value) && value > 0 && value <= 21474836 ? value : 1
-  const query = useApiQuery(endpoint + ':' + page, signal => api.request(endpoint, { signal, query: { page } }))
+  const query = useApiQuery(endpoint + ':' + page, signal => api.request(endpoint, { signal, query: { page } }), !selected)
   const pagination = query.data?.pagination
   return <>
     <Breadcrumb parents={[{ to: '/app/inventory', label: 'Quản lý kho' }]} current="Yêu cầu xuất kho" />
     <PageHeader title="Yêu cầu xuất kho" />
+    <nav className="app-ui-actions" aria-label="Đối soát kho theo nghiệp vụ">
+      <Link className="app-ui-button" aria-current={!selected ? 'page' : undefined} to={route}>Cấp phát lắp đặt</Link>
+      {sources.map(([, path, label]) =>
+        <Link key={path} aria-current={selected?.[1] === path ? 'page' : undefined}
+          className="app-ui-button" to={route + '?source=' + path}>{label}</Link>)}
+      {can(PERMISSIONS.INSTALLATION_JOBS_VIEW) && <Link className="app-ui-button" to="/app/installation-jobs">Đối soát lắp đặt</Link>}
+      <Link className="app-ui-button" to="/app/inventory?tab=movements">Lịch sử biến động</Link>
+    </nav>
+    {selected ? <StockSourceList key={selected[1]} source={selected[1]} title={selected[2]} page={page}
+      onPageChange={next => setParams({ source: selected[1], page: next })} /> : <>
+    <h2>Phiếu cấp phát lắp đặt</h2>
     <DataTable vietnamese caption="Yêu cầu xuất kho" rows={query.data?.items ?? []} loading={query.loading} error={query.error?.message}
       columns={[
         { key: 'id', header: 'Mã yêu cầu xuất kho', render: value => '#' + value },
@@ -37,6 +58,7 @@ export default function StockRequestsPage() {
           to={location(route + '/' + row.id, params)}>Xem chi tiết</Link> },
       ]} footer={pagination?.totalItems > 0 && <TablePagination page={page} totalPages={pagination.totalPages}
         totalItems={pagination.totalItems} pageSize={pagination.pageSize} onPageChange={next => setParams({ page: next })} />} />
+    </>}
   </>
 }
 
@@ -68,7 +90,7 @@ function StockRequestDetail({ reportId }) {
     setBusy(true); setError('')
     try {
       await api.request(path + '/review', { method: 'POST', retry: false,
-        body: { expectedVersion: report.version, approve, reason: approve ? null : reason.trim() } })
+        body: { expectedVersion: report.version, expectedJobRevision: view.jobRevision, approve, reason: approve ? null : reason.trim() } })
       setAction('')
       setNotice(approve ? (quantities ? 'Đã duyệt số lượng. Kỹ thuật viên có thể kiểm tra điều kiện nhận hàng tại bước Nhận thiết bị.' :
         'Đã xuất kho. Nhiệm vụ sẵn sàng di chuyển.') : 'Đã gửi yêu cầu chỉnh sửa cho kỹ thuật viên.')
@@ -97,6 +119,7 @@ function StockRequestDetail({ reportId }) {
     {report && !quantityReport && <>
       <SectionCard title="Thông tin nhiệm vụ">
         <p><Link to={'/app/installation-jobs/' + view.jobId}>Nhiệm vụ lắp đặt #{view.jobId}</Link> · {view.farmName}</p>
+        {view.authorizedHoldId && <p>Thiết bị chính tự cấp theo lượt giữ #{view.authorizedHoldId}. Đối chiếu từng serial trước khi bàn giao.</p>}
         <p>Kỹ thuật viên {view.technicianName} · Phiên bản {report.version} · Gửi lúc {time(report.submittedAt)}</p>
       </SectionCard>
       <StockReportDetails view={view} admin />
@@ -107,7 +130,7 @@ function StockRequestDetail({ reportId }) {
         onClose={() => setAction('')} closeDisabled={busy} closeLabel="Đóng">
         <form className="management-form" onSubmit={review}>
           {action === 'approve' ? <p>{quantities ? 'Duyệt số lượng và giữ thêm thiết bị dự phòng đã đề nghị.' :
-            `Xác nhận xuất kho toàn bộ số sê-ri trong báo cáo phiên bản ${report.version}.`}</p>
+            `Xác nhận đã đối chiếu và bàn giao toàn bộ số sê-ri phiên bản ${report.version} cho ${view.technicianName} · công việc #${view.jobId} · ${view.farmName}.`}</p>
             : <label>Lý do chỉnh sửa<textarea required value={reason} disabled={busy} maxLength={1000}
               onChange={event => setReason(event.target.value)} /></label>}
           {error && <p role="alert">{error}</p>}
@@ -128,12 +151,14 @@ function QuantityReview({ view, actions }) {
     id, name: lines[0].name, sku: catalog.get(id)?.sku ?? lines[0].sku,
     scopes: [...new Set(lines.map(line => line.equipmentScope === 'FARM' ? 'Toàn Farm' : line.zoneName))].filter(Boolean),
     main: lines.reduce((sum, line) => sum + line.quantity, 0), spare: spareByType.get(id) ?? 0,
+    reason: report.spareQuantities?.find(item => item.typeId === id)?.reason,
     available: catalog.get(id)?.available,
   }))
   const main = rows.reduce((sum, row) => sum + row.main, 0)
   const spare = rows.reduce((sum, row) => sum + row.spare, 0)
   const device = { title: 'Thiết bị', key: 'device', render: (_, row) => <div>
     <strong>{row.name}</strong><small>{[...row.scopes, row.sku].filter(Boolean).join(' · ')}</small>
+    {row.reason && <small>Lý do dự phòng: {row.reason}</small>}
   </div> }
   const spareColumn = { title: 'Dự phòng', dataIndex: 'spare', align: 'right', width: '18%' }
   const table = columns => <Table size="small" rowKey="id" dataSource={rows} tableLayout="fixed"

@@ -20,7 +20,7 @@ export function StockPreparationForm({ view, path, onSaved, fixedSpares = false 
       serials: Array.from({ length: item.quantity }, (_, index) =>
         view.report?.entries.find(entry => entry.proposalLineId == null && entry.typeId === item.typeId)?.serials[index] ?? '') }))
     : view.supplement ? [] : view.report?.entries.filter(x => x.proposalLineId == null) ?? [])
-  const [note, setNote] = useState(report?.note ?? '')
+  const [note, setNote] = useState(report?.status === 'QuantityApproved' ? '' : report?.note ?? '')
   const [checks, setChecks] = useState({})
   const [pending, setPending] = useState(false)
   const [checking, setChecking] = useState({})
@@ -102,8 +102,8 @@ export function StockPreparationForm({ view, path, onSaved, fixedSpares = false 
             if (selected) void check(entry, index, selected)
           }}
           /></div>
-        <div><button type="button" className="app-ui-button" disabled={!serial || duplicate || checking[key]}
-          onClick={() => check(entry, index)}>{checking[key] ? 'Đang kiểm tra…' : 'Kiểm tra'}</button>
+        <div>{serial && !duplicate && !result?.valid && <button type="button" className="app-ui-button" disabled={checking[key]}
+          onClick={() => check(entry, index)}>{checking[key] ? 'Đang kiểm tra…' : 'Kiểm tra'}</button>}
           {duplicate ? <p role="alert">Số sê-ri bị trùng trong báo cáo.</p>
             : result ? <p role={result.valid ? 'status' : 'alert'}>{result.message}</p> : serial && <p>Chưa kiểm tra</p>}</div>
       </div>
@@ -137,9 +137,11 @@ export function StockPreparationForm({ view, path, onSaved, fixedSpares = false 
         <strong>Đã chọn {selectedCount}/{total} thiết bị</strong>
       </div>
       <Progress percent={total ? Math.round(selectedCount * 100 / total) : 0} showInfo={false} strokeColor="#176346" />
-      {view.canReceiveEquipment === true && <Alert type="success" showIcon message="Đã duyệt số lượng. Có thể nhận thiết bị tại kho." />}
-      {pickupBlocked && <Alert type="info" showIcon message={view.equipmentPickupBlockedReason || 'Chưa đủ điều kiện nhận thiết bị.'} />}
-      {waitingForPickup && <Alert type="info" showIcon message="Chưa đến giờ nhận thiết bị tại kho HQ." />}
+      {view.canReceiveEquipment === true && <Alert type="success" showIcon title={view.authorizedHoldId
+        ? 'Tự cấp theo lượt giữ #' + view.authorizedHoldId + ' · Chưa bàn giao vật lý.'
+        : 'Đã duyệt số lượng. Có thể nhận thiết bị tại kho.'} />}
+      {pickupBlocked && <Alert type="info" showIcon title={view.equipmentPickupBlockedReason || 'Chưa đủ điều kiện nhận thiết bị.'} />}
+      {waitingForPickup && <Alert type="info" showIcon title="Chưa đến giờ nhận thiết bị tại kho HQ." />}
       <section className="stock-pickup-list">
         <h3>Thiết bị cần nhận</h3>
         <div className="stock-pickup-row stock-pickup-labels"><span>Thiết bị</span><span>Chính</span>
@@ -150,7 +152,7 @@ export function StockPreparationForm({ view, path, onSaved, fixedSpares = false 
           <div><strong>{group.name}</strong><small>{[...group.scopes, group.sku].filter(Boolean).join(' · ')}</small></div>
           <div><small>Chính</small>{group.main}</div>
           <div><small>Dự phòng</small>{group.spare}</div>
-          <div><small>Đã chọn</small>{codeCount(group.entries)}/{group.main + group.spare}</div>
+          <div><small>Đã chọn</small>{codeCount(group.entries)}/{group.main + group.spare}<small>Còn thiếu {group.main + group.spare - codeCount(group.entries)}</small></div>
           <Button disabled={pickupLocked} onClick={() => setPicker(group.id)}>Chọn thiết bị</Button>
           </div>)}
         </div>)}
@@ -160,7 +162,7 @@ export function StockPreparationForm({ view, path, onSaved, fixedSpares = false 
         {selectedCount === 0 ? <p>Chưa chọn thiết bị.</p> : groups.filter(group => codeCount(group.entries)).map(group =>
           <div key={group.id} className="stock-pickup-selected"><strong>{group.name}</strong>
             <ul>{group.entries.flatMap(entry => entry.serials.map((serial, index) => serial && <li key={fieldKey(entry, index)}>
-              <span>{serial} · {entry.proposalLineId == null ? 'Dự phòng' : 'Lắp chính'}</span>
+              <span>{serial} · {entry.proposalLineId == null ? 'Dự phòng' : stockScope(view.requirements.find(line => line.lineId === entry.proposalLineId))}</span>
               <Button size="small" type="link" disabled={pickupLocked} aria-label={'Bỏ chọn ' + serial}
                 onClick={() => updateEntry(entry, { serials: entry.serials.map((code, slot) => slot === index ? '' : code) })}>Bỏ chọn</Button>
             </li>))}</ul>
@@ -246,6 +248,12 @@ export function StockPreparationForm({ view, path, onSaved, fixedSpares = false 
       onClose={() => { if (!pending) setConfirm(false) }} closeDisabled={pending} closeLabel="Đóng">
       <div className="management-form">
         {summary}
+        <p>#{view.jobId} · {view.farmName}</p>
+        <ul>{entries.map(entry => {
+          const requirement = view.requirements.find(line => line.lineId === entry.proposalLineId)
+          return <li key={fieldKey(entry, 0)}>{requirement ? stockScope(requirement) : 'Dự phòng'} ·
+            {' '}{view.types.find(type => type.id === entry.typeId)?.sku ?? requirement?.name} · {entry.serials.join(', ')}</li>
+        })}</ul>
         {note.trim() && <p>Ghi chú: {note}</p>}
         <p>Sau khi gửi, báo cáo sẽ khóa chỉnh sửa cho đến khi quản trị viên xử lý.</p>
       </div>
