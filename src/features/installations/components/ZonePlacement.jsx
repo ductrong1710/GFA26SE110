@@ -47,9 +47,11 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [notes, setNotes] = useState('')
-  const [pinCode, setPinCode] = useState('')
+  const [selectedPin, setPinCode] = useState('')
+  const [savedWiring, setSavedWiring] = useState(null)
   const request = useRef(0)
-  const wiring = view.draft?.wiring ?? view.wiring ?? []
+  const wiring = savedWiring && view.revision <= savedWiring.baseRevision
+    ? savedWiring.rows : view.draft?.wiring ?? view.wiring ?? []
   const gateways = devices.filter(row => row.deploymentRole === 'SENSOR_GATEWAY')
   const sensors = devices.filter(row => row.deploymentRole === 'SENSOR')
   const reserved = row => view.faults?.some(f => f.serialId === row.serialId || f.replacementSerialId === row.serialId)
@@ -83,9 +85,12 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const catalog = useInstallationHardware(!!sensor && !spare)
   const driver = findInstallationDriver(catalog.data?.drivers, sensor?.driverCode)
   const board = catalog.data?.boards?.find(row => row.code === gateway?.sensorBoardCode)
+  const soil = driver?.code === 'SOIL_MOISTURE' || driver?.code === 'SOIL_MOISTURE_ANALOG'
+  const occupied = new Set(wiring.filter(row => row.gatewaySerialId === gateway?.serialId &&
+    row.sensorSerialId !== sensor?.serialId).map(row => row.pin))
   const pins = board?.pins.filter(pin => driver && pin.signal === driver.signal &&
-    !wiring.some(row => row.sensorSerialId !== device?.serialId &&
-      row.gatewaySerialId === gateway.serialId && row.pin === pin.code)) ?? []
+    (!soil || pin.code === 'A0') && !occupied.has(pin.code)) ?? []
+  const pinCode = soil ? pins[0]?.code ?? '' : selectedPin
   const pinReady = pins.some(pin => pin.code === pinCode)
   const entered = method === 'manual' ? !!(manual.latitude || manual.longitude) : !!gps
   const point = method === 'gps' ? adjustment ?? gps : manual.latitude.trim() && manual.longitude.trim()
@@ -143,7 +148,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
     setSensorId(selectingSensor ? id : '')
     setTargetId('')
     setNotes(row?.notes ?? '')
-    setPinCode(wiring.find(item => item.sensorSerialId === row?.serialId)?.pin ?? '')
+    setPinCode(connections.get(row?.serialId)?.pin ?? '')
     setMessage('')
     setError('')
   }
@@ -172,11 +177,13 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
         const latest = saved ? await api.request(path) : view
         if (latest.revision !== view.revision + Number(saved)) throw new Error('Dữ liệu đã thay đổi. Kiểm tra lại chân nối.')
         const rows = latest.draft?.wiring ?? latest.wiring ?? []
+        const nextWiring = [...rows.filter(row => row.sensorSerialId !== device.serialId),
+          { sensorSerialId: device.serialId, gatewaySerialId: gateway.serialId, pin: pinCode }]
         await api.request(path + '/reports/draft', { method: 'PUT', retry: false, toast: false, body: {
           ...latest.draft, geometry: undefined, verification: undefined, expectedRevision: latest.revision, complete: false,
-          wiring: [...rows.filter(row => row.sensorSerialId !== device.serialId),
-            { sensorSerialId: device.serialId, gatewaySerialId: gateway.serialId, pin: pinCode }],
+          wiring: nextWiring,
         } })
+        setSavedWiring({ baseRevision: latest.revision, rows: nextWiring })
       }
       choose(gatewayId)
       setMessage(sensor ? device.serial + ' → ' + gateway.serial + ' · ' + pinCode + ' đã lưu.' :
@@ -242,12 +249,14 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
           </div>}
           {sensor && <>
             <ApiState vietnamese {...catalog} />
-            <label>Chân kết nối<select disabled={!pins.length} value={pinCode}
+            <label>Chân kết nối<select disabled={soil || !pins.length} value={pinReady ? pinCode : ''}
               onChange={event => setPinCode(event.target.value)}>
-              <option value="">Chọn chân</option>
+              {(!soil || !pins.length) && <option value="">{catalog.data && !pins.length ? 'Không có chân khả dụng' : 'Chọn chân'}</option>}
               {pins.map(pin => <option key={pin.code} value={pin.code}>{pin.label}</option>)}
             </select></label>
-            {catalog.data && !pins.length && <p role="alert">{!board || !driver ? 'Thiếu cấu hình bo mạch hoặc cảm biến.' : 'Gateway này không còn chân tương thích. Hãy chọn Gateway khác.'}</p>}
+            {catalog.data && !pins.length && <p role="alert">{!board || !driver ? 'Thiếu cấu hình bo mạch hoặc cảm biến.'
+              : soil && occupied.has('A0') ? 'Chân A0 đã được sử dụng. Hãy chọn Gateway khác.'
+              : 'Gateway này không còn chân tương thích. Hãy chọn Gateway khác.'}</p>}
           </>}
           {boundSensor && <p>Thiết bị đã liên kết phần cứng. Dùng vị trí đã lưu để cập nhật chân nối.{' '}
             <button type="button" className={button} onClick={() => openPlacement(device)}>Cập nhật vị trí</button></p>}

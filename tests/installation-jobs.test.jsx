@@ -63,7 +63,7 @@ it('places a sensor within the measured zone and preserves other wiring when sav
     revision: 10, draft: { wiring: [other], notes: 'Giữ lại' }, zones: [{ id: 1, name: 'Zone A' }],
     actualGeometry: { farm: shape, zones: [{ zoneId: 1, shape }] },
     devices: [{ ...device(7, 'SENSOR'), positionConfirmed: true },
-      { ...device(12, 'SENSOR'), positionConfirmed: true },
+      { ...device(12, 'SENSOR'), driverCode: 'DHT11', positionConfirmed: true },
       { ...device(1, 'SENSOR'), typeId: 9, driverCode: 'DHT11' },
       { ...device(2, 'SENSOR_GATEWAY'), sensorBoardCode: 'BOARD', positionConfirmed: true,
         latitude: 10.12345678, longitude: 106.87654321, rawGpsLatitude: 11, rawGpsLongitude: 107 },
@@ -110,7 +110,8 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   expect(screen.getByLabelText('Cảm biến cần thay').closest('.placement-picker').textContent).toContain('SN-1')
   pick(select, '9')
   await screen.findByRole('option', { name: 'A0' })
-  expect(values(screen.getByLabelText('Chân kết nối'))).toEqual(['', 'A0'])
+  expect(values(screen.getByLabelText('Chân kết nối'))).toEqual(['A0'])
+  expect(screen.getByLabelText('Chân kết nối').value).toBe('A0')
   pick(select, '1')
   expect(values(screen.getByLabelText('Chân kết nối'))).toEqual(['', 'D2'])
   change(screen.getByRole('combobox', { name: 'Chân kết nối' }), 'D2')
@@ -129,6 +130,11 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   await screen.findByText(/D2 đã lưu/)
   expect(gateway.closest('.placement-picker').textContent).toContain('SN-2')
   expect(select.closest('.placement-picker').textContent).toContain('Chọn cảm biến')
+  pick(select, '1')
+  expect(screen.getByLabelText('Chân kết nối').value).toBe('D2')
+  pick(select, '12')
+  expect(screen.getByLabelText('Chân kết nối').disabled).toBe(true)
+  screen.getByText(/Gateway này không còn chân tương thích/)
   expect(request.mock.calls.filter(([, options]) => options?.method === 'PUT').map(([, options]) => options.body))
     .toEqual([expect.objectContaining({ expectedRevision: 10, latitude: 10.1, longitude: 106.3, notes: '', rawGpsLatitude: undefined, functionalCheck: false }),
       expect.objectContaining({ expectedRevision: 11, notes: 'Giữ lại', wiring: [other, { sensorSerialId: 1, gatewaySerialId: 2, pin: 'D2' }] })])
