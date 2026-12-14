@@ -1,4 +1,5 @@
 .boundary-map { height: 420px; width: 100%; min-width: 0; isolation: isolate; border-radius: 8px; }
+.farm-map-outline { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 1px 1px #10271f); }
 .installation-map-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; list-style: none; padding: 0; margin-block: .75rem; }
 .installation-map-legend li { display: inline-flex; align-items: center; gap: .4rem; }
 .installation-map-swatch { display: inline-block; width: 1rem; }

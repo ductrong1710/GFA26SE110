@@ -202,7 +202,7 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
         {zones.length ? <ul className="report-review-zone-list">
           {zones.map(zone => <li key={zone.key}>
             <div>
-              <strong><i className="report-zone-swatch" style={{ background: zoneColor(zone.key) }} />{zone.name || 'Khu vực'}</strong>
+              <strong><i className="report-zone-swatch" style={{ background: zoneColor(zone) }} />{zone.name || 'Khu vực'}</strong>
               <span>{[zone.crop, ha(polygonHa(zone.boundary) ?? number(zone.declaredAreaHa)),
                 (zone.deviceRecommendations ?? []).reduce((sum, item) => sum + item.quantity, 0) + ' thiết bị'].filter(Boolean).join(' · ')}</span>
             </div>
@@ -260,7 +260,7 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
       </div>}
       {!compactZones && <DataTable caption="Phương án thuê theo khu vực" rows={zones} rowKey="key" vietnamese columns={[
         { key: 'name', header: 'Khu vực', render: (name, zone) => <span><i className="report-zone-swatch"
-          style={{ background: zoneColor(zone.key) }} />{name || 'Khu vực'}</span> },
+          style={{ background: zoneColor(zone) }} />{name || 'Khu vực'}</span> },
         zoneColumns[3],
         { key: 'rentalMonths', header: 'Thời hạn thuê', render: months => months ? months + ' tháng' : '—' },
         { key: 'cost', header: 'Chi phí thuê', render: (_, zone) => <>{formatVnd(periodRental(zone))}

@@ -1,3 +1,4 @@
+import { farmColor, sensorColor, sensorType, zoneColor } from '../../../shared/utils/mapColors.js'
 import { useMemo, useState } from 'react'
 import { hasPosition, positionStatus } from '../utils/installationPlacement'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
@@ -18,6 +19,7 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
   const inView = row => selectedZone === 'farm' ? row.zoneId == null : !selectedZone || String(row.zoneId) === selectedZone
   const describe = row => ({
     id: installedOnly ? row.serialId : undefined,
+    sku: row.sku, typeId: row.typeId, deploymentRole: row.deploymentRole,
     latitude: row.latitude,
     longitude: row.longitude,
     name: row.name,
@@ -69,10 +71,13 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
         <span className="installation-map-swatch installation-map-swatch--survey" /> Ranh giới AE
       </label></li>}
       {preview && <li><span className="zone-preview-key" /> Vị trí đang chọn</li>}
-      {hasMeasured
-        ? <li><span className="installation-map-swatch installation-map-swatch--boundary" /> {installedOnly ? 'Ranh giới KTV' : 'Ranh giới thực tế'}</li>
-        : <li>Chưa có ranh giới thực tế</li>}
-      <li><span className="installation-map-swatch installation-map-swatch--actual" /> Điểm KTV xác nhận</li>
+      {farmBoundary && <li><span className="installation-map-swatch installation-map-swatch--boundary" style={{ color: farmColor }} />Nông trại</li>}
+      {visibleZones.filter(zone => zone.boundary).map(zone => <li key={zone.id}>
+        <span className="installation-map-swatch installation-map-swatch--boundary" style={{ color: zoneColor(zone) }} />{zone.name}
+      </li>)}
+      {!hasMeasured && <li>Chưa có ranh giới thực tế</li>}
+      {[...new Map(installed.map(device => [sensorType(device), sensorColor(device)]))].map(([type, color]) =>
+        <li key={type}><span className="installation-map-swatch installation-map-swatch--actual" style={{ backgroundColor: color }} />{type}</li>)}
     </ul>
   if (!installedOnly) return <>{legend}<FarmZoneMap {...map} recenterToFarm acceptance /></>
   return <>

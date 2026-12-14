@@ -1,3 +1,4 @@
+import { sensorColor, statusRing } from '../../../shared/utils/mapColors.js'
 import { waypointPosition } from '../api/planning'
 
 export default function MissionRouteMap({ farm, points = [], nodes = [], waypoints = [], tello = false }) {
@@ -21,7 +22,7 @@ export default function MissionRouteMap({ farm, points = [], nodes = [], waypoin
     {[0, 1, 2, 3, 4].map((i) => <path key={i} d={`M${i * 160} 0 L${i * 160 + 100} 360`} stroke="#d8e5d5" strokeWidth="45" />)}
     <path d="M0 160 Q300 210 700 80" fill="none" stroke="#c1dce6" strokeWidth="16" />
     {route.length > 1 && <polyline points={route.map((point) => xy(point).join(',')).join(' ')} fill="none" stroke="#176346" strokeWidth="3" strokeDasharray="7 5" />}
-    {nodes.filter(valid).map((node) => <circle key={node.id} cx={xy(node)[0]} cy={xy(node)[1]} r="5" fill={node.status === 'OFFLINE' ? '#b94a48' : '#5e956e'}><title>{node.deviceCode}</title></circle>)}
+    {nodes.filter(valid).map((node) => <circle key={node.id} cx={xy(node)[0]} cy={xy(node)[1]} r="5" fill={sensorColor(node)} stroke={statusRing(node)} strokeWidth="2"><title>{node.deviceCode}</title></circle>)}
     {points.filter(valid).map((point, index) => <g key={point.id} transform={`translate(${xy(point).join(' ')})`}><circle r="13" fill="#176346" stroke="white" strokeWidth="2" /><text textAnchor="middle" dy="4" fill="white" fontSize="12">{index + 1}</text><title>{point.name}</title></g>)}
     {farm && valid(farm) && <g transform={`translate(${xy(farm).join(' ')})`}><rect x="-8" y="-8" width="16" height="16" fill="#274257" stroke="white" strokeWidth="2" /><text x="13" y="-12" fill="#274257" fontSize="13">Điểm xuất phát</text></g>}
   </svg><p>■ Điểm xuất phát · ● Cảm biến · Số thứ tự điểm thu thập · Nét đứt là đường bay dự kiến</p><small>Bản đồ minh họa kế hoạch. Các thao tác chỉ cập nhật đường bay dự kiến.</small></div>

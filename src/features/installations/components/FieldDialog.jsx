@@ -135,7 +135,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
     </div>
   </ManagementDialog>
   const positionMap = type === 'setup' && !mountedGateway && <SensorLocationMap vietnamese {...point}
-    zone={zone} farm={{ boundary: view.farmBoundary }} onChange={setPoint} onLocation={captureGps} disabled={pending} />
+    device={data} zone={zone} farm={{ boundary: view.farmBoundary }} onChange={setPoint} onLocation={captureGps} disabled={pending} />
   const form = <form className={type === 'arrive' ? 'management-form installation-arrival' : 'management-form'} onSubmit={submit}>
       {data?.serial && <p>{data.name} · {data.sku} · Số sê-ri {data.serial}{isFarm ? ' · Dùng chung cấp nông trại' : zone && ' · ' + zone.name}</p>}
       {type === 'setup' && <>

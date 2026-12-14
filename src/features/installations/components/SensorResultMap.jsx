@@ -9,6 +9,7 @@ export function SensorResultMap({ location, onClose, closeLabel = 'Quay lại k�
     zones: location.zone ? [location.zone] : [],
     nodes: [],
     placement: { points: [{
+      sku: location.sensor.sku, typeId: location.sensor.typeId, driverCode: location.sensor.driverCode,
       latitude: location.sensor.latitude, longitude: location.sensor.longitude, actual: true,
       name: location.name || 'Cảm biến', label: 'Serial ' + location.sensor.serial, popupAutoPan: false, details: [],
     }] },

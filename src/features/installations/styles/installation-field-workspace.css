@@ -265,14 +265,12 @@
 .installation-survey-toggle input { accent-color: var(--ui-primary); cursor: pointer; }
 .installation-overview-layout[data-show-survey="false"] .installation-survey-outline { display: none; }
 .installation-overview-layout .installation-measured-outline {
-  stroke: #36f58a;
-  stroke-width: 8px;
-  filter: drop-shadow(0 0 1.5px #073623);
+  stroke-width: 7px;
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 1px 1px #10271f);
 }
 .installation-overview-bar .installation-map-swatch--boundary {
   width: 28px;
-  border-top: 5px solid #36f58a;
-  filter: drop-shadow(0 0 1px #073623);
+  border-top: 5px solid currentColor;
 }
 .installation-overview-bar [role="status"] {
   padding: 5px 12px;

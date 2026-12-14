@@ -95,13 +95,10 @@
 .farm-monitoring-map__leaflet { z-index: 0; }
 .farm-monitoring-map__empty { position: absolute; inset: 50% auto auto 50%; z-index: 400; display: grid; gap: 5px; width: min(340px, calc(100% - 36px)); padding: 16px 18px; transform: translate(-50%, -50%); border: 1px solid #d9e6dd; border-radius: 12px; background: rgb(255 255 255 / 95%); box-shadow: 0 8px 24px rgb(20 44 32 / 12%); color: var(--ui-text); text-align: center; }
 .farm-monitoring-map__empty span { color: var(--ui-muted); font-size: 12px; line-height: 1.5; }
-.farm-monitoring-map__legend { position: absolute; z-index: 500; right: 12px; bottom: 12px; left: 12px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 17px; padding: 8px 10px; border: 1px solid rgb(219 228 222 / 90%); border-radius: 8px; background: rgb(255 255 255 / 94%); box-shadow: 0 2px 8px rgb(0 0 0 / 12%); pointer-events: none; }
-.farm-monitoring-map__legend > span { display: inline-flex; align-items: center; gap: 6px; color: #34443b; font-size: 10px; white-space: nowrap; }
+.farm-monitoring-map__legend { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 17px; padding-top: 12px; max-height: 116px; overflow-y: auto; }
+.farm-monitoring-map__legend > span { display: inline-flex; align-items: center; gap: 6px; color: #34443b; font-size: 12px; overflow-wrap: anywhere; }
 .farm-monitoring-map__legend i { display: inline-block; width: 16px; height: 11px; border: 2px solid #f7fff8; border-radius: 2px; }
-.farm-map-legend__farm { background: #48574f; }
-.farm-map-legend__selected { border-color: #12a33a !important; background: rgb(18 163 58 / 22%); }
-.farm-map-legend__other { border-color: #1878bd !important; background: rgb(24 120 189 / 16%); }
-.farm-map-legend__sensor { width: 10px !important; height: 10px !important; border: 2px solid #fff !important; border-radius: 50% !important; background: #16823b; box-shadow: 0 0 0 1px #16823b; }
+.farm-map-legend__sensor { width: 10px !important; height: 10px !important; border: 2px solid #fff !important; border-radius: 50% !important; box-shadow: 0 0 0 1px #73857c; }
 .farm-monitoring-map .leaflet-tooltip.farm-zone-map-label { padding: 4px 8px; border: 1px solid #dce8df; border-radius: 999px; background: rgb(255 255 255 / 94%); color: #176346; font-size: 12px; font-weight: 700; box-shadow: 0 2px 8px rgb(0 0 0 / 15%); }
 .farm-monitoring-map .leaflet-tooltip.farm-zone-map-label::before { display: none; }
 .farm-monitoring-map .farm-map-sensor-card { display: grid; gap: 8px; min-width: 250px; color: #22352b; }
@@ -188,7 +185,7 @@
 @media (max-width: 1050px) { .farm-monitoring-layout { grid-template-columns: minmax(0, 1fr); } .farm-monitoring-panel { max-height: none; } .farm-monitoring-map .boundary-map { height: clamp(520px, 72vh, 760px); } }
 @media (max-width: 900px) { .farms-layout { grid-template-columns: minmax(0, 1fr); } .farm-hierarchy nav { max-height: 300px; overflow: auto; } }
 @media (max-width: 700px) { .admin-grid { grid-template-columns: minmax(0, 1fr); } .admin-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .farm-detail-grid { grid-template-columns: minmax(0, 1fr); } .farm-summary-grid { grid-template-columns: minmax(0, 1fr); } .farm-report-list > li { align-items: flex-start; flex-direction: column; } .admin-user-activity li { flex-wrap: wrap; } .admin-user-activity time { margin-left: 50px; } }
-@media (max-width: 700px) { .farm-monitoring-map { padding: 10px; } .farm-monitoring-map .boundary-map { height: min(68vh, 620px); min-height: 440px; } .farm-monitoring-map__legend { right: 7px; bottom: 7px; left: 7px; gap: 7px 10px; padding: 7px; } .farm-monitoring-map__legend > span { font-size: 9px; } }
+@media (max-width: 700px) { .farm-monitoring-map { padding: 10px; } .farm-monitoring-map .boundary-map { height: min(68vh, 620px); min-height: 440px; } .farm-monitoring-map__legend { gap: 7px 10px; padding: 7px; } .farm-monitoring-map__legend > span { font-size: 12px; } }
 @media (max-width: 640px) { .proposal-version-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); } .proposal-version-dialog .consultation-proposal__detail { gap: 12px; padding: 16px; } .proposal-version-dialog .consultation-visit__facts { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 420px) { .farm-form-pair { grid-template-columns: minmax(0, 1fr); } .farm-dialog-fields, .farm-dialog header, .farm-dialog footer { padding: 16px; } }
 

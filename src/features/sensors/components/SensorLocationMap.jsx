@@ -1,3 +1,4 @@
+import { boundaryStyle, farmColor, sensorColor, zoneColor } from '../../../shared/utils/mapColors.js'
 import { useEffect, useMemo, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -10,11 +11,13 @@ const point = (lat, lng) => lat !== '' && lat != null && lng !== '' && lng != nu
   Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180
   ? [Number(lat), Number(lng)] : null
 
-export default function SensorLocationMap({ latitude, longitude, farm, zone, onChange, onLocation, disabled, vietnamese = false }) {
+export default function SensorLocationMap({ latitude, longitude, farm, zone, device, onChange, onLocation, disabled, vietnamese = false }) {
   const container = useRef(null)
   const mapRef = useRef(null)
   const marker = useRef(null)
   const handler = useRef(null)
+  const pinColor = sensorColor(device ?? {})
+  const areaColor = zoneColor(zone)
   const boundaryKey = JSON.stringify([farm?.boundary, zone?.boundary])
   const boundaries = useMemo(() => JSON.parse(boundaryKey), [boundaryKey])
   useEffect(() => { handler.current = { onChange, disabled, vietnamese } })
@@ -35,22 +38,22 @@ export default function SensorLocationMap({ latitude, longitude, farm, zone, onC
     const map = mapRef.current
     const selected = point(latitude, longitude)
     if (selected) {
-      if (marker.current) marker.current.setLatLng(selected)
+      if (marker.current) marker.current.setLatLng(selected).setStyle({ fillColor: pinColor })
       else marker.current = L.circleMarker(selected, { radius: 8, color: '#fff', weight: 2,
-        fillColor: '#dc2626', fillOpacity: 1, pmIgnore: true, interactive: false }).addTo(map)
+        fillColor: pinColor, fillOpacity: 1, pmIgnore: true, interactive: false }).addTo(map)
       map.setView(selected, Math.max(map.getZoom(), 17))
     } else {
       marker.current?.remove(); marker.current = null
       const center = point(farm?.latitude, farm?.longitude)
       if (center) map.setView(center, 16)
     }
-  }, [latitude, longitude, farm?.id, farm?.latitude, farm?.longitude])
+  }, [pinColor, latitude, longitude, farm?.id, farm?.latitude, farm?.longitude])
   useEffect(() => {
     const map = mapRef.current
     const layers = []
     for (const [boundary, style] of [
-      [boundaries[0], { color: '#22c55e', weight: 3, fillOpacity: 0.03 }],
-      [boundaries[1], { color: '#f59e0b', weight: 3, dashArray: '7 5', fillOpacity: 0.08 }],
+      [boundaries[0], boundaryStyle(farmColor)],
+      [boundaries[1], boundaryStyle(areaColor)],
     ]) {
       if (boundary) layers.push(L.geoJSON(boundary, {
         style, interactive: false, pmIgnore: true, snapIgnore: true,
@@ -62,7 +65,7 @@ export default function SensorLocationMap({ latitude, longitude, farm, zone, onC
       if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 18 })
     }
     return () => { layers.forEach(layer => layer.remove()) }
-  }, [farm?.id, zone?.id, boundaries])
+  }, [farm?.id, zone?.id, boundaries, areaColor])
   return <section className="sensor-location-picker" aria-label={'Vị trí thiết bị'}>
     <h3>{'Vị trí thiết bị'}</h3>
     <p>{'Chọn vị trí trên bản đồ, dùng GPS hoặc nhập tọa độ.'}</p>

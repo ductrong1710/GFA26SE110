@@ -1,3 +1,4 @@
+import { boundaryStyle, farmColor, sensorColor, sensorType, statusRing, zoneColor } from '../../../shared/utils/mapColors.js'
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import { addMapTiles } from '../../../shared/utils/mapTiles'
@@ -5,7 +6,6 @@ import 'leaflet/dist/leaflet.css'
 import '../../../shared/styles/boundary-map.css'
 import { validateLatitude, validateLongitude } from '../../../shared/utils/geo'
 
-const COLORS = ['#16823b', '#1878bd', '#9652a4', '#a45a1e', '#b8435a']
 const MAP_MAX_ZOOM = 21
 
 export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDetails = {}, selectedZoneId, onSelect, onSelectNode,
@@ -82,16 +82,16 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
     layer.clearLayers()
     zoneLayers.current.clear()
     const farmPolygon = validPolygon(farm?.boundary)
-      ? L.geoJSON(farm.boundary, { style: { color: farm.boundaryReference ? '#e5eee8' : '#f7fff8', weight: 4, opacity: 0.98, fillOpacity: 0.015, dashArray: farm.boundaryReference ? '8 6' : undefined } }).addTo(layer)
+      ? L.geoJSON(farm.boundary, { style: { ...boundaryStyle(farmColor), opacity: 0.98, fillOpacity: 0.015, dashArray: farm.boundaryReference ? '8 6' : undefined } }).addTo(layer)
       : null
-    zones.forEach((zone, index) => {
+    zones.forEach(zone => {
       if (!validPolygon(zone.boundary)) return
       const polygon = L.geoJSON(zone.boundary, {
-        style: zoneStyle(zone.id, index, selectedRef.current),
+        style: boundaryStyle(zoneColor(zone), zone.id === selectedRef.current),
         onEachFeature: (_feature, item) => item.on('click', () => callbacks.current.onSelect?.(zone.id)),
       }).addTo(layer)
-      polygon.bindTooltip(zone.name, { permanent: true, interactive: false, className: 'farm-zone-map-label', direction: 'center', opacity: 1 })
-      zoneLayers.current.set(zone.id, { polygon, index })
+      polygon.bindTooltip(zone.name, { permanent: true, interactive: false, className: 'farm-zone-map-label', direction: 'top', offset: [0, -12], opacity: 1 })
+      zoneLayers.current.set(zone.id, { polygon, zone })
     })
     const bounds = farmPolygon?.getBounds()
     farmBounds.current = bounds?.isValid() ? bounds : zoneBounds(zones)
@@ -111,8 +111,8 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    for (const [zoneId, { polygon, index }] of zoneLayers.current) {
-      polygon.setStyle(zoneStyle(zoneId, index, selectedZoneId))
+    for (const [zoneId, { polygon, zone }] of zoneLayers.current) {
+      polygon.setStyle(boundaryStyle(zoneColor(zone), zoneId === selectedZoneId))
     }
   }, [selectedZoneId])
 
@@ -180,10 +180,10 @@ export default function FarmMonitoringMap({ farm, zones = [], nodes = [], nodeDe
     {!hasGeometry && <div className="farm-monitoring-map__empty" role="status"><strong>Chưa có ranh giới bản đồ</strong><span>Bản đồ sẽ hiển thị sau khi hình học thực tế được Admin duyệt.</span></div>}
     {!validPolygon(farm?.boundary) && zones.some(zone => validPolygon(zone.boundary)) && <p className="farm-monitoring-map__source">Chưa có ranh giới Farm hợp lệ; khung bản đồ đang căn theo ranh giới Zone.</p>}
     <div className="farm-monitoring-map__legend" aria-label="Chú giải bản đồ">
-      <span><i className="farm-map-legend__farm" />Ranh giới Farm</span>
-      <span><i className="farm-map-legend__selected" />Zone đang chọn</span>
-      <span><i className="farm-map-legend__other" />Zone khác</span>
-      <span><i className="farm-map-legend__sensor" />Thiết bị cảm biến</span>
+      <span><i style={{ borderColor: farmColor }} />Nông trại</span>
+      {zones.filter(zone => zone.boundary).map(zone => <span key={zone.id}><i style={{ borderColor: zoneColor(zone) }} />{zone.name}</span>)}
+      {[...new Map(nodes.map(node => [sensorType(node), sensorColor(node)]))].map(([type, color]) =>
+        <span key={type}><i className="farm-map-legend__sensor" style={{ background: color }} />{type}</span>)}
     </div>
   </div>
 }
@@ -212,15 +212,10 @@ function zoneBounds(zones) {
   return bounds.isValid() ? bounds : null
 }
 
-function zoneStyle(zoneId, index, selectedZoneId) {
-  const selected = zoneId === selectedZoneId
-  const color = selected ? '#12a33a' : COLORS[index % COLORS.length]
-  return { color, weight: selected ? 4 : 2.5, opacity: selected ? 1 : 0.85, fillColor: color, fillOpacity: selected ? 0.19 : 0.1 }
-}
 
 function markerStyle(node, selected, active) {
-  const color = !node.isActive ? '#68756f' : node.status === 'ONLINE' ? '#16823b' : '#bf3b32'
-  return { radius: active ? 11 : selected ? 9 : 8, color: '#fff', weight: active ? 3 : 2, fillColor: color, fillOpacity: 1 }
+  const color = sensorColor(node)
+  return { radius: active ? 11 : selected ? 9 : 8, color: statusRing(node), weight: active ? 3 : 2, fillColor: color, fillOpacity: 1 }
 }
 
 function createSensorCard(node, zoneName, readings) {

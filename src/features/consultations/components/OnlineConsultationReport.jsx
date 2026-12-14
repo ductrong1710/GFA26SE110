@@ -1092,7 +1092,7 @@ export default function OnlineConsultationReport({ row, editable, admin, canRevi
               <div className="online-zone-card-actions">
                 <button type="button" className="online-zone-row" aria-pressed={selected === zone.key}
                   disabled={Boolean(mapMode || fieldBoundary)} onClick={() => selectBoundary(zone.key)}>
-                  <span className="online-zone-swatch" style={{ background: zoneColor(zone.key) }} />
+                  <span className="online-zone-swatch" style={{ background: zoneColor(zone) }} />
                   <span><strong>{zone.name || 'Khu vực'}</strong><small>{zone.crop || 'Chưa ghi cây trồng'}</small></span>
                   <small>{ha(polygonHa(zone.boundary) ?? number(zone.declaredAreaHa))}</small>
                   <small className="online-zone-status">{zone.boundary ? 'Có ranh giới' : 'Chưa xác định ranh giới'} · {zone.name.trim() && (zone.boundary || number(zone.declaredAreaHa) > 0) ? 'Đủ thông tin cơ bản' : 'Cần bổ sung'}</small>

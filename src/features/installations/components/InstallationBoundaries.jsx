@@ -402,7 +402,7 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
         setFocus(null)
         updatePoints(reorderedPoints)
       }}>Sắp lại 4 điểm quanh ranh giới</button>}
-    {!workspaceLayout && ['MANUAL', 'SURVEY_EDITED'].includes(shape.method) && <BoundaryEditorMap key={selected + ':' + editorVersion} vietnamese
+    {!workspaceLayout && ['MANUAL', 'SURVEY_EDITED'].includes(shape.method) && <BoundaryEditorMap key={selected + ':' + editorVersion} zoneName={selectedZone?.name} vietnamese
       boundary={shape.boundary} parentBoundary={selectedZone ? parent : null} center={survey}
       isZone={Boolean(selectedZone)} onChange={updateBoundary} onValidityChange={setEditorValid} />}
     {!workspaceLayout && shape.method === 'GPS' && !hasGps(shape) && <p>Đo GPS ít nhất một điểm để xác nhận theo phương thức này.</p>}
@@ -432,10 +432,10 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
             <option value="actual">Ranh giới KTV · nét liền</option>
           </select></label>
         </div>
-        <p>GPS hiện tại · Xanh dương | Ranh giới AE · Nét đứt trắng | Điểm KTV · Xanh lá</p>
+        <p>GPS · Xanh dương | Ranh giới AE · Nét đứt trắng | Ranh giới KTV · Nét liền</p>
         <button type="button" className="app-ui-button" disabled={!gps}
           onClick={() => setFocus({ scope: selected, center: [gps.latitude, gps.longitude] })}>Định vị GPS đã lấy</button>
-        <InstallationBoundaryMap
+        <InstallationBoundaryMap zone={selectedZone}
           farmReference={selectedZone ? survey.boundary : null}
           farmActual={selectedZone ? geometry.farm?.boundary ?? view.farmBoundary : null}
           reference={reference} actual={shape.boundary} completed={shape.confirmedOnSite} aePoints={aePoints}

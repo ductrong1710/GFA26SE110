@@ -1,3 +1,4 @@
+import { boundaryStyle, farmColor, zoneColor } from '../../../shared/utils/mapColors.js'
 import { addFarmRecenter } from '../../../shared/utils/farmRecenter'
 import '../../../shared/styles/boundary-map.css'
 import { surveyOutline } from '../../../shared/utils/surveyOutline'
@@ -8,9 +9,10 @@ import { addMapTiles } from '../../../shared/utils/mapTiles'
 
 const coordinates = point => [point.latitude, point.longitude]
 
-export default function InstallationBoundaryMap({ farmReference, farmActual, reference, actual, completed, aePoints, points, pendingPoint, gps, layers, focus, onFocus,
+export default function InstallationBoundaryMap({ zone, farmReference, farmActual, reference, actual, completed, aePoints, points, pendingPoint, gps, layers, focus, onFocus,
   editable, activePair, onAdjust, markerRevision, slotForIndex, nextSlot }) {
   const container = useRef(null)
+  const color = zone ? zoneColor(zone) : farmColor
   const mapRef = useRef(null)
   const surveyLayer = useRef(null)
   const actualLayer = useRef(null)
@@ -67,14 +69,15 @@ export default function InstallationBoundaryMap({ farmReference, farmActual, ref
   useEffect(() => {
     const layer = actualLayer.current.clearLayers()
     if (layers === 'reference') return
-    if (farmActual) L.geoJSON(farmActual, { style: { color: '#176346', fill: false, weight: 2 }, interactive: false }).addTo(layer)
-    if (completed && actual) L.geoJSON(actual, { style: { color: '#176346', fillOpacity: .12 } }).addTo(layer)
-    else if (points.length >= 2) L.polyline(points.map(coordinates), { color: '#176346', weight: 3 }).addTo(layer)
+    if (farmActual) L.geoJSON(farmActual, { style: { ...boundaryStyle(farmColor), fill: false }, interactive: false }).addTo(layer)
+    if (completed && actual) L.geoJSON(actual, { style: boundaryStyle(color, true) }).addTo(layer)
+    else if (points.length >= 2) L.polyline(points.map(coordinates), boundaryStyle(color)).addTo(layer)
     function addPoint(point, index, staged, slot = slotForIndex(index)) {
       const icon = L.divIcon({ className: 'installation-boundary-pin', iconSize: [20, 20], iconAnchor: [10, 10] })
       const marker = L.marker(coordinates(point), { icon, draggable: editable && (!pendingPoint || staged),
         autoPan: false, title: 'Điểm KTV P' + (slot + 1) }).addTo(layer)
       marker.bindTooltip('P' + (slot + 1) + (staged ? ' · Chờ xác nhận' : ''), { permanent: true })
+      marker.getElement().style.backgroundColor = color
       marker.on('click', () => onFocus(slot))
       function reportPosition(ended) {
         const { lat, lng } = marker.getLatLng().wrap()
@@ -89,7 +92,7 @@ export default function InstallationBoundaryMap({ farmReference, farmActual, ref
       if (index < 0) addPoint(pendingPoint.point, points.length, true, nextSlot)
       else addPoint(pendingPoint.point, index, true)
     }
-  }, [farmActual, actual, completed, points, pendingPoint, layers, onFocus, editable, onAdjust, markerRevision, slotForIndex, nextSlot])
+  }, [color, farmActual, actual, completed, points, pendingPoint, layers, onFocus, editable, onAdjust, markerRevision, slotForIndex, nextSlot])
 
   useEffect(() => {
     const layer = gpsLayer.current.clearLayers()

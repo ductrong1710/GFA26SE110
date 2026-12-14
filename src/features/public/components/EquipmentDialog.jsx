@@ -65,7 +65,7 @@ export default function EquipmentDialog({ kind, record, mode = 'edit', workspace
           </>}
           {!record && <p className="management-note">Thiết bị mới đăng ký sẽ hiển thị dữ liệu sau khi kết nối và cấu hình kênh đo.</p>}
         </>}
-      {kind === 'sensor' && mode === 'edit' && <SensorLocationMap latitude={values.latitude} longitude={values.longitude}
+      {kind === 'sensor' && mode === 'edit' && <SensorLocationMap device={values} latitude={values.latitude} longitude={values.longitude}
         farm={workspace.farms.find(farm => farm.id === Number(values.farmId))}
         zone={zones.find(zone => zone.id === Number(values.zoneId))} disabled={pending}
         onChange={coordinates => setValues(current => ({ ...current, ...coordinates }))} />}

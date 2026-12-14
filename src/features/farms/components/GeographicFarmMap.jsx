@@ -1,3 +1,4 @@
+import { boundaryStyle, farmColor, sensorColor, statusRing, zoneColor } from '../../../shared/utils/mapColors.js'
 import { addFarmRecenter } from '../../../shared/utils/farmRecenter'
 import { surveyOutline } from '../../../shared/utils/surveyOutline'
 import { useEffect, useRef } from 'react'
@@ -33,7 +34,6 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     const group = L.featureGroup().addTo(map)
     const surveyOutlines = []
     const measured = placement?.highlightMeasured ? { className: 'installation-measured-outline' } : {}
-    const zoneColors = ['#176346', '#246cb1', '#8744a5', '#9d591a', '#a43456']
     if (reference) {
       const outlines = placement
         ? surveyOutline
@@ -49,26 +49,26 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
       })
     }
     const label = text => { const element = document.createElement('span'); element.textContent = text; return element }
-    const marker = (record, color, radius = 6) => {
+    const marker = (record, color, radius = 6, ring = '#fff') => {
       if (validateLatitude(record.latitude) && validateLongitude(record.longitude))
-        return L.circleMarker([Number(record.latitude), Number(record.longitude)], { radius, color, weight: 3, fillOpacity: 0.9 }).addTo(group).bindTooltip(label(record.name || record.deviceCode || 'Vị trí'))
+        return L.circleMarker([Number(record.latitude), Number(record.longitude)], { radius, fillColor: color, color: ring, weight: 2, fillOpacity: 0.9 }).addTo(group).bindTooltip(label(record.name || record.deviceCode || 'Vị trí'))
     }
-    if (farm?.boundary) L.geoJSON(farm.boundary, { style: { color: '#50645c', fillOpacity: 0.04, ...measured } }).addTo(group)
-    else if (farm) marker(farm, '#50645c')
-    const renderZoneStyle = (zone, index) => ({
-      color: acceptance ? zoneColors[index % zoneColors.length] : '#176346', weight: zone.id === selectedZoneRef.current ? 4 : 2,
+    if (farm?.boundary) L.geoJSON(farm.boundary, { style: { ...boundaryStyle(farmColor), fillOpacity: 0.04, ...measured } }).addTo(group)
+    else if (farm) marker(farm, farmColor)
+    const renderZoneStyle = zone => ({
+      ...boundaryStyle(zoneColor(zone), zone.id === selectedZoneRef.current),
       fillOpacity: zone.id === selectedZoneRef.current ? 0.3 : 0.1,
     })
-    zones.forEach((zone, index) => {
+    zones.forEach(zone => {
       const layer = zone.boundary ? L.geoJSON(zone.boundary, { style: {
-        ...renderZoneStyle(zone, index), ...measured,
-      } }).addTo(group).bindTooltip(label(zone.name)) : marker(zone, '#176346')
-      if (layer) zoneLayers.current.set(zone.id, { layer, zone, index })
+        ...renderZoneStyle(zone), ...measured,
+      } }).addTo(group).bindTooltip(label(zone.name)) : marker(zone, zoneColor(zone))
+      if (layer) zoneLayers.current.set(zone.id, { layer, zone })
       if (layer && onSelectRef.current) layer.on('click', () => onSelectRef.current?.(zone.id))
     })
     if (placement) surveyOutlines.forEach(layer => layer.bringToFront())
     nodes.filter(node => zones.some(zone => zone.id === node.zoneId)).forEach(node => {
-      const layer = marker(node, acceptance ? '#176346' : !node.isActive ? '#718078' : node.status === 'ONLINE' ? '#176346' : '#b42318', 10)
+      const layer = marker(node, sensorColor(node), 9, statusRing(node))
       if (layer) {
         nodeLayers.current.set(node.id, { layer, node })
         const content = createNodePopup(node, nodeDetailsRef.current, acceptance)
@@ -78,9 +78,9 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
       }
     })
     for (const point of placement?.points ?? []) {
-      const color = point.actual ? '#176346' : '#245b91'
+      const color = point.actual ? sensorColor(point) : '#245b91'
       const pin = L.circleMarker([point.latitude, point.longitude], {
-        radius: point.actual ? 6 : 11, color, fillColor: color, fillOpacity: point.actual ? 1 : 0,
+        radius: point.actual ? 8 : 11, color: point.actual ? '#fff' : color, fillColor: color, fillOpacity: point.actual ? 1 : 0,
         weight: point.actual ? 2 : 3, dashArray: point.actual ? undefined : '4 3',
       }).addTo(group)
       const popup = document.createElement('div')
@@ -140,10 +140,9 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     return () => { observer.disconnect(); map.remove(); mapRef.current = null; mapBoundsRef.current = null; pointLayers.current.clear(); zoneLayers.current.clear(); nodeLayers.current.clear() }
   }, [farm, zones, nodes, mission, acceptance, reference, placement, onPointSelect, recenterToFarm])
   useEffect(() => {
-    for (const { layer, zone, index } of zoneLayers.current.values()) {
+    for (const { layer, zone } of zoneLayers.current.values()) {
       if (layer.setStyle) layer.setStyle({
-        color: acceptance ? ['#176346', '#246cb1', '#8744a5', '#9d591a', '#a43456'][index % 5] : '#176346',
-        weight: zone.id === selectedZoneId ? 4 : 2,
+        ...boundaryStyle(zoneColor(zone), zone.id === selectedZoneId),
         fillOpacity: zone.id === selectedZoneId ? 0.3 : 0.1,
       })
     }

@@ -33,7 +33,7 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
         </> }] : []),
         ...(isFarm ? [{ key: 'details', header: 'Chi tiết', render: (_, row) => <details><summary>Xem thông tin thiết bị</summary>
           {row.hardwareCode && <p>Mã IoT {row.hardwareCode}</p>}
-          {showDeviceMaps && hasPosition(row) && <SensorLocationMap vietnamese disabled latitude={row.latitude} longitude={row.longitude}
+          {showDeviceMaps && hasPosition(row) && <SensorLocationMap device={row} vietnamese disabled latitude={row.latitude} longitude={row.longitude}
             zone={isFarm ? undefined : zone} farm={{ boundary: farmBoundary }} />}
           <PlacementDetails device={row} />
           {row.readings.map(reading => <p key={reading.channelCode}>{reading.name} · {reading.channelCode} · {reading.value ?? 'Chờ dữ liệu'}
