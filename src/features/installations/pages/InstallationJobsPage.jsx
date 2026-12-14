@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import InstallationQueue from '../components/InstallationQueue'
-import { Button, Card, Skeleton } from 'antd'
+import { Card, Skeleton } from 'antd'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
@@ -11,7 +11,7 @@ import ApiState from '../../../shared/components/ApiState'
 import InstallationReports from '../components/InstallationReports'
 import InstallationReportForm from '../components/InstallationReportForm'
 import InstallationDeviceAllocation from '../components/InstallationDeviceAllocation'
-import InstallationAssignmentOverview from '../components/InstallationAssignmentOverview'
+import InstallationAssignmentOverview, { InstallationResponse } from '../components/InstallationAssignmentOverview'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
 import StockPreparation from '../../inventory/components/StockPreparation'
@@ -203,6 +203,7 @@ function InstallationJobDetail({ jobId }) {
   const technician = selected?.technicianName?.trim() || (selected?.technicianId ? '#' + selected.technicianId : 'Chưa có thông tin kỹ thuật viên')
   const overviewError = !validJobId ? { message: 'Mã công việc lắp đặt không hợp lệ.' }
     : query.error ?? (!query.loading && !selected ? { message: 'Không tìm thấy công việc lắp đặt.' } : null)
+  const progress = paidJob && <InstallationProgress current={currentStep} viewing={viewingStep} onSelect={selectStep} />
   return <><Breadcrumb parents={[{ to: jobRoute + (listParams.size ? '?' + listParams : ''), label: 'Công việc lắp đặt' }]} current="Chi tiết" />
     {(!selected || !showOverview) && <PageHeader className={fieldSection ? 'installation-job-heading' : undefined} title={selected ? 'Công việc lắp đặt #' + selected.id : 'Chi tiết công việc lắp đặt'}
       description={selected && !fieldSection ? <>{farm} · Kỹ thuật viên: {technician}</> : undefined} actions={selected && <>
@@ -212,31 +213,23 @@ function InstallationJobDetail({ jobId }) {
     {query.loading ? <div role="status" aria-label="Đang tải nhiệm vụ"><Skeleton active /></div>
       : <ApiState vietnamese error={overviewError} reload={validJobId ? query.reload : undefined} />}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {paidJob && <InstallationProgress current={currentStep} viewing={viewingStep} onSelect={selectStep} />}
+    {!waiting && progress}
     {paidJob && selected.progress && <div className="installation-direction">
       <strong>{selected.progress.responsible} · {selected.progress.instruction}</strong>
       {viewingStep !== currentStep && <button type="button" className="app-ui-button" onClick={() => selectStep(currentStep)}>Về bước hiện tại</button>}
     </div>}
     {selected && showOverview && <InstallationAssignmentOverview job={selected} farm={farm} technician={technician}
       status={<StatusBadge status={selected.status} label={labels[selected.status]} />}
-      response={waiting && <Card size="small" className="installation-overview-response">
-        <h3>Phản hồi phân công</h3>
-        <p>Xem kỹ thông tin trước khi tiếp nhận nhiệm vụ.</p>
-        {hasDeadline && <p role="timer">{timeLeft > 0 ? [Math.floor(timeLeft / 3600), Math.floor(timeLeft / 60) % 60, timeLeft % 60]
-          .map(unit => String(unit).padStart(2, '0')).join(':') : 'Đã hết hạn tiếp nhận. Chờ quản trị viên phân công lại.'}</p>}
-        {!hasDeadline && <p>Chưa có thông tin hạn tiếp nhận.</p>}
-        {allowResponse && <div className="installation-overview-response-actions">
-          <Button type="primary" className="installation-overview-accept" shape="round" loading={pending && !declining} disabled={pending} onClick={() => respond(true)}>Tiếp nhận nhiệm vụ</Button>
-          <Button shape="round" disabled={pending} onClick={() => { setError(''); setReason(''); setDeclining(true) }}>Từ chối nhiệm vụ</Button>
-        </div>}
-      </Card>}>
+      response={waiting && <InstallationResponse deadline={hasDeadline ? selected.acceptanceDeadlineAt : null}
+        seconds={timeLeft} allowed={allowResponse} pending={pending} onAccept={() => respond(true)}
+        onDecline={() => { setError(''); setReason(''); setDeclining(true) }} />}>
       {selected.hasCustomerAcceptance && can(P.INSTALLATION_ACCEPTANCE_VIEW) &&
         <Link className="app-ui-button" to={jobRoute + '/' + selected.id + '/acceptance'}>Xem kết quả lắp đặt</Link>}
       {declining && <ManagementDialog title="Từ chối nhiệm vụ" onClose={() => setDeclining(false)} closeDisabled={pending} closeLabel="Đóng">
         <form className="management-form" onSubmit={event => { event.preventDefault(); void respond(false) }}>
           <label>Lý do từ chối<textarea required maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></label>
           {error && <p role="alert">{error}</p>}
-          <button className="app-ui-button" disabled={pending || !allowResponse || !reason.trim()}>Xác nhận từ chối</button>
+          <button className="app-ui-button app-ui-button--primary" disabled={pending || !allowResponse || !reason.trim()}>Xác nhận từ chối</button>
         </form>
       </ManagementDialog>}
       {can(P.INSTALLATIONS_WORK) && selected.technicianId === user?.id && selected.status === 'ASSIGNED' && <button disabled={pending} onClick={start}>Bắt đầu lắp đặt</button>}
@@ -250,6 +243,7 @@ function InstallationJobDetail({ jobId }) {
       {!paidJob && can(P.INSTALLATIONS_WORK) && selected.technicianId === user?.id && ['IN_PROGRESS', 'REWORK'].includes(selected.status) && <InstallationReportForm key={`report:${selected.id}:${selected.revision}`} job={selected} onSaved={query.reload} />}
       {can(P.RENTALS_MANAGE) && selected.status === 'APPROVED' && <p><Link to="/app/rental-contracts">Mở hợp đồng thuê</Link> để xác nhận ngày bắt đầu.</p>}
     </InstallationAssignmentOverview>}
+    {waiting && progress}
     {(showStock || (!paidJob && technicianCanWork && ['ACCEPTED', 'STOCK_REVIEW', 'READY_TO_TRAVEL'].includes(selected?.status))) &&
       <StockPreparation job={selected} paidJob={paidJob}
       onChanged={fresh => setSelected({ ...selected, progress: undefined, status: fresh.jobStatus, revision: fresh.jobRevision })} />}

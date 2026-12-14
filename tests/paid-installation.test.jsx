@@ -66,6 +66,27 @@ it.each([true, false])('only offers recovery for an unconfirmed paid snapshot (c
   })
 })
 
+it('keeps the refusal reason required and submits the current assignment revision', async () => {
+  const row = { id: 3, technicianId: 9, revision: 2, status: 'PENDING_ACCEPTANCE', lines: [], history: [],
+    acceptanceDeadlineAt: new Date(Date.now() + 600000).toISOString() }
+  const request = vi.spyOn(api, 'request').mockImplementation(async (_, options = {}) => {
+    if (options.method === 'POST') { row.status = 'DECLINED'; return null }
+    return { ...row }
+  })
+  render(<MemoryRouter initialEntries={['/app/installation-jobs/3']}><Routes>
+    <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
+  </Routes></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Từ chối' }))
+  const confirm = screen.getByRole('button', { name: 'Xác nhận từ chối' })
+  expect(confirm.disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('Lý do từ chối'), { target: { value: 'Trùng lịch' } })
+  fireEvent.click(confirm)
+  expect(await screen.findByText('Đã từ chối nhiệm vụ.')).toBeTruthy()
+  expect(request).toHaveBeenCalledWith('/api/installation-jobs/3/assignment-response', {
+    method: 'POST', retry: false, body: { expectedRevision: 2, accept: false, reason: 'Trùng lịch' },
+  })
+})
+
 it('accepts a pending assignment using its revision and does not offer to start installation', async () => {
   const row = { id: 3, technicianId: 9, revision: 2, status: 'PENDING_ACCEPTANCE', lines: [], history: [],
     acceptanceDeadlineAt: new Date(Date.now() + 600000).toISOString() }
@@ -79,7 +100,11 @@ it('accepts a pending assignment using its revision and does not offer to start 
     <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
   </Routes></MemoryRouter>)
   fireEvent.click(await screen.findByRole('link', { name: 'Xem chi tiết' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Tiếp nhận nhiệm vụ' }))
+  const response = within(await screen.findByRole('region', { name: 'Phản hồi công việc' }))
+  expect(response.getByRole('timer').textContent).toMatch(/^00:\d{2}:\d{2}$/)
+  expect(response.getByText('Hạn tiếp nhận')).toBeTruthy()
+  expect(response.getByRole('button', { name: 'Từ chối' })).toBeTruthy()
+  fireEvent.click(response.getByRole('button', { name: 'Chấp nhận' }))
   expect(await screen.findByText('Đã tiếp nhận nhiệm vụ. Chờ chuẩn bị thiết bị.')).toBeTruthy()
   expect(await screen.findByRole('heading', { name: 'Nhận thiết bị' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Bắt đầu lắp đặt' })).toBeNull()
