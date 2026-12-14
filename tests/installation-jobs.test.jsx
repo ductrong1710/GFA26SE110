@@ -13,13 +13,15 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
 
 it('opens a separate placement page from the overview and returns to the selected zone', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const boundary = { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [107, 11], [106, 11], [106, 10]]] }
   const t = new Date().toISOString()
   const job = { id: 42, technicianId: 9 }
   const zones = [{ id: 1, name: 'Zone A' }, { id: 2, name: 'Zone B' }]
   const view = {
     status: 'IN_PROGRESS', canWork: true, serverTime: t, requiresActualBoundary: true,
     trips: [{ id: 1, departedAt: t, arrivedAt: t, installationStartedAt: t, plan: { appointmentAt: t } }],
-    zones, devices: [], faults: [], requirements: [], reports: [], surveyGeometry: { zones },
+    zones, devices: [], faults: [], requirements: [], reports: [], farmBoundary: boundary, surveyGeometry: { zones, boundary },
   }
   vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/42') ? job :
     path.endsWith('connections') ? { assets: [], configurations: [] } : view)
@@ -30,6 +32,11 @@ it('opens a separate placement page from the overview and returns to the selecte
     </Routes>
   </MemoryRouter>)
   const filter = await screen.findByRole('combobox', { name: 'Phạm vi hiển thị' })
+  const outline = document.querySelector('.installation-measured-outline')
+  expect(outline).toBeTruthy()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Ranh giới AE' }))
+  expect(outline.closest('[data-show-survey="false"]')).toBeTruthy()
+  expect(outline.isConnected).toBe(true)
   expect(screen.queryByRole('combobox', { name: 'Khu vực' })).toBeNull()
   fireEvent.change(filter, { target: { value: '2' } })
   fireEvent.click(screen.getByRole('link', { name: 'Xác nhận vị trí lắp đặt thiết bị' }))

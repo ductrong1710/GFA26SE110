@@ -32,6 +32,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     addMapTiles(map, { vietnamese: acceptance, unavailableMessage: placement ? 'Không tải được lớp nền.' : undefined })
     const group = L.featureGroup().addTo(map)
     const surveyOutlines = []
+    const measured = placement?.highlightMeasured ? { className: 'installation-measured-outline' } : {}
     const zoneColors = ['#176346', '#246cb1', '#8744a5', '#9d591a', '#a43456']
     if (reference) {
       const outlines = placement
@@ -40,7 +41,10 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
       const boundaries = [reference.boundary, ...reference.zones.map(zone => zone.boundary)]
       boundaries.filter(Boolean).forEach(boundary => {
         for (const style of outlines) {
-          surveyOutlines.push(L.geoJSON(boundary, { style: { ...style, fill: false }, interactive: false }).addTo(group))
+          const referenceStyle = placement?.highlightMeasured
+            ? { className: 'installation-survey-outline', weight: style.weight === 7 ? 5 : 3, lineCap: 'butt' }
+            : {}
+          surveyOutlines.push(L.geoJSON(boundary, { style: { ...style, ...referenceStyle, fill: false }, interactive: false }).addTo(group))
         }
       })
     }
@@ -49,7 +53,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
       if (validateLatitude(record.latitude) && validateLongitude(record.longitude))
         return L.circleMarker([Number(record.latitude), Number(record.longitude)], { radius, color, weight: 3, fillOpacity: 0.9 }).addTo(group).bindTooltip(label(record.name || record.deviceCode || 'Vị trí'))
     }
-    if (farm?.boundary) L.geoJSON(farm.boundary, { style: { color: '#50645c', fillOpacity: 0.04 } }).addTo(group)
+    if (farm?.boundary) L.geoJSON(farm.boundary, { style: { color: '#50645c', fillOpacity: 0.04, ...measured } }).addTo(group)
     else if (farm) marker(farm, '#50645c')
     const renderZoneStyle = (zone, index) => ({
       color: acceptance ? zoneColors[index % zoneColors.length] : '#176346', weight: zone.id === selectedZoneRef.current ? 4 : 2,
@@ -57,7 +61,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     })
     zones.forEach((zone, index) => {
       const layer = zone.boundary ? L.geoJSON(zone.boundary, { style: {
-        ...renderZoneStyle(zone, index),
+        ...renderZoneStyle(zone, index), ...measured,
       } }).addTo(group).bindTooltip(label(zone.name)) : marker(zone, '#176346')
       if (layer) zoneLayers.current.set(zone.id, { layer, zone, index })
       if (layer && onSelectRef.current) layer.on('click', () => onSelectRef.current?.(zone.id))
