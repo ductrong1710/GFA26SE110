@@ -5,6 +5,7 @@ import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspaceP
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
 import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
 import ZonePlacement from '../src/features/installations/components/ZonePlacement'
+import InstallationPlacementMap from '../src/features/installations/components/InstallationPlacementMap'
 import { FieldDialog } from '../src/features/installations/components/FieldDialog'
 import { api } from '../src/shared/api'
 import { PERMISSIONS as P } from '../src/app/config/permissions'
@@ -12,6 +13,27 @@ import { PERMISSIONS as P } from '../src/app/config/permissions'
 vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
+
+it('groups zone devices by saved gateway wiring and keeps unassigned sensors visible', () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const view = {
+    zones: [{ id: 1, name: 'Zone A' }, { id: 2, name: 'Zone B' }],
+    devices: [1, 2, 3, 4, 5, 6].map(id => ({ serialId: id, serial: 'SN-' + id, zoneId: id === 6 ? 2 : 1,
+      deploymentRole: id <= 2 ? 'SENSOR_GATEWAY' : 'SENSOR', name: 'Thiết bị ' + id })),
+    draft: { wiring: [{ gatewaySerialId: 2, sensorSerialId: 3, pin: 'D2' },
+      { gatewaySerialId: 1, sensorSerialId: 4, pin: 'A0' }] },
+  }
+  render(<InstallationPlacementMap view={view} selectedZone="1" installedOnly />)
+  const first = screen.getByRole('region', { name: 'Gateway SN-1' })
+  const second = screen.getByRole('region', { name: 'Gateway SN-2' })
+  expect(first.textContent).toContain('SN-4')
+  expect(first.textContent).toContain('Chân A0')
+  expect(first.textContent).not.toContain('SN-3')
+  expect(second.textContent).toContain('SN-3')
+  expect(second.textContent).toContain('Chân D2')
+  expect(screen.getByText('SN-5').closest('section').textContent).toContain('Chưa nối Gateway')
+  expect(screen.queryByText('SN-6')).toBeNull()
+})
 
 it('opens a separate placement page from the overview and returns to the selected zone', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })

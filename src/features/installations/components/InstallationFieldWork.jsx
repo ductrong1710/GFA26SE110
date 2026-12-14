@@ -350,7 +350,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       {zoneSetup && <Link className={primary} to={jobLink + '/devices/placement' + (zoneQuery ? '?' + zoneQuery : '')}>
         Xác nhận vị trí lắp đặt thiết bị
       </Link>}</>}>
-      <InstallationPlacementMap view={view} selectedZone={selectedZone} installedOnly />
+      <InstallationPlacementMap view={view} selectedZone={selectedZone} installedOnly onZoneSelect={setSelectedZone} />
     </SectionCard>}
 
     {trip.arrivedAt && (!zoneSetup || view.requirements.some(line => line.equipmentScope === 'FARM')) &&
