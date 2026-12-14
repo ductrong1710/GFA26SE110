@@ -278,7 +278,8 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
     {shape.confirmedOnSite && <div className="installation-tolerance" data-level={tolerance} role="status">
       {metrics && tolerance ? <>
         <strong>{toleranceLabels[tolerance]}</strong>
-        <span>Sai lệch ranh giới lớn nhất hai chiều · {formatDistance(metrics.hausdorffDistanceMeters)}</span>
+        <span>Ranh giới · {formatDistance(metrics.hausdorffDistanceMeters)} / 3 m{metrics.hausdorffDistanceMeters > 3 ? ' (vượt)' : ' (đạt)'}</span>
+        {Number.isFinite(metrics.areaDifferencePercent) && <span>Chênh diện tích · {metrics.areaDifferencePercent.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}% / 5%{metrics.areaDifferencePercent > 5 ? ' (vượt)' : ' (đạt)'}</span>}
         {currentDiscrepancy.changesAgreedScope ? <span>Thay đổi phạm vi thuê cần giải trình riêng.</span>
           : needsNote && <span>Hãy lưu giải trình cho phạm vi này trước khi gửi báo cáo nếu vẫn vượt ngưỡng.</span>}
       </> : result?.status === 'INSUFFICIENT_DATA' ? 'Chưa đủ dữ liệu để đánh giá sai lệch.'

@@ -86,14 +86,15 @@ it('records structured survey information without inventing crop age or farm are
   render(<SurveyPanel consultationId={42} editable />)
   fireEvent.click(await screen.findByRole('button', { name: 'Ghi nhận khảo sát' }))
   for (const [label, value] of [['Tên nông trại', 'Rice farm'], ['Địa điểm nông trại', 'Can Tho'], ['Nhu cầu giám sát', 'Soil moisture'],
-    ['Tên khu vực', 'North'], ['Cây trồng', 'Rice'], ['Vị trí lắp đặt đề xuất', 'Canal edge']])
+    ['Tên khu vực', 'North'], ['Cây trồng', 'Rice']])
     fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  expect(screen.queryByLabelText('Vị trí lắp đặt đề xuất')).toBeNull()
   fireEvent.change(screen.getByLabelText('Thêm ảnh minh chứng'), { target: { files: [new File(['survey photo'], 'farm.png', { type: 'image/png' })] } })
   await screen.findByAltText('Ảnh minh chứng 1')
   fireEvent.click(screen.getByRole('button', { name: 'Lưu phiên bản khảo sát' }))
   await waitFor(() => expect(request).toHaveBeenCalledWith('/api/consultations/42/surveys', expect.objectContaining({
     method: 'POST', toastMessage: 'Đã lưu khảo sát nông trại.', body: expect.objectContaining({ expectedRevision: 0, farmArea: null, images: [{ contentType: 'image/png', dataBase64: btoa('survey photo') }],
-      zones: [expect.objectContaining({ cropAgeDays: null, installationLocation: 'Canal edge' })] }),
+      zones: [expect.objectContaining({ cropAgeDays: null, installationLocation: '' })] }),
   })))
   expect(await screen.findByText('Đã lưu bản khảo sát số 1.')).toBeTruthy()
   expect(screen.getByAltText('Ảnh minh chứng 1').getAttribute('src')).toBe(`data:image/png;base64,${btoa('survey photo')}`)

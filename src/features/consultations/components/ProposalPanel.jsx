@@ -101,7 +101,6 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
       { key: 'deviceType', header: 'Thiết bị', render: (value, line) => <span><strong>{value}</strong>
         {line.productName && <small>{line.productName}{line.priceRevision != null && <> · Phiên bản giá {line.priceRevision}</>}</small>}</span> },
       { key: 'surveyZoneId', header: 'Khu vực khảo sát', render: value => '#' + value },
-      { key: 'installationLocation', header: 'Vị trí lắp đặt' },
       { key: 'quantity', header: 'Số lượng', align: 'end' },
       { key: 'monthlyRentVnd', header: 'Đơn giá thuê/tháng', align: 'end', render: value => value == null ? '—' : formatVnd(value) },
     ]} />
@@ -152,7 +151,6 @@ export default function ProposalPanel({ consultationId, editable = false, canCon
           {products.map(entry => <option key={entry.id} value={entry.id}>{entry.title} · {formatVnd(entry.estimatedMonthlyRentVnd)}/tháng</option>)}
         </select></label>
         <label>Số lượng<input required type="number" min="1" max="1000" step="1" {...lineField(index, 'quantity')} /></label>
-        <label>Vị trí lắp đặt<textarea required maxLength={1000} {...lineField(index, 'installationLocation')} /></label>
         </div>{draft.lines.length > 1 && <button type="button" onClick={() => setDraft({ ...draft, lines: draft.lines.filter((_, i) => i !== index) })}>Xóa thiết bị {index + 1}</button>}
       </fieldset>)}
       <button type="button" disabled={draft.lines.length >= 100} onClick={() => setDraft({ ...draft, lines: [...draft.lines, emptyLine()] })}>Thêm thiết bị đề xuất</button>

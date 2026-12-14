@@ -33,12 +33,12 @@ it('creates a proposal against the selected survey and its zone', async () => {
   expect(screen.queryByRole('option', { name: /Unpriced device|Spare board/ })).toBeNull()
   fireEvent.change(screen.getByLabelText('Thiết bị cho thuê đã công khai'), { target: { value: '12' } })
   fireEvent.change(screen.getByLabelText('Số lượng'), { target: { value: '3' } })
-  fireEvent.change(screen.getByLabelText('Vị trí lắp đặt'), { target: { value: 'Canal edge' } })
+  expect(screen.queryByLabelText('Vị trí lắp đặt')).toBeNull()
   fireEvent.change(screen.getByLabelText('Thời hạn thuê (tháng)'), { target: { value: '6' } })
   fireEvent.change(screen.getByLabelText('Thời gian lắp đặt mong muốn'), { target: { value: '2030-01-15T09:00' } })
   fireEvent.submit(screen.getByRole('form', { name: 'Phương án thiết bị' }))
   await waitFor(() => expect(request).toHaveBeenCalledWith('/api/consultations/42/proposals', expect.objectContaining({ method: 'POST', body: expect.objectContaining({
-    expectedRevision: 0, surveyId: 3, rentalMonths: 6, requestedInstallationAt: '2030-01-15T02:00:00.000Z', lines: [{ surveyZoneId: 5, publicContentId: 12, deviceType: 'Soil moisture sensor', quantity: 3, installationLocation: 'Canal edge' }],
+    expectedRevision: 0, surveyId: 3, rentalMonths: 6, requestedInstallationAt: '2030-01-15T02:00:00.000Z', lines: [{ surveyZoneId: 5, publicContentId: 12, deviceType: 'Soil moisture sensor', quantity: 3, installationLocation: '' }],
   }) })))
   expect(await screen.findByText('Đã lưu phương án số 1.')).toBeTruthy()
 })

@@ -105,12 +105,16 @@ it.each([
   ['LARGE', 'Sai lệch lớn · Đo lại hoặc giải trình'],
 ])('shows server tolerance %s only for the saved shape', (tolerance, label) => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
-  const farm = { ...shape, comparison: { tolerance, metrics: { hausdorffDistanceMeters: 1 } } }
+  const farm = { ...shape, comparison: { tolerance, metrics: { hausdorffDistanceMeters: tolerance === 'LARGE' ? 6 : 1.2, areaDifferencePercent: tolerance === 'REVIEW' ? 6.83 : 4 } } }
   const view = { ...initial, actualGeometry: { farm, zones: [] } }
   const onSave = vi.fn()
   const show = () => <InstallationBoundaryEditor view={view} workspaceLayout onSave={onSave} />
   const { rerender } = render(show())
   expect(screen.getByText(label)).toBeTruthy()
+  if (tolerance === 'REVIEW') {
+    expect(screen.getByText(/Ranh giới · 1,2 m .*đạt/)).toBeTruthy()
+    expect(screen.getByText(/Chênh diện tích · 6,83% .*vượt/)).toBeTruthy()
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Lưu ranh giới' }))
   expect(onSave.mock.calls[0][0].farm).not.toHaveProperty('comparison')
   view.actualGeometry = { farm: { ...farm, boundary: null }, zones: [] }

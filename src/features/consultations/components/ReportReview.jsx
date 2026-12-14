@@ -18,7 +18,6 @@ import { measurementLabel, productMeasurements } from '../utils/reportMeasuremen
 import { power, verification } from '../utils/reportVerification.js'
 import { number, ha, polygonHa, declaredHa } from '../utils/surveyArea.js'
 import { ReviewFacts, CropFlexFacts } from './ReportFacts.jsx'
-import { ProposedDeviceMap } from './ProposedDeviceMap.jsx'
 import { ReportRevisionChanges } from './ReportRevisionChanges.jsx'
 import { ZoneReviewDialog } from './ZoneReviewDialog.jsx'
 
@@ -30,7 +29,7 @@ const reportReviewTabs = Object.entries({
 })
 
 export function ReportReview({ row, record, content, surveyChannel, products, admin, inlineReport, versions = [], draftChecks,
-  compactZones = false, onDevicePointsChange }) {
+  compactZones = false }) {
   const { hash } = useLocation()
   const [tab, setTab] = useState(hash.startsWith('#report-verify-') ? 'zone' : 'farm')
   const tabNavigation = useRef(null)
@@ -113,7 +112,6 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
               {(item.technicalSpecifications ?? product?.technicalSpecifications) && <details><summary>Thông số kỹ thuật</summary>
                 <p style={{ whiteSpace: 'pre-wrap' }}>{item.technicalSpecifications ?? product?.technicalSpecifications}</p>
               </details>}
-              {item.installationLocation && <p>{item.installationLocation}</p>}
               {product && record?.status !== 'Approved' && <p>Kho hiện tại: {product.availableQuantity} · Tổng đề xuất: {quantity}</p>}
               {product && record?.status !== 'Approved' && product.availableQuantity < quantity && <p role="alert">Kho hiện tại không đủ cho đề xuất này.</p>}
               {product && item.monthlyRentVnd != null && product.estimatedMonthlyRentVnd !== item.monthlyRentVnd &&
@@ -220,19 +218,15 @@ export function ReportReview({ row, record, content, surveyChannel, products, ad
           </div>
         </ManagementDialog>}
       </> : <>
-      <ConsultationReportMap farm={content} zones={zones} selected={selected} onSelect={setSelected} readOnly summary
-        devicePoints={admin ? (content.devicePoints ?? []).filter(point => point.zoneKey === selected).map(point => ({ ...point,
-          label: zones.find(zone => zone.key === point.zoneKey)?.deviceRecommendations?.find(item =>
-            item.publicContentId === point.publicContentId)?.sku ?? '#' + point.publicContentId })) : undefined} />
+      <ConsultationReportMap farm={content} zones={zones} selected={selected} onSelect={setSelected} readOnly summary />
       <p>{boundaryLabel(content.boundary, content.fieldPoints, content.boundaryMethod)}</p>
       <BoundaryPointList shape={content} label="Tọa độ · Trang trại" />
       {zones.filter(zone => !admin || zone.key === selected).map(zone => <BoundaryPointList key={zone.key} shape={zone} label={'Tọa độ · ' + zone.name} />)}
-      {admin && <ProposedDeviceMap content={content} products={products} zoneKey={selected} showMap={false} />}
       <DataTable caption="Tổng hợp khu vực" columns={zoneColumns} rows={zones} rowKey="key" vietnamese />
       </>}
       {reviewZone && (compactZones ? <ZoneReviewDialog key={reviewZone.key} zone={reviewZone}
-        checks={draftChecks ?? record?.surveyChecks} content={content} products={products}
-        onDevicePointsChange={onDevicePointsChange} devices={renderZoneDevices(reviewZone)} onClose={() => setReviewZone(null)} />
+        checks={draftChecks ?? record?.surveyChecks} products={products}
+        devices={renderZoneDevices(reviewZone)} onClose={() => setReviewZone(null)} />
         : <ManagementDialog title={reviewZone.name} closeLabel="Đóng hộp thoại" onClose={() => setReviewZone(null)}>
         <ReviewFacts fields={[
           ['Cây trồng', reviewZone.crop], ['Giai đoạn sinh trưởng', reviewZone.growth],

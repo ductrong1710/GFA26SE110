@@ -8,9 +8,8 @@ import { measurementLabel, productMeasurements } from '../utils/reportMeasuremen
 import { power, verification } from '../utils/reportVerification.js'
 import { number, ha, polygonHa } from '../utils/surveyArea.js'
 import { ReviewFacts } from './ReportFacts.jsx'
-import { ProposedDeviceMap } from './ProposedDeviceMap.jsx'
 
-export function ZoneReviewDialog({ zone, checks, content, products, onDevicePointsChange, devices, onClose }) {
+export function ZoneReviewDialog({ zone, checks, products, devices, onClose }) {
   const [activeTab, setActiveTab] = useState('information')
   const bodyRef = useRef(null)
   const selectTab = tab => {
@@ -40,9 +39,7 @@ export function ZoneReviewDialog({ zone, checks, content, products, onDevicePoin
       </section>}
       <BoundaryPointList shape={zone} label="Tọa độ ranh giới" />
     </div> },
-    { key: 'devices', label: 'Thiết bị & vị trí', children: <div className="report-zone-tab">
-      <ProposedDeviceMap content={content} products={products} zoneKey={zone.key}
-        onChange={onDevicePointsChange} showEmptyMap />
+    { key: 'devices', label: 'Thiết bị', children: <div className="report-zone-tab">
       {devices}
     </div> },
   ]

@@ -15,17 +15,15 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
   const zoneNames = new Map(zones.map(zone => [zone.id, zone.name]))
   const scopeName = zoneId => zoneId == null ? 'Dùng chung cấp Farm' : zoneNames.get(zoneId)
   const inView = row => selectedZone === 'farm' ? row.zoneId == null : !selectedZone || String(row.zoneId) === selectedZone
-  const proposed = installedOnly ? [] : (survey?.proposedDevicePoints ?? []).filter(row => row.zoneId != null)
-  const matched = new Map(devices.filter(row => row.proposedPointKey).map(row => [row.lineId + ':' + row.proposedPointKey, row]))
-  const describe = ({ row, device, name, actual }) => ({
-    id: installedOnly && actual ? device.serialId : undefined,
+  const describe = row => ({
+    id: installedOnly ? row.serialId : undefined,
     latitude: row.latitude,
     longitude: row.longitude,
-    name,
-    actual,
-    label: (actual ? 'Thực tế · ' : 'AE đề xuất · ') + name + (device?.serial ? ' · ' + device.serial : ''),
-    details: [actual ? 'Vị trí KTV xác nhận' : 'Vị trí AE đề xuất', scopeName(row.zoneId), 'SKU ' + (row.sku ?? '—'),
-      device?.serial ? 'Serial ' + device.serial : 'Chưa đối chiếu serial', positionStatus(device)].filter(Boolean),
+    name: row.name,
+    actual: true,
+    label: 'Thực tế · ' + row.name + (row.serial ? ' · ' + row.serial : ''),
+    details: ['Vị trí KTV xác nhận', scopeName(row.zoneId), 'SKU ' + (row.sku ?? '—'),
+      row.serial && 'Serial ' + row.serial, positionStatus(row)].filter(Boolean),
   })
   const visibleZones = zones.filter(zone => selectedZone !== 'farm' && (!selectedZone || String(zone.id) === selectedZone))
   const referenceZones = (survey?.zones ?? []).filter(zone => selectedZone !== 'farm' && (!selectedZone || String(zone.id) === selectedZone))
@@ -35,15 +33,8 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
     reference: survey ? { boundary: survey.boundary, zones: referenceZones } : undefined,
     placement: {
       focusBoundary: installedOnly && selectedZone ? visibleZones[0]?.boundary ?? referenceZones[0]?.boundary : undefined,
-      points: [
-        ...proposed.filter(row => inView(row) && hasPosition(row)).map(row => describe({
-          row, name: row.name ?? row.sku, device: matched.get(row.proposalLineId + ':' + row.key),
-        })),
-        ...devices.filter(row => inView(row) && hasPosition(row) &&
-          (!installedOnly || row.zoneId != null && row.positionConfirmed)).map(row => describe({
-          row, name: row.name, device: row, actual: true,
-        })),
-      ],
+      points: devices.filter(row => inView(row) && hasPosition(row) &&
+        (!installedOnly || row.zoneId != null && row.positionConfirmed)).map(describe),
     },
   })
   const map = useMemo(() => ({ ...JSON.parse(mapKey), nodes: [] }), [mapKey])
@@ -72,8 +63,6 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
     <ul className="installation-map-legend" aria-label="Chú giải bản đồ">
       <li><span className="installation-map-swatch installation-map-swatch--survey" /> Ranh giới AE</li>
       <li><span className="installation-map-swatch installation-map-swatch--boundary" /> Ranh giới thực tế</li>
-      {proposed.some(row => inView(row) && hasPosition(row)) &&
-        <li><span className="installation-map-swatch installation-map-swatch--planned" /> Điểm AE đề xuất</li>}
       <li><span className="installation-map-swatch installation-map-swatch--actual" /> Điểm KTV xác nhận</li>
     </ul>
     {installedOnly ? <div className="installation-workspace-columns">

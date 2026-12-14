@@ -6,7 +6,7 @@ import { hasPosition, positionStatus } from '../utils/installationPlacement'
 import { button } from '../constants/fieldWork.js'
 
 export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSetup, onFault, remoteSetupSerialIds, requiresActualBoundary,
-  surveyGeometry, selectedZone, showDeviceMaps = true, canPlaceLocally = false, showFarmAcrossZones = false, farmSetupSerials = [] }) {
+  selectedZone, showDeviceMaps = true, canPlaceLocally = false, showFarmAcrossZones = false, farmSetupSerials = [] }) {
   const farm = requirements.some(line => line.equipmentScope === 'FARM') ||
     devices.some(device => device.lineId != null && device.zoneId == null && device.equipmentScope === 'FARM')
     ? [{ id: null, name: 'Thiết bị dùng chung cấp Farm', boundary: farmBoundary }] : []
@@ -35,7 +35,7 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
           {row.hardwareCode && <p>Mã IoT {row.hardwareCode}</p>}
           {showDeviceMaps && hasPosition(row) && <SensorLocationMap vietnamese disabled latitude={row.latitude} longitude={row.longitude}
             zone={isFarm ? undefined : zone} farm={{ boundary: farmBoundary }} />}
-          <PlacementDetails device={row} points={surveyGeometry?.proposedDevicePoints ?? []} />
+          <PlacementDetails device={row} />
           {row.readings.map(reading => <p key={reading.channelCode}>{reading.name} · {reading.channelCode} · {reading.value ?? 'Chờ dữ liệu'}
             {reading.value != null && ' ' + (reading.unit ?? '') + ' · ' + time(reading.measuredAt)}</p>)}
           {row.notes && <p>{row.notes}</p>}
@@ -53,11 +53,9 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
   })
 }
 
-function PlacementDetails({ device, points }) {
-  const planned = points.find(point => point.zoneId != null && point.proposalLineId === device.lineId && point.key === device.proposedPointKey)
+function PlacementDetails({ device }) {
   const coordinates = point => point.latitude.toFixed(7) + ', ' + point.longitude.toFixed(7)
   return <>
-    {hasPosition(planned) && <p>Điểm AE {coordinates(planned)}</p>}
     {device.rawGpsLatitude != null && <p>GPS gốc {coordinates({ latitude: device.rawGpsLatitude, longitude: device.rawGpsLongitude })}</p>}
     {device.positionAdjustmentReason && <p>Lý do điều chỉnh {device.positionAdjustmentReason}</p>}
     {device.confirmedAt && <p>Xác nhận {time(device.confirmedAt)}{device.confirmedByUserId != null && ' · KTV #' + device.confirmedByUserId}</p>}

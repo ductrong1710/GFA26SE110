@@ -64,7 +64,6 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const [connectionMessage, setConnectionMessage] = useState('')
   const [returnResult, setReturnResult] = useState(null)
   const [params, setParams] = useSearchParams()
-  const [workspaceTab, setWorkspaceTab] = useState('boundary')
   const [workspaceScope, setWorkspaceScope] = useState('')
   const requested = params.get('work')
   const [opened, setOpened] = useState(() => new Set(requested ? [requested] : []))
@@ -189,14 +188,8 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       return <p role="status">Không gian thực địa mở cho KTV được phân công khi nhiệm vụ đang lắp đặt và có hồ sơ khảo sát.</p>
     const boundaryZones = view.surveyGeometry.zones
     const scope = workspaceScope || (view.surveyGeometry.farmReadOnly ? String(boundaryZones[0]?.id ?? 'farm') : 'farm')
-    const zone = view.zones.find(row => String(row.id) === scope)
     const farmScope = scope === 'farm'
     const checks = view.verification?.checks.filter(row => farmScope ? row.zoneId == null : String(row.zoneId) === scope) ?? []
-    const geometry = view.actualGeometry
-    const shape = farmScope ? geometry?.farm : geometry?.zones?.find(row => row.zoneId === zone?.id)?.shape
-    const existingBoundary = farmScope ? view.farmBoundary : zone?.boundary
-    const validBoundary = Boolean(!view.requiresActualBoundary || (farmScope && view.surveyGeometry.farmReadOnly)
-      ? existingBoundary : shape?.boundary && (shape.confirmedOnSite || shape.method === 'OFFICIAL'))
     const mapZone = farmScope ? 'farm' : scope
     const scopeControl = <label className="installation-workspace-scope">Phạm vi làm việc
         <select value={scope} disabled={pending} onChange={event => {
@@ -206,18 +199,12 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
           {boundaryZones.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select>
       </label>
-    const changeTab = value => { setWorkspaceTab(value); setDialog(null); setError('') }
     return <div className="installation-field-workspace">
       <header>
-        <h1>Khảo sát và thiết kế lắp đặt</h1>
+        <h1>Đo và xác minh ranh giới</h1>
         <Link className={button} to={'/app/installation-jobs/' + job.id + '?work=devices'}>Về công việc lắp đặt</Link>
       </header>
-      <nav className="app-ui-actions" aria-label="Khu vực thực địa">
-        {[['boundary', 'Đo và xác minh ranh giới'], ['position', 'Vị trí thiết bị']]
-          .map(([key, label]) => <button type="button" key={key} className={workspaceTab === key ? primary : button}
-            aria-current={workspaceTab === key ? 'page' : undefined} disabled={pending} onClick={() => changeTab(key)}>{label}</button>)}
-      </nav>
-      {workspaceTab === 'boundary' && (view.requiresActualBoundary && !(farmScope && view.surveyGeometry.farmReadOnly)
+      {(view.requiresActualBoundary && !(farmScope && view.surveyGeometry.farmReadOnly)
         ? <InstallationBoundaryEditor key={scope} workspaceLayout scope={scope} scopeControl={scopeControl} workspace={boundaryWorkspace}
             draftKey={`installation-boundary:${job.technicianId}:${job.id}:${trip.id}`}
             {...{ view, pending, error }} onSave={geometry => change('/reports/draft', { ...view.draft, complete: false, geometry }, 'PUT')} />
@@ -227,22 +214,11 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
           <p>Phạm vi này sử dụng ranh giới hiện có theo hồ sơ nhiệm vụ.</p>
           <InstallationPlacementMap view={view} selectedZone={mapZone} />
         </section>)}
-      {workspaceTab === 'boundary' && checks.length > 0 && <section className="installation-workspace-panel">
+      {checks.length > 0 && <section className="installation-workspace-panel">
         <h2>Đối chiếu kết quả khảo sát</h2>
         <VerificationTable verification={{ ...view.verification, checks }} technicianStatus edit={openVerification} />
       </section>}
       {verificationDialog}
-      {workspaceTab === 'position' && <div className="installation-workspace-columns">
-          <section className="installation-workspace-map"><h2>Bản đồ vị trí lắp đặt</h2>
-            {scopeControl}
-            <InstallationPlacementMap view={view} selectedZone={mapZone} /></section>
-          <section className="installation-workspace-panel">
-            <h2>Thiết bị đã cấp</h2>
-            {!validBoundary && <p role="status">Cần lưu và xác nhận ranh giới thực tế hợp lệ trước khi đặt thiết bị.</p>}
-            <DeviceGroups {...view} selectedZone={mapZone} showDeviceMaps={false}
-              canPlaceLocally={validBoundary && installing} onSetup={validBoundary && installing ? openPlacement : undefined} />
-          </section>
-        </div>}
     </div>
   }
 
@@ -286,7 +262,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
 
     {show('devices') && <>
     {reportable && view.canWork && view.surveyGeometry &&
-      <Link className={primary} to={workspaceLink}>Mở không gian khảo sát &amp; lắp đặt</Link>}
+      <Link className={primary} to={workspaceLink}>Đo và xác minh ranh giới</Link>}
     {replacement && <SectionCard title="Xác nhận thiết bị thay thế">
       <DeviceIdentifier label="Số sê-ri mới" value={replacement.replacementSerial} />
       <p>Xác nhận vị trí và đấu nối trước khi kiểm thử lại.</p>

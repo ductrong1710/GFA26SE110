@@ -21,7 +21,6 @@ function EquipmentList({ devices }) {
     <div>
       <strong>{device.name || device.sku || missing}</strong>
       {device.sku && <span>SKU {device.sku}</span>}
-      {device.location && <span>Vị trí đề xuất · {device.location}</span>}
       {device.technicalSpecifications && <details>
         <summary>Thông số và chức năng</summary><p>{device.technicalSpecifications}</p>
       </details>}
@@ -42,7 +41,7 @@ function SurveyContent({ survey, lines }) {
   const zone = zones.find(item => item.key === zoneKey) ?? zones[0]
   const hasMap = Boolean(farm.boundary || mapZones.length)
   const farmDevices = lines.filter(line => line.equipmentScope === 'FARM').map(line => ({
-    id: line.id, name: line.productName || line.deviceType, quantity: line.quantity, location: line.installationLocation,
+    id: line.id, name: line.productName || line.deviceType, quantity: line.quantity,
   }))
   const address = survey.address?.trim()
   const mapsLink = /^https:\/\/(?:maps\.app\.goo\.gl\/[\w-]+\/?$|(?:www\.)?google\.com(?:\.vn)?\/maps(?:[/?]|$))/i.test(address ?? '')

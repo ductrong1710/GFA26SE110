@@ -48,7 +48,7 @@ export default function SurveyPanel({ consultationId, editable, onSaved }) {
   const field = name => ({ value: draft[name], onChange: event => setDraft({ ...draft, [name]: event.target.value }) })
   const zoneField = (index, name) => ({ value: draft.zones[index][name], onChange: event => setDraft({ ...draft,
     zones: draft.zones.map((zone, i) => i === index ? { ...zone, [name]: event.target.value } : zone) }) })
-  return <SectionCard className="consultation-survey" title="Khảo sát nông trại" description="Các phiên bản khảo sát lưu lại những quan sát trước đó và vị trí lắp đặt đề xuất.">
+  return <SectionCard className="consultation-survey" title="Khảo sát nông trại" description="Các phiên bản khảo sát lưu lại những quan sát trước đó.">
     <ApiState vietnamese {...query} />
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {editable && !draft && !query.loading && !query.error && page === 1 && <button className="app-ui-button" disabled={pending} onClick={() => {
@@ -77,7 +77,6 @@ export default function SurveyPanel({ consultationId, editable, onSaved }) {
           <label>Cây trồng<input maxLength={150} {...zoneField(index, 'crop')} /></label>
           <label>Tuổi cây (ngày, không bắt buộc)<input type="number" min="0" max="36500" step="1" {...zoneField(index, 'cropAgeDays')} /></label>
           <label>Triệu chứng của cây (không bắt buộc)<textarea maxLength={2000} {...zoneField(index, 'symptoms')} /></label>
-          <label>Vị trí lắp đặt đề xuất<textarea required maxLength={1000} {...zoneField(index, 'installationLocation')} /></label>
           </div>{draft.zones.length > 1 && <button type="button" onClick={() => setDraft({ ...draft, zones: draft.zones.filter((_, i) => i !== index) })}>Xóa khu vực {index + 1}</button>}
         </fieldset>)}
         </div><button type="button" className="app-ui-button" disabled={draft.zones.length >= 100} onClick={() => setDraft({ ...draft, zones: [...draft.zones, emptyZone()] })}>Thêm khu vực</button></section>
@@ -88,7 +87,7 @@ export default function SurveyPanel({ consultationId, editable, onSaved }) {
     {selected && <section aria-label="Chi tiết khảo sát"><h3>Phiên bản {selected.revision}: {selected.farmName}</h3><p>{selected.farmLocation} · {selected.farmArea ?? 'Chưa rõ'} ha</p>
       <p>{selected.monitoringNeeds}</p><p>{selected.notes}</p><ul className="consultation-survey__zone-list">{selected.zones.map((zone, index) => <li key={zone.id ?? index}>
         <strong>{zone.name}</strong> · {zone.crop || 'Chưa ghi nhận cây trồng'} · Tuổi cây: {zone.cropAgeDays ?? 'Chưa rõ'} ngày
-        <p>{zone.symptoms}</p><p>Vị trí lắp đặt: {zone.installationLocation}</p></li>)}</ul><EvidenceImages vietnamese images={selected.images} /></section>}
+        <p>{zone.symptoms}</p></li>)}</ul><EvidenceImages vietnamese images={selected.images} /></section>}
     <DataTable vietnamese caption="Các phiên bản khảo sát" loading={query.loading} rows={query.data?.items ?? []} columns={[
       { key: 'revision', header: 'Phiên bản' }, { key: 'farmName', header: 'Nông trại' }, { key: 'createdAt', header: 'Ngày ghi nhận', render: displayTime },
       { key: 'action', header: 'Thao tác', render: (_, row) => <button disabled={pending || readingImages} onClick={() => open(row.id)}>Xem phiên bản {row.revision}</button> },

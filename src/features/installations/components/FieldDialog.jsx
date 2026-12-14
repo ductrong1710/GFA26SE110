@@ -41,14 +41,8 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   const [preview, setPreview] = useState(false)
   const [replacement, setReplacement] = useState('')
   const [point, setPoint] = useState(placementDraft?.point ?? { latitude: data?.latitude ?? '', longitude: data?.longitude ?? '' })
-  const [proposedPointKey, setProposedPointKey] = useState(placementDraft?.proposedPointKey ?? data?.proposedPointKey ?? '')
   const isFarm = data?.equipmentScope === 'FARM'
   const mountedGateway = isFarm && data?.deploymentRole === 'UAV_GATEWAY'
-  const allPoints = view.surveyGeometry?.proposedDevicePoints ?? []
-  const linePoints = isFarm ? [] : allPoints.filter(item => item.proposalLineId === data?.lineId && item.zoneId === data?.zoneId)
-  const plannedPoints = linePoints.filter(item => !view.devices.some(device => device.serialId !== data?.serialId &&
-    device.lineId === item.proposalLineId && device.proposedPointKey === item.key))
-  const planned = plannedPoints.find(item => item.key === proposedPointKey)
   const [rawGps, setRawGps] = useState(placementDraft ? placementDraft.rawGps : data?.rawGpsLatitude == null ? null :
     { latitude: data.rawGpsLatitude, longitude: data.rawGpsLongitude })
   const [positionReason, setPositionReason] = useState(placementDraft?.positionReason ?? (data?.positionAdjustmentReason ?? ''))
@@ -69,9 +63,9 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   const positionOnly = kind === 'sensor' && !view.remoteSetupSerialIds?.includes(data?.serialId)
   const [channels, setChannels] = useState(() => placementDraft?.channels ?? Object.fromEntries((data?.readings ?? []).map(x => [x.measurementCode, x.channelCode])))
   useEffect(() => {
-    if (draftKey) savePlacementDraft(draftKey, { revision: placementRevision, point, proposedPointKey, rawGps,
+    if (draftKey) savePlacementDraft(draftKey, { revision: placementRevision, point, rawGps,
       positionReason, notes, hardware, physicalSerialId, functional, kind, channels })
-  }, [draftKey, placementRevision, point, proposedPointKey, rawGps, positionReason, notes, hardware, physicalSerialId, functional, kind, channels])
+  }, [draftKey, placementRevision, point, rawGps, positionReason, notes, hardware, physicalSerialId, functional, kind, channels])
   const zone = view.zones.find(item => item.id === data?.zoneId)
   const boundary = isFarm ? view.farmBoundary : zone?.boundary
   const hasPoint = point.latitude !== '' && point.longitude !== '' && Number.isFinite(Number(point.latitude)) && Number.isFinite(Number(point.longitude))
@@ -80,7 +74,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   const differs = reference => hasPosition(reference) && (
     Number(reference.latitude).toFixed(7) !== Number(point.latitude).toFixed(7) ||
     Number(reference.longitude).toFixed(7) !== Number(point.longitude).toFixed(7))
-  const positionAdjusted = hasPoint && (differs(rawGps) || differs(planned))
+  const positionAdjusted = hasPoint && differs(rawGps)
   function captureGps({ latitude, longitude }) {
     const raw = { latitude, longitude }
     setRawGps(raw)
@@ -88,7 +82,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   }
   const readySetup = kind && (selectSensorGateway ? physicalOptions.some(device => String(device.serialId) === physicalSerialId)
     : positionOnly || hardware.trim()) && (mountedGateway || hasPoint && boundary && !outside && (!positionAdjusted || positionReason.trim())) &&
-    (!linePoints.length || proposedPointKey) && (positionOnly || (data?.measurements ?? []).every(code => channels[code]?.trim()))
+    (positionOnly || (data?.measurements ?? []).every(code => channels[code]?.trim()))
   const title = actions[type] ?? ({
     setup: 'Xác nhận thiết bị lắp đặt', report: 'Báo cáo lắp đặt', fault: 'Báo lỗi và thay thế thiết bị',
     receive: 'Xác nhận nhận lại thiết bị',
@@ -117,7 +111,6 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
       longitude: mountedGateway ? null : Number(point.longitude), notes, functionalCheck: !positionOnly && functional,
       channels: positionOnly ? [] : data.measurements.map(code => ({ measurementCode: code, channelCode: channels[code] })),
       rawGpsLatitude: rawGps?.latitude, rawGpsLongitude: rawGps?.longitude, positionAdjustmentReason: positionReason,
-      proposedPointKey: isFarm ? undefined : proposedPointKey || undefined,
     }, 'PUT', draftKey ? placementRevision : undefined)
     if (type === 'fault') return change('/devices/' + data.serialId + '/faults', { reason, images, replacementSerialId: replacement ? Number(replacement) : null })
     if (type === 'receive') return change('/devices/' + data.serialId + '/receive')
@@ -160,18 +153,8 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
             </select></label> : <label>Mã nhận diện IoT<input required maxLength={100} value={hardware} onChange={e => setHardware(e.target.value)} /></label>}
         {!positionOnly && data.measurements.map(code => <label key={code}>Mã kênh · {code}<input required maxLength={100} value={channels[code] ?? ''}
           onChange={e => setChannels(old => ({ ...old, [code]: e.target.value }))} /></label>)}
-        {linePoints.length > 0 && <label>Điểm AE đề xuất<select value={proposedPointKey} required
-          onChange={event => setProposedPointKey(event.target.value)} disabled={Boolean(data?.proposedPointKey)}>
-          <option value="">Chọn điểm đối chiếu</option>
-          {plannedPoints.map(item => <option key={item.key} value={item.key}>
-            {item.sku} · Điểm {linePoints.indexOf(item) + 1}
-            {hasPosition(item) && ' · ' + item.latitude.toFixed(6) + ', ' + item.longitude.toFixed(6)}
-          </option>)}
-        </select></label>}
-        {linePoints.length > 0 && plannedPoints.length === 0 && <p role="alert">Các điểm của dòng thiết bị này đã được đối chiếu.</p>}
         {mountedGateway && <p>Bộ thu trên thiết bị bay gắn trên UAV và dùng điểm cất/hạ cánh của UAV.</p>}
-        {!mountedGateway && <>{hasPosition(planned) && <button type="button" className={button} onClick={() =>
-          setPoint({ latitude: planned.latitude, longitude: planned.longitude })}>Dùng tọa độ đề xuất</button>}
+        {!mountedGateway && <>
         <div className="app-ui-grid">
           <label>Vĩ độ<input required type="number" step="any" min="-90" max="90" value={point.latitude}
             onChange={e => setPoint(old => ({ ...old, latitude: e.target.value }))} /></label>
