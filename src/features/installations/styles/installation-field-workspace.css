@@ -82,6 +82,43 @@
 .installation-workspace-panel.installation-boundary-notes { padding: 14px; gap: 12px; }
 .installation-boundary-notes .app-ui-actions { justify-content: flex-end; }
 
+.installation-workspace-card > .app-ui-card-body { padding: clamp(14px, 2vw, 24px); }
+.installation-workspace-card .installation-field-workspace { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.installation-workspace-card .installation-field-workspace > header {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.installation-workspace-card :is(.installation-workspace-map, .installation-workspace-panel) {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.installation-workspace-card .installation-workspace-columns {
+  gap: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--ui-border);
+}
+.installation-workspace-card .installation-boundary-review > section + section,
+.installation-workspace-card .installation-field-workspace > .installation-workspace-panel {
+  padding-top: 18px;
+  border-top: 1px solid var(--ui-border);
+}
+.installation-workspace-card .installation-workspace-map .boundary-map { margin-top: 10px; }
+.installation-workspace-card select { max-width: 100%; }
+@media (min-width: 1051px) {
+  .installation-workspace-card .installation-workspace-columns > :last-child {
+    padding-left: 22px;
+    border-left: 1px solid var(--ui-border);
+  }
+}
+@media (max-width: 1050px) {
+  .installation-workspace-card .installation-workspace-columns > :last-child {
+    padding-top: 18px;
+    border-top: 1px solid var(--ui-border);
+  }
+}
+
 .installation-verification-count {
   display: flex;
   flex-wrap: wrap;

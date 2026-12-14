@@ -120,17 +120,20 @@ export function InstallationWorkspacePage({ devicePlacement = false }) {
     signal => api.request('/api/installation-jobs/' + jobId, { signal }), valid)
   const job = query.data
   const allowed = job?.id === Number(jobId) && job.technicianId === user?.id && can(P.INSTALLATIONS_WORK)
-  return <div className="app-ui">
-    <Breadcrumb parents={[
-      { to: jobRoute, label: 'Công việc lắp đặt' },
-      { to: jobRoute + '/' + jobId + (devicePlacement ? '?work=devices' : ''), label: 'Chi tiết yêu cầu #' + jobId },
-    ]} current={devicePlacement ? 'Xác nhận vị trí lắp đặt' : 'Thực địa'} />
+  const content = <>
     <ApiState vietnamese loading={query.loading} error={query.error ??
       (!valid ? { message: 'Mã công việc lắp đặt không hợp lệ.' } : null)} reload={valid ? query.reload : undefined} />
     {job && (allowed ? <InstallationFieldWork key={user.id + ':' + jobId + ':' + (serialId ?? '')} job={job} workspace={!devicePlacement}
       placementSerialId={devicePlacement ? serialId : undefined}
       placementDraftKey={devicePlacement ? JSON.stringify([user.id, jobId, serialId]) : undefined} />
       : <p role="alert">Không có quyền làm việc trên nhiệm vụ này.</p>)}
+  </>
+  return <div className="app-ui">
+    <Breadcrumb parents={[
+      { to: jobRoute, label: 'Công việc lắp đặt' },
+      { to: jobRoute + '/' + jobId + (devicePlacement ? '?work=devices' : ''), label: 'Chi tiết yêu cầu #' + jobId },
+    ]} current={devicePlacement ? 'Xác nhận vị trí lắp đặt' : 'Thực địa'} />
+    {devicePlacement ? content : <SectionCard className="installation-workspace-card" aria-label="Thực địa">{content}</SectionCard>}
   </div>
 }
 
