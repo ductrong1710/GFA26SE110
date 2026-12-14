@@ -3270,7 +3270,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("submitted_at");
 
-                    b.Property<int>("SubmittedByUserId")
+                    b.Property<int?>("SubmittedByUserId")
                         .HasColumnType("integer")
                         .HasColumnName("submitted_by_user_id");
 
@@ -10653,8 +10653,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.HasOne("FarmMonitoring.Domain.Entities.User", "SubmittedByUser")
                         .WithMany()
                         .HasForeignKey("SubmittedByUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("CropConversionEstimate");
 

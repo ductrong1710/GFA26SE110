@@ -1,4 +1,6 @@
 using System.Globalization;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using System.Security.Cryptography;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Consultations;
@@ -307,7 +309,12 @@ public sealed partial class ConsultationRepository : IPayOsRepository
         await db.Entry(row).ReloadAsync(ct);
         await db.Entry(proposal).ReloadAsync(ct);
         if (hold is not null) await db.Entry(hold).ReloadAsync(ct);
-        if (row.Status == "SUCCEEDED") { await tx.CommitAsync(ct); return true; }
+        if (row.Status == "SUCCEEDED")
+        {
+            await tx.CommitAsync(ct);
+            if (reconciliationStatus == "Paid") await ContinuePaidAsync(row.OrderCode, verifiedAt, ct);
+            return true;
+        }
         if (proposal.Status == ProposalStatus.SUPERSEDED)
         {
             var validPaid = webhook.Success && webhook.Code == "00" && webhook.Amount == row.AmountVnd &&
@@ -412,11 +419,10 @@ public sealed partial class ConsultationRepository : IPayOsRepository
         var recipient = await db.Consultations.Where(x => x.Id == info.ConsultationId).Select(x => x.Email).SingleAsync(ct);
         FarmMonitoring.Infrastructure.BackgroundJobs.RentalPaymentEmailService.QueueReceipt(db, row, recipient, verifiedAt);
         await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Khách hàng đã đặt cọc thuê thiết bị",
-            $"Yêu cầu tư vấn #{info.ConsultationId}: Khách hàng {await db.Consultations.Where(x => x.Id == info.ConsultationId).Select(x => x.CustomerName).SingleAsync(ct)} đã thanh toán đặt cọc thuê thiết bị {row.AmountVnd:N0} VNĐ lúc {row.PaidAt.Value.AddHours(7):dd/MM/yyyy HH:mm} (UTC+7). Phương án #{proposal.Id}, giao dịch #{row.OrderCode}. Mở chi tiết tư vấn để xử lý hồ sơ lắp đặt.", verifiedAt, ct);
-        await db.SaveChangesAsync(ct);
-        await ElectronicRentalFlow.EnsureAsync(db, proposal, verifiedAt, ct);
+            $"Yêu cầu tư vấn #{info.ConsultationId}: Khách hàng {await db.Consultations.Where(x => x.Id == info.ConsultationId).Select(x => x.CustomerName).SingleAsync(ct)} đã thanh toán đặt cọc thuê thiết bị {row.AmountVnd:N0} VNĐ lúc {row.PaidAt.Value.AddHours(7):dd/MM/yyyy HH:mm} (UTC+7). Phương án #{proposal.Id}, giao dịch #{row.OrderCode}. Mở chi tiết tư vấn để xem hồ sơ lắp đặt.", verifiedAt, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await ContinuePaidAsync(row.OrderCode, verifiedAt, ct);
         return true;
     }
 
@@ -470,7 +476,12 @@ public sealed partial class ConsultationRepository : IPayOsRepository
             .Where(x => x.ConsultationId == consultationId).OrderBy(x => x.Revision).ToListAsync(ct);
         var row = revisions.SelectMany(x => x.PayOsTransactions).SingleOrDefault(x => x.OrderCode == webhook.OrderCode);
         if (row is null) return false;
-        if (row.Status == "SUCCEEDED") { await tx.CommitAsync(ct); return true; }
+        if (row.Status == "SUCCEEDED")
+        {
+            await tx.CommitAsync(ct);
+            if (reconciliationStatus == "Paid") await ContinuePaidAsync(row.OrderCode, verifiedAt, ct);
+            return true;
+        }
         row.ProviderReference = webhook.Reference;
         row.ProviderPaymentLinkId = webhook.PaymentLinkId;
         row.ProviderCode = webhook.Code;
@@ -522,13 +533,36 @@ public sealed partial class ConsultationRepository : IPayOsRepository
                 PayOsTransactionId = row.Id };
             await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Đã nhận thanh toán tư vấn tại vườn",
                 $"Yêu cầu tư vấn #{lead.Id}: Khách hàng {lead.CustomerName} đã thanh toán phí tư vấn tại vườn {row.AmountVnd:N0} VNĐ lúc {row.PaidAt.Value.AddHours(7):dd/MM/yyyy HH:mm} (UTC+7). Giao dịch #{row.OrderCode}.", verifiedAt, ct);
-            if (lead.EngineerId is int assignedEngineer)
-                await WorkflowNotifications.AddForUserAsync(db, assignedEngineer, "Khách hàng đã thanh toán PayOS",
-                    $"Yêu cầu tư vấn #{lead.Id}: PayOS đã xác nhận {row.AmountVnd:N0} VND. Hãy theo dõi lịch chốt khảo sát.", verifiedAt, ct);
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        if (row.Status == "SUCCEEDED") await ContinuePaidAsync(row.OrderCode, verifiedAt, ct);
         return true;
+    }
+
+    // A failed follow-up must never roll back a receipt or leak tracked changes into the worker.
+    private async Task ContinuePaidAsync(long order, DateTimeOffset verifiedAt, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var store = services.GetRequiredService<AppDbContext>();
+            var payment = await store.Set<PayOsTransaction>().AsNoTracking()
+                .Where(x => x.OrderCode == order && x.Status == "SUCCEEDED" && x.VerifiedAt != null && x.PaidAt != null)
+                .Select(x => new { x.PaymentType, x.Id, x.RentalProposalId, Revision = (int?)x.RentalProposal!.Revision,
+                    Visit = (int?)x.Proposal!.ConsultationId }).SingleOrDefaultAsync(ct);
+            if (payment is { PaymentType: "RENTAL_DEPOSIT", RentalProposalId: int proposalId, Revision: int revision })
+                await services.GetRequiredService<InstallationDossierRepository>()
+                    .ConfirmVerifiedDepositAsync(proposalId, revision, verifiedAt, ct);
+            else if (payment is { PaymentType: "SITE_VISIT", Visit: int consultationId })
+                await services.GetRequiredService<ConsultationRepository>()
+                    .ScheduleVerifiedVisitAsync(consultationId, payment.Id, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger?.LogWarning("Payment {Order} committed. Automatic follow-up failed ({ErrorType}).", order, ex.GetType().Name);
+        }
     }
 
     public async Task ApplyReconciliationAsync(long orderCode, PayOsProviderStatus status, DateTimeOffset verifiedAt, CancellationToken ct)

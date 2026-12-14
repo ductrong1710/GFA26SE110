@@ -1743,7 +1743,7 @@ public sealed class SiteVisitTests : IAsyncLifetime
         original.WorkStartAt = now.AddMinutes(-1);
         original.Payment = new()
         {
-            Source = "PAYOS", PaidAmountVnd = 100000, PaidAt = now.AddHours(-1),
+            Source = "PAYOS", PaidAmountVnd = original.AmountVnd, PaidAt = now.AddHours(-1),
             VerifiedAt = now.AddHours(-1), Reference = "PAID-RESCHEDULE"
         };
         await db.SaveChangesAsync();
@@ -1761,8 +1761,10 @@ public sealed class SiteVisitTests : IAsyncLifetime
         Assert.Equal("CONFIRMED", next.GetProperty("paymentStatus").GetString());
         Assert.Equal("PAID-RESCHEDULE", next.GetProperty("payment").GetProperty("reference").GetString());
         Assert.Equal(proposedAt.AddHours(-5.5), next.GetProperty("paymentDeadlineAt").GetDateTimeOffset());
-        await Data(Review(admin, path, 2, true));
-        await Data(Schedule(admin, path, 2));
+        var reviewed = (await Data(Review(admin, path, 2, true))).GetProperty("current");
+        Assert.Equal("WAITING_DEPARTURE", reviewed.GetProperty("workStatus").GetString());
+        Assert.NotNull(reviewed.GetProperty("scheduledAt").GetString());
+        await Expect(HttpStatusCode.Conflict, Schedule(admin, path, 2));
         Assert.Equal(1, await db.Set<FarmMonitoring.Domain.Entities.SiteVisitPayment>().CountAsync(p => p.Reference == "PAID-RESCHEDULE"));
     }
 

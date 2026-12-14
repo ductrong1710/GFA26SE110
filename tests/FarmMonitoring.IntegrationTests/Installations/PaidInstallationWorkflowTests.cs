@@ -242,7 +242,38 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
     }
 
     [Fact]
-    public async Task B11_Verified_deposit_creates_one_preinstallation_contract_without_a_farm()
+    public async Task B031_Blocked_owner_preserves_deposit_and_reconciliation_recovers_once()
+    {
+        var (id, _, holdId) = await SeedPaidAsync("admin@example.com");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.Set<PayOsTransaction>().SingleAsync(x => x.RentalProposalId == id);
+        var proposal = await db.DeviceProposals.Include(x => x.Consultation).SingleAsync(x => x.Id == id);
+        var hold = await db.Set<RentalStockHold>().SingleAsync(x => x.Id == holdId);
+        row.Status = "PENDING";
+        row.PaymentLinkId = Guid.NewGuid().ToString();
+        row.PaidAt = row.VerifiedAt = proposal.DepositConfirmedAt = hold.ConfirmedAt = null;
+        proposal.Status = ProposalStatus.WAITING_DEPOSIT;
+        hold.Status = RentalStockHoldStatus.Temporary;
+        await db.SaveChangesAsync();
+        var repo = scope.ServiceProvider.GetRequiredService<IPayOsRepository>();
+        var now = DateTimeOffset.UtcNow;
+        var proof = new PayOsProviderStatus("Paid", row.AmountVnd, row.PaymentLinkId, "recovery", now.ToString("O"), row.OrderCode, row.AmountVnd);
+        await repo.ApplyReconciliationAsync(row.OrderCode, proof, now, default);
+        Assert.Equal("SUCCEEDED", await db.Set<PayOsTransaction>().Where(x => x.Id == row.Id).Select(x => x.Status).SingleAsync());
+        Assert.Equal(ProposalStatus.DEPOSIT_CONFIRMED, await db.DeviceProposals.Where(x => x.Id == id).Select(x => x.Status).SingleAsync());
+        Assert.False(await db.InstallationRequests.AnyAsync(x => x.ProposalId == id));
+        proposal.Consultation.Email = $"recovered-{id}@example.test";
+        await db.SaveChangesAsync();
+        await repo.ApplyReconciliationAsync(row.OrderCode, proof, now, default);
+        await repo.ApplyReconciliationAsync(row.OrderCode, proof, now, default);
+        var request = await db.InstallationRequests.SingleAsync(x => x.ProposalId == id);
+        Assert.Equal(request.Id, (await db.Set<ElectronicRental>().SingleAsync(x => x.ProposalId == id)).RequestId);
+        Assert.Equal(1, await db.Users.CountAsync(x => x.Email == proposal.Consultation.Email));
+    }
+
+    [Fact]
+    public async Task B031_Verified_deposit_creates_one_linked_dossier_without_activation()
     {
         var (proposalId, _, holdId) = await SeedPaidAsync("owner@example.com");
         await using var scope = factory.Services.CreateAsyncScope();
@@ -274,7 +305,14 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.True(await repo.ApplyVerifiedAsync(callback, now, default));
         Assert.True(await repo.ApplyVerifiedAsync(callback, now, default));
         var contract = await db.Set<ElectronicRental>().SingleAsync(x => x.ProposalId == proposalId);
-        Assert.Null(contract.RequestId);
+        var installation = await db.InstallationRequests.SingleAsync(x => x.ProposalId == proposalId);
+        Assert.Equal(installation.Id, contract.RequestId);
+        Assert.Null(installation.SubmittedByUserId);
+        Assert.Null(installation.ReviewedByUserId);
+        Assert.Equal(InstallationRequestStatus.APPROVED, installation.Status);
+        Assert.Equal(1, await db.Zones.CountAsync(z => z.FarmId == installation.FarmId));
+        Assert.Equal(1, await db.Notifications.CountAsync(n => n.Channel == NotificationChannel.WEB &&
+            n.Subject == "Bổ sung thông tin bên thuê" && n.Message.Contains("HĐ-" + contract.Id + " ")));
         Assert.Null(contract.RentalContractId);
         Assert.Equal(row.Id, contract.DepositTransactionId);
         Assert.Equal(115500, contract.BalanceVnd);
@@ -298,7 +336,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         await db.Entry(contract).ReloadAsync();
         Assert.Equal(original, (proposal.ApprovedRentalZonesJson, row.AmountVnd, contract.SnapshotJson, contract.BalanceVnd));
         Assert.Equal(RentalStockHoldStatus.Confirmed, hold.Status);
-        Assert.False(await db.InstallationRequests.AnyAsync(x => x.ProposalId == proposalId));
+        Assert.Equal(1, await db.InstallationRequests.CountAsync(x => x.ProposalId == proposalId));
     }
 
     [Theory]

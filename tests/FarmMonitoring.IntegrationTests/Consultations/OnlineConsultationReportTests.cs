@@ -324,6 +324,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             Assert.Equal(RentalStockHoldStatus.Confirmed, await db.Set<RentalStockHold>().Where(row => row.Id == hold.Id).Select(row => row.Status).SingleAsync());
             var ownerEmail = onlineCheckout ? "online-customer@example.com" : "owner@example.com";
             var existingPassword = await db.Users.Where(user => user.Email == ownerEmail).Select(user => user.PasswordHash).SingleOrDefaultAsync();
+            Assert.NotNull(contract.RequestId);
             var dossierPath = $"/api/installation-dossiers/{plan.Id}/confirm-paid";
             var request = new ConfirmPaidDossier(plan.Revision);
             var dossier = await Read(await admin.PostAsJsonAsync(dossierPath, request));
@@ -412,7 +413,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 order.PaymentLinkId!, "b0671-online", DateTimeOffset.UtcNow.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)));
             await payOs.WebhookAsync(callback, default);
             await payOs.WebhookAsync(callback, default);
-            Assert.Equal(ProposalStatus.DEPOSIT_CONFIRMED, await db.DeviceProposals.Where(x => x.Id == plan.Id).Select(x => x.Status).SingleAsync());
+            Assert.Equal(ProposalStatus.SUBMITTED, await db.DeviceProposals.Where(x => x.Id == plan.Id).Select(x => x.Status).SingleAsync());
             Assert.Equal(RentalStockHoldStatus.Confirmed, await db.Set<RentalStockHold>().Where(x => x.DeviceProposalId == plan.Id)
                 .Select(x => x.Status).SingleAsync());
             Assert.Equal("SUCCEEDED", await db.Set<PayOsTransaction>().Where(x => x.RentalProposalId == plan.Id).Select(x => x.Status).SingleAsync());

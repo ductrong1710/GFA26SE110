@@ -1523,9 +1523,11 @@ public sealed class PayOsRentalDepositTests : IAsyncLifetime
             Assert.Equal(ProposalStatus.WAITING_DEPOSIT, await db.DeviceProposals.Where(x => x.Id == current.Id).Select(x => x.Status).SingleAsync());
             Assert.Equal(RentalStockHoldStatus.Temporary, await db.Set<RentalStockHold>().Where(x => x.Id == hold.Id).Select(x => x.Status).SingleAsync());
             await lateService.WebhookAsync(JsonSerializer.Serialize(payment), default);
-            Assert.Equal(ProposalStatus.DEPOSIT_CONFIRMED, await db.DeviceProposals.Where(x => x.Id == current.Id).Select(x => x.Status).SingleAsync());
+            Assert.Equal(ProposalStatus.SUBMITTED, await db.DeviceProposals.Where(x => x.Id == current.Id).Select(x => x.Status).SingleAsync());
             Assert.Equal(ProposalStatus.SUPERSEDED, await db.DeviceProposals.Where(x => x.Id == proposals[0].Id).Select(x => x.Status).SingleAsync());
             Assert.Equal(baselineWorkload, await workload());
+            before[0]++; // New FarmOwner for deposit-prospect@example.test.
+            before[1]++; // Approved request only. Assignment and issue remain manual.
             Assert.Equal(before, await DownstreamCounts());
             return;
         }

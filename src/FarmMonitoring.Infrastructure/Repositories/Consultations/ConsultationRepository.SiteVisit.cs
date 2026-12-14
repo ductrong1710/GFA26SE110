@@ -86,9 +86,7 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
             }
             else if (lead.EngineerId is int assigned && previousSchedule == null && revisions.LastOrDefault()?.ScheduledAt != null)
             {
-                var scheduledAppointment = revisions[^1].ProposedAt!.Value.ToOffset(TimeSpan.FromHours(7));
-                await WorkflowNotifications.AddForUserAsync(db, assigned, "Đã chốt lịch tư vấn tại vườn",
-                    $"Yêu cầu #{id}: {scheduledAppointment:dd/MM/yyyy HH:mm} (giờ Việt Nam). Mở yêu cầu để xem địa chỉ và lộ trình.", lead.UpdatedAt!.Value, ct);
+                await NotifyScheduledAsync(id, assigned, revisions[^1].ProposedAt!.Value, lead.UpdatedAt!.Value, ct);
             }
             else if (lead.EngineerId is int engineerId && previousReview != "RESCHEDULE_REQUESTED" && current?.ReviewStatus == "RESCHEDULE_REQUESTED")
             {
@@ -113,6 +111,31 @@ public sealed partial class ConsultationRepository : ISiteVisitRepository
         await transaction.CommitAsync(ct);
         return result;
     }
+    private async Task ScheduleVerifiedVisitAsync(int id, long paymentId, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var lead = await LockAsync(id, ct);
+        if (lead.EngineerId is not int engineer) return;
+        await LoadProcessingHistoryAsync(lead, ct);
+        var revisions = await db.Set<SiteVisitProposal>().Include(x => x.Payment).Include(x => x.PayOsTransactions)
+            .Where(x => x.ConsultationId == id).OrderBy(x => x.Revision).ToListAsync(ct);
+        if (revisions.LastOrDefault() is not { ProposedAt: { } appointment } visit ||
+            SiteVisitService.ReceiptFor(visit, revisions)?.PayOsTransactionId != paymentId) return;
+        await LockEngineerCalendarAsync(engineer, ct);
+        var now = clock.GetUtcNow();
+        if (!SiteVisitService.TrySchedulePaid(lead, revisions, now)) return;
+        await RequireAvailableEngineerAsync(id, engineer, visit.WorkStartAt ?? appointment,
+            visit.ExpectedReturnAt ?? appointment, false, ct);
+        lead.UpdatedAt = now;
+        await NotifyScheduledAsync(id, engineer, appointment, now, ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private Task NotifyScheduledAsync(int id, int engineer, DateTimeOffset appointment, DateTimeOffset now, CancellationToken ct) =>
+        WorkflowNotifications.AddForUserAsync(db, engineer, "Đã chốt lịch tư vấn tại vườn",
+            $"Yêu cầu #{id}: {appointment.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy HH:mm} (giờ Việt Nam). Mở yêu cầu để xem địa chỉ và lộ trình.", now, ct);
+
     private Task LockEngineerCalendarAsync(int engineerId, CancellationToken ct) =>
         TechnicianCalendar.LockEmployeeAsync(db, engineerId, ct);
 

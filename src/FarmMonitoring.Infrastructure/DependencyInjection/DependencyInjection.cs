@@ -68,7 +68,8 @@ public static class DependencyInjection
         services.AddScoped<IConsultationRepository>(provider => provider.GetRequiredService<ConsultationRepository>());
         services.AddHostedService<ConsultationAssignmentWorker>();
         services.AddScoped<IProposalRepository, ProposalRepository>();
-        services.AddScoped<IInstallationDossierRepository, InstallationDossierRepository>();
+        services.AddScoped<InstallationDossierRepository>();
+        services.AddScoped<IInstallationDossierRepository>(provider => provider.GetRequiredService<InstallationDossierRepository>());
         services.AddScoped<DossierCustomerProvisioner>();
         services.AddScoped<FarmMonitoring.Application.Features.Consultations.InstallationDossierService>();
         services.AddScoped<IInstallationRepository, InstallationRepository>();

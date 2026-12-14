@@ -1623,7 +1623,7 @@ Nguồn: Report 3 SRS §5.11, §5.13–5.17 (BR-001/002, FR-003–005, AT-001, O
 | POST V/proposals | Kỹ sư phụ trách | Tạo phiên bản đề xuất tại vườn khi hình thức đang áp dụng là ON_SITE. Gửi expectedRevision, expectedProcessingVersion, dữ liệu tuyến, proposedAt, preparationHours và surveyDurationMinutes. Đổi hình thức qua PUT /api/consultations/{id}/channel. |
 | POST V/review | Admin | {expectedRevision,decision:"APPROVE" hoặc "RETURN",reason}; trả sửa bắt buộc có lý do |
 | POST V/payments/confirm | Admin | {expectedRevision,paidAmountVnd,paidAt,reference,bills:[{contentType,dataBase64}]} |
-| POST V/schedule | Admin | {expectedRevision}; chốt đúng proposedAt ở revision đã duyệt, còn trong tương lai |
+| POST V/schedule | Admin (phục hồi) | {expectedRevision}; chốt đúng proposedAt ở revision đã duyệt, còn trong tương lai |
 
 Dùng `api.request` (trả về data đã bóc envelope). Preview trả 200; các mutation trong bảng trả 200 và cùng cấu trúc với GET V. Envelope HTTP thành công: `{"success":true,"data":{...},"message":null}`. 400: sai định dạng, km, URL, bill hoặc thiếu lý do; 401: chưa đăng nhập; 403: sai quyền/phân công; 404: không có lead; 409: xung đột phiên bản, biểu phí đã đổi hoặc sai bước; 422: số tiền không khớp hoặc chưa cấu hình được mức phí. Lỗi dùng envelope chung success=false/message/errors/traceId. Giữ nội dung form khi lỗi. Sau 409 đọc lại GET V; nếu biểu phí đổi, lấy preview mới rồi chủ động gửi lại. Không tự retry xác nhận tiền.
 
@@ -1634,7 +1634,7 @@ Dùng `api.request` (trả về data đã bóc envelope). Preview trả 200; cá
 1. **165 km**: POST V/fee-preview với `distanceKm: 165` trả `status: CALCULATED` và `amountVnd: 395000`.
    POST V/proposals gửi `pricingVersion` từ preview cùng thông tin tuyến đường và lịch. Backend lưu phí 395.000 VND, với `pricingMethod: CALCULATED`.
 2. **Tại vườn 0 đồng**: Preview `{"officeCode":"OFFICE_1","distanceKm":5}` → `{"status":"CALCULATED","amountVnd":0,"pricingVersion":"<token>"}`. Submit như trên với distanceKm=5, bỏ hai trường manual. Admin POST V/review `{"expectedRevision":1,"decision":"APPROVE"}` → current.reviewStatus=APPROVED, paymentStatus=NOT_REQUIRED, payment=null. Admin duyệt đồng thời chốt, current.scheduledAt khác null. Chuyến miễn phí không gọi schedule hoặc payment. Thiếu cấu hình biểu phí phải hiển thị **Chưa cấu hình biểu phí**, không hiển thị 0 đồng.
-3. **Báo giá có phí**: admin duyệt, sau đó tạo link PayOS bằng endpoint checkout. Chỉ Webhook PayOS đã xác minh hoặc thao tác đối soát Admin mới ghi nhận đã thanh toán; return URL không xác nhận giao dịch. Admin mới chốt lịch sau đó. `proposedAt` là giờ hẹn và `scheduledAt` là thời điểm admin chốt.
+3. **Báo giá có phí**: admin duyệt, sau đó tạo link PayOS bằng endpoint checkout. Chỉ Webhook PayOS đã xác minh hoặc thao tác đối soát Admin mới ghi nhận đã thanh toán; return URL không xác nhận giao dịch. B03.1 tự chốt nếu đủ điều kiện, cả khi duyệt hẹn lại có biên nhận hợp lệ. `proposedAt` là giờ hẹn, `scheduledAt` là thời điểm chốt. Khi hệ thống chốt, `scheduledBy` là null. Giữ POST V/schedule cho Admin phục hồi.
 
 Phiên bản đề xuất tăng khi gửi đề xuất mới. Duyệt, xác nhận thu và chốt áp dụng trên đúng revision. Thu hồi khi đổi sang online giữ revision cũ với trạng thái WITHDRAWN, giữ mốc phê duyệt và chốt để đối chiếu. Không có thao tác tự hoàn tiền. API khảo sát thực tế yêu cầu chuyến ON_SITE đã đến nơi có ảnh và đã bắt đầu khảo sát.
 
@@ -2204,3 +2204,8 @@ Service and rent supplement checkout preserve existing contracts and guards. Res
 - GET /api/installation-jobs/{jobId}/stock-preparation/serials excludes active installation and service material claims. Search still returns at most 50 codes. POST check-serial validates an exact scanned code without reserving it. Only successful submission claims serials.
 - POST /api/admin/inventory/stock-requests/{id}/review accepts optional integer expectedJobRevision from the jobRevision of the review view alongside required expectedVersion, approve and reason. Updated UI sends both. An outdated job revision on a new decision returns 409. Reload the report and check the assignment before retrying. Repeating an already approved decision on the latest report keeps the existing no-op behavior. Legacy clients without the extra field retain report-version and locked current-state checks.
 - The warehouse source selector reads the existing service-jobs, rental-supplements and rental-retrievals APIs under their own permissions. No combined write API. Bulk return edits the local manifest only. Existing revision, condition and evidence rules still apply to each serial at submission.
+
+
+### B03.1 · Tiếp tục xử lý sau khi ghi nhận cọc PayOS
+
+Webhook và POST `/api/payments/payos/{orderCode}/reconcile` lưu cọc trước khi tự tạo hồ sơ. Nếu hồ sơ đủ điều kiện, hệ thống tạo yêu cầu lắp đặt, liên kết hợp đồng và thông báo bên thuê. `submitted_by_user_id` và người duyệt để trống cho hệ thống. Admin vẫn có thể dùng GET `/api/installation-dossiers/{proposalId}/paid` và POST `/api/installation-dossiers/{proposalId}/confirm-paid` với `expectedRevision` khi cần phục hồi. Kết quả thanh toán thành công không bảo đảm hồ sơ đã được tạo. Dùng `installationRequestId` để nhận biết hồ sơ đã liên kết.

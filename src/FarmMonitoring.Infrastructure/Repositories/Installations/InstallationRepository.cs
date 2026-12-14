@@ -123,8 +123,9 @@ public sealed partial class InstallationRepository(AppDbContext db) : IInstallat
         consultation.UpdatedAt = now;
         consultation.History.Add(new() { UserId = actorId, Action = approve ? ConsultationAction.INSTALLATION_APPROVED : ConsultationAction.INSTALLATION_RETURNED,
             Status = consultation.Status, Notes = $"Yêu cầu lắp đặt #{id}: {note}", CreatedAt = now });
-        await WorkflowNotifications.AddForUserAsync(db, row.SubmittedByUserId, approve ? "Đã duyệt yêu cầu lắp đặt" : "Cần bổ sung yêu cầu lắp đặt",
-            $"Yêu cầu lắp đặt #{id} {(approve ? "đã được duyệt để xếp lịch" : "đã được trả lại để bổ sung")}. Mở yêu cầu để xem quyết định.", now, ct);
+        if (row.SubmittedByUserId is int submitter)
+            await WorkflowNotifications.AddForUserAsync(db, submitter, approve ? "Đã duyệt yêu cầu lắp đặt" : "Cần bổ sung yêu cầu lắp đặt",
+                $"Yêu cầu lắp đặt #{id} {(approve ? "đã được duyệt để xếp lịch" : "đã được trả lại để bổ sung")}. Mở yêu cầu để xem quyết định.", now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }

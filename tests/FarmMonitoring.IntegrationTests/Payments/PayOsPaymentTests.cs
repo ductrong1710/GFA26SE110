@@ -96,7 +96,7 @@ public sealed class PayOsPaymentTests(ApiFactory factory)
             .AddInterceptors(new InterruptBeforeCommit()).Options;
         await using (var interruptedDb = new AppDbContext(faultOptions))
         {
-            var interrupted = new ConsultationRepository(interruptedDb, TimeProvider.System);
+            var interrupted = new ConsultationRepository(interruptedDb, TimeProvider.System, factory.Services.GetRequiredService<IServiceScopeFactory>());
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => interrupted.ApplyVerifiedAsync(webhook, now, default));
             Assert.Equal("Simulated payment commit interruption.", error.Message);
         }
@@ -121,6 +121,12 @@ public sealed class PayOsPaymentTests(ApiFactory factory)
         Assert.Equal("PAYOS", receipt.Source);
         Assert.Equal(245000, receipt.PaidAmountVnd);
         Assert.NotNull(receipt.PayOsTransactionId);
+        var scheduled = await verifyDb.Set<SiteVisitProposal>().SingleAsync(x => x.Id == proposalId);
+        Assert.NotNull(scheduled.ScheduledAt);
+        Assert.Null(scheduled.ScheduledBy);
+        Assert.Equal("WAITING_DEPARTURE", scheduled.WorkStatus);
+        Assert.Equal(1, await verifyDb.Notifications.CountAsync(x => x.Channel == NotificationChannel.WEB &&
+            x.Subject == "Đã chốt lịch tư vấn tại vườn" && x.Message.StartsWith("Yêu cầu #" + consultationId + ":")));
         var activeAdmins = await verifyDb.Users.CountAsync(x => x.IsActive && x.UserRoles.Any(r => r.Role.Name == RoleNames.FarmAdministrator));
         Assert.Equal(activeAdmins, await verifyDb.Notifications.CountAsync(x => x.Subject == "Đã nhận thanh toán tư vấn tại vườn" && x.Channel == NotificationChannel.WEB &&
             x.Message.StartsWith("Yêu cầu tư vấn #" + consultationId + ":") && x.Message.Contains("phí tư vấn tại vườn")));

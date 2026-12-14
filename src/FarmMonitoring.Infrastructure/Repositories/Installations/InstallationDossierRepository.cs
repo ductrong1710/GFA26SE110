@@ -109,7 +109,7 @@ public sealed partial class InstallationDossierRepository(AppDbContext db, Dossi
         if (proposal.SurveyId != survey) throw new ConflictException("Thông tin nông trại đã thay đổi. Vui lòng chỉnh sửa hồ sơ.");
         return (proposal, consultation);
     }
-    private static void History(Consultation row, int actor, ConsultationAction action, string note, DateTimeOffset now)
+    private static void History(Consultation row, int? actor, ConsultationAction action, string note, DateTimeOffset now)
     {
         row.UpdatedAt = now;
         row.History.Add(new() { UserId = actor, Action = action, Notes = note, Status = row.Status, CreatedAt = now });

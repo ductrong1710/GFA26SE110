@@ -405,6 +405,8 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
                         throw new ConflictException("Thời điểm bắt đầu công tác đã qua. Hãy trả báo cáo để kỹ sư cập nhật.");
                     if (p.AmountVnd > 0 && DeadlinePassed(p, now))
                         throw new ConflictException("Đã qua hạn chuẩn bị hoặc thanh toán. Hãy trả báo cáo để kỹ sư hẹn lại.");
+                    if (p.InheritedPaymentProposalId.HasValue && p.AmountVnd > 0)
+                        TrySchedulePaid(lead, revisions, now);
                     if (p.AmountVnd == 0)
                     {
                         p.ScheduledBy = Actor;
@@ -436,21 +438,39 @@ public sealed class SiteVisitService(ISiteVisitRepository repository, ICurrentUs
     public Task<SiteVisitState> ScheduleAsync(int id, SiteVisitScheduleRequest request, CancellationToken ct) =>
         Change(id, request.ExpectedRevision, VisitAccess.Administrator, (lead, revisions, now, offices) =>
         {
-            if (revisions.SelectMany(x => x.PayOsTransactions).Any(PayOsService.IsUnresolved))
-                throw new ConflictException("Chưa rõ kết quả thanh toán PayOS. Vui lòng đối soát trước khi lên lịch.");
-            var p = Latest(revisions);
-            var receipt = ReceiptFor(p, revisions);
-            if (p.Channel != "ON_SITE" || p.ReviewStatus != "APPROVED" || p.ScheduledAt != null || (p.AmountVnd > 0 && receipt == null))
-                throw new ConflictException("Lượt khảo sát phải được duyệt, đã thanh toán hoặc miễn phí, và chưa lên lịch.");
-            if ((p.WorkStartAt ?? p.ProposedAt) <= now)
-                throw new ConflictException("Thời điểm bắt đầu công tác đã qua. Cần hẹn lại.");
-            if (p.AmountVnd > 0 && SiteVisitLeadTimePolicy.PaymentCutoff(p) is { } cutoff
-                && (receipt?.PaidAt ?? now) >= cutoff)
-                throw new ConflictException("Khoản thanh toán nằm ngoài hạn chuẩn bị. Cần xử lý lịch hẹn thủ công.");
-            p.ScheduledBy = Actor;
-            p.ScheduledAt = now;
-            p.WorkStatus = "WAITING_DEPARTURE";
+            Schedule(revisions, now, Actor);
         }, ct);
+
+    public static bool TrySchedulePaid(Consultation lead, List<SiteVisitProposal> revisions, DateTimeOffset now)
+    {
+        var p = revisions.LastOrDefault();
+        if (p is null || lead.Status != ConsultationStatus.IN_PROGRESS || lead.EngineerId is null ||
+            lead.ProcessingChannel != "ON_SITE" || p.ProposedAt is null || p.AffectedAt != null ||
+            p.DepartedAt != null || p.WorkStatus != null || p.AmountVnd <= 0 ||
+            ReceiptFor(p, revisions) is not { } receipt || receipt.PaidAmountVnd != p.AmountVnd)
+            return false;
+        try { Schedule(revisions, now, null); }
+        catch (ConflictException) { return false; }
+        return true;
+    }
+
+    private static void Schedule(List<SiteVisitProposal> revisions, DateTimeOffset now, int? actor)
+    {
+        if (revisions.SelectMany(x => x.PayOsTransactions).Any(PayOsService.IsUnresolved))
+            throw new ConflictException("Chưa rõ kết quả thanh toán PayOS. Vui lòng đối soát trước khi lên lịch.");
+        var p = Latest(revisions);
+        var receipt = ReceiptFor(p, revisions);
+        if (p.Channel != "ON_SITE" || p.ReviewStatus != "APPROVED" || p.ScheduledAt != null || (p.AmountVnd > 0 && receipt == null))
+            throw new ConflictException("Lượt khảo sát phải được duyệt, đã thanh toán hoặc miễn phí, và chưa lên lịch.");
+        if ((p.WorkStartAt ?? p.ProposedAt) <= now)
+            throw new ConflictException("Thời điểm bắt đầu công tác đã qua. Cần hẹn lại.");
+        if (p.AmountVnd > 0 && SiteVisitLeadTimePolicy.PaymentCutoff(p) is { } cutoff
+            && (receipt?.PaidAt ?? now) >= cutoff)
+            throw new ConflictException("Khoản thanh toán nằm ngoài hạn chuẩn bị. Cần xử lý lịch hẹn thủ công.");
+        p.ScheduledBy = actor;
+        p.ScheduledAt = now;
+        p.WorkStatus = "WAITING_DEPARTURE";
+    }
 
     public Task<SiteVisitState> DepartAsync(int id, SiteVisitDepartRequest request, CancellationToken ct) =>
         Change(id, request.ExpectedRevision, VisitAccess.Engineer, (lead, revisions, now, _) =>

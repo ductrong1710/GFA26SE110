@@ -466,7 +466,7 @@ Trước khi đi khảo sát, xác nhận lịch và thanh toán thuộc cùng p
 
 **Điểm vào và thao tác.** AE mở nhiệm vụ của mình và phản hồi trong 5 giờ tính từ lần giao. Online miễn phí. Tại vườn AE lập revision lịch và phí cho Admin duyệt.
 
-**Dữ liệu, trạng thái và bàn giao.** Lưu phản hồi và lịch sử. Phí khảo sát bằng 0 chốt khi duyệt. Phí dương cần chứng từ hợp lệ rồi Admin chốt lịch; lịch và hồ sơ là đích thao tác.
+**Dữ liệu, trạng thái và bàn giao.** Lưu phản hồi và lịch sử. Phí khảo sát bằng 0 chốt khi duyệt. Sau xác minh PayOS, hệ thống chốt lịch đủ điều kiện. Admin có thể chốt thủ công khi cần phục hồi. Lịch và hồ sơ là đích thao tác.
 
 **Lưu ý xử lý.** Quá SLA hoặc từ chối: Admin phân công lại. Đổi lịch sau thanh toán phải giữ lịch sử, giá và biên nhận khi đủ điều kiện. Giao dịch chưa rõ chặn đổi hình thức hoặc thu lại.
 
@@ -476,7 +476,8 @@ Trước khi đi khảo sát, xác nhận lịch và thanh toán thuộc cùng p
 
 1. Online miễn phí.
 2. Tại vườn AE gửi revision lịch/phí; Admin duyệt.
-3. Phí dương dùng PayOS, chỉ chốt lịch sau khi xác minh giao dịch hiện hành và Admin xác nhận.
+3. **B03.1 · IMPLEMENTED**. Sau khi ghi nhận phí PayOS qua webhook hoặc đối soát, hệ thống kiểm tra lại phiên bản, biên nhận, thời gian và lịch AE trong giao dịch riêng. Nếu hợp lệ, ghi `ScheduledAt`, để `ScheduledBy` trống, chuyển `WAITING_DEPARTURE` và thông báo AE. Khi Admin duyệt lịch hẹn lại, dùng biên nhận kế thừa hợp lệ để chốt luôn.
+4. Nếu chưa chốt được, giữ biên nhận. Admin xử lý lịch, chốt thủ công hoặc yêu cầu hẹn lại theo điều kiện hiện có. Quy định luôn cần Admin chốt sau PayOS được thay thế. **TESTED** ngày 14/12/2026 trên PostgreSQL tạm với PayOS giả lập trong PayOsPaymentTests và SiteVisitTests.
 
 #### MF01-UC-003-A01 · Luồng thay thế
 
@@ -1024,16 +1025,16 @@ Giữ revision, giao dịch và ranh giới cũ; điều chỉnh thương mại 
 
 #### Bước 09 · Cấp hoặc liên kết tài khoản
 
-**Bối cảnh, đối tượng và điều kiện bắt đầu.** Tiền cọc đã xác minh và Admin kiểm tra hồ sơ khách.
+**Bối cảnh, đối tượng và điều kiện bắt đầu.** Tiền cọc đã được xác minh. Hệ thống kiểm tra hồ sơ khách.
 
 ##### Thông tin đầu vào
 
-Email và thông tin nhận diện lấy từ hồ sơ; quyết định liên kết/cấp tài khoản thuộc Admin.
+Hệ thống dùng ID chủ hồ sơ hoặc email đã chuẩn hóa để xác định tài khoản.
 
 ##### Trình tự thao tác
 
-1. Admin mở hồ sơ chờ xác nhận. Backend kiểm phương án hiện hành, đúng revision báo cáo đã duyệt và đúng một giao dịch cọc đã xác minh. Giao dịch phải khớp số tiền, có giữ kho `Confirmed` và không còn lượt cần đối soát. Xem [UC-007](#uc-007) về tiền cọc và giữ kho.
-2. Admin đối chiếu tên, email, nông trại và các Zone dự kiến. Màn hình hiển thị khả năng liên kết tài khoản `NEW`, `EXISTING` hoặc `BLOCKED`. Khi xác nhận, Backend kiểm lại khách và điều kiện ở trong giao dịch có khóa hồ sơ.
+1. **B03.1 · IMPLEMENTED**. Sau khi lưu cọc và giữ kho, Backend tự tiếp tục trong giao dịch riêng. Backend kiểm phương án hiện hành, đúng revision báo cáo đã duyệt và đúng một giao dịch cọc đã xác minh. Giao dịch phải khớp số tiền, có giữ kho `Confirmed` và không còn lượt cần đối soát. Xem [UC-007](#uc-007) về tiền cọc và giữ kho. **TESTED** ngày 14/12/2026 với PayOsRentalDepositTests và PaidInstallationWorkflowTests trên PostgreSQL tạm, PayOS giả lập và TestMailbox.
+2. Khi cần phục hồi, Admin đối chiếu tên, email, nông trại và các Zone dự kiến. Màn hình hiển thị khả năng liên kết tài khoản `NEW`, `EXISTING` hoặc `BLOCKED`. Khi xác nhận, Backend kiểm lại khách và điều kiện ở trong giao dịch có khóa hồ sơ.
 3. Backend dùng FarmOwner đang hoạt động có đúng vai trò FarmOwner, hoặc tạo FarmOwner mới theo họ tên/email. Thông tin khởi tạo chỉ tồn tại dưới dạng hash của giá trị ngẫu nhiên. Email không chứa mật khẩu tạm. Backend lưu Farm, liên kết FarmOwner, các Zone theo khảo sát và yêu cầu lắp đặt `APPROVED`. Phương án sang `SUBMITTED`, yêu cầu gắn vào hợp đồng điện tử và hồ sơ hiển thị `CONFIRMED`.
 4. Tài khoản mới có một thông báo email thiết lập `PENDING` được lưu cùng giao dịch. Sau commit, worker gửi email HTML và văn bản thuần có họ tên, email đăng nhập, vai trò tiếng Việt, năm tại thời điểm tạo thư và link một lần có hạn 24 giờ từ lúc cấp. Tài khoản mới và hiện có đều nhận thông báo nghiệp vụ **Bổ sung thông tin bên thuê** khi hồ sơ được xác nhận.
 5. Chủ mới mở link, nhập và xác nhận mật khẩu 6–1024 ký tự, đăng nhập lại rồi tiếp tục bước 10. Tài khoản hiện có đăng nhập bằng mật khẩu của mình. Hồ sơ trước kích hoạt cho phép hoàn thành thông tin và ký hợp đồng, còn quyền vận hành IoT/UAV theo [UC-022](#uc-022).
@@ -1056,7 +1057,7 @@ Chỉ chuyển sang thông tin bên thuê khi đã xác nhận đúng Owner và 
 
 ##### Kết quả và bàn giao
 
-**Điểm vào và thao tác.** Admin xác nhận hồ sơ đã trả và xác minh khách. Chọn dùng tài khoản hiện có hoặc cấp mới.
+**Điểm vào và thao tác.** Hệ thống xác minh khách và liên kết hoặc cấp tài khoản. Admin giữ quyền xác nhận nếu hồ sơ chưa hoàn tất.
 
 **Dữ liệu, trạng thái và bàn giao.** Lưu liên kết chủ hồ sơ, thông báo thiết lập hoặc tiếp tục hồ sơ. Chủ tài khoản vào bước 10; quyền IoT/UAV chính thức chưa phát sinh.
 
@@ -1066,7 +1067,7 @@ Chỉ chuyển sang thông tin bên thuê khi đã xác nhận đúng Owner và 
 
 #### Tóm tắt bàn giao trong Use Case
 
-1. Admin xác nhận hồ sơ đã trả, Backend liên kết tài khoản hiện có hoặc cấp tài khoản mới theo quy trình thiết lập mật khẩu và gửi thông báo.
+1. Sau webhook hoặc đối soát hợp lệ, Backend liên kết tài khoản hiện có hoặc cấp tài khoản mới theo quy trình thiết lập mật khẩu và gửi thông báo.
 2. FarmOwner thấy hồ sơ thuê chờ hoàn thiện.
 
 #### MF01-UC-009-A01 · Luồng thay thế
