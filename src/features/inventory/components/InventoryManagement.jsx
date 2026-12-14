@@ -120,7 +120,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     { key: 'estimatedMonthlyRentVnd', header: 'Giá thuê/tháng', align: 'end', render: (value, row) =>
       <button className="inventory-rent-edit" type="button" title="Chỉnh sửa giá thuê và mô tả"
         aria-label={'Sửa giá thuê và mô tả ' + row.sku} onClick={() => setPublication({ product: row, mode: 'edit' })}>
-        {money(value)} <Icon name="pencil" size={14} />
+        {money(value)}
       </button> },
     { key: 'published', header: 'Công khai', align: 'center', render: (value, row) =>
       <Switch checked={Boolean(value)} aria-label={'Công khai ' + row.sku}
