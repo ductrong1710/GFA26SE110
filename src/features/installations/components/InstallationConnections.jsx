@@ -5,6 +5,7 @@ import { findInstallationDriver, measurementLabels, useInstallationHardware } fr
 import ApiState from '../../../shared/components/ApiState'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import DynamicSensorConfiguration from '../../sensors/components/DynamicSensorConfiguration'
+import DeviceSetupWizard from './DeviceSetupWizard'
 import { DataTable, SectionCard } from '../../../shared/ui'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
 import { shortIdentifier } from '../../../shared/utils/deviceIdentifier.js'
@@ -18,10 +19,16 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
   replacementSerialId, openReplacement, onCloseReplacement, savedMessage, onSaved, devices = [], onCheckGateway,
   wiring = [], onSaveWiring, wiringPending, wiringError }) {
   const path = '/api/installation-jobs/' + jobId + '/field-work/connections'
-  const query = useApiQuery(path + ':' + revision, signal => api.request(path, { signal }), true, 8000)
+  const query = useApiQuery(path + ':' + revision, signal => api.request(path, { signal }), true, 8000, { keepDataOnReload: true })
   const [manualDialog, setDialog] = useState(null)
   const [dynamicGateway, setDynamicGateway] = useState(null)
-  const view = query.data
+  const view = query.error ? null : query.data
+  const savedSetup = useRef(null)
+  const [setupGateway, setSetupGateway] = useState(null)
+  const isEsp = gateway => view?.bootstrap?.some(item => item.serialId === gateway.serialId && item.boardType === 'ESP8266')
+  const bootstrap = gateway => isEsp(gateway) && <button type="button" className={primary} onClick={() => setSetupGateway(gateway)}>
+    {view.configurations.some(item => item.configuration.sensorGatewaySerialId === gateway.serialId) ? 'Xem và chỉnh sửa thiết lập' : 'Thiết lập thiết bị'}
+  </button>
   const uavs = view?.assets.filter(asset => asset.kind === 'UAV') ?? []
   const uavGateways = view?.assets.filter(asset => asset.kind === 'UAV_GATEWAY') ?? []
   const clusterGateways = uavGateways.filter(eligibleForCluster)
@@ -87,7 +94,8 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
             {onCheckGateway && <button type="button" className={button} onClick={() => onCheckGateway(gateway)}>
               {gateway.positionConfirmed ? 'Xem vị trí Gateway' : 'Xác nhận vị trí Gateway'}
             </button>}
-            {gateway.positionConfirmed && physicalWiring(gateway)}
+            {gateway.positionConfirmed && !isEsp(gateway) && physicalWiring(gateway)}
+            {bootstrap(gateway, zone)}
           </section>)}
           {gateways.map(gateway => {
             const configuration = cluster(gateway, zone)
@@ -95,6 +103,8 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
             return <section key={gateway.serialId} className="app-ui-section-card app-ui-card-body" aria-label={label(gateway)}>
               <h4>{label(gateway)}</h4>
               {gateway.latitude != null && <p>Vị trí bộ thu dữ liệu {gateway.latitude}, {gateway.longitude}</p>}
+              {bootstrap(gateway, zone)}
+              <details><summary>Thông tin và cấu hình nâng cao</summary>
               {physicalWiring(gateway)}
               <GatewayWiringOverview key={currentRevision} jobId={jobId} gateway={gateway} sensors={sensors} clusterVersion={current} />
               {current && <details><summary>Trạng thái cấu hình</summary><ConfigurationSummary version={current} /></details>}
@@ -103,6 +113,7 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
                 <button type="button" className={button} onClick={() => setDialog(configuration)}>
                   {current ? 'Sửa cấu hình' : 'Cấu hình cảm biến'}
                 </button>}
+              </details>
             </section>
           })}
           {sensors.some(sensor => !assigned.has(sensor.serialId)) && <><h4>Cảm biến chưa kết nối</h4>
@@ -111,6 +122,13 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
         </section>
       })}
     </>}
+    {setupGateway && view && <DeviceSetupWizard jobId={jobId} gateway={setupGateway} wiring={wiring}
+      onClose={() => {
+        setSetupGateway(null)
+        query.reload()
+        if (savedSetup.current) onSaved?.(savedSetup.current)
+        savedSetup.current = null
+      }} onSaved={() => { savedSetup.current = 'Đã lưu thiết lập thiết bị.' }} />}
     {dialog && <ConnectionDialog dialog={dialog} path={path} uavs={uavs} hardware={hardware}
       uavGateways={dialog.type === 'cluster' ? clusterGateways : uavGateways} close={closeDialog}
       currentRevision={currentRevision}
