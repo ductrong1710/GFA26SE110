@@ -186,7 +186,9 @@ export default function NotificationsPanel({ notifications, canViewInstallations
       const conversionId = ['Có báo giá dự kiến chuyển đổi cây trồng', 'Khách hàng đã từ chối báo giá chuyển đổi',
         'Yêu cầu chuyển đổi cây trồng đã đóng'].includes(subject)
         ? n.message?.match(/^Mở yêu cầu chuyển đổi #([1-9][0-9]*)\b/)?.[1] : null
-      const stockRequestId = subject === 'Yêu cầu xuất kho chờ duyệt'
+      const stockRequestId = subject === 'Yêu cầu cấp phát'
+        ? n.message?.match(/^Nhiệm vụ #[1-9][0-9]* · yêu cầu #([1-9][0-9]*)\b/)?.[1]
+        : subject === 'Yêu cầu xuất kho chờ duyệt'
         ? n.message?.match(/^Yêu cầu xuất kho #([1-9][0-9]*)\b/)?.[1] : null
       const stockJobId = ['Đã duyệt xuất kho', 'Cần chỉnh sửa báo cáo xuất kho'].includes(subject)
         ? n.message?.match(/^Nhiệm vụ lắp đặt #([1-9][0-9]*)\b/)?.[1] : null
