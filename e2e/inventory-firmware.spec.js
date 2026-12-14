@@ -14,7 +14,7 @@ for (const width of [1440, 768, 390]) {
       categories: [{ row: 2, code: 'SENSOR', name: 'Sensors', exists: false }],
       products: [{ row: 2, sku: 'TEST-SKU', categoryCode: 'SENSOR', title: 'Test sensor', deploymentRole: 'SENSOR',
         driverCode: 'DHT11', firmwareDriverId: 91, measurements: ['TEMPERATURE'], exists: false }],
-      serials: [{ row: 2, receiptCode: 'RECEIPT-TEST', importDate: '2026-12-01', sku: 'TEST-SKU', serial: 'TEST-001', purchasePrice: 10000 }],
+      serials: [{ row: 2, receiptCode: 'RECEIPT-TEST', importDate: '2026-12-01', sku: 'TEST-SKU', batchCode: 'LOT', quantity: 1, unitVnd: '10000', totalVnd: '10000' }],
       issues: [], validDevices: 1, totalDevices: 1, totalPurchaseValue: 10000,
     }
     await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
@@ -80,7 +80,7 @@ for (const width of [1440, 768, 390]) {
         if (catalogState === 'error') return route.fulfill({ status: 503, json: { success: false, message: 'Catalog unavailable' } })
         return route.fulfill({ json: { success: true, data: catalogState === 'empty' ? [] : [{ ...driver, status: catalogState === 'deprecated' ? 'DEPRECATED' : 'ACTIVE' }], pagination: { page: 1, totalPages: 1, totalCount: 1, pageSize: 100 } } })
       }
-      if (path === '/api/admin/inventory/imports/1') return ok({ id: 1, quantity: 1, devices: submitted.serials.map(deviceCode => ({ id: 1, deviceCode })) })
+      if (path === '/api/admin/inventory/imports/1') return ok({ id: 1, quantity: 1, devices: [{ id: 1, deviceCode: 'TEST-SKU-' + submitted.entries[0].batchCode + '-0001' }] })
       if (path === '/api/admin/inventory/products') return ok(products)
       if (path === '/api/admin/inventory/imports' && request.method() === 'POST') {
         submitted = request.postDataJSON()
@@ -103,8 +103,8 @@ for (const width of [1440, 768, 390]) {
     await expect(dialog.getByText(/Không tải được catalog trình điều khiển/)).toBeVisible()
     await dialog.getByLabel('Tên thiết bị').fill('Test sensor')
     await dialog.getByLabel('Mã loại thiết bị (SKU)').fill('TEST-SKU')
-    await dialog.getByLabel('Cách cấp mã').selectOption('list')
-    await dialog.getByLabel('Mã số sê-ri', { exact: true }).fill('TEST-001')
+    await dialog.getByLabel('Mã lô').fill('LOT')
+    await dialog.getByLabel('Giá nhập').fill('10000')
     catalogState = 'empty'
     await dialog.getByRole('button', { name: 'Tải lại catalog trình điều khiển', exact: true }).click()
     await expect(dialog.getByText(/Chưa có trình điều khiển được phát hành/)).toBeVisible()
@@ -122,7 +122,7 @@ for (const width of [1440, 768, 390]) {
     await dialog.screenshot({ path: info.outputPath('create-retry-' + width + '.png') })
     importFails = false
     await dialog.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-    await expect(dialog.getByText('TEST-001', { exact: true }).first()).toBeVisible()
+    await expect(dialog.getByText('TEST-SKU-LOT-0001', { exact: true }).first()).toBeVisible()
     await dialog.getByRole('button', { name: 'Hoàn tất' }).click()
     await expect(dialog).toHaveCount(0)
     catalogState = 'deprecated'
@@ -143,10 +143,10 @@ for (const width of [1440, 768, 390]) {
     await page.getByRole('button', { name: 'Nhập thêm thiết bị', exact: true }).click()
     const serial = page.getByRole('dialog', { name: 'Nhập thêm thiết bị' })
     await expect(serial.getByLabel('Trình điều khiển IoT tương thích')).toHaveCount(0)
-    await serial.getByLabel('Cách cấp mã').selectOption('list')
-    await serial.getByLabel('Mã số sê-ri').fill('TEST-002')
+    await serial.getByLabel('Mã lô').fill('LOT2')
+    await serial.getByLabel('Giá nhập').fill('10000')
     await serial.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-    await expect.poll(() => submitted.serials?.[0]).toBe('TEST-002')
+    await expect.poll(() => submitted.entries[0].batchCode).toBe('LOT2')
     expect(submitted.entries[0].firmwareDriverId).toBeUndefined()
     await serial.getByRole('button', { name: 'Hoàn tất' }).click()
     await page.getByRole('navigation', { name: 'Đường dẫn' }).getByRole('link', { name: 'Quản lý kho' }).click()

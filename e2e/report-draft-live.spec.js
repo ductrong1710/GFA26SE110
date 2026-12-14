@@ -38,11 +38,7 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
   const read = (account, path) => endpoints('GET', path, undefined, account.accessToken)
   const write = (account, path, data, method = 'POST') => endpoints(method, path, data, account.accessToken)
   const rental = await publishRentalFixture({ admin, read, write, suffix: randomUUID().toUpperCase(), monthlyRent: 25000 })
-  for (let serial = 3; serial <= 8; serial++) {
-    await write(admin, '/admin/inventory/imports', { entries: [{
-      sku: rental.sku, deviceCode: `${rental.sku}-${serial}`,
-    }] })
-  }
+  await write(admin, '/admin/inventory/imports', { quantity: 6, entries: [{ sku: rental.sku, batchCode: 'DRAFT' }] })
   const ae = await endpoints('POST', '/users', { email, fullName: 'AE kiểm thử bản nháp', roles: ['FarmEngineer'] }, admin.accessToken)
   await completeFixtureAccount(email, password)
   const consultationInput = {

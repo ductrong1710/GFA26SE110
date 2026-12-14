@@ -7,6 +7,7 @@ import { DataTable, FilterBar, TablePagination } from '../../../shared/ui'
 import Icon from '../../../shared/components/Icon'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
+import { measurementLabels } from '../../installations/api/installationHardware'
 import CatalogProductImage from './CatalogProductImage'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
 import { root, statusLabels, statusLabel, pageSize, measurementsList, measurementsText, stockCurrency } from '../utils/inventoryCatalog.js'
@@ -134,7 +135,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
           {product.hasImage && <div className="inventory-detail-image"><CatalogProductImage inventory product={product} /></div>}
           <div><h1 className="app-ui-sr-only">{product.title}</h1><p><strong>SKU</strong> {product.sku || '—'}</p>
             <ul className="inventory-detail-measurements" aria-label="Chức năng đo">
-              {measurementsList(product.measurementsJson).map((measurement, index) => <li key={index}>{measurement}</li>)}
+              {measurementsList(product.measurementsJson).map((measurement, index) => <li key={index}>{measurementLabels[measurement] ?? measurement}</li>)}
             </ul></div>
         </div>
         <div className="content-table-actions">

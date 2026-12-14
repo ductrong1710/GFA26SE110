@@ -9,6 +9,7 @@ import { root, measurementsList } from '../utils/inventoryCatalog.js'
 import { HardwareProfileField } from './HardwareProfileField.jsx'
 
 export function EditInventoryType({ product, onClose, onSaved }) {
+  const [removeImage, setRemoveImage] = useState(false)
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState('')
   const [title, setTitle] = useState(product.title)
@@ -42,6 +43,7 @@ export function EditInventoryType({ product, onClose, onSaved }) {
       return
     }
     setImageError('')
+    setRemoveImage(false)
     setFile(candidate)
   }
 
@@ -65,6 +67,7 @@ export function EditInventoryType({ product, onClose, onSaved }) {
       }) : null
       await api.put(root + '/products/' + product.id, {
         title: title.trim(),
+        ...(removeImage ? { removeImage: true } : {}),
         measurements: driver?.measurements ?? (fields.get('measurements') ?? measurementsList(product.measurementsJson).join(';')).split(';').map(value => value.trim()).filter(Boolean),
         technicalSpecifications: fields.get('technicalSpecifications'),
         deploymentRole,
@@ -91,13 +94,15 @@ export function EditInventoryType({ product, onClose, onSaved }) {
         <div className="inventory-type-preview">
           {file && preview ? <img src={preview} alt="Ảnh vừa chọn" onError={() => {
             setFile(null); setImageError('Không thể mở ảnh. Vui lòng chọn tệp PNG hoặc JPEG hợp lệ.')
-          }} /> : product.hasImage ? <CatalogProductImage inventory product={product} /> : <Icon name="sensor" size={32} />}
+          }} /> : product.hasImage && !removeImage ? <CatalogProductImage inventory product={product} /> : <Icon name="sensor" size={32} />}
         </div>
         <input ref={inputRef} hidden type="file" accept="image/png,image/jpeg" onChange={chooseImage} disabled={saving} />
         <div className="app-ui-actions">
           <button type="button" className="app-ui-button" disabled={saving} onClick={() => inputRef.current.click()}>
-            <Icon name="upload" size={16} /> Thay đổi ảnh
+            <Icon name="upload" size={16} /> {product.hasImage ? 'Thay đổi ảnh' : 'Tải ảnh lên'}
           </button>
+          {product.hasImage && !product.published && !file && <button type="button" className="app-ui-button" disabled={saving}
+            onClick={() => setRemoveImage(value => !value)}>{removeImage ? 'Hoàn tác xóa ảnh' : 'Xóa ảnh'}</button>}
           {file && <button type="button" className="app-ui-button" disabled={saving} onClick={() => {
             setFile(null); setImageError('')
           }} aria-label="Xóa ảnh vừa chọn" title="Xóa ảnh vừa chọn"><Icon name="close" size={16} /></button>}

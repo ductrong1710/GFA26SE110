@@ -6,13 +6,13 @@ const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwM
 export async function publishRentalFixture({ admin, read, write, suffix, monthlyRent = 12000, title = 'DHT11 kiểm thử ' + suffix, fromInventory = false }) {
   const sku = 'REPORT-' + suffix
   if (!fromInventory) {
-    await write(admin, '/admin/inventory/imports', { entries: [{ sku, deviceCode: sku + '-01', title,
+    await write(admin, '/admin/inventory/imports', { quantity: 1, entries: [{ sku, batchCode: 'LOT', title,
       measurements: ['air_temperature', 'air_humidity'], technicalSpecifications: 'Fixture DHT11',
       image: { contentType: 'image/png', dataBase64: png } }] })
-    await write(admin, '/admin/inventory/imports', { entries: [{ sku, deviceCode: sku + '-02' }] })
+    await write(admin, '/admin/inventory/imports', { quantity: 1, entries: [{ sku, batchCode: 'LOT' }] })
   }
   const type = (await read(admin, '/admin/inventory/products')).find(item => item.sku === sku)
-  if (fromInventory && type.deploymentRole === 'SENSOR') {
+  if (fromInventory && !type.hasImage) {
     await write(admin, '/admin/inventory/products/' + type.id, {
       title: type.title, measurements: JSON.parse(type.measurementsJson), technicalSpecifications: type.technicalSpecifications,
       deploymentRole: type.deploymentRole, driverCode: type.driverCode, sensorBoardCode: type.sensorBoardCode,
@@ -34,7 +34,7 @@ export async function publishFarmKitFixture({ admin, engineer, read, write, suff
   for (const [role, monthlyRent] of [['UAV', 20000], ['UAV_GATEWAY', 5000]]) {
     const sku = `FARM-${role}-${suffix}`
     const title = `${role} kiểm thử ${suffix}`
-    await write(admin, '/admin/inventory/imports', { entries: [{ sku, deviceCode: sku + '-01', title,
+    await write(admin, '/admin/inventory/imports', { quantity: 1, entries: [{ sku, batchCode: 'LOT', title,
       image: { contentType: 'image/png', dataBase64: png } }] })
     let type = (await read(admin, '/admin/inventory/products')).find(item => item.sku === sku)
     // JSON imports do not assign hardware roles. Use the inventory product contract.

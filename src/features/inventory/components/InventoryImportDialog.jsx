@@ -38,8 +38,6 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
   const boards = hardware.data?.boards ?? []
   const driver = drivers.find(item => item.code === driverCode)
   const categories = useApiQuery('inventory-categories', signal => api.request(root + '/categories', { signal }), newType && mode === 'manual')
-  const [manual, setManual] = useState(false)
-  const [serialText, setSerialText] = useState('')
   const [quantity, setQuantity] = useState('1')
   const [batch, setBatch] = useState('')
   const [newSku, setNewSku] = useState('')
@@ -48,8 +46,7 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
   const pending = useRef(false)
   const attempt = useRef(null)
   const receipt = useApiQuery('inventory-result:' + receiptId, signal => api.request(root + '/imports/' + receiptId, { signal }), Boolean(receiptId))
-  const serials = serialText.replace(/\r/g, '').replace(/\n$/, '').split('\n')
-  const count = manual ? (serialText ? serials.length : 0) : Number(quantity)
+  const count = Number(quantity)
   const validCount = Number.isInteger(count) && count >= 1 && count <= 500
   const total = priceValue => BigInt(priceValue).toLocaleString('vi-VN') + ' ₫'
   const [price, setPrice] = useState('')
@@ -79,12 +76,8 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
   const submit = event => {
     event.preventDefault()
     if (pending.current || uncertain) return
-    if (manual && !serialText.trim()) return setError('Vui lòng nhập mã số sê-ri.')
     if (!validCount) return setError('Số lượng phải là số nguyên từ 1 đến 500.')
-    if (manual && serials.some(v => !v || v !== v.trim() || v.length > 120 || /\p{Cc}/u.test(v)))
-      return setError('Kiểm tra dòng trống, khoảng trắng và độ dài từng mã (tối đa 120 ký tự).')
-    if (manual && new Set(serials.map(v => v.toUpperCase())).size !== count) return setError('Danh sách có mã thiết bị trùng nhau.')
-    if (!manual && !batch.trim()) return setError('Vui lòng nhập mã lô.')
+    if (!batch.trim()) return setError('Vui lòng nhập mã lô.')
     if (newType && firmwareDriverId && sensorBoardCode) {
       setError('Trình điều khiển phần mềm thiết bị chỉ áp dụng cho cảm biến, không áp dụng cho bộ thu cảm biến.')
       return
@@ -97,14 +90,14 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
       measurements: driver?.measurements ?? (sensorBoardCode ? [] : measurements),
       driverCode: driverCode || null, sensorBoardCode: sensorBoardCode || null,
       firmwareDriverId: firmwareDriverId || null, technicalSpecifications: values.get('technicalSpecifications'), image: images[0] })
-    attempt.current = { requestId: receiptRequestId(), newType, entries: [entry], quantity: count, ...(manual ? { serials } : {}) }
+    attempt.current = { requestId: receiptRequestId(), newType, entries: [entry], quantity: count }
     send()
   }
   const title = locked ? 'Nhập thêm thiết bị' : 'Nhập kho'
   if (receiptId) return <ManagementDialog title={title} onClose={onSaved} closeLabel="Đóng hộp thoại">
     <div className="management-form">
-      <h3>Đã nhập kho · Phiếu #{receiptId}</h3>
-      <p>SKU {newType ? newSku : sku}</p>
+      <h3>Đã nhập kho · Phiếu {receipt.data?.code || '#' + receiptId}</h3>
+      <p>SKU {(newType ? newSku : sku).trim().toUpperCase()} · Lô {receipt.data?.devices?.[0]?.batchCode ?? batch}</p>
       {receipt.loading && <p role="status">Đang tải phiếu…</p>}
       {receipt.error && <p role="alert">Chưa tải được chi tiết phiếu. <button type="button" onClick={receipt.reload}>Tải lại phiếu</button></p>}
       {receipt.data && <>
@@ -157,6 +150,7 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
           {measurements.map(value => <button key={value} type="button" className="app-ui-button"
             onClick={() => setMeasurements(values => values.filter(item => item !== value))}>{value} ×</button>)}
           </div></>}
+          <small>Ảnh không bắt buộc. Bạn có thể bổ sung sau khi nhập kho.</small>
           <EvidenceImages vietnamese inventoryPhoto maxImages={1} images={images} onChange={setImages} onBusyChange={setReadingImage} />
           <label>Thông số kỹ thuật<textarea name="technicalSpecifications" rows={4} maxLength={2000}
             placeholder="Nhập dải đo, độ chính xác hoặc điều kiện sử dụng theo tài liệu nhà cung cấp" /></label>
@@ -166,29 +160,25 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
             [entry.sku, entry.title].some(value => value.toLowerCase().includes(productSearch.trim().toLowerCase())))).map(entry =>
             <option key={entry.id} value={entry.sku}>{entry.title} · {entry.sku}</option>)}
         </select></label></>}
-        {!newType && product && <div className="receiving-product"><CatalogProductImage inventory product={product} /><p>SKU {product.sku} · {product.availableQuantity} khả dụng</p>
+        {!newType && product && <div className="receiving-product">{product.hasImage ? <CatalogProductImage inventory product={product} /> : <small>Chưa có ảnh</small>}<p>SKU {product.sku} · {product.availableQuantity} khả dụng</p>
           <p>{product.title} · {measurementsText(product.measurementsJson)}</p>
           {!locked && <p className="inventory-specifications-text">{product.technicalSpecifications || 'Chưa có thông số kỹ thuật.'}</p>}</div>}
         <div className="inventory-add-device-body">
-          <label>Cách cấp mã<select value={manual ? 'list' : 'auto'} onChange={e => { setManual(e.target.value === 'list'); setError('') }}>
-            <option value="auto">Tự sinh mã thiết bị</option><option value="list">Nhập danh sách serial thực tế</option>
-          </select></label>
-          {manual && <label>Mã số sê-ri<textarea rows={3} placeholder="Mỗi dòng một mã thiết bị" value={serialText} onChange={e => setSerialText(e.target.value)} /></label>}
+          <small>Hệ thống tự cấp mã nội bộ khi xác nhận. SKU và mã lô dùng chữ không dấu, số, dấu chấm, gạch ngang hoặc gạch dưới. Tổng độ dài hai mã tối đa 58 ký tự.</small>
           <div className="inventory-import-grid">
-            {!manual && <label>Số lượng<input type="number" min="1" max="500" required value={quantity} onChange={e => setQuantity(e.target.value)} /></label>}
-            <label>Mã lô<input name="batchCode" value={batch} onChange={e => setBatch(e.target.value)} required={!manual} maxLength={120} /></label>
-            <label>Giá nhập mỗi thiết bị (VNĐ)<input type="text" inputMode="numeric" maxLength={18} pattern="[0-9]*" value={price}
+            <label>Số lượng<input type="number" min="1" max="500" required value={quantity} onChange={e => setQuantity(e.target.value)} /></label>
+            <label>Mã lô<input name="batchCode" value={batch} onChange={e => setBatch(e.target.value)} required maxLength={120} /></label>
+            <label>Giá nhập mỗi thiết bị (VNĐ)<input type="text" inputMode="numeric" maxLength={18} required pattern="[0-9]+" value={price}
               onChange={e => setPrice(e.target.value)} /></label>
             <label>Nhà cung cấp<input name="supplier" maxLength={200} /></label>
             <label>Ngày nhập<input type="date" name="importDate" /></label>
           </div>
           <label>Ghi chú<textarea name="note" rows={2} maxLength={1000} /></label>
-          {!manual && batch.trim() && <small>Tiền tố minh họa: {(newType ? newSku : sku).trim().toUpperCase()}-{batch.trim().toUpperCase()}-…</small>}
           <p>{validCount ? count : 0} thiết bị · Tổng tiền: {validCount && /^[0-9]{1,18}$/.test(price) ? total(BigInt(price) * BigInt(count)) : '—'}</p>
         </div>
         <div className="app-ui-actions">
           <button type="button" className="app-ui-button" onClick={onClose}>Hủy</button>
-          <button className="app-ui-button app-ui-button--primary" disabled={newType ? readingImage || !images.length : !sku}>{busy ? 'Đang nhập…' : 'Xác nhận nhập kho'}</button>
+          <button className="app-ui-button app-ui-button--primary" disabled={newType ? readingImage : !sku}>{busy ? 'Đang nhập…' : 'Xác nhận nhập kho'}</button>
         </div>
       </fieldset>
       {uncertain && <p role="status">Chưa rõ kết quả. <button type="button" className="app-ui-button" disabled={busy} onClick={send}>Thử lại cùng yêu cầu</button></p>}

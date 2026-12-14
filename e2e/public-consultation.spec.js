@@ -40,7 +40,7 @@ test('activates the public Farm rental, declines a supplement, repairs a device,
   const { accessToken } = adminAccount
   const received = await request.post(api + '/api/admin/inventory/imports', {
     headers: { Authorization: 'Bearer ' + accessToken },
-    data: { newType: true, entries: [{ sku, deviceCode: sku + '-01', title, driverCode: 'SOIL_MOISTURE',
+    data: { newType: true, quantity: 1, entries: [{ sku, batchCode: 'LOT', title, driverCode: 'SOIL_MOISTURE',
       technicalSpecifications: 'Cảm biến điện trở và ngõ ra analog.',
       image: { contentType: 'image/png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=' } }] },
   })
@@ -133,7 +133,7 @@ async function importWorkbook(page, testInfo) {
   await expect(dialog.getByText(/10\/10 thiết bị hợp lệ/)).toBeVisible()
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 950 })
-    for (const tab of ['Danh_Muc', 'San_Pham', 'Nhap_Kho_Serial']) {
+    for (const tab of ['Danh_Muc', 'San_Pham', 'Nhap_Kho']) {
       await dialog.getByRole('tab', { name: tab, exact: true }).click()
       await expect(dialog.getByRole('table', { name: tab, exact: true })).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -149,7 +149,7 @@ async function importWorkbook(page, testInfo) {
   }
   await page.setViewportSize({ width: 1440, height: 950 })
   await dialog.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-  await expect(dialog.getByText('PUBLIC-RENTAL-XLSX · 10 thiết bị')).toBeVisible()
+  await expect(dialog.getByText(/PN-.* · 10 thiết bị/)).toBeVisible()
   await dialog.getByRole('button', { name: 'Hoàn tất' }).click()
 }
 
@@ -271,11 +271,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
     const stockPath = installationJob + '/stock-preparation'
     let stockPreparation = await read(technician, stockPath)
     expect(stockPreparation.requirements).toHaveLength(6)
-    const firstSpare = rental.sku + '-FIRST-SPARE'
-    const returnMain = rental.sku + '-RETURN-MAIN'
-    const returnSpare = rental.sku + '-RETURN-SPARE'
-    for (const serial of [firstSpare, returnMain, returnSpare])
-      await write(adminAccount, '/admin/inventory/imports', { entries: [{ sku: rental.sku, deviceCode: serial }] })
+    const [firstSpare, returnMain, returnSpare] = await receiveThree(read, write, adminAccount, rental.sku, 'VISIT')
     const quantities = await write(technician, stockPath + '/quantities', { expectedRevision: stockPreparation.jobRevision,
       spares: [{ typeId: rental.type.id, quantity: 1, reason: 'Thiết bị dự phòng cho chuyến đầu' }] })
     await write(adminAccount, `/admin/inventory/stock-requests/${quantities.report.id}/review`,
@@ -288,7 +284,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       serials: Array.from({ length: row.quantity }, () => {
         const next = (issuedByType.get(row.typeId) ?? 0) + 1
         issuedByType.set(row.typeId, next)
-        return products.get(row.typeId) + '-0' + next
+        return products.get(row.typeId) + '-LOT-000' + next
       }),
     }))
     entries.push({ typeId: rental.type.id, serials: [firstSpare], reason: 'Thiết bị dự phòng cho chuyến đầu' })
@@ -561,7 +557,7 @@ async function verifyDeclinedSupplement({ read, write, adminAccount, owner, owne
   const requests = '/rental-supplements'
   const eligibility = requests + '/zones/' + zoneId + '/eligibility'
   const input = { zoneId, revision: 0, lines: [{ productId: rental.product.id, quantity: 1 }] }
-  await write(adminAccount, '/admin/inventory/imports', { entries: [{ sku: rental.sku, deviceCode: rental.sku + '-B911' }] })
+  await write(adminAccount, '/admin/inventory/imports', { quantity: 1, entries: [{ sku: rental.sku, batchCode: 'B911' }] })
   const id = await write(owner, requests, input)
   const path = requests + '/' + id
   await write(adminAccount, path + '/quotes', {
@@ -648,6 +644,12 @@ async function verifyDeclinedConversion({ read, write, adminAccount, engineer, o
   expect(await read(owner, path + '/payments')).toEqual([])
 }
 
+async function receiveThree(read, write, account, sku, batchCode) {
+  const id = await write(account, '/admin/inventory/imports', { quantity: 3, entries: [{ sku, batchCode }] })
+  const receipt = await read(account, '/admin/inventory/imports/' + id)
+  return receipt.devices.map(device => device.deviceCode)
+}
+
 async function verifyFieldConversion({ api, request, data, read, write, admin, adminAccount, engineer, owner, ownerPage,
   technician, officeCode, zoneId, image, testInfo, placed, gatewayCredentials, rental }) {
   const zoneBefore = await read(owner, '/crop-conversions/zones/' + zoneId + '/eligibility')
@@ -655,11 +657,7 @@ async function verifyFieldConversion({ api, request, data, read, write, admin, a
   expect(target).toBeTruthy()
   const appointment = new Date(await fixtureTime() + 48 * 3600000)
   const crop = 'Dưa leo công tác'
-  const newSerial = rental.sku + '-CROP'
-  const spareSerial = newSerial + '-SPARE'
-  const unusedSpareSerial = newSerial + '-UNUSED'
-  for (const serial of [newSerial, spareSerial, unusedSpareSerial])
-    await write(adminAccount, '/admin/inventory/imports', { entries: [{ sku: rental.sku, deviceCode: serial }] })
+  const [newSerial, spareSerial, unusedSpareSerial] = await receiveThree(read, write, adminAccount, rental.sku, 'CROP')
   const { path, zonePath } = await offerConversion({ read, write, adminAccount, engineer, owner, zoneId, crop,
     completionDate: vietnamDay(appointment), field: target.setupId, officeCode, newProduct: rental.product.id })
   const { estimate } = await read(owner, path)

@@ -72,6 +72,7 @@ export default function InventoryLedger({ tab, stock }) {
         <label>{batches ? 'Tìm mã lô' : 'Tìm mã thiết bị'}<input type="search" value={search} maxLength={120}
           onChange={e => { setSearch(e.target.value); setPage(1) }} /></label>
       </div>}
+    {!batches && <p>Lịch sử theo mã phản ánh bản ghi kho. Với thiết bị không có tem, mã này không xác định chính xác từng thiết bị vật lý.</p>}
     {batches && <p>Số lượng trong kho bao gồm cả thiết bị đang giữ chỗ. Xem số lượng khả dụng theo SKU ở Tồn kho thiết bị.</p>}
     <DataTable vietnamese caption={selected ? 'Thiết bị trong lô' : batches ? 'Lô hàng' : 'Biến động'}
       loading={list.loading} error={list.error?.message} rows={batches && !selected ? rows.map(x => ({ ...x, id: JSON.stringify([x.productId, x.batchKey]) })) : rows}

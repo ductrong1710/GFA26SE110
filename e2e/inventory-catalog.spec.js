@@ -15,7 +15,7 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
   const headers = { Authorization: 'Bearer ' + account.accessToken }
   const sku = 'BROWSER-' + Date.now()
   const imported = await request.post(origin + '/api/admin/inventory/imports', {
-    headers, data: { entries: [{ sku, deviceCode: '000-' + sku, title: 'Cảm biến kiểm thử',
+    headers, data: { quantity: 1, entries: [{ sku, batchCode: 'LOT', title: 'Cảm biến kiểm thử',
       measurements: ['Độ pH đất'], technicalSpecifications: 'Dải đo kiểm thử\nĐiều kiện sử dụng',
       image: { contentType: 'image/png', dataBase64: png.toString('base64') } }] },
   })
@@ -23,7 +23,7 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
   for (let index = 0; index < 20; index++) {
     const extraSku = sku + '-' + index
     const extra = await request.post(origin + '/api/admin/inventory/imports', {
-      headers, data: { newType: true, entries: [{ sku: extraSku, deviceCode: extraSku, title: 'Thiết bị phụ ' + index,
+      headers, data: { newType: true, quantity: 1, entries: [{ sku: extraSku, batchCode: 'LOT', title: 'Thiết bị phụ ' + index,
         image: { contentType: 'image/png', dataBase64: png.toString('base64') } }] },
     })
     expect(extra.ok(), await extra.text()).toBeTruthy()
@@ -55,9 +55,9 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
   await page.getByLabel('Tìm theo SKU, tên hoặc chức năng đo').fill(sku)
   await row.getByRole('link', { name: 'Xem chi tiết' }).click()
   await page.waitForURL(/\/app\/inventory\/\d+\?q=/)
-  await expect(page.getByRole('table', { name: 'Thiết bị vật lý' })).toContainText('000-' + sku)
+  await expect(page.getByRole('table', { name: 'Thiết bị vật lý' })).toContainText(sku + '-LOT-0001')
   await page.reload()
-  await expect(page.getByRole('table', { name: 'Thiết bị vật lý' })).toContainText('000-' + sku)
+  await expect(page.getByRole('table', { name: 'Thiết bị vật lý' })).toContainText(sku + '-LOT-0001')
   await page.getByRole('button', { name: 'Nhập thêm thiết bị', exact: true }).click()
   const extraImport = page.getByRole('dialog', { name: 'Nhập thêm thiết bị' })
   await expect(extraImport.getByText(sku, { exact: false }).first()).toBeVisible()
@@ -380,21 +380,18 @@ test('Inventory, Homepage and rental survey use the same SKU', async ({ page, re
   }
   await page.getByRole('button', { name: 'Nhập thêm thiết bị', exact: true }).click()
   const modal = page.getByRole('dialog', { name: 'Nhập thêm thiết bị' })
-  await modal.getByLabel('Cách cấp mã').selectOption('list')
-  const serial = modal.getByLabel('Mã số sê-ri')
-  await modal.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-  await expect(modal.getByRole('alert')).toContainText('Vui lòng nhập mã số sê-ri')
-  await serial.fill('000-' + sku)
+  await expect(modal.getByLabel('Mã số sê-ri')).toHaveCount(0)
+  await modal.getByLabel('Mã lô').fill('A'.repeat(60))
   await modal.getByLabel('Giá nhập').fill('28000')
   await modal.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-  await expect(modal.getByRole('alert')).toContainText('đã có trong kho')
+  await expect(modal.getByRole('alert')).toContainText('64 ký tự')
   await expect(modal.getByLabel('Giá nhập')).toHaveValue('28000')
-  await serial.fill('001-' + sku)
+  await modal.getByLabel('Mã lô').fill('LOT')
   await modal.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-  await expect(modal).toContainText('001-' + sku)
+  await expect(modal).toContainText(sku + '-LOT-0002')
   await modal.getByRole('button', { name: 'Hoàn tất' }).click()
   await expect(modal).toHaveCount(0)
-  await expect(page.getByRole('table', { name: 'Thiết bị vật lý' })).toContainText('001-' + sku)
+  await expect(page.getByRole('table', { name: 'Thiết bị vật lý' })).toContainText(sku + '-LOT-0002')
   await expect(page.locator('.inventory-detail-stats')).toContainText('28.000')
   const detailAfterImport = (await (await request.get(origin + '/api/public-devices/' + published.id)).json()).data
   expect(detailAfterImport).toMatchObject({ id: published.id, availableQuantity: 1,
