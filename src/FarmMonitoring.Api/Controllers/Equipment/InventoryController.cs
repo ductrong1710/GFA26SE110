@@ -53,6 +53,14 @@ public sealed class InventoryController(IInventoryRepository inventory, ICurrent
     public async Task<ApiResponse<StockCategory[]>> Categories(CancellationToken ct) =>
         ApiResponse<StockCategory[]>.Ok(await inventory.CategoriesAsync(ct));
 
+    [HttpPost("categories")]
+    public async Task<ApiResponse<StockCategory>> CreateCategory(SaveCategoryRequest request, CancellationToken ct) =>
+        ApiResponse<StockCategory>.Ok(await inventory.SaveCategoryAsync(null, request, ct));
+
+    [HttpPut("categories/{id:int}")]
+    public async Task<ApiResponse<StockCategory>> RenameCategory(int id, SaveCategoryRequest request, CancellationToken ct) =>
+        ApiResponse<StockCategory>.Ok(await inventory.SaveCategoryAsync(id, request, ct));
+
     [HttpGet("batches")]
     public async Task<ApiPageResponse<StockBatch>> Batches(string? search, CancellationToken ct,
         [FromQuery] int? productId = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)

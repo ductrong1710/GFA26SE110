@@ -88,7 +88,43 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
 
     public Task<StockCategory[]> CategoriesAsync(CancellationToken ct) =>
         db.Set<InventoryCategory>().AsNoTracking().OrderBy(x => x.Name).ThenBy(x => x.Id)
-            .Select(x => new StockCategory(x.Id, x.Code, x.Name)).ToArrayAsync(ct);
+            .Select(x => new StockCategory(x.Id, x.Code, x.Name,
+                db.Set<InventoryDeviceType>().Count(type => type.CategoryId == x.Id))).ToArrayAsync(ct);
+
+    public async Task<StockCategory> SaveCategoryAsync(int? id, SaveCategoryRequest request, CancellationToken ct)
+    {
+        var code = InventoryCategoryRules.Code(request.Code);
+        var name = InventoryCategoryRules.Name(request.Name);
+        if (!InventoryCategoryRules.ValidName(name))
+            throw new ValidationException("Nhập tên danh mục từ 1 đến 200 ký tự.");
+        var categories = db.Set<InventoryCategory>();
+        InventoryCategory category;
+        if (id.HasValue)
+        {
+            category = await categories.FindAsync([id.Value], ct)
+                ?? throw new NotFoundException("Không tìm thấy danh mục thiết bị.");
+            if (request.Code is not null && code != category.Code)
+                throw new ValidationException("Không thể thay đổi mã danh mục.");
+        }
+        else
+        {
+            if (!ValidCode(code)) throw new ValidationException("Nhập mã danh mục từ 1 đến 64 ký tự.");
+            category = new InventoryCategory { Code = code };
+            categories.Add(category);
+        }
+        category.Name = name;
+        var skuCount = id.HasValue ? await db.Set<InventoryDeviceType>().CountAsync(x => x.CategoryId == id, ct) : 0;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException error) when (error.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_inventory_category_code" })
+        {
+            throw new ConflictException("Mã danh mục đã tồn tại. Vui lòng chọn mã khác.");
+        }
+        return new StockCategory(category.Id, category.Code, category.Name, skuCount);
+    }
 
     public async Task<PagedResult<StockBatch>> BatchesAsync(int? productId, PageQuery page, CancellationToken ct)
     {
@@ -139,6 +175,13 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         await RentalStock.LockTypesAsync(db, [id], ct);
         var type = await db.Set<InventoryDeviceType>().FindAsync([id], ct)
             ?? throw new NotFoundException("Không tìm thấy loại thiết bị trong kho.");
+        if (request.CategoryId is int categoryId)
+        {
+            if (request.RemoveCategory || !await db.Set<InventoryCategory>().AnyAsync(x => x.Id == categoryId, ct))
+                throw new ValidationException("Danh mục thiết bị không hợp lệ.");
+            type.CategoryId = categoryId;
+        }
+        else if (request.RemoveCategory) type.CategoryId = null;
         if (request.DeploymentRole is { } role)
         {
             if (role is not ("" or "UAV" or "UAV_GATEWAY" or "SENSOR_GATEWAY" or "SENSOR" or "OTHER"))

@@ -137,8 +137,8 @@ public sealed partial class InventoryRepository
         {
             if (!ValidCode(row.Code)) issues.Add(new(Categories, row.Row, "Mã danh mục", "Nhập mã tối đa 64 ký tự."));
             else if (repeatedCategories.Contains(row.Code)) issues.Add(new(Categories, row.Row, "Mã danh mục", "Mã danh mục bị trùng."));
-            if (row.Name.Length is 0 or > 200) issues.Add(new(Categories, row.Row, "Tên danh mục", "Nhập tên tối đa 200 ký tự."));
-            else if (records.Categories.TryGetValue(row.Code, out var existing) && row.Name != existing.Name)
+            if (!InventoryCategoryRules.ValidName(row.Name)) issues.Add(new(Categories, row.Row, "Tên danh mục", "Nhập tên tối đa 200 ký tự."));
+            else if (records.Categories.TryGetValue(row.Code, out var existing) && row.Name != InventoryCategoryRules.Name(existing.Name))
                 issues.Add(new(Categories, row.Row, "Tên danh mục", "Tên khác dữ liệu kho hiện tại."));
         }
         foreach (var row in input.Products)

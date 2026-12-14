@@ -18,6 +18,63 @@ public sealed class InventoryApiTests(ApiFactory factory)
     private const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=";
 
     [Fact]
+    public async Task AdminCategoriesShareCodesWithWorkbookAndKeepSkuLinks()
+    {
+        using var admin = factory.CreateApiClient();
+        using var engineer = factory.CreateApiClient();
+        async Task Login(HttpClient client, string email)
+        {
+            var result = await Data(await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Test-password-123!" }));
+            client.DefaultRequestHeaders.Authorization = new("Bearer", result.GetProperty("accessToken").GetString());
+        }
+        await Login(admin, "admin@example.com");
+        await Login(engineer, "engineer@example.com");
+        const string path = Root + "/categories";
+        var sku = Guid.NewGuid().ToString("N").ToUpperInvariant();
+        var code = "CAT-" + sku;
+        var request = new { code = $"  {code.ToLowerInvariant()}  ", name = "  Cảm   biến  " };
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.PostAsJsonAsync(path, request)).StatusCode);
+        foreach (var bad in new[] { request with { code = " " }, request with { name = "  " },
+            request with { code = new string('a', 65) }, request with { name = new string('a', 201) } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(path, bad)).StatusCode);
+        var created = await Data(await admin.PostAsJsonAsync(path, request));
+        Assert.Equal(code, created.GetProperty("code").GetString());
+        Assert.Equal("Cảm biến", created.GetProperty("name").GetString());
+        var id = created.GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path, request with { code = code })).StatusCode);
+        var item = path + "/" + id;
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.PutAsJsonAsync(item, request)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(item, request with { code = "DIFFERENT" })).StatusCode);
+
+        using var book = new XLWorkbook(new MemoryStream(await admin.GetByteArrayAsync(Root + "/imports/template")));
+        book.Worksheet("Danh_Muc").Cell("A2").Value = request.code;
+        book.Worksheet("Danh_Muc").Cell("B2").Value = request.name;
+        Product(book, 2, sku, "Cảm biến DHT11");
+        StockRow(book, 2, sku);
+        using var stream = new MemoryStream();
+        book.SaveAs(stream);
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(stream.ToArray()), "file", "inventory.xlsx");
+        await Data(await admin.PostAsync(Root + "/imports/excel", form));
+        var renamed = await Data(await admin.PutAsJsonAsync(item, new { name = "Cảm biến nhiệt" }));
+        Assert.Equal(1, renamed.GetProperty("skuCount").GetInt32());
+        var category = Assert.Single((await Data(await admin.GetAsync(path))).EnumerateArray(), c => c.GetProperty("code").GetString() == code);
+        Assert.Equal("Cảm biến nhiệt", category.GetProperty("name").GetString());
+        async Task<JsonElement> ProductRow() => (await Data(await admin.GetAsync(Root + "/products"))).EnumerateArray()
+            .Single(row => row.GetProperty("sku").GetString() == sku);
+        var product = await ProductRow();
+        Assert.Equal(id, product.GetProperty("categoryId").GetInt32());
+        var url = Root + "/products/" + product.GetProperty("id").GetInt32();
+        var edit = new { title = "Cảm biến DHT11", measurements = new[] { "air_temperature", "air_humidity" }, driverCode = "DHT11" };
+        (await admin.PutAsJsonAsync(url, edit)).EnsureSuccessStatusCode();
+        Assert.Equal(id, (await ProductRow()).GetProperty("categoryId").GetInt32());
+        (await admin.PutAsJsonAsync(url, new { edit.title, edit.measurements, edit.driverCode, removeCategory = true })).EnsureSuccessStatusCode();
+        Assert.Equal(JsonValueKind.Null, (await ProductRow()).GetProperty("categoryId").ValueKind);
+        (await admin.PutAsJsonAsync(url, new { edit.title, edit.measurements, edit.driverCode, categoryId = id })).EnsureSuccessStatusCode();
+        Assert.Equal(id, (await ProductRow()).GetProperty("categoryId").GetInt32());
+    }
+
+    [Fact]
     public async Task ManualAndExcelImportsDeriveMeasurementsFromSkuDriver()
     {
         using var admin = factory.CreateApiClient();

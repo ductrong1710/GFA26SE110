@@ -106,7 +106,7 @@ internal static class InventoryThreeSheetWorkbook
                 issues.Add(new("Workbook", 1, "Sheet", "Tệp phải có đúng ba sheet theo mẫu."));
 
             foreach (var row in Rows(workbook, Categories, CategoryHeaders, issues))
-                categoryRows.Add(new(row.RowNumber(), Key(row.Cell(1)), Value(row.Cell(2)) ?? ""));
+                categoryRows.Add(new(row.RowNumber(), InventoryCategoryRules.Code(Value(row.Cell(1))), InventoryCategoryRules.Name(Value(row.Cell(2)))));
 
             var legacy = workbook.TryGetWorksheet(LegacySerials, out _);
             if (legacy) issues.Add(new(LegacySerials, 1, "Mẫu cũ", "Chỉ xem trước. Hãy chuyển sang mẫu Nhap_Kho theo số lượng để hệ thống tự cấp serial."));
@@ -144,7 +144,7 @@ internal static class InventoryThreeSheetWorkbook
                         if (int.TryParse(rawFirmware, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed > 0) firmwareId = parsed;
                         else issues.Add(new(Products, line, "FirmwareDriverId", "ID driver firmware phải là số nguyên dương hoặc để trống."));
                     }
-                    productRows.Add(new(line, Key(row.Cell(1)), Key(row.Cell(2)), Value(row.Cell(3)) ?? "", image, Value(row.Cell(5 - shift)),
+                    productRows.Add(new(line, Key(row.Cell(1)), InventoryCategoryRules.Code(Value(row.Cell(2))), Value(row.Cell(3)) ?? "", image, Value(row.Cell(5 - shift)),
                         InstallationHardwareCatalog.CanonicalDriverCode(Value(row.Cell(6 - shift))), Value(row.Cell(7 - shift))?.Split(';'),
                         Value(row.Cell(8 - shift)), Value(row.Cell(9 - shift)), Value(row.Cell(10 - shift)), firmwareId));
                 }
