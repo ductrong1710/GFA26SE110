@@ -1787,7 +1787,14 @@ Chặn thay thiết bị/cấu hình trong các pha bảo vệ. Hoàn thành ho�
 
 Nếu tọa độ nằm ngoài phạm vi, sửa vị trí hoặc xử lý sai lệch ranh giới trước khi gửi báo cáo. [Chi tiết MF01-UC-015](#uc-015).
 
-KTV mở trang xác nhận vị trí riêng theo số sê-ri từ danh sách thiết bị hoặc không gian thực địa. Bản đồ và kiểm tra tọa độ sử dụng ranh giới đúng Farm hoặc Zone mà KTV đã hoàn tất và lưu. Nếu Zone chưa có ranh giới đã xác nhận, trang đưa KTV về phần đo ranh giới. KTV chọn điểm trên bản đồ, lấy GPS hoặc nhập tọa độ, rồi lưu qua API thiết bị hiện có. Sau khi lưu thành công, giao diện trở về danh sách thiết bị của nhiệm vụ.
+**Xác nhận thiết bị theo Zone (IMPLEMENTED).** Trong lúc lắp đặt MF01 có đo ranh giới, KTV được phân công dùng một biểu mẫu tại `?work=devices`. Luồng này thay thế thao tác mở trang riêng cho từng serial chính của Zone. Trang theo serial vẫn phục vụ trường hợp đặc biệt như chọn gateway dự phòng.
+
+1. Chọn Zone. Bản đồ chỉ dùng ranh giới thực tế đã xác nhận của Farm và Zone, giữ Farm chính thức chỉ đọc khi mở rộng. Nếu thiếu ranh giới Zone, KTV chọn **Đo và xác minh ranh giới** rồi quay lại. Hệ thống chưa ghi vị trí.
+2. Nhập vĩ độ và kinh độ hoặc lấy GPS, chọn thiết bị theo tên và serial. Danh sách chỉ gồm cảm biến và Sensor Gateway chính của Zone. Tọa độ phải nằm trong Zone. Điểm ngoài ranh giới khiến nút lưu bị khóa, KTV nhập hoặc đo lại. Khi không lấy được GPS, KTV kiểm tra quyền hoặc nhập thủ công. Ghi chú có thể bỏ trống, tối đa 2.000 ký tự.
+3. Xác nhận vị trí Sensor Gateway trước. Khi chọn cảm biến, chọn gateway đã xác nhận cùng Zone và chân chưa dùng. Hệ thống tự chọn nếu chỉ có một gateway phù hợp. KTV có thể bấm ghim đã lưu để xem dữ liệu.
+4. FE dùng PUT `/devices/{serialId}` trong `field-work` khi cần lưu vị trí, đọc lại phiên bản rồi dùng PUT `/reports/draft` để lưu chân nối theo serial và giữ các kết nối khác. Nếu bước sau lỗi, thông báo **Đã lưu vị trí. Chưa lưu chân nối.** kèm lỗi API. KTV kiểm tra và lưu lại kết nối với vị trí đã có.
+
+TESTED bằng Vitest (`installation-jobs.test.jsx`) và Edge 1440, 768, 390 px với API mô phỏng, gồm tọa độ sai, chuyển Zone thiếu ranh giới, chân trùng và thử lại khi lưu nháp lỗi. UNVERIFIED với thiết bị và API thật.
 
 Khi xác nhận vị trí Sensor Gateway của Zone, KTV chọn thiết bị vật lý theo tên, SKU và số sê-ri đã xuất kho. Với dòng lắp chính chưa lắp, KTV có thể chọn một thiết bị dự phòng khả dụng cùng SKU. Backend lưu serial được chọn cho vị trí lắp và đưa serial còn lại về nhóm dự phòng trong cùng giao dịch. Thiết bị dư còn tốt được khai báo trả kho khi xác nhận về trụ sở. Hệ thống dùng mã IoT nếu có đúng một liên kết phù hợp. Khi thiếu liên kết, vị trí vật lý vẫn lưu được, còn chức năng kết nối và kiểm thử cần thiết bị IoT được đăng ký.
 
