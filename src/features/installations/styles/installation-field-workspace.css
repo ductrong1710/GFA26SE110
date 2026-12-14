@@ -230,7 +230,7 @@
 .gateway-connections .app-ui-data-table { min-width: 0; }
 .gateway-connections table { min-width: 0; table-layout: fixed; }
 .gateway-connections :is(td, th) { padding: 9px; overflow-wrap: anywhere; }
-.gateway-connections tr:has(.sensor-actions [aria-label^="Hủy"]) { background: #e5f4eb; }
+.gateway-connections[hidden] { display: none; }
 .connected-sensor { padding-left: 9px; border-left: 4px solid var(--sensor-color); }
 .connected-sensor small { display: block; color: var(--ui-muted); margin: 3px 0; }
 .connected-sensor b { color: #146647; font-size: 12px; }
