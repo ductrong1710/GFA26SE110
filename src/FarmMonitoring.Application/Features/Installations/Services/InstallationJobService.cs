@@ -24,7 +24,7 @@ public sealed record JobSurveyZone(int SurveyZoneId, string Name, string? Crop, 
     string[]? Monitoring, string? OtherMonitoring, string? Problem, string? Notes, IReadOnlyList<JobSurveyDevice> Devices);
 public sealed record JobSurvey(string CustomerName, string Phone, string FarmName, string Address,
     BoundaryPolygon? Boundary, string? Description, string? MonitoringNeeds, string? Notes,
-    IReadOnlyList<JobSurveyZone> Zones, EvidenceImageData[]? Images);
+    IReadOnlyList<JobSurveyZone> Zones, EvidenceImageData[]? Images, string? Email = null);
 public sealed record TechnicianOption(int Id, string FullName);
 public sealed class InstallationJobListQuery : PageQuery
 {

@@ -3358,6 +3358,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(route)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsJsonAsync(route + "/assignment-response", new JobResponseRequest(1, true, null))).StatusCode);
         var details = await ReadAsync(await assigned.GetAsync(route));
+        Assert.Equal(prospectiveEmail, details.GetProperty("survey").GetProperty("email").GetString());
+        Assert.Equal(prospectiveEmail, (await ReadAsync(await admin.GetAsync(route))).GetProperty("survey").GetProperty("email").GetString());
         Assert.Equal("Mít", details.GetProperty("survey").GetProperty("zones")[0].GetProperty("crop").GetString());
         Assert.DoesNotContain("monthlyRentVnd", details.GetRawText(), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("cropFlex", details.GetRawText(), StringComparison.OrdinalIgnoreCase);

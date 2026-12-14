@@ -1413,7 +1413,7 @@ Chuyển yêu cầu cấp hàng sau khi giao được KTV và lịch hợp lệ.
 #### Tóm tắt bàn giao trong Use Case
 
 1. Admin chọn KTV, Backend đối chiếu quyền, chuyến hiện tại và lịch; ghi nhiệm vụ, thời gian và thông báo người được giao.
-2. KTV tiếp nhận đúng nhiệm vụ.
+2. KTV tiếp nhận đúng nhiệm vụ. Khi mở chi tiết công việc có hồ sơ khảo sát, KTV phụ trách và Admin xem được email liên hệ từ hồ sơ tư vấn. Nếu thiếu email, giao diện hiển thị “Chưa cung cấp”. Việc xem thông tin không thay đổi dữ liệu, thời hạn hoặc quyền phản hồi. **TESTED** 14/12/2026 bằng PaidInstallationWorkflowTests trên PostgreSQL tạm (Admin, KTV phụ trách và KTV ngoài phạm vi) và paid-installation.test.jsx với dữ liệu giả.
 
 #### MF01-UC-012-A01 · Luồng thay thế
 
