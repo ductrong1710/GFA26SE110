@@ -1800,7 +1800,7 @@ Khi xác nhận vị trí Sensor Gateway của Zone, KTV chọn thiết bị v�
 
 Trong phần Kết nối thiết bị, KTV chọn **Cấu hình chân nối thực tế** sau khi lưu vị trí Gateway và cảm biến cùng Zone. Hệ thống kiểm tra chân tương thích với driver và board, ngăn trùng chân và lưu theo serial vật lý vào nháp. Khi KTV gửi báo cáo, chân nối được lưu cùng phiên bản báo cáo để Admin xem. Liên kết IoT và cấu hình firmware dùng cho kiểm thử tự động theo quy tắc hiện hành.
 
-Trong tổng quan vị trí lắp đặt, KTV lọc theo Farm hoặc Zone và chọn ghim của thiết bị đã xác nhận vị trí. Popup và bảng cạnh bản đồ hiển thị số đo mới nhất theo kênh, đơn vị, thời điểm và chân nối đã lưu. Giao diện cập nhật theo lần đọc dữ liệu nhiệm vụ. Thiết bị chưa có số đo hiển thị trạng thái chờ dữ liệu.
+Trong tổng quan vị trí lắp đặt, KTV lọc theo Farm hoặc Zone và chọn ghim của thiết bị đã xác nhận vị trí. Ranh giới thực tế dùng nét liền xanh lá, khảo sát AE dùng nét đứt trắng. Khi có cả hai lớp, bỏ tích **Ranh giới AE** để xem riêng nét liền mà vẫn giữ mức thu phóng. Thao tác này không sửa tọa độ. Nếu chưa có ranh giới thực tế, bản đồ giữ lớp AE và thông báo cho KTV. Đã kiểm tra hai lớp trùng nhau trên Edge với dữ liệu mô phỏng. Popup và bảng cạnh bản đồ hiển thị số đo mới nhất theo kênh, đơn vị, thời điểm và chân nối đã lưu. Giao diện cập nhật theo lần đọc dữ liệu nhiệm vụ. Thiết bị chưa có số đo hiển thị trạng thái chờ dữ liệu.
 
 KTV được phân công có thể mở lại bước yêu cầu kho và nhận thiết bị sau khi chuyển sang công tác hoặc lắp đặt nếu nhiệm vụ đã có yêu cầu kho gửi duyệt. Quyền xem lại chỉ áp dụng khi đọc dữ liệu. Các thao tác chuẩn bị và gửi duyệt tiếp tục kiểm tra trạng thái nhiệm vụ.
 
