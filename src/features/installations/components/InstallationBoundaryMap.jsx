@@ -6,7 +6,7 @@ import { addMapTiles } from '../../../shared/utils/mapTiles'
 
 const coordinates = point => [point.latitude, point.longitude]
 
-export default function InstallationBoundaryMap({ reference, actual, completed, aePoints, points, pendingPoint, gps, layers, focus, onFocus,
+export default function InstallationBoundaryMap({ farmReference, farmActual, reference, actual, completed, aePoints, points, pendingPoint, gps, layers, focus, onFocus,
   editable, activePair, onAdjust, markerRevision, slotForIndex, nextSlot }) {
   const container = useRef(null)
   const mapRef = useRef(null)
@@ -32,9 +32,9 @@ export default function InstallationBoundaryMap({ reference, actual, completed, 
   useEffect(() => {
     const layer = surveyLayer.current.clearLayers()
     if (layers !== 'actual') {
-      if (reference) {
+      for (const boundary of [farmReference, reference].filter(Boolean)) {
         for (const style of surveyOutline) {
-          L.geoJSON(reference, { style: { ...style, fill: false }, interactive: false }).addTo(layer)
+          L.geoJSON(boundary, { style: { ...style, fill: false }, interactive: false }).addTo(layer)
         }
       }
       aePoints.forEach((point, index) => L.circleMarker(coordinates(point), {
@@ -42,15 +42,23 @@ export default function InstallationBoundaryMap({ reference, actual, completed, 
       })
         .addTo(layer).bindTooltip('AE P' + (index + 1)).on('click', () => onFocus(index, 'survey')))
     }
-    if (!fitted.current && reference) {
-      fitted.current = true
-      mapRef.current.fitBounds(L.geoJSON(reference).getBounds(), { padding: [24, 24], maxZoom: 18, animate: false })
+  }, [farmReference, reference, aePoints, layers, onFocus])
+
+  useEffect(() => {
+    if (fitted.current) return
+    const bounds = L.latLngBounds([])
+    for (const boundary of [farmReference, farmActual, reference, actual].filter(Boolean)) {
+      bounds.extend(L.geoJSON(boundary).getBounds())
     }
-  }, [reference, aePoints, layers, onFocus])
+    if (!bounds.isValid()) return
+    mapRef.current.fitBounds(bounds, { padding: [24, 24], maxZoom: 18, animate: false })
+    fitted.current = true
+  }, [farmReference, farmActual, reference, actual])
 
   useEffect(() => {
     const layer = actualLayer.current.clearLayers()
     if (layers === 'reference') return
+    if (farmActual) L.geoJSON(farmActual, { style: { color: '#176346', fill: false, weight: 2 }, interactive: false }).addTo(layer)
     if (completed && actual) L.geoJSON(actual, { style: { color: '#176346', fillOpacity: .12 } }).addTo(layer)
     else if (points.length >= 2) L.polyline(points.map(coordinates), { color: '#176346', weight: 3 }).addTo(layer)
     function addPoint(point, index, staged, slot = slotForIndex(index)) {
@@ -72,7 +80,7 @@ export default function InstallationBoundaryMap({ reference, actual, completed, 
       if (index < 0) addPoint(pendingPoint.point, points.length, true, nextSlot)
       else addPoint(pendingPoint.point, index, true)
     }
-  }, [actual, completed, points, pendingPoint, layers, onFocus, editable, onAdjust, markerRevision, slotForIndex, nextSlot])
+  }, [farmActual, actual, completed, points, pendingPoint, layers, onFocus, editable, onAdjust, markerRevision, slotForIndex, nextSlot])
 
   useEffect(() => {
     const layer = gpsLayer.current.clearLayers()

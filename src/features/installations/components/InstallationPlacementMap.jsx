@@ -34,7 +34,7 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
     zones: visibleZones,
     reference: survey ? { boundary: survey.boundary, zones: referenceZones } : undefined,
     placement: {
-      focusBoundary: selectedZone ? visibleZones[0]?.boundary ?? referenceZones[0]?.boundary : undefined,
+      focusBoundary: installedOnly && selectedZone ? visibleZones[0]?.boundary ?? referenceZones[0]?.boundary : undefined,
       points: [
         ...proposed.filter(row => inView(row) && hasPosition(row)).map(row => describe({
           row, name: row.name ?? row.sku, device: matched.get(row.proposalLineId + ':' + row.key),

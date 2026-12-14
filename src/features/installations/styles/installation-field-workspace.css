@@ -35,7 +35,7 @@
 .installation-field-workspace header p { margin: 0; color: var(--ui-muted); }
 .installation-workspace-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-weight: 600; }
 .installation-workspace-scope select,
-.installation-workspace-map > label select {
+.installation-map-controls select {
   padding: 7px 10px;
   border: 1px solid var(--ui-border);
   border-radius: 8px;
@@ -59,12 +59,12 @@
 }
 .installation-workspace-map h2,
 .installation-workspace-panel h2 { margin: 0 0 10px; font-size: 1rem; }
-.installation-workspace-map > label {
+.installation-map-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; margin-bottom: 10px; }
+.installation-map-controls > label {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
 }
 .installation-workspace-map .boundary-map { height: clamp(340px, 60vh, 690px); }
 .installation-workspace-panel > .management-form { padding: 0; gap: 12px; }

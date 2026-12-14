@@ -198,18 +198,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     const validBoundary = Boolean(!view.requiresActualBoundary || (farmScope && view.surveyGeometry.farmReadOnly)
       ? existingBoundary : shape?.boundary && (shape.confirmedOnSite || shape.method === 'OFFICIAL'))
     const mapZone = farmScope ? 'farm' : scope
-    const changeTab = value => { setWorkspaceTab(value); setDialog(null); setError('') }
-    return <div className="installation-field-workspace">
-      <header>
-        <PageHeading job={job} farm={view.surveyGeometry.farmName} />
-        <Link className={button} to={'/app/installation-jobs/' + job.id + '?work=devices'}>Về công việc lắp đặt</Link>
-      </header>
-      <nav className="app-ui-actions" aria-label="Khu vực thực địa">
-        {[['boundary', 'Đo và xác minh ranh giới'], ['position', 'Vị trí thiết bị']]
-          .map(([key, label]) => <button type="button" key={key} className={workspaceTab === key ? primary : button}
-            aria-current={workspaceTab === key ? 'page' : undefined} disabled={pending} onClick={() => changeTab(key)}>{label}</button>)}
-      </nav>
-      <label className="installation-workspace-scope">Phạm vi làm việc
+    const scopeControl = <label className="installation-workspace-scope">Phạm vi làm việc
         <select value={scope} disabled={pending} onChange={event => {
           setWorkspaceScope(event.target.value); setDialog(null); setError('')
         }}>
@@ -217,12 +206,24 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
           {boundaryZones.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select>
       </label>
+    const changeTab = value => { setWorkspaceTab(value); setDialog(null); setError('') }
+    return <div className="installation-field-workspace">
+      <header>
+        <h1>Khảo sát và thiết kế lắp đặt</h1>
+        <Link className={button} to={'/app/installation-jobs/' + job.id + '?work=devices'}>Về công việc lắp đặt</Link>
+      </header>
+      <nav className="app-ui-actions" aria-label="Khu vực thực địa">
+        {[['boundary', 'Đo và xác minh ranh giới'], ['position', 'Vị trí thiết bị']]
+          .map(([key, label]) => <button type="button" key={key} className={workspaceTab === key ? primary : button}
+            aria-current={workspaceTab === key ? 'page' : undefined} disabled={pending} onClick={() => changeTab(key)}>{label}</button>)}
+      </nav>
       {workspaceTab === 'boundary' && (view.requiresActualBoundary && !(farmScope && view.surveyGeometry.farmReadOnly)
-        ? <InstallationBoundaryEditor key={scope} workspaceLayout scope={scope} workspace={boundaryWorkspace}
+        ? <InstallationBoundaryEditor key={scope} workspaceLayout scope={scope} scopeControl={scopeControl} workspace={boundaryWorkspace}
             draftKey={`installation-boundary:${job.technicianId}:${job.id}:${trip.id}`}
             {...{ view, pending, error }} onSave={geometry => change('/reports/draft', { ...view.draft, complete: false, geometry }, 'PUT')} />
         : <section className="installation-workspace-map">
           <h2>Ranh giới tham chiếu</h2>
+          {scopeControl}
           <p>Phạm vi này sử dụng ranh giới hiện có theo hồ sơ nhiệm vụ.</p>
           <InstallationPlacementMap view={view} selectedZone={mapZone} />
         </section>)}
@@ -233,6 +234,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       {verificationDialog}
       {workspaceTab === 'position' && <div className="installation-workspace-columns">
           <section className="installation-workspace-map"><h2>Bản đồ vị trí lắp đặt</h2>
+            {scopeControl}
             <InstallationPlacementMap view={view} selectedZone={mapZone} /></section>
           <section className="installation-workspace-panel">
             <h2>Thiết bị đã cấp</h2>
@@ -452,14 +454,6 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     {dialog && !['boundary', 'verification', 'finish-return'].includes(dialog.type) && <FieldDialog key={dialog.type + ':' + (dialog.data?.serialId ?? '')} {...{ dialog, view, pending, error, change }}
       close={() => setDialog(null)} />}
   </>
-}
-
-function PageHeading({ job, farm }) {
-  return <div>
-    <p>Công việc lắp đặt #{job.id} / Thực địa</p>
-    <h1>Khảo sát và thiết kế lắp đặt</h1>
-    <p>{farm}{job.technicianName && ' · KTV ' + job.technicianName}</p>
-  </div>
 }
 
 function InstallationChecklist({ view, trip, progress, latest, missingVerification, goToWork, returnAction }) {

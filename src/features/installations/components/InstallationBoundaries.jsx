@@ -16,7 +16,7 @@ const emptyShape = { boundary: null, method: '', confirmedOnSite: false, points:
 const emptySlots = []
 
 export default function InstallationBoundaryEditor({ view, onSave, pending, error, workspace: suppliedWorkspace,
-  scope, onScopeChange, workspaceLayout = false, draftKey }) {
+  scope, onScopeChange, scopeControl, workspaceLayout = false, draftKey }) {
   const localWorkspace = useRef({})
   const workspace = suppliedWorkspace ?? localWorkspace
   const survey = view.surveyGeometry
@@ -395,14 +395,20 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
     <div className="installation-boundary-review">
     <section className="installation-workspace-map">
       <h2>Bản đồ thực địa</h2>
-      <label>Lớp ranh giới <select value={layers} onChange={event => setLayers(event.target.value)}>
-        <option value="both">Đối chiếu AE và KTV</option><option value="reference">Ranh giới AE · nét đứt</option>
-        <option value="actual">Ranh giới KTV · nét liền</option>
-      </select></label>
+      <div className="installation-map-controls">
+        {scopeControl}
+        <label>Lớp ranh giới <select value={layers} onChange={event => setLayers(event.target.value)}>
+          <option value="both">Đối chiếu AE và KTV</option><option value="reference">Ranh giới AE · nét đứt</option>
+          <option value="actual">Ranh giới KTV · nét liền</option>
+        </select></label>
+      </div>
       <p>GPS hiện tại · Xanh dương | Ranh giới AE · Nét đứt trắng | Điểm KTV · Xanh lá</p>
       <button type="button" className="app-ui-button" disabled={!gps}
         onClick={() => setFocus({ scope: selected, center: [gps.latitude, gps.longitude] })}>Định vị GPS đã lấy</button>
-      <InstallationBoundaryMap reference={reference} actual={shape.boundary} completed={shape.confirmedOnSite} aePoints={aePoints}
+      <InstallationBoundaryMap
+        farmReference={selectedZone ? survey.boundary : null}
+        farmActual={selectedZone ? geometry.farm?.boundary ?? view.farmBoundary : null}
+        reference={reference} actual={shape.boundary} completed={shape.confirmedOnSite} aePoints={aePoints}
         points={points} focus={activeFocus} activePair={activePair} {...{ pendingPoint, gps, layers, markerRevision, slotForIndex, nextSlot }}
         editable={!pending && !gpsBusy && !shape.confirmedOnSite} onFocus={focusPoint} onAdjust={setAdjustment} />
     </section>
