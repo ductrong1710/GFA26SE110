@@ -8,6 +8,8 @@ import ManagementDialog from '../../../shared/components/ManagementDialog'
 import CatalogProductImage from './CatalogProductImage'
 import EvidenceImages from '../../../shared/components/EvidenceImages'
 import FirmwareDriverField from './FirmwareDriverField'
+import { useInventoryCategories } from '../useInventoryCategories'
+import { InventoryCategoryField } from './InventoryCategories'
 import InventoryWorkbookImport from './InventoryWorkbookImport'
 import { root, measurementsText } from '../utils/inventoryCatalog.js'
 import { HardwareProfileField } from './HardwareProfileField.jsx'
@@ -21,6 +23,7 @@ function receiptRequestId() {
 }
 
 export function ImportDialog({ products, productId, locked = false, onClose, onSaved }) {
+  const categories = useInventoryCategories(false)
   const [excelSaved, setExcelSaved] = useState(false)
   const [mode, setMode] = useState(locked || products.some(product => product.sku) ? 'manual' : 'excel')
   const [sku, setSku] = useState(products.find(product => product.id === productId)?.sku ?? '')
@@ -37,7 +40,6 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
   const drivers = hardware.data?.drivers ?? []
   const boards = hardware.data?.boards ?? []
   const driver = drivers.find(item => item.code === driverCode)
-  const categories = useApiQuery('inventory-categories', signal => api.request(root + '/categories', { signal }), newType && mode === 'manual')
   const [quantity, setQuantity] = useState('1')
   const [batch, setBatch] = useState('')
   const [newSku, setNewSku] = useState('')
@@ -128,9 +130,7 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
           <label>Tên thiết bị<input name="title" required maxLength={200} /></label>
           <label>Mã loại thiết bị (SKU)<input name="newSku" value={newSku} onChange={e => setNewSku(e.target.value)} required maxLength={64} /></label>
           </div>
-          <label>Danh mục<select name="categoryId"><option value="">Chưa phân loại</option>
-            {categories.data?.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></label>
-          {categories.error && <button type="button" onClick={categories.reload}>Tải lại danh mục</button>}
+          <InventoryCategoryField />
           <label>Vai trò triển khai<select name="role">
             <option value="">Theo hồ sơ phần cứng hoặc chưa gán</option>
             <option value="UAV_GATEWAY">Bộ thu trên thiết bị bay</option><option value="UAV">Thiết bị bay</option>
@@ -182,7 +182,7 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
         </div>
       </fieldset>
       {uncertain && <p role="status">Chưa rõ kết quả. <button type="button" className="app-ui-button" disabled={busy} onClick={send}>Thử lại cùng yêu cầu</button></p>}
-    </form> : <InventoryWorkbookImport run={run} busy={busy} onImported={() => setExcelSaved(true)} onSaved={onSaved} />}
+    </form> : <InventoryWorkbookImport run={run} busy={busy} onImported={() => { setExcelSaved(true); categories.reload() }} onSaved={onSaved} />}
     {error && <p role="alert">{error}</p>}
   </ManagementDialog>
 }

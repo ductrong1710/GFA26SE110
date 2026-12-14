@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Switch } from 'antd'
+import { useInventoryCategories } from '../useInventoryCategories'
 import DevicePublicationDialog from '../../settings/components/DevicePublicationDialog'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
@@ -22,6 +23,7 @@ const money = (value, exact) => exact != null ? stockCurrency.format(BigInt(exac
 const balances = [['onShelf', 'Trong kho'], ['heldQuantity', 'Đang giữ'], ['issued', 'Đã xuất'], ['damaged', 'Hỏng'], ['waitingRepair', 'Chờ sửa'], ['retired', 'Ngừng sử dụng']]
 
 export default function InventoryManagement({ stock, historyOnly = false, typeId }) {
+  const categories = useInventoryCategories()
   const selected = typeId ? Number(typeId) : null
   const [params, setParams] = useSearchParams()
   const listing = !typeId && !historyOnly
@@ -71,7 +73,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     n + (x[key] ?? 0) - (key === 'damaged' ? x.waitingRepair ?? 0 : 0), 0)]))
   const visible = products.filter(entry => [entry.title, entry.sku, measurementsText(entry.measurementsJson)].some(value => value?.toLowerCase().includes(search.toLowerCase())))
     .filter(entry => !status || selected || historyOnly || (status === 'in-stock' ? entry.availableQuantity > 0 : entry.availableQuantity === 0))
-  const reload = () => { stock.reload(); list.reload() }
+  const reload = () => { stock.reload(); list.reload(); categories.reload() }
   async function changeStatus(event) {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
@@ -142,6 +144,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         <div className="inventory-detail-identity">
           {product.hasImage && <div className="inventory-detail-image"><CatalogProductImage inventory product={product} /></div>}
           <div><h1 className="app-ui-sr-only">{product.title}</h1><p><strong>SKU</strong> {product.sku || '—'}</p>
+            <p><strong>Danh mục</strong> {product.categoryId == null ? 'Chưa phân loại' : categories.data?.find(row => row.id === product.categoryId)?.name ?? '—'}</p>
             <ul className="inventory-detail-measurements" aria-label="Chức năng đo">
               {measurementsList(product.measurementsJson).map((measurement, index) => <li key={index}>{measurementLabels[measurement] ?? measurement}</li>)}
             </ul></div>

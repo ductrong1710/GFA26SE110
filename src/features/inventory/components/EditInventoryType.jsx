@@ -4,6 +4,7 @@ import { measurementLabels, useInstallationHardware } from '../../installations/
 import Icon from '../../../shared/components/Icon'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import CatalogProductImage from './CatalogProductImage'
+import { InventoryCategoryField } from './InventoryCategories'
 import FirmwareDriverField from './FirmwareDriverField'
 import { root, measurementsList } from '../utils/inventoryCatalog.js'
 import { HardwareProfileField } from './HardwareProfileField.jsx'
@@ -67,6 +68,10 @@ export function EditInventoryType({ product, onClose, onSaved }) {
       }) : null
       await api.put(root + '/products/' + product.id, {
         title: title.trim(),
+        ...(fields.has('categoryId') && {
+          categoryId: Number(fields.get('categoryId')) || null,
+          removeCategory: Boolean(product.categoryId) && fields.get('categoryId') === '',
+        }),
         ...(removeImage ? { removeImage: true } : {}),
         measurements: driver?.measurements ?? (fields.get('measurements') ?? measurementsList(product.measurementsJson).join(';')).split(';').map(value => value.trim()).filter(Boolean),
         technicalSpecifications: fields.get('technicalSpecifications'),
@@ -116,6 +121,7 @@ export function EditInventoryType({ product, onClose, onSaved }) {
         </span></label>
         <label>Tên thiết bị<input name="title" value={title} onChange={event => setTitle(event.target.value)}
           required maxLength={200} disabled={saving} /></label>
+        <InventoryCategoryField categoryId={product.categoryId} disabled={saving} />
         <label>Loại nghiệp vụ<select name="deploymentRole" value={deploymentRole} onChange={event => setDeploymentRole(event.target.value)} disabled={saving}>
           <option value="">Chưa phân loại</option>
           <option value="UAV">UAV</option>
