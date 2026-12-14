@@ -1,3 +1,4 @@
+import TripChecklist from './TripChecklist'
 import JobChecklist from './JobChecklist'
 import { OpenGoogleMaps } from '../../../shared/components/GoogleMapLinkInput'
 import { useEffect, useRef, useState } from 'react'
@@ -238,12 +239,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
 
   return <>
     <ApiState vietnamese {...query} />
-    {showTravel && <JobChecklist title="Công tác tại nông trại" rows={[
-      { name: 'Khởi hành', done: Boolean(trip.departedAt), active: !trip.departedAt,
-        reason: !trip.departedAt && (job.progress?.instruction || 'Kiểm tra lịch trước khi xuất phát.') },
-      { name: 'Xác nhận đến nông trại', done: Boolean(trip.arrivedAt), active: trip.departedAt && !trip.arrivedAt },
-      { name: 'Bắt đầu lắp đặt', done: Boolean(trip.installationStartedAt), active: trip.arrivedAt && !trip.installationStartedAt },
-    ]} />}
+    {showTravel && <TripChecklist key={job.id + ':' + trip.id} job={job} trip={trip} />}
     {showChecklist && <InstallationChecklist view={view} trip={trip} progress={job.revision === view.revision ? job.progress : null}
       latest={latest} missingVerification={missingVerification} goToWork={goToWork}
       returnAction={view.canWork && !show('progress') && ['start-return', 'finish-return'].includes(next) &&
