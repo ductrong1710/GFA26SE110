@@ -264,18 +264,17 @@ internal sealed partial class InstallationStockRepository
         await db.SaveChangesAsync(ct);
     }
 
-    private async Task<string?> PickupBlockedAsync(Preparation plan, Allocation data, DateTimeOffset now, CancellationToken ct)
+    private async Task<string?> PickupBlockedAsync(Preparation plan, Allocation data, CancellationToken ct)
     {
         // JSON retains ticks, PostgreSQL timestamptz stores microseconds.
         static long Micros(DateTimeOffset value) => value.UtcTicks / TimeSpan.TicksPerMicrosecond;
         var job = plan.Job;
         if (job.Status != InstallationJobStatus.ACCEPTED || job.ScheduledAt != data.Appointment ||
-            job.TripStartAt is not { } start || job.TripEndAt is not { } end || now >= end ||
+            job.TripStartAt is not { } start || job.TripEndAt is not { } end ||
             job.TripPlanJson is null || JsonSerializer.Deserialize<InstallationTripPlan>(job.TripPlanJson, Json) is not { } trip ||
             Micros(trip.AppointmentAt) != Micros(job.ScheduledAt) || Micros(trip.EarliestDepartureAt) != Micros(start) ||
             Micros(trip.ExpectedReturnAt) != Micros(end))
-            return "Lịch nhận thiết bị đã thay đổi hoặc hết hiệu lực.";
-        if (now < start) return "Chưa đến thời điểm nhận thiết bị.";
+            return "Lịch nhận thiết bị đã thay đổi hoặc không hợp lệ.";
         if (await db.Set<InstallationTrip>().AnyAsync(t => t.TechnicianId == job.TechnicianId &&
             t.DepartedAt != null && t.ReturnedAt == null, ct)) return "Cần xác nhận về trụ sở sau chuyến trước.";
         return null;
@@ -306,8 +305,10 @@ internal sealed partial class InstallationStockRepository
             throw new ConflictException("Yêu cầu chưa được cấp đủ hoặc đã thay đổi.");
         var plan = await LockedPlanAsync(job, report, data, ct);
         now = clock.GetUtcNow();
-        if (await PickupBlockedAsync(plan, data, now, ct) is { } reason) throw new ConflictException(reason);
-        await TechnicianCalendar.EnsureFreeAsync(db, actor, now, job.TripEndAt!.Value, jobId, null, ct, now, true, job.ScheduledAt);
+        if (await PickupBlockedAsync(plan, data, ct) is { } reason) throw new ConflictException(reason);
+        // Check the assigned trip, not the interval between warehouse pickup and travel.
+        await TechnicianCalendar.EnsureFreeAsync(db, actor, job.TripStartAt!.Value, job.TripEndAt!.Value,
+            jobId, null, ct, now, true, job.ScheduledAt);
         ValidateLayout(plan, data.Entries, true);
         var devices = await ValidateDevicesAsync(plan, data.Entries, report.Id, ct);
         var locks = report.Serials.Where(s => s.ReleasedAt == null).ToArray();

@@ -1503,6 +1503,14 @@ Admin không duyệt một phần, KTV chỉnh theo kết quả xử lý thiếu
 
 #### Bước 14 · Duyệt số lượng, chọn serial, bàn giao
 
+**B03 · Cấp phát tự động.** Nhánh này thay quy tắc giờ nhận và chọn serial bên dưới khi `automaticAllocation=true`.
+
+1. Admin duyệt yêu cầu. Hệ thống khóa serial, KTV xem danh sách và giờ nhận dự kiến.
+2. KTV được phân công có thể đối chiếu và xác nhận đủ thiết bị trước hoặc sau giờ dự kiến, kể cả sau giờ về dự kiến. Nếu thiếu hoặc hỏng, KTV báo kho để Admin đối soát trước khi nhận.
+3. Backend kiểm tra phân công, lịch chuyến đã giao, chuyến chưa về, phiên bản phiếu, giữ kho và serial. Khi hợp lệ, hệ thống ghi giờ máy chủ, người nhận, xuất kho một lần và chuyển sang `READY_TO_TRAVEL`. Gửi lại cùng xác nhận giữ nguyên giờ nhận đầu tiên.
+
+Kiểm tra bằng `B03_allocate_once_and_issue_only_at_pickup` và `allocation.test.jsx`. Các bước chọn serial thủ công dưới đây chỉ áp dụng cho luồng cũ.
+
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Với thuê lần đầu, nhiệm vụ đã được KTV tiếp nhận, đã có quyết định cấp lượng hợp lệ từ hệ thống hoặc Admin cho lượt giữ kho hiện tại và KTV không có chuyến lắp đặt chưa về. KTV được chọn serial và nhận thiết bị trước mốc chuẩn bị theo lịch. Luồng cấp bổ sung vẫn kiểm mốc nhận theo chuyến tương ứng.
 
 ##### Thông tin đầu vào

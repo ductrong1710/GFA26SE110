@@ -675,13 +675,17 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
                 await CheckStock(1, 0);
             }
             var receipt = new ConfirmStockPickup(await Revision(), id, true);
-            Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(stock + "/receive", receipt)).StatusCode);
-            clock.FixedUtcNow = allocated.GetProperty("serialEntryOpensAt").GetDateTimeOffset().AddSeconds(1);
+            var estimate = allocated.GetProperty("serialEntryOpensAt").GetDateTimeOffset();
+            var pickup = scenario == 1 ? estimate.AddDays(1) : scenario == 5 ? estimate.AddSeconds(1) : estimate.AddHours(-1);
+            clock.FixedUtcNow = pickup;
+            Assert.True((await ReadAsync(await tech.GetAsync(stock))).GetProperty("canReceiveEquipment").GetBoolean());
             Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsJsonAsync(stock + "/receive", receipt)).StatusCode);
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 var received = await ReadAsync(await tech.PostAsJsonAsync(stock + "/receive", receipt));
                 Assert.Equal("READY_TO_TRAVEL", received.GetProperty("jobStatus").GetString());
+                Assert.Equal(pickup, received.GetProperty("receivedAt").GetDateTimeOffset());
+                clock.FixedUtcNow = pickup.AddMinutes(1);
             }
             await CheckStock(count + 1, count + 1);
             if (scenario == 5)

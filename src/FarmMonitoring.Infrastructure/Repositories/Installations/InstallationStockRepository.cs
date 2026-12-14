@@ -850,7 +850,7 @@ internal sealed partial class InstallationStockRepository(AppDbContext db, TimeP
         {
             reportsInitialPickup = true;
             pickupBlocked = row?.Report.Status == InstallationStockReportStatus.Allocated
-                ? await PickupBlockedAsync(plan, allocation!, clock.GetUtcNow(), ct)
+                ? await PickupBlockedAsync(plan, allocation!, ct)
                 : "Chờ duyệt cấp phát thiết bị.";
         }
         return new(job.Id, job.Revision, job.Status.CurrentStatus().ToString(), plan.FarmName, name, plan.Requirements, catalog, current,
