@@ -1,3 +1,4 @@
+import { surveyOutline } from '../../../shared/utils/surveyOutline'
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -31,8 +32,14 @@ export default function InstallationBoundaryMap({ reference, actual, completed, 
   useEffect(() => {
     const layer = surveyLayer.current.clearLayers()
     if (layers !== 'actual') {
-      if (reference) L.geoJSON(reference, { style: { color: '#64748b', dashArray: '7 5', fill: false } }).addTo(layer)
-      aePoints.forEach((point, index) => L.circleMarker(coordinates(point), { color: '#64748b', radius: 5 })
+      if (reference) {
+        for (const style of surveyOutline) {
+          L.geoJSON(reference, { style: { ...style, fill: false }, interactive: false }).addTo(layer)
+        }
+      }
+      aePoints.forEach((point, index) => L.circleMarker(coordinates(point), {
+        color: '#142b23', weight: 2, radius: 6, fillColor: '#fff', fillOpacity: 1,
+      })
         .addTo(layer).bindTooltip('AE P' + (index + 1)).on('click', () => onFocus(index, 'survey')))
     }
     if (!fitted.current && reference) {

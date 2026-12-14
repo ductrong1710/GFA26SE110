@@ -399,7 +399,7 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
         <option value="both">Đối chiếu AE và KTV</option><option value="reference">Ranh giới AE · nét đứt</option>
         <option value="actual">Ranh giới KTV · nét liền</option>
       </select></label>
-      <p>GPS hiện tại · Xanh dương | Điểm AE · Xám | Điểm KTV · Xanh lá</p>
+      <p>GPS hiện tại · Xanh dương | Ranh giới AE · Nét đứt trắng | Điểm KTV · Xanh lá</p>
       <button type="button" className="app-ui-button" disabled={!gps}
         onClick={() => setFocus({ scope: selected, center: [gps.latitude, gps.longitude] })}>Định vị GPS đã lấy</button>
       <InstallationBoundaryMap reference={reference} actual={shape.boundary} completed={shape.confirmedOnSite} aePoints={aePoints}

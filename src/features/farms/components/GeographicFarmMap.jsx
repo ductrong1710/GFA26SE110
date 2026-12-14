@@ -1,3 +1,4 @@
+import { surveyOutline } from '../../../shared/utils/surveyOutline'
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import { addMapTiles } from '../../../shared/utils/mapTiles'
@@ -33,10 +34,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     const zoneColors = ['#176346', '#246cb1', '#8744a5', '#9d591a', '#a43456']
     if (reference) {
       const outlines = placement
-        ? [
-            { color: '#142b23', weight: 7, opacity: 0.8, dashArray: '12 10' },
-            { color: '#fff', weight: 4, dashArray: '12 10' },
-          ]
+        ? surveyOutline
         : [{ color: '#616e78', weight: 2, dashArray: '7 6' }]
       const boundaries = [reference.boundary, ...reference.zones.map(zone => zone.boundary)]
       boundaries.filter(Boolean).forEach(boundary => {
