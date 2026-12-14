@@ -292,7 +292,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     </SectionCard>}
 
     {view.verification && <SectionCard title="Xác minh thông tin khảo sát">
-      <VerificationTable verification={view.verification} edit={openVerification} />
+      <VerificationTable key={job.id} installationTable clientPageSize={5} verification={view.verification} edit={openVerification} />
     </SectionCard>}
 
     {(view.status === 'READY_TO_TRAVEL' || trip.departedAt) && <SectionCard title="Tổng quan vị trí lắp đặt">

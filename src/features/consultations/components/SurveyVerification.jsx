@@ -6,14 +6,21 @@ import { displayVietnameseTime as time } from '../../../shared/utils/display'
 const labels = { VERIFIED: 'Đã xác minh', DIFFERENT: 'Có sai lệch', UNAVAILABLE: 'Không thể xác minh' }
 const impacts = { NONE: 'Không ảnh hưởng', SCOPE: 'Phạm vi thuê', INSTALLATION: 'Khả năng lắp đặt', OPERATION: 'Khả năng vận hành' }
 
-export function VerificationTable({ verification, edit, clientPageSize, technicianStatus = false }) {
+export function VerificationTable({ verification, edit, clientPageSize, installationTable = false, technicianStatus = false }) {
   const checks = verification?.checks ?? []
   const results = new Map((verification?.results ?? []).map(result => [result.id, result]))
   const required = checks.filter(row => row.required)
   if (!checks.length) return null
+  const completed = required.filter(row => results.has(row.id)).length
   return <>
-    {edit && <p role="status">{required.filter(row => results.has(row.id)).length}/{required.length} mục bắt buộc đã xử lý</p>}
-    <DataTable vietnamese caption="Thông tin cần xác minh" rows={checks} clientPageSize={clientPageSize} columns={[
+    {edit && <p role="status" className={installationTable ? 'installation-verification-count' : undefined}>
+      {completed}/{required.length} mục bắt buộc đã xử lý
+      {installationTable && required.length > 0 &&
+        <progress aria-label="Tiến độ xác minh" value={completed} max={required.length} />}
+    </p>}
+    <DataTable vietnamese caption="Thông tin cần xác minh" rows={checks}
+      className={installationTable ? 'installation-verification-table' : ''}
+      clientPageSize={installationTable && checks.length <= clientPageSize ? 0 : clientPageSize} columns={[
       { key: 'scope', header: 'Phạm vi' }, { key: 'title', header: 'Nội dung cần xác minh' },
       { key: 'surveyValue', header: 'Khảo sát của AE', render: value => value || 'Chưa ghi nhận' },
       { key: 'actual', header: 'Kết quả thực tế', render: (_, row) => {
@@ -30,13 +37,22 @@ export function VerificationTable({ verification, edit, clientPageSize, technici
         const label = result ? (technicianStatus && result.outcome === 'VERIFIED' ? 'Đúng theo AE' : labels[result.outcome])
           : technicianStatus && row.required ? 'Chưa xác minh'
           : row.verifiedBySurvey ? 'AE đã xác minh' : row.required ? 'Chưa xác minh' : 'Tham khảo'
-        if (edit && row.kind !== 'boundary') {
+        if (!installationTable && edit && row.kind !== 'boundary') {
           return <button className="app-ui-button" type="button" onClick={() => edit(row, result)}
             aria-label={label + ' · ' + row.scope + ' · ' + row.title}>{label}</button>
         }
-        return <StatusBadge status={result?.outcome ?? (row.verifiedBySurvey ? 'SUCCESS' : row.required ? 'WARNING' : 'INFO')}
+        const status = installationTable && result ? (result.outcome === 'VERIFIED' ? 'SUCCESS' : 'WARNING')
+          : result?.outcome ?? (row.verifiedBySurvey ? 'SUCCESS' : row.required ? 'WARNING' : 'INFO')
+        return <StatusBadge status={status}
           label={label} />
       } },
+      ...(installationTable && edit ? [{ key: 'action', header: 'Thao tác', render: (_, row) => {
+        if (row.kind === 'boundary') return '—'
+        const result = results.get(row.id)
+        const action = result ? 'Chỉnh sửa' : 'Xác minh'
+        return <button type="button" className="app-ui-button" onClick={() => edit(row, result)}
+          aria-label={action + ' · ' + row.scope + ' · ' + row.title}>{action}</button>
+      } }] : []),
     ]} />
   </>
 }
