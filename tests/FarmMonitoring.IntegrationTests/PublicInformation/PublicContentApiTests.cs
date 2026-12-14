@@ -173,9 +173,9 @@ public sealed class PublicContentApiTests(ApiFactory factory)
             products.Cell(row, 1).Value = sku;
             products.Cell(row, 2).Value = prefix;
             products.Cell(row, 3).Value = roles[index];
-            products.Cell(row, 7).Value = "Manufacturer specifications";
-            products.Cell(row, 8).Value = roles[index];
-            if (roles[index] == "SENSOR_GATEWAY") products.Cell(row, 9).Value = "NODEMCU_V2_ESP12E";
+            products.Cell(row, 8).Value = "Manufacturer specifications";
+            products.Cell(row, 9).Value = roles[index];
+            if (roles[index] == "SENSOR_GATEWAY") products.Cell(row, 10).Value = "NODEMCU_V2_ESP12E";
             serials.Cell(row, 1).Value = sku;
             serials.Cell(row, 2).Value = "LOT";
             serials.Cell(row, 3).Value = 1;

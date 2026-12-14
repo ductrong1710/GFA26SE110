@@ -12,9 +12,9 @@ namespace FarmMonitoring.Api.Contracts;
 internal static class InventoryThreeSheetWorkbook
 {
     private static readonly string[] CategoryHeaders = ["Mã danh mục", "Tên danh mục"];
-    private static readonly string[] LegacyProductHeaders = ["SKU", "Mã danh mục", "Tên sản phẩm", "Hình ảnh", "Mô tả", "DriverCode",
+    private static readonly string[] ProductHeaders = ["SKU", "Mã danh mục", "Tên sản phẩm", "Hình ảnh", "Mô tả", "DriverCode",
         "Chức năng đo", "Thông số kỹ thuật", "Loại thiết bị", "BoardProfile", "FirmwareDriverId"];
-    private static readonly string[] ProductHeaders = LegacyProductHeaders.Where(x => x != "Hình ảnh").ToArray();
+    private static readonly string[] CompactHeaders = ProductHeaders.Where(x => x != "Hình ảnh").ToArray();
     private static readonly string[] SerialHeaders = ["SKU", "Mã lô", "Số lượng", "Đơn giá nhập", "Ngày nhập", "Nhà cung cấp", "Ghi chú"];
     private static readonly string[] LegacyHeaders = ["Mã phiếu nhập", "Ngày nhập", "SKU", "Serial", "Giá nhập", "Lô hàng", "Nhà cung cấp", "Ghi chú"];
 
@@ -26,20 +26,21 @@ internal static class InventoryThreeSheetWorkbook
         var serials = AddSheet(workbook, Serials, SerialHeaders);
         categories.Cell("A1").CreateComment().AddText("Tạo mỗi danh mục một dòng. Ví dụ mã CAM-BIEN, tên Cảm biến.");
         products.Cell("A1").CreateComment().AddText("Mỗi SKU một dòng. Ví dụ DHT11-01 thuộc CAM-BIEN. SKU có sẵn có thể nhập thẳng ở Nhap_Kho.");
-        products.Cell("E1").CreateComment().AddText("Chọn mã trình điều khiển cho cảm biến. Chức năng đo được điền tự động.");
-        products.Cell("H1").CreateComment().AddText("Chọn SENSOR, SENSOR_GATEWAY, UAV, UAV_GATEWAY hoặc OTHER. SENSOR_GATEWAY cần BoardProfile.");
-        products.Cell("J1").CreateComment().AddText("ID trình điều khiển phần mềm đã phát hành cho cảm biến, có thể để trống.");
+        products.Cell("D1").CreateComment().AddText("Không bắt buộc. Chèn một ảnh PNG hoặc JPEG dạng Đặt trên ô, góc trên trái trong cột D cùng dòng SKU. Để trống để giữ ảnh hiện có.");
+        products.Cell("F1").CreateComment().AddText("Chọn mã trình điều khiển cho cảm biến. Chức năng đo được điền tự động.");
+        products.Cell("I1").CreateComment().AddText("Chọn SENSOR, SENSOR_GATEWAY, UAV, UAV_GATEWAY hoặc OTHER. SENSOR_GATEWAY cần BoardProfile.");
+        products.Cell("K1").CreateComment().AddText("ID trình điều khiển phần mềm đã phát hành cho cảm biến, có thể để trống.");
         serials.Cell("A1").CreateComment().AddText("Mỗi dòng một SKU và mã lô. Tối đa 500 thiết bị mỗi tệp. Hệ thống tự cấp serial khi xác nhận.");
         serials.Cell("E1").CreateComment().AddText("Ngày nhập dạng yyyy-MM-dd. Các dòng cùng ngày tạo một phiếu.");
         serials.Column(5).Style.NumberFormat.Format = "yyyy-mm-dd";
         serials.Column(3).Style.NumberFormat.Format = "0";
         products.Column(3).Width = 35;
-        products.Columns(5, 8).Width = 29;
+        products.Columns(4, 10).Width = 29;
 
         var options = InstallationHardwareCatalog.Options;
-        CatalogList(workbook, products, 12, "InventoryDrivers", options.Drivers.Select(x => x.Code), 5);
-        CatalogList(workbook, products, 13, "InventoryBoards", options.Boards.Select(x => x.Code), 9);
-        CatalogList(workbook, products, 14, "InventoryRoles", ["SENSOR", "SENSOR_GATEWAY", "UAV", "UAV_GATEWAY", "OTHER"], 8);
+        CatalogList(workbook, products, 12, "InventoryDrivers", options.Drivers.Select(x => x.Code), 6);
+        CatalogList(workbook, products, 13, "InventoryBoards", options.Boards.Select(x => x.Code), 10);
+        CatalogList(workbook, products, 14, "InventoryRoles", ["SENSOR", "SENSOR_GATEWAY", "UAV", "UAV_GATEWAY", "OTHER"], 9);
         for (var index = 0; index < options.Drivers.Count; index++)
         {
             var driver = options.Drivers[index];
@@ -48,9 +49,9 @@ internal static class InventoryThreeSheetWorkbook
         }
         workbook.DefinedNames.Add("InventoryDriverMeasurements", products.Range(1, 16, options.Drivers.Count, 17));
         products.Columns(12, 17).Hide();
-        products.Column(6).Style.NumberFormat.Format = "General";
+        products.Column(7).Style.NumberFormat.Format = "General";
         for (var row = 2; row <= MaxRows + 1; row++)
-            products.Cell(row, 6).FormulaA1 = MeasurementsFormula(row);
+            products.Cell(row, 7).FormulaA1 = MeasurementsFormula(row);
         workbook.DefinedNames.Add("InventoryCategoryCodes", categories.Range(2, 1, MaxRows + 1, 1));
         workbook.DefinedNames.Add("InventoryProductCodes", products.Range(2, 1, MaxRows + 1, 1));
         // References offer workbook selections while allowing an existing catalog code to be typed.
@@ -109,15 +110,17 @@ internal static class InventoryThreeSheetWorkbook
 
             var legacy = workbook.TryGetWorksheet(LegacySerials, out _);
             if (legacy) issues.Add(new(LegacySerials, 1, "Mẫu cũ", "Chỉ xem trước. Hãy chuyển sang mẫu Nhap_Kho theo số lượng để hệ thống tự cấp serial."));
-            var productSource = Rows(workbook, Products, legacy ? LegacyProductHeaders : ProductHeaders, issues).ToArray();
+            // Early quantity templates omitted the optional image column.
+            var compact = !legacy && workbook.TryGetWorksheet(Products, out var sheet) && Value(sheet.Cell("D1")) == CompactHeaders[3];
+            var productSource = Rows(workbook, Products, compact ? CompactHeaders : ProductHeaders, issues).ToArray();
             if (workbook.TryGetWorksheet(Products, out var productSheet))
             {
                 foreach (var picture in productSheet.Pictures)
                 {
                     var anchor = picture.TopLeftCell.Address;
-                    if (!legacy || anchor.ColumnNumber != 4 || anchor.RowNumber < 2 ||
+                    if (compact || anchor.ColumnNumber != 4 || anchor.RowNumber < 2 ||
                         string.IsNullOrEmpty(Value(productSheet.Cell(anchor.RowNumber, 1))))
-                        issues.Add(new(Products, anchor.RowNumber, LegacyProductHeaders[3], "Đặt ảnh ở cột D cùng dòng có SKU."));
+                        issues.Add(new(Products, anchor.RowNumber, ProductHeaders[3], "Đặt ảnh ở cột D cùng dòng có SKU."));
                 }
                 var pictures = productSheet.Pictures.Where(x => x.TopLeftCell.Address.ColumnNumber == 4)
                     .ToLookup(x => x.TopLeftCell.Address.RowNumber);
@@ -126,15 +129,15 @@ internal static class InventoryThreeSheetWorkbook
                     var line = row.RowNumber();
                     EvidenceImageData? image = null;
                     var attached = pictures[line].ToArray();
-                    if (legacy && (attached.Length > 1 || !row.Cell(4).IsEmpty()))
-                        issues.Add(new(Products, line, LegacyProductHeaders[3], "Ô hình ảnh chỉ hỗ trợ một ảnh PNG hoặc JPEG đặt trên ô."));
-                    else if (legacy && attached.Length == 1)
+                    if (!compact && (attached.Length > 1 || Value(row.Cell(4)) is { } text && !text.Equals("NULL", StringComparison.OrdinalIgnoreCase)))
+                        issues.Add(new(Products, line, ProductHeaders[3], "Ô hình ảnh chỉ hỗ trợ một ảnh PNG hoặc JPEG đặt trên ô."));
+                    else if (!compact && attached.Length == 1)
                     {
                         var bytes = attached[0].ImageStream.ToArray();
                         image = new(bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71 }) ? "image/png" : "image/jpeg",
                             Convert.ToBase64String(bytes));
                     }
-                    var shift = legacy ? 0 : 1; // The old product sheet had an image in column D.
+                    var shift = compact ? 1 : 0;
                     int? firmwareId = null;
                     if (Value(row.Cell(11 - shift)) is { Length: > 0 } rawFirmware)
                     {
@@ -194,7 +197,7 @@ internal static class InventoryThreeSheetWorkbook
             yield break;
         }
         var range = sheet.Range(1, 1, MaxRows + 1, headers.Length);
-        var legacyProducts = headers == LegacyProductHeaders && sheet.Cell(1, 11).IsEmpty();
+        var legacyProducts = headers == ProductHeaders && sheet.Cell(1, 11).IsEmpty();
         if (!Enumerable.Range(1, legacyProducts ? 10 : headers.Length).Select(index => Value(sheet.Cell(1, index))).SequenceEqual(legacyProducts ? headers.Take(10) : headers))
         {
             issues.Add(new(name, 1, "Tiêu đề", "Tên hoặc thứ tự cột không khớp tệp mẫu."));
@@ -205,7 +208,7 @@ internal static class InventoryThreeSheetWorkbook
         var outside = data.FirstOrDefault(x => x.Address.RowNumber > MaxRows + 1 || x.Address.ColumnNumber > headers.Length);
         if (outside is not null)
             issues.Add(new(name, outside.Address.RowNumber, outside.Address.ColumnLetter, "Ô nằm ngoài cấu trúc hoặc giới hạn 500 dòng của sheet."));
-        foreach (var index in range.CellsUsed().Where(cell => name != Products || !IsMeasurementsFormula(cell, headers == LegacyProductHeaders))
+        foreach (var index in range.CellsUsed().Where(cell => name != Products || !IsMeasurementsFormula(cell, headers != CompactHeaders))
                      .Select(cell => cell.Address.RowNumber).Where(row => row > 1).Distinct().Order())
         {
             var row = sheet.Row(index);
@@ -213,7 +216,7 @@ internal static class InventoryThreeSheetWorkbook
             {
                 var cell = row.Cell(column);
                 var identity = name == Serials ? column is 1 or 2 : name == LegacySerials ? column is 1 or 3 or 4 : column == 1 || name == Products && column == 2;
-                if (cell.HasFormula && (name != Products || !IsMeasurementsFormula(cell, headers == LegacyProductHeaders)) ||
+                if (cell.HasFormula && (name != Products || !IsMeasurementsFormula(cell, headers != CompactHeaders)) ||
                     !cell.IsEmpty() && identity && cell.DataType != XLDataType.Text)
                     issues.Add(new(name, index, headers[column - 1], "Dùng văn bản cho mã và không dùng công thức."));
             }
@@ -221,11 +224,11 @@ internal static class InventoryThreeSheetWorkbook
         }
     }
 
-    private static string MeasurementsFormula(int row, bool legacy = false) =>
-        $"IFERROR(VLOOKUP({(legacy ? "F" : "E")}{row},InventoryDriverMeasurements,2,FALSE),\"\")";
+    private static string MeasurementsFormula(int row, bool hasImageColumn = true) =>
+        $"IFERROR(VLOOKUP({(hasImageColumn ? "F" : "E")}{row},InventoryDriverMeasurements,2,FALSE),\"\")";
 
-    private static bool IsMeasurementsFormula(IXLCell cell, bool legacy) => cell.Address.ColumnNumber == (legacy ? 7 : 6) && cell.HasFormula &&
-        string.Equals(cell.FormulaA1, MeasurementsFormula(cell.Address.RowNumber, legacy), StringComparison.OrdinalIgnoreCase);
+    private static bool IsMeasurementsFormula(IXLCell cell, bool hasImageColumn) => cell.Address.ColumnNumber == (hasImageColumn ? 7 : 6) && cell.HasFormula &&
+        string.Equals(cell.FormulaA1, MeasurementsFormula(cell.Address.RowNumber, hasImageColumn), StringComparison.OrdinalIgnoreCase);
 
     private static string Key(IXLCell cell) => Value(cell)?.ToUpperInvariant() ?? "";
     private static string? Value(IXLCell cell, bool trim = true)

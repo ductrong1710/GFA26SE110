@@ -291,10 +291,10 @@ static async Task<string> PreparePublicInventoryWorkbookAsync(string directory, 
         products.Cell(row, 1).Value = sku;
         products.Cell(row, 2).Value = "PUBLIC-SENSORS";
         products.Cell(row, 3).Value = fixture.Title;
-        products.Cell(row, 7).Value = "Fixture " + fixture.Role;
-        products.Cell(row, 8).Value = fixture.Role;
-        if (fixture.Driver is not null) products.Cell(row, 5).Value = fixture.Driver;
-        if (fixture.Board is not null) products.Cell(row, 9).Value = fixture.Board;
+        products.Cell(row, 8).Value = "Fixture " + fixture.Role;
+        products.Cell(row, 9).Value = fixture.Role;
+        if (fixture.Driver is not null) products.Cell(row, 6).Value = fixture.Driver;
+        if (fixture.Board is not null) products.Cell(row, 10).Value = fixture.Board;
         serials.Cell(row, 1).Value = sku;
         serials.Cell(row, 2).Value = "LOT";
         serials.Cell(row, 3).Value = 2;

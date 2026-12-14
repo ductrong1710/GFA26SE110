@@ -77,17 +77,17 @@ public sealed class InventoryFirmwareDriverTests(ApiFactory factory)
             var categories = book.Worksheet("Danh_Muc");
             categories.Cell("A2").Value = "SENSORS"; categories.Cell("B2").Value = "Sensors";
             var sheet = book.Worksheet("San_Pham");
-            Assert.Equal("FirmwareDriverId", sheet.Cell("J1").GetString());
+            Assert.Equal("FirmwareDriverId", sheet.Cell("K1").GetString());
             sheet.Cell("A2").Value = sku; sheet.Cell("B2").Value = "SENSORS";
-            sheet.Cell("C2").Value = "Excel sensor"; sheet.Cell("E2").Value = "DHT11";
-            sheet.Cell("H2").Value = "SENSOR"; sheet.Cell("J2").Value = mismatch ? int.MaxValue : id;
+            sheet.Cell("C2").Value = "Excel sensor"; sheet.Cell("F2").Value = "DHT11";
+            sheet.Cell("I2").Value = "SENSOR"; sheet.Cell("K2").Value = mismatch ? int.MaxValue : id;
             var stock = book.Worksheet("Nhap_Kho");
             stock.Cell("A2").Value = sku;
             stock.Cell("B2").Value = "L1";
             stock.Cell("C2").Value = 2;
             stock.Cell("D2").Value = 1000;
             stock.Cell("E2").Value = DateTime.UtcNow.Date;
-            if (previous) sheet.Cell("J2").Clear();
+            if (previous) sheet.Cell("K2").Clear();
             using var output = new MemoryStream(); book.SaveAs(output); return output.ToArray();
         }
         async Task<HttpResponseMessage> Upload(byte[] bytes, bool preview)

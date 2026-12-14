@@ -44,19 +44,19 @@ public sealed class InventoryApiTests(ApiFactory factory)
             using var workbook = new XLWorkbook(new MemoryStream(template));
             Product(workbook, 2, soilSku, "Soil moisture", "SOIL_MOISTURE");
             var productsSheet = workbook.Worksheet("San_Pham");
-            Assert.Equal("soil_moisture", productsSheet.Cell("F2").GetString());
+            Assert.Equal("soil_moisture", productsSheet.Cell("G2").GetString());
             var driverRange = Assert.Single(workbook.DefinedNames.Single(x => x.Name == "InventoryDrivers").Ranges);
             Assert.Contains(driverRange.Cells(), cell => cell.GetString() == "SOIL_MOISTURE");
             Assert.DoesNotContain(driverRange.Cells(), cell => cell.GetString() == "SOIL_MOISTURE_ANALOG");
             if (measurement is not null)
-                productsSheet.Cell("F2").Value = measurement;
+                productsSheet.Cell("G2").Value = measurement;
             else
             {
                 var catalogRow = Assert.Single(productsSheet.Column("P").CellsUsed(),
                     cell => cell.GetString() == "SOIL_MOISTURE").Address.RowNumber;
                 productsSheet.Cell(catalogRow, 17).Value = "air_temperature";
             }
-            if (legacy) productsSheet.Cell("E2").Value = "SOIL_MOISTURE_ANALOG";
+            if (legacy) productsSheet.Cell("F2").Value = "SOIL_MOISTURE_ANALOG";
             StockRow(workbook, 2, soilSku);
             using var stream = new MemoryStream();
             workbook.SaveAs(stream);
@@ -178,11 +178,12 @@ public sealed class InventoryApiTests(ApiFactory factory)
             book => book.Worksheet("Nhap_Kho").Cell("E3").Value = "2099-01-01",
             book => book.Worksheet("Nhap_Kho").Cell("A3").Value = "MISSING-SKU",
             book => book.Worksheet("San_Pham").Cell("B2").Value = "MISSING-CATEGORY",
-            book => book.Worksheet("San_Pham").Cell("E2").Value = "INVALID-DRIVER",
-            book => book.Worksheet("San_Pham").Cell("I2").Value = "INVALID-BOARD",
-            book => book.Worksheet("San_Pham").Cell("K2").Value = "extra",
+            book => book.Worksheet("San_Pham").Cell("F2").Value = "INVALID-DRIVER",
+            book => book.Worksheet("San_Pham").Cell("J2").Value = "INVALID-BOARD",
+            book => book.Worksheet("San_Pham").Cell("D2").Value = "https://example.test/image.png",
+            book => book.Worksheet("San_Pham").Cell("O2").Value = "extra",
             book => book.Worksheet("Nhap_Kho").Cell("D3").FormulaA1 = "1+1",
-            book => book.Worksheet("San_Pham").Cell("F2").FormulaA1 = "\"air_temperature\"",
+            book => book.Worksheet("San_Pham").Cell("G2").FormulaA1 = "\"air_temperature\"",
             book => book.Worksheet("San_Pham").Delete(),
             book => Product(book, 3, sku, "SKU trùng")
         ];
@@ -201,8 +202,18 @@ public sealed class InventoryApiTests(ApiFactory factory)
             Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
             Assert.Equal(JsonValueKind.Undefined, (await FindType()).ValueKind);
         }
-        var valid = Workbook();
-        await Data(await Upload(valid, preview: true));
+        var valid = Workbook(book =>
+        {
+            var products = book.Worksheet("San_Pham");
+            Assert.Equal("Hình ảnh", products.Cell("D1").GetString());
+            Assert.Contains("InventoryDrivers", products.Cell("F2").GetDataValidation().Value);
+            Assert.Contains("InventoryBoards", products.Cell("J2").GetDataValidation().Value);
+            using var image = new MemoryStream(Convert.FromBase64String(Png));
+            products.AddPicture(image).MoveTo(products.Cell("D2"));
+        });
+        var withImage = await Data(await Upload(valid, preview: true));
+        Assert.Empty(withImage.GetProperty("issues").EnumerateArray());
+        Assert.Equal(Png, withImage.GetProperty("products")[0].GetProperty("image").GetProperty("dataBase64").GetString());
         Assert.Equal(JsonValueKind.Undefined, (await FindType()).ValueKind);
         var stale = Workbook(book =>
         {
@@ -234,7 +245,9 @@ public sealed class InventoryApiTests(ApiFactory factory)
             book.Worksheet("Nhap_Kho").Cell("E3").Value = "2026-01-02";
         });
         Assert.Equal(2, (await Data(await Upload(mixed))).GetProperty("receipts").GetArrayLength());
-        Assert.Equal(3, (await FindType()).GetProperty("total").GetInt32());
+        var restocked = await FindType();
+        Assert.Equal(3, restocked.GetProperty("total").GetInt32());
+        Assert.Equal(Convert.FromBase64String(Png), await admin.GetByteArrayAsync(Root + $"/products/{restocked.GetProperty("id").GetInt32()}/image"));
         var catalog = await Data(await admin.GetAsync(Root + "/products"));
         var added = Assert.Single(catalog.EnumerateArray(), row => row.GetProperty("sku").GetString() == newSku);
         Assert.Equal(1, added.GetProperty("total").GetInt32());
@@ -329,7 +342,7 @@ public sealed class InventoryApiTests(ApiFactory factory)
         Assert.NotNull(workbook.DefinedNames.SingleOrDefault(x => x.Name == "InventoryBoards"));
         Assert.Equal("@", workbook.Worksheet("Nhap_Kho").Cell("B2").Style.NumberFormat.Format);
         Product(workbook, 3, sku.ToUpperInvariant(), "Monitor", null, "OTHER", specifications: "Dải đo kiểm thử");
-        workbook.Worksheet("San_Pham").Cell("F3").Value = "Độ pH đất; Nhiệt độ đất";
+        workbook.Worksheet("San_Pham").Cell("G3").Value = "Độ pH đất; Nhiệt độ đất";
         StockRow(workbook, 3, sku, 25000);
         using var image = new MemoryStream(Convert.FromBase64String(Png));
         using var stream = new MemoryStream();
@@ -424,9 +437,9 @@ public sealed class InventoryApiTests(ApiFactory factory)
         product.Cell(row, 1).Value = sku;
         product.Cell(row, 2).Value = category.Cell(categoryRow, 1).GetString();
         product.Cell(row, 3).Value = title;
-        if (driver is not null) product.Cell(row, 5).Value = driver;
-        product.Cell(row, 7).Value = specifications;
-        product.Cell(row, 8).Value = role;
+        if (driver is not null) product.Cell(row, 6).Value = driver;
+        product.Cell(row, 8).Value = specifications;
+        product.Cell(row, 9).Value = role;
     }
 
     private static void StockRow(XLWorkbook workbook, int row, string sku, int? price = null)
