@@ -272,16 +272,15 @@
 .zone-placement .zone-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .zone-placement p[role="alert"] { color: #a53920; }
 .zone-placement p[role="status"] { color: var(--ui-primary); }
-.zone-preview-key { width: 14px; height: 14px; border-radius: 50%; border: 2px dashed #245b91; }
+.zone-preview-key { width: 14px; height: 14px; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 0 1px #183a53; }
 .zone-placement .placement-handle {
-  background: #245b91;
+  background: var(--placement-color);
   border: 3px solid white;
   border-radius: 50%;
   box-shadow: 0 0 0 2px #183a53, 0 2px 6px #0005;
   touch-action: none;
 }
-.zone-placement .placement-handle.is-outside { background: #b63828; }
-.zone-placement .zone-preview-key { border: 2px solid white; background: #245b91; box-shadow: 0 0 0 1px #183a53; }
+.zone-placement .placement-handle.is-outside { box-shadow: 0 0 0 3px #b63828, 0 2px 6px #0005; }
 .zone-placement .installation-overview-layout > section { grid-column: 1 / -1; max-height: none; }
 @container (min-width: 860px) {
   .zone-placement .installation-overview-layout:has(form) { grid-template-columns: minmax(0, 3fr) minmax(360px, 2fr); }

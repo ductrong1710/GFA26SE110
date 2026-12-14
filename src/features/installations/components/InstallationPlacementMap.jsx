@@ -11,7 +11,8 @@ const readingValue = reading => reading.value == null ? 'Chưa có số đo'
   : new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 }).format(reading.value) + (reading.unit ? ' ' + reading.unit : '')
 const sensorReadings = device => device.latestReadings?.length ? device.latestReadings : device.readings ?? []
 
-export default function InstallationPlacementMap({ view, selectedZone, installedOnly = false, preview, onPick, outside, gps, locate, children }) {
+export default function InstallationPlacementMap({ view, selectedZone, installedOnly = false, preview, previewDevice, onPick, outside, gps, locate, children }) {
+  const previewColor = previewDevice ? sensorColor(previewDevice) : '#245b91'
   const [activeSerial, setActiveSerial] = useState(null)
   const [preferredLayer, setPreferredLayer] = useState('actual')
   const { surveyGeometry: survey, farmBoundary, zones, devices } = view
@@ -21,6 +22,7 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
   const describe = row => ({
     id: installedOnly ? row.serialId : undefined,
     sku: row.sku, typeId: row.typeId, deploymentRole: row.deploymentRole,
+    model: row.model, driverCode: row.driverCode, role: row.role, sensorType: row.sensorType, sensorTypeId: row.sensorTypeId,
     latitude: row.latitude,
     longitude: row.longitude,
     name: row.name,
@@ -75,7 +77,8 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
         <span className="installation-map-swatch installation-map-swatch--survey" /> Ranh giới AE
       </li>}
       {installedOnly && mode === 'both' && paired && <li><span className="installation-difference-key" />Phần chênh lệch</li>}
-      {preview && <li><span className="zone-preview-key" style={{ backgroundColor: outside ? '#b63828' : undefined }} /> Vị trí đang chọn</li>}
+      {preview && <li><span className="zone-preview-key" style={{ backgroundColor: previewColor }} />
+        {previewDevice ? sensorType(previewDevice) + ' · Đang chọn' : 'Vị trí đang chọn'}</li>}
       {mode !== 'survey' && farmBoundary && <li><span className="installation-map-swatch installation-map-swatch--boundary" style={{ color: farmColor }} />Nông trại</li>}
       {mode !== 'survey' && visibleZones.filter(zone => zone.boundary).map(zone => <li key={zone.id}>
         <span className="installation-map-swatch installation-map-swatch--boundary" style={{ color: zoneColor(zone) }} />{zone.name}
@@ -95,7 +98,7 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
       {legend}
       <span role="status">{installed.length ? installed.length + ' thiết bị đã xác nhận vị trí' : 'Chưa có thiết bị đã xác nhận vị trí'}</span>
     </div>
-    <div className="installation-overview-layout" data-layer={mode}>
+    <div className="installation-overview-layout" data-layer={mode} style={{ '--placement-color': previewColor }}>
       <FarmZoneMap {...map} recenterToFarm acceptance activePointId={activeDevice?.serialId} onPointSelect={setActiveSerial}
         locationEditor={onPick || preview ? { preview, onPick, outside, gps, locate } : undefined} livePointDetails={livePointDetails} />
       {children}

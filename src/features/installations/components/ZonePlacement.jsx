@@ -179,7 +179,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   }
 
   return <InstallationPlacementMap view={view} selectedZone={String(zone.id)} installedOnly
-    gps={gps} locate={editable && !entered ? locate : undefined}
+    previewDevice={device} gps={gps} locate={editable && !entered ? locate : undefined}
     preview={valid ? point : null} onPick={editable ? pickPoint : undefined} outside={valid && !inside}>
     <form onSubmit={save}>
       <fieldset disabled={pending} className="installation-device-inspector">

@@ -38,7 +38,7 @@ export function sensorType(node) {
 export function sensorColor(node) {
   const type = sensorType(node)
   switch (type) {
-    case 'Sensor Gateway': return '#45547c'
+    case 'Sensor Gateway': return '#d89716'
     case 'DHT11': return '#bd3e63'
     case 'DHT22': return '#883d99'
     case 'Độ ẩm đất': return '#00776d'
