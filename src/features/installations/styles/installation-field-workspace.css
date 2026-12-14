@@ -226,6 +226,15 @@
 
 .installation-overview { container-type: inline-size; }
 .zone-placement form { min-width: 0; }
+.gateway-connections { min-width: 0; display: grid; gap: 8px; font-size: 14px; }
+.gateway-connections ul { padding: 0; list-style: none; border: 1px solid var(--ui-border); border-radius: 10px; background: white; overflow: auto; max-height: 300px; }
+.gateway-connections li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 12px; }
+.gateway-connections li + li { border-top: 1px solid var(--ui-border); }
+.gateway-connections li[aria-current="true"] { background: #e5f4eb; }
+.gateway-connections li > span { width: 10px; height: 10px; border-radius: 50%; }
+.gateway-connections small { display: block; color: var(--ui-muted); font-size: 12px; margin: 2px 0; }
+.gateway-connections b { color: #146647; font-size: 12px; }
+.gateway-connections .app-ui-button { font-size: 13px; padding: 6px 10px; }
 .zone-saved-location { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .zone-saved-location p { overflow-wrap: anywhere; }
 .zone-saved-location a {

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspacePage } from '../src/features/installations/pages/InstallationJobsPage'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
@@ -32,8 +32,8 @@ it('opens a separate placement page from the overview and returns to the selecte
     </Routes>
   </MemoryRouter>)
   const filter = await screen.findByRole('combobox', { name: 'Phạm vi hiển thị' })
+  await waitFor(() => expect(document.querySelector('.installation-measured-outline')).toBeTruthy())
   const outline = document.querySelector('.installation-measured-outline')
-  expect(outline).toBeTruthy()
   expect(outline.closest('[data-layer="actual"]')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Đối chiếu' }))
   expect(outline.closest('[data-layer="both"]')).toBeTruthy()
@@ -108,7 +108,7 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   pick(select, '5')
   expect(screen.queryByRole('link', { name: /Chỉ đường bằng Google Maps/ })).toBeNull()
   expect(screen.getByLabelText('Cảm biến cần thay').closest('.placement-picker').textContent).toContain('SN-1')
-  pick(select, '7')
+  fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa SN-7' }))
   screen.getByText('Chỉnh sửa kết nối cảm biến')
   const update = screen.getByRole('button', { name: 'Cập nhật kết nối' })
   await screen.findByRole('option', { name: 'D1' })
@@ -147,6 +147,36 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   expect(request.mock.calls.filter(([, options]) => options?.method === 'PUT').map(([, options]) => options.body))
     .toEqual([expect.objectContaining({ expectedRevision: 10, latitude: 10.1, longitude: 106.3, notes: '', rawGpsLatitude: undefined, functionalCheck: false }),
       expect.objectContaining({ expectedRevision: 11, notes: 'Giữ lại', wiring: [other, { sensorSerialId: 1, gatewaySerialId: 2, pin: 'D2' }] })])
+})
+
+it('shows only the selected gateway connections and allows direct editing after installation', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const shape = { confirmedOnSite: true, boundary: { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [107, 11], [106, 10]]] } }
+  const view = {
+    zones: [{ id: 1, name: 'Zone A' }], actualGeometry: { farm: shape, zones: [{ zoneId: 1, shape }] },
+    devices: [1, 2, 3, 4, 5].map(id => ({ serialId: id, serial: 'SN-' + id, zoneId: 1, lineId: id,
+      deploymentRole: id < 3 ? 'SENSOR_GATEWAY' : 'SENSOR', positionConfirmed: true,
+      latitude: 10.1, longitude: 106.5, name: 'Thiết bị ' + id })),
+    wiring: [3, 4, 5].map(id => ({ gatewaySerialId: id === 5 ? 2 : 1, sensorSerialId: id, pin: 'D' + id })),
+  }
+  vi.spyOn(api, 'request').mockResolvedValue({ drivers: [], boards: [] })
+  render(<ZonePlacement view={view} workspaceLink="/workspace" />)
+  const gateway = screen.getByRole('combobox', { name: 'Sensor Gateway' })
+  const chooseGateway = serial => {
+    fireEvent.mouseDown(gateway)
+    const popup = document.getElementById(gateway.getAttribute('aria-controls')).parentElement
+    fireEvent.click([...popup.querySelectorAll('.placement-serial')].find(el => el.textContent === serial))
+  }
+  chooseGateway('SN-1')
+  expect(screen.queryByRole('combobox', { name: 'Cảm biến' })).toBeNull()
+  screen.getByRole('button', { name: 'Chỉnh sửa SN-3' })
+  expect(screen.queryByRole('button', { name: 'Chỉnh sửa SN-5' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa SN-4' }))
+  screen.getByText('Chỉnh sửa kết nối cảm biến')
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy chỉnh sửa SN-4' }))
+  chooseGateway('SN-2')
+  screen.getByRole('button', { name: 'Chỉnh sửa SN-5' })
+  expect(screen.queryByRole('button', { name: 'Chỉnh sửa SN-4' })).toBeNull()
 })
 
 it('prioritizes pending manual checks and returns to the first one from the checklist', async () => {

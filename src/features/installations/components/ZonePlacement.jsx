@@ -8,6 +8,7 @@ import { findInstallationDriver, useInstallationHardware } from '../api/installa
 import { button, primary } from '../constants/fieldWork'
 import InstallationPlacementMap from './InstallationPlacementMap'
 import PlacementDeviceSelect from './PlacementDeviceSelect'
+import { sensorColor } from '../../../shared/utils/mapColors'
 
 const confirmed = shape => shape?.confirmedOnSite ? shape.boundary : null
 
@@ -76,13 +77,16 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
     return !link || link.gatewaySerialId === gateway?.serialId
   }).sort((a, b) => (sensorStatus(a)?.order ?? 3) - (sensorStatus(b)?.order ?? 3))
   const installedCount = sensors.filter(row => sensorStatus(row)?.tone === 'done').length
+  const connected = sensorOptions.filter(row => sensorStatus(row)?.tone === 'done')
+  const remaining = sensorOptions.some(row => row.lineId != null && sensorStatus(row)?.tone !== 'done')
+  const spareOptions = sensorOptions.filter(row => row.lineId == null)
   const sensor = gateway?.positionConfirmed && sensorOptions.find(row => String(row.serialId) === sensorId)
   const device = sensorId ? sensor : gateway
   const spare = device && device.lineId == null
   const targets = spare ? (sensor ? sensors : gateways).filter(row => row.typeId === device.typeId && replaceable(row)) : []
   const target = targets.length === 1 ? targets[0] : targets.find(row => String(row.serialId) === targetId)
   const serial = spare ? target?.serialId : device?.serialId
-  const catalog = useInstallationHardware(!!sensor && !spare)
+  const catalog = useInstallationHardware(!!gateway?.positionConfirmed)
   const driver = findInstallationDriver(catalog.data?.drivers, sensor?.driverCode)
   const board = catalog.data?.boards?.find(row => row.code === gateway?.sensorBoardCode)
   const soil = driver?.code === 'SOIL_MOISTURE' || driver?.code === 'SOIL_MOISTURE_ANALOG'
@@ -208,9 +212,34 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
         <PlacementDeviceSelect title="Sensor Gateway" value={gatewayId} devices={gatewayOptions}
           disabled={pending} onChange={id => choose(id)} />
         {!gateways.length && <p>Chưa có Sensor Gateway được cấp cho khu vực này.</p>}
-        {gateway?.positionConfirmed && <PlacementDeviceSelect title="Cảm biến" placeholder="Chọn cảm biến"
+        {gateway?.positionConfirmed && connected.length > 0 && <section className="gateway-connections">
+          <strong>Cảm biến đã kết nối ({connected.length})</strong>
+          <ul>
+            {connected.map(row => {
+              const pin = connections.get(row.serialId).pin
+              const editing = row.serialId === sensor?.serialId
+              return <li key={row.serialId} aria-current={editing}>
+                <span style={{ backgroundColor: sensorColor(row) }} />
+                <div><strong>{row.serial}</strong><small>{row.name}</small>
+                  <b>{board?.pins.find(item => item.code === pin)?.label ?? pin}</b>
+                </div>
+                <button type="button" className={button} aria-label={(editing ? 'Hủy chỉnh sửa ' : 'Chỉnh sửa ') + row.serial}
+                  onClick={() => editing ? choose(gatewayId) : choose(String(row.serialId), true)}>
+                  {editing ? 'Hủy' : 'Chỉnh sửa'}
+                </button>
+              </li>
+            })}
+          </ul>
+        </section>}
+        {gateway?.positionConfirmed && remaining && <PlacementDeviceSelect title="Cảm biến" placeholder="Chọn cảm biến"
           optionStatus={sensorStatus} summary={zone.name + ' · Đã lắp ' + installedCount + '/' + sensors.length}
           value={sensorId} devices={sensorOptions} disabled={pending} onChange={id => choose(id, true)} />}
+        {gateway?.positionConfirmed && !remaining && !savedPin && spareOptions.length > 0 &&
+          <details open={spare || undefined}>
+            <summary>Thay cảm biến dự phòng</summary>
+            <PlacementDeviceSelect title="Cảm biến dự phòng" value={sensorId} devices={spareOptions}
+              disabled={pending} onChange={id => choose(id, true)} />
+          </details>}
         {spare && <PlacementDeviceSelect title={sensor ? 'Cảm biến cần thay' : 'Gateway cần thay'}
           placeholder="Chọn thiết bị chính" value={target?.serialId} devices={targets}
           disabled={pending} onChange={setTargetId} required={targets.length === 1} />}
