@@ -38,8 +38,9 @@ it('groups lines by SKU, rejects fractional or negative extras and sends no seri
 it('requires explicit pickup confirmation on allocated codes', () => {
   const send = vi.spyOn(api, 'request').mockResolvedValue({})
   render(<AllocationPanel view={{ ...view, canRequestQuantities: false, canReceiveEquipment: true,
-    serialEntryOpensAt: '2026-12-14T08:00:00Z', report: { status: 'Allocated', id: 5,
+    automaticAllocation: true, serialEntryOpensAt: '2099-12-14T08:00:00Z', report: { status: 'Allocated', id: 5,
       entries: [{ typeId: 8, proposalLineId: 10, serials: ['A', 'B'] }] } }} path="/stock" onSaved={vi.fn()} />)
+  expect(screen.getByText(/Giờ nhận dự kiến/)).toBeTruthy()
   const receive = screen.getByText('Xác nhận đã nhận thiết bị')
   expect(receive.disabled).toBe(true)
   fireEvent.click(screen.getByRole('checkbox'))
@@ -106,10 +107,10 @@ it.each([0, 2])('checks availability before admin review with %i spares', async 
 it('shows the pickup gate, internal codes and discrepancy action without picking new serials', async () => {
   const send = vi.spyOn(api, 'request').mockResolvedValue({})
   render(<AllocationPanel view={{ ...view, canRequestQuantities: false, canReceiveEquipment: false,
-    equipmentPickupBlockedReason: 'Chưa đến giờ nhận', serialEntryOpensAt: '2030-01-01T01:00:00Z',
+    equipmentPickupBlockedReason: 'Cần xác nhận về trụ sở sau chuyến trước.', serialEntryOpensAt: '2030-01-01T01:00:00Z',
     report: { status: 'Allocated', id: 4, entries: [{ typeId: 8, proposalLineId: 10, serials: ['A', 'B'] },
       { typeId: 8, proposalLineId: null, serials: ['C'] }] } }} path="/stock" onSaved={vi.fn()} />)
-  expect(screen.getByText('Chưa đến giờ nhận')).toBeTruthy()
+  expect(screen.getByText('Cần xác nhận về trụ sở sau chuyến trước.')).toBeTruthy()
   expect(screen.getByText('C')).toBeTruthy()
   expect(screen.getByRole('checkbox').disabled).toBe(true)
   expect(screen.getByText('Xác nhận đã nhận thiết bị').disabled).toBe(true)

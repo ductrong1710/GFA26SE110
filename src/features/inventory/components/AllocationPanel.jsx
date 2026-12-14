@@ -128,7 +128,7 @@ export default function AllocationPanel({ view, path, onSaved, offline }) {
     {view.receivedAt && <Alert type="success" title={'Đã nhận thiết bị lúc ' + time(view.receivedAt) +
       (view.jobStatus === 'READY_TO_TRAVEL' ? ' · Đã xuất kho. Kiểm tra lịch công tác trước khi khởi hành.' : '')} />}
     {report?.status === 'Allocated' && <>
-      <div>Cần nhận <strong>{summary.total} thiết bị</strong> · Được nhận từ <strong>{time(view.serialEntryOpensAt)}</strong>. Với cảm biến không có tem, đối chiếu loại, số lượng và tình trạng.</div>
+      <div>Cần nhận <strong>{summary.total} thiết bị</strong>{view.serialEntryOpensAt && <> · Giờ nhận dự kiến <strong>{time(view.serialEntryOpensAt)}</strong></>}. Với cảm biến không có tem, đối chiếu loại, số lượng và tình trạng.</div>
       {!view.canReceiveEquipment && !view.automaticAllocation && <Alert type="info" title={view.equipmentPickupBlockedReason} />}
       <Checkbox checked={checked} disabled={disabled || !view.canReceiveEquipment || Boolean(serial || reason)}
         onChange={e => setChecked(e.target.checked)}>Tôi đã nhận đủ thiết bị đúng loại và tình trạng.</Checkbox>
