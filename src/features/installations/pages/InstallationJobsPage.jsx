@@ -203,7 +203,6 @@ function InstallationJobDetail({ jobId }) {
   const technician = selected?.technicianName?.trim() || (selected?.technicianId ? '#' + selected.technicianId : 'Chưa có thông tin kỹ thuật viên')
   const overviewError = !validJobId ? { message: 'Mã công việc lắp đặt không hợp lệ.' }
     : query.error ?? (!query.loading && !selected ? { message: 'Không tìm thấy công việc lắp đặt.' } : null)
-  const progress = paidJob && <InstallationProgress current={currentStep} viewing={viewingStep} onSelect={selectStep} />
   return <><Breadcrumb parents={[{ to: jobRoute + (listParams.size ? '?' + listParams : ''), label: 'Công việc lắp đặt' }]} current="Chi tiết" />
     {(!selected || !showOverview) && <PageHeader className={fieldSection ? 'installation-job-heading' : undefined} title={selected ? 'Công việc lắp đặt #' + selected.id : 'Chi tiết công việc lắp đặt'}
       description={selected && !fieldSection ? <>{farm} · Kỹ thuật viên: {technician}</> : undefined} actions={selected && <>
@@ -213,7 +212,7 @@ function InstallationJobDetail({ jobId }) {
     {query.loading ? <div role="status" aria-label="Đang tải nhiệm vụ"><Skeleton active /></div>
       : <ApiState vietnamese error={overviewError} reload={validJobId ? query.reload : undefined} />}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {!waiting && progress}
+    {paidJob && <InstallationProgress current={currentStep} viewing={viewingStep} onSelect={selectStep} />}
     {paidJob && selected.progress && <div className="installation-direction">
       <strong>{selected.progress.responsible} · {selected.progress.instruction}</strong>
       {viewingStep !== currentStep && <button type="button" className="app-ui-button" onClick={() => selectStep(currentStep)}>Về bước hiện tại</button>}
@@ -243,7 +242,6 @@ function InstallationJobDetail({ jobId }) {
       {!paidJob && can(P.INSTALLATIONS_WORK) && selected.technicianId === user?.id && ['IN_PROGRESS', 'REWORK'].includes(selected.status) && <InstallationReportForm key={`report:${selected.id}:${selected.revision}`} job={selected} onSaved={query.reload} />}
       {can(P.RENTALS_MANAGE) && selected.status === 'APPROVED' && <p><Link to="/app/rental-contracts">Mở hợp đồng thuê</Link> để xác nhận ngày bắt đầu.</p>}
     </InstallationAssignmentOverview>}
-    {waiting && progress}
     {(showStock || (!paidJob && technicianCanWork && ['ACCEPTED', 'STOCK_REVIEW', 'READY_TO_TRAVEL'].includes(selected?.status))) &&
       <StockPreparation job={selected} paidJob={paidJob}
       onChanged={fresh => setSelected({ ...selected, progress: undefined, status: fresh.jobStatus, revision: fresh.jobRevision })} />}
