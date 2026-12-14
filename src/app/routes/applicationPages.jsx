@@ -10,6 +10,7 @@ import { ConsultationDetailPage } from '../../features/consultations/pages/Consu
 import { OwnerConsultationsPage, OwnerConsultationDetail, NewGardenConsultation } from '../../features/consultations/pages/OwnerConsultationsPage'
 import ConsultationSurveyPage from '../../features/consultations/pages/ConsultationSurveyPage'
 import InstallationRequestsPage, { InstallationRequestDetailPage, LegacyInstallationDossiersPage, PaidInstallationRequestPage } from '../../features/installations/pages/InstallationRequestsPage'
+import StockDiscrepancyPage from '../../features/inventory/pages/StockDiscrepancyPage'
 import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspacePage } from '../../features/installations/pages/InstallationJobsPage'
 import StockRequestsPage, { StockRequestDetailPage } from '../../features/inventory/pages/StockRequestsPage'
 import DeviceIncidentsPage from '../../features/incidents/pages/DeviceIncidentsPage'
@@ -79,6 +80,7 @@ const applicationPages = {
   'device-incidents': <DeviceIncidentsPage />,
   'rental-contracts': <RentalContractsPage />,
   'installation-jobs': <InstallationJobsPage />,
+  'installation-jobs/:jobId/stock-requests/:reportId/discrepancy': <StockDiscrepancyPage />,
   'installation-jobs/:jobId': <InstallationJobDetailPage />,
   'installation-jobs/:jobId/field-workspace': <InstallationWorkspacePage />,
   'inventory/stock-requests': <StockRequestsPage />,

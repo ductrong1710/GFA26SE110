@@ -24,6 +24,7 @@ export const appRoutes = [
   { path: 'system/contract-terms', title: 'Điều khoản hợp đồng', permissions: [P.USERS_MANAGE] },
   { path: 'installation-jobs', title: 'Công việc lắp đặt', permissions: [P.INSTALLATION_JOBS_VIEW] },
   { path: 'installation-jobs/:jobId', title: 'Chi tiết công việc lắp đặt', permissions: [P.INSTALLATION_JOBS_VIEW] },
+  { path: 'installation-jobs/:jobId/stock-requests/:reportId/discrepancy', title: 'Báo thiếu hoặc hỏng tại kho', permissions: [P.INSTALLATIONS_WORK] },
   { path: 'installation-jobs/:jobId/field-workspace', title: 'Khảo sát và thiết kế lắp đặt', permissions: [P.INSTALLATIONS_WORK] },
   { path: 'installation-jobs/:jobId/devices/:serialId/placement', title: 'Xác nhận vị trí lắp đặt', permissions: [P.INSTALLATIONS_WORK] },
   { path: 'installation-jobs/:jobId/acceptance', title: 'Nghiệm thu lắp đặt', permissions: [P.INSTALLATION_ACCEPTANCE_VIEW] },

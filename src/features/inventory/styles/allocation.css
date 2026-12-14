@@ -53,3 +53,18 @@
   .allocation-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .allocation-review .allocation-actions .app-ui-button { flex: 1 1 0; min-width: 0; padding-inline: 6px; line-height: 1.4; }
 }
+
+.pickup-report-link.app-ui-button { justify-self: end; color: #fff; background: #176346; border-color: #176346; }
+.pickup-report-link.app-ui-button:hover { color: #fff; background: #114b35; border-color: #114b35; }
+.pickup-issues { white-space: pre-line; overflow-wrap: anywhere; }
+.pickup-form { display: grid; gap: 20px; min-width: 0; }
+.pickup-form p { margin: 6px 0 0; color: #566961; }
+.pickup-form h3 { margin: 0; background: #eff5f2; padding: 11px 14px; font-size: 15px; border-radius: 8px; }
+.pickup-row { display: grid; grid-template-columns: minmax(210px, 1fr) auto minmax(240px, 1.4fr); align-items: center; gap: 12px; padding: 14px; border-bottom: 1px solid var(--ui-border); overflow-wrap: anywhere; }
+.pickup-row[data-selected=true] { background: #f7fbf9; }
+.pickup-form footer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pickup-form footer strong { margin-right: auto; color: var(--ui-primary); }
+@media (max-width: 1040px) {
+  .pickup-row { grid-template-columns: minmax(0, 1fr); }
+  .pickup-form footer strong { width: 100%; }
+}

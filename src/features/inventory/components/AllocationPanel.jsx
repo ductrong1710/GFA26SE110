@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Alert, Button, Checkbox, Form, Input, Select, Table } from 'antd'
+import { Link } from 'react-router-dom'
+import { Alert, Button, Checkbox, Table } from 'antd'
 import { api } from '../../../shared/api'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import CatalogProductImage from './CatalogProductImage'
@@ -85,8 +86,6 @@ export default function AllocationPanel({ view, path, onSaved, offline }) {
     if (valid) setAmounts(old => ({ ...old, [id]: value === '' ? '' : Number(value) }))
   }
   const [checked, setChecked] = useState(false)
-  const [serial, setSerial] = useState()
-  const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const { report } = view
@@ -124,27 +123,18 @@ export default function AllocationPanel({ view, path, onSaved, offline }) {
     </>}
     {!editing && !report && !view.automaticAllocation && <p>{view.quantityRequestBlockedReason}</p>}
     {view.serialEntryOpensAt && report?.status === 'PickupBlocked' && <p>Giờ nhận dự kiến {time(view.serialEntryOpensAt)}</p>}
-    {view.pickupIssue && <Alert type="warning" title={view.pickupIssue} />}
+    {view.pickupIssue && <Alert type="warning" title={<span className="pickup-issues">{view.pickupIssue}</span>} />}
     {view.receivedAt && <Alert type="success" title={'Đã nhận thiết bị lúc ' + time(view.receivedAt) +
       (view.jobStatus === 'READY_TO_TRAVEL' ? ' · Đã xuất kho. Kiểm tra lịch công tác trước khi khởi hành.' : '')} />}
     {report?.status === 'Allocated' && <>
       <div>Cần nhận <strong>{summary.total} thiết bị</strong>{view.serialEntryOpensAt && <> · Giờ nhận dự kiến <strong>{time(view.serialEntryOpensAt)}</strong></>}. Với cảm biến không có tem, đối chiếu loại, số lượng và tình trạng.</div>
       {!view.canReceiveEquipment && !view.automaticAllocation && <Alert type="info" title={view.equipmentPickupBlockedReason} />}
-      <Checkbox checked={checked} disabled={disabled || !view.canReceiveEquipment || Boolean(serial || reason)}
+      <Checkbox checked={checked} disabled={disabled || !view.canReceiveEquipment}
         onChange={e => setChecked(e.target.checked)}>Tôi đã nhận đủ thiết bị đúng loại và tình trạng.</Checkbox>
-      <button className={primary} disabled={disabled || !view.canReceiveEquipment || !checked || Boolean(serial || reason)}
+      <button className={primary} disabled={disabled || !view.canReceiveEquipment || !checked}
         onClick={() => send('/receive', { reportId: report.id, receivedInFull: true })}>Xác nhận đã nhận thiết bị</button>
-      <details><summary>Báo thiếu hoặc hỏng tại kho</summary>
-        <Form layout="vertical" component="div">
-          <Form.Item label="Mã nội bộ cần đối soát"><Select aria-label="Mã nội bộ cần đối soát" allowClear showSearch value={serial}
-            onChange={value => { setSerial(value); setChecked(false) }}
-            options={report.entries.flatMap(e => e.serials.map(value => ({ value, label: value })))} /></Form.Item>
-          <Form.Item label="Tình trạng thực tế"><Input.TextArea aria-label="Tình trạng thực tế" maxLength={800} value={reason}
-            onChange={e => { setReason(e.target.value); setChecked(false) }} /></Form.Item>
-          <button className="app-ui-button" disabled={disabled || !serial || !reason.trim()}
-            onClick={() => send('/discrepancy', { reportId: report.id, serial, reason })}>Gửi báo cáo sự cố</button>
-        </Form>
-      </details>
+      {!disabled && <Link className="app-ui-button pickup-report-link"
+        to={'/app/installation-jobs/' + view.jobId + '/stock-requests/' + report.id + '/discrepancy'}>Báo thiếu hoặc hỏng tại kho</Link>}
     </>}
     {error && <p role="alert">{error}</p>}
     {view.history?.length > 0 && <details><summary>Lịch sử cấp phát</summary>

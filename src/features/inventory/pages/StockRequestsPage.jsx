@@ -137,7 +137,7 @@ function StockRequestDetail({ reportId }) {
         <div><dt>Lịch lắp đặt</dt><dd>{schedule.loading ? 'Đang tải…' : time(schedule.data?.scheduledAt)}</dd></div>
       </dl>
       <p className="allocation-version">Lần gửi {report.version} · {time(report.submittedAt)}</p>
-      {view.pickupIssue && <p role="alert">{view.pickupIssue}</p>}
+      {view.pickupIssue && <p role="alert" className="pickup-issues">{view.pickupIssue}</p>}
       {report.reviewReason && <p>Lý do xử lý · {report.reviewReason}</p>}
       {view.receivedAt && <p>Kỹ thuật viên đã nhận lúc {time(view.receivedAt)}</p>}
       <AllocationTable view={view} summary={summary} admin />
@@ -158,7 +158,7 @@ function StockRequestDetail({ reportId }) {
       {action && <ManagementDialog title={action === 'approve' ? approveLabel : rejectLabel}
         onClose={() => setAction('')} closeDisabled={busy} closeLabel="Đóng">
         <form className="management-form" onSubmit={review}>
-          {action === 'approve' ? <p>{resolving ? 'Cách ly mã gặp sự cố và thay bằng mã khả dụng cùng SKU. Số lượng không thay đổi.' :
+          {action === 'approve' ? <p>{resolving ? 'Cách ly tất cả mã đã báo và thay từng thiết bị bằng mã khác cùng SKU. Nếu không đủ thiết bị thay, phiếu vẫn chờ đối soát.' :
             allocating ? 'Kiểm tra tồn kho và khóa toàn bộ mã. Chỉ xuất kho khi kỹ thuật viên nhận đủ.' : quantities ? 'Duyệt số lượng và giữ thêm thiết bị dự phòng đã đề nghị.' :
             `Xác nhận đã đối chiếu và bàn giao toàn bộ số sê-ri phiên bản ${report.version} cho ${view.technicianName} · công việc #${view.jobId} · ${view.farmName}.`}</p>
             : <label>{automatic ? 'Lý do' : 'Lý do chỉnh sửa'}<textarea required value={reason} disabled={busy} maxLength={1000}

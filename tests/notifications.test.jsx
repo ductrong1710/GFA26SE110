@@ -117,6 +117,7 @@ test.each([
 })
 
 test.each([
+  ['Cần đối soát thiết bị tại kho', 'Nhiệm vụ #2 · yêu cầu #3.', '3'],
   ['Yêu cầu cấp phát', 'Nhiệm vụ #2 · yêu cầu #3 đang chờ duyệt.', '3'],
   ['Yêu cầu xuất kho chờ duyệt', 'Yêu cầu xuất kho #18 của nhiệm vụ lắp đặt #2 đã được gửi.', '18'],
 ])('opens the stock request by report ID for %s', (subject, message, reportId) => {

@@ -3,6 +3,7 @@ import { cleanup, render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { StockRequestDetailPage } from '../src/features/inventory/pages/StockRequestsPage'
 import { api } from '../src/shared/api'
+import StockDiscrepancyPage from '../src/features/inventory/pages/StockDiscrepancyPage'
 import AllocationPanel from '../src/features/inventory/components/AllocationPanel'
 import { WarehouseReturns } from '../src/features/installations/components/StockReturnDialog'
 
@@ -37,9 +38,9 @@ it('groups lines by SKU, rejects fractional or negative extras and sends no seri
 
 it('requires explicit pickup confirmation on allocated codes', () => {
   const send = vi.spyOn(api, 'request').mockResolvedValue({})
-  render(<AllocationPanel view={{ ...view, canRequestQuantities: false, canReceiveEquipment: true,
+  render(<MemoryRouter><AllocationPanel view={{ ...view, canRequestQuantities: false, canReceiveEquipment: true,
     automaticAllocation: true, serialEntryOpensAt: '2099-12-14T08:00:00Z', report: { status: 'Allocated', id: 5,
-      entries: [{ typeId: 8, proposalLineId: 10, serials: ['A', 'B'] }] } }} path="/stock" onSaved={vi.fn()} />)
+      entries: [{ typeId: 8, proposalLineId: 10, serials: ['A', 'B'] }] } }} path="/stock" onSaved={vi.fn()} /></MemoryRouter>)
   expect(screen.getByText(/Giờ nhận dự kiến/)).toBeTruthy()
   const receive = screen.getByText('Xác nhận đã nhận thiết bị')
   expect(receive.disabled).toBe(true)
@@ -106,16 +107,38 @@ it.each([0, 2])('checks availability before admin review with %i spares', async 
 
 it('shows the pickup gate, internal codes and discrepancy action without picking new serials', async () => {
   const send = vi.spyOn(api, 'request').mockResolvedValue({})
-  render(<AllocationPanel view={{ ...view, canRequestQuantities: false, canReceiveEquipment: false,
+  render(<MemoryRouter><AllocationPanel view={{ ...view, canRequestQuantities: false, canReceiveEquipment: false,
     equipmentPickupBlockedReason: 'Cần xác nhận về trụ sở sau chuyến trước.', serialEntryOpensAt: '2030-01-01T01:00:00Z',
     report: { status: 'Allocated', id: 4, entries: [{ typeId: 8, proposalLineId: 10, serials: ['A', 'B'] },
-      { typeId: 8, proposalLineId: null, serials: ['C'] }] } }} path="/stock" onSaved={vi.fn()} />)
+      { typeId: 8, proposalLineId: null, serials: ['C'] }] } }} path="/stock" onSaved={vi.fn()} /></MemoryRouter>)
   expect(screen.getByText('Cần xác nhận về trụ sở sau chuyến trước.')).toBeTruthy()
   expect(screen.getByText('C')).toBeTruthy()
   expect(screen.getByRole('checkbox').disabled).toBe(true)
   expect(screen.getByText('Xác nhận đã nhận thiết bị').disabled).toBe(true)
-  expect(screen.getByText('Báo thiếu hoặc hỏng tại kho')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Báo thiếu hoặc hỏng tại kho' }).getAttribute('href')).toBe('/app/installation-jobs/1/stock-requests/4/discrepancy')
   expect(send).not.toHaveBeenCalled()
+})
+
+it('reports multiple serials in one request and retains the draft on failure', async () => {
+  const send = vi.spyOn(api, 'request').mockResolvedValueOnce({ ...view, report: { status: 'Allocated', id: 4,
+    entries: [{ typeId: 8, proposalLineId: 10, serials: ['A', 'B', 'C'] }] } }).mockRejectedValue(new Error('Lỗi gửi'))
+  render(<MemoryRouter initialEntries={['/1/4']}><Routes>
+    <Route path="/:jobId/:reportId" element={<StockDiscrepancyPage />} />
+  </Routes></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'A' }))
+  fireEvent.click(screen.getByText('Thiếu'))
+  fireEvent.change(screen.getByLabelText('Tình trạng A'), { target: { value: 'Không có trong hộp' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: 'B' }))
+  const button = screen.getByRole('button', { name: 'Gửi báo cáo sự cố' })
+  expect(button.disabled).toBe(true)
+  fireEvent.click(screen.getAllByText('Hỏng')[1])
+  fireEvent.change(screen.getByLabelText('Tình trạng B'), { target: { value: 'Vỡ vỏ' } })
+  fireEvent.click(button)
+  await screen.findByText('Lỗi gửi')
+  expect(screen.getByLabelText('Tình trạng B').value).toBe('Vỡ vỏ')
+  expect(send).toHaveBeenLastCalledWith('/api/installation-jobs/1/stock-preparation/discrepancy',
+    { method: 'POST', retry: false, body: { expectedRevision: 3, reportId: 4,
+      items: [{ serial: 'A', reason: 'Thiếu · Không có trong hộp' }, { serial: 'B', reason: 'Hỏng · Vỡ vỏ' }] } })
 })
 
 it('keeps allocated items read-only after pickup', async () => {
