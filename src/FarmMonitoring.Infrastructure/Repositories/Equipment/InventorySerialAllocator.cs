@@ -22,6 +22,8 @@ internal static class InventorySerialAllocator
 
     internal static string? PrefixError(string sku, string batch)
     {
+        if (string.IsNullOrEmpty(sku) || !char.IsAsciiLetterOrDigit(sku[0]))
+            return "SKU phải bắt đầu bằng chữ cái không dấu hoặc chữ số để thiết bị nhận được mã.";
         if (string.IsNullOrWhiteSpace(batch) || sku.Length + batch.Length + 6 > 64)
             return "Nhập mã lô để serial gồm SKU, mã lô và số thứ tự không vượt 64 ký tự.";
         if ((sku + batch).Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.')))

@@ -159,6 +159,22 @@ public sealed class InventoryQuantityTests(ApiFactory factory)
         Assert.Equal(1, (await Product(admin, sku)).GetProperty("total").GetInt32());
     }
 
+    [Theory]
+    [InlineData("-SKU", "LOT")]
+    [InlineData("SKU", "LÔ")]
+    [InlineData("SKU", "A B")]
+    public async Task RejectsCodesOutsideDeviceAlphabet(string prefix, string batch)
+    {
+        using var admin = await Admin();
+        var sku = prefix + NewSku();
+        using var result = await admin.PostAsJsonAsync(Root + "/imports", new
+        {
+            quantity = 1, newType = true, entries = new[] { Entry(sku, batch) }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.Equal(JsonValueKind.Undefined, (await Product(admin, sku)).ValueKind);
+    }
+
     [Fact]
     public async Task AutomaticModeRejectsExplicitSerialAndMultipleEntries()
     {
