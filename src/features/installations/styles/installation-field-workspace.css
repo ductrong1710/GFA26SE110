@@ -1,3 +1,22 @@
+.installation-trip-card .office-map-link { min-height: 40px; padding: 0 12px; border: 1px solid #afcebf; border-radius: 7px; font-weight: 600; }
+.installation-trip-card .office-map-link:hover { background: #eff8f3; text-decoration: none; }
+.installation-trip-progress { grid-template-columns: minmax(0, 1fr); }
+.site-work-progress__timers.installation-time-row {
+  display: flex;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+.installation-time-row > .site-work-progress__timer {
+  flex: 1 0 168px;
+  box-sizing: border-box;
+  padding: 12px;
+  container-type: inline-size;
+}
+.installation-time-row .site-work-progress__timer > strong { font-size: clamp(15px, 9.6cqi, 24px); }
 .management-form.installation-arrival label.evidence-upload { display: flex; align-items: center; }
 .management-form.installation-arrival .site-work-progress__dialog-actions { margin-top: 0; }
 .installation-field-workspace {

@@ -33,7 +33,7 @@ function TripActualTimeCards({ trip, now, archived = false }) {
 
 export function InstallationActualTimes({ trip, serverTime }) {
   const now = useServerTime(serverTime, Boolean(trip.installationStartedAt && !trip.installationCompletedAt))
-  return <div className="site-work-progress__timers" role="group" aria-label="Thời gian công tác thực tế" aria-live="off">
+  return <div className="site-work-progress__timers installation-time-row" role="group" aria-label="Thời gian công tác thực tế" aria-live="off">
     <TripActualTimeCards trip={trip} now={now} />
   </div>
 }
@@ -54,7 +54,7 @@ export function TripProgress({ trip, serverTime, archived = false }) {
     ['Quay về', trip.returnStartedAt, trip.returnedAt],
   ]
   return <div className={archived ? 'site-work-progress installation-trip-progress' : 'installation-trip-progress'}>
-    <div className="site-work-progress__timers" aria-live="off">
+    <div className="site-work-progress__timers installation-time-row" role="group" aria-label="Lịch trình và quãng đường" aria-live="off">
       <div className="site-work-progress__timer"><span>Chuyến {trip.number} · Lịch hẹn</span>
         <strong>{time(plan.appointmentAt)}</strong></div>
       {!archived && !trip.arrivedAt && <div className={`site-work-progress__timer site-work-progress__timer--primary${tone === 'normal' ? '' : ' is-' + tone}`}>

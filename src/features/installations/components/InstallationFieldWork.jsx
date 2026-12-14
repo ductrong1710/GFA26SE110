@@ -1,4 +1,5 @@
 import JobChecklist from './JobChecklist'
+import { OpenGoogleMaps } from '../../../shared/components/GoogleMapLinkInput'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
@@ -31,6 +32,16 @@ import { ReturnVisitSchedule } from './ReturnVisitSchedule.jsx'
 import { FieldDialog } from './FieldDialog.jsx'
 
 export { ReportVersionList, FieldReportContent } from './FieldReportContent.jsx'
+
+function farmMapUrl(job, survey, plan) {
+  const address = job.survey?.address?.trim() || survey?.address?.trim() || job.farmLocation?.trim()
+  if (/^https:\/\/(?:maps\.app\.goo\.gl\/|maps\.google\.com(?:\.vn)?\/|(?:www\.)?google\.com(?:\.vn)?\/maps(?:[/?]|$))/i.test(address)) return address
+  const end = plan.outboundGeometry?.at(-1)
+  const point = [[survey?.latitude, survey?.longitude], [end?.[1], end?.[0]]].find(([lat, lng]) =>
+    Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180)
+  const query = point?.join(',') || address
+  return query && 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query)
+}
 
 export default function InstallationFieldWork({ job, onChanged, defaultWork = 'progress', progressOnly = false, showTravel = false, showChecklist = false, workspace = false, placementSerialId, placementDraftKey }) {
   const path = '/api/installation-jobs/' + job.id + '/field-work'
@@ -136,6 +147,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const desired = requested ?? defaultWork
   const group = visibleGroups.some(([id]) => id === desired) ? desired : 'progress'
   const show = key => group === (view.canReview && key === 'issues' ? 'devices' : key)
+  const mapsUrl = farmMapUrl(job, view.surveyGeometry, trip.plan)
   const workspaceLink = jobLink + '/field-workspace'
 
   if (placementSerialId != null) {
@@ -245,11 +257,12 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         })}>{label}</button>)}
     </nav>}
     {show('progress') &&
-    <SectionCard className="site-work-progress" title={<span className="site-work-progress__title">
+    <SectionCard className="site-work-progress installation-trip-card" title={<span className="site-work-progress__title">
       <Icon name="route" size={17} />Tiến độ công tác lắp đặt
-    </span>} actions={view.canWork && next && (
-      <button type="button" className={primary} onClick={() => open(next)}>{actions[next]}</button>
-    )}>
+    </span>} actions={<>
+      {mapsUrl && <OpenGoogleMaps href={mapsUrl} />}
+      {view.canWork && next && <button type="button" className={primary} onClick={() => open(next)}>{actions[next]}</button>}
+    </>}>
       <TripProgress trip={trip} serverTime={view.serverTime} />
       {returnResult?.tripId === trip.id && <p role="status">Đã xác nhận về trụ sở.
         {' '}{returnResult.rows.filter(row => row.condition === 'good').length} thiết bị còn tốt mang về,

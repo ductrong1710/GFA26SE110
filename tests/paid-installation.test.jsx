@@ -154,7 +154,11 @@ it('reads B09 progress from the server and submits the current revision to depar
     return { revision: 14, canWork: true, status: 'READY_TO_TRAVEL', trips: [{ ...trip }],
       serverTime: '2090-01-12T03:05:00Z', faults: [], reports: [], devices: [], zones: [], requirements: [] }
   })
-  render(<MemoryRouter><InstallationFieldWork job={{ id: 3 }} onChanged={() => {}} /></MemoryRouter>)
+  const address = 'https://maps.app.goo.gl/testFarm?entry=ttu'
+  render(<MemoryRouter><InstallationFieldWork job={{ id: 3, survey: { address } }} onChanged={() => {}} /></MemoryRouter>)
+  const maps = await screen.findByRole('link', { name: /Mở Google Maps/ })
+  expect(maps.getAttribute('href')).toBe(address)
+  expect(maps.getAttribute('target')).toBe('_blank')
   fireEvent.click(await screen.findByRole('button', { name: 'Bắt đầu di chuyển' }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xác nhận' }))
   expect(await screen.findByRole('button', { name: 'Xác nhận đến nơi' })).toBeTruthy()
