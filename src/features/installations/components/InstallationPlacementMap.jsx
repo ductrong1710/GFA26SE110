@@ -85,7 +85,8 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
       {legend}
       <span role="status">{installed.length ? installed.length + ' thiết bị đã xác nhận vị trí' : 'Chưa có thiết bị đã xác nhận vị trí'}</span>
     </div>
-    <div className="installation-overview-layout" data-show-survey={!hasMeasured || showSurvey}>
+    <div className="installation-overview-layout" data-show-survey={!hasMeasured || showSurvey}
+      data-dense={hasMeasured && Math.max(visibleZones.length, referenceZones.length) > 6}>
       <FarmZoneMap {...map} recenterToFarm acceptance activePointId={activeDevice?.serialId} onPointSelect={setActiveSerial} livePointDetails={livePointDetails} />
       {children}
       {installed.length > 0 && (!children || activeDevice) && <section className="installation-device-inspector" aria-label="Dữ liệu thiết bị đã lắp">

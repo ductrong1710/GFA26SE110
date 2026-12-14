@@ -42,7 +42,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
       boundaries.filter(Boolean).forEach(boundary => {
         for (const style of outlines) {
           const referenceStyle = placement?.highlightMeasured
-            ? { className: 'installation-survey-outline', weight: style.weight === 7 ? 5 : 3, lineCap: 'butt' }
+            ? { className: 'installation-survey-outline' }
             : {}
           surveyOutlines.push(L.geoJSON(boundary, { style: { ...style, ...referenceStyle, fill: false }, interactive: false }).addTo(group))
         }
