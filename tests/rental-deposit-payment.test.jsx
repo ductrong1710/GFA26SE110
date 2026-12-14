@@ -42,6 +42,17 @@ function fixture(paymentStatus, status = 'WAITING_DEPOSIT', post = async () => u
   return request
 }
 
+it.each([
+  ['SUCCEEDED', 'DEPOSIT_CONFIRMED', 'success'],
+  ['PENDING', 'WAITING_DEPOSIT', 'warning'],
+  ['EXPIRED', 'WAITING_CUSTOMER_RESPONSE', 'danger'],
+  ['CANCELLED', 'CANCELLED', undefined],
+])('uses the payment color for %s on the deposit detail', async (payment, plan, expected) => {
+  fixture(payment, plan)
+  const field = (await screen.findByText('Trạng thái thanh toán')).nextElementSibling
+  expect(field.querySelector('.app-ui-status-badge').dataset.payment).toBe(expected)
+})
+
 it('retries the existing endpoint once after a known link failure without exposing any link', async () => {
   let resolve
   const request = fixture('FAILED', 'WAITING_DEPOSIT', () => new Promise(done => { resolve = done }))

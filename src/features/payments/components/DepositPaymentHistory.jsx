@@ -1,3 +1,4 @@
+import PaymentStatus from './PaymentStatus'
 import { rentalPaymentLabels as paymentLabels } from './RentalPaymentLink'
 import { SectionCard } from '../../../shared/ui'
 import { formatVnd } from '../../../shared/utils/display'
@@ -18,7 +19,7 @@ export function EmailHistory({ attempts }) {
 
 export function TransactionHistory({ item }) {
   return <Facts fields={[
-    ['Giao dịch', '#' + item.orderCode], ['Trạng thái', paymentLabels[item.status] ?? 'Không xác định'],
+    ['Giao dịch', '#' + item.orderCode], ['Trạng thái', <PaymentStatus status={item.status} label={paymentLabels[item.status] ?? 'Không xác định'} />],
     ['Số tiền', formatVnd(item.amountVnd)], ['Tạo lúc', date(item.createdAt)],
     ['Hết hạn', date(item.expiresAt)], ['Thanh toán', date(item.paidAt)],
     [item.status === 'CANCELLED' ? 'Hủy lúc' : 'Đối soát', date(item.verifiedAt)],

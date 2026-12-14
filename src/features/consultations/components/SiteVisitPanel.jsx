@@ -1,3 +1,4 @@
+import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ConfigProvider, QRCode } from 'antd'
 import viVN from 'antd/locale/vi_VN'
@@ -442,14 +443,14 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
   </SectionCard>
   {showPayment && <SectionCard className="consultation-payment"
     title={<span className="consultation-visit__title"><Icon name="report" size={17} />Thanh toán phí tư vấn tại vườn</span>}
-    actions={<StatusBadge status={current.paymentStatus} label={current.paymentStatus === 'UNPAID' ? 'Phí chưa thanh toán' : current.paymentStatus === 'CONFIRMED' ? 'Đã thanh toán' : paymentLabels[current.paymentStatus] ?? 'Không xác định'} />}>
+    actions={<PaymentStatus status={deadlinePassed ? 'EXPIRED' : current.paymentStatus} label={deadlinePassed ? 'Hết hạn thanh toán' : current.paymentStatus === 'UNPAID' ? 'Phí chưa thanh toán' : current.paymentStatus === 'CONFIRMED' ? 'Đã thanh toán' : paymentLabels[current.paymentStatus] ?? 'Không xác định'} />}>
     <div className="consultation-payment__overview">
       <dl className="consultation-visit__facts">
         <VisitFact label="Phí tư vấn"><strong className="consultation-payment__amount">{money(current.amountVnd)}</strong></VisitFact>
 
 
         {hasPayOsOrder && <VisitFact label="Giao dịch PayOS">
-          {payOsLabels[payOs.status] ?? 'Không xác định'} · Mã đơn {payOs.orderCode}
+          <PaymentStatus status={payOs.status} label={payOsLabels[payOs.status] ?? 'Không xác định'} /> · Mã đơn {payOs.orderCode}
         </VisitFact>}
         {current.paymentDeadlineAt && <VisitFact label="Hạn thanh toán cuối cùng">{date(current.paymentDeadlineAt)}</VisitFact>}
         {current.amountVnd > 0 && current.paymentLinkValidityMinutes && <VisitFact label="Hiệu lực liên kết tối đa">{current.paymentLinkValidityMinutes} phút</VisitFact>}
@@ -485,8 +486,8 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
     {current.payment && !current.scheduledAt && workStarted && <p role="status">Đã ghi nhận thanh toán. Thời điểm bắt đầu công tác đã qua.</p>}
     {rescheduleRequested && <p role="status">Chờ kỹ sư đề xuất lịch mới.</p>}
     {current.amountVnd > 0 && !current.paymentDeadlineAt && current.paymentDeadlineDate && <p>Hạn thanh toán đến hết ngày {calendarDate(current.paymentDeadlineDate)} (giờ Việt Nam).</p>}
-    {deadlinePassed && <p role="status">Đã hết hạn thanh toán. Cần yêu cầu kỹ sư hẹn lại với khách hàng.</p>}
-    {awaitingPayment && linkExpired && !deadlinePassed && <p role="status">Link PayOS đã hết hạn. Hạn thanh toán vẫn còn. Quản trị viên có thể đối soát trước khi tạo link mới.</p>}
+    {deadlinePassed && <p role="status"><PaymentStatus status="EXPIRED" label="Đã hết hạn thanh toán." /> Cần yêu cầu kỹ sư hẹn lại với khách hàng.</p>}
+    {awaitingPayment && linkExpired && !deadlinePassed && <p role="status"><PaymentStatus status="EXPIRED" label="Link PayOS đã hết hạn." /> Hạn thanh toán vẫn còn. Quản trị viên có thể đối soát trước khi tạo link mới.</p>}
     {(admin || readOnly) && current.payment && <div className="consultation-payment__receipt">
       <strong>{current.payment.source === 'PAYOS' ? 'Thanh toán đã được PayOS xác nhận.' : 'Biên nhận phí tư vấn'}</strong>
       <p>Thực nhận {money(current.payment.paidAmountVnd)} · {date(current.payment.paidAt)} · {current.payment.reference}</p>

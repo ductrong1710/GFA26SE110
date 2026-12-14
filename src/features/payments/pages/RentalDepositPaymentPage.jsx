@@ -1,3 +1,4 @@
+import PaymentStatus from '../components/PaymentStatus'
 import { useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import RentalPaymentLink, { rentalPaymentLabels as paymentLabels, usePaymentRemaining } from '../components/RentalPaymentLink'
@@ -5,7 +6,7 @@ import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import ApiState from '../../../shared/components/ApiState'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
-import { PageHeader, SectionCard, StatusBadge } from '../../../shared/ui'
+import { PageHeader, SectionCard } from '../../../shared/ui'
 import { formatVnd } from '../../../shared/utils/display'
 import '../../consultations/styles/consultation-detail.css'
 import { holdLabels, proposalLabels, adjustmentLabels, emailLabels } from '../constants/depositPayment.js'
@@ -196,8 +197,8 @@ function RentalDepositPayment({ consultationId, proposalId }) {
           ['Mã hồ sơ', '#' + consultationId], ['Mã phương án', '#' + proposalId],
           ['Khách hàng', customer.customerName], ['Số điện thoại', customer.phone],
           ['Trạng thái phương án', proposalLabels[plan.status] ?? plan.status],
-          ['Trạng thái thanh toán', <StatusBadge status={cancelled ? 'CANCELLED' : paid ? 'SUCCEEDED' : paymentStatus === 'LINK_CREATION_FAILED' ? 'FAILED' :
-            unresolved || paymentStatus === 'EXPIRED' ? 'WARNING' : paymentStatus} label={status} />],
+          ['Trạng thái thanh toán', <PaymentStatus status={cancelled ? 'CANCELLED' : paid ? 'SUCCEEDED' : paymentStatus === 'LINK_CREATION_FAILED' ? 'FAILED' :
+            unresolved ? 'WARNING' : paymentStatus} label={status} />],
         ]} /></SectionCard>
         <SectionCard title="Chi phí đặt cọc" footer={<div className="app-ui-actions">
           <Link to={back + '/survey/' + plan.sourceReportId}>Xem báo cáo đã duyệt</Link>

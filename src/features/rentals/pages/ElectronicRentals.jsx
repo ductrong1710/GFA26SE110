@@ -1,3 +1,4 @@
+import PaymentStatus from '../../payments/components/PaymentStatus'
 import Icon from '../../../shared/components/Icon'
 import RentalPdfPreview from '../components/RentalPdfPreview'
 import { useEffect, useId, useState } from 'react'
@@ -155,7 +156,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
       {(row.acceptanceId || current || row.canCancel) && <SectionCard title="Thanh toán đợt 2 · Tiền thuê còn lại">
         <ApiState vietnamese {...pay} />
         {historical && !current && !pay.loading && <p role="alert">Không tìm thấy giao dịch được chọn.</p>}
-        {stage && !cancelled && <StatusBadge status={stage} label={rentalPaymentLabels[stage] ?? stage} />}
+        {stage && !cancelled && <PaymentStatus status={stage} label={rentalPaymentLabels[stage] ?? stage} />}
         {!cancelled && row.balanceVnd === 0 && <p role="status">{row.activatedAt ? 'Hợp đồng đã kích hoạt.' :
           'Số dư 0 ₫. Hệ thống đang xử lý kích hoạt.'}</p>}
         {!cancelled && row.balanceVerifiedAt && <p role="status">Đã ghi nhận {formatVnd(row.balanceVnd)}. Bạn không cần thanh toán lại.</p>}
@@ -176,7 +177,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
         </div>
         {pay.data?.length > 0 && <details className="rental-equipment-group">
           <summary>Lịch sử giao dịch</summary>
-          <ul>{pay.data.map(payment => <li key={payment.orderCode}>#{payment.orderCode} · {formatVnd(payment.amountVnd)} · {rentalPaymentLabels[payment.status] ?? 'Không xác định'}
+          <ul>{pay.data.map(payment => <li key={payment.orderCode}>#{payment.orderCode} · {formatVnd(payment.amountVnd)} · <PaymentStatus status={payment.status} label={rentalPaymentLabels[payment.status] ?? 'Không xác định'} />
             {payment.actualLinkExpiresAt && ' · Hạn link ' + displayVietnameseTime(payment.actualLinkExpiresAt)}</li>)}</ul>
         </details>}
       </SectionCard>}
@@ -300,7 +301,7 @@ function ElectronicRentalDetail({ contractId, orderCode }) {
       }}>
         <div className="rental-cancellation-context">
           <strong>HĐ-{row.id} · {row.snapshot.customerName} · {row.snapshot.farmName}</strong>
-          <p>Tiền thuê chưa thanh toán <strong>{formatVnd(row.balanceVnd)}</strong> · {rentalPaymentLabels[stage] ?? stage}</p>
+          <p>Tiền thuê chưa thanh toán <strong>{formatVnd(row.balanceVnd)}</strong> · <PaymentStatus status={stage} label={rentalPaymentLabels[stage] ?? stage} /></p>
           <p>Hệ thống sẽ đối soát PayOS trước khi hủy. Thiết bị tại nông trại chuyển sang chờ thu hồi. Chính sách tài chính áp dụng theo bản hợp đồng đã ký.</p>
         </div>
         {cancelError && <p role="alert">{cancelError}</p>}

@@ -1,3 +1,4 @@
+import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { QRCode } from 'antd'
@@ -145,14 +146,14 @@ function Detail({ id }) {
         </>}
       </SectionCard>}
       {current && <SectionCard title="Thanh toán PayOS">
-        <p>Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)} · {paymentStatusLabels[current.status]}</p>
+        <p>Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)} · <PaymentStatus status={current.status} label={paymentStatusLabels[current.status]} /></p>
         {current.status === 'PENDING' && !quote?.declinedAt && <>
           <PaymentClock expiresAt={current.expiresAt} />
           {current.qrCode && <QRCode value={current.qrCode} size={176} />}
           {current.checkoutUrl && <p><a href={current.checkoutUrl} target="_blank" rel="noreferrer">Mở trang thanh toán</a></p>}
         </>}
         {blocked && <button type="button" disabled={busy} onClick={() => run('/payments/' + current.orderCode + '/reconcile')}>Kiểm tra thanh toán với PayOS</button>}
-        <details><summary>Lịch sử thanh toán</summary><ul>{payments.data.map(x => <li key={x.orderCode}>#{x.orderCode} · {formatVnd(x.amountVnd)} · {paymentStatusLabels[x.status]}</li>)}</ul></details>
+        <details><summary>Lịch sử thanh toán</summary><ul>{payments.data.map(x => <li key={x.orderCode}>#{x.orderCode} · {formatVnd(x.amountVnd)} · <PaymentStatus status={x.status} label={paymentStatusLabels[x.status]} /></li>)}</ul></details>
       </SectionCard>}
       {!row.admin && row.status === 'Finalizing' && <button type="button" disabled={busy} onClick={() => run('/retry-activation')}>Thử hoàn tất và kích hoạt lại</button>}
       {decline && <ManagementDialog title="Từ chối báo giá thuê bổ sung" onClose={() => setDecline(null)} closeDisabled={busy}>

@@ -1,3 +1,4 @@
+import PaymentStatus from '../../payments/components/PaymentStatus'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { QRCode } from 'antd'
@@ -83,7 +84,7 @@ export default function ZoneExpansionPage() {
         <button className="app-ui-button app-ui-button--primary" type="button" disabled={busy} onClick={() => act('/checkout')}>Thanh toán tiền thuê</button>}
       <ApiState vietnamese {...payments} />
       {current && <SectionCard title="Thanh toán PayOS">
-        <p>Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)} · {paymentStatusLabels[current.status] ?? 'Không xác định'}</p>
+        <p>Giao dịch #{current.orderCode} · {formatVnd(current.amountVnd)} · <PaymentStatus status={current.status} label={paymentStatusLabels[current.status] ?? 'Không xác định'} /></p>
         {row.isOwner && current.status === 'PENDING' && Date.parse(current.expiresAt) > Date.now() && <>
           <p>Liên kết thanh toán hết hạn {date(current.expiresAt)}</p>
           {current.qrCode && <QRCode value={current.qrCode} />}
