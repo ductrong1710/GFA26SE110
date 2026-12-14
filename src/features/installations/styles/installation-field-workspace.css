@@ -99,7 +99,7 @@
   padding-top: 18px;
   border-top: 1px solid var(--ui-border);
 }
-.installation-workspace-card .installation-boundary-review > section,
+.installation-workspace-card .installation-boundary-review > .installation-boundary-notes,
 .installation-workspace-card .installation-field-workspace > .installation-workspace-panel {
   padding-top: 18px;
   border-top: 1px solid var(--ui-border);
@@ -176,5 +176,37 @@
 .installation-workspace-panel .field-boundary-editor { min-width: 0; display: grid; gap: 12px; }
 .installation-workspace-panel .field-boundary-capture { width: 100%; }
 
+.installation-workspace-card .installation-boundary-review > .installation-comparison {
+  padding: clamp(12px, 1.5vw, 20px);
+  border: 1px solid #cbded5;
+  border-radius: 12px;
+}
+.installation-comparison > h3 {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 4px solid var(--ui-primary);
+  color: #164c39;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.installation-comparison > p { margin: 6px 0 12px; color: var(--ui-muted); }
+.installation-comparison th { background: #eff6f2; color: #315244; }
+.installation-comparison > .site-work-progress__facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  margin: 16px 0 0;
+  padding: 14px 0;
+  border-radius: 8px;
+  background: #f4f8f6;
+  font-variant-numeric: tabular-nums;
+}
+.installation-comparison > dl > div { padding: 0 16px; }
+.installation-comparison > dl > div + div { border-left: 1px solid #cbded5; }
+@media (max-width: 760px) {
+  .installation-comparison > .site-work-progress__facts { grid-template-columns: 1fr; padding: 0 12px; }
+  .installation-comparison > dl > div { padding: 10px 0; }
+  .installation-comparison > dl > div + div { border-left: 0; border-top: 1px solid #cbded5; }
+}
 .installation-boundary-review .boundary-point-list table { width: 100%; min-width: 560px; }
 .installation-manual-entry [role="alert"] { color: #b42318; font-weight: 600; margin: 0; }

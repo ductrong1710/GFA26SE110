@@ -294,7 +294,7 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
       onChange={event => updateDiscrepancy({ changesAgreedScope: event.target.checked })} /> Sai lệch ảnh hưởng phạm vi thuê đã thỏa thuận</label>
     {currentDiscrepancy.changesAgreedScope && !currentDiscrepancy.discrepancy?.trim() &&
       <p role="status">Nhập mô tả sai lệch trước khi lưu lên hệ thống.</p>}</>
-  const areaComparison = <section className="installation-workspace-panel"><h3>Đối chiếu diện tích</h3>
+  const areaComparison = <section className="installation-workspace-panel installation-comparison"><h3>Đối chiếu diện tích</h3>
       <dl className="site-work-progress__facts">
         <div><dt>Diện tích khảo sát AE</dt><dd>{area(aeArea)}</dd></div>
         <div><dt>Diện tích thực đo KTV</dt><dd>{actualArea == null ? 'Chưa hoàn tất' : area(actualArea)}</dd></div>
@@ -411,7 +411,7 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
       </section>
       <section className="installation-workspace-panel"><h2>Điểm đo thực tế</h2>{editor}</section>
     </div>
-    <section className="installation-workspace-panel">{comparison}</section>
+    <section className="installation-workspace-panel installation-comparison">{comparison}</section>
     {areaComparison}
     <section className="installation-workspace-panel management-form installation-boundary-notes">
       {notes}
