@@ -1834,13 +1834,28 @@ The response retains `{ "success": true, "data": 123 }` inside the existing enve
 
 Validation returns 400; new quantity/batch/serial-input errors use the existing field-error array. Prefix ownership or sequence exhaustion returns 409. Anonymous/unauthorized roles receive 401/403. All SKU, receipt, device, movement and serial-counter writes commit or roll back together. Concurrent imports serialize using the shared import lock before firmware/SKU locks; global DeviceCode uniqueness remains enforced by the database.
 
-**Frontend manual forms (Phase 2):** both “Nhập kho” and “Nhập thêm thiết bị” submit the quantity contract. Quantity defaults to 1; batch is required. Unit price is sent as a decimal string (for example `"999999999999999999"`) or null, using the existing ASP.NET JSON decimal binding. There is no new DTO, route or response. Local totals use BigInt; the saved receipt is read as raw JSON through the existing API client to preserve exact VND before formatting. Null price displays “Chưa nhập giá”, distinct from 0 VND. Only the receipt's committed serials are displayed as actual serials; the draft shows a prefix example without reserving a range.
+#### Inventory receiving · Phase 1 (14/12/2026)
 
-While POST is pending, controls and dialog dismissal are locked. A 400/409 rejection keeps the draft. A network/5xx result with no confirmed receipt ID locks further manual submissions and directs Admin to “Lịch sử kho” before retrying. Once POST returns a receipt ID, “Tải lại phiếu” retries only GET; it never creates another import. Older browsers without lossless JSON reviver support may display a receipt-read error for unsafe integer amounts rather than silently round them. This handling is limited to the manual import form/result; existing stock/history read views are unchanged.
+All routes below are relative to /api/admin/inventory and retain ManageUsers. The existing single-entry and Excel endpoints stay compatible. Deploy the database migration and API before the new client.
 
-**Transition compatibility:** without `quantity` (or with null), exactly one explicit serial entry uses the legacy contract; batch remains optional only in this branch. This deprecated branch remains available for older clients; the Phase 2 Frontend manual forms now send quantity and omit deviceCode. Excel remains v1 with three sheets and explicit serials until Phase 3. Legacy manual/Excel imports update any matching serial counter without rewriting submitted serials or batch metadata; previews never allocate numbers. Batch keys are persistence metadata and are not added to the existing device JSON.
+- POST imports accepts an optional nonempty UUID requestId in the JSON body. Reuse the same requestId and typed payload after a transport error. Scope is actor + requestId. A committed match returns the original integer receipt ID, a different payload returns 409. No key means legacy semantics. Replay checks occur before checking mutable SKU data. A failed transaction stores no key.
+- One entry describes shared metadata. Auto uses quantity 1–500, mandatory batchCode and no explicit deviceCode. For previously labelled assets send serials (1–500 strings, no empty rows, control characters, outer whitespace or case-insensitive duplicates), omit deviceCode and supply a matching quantity or omit quantity. The legacy single deviceCode remains valid without quantity or serials. These are internal asset codes, not manufacturer IDs.
+- New SKU only accepts optional categoryId from GET categories and deploymentRole (UAV, UAV_GATEWAY, SENSOR, SENSOR_GATEWAY, OTHER). Existing SKU metadata is inherited. Driver, board and firmware restrictions remain in force.
+- GET batches?page=1&pageSize=10&productId=1&search=LOT groups by product and canonical batch_key. For details use GET products/{id}/devices?batchKey=LOT or unbatched=true. Original batch filter still uses original text. Per-batch onShelf counts physical Available rows, not unreserved stock. Product availableQuantity and heldQuantity remain authoritative. Product damaged retains its legacy combined count, including waitingRepair.
+- GET imports/{id}, imports and products include purchaseTotalVnd strings. Devices expose purchasePriceVnd alongside existing numeric fields. Missing price remains null. Read committed values from GET, never infer allocated codes from the preview. GET history continues to expose source receipt, status changes and installation references.
 
-Manual imports do not have a new idempotency key: a second successful request creates another receipt and new serials. After an unknown HTTP outcome, inspect receipts/history before resubmitting. Excel's identical-byte replay behavior remains unchanged.
+Example of a scanned receipt for an existing SKU (generate a fresh requestId per new operation).
+
+~~~json
+{"requestId":"ecfca791-6bc3-4ca3-8325-b97396d25ce3","entries":[{"sku":"SENSOR-DHT11","batchCode":"LOT-A","purchasePrice":"35000"}],"quantity":2,"serials":["TAG-A","TAG-B"]}
+~~~
+
+
+**Transition compatibility**
+
+When both quantity and serials are absent or null, use exactly one explicit deviceCode. Batch remains optional for legacy and list inputs. Legacy, list and Excel imports update matching counters without rewriting serials. Previews never allocate numbers. Device JSON retains the original batchCode.
+
+Without requestId, a successful repeat of an automatic import creates a new receipt and new codes. Check receiving history after an unknown outcome when the original key is unavailable. Excel's identical-byte replay behavior remains unchanged.
 - Submit/approve báo cáo khảo sát kiểm tra chân theo SKU hiện tại, từng Zone và các điểm đã gán cho gateway. Bản nháp chấp nhận dữ liệu còn thiếu khả năng kết nối.
 - PUT `/field-work/connections/sensor-gateways/{serialId}` nhận mỗi cảm biến với `serialId`, `signalPin` và `channels`. `signalPin` bắt buộc cho SKU có driver, các kênh của một serial chia sẻ chân này. Khi driver hoặc board của SKU thay đổi, GET phía KTV trả `requiresReview` và bỏ ACK hiệu lực khỏi bản đọc. GET phía thiết bị chỉ trả phiên bản có hiệu lực. Phiên bản mới cần ACK mới từ từng gateway.
 
@@ -1997,6 +2012,12 @@ All paths below use the `/api/rental-retrievals` prefix. Admin can see all retri
 - `POST /{id}/flight-revisit` takes `{ revision, technicianId, trip }`. Admin may schedule another on-site flight check after requesting a report revision and a confirmed return to HQ. The response from `GET /{id}` includes previous visits.
 
 The server rechecks scope, role, revision and renewal state before modifying a trip. Missing equipment cannot be received or inspected. Inspection retries with the same confirmed condition do not post a second movement.
+
+## MF01 · Tiến độ nhiệm vụ và việc Admin cần xử lý
+
+- GET `/api/installation-jobs/{id}` giữ revision và phạm vi truy cập hiện hành. `progress` là hình chiếu đọc dành cho Admin và KTV được phân công trên nhiệm vụ có hạn tiếp nhận. `stage` nhận INTAKE, PREPARATION, TRAVEL, FIELD hoặc HANDOVER. `responsible` và `instruction` hướng dẫn bước chính. `acceptance` là kết quả vòng gần nhất. `contractConfirmed`, `paymentVerified`, `activated` là bằng chứng theo nguồn. Null nghĩa là chưa có dữ liệu cho chỉ báo này. `outstandingReturns` đếm serial còn phải kiểm tra sau khi về. Không dùng chỉ báo này để quyết định quyền, thời hạn thuê hoặc thay thế đối soát.
+- GET `/api/installation-jobs/pending-tasks?page=1&pageSize=5` yêu cầu ReviewInstallations và tài khoản Admin đang hoạt động. Phân trang theo quyết định. Mỗi dòng có `id` của yêu cầu, `jobId`, `farm`, `technician`, `action` và `reportId` nếu có. ASSIGN và REASSIGN mở yêu cầu, QUANTITY và ISSUE mở phiếu kho, REVIEW mở báo cáo, DISPUTE mở nghiệm thu, SCHEDULE và RETURN mở nhiệm vụ. Một công việc có thể cần nhiều quyết định.
+- Tiếp tục dùng stock-preparation cho khả năng nhận hàng và lý do chặn. field-work cung cấp trips, canWork, canReview, reportReadiness, verification và stockReturns. Chỉ ghép chỉ báo tiến độ và thực địa khi cùng revision. Khi xung đột, tải lại trạng thái trước khi thao tác. GET không thay đổi trạng thái hay trả credential.
 
 ## B9.9 · MF01 installation follow-up visits
 
@@ -2176,3 +2197,10 @@ Service and rent supplement checkout preserve existing contracts and guards. Res
 - GET `/api/device/gateways/{gatewayId}/installation-setup-targets`: device API key + gateway code, gateway principal phải khớp. Chỉ trả InstallationBootstrapTarget của intent hiện hành; không operational entitlement.
 - POST `/api/device/gateways/{gatewayId}/installation-jobs/{jobId}/sensor-bootstrap/{serialId}/reconcile`: device auth, serial là stock serial; đối chiếu intent/scope rồi SaveDynamicSensors theo capability thật; trả DynamicSensorRevision. 409 chờ capability/xung đột, 403 ngoài scope, 400 validation. Không tự ghi ACK.
 - Các route publish/bootstrap/sensor-configurations/ack hiện có giữ nguyên. JSON bootstrap schema1 không đổi. Chi tiết [workflow](../DEVICE_SETUP_WORKFLOW.md).
+
+### Master Phase 2 · Installation stock
+
+- GET /api/installation-jobs/{jobId}/stock-preparation returns canUseConfirmedHold for the assigned technician on an eligible first request. POST quantities with the current expectedRevision, empty spares and useConfirmedHold true requests the pre-approved scope. Under transaction and locks the server rechecks the proposal, confirmed hold, availability and absence of prior requests. Success returns QuantityApproved, authorizedHoldId and the updated jobRevision. The job stays ACCEPTED. Invalid or changed scope, prior report or spares in this mode return 409. Omit useConfirmedHold for the original Admin review path. Re-read the view after an uncertain outcome.
+- GET /api/installation-jobs/{jobId}/stock-preparation/serials excludes active installation and service material claims. Search still returns at most 50 codes. POST check-serial validates an exact scanned code without reserving it. Only successful submission claims serials.
+- POST /api/admin/inventory/stock-requests/{id}/review accepts optional integer expectedJobRevision from the jobRevision of the review view alongside required expectedVersion, approve and reason. Updated UI sends both. An outdated job revision on a new decision returns 409. Reload the report and check the assignment before retrying. Repeating an already approved decision on the latest report keeps the existing no-op behavior. Legacy clients without the extra field retain report-version and locked current-state checks.
+- The warehouse source selector reads the existing service-jobs, rental-supplements and rental-retrievals APIs under their own permissions. No combined write API. Bulk return edits the local manifest only. Existing revision, condition and evidence rules still apply to each serial at submission.

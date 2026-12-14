@@ -10,15 +10,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class InstallationJobRepository(AppDbContext db, TimeProvider clock, ISiteVisitRepository sites,
+public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvider clock, ISiteVisitRepository sites,
     ISiteVisitRoutingClient routing) : IInstallationJobRepository
 {
     private static readonly JsonSerializerOptions TripJson = new(JsonSerializerDefaults.Web);
     private async Task<string[]> RolesAsync(int actorId, CancellationToken ct) => await db.UserRoles
         .Where(x => x.UserId == actorId && x.User.IsActive).Select(x => x.Role.Name).ToArrayAsync(ct);
-    private async Task<IQueryable<InstallationJob>> ScopedAsync(int actorId, CancellationToken ct)
+    private IQueryable<InstallationJob> Scoped(int actorId, string[] roles)
     {
-        var roles = await RolesAsync(actorId, ct);
         var admin = roles.Contains(RoleNames.FarmAdministrator);
         var tech = roles.Contains(RoleNames.Technician);
         var engineer = roles.Contains(RoleNames.FarmEngineer);
@@ -30,7 +29,7 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
     }
     public async Task<PagedResult<JobSummary>> ListAsync(int actorId, InstallationJobListQuery query, CancellationToken ct)
     {
-        var rows = await ScopedAsync(actorId, ct);
+        var rows = Scoped(actorId, await RolesAsync(actorId, ct));
         if (InstallationListGroups.JobStatuses(query.StatusGroup) is { } states)
         {
             if (!(await RolesAsync(actorId, ct)).Contains(RoleNames.FarmAdministrator)) throw AccessDeniedException.OutsideScope();
@@ -68,7 +67,8 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
     }
     public async Task<JobDetail> GetAsync(int id, int actorId, CancellationToken ct)
     {
-        var rows = await ScopedAsync(actorId, ct);
+        var roles = await RolesAsync(actorId, ct);
+        var rows = Scoped(actorId, roles);
         var row = await rows.Include(x => x.History).Include(x => x.InstallationRequest).ThenInclude(x => x.Farm).Include(x => x.InstallationRequest).ThenInclude(x => x.Proposal).ThenInclude(x => x.Lines)
             .Include(x => x.InstallationRequest).ThenInclude(x => x.Proposal).ThenInclude(x => x.Survey)
             .Include(x => x.InstallationRequest).ThenInclude(x => x.Proposal).ThenInclude(x => x.Consultation)
@@ -90,7 +90,9 @@ public sealed class InstallationJobRepository(AppDbContext db, TimeProvider cloc
             row.History.OrderBy(x => x.Id).Select(x => new JobHistoryResponse(x.Id, x.Action.ToString(), x.UserId, x.TechnicianId, x.ScheduledAt, x.Note, x.CreatedAt)).ToArray(),
             row.ScheduledEndAt > row.ScheduledAt ? row.ScheduledEndAt : row.ScheduledAt.AddHours(2),
             row.AcceptanceDeadlineAt, proposal?.RequestedInstallationAt, survey,
-            row.TripPlanJson is { } plan ? JsonSerializer.Deserialize<InstallationTripPlan>(plan, TripJson) : null, technicianName, customerAcceptance);
+            row.TripPlanJson is { } plan ? JsonSerializer.Deserialize<InstallationTripPlan>(plan, TripJson) : null, technicianName, customerAcceptance,
+            row.AcceptanceDeadlineAt is not null && (roles.Contains(RoleNames.FarmAdministrator) ||
+                roles.Contains(RoleNames.Technician) && row.TechnicianId == actorId) ? await ProgressAsync(row, ct) : null);
     }
 
     public async Task<InstallationTripPlan> PreviewTripAsync(int requestId, int actorId, InstallationTripRequest request, CancellationToken ct)

@@ -97,7 +97,9 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
                 BoundaryGeometry.Deserialize(request.Farm.BoundaryGeoJson));
         }
         var links = Read<Dictionary<int, int>>(request.SurveyZoneLinksJson!);
-        var approved = Read<ApprovedRentalZone[]>(request.Proposal.ApprovedRentalZonesJson!);
+        if (request.Proposal?.ApprovedRentalZonesJson is not { } approvedZones || request.Proposal.SourceReportId is null)
+            throw new ConflictException("Thiếu phương án hoặc báo cáo khảo sát đã duyệt. Cần Admin đối soát hồ sơ lắp đặt.");
+        var approved = Read<ApprovedRentalZone[]>(approvedZones);
         var farmEquipment = request.Proposal.ApprovedRentalFarmJson is { } sharedJson ? Read<ApprovedRentalFarm>(sharedJson) : null;
         var ids = links.Values.ToArray();
         var zones = await db.Zones.AsNoTracking().Where(x => x.FarmId == request.FarmId && ids.Contains(x.Id)).ToArrayAsync(ct);

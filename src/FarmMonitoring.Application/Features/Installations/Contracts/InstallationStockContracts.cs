@@ -5,10 +5,10 @@ namespace FarmMonitoring.Application.Features.Installations;
 public sealed record StockPreparationEntry(int? ProposalLineId, int TypeId, string[] Serials, string? Reason = null);
 public sealed record SaveStockPreparation(int ExpectedRevision, StockPreparationEntry[] Entries, string? Note);
 public sealed record StockSpareQuantity(int TypeId, int Quantity, string? Reason = null);
-public sealed record RequestStockQuantities(int ExpectedRevision, StockSpareQuantity[] Spares);
+public sealed record RequestStockQuantities(int ExpectedRevision, StockSpareQuantity[] Spares, bool UseConfirmedHold = false);
 public sealed record CheckStockSerial(int TypeId, string Serial, int? ProposalLineId = null);
 public sealed record StockSerialCheck(bool Valid, string Message);
-public sealed record ReviewStockPreparation(int ExpectedVersion, bool Approve, string? Reason);
+public sealed record ReviewStockPreparation(int ExpectedVersion, bool Approve, string? Reason, int? ExpectedJobRevision = null);
 public sealed record StockPreparationRequirement(int LineId, int? ZoneId, string ZoneName, int TypeId, string Name, string? Sku, int Quantity,
     string EquipmentScope = "ZONE");
 public sealed record StockPreparationType(int Id, string Name, string? Sku, bool HasImage, int Available);
@@ -22,7 +22,8 @@ public sealed record StockPreparationView(int JobId, int JobRevision, string Job
     StockPreparationReport? Report, IReadOnlyList<StockPreparationHistory> History, bool Supplement = false,
     DateTimeOffset? SerialEntryOpensAt = null, bool RequiresQuantityApproval = false, DateTimeOffset? ServerTime = null,
     bool CanRequestQuantities = false, string? QuantityRequestBlockedReason = null,
-    bool? CanReceiveEquipment = null, string? EquipmentPickupBlockedReason = null);
+    bool? CanReceiveEquipment = null, string? EquipmentPickupBlockedReason = null,
+    bool CanUseConfirmedHold = false, int? AuthorizedHoldId = null);
 public sealed record StockPreparationSummary(int Id, int JobId, string TechnicianName, string FarmName, int MainCount, int SpareCount,
     DateTimeOffset? SubmittedAt, string Status);
 public sealed record StockPreparationPhoto(byte[] Bytes, string ContentType);

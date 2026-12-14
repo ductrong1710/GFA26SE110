@@ -390,13 +390,17 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         return fixture ?? throw new InvalidOperationException("Expected a rental awaiting customer acceptance.");
     }
 
+    [Fact]
+    public Task Confirmed_scope_allows_serial_submission_before_admin_handover() =>
+        RunFieldWorkflowAsync(false, useConfirmedHold: true);
+
     private async Task RunFieldWorkflowAsync(bool customerAcceptance, bool prepaid = false, bool supplement = false, bool zeroService = false,
         string? edge = null, bool expansion = false, bool registerGatewayDuringConfiguration = false,
         bool registerGatewayDuringExpansion = false, int rentalSupplementGatewayScenario = 0,
         bool conflictingCustomerDecision = false, bool stopAfterDecisionRace = false,
         string? cancellationOutcome = null, bool cancellationWithNewTerms = true, bool withTestBasis = false, string? balanceRecovery = null,
         Action<int, int>? beforeCustomerAcceptance = null, Action<int, string>? beforeReturnSchedule = null,
-        bool forceSupplementOrderCollision = false, bool legacyCropFlex = true)
+        bool forceSupplementOrderCollision = false, bool legacyCropFlex = true, bool useConfirmedHold = false)
     {
         var code = Guid.NewGuid().ToString("N");
         const string ownerEmail = "owner@example.com";
@@ -500,16 +504,57 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.Conflict, await Action("depart"));
         using var accepted = await tech.PostAsJsonAsync(root + "/assignment-response", new JobResponseRequest(1, true, null));
         Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
+        var initialRevision = await Revision();
+        if (useConfirmedHold)
+        {
+            var view = await ReadAsync(await tech.GetAsync(stock));
+            Assert.True(view.GetProperty("canUseConfirmedHold").GetBoolean());
+            Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(stock + "/quantities",
+                new RequestStockQuantities(initialRevision, [new(typeId, 1, "Spare")], true))).StatusCode);
+            Assert.Equal(initialRevision, await Revision());
+        }
         var quantityRequest = await ReadAsync(await tech.PostAsJsonAsync(stock + "/quantities",
-            new RequestStockQuantities(await Revision(), [])));
+            new RequestStockQuantities(initialRevision, [], useConfirmedHold)));
         var quantityReport = quantityRequest.GetProperty("report");
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/admin/inventory/stock-requests/{quantityReport.GetProperty("id").GetInt32()}/review",
-            new ReviewStockPreparation(quantityReport.GetProperty("version").GetInt32(), true, null))).StatusCode);
+        if (useConfirmedHold)
+        {
+            Assert.Equal("QuantityApproved", quantityReport.GetProperty("status").GetString());
+            Assert.Equal(holdId, quantityRequest.GetProperty("authorizedHoldId").GetInt32());
+            Assert.Equal("ACCEPTED", quantityRequest.GetProperty("jobStatus").GetString());
+            Assert.Empty(quantityReport.GetProperty("entries").EnumerateArray());
+            Assert.Equal(HttpStatusCode.Conflict, await Action("depart"));
+            Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(stock + "/quantities",
+                new RequestStockQuantities(await Revision(), [], true))).StatusCode);
+        }
+        else
+        {
+            Assert.Equal("QuantityPending", quantityReport.GetProperty("status").GetString());
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/admin/inventory/stock-requests/{quantityReport.GetProperty("id").GetInt32()}/review",
+                new ReviewStockPreparation(quantityReport.GetProperty("version").GetInt32(), true, null))).StatusCode);
+        }
         var submitted = await ReadAsync(await tech.PostAsJsonAsync(stock + "/submit",
             new SaveStockPreparation(await Revision(), [new(lineId, typeId, [code + "-main"])], null)));
         var stockReport = submitted.GetProperty("report");
+        var reviewPath = $"/api/admin/inventory/stock-requests/{stockReport.GetProperty("id").GetInt32()}/review";
+        var issueVersion = stockReport.GetProperty("version").GetInt32();
+        var issueRevision = submitted.GetProperty("jobRevision").GetInt32();
+        if (useConfirmedHold)
+        {
+            const string tasks = "/api/installation-jobs/pending-tasks?pageSize=100";
+            Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(tasks)).StatusCode);
+            var progress = (await ReadAsync(await tech.GetAsync(root))).GetProperty("progress");
+            Assert.Equal("PREPARATION", progress.GetProperty("stage").GetString());
+            Assert.Equal("Admin", progress.GetProperty("responsible").GetString());
+            var pending = await ReadAsync(await admin.GetAsync(tasks));
+            Assert.Contains(pending.EnumerateArray(), task => task.GetProperty("jobId").ToString() == jobId.ToString() &&
+                task.GetProperty("action").GetString() == "ISSUE" &&
+                task.GetProperty("reportId").GetInt32() == stockReport.GetProperty("id").GetInt32());
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(reviewPath,
+            new ReviewStockPreparation(issueVersion, true, null, issueRevision - 1))).StatusCode);
+        Assert.Equal(issueRevision, await Revision());
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/admin/inventory/stock-requests/{stockReport.GetProperty("id").GetInt32()}/review",
-            new ReviewStockPreparation(stockReport.GetProperty("version").GetInt32(), true, null))).StatusCode);
+            new ReviewStockPreparation(stockReport.GetProperty("version").GetInt32(), true, null, issueRevision))).StatusCode);
         var image = new FarmMonitoring.Application.Common.EvidenceImageData("image/png",
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=");
         Assert.Equal(HttpStatusCode.NoContent, await Action("depart"));

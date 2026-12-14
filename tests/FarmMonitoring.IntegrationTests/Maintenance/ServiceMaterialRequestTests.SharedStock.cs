@@ -59,6 +59,34 @@ public sealed partial class ServiceMaterialRequestTests
     }
 
     [Fact]
+    public async Task Installation_picker_excludes_active_service_claims_before_issue()
+    {
+        await SeedStockAsync();
+        using var admin = await LoginAsync(factory.SeedAdminEmail);
+        using var serviceTech = await LoginAsync(TechnicianEmail);
+        using var installer = await LoginAsync(NextTechnicianEmail);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var job = await SeedAcceptedInstallationAsync(db);
+        var lineId = job.InstallationRequest.Proposal.Lines.Single().Id;
+        var stock = $"/api/installation-jobs/{job.Id}/stock-preparation";
+        var path = $"{stock}/serials?typeId={secondProductId}&proposalLineId={lineId}";
+        async Task<string?[]> Choices() => (await DataAsync(await installer.GetAsync(path)))
+            .EnumerateArray().Select(x => x.GetString()).ToArray();
+        Assert.Contains("MF03-1", await Choices());
+        var service = await ApproveQuantitiesAsync(admin, serviceTech, jobId, [new(secondProductId, 1)]);
+        await DataAsync(await serviceTech.PostAsJsonAsync(service + "/serials",
+            new SelectMaterialSerials(1, [new(secondProductId, "MF03-1")])));
+        var options = await Choices();
+        Assert.DoesNotContain("MF03-1", options);
+        Assert.Contains("MF03-2", options);
+        var check = await DataAsync(await installer.PostAsJsonAsync(stock + "/check-serial",
+            new CheckStockSerial(secondProductId, "MF03-1", lineId)));
+        Assert.False(check.GetProperty("valid").GetBoolean());
+        Assert.False(await db.Set<StockMovement>().AnyAsync());
+    }
+
+    [Fact]
     public async Task Installation_and_service_technicians_compete_for_one_serial_then_issue_distinct_devices()
     {
         await SeedStockAsync();

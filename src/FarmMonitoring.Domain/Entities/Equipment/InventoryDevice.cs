@@ -35,6 +35,7 @@ public sealed class InventoryDevice
     public int ProductId { get; set; }
     public int StockImportId { get; set; }
     public string DeviceCode { get; set; } = "";
+    public string? PurchasePriceVnd => PurchasePrice?.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
     public decimal? PurchasePrice { get; set; }
     public string? BatchCode { get; set; }
     public string? Supplier { get; set; }
@@ -45,6 +46,10 @@ public sealed class InventoryDevice
 
 public sealed class StockImport
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? RequestId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? RequestHash { get; set; }
     public int Id { get; set; }
     public int ActorId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

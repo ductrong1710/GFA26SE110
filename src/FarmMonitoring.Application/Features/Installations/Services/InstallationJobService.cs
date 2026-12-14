@@ -37,7 +37,11 @@ public sealed record JobHistoryResponse(int Id, string Action, int UserId, int T
 public sealed record JobDetail(int Id, int InstallationRequestId, int FarmId, int TechnicianId, DateTimeOffset ScheduledAt, string Status, int Revision,
     string FarmName, string FarmLocation, IReadOnlyList<JobDeviceLine> Lines, IReadOnlyList<JobHistoryResponse> History,
     DateTimeOffset ScheduledEndAt, DateTimeOffset? AcceptanceDeadlineAt, DateTimeOffset? RequestedInstallationAt, JobSurvey? Survey,
-    InstallationTripPlan? Trip = null, string? TechnicianName = null, bool HasCustomerAcceptance = false);
+    InstallationTripPlan? Trip = null, string? TechnicianName = null, bool HasCustomerAcceptance = false,
+    InstallationProgress? Progress = null);
+public sealed record InstallationProgress(string Stage, string Responsible, string Instruction,
+    string? Acceptance, bool? ContractConfirmed, bool? PaymentVerified, bool? Activated, int OutstandingReturns);
+public sealed record InstallationTaskRow(int Id, int? JobId, string Farm, string? Technician, string Action, int? ReportId);
 public sealed class JobAssignmentValidator : AbstractValidator<JobAssignmentRequest>
 {
     public JobAssignmentValidator(TimeProvider clock)
@@ -61,6 +65,11 @@ public sealed class InstallationJobService(IInstallationJobRepository repository
         if (!string.IsNullOrEmpty(query.StatusGroup) && InstallationListGroups.JobStatuses(query.StatusGroup) is null)
             throw new ValidationException("Nhóm trạng thái công việc không hợp lệ.");
         return await repository.ListAsync(Actor, query, ct);
+    }
+    public async Task<PagedResult<InstallationTaskRow>> TasksAsync(PageQuery query, CancellationToken ct)
+    {
+        await pages.ValidateAndThrowAsync(query, ct);
+        return await repository.TasksAsync(Actor, query, ct);
     }
     public async Task<PagedResult<TechnicianOption>> TechniciansAsync(PageQuery query, CancellationToken ct)
     {

@@ -1343,3 +1343,13 @@ Migration `20261208093208_Mf03ServiceMaterials` adds five tables. All references
 `service_material_dispositions` records the terminal cancellation or first reconciliation flag per request. Its primary key is the request ID. The row records the kind, acting user, server time and reason. Closing and reassignment share the job lock used by stock issue. Cancelled requests cease contributing to held quantities. Issued requests retain their movement links and device history. A pending serial list returned on reassignment uses the existing versioned issue decision.
 
 On upgrade, requests on already closed jobs with a recorded closing action use that action's actor and time. The migration releases unissued selections and flags issued requests for physical reconciliation. Downgrade is guarded once disposition history exists. [Migration](../../src/FarmMonitoring.Infrastructure/Persistence/Migrations/20261208101253_Mf03MaterialDisposition.cs)
+
+## Master Phase 1 — receipt replay
+
+Migration 20261214090757_InventoryReceiptReplay adds nullable request_id (uuid), request_hash (varchar 64) and a filtered unique index ux_stock_import_actor_request on ActorId and request_id. SHA-256 covers the typed request before expansion. The existing ActorId index remains. Legacy rows have NULL keys. No backfill, renumbering or change to inventory_serial_counters. Batch reports read the existing ProductId and generated batch_key. No manufacturer or batch table is required.
+
+Apply with the reviewed deployment process before rolling out API then UI. For rollback restore UI first and preserve the columns, indexes and recorded keys. An older API cannot protect replays. Do not automatically downgrade or retry uncertain submissions through an old API.
+
+## Master Phase 2 — allocation history
+
+No schema change. A new initial QuantityApproved report based on a confirmed hold records HoldId, TechnicianId, SubmittedAt, ReviewedAt and no human ReviewedById. EntriesJson stores the ordered proposalLineId, typeId, zoneId, scope and quantity snapshot, source CONFIRMED_HOLD and empty serial arrays. Only the later physical report claims devices. Existing versions and separate MF03 tables remain intact. A status edit cannot release an issued or claimed device.

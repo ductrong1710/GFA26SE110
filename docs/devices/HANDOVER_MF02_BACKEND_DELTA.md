@@ -1,5 +1,7 @@
 # Bàn giao tích hợp MF02
 
+Nhập kho theo [Master Phase 1](../development/SMARTFARM_REFACTOR_PROGRESS.md) chỉ tạo tài sản. SKU, vai trò triển khai và DeviceCode không thay thế ID của Gateway, Node hoặc serial trong phiếu xuất. Đăng ký, cấp cấu hình, ký xác nhận và quyền thu thập vẫn theo quy trình hiện hành.
+
 Tài liệu này mô tả hợp đồng Backend hiện hành và các phần MF02 còn phải triển khai. Xem [đặc tả MF01](../business/MF01_BUSINESS_WORKFLOWS.md) để theo dõi quy trình nghiệp vụ và [quy tắc chung](../business/BUSINESS_RULES.md) để đối chiếu điều kiện áp dụng.
 
 ## Nền tảng và phạm vi

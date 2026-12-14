@@ -5,6 +5,7 @@ namespace FarmMonitoring.Application.Interfaces;
 
 public interface IInstallationJobRepository
 {
+    Task<PagedResult<InstallationTaskRow>> TasksAsync(int actorId, PageQuery query, CancellationToken ct);
     Task<PagedResult<JobSummary>> ListAsync(int actorId, InstallationJobListQuery query, CancellationToken ct);
     Task<PagedResult<TechnicianOption>> TechniciansAsync(int actorId, PageQuery query, CancellationToken ct);
     Task<JobDetail> GetAsync(int id, int actorId, CancellationToken ct);

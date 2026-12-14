@@ -1,6 +1,6 @@
 # Inventory implementation progress và handover
 
-Cập nhật: 08/12/2026 (Asia/Saigon).
+Bản ghi ngày 08/12/2026 (Asia/Saigon). Xem [tiến độ Master Phase 1](SMARTFARM_REFACTOR_PROGRESS.md) cho bản nhập kho ngày 14/12. Các số phase bên dưới thuộc kế hoạch cũ.
 
 Nguồn yêu cầu: `D:/IDECode/CodexData/home/attachments/b57b15e0-b0e0-4006-aac1-b19beb1c5770/Pasted text.txt` (I–XV). Đây là roadmap nhập kho mới, độc lập roadmap IoT trước đó; không đổi trạng thái các phase IoT.
 
