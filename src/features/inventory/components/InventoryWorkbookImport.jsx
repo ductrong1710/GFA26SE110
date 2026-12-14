@@ -11,6 +11,8 @@ const sheets = [
   { name: 'Danh_Muc', key: 'categories', columns: [{ key: 'code', header: 'Mã danh mục' }, { key: 'name', header: 'Tên danh mục' }] },
   { name: 'San_Pham', key: 'products', columns: [{ key: 'sku', header: 'SKU' }, { key: 'categoryCode', header: 'Danh mục' },
     { key: 'title', header: 'Tên sản phẩm' },
+    { key: 'image', header: 'Ảnh trong tệp', render: image => image
+      ? <img alt="Ảnh sản phẩm" width="56" height="56" style={{ objectFit: 'contain' }} src={`data:${image.contentType};base64,${image.dataBase64}`} /> : '—' },
     { key: 'deploymentRole', header: 'Loại thiết bị' }, { key: 'driverCode', header: 'Mã trình điều khiển' }, { key: 'boardProfile', header: 'Cấu hình bo mạch' },
     { key: 'firmwareDriverId', header: 'Mã định danh trình điều khiển', render: value => value ?? '—' },
     { key: 'measurements', header: 'Chức năng đo', render: measurements => measurements.map(code => measurementLabels[code] ?? code).join(' · ') || '—' },
@@ -86,8 +88,9 @@ export default function InventoryWorkbookImport({ run, busy, onImported, onSaved
     <button type="button" className="app-ui-button" disabled={busy} onClick={download}>Tải Excel mẫu</button>
     <details><summary>Tra cứu trình điều khiển phần mềm nhúng cho Excel</summary>
       <FirmwareDriverField value={firmwareDriverId} onChange={setFirmwareDriverId} disabled={busy} />
-      <p>Điền ID đã chọn vào cột J — FirmwareDriverId của sheet San_Pham cho SKU cảm biến. Để trống để kế thừa SKU đã có. DriverCode lắp đặt vẫn là lựa chọn riêng.</p>
+      <p>Điền ID đã chọn vào cột K — FirmwareDriverId của sheet San_Pham cho SKU cảm biến. Để trống để kế thừa SKU đã có. DriverCode lắp đặt vẫn là lựa chọn riêng.</p>
     </details>
+    <p>Cột D (Hình ảnh) của San_Pham không bắt buộc. Chèn một ảnh PNG hoặc JPEG dạng “Đặt trên ô”, góc trên trái trong cột D cùng dòng SKU. Để trống để giữ ảnh hiện có.</p>
     <p>Với SKU đã có, chỉ điền Nhap_Kho. Mỗi dòng gồm SKU, mã lô, số lượng, đơn giá và ngày nhập. Các dòng cùng ngày tạo một phiếu. Với SKU mới, điền thêm San_Pham và khai báo danh mục mới ở Danh_Muc nếu cần. Tối đa 500 thiết bị và 1,5 MB mỗi tệp. Mã nội bộ được cấp khi xác nhận.</p>
     <label>Tệp Excel<input type="file" accept=".xlsx" disabled={busy} onChange={event => { setFile(event.target.files[0]); setPreview(null) }} /></label>
     <button type="button" className="app-ui-button" disabled={!file || busy} onClick={() => upload(false)}>Kiểm tra dữ liệu</button>
