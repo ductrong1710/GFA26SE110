@@ -90,9 +90,12 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
     details: ['Vị trí KTV xác nhận', scopeName(row.zoneId), 'SKU ' + (row.sku ?? '—'),
       row.serial && 'Serial ' + row.serial, positionStatus(row)].filter(Boolean),
   })
-  const visibleZones = zones.filter(zone => selectedZone !== 'farm' && (!selectedZone || String(zone.id) === selectedZone))
+  const overview = installedOnly && !children
+  const selected = overview ? zones.find(zone => String(zone.id) === selectedZone) : undefined
+  const showBoundary = zone => overview || !selectedZone || String(zone.id) === selectedZone
+  const visibleZones = zones.filter(showBoundary)
   const hasMeasured = Boolean(farmBoundary || visibleZones.some(zone => zone.boundary))
-  const referenceZones = (survey?.zones ?? []).filter(zone => selectedZone !== 'farm' && (!selectedZone || String(zone.id) === selectedZone))
+  const referenceZones = (survey?.zones ?? []).filter(showBoundary)
   const hasSurvey = Boolean(survey?.boundary || referenceZones.some(zone => zone.boundary))
   const mode = !hasSurvey ? 'actual' : !hasMeasured ? 'survey' : installedOnly ? preferredLayer : 'both'
   const surveyed = new Map(referenceZones.map(zone => [zone.id, zone.boundary]))
@@ -103,8 +106,10 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
     reference: survey ? { boundary: survey.boundary, zones: referenceZones } : undefined,
     placement: {
       highlightMeasured: installedOnly,
-      referenceFocus: installedOnly && selectedZone ? referenceZones[0]?.boundary : undefined,
-      focusBoundary: installedOnly && selectedZone ? visibleZones[0]?.boundary ?? referenceZones[0]?.boundary : undefined,
+      overview,
+      highlightedZoneId: selected?.id,
+      referenceFocus: installedOnly && !overview && selectedZone ? referenceZones[0]?.boundary : undefined,
+      focusBoundary: installedOnly && !overview && selectedZone ? visibleZones[0]?.boundary ?? referenceZones[0]?.boundary : undefined,
       points: devices.filter(row => inView(row) && hasPosition(row) &&
         (!installedOnly || row.zoneId != null && row.positionConfirmed)).map(describe),
     },
@@ -128,8 +133,8 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
       ...wired(device),
     ]]
   })) : undefined
-  const zonePanel = installedOnly && !children && selectedZone && visibleZones.length > 0
-    ? <ZoneDevices key={selectedZone} zone={visibleZones[0]} devices={devices.filter(inView)}
+  const zonePanel = selected
+    ? <ZoneDevices key={selectedZone} zone={selected} devices={devices.filter(inView)}
         wiring={wiring} activeSerial={activeSerial} onSelect={setActiveSerial} /> : null
   if (!map.farm.boundary && !map.zones.some(zone => zone.boundary) && !map.placement.points.length &&
     !map.reference?.boundary && !map.reference?.zones.some(zone => zone.boundary))
@@ -142,7 +147,7 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
       {preview && <li><span className="zone-preview-key" style={{ backgroundColor: previewColor }} />
         {previewDevice ? sensorType(previewDevice) + ' · Đang chọn' : 'Vị trí đang chọn'}</li>}
       {mode !== 'survey' && farmBoundary && <li><span className="installation-map-swatch installation-map-swatch--boundary" style={{ color: farmColor }} />Nông trại</li>}
-      {mode !== 'survey' && visibleZones.filter(zone => zone.boundary).map(zone => <li key={zone.id}>
+      {mode !== 'survey' && visibleZones.filter(zone => zone.boundary).map(zone => <li key={zone.id} aria-current={zone === selected || undefined}>
         <span className="installation-map-swatch installation-map-swatch--boundary" style={{ color: zoneColor(zone) }} />{zone.name}
       </li>)}
       {!hasMeasured && <li>Chưa có ranh giới thực tế</li>}
@@ -162,7 +167,7 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
     </div>
     <div className="installation-overview-layout" data-layer={mode} style={{ '--placement-color': previewColor }}>
       <FarmZoneMap {...map} recenterToFarm acceptance activePointId={activeDevice?.serialId} onPointSelect={setActiveSerial}
-        showZonePicker={false} onSelect={onZoneSelect ? id => onZoneSelect(String(id)) : undefined}
+        selectedZoneId={selected?.id} showZonePicker={false} onSelect={onZoneSelect ? id => onZoneSelect(String(id)) : undefined}
         locationEditor={onPick || preview ? { preview, onPick, outside, gps, locate,
           hiddenPointId: preview ? previewDevice?.serialId : undefined } : undefined} livePointDetails={livePointDetails} />
       {children}

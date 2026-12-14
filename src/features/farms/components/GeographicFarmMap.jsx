@@ -34,6 +34,8 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     const group = L.featureGroup().addTo(map)
     const surveyOutlines = []
     const measured = placement?.highlightMeasured ? { className: 'installation-measured-outline' } : {}
+    const zoneClass = id => placement?.highlightedZoneId == null ? ''
+      : String(id) === String(placement.highlightedZoneId) ? ' installation-zone-selected' : ' installation-zone-context'
     if (placement?.highlightMeasured && reference) {
       // Even-odd fill shades only the area belonging to one of the two polygons.
       const difference = (actual, survey) => {
@@ -50,14 +52,18 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
       const outlines = placement
         ? surveyOutline
         : [{ color: '#616e78', weight: 2, dashArray: '7 6' }]
-      const boundaries = [reference.boundary, ...reference.zones.map(zone => zone.boundary)]
-      boundaries.filter(Boolean).forEach(boundary => {
+      const boundaries = [{ boundary: reference.boundary }, ...reference.zones]
+      boundaries.filter(zone => zone.boundary).forEach(zone => {
         for (const [index, style] of outlines.entries()) {
+          const selectable = Boolean(placement?.overview && zone.id != null && index === 1 && onSelectRef.current)
           const referenceStyle = placement?.highlightMeasured
-            ? { className: 'installation-survey-outline', weight: index ? 4 : 6,
+            ? { className: 'installation-survey-outline' + (selectable ? ' installation-survey-zone' + zoneClass(zone.id) : ''), weight: index ? 4 : 6,
                 color: index ? '#fff9e9' : '#47515c', opacity: index ? 0.93 : 0.78, dashArray: '11 13' }
             : {}
-          surveyOutlines.push(L.geoJSON(boundary, { style: { ...style, ...referenceStyle, fill: false }, interactive: false }).addTo(group))
+          const layer = L.geoJSON(zone.boundary, { style: { ...style, ...referenceStyle, fill: selectable,
+            fillOpacity: 0, fillColor: selectable ? zoneColor(zone) : undefined }, interactive: selectable }).addTo(group)
+          if (selectable) layer.on('click', () => onSelectRef.current?.(zone.id))
+          surveyOutlines.push(layer)
         }
       })
     }
@@ -75,6 +81,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     zones.forEach(zone => {
       const layer = zone.boundary ? L.geoJSON(zone.boundary, { style: {
         ...renderZoneStyle(zone), ...measured,
+        ...(placement?.overview && { className: measured.className + zoneClass(zone.id) }),
       } }).addTo(group).bindTooltip(label(zone.name)) : marker(zone, zoneColor(zone))
       if (layer) zoneLayers.current.set(zone.id, { layer, zone })
       if (layer && onSelectRef.current) layer.on('click', () => onSelectRef.current?.(zone.id))

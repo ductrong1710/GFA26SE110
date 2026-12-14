@@ -14,6 +14,27 @@ vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { i
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
 
+it('keeps both zone layers visible while switching the overview device panel', () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const zones = [1, 2].map(id => ({ id, name: 'Zone ' + id, boundary: {
+    type: 'Polygon', coordinates: [[[id, 10], [id + .5, 10], [id, 11], [id, 10]]],
+  } }))
+  const view = { zones, surveyGeometry: { zones }, devices: zones.map(({ id }) => ({
+    serialId: id, serial: 'SN-' + id, zoneId: id, deploymentRole: 'SENSOR_GATEWAY', name: 'Gateway',
+  })) }
+  const overview = id => <InstallationPlacementMap view={view} selectedZone={id} installedOnly onZoneSelect={vi.fn()} />
+  const { container, rerender } = renderComponent(overview('1'))
+  for (const id of [1, 2]) {
+    rerender(overview(String(id)))
+    expect(container.querySelectorAll('.installation-measured-outline')).toHaveLength(2)
+    expect(container.querySelectorAll('.installation-survey-outline')).toHaveLength(4)
+    expect(container.querySelectorAll('.installation-measured-outline.installation-zone-selected')).toHaveLength(1)
+    expect(container.querySelector('[aria-current="true"]').textContent).toContain('Zone ' + id)
+    expect(screen.getByRole('region', { name: 'Gateway SN-' + id })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Gateway SN-' + (3 - id) })).toBeNull()
+  }
+})
+
 it('groups zone devices by saved gateway wiring and keeps unassigned sensors visible', () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const view = {
