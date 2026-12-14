@@ -153,7 +153,8 @@ public sealed partial class InstallationFieldRepository
             if (latitude is not decimal lat || longitude is not decimal lng || !BoundaryGeometry.Covers(boundary, lat, lng))
                 throw new ValidationException(farm ? "Điểm cất/hạ cánh phải nằm trong ranh giới thực tế của Farm."
                     : "Vị trí lắp đặt phải nằm trong Zone được phân bổ.");
-            if (rawLatitude.HasValue && (rawLatitude != latitude || rawLongitude != longitude) &&
+            var zoneDevice = !farm && line.DeploymentRole is "SENSOR" or "SENSOR_GATEWAY";
+            if (!zoneDevice && rawLatitude.HasValue && (rawLatitude != latitude || rawLongitude != longitude) &&
                 string.IsNullOrWhiteSpace(positionReason))
                 throw new ValidationException("Nhập lý do điều chỉnh điểm lắp từ tọa độ GPS gốc.");
         }

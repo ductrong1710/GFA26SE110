@@ -1758,7 +1758,7 @@ Serial, tọa độ GPS, điểm thực tế, lý do khác, DriverCode và pin/c
 ##### Trình tự thao tác
 
 1. KTV mở bản đồ và so serial.
-2. KTV chọn vị trí trong phạm vi và ghi lý do nếu chỉnh GPS gốc.
+2. KTV chọn vị trí trong phạm vi. Khi chỉnh GPS, chỉ yêu cầu lý do với thiết bị ngoài nhóm cảm biến và Sensor Gateway của Zone.
 3. KTV chọn liên kết UAV/UG/SG.
 4. KTV xem chức năng đo theo SKU và chọn pin tương thích.
 5. Backend lưu phiên bản và tiếp nhận ACK.
@@ -1836,7 +1836,7 @@ Cấu hình đã lưu và ACK là hai mốc. Lần kiểm thử chỉ dùng cấ
 
 **Điểm vào và thao tác.** KTV đối chiếu bản đồ AE, serial, vị trí, UAV–UG–SG, sensor, driver, board và chân/channel.
 
-**Dữ liệu, trạng thái và bàn giao.** Lưu GPS gốc, vị trí xác nhận, lý do khác biệt và cấu hình có phiên bản. ACK xác nhận phía thiết bị nhận phiên bản. Sau khi đủ điều kiện, chạy test.
+**Dữ liệu, trạng thái và bàn giao.** Lưu GPS gốc, vị trí xác nhận, lý do khác biệt nếu có và cấu hình có phiên bản. ACK xác nhận phía thiết bị nhận phiên bản. Sau khi đủ điều kiện, chạy test.
 
 **Lưu ý xử lý.** A0 bận, chân không tương thích hoặc sai scope thì sửa cấu hình. Sai khác lớn báo Admin. Đổi serial/cấu hình phải kiểm lại basis.
 
@@ -1853,7 +1853,7 @@ Spare kế thừa điểm dự kiến, KTV xác nhận lại và giữ lịch s�
 
 #### MF01-UC-015-E01 · Luồng ngoại lệ
 
-- **GPS lệch.** KTV xác minh tọa độ, lưu lý do điều chỉnh nếu có.
+- **GPS lệch.** Với cảm biến và Sensor Gateway của Zone, KTV kéo ghim vào đúng Zone rồi xác nhận. Quy tắc này thay thế yêu cầu nhập lý do trước đây cho hai loại thiết bị đó. Điểm còn ngoài Zone bị chặn. GPS gốc được giữ riêng. KTV có thể chọn **Dùng lại GPS gốc**. Form bỏ đánh dấu kiểm tra hoạt động tại chỗ và gửi `functionalCheck: false`. Xác nhận vị trí không tạo kết quả kiểm thử. Giữ nguyên bước thu thập dữ liệu bằng UAV và đánh giá báo cáo.
 - **Nằm ngoài phạm vi.** Đối chiếu ranh giới thực tế, sửa vị trí hoặc chuyển Admin nếu ảnh hưởng hợp đồng. KTV không tự sửa giá.
 
 #### MF01-BR-015 · Quy tắc và chuyển trạng thái
