@@ -64,7 +64,7 @@ function AllocatedDevices({ view, entries, rows }) {
   </section>
 }
 
-export function AllocationTable({ view, summary = allocationSummary(view), amounts, setAmount, disabled, admin, invalidIds = [] }) {
+export function AllocationTable({ view, summary = allocationSummary(view), amounts, setAmount, disabled, admin, invalidIds = [], showSerials = true }) {
   const { rows, main, spare, total, missing, unknown } = summary
   const entries = view.report?.entries ?? []
   const pending = Boolean(setAmount) || (!entries.length && !['Discarded', 'Approved'].includes(view.report?.status))
@@ -100,11 +100,11 @@ export function AllocationTable({ view, summary = allocationSummary(view), amoun
       ? <Alert type="error" showIcon title={'Kho thiếu ' + missing + ' thiết bị. Cần bổ sung hoặc điều chỉnh yêu cầu trước khi duyệt.'} />
       : unknown ? <Alert type="warning" showIcon title="Chưa xác định đủ số liệu tồn kho." />
       : admin && view.report?.status === 'AllocationPending' && <Alert type="success" showIcon title="Kho đủ số lượng thiết bị để cấp phát." />)}
-    {!setAmount && entries.length > 0 && <AllocatedDevices key={view.report.id} {...{ view, entries, rows }} />}
+    {showSerials && !setAmount && entries.length > 0 && <AllocatedDevices key={view.report.id} {...{ view, entries, rows }} />}
   </div>
 }
 
-export default function AllocationPanel({ view, path, onSaved, offline }) {
+export default function AllocationPanel({ view, path, onSaved, offline, section }) {
   const [amounts, setAmounts] = useState(() => view.report?.status === 'AllocationRejected'
     ? Object.fromEntries((view.report.spareQuantities ?? []).map(item => [item.typeId, item.quantity])) : {})
   const [invalidIds, setInvalidIds] = useState([])
@@ -133,41 +133,60 @@ export default function AllocationPanel({ view, path, onSaved, offline }) {
     } catch (err) { setError(err.message) }
     finally { setBusy(false) }
   }
+  const pickup = ['Allocated', 'PickupBlocked', 'Approved'].includes(report?.status)
+  if (section === 'review') return <div className="allocation-panel">
+    <Alert showIcon type={pickup ? 'success' : report?.reviewReason ? 'warning' : 'info'}
+      title={pickup ? 'Admin đã duyệt cấp phát' : report?.status === 'AllocationPending' ? 'Đang chờ Admin duyệt'
+        : report?.status === 'AllocationRejected' ? 'Admin đã từ chối yêu cầu' : report?.status === 'Discarded' ? 'Yêu cầu đã hủy' : 'Chưa gửi yêu cầu cấp phát'}
+      description={report?.reviewReason} />
+    {report && <dl className="allocation-meta">
+      <div><dt>Yêu cầu</dt><dd>#{report.id}</dd></div>
+      {report.submittedAt && <div><dt>Thời điểm gửi</dt><dd>{time(report.submittedAt)}</dd></div>}
+      {report.reviewedBy && <div><dt>Người xử lý</dt><dd>{report.reviewedBy}</dd></div>}
+      {report.reviewedAt && <div><dt>Thời điểm xử lý</dt><dd>{time(report.reviewedAt)}</dd></div>}
+    </dl>}
+    {view.history?.length > 0 && <StockReportHistory history={view.history} />}
+  </div>
+  if (section === 'pickup' && !pickup) return <Alert type="info" showIcon
+    title="Danh sách thiết bị sẽ hiển thị sau khi Admin duyệt cấp phát." />
+  const receiving = section === 'pickup' || (!section && pickup)
   return <div className="allocation-panel">
-    {report?.reviewReason && <Alert type="warning" showIcon title={report.reviewReason} />}
-    {editing && <p className="allocation-guide"><Icon name="info" size={17} />
-      {view.supplement ? 'Thiết bị chính được lấy từ phạm vi bổ sung đã duyệt. Chỉ nhập số lượng dự phòng nếu cần.'
-        : 'Thiết bị chính được lấy tự động từ phương án thuê đã duyệt. Kỹ thuật viên chỉ cần nhập số lượng thiết bị dự phòng nếu cần.'}</p>}
-    <AllocationTable view={view} summary={summary} amounts={amounts} disabled={disabled} invalidIds={invalidIds}
-      setAmount={editing ? changeAmount : undefined} />
-    {editing && <>
-      {invalid && <p role="alert">Nhập lại số nguyên từ 0 đến 1.000 cho {summary.rows.filter(row => invalidIds.includes(row.id)).map(row => row.sku || row.name).join(', ')}.</p>}
-      {summary.total > 1000 && <p role="alert">Mỗi yêu cầu được cấp tối đa 1.000 thiết bị.</p>}
-      <div className="allocation-actions">
-        <Button type="primary" loading={busy} icon={<Icon name="send" size={16} />} iconPlacement="end"
-          disabled={disabled || invalid || !summary.total || summary.total > 1000}
-          onClick={() => send('/quantities', { spares })}>Gửi yêu cầu cấp phát</Button>
-      </div>
+    {receiving ? <AllocatedDevices view={view} entries={report.entries} rows={summary.rows} /> : <>
+      {report?.reviewReason && <Alert type="warning" showIcon title={report.reviewReason} />}
+      {editing && <p className="allocation-guide"><Icon name="info" size={17} />
+        {view.supplement ? 'Thiết bị chính được lấy từ phạm vi bổ sung đã duyệt. Chỉ nhập số lượng dự phòng nếu cần.'
+          : 'Thiết bị chính được lấy tự động từ phương án thuê đã duyệt. Kỹ thuật viên chỉ cần nhập số lượng thiết bị dự phòng nếu cần.'}</p>}
+      <AllocationTable view={view} summary={summary} amounts={amounts} disabled={disabled} invalidIds={invalidIds}
+        showSerials={false} setAmount={editing ? changeAmount : undefined} />
+      {editing && <>
+        {invalid && <p role="alert">Nhập lại số nguyên từ 0 đến 1.000 cho {summary.rows.filter(row => invalidIds.includes(row.id)).map(row => row.sku || row.name).join(', ')}.</p>}
+        {summary.total > 1000 && <p role="alert">Mỗi yêu cầu được cấp tối đa 1.000 thiết bị.</p>}
+        <div className="allocation-actions">
+          <Button type="primary" loading={busy} icon={<Icon name="send" size={16} />} iconPlacement="end"
+            disabled={disabled || invalid || !summary.total || summary.total > 1000}
+            onClick={() => send('/quantities', { spares })}>Gửi yêu cầu cấp phát</Button>
+        </div>
+      </>}
+      {!editing && !report && !view.automaticAllocation && <p>{view.quantityRequestBlockedReason}</p>}
     </>}
-    {!editing && !report && !view.automaticAllocation && <p>{view.quantityRequestBlockedReason}</p>}
-    {view.serialEntryOpensAt && report?.status === 'PickupBlocked' && <p>Giờ nhận dự kiến {time(view.serialEntryOpensAt)}</p>}
-    {view.pickupIssue && <Alert type="warning" title={<span className="pickup-issues">{view.pickupIssue}</span>} />}
-    {view.receivedAt && <Alert type="success" title={'Đã nhận thiết bị lúc ' + time(view.receivedAt) +
-      (view.jobStatus === 'READY_TO_TRAVEL' ? ' · Đã xuất kho. Kiểm tra lịch công tác trước khi khởi hành.' : '')} />}
-    {report?.status === 'Allocated' && <>
-      <div>Cần nhận <strong>{summary.total} thiết bị</strong>{view.serialEntryOpensAt && <> · Giờ nhận dự kiến <strong>{time(view.serialEntryOpensAt)}</strong></>}. Với cảm biến không có tem, đối chiếu loại, số lượng và tình trạng.</div>
-      {!view.canReceiveEquipment && !view.automaticAllocation && <Alert type="info" title={view.equipmentPickupBlockedReason} />}
-      <ConfigProvider theme={{ token: { colorPrimary: '#176346', colorPrimaryHover: '#114b35' } }}>
-        <Checkbox checked={checked} disabled={disabled || !view.canReceiveEquipment}
-          onChange={e => setChecked(e.target.checked)}>Tôi đã nhận đủ thiết bị đúng loại và tình trạng.</Checkbox>
-      </ConfigProvider>
-      <button className={primary} disabled={disabled || !view.canReceiveEquipment || !checked}
-        onClick={() => send('/receive', { reportId: report.id, receivedInFull: true })}>Xác nhận đã nhận thiết bị</button>
-      {!disabled && <Link className="app-ui-button pickup-report-link"
-        to={'/app/installation-jobs/' + view.jobId + '/stock-requests/' + report.id + '/discrepancy'}>Báo thiếu hoặc hỏng tại kho</Link>}
+    {receiving && <>
+      {view.serialEntryOpensAt && report?.status === 'PickupBlocked' && <p>Giờ nhận dự kiến {time(view.serialEntryOpensAt)}</p>}
+      {view.pickupIssue && <Alert type="warning" title={<span className="pickup-issues">{view.pickupIssue}</span>} />}
+      {view.receivedAt && <Alert type="success" title={'Đã nhận thiết bị lúc ' + time(view.receivedAt) +
+        (view.jobStatus === 'READY_TO_TRAVEL' ? ' · Đã xuất kho. Kiểm tra lịch công tác trước khi khởi hành.' : '')} />}
+      {report?.status === 'Allocated' && <>
+        <div>Cần nhận <strong>{summary.total} thiết bị</strong>{view.serialEntryOpensAt && <> · Giờ nhận dự kiến <strong>{time(view.serialEntryOpensAt)}</strong></>}. Với cảm biến không có tem, đối chiếu loại, số lượng và tình trạng.</div>
+        {!view.canReceiveEquipment && !view.automaticAllocation && <Alert type="info" title={view.equipmentPickupBlockedReason} />}
+        <ConfigProvider theme={{ token: { colorPrimary: '#176346', colorPrimaryHover: '#114b35' } }}>
+          <Checkbox checked={checked} disabled={disabled || !view.canReceiveEquipment}
+            onChange={e => setChecked(e.target.checked)}>Tôi đã nhận đủ thiết bị đúng loại và tình trạng.</Checkbox>
+        </ConfigProvider>
+        <button className={primary} disabled={disabled || !view.canReceiveEquipment || !checked}
+          onClick={() => send('/receive', { reportId: report.id, receivedInFull: true })}>Xác nhận đã nhận thiết bị</button>
+        {!disabled && <Link className="app-ui-button pickup-report-link"
+          to={'/app/installation-jobs/' + view.jobId + '/stock-requests/' + report.id + '/discrepancy'}>Báo thiếu hoặc hỏng tại kho</Link>}
+      </>}
     </>}
     {error && <p role="alert">{error}</p>}
-    {view.history?.length > 0 && <details><summary>Lịch sử cấp phát</summary>
-      <StockReportHistory history={view.history} /></details>}
   </div>
 }

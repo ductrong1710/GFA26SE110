@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { StockRequestDetailPage } from '../src/features/inventory/pages/StockRequestsPage'
 import { api } from '../src/shared/api'
 import StockDiscrepancyPage from '../src/features/inventory/pages/StockDiscrepancyPage'
+import StockPreparation from '../src/features/inventory/components/StockPreparation'
 import AllocationPanel from '../src/features/inventory/components/AllocationPanel'
 import { WarehouseReturns } from '../src/features/installations/components/StockReturnDialog'
 
@@ -18,6 +19,35 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 const view = { jobId: 1, jobRevision: 3, farmName: 'Vườn cam', canRequestQuantities: true,
   requirements: [{ typeId: 8, lineId: 10, quantity: 2, zoneName: 'Khu A' }, { typeId: 8, lineId: 11, quantity: 1, zoneName: 'Khu B' }],
   types: [{ id: 8, name: 'Cảm biến', sku: 'DHT11', heldForJob: 3, available: 1, allocatable: 4, hasImage: false }] }
+
+it('opens pickup by default and switches between quantities, review and serials', async () => {
+  const report = { id: 4, status: 'Allocated', reviewedBy: 'Admin A',
+    entries: [{ typeId: 8, proposalLineId: 10, serials: ['SER-01'] }] }
+  vi.spyOn(api, 'request').mockResolvedValue({ ...view, automaticAllocation: true, report, canReceiveEquipment: true })
+  render(<MemoryRouter><StockPreparation job={{ id: 1 }} paidJob /></MemoryRouter>)
+  expect(await screen.findByText('SER-01')).toBeTruthy()
+  expect(screen.queryByText('Tổng yêu cầu')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu cấp phát/ }))
+  expect(screen.getByText('Tổng yêu cầu')).toBeTruthy()
+  expect(screen.queryByText('SER-01')).toBeNull()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Admin duyệt cấp phát/ }))
+  expect(screen.getByText('Admin A')).toBeTruthy()
+  expect(screen.queryByText('Tổng yêu cầu')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Nhận và xác nhận/ }))
+  expect(screen.queryByText('Admin A')).toBeNull()
+  expect(screen.getByRole('checkbox')).toBeTruthy()
+})
+
+it('keeps draft spares while previewing locked preparation steps', async () => {
+  vi.spyOn(api, 'request').mockResolvedValue({ ...view, automaticAllocation: true })
+  render(<MemoryRouter><StockPreparation job={{ id: 1 }} paidJob /></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Tăng dự phòng DHT11' }))
+  fireEvent.click(screen.getByRole('button', { name: /Nhận và xác nhận/ }))
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu cấp phát/ }))
+  expect(screen.getByLabelText('Dự phòng DHT11').value).toBe('1')
+})
 
 it('groups lines by SKU, rejects fractional or negative extras and sends no serial or reason', () => {
   const send = vi.spyOn(api, 'request').mockResolvedValue({})
