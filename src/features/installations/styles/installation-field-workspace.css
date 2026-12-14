@@ -227,14 +227,18 @@
 .installation-overview { container-type: inline-size; }
 .zone-placement form { min-width: 0; }
 .gateway-connections { min-width: 0; display: grid; gap: 8px; font-size: 14px; }
-.gateway-connections ul { padding: 0; list-style: none; border: 1px solid var(--ui-border); border-radius: 10px; background: white; overflow: auto; max-height: 300px; }
-.gateway-connections li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 12px; }
-.gateway-connections li + li { border-top: 1px solid var(--ui-border); }
-.gateway-connections li[aria-current="true"] { background: #e5f4eb; }
-.gateway-connections li > span { width: 10px; height: 10px; border-radius: 50%; }
-.gateway-connections small { display: block; color: var(--ui-muted); font-size: 12px; margin: 2px 0; }
-.gateway-connections b { color: #146647; font-size: 12px; }
-.gateway-connections .app-ui-button { font-size: 13px; padding: 6px 10px; }
+.gateway-connections .app-ui-data-table { min-width: 0; }
+.gateway-connections table { min-width: 0; table-layout: fixed; }
+.gateway-connections :is(td, th) { padding: 9px; overflow-wrap: anywhere; }
+.gateway-connections tr:has(.sensor-actions [aria-label^="Hủy"]) { background: #e5f4eb; }
+.connected-sensor { padding-left: 9px; border-left: 4px solid var(--sensor-color); }
+.connected-sensor small { display: block; color: var(--ui-muted); margin: 3px 0; }
+.connected-sensor b { color: #146647; font-size: 12px; }
+.sensor-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.sensor-actions :is(a, button) { font: inherit; font-size: 12px; font-weight: 600; background: white; color: #146647; padding: 6px; border: 1px solid #c7ddd2; border-radius: 6px; cursor: pointer; text-decoration: none; }
+.sensor-actions button:last-child { color: #a53920; border-color: #eed2cb; }
+.sensor-actions :is(a, button):hover { background: #f0f6f3; }
+.gateway-connections .app-ui-pagination { flex-wrap: wrap; gap: 4px; }
 .zone-saved-location { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .zone-saved-location p { overflow-wrap: anywhere; }
 .zone-saved-location a {
@@ -257,6 +261,7 @@
 .placement-picker .ant-select { width: 100%; min-width: 0; font-size: 14px; font-weight: 400; }
 .placement-picker .ant-select-placeholder { color: #66736d; }
 .placement-picker .ant-select .ant-select-input { min-width: 0; border: 0; box-shadow: none; padding: 0; background: transparent; }
+.management-form .placement-picker .ant-select input.ant-select-input { min-height: 0; border: 0; padding: 0; background: transparent; box-shadow: none; }
 .placement-picker .ant-select:not(.ant-select-disabled):is(:hover, .ant-select-focused) { border-color: #17684e; box-shadow: 0 0 0 2px #17684e18; }
 .placement-picker-popup.ant-select-dropdown { border: 1px solid #dce6e0; padding: 4px; box-shadow: 0 6px 18px #163e2e14; }
 .placement-picker-popup .ant-select-item-option { height: 60px; padding: 0 10px; align-items: center; }

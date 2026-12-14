@@ -31,6 +31,7 @@ export default function PlacementDeviceSelect({ title, devices, value, onChange,
     <Select id={id} aria-label={title} aria-required={required} disabled={disabled} size="large" onOpenChange={setOpen}
       value={value ? String(value) : undefined} options={options} placeholder={placeholder ?? 'Chọn ' + title}
       onChange={id => onChange(id ?? '')} allowClear={!required} popupMatchSelectWidth
+      getPopupContainer={trigger => trigger.closest('dialog') ?? document.body}
       classNames={{ popup: { root: 'placement-picker-popup' } }}
       showSearch={{ filterOption: (input, option) => option.search.includes(input.trim().toLowerCase()) }}
       notFoundContent="Không tìm thấy thiết bị" listHeight={240} listItemHeight={60}

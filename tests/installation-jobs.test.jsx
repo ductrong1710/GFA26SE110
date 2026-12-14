@@ -99,7 +99,7 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   pick(gateway, '11')
   expect(screen.getByLabelText('Gateway cần thay').closest('.placement-picker').textContent).toContain('SN-10')
   pick(gateway, '2')
-  const directions = screen.getByRole('link', { name: /Chỉ đường bằng Google Maps/ })
+  const directions = screen.getByRole('link', { name: /Chỉ đường bằng Google Maps đến SN-2/ })
   expect(new URL(directions.href).searchParams.get('destination')).toBe('10.12345678,106.87654321')
   expect(directions.target).toBe('_blank')
   const select = screen.getByRole('combobox', { name: 'Cảm biến' })
@@ -108,16 +108,12 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   expect(screen.getByText('✓ Đã lắp · D1').closest('.placement-choice').textContent).toContain('SN-7')
   expect(screen.getByText('Chờ nối chân').closest('.placement-choice').textContent).toContain('SN-12')
   pick(select, '1')
-  const sparePicker = screen.getByRole('combobox', { name: 'Cảm biến dự phòng' })
-  expect(serials(sparePicker)).toEqual(['SN-5'])
-  pick(sparePicker, '5')
-  fireEvent.click(screen.getByRole('button', { name: 'Báo lỗi và thay cảm biến' }))
-  expect(onFault).toHaveBeenCalledWith(expect.objectContaining({ serialId: 1, selectedSpareId: 5 }))
-  expect(screen.queryByRole('link', { name: /Chỉ đường bằng Google Maps/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Báo lỗi SN-7' }))
+  expect(onFault).toHaveBeenCalledWith(expect.objectContaining({ serialId: 7, zoneId: 1 }))
+  const route = screen.getByRole('link', { name: /Chỉ đường bằng Google Maps đến SN-7/ })
+  expect(new URL(route.href).searchParams.get('destination')).toBe('10.2,106.2')
   fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa SN-7' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Báo lỗi' }))
-  expect(onFault).toHaveBeenLastCalledWith(expect.objectContaining({ serialId: 7, selectedSpareId: null }))
-  screen.getByText('Chỉnh sửa kết nối cảm biến')
+  screen.getByText(/Chỉnh sửa kết nối cảm biến/)
   const update = screen.getByRole('button', { name: 'Cập nhật kết nối' })
   await screen.findByRole('option', { name: 'D1' })
   expect(update.disabled).toBe(true)
@@ -160,15 +156,25 @@ it('places a sensor within the measured zone and preserves other wiring when sav
 it.each([null, 5])('submits the selected sensor fault without asking for the spare again (%s)', selectedSpareId => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
-  const data = { serialId: 1, serial: 'SN-1', deploymentRole: 'SENSOR', name: 'DHT11', typeId: 9, zoneId: 1, selectedSpareId }
-  const view = { zones: [], devices: [data, { serialId: 5, serial: 'SN-5', typeId: 9 }] }
+  const data = { serialId: 1, serial: 'SN-1', deploymentRole: 'SENSOR', name: 'DHT11', typeId: 9, zoneId: 1 }
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const view = { zones: [{ id: 1, name: 'Zone A' }], devices: [data,
+    { serialId: 8, serial: 'SN-8', typeId: 9, zoneId: 2 },
+    ...(selectedSpareId ? [{ serialId: 5, serial: 'SN-5', typeId: 9 }] : [])] }
   const change = vi.fn()
   render(<FieldDialog dialog={{ type: 'fault', data }} view={view} change={change} close={vi.fn()} />)
-  expect(screen.queryByRole('combobox')).toBeNull()
-  if (selectedSpareId) screen.getByText('SN-5')
-  else expect(document.querySelector('input[type=file]')).toBeNull()
+  screen.getByText(/SN-1 · Zone A/)
+  if (selectedSpareId) {
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Cảm biến dự phòng' }))
+    expect(screen.queryByText('SN-8')).toBeNull()
+    fireEvent.click(screen.getByText('SN-5'))
+    expect(document.querySelector('input[type=file]')).toBeTruthy()
+  } else {
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(document.querySelector('input[type=file]')).toBeNull()
+  }
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Không có tín hiệu' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
+  fireEvent.click(screen.getByRole('button', { name: selectedSpareId ? 'Báo lỗi và thay cảm biến' : 'Xác nhận' }))
   expect(change).toHaveBeenCalledWith('/devices/1/faults', { reason: 'Không có tín hiệu', images: [], replacementSerialId: selectedSpareId })
 })
 
@@ -177,10 +183,10 @@ it('shows only the selected gateway connections and allows direct editing after 
   const shape = { confirmedOnSite: true, boundary: { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [107, 11], [106, 10]]] } }
   const view = {
     zones: [{ id: 1, name: 'Zone A' }], actualGeometry: { farm: shape, zones: [{ zoneId: 1, shape }] },
-    devices: [1, 2, 3, 4, 5].map(id => ({ serialId: id, serial: 'SN-' + id, zoneId: 1, lineId: id,
+    devices: [1, 2, 3, 4, 5, 6, 7].map(id => ({ serialId: id, serial: 'SN-' + id, zoneId: 1, lineId: id,
       deploymentRole: id < 3 ? 'SENSOR_GATEWAY' : 'SENSOR', positionConfirmed: true,
       latitude: 10.1, longitude: 106.5, name: 'Thiết bị ' + id })),
-    wiring: [3, 4, 5].map(id => ({ gatewaySerialId: id === 5 ? 2 : 1, sensorSerialId: id, pin: 'D' + id })),
+    wiring: [3, 4, 5, 6, 7].map(id => ({ gatewaySerialId: id === 5 ? 2 : 1, sensorSerialId: id, pin: 'D' + id })),
   }
   vi.spyOn(api, 'request').mockResolvedValue({ drivers: [], boards: [] })
   render(<ZonePlacement view={view} workspaceLink="/workspace" />)
@@ -196,7 +202,7 @@ it('shows only the selected gateway connections and allows direct editing after 
   expect(screen.queryByRole('button', { name: 'Chỉnh sửa SN-5' })).toBeNull()
   const oldPoint = screen.getByRole('button', { name: /Thực tế .*SN-4/ })
   fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa SN-4' }))
-  screen.getByText('Chỉnh sửa kết nối cảm biến')
+  screen.getByText(/Chỉnh sửa kết nối cảm biến/)
   fireEvent.click(screen.getByRole('button', { name: 'Nhập thủ công' }))
   fireEvent.change(screen.getByLabelText('Vĩ độ'), { target: { value: '10.2' } })
   fireEvent.change(screen.getByLabelText('Kinh độ'), { target: { value: '106.6' } })
@@ -204,6 +210,8 @@ it('shows only the selected gateway connections and allows direct editing after 
   screen.getByRole('button', { name: /Thực tế .*SN-3/ })
   fireEvent.click(screen.getByRole('button', { name: 'Hủy chỉnh sửa SN-4' }))
   expect(oldPoint.style.display).toBe('')
+  fireEvent.click(screen.getByRole('button', { name: 'Trang tiếp theo' }))
+  screen.getByRole('button', { name: 'Báo lỗi SN-7' })
   chooseGateway('SN-2')
   screen.getByRole('button', { name: 'Chỉnh sửa SN-5' })
   expect(screen.queryByRole('button', { name: 'Chỉnh sửa SN-4' })).toBeNull()

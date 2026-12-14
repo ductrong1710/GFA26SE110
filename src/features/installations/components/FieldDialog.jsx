@@ -59,13 +59,15 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
     : ['UAV_GATEWAY', 'SENSOR_GATEWAY'].includes(data?.deploymentRole) ? 'gateway'
       : data?.measurements?.length ? 'sensor' : ''
   const [kind, setKind] = useState(placementDraft?.kind ?? (declaredKind || (data?.gatewayType ? 'gateway' : '')))
+  const sensorFault = type === 'fault' && data.deploymentRole === 'SENSOR'
   const spares = type === 'fault' ? view.devices.filter(row => row.serialId !== data.serialId && row.typeId === data.typeId &&
+    (!sensorFault || row.typeId != null && !row.positionConfirmed && row.setupId == null &&
+      !view.faults?.some(f => f.serialId === row.serialId || f.replacementSerialId === row.serialId)) &&
     (row.zoneId == null || row.zoneId === data.zoneId) &&
     (row.lineId == null || row.isSupplementReplacement && row.lineId === data.lineId)) : []
-  const sensorFault = type === 'fault' && data.deploymentRole === 'SENSOR'
   const fixedReplacement = sensorFault && (data.selectedSpareId !== undefined || !spares.length)
   const selectedSpare = spares.find(row => String(row.serialId) === replacement)
-  const directFault = fixedReplacement && !replacement
+  const directFault = sensorFault && !replacement
   const positionOnly = kind === 'sensor' && !view.remoteSetupSerialIds?.includes(data?.serialId)
   const [channels, setChannels] = useState(() => placementDraft?.channels ?? Object.fromEntries((data?.readings ?? []).map(x => [x.measurementCode, x.channelCode])))
   useEffect(() => {
@@ -120,7 +122,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
       rawGpsLatitude: rawGps?.latitude, rawGpsLongitude: rawGps?.longitude,
       positionAdjustmentReason: zoneDevice ? (differs(data) ? undefined : data.positionAdjustmentReason) : positionReason,
     }, 'PUT', draftKey ? placementRevision : undefined)
-    if (type === 'fault') return change('/devices/' + data.serialId + '/faults', { reason, images, replacementSerialId: replacement ? Number(replacement) : null })
+    if (type === 'fault') return change('/devices/' + data.serialId + '/faults', { reason, images: directFault ? [] : images, replacementSerialId: replacement ? Number(replacement) : null })
     if (type === 'receive') return change('/devices/' + data.serialId + '/receive')
     if (type === 'revise-schedule') return change('/trip/revise-schedule', { reportId: data.id, accept: false, reason })
     if (type === 'crop-return') return change('/devices/' + data.serialId + '/receive',
@@ -145,7 +147,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   const positionMap = type === 'setup' && !mountedGateway && <SensorLocationMap vietnamese {...point}
     device={data} zone={zone} farm={{ boundary: view.farmBoundary }} onChange={setPoint} onLocation={captureGps} disabled={pending} />
   const form = <form className={type === 'arrive' ? 'management-form installation-arrival' : 'management-form'} onSubmit={submit}>
-      {fixedReplacement ? <p><strong>{data.name}</strong> · {data.serial}</p> :
+      {sensorFault ? <p><strong>{data.name}</strong> · {data.serial} · {zone?.name}</p> :
         data?.serial && <p>{data.name} · {data.sku} · Số sê-ri {data.serial}{isFarm ? ' · Dùng chung cấp nông trại' : zone && ' · ' + zone.name}</p>}
       {type === 'setup' && <>
         {!declaredKind && <label>Loại phần cứng<select required value={kind} onChange={e => setKind(e.target.value)}>
@@ -174,9 +176,11 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
         {outside && <p role="alert">Vị trí xác nhận nằm ngoài {isFarm ? 'Nông trại' : 'Khu vực'}.</p>}</>}
         {!isFarm && !zoneDevice && !positionOnly && <label><input type="checkbox" checked={functional} onChange={e => setFunctional(e.target.checked)} /> Đã kiểm tra hoạt động tại chỗ</label>}
       </>}
-      {fixedReplacement && selectedSpare && <p>Thay bằng <strong>{selectedSpare.serial}</strong></p>}
+      {sensorFault && selectedSpare && <p>Thay bằng <strong>{selectedSpare.serial}</strong></p>}
       {type === 'fault' && replacement && !selectedSpare && <p role="alert">Thiết bị dự phòng không còn khả dụng. Vui lòng chọn lại.</p>}
-      {type === 'fault' && !fixedReplacement && <><PlacementDeviceSelect title="Dự phòng cùng SKU" value={replacement}
+      {sensorFault && !fixedReplacement && <PlacementDeviceSelect title="Cảm biến dự phòng" value={replacement}
+        devices={spares} disabled={pending} onChange={setReplacement} placeholder="Không thay thiết bị" />}
+      {type === 'fault' && !sensorFault && <><PlacementDeviceSelect title="Dự phòng cùng SKU" value={replacement}
         devices={spares} disabled={pending} onChange={setReplacement} placeholder="Cần cấp bổ sung" />
         <DeviceIdentifier label="Số sê-ri dự phòng đã chọn" value={selectedSpare?.serial} /></>}
       {type === 'crop-return' && <>
@@ -209,7 +213,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
       </>}
       {(type === 'setup' || type === 'report') && <label>Ghi chú<textarea maxLength={type === 'setup' ? 2000 : 4000} value={notes} onChange={e => setNotes(e.target.value)} /></label>}
       {(type === 'fault' || type === 'revise-schedule' || type === 'report' && !view.canComplete) && <label>
-        {type === 'fault' && !directFault ? 'Mô tả lỗi và kết quả kiểm tra' : 'Lý do'}
+        {sensorFault && replacement ? 'Mô tả lỗi' : type === 'fault' && !directFault ? 'Mô tả lỗi và kết quả kiểm tra' : 'Lý do'}
         <textarea maxLength={type === 'report' ? 4000 : 2000} required
           value={reason} onChange={e => setReason(e.target.value)} />
       </label>}
@@ -222,7 +226,8 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
           onClick={() => change('/reports/draft', reportBody(), 'PUT')}>Lưu nháp</button>}
         <button className={primary} disabled={pending || readingImages || type === 'setup' && !readySetup ||
           type === 'fault' && (!reason.trim() || replacement && !selectedSpare) ||
-          ['arrive', 'report'].includes(type) && !images.length}>{type === 'report' ? 'Gửi báo cáo' : 'Xác nhận'}</button>
+          ['arrive', 'report'].includes(type) && !images.length}>{type === 'report' ? 'Gửi báo cáo' :
+            sensorFault && replacement ? 'Báo lỗi và thay cảm biến' : 'Xác nhận'}</button>
       </div>
     </form>
   if (inline) return <div className="installation-workspace-columns">

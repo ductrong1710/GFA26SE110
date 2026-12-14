@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../../shared/api'
-import { SectionCard } from '../../../shared/ui'
+import { DataTable, SectionCard } from '../../../shared/ui'
 import ApiState from '../../../shared/components/ApiState'
 import { isPointInsidePolygon, validateLatitude, validateLongitude } from '../../../shared/utils/geo'
 import { findInstallationDriver, useInstallationHardware } from '../api/installationHardware'
@@ -9,6 +9,15 @@ import { button, primary } from '../constants/fieldWork'
 import InstallationPlacementMap from './InstallationPlacementMap'
 import PlacementDeviceSelect from './PlacementDeviceSelect'
 import { sensorColor } from '../../../shared/utils/mapColors'
+
+function Directions({ device, gateway = false }) {
+  if (device.latitude == null || device.longitude == null) return null
+  return <a className="placement-directions" target="_blank" rel="noopener noreferrer"
+    href={'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(device.latitude + ',' + device.longitude)}
+    aria-label={'Chỉ đường bằng Google Maps đến ' + device.serial + ' (mở tab mới)'}>
+    {gateway ? 'Chỉ đường Gateway' : 'Chỉ đường'}
+  </a>
+}
 
 const confirmed = shape => shape?.confirmedOnSite ? shape.boundary : null
 
@@ -40,7 +49,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const [gatewayId, setGatewayId] = useState('')
   const [sensorId, setSensorId] = useState('')
   const [targetId, setTargetId] = useState('')
-  const [spareId, setSpareId] = useState('')
+  const [editingGateway, setEditingGateway] = useState(false)
   const [method, setMethod] = useState('gps')
   const [adjustment, setAdjustment] = useState(null)
   const [manual, setManual] = useState({ latitude: '', longitude: '' })
@@ -80,9 +89,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const connected = sensorOptions.filter(row => sensorStatus(row)?.tone === 'done')
   const remaining = sensorOptions.some(row => row.lineId != null && sensorStatus(row)?.tone !== 'done')
   const sensor = gateway?.positionConfirmed && sensorOptions.find(row => String(row.serialId) === sensorId)
-  const spareOptions = sensor ? available.filter(row => row.typeId === sensor.typeId && row.serialId !== sensor.serialId &&
-    (row.lineId == null || row.isSupplementReplacement && row.lineId === sensor.lineId)) : []
-  const replacement = spareOptions.find(row => String(row.serialId) === spareId)
+  const gatewaySummary = gateway?.positionConfirmed && !sensor && !editingGateway
   const device = sensorId ? sensor : gateway
   const spare = device && device.lineId == null
   const targets = spare ? gateways.filter(row => row.typeId === device.typeId && replaceable(row)) : []
@@ -109,9 +116,9 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const savedPin = sensor?.positionConfirmed && connections.get(sensor.serialId)?.pin
   const connectionChanged = pinCode !== savedPin || notes !== (device?.notes ?? '') ||
     (valid && (point.latitude !== device?.latitude || point.longitude !== device?.longitude))
-  const canSave = serial != null && !replacement && (positioned || inside) && (!sensor || pinReady) &&
+  const canSave = serial != null && !gatewaySummary && (positioned || inside) && (!sensor || pinReady) &&
     (!boundSensor || positioned) && (!savedPin || connectionChanged)
-  const editable = gateways.length > 0 && !pending && !locating && !boundSensor && !replacement
+  const editable = gateways.length > 0 && !pending && !locating && !boundSensor && !gatewaySummary
   function pickPoint(next) {
     setError('')
     setMessage('')
@@ -156,7 +163,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
     if (!selectingSensor) setGatewayId(id)
     setSensorId(selectingSensor ? id : '')
     setTargetId('')
-    setSpareId('')
+    setEditingGateway(false)
     setNotes(row?.notes ?? '')
     setPinCode(connections.get(row?.serialId)?.pin ?? '')
     setMessage('')
@@ -225,22 +232,27 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
         {!gateways.length && <p>Chưa có Sensor Gateway được cấp cho khu vực này.</p>}
         {gateway?.positionConfirmed && connected.length > 0 && <section className="gateway-connections">
           <strong>Cảm biến đã kết nối ({connected.length})</strong>
-          <ul>
-            {connected.map(row => {
-              const pin = connections.get(row.serialId).pin
-              const editing = row.serialId === sensor?.serialId
-              return <li key={row.serialId} aria-current={editing}>
-                <span style={{ backgroundColor: sensorColor(row) }} />
-                <div><strong>{row.serial}</strong><small>{row.name}</small>
+          <DataTable key={gatewayId} vietnamese caption="Cảm biến đã kết nối" rowKey="serialId"
+            rows={connected} clientPageSize={connected.length > 3 ? 3 : 0} columns={[
+              { key: 'serial', header: 'Cảm biến / Chân nối', render: (serial, row) => {
+                const pin = connections.get(row.serialId).pin
+                return <div className="connected-sensor" style={{ '--sensor-color': sensorColor(row) }}>
+                  <strong>{serial}</strong><small>{row.name}</small>
                   <b>{board?.pins.find(item => item.code === pin)?.label ?? pin}</b>
                 </div>
-                <button type="button" className={button} aria-label={(editing ? 'Hủy chỉnh sửa ' : 'Chỉnh sửa ') + row.serial}
-                  onClick={() => editing ? choose(gatewayId) : choose(String(row.serialId), true)}>
-                  {editing ? 'Hủy' : 'Chỉnh sửa'}
-                </button>
-              </li>
-            })}
-          </ul>
+              } },
+              { key: 'actions', header: 'Thao tác', render: (_, row) => {
+                const editing = row.serialId === sensor?.serialId
+                return <div className="sensor-actions">
+                  <Directions device={row} />
+                  <button type="button" aria-label={(editing ? 'Hủy chỉnh sửa ' : 'Chỉnh sửa ') + row.serial}
+                    onClick={() => editing ? choose(gatewayId) : choose(String(row.serialId), true)}>
+                    {editing ? 'Hủy' : 'Chỉnh sửa'}
+                  </button>
+                  <button type="button" aria-label={'Báo lỗi ' + row.serial} onClick={() => onFault(row)}>Báo lỗi</button>
+                </div>
+              } },
+            ]} />
         </section>}
         {gateway?.positionConfirmed && remaining && <PlacementDeviceSelect title="Cảm biến" placeholder="Chọn cảm biến"
           optionStatus={sensorStatus} summary={zone.name + ' · Đã lắp ' + installedCount + '/' + sensors.length}
@@ -248,8 +260,16 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
         {spare && <PlacementDeviceSelect title="Gateway cần thay"
           placeholder="Chọn thiết bị chính" value={target?.serialId} devices={targets}
           disabled={pending} onChange={setTargetId} required={targets.length === 1} />}
-        {!!gateways.length && <>
-          <strong>{savedPin ? 'Chỉnh sửa kết nối cảm biến' : sensor ? 'Vị trí cảm biến' : 'Vị trí Sensor Gateway'}</strong>
+        {gatewaySummary && <>
+          <div className="zone-saved-location">
+            <Directions device={gateway} gateway />
+            <button type="button" className={button} onClick={() => setEditingGateway(true)}>Chỉnh sửa Gateway</button>
+            <button type="button" className={button} onClick={() => onFault(gateway)}>Báo lỗi Gateway</button>
+          </div>
+          {message && <p role="status">{message}</p>}
+        </>}
+        {!!gateways.length && !gatewaySummary && <>
+          <strong>{savedPin ? 'Chỉnh sửa kết nối cảm biến · ' + sensor.serial : sensor ? 'Vị trí cảm biến' : 'Vị trí Sensor Gateway'}</strong>
           <div className="installation-collection-method">
             {[['manual', 'Nhập thủ công'], ['gps', 'GPS thiết bị']].map(([id, title]) =>
               <button key={id} type="button" className={button} aria-pressed={method === id}
@@ -272,15 +292,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
           {valid && !inside && <p role="alert">{gps && !adjusted ? 'Vị trí GPS' : 'Điểm đã chọn'} nằm ngoài {zone.name}. Kéo ghim đỏ vào khu vực hoặc chạm bản đồ để chọn lại.</p>}
           {positioned && <div className="zone-saved-location">
             <p>Vị trí đã lưu · {device.latitude}, {device.longitude}</p>
-            <a href={'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(device.latitude + ',' + device.longitude)}
-              target="_blank" rel="noopener noreferrer" aria-label="Chỉ đường bằng Google Maps (mở tab mới)">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M2 12 12 2l10 10-10 10Z" />
-                <path d="M9 15v-4h7m-3-3 3 3-3 3" />
-              </svg>
-              Chỉ đường
-            </a>
+            {!savedPin && <Directions device={device} gateway={!sensor} />}
           </div>}
           {sensor && <>
             <ApiState vietnamese {...catalog} />
@@ -301,15 +313,9 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
           <button className={primary} disabled={!canSave || locating || (!sensor && positioned && notes === (device.notes ?? ''))}>
             {pending ? 'Đang lưu…' : savedPin ? 'Cập nhật kết nối' : sensor && positioned ? 'Lưu kết nối' : 'Xác nhận thiết bị'}
           </button>
-          {sensor && spareOptions.length > 0 && <>
-            <h4>Báo lỗi cảm biến · {sensor.serial}</h4>
-            <PlacementDeviceSelect title="Cảm biến dự phòng" placeholder="Không thay thiết bị"
-              value={replacement?.serialId} devices={spareOptions} disabled={pending} onChange={setSpareId} />
-          </>}
-          {!spare && <button type="button" className={replacement ? primary : button} disabled={!device}
-            onClick={() => onFault(sensor ? { ...sensor, selectedSpareId: replacement?.serialId ?? null } : device)}>
-            {replacement ? 'Báo lỗi và thay cảm biến' : 'Báo lỗi'}
-          </button>}
+          {editingGateway && <button type="button" className={button} onClick={() => choose(gatewayId)}>Hủy</button>}
+          {!spare && !savedPin && <button type="button" className={button} disabled={!device}
+            onClick={() => onFault(device)}>{gateway && !sensor ? 'Báo lỗi Gateway' : 'Báo lỗi'}</button>}
         </>}
       </fieldset>
     </form>
