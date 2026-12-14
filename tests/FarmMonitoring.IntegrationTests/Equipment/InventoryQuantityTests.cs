@@ -306,6 +306,51 @@ public sealed class InventoryQuantityTests(ApiFactory factory)
         Assert.Equal(2, receipt.GetProperty("quantity").GetInt32());
     }
 
+    [Fact]
+    public async Task SameRequestSerializesRetriesAndReturnsOneCommittedReceipt()
+    {
+        using var client = await Admin();
+        var sku = NewSku();
+        var body = new { requestId = Guid.NewGuid(), newType = true, quantity = 2, entries = new[] { Entry(sku, " lot-a ", 35000) } };
+        var ids = await Task.WhenAll(Enumerable.Range(0, 2).Select(async _ =>
+            (await Data(await client.PostAsJsonAsync(Root + "/imports", body))).GetInt32()));
+        Assert.Equal(ids[0], ids[1]);
+        Assert.Equal(2, (await Product(client, sku)).GetProperty("total").GetInt32());
+        using var conflict = await client.PostAsJsonAsync(Root + "/imports", body with { quantity = 3 });
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        var next = await Import(client, sku, "LOT-A", 1);
+        Assert.Equal(sku + "-LOT-A-0003", Assert.Single(Codes(next)));
+        await Import(client, sku, "LOT-B", 1);
+        var batches = await Data(await client.GetAsync(Root + "/batches?productId=" +
+            (await Product(client, sku)).GetProperty("id").GetInt32() + "&page=1&pageSize=10&search=lot-a"));
+        var row = Assert.Single(batches.EnumerateArray());
+        Assert.Equal(3, row.GetProperty("quantity").GetInt32());
+        Assert.Equal(2, row.GetProperty("receipts").GetInt32());
+    }
+
+    [Fact]
+    public async Task ScannedCodesAreAtomicAndPreserveInternalIdentities()
+    {
+        using var client = await Admin();
+        var sku = NewSku();
+        var codes = new[] { sku + "-A", sku + "-B" };
+        var body = new { newType = true, requestId = Guid.NewGuid(), serials = codes, quantity = 2,
+            entries = new[] { Entry(sku, null, 999999999999999999m) } };
+        foreach (var invalid in new[] { new[] { codes[0], "" }, new[] { codes[1], codes[1] }, new[] { codes[1] } })
+        {
+            using var rejected = await client.PostAsJsonAsync(Root + "/imports", body with { serials = invalid });
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+        var id = (await Data(await client.PostAsJsonAsync(Root + "/imports", body))).GetInt32();
+        var receipt = await Data(await client.GetAsync(Root + "/imports/" + id));
+        Assert.Equal(codes, Codes(receipt));
+        Assert.Equal("1999999999999999998", receipt.GetProperty("purchaseTotalVnd").GetString());
+        using var duplicate = await client.PostAsJsonAsync(Root + "/imports", body with {
+            newType = false, requestId = Guid.NewGuid(), serials = new[] { sku + "-C", codes[1] } });
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal(2, (await Product(client, sku)).GetProperty("total").GetInt32());
+    }
+
     private async Task<HttpClient> Admin()
     {
         var client = factory.CreateApiClient();

@@ -7,6 +7,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using System.Text.Json;
+using System.Security.Cryptography;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
@@ -59,20 +60,56 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
             x.FirmwareDriver == null ? null : new InventoryFirmwareDriver(x.FirmwareDriver.Id,
                 x.FirmwareDriver.DriverCode, x.FirmwareDriver.DriverVersion, x.FirmwareDriver.Release.BoardType,
                 x.FirmwareDriver.Release.FirmwareVersion, x.FirmwareDriver.DisplayName,
-                x.FirmwareDriver.InterfaceType, x.FirmwareDriver.Status));
+                x.FirmwareDriver.InterfaceType, x.FirmwareDriver.Status),
+            devices.Count(d => d.ProductId == x.Id && d.Status == InventoryDeviceStatus.Available),
+            devices.Count(d => d.ProductId == x.Id && d.Status == InventoryDeviceStatus.Issued),
+            devices.Count(d => d.ProductId == x.Id && d.Status == InventoryDeviceStatus.WaitingRepair), x.CategoryId);
     }
 
     public async Task<PagedResult<InventoryDevice>> DevicesAsync(int productId, string? search, InventoryDeviceStatus? status,
-        string? batch, DateOnly? date, PageQuery page, CancellationToken ct)
+        string? batch, DateOnly? date, PageQuery page, CancellationToken ct, string? batchKey = null, bool unbatched = false)
     {
         var query = db.Set<InventoryDevice>().AsNoTracking().Where(x => x.ProductId == productId);
         if (!string.IsNullOrWhiteSpace(search)) query = query.Where(x => x.DeviceCode.Contains(search));
         if (status.HasValue) query = query.Where(x => x.Status == status);
         if (!string.IsNullOrWhiteSpace(batch)) query = query.Where(x => x.BatchCode == batch);
+        if (unbatched) query = query.Where(x => EF.Property<string?>(x, "BatchKey") == null);
+        else if (!string.IsNullOrWhiteSpace(batchKey))
+        {
+            var key = await InventorySerialAllocator.CanonicalBatchAsync(db, batchKey, ct);
+            query = query.Where(x => EF.Property<string>(x, "BatchKey") == key);
+        }
         if (date.HasValue) query = query.Where(x => x.ImportDate == date);
         var count = await query.CountAsync(ct);
         var items = await query.OrderBy(x => x.Id).Skip((page.Page - 1) * page.PageSize).Take(page.PageSize).ToArrayAsync(ct);
         return new(items, count, page.Page, page.PageSize);
+    }
+
+    public Task<StockCategory[]> CategoriesAsync(CancellationToken ct) =>
+        db.Set<InventoryCategory>().AsNoTracking().OrderBy(x => x.Name).ThenBy(x => x.Id)
+            .Select(x => new StockCategory(x.Id, x.Code, x.Name)).ToArrayAsync(ct);
+
+    public async Task<PagedResult<StockBatch>> BatchesAsync(int? productId, PageQuery page, CancellationToken ct)
+    {
+        var devices = db.Set<InventoryDevice>().AsNoTracking();
+        if (productId.HasValue) devices = devices.Where(d => d.ProductId == productId);
+        if (!string.IsNullOrWhiteSpace(page.Search))
+        {
+            var term = await InventorySerialAllocator.CanonicalBatchAsync(db, page.Search, ct);
+            devices = devices.Where(d => EF.Property<string>(d, "BatchKey").Contains(term));
+        }
+        var groups = from d in devices
+                     join t in db.Set<InventoryDeviceType>() on d.ProductId equals t.Id
+                     group d by new { d.ProductId, t.Sku, Key = EF.Property<string?>(d, "BatchKey") };
+        var count = await groups.Select(g => g.Key).CountAsync(ct);
+        var rows = await groups.OrderBy(g => g.Key.ProductId).ThenBy(g => g.Key.Key)
+            .Select(g => new StockBatch(g.Key.ProductId, g.Key.Sku, g.Key.Key, g.Count(),
+                g.Select(d => d.StockImportId).Distinct().Count(), g.Min(d => d.ImportDate), g.Max(d => d.ImportDate),
+                g.Count(d => d.Status == InventoryDeviceStatus.Available), g.Count(d => d.Status == InventoryDeviceStatus.Issued),
+                g.Count(d => d.Status == InventoryDeviceStatus.Damaged), g.Count(d => d.Status == InventoryDeviceStatus.WaitingRepair),
+                g.Count(d => d.Status == InventoryDeviceStatus.Retired)))
+            .Skip((page.Page - 1) * page.PageSize).Take(page.PageSize).ToArrayAsync(ct);
+        return new(rows, count, page.Page, page.PageSize);
     }
 
     public Task<PublicImage?> ProductImageAsync(int id, CancellationToken ct, bool publicProduct = false)
@@ -247,9 +284,19 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
     }
 
     public async Task<int> ImportAsync(StockEntry[] entries, int actorId, CancellationToken ct, string? sourceFile = null,
-        bool newType = false, int? quantity = null)
+        bool newType = false, int? quantity = null,
+        string[]? serials = null, Guid? requestId = null)
     {
-        if (quantity is not null)
+        if (requestId == Guid.Empty) throw new ValidationException("Mã yêu cầu nhập kho không hợp lệ.");
+        if (serials is not null)
+        {
+            if (entries is not [{ DeviceCode: null }] || serials.Length is < 1 or > 500 ||
+                quantity.HasValue && quantity != serials.Length ||
+                serials.Any(s => string.IsNullOrWhiteSpace(s) || s.Length > 120 || s != s.Trim() || s.Any(char.IsControl)) ||
+                serials.Distinct(StringComparer.OrdinalIgnoreCase).Count() != serials.Length)
+                throw new ValidationException("Kiểm tra danh sách 1–500 mã thiết bị, số lượng, dòng trống và mã trùng.");
+        }
+        else if (quantity is not null)
         {
             if (quantity is < 1 or > 500)
                 throw new ValidationException([new("quantity", "Số lượng phải là số nguyên từ 1 đến 500.")]);
@@ -263,6 +310,30 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         }
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await InventorySerialAllocator.LockImportsAsync(db, ct);
+        // Resolve retries under the import lock before checking mutable SKU or stock state.
+        string? requestHash = null;
+        if (requestId.HasValue)
+        {
+            requestHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+                new { entries, newType, quantity, serials })));
+            var existing = await db.Set<StockImport>().AsNoTracking()
+                .SingleOrDefaultAsync(x => x.ActorId == actorId && x.RequestId == requestId, ct);
+            if (existing is not null)
+            {
+                if (existing.RequestHash != requestHash)
+                    throw new ConflictException("Mã yêu cầu đã dùng cho nội dung khác. Kiểm tra lịch sử phiếu nhập.");
+                return existing.Id;
+            }
+        }
+        if (serials is not null)
+        {
+            var template = entries[0];
+            entries = serials.Select(code => template with { DeviceCode = code }).ToArray();
+            quantity = null;
+            var normalized = serials.Select(s => s.ToUpperInvariant()).ToArray();
+            if (await db.Set<InventoryDevice>().AnyAsync(d => normalized.Contains(d.DeviceCode.ToUpper()), ct))
+                throw new ConflictException("Mã thiết bị đã có trong kho.");
+        }
         await LockFirmwareCatalogAsync(ct);
         var preview = await PreviewEntriesAsync(entries, quantity.HasValue, ct);
         var invalid = preview.FirstOrDefault(x => x.Error != null);
@@ -278,6 +349,14 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         var firmware = await FirmwareSelectionsAsync(entries, ct);
         if (newType && products.Count > 0)
             throw new ConflictException("SKU đã có trong kho. Chọn Nhập thêm thiết bị đã có.");
+        var metadata = entries[0];
+        if (metadata.CategoryId.HasValue || metadata.DeploymentRole is not null)
+        {
+            if (!newType || metadata.DeploymentRole is not (null or "UAV" or "UAV_GATEWAY" or "SENSOR_GATEWAY" or "SENSOR" or "OTHER"))
+                throw new ValidationException("Chỉ chọn danh mục và vai trò hợp lệ khi tạo SKU mới.");
+            if (metadata.CategoryId.HasValue && !await db.Set<InventoryCategory>().AnyAsync(c => c.Id == metadata.CategoryId, ct))
+                throw new ValidationException("Danh mục thiết bị không tồn tại.");
+        }
         foreach (var group in entries.GroupBy(x => NormalizeSku(x.Sku)))
         {
             if (products.TryGetValue(group.Key, out var existingType))
@@ -293,11 +372,15 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
             var firmwareId = group.Select(x => x.FirmwareDriverId).FirstOrDefault(x => x > 0);
             var type = new InventoryDeviceType { Sku = group.Key, Title = group.First(x => !string.IsNullOrWhiteSpace(x.Title)).Title!.Trim().Normalize(),
                 DriverCode = driverCode, SensorBoardCode = boardCode, FirmwareDriverId = firmwareId,
-                DeploymentRole = driverCode is not null || firmwareId.HasValue ? "SENSOR" : boardCode is not null ? "SENSOR_GATEWAY" : null,
+                CategoryId = metadata.CategoryId,
+                DeploymentRole = metadata.DeploymentRole ?? (driverCode is not null || firmwareId.HasValue ? "SENSOR" : boardCode is not null ? "SENSOR_GATEWAY" : null),
                 MeasurementsJson = JsonSerializer.Serialize(NormalizeMeasurements(
                     InstallationHardwareCatalog.Driver(driverCode)?.Measurements.ToArray() ?? group.FirstOrDefault(x => x.Measurements is not null)?.Measurements)),
                 TechnicalSpecifications = group.Select(x => NormalizeSpecifications(x.TechnicalSpecifications)).FirstOrDefault(x => x is not null),
                 Image = image.Content, ImageType = image.ContentType };
+            InstallationHardwareCatalog.ValidateSku(type.DeploymentRole, driverCode, boardCode);
+            if (firmwareId.HasValue && type.DeploymentRole != "SENSOR")
+                throw new ValidationException("Chỉ cảm biến được chọn driver firmware.");
             db.Add(type);
             products.Add(group.Key, type);
         }
@@ -305,15 +388,15 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
             { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_inventory_type_sku" })
         { throw new ConflictException("SKU vừa được nhập bởi phiên khác. Hãy kiểm tra lại phiếu."); }
-        var receipt = new StockImport { ActorId = actorId, CreatedAt = now, SourceFile = sourceFile };
+        var receipt = new StockImport { ActorId = actorId, CreatedAt = now, SourceFile = sourceFile, RequestId = requestId, RequestHash = requestHash };
         var typeIds = products.Values.Select(x => x.Id).ToArray();
         await RentalStock.LockTypesAsync(db, typeIds, ct);
         if (quantity is int count)
         {
             var entry = entries[0];
             var batch = await InventorySerialAllocator.CanonicalBatchAsync(db, entry.BatchCode!, ct);
-            var serials = await InventorySerialAllocator.AllocateAsync(db, products[NormalizeSku(entry.Sku)], batch, count, ct);
-            entries = serials.Select(serial => entry with { DeviceCode = serial, BatchCode = batch }).ToArray();
+            var allocated = await InventorySerialAllocator.AllocateAsync(db, products[NormalizeSku(entry.Sku)], batch, count, ct);
+            entries = allocated.Select(serial => entry with { DeviceCode = serial, BatchCode = batch }).ToArray();
         }
         for (var i = 0; i < entries.Length; i++)
         {

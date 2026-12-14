@@ -16,6 +16,10 @@ public sealed class InstallationJobsController(InstallationJobService service) :
     public async Task<ActionResult<ApiPageResponse<JobSummary>>> List([FromQuery] InstallationJobListQuery query, CancellationToken ct) => Ok(ApiPageResponse<JobSummary>.From(await service.ListAsync(query, ct)));
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ApiResponse<JobDetail>>> Get(int id, CancellationToken ct) => Ok(ApiResponse<JobDetail>.Ok(await service.GetAsync(id, ct)));
+    [HttpGet("pending-tasks")]
+    [Authorize(Policy = AccessPolicies.ReviewInstallations)]
+    public async Task<ActionResult<ApiPageResponse<InstallationTaskRow>>> Tasks([FromQuery] PageQuery query, CancellationToken ct) =>
+        Ok(ApiPageResponse<InstallationTaskRow>.From(await service.TasksAsync(query, ct)));
     [HttpGet("technicians")]
     [Authorize(Policy = AccessPolicies.ReviewInstallations)]
     public async Task<ActionResult<ApiPageResponse<TechnicianOption>>> Technicians([FromQuery] PageQuery query, CancellationToken ct) => Ok(ApiPageResponse<TechnicianOption>.From(await service.TechniciansAsync(query, ct)));

@@ -41,11 +41,25 @@ public sealed class InventoryController(IInventoryRepository inventory, ICurrent
 
     [HttpGet("products/{id:int}/devices")]
     public async Task<ApiPageResponse<InventoryDevice>> Devices(int id, string? search, InventoryDeviceStatus? status,
-        string? batch, DateOnly? date, CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+        string? batch, DateOnly? date, CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
+        [FromQuery] string? batchKey = null, [FromQuery] bool unbatched = false)
     {
         var paging = new PageQuery { Page = page, PageSize = pageSize, Search = search };
         await pages.ValidateAndThrowAsync(paging, ct);
-        return ApiPageResponse<InventoryDevice>.From(await inventory.DevicesAsync(id, search, status, batch, date, paging, ct));
+        return ApiPageResponse<InventoryDevice>.From(await inventory.DevicesAsync(id, search, status, batch, date, paging, ct, batchKey, unbatched));
+    }
+
+    [HttpGet("categories")]
+    public async Task<ApiResponse<StockCategory[]>> Categories(CancellationToken ct) =>
+        ApiResponse<StockCategory[]>.Ok(await inventory.CategoriesAsync(ct));
+
+    [HttpGet("batches")]
+    public async Task<ApiPageResponse<StockBatch>> Batches(string? search, CancellationToken ct,
+        [FromQuery] int? productId = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+    {
+        var paging = new PageQuery { Page = page, PageSize = pageSize, Search = search };
+        await pages.ValidateAndThrowAsync(paging, ct);
+        return ApiPageResponse<StockBatch>.From(await inventory.BatchesAsync(productId, paging, ct));
     }
 
     [HttpGet("history")]
@@ -76,7 +90,7 @@ public sealed class InventoryController(IInventoryRepository inventory, ICurrent
         if (request.Entries is not { Length: 1 })
             throw new ValidationException([new("entries", "Mỗi phiếu nhập thủ công nhận một SKU. Dùng Quantity để nhập nhiều thiết bị cùng lô.")]);
         return ApiResponse<int>.Ok(await inventory.ImportAsync(request.Entries, current.UserId!.Value, ct,
-            newType: request.NewType, quantity: request.Quantity));
+            newType: request.NewType, quantity: request.Quantity, serials: request.Serials, requestId: request.RequestId));
     }
 
     [HttpGet("imports/template")]

@@ -741,22 +741,21 @@ Admin duyệt đúng revision. Nếu tồn không đủ tại thời điểm duy
 
 **Tiền điều kiện:** Admin có quyền ManageUsers; SKU đã có đang hoạt động hoặc thông tin SKU mới hợp lệ. Admin mở Quản lý kho → Nhập kho để chọn SKU mới/cũ, hoặc mở chi tiết SKU → Nhập thêm thiết bị. Cần Backend Phase1 cùng migration serial counter đã được triển khai; trong lượt này chỉ chạy migration ở DB test.
 
-1. Admin điền Số lượng mặc định1 (nguyên1–500) và Mã lô bắt buộc; form không có ô serial. Frontend gửi một entry cho một SKU, request-level Quantity nguyên1–500; giá nhập VND nguyên không âm tối đa18 chữ số hoặc để trống, NCC tối đa200, ghi chú tối đa1000. Ngày không vượt ngày Việt Nam hiện tại; để trống dùng ngày hiện tại. SKU mới giữ yêu cầu tên/ảnh/metadata và lựa chọn driver/board/firmware hiện hữu. `deviceCode` phải bỏ trống trong nhánh auto.
-2. Backend kiểm đầu vào và metadata, chuẩn hóa lô bằng `UPPER(BTRIM(...))`, khóa import → firmware → SKU trong transaction. Tạo SKU nếu cần, cấp serial theo counter ProductId+lô và kiểm prefix/chiều dài/unique. Serial theo mẫu `{SKU}-{BatchCode}-{Sequence:D4}`, vượt9999 tiếp tục10000, không tái dùng serial đã cấp/Retired.
-3. Ghi một phiếu, Quantity thiết bị Available, giá và metadata trên từng thiết bị, mỗi thiết bị có biến động nhập với actor/thời điểm. Counter và mọi thay đổi cùng commit; RentalStock cấp phần bổ sung đang chờ theo quy tắc hiện hữu.
-4. Trả ID phiếu; form tự GET chi tiết và hiện “Đã nhập kho”, số lượng, tổng giá và serial thực tế có phân trang. Admin bấm Hoàn tất để đóng và tải lại tồn kho. Giá trống hiển thị “Chưa nhập giá”, giá0 là0đ. Giá18 chữ số và tổng vượt JS safe integer được xử lý chính xác trong form/kết quả, không đổi các màn đọc khác. Nhập lại cùng SKU/lô tiếp tục sequence, không tạo SKU mới; mẫu serial khi nhập không cấp số.
+**Luồng áp dụng từ Master Phase 1, thay mô tả hai form chỉ tự sinh của Phase 2 cũ**
 
-**Ngoại lệ:** Quantity sai/thiếu lô/serial nhập tay trong auto/chiều dài quá giới hạn trả400, Admin sửa trường báo lỗi rồi gửi lại, không lưu dở phiếu. `newType=true` trùng SKU hoặc prefix mơ hồ trả409; Admin chọn nhập thêm hoặc mã lô không xung đột. Lỗi DB rollback cả SKU mới/counter/phiếu/serial/movement. Mất response cần kiểm phiếu/lịch sử trước retry vì manual chưa có idempotency key. Thiếu quyền trả401/403, không ghi kho.
+1. Admin chọn SKU hiện có hoặc tạo mới. SKU mới bắt buộc có tên, ảnh, mã và metadata hợp lệ. Có thể chọn danh mục hiện có, vai trò triển khai, driver, board hoặc firmware phù hợp. Với Pi chọn Bộ thu trên thiết bị bay. Việc nhập kho chưa đăng ký Pi và chưa phân bổ vào công việc.
+2. Chọn tự sinh (mặc định 1, từ 1–500, bắt buộc mã lô) hoặc dán mã thiết bị nội bộ, mỗi dòng một mã, tối đa 500. Mã có sẵn không bắt buộc lô. Giá mỗi thiết bị là VND nguyên không âm tối đa 18 chữ số hoặc trống. Nhà cung cấp tối đa 200, ghi chú 1000, lô 120. Ngày không được sau ngày hiện tại theo giờ Việt Nam. Bỏ trống để dùng ngày hiện tại.
+3. Xem tổng giá và tiền tố minh họa, xác nhận một lần. Backend kiểm quyền, dữ liệu và mã yêu cầu, khóa nhập và ghi nguyên phiếu, biến động, counter và cấp bổ sung theo quy tắc hiện có. Mỗi thiết bị mới bắt đầu ở Available.
+4. Đọc lại phiếu theo ID để xem mã đã cấp, tổng giá và lô. Hoàn tất hoặc mở lịch sử. Xem lô trong SKU hoặc mục Lô hàng. Lịch sử biến động tách khỏi danh sách phiếu.
 
-**Ngoại lệ trên form Phase2:**
+**Ngoại lệ và khôi phục**
 
-- Dữ liệu không hợp lệ: giữ bản nháp, báo lỗi cạnh trường quantity/batch/giá và đưa focus tới trường sai đầu tiên. Nếu API chỉ trả `Validation failed.` mà không có chi tiết, hiện hướng dẫn kiểm tra SKU/thông tin thiết bị/giá/ngày; không tự suy đoán lỗi là trùng serial. Admin sửa rồi gửi lại.
-- Đang lưu: khóa trường, nút xác nhận, đổi phương thức và đóng/Escape để tránh gửi trùng. Đang đọc ảnh: khóa Loại nhập đến khi hoàn tất hoặc đọc lỗi, tránh bỏ dở FileReader rồi kẹt form.
-- POST bị mất phản hồi hoặc trả5xx, chưa có ID: giữ nội dung, khóa gửi tiếp, yêu cầu Admin đóng form và kiểm “Lịch sử kho” trước khi nhập lại. Chưa có idempotency key, không tự POST retry.
-- POST đã trả ID nhưng GET phiếu lỗi: giữ ID/nhãn đã lưu; “Tải lại phiếu” chỉ GET lại. Admin có thể Hoàn tất rồi tra lịch sử; không ghi thêm dữ liệu khi retry GET.
-- Thiếu hỗ trợ đọc số lớn chính xác ở trình duyệt cũ: hiện lỗi tải phiếu, yêu cầu dùng trình duyệt mới; không hiển thị số đã bị làm tròn.
+- Thiếu quyền trả 401/403. Dữ liệu sai, trùng mã hoặc profile không tương thích trả 400/409. Không ghi dở phiếu. Admin sửa form hoặc dùng chức năng sửa SKU riêng. Khi đang gửi, form khóa thao tác lặp và đóng.
+- Mất kết nối hoặc 5xx khi gửi. Giữ nội dung và dùng Thử lại cùng yêu cầu khi còn mở hộp thoại. Nếu đã đóng hoặc tải lại trang, đối chiếu lịch sử trước khi nhập mới. Không lưu ảnh và bản nháp vào bộ nhớ trình duyệt dài hạn. Cùng khóa khác nội dung trả 409, không ghi phiếu mới.
+- Có ID nhưng lỗi đọc. Admin dùng Tải lại phiếu, chỉ GET. Phiếu đã ghi không bị tạo lại.
+- Lô cũ không mã được tách riêng. Không gán số giữ chỗ chưa xác định serial vào từng lô. Hệ thống không đổi định danh cũ, quyền IoT, điều kiện thuê hoặc kiểm thử lắp đặt.
 
-**Tương thích và tác động:** request không Quantity giữ một serial tay và batch tùy chọn để Frontend cũ tiếp tục dùng. Excel vẫn v1 đến Phase3. Serial/batch lịch sử và binding firmware không đổi; không tự gán lô cũ, không đổi hold/thuê/xuất/gán. Migration thêm counter và batch key phụ trợ, không sửa trạng thái hoặc dữ liệu cũ. Bằng chứng thực tế và giới hạn tại [tiến độ Inventory](../development/INVENTORY_IMPLEMENTATION_PROGRESS.md).
+**Tương thích và tác động** — Frontend cũ có thể gửi một mã tay khi thiếu cả quantity và serials. Excel giữ workbook ba sheet. Migration bổ sung khóa chống lặp và dấu vân tay vào phiếu, giữ nguyên serial, lô, firmware và quy trình giữ chỗ, thuê, xuất, gán. Xem [tiến độ Master Phase 1](../development/SMARTFARM_REFACTOR_PROGRESS.md).
 
 #### Nhập kho qua Excel
 
@@ -1321,6 +1320,29 @@ Admin chỉ thu hồi phiên bản hiện hành chưa ký và phải ghi lý do.
 **Dữ liệu đầu vào** KTV, giờ hẹn, chuẩn bị, làm việc, điểm xuất phát và tuyến.\
 **Kết quả và điều kiện kết thúc** Phân công → tiếp nhận hoặc từ chối/quá hạn.
 
+<a id="master-mf01"></a>
+
+#### Master Phase 3 · Năm bước của nhiệm vụ có hạn tiếp nhận
+
+IMPLEMENTED · Bảng dưới đối chiếu trạng thái với lệnh Backend. Năm bước thay cách trình bày sáu bước cũ. Số bước nghiệp vụ và các điều kiện của từng lệnh trong đặc tả vẫn giữ nguyên. Nhiệm vụ cũ không có hạn tiếp nhận tiếp tục qua màn hình cũ.
+
+| Bước hiển thị | Nguồn và tác nhân | Điều kiện, lệnh và kết quả |
+|---|---|---|
+| Tiếp nhận | Admin, InstallationJobRepository.AssignAsync | Yêu cầu APPROVED, đủ điều kiện hợp đồng theo nguồn, lịch và KTV hợp lệ → PENDING_ACCEPTANCE. |
+| Tiếp nhận | KTV được giao, RespondAsync | Đúng revision và trong hạn → ACCEPTED hoặc DECLINED kèm lý do. Worker hết hạn → ACCEPTANCE_EXPIRED. Admin kiểm tra phân công lại. |
+| Chuẩn bị thiết bị | KTV và Admin, InstallationStockRepository | ACCEPTED → cấp phần chính theo lượt giữ đủ điều kiện hoặc chờ duyệt số lượng. Phiếu trả lại được sửa. Gửi serial → STOCK_REVIEW. Duyệt xuất mới ghi Issued và READY_TO_TRAVEL. Trả phiếu → ACCEPTED. |
+| Công tác | KTV, InstallationFieldRepository.TransitionAsync | READY_TO_TRAVEL và đủ điều kiện xuất, lịch và chuyến trước → TRAVELING. Minh chứng đến nơi → AT_FARM. Đến giờ hẹn áp dụng cho chuyến bổ sung → IN_PROGRESS. |
+| Lắp đặt và kiểm thử | KTV, FieldWorkView, Connections, DeviceSetup, Testing | Kiểm ranh giới, vị trí và serial theo phạm vi. Xem đăng ký, GPIO, phiên bản cấu hình và ACK ở từng cụm. Kết quả đo và kiểm thử theo lần hiện hành. Chặn báo cáo khi lần thử đang chạy. Hoàn thành cần đủ xác minh, thiết bị và bằng chứng theo ReportBlockAsync. |
+| Lắp đặt và kiểm thử | KTV, Reports | Lưu nháp, xử lý lỗi, thay thế và kiểm lại. Gửi báo cáo đủ hoặc chưa đủ theo điều kiện → REPORT_SUBMITTED. |
+| Bàn giao và hoàn tất | Admin, Reports | Trả báo cáo → REWORK. Duyệt chưa hoàn thành → WAITING_SUPPLEMENT. Duyệt hoàn thành → AWAITING_CUSTOMER_ACCEPTANCE. |
+| Bàn giao và hoàn tất | KTV, TransitionAsync và FinishStockReturnAsync | Khi đủ điều kiện quay về, start-return rồi finish-return theo chuyến và tình trạng từng serial. Có thể thực hiện trong lúc chờ duyệt hoặc nghiệm thu. Tách hoàn kho khỏi quyết định của khách hàng. |
+| Bàn giao và hoàn tất | Khách hàng, Acceptance | Phản ánh → AWAITING_ACCEPTANCE_RESOLUTION. Đồng ý → AWAITING_CONTRACT_CONFIRMATION hoặc AWAITING_RENTAL_BALANCE theo nguồn. |
+| Ngoại lệ | Admin, ResolveAcceptanceAsync và Supplements | Xử lý từ xa đủ điều kiện → REWORK. Trực tiếp → WAITING_SUPPLEMENT. Lịch mới cần chuyến cũ đã về, lịch hợp lệ và phạm vi được xác nhận. Cần xuất thêm → ACCEPTED, đủ thiết bị → READY_TO_TRAVEL. |
+| Kích hoạt | Hợp đồng, thanh toán và dịch vụ kích hoạt theo nguồn | Xem bằng chứng xác nhận, đối soát và thời điểm kích hoạt riêng. Phạm vi bổ sung và mở rộng dùng phụ lục riêng. Chỉ dịch vụ tương ứng được kích hoạt sau khi kiểm tra đầy đủ. Trạng thái nghiệm thu không tự cấp quyền thu thập. |
+| Hồ sơ cũ | InstallationJobRepository.StartAsync và luồng báo cáo cũ | ASSIGNED → IN_PROGRESS → REPORT_SUBMITTED → OWNER_CONFIRMED → APPROVED hoặc REWORK theo quyết định. Giữ lịch sử và quyền của quy trình cũ. |
+
+Hàng chờ trong Công việc lắp đặt dành cho Admin dẫn tới quyết định theo từng yêu cầu, nhiệm vụ hoặc phiếu. Một nhiệm vụ có thể xuất hiện nhiều lần khi có nhiều việc độc lập. Truy cập liên kết vẫn phải qua quyền màn hình và kiểm tra Backend. Không thay thế hàng chờ hồ sơ trước bước phân công.
+
 <a id="buoc-12"></a>
 
 #### Bước 12 · Phân công KTV và lập lịch
@@ -1416,7 +1438,7 @@ Nếu hợp đồng điện tử chưa ký, Admin quay về hồ sơ hợp đồ
 **Tác nhân chính và phối hợp** KTV/Admin\
 **Mục đích, trigger và tiền điều kiện** KTV đã được giao, có phương án và hold.\
 **Dữ liệu đầu vào** SKU, lượng chính, lượng spare/lý do, sau đó serial.\
-**Kết quả và điều kiện kết thúc** Yêu cầu lượng duyệt → chọn serial → duyệt xuất.
+**Kết quả và điều kiện kết thúc** Xác nhận phạm vi chính hoặc duyệt ngoại lệ → chọn serial → duyệt bàn giao.
 
 <a id="buoc-13"></a>
 
@@ -1432,12 +1454,14 @@ SKU và lượng chính lấy từ phương án; lượng spare do KTV đề ngh
 
 1. KTV mở khối cấp thiết bị.
 2. KTV kiểm lượng chính từ phương án.
-3. KTV thêm spare có lý do.
-4. Backend lưu yêu cầu lượng cho Admin xử lý.
+3. KTV xem tổng hợp, nếu cần dự phòng thì nhập lượng và lý do từng SKU. Phần chính không sửa tại đây.
+4. Với dự phòng, Admin xét phần tăng khi đủ tồn, giữ nguyên lượng chính theo phương án. Không duyệt một phần hoặc thay SKU tại bước này. Nếu cần đổi SKU hay tăng lượng chính, phải xử lý lại phạm vi với Admin trước khi cấp.
 
 ##### Luồng thay thế 13.1 · Không cần spare
 
-Giữ lượng theo phương án và gửi duyệt.
+**Thay quy tắc duyệt lại lượng chính cho lần cấp đầu đủ điều kiện.** KTV chọn Nhận thiết bị theo phương án. Hệ thống kiểm lại nhiệm vụ đã tiếp nhận, yêu cầu đã duyệt, lịch lần đầu, toàn bộ lượng giữ Confirmed khớp từng SKU, tồn vật lý, phân công và revision. Không có phiếu trước, không kèm dự phòng. Hệ thống ghi QuantityApproved với nguồn CONFIRMED_HOLD, ID lượt giữ, dòng phạm vi, KTV và giờ xử lý. Không giả người duyệt, không giữ thêm, không cấp serial, không cho xuất phát. Tiếp bước 14.
+
+Khi điều kiện thay đổi, Backend từ chối và KTV tải lại, báo Admin đối chiếu. Không chuyển đổi phiếu đang xử lý. Client cũ, chuyến bổ sung, chuyển đổi cây trồng, mở rộng Zone và thay thế tiếp tục quy tắc riêng. Phiếu QuantityReturned chỉnh và gửi lại Admin, phiếu QuantityPending chờ quyết định. Giữ nguyên lịch sử, phiên bản và các phiếu QuantityApproved, Draft, Pending, Returned, Approved.
 
 ##### Luồng ngoại lệ 13.1 · Thiếu lý do spare
 
@@ -1451,7 +1475,7 @@ Admin không duyệt một phần, KTV chỉnh theo kết quả xử lý thiếu
 
 **Điểm vào và thao tác.** KTV mở nhiệm vụ, lấy lượng chính từ phương án và nhập nhu cầu spare theo SKU kèm lý do.
 
-**Dữ liệu, trạng thái và bàn giao.** Tạo yêu cầu số lượng chờ Admin duyệt. Lượt giữ của phương án dùng lại, chỉ giữ thêm phần phát sinh đủ điều kiện.
+**Dữ liệu, trạng thái và bàn giao.** Ghi nhận cấp chính từ lượt giữ hoặc tạo yêu cầu ngoại lệ chờ Admin duyệt. Lượt giữ của phương án dùng lại, chỉ giữ thêm phần phát sinh đủ điều kiện.
 
 **Lưu ý xử lý.** Thiếu lý do hoặc tồn thiếu: sửa yêu cầu và gửi lại; chưa chọn serial thay cho phê duyệt số lượng.
 
@@ -1462,7 +1486,7 @@ Admin không duyệt một phần, KTV chỉnh theo kết quả xử lý thiếu
 
 #### Bước 14 · Duyệt số lượng, chọn serial, bàn giao
 
-**Bối cảnh, đối tượng và điều kiện bắt đầu.** Với thuê lần đầu, nhiệm vụ đã được KTV tiếp nhận, Admin đã duyệt lượng cho lượt giữ kho hiện tại và KTV không có chuyến lắp đặt chưa về. KTV được chọn serial và nhận thiết bị trước mốc chuẩn bị theo lịch. Luồng cấp bổ sung vẫn kiểm mốc nhận theo chuyến tương ứng.
+**Bối cảnh, đối tượng và điều kiện bắt đầu.** Với thuê lần đầu, nhiệm vụ đã được KTV tiếp nhận, đã có quyết định cấp lượng hợp lệ từ hệ thống hoặc Admin cho lượt giữ kho hiện tại và KTV không có chuyến lắp đặt chưa về. KTV được chọn serial và nhận thiết bị trước mốc chuẩn bị theo lịch. Luồng cấp bổ sung vẫn kiểm mốc nhận theo chuyến tương ứng.
 
 ##### Thông tin đầu vào
 
@@ -1471,10 +1495,10 @@ Yêu cầu lượng đã duyệt, serial vật lý từng SKU và thao tác xác
 ##### Trình tự thao tác
 
 1. KTV đối chiếu lượng đã duyệt.
-2. KTV chọn serial chính và spare.
-3. Backend kiểm SKU, tình trạng và nhiệm vụ của từng serial.
-4. Admin duyệt xuất.
-5. Ghi bàn giao, lịch sử và trạng thái kho.
+2. KTV xem số còn thiếu theo SKU và chọn serial chính và spare từ kho. Có thể quét từng mã kèm Enter, đợi xác nhận rồi quét tiếp. Mã sai hoặc trùng không được thêm. Có thể bỏ mã và chọn lại. Xem phân bổ theo Zone hoặc Farm trước khi gửi. Lưu nháp không khóa thiết bị.
+3. Backend kiểm SKU, tình trạng và nhiệm vụ của từng serial. Khi gửi, khóa serial chưa có người giữ trong cả MF01 và MF03. Phiếu đang chờ duyệt chưa phải bàn giao.
+4. Admin đối chiếu nhiệm vụ, KTV, Farm, phiên bản và thiết bị thực tế, xác nhận bàn giao. Khi phiên bản nhiệm vụ hoặc phân công đã thay đổi, tải lại trước khi xét duyệt. Nếu KTV mất quyền hoặc chuyến cũ chưa kết thúc ở luồng nhận lần đầu, chưa xuất kho.
+5. Ghi bàn giao, lịch sử và trạng thái kho cùng giao dịch. Admin có thể chuyển nguồn ở Yêu cầu xuất kho để xem phiếu vật tư theo công việc dịch vụ, thuê bổ sung, chuyến thu hồi hoặc lịch sử. Quyết định vẫn thực hiện theo quyền và quy tắc từng hồ sơ.
 
 ##### Luồng thay thế 14.1 · Admin từ chối bàn giao
 
@@ -1541,7 +1565,7 @@ Giữ lượng và xuất serial là hai sự kiện; không trừ lần nữa t
 
 #### Xử lý và đối chiếu bổ sung · Kiểm tra số lượng và serial ở hai cổng
 
-Duyệt số lượng chính và spare trước. Khi chọn serial phải đối chiếu đúng SKU và nhiệm vụ. Nếu serial không còn đủ điều kiện, tải lại và chọn serial khả dụng thay thế. Nếu thiếu số lượng thì quay về xử lý yêu cầu cấp trước khi xuất; giữ tách thiết bị chính và spare.
+Kiểm tra căn cứ cấp chính và duyệt dự phòng nếu có trước. Khi chọn serial phải đối chiếu đúng SKU và nhiệm vụ. Nếu serial không còn đủ điều kiện, tải lại và chọn serial khả dụng thay thế. Nếu thiếu số lượng thì quay về xử lý yêu cầu cấp trước khi xuất; giữ tách thiết bị chính và spare.
 
 **Căn cứ kiểm tra source.** InstallationStockRepository; InstallationStockReportConfiguration; InstallationStockController; InstallationDeviceAllocation.jsx; PaidInstallationWorkflowTests.cs, installation-device-allocation.test.jsx.
 
@@ -2165,7 +2189,7 @@ Danh sách serial xuất từ nhiệm vụ, condition good/damaged/missing, lý 
 ##### Trình tự thao tác
 
 1. KTV mở mốc về trụ sở.
-2. KTV khai tình trạng từng serial cần trả.
+2. KTV khai tình trạng từng serial cần trả. Sau kiểm tra thực tế, có thể đánh dấu cùng lúc các dòng chưa chọn đủ điều kiện trả tốt. Không ghi đè dòng đã chọn, thiết bị đã báo lỗi hoặc thiết bị còn ở Farm. Kiểm tra lại trước khi xác nhận, thao tác đánh dấu chưa gửi dữ liệu.
 3. Backend kiểm cả manifest và revision.
 4. Backend ghi về trụ sở và xử lý tồn trong cùng transaction.
 5. Admin kiểm tra thiết bị hỏng trước khi mở khả dụng.

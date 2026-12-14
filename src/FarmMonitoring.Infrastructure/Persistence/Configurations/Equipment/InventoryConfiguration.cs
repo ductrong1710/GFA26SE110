@@ -74,7 +74,12 @@ internal sealed class InventoryConfiguration : IEntityTypeConfiguration<Inventor
         builder.Property(x => x.Code).HasColumnName("code").HasMaxLength(64);
         builder.Property(x => x.WorkbookHash).HasColumnName("workbook_hash").HasMaxLength(64);
         builder.HasIndex(x => x.Code).IsUnique().HasDatabaseName("ux_stock_import_code");
+        builder.HasIndex(x => x.ActorId);
         builder.HasIndex(x => x.WorkbookHash);
+        builder.Property(x => x.RequestId).HasColumnName("request_id");
+        builder.Property(x => x.RequestHash).HasColumnName("request_hash").HasMaxLength(64);
+        builder.HasIndex(x => new { x.ActorId, x.RequestId }).IsUnique()
+            .HasFilter("request_id IS NOT NULL").HasDatabaseName("ux_stock_import_actor_request");
         builder.HasOne<User>().WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.Restrict);
         builder.HasMany(x => x.Devices).WithOne().HasForeignKey(x => x.StockImportId).OnDelete(DeleteBehavior.Restrict);
     }

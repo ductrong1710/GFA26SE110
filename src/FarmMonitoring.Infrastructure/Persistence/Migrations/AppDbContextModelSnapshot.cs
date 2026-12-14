@@ -8349,6 +8349,15 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("RequestHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
+
+                    b.Property<Guid?>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
                     b.Property<string>("SourceFile")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
@@ -8367,6 +8376,11 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ux_stock_import_code");
 
                     b.HasIndex("WorkbookHash");
+
+                    b.HasIndex("ActorId", "RequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stock_import_actor_request")
+                        .HasFilter("request_id IS NOT NULL");
 
                     b.ToTable("stock_imports", (string)null);
                 });

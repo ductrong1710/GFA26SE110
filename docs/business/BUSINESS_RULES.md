@@ -67,11 +67,13 @@ Quy tắc tạm hoãn thay điện tử đã được thay bằng MF03-34. Quy t
 
 ### Nhập kho thủ công theo số lượng — Inventory Phase 1–2
 
+Bổ sung Master Phase 1 ngày 14/12/2026. Quy tắc Quantity dưới đây áp dụng cho tự sinh. Cho phép thêm danh sách mã nội bộ đã gắn sẵn một SKU mỗi phiếu, không tráo với mã nhà sản xuất. Lô là cặp SKU và mã lô chuẩn hóa, không phải số phiếu. Phiếu có requestId được chống lặp theo người nhập, cùng nội dung trả ID cũ, đổi nội dung báo xung đột. Phiếu cũ, Excel và giao nhận vật lý giữ nguyên. Vai trò khi tạo SKU chịu cùng ràng buộc catalog, không tự cấp quyền thu thập.
+
 Admin gửi một SKU với `Quantity` nguyên 1–500 và mã lô bắt buộc. SKU mới vẫn cần tên/ảnh và metadata hợp lệ; SKU đã có giữ nguyên firmware binding, driver, phép đo và board. Bỏ serial nhập tay trong request auto. Backend chuẩn hóa mã lô bằng `UPPER(BTRIM(...))`, cấp `{SKU}-{BatchCode}-{Sequence:D4}` trong transaction cùng SKU/phiếu/thiết bị/biến động nhập. Mỗi thiết bị mới ở Available, có cùng metadata nhập và giá đơn vị. Counter theo ProductId + batch canonical không tái sử dụng serial đã cấp kể cả thiết bị Retired; D4 là padding tối thiểu, không giới hạn 9999. Tổng serial tối đa120 ký tự, không cắt ngắn mã để né giới hạn.
 
 Counter và unique DeviceCode bảo vệ nhập đồng thời. Tiền tố mơ hồ giữa hai cặp SKU/lô bị từ chối409, không tự gán quyền sở hữu hoặc sửa dữ liệu lịch sử. Lỗi validation/DB rollback toàn phiếu và counter. Serial/mã lô cũ giữ nguyên, thiết bị chưa có lô không được gán lô giả. Hold/khả dụng vẫn theo RentalStock hiện hữu; không thay trạng thái thuê, xuất hoặc gán tại vườn.
 
-Trong rollout Phase1→2, request thiếu Quantity vẫn nhận đúng một serial như trước, batch tùy chọn; đây là nhánh tương thích legacy, không phải form auto mới. Nhánh này và Excel v1 cùng tham gia lock/cập nhật high-water của counter để serial nhập tay không bị auto cấp lại. Nhập thủ công chưa có idempotency key: nếu mất response, Admin kiểm tra phiếu trước khi gửi lại. Frontend Phase2 đã chuyển cả hai form thủ công sang Quantity, bắt buộc mã lô, bỏ serial tay, giữ metadata/ảnh/driver. Tổng VND tính chính xác và giá trống không coi là0. Sau commit đọc phiếu để hiện serial thực tế. Chỉ GET lại khi tải phiếu lỗi; mất kết quả POST phải kiểm lịch sử, không tự gửi lại. Khóa đóng/submit khi đang lưu và giữ draft khi validation/API từ chối. Excel v1 giữ nguyên, chưa thực hiện Phase3.
+Nếu thiếu cả quantity và serials, API vẫn nhận đúng một mã tay như trước. Danh sách và mã tay có thể thiếu lô. Các nhánh này và Excel v1 cùng cập nhật mốc cấp mã cao nhất để tránh cấp trùng. Cả hai form dùng chung logic tính tiền chính xác, phân biệt giá trống với 0, giữ nội dung khi validation bị từ chối và đọc phiếu thật sau khi lưu. Nếu mất phản hồi POST, gửi lại đúng requestId và nội dung. Nếu đã mất khóa, kiểm tra lịch sử trước khi tạo phiếu mới. Nếu có ID, chỉ GET lại khi tải phiếu lỗi.
 
 ### Nhập kho bằng workbook
 
@@ -1365,3 +1367,11 @@ KTV đang được phân công được đọc bootstrap chỉ cho ESP8266 đư�
 
 ### Managed setup intent
 Chỉ KTV được phân công đang lắp đặt được xác nhận intent thiết lập. Identity IoT từ serial đã xác nhận không đồng nghĩa enrollment thành công. Pi sở hữu credential managed bền vững và chỉ gửi qua HTTPS bootstrap; Copy không rotate. Thay assignment làm intent cũ hết hiệu lực. Reconcile recheck hash dưới job lock; APPLIED phải khớp revision/identity/capability hiện hành. Installation setup lease không cấp operational collection. Xem DEVICE_SETUP_WORKFLOW để biết giới hạn kiểm thử mặt đất chưa triển khai.
+
+## Master Phase 2 · Bàn giao vật lý
+
+Lượt giữ kho của phương án vẫn là nguồn cấp thiết bị chính. MF01 bước 13–14 thay yêu cầu duyệt lại lượng chính bằng tự cấp đối với lần cấp đầu theo phương án đã duyệt, đúng toàn bộ lượng giữ Confirmed, không có dự phòng và chưa có lịch sử phiếu. Dự phòng, thay đổi phạm vi và yêu cầu đã bị trả vẫn phải qua Admin. Duyệt lượng chưa chuyển thiết bị sang Issued. Kiểm tra mã khi chọn chỉ có giá trị tham khảo cho tới khi khóa serial và kiểm lại lúc xuất. Danh sách loại trừ cả serial MF03 đang giữ. Khi về trụ sở chỉ trả tốt các dòng đã kiểm tra và đủ điều kiện. Thiếu thiết bị giữ nguyên trách nhiệm, không mở khả dụng. Mọi trường hợp vẫn cần Admin đối chiếu và xác nhận bàn giao trước khi chuyển sẵn sàng di chuyển.
+
+### MF01 · Điều hướng năm bước
+
+[Ma trận nhiệm vụ và ngoại lệ](MF01_BUSINESS_WORKFLOWS.md#master-mf01) áp dụng cho giao diện từ Master Phase 3. Chỉ báo tiến độ và hàng chờ là dữ liệu đọc. Các quyết định vẫn kiểm tra quyền, phiên bản, phạm vi, tồn kho và bằng chứng tại lệnh hiện hành. Có thể về trụ sở khi chờ nghiệm thu. Xác nhận về, duyệt báo cáo, đồng ý nghiệm thu và kích hoạt thuê là các sự kiện riêng.

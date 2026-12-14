@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FarmMonitoring.Application.Features.DeviceIntegration.DriverCatalog;
+using FarmMonitoring.Application.Features.Consultations;
 using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Domain.Entities;
 using FarmMonitoring.Infrastructure.Persistence;
@@ -39,6 +40,34 @@ public sealed class DynamicSensorConfigurationTests(ApiFactory factory)
             db.Add(product); await db.SaveChangesAsync(); setup.StockSerial.Device.ProductId = product.Id;
             var job = await db.InstallationJobs.SingleAsync(x => x.Id == f.Job);
             job.Status = InstallationJobStatus.IN_PROGRESS;
+            // The entitlement seed predates the approved survey required by the setup wizard.
+            var request = await db.InstallationRequests.Include(x => x.Proposal).ThenInclude(x => x.Lines)
+                .SingleAsync(x => x.Id == job.InstallationRequestId);
+            var proposal = request.Proposal;
+            var zones = await db.Set<ElectronicRentalZone>().Where(x => x.ElectronicRentalId ==
+                db.Set<ElectronicRental>().Single(r => r.ProposalId == proposal.Id).Id)
+                .ToDictionaryAsync(x => x.SurveyZoneId, x => x.ZoneId);
+            request.SurveyZoneLinksJson = JsonSerializer.Serialize(zones);
+            var approved = proposal.Lines.Select(line => new ApprovedRentalZone(Guid.NewGuid(), line.SurveyZoneId!.Value,
+                line.InstallationLocation, 2, 500, 1000, null,
+                [new ApprovedRentalDevice(new(line.PublicContentId, line.Quantity, line.InstallationLocation,
+                    line.DeviceType, InventoryDeviceTypeId: product.Id), 1000)])).ToArray();
+            var source = new OnlineConsultationReport
+            {
+                ConsultationId = proposal.ConsultationId, EngineerId = proposal.CreatedByUserId,
+                Version = 1, Revision = 1, CreatedAt = DateTimeOffset.UtcNow, Status = OnlineReportStatus.Approved,
+                ContentJson = JsonSerializer.Serialize(new { farmName = "Setup farm", address = "Test farm",
+                    latitude = 0, longitude = 0, areaUnit = "ha",
+                    zones = approved.Select(z => new { key = z.SourceZoneKey, name = z.Name, crop = "Rice", power = "GRID" }) })
+            };
+            db.Add(source);
+            await db.SaveChangesAsync();
+            using var incomplete = await tech.GetAsync($"/api/installation-jobs/{f.Job}/device-setup/{f.GatewaySerial}");
+            Assert.Equal(HttpStatusCode.Conflict, incomplete.StatusCode);
+            Assert.DoesNotContain("deviceSecret", await incomplete.Content.ReadAsStringAsync());
+            proposal.SourceReportId = source.Id;
+            proposal.SourceReportRevision = source.Revision;
+            proposal.ApprovedRentalZonesJson = JsonSerializer.Serialize(approved, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             var trip = await db.Set<InstallationTrip>().SingleAsync(x => x.JobId == f.Job);
             trip.InstallationCompletedAt = null;
             var piSetup = await db.Set<InstallationDeviceSetup>().Include(x => x.StockSerial).ThenInclude(x => x.Device)
