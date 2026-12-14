@@ -113,7 +113,8 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
     if (type === 'crop-return') return change('/devices/' + data.serialId + '/receive',
       { stockReturns: [{ serialId: data.serialId, condition: returnCondition, reason }] })
     if (type === 'report') return change('/reports', reportBody())
-    return change('/trip/' + type, { images: type === 'arrive' ? images : undefined })
+    return change('/trip/' + type, { images: type === 'arrive'
+      ? images.map(({ contentType, dataBase64 }) => ({ contentType, dataBase64 })) : undefined })
   }
   if (type === 'depart' || type === 'start-installation') return <ManagementDialog title={title}
     className="site-work-progress__depart-dialog" closeLabel="Đóng" closeDisabled={pending}
@@ -130,7 +131,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
   </ManagementDialog>
   const positionMap = type === 'setup' && !mountedGateway && <SensorLocationMap vietnamese {...point}
     zone={zone} farm={{ boundary: view.farmBoundary }} onChange={setPoint} onLocation={captureGps} disabled={pending} />
-  const form = <form className="management-form" onSubmit={submit}>
+  const form = <form className={type === 'arrive' ? 'management-form installation-arrival' : 'management-form'} onSubmit={submit}>
       {data?.serial && <p>{data.name} · {data.sku} · Số sê-ri {data.serial}{isFarm ? ' · Dùng chung cấp nông trại' : zone && ' · ' + zone.name}</p>}
       {type === 'setup' && <>
         {!declaredKind && <label>Loại phần cứng<select required value={kind} onChange={e => setKind(e.target.value)}>
@@ -213,10 +214,10 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
         <textarea maxLength={type === 'report' ? 4000 : 2000} required
           value={reason} onChange={e => setReason(e.target.value)} />
       </label>}
-      {['arrive', 'fault', 'report'].includes(type) && <EvidenceImages vietnamese images={images} onChange={setImages} onBusyChange={setReadingImages} />}
+      {['arrive', 'fault', 'report'].includes(type) && <EvidenceImages vietnamese dropzone={type === 'arrive'} images={images} onChange={setImages} onBusyChange={setReadingImages} />}
       {error && <p role="alert">{error}</p>}
-      <div className="app-ui-actions">
-        {inline && <button className={button} type="button" disabled={pending} onClick={close}>Hủy</button>}
+      <div className={type === 'arrive' ? 'site-work-progress__dialog-actions' : 'app-ui-actions'}>
+        {(inline || type === 'arrive') && <button className={button} type="button" disabled={pending} onClick={close}>Hủy</button>}
         {type === 'report' && <button className={button} type="button" disabled={pending || readingImages}
           onClick={() => change('/reports/draft', reportBody(), 'PUT')}>Lưu nháp</button>}
         <button className={primary} disabled={pending || readingImages || type === 'setup' && !readySetup ||
