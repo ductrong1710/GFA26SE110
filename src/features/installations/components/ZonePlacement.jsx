@@ -216,7 +216,18 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
           </>}
           {entered && !valid && <p role="alert">{point ? 'Vĩ độ hoặc kinh độ không hợp lệ.' : 'Nhập đủ vĩ độ và kinh độ.'}</p>}
           {valid && !inside && <p role="alert">{gps && !adjusted ? 'Vị trí GPS' : 'Điểm đã chọn'} nằm ngoài {zone.name}. Kéo ghim đỏ vào khu vực hoặc chạm bản đồ để chọn lại.</p>}
-          {positioned && <p>Vị trí đã lưu · {device.latitude}, {device.longitude}</p>}
+          {positioned && <div className="zone-saved-location">
+            <p>Vị trí đã lưu · {device.latitude}, {device.longitude}</p>
+            <a href={'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(device.latitude + ',' + device.longitude)}
+              target="_blank" rel="noopener noreferrer" aria-label="Chỉ đường bằng Google Maps (mở tab mới)">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2 12 12 2l10 10-10 10Z" />
+                <path d="M9 15v-4h7m-3-3 3 3-3 3" />
+              </svg>
+              Chỉ đường
+            </a>
+          </div>}
           {sensor && <>
             <ApiState vietnamese {...catalog} />
             <label>Chân kết nối<select disabled={!pins.length} value={pinCode}

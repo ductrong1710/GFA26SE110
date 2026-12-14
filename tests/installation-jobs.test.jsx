@@ -63,7 +63,8 @@ it('places a sensor within the measured zone and preserves other wiring when sav
     revision: 10, draft: { wiring: [other], notes: 'Giữ lại' }, zones: [{ id: 1, name: 'Zone A' }],
     actualGeometry: { farm: shape, zones: [{ zoneId: 1, shape }] },
     devices: [{ ...device(1, 'SENSOR'), typeId: 9, driverCode: 'DHT11' },
-      { ...device(2, 'SENSOR_GATEWAY'), sensorBoardCode: 'BOARD', positionConfirmed: true },
+      { ...device(2, 'SENSOR_GATEWAY'), sensorBoardCode: 'BOARD', positionConfirmed: true,
+        latitude: 10.12345678, longitude: 106.87654321, rawGpsLatitude: 11, rawGpsLongitude: 107 },
       device(3, 'UAV'), device(4, 'SENSOR_GATEWAY', 2), { ...device(5, 'SENSOR', null), typeId: 9, lineId: null },
       { ...device(6, 'SENSOR', 2), typeId: 9 }, { ...device(8, 'SENSOR', 2), typeId: 9, lineId: null },
       { ...device(9, 'SENSOR'), driverCode: 'SOIL_MOISTURE' }, { ...device(10, 'SENSOR_GATEWAY'), typeId: 10 },
@@ -94,9 +95,13 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   pick(gateway, '11')
   expect(screen.getByLabelText('Gateway cần thay').closest('.placement-picker').textContent).toContain('SN-10')
   pick(gateway, '2')
+  const directions = screen.getByRole('link', { name: /Chỉ đường bằng Google Maps/ })
+  expect(new URL(directions.href).searchParams.get('destination')).toBe('10.12345678,106.87654321')
+  expect(directions.target).toBe('_blank')
   const select = screen.getByRole('combobox', { name: 'Cảm biến' })
   expect(serials(select)).toEqual(['SN-1', 'SN-9', 'SN-5'])
   pick(select, '5')
+  expect(screen.queryByRole('link', { name: /Chỉ đường bằng Google Maps/ })).toBeNull()
   expect(screen.getByLabelText('Cảm biến cần thay').closest('.placement-picker').textContent).toContain('SN-1')
   pick(select, '9')
   await screen.findByRole('option', { name: 'A0' })
