@@ -223,3 +223,66 @@
 .installation-tolerance[data-level="WITHIN"] { background: #e3f5ea; color: #115c3e; }
 .installation-tolerance[data-level="REVIEW"] { background: #fff3dc; color: #884600; }
 .installation-tolerance[data-level="LARGE"] { background: #ffebe9; color: #99241f; }
+
+.installation-overview { container-type: inline-size; }
+.installation-overview > .app-ui-card-header { align-items: center; gap: 12px; }
+.installation-overview > .app-ui-card-body { padding-top: 14px; }
+.installation-overview .installation-workspace-scope { font-size: 14px; color: var(--ui-muted); }
+.installation-overview .installation-workspace-scope select { width: 210px; min-height: 40px; }
+.installation-overview-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-top: 1px solid var(--ui-border);
+  padding: 14px 0;
+  font-size: 14px;
+}
+.installation-overview-bar .installation-map-legend { margin: 0; }
+.installation-overview-bar [role="status"] {
+  padding: 5px 12px;
+  border-radius: 16px;
+  background: #edf5f0;
+  color: #315244;
+  font-size: 13px;
+  font-weight: 600;
+}
+.installation-overview-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.installation-overview-layout .boundary-map { height: clamp(340px, 54vh, 580px); border-radius: 12px; }
+.installation-device-inspector {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  background: #f7faf8;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.installation-device-inspector :is(h3, h4, p, dl, ul) { margin: 0; }
+.installation-device-inspector h3 { font-size: 16px; font-weight: 600; }
+.installation-device-inspector h4 { border-top: 1px solid var(--ui-border); padding-top: 14px; }
+.installation-device-inspector p { color: var(--ui-muted); font-size: 14px; }
+.installation-device-inspector label { display: grid; gap: 6px; min-width: 0; }
+.installation-device-inspector select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  background: var(--ui-card);
+}
+@container (min-width: 860px) {
+  .installation-overview-layout:has(.installation-device-inspector) {
+    grid-template-columns: minmax(0, 2fr) minmax(310px, 1fr);
+  }
+  .installation-device-inspector { max-height: clamp(340px, 54vh, 580px); overflow-y: auto; }
+}
+@container (max-width: 620px) {
+  .installation-overview > .app-ui-card-header > .app-ui-actions,
+  .installation-overview .installation-workspace-scope,
+  .installation-overview .installation-workspace-scope select { width: 100%; min-width: 0; }
+  .installation-overview-bar .installation-map-legend { font-size: 13px; gap: 8px 14px; }
+}

@@ -280,13 +280,16 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       {outsideDevices.length > 0 && <p role="alert">Cần kiểm tra lại các số sê-ri nằm ngoài ranh giới: {outsideDevices.map(device => device.serial).join(', ')}.</p>}
     </SectionCard>}
 
-    {(view.status === 'READY_TO_TRAVEL' || trip.departedAt) && <SectionCard title="Tổng quan vị trí lắp đặt">
-      {(view.canReview || !job.farmName || (view.surveyGeometry?.farmName && view.surveyGeometry.farmName !== job.farmName)) &&
-        <p>{view.surveyGeometry?.farmName ?? job.farmName}</p>}
-      <label className="management-form">Phạm vi hiển thị<select value={selectedZone} onChange={event => setSelectedZone(event.target.value)}>
-        <option value="">Toàn nông trại</option>
-        {view.zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
-      </select></label>
+    {(view.status === 'READY_TO_TRAVEL' || trip.departedAt) && <SectionCard className="installation-overview"
+      title="Tổng quan vị trí lắp đặt"
+      description={view.canReview || !job.farmName || view.surveyGeometry?.farmName !== job.farmName
+        ? view.surveyGeometry?.farmName ?? job.farmName : undefined}
+      actions={<label className="installation-workspace-scope">Phạm vi hiển thị
+        <select value={selectedZone} onChange={event => setSelectedZone(event.target.value)}>
+          <option value="">Toàn nông trại</option>
+          {view.zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
+        </select>
+      </label>}>
       <InstallationPlacementMap view={view} selectedZone={selectedZone} installedOnly />
     </SectionCard>}
 
