@@ -249,7 +249,19 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var row = await db.Set<PayOsTransaction>().SingleAsync(x => x.RentalProposalId == proposalId);
         var proposal = await db.DeviceProposals.SingleAsync(x => x.Id == proposalId);
-        var hold = await db.Set<RentalStockHold>().SingleAsync(x => x.Id == holdId);
+        var hold = await db.Set<RentalStockHold>().Include(x => x.Lines).SingleAsync(x => x.Id == holdId);
+        var typeId = hold.Lines.Single().InventoryDeviceTypeId;
+        var type = await db.Set<InventoryDeviceType>().SingleAsync(x => x.Id == typeId);
+        var listing = new PublicContent { Kind = PublicContentKind.DEVICE, Title = type.Title, Sku = type.Sku,
+            InventoryDeviceTypeId = typeId, EstimatedMonthlyRentVnd = 55000, Body = "Sensor", Published = true, AllowRental = true };
+        db.Add(listing);
+        await db.SaveChangesAsync();
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var zone = JsonSerializer.Deserialize<ApprovedRentalZone[]>(proposal.ApprovedRentalZonesJson!, options)!.Single();
+        var device = zone.Devices!.Single();
+        proposal.ApprovedRentalZonesJson = JsonSerializer.Serialize(new[] { zone with { Devices = [device with {
+            Snapshot = device.Snapshot with { PublicContentId = listing.Id, Sku = type.Sku, InventoryDeviceTypeId = typeId }
+        }] } }, options);
         row.Status = "PENDING"; row.PaymentLinkId = Guid.NewGuid().ToString(); row.PaidAt = null; row.VerifiedAt = null;
         proposal.Status = ProposalStatus.WAITING_DEPOSIT; proposal.DepositConfirmedAt = null;
         hold.Status = RentalStockHoldStatus.Temporary; hold.ConfirmedAt = null;
@@ -267,6 +279,24 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(row.Id, contract.DepositTransactionId);
         Assert.Equal(115500, contract.BalanceVnd);
         Assert.Equal(16500, contract.CropFlexVnd);
+
+        // A later catalog change must not reprice an approved proposal, deposit or issued contract.
+        using var admin = await LoginAsync("admin@example.com");
+        // Compare PostgreSQL jsonb values on both sides, including its canonical key order.
+        await db.Entry(proposal).ReloadAsync();
+        await db.Entry(row).ReloadAsync();
+        await db.Entry(contract).ReloadAsync();
+        var original = (proposal.ApprovedRentalZonesJson, row.AmountVnd, contract.SnapshotJson, contract.BalanceVnd);
+        (await admin.PutAsJsonAsync($"/api/admin/public-devices/{listing.Id}", new {
+            kind = "DEVICE", title = type.Title, inventoryDeviceTypeId = typeId, expectedRevision = listing.Revision,
+            body = "Cập nhật giá", estimatedMonthlyRentVnd = 70000
+        })).EnsureSuccessStatusCode();
+        await db.Entry(listing).ReloadAsync();
+        Assert.Equal(70000, listing.EstimatedMonthlyRentVnd);
+        await db.Entry(proposal).ReloadAsync();
+        await db.Entry(row).ReloadAsync();
+        await db.Entry(contract).ReloadAsync();
+        Assert.Equal(original, (proposal.ApprovedRentalZonesJson, row.AmountVnd, contract.SnapshotJson, contract.BalanceVnd));
         Assert.Equal(RentalStockHoldStatus.Confirmed, hold.Status);
         Assert.False(await db.InstallationRequests.AnyAsync(x => x.ProposalId == proposalId));
     }

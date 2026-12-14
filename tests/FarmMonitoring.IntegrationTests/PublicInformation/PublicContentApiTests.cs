@@ -13,6 +13,77 @@ namespace FarmMonitoring.IntegrationTests;
 public sealed class PublicContentApiTests(ApiFactory factory)
 {
     [Fact]
+    public async Task StockPublicationIsAtomicAndPreservesPriceHistory()
+    {
+        const string path = "/api/admin/public-devices";
+        using var admin = factory.CreateApiClient();
+        using var engineer = factory.CreateApiClient();
+        async Task Login(HttpClient client, string email)
+        {
+            var result = await client.PostAsJsonAsync("/api/auth/login", new { email, password = "Test-password-123!" });
+            client.DefaultRequestHeaders.Authorization = new("Bearer", (await Data(result)).GetProperty("accessToken").GetString());
+        }
+        static async Task<JsonElement> Data(HttpResponseMessage response)
+        {
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        }
+        await Login(admin, "admin@example.com");
+        await Login(engineer, "engineer@example.com");
+        var sku = Guid.NewGuid().ToString("N").ToUpperInvariant();
+        const string specs = "Dải đo kiểm thử";
+        await Data(await admin.PostAsJsonAsync("/api/admin/inventory/imports", new { quantity = 1, entries = new[] {
+            new { sku, batchCode = "LOT", title = "Sensor", measurements = new[] { "Độ ẩm đất" }, technicalSpecifications = specs, purchasePrice = 39000 }
+        } }));
+        async Task<JsonElement> Stock() => (await Data(await admin.GetAsync("/api/admin/inventory/products")))
+            .EnumerateArray().Single(x => x.GetProperty("sku").GetString() == sku);
+        var typeId = (await Stock()).GetProperty("id").GetInt32();
+        var image = new { contentType = "image/png", dataBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=" };
+        var create = new { expectedRevision = 0, kind = "DEVICE", title = "Sensor", inventoryDeviceTypeId = typeId, body = "Mô tả",
+            estimatedMonthlyRentVnd = 12000, publishOnSave = true, technicalSpecifications = specs, confirmSpecifications = false, image };
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path, create)).StatusCode);
+        var failed = await Stock();
+        Assert.False(failed.GetProperty("hasImage").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, failed.GetProperty("publicContentId").ValueKind);
+        var saved = await Data(await admin.PostAsJsonAsync(path, create with { confirmSpecifications = true }));
+        Assert.True(saved.GetProperty("published").GetBoolean());
+        var id = saved.GetProperty("id").GetInt32();
+        var item = path + "/" + id;
+        var edit = new { kind = "DEVICE", title = "Sensor", inventoryDeviceTypeId = typeId, expectedRevision = 1,
+            body = "Cập nhật", estimatedMonthlyRentVnd = 15000, technicalSpecifications = specs };
+        await Data(await admin.PutAsJsonAsync(item, edit));
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(item, edit)).StatusCode);
+        async Task CheckCatalog(bool visible)
+        {
+            foreach (var response in new[] { await admin.GetAsync("/api/public-devices"), await engineer.GetAsync("/api/consultations/rental-catalog") })
+            {
+                var rows = (await Data(response)).EnumerateArray().Where(x => x.GetProperty("id").GetInt32() == id);
+                if (!visible) { Assert.Empty(rows); continue; }
+                var row = Assert.Single(rows);
+                Assert.Equal(15000, row.GetProperty("estimatedMonthlyRentVnd").GetDecimal());
+                Assert.False(row.TryGetProperty("purchasePrice", out _));
+            }
+        }
+        await CheckCatalog(true);
+        await Data(await admin.PostAsJsonAsync(item + "/unpublish", new { expectedRevision = 2 }));
+        await CheckCatalog(false);
+        var hidden = await Stock();
+        Assert.Equal("Cập nhật", hidden.GetProperty("publicDescription").GetString());
+        Assert.Equal(15000, hidden.GetProperty("estimatedMonthlyRentVnd").GetDecimal());
+        var restore = create with { expectedRevision = 3, image = null!, confirmSpecifications = true, body = "Cập nhật", estimatedMonthlyRentVnd = 15000 };
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(item, restore with { confirmSpecifications = false, estimatedMonthlyRentVnd = 999 })).StatusCode);
+        Assert.Equal(15000, (await Stock()).GetProperty("estimatedMonthlyRentVnd").GetDecimal());
+        await Data(await admin.PutAsJsonAsync(item, restore));
+        await CheckCatalog(true);
+        Assert.Equal(39000, (await Stock()).GetProperty("purchaseTotal").GetDecimal());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Null((await db.PublicContent.SingleAsync(x => x.Id == id)).Image);
+        Assert.Equal(new decimal?[] { 12000, 15000, 15000, 15000 }, await db.Set<PublicPriceVersion>()
+            .Where(x => x.PublicContentId == id).OrderBy(x => x.Revision).Select(x => x.MonthlyRentVnd).ToArrayAsync());
+    }
+
+    [Fact]
     public async Task Admin_manages_publication_with_revision_checks_and_owner_is_denied()
     {
         const string path = "/api/admin/public-devices";

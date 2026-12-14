@@ -48,7 +48,7 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
                orderby x.Title, x.Id
                select new StockProduct(x.Id, x.Sku, x.Title,
             null, products.Where(p => p.InventoryDeviceTypeId == x.Id).Select(p => p.EstimatedMonthlyRentVnd).FirstOrDefault(),
-            x.MeasurementsJson, 0,
+            x.MeasurementsJson, products.Where(p => p.InventoryDeviceTypeId == x.Id).Select(p => p.Revision).FirstOrDefault(),
             devices.Count(d => d.ProductId == x.Id),
             balance.Available,
             devices.Count(d => d.ProductId == x.Id && (d.Status == InventoryDeviceStatus.Damaged || d.Status == InventoryDeviceStatus.WaitingRepair)),
@@ -63,7 +63,8 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
                 x.FirmwareDriver.InterfaceType, x.FirmwareDriver.Status),
             devices.Count(d => d.ProductId == x.Id && d.Status == InventoryDeviceStatus.Available),
             devices.Count(d => d.ProductId == x.Id && d.Status == InventoryDeviceStatus.Issued),
-            devices.Count(d => d.ProductId == x.Id && d.Status == InventoryDeviceStatus.WaitingRepair), x.CategoryId);
+            devices.Count(d => d.ProductId == x.Id && d.Status == InventoryDeviceStatus.WaitingRepair), x.CategoryId,
+            products.Where(p => p.InventoryDeviceTypeId == x.Id).Select(p => p.Body).FirstOrDefault());
     }
 
     public async Task<PagedResult<InventoryDevice>> DevicesAsync(int productId, string? search, InventoryDeviceStatus? status,

@@ -26,7 +26,8 @@ public sealed record StockProduct(int Id, string? Sku, string Title, string? Mod
     decimal? PurchaseTotal = null, int? PublicContentId = null, bool? Published = null, string? TechnicalSpecifications = null,
     int? InventoryDeviceTypeId = null, int HeldQuantity = 0, string? DeploymentRole = null,
     string? DriverCode = null, string? SensorBoardCode = null, int? FirmwareDriverId = null,
-    InventoryFirmwareDriver? FirmwareDriver = null, int OnShelf = 0, int Issued = 0, int WaitingRepair = 0, int? CategoryId = null)
+    InventoryFirmwareDriver? FirmwareDriver = null, int OnShelf = 0, int Issued = 0, int WaitingRepair = 0, int? CategoryId = null,
+    string? PublicDescription = null)
 {
     public string? PurchaseTotalVnd => PurchaseTotal?.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
 }
