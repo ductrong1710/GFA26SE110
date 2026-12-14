@@ -100,7 +100,8 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
     </div>
     <div className="installation-overview-layout" data-layer={mode} style={{ '--placement-color': previewColor }}>
       <FarmZoneMap {...map} recenterToFarm acceptance activePointId={activeDevice?.serialId} onPointSelect={setActiveSerial}
-        locationEditor={onPick || preview ? { preview, onPick, outside, gps, locate } : undefined} livePointDetails={livePointDetails} />
+        locationEditor={onPick || preview ? { preview, onPick, outside, gps, locate,
+          hiddenPointId: preview ? previewDevice?.serialId : undefined } : undefined} livePointDetails={livePointDetails} />
       {children}
       {installed.length > 0 && (!children || activeDevice) && <section className="installation-device-inspector" aria-label="Dữ liệu thiết bị đã lắp">
         <h3>Thiết bị đã lắp</h3>

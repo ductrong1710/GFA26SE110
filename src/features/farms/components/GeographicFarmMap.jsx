@@ -154,6 +154,16 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     observer.observe(container.current)
     return () => { observer.disconnect(); map.remove(); mapRef.current = null; mapBoundsRef.current = null; pointLayers.current.clear(); zoneLayers.current.clear(); nodeLayers.current.clear() }
   }, [farm, zones, nodes, mission, acceptance, reference, placement, onPointSelect, recenterToFarm])
+  const hiddenPointId = locationEditor?.hiddenPointId
+  useEffect(() => {
+    const pin = pointLayers.current.get(hiddenPointId)
+    const element = pin?.getElement()
+    if (!element) return
+    pin.closePopup()
+    pin.closeTooltip()
+    element.style.display = 'none'
+    return () => { element.style.removeProperty('display') }
+  }, [hiddenPointId, placement, farm, zones, nodes, mission, acceptance, reference, onPointSelect, recenterToFarm])
   // Fit once per GPS fix. Moving the draft marker must not reset the viewport.
   const fix = locationEditor?.gps
   useEffect(() => {

@@ -50,6 +50,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const [notes, setNotes] = useState('')
   const [selectedPin, setPinCode] = useState('')
   const [savedWiring, setSavedWiring] = useState(null)
+  const [savedPoint, setSavedPoint] = useState(null)
   const request = useRef(0)
   const wiring = savedWiring && view.revision <= savedWiring.baseRevision
     ? savedWiring.rows : view.draft?.wiring ?? view.wiring ?? []
@@ -178,6 +179,9 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
           positionAdjustmentReason: positioned ? device.positionAdjustmentReason : undefined,
         } })
         saved = true
+        if (sensor && !positioned) {
+          setSavedPoint({ revision: view.revision, serialId: serial, latitude: location.latitude, longitude: location.longitude })
+        }
         clearPoint()
       }
       if (sensor) {
@@ -203,7 +207,12 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
     }
   }
 
-  return <InstallationPlacementMap view={view} selectedZone={String(zone.id)} installedOnly
+  // Keep the acknowledged position on the map while the refreshed revision loads.
+  const mapView = savedPoint && savedPoint.revision === view.revision ? {
+    ...view, devices: view.devices.map(row => row.serialId === savedPoint.serialId
+      ? { ...row, latitude: savedPoint.latitude, longitude: savedPoint.longitude, positionConfirmed: true } : row),
+  } : view
+  return <InstallationPlacementMap view={mapView} selectedZone={String(zone.id)} installedOnly
     previewDevice={device} gps={gps} locate={editable && !entered ? locate : undefined}
     preview={valid ? point : null} onPick={editable ? pickPoint : undefined} outside={valid && !inside}>
     <form onSubmit={save}>
