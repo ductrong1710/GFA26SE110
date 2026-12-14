@@ -9,7 +9,7 @@ import '../../../shared/styles/boundary-map.css'
 import CurrentLocationControl from '../../../shared/components/CurrentLocationControl'
 import { validateLatitude, validateLongitude } from '../../../shared/utils/geo'
 
-export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDetails = {}, mission, selectedZoneId, onSelect, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false }) {
+export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDetails = {}, mission, selectedZoneId, onSelect, acceptance = false, reference, placement, locationEditor, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false }) {
   const container = useRef(null)
   const mapRef = useRef(null)
   const mapBoundsRef = useRef(null)
@@ -93,6 +93,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     for (const point of placement?.points ?? []) {
       const color = point.actual ? sensorColor(point) : '#245b91'
       const pin = L.circleMarker([point.latitude, point.longitude], {
+        bubblingMouseEvents: false,
         radius: point.actual ? 8 : 11, color: point.actual ? '#fff' : color, fillColor: color, fillOpacity: point.actual ? 1 : 0,
         weight: point.actual ? 2 : 3, dashArray: point.actual ? undefined : '4 3',
       }).addTo(group)
@@ -153,6 +154,26 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     observer.observe(container.current)
     return () => { observer.disconnect(); map.remove(); mapRef.current = null; mapBoundsRef.current = null; pointLayers.current.clear(); zoneLayers.current.clear(); nodeLayers.current.clear() }
   }, [farm, zones, nodes, mission, acceptance, reference, placement, onPointSelect, recenterToFarm])
+  // Keep the current pan and zoom while the technician edits a draft point.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !locationEditor) return
+    const { preview, onPick, outside } = locationEditor
+    const pick = ({ latlng }) => onPick?.({ latitude: latlng.lat, longitude: latlng.lng })
+    if (onPick) map.on('click', pick)
+    let handle
+    if (preview) {
+      handle = L.marker([preview.latitude, preview.longitude], {
+        draggable: !!onPick, autoPan: true, title: 'Vị trí đang chọn',
+        icon: L.divIcon({ className: 'placement-handle' + (outside ? ' is-outside' : ''), iconSize: [24, 24] }),
+      }).addTo(map)
+      handle.on('dragend', () => pick({ latlng: handle.getLatLng() }))
+    }
+    return () => {
+      map.off('click', pick)
+      handle?.remove()
+    }
+  }, [locationEditor, farm, zones, nodes, mission, acceptance, reference, placement, onPointSelect, recenterToFarm])
   useEffect(() => {
     for (const { layer, zone } of zoneLayers.current.values()) {
       if (layer.setStyle) layer.setStyle({

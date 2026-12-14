@@ -3,10 +3,10 @@ import { useId } from 'react'
 import GeographicFarmMap from './GeographicFarmMap'
 import FarmMonitoringMap from './FarmMonitoringMap'
 
-export default function FarmZoneMap({ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance = false, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false, monitoring = false, onSelectNode, activeNodeId, focusZoneRequest }) {
+export default function FarmZoneMap({ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance = false, reference, placement, locationEditor, activePointId, onPointSelect, livePointDetails, recenterToFarm = false, showZonePicker = true, lockToBounds = false, monitoring = false, onSelectNode, activeNodeId, focusZoneRequest }) {
   const patternId = useId()
   if (monitoring) return <FarmMonitoringMap {...{ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, onSelectNode, activeNodeId, focusZoneRequest, recenterToFarm }} />
-  if (acceptance || reference || farm?.boundary || zones.some(zone => zone.boundary)) return <GeographicFarmMap {...{ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance, reference, placement, activePointId, onPointSelect, livePointDetails, recenterToFarm, showZonePicker, lockToBounds }} />
+  if (acceptance || reference || farm?.boundary || zones.some(zone => zone.boundary)) return <GeographicFarmMap {...{ farm, zones, selectedZoneId, onSelect, nodes, nodeDetails, acceptance, reference, placement, locationEditor, activePointId, onPointSelect, livePointDetails, recenterToFarm, showZonePicker, lockToBounds }} />
   const rows = Math.ceil(zones.length / 2)
   return <div className="farm-zone-map">
     <svg viewBox={`0 0 660 ${Math.max(250, rows * 160 + 40)}`} role="group" aria-label="Sơ đồ khu vực canh tác">
