@@ -5,6 +5,7 @@ import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspaceP
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
 import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
 import ZonePlacement from '../src/features/installations/components/ZonePlacement'
+import { FieldDialog } from '../src/features/installations/components/FieldDialog'
 import { api } from '../src/shared/api'
 import { PERMISSIONS as P } from '../src/app/config/permissions'
 
@@ -75,7 +76,8 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   const request = vi.spyOn(api, 'request').mockImplementation(async path =>
     path.endsWith('catalog') ? { drivers: [{ code: 'DHT11', signal: 'DIGITAL' }, { code: 'SOIL_MOISTURE', signal: 'ANALOG' }],
       boards: [{ code: 'BOARD', pins: ['D1', 'D2', 'A0'].map(code => ({ code, label: code, signal: code === 'A0' ? 'ANALOG' : 'DIGITAL' })) }] } : { ...view, revision: 11 })
-  render(<ZonePlacement view={view} path="/field" workspaceLink="/workspace" setPending={vi.fn()} reload={vi.fn()} />)
+  const onFault = vi.fn()
+  render(<ZonePlacement view={view} path="/field" workspaceLink="/workspace" setPending={vi.fn()} reload={vi.fn()} onFault={onFault} />)
   const gateway = screen.getByRole('combobox', { name: 'Sensor Gateway' })
   expect(screen.getByRole('button', { name: 'Lấy vị trí GPS' }).disabled).toBe(false)
   expect(screen.queryByLabelText('Đã kiểm tra hoạt động tại chỗ')).toBeNull()
@@ -102,13 +104,19 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   expect(directions.target).toBe('_blank')
   const select = screen.getByRole('combobox', { name: 'Cảm biến' })
   screen.getByText('Zone A · Đã lắp 1/4')
-  expect(serials(select)).toEqual(['SN-1', 'SN-9', 'SN-12', 'SN-7', 'SN-5'])
+  expect(serials(select)).toEqual(['SN-1', 'SN-9', 'SN-12', 'SN-7'])
   expect(screen.getByText('✓ Đã lắp · D1').closest('.placement-choice').textContent).toContain('SN-7')
   expect(screen.getByText('Chờ nối chân').closest('.placement-choice').textContent).toContain('SN-12')
-  pick(select, '5')
+  pick(select, '1')
+  const sparePicker = screen.getByRole('combobox', { name: 'Cảm biến dự phòng' })
+  expect(serials(sparePicker)).toEqual(['SN-5'])
+  pick(sparePicker, '5')
+  fireEvent.click(screen.getByRole('button', { name: 'Báo lỗi và thay cảm biến' }))
+  expect(onFault).toHaveBeenCalledWith(expect.objectContaining({ serialId: 1, selectedSpareId: 5 }))
   expect(screen.queryByRole('link', { name: /Chỉ đường bằng Google Maps/ })).toBeNull()
-  expect(screen.getByLabelText('Cảm biến cần thay').closest('.placement-picker').textContent).toContain('SN-1')
   fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa SN-7' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Báo lỗi' }))
+  expect(onFault).toHaveBeenLastCalledWith(expect.objectContaining({ serialId: 7, selectedSpareId: null }))
   screen.getByText('Chỉnh sửa kết nối cảm biến')
   const update = screen.getByRole('button', { name: 'Cập nhật kết nối' })
   await screen.findByRole('option', { name: 'D1' })
@@ -147,6 +155,21 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   expect(request.mock.calls.filter(([, options]) => options?.method === 'PUT').map(([, options]) => options.body))
     .toEqual([expect.objectContaining({ expectedRevision: 10, latitude: 10.1, longitude: 106.3, notes: '', rawGpsLatitude: undefined, functionalCheck: false }),
       expect.objectContaining({ expectedRevision: 11, notes: 'Giữ lại', wiring: [other, { sensorSerialId: 1, gatewaySerialId: 2, pin: 'D2' }] })])
+})
+
+it.each([null, 5])('submits the selected sensor fault without asking for the spare again (%s)', selectedSpareId => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  HTMLDialogElement.prototype.close = function () { this.open = false }
+  const data = { serialId: 1, serial: 'SN-1', deploymentRole: 'SENSOR', name: 'DHT11', typeId: 9, zoneId: 1, selectedSpareId }
+  const view = { zones: [], devices: [data, { serialId: 5, serial: 'SN-5', typeId: 9 }] }
+  const change = vi.fn()
+  render(<FieldDialog dialog={{ type: 'fault', data }} view={view} change={change} close={vi.fn()} />)
+  expect(screen.queryByRole('combobox')).toBeNull()
+  if (selectedSpareId) screen.getByText('SN-5')
+  else expect(document.querySelector('input[type=file]')).toBeNull()
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Không có tín hiệu' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
+  expect(change).toHaveBeenCalledWith('/devices/1/faults', { reason: 'Không có tín hiệu', images: [], replacementSerialId: selectedSpareId })
 })
 
 it('shows only the selected gateway connections and allows direct editing after installation', async () => {

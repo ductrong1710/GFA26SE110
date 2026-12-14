@@ -40,6 +40,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const [gatewayId, setGatewayId] = useState('')
   const [sensorId, setSensorId] = useState('')
   const [targetId, setTargetId] = useState('')
+  const [spareId, setSpareId] = useState('')
   const [method, setMethod] = useState('gps')
   const [adjustment, setAdjustment] = useState(null)
   const [manual, setManual] = useState({ latitude: '', longitude: '' })
@@ -57,13 +58,11 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const gateways = devices.filter(row => row.deploymentRole === 'SENSOR_GATEWAY')
   const sensors = devices.filter(row => row.deploymentRole === 'SENSOR')
   const reserved = row => view.faults?.some(f => f.serialId === row.serialId || f.replacementSerialId === row.serialId)
-  const spares = view.devices.filter(row => row.lineId == null && row.typeId != null &&
+  const available = view.devices.filter(row => row.typeId != null &&
     (row.zoneId == null || row.zoneId === zone.id) && !row.positionConfirmed && row.setupId == null && !reserved(row))
-  const replaceable = row => row.deploymentRole === 'SENSOR' ||
-    (!row.positionConfirmed && !row.isSupplementReplacement && !reserved(row))
-  const options = rows => [...rows, ...spares.filter(spare => rows.some(row =>
+  const replaceable = row => !row.positionConfirmed && !row.isSupplementReplacement && !reserved(row)
+  const gatewayOptions = [...gateways, ...available.filter(spare => spare.lineId == null && gateways.some(row =>
     row.typeId === spare.typeId && replaceable(row)))]
-  const gatewayOptions = options(gateways)
   const gateway = gatewayOptions.find(row => String(row.serialId) === gatewayId)
   const connections = new Map(wiring.map(link => [link.sensorSerialId, link]))
   const sensorStatus = row => {
@@ -73,18 +72,20 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
     if (!pin) return { order: 1, label: 'Chờ nối chân', tone: 'pending' }
     return { order: 2, label: '✓ Đã lắp · ' + pin, tone: 'done' }
   }
-  const sensorOptions = options(sensors).filter(row => {
+  const sensorOptions = sensors.filter(row => {
     const link = connections.get(row.serialId)
     return !link || link.gatewaySerialId === gateway?.serialId
   }).sort((a, b) => (sensorStatus(a)?.order ?? 3) - (sensorStatus(b)?.order ?? 3))
   const installedCount = sensors.filter(row => sensorStatus(row)?.tone === 'done').length
   const connected = sensorOptions.filter(row => sensorStatus(row)?.tone === 'done')
   const remaining = sensorOptions.some(row => row.lineId != null && sensorStatus(row)?.tone !== 'done')
-  const spareOptions = sensorOptions.filter(row => row.lineId == null)
   const sensor = gateway?.positionConfirmed && sensorOptions.find(row => String(row.serialId) === sensorId)
+  const spareOptions = sensor ? available.filter(row => row.typeId === sensor.typeId && row.serialId !== sensor.serialId &&
+    (row.lineId == null || row.isSupplementReplacement && row.lineId === sensor.lineId)) : []
+  const replacement = spareOptions.find(row => String(row.serialId) === spareId)
   const device = sensorId ? sensor : gateway
   const spare = device && device.lineId == null
-  const targets = spare ? (sensor ? sensors : gateways).filter(row => row.typeId === device.typeId && replaceable(row)) : []
+  const targets = spare ? gateways.filter(row => row.typeId === device.typeId && replaceable(row)) : []
   const target = targets.length === 1 ? targets[0] : targets.find(row => String(row.serialId) === targetId)
   const serial = spare ? target?.serialId : device?.serialId
   const catalog = useInstallationHardware(!!gateway?.positionConfirmed)
@@ -108,9 +109,9 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const savedPin = sensor?.positionConfirmed && connections.get(sensor.serialId)?.pin
   const connectionChanged = pinCode !== savedPin || notes !== (device?.notes ?? '') ||
     (valid && (point.latitude !== device?.latitude || point.longitude !== device?.longitude))
-  const canSave = serial != null && !(sensor && spare) && (positioned || inside) && (!sensor || pinReady) &&
+  const canSave = serial != null && !replacement && (positioned || inside) && (!sensor || pinReady) &&
     (!boundSensor || positioned) && (!savedPin || connectionChanged)
-  const editable = gateways.length > 0 && !pending && !locating && !boundSensor && !(sensor && spare)
+  const editable = gateways.length > 0 && !pending && !locating && !boundSensor && !replacement
   function pickPoint(next) {
     setError('')
     setMessage('')
@@ -155,6 +156,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
     if (!selectingSensor) setGatewayId(id)
     setSensorId(selectingSensor ? id : '')
     setTargetId('')
+    setSpareId('')
     setNotes(row?.notes ?? '')
     setPinCode(connections.get(row?.serialId)?.pin ?? '')
     setMessage('')
@@ -243,18 +245,10 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
         {gateway?.positionConfirmed && remaining && <PlacementDeviceSelect title="Cảm biến" placeholder="Chọn cảm biến"
           optionStatus={sensorStatus} summary={zone.name + ' · Đã lắp ' + installedCount + '/' + sensors.length}
           value={sensorId} devices={sensorOptions} disabled={pending} onChange={id => choose(id, true)} />}
-        {gateway?.positionConfirmed && !remaining && !savedPin && spareOptions.length > 0 &&
-          <details open={spare || undefined}>
-            <summary>Thay cảm biến dự phòng</summary>
-            <PlacementDeviceSelect title="Cảm biến dự phòng" value={sensorId} devices={spareOptions}
-              disabled={pending} onChange={id => choose(id, true)} />
-          </details>}
-        {spare && <PlacementDeviceSelect title={sensor ? 'Cảm biến cần thay' : 'Gateway cần thay'}
+        {spare && <PlacementDeviceSelect title="Gateway cần thay"
           placeholder="Chọn thiết bị chính" value={target?.serialId} devices={targets}
           disabled={pending} onChange={setTargetId} required={targets.length === 1} />}
-        {sensor && spare && <button type="button" className={button} disabled={!target}
-          onClick={() => onFault({ ...target, selectedSpareId: device.serialId })}>Báo lỗi và thay cảm biến</button>}
-        {!!gateways.length && !(sensor && spare) && <>
+        {!!gateways.length && <>
           <strong>{savedPin ? 'Chỉnh sửa kết nối cảm biến' : sensor ? 'Vị trí cảm biến' : 'Vị trí Sensor Gateway'}</strong>
           <div className="installation-collection-method">
             {[['manual', 'Nhập thủ công'], ['gps', 'GPS thiết bị']].map(([id, title]) =>
@@ -307,7 +301,15 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
           <button className={primary} disabled={!canSave || locating || (!sensor && positioned && notes === (device.notes ?? ''))}>
             {pending ? 'Đang lưu…' : savedPin ? 'Cập nhật kết nối' : sensor && positioned ? 'Lưu kết nối' : 'Xác nhận thiết bị'}
           </button>
-          {!spare && <button type="button" className={button} disabled={!device} onClick={() => onFault(device)}>Báo lỗi</button>}
+          {sensor && spareOptions.length > 0 && <>
+            <h4>Báo lỗi cảm biến · {sensor.serial}</h4>
+            <PlacementDeviceSelect title="Cảm biến dự phòng" placeholder="Không thay thiết bị"
+              value={replacement?.serialId} devices={spareOptions} disabled={pending} onChange={setSpareId} />
+          </>}
+          {!spare && <button type="button" className={replacement ? primary : button} disabled={!device}
+            onClick={() => onFault(sensor ? { ...sensor, selectedSpareId: replacement?.serialId ?? null } : device)}>
+            {replacement ? 'Báo lỗi và thay cảm biến' : 'Báo lỗi'}
+          </button>}
         </>}
       </fieldset>
     </form>
