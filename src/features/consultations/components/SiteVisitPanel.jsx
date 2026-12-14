@@ -272,7 +272,7 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
           (deadlinePassed || (current.payment ? workStarted || paidTooLate : Date.parse(current.proposedAt) <= now))
     ))
   const canSchedule = admin && current?.reviewStatus === 'APPROVED' && current.channel === 'ON_SITE' &&
-    !current.scheduledAt && (current.amountVnd === 0 ? current.paymentStatus === 'NOT_REQUIRED' : current.paymentStatus === 'CONFIRMED') && !payOsUnresolved && !workStarted &&
+    !current.scheduledAt && current.workStatus !== 'WAITING_DEPARTURE' && (current.amountVnd === 0 ? current.paymentStatus === 'NOT_REQUIRED' : current.paymentStatus === 'CONFIRMED') && !payOsUnresolved && !workStarted &&
     (!current.payment?.paidAt || Date.parse(current.payment.paidAt) < cutoff)
 
   const hasOnSiteReport = current?.channel === 'ON_SITE'
@@ -463,6 +463,10 @@ function SiteVisitActions({ consultationId, visit, editable, admin, preferredCha
         aria-describedby={!visit.payOsEnabled ? 'payos-unavailable' : undefined} onClick={createCheckout}>{creatingCheckout ? 'Đang tạo liên kết…' : 'Tạo liên kết thanh toán PayOS'}</button>}
       {current.reviewStatus !== 'PENDING' && requestRescheduleButton}
     </div>
+    {current.paymentStatus === 'CONFIRMED' && current.scheduledAt && current.scheduledBy == null &&
+      <p role="status">Hệ thống đã chốt lịch khảo sát và thông báo cho kỹ sư.</p>}
+    {!readOnly && canSchedule && current.paymentStatus === 'CONFIRMED' &&
+      <p role="status">Đã nhận tiền nhưng lịch chưa được chốt. Kiểm tra lịch trước khi chốt thủ công.</p>}
     {((!readOnly && canSchedule) || hasPayOsOrder) && <div className="consultation-payment__actions">
       {!readOnly && canSchedule && <button type="button" className="app-ui-button app-ui-button--primary"
         disabled={busy || awaitingRefresh} onClick={() => save('/site-visit/schedule', {})}>Chốt lịch và thông báo kỹ sư</button>}

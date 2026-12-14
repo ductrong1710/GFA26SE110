@@ -279,8 +279,8 @@ test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock
     }, 'PUT')
     expect(await read(admin, '/payments/payos/' + replacement.orderCode)).toMatchObject({ amountVnd: amount, status: 'SUCCEEDED' })
     expect((await read(admin, visit)).current.payment.paidAmountVnd).toBe(amount)
-    await expect(operator.getByRole('button', { name: 'Chốt lịch và thông báo kỹ sư' })).toBeEnabled()
-    await write(admin, visit + '/schedule', { expectedRevision: 2 })
+    expect(confirmed.workStatus).toBe('WAITING_DEPARTURE')
+    await expect(operator.getByRole('button', { name: 'Chốt lịch và thông báo kỹ sư' })).toHaveCount(0)
     await operator.close()
   } else {
     const office = await write(admin, '/site-visit-offices', {

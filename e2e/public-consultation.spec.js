@@ -218,11 +218,11 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       Success: true, Code: '00', OrderCode: order.orderCode, Amount: paymentDetails.depositOverview.initialPaymentVnd,
       PaymentLinkId: order.paymentLinkId, Reference: 'public-consultation-fixture', TransactionDateTime: new Date().toISOString(),
     } }))
-    await expect.poll(async () => (await read(adminAccount, path + '/proposals'))[0].status).toBe('DEPOSIT_CONFIRMED')
+    await expect.poll(async () => (await read(adminAccount, path + '/proposals'))[0].status).toBe('SUBMITTED')
     const confirm = '/installation-dossiers/' + plan.id + '/confirm-paid'
     const denied = await request.post(api + '/api' + confirm, { headers: auth(engineer), data: { expectedRevision: plan.revision } })
     expect(denied.status()).toBe(403)
-    const dossier = await write(adminAccount, confirm, { expectedRevision: plan.revision })
+    const dossier = await read(adminAccount, '/installation-dossiers/' + plan.id + '/paid')
     expect(dossier.installationRequestId).toBeGreaterThan(0)
     const installation = await read(adminAccount, '/installation-requests/' + dossier.installationRequestId)
     expect(installation.proposalId).toBe(plan.id)

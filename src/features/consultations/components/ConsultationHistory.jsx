@@ -60,6 +60,8 @@ export function ConsultationHistory({ row, admin = false }) {
   return <>
     {history.length ? <ol className="consultation-history__timeline">
       {history.map(item => {
+        const system = item.action === 'ASSIGNMENT_EXPIRED' ||
+          (item.userId == null && !item.actorName && ['CUSTOMER_BOUND', 'INSTALLATION_APPROVED'].includes(item.action))
         const actor = item.action === 'SUBMITTED' ? row.customerName : item.actorName
         const details = historyNotes(item)
         return <li key={item.id}>
@@ -68,7 +70,7 @@ export function ConsultationHistory({ row, admin = false }) {
             <strong>{item.contactResult === 'SITE_VISIT_WITHDRAWN' ? 'Đã thu hồi đề xuất khảo sát' : actionLabels[item.action] ?? 'Cập nhật yêu cầu'}</strong>
             <p className="consultation-history__meta">
               <time dateTime={item.createdAt}>{historyTime(item.createdAt)}</time>
-              <span>{item.action === 'SUBMITTED' ? 'Khách hàng' : 'Thực hiện bởi'}: {item.action === 'ASSIGNMENT_EXPIRED' ? 'Hệ thống' : actor || unknownName}</span>
+              <span>{item.action === 'SUBMITTED' ? 'Khách hàng' : 'Thực hiện bởi'}: {system ? 'Hệ thống' : actor || unknownName}</span>
             </p>
             {details && <p>{details}</p>}
             {item.contactResult && item.contactResult !== 'SITE_VISIT_WITHDRAWN' && <p>{item.contactResult}</p>}

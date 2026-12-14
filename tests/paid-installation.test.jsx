@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { ConsultationHistory } from '../src/features/consultations/components/ConsultationHistory'
 import PaidInstallationDossier from '../src/features/installations/components/PaidInstallationDossier'
 import InstallationJobsPage, { InstallationJobDetailPage } from '../src/features/installations/pages/InstallationJobsPage'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
@@ -25,8 +26,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('confirms a paid snapshot without sending financial details or another receipt', async () => {
-  let confirmed = false
+it('distinguishes automatic installation history from administrator recovery', () => {
+  render(<ConsultationHistory row={{ history: [
+    { id: 1, action: 'INSTALLATION_APPROVED', userId: null, createdAt: '2026-12-14T10:00:00Z' },
+    { id: 2, action: 'CUSTOMER_BOUND', userId: 8, actorName: 'Admin 8', createdAt: '2026-12-14T10:01:00Z' },
+  ] }} />)
+  expect(screen.getByText('Thực hiện bởi: Hệ thống')).toBeTruthy()
+  expect(screen.getByText('Thực hiện bởi: Admin 8')).toBeTruthy()
+})
+
+it.each([true, false])('only offers recovery for an unconfirmed paid snapshot (confirmed %s)', async initial => {
+  let confirmed = initial
   const request = vi.spyOn(api, 'request').mockImplementation(async (_, options) => {
     if (options.method === 'POST') { confirmed = true; return { installationRequestId: 12 } }
     return {
@@ -40,11 +50,17 @@ it('confirms a paid snapshot without sending financial details or another receip
   })
   render(<MemoryRouter><PaidInstallationDossier proposalId={7} onConfirmed={() => {}} /></MemoryRouter>)
   expect(await screen.findByText('66.000 VNĐ')).toBeTruthy()
+  if (initial) {
+    expect(screen.queryByRole('button', { name: 'Xác nhận hồ sơ lắp đặt' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Mở yêu cầu lắp đặt' })).toBeTruthy()
+    expect(request).toHaveBeenCalledTimes(1)
+    return
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận hồ sơ lắp đặt' }))
   const dialog = await screen.findByRole('dialog')
   expect(within(dialog).queryByRole('combobox')).toBeNull()
   fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận hồ sơ', exact: true }))
-  expect(await screen.findByRole('link', { name: 'Mở yêu cầu để phân công KTV' })).toBeTruthy()
+  expect(await screen.findByRole('link', { name: 'Mở yêu cầu lắp đặt' })).toBeTruthy()
   expect(request).toHaveBeenCalledWith('/api/installation-dossiers/7/confirm-paid', {
     method: 'POST', retry: false, body: { expectedRevision: 1 },
   })
