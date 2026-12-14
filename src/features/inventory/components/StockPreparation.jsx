@@ -1,3 +1,4 @@
+import AllocationPanel from './AllocationPanel'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import ApiState from '../../../shared/components/ApiState'
@@ -23,6 +24,11 @@ export default function StockPreparation({ job, onChanged, paidJob }) {
     (reportStatus && !['QuantityPending', 'QuantityReturned'].includes(reportStatus))))
   function saved(fresh) { query.replaceData(fresh); onChanged(fresh) }
   const canRequestQuantities = view?.canRequestQuantities === true && !query.error
+  if (view?.automaticAllocation) return <SectionCard title="Yêu cầu cấp phát thiết bị"
+    actions={<StatusBadge status={reportStatus ?? 'Draft'} label={status(reportStatus)} />}>
+    <ApiState vietnamese {...query} />
+    <AllocationPanel key={job.id + ':' + view.jobRevision} view={view} path={path} onSaved={saved} offline={Boolean(query.error)} />
+  </SectionCard>
   if (paidJob && !receiving) return <SectionCard title="Yêu cầu cấp phát thiết bị">
     <ApiState vietnamese {...query} />
     {!view && query.error && <p>Chưa xác định tồn kho.</p>}

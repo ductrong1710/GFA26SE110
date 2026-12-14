@@ -1,4 +1,7 @@
-export const stockReportLabels = { Draft: 'Bản nháp', Pending: 'Chờ duyệt xuất kho', Returned: 'Cần chỉnh sửa', Approved: 'Đã xuất kho',
+export const stockReportLabels = {
+  AllocationPending: 'Chờ duyệt cấp phát', Allocated: 'Đã cấp mã, chờ nhận thiết bị',
+  AllocationRejected: 'Yêu cầu bị từ chối', PickupBlocked: 'Chờ đối soát tại kho', Discarded: 'Đã hủy',
+  Draft: 'Bản nháp', Pending: 'Chờ duyệt xuất kho', Returned: 'Cần chỉnh sửa', Approved: 'Đã xuất kho',
   QuantityPending: 'Chờ duyệt số lượng', QuantityApproved: 'Đã duyệt số lượng', QuantityReturned: 'Cần sửa số lượng' }
 
 export const status = value => stockReportLabels[value] ?? 'Chưa gửi'

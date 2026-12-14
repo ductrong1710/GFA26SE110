@@ -5,6 +5,7 @@ import { useApiQuery } from '../../../shared/hooks/useApiQuery'
 import { DataTable, TablePagination } from '../../../shared/ui'
 
 const actions = {
+  ALLOCATE: 'Chờ duyệt cấp phát', REPLACE: 'Đối soát tại kho',
   ASSIGN: 'Chưa phân công', REASSIGN: 'Cần phân công lại', QUANTITY: 'Chờ duyệt số lượng',
   ISSUE: 'Chờ bàn giao vật lý', REVIEW: 'Chờ duyệt báo cáo', DISPUTE: 'Khách hàng phản ánh',
   SCHEDULE: 'Cần xếp lịch bổ sung', RETURN: 'Còn serial cần đối soát',
@@ -15,6 +16,8 @@ function destination(row) {
   switch (row.action) {
     case 'ASSIGN':
     case 'REASSIGN': return '/app/installation-requests/' + row.id
+    case 'ALLOCATE':
+    case 'REPLACE':
     case 'ISSUE':
     case 'QUANTITY': return '/app/inventory/stock-requests/' + row.reportId
     case 'REVIEW': return row.reportId ? '/app/installation-reports/' + row.jobId + '/' + row.reportId : job

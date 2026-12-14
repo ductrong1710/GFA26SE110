@@ -151,11 +151,13 @@ function InstallationJobDetail({ jobId }) {
   const canViewField = paidJob && selected?.trip && (can(P.INSTALLATIONS_REVIEW) || technicianCanWork)
   const currentStep = jobStep(selected)
   const requestedWork = params.get('work')
-  const hasWorkLink = canViewField && currentStep >= 2 && workSections.includes(requestedWork)
+  const reviewingReturns = canViewField && can(P.INSTALLATIONS_REVIEW) && requestedWork === 'devices' &&
+    selected.progress?.outstandingReturns > 0
+  const hasWorkLink = canViewField && (currentStep >= 2 || reviewingReturns) && workSections.includes(requestedWork)
   const viewingStep = viewedStep?.phase === currentStep ? viewedStep.index : currentStep
   const showOverview = !paidJob || viewingStep === 0
-  const fieldSection = canViewField && viewingStep >= 2
-  const showStock = paidJob && technicianCanWork && currentStep >= 1 && viewingStep === 1
+  const fieldSection = canViewField && (viewingStep >= 2 || reviewingReturns)
+  const showStock = !reviewingReturns && paidJob && technicianCanWork && currentStep >= 1 && viewingStep === 1
   const waiting = selected?.status === 'PENDING_ACCEPTANCE'
   const hasDeadline = Number.isFinite(Date.parse(selected?.acceptanceDeadlineAt))
   const timeLeft = hasDeadline ? Math.max(0, Math.ceil((Date.parse(selected.acceptanceDeadlineAt) - now) / 1000)) : 0

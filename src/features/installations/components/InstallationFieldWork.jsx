@@ -22,7 +22,7 @@ import '../../consultations/styles/consultation-detail.css'
 import '../styles/installation-field-workspace.css'
 import { actions, button, primary } from '../constants/fieldWork.js'
 import { ReportVersionList, FieldReportContent, ReportTestEvidence } from './FieldReportContent.jsx'
-import { StockReturnDialog } from './StockReturnDialog.jsx'
+import { StockReturnDialog, WarehouseReturns } from './StockReturnDialog.jsx'
 import { InstallationActualTimes, TripProgress } from './TripProgress.jsx'
 import { DeviceGroups } from './InstallationDeviceGroups.jsx'
 import { FaultDeviceCards, ShortageList, FaultList } from './FieldFaults.jsx'
@@ -245,7 +245,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     )}>
       <TripProgress trip={trip} serverTime={view.serverTime} />
       {returnResult?.tripId === trip.id && <p role="status">Đã xác nhận về trụ sở.
-        {' '}{returnResult.rows.filter(row => row.condition === 'good').length} thiết bị còn tốt đã trả,
+        {' '}{returnResult.rows.filter(row => row.condition === 'good').length} thiết bị còn tốt mang về,
         {' '}{returnResult.rows.filter(row => row.condition === 'damaged').length} thiết bị chờ kiểm tra,
         {' '}{returnResult.rows.filter(row => row.condition === 'missing').length} chưa thu hồi.</p>}
       {view.trips.length > 1 && <details><summary>Lịch sử chuyến công tác</summary>
@@ -360,6 +360,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
           (faultZone === 'FARM' ? row.zoneId == null : String(row.zoneId) === faultZone))}
           path={path} onFault={device => open('fault', device)} />}
       </details>}
+      <WarehouseReturns key={view.revision} {...{ view, pending, change, error }} />
       <h3>Thiết bị dự phòng còn lại</h3>
       {spares.length ? <DataTable vietnamese rows={spares.map(x => ({ ...x, id: x.serialId }))} columns={[
         { key: 'name', header: 'Thiết bị' }, { key: 'sku', header: 'SKU' },
@@ -368,7 +369,8 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         { key: 'receipt', header: 'Hoàn kho', render: (_, row) => view.canReview && view.trips.some(x => x.returnedAt) &&
           <button className={button} type="button" onClick={() => open('receive', row)}>Xác nhận đã nhận lại</button> },
       ]} /> : <p>Không còn thiết bị dự phòng đã xuất.</p>}
-      <FaultList faults={view.faults} onReceive={view.canReview && view.trips.some(x => x.returnedAt) ? row => open('receive', row) : null} />
+      <FaultList faults={view.faults.map(fault => view.warehousePending?.some(row => row.serialId === fault.serialId)
+          ? { ...fault, needsReceipt: false } : fault)} onReceive={view.canReview && view.trips.some(x => x.returnedAt) ? row => open('receive', row) : null} />
       {view.cropWarehouseReturns?.length > 0 && <>
         <h3>Thiết bị chuyển cây chờ nhập lại kho</h3>
         <ul>{view.cropWarehouseReturns.map(row => <li key={row.serialId}>{row.name} · Số sê-ri {row.serial}{' '}
