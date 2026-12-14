@@ -104,3 +104,9 @@
 .installation-verification-table td small { color: var(--ui-muted); }
 .installation-verification-table td .app-ui-button { min-height: 34px; color: var(--ui-primary); border-color: #b3d6c4; }
 .installation-verification-table td figure { margin: 0; min-width: 0; }
+
+.installation-work-nav .app-ui-button[aria-current="page"] {
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+  color: white;
+}

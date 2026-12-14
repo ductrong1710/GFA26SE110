@@ -140,14 +140,21 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const latest = view.reports[0]
   const tripReport = view.reports.find(row => row.tripId === trip.id)
   const spares = view.devices.filter(device => device.lineId == null)
+  const separateVerification = !view.canReview && Boolean(view.verification?.checks.length)
+  const devicePages = [
+    ...(separateVerification ? [['verification', 'Xác minh khảo sát']] : []),
+    ['devices', 'Lắp đặt thiết bị'],
+  ]
   const groups = view.canReview ? [['progress', 'Tiến độ'], ['devices', 'Thiết bị'], ['tests', 'Kết quả kiểm thử'], ['reports', 'Báo cáo']] :
-    [['progress', 'Tiến độ'], ...(trip.departedAt || trip.arrivedAt || view.status === 'READY_TO_TRAVEL'
-    ? [['devices', 'Thiết bị']] : []), ...(trip.installationStartedAt ? [['tests', 'Kiểm thử']] : []),
-    ['issues', 'Sự cố và dự phòng'], ['reports', 'Báo cáo']]
+    [['progress', 'Tiến độ'],
+      ...(trip.departedAt || trip.arrivedAt || view.status === 'READY_TO_TRAVEL' ? devicePages : []),
+      ...(trip.installationStartedAt ? [['tests', 'Kiểm thử']] : []),
+      ['issues', 'Sự cố và dự phòng'], ['reports', 'Báo cáo']]
   const visibleGroups = progressOnly ? groups.filter(([id]) => id === 'progress') : groups
-  const desired = requested ?? defaultWork
+  const desired = requested === 'verification' && !separateVerification ? 'devices' : requested ?? defaultWork
   const group = visibleGroups.some(([id]) => id === desired) ? desired : 'progress'
   const show = key => group === (view.canReview && key === 'issues' ? 'devices' : key)
+  const showVerification = show(separateVerification ? 'verification' : 'devices')
   const mapsUrl = farmMapUrl(job, view.surveyGeometry, trip.plan)
   const workspaceLink = jobLink + '/field-workspace'
 
@@ -246,11 +253,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         <button type="button" className={primary} onClick={() => open(next)}>{actions[next]}</button>} />}
     {visibleGroups.length > 1 && <nav className="app-ui installation-work-nav" aria-label="Khu vực công việc lắp đặt">
       {visibleGroups.map(([id, label]) => <button key={id} type="button" className={button} aria-current={show(id) ? 'page' : undefined}
-        onClick={() => setParams(previous => {
-          const updated = new URLSearchParams(previous)
-          updated.set('work', id)
-          return updated
-        })}>{label}</button>)}
+        onClick={() => goToWork(id)}>{label}</button>)}
     </nav>}
     {show('progress') &&
     <SectionCard className="site-work-progress installation-trip-card" title={<span className="site-work-progress__title">
@@ -271,6 +274,14 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
 
     {!show('progress') && trip.arrivedAt && <InstallationActualTimes trip={trip} serverTime={view.serverTime} />}
 
+    {view.verification && (showVerification || (separateVerification && opened.has('verification'))) &&
+      <div hidden={!showVerification}>
+        <SectionCard title="Xác minh thông tin khảo sát" actions={separateVerification && view.requiresActualBoundary && openVerification &&
+          <Link className={button} to={workspaceLink}>Đo và xác minh ranh giới</Link>}>
+          <VerificationTable key={job.id} installationTable clientPageSize={5} verification={view.verification} edit={openVerification} />
+        </SectionCard>
+      </div>}
+
     {show('devices') && <>
     {reportable && view.canWork && view.surveyGeometry &&
       <Link className={primary} to={workspaceLink}>Mở không gian khảo sát &amp; lắp đặt</Link>}
@@ -289,10 +300,6 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       actions={<Link className={button} to={workspaceLink}>Đo và xác minh ranh giới</Link>}>
       <InstallationBoundarySummary survey={view.surveyGeometry} geometry={view.actualGeometry} showMap={false} />
       {outsideDevices.length > 0 && <p role="alert">Cần kiểm tra lại các số sê-ri nằm ngoài ranh giới: {outsideDevices.map(device => device.serial).join(', ')}.</p>}
-    </SectionCard>}
-
-    {view.verification && <SectionCard title="Xác minh thông tin khảo sát">
-      <VerificationTable key={job.id} installationTable clientPageSize={5} verification={view.verification} edit={openVerification} />
     </SectionCard>}
 
     {(view.status === 'READY_TO_TRAVEL' || trip.departedAt) && <SectionCard title="Tổng quan vị trí lắp đặt">

@@ -38,7 +38,7 @@ const jobGroups = { IN_FLIGHT: 'Đang thực hiện', NEEDS_ACTION: 'Cần xử 
 const jobRoute = '/app/installation-jobs'
 const installationSteps = ['Tiếp nhận nhiệm vụ', 'Chuẩn bị và nhận thiết bị', 'Công tác tại nông trại', 'Lắp đặt, cấu hình và kiểm thử', 'Bàn giao, nghiệm thu và hoàn tất']
 const shortSteps = ['Tiếp nhận', 'Chuẩn bị', 'Công tác', 'Lắp đặt', 'Bàn giao']
-const workSections = ['progress', 'devices', 'tests', 'issues', 'reports']
+const workSections = ['progress', 'verification', 'devices', 'tests', 'issues', 'reports']
 
 const stages = ['INTAKE', 'PREPARATION', 'TRAVEL', 'FIELD', 'HANDOVER']
 
