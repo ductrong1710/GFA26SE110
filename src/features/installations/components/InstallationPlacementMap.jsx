@@ -100,6 +100,8 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
   const mode = !hasSurvey ? 'actual' : !hasMeasured ? 'survey' : installedOnly ? preferredLayer : 'both'
   const surveyed = new Map(referenceZones.map(zone => [zone.id, zone.boundary]))
   const paired = Boolean(farmBoundary && survey?.boundary || visibleZones.some(zone => zone.boundary && surveyed.get(zone.id)))
+  const points = devices.filter(row => (overview || inView(row)) && hasPosition(row) &&
+    (!installedOnly || row.zoneId != null && row.positionConfirmed))
   const mapKey = JSON.stringify({
     farm: { boundary: farmBoundary },
     zones: visibleZones,
@@ -110,13 +112,12 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
       highlightedZoneId: selected?.id,
       referenceFocus: installedOnly && !overview && selectedZone ? referenceZones[0]?.boundary : undefined,
       focusBoundary: installedOnly && !overview && selectedZone ? visibleZones[0]?.boundary ?? referenceZones[0]?.boundary : undefined,
-      points: devices.filter(row => inView(row) && hasPosition(row) &&
-        (!installedOnly || row.zoneId != null && row.positionConfirmed)).map(describe),
+      points: points.map(describe),
     },
   })
   const map = useMemo(() => ({ ...JSON.parse(mapKey), nodes: [] }), [mapKey])
-  const installed = installedOnly ? devices.filter(device =>
-    device.zoneId != null && device.positionConfirmed && inView(device) && hasPosition(device)) : []
+  const mapped = installedOnly ? points : []
+  const installed = mapped.filter(inView)
   const activeDevice = installed.find(device => device.serialId === activeSerial)
   const wiring = view.draft?.wiring ?? view.wiring ?? []
   const bySerial = new Map(devices.map(device => [device.serialId, device]))
@@ -125,7 +126,7 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
       ? 'Gateway ' + (bySerial.get(row.gatewaySerialId)?.serial ?? row.gatewaySerialId) + ' · ' + row.pin
       : (bySerial.get(row.sensorSerialId)?.name ?? 'Cảm biến') + ' · ' +
         (bySerial.get(row.sensorSerialId)?.serial ?? row.sensorSerialId) + ' → ' + row.pin)
-  const livePointDetails = installedOnly ? new Map(installed.map(device => {
+  const livePointDetails = installedOnly ? new Map(mapped.map(device => {
     const readings = sensorReadings(device)
     return [device.serialId, [
       ...readings.map(reading => measurementName(reading) + ': ' + readingValue(reading)),
@@ -151,7 +152,7 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
         <span className="installation-map-swatch installation-map-swatch--boundary" style={{ color: zoneColor(zone) }} />{zone.name}
       </li>)}
       {!hasMeasured && <li>Chưa có ranh giới thực tế</li>}
-      {[...new Map(installed.map(device => [sensorType(device), sensorColor(device)]))].map(([type, color]) =>
+      {[...new Map(mapped.map(device => [sensorType(device), sensorColor(device)]))].map(([type, color]) =>
         <li key={type}><span className="installation-map-swatch installation-map-swatch--actual" style={{ backgroundColor: color }} />{type}</li>)}
     </ul>
   if (!installedOnly) return <>{legend}<FarmZoneMap {...map} recenterToFarm acceptance /></>
@@ -163,7 +164,7 @@ export default function InstallationPlacementMap({ view, selectedZone, onZoneSel
     </div>}
     <div className="installation-overview-bar">
       {legend}
-      <span role="status">{installed.length ? installed.length + ' thiết bị đã xác nhận vị trí' : 'Chưa có thiết bị đã xác nhận vị trí'}</span>
+      <span role="status">{selected && selected.name + ' · '}{installed.length ? installed.length + ' thiết bị đã xác nhận vị trí' : 'Chưa có thiết bị đã xác nhận vị trí'}</span>
     </div>
     <div className="installation-overview-layout" data-layer={mode} style={{ '--placement-color': previewColor }}>
       <FarmZoneMap {...map} recenterToFarm acceptance activePointId={activeDevice?.serialId} onPointSelect={setActiveSerial}

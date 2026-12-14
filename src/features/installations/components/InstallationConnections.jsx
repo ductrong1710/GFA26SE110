@@ -55,7 +55,8 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
     if (refresh) query.reload()
   }
 
-  return <SectionCard title="Kết nối thiết bị">
+  return <SectionCard title="Cấu hình và kiểm tra IoT">
+    <p>Chân nối cảm biến được lưu khi xác nhận vị trí. Phần này dùng để thiết lập Gateway, bộ thu UAV và kiểm tra phản hồi thiết bị.</p>
     <ApiState vietnamese {...query} />
     {savedMessage && <p role="status">{savedMessage}</p>}
     {openReplacement && view && !readyReplacement &&
@@ -80,6 +81,10 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
         const unavailableGateways = devices.filter(device => device.zoneId === zone.id && device.lineId != null &&
           device.deploymentRole === 'SENSOR_GATEWAY' && !gateways.some(gateway => gateway.serialId === device.serialId))
         const assigned = new Set(view.configurations.flatMap(item => item.configuration.sensors.map(sensor => sensor.serialId)))
+        const zoneGateways = [...gateways, ...unavailableGateways]
+        const wired = new Set(wiring.filter(row => row.pin && zoneGateways.some(gateway => gateway.serialId === row.gatewaySerialId))
+          .map(row => row.sensorSerialId))
+        const unassigned = sensors.filter(sensor => !assigned.has(sensor.serialId))
         const placedSensors = devices.filter(device => device.zoneId === zone.id && device.deploymentRole === 'SENSOR' && device.positionConfirmed)
         const physicalWiring = gateway => <PhysicalWiring key={gateway.serialId + ':' + revision} gateway={gateway}
           sensors={placedSensors} wiring={wiring} save={onSaveWiring} pending={wiringPending} error={wiringError} />
@@ -89,7 +94,7 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
           {unavailableGateways.map(gateway => <section key={gateway.serialId} className="app-ui-section-card app-ui-card-body">
             <h4>{label(gateway)}</h4>
             <p role="status">{!gateway.positionConfirmed ? 'Cần xác nhận vị trí lắp đặt trước khi cấu hình chân nối.'
-              : !gateway.gatewayId ? 'Đã lưu vị trí. Có thể ghi nhận chân nối thực tế. Liên kết IoT cần cho cấu hình firmware và kiểm thử tự động.'
+              : !gateway.gatewayId ? 'Đã lưu vị trí. Cần liên kết Gateway với hệ thống IoT để cấu hình firmware và kiểm thử tự động.'
                 : 'Gateway đã có vị trí và mã IoT nhưng chưa đủ điều kiện kết nối. Hãy kiểm tra trạng thái Gateway và vị trí trong ranh giới Zone.'}</p>
             {onCheckGateway && <button type="button" className={button} onClick={() => onCheckGateway(gateway)}>
               {gateway.positionConfirmed ? 'Xem vị trí Gateway' : 'Xác nhận vị trí Gateway'}
@@ -118,9 +123,9 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
               </details>
             </section>
           })}
-          {sensors.some(sensor => !assigned.has(sensor.serialId)) && <><h4>Cảm biến chưa kết nối</h4>
-            <ul>{sensors.filter(sensor => !assigned.has(sensor.serialId)).map(sensor =>
-              <li key={sensor.serialId}>{label(sensor)} · Chưa liên kết bộ thu dữ liệu cảm biến</li>)}</ul></>}
+          {unassigned.length > 0 && <><h4>Cảm biến chưa có trong cấu hình cụm IoT</h4>
+            <ul>{unassigned.map(sensor =>
+              <li key={sensor.serialId}>{label(sensor)} · {wired.has(sensor.serialId) ? 'Đã lưu chân nối' : 'Chưa ghi nhận chân nối trong Zone'}</li>)}</ul></>}
         </section>
       })}
     </>}
@@ -198,7 +203,7 @@ function GatewayWiringOverview({ jobId, gateway, sensors, clusterVersion }) {
       serial: sensor.serial, pins: sensor.pinLabels.join(' · ') || 'Chưa có thông tin chân nối',
     }))} columns={[
       { key: 'name', header: 'Cảm biến' }, { key: 'serial', header: 'Số sê-ri' }, { key: 'pins', header: 'Chân trên Sensor Gateway' },
-    ]} /> : query.data && <p>Chưa lưu cấu hình chân nối.</p>}
+    ]} /> : query.data && <p>Chưa có sơ đồ chân trong cấu hình IoT.</p>}
   </section>
 }
 

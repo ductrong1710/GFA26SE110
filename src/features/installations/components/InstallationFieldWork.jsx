@@ -365,7 +365,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       <InstallationConnections jobId={job.id} revision={view.revision}
       farmName={view.surveyGeometry?.farmName ?? job.farmName} zones={view.zones} selectedZone={selectedZone}
       devices={view.devices} onCheckGateway={edit && !zoneSetup ? openPlacement : undefined}
-      wiring={view.draft?.wiring ?? []} onSaveWiring={edit ? wiring =>
+      wiring={view.draft?.wiring ?? view.wiring ?? []} onSaveWiring={edit && !zoneSetup ? wiring =>
         change('/reports/draft', { ...view.draft, complete: false, wiring }, 'PUT') : undefined} wiringPending={pending} wiringError={error}
       replacementGateway={replacement?.gateway}
       replacementSerialId={replacement?.replacementSerialId}

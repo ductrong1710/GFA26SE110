@@ -153,7 +153,7 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
         {!declaredKind && <label>Loại phần cứng<select required value={kind} onChange={e => setKind(e.target.value)}>
           <option value="">Chọn loại phần cứng đã đăng ký</option><option value="gateway">Bộ thu dữ liệu</option><option value="uav">UAV</option>
         </select></label>}
-        {positionOnly ? <p>Lưu vị trí trước, sau đó chọn bộ thu dữ liệu cảm biến và kênh trong phần Kết nối thiết bị.</p> :
+        {positionOnly ? <p>Lưu vị trí trước, sau đó chọn bộ thu dữ liệu cảm biến và kênh trong phần Cấu hình và kiểm tra IoT.</p> :
           selectSensorGateway ?
             <PlacementDeviceSelect title="Sensor Gateway đã xuất kho" required value={physicalSerialId}
               placeholder="Chọn thiết bị vật lý theo số sê-ri" disabled={pending} devices={physicalOptions}

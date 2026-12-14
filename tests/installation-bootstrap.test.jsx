@@ -17,6 +17,17 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = vi.fn()
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
+test('distinguishes saved placement wiring from pending IoT setup', async () => {
+  const sensor = { serialId: 55, kind: 'SENSOR', zoneId: 1, serial: 'SN-55', name: 'DHT11' }
+  vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/connections')
+    ? { ...view, assets: [...assets, sensor] } : { history: [] })
+  render(<InstallationConnections jobId={7} revision={1} zones={[{ id: 1, name: 'Zone A' }]}
+    wiring={[{ sensorSerialId: 55, gatewaySerialId: 11, pin: 'GPIO5' }]} />)
+  expect(await screen.findByText(/SN-55 · Đã lưu chân nối/)).toBeTruthy()
+  expect(screen.getByText('Cảm biến chưa có trong cấu hình cụm IoT')).toBeTruthy()
+  expect(screen.queryByText('Cảm biến chưa kết nối')).toBeNull()
+})
+
 test('scopes each ESP action by backend capability and leaves other boards without the action', async () => {
   const requests = vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/connections') ? view : path.includes('/device-setup/') ? { jobId: 7, serialId: 11, revision: 1, farmName: 'Farm', zoneName: 'Zone A', serial: 'ESP-A', name: 'Board A', canEdit: true, bootstrapReady: true, gateways: [], sensors: [], checks: [], configuration: { configuration: { setupSensors: [], sensors: [] } } } : { history: [], sensors: [], boards: [], drivers: [] })
   const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('Pi chưa publish bootstrap'))

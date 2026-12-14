@@ -21,6 +21,7 @@ it('keeps both zone layers visible while switching the overview device panel', (
   } }))
   const view = { zones, surveyGeometry: { zones }, devices: zones.map(({ id }) => ({
     serialId: id, serial: 'SN-' + id, zoneId: id, deploymentRole: 'SENSOR_GATEWAY', name: 'Gateway',
+    positionConfirmed: true, latitude: 10.1, longitude: id + .1,
   })) }
   const overview = id => <InstallationPlacementMap view={view} selectedZone={id} installedOnly onZoneSelect={vi.fn()} />
   const { container, rerender } = renderComponent(overview('1'))
@@ -28,6 +29,7 @@ it('keeps both zone layers visible while switching the overview device panel', (
     rerender(overview(String(id)))
     expect(container.querySelectorAll('.installation-measured-outline')).toHaveLength(2)
     expect(container.querySelectorAll('.installation-survey-outline')).toHaveLength(4)
+    expect(container.querySelectorAll('[aria-label^="Thực tế · Gateway"]')).toHaveLength(2)
     expect(container.querySelectorAll('.installation-measured-outline.installation-zone-selected')).toHaveLength(1)
     expect(container.querySelector('[aria-current="true"]').textContent).toContain('Zone ' + id)
     expect(screen.getByRole('region', { name: 'Gateway SN-' + id })).toBeTruthy()
