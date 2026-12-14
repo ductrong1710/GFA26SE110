@@ -61,8 +61,19 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
     row.typeId === spare.typeId && replaceable(row)))]
   const gatewayOptions = options(gateways)
   const gateway = gatewayOptions.find(row => String(row.serialId) === gatewayId)
-  const sensorOptions = options(sensors).filter(row => !wiring.some(link =>
-    link.sensorSerialId === row.serialId && link.gatewaySerialId !== gateway?.serialId))
+  const connections = new Map(wiring.map(link => [link.sensorSerialId, link]))
+  const sensorStatus = row => {
+    if (row.lineId == null) return null
+    const pin = connections.get(row.serialId)?.pin
+    if (!row.positionConfirmed) return { order: 0, label: 'Chưa lắp' }
+    if (!pin) return { order: 1, label: 'Chờ nối chân', tone: 'pending' }
+    return { order: 2, label: '✓ Đã lắp · ' + pin, tone: 'done' }
+  }
+  const sensorOptions = options(sensors).filter(row => {
+    const link = connections.get(row.serialId)
+    return !link || link.gatewaySerialId === gateway?.serialId
+  }).sort((a, b) => (sensorStatus(a)?.order ?? 3) - (sensorStatus(b)?.order ?? 3))
+  const installedCount = sensors.filter(row => sensorStatus(row)?.tone === 'done').length
   const sensor = gateway?.positionConfirmed && sensorOptions.find(row => String(row.serialId) === sensorId)
   const device = sensorId ? sensor : gateway
   const spare = device && device.lineId == null
@@ -188,6 +199,7 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
           disabled={pending} onChange={id => choose(id)} />
         {!gateways.length && <p>Chưa có Sensor Gateway được cấp cho khu vực này.</p>}
         {gateway?.positionConfirmed && <PlacementDeviceSelect title="Cảm biến" placeholder="Chọn cảm biến"
+          optionStatus={sensorStatus} summary={zone.name + ' · Đã lắp ' + installedCount + '/' + sensors.length}
           value={sensorId} devices={sensorOptions} disabled={pending} onChange={id => choose(id, true)} />}
         {spare && <PlacementDeviceSelect title={sensor ? 'Cảm biến cần thay' : 'Gateway cần thay'}
           placeholder="Chọn thiết bị chính" value={target?.serialId} devices={targets}

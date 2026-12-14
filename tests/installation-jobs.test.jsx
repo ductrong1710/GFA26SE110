@@ -62,7 +62,9 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   const view = {
     revision: 10, draft: { wiring: [other], notes: 'Giữ lại' }, zones: [{ id: 1, name: 'Zone A' }],
     actualGeometry: { farm: shape, zones: [{ zoneId: 1, shape }] },
-    devices: [{ ...device(1, 'SENSOR'), typeId: 9, driverCode: 'DHT11' },
+    devices: [{ ...device(7, 'SENSOR'), positionConfirmed: true },
+      { ...device(12, 'SENSOR'), positionConfirmed: true },
+      { ...device(1, 'SENSOR'), typeId: 9, driverCode: 'DHT11' },
       { ...device(2, 'SENSOR_GATEWAY'), sensorBoardCode: 'BOARD', positionConfirmed: true,
         latitude: 10.12345678, longitude: 106.87654321, rawGpsLatitude: 11, rawGpsLongitude: 107 },
       device(3, 'UAV'), device(4, 'SENSOR_GATEWAY', 2), { ...device(5, 'SENSOR', null), typeId: 9, lineId: null },
@@ -99,7 +101,10 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   expect(new URL(directions.href).searchParams.get('destination')).toBe('10.12345678,106.87654321')
   expect(directions.target).toBe('_blank')
   const select = screen.getByRole('combobox', { name: 'Cảm biến' })
-  expect(serials(select)).toEqual(['SN-1', 'SN-9', 'SN-5'])
+  screen.getByText('Zone A · Đã lắp 1/4')
+  expect(serials(select)).toEqual(['SN-1', 'SN-9', 'SN-12', 'SN-7', 'SN-5'])
+  expect(screen.getByText('✓ Đã lắp · D1').closest('.placement-choice').textContent).toContain('SN-7')
+  expect(screen.getByText('Chờ nối chân').closest('.placement-choice').textContent).toContain('SN-12')
   pick(select, '5')
   expect(screen.queryByRole('link', { name: /Chỉ đường bằng Google Maps/ })).toBeNull()
   expect(screen.getByLabelText('Cảm biến cần thay').closest('.placement-picker').textContent).toContain('SN-1')

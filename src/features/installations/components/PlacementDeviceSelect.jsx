@@ -15,7 +15,7 @@ function Serial({ value }) {
   </Tooltip>
 }
 
-export default function PlacementDeviceSelect({ title, devices, value, onChange, disabled, placeholder, scopeName, required }) {
+export default function PlacementDeviceSelect({ title, devices, value, onChange, disabled, placeholder, scopeName, required, optionStatus, summary }) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const options = devices.map(device => ({
@@ -23,7 +23,10 @@ export default function PlacementDeviceSelect({ title, devices, value, onChange,
     search: [device.serial, device.sku, device.name].join(' ').toLowerCase(),
   }))
   return <div className="placement-picker">
-    <label htmlFor={id}>{title}</label>
+    <div className="placement-picker-heading">
+      <label htmlFor={id}>{title}</label>
+      {summary && <span role="status">{summary}</span>}
+    </div>
     <Tooltip title={open ? null : options.find(row => row.value === String(value))?.label}>
     <Select id={id} aria-label={title} aria-required={required} disabled={disabled} size="large" onOpenChange={setOpen}
       value={value ? String(value) : undefined} options={options} placeholder={placeholder ?? 'Chọn ' + title}
@@ -34,6 +37,7 @@ export default function PlacementDeviceSelect({ title, devices, value, onChange,
       labelRender={({ label }) => <span className="placement-serial">{label}</span>}
       optionRender={({ data: { device } }) => {
         const spare = device.lineId == null
+        const status = optionStatus?.(device)
         const model = [scopeName?.(device.zoneId), modelName(device, title)].filter(Boolean).join(' · ')
         return <div className="placement-choice">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -42,7 +46,10 @@ export default function PlacementDeviceSelect({ title, devices, value, onChange,
             <circle cx="8" cy="8" r="2" /><circle cx="16" cy="16" r="2" />
           </svg>
           <div><Serial value={device.serial} /><small title={model}>{model}</small></div>
-          <span className={spare ? 'is-spare' : ''}>{spare ? 'Dự phòng' : 'Chính'}</span>
+          <span className={spare ? 'is-spare' : ''}>
+            {status && <span className="placement-progress" data-tone={status.tone}>{status.label}</span>}
+            {spare ? 'Dự phòng' : 'Chính'}
+          </span>
         </div>
       }} />
     </Tooltip>

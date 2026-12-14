@@ -259,7 +259,12 @@
 .placement-serial, .placement-choice small { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .placement-choice .placement-serial { font-size: 14px; font-weight: 600; }
 .placement-choice small { font-size: 12px; font-weight: 400; color: #646f6b; }
-.placement-choice > span { font-size: 12px; font-weight: 500; color: #146647; }
+.placement-picker-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; }
+.placement-picker-heading > span { font-size: 12px; color: #146647; overflow-wrap: anywhere; }
+.placement-choice > span { font-size: 12px; font-weight: 500; color: #146647; text-align: right; }
+.placement-progress { display: block; border-radius: 6px; padding: 0 6px; background: #eef1f4; color: #455469; font-weight: 600; }
+.placement-progress[data-tone="pending"] { background: #fff1d6; color: #865408; }
+.placement-progress[data-tone="done"] { background: #d9f2e4; color: #105b41; }
 .placement-choice > span.is-spare { color: #996016; }
 .zone-placement :is(input:not([type="checkbox"]):not([role="combobox"]), textarea) {
   width: 100%;
