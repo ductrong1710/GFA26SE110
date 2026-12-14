@@ -1,3 +1,4 @@
+.installation-job-card { width: 100%; min-width: 0; }
 .installation-job-card > .app-ui-card-body { padding: clamp(14px, 2vw, 24px); }
 .installation-job-card .installation-back-to-step { display: flex; justify-content: flex-end; margin-bottom: 16px; }
 .installation-job-card .installation-assignment-overview {
@@ -10,9 +11,10 @@
 .installation-overview-header {
   padding-bottom: 16px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(120px, auto) auto;
+  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) minmax(135px, auto) auto;
+  overflow-wrap: anywhere;
   align-items: center;
-  gap: 12px 32px;
+  gap: 12px 20px;
 }
 .installation-overview-header ~ .installation-progress { padding-block: 16px 0; border-top: 1px solid var(--ui-border); border-bottom: 0; }
 .installation-overview-header h1 { margin: 4px 0 0; font-size: 20px; }
@@ -65,85 +67,45 @@
 .installation-response-actions .app-ui-button:not(.app-ui-button--primary) { border-color: var(--ui-primary); }
 .installation-survey-zone-select { display: grid; gap: 6px; max-width: 320px; }
 @media (max-width: 640px) {
-  .installation-overview-header { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
-  .installation-overview-header > div:nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
   .installation-overview-facts, .installation-response-timing { grid-template-columns: minmax(0, 1fr); }
   .installation-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.installation-progress {
-  margin-block: 0 16px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--ui-border);
+.installation-progress { margin-bottom: 16px; }
+.installation-progress header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.installation-progress h2 { margin: 0; font-size: 16px; }
+.installation-progress header span { color: var(--ui-muted); font-size: 13px; }
+.installation-progress ol { margin: 14px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.installation-progress li { position: relative; min-width: 0; }
+.installation-progress li + li::before {
+  content: ''; position: absolute; top: 15px; right: 50%; width: 100%; height: 2px; background: #dfe7e3;
 }
-.installation-progress header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-bottom: 12px;
-}
-.installation-progress h2 { margin: 0; font-size: 1.125rem; }
-.installation-progress header span { color: #53665e; font-size: .875rem; }
-.installation-progress ol {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.installation-progress li::before {
-  display: block;
-  content: '';
-  height: 6px;
-  margin-bottom: 9px;
-  border-radius: 999px;
-  background: #e9edeb;
-}
-.installation-progress li[data-reached='true']::before { background: #176346; }
+.installation-progress li[data-reached="true"]::before { background: var(--ui-primary); }
 .installation-progress button {
-  display: grid;
-  justify-items: start;
-  gap: 6px;
-  width: 100%;
-  min-height: 76px;
-  padding: 8px;
-  text-align: start;
-  font: inherit;
-  font-weight: 600;
-  color: #18372c;
-  background: white;
-  border: 1px solid #dfe8e3;
-  border-radius: 10px;
-  cursor: pointer;
+  position: relative; display: grid; justify-items: center; width: 100%; gap: 8px; padding: 0 4px;
+  cursor: pointer; border: none; background: transparent; color: var(--ui-primary); font-size: 13px; line-height: 1.4;
 }
-.installation-progress button:disabled { color: #52625b; background: #f6f8f7; cursor: default; }
-.installation-progress button[aria-current='step'] { border-color: #176346; background: #f2f9f5; }
-.installation-progress button > span {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: #e8edeb;
+.installation-progress button:disabled { cursor: default; color: #63726b; }
+.installation-progress button > span:first-child {
+  position: relative; z-index: 1; display: grid; place-items: center; border-radius: 50%;
+  width: 32px; height: 32px; font-size: 15px; font-weight: 700; color: white; background: var(--ui-primary);
 }
-.installation-progress li[data-reached='true'] button > span { background: #dcefe4; color: #176346; }
-@media (max-width: 680px) {
-  .installation-progress ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.installation-progress button:disabled > span:first-child { background: #edf1ef; color: #63726b; }
+.installation-progress [data-current="true"] button { font-weight: 700; }
+.installation-progress button:not(:disabled):hover > span:first-child,
+.installation-progress [data-current="false"] button[aria-current] > span:first-child { box-shadow: 0 0 0 4px #cfe9dc; }
+.installation-progress .step-short { display: none; }
+.installation-overview-header .app-ui-status-badge { max-width: 180px; }
+@media (max-width: 1060px) {
+  .installation-overview-header { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .installation-overview-header > div:first-child { grid-column: 1 / 3; }
+  .installation-overview-header .app-ui-status-badge { grid-area: 1 / 3; justify-self: end; }
 }
-
-.installation-evidence {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
-  gap: 8px 16px;
-  margin: 0;
-}
-.installation-evidence dt { color: #53665e; font-size: .875rem; }
-.installation-evidence dd { margin: 2px 0 0; font-weight: 600; }
-@media (max-width: 500px) {
-  .installation-progress ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .installation-progress button { display: flex; align-items: center; min-height: 58px; }
-  .installation-progress button > span { flex-shrink: 0; }
-  .installation-progress li:last-child { grid-column: 1 / -1; }
+@media (max-width: 720px) {
+  .installation-progress .step-label { display: none; }
+  .installation-progress .step-short { display: block; font-size: 12px; }
+  .installation-overview-header { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .installation-overview-header > div:first-child { grid-column: 1; }
+  .installation-overview-header .app-ui-status-badge { grid-area: 1 / 2; }
+  .installation-overview-header > div:nth-child(4) { grid-column: 1 / -1; }
+  .installation-overview-header h1 { font-size: 17px; }
 }

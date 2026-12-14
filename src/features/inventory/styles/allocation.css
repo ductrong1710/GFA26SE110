@@ -1,0 +1,55 @@
+.installation-job-card .allocation-section { border: 0; border-radius: 0; border-top: 1px solid var(--ui-border); }
+.allocation-section > .app-ui-card-header { padding: 18px 0 0; align-items: center; }
+.allocation-section > .app-ui-card-body { padding: 12px 0 0; }
+.allocation-panel, .allocation-data { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+.allocation-guide { display: flex; align-items: flex-start; margin: 0; gap: 8px; font-size: 14px; line-height: 1.55; }
+.allocation-guide svg { flex: none; margin-top: 2px; color: var(--ui-primary); }
+.allocation-data .ant-table-wrapper .ant-table-thead > tr > th { background: #eff5f2; color: #344b43; font-size: 13px; padding-block: 10px; }
+.allocation-data .ant-table-wrapper .ant-table-tbody > tr > td { padding-block: 12px; vertical-align: middle; font-variant-numeric: tabular-nums; }
+.allocation-device { display: flex; align-items: center; gap: 12px; overflow-wrap: anywhere; }
+.allocation-photo { position: relative; display: grid; place-items: center; border-radius: 8px; border: 1px solid #e0e9e4; overflow: hidden; flex: 0 0 48px; height: 48px; background: #f6f9f7; color: #6c8377; }
+.allocation-photo img { position: absolute; background: white; width: 100%; height: 100%; }
+.allocation-device strong, .allocation-device small, .allocation-device span { display: block; line-height: 1.45; }
+.allocation-device small { color: #63716a; font-size: 12px; margin: 2px 0; }
+.allocation-device span { font-size: 13px; color: #3a5046; }
+.allocation-counter { display: inline-grid; grid-template-columns: 30px 44px 30px; border: 1px solid #cad9d0; border-radius: 8px; overflow: hidden; }
+.allocation-counter:focus-within { border-color: #176346; box-shadow: 0 0 0 2px #d9eee3; }
+.allocation-counter:has([aria-invalid="true"]) { border-color: #b42318; }
+.allocation-counter button, .allocation-counter input { min-width: 0; width: 100%; height: 34px; padding: 0; text-align: center; color: #18382a; background: white; border: 0; }
+.allocation-counter button { font-size: 18px; cursor: pointer; background: #f3f8f5; }
+.allocation-counter button:not(:disabled):hover { background: #dcefe4; }
+.allocation-counter button:disabled { color: #98a49c; cursor: not-allowed; }
+.allocation-counter :focus-visible { outline-offset: -2px; }
+.allocation-short { color: #b42318; }
+.allocation-summary, .allocation-meta { margin: 0; display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.allocation-summary { border-radius: 10px; padding: 16px; background: #f0f6f3; }
+.allocation-summary dt, .allocation-meta dt, .allocation-version { color: #596961; font-size: 13px; }
+.allocation-summary dd, .allocation-meta dd { margin: 5px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.allocation-summary dd { font-size: 20px; }
+.allocation-summary div:last-child dd, .allocation-meta a { color: #176346; }
+.allocation-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.allocation-actions .ant-btn-primary:not(:disabled) { background: #176346; box-shadow: none; }
+.allocation-actions .ant-btn-primary:not(:disabled):hover { background: #114b35; }
+.allocation-actions .ant-btn { min-height: 40px; font-weight: 600; border-radius: 8px; }
+.allocation-serials { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.allocation-serials h3 { margin: 0; font-size: 15px; }
+.allocation-serials code { display: inline-block; background: #eff5f2; padding: 4px 6px; border-radius: 4px; margin: 5px 6px 0 0; }
+.allocation-review .app-ui-status-badge[data-status="ALLOCATIONPENDING"],
+.allocation-section .app-ui-status-badge[data-status="ALLOCATIONPENDING"] { color: #95460f; background: #fff1df; }
+.allocation-section .app-ui-status-badge:is([data-status="ALLOCATED"], [data-status="APPROVED"]),
+.allocation-review .app-ui-status-badge:is([data-status="ALLOCATED"], [data-status="APPROVED"]) { color: #176346; background: #eaf5ee; }
+.allocation-review .app-ui-card-header { align-items: center; }
+.allocation-meta { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.allocation-review .allocation-actions { margin-top: 18px; }
+.allocation-review .allocation-actions .app-ui-button:not(.app-ui-button--primary) { color: #b42318; }
+.allocation-review details, .allocation-panel details { border-top: 1px solid #e1e9e5; padding-top: 12px; }
+.allocation-review details { margin-top: 18px; }
+.allocation-review summary, .allocation-panel summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 560px) {
+  .allocation-review { --ui-card-padding: 14px; }
+  .allocation-summary { gap: 6px; padding: 12px 10px; }
+  .allocation-summary div { display: flex; flex-direction: column; justify-content: space-between; }
+  .allocation-summary dt { font-size: 12px; }
+  .allocation-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .allocation-review .allocation-actions .app-ui-button { flex: 1 1 0; min-width: 0; padding-inline: 6px; line-height: 1.4; }
+}

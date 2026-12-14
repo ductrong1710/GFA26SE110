@@ -1,0 +1,13 @@
+.job-checklist { padding: 16px 0; border-top: 1px solid var(--ui-border); }
+.job-checklist header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.job-checklist h2 { font-size: 16px; margin: 0 auto 0 0; }
+.job-checklist header > span { color: var(--ui-primary); font-size: 13px; font-weight: 600; }
+.job-checklist ul { margin: 10px 0 0; padding: 0; list-style: none; }
+.job-checklist li { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 36%); align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; overflow-wrap: anywhere; }
+.job-checklist li > span:last-child { text-align: right; font-size: 13px; color: var(--ui-muted); }
+.job-checklist small { display: block; color: var(--ui-muted); margin-top: 3px; font-size: 12px; font-weight: 400; }
+.job-check-icon { display: grid; place-items: center; border-radius: 50%; width: 16px; height: 16px; }
+.job-checklist [data-state="done"] .job-check-icon { color: white; background: var(--ui-primary); }
+.job-checklist [data-state="done"] > span:last-child, .job-checklist [data-state="active"] .job-check-icon { color: var(--ui-primary); }
+.job-checklist [data-state="active"] > div { font-weight: 600; }
+.job-checklist [data-state="next"] .job-check-icon { width: 11px; height: 11px; background: #b3bfba; margin-left: 3px; }

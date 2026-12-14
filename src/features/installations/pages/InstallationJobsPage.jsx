@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import JobChecklist from '../components/JobChecklist'
 import InstallationQueue from '../components/InstallationQueue'
 import { Card, Skeleton } from 'antd'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -35,7 +36,8 @@ const labels = { ...acceptanceLabels, STOCK_REVIEW: 'Chờ duyệt xuất kho', 
   OWNER_CONFIRMED: 'Khách hàng đã xác nhận', APPROVED: 'Đã nghiệm thu', REWORK: 'Cần chỉnh sửa' }
 const jobGroups = { IN_FLIGHT: 'Đang thực hiện', NEEDS_ACTION: 'Cần xử lý', HANDED_OFF: 'Đã chuyển bước' }
 const jobRoute = '/app/installation-jobs'
-const installationSteps = ['Tiếp nhận', 'Chuẩn bị thiết bị', 'Công tác', 'Lắp đặt và kiểm thử', 'Bàn giao và hoàn tất']
+const installationSteps = ['Tiếp nhận nhiệm vụ', 'Chuẩn bị và nhận thiết bị', 'Công tác tại nông trại', 'Lắp đặt, cấu hình và kiểm thử', 'Bàn giao, nghiệm thu và hoàn tất']
+const shortSteps = ['Tiếp nhận', 'Chuẩn bị', 'Công tác', 'Lắp đặt', 'Bàn giao']
 const workSections = ['progress', 'devices', 'tests', 'issues', 'reports']
 
 const stages = ['INTAKE', 'PREPARATION', 'TRAVEL', 'FIELD', 'HANDOVER']
@@ -56,10 +58,10 @@ function jobStep(job) {
 function InstallationProgress({ current, viewing, onSelect }) {
   return <section className="installation-progress" aria-label="Tiến trình lắp đặt">
     <header><h2>Tiến trình lắp đặt</h2><span>Đang xem bước {viewing + 1}/{installationSteps.length}</span></header>
-    <ol>{installationSteps.map((label, index) => <li key={label} data-reached={index <= current}>
-      <button type="button" disabled={index > current} aria-current={index === viewing ? 'step' : undefined}
+    <ol>{installationSteps.map((label, index) => <li key={label} data-reached={index <= current} data-current={index === current}>
+      <button type="button" aria-label={label} disabled={index > current} aria-current={index === viewing ? 'step' : undefined}
         onClick={() => onSelect(index)}>
-        <span aria-hidden="true">{index < current ? '✓' : index + 1}</span>{label}
+        <span aria-hidden="true">{index < current ? '✓' : index + 1}</span><span className="step-label">{label}</span><span className="step-short">{shortSteps[index]}</span>
       </button>
     </li>)}</ol>
   </section>
@@ -205,16 +207,14 @@ function InstallationJobDetail({ jobId }) {
     : query.error ?? (!query.loading && !selected ? { message: 'Không tìm thấy công việc lắp đặt.' } : null)
   return <><Breadcrumb parents={[{ to: jobRoute + (listParams.size ? '?' + listParams : ''), label: 'Công việc lắp đặt' }]} current="Chi tiết" />
     <SectionCard className="installation-job-card" aria-label="Chi tiết công việc lắp đặt">
-      {selected && showOverview && <header className="installation-overview-header">
+      {selected && <header className={fieldSection ? 'installation-overview-header installation-job-heading' : 'installation-overview-header'}>
         <div><p>Công việc lắp đặt #{selected.id}</p><h1>{farm}</h1></div>
+        <div><p>Khách hàng</p><strong>{selected.survey?.customerName || 'Chưa cung cấp'}</strong></div>
         <div><p>Kỹ thuật viên</p><strong>{technician}</strong></div>
+        <div><p>Lịch lắp đặt</p><strong>{displayVietnameseTime(selected.scheduledAt)}</strong></div>
         <StatusBadge status={selected.status} label={labels[selected.status]} />
       </header>}
-      {(!selected || !showOverview) && <PageHeader className={fieldSection ? 'installation-job-heading' : undefined} title={selected ? 'Công việc lắp đặt #' + selected.id : 'Chi tiết công việc lắp đặt'}
-        description={selected && !fieldSection ? <>{farm} · Kỹ thuật viên: {technician}</> : undefined} actions={selected && <>
-        {fieldSection && params.get('work') !== 'tests' && <span>{farm}</span>}
-        <StatusBadge status={selected.status} label={labels[selected.status]} />
-      </>} />}
+      {!selected && <PageHeader title="Chi tiết công việc lắp đặt" />}
       {query.loading ? <div role="status" aria-label="Đang tải nhiệm vụ"><Skeleton active /></div>
         : <ApiState vietnamese error={overviewError} reload={validJobId ? query.reload : undefined} />}
       {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
@@ -222,6 +222,15 @@ function InstallationJobDetail({ jobId }) {
       {paidJob && viewingStep !== currentStep && <div className="installation-back-to-step">
         <button type="button" className="app-ui-button" onClick={() => selectStep(currentStep)}>Về bước hiện tại</button>
       </div>}
+      {paidJob && viewingStep === 2 && !fieldSection && !reviewingReturns && <JobChecklist title={installationSteps[2]} rows={[
+        { name: 'Khởi hành', done: currentStep > 2 || ['TRAVELING', 'AT_FARM'].includes(selected.status), active: selected.status === 'READY_TO_TRAVEL' },
+        { name: 'Xác nhận đến nông trại', done: currentStep > 2 || selected.status === 'AT_FARM', active: selected.status === 'TRAVELING' },
+      ]} />}
+      {paidJob && showOverview && <JobChecklist title={installationSteps[0]} rows={[
+        { name: 'Tiếp nhận phân công', done: currentStep > 0, active: waiting && allowResponse,
+          text: currentStep > 0 ? 'Đã tiếp nhận' : waiting && !timeLeft && hasDeadline ? 'Đã hết hạn' : labels[selected.status],
+          reason: currentStep === 0 && (!waiting || (hasDeadline && !timeLeft)) && 'Chờ Admin phân công lại.' },
+      ]} />}
       {selected && showOverview && <InstallationAssignmentOverview job={selected} farm={farm}
         response={waiting && <InstallationResponse deadline={hasDeadline ? selected.acceptanceDeadlineAt : null}
           seconds={timeLeft} allowed={allowResponse} pending={pending} onAccept={() => respond(true)}
@@ -248,10 +257,15 @@ function InstallationJobDetail({ jobId }) {
       </InstallationAssignmentOverview>}
       {(showStock || (!paidJob && technicianCanWork && ['ACCEPTED', 'STOCK_REVIEW', 'READY_TO_TRAVEL'].includes(selected?.status))) &&
         <StockPreparation job={selected} paidJob={paidJob}
-        onChanged={fresh => setSelected({ ...selected, progress: undefined, status: fresh.jobStatus, revision: fresh.jobRevision })} />}
+          onChanged={fresh => {
+            setSelected({ ...selected, progress: undefined, status: fresh.jobStatus, revision: fresh.jobRevision })
+            if (fresh.receivedAt && fresh.jobStatus === 'READY_TO_TRAVEL') {
+              setNotice('Đã xuất kho. Xem thiết bị đã nhận ở bước Chuẩn bị và nhận thiết bị, sau đó kiểm tra lịch khởi hành.')
+            }
+          }} />}
       {paidJob && !showOverview && !showStock && !fieldSection &&
         <Card size="small" title={installationSteps[viewingStep]}><p>{labels[selected.status] ?? 'Chưa có nội dung cho bước này.'}</p></Card>}
-      {fieldSection && <InstallationFieldWork job={selected} showChecklist={viewingStep >= 3} progressOnly={viewingStep === 2 && !hasWorkLink} defaultWork={viewingStep === 2 ? 'progress'
+      {fieldSection && <InstallationFieldWork job={selected} showTravel={viewingStep === 2} showChecklist={viewingStep >= 3} progressOnly={viewingStep === 2 && !hasWorkLink} defaultWork={viewingStep === 2 ? 'progress'
         : viewingStep === 4 ? 'reports' : 'devices'} onChanged={() => {
           api.request('/api/installation-jobs/' + jobId, { toast: false }).then(setSelected, () => {})
         }} />}

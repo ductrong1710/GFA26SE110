@@ -138,7 +138,7 @@ it('shows approved stock and readiness without a technician receipt action', asy
   expect(steps).toHaveLength(5)
   expect(steps[2].getAttribute('aria-current')).toBe('step')
   expect(steps[3].disabled).toBe(true)
-  fireEvent.click(screen.getByRole('button', { name: 'Chuẩn bị thiết bị' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Chuẩn bị và nhận thiết bị' }))
   expect(await screen.findByText('Đã xuất kho')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Về bước hiện tại' }))
   expect(steps[2].getAttribute('aria-current')).toBe('step')

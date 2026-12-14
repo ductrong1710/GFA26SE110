@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, fireEvent } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { StockRequestDetailPage } from '../src/features/inventory/pages/StockRequestsPage'
 import { api } from '../src/shared/api'
 import AllocationPanel from '../src/features/inventory/components/AllocationPanel'
 import { WarehouseReturns } from '../src/features/installations/components/StockReturnDialog'
 
 beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }))
 })
@@ -18,7 +22,7 @@ it('groups lines by SKU, rejects fractional or negative extras and sends no seri
   const send = vi.spyOn(api, 'request').mockResolvedValue({})
   render(<AllocationPanel view={view} path="/stock" onSaved={vi.fn()} />)
   const input = screen.getByLabelText('Dự phòng DHT11')
-  const submit = screen.getByText('Gửi yêu cầu cấp phát')
+  const submit = screen.getByRole('button', { name: 'Gửi yêu cầu cấp phát' })
   expect(submit.disabled).toBe(false)
   expect(send).not.toHaveBeenCalled()
   for (const value of ['-1', '1.5']) {
@@ -42,6 +46,86 @@ it('requires explicit pickup confirmation on allocated codes', () => {
   fireEvent.click(receive)
   expect(send).toHaveBeenCalledWith('/stock/receive', { method: 'POST', retry: false,
     body: { expectedRevision: 3, reportId: 5, receivedInFull: true } })
+})
+
+it('keeps quantities after failure, sums zones and prevents duplicate requests', async () => {
+  let fail
+  const send = vi.spyOn(api, 'request').mockImplementation(() => new Promise((_, reject) => { fail = reject }))
+  render(<AllocationPanel view={view} path="/stock" onSaved={vi.fn()} />)
+  const plus = screen.getByRole('button', { name: 'Tăng dự phòng DHT11' })
+  fireEvent.click(plus)
+  fireEvent.click(plus)
+  expect(screen.getByText('Tổng yêu cầu').nextElementSibling.textContent).toBe('5')
+  expect(screen.getByText(/Kho thiếu 1 thiết bị/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Giảm dự phòng DHT11' }))
+  const submit = screen.getByRole('button', { name: 'Gửi yêu cầu cấp phát' })
+  fireEvent.click(submit)
+  fireEvent.click(submit)
+  expect(send).toHaveBeenCalledTimes(1)
+  fail(new Error('Mất kết nối'))
+  expect(await screen.findByText('Mất kết nối')).toBeTruthy()
+  expect(screen.getByLabelText('Dự phòng DHT11').value).toBe('1')
+  fireEvent.change(screen.getByLabelText('Dự phòng DHT11'), { target: { value: '998' } })
+  expect(submit.disabled).toBe(true)
+})
+
+it('restores rejected quantities and locks a submitted allocation', () => {
+  const report = { id: 4, status: 'AllocationRejected', reviewReason: 'Điều chỉnh dự phòng',
+    spareQuantities: [{ typeId: 8, quantity: 1 }], entries: [] }
+  const page = render(<AllocationPanel view={{ ...view, report }} />)
+  expect(screen.getByText(report.reviewReason)).toBeTruthy()
+  expect(screen.getByLabelText('Dự phòng DHT11').value).toBe('1')
+  page.rerender(<AllocationPanel view={{ ...view, report: { ...report, status: 'AllocationPending' } }} />)
+  expect(screen.queryByLabelText('Dự phòng DHT11')).toBeNull()
+  expect(screen.queryByText('Gửi yêu cầu cấp phát')).toBeNull()
+})
+
+it.each([0, 2])('checks availability before admin review with %i spares', async quantity => {
+  const report = { id: 4, version: 2, status: 'AllocationPending',
+    spareQuantities: [{ typeId: 8, quantity }], entries: [] }
+  const send = vi.spyOn(api, 'request').mockImplementation(async path => path.includes('/installation-jobs/')
+    ? { scheduledAt: '2030-02-10T08:00:00Z' }
+    : { ...view, automaticAllocation: true, report, technicianName: 'Kỹ thuật viên thử', history: [report] })
+  render(<MemoryRouter initialEntries={['/stock/4']}><Routes>
+    <Route path="/stock/:reportId" element={<StockRequestDetailPage />} />
+  </Routes></MemoryRouter>)
+  const approve = await screen.findByRole('button', { name: 'Duyệt cấp phát' })
+  expect(approve.disabled).toBe(quantity === 2)
+  expect(await screen.findByText(/10\/02\/2030/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Từ chối yêu cầu' }).disabled).toBe(false)
+  if (!quantity) {
+    fireEvent.click(approve)
+    fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận duyệt' }))
+    expect(send).toHaveBeenCalledWith('/api/admin/inventory/stock-requests/4/review', {
+      method: 'POST', retry: false, body: { expectedVersion: 2, expectedJobRevision: 3, approve: true,
+        cancelAllocation: false, resolveDiscrepancy: false, reason: null },
+    })
+  }
+})
+
+it('shows the pickup gate, internal codes and discrepancy action without picking new serials', async () => {
+  const send = vi.spyOn(api, 'request').mockResolvedValue({})
+  render(<AllocationPanel view={{ ...view, canRequestQuantities: false, canReceiveEquipment: false,
+    equipmentPickupBlockedReason: 'Chưa đến giờ nhận', serialEntryOpensAt: '2030-01-01T01:00:00Z',
+    report: { status: 'Allocated', id: 4, entries: [{ typeId: 8, proposalLineId: 10, serials: ['A', 'B'] },
+      { typeId: 8, proposalLineId: null, serials: ['C'] }] } }} path="/stock" onSaved={vi.fn()} />)
+  expect(screen.getByText('Chưa đến giờ nhận')).toBeTruthy()
+  expect(screen.getByText('C')).toBeTruthy()
+  expect(screen.getByRole('checkbox').disabled).toBe(true)
+  expect(screen.getByText('Xác nhận đã nhận thiết bị').disabled).toBe(true)
+  expect(screen.getByText('Báo thiếu hoặc hỏng tại kho')).toBeTruthy()
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('keeps allocated items read-only after pickup', async () => {
+  const assigned = { ...view, canRequestQuantities: false, automaticAllocation: true,
+    receivedAt: '2030-01-01T02:00:00Z', jobStatus: 'READY_TO_TRAVEL',
+    report: { status: 'Approved', id: 4, entries: [{ typeId: 8, proposalLineId: 10, serials: ['A', 'B'] }] } }
+  render(<AllocationPanel view={assigned} path="/stock" onSaved={vi.fn()} />)
+  expect(screen.getByText(/Đã xuất kho/)).toBeTruthy()
+  expect(screen.getByText('B')).toBeTruthy()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Gửi yêu cầu cấp phát' })).toBeNull()
 })
 
 it('selects only good returns for batch confirmation', () => {
