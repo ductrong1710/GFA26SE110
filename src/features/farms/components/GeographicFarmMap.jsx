@@ -32,10 +32,18 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     const surveyOutlines = []
     const zoneColors = ['#176346', '#246cb1', '#8744a5', '#9d591a', '#a43456']
     if (reference) {
-      const outline = { color: '#616e78', dashArray: '7 6', fillOpacity: 0, weight: 2 }
+      const outlines = placement
+        ? [
+            { color: '#142b23', weight: 7, opacity: 0.8, dashArray: '12 10' },
+            { color: '#fff', weight: 4, dashArray: '12 10' },
+          ]
+        : [{ color: '#616e78', weight: 2, dashArray: '7 6' }]
       const boundaries = [reference.boundary, ...reference.zones.map(zone => zone.boundary)]
-      boundaries.filter(Boolean).forEach(boundary =>
-        surveyOutlines.push(L.geoJSON(boundary, { style: outline, interactive: false }).addTo(group)))
+      boundaries.filter(Boolean).forEach(boundary => {
+        for (const style of outlines) {
+          surveyOutlines.push(L.geoJSON(boundary, { style: { ...style, fill: false }, interactive: false }).addTo(group))
+        }
+      })
     }
     const label = text => { const element = document.createElement('span'); element.textContent = text; return element }
     const marker = (record, color, radius = 6) => {
