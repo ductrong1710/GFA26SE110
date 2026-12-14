@@ -834,6 +834,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         var actualZone = Box(105.95, 9.95, 106.08, 10.08);
         var farmShape = new InstallationBoundaryInput(actualFarm, "MANUAL", true);
         var zoneShape = new InstallationBoundaryInput(actualZone, "MANUAL", true);
+        var manualPoints = actualZone.Coordinates[0][..^1].Select((point, i) =>
+            new FieldBoundaryPoint(point[0], point[1], "MANUAL", Sequence: i + 1)).ToArray();
         var geometry = new InstallationGeometryInput(farmKey, farmShape, [new(assignedZone, zoneShape)]);
         async Task<HttpStatusCode> SaveGeometry(InstallationGeometryInput input, HttpClient? actor = null) =>
             (await (actor ?? tech).PutAsJsonAsync(field + "/reports/draft",
@@ -841,6 +843,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.Conflict, (await tech.PutAsJsonAsync(field + $"/devices/{serial}",
             new FieldSetup(await Revision(), "sensor", code, 10, 106, [new(code, "channel")], true, null))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, await SaveGeometry(geometry, other));
+        Assert.Equal(HttpStatusCode.Conflict, (await tech.PutAsJsonAsync(field + "/reports/draft",
+            new FieldReportInput(await Revision() - 1, false, null, null, null, null, geometry))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, await SaveGeometry(geometry with { FarmId = farmKey + 1 }));
         Assert.Equal(HttpStatusCode.BadRequest, await SaveGeometry(geometry with { Zones = [new(assignedZone + 1, zoneShape)] }));
         Assert.Equal(HttpStatusCode.BadRequest, await SaveGeometry(geometry with { Zones = [new(assignedZone, zoneShape), new(assignedZone, zoneShape)] }));
@@ -853,8 +857,23 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.NoContent, await SaveGeometry(geometry with { Zones = [new(assignedZone,
             new InstallationBoundaryInput(referenceZone, "SURVEY_CONFIRMED", true))] }));
         Assert.Equal("SURVEY_CONFIRMED", (await Work()).GetProperty("actualGeometry").GetProperty("zones")[0].GetProperty("shape").GetProperty("method").GetString());
-        Assert.Equal(HttpStatusCode.NoContent, await SaveGeometry(geometry));
+        var payload = JsonSerializer.SerializeToNode(new FieldReportInput(await Revision(), false, null, null, null, null,
+            geometry with { Zones = [new(assignedZone, zoneShape with { Points = manualPoints })] }), json)!;
+        payload["geometry"]!["zones"]![0]!["shape"]!["comparison"] =
+            JsonSerializer.SerializeToNode(new { status = "COMPUTED", metrics = new { iouPercent = 100 } });
+        Assert.Equal(HttpStatusCode.NoContent, (await tech.PutAsJsonAsync(field + "/reports/draft", payload)).StatusCode);
         var saved = (await Work()).GetProperty("actualGeometry");
+        var savedZone = saved.GetProperty("zones")[0].GetProperty("shape");
+        Assert.Equal("MANUAL", savedZone.GetProperty("method").GetString());
+        Assert.Equal(manualPoints, savedZone.GetProperty("points").Deserialize<FieldBoundaryPoint[]>(json));
+        static JsonElement ZoneComparison(JsonElement actual) =>
+            actual.GetProperty("zones")[0].GetProperty("shape").GetProperty("comparison");
+        var comparedZone = ZoneComparison(saved);
+        output?.WriteLine("Zone comparison: " + comparedZone.GetRawText());
+        Assert.Equal("COMPUTED", comparedZone.GetProperty("status").GetString());
+        Assert.Equal(4, comparedZone.GetProperty("points").GetArrayLength());
+        Assert.InRange(comparedZone.GetProperty("metrics").GetProperty("iouPercent").GetDouble(), 42.249, 42.251);
+        Assert.Equal(comparedZone.GetRawText(), ZoneComparison((await Work()).GetProperty("actualGeometry")).GetRawText());
         Assert.Equal(techId, saved.GetProperty("farm").GetProperty("confirmedBy").GetInt32());
         Assert.True(saved.GetProperty("farm").GetProperty("areaM2").GetDouble() > 0);
         Assert.Equal(JsonValueKind.Null, (await ReadAsync(await admin.GetAsync(field))).GetProperty("actualGeometry").ValueKind);
@@ -939,6 +958,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         }
         Assert.Equal(HttpStatusCode.NoContent, await SaveGeometry(geometry with { Zones = [new(assignedZone, zoneShape with
             { Boundary = Box(106.01, 10.01, 106.08, 10.08) })] }));
+        var revisedGeometry = (await Work()).GetProperty("actualGeometry");
+        Assert.NotEqual(comparedZone.GetProperty("geometryId").GetString(), ZoneComparison(revisedGeometry).GetProperty("geometryId").GetString());
+        Assert.Equal(saved.GetProperty("farm").GetProperty("comparison").GetRawText(),
+            revisedGeometry.GetProperty("farm").GetProperty("comparison").GetRawText());
         Assert.Equal(106m, (await Work()).GetProperty("devices")[0].GetProperty("longitude").GetDecimal());
         Assert.Equal(HttpStatusCode.BadRequest, (await tech.PostAsJsonAsync(field + "/reports",
             new FieldReportInput(await Revision(), false, null, "Cần sửa vị trí", supplementAppointment, [image]))).StatusCode);
@@ -1141,6 +1164,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(finalReport, reportMeta.GetProperty("id").GetInt32());
         Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync($"/api/admin/installation-reports/{jobId}/{finalReport}")).StatusCode);
         var detail = await ReadAsync(await admin.GetAsync(field + "/reports/" + finalReport));
+        Assert.Equal(comparedZone.GetProperty("geometryId").GetString(),
+            ZoneComparison(detail.GetProperty("actualGeometry")).GetProperty("geometryId").GetString());
         Assert.Equal(25m, detail.GetProperty("devices")[0].GetProperty("readings")[0].GetProperty("value").GetDecimal());
         Assert.Equal(BoundaryGeometry.Serialize(actualFarm),
             BoundaryGeometry.Serialize(detail.GetProperty("farmBoundary").Deserialize<BoundaryPolygon>(json)));
@@ -1811,6 +1836,10 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.BadRequest, (await Save(geometry with { Farm = new(actualShape, "MANUAL", true) })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Save(geometry with { Zones = [new(oldZone.ZoneId, new(actualShape, "MANUAL", true))] })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await Save(geometry)).StatusCode);
+        var expansionGeometry = (await Work()).GetProperty("actualGeometry");
+        Assert.Equal("OFFICIAL", expansionGeometry.GetProperty("farm").GetProperty("method").GetString());
+        Assert.Equal(JsonValueKind.Null, expansionGeometry.GetProperty("farm").GetProperty("comparison").ValueKind);
+        Assert.Equal(newZoneId, expansionGeometry.GetProperty("zones")[0].GetProperty("zoneId").GetInt32());
         var serial = work.GetProperty("devices")[0].GetProperty("serialId").GetInt32();
         if (registerExistingGateway)
         {

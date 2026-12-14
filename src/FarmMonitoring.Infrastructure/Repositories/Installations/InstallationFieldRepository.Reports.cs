@@ -177,7 +177,10 @@ public sealed partial class InstallationFieldRepository
         if (submit && input.Geometry is not null)
             throw new ValidationException("Hãy lưu và kiểm tra lại ranh giới thực tế trước khi gửi báo cáo.");
         var actual = input.Geometry is { } geometry && layout.Survey is { } survey
-            ? InstallationGeometryValidation.Prepare(geometry, survey, previous, actor, now) : previous;
+            ? InstallationGeometryValidation.Prepare(geometry, survey, previous, actor, now)
+            : previous is not null && layout.Survey is { } source
+                ? BoundaryComparison.Refresh(previous, source, now)
+                : previous;
         if (scope.Expansion is { } expansion && actual?.Zones.SingleOrDefault()?.Shape.Boundary is { } editedBoundary)
             await ZoneExpansionRepository.ValidateBoundaryAsync(db, expansion, editedBoundary, ct);
         var checks = layout.Checks ?? [];

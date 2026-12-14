@@ -1728,6 +1728,17 @@ Khi bắt đầu lắp đặt hoặc sửa chữa theo luồng cũ, Backend ki�
 **Dữ liệu đầu vào** Serial, SKU, phạm vi, tọa độ gốc, điểm xác nhận và lý do.\
 **Kết quả và điều kiện kết thúc** Điểm dự kiến → điểm xác nhận → cần xác nhận lại nếu thay thế.
 
+#### MF01-UC-015 · Đối chiếu ranh giới theo phạm vi (Backend v1)
+
+1. KTV được giao mở công việc đang lắp đặt hoặc chỉnh sửa. Dùng ranh giới AE theo đúng Farm và mã Zone trong hồ sơ. Với nhiệm vụ mở rộng, Farm chính thức chỉ để tham chiếu.
+2. KTV xác nhận các điểm theo thứ tự thực tế. Backend kiểm tra phương thức đo, danh sách điểm, polygon và quan hệ Farm/Zone khi lưu nháp báo cáo. Điểm MANUAL giữ nguyên nguồn. Hình chiếu chỉ dùng để đối chiếu.
+3. Khi hình học đã xác nhận có đủ hai polygon, Backend tính khoảng cách từng đỉnh đến cạnh, hai chiều dọc đường biên và độ phủ diện tích. Mỗi phạm vi có kết quả, thời điểm, phiên bản và mã hình học riêng. Sửa hình học làm mất hiệu lực kết quả cũ. Mở lại phạm vi chưa hoàn tất không dùng bộ chỉ số hoàn tất.
+4. KTV đọc lại bản nháp và tiếp tục bố trí thiết bị. Khi gửi, kết quả đi cùng ảnh chụp báo cáo. Admin duyệt theo điều kiện hiện hành trước khi đồng bộ hình học thực tế đủ điều kiện. Không ghi đè báo cáo AE hoặc sửa lịch sử đã duyệt.
+
+**Ngoại lệ.** Sai quyền hoặc phiên bản thì từ chối, KTV có quyền tải lại bản hiện hành. Hình học sai, Zone ngoài Farm hoặc chồng lấn thì sửa điểm rồi lưu lại. Thiếu polygon trả INSUFFICIENT_DATA với metrics null khi có đối tượng ranh giới cần đối chiếu. Hồ sơ cũ có thể thiếu comparison. Sai lệch ảnh hưởng phạm vi thuê vẫn cần xử lý theo quy trình hiện hành.
+
+**Bằng chứng.** BoundaryComparisonTests, InstallationGeometryTests, SurveyVerificationTests và PaidInstallationWorkflowTests (B09, B11, B133) kiểm tra bằng dữ liệu kiểm thử, PostgreSQL tạm và TestMailbox. GPS ngoài thực địa UNVERIFIED. Giai đoạn 3 PENDING cho FE, gồm lưu khi bấm Hoàn tất, đọc lại kết quả, hiển thị cạnh và kiểm chứng phép chiếu giữa hai phía. Chưa thay giao diện.
+
 <a id="buoc-16"></a>
 
 #### Bước 16 · Xác nhận vị trí và kết nối

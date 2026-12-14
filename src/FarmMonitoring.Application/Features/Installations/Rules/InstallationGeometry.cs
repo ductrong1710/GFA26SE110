@@ -13,7 +13,8 @@ public sealed record InstallationGeometryInput(int FarmId, InstallationBoundaryI
     InstallationZoneBoundaryInput[] Zones, string? Discrepancy = null, bool ChangesAgreedScope = false,
     InstallationScopeDiscrepancy[]? ScopeDiscrepancies = null);
 public sealed record InstallationBoundary(BoundaryPolygon? Boundary, string Method, bool ConfirmedOnSite,
-    FieldBoundaryPoint[]? Points, double? AreaM2, decimal? Latitude, decimal? Longitude, int? ConfirmedBy, DateTimeOffset? ConfirmedAt);
+    FieldBoundaryPoint[]? Points, double? AreaM2, decimal? Latitude, decimal? Longitude, int? ConfirmedBy, DateTimeOffset? ConfirmedAt,
+    BoundaryComparisonResult? Comparison = null);
 public sealed record InstallationZoneBoundary(int ZoneId, InstallationBoundary Shape);
 public sealed record InstallationGeometry(int FarmId, InstallationBoundary? Farm, InstallationZoneBoundary[] Zones,
     string? Discrepancy, bool ChangesAgreedScope, InstallationScopeDiscrepancy[]? ScopeDiscrepancies = null)
@@ -121,6 +122,7 @@ public static class InstallationGeometryValidation
             JsonSerializer.Serialize(previous.Points) == JsonSerializer.Serialize(points);
         return new(boundary, input.Method, input.ConfirmedOnSite, points, BoundaryGeometry.AreaSquareMeters(boundary),
             center?.Latitude, center?.Longitude, input.ConfirmedOnSite ? unchanged ? previous!.ConfirmedBy : technician : null,
-            input.ConfirmedOnSite ? unchanged ? previous!.ConfirmedAt : now : null);
+            input.ConfirmedOnSite ? unchanged ? previous!.ConfirmedAt : now : null,
+            BoundaryComparison.Calculate(reference, input.ConfirmedOnSite ? boundary : null, now, previous?.Comparison));
     }
 }
