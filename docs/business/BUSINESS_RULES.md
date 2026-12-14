@@ -1182,7 +1182,7 @@ Sau transaction duyệt báo cáo tạo phương án, hold và snapshot cọc đ
 
 ### B9.1.3 — Đề xuất và dữ liệu thực tế
 
-Khi dòng thiết bị có điểm trong phương án AE đã duyệt, mỗi serial chính đã xuất phải đối chiếu một điểm của đúng dòng SKU và phạm vi. Một điểm chỉ dành cho một serial còn hiệu lực. Spare chưa sử dụng không cần điểm. Khi dùng spare hợp lệ, điểm chuyển theo dòng thiết bị, thông tin xác nhận trước đó ở lại với serial lỗi và KTV xác nhận lại serial thay thế. Hồ sơ chưa có điểm AE vẫn lưu vị trí thực tế.
+MF01 thay thế quy tắc ghép điểm AE. AE đề xuất SKU và số lượng theo Zone. KTV tự chọn vị trí thực tế theo serial trong đúng phạm vi. Mỗi serial đạt được tính một lần cho đúng dòng đã duyệt. Khi thay thiết bị, KTV xác nhận lại serial mới. Không tạo mục xác minh vị trí hay liên kết dự kiến từ điểm AE cũ.
 
 Vị trí xác nhận nằm trong ranh giới thực tế của Zone hoặc Farm tương ứng. Có thể lưu GPS gốc ngoài ranh giới nếu vị trí xác nhận hợp lệ và có lý do điều chỉnh. UAV cấp Farm lưu điểm cất/hạ cánh. UAV Gateway cấp Farm lưu tham chiếu lượt gắn tới điểm của UAV và không có tọa độ riêng. Cấu hình Farm tổng quát chỉ khả dụng trong fixture cô lập; ngoại lệ MF01 cho phép KTV báo lỗi và thay thiết bị cấp Farm bằng spare cùng SKU đã xuất cho nhiệm vụ hiện hành. Gateway thay thế phải được cấu hình và ghép UAV trước khi kiểm thử lại.
 

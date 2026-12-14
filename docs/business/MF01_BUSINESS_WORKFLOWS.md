@@ -1745,23 +1745,25 @@ Khi bắt đầu lắp đặt hoặc sửa chữa theo luồng cũ, Backend ki�
 
 #### Bước 16 · Xác nhận vị trí và kết nối
 
-**Bổ sung Frontend 08/12/2026 — UNVERIFIED (chỉ rà source).** KTV còn quyền trên job/serial nhập vị trí, điểm AE, GPS gốc, lý do điều chỉnh, ghi chú và cấu hình. Khi dùng Back rồi Forward trong cùng tab, bản nháp theo tài khoản + job + serial khôi phục ngoài component route cùng revision ban đầu. Chỉ lưu API thành công mới xóa nháp; nút Hủy chủ động bỏ nháp, đăng xuất/đổi tài khoản xóa toàn bộ nháp. Tải lại toàn bộ trang làm mất nháp bộ nhớ. Nháp không ghi dữ liệu nghiệp vụ hay lịch sử trước khi lưu. Nếu API báo 409, giữ nháp và lỗi để đối chiếu; KTV có thể Hủy rồi mở lại để lấy trạng thái/revision mới. Quyền, ranh giới, serial và revision vẫn được kiểm. Ba ca 390/768/1440 giữ kiểm tra Back/Forward và thêm bỏ nháp, chưa thực thi sau sửa.
+**IMPLEMENTED · TESTED** Thay thế bước ghép điểm thiết bị AE. AE chọn SKU và số lượng theo Zone. Thực địa chỉ đo ranh giới và xác minh khảo sát. Trong bước Lắp đặt, KTV tự ghi vị trí theo serial. Kiểm thử B913ProposalPlacementTests, InstallationCompletionScopeTests và OnlineConsultationReportTests. GPS thực địa UNVERIFIED.
+
+**Bổ sung Frontend 08/12/2026 — UNVERIFIED (chỉ rà source).** KTV còn quyền trên job/serial nhập vị trí, GPS gốc, lý do điều chỉnh, ghi chú và cấu hình. Khi dùng Back rồi Forward trong cùng tab, bản nháp theo tài khoản + job + serial khôi phục ngoài component route cùng revision ban đầu. Chỉ lưu API thành công mới xóa nháp; nút Hủy chủ động bỏ nháp, đăng xuất/đổi tài khoản xóa toàn bộ nháp. Tải lại toàn bộ trang làm mất nháp bộ nhớ. Nháp không ghi dữ liệu nghiệp vụ hay lịch sử trước khi lưu. Nếu API báo 409, giữ nháp và lỗi để đối chiếu; KTV có thể Hủy rồi mở lại để lấy trạng thái/revision mới. Quyền, ranh giới, serial và revision vẫn được kiểm. Ba ca 390/768/1440 giữ kiểm tra Back/Forward và thêm bỏ nháp, chưa thực thi sau sửa.
 
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Thiết bị đã đặt vào phạm vi cần xác minh.
 
 ##### Thông tin đầu vào
 
-Serial, tọa độ GPS, điểm AE, điểm thực tế, lý do khác, DriverCode và pin/channel theo board.
+Serial, tọa độ GPS, điểm thực tế, lý do khác, DriverCode và pin/channel theo board.
 
 ##### Trình tự thao tác
 
 1. KTV mở bản đồ và so serial.
-2. KTV xác nhận hoặc ghi chênh vị trí.
+2. KTV chọn vị trí trong phạm vi và ghi lý do nếu chỉnh GPS gốc.
 3. KTV chọn liên kết UAV/UG/SG.
 4. KTV xem chức năng đo theo SKU và chọn pin tương thích.
 5. Backend lưu phiên bản và tiếp nhận ACK.
 
-##### Luồng thay thế 16.1 · Giữ điểm AE
+##### Luồng thay thế 16.1 · Ghi nhận vị trí tại chỗ
 
 KTV xác nhận tại chỗ, vẫn lưu mốc xác minh riêng.
 
@@ -1781,7 +1783,7 @@ KTV đối chiếu DriverCode từ SKU và pin thực tế. DHT11 cần chân di
 
 Chặn thay thiết bị/cấu hình trong các pha bảo vệ. Hoàn thành hoặc xử lý attempt hiện hành trước khi sửa và xác nhận lại.
 
-##### Điểm xử lý bổ sung · Đối chiếu serial, GPS và điểm AE
+##### Điểm xử lý bổ sung · Đối chiếu serial, GPS và vị trí thực tế
 
 Nếu tọa độ nằm ngoài phạm vi, sửa vị trí hoặc xử lý sai lệch ranh giới trước khi gửi báo cáo. [Chi tiết MF01-UC-015](#uc-015).
 
@@ -1851,9 +1853,9 @@ Giữ báo cáo AE, GPS gốc và điểm xác nhận riêng. Không lấy đi�
 
 **Tham chiếu** `InstallationFieldRepository.cs`, Frontend `installation-jobs/:jobId`, [API](../api/API.md), [database](../architecture/DATABASE.md), [quy tắc](BUSINESS_RULES.md), [ma trận kiểm thử](#ma-tran-truy-vet).
 
-#### Xử lý và đối chiếu bổ sung · Đối chiếu serial, GPS và điểm AE
+#### Xử lý và đối chiếu bổ sung · Đối chiếu serial, GPS và vị trí thực tế
 
-Serial phải thuộc lượt xuất chính và đúng SKU. Nếu điểm AE đã ghép serial khác, tải lại và đối chiếu serial trước khi xác nhận. Nếu chỉnh từ GPS gốc hoặc khác điểm AE, ghi lý do và giữ dữ liệu gốc. UAV Gateway gắn UAV không có tọa độ lắp riêng. Điểm cất/hạ cánh được kiểm theo ranh giới thực tế.
+Serial phải thuộc lượt xuất chính và đúng SKU. Nếu chỉnh từ GPS gốc, ghi lý do và giữ dữ liệu gốc. UAV Gateway gắn UAV không có tọa độ lắp riêng. Điểm cất/hạ cánh được kiểm theo ranh giới thực tế.
 
 **Căn cứ kiểm tra source.** InstallationFieldRepository.Devices; InstallationDeviceAllocationConfiguration; InstallationDevicesController; InstallationPlacementMap.jsx; SurveyVerificationTests.cs, installation-boundaries.test.jsx.
 

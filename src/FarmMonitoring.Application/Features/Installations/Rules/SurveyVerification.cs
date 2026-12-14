@@ -72,24 +72,6 @@ public static class SurveyVerification
             if (!string.IsNullOrWhiteSpace(zone.ToVerify))
                 Zone("additional", zone.ToVerify, null);
         }
-        if (report.VerificationVersion > 0)
-        {
-            foreach (var point in report.DevicePoints ?? [])
-            {
-                var zone = report.Zones.SingleOrDefault(item => item.Key == point.ZoneKey);
-                if (zone is null || zoneIds is not null && !zoneIds.ContainsKey(zone.Key)) continue;
-                var item = zone.DeviceRecommendations?.FirstOrDefault(device => device.PublicContentId == point.PublicContentId);
-                if (item is null) continue;
-                var position = FormattableString.Invariant($"{point.Latitude}, {point.Longitude}");
-                Add($"device:{point.Key:D}:position", zone.Name, "device-position",
-                    $"Vị trí dự kiến · {item.Sku ?? item.ProductName}", position, true, zoneId: zoneIds?[zone.Key]);
-                if (item.DeploymentRole == "SENSOR")
-                    Add($"device:{point.Key:D}:connection", zone.Name, "device-connection",
-                        $"Kết nối dự kiến · {item.Sku ?? item.ProductName}",
-                        point.SensorGatewayKey is Guid gateway ? $"Điểm Sensor Gateway {gateway:D}" : "Chưa phân bổ",
-                        true, zoneId: zoneIds?[zone.Key]);
-            }
-        }
         return report.VerificationVersion > 0 ? list.OrderBy(x => x.VerifiedBySurvey).ToArray() : list.ToArray();
     }
 

@@ -127,7 +127,7 @@ public sealed partial class ConsultationRepository
                     throw RentalStock.Shortage(product.ProductName ?? "Thiết bị", product.Sku, quantity, available);
             }
         }
-        var result = source with { Zones = zones.ToArray(), DevicePoints = draft.DevicePoints ?? previous.DevicePoints, DraftStep = draft.DraftStep,
+        var result = source with { Zones = zones.ToArray(), DevicePoints = null, DraftStep = draft.DraftStep,
             DraftSavedAt = draft.DraftSavedAt, DraftEditor = null, RentalPricesConfirmed = false };
         if (!confirmCurrentPrices) return result;
         if (result.Zones.Length == 0 || result.Zones.Any(zone => zone.DeviceRecommendations is not { Length: > 0 }))

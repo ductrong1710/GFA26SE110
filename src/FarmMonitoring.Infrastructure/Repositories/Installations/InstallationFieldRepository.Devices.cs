@@ -158,37 +158,13 @@ public sealed partial class InstallationFieldRepository
                 throw new ValidationException("Nhập lý do điều chỉnh điểm lắp từ tọa độ GPS gốc.");
         }
         var previous = await Setups.Include(x => x.Channels).SingleOrDefaultAsync(x => x.StockSerialId == serialId && x.ReleasedAt == null, ct);
-        var replacements = IssuedReplacements(jobId);
-        var existingKey = previous?.ProposedPointKey ?? await replacements.Where(x => x.ReplacementStockSerialId == serialId)
-            .Select(x => x.ProposedPointKey).SingleOrDefaultAsync(ct);
-        if (!farm && existingKey.HasValue && input.ProposedPointKey.HasValue && input.ProposedPointKey != existingKey)
-            throw new ConflictException("Serial phải giữ điểm đề xuất đã đối chiếu.");
-        var proposedPointKey = farm ? null : input.ProposedPointKey ?? existingKey;
-        var proposedPoints = layout.Survey?.ProposedDevicePoints?.Where(point => point.ProposalLineId == line.Id &&
-            point.ZoneId == line.ZoneId).ToArray() ?? [];
-        if (proposedPoints.Length > 0 && proposedPointKey is null)
-            throw new ValidationException("Chọn điểm AE đã duyệt để đối chiếu serial.");
-        if (proposedPointKey is Guid key)
-        {
-            var proposed = proposedPoints.SingleOrDefault(point => point.Key == key)
-                ?? throw new ValidationException("Điểm đề xuất không thuộc SKU và phạm vi của serial.");
-            if (!mountedGateway && (Coordinate(proposed.Latitude) != latitude || Coordinate(proposed.Longitude) != longitude) &&
-                string.IsNullOrWhiteSpace(positionReason))
-                throw new ValidationException("Nhập lý do khi vị trí xác nhận khác điểm đề xuất.");
-            if (await Setups.AnyAsync(x => x.ProposedPointKey == key && x.ReleasedAt == null &&
-                    x.StockSerialId != serialId && x.StockSerial.Report.JobId == jobId &&
-                    x.StockSerial.ProposalLineId == serial.ProposalLineId, ct) ||
-                await replacements.AnyAsync(x => x.ProposedPointKey == key && x.ReplacementStockSerialId != serialId &&
-                    x.ProposalLineId == serial.ProposalLineId, ct))
-                throw new ConflictException("Điểm đề xuất đã được đối chiếu với serial khác trong công việc.");
-        }
         if (previous is not null) await ReleaseSetupAsync(previous, jobId, now, ct);
         var setup = new InstallationDeviceSetup
         {
             StockSerialId = serialId, TripId = trip.Id, ZoneId = line.ZoneId, FarmId = farm ? scope.Request.FarmId : null,
             EquipmentScope = farm ? "FARM" : "ZONE", Latitude = latitude, Longitude = longitude,
             RawGpsLatitude = rawLatitude, RawGpsLongitude = rawLongitude, PositionAdjustmentReason = positionReason,
-            ProposedPointKey = proposedPointKey, Notes = input.Notes?.Trim() ?? "", FunctionalCheck = input.FunctionalCheck,
+            Notes = input.Notes?.Trim() ?? "", FunctionalCheck = input.FunctionalCheck,
             ConfirmedByUserId = actor, ConfiguredAt = now
         };
         try
@@ -227,11 +203,6 @@ public sealed partial class InstallationFieldRepository
 
     private static decimal? Coordinate(decimal? value) =>
         value is decimal coordinate ? decimal.Round(coordinate, 7, MidpointRounding.AwayFromZero) : null;
-
-    private IQueryable<InstallationDeviceFault> IssuedReplacements(int jobId) =>
-        Faults.Where(fault => fault.ProposedPointKey != null && fault.ReplacementStockSerialId != null &&
-            ApprovedSerials(jobId).Any(serial => serial.Id == fault.ReplacementStockSerialId && serial.ReleasedAt == null &&
-                serial.Device.Status == InventoryDeviceStatus.Issued));
 
     private async Task<GatewaySensorRegistration> RecordGatewaySensorRegistrationAsync(Scope scope, int jobId, int zoneId,
         int sensorGatewayId, int uavGatewayId, int sensorNodeId, int actor, DateTimeOffset now, CancellationToken ct)
@@ -399,9 +370,6 @@ public sealed partial class InstallationFieldRepository
         var ids = serials.Select(x => x.Id).ToArray();
         var setups = await Setups.AsNoTracking().Include(x => x.Channels).Where(x => ids.Contains(x.StockSerialId) &&
             x.ReleasedAt == null).ToDictionaryAsync(x => x.StockSerialId, ct);
-        var replacementPoints = await IssuedReplacements(jobId).AsNoTracking().Where(x => ids.Contains(x.ReplacementStockSerialId!.Value))
-            .ToDictionaryAsync(x => x.ReplacementStockSerialId!.Value, x => x.ProposedPointKey, ct);
-        var plannedLines = layout.Survey?.ProposedDevicePoints?.Select(x => x.ProposalLineId).ToHashSet() ?? [];
         var typeIds = serials.Select(x => x.Device.ProductId).Distinct().ToArray();
         var followupTrip = await Trips.Where(x => x.JobId == jobId).OrderByDescending(x => x.Number)
             .Select(x => x.SupplementSourceReportId == null ? null : (int?)x.Id).FirstOrDefaultAsync(ct);
@@ -457,15 +425,13 @@ public sealed partial class InstallationFieldRepository
                 connected = uav.IsActive && await db.Set<TelemetryRecord>().AnyAsync(x => x.UavId == uavId && x.RecordedAt >= setup.ConfiguredAt, ct);
             }
             var boundary = line?.ZoneId is int zoneId ? layout.Zones.Single(x => x.Id == zoneId).Boundary : null;
-            var pointKey = setup?.ProposedPointKey ?? replacementPoints.GetValueOrDefault(serial.Id);
-            var positionConfirmed = setup is not null && line is not null &&
-                (!plannedLines.Contains(line.Id) || setup.ProposedPointKey.HasValue);
+            var positionConfirmed = setup is not null && line is not null;
             var passed = positionConfirmed && setup is { FunctionalCheck: true, Latitude: decimal lat, Longitude: decimal lng } &&
                 connected && boundary != null && BoundaryGeometry.Covers(boundary, lat, lng);
             result.Add(new(serial.Id, serial.LineKey, line?.ZoneId, type.Id, type.Sku, type.Title,
                 serial.Device.DeviceCode, line?.Measurements ?? [], hardware, setup?.Latitude, setup?.Longitude, passed, readings, setup?.Notes, setup?.SensorNodeId,
                 setup?.RawGpsLatitude, setup?.RawGpsLongitude, setup?.PositionAdjustmentReason, line?.DeploymentRole,
-                setup?.GatewayId, gatewayType, registration?.UavGatewayId, registration?.SensorGatewayId, pointKey,
+                setup?.GatewayId, gatewayType, registration?.UavGatewayId, registration?.SensorGatewayId, null,
                 line is { ZoneId: null } ? "FARM" : "ZONE", setup?.ConfirmedByUserId, setup?.ConfiguredAt, positionConfirmed,
                 type.ImageType != null, followupTrip.HasValue && !positionConfirmed && serial.Report.TripId == followupTrip, setup?.Id,
                 LatestReadings: readings));
@@ -519,13 +485,10 @@ public sealed partial class InstallationFieldRepository
             replacementSerial = spare.Device.DeviceCode;
         }
         var setup = await Setups.Include(x => x.Channels).SingleOrDefaultAsync(x => x.StockSerialId == serialId && x.ReleasedAt == null, ct);
-        var pointKey = setup?.ProposedPointKey ?? await IssuedReplacements(jobId).Where(x => x.ReplacementStockSerialId == serialId)
-            .Select(x => x.ProposedPointKey).SingleOrDefaultAsync(ct);
         if (setup is not null) await ReleaseSetupAsync(setup, jobId, now, ct);
         Faults.Add(new InstallationDeviceFault
         {
             TripId = trip.Id, StockSerialId = serial.Id, ReplacementStockSerialId = replacementSerialId,
-            ProposedPointKey = pointKey,
             ProposalLineId = serial.ProposalLineId, RentalSupplementLineId = serial.RentalSupplementLineId,
             CropConversionLineNo = serial.CropConversionLineNo, Reason = reason, CreatedAt = now, ReportedByUserId = actor, ImagesJson = Write(images)
         });

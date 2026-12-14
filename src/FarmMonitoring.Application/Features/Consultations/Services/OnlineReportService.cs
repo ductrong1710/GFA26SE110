@@ -117,7 +117,7 @@ public sealed class OnlineReportService(IOnlineReportRepository repository, ICur
             throw new FluentValidation.ValidationException("Chọn thiết bị có giá thuê cho mọi đề xuất trước khi gửi báo cáo.");
 
         return content with { FarmName = content.FarmName?.Trim() ?? "", Address = content.Address?.Trim() ?? "",
-            Zones = zones.ToArray(), Boundary = boundary, PolygonAreaM2 = Area(boundary),
+            DevicePoints = null, Zones = zones.ToArray(), Boundary = boundary, PolygonAreaM2 = Area(boundary),
             Images = EvidenceImages.Encode(EvidenceImages.Decode(content.Images)), DraftEditor = submit || content.DraftEditor is not { } editor
                 ? null : editor with { Zone = editor.Zone is null ? null : WithoutCropFlex(editor.Zone),
                     DrawingZone = editor.DrawingZone is null ? null : WithoutCropFlex(editor.DrawingZone) } };

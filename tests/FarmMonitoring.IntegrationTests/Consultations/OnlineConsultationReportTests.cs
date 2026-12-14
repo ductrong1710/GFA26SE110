@@ -1268,8 +1268,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         var view = await Work(tech);
         var survey = Assert.IsType<InstallationSurveyGeometry>(view.SurveyGeometry);
         Assert.Equal(verifyActivation ? 3 : 2, survey.Zones.Length);
-        Assert.Equal(verifyActivation ? 9 : 7, survey.ProposedDevicePoints!.Length);
-        Assert.All(survey.ProposedDevicePoints, point => Assert.NotNull(point.ZoneId));
+        Assert.Null(survey.ProposedDevicePoints);
         Assert.Equal(2, view.Devices.Count(device => device.EquipmentScope == "FARM"));
         var uav = Assert.Single(view.Devices, device => device.DeploymentRole == "UAV" && device.LineId.HasValue);
         var gateway = Assert.Single(view.Devices, device => device.DeploymentRole == "UAV_GATEWAY" && device.LineId.HasValue);
@@ -1310,43 +1309,34 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         var zoneB = orderedZones[1];
         var zoneDevices = view.Devices.Where(device => device.ZoneId == zoneA.Id && device.DeploymentRole != "SENSOR_GATEWAY").ToArray();
         var otherZone = Assert.Single(view.Devices, device => device.ZoneId == zoneB.Id && device.DeploymentRole != "SENSOR_GATEWAY");
-        var sensorPoints = survey.ProposedDevicePoints.Where(point => point.ProposalLineId == zoneDevices[0].LineId).ToArray();
-        var pointA = sensorPoints[0];
-        var pointB = Assert.Single(survey.ProposedDevicePoints, point => point.ProposalLineId == otherZone.LineId);
-        var sensor = new FieldSetup(0, "sensor", $"field-sensor-{jobId}", pointA.Latitude, pointA.Longitude,
+        var sensor = new FieldSetup(0, "sensor", $"field-sensor-{jobId}", 10.7015m, 106.8015m,
             [new("soil_moisture", "probe")], false, null);
-        Assert.Equal(HttpStatusCode.BadRequest, await Configure(tech, zoneDevices[0], sensor));
-        Assert.Equal(HttpStatusCode.BadRequest, await Configure(tech, otherZone, sensor with
-            { Latitude = pointB.Latitude, Longitude = pointB.Longitude, ProposedPointKey = pointA.Key }));
-        Assert.Equal(HttpStatusCode.BadRequest, await Configure(tech, zoneDevices[0], sensor with
-            { Latitude = 10.7017m, ProposedPointKey = pointA.Key }));
-        var adjusted = sensor with { Latitude = 10.7017m, RawGpsLatitude = 10.6999m, RawGpsLongitude = pointA.Longitude, ProposedPointKey = pointA.Key };
+        Assert.Equal(HttpStatusCode.BadRequest, await Configure(tech, otherZone, sensor));
+        var adjusted = sensor with { Latitude = 10.7017m, RawGpsLatitude = 10.6999m, RawGpsLongitude = sensor.Longitude };
         Assert.Equal(HttpStatusCode.BadRequest, await Configure(tech, zoneDevices[0], adjusted));
         Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, zoneDevices[0], adjusted with { PositionAdjustmentReason = "GPS outside Zone" }));
-        Assert.Equal(HttpStatusCode.Conflict, await Configure(tech, zoneDevices[1], sensor with { ProposedPointKey = pointA.Key }));
-        var secondPoint = sensorPoints[1];
         Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, zoneDevices[1], sensor with
         {
-            Latitude = secondPoint.Latitude, Longitude = secondPoint.Longitude,
-            Channels = [new("soil_moisture", "second-probe")], ProposedPointKey = secondPoint.Key,
+            Latitude = 10.702m, Longitude = 106.8015m,
+            Channels = [new("soil_moisture", "second-probe")],
         }));
         Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, zoneDevices[2], new FieldSetup(0, "sensor", null,
-            sensorPoints[2].Latitude, sensorPoints[2].Longitude, [], false, null, ProposedPointKey: sensorPoints[2].Key)));
+            10.7015m, 106.802m, [], false, null)));
         Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, otherZone, new FieldSetup(0, "sensor", null,
-            pointB.Latitude, pointB.Longitude, [], false, null, ProposedPointKey: pointB.Key)));
+            10.7015m, 106.8055m, [], false, null)));
 
         FieldDevice? thirdSensor = null;
         if (verifyActivation)
         {
             thirdSensor = Assert.Single(view.Devices, device => device.ZoneId == orderedZones[2].Id && device.DeploymentRole != "SENSOR_GATEWAY");
-            var pointC = Assert.Single(survey.ProposedDevicePoints, point => point.ProposalLineId == thirdSensor.LineId);
             Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, thirdSensor, new FieldSetup(0, "sensor", null,
-                pointC.Latitude, pointC.Longitude, [], false, null, ProposedPointKey: pointC.Key)));
+                10.7055m, 106.8015m, [], false, null)));
         }
         var beforeFault = await Work(tech);
         var placed = Assert.Single(beforeFault.Devices, device => device.SerialId == zoneDevices[0].SerialId);
         Assert.Equal((10.6999m, 10.7017m, "GPS outside Zone"), (placed.RawGpsLatitude, placed.Latitude, placed.PositionAdjustmentReason));
-        Assert.Equal(pointA.Latitude, beforeFault.SurveyGeometry!.ProposedDevicePoints!.Single(point => point.Key == pointA.Key).Latitude);
+        Assert.Null(placed.ProposedPointKey);
+        Assert.True(placed.PositionConfirmed);
         var confirmedGateway = Assert.Single(beforeFault.Devices, device => device.SerialId == gateway.SerialId);
         Assert.True(confirmedGateway.PositionConfirmed);
         Assert.Null(confirmedGateway.Latitude);
@@ -1371,16 +1361,18 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Null((await verifyDb.Gateways.AsNoTracking().SingleAsync(item => item.Id == setupGateway.Id)).UavId);
         var gatewayRows = view.Devices.Where(device => device.DeploymentRole == "SENSOR_GATEWAY").ToArray();
         var gateways = new List<Gateway>();
-        var gatewaySlots = new HashSet<Guid>();
+        var firstZoneGateway = 0;
         foreach (var item in gatewayRows)
         {
-            var slot = survey.ProposedDevicePoints.First(point => point.ProposalLineId == item.LineId && gatewaySlots.Add(point.Key));
+            var latitude = item.ZoneId == zoneA.Id ? (firstZoneGateway++ == 0 ? 10.7012m : 10.7025m)
+                : item.ZoneId == zoneB.Id ? 10.7012m : 10.7052m;
+            var longitude = item.ZoneId == zoneB.Id ? 106.806m : 106.8012m;
             var device = new Gateway { Code = $"field-sg-{item.SerialId}", Name = "Sensor Gateway", GatewayType = "SENSOR_GATEWAY", Status = "READY", CreatedAt = now };
             verifyDb.Add(device);
             await verifyDb.SaveChangesAsync();
             gateways.Add(device);
             Assert.Equal(HttpStatusCode.NoContent, await Configure(tech, item, new FieldSetup(0, "gateway", device.Code,
-                slot.Latitude, slot.Longitude, [], false, null, ProposedPointKey: slot.Key)));
+                latitude, longitude, [], false, null)));
         }
         await VerifyInstallationConnectionsAsync(tech, guardedTech, admin, host, verifyDb, path, jobId,
             replacement.SerialId, gateway.SerialId, gatewayRows, gateways.ToArray(), zoneDevices, otherZone, setupGateway, foreignSerial,

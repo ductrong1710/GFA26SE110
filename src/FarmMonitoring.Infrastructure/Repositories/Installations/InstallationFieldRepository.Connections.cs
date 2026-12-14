@@ -53,7 +53,6 @@ public sealed partial class InstallationFieldRepository
             .Select(x => x.Id).ToArrayAsync(ct);
         var typeIds = setups.Select(x => x.StockSerial.Device.ProductId).Distinct().ToArray();
         var types = await db.Set<InventoryDeviceType>().Where(x => typeIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
-        var pointLines = layout.Survey?.ProposedDevicePoints?.Select(point => point.ProposalLineId).ToHashSet() ?? [];
         var assets = new List<ConnectionAsset>();
         foreach (var setup in setups)
         {
@@ -61,8 +60,7 @@ public sealed partial class InstallationFieldRepository
             var type = types[serial.Device.ProductId];
             var local = serial.Report?.JobId == jobId;
             var line = local ? layout.Lines.SingleOrDefault(x => x.Id == serial.LineKey) : null;
-            if (local && (line is null || line.TypeId != type.Id || line.ZoneId != setup.ZoneId ||
-                pointLines.Contains(line.Id) && !setup.ProposedPointKey.HasValue)) continue;
+            if (local && (line is null || line.TypeId != type.Id || line.ZoneId != setup.ZoneId)) continue;
             var gateway = setup.GatewayId is int id ? gateways.GetValueOrDefault(id) : null;
             var driver = InstallationHardwareCatalog.Driver(type.DriverCode);
             var retainedInZone = !local && retained.Contains(setup.Id) && scope.Crop is { } crop &&

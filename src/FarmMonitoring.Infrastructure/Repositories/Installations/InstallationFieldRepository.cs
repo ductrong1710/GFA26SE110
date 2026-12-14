@@ -127,12 +127,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             survey.DeclaredArea is decimal area ? (double)area * (survey.AreaUnit == "ha" ? 10000 : 1) : survey.PolygonAreaM2,
             request.Farm.Latitude, request.Farm.Longitude, surveyZones, FarmReadOnly: scope.Expansion is not null);
         var zoneIds = approved.ToDictionary(z => z.SourceZoneKey, z => links[z.SurveyZoneId]);
-        var points = (survey.DevicePoints ?? []).Where(point => zoneIds.ContainsKey(point.ZoneKey))
-            .Join(lines.Where(line => line.ZoneId.HasValue), point => (Zone: zoneIds[point.ZoneKey], Product: (int?)point.PublicContentId),
-                line => (Zone: line.ZoneId!.Value, Product: line.PublicContentId),
-                (point, line) => new SurveyDevicePointReference(point.Key, line.ZoneId!.Value, line.Id, line.Sku,
-                    point.Latitude, point.Longitude, point.SensorGatewayKey, Name: line.Name));
-        return new(lines, surveyZones, survey.Boundary, reference with { ProposedDevicePoints = points.ToArray() },
+        return new(lines, surveyZones, survey.Boundary, reference,
             survey.RentalPlanVersion > 0 ? SurveyVerification.Build(survey, zoneIds) : null);
     }
 

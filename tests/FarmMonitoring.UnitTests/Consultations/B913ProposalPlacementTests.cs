@@ -83,22 +83,11 @@ public sealed class B913ProposalPlacementTests
     }
 
     [Fact]
-    public void ChecklistRetainsOriginalLocationAndAcceptsUnchangedValue()
+    public void LegacyPointsAreNotTechnicianVerificationTasks()
     {
         var report = Report();
         var checks = SurveyVerification.Build(report);
-        var position = Assert.Single(checks, item => item.Id == $"device:{GatewayKey:D}:position");
-        Assert.True(position.Required);
-        Assert.Equal("10.5, 105.5", position.SurveyValue);
-        Assert.Single(checks, item => item.Kind == "device-connection");
-        var result = Assert.Single(SurveyVerification.Merge(checks, [], [new(position.Id, "VERIFIED")], 1, DateTimeOffset.UtcNow));
-        Assert.Equal(position.SurveyValue, result.Actual);
-        var changed = Assert.Single(SurveyVerification.Merge(checks, [],
-            [new(position.Id, "DIFFERENT", "10.4, 105.5", Impact: "INSTALLATION")], 1, DateTimeOffset.UtcNow));
-        Assert.Equal("10.4, 105.5", changed.Actual);
-        Assert.Equal("INSTALLATION", changed.Impact);
-        Assert.Null(changed.Note);
-        Assert.Throws<ValidationException>(() => SurveyVerification.Merge(checks, [],
-            [new(position.Id, "DIFFERENT", "", Impact: "INSTALLATION")], 1, DateTimeOffset.UtcNow));
+        Assert.DoesNotContain(checks, item => item.Kind is "device-position" or "device-connection");
+        Assert.Equal(checks, SurveyVerification.Build(report with { DevicePoints = null }));
     }
 }
