@@ -4,12 +4,48 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import InstallationJobsPage, { InstallationJobDetailPage } from '../src/features/installations/pages/InstallationJobsPage'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
 import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
+import ZonePlacement from '../src/features/installations/components/ZonePlacement'
 import { api } from '../src/shared/api'
 import { PERMISSIONS as P } from '../src/app/config/permissions'
 
 vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
+
+it('places a sensor within the measured zone and preserves other wiring when saving its pin', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const boundary = { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [107, 11], [106, 11], [106, 10]]] }
+  const shape = { confirmedOnSite: true, boundary }
+  const device = (serialId, deploymentRole, zoneId = 1) => ({
+    serialId, lineId: serialId, serial: 'SN-' + serialId, name: 'Thiết bị', deploymentRole, zoneId,
+  })
+  const other = { sensorSerialId: 7, gatewaySerialId: 2, pin: 'D1' }
+  const view = {
+    revision: 10, draft: { wiring: [other], notes: 'Giữ lại' }, zones: [{ id: 1, name: 'Zone A' }],
+    actualGeometry: { farm: shape, zones: [{ zoneId: 1, shape }] },
+    devices: [device(1, 'SENSOR'), { ...device(2, 'SENSOR_GATEWAY'), positionConfirmed: true },
+      device(3, 'UAV'), device(4, 'SENSOR_GATEWAY', 2), { ...device(5, 'SENSOR'), lineId: null }],
+  }
+  const request = vi.spyOn(api, 'request').mockImplementation(async path =>
+    path.endsWith('catalog') ? { boards: [{ pins: ['D1', 'D2'].map(code => ({ code, label: code })) }] } : { ...view, revision: 11 })
+  render(<ZonePlacement view={view} path="/field" workspaceLink="/workspace" setPending={vi.fn()} reload={vi.fn()} />)
+  const select = screen.getByRole('combobox', { name: 'Thiết bị' })
+  expect([...select.options].map(row => row.value)).toEqual(['', '1', '2'])
+  const change = (element, value) => fireEvent.change(element, { target: { value } })
+  change(select, '1')
+  expect((await screen.findByRole('option', { name: 'D1' })).disabled).toBe(true)
+  change(screen.getByRole('combobox', { name: 'Chân kết nối' }), 'D2')
+  change(screen.getByLabelText('Vĩ độ'), '12')
+  change(screen.getByLabelText('Kinh độ'), '106.3')
+  const save = screen.getByRole('button', { name: 'Xác nhận thiết bị' })
+  expect(save.disabled).toBe(true)
+  change(screen.getByLabelText('Vĩ độ'), '10.1')
+  fireEvent.click(save)
+  await screen.findByText(/D2 đã lưu/)
+  expect(request.mock.calls.filter(([, options]) => options?.method === 'PUT').map(([, options]) => options.body))
+    .toEqual([expect.objectContaining({ expectedRevision: 10, latitude: 10.1, longitude: 106.3, notes: '', rawGpsLatitude: undefined }),
+      expect.objectContaining({ expectedRevision: 11, notes: 'Giữ lại', wiring: [other, { sensorSerialId: 1, gatewaySerialId: 2, pin: 'D2' }] })])
+})
 
 it('prioritizes pending manual checks and returns to the first one from the checklist', async () => {
   const t = new Date().toISOString()

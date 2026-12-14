@@ -9,7 +9,7 @@ const readingValue = reading => reading.value == null ? 'Chưa có số đo'
   : new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 }).format(reading.value) + (reading.unit ? ' ' + reading.unit : '')
 const sensorReadings = device => device.latestReadings?.length ? device.latestReadings : device.readings ?? []
 
-export default function InstallationPlacementMap({ view, selectedZone, installedOnly = false }) {
+export default function InstallationPlacementMap({ view, selectedZone, installedOnly = false, preview, children }) {
   const [activeSerial, setActiveSerial] = useState(null)
   const { surveyGeometry: survey, farmBoundary, zones, devices } = view
   const zoneNames = new Map(zones.map(zone => [zone.id, zone.name]))
@@ -34,7 +34,8 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
     placement: {
       focusBoundary: installedOnly && selectedZone ? visibleZones[0]?.boundary ?? referenceZones[0]?.boundary : undefined,
       points: devices.filter(row => inView(row) && hasPosition(row) &&
-        (!installedOnly || row.zoneId != null && row.positionConfirmed)).map(describe),
+        (!installedOnly || row.zoneId != null && row.positionConfirmed)).map(describe)
+        .concat(preview ? [{ ...preview, name: 'Vị trí đang chọn', details: [], label: 'Vị trí đang chọn' }] : []),
     },
   })
   const map = useMemo(() => ({ ...JSON.parse(mapKey), nodes: [] }), [mapKey])
@@ -60,7 +61,8 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
     !map.reference?.boundary && !map.reference?.zones.some(zone => zone.boundary))
     return <p role="status">Phạm vi này chưa có dữ liệu để hiển thị trên bản đồ.</p>
   const legend = <ul className="installation-map-legend" aria-label="Chú giải bản đồ">
-      <li><span className="installation-map-swatch installation-map-swatch--survey" /> Ranh giới AE</li>
+      {survey && <li><span className="installation-map-swatch installation-map-swatch--survey" /> Ranh giới AE</li>}
+      {preview && <li><span className="zone-preview-key" /> Vị trí đang chọn</li>}
       <li><span className="installation-map-swatch installation-map-swatch--boundary" /> Ranh giới thực tế</li>
       <li><span className="installation-map-swatch installation-map-swatch--actual" /> Điểm KTV xác nhận</li>
     </ul>
@@ -72,14 +74,15 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
     </div>
     <div className="installation-overview-layout">
       <FarmZoneMap {...map} recenterToFarm acceptance activePointId={activeDevice?.serialId} onPointSelect={setActiveSerial} livePointDetails={livePointDetails} />
-      {installed.length > 0 && <section className="installation-device-inspector" aria-label="Dữ liệu thiết bị đã lắp">
+      {children}
+      {installed.length > 0 && (!children || activeDevice) && <section className="installation-device-inspector" aria-label="Dữ liệu thiết bị đã lắp">
         <h3>Thiết bị đã lắp</h3>
-        <label>Thiết bị<select value={activeDevice?.serialId ?? ''} onChange={event => setActiveSerial(Number(event.target.value))}>
+        {!children && <label>Thiết bị<select value={activeDevice?.serialId ?? ''} onChange={event => setActiveSerial(Number(event.target.value))}>
           <option value="">Chọn thiết bị</option>
           {installed.map(device => <option key={device.serialId} value={device.serialId}>
             {scopeName(device.zoneId)} · {device.name} · {device.serial}
           </option>)}
-        </select></label>
+        </select></label>}
         {!activeDevice && <p>Chọn thiết bị trong danh sách hoặc trên bản đồ để xem số đo và chân nối.</p>}
         {activeDevice && <>
           <h3>{activeDevice.name}</h3>

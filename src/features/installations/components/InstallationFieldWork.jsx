@@ -13,6 +13,7 @@ import Icon from '../../../shared/components/Icon'
 import InstallationBoundaryEditor from './InstallationBoundaries'
 import { InstallationBoundarySummary } from './InstallationBoundarySummary.jsx'
 import InstallationPlacementMap from './InstallationPlacementMap'
+import ZonePlacement from './ZonePlacement'
 import InstallationConnections from './InstallationConnections'
 import InstallationTests from './InstallationTests'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
@@ -186,6 +187,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const mapsUrl = farmMapUrl(job, view.surveyGeometry, trip.plan)
   const workspaceLink = jobLink + '/field-workspace'
 
+  const zoneSetup = edit && view.requiresActualBoundary && view.zones.length > 0
   if (placementSerialId != null) {
     const device = view.devices.find(row => String(row.serialId) === placementSerialId && row.lineId != null)
     const isFarm = device?.zoneId == null
@@ -305,7 +307,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       </div>}
 
     {show('devices') && <>
-    {reportable && view.canWork && view.surveyGeometry &&
+    {!view.requiresActualBoundary && reportable && view.canWork && view.surveyGeometry &&
       <Link className={primary} to={workspaceLink}>Đo và xác minh ranh giới</Link>}
     {replacement && <SectionCard title="Xác nhận thiết bị thay thế">
       <DeviceIdentifier label="Số sê-ri mới" value={replacement.replacementSerial} />
@@ -318,13 +320,16 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       </>}
       <button type="button" className={button} onClick={() => goToWork('tests')}>Quay lại kiểm thử</button>
     </SectionCard>}
-    {view.requiresActualBoundary && view.canWork && reportable && <SectionCard title="Thiết lập ranh giới thực tế"
+    {view.requiresActualBoundary && view.canWork && reportable && !zoneSetup && <SectionCard title="Thiết lập ranh giới thực tế"
       actions={<Link className={button} to={workspaceLink}>Đo và xác minh ranh giới</Link>}>
       <InstallationBoundarySummary survey={view.surveyGeometry} geometry={view.actualGeometry} showMap={false} />
       {outsideDevices.length > 0 && <p role="alert">Cần kiểm tra lại các số sê-ri nằm ngoài ranh giới: {outsideDevices.map(device => device.serial).join(', ')}.</p>}
     </SectionCard>}
 
-    {(view.status === 'READY_TO_TRAVEL' || trip.departedAt) && <SectionCard className="installation-overview"
+    {zoneSetup && outsideDevices.length > 0 && <p role="alert">Cần kiểm tra vị trí ngoài ranh giới: {outsideDevices.map(device => device.serial).join(', ')}.</p>}
+    {zoneSetup && <ZonePlacement {...{ view, path, pending, setPending, workspaceLink, openPlacement }}
+      onFault={device => open('fault', device)} reload={() => { query.reload(); onChanged?.() }} />}
+    {!zoneSetup && (view.status === 'READY_TO_TRAVEL' || trip.departedAt) && <SectionCard className="installation-overview"
       title="Tổng quan vị trí lắp đặt"
       description={view.canReview || !job.farmName || view.surveyGeometry?.farmName !== job.farmName
         ? view.surveyGeometry?.farmName ?? job.farmName : undefined}
@@ -337,8 +342,9 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       <InstallationPlacementMap view={view} selectedZone={selectedZone} installedOnly />
     </SectionCard>}
 
-    {trip.arrivedAt && <SectionCard title="Thiết bị lắp đặt">
-      <DeviceGroups {...view} selectedZone={selectedZone} onSetup={edit || view.remoteSetupSerialIds != null ? openPlacement : undefined}
+    {trip.arrivedAt && (!zoneSetup || view.requirements.some(line => line.equipmentScope === 'FARM')) &&
+    <SectionCard title={zoneSetup ? 'Thiết bị cấp nông trại' : 'Thiết bị lắp đặt'}>
+      <DeviceGroups {...view} selectedZone={zoneSetup ? 'farm' : selectedZone} onSetup={edit || view.remoteSetupSerialIds != null ? openPlacement : undefined}
         farmSetupSerials={view.faults.map(fault => fault.replacementSerial).filter(Boolean)}
         showFarmAcrossZones onFault={edit ? device => open('fault', device) : undefined} />
     </SectionCard>}
@@ -347,7 +353,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     {trip.installationStartedAt && (show('devices') || opened.has('devices')) && <div hidden={!show('devices')}>
       <InstallationConnections jobId={job.id} revision={view.revision}
       farmName={view.surveyGeometry?.farmName ?? job.farmName} zones={view.zones} selectedZone={selectedZone}
-      devices={view.devices} onCheckGateway={edit ? openPlacement : undefined}
+      devices={view.devices} onCheckGateway={edit && !zoneSetup ? openPlacement : undefined}
       wiring={view.draft?.wiring ?? []} onSaveWiring={edit ? wiring =>
         change('/reports/draft', { ...view.draft, complete: false, wiring }, 'PUT') : undefined} wiringPending={pending} wiringError={error}
       replacementGateway={replacement?.gateway}
