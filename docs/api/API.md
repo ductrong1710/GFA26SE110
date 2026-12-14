@@ -1766,6 +1766,7 @@ Danh sách quản trị `GET /api/consultations` trả thêm `ownerId` (null n�
 
 ### Xác nhận vị trí tại hiện trường
 
+- `GET /api/installation-jobs/{jobId}/field-work/trips/{tripId}/arrival-images` trả mảng EvidenceImageData của chuyến thuộc nhiệm vụ cho KTV được giao hoặc Admin. Không cần báo cáo. Không có ảnh trả [], sai chuyến trả 404. Không lưu cache.
 - `GET /api/installation-jobs/{jobId}/field-work/devices/{serialId}/sensor-gateway-options` cho KTV phụ trách chọn Sensor Gateway đang hoạt động và khả dụng cho serial đã xuất kho. Trả tên và mã IoT để gửi qua `hardwareCode` trong API lưu vị trí hiện có.
 
 - `PUT /api/installation-jobs/{jobId}/field-work/reports/draft` nhận thêm `geometry.scopeDiscrepancies` tùy chọn. Mỗi mục có `zoneId` (null cho Toàn Farm), `discrepancy` và `changesAgreedScope`. Mỗi phạm vi chỉ xuất hiện một lần và phải thuộc nhiệm vụ. Ghi chú tối đa 4.000 ký tự và bắt buộc khi bật cờ ảnh hưởng phạm vi thuê. `GET .../field-work` trả danh sách trong `actualGeometry.scopeDiscrepancies`. Cờ tổng hợp `actualGeometry.changesAgreedScope` vẫn dùng để chặn duyệt hồ sơ nếu bất kỳ phạm vi nào bị ảnh hưởng.

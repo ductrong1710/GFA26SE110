@@ -74,6 +74,11 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
     public async Task<ApiResponse<FieldReturnVisitSuggestion>> ReturnVisitSuggestion(int jobId, CancellationToken ct) =>
         ApiResponse<FieldReturnVisitSuggestion>.Ok(await field.ReturnVisitSuggestionAsync(jobId, Actor, clock.GetUtcNow(), ct));
 
+    [HttpGet("trips/{tripId:int}/arrival-images")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ApiResponse<EvidenceImageData[]>> ArrivalImages(int jobId, int tripId, CancellationToken ct) =>
+        ApiResponse<EvidenceImageData[]>.Ok(await field.ArrivalImagesAsync(jobId, tripId, Actor, ct));
+
     [HttpGet("reports/{reportId:int}")]
     public async Task<ApiResponse<FieldReportDetail>> Report(int jobId, int reportId, CancellationToken ct) =>
         ApiResponse<FieldReportDetail>.Ok(await field.ReportAsync(jobId, reportId, Actor, ct));

@@ -29,6 +29,15 @@ public sealed partial class InstallationFieldRepository
         report.Approved switch { true => Approved, false => Returned, _ => Pending }, report.ReviewNote, report.CreatedAt,
         report.TechnicianId, report.ReviewedAt);
 
+    public async Task<EvidenceImageData[]> ArrivalImagesAsync(int jobId, int tripId, int actor, CancellationToken ct)
+    {
+        await ScopeAsync(jobId, actor, false, ct);
+        var trip = await Trips.AsNoTracking().Where(x => x.JobId == jobId && x.Id == tripId)
+            .Select(x => new { x.ArrivalImagesJson }).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Không tìm thấy chuyến công tác của nhiệm vụ.");
+        return trip.ArrivalImagesJson is { } json ? Read<EvidenceImageData[]>(json) : [];
+    }
+
     public async Task<FieldReportDetail> ReportAsync(int jobId, int reportId, int actor, CancellationToken ct)
     {
         await ScopeAsync(jobId, actor, false, ct);

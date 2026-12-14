@@ -96,6 +96,7 @@ public interface IInstallationFieldRepository
     Task ResolveAcceptanceAsync(int jobId, int actor, AcceptanceResolution request, DateTimeOffset now, CancellationToken ct);
     Task<FieldWorkView> GetAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct);
     Task<FieldReturnVisitSuggestion> ReturnVisitSuggestionAsync(int jobId, int actor, DateTimeOffset now, CancellationToken ct);
+    Task<EvidenceImageData[]> ArrivalImagesAsync(int jobId, int tripId, int actor, CancellationToken ct);
     Task<FieldReportDetail> ReportAsync(int jobId, int reportId, int actor, CancellationToken ct);
     Task<StockPreparationPhoto> DevicePhotoAsync(int jobId, int serialId, int actor, CancellationToken ct);
     Task TransitionAsync(int jobId, int actor, string action, FieldVersion request, DateTimeOffset now, CancellationToken ct);
