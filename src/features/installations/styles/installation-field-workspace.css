@@ -226,6 +226,7 @@
 
 .installation-overview { container-type: inline-size; }
 .zone-placement form { min-width: 0; }
+.placement-save-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
 .gateway-connections { min-width: 0; display: grid; gap: 8px; font-size: 14px; }
 .gateway-connections .app-ui-data-table { min-width: 0; }
 .gateway-connections table { min-width: 0; table-layout: fixed; }
@@ -234,10 +235,26 @@
 .connected-sensor { padding-left: 9px; border-left: 4px solid var(--sensor-color); }
 .connected-sensor small { display: block; color: var(--ui-muted); margin: 3px 0; }
 .connected-sensor b { color: #146647; font-size: 12px; }
-.sensor-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-.sensor-actions :is(a, button) { font: inherit; font-size: 12px; font-weight: 600; background: white; color: #146647; padding: 6px; border: 1px solid #c7ddd2; border-radius: 6px; cursor: pointer; text-decoration: none; }
+.gateway-connections th:last-child { width: 130px; text-align: center; }
+.zone-placement .gateway-actions { gap: 6px; align-items: stretch; }
+.zone-placement .gateway-actions :is(a, button) { flex: 1 1 120px; justify-content: center; font-size: 13px; padding: 6px; text-align: center; white-space: normal; }
+.zone-placement .gateway-actions button:last-child { color: #a53920; border-color: #eed2cb; }
+.sensor-actions { display: flex; justify-content: center; align-items: center; gap: 5px; }
+.sensor-actions :is(a, button) {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  padding: 0;
+  background: white;
+  color: #146647;
+  border: 1px solid #c7ddd2;
+  border-radius: 7px;
+  cursor: pointer;
+}
 .sensor-actions button:last-child { color: #a53920; border-color: #eed2cb; }
 .sensor-actions :is(a, button):hover { background: #f0f6f3; }
+.sensor-actions button:last-child:hover { background: #fff3ef; }
 .gateway-connections .app-ui-pagination { flex-wrap: wrap; gap: 4px; }
 .zone-saved-location { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .zone-saved-location p { overflow-wrap: anywhere; }
