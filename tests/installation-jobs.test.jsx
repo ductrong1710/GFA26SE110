@@ -5,6 +5,7 @@ import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspaceP
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
 import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
 import ZonePlacement from '../src/features/installations/components/ZonePlacement'
+import AutomaticSetupStatus from '../src/features/installations/components/AutomaticSetupStatus'
 import InstallationPlacementMap from '../src/features/installations/components/InstallationPlacementMap'
 import { FieldDialog } from '../src/features/installations/components/FieldDialog'
 import { api } from '../src/shared/api'
@@ -13,6 +14,32 @@ import { PERMISSIONS as P } from '../src/app/config/permissions'
 vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
+
+it('shows automatic status only for the selected zone without asking for device credentials or pins', async () => {
+  const retry = vi.fn()
+  const onTests = vi.fn()
+  const view = { devices: [1, 2].map(id => ({ zoneId: id, deploymentRole: 'SENSOR_GATEWAY', positionConfirmed: true,
+    serialId: id, serial: 'GW-' + id })), wiring: [{ gatewaySerialId: 1 }, { gatewaySerialId: 2 }] }
+  const request = vi.spyOn(api, 'request').mockResolvedValue({ checks: [], configuration: null })
+  render(<AutomaticSetupStatus view={view} jobId={42} selectedZone="1" retry={retry} onTests={onTests} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Thử lại' }))
+  expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/installation-jobs/42/device-setup/1'])
+  expect(screen.queryByText('GW-2')).toBeNull()
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(retry).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByRole('button', { name: /Bay kiểm thử/ }))
+  expect(onTests).toHaveBeenCalledOnce()
+})
+
+it('separates Pi receipt from ESP application and reports missing credentials', async () => {
+  const view = { devices: [{ deploymentRole: 'SENSOR_GATEWAY', positionConfirmed: true, serialId: 7, serial: 'GW-7' }],
+    wiring: [{ gatewaySerialId: 7 }] }
+  vi.spyOn(api, 'request').mockResolvedValue({ configuration: { version: 2, uavGatewayAcknowledgedAt: '2026-12-15T00:00:00Z' },
+    checks: [{ code: 'revision', status: 'SUCCESS' }, { code: 'credential', message: 'Thiếu credential ESP8266' }] })
+  render(<AutomaticSetupStatus view={view} jobId={42} />)
+  expect(await screen.findByText('Chờ ESP8266 áp dụng cấu hình.')).toBeTruthy()
+  expect(screen.getByText('Thiếu credential ESP8266')).toBeTruthy()
+})
 
 it('keeps both zone layers visible while switching the overview device panel', () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
@@ -78,6 +105,9 @@ it('opens a separate placement page from the overview and returns to the selecte
     </Routes>
   </MemoryRouter>)
   const filter = await screen.findByRole('combobox', { name: 'Phạm vi hiển thị' })
+  expect(screen.queryByText('Cấu hình và kiểm tra IoT')).toBeNull()
+  expect(screen.getByRole('button', { name: /Bay kiểm thử thiết bị/ })).toBeTruthy()
+  expect(api.request.mock.calls.some(([path]) => path.endsWith('/connections'))).toBe(false)
   await waitFor(() => expect(document.querySelector('.installation-measured-outline')).toBeTruthy())
   const outline = document.querySelector('.installation-measured-outline')
   expect(outline.closest('[data-layer="actual"]')).toBeTruthy()

@@ -418,6 +418,19 @@
 }
 .installation-device-inspector :is(h3, h4, p, dl, ul) { margin: 0; }
 .installation-device-inspector h3 { font-size: 16px; font-weight: 600; }
+.automatic-setup { display: grid; gap: 10px; margin-top: 14px; }
+.automatic-setup > button { justify-self: end; }
+.automatic-setup-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  border-top: 1px solid var(--ui-border);
+  padding-top: 10px;
+  overflow-wrap: anywhere;
+}
+.automatic-setup-row p { margin: 3px 0 0; color: #53685e; }
+.automatic-setup-row button { flex-shrink: 0; }
 .zone-device-groups { padding: 12px; }
 .zone-gateway { border: 1px solid var(--ui-border); border-radius: 10px; background: white; min-width: 0; }
 .zone-gateway > header {

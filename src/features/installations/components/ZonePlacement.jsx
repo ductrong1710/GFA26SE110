@@ -316,7 +316,8 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
               {(!soil || !pins.length) && <option value="">{catalog.data && !pins.length ? 'Không có chân khả dụng' : 'Chọn chân'}</option>}
               {pins.map(pin => <option key={pin.code} value={pin.code}>{pin.label}</option>)}
             </select></label>
-            {catalog.data && !pins.length && <p role="alert">{!board || !driver ? 'Thiếu cấu hình bo mạch hoặc cảm biến.'
+            {catalog.data && !pins.length && <p role="alert">{!board ? 'Thiếu BoardProfile của Gateway. Liên hệ quản trị viên kiểm tra SKU.'
+              : !driver ? 'Thiếu DriverCode tương thích. Liên hệ quản trị viên kiểm tra SKU cảm biến.'
               : soil && occupied.has('A0') ? 'Chân A0 đã được sử dụng. Hãy chọn Gateway khác.'
               : 'Gateway này không còn chân tương thích. Hãy chọn Gateway khác.'}</p>}
           </>}

@@ -45,7 +45,8 @@ export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSet
             <button className={button} type="button" disabled={!zone.boundary}
               onClick={() => onSetup(row)}>{row.positionConfirmed ? 'Cập nhật vị trí lắp đặt' : 'Xác nhận vị trí lắp đặt'}</button>}
           {isFarm && onSetup && farmSetupSerials.includes(row.serial) && <button className={button} type="button"
-            onClick={() => onSetup(row)}>Cấu hình Gateway thay thế</button>}
+            onClick={() => onSetup(row)}>{row.positionConfirmed ? 'Cập nhật' :
+              row.deploymentRole === 'UAV_GATEWAY' ? 'Xác nhận bộ thu UAV' : 'Xác nhận vị trí'}</button>}
           {onFault && <button className={button} type="button" onClick={() => onFault(row)}>Báo lỗi</button>}
         </div> }] : []),
       ]} />

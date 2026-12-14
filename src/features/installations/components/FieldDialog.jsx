@@ -157,7 +157,8 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
           selectSensorGateway ?
             <PlacementDeviceSelect title="Sensor Gateway đã xuất kho" required value={physicalSerialId}
               placeholder="Chọn thiết bị vật lý theo số sê-ri" disabled={pending} devices={physicalOptions}
-              onChange={setPhysicalSerialId} /> : <label>Mã nhận diện IoT<input required maxLength={100} value={hardware} onChange={e => setHardware(e.target.value)} /></label>}
+              onChange={setPhysicalSerialId} /> : <label>Mã nhận diện IoT<input required maxLength={100} value={hardware}
+                readOnly={isFarm && Boolean(data.hardwareCode)} onChange={e => setHardware(e.target.value)} /></label>}
         {!positionOnly && data.measurements.map(code => <label key={code}>Mã kênh · {code}<input required maxLength={100} value={channels[code] ?? ''}
           onChange={e => setChannels(old => ({ ...old, [code]: e.target.value }))} /></label>)}
         {mountedGateway && <p>Bộ thu trên thiết bị bay gắn trên UAV và dùng điểm cất/hạ cánh của UAV.</p>}

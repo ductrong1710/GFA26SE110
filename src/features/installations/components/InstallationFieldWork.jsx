@@ -15,6 +15,7 @@ import { InstallationBoundarySummary } from './InstallationBoundarySummary.jsx'
 import InstallationPlacementMap from './InstallationPlacementMap'
 import ZonePlacement from './ZonePlacement'
 import InstallationConnections from './InstallationConnections'
+import AutomaticSetupStatus from './AutomaticSetupStatus'
 import InstallationTests from './InstallationTests'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
 import { displaySerial } from '../../../shared/utils/deviceIdentifier.js'
@@ -323,9 +324,10 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     {replacement && <SectionCard title="Xác nhận thiết bị thay thế">
       <DeviceIdentifier label="Số sê-ri mới" value={replacement.replacementSerial} />
       <p>Xác nhận vị trí và đấu nối trước khi kiểm thử lại.</p>
+      {zoneSetup ? <Link className={button} to={jobLink + '/devices/placement?zone=' + replacement.zoneId}>Xác nhận vị trí và đấu nối</Link> :
       <button type="button" className={button} disabled={!edit || !view.devices.some(device => device.serialId === replacement.replacementSerialId)}
-        onClick={() => open('setup', view.devices.find(device => device.serialId === replacement.replacementSerialId))}>Xác nhận vị trí</button>
-      {view.devices.some(device => device.serialId === replacement.replacementSerialId && device.positionConfirmed) && <>
+        onClick={() => open('setup', view.devices.find(device => device.serialId === replacement.replacementSerialId))}>Xác nhận vị trí</button>}
+      {!zoneSetup && view.devices.some(device => device.serialId === replacement.replacementSerialId && device.positionConfirmed) && <>
         <p>Đã xác nhận vị trí số sê-ri mới.</p>
         <button type="button" className={button} onClick={() => setOpeningReplacement(true)}>Xác nhận kết nối</button>
       </>}
@@ -351,17 +353,22 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         Xác nhận vị trí lắp đặt thiết bị
       </Link>}</>}>
       <InstallationPlacementMap view={view} selectedZone={selectedZone} installedOnly onZoneSelect={setSelectedZone} />
+      {zoneSetup && trip.installationStartedAt && <AutomaticSetupStatus view={view} jobId={job.id}
+        selectedZone={selectedZone} pending={pending} onTests={() => goToWork('tests')}
+        retry={() => change('/reports/draft', { retryAutomaticSetup: true, complete: false }, 'PUT')} />}
     </SectionCard>}
 
     {trip.arrivedAt && (!zoneSetup || view.requirements.some(line => line.equipmentScope === 'FARM')) &&
     <SectionCard title={zoneSetup ? 'Thiết bị cấp nông trại' : 'Thiết bị lắp đặt'}>
       <DeviceGroups {...view} selectedZone={zoneSetup ? 'farm' : selectedZone} onSetup={edit || view.remoteSetupSerialIds != null ? openPlacement : undefined}
-        farmSetupSerials={view.faults.map(fault => fault.replacementSerial).filter(Boolean)}
+        farmSetupSerials={view.canConfigureFarm && edit
+          ? view.devices.filter(device => device.equipmentScope === 'FARM' && device.lineId != null).map(device => device.serial)
+          : view.faults.map(fault => fault.replacementSerial).filter(Boolean)}
         showFarmAcrossZones onFault={edit ? device => open('fault', device) : undefined} />
     </SectionCard>}
 
     </>}
-    {trip.installationStartedAt && (show('devices') || opened.has('devices')) && <div hidden={!show('devices')}>
+    {!view.requiresActualBoundary && trip.installationStartedAt && (show('devices') || opened.has('devices')) && <div hidden={!show('devices')}>
       <InstallationConnections jobId={job.id} revision={view.revision}
       farmName={view.surveyGeometry?.farmName ?? job.farmName} zones={view.zones} selectedZone={selectedZone}
       devices={view.devices} onCheckGateway={edit && !zoneSetup ? openPlacement : undefined}
