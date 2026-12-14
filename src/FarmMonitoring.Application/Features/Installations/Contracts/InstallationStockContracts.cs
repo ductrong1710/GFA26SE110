@@ -7,7 +7,9 @@ public sealed record SaveStockPreparation(int ExpectedRevision, StockPreparation
 public sealed record StockSpareQuantity(int TypeId, int Quantity, string? Reason = null);
 public sealed record RequestStockQuantities(int ExpectedRevision, StockSpareQuantity[] Spares, bool UseConfirmedHold = false);
 public sealed record ConfirmStockPickup(int ExpectedRevision, int ReportId, bool ReceivedInFull);
-public sealed record StockDiscrepancy(int ExpectedRevision, int ReportId, string Serial, string Reason);
+public sealed record StockDiscrepancyItem(string Serial, string Reason);
+public sealed record StockDiscrepancy(int ExpectedRevision, int ReportId, string? Serial = null, string? Reason = null,
+    StockDiscrepancyItem[]? Items = null);
 public sealed record CheckStockSerial(int TypeId, string Serial, int? ProposalLineId = null);
 public sealed record StockSerialCheck(bool Valid, string Message);
 public sealed record ReviewStockPreparation(int ExpectedVersion, bool Approve, string? Reason, int? ExpectedJobRevision = null,

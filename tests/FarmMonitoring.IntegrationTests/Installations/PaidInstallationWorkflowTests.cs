@@ -471,6 +471,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
     [InlineData(5)]
     [InlineData(6)]
     [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
     public Task B03_allocate_once_and_issue_only_at_pickup(int scenario) =>
         RunFieldWorkflowAsync(false, b03: scenario);
 
@@ -525,7 +527,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             var import = new StockImport { ActorId = source.ReviewerId!.Value, CreatedAt = clock.GetUtcNow() };
             import.Devices.Add(new() { ProductId = typeId, DeviceCode = code + "-main", Status = InventoryDeviceStatus.Available });
             import.Devices.Add(new() { ProductId = typeId, DeviceCode = code + "-replacement", Status = InventoryDeviceStatus.Available });
-            if (b03 == 5)
+            if (b03 is 5 or 8)
                 foreach (var suffix in new[] { "-extra", "-other" })
                     import.Devices.Add(new() { ProductId = typeId, DeviceCode = code + suffix, Status = InventoryDeviceStatus.Available });
             db.AddRange(product, import, new SensorType { Code = code, Name = "Kênh thử", Unit = "°C" });
@@ -590,7 +592,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         var initialRevision = await Revision();
         if (b03 is int scenario)
         {
-            var count = scenario == 5 ? 3 : scenario <= 2 ? scenario : 0;
+            var count = scenario == 5 ? 3 : scenario is 8 or 9 ? 1 : scenario <= 2 ? scenario : 0;
             var request = new RequestStockQuantities(initialRevision, [new(typeId, count)]);
             var pendingView = await ReadAsync(await tech.PostAsJsonAsync(stock + "/quantities", request));
             var report = pendingView.GetProperty("report");
@@ -664,6 +666,34 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
                 var resubmitted = await ReadAsync(await tech.PostAsJsonAsync(stock + "/quantities", new RequestStockQuantities(await Revision(), [])));
                 Assert.Equal(2, resubmitted.GetProperty("report").GetProperty("version").GetInt32());
                 return;
+            }
+            if (scenario is 8 or 9)
+            {
+                var codes = allocated.GetProperty("report").GetProperty("entries").EnumerateArray()
+                    .SelectMany(e => e.GetProperty("serials").EnumerateArray()).Select(x => x.GetString()!).ToArray();
+                var items = new StockDiscrepancyItem[] { new(codes[0], "Thiếu"), new(codes[1], "Hỏng") };
+                var batch = new StockDiscrepancy(await Revision(), id, Items: items);
+                var flag = stock + "/discrepancy";
+                Assert.False((await tech.PostAsJsonAsync(flag, batch with { Items = [items[0], items[0]] })).IsSuccessStatusCode);
+                Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(flag, batch with { Items = [items[0], new("unknown", "Hỏng")] })).StatusCode);
+                var blocked = await ReadAsync(await tech.PostAsJsonAsync(flag, batch));
+                Assert.Equal("PickupBlocked", blocked.GetProperty("report").GetProperty("status").GetString());
+                foreach (var reportedCode in codes) Assert.Contains(reportedCode, blocked.GetProperty("pickupIssue").GetString());
+                Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(flag, batch)).StatusCode);
+                var swap = approval with { ExpectedJobRevision = await Revision(), ResolveDiscrepancy = true };
+                using var resolved = await admin.PostAsJsonAsync(path, swap);
+                await CheckStock(2, 0);
+                if (scenario == 9)
+                {
+                    Assert.Equal(HttpStatusCode.Conflict, resolved.StatusCode);
+                    Assert.Equal("PickupBlocked", (await ReadAsync(await tech.GetAsync(stock))).GetProperty("report").GetProperty("status").GetString());
+                    return;
+                }
+                Assert.True(resolved.IsSuccessStatusCode, await resolved.Content.ReadAsStringAsync());
+                var swappedEntries = (await ReadAsync(await tech.GetAsync(stock))).GetProperty("report").GetProperty("entries");
+                var replacements = swappedEntries.EnumerateArray().SelectMany(e => e.GetProperty("serials").EnumerateArray()).Select(x => x.GetString()).ToArray();
+                Assert.Equal(2, replacements.Distinct().Count());
+                Assert.Empty(replacements.Intersect(codes));
             }
             if (scenario == 4)
             {

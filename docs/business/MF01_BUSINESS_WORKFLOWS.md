@@ -1509,6 +1509,14 @@ Admin không duyệt một phần, KTV chỉnh theo kết quả xử lý thiếu
 2. KTV được phân công có thể đối chiếu và xác nhận đủ thiết bị trước hoặc sau giờ dự kiến, kể cả sau giờ về dự kiến. Nếu thiếu hoặc hỏng, KTV báo kho để Admin đối soát trước khi nhận.
 3. Backend kiểm tra phân công, lịch chuyến đã giao, chuyến chưa về, phiên bản phiếu, giữ kho và serial. Khi hợp lệ, hệ thống ghi giờ máy chủ, người nhận, xuất kho một lần và chuyển sang `READY_TO_TRAVEL`. Gửi lại cùng xác nhận giữ nguyên giờ nhận đầu tiên.
 
+**B03 · Báo thiếu hoặc hỏng tại kho (TESTED).**
+
+1. Khi phiếu ở trạng thái Allocated, KTV được phân công mở trang Báo thiếu hoặc hỏng tại kho từ công việc. KTV đánh dấu một hoặc nhiều mã chính hoặc dự phòng, chọn Thiếu hoặc Hỏng và nhập mô tả cho từng mã.
+2. Gửi một lần cho cả phiếu. Nếu mã trùng, không thuộc phiếu, lý do không hợp lệ hoặc phiên bản đã đổi, hệ thống từ chối cả lần gửi. Trang giữ nội dung khi gửi lỗi. Khi thành công, hệ thống ghi lịch sử từng mã, chặn nhận, báo Admin một lần và đưa KTV về công việc.
+3. Admin mở thông báo đối soát và kiểm tra các mã. Khi đủ thiết bị, hệ thống cách ly từng mã cũ và thay bằng các mã khác cùng SKU, giữ phạm vi chính và dự phòng. KTV được thông báo để đối chiếu lại. Nếu thiếu mã thay, phiếu vẫn ở PickupBlocked và không thay một phần.
+
+Kiểm tra trang trên Edge 1440 và 390 px bằng API mô phỏng. Kiểm tra hai mã cùng SKU, thiếu hàng và chặn gửi trùng bằng API trên PostgreSQL tạm.
+
 Kiểm tra bằng `B03_allocate_once_and_issue_only_at_pickup` và `allocation.test.jsx`. Các bước chọn serial thủ công dưới đây chỉ áp dụng cho luồng cũ.
 
 **Bối cảnh, đối tượng và điều kiện bắt đầu.** Với thuê lần đầu, nhiệm vụ đã được KTV tiếp nhận, đã có quyết định cấp lượng hợp lệ từ hệ thống hoặc Admin cho lượt giữ kho hiện tại và KTV không có chuyến lắp đặt chưa về. KTV được chọn serial và nhận thiết bị trước mốc chuẩn bị theo lịch. Luồng cấp bổ sung vẫn kiểm mốc nhận theo chuyến tương ứng.

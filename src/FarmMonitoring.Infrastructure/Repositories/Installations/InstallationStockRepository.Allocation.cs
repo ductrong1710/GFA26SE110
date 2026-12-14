@@ -15,7 +15,7 @@ internal sealed partial class InstallationStockRepository
     private sealed record Allocation(int Schema, HeldLine[] Scope, StockSpareQuantity[] Spares,
         StockPreparationEntry[] Entries, DateTimeOffset Appointment, int RequestRevision,
         DateTimeOffset? ReceivedAt = null, int? ReceivedBy = null, string? Issue = null, string? FlaggedSerial = null,
-        FieldStockReturn[]? Returns = null);
+        FieldStockReturn[]? Returns = null, StockDiscrepancyItem[]? Issues = null);
 
     private static Allocation? ReadAllocation(InstallationStockReport? report) =>
         report is null ? null : ReadAllocation(report.EntriesJson);
@@ -335,20 +335,25 @@ internal sealed partial class InstallationStockRepository
 
     public async Task<StockPreparationView> FlagAsync(int jobId, int actor, StockDiscrepancy input, DateTimeOffset now, CancellationToken ct)
     {
-        if (input.Reason?.Trim() is not { Length: > 0 and <= 800 } reason)
+        var items = input.Items ?? [new StockDiscrepancyItem(input.Serial ?? "", input.Reason ?? "")];
+        if (items.Length == 0 || items.Any(x => x is null || string.IsNullOrWhiteSpace(x.Serial)) ||
+            items.Select(x => x.Serial).Distinct().Count() != items.Length)
+            throw new ValidationException("Chọn ít nhất một mã thiết bị và không chọn trùng.");
+        if (items.Any(x => x.Reason?.Trim() is not { Length: > 0 and <= 800 }))
             throw new ValidationException("Nhập nguyên nhân thiếu hoặc hỏng thiết bị, tối đa 800 ký tự.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var job = await TechnicianJobAsync(jobId, actor, true, ct);
         var report = await CurrentAllocationAsync(jobId, input.ReportId, ct);
         var data = ReadAllocation(report)!;
         if (job.Revision != input.ExpectedRevision || report.Status != Status.Allocated || report.TechnicianId != actor ||
-            !report.Serials.Any(s => s.ReleasedAt == null && s.Device.DeviceCode == input.Serial))
+            items.Any(item => !report.Serials.Any(s => s.ReleasedAt == null && s.Device.DeviceCode == item.Serial)))
             throw new ConflictException("Mã không thuộc lần cấp phát đang chờ nhận.");
-        var issue = $"{input.Serial} · {reason}";
+        var issues = items.Select(x => x with { Reason = x.Reason.Trim() }).ToArray();
+        var notes = issues.Select(x => $"{x.Serial} · {x.Reason}").ToArray();
         report.Status = Status.PickupBlocked;
-        report.EntriesJson = JsonSerializer.Serialize(data with { Issue = issue, FlaggedSerial = input.Serial }, Json);
+        report.EntriesJson = JsonSerializer.Serialize(data with { Issue = string.Join("\n", notes), Issues = issues }, Json);
         job.Revision++;
-        Log(job, actor, InstallationJobAction.STOCK_RETURNED, issue, now);
+        foreach (var note in notes) Log(job, actor, InstallationJobAction.STOCK_RETURNED, note, now);
         foreach (var admin in await WorkflowNotifications.RecipientsForRoleAsync(db, RoleNames.FarmAdministrator, ct))
             Notify(admin, "Cần đối soát thiết bị tại kho", $"Nhiệm vụ #{jobId} · yêu cầu #{report.Id}.", now);
         await db.SaveChangesAsync(ct);
@@ -363,27 +368,42 @@ internal sealed partial class InstallationStockRepository
         var data = ReadAllocation(report)!;
         await LockedPlanAsync(job, report, data, ct);
         await db.Entry(report).Collection(x => x.Serials).Query().Include(x => x.Device).LoadAsync(ct);
-        var old = report.Serials.Single(x => x.ReleasedAt == null && x.Device.DeviceCode == data.FlaggedSerial);
-        if (old.Device.Status != InventoryDeviceStatus.Available)
+        // Previously blocked requests only stored one serial.
+        var issues = data.Issues ?? [new StockDiscrepancyItem(data.FlaggedSerial!, data.Issue ?? "")];
+        var reasons = issues.ToDictionary(x => x.Serial, x => x.Reason);
+        var flagged = report.Serials.Where(s => s.ReleasedAt == null && reasons.ContainsKey(s.Device.DeviceCode)).ToArray();
+        if (flagged.Length == 0 || flagged.Length != issues.Length ||
+            flagged.Any(s => s.Device.Status != InventoryDeviceStatus.Available))
             throw new ConflictException("Trạng thái thiết bị đã thay đổi, cần đối soát kho.");
-        var type = await db.Set<InventoryDeviceType>().SingleAsync(t => t.Id == old.Device.ProductId, ct);
-        var next = await Eligible(type.Id, type.DeploymentRole).OrderBy(d => d.ImportDate).ThenBy(d => d.BatchCode)
-            .ThenBy(d => d.StockImportId).ThenBy(d => d.Id).FirstOrDefaultAsync(ct);
-        if (!input.Approve || next is null || !await RentalStock.Balances(db).AnyAsync(b => b.TypeId == type.Id && b.Available > 0, ct))
-            throw new ConflictException("Chưa đủ thiết bị thay cùng SKU. Giữ khóa và chờ đối soát hoặc nhập bổ sung.");
-        old.ReleasedAt = now;
-        old.Device.Status = InventoryDeviceStatus.WaitingRepair;
-        db.Add(new StockMovement { Device = old.Device, ActorId = actor, InstallationStockReportId = report.Id, CreatedAt = now,
-            PreviousStatus = InventoryDeviceStatus.Available, Status = old.Device.Status, Reason = $"Cách ly chờ kiểm tra: {data.Issue}" });
-        report.Serials.Add(new() { Device = next, ProposalLineId = old.ProposalLineId });
-        var entries = data.Entries.Select(e => e with { Serials = e.Serials.Select(s =>
-            s == data.FlaggedSerial ? next.DeviceCode : s).ToArray() }).ToArray();
-        report.EntriesJson = JsonSerializer.Serialize(data with { Issue = null, FlaggedSerial = null, Entries = entries }, Json);
+        var replacements = new Dictionary<string, string>();
+        foreach (var group in flagged.GroupBy(s => s.Device.ProductId))
+        {
+            var type = await db.Set<InventoryDeviceType>().SingleAsync(t => t.Id == group.Key, ct);
+            var count = group.Count();
+            var devices = await Eligible(type.Id, type.DeploymentRole).OrderBy(d => d.ImportDate).ThenBy(d => d.BatchCode)
+                .ThenBy(d => d.StockImportId).ThenBy(d => d.Id).Take(count).ToArrayAsync(ct);
+            if (!input.Approve || devices.Length != count ||
+                !await RentalStock.Balances(db).AnyAsync(b => b.TypeId == type.Id && b.Available >= count, ct))
+                throw new ConflictException("Chưa đủ thiết bị thay cùng SKU. Giữ khóa và chờ đối soát hoặc nhập bổ sung.");
+            foreach (var (old, next) in group.OrderBy(s => s.Id).Zip(devices))
+            {
+                old.ReleasedAt = now;
+                old.Device.Status = InventoryDeviceStatus.WaitingRepair;
+                db.Add(new StockMovement { Device = old.Device, ActorId = actor, InstallationStockReportId = report.Id, CreatedAt = now,
+                    PreviousStatus = InventoryDeviceStatus.Available, Status = old.Device.Status,
+                    Reason = $"Cách ly chờ kiểm tra: {reasons[old.Device.DeviceCode]}" });
+                report.Serials.Add(new() { Device = next, ProposalLineId = old.ProposalLineId });
+                replacements.Add(old.Device.DeviceCode, next.DeviceCode);
+                Log(job, actor, InstallationJobAction.DEVICES_ALLOCATED,
+                    $"Thay {old.Device.DeviceCode} bằng {next.DeviceCode} cho yêu cầu #{report.Id}.", now);
+            }
+        }
+        var entries = data.Entries.Select(e => e with { Serials = e.Serials.Select(s => replacements.GetValueOrDefault(s, s)).ToArray() }).ToArray();
+        report.EntriesJson = JsonSerializer.Serialize(data with { Issue = null, FlaggedSerial = null, Issues = null, Entries = entries }, Json);
         report.Status = Status.Allocated;
         job.Revision++;
-        var note = $"Thay {data.FlaggedSerial} bằng {next.DeviceCode} cho yêu cầu #{report.Id}.";
-        Log(job, actor, InstallationJobAction.DEVICES_ALLOCATED, note, now);
-        Notify(job.TechnicianId, "Đã thay thiết bị tại kho", note, now);
+        Notify(job.TechnicianId, "Đã thay thiết bị tại kho",
+            $"Đã thay {replacements.Count} thiết bị cho yêu cầu #{report.Id}. Kiểm tra lại danh sách trước khi nhận.", now);
         await db.SaveChangesAsync(ct);
     }
 }
