@@ -2,6 +2,7 @@ using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.Farms;
 using FarmMonitoring.Application.Features.Sensors;
+using FarmMonitoring.Application.Features.Installations;
 using FarmMonitoring.Application.Interfaces;
 using FarmMonitoring.Domain.Constants;
 using FarmMonitoring.Domain.Entities;
@@ -81,6 +82,57 @@ public class DeviceBootstrapTests
         var (service, store) = Service(admin, pending);
         await Assert.ThrowsAsync<AccessDeniedException>(() => service.ReadAsync(5, default));
         Assert.Equal(0, store.Reads);
+    }
+
+    [Fact]
+    public async Task Installation_publish_and_read_keep_schema_and_require_current_scope_every_time()
+    {
+        var (bootstrap, store) = Service();
+        var target = new InstallationBootstrapTarget(41, 99, 1, 2, 5, "ESP-1", 3, 4);
+        var authorized = true;
+        var field = Proxy<IInstallationFieldRepository>((method, args) =>
+        {
+            if (!authorized) throw AccessDeniedException.OutsideScope();
+            Assert.Equal(41, args[0]);
+            if (method.Name == "InstallationBootstrapTargetsAsync") return Task.FromResult(new[] { target });
+            Assert.Equal(99, args[1]); Assert.Equal(7, args[2]); return Task.FromResult(target);
+        });
+        var service = new InstallationBootstrapService(bootstrap, store, field, TimeProvider.System);
+        await service.PublishAsync(41, 1, 2, Valid(), default);
+        var value = await service.ReadAsync(41, 99, 7, default);
+        Assert.Equal(1, value.SchemaVersion); Assert.Equal(5, value.NodeId);
+        Assert.Equal(41, store.Value!.InstallationJobId); Assert.Equal(99, store.Value.InstallationSerialId);
+        Assert.Equal(1, store.Writes);
+        authorized = false;
+        await Assert.ThrowsAsync<AccessDeniedException>(() => service.ReadAsync(41, 99, 7, default));
+        Assert.Equal(1, store.Reads);
+    }
+
+    [Theory]
+    [InlineData("job")][InlineData("serial")][InlineData("gateway")][InlineData("source")]
+    [InlineData("farm")][InlineData("zone")][InlineData("code")][InlineData("expired")]
+    public async Task Installation_read_rejects_stale_or_foreign_publication(string mismatch)
+    {
+        var (bootstrap, store) = Service();
+        var target = new InstallationBootstrapTarget(41, 99, 1, 2, 5, "ESP-1", 3, 4);
+        var field = Proxy<IInstallationFieldRepository>((method, _) => method.Name == "InstallationBootstrapTargetsAsync"
+            ? Task.FromResult(new[] { target }) : Task.FromResult(target));
+        var service = new InstallationBootstrapService(bootstrap, store, field, TimeProvider.System);
+        await service.PublishAsync(41, 1, 2, Valid(), default);
+        var value = store.Value!;
+        switch (mismatch)
+        {
+            case "job": value.InstallationJobId++; break;
+            case "serial": value.InstallationSerialId++; break;
+            case "gateway": value.GatewayId++; break;
+            case "source": value.SensorGatewayId++; break;
+            case "farm": value.Configuration.FarmId++; break;
+            case "zone": value.Configuration.ZoneId++; break;
+            case "code": value.Configuration.DeviceCode = "OTHER"; break;
+            case "expired": value.PublishedAt = DateTimeOffset.UtcNow.AddHours(-25); break;
+        }
+        await Assert.ThrowsAsync<ConflictException>(() => service.ReadAsync(41, 99, 7, default));
+        Assert.Equal(1, store.Writes);
     }
 
     private static (DeviceBootstrapService Service, Store Store) Service(bool admin = true, bool pending = false)

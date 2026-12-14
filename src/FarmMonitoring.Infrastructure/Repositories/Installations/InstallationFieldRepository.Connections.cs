@@ -117,7 +117,8 @@ public sealed partial class InstallationFieldRepository
                 x.view with { UavGatewayAcknowledgedAt = null, SensorGatewayAcknowledgedAt = null, RequiresReview = true }).ToArray();
         var trip = await Trips.Where(x => x.JobId == jobId).OrderByDescending(x => x.Number).FirstOrDefaultAsync(ct);
         return new(assets.Select(x => x.View).ToArray(), views, scope.Technician &&
-            trip is { InstallationStartedAt: not null, InstallationCompletedAt: null }, scope.Job.Revision);
+            trip is { InstallationStartedAt: not null, InstallationCompletedAt: null }, scope.Job.Revision,
+            await BootstrapAvailabilityAsync(scope, assets, now, ct));
     }
 
     public async Task AssignFieldUavAsync(int jobId, int actor, FieldUavAssignment input, DateTimeOffset now, CancellationToken ct)
@@ -166,6 +167,13 @@ public sealed partial class InstallationFieldRepository
         if (scope.Crop is { } crop)
             await CropConversionInstallation.RequireZoneEquipmentAsync(db, crop.Conversion.ZoneId,
                 CropConversionInstallation.AffectedSetups(crop.Plan.Items), now, ct);
+        if (input.SetupSensors is not null)
+        {
+            if (!scope.Technician) throw AccessDeniedException.OutsideScope();
+            if (scope.Job.Status != InstallationJobStatus.IN_PROGRESS) throw new ConflictException("Công việc không còn cho phép thiết lập.");
+            await ValidateSetupSelectionAsync(scope, serialId, input, ct);
+            await EnsureSetupIdentityAsync(scope, serialId, now, ct);
+        }
         var layout = await LayoutAsync(scope, ct);
         var assets = await ConnectionAssetsAsync(scope, layout, now, ct);
         var sensorGateway = ConnectionAssetFor(assets, serialId, "SENSOR_GATEWAY");
@@ -282,12 +290,35 @@ public sealed partial class InstallationFieldRepository
         if (existing is null && await db.SensorNodes.AnyAsync(x => x.DeviceCode == node.DeviceCode, ct))
             throw new ConflictException("Mã Node của Sensor Gateway đang được sử dụng.");
 
+        if (input.SetupSensors is not null)
+        {
+            var types = await db.Set<SensorType>().AsNoTracking().ToArrayAsync(ct);
+            var normalized = new List<DynamicSensorInput>();
+            foreach (var desired in input.SetupSensors)
+            {
+                var selected = selections.Single(x => x.asset.View.SerialId == desired.SerialId);
+                var mapping = new Dictionary<string, string>();
+                foreach (var measurement in desired.Channels.Keys)
+                {
+                    var matches = selected.channels.Where(channel =>
+                        DeviceSetupRules.Measurement(channel.MeasurementCode) == DeviceSetupRules.Measurement(measurement) ||
+                        types.Any(type => MatchesMeasurement(type, channel.MeasurementCode) && MatchesMeasurement(type, measurement))).ToArray();
+                    if (matches.Length != 1)
+                        throw new ConflictException("Định nghĩa đo của driver chưa khớp loại đo trong hệ thống. Quản trị viên cần đối soát catalog.");
+                    mapping.Add(measurement, matches[0].ChannelCode);
+                }
+                if (mapping.Values.Distinct().Count() != selected.channels.Length)
+                    throw new ConflictException("Driver phải bao phủ đầy đủ kênh đo của cảm biến.");
+                normalized.Add(desired with { Channels = mapping });
+            }
+            input = input with { SetupSensors = normalized.OrderBy(x => x.SerialId).ToArray() };
+        }
         var payload = new FieldClusterConfiguration(scope.Request.FarmId, zoneId, mountedUavId, uavGateway.View.SerialId, uavGateway.View.Serial,
             serialId, sensorGateway.View.Serial, sensorGateway.View.Sku, node.DeviceCode, latitude, longitude,
             selections.Length + retainedSensors.Length > 0 && selections.All(x => x.asset.View.DriverCode is not null),
             [.. retainedSensors, .. selections.Select(x => new FieldClusterSensor(x.asset.Setup.Id, x.asset.View.SerialId, x.asset.View.Serial,
                 x.asset.View.Sku, x.asset.View.DriverCode, x.asset.Setup.Latitude!.Value, x.asset.Setup.Longitude!.Value,
-                x.channels.Select(channel => channel with { Pin = null }).ToArray(), chosenPins[x.asset.View.SerialId]))], board?.Code);
+                x.channels.Select(channel => channel with { Pin = null }).ToArray(), chosenPins[x.asset.View.SerialId]))], board?.Code, input.SetupSensors);
         var json = Write(payload);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))).ToLowerInvariant();
         if (previous is { SupersededAt: null, HardwareInvalidatedAt: null } && previous.Registration.RevokedAt is null &&
@@ -301,7 +332,8 @@ public sealed partial class InstallationFieldRepository
                     DriverCode = InstallationHardwareCatalog.CanonicalDriverCode(sensor.DriverCode)
                 }).ToArray()
             };
-            if (previous.PayloadHash == hash || Write(comparable) == json) return ConfigurationView(previous);
+            if ((input.SetupSensors is null || previous.SavedByUserId == actor) &&
+                (previous.PayloadHash == hash || Write(comparable) == json)) return ConfigurationView(previous);
         }
 
         // The field report snapshot owns official installation coordinates; do not publish

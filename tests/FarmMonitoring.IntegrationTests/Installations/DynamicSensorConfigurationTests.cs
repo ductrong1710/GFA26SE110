@@ -17,6 +17,124 @@ public sealed class DynamicSensorCollection : ICollectionFixture<ApiFactory>;
 [Collection("PostgreSQL Dynamic Sensors")]
 public sealed class DynamicSensorConfigurationTests(ApiFactory factory)
 {
+    [Fact]
+    public async Task Installation_bootstrap_is_scoped_before_acceptance_without_enabling_collection()
+    {
+        var f = await Seed();
+        using var admin = await Login("admin@example.com");
+        using var tech = await Login("phase9-tech@example.com");
+        int piId, nodeId, farmId, zoneId; string piCode, nodeCode;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var reg = await db.GatewaySensorRegistrations.Include(x => x.SensorNode).ThenInclude(x => x.Zone)
+                .Include(x => x.UavGateway).SingleAsync(x => x.SensorGatewayId == f.Gateway);
+            piId = reg.UavGatewayId; piCode = reg.UavGateway.Code; nodeId = reg.SensorNodeId;
+            nodeCode = reg.SensorNode.DeviceCode; farmId = reg.SensorNode.Zone.FarmId; zoneId = reg.SensorNode.ZoneId;
+            var setup = await db.Set<InstallationDeviceSetup>().Include(x => x.StockSerial).ThenInclude(x => x.Device)
+                .SingleAsync(x => x.StockSerialId == f.GatewaySerial);
+            setup.ZoneId = zoneId; setup.FarmId = null; setup.Latitude = 0; setup.Longitude = 0;
+            var product = new InventoryDeviceType { Title = "Bootstrap board", DeploymentRole = "SENSOR_GATEWAY",
+                SensorBoardCode = FarmMonitoring.Application.Features.Equipment.InstallationHardwareCatalog.NodeMcu };
+            db.Add(product); await db.SaveChangesAsync(); setup.StockSerial.Device.ProductId = product.Id;
+            var job = await db.InstallationJobs.SingleAsync(x => x.Id == f.Job);
+            job.Status = InstallationJobStatus.IN_PROGRESS;
+            var trip = await db.Set<InstallationTrip>().SingleAsync(x => x.JobId == f.Job);
+            trip.InstallationCompletedAt = null;
+            var piSetup = await db.Set<InstallationDeviceSetup>().Include(x => x.StockSerial).ThenInclude(x => x.Device)
+                .SingleAsync(x => x.GatewayId == piId && x.ReleasedAt == null);
+            var cluster = new FieldClusterConfiguration(farmId, zoneId, reg.UavGateway.UavId!.Value,
+                piSetup.StockSerialId, piSetup.StockSerial.Device.DeviceCode, f.GatewaySerial, setup.StockSerial.Device.DeviceCode,
+                null, nodeCode, 0, 0, false, [], product.SensorBoardCode);
+            var payload = JsonSerializer.Serialize(cluster, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            db.Add(new InstallationGatewayConfiguration { JobId = f.Job, RegistrationId = reg.Id, SensorGatewaySetupId = setup.Id,
+                UavGatewaySetupId = piSetup.Id, Version = 1, PayloadJson = payload, PayloadHash = DynamicSensorRules.Hash(payload),
+                SavedByUserId = f.Actor, SavedAt = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        var setupPath = $"/api/installation-jobs/{f.Job}/device-setup/{f.GatewaySerial}";
+        var setupView = await Data(await tech.GetAsync(setupPath));
+        Assert.Equal(f.Job, setupView.GetProperty("jobId").GetInt32());
+        Assert.Equal(f.GatewaySerial, setupView.GetProperty("serialId").GetInt32());
+        Assert.False(setupView.GetProperty("bootstrapReady").GetBoolean());
+        Assert.DoesNotContain("deviceSecret", setupView.GetRawText());
+        Assert.DoesNotContain("provisioningSecret", setupView.GetRawText());
+        Assert.DoesNotContain("gatewayPassword", setupView.GetRawText());
+        var store = new BootstrapMemoryStore();
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddSingleton<FarmMonitoring.Application.Features.Sensors.IDeviceBootstrapStore>(store)));
+        using var reader = host.CreateClient(); reader.DefaultRequestHeaders.Authorization = tech.DefaultRequestHeaders.Authorization;
+        var path = $"/api/installation-jobs/{f.Job}/field-work/sensor-gateways/{f.GatewaySerial}/bootstrap";
+        Assert.Equal(HttpStatusCode.Conflict, (await reader.GetAsync(path)).StatusCode);
+        var key = (await Data(await admin.PostAsync($"/api/gateways/{piId}/credential", null))).GetProperty("apiKey").GetString();
+        using var device = host.CreateClient(); device.DefaultRequestHeaders.Add("X-Gateway-Code", piCode); device.DefaultRequestHeaders.Add("X-Api-Key", key);
+        var root = $"/api/device/gateways/{piId}/installation-jobs/{f.Job}";
+        var target = Assert.Single((await Data(await device.GetAsync(root + "/bootstrap-targets"))).EnumerateArray());
+        Assert.Equal(f.GatewaySerial, target.GetProperty("serialId").GetInt32());
+        Assert.Equal(nodeId, target.GetProperty("sensorNodeId").GetInt32());
+        var input = new FarmMonitoring.Application.Features.Sensors.DeviceBootstrap { SchemaVersion = 1, DeviceCode = nodeCode,
+            NodeId = nodeId, FarmId = farmId, ZoneId = zoneId, GatewaySsid = "Fixture AP", GatewayPassword = "fixture-wifi-pass",
+            GatewayBaseUrl = "http://192.168.7.1", DeviceSecret = "fixture-device-secret", ProvisioningSecret = "fixture-independent-signing-key-32-chars" };
+        var publish = root + $"/sensor-bootstrap/{f.Gateway}";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await reader.PutAsJsonAsync(publish, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await device.GetAsync($"/api/device/gateways/{f.Gateway}/installation-jobs/{f.Job}/bootstrap-targets")).StatusCode);
+        // Legacy/manual cluster saves never implicitly authorize managed enrollment.
+        Assert.Empty((await Data(await device.GetAsync($"/api/device/gateways/{piId}/installation-setup-targets"))).EnumerateArray());
+        Assert.Equal(HttpStatusCode.Forbidden, (await device.PostAsJsonAsync(root + $"/sensor-bootstrap/{f.GatewaySerial}/reconcile", new { })).StatusCode);
+        await Data(await device.PutAsJsonAsync(publish, input));
+        var response = await reader.GetAsync(path);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var data = await Data(response); Assert.Equal(nodeId, data.GetProperty("nodeId").GetInt32());
+        Assert.Equal(input.DeviceSecret, data.GetProperty("deviceSecret").GetString());
+        Assert.Equal(1, store.Writes);
+        Assert.Equal(HttpStatusCode.Conflict, (await reader.GetAsync($"/api/installation-jobs/{f.Job}/field-work/sensor-gateways/{f.SensorSerial}/bootstrap")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.GetAsync($"/api/sensor-nodes/{nodeId}/bootstrap")).StatusCode);
+        store.Value!.PublishedAt = DateTimeOffset.UtcNow.AddHours(-25);
+        Assert.Equal(HttpStatusCode.Conflict, (await reader.GetAsync(path)).StatusCode);
+        store.Value.PublishedAt = DateTimeOffset.UtcNow;
+        input.ZoneId++;
+        Assert.Equal(HttpStatusCode.Forbidden, (await device.PutAsJsonAsync(publish, input)).StatusCode);
+        input.ZoneId--;
+        foreach (var roleName in new[] { FarmMonitoring.Domain.Constants.RoleNames.FarmOwner, FarmMonitoring.Domain.Constants.RoleNames.FarmEngineer, FarmMonitoring.Domain.Constants.RoleNames.Technician })
+        {
+            string email;
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var role = await db.Roles.SingleAsync(x => x.Name == roleName);
+                var hash = await db.Users.Where(x => x.Email == "admin@example.com").Select(x => x.PasswordHash).SingleAsync();
+                email = "bootstrap-" + Guid.NewGuid().ToString("N") + "@example.test";
+                db.Add(new User { Email = email, FullName = "Unauthorized bootstrap reader", PasswordHash = hash,
+                    UserRoles = [new UserRole { RoleId = role.Id }], CreatedAt = DateTimeOffset.UtcNow });
+                await db.SaveChangesAsync();
+            }
+            using var forbidden = await Login(email);
+            Assert.Equal(HttpStatusCode.Forbidden, (await forbidden.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await forbidden.GetAsync(setupPath)).StatusCode);
+        }
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var job = await db.InstallationJobs.SingleAsync(x => x.Id == f.Job);
+            Assert.Equal(InstallationJobStatus.IN_PROGRESS, job.Status);
+            var trip = await db.Set<InstallationTrip>().SingleAsync(x => x.JobId == f.Job);
+            Assert.Null(trip.InstallationCompletedAt);
+            trip.InstallationCompletedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.Conflict, (await reader.GetAsync(path)).StatusCode);
+        Assert.Empty((await Data(await device.GetAsync(root + "/bootstrap-targets"))).EnumerateArray());
+        Assert.Equal(1, store.Writes);
+    }
+
+    private sealed class BootstrapMemoryStore : FarmMonitoring.Application.Features.Sensors.IDeviceBootstrapStore
+    {
+        public FarmMonitoring.Application.Features.Sensors.StoredDeviceBootstrap? Value;
+        public int Writes;
+        public Task SaveAsync(FarmMonitoring.Application.Features.Sensors.StoredDeviceBootstrap value, CancellationToken ct)
+        { Value = value; Writes++; return Task.CompletedTask; }
+        public Task<FarmMonitoring.Application.Features.Sensors.StoredDeviceBootstrap?> ReadAsync(int nodeId, CancellationToken ct) => Task.FromResult(Value);
+    }
+
     private const string Definition = """
     {"driverCode":"DHT11","driverVersion":"1.0.0","displayName":"DHT11","interfaceType":"DIGITAL",
     "supportedBoardTypes":["ESP8266"],"measurements":[{"measurementCode":"TEMPERATURE","defaultChannelCode":"temperature","unit":"C"}],

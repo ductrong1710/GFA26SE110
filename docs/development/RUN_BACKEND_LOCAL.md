@@ -2,7 +2,7 @@
 
 ## 1. Chuẩn bị
 
-- Cài .NET 10 SDK và PostgreSQL 18. Các lệnh dưới đây dùng PowerShell 7.
+- Cài .NET 10 SDK kèm .NET/ASP.NET Core runtime 10.0.16 hoặc bản vá mới hơn trong dòng 10.0 và PostgreSQL 18. Các lệnh dưới đây dùng PowerShell 7.
 - Clone repo hoặc cập nhật nhánh `BackEnd`, rồi mở terminal tại thư mục chứa `FarmMonitoring.slnx`.
 - Tạo một database PostgreSQL dành riêng cho development, chẳng hạn `smartfarm_dev`, do tài khoản PostgreSQL của bạn sở hữu.
 
@@ -230,3 +230,12 @@ thu hồi registration, hoàn thành và mất ACK. Route launch/consume, teleme
 và hoàn thành thủ công bị từ chối cho ground. Test không điều khiển ESP8266, Pi
 hoặc UAV thật; chưa xác minh độ ổn định mạng/phần cứng hay end-to-end trên thiết bị.
 Không chạy GitHub Actions, không push, không thay đổi database production.
+
+
+## Khắc phục NU1902/NU1903 khi restore hoặc dotnet run
+
+Bản vá dependency ngày 2026-12-11 nâng Microsoft.Extensions.Identity.Core và Microsoft.Bcl.Cryptography lên 10.0.16; Options.ConfigurationExtensions lên cùng bản do dependency của Identity. Bcl.Cryptography được tham chiếu trực tiếp vì JWT hiện chọn bản transitive 10.0.2. Giữ NuGet audit và TreatWarningsAsErrors bật, không dùng NoWarn/NuGetAudit=false để chạy ứng dụng.
+
+Sau khi cập nhật source, chạy `dotnet restore FarmMonitoring.slnx`, `dotnet build src/FarmMonitoring.Api` rồi dùng lại launch profile hiện có. Kiểm tra `dotnet --list-runtimes`: package update không nâng runtime máy. Cần cập nhật cả Microsoft.NETCore.App và Microsoft.AspNetCore.App lên 10.0.16 hoặc bản vá mới hơn của dòng 10.0; restart ứng dụng sau cập nhật. Với container/self-contained, rebuild và redeploy runtime tương ứng. Không cần đổi database hoặc API contract.
+
+Nguồn bản vá: [Cryptography advisory](https://github.com/advisories/GHSA-jhxf-6qff-p2jg), [Identity advisory](https://github.com/advisories/GHSA-47j5-f64q-w7xc), [Identity normalization advisory](https://github.com/advisories/GHSA-fq9x-gv3c-8fxr). Đã đối chiếu API và MF01: thay đổi chỉ ở dependency, không đổi workflow nghiệp vụ.

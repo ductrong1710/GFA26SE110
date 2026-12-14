@@ -27,6 +27,10 @@ public sealed partial class InstallationFieldRepository
     private async Task<bool> ProvisioningCurrentAsync(SensorConfigurationRevision row, int gatewayId, DateTimeOffset now, CancellationToken ct)
     {
         var job = await db.InstallationJobs.AsNoTracking().SingleAsync(x => x.Id == row.JobId, ct);
+        var cluster = await Configurations.AsNoTracking().Where(x => x.JobId == row.JobId &&
+            x.SensorGatewaySetupId == row.SensorGatewaySetupId && x.SupersededAt == null).SingleOrDefaultAsync(ct);
+        if (cluster is not null && Read<FieldClusterConfiguration>(cluster.PayloadJson).SetupSensors is not null &&
+            (cluster.SavedByUserId != job.TechnicianId || row.SavedAt < cluster.SavedAt)) return false;
         var request = await db.InstallationRequests.AsNoTracking().SingleAsync(x => x.Id == job.InstallationRequestId, ct);
         if (!await db.Farms.AnyAsync(x => x.Id == request.FarmId && x.IsActive, ct)) return false;
         var uavSetup = await ConnectionSetups(request.FarmId).AsNoTracking()

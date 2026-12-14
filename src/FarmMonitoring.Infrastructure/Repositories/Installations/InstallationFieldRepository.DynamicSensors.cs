@@ -79,8 +79,12 @@ public sealed partial class InstallationFieldRepository
             context.Options, history.Select(DynamicView).ToArray());
     }
 
-    public async Task<DynamicSensorRevision> SaveDynamicSensorsAsync(int jobId, int serialId, int actor,
-        SaveDynamicSensors input, DateTimeOffset now, CancellationToken ct)
+    public Task<DynamicSensorRevision> SaveDynamicSensorsAsync(int jobId, int serialId, int actor,
+        SaveDynamicSensors input, DateTimeOffset now, CancellationToken ct) =>
+        SaveDynamicSensorsCoreAsync(jobId, serialId, actor, input, now, ct);
+
+    private async Task<DynamicSensorRevision> SaveDynamicSensorsCoreAsync(int jobId, int serialId, int actor,
+        SaveDynamicSensors input, DateTimeOffset now, CancellationToken ct, string? setupHash = null)
     {
         if (input.Sensors is not { Length: > 0 and <= 20 } || input.Sensors.Any(x => x is null) ||
             input.Sensors.Select(x => x.SerialId).Distinct().Count() != input.Sensors.Length || input.ExpectedConfigurationVersion < 0 ||
@@ -94,6 +98,10 @@ public sealed partial class InstallationFieldRepository
         if (!scope.Technician) throw AccessDeniedException.OutsideScope();
         await RequireInstallationAsync(jobId, ct);
         await RequireNoTestInProgressAsync(jobId, ct);
+        if (setupHash is not null && (scope.Job.Status != InstallationJobStatus.IN_PROGRESS || !await Configurations.AnyAsync(x => x.JobId == jobId &&
+            x.SensorGatewaySetup.StockSerialId == serialId && x.SupersededAt == null && x.PayloadHash == setupHash &&
+            x.SavedByUserId == actor && x.HardwareInvalidatedAt == null, ct)))
+            throw new ConflictException("Thiết lập đã thay đổi. Pi cần nhận yêu cầu hiện hành.");
         var context = await DynamicContextAsync(scope, serialId, now, ct);
         if (context.BlockedReason is not null) throw new ConflictException(context.BlockedReason);
         var registration = context.Registration!; var report = context.Report!;

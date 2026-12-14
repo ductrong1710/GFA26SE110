@@ -1,0 +1,52 @@
+# Thiết lập ESP8266 trong MF01
+
+## Trạng thái và phạm vi
+IMPLEMENTED trong source local: Wizard ba bước, chuẩn bị identity trong transaction hiện có, setup intent bền vững, Pi tự enrollment/publish/reconcile và signed provisioning hiện hành. Không tự nghiệm thu, kích hoạt rental, mở operational collection hoặc điều khiển UAV. Source Pi đang dùng là nhánh `pi` trong thư mục RaspberryPi; nhánh `RaspberryPi` là implementation khác và không được cập nhật hay merge trong task này.
+
+## Administrator chuẩn bị một lần
+- Cấp serial đúng SKU/Zone và xác nhận vị trí theo MF01; khai báo hardware profile ESP8266, driver vật lý và published firmware driver ACTIVE tương thích manifest thật. Không hardcode SKU/GPIO.
+- Đưa Pi vào hệ thống bằng gateway credential hiện có, cấu hình HTTPS Backend, AP thật, interface/IP/subnet, service account và thư mục dữ liệu riêng. Liên kết bộ thu cấp nông trại/Pi với thiết bị bay theo contract MF01 hiện có; Wizard không giả lập liên kết này.
+- Bật `MANAGED_SETUP_ENABLED=true`, `PROVISIONING_ENABLED=true`, `DRIVER_CATALOG_ENABLED=true` trên Pi. Cấp `ESP_SETUP_GATEWAY_SSID`, `ESP_SETUP_GATEWAY_PASSWORD` từ AP thực tế. Không đổi AP đang hoạt động bằng worker.
+- Backend: cấu hình `DeviceBootstrap__Directory` ngoài repo/webroot, lưu Data Protection key ring bền vững và chỉ service account được đọc.
+- Bảo vệ data_dir Pi bằng quyền OS. `managed-setup.json` chứa credential, mode 0600 trên Linux; không đưa vào Git/log/backup plaintext. Trên Windows thử nghiệm phải dùng ACL thư mục riêng; mode POSIX không thay thế ACL.
+
+## Technician thực hiện
+1. Công việc được phân công → Lắp đặt → Thiết bị → Kết nối thiết bị → card ESP → **Thiết lập thiết bị**.
+2. Bước Cấu hình tự hiển thị Farm/Zone/serial/board, Pi và cảm biến đã xác nhận vị trí. Một Pi hợp lệ được chọn sẵn. Chọn cảm biến, GPIO đúng thực tế, xác nhận serial/đấu nối, bấm **Lưu và chuẩn bị cấu hình**. Không nhập ID hoặc chọn lại driver. GPIO đã lưu được gợi lại. Driver nhiều chân hoặc cấu hình tùy biến không đủ default được giữ ở luồng nâng cao, không bỏ validation.
+3. Bước Kết nối chờ Pi tự nhận target, tạo hoặc dùng lại trusted credential, publish bootstrap. Bấm Copy, nối AP ESP, mở http://192.168.4.1, Quick Setup → Preview → Save. Quay lại mạng truy cập SmartFarm.
+4. Bước Kiểm tra hiển thị heartbeat/capability/ACK/kết quả kiểm thử hiện hành. Sau ACK thật có thể hoàn tất thiết lập và chuyển sang tab Kiểm thử. Thao tác này không hoàn tất công việc/nghiệm thu.
+
+## Backend tự động xử lý
+- Prepare giữ locks, revision, transaction và guard job/assignment/serial/Zone/position hiện có. Nếu serial vật lý đã xác nhận chưa có Gateway, tạo bản ghi IoT OFFLINE không cấp gateway credential; tái sử dụng Gateway đúng serial nếu không bị chiếm dụng. Sensor Node theo MF01-SG-{gatewayId}, registration và channel tiếp tục dùng SaveCluster.
+- Setup intent nằm trong JSON snapshot `InstallationGatewayConfiguration`, không tạo EF migration. Trường mới nullable bị bỏ khỏi serialization khi null để giữ hash/snapshot cũ.
+- Chuẩn hóa kênh firmware về chính channel đã bind trong Backend, dùng alias protocol AIR_TEMPERATURE/TEMPERATURE và AIR_HUMIDITY/HUMIDITY; loại đo không khớp bị chặn để Admin đối soát.
+- GET setup chỉ trả metadata; secret chỉ ở GET bootstrap có authorization/no-store. ACK cũ không chứng minh intent mới đã áp dụng.
+- Reconcile chỉ từ Pi đúng scope; recheck hash intent dưới job lock, capability, driver, pins và channels bằng SaveDynamicSensors. Không ghi đè cấu hình nâng cao mới hơn khác intent.
+
+## Pi tự động xử lý
+- Poll `installation-setup-targets` mỗi 30 giây (backoff khi lỗi), chỉ có target của Pi với setup intent do KTV đang được phân công xác nhận.
+- Giữ riêng manual trusted_nodes và managed nodes; không sửa file cấu hình manual. Credential mới do Pi sở hữu, sinh một lần cho identity đã được Backend xác nhận, lưu atomic + fsync + readback trước publish. ESP chưa được xem là biết secret cho đến khi KTV paste và đăng ký có xác thực.
+- Restart đọc credential đã lưu nhưng không cấp registration từ cache cho đến khi có authority mới. Lease registration managed tối đa 60 giây, hết hạn khi WAN lỗi; không xóa queue/credential. Job bị thu hồi không còn cấp lease setup. Khi chuyển vận hành, chỉ duy trì node nếu collection-targets vận hành hiện hành khớp identity.
+- Mỗi target publish lại tối đa mỗi 5 phút; mất ACK/restart dùng lại cùng key. Không rotate khi Copy. GET bootstrap TTL vẫn 24 giờ nhưng quyền job/mapping được kiểm mỗi lần.
+- Worker POST reconcile để chuyển intent sang firmware revision sau capability thật. Catalog và ProvisioningWorker hiện có relay `/drivers`, signed `/config`, outbox ACK. SAVED khác APPLIED.
+- `publish-setup DEVICE_CODE --job-id JOB_ID` vẫn là fallback manual. Với managed identity, retry worker dùng kho managed; không tự xuất secrets qua command line.
+
+## Khôi phục và ngoại lệ
+- Chưa vị trí/thiếu Pi/driver: Wizard giải thích, Admin/KTV hoàn tất dữ liệu rồi mở lại; không tạo giá trị mặc định giả.
+- Pi offline/thiếu AP profile/chưa bật worker: chưa bật Copy; operator kiểm tra cấu hình service và logs chỉ có loại lỗi, không payload. **PENDING:** chuyển mã lỗi chi tiết từ worker về UI; hiện UI chỉ phân biệt chờ bootstrap và tiền điều kiện Backend, không biết chính xác lỗi mạng/đĩa/AP của Pi.
+- Đổi assignment: intent cũ ngừng enrollment/reconcile; KTV mới phải xác nhận lại. Không đổi identity đang hoạt động của job khác.
+- Đổi Farm/Zone/Node hoặc mất kho credential: chặn tái enrollment tự động; operator khôi phục kho/credential hoặc làm quy trình tái cấp phát riêng. Không ghi đè manual key, không giả định ESP nhận key mới.
+- Firmware/capability sai hoặc GPIO không hợp lệ: server từ chối, không bỏ validation; chỉnh catalog/firmware hoặc intent rồi retry. ACK ERROR được hiển thị.
+- Refresh/đóng dialog: resume từ snapshot Backend; bản nháp chưa lưu có cảnh báo đóng. Không lưu secret vào localStorage/sessionStorage/query cache.
+
+## Ranh giới còn lại
+- **BLOCKED/UNVERIFIED:** PostgreSQL HTTP integration chưa thực thi trên môi trường riêng; không dùng database `uav` đang phục vụ người dùng. Build/test unit không chứng minh transaction SQL/idempotency chạy end-to-end.
+- **UNVERIFIED:** Pi/ESP thật, mất nguồn thực tế, AP/STA, firmware capability và ACK qua mạng thật.
+- **PENDING:** worker đo thử mặt đất trước nghiệm thu. Backend có installation test protocol riêng còn gắn lifecycle chuyến bay; Pi hiện chưa có executor tương ứng. Wizard hiển thị kết quả thật đã có, không phát sự kiện flight giả hoặc mở collection vận hành để vượt qua. Chưa thể tuyên bố toàn bộ tiêu chí end-to-end đạt.
+- Pi eligible vẫn theo quan hệ UAV Gateway/UAV hiện có. Không tự suy diễn gắn UAV; Admin chuẩn bị một lần. Loại bỏ phụ thuộc vật lý này cần contract riêng cho installation ground testing.
+- Physical wiring cũ và intent mới được đối chiếu qua GPIO khi nhập; không migrate/xóa báo cáo đấu nối lịch sử. Firmware dùng GPIO từ intent mới đã xác nhận. Kiểm tra tính nhất quán của báo cáo/acceptance trên PostgreSQL vẫn UNVERIFIED.
+
+## Nâng cấp và kiểm chứng
+Không EF/SQLite migration; thêm file credential managed riêng, opt-in false mặc định. Cập nhật Backend/Frontend/Pi đồng bộ; không cần đổi schema Quick Setup hoặc nạp firmware mới nếu ESP đã hỗ trợ schema1, measurements v2 và signed runtime config. Không tự deploy/push.
+
+Bằng chứng: xem logs local setup-wizard ở Backend/Frontend và setup-isolated ở Pi. Browser dùng API fixtures, không Backend thật. Graphify AST report tại D:/Learning/SEP/graphify-out là chỉ mục source; có cảnh báo parser/edges, không thay thế bằng chứng runtime.
