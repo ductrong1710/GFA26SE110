@@ -1,6 +1,6 @@
 namespace FarmMonitoring.Domain.Entities;
 
-public enum InstallationStockReportStatus { Draft, Pending, Returned, Approved, Discarded, QuantityPending, QuantityApproved, QuantityReturned }
+public enum InstallationStockReportStatus { Draft, Pending, Returned, Approved, Discarded, QuantityPending, QuantityApproved, QuantityReturned, AllocationPending, Allocated, AllocationRejected, PickupBlocked }
 
 public sealed class InstallationStockReport
 {

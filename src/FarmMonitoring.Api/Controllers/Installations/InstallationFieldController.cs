@@ -106,6 +106,13 @@ public sealed class InstallationFieldController(IInstallationFieldRepository fie
         return File(image.Bytes, image.ContentType);
     }
 
+    [HttpPost("devices/receive-batch")]
+    public async Task<IActionResult> ReceiveBatch(int jobId, FieldVersion request, CancellationToken ct)
+    {
+        await field.ReceiveBatchAsync(jobId, Actor, request, clock.GetUtcNow(), ct);
+        return NoContent();
+    }
+
     [HttpPost("devices/{serialId:int}/receive")]
     public async Task<IActionResult> Receive(int jobId, int serialId, FieldVersion request, CancellationToken ct)
     {

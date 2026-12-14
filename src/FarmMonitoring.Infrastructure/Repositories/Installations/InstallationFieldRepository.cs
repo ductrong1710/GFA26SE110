@@ -283,6 +283,15 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
                     row.ProposalLineId == null && row.RentalSupplementLineId == null && row.CropConversionLineNo == null ? "good" : "missing",
                 row.Device.Status == InventoryDeviceStatus.Issued && (canReturnUnusedMain ||
                     row.ProposalLineId == null && row.RentalSupplementLineId == null && row.CropConversionLineNo == null))).ToArrayAsync(ct) : null;
+        var issuedReports = await db.Set<InstallationStockReport>().AsNoTrackingWithIdentityResolution()
+            .Where(r => r.JobId == jobId && r.Status == InstallationStockReportStatus.Approved)
+            .Include(r => r.Serials).ThenInclude(s => s.Device).ToArrayAsync(ct);
+        var managed = issuedReports.Where(r => InstallationStockRepository.DeclaredReturns(r) != null)
+            .SelectMany(r => r.Serials).Select(s => s.Id).ToHashSet();
+        if (stockReturns != null)
+            stockReturns = stockReturns.Select(r => r with { RequiresMissingReason = managed.Contains(r.SerialId) }).ToArray();
+        var summary = managed.Count == 0 ? null : InstallationStockRepository.SummarizeStock(issuedReports,
+            devices.Where(d => d.SetupId != null).Select(d => d.SerialId).ToHashSet(), faults.Select(f => f.SerialId).ToHashSet());
         var retained = stockReturns is null ? 0 : await ApprovedSerials(jobId).CountAsync(row =>
             row.ReleasedAt == null && Setups.Any(setup => setup.StockSerialId == row.Id && setup.ReleasedAt == null), ct);
         var cropReturns = scope.Admin && layout.Crop?.Conversion.Status == CropConversionStatus.Completed
@@ -299,7 +308,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             remote is null ? null : remote.OtherIssue ? devices.Where(IsMain).Select(x => x.SerialId).ToArray() : remote.AffectedSerialIds,
             required, actual, layout.Survey, verification, CanConfigureFarm(scope), readiness, stockReturns, retained,
             layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages,
-            draft?.Report.Wiring ?? stored?.Wiring);
+            draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary);
     }
 
     private bool CanConfigureFarm(Scope scope) =>

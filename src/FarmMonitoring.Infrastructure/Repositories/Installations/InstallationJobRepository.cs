@@ -316,6 +316,8 @@ public sealed partial class InstallationJobRepository(AppDbContext db, TimeProvi
         var end = trip?.ExpectedCompletionAt ?? (request.ScheduledEndAt ?? request.ScheduledAt.AddHours(2)).ToUniversalTime();
         await TechnicianCalendar.EnsureFreeAsync(db, request.TechnicianId, workStart, trip?.ExpectedReturnAt ?? end,
             create ? null : job.Id, null, ct, now, trip is not null, request.ScheduledAt);
+        if (!create)
+            await InstallationStockRepository.DiscardBeforePickupAsync(db, job.Id, now, ct);
         job.ScheduledEndAt = end;
         job.TripStartAt = trip?.EarliestDepartureAt;
         job.TripEndAt = trip?.ExpectedReturnAt;

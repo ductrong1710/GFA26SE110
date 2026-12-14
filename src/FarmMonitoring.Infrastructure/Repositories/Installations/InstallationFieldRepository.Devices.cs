@@ -551,7 +551,7 @@ public sealed partial class InstallationFieldRepository
     private async Task FinishStockReturnAsync(int jobId, InstallationTrip trip, FieldStockReturn[]? returns,
         int actor, DateTimeOffset now, CancellationToken ct)
     {
-        var candidates = await StockReturnQuery(jobId, trip).Include(row => row.Device).ToArrayAsync(ct);
+        var candidates = await StockReturnQuery(jobId, trip).Include(row => row.Report).Include(row => row.Device).ToArrayAsync(ct);
         // Older clients only record the trip milestone. They never release warehouse stock.
         returns ??= candidates.Select(row => new FieldStockReturn(row.Id, "missing")).ToArray();
         var byId = candidates.ToDictionary(row => row.Id);
@@ -559,12 +559,14 @@ public sealed partial class InstallationFieldRepository
             x.FieldComplete == false && x.Approved != false).OrderByDescending(x => x.Revision)
             .Select(x => x.FieldSnapshotJson).FirstOrDefaultAsync(ct);
         var managedReturn = Snapshot(incompleteReport)?.Shortages is not null;
-        if (returns.Length != candidates.Length || returns.Select(row => row.SerialId).Distinct().Count() != returns.Length ||
+        if (returns.Length != candidates.Length || returns.Any(row => row is null) || returns.Select(row => row.SerialId).Distinct().Count() != returns.Length ||
             returns.Any(row => !byId.ContainsKey(row.SerialId) || row.Condition is not ("good" or "damaged" or "missing")))
             throw new ValidationException("Xác nhận tình trạng từng serial trong danh sách thiết bị mang về.");
         if (candidates.Length == 0) return;
         await RentalStock.LockTypesAsync(db, candidates.Select(row => row.Device.ProductId).Distinct().ToArray(), ct);
         var available = new HashSet<int>();
+        var managedReports = candidates.Select(s => s.Report).Distinct()
+            .Where(r => InstallationStockRepository.DeclaredReturns(r) != null).ToHashSet();
         foreach (var entry in returns)
         {
             var serial = byId[entry.SerialId];
@@ -574,6 +576,13 @@ public sealed partial class InstallationFieldRepository
                 throw new ValidationException("Nhập nguyên nhân cho thiết bị mới phát hiện hỏng, tối đa 900 ký tự.");
             if (entry.Condition == "good" && (serial.LineKey != null && !managedReturn || serial.Device.Status != InventoryDeviceStatus.Issued))
                 throw new ConflictException("Chỉ thiết bị chưa sử dụng, còn tốt và đủ điều kiện bàn giao mới được hoàn khả dụng.");
+            if (managedReports.Contains(serial.Report))
+            {
+                if (entry.Condition == "missing" && string.IsNullOrWhiteSpace(reason))
+                    throw new ValidationException("Ghi rõ nguyên nhân chưa hoàn trả hoặc thất lạc.");
+                serial.FieldUnavailableAt = now;
+                continue;
+            }
             if (entry.Condition == "missing")
             {
                 if (managedReturn && serial.LineKey != null) serial.FieldUnavailableAt = now;
@@ -587,8 +596,69 @@ public sealed partial class InstallationFieldRepository
                     (string.IsNullOrEmpty(reason) ? "" : " " + reason), now);
             if (good) available.Add(serial.Device.ProductId);
         }
+        foreach (var group in returns.GroupBy(item => byId[item.SerialId].Report).Where(g => managedReports.Contains(g.Key)))
+            InstallationStockRepository.DeclareReturns(group.Key, group.Select(item => item with { Reason = item.Reason?.Trim() }));
         await db.SaveChangesAsync(ct);
         if (available.Count > 0) await RentalStock.GrantInstallationSupplementsAsync(db, available.ToArray(), now, ct);
+    }
+
+    private async Task<(InstallationStockSerial Serial, FieldStockReturn Item)[]> PendingReturnsAsync(int jobId, CancellationToken ct)
+    {
+        var serials = await ApprovedSerials(jobId).Include(x => x.Report).Include(x => x.Device)
+            .Where(x => x.ReleasedAt == null && !Setups.Any(s => s.StockSerialId == x.Id && s.ReleasedAt == null) &&
+                Trips.Any(t => t.JobId == jobId && t.ReturnedAt != null &&
+                    (x.Report.TripId == t.Id || x.Report.TripId == null && t.Number == 1)))
+            .ToArrayAsync(ct);
+        return serials.GroupBy(s => s.Report).SelectMany(group =>
+            group.Join(InstallationStockRepository.DeclaredReturns(group.Key) ?? [],
+                s => s.Id, item => item.SerialId, (s, item) => (s, item))).ToArray();
+    }
+
+    private async Task<FieldStockReturnCandidate[]> WarehousePendingAsync(int jobId, CancellationToken ct)
+    {
+        var rows = await PendingReturnsAsync(jobId, ct);
+        if (rows.Length == 0) return [];
+        var ids = rows.Select(x => x.Serial.Device.ProductId).Distinct().ToArray();
+        var types = await db.Set<InventoryDeviceType>().Where(t => ids.Contains(t.Id))
+            .Select(t => new { t.Id, t.Title, t.Sku }).ToDictionaryAsync(t => t.Id, ct);
+        return rows.Select(x => new FieldStockReturnCandidate(x.Serial.Id, x.Serial.Device.DeviceCode,
+            types[x.Serial.Device.ProductId].Title, types[x.Serial.Device.ProductId].Sku, x.Item.Condition,
+            x.Item.Condition == "good", x.Item.Reason)).ToArray();
+    }
+
+    public async Task ReceiveBatchAsync(int jobId, int actor, FieldVersion input, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var scope = await ScopeAsync(jobId, actor, true, ct, returning: true);
+        Require(scope, true, input.ExpectedRevision);
+        if (input.StockReturns is not { Length: > 0 and <= 1000 } items ||
+            items.Any(x => x is null) || items.Select(x => x.SerialId).Distinct().Count() != items.Length)
+            throw new ValidationException("Chọn các thiết bị cần đối soát, mỗi mã một lần.");
+        var pending = (await PendingReturnsAsync(jobId, ct)).ToDictionary(x => x.Serial.Id);
+        var available = new HashSet<int>();
+        await RentalStock.LockTypesAsync(db, pending.Values.Select(x => x.Serial.Device.ProductId).Distinct().ToArray(), ct);
+        foreach (var item in items)
+        {
+            if (!pending.TryGetValue(item.SerialId, out var row) || row.Item.Condition != item.Condition ||
+                item.Condition is not ("good" or "damaged" or "missing") ||
+                row.Serial.Device.Status is not (InventoryDeviceStatus.Issued or InventoryDeviceStatus.Damaged) ||
+                item.Condition == "good" && row.Serial.Device.Status != InventoryDeviceStatus.Issued)
+                throw new ConflictException("Thiết bị không thuộc danh sách chờ đối soát hoặc tình trạng đã thay đổi.");
+            var status = item.Condition switch
+            {
+                "good" => InventoryDeviceStatus.Available,
+                "damaged" => InventoryDeviceStatus.Damaged,
+                _ => InventoryDeviceStatus.WaitingRepair
+            };
+            row.Serial.ReleasedAt = now;
+            Move(row.Serial, actor, status, item.Condition == "good" ? "Kho xác nhận nhận lại thiết bị tốt." :
+                (item.Condition == "damaged" ? "Kho xác nhận thiết bị hỏng. " : "Thất lạc, cách ly chờ kiểm tra. ") + row.Item.Reason, now);
+            if (status == InventoryDeviceStatus.Available) available.Add(row.Serial.Device.ProductId);
+        }
+        scope.Job.Revision++;
+        await db.SaveChangesAsync(ct);
+        if (available.Count > 0) await RentalStock.GrantInstallationSupplementsAsync(db, available.ToArray(), now, ct);
+        await tx.CommitAsync(ct);
     }
 
     public async Task ReceiveStockAsync(int jobId, int serialId, int actor, FieldVersion input, DateTimeOffset now, CancellationToken ct)
@@ -615,6 +685,9 @@ public sealed partial class InstallationFieldRepository
         }
         var serial = await ApprovedSerials(jobId).Include(x => x.Device).Include(x => x.Report).SingleOrDefaultAsync(x => x.Id == serialId &&
             x.ReleasedAt == null, ct) ?? throw new ConflictException("Serial không thuộc danh sách bàn giao còn hiệu lực.");
+        if (InstallationStockRepository.DeclaredReturns(serial.Report) is not null ||
+            await Setups.AnyAsync(x => x.StockSerialId == serialId && x.ReleasedAt == null, ct))
+            throw new ConflictException("Thiết bị đã lắp hoặc cần đối soát trong danh sách hoàn trả.");
         await RentalStock.LockTypesAsync(db, [serial.Device.ProductId], ct);
         var fault = await Faults.SingleOrDefaultAsync(x => x.StockSerialId == serial.Id, ct);
         var tripId = fault?.TripId ?? serial.Report.TripId;

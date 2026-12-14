@@ -424,13 +424,25 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
     public Task Confirmed_scope_allows_serial_submission_before_admin_handover() =>
         RunFieldWorkflowAsync(false, useConfirmedHold: true);
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public Task B03_allocate_once_and_issue_only_at_pickup(int scenario) =>
+        RunFieldWorkflowAsync(false, b03: scenario);
+
     private async Task RunFieldWorkflowAsync(bool customerAcceptance, bool prepaid = false, bool supplement = false, bool zeroService = false,
         string? edge = null, bool expansion = false, bool registerGatewayDuringConfiguration = false,
         bool registerGatewayDuringExpansion = false, int rentalSupplementGatewayScenario = 0,
         bool conflictingCustomerDecision = false, bool stopAfterDecisionRace = false,
         string? cancellationOutcome = null, bool cancellationWithNewTerms = true, bool withTestBasis = false, string? balanceRecovery = null,
         Action<int, int>? beforeCustomerAcceptance = null, Action<int, string>? beforeReturnSchedule = null,
-        bool forceSupplementOrderCollision = false, bool legacyCropFlex = true, bool useConfirmedHold = false)
+        bool forceSupplementOrderCollision = false, bool legacyCropFlex = true, bool useConfirmedHold = false, int? b03 = null)
     {
         var code = Guid.NewGuid().ToString("N");
         const string ownerEmail = "owner@example.com";
@@ -455,7 +467,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         });
         using var admin = await LoginAsync("admin@example.com", CreateRoutedClient());
         var (techId, technician) = await TechnicianAsync(admin, CreateRoutedClient());
-        var (_, outsider) = await TechnicianAsync(admin);
+        var (otherTechId, outsider) = await TechnicianAsync(admin);
         using var tech = technician;
         using var other = outsider;
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -475,6 +487,9 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             var import = new StockImport { ActorId = source.ReviewerId!.Value, CreatedAt = clock.GetUtcNow() };
             import.Devices.Add(new() { ProductId = typeId, DeviceCode = code + "-main", Status = InventoryDeviceStatus.Available });
             import.Devices.Add(new() { ProductId = typeId, DeviceCode = code + "-replacement", Status = InventoryDeviceStatus.Available });
+            if (b03 == 5)
+                foreach (var suffix in new[] { "-extra", "-other" })
+                    import.Devices.Add(new() { ProductId = typeId, DeviceCode = code + suffix, Status = InventoryDeviceStatus.Available });
             db.AddRange(product, import, new SensorType { Code = code, Name = "Kênh thử", Unit = "°C" });
             await db.SaveChangesAsync();
             var line = proposal.Lines.Single();
@@ -535,6 +550,135 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         using var accepted = await tech.PostAsJsonAsync(root + "/assignment-response", new JobResponseRequest(1, true, null));
         Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
         var initialRevision = await Revision();
+        if (b03 is int scenario)
+        {
+            var count = scenario == 5 ? 3 : scenario <= 2 ? scenario : 0;
+            var request = new RequestStockQuantities(initialRevision, [new(typeId, count)]);
+            var pendingView = await ReadAsync(await tech.PostAsJsonAsync(stock + "/quantities", request));
+            var report = pendingView.GetProperty("report");
+            Assert.Equal("AllocationPending", report.GetProperty("status").GetString());
+            var id = report.GetProperty("id").GetInt32();
+            Assert.Equal(id, (await ReadAsync(await tech.PostAsJsonAsync(stock + "/quantities", request)))
+                .GetProperty("report").GetProperty("id").GetInt32());
+            var path = $"/api/admin/inventory/stock-requests/{id}/review";
+            var approval = new ReviewStockPreparation(1, true, null, await Revision());
+            var queue = await ReadAsync(await admin.GetAsync("/api/installation-jobs/pending-tasks?pageSize=100"));
+            Assert.Contains(queue.EnumerateArray(), item => item.GetProperty("action").GetString() == "ALLOCATE" &&
+                item.GetProperty("reportId").GetInt32() == id);
+            if (scenario == 6)
+            {
+                await using var scope = factory.Services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var service = new ServiceJob { TechnicianId = techId, Type = ServiceJobType.REPAIR,
+                    Status = ServiceJobStatus.ASSIGNED, ScheduledAt = appointment.AddDays(5),
+                    ScheduledEndAt = appointment.AddDays(5).AddHours(1), CreatedAt = clock.GetUtcNow(),
+                    Incident = new DeviceIncident { FarmId = await db.InstallationRequests.Where(x => x.Id == requestId)
+                        .Select(x => x.Farm.Id).SingleAsync(), ReporterId = techId, DeviceCode = code,
+                        Description = "MF03", ReportedAt = clock.GetUtcNow() } };
+                db.Add(service);
+                await db.SaveChangesAsync();
+                var material = new ServiceMaterialRequest { JobId = service.Id, ClientRequestId = code, Status = ServiceMaterialStatus.IssuePending };
+                db.Add(material);
+                await db.SaveChangesAsync();
+                db.Add(new ServiceMaterialVersion { RequestId = material.Id, SubmittedById = techId, Version = 1, Reason = "MF03", SubmittedAt = clock.GetUtcNow() });
+                db.Add(new ServiceMaterialLine { RequestId = material.Id, Version = 1, ProductId = typeId, Quantity = 1 });
+                db.Add(new ServiceMaterialSerial { RequestId = material.Id, Version = 1, ProductId = typeId, SelectedById = techId,
+                    SelectedAt = clock.GetUtcNow(), InventoryDeviceId = await db.Set<InventoryDevice>().Where(d => d.DeviceCode == code + "-main").Select(d => d.Id).SingleAsync() });
+                await db.SaveChangesAsync();
+            }
+            async Task CheckStock(int locked, int issued)
+            {
+                await using var scope = factory.Services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                Assert.Equal(locked, await db.Set<InstallationStockSerial>().CountAsync(s => s.ReportId == id && s.ReleasedAt == null));
+                Assert.Equal(issued, await db.Set<StockMovement>().CountAsync(m => m.InstallationStockReportId == id && m.Status == InventoryDeviceStatus.Issued));
+            }
+            if (scenario == 2)
+            {
+                var shortage = await admin.PostAsJsonAsync(path, approval);
+                Assert.Equal(HttpStatusCode.Conflict, shortage.StatusCode);
+                Assert.Contains("thiếu", await shortage.Content.ReadAsStringAsync());
+                await CheckStock(0, 0);
+                Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(path, approval with { Approve = false, Reason = "Thiếu" })).StatusCode);
+                return;
+            }
+            foreach (var result in await Task.WhenAll(admin.PostAsJsonAsync(path, approval), admin.PostAsJsonAsync(path, approval)))
+                Assert.True(result.StatusCode == HttpStatusCode.NoContent, await result.Content.ReadAsStringAsync());
+            await CheckStock(count + 1, 0);
+            var allocated = await ReadAsync(await tech.GetAsync(stock));
+            if (scenario == 6)
+                Assert.Equal(code + "-replacement", allocated.GetProperty("report").GetProperty("entries")[0].GetProperty("serials")[0].GetString());
+            Assert.Equal("Allocated", allocated.GetProperty("report").GetProperty("status").GetString());
+            Assert.Equal(HttpStatusCode.Conflict, await Action("depart"));
+            if (scenario == 7)
+            {
+                var next = assignmentRequest with { ExpectedRevision = await Revision(), TechnicianId = otherTechId };
+                await ReadAsync(await admin.PostAsJsonAsync(root + "/assignment", next));
+                await CheckStock(0, 0);
+                Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(stock)).StatusCode);
+                return;
+            }
+            if (scenario == 3)
+            {
+                var cancel = approval with { ExpectedJobRevision = await Revision(), CancelAllocation = true, Approve = false, Reason = "Đổi lịch" };
+                Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync(path, cancel)).StatusCode);
+                await CheckStock(0, 0);
+                var resubmitted = await ReadAsync(await tech.PostAsJsonAsync(stock + "/quantities", new RequestStockQuantities(await Revision(), [])));
+                Assert.Equal(2, resubmitted.GetProperty("report").GetProperty("version").GetInt32());
+                return;
+            }
+            if (scenario == 4)
+            {
+                var bad = allocated.GetProperty("report").GetProperty("entries")[0].GetProperty("serials")[0].GetString()!;
+                await ReadAsync(await tech.PostAsJsonAsync(stock + "/discrepancy", new StockDiscrepancy(await Revision(), id, bad, "Hỏng")));
+                var swap = approval with { ExpectedJobRevision = await Revision(), ResolveDiscrepancy = true };
+                using var resolved = await admin.PostAsJsonAsync(path, swap);
+                Assert.True(resolved.IsSuccessStatusCode, await resolved.Content.ReadAsStringAsync());
+                await CheckStock(1, 0);
+            }
+            var receipt = new ConfirmStockPickup(await Revision(), id, true);
+            Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync(stock + "/receive", receipt)).StatusCode);
+            clock.FixedUtcNow = allocated.GetProperty("serialEntryOpensAt").GetDateTimeOffset().AddSeconds(1);
+            Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsJsonAsync(stock + "/receive", receipt)).StatusCode);
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var received = await ReadAsync(await tech.PostAsJsonAsync(stock + "/receive", receipt));
+                Assert.Equal("READY_TO_TRAVEL", received.GetProperty("jobStatus").GetString());
+            }
+            await CheckStock(count + 1, count + 1);
+            if (scenario == 5)
+            {
+                Assert.Equal(HttpStatusCode.NoContent, await Action("depart"));
+                await using var scope = factory.Services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var returningTrip = await db.Set<InstallationTrip>().SingleAsync(t => t.JobId == jobId);
+                returningTrip.ArrivedAt = returningTrip.InstallationStartedAt = returningTrip.InstallationCompletedAt = clock.GetUtcNow();
+                await db.SaveChangesAsync();
+                Assert.Equal(HttpStatusCode.NoContent, await Action("start-return"));
+                var rows = (await Work()).GetProperty("stockReturns").EnumerateArray().ToArray();
+                Assert.Equal(4, rows.Length);
+                var good = 0;
+                var items = rows.Select(row => new FieldStockReturn(row.GetProperty("serialId").GetInt32(),
+                    !row.GetProperty("canReturnGood").GetBoolean() ? "missing" : good++ < 2 ? "good" : "damaged", "Sự cố")).ToArray();
+                using var returned = await tech.PostAsJsonAsync(field + "/trip/finish-return", new FieldVersion(await Revision(), StockReturns: items));
+                Assert.True(returned.IsSuccessStatusCode, await returned.Content.ReadAsStringAsync());
+                await CheckStock(4, 4);
+                Assert.Equal(4, (await Work()).GetProperty("warehousePending").GetArrayLength());
+                using var batch = await admin.PostAsJsonAsync(field + "/devices/receive-batch", new FieldVersion(await Revision(), StockReturns: items));
+                Assert.True(batch.IsSuccessStatusCode, await batch.Content.ReadAsStringAsync());
+                await CheckStock(0, 4);
+                var summary = (await Work()).GetProperty("stockSummary");
+                Assert.Equal(4, summary.GetProperty("received").GetInt32());
+                Assert.Equal(0, summary.GetProperty("pending").GetInt32());
+                Assert.Equal(1, summary.GetProperty("missing").GetInt32());
+                Assert.Equal(1, summary.GetProperty("damaged").GetInt32());
+                var states = await db.Set<InventoryDevice>().Where(d => d.ProductId == typeId).Select(d => d.Status).ToListAsync();
+                Assert.Equal(2, states.Count(s => s == InventoryDeviceStatus.Available));
+                Assert.Contains(InventoryDeviceStatus.WaitingRepair, states);
+                Assert.Contains(InventoryDeviceStatus.Damaged, states);
+            }
+            return;
+        }
         if (useConfirmedHold)
         {
             var view = await ReadAsync(await tech.GetAsync(stock));
@@ -543,8 +687,21 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
                 new RequestStockQuantities(initialRevision, [new(typeId, 1, "Spare")], true))).StatusCode);
             Assert.Equal(initialRevision, await Revision());
         }
-        var quantityRequest = await ReadAsync(await tech.PostAsJsonAsync(stock + "/quantities",
-            new RequestStockQuantities(initialRevision, [], useConfirmedHold)));
+        // Replay the two pre-B03 persisted formats. Fresh requests now always require Admin approval.
+        await using (var legacy = factory.Services.CreateAsyncScope())
+        {
+            var db = legacy.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Add(new InstallationStockReport
+            {
+                JobId = jobId, HoldId = holdId, TechnicianId = techId, Version = 1, SubmittedAt = clock.GetUtcNow(),
+                Status = useConfirmedHold ? InstallationStockReportStatus.QuantityApproved : InstallationStockReportStatus.QuantityPending,
+                ReviewedAt = useConfirmedHold ? clock.GetUtcNow() : null,
+                EntriesJson = useConfirmedHold ? JsonSerializer.Serialize(new[] { new { proposalLineId = lineId, typeId, zoneId,
+                    scope = "ZONE", quantity = 1, source = "CONFIRMED_HOLD", serials = Array.Empty<string>() } }) : "[]"
+            });
+            await db.SaveChangesAsync();
+        }
+        var quantityRequest = await ReadAsync(await tech.GetAsync(stock));
         var quantityReport = quantityRequest.GetProperty("report");
         if (useConfirmedHold)
         {
@@ -858,15 +1015,13 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         var quantities = (await ReadAsync(await tech.PostAsJsonAsync(stock + "/quantities",
             new RequestStockQuantities(await Revision(), [])))).GetProperty("report");
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/admin/inventory/stock-requests/{quantities.GetProperty("id").GetInt32()}/review",
-            new ReviewStockPreparation(quantities.GetProperty("version").GetInt32(), true, null))).StatusCode);
+            new ReviewStockPreparation(quantities.GetProperty("version").GetInt32(), true, null, await Revision()))).StatusCode);
         var newPlan = (await Work()).GetProperty("trips")[1].GetProperty("plan");
         clock.FixedUtcNow = newPlan.GetProperty("earliestDepartureAt").GetDateTimeOffset().AddSeconds(1);
-        var supplemental = await ReadAsync(await tech.PostAsJsonAsync(stock + "/submit",
-            new SaveStockPreparation(await Revision(), [new(lineId, typeId, [code + "-replacement"])], null)));
-        var supplementalReport = supplemental.GetProperty("report");
+        var supplemental = await ReadAsync(await tech.PostAsJsonAsync(stock + "/receive",
+            new ConfirmStockPickup(await Revision(), quantities.GetProperty("id").GetInt32(), true)));
         Assert.True(supplemental.GetProperty("supplement").GetBoolean());
-        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/admin/inventory/stock-requests/{supplementalReport.GetProperty("id").GetInt32()}/review",
-            new ReviewStockPreparation(supplementalReport.GetProperty("version").GetInt32(), true, null))).StatusCode);
+        Assert.Equal("Approved", supplemental.GetProperty("report").GetProperty("status").GetString());
         var updated = await Work();
         Assert.Equal("READY_TO_TRAVEL", updated.GetProperty("status").GetString());
         Assert.Equal(BoundaryGeometry.Serialize(actualFarm),

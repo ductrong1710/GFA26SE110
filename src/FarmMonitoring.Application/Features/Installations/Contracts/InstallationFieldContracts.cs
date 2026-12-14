@@ -5,7 +5,8 @@ namespace FarmMonitoring.Application.Features.Installations;
 
 public sealed record FieldVersion(int ExpectedRevision, EvidenceImageData[]? Images = null, FieldStockReturn[]? StockReturns = null);
 public sealed record FieldStockReturn(int SerialId, string Condition, string? Reason = null);
-public sealed record FieldStockReturnCandidate(int SerialId, string Serial, string Name, string? Sku, string Condition, bool CanReturnGood = false);
+public sealed record FieldStockReturnCandidate(int SerialId, string Serial, string Name, string? Sku, string Condition, bool CanReturnGood = false, string? Reason = null, bool RequiresMissingReason = false);
+public sealed record FieldStockSummary(int Received, int Installed, int SpareUsed, int SpareUnused, int Damaged, int Missing, int Pending);
 public sealed record FieldChannel(string MeasurementCode, string ChannelCode);
 public sealed record FieldSetup(int ExpectedRevision, string Kind, string? HardwareCode, decimal? Latitude, decimal? Longitude,
     FieldChannel[]? Channels, bool FunctionalCheck, string? Notes, int? UavGatewayId = null, int? SensorGatewayId = null,
@@ -51,7 +52,8 @@ public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bo
     SurveyVerificationView? Verification = null, bool CanConfigureFarm = false, FieldReportReadiness? ReportReadiness = null,
     FieldStockReturnCandidate[]? StockReturns = null, int StockRetainedAtFarm = 0, CropFieldRequirement[]? CropRequirements = null,
     FieldStockReturnCandidate[]? CropWarehouseReturns = null, bool CanReturnFromException = false,
-    FieldShortage[]? SupplementScope = null, FieldWiring[]? Wiring = null);
+    FieldShortage[]? SupplementScope = null, FieldWiring[]? Wiring = null, FieldStockReturnCandidate[]? WarehousePending = null,
+    FieldStockSummary? StockSummary = null);
 public sealed record FieldReportDetail(FieldReportView Report, FieldTripView Trip, IReadOnlyList<FieldZone> Zones,
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<FieldDevice> Devices, IReadOnlyList<FieldFaultView> Faults,
     EvidenceImageData[] Images, EvidenceImageData[] ArrivalImages, BoundaryPolygon? FarmBoundary = null,
@@ -102,6 +104,7 @@ public interface IInstallationFieldRepository
     Task SaveReportAsync(int jobId, int actor, FieldReportInput request, bool submit, DateTimeOffset now, CancellationToken ct);
     Task ReviewAsync(int jobId, int actor, FieldDecision request, DateTimeOffset now, CancellationToken ct);
     Task ReturnSupplementScheduleAsync(int jobId, int actor, FieldDecision request, DateTimeOffset now, CancellationToken ct);
+    Task ReceiveBatchAsync(int jobId, int actor, FieldVersion request, DateTimeOffset now, CancellationToken ct);
     Task ReceiveStockAsync(int jobId, int serialId, int actor, FieldVersion request, DateTimeOffset now, CancellationToken ct);
     Task ScheduleAsync(int jobId, int actor, FieldSchedule request, DateTimeOffset now, CancellationToken ct);
     Task WarnOverrunsAsync(DateTimeOffset now, CancellationToken ct);

@@ -1179,6 +1179,11 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             new JobResponseRequest(1, true, null))).StatusCode);
         var path = $"/api/installation-jobs/{jobId}/stock-preparation";
         async Task<JsonElement> View() => await Read(await tech.GetAsync(path));
+        // Existing returned legacy requests must retain their manual serial selection on resubmission.
+        db.Add(new InstallationStockReport { JobId = jobId, HoldId = (await View()).GetProperty("authorizedHoldId").GetInt32(), Version = 1,
+            TechnicianId = technician.GetProperty("id").GetInt32(), SubmittedAt = clock.GetUtcNow(),
+            Status = InstallationStockReportStatus.QuantityReturned, ReviewReason = "Điều chỉnh dự phòng" });
+        await db.SaveChangesAsync();
         var view = await View();
         var rows = view.GetProperty("requirements").EnumerateArray().ToArray();
         var shared = rows.Where(row => row.GetProperty("equipmentScope").GetString() == "FARM").ToArray();
