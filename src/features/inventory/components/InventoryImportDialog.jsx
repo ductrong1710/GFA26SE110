@@ -164,7 +164,7 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
           <p>{product.title} · {measurementsText(product.measurementsJson)}</p>
           {!locked && <p className="inventory-specifications-text">{product.technicalSpecifications || 'Chưa có thông số kỹ thuật.'}</p>}</div>}
         <div className="inventory-add-device-body">
-          <small>Hệ thống tự cấp mã nội bộ khi xác nhận. SKU và mã lô dùng chữ không dấu, số, dấu chấm, gạch ngang hoặc gạch dưới. Tổng độ dài hai mã tối đa 58 ký tự.</small>
+          <small>Hệ thống tự cấp mã nội bộ khi xác nhận. SKU và mã lô dùng chữ không dấu, số, dấu chấm, gạch ngang hoặc gạch dưới. SKU bắt đầu bằng chữ hoặc số. Tổng độ dài hai mã tối đa 58 ký tự.</small>
           <div className="inventory-import-grid">
             <label>Số lượng<input type="number" min="1" max="500" required value={quantity} onChange={e => setQuantity(e.target.value)} /></label>
             <label>Mã lô<input name="batchCode" value={batch} onChange={e => setBatch(e.target.value)} required maxLength={120} /></label>
