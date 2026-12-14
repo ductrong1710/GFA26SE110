@@ -66,7 +66,8 @@ export function fieldPolygon(points) {
 export default function FieldBoundaryEditor({ name, points, onChange, onFinish, onCancel, shared, onBusyChange, onPosition, acceptsPoint,
   onPendingChange, onClosureChange, pendingPoint = null, replacementPointId = null, onOutsideChange, outsideWarning = false,
   simulatedPosition = null, initialMethod, activePointId, onActivePointChange, finishDisabled = false, showSourceNote = true,
-  slotForIndex = identity, nextSlot = points.length, onDeletePoint, locked = false, hasVacancies = false }) {
+  separateMethods = false, gpsInfo, slotForIndex = identity, nextSlot = points.length, onDeletePoint, locked = false, hasVacancies = false }) {
+  const [manual, setManual] = useState(() => separateMethods && !pendingPoint && points.at(-1)?.source === 'MANUAL')
   const [longitude, setLongitude] = useState('')
   const [latitude, setLatitude] = useState('')
   const [note, setNote] = useState('')
@@ -190,16 +191,43 @@ export default function FieldBoundaryEditor({ name, points, onChange, onFinish, 
     onChange(next)
   }
 
+  const manualFields = <>
+    <div className="field-boundary-inputs" onChange={separateMethods ? () => setError('') : undefined}>
+      <label>Kinh độ<input type="number" step="any" disabled={locked} value={longitude} onChange={event => setLongitude(event.target.value)} /></label>
+      <label>Vĩ độ<input type="number" step="any" disabled={locked} value={latitude} onChange={event => setLatitude(event.target.value)} /></label>
+      {showSourceNote && <label>Nguồn đo hoặc giải trình<input maxLength={500} value={note} onChange={event => setNote(event.target.value)} /></label>}
+    </div>
+    {index == null && <label className="management-check"><input type="checkbox" disabled={locked} checked={manualConfirmed}
+      onChange={event => setManualConfirmed(event.target.checked)} />Xác nhận nguồn tọa độ nhập thủ công</label>}
+    <button type="button" className={separateMethods ? 'app-ui-button app-ui-button--primary' : 'app-ui-button'} disabled={locked || busy || Boolean(pending)} onClick={enterPoint}>{index != null ? 'Cập nhật tọa độ' : hasVacancies ? 'Thêm tọa độ P' + (nextSlot + 1) : 'Thêm tọa độ'}</button>
+  </>
+
   return <section className="field-boundary-editor" aria-label="Thu thập tọa độ thực địa">
     <div className="app-ui-actions">
-      <strong>{name} · {points.length} điểm</strong>
+      <strong>{name}{!separateMethods && ' · ' + points.length + ' điểm'}</strong>
       {area != null && <span>Diện tích tạm tính · {area.toLocaleString('vi-VN', { maximumFractionDigits: 4 })} ha</span>}
-      <span role="status">{busy ? 'Đang lấy vị trí…' : pending ? 'Chờ xác nhận'
-        : points.at(-1)?.accuracy != null ? `GPS điểm cuối: ±${Math.round(points.at(-1).accuracy)} m` : 'Sẵn sàng thu thập'}</span>
+      {!manual && <span role="status">{busy ? 'Đang lấy vị trí…' : pending ? 'Chờ xác nhận'
+        : points.at(-1)?.accuracy != null ? `GPS điểm cuối: ±${Math.round(points.at(-1).accuracy)} m` : 'Sẵn sàng thu thập'}</span>}
     </div>
+    {separateMethods && !locked && <>
+      <strong>Phương thức thu thập tọa độ</strong>
+      <div className="installation-collection-method" role="group" aria-label="Phương thức thu thập tọa độ">
+        {['GPS thiết bị', 'Nhập thủ công'].map((label, i) =>
+          <button key={label} type="button" className="app-ui-button" aria-pressed={manual === (i === 1)}
+            disabled={busy || Boolean(pending) || index != null}
+            onClick={() => { setManual(i === 1); setError('') }}>{label}</button>)}
+      </div>
+      {manual ? <div className="installation-manual-entry">
+        <strong>{index == null ? 'Nhập tọa độ P' + (nextSlot + 1) : 'Chỉnh tọa độ P' + (slotForIndex(index) + 1)}</strong>
+        {manualFields}
+        {index != null && <button type="button" className="app-ui-button" onClick={() => {
+          setIndex(null); setLongitude(''); setLatitude(''); setError(''); setManualConfirmed(false)
+        }}>Hủy chỉnh sửa</button>}
+      </div> : gpsInfo}
+    </>}
     <div className="app-ui-actions">
-      <button type="button" className="app-ui-button app-ui-button--primary field-boundary-capture" disabled={locked || busy || Boolean(pending)}
-        onClick={() => collect(null)}>Thu thập tọa độ điểm P{nextSlot + 1}</button>
+      {!manual && <button type="button" className="app-ui-button app-ui-button--primary field-boundary-capture" disabled={locked || busy || Boolean(pending)}
+        onClick={() => collect(null)}>Thu thập tọa độ điểm P{nextSlot + 1}</button>}
       <button type="button" className="app-ui-button" disabled={locked || busy || pending || !points.length} onClick={() => {
         if (hasVacancies) onDeletePoint(points.length - 1)
         else onChange(points.slice(0, -1))
@@ -207,7 +235,7 @@ export default function FieldBoundaryEditor({ name, points, onChange, onFinish, 
       }}>Hoàn tác điểm cuối</button>
       <button type="button" className="app-ui-button" disabled={locked || hasVacancies || finishDisabled || busy || points.length < 3 || Boolean(pending)}
         onClick={() => onFinish?.()}>Hoàn tất ranh giới</button>
-      <button type="button" className="app-ui-button" disabled={locked || busy} onClick={onCancel}>Hủy thu thập</button>
+      {!manual && (!separateMethods || pending) && <button type="button" className="app-ui-button" disabled={locked || busy} onClick={onCancel}>Hủy thu thập</button>}
     </div>
     {pending && <div className="field-boundary-pending-card" role="status">
       <strong>Tọa độ điểm P{pendingNumber} · Chờ xác nhận</strong>
@@ -226,23 +254,17 @@ export default function FieldBoundaryEditor({ name, points, onChange, onFinish, 
           onClick={() => put(pending.point, pending.at)}>Xác nhận điểm P{pendingNumber}</button>
       </div>
     </div>}
-    <details open={index != null || initialMethod === 'MANUAL' || undefined}>
-      <summary>Nhập tọa độ thủ công và xem danh sách điểm</summary>
-      <div className="field-boundary-inputs">
-        <label>Kinh độ<input type="number" step="any" disabled={locked} value={longitude} onChange={event => setLongitude(event.target.value)} /></label>
-        <label>Vĩ độ<input type="number" step="any" disabled={locked} value={latitude} onChange={event => setLatitude(event.target.value)} /></label>
-        {showSourceNote && <label>Nguồn đo hoặc giải trình<input maxLength={500} value={note} onChange={event => setNote(event.target.value)} /></label>}
-      </div>
-      {index == null && <label className="management-check"><input type="checkbox" disabled={locked} checked={manualConfirmed}
-        onChange={event => setManualConfirmed(event.target.checked)} />Xác nhận nguồn tọa độ nhập thủ công</label>}
-      <button type="button" className="app-ui-button" disabled={locked || busy || Boolean(pending)} onClick={enterPoint}>{index != null ? 'Cập nhật tọa độ' : hasVacancies ? 'Thêm tọa độ P' + (nextSlot + 1) : 'Thêm tọa độ'}</button>
+    {(!separateMethods || points.length > 0) && <details open={index != null || initialMethod === 'MANUAL' || undefined}>
+      <summary>{separateMethods ? 'Danh sách điểm (' + points.length + ')' : 'Nhập tọa độ thủ công và xem danh sách điểm'}</summary>
+      {!separateMethods && manualFields}
       <ol>{points.map((point, position) => <li key={point.id}>
         <p>{onActivePointChange ? <button type="button" className="app-ui-button" aria-pressed={activePointId === point.id}
           onClick={() => onActivePointChange(point.id)}>P{slotForIndex(position) + 1}</button> : 'P' + (position + 1)} · {point.latitude}, {point.longitude} · {point.originPointId && point.source === 'DRAWN' ? 'Kế thừa từ AE' : fieldSource[point.source]}{point.accuracy != null ? ` · ±${Math.round(point.accuracy)} m` : ''}</p>
         {point.note && <small>{point.note}</small>}
         <div className="app-ui-actions">
-          <button type="button" className="app-ui-button" disabled={locked || busy || pending} onClick={() => collect(position)}>Đo lại</button>
+          {!manual && <button type="button" className="app-ui-button" disabled={locked || busy || pending} onClick={() => collect(position)}>Đo lại</button>}
           <button type="button" className="app-ui-button" disabled={locked || busy || pending} onClick={() => {
+            if (separateMethods) { setManual(true); setError('') }
             setIndex(position); setLongitude(String(point.longitude)); setLatitude(String(point.latitude)); setNote(point.note ?? '')
           }}>Chỉnh tọa độ</button>
           <button type="button" className="app-ui-button" disabled={locked || hasVacancies || busy || pending || position === 0 || index != null} onClick={() => move(position, -1)}>Lên</button>
@@ -258,7 +280,7 @@ export default function FieldBoundaryEditor({ name, points, onChange, onFinish, 
         <li key={position}><button type="button" className="app-ui-button" disabled={busy || pending} onClick={() => put(point, null)}>
           {label} · {point.latitude}, {point.longitude}
         </button></li>)}</ul></details>}
-    </details>
+    </details>}
     {error && <p role="alert">{error}</p>}
   </section>
 }

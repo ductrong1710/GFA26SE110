@@ -308,15 +308,7 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
     event.preventDefault()
     if (canSave) onSave(survey.farmReadOnly ? { ...saveGeometry, farm: null } : saveGeometry)
   }}>
-    {workspaceLayout && <>
-      <div><strong>Tiến độ thu thập tọa độ</strong><p>{points.length}/{aePoints.length || '—'} điểm</p></div>
-      <div><strong>Vị trí GPS hiện tại</strong>
-        <p>{gps ? gps.latitude.toFixed(6) + ', ' + gps.longitude.toFixed(6) : 'Chưa lấy vị trí'}</p>
-        {gps && <p>Độ chính xác GPS: ±{gps.accuracy?.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) ?? '—'} m</p>}
-        {gps?.accuracy >= 100 && <p role="alert">Độ chính xác GPS thấp. Hãy thử đo lại hoặc nhập tọa độ thủ công.</p>}
-      </div>
-
-    </>}
+    {workspaceLayout && <span>Đã xác nhận <strong>{points.length} điểm</strong> · AE có {aePoints.length} điểm</span>}
     {workspaceLayout && <div className="app-ui-actions">
       <button type="button" className="app-ui-button" disabled={pending || gpsBusy}
         onClick={() => shape.method ? setRestart(true) : restartMeasurement()}>Đo lại từ đầu</button>
@@ -354,7 +346,12 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
       showSourceNote={!workspaceLayout}
       activePointId={workspaceLayout && activeFocus?.side === 'measured' ? points.find((_, index) => slotForIndex(index) === activeFocus.index)?.id : undefined}
       onActivePointChange={workspaceLayout ? id => focusPoint(slotForIndex(points.findIndex(point => point.id === id))) : undefined}
-      {...(workspaceLayout ? { slotForIndex, nextSlot, onDeletePoint: deletePoint, locked: shape.confirmedOnSite,
+      gpsInfo={workspaceLayout ? <div><strong>Vị trí GPS hiện tại</strong>
+        <p>{gps ? gps.latitude.toFixed(6) + ', ' + gps.longitude.toFixed(6) : 'Chưa lấy vị trí'}</p>
+        {gps && <p>Độ chính xác GPS: ±{gps.accuracy?.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) ?? '—'} m</p>}
+        {gps?.accuracy >= 100 && <p role="alert">Độ chính xác GPS thấp. Hãy thử đo lại hoặc nhập tọa độ thủ công.</p>}
+      </div> : undefined}
+      {...(workspaceLayout ? { separateMethods: true, slotForIndex, nextSlot, onDeletePoint: deletePoint, locked: shape.confirmedOnSite,
         hasVacancies: vacantSlots.length > 0 } : {})}
       pendingPoint={pendingPoint?.point} replacementPointId={pendingPoint?.replacementPointId} onPendingChange={setPendingPoint}
       finishDisabled={workspaceLayout && !canFinish}
