@@ -790,6 +790,101 @@ Local chạy lại restore/Release build (0warning/error,85,80s),399unit và EF 
 **HARDWARE NOT VERIFIED.** Các giới hạn phần cứng/controller/rollout bên trên giữ nguyên. Roadmap dừng tại Phase14, không có Phase15. Lượt xác minh bổ sung chỉ cập nhật tài liệu, không commit/push/merge. Báo cáo đầy đủ tại workspace `docs/development/PHASE_14_POST_MERGE_VERIFICATION.md`, bằng chứng `.iot-phase14-final/`.
 
 
+## Dynamic Configuration — MF01 bàn giao MF02 ngày 15/12/2026
+
+Phần này thay thế hướng dẫn yêu cầu KTV mở wizard cho mỗi lần lắp đặt mới có khảo sát. Các API kỹ thuật và Quick Setup bên dưới vẫn phục vụ khởi tạo, bảo trì và đối soát. IMPLEMENTED chỉ xác nhận đã có mã trong phạm vi ghi rõ. PARTIAL là có một phần đường truyền. PENDING là phần tích hợp chưa thấy trong các phiên bản đã đọc. HARDWARE VERIFICATION REQUIRED cần thiết bị thật và biên bản thử.
+
+### IMPLEMENTED — Backend và giao diện MF01
+
+1. KTV được phân công xác nhận vị trí, chọn serial gateway, serial cảm biến cùng Zone và chân một lần. Pi phải thuộc cặp UAV và bộ thu đã cấp, đã liên kết đúng serial và có quyền hoạt động. Không tự chọn một Pi bất kỳ khi có nhiều ứng viên.
+2. PUT `/api/installation-jobs/{jobId}/field-work/reports/draft` lưu danh sách đấu nối hiện hành. Ví dụ tối giản cho một cặp dùng ID serial kho, không phải ID IoT.
+
+```json
+{"expectedRevision":7,"complete":false,"wiring":[{"gatewaySerialId":11,"sensorSerialId":21,"pin":"GPIO5"}]}
+```
+
+3. `InstallationFieldRepository.Reports.cs` và `.Automatic.cs` chuyển FieldWiring thành FieldClusterInput. `SaveClusterAsync` lưu InstallationGatewayConfiguration cho từng Sensor Gateway, gồm Farm, Zone, UAV, Pi, vị trí, danh sách sensor, signalPin và setupSensors. Backend kiểm tra BoardProfile, driver ACTIVE của SKU, chân, các kênh đo và phạm vi. Lỗi chuẩn bị từng gateway được tách bằng savepoint. Xem setupIssues theo gatewaySerialId. Sau khi khắc phục, PUT cùng route với `{"expectedRevision":8,"complete":false,"retryAutomaticSetup":true}` dùng lại bản đấu nối đã lưu.
+4. Khi có registration và capability thật phù hợp, `SaveDynamicSensorsCoreAsync` sinh SensorConfigurationRevision. Nếu ESP chưa báo capability, Pi nhận cấu hình cụm trước và gọi reconcile sau. Không tạo manifest, credential, ACK hay dữ liệu đo giả. GET `/api/installation-jobs/{jobId}/device-setup/{serialId}` cho biết trạng thái cụm, revision, lỗi và các bước đang chờ. BootstrapReady chỉ phản ánh khả năng đọc bootstrap đúng mapping.
+5. Cùng nội dung trong cùng bản lắp đặt được dùng lại. Khi đổi cảm biến, chuyển gateway hoặc đổi GPIO, cụm bị ảnh hưởng hết hiệu lực, các kênh không còn sử dụng được giải phóng. Khi thay thiết bị hỏng, xác nhận serial mới, vị trí và chân mới trước khi tạo lại cấu hình. Kiểm tra lại cả gateway nguồn và đích. Lịch sử vẫn còn nhưng snapshot cũ không chứng minh kết quả cho cấu hình mới. Kể cả khi byte firmware giống nhau, bản lắp đặt mới cần xác nhận lại sau khi cụm cũ hết hiệu lực.
+
+### Hai lớp cấu hình và ACK
+
+Dùng DeviceAuthentication với `X-Gateway-Code` và `X-Api-Key` của đúng thiết bị cho các API /api/device. Ví dụ bên dưới minh họa dữ liệu, bỏ lớp ApiResponse khi có. ID, serial, thời gian và chuỗi giữ chỗ phải lấy từ phản hồi thật. Không dùng hash minh họa để gửi ACK.
+
+| Lớp | Tải và xác nhận | Ý nghĩa |
+| --- | --- | --- |
+| InstallationGatewayConfiguration | GET `/api/device/installation-configurations`, POST `/api/device/installation-configurations/{configurationId}/acknowledge` với `{"version":3,"hash":"<cluster-sha256>"}` | Mỗi identity xác nhận đúng phiên bản cụm. Backend ghi uavGatewayAcknowledgedAt cho Pi và sensorGatewayAcknowledgedAt cho Sensor Gateway. Pi không thể xác nhận hộ ESP bằng credential Pi. |
+| SensorConfigurationRevision | GET `/api/device/gateways/{gatewayId}/sensor-configurations?afterId=0`, POST `/api/device/gateways/{gatewayId}/sensor-configurations/{configurationId}/ack` | Pi được liên kết chuyển kết quả áp dụng của ESP. SensorProvisioningReceipt ghi APPLIED hoặc ERROR cho revision, Sensor Gateway và Node cụ thể. Không thay thế ACK cụm. |
+
+Ví dụ một phần tử cấu hình cụm. ConfigVersion và ConfigHash ở lớp này là version và hash. configurationId trong InstallationTest là id của cụm.
+
+```json
+{
+  "id": 31, "jobId": 2, "version": 3, "hash": "<cluster-sha256>",
+  "configuration": {
+    "farmId": 1, "zoneId": 3, "mountedUavId": 4, "uavGatewaySerialId": 10, "uavGatewaySerial": "PI-01",
+    "sensorGatewaySerialId": 11, "sensorGatewaySerial": "SG-01", "sensorGatewaySku": "PILOT-SENSOR-GW-01",
+    "nodeCode": "MF01-SG-8", "latitude": 10.8784, "longitude": 106.6860, "wiringValidated": true,
+    "sensorBoardCode": "NODEMCU_V2_ESP12E",
+    "sensors": [{"setupId":41,"serialId":21,"serial":"DHT-01","sku":"PILOT-DHT11-01","driverCode":"DHT11",
+      "latitude":10.87841,"longitude":106.68601,"signalPin":"GPIO5",
+      "channels":[{"measurementCode":"air_temperature","channelCode":"mf01_21_air_temperature"},{"measurementCode":"air_humidity","channelCode":"mf01_21_air_humidity"}]}],
+    "setupSensors": [{"serialId":21,"pins":{"data":"5"},"channels":{"TEMPERATURE":"mf01_21_air_temperature","HUMIDITY":"mf01_21_air_humidity"},"samplingIntervalMs":60000,"configuration":{"enabled":true,"pin":5}}]
+  },
+  "savedAt":"2026-12-15T01:00:00Z","uavGatewayAcknowledgedAt":null,"sensorGatewayAcknowledgedAt":null,"requiresReview":false,"servicePlanId":null
+}
+```
+
+Lớp động có configurationId, jobId, version, payloadHash, payloadJson, status, errorCode, acknowledgedAt. ConfigVersion và ConfigHash của firmware là version và payloadHash riêng. Kiểm tra SHA-256 trên byte UTF-8 của chuỗi payloadJson nguyên gốc. Không parse rồi serialize lại để tính hash. Ví dụ nội dung **sau khi giải mã** payloadJson, trình bày lại cho dễ đọc.
+
+```json
+{
+  "schemaVersion":1,"measurementSchemaVersion":2,"farmId":1,"zoneId":3,
+  "sensorGatewayId":8,"sensorGatewayCode":"MF01-GW-11","sensorNodeId":9,"sensorNodeCode":"MF01-SG-8",
+  "boardType":"ESP8266","firmwareVersion":"1.1.0","manifestHash":"<manifest-sha256>",
+  "sensors":[{"serialId":21,"setupId":41,"serial":"DHT-01","driverId":6,"driverCode":"DHT11","driverVersion":"1.0.0",
+    "pins":{"data":"5"},"channels":{"TEMPERATURE":"mf01_21_air_temperature","HUMIDITY":"mf01_21_air_humidity"},
+    "samplingIntervalMs":60000,"configuration":{"enabled":true,"pin":5}}]
+}
+```
+
+Đối chiếu `InstallationConnectionContracts.cs`, `DynamicSensorContracts.cs`, `AutomaticWiring.cs` và fixture `tests/FarmMonitoring.IntegrationTests/Fixtures/esp8266-driver-manifest.json`. Dùng mapping do Backend trả về. Profile NodeMCU nêu trên dùng D1/GPIO5, D2/GPIO4, D5/GPIO14, D6/GPIO12, D7/GPIO13 cho DHT11 theo manifest mẫu. SOIL_MOISTURE dùng `"pins":{"adc":"A0"}`, pin cấu hình là chuỗi A0, kèm enabled, dryAdc, wetAdc, disconnectedLow và disconnectedHigh từ schema. Không trùng chân trong cùng gateway. Kiểm tra lại trên board thật trước khi đấu.
+
+### PARTIAL — Pi, bootstrap, truyền cục bộ và offline
+
+Đối chiếu mã tại `origin/pi` (18d7f5f) và `origin/ESP6288` (7f18f77). Các nhận xét dưới đây giới hạn ở hai phiên bản đó.
+
+- `gateway/backend/managed_setup.py` đọc GET `/api/device/gateways/{gatewayId}/installation-setup-targets`, publish PUT `/api/device/gateways/{gatewayId}/installation-jobs/{jobId}/sensor-bootstrap/{sensorGatewayId}`, POST `/api/device/gateways/{gatewayId}/installation-jobs/{jobId}/sensor-bootstrap/{serialId}/reconcile` với `{}` sau khi có capability. Phân biệt sensorGatewayId IoT với serialId kho. Khi 409, tải lại mapping và điều kiện hiện hành.
+- Quản trị viên có ManageDevices dùng GET `/api/sensor-nodes/{nodeId}/bootstrap`. GET `/api/installation-jobs/{jobId}/field-work/sensor-gateways/{serialId}/bootstrap` và POST `/api/installation-jobs/{jobId}/device-setup/{serialId}/prepare` vẫn chịu quyền hiện có. Đề xuất nhân sự kỹ thuật được cấp quyền thực hiện Quick Setup lần đầu hoặc sau đổi identity/secret. Không đưa secret vào log, bảng trạng thái hay tài liệu.
+- `gateway/backend/provisioning.py` kiểm tra đích và hash, trao đổi trực tiếp với ESP qua GET/PUT `/config` có nonce và X-Provisioning-Signature. Envelope PUT là `{"schemaVersion":1,"configurationId":52,"version":2,"payloadHash":"<revision-sha256>","payloadJson":"<chuỗi JSON nguyên gốc>"}`. ESP nhận qua Pi. Giới hạn envelope phía Pi 6144 byte có thể nhỏ hơn payload 65536 byte phía Backend.
+- `src/provisioning/ConfigurationManager.cpp` có kiểm tra cấu hình, lưu và phục hồi bản cục bộ. Pi chuyển kết quả qua outbox SQLite provisioning-ack. Ví dụ body cho revision 52 sau khi ESP thực sự áp dụng là `{"version":2,"payloadHash":"<revision-sha256>","sensorGatewayId":8,"sensorNodeId":9,"status":"APPLIED","errorCode":null}`. Nếu thất bại, gửi ERROR với mã thực tế như APPLY_FAILED. Không coi HTTP tải thành công là đã áp dụng.
+- Pi hiện yêu cầu offer online mới để tránh phát cấu hình bị thu hồi. Outbox ACK và lưu cấu hình trên ESP chưa bảo đảm chuyến bay mất mạng có thể cấp cấu hình mới. Cần thống nhất cơ chế tải trước, lưu an toàn, thời hạn, thu hồi và kiểm tra đúng target trước khi dùng offline.
+
+### InstallationTest — điều kiện và đồng bộ
+
+**IMPLEMENTED ở Backend.** KTV GET/POST `/api/installation-jobs/{jobId}/field-work/tests`, POST với executionId UUID và expectedRevision. Chỉ chuẩn bị bay MF01 sau khi xác nhận đủ vị trí, đấu nối khớp cấu hình cụm hợp lệ, Pi được khởi tạo và liên kết, có credential hoạt động và ACK đúng cụm. Giữ điều kiện quyền, trạng thái công việc, chuyến thực địa và khóa UAV. ESP có thể báo capability, nhận revision và ACK sau khi bắt đầu bay. Không áp dụng ngoại lệ này cho cấu hình cũ không có setupSensors hoặc luồng vụ mùa.
+
+Pi GET `/api/device/installation-tests` lấy attempt, executionId, snapshot.configurations, channels và requests. POST `/api/device/installation-tests/{attemptId}/events` theo trạng thái flight-start, flight-end, sync-start, records, sync-complete hoặc sync-failed. Ví dụ một bản ghi trong lô, chưa đủ để kết luận DHT11 đạt.
+
+```json
+{"executionId":"de6d9050-66ef-4c93-b248-7cd54d12a71b","action":"records","requestId":"569d952e-8118-451b-8076-d35cd7aaf9e6",
+ "records":[{"key":"k1","configurationId":31,"configurationHash":"<cluster-sha256>","serialId":21,"channelCode":"mf01_21_air_temperature","sampleKey":"s1","value":27.4,"measuredAt":"2026-12-15T01:15:00Z"}]}
+```
+
+Giữ executionId, requestId thật của lượt đồng bộ, khóa bản ghi ổn định khi gửi lại, cùng sampleKey cho các kênh của một mẫu. Lưu dữ liệu đến khi Backend trả receiptKeys. Đối chiếu đủ khóa khi sync-complete. KTV POST `/api/installation-jobs/{jobId}/field-work/tests/{attemptId}/retry` với requestId UUID khi trạng thái cho phép. Xem `InstallationTestContracts.cs` và `InstallationFieldRepository.Testing.cs`.
+
+**Công nhận đạt** cần cả ACK cụm của hai identity, APPLIED đúng Pi, ESP, Node, revision, version và hash hiện hành khớp đấu nối, dữ liệu đo thật hợp lệ đúng kênh, mẫu và thời gian, đồng bộ hoàn tất và đủ các điều kiện kiểm thử hiện hành. Đẩy ACK trước khi chốt đồng bộ. Synchronized riêng lẻ chưa xác nhận mọi cảm biến Passed. Không dùng kết quả đã hết hiệu lực cho nghiệm thu.
+
+### Việc Trọng cần thực hiện
+
+| Trạng thái | Công việc và bằng chứng cần bàn giao |
+| --- | --- |
+| PENDING | Chưa thấy client đầy đủ cho installation-configurations và installation-tests trong mã Pi đã đọc. Hoàn thiện tải cụm, ACK Pi, đường ACK cụm xác thực của ESP, thực thi attempt, gửi sự kiện, đồng bộ sau bay và retry không nhân bản. Không dùng credential Pi thay ESP. |
+| PARTIAL | Kiểm tra bật managed setup, tải, lưu, truyền offer, phát lại outbox khi nối mạng. Đối chiếu `gateway/sensors/collection.py`, `gateway/storage/migrations/003_offline_collection.sql` với snapshot và receiptKeys. Thử thu hồi cấu hình khi Pi mất mạng. |
+| PARTIAL | Kiểm tra firmware nhận cấu hình động, khởi tạo driver đúng serial và GPIO, lưu bền, phục hồi sau cắt nguồn, chỉ ACK sau áp dụng. Nhánh ESP có dhtSeen và soilSeen giới hạn một cảm biến mỗi loại. Cần hỗ trợ nhiều DHT11 khác chân hoặc công bố giới hạn tương ứng trước triển khai. |
+| PENDING | Tích hợp Pixhawk trong MF02 với vòng đời InstallationTest. Đối chiếu `gateway/missions/engine.py` và `gateway/missions/ground.py`, kiểm tra điều kiện an toàn, thời điểm bay thật, hủy và kết thúc chuyến. |
+| HARDWARE VERIFICATION REQUIRED | Xác minh model và revision ESP8266, model Raspberry Pi, BoardProfile, GPIO, điện áp A0, hiệu chuẩn đất, phiên bản firmware và manifest thực. Ghi bằng chứng Pi tải, ESP áp dụng, mất nguồn, đổi sensor, đổi chân, ACK sai bị từ chối, đo nhiều kênh và đồng bộ sau bay. Chưa xác nhận phần cứng hay chuyến bay thật. |
+
 ## One-click ESP8266 bootstrap
 IMPLEMENTED: Pi publish trusted credential hiện có qua device-authenticated PUT sensor-bootstrap; Admin GET bootstrap để Copy; ESP Preview/Save dùng DeviceSettings. Contract và cấu hình kho: [API](../api/API.md#esp8266-bootstrap-schemaversion-1). Luồng đầy đủ: [MF01](../business/MF01_BUSINESS_WORKFLOWS.md#one-click-esp8266-bootstrap--implemented-hardware-unverified).
 PENDING (người vận hành Pi/Backend): cấp AP profile thật, publish sau mọi rotation, persist/bảo vệ Data Protection key ring và volume bootstrap; không commit secrets. UNVERIFIED: AP/registration/signed ACK/measurement trên phần cứng thật và restart nhiều Backend instance. Không có quyền tự động cấp phát hoặc bỏ rental guard cho thiết bị chưa được lắp đặt. Cấu hình driver/GPIO tiếp tục theo signed runtime provisioning, không nằm trong bootstrap.

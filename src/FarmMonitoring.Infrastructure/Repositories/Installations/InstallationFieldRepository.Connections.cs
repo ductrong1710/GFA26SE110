@@ -29,7 +29,7 @@ public sealed partial class InstallationFieldRepository
     private async Task<ConnectionAsset[]> ConnectionAssetsAsync(Scope scope, Layout layout, DateTimeOffset now, CancellationToken ct)
     {
         var jobId = scope.Job.Id;
-        var allowFarm = CanConfigureFarm(scope) || scope.Admin && farmRentalTesting?.Enabled == true && scope.Expansion is null ||
+        var allowFarm = CanConfigureFarm(scope) || scope.Admin && (farmRentalTesting?.Enabled == true || scope.Pair is not null) && scope.Expansion is null ||
             await HasFarmFaultReplacementAsync(scope, null, ct);
         var reuse = scope.Expansion is not null || scope.Request.RentalSupplementId is not null || scope.Crop is not null;
         var retained = scope.Crop?.Plan.Items.Where(x => x.Before is not null &&
@@ -156,7 +156,7 @@ public sealed partial class InstallationFieldRepository
             input.Sensors.Select(x => x.SerialId).Distinct().Count() != input.Sensors.Length)
             throw new ValidationException("Cần serial và mã kênh hợp lệ.");
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         await FlightReservation.LockAsync(db, ct);
         var scope = await ScopeAsync(jobId, actor, true, ct);
         Require(scope, false, input.ExpectedRevision);
@@ -229,6 +229,8 @@ public sealed partial class InstallationFieldRepository
                      string.Equals(channel.Name, measurement, StringComparison.OrdinalIgnoreCase)))?.ChannelCode
                     ?? previousChannels[(x.SerialId, measurement.ToUpperInvariant())].FirstOrDefault()
                     ?? AutomaticChannelCode(x.SerialId, measurement))).ToArray();
+            if (input.SetupSensors is not null)
+                channels = channels.Select(c => c with { ChannelCode = c.ChannelCode.Replace('-', '_') }).ToArray();
             return (asset, channels: channels
                 .Select(c => c with { MeasurementCode = c.MeasurementCode.Trim(), ChannelCode = c.ChannelCode.Trim() })
                 .OrderBy(c => c.MeasurementCode, StringComparer.Ordinal).ToArray());
@@ -343,7 +345,7 @@ public sealed partial class InstallationFieldRepository
             existing.RevokedByUserId = actor;
         }
         if (previous is { SupersededAt: null }) previous.SupersededAt = now;
-        var previousSetupIds = previous is null ? [] : Read<FieldClusterConfiguration>(previous.PayloadJson).Sensors.Select(x => x.SetupId).ToArray();
+        var previousSetupIds = previous is null || tx is null ? [] : Read<FieldClusterConfiguration>(previous.PayloadJson).Sensors.Select(x => x.SetupId).ToArray();
         var chosenSetupIds = selections.Select(x => x.asset.Setup.Id).ToHashSet();
         foreach (var asset in assets.Where(x => !x.View.ExistingRental &&
                      (chosenSetupIds.Contains(x.Setup.Id) || previousSetupIds.Contains(x.Setup.Id))))
@@ -369,9 +371,9 @@ public sealed partial class InstallationFieldRepository
             PayloadJson = json, PayloadHash = hash, SavedByUserId = actor, SavedAt = now,
         };
         Configurations.Add(row);
-        scope.Job.Revision++;
+        if (tx is not null) scope.Job.Revision++;
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return ConfigurationView(row);
     }
 
@@ -386,7 +388,11 @@ public sealed partial class InstallationFieldRepository
                 (row.Registration.SensorGatewayId == gatewayId || row.Registration.UavGatewayId == gatewayId) &&
                 row.Registration.SensorGateway.IsActive && row.Registration.UavGateway.IsActive && row.Registration.SensorNode.IsActive &&
                 row.SensorGatewaySetup.ReleasedAt == null && row.UavGatewaySetup.ReleasedAt == null &&
-                (row.UavGatewaySetup.ZoneId != null || row.ServicePlanId != null || row.UavGatewaySetup.StockSerial.Report.JobId != row.JobId || allowFarm) &&
+                (row.UavGatewaySetup.ZoneId != null || row.ServicePlanId != null || row.UavGatewaySetup.StockSerial.Report.JobId != row.JobId || allowFarm ||
+                    row.UavGatewaySetup.FarmId == row.Job.InstallationRequest.FarmId &&
+                    row.Registration.UavGateway.SerialNumber == row.UavGatewaySetup.StockSerial.Device.DeviceCode &&
+                    Setups.Any(s => s.StockSerial.Report.JobId == row.JobId && s.ReleasedAt == null && s.UavId != null &&
+                        s.UavId == row.Registration.UavGateway.UavId && s.StockSerial.Device.DeviceCode == row.Registration.UavGateway.Uav!.SerialNumber)) &&
                 row.Registration.UavGateway.UavId != null && db.Uavs.Any(u => u.Id == row.Registration.UavGateway.UavId && u.IsActive) &&
                 (row.ServicePlanId != null ? row.ServicePlan!.InstalledAt != null && row.ServicePlan.Job.Status != ServiceJobStatus.CLOSED &&
                     (row.ServicePlan.Status == ServicePlanStatus.APPROVED || row.ServicePlan.Status == ServicePlanStatus.EXECUTED)

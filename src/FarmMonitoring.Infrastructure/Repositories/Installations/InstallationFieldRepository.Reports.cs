@@ -74,7 +74,8 @@ public sealed partial class InstallationFieldRepository
                 return ("Thiết bị chưa đủ hoặc chưa đạt kiểm tra tại chỗ.", "devices");
             return (null, null);
         }
-        if (attempt is null && !layout.Lines.Any(line => line.ZoneId is null))
+        if (attempt is null && !layout.Lines.Any(line => line.ZoneId is null) &&
+            !devices.Any(d => d.DeploymentRole == "SENSOR" && d.DriverCode is not null && d.PositionConfirmed && layout.Survey is not null))
             return Complete(layout, devices, actual) ? (null, null) : ("Thiết bị chưa đủ hoặc chưa đạt kiểm tra tại chỗ.", "devices");
         if (layout.Lines.Length == 0 || layout.Survey is not null && actual?.CompleteFor(layout.Zones.Select(zone => zone.Id)) != true ||
             layout.Lines.Any(line => devices.Count(device => device.LineId == line.Id && device.TypeId == line.TypeId &&
@@ -156,11 +157,21 @@ public sealed partial class InstallationFieldRepository
             throw new ValidationException("Ghi chú và nguyên nhân tối đa 4.000 ký tự.");
         var images = Images(input.Images);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (submit) await FlightReservation.LockAsync(db, ct);
+        if ((input.Wiring is not null || input.RetryAutomaticSetup) && !submit)
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7040501)", ct);
+        if (submit || input.Wiring is not null || input.RetryAutomaticSetup) await FlightReservation.LockAsync(db, ct);
         var scope = await ScopeAsync(jobId, actor, true, ct);
         Require(scope, false, input.ExpectedRevision);
         var job = scope.Job;
         var trip = await LatestTripAsync(jobId, ct);
+        if (input.RetryAutomaticSetup)
+        {
+            if (submit || !scope.Technician || job.Status != InstallationJobStatus.IN_PROGRESS ||
+                Draft(trip.ReportDraftJson) is not { Report.Wiring.Length: > 0 } saved)
+                throw new ConflictException("Chưa có đấu nối được lưu để chuẩn bị cấu hình.");
+            input = saved.Report with { ExpectedRevision = job.Revision, RetryAutomaticSetup = false };
+            images = Images(input.Images);
+        }
         var revision = await db.InstallationReports.Where(x => x.JobId == jobId).MaxAsync(x => (int?)x.Revision, ct) ?? 0;
         if (trip.InstallationStartedAt is null || (trip.InstallationCompletedAt is not null && job.Status != InstallationJobStatus.REWORK))
             throw new ConflictException("Chưa đến bước lập báo cáo hoặc báo cáo đã gửi.");
@@ -191,7 +202,10 @@ public sealed partial class InstallationFieldRepository
         var verification = checks.Length == 0 ? null : SurveyVerification.View(checks, results, actual, layout.Survey);
         if (layout.Survey is not null) layout = WithActualGeometry(layout, actual);
         ValidateCropActions(layout, normalized.CropActions);
-        var wiring = input.Wiring ?? draft?.Report.Wiring;
+        var wiring = input.Wiring ?? draft?.Report.Wiring ?? latest?.Wiring;
+        if (submit && input.Wiring is not null && (input.Wiring.Any(w => w is null) || !input.Wiring.OrderBy(x => x.SensorSerialId)
+            .SequenceEqual((draft?.Report.Wiring ?? latest?.Wiring ?? []).OrderBy(x => x.SensorSerialId))))
+            throw new ConflictException("Lưu đấu nối và kiểm thử lại trước khi gửi báo cáo.");
         normalized = normalized with { Wiring = wiring };
         if (wiring is not null && (input.Wiring is not null || submit))
         {
@@ -279,9 +293,17 @@ public sealed partial class InstallationFieldRepository
             await WorkflowNotifications.AddForRoleAsync(db, RoleNames.FarmAdministrator, "Có báo cáo lắp đặt cần xử lý",
                 $"Nhiệm vụ #{jobId} đã gửi báo cáo chuyến {trip.Number}.", now, ct);
         }
-        else trip.ReportDraftJson = Write(new StoredFieldReportDraft(normalized, actual, results));
+        else trip.ReportDraftJson = Write(new StoredFieldReportDraft(normalized, actual, results, draft?.SetupIssues));
         job.Revision++;
         await db.SaveChangesAsync(ct);
+        if (!submit && input.Wiring is not null && scope.Crop is null && layout.Survey is not null &&
+            scope.Technician && job.Status == InstallationJobStatus.IN_PROGRESS)
+        {
+            var issues = await PrepareWiringAsync(jobId, actor, job.Revision, input.Wiring, now, ct);
+            var current = await Trips.SingleAsync(x => x.Id == trip.Id, ct);
+            current.ReportDraftJson = Write(new StoredFieldReportDraft(normalized, actual, results, issues));
+            await db.SaveChangesAsync(ct);
+        }
         await transaction.CommitAsync(ct);
     }
 

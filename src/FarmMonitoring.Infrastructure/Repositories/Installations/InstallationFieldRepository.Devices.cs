@@ -70,6 +70,8 @@ public sealed partial class InstallationFieldRepository
             input.Kind != "sensor" && (input.UavGatewayId.HasValue || input.SensorGatewayId.HasValue))
             throw new ValidationException("Liên kết Sensor Gateway chỉ được gửi cùng cấu hình SensorNode và cần đủ cả UAV Gateway lẫn Sensor Gateway.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (input.Kind is "gateway" or "uav")
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7040501)", ct);
         await FlightReservation.LockAsync(db, ct);
         var scope = await ScopeAsync(jobId, actor, true, ct);
         Require(scope, false, input.ExpectedRevision);
@@ -131,6 +133,10 @@ public sealed partial class InstallationFieldRepository
         if (farm && !CanConfigureFarm(scope) && !await HasFarmFaultReplacementAsync(scope, serialId, ct))
             throw new ConflictException("Chưa hỗ trợ xác nhận cấu hình và liên kết serial thiết bị cấp Farm.");
         var mountedGateway = farm && line.DeploymentRole == "UAV_GATEWAY";
+        if (farm && scope.Pair is { } pair && (mountedGateway
+            ? serial.Device.DeviceCode != pair.PiSerial || hardware != pair.PiCode
+            : serial.Device.DeviceCode != pair.UavSerial || hardware != pair.UavCode))
+            throw new ConflictException("Thiết bị không khớp cặp UAV và Raspberry Pi đã đăng ký cho serial cấp phát.");
         if (farm && (line.DeploymentRole, input.Kind) is not (("UAV", "uav") or ("UAV_GATEWAY", "gateway")) ||
             line.DeploymentRole == "SENSOR_GATEWAY" && input.Kind != "gateway" ||
             line.DeploymentRole == "SENSOR" && input.Kind != "sensor")
@@ -194,6 +200,15 @@ public sealed partial class InstallationFieldRepository
             Setups.Add(setup);
             scope.Job.Revision++;
             await db.SaveChangesAsync(ct);
+            if (input.Kind is "gateway" or "uav" && scope.Technician && scope.Crop is null && layout.Survey is not null &&
+                scope.Job.Status == InstallationJobStatus.IN_PROGRESS && Draft(trip.ReportDraftJson) is { Report.Wiring.Length: > 0 } draft &&
+                (farm || draft.Report.Wiring.Any(w => w.GatewaySerialId == serialId)))
+            {
+                var issues = await PrepareWiringAsync(jobId, actor, scope.Job.Revision, draft.Report.Wiring, now, ct);
+                var current = await Trips.SingleAsync(t => t.Id == trip.Id, ct);
+                current.ReportDraftJson = Write(draft with { SetupIssues = issues });
+                await db.SaveChangesAsync(ct);
+            }
             await transaction.CommitAsync(ct);
         }
         catch (DbUpdateException error) when (error.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
@@ -427,6 +442,11 @@ public sealed partial class InstallationFieldRepository
             }
             var boundary = line?.ZoneId is int zoneId ? layout.Zones.Single(x => x.Id == zoneId).Boundary : null;
             var positionConfirmed = setup is not null && line is not null;
+            if (!positionConfirmed && line is { ZoneId: null } && scope.Pair is { } pair)
+            {
+                if (line.DeploymentRole == "UAV" && serial.Device.DeviceCode == pair.UavSerial) hardware = pair.UavCode;
+                if (line.DeploymentRole == "UAV_GATEWAY" && serial.Device.DeviceCode == pair.PiSerial) hardware = pair.PiCode;
+            }
             var passed = positionConfirmed && setup is { FunctionalCheck: true, Latitude: decimal lat, Longitude: decimal lng } &&
                 connected && boundary != null && BoundaryGeometry.Covers(boundary, lat, lng);
             result.Add(new(serial.Id, serial.LineKey, line?.ZoneId, type.Id, type.Sku, type.Title,
@@ -487,6 +507,19 @@ public sealed partial class InstallationFieldRepository
         }
         var setup = await Setups.Include(x => x.Channels).SingleOrDefaultAsync(x => x.StockSerialId == serialId && x.ReleasedAt == null, ct);
         if (setup is not null) await ReleaseSetupAsync(setup, jobId, now, ct);
+        if (Draft(trip.ReportDraftJson) is { Report.Wiring: { } wiring } draft &&
+            wiring.Any(w => w.SensorSerialId == serialId || w.GatewaySerialId == serialId))
+        {
+            // The spare must have its own confirmed position before it can enter the new configuration.
+            var remaining = wiring.Where(w => w.SensorSerialId != serialId && w.GatewaySerialId != serialId).ToArray();
+            trip.ReportDraftJson = Write(draft with { Report = draft.Report with { Wiring = remaining }, SetupIssues = null });
+            foreach (var row in await Configurations.Where(x => x.JobId == jobId && x.SupersededAt == null).ToArrayAsync(ct))
+            {
+                var cluster = ConfigurationView(row).Configuration;
+                if (cluster.SensorGatewaySerialId == serialId || cluster.Sensors.Any(s => s.SerialId == serialId))
+                    row.SupersededAt = now;
+            }
+        }
         Faults.Add(new InstallationDeviceFault
         {
             TripId = trip.Id, StockSerialId = serial.Id, ReplacementStockSerialId = replacementSerialId,

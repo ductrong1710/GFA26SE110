@@ -22,7 +22,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
     private DbSet<InstallationDeviceFault> Faults => db.Set<InstallationDeviceFault>();
 
     private sealed record Scope(InstallationJob Job, InstallationRequest Request, bool Technician, bool Admin,
-        RentalZoneExpansion? Expansion = null, CropConversionInstallation.Work? Crop = null);
+        RentalZoneExpansion? Expansion = null, CropConversionInstallation.Work? Crop = null, FarmPair? Pair = null);
+    private sealed record FarmPair(string PiSerial, string PiCode, string UavSerial, string UavCode);
     private sealed record Line(int Id, int? ZoneId, int TypeId, int Quantity, string[] Measurements, string Name, string? Sku, string? DeploymentRole = null, int? PublicContentId = null);
     private sealed record Layout(Line[] Lines, FieldZone[] Zones, BoundaryPolygon? Farm, InstallationSurveyGeometry? Survey = null,
         SurveyCheck[]? Checks = null, CropConversionInstallation.Work? Crop = null);
@@ -54,7 +55,21 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
         var crop = request.CropConversionEstimateId.HasValue ? await CropConversionInstallation.LoadAsync(db, request, ct) : null;
         if (write && crop is not null && !returning)
             CropConversionInstallation.RequireReady(crop, clock.GetUtcNow());
-        return new(job, request, technician, admin, expansion, crop);
+        FarmPair? pair = null;
+        if (expansion is null && crop is null && request.RentalSupplementId is null &&
+            request.Proposal?.ApprovedRentalFarmJson is not null)
+        {
+            var lines = request.Proposal.Lines.Where(l => l.EquipmentScope == "FARM").Select(l => l.Id).ToArray();
+            var issued = ApprovedSerials(jobId).Where(s => s.ProposalLineId.HasValue && lines.Contains(s.ProposalLineId.Value)
+                && s.ReleasedAt == null && s.FieldUnavailableAt == null && s.Device.Status == InventoryDeviceStatus.Issued)
+                .Select(s => s.Device.DeviceCode);
+            var pairs = await db.Gateways.AsNoTracking().Where(g => g.IsActive && g.GatewayType == "UAV_GATEWAY" &&
+                g.Uav != null && g.Uav.IsActive && g.SerialNumber != null && g.Uav.SerialNumber != null &&
+                issued.Contains(g.SerialNumber) && issued.Contains(g.Uav.SerialNumber) && g.SerialNumber != g.Uav.SerialNumber)
+                .Select(g => new FarmPair(g.SerialNumber!, g.Code, g.Uav!.SerialNumber!, g.Uav.Code)).Take(2).ToArrayAsync(ct);
+            if (pairs.Length == 1) pair = pairs[0];
+        }
+        return new(job, request, technician, admin, expansion, crop, pair);
     }
 
     private static void Require(Scope scope, bool admin, int revision)
@@ -303,11 +318,11 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             remote is null ? null : remote.OtherIssue ? devices.Where(IsMain).Select(x => x.SerialId).ToArray() : remote.AffectedSerialIds,
             required, actual, layout.Survey, verification, CanConfigureFarm(scope), readiness, stockReturns, retained,
             layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages,
-            draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary);
+            draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary, draft?.SetupIssues);
     }
 
     private bool CanConfigureFarm(Scope scope) =>
-        scope.Technician && scope.Expansion is null && farmRentalTesting?.Enabled == true;
+        scope.Technician && scope.Expansion is null && (farmRentalTesting?.Enabled == true || scope.Pair is not null);
 
     private Task<bool> HasFarmFaultReplacementAsync(Scope scope, int? serialId, CancellationToken ct)
     {

@@ -249,6 +249,30 @@ public sealed class DynamicSensorConfigurationTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, (await tech.PutAsJsonAsync(path, input with { MeasurementSchemaVersion = 3 })).StatusCode);
     }
     [Fact]
+    public async Task Generated_wiring_reuses_the_published_driver_and_only_versions_pin_changes()
+    {
+        var f = await Seed();
+        using var tech = await Login("phase9-tech@example.com");
+        var path = Path(f.Job, f.GatewaySerial);
+        var catalog = await Data(await tech.GetAsync(path));
+        var definition = catalog.GetProperty("sensors").EnumerateArray()
+            .Single(s => s.GetProperty("serialId").GetInt32() == f.SensorSerial).GetProperty("definition");
+        async Task<JsonElement> Save(string pin, int version)
+        {
+            var view = await Data(await tech.GetAsync(path));
+            var sensor = AutomaticWiring.Sensor(new(f.GatewaySerial, f.SensorSerial, pin), definition);
+            return await Data(await tech.PutAsJsonAsync(path, new SaveDynamicSensors(
+                view.GetProperty("jobRevision").GetInt32(), version, [sensor], 2)));
+        }
+        var first = await Save("GPIO4", 0);
+        var same = await Save("GPIO4", 1);
+        Assert.Equal(first.GetProperty("id").GetInt32(), same.GetProperty("id").GetInt32());
+        var changed = await Save("GPIO5", 1);
+        Assert.Equal(2, changed.GetProperty("version").GetInt32());
+        Assert.NotEqual(first.GetProperty("payloadHash").GetString(), changed.GetProperty("payloadHash").GetString());
+    }
+
+    [Fact]
     public async Task Provisioning_requires_device_identity_current_revision_and_idempotent_verified_ack()
     {
         var f = await Seed(); using var tech = await Login("phase9-tech@example.com");

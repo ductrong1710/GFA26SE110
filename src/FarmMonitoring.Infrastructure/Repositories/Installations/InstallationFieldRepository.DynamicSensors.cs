@@ -90,14 +90,15 @@ public sealed partial class InstallationFieldRepository
             input.Sensors.Select(x => x.SerialId).Distinct().Count() != input.Sensors.Length || input.ExpectedConfigurationVersion < 0 ||
             input.MeasurementSchemaVersion is not (null or 1 or 2))
             throw new ValidationException("Chọn 1–20 serial khác nhau và phiên bản hợp lệ.");
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         // Same order as inventory changes: catalog, flight reservations, then job/user.
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7040501)", ct);
         await FlightReservation.LockAsync(db, ct);
         var scope = await ScopeAsync(jobId, actor, true, ct);
         if (!scope.Technician) throw AccessDeniedException.OutsideScope();
         await RequireInstallationAsync(jobId, ct);
-        await RequireNoTestInProgressAsync(jobId, ct);
+        // Only the authenticated Pi reconciling the locked setup may materialize it during flight.
+        if (setupHash is null) await RequireNoTestInProgressAsync(jobId, ct);
         if (setupHash is not null && (scope.Job.Status != InstallationJobStatus.IN_PROGRESS || !await Configurations.AnyAsync(x => x.JobId == jobId &&
             x.SensorGatewaySetup.StockSerialId == serialId && x.SupersededAt == null && x.PayloadHash == setupHash &&
             x.SavedByUserId == actor && x.HardwareInvalidatedAt == null, ct)))
@@ -124,6 +125,8 @@ public sealed partial class InstallationFieldRepository
                 inputSensor.SamplingIntervalMs, inputSensor.Configuration));
         }
         var otherHeads = await db.Set<SensorConfigurationRevision>().AsNoTracking().Where(x => x.JobId == jobId &&
+            !Configurations.Any(c => c.JobId == jobId && c.SensorGatewaySetupId == x.SensorGatewaySetupId &&
+                c.SupersededAt != null && c.SupersededAt > x.SavedAt) &&
             x.SensorGatewaySetupId != context.GatewaySetup.Id && Setups.Any(setup => setup.Id == x.SensorGatewaySetupId && setup.ReleasedAt == null) &&
             !db.Set<SensorConfigurationRevision>().Any(newer =>
                 newer.JobId == x.JobId && newer.SensorGatewaySetupId == x.SensorGatewaySetupId && newer.Version > x.Version))
@@ -138,16 +141,23 @@ public sealed partial class InstallationFieldRepository
         var hash = DynamicSensorRules.Hash(json);
         var latest = await db.Set<SensorConfigurationRevision>().Where(x => x.JobId == jobId && x.SensorGatewaySetupId == context.GatewaySetup.Id)
             .OrderByDescending(x => x.Version).FirstOrDefaultAsync(ct);
-        if (latest is not null && latest.PayloadHash == hash && latest.SavedByUserId == actor &&
+        // GPS-only changes can produce identical firmware bytes under a new installation snapshot.
+        // A superseded snapshot's receipt cannot certify that new installation.
+        var reusable = latest is not null && latest.PayloadHash == hash && (setupHash is null ||
+            !await Configurations.AnyAsync(c => c.JobId == jobId && c.SensorGatewaySetupId == context.GatewaySetup.Id &&
+                c.SupersededAt == null && c.SavedAt > latest.SavedAt, ct));
+        if (reusable && latest is not null && latest.SavedByUserId == actor &&
             input.ExpectedConfigurationVersion == latest.Version - 1) return DynamicView(latest);
         Require(scope, false, input.ExpectedRevision);
         if (input.ExpectedConfigurationVersion != (latest?.Version ?? 0)) throw new ConflictException("Cấu hình đã thay đổi. Tải lại phiên bản hiện hành.");
-        if (latest?.PayloadHash == hash) return DynamicView(latest);
+        if (reusable) return DynamicView(latest!);
         var row = new SensorConfigurationRevision { JobId = jobId, SensorGatewaySetupId = context.GatewaySetup.Id,
             SensorNodeId = registration.SensorNodeId, Version = (latest?.Version ?? 0) + 1, PayloadJson = json,
             PayloadHash = hash, SavedByUserId = actor, SavedAt = now };
-        db.Add(row); scope.Job.Revision++;
-        await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
+        db.Add(row);
+        if (tx is not null) scope.Job.Revision++;
+        await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return DynamicView(row);
     }
 }

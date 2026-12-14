@@ -110,17 +110,29 @@ public sealed partial class InstallationFieldRepository
             setup?.Latitude is null || setup.ZoneId is null ? "Chưa xác nhận vị trí ESP8266." :
             pi.Length == 0 ? "Chưa có Raspberry Pi đủ điều kiện. Quản trị viên cần liên kết Pi và xác nhận bộ thu cấp nông trại." : null;
         try { await RequireInstallationAsync(jobId, ct); } catch (ConflictException e) { blocked ??= e.Message; }
-        var currentApplied = receipt?.Status == "APPLIED" && dynamic is not null && config is not null &&
-            dynamic.SavedAt >= config.SavedAt && reg is not null &&
-            await ProvisioningCurrentAsync(dynamic, reg.UavGatewayId, now, ct);
+        if (pi.Length == 1 && !await db.Set<GatewayCredential>().AnyAsync(c => c.IsActive && c.RevokedAt == null &&
+            Setups.Any(s => s.StockSerialId == pi[0].SerialId && s.ReleasedAt == null && s.GatewayId == c.GatewayId), ct))
+            blocked ??= "Raspberry Pi chưa có credential hoạt động. Liên hệ quản trị viên khởi tạo thiết bị.";
+        var currentDynamic = dynamic is not null && config is not null && dynamic.SavedAt >= config.SavedAt &&
+            reg is not null && await ProvisioningCurrentAsync(dynamic, reg.UavGatewayId, now, ct) &&
+            (ConfigurationView(config).Configuration.SetupSensors is not { } desired ||
+                AutomaticWiring.SameIntent(desired, DynamicView(dynamic).Configuration));
+        if (!currentDynamic) receipt = null;
+        var currentApplied = receipt?.Status == "APPLIED";
         var checks = new List<DeviceSetupCheck>
         {
+            new("revision", "Cấu hình động", currentDynamic ? "SUCCESS" : "WAITING",
+                currentDynamic ? $"Phiên bản {dynamic!.Version}" : "Chờ Pi đồng bộ khả năng hỗ trợ của ESP8266."),
             new("identity", "Liên kết Gateway và Sensor Node", reg is null ? "ACTION_REQUIRED" : "SUCCESS", reg is null ? "Lưu và chuẩn bị cấu hình để tạo liên kết." : null),
             new("pi", "Raspberry Pi kết nối Backend", reg?.UavGateway.LastSeenAt is DateTimeOffset seen && seen <= now && seen > now.AddMinutes(-2) ? "SUCCESS" : "WAITING", "Dựa trên heartbeat gần nhất.", reg?.UavGateway.LastSeenAt),
             new("capability", "Đăng ký, xác thực và capability ESP8266", report is not null && report.LastReportedAt <= now && report.LastReportedAt > now.AddMinutes(-2) ? "SUCCESS" : "WAITING", report is null ? "Chờ ESP kết nối và báo capability thật." : "Capability không thay thế ACK cấu hình.", report?.LastReportedAt),
             new("configuration", "ESP8266 áp dụng cấu hình", currentApplied ? "SUCCESS" : receipt?.Status == "ERROR" ? "ERROR" : "WAITING", receipt?.ErrorCode, receipt?.AcknowledgedAt),
             new("readings", "Kết quả đo từng cảm biến", "ACTION_REQUIRED", "Chuyển sang Kiểm thử lắp đặt để chạy kiểm thử và xem kết quả đo có xác thực; lưu cấu hình không phải kết quả đo.")
         };
+        if (config is not null && reg is not null && config.SensorGatewayAcknowledgedAt is null &&
+            !await db.GatewayCredentials.AnyAsync(c => c.GatewayId == reg.SensorGatewayId && c.IsActive && c.RevokedAt == null, ct))
+            checks.Add(new("credential", "Xác thực Sensor Gateway", "ACTION_REQUIRED",
+                "Sensor Gateway thiếu credential để xác nhận cấu hình cụm. Liên hệ quản trị viên khởi tạo thiết bị."));
         if (config is not null)
         {
             var test = (await TestsAsync(jobId, actor, now, ct)).FirstOrDefault(x => x.ResultCurrent == true && x.FromCurrentTrip == true);

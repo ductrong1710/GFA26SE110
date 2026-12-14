@@ -18,8 +18,10 @@ public sealed record CropFieldRequirement(int SetupId, string Action, string Ser
 public sealed record FieldWiring(int GatewaySerialId, int SensorSerialId, string Pin);
 public sealed record FieldReportInput(int ExpectedRevision, bool Complete, string? Notes, string? Reason,
     DateTimeOffset? ProposedReturnVisitAt, EvidenceImageData[]? Images, InstallationGeometryInput? Geometry = null,
-    VerificationInput[]? Verification = null, CropFieldAction[]? CropActions = null, FieldWiring[]? Wiring = null);
-public sealed record StoredFieldReportDraft(FieldReportInput Report, InstallationGeometry? Geometry, VerificationResult[]? Verification = null);
+    VerificationInput[]? Verification = null, CropFieldAction[]? CropActions = null, FieldWiring[]? Wiring = null,
+    bool RetryAutomaticSetup = false);
+public sealed record StoredFieldReportDraft(FieldReportInput Report, InstallationGeometry? Geometry, VerificationResult[]? Verification = null,
+    Dictionary<int, string>? SetupIssues = null);
 public sealed record FieldDecision(int ExpectedRevision, int ReportId, bool Accept, string? Reason);
 public sealed record FieldTripView(int Id, int Number, InstallationTripPlan Plan, DateTimeOffset? DepartedAt, DateTimeOffset? ArrivedAt,
     DateTimeOffset? InstallationStartedAt, DateTimeOffset? InstallationCompletedAt, DateTimeOffset? ReturnStartedAt, DateTimeOffset? ReturnedAt);
@@ -54,7 +56,7 @@ public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bo
     FieldStockReturnCandidate[]? StockReturns = null, int StockRetainedAtFarm = 0, CropFieldRequirement[]? CropRequirements = null,
     FieldStockReturnCandidate[]? CropWarehouseReturns = null, bool CanReturnFromException = false,
     FieldShortage[]? SupplementScope = null, FieldWiring[]? Wiring = null, FieldStockReturnCandidate[]? WarehousePending = null,
-    FieldStockSummary? StockSummary = null);
+    FieldStockSummary? StockSummary = null, Dictionary<int, string>? SetupIssues = null);
 public sealed record FieldReportDetail(FieldReportView Report, FieldTripView Trip, IReadOnlyList<FieldZone> Zones,
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<FieldDevice> Devices, IReadOnlyList<FieldFaultView> Faults,
     EvidenceImageData[] Images, EvidenceImageData[] ArrivalImages, BoundaryPolygon? FarmBoundary = null,
