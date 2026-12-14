@@ -68,6 +68,7 @@ const applicationPages = {
   'system/contract-terms': <RentalContractSettings />,
   'installation-reports': <InstallationReportsAdminPage />,
   'installation-reports/:jobId/:reportId': <InstallationReportAdminDetailPage />,
+  'installation-jobs/:jobId/devices/placement': <InstallationWorkspacePage devicePlacement />,
   'installation-jobs/:jobId/devices/:serialId/placement': <InstallationWorkspacePage devicePlacement />,
   'installation-acceptances': <InstallationAcceptanceAdminListPage />,
   'installation-acceptances/:jobId': <InstallationAcceptancePage adminList />,

@@ -114,6 +114,10 @@ export function InstallationJobDetailPage() {
 
 export function InstallationWorkspacePage({ devicePlacement = false }) {
   const { jobId, serialId } = useParams()
+  const [params] = useSearchParams()
+  const zonePlacement = devicePlacement && !serialId
+  const zone = zonePlacement && params.get('zone')
+  const overview = '?work=devices' + (zone ? '&zone=' + encodeURIComponent(zone) : '')
   const { can, user } = useAuth()
   const valid = /^[1-9]\d*$/.test(jobId ?? '') && Number(jobId) <= 2147483647
   const query = useApiQuery('installation-workspace:' + jobId,
@@ -124,15 +128,15 @@ export function InstallationWorkspacePage({ devicePlacement = false }) {
     <ApiState vietnamese loading={query.loading} error={query.error ??
       (!valid ? { message: 'Mã công việc lắp đặt không hợp lệ.' } : null)} reload={valid ? query.reload : undefined} />
     {job && (allowed ? <InstallationFieldWork key={user.id + ':' + jobId + ':' + (serialId ?? '')} job={job} workspace={!devicePlacement}
-      placementSerialId={devicePlacement ? serialId : undefined}
-      placementDraftKey={devicePlacement ? JSON.stringify([user.id, jobId, serialId]) : undefined} />
+      zonePlacement={zonePlacement} placementSerialId={devicePlacement ? serialId : undefined}
+      placementDraftKey={devicePlacement && serialId ? JSON.stringify([user.id, jobId, serialId]) : undefined} />
       : <p role="alert">Không có quyền làm việc trên nhiệm vụ này.</p>)}
   </>
   return <div className="app-ui">
     <Breadcrumb parents={[
       { to: jobRoute, label: 'Công việc lắp đặt' },
-      { to: jobRoute + '/' + jobId + (devicePlacement ? '?work=devices' : ''), label: 'Chi tiết yêu cầu #' + jobId },
-    ]} current={devicePlacement ? 'Xác nhận vị trí lắp đặt' : 'Thực địa'} />
+      { to: jobRoute + '/' + jobId + (devicePlacement ? overview : ''), label: 'Chi tiết yêu cầu #' + jobId },
+    ]} current={zonePlacement ? 'Xác nhận vị trí lắp đặt thiết bị' : devicePlacement ? 'Xác nhận vị trí lắp đặt' : 'Thực địa'} />
     {devicePlacement ? content : <SectionCard className="installation-workspace-card" aria-label="Thực địa">{content}</SectionCard>}
   </div>
 }

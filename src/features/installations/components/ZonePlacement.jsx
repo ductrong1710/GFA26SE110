@@ -12,8 +12,7 @@ const label = device => device.name + ' · ' + device.serial
 const option = device => <option key={device.serialId} value={device.serialId}>{label(device)}</option>
 const confirmed = shape => shape?.confirmedOnSite ? shape.boundary : null
 
-export default function ZonePlacement({ view, pending, workspaceLink, ...actions }) {
-  const [scope, setScope] = useState('')
+export default function ZonePlacement({ view, pending, workspaceLink, scope, setScope, ...actions }) {
   const actual = view.actualGeometry
   const farmBoundary = confirmed(actual?.farm) ??
     (view.surveyGeometry?.farmReadOnly && actual?.farm?.method === 'OFFICIAL' ? actual.farm.boundary : null)
@@ -23,7 +22,7 @@ export default function ZonePlacement({ view, pending, workspaceLink, ...actions
   const zone = zones.find(row => String(row.id) === scope) ?? zones[0]
   const devices = view.devices.filter(row => row.zoneId === zone.id && row.lineId != null &&
     ['SENSOR', 'SENSOR_GATEWAY'].includes(row.deploymentRole))
-  return <SectionCard className="installation-overview zone-placement" title="Xác nhận thiết bị"
+  return <SectionCard className="installation-overview zone-placement" title="Xác nhận vị trí lắp đặt thiết bị"
     actions={<><Link className={button} to={workspaceLink + '?zone=' + zone.id}>Xem ranh giới</Link>
     <label className="installation-workspace-scope">Khu vực
       <select disabled={pending} value={zone.id} onChange={event => setScope(event.target.value)}>

@@ -45,7 +45,7 @@ function farmMapUrl(job, survey, plan) {
   return query && 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query)
 }
 
-export default function InstallationFieldWork({ job, onChanged, defaultWork = 'progress', progressOnly = false, showTravel = false, showChecklist = false, workspace = false, placementSerialId, placementDraftKey }) {
+export default function InstallationFieldWork({ job, onChanged, defaultWork = 'progress', progressOnly = false, showTravel = false, showChecklist = false, workspace = false, zonePlacement = false, placementSerialId, placementDraftKey }) {
   const path = '/api/installation-jobs/' + job.id + '/field-work'
   const jobLink = '/app/installation-jobs/' + job.id
   const devicesLink = jobLink + '?work=devices'
@@ -56,7 +56,6 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [reportId, setReportId] = useState(null)
-  const [selectedZone, setSelectedZone] = useState('')
   const [faultZone, setFaultZone] = useState('')
   const [remediation, setRemediation] = useState(null)
   const [remediationSaved, setRemediationSaved] = useState(false)
@@ -65,6 +64,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const [connectionMessage, setConnectionMessage] = useState('')
   const [returnResult, setReturnResult] = useState(null)
   const [params, setParams] = useSearchParams()
+  const [overviewZone, setSelectedZone] = useState(() => params.get('zone') ?? '')
   const [workspaceScope, setWorkspaceScope] = useState('')
   const [checklistTarget, setChecklistTarget] = useState(null)
   const verificationPanel = useRef(null)
@@ -188,6 +188,17 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const workspaceLink = jobLink + '/field-workspace'
 
   const zoneSetup = edit && view.requiresActualBoundary && view.zones.length > 0
+  const zoneFilter = zonePlacement ? params.get('zone') : overviewZone
+  const selectedZone = view.zones.some(zone => String(zone.id) === zoneFilter) ? zoneFilter : ''
+  const zoneQuery = selectedZone ? 'zone=' + selectedZone : ''
+  if (zonePlacement) return <div className="installation-field-workspace">
+    <div><Link className={button} to={devicesLink + (zoneQuery ? '&' + zoneQuery : '')}>Về tổng quan vị trí lắp đặt</Link></div>
+    {zoneSetup ? <ZonePlacement {...{ view, path, pending, setPending, workspaceLink, openPlacement }}
+      scope={selectedZone} setScope={id => setParams({ zone: id }, { replace: true })}
+      onFault={device => open('fault', device)} reload={query.reload} />
+      : <p role="alert">Công việc chưa sẵn sàng để xác nhận vị trí thiết bị.</p>}
+    {dialog?.type === 'fault' && <FieldDialog {...{ dialog, view, pending, error, change }} close={() => setDialog(null)} />}
+  </div>
   if (placementSerialId != null) {
     const device = view.devices.find(row => String(row.serialId) === placementSerialId && row.lineId != null)
     const isFarm = device?.zoneId == null
@@ -320,25 +331,25 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
       </>}
       <button type="button" className={button} onClick={() => goToWork('tests')}>Quay lại kiểm thử</button>
     </SectionCard>}
-    {view.requiresActualBoundary && view.canWork && reportable && !zoneSetup && <SectionCard title="Thiết lập ranh giới thực tế"
+    {view.requiresActualBoundary && view.canWork && reportable && <SectionCard title="Thiết lập ranh giới thực tế"
       actions={<Link className={button} to={workspaceLink}>Đo và xác minh ranh giới</Link>}>
       <InstallationBoundarySummary survey={view.surveyGeometry} geometry={view.actualGeometry} showMap={false} />
       {outsideDevices.length > 0 && <p role="alert">Cần kiểm tra lại các số sê-ri nằm ngoài ranh giới: {outsideDevices.map(device => device.serial).join(', ')}.</p>}
     </SectionCard>}
 
-    {zoneSetup && outsideDevices.length > 0 && <p role="alert">Cần kiểm tra vị trí ngoài ranh giới: {outsideDevices.map(device => device.serial).join(', ')}.</p>}
-    {zoneSetup && <ZonePlacement {...{ view, path, pending, setPending, workspaceLink, openPlacement }}
-      onFault={device => open('fault', device)} reload={() => { query.reload(); onChanged?.() }} />}
-    {!zoneSetup && (view.status === 'READY_TO_TRAVEL' || trip.departedAt) && <SectionCard className="installation-overview"
+    {(view.status === 'READY_TO_TRAVEL' || trip.departedAt || zoneSetup) && <SectionCard className="installation-overview"
       title="Tổng quan vị trí lắp đặt"
       description={view.canReview || !job.farmName || view.surveyGeometry?.farmName !== job.farmName
         ? view.surveyGeometry?.farmName ?? job.farmName : undefined}
-      actions={<label className="installation-workspace-scope">Phạm vi hiển thị
+      actions={<><label className="installation-workspace-scope">Phạm vi hiển thị
         <select value={selectedZone} onChange={event => setSelectedZone(event.target.value)}>
           <option value="">Toàn nông trại</option>
           {view.zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
         </select>
-      </label>}>
+      </label>
+      {zoneSetup && <Link className={primary} to={jobLink + '/devices/placement' + (zoneQuery ? '?' + zoneQuery : '')}>
+        Xác nhận vị trí lắp đặt thiết bị
+      </Link>}</>}>
       <InstallationPlacementMap view={view} selectedZone={selectedZone} installedOnly />
     </SectionCard>}
 

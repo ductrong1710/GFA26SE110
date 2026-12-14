@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import InstallationJobsPage, { InstallationJobDetailPage } from '../src/features/installations/pages/InstallationJobsPage'
+import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspacePage } from '../src/features/installations/pages/InstallationJobsPage'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
 import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
 import ZonePlacement from '../src/features/installations/components/ZonePlacement'
@@ -11,6 +11,33 @@ import { PERMISSIONS as P } from '../src/app/config/permissions'
 vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
+
+it('opens a separate placement page from the overview and returns to the selected zone', async () => {
+  const t = new Date().toISOString()
+  const job = { id: 42, technicianId: 9 }
+  const zones = [{ id: 1, name: 'Zone A' }, { id: 2, name: 'Zone B' }]
+  const view = {
+    status: 'IN_PROGRESS', canWork: true, serverTime: t, requiresActualBoundary: true,
+    trips: [{ id: 1, departedAt: t, arrivedAt: t, installationStartedAt: t, plan: { appointmentAt: t } }],
+    zones, devices: [], faults: [], requirements: [], reports: [], surveyGeometry: { zones },
+  }
+  vi.spyOn(api, 'request').mockImplementation(async path => path.endsWith('/42') ? job :
+    path.endsWith('connections') ? { assets: [], configurations: [] } : view)
+  renderComponent(<MemoryRouter initialEntries={['/app/installation-jobs/42?work=devices']}>
+    <Routes>
+      <Route path="/app/installation-jobs/:jobId" element={<InstallationFieldWork job={job} />} />
+      <Route path="/app/installation-jobs/:jobId/devices/placement" element={<InstallationWorkspacePage devicePlacement />} />
+    </Routes>
+  </MemoryRouter>)
+  const filter = await screen.findByRole('combobox', { name: 'Phạm vi hiển thị' })
+  expect(screen.queryByRole('combobox', { name: 'Khu vực' })).toBeNull()
+  fireEvent.change(filter, { target: { value: '2' } })
+  fireEvent.click(screen.getByRole('link', { name: 'Xác nhận vị trí lắp đặt thiết bị' }))
+  expect((await screen.findByRole('combobox', { name: 'Khu vực' })).value).toBe('2')
+  expect(screen.queryByText('Tổng quan vị trí lắp đặt')).toBeNull()
+  fireEvent.click(screen.getByRole('link', { name: 'Về tổng quan vị trí lắp đặt' }))
+  expect((await screen.findByRole('combobox', { name: 'Phạm vi hiển thị' })).value).toBe('2')
+})
 
 it('places a sensor within the measured zone and preserves other wiring when saving its pin', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
