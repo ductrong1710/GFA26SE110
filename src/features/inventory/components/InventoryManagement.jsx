@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Switch } from 'antd'
+import DevicePublicationDialog from '../../settings/components/DevicePublicationDialog'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
@@ -45,6 +47,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
   const [importing, setImporting] = useState(false)
   const [importProduct, setImportProduct] = useState(null)
   const [editing, setEditing] = useState(null)
+  const [publication, setPublication] = useState(null)
   const [editingType, setEditingType] = useState(null)
   const [receiptId, setReceiptId] = useState(historyOnly ? Number(params.get('receipt')) || null : null)
   const [historySerial, setHistorySerial] = useState(null)
@@ -114,9 +117,14 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
     { key: 'heldQuantity', header: 'Đang giữ', align: 'center', render: value => value ?? 0 },
     { key: 'availableQuantity', header: 'Khả dụng', align: 'center' },
     { key: 'purchaseTotal', header: 'Giá trị nhập', align: 'end', render: (value, row) => money(value, row.purchaseTotalVnd) },
-    { key: 'published', header: 'Công khai', render: (_, row) => <span className="inventory-stock-publication" data-published={row.published}>
-      {row.published ? 'Đã công khai' : row.publicContentId ? 'Nháp hoặc ẩn' : 'Chưa đăng'}
-    </span> },
+    { key: 'estimatedMonthlyRentVnd', header: 'Giá thuê/tháng', align: 'end', render: (value, row) =>
+      <button className="inventory-rent-edit" type="button" title="Chỉnh sửa giá thuê và mô tả"
+        aria-label={'Sửa giá thuê và mô tả ' + row.sku} onClick={() => setPublication({ product: row, mode: 'edit' })}>
+        {money(value)} <Icon name="pencil" size={14} />
+      </button> },
+    { key: 'published', header: 'Công khai', align: 'center', render: (value, row) =>
+      <Switch checked={Boolean(value)} aria-label={'Công khai ' + row.sku}
+        onChange={checked => setPublication({ product: row, mode: checked ? 'publish' : 'hide' })} /> },
     { key: 'actions', header: 'Thao tác', align: 'center', render: (_, row) => <div className="inventory-stock-actions">
       <Link className="app-ui-button" aria-label="Xem chi tiết" title="Xem chi tiết"
         to={'/app/inventory/' + row.id + (params.size ? '?' + params.toString() : '')}><Icon name="eye" size={16} /></Link>
@@ -236,6 +244,14 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
       onSaved={() => { setImporting(false); reload() }} />}
     {importing && !product && <ImportDialog products={products} productId={importProduct} onClose={() => setImporting(false)}
       onSaved={() => { setImporting(false); reload() }} />}
+    {publication && <DevicePublicationDialog {...publication} onClose={() => setPublication(null)}
+      onSaved={saved => {
+        stock.replaceData(rows => rows.map(row => row.id !== publication.product.id ? row : {
+          ...row, publicContentId: saved.id, revision: saved.revision, published: saved.published,
+          publicDescription: saved.body, estimatedMonthlyRentVnd: saved.estimatedMonthlyRentVnd, hasImage: saved.hasImage,
+        }))
+        setPublication(null)
+      }} />}
     {editingType && <EditInventoryType product={editingType} onClose={() => setEditingType(null)}
       onSaved={() => { setEditingType(null); reload() }} />}
     {receiptId && <ManagementDialog title={'Phiếu nhập #' + receiptId} onClose={() => setReceiptId(null)}>

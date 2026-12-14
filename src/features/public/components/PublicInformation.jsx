@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../../shared/api'
 import { useApiQuery } from '../../../shared/hooks/useApiQuery'
@@ -7,7 +8,11 @@ import PublicDeviceCard from './PublicDeviceCard'
 
 export default function PublicInformation() {
   const { data, loading, error, reload } = useApiQuery('homepage-public-devices', signal =>
-    api.request('/api/public-devices', { auth: false, signal }))
+    api.request('/api/public-devices', { auth: false, signal }), true, 0, { keepDataOnReload: true })
+  useEffect(() => {
+    window.addEventListener('focus', reload)
+    return () => window.removeEventListener('focus', reload)
+  }, [reload])
   return <>
   <section className="homepage-equipment" aria-labelledby="public-information-heading">
     <div id="rental" className="homepage-equipment-inner">

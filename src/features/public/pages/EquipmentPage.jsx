@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import SiteFooter from '../components/SiteFooter'
 import SiteHeader from '../components/SiteHeader'
 import PublicDeviceCard from '../components/PublicDeviceCard'
@@ -10,7 +10,11 @@ const pageSize = 12
 
 export default function EquipmentPage() {
   const [page, setPage] = useState(1)
-  const query = useApiQuery('all-public-devices', signal => api.request('/api/public-devices', { auth: false, signal }))
+  const query = useApiQuery('all-public-devices', signal => api.request('/api/public-devices', { auth: false, signal }), true, 0, { keepDataOnReload: true })
+  useEffect(() => {
+    window.addEventListener('focus', query.reload)
+    return () => window.removeEventListener('focus', query.reload)
+  }, [query.reload])
   const devices = query.data ?? []
   const totalPages = Math.ceil(devices.length / pageSize)
   const visibleDevices = devices.slice((page - 1) * pageSize, page * pageSize)

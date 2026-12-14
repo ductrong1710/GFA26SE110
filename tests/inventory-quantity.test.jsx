@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { AddDeviceDialog } from '../src/features/inventory/components/AddDeviceDialog'
 import { ImportDialog } from '../src/features/inventory/components/InventoryImportDialog'
+import DevicePublicationDialog from '../src/features/settings/components/DevicePublicationDialog'
 import InventoryLedger from '../src/features/inventory/components/InventoryLedger'
 import { api } from '../src/shared/api'
 
@@ -125,4 +126,39 @@ it('distinguishes returns, repairs and receiving and links to the originating in
   expect(screen.getByText('Trả kho')).toBeTruthy()
   expect(screen.getByText('Khôi phục sau kiểm tra')).toBeTruthy()
   expect(screen.getByRole('link', { name: '#42' }).getAttribute('href')).toBe('/app/installation-jobs/42')
+})
+
+const rental = { ...product, publicContentId: 5, revision: 3, publicDescription: 'Đo độ ẩm', estimatedMonthlyRentVnd: 12000,
+  technicalSpecifications: '0–100%', measurementsJson: '["soil_moisture"]', hasImage: true, published: false }
+
+it('publishes the hidden SKU in one request and retains the edited form on conflict', async () => {
+  const request = vi.spyOn(api, 'request').mockImplementation(path => path.endsWith('/image')
+    ? Promise.resolve(null) : Promise.reject(new Error('Lỗi lưu sản phẩm')))
+  const onSaved = vi.fn()
+  const onClose = vi.fn()
+  render(<DevicePublicationDialog mode="publish" product={rental} onClose={onClose} onSaved={onSaved} />)
+  expect(screen.getByDisplayValue('12.000')).toBeTruthy()
+  expect(screen.getByDisplayValue('Đo độ ẩm')).toBeTruthy()
+  fireEvent.click(screen.getByRole('checkbox'))
+  fill('Mô tả giới thiệu sản phẩm', 'Đo độ ẩm đất')
+  click('Lưu và công khai')
+  expect((await screen.findByRole('alert')).textContent).toContain('Lỗi lưu sản phẩm')
+  expect(screen.getByDisplayValue('Đo độ ẩm đất')).toBeTruthy()
+  expect(request.mock.calls.filter(([, options]) => options.method)).toEqual([
+    ['/api/admin/public-devices/5', expect.objectContaining({ method: 'PUT', body: expect.objectContaining({
+      publishOnSave: true, confirmSpecifications: true, expectedRevision: 3, estimatedMonthlyRentVnd: 12000, body: 'Đo độ ẩm đất',
+    }) })],
+  ])
+  expect(onSaved).not.toHaveBeenCalled()
+  click('Hủy')
+  expect(onClose).toHaveBeenCalledOnce()
+})
+
+it('can cancel hiding without sending a request', () => {
+  const request = vi.spyOn(api, 'request')
+  const onClose = vi.fn()
+  render(<DevicePublicationDialog mode="hide" product={{ ...rental, hasImage: false, published: true }} onClose={onClose} />)
+  click('Hủy')
+  expect(request).not.toHaveBeenCalled()
+  expect(onClose).toHaveBeenCalledOnce()
 })
