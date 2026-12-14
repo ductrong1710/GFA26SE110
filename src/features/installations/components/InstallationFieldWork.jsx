@@ -65,6 +65,19 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const [returnResult, setReturnResult] = useState(null)
   const [params, setParams] = useSearchParams()
   const [workspaceScope, setWorkspaceScope] = useState('')
+  const [checklistTarget, setChecklistTarget] = useState(null)
+  const verificationPanel = useRef(null)
+  const workNav = useRef(null)
+  useEffect(() => {
+    if (!checklistTarget) return
+    const firstAction = checklistTarget.area === 'verification' && verificationPanel.current?.querySelector('tbody button')
+    if (firstAction) {
+      firstAction.focus({ preventScroll: true })
+      firstAction.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+    } else {
+      workNav.current?.scrollIntoView?.({ block: 'start' })
+    }
+  }, [checklistTarget])
   const requested = params.get('work')
   const [opened, setOpened] = useState(() => new Set(requested ? [requested] : []))
   useEffect(() => {
@@ -115,7 +128,17 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
 
   if (!view) return <ApiState vietnamese {...query} />
   const reportable = trip.installationStartedAt && (!trip.installationCompletedAt || view.status === 'REWORK')
-  const missingVerification = view.verification?.checks.some(item => item.required && !view.verification.results.some(result => result.id === item.id))
+  const checks = view.verification?.checks ?? []
+  const completedIds = new Set(view.verification?.results.map(result => result.id))
+  const missing = checks.filter(row => row.required && !completedIds.has(row.id))
+  const missingVerification = missing.length > 0
+  const manual = missing.filter(row => row.kind !== 'boundary')
+  const missingBoundary = missing.find(row => row.kind === 'boundary')
+  const prioritized = [
+    ...manual,
+    ...checks.filter(row => row.kind !== 'boundary' && (!row.required || completedIds.has(row.id))),
+    ...checks.filter(row => row.kind === 'boundary'),
+  ]
   const installing = reportable && !trip.installationCompletedAt
   const edit = view.canWork && installing
   const openVerification = view.canWork && reportable ? (row, result) => open('verification', { row, result }) : undefined
@@ -187,7 +210,9 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     if (!view.canWork || !reportable || !view.surveyGeometry)
       return <p role="status">Không gian thực địa mở cho KTV được phân công khi nhiệm vụ đang lắp đặt và có hồ sơ khảo sát.</p>
     const boundaryZones = view.surveyGeometry.zones
-    const scope = workspaceScope || (view.surveyGeometry.farmReadOnly ? String(boundaryZones[0]?.id ?? 'farm') : 'farm')
+    const target = params.get('zone')
+    const initialScope = boundaryZones.some(row => String(row.id) === target) ? target : null
+    const scope = workspaceScope || initialScope || (view.surveyGeometry.farmReadOnly ? String(boundaryZones[0]?.id ?? 'farm') : 'farm')
     const farmScope = scope === 'farm'
     const checks = view.verification?.checks.filter(row => farmScope ? row.zoneId == null : String(row.zoneId) === scope) ?? []
     const mapZone = farmScope ? 'farm' : scope
@@ -226,10 +251,22 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     <ApiState vietnamese {...query} />
     {showTravel && <TripChecklist key={job.id + ':' + trip.id} job={job} trip={trip} />}
     {showChecklist && <InstallationChecklist view={view} trip={trip} progress={job.revision === view.revision ? job.progress : null}
-      latest={latest} missingVerification={missingVerification} goToWork={goToWork}
+      latest={latest} selected={group} manualCount={manual.length} goToWork={goToWork}
+      onSelect={view.canWork && reportable ? area => {
+        if (area === 'boundary' && view.surveyGeometry) {
+          navigate(workspaceLink + (missingBoundary?.zoneId != null ? '?zone=' + missingBoundary.zoneId : ''))
+          return
+        }
+        const target = area === 'boundary' ? 'devices' : area
+        goToWork(target)
+        setChecklistTarget(previous => ({
+          area: target,
+          pageReset: (previous?.pageReset ?? 0) + (target === 'verification' ? 1 : 0),
+        }))
+      } : undefined}
       returnAction={view.canWork && !show('progress') && ['start-return', 'finish-return'].includes(next) &&
         <button type="button" className={primary} onClick={() => open(next)}>{actions[next]}</button>} />}
-    {visibleGroups.length > 1 && <nav className="app-ui installation-work-nav" aria-label="Khu vực công việc lắp đặt">
+    {visibleGroups.length > 1 && <nav ref={workNav} className="app-ui installation-work-nav" aria-label="Khu vực công việc lắp đặt">
       {visibleGroups.map(([id, label]) => <button key={id} type="button" className={button} aria-current={show(id) ? 'page' : undefined}
         onClick={() => goToWork(id)}>{label}</button>)}
     </nav>}
@@ -253,10 +290,11 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     {!show('progress') && trip.arrivedAt && <InstallationActualTimes trip={trip} serverTime={view.serverTime} />}
 
     {view.verification && (showVerification || (separateVerification && opened.has('verification'))) &&
-      <div hidden={!showVerification}>
+      <div ref={verificationPanel} hidden={!showVerification}>
         <SectionCard title="Xác minh thông tin khảo sát" actions={separateVerification && view.requiresActualBoundary && openVerification &&
           <Link className={button} to={workspaceLink}>Đo và xác minh ranh giới</Link>}>
-          <VerificationTable key={job.id} installationTable clientPageSize={5} verification={view.verification} edit={openVerification} />
+          <VerificationTable key={job.id + ':' + (checklistTarget?.pageReset ?? 0)} installationTable clientPageSize={5}
+            verification={separateVerification ? { ...view.verification, checks: prioritized } : view.verification} edit={openVerification} />
         </SectionCard>
       </div>}
 
@@ -435,12 +473,12 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   </>
 }
 
-function InstallationChecklist({ view, trip, progress, latest, missingVerification, goToWork, returnAction }) {
+function InstallationChecklist({ view, trip, progress, latest, manualCount, goToWork, returnAction, selected, onSelect }) {
   const ready = view.reportReadiness
   const handover = progress?.stage === 'HANDOVER' || Boolean(trip.installationCompletedAt && view.status !== 'REWORK')
   const outcome = { Accepted: 'Đã đồng ý', Disputed: 'Có phản ánh', Open: 'Chờ phản hồi' }
   const result = value => value == null ? 'Chưa có dữ liệu' : value ? 'Đã xác nhận' : 'Chưa xác nhận'
-  const checks = view.verification?.checks.filter(item => item.required) ?? []
+  const checks = view.verification?.checks.filter(item => item.required && item.kind !== 'boundary') ?? []
   const required = view.requirements.reduce((sum, line) => sum + line.quantity, 0)
   const boundary = view.actualGeometry?.farm?.boundary &&
     (view.actualGeometry.farm.confirmedOnSite || view.actualGeometry.farm.method === 'OFFICIAL') &&
@@ -461,18 +499,20 @@ function InstallationChecklist({ view, trip, progress, latest, missingVerificati
     { name: 'Thanh toán', done: progress?.paymentVerified, active: progress?.paymentVerified === false, text: result(progress?.paymentVerified) },
     { name: 'Kích hoạt', done: progress?.activated, text: progress?.activated ? 'Đã ghi nhận kích hoạt' : result(progress?.activated) },
   ] : [
-    ...(checks.length ? [{ name: 'Xác minh thực địa', done: !missingVerification, active: true, text: missingVerification ? 'Còn mục bắt buộc' : 'Đã ghi nhận đủ mục' }] : []),
-    ...(view.requiresActualBoundary ? [{ name: 'Ranh giới thực địa', done: boundary, active: true,
+    ...(checks.length ? [{ id: 'verification', name: 'Xác minh thực địa', done: !manualCount, active: true,
+      text: manualCount ? 'Còn ' + manualCount + ' mục' : 'Đã ghi nhận đủ mục' }] : []),
+    ...(view.requiresActualBoundary ? [{ id: 'boundary', name: 'Ranh giới thực địa', done: boundary, active: true,
       text: boundary ? 'Đã có ranh giới xác nhận' : 'Cần kiểm tra nông trại và khu vực' }] : []),
-    { name: 'Vị trí thiết bị', done: required > 0 && ready?.installed >= required, active: Boolean(ready),
+    { id: 'devices', name: 'Vị trí thiết bị', done: required > 0 && ready?.installed >= required, active: Boolean(ready),
       text: ready ? ready.installed + '/' + required + ' đã xác nhận' : 'Chưa có dữ liệu' },
-    ...(ready?.total === 0 ? [] : [{ name: 'Kết quả kiểm thử', done: ready?.total > 0 && ready.passed === ready.total,
+    ...(ready?.total === 0 ? [] : [{ id: 'tests', name: 'Kết quả kiểm thử', done: ready?.total > 0 && ready.passed === ready.total,
       active: ready?.total > 0, text: ready?.total != null ? ready.passed + '/' + ready.total + ' cảm biến đạt' : 'Chưa có kết quả tổng hợp' }]),
-    { name: 'Sự cố', done: ready?.unresolved === 0, active: Boolean(ready?.unresolved),
+    { id: 'issues', name: 'Sự cố', done: ready?.unresolved === 0, active: Boolean(ready?.unresolved),
       text: ready ? ready.unresolved + ' cảm biến chưa đạt' : 'Xem chi tiết sự cố' },
   ]
   return <>
-    <JobChecklist title={handover ? 'Đối chiếu bàn giao' : 'Việc cần kiểm tra tại vườn'} rows={rows} actions={returnAction} />
+    <JobChecklist title={handover ? 'Đối chiếu bàn giao' : 'Việc cần kiểm tra tại vườn'} rows={rows} actions={returnAction}
+      selected={selected} onSelect={handover ? undefined : onSelect} />
     {!handover && <p>Kết nối và cấu hình · Xem đăng ký, chân nối và phản hồi từng thiết bị. Số liệu cảm biến · {readings} thiết bị có dữ liệu đo.</p>}
     {!handover && ready?.reason && <p>{ready.reason}</p>}
     {!handover && view.canWork && trip.installationStartedAt &&

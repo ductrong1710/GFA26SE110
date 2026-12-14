@@ -3,12 +3,35 @@ import { cleanup, fireEvent, render as renderComponent, screen } from '@testing-
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import InstallationJobsPage, { InstallationJobDetailPage } from '../src/features/installations/pages/InstallationJobsPage'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
+import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
 import { api } from '../src/shared/api'
 import { PERMISSIONS as P } from '../src/app/config/permissions'
 
 vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
+
+it('prioritizes pending manual checks and returns to the first one from the checklist', async () => {
+  const t = new Date().toISOString()
+  const checks = [
+    { id: 'boundary', kind: 'boundary', zoneId: 8, required: true, scope: 'Zone B', title: 'Ranh giới' },
+    ...Array.from({ length: 6 }, (_, id) => ({ id, required: true, scope: 'Zone B', title: 'Mục ' + id })),
+  ]
+  vi.spyOn(api, 'request').mockResolvedValue({
+    status: 'IN_PROGRESS', canWork: true, serverTime: t, requiresActualBoundary: true,
+    trips: [{ id: 1, departedAt: t, arrivedAt: t, installationStartedAt: t, plan: { appointmentAt: t } }],
+    zones: [], devices: [], faults: [], requirements: [], reports: [], surveyGeometry: { zones: [{ id: 8 }] },
+    verification: { checks, results: [{ id: 0, outcome: 'VERIFIED', verifiedAt: t }] },
+  })
+  render(<InstallationFieldWork job={{ id: 42 }} showChecklist defaultWork="verification" />)
+  const jump = await screen.findByRole('button', { name: /Xác minh thực địa.*Còn 5 mục/ })
+  expect(screen.getByRole('button', { name: /Ranh giới thực địa/ })).toBeTruthy()
+  expect(screen.getByText('Mục 5')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Trang 2' }))
+  expect(screen.getByText('Ranh giới')).toBeTruthy()
+  fireEvent.click(jump)
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Xác minh · Zone B · Mục 1' }))
+})
 
 it('starts assigned work with the displayed revision', async () => {
   const row = { id: 3, installationRequestId: 8, technicianId: 9, revision: 2, status: 'ASSIGNED', farmName: 'Rice farm', lines: [], history: [] }
