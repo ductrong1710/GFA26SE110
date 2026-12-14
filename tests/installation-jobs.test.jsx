@@ -30,7 +30,8 @@ it('prioritizes pending manual checks and returns to the first one from the chec
   fireEvent.click(screen.getByRole('button', { name: 'Trang 2' }))
   expect(screen.getByText('Ranh giới')).toBeTruthy()
   fireEvent.click(jump)
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Xác minh · Zone B · Mục 1' }))
+  const first = screen.getByRole('button', { name: 'Xác minh · Zone B · Mục 1' })
+  await vi.waitFor(() => expect(document.activeElement).toBe(first))
 })
 
 it('starts assigned work with the displayed revision', async () => {

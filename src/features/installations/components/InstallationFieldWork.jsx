@@ -68,17 +68,23 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const [checklistTarget, setChecklistTarget] = useState(null)
   const verificationPanel = useRef(null)
   const workNav = useRef(null)
-  useEffect(() => {
-    if (!checklistTarget) return
-    const firstAction = checklistTarget.area === 'verification' && verificationPanel.current?.querySelector('tbody button')
-    if (firstAction) {
-      firstAction.focus({ preventScroll: true })
-      firstAction.scrollIntoView?.({ block: 'center', inline: 'nearest' })
-    } else {
-      workNav.current?.scrollIntoView?.({ block: 'start' })
-    }
-  }, [checklistTarget])
   const requested = params.get('work')
+  const handledJump = useRef(null)
+  useEffect(() => {
+    if (!checklistTarget || requested !== checklistTarget.area || handledJump.current === checklistTarget) return
+    // AppShell resets the main scroll container when the route changes.
+    const frame = requestAnimationFrame(() => {
+      handledJump.current = checklistTarget
+      const firstAction = requested === 'verification' && verificationPanel.current?.querySelector('tbody button')
+      if (firstAction) {
+        firstAction.focus({ preventScroll: true })
+        firstAction.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+      } else {
+        workNav.current?.scrollIntoView?.({ block: 'start' })
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [checklistTarget, requested])
   const [opened, setOpened] = useState(() => new Set(requested ? [requested] : []))
   useEffect(() => {
     if (requested) setOpened(previous => previous.has(requested) ? previous : new Set([...previous, requested]))
@@ -258,7 +264,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
           return
         }
         const target = area === 'boundary' ? 'devices' : area
-        goToWork(target)
+        if (requested !== target) goToWork(target)
         setChecklistTarget(previous => ({
           area: target,
           pageReset: (previous?.pageReset ?? 0) + (target === 'verification' ? 1 : 0),
