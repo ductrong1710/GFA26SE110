@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Alert, Button, Checkbox, ConfigProvider, Table } from 'antd'
+import { Alert, Button, Checkbox, ConfigProvider, Dropdown, Table } from 'antd'
 import { DataTable } from '../../../shared/ui'
 import { api } from '../../../shared/api'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
@@ -31,6 +31,7 @@ const serialPageSize = 10
 
 function AllocatedDevices({ view, entries, rows }) {
   const [search, setSearch] = useState('')
+  const [typeId, setTypeId] = useState('')
   const byType = new Map(rows.map(row => [row.id, row]))
   const byLine = new Map(view.requirements.map(line => [line.lineId, line]))
   const devices = entries.flatMap(entry => {
@@ -38,21 +39,37 @@ function AllocatedDevices({ view, entries, rows }) {
     const type = byType.get(entry.typeId)
     const spare = entry.proposalLineId == null
     return entry.serials.map(serial => ({
-      serial, name: type?.name || 'Chưa có tên thiết bị', sku: type?.sku,
+      typeId: String(entry.typeId), serial, name: type?.name || 'Chưa có tên thiết bị', sku: type?.sku,
       kind: spare ? 'spare' : 'main', location: spare ? '—' : line ? scope(line) : 'Chưa rõ phạm vi',
     }))
   })
   const query = search.trim().toLocaleLowerCase('vi')
-  const visible = devices.filter(device =>
+  const types = new Map(devices.map(device => [device.typeId, device]))
+  const selected = types.get(typeId)
+  const visible = devices.filter(device => (!selected || device.typeId === typeId) &&
     [device.name, device.sku, device.serial, device.location].some(value => value?.toLocaleLowerCase('vi').includes(query)))
   const title = view.receivedAt ? 'Thiết bị đã nhận' : 'Thiết bị được cấp'
   return <section className="allocation-serials">
     <div className="serial-toolbar">
       <h3>{title} · {devices.length} thiết bị</h3>
-      <input type="search" aria-label="Tìm thiết bị đã cấp" placeholder="Tìm tên, SKU, mã serial, khu vực"
-        value={search} onChange={event => setSearch(event.target.value)} />
+      <div className="serial-controls">
+        <input type="search" aria-label="Tìm thiết bị đã cấp" placeholder="Tìm tên, SKU, mã serial, khu vực"
+          value={search} onChange={event => setSearch(event.target.value)} />
+        <Dropdown trigger={['click']} placement="bottomRight" menu={{
+          selectable: true, selectedKeys: [selected?.typeId ?? 'all'],
+          onClick: ({ key }) => setTypeId(key === 'all' ? '' : key),
+          items: [{ key: 'all', label: 'Tất cả loại thiết bị' }, ...Array.from(types, ([key, type]) => ({
+            key, label: <span className="serial-option">{type.name}{type.sku && ' · ' + type.sku}</span>,
+          }))],
+        }}>
+          <button type="button" className="serial-filter" aria-label="Lọc theo loại thiết bị"
+            aria-haspopup="menu" data-filtered={Boolean(selected)} title={selected?.name ?? 'Loại thiết bị'}>
+            <Icon name="listFilter" size={18} /><span>{selected?.sku || selected?.name || 'Loại thiết bị'}</span>
+          </button>
+        </Dropdown>
+      </div>
     </div>
-    <DataTable vietnamese key={query} rowKey="serial" caption={title} rows={visible}
+    <DataTable vietnamese key={(selected?.typeId ?? 'all') + ':' + query} rowKey="serial" caption={title} rows={visible}
       clientPageSize={serialPageSize}
       emptyState={<p>Không tìm thấy thiết bị phù hợp.</p>}
       columns={[
