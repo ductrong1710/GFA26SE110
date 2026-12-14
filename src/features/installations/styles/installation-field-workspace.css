@@ -210,3 +210,16 @@
 }
 .installation-boundary-review .boundary-point-list table { width: 100%; min-width: 560px; }
 .installation-manual-entry [role="alert"] { color: #b42318; font-weight: 600; margin: 0; }
+
+.installation-tolerance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  background: #f2f5f4;
+}
+.installation-tolerance[data-level="WITHIN"] { background: #e3f5ea; color: #115c3e; }
+.installation-tolerance[data-level="REVIEW"] { background: #fff3dc; color: #884600; }
+.installation-tolerance[data-level="LARGE"] { background: #ffebe9; color: #99241f; }

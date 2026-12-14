@@ -13,7 +13,18 @@ const noAction = () => {}
 
 const emptyShape = { boundary: null, method: '', confirmedOnSite: false, points: [] }
 
+function boundaryInput(shape) {
+  if (!shape) return null
+  const { boundary, method, confirmedOnSite, points } = shape
+  return { boundary, method, confirmedOnSite, points }
+}
+
 const emptySlots = []
+const toleranceLabels = {
+  WITHIN: 'Trong giới hạn',
+  REVIEW: 'Cần kiểm tra và giải trình',
+  LARGE: 'Sai lệch lớn · Đo lại hoặc giải trình',
+}
 
 export default function InstallationBoundaryEditor({ view, onSave, pending, error, workspace: suppliedWorkspace,
   scope, onScopeChange, scopeControl, workspaceLayout = false, draftKey }) {
@@ -101,8 +112,15 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
       pair.reduce((sum, point) => sum + point.longitude, 0) / pair.length,
     ] })
   }, [comparisonRows, selected])
-  const aeArea = reference ? calculatePolygonArea(reference) : selectedZone ? selectedZone.surveyAreaM2 : survey.areaM2
-  const actualArea = shape.confirmedOnSite ? shape.areaM2 : null
+  const saved = selectedZone ? view.actualGeometry?.zones?.find(zone => zone.zoneId === zoneId)?.shape : view.actualGeometry?.farm
+  const result = shape.confirmedOnSite && shape.boundary && saved?.confirmedOnSite &&
+    JSON.stringify(saved.boundary?.coordinates) === JSON.stringify(shape.boundary?.coordinates)
+    ? saved.comparison : null
+  const metrics = result?.metrics
+  const tolerance = result?.tolerance
+  const needsNote = tolerance === 'REVIEW' || tolerance === 'LARGE'
+  const aeArea = metrics?.surveyAreaM2 ?? (reference ? calculatePolygonArea(reference) : selectedZone ? selectedZone.surveyAreaM2 : survey.areaM2)
+  const actualArea = metrics?.actualAreaM2 ?? (shape.confirmedOnSite ? shape.areaM2 : null)
   const deltaArea = aeArea != null && actualArea != null ? actualArea - aeArea : null
   function updateGeometry(updated) {
     workspace.current = { ...workspace.current, geometry: updated, modes: modes.current }
@@ -256,7 +274,17 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
   const coords = point => point ? <>{point.latitude.toFixed(6)}<br />{point.longitude.toFixed(6)}</> : '—'
   const comparison = <>
     <h3>Đối chiếu tọa độ ranh giới</h3>
-    <p>Đối chiếu tự động theo vị trí địa lý · {shape.confirmedOnSite ? 'Kết quả cuối cùng' : 'Kết quả tạm tính'}</p>
+    <p>Trong giới hạn khi lệch ranh giới tối đa 3 m và chênh diện tích tối đa 5%. Trên 5 m là sai lệch lớn.</p>
+    {shape.confirmedOnSite && <div className="installation-tolerance" data-level={tolerance} role="status">
+      {metrics && tolerance ? <>
+        <strong>{toleranceLabels[tolerance]}</strong>
+        <span>Sai lệch ranh giới lớn nhất hai chiều · {formatDistance(metrics.hausdorffDistanceMeters)}</span>
+        {currentDiscrepancy.changesAgreedScope ? <span>Thay đổi phạm vi thuê cần giải trình riêng.</span>
+          : needsNote && <span>Hãy lưu giải trình cho phạm vi này trước khi gửi báo cáo nếu vẫn vượt ngưỡng.</span>}
+      </> : result?.status === 'INSUFFICIENT_DATA' ? 'Chưa đủ dữ liệu để đánh giá sai lệch.'
+        : 'Bấm Lưu ranh giới để nhận kết quả xác minh.'}
+    </div>}
+    <p>Đối chiếu từng cặp điểm · Tham khảo</p>
     {visibleRows.length ? <div className="boundary-point-list" style={{ overflowX: 'auto' }}>
       <table aria-label="Đối chiếu tọa độ ranh giới"><thead><tr>
         <th scope="col">Điểm KTV</th><th scope="col">Tọa độ KTV</th><th scope="col">Điểm AE tương ứng</th>
@@ -275,7 +303,7 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
     <dl className="site-work-progress__facts">
       <div><dt>Số cặp điểm</dt><dd>{pairCount}</dd></div>
       <div><dt>Sai lệch trung bình</dt><dd>{distances.length ? formatDistance(distances.reduce((sum, value) => sum + value, 0) / distances.length) : '—'}</dd></div>
-      <div><dt>Sai lệch lớn nhất</dt><dd>{distances.length ? formatDistance(Math.max(...distances)) : '—'}</dd></div>
+      <div><dt>Sai lệch cặp điểm lớn nhất</dt><dd>{distances.length ? formatDistance(Math.max(...distances)) : '—'}</dd></div>
     </dl>
   </>
   function updateDiscrepancy(change) {
@@ -288,7 +316,7 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
       { ...currentDiscrepancy, ...change, zoneId },
     ] })
   }
-  const notes = <><label>Sai lệch so với khảo sát<textarea maxLength={4000} value={currentDiscrepancy.discrepancy ?? ''}
+  const notes = <><label>Sai lệch so với khảo sát{needsNote && ' (cần giải trình trước khi gửi báo cáo)'}<textarea maxLength={4000} value={currentDiscrepancy.discrepancy ?? ''}
       onChange={event => updateDiscrepancy({ discrepancy: event.target.value })} /></label>
     <label className="management-check"><input type="checkbox" checked={Boolean(currentDiscrepancy.changesAgreedScope)}
       onChange={event => updateDiscrepancy({ changesAgreedScope: event.target.checked })} /> Sai lệch ảnh hưởng phạm vi thuê đã thỏa thuận</label>
@@ -306,7 +334,11 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
     </section>
   const editor = <form id={workspaceLayout ? validationId + '-form' : undefined} className="management-form" onSubmit={event => {
     event.preventDefault()
-    if (canSave) onSave(survey.farmReadOnly ? { ...saveGeometry, farm: null } : saveGeometry)
+    if (canSave) onSave({
+      ...saveGeometry,
+      farm: survey.farmReadOnly ? null : boundaryInput(saveGeometry.farm),
+      zones: saveGeometry.zones.map(zone => ({ ...zone, shape: boundaryInput(zone.shape) })),
+    })
   }}>
     {workspaceLayout && <span>Đã xác nhận <strong>{points.length} điểm</strong> · AE có {aePoints.length} điểm</span>}
     {workspaceLayout && <div className="app-ui-actions">

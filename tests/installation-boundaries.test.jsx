@@ -98,3 +98,22 @@ it('loads saved geometry with existing assignments and an independent comparison
   fireEvent.click(screen.getByRole('checkbox', { name: /Ranh giới kỹ sư hoặc nông trại chính thức/ }))
   expect(screen.getByText('Ẩn lớp AE · KT-001')).toBeTruthy()
 })
+
+it.each([
+  ['WITHIN', 'Trong giới hạn'],
+  ['REVIEW', 'Cần kiểm tra và giải trình'],
+  ['LARGE', 'Sai lệch lớn · Đo lại hoặc giải trình'],
+])('shows server tolerance %s only for the saved shape', (tolerance, label) => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const farm = { ...shape, comparison: { tolerance, metrics: { hausdorffDistanceMeters: 1 } } }
+  const view = { ...initial, actualGeometry: { farm, zones: [] } }
+  const onSave = vi.fn()
+  const show = () => <InstallationBoundaryEditor view={view} workspaceLayout onSave={onSave} />
+  const { rerender } = render(show())
+  expect(screen.getByText(label)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu ranh giới' }))
+  expect(onSave.mock.calls[0][0].farm).not.toHaveProperty('comparison')
+  view.actualGeometry = { farm: { ...farm, boundary: null }, zones: [] }
+  rerender(show())
+  expect(screen.queryByText(label)).toBeNull()
+})
