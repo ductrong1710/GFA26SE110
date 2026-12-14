@@ -871,6 +871,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         var comparedZone = ZoneComparison(saved);
         output?.WriteLine("Zone comparison: " + comparedZone.GetRawText());
         Assert.Equal("COMPUTED", comparedZone.GetProperty("status").GetString());
+        Assert.Equal("LARGE", comparedZone.GetProperty("tolerance").GetString());
         Assert.Equal(4, comparedZone.GetProperty("points").GetArrayLength());
         Assert.InRange(comparedZone.GetProperty("metrics").GetProperty("iouPercent").GetDouble(), 42.249, 42.251);
         Assert.Equal(comparedZone.GetRawText(), ZoneComparison((await Work()).GetProperty("actualGeometry")).GetRawText());
@@ -970,7 +971,12 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + $"/devices/{serial}/faults",
             new FieldFault(await Revision(), null, "Thiết bị không gửi dữ liệu.", [image]))).StatusCode);
         var partial = new FieldReportInput(await Revision(), false, "Lắp đặt thử", "Một thiết bị lỗi.", supplementAppointment, [image]);
-        Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + "/reports", partial)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await tech.PostAsJsonAsync(field + "/reports", partial)).StatusCode);
+        geometry = geometry with { ScopeDiscrepancies = [new(null, "Farm measured on site", false),
+            new(assignedZone, "Zone measured on site", false)] };
+        Assert.Equal(HttpStatusCode.NoContent, await SaveGeometry(geometry));
+        Assert.Equal(HttpStatusCode.NoContent, (await tech.PostAsJsonAsync(field + "/reports",
+            partial with { ExpectedRevision = await Revision() })).StatusCode);
         var sent = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();
         var pendingSuggestion = await ReadAsync(await admin.GetAsync(field + "/return-visit-suggestion"));
         Assert.Equal("needsScheduling", pendingSuggestion.GetProperty("status").GetString());
@@ -1830,7 +1836,8 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
         Assert.Single(survey.GetProperty("zones").EnumerateArray());
         var newZoneId = expansion.ZoneId!.Value;
         var actualShape = new BoundaryPolygon("Polygon", [[[105.812, 9.812], [105.839, 9.812], [105.839, 9.839], [105.812, 9.839], [105.812, 9.812]]]);
-        var geometry = new InstallationGeometryInput(farmId, null, [new(newZoneId, new(actualShape, "MANUAL", true))]);
+        var geometry = new InstallationGeometryInput(farmId, null, [new(newZoneId, new(actualShape, "MANUAL", true))],
+            ScopeDiscrepancies: [new(newZoneId, "Zone measured on site", false)]);
         async Task<HttpResponseMessage> Save(InstallationGeometryInput value) =>
             await tech.PutAsJsonAsync(field + "/reports/draft", new FieldReportInput(await Revision(), true, null, null, null, null, value));
         Assert.Equal(HttpStatusCode.BadRequest, (await Save(geometry with { Farm = new(actualShape, "MANUAL", true) })).StatusCode);
@@ -2035,7 +2042,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
                 new FieldDecision(await Revision(), reportId, false, "Kiểm tra nguồn điện"))).StatusCode);
             Assert.Equal("REWORK", (await Work()).GetProperty("status").GetString());
             if (verifyChangedBoundary)
-                Assert.Equal(HttpStatusCode.NoContent, (await Save(geometry with { ScopeDiscrepancies = [] })).StatusCode);
+                Assert.Equal(HttpStatusCode.NoContent, (await Save(geometry)).StatusCode);
             Assert.Equal(HttpStatusCode.NoContent, await SaveChecks(Result(power, "DIFFERENT", "Đã bố trí nguồn thay thế", "Kiểm tra lại", "NONE")));
             Assert.Equal(HttpStatusCode.NoContent, await Submit());
             reportId = (await Work()).GetProperty("reports")[0].GetProperty("id").GetInt32();

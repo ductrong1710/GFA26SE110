@@ -20,6 +20,38 @@ public sealed class BoundaryComparisonTests(ITestOutputHelper output)
     private static BoundaryComparisonResult Compare(BoundaryPolygon polygon) => BoundaryComparison.Calculate(Square, polygon, Now);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    [Theory]
+    [InlineData(3, 5, "WITHIN")]
+    [InlineData(3.001, 0, "REVIEW")]
+    [InlineData(5, 0, "REVIEW")]
+    [InlineData(5.001, 0, "LARGE")]
+    [InlineData(0.7, 5.001, "REVIEW")]
+    [InlineData(0.7, 4.27, "WITHIN")]
+    public void Applies_inclusive_limits(double distance, double percent, string expected)
+    {
+        var result = Compare(Square);
+        var value = result with { Metrics = result.Metrics! with
+            { HausdorffDistanceMeters = distance, AreaDifferencePercent = percent } };
+        Assert.Equal(expected, value.Tolerance);
+        Assert.Null((value with { Metrics = null }).Tolerance);
+        Assert.Null((value with { AlgorithmVersion = 1 }).Tolerance);
+    }
+
+    [Fact]
+    public void Small_shift_is_verified_but_scope_and_zone_notes_are_independent()
+    {
+        var actual = InstallationGeometryValidation.Prepare(new(7, Manual(Box(1,-50,100,100)), []), Survey,null,2,Now);
+        SurveyCheck[] checks = [new("farm", "Farm", "boundary", "Farm", null, true)];
+        string Outcome(InstallationGeometry g) => Assert.Single(SurveyVerification.View(checks, [], g, Survey).Results).Outcome;
+        Assert.Equal("VERIFIED", Outcome(actual));
+        Assert.Equal("DIFFERENT", Outcome(actual with { ChangesAgreedScope = true, Discrepancy = "scope" }));
+        actual.ValidateBoundaryNotes();
+        var far = actual.Farm! with { Comparison = Compare(Box(6,-50,100,100)) };
+        var draft = actual with { Zones = [new(20, far)], ScopeDiscrepancies = [new(null, "Farm only", false)] };
+        Assert.Throws<ValidationException>(() => draft.ValidateBoundaryNotes());
+        (draft with { ScopeDiscrepancies = [new(20, "Zone note", false)] }).ValidateBoundaryNotes();
+    }
+
     [Fact]
     public void Same_ring_rotated_reversed_or_subdivided_has_zero_error()
     {

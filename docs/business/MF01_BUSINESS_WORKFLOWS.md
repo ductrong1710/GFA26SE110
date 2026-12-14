@@ -1728,7 +1728,7 @@ Khi bắt đầu lắp đặt hoặc sửa chữa theo luồng cũ, Backend ki�
 **Dữ liệu đầu vào** Serial, SKU, phạm vi, tọa độ gốc, điểm xác nhận và lý do.\
 **Kết quả và điều kiện kết thúc** Điểm dự kiến → điểm xác nhận → cần xác nhận lại nếu thay thế.
 
-#### MF01-UC-015 · Đối chiếu ranh giới theo phạm vi (Backend v1)
+#### MF01-UC-015 · Đối chiếu ranh giới theo phạm vi (v2)
 
 1. KTV được giao mở công việc đang lắp đặt hoặc chỉnh sửa. Dùng ranh giới AE theo đúng Farm và mã Zone trong hồ sơ. Với nhiệm vụ mở rộng, Farm chính thức chỉ để tham chiếu.
 2. KTV xác nhận các điểm theo thứ tự thực tế. Backend kiểm tra phương thức đo, danh sách điểm, polygon và quan hệ Farm/Zone khi lưu nháp báo cáo. Điểm MANUAL giữ nguyên nguồn. Hình chiếu chỉ dùng để đối chiếu.
@@ -1737,7 +1737,9 @@ Khi bắt đầu lắp đặt hoặc sửa chữa theo luồng cũ, Backend ki�
 
 **Ngoại lệ.** Sai quyền hoặc phiên bản thì từ chối, KTV có quyền tải lại bản hiện hành. Hình học sai, Zone ngoài Farm hoặc chồng lấn thì sửa điểm rồi lưu lại. Thiếu polygon trả INSUFFICIENT_DATA với metrics null khi có đối tượng ranh giới cần đối chiếu. Hồ sơ cũ có thể thiếu comparison. Sai lệch ảnh hưởng phạm vi thuê vẫn cần xử lý theo quy trình hiện hành.
 
-**Bằng chứng.** BoundaryComparisonTests, InstallationGeometryTests, SurveyVerificationTests và PaidInstallationWorkflowTests (B09, B11, B133) kiểm tra bằng dữ liệu kiểm thử, PostgreSQL tạm và TestMailbox. GPS ngoài thực địa UNVERIFIED. Giai đoạn 3 PENDING cho FE, gồm lưu khi bấm Hoàn tất, đọc lại kết quả, hiển thị cạnh và kiểm chứng phép chiếu giữa hai phía. Chưa thay giao diện.
+**Quy tắc v2 · IMPLEMENTED.** Thay thế yêu cầu trùng hình học tuyệt đối khi có kết quả v2. Sau PUT reports/draft, GET field-work trả comparison.tolerance cho từng Farm và Zone, áp dụng cả GPS và nhập tay. WITHIN khi Hausdorff hai chiều ≤ 3 m và chênh lệch diện tích tuyệt đối ≤ 5% diện tích AE. LARGE khi trên 5 m. Các sai lệch còn lại là REVIEW. WITHIN cho VERIFIED trừ khi KTV đánh dấu thay đổi phạm vi thuê. REVIEW và LARGE cho DIFFERENT, cho phép lưu nháp nhưng phải đo lại đạt ngưỡng hoặc lưu giải trình riêng trước khi gửi báo cáo. Thay đổi phạm vi thuê luôn theo quy trình cũ. Thiếu dữ liệu hoặc bản cũ trả tolerance null, giữ cách xác minh cũ. Không sửa hình học hay lịch sử đã duyệt.
+
+**Bằng chứng.** V2 TESTED với BoundaryComparisonTests, B09_scopes_field, B133_saves_verification và installation-boundaries.test.jsx. BoundaryComparisonTests, InstallationGeometryTests, SurveyVerificationTests và PaidInstallationWorkflowTests (B09, B11, B133) kiểm tra bằng dữ liệu kiểm thử, PostgreSQL tạm và TestMailbox. GPS ngoài thực địa UNVERIFIED. Giai đoạn 3 PENDING cho FE, gồm lưu khi bấm Hoàn tất, đọc lại kết quả, hiển thị cạnh và kiểm chứng phép chiếu giữa hai phía. FE hiển thị mức sai lệch sau khi lưu.
 
 <a id="buoc-16"></a>
 

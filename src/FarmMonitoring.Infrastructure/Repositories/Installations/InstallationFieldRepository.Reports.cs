@@ -181,6 +181,7 @@ public sealed partial class InstallationFieldRepository
             : previous is not null && layout.Survey is { } source
                 ? BoundaryComparison.Refresh(previous, source, now)
                 : previous;
+        if (submit) actual?.ValidateBoundaryNotes();
         if (scope.Expansion is { } expansion && actual?.Zones.SingleOrDefault()?.Shape.Boundary is { } editedBoundary)
             await ZoneExpansionRepository.ValidateBoundaryAsync(db, expansion, editedBoundary, ct);
         var checks = layout.Checks ?? [];

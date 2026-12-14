@@ -18,11 +18,17 @@ public sealed record BoundaryMetrics(double SurveyAreaM2, double ActualAreaM2, d
 
 public sealed record BoundaryComparisonResult(string Status, int AlgorithmVersion, string GeometryId,
     DateTimeOffset CalculatedAt, int SurveyPointCount, int ActualPointCount,
-    BoundaryPointComparison[] Points, BoundaryMetrics? Metrics);
+    BoundaryPointComparison[] Points, BoundaryMetrics? Metrics)
+{
+    // A legacy snapshot keeps its original verification rules until a new draft is calculated.
+    public string? Tolerance => AlgorithmVersion < 2 || Metrics is null ? null :
+        Metrics.HausdorffDistanceMeters > 5 ? "LARGE" :
+        Metrics.HausdorffDistanceMeters > 3 || Math.Abs(Metrics.AreaDifferencePercent) > 5 ? "REVIEW" : "WITHIN";
+}
 
 public static class BoundaryComparison
 {
-    private const int Version = 1;
+    private const int Version = 2;
     private const double TargetGap = 0.25;
     private const int SampleBudget = 8192;
 

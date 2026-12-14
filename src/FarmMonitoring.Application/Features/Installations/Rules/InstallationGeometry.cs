@@ -23,6 +23,23 @@ public sealed record InstallationGeometry(int FarmId, InstallationBoundary? Farm
         Zones.All(x => x.Shape is { Boundary: not null, ConfirmedOnSite: true }) &&
         Zones.Select(x => x.ZoneId).Order().SequenceEqual(zoneIds.Order());
 
+    public void ValidateBoundaryNotes()
+    {
+        void Check(InstallationBoundary? shape, int? zoneId)
+        {
+            if (shape?.Comparison?.Tolerance is not ("REVIEW" or "LARGE")) return;
+            var note = ScopeDiscrepancies is null && zoneId is null ? Discrepancy :
+                ScopeDiscrepancies?.FirstOrDefault(item => item.ZoneId == zoneId)?.Discrepancy;
+            if (string.IsNullOrWhiteSpace(note))
+            {
+                var scope = zoneId is null ? "trang trại" : $"Zone #{zoneId}";
+                throw new ValidationException($"Ranh giới {scope} vượt 3 m hoặc chênh diện tích trên 5%. Hãy đo lại hoặc lưu giải trình cho phạm vi này trước khi gửi báo cáo.");
+            }
+        }
+        Check(Farm, null);
+        foreach (var zone in Zones) Check(zone.Shape, zone.ZoneId);
+    }
+
     public bool ReadyFor(IEnumerable<int> zoneIds) => !ChangesAgreedScope && CompleteFor(zoneIds);
 }
 public sealed record InstallationSurveyGeometry(int FarmId, string FarmName, string? Address, BoundaryPolygon? Boundary,
