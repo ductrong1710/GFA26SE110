@@ -77,6 +77,7 @@ it('keeps the refusal reason required and submits the current assignment revisio
     <Route path="/app/installation-jobs/:jobId" element={<InstallationJobDetailPage />} />
   </Routes></MemoryRouter>)
   fireEvent.click(await screen.findByRole('button', { name: 'Từ chối' }))
+  expect(screen.getByText('Email').nextElementSibling.textContent).toBe('Chưa cung cấp')
   const confirm = screen.getByRole('button', { name: 'Xác nhận từ chối' })
   expect(confirm.disabled).toBe(true)
   fireEvent.change(screen.getByLabelText('Lý do từ chối'), { target: { value: 'Trùng lịch' } })
@@ -88,7 +89,7 @@ it('keeps the refusal reason required and submits the current assignment revisio
 })
 
 it('accepts a pending assignment using its revision and does not offer to start installation', async () => {
-  const row = { id: 3, technicianId: 9, revision: 2, status: 'PENDING_ACCEPTANCE', lines: [], history: [],
+  const row = { id: 3, survey: { email: 'contact@example.test', zones: [] }, technicianId: 9, revision: 2, status: 'PENDING_ACCEPTANCE', lines: [], history: [],
     acceptanceDeadlineAt: new Date(Date.now() + 600000).toISOString() }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
     if (options.method === 'POST') { row.status = 'ACCEPTED'; return null }
@@ -103,6 +104,7 @@ it('accepts a pending assignment using its revision and does not offer to start 
   const response = within(await screen.findByRole('region', { name: 'Phản hồi công việc' }))
   expect(response.getByRole('timer').textContent).toMatch(/^00:\d{2}:\d{2}$/)
   expect(response.getByText('Hạn tiếp nhận')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'contact@example.test' }).getAttribute('href')).toBe('mailto:contact@example.test')
   expect(response.getByRole('button', { name: 'Từ chối' })).toBeTruthy()
   fireEvent.click(response.getByRole('button', { name: 'Chấp nhận' }))
   expect(await screen.findByText('Đã tiếp nhận nhiệm vụ. Chờ chuẩn bị thiết bị.')).toBeTruthy()

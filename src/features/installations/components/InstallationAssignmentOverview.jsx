@@ -31,6 +31,7 @@ export function InstallationResponse({ deadline, seconds, allowed, pending, onAc
 export default function InstallationAssignmentOverview({ job, farm, technician, status, response, children }) {
   const [surveyOpen, setSurveyOpen] = useState(false)
   const survey = job.survey
+  const email = survey?.email?.trim()
   const address = survey?.address?.trim() || job.farmLocation?.trim()
   const isMapsLink = /^https:\/\/(?:maps\.app\.goo\.gl\/[\w-]+\/?$|(?:www\.)?google\.com(?:\.vn)?\/maps(?:[/?]|$))/.test(address)
   const mapsUrl = address && (isMapsLink ? address : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address))
@@ -53,10 +54,11 @@ export default function InstallationAssignmentOverview({ job, farm, technician, 
       {status}
     </header>
     <div className="installation-overview-grid">
-      <SectionCard title="Thông tin khách hàng">
+      <SectionCard className="installation-overview-contact" title="Thông tin khách hàng">
         <AssignmentFacts className="installation-overview-facts" items={[
           describe('name', 'Khách hàng', survey?.customerName || 'Chưa có thông tin khách hàng'),
           ...(survey?.phone ? [describe('phone', 'Điện thoại', <a href={'tel:' + survey.phone}>{survey.phone}</a>)] : []),
+          describe('email', 'Email', email ? <a href={'mailto:' + email}>{email}</a> : 'Chưa cung cấp'),
           describe('address', 'Địa điểm lắp đặt', isMapsLink ? farm : address || 'Chưa có địa chỉ'),
         ]} />
         <div className="app-ui-actions installation-overview-location-actions">

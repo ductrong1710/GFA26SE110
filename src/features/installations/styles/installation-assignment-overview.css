@@ -36,6 +36,7 @@
   gap: 12px 16px;
   margin: 0;
 }
+.installation-overview-contact .installation-overview-facts > :nth-child(n + 3),
 .installation-overview-facts > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .installation-overview-facts a { color: var(--ui-primary); }
 .installation-overview-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr)); }
