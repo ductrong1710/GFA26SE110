@@ -1359,3 +1359,9 @@ Service and rent supplement checkout preserve existing contracts and guards. Res
 
 ### ESP8266 bootstrap export
 Admin được export credential của node đã có rental/installation/registration hợp lệ; server kiểm lại quyền collection tại mỗi GET/PUT. Copy không tạo/rotate khóa. Pi là nguồn Device Secret và Provisioning Secret, ba credential phải độc lập. Bản publish tối đa 24 giờ; missing/stale/không giải mã được phải chặn, không thay bằng dữ liệu mẫu. Backend mã hóa kho, response no-store; web chỉ giữ secret trong dialog. Identity đã lưu trên ESP không được đổi qua portal. Xem luồng và ngoại lệ trong [MF01](MF01_BUSINESS_WORKFLOWS.md#one-click-esp8266-bootstrap--implemented-hardware-unverified).
+
+### Installation bootstrap scope
+KTV đang được phân công được đọc bootstrap chỉ cho ESP8266 được cấp cho chính job IN_PROGRESS và chuyến đang lắp đặt. Mapping serial/Node/Zone/Pi và snapshot phải hiện hành, Pi publish theo job, TTL 24 giờ. Quyền này không cấp sensor management, operational collection, activation hoặc acceptance. Owner/AE và KTV khác bị từ chối. Export Administrator vận hành giữ nguyên guard. Chi tiết tiền điều kiện, ngoại lệ và tác động dữ liệu trong mục Thiết lập ESP8266 của MF01.
+
+### Managed setup intent
+Chỉ KTV được phân công đang lắp đặt được xác nhận intent thiết lập. Identity IoT từ serial đã xác nhận không đồng nghĩa enrollment thành công. Pi sở hữu credential managed bền vững và chỉ gửi qua HTTPS bootstrap; Copy không rotate. Thay assignment làm intent cũ hết hiệu lực. Reconcile recheck hash dưới job lock; APPLIED phải khớp revision/identity/capability hiện hành. Installation setup lease không cấp operational collection. Xem DEVICE_SETUP_WORKFLOW để biết giới hạn kiểm thử mặt đất chưa triển khai.

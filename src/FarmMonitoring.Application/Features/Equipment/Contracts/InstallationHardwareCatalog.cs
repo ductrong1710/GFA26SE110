@@ -4,7 +4,7 @@ namespace FarmMonitoring.Application.Features.Equipment;
 
 public sealed record InstallationSensorDriver(string Code, string Label, string Signal, IReadOnlyList<string> Measurements);
 public sealed record InstallationBoardPin(string Code, string Label, string Signal);
-public sealed record InstallationSensorBoard(string Code, string Label, IReadOnlyList<InstallationBoardPin> Pins);
+public sealed record InstallationSensorBoard(string Code, string Label, IReadOnlyList<InstallationBoardPin> Pins, string? BoardType = null);
 public sealed record InstallationHardwareOptions(IReadOnlyList<InstallationSensorDriver> Drivers, IReadOnlyList<InstallationSensorBoard> Boards);
 
 public static class InstallationHardwareCatalog
@@ -32,7 +32,7 @@ public static class InstallationHardwareCatalog
                 new("GPIO12", "D6 · GPIO12", Digital),
                 new("GPIO13", "D7 · GPIO13", Digital),
                 new("A0", "A0 · Analog", Analog),
-            })),
+            }), "ESP8266"),
         }));
 
     public static string? CanonicalDriverCode(string? code) => code == LegacySoilMoisture ? SoilMoisture : code;

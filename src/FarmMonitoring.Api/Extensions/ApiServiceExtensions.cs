@@ -42,6 +42,7 @@ public static class ApiServiceExtensions
     {
         services.AddDataProtection();
         services.AddScoped<FarmMonitoring.Application.Features.Sensors.DeviceBootstrapService>();
+        services.AddScoped<FarmMonitoring.Application.Features.Sensors.InstallationBootstrapService>();
         services.AddScoped<FarmMonitoring.Application.Features.Sensors.IDeviceBootstrapStore,
             FarmMonitoring.Infrastructure.Persistence.Repositories.DeviceBootstrapStore>();
         services.AddOptions<ReverseGeocodingSettings>().BindConfiguration("ConsultationGeocoding");

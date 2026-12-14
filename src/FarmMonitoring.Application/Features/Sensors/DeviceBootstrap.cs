@@ -1,6 +1,7 @@
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Application.Features.Farms;
+using FarmMonitoring.Application.Features.Installations;
 
 namespace FarmMonitoring.Application.Features.Sensors;
 
@@ -36,6 +37,8 @@ public sealed class DeviceBootstrap
 
 public sealed class StoredDeviceBootstrap
 {
+    public int? InstallationJobId { get; set; }
+    public int? InstallationSerialId { get; set; }
     public int GatewayId { get; set; }
     public int SensorGatewayId { get; set; }
     public DateTimeOffset PublishedAt { get; set; }
@@ -63,14 +66,20 @@ public sealed class DeviceBootstrapService(IDeviceBootstrapStore store, GatewayS
     {
         await access.EnsureAdministratorAsync(ct);
         await access.EnsureAsync(FarmResource.SensorNode, nodeId, ct);
+        var stored = await ReadStoredAsync(nodeId, ct);
+        await RequireTarget(stored.GatewayId, stored.GatewayId, stored.SensorGatewayId, stored.Configuration, ct);
+        return stored.Configuration;
+    }
+
+    internal async Task<StoredDeviceBootstrap> ReadStoredAsync(int nodeId, CancellationToken ct)
+    {
         var stored = await store.ReadAsync(nodeId, ct)
             ?? throw new ConflictException("Pi chưa cung cấp cấu hình ESP8266. Quản trị viên cần chạy publish-setup trên Pi với trusted-node và Wi-Fi hiện hành.");
         if (stored.Configuration.NodeId != nodeId || stored.PublishedAt > clock.GetUtcNow() ||
             stored.PublishedAt < clock.GetUtcNow().AddHours(-24))
             throw new ConflictException("Cấu hình bootstrap đã hết hạn. Cần Pi xác nhận lại bằng publish-setup trước khi sao chép.");
         stored.Configuration.Validate();
-        await RequireTarget(stored.GatewayId, stored.GatewayId, stored.SensorGatewayId, stored.Configuration, ct);
-        return stored.Configuration;
+        return stored;
     }
 
     private async Task RequireTarget(int gatewayId, int authenticatedGateway, int sensorGatewayId, DeviceBootstrap input, CancellationToken ct)
@@ -80,4 +89,32 @@ public sealed class DeviceBootstrapService(IDeviceBootstrapStore store, GatewayS
             t.SensorNodeCode == input.DeviceCode && t.FarmId == input.FarmId && t.ZoneId == input.ZoneId))
             throw AccessDeniedException.OutsideScope();
     }
+}
+
+public sealed class InstallationBootstrapService(DeviceBootstrapService bootstrap, IDeviceBootstrapStore store,
+    IInstallationFieldRepository field, TimeProvider clock)
+{
+    public async Task<DeviceBootstrap> ReadAsync(int jobId, int serialId, int actor, CancellationToken ct)
+    {
+        var target = await field.InstallationBootstrapTargetAsync(jobId, serialId, actor, clock.GetUtcNow(), ct);
+        var stored = await bootstrap.ReadStoredAsync(target.SensorNodeId, ct);
+        if (stored.InstallationJobId != jobId || stored.InstallationSerialId != serialId || stored.GatewayId != target.GatewayId ||
+            stored.SensorGatewayId != target.SensorGatewayId || !Matches(stored.Configuration, target))
+            throw new ConflictException("Pi chưa publish bootstrap cho mapping hiện tại của công việc. Chạy publish-setup với --job-id của công việc này.");
+        return stored.Configuration;
+    }
+
+    public async Task PublishAsync(int jobId, int gatewayId, int sensorGatewayId, DeviceBootstrap input, CancellationToken ct)
+    {
+        input.Validate();
+        var targets = await field.InstallationBootstrapTargetsAsync(jobId, gatewayId, clock.GetUtcNow(), ct);
+        var target = targets.SingleOrDefault(x => x.GatewayId == gatewayId && x.SensorGatewayId == sensorGatewayId && Matches(input, x))
+            ?? throw AccessDeniedException.OutsideScope();
+        await store.SaveAsync(new() { InstallationJobId = jobId, InstallationSerialId = target.SerialId, GatewayId = gatewayId, SensorGatewayId = sensorGatewayId,
+            PublishedAt = clock.GetUtcNow(), Configuration = input }, ct);
+    }
+
+    private static bool Matches(DeviceBootstrap input, InstallationBootstrapTarget target) =>
+        input.NodeId == target.SensorNodeId && input.DeviceCode == target.SensorNodeCode &&
+        input.FarmId == target.FarmId && input.ZoneId == target.ZoneId;
 }

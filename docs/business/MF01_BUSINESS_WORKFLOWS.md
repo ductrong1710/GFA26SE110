@@ -3409,3 +3409,32 @@ Validation results are recorded in docs/development/CI.md after execution.
 **Tác động dữ liệu:** chỉ thêm file bootstrap mã hóa ở Backend và cập nhật /device-settings.json khi Save thành công trên ESP. Không thay measurement schema, sequence high-water, pending queue, registration/collection/ACK hoặc signed provisioning protocol. Setup AP vẫn mở theo yêu cầu cấu hình trước đó: HTTP không mã hóa, chỉ thao tác tại nơi tin cậy.
 
 **Bằng chứng/giới hạn:** unit Backend kiểm validation/scope/expiry và encrypted-store restart/corruption; Pi test publication không rotate; UI test masking/copy/error; host ESP kiểm preview không lưu cùng validation/authentication. Chạy demo liên thông Backend thật → Pi thật → ESP thật vẫn UNVERIFIED. Người phụ trách triển khai cần cung cấp AP thật, mapping/entitlement, kho khóa và thiết bị thử; nghiệm thu bằng registration, signed ACK và bản ghi đo thật, không chỉ thông báo Saved.
+
+### Thiết lập ESP8266 trong công việc lắp đặt — IMPLEMENTED, HTTP integration/hardware UNVERIFIED
+
+Quy tắc Administrator-only ở mục trên tiếp tục áp dụng cho export vận hành; được mở rộng bằng luồng riêng theo công việc, không cấp SENSORS_MANAGE cho KTV.
+
+**Tác nhân:** KTV đang được phân công; người vận hành Pi publish bằng device authentication. Owner/AE/KTV khác không được đọc secret. Administrator giữ endpoint Sensor Node hiện có.
+
+**Tiền điều kiện:** job IN_PROGRESS, chuyến hiện tại đã bắt đầu lắp đặt và chưa hoàn tất; serial được cấp cho chính job, chưa thu hồi, hardware profile ESP8266; xác nhận vị trí Zone; lưu Cấu hình cảm biến để tạo mapping Node/Sensor Gateway/Pi và snapshot hiện hành. Farm/Zone, GPS và cặp Gateway phải khớp snapshot. Pi tái sử dụng vẫn cần entitlement hiện hành. Không yêu cầu rental vận hành mới đã kích hoạt hoặc ACK firmware để xuất bootstrap lắp đặt.
+
+**Luồng chính:**
+1. KTV mở Công việc → Lắp đặt → Thiết bị → Kết nối thiết bị, xác nhận vị trí và lưu cấu hình cụm đúng Zone/serial.
+2. Người vận hành Pi cấu hình trusted-node và AP profile thật, chạy `python -m gateway.main --config /etc/pi-gateway/gateway.json publish-setup DEVICE_CODE --job-id JOB_ID`.
+3. Pi đọc bootstrap-targets trong scope job, đối chiếu Device Code/Node/Farm/Zone/Gateway, publish secret hiện có; không rotate. Backend mã hóa thêm metadata job/stock-serial ngoài JSON Quick Setup.
+4. KTV bấm Copy cấu hình ESP8266 trên đúng card. Chỉ lúc mở dialog mới GET; server kiểm lại assignment, trạng thái, mapping và TTL 24 giờ.
+5. Kiểm tra ngữ cảnh, secret mặc định che; sao chép đủ JSON schemaVersion 1. Kết nối AP ESP, mở http://192.168.4.1, Quick Setup → dán → Preview → Save.
+6. Quay lại SmartFarm kiểm thử kết nối/ACK theo luồng hiện hành. Copy không hoàn tất kiểm thử, nghiệm thu hoặc kích hoạt.
+
+**Ngoại lệ và khôi phục:**
+- Chưa xác nhận vị trí/liên kết Node/lưu snapshot: nút ESP bị vô hiệu hóa kèm lý do Backend; KTV hoàn tất bước thiếu, không cấp giá trị mặc định.
+- Pi chưa publish, metadata không đúng job/serial hoặc quá 24 giờ: dialog báo lỗi; người vận hành publish lại với đúng --job-id. Export vận hành cũ không thay thế export job.
+- Đổi Farm/Zone/mapping/hardware: không cấp secret; sửa mapping và lưu snapshot đúng rồi publish lại.
+- Bị gỡ assignment hoặc kết thúc chuyến: GET bị từ chối; không hiển thị credential. Frontend bỏ dialog khi dữ liệu kết nối mất quyền/lỗi.
+- Backend/network lỗi: hiển thị lỗi, không fallback cache. Clipboard không khả dụng: dùng HTTPS và thử lại; không ghi secret vào storage.
+- Sensor Gateway giữ lại từ công việc cũ không được tự cấp quyền qua serial của job khác; luồng này chỉ cấp bootstrap cho serial được cấp trong job hiện tại.
+
+**Dữ liệu và giới hạn:** giữ nguyên schema 10 trường, registration, signed provisioning, collection/ACK, measurement queue và LittleFS. Không migration. Quyền setup không phải quyền kiểm thử hay thu thập chính thức; collection-targets vận hành không thay đổi. Không tạo credential giả hoặc cấp quyền khi Pi unavailable. AP/ESP vật lý và HTTP PostgreSQL của luồng mới chưa được xác minh.
+
+### Wizard thiết lập ESP8266 và enrollment tự động
+Luồng thao tác rời rạc trước đây được thay bằng nút **Thiết lập thiết bị** và ba bước Cấu hình/Kết nối/Kiểm tra. KTV đúng assignment xác nhận serial/GPIO; Prepare tái sử dụng SaveCluster transaction tạo identity/registration/channel, lưu setup intent. Pi opt-in poll targets theo gateway, lưu credential managed rồi publish, reconcile sau capability thật; ESP signed ACK mới xác nhận applied. Không thay acceptance/rental/collection guards. Chi tiết tác nhân, tiền điều kiện, luồng chính, từng ngoại lệ, nâng cấp và PENDING/UNVERIFIED ở [Device Setup Workflow](../DEVICE_SETUP_WORKFLOW.md). Đây là tài liệu kỹ thuật bổ sung, MF01 vẫn là đặc tả nghiệp vụ chính. Các endpoint bootstrap thủ công cũ còn là fallback. Kiểm thử mặt đất tự động trước nghiệm thu chưa được triển khai; không giả lập bay để hoàn thành kiểm thử.
