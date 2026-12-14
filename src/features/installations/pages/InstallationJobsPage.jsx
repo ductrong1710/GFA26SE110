@@ -16,7 +16,7 @@ import ManagementDialog from '../../../shared/components/ManagementDialog'
 import Breadcrumb from '../../../shared/components/Breadcrumb'
 import StockPreparation from '../../inventory/components/StockPreparation'
 import InstallationFieldWork from '../components/InstallationFieldWork'
-import { DataTable, FilterBar, PageHeader, StatusBadge, TablePagination } from '../../../shared/ui'
+import { DataTable, FilterBar, PageHeader, SectionCard, StatusBadge, TablePagination } from '../../../shared/ui'
 import { displayVietnameseTime } from '../../../shared/utils/display'
 import '../styles/installation-assignment-overview.css'
 
@@ -204,54 +204,59 @@ function InstallationJobDetail({ jobId }) {
   const overviewError = !validJobId ? { message: 'Mã công việc lắp đặt không hợp lệ.' }
     : query.error ?? (!query.loading && !selected ? { message: 'Không tìm thấy công việc lắp đặt.' } : null)
   return <><Breadcrumb parents={[{ to: jobRoute + (listParams.size ? '?' + listParams : ''), label: 'Công việc lắp đặt' }]} current="Chi tiết" />
-    {(!selected || !showOverview) && <PageHeader className={fieldSection ? 'installation-job-heading' : undefined} title={selected ? 'Công việc lắp đặt #' + selected.id : 'Chi tiết công việc lắp đặt'}
-      description={selected && !fieldSection ? <>{farm} · Kỹ thuật viên: {technician}</> : undefined} actions={selected && <>
-      {fieldSection && params.get('work') !== 'tests' && <span>{farm}</span>}
-      <StatusBadge status={selected.status} label={labels[selected.status]} />
-    </>} />}
-    {query.loading ? <div role="status" aria-label="Đang tải nhiệm vụ"><Skeleton active /></div>
-      : <ApiState vietnamese error={overviewError} reload={validJobId ? query.reload : undefined} />}
-    {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {paidJob && <InstallationProgress current={currentStep} viewing={viewingStep} onSelect={selectStep} />}
-    {paidJob && selected.progress && <div className="installation-direction">
-      <strong>{selected.progress.responsible} · {selected.progress.instruction}</strong>
-      {viewingStep !== currentStep && <button type="button" className="app-ui-button" onClick={() => selectStep(currentStep)}>Về bước hiện tại</button>}
-    </div>}
-    {selected && showOverview && <InstallationAssignmentOverview job={selected} farm={farm} technician={technician}
-      status={<StatusBadge status={selected.status} label={labels[selected.status]} />}
-      response={waiting && <InstallationResponse deadline={hasDeadline ? selected.acceptanceDeadlineAt : null}
-        seconds={timeLeft} allowed={allowResponse} pending={pending} onAccept={() => respond(true)}
-        onDecline={() => { setError(''); setReason(''); setDeclining(true) }} />}>
-      {selected.hasCustomerAcceptance && can(P.INSTALLATION_ACCEPTANCE_VIEW) &&
+    <SectionCard className="installation-job-card" aria-label="Chi tiết công việc lắp đặt">
+      {selected && showOverview && <header className="installation-overview-header">
+        <div><p>Công việc lắp đặt #{selected.id}</p><h1>{farm}</h1></div>
+        <div><p>Kỹ thuật viên</p><strong>{technician}</strong></div>
+        <StatusBadge status={selected.status} label={labels[selected.status]} />
+      </header>}
+      {(!selected || !showOverview) && <PageHeader className={fieldSection ? 'installation-job-heading' : undefined} title={selected ? 'Công việc lắp đặt #' + selected.id : 'Chi tiết công việc lắp đặt'}
+        description={selected && !fieldSection ? <>{farm} · Kỹ thuật viên: {technician}</> : undefined} actions={selected && <>
+        {fieldSection && params.get('work') !== 'tests' && <span>{farm}</span>}
+        <StatusBadge status={selected.status} label={labels[selected.status]} />
+      </>} />}
+      {query.loading ? <div role="status" aria-label="Đang tải nhiệm vụ"><Skeleton active /></div>
+        : <ApiState vietnamese error={overviewError} reload={validJobId ? query.reload : undefined} />}
+      {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+      {paidJob && <InstallationProgress current={currentStep} viewing={viewingStep} onSelect={selectStep} />}
+      {paidJob && viewingStep !== currentStep && <div className="installation-back-to-step">
+        <button type="button" className="app-ui-button" onClick={() => selectStep(currentStep)}>Về bước hiện tại</button>
+      </div>}
+      {selected && showOverview && <InstallationAssignmentOverview job={selected} farm={farm}
+        response={waiting && <InstallationResponse deadline={hasDeadline ? selected.acceptanceDeadlineAt : null}
+          seconds={timeLeft} allowed={allowResponse} pending={pending} onAccept={() => respond(true)}
+          onDecline={() => { setError(''); setReason(''); setDeclining(true) }} />}>
+        {selected.hasCustomerAcceptance && can(P.INSTALLATION_ACCEPTANCE_VIEW) &&
+          <Link className="app-ui-button" to={jobRoute + '/' + selected.id + '/acceptance'}>Xem kết quả lắp đặt</Link>}
+        {declining && <ManagementDialog title="Từ chối nhiệm vụ" onClose={() => setDeclining(false)} closeDisabled={pending} closeLabel="Đóng">
+          <form className="management-form" onSubmit={event => { event.preventDefault(); void respond(false) }}>
+            <label>Lý do từ chối<textarea required maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></label>
+            {error && <p role="alert">{error}</p>}
+            <button className="app-ui-button app-ui-button--primary" disabled={pending || !allowResponse || !reason.trim()}>Xác nhận từ chối</button>
+          </form>
+        </ManagementDialog>}
+        {can(P.INSTALLATIONS_WORK) && selected.technicianId === user?.id && selected.status === 'ASSIGNED' && <button disabled={pending} onClick={start}>Bắt đầu lắp đặt</button>}
+        {!waiting && selected.history?.length > 0 && <details className="installation-overview-section"><summary>Lịch sử nhiệm vụ</summary><ol>{selected.history.map(item => <li key={item.id}>
+          <strong>{assignmentActions[item.action] ?? 'Cập nhật nhiệm vụ'}</strong> · {displayVietnameseTime(item.createdAt)}
+          <p>KTV #{item.technicianId} · Lịch {displayVietnameseTime(item.scheduledAt)}</p><p>{item.note}</p></li>)}</ol></details>}
+        {!paidJob && <InstallationReports key={selected.id} job={selected} canConfirm={can(P.INSTALLATIONS_CONFIRM)} canReview={can(P.INSTALLATIONS_REVIEW)}
+          reportLink={can(P.INSTALLATIONS_REVIEW) ? reportId => '/app/installation-reports/' + selected.id + '/' + reportId : undefined}
+          onUpdated={row => { setSelected(row); query.reload() }} />}
+        {!paidJob && can(P.INSTALLATIONS_REVIEW) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK'].includes(selected.status) && <InstallationDeviceAllocation key={`devices:${selected.id}:${selected.revision}`} job={selected} onSaved={query.reload} />}
+        {!paidJob && can(P.INSTALLATIONS_WORK) && selected.technicianId === user?.id && ['IN_PROGRESS', 'REWORK'].includes(selected.status) && <InstallationReportForm key={`report:${selected.id}:${selected.revision}`} job={selected} onSaved={query.reload} />}
+        {can(P.RENTALS_MANAGE) && selected.status === 'APPROVED' && <p><Link to="/app/rental-contracts">Mở hợp đồng thuê</Link> để xác nhận ngày bắt đầu.</p>}
+      </InstallationAssignmentOverview>}
+      {(showStock || (!paidJob && technicianCanWork && ['ACCEPTED', 'STOCK_REVIEW', 'READY_TO_TRAVEL'].includes(selected?.status))) &&
+        <StockPreparation job={selected} paidJob={paidJob}
+        onChanged={fresh => setSelected({ ...selected, progress: undefined, status: fresh.jobStatus, revision: fresh.jobRevision })} />}
+      {paidJob && !showOverview && !showStock && !fieldSection &&
+        <Card size="small" title={installationSteps[viewingStep]}><p>{labels[selected.status] ?? 'Chưa có nội dung cho bước này.'}</p></Card>}
+      {fieldSection && <InstallationFieldWork job={selected} showChecklist={viewingStep >= 3} progressOnly={viewingStep === 2 && !hasWorkLink} defaultWork={viewingStep === 2 ? 'progress'
+        : viewingStep === 4 ? 'reports' : 'devices'} onChanged={() => {
+          api.request('/api/installation-jobs/' + jobId, { toast: false }).then(setSelected, () => {})
+        }} />}
+      {paidJob && viewingStep === 4 && selected.hasCustomerAcceptance && can(P.INSTALLATION_ACCEPTANCE_VIEW) &&
         <Link className="app-ui-button" to={jobRoute + '/' + selected.id + '/acceptance'}>Xem kết quả lắp đặt</Link>}
-      {declining && <ManagementDialog title="Từ chối nhiệm vụ" onClose={() => setDeclining(false)} closeDisabled={pending} closeLabel="Đóng">
-        <form className="management-form" onSubmit={event => { event.preventDefault(); void respond(false) }}>
-          <label>Lý do từ chối<textarea required maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></label>
-          {error && <p role="alert">{error}</p>}
-          <button className="app-ui-button app-ui-button--primary" disabled={pending || !allowResponse || !reason.trim()}>Xác nhận từ chối</button>
-        </form>
-      </ManagementDialog>}
-      {can(P.INSTALLATIONS_WORK) && selected.technicianId === user?.id && selected.status === 'ASSIGNED' && <button disabled={pending} onClick={start}>Bắt đầu lắp đặt</button>}
-      {!waiting && selected.history?.length > 0 && <details className="installation-overview-section"><summary>Lịch sử nhiệm vụ</summary><ol>{selected.history.map(item => <li key={item.id}>
-        <strong>{assignmentActions[item.action] ?? 'Cập nhật nhiệm vụ'}</strong> · {displayVietnameseTime(item.createdAt)}
-        <p>KTV #{item.technicianId} · Lịch {displayVietnameseTime(item.scheduledAt)}</p><p>{item.note}</p></li>)}</ol></details>}
-      {!paidJob && <InstallationReports key={selected.id} job={selected} canConfirm={can(P.INSTALLATIONS_CONFIRM)} canReview={can(P.INSTALLATIONS_REVIEW)}
-        reportLink={can(P.INSTALLATIONS_REVIEW) ? reportId => '/app/installation-reports/' + selected.id + '/' + reportId : undefined}
-        onUpdated={row => { setSelected(row); query.reload() }} />}
-      {!paidJob && can(P.INSTALLATIONS_REVIEW) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK'].includes(selected.status) && <InstallationDeviceAllocation key={`devices:${selected.id}:${selected.revision}`} job={selected} onSaved={query.reload} />}
-      {!paidJob && can(P.INSTALLATIONS_WORK) && selected.technicianId === user?.id && ['IN_PROGRESS', 'REWORK'].includes(selected.status) && <InstallationReportForm key={`report:${selected.id}:${selected.revision}`} job={selected} onSaved={query.reload} />}
-      {can(P.RENTALS_MANAGE) && selected.status === 'APPROVED' && <p><Link to="/app/rental-contracts">Mở hợp đồng thuê</Link> để xác nhận ngày bắt đầu.</p>}
-    </InstallationAssignmentOverview>}
-    {(showStock || (!paidJob && technicianCanWork && ['ACCEPTED', 'STOCK_REVIEW', 'READY_TO_TRAVEL'].includes(selected?.status))) &&
-      <StockPreparation job={selected} paidJob={paidJob}
-      onChanged={fresh => setSelected({ ...selected, progress: undefined, status: fresh.jobStatus, revision: fresh.jobRevision })} />}
-    {paidJob && !showOverview && !showStock && !fieldSection &&
-      <Card size="small" title={installationSteps[viewingStep]}><p>{labels[selected.status] ?? 'Chưa có nội dung cho bước này.'}</p></Card>}
-    {fieldSection && <InstallationFieldWork job={selected} showChecklist={viewingStep >= 3} progressOnly={viewingStep === 2 && !hasWorkLink} defaultWork={viewingStep === 2 ? 'progress'
-      : viewingStep === 4 ? 'reports' : 'devices'} onChanged={() => {
-        api.request('/api/installation-jobs/' + jobId, { toast: false }).then(setSelected, () => {})
-      }} />}
-    {paidJob && viewingStep === 4 && selected.hasCustomerAcceptance && can(P.INSTALLATION_ACCEPTANCE_VIEW) &&
-      <Link className="app-ui-button" to={jobRoute + '/' + selected.id + '/acceptance'}>Xem kết quả lắp đặt</Link>}
+    </SectionCard>
   </>
 }

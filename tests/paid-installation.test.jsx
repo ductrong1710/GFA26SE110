@@ -89,10 +89,11 @@ it('keeps the refusal reason required and submits the current assignment revisio
 })
 
 it('accepts a pending assignment using its revision and does not offer to start installation', async () => {
-  const row = { id: 3, survey: { email: 'contact@example.test', zones: [] }, technicianId: 9, revision: 2, status: 'PENDING_ACCEPTANCE', lines: [], history: [],
+  const row = { id: 3, survey: { email: 'contact@example.test', zones: [] },
+    progress: { stage: 'INTAKE', responsible: 'KTV', instruction: 'Phản hồi phân công trước hạn.' }, technicianId: 9, revision: 2, status: 'PENDING_ACCEPTANCE', lines: [], history: [],
     acceptanceDeadlineAt: new Date(Date.now() + 600000).toISOString() }
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options = {}) => {
-    if (options.method === 'POST') { row.status = 'ACCEPTED'; return null }
+    if (options.method === 'POST') { row.status = 'ACCEPTED'; row.progress.stage = 'PREPARATION'; return null }
     if (path.endsWith('/stock-preparation')) return { jobId: row.id, jobRevision: row.revision, jobStatus: row.status, requirements: [], types: [], history: [] }
     return path.endsWith('/3') ? { ...row } : { items: [{ ...row }], pagination: { totalItems: 1 } }
   })
@@ -104,6 +105,11 @@ it('accepts a pending assignment using its revision and does not offer to start 
   const response = within(await screen.findByRole('region', { name: 'Phản hồi công việc' }))
   const progress = screen.getByRole('region', { name: 'Tiến trình lắp đặt' })
   const contact = screen.getByRole('region', { name: 'Thông tin khách hàng' })
+  const card = screen.getByRole('region', { name: 'Chi tiết công việc lắp đặt' })
+  expect(card.contains(progress) && card.contains(contact)).toBe(true)
+  expect(screen.queryByText(/Phản hồi phân công trước hạn/)).toBeNull()
+  const jobTitle = within(card).getByText('Công việc lắp đặt #3')
+  expect(jobTitle.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(progress.compareDocumentPosition(contact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(response.getByRole('timer').textContent).toMatch(/^00:\d{2}:\d{2}$/)
   expect(response.getByText('Hạn tiếp nhận')).toBeTruthy()
@@ -134,6 +140,8 @@ it('shows approved stock and readiness without a technician receipt action', asy
   expect(steps[3].disabled).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Chuẩn bị thiết bị' }))
   expect(await screen.findByText('Đã xuất kho')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Về bước hiện tại' }))
+  expect(steps[2].getAttribute('aria-current')).toBe('step')
   expect(screen.queryByRole('button', { name: 'Xác nhận đã nhận đủ thiết bị' })).toBeNull()
   expect(request.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
 })

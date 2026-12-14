@@ -1,16 +1,20 @@
-.installation-assignment-overview {
+.installation-job-card > .app-ui-card-body { padding: clamp(14px, 2vw, 24px); }
+.installation-job-card .installation-back-to-step { display: flex; justify-content: flex-end; margin-bottom: 16px; }
+.installation-job-card .installation-assignment-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  margin-block: 16px;
+  margin: 0;
   overflow-wrap: anywhere;
 }
 .installation-overview-header {
+  padding-bottom: 16px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(120px, auto) auto;
   align-items: center;
   gap: 12px 32px;
 }
+.installation-overview-header ~ .installation-progress { padding-block: 16px 0; border-top: 1px solid var(--ui-border); border-bottom: 0; }
 .installation-overview-header h1 { margin: 4px 0 0; font-size: 20px; }
 .installation-overview-header p { margin: 0 0 4px; color: var(--ui-muted); font-size: 12px; }
 .installation-overview-grid {
@@ -18,12 +22,17 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: 16px;
 }
+.installation-overview-grid > .app-ui-section-card,
+.installation-assignment-overview > .app-ui-section-card {
+  border: 0;
+  border-top: 1px solid var(--ui-border);
+  border-radius: 0;
+}
 .installation-assignment-overview .app-ui-card-header {
-  padding-block: 12px;
-  border-bottom: 1px solid var(--ui-border);
+  padding: 16px 0 0;
 }
 .installation-assignment-overview .app-ui-card-header h2 { display: flex; align-items: center; gap: 8px; font-size: 15px; }
-.installation-assignment-overview .app-ui-card-body { padding-block: 12px; }
+.installation-assignment-overview .app-ui-card-body { padding: 12px 0 0; }
 .installation-overview-grid > .app-ui-section-card { display: flex; flex-direction: column; }
 .installation-overview-grid .app-ui-card-body { display: flex; flex: 1; flex-direction: column; gap: 14px; }
 .installation-overview-section { padding-top: 12px; border-top: 1px solid var(--ui-border); }
@@ -63,10 +72,8 @@
 }
 .installation-progress {
   margin-block: 0 16px;
-  padding: 16px;
-  background: #fff;
-  border: 1px solid #dfe8e3;
-  border-radius: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ui-border);
 }
 .installation-progress header {
   display: flex;
@@ -126,17 +133,6 @@
   .installation-progress ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-.installation-direction {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px 16px;
-  border-left: 4px solid #176346;
-  background: #f2f9f5;
-  color: #214c39;
-}
 .installation-evidence {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));

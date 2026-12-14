@@ -28,7 +28,7 @@ export function InstallationResponse({ deadline, seconds, allowed, pending, onAc
   </SectionCard>
 }
 
-export default function InstallationAssignmentOverview({ job, farm, technician, status, response, children }) {
+export default function InstallationAssignmentOverview({ job, farm, response, children }) {
   const [surveyOpen, setSurveyOpen] = useState(false)
   const survey = job.survey
   const email = survey?.email?.trim()
@@ -48,11 +48,6 @@ export default function InstallationAssignmentOverview({ job, farm, technician, 
   const describe = (key, label, value) => ({ key, label, children: value })
 
   return <div className="app-ui installation-assignment-overview">
-    <header className="installation-overview-header">
-      <div><p>Công việc lắp đặt #{job.id}</p><h1>{farm}</h1></div>
-      <div><p>Kỹ thuật viên</p><strong>{technician}</strong></div>
-      {status}
-    </header>
     <div className="installation-overview-grid">
       <SectionCard className="installation-overview-contact" title="Thông tin khách hàng">
         <AssignmentFacts className="installation-overview-facts" items={[
