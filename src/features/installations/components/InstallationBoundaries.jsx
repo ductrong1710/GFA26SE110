@@ -388,27 +388,29 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
     {!workspaceLayout && <button className="app-ui-button app-ui-button--primary" disabled={!canSave}>Lưu nháp ranh giới</button>}
   </form>
   if (!workspaceLayout) return editor
-  return <div className="installation-workspace-columns">
-    <div className="installation-boundary-review">
-    <section className="installation-workspace-map">
-      <h2>Bản đồ thực địa</h2>
-      <div className="installation-map-controls">
-        {scopeControl}
-        <label>Lớp ranh giới <select value={layers} onChange={event => setLayers(event.target.value)}>
-          <option value="both">Đối chiếu AE và KTV</option><option value="reference">Ranh giới AE · nét đứt</option>
-          <option value="actual">Ranh giới KTV · nét liền</option>
-        </select></label>
-      </div>
-      <p>GPS hiện tại · Xanh dương | Ranh giới AE · Nét đứt trắng | Điểm KTV · Xanh lá</p>
-      <button type="button" className="app-ui-button" disabled={!gps}
-        onClick={() => setFocus({ scope: selected, center: [gps.latitude, gps.longitude] })}>Định vị GPS đã lấy</button>
-      <InstallationBoundaryMap
-        farmReference={selectedZone ? survey.boundary : null}
-        farmActual={selectedZone ? geometry.farm?.boundary ?? view.farmBoundary : null}
-        reference={reference} actual={shape.boundary} completed={shape.confirmedOnSite} aePoints={aePoints}
-        points={points} focus={activeFocus} activePair={activePair} {...{ pendingPoint, gps, layers, markerRevision, slotForIndex, nextSlot }}
-        editable={!pending && !gpsBusy && !shape.confirmedOnSite} onFocus={focusPoint} onAdjust={setAdjustment} />
-    </section>
+  return <div className="installation-boundary-review">
+    <div className="installation-workspace-columns">
+      <section className="installation-workspace-map">
+        <h2>Bản đồ thực địa</h2>
+        <div className="installation-map-controls">
+          {scopeControl}
+          <label>Lớp ranh giới <select value={layers} onChange={event => setLayers(event.target.value)}>
+            <option value="both">Đối chiếu AE và KTV</option><option value="reference">Ranh giới AE · nét đứt</option>
+            <option value="actual">Ranh giới KTV · nét liền</option>
+          </select></label>
+        </div>
+        <p>GPS hiện tại · Xanh dương | Ranh giới AE · Nét đứt trắng | Điểm KTV · Xanh lá</p>
+        <button type="button" className="app-ui-button" disabled={!gps}
+          onClick={() => setFocus({ scope: selected, center: [gps.latitude, gps.longitude] })}>Định vị GPS đã lấy</button>
+        <InstallationBoundaryMap
+          farmReference={selectedZone ? survey.boundary : null}
+          farmActual={selectedZone ? geometry.farm?.boundary ?? view.farmBoundary : null}
+          reference={reference} actual={shape.boundary} completed={shape.confirmedOnSite} aePoints={aePoints}
+          points={points} focus={activeFocus} activePair={activePair} {...{ pendingPoint, gps, layers, markerRevision, slotForIndex, nextSlot }}
+          editable={!pending && !gpsBusy && !shape.confirmedOnSite} onFocus={focusPoint} onAdjust={setAdjustment} />
+      </section>
+      <section className="installation-workspace-panel"><h2>Điểm đo thực tế</h2>{editor}</section>
+    </div>
     <section className="installation-workspace-panel">{comparison}</section>
     {areaComparison}
     <section className="installation-workspace-panel management-form installation-boundary-notes">
@@ -419,7 +421,5 @@ export default function InstallationBoundaryEditor({ view, onSave, pending, erro
           disabled={!canSave || !shape.confirmedOnSite}>Lưu ranh giới</button>
       </div>
     </section>
-    </div>
-    <section className="installation-workspace-panel"><h2>Điểm đo thực tế</h2>{editor}</section>
   </div>
 }

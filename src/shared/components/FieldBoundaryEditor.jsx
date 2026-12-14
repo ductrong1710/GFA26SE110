@@ -174,7 +174,10 @@ export default function FieldBoundaryEditor({ name, points, onChange, onFinish, 
     const lng = Number(longitude), lat = Number(latitude)
     if (!longitude.trim() || !latitude.trim() || !Number.isFinite(lng) || !Number.isFinite(lat) ||
       Math.abs(lng) > 180 || Math.abs(lat) > 90) {
-      setError('Nhập kinh độ từ −180 đến 180 và vĩ độ từ −90 đến 90.'); return
+      setError(separateMethods && Math.abs(lat) > 90
+        ? 'Vĩ độ phải từ −90 đến 90. Kiểm tra xem bạn có nhập ngược vĩ độ và kinh độ không.'
+        : 'Nhập kinh độ từ −180 đến 180 và vĩ độ từ −90 đến 90.')
+      return
     }
     if (index == null && (!manualConfirmed || (showSourceNote && !note.trim()))) {
       setError(showSourceNote ? 'Xác nhận và ghi rõ nguồn tọa độ nhập thủ công.' : 'Xác nhận nguồn tọa độ nhập thủ công.')
@@ -191,15 +194,17 @@ export default function FieldBoundaryEditor({ name, points, onChange, onFinish, 
     onChange(next)
   }
 
+  const longitudeField = <label>Kinh độ<input type="number" step="any" disabled={locked} value={longitude} onChange={event => setLongitude(event.target.value)} /></label>
+  const latitudeField = <label>Vĩ độ<input type="number" step="any" disabled={locked} value={latitude} onChange={event => setLatitude(event.target.value)} /></label>
   const manualFields = <>
     <div className="field-boundary-inputs" onChange={separateMethods ? () => setError('') : undefined}>
-      <label>Kinh độ<input type="number" step="any" disabled={locked} value={longitude} onChange={event => setLongitude(event.target.value)} /></label>
-      <label>Vĩ độ<input type="number" step="any" disabled={locked} value={latitude} onChange={event => setLatitude(event.target.value)} /></label>
+      {separateMethods ? <>{latitudeField}{longitudeField}</> : <>{longitudeField}{latitudeField}</>}
       {showSourceNote && <label>Nguồn đo hoặc giải trình<input maxLength={500} value={note} onChange={event => setNote(event.target.value)} /></label>}
     </div>
+    {separateMethods && error && <p role="alert">{error}</p>}
     {index == null && <label className="management-check"><input type="checkbox" disabled={locked} checked={manualConfirmed}
       onChange={event => setManualConfirmed(event.target.checked)} />Xác nhận nguồn tọa độ nhập thủ công</label>}
-    <button type="button" className={separateMethods ? 'app-ui-button app-ui-button--primary' : 'app-ui-button'} disabled={locked || busy || Boolean(pending)} onClick={enterPoint}>{index != null ? 'Cập nhật tọa độ' : hasVacancies ? 'Thêm tọa độ P' + (nextSlot + 1) : 'Thêm tọa độ'}</button>
+    <button type="button" className={separateMethods ? 'app-ui-button app-ui-button--primary' : 'app-ui-button'} disabled={locked || busy || Boolean(pending)} onClick={enterPoint}>{index != null ? 'Cập nhật tọa độ' : (separateMethods || hasVacancies) ? 'Thêm tọa độ P' + (nextSlot + 1) : 'Thêm tọa độ'}</button>
   </>
 
   return <section className="field-boundary-editor" aria-label="Thu thập tọa độ thực địa">
@@ -281,6 +286,6 @@ export default function FieldBoundaryEditor({ name, points, onChange, onFinish, 
           {label} · {point.latitude}, {point.longitude}
         </button></li>)}</ul></details>}
     </details>}
-    {error && <p role="alert">{error}</p>}
+    {error && !(separateMethods && manual && !locked) && <p role="alert">{error}</p>}
   </section>
 }
