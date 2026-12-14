@@ -7,9 +7,8 @@ import { isPointInsidePolygon } from '../../../shared/utils/geo'
 import { findInstallationDriver, useInstallationHardware } from '../api/installationHardware'
 import { button, primary } from '../constants/fieldWork'
 import InstallationPlacementMap from './InstallationPlacementMap'
+import PlacementDeviceSelect from './PlacementDeviceSelect'
 
-const label = device => device.name + ' · ' + device.serial
-const option = device => <option key={device.serialId} value={device.serialId}>{label(device)}{device.lineId == null ? " · Dự phòng" : ""}</option>
 const confirmed = shape => shape?.confirmedOnSite ? shape.boundary : null
 
 export default function ZonePlacement({ view, pending, workspaceLink, scope, setScope, ...actions }) {
@@ -164,18 +163,14 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
     <form onSubmit={save}>
       <fieldset disabled={pending} className="installation-device-inspector">
         <h3>Vị trí lắp đặt · {zone.name}</h3>
-        <label>Sensor Gateway<select value={gatewayId} onChange={event => choose(event.target.value)}>
-          <option value="">Chọn Sensor Gateway</option>
-          {gatewayOptions.map(option)}
-        </select></label>
+        <PlacementDeviceSelect title="Sensor Gateway" value={gatewayId} devices={gatewayOptions}
+          disabled={pending} onChange={id => choose(id)} />
         {!gateways.length && <p>Chưa có Sensor Gateway được cấp cho khu vực này.</p>}
-        {gateway?.positionConfirmed && <label>Cảm biến<select value={sensorId} onChange={event => choose(event.target.value, true)}>
-          <option value="">Chọn cảm biến</option>
-          {sensorOptions.map(option)}
-        </select></label>}
-        {spare && <label>{sensor ? 'Cảm biến cần thay' : 'Gateway cần thay'}<select value={target?.serialId ?? ''} onChange={event => setTargetId(event.target.value)}>
-          <option value="">Chọn thiết bị chính</option>{targets.map(option)}
-        </select></label>}
+        {gateway?.positionConfirmed && <PlacementDeviceSelect title="Cảm biến" placeholder="Chọn cảm biến"
+          value={sensorId} devices={sensorOptions} disabled={pending} onChange={id => choose(id, true)} />}
+        {spare && <PlacementDeviceSelect title={sensor ? 'Cảm biến cần thay' : 'Gateway cần thay'}
+          placeholder="Chọn thiết bị chính" value={target?.serialId} devices={targets}
+          disabled={pending} onChange={setTargetId} required={targets.length === 1} />}
         {sensor && spare && <button type="button" className={button} disabled={!target}
           onClick={() => onFault({ ...target, selectedSpareId: device.serialId })}>Báo lỗi và thay cảm biến</button>}
         {device && !(sensor && spare) && <>

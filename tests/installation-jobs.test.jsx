@@ -52,7 +52,7 @@ it('opens a separate placement page from the overview and returns to the selecte
 })
 
 it('places a sensor within the measured zone and preserves other wiring when saving its pin', async () => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   const boundary = { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [107, 11], [106, 11], [106, 10]]] }
   const shape = { confirmedOnSite: true, boundary }
   const device = (serialId, deploymentRole, zoneId = 1) => ({
@@ -75,19 +75,29 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   render(<ZonePlacement view={view} path="/field" workspaceLink="/workspace" setPending={vi.fn()} reload={vi.fn()} />)
   const gateway = screen.getByRole('combobox', { name: 'Sensor Gateway' })
   const values = select => [...select.options].map(row => row.value)
-  expect(values(gateway)).toEqual(['', '2', '10', '11'])
+  const open = input => {
+    fireEvent.mouseDown(input)
+    return document.getElementById(input.getAttribute('aria-controls')).parentElement
+  }
+  const pick = (input, id) => {
+    const popup = input.getAttribute('aria-expanded') === 'true'
+      ? document.getElementById(input.getAttribute('aria-controls')).parentElement : open(input)
+    fireEvent.click([...popup.querySelectorAll('.placement-serial')].find(el => el.textContent === 'SN-' + id))
+  }
+  const serials = input => [...open(input).querySelectorAll('.placement-serial')].map(el => el.textContent)
+  expect(serials(gateway)).toEqual(['SN-2', 'SN-10', 'SN-11'])
   const change = (element, value) => fireEvent.change(element, { target: { value } })
-  change(gateway, '11')
-  expect(screen.getByLabelText('Gateway cần thay').value).toBe('10')
-  change(gateway, '2')
+  pick(gateway, '11')
+  expect(screen.getByLabelText('Gateway cần thay').closest('.placement-picker').textContent).toContain('SN-10')
+  pick(gateway, '2')
   const select = screen.getByRole('combobox', { name: 'Cảm biến' })
-  expect(values(select)).toEqual(['', '1', '9', '5'])
-  change(select, '5')
-  expect(screen.getByLabelText('Cảm biến cần thay').value).toBe('1')
-  change(select, '9')
+  expect(serials(select)).toEqual(['SN-1', 'SN-9', 'SN-5'])
+  pick(select, '5')
+  expect(screen.getByLabelText('Cảm biến cần thay').closest('.placement-picker').textContent).toContain('SN-1')
+  pick(select, '9')
   await screen.findByRole('option', { name: 'A0' })
   expect(values(screen.getByLabelText('Chân kết nối'))).toEqual(['', 'A0'])
-  change(select, '1')
+  pick(select, '1')
   expect(values(screen.getByLabelText('Chân kết nối'))).toEqual(['', 'D2'])
   change(screen.getByRole('combobox', { name: 'Chân kết nối' }), 'D2')
   change(screen.getByLabelText('Vĩ độ'), '12')
@@ -97,8 +107,8 @@ it('places a sensor within the measured zone and preserves other wiring when sav
   change(screen.getByLabelText('Vĩ độ'), '10.1')
   fireEvent.click(save)
   await screen.findByText(/D2 đã lưu/)
-  expect(gateway.value).toBe('2')
-  expect(select.value).toBe('')
+  expect(gateway.closest('.placement-picker').textContent).toContain('SN-2')
+  expect(select.closest('.placement-picker').textContent).toContain('Chọn cảm biến')
   expect(request.mock.calls.filter(([, options]) => options?.method === 'PUT').map(([, options]) => options.body))
     .toEqual([expect.objectContaining({ expectedRevision: 10, latitude: 10.1, longitude: 106.3, notes: '', rawGpsLatitude: undefined }),
       expect.objectContaining({ expectedRevision: 11, notes: 'Giữ lại', wiring: [other, { sensorSerialId: 1, gatewaySerialId: 2, pin: 'D2' }] })])

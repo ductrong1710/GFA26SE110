@@ -227,7 +227,24 @@
 .installation-overview { container-type: inline-size; }
 .zone-placement form { min-width: 0; }
 .zone-placement fieldset.installation-device-inspector { margin: 0; max-height: none; overflow: visible; }
-.zone-placement :is(input:not([type="checkbox"]), textarea) {
+.placement-picker { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); min-width: 0; font-size: 14px; color: #52645e; font-weight: 500; }
+.placement-picker .ant-select { width: 100%; min-width: 0; font-size: 14px; font-weight: 400; }
+.placement-picker .ant-select-placeholder { color: #66736d; }
+.placement-picker .ant-select .ant-select-input { min-width: 0; border: 0; box-shadow: none; padding: 0; background: transparent; }
+.placement-picker .ant-select:not(.ant-select-disabled):is(:hover, .ant-select-focused) { border-color: #17684e; box-shadow: 0 0 0 2px #17684e18; }
+.placement-picker-popup.ant-select-dropdown { border: 1px solid #dce6e0; padding: 4px; box-shadow: 0 6px 18px #163e2e14; }
+.placement-picker-popup .ant-select-item-option { height: 60px; padding: 0 10px; align-items: center; }
+.placement-picker-popup .ant-select-item-option + .ant-select-item-option { border-top: 1px solid #edf1ef; }
+.placement-picker-popup .ant-select-item-option-active { background-color: #f3f8f5 !important; }
+.placement-picker-popup .ant-select-item-option-selected { background-color: #e4f4eb !important; }
+.placement-choice { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 10px; align-items: center; line-height: 20px; color: #19362e; }
+.placement-choice svg { width: 32px; height: 32px; padding: 6px; background: #f5f9f7; border-radius: 7px; color: #146647; }
+.placement-serial, .placement-choice small { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.placement-choice .placement-serial { font-size: 14px; font-weight: 600; }
+.placement-choice small { font-size: 12px; font-weight: 400; color: #646f6b; }
+.placement-choice > span { font-size: 12px; font-weight: 500; color: #146647; }
+.placement-choice > span.is-spare { color: #996016; }
+.zone-placement :is(input:not([type="checkbox"]):not([role="combobox"]), textarea) {
   width: 100%;
   min-width: 0;
   padding: 10px;

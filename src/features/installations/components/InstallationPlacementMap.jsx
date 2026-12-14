@@ -4,6 +4,7 @@ import { hasPosition, positionStatus } from '../utils/installationPlacement'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import { measurementLabels } from '../api/installationHardware'
 import FarmZoneMap from '../../farms/components/FarmZoneMap'
+import PlacementDeviceSelect from './PlacementDeviceSelect'
 
 const measurementName = reading => measurementLabels[reading.measurementCode] ?? reading.name ?? reading.measurementCode
 const readingValue = reading => reading.value == null ? 'Chưa có số đo'
@@ -100,12 +101,8 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
       {children}
       {installed.length > 0 && (!children || activeDevice) && <section className="installation-device-inspector" aria-label="Dữ liệu thiết bị đã lắp">
         <h3>Thiết bị đã lắp</h3>
-        {!children && <label>Thiết bị<select value={activeDevice?.serialId ?? ''} onChange={event => setActiveSerial(Number(event.target.value))}>
-          <option value="">Chọn thiết bị</option>
-          {installed.map(device => <option key={device.serialId} value={device.serialId}>
-            {scopeName(device.zoneId)} · {device.name} · {device.serial}
-          </option>)}
-        </select></label>}
+        {!children && <PlacementDeviceSelect title="Thiết bị" placeholder="Chọn thiết bị" devices={installed}
+          scopeName={scopeName} value={activeDevice?.serialId} onChange={id => setActiveSerial(Number(id))} />}
         {!activeDevice && <p>Chọn thiết bị trong danh sách hoặc trên bản đồ để xem số đo và chân nối.</p>}
         {activeDevice && <>
           <h3>{activeDevice.name}</h3>

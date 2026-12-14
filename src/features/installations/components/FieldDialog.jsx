@@ -6,7 +6,7 @@ import ManagementDialog from '../../../shared/components/ManagementDialog'
 import { InstallationBoundarySummary } from './InstallationBoundaries'
 import InstallationPlacementMap from './InstallationPlacementMap'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
-import { displaySerial } from '../../../shared/utils/deviceIdentifier.js'
+import PlacementDeviceSelect from './PlacementDeviceSelect'
 import SensorLocationMap from '../../sensors/components/SensorLocationMap'
 import { isPointInsidePolygon } from '../../../shared/utils/geo'
 import { hasPosition } from '../utils/installationPlacement'
@@ -145,13 +145,9 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
         </select></label>}
         {positionOnly ? <p>Lưu vị trí trước, sau đó chọn bộ thu dữ liệu cảm biến và kênh trong phần Kết nối thiết bị.</p> :
           selectSensorGateway ?
-            <label>Sensor Gateway đã xuất kho<select required value={physicalSerialId} disabled={pending}
-              onChange={event => setPhysicalSerialId(event.target.value)}>
-              <option value="">Chọn thiết bị vật lý theo số sê-ri</option>
-              {physicalOptions.map(device => <option key={device.serialId} value={device.serialId}>
-                {device.name} · {device.sku} · Số sê-ri {device.serial}
-              </option>)}
-            </select></label> : <label>Mã nhận diện IoT<input required maxLength={100} value={hardware} onChange={e => setHardware(e.target.value)} /></label>}
+            <PlacementDeviceSelect title="Sensor Gateway đã xuất kho" required value={physicalSerialId}
+              placeholder="Chọn thiết bị vật lý theo số sê-ri" disabled={pending} devices={physicalOptions}
+              onChange={setPhysicalSerialId} /> : <label>Mã nhận diện IoT<input required maxLength={100} value={hardware} onChange={e => setHardware(e.target.value)} /></label>}
         {!positionOnly && data.measurements.map(code => <label key={code}>Mã kênh · {code}<input required maxLength={100} value={channels[code] ?? ''}
           onChange={e => setChannels(old => ({ ...old, [code]: e.target.value }))} /></label>)}
         {mountedGateway && <p>Bộ thu trên thiết bị bay gắn trên UAV và dùng điểm cất/hạ cánh của UAV.</p>}
@@ -170,12 +166,9 @@ export function FieldDialog({ dialog, view, change, close, pending, error, inlin
         {outside && <p role="alert">Vị trí xác nhận nằm ngoài {isFarm ? 'Nông trại' : 'Khu vực'}.</p>}</>}
         {!isFarm && !positionOnly && <label><input type="checkbox" checked={functional} onChange={e => setFunctional(e.target.checked)} /> Đã kiểm tra hoạt động tại chỗ</label>}
       </>}
-      {type === 'fault' && <><label>Dự phòng cùng SKU<select value={replacement} onChange={e => setReplacement(e.target.value)}>
-        <option value="">Cần cấp bổ sung</option>
-        {spares.map(row => <option key={row.serialId} value={row.serialId}>
-          {row.name} · {displaySerial(row.serial, spares.map(spare => spare.serial))}
-        </option>)}
-      </select></label><DeviceIdentifier label="Số sê-ri dự phòng đã chọn" value={spares.find(row => String(row.serialId) === replacement)?.serial} /></>}
+      {type === 'fault' && <><PlacementDeviceSelect title="Dự phòng cùng SKU" value={replacement}
+        devices={spares} disabled={pending} onChange={setReplacement} placeholder="Cần cấp bổ sung" />
+        <DeviceIdentifier label="Số sê-ri dự phòng đã chọn" value={spares.find(row => String(row.serialId) === replacement)?.serial} /></>}
       {type === 'crop-return' && <>
         <label>Kết quả kiểm tra khi nhập lại<select required value={returnCondition} onChange={e => setReturnCondition(e.target.value)}>
           <option value="">Chọn tình trạng thực nhận</option>
