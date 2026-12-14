@@ -31,9 +31,33 @@
 .allocation-actions .ant-btn-primary:not(:disabled) { background: #176346; box-shadow: none; }
 .allocation-actions .ant-btn-primary:not(:disabled):hover { background: #114b35; }
 .allocation-actions .ant-btn { min-height: 40px; font-weight: 600; border-radius: 8px; }
-.allocation-serials { display: grid; gap: 12px; overflow-wrap: anywhere; }
-.allocation-serials h3 { margin: 0; font-size: 15px; }
-.allocation-serials code { display: inline-block; background: #eff5f2; padding: 4px 6px; border-radius: 4px; margin: 5px 6px 0 0; }
+.allocation-serials { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; container-type: inline-size; }
+.allocation-serials h3 { margin: 6px 0 0; font-size: 18px; font-weight: 650; }
+.serial-toolbar, .serial-toolbar > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.serial-toolbar { justify-content: space-between; }
+.serial-toolbar button, .serial-toolbar input { border: 1px solid #d7e3dd; background: white; border-radius: 8px; padding: 9px 12px; color: #264339; font: inherit; font-size: 14px; }
+.serial-toolbar button { cursor: pointer; font-weight: 600; }
+.serial-toolbar button[aria-pressed=true] { background: #176346; color: white; border-color: #176346; }
+.serial-toolbar input { width: min(100%, 300px); }
+.allocation-serials .app-ui-data-table table { table-layout: fixed; font-size: 14px; min-width: 0; }
+.allocation-serials .app-ui-data-table th { background: #eff5f2; font-size: 13px; color: #43594f; }
+.allocation-serials th:first-child { width: 36%; }
+.allocation-serials th:nth-child(2) { width: 32%; }
+.allocation-serials small { display: block; color: #62746c; margin-top: 3px; font-size: 12px; }
+.allocation-serials code { color: #183d32; font: 600 14px/1.5 Consolas, monospace; white-space: normal; }
+.serial-kind { display: inline-block; padding: 4px 10px; border-radius: 16px; font-size: 13px; font-weight: 600; background: #e4f6eb; color: #12613e; }
+.serial-kind.spare { background: #fff1d7; color: #874800; }
+@container (max-width: 740px) {
+  .serial-toolbar input { width: 100%; }
+  .serial-toolbar button { font-size: 13px; padding: 8px; }
+  .allocation-serials thead { position: absolute; clip-path: inset(50%); height: 1px; width: 1px; overflow: hidden; }
+  .allocation-serials tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 14px 10px; border-bottom: 1px solid var(--ui-border); }
+  .allocation-serials .app-ui-data-table tbody td { border: 0; padding: 0; }
+  .allocation-serials td:nth-child(2) { grid-column: 1 / -1; }
+  .allocation-serials td:nth-child(2)::before { content: "Serial · "; color: #62746c; }
+  .allocation-serials td:nth-child(3) { grid-area: 1 / 2; }
+  .allocation-serials td:nth-child(4) { grid-column: 1 / -1; color: #52685f; }
+}
 .allocation-review .app-ui-status-badge[data-status="ALLOCATIONPENDING"],
 .allocation-section .app-ui-status-badge[data-status="ALLOCATIONPENDING"] { color: #95460f; background: #fff1df; }
 .allocation-section .app-ui-status-badge:is([data-status="ALLOCATED"], [data-status="APPROVED"]),

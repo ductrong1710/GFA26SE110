@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Alert, Button, Checkbox, Table } from 'antd'
+import { DataTable } from '../../../shared/ui'
 import { api } from '../../../shared/api'
 import { displayVietnameseTime as time } from '../../../shared/utils/display'
 import CatalogProductImage from './CatalogProductImage'
@@ -24,6 +25,50 @@ function SpareControl({ row, onChange, disabled }) {
     <button type="button" aria-label={'Tăng dự phòng ' + name} disabled={disabled || row.spare >= 1000}
       onClick={() => onChange(row.id, row.spare + 1)}>+</button>
   </div>
+}
+
+const serialPageSize = 10
+
+function AllocatedDevices({ view, entries, rows }) {
+  const [filter, setFilter] = useState('all')
+  const [search, setSearch] = useState('')
+  const byType = new Map(rows.map(row => [row.id, row]))
+  const byLine = new Map(view.requirements.map(line => [line.lineId, line]))
+  const devices = entries.flatMap(entry => {
+    const line = byLine.get(entry.proposalLineId)
+    const type = byType.get(entry.typeId)
+    const spare = entry.proposalLineId == null
+    return entry.serials.map(serial => ({
+      serial, name: type?.name || 'Chưa có tên thiết bị', sku: type?.sku,
+      kind: spare ? 'spare' : 'main', location: spare ? '—' : line ? scope(line) : 'Chưa rõ phạm vi',
+    }))
+  })
+  const mainCount = devices.filter(device => device.kind === 'main').length
+  const query = search.trim().toLocaleLowerCase('vi')
+  const visible = devices.filter(device => (filter === 'all' || filter === device.kind) &&
+    [device.name, device.sku, device.serial, device.location].some(value => value?.toLocaleLowerCase('vi').includes(query)))
+  const title = view.receivedAt ? 'Thiết bị đã nhận' : 'Thiết bị được cấp'
+  return <section className="allocation-serials">
+    <h3>{title}</h3>
+    <div className="serial-toolbar">
+      <div role="group" aria-label="Lọc theo phân loại">
+        {[['all', 'Tất cả', devices.length], ['main', 'Chính', mainCount], ['spare', 'Dự phòng', devices.length - mainCount]]
+          .map(([id, label, count]) => <button key={id} type="button" aria-pressed={filter === id}
+            onClick={() => setFilter(id)}>{label} ({count})</button>)}
+      </div>
+      <input type="search" aria-label="Tìm thiết bị đã cấp" placeholder="Tìm tên, SKU, mã serial, khu vực"
+        value={search} onChange={event => setSearch(event.target.value)} />
+    </div>
+    <DataTable vietnamese key={filter + ':' + query} rowKey="serial" caption={title} rows={visible}
+      clientPageSize={visible.length > serialPageSize ? serialPageSize : 0}
+      emptyState={<p>Không tìm thấy thiết bị phù hợp.</p>}
+      columns={[
+        { key: 'name', header: 'Thiết bị', render: (name, row) => <><strong>{name}</strong><small>{row.sku}</small></> },
+        { key: 'serial', header: 'Mã serial', render: code => <code>{code}</code> },
+        { key: 'kind', header: 'Phân loại', render: kind => <span className={'serial-kind ' + kind}>{kind === 'main' ? 'Chính' : 'Dự phòng'}</span> },
+        { key: 'location', header: 'Phạm vi' },
+      ]} />
+  </section>
 }
 
 export function AllocationTable({ view, summary = allocationSummary(view), amounts, setAmount, disabled, admin, invalidIds = [] }) {
@@ -62,17 +107,7 @@ export function AllocationTable({ view, summary = allocationSummary(view), amoun
       ? <Alert type="error" showIcon title={'Kho thiếu ' + missing + ' thiết bị. Cần bổ sung hoặc điều chỉnh yêu cầu trước khi duyệt.'} />
       : unknown ? <Alert type="warning" showIcon title="Chưa xác định đủ số liệu tồn kho." />
       : admin && view.report?.status === 'AllocationPending' && <Alert type="success" showIcon title="Kho đủ số lượng thiết bị để cấp phát." />)}
-    {!setAmount && entries.length > 0 && <section className="allocation-serials">
-      <h3>{view.receivedAt ? 'Thiết bị đã nhận' : 'Thiết bị được cấp'} · {entries.reduce((n, e) => n + e.serials.length, 0)} thiết bị</h3>
-      {entries.map(entry => {
-        const line = view.requirements.find(l => l.lineId === entry.proposalLineId)
-        const row = rows.find(r => r.id === entry.typeId)
-        return <div key={entry.proposalLineId ?? 'spare-' + entry.typeId}>
-          <strong>{row?.name} · {row?.sku} · {line ? 'Chính · ' + scope(line) : 'Dự phòng'} ({entry.serials.length})</strong>
-          <div>{entry.serials.map(code => <code key={code}>{code}</code>)}</div>
-        </div>
-      })}
-    </section>}
+    {!setAmount && entries.length > 0 && <AllocatedDevices key={view.report.id} {...{ view, entries, rows }} />}
   </div>
 }
 
