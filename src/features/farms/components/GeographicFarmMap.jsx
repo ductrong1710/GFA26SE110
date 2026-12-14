@@ -34,15 +34,28 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
     const group = L.featureGroup().addTo(map)
     const surveyOutlines = []
     const measured = placement?.highlightMeasured ? { className: 'installation-measured-outline' } : {}
+    if (placement?.highlightMeasured && reference) {
+      // Even-odd fill shades only the area belonging to one of the two polygons.
+      const difference = (actual, survey) => {
+        if (!actual || !survey) return
+        const rings = [actual, survey].map(shape => L.GeoJSON.coordsToLatLngs(shape.coordinates, 1))
+        L.polygon(rings, { className: 'installation-difference', fillRule: 'evenodd', stroke: false,
+          fillColor: '#ff922b', fillOpacity: 0.48, interactive: false, smoothFactor: 0 }).addTo(group)
+      }
+      difference(farm?.boundary, reference.boundary)
+      const byId = new Map(reference.zones.map(zone => [zone.id, zone.boundary]))
+      zones.forEach(zone => difference(zone.boundary, byId.get(zone.id)))
+    }
     if (reference) {
       const outlines = placement
         ? surveyOutline
         : [{ color: '#616e78', weight: 2, dashArray: '7 6' }]
       const boundaries = [reference.boundary, ...reference.zones.map(zone => zone.boundary)]
       boundaries.filter(Boolean).forEach(boundary => {
-        for (const style of outlines) {
+        for (const [index, style] of outlines.entries()) {
           const referenceStyle = placement?.highlightMeasured
-            ? { className: 'installation-survey-outline' }
+            ? { className: 'installation-survey-outline', weight: index ? 4 : 6,
+                color: index ? '#fff9e9' : '#47515c', opacity: index ? 0.93 : 0.78, dashArray: '11 13' }
             : {}
           surveyOutlines.push(L.geoJSON(boundary, { style: { ...style, ...referenceStyle, fill: false }, interactive: false }).addTo(group))
         }
@@ -116,6 +129,7 @@ export default function GeographicFarmMap({ farm, zones = [], nodes = [], nodeDe
       if (completed.length > 1) L.polyline(completed, { color: '#176346', weight: 3 }).addTo(group)
     }
     const bounds = placement?.focusBoundary ? L.geoJSON(placement.focusBoundary).getBounds() : group.getBounds()
+    if (placement?.referenceFocus) bounds.extend(L.geoJSON(placement.referenceFocus).getBounds())
     mapBoundsRef.current = bounds.isValid() ? bounds : null
     if (recenterToFarm) {
       const farmOutline = reference?.boundary ?? farm?.boundary

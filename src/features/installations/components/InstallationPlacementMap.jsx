@@ -12,7 +12,7 @@ const sensorReadings = device => device.latestReadings?.length ? device.latestRe
 
 export default function InstallationPlacementMap({ view, selectedZone, installedOnly = false, preview, children }) {
   const [activeSerial, setActiveSerial] = useState(null)
-  const [showSurvey, setShowSurvey] = useState(true)
+  const [preferredLayer, setPreferredLayer] = useState('actual')
   const { surveyGeometry: survey, farmBoundary, zones, devices } = view
   const zoneNames = new Map(zones.map(zone => [zone.id, zone.name]))
   const scopeName = zoneId => zoneId == null ? 'Dùng chung cấp Farm' : zoneNames.get(zoneId)
@@ -31,12 +31,17 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
   const visibleZones = zones.filter(zone => selectedZone !== 'farm' && (!selectedZone || String(zone.id) === selectedZone))
   const hasMeasured = Boolean(farmBoundary || visibleZones.some(zone => zone.boundary))
   const referenceZones = (survey?.zones ?? []).filter(zone => selectedZone !== 'farm' && (!selectedZone || String(zone.id) === selectedZone))
+  const hasSurvey = Boolean(survey?.boundary || referenceZones.some(zone => zone.boundary))
+  const mode = !hasSurvey ? 'actual' : !hasMeasured ? 'survey' : installedOnly ? preferredLayer : 'both'
+  const surveyed = new Map(referenceZones.map(zone => [zone.id, zone.boundary]))
+  const paired = Boolean(farmBoundary && survey?.boundary || visibleZones.some(zone => zone.boundary && surveyed.get(zone.id)))
   const mapKey = JSON.stringify({
     farm: { boundary: farmBoundary },
     zones: visibleZones,
     reference: survey ? { boundary: survey.boundary, zones: referenceZones } : undefined,
     placement: {
       highlightMeasured: installedOnly,
+      referenceFocus: installedOnly && selectedZone ? referenceZones[0]?.boundary : undefined,
       focusBoundary: installedOnly && selectedZone ? visibleZones[0]?.boundary ?? referenceZones[0]?.boundary : undefined,
       points: devices.filter(row => inView(row) && hasPosition(row) &&
         (!installedOnly || row.zoneId != null && row.positionConfirmed)).map(describe)
@@ -66,13 +71,13 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
     !map.reference?.boundary && !map.reference?.zones.some(zone => zone.boundary))
     return <p role="status">Phạm vi này chưa có dữ liệu để hiển thị trên bản đồ.</p>
   const legend = <ul className="installation-map-legend" aria-label="Chú giải bản đồ">
-      {survey && <li><label className="installation-survey-toggle">
-        {installedOnly && hasMeasured && <input type="checkbox" checked={showSurvey} onChange={event => setShowSurvey(event.target.checked)} />}
+      {hasSurvey && mode !== 'actual' && <li>
         <span className="installation-map-swatch installation-map-swatch--survey" /> Ranh giới AE
-      </label></li>}
+      </li>}
+      {installedOnly && mode === 'both' && paired && <li><span className="installation-difference-key" />Phần chênh lệch</li>}
       {preview && <li><span className="zone-preview-key" /> Vị trí đang chọn</li>}
-      {farmBoundary && <li><span className="installation-map-swatch installation-map-swatch--boundary" style={{ color: farmColor }} />Nông trại</li>}
-      {visibleZones.filter(zone => zone.boundary).map(zone => <li key={zone.id}>
+      {mode !== 'survey' && farmBoundary && <li><span className="installation-map-swatch installation-map-swatch--boundary" style={{ color: farmColor }} />Nông trại</li>}
+      {mode !== 'survey' && visibleZones.filter(zone => zone.boundary).map(zone => <li key={zone.id}>
         <span className="installation-map-swatch installation-map-swatch--boundary" style={{ color: zoneColor(zone) }} />{zone.name}
       </li>)}
       {!hasMeasured && <li>Chưa có ranh giới thực tế</li>}
@@ -81,12 +86,16 @@ export default function InstallationPlacementMap({ view, selectedZone, installed
     </ul>
   if (!installedOnly) return <>{legend}<FarmZoneMap {...map} recenterToFarm acceptance /></>
   return <>
+    {hasSurvey && <div className="installation-collection-method installation-layer-switch" role="group" aria-label="Lớp ranh giới">
+      {[['both', 'Đối chiếu'], ['survey', 'AE khảo sát'], ['actual', 'KTV thực tế']].map(([id, label]) =>
+        <button key={id} type="button" className="app-ui-button" aria-pressed={mode === id}
+          disabled={id !== 'survey' && !hasMeasured} onClick={() => setPreferredLayer(id)}>{label}</button>)}
+    </div>}
     <div className="installation-overview-bar">
       {legend}
       <span role="status">{installed.length ? installed.length + ' thiết bị đã xác nhận vị trí' : 'Chưa có thiết bị đã xác nhận vị trí'}</span>
     </div>
-    <div className="installation-overview-layout" data-show-survey={!hasMeasured || showSurvey}
-      data-dense={hasMeasured && Math.max(visibleZones.length, referenceZones.length) > 6}>
+    <div className="installation-overview-layout" data-layer={mode}>
       <FarmZoneMap {...map} recenterToFarm acceptance activePointId={activeDevice?.serialId} onPointSelect={setActiveSerial} livePointDetails={livePointDetails} />
       {children}
       {installed.length > 0 && (!children || activeDevice) && <section className="installation-device-inspector" aria-label="Dữ liệu thiết bị đã lắp">
