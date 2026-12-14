@@ -200,20 +200,23 @@ it('paginates main and spare serials in one table and searches across pages', ()
 
 it('combines equipment type with serial search and clears the type filter', async () => {
   const entries = [{ typeId: 8, proposalLineId: 10, serials: ['TEMP-1'] },
-    { typeId: 8, proposalLineId: null, serials: ['TEMP-2'] }, { typeId: 9, proposalLineId: 12, serials: ['PI-1'] }]
+    { typeId: 8, proposalLineId: null, serials: ['TEMP-2'] }, { typeId: 9, proposalLineId: 12, serials: ['PI-1'] },
+    { typeId: 10, proposalLineId: 13, serials: ['SOIL-1'] }]
   const data = { ...view, canRequestQuantities: false, report: { status: 'Approved', id: 4, entries },
-    requirements: [...view.requirements, { typeId: 9, lineId: 12, quantity: 1 }],
-    types: [...view.types, { id: 9, name: 'Máy tính', sku: 'PI' }] }
+    requirements: [...view.requirements, { typeId: 9, lineId: 12, quantity: 1 }, { typeId: 10, lineId: 13, quantity: 1 }],
+    types: [...view.types, { id: 9, name: 'UAV Gateway', sku: 'PI' },
+      { id: 10, name: 'Độ ẩm đất', sku: 'SOIL' }] }
   render(<AllocationPanel view={data} path="/stock" onSaved={vi.fn()} />)
   const filter = screen.getByRole('button', { name: 'Lọc theo loại thiết bị' })
   fireEvent.click(filter)
-  fireEvent.click(await screen.findByText('Cảm biến · DHT11'))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Cảm biến' }))
+  expect(screen.getByText('SOIL-1')).toBeTruthy()
   expect(screen.queryByText('PI-1')).toBeNull()
   expect(screen.getByText('TEMP-2')).toBeTruthy()
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'PI-1' } })
   expect(screen.getByText('Không tìm thấy thiết bị phù hợp.')).toBeTruthy()
   fireEvent.click(filter)
-  fireEvent.click(await screen.findByText('Tất cả loại thiết bị'))
+  fireEvent.click(await screen.findByText('Tất cả'))
   expect(screen.getByText('PI-1')).toBeTruthy()
 })
 

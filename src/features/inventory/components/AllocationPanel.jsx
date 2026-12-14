@@ -28,25 +28,39 @@ function SpareControl({ row, onChange, disabled }) {
 }
 
 const serialPageSize = 10
+const roleLabels = new Map([
+  ['SENSOR', 'Cảm biến'], ['SENSOR_GATEWAY', 'Cảm biến Gateway'],
+  ['UAV', 'UAV'], ['UAV_GATEWAY', 'UAV Gateway'],
+])
+
+function equipmentRole(row) {
+  const role = row?.type?.deploymentRole
+  if (roleLabels.has(role)) return role
+  // Stock preparation groups both main and spare units under the same product.
+  const label = [row?.name, row?.sku].join(' ')
+  const gateway = /gateway|\bgw\b|bộ thu|bộ kết nối/i.test(label.replaceAll('_', ' '))
+  const uav = row?.lines.some(line => line.equipmentScope === 'FARM') || /uav|máy bay|thiết bị bay|raspberry/i.test(label)
+  if (uav) return gateway || /raspberry/i.test(label) ? 'UAV_GATEWAY' : 'UAV'
+  return gateway ? 'SENSOR_GATEWAY' : 'SENSOR'
+}
 
 function AllocatedDevices({ view, entries, rows }) {
   const [search, setSearch] = useState('')
-  const [typeId, setTypeId] = useState('')
+  const [selected, setRole] = useState('all')
   const byType = new Map(rows.map(row => [row.id, row]))
   const byLine = new Map(view.requirements.map(line => [line.lineId, line]))
   const devices = entries.flatMap(entry => {
     const line = byLine.get(entry.proposalLineId)
     const type = byType.get(entry.typeId)
+    const deploymentRole = equipmentRole(type)
     const spare = entry.proposalLineId == null
     return entry.serials.map(serial => ({
-      typeId: String(entry.typeId), serial, name: type?.name || 'Chưa có tên thiết bị', sku: type?.sku,
+      role: deploymentRole, serial, name: type?.name || 'Chưa có tên thiết bị', sku: type?.sku,
       kind: spare ? 'spare' : 'main', location: spare ? '—' : line ? scope(line) : 'Chưa rõ phạm vi',
     }))
   })
   const query = search.trim().toLocaleLowerCase('vi')
-  const types = new Map(devices.map(device => [device.typeId, device]))
-  const selected = types.get(typeId)
-  const visible = devices.filter(device => (!selected || device.typeId === typeId) &&
+  const visible = devices.filter(device => (selected === 'all' || device.role === selected) &&
     [device.name, device.sku, device.serial, device.location].some(value => value?.toLocaleLowerCase('vi').includes(query)))
   const title = view.receivedAt ? 'Thiết bị đã nhận' : 'Thiết bị được cấp'
   return <section className="allocation-serials">
@@ -56,20 +70,19 @@ function AllocatedDevices({ view, entries, rows }) {
         <input type="search" aria-label="Tìm thiết bị đã cấp" placeholder="Tìm tên, SKU, mã serial, khu vực"
           value={search} onChange={event => setSearch(event.target.value)} />
         <Dropdown trigger={['click']} placement="bottomRight" menu={{
-          selectable: true, selectedKeys: [selected?.typeId ?? 'all'],
-          onClick: ({ key }) => setTypeId(key === 'all' ? '' : key),
-          items: [{ key: 'all', label: 'Tất cả loại thiết bị' }, ...Array.from(types, ([key, type]) => ({
-            key, label: <span className="serial-option">{type.name}{type.sku && ' · ' + type.sku}</span>,
-          }))],
+          selectable: true, selectedKeys: [selected],
+          onClick: ({ key }) => setRole(key),
+          items: [{ key: 'all', label: 'Tất cả' }, ...Array.from(roleLabels)
+            .map(([key, label]) => ({ key, label }))],
         }}>
           <button type="button" className="serial-filter" aria-label="Lọc theo loại thiết bị"
-            aria-haspopup="menu" data-filtered={Boolean(selected)} title={selected?.name ?? 'Loại thiết bị'}>
-            <Icon name="listFilter" size={18} /><span>{selected?.sku || selected?.name || 'Loại thiết bị'}</span>
+            aria-haspopup="menu" data-filtered={selected !== 'all'}>
+            <Icon name="listFilter" size={18} /><span>{roleLabels.get(selected) ?? 'Loại thiết bị'}</span>
           </button>
         </Dropdown>
       </div>
     </div>
-    <DataTable vietnamese key={(selected?.typeId ?? 'all') + ':' + query} rowKey="serial" caption={title} rows={visible}
+    <DataTable vietnamese key={selected + ':' + query} rowKey="serial" caption={title} rows={visible}
       clientPageSize={serialPageSize}
       emptyState={<p>Không tìm thấy thiết bị phù hợp.</p>}
       columns={[

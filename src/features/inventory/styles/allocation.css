@@ -41,7 +41,6 @@
 .serial-filter span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .serial-filter svg { flex: none; }
 .serial-filter:hover, .serial-filter[data-filtered=true] { color: white; background: #176346; border-color: #176346; }
-.serial-option { display: block; max-width: min(380px, 75vw); white-space: normal; overflow-wrap: anywhere; }
 .allocation-serials .app-ui-data-table table { table-layout: fixed; font-size: 14px; min-width: 0; }
 .allocation-serials .app-ui-data-table th { background: #eff5f2; font-size: 13px; color: #43594f; }
 .allocation-serials th:first-child { width: 36%; }
