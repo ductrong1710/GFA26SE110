@@ -166,6 +166,14 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
             if (specifications?.Length > 2000) throw new ValidationException("Thông số kỹ thuật tối đa 2.000 ký tự.");
             type.TechnicalSpecifications = specifications;
         }
+        if (request.RemoveImage)
+        {
+            if (image is not null) throw new ValidationException("Chỉ chọn thay ảnh hoặc xóa ảnh.");
+            if (await db.PublicContent.AnyAsync(x => x.InventoryDeviceTypeId == id && x.Published, ct))
+                throw new ConflictException("Không thể xóa ảnh của sản phẩm đang công khai.");
+            type.Image = null;
+            type.ImageType = null;
+        }
         if (image is not null)
         {
             type.Image = image.Content;
@@ -288,26 +296,12 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         string[]? serials = null, Guid? requestId = null)
     {
         if (requestId == Guid.Empty) throw new ValidationException("Mã yêu cầu nhập kho không hợp lệ.");
-        if (serials is not null)
-        {
-            if (entries is not [{ DeviceCode: null }] || serials.Length is < 1 or > 500 ||
-                quantity.HasValue && quantity != serials.Length ||
-                serials.Any(s => string.IsNullOrWhiteSpace(s) || s.Length > 120 || s != s.Trim() || s.Any(char.IsControl)) ||
-                serials.Distinct(StringComparer.OrdinalIgnoreCase).Count() != serials.Length)
-                throw new ValidationException("Kiểm tra danh sách 1–500 mã thiết bị, số lượng, dòng trống và mã trùng.");
-        }
-        else if (quantity is not null)
-        {
-            if (quantity is < 1 or > 500)
-                throw new ValidationException([new("quantity", "Số lượng phải là số nguyên từ 1 đến 500.")]);
-            if (entries is not { Length: 1 } || entries[0] is null)
-                throw new ValidationException([new("entries", "Chọn một SKU cho mỗi phiếu nhập thủ công.")]);
-            if (!string.IsNullOrEmpty(entries[0].DeviceCode))
-                throw new ValidationException([new("deviceCode", "Không nhập serial khi sử dụng Quantity.")]);
-            if (string.IsNullOrWhiteSpace(entries[0].BatchCode) || entries[0].BatchCode!.Length > 120 ||
-                entries[0].BatchCode!.Any(char.IsControl) || entries[0].Sku?.Any(char.IsControl) == true)
-                throw new ValidationException([new("batchCode", "Nhập mã lô tối đa 120 ký tự, không chứa ký tự điều khiển.")]);
-        }
+        if (serials is not null || quantity is null or < 1 or > 500)
+            throw new ValidationException([new("quantity", "Nhập số lượng từ 1 đến 500 để hệ thống tự cấp serial.")]);
+        if (entries is not [{ DeviceCode: null }])
+            throw new ValidationException("Chọn một SKU và không nhập serial thủ công.");
+        if (string.IsNullOrWhiteSpace(entries[0].BatchCode) || entries[0].BatchCode!.Length > 120)
+            throw new ValidationException([new("batchCode", "Nhập mã lô hợp lệ.")]);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await InventorySerialAllocator.LockImportsAsync(db, ct);
         // Resolve retries under the import lock before checking mutable SKU or stock state.
@@ -325,17 +319,8 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
                 return existing.Id;
             }
         }
-        if (serials is not null)
-        {
-            var template = entries[0];
-            entries = serials.Select(code => template with { DeviceCode = code }).ToArray();
-            quantity = null;
-            var normalized = serials.Select(s => s.ToUpperInvariant()).ToArray();
-            if (await db.Set<InventoryDevice>().AnyAsync(d => normalized.Contains(d.DeviceCode.ToUpper()), ct))
-                throw new ConflictException("Mã thiết bị đã có trong kho.");
-        }
         await LockFirmwareCatalogAsync(ct);
-        var preview = await PreviewEntriesAsync(entries, quantity.HasValue, ct);
+        var preview = await PreviewEntriesAsync(entries, true, ct);
         var invalid = preview.FirstOrDefault(x => x.Error != null);
         if (invalid is not null)
             throw new ValidationException($"Dòng {invalid.Row}: {invalid.Error}");
@@ -361,11 +346,12 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         {
             if (products.TryGetValue(group.Key, out var existingType))
             {
+                if (!existingType.Active) throw new ValidationException("SKU đã ngừng hoạt động.");
                 var error = ValidateType(group, existingType) ?? ValidateFirmware(group, existingType, firmware);
                 if (error is not null) throw new ValidationException(error);
                 continue;
             }
-            var image = EvidenceImages.Decode([group.First(x => x.Image is not null).Image!]).Single();
+            var image = group.First().Image is { } photo ? EvidenceImages.Decode([photo]).Single() : null;
             var driverCode = group.Select(x => InstallationHardwareCatalog.CanonicalDriverCode(CatalogCode(x.DriverCode)))
                 .OfType<string>().FirstOrDefault();
             var boardCode = group.Select(x => CatalogCode(x.SensorBoardCode)).OfType<string>().FirstOrDefault();
@@ -377,7 +363,7 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
                 MeasurementsJson = JsonSerializer.Serialize(NormalizeMeasurements(
                     InstallationHardwareCatalog.Driver(driverCode)?.Measurements.ToArray() ?? group.FirstOrDefault(x => x.Measurements is not null)?.Measurements)),
                 TechnicalSpecifications = group.Select(x => NormalizeSpecifications(x.TechnicalSpecifications)).FirstOrDefault(x => x is not null),
-                Image = image.Content, ImageType = image.ContentType };
+                Image = image?.Content, ImageType = image?.ContentType };
             InstallationHardwareCatalog.ValidateSku(type.DeploymentRole, driverCode, boardCode);
             if (firmwareId.HasValue && type.DeploymentRole != "SENSOR")
                 throw new ValidationException("Chỉ cảm biến được chọn driver firmware.");
@@ -388,23 +374,16 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
             { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_inventory_type_sku" })
         { throw new ConflictException("SKU vừa được nhập bởi phiên khác. Hãy kiểm tra lại phiếu."); }
-        var receipt = new StockImport { ActorId = actorId, CreatedAt = now, SourceFile = sourceFile, RequestId = requestId, RequestHash = requestHash };
+        var receipt = new StockImport { Code = NewReceiptCode(), ActorId = actorId, CreatedAt = now, SourceFile = sourceFile, RequestId = requestId, RequestHash = requestHash };
         var typeIds = products.Values.Select(x => x.Id).ToArray();
         await RentalStock.LockTypesAsync(db, typeIds, ct);
-        if (quantity is int count)
-        {
-            var entry = entries[0];
-            var batch = await InventorySerialAllocator.CanonicalBatchAsync(db, entry.BatchCode!, ct);
-            var allocated = await InventorySerialAllocator.AllocateAsync(db, products[NormalizeSku(entry.Sku)], batch, count, ct);
-            entries = allocated.Select(serial => entry with { DeviceCode = serial, BatchCode = batch }).ToArray();
-        }
-        for (var i = 0; i < entries.Length; i++)
-        {
-            var entry = entries[i];
-            var productId = products[NormalizeSku(entry.Sku)].Id;
-            AddReceivedDevice(receipt, productId, entry.DeviceCode!, entry.ImportDate ?? today,
-                entry.PurchasePrice, entry.BatchCode, entry.Supplier, entry.Note);
-        }
+        var entry = entries[0];
+        var batch = await InventorySerialAllocator.CanonicalBatchAsync(db, entry.BatchCode!, ct);
+        var product = products[NormalizeSku(entry.Sku)];
+        var allocated = await InventorySerialAllocator.AllocateAsync(db, product, batch, quantity.Value, ct);
+        foreach (var serial in allocated)
+            AddReceivedDevice(receipt, product.Id, serial, entry.ImportDate ?? today,
+                entry.PurchasePrice, batch, entry.Supplier, entry.Note);
         db.Add(receipt);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
@@ -412,12 +391,12 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         {
             throw new ConflictException("Một hoặc nhiều mã thiết bị đã có trong kho.");
         }
-        if (!quantity.HasValue)
-            await InventorySerialAllocator.ObserveLegacyAsync(db, entries.Select(x => x.DeviceCode!).ToArray(), ct);
         await RentalStock.GrantInstallationSupplementsAsync(db, typeIds, now, ct);
         await transaction.CommitAsync(ct);
         return receipt.Id;
     }
+
+    private static string NewReceiptCode() => $"PN-{Guid.NewGuid():N}";
 
     private void AddReceivedDevice(StockImport receipt, int productId, string serial, DateOnly date,
         decimal? price, string? batch, string? supplier, string? note)
@@ -494,8 +473,8 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
             (current is not null && measurements.Any(x => !x.SequenceEqual(
                 NormalizeMeasurements(JsonSerializer.Deserialize<string[]>(current.MeasurementsJson ?? "[]")), StringComparer.OrdinalIgnoreCase))))
             return "Chức năng đo không hợp lệ hoặc mâu thuẫn trong cùng SKU.";
-        if (current is null && (titles.Length != 1 || images.Length != 1))
-            return "SKU mới cần tên và một ảnh đại diện thống nhất.";
+        if (current is null && (titles.Length != 1 || images.Length > 1))
+            return "SKU mới cần tên và tối đa một ảnh đại diện.";
         try { foreach (var image in images) EvidenceImages.Decode([image]); }
         catch (ValidationException exception) { return exception.Message; }
         return null;

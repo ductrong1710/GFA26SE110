@@ -31,8 +31,8 @@ public sealed class PublicContentApiTests(ApiFactory factory)
         await Login("owner@example.com");
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(path, body)).StatusCode);
         await Login("admin@example.com");
-        (await client.PostAsJsonAsync("/api/admin/inventory/imports", new { entries = new[] {
-            new { sku, deviceCode = sku, title = "Rental sensor", measurements = new[] { "Độ ẩm đất" }, technicalSpecifications = "Dải đo kiểm thử", image = new { contentType = "image/png",
+        (await client.PostAsJsonAsync("/api/admin/inventory/imports", new { quantity = 1, entries = new[] {
+            new { sku, batchCode = "LOT", title = "Rental sensor", measurements = new[] { "Độ ẩm đất" }, technicalSpecifications = "Dải đo kiểm thử", image = new { contentType = "image/png",
                 dataBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=" } }
         } })).EnsureSuccessStatusCode();
         var inventory = await client.GetFromJsonAsync<JsonElement>("/api/admin/inventory/products");
@@ -98,14 +98,12 @@ public sealed class PublicContentApiTests(ApiFactory factory)
         var template = await client.GetByteArrayAsync("/api/admin/inventory/imports/template");
         using (var workbook = new XLWorkbook(new MemoryStream(template)))
         {
-            var sheet = workbook.Worksheet("Nhap_Kho_Serial");
-            for (var index = 0; index < 10; index++)
-            {
-                sheet.Cell(index + 2, 1).Value = "RECEIPT-" + sku;
-                sheet.Cell(index + 2, 2).Value = "2026-01-01";
-                sheet.Cell(index + 2, 3).Value = sku;
-                sheet.Cell(index + 2, 4).Value = sku + "-EXCEL-" + index;
-            }
+            var sheet = workbook.Worksheet("Nhap_Kho");
+            sheet.Cell("A2").Value = sku;
+            sheet.Cell("B2").Value = "EXCEL";
+            sheet.Cell("C2").Value = 10;
+            sheet.Cell("D2").Value = 1000;
+            sheet.Cell("E2").Value = "2026-01-01";
             using var stream = new MemoryStream();
             workbook.SaveAs(stream);
             using var form = new MultipartFormDataContent();
@@ -113,7 +111,7 @@ public sealed class PublicContentApiTests(ApiFactory factory)
             (await client.PostAsync("/api/admin/inventory/imports/excel", form)).EnsureSuccessStatusCode();
         }
         (await client.PostAsJsonAsync("/api/admin/inventory/imports", new {
-            entries = new[] { new { sku, deviceCode = sku + "-SECOND" } }
+            quantity = 1, entries = new[] { new { sku, batchCode = "SECOND" } }
         })).EnsureSuccessStatusCode();
         var updated = (await client.GetFromJsonAsync<JsonElement>($"/api/public-devices/{id}")).GetProperty("data");
         Assert.Equal("Updated description", updated.GetProperty("body").GetString());
@@ -136,7 +134,7 @@ public sealed class PublicContentApiTests(ApiFactory factory)
         var soldOut = (await client.GetFromJsonAsync<JsonElement>($"/api/public-devices/{id}")).GetProperty("data");
         Assert.Equal("OUT_OF_STOCK", soldOut.GetProperty("supplyStatus").GetString());
         (await client.PostAsJsonAsync("/api/admin/inventory/imports", new {
-            entries = new[] { new { sku, deviceCode = sku + "-RESTOCK" } }
+            quantity = 1, entries = new[] { new { sku, batchCode = "RESTOCK" } }
         })).EnsureSuccessStatusCode();
         var restocked = (await client.GetFromJsonAsync<JsonElement>($"/api/public-devices/{id}")).GetProperty("data");
         Assert.Equal(1, restocked.GetProperty("availableQuantity").GetInt32());
@@ -167,7 +165,7 @@ public sealed class PublicContentApiTests(ApiFactory factory)
         workbook.Worksheet("Danh_Muc").Cell("A2").Value = prefix;
         workbook.Worksheet("Danh_Muc").Cell("B2").Value = "Imported equipment";
         var products = workbook.Worksheet("San_Pham");
-        var serials = workbook.Worksheet("Nhap_Kho_Serial");
+        var serials = workbook.Worksheet("Nhap_Kho");
         for (var index = 0; index < roles.Length; index++)
         {
             var row = index + 2;
@@ -175,16 +173,14 @@ public sealed class PublicContentApiTests(ApiFactory factory)
             products.Cell(row, 1).Value = sku;
             products.Cell(row, 2).Value = prefix;
             products.Cell(row, 3).Value = roles[index];
-            products.Cell(row, 8).Value = "Manufacturer specifications";
-            products.Cell(row, 9).Value = roles[index];
-            if (roles[index] == "SENSOR_GATEWAY") products.Cell(row, 10).Value = "NODEMCU_V2_ESP12E";
-            using var picture = new MemoryStream(Convert.FromBase64String(
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII="));
-            products.AddPicture(picture).MoveTo(products.Cell(row, 4));
-            serials.Cell(row, 1).Value = prefix;
-            serials.Cell(row, 2).Value = "2026-01-01";
-            serials.Cell(row, 3).Value = sku;
-            serials.Cell(row, 4).Value = sku + "-01";
+            products.Cell(row, 7).Value = "Manufacturer specifications";
+            products.Cell(row, 8).Value = roles[index];
+            if (roles[index] == "SENSOR_GATEWAY") products.Cell(row, 9).Value = "NODEMCU_V2_ESP12E";
+            serials.Cell(row, 1).Value = sku;
+            serials.Cell(row, 2).Value = "LOT";
+            serials.Cell(row, 3).Value = 1;
+            serials.Cell(row, 4).Value = 1000;
+            serials.Cell(row, 5).Value = "2026-01-01";
         }
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
@@ -196,6 +192,11 @@ public sealed class PublicContentApiTests(ApiFactory factory)
         foreach (var role in roles)
         {
             var type = Assert.Single(stock.EnumerateArray(), x => x.GetProperty("sku").GetString() == prefix + "-" + role);
+            (await client.PutAsJsonAsync(inventory + "/products/" + type.GetProperty("id").GetInt32(), new
+            {
+                title = role, measurements = Array.Empty<string>(),
+                image = new { contentType = "image/png", dataBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=" }
+            })).EnsureSuccessStatusCode();
             using var draft = await client.PostAsJsonAsync(catalog, new
             {
                 expectedRevision = 0, inventoryDeviceTypeId = type.GetProperty("id").GetInt32(),

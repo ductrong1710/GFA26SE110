@@ -1139,7 +1139,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync($"/api/admin/inventory/devices/{serials[remaining]}/status",
             new { Status = 1, ExpectedStatus = 0, Reason = "Stock test" })).StatusCode);
         await Read(await admin.PostAsJsonAsync("/api/admin/inventory/imports",
-            new { entries = new[] { new { sku = type.Sku, deviceCode = $"RESTOCK-{Guid.NewGuid():N}" } } }));
+            new { quantity = 1, entries = new[] { new { sku = type.Sku, batchCode = "RESTOCK" } } }));
         await CheckAvailability(1, requested);
     }
 
@@ -2495,13 +2495,10 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
         var measurements = title == "Soil monitor" ? new[] { "soil_moisture" } : new[] { "telemetry" };
         await Read(await admin.PostAsJsonAsync("/api/admin/inventory/imports", new
         {
-            entries = new[] { new { sku, deviceCode = "001-" + sku, title, measurements,
+            quantity, entries = new[] { new { sku, batchCode = "LOT", title, measurements,
                 technicalSpecifications = title == "Soil monitor" ? "Thông số cảm biến kiểm thử" : "Thông số thiết bị kiểm thử",
                 image = new { contentType = "image/png", dataBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=" } } }
         }));
-        for (var number = 2; number <= quantity; number++)
-            await Read(await admin.PostAsJsonAsync("/api/admin/inventory/imports",
-                new { entries = new[] { new { sku, deviceCode = $"{number:D3}-{sku}" } } }));
         var stock = await Read(await admin.GetAsync("/api/admin/inventory/products"));
         var typeId = stock.EnumerateArray().Single(x => x.GetProperty("sku").GetString() == sku.ToUpperInvariant()).GetProperty("id").GetInt32();
         var created = await Read(await admin.PostAsJsonAsync("/api/admin/public-devices", new

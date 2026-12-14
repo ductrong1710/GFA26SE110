@@ -18,7 +18,7 @@ public sealed record StockBatch(int ProductId, string? Sku, string? BatchKey, in
 public sealed record StockStatusRequest(InventoryDeviceStatus Status, InventoryDeviceStatus ExpectedStatus, string Reason,
     bool InspectionPassed = false);
 public sealed record UpdateInventoryTypeRequest(string Title, string[] Measurements, EvidenceImageData? Image, string? TechnicalSpecifications = null,
-    string? DeploymentRole = null, string? DriverCode = null, string? SensorBoardCode = null, int? FirmwareDriverId = null);
+    string? DeploymentRole = null, string? DriverCode = null, string? SensorBoardCode = null, int? FirmwareDriverId = null, bool RemoveImage = false);
 public sealed record InventoryFirmwareDriver(int Id, string DriverCode, string DriverVersion, string BoardType,
     string FirmwareVersion, string DisplayName, string InterfaceType, string Status);
 public sealed record StockProduct(int Id, string? Sku, string Title, string? Model, decimal? EstimatedMonthlyRentVnd,

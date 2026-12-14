@@ -274,9 +274,7 @@ static async Task<string> PreparePublicInventoryWorkbookAsync(string directory, 
     category.Cell("A2").Value = "PUBLIC-SENSORS";
     category.Cell("B2").Value = "Cảm biến lắp đặt kiểm thử";
     var products = workbook.Worksheet("San_Pham");
-    var serials = workbook.Worksheet("Nhap_Kho_Serial");
-    const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=";
-    var serialRow = 2;
+    var serials = workbook.Worksheet("Nhap_Kho");
     var fixtures = new (string Suffix, string Title, string Role, string? Driver, string? Board)[]
     {
         ("PUBLIC-MF01", "DHT11 kiểm thử PUBLIC-MF01", "SENSOR", "DHT11", null),
@@ -293,20 +291,15 @@ static async Task<string> PreparePublicInventoryWorkbookAsync(string directory, 
         products.Cell(row, 1).Value = sku;
         products.Cell(row, 2).Value = "PUBLIC-SENSORS";
         products.Cell(row, 3).Value = fixture.Title;
-        using var image = new MemoryStream(Convert.FromBase64String(png));
-        products.AddPicture(image).MoveTo(products.Cell(row, 4));
-        products.Cell(row, 8).Value = "Fixture " + fixture.Role;
-        products.Cell(row, 9).Value = fixture.Role;
-        if (fixture.Driver is not null) products.Cell(row, 6).Value = fixture.Driver;
-        if (fixture.Board is not null) products.Cell(row, 10).Value = fixture.Board;
-        for (var unit = 1; unit <= 2; unit++, serialRow++)
-        {
-            serials.Cell(serialRow, 1).Value = "PUBLIC-RENTAL-XLSX";
-            serials.Cell(serialRow, 2).Value = "2026-01-01";
-            serials.Cell(serialRow, 3).Value = sku;
-            serials.Cell(serialRow, 4).Value = sku + $"-{unit:D2}";
-            serials.Cell(serialRow, 5).Value = 25_000;
-        }
+        products.Cell(row, 7).Value = "Fixture " + fixture.Role;
+        products.Cell(row, 8).Value = fixture.Role;
+        if (fixture.Driver is not null) products.Cell(row, 5).Value = fixture.Driver;
+        if (fixture.Board is not null) products.Cell(row, 9).Value = fixture.Board;
+        serials.Cell(row, 1).Value = sku;
+        serials.Cell(row, 2).Value = "LOT";
+        serials.Cell(row, 3).Value = 2;
+        serials.Cell(row, 4).Value = 25_000;
+        serials.Cell(row, 5).Value = "2026-01-01";
     }
     var file = Path.Combine(directory, "public-rental-inventory.xlsx");
     workbook.SaveAs(file);
