@@ -14,6 +14,53 @@ namespace FarmMonitoring.IntegrationTests;
 [Collection("PostgreSQL Auth")]
 public class EquipmentTests(ApiFactory factory)
 {
+    [Fact]
+    public async Task Inventory_registration_filters_by_role_and_serializes_concurrent_retries()
+    {
+        using var admin = await Login("admin@example.com");
+        using var owner = await Login("owner@example.com");
+        const string path = "/api/admin/inventory/registration-candidates?deploymentRole=";
+        var sku = "IOT-" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant();
+        var batch = "LOT-" + sku;
+        var imported = await admin.PostAsJsonAsync("/api/admin/inventory/imports", new
+        {
+            newType = true, quantity = 2, entries = new[] { new {
+                sku, batchCode = batch, title = "Station " + sku, deploymentRole = "SENSOR_GATEWAY",
+                image = new { contentType = "image/png", dataBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=" }
+            } }
+        });
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+        var query = path + "SENSOR_GATEWAY&search=" + batch + "&pageSize=1";
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(query)).StatusCode);
+        var wrong = await admin.GetFromJsonAsync<JsonElement>(path + "UAV&search=" + sku);
+        Assert.Empty(wrong.GetProperty("data").EnumerateArray());
+        var page = await admin.GetFromJsonAsync<JsonElement>(query);
+        Assert.Equal(2, page.GetProperty("pagination").GetProperty("totalItems").GetInt32());
+        var row = page.GetProperty("data")[0];
+        Assert.Equal("NODEMCU_V2_ESP12E", row.GetProperty("boardProfile").GetString());
+        var create = new { inventoryDeviceId = row.GetProperty("inventoryDeviceId").GetInt32(),
+            serialNumber = row.GetProperty("deviceCode").GetString(), code = "GW-" + sku,
+            name = "IoT station", gatewayType = "SENSOR_GATEWAY", status = "OFFLINE" };
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/uavs", create)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/gateways", create with { serialNumber = "other" })).StatusCode);
+        var results = await Task.WhenAll(admin.PostAsJsonAsync("/api/gateways", create), admin.PostAsJsonAsync("/api/gateways", create));
+        var id = await Id(results[0]);
+        Assert.Equal(id, await Id(results[1]));
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/gateways", create with { code = "other" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync($"/api/gateways/{id}", create with { serialNumber = "other" })).StatusCode);
+        var after = await admin.GetFromJsonAsync<JsonElement>(query);
+        Assert.Equal(1, after.GetProperty("pagination").GetProperty("totalItems").GetInt32());
+        var remaining = after.GetProperty("data")[0];
+        var otherId = remaining.GetProperty("inventoryDeviceId").GetInt32();
+        Assert.NotEqual(create.inventoryDeviceId, otherId);
+        (await admin.PutAsJsonAsync($"/api/admin/inventory/devices/{otherId}/status",
+            new { expectedStatus = 0, status = 1, reason = "Failed inspection" })).EnsureSuccessStatusCode();
+        var stale = create with { inventoryDeviceId = otherId, serialNumber = remaining.GetProperty("deviceCode").GetString(), code = "ALT-" + sku };
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/gateways", stale)).StatusCode);
+        var empty = await admin.GetFromJsonAsync<JsonElement>(query);
+        Assert.Empty(empty.GetProperty("data").EnumerateArray());
+    }
+
     private const string BeforePreservation = "20261128120000_SiteVisitReturnJourney";
     private const string Preservation = "20261128121000_PreserveGatewayHardwareTypes";
     private const string Normalization = "20261128122510_NormalizeGatewayTypes";

@@ -2,6 +2,7 @@ using FarmMonitoring.Api.Authorization;
 using FarmMonitoring.Api.Contracts;
 using FarmMonitoring.Application.Common;
 using FarmMonitoring.Application.Interfaces;
+using FarmMonitoring.Application.Features.Equipment;
 using FarmMonitoring.Domain.Entities;
 using System.Security.Cryptography;
 using FluentValidation;
@@ -16,6 +17,11 @@ namespace FarmMonitoring.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class InventoryController(IInventoryRepository inventory, ICurrentUser current, IValidator<PageQuery> pages) : ControllerBase
 {
+    [HttpGet("registration-candidates")]
+    public async Task<ApiPageResponse<RegistrationCandidate>> RegistrationCandidates([FromServices] EquipmentService equipment,
+        [FromQuery] string deploymentRole, [FromQuery] PageQuery query, CancellationToken ct) =>
+        ApiPageResponse<RegistrationCandidate>.From(await equipment.RegistrationCandidatesAsync(deploymentRole, query, ct));
+
     [HttpGet("products")]
     public async Task<ApiResponse<StockProduct[]>> Products(CancellationToken ct) =>
         ApiResponse<StockProduct[]>.Ok(await inventory.ProductsAsync(false, ct));

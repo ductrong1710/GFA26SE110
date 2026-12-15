@@ -9,7 +9,7 @@ using FarmMonitoring.Domain.Constants;
 
 namespace FarmMonitoring.Infrastructure.Persistence.Repositories;
 
-public sealed class EquipmentRepository(AppDbContext db) : IEquipmentRepository
+public sealed partial class EquipmentRepository(AppDbContext db) : IEquipmentRepository
 {
     private async Task<bool> IsAdminAsync(int actorId, CancellationToken ct)
     {
@@ -120,8 +120,6 @@ public sealed class EquipmentRepository(AppDbContext db) : IEquipmentRepository
     }
     public Task<Uav?> FindUavAsync(int id, CancellationToken ct) => db.Uavs.SingleOrDefaultAsync(x => x.Id == id, ct);
     public Task<Gateway?> FindGatewayAsync(int id, CancellationToken ct) => db.Gateways.SingleOrDefaultAsync(x => x.Id == id, ct);
-    public void AddUav(Uav uav) => db.Uavs.Add(uav);
-    public void AddGateway(Gateway gateway) => db.Gateways.Add(gateway);
     // Contact updates do not edit equipment or interfere with flight reservations.
     public async Task<bool> RecordHeartbeatAsync(int id, DateTimeOffset receivedAt, CancellationToken ct) =>
         await db.Gateways.Where(x => x.Id == id && x.IsActive)
@@ -134,6 +132,13 @@ public sealed class EquipmentRepository(AppDbContext db) : IEquipmentRepository
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await FlightReservation.LockAsync(db, ct);
+        await ProtectInventoryIdentitiesAsync(ct);
+        await SaveEquipmentAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    private async Task SaveEquipmentAsync(CancellationToken ct)
+    {
         // Read the reservations under the same lock used by create/claim/mission transitions.
         foreach (var entry in db.ChangeTracker.Entries<Gateway>().Where(x => x.State is EntityState.Modified or EntityState.Added))
         {
@@ -168,6 +173,5 @@ public sealed class EquipmentRepository(AppDbContext db) : IEquipmentRepository
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg
             && pg.ConstraintName is "IX_uavs_code" or "IX_gateways_code")
         { throw new ConflictException("Mã thiết bị đã được đăng ký."); }
-        await transaction.CommitAsync(ct);
     }
 }
