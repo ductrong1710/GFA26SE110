@@ -43,8 +43,19 @@ test('checks live owner balance, administrator renewal and overdue cancellation'
     }
     const activeDeadline = (await owner.getByText(/^Hiệu lực đến/).innerText()).match(/(\d{2}:\d{2}).*(\d{2}\/\d{2}\/\d{4})/)
     expect(activeDeadline).not.toBeNull()
+    const feed = owner.waitForResponse(response => {
+      const url = new URL(response.url())
+      return url.pathname === '/api/notifications' && url.searchParams.has('feed') && !url.searchParams.has('summary')
+    })
     await owner.getByRole('button', { name: /^Thông báo/ }).click()
-    const notice = owner.getByRole('link', { name: /Link thanh toán tiền thuê đã sẵn sàng/ }).first()
+    const response = await feed
+    expect(response.ok(), await response.text()).toBe(true)
+    const items = (await response.json()).data.items
+    const notification = items.find(item =>
+      item.subject === 'Link thanh toán tiền thuê đã sẵn sàng' && item.navigationPath === route)
+    expect(notification).toMatchObject({ status: 'UNREAD', channel: 'WEB' })
+    expect(notification.message).toContain('HĐ-' + contract)
+    const notice = owner.getByRole('link', { name: /Liên kết thanh toán tiền thuê đã sẵn sàng/ }).filter({ hasText: 'HĐ-' + contract })
     await expect(notice).toHaveAttribute('href', route)
     await expect(notice).toContainText('hạn ' + activeDeadline[1] + ' ' + activeDeadline[2])
     const notificationDeadline = (await notice.innerText()).match(/hạn (\d{2}:\d{2}) (\d{2}\/\d{2}\/\d{4})/)
@@ -57,7 +68,10 @@ test('checks live owner balance, administrator renewal and overdue cancellation'
       await expect(notice).toBeVisible()
       await owner.screenshot({ animations: 'disabled', path: testInfo.outputPath('balance-notice-' + width + '.png') })
     }
+    await expect(notice).toHaveAttribute('data-unread', 'true')
+    const read = owner.waitForResponse(response => response.url().endsWith('/api/notifications/' + notification.id + '/read'))
     await notice.click()
+    expect((await read).ok()).toBe(true)
     await expect(owner).toHaveURL(new RegExp(route + '$'))
     const admin = await open('admin@example.com')
     const checkout = owner.getByRole('link', { name: 'Mở liên kết thanh toán' })

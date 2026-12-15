@@ -190,8 +190,10 @@ test('AE và Admin xử lý tư vấn trực tuyến trên PostgreSQL', async ({
   if (paidMock) {
     expect(await workload()).toBe(0)
     expect(await read(admin, apiPath)).toMatchObject({ engineerTaskCompleted: true, canAssignNormally: false })
+    await openAs(engineer, path)
+    await expect(page.locator('.consultation-record-task-status')).toHaveText('Đã hoàn thành nhiệm vụ')
     await openAs(admin, path)
-    await expect(page.getByText('Đã hoàn thành nhiệm vụ', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Hồ sơ tư vấn', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Phân công lại', exact: true })).toHaveCount(0)
     const [plan] = await read(admin, apiPath + '/proposals')
     const deposit = await read(admin, apiPath + '/proposals/' + plan.id + '/deposit-payment/details')

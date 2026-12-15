@@ -6,7 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { verifyRepair } from './complete-service.js'
 import { verifyZoneRetrieval } from './zone-retrieval-flow.js'
-import { verifyInstallationReturnVisit } from './installation-return-visit.js'
+import { approveAllocation, confirmPickup, verifyInstallationReturnVisit } from './installation-return-visit.js'
 
 // This long scenario explicitly captures checkpoints. Streaming trace archives can race multiple contexts on Windows.
 test.use({ actionTimeout: 15000, navigationTimeout: 30000, trace: 'off' })
@@ -123,8 +123,14 @@ async function importWorkbook(page, testInfo) {
     expect(data.validDevices).toBe(4)
     expect(data.totalPurchaseValue).toBe(2650000)
   }
+  const preview = page.waitForResponse(response => response.url().endsWith('/imports/excel/preview'))
   await dialog.getByLabel('Tệp Excel').setInputFiles(process.env.E2E_PUBLIC_INVENTORY_WORKBOOK)
   await dialog.getByRole('button', { name: 'Kiểm tra dữ liệu' }).click()
+  const result = await preview
+  expect(result.ok(), await result.text()).toBe(true)
+  const { data: workbook } = await result.json()
+  expect(workbook.issues).toEqual([])
+  expect(workbook.validDevices).toBe(10)
   await expect(dialog.getByText(/10\/10 thiết bị hợp lệ/)).toBeVisible()
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 950 })
@@ -264,33 +270,17 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
     const installationJob = `/installation-jobs/${job.id}`
     await write(technician, installationJob + '/assignment-response', { expectedRevision: job.revision, accept: true })
     const stockPath = installationJob + '/stock-preparation'
-    let stockPreparation = await read(technician, stockPath)
+    const stockPreparation = await read(technician, stockPath)
     expect(stockPreparation.requirements).toHaveLength(6)
-    const [firstSpare, returnMain, returnSpare] = await receiveThree(read, write, adminAccount, rental.sku, 'VISIT')
+    const visitStock = await receiveThree(read, write, adminAccount, rental.sku, 'VISIT')
     const quantities = await write(technician, stockPath + '/quantities', { expectedRevision: stockPreparation.jobRevision,
       spares: [{ typeId: rental.type.id, quantity: 1, reason: 'Thiết bị dự phòng cho chuyến đầu' }] })
-    await write(adminAccount, `/admin/inventory/stock-requests/${quantities.report.id}/review`,
-      { expectedVersion: quantities.report.version, approve: true })
-    stockPreparation = await read(technician, stockPath)
-    const products = new Map([rental, secondaryRental, gateway, uav, uavGateway].map(product => [product.type.id, product.sku]))
-    const issuedByType = new Map()
-    const entries = stockPreparation.requirements.map(row => ({
-      proposalLineId: row.lineId, typeId: row.typeId,
-      serials: Array.from({ length: row.quantity }, () => {
-        const next = (issuedByType.get(row.typeId) ?? 0) + 1
-        issuedByType.set(row.typeId, next)
-        return products.get(row.typeId) + '-LOT-000' + next
-      }),
-    }))
-    entries.push({ typeId: rental.type.id, serials: [firstSpare], reason: 'Thiết bị dự phòng cho chuyến đầu' })
-    if (stockPreparation.serialEntryOpensAt) {
-      await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(stockPreparation.serialEntryOpensAt) + 5000))
-    }
-    const stock = await write(technician, stockPath + '/submit', { expectedRevision: stockPreparation.jobRevision, entries })
-    await write(adminAccount, `/admin/inventory/stock-requests/${stock.report.id}/review`, { expectedVersion: stock.report.version, approve: true })
+    const allocated = await approveAllocation({ read, write, technician, adminAccount, stockPath, quantities })
+    const firstSpare = allocated.report.entries.find(row => row.proposalLineId == null && row.typeId === rental.type.id).serials[0]
+    await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(appointmentAt)))
+    await confirmPickup(write, technician, stockPath, allocated)
     const field = installationJob + '/field-work'
     const start = await read(technician, field)
-    await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(Date.parse(appointmentAt)))
     await write(technician, field + '/trip/depart', { expectedRevision: start.revision })
     const image = { contentType: 'image/png', dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aS3sAAAAASUVORK5CYII=' }
     await write(technician, field + '/trip/arrive', { expectedRevision: (await read(technician, field)).revision, images: [image] })
@@ -308,7 +298,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
         zones: survey.zones.map(zone => ({ zoneId: zone.id, shape: confirmSurveyBoundary(zone.boundary) })),
       },
     }, 'PUT')
-    const unusedPoints = new Set(survey.proposedDevicePoints)
+    const positions = new Map()
     const farmCorners = survey.boundary.coordinates[0].slice(0, -1)
     expect(farmCorners).toHaveLength(3)
     const [farmLongitude, farmLatitude] = farmCorners[0].map((_, axis) =>
@@ -319,13 +309,18 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
       if (device.lineId == null) continue
       const role = device.deploymentRole
       const isFarm = device.equipmentScope === 'FARM'
-      const point = isFarm ? null : [...unusedPoints].find(candidate =>
-        candidate.proposalLineId === device.lineId && candidate.zoneId === device.zoneId)
       if (isFarm) expect(['UAV', 'UAV_GATEWAY']).toContain(role)
       else {
-        expect(point, 'Each Zone serial must match its approved placement point').toBeTruthy()
-        unusedPoints.delete(point)
+        // Technician records actual positions inside each confirmed triangular Zone.
+        const zone = survey.zones.find(row => row.id === device.zoneId)
+        const corners = zone.boundary.coordinates[0].slice(0, -1)
+        expect(corners).toHaveLength(3)
+        const weight = (positions.size + 1) / 10
+        const [longitude, latitude] = corners[0].map((coordinate, axis) =>
+          Number((coordinate * weight + (corners[1][axis] + corners[2][axis]) * (1 - weight) / 2).toFixed(7)))
+        positions.set(device.serialId, { latitude, longitude, lineId: device.lineId, zoneId: zone.id })
       }
+      const point = positions.get(device.serialId)
       const kind = role === 'UAV' ? 'uav' : role === 'SENSOR' ? 'sensor' : 'gateway'
       if (kind === 'uav') {
         hardware.set(device.serialId, await write(adminAccount, '/uavs', {
@@ -341,25 +336,27 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
         hardwareCode: kind === 'sensor' ? null : device.serial,
         latitude: isFarm ? role === 'UAV' ? farmLatitude : null : point.latitude,
         longitude: isFarm ? role === 'UAV' ? farmLongitude : null : point.longitude,
-        proposedPointKey: point?.key ?? null, functionalCheck: false,
+        rawGpsLatitude: point?.latitude, rawGpsLongitude: point?.longitude, functionalCheck: false,
       }, 'PUT')
     }
     const placed = await read(technician, field)
     const assignedDevices = placed.devices.filter(device => device.lineId != null)
     expect(assignedDevices).toHaveLength(7)
     expect(assignedDevices.every(device => device.positionConfirmed)).toBe(true)
-    expect(unusedPoints.size).toBe(0)
+    expect(positions.size).toBe(5)
     const zoneDevices = assignedDevices.filter(device => device.equipmentScope === 'ZONE')
     expect(zoneDevices).toHaveLength(5)
     for (const device of zoneDevices) {
-      const point = survey.proposedDevicePoints.find(candidate => candidate.key === device.proposedPointKey)
-      expect(point).toMatchObject({ proposalLineId: device.lineId, zoneId: device.zoneId })
+      const point = positions.get(device.serialId)
+      expect(point).toMatchObject({ lineId: device.lineId, zoneId: device.zoneId })
+      expect(device.rawGpsLatitude).toBeCloseTo(point.latitude, 6)
+      expect(device.rawGpsLongitude).toBeCloseTo(point.longitude, 6)
       expect(device.latitude).toBeCloseTo(point.latitude, 6)
       expect(device.longitude).toBeCloseTo(point.longitude, 6)
     }
     const farmDevices = assignedDevices.filter(device => device.equipmentScope === 'FARM')
     expect(farmDevices.map(device => device.deploymentRole).sort()).toEqual(['UAV', 'UAV_GATEWAY'])
-    expect(farmDevices.every(device => device.proposedPointKey == null)).toBe(true)
+    expect(farmDevices.every(device => device.zoneId == null)).toBe(true)
     const farmUav = farmDevices.find(device => device.deploymentRole === 'UAV')
     expect(farmUav.latitude).toBeCloseTo(farmLatitude, 6)
     expect(farmUav.longitude).toBeCloseTo(farmLongitude, 6)
@@ -368,7 +365,7 @@ async function verifyCurrentConsultation({ api, request, browser, admin, adminAc
     expect(placed.canComplete).toBe(false)
     const gatewayCredentials = await testAndActivateFarm({ api, request, data, read, write, auth, adminAccount, technician, owner, field,
       image, placed, hardware, job, contract, paymentReference: consultationId,
-      returnVisit: { stockPath, officeCode: office.code, appointmentAt, firstSpare, returnMain, returnSpare,
+      returnVisit: { stockPath, officeCode: office.code, appointmentAt, firstSpare, visitStock,
         admin, browser, baseURL, testInfo } })
     const ownerContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 940 } })
     try {
@@ -674,14 +671,14 @@ async function verifyFieldConversion({ api, request, data, read, write, admin, a
   const quantities = await write(technician, stock + '/quantities', { expectedRevision: beforeStock.jobRevision,
     spares: [{ typeId: line.typeId, quantity: 2, reason: 'Dự phòng cùng SKU' }] })
   await write(adminAccount, '/admin/inventory/stock-requests/' + quantities.report.id + '/review',
-    { expectedVersion: quantities.report.version, approve: true })
+    { expectedVersion: quantities.report.version, expectedJobRevision: quantities.jobRevision, approve: true })
   await writeFile(process.env.E2E_PAID_CLOCK_FILE, String(appointment.getTime()))
   const prepared = await write(technician, stock + '/submit', { expectedRevision: (await read(technician, stock)).jobRevision, entries: [
     { proposalLineId: line.lineId, typeId: line.typeId, serials: [newSerial] },
     { typeId: line.typeId, serials: [spareSerial, unusedSpareSerial], reason: 'Dự phòng cùng SKU' },
   ] })
   await write(adminAccount, '/admin/inventory/stock-requests/' + prepared.report.id + '/review',
-    { expectedVersion: prepared.report.version, approve: true })
+    { expectedVersion: prepared.report.version, expectedJobRevision: prepared.jobRevision, approve: true })
   const scope = estimate.snapshot.plan.input
   const modify = (session, route, method, body) => request.fetch(api + '/api' + route,
     { headers: { Authorization: 'Bearer ' + session.accessToken }, method, data: body })
@@ -894,7 +891,7 @@ async function testAndActivateFarm({ api, request, data, read, write, auth, admi
   }
 
   const targets = api + '/api/device/gateways/' + hardware.get(mobileGateway.serialId).id + '/collection-targets'
-  const attempt = await verifyInstallationReturnVisit({ ...returnVisit, api, request, data, read, write, auth, adminAccount, technician, field,
+  const { attempt, returnSpare } = await verifyInstallationReturnVisit({ ...returnVisit, api, request, data, read, write, auth, adminAccount, technician, field,
     image, placed, mobileGateway, stationaryGateways, gatewayCredentials, configurations, syncFieldSensors })
   expect((await request.get(targets, { headers: gatewayHeaders })).status()).toBe(403)
 
@@ -913,7 +910,7 @@ async function testAndActivateFarm({ api, request, data, read, write, auth, admi
   await write(technician, field + '/trip/start-return', { expectedRevision: await revision() })
   await write(adminAccount, field + '/reports/review', { expectedRevision: await revision(), reportId: report.id, accept: true })
   const pendingReturns = (await read(technician, field)).stockReturns
-  expect(pendingReturns).toEqual(expect.arrayContaining([expect.objectContaining({ serial: returnVisit.returnSpare, condition: 'good' })]))
+  expect(pendingReturns).toEqual(expect.arrayContaining([expect.objectContaining({ serial: returnSpare, condition: 'good' })]))
   await write(technician, field + '/trip/finish-return', { expectedRevision: await revision(),
     stockReturns: pendingReturns.map(({ serialId, condition }) => ({ serialId, condition })) })
   const acceptance = '/installation-acceptances/' + job.id

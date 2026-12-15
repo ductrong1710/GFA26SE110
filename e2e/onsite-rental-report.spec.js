@@ -20,8 +20,10 @@ test.use({ actionTimeout: 12000 })
 
 test(paid ? 'completes a paid 50 km site visit and rental survey with PayOS mock' : 'completes a free site visit and approves a rental survey during the return trip', async ({ browser, request, baseURL }) => {
   const api = process.env.E2E_API_URL
-  const connection = /^Host=127\.0\.0\.1;Port=(\d+);Database=postgres;Username=auth_test;Password=([^;]+);/.exec(process.env.TEST_POSTGRES_CONNECTION ?? '')
-  test.skip(!routedFixture || api !== 'http://127.0.0.1:5191' || !connection, 'Requires the isolated routing and test-clock fixture')
+  const connection = /^Host=127\.0\.0\.1;Port=(\d+);Database=postgres;Username=auth_test;Password=([^;]+)(?:;|$)/.exec(process.env.TEST_POSTGRES_CONNECTION ?? '')
+  if (!routedFixture || api !== 'http://127.0.0.1:5191' || !connection ||
+      Number(connection[1]) === 5432 || Number(connection[1]) < 1 || Number(connection[1]) > 65535)
+    throw new Error('Requires the isolated routing and test-clock fixture')
   const database = process.env.E2E_TEST_DATABASE
   if (!/^farm_auth_tests_[0-9a-f]{16}$/.test(database ?? '')) throw new Error('Expected a disposable routing fixture database')
   function advanceWorkflow(instant) {
