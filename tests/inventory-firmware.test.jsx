@@ -49,6 +49,27 @@ it.each(['import', 'edit'])('uses only hardware-catalog for %s and submits SKU m
   expect(request.mock.calls.some(([path]) => path.includes('/admin/sensor-drivers'))).toBe(false)
 })
 
+it.each(['import', 'edit'])('shows sensor fields only for the sensor role in %s', async mode => {
+  vi.spyOn(api, 'request').mockImplementation(async path => path === catalogPath ? { drivers: [driver] } : [])
+  render(<MemoryRouter>{mode === 'edit' ? <EditInventoryType product={product} /> :
+    <ImportDialog products={[]} />}</MemoryRouter>)
+  if (mode === 'import') fireEvent.click(screen.getByText('Nhập thủ công'))
+  const role = mode === 'edit' ? /Loại nghiệp vụ/ : /Vai trò triển khai/
+  for (const value of ['', 'SENSOR_GATEWAY', 'UAV', 'UAV_GATEWAY']) {
+    change(role, value)
+    expect(screen.queryByLabelText(/Loại cảm biến|bo mạch|Chức năng đo/)).toBeNull()
+  }
+  change(role, 'SENSOR')
+  await screen.findByRole('option', { name: driver.label })
+  const field = screen.getByLabelText(/Loại cảm biến/)
+  expect(field.required).toBe(true)
+  expect(field.validity.valueMissing).toBe(true)
+  change(/Loại cảm biến/, driver.code)
+  expect(screen.getByText(/Nhiệt độ không khí · Độ ẩm không khí/)).toBeTruthy()
+  change(role, 'UAV')
+  expect(screen.queryByText(/Chức năng đo/)).toBeNull()
+})
+
 it('keeps manual sensor selection disabled when the catalog fails and can retry', async () => {
   let failed = true
   vi.spyOn(api, 'request').mockImplementation(async path => {

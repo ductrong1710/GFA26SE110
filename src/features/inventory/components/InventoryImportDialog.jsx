@@ -34,11 +34,9 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
   const [measurements, setMeasurements] = useState([])
   const [driverCode, setDriverCode] = useState('')
   const [role, setRole] = useState('')
-  const [sensorBoardCode, setSensorBoardCode] = useState('')
-  const hardware = useInstallationHardware(newType && mode === 'manual')
+  const hardware = useInstallationHardware(newType && mode === 'manual' && role === 'SENSOR')
   const drivers = hardware.data?.drivers ?? []
-  const boards = hardware.data?.boards ?? []
-  const driver = drivers.find(item => item.code === driverCode)
+  const driver = role === 'SENSOR' ? drivers.find(item => item.code === driverCode) : null
   const [quantity, setQuantity] = useState('1')
   const [batch, setBatch] = useState('')
   const [newSku, setNewSku] = useState('')
@@ -79,14 +77,14 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
     if (pending.current || uncertain) return
     if (!validCount) return setError('Số lượng phải là số nguyên từ 1 đến 500.')
     if (!batch.trim()) return setError('Vui lòng nhập mã lô.')
-    if (newType && (role === 'SENSOR' || driverCode) && !driver) return setError('Chọn loại cảm biến hợp lệ trước khi nhập kho.')
+    if (newType && role === 'SENSOR' && !driver) return setError('Chọn loại cảm biến hợp lệ trước khi nhập kho.')
     const values = new FormData(event.currentTarget)
     const entry = { sku, purchasePrice: price || null, batchCode: batch || null,
       supplier: values.get('supplier') || null, importDate: values.get('importDate') || null, note: values.get('note') || null }
     if (newType) Object.assign(entry, { sku: newSku, title: values.get('title'),
       categoryId: Number(values.get('categoryId')) || null, deploymentRole: values.get('role') || null,
-      measurements: driver?.measurements ?? (sensorBoardCode ? [] : measurements),
-      driverCode: driverCode || null, sensorBoardCode: sensorBoardCode || null,
+      measurements: driver?.measurements ?? (role === 'OTHER' ? measurements : []),
+      driverCode: driver?.code ?? null,
       technicalSpecifications: values.get('technicalSpecifications'), image: images[0] })
     attempt.current = { requestId: receiptRequestId(), newType, entries: [entry], quantity: count }
     send()
@@ -130,20 +128,17 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
           <label>Vai trò triển khai<select name="role" value={role} onChange={event => {
             const next = event.target.value
             setRole(next)
-            if (next && next !== 'SENSOR') setDriverCode('')
-            if (next && next !== 'SENSOR_GATEWAY') setSensorBoardCode('')
+            if (next !== 'SENSOR') setDriverCode('')
           }}>
-            <option value="">Theo hồ sơ phần cứng hoặc chưa gán</option>
+            <option value="">Chưa gán</option>
             <option value="UAV_GATEWAY">Bộ thu trên thiết bị bay</option><option value="UAV">Thiết bị bay</option>
             <option value="SENSOR">Cảm biến</option><option value="SENSOR_GATEWAY">Bộ thu dữ liệu cảm biến</option>
             <option value="OTHER">Khác</option></select></label>
-          {hardware.error && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
-          {(!role || role === 'SENSOR') && <HardwareProfileField label="Loại cảm biến" options={drivers} value={driverCode}
-            loading={hardware.loading} disabled={!drivers.length} onChange={value => { setDriverCode(value); if (value) setSensorBoardCode('') }} />}
-          {(!role || role === 'SENSOR_GATEWAY') && <HardwareProfileField label="Cấu hình bo mạch bộ thu dữ liệu cảm biến" options={boards} value={sensorBoardCode}
-            disabled={!boards.length} onChange={value => { setSensorBoardCode(value); if (value) setDriverCode('') }} />}
+          {role === 'SENSOR' && hardware.error && <p role="alert">Chưa tải được danh sách loại cảm biến. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
+          {role === 'SENSOR' && <HardwareProfileField label="Loại cảm biến" options={drivers} value={driverCode}
+            loading={hardware.loading} disabled={!drivers.length} onChange={setDriverCode} />}
           {driver && <p>Chức năng đo · {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>}
-          {role !== 'SENSOR' && !driverCode && !sensorBoardCode && <><div className="inventory-import-measure">
+          {role === 'OTHER' && <><div className="inventory-import-measure">
           <label>Chức năng đo<input value={measurement} maxLength={150} onChange={event => setMeasurement(event.target.value)} /></label>
           <button type="button" className="app-ui-button" disabled={!measurement.trim()} onClick={() => {
             setMeasurements(values => [...new Set([...values, measurement.trim()])]); setMeasurement('')
@@ -180,7 +175,7 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
         </div>
         <div className="app-ui-actions">
           <button type="button" className="app-ui-button" onClick={onClose}>Hủy</button>
-          <button className="app-ui-button app-ui-button--primary" disabled={newType ? readingImage : !sku}>{busy ? 'Đang nhập…' : 'Xác nhận nhập kho'}</button>
+          <button className="app-ui-button app-ui-button--primary" disabled={newType ? readingImage || (role === 'SENSOR' && !driver) : !sku}>{busy ? 'Đang nhập…' : 'Xác nhận nhập kho'}</button>
         </div>
       </fieldset>
       {uncertain && <p role="status">Chưa rõ kết quả. <button type="button" className="app-ui-button" disabled={busy} onClick={send}>Thử lại cùng yêu cầu</button></p>}

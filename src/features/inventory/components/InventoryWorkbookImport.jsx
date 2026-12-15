@@ -12,7 +12,7 @@ const sheets = [
     { key: 'title', header: 'Tên sản phẩm' },
     { key: 'image', header: 'Ảnh trong tệp', render: image => image
       ? <img alt="Ảnh sản phẩm" width="56" height="56" style={{ objectFit: 'contain' }} src={`data:${image.contentType};base64,${image.dataBase64}`} /> : '—' },
-    { key: 'deploymentRole', header: 'Loại thiết bị' }, { key: 'driverCode', header: 'Mã trình điều khiển' }, { key: 'boardProfile', header: 'Cấu hình bo mạch' },
+    { key: 'deploymentRole', header: 'Loại thiết bị' }, { key: 'driverCode', header: 'Loại cảm biến' },
     { key: 'measurements', header: 'Chức năng đo', render: measurements => measurements.map(code => measurementLabels[code] ?? code).join(' · ') || '—' },
     { key: 'description', header: 'Mô tả' }, { key: 'technicalSpecifications', header: 'Thông số kỹ thuật' }] },
   { name: 'Nhap_Kho', key: 'serials', columns: [

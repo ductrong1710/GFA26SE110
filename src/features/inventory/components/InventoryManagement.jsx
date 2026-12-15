@@ -145,9 +145,9 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
           {product.hasImage && <div className="inventory-detail-image"><CatalogProductImage inventory product={product} /></div>}
           <div><h1 className="app-ui-sr-only">{product.title}</h1><p><strong>SKU</strong> {product.sku || '—'}</p>
             <p><strong>Danh mục</strong> {product.categoryId == null ? 'Chưa phân loại' : categories.data?.find(row => row.id === product.categoryId)?.name ?? '—'}</p>
-            <ul className="inventory-detail-measurements" aria-label="Chức năng đo">
+            {['SENSOR', 'OTHER'].includes(product.deploymentRole) && <ul className="inventory-detail-measurements" aria-label="Chức năng đo">
               {measurementsList(product.measurementsJson).map((measurement, index) => <li key={index}>{measurementLabels[measurement] ?? measurement}</li>)}
-            </ul></div>
+            </ul>}</div>
         </div>
         <div className="content-table-actions">
           <button className="app-ui-button" onClick={() => setEditingType(product)}>Chỉnh sửa</button>
@@ -157,7 +157,7 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         </div>
       </header>
       <Link to={'/app/inventory?tab=batches&sku=' + product.id}>Xem lô hàng của SKU</Link>
-      <p>Vai trò triển khai: {product.deploymentRole ?? 'Chưa gán'} · Bo mạch: {product.sensorBoardCode ?? 'Chưa gán'} · Loại cảm biến: {product.driverCode ?? 'Chưa gán'}</p>
+      <p>Vai trò triển khai: {product.deploymentRole ?? 'Chưa gán'}{product.deploymentRole === 'SENSOR' && ' · Loại cảm biến: ' + (product.driverCode ?? 'Chưa gán')}</p>
       <InventorySpecifications key={product.id} text={product.technicalSpecifications} />
       <dl className="inventory-detail-stats">
         <div><dt>Tổng thiết bị</dt><dd>{product.total}</dd></div>

@@ -15,10 +15,8 @@ export function EditInventoryType({ product, onClose, onSaved }) {
   const [title, setTitle] = useState(product.title)
   const [deploymentRole, setDeploymentRole] = useState(product.deploymentRole ?? '')
   const [driverCode, setDriverCode] = useState(product.driverCode ?? '')
-  const [sensorBoardCode, setSensorBoardCode] = useState(product.sensorBoardCode ?? '')
-  const hardware = useInstallationHardware()
+  const hardware = useInstallationHardware(deploymentRole === 'SENSOR')
   const drivers = hardware.data?.drivers ?? []
-  const boards = hardware.data?.boards ?? []
   const driver = deploymentRole === 'SENSOR' ? drivers.find(item => item.code === driverCode) : null
   const inputRef = useRef(null)
   const pending = useRef(false)
@@ -68,11 +66,13 @@ export function EditInventoryType({ product, onClose, onSaved }) {
           removeCategory: Boolean(product.categoryId) && fields.get('categoryId') === '',
         }),
         ...(removeImage ? { removeImage: true } : {}),
-        measurements: driver?.measurements ?? (fields.get('measurements') ?? measurementsList(product.measurementsJson).join(';')).split(';').map(value => value.trim()).filter(Boolean),
+        measurements: driver?.measurements ?? (deploymentRole === 'OTHER'
+          ? fields.get('measurements').split(';').map(value => value.trim()).filter(Boolean)
+          : deploymentRole === (product.deploymentRole ?? '') ? measurementsList(product.measurementsJson) : []),
         technicalSpecifications: fields.get('technicalSpecifications'),
         deploymentRole,
         driverCode: deploymentRole === 'SENSOR' ? driverCode : '',
-        sensorBoardCode: deploymentRole === 'SENSOR_GATEWAY' ? sensorBoardCode : '',
+        sensorBoardCode: deploymentRole === 'SENSOR_GATEWAY' ? undefined : '',
         image,
       })
       onSaved()
@@ -124,12 +124,11 @@ export function EditInventoryType({ product, onClose, onSaved }) {
           <option value="SENSOR">Cảm biến</option>
           <option value="OTHER">Thiết bị khác</option>
         </select></label>
-        {hardware.error && ['SENSOR', 'SENSOR_GATEWAY'].includes(deploymentRole) && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
+        {hardware.error && deploymentRole === 'SENSOR' && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
         {deploymentRole === 'SENSOR' && <HardwareProfileField label="Loại cảm biến" options={drivers} value={driverCode}
           onChange={setDriverCode} loading={hardware.loading} disabled={saving || !drivers.length} />}
-        {deploymentRole === 'SENSOR_GATEWAY' && <HardwareProfileField label="Cấu hình bo mạch bộ thu dữ liệu cảm biến" options={boards} value={sensorBoardCode} onChange={setSensorBoardCode} disabled={saving || !boards.length} />}
-        {deploymentRole === 'SENSOR' ? driver && <p>Chức năng đo · {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p> :
-          <label>Chức năng đo<textarea name="measurements" rows={4} defaultValue={measurementsList(product.measurementsJson).join('; ')}
+        {driver && <p>Chức năng đo · {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>}
+        {deploymentRole === 'OTHER' && <label>Chức năng đo<textarea name="measurements" rows={4} defaultValue={product.deploymentRole === 'OTHER' ? measurementsList(product.measurementsJson).join('; ') : ''}
             placeholder="Ví dụ: Nhiệt độ không khí; Độ ẩm không khí" disabled={saving} /></label>}
         <label>Thông số kỹ thuật<textarea name="technicalSpecifications" rows={4} maxLength={2000}
           defaultValue={product.technicalSpecifications ?? ''} disabled={saving} /></label>
@@ -138,7 +137,7 @@ export function EditInventoryType({ product, onClose, onSaved }) {
     </form>
     <footer>
       <button type="button" className="app-ui-button" disabled={saving} onClick={onClose}>Hủy</button>
-      <button form="inventory-type-form" className="app-ui-button app-ui-button--primary" disabled={saving || !title.trim()}>
+      <button form="inventory-type-form" className="app-ui-button app-ui-button--primary" disabled={saving || !title.trim() || (deploymentRole === 'SENSOR' && !driver)}>
         <Icon name="check" size={16} /> {saving ? 'Đang lưu…' : 'Lưu thay đổi'}
       </button>
     </footer>
