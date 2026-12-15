@@ -22,14 +22,14 @@ internal static class InventoryThreeSheetWorkbook
     {
         using var workbook = new XLWorkbook();
         var categories = AddSheet(workbook, Categories, CategoryHeaders);
-        var products = AddSheet(workbook, Products, ProductHeaders);
+        // Keep accepting the old optional firmware ID column on previously issued workbooks.
+        var products = AddSheet(workbook, Products, ProductHeaders[..^1]);
         var serials = AddSheet(workbook, Serials, SerialHeaders);
         categories.Cell("A1").CreateComment().AddText("Tạo mỗi danh mục một dòng. Ví dụ mã CAM-BIEN, tên Cảm biến.");
         products.Cell("A1").CreateComment().AddText("Mỗi SKU một dòng. Ví dụ DHT11-01 thuộc CAM-BIEN. SKU có sẵn có thể nhập thẳng ở Nhap_Kho.");
         products.Cell("D1").CreateComment().AddText("Không bắt buộc. Chèn một ảnh PNG hoặc JPEG dạng Đặt trên ô, góc trên trái trong cột D cùng dòng SKU. Để trống để giữ ảnh hiện có.");
         products.Cell("F1").CreateComment().AddText("Chọn mã trình điều khiển cho cảm biến. Chức năng đo được điền tự động.");
         products.Cell("I1").CreateComment().AddText("Chọn SENSOR, SENSOR_GATEWAY, UAV, UAV_GATEWAY hoặc OTHER. SENSOR_GATEWAY cần BoardProfile.");
-        products.Cell("K1").CreateComment().AddText("ID trình điều khiển phần mềm đã phát hành cho cảm biến, có thể để trống.");
         serials.Cell("A1").CreateComment().AddText("Mỗi dòng một SKU và mã lô. Tối đa 500 thiết bị mỗi tệp. Hệ thống tự cấp serial khi xác nhận.");
         serials.Cell("E1").CreateComment().AddText("Ngày nhập dạng yyyy-MM-dd. Các dòng cùng ngày tạo một phiếu.");
         serials.Column(5).Style.NumberFormat.Format = "yyyy-mm-dd";
@@ -197,8 +197,9 @@ internal static class InventoryThreeSheetWorkbook
             yield break;
         }
         var range = sheet.Range(1, 1, MaxRows + 1, headers.Length);
-        var legacyProducts = headers == ProductHeaders && sheet.Cell(1, 11).IsEmpty();
-        if (!Enumerable.Range(1, legacyProducts ? 10 : headers.Length).Select(index => Value(sheet.Cell(1, index))).SequenceEqual(legacyProducts ? headers.Take(10) : headers))
+        if (headers == ProductHeaders && sheet.Cell(1, headers.Length).IsEmpty())
+            headers = headers[..^1];
+        if (!Enumerable.Range(1, headers.Length).Select(index => Value(sheet.Cell(1, index))).SequenceEqual(headers))
         {
             issues.Add(new(name, 1, "Tiêu đề", "Tên hoặc thứ tự cột không khớp tệp mẫu."));
             yield break;

@@ -83,6 +83,17 @@ public sealed class InventoryApiTests(ApiFactory factory)
         admin.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
         var catalog = await Data(await admin.GetAsync("/api/installations/hardware-catalog"));
         var drivers = catalog.GetProperty("drivers").EnumerateArray().ToArray();
+        Assert.Equal(new[] { "DHT11", "SOIL_MOISTURE" }, drivers.Select(d => d.GetProperty("code").GetString()).Order());
+        var dhtDriver = drivers.Single(d => d.GetProperty("code").GetString() == "DHT11");
+        Assert.Equal("DIGITAL", dhtDriver.GetProperty("signal").GetString());
+        Assert.Equal(new[] { "air_humidity", "air_temperature" },
+            dhtDriver.GetProperty("measurements").EnumerateArray().Select(m => m.GetString()).Order());
+        using var unknown = await admin.PostAsJsonAsync(Root + "/imports", new
+        {
+            newType = true, quantity = 1, entries = new[] { new { sku = Guid.NewGuid().ToString("N"), batchCode = "L1",
+                title = "Invalid driver", driverCode = "UNKNOWN_SENSOR", image = new { contentType = "image/png", dataBase64 = Png } } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
         var soilDriver = Assert.Single(drivers, driver => driver.GetProperty("code").GetString() == "SOIL_MOISTURE");
         Assert.Equal("ANALOG", soilDriver.GetProperty("signal").GetString());
         Assert.Equal("soil_moisture", Assert.Single(soilDriver.GetProperty("measurements").EnumerateArray()).GetString());
@@ -103,6 +114,8 @@ public sealed class InventoryApiTests(ApiFactory factory)
             var productsSheet = workbook.Worksheet("San_Pham");
             Assert.Equal("soil_moisture", productsSheet.Cell("G2").GetString());
             var driverRange = Assert.Single(workbook.DefinedNames.Single(x => x.Name == "InventoryDrivers").Ranges);
+            Assert.Equal(drivers.Select(d => d.GetProperty("code").GetString()), driverRange.Cells().Select(c => c.GetString()));
+            Assert.True(productsSheet.Cell("K1").IsEmpty());
             Assert.Contains(driverRange.Cells(), cell => cell.GetString() == "SOIL_MOISTURE");
             Assert.DoesNotContain(driverRange.Cells(), cell => cell.GetString() == "SOIL_MOISTURE_ANALOG");
             if (measurement is not null)

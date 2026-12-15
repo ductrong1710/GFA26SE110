@@ -1223,9 +1223,9 @@ Board+firmware releases are immutable and version advancement is numeric major.m
 See [DRIVER_CATALOG](../devices/DRIVER_CATALOG.md) for schema limits, API semantics and operational procedure.
 # Phase 7 — Chọn driver firmware cho kho (05/12/2026)
 
-Admin chọn đúng bản driver đã phát hành theo board/firmware ở cấp SKU, không chọn theo từng serial. SKU cảm biến mới có thể chưa có binding; không suy diễn từ tên, chức năng đo hoặc driver lắp đặt cũ. Lựa chọn mới chỉ nhận ACTIVE; DEPRECATED vẫn được giữ/hiển thị trong lịch sử SKU và không cản nhập thêm serial cùng SKU. Đổi binding phải cập nhật SKU, không thông qua phiếu nhập serial. Preview Excel không giữ chỗ cho driver: confirm kiểm tra lại trạng thái trong transaction.
+Quy tắc cũ yêu cầu Admin chọn bản firmware ở kho đã được thay thế. API kỹ thuật và mẫu cũ vẫn hỗ trợ binding tùy chọn ở cấp SKU. Chỉ nhận liên kết mới với định nghĩa ACTIVE. Giữ lịch sử DEPRECATED khi thêm serial vào SKU cũ. Backend kiểm tra lại trạng thái trong giao dịch xác nhận Excel.
 
-Giữ hai implementation theo quyết định C4–C5: DriverCode/Profile board của catalog lắp đặt hiện hữu không tự ánh xạ với FirmwareDriverId của catalog động. Binding firmware không đồng nghĩa đã kiểm tra tương thích phần cứng ngoài thực tế, không thay WiringValidated, không tự cấu hình channel/GPIO hay kích hoạt vận hành. Thiết bị chưa có cấu hình vận hành hợp lệ tiếp tục bị chặn bởi quy trình lắp đặt hiện hành.
+Danh mục nghiệp vụ duy nhất là `InstallationHardwareCatalog.Options`. Kho, Excel và lắp đặt dùng chung mã DHT11 và SOIL_MOISTURE, phép đo và loại tín hiệu. Không yêu cầu Admin chọn FirmwareDriverId khi nhập kho. Giữ riêng catalog firmware cho provisioning. Việc chọn DriverCode không chứng minh khả năng phần cứng, không thay xác thực, kiểm tra GPIO, version/hash, ACK hoặc kết quả đo.
 
 ## IoT Phase 9 — Cấu hình mong muốn
 

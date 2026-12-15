@@ -77,7 +77,9 @@ public sealed class InventoryFirmwareDriverTests(ApiFactory factory)
             var categories = book.Worksheet("Danh_Muc");
             categories.Cell("A2").Value = "SENSORS"; categories.Cell("B2").Value = "Sensors";
             var sheet = book.Worksheet("San_Pham");
-            Assert.Equal("FirmwareDriverId", sheet.Cell("K1").GetString());
+            Assert.True(sheet.Cell("K1").IsEmpty());
+            // Simulate a previously downloaded template with the optional technical column.
+            sheet.Cell("K1").Value = "FirmwareDriverId";
             sheet.Cell("A2").Value = sku; sheet.Cell("B2").Value = "SENSORS";
             sheet.Cell("C2").Value = "Excel sensor"; sheet.Cell("F2").Value = "DHT11";
             sheet.Cell("I2").Value = "SENSOR"; sheet.Cell("K2").Value = mismatch ? int.MaxValue : id;
