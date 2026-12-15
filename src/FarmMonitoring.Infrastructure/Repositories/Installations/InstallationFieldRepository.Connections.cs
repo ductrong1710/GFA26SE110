@@ -16,7 +16,15 @@ public sealed partial class InstallationFieldRepository
 {
     private DbSet<InstallationGatewayConfiguration> Configurations => db.Set<InstallationGatewayConfiguration>();
 
-    private sealed record ConnectionAsset(InstallationDeviceSetup Setup, FieldConnectionAsset View);
+    private sealed record ConnectionAsset(InstallationDeviceSetup Setup, FieldConnectionAsset View, ConfigurationProfile Profile);
+
+    internal readonly record struct ConfigurationProfile(string? DriverCode, string? SensorBoardCode, string? DeploymentRole)
+    {
+        // Legacy payloads without a board remain valid only while the SKU also has no explicit board.
+        public bool MatchesBoard(string? configuredBoard) =>
+            SensorBoardCode == configuredBoard ||
+            (SensorBoardCode is null && DeploymentRole == GatewayTypes.Sensor && configuredBoard == InstallationHardwareCatalog.NodeMcu);
+    }
 
     private IQueryable<InstallationDeviceSetup> ConnectionSetups(int farmId) => Setups.Where(setup =>
         setup.ReleasedAt == null && setup.StockSerial.ReleasedAt == null &&
@@ -84,7 +92,8 @@ public sealed partial class InstallationFieldRepository
             assets.Add(new(setup, new(serial.Id, serial.Device.DeviceCode, type.Sku, type.Title, kind,
                 kind is "UAV" or "UAV_GATEWAY" ? null : setup.ZoneId, setup.Latitude, setup.Longitude,
                 mountedOn, driver?.Measurements.ToArray() ?? line?.Measurements ?? [], type.DriverCode, BoardCode(type),
-                kind == "UAV_GATEWAY" && gateway?.UavId is int mountedUav && activeUavs.Contains(mountedUav), retainedInZone)));
+                kind == "UAV_GATEWAY" && gateway?.UavId is int mountedUav && activeUavs.Contains(mountedUav), retainedInZone),
+                new(type.DriverCode, type.SensorBoardCode, type.DeploymentRole)));
         }
         return [.. assets];
     }
@@ -106,7 +115,7 @@ public sealed partial class InstallationFieldRepository
             .Where(x => x.JobId == jobId && x.SupersededAt == null &&
             x.Registration.RevokedAt == null).OrderBy(x => x.Id).ToArrayAsync(ct);
         var setupIds = assets.Select(x => x.Setup.Id).ToHashSet();
-        var profiles = assets.ToDictionary(x => x.Setup.Id, x => (x.View.DriverCode, x.View.SensorBoardCode));
+        var profiles = assets.ToDictionary(x => x.Setup.Id, x => x.Profile);
         var views = rows.Select(row => (row, view: ConfigurationView(row))).Where(x =>
             setupIds.Contains(x.row.SensorGatewaySetupId) && setupIds.Contains(x.row.UavGatewaySetupId) &&
             x.row.Registration.UavGateway.UavId == x.view.Configuration.MountedUavId &&
@@ -420,15 +429,15 @@ public sealed partial class InstallationFieldRepository
         var installed = ConnectionSetups(request?.FarmId ?? row.ServicePlan!.Job.Incident!.FarmId);
         var profiles = await installed.Where(x => ids.Contains(x.Id))
             .Join(db.Set<InventoryDeviceType>(), setup => setup.StockSerial.Device.ProductId, type => type.Id,
-                (setup, type) => new { setup.Id, type.DriverCode, type.SensorBoardCode })
-            .ToDictionaryAsync(x => x.Id, x => (x.DriverCode, x.SensorBoardCode), ct);
+                (setup, type) => new { setup.Id, type.DriverCode, type.SensorBoardCode, type.DeploymentRole })
+            .ToDictionaryAsync(x => x.Id, x => new ConfigurationProfile(x.DriverCode, x.SensorBoardCode, x.DeploymentRole), ct);
         return profiles.Count == ids.Length && ConfigurationProfilesMatch(payload, row.SensorGatewaySetupId, profiles) &&
             await installed.CountAsync(x => sensors.Contains(x.Id) && x.SensorNodeId == row.Registration.SensorNodeId, ct) == sensors.Length;
     }
 
     private static bool ConfigurationProfilesMatch(FieldClusterConfiguration configuration, int gatewaySetupId,
-        IReadOnlyDictionary<int, (string? DriverCode, string? SensorBoardCode)> profiles) =>
-        (profiles[gatewaySetupId].SensorBoardCode ?? InstallationHardwareCatalog.NodeMcu) == configuration.SensorBoardCode &&
+        IReadOnlyDictionary<int, ConfigurationProfile> profiles) =>
+        profiles[gatewaySetupId].MatchesBoard(configuration.SensorBoardCode) &&
         configuration.Sensors.All(sensor => InstallationHardwareCatalog.CanonicalDriverCode(profiles[sensor.SetupId].DriverCode) ==
             InstallationHardwareCatalog.CanonicalDriverCode(sensor.DriverCode));
 

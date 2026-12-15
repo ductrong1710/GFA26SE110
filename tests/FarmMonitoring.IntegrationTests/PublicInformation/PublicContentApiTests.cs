@@ -246,7 +246,6 @@ public sealed class PublicContentApiTests(ApiFactory factory)
             products.Cell(row, 3).Value = roles[index];
             products.Cell(row, 8).Value = "Manufacturer specifications";
             products.Cell(row, 9).Value = roles[index];
-            if (roles[index] == "SENSOR_GATEWAY") products.Cell(row, 10).Value = "NODEMCU_V2_ESP12E";
             serials.Cell(row, 1).Value = sku;
             serials.Cell(row, 2).Value = "LOT";
             serials.Cell(row, 3).Value = 1;
@@ -258,11 +257,14 @@ public sealed class PublicContentApiTests(ApiFactory factory)
         using var form = new MultipartFormDataContent();
         form.Add(new ByteArrayContent(stream.ToArray()), "file", "NhapKho.xlsx");
         using var imported = await client.PostAsync(inventory + "/imports/excel", form);
-        imported.EnsureSuccessStatusCode();
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
         var stock = (await client.GetFromJsonAsync<JsonElement>(inventory + "/products")).GetProperty("data");
         foreach (var role in roles)
         {
             var type = Assert.Single(stock.EnumerateArray(), x => x.GetProperty("sku").GetString() == prefix + "-" + role);
+            Assert.Equal(role, type.GetProperty("deploymentRole").GetString());
+            if (role == "SENSOR_GATEWAY")
+                Assert.Equal("NODEMCU_V2_ESP12E", type.GetProperty("sensorBoardCode").GetString());
             (await client.PutAsJsonAsync(inventory + "/products/" + type.GetProperty("id").GetInt32(), new
             {
                 title = role, measurements = Array.Empty<string>(),

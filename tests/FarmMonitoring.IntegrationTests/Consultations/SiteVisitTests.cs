@@ -557,7 +557,9 @@ public sealed class SiteVisitTests : IAsyncLifetime
 
             Assert.Equal("SUCCEEDED", (await Reconcile(paid, "Paid", 100_000)).GetProperty("status").GetString());
             await Expect(HttpStatusCode.OK, visitor.PostAsJsonAsync(webhook, payOs.Verified(paid, 100_000)));
-            var scheduled = (await Data(Schedule(operatorClient, path, 1))).GetProperty("current");
+            var scheduled = (await Data(operatorClient.GetAsync(path))).GetProperty("current");
+            Assert.Equal("WAITING_DEPARTURE", scheduled.GetProperty("workStatus").GetString());
+            await Expect(HttpStatusCode.Conflict, Schedule(operatorClient, path, 1));
             Assert.Equal(100_000, scheduled.GetProperty("amountVnd").GetInt64());
             Assert.Equal(snapshot.GetRawText(), scheduled.GetProperty("route").GetRawText());
             Assert.Equal(1, scheduled.GetProperty("revision").GetInt32());
