@@ -56,7 +56,7 @@ public sealed record FieldWorkView(int Revision, string Status, bool CanWork, bo
     FieldStockReturnCandidate[]? StockReturns = null, int StockRetainedAtFarm = 0, CropFieldRequirement[]? CropRequirements = null,
     FieldStockReturnCandidate[]? CropWarehouseReturns = null, bool CanReturnFromException = false,
     FieldShortage[]? SupplementScope = null, FieldWiring[]? Wiring = null, FieldStockReturnCandidate[]? WarehousePending = null,
-    FieldStockSummary? StockSummary = null, Dictionary<int, string>? SetupIssues = null);
+    FieldStockSummary? StockSummary = null, Dictionary<int, string>? SetupIssues = null, bool CanLinkFarm = false);
 public sealed record FieldReportDetail(FieldReportView Report, FieldTripView Trip, IReadOnlyList<FieldZone> Zones,
     IReadOnlyList<FieldRequirement> Requirements, IReadOnlyList<FieldDevice> Devices, IReadOnlyList<FieldFaultView> Faults,
     EvidenceImageData[] Images, EvidenceImageData[] ArrivalImages, BoundaryPolygon? FarmBoundary = null,

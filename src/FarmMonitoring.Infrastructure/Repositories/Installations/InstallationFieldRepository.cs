@@ -65,7 +65,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
                 .Select(s => s.Device.DeviceCode);
             var pairs = await db.Gateways.AsNoTracking().Where(g => g.IsActive && g.GatewayType == "UAV_GATEWAY" &&
                 g.Uav != null && g.Uav.IsActive && g.SerialNumber != null && g.Uav.SerialNumber != null &&
-                issued.Contains(g.SerialNumber) && issued.Contains(g.Uav.SerialNumber) && g.SerialNumber != g.Uav.SerialNumber)
+                issued.Contains(g.SerialNumber) && issued.Contains(g.Uav.SerialNumber) && g.SerialNumber != g.Uav.SerialNumber &&
+                Setups.Any(s => s.StockSerial.Report.JobId == jobId && s.ReleasedAt == null && s.GatewayId == g.Id))
                 .Select(g => new FarmPair(g.SerialNumber!, g.Code, g.Uav!.SerialNumber!, g.Uav.Code)).Take(2).ToArrayAsync(ct);
             if (pairs.Length == 1) pair = pairs[0];
         }
@@ -318,7 +319,8 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             remote is null ? null : remote.OtherIssue ? devices.Where(IsMain).Select(x => x.SerialId).ToArray() : remote.AffectedSerialIds,
             required, actual, layout.Survey, verification, CanConfigureFarm(scope), readiness, stockReturns, retained,
             layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages,
-            draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary, draft?.SetupIssues);
+            draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary, draft?.SetupIssues,
+            CanLinkFarm(scope, layout));
     }
 
     private bool CanConfigureFarm(Scope scope) =>

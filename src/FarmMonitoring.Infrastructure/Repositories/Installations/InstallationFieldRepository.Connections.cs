@@ -122,11 +122,18 @@ public sealed partial class InstallationFieldRepository
     public async Task AssignFieldUavAsync(int jobId, int actor, FieldUavAssignment input, DateTimeOffset now, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7040501)", ct);
         await FlightReservation.LockAsync(db, ct);
         var scope = await ScopeAsync(jobId, actor, true, ct);
         Require(scope, false, input.ExpectedRevision);
         await RequireInstallationAsync(jobId, ct);
         await RequireNoTestInProgressAsync(jobId, ct);
+        if (input.Latitude.HasValue || input.Longitude.HasValue)
+        {
+            await LinkFarmAsync(scope, input, actor, now, ct);
+            await tx.CommitAsync(ct);
+            return;
+        }
         var assets = await ConnectionAssetsAsync(scope, await LayoutAsync(scope, ct), now, ct);
         var uav = ConnectionAssetFor(assets, input.UavSerialId, "UAV").Setup;
         var mounted = ConnectionAssetFor(assets, input.UavGatewaySerialId, "UAV_GATEWAY").Setup;
@@ -229,7 +236,7 @@ public sealed partial class InstallationFieldRepository
                      string.Equals(channel.Name, measurement, StringComparison.OrdinalIgnoreCase)))?.ChannelCode
                     ?? previousChannels[(x.SerialId, measurement.ToUpperInvariant())].FirstOrDefault()
                     ?? AutomaticChannelCode(x.SerialId, measurement))).ToArray();
-            if (input.SetupSensors is not null)
+            if (input.SetupSensors is not null || tx is null)
                 channels = channels.Select(c => c with { ChannelCode = c.ChannelCode.Replace('-', '_') }).ToArray();
             return (asset, channels: channels
                 .Select(c => c with { MeasurementCode = c.MeasurementCode.Trim(), ChannelCode = c.ChannelCode.Trim() })

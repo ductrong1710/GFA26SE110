@@ -2,7 +2,8 @@ using System.Text.Json.Serialization;
 
 namespace FarmMonitoring.Application.Features.Installations;
 
-public sealed record FieldUavAssignment(int ExpectedRevision, int UavSerialId, int UavGatewaySerialId);
+public sealed record FieldUavAssignment(int ExpectedRevision, int UavSerialId, int UavGatewaySerialId,
+    decimal? Latitude = null, decimal? Longitude = null, string? Notes = null);
 public sealed record FieldClusterInput(int ExpectedRevision, int UavGatewaySerialId, FieldClusterSensorInput[] Sensors, DynamicSensorInput[]? SetupSensors = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

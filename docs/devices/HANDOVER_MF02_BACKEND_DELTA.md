@@ -796,7 +796,25 @@ Phần này thay thế hướng dẫn yêu cầu KTV mở wizard cho mỗi lần
 
 ### IMPLEMENTED — Backend và giao diện MF01
 
-1. KTV được phân công xác nhận vị trí, chọn serial gateway, serial cảm biến cùng Zone và chân một lần. Pi phải thuộc cặp UAV và bộ thu đã cấp, đã liên kết đúng serial và có quyền hoạt động. Không tự chọn một Pi bất kỳ khi có nhiều ứng viên.
+#### Liên kết từ kho và vòng đời thiết bị
+
+**IMPLEMENTED trong MF01.** Nhập kho một lần. `InventoryDevice.Id` là ID ổn định của thiết bị vật lý. `InventoryDevice.DeviceCode` là serial duy nhất. Mỗi lần cấp phát tạo phạm vi riêng qua `InstallationStockSerial.Id` → `InventoryDeviceId`. Setup lưu `StockSerialId` và `UavId` hoặc `GatewayId`. Không dùng ID cấp phát của hợp đồng cũ để điều khiển thiết bị vừa cấp lại.
+
+1. GET `/api/installation-jobs/{jobId}/field-work` trả `canLinkFarm` và `devices`. KTV chọn thiết bị chính còn hiệu lực thuộc Farm, đúng vai trò UAV và UAV_GATEWAY. Một ứng viên được điền sẵn. Nếu có nhiều ứng viên, KTV chọn một cặp cho chuyến kiểm thử. Thiết bị dự phòng chỉ thay thế sau khi xử lý sự cố. Không cần nhập lại serial hay chọn Pi cho từng Zone.
+2. PUT `/api/installation-jobs/{jobId}/field-work/connections/assign-uav` dùng ID của hai dòng cấp phát và **một** điểm cất/hạ cánh trong ranh giới Farm. Đọc lại expectedRevision trước khi ghi. Ví dụ dưới đây dùng ID minh họa của việc #2 và tọa độ minh họa. Không tự xác nhận thay KTV.
+
+```json
+{"expectedRevision":49,"uavSerialId":6,"uavGatewaySerialId":7,"latitude":10.87865,"longitude":106.68578,"notes":""}
+```
+
+3. Backend kiểm tra quyền, chuyến, trạng thái cấp phát, SKU, thiết bị đang sử dụng và khóa bay. Backend tìm theo serial, tái sử dụng bản ghi phù hợp hoặc tạo UAV và bộ thu ở trạng thái OFFLINE. Mã nội bộ mới dùng MF01-UAV-{InventoryDeviceId} và MF01-PI-{InventoryDeviceId}. Không suy ra mã từ serial khi tích hợp. Hãy lấy mã Gateway thực và credential được cấp cho chính identity đó. `Gateway.UavId` lưu quan hệ gắn Pi trên UAV, AssetHistory lưu thay đổi. Pi không có tọa độ riêng. API cũ không kèm tọa độ vẫn phục vụ các setup có sẵn.
+4. Pi phụ trách các Sensor Gateway thông qua GatewaySensorRegistration (UavGatewayId, SensorGatewayId, SensorNodeId). Mỗi Sensor Gateway thuộc Zone và có nhiều serial cảm biến, mỗi serial dùng chân riêng. Không gắn trực tiếp Sensor Gateway vào UAV. Nếu đã có FieldWiring, Backend xử lý lại từ bản nháp trong giao dịch xác nhận cặp, giữ nguyên tọa độ và chân đã lưu.
+5. Khi SKU có DriverCode và BoardProfile hợp lệ nhưng còn thiếu định nghĩa driver firmware đã phát hành, cụm chỉ ghi nhận đấu nối vật lý. setupIssues cho biết cần bổ sung catalog và dùng Thử lại. Chưa có setupSensors thì chưa có cấu hình firmware sẵn sàng cho luồng tự động. Thiếu credential không ngăn lưu liên kết. Kiểm tra piCredential, credential và ACK trước khi vận hành. Việc KTV lưu ngoại tuyến ở đây nghĩa là phần cứng có thể chưa online, ứng dụng KTV vẫn phải gọi được Backend.
+6. Khi thay UAV hoặc Pi đã liên kết do lỗi, gỡ liên kết đang dùng, lưu lịch sử và đánh dấu cụm cũ hết hiệu lực. Xác nhận cặp với serial thay thế hợp lệ để tạo lại cấu hình cho các Zone. Giữ nguyên FieldWiring khi chỉ thay thiết bị cấp Farm. Khi thu hồi, hoàn tất quy trình thu hồi, giải phóng setup, liên kết và quyền cũ trước khi cấp lại. Khi sửa chữa cùng thiết bị, giữ ID kho và serial. Nếu thay phần cứng, dùng ID kho và serial của thiết bị thay thế. Kiểm tra lại quyền, khóa, cấu hình, ACK và dữ liệu đo trước nghiệm thu. Không sao chép bí mật của thiết bị cũ.
+
+#### Từ FieldWiring đến cấu hình động
+
+1. KTV được phân công xác nhận vị trí, chọn serial Sensor Gateway, serial cảm biến cùng Zone và chân một lần. Có thể lưu đấu nối trước khi ghép Pi.
 2. PUT `/api/installation-jobs/{jobId}/field-work/reports/draft` lưu danh sách đấu nối hiện hành. Ví dụ tối giản cho một cặp dùng ID serial kho, không phải ID IoT.
 
 ```json
@@ -881,7 +899,7 @@ Giữ executionId, requestId thật của lượt đồng bộ, khóa bản ghi 
 | --- | --- |
 | PENDING | Chưa thấy client đầy đủ cho installation-configurations và installation-tests trong mã Pi đã đọc. Hoàn thiện tải cụm, ACK Pi, đường ACK cụm xác thực của ESP, thực thi attempt, gửi sự kiện, đồng bộ sau bay và retry không nhân bản. Không dùng credential Pi thay ESP. |
 | PARTIAL | Kiểm tra bật managed setup, tải, lưu, truyền offer, phát lại outbox khi nối mạng. Đối chiếu `gateway/sensors/collection.py`, `gateway/storage/migrations/003_offline_collection.sql` với snapshot và receiptKeys. Thử thu hồi cấu hình khi Pi mất mạng. |
-| PARTIAL | Kiểm tra firmware nhận cấu hình động, khởi tạo driver đúng serial và GPIO, lưu bền, phục hồi sau cắt nguồn, chỉ ACK sau áp dụng. Nhánh ESP có dhtSeen và soilSeen giới hạn một cảm biến mỗi loại. Cần hỗ trợ nhiều DHT11 khác chân hoặc công bố giới hạn tương ứng trước triển khai. |
+| PARTIAL | Firmware ESP8266 **phải hỗ trợ nhiều cảm biến cùng loại trên một Sensor Gateway** trong giới hạn phần cứng, BoardProfile, driver và GPIO. Thay giới hạn dhtSeen/soilSeen bằng quản lý instance riêng theo serial, GPIO và channel mapping. Kiểm tra hai DHT11 trên GPIO5 và GPIO4 cùng lúc, mỗi cảm biến trả đúng hai kênh riêng. Profile chỉ có một A0 nên chỉ một đầu đo analog trên A0. Lưu bền, khôi phục sau mất nguồn, chỉ ACK APPLIED khi áp dụng đầy đủ. Nếu cấu hình vượt khả năng phần cứng, trả ERROR. |
 | PENDING | Tích hợp Pixhawk trong MF02 với vòng đời InstallationTest. Đối chiếu `gateway/missions/engine.py` và `gateway/missions/ground.py`, kiểm tra điều kiện an toàn, thời điểm bay thật, hủy và kết thúc chuyến. |
 | HARDWARE VERIFICATION REQUIRED | Xác minh model và revision ESP8266, model Raspberry Pi, BoardProfile, GPIO, điện áp A0, hiệu chuẩn đất, phiên bản firmware và manifest thực. Ghi bằng chứng Pi tải, ESP áp dụng, mất nguồn, đổi sensor, đổi chân, ACK sai bị từ chối, đo nhiều kênh và đồng bộ sau bay. Chưa xác nhận phần cứng hay chuyến bay thật. |
 

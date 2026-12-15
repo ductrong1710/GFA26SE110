@@ -41,17 +41,28 @@ public sealed partial class InstallationFieldRepository
                 var setup = await DeviceSetupAsync(jobId, serial, actor, now, ct);
                 if (setup.BlockedReason is not null) throw new ConflictException(setup.BlockedReason);
                 if (setup.Gateways.Length != 1)
-                    throw new ConflictException("Cần quản trị viên xác định duy nhất một Raspberry Pi đã liên kết UAV.");
-                var sensors = group.OrderBy(w => w.SensorSerialId).Select(w =>
+                    throw new ConflictException("Hãy xác nhận một bộ thu Raspberry Pi trong phần thiết bị cấp nông trại.");
+                var sensors = new List<DynamicSensorInput>();
+                foreach (var w in group.OrderBy(w => w.SensorSerialId))
                 {
-                    var option = setup.Sensors.SingleOrDefault(s => s.SerialId == w.SensorSerialId);
-                    if (option?.Definition is not { } definition)
-                        throw new ConflictException(option?.BlockedReason ?? "Kiểm tra serial, vị trí và driver cảm biến trong Zone.");
-                    return AutomaticWiring.Sensor(w, definition);
-                }).ToArray();
+                    var option = setup.Sensors.SingleOrDefault(s => s.SerialId == w.SensorSerialId)
+                        ?? throw new ConflictException("Kiểm tra serial và vị trí cảm biến trong Zone.");
+                    if (option.Definition is { } definition) sensors.Add(AutomaticWiring.Sensor(w, definition));
+                }
+                // Publish the validated physical mapping even when the firmware catalog isn't ready.
+                // Never send partial driver settings or synthesize a capability report.
+                var pendingDriver = sensors.Count != group.Count();
+                if (pendingDriver) await EnsureSetupIdentityAsync(await ScopeAsync(jobId, actor, false, ct), serial, now, ct);
                 var input = new FieldClusterInput(revision, setup.Gateways.Single().SerialId,
-                    group.Select(w => new FieldClusterSensorInput(w.SensorSerialId, SignalPin: w.Pin)).ToArray(), sensors);
+                    group.OrderBy(w => w.SensorSerialId).Select(w => new FieldClusterSensorInput(w.SensorSerialId, SignalPin: w.Pin)).ToArray(),
+                    pendingDriver ? null : sensors.ToArray());
                 var cluster = await SaveClusterAsync(jobId, serial, actor, input, now, ct);
+                if (pendingDriver)
+                {
+                    issues[serial] = "Đã lưu đấu nối. Bộ phận kỹ thuật cần gán driver firmware đã phát hành cho SKU cảm biến, sau đó nhấn Thử lại.";
+                    await tx.ReleaseSavepointAsync("prepare_gateway", ct);
+                    continue;
+                }
                 // Keep the installation intent even when a real capability report has not arrived yet.
                 await tx.ReleaseSavepointAsync("prepare_gateway", ct);
                 await tx.CreateSavepointAsync("prepare_gateway", ct);

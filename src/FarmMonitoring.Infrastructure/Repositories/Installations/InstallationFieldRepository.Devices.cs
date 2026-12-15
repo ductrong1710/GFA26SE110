@@ -506,6 +506,8 @@ public sealed partial class InstallationFieldRepository
             replacementSerial = spare.Device.DeviceCode;
         }
         var setup = await Setups.Include(x => x.Channels).SingleOrDefaultAsync(x => x.StockSerialId == serialId && x.ReleasedAt == null, ct);
+        if (setup?.EquipmentScope == "FARM" && scope.Pair is not null)
+            await UnmountFailedEquipmentAsync(jobId, setup, actor, now, ct);
         if (setup is not null) await ReleaseSetupAsync(setup, jobId, now, ct);
         if (Draft(trip.ReportDraftJson) is { Report.Wiring: { } wiring } draft &&
             wiring.Any(w => w.SensorSerialId == serialId || w.GatewaySerialId == serialId))

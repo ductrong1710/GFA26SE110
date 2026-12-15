@@ -108,11 +108,10 @@ public sealed partial class InstallationFieldRepository
         string? blocked = !scope.Technician ? "Chỉ KTV đang được phân công được thiết lập." :
             scope.Job.Status != InstallationJobStatus.IN_PROGRESS ? "Công việc không còn cho phép thiết lập." :
             setup?.Latitude is null || setup.ZoneId is null ? "Chưa xác nhận vị trí ESP8266." :
-            pi.Length == 0 ? "Chưa có Raspberry Pi đủ điều kiện. Quản trị viên cần liên kết Pi và xác nhận bộ thu cấp nông trại." : null;
+            pi.Length == 0 ? "Hãy xác nhận UAV và Raspberry Pi trong phần thiết bị cấp nông trại." : null;
         try { await RequireInstallationAsync(jobId, ct); } catch (ConflictException e) { blocked ??= e.Message; }
-        if (pi.Length == 1 && !await db.Set<GatewayCredential>().AnyAsync(c => c.IsActive && c.RevokedAt == null &&
-            Setups.Any(s => s.StockSerialId == pi[0].SerialId && s.ReleasedAt == null && s.GatewayId == c.GatewayId), ct))
-            blocked ??= "Raspberry Pi chưa có credential hoạt động. Liên hệ quản trị viên khởi tạo thiết bị.";
+        var needsPiKey = pi.Length == 1 && !await db.Set<GatewayCredential>().AnyAsync(c => c.IsActive && c.RevokedAt == null &&
+            Setups.Any(s => s.StockSerialId == pi[0].SerialId && s.ReleasedAt == null && s.GatewayId == c.GatewayId), ct);
         var currentDynamic = dynamic is not null && config is not null && dynamic.SavedAt >= config.SavedAt &&
             reg is not null && await ProvisioningCurrentAsync(dynamic, reg.UavGatewayId, now, ct) &&
             (ConfigurationView(config).Configuration.SetupSensors is not { } desired ||
@@ -129,6 +128,9 @@ public sealed partial class InstallationFieldRepository
             new("configuration", "ESP8266 áp dụng cấu hình", currentApplied ? "SUCCESS" : receipt?.Status == "ERROR" ? "ERROR" : "WAITING", receipt?.ErrorCode, receipt?.AcknowledgedAt),
             new("readings", "Kết quả đo từng cảm biến", "ACTION_REQUIRED", "Chuyển sang Kiểm thử lắp đặt để chạy kiểm thử và xem kết quả đo có xác thực; lưu cấu hình không phải kết quả đo.")
         };
+        if (needsPiKey)
+            checks.Add(new("piCredential", "Xác thực Raspberry Pi", "ACTION_REQUIRED",
+                "Đã liên kết Raspberry Pi. Bộ phận kỹ thuật cần cấp khóa truy cập trước khi bay."));
         if (config is not null && reg is not null && config.SensorGatewayAcknowledgedAt is null &&
             !await db.GatewayCredentials.AnyAsync(c => c.GatewayId == reg.SensorGatewayId && c.IsActive && c.RevokedAt == null, ct))
             checks.Add(new("credential", "Xác thực Sensor Gateway", "ACTION_REQUIRED",
