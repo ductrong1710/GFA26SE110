@@ -78,6 +78,7 @@ public static class DependencyInjection
         services.AddScoped<IInstallationDeviceRepository, InstallationDeviceRepository>();
         services.AddScoped<FarmMonitoring.Application.Features.Installations.IInstallationStockRepository, InstallationStockRepository>();
         services.AddScoped<FarmMonitoring.Application.Features.Installations.IInstallationFieldRepository, InstallationFieldRepository>();
+        services.AddScoped<FarmMonitoring.Application.Features.Installations.IInstallationGroundTests, InstallationFieldRepository>();
         services.AddScoped<IRentalRepository, RentalRepository>();
         services.AddScoped<IRentalEntitlementRepository, RentalEntitlementRepository>();
         services.AddScoped<IRentalEntitlementService, RentalEntitlementService>();

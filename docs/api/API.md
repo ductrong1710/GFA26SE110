@@ -2230,3 +2230,114 @@ KTV được phân công gọi `PUT /api/installation-jobs/{jobId}/field-work/co
 ```
 
 Không gửi UAV, tọa độ hoặc ghi chú ở bước này. Khi đã ghép vật lý, tải lại revision và gửi `confirmFarm: true` cùng hai trường `uavSerialId` và `uavGatewaySerialId`, bỏ `confirmPiOnly`. Thành công trả 204. Sai phạm vi, sai revision, thiết bị lỗi hoặc đang được giữ sẽ bị từ chối. Cấu hình mặt đất có `commissioningScope = GROUND_COMMISSIONING`, `mountedUavId = null`. Cấu hình đã ghép giữ định dạng cũ. Chỉ ACK phiên bản và hash hiện hành.
+
+## MF01 Installation Ground Test
+
+**IMPLEMENTED trong môi trường `Testing`**. Ngoài môi trường này controller từ chối trước xử lý nghiệp vụ (404 sau xác thực). Không bật Testing trên máy triển khai. Đây là giao thức thử tại mặt đất trước nghiệm thu, độc lập với installation flight test, mission và `collection-targets`. Không gửi các bản ghi này qua `sync` vận hành.
+
+### Kỹ thuật viên
+
+Dùng JWT của KTV phụ trách và tiền tố `/api/installation-jobs/{jobId}/field-work/ground-tests`. Thành công HTTP 200 với `{"success":true,"data":...,"message":null}`. GUID dùng dạng D. Các mốc thời gian của phiên là ISO 8601 UTC do Backend cấp.
+
+| Thao tác | Đầu vào | data |
+|---|---|---|
+| GET | Không có | Mảng Session mới nhất trước |
+| GET /readiness | Lặp query `sensorGatewaySerialIds=41` hoặc bỏ để xét mọi cụm hiện hành | `{canPrepare,canStart,blockers,scope}` |
+| POST | `{"expectedRevision":7,"executionId":"8a2b5b17-9f36-434d-af60-d9bcd6cb7991","sensorGatewaySerialIds":[41]}` | Session |
+| GET /{sessionId} | Không có | Session kèm evaluation theo từng cảm biến |
+| POST /{sessionId}/cancel | expectedRevision của job và executionId của phiên | Session |
+| POST /{sessionId}/retry | Như POST tạo, chọn cùng tập serial, executionId mới, phiên cũ đã đóng | Session mới với retryOf |
+
+Chọn 1–20 ID serial kho khác nhau của ESP, không dùng ID node hay Gateway. Backend tự ánh xạ và chụp snapshot. Một Pi chỉ có một phiên mở. Lặp cùng executionId chỉ trả phiên cũ khi cùng job, KTV, revision, tập serial và retryOf. Thao tác này không tăng revision công việc. `SESSION_ACTIVE` yêu cầu xem phiên hiện tại.
+
+Điều kiện cứng gồm lắp mới IN_PROGRESS, đúng chủ Farm đã kích hoạt hoặc hồ sơ lắp mới đủ điều kiện bên dưới, chuyến đang lắp, Pi đã cấp và xác nhận chưa ghép UAV, credential hợp lệ, không xung đột mission/đặt chỗ/kiểm thử bay, cụm GROUND_COMMISSIONING hiện hành, registration, Zone, node, phần cứng, firmware vật lý và kênh khớp. Khi thiếu, scope null và blockers có mã như `JOB_NOT_INSTALLING`, `TRIP_NOT_OPEN`, `GROUND_PI_REQUIRED`, `PI_CREDENTIAL_REQUIRED`, `GATEWAY_BUSY`, `FARM_SCOPE_CHANGED`, `ZONE_SCOPE_CHANGED`, `TARGET_OUTSIDE_SCOPE`, `CLUSTER_NOT_CURRENT`, `REGISTRATION_CHANGED`, `FIRMWARE_NOT_CURRENT`, `PHYSICAL_FIRMWARE_REQUIRED`, `FIRMWARE_MAPPING_CHANGED`, `SENSOR_MAPPING_CHANGED`, `CHANNEL_MAPPING_CHANGED`.
+
+Có thể PREPARED khi còn chờ một trong các điều kiện sau. Phải giải quyết tất cả để start, gửi records và complete.
+
+- `PI_HEARTBEAT_REQUIRED`, `CAPABILITY_STALE` yêu cầu heartbeat Pi và báo cáo ESP có tuổi dưới 2 phút, không ở tương lai.
+- `PI_CLUSTER_ACK_REQUIRED` yêu cầu Pi ACK đúng cluster qua `POST /api/device/installation-configurations/{clusterConfigurationId}/acknowledge`.
+- `FIRMWARE_APPLIED_REQUIRED` yêu cầu receipt mới nhất APPLIED khớp Pi, ESP, node, sensorVersion và payloadHash qua `POST /api/device/gateways/{gatewayId}/sensor-configurations/{sensorConfigurationId}/ack`. Pi phải kiểm tra phản hồi provisioning ký từ ESP trước khi chuyển tiếp. Backend tin cậy Pi đã xác thực ở ranh giới này. Không ghi SensorGatewayAcknowledgedAt thay ESP.
+
+#### Kết quả cảm biến trên chi tiết phiên của KTV
+
+Chỉ GET chi tiết của KTV trả thêm `data.evaluation`. Danh sách, API Pi và định dạng receipt giữ nguyên.
+
+```text
+Evaluation(finalized, passed, failed, sensors[])
+SensorResult(zoneId, sensorGatewayId, sensorNodeId, registrationId, setupId,
+             serialId, serial, driverCode, status, sampleKey, recordId,
+             measuredAt, collectedAt, channels[])
+ChannelResult(channelId, channelCode, measurementCode, qualityStatus, value)
+```
+
+- `finalized` cho biết đã chốt đánh giá trên tập receipt đầy đủ. Khi đó `passed` và `failed` đếm số cảm biến đạt và số còn lại. Trước khi chốt chỉ đếm trạng thái PASSED và FAILED tường minh. Mốc mẫu dùng giây Unix. Khi chưa có mẫu, khóa, ID và mốc mẫu là null. Kênh thiếu có qualityStatus và value null. SENSOR_ERROR có value null.
+- `NO_DATA` khi chưa có mẫu của serial, `IN_PROGRESS` khi đã có mẫu nhưng chưa chốt. Sau chốt, lấy mẫu mới nhất theo measuredAt rồi sequence của cùng registration và serial. Thiếu kênh → `MISSING_CHANNELS`, đủ kênh nhưng có lỗi → `INVALID_DATA`, đủ kênh VALID có giá trị → `PASSED`. Không ghép kênh từ nhiều record. Phiên mất phạm vi → `CONFIGURATION_INVALIDATED`. Phiên lỗi, hủy hoặc hết hạn trước niêm phong → `FAILED`, xem state và reason của phiên.
+- Chỉ khi mọi cảm biến đạt thì phiên VERIFIED. Thiếu mẫu, thiếu kênh hoặc lỗi trên bất kỳ serial nào sau niêm phong trả HTTP 200 với state FAILED, reason SENSOR_TEST_FAILED và receipt hợp lệ. Pi phải đối soát receipt ngay cả khi đánh giá thất bại. Sai tập khóa → 409 RECEIPT_MISMATCH, không chốt. Bằng chứng hoặc mốc chốt không nhất quán → 409 INVALID_GROUND_EVIDENCE hoặc INVALID_GROUND_EVALUATION. KTV xem lịch sử theo snapshot gốc. VERIFIED với current=false là kết quả lịch sử đã mất phạm vi.
+- Tương thích phiên Testing cũ SYNCING có sealedAt. Khi đọc lại, Backend chỉ chốt nếu snapshot còn khớp và đầy đủ điều kiện start. Khi còn chờ ACK hoặc heartbeat, trường evaluation tạm vắng. Khi mất phạm vi phiên cũ chưa đánh giá chuyển INVALIDATED.
+
+### Raspberry Pi
+
+Dùng DeviceAuthentication với `X-Gateway-Code` và `X-Api-Key` qua HTTPS. Tiền tố `/api/device/gateways/{gatewayId}/installation-ground-tests`. Route phải khớp credential. `GET /next` trả data là Session mở hoặc null. `GET /{sessionId}` trả Session kể cả phiên đã đóng để đối soát. Cấu trúc data dưới đây liệt kê tên trường, dấu [] biểu thị mảng.
+
+```text
+Session(sessionId, executionId, jobId, state, reason, createdAt, expiresAt, startedAt,
+        collectionEndedAt, sealedAt, closedAt, current, canCollect, blockers[], scope, receiptKeys[], retryOf)
+Scope(farmId, gatewayId, tripId, targets[])
+Target(zoneId, sensorGatewaySerialId, sensorGatewaySetupId, sensorGatewayId, sensorNodeId,
+       deviceCode, registrationId, boardType, firmwareVersion, manifestHash,
+       clusterConfigurationId, clusterVersion, clusterHash,
+       sensorConfigurationId, sensorVersion, payloadHash, sensors[])
+Sensor(setupId, serialId, serial, driverId, driverCode, driverVersion, samplingIntervalMs, channels[])
+Channel(channelId, channelCode, measurementCode)
+```
+
+Mốc chưa phát sinh, reason và retryOf có thể null. Chỉ thu khi GET online mới nhất đúng danh tính và snapshot, RUNNING, canCollect=true và chưa hết hạn. `current` chỉ phản ánh hiệu lực phạm vi. Dừng khi mất xác thực, mất kết nối hoặc đổi phạm vi. Không dùng quyền setup để đọc mẫu.
+
+Mọi POST dưới `/{sessionId}` dùng JSON với `executionId` của phiên và `requestId` GUID mới cho mỗi lệnh logic. Không gửi trường lạ, thời gian phiên, state hoặc kết luận đạt. Giới hạn thân yêu cầu 262144 byte.
+
+| POST | Trường bổ sung | Hiệu ứng |
+|---|---|---|
+| /start | Không | PREPARED → RUNNING, cấp startedAt |
+| /records | records và endCollection (mặc định false) | RUNNING, lô cuối **không rỗng** có endCollection=true chuyển nguyên tử sang SYNCING |
+| /complete | receiptKeys là đủ tập khóa đã nhận, không trùng, không rỗng | SYNCING → VERIFIED hoặc FAILED. Ghi sealedAt, khóa bằng chứng và chốt kết quả trong cùng giao dịch |
+| /failure | errorCode | Phiên mở chưa niêm phong → FAILED |
+
+errorCode thuộc `CLOCK_UNSYNCED`, `NODE_OFFLINE`, `CONFIGURATION_CHANGED`, `QUEUE_BLOCKED_BY_OLDER_RECORDS`, `SENSOR_TIMEOUT`, `STORAGE_FAILURE`, `IDENTITY_MISMATCH`, `NO_DATA`. Nếu không có mẫu mới, báo lỗi. Không sửa thời gian hoặc ACK bỏ dữ liệu cũ để lấy mẫu mới.
+
+Ví dụ cấu trúc POST /records (thay các ID, hash và giá trị minh họa bằng snapshot và mẫu thực tế).
+
+```json
+{
+  "executionId":"8a2b5b17-9f36-434d-af60-d9bcd6cb7991",
+  "requestId":"b2b88bbc-79dc-4388-a53c-479b558c77b5",
+  "endCollection":true,
+  "records":[{
+    "registrationId":9,"sensorNodeId":8,"sensorGatewayId":7,"deviceCode":"NODE",
+    "recordId":"NODE-1","sequence":1,"measuredAt":1800000000,"collectedAt":1800000001,
+    "timeSynced":true,"schemaVersion":2,
+    "clusterConfigurationId":10,"clusterConfigurationHash":"<clusterHash>",
+    "configurationId":11,"configurationVersion":2,"configurationHash":"<payloadHash>",
+    "measurements":[
+      {"sensorInstanceCode":"S1","channelCode":"T","qualityStatus":"VALID","value":24},
+      {"sensorInstanceCode":"S1","channelCode":"H","qualityStatus":"SENSOR_ERROR","value":null}
+    ]
+  }]
+}
+```
+
+- Mỗi lô 1–10 bản ghi, mỗi bản ghi 1–32 điểm, không lặp channelCode. sensorInstanceCode là serial cảm biến. VALID dùng số thập phân có trị tuyệt đối không quá 10^12, SENSOR_ERROR bắt buộc null. Mẫu thiếu kênh được lưu để đánh giá khi chốt. Giữ nguyên nhóm kênh DHT11 trong cùng bản ghi.
+- recordId phải bằng deviceCode, dấu gạch nối và sequence thập phân từ 1 tới 4294967295. measuredAt và collectedAt là giây Unix nguyên, startedAt ≤ measuredAt ≤ collectedAt ≤ thời điểm nhận. Không làm tròn startedAt xuống. Chỉ nhận timeSynced=true.
+- POST trả data dạng `{session,requestId,payloadHash,receiptKeys}`. Một receipt cho **một record** theo `r{registrationId}:s{sequence}`, ví dụ `["r9:s1"]`. start và failure trả mảng rỗng, records trả khóa của lô, complete trả tập toàn phiên. session.receiptKeys luôn là tổng đã nhận. Kiểm tra requestId, sessionId, executionId và tập khóa chính xác trước khi xác nhận đồng bộ.
+- payloadHash ngoài cùng là SHA-256 hex chữ thường trên UTF-8 canonical của `{"action":"records","input":GroundCommand}` với action là tên thao tác chữ thường. Dùng DTO Web camelCase đã parse, GUID chữ thường, bổ sung records, receiptKeys, errorCode thiếu thành null và endCollection thiếu thành false. DynamicSensorRules.Canonical sắp khóa đệ quy theo Ordinal, giữ thứ tự mảng, decimal G29 InvariantCulture, Utf8JsonWriter mặc định, không khoảng trắng. Hash nguồn tính riêng trên từng GroundSource. Khác với clusterHash và payloadHash của cấu hình ESP.
+- Vector đối chiếu cho start. Chuỗi canonical `{"action":"start","input":{"endCollection":false,"errorCode":null,"executionId":"8a2b5b17-9f36-434d-af60-d9bcd6cb7991","receiptKeys":null,"records":null,"requestId":"dc86b6eb-f4ab-4d98-a38c-c00ddf80222f"}}` có SHA-256 `a92271de9a791fb7c5db204260dbd4722e8708d239cb2d4ad7311e1fdd72d27f`.
+- Giữ nguyên payload và requestId trong outbox khi mất phản hồi. Lặp cùng sessionId + requestId + hash trả lại receipt đã lưu và **trạng thái hiện tại**, kể cả sau đóng. Lô lỗi rollback toàn bộ. Một nguồn đã lưu cùng phiên, cùng nội dung có thể được đối soát trong lô khác khi RUNNING. Không tái sử dụng khóa sau reset trong cùng registration. Không di chuyển mẫu qua phiên khác.
+- Hạn thu tính từ createdAt, không gia hạn. `InstallationGroundTest:WindowMinutes` mặc định 15 phút trong Testing, cần xác nhận trước triển khai. Pi dùng expiresAt do Backend trả về. Backend kiểm tra khi truy cập, không có bộ quét riêng. Hết hạn → EXPIRED, hủy → CANCELLED, mất phạm vi hoặc đổi snapshot → INVALIDATED. Phiên đóng không mở lại. Giữ outbox để đối soát, không nạp thêm mẫu muộn. Phiên niêm phong nhả khóa Pi, ra khỏi /next và giữ kết quả sau hạn thu. Hủy sau niêm phong trả 409 EVIDENCE_SEALED. Đối soát bằng GET /{sessionId} hoặc replay đúng requestId của complete. Thử lại bằng phiên mới.
+- HTTP 400 cho sai mẫu/lệnh, 401/403 sai xác thực hoặc quyền, 404 không tìm thấy, 409 xung đột như `REQUEST_REUSED`, `EXECUTION_REUSED`, `SOURCE_REUSED`, `DUPLICATE_SAMPLE`, `CONFIGURATION_MISMATCH`, `INVALID_TRANSITION`, `SESSION_CLOSED`, `RECEIPT_MISMATCH`. Dùng GET chi tiết để đối soát. Không retry mù khi 4xx.
+
+### MF01 2.1 — Provisioning trước kích hoạt
+
+Chỉ trong môi trường Testing, Backend cho phép ngoại lệ với Farm chưa kích hoạt thuộc hồ sơ MF01 lắp mới đã duyệt. Kiểm tra đúng chủ Farm có tài khoản và vai trò hiệu lực, tư vấn, đề xuất SUBMITTED, Zone có trong ánh xạ khảo sát, hồ sơ thuê điện tử chưa hủy, chưa nghiệm thu, chưa kích hoạt, Farm chưa từng có hợp đồng thuê. Không dùng ngoại lệ cho bổ sung, mở rộng, chuyển đổi cây trồng hay MF03. Job IN_PROGRESS, đúng KTV, chuyến mới nhất đang lắp, Pi chưa ghép UAV có credential, serial đã phát chưa thu hồi hoặc báo lỗi, đúng registration, cụm và thiết bị. Không kích hoạt Farm, Zone hoặc hợp đồng.
+
+1. KTV phụ trách dùng bootstrap theo job. Pi xác thực bằng DeviceAuthentication ở `/api/device/gateways/{gatewayId}`. GET `/installation-setup-targets` và GET `/installation-jobs/{jobId}/bootstrap-targets` chỉ cấp phạm vi thiết lập. PUT `/installation-jobs/{jobId}/sensor-bootstrap/{sensorGatewayId}` giữ schema cũ. Không dùng endpoint quản trị để lấy quyền tạm.
+2. Báo capability vật lý qua luồng hiện tại. POST `/installation-jobs/{jobId}/sensor-bootstrap/{serialId}/reconcile` sau khi có manifest phù hợp. GET `/sensor-configurations` và POST `/sensor-configurations/{configurationId}/ack` kiểm tra lại phạm vi. Không thay đổi version, hash, chữ ký hoặc nonce. Không tự nhận APPLIED.
+3. Mất điều kiện thì offer không còn được cấp, ACK bị từ chối. Khi gặp 401/403, 404/409 hoặc không còn target, dừng cấp mới và đối soát phiên. Không chuyển bản ghi qua danh tính khác. Chỉ thu theo phiên RUNNING có canCollect. Với Pi chưa có quyền thuê, GET collection-targets và POST sync online bị từ chối HTTP 403. Không cấp phép mission thương mại hoặc bay. Farm đã kích hoạt giữ kiểm tra hiện hành.

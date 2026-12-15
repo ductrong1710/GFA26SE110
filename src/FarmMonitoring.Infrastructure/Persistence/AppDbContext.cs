@@ -27,6 +27,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<InstallationRequest> InstallationRequests => Set<InstallationRequest>();
     public DbSet<RentalContract> RentalContracts => Set<RentalContract>();
     public DbSet<RentalDeviceAssignment> RentalDeviceAssignments => Set<RentalDeviceAssignment>();
+    public DbSet<InstallationGroundTestSession> GroundSessions => Set<InstallationGroundTestSession>();
+    public DbSet<InstallationGroundTestBatch> GroundBatches => Set<InstallationGroundTestBatch>();
+    public DbSet<InstallationGroundTestRecord> GroundRecords => Set<InstallationGroundTestRecord>();
     public DbSet<InstallationJob> InstallationJobs => Set<InstallationJob>();
     public DbSet<InstallationReport> InstallationReports => Set<InstallationReport>();
     public DbSet<InstallationDeviceAllocation> InstallationDeviceAllocations => Set<InstallationDeviceAllocation>();

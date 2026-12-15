@@ -24,7 +24,7 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Thiết bị không có hardware profile ESP8266 tương thích.");
         if (setup.Latitude is null || setup.Longitude is null || setup.ZoneId is not int zoneId)
             throw new ConflictException("Cần xác nhận vị trí Sensor Gateway trong Zone trước khi thiết lập ESP8266.");
-        if (!await db.Zones.AnyAsync(x => x.Id == zoneId && x.FarmId == scope.Request.FarmId && x.Farm.IsActive, ct))
+        if (!await db.Zones.AnyAsync(x => x.Id == zoneId && x.FarmId == scope.Request.FarmId, ct))
             throw AccessDeniedException.OutsideScope();
         var registration = await db.GatewaySensorRegistrations.AsNoTracking().Include(x => x.SensorNode)
             .Include(x => x.SensorGateway).Include(x => x.UavGateway)
@@ -49,6 +49,9 @@ public sealed partial class InstallationFieldRepository
                 x.UavGatewaySetupId == piSetup.Id && x.RegistrationId == registration.Id && x.SupersededAt == null, ct);
         if (configuration is null || !await ConfigurationCurrentAsync(configuration, now, ct))
             throw new ConflictException("Cần lưu Cấu hình cảm biến hiện hành cho đúng serial, Node và cặp Gateway trước khi publish bootstrap.");
+        if (!scope.Request.Farm.IsActive &&
+            !await PendingFarmTargetAsync(scope, configuration, setup, zoneId, registration.UavGatewayId, ct))
+            throw AccessDeniedException.OutsideScope();
         var snapshot = Read<FieldClusterConfiguration>(configuration.PayloadJson);
         if (snapshot.SetupSensors is not null && configuration.SavedByUserId != scope.Job.TechnicianId)
             throw new ConflictException("Phân công đã đổi. KTV hiện tại cần xác nhận lại thiết lập.");

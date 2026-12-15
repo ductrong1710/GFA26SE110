@@ -930,4 +930,64 @@ IMPLEMENTED: metadata/prepare/managed targets/reconcile, Pi opt-in managed crede
 
 Đã tách xác nhận Pi khỏi ghép UAV. Giữ API key, managed setup, bootstrap và provisioning ký số hiện hành. Không dùng installation-setup-targets thay collection-targets. Khi đổi sang cấu hình bay, lấy lại phiên bản cụm và ACK theo hash mới.
 
-**Đề xuất chưa triển khai** — Worker kiểm thử mặt đất cần phiên riêng có hạn, ràng buộc gateway, job, trip, Zone, node, kênh và hash. Kiểm tra lại quyền mỗi lần đọc và đồng bộ, chỉ đọc sau heartbeat, capability thật và ACK áp dụng đúng phiên bản. Giữ recordId và measuredAt trong outbox riêng, đối soát từng kênh theo khóa nguồn, từ chối mẫu cũ hoặc trùng nội dung khác, chờ ACK máy chủ. Dừng khi đổi phiên bản, thu hồi, đóng chuyến hoặc ghép UAV. Không ghi vào phiên bay hay dữ liệu vận hành. Pi hiện chưa có worker này, không suy ra đạt từ ACK.
+**IMPLEMENTED Giai đoạn 3–5 trên Pi** — Worker kiểm tra quyền online theo phiên, lưu mẫu trước ACK ESP và giữ payload qua restart trong outbox riêng. Đối soát theo receipt bản ghi, dừng khi mất phạm vi. Không chuyển bản ghi sang dữ liệu vận hành, không suy ra cảm biến đạt từ ACK.
+
+### Giai đoạn 2 — Installation Ground Test
+
+**IMPLEMENTED** trên Backend Testing. Xem [hợp đồng đầy đủ](../api/API.md#mf01-installation-ground-test). Thêm migration InstallationGroundTests cho sessions, batches và records. Worker dùng installation-ground-tests/next, kiểm tra phạm vi online, start, records và complete hoặc failure. Gửi endCollection=true cùng lô cuối. Không gửi flight event. Không chuyển các mẫu sang outbox vận hành.
+
+**UNVERIFIED** thiết bị thật, mất nguồn thực, chuyển mạng, độ lệch đồng hồ và tương thích qua mạng thật giữa Pi và Backend. Không mở trên hệ thống thật.
+
+**TESTED Giai đoạn 2 (trước thay đổi 2.1)** 16/12/2026 trên Release. 17 ca unit về lifecycle, bằng chứng, hash và kiểm thử bay. Một kịch bản OnlineConsultationReportTests (groundTest=true) trên PostgreSQL 18 dùng một lần xác nhận Farm chờ kích hoạt bị chặn, sau đó dùng Farm hoạt động trong fixture để kiểm tra Pi chưa ghép, sai Zone/Farm, hai ACK, tranh chấp phiên, rollback lô lỗi, replay, niêm phong, thử lại, hết hạn và thu hồi. Chưa kiểm tra giới hạn HTTP 256 KiB trên Kestrel vì TestServer không hỗ trợ tính năng này.
+
+### Giai đoạn 2.1 — Farm mới chưa kích hoạt
+
+**IMPLEMENTED** trong Testing. Thay thế giới hạn Farm chờ kích hoạt của Giai đoạn 2 với [phạm vi cấp cấu hình theo hồ sơ lắp mới](../api/API.md#mf01-21--provisioning-trước-kích-hoạt). Khi mất phân công, kết thúc chuyến, hủy hồ sơ, thay thiết bị, thu hồi registration/credential hoặc đổi cấu hình, dừng tải và ACK phiên bản cũ. Không suy từ setup-targets ra quyền thu, sync, bay hay quyền thuê. HTTP 403 ở collection-targets và sync online khi chưa có quyền thuê là điều kiện dự kiến. Không chuyển sang offline grant hoặc thử lại bằng danh tính khác.
+
+Áp dụng migration ReleaseSealedGroundGateway sau InstallationGroundTests trong database kiểm thử. Worker phải lưu sessionId, executionId và requestId trước khi gọi complete. Khi mất phản hồi, replay hoặc GET theo ID dù /next trả null hay phiên khác. Phiên đã niêm phong nhả Pi và không hết hạn theo expiresAt. Từ Giai đoạn 6, kiểm tra receipt ngay cả khi complete trả FAILED. Dùng expiresAt từ Backend, không hardcode 15 phút. Không thay đổi hash, sample key, receipt hoặc nonce.
+
+**TESTED 2.1** 16/12/2026. Build Release và EF snapshot đạt. 17 unit đạt. PostgreSQL 18 dùng một lần có 12/13 ca đạt ở lượt đầu, sau khi sửa assertion quyền vận hành thành HTTP 403, riêng ca còn lại groundTest=true đạt 1/1. Kiểm tra Farm chưa kích hoạt xuyên suốt, Pi không ghép UAV, managed targets, tải cấu hình, hai ACK, chặn sai Farm/Zone, hủy hồ sơ, thu hồi credential/registration, chặn sync online và collection-targets, nhả Pi và giữ sealedAt sau hạn thu. Có kiểm thử hồi quy cho Farm hoạt động và hai ca thay thế MF03.
+
+**UNVERIFIED** chữ ký và nonce trên thiết bị thật, đua thu hồi đồng thời với ACK, toàn bộ MF03, rollback chỉ mục sau khi một Pi đã có nhiều phiên niêm phong. Trước khi hạ migration, kiểm tra dữ liệu vì chỉ mục cũ không cho phép nhiều phiên SYNCING trên cùng Pi.
+
+### Giai đoạn 6 — Backend đánh giá từng cảm biến
+
+**IMPLEMENTED trong Testing.** POST complete niêm phong, kiểm tra tập khóa và chốt VERIFIED hoặc FAILED trong một giao dịch. Không cần migration mới. Đọc [kết quả từng cảm biến](../api/API.md#mf01-installation-ground-test) từ GET chi tiết phiên của KTV. Backend lưu kết luận phiên và dựng lại kết quả theo snapshot, bản ghi đã khóa cùng receipt gốc. Khi bổ sung quy tắc mới cần bảo toàn cách đánh giá dữ liệu lịch sử.
+
+**TESTED 16/12/2026.** Build Release, 28 kiểm thử đơn vị có liên quan và một kịch bản HTTP groundTest=true trên PostgreSQL 18 dùng một lần đạt. Kịch bản xác nhận chốt thành công, thiếu kênh, SENSOR_ERROR, replay, mất ACK và đổi cấu hình sau khi nhận mẫu, hết hạn, thu hồi registration và giữ lịch sử. Trong lúc khởi tạo database tạm, ConsultationAssignmentWorker và InstallationTestDeadlineWorker ghi SQLSTATE 42P01 trước khi các bảng tương ứng sẵn sàng. Không sửa fixture khởi động host trong giai đoạn này. Kiểm tra riêng Pi với SQLite tạm và transport giả lập cho cả VERIFIED và FAILED khi nhận phản hồi ngay hoặc mất phản hồi rồi khởi động lại.
+
+### Giai đoạn 7 — Màn hình của KTV
+
+**IMPLEMENTED** trong tab Kiểm thử của công việc lắp mới. Frontend hiển thị tiến độ và kết quả theo serial, kênh, giá trị, lý do lỗi và phạm vi còn hiệu lực. Không dùng kết quả này để hoàn tất kiểm thử bay. Điều kiện kết nối là của toàn nhóm đã chọn. Khi cần khoanh vùng, KTV chọn một bộ thu và xem lại trạng thái trước khi mở phiên. Web chỉ dùng quyền theo công việc. Không cấp cho trình duyệt khóa hoặc quyền của Pi.
+
+**TESTED** bằng API giả lập. Xem [luồng MF01](../business/MF01_BUSINESS_WORKFLOWS.md) và `e2e/installation-ground-tests.spec.js` ở Frontend. **UNVERIFIED** liên thông Pi–Backend qua HTTP thật, phần cứng, chạy đồng thời và dữ liệu SYNCING đã niêm phong từ bản Testing cũ.
+
+### Giai đoạn 8 — Đối chiếu giữa các thành phần
+
+**TESTED trong môi trường cách ly.** Ca HTTP `OnlineConsultationReportTests` với `groundTest: True` dùng TestServer, PostgreSQL 18 tạm và thiết bị thử nghiệm. Kịch bản kiểm tra Farm chờ kích hoạt, Pi chưa ghép, PUT driver catalog, lỗi phạm vi, hash, thời gian, hai ACK, replay, đối soát và đánh giá từng kênh. Khi thu hồi đăng ký lúc RUNNING, phiên mất hiệu lực, ghi thêm bị từ chối, kết quả đã chốt giữ nguyên. Không có thêm bản ghi SensorReadings hoặc lượt kiểm thử bay.
+
+**Cách tái lập** với các checkout Backend, Frontend và Pi cùng cấp. Dùng Release đã build từ đúng mã nguồn hiện tại, test dependencies của từng checkout và PostgreSQL 18 riêng qua harness. Chạy từ thư mục Backend bằng PowerShell. Thay đường dẫn các checkout và thư mục chứa initdb theo máy. Chỉ dùng file mới của một lượt đạt đúng một ca, không dùng lại file còn sót từ lần chạy trước.
+
+```powershell
+$env:SMARTFARM_EXPORT_GROUND_FIXTURE = '1'
+$since = [DateTime]::UtcNow
+./scripts/Test-Postgres.ps1 -PostgresBin D:/IDECode/PostgreSQL/18/bin -Configuration Release -NoRestore -NoBuild -TestProject FarmMonitoring.IntegrationTests -Filter 'FullyQualifiedName~OnlineConsultationReportTests.AssignedEngineerCan&DisplayName~groundTest: True' -LogName mf01-phase8.log
+if (!$?) { throw 'Backend scenario failed' }
+Remove-Item Env:SMARTFARM_EXPORT_GROUND_FIXTURE
+$file = Get-Item tests/FarmMonitoring.IntegrationTests/bin/Release/net10.0/ground-wire.json -ErrorAction Stop
+if ($file.LastWriteTimeUtc -lt $since) { throw 'Stale fixture' }
+$env:SMARTFARM_GROUND_FIXTURE = $file.FullName
+Push-Location ../RaspberryPi
+try {
+    .venv/Scripts/python.exe -B -m tests.verify_ground_contract $file.FullName
+    if ($LASTEXITCODE) { throw 'Pi replay failed' }
+} finally { Pop-Location }
+$env:E2E_BUILD_PREVIEW = '1'
+$env:E2E_SUITE = 'mock'
+$env:E2E_BROWSER = 'msedge'
+./scripts/Test-Postgres.ps1 -PostgresBin D:/IDECode/PostgreSQL/18/bin -Configuration Release -NoRestore -NoBuild -BrowserTests -FrontendPath ../PR51-FrontEnd -BrowserSpec installation-ground-tests.spec.js
+```
+
+Tệp JSON chỉ chứa dữ liệu fixture được chọn, không chứa thông tin xác thực HTTP. Dùng cửa sổ shell riêng và không đưa tệp vào Git. Worker Pi tính hash, ghi SQLite tạm, so receipt và phục hồi sau mất phản hồi complete. Ca lịch sử trên Edge dùng trực tiếp hai phản hồi KTV từ tệp. Khi không đặt `SMARTFARM_GROUND_FIXTURE`, ca này dùng fixture nội bộ của Frontend. Đường dẫn được chỉ định nhưng không hợp lệ sẽ làm ca thất bại.
+
+**UNVERIFIED** trên phần cứng, truyền HTTP trực tiếp từ Pi, giới hạn request Kestrel, tính bền vững khi mất nguồn và tải đồng thời. Thực hiện [phiếu kiểm thử phòng lab](MF01_GROUND_TEST_CHECKLIST.md) trước khi xác nhận. Việc chạy lại bằng dữ liệu ghi sẵn không thay thế bước này.

@@ -40,13 +40,14 @@ IMPLEMENTED trong source local: Wizard ba bước, chuẩn bị identity trong t
 - Refresh/đóng dialog: resume từ snapshot Backend; bản nháp chưa lưu có cảnh báo đóng. Không lưu secret vào localStorage/sessionStorage/query cache.
 
 ## Ranh giới còn lại
-- **BLOCKED/UNVERIFIED:** PostgreSQL HTTP integration chưa thực thi trên môi trường riêng; không dùng database `uav` đang phục vụ người dùng. Build/test unit không chứng minh transaction SQL/idempotency chạy end-to-end.
+- **TESTED:** luồng HTTP mặt đất trong Testing với PostgreSQL 18 dùng một lần. Xem [phạm vi kiểm chứng](devices/HANDOVER_MF02_BACKEND_DELTA.md). **UNVERIFIED:** toàn bộ wizard qua trình duyệt với Backend và thiết bị thật.
 - **UNVERIFIED:** Pi/ESP thật, mất nguồn thực tế, AP/STA, firmware capability và ACK qua mạng thật.
-- **PENDING:** worker đo thử mặt đất trước nghiệm thu. Backend có installation test protocol riêng còn gắn lifecycle chuyến bay; Pi hiện chưa có executor tương ứng. Wizard hiển thị kết quả thật đã có, không phát sự kiện flight giả hoặc mở collection vận hành để vượt qua. Chưa thể tuyên bố toàn bộ tiêu chí end-to-end đạt.
-- Pi eligible vẫn theo quan hệ UAV Gateway/UAV hiện có. Không tự suy diễn gắn UAV; Admin chuẩn bị một lần. Loại bỏ phụ thuộc vật lý này cần contract riêng cho installation ground testing.
+- **IMPLEMENTED trong Testing:** [phiên kiểm thử mặt đất](api/API.md#mf01-installation-ground-test) trước nghiệm thu. Pi cần được xác nhận riêng, chưa ghép UAV, có credential và registration đúng hồ sơ, chuyến, Farm và Zone. Kiểm tra heartbeat, manifest thật, ACK cụm của Pi, ACK APPLIED đúng cấu hình ESP. Chỉ thu trong phiên RUNNING có quyền online. Khi bị thu hồi, dừng thu và kiểm tra lại hồ sơ. Không dùng quyền setup cho thu vận hành.
+- KTV đọc **GET chi tiết phiên** để xem `evaluation.sensors`. Khi chưa có dữ liệu, kiểm tra kết nối và thời điểm bắt đầu. Với MISSING_CHANNELS hoặc INVALID_DATA, kiểm tra driver, ánh xạ kênh và đấu nối theo serial. Khi CONFIGURATION_INVALIDATED, kiểm tra lại phạm vi và phiên bản trước khi thử lại. Chỉ VERIFIED khi tất cả cảm biến đạt sau khi đối soát. Thử lại mở phiên mới. **IMPLEMENTED Giai đoạn 7** tại tab Kiểm thử của công việc lắp đặt. KTV chọn bộ thu theo khu vực, bắt đầu, xem lịch sử, hủy phiên đang mở hoặc thử lại sau khi xử lý lỗi. Web chỉ gọi API theo công việc. API vẫn giới hạn trong Testing.
+- Kiểm thử bay và nghiệm thu UAV vẫn cần xác nhận liên kết UAV và bằng chứng riêng. Không suy từ kết quả mặt đất ra trạng thái bay.
 - Physical wiring cũ và intent mới được đối chiếu qua GPIO khi nhập; không migrate/xóa báo cáo đấu nối lịch sử. Firmware dùng GPIO từ intent mới đã xác nhận. Kiểm tra tính nhất quán của báo cáo/acceptance trên PostgreSQL vẫn UNVERIFIED.
 
 ## Nâng cấp và kiểm chứng
-Không EF/SQLite migration; thêm file credential managed riêng, opt-in false mặc định. Cập nhật Backend/Frontend/Pi đồng bộ; không cần đổi schema Quick Setup hoặc nạp firmware mới nếu ESP đã hỗ trợ schema1, measurements v2 và signed runtime config. Không tự deploy/push.
+Riêng wizard dùng file credential managed, opt-in false mặc định. Kiểm thử mặt đất dùng các migration phiên và outbox của những giai đoạn trước. Giai đoạn 6 không thêm migration. Cập nhật Backend/Frontend/Pi đồng bộ; không cần đổi schema Quick Setup hoặc nạp firmware mới nếu ESP đã hỗ trợ schema1, measurements v2 và signed runtime config. Không tự deploy/push.
 
 Bằng chứng: xem logs local setup-wizard ở Backend/Frontend và setup-isolated ở Pi. Browser dùng API fixtures, không Backend thật. Graphify AST report tại D:/Learning/SEP/graphify-out là chỉ mục source; có cảnh báo parser/edges, không thay thế bằng chứng runtime.

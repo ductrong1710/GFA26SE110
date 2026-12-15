@@ -1377,7 +1377,7 @@ Admin xác nhận điều khoản mới bằng cách lưu một phiên bản. B�
 KTV đang được phân công được đọc bootstrap chỉ cho ESP8266 được cấp cho chính job IN_PROGRESS và chuyến đang lắp đặt. Mapping serial/Node/Zone/Pi và snapshot phải hiện hành, Pi publish theo job, TTL 24 giờ. Quyền này không cấp sensor management, operational collection, activation hoặc acceptance. Owner/AE và KTV khác bị từ chối. Export Administrator vận hành giữ nguyên guard. Chi tiết tiền điều kiện, ngoại lệ và tác động dữ liệu trong mục Thiết lập ESP8266 của MF01.
 
 ### Managed setup intent
-Chỉ KTV được phân công đang lắp đặt được xác nhận intent thiết lập. Identity IoT từ serial đã xác nhận không đồng nghĩa enrollment thành công. Pi sở hữu credential managed bền vững và chỉ gửi qua HTTPS bootstrap; Copy không rotate. Thay assignment làm intent cũ hết hiệu lực. Reconcile recheck hash dưới job lock; APPLIED phải khớp revision/identity/capability hiện hành. Installation setup lease không cấp operational collection. Xem DEVICE_SETUP_WORKFLOW để biết giới hạn kiểm thử mặt đất chưa triển khai.
+Chỉ KTV được phân công đang lắp đặt được xác nhận intent thiết lập. Identity IoT từ serial đã xác nhận không đồng nghĩa enrollment thành công. Pi sở hữu credential managed bền vững và chỉ gửi qua HTTPS bootstrap; Copy không rotate. Thay assignment làm intent cũ hết hiệu lực. Reconcile recheck hash dưới job lock; APPLIED phải khớp revision/identity/capability hiện hành. Installation setup lease không cấp operational collection. Xem DEVICE_SETUP_WORKFLOW để biết giới hạn kiểm thử mặt đất trong Testing.
 
 ## Master Phase 2 · Bàn giao vật lý
 
@@ -1390,3 +1390,15 @@ Lượt giữ kho của phương án vẫn là nguồn cấp thiết bị chính
 ## MF01-UC-016 · Phạm vi thiết lập mặt đất
 
 Thay thế yêu cầu ghép trước khi cấu hình đối với lắp mới. Pi vẫn có vai trò UAV_GATEWAY. Xác nhận serial chính không cấp quyền thuê, quyền thu dữ liệu thương mại hoặc quyền bay. Phiên bản mặt đất chỉ có hiệu lực với Pi chưa ghép, đúng Farm, đúng KTV và công việc đang lắp đặt. Ghép UAV làm phiên bản này hết hiệu lực. Không chuyển ACK sang phiên bản bay. Lên lịch và tải nhiệm vụ bay cần đúng UAV đang hoạt động gắn với Pi.
+
+### MF01 — Phạm vi kiểm thử IoT mặt đất
+
+Theo [MF01-UC-016](MF01_BUSINESS_WORKFLOWS.md), mỗi Pi chỉ có một phiên mở. Chỉ RUNNING với quyền online hiện hành được thu mẫu. Phiên mất hiệu lực khi thay đổi phạm vi, registration, phần cứng hoặc ghép UAV. Receipt chứng minh đã lưu bản ghi, không chứng minh cảm biến đạt. Không đưa bằng chứng thử vào số liệu vận hành.
+
+**MF01 2.1 (Testing)**. Ngoại lệ trước kích hoạt chỉ áp dụng cho bootstrap và provisioning theo hồ sơ lắp mới hợp lệ trong MF01-UC-016. Tái kiểm tra khi tải và ACK. Thu hồi khi mất phạm vi. Không cấp quyền thuê, đồng bộ vận hành hoặc bay. Chỉ phiên chưa niêm phong chiếm khóa Pi và chịu thời hạn thu. Niêm phong không phải nghiệm thu.
+
+**MF01 Giai đoạn 6 (Testing) — Đánh giá cảm biến**
+
+- Backend chốt sau khi kiểm tra lại quyền, phạm vi, phiên bản, hash, ACK và đúng tập receipt không rỗng. Pi không gửi kết luận đạt. Chỉ đánh giá dữ liệu của phiên, từ lúc start đến khi kết thúc thu, đã nhận trước hạn.
+- Từng serial dùng bản ghi mới nhất có điểm đo của chính nó trong cùng registration. Ưu tiên measuredAt, sau đó sequence lớn hơn. DHT11 phải có cả nhiệt độ và độ ẩm trong cùng bản ghi. Không ghép kênh giữa mẫu, không thay mẫu mới lỗi bằng mẫu cũ. Đối chiếu cấu hình, driver và kênh đã xác nhận. Mọi kênh phải có giá trị VALID. Giá trị 0 hợp lệ theo schema. Không thêm ngưỡng nông học.
+- Chỉ VERIFIED khi tất cả cảm biến đạt. Bất kỳ cảm biến nào không đạt sau khi chốt dẫn tới FAILED với SENSOR_TEST_FAILED. Phiên chưa chốt, bị hủy, mất phạm vi, lỗi hoặc hết hạn không sinh kết quả đạt. Khi phạm vi thay đổi sau khi đã đánh giá, giữ kết quả lịch sử theo snapshot. Thử lại tạo phiên riêng. Kết quả không cấp quyền bay, thu vận hành hoặc nghiệm thu.
