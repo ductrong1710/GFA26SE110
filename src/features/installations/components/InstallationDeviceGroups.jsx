@@ -6,8 +6,8 @@ import { hasPosition, positionStatus } from '../utils/installationPlacement'
 import { button } from '../constants/fieldWork.js'
 
 export function DeviceGroups({ zones, requirements, devices, farmBoundary, onSetup, onFault, remoteSetupSerialIds, requiresActualBoundary,
-  selectedZone, showDeviceMaps = true, canPlaceLocally = false, showFarmAcrossZones = false, farmSetupSerials = [] }) {
-  const farm = requirements.some(line => line.equipmentScope === 'FARM') ||
+  selectedZone, showDeviceMaps = true, canPlaceLocally = false, showFarmAcrossZones = false, hideFarm = false, farmSetupSerials = [] }) {
+  const farm = hideFarm ? [] : requirements.some(line => line.equipmentScope === 'FARM') ||
     devices.some(device => device.lineId != null && device.zoneId == null && device.equipmentScope === 'FARM')
     ? [{ id: null, name: 'Thiết bị dùng chung cấp Farm', boundary: farmBoundary }] : []
   const groups = selectedZone === 'farm' ? farm : selectedZone

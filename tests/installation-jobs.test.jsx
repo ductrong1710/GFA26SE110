@@ -37,7 +37,19 @@ it('links only the issued pair without takeoff coordinates or IoT registration',
     { uavSerialId: 6, uavGatewaySerialId: 7, confirmFarm: true }, 'PUT')
 })
 
+it('confirms just the issued receiver without an aircraft identity', () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  const change = vi.fn()
+  const view = farmLinkView()
+  view.devices = view.devices.filter(d => d.deploymentRole !== 'UAV')
+  render(<FarmDeviceLink view={view} change={change} />)
+  fireEvent.click(screen.getByText('Xác nhận Raspberry Pi'))
+  expect(change).toHaveBeenCalledWith('/connections/assign-uav',
+    { uavGatewaySerialId: 7, confirmFarm: true, confirmPiOnly: true }, 'PUT')
+})
+
 it('excludes faulty and out-of-scope receivers before selecting a unique replacement', () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   const view = farmLinkView()
   view.faults = [{ serialId: 7 }]
   view.devices.push({ ...view.devices[1], serialId: 9, serial: 'PI-2', sku: 'PI-SKU', name: 'Station' },
@@ -78,6 +90,19 @@ it('waits for confirmation instead of requesting gateway setup for an unpaired f
   render(<AutomaticSetupStatus view={view} jobId={2} />)
   expect(screen.getByText(/Các đấu nối đã lưu sẽ được dùng lại/)).toBeTruthy()
   expect(request).not.toHaveBeenCalled()
+})
+
+it('checks ground connectivity for a confirmed receiver without offering flight', async () => {
+  const view = { canLinkFarm: true, farmLinked: false, wiring: [{ gatewaySerialId: 9 }],
+    devices: [{ ...farmLinkView().devices[1], positionConfirmed: true },
+      { serialId: 9, deploymentRole: 'SENSOR_GATEWAY', positionConfirmed: true }] }
+  vi.spyOn(api, 'request').mockResolvedValue({ configuration: { version: 1, configuration: { commissioningScope: 'GROUND_COMMISSIONING' } },
+    checks: [{ code: 'pi', label: 'Pi', status: 'SUCCESS' }, { code: 'readings', message: 'Chưa có đối soát' }] })
+  render(<AutomaticSetupStatus view={view} jobId={2} />)
+  expect(await screen.findByText(/Pi · Đã xác nhận/)).toBeTruthy()
+  expect(screen.getByText(/Chưa có đối soát/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Bay kiểm thử/ })).toBeNull()
+  expect(screen.queryByText('Kiểm thử đạt')).toBeNull()
 })
 
 it('does not infer a passing test from configuration ACKs', async () => {

@@ -189,6 +189,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
   const mapsUrl = farmMapUrl(job, view.surveyGeometry, trip.plan)
   const workspaceLink = jobLink + '/field-workspace'
 
+  const linkFarm = edit && view.canLinkFarm
   const zoneSetup = edit && view.requiresActualBoundary && view.zones.length > 0
   const zoneFilter = zonePlacement ? params.get('zone') : overviewZone
   const selectedZone = view.zones.some(zone => String(zone.id) === zoneFilter) ? zoneFilter : ''
@@ -359,15 +360,17 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         retry={() => change('/reports/draft', { retryAutomaticSetup: true, complete: false }, 'PUT')} />}
     </SectionCard>}
 
-    {trip.arrivedAt && (!zoneSetup || view.requirements.some(line => line.equipmentScope === 'FARM')) &&
+    {linkFarm && <SectionCard title="Thiết bị cấp nông trại">
+      <FarmDeviceLink key={job.id + ':' + view.revision} {...{ view, pending, change }}
+        onFault={device => open('fault', device)} />
+    </SectionCard>}
+    {trip.arrivedAt && (!zoneSetup || (!linkFarm && view.requirements.some(line => line.equipmentScope === 'FARM'))) &&
     <SectionCard title={zoneSetup ? 'Thiết bị cấp nông trại' : 'Thiết bị lắp đặt'}>
-      {zoneSetup && view.canLinkFarm ? <FarmDeviceLink key={job.id + ':' + view.revision} {...{ view, pending, change }}
-        onFault={device => open('fault', device)} /> :
-      <DeviceGroups {...view} selectedZone={zoneSetup ? 'farm' : selectedZone} onSetup={edit || view.remoteSetupSerialIds != null ? openPlacement : undefined}
+      <DeviceGroups {...view} hideFarm={linkFarm} selectedZone={zoneSetup ? 'farm' : selectedZone} onSetup={edit || view.remoteSetupSerialIds != null ? openPlacement : undefined}
         farmSetupSerials={view.canConfigureFarm && edit
           ? view.devices.filter(device => device.equipmentScope === 'FARM' && device.lineId != null).map(device => device.serial)
           : view.faults.map(fault => fault.replacementSerial).filter(Boolean)}
-        showFarmAcrossZones onFault={edit ? device => open('fault', device) : undefined} />}
+        showFarmAcrossZones onFault={edit ? device => open('fault', device) : undefined} />
     </SectionCard>}
 
     </>}

@@ -107,6 +107,28 @@ async function setup(page, testInfo, width) {
 }
 
 for (const width of [390, 768, 1440]) {
+  test('technician confirms the issued Pi before mounting at ' + width, async ({ page }, testInfo) => {
+    const { view, pageErrors } = await setup(page, testInfo, width)
+    view.canConfigureFarm = false
+    view.canLinkFarm = true
+    view.farmLinked = false
+    view.requiresActualBoundary = width !== 768
+    await page.route('**/field-work/connections/assign-uav', route => {
+      view.devices[1].positionConfirmed = true
+      view.revision++
+      return route.fulfill({ status: 204 })
+    })
+    await page.goto(jobUrl + '?work=devices')
+    await expect(page.getByRole('combobox', { name: 'UAV Gateway (Raspberry Pi)' })).toBeVisible()
+    const request = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/field-work/connections/assign-uav'))
+    await page.getByRole('button', { name: 'Xác nhận Raspberry Pi', exact: true }).click()
+    expect((await request).postDataJSON()).toEqual({ expectedRevision: 8, confirmPiOnly: true, confirmFarm: true, uavGatewaySerialId: 2 })
+    await expect(page.getByText(/Đã xác nhận Raspberry Pi/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Xác nhận liên kết', exact: true })).toBeEnabled()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect(pageErrors).toEqual([])
+  })
+
   test('technician opens placement for the selected Zone only at ' + width, async ({ page }, testInfo) => {
     const { view, pageErrors } = await setup(page, testInfo, width)
     view.requiresActualBoundary = true

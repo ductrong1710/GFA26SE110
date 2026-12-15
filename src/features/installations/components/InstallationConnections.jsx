@@ -70,7 +70,9 @@ export default function InstallationConnections({ jobId, revision, farmName, zon
             const mountedOn = uavs.find(uav => uav.serialId === gateway.mountedOnUavSerialId)
             return <li key={gateway.serialId}>{label(gateway)} · {mountedOn
               ? 'Đã ghi nhận gắn trên ' + mountedOn.serial
-              : 'Chưa có cặp UAV trong công việc này'}</li>
+              : gateway.canConnectSensors && !gateway.existingRental && gateway.mountedOnUavSerialId == null
+                ? 'Có thể kết nối cảm biến · Chưa xác nhận ghép UAV'
+                : 'Chưa có cặp UAV trong công việc này'}</li>
           })}</ul>
         {view.canEdit && uavs.length > 0 && uavGateways.length > 0 &&
           <button className={button} type="button" onClick={() => setDialog({ type: 'uav', revision: currentRevision })}>Xác nhận gắn bộ thu trên thiết bị bay</button>}
