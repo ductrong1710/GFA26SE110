@@ -105,6 +105,7 @@ class Settings:
     managed_setup_enabled: bool = False
     setup_gateway_ssid: str | None = field(default=None, repr=False)
     setup_gateway_password: str | None = field(default=None, repr=False)
+    installation_ground_test_enabled: bool = False
     ground_collection_enabled: bool = False
     offline_collection_enabled: bool = False
     camera_enabled: bool = False
@@ -131,6 +132,7 @@ class Settings:
             'DRIVER_CATALOG_ENABLED': ('driver_catalog_enabled', _boolean),
             'PROVISIONING_ENABLED': ('provisioning_enabled', _boolean),
             'MANAGED_SETUP_ENABLED': ('managed_setup_enabled', _boolean),
+            'INSTALLATION_GROUND_TEST_ENABLED': ('installation_ground_test_enabled', _boolean),
             'GROUND_COLLECTION_ENABLED': ('ground_collection_enabled', _boolean),
             'OFFLINE_COLLECTION_ENABLED': ('offline_collection_enabled', _boolean),
             'CAMERA_ENABLED': ('camera_enabled', _boolean),
@@ -147,8 +149,9 @@ class Settings:
             raise ValueError("use the HTTPS backend origin")
         values.setdefault('ground_collection_enabled', False)
         values.setdefault('uav_id', None)
-        if values['uav_id'] is None and not values['ground_collection_enabled']:
-            raise ValueError('uav_id required unless ground collection is enabled')
+        installation = values.setdefault('installation_ground_test_enabled', False)
+        if values['uav_id'] is None and not (values['ground_collection_enabled'] or installation):
+            raise ValueError('uav_id required unless ground collection is enabled or installation testing is selected')
         for key in ("gateway_id","min_free_bytes","video_max_bytes","db_max_bytes") + (() if values['uav_id'] is None else ('uav_id',)):
             if type(values[key]) is not int or values[key] < 1:
                 raise ValueError("invalid configuration field " + key)
@@ -205,7 +208,7 @@ class Settings:
         refresh = values.setdefault('collection_targets_refresh_seconds', 30)
         if type(refresh) is not int or not 1 <= refresh <= 300:
             raise ValueError('collection_targets_refresh_seconds must be 1..300')
-        for key in ("managed_setup_enabled","media_contract_enabled","ground_test", "dry_run", "driver_catalog_enabled", "provisioning_enabled", "offline_collection_enabled", "ground_collection_enabled"):
+        for key in ("installation_ground_test_enabled","managed_setup_enabled","media_contract_enabled","ground_test", "dry_run", "driver_catalog_enabled", "provisioning_enabled", "offline_collection_enabled", "ground_collection_enabled"):
             if type(values[key]) is not bool:
                 raise ValueError("invalid boolean " + key)
         def secret(key):
@@ -216,6 +219,9 @@ class Settings:
         if values['managed_setup_enabled'] and not (values['provisioning_enabled'] and values['driver_catalog_enabled']):
             raise ValueError('managed setup requires signed provisioning and driver catalog')
         trusted = []
+        if installation and (offline or values['ground_collection_enabled'] or values['offline_collection_enabled']
+                             or not values['provisioning_enabled'] or not values['driver_catalog_enabled']):
+            raise ValueError('installation ground testing requires online provisioning and catalog without operational collection')
         catalog_sources = set()
         for node in values["trusted_nodes"]:
             name = node["token_env"]

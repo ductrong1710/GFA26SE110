@@ -10,6 +10,7 @@ import threading
 import time
 from gateway.backend.delivery import BackendClient, ResultWorker, SyncWorker, TelemetryWorker
 from gateway.backend.catalog import CatalogWorker
+from gateway.backend.installation import InstallationGroundTest
 from gateway.backend.provisioning import ProvisioningWorker
 from gateway.backend.managed_setup import ManagedSetup
 from gateway.backend.offline import OfflineCollection
@@ -75,6 +76,8 @@ class Runtime:
         self.telemetry = TelemetryWorker(self.store,self.backend)
         self.result = ResultWorker(self.store,self.backend)
         self.catalog = CatalogWorker(self.store, self.collector, self.backend)
+        self.installation = (InstallationGroundTest(self.store, self.collector, self.backend, self.catalog)
+                             if cfg.installation_ground_test_enabled else None)
         self.provisioning = ProvisioningWorker(self.store, self.collector, self.backend)
         self.managed_setup = ManagedSetup(cfg, self.backend, self.registry, self.authorization) if cfg.managed_setup_enabled else None
         self.offline = OfflineCollection(self.store,self.backend,cfg.trusted_nodes) if cfg.offline_collection_enabled else None
@@ -178,15 +181,19 @@ class Runtime:
         self._every("heartbeat",30,self.backend.heartbeat)
         if self.managed_setup:
             self._every("managed setup",30,self.managed_setup.poll_once)
-        self._every('collection targets',self.cfg.collection_targets_refresh_seconds,self.authorization.refresh)
-        self._every("mission",30,self._download)
-        if self.offline:
-            self._every('offline grant',10,self._prepare_offline)
-        self._every("collection",10,self._collect)
-        self._every("sensor sync",5,self.sync.run_once)
-        self._every("terminal result",5,self.result.run_once)
-        self._every("telemetry",5,self.telemetry.run_once)
-        self._every("video",30,self.uploader.upload_next)
+        if self.installation is not None:
+            # Dedicated online commissioning mode. No mission, offline grant or operational fetch.
+            self._every('installation ground test', 3, self.installation.step)
+        else:
+            self._every('collection targets',self.cfg.collection_targets_refresh_seconds,self.authorization.refresh)
+            self._every("mission",30,self._download)
+            if self.offline:
+                self._every('offline grant',10,self._prepare_offline)
+            self._every("collection",10,self._collect)
+            self._every("sensor sync",5,self.sync.run_once)
+            self._every("terminal result",5,self.result.run_once)
+            self._every("telemetry",5,self.telemetry.run_once)
+            self._every("video",30,self.uploader.upload_next)
         if self.cfg.driver_catalog_enabled:
             self._every('driver manifest',30,self.catalog.poll_once)
             self._every('driver report',5,self.catalog.run_once)

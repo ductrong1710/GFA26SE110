@@ -97,7 +97,8 @@ class ManagedSetup:
                 raise ValueError('EXISTING_NODE_SCOPE_REQUIRES_REENROLLMENT')
             active[code] = dict(node, _managedUntil=now + 60) if code not in self.manual else node
         # Preserve enrolled nodes in operational mode only with fresh Backend entitlement.
-        operational = self.backend.collection_targets()
+        operational = ([] if getattr(self.settings, 'installation_ground_test_enabled', False)
+                       else self.backend.collection_targets())
         if not isinstance(operational, list):
             raise ValueError('INVALID_OPERATIONAL_TARGETS')
         for target in operational:

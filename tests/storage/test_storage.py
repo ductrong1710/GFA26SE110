@@ -90,7 +90,7 @@ def test_version_one_upgrade_preserves_pending_telemetry(tmp_path):
         db.execute("INSERT INTO telemetry(mission_id,payload) VALUES (1,'{\"missionId\":1}')")
     store = Store(path,min_free_bytes=0)
     try:
-        assert store.query('PRAGMA user_version')[0][0] == 4
+        assert store.query('PRAGMA user_version')[0][0] == 6
         row = store.query('SELECT * FROM telemetry')[0]
         assert row['payload'] == '{"missionId":1}' and row['state'] == 'PENDING'
         assert row['attempts'] == row['next_attempt'] == 0
@@ -110,7 +110,7 @@ def test_version_two_upgrade_preserves_pending_outbox_bytes(tmp_path):
         original = db.execute('SELECT * FROM outbox').fetchone()
     store = Store(path, min_free_bytes=0)
     try:
-        assert store.query('PRAGMA user_version')[0][0] == 4
+        assert store.query('PRAGMA user_version')[0][0] == 6
         assert tuple(store.query('SELECT * FROM outbox')[0]) == original
         assert not store.query('SELECT * FROM offline_grants')
         assert not store.query('SELECT * FROM measurement_evidence')
@@ -131,9 +131,32 @@ def test_ground_schema_upgrade_preserves_existing_mission_and_pending_records(tm
         before = db.execute('SELECT * FROM measurements').fetchone()
     store = Store(path, min_free_bytes=0)
     try:
-        assert store.query('PRAGMA user_version')[0][0] == 4
+        assert store.query('PRAGMA user_version')[0][0] == 6
         assert tuple(store.query('SELECT * FROM measurements')[0]) == before
         assert store.query('SELECT state FROM missions')[0][0] == 'RECOVERY_REQUIRED'
         assert not store.query('SELECT * FROM ground_attempt_intents')
+    finally:
+        store.close()
+
+
+def test_version_four_upgrade_keeps_operational_outbox_and_measurement(tmp_path):
+    path = tmp_path / 'v4.db'
+    migrations = Path(__file__).parents[2] / 'gateway/storage/migrations'
+    with sqlite3.connect(path) as db:
+        for version in range(1, 5):
+            db.executescript(next(migrations.glob(f'{version:03}_*.sql')).read_text())
+        db.execute('PRAGMA user_version=4')
+        db.execute("INSERT INTO nodes VALUES ('n',1,1,'192.168.4.2','{}',0)")
+        db.execute("""INSERT INTO measurements(record_id,device_code,sequence,payload,collected_at)
+                      VALUES ('n-1','n',1,'{"sequence":1}','2026-01-01')""")
+        db.execute("""INSERT INTO outbox(kind,identity,payload,members)
+                      VALUES ('sync','old','{"batchKey":"old"}','["n-1"]')""")
+        before = {t: db.execute(f'SELECT * FROM {t}').fetchall() for t in ('outbox', 'measurements')}
+    store = Store(path, min_free_bytes=0)
+    try:
+        for table, rows in before.items():
+            assert [tuple(r) for r in store.query(f'SELECT * FROM {table}')] == rows
+        assert not store.query('SELECT 1 FROM installation_commands')
+        assert store.query('PRAGMA user_version')[0][0] == 6
     finally:
         store.close()

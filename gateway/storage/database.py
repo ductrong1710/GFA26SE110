@@ -21,7 +21,7 @@ class Store:
             self._db.execute('PRAGMA busy_timeout=5000')
             self._db.execute('PRAGMA foreign_keys=ON')
             version = self._db.execute('PRAGMA user_version').fetchone()[0]
-            if version > 4:
+            if version > 6:
                 raise RuntimeError('database schema is newer than this gateway')
             self._db.execute('PRAGMA journal_mode=WAL')
             self._db.execute('PRAGMA synchronous=FULL')
@@ -38,6 +38,12 @@ class Store:
             if version < 4:
                 sql = (Path(__file__).parent/'migrations'/'004_ground_collection.sql').read_text('utf-8')
                 self._db.executescript('BEGIN IMMEDIATE;\n' + sql + '\nPRAGMA user_version=4;\nCOMMIT;')
+            if version < 5:
+                sql = (Path(__file__).parent/'migrations'/'005_installation_ground.sql').read_text('utf-8')
+                self._db.executescript('BEGIN IMMEDIATE;\n' + sql + '\nPRAGMA user_version=5;\nCOMMIT;')
+            if version < 6:
+                sql = (Path(__file__).parent/'migrations'/'006_installation_reconciliation.sql').read_text('utf-8')
+                self._db.executescript('BEGIN IMMEDIATE;\n' + sql + '\nPRAGMA user_version=6;\nCOMMIT;')
             if self._db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
                 raise RuntimeError('SQLite integrity check failed; restore verified backup')
         except BaseException:

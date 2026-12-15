@@ -25,6 +25,13 @@ class CatalogWorker:
                     boardType=node['boardType'], farmId=node['farmId'], zoneId=node['zoneId'],
                     gatewayId=self.backend.gateway_id, origin=self.backend.base_url)
 
+    def check_payload(self, payload):
+        secrets = [n['token'] for n in self.collector.registry.trusted.values()]
+        secrets += [n.get('provisioningSecret', '') for n in self.collector.registry.trusted.values()]
+        secrets += list(self.backend._headers.values())
+        if any(secret and (secret in payload or json.dumps(secret)[1:-1] in payload) for secret in secrets):
+            raise ValueError('Credential present in manifest')
+
     def poll_once(self):
         nodes = [n for n in self.collector.registry.online() if 'sourceGatewayId' in n and 'boardType' in n]
         if not nodes or not self.collector.lock.acquire(blocking=False):
@@ -40,11 +47,7 @@ class CatalogWorker:
             body = dict(sourceGatewayId=node['sourceGatewayId'], manifest=manifest)
             payload = encode(body)
             # Never persist configured secrets even if a compromised peer embeds them in metadata.
-            secrets = [n['token'] for n in self.collector.registry.trusted.values()]
-            secrets += [n.get('provisioningSecret', '') for n in self.collector.registry.trusted.values()]
-            secrets += list(self.backend._headers.values())
-            if any(secret and (secret in payload or json.dumps(secret)[1:-1] in payload) for secret in secrets):
-                raise ValueError('Credential present in manifest')
+            self.check_payload(payload)
             self.store.check_space()
             with self.store.transaction() as db:
                 previous = db.execute("SELECT identity,payload FROM outbox WHERE kind='driver-catalog' AND members=? ORDER BY id DESC LIMIT 1",
@@ -72,7 +75,7 @@ class CatalogWorker:
         finally:
             self.collector.lock.release()
 
-    def _validate_ack(self, body, result):
+    def validate_ack(self, body, result):
         manifest = body['manifest']
         if not isinstance(result, dict):
             raise ValueError('Invalid catalog acknowledgment')
@@ -116,7 +119,7 @@ class CatalogWorker:
                 self.store.execute("UPDATE outbox SET state='HELD',error='CATALOG_SUPERSEDED' WHERE id=?", (row['id'],))
                 return False
             result = self.backend.report_driver_catalog(body)
-            self._validate_ack(body, result)
+            self.validate_ack(body, result)
             self.store.check_space(ingestion=False)
             self.store.execute("UPDATE outbox SET state='DONE',response=?,error=NULL,attempts=attempts+1 WHERE id=?",
                                (encode(result), row['id']))

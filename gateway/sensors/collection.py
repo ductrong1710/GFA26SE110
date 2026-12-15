@@ -354,6 +354,10 @@ class SensorClient:
         return self._call("GET", "/health")
 
     def drivers(self):
+        return self.driver_observation(require_physical=False)[0]
+
+    def driver_observation(self, *, require_physical=True):
+        """Keep transient health local. Only the normalized manifest goes to the catalog."""
         from gateway.sensors.manifest import validate_manifest
         info = self.info()
         if info.get('firmwareVersion') != self.node.get('firmwareVersion'):
@@ -366,7 +370,12 @@ class SensorClient:
         finally:
             if previous_limit is not None:
                 self.http.max_response = previous_limit
-        return validate_manifest(raw, self.node['boardType'], info['firmwareVersion'])
+        manifest = validate_manifest(raw, self.node['boardType'], info['firmwareVersion'])
+        if require_physical and raw.get('demoMode') is not False:
+            raise ValueError('Physical driver manifest required')
+        live = {d['driverCode']: (d.get('configured'), d.get('health', {}).get('status'))
+                for d in raw['drivers']}
+        return manifest, live
 
     def sync_time(self, unix_time=None):
         unix_time = int(time.time()) if unix_time is None else unix_time
@@ -374,16 +383,30 @@ class SensorClient:
             raise ValueError("Invalid gateway clock")
         return self._call("POST", "/time", {"unixTime": unix_time}, identity=False)
 
-    def fetch(self, limit=10):
+    def fetch(self, limit=10, *, after_sequence=None):
         if not _integer(limit, 1, 10):
             raise ValueError("Batch limit must be 1..10")
-        response = self._call("GET", f"/data?limit={limit}")
+        path = f"/data?limit={limit}"
+        if after_sequence is not None:
+            if not _integer(after_sequence, 0, 4294967295):
+                raise ValueError("Invalid sequence cursor")
+            path += f"&afterSequence={after_sequence}"
+        response = self._call("GET", path)
+        if after_sequence is not None and (type(response.get("afterSequence")) is not int
+                                           or response["afterSequence"] != after_sequence):
+            raise ValueError("Sensor did not confirm the requested cursor")
         records = response.get("records")
         if (not isinstance(records, list) or not _integer(response.get("count"), 0, limit)
                 or response["count"] != len(records)):
             raise ValueError("Invalid sensor batch count")
         for record in records:
             _validate_record(record, self.node["deviceCode"])
+        if after_sequence is not None:
+            last = after_sequence
+            for record in records:
+                if record["sequence"] <= last:
+                    raise ValueError("Sensor batch is outside requested sequence range")
+                last = record["sequence"]
         if len({record["recordId"] for record in records}) != len(records):
             raise ValueError("Duplicate identity within sensor batch")
         return records
@@ -501,6 +524,8 @@ class Collector:
         try:
             check_deadline()
             node = self._node(device_code)
+            if self.store.query('SELECT 1 FROM installation_sessions WHERE closed=0'):
+                raise ValueError('Resolve active installation test before operational collection')
             authority = offline if offline is not None else self.authorization
             if authority is None:
                 raise ValueError('COLLECTION_AUTHORITY_NOT_CONFIGURED')
@@ -542,6 +567,9 @@ class Collector:
                     if current is None or current["ip"] != node["ip"]:
                         raise ValueError("Node changed address")
                     for record in records:
+                        if connection.execute("SELECT 1 FROM installation_samples WHERE device_code=? AND record_id=?",
+                                              (device_code, record['recordId'])).fetchone():
+                            raise ValueError('Installation record cannot enter operational sync')
                         existing = connection.execute("SELECT payload FROM measurements WHERE record_id=? OR (device_code=? AND sequence=?)",
                                                       (record["recordId"], device_code, record["sequence"])).fetchone()
                         if existing:

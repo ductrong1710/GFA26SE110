@@ -20,6 +20,20 @@ def status(store):
     report = {'aircraft': NOT_CONFIGURED}
     for table,key in (("missions","state"),("telemetry","state"),("videos","state"),("outbox","state"),("measurements","synced")):
         report[table] = {row[0]:row[1] for row in store.query(f"SELECT {key},COUNT(*) FROM {table} GROUP BY {key}")}
+    report['installation_ground'] = dict(store.query('''SELECT
+        (SELECT COUNT(*) FROM installation_sessions WHERE closed=0) AS open_sessions,
+        (SELECT COUNT(*) FROM installation_samples) AS records,
+        (SELECT COUNT(*) FROM installation_commands WHERE receipts IS NULL) AS unconfirmed_commands,
+        (SELECT COUNT(*) FROM installation_commands WHERE action='complete' AND delivery_state='RECEIVED') AS sealed
+        ''')[0])
+    report['installation_outbox'] = {
+        'counts': dict(store.query("SELECT delivery_state,COUNT(*) FROM installation_commands GROUP BY delivery_state")),
+        'unconfirmed': [dict(row) for row in store.query("""
+            SELECT c.session_id,s.execution_id,c.request_id,c.action,c.delivery_state,c.attempts,c.last_error,
+                   c.last_attempt_at,c.next_attempt,s.state AS session_state,s.closed
+            FROM installation_commands c JOIN installation_sessions s ON s.session_id=c.session_id
+            WHERE c.receipts IS NULL ORDER BY s.closed,c.created_at DESC LIMIT 20""")]
+    }
     return report
 
 
@@ -44,6 +58,8 @@ def main(argv=None):
         sub = subs.add_parser(action)
         sub.add_argument("mission_id",type=int)
         sub.add_argument("--confirm",required=True,help="exact local confirmation phrase from README")
+    installation = subs.add_parser('retry-installation', help='release a held original request for online reconciliation')
+    installation.add_argument('request_id')
     retry = subs.add_parser("retry-held")
     retry.add_argument("outbox_id",type=int)
     retry.add_argument('--kind',choices=('outbox','telemetry','video'),default='outbox')
@@ -77,6 +93,22 @@ def main(argv=None):
         report = diagnose(cfg,backend)
         print(json.dumps(report,indent=2))
         return 0 if report.get('groundConnectivity') == 'AVAILABLE' else 1
+    if args.action == 'retry-installation':
+        from gateway.backend.installation_outbox import InstallationOutbox
+        if not cfg.installation_ground_test_enabled:
+            print('Installation testing is disabled.', file=sys.stderr)
+            return 2
+        origin = cfg.backend_url.rstrip('/') + f'/api/device/gateways/{cfg.gateway_id}'
+        with exclusive(cfg.data_dir):
+            store = Store(cfg.data_dir/"gateway.db", cfg.db_max_bytes, cfg.min_free_bytes)
+            try:
+                if not InstallationOutbox(store, time.time).release(args.request_id, origin):
+                    print('No matching held command in an open session.', file=sys.stderr)
+                    return 2
+            finally:
+                store.close()
+        print('Original command queued for online verification on the next service tick.')
+        return 0
     if args.action in ("status","backup"):
         store = Store(cfg.data_dir/"gateway.db",cfg.db_max_bytes,cfg.min_free_bytes)
         try:

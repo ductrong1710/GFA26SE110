@@ -54,3 +54,7 @@ This supersedes earlier statements that all collection has missionId=null: only
 background collection remains unscoped. Aircraft launch/consume and recovery
 remain unchanged and unavailable without a controller. SQLite schema4 adds only
 ground attempt intent. See the linked contract for ACK gating and partial failure.
+
+## MF01 installation commissioning
+
+The [installation ground test worker](installation-ground-test.md) uses the Backend 2.1 testing contract and its own SQLite journal. Installation setup targets authorize enrollment only. An online session is required to read records. The worker never submits installation evidence to mission or operational sync.

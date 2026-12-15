@@ -11,6 +11,7 @@
   "wan_interface": null,
   "wan_ip": null,
   "ground_collection_enabled": false,
+  "installation_ground_test_enabled": false,
   "ground_test": true,
   "dry_run": true,
   "media_contract_enabled": false,

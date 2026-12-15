@@ -152,3 +152,15 @@ def test_source_gateway_cannot_enroll_a_second_identity(rig):
     rig.target['sensorNodeCode'] = 'ESP-OTHER'
     with pytest.raises(ValueError, match='ALREADY_ENROLLED'): worker.poll_once()
     assert worker.path.read_bytes() == before
+
+
+def test_installation_enrollment_never_depends_on_operational_entitlement(rig):
+    rig.settings.installation_ground_test_enabled = True
+    rig.backend.collection_targets = lambda: pytest.fail("unexpected operational request")
+    worker = rig.create()
+    assert worker.poll_once()
+    assert 'ESP-A' in rig.registry.trusted
+    assert any(c[0] == 'PUT' for c in rig.backend.calls)
+    rig.backend.targets = []
+    worker.poll_once()
+    assert 'ESP-A' not in rig.registry.trusted

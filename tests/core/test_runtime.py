@@ -8,6 +8,8 @@ from gateway.main import Runtime, exclusive, main
 from gateway.network.routing import check_route
 
 def config(tmp_path, monkeypatch, **changes):
+    # Keep Settings.load and its process overrides, but never load the operator's project .env.
+    monkeypatch.setattr('gateway.core.config.__file__', str(tmp_path / 'gateway' / 'core' / 'config.py'))
     values = json.loads((Path(__file__).parents[2]/"config/gateway.example.json").read_text())
     values.update(data_dir=str(tmp_path), **changes)
     monkeypatch.setenv("GATEWAY_API_KEY", "fake-device-key")
