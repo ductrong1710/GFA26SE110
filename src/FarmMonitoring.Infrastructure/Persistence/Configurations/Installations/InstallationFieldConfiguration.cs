@@ -40,7 +40,7 @@ public sealed class InstallationDeviceSetupConfiguration : IEntityTypeConfigurat
                 "(\"EquipmentScope\" = 'FARM' AND \"ZoneId\" IS NULL AND \"FarmId\" IS NOT NULL AND \"SensorNodeId\" IS NULL)");
             t.HasCheckConstraint("ck_installation_setup_coordinates",
                 "num_nonnulls(\"Latitude\", \"Longitude\") = 2 OR " +
-                "(\"EquipmentScope\" = 'FARM' AND \"GatewayId\" IS NOT NULL AND " +
+                "(\"EquipmentScope\" = 'FARM' AND num_nonnulls(\"GatewayId\", \"UavId\") = 1 AND " +
                 "num_nonnulls(\"Latitude\", \"Longitude\", \"RawGpsLatitude\", \"RawGpsLongitude\") = 0)");
         });
         b.ToTable(t => t.HasCheckConstraint("ck_setup_work_source", """num_nonnulls("TripId","ServicePlanId") = 1"""));

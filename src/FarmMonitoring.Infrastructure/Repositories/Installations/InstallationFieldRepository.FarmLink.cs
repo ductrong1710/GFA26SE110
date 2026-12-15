@@ -47,9 +47,10 @@ public sealed partial class InstallationFieldRepository
         var trip = await LatestTripAsync(jobId, ct);
         var draft = Draft(trip.ReportDraftJson);
         layout = WithActualGeometry(layout, draft?.Geometry ?? (await LatestSnapshotAsync(jobId, ct))?.ActualGeometry);
-        if (Coordinate(input.Latitude) is not decimal lat || Coordinate(input.Longitude) is not decimal lng ||
+        if (input.Notes?.Length > 2000 || (input.Latitude.HasValue || input.Longitude.HasValue) &&
+            (Coordinate(input.Latitude) is not decimal lat || Coordinate(input.Longitude) is not decimal lng ||
             lat is < -90 or > 90 || lng is < -180 or > 180 || layout.Farm is null ||
-            !BoundaryGeometry.Covers(layout.Farm, lat, lng) || input.Notes?.Length > 2000)
+            !BoundaryGeometry.Covers(layout.Farm, lat, lng)))
             throw new ValidationException("Kiểm tra điểm cất/hạ cánh trong ranh giới nông trại và ghi chú tối đa 2.000 ký tự.");
 
         var issued = await ApprovedSerials(jobId).Include(s => s.Device).Where(s =>
@@ -112,9 +113,12 @@ public sealed partial class InstallationFieldRepository
         var point = Setup(aircraft.Id, uav.Id, null);
         Setup(receiver.Id, null, pi.Id);
         if (EquipmentService.ApplyUavAssignment(pi, uav.Id, actor, now) is { } history) db.Add(history);
-        point.Latitude = lat;
-        point.Longitude = lng;
-        point.Notes = input.Notes?.Trim() ?? "";
+        if (input.Latitude.HasValue)
+        {
+            point.Latitude = Coordinate(input.Latitude);
+            point.Longitude = Coordinate(input.Longitude);
+        }
+        if (input.Notes is not null) point.Notes = input.Notes.Trim();
         point.ConfirmedByUserId = actor;
         point.ConfiguredAt = now;
         scope.Job.Revision++;

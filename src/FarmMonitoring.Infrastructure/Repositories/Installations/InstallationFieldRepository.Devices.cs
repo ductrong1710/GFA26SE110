@@ -455,7 +455,7 @@ public sealed partial class InstallationFieldRepository
                 setup?.GatewayId, gatewayType, registration?.UavGatewayId, registration?.SensorGatewayId, null,
                 line is { ZoneId: null } ? "FARM" : "ZONE", setup?.ConfirmedByUserId, setup?.ConfiguredAt, positionConfirmed,
                 type.ImageType != null, followupTrip.HasValue && !positionConfirmed && serial.Report.TripId == followupTrip, setup?.Id,
-                LatestReadings: readings, DriverCode: type.DriverCode, SensorBoardCode: type.SensorBoardCode));
+                LatestReadings: readings, DriverCode: type.DriverCode, SensorBoardCode: BoardCode(type)));
         }
         return [.. result];
     }
@@ -508,6 +508,17 @@ public sealed partial class InstallationFieldRepository
         var setup = await Setups.Include(x => x.Channels).SingleOrDefaultAsync(x => x.StockSerialId == serialId && x.ReleasedAt == null, ct);
         if (setup?.EquipmentScope == "FARM" && scope.Pair is not null)
             await UnmountFailedEquipmentAsync(jobId, setup, actor, now, ct);
+        if (setup is { ZoneId: not null, GatewayId: int failedGateway })
+        {
+            var registration = await db.GatewaySensorRegistrations.SingleOrDefaultAsync(r =>
+                r.SensorGatewayId == failedGateway && r.RevokedAt == null &&
+                Configurations.Any(c => c.JobId == jobId && c.SensorGatewaySetupId == setup.Id && c.RegistrationId == r.Id), ct);
+            if (registration is not null)
+            {
+                registration.RevokedAt = now;
+                registration.RevokedByUserId = actor;
+            }
+        }
         if (setup is not null) await ReleaseSetupAsync(setup, jobId, now, ct);
         if (Draft(trip.ReportDraftJson) is { Report.Wiring: { } wiring } draft &&
             wiring.Any(w => w.SensorSerialId == serialId || w.GatewaySerialId == serialId))

@@ -1870,7 +1870,7 @@ Giữ báo cáo AE, GPS gốc và điểm xác nhận riêng. Không lấy đi�
 
 #### Xử lý và đối chiếu bổ sung · Đối chiếu serial, GPS và vị trí thực tế
 
-Serial phải thuộc lượt xuất chính và đúng SKU. Nếu chỉnh từ GPS gốc, ghi lý do và giữ dữ liệu gốc. UAV Gateway gắn UAV không có tọa độ lắp riêng. Điểm cất/hạ cánh được kiểm theo ranh giới thực tế.
+Serial phải thuộc lượt xuất chính đang hiệu lực và đúng SKU. Nếu chỉnh từ GPS gốc, ghi lý do và giữ dữ liệu gốc. KTV xác nhận cặp UAV và Pi không cần điểm cất/hạ cánh cố định. Hệ thống dùng lại đấu nối đã lưu, chỉ liên kết Gateway thực tế với bộ thu.
 
 **Căn cứ kiểm tra source.** InstallationFieldRepository.Devices; InstallationDeviceAllocationConfiguration; InstallationDevicesController; InstallationPlacementMap.jsx; SurveyVerificationTests.cs, installation-boundaries.test.jsx.
 

@@ -20,7 +20,7 @@ public sealed partial class InstallationFieldRepository
             ?? throw new ConflictException("Serial không thuộc thiết bị đã cấp và xác nhận của công việc, hoặc đã thu hồi.");
         var product = await db.Set<InventoryDeviceType>().AsNoTracking().SingleAsync(x => x.Id == setup.StockSerial.Device.ProductId, ct);
         if (!product.Active || product.DeploymentRole != GatewayTypes.Sensor ||
-            InstallationHardwareCatalog.Board(product.SensorBoardCode)?.BoardType != "ESP8266")
+            InstallationHardwareCatalog.Board(BoardCode(product))?.BoardType != "ESP8266")
             throw new ConflictException("Thiết bị không có hardware profile ESP8266 tương thích.");
         if (setup.Latitude is null || setup.Longitude is null || setup.ZoneId is not int zoneId)
             throw new ConflictException("Cần xác nhận vị trí Sensor Gateway trong Zone trước khi thiết lập ESP8266.");
@@ -95,7 +95,7 @@ public sealed partial class InstallationFieldRepository
                 (serial, type) => new { serial.Id, type.DeploymentRole, type.SensorBoardCode }).ToArrayAsync(ct);
         var result = new List<FieldBootstrapAvailability>();
         foreach (var candidate in candidates.Where(x => x.DeploymentRole == GatewayTypes.Sensor &&
-            InstallationHardwareCatalog.Board(x.SensorBoardCode)?.BoardType == "ESP8266"))
+            InstallationHardwareCatalog.Board(x.SensorBoardCode ?? InstallationHardwareCatalog.NodeMcu)?.BoardType == "ESP8266"))
         {
             string? blocked = !scope.Technician ? "Chỉ kỹ thuật viên đang được phân công công việc được sao chép cấu hình tại đây." : null;
             if (blocked is null)

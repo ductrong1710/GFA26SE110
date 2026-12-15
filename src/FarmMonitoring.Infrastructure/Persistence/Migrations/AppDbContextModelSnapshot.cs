@@ -2906,7 +2906,7 @@ namespace FarmMonitoring.Infrastructure.Persistence.Migrations
 
                     b.ToTable("installation_device_setups", null, t =>
                         {
-                            t.HasCheckConstraint("ck_installation_setup_coordinates", "num_nonnulls(\"Latitude\", \"Longitude\") = 2 OR (\"EquipmentScope\" = 'FARM' AND \"GatewayId\" IS NOT NULL AND num_nonnulls(\"Latitude\", \"Longitude\", \"RawGpsLatitude\", \"RawGpsLongitude\") = 0)");
+                            t.HasCheckConstraint("ck_installation_setup_coordinates", "num_nonnulls(\"Latitude\", \"Longitude\") = 2 OR (\"EquipmentScope\" = 'FARM' AND num_nonnulls(\"GatewayId\", \"UavId\") = 1 AND num_nonnulls(\"Latitude\", \"Longitude\", \"RawGpsLatitude\", \"RawGpsLongitude\") = 0)");
 
                             t.HasCheckConstraint("ck_installation_setup_equipment_scope", "(\"EquipmentScope\" = 'ZONE' AND \"ZoneId\" IS NOT NULL AND \"FarmId\" IS NULL) OR (\"EquipmentScope\" = 'FARM' AND \"ZoneId\" IS NULL AND \"FarmId\" IS NOT NULL AND \"SensorNodeId\" IS NULL)");
 

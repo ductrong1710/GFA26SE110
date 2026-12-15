@@ -1228,6 +1228,8 @@ Published metadata is immutable; lifecycle is per release entry, reports remain 
 
 Migration `20261205115333_InventoryFirmwareDriver` thêm nullable `inventory_device_types."FirmwareDriverId"`, index và FK đến `sensor_driver_definitions.id` với ON DELETE RESTRICT. Đây là liên kết ở SKU; bảng serial `inventory_devices` giữ nguyên và kế thừa qua ProductId. Dữ liệu cũ giữ NULL, không seed/backfill/đổi DriverCode. Mã driver, board và phiên bản được đọc qua bản định nghĩa/release đã phát hành; không sao chép sang serial. Migration chỉ được chạy trong PostgreSQL test cô lập khi triển khai Phase 7, chưa áp dụng DB ứng dụng.
 
+Migration `20261215043350_MobileFarmUav` nới `ck_installation_setup_coordinates` cho cặp di động cấp Farm. Giữ nguyên dữ liệu và ràng buộc tọa độ Zone. Trước khi rollback phải kiểm tra các setup UAV không có tọa độ vì ràng buộc cũ không chấp nhận chúng.
+
 ## IoT Phase 9 — Desired configuration history
 
 Bảng mới `sensor_configuration_revisions` lưu JSONB/hash/version theo job + Sensor Gateway setup; FK Restrict tới job/setup/node/actor, unique job/setup/version. Không sửa schema hoặc ownership hiện hành; migration additive `20261205235812_DynamicSensorConfiguration`. Xem [hợp đồng](../devices/DYNAMIC_SENSOR_CONFIGURATION.md).

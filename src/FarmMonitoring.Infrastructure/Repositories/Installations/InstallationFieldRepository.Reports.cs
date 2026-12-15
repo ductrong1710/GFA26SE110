@@ -221,7 +221,7 @@ public sealed partial class InstallationFieldRepository
             {
                 if (!placed.TryGetValue(group.Key, out var gateway) || gateway.DeploymentRole != "SENSOR_GATEWAY" || gateway.ZoneId is null)
                     throw new ValidationException("Chọn Sensor Gateway đã xác nhận vị trí trong Zone.");
-                var board = InstallationHardwareCatalog.Board(types[gateway.TypeId].SensorBoardCode);
+                var board = InstallationHardwareCatalog.Board(BoardCode(types[gateway.TypeId]));
                 var occupied = new HashSet<string>();
                 foreach (var row in group)
                 {

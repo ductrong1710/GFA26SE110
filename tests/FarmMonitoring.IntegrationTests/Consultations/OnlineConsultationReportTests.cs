@@ -176,7 +176,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             var checkPlacement = !onlineCheckout;
             if (checkPlacement)
             {
-                var sensorGateway = await ImportTestProduct(admin, verifyActivation is null ? 3 : 4, "NodeMCU Sensor Gateway");
+                var sensorGateway = await ImportTestProduct(admin, verifyActivation is null && !linkFromStock ? 3 : 4, "NodeMCU Sensor Gateway");
                 var gatewayType = await db.PublicContent.Where(product => product.Id == sensorGateway.PublicContentId)
                     .Select(product => product.InventoryDeviceTypeId).SingleAsync();
                 await db.Set<InventoryDeviceType>().Where(device => device.Id == gatewayType)
@@ -1203,6 +1203,9 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             .Select(type => type.Id).SingleAsync();
         var spareSensorType = rows.GroupBy(row => row.GetProperty("typeId").GetInt32())
             .Single(group => group.Sum(row => row.GetProperty("quantity").GetInt32()) == (paymentProvider is null ? 4 : 5)).Key;
+        if (linkFromStock)
+            spareSensorType = rows.GroupBy(row => row.GetProperty("typeId").GetInt32())
+                .Single(group => group.Sum(row => row.GetProperty("quantity").GetInt32()) == 3).Key;
         var before = view.GetProperty("types").EnumerateArray().Single(x => x.GetProperty("id").GetInt32() == spareType).GetProperty("available").GetInt32();
         var shortage = Environment.GetEnvironmentVariable("B931_OWNER_DECISION") == "shortage";
         StockSpareQuantity[] spareQuantities = shortage ? [new(spareType, 1, "Transport spare")] :
@@ -1307,8 +1310,7 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             var north = survey.Zones.OrderBy(z => z.Name).First().Id;
             var board = view.Devices.First(d => d.ZoneId == north && d.DeploymentRole == "SENSOR_GATEWAY");
             var probe = view.Devices.First(d => d.ZoneId == north && d.DeploymentRole != "SENSOR_GATEWAY");
-            await verifyDb.Set<InventoryDeviceType>().Where(t => t.Id == board.TypeId)
-                .ExecuteUpdateAsync(u => u.SetProperty(t => t.SensorBoardCode, "NODEMCU_V2_ESP12E"));
+            Assert.Equal("NODEMCU_V2_ESP12E", board.SensorBoardCode);
             foreach (var code in new[] { "air_temperature", "air_humidity" })
                 if (!await verifyDb.Set<SensorType>().AnyAsync(t => t.Code == code))
                     verifyDb.Add(new SensorType { Code = code, Name = code });
@@ -1335,17 +1337,19 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
                 new FieldReportInput(await Revision(guardedTech), false, null, null, null, null, Wiring: wires));
             Assert.True(save.IsSuccessStatusCode, await save.Content.ReadAsStringAsync());
             var assign = path + "/connections/assign-uav";
-            var link = new FieldUavAssignment(await Revision(guardedTech), uav.SerialId, gateway.SerialId, 10.704m, 106.804m);
+            var link = new FieldUavAssignment(await Revision(guardedTech), uav.SerialId, gateway.SerialId, ConfirmFarm: true);
             Assert.Equal(HttpStatusCode.Conflict, (await guardedTech.PutAsJsonAsync(assign, link with { UavGatewaySerialId = spare.SerialId })).StatusCode);
             for (var i = 0; i < 2; i++)
             {
                 var response = await guardedTech.PutAsJsonAsync(assign, link with { ExpectedRevision = await Revision(guardedTech) });
                 Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
                 var linked = await Work(guardedTech);
+                Assert.True(linked.FarmLinked);
                 Assert.Equal(wires, linked.Wiring);
                 Assert.True(linked.SetupIssues?.GetValueOrDefault(board.SerialId)?.Contains("driver firmware") == true,
                     JsonSerializer.Serialize(linked.SetupIssues));
                 Assert.Null(linked.Devices.Single(d => d.SerialId == gateway.SerialId).Latitude);
+                Assert.Null(linked.Devices.Single(d => d.SerialId == uav.SerialId).Latitude);
             }
             var pi = await verifyDb.Gateways.AsNoTracking().SingleAsync(g => g.SerialNumber == gateway.Serial);
             Assert.Equal(uav.Serial, (await verifyDb.Uavs.SingleAsync(u => u.Id == pi.UavId)).SerialNumber);
@@ -1360,6 +1364,23 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             Assert.Equal(wires, (await Work(guardedTech)).Wiring);
             Assert.Null((await verifyDb.Gateways.AsNoTracking().SingleAsync(g => g.Id == pi.Id)).UavId);
             Assert.Equal(2, await configurations.CountAsync(c => c.SupersededAt == null && c.Registration.UavGateway.SerialNumber == spare.Serial));
+            var replacementBoard = view.Devices.Single(d => d.TypeId == board.TypeId && d.LineId is null);
+            Assert.False(await verifyDb.Gateways.AnyAsync(g => g.SerialNumber == replacementBoard.Serial));
+            var replace = await guardedTech.PostAsJsonAsync(path + $"/devices/{board.SerialId}/faults",
+                new FieldFault(await Revision(guardedTech), replacementBoard.SerialId, "Sensor Gateway damaged", null));
+            Assert.True(replace.IsSuccessStatusCode, await replace.Content.ReadAsStringAsync());
+            Assert.False(await verifyDb.GatewaySensorRegistrations.AnyAsync(r =>
+                r.SensorGateway.SerialNumber == board.Serial && r.RevokedAt == null));
+            Assert.Equal(HttpStatusCode.NoContent, await Configure(guardedTech, replacementBoard,
+                new(0, "gateway", null, 10.7012m, 106.8012m, [], false, null, PhysicalSerialId: replacementBoard.SerialId)));
+            var rewired = wires.Select(w => w.GatewaySerialId == board.SerialId ?
+                w with { GatewaySerialId = replacementBoard.SerialId } : w).ToArray();
+            var update = await guardedTech.PutAsJsonAsync(path + "/reports/draft",
+                new FieldReportInput(await Revision(guardedTech), false, null, null, null, null, Wiring: rewired));
+            Assert.True(update.IsSuccessStatusCode, await update.Content.ReadAsStringAsync());
+            Assert.True(await configurations.AnyAsync(c => c.SupersededAt == null &&
+                c.Registration.SensorGateway.SerialNumber == replacementBoard.Serial && c.Registration.UavGateway.SerialNumber == spare.Serial),
+                JsonSerializer.Serialize((await Work(guardedTech)).SetupIssues));
             return;
         }
         Assert.Equal(HttpStatusCode.Conflict, await Configure(guardedTech, uav, uavSetup));

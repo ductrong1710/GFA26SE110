@@ -31,16 +31,17 @@ public sealed partial class InstallationFieldRepository
         string? blocked = !identityValid ? "Chưa có liên kết Sensor Gateway/Node hợp lệ; hoàn thành bước identity trước." :
             report is null || report.DemoMode || report.LastReportedAt > now || report.BoardType != "ESP8266"
                 ? "Cần capability ESP8266 thật, đúng gateway và firmware đã được báo cáo." : null;
-        var products = await db.Set<InventoryDeviceType>().AsNoTracking().Include(x => x.FirmwareDriver).ThenInclude(x => x!.Release)
+        var published = await PublishedDriversAsync(report, ct);
+        var products = await db.Set<InventoryDeviceType>().AsNoTracking()
             .Where(x => setups.Select(s => s.StockSerial.Device.ProductId).Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
         var options = new List<DynamicSensorOption>();
         foreach (var setup in setups.Where(x => x.ZoneId == gatewaySetup.ZoneId && x.GatewayId == null && x.UavId == null))
         {
             var product = products[setup.StockSerial.Device.ProductId];
             if (product.DeploymentRole != "SENSOR" && product.FirmwareDriverId is null) continue;
-            var driver = product.FirmwareDriver;
+            var driver = ResolveDriver(product, published);
             var reason = blocked;
-            if (!product.Active || driver is null || driver.Status != "ACTIVE") reason ??= "SKU chưa có published firmware driver ACTIVE.";
+            if (driver is null) reason ??= "Không có driver firmware đang hoạt động khớp SKU và manifest của ESP8266.";
             else if (report is null || driver.Release.BoardType != report.BoardType || driver.Release.FirmwareVersion != report.FirmwareVersion ||
                 driver.Release.ManifestHash != report.ManifestHash) reason ??= "Driver không khớp capability/board/firmware của Sensor Gateway.";
             if (setup.SensorNodeId is int nodeId && nodeId != registration?.SensorNodeId) reason ??= "Serial đang thuộc Node khác.";

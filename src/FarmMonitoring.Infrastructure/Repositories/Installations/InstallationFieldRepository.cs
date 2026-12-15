@@ -320,7 +320,7 @@ public sealed partial class InstallationFieldRepository(AppDbContext db, IInstal
             required, actual, layout.Survey, verification, CanConfigureFarm(scope), readiness, stockReturns, retained,
             layout.Crop is null ? null : CropRequirements(layout.Crop), cropReturns, canReturnAfterExpiry, stored?.Shortages,
             draft?.Report.Wiring ?? stored?.Wiring, await WarehousePendingAsync(jobId, ct), summary, draft?.SetupIssues,
-            CanLinkFarm(scope, layout));
+            CanLinkFarm(scope, layout), scope.Pair is not null);
     }
 
     private bool CanConfigureFarm(Scope scope) =>

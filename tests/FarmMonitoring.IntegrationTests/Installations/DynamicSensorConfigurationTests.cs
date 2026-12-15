@@ -201,7 +201,7 @@ public sealed class DynamicSensorConfigurationTests(ApiFactory factory)
             db.Add(release); await db.SaveChangesAsync();
         }
         var driver = release.Drivers.Single(x => x.DriverCode == "DHT11"); driver.Status = "ACTIVE";
-        var product = new InventoryDeviceType { Title = "Dynamic test sensor", DeploymentRole = "SENSOR", FirmwareDriverId = driver.Id };
+        var product = new InventoryDeviceType { Title = "Dynamic test sensor", DeploymentRole = "SENSOR", DriverCode = "DHT11" };
         db.Add(product); await db.SaveChangesAsync(); setup.StockSerial.Device.ProductId = product.Id;
         var gateway = new Gateway { Code = "SG-" + Guid.NewGuid().ToString("N"), Name = "Sensor gateway", GatewayType = "SENSOR_GATEWAY", Status = "READY", CreatedAt = now };
         db.Add(gateway); await db.SaveChangesAsync();

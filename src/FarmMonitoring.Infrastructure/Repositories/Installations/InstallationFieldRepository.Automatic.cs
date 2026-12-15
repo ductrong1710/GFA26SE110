@@ -59,7 +59,7 @@ public sealed partial class InstallationFieldRepository
                 var cluster = await SaveClusterAsync(jobId, serial, actor, input, now, ct);
                 if (pendingDriver)
                 {
-                    issues[serial] = "Đã lưu đấu nối. Bộ phận kỹ thuật cần gán driver firmware đã phát hành cho SKU cảm biến, sau đó nhấn Thử lại.";
+                    issues[serial] = "Đã lưu đấu nối. Chờ driver firmware tương thích. Kiểm tra manifest đã phát hành và báo cáo ESP8266 rồi nhấn Thử lại.";
                     await tx.ReleaseSavepointAsync("prepare_gateway", ct);
                     continue;
                 }

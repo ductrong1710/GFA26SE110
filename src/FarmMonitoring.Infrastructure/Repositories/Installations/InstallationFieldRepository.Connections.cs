@@ -77,13 +77,13 @@ public sealed partial class InstallationFieldRepository
             };
             if (kind is null || line?.DeploymentRole is { } role && kind != role) continue;
             var boundary = setup.ZoneId is int zoneId ? layout.Zones.SingleOrDefault(zone => zone.Id == zoneId)?.Boundary : layout.Farm;
-            if (local && kind != "UAV_GATEWAY" && (boundary is null || setup.Latitude is not decimal lat ||
+            if (local && kind is not ("UAV_GATEWAY" or "UAV") && (boundary is null || setup.Latitude is not decimal lat ||
                 setup.Longitude is not decimal lng || !BoundaryGeometry.Covers(boundary, lat, lng))) continue;
             var mountedOn = gateway?.UavId is int mounted
                 ? setups.SingleOrDefault(x => x.UavId == mounted && x.StockSerial.Report?.JobId == jobId)?.StockSerialId : null;
             assets.Add(new(setup, new(serial.Id, serial.Device.DeviceCode, type.Sku, type.Title, kind,
                 kind is "UAV" or "UAV_GATEWAY" ? null : setup.ZoneId, setup.Latitude, setup.Longitude,
-                mountedOn, driver?.Measurements.ToArray() ?? line?.Measurements ?? [], type.DriverCode, type.SensorBoardCode,
+                mountedOn, driver?.Measurements.ToArray() ?? line?.Measurements ?? [], type.DriverCode, BoardCode(type),
                 kind == "UAV_GATEWAY" && gateway?.UavId is int mountedUav && activeUavs.Contains(mountedUav), retainedInZone)));
         }
         return [.. assets];
@@ -128,7 +128,7 @@ public sealed partial class InstallationFieldRepository
         Require(scope, false, input.ExpectedRevision);
         await RequireInstallationAsync(jobId, ct);
         await RequireNoTestInProgressAsync(jobId, ct);
-        if (input.Latitude.HasValue || input.Longitude.HasValue)
+        if (input.ConfirmFarm || input.Latitude.HasValue || input.Longitude.HasValue)
         {
             await LinkFarmAsync(scope, input, actor, now, ct);
             await tx.CommitAsync(ct);
@@ -428,7 +428,7 @@ public sealed partial class InstallationFieldRepository
 
     private static bool ConfigurationProfilesMatch(FieldClusterConfiguration configuration, int gatewaySetupId,
         IReadOnlyDictionary<int, (string? DriverCode, string? SensorBoardCode)> profiles) =>
-        profiles[gatewaySetupId].SensorBoardCode == configuration.SensorBoardCode &&
+        (profiles[gatewaySetupId].SensorBoardCode ?? InstallationHardwareCatalog.NodeMcu) == configuration.SensorBoardCode &&
         configuration.Sensors.All(sensor => InstallationHardwareCatalog.CanonicalDriverCode(profiles[sensor.SetupId].DriverCode) ==
             InstallationHardwareCatalog.CanonicalDriverCode(sensor.DriverCode));
 
