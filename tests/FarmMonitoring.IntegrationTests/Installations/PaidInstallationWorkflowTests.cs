@@ -2233,6 +2233,7 @@ public sealed class PaidInstallationWorkflowTests(ApiFactory factory, ITestOutpu
             Status = "READY", IsActive = true, CreatedAt = now };
         var aircraft = new Uav { Code = code + "-existing-uav-aircraft", Name = "Farm UAV", Status = "READY",
             IsActive = true, CreatedAt = now };
+        uav.Uav = aircraft;
         db.Gateways.AddRange(uav, sensor);
         db.Uavs.Add(aircraft);
         await db.SaveChangesAsync();
