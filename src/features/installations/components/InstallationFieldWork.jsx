@@ -16,6 +16,7 @@ import InstallationPlacementMap from './InstallationPlacementMap'
 import ZonePlacement from './ZonePlacement'
 import InstallationConnections from './InstallationConnections'
 import AutomaticSetupStatus from './AutomaticSetupStatus'
+import FarmDeviceLink from './FarmDeviceLink'
 import InstallationTests from './InstallationTests'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
 import { displaySerial } from '../../../shared/utils/deviceIdentifier.js'
@@ -321,7 +322,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
     {show('devices') && <>
     {!view.requiresActualBoundary && reportable && view.canWork && view.surveyGeometry &&
       <Link className={primary} to={workspaceLink}>Đo và xác minh ranh giới</Link>}
-    {replacement && <SectionCard title="Xác nhận thiết bị thay thế">
+    {replacement && !(view.canLinkFarm && replacement.zoneId == null) && <SectionCard title="Xác nhận thiết bị thay thế">
       <DeviceIdentifier label="Số sê-ri mới" value={replacement.replacementSerial} />
       <p>Xác nhận vị trí và đấu nối trước khi kiểm thử lại.</p>
       {zoneSetup ? <Link className={button} to={jobLink + '/devices/placement?zone=' + replacement.zoneId}>Xác nhận vị trí và đấu nối</Link> :
@@ -360,11 +361,13 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
 
     {trip.arrivedAt && (!zoneSetup || view.requirements.some(line => line.equipmentScope === 'FARM')) &&
     <SectionCard title={zoneSetup ? 'Thiết bị cấp nông trại' : 'Thiết bị lắp đặt'}>
+      {zoneSetup && view.canLinkFarm ? <FarmDeviceLink key={job.id + ':' + view.revision} {...{ view, pending, change }}
+        onFault={device => open('fault', device)} /> :
       <DeviceGroups {...view} selectedZone={zoneSetup ? 'farm' : selectedZone} onSetup={edit || view.remoteSetupSerialIds != null ? openPlacement : undefined}
         farmSetupSerials={view.canConfigureFarm && edit
           ? view.devices.filter(device => device.equipmentScope === 'FARM' && device.lineId != null).map(device => device.serial)
           : view.faults.map(fault => fault.replacementSerial).filter(Boolean)}
-        showFarmAcrossZones onFault={edit ? device => open('fault', device) : undefined} />
+        showFarmAcrossZones onFault={edit ? device => open('fault', device) : undefined} />}
     </SectionCard>}
 
     </>}
@@ -426,7 +429,7 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         <label>Khu vực có thiết bị lỗi<select value={faultZone} onChange={event => setFaultZone(event.target.value)}>
           <option value="">Chọn khu vực</option>
           {view.zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
-          {view.canConfigureFarm && <option value="FARM">Dùng chung cấp nông trại</option>}
+          {(view.canLinkFarm || view.canConfigureFarm) && <option value="FARM">Dùng chung cấp nông trại</option>}
         </select></label>
         {faultZone && <FaultDeviceCards devices={view.devices.filter(row => row.lineId != null &&
           (faultZone === 'FARM' ? row.zoneId == null : String(row.zoneId) === faultZone))}

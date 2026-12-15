@@ -6,6 +6,7 @@ import JobAssignmentForm from '../src/features/installations/components/JobAssig
 import InstallationFieldWork from '../src/features/installations/components/InstallationFieldWork'
 import ZonePlacement from '../src/features/installations/components/ZonePlacement'
 import AutomaticSetupStatus from '../src/features/installations/components/AutomaticSetupStatus'
+import FarmDeviceLink from '../src/features/installations/components/FarmDeviceLink'
 import InstallationPlacementMap from '../src/features/installations/components/InstallationPlacementMap'
 import { FieldDialog } from '../src/features/installations/components/FieldDialog'
 import { api } from '../src/shared/api'
@@ -14,6 +15,41 @@ import { PERMISSIONS as P } from '../src/app/config/permissions'
 vi.mock('../src/app/providers/AuthContext', () => ({ useAuth: () => ({ user: { id: 9 }, can: permission => permission === P.INSTALLATIONS_WORK }) }))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function render(component) { return renderComponent(<MemoryRouter>{component}</MemoryRouter>) }
+
+function farmLinkView() {
+  const main = { equipmentScope: 'FARM', lineId: 1 }
+  return { farmBoundary: { type: 'Polygon', coordinates: [[[106, 10], [107, 10], [107, 11], [106, 11], [106, 10]]] },
+    devices: [{ ...main, serialId: 6, serial: 'UAV-1', deploymentRole: 'UAV' },
+      { ...main, serialId: 7, serial: 'frty', deploymentRole: 'UAV_GATEWAY' },
+      { ...main, serialId: 8, serial: 'spare', lineId: null, deploymentRole: 'UAV_GATEWAY' }] }
+}
+
+it('links only the issued pair with a single takeoff point before IoT registration', () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  const change = vi.fn()
+  render(<FarmDeviceLink view={farmLinkView()} change={change} />)
+  expect(screen.getByText('frty')).toBeTruthy()
+  expect(screen.queryByText('spare')).toBeNull()
+  const button = screen.getByText('Xác nhận liên kết')
+  fireEvent.change(screen.getByLabelText('Vĩ độ'), { target: { value: '12' } })
+  fireEvent.change(screen.getByLabelText('Kinh độ'), { target: { value: '106.4' } })
+  expect(button.disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('Vĩ độ'), { target: { value: '10.5' } })
+  fireEvent.click(button)
+  expect(change).toHaveBeenCalledWith('/connections/assign-uav',
+    { uavSerialId: 6, uavGatewaySerialId: 7, latitude: 10.5, longitude: 106.4, notes: '' }, 'PUT')
+})
+
+it('requires a choice for multiple primary receivers and excludes spares', () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  const view = farmLinkView()
+  view.devices.push({ ...view.devices[1], serialId: 9, serial: 'PI-2' })
+  render(<FarmDeviceLink view={view} />)
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'UAV Gateway (Raspberry Pi)' }))
+  expect(screen.getAllByText('PI-2').length).toBeGreaterThan(0)
+  expect(screen.queryByText('spare')).toBeNull()
+  expect(screen.getByText('Xác nhận liên kết').disabled).toBe(true)
+})
 
 it('shows automatic status only for the selected zone without asking for device credentials or pins', async () => {
   const retry = vi.fn()

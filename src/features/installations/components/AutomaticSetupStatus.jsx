@@ -9,6 +9,7 @@ function GatewayStatus({ jobId, gateway, issue, revision, retry, pending }) {
   const applied = data?.checks?.find(check => check.code === 'configuration')
   const dynamic = data?.checks?.find(check => check.code === 'revision')
   const credential = data?.checks?.find(check => check.code === 'credential')
+  const piKey = data?.checks?.find(check => check.code === 'piCredential')
   const problem = error?.message || data?.blockedReason || issue ||
     (applied?.status === 'ERROR' && 'ESP8266 báo lỗi cấu hình · ' + applied.message)
   const status = !data ? 'Đang kiểm tra cấu hình…' : !config ? 'Chưa tạo cấu hình từ đấu nối đã lưu.' :
@@ -20,6 +21,7 @@ function GatewayStatus({ jobId, gateway, issue, revision, retry, pending }) {
   return <div className="automatic-setup-row">
     <div><strong>{gateway.serial}</strong>{config && ' · Cấu hình v' + config.version}
       <p role="status">{problem || status}</p>
+      {piKey?.message && <p>{piKey.message}</p>}
       {credential?.message && <p>{credential.message}</p>}
     </div>
     {(issue || (data && !config && !data.blockedReason)) &&
@@ -33,7 +35,9 @@ export default function AutomaticSetupStatus({ view, jobId, selectedZone, retry,
     device.positionConfirmed && (!selectedZone || String(device.zoneId) === selectedZone) &&
     wiring.some(row => row.gatewaySerialId === device.serialId))
   return <div className="automatic-setup">
-    {!view.canConfigureFarm && view.requirements?.some(line => line.equipmentScope === 'FARM') &&
+    {view.canLinkFarm && !view.devices.some(d => d.deploymentRole === 'UAV_GATEWAY' && d.positionConfirmed) &&
+      <p role="status">Xác nhận UAV và bộ thu ở mục Thiết bị cấp nông trại bên dưới.</p>}
+    {!view.canLinkFarm && !view.canConfigureFarm && view.requirements?.some(line => line.equipmentScope === 'FARM') &&
       view.devices.some(device => device.equipmentScope === 'FARM' && device.lineId != null && !device.positionConfirmed) &&
       <p role="status">Chưa xác nhận được cặp UAV và Raspberry Pi. Liên hệ quản trị viên kiểm tra liên kết và serial đã cấp.</p>}
     {gateways.map(gateway => <GatewayStatus key={gateway.serialId} gateway={gateway} jobId={jobId}
