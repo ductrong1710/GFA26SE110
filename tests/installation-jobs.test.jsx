@@ -24,20 +24,17 @@ function farmLinkView() {
       { ...main, serialId: 8, serial: 'spare', lineId: null, deploymentRole: 'UAV_GATEWAY' }] }
 }
 
-it('links only the issued pair with a single takeoff point before IoT registration', () => {
+it('links only the issued pair without takeoff coordinates or IoT registration', () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   const change = vi.fn()
   render(<FarmDeviceLink view={farmLinkView()} change={change} />)
   expect(screen.getByText('frty')).toBeTruthy()
   expect(screen.queryByText('spare')).toBeNull()
   const button = screen.getByText('Xác nhận liên kết')
-  fireEvent.change(screen.getByLabelText('Vĩ độ'), { target: { value: '12' } })
-  fireEvent.change(screen.getByLabelText('Kinh độ'), { target: { value: '106.4' } })
-  expect(button.disabled).toBe(true)
-  fireEvent.change(screen.getByLabelText('Vĩ độ'), { target: { value: '10.5' } })
+  expect(screen.queryByLabelText('Vĩ độ')).toBeNull()
   fireEvent.click(button)
   expect(change).toHaveBeenCalledWith('/connections/assign-uav',
-    { uavSerialId: 6, uavGatewaySerialId: 7, latitude: 10.5, longitude: 106.4, notes: '' }, 'PUT')
+    { uavSerialId: 6, uavGatewaySerialId: 7, confirmFarm: true }, 'PUT')
 })
 
 it('requires a choice for multiple primary receivers and excludes spares', () => {
@@ -49,6 +46,35 @@ it('requires a choice for multiple primary receivers and excludes spares', () =>
   expect(screen.getAllByText('PI-2').length).toBeGreaterThan(0)
   expect(screen.queryByText('spare')).toBeNull()
   expect(screen.getByText('Xác nhận liên kết').disabled).toBe(true)
+})
+
+it('distinguishes an older backend from a missing Raspberry Pi', () => {
+  const request = vi.spyOn(api, 'request')
+  const view = { wiring: [{ gatewaySerialId: 9 }], devices: [
+    { lineId: 7, equipmentScope: 'FARM', positionConfirmed: false },
+    { serialId: 9, deploymentRole: 'SENSOR_GATEWAY', positionConfirmed: true }] }
+  render(<AutomaticSetupStatus view={view} jobId={2} />)
+  expect(screen.getByText(/Cần cập nhật Backend/)).toBeTruthy()
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('waits for confirmation instead of requesting gateway setup for an unpaired farm', () => {
+  const request = vi.spyOn(api, 'request')
+  const view = { canLinkFarm: true, farmLinked: false, wiring: [{ gatewaySerialId: 9 }],
+    devices: [{ serialId: 9, deploymentRole: 'SENSOR_GATEWAY', positionConfirmed: true }] }
+  render(<AutomaticSetupStatus view={view} jobId={2} />)
+  expect(screen.getByText(/Các đấu nối đã lưu sẽ được dùng lại/)).toBeTruthy()
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('does not infer a passing test from configuration ACKs', async () => {
+  const view = { farmLinked: true, wiring: [{ gatewaySerialId: 9 }],
+    devices: [{ serialId: 9, deploymentRole: 'SENSOR_GATEWAY', positionConfirmed: true }] }
+  vi.spyOn(api, 'request').mockResolvedValue({ configuration: { version: 2, uavGatewayAcknowledgedAt: 'now', sensorGatewayAcknowledgedAt: 'now' },
+    checks: [{ code: 'identity', status: 'SUCCESS' }, { code: 'configuration', status: 'SUCCESS' }] })
+  render(<AutomaticSetupStatus view={view} jobId={2} />)
+  expect(await screen.findByText(/Đã áp dụng cấu hình/)).toBeTruthy()
+  expect(screen.queryByText('Kiểm thử đạt')).toBeNull()
 })
 
 it('shows automatic status only for the selected zone without asking for device credentials or pins', async () => {

@@ -11,7 +11,7 @@ const point = (lat, lng) => lat !== '' && lat != null && lng !== '' && lng != nu
   Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180
   ? [Number(lat), Number(lng)] : null
 
-export default function SensorLocationMap({ latitude, longitude, farm, zone, device, onChange, onLocation, disabled, vietnamese = false, farmTakeoff = false }) {
+export default function SensorLocationMap({ latitude, longitude, farm, zone, device, onChange, onLocation, disabled, vietnamese = false }) {
   const container = useRef(null)
   const mapRef = useRef(null)
   const marker = useRef(null)
@@ -67,12 +67,12 @@ export default function SensorLocationMap({ latitude, longitude, farm, zone, dev
     return () => { layers.forEach(layer => layer.remove()) }
   }, [farm?.id, zone?.id, boundaries, areaColor])
   return <section className="sensor-location-picker" aria-label={'Vị trí thiết bị'}>
-    {!farmTakeoff && <h3>{'Vị trí thiết bị'}</h3>}
+    <h3>Vị trí thiết bị</h3>
     <p>{'Chọn vị trí trên bản đồ, dùng GPS hoặc nhập tọa độ.'}</p>
     <CurrentLocationControl mapRef={mapRef} vietnamese={vietnamese}
       onLocation={vietnamese && !disabled ? onLocation ?? onChange : undefined} />
     <div className="boundary-map" ref={container} aria-label={'Bản đồ vị trí thiết bị'} />
-    {!farmTakeoff && <p>{'Nét liền xanh là ranh giới trang trại. Nét đứt vàng là ranh giới khu vực.'}</p>}
+    <p>Nét liền xanh là ranh giới trang trại. Nét đứt vàng là ranh giới khu vực.</p>
     {!farm?.boundary && <p>{'Trang trại chưa có ranh giới được ghi nhận.'}</p>}
     {zone && !zone.boundary && <p>{'Khu vực chưa có ranh giới xác minh.'}</p>}
     <button type="button" className="app-ui-button" disabled={disabled} onClick={() => onChange({ latitude: '', longitude: '' })}>{'Xóa vị trí'}</button>
