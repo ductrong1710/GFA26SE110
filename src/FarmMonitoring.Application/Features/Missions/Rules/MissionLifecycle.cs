@@ -99,6 +99,8 @@ public sealed class MissionLifecycle(IMissionRepository repository, TimeProvider
         }
         if (ready && (mission.Uav is null || mission.Gateway is null || mission.Targets.Count == 0 || mission.Waypoints.Count == 0))
             throw new BusinessRuleException("Để lên lịch hoặc bắt đầu, cần UAV, bộ thu, ít nhất một mục tiêu và một điểm hành trình.");
+        if (ready && mission.Gateway!.UavId != mission.UavId)
+            throw new BusinessRuleException("Cần xác nhận bộ thu đã gắn đúng UAV trước khi lên lịch hoặc bay.");
         if (ready && mission.Targets.Any(t => t.Waypoint is null || !mission.Waypoints.Contains(t.Waypoint)))
             throw new BusinessRuleException("Gán từng mục tiêu cho một điểm hành trình của nhiệm vụ trước khi lên lịch hoặc bắt đầu.");
         if (ready && sensors.Any(x => !x.IsActive)) throw new BusinessRuleException("Các cảm biến mục tiêu phải đang hoạt động.");

@@ -19,7 +19,7 @@ internal static partial class ElectronicServiceReplacement
             .Select(a => a.SnapshotJson).ToArrayAsync(ct);
         if (attempts.Select(json => JsonSerializer.Deserialize<InstallationTestSnapshot>(json, Json)!).Any(snapshot =>
                 snapshot.GatewayId == setup.GatewayId || snapshot.Configurations.Any(c =>
-                    c.Configuration.MountedUavId == setup.UavId || c.Configuration.SensorGatewaySerialId == setup.StockSerialId ||
+                    setup.UavId.HasValue && c.Configuration.MountedUavId == setup.UavId || c.Configuration.SensorGatewaySerialId == setup.StockSerialId ||
                     c.Configuration.Sensors.Any(s => s.SetupId == setup.Id))))
             throw new ConflictException("Chờ hoàn tất lần kiểm thử đang giữ thiết bị.");
     }
@@ -93,7 +93,7 @@ internal static partial class ElectronicServiceReplacement
             ?? throw new ConflictException("Chờ ACK của cả hai gateway trên cấu hình hiện hành.");
         var payload = InstallationFieldRepository.ConfigurationView(config).Configuration;
         var ids = payload.Sensors.Select(s => s.SetupId).ToArray();
-        if (config.Registration.UavGateway.UavId != payload.MountedUavId ||
+        if (payload.MountedUavId is not int mountedId || config.Registration.UavGateway.UavId != mountedId ||
             await db.Set<InstallationDeviceSetup>().CountAsync(s => ids.Contains(s.Id) && s.ReleasedAt == null &&
                 s.StockSerial.ReleasedAt == null && s.StockSerial.Device.Status == InventoryDeviceStatus.Issued &&
                 s.SensorNodeId == config.Registration.SensorNodeId && s.ZoneId == payload.ZoneId, ct) != ids.Length)
@@ -109,7 +109,7 @@ internal static partial class ElectronicServiceReplacement
         var gateway = config.Registration.UavGatewayId;
         var active = await db.Set<InstallationTestAttempt>().Where(a => a.State == InstallationTestState.Prepared ||
             a.State == InstallationTestState.Flying || a.State == InstallationTestState.Syncing).Select(a => a.SnapshotJson).ToArrayAsync(ct);
-        await RentalRetrievalRepository.GuardFlightAvailabilityAsync(db, gateway, version.Configuration.MountedUavId, setup.SensorNodeId, now, ct);
+        await RentalRetrievalRepository.GuardFlightAvailabilityAsync(db, gateway, version.Configuration.MountedUavId!.Value, setup.SensorNodeId, now, ct);
         if (active.Select(json => JsonSerializer.Deserialize<InstallationTestSnapshot>(json, Json)!).Any(snapshot =>
             snapshot.GatewayId == gateway || snapshot.Configurations.Any(c => c.Configuration.MountedUavId == version.Configuration.MountedUavId)))
             throw new ConflictException("Gateway hoặc UAV đang được sử dụng cho một lượt bay khác.");

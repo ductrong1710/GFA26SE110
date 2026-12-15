@@ -23,22 +23,28 @@ public sealed partial class InstallationFieldRepository
         var pi = await db.Gateways.SingleOrDefaultAsync(g => g.UavId != null &&
             (g.Id == failed.GatewayId || g.UavId == failed.UavId) &&
             Setups.Any(s => s.StockSerial.Report.JobId == jobId && s.ReleasedAt == null && s.GatewayId == g.Id), ct);
-        if (pi is null) return;
+        if (pi is null)
+        {
+            if (failed.EquipmentScope == "FARM" && failed.GatewayId is int receiverId)
+                foreach (var row in await Configurations.Where(c => c.JobId == jobId && c.SupersededAt == null &&
+                    c.Registration.UavGatewayId == receiverId).ToArrayAsync(ct)) row.SupersededAt = now;
+            return;
+        }
         await RequireFreeMountAsync(pi.Id, pi.UavId!.Value, now, ct);
         if (EquipmentService.ApplyUavAssignment(pi, null, actor, now) is { } history) db.Add(history);
         foreach (var config in await Configurations.Where(c => c.JobId == jobId && c.SupersededAt == null &&
             c.Registration.UavGatewayId == pi.Id).ToArrayAsync(ct)) config.SupersededAt = now;
     }
 
-    private async Task RequireFreeMountAsync(int piId, int uavId, DateTimeOffset now, CancellationToken ct)
+    private async Task RequireFreeMountAsync(int piId, int? uavId, DateTimeOffset now, CancellationToken ct)
     {
-        if (await FlightReservation.Active(db, now).AnyAsync(x => x.GatewayId == piId || x.UavId == uavId, ct) ||
-            await db.Missions.AnyAsync(x => (x.GatewayId == piId || x.UavId == uavId) &&
+        if (await FlightReservation.Active(db, now).AnyAsync(x => x.GatewayId == piId || uavId != null && x.UavId == uavId, ct) ||
+            await db.Missions.AnyAsync(x => (x.GatewayId == piId || uavId != null && x.UavId == uavId) &&
                 (x.Status == MissionStatus.SCHEDULED || x.Status == MissionStatus.RUNNING), ct))
             throw new ConflictException("UAV hoặc bộ thu đang được giữ cho lượt bay.");
     }
 
-    // Caller holds the catalog, flight and job locks. Both identities and the mount commit together.
+    // Caller holds the catalog, flight and job locks. Pi confirmation never creates or modifies an aircraft.
     private async Task LinkFarmAsync(Scope scope, FieldUavAssignment input, int actor, DateTimeOffset now, CancellationToken ct)
     {
         var jobId = scope.Job.Id;
@@ -61,39 +67,51 @@ public sealed partial class InstallationFieldRepository
             issued.SingleOrDefault(s => s.Id == id && layout.Lines.Any(l => l.Id == s.LineKey && l.ZoneId is null &&
                 l.TypeId == s.Device.ProductId && l.DeploymentRole == role))
             ?? throw new ConflictException("Chỉ chọn UAV và bộ thu chính đã cấp cho công việc này.");
-        var aircraft = SelectMain(input.UavSerialId, "UAV");
+        if (input.ConfirmPiOnly && (!input.ConfirmFarm || input.UavSerialId != null || input.Latitude.HasValue ||
+            input.Longitude.HasValue || input.Notes != null) || !input.ConfirmPiOnly && input.UavSerialId is not > 0)
+            throw new ValidationException("Xác nhận riêng Raspberry Pi hoặc chọn đủ cặp thiết bị để ghép.");
         var receiver = SelectMain(input.UavGatewaySerialId, "UAV_GATEWAY");
-        var uavSerial = aircraft.Device.DeviceCode;
         var piSerial = receiver.Device.DeviceCode;
-        var uavCode = $"MF01-UAV-{aircraft.InventoryDeviceId}";
         var piCode = $"MF01-PI-{receiver.InventoryDeviceId}";
-        var uavs = await db.Uavs.Where(u => u.SerialNumber == uavSerial || u.Code == uavCode).ToArrayAsync(ct);
         var pis = await db.Gateways.Where(g => g.SerialNumber == piSerial || g.Code == piCode).ToArrayAsync(ct);
-        if (uavs.Length > 1 || pis.Length > 1 || uavs.Any(u => !u.IsActive || u.SerialNumber != uavSerial) ||
-            pis.Any(g => !g.IsActive || g.SerialNumber != piSerial || g.GatewayType != GatewayTypes.Uav) ||
-            await db.Uavs.AnyAsync(u => u.SerialNumber == piSerial, ct) || await db.Gateways.AnyAsync(g => g.SerialNumber == uavSerial, ct))
-            throw new ConflictException("Danh tính thiết bị bị trùng, sai loại hoặc đã ngừng hoạt động. Liên hệ bộ phận kỹ thuật.");
-
-        var uav = uavs.SingleOrDefault() ?? new Uav { Code = uavCode, SerialNumber = uavSerial,
-            Name = uavSerial, Status = "OFFLINE", CreatedAt = now };
+        if (pis.Length > 1 || pis.Any(g => !g.IsActive || g.SerialNumber != piSerial || g.GatewayType != GatewayTypes.Uav) ||
+            await db.Uavs.AnyAsync(u => u.SerialNumber == piSerial, ct))
+            throw new ConflictException("Danh tính Raspberry Pi bị trùng, sai loại hoặc đã ngừng hoạt động.");
         var pi = pis.SingleOrDefault() ?? new Gateway { Code = piCode, SerialNumber = piSerial,
             Name = piSerial, Status = "OFFLINE", CreatedAt = now, GatewayType = GatewayTypes.Uav };
-        if (uav.Id == 0) db.Uavs.Add(uav);
         if (pi.Id == 0) db.Gateways.Add(pi);
+
+        Uav? uav = null;
+        if (input.UavSerialId is int aircraftId)
+        {
+            var aircraft = SelectMain(aircraftId, "UAV");
+            var serial = aircraft.Device.DeviceCode;
+            var code = $"MF01-UAV-{aircraft.InventoryDeviceId}";
+            var matches = await db.Uavs.Where(u => u.SerialNumber == serial || u.Code == code).ToArrayAsync(ct);
+            if (serial == piSerial || matches.Length > 1 || matches.Any(u => !u.IsActive || u.SerialNumber != serial) ||
+                await db.Gateways.AnyAsync(g => g.SerialNumber == serial, ct))
+                throw new ConflictException("Danh tính UAV bị trùng, sai loại hoặc đã ngừng hoạt động.");
+            uav = matches.SingleOrDefault() ?? new Uav { Code = code, SerialNumber = serial,
+                Name = serial, Status = "OFFLINE", CreatedAt = now };
+            if (uav.Id == 0) db.Uavs.Add(uav);
+        }
         await db.SaveChangesAsync(ct);
 
         var current = await Setups.Where(s => s.ReleasedAt == null && s.StockSerial.Report.JobId == jobId &&
             s.EquipmentScope == "FARM").ToArrayAsync(ct);
-        if (current.Any(s => s.StockSerialId != aircraft.Id && s.StockSerialId != receiver.Id))
+        if (current.Any(s => s.StockSerialId != input.UavSerialId && s.StockSerialId != receiver.Id))
             throw new ConflictException("Đã xác nhận cặp khác. Hãy xử lý thay thế thiết bị trước.");
-        if (pi.UavId.HasValue && pi.UavId != uav.Id ||
-            await db.Gateways.AnyAsync(g => g.UavId == uav.Id && g.Id != pi.Id && g.IsActive, ct) ||
-            await Setups.AnyAsync(s => s.ReleasedAt == null && (s.UavId == uav.Id || s.GatewayId == pi.Id) &&
-                s.StockSerial.Report.JobId != jobId, ct) ||
+        var aircraftKey = uav?.Id;
+        if (pi.UavId.HasValue && pi.UavId != aircraftKey ||
+            aircraftKey.HasValue && await db.Gateways.AnyAsync(g => g.UavId == aircraftKey && g.Id != pi.Id && g.IsActive, ct) ||
+            await Setups.AnyAsync(s => s.ReleasedAt == null && (aircraftKey != null && s.UavId == aircraftKey || s.GatewayId == pi.Id) &&
+                (s.StockSerial.Report.JobId != jobId || s.FarmId != scope.Request.FarmId), ct) ||
+            await db.RentalDeviceAssignments.AnyAsync(a => a.ReturnedAt == null &&
+                (a.GatewayId == pi.Id || aircraftKey != null && a.UavId == aircraftKey), ct) ||
             await db.InstallationDeviceAllocations.AnyAsync(a => a.ReleasedAt == null &&
-                (a.UavId == uav.Id || a.GatewayId == pi.Id), ct))
+                (aircraftKey != null && a.UavId == aircraftKey || a.GatewayId == pi.Id), ct))
             throw new ConflictException("Thiết bị đang được gắn hoặc cấp cho một cặp khác.");
-        await RequireFreeMountAsync(pi.Id, uav.Id, now, ct);
+        await RequireFreeMountAsync(pi.Id, aircraftKey, now, ct);
 
         InstallationDeviceSetup Setup(int id, int? uavId, int? gatewayId)
         {
@@ -110,17 +128,27 @@ public sealed partial class InstallationFieldRepository
             Setups.Add(setup);
             return setup;
         }
-        var point = Setup(aircraft.Id, uav.Id, null);
-        Setup(receiver.Id, null, pi.Id);
-        if (EquipmentService.ApplyUavAssignment(pi, uav.Id, actor, now) is { } history) db.Add(history);
-        if (input.Latitude.HasValue)
+        var receiverSetup = Setup(receiver.Id, null, pi.Id);
+        receiverSetup.ConfirmedByUserId = actor;
+        if (uav is not null)
         {
-            point.Latitude = Coordinate(input.Latitude);
-            point.Longitude = Coordinate(input.Longitude);
+            if (pi.UavId is null)
+            {
+                var active = await Configurations.Where(c => c.JobId == jobId && c.SupersededAt == null &&
+                    c.Registration.UavGatewayId == pi.Id).ToArrayAsync(ct);
+                foreach (var row in active) row.SupersededAt = now;
+            }
+            var point = Setup(input.UavSerialId!.Value, uav.Id, null);
+            if (EquipmentService.ApplyUavAssignment(pi, uav.Id, actor, now) is { } history) db.Add(history);
+            if (input.Latitude.HasValue)
+            {
+                point.Latitude = Coordinate(input.Latitude);
+                point.Longitude = Coordinate(input.Longitude);
+            }
+            if (input.Notes is not null) point.Notes = input.Notes.Trim();
+            point.ConfirmedByUserId = actor;
+            point.ConfiguredAt = now;
         }
-        if (input.Notes is not null) point.Notes = input.Notes.Trim();
-        point.ConfirmedByUserId = actor;
-        point.ConfiguredAt = now;
         scope.Job.Revision++;
         await db.SaveChangesAsync(ct);
         if (draft?.Report.Wiring is { Length: > 0 } wiring)

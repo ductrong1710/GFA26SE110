@@ -1339,6 +1339,32 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             var assign = path + "/connections/assign-uav";
             var link = new FieldUavAssignment(await Revision(guardedTech), uav.SerialId, gateway.SerialId, ConfirmFarm: true);
             Assert.Equal(HttpStatusCode.Conflict, (await guardedTech.PutAsJsonAsync(assign, link with { UavGatewaySerialId = spare.SerialId })).StatusCode);
+            var ground = link with { UavSerialId = null, ConfirmPiOnly = true };
+            Assert.Equal(HttpStatusCode.Conflict, (await guardedTech.PutAsJsonAsync(assign, ground with { UavGatewaySerialId = board.SerialId })).StatusCode);
+            var confirmation = await guardedTech.PutAsJsonAsync(assign, ground);
+            Assert.True(confirmation.IsSuccessStatusCode, await confirmation.Content.ReadAsStringAsync());
+            var prepared = await Work(guardedTech);
+            Assert.False(prepared.FarmLinked);
+            Assert.True(prepared.Devices.Single(d => d.SerialId == gateway.SerialId).PositionConfirmed);
+            var receiver = await verifyDb.Gateways.AsNoTracking().SingleAsync(g => g.SerialNumber == gateway.Serial);
+            Assert.Null(receiver.UavId);
+            var initial = await verifyDb.Set<InstallationGatewayConfiguration>().AsNoTracking()
+                .Where(c => c.JobId == jobId && c.SupersededAt == null).ToArrayAsync();
+            Assert.True(initial.Length == 2, JsonSerializer.Serialize(prepared.SetupIssues));
+            Assert.All(initial, c => Assert.Contains("GROUND_COMMISSIONING", c.PayloadJson));
+            await using var groundScope = guardedHost.Services.CreateAsyncScope();
+            var fields = groundScope.ServiceProvider.GetRequiredService<IInstallationFieldRepository>();
+            var offers = await fields.DeviceConfigurationsAsync(receiver.Id, now, default);
+            Assert.Equal(2, offers.Length);
+            Assert.All(offers, offer =>
+            {
+                Assert.Null(offer.Configuration.MountedUavId);
+                Assert.Equal("GROUND_COMMISSIONING", offer.Configuration.CommissioningScope);
+                Assert.Equal(gateway.SerialId, offer.Configuration.UavGatewaySerialId);
+            });
+            Assert.Empty(await fields.DeviceConfigurationsAsync(setupGateway.Id, now, default));
+            Assert.Equal(HttpStatusCode.Conflict, (await guardedTech.PostAsJsonAsync(path + "/tests",
+                new { expectedRevision = prepared.Revision, executionId = Guid.NewGuid() })).StatusCode);
             for (var i = 0; i < 2; i++)
             {
                 var response = await guardedTech.PutAsJsonAsync(assign, link with { ExpectedRevision = await Revision(guardedTech) });
@@ -1355,7 +1381,24 @@ public sealed class OnlineConsultationReportTests : IAsyncLifetime
             Assert.Equal(uav.Serial, (await verifyDb.Uavs.SingleAsync(u => u.Id == pi.UavId)).SerialNumber);
             Assert.False(await verifyDb.GatewayCredentials.AnyAsync(c => c.GatewayId == pi.Id));
             var configurations = verifyDb.Set<InstallationGatewayConfiguration>().Where(c => c.JobId == jobId);
-            Assert.Equal(2, await configurations.CountAsync());
+            await using var mountedScope = guardedHost.Services.CreateAsyncScope();
+            var mounted = await mountedScope.ServiceProvider.GetRequiredService<IInstallationFieldRepository>()
+                .DeviceConfigurationsAsync(receiver.Id, now, default);
+            Assert.Equal(2, mounted.Length);
+            foreach (var version in mounted)
+            {
+                var old = offers.Single(x => x.Configuration.SensorGatewaySerialId == version.Configuration.SensorGatewaySerialId);
+                Assert.Equal(pi.UavId, version.Configuration.MountedUavId);
+                Assert.Null(version.Configuration.CommissioningScope);
+                Assert.True(version.Version > old.Version);
+                Assert.NotEqual(old.Hash, version.Hash);
+                Assert.Null(version.UavGatewayAcknowledgedAt);
+                Assert.Null(version.SensorGatewayAcknowledgedAt);
+            }
+            Assert.Equal(4, await configurations.CountAsync());
+            Assert.Equal(2, await configurations.CountAsync(c => c.SupersededAt == null));
+            var originalIds = initial.Select(c => c.Id).ToArray();
+            Assert.Equal(2, await configurations.CountAsync(c => originalIds.Contains(c.Id) && c.SupersededAt != null));
             var fault = await guardedTech.PostAsJsonAsync(path + $"/devices/{gateway.SerialId}/faults",
                 new FieldFault(await Revision(guardedTech), spare.SerialId, "Receiver damaged", null));
             Assert.True(fault.IsSuccessStatusCode, await fault.Content.ReadAsStringAsync());

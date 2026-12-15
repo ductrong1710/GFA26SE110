@@ -1886,9 +1886,15 @@ Serial phải thuộc lượt xuất chính đang hiệu lực và đúng SKU. N
 
 #### Luồng chính
 
-1. KTV liên kết UAV–UAV Gateway, UAV Gateway–Sensor Gateway theo phạm vi và cấu hình sensor vào chân tương thích.
+1. Khi lắp mới thông thường, KTV được phân công mở **Lắp đặt → Thiết bị → Thiết bị cấp nông trại**, chọn Raspberry Pi đã cấp và xác nhận riêng hoặc xác nhận cả cặp nếu đã gắn vật lý. Danh sách tự chọn thiết bị chính duy nhất, loại serial lỗi và dự phòng chưa thay thế. Sau đó liên kết Pi với bộ thu cảm biến trong đúng Zone và cấu hình chân tương thích.
 2. Backend dùng driver/SKU suy ra chức năng đo, tạo channel, lưu phiên bản.
 3. Gateway xác thực việc nhận phiên bản qua credential.
+
+4. Trước khi bay, KTV gắn Pi vào đúng UAV đã cấp và xác nhận liên kết. Phiên bản mặt đất hết hiệu lực. Hệ thống dùng lại đấu nối trong bản nháp nếu có, nếu không KTV lưu lại cấu hình. Chờ ACK mới và kiểm thử bay theo hợp đồng.
+
+**Quy tắc được thay thế cho lắp mới** — Không cần ghép UAV trước khi thiết lập IoT. Phạm vi này chỉ áp dụng khi đang lắp đặt, có phương án Farm đã duyệt và serial chính đã xuất. Sai Farm, sai vai trò, trùng danh tính, đang có cấp phát khác hoặc có lượt bay giữ thiết bị đều bị chặn. Không thay đổi quy trình mở rộng, chuyển đổi cây trồng, thay thế hay thu hồi.
+
+**Mức kiểm chứng** — Đã kiểm thử xác nhận Pi và đổi sang cặp UAV bằng PostgreSQL cách ly, giao diện với API fixture. Kiểm tra heartbeat, capability và ACK độc lập với kết quả đo. Chưa có worker đối soát mẫu đo lắp đặt mặt đất trên Pi. Nghiệm thu UAV vẫn cần bằng chứng bay riêng.
 
 #### MF01-UC-016-A01 · Luồng thay thế
 

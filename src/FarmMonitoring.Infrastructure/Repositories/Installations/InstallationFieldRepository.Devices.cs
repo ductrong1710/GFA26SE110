@@ -252,7 +252,8 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Bộ thu cảm biến phải có số sê-ri lắp đặt đã duyệt và đã cấp tại khu vực của cảm biến.");
 
         var farm = ConnectionSetups(scope.Request.FarmId);
-        var allowFarm = CanConfigureFarm(scope);
+        var allowFarm = CanConfigureFarm(scope) || await GroundPiSetups().AnyAsync(s =>
+            s.StockSerial.Report.JobId == jobId && s.GatewayId == uavGatewayId, ct);
         var installedUavGatewayInJob = await farm.AnyAsync(x => x.GatewayId == uavGatewayId &&
             x.StockSerial.Report.JobId == jobId && (x.ZoneId != null || allowFarm), ct);
         var installedExistingUavGateway = false;

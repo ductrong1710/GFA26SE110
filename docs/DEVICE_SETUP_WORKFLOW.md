@@ -5,7 +5,7 @@ IMPLEMENTED trong source local: Wizard ba bước, chuẩn bị identity trong t
 
 ## Administrator chuẩn bị một lần
 - Cấp serial đúng SKU/Zone và xác nhận vị trí theo MF01; khai báo hardware profile ESP8266, driver vật lý và published firmware driver ACTIVE tương thích manifest thật. Không hardcode SKU/GPIO.
-- Đưa Pi vào hệ thống bằng gateway credential hiện có, cấu hình HTTPS Backend, AP thật, interface/IP/subnet, service account và thư mục dữ liệu riêng. Liên kết bộ thu cấp nông trại/Pi với thiết bị bay theo contract MF01 hiện có; Wizard không giả lập liên kết này.
+- Đưa Pi vào hệ thống bằng gateway credential hiện có, cấu hình HTTPS Backend, AP thật, interface/IP/subnet, service account và thư mục dữ liệu riêng. Với lắp mới, chọn **Xác nhận Raspberry Pi** để thiết lập tại mặt đất. Chỉ chọn **Xác nhận liên kết** khi đã gắn UAV thật. Pi đã có danh tính không cần đăng ký lại. Xác nhận serial không sinh khóa truy cập.
 - Bật `MANAGED_SETUP_ENABLED=true`, `PROVISIONING_ENABLED=true`, `DRIVER_CATALOG_ENABLED=true` trên Pi. Cấp `ESP_SETUP_GATEWAY_SSID`, `ESP_SETUP_GATEWAY_PASSWORD` từ AP thực tế. Không đổi AP đang hoạt động bằng worker.
 - Backend: cấu hình `DeviceBootstrap__Directory` ngoài repo/webroot, lưu Data Protection key ring bền vững và chỉ service account được đọc.
 - Bảo vệ data_dir Pi bằng quyền OS. `managed-setup.json` chứa credential, mode 0600 trên Linux; không đưa vào Git/log/backup plaintext. Trên Windows thử nghiệm phải dùng ACL thư mục riêng; mode POSIX không thay thế ACL.

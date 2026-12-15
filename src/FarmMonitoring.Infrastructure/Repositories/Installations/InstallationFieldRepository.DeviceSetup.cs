@@ -144,7 +144,7 @@ public sealed partial class InstallationFieldRepository
         string? blocked = !scope.Technician ? "Chỉ KTV đang được phân công được thiết lập." :
             scope.Job.Status != InstallationJobStatus.IN_PROGRESS ? "Công việc không còn cho phép thiết lập." :
             setup?.Latitude is null || setup.ZoneId is null ? "Chưa xác nhận vị trí ESP8266." :
-            pi.Length == 0 ? "Hãy xác nhận UAV và Raspberry Pi trong phần thiết bị cấp nông trại." : null;
+            pi.Length == 0 ? "Hãy xác nhận Raspberry Pi trong phần thiết bị cấp nông trại." : null;
         try { await RequireInstallationAsync(jobId, ct); } catch (ConflictException e) { blocked ??= e.Message; }
         var needsPiKey = pi.Length == 1 && !await db.Set<GatewayCredential>().AnyAsync(c => c.IsActive && c.RevokedAt == null &&
             Setups.Any(s => s.StockSerialId == pi[0].SerialId && s.ReleasedAt == null && s.GatewayId == c.GatewayId), ct);
@@ -154,6 +154,7 @@ public sealed partial class InstallationFieldRepository
                 AutomaticWiring.SameIntent(desired, DynamicView(dynamic).Configuration));
         if (!currentDynamic) receipt = null;
         var currentApplied = receipt?.Status == "APPLIED";
+        var ground = config is not null && ConfigurationView(config).Configuration.CommissioningScope == "GROUND_COMMISSIONING";
         var checks = new List<DeviceSetupCheck>
         {
             new("revision", "Cấu hình động", currentDynamic ? "SUCCESS" : "WAITING",
@@ -162,7 +163,9 @@ public sealed partial class InstallationFieldRepository
             new("pi", "Raspberry Pi kết nối Backend", reg?.UavGateway.LastSeenAt is DateTimeOffset seen && seen <= now && seen > now.AddMinutes(-2) ? "SUCCESS" : "WAITING", "Dựa trên heartbeat gần nhất.", reg?.UavGateway.LastSeenAt),
             new("capability", "Đăng ký, xác thực và capability ESP8266", report is not null && report.LastReportedAt <= now && report.LastReportedAt > now.AddMinutes(-2) ? "SUCCESS" : "WAITING", report is null ? "Chờ ESP kết nối và báo capability thật." : "Capability không thay thế ACK cấu hình.", report?.LastReportedAt),
             new("configuration", "ESP8266 áp dụng cấu hình", currentApplied ? "SUCCESS" : receipt?.Status == "ERROR" ? "ERROR" : "WAITING", receipt?.ErrorCode, receipt?.AcknowledgedAt),
-            new("readings", "Kết quả đo từng cảm biến", "ACTION_REQUIRED", "Chuyển sang Kiểm thử lắp đặt để chạy kiểm thử và xem kết quả đo có xác thực; lưu cấu hình không phải kết quả đo.")
+            new("readings", "Kết quả đo từng cảm biến", "ACTION_REQUIRED", ground
+                ? "Chưa có đối soát mẫu đo mặt đất. ACK cấu hình không xác nhận số liệu hoặc kiểm thử bay."
+                : "Chuyển sang Kiểm thử lắp đặt để chạy kiểm thử và xem kết quả đo có xác thực; lưu cấu hình không phải kết quả đo.")
         };
         if (needsPiKey)
             checks.Add(new("piCredential", "Xác thực Raspberry Pi", "ACTION_REQUIRED",
@@ -171,7 +174,7 @@ public sealed partial class InstallationFieldRepository
             !await db.GatewayCredentials.AnyAsync(c => c.GatewayId == reg.SensorGatewayId && c.IsActive && c.RevokedAt == null, ct))
             checks.Add(new("credential", "Xác thực Sensor Gateway", "ACTION_REQUIRED",
                 "Sensor Gateway thiếu credential để xác nhận cấu hình cụm. Liên hệ quản trị viên khởi tạo thiết bị."));
-        if (config is not null)
+        if (config is not null && !ground)
         {
             var test = (await TestsAsync(jobId, actor, now, ct)).FirstOrDefault(x => x.ResultCurrent == true && x.FromCurrentTrip == true);
             var passed = test is { Snapshot.IsPartial: false, Results.Length: > 0 } &&

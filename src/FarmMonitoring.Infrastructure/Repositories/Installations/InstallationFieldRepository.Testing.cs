@@ -178,6 +178,9 @@ public sealed partial class InstallationFieldRepository
         var gateways = assets.Where(x => x.View.Kind == "UAV_GATEWAY").ToArray();
         if (gateways.Length != 1 || gateways[0].Setup.GatewayId is not int gatewayId)
             throw new ConflictException("Cần một UAV Gateway đã xác nhận cho toàn bộ phạm vi kiểm thử.");
+        if (!await db.Gateways.AnyAsync(g => g.Id == gatewayId && g.Uav != null && g.Uav.IsActive, ct) ||
+            CanLinkFarm(scope, layout) && gateways[0].View.MountedOnUavSerialId is null)
+            throw new ConflictException("Phải ghép Raspberry Pi với UAV đang hoạt động trước khi kiểm thử bay.");
         var competing = await TestAttempts.FromSqlInterpolated($"""
             SELECT *, xmin FROM installation_test_attempts
             WHERE ("SnapshotJson"->>'gatewayId')::int = {gatewayId}
@@ -192,7 +195,7 @@ public sealed partial class InstallationFieldRepository
         foreach (var row in rows)
         {
             var version = ConfigurationView(row);
-            if (row.UavGatewayAcknowledgedAt is null ||
+            if (version.Configuration.MountedUavId is null || row.UavGatewayAcknowledgedAt is null ||
                 ((scope.Crop is not null || version.Configuration.SetupSensors is null) && row.SensorGatewayAcknowledgedAt is null) ||
                 !version.Configuration.WiringValidated || !await ConfigurationCurrentAsync(row, now, ct))
                 throw new ConflictException("Cần cấu hình hợp lệ và Raspberry Pi xác nhận đúng phiên bản trước khi bay.");
@@ -428,7 +431,7 @@ public sealed partial class InstallationFieldRepository
             await db.InstallationJobs.AnyAsync(job => job.Id == attempt.InstallationJobId && job.TechnicianId != attempt.TechnicianId, ct))
             return false;
         foreach (var row in rows)
-            if (row.UavGatewayAcknowledgedAt is null ||
+            if (ConfigurationView(row).Configuration.MountedUavId is null || row.UavGatewayAcknowledgedAt is null ||
                 (attempt.State == InstallationTestState.Synchronized && !await AppliedForTestAsync(ConfigurationView(row), gatewayId, now, ct)) ||
                 !snapshot.Configurations.Any(version => version.Id == row.Id && version.Hash == row.PayloadHash) ||
                 !await ConfigurationCurrentAsync(row, now, ct)) return false;

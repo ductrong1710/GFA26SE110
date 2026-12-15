@@ -1386,3 +1386,7 @@ Lượt giữ kho của phương án vẫn là nguồn cấp thiết bị chính
 ### MF01 · Điều hướng năm bước
 
 [Ma trận nhiệm vụ và ngoại lệ](MF01_BUSINESS_WORKFLOWS.md#master-mf01) áp dụng cho giao diện từ Master Phase 3. Chỉ báo tiến độ và hàng chờ là dữ liệu đọc. Các quyết định vẫn kiểm tra quyền, phiên bản, phạm vi, tồn kho và bằng chứng tại lệnh hiện hành. Có thể về trụ sở khi chờ nghiệm thu. Xác nhận về, duyệt báo cáo, đồng ý nghiệm thu và kích hoạt thuê là các sự kiện riêng.
+
+## MF01-UC-016 · Phạm vi thiết lập mặt đất
+
+Thay thế yêu cầu ghép trước khi cấu hình đối với lắp mới. Pi vẫn có vai trò UAV_GATEWAY. Xác nhận serial chính không cấp quyền thuê, quyền thu dữ liệu thương mại hoặc quyền bay. Phiên bản mặt đất chỉ có hiệu lực với Pi chưa ghép, đúng Farm, đúng KTV và công việc đang lắp đặt. Ghép UAV làm phiên bản này hết hiệu lực. Không chuyển ACK sang phiên bản bay. Lên lịch và tải nhiệm vụ bay cần đúng UAV đang hoạt động gắn với Pi.

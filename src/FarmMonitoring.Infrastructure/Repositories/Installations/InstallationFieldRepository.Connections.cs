@@ -34,10 +34,25 @@ public sealed partial class InstallationFieldRepository
         setup.StockSerial.Device.Status == InventoryDeviceStatus.Issued &&
         (setup.FarmId == farmId || db.Zones.Any(zone => zone.Id == setup.ZoneId && zone.FarmId == farmId)));
 
+    // Only a local, issued Farm receiver confirmed by the current technician during an open installation.
+    private IQueryable<InstallationDeviceSetup> GroundPiSetups() => Setups.Where(s =>
+        s.ServicePlanId == null && s.ReleasedAt == null && s.EquipmentScope == "FARM" && s.ZoneId == null &&
+        s.StockSerial.ProposalLineId != null && s.StockSerial.FieldUnavailableAt == null && s.StockSerial.ReleasedAt == null &&
+        s.StockSerial.Report.Status == InstallationStockReportStatus.Approved && s.StockSerial.Device.Status == InventoryDeviceStatus.Issued &&
+        s.StockSerial.Report.Job.Status == InstallationJobStatus.IN_PROGRESS && s.StockSerial.Report.Job.TechnicianId == s.ConfirmedByUserId &&
+        s.StockSerial.Report.Job.InstallationRequest.FarmId == s.FarmId &&
+        s.StockSerial.Report.Job.InstallationRequest.Proposal!.ApprovedRentalFarmJson != null &&
+        s.StockSerial.Report.Job.InstallationRequest.RentalSupplementId == null &&
+        s.StockSerial.Report.Job.InstallationRequest.CropConversionEstimateId == null &&
+        !Faults.Any(f => f.StockSerialId == s.StockSerialId) &&
+        Trips.Any(t => t.JobId == s.StockSerial.Report.JobId && t.InstallationStartedAt != null && t.InstallationCompletedAt == null) &&
+        db.Gateways.Any(g => g.Id == s.GatewayId && g.GatewayType == GatewayTypes.Uav && g.IsActive &&
+            g.UavId == null && g.SerialNumber == s.StockSerial.Device.DeviceCode));
+
     private async Task<ConnectionAsset[]> ConnectionAssetsAsync(Scope scope, Layout layout, DateTimeOffset now, CancellationToken ct)
     {
         var jobId = scope.Job.Id;
-        var allowFarm = CanConfigureFarm(scope) || scope.Admin && (farmRentalTesting?.Enabled == true || scope.Pair is not null) && scope.Expansion is null ||
+        var allowFarm = CanLinkFarm(scope, layout) || CanConfigureFarm(scope) || scope.Admin && (farmRentalTesting?.Enabled == true || scope.Pair is not null) && scope.Expansion is null ||
             await HasFarmFaultReplacementAsync(scope, null, ct);
         var reuse = scope.Expansion is not null || scope.Request.RentalSupplementId is not null || scope.Crop is not null;
         var retained = scope.Crop?.Plan.Items.Where(x => x.Before is not null &&
@@ -92,7 +107,8 @@ public sealed partial class InstallationFieldRepository
             assets.Add(new(setup, new(serial.Id, serial.Device.DeviceCode, type.Sku, type.Title, kind,
                 kind is "UAV" or "UAV_GATEWAY" ? null : setup.ZoneId, setup.Latitude, setup.Longitude,
                 mountedOn, driver?.Measurements.ToArray() ?? line?.Measurements ?? [], type.DriverCode, BoardCode(type),
-                kind == "UAV_GATEWAY" && gateway?.UavId is int mountedUav && activeUavs.Contains(mountedUav), retainedInZone),
+                kind == "UAV_GATEWAY" && (gateway?.UavId is int mountedUav ? activeUavs.Contains(mountedUav) :
+                    local && CanLinkFarm(scope, layout) && await GroundPiSetups().AnyAsync(s => s.Id == setup.Id, ct)), retainedInZone),
                 new(type.DriverCode, type.SensorBoardCode, type.DeploymentRole)));
         }
         return [.. assets];
@@ -137,14 +153,14 @@ public sealed partial class InstallationFieldRepository
         Require(scope, false, input.ExpectedRevision);
         await RequireInstallationAsync(jobId, ct);
         await RequireNoTestInProgressAsync(jobId, ct);
-        if (input.ConfirmFarm || input.Latitude.HasValue || input.Longitude.HasValue)
+        if (input.ConfirmPiOnly || input.ConfirmFarm || input.Latitude.HasValue || input.Longitude.HasValue)
         {
             await LinkFarmAsync(scope, input, actor, now, ct);
             await tx.CommitAsync(ct);
             return;
         }
         var assets = await ConnectionAssetsAsync(scope, await LayoutAsync(scope, ct), now, ct);
-        var uav = ConnectionAssetFor(assets, input.UavSerialId, "UAV").Setup;
+        var uav = ConnectionAssetFor(assets, input.UavSerialId ?? throw new ValidationException("Hãy chọn UAV."), "UAV").Setup;
         var mounted = ConnectionAssetFor(assets, input.UavGatewaySerialId, "UAV_GATEWAY").Setup;
         if (uav.StockSerial.Report.JobId != jobId || mounted.StockSerial.Report.JobId != jobId)
             throw new ConflictException("Chỉ xác nhận ghép UAV và UAV Gateway đã xuất cho công việc hiện tại.");
@@ -198,9 +214,9 @@ public sealed partial class InstallationFieldRepository
             throw new ConflictException("Sensor Gateway phải có vị trí đã xác nhận trong Zone của công việc.");
         var uavGatewayId = uavGateway.Setup.GatewayId!.Value;
         var sensorGatewayId = sensorGateway.Setup.GatewayId!.Value;
-        var mountedUavId = await db.Gateways.Where(x => x.Id == uavGatewayId && x.Uav != null && x.Uav.IsActive)
-            .Select(x => x.UavId).SingleOrDefaultAsync(ct)
-            ?? throw new ConflictException("Hãy xác nhận UAV Gateway đã gắn với UAV hoạt động trước.");
+        if (!uavGateway.View.CanConnectSensors)
+            throw new ConflictException("Hãy xác nhận Raspberry Pi hợp lệ cho công việc này.");
+        var mountedUavId = await db.Gateways.Where(x => x.Id == uavGatewayId).Select(x => x.UavId).SingleAsync(ct);
         var baseline = reuseSensorGateway ? await Configurations.AsNoTracking()
             .Where(x => x.JobId != jobId && x.Registration.SensorGatewayId == sensorGatewayId &&
                 x.Registration.UavGatewayId == uavGatewayId && x.Registration.RevokedAt == null && x.SupersededAt == null &&
@@ -334,7 +350,8 @@ public sealed partial class InstallationFieldRepository
             selections.Length + retainedSensors.Length > 0 && selections.All(x => x.asset.View.DriverCode is not null),
             [.. retainedSensors, .. selections.Select(x => new FieldClusterSensor(x.asset.Setup.Id, x.asset.View.SerialId, x.asset.View.Serial,
                 x.asset.View.Sku, x.asset.View.DriverCode, x.asset.Setup.Latitude!.Value, x.asset.Setup.Longitude!.Value,
-                x.channels.Select(channel => channel with { Pin = null }).ToArray(), chosenPins[x.asset.View.SerialId]))], board?.Code, input.SetupSensors);
+                x.channels.Select(channel => channel with { Pin = null }).ToArray(), chosenPins[x.asset.View.SerialId]))], board?.Code, input.SetupSensors,
+            mountedUavId is null ? "GROUND_COMMISSIONING" : null);
         var json = Write(payload);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json))).ToLowerInvariant();
         if (previous is { SupersededAt: null, HardwareInvalidatedAt: null } && previous.Registration.RevokedAt is null &&
@@ -395,6 +412,7 @@ public sealed partial class InstallationFieldRepository
 
     private IQueryable<InstallationGatewayConfiguration> DeviceConfigurationRows(int gatewayId, bool requireOpenInstallation = true)
     {
+        var ground = GroundPiSetups();
         var allowFarm = farmRentalTesting?.Enabled == true;
         return Configurations.Include(x => x.Job).ThenInclude(job => job.InstallationRequest)
             .Include(x => x.Registration).ThenInclude(x => x.UavGateway)
@@ -404,12 +422,14 @@ public sealed partial class InstallationFieldRepository
                 (row.Registration.SensorGatewayId == gatewayId || row.Registration.UavGatewayId == gatewayId) &&
                 row.Registration.SensorGateway.IsActive && row.Registration.UavGateway.IsActive && row.Registration.SensorNode.IsActive &&
                 row.SensorGatewaySetup.ReleasedAt == null && row.UavGatewaySetup.ReleasedAt == null &&
+                (row.ServicePlanId == null && row.UavGatewaySetup.StockSerial.Report.JobId == row.JobId &&
+                    ground.Any(s => s.Id == row.UavGatewaySetupId && s.GatewayId == row.Registration.UavGatewayId) ||
                 (row.UavGatewaySetup.ZoneId != null || row.ServicePlanId != null || row.UavGatewaySetup.StockSerial.Report.JobId != row.JobId || allowFarm ||
                     row.UavGatewaySetup.FarmId == row.Job.InstallationRequest.FarmId &&
                     row.Registration.UavGateway.SerialNumber == row.UavGatewaySetup.StockSerial.Device.DeviceCode &&
                     Setups.Any(s => s.StockSerial.Report.JobId == row.JobId && s.ReleasedAt == null && s.UavId != null &&
                         s.UavId == row.Registration.UavGateway.UavId && s.StockSerial.Device.DeviceCode == row.Registration.UavGateway.Uav!.SerialNumber)) &&
-                row.Registration.UavGateway.UavId != null && db.Uavs.Any(u => u.Id == row.Registration.UavGateway.UavId && u.IsActive) &&
+                row.Registration.UavGateway.UavId != null && db.Uavs.Any(u => u.Id == row.Registration.UavGateway.UavId && u.IsActive)) &&
                 (row.ServicePlanId != null ? row.ServicePlan!.InstalledAt != null && row.ServicePlan.Job.Status != ServiceJobStatus.CLOSED &&
                     (row.ServicePlan.Status == ServicePlanStatus.APPROVED || row.ServicePlan.Status == ServicePlanStatus.EXECUTED)
                   : !requireOpenInstallation || row.Job.Status == InstallationJobStatus.IN_PROGRESS &&
@@ -424,6 +444,10 @@ public sealed partial class InstallationFieldRepository
             !await CanReuseGatewayAsync(request, row.Registration.UavGatewayId, now, ct)) return false;
         var payload = Read<FieldClusterConfiguration>(row.PayloadJson);
         if (row.Registration.UavGateway.UavId != payload.MountedUavId) return false;
+        if (payload.MountedUavId is null && (payload.CommissioningScope != "GROUND_COMMISSIONING" ||
+            row.ServicePlanId != null || request?.FarmId != payload.FarmId || row.SavedByUserId != row.Job?.TechnicianId ||
+            !await GroundPiSetups().AnyAsync(s => s.Id == row.UavGatewaySetupId && s.StockSerial.Report.JobId == row.JobId &&
+                s.GatewayId == row.Registration.UavGatewayId && s.StockSerialId == payload.UavGatewaySerialId, ct))) return false;
         var sensors = payload.Sensors.Select(x => x.SetupId).ToArray();
         var ids = sensors.Append(row.SensorGatewaySetupId).Append(row.UavGatewaySetupId).ToArray();
         var installed = ConnectionSetups(request?.FarmId ?? row.ServicePlan!.Job.Incident!.FarmId);

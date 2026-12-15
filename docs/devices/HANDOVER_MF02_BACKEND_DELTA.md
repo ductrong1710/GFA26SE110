@@ -925,3 +925,9 @@ TESTED: Backend build; unit bootstrap/store; Pi bootstrap tests; frontend target
 
 ### Wizard / managed enrollment handover
 IMPLEMENTED: metadata/prepare/managed targets/reconcile, Pi opt-in managed credential store + lease, Wizard ba bước. Không EF/SQLite migration. Cần cập nhật Pi nhánh pi, không thay bằng RaspberryPi cũ. PENDING: executor installation ground test và telemetry lỗi enrollment cụ thể tới UI. UNVERIFIED: SQL integration và hardware. Checklist nâng cấp/cấu hình và phạm vi còn thiếu: [Device Setup Workflow](../DEVICE_SETUP_WORKFLOW.md). Không tuyên bố E2E đã đạt.
+
+## MF01 · Thiết lập trước ghép UAV
+
+Đã tách xác nhận Pi khỏi ghép UAV. Giữ API key, managed setup, bootstrap và provisioning ký số hiện hành. Không dùng installation-setup-targets thay collection-targets. Khi đổi sang cấu hình bay, lấy lại phiên bản cụm và ACK theo hash mới.
+
+**Đề xuất chưa triển khai** — Worker kiểm thử mặt đất cần phiên riêng có hạn, ràng buộc gateway, job, trip, Zone, node, kênh và hash. Kiểm tra lại quyền mỗi lần đọc và đồng bộ, chỉ đọc sau heartbeat, capability thật và ACK áp dụng đúng phiên bản. Giữ recordId và measuredAt trong outbox riêng, đối soát từng kênh theo khóa nguồn, từ chối mẫu cũ hoặc trùng nội dung khác, chờ ACK máy chủ. Dừng khi đổi phiên bản, thu hồi, đóng chuyến hoặc ghép UAV. Không ghi vào phiên bay hay dữ liệu vận hành. Pi hiện chưa có worker này, không suy ra đạt từ ACK.

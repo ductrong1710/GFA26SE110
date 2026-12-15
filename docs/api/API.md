@@ -2220,3 +2220,13 @@ Service and rent supplement checkout preserve existing contracts and guards. Res
 ### B03.1 · Tiếp tục xử lý sau khi ghi nhận cọc PayOS
 
 Webhook và POST `/api/payments/payos/{orderCode}/reconcile` lưu cọc trước khi tự tạo hồ sơ. Nếu hồ sơ đủ điều kiện, hệ thống tạo yêu cầu lắp đặt, liên kết hợp đồng và thông báo bên thuê. `submitted_by_user_id` và người duyệt để trống cho hệ thống. Admin vẫn có thể dùng GET `/api/installation-dossiers/{proposalId}/paid` và POST `/api/installation-dossiers/{proposalId}/confirm-paid` với `expectedRevision` khi cần phục hồi. Kết quả thanh toán thành công không bảo đảm hồ sơ đã được tạo. Dùng `installationRequestId` để nhận biết hồ sơ đã liên kết.
+
+## MF01 · Xác nhận Pi trước khi ghép UAV
+
+KTV được phân công gọi `PUT /api/installation-jobs/{jobId}/field-work/connections/assign-uav` trong giai đoạn lắp đặt. Ví dụ với mã dòng serial đã cấp của công việc
+
+```json
+{"expectedRevision":8,"confirmFarm":true,"confirmPiOnly":true,"uavGatewaySerialId":2}
+```
+
+Không gửi UAV, tọa độ hoặc ghi chú ở bước này. Khi đã ghép vật lý, tải lại revision và gửi `confirmFarm: true` cùng hai trường `uavSerialId` và `uavGatewaySerialId`, bỏ `confirmPiOnly`. Thành công trả 204. Sai phạm vi, sai revision, thiết bị lỗi hoặc đang được giữ sẽ bị từ chối. Cấu hình mặt đất có `commissioningScope = GROUND_COMMISSIONING`, `mountedUavId = null`. Cấu hình đã ghép giữ định dạng cũ. Chỉ ACK phiên bản và hash hiện hành.
