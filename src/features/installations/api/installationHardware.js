@@ -6,10 +6,8 @@ export function useInstallationHardware(enabled = true) {
     enabled, 60_000)
 }
 
-const canonicalCode = code => code === 'SOIL_MOISTURE_ANALOG' ? 'SOIL_MOISTURE' : code
-
 export function findInstallationDriver(drivers, code) {
-  return drivers?.find(driver => canonicalCode(driver.code) === canonicalCode(code))
+  return drivers?.find(driver => driver.code === code)
 }
 
 export const measurementLabels = {

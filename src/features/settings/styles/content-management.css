@@ -149,7 +149,7 @@
 .content-edit-panel .management-form > button { justify-self: start; }
 .management-dialog.content-editor-dialog { width: min(760px, calc(100vw - 32px)); }
 .management-dialog.inventory-import-dialog { width: min(800px, calc(100vw - 32px)); overflow-x: hidden; }
-.inventory-import-dialog > .content-category-filters { padding-inline: 20px; }
+.inventory-import-dialog > .content-category-filters { padding-inline: 20px; margin-inline: 0; flex-wrap: wrap; }
 .inventory-workbook-form { grid-template-columns: minmax(0, 1fr); }
 .inventory-workbook-tabs, .inventory-workbook-form .app-ui-data-table { min-width: 0; overflow: hidden; }
 .inventory-workbook-form .app-ui-table-scroll { position: relative; }

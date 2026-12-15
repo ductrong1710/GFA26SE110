@@ -3,7 +3,6 @@ import { Tabs } from 'antd'
 import { api } from '../../../shared/api'
 import { measurementLabels } from '../../installations/api/installationHardware'
 import { DataTable } from '../../../shared/ui'
-import FirmwareDriverField from './FirmwareDriverField'
 
 const imports = '/api/admin/inventory/imports'
 const money = amount => amount == null ? '—' : BigInt(amount).toLocaleString('vi-VN') + ' ₫'
@@ -14,7 +13,6 @@ const sheets = [
     { key: 'image', header: 'Ảnh trong tệp', render: image => image
       ? <img alt="Ảnh sản phẩm" width="56" height="56" style={{ objectFit: 'contain' }} src={`data:${image.contentType};base64,${image.dataBase64}`} /> : '—' },
     { key: 'deploymentRole', header: 'Loại thiết bị' }, { key: 'driverCode', header: 'Mã trình điều khiển' }, { key: 'boardProfile', header: 'Cấu hình bo mạch' },
-    { key: 'firmwareDriverId', header: 'Mã định danh trình điều khiển', render: value => value ?? '—' },
     { key: 'measurements', header: 'Chức năng đo', render: measurements => measurements.map(code => measurementLabels[code] ?? code).join(' · ') || '—' },
     { key: 'description', header: 'Mô tả' }, { key: 'technicalSpecifications', header: 'Thông số kỹ thuật' }] },
   { name: 'Nhap_Kho', key: 'serials', columns: [
@@ -58,7 +56,6 @@ export default function InventoryWorkbookImport({ run, busy, onImported, onSaved
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState(null)
   const [result, setResult] = useState(null)
-  const [firmwareDriverId, setFirmwareDriverId] = useState(0)
   const upload = confirm => run(async () => {
     const body = new FormData()
     body.append('file', file)
@@ -86,10 +83,7 @@ export default function InventoryWorkbookImport({ run, busy, onImported, onSaved
 
   return <div className="management-form inventory-workbook-form">
     <button type="button" className="app-ui-button" disabled={busy} onClick={download}>Tải Excel mẫu</button>
-    <details><summary>Tra cứu trình điều khiển phần mềm nhúng cho Excel</summary>
-      <FirmwareDriverField value={firmwareDriverId} onChange={setFirmwareDriverId} disabled={busy} />
-      <p>Điền ID đã chọn vào cột K — FirmwareDriverId của sheet San_Pham cho SKU cảm biến. Để trống để kế thừa SKU đã có. DriverCode lắp đặt vẫn là lựa chọn riêng.</p>
-    </details>
+    <p>Với cảm biến, chọn DriverCode ở cột F của San_Pham. Cột G tự điền chức năng đo tương ứng.</p>
     <p>Cột D (Hình ảnh) của San_Pham không bắt buộc. Chèn một ảnh PNG hoặc JPEG dạng “Đặt trên ô”, góc trên trái trong cột D cùng dòng SKU. Để trống để giữ ảnh hiện có.</p>
     <p>Với SKU đã có, chỉ điền Nhap_Kho. Mỗi dòng gồm SKU, mã lô, số lượng, đơn giá và ngày nhập. Các dòng cùng ngày tạo một phiếu. Với SKU mới, điền thêm San_Pham và khai báo danh mục mới ở Danh_Muc nếu cần. Tối đa 500 thiết bị và 1,5 MB mỗi tệp. Mã nội bộ được cấp khi xác nhận.</p>
     <label>Tệp Excel<input type="file" accept=".xlsx" disabled={busy} onChange={event => { setFile(event.target.files[0]); setPreview(null) }} /></label>

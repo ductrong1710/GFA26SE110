@@ -157,11 +157,8 @@ export default function InventoryManagement({ stock, historyOnly = false, typeId
         </div>
       </header>
       <Link to={'/app/inventory?tab=batches&sku=' + product.id}>Xem lô hàng của SKU</Link>
-      <p>Vai trò triển khai: {product.deploymentRole ?? 'Chưa gán'} · Bo mạch: {product.sensorBoardCode ?? 'Chưa gán'} · Trình điều khiển cảm biến: {product.driverCode ?? 'Chưa gán'}</p>
+      <p>Vai trò triển khai: {product.deploymentRole ?? 'Chưa gán'} · Bo mạch: {product.sensorBoardCode ?? 'Chưa gán'} · Loại cảm biến: {product.driverCode ?? 'Chưa gán'}</p>
       <InventorySpecifications key={product.id} text={product.technicalSpecifications} />
-      <p>Trình điều khiển phần mềm nhúng của SKU: {product.firmwareDriver
-        ? `${product.firmwareDriver.driverCode} · ${product.firmwareDriver.boardType} · Phần mềm nhúng ${product.firmwareDriver.firmwareVersion} / Trình điều khiển ${product.firmwareDriver.driverVersion} · ${product.firmwareDriver.status === 'DEPRECATED' ? 'Ngừng chọn mới' : 'Đã phát hành'}`
-        : 'Chưa cấu hình'}.</p>
       <dl className="inventory-detail-stats">
         <div><dt>Tổng thiết bị</dt><dd>{product.total}</dd></div>
         <div><dt>Đang giữ</dt><dd>{product.heldQuantity ?? 0}</dd></div>

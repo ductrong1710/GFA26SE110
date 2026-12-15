@@ -7,7 +7,6 @@ import { measurementLabels, useInstallationHardware } from '../../installations/
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import CatalogProductImage from './CatalogProductImage'
 import EvidenceImages from '../../../shared/components/EvidenceImages'
-import FirmwareDriverField from './FirmwareDriverField'
 import { useInventoryCategories } from '../useInventoryCategories'
 import { InventoryCategoryField } from './InventoryCategories'
 import InventoryWorkbookImport from './InventoryWorkbookImport'
@@ -34,7 +33,7 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
   const [measurement, setMeasurement] = useState('')
   const [measurements, setMeasurements] = useState([])
   const [driverCode, setDriverCode] = useState('')
-  const [firmwareDriverId, setFirmwareDriverId] = useState(0)
+  const [role, setRole] = useState('')
   const [sensorBoardCode, setSensorBoardCode] = useState('')
   const hardware = useInstallationHardware(newType && mode === 'manual')
   const drivers = hardware.data?.drivers ?? []
@@ -80,10 +79,7 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
     if (pending.current || uncertain) return
     if (!validCount) return setError('Số lượng phải là số nguyên từ 1 đến 500.')
     if (!batch.trim()) return setError('Vui lòng nhập mã lô.')
-    if (newType && firmwareDriverId && sensorBoardCode) {
-      setError('Trình điều khiển phần mềm thiết bị chỉ áp dụng cho cảm biến, không áp dụng cho bộ thu cảm biến.')
-      return
-    }
+    if (newType && (role === 'SENSOR' || driverCode) && !driver) return setError('Chọn loại cảm biến hợp lệ trước khi nhập kho.')
     const values = new FormData(event.currentTarget)
     const entry = { sku, purchasePrice: price || null, batchCode: batch || null,
       supplier: values.get('supplier') || null, importDate: values.get('importDate') || null, note: values.get('note') || null }
@@ -91,7 +87,7 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
       categoryId: Number(values.get('categoryId')) || null, deploymentRole: values.get('role') || null,
       measurements: driver?.measurements ?? (sensorBoardCode ? [] : measurements),
       driverCode: driverCode || null, sensorBoardCode: sensorBoardCode || null,
-      firmwareDriverId: firmwareDriverId || null, technicalSpecifications: values.get('technicalSpecifications'), image: images[0] })
+      technicalSpecifications: values.get('technicalSpecifications'), image: images[0] })
     attempt.current = { requestId: receiptRequestId(), newType, entries: [entry], quantity: count }
     send()
   }
@@ -131,17 +127,23 @@ export function ImportDialog({ products, productId, locked = false, onClose, onS
           <label>Mã loại thiết bị (SKU)<input name="newSku" value={newSku} onChange={e => setNewSku(e.target.value)} required maxLength={64} /></label>
           </div>
           <InventoryCategoryField />
-          <label>Vai trò triển khai<select name="role">
+          <label>Vai trò triển khai<select name="role" value={role} onChange={event => {
+            const next = event.target.value
+            setRole(next)
+            if (next && next !== 'SENSOR') setDriverCode('')
+            if (next && next !== 'SENSOR_GATEWAY') setSensorBoardCode('')
+          }}>
             <option value="">Theo hồ sơ phần cứng hoặc chưa gán</option>
             <option value="UAV_GATEWAY">Bộ thu trên thiết bị bay</option><option value="UAV">Thiết bị bay</option>
             <option value="SENSOR">Cảm biến</option><option value="SENSOR_GATEWAY">Bộ thu dữ liệu cảm biến</option>
             <option value="OTHER">Khác</option></select></label>
           {hardware.error && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
-          <HardwareProfileField label="Trình điều khiển cảm biến" options={drivers} value={driverCode} onChange={value => { setDriverCode(value); if (value) setSensorBoardCode('') }} />
-          <HardwareProfileField label="Cấu hình bo mạch bộ thu dữ liệu cảm biến" options={boards} value={sensorBoardCode} onChange={value => { setSensorBoardCode(value); if (value) setDriverCode('') }} />
-          <FirmwareDriverField value={firmwareDriverId} onChange={setFirmwareDriverId} compatible={!sensorBoardCode} disabled={busy || uncertain} />
-          {driver && <p>Chức năng đo theo trình điều khiển: {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>}
-          {!driverCode && !sensorBoardCode && <><div className="inventory-import-measure">
+          {(!role || role === 'SENSOR') && <HardwareProfileField label="Loại cảm biến" options={drivers} value={driverCode}
+            loading={hardware.loading} disabled={!drivers.length} onChange={value => { setDriverCode(value); if (value) setSensorBoardCode('') }} />}
+          {(!role || role === 'SENSOR_GATEWAY') && <HardwareProfileField label="Cấu hình bo mạch bộ thu dữ liệu cảm biến" options={boards} value={sensorBoardCode}
+            disabled={!boards.length} onChange={value => { setSensorBoardCode(value); if (value) setDriverCode('') }} />}
+          {driver && <p>Chức năng đo · {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p>}
+          {role !== 'SENSOR' && !driverCode && !sensorBoardCode && <><div className="inventory-import-measure">
           <label>Chức năng đo<input value={measurement} maxLength={150} onChange={event => setMeasurement(event.target.value)} /></label>
           <button type="button" className="app-ui-button" disabled={!measurement.trim()} onClick={() => {
             setMeasurements(values => [...new Set([...values, measurement.trim()])]); setMeasurement('')

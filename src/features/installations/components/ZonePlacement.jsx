@@ -115,12 +115,12 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
   const catalog = useInstallationHardware(!!gateway?.positionConfirmed)
   const driver = findInstallationDriver(catalog.data?.drivers, sensor?.driverCode)
   const board = catalog.data?.boards?.find(row => row.code === gateway?.sensorBoardCode)
-  const soil = driver?.code === 'SOIL_MOISTURE' || driver?.code === 'SOIL_MOISTURE_ANALOG'
+  const compatiblePins = board?.pins.filter(pin => driver && pin.signal === driver.signal) ?? []
+  const fixedPin = compatiblePins.length === 1 ? compatiblePins[0] : null
   const occupied = new Set(wiring.filter(row => row.gatewaySerialId === gateway?.serialId &&
     row.sensorSerialId !== sensor?.serialId).map(row => row.pin))
-  const pins = board?.pins.filter(pin => driver && pin.signal === driver.signal &&
-    (!soil || pin.code === 'A0') && !occupied.has(pin.code)) ?? []
-  const pinCode = soil ? pins[0]?.code ?? '' : selectedPin
+  const pins = compatiblePins.filter(pin => !occupied.has(pin.code))
+  const pinCode = fixedPin ? pins[0]?.code ?? '' : selectedPin
   const pinReady = pins.some(pin => pin.code === pinCode)
   const entered = method === 'manual' ? !!(manual.latitude || manual.longitude) : !!gps
   const point = method === 'gps' ? adjustment ?? gps : manual.latitude.trim() && manual.longitude.trim()
@@ -311,14 +311,14 @@ function PlacementForm({ view, zone, devices, pending, setPending, path, reload,
           </div>}
           {sensor && <>
             <ApiState vietnamese {...catalog} />
-            <label>Chân kết nối<select disabled={soil || !pins.length} value={pinReady ? pinCode : ''}
+            <label>Chân kết nối<select disabled={fixedPin || !pins.length} value={pinReady ? pinCode : ''}
               onChange={event => setPinCode(event.target.value)}>
-              {(!soil || !pins.length) && <option value="">{catalog.data && !pins.length ? 'Không có chân khả dụng' : 'Chọn chân'}</option>}
+              {(!fixedPin || !pins.length) && <option value="">{catalog.data && !pins.length ? 'Không có chân khả dụng' : 'Chọn chân'}</option>}
               {pins.map(pin => <option key={pin.code} value={pin.code}>{pin.label}</option>)}
             </select></label>
             {catalog.data && !pins.length && <p role="alert">{!board ? 'Thiếu BoardProfile của Gateway. Liên hệ quản trị viên kiểm tra SKU.'
               : !driver ? 'Thiếu DriverCode tương thích. Liên hệ quản trị viên kiểm tra SKU cảm biến.'
-              : soil && occupied.has('A0') ? 'Chân A0 đã được sử dụng. Hãy chọn Gateway khác.'
+              : fixedPin ? `Chân ${fixedPin.code} đã được sử dụng. Hãy chọn Gateway khác.`
               : 'Gateway này không còn chân tương thích. Hãy chọn Gateway khác.'}</p>}
           </>}
           {boundSensor && <p>Thiết bị đã liên kết phần cứng. Dùng vị trí đã lưu để cập nhật chân nối.{' '}

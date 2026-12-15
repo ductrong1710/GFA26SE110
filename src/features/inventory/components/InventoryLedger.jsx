@@ -36,8 +36,7 @@ const catalog = names => [
   { key: 'sku', header: 'SKU' },
   { key: 'title', header: 'Tên', render: (name, row) => <Link to={'/app/inventory/' + row.id + '?tab=sku'}>{name}</Link> },
   { key: 'categoryId', header: 'Danh mục', render: id => id == null ? 'Chưa phân loại' : names.get(id) ?? '—' },
-  { key: 'driverCode', header: 'Driver cảm biến' }, { key: 'sensorBoardCode', header: 'Board' },
-  { key: 'firmwareDriver', header: 'Phần mềm nhúng', render: driver => driver?.displayName ?? 'Chưa gán' },
+  { key: 'driverCode', header: 'Loại cảm biến' }, { key: 'sensorBoardCode', header: 'Board' },
   { key: 'availableQuantity', header: 'Khả dụng' },
 ]
 

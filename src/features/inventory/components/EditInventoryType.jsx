@@ -5,7 +5,6 @@ import Icon from '../../../shared/components/Icon'
 import ManagementDialog from '../../../shared/components/ManagementDialog'
 import CatalogProductImage from './CatalogProductImage'
 import { InventoryCategoryField } from './InventoryCategories'
-import FirmwareDriverField from './FirmwareDriverField'
 import { root, measurementsList } from '../utils/inventoryCatalog.js'
 import { HardwareProfileField } from './HardwareProfileField.jsx'
 
@@ -16,7 +15,6 @@ export function EditInventoryType({ product, onClose, onSaved }) {
   const [title, setTitle] = useState(product.title)
   const [deploymentRole, setDeploymentRole] = useState(product.deploymentRole ?? '')
   const [driverCode, setDriverCode] = useState(product.driverCode ?? '')
-  const [firmwareDriverId, setFirmwareDriverId] = useState(product.firmwareDriverId ?? 0)
   const [sensorBoardCode, setSensorBoardCode] = useState(product.sensorBoardCode ?? '')
   const hardware = useInstallationHardware()
   const drivers = hardware.data?.drivers ?? []
@@ -51,10 +49,7 @@ export function EditInventoryType({ product, onClose, onSaved }) {
   async function save(event) {
     event.preventDefault()
     if (pending.current || !title.trim()) return
-    if (firmwareDriverId && deploymentRole !== 'SENSOR') {
-      setError('Bỏ liên kết trình điều khiển phần mềm thiết bị trước khi đổi sang loại khác.')
-      return
-    }
+    if (deploymentRole === 'SENSOR' && !driver) return setError('Chọn loại cảm biến hợp lệ trước khi lưu.')
     const fields = new FormData(event.currentTarget)
     pending.current = true
     setSaving(true)
@@ -78,7 +73,6 @@ export function EditInventoryType({ product, onClose, onSaved }) {
         deploymentRole,
         driverCode: deploymentRole === 'SENSOR' ? driverCode : '',
         sensorBoardCode: deploymentRole === 'SENSOR_GATEWAY' ? sensorBoardCode : '',
-        firmwareDriverId,
         image,
       })
       onSaved()
@@ -131,11 +125,10 @@ export function EditInventoryType({ product, onClose, onSaved }) {
           <option value="OTHER">Thiết bị khác</option>
         </select></label>
         {hardware.error && ['SENSOR', 'SENSOR_GATEWAY'].includes(deploymentRole) && <p role="alert">Chưa tải được catalog phần cứng. <button type="button" onClick={hardware.reload}>Thử lại</button></p>}
-        {deploymentRole === 'SENSOR' && <HardwareProfileField label="Trình điều khiển cảm biến" options={drivers} value={driverCode} onChange={setDriverCode} disabled={saving || !drivers.length} />}
+        {deploymentRole === 'SENSOR' && <HardwareProfileField label="Loại cảm biến" options={drivers} value={driverCode}
+          onChange={setDriverCode} loading={hardware.loading} disabled={saving || !drivers.length} />}
         {deploymentRole === 'SENSOR_GATEWAY' && <HardwareProfileField label="Cấu hình bo mạch bộ thu dữ liệu cảm biến" options={boards} value={sensorBoardCode} onChange={setSensorBoardCode} disabled={saving || !boards.length} />}
-        {(deploymentRole === 'SENSOR' || firmwareDriverId > 0) && <FirmwareDriverField value={firmwareDriverId}
-          current={product.firmwareDriver} onChange={setFirmwareDriverId} compatible={deploymentRole === 'SENSOR'} disabled={saving} />}
-        {deploymentRole === 'SENSOR' && driverCode ? <p>Chức năng đo theo trình điều khiển: {(driver?.measurements ?? measurementsList(product.measurementsJson)).map(code => measurementLabels[code] ?? code).join(' · ')}</p> :
+        {deploymentRole === 'SENSOR' ? driver && <p>Chức năng đo · {driver.measurements.map(code => measurementLabels[code] ?? code).join(' · ')}</p> :
           <label>Chức năng đo<textarea name="measurements" rows={4} defaultValue={measurementsList(product.measurementsJson).join('; ')}
             placeholder="Ví dụ: Nhiệt độ không khí; Độ ẩm không khí" disabled={saving} /></label>}
         <label>Thông số kỹ thuật<textarea name="technicalSpecifications" rows={4} maxLength={2000}
