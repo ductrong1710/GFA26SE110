@@ -17,12 +17,12 @@ export const alertView = x => ({ ...x, title: alertTypeLabels[x.alertType] ?? 'C
 export const nullableNumber = value => value === '' || value === undefined || value === null ? null : Number(value)
 export function equipmentRequest(kind, values) {
   const date = value => !value ? null : /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00+07:00`).toISOString() : value
-  const common = { name: values.name, status: values.status || 'OFFLINE', batteryPercent: nullableNumber(values.batteryPercent), lastSeenAt: values.lastSeenAt || null,
+  const common = { ...(values.inventoryDeviceId ? { inventoryDeviceId: values.inventoryDeviceId } : {}), name: values.name, status: values.status || 'OFFLINE', batteryPercent: nullableNumber(values.batteryPercent), lastSeenAt: values.lastSeenAt || null,
     serialNumber: values.serialNumber?.trim() || null, manufacturer: values.manufacturer?.trim() || null,
     commissionedAt: date(values.commissionedAt), warrantyUntil: date(values.warrantyUntil), warrantyNotes: values.warrantyNotes?.trim() || null }
   if (kind === 'sensor') return { ...common, zoneId: Number(values.zoneId), deviceCode: values.deviceCode, latitude: nullableNumber(values.latitude), longitude: nullableNumber(values.longitude), localX: nullableNumber(values.localX), localY: nullableNumber(values.localY) }
   if (kind === 'uav') return { ...common, code: values.code, model: values.model || null }
-  return { ...common, code: values.code, gatewayType: values.gatewayType, uavId: values.gatewayType === UAV_GATEWAY ? nullableNumber(values.uavId) : null, firmwareVersion: values.softwareVersion || null }
+  return { ...common, ...(values.inventoryDeviceId ? { hardwareModel: values.hardwareModel?.trim() || null } : {}), code: values.code, gatewayType: values.gatewayType, uavId: values.gatewayType === UAV_GATEWAY ? nullableNumber(values.uavId) : null, firmwareVersion: values.softwareVersion || null }
 }
 export function missionRequest(plan, uav) {
   const executionMode = plan.executionMode ?? 'UAV_FLIGHT'

@@ -6,7 +6,8 @@ function initial(rows) {
 }
 
 export default function FarmDeviceLink({ view, pending, change, onFault }) {
-  const devices = view.devices.filter(d => d.equipmentScope === 'FARM' && d.lineId != null)
+  const devices = view.devices.filter(d => d.equipmentScope === 'FARM' && d.zoneId == null &&
+    d.lineId != null && !view.faults?.some(fault => fault.serialId === d.serialId))
   const aircraft = devices.filter(d => d.deploymentRole === 'UAV')
   const receivers = devices.filter(d => d.deploymentRole === 'UAV_GATEWAY')
   const [uavId, selectUav] = useState(() => initial(aircraft))
@@ -19,7 +20,7 @@ export default function FarmDeviceLink({ view, pending, change, onFault }) {
       <PlacementDeviceSelect required title={title} devices={rows} value={device?.serialId}
         onChange={select} disabled={pending} /> :
       <><span>{title}</span><strong>{device?.serial ?? 'Chưa được cấp phát'}</strong></>}
-    {device && <small>{device.name}</small>}
+    {device && <small>{device.name}{device.sku && ' · SKU ' + device.sku}</small>}
     {device && onFault && <button type="button" className="app-ui-button" disabled={pending}
       aria-label={'Báo lỗi ' + device.serial} onClick={() => onFault(device)}>Báo lỗi</button>}
   </div>

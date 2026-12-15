@@ -37,6 +37,19 @@ it('links only the issued pair without takeoff coordinates or IoT registration',
     { uavSerialId: 6, uavGatewaySerialId: 7, confirmFarm: true }, 'PUT')
 })
 
+it('excludes faulty and out-of-scope receivers before selecting a unique replacement', () => {
+  const view = farmLinkView()
+  view.faults = [{ serialId: 7 }]
+  view.devices.push({ ...view.devices[1], serialId: 9, serial: 'PI-2', sku: 'PI-SKU', name: 'Station' },
+    { ...view.devices[1], serialId: 10, zoneId: 1 })
+  const change = vi.fn()
+  render(<FarmDeviceLink view={view} change={change} />)
+  expect(screen.getByText('Station · SKU PI-SKU')).toBeTruthy()
+  fireEvent.click(screen.getByText('Xác nhận liên kết'))
+  expect(change).toHaveBeenCalledWith('/connections/assign-uav',
+    { uavSerialId: 6, uavGatewaySerialId: 9, confirmFarm: true }, 'PUT')
+})
+
 it('requires a choice for multiple primary receivers and excludes spares', () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   const view = farmLinkView()

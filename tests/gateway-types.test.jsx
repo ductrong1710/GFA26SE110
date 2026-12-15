@@ -27,21 +27,31 @@ function form(record, onSave) {
     onClose={() => {}} onSave={values => onSave(equipmentRequest('gateway', values))} />)
 }
 
-it('requires a choice, clears only the UAV on type change and serializes an empty battery as null', async () => {
+it('requires inventory selection, clears device details and UAV on type change and serializes an empty battery as null', async () => {
   const save = vi.fn()
+  vi.spyOn(api, 'get').mockImplementation(async (path, { deploymentRole }) => {
+    expect(path).toBe('/api/admin/inventory/registration-candidates')
+    return { items: [{ inventoryDeviceId: deploymentRole === 'UAV_GATEWAY' ? 10 : 22, deviceCode: 'SN-' + deploymentRole,
+      sku: 'SKU', title: 'Station', deploymentRole, importDate: '2026-01-12' }], pagination: { totalItems: 1, totalPages: 1 } }
+  })
   form(null, save)
   expect(screen.getByLabelText('Loại bộ thu dữ liệu').validity.valueMissing).toBe(true)
   edit('Loại bộ thu dữ liệu', 'UAV_GATEWAY')
-  edit('Mã thiết bị', 'GW-NEW')
+  await screen.findByLabelText('Mã giao tiếp IoT')
+  edit('Mã giao tiếp IoT', 'GW-OLD')
   edit('Tên', 'Orchard gateway')
   edit('Thiết bị bay được gán', '5')
   edit('Loại bộ thu dữ liệu', 'SENSOR_GATEWAY')
   expect(screen.queryByLabelText('Thiết bị bay được gán')).toBeNull()
   edit('Loại bộ thu dữ liệu', 'UAV_GATEWAY')
-  expect(screen.getByLabelText('Thiết bị bay được gán').value).toBe('')
+  expect((await screen.findByLabelText('Thiết bị bay được gán')).value).toBe('')
   edit('Loại bộ thu dữ liệu', 'SENSOR_GATEWAY')
+  expect((await screen.findByLabelText('Mã giao tiếp IoT')).value).toBe('')
+  expect(screen.getByLabelText('Tên').value).toBe('Station')
+  edit('Mã giao tiếp IoT', 'GW-NEW')
+  edit('Tên', 'Orchard gateway')
   fireEvent.click(screen.getByRole('button', { name: 'Lưu' }))
-  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ code: 'GW-NEW', name: 'Orchard gateway', gatewayType: 'SENSOR_GATEWAY', uavId: null, batteryPercent: null })))
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ inventoryDeviceId: 22, serialNumber: 'SN-SENSOR_GATEWAY', code: 'GW-NEW', name: 'Orchard gateway', gatewayType: 'SENSOR_GATEWAY', uavId: null, batteryPercent: null })))
   expect(equipmentRequest('gateway', { gatewayType: 'SENSOR_GATEWAY', uavId: 5 }).uavId).toBeNull()
 })
 
