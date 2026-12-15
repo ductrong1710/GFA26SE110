@@ -13,7 +13,7 @@ concurrency:
 
 env:
   # Paired Backend revision for the MF01 browser suites.
-  MF01_BACKEND_SHA: 8ad12832aa222dcc39116c1452a0df40a52ecbaf
+  MF01_BACKEND_SHA: 7799cd6533166a560d3b4c86a9b6ac389da342a9
   MF01_FRONTEND_SHA: ${{ github.event.pull_request.head.sha }}
 
 jobs:
@@ -74,9 +74,20 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $pg = Get-ChildItem 'C:/Program Files/PostgreSQL' -Directory |
-            Sort-Object { [version]$_.Name } -Descending |
-            ForEach-Object { Join-Path $_.FullName 'bin' } |
-            Where-Object { Test-Path (Join-Path $_ 'initdb.exe') } |
+            ForEach-Object {
+              $name = $_.Name
+              if ($name -match '^[0-9]+$') { $name += '.0' }
+              $version = $null
+              if ($name -match '^[0-9]+(\.[0-9]+){1,3}$' -and [version]::TryParse($name, [ref]$version)) {
+                $bin = Join-Path $_.FullName 'bin'
+                if ((Test-Path -LiteralPath (Join-Path $bin 'initdb.exe') -PathType Leaf) -and
+                    (Test-Path -LiteralPath (Join-Path $bin 'pg_ctl.exe') -PathType Leaf)) {
+                  [pscustomobject]@{ Version = $version; Bin = $bin }
+                }
+              }
+            } |
+            Sort-Object Version -Descending |
+            Select-Object -ExpandProperty Bin |
             Select-Object -First 1
           if (!$pg) { throw 'The Windows runner must provide native PostgreSQL binaries.' }
           "POSTGRES_BIN=$pg" >> $env:GITHUB_ENV
@@ -200,7 +211,20 @@ jobs:
         working-directory: FrontEnd
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          retry_install() {
+            local attempt
+            for attempt in 1 2 3; do
+              if "$@"; then return 0; fi
+              if [ "$attempt" -eq 3 ]; then return 1; fi
+              echo "::warning::Playwright installation attempt $attempt failed, retrying"
+              sleep $((attempt * 10))
+            done
+          }
+          # Avoid refreshing unrelated APT repositories when the runner already has all libraries.
+          if ! npx --no-install playwright install-deps chromium --dry-run; then
+            retry_install npx --no-install playwright install-deps chromium
+          fi
+          retry_install npx --no-install playwright install chromium
           echo "E2E_BROWSER_EXECUTABLE=$(node --input-type=module -e "import { chromium } from '@playwright/test'; console.log(chromium.executablePath())")" >> "$GITHUB_ENV"
       - name: Locate PostgreSQL client for SQL-assisted paid fixtures
         shell: bash
