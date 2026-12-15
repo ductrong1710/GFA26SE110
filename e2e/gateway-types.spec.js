@@ -42,12 +42,34 @@ test('admin registers both gateway types and edits a fixed collector without a U
     await page.setViewportSize({ width, height: 900 })
     if (type === 'SENSOR_GATEWAY') {
       const picker = form.getByRole('combobox', { name: 'Chọn thiết bị từ kho' })
-      await picker.fill('unmatched-test-serial')
+      const search = async term => {
+        if (await picker.getAttribute('aria-expanded') !== 'true') await picker.press('ArrowDown')
+        await expect(picker).toHaveAttribute('aria-expanded', 'true')
+        const pending = page.waitForResponse(response => {
+          const url = new URL(response.url())
+          return response.request().method() === 'GET' && url.pathname === '/api/admin/inventory/registration-candidates' &&
+            url.searchParams.get('deploymentRole') === type && url.searchParams.get('search') === term &&
+            url.searchParams.get('page') === '1'
+        })
+        await picker.fill(term)
+        const response = await pending
+        expect(response.ok(), await response.text()).toBe(true)
+        const result = await response.json()
+        expect(result.success).toBe(true)
+        return result.data
+      }
+      expect(await search('unmatched-test-serial')).toEqual([])
       await expect(form.getByRole('status')).toHaveText('Không có thiết bị chưa đăng ký phù hợp.')
-      await picker.fill('BROWSERLOT-0002')
-      const option = page.locator('.ant-select-item-option-content').filter({ hasText: 'BROWSERLOT-0002' })
+      const serial = 'BROWSER-SENSOR-GATEWAY-BROWSERLOT-0002'
+      expect(await search('BROWSERLOT-0002')).toEqual([expect.objectContaining({
+        deviceCode: serial, deploymentRole: type, boardProfile: 'NODEMCU_V2_ESP12E',
+      })])
+      await expect(picker).toHaveAttribute('aria-expanded', 'true')
+      const option = form.getByRole('listbox').getByRole('option', { name: new RegExp('^' + serial + '(?:\\s|$)') })
+      await expect(option).toBeVisible({ timeout: 15000 })
       await option.click()
       await expect(option).toBeHidden()
+      await expect(form.getByText('Sê-ri kho ' + serial + ' · Trong kho', { exact: true })).toBeVisible()
       await expect(form.getByText('Bo mạch NODEMCU_V2_ESP12E')).toBeVisible()
     }
     await expect(form.getByLabel('Tên', { exact: true })).toHaveValue('Station ' + type)
