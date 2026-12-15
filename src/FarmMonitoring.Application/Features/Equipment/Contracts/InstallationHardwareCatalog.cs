@@ -41,8 +41,13 @@ public static class InstallationHardwareCatalog
         Options.Drivers.SingleOrDefault(x => x.Code == CanonicalDriverCode(code));
     public static InstallationSensorBoard? Board(string? code) => Options.Boards.SingleOrDefault(x => x.Code == code);
 
+    public static string? DefaultBoard(string? role, string? boardCode) =>
+        role == "SENSOR_GATEWAY" && string.IsNullOrWhiteSpace(boardCode) ? NodeMcu : boardCode;
+
     public static void ValidateSku(string? role, string? driverCode, string? boardCode)
     {
+        if (role == "SENSOR" && Driver(driverCode) is null)
+            throw new ValidationException("Chọn loại cảm biến hợp lệ cho SKU.");
         if (driverCode is not null && (role != "SENSOR" || Driver(driverCode) is null))
             throw new ValidationException("Driver chỉ hợp lệ với SKU cảm biến và phải có trong catalog.");
         if (boardCode is not null && (role != "SENSOR_GATEWAY" || Board(boardCode) is null))

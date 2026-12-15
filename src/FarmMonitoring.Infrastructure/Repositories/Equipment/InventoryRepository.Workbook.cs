@@ -52,7 +52,8 @@ public sealed partial class InventoryRepository
             var created = new InventoryDeviceType
             {
                 Sku = row.Sku, Title = row.Title, Category = category, Description = row.Description,
-                DeploymentRole = row.DeploymentRole, DriverCode = row.DriverCode, SensorBoardCode = row.BoardProfile,
+                DeploymentRole = row.DeploymentRole, DriverCode = row.DriverCode,
+                SensorBoardCode = InstallationHardwareCatalog.DefaultBoard(row.DeploymentRole, row.BoardProfile),
                 FirmwareDriverId = row.FirmwareDriverId,
                 MeasurementsJson = JsonSerializer.Serialize(MeasurementsFor(row)),
                 TechnicalSpecifications = NormalizeSpecifications(row.TechnicalSpecifications),
@@ -209,11 +210,13 @@ public sealed partial class InventoryRepository
             Issue("Loại thiết bị", "Loại thiết bị không hợp lệ hoặc khác SKU hiện tại.");
         if (row.DeploymentRole == "SENSOR" ? InstallationHardwareCatalog.Driver(row.DriverCode) is null : row.DriverCode is not null)
             Issue("DriverCode", "Cảm biến cần driver trong catalog. Các loại khác để trống.");
-        if (row.DeploymentRole == "SENSOR_GATEWAY" ? InstallationHardwareCatalog.Board(row.BoardProfile) is null : row.BoardProfile is not null)
-            Issue("BoardProfile", "Sensor Gateway cần profile board trong catalog. Các loại khác để trống.");
+        var board = InstallationHardwareCatalog.DefaultBoard(row.DeploymentRole, row.BoardProfile);
+        if (board is not null && (row.DeploymentRole != "SENSOR_GATEWAY" || InstallationHardwareCatalog.Board(board) is null))
+            Issue("BoardProfile", "Cấu hình bo mạch trong tệp cũ không hợp lệ.");
         if (current is not null && InstallationHardwareCatalog.CanonicalDriverCode(current.DriverCode) != row.DriverCode)
             Issue("DriverCode", "Driver khác SKU hiện tại.");
-        if (current is not null && current.SensorBoardCode != row.BoardProfile) Issue("BoardProfile", "Profile board khác SKU hiện tại.");
+        if (current is not null && InstallationHardwareCatalog.DefaultBoard(current.DeploymentRole, current.SensorBoardCode) != board)
+            Issue("BoardProfile", "Profile board khác SKU hiện tại.");
         if (row.Measurements is { } raw && !NormalizeMeasurements(raw).SequenceEqual(MeasurementsFor(row), StringComparer.OrdinalIgnoreCase))
             Issue("Chức năng đo", "Chức năng đo cảm biến phải khớp driver.");
         if (row.Measurements is { } measurements && (measurements.Length > 30 || measurements.Any(x => x.Trim().Length > 150)))

@@ -77,7 +77,7 @@ Nếu thiếu cả quantity và serials, API vẫn nhận đúng một mã tay n
 
 ### Nhập kho bằng workbook
 
-Mẫu một sheet được thay bằng `Danh_Muc`, `San_Pham` và `Nhap_Kho_Serial` cho Admin. Danh mục liên kết SKU, còn mã phiếu nhóm các serial có cùng ngày nhập. Serial nhập hợp lệ vào `Available`. Giá nhập ghi trên từng serial và độc lập với giá thuê công khai. Phép đo của SKU cảm biến lấy từ DriverCode trong catalog, Sensor Gateway cần BoardProfile hợp lệ. Dòng tham chiếu SKU tồn tại không đổi driver, BoardProfile, phép đo hay các thuộc tính đã xác nhận của SKU.
+Mẫu một sheet được thay bằng `Danh_Muc`, `San_Pham` và `Nhap_Kho_Serial` cho Admin. Danh mục liên kết SKU, còn mã phiếu nhóm các serial có cùng ngày nhập. Serial nhập hợp lệ vào `Available`. Giá nhập ghi trên từng serial và độc lập với giá thuê công khai. Phép đo của SKU cảm biến lấy từ DriverCode trong catalog, DriverCode là bắt buộc với cảm biến. Backend mặc định BoardProfile ESP8266 cho Sensor Gateway. Dòng tham chiếu SKU tồn tại không đổi driver, BoardProfile, phép đo hay các thuộc tính đã xác nhận của SKU.
 
 Xem trước không ghi dữ liệu. Lỗi phải ghi tên sheet, dòng và cột. Khi xác nhận, Backend đọc lại workbook, khóa các SKU liên quan, kiểm tra trùng và lưu toàn bộ danh mục, SKU, phiếu, serial cùng biến động kho trong một giao dịch. Tệp giống hệt một lần nhập thành công trả lại các phiếu cũ. Mọi xung đột với danh mục, SKU hoặc serial đã tồn tại cần xử lý trước khi xác nhận.
 

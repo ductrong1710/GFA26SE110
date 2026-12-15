@@ -171,7 +171,8 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         var image = request.Image is null ? null : EvidenceImages.Decode([request.Image]).Single();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockFirmwareCatalogAsync(ct);
-        if (request.DriverCode is not null || request.SensorBoardCode is not null) await FlightReservation.LockAsync(db, ct);
+        if (request.DriverCode is not null || request.SensorBoardCode is not null || request.DeploymentRole is not null)
+            await FlightReservation.LockAsync(db, ct);
         await RentalStock.LockTypesAsync(db, [id], ct);
         var type = await db.Set<InventoryDeviceType>().FindAsync([id], ct)
             ?? throw new NotFoundException("Không tìm thấy loại thiết bị trong kho.");
@@ -192,6 +193,7 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
         if (request.DriverCode is not null)
             type.DriverCode = InstallationHardwareCatalog.CanonicalDriverCode(CatalogCode(request.DriverCode));
         if (request.SensorBoardCode is not null) type.SensorBoardCode = CatalogCode(request.SensorBoardCode);
+        type.SensorBoardCode = InstallationHardwareCatalog.DefaultBoard(type.DeploymentRole, type.SensorBoardCode);
         InstallationHardwareCatalog.ValidateSku(type.DeploymentRole, type.DriverCode, type.SensorBoardCode);
         var firmwareId = request.FirmwareDriverId == 0 ? null : request.FirmwareDriverId ?? type.FirmwareDriverId;
         if (request.FirmwareDriverId < 0 || firmwareId.HasValue && type.DeploymentRole != "SENSOR")
@@ -398,7 +400,8 @@ public sealed partial class InventoryRepository(AppDbContext db, TimeProvider cl
             var image = group.First().Image is { } photo ? EvidenceImages.Decode([photo]).Single() : null;
             var driverCode = group.Select(x => InstallationHardwareCatalog.CanonicalDriverCode(CatalogCode(x.DriverCode)))
                 .OfType<string>().FirstOrDefault();
-            var boardCode = group.Select(x => CatalogCode(x.SensorBoardCode)).OfType<string>().FirstOrDefault();
+            var boardCode = InstallationHardwareCatalog.DefaultBoard(metadata.DeploymentRole,
+                group.Select(x => CatalogCode(x.SensorBoardCode)).OfType<string>().FirstOrDefault());
             var firmwareId = group.Select(x => x.FirmwareDriverId).FirstOrDefault(x => x > 0);
             var type = new InventoryDeviceType { Sku = group.Key, Title = group.First(x => !string.IsNullOrWhiteSpace(x.Title)).Title!.Trim().Normalize(),
                 DriverCode = driverCode, SensorBoardCode = boardCode, FirmwareDriverId = firmwareId,

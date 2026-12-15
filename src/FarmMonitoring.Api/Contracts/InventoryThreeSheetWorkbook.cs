@@ -22,14 +22,14 @@ internal static class InventoryThreeSheetWorkbook
     {
         using var workbook = new XLWorkbook();
         var categories = AddSheet(workbook, Categories, CategoryHeaders);
-        // Keep accepting the old optional firmware ID column on previously issued workbooks.
-        var products = AddSheet(workbook, Products, ProductHeaders[..^1]);
+        // Previously issued workbooks may still include board and firmware columns.
+        var products = AddSheet(workbook, Products, ProductHeaders[..^2]);
         var serials = AddSheet(workbook, Serials, SerialHeaders);
         categories.Cell("A1").CreateComment().AddText("Tạo mỗi danh mục một dòng. Ví dụ mã CAM-BIEN, tên Cảm biến.");
         products.Cell("A1").CreateComment().AddText("Mỗi SKU một dòng. Ví dụ DHT11-01 thuộc CAM-BIEN. SKU có sẵn có thể nhập thẳng ở Nhap_Kho.");
         products.Cell("D1").CreateComment().AddText("Không bắt buộc. Chèn một ảnh PNG hoặc JPEG dạng Đặt trên ô, góc trên trái trong cột D cùng dòng SKU. Để trống để giữ ảnh hiện có.");
         products.Cell("F1").CreateComment().AddText("Chọn mã trình điều khiển cho cảm biến. Chức năng đo được điền tự động.");
-        products.Cell("I1").CreateComment().AddText("Chọn SENSOR, SENSOR_GATEWAY, UAV, UAV_GATEWAY hoặc OTHER. SENSOR_GATEWAY cần BoardProfile.");
+        products.Cell("I1").CreateComment().AddText("Chọn SENSOR, SENSOR_GATEWAY, UAV, UAV_GATEWAY hoặc OTHER. Chỉ SENSOR cần chọn DriverCode ở cột F.");
         serials.Cell("A1").CreateComment().AddText("Mỗi dòng một SKU và mã lô. Tối đa 500 thiết bị mỗi tệp. Hệ thống tự cấp serial khi xác nhận.");
         serials.Cell("E1").CreateComment().AddText("Ngày nhập dạng yyyy-MM-dd. Các dòng cùng ngày tạo một phiếu.");
         serials.Column(5).Style.NumberFormat.Format = "yyyy-mm-dd";
@@ -39,7 +39,6 @@ internal static class InventoryThreeSheetWorkbook
 
         var options = InstallationHardwareCatalog.Options;
         CatalogList(workbook, products, 12, "InventoryDrivers", options.Drivers.Select(x => x.Code), 6);
-        CatalogList(workbook, products, 13, "InventoryBoards", options.Boards.Select(x => x.Code), 10);
         CatalogList(workbook, products, 14, "InventoryRoles", ["SENSOR", "SENSOR_GATEWAY", "UAV", "UAV_GATEWAY", "OTHER"], 9);
         for (var index = 0; index < options.Drivers.Count; index++)
         {
@@ -198,7 +197,7 @@ internal static class InventoryThreeSheetWorkbook
         }
         var range = sheet.Range(1, 1, MaxRows + 1, headers.Length);
         if (headers == ProductHeaders && sheet.Cell(1, headers.Length).IsEmpty())
-            headers = headers[..^1];
+            headers = sheet.Cell(1, headers.Length - 1).IsEmpty() ? headers[..^2] : headers[..^1];
         if (!Enumerable.Range(1, headers.Length).Select(index => Value(sheet.Cell(1, index))).SequenceEqual(headers))
         {
             issues.Add(new(name, 1, "Tiêu đề", "Tên hoặc thứ tự cột không khớp tệp mẫu."));

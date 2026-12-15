@@ -277,7 +277,7 @@ public sealed class InventoryApiTests(ApiFactory factory)
             var products = book.Worksheet("San_Pham");
             Assert.Equal("Hình ảnh", products.Cell("D1").GetString());
             Assert.Contains("InventoryDrivers", products.Cell("F2").GetDataValidation().Value);
-            Assert.Contains("InventoryBoards", products.Cell("J2").GetDataValidation().Value);
+            Assert.True(products.Cell("J1").IsEmpty());
             using var image = new MemoryStream(Convert.FromBase64String(Png));
             products.AddPicture(image).MoveTo(products.Cell("D2"));
         });
@@ -409,7 +409,7 @@ public sealed class InventoryApiTests(ApiFactory factory)
         using var workbook = new XLWorkbook(new MemoryStream(template));
         Assert.Equal(new[] { "Danh_Muc", "San_Pham", "Nhap_Kho" }, workbook.Worksheets.Select(x => x.Name));
         Assert.NotNull(workbook.DefinedNames.SingleOrDefault(x => x.Name == "InventoryDrivers"));
-        Assert.NotNull(workbook.DefinedNames.SingleOrDefault(x => x.Name == "InventoryBoards"));
+        Assert.DoesNotContain(workbook.DefinedNames, x => x.Name == "InventoryBoards");
         Assert.Equal("@", workbook.Worksheet("Nhap_Kho").Cell("B2").Style.NumberFormat.Format);
         Product(workbook, 3, sku.ToUpperInvariant(), "Monitor", null, "OTHER", specifications: "Dải đo kiểm thử");
         workbook.Worksheet("San_Pham").Cell("G3").Value = "Độ pH đất; Nhiệt độ đất";
