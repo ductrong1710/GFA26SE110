@@ -56,7 +56,9 @@ void NodeApp::update() {
     api_.handleClient();
     wifi_.update();
     const uint32_t now = millis();
-    if (configuration_.ready() && now - lastDhtLog_ >= Config::DHT_LOG_INTERVAL_MS) {
+    // The DHT library caches a read for 2 s. A debug read must not supply
+    // the next schema-v2 record with values acquired before its timestamp.
+    if (configuration_.ready() && !configuration_.dynamic() && now - lastDhtLog_ >= Config::DHT_LOG_INTERVAL_MS) {
         lastDhtLog_ = now;
         sensors_.logDhtReading();
         sensors_.logSoilReading();
@@ -66,6 +68,7 @@ void NodeApp::update() {
         lastSample_ = now;
         Measurement record;
         if (!configuration_.sample(record)) { gateway_.update(); yield(); return; }
+        if (configuration_.dynamic()) lastSample_ = millis();
         record.uptimeMs = now;
         time_.update(now);
         record.timeSynced = time_.synced();

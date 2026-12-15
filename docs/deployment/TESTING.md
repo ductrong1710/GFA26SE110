@@ -190,3 +190,26 @@ Expected failure/configuration messages include:
 - Choose real light/pH/water-level/battery hardware before adding their drivers.
 - Select sampling interval/storage capacity for the required UAV revisit interval.
 - Verify gateway clock availability, clock drift and future handling of unsynchronized readings.
+
+## MF01 ground commissioning with a pending queue
+
+Use the physical build and an isolated commissioning job. The authenticated
+GET /api/node/info response includes sequenceCursor. Record this value after
+RUNNING. Wait for the configured sampling interval, then use the existing
+GET /api/node/data?limit=10&afterSequence=N with that unsigned decimal cursor.
+The response echoes afterSequence and returns only pending records with larger
+sequences. Gaps across reboots are normal. Without the optional parameter the
+oldest pending page is unchanged. Reading never acknowledges any record.
+
+Check the applied configuration ID, version and hash, DHT11 serial and paired
+temperature/humidity, and soil serial, A0 mapping and calibration. Schema v2
+uses the scheduled sampler without independent diagnostic reads that could
+prime the DHT cache. A failed sensor reports SENSOR_ERROR with a null value.
+Confirm old records survive while the Pi acknowledges only a new saved record.
+Never erase LittleFS or reset the sequence to prepare a test.
+
+For host validation, build the driver_api_test, queue_test and provisioning_api_test
+targets with tests/run_host.py and run tests/pi_provisioning_interop.py --pi-root
+../RaspberryPi against the paired worker. The host adapter uses electrical stubs,
+in-memory flash and a simulated Backend. Real wiring, ADC calibration, storage
+durability and RF behavior require a separate lab check.

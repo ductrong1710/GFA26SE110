@@ -127,6 +127,9 @@ SaveResult MeasurementQueue::append(Measurement& record) {
     if (!writeFrame(store_,path,recordDoc_,frame_)) { healthy_ = false; return SaveResult::Error; }
     pending_[count_++] = record.sequence; full_ = false; return SaveResult::Saved;
 }
+size_t MeasurementQueue::firstAfter(uint32_t sequence) const {
+    return std::upper_bound(pending_, pending_ + count_, sequence) - pending_;
+}
 bool MeasurementQueue::readAt(size_t index, Measurement& record) {
     if (!healthy_ || index >= count_) return false;
     char path[32]; pathFor(pending_[index],false,path,sizeof(path));

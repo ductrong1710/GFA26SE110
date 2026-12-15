@@ -16,6 +16,7 @@ public:
     ProvisioningResult apply(const std::string& envelope);
     ProvisioningResult current() const { return current_; }
     bool ready() const { return ready_; }
+    bool dynamic() const { return settings_.dynamic; }
     uint32_t interval() const { return settings_.interval; }
     bool sample(Measurement& record);
     static bool decode(const std::string& envelope, JsonDocument& doc);

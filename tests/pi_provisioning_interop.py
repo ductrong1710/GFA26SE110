@@ -4,6 +4,8 @@ Run after tests/run_host.py: python tests/pi_provisioning_interop.py --pi-root /
 Only test fixture credentials and temporary SQLite are used. No physical interfaces.
 """
 import argparse
+from copy import deepcopy
+from uuid import uuid4
 import hashlib
 import json
 import os
@@ -18,7 +20,10 @@ args.add_argument('--pi-root', required=True, type=Path)
 options = args.parse_args()
 sys.path.insert(0, str(options.pi_root.resolve()))
 from gateway.backend.provisioning import ProvisioningWorker, ProvisioningClient
-from gateway.backend.delivery import SyncWorker
+from gateway.backend.delivery import BackendClient, SyncWorker, encode
+from gateway.backend.catalog import CatalogWorker
+from gateway.backend.installation import InstallationGroundTest
+from gateway.backend.installation_contract import CLUSTERS, command_hash
 from gateway.backend.targets import AuthorizedCollectionTargets
 from gateway.sensors.collection import Collector, RegistrationRegistry, SensorClient
 from gateway.storage import Store
@@ -79,6 +84,99 @@ class BackendFixture:
         return {**self.offer, **body}
 
 
+def installation_test(store, collector, http, payload):
+    """Compiled handlers and drivers, stubbed electrical I/O, clock and Backend."""
+    client = SensorClient(collector.registry.online()[0], http)
+    # Use a second signed revision and a non-default calibration. The host ADC is 575.
+    payload['sensors'].append(dict(serialId=6, setupId=7, serial='SOIL-6', driverId=8,
+        driverCode='SOIL_MOISTURE', driverVersion='1.0.0', samplingIntervalMs=12000,
+        pins={'adc': 'A0'}, channels={'SOIL_MOISTURE': 'soil6'},
+        configuration=dict(enabled=True, pin='A0', dryAdc=875, wetAdc=475, disconnectedLow=2, disconnectedHigh=1021)))
+    raw = encode(payload)
+    digest = hashlib.sha256(raw.encode()).hexdigest()
+    offer = dict(configurationId=11, version=2, payloadJson=raw, payloadHash=digest, jobId=5, status='APPLIED')
+    assert ProvisioningClient(client).exchange(offer)['status'] == 'APPLIED'
+    sample_url = 'http://192.168.4.2/fixture/sample'
+    for _ in range(12):
+        http.request('GET', sample_url, client.headers)
+    before = client.info()
+    assert before['pendingRecords'] == 12
+    old = client.fetch()
+    assert len(old) == 10
+
+    sensors, physical, intents = [], [], []
+    for d, pin in zip(payload['sensors'], ['GPIO5', 'A0']):
+        metadata = {k: d[k] for k in ('serialId', 'setupId', 'serial', 'driverCode')}
+        channels = [dict(channelCode=c, measurementCode=m) for m, c in d['channels'].items()]
+        physical.append(dict(metadata, signalPin=pin, channels=channels))
+        intents.append({k: d[k] for k in ('serialId', 'pins', 'channels', 'configuration', 'samplingIntervalMs')})
+        sensors.append(dict(metadata, driverId=d['driverId'], driverVersion=d['driverVersion'],
+            samplingIntervalMs=d['samplingIntervalMs'],
+            channels=[dict(c, channelId=d['serialId']*10+i) for i, c in enumerate(channels)]))
+    cluster = dict(id=91, jobId=5, version=2, hash='b'*64, uavGatewayAcknowledgedAt='2024-12-31T23:59:50Z',
+        configuration=dict(farmId=1, zoneId=1, mountedUavId=None, commissioningScope='GROUND_COMMISSIONING',
+        sensorBoardCode='NODEMCU_V2_ESP12E', wiringValidated=True, nodeCode='SENSOR-001',
+        sensorGatewaySerialId=30, sensors=physical, setupSensors=intents))
+    target = dict(zoneId=1, sensorGatewaySerialId=30, sensorGatewaySetupId=40, sensorGatewayId=42,
+        sensorNodeId=1, deviceCode='SENSOR-001', registrationId=8, boardType='ESP8266',
+        firmwareVersion=payload['firmwareVersion'], manifestHash=payload['manifestHash'], clusterConfigurationId=91,
+        clusterVersion=2, clusterHash=cluster['hash'], sensorConfigurationId=11, sensorVersion=2,
+        payloadHash=digest, sensors=sensors)
+    session = dict(sessionId=str(uuid4()), executionId=str(uuid4()), jobId=5, createdAt='2024-12-31T23:59:55Z',
+        expiresAt='2025-01-01T00:15:00Z', state='PREPARED', startedAt=None, sealedAt=None, current=True,
+        receiptKeys=[], blockers=[], canCollect=False, scope=dict(gatewayId=7, farmId=1, tripId=3, targets=[target]))
+    stamp = '2025-01-01T00:00:00Z'
+    key = 'r8:s' + str(before['sequenceCursor'] + 1)
+
+    class InstallationBackend(BackendClient):
+        def report_driver_catalog(self, body):
+            assert body['sourceGatewayId'] == 42 and body['manifest']['demoMode'] is False
+            return dict(id=1, gatewayId=7, sourceGatewayId=42, boardType='ESP8266', demoMode=False,
+                firmwareVersion=payload['firmwareVersion'], manifestHash=payload['manifestHash'],
+                matchesPublishedManifest=True, lastReportedAt=stamp)
+
+        def request(self, method, path, body=None):
+            if path == CLUSTERS:
+                return [cluster]
+            if path == self.root + '/sensor-configurations?afterId=10':
+                return [offer]
+            root = self.root + '/installation-ground-tests/'
+            if method == 'GET':
+                assert path in (root + 'next', root + session['sessionId'])
+                return deepcopy(session)
+            action = path.rsplit('/', 1)[1]
+            assert path == root + session['sessionId'] + '/' + action
+            assert body['executionId'] == session['executionId']
+            if action == 'start':
+                session.update(state='RUNNING', startedAt=stamp, canCollect=True)
+            elif action == 'records':
+                [record] = body['records']
+                assert body['endCollection'] and record['sequence'] == before['sequenceCursor'] + 1
+                assert record['measuredAt'] == 1735689600 and record['configurationHash'] == digest
+                assert {(p['sensorInstanceCode'], p['channelCode'], p['value'], p['qualityStatus'])
+                        for p in record['measurements']} == {('S-3', 'canopyTemperature', 28.5, 'VALID'),
+                        ('S-3', 'canopyHumidity', 65, 'VALID'), ('SOIL-6', 'soil6', 75, 'VALID')}
+                session.update(state='SYNCING', canCollect=False, collectionEndedAt=stamp, receiptKeys=[key])
+            else:
+                assert action == 'complete' and body['receiptKeys'] == [key]
+                session.update(sealedAt=stamp)
+            return dict(requestId=body['requestId'], session=deepcopy(session),
+                        receiptKeys=session['receiptKeys'], payloadHash=command_hash(action, body))
+
+    backend = InstallationBackend(BackendFixture.base_url, 7, 'GW-TEST', 'test-only-fixture', None)
+    worker = InstallationGroundTest(store, collector, backend, CatalogWorker(store, collector, backend),
+                                    clock=lambda: 1735689600)
+    assert worker.step() and worker.step() and session['state'] == 'RUNNING'
+    assert not worker.step()  # identical timestamp on 12 pre-existing records
+    http.request('GET', sample_url, client.headers)
+    assert worker.step() and worker.step() and session['sealedAt']
+    assert client.info()['pendingRecords'] == 12 and client.fetch() == old
+    assert client.fetch(after_sequence=before['sequenceCursor']) == []
+    assert len(store.query('SELECT * FROM measurements')) == 1  # previous operational test only
+    assert store.query('SELECT sample_key FROM installation_samples WHERE node_acked=1')[0][0] == key
+    print('PASS installation worker: signed configuration, DHT pair, calibrated soil, cursor, selective ACK, receipts')
+
+
 def run(mode):
     executable = root/f'tests/host/build/provisioning_api_test_{mode}.exe'
     process = subprocess.Popen([str(executable), '--stdio'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -137,6 +235,8 @@ def run(mode):
                 assert backend.batches[0]['records'] and all(row['sensorInstanceCode'] == 'S-3' for row in backend.batches[0]['records'])
                 print(f'PASS {mode}: real Pi relay + compiled ESP handlers; lost node ACK, retry, SQLite reopen, lost Backend ACK, signed GET')
                 print(f'PASS {mode}: configured v2 sample, authenticated fetch, SQLite-before-ACK and generic sync projection')
+                if mode == 'physical':
+                    installation_test(store, collector, http, payload)
             finally:
                 store.close()
     finally:

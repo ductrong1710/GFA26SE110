@@ -18,7 +18,9 @@ int main() {
     assert(reboot.begin() && reboot.pendingCount() == 1);
     Measurement next;
     assert(reboot.append(next) == SaveResult::Saved && next.sequence == 65);
+    assert(reboot.sequenceCursor() == 65 && reboot.firstAfter(1) == 1 && reboot.firstAfter(64) == 1);
     assert(reboot.acknowledge("SENSOR-001-1") == AckResult::Acked);
+    assert(reboot.firstAfter(1) == 0 && reboot.firstAfter(65) == 1);
     assert(reboot.pendingCount() == 1);
     assert(reboot.acknowledge("SENSOR-001-1") == AckResult::NotPending);
     assert(reboot.acknowledge("OTHER-65") == AckResult::NotPending);

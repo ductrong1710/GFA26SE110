@@ -1,5 +1,6 @@
 #include "settings/RuntimeSettings.h"
 #include "network/ApiServer.h"
+#include "network/HttpBounds.h"
 #include "Credentials.h"
 #include "protocol/MeasurementCodec.h"
 #include "protocol/JsonSafety.h"
@@ -109,6 +110,7 @@ void ApiServer::info() {
     doc_.clear(); doc_["success"] = true; doc_["deviceCode"] = RuntimeSettings::get().deviceCode.c_str();
     doc_["nodeId"] = RuntimeSettings::get().nodeId; doc_["farmId"] = RuntimeSettings::get().farmId; doc_["zoneId"] = RuntimeSettings::get().zoneId;
     doc_["firmwareVersion"] = Config::FIRMWARE_VERSION; doc_["deviceType"] = Config::DEVICE_TYPE;
+    doc_["sequenceCursor"] = queue_.sequenceCursor();
     doc_["pendingRecords"] = queue_.pendingCount(); send();
 }
 void ApiServer::data() {
@@ -116,14 +118,21 @@ void ApiServer::data() {
     size_t limit = Config::MAX_API_BATCH_SIZE;
     if (server_.hasArg("limit") && !JsonSafety::limit(server_.arg("limit").c_str(),limit)) { error(400,ErrorCodes::INVALID_LIMIT,"limit must be a positive integer"); return; }
     if (!queue_.healthy()) { error(503,ErrorCodes::STORAGE_ERROR,"Queue requires recovery"); return; }
-    const size_t count = std::min(limit,queue_.pendingCount());
+    const bool filtered = server_.hasArg("afterSequence");
+    size_t cursor = 0;
+    if (filtered && !HttpBounds::contentLength(server_.arg("afterSequence").c_str(), UINT32_MAX, cursor)) {
+        error(400,ErrorCodes::INVALID_REQUEST,"afterSequence must be an unsigned 32-bit integer"); return;
+    }
+    const size_t first = filtered ? queue_.firstAfter(cursor) : 0;
+    const size_t count = std::min(limit, queue_.pendingCount() - first);
     doc_.clear(); doc_["success"] = true; doc_["deviceCode"] = RuntimeSettings::get().deviceCode.c_str(); doc_["count"] = count;
+    if (filtered) doc_["afterSequence"] = cursor;
     serializeJson(doc_,output_,sizeof(output_));
     String prefix(output_); prefix.remove(prefix.length() - 1); prefix += ",\"records\":[";
     size_t length = prefix.length() + 2 + (count ? count - 1 : 0);
     for (size_t i = 0; i < count; ++i) {
         Measurement record;
-        if (!queue_.readAt(i,record)) { error(503,ErrorCodes::STORAGE_ERROR,"Record read failed"); return; }
+        if (!queue_.readAt(first + i,record)) { error(503,ErrorCodes::STORAGE_ERROR,"Record read failed"); return; }
         doc_.clear(); MeasurementCodec::toJson(record,doc_.to<JsonObject>());
         if (doc_.overflowed() || measureJson(doc_) >= sizeof(output_)) { error(500,ErrorCodes::INTERNAL_ERROR,"Record exceeds buffer"); return; }
         length += measureJson(doc_);
@@ -133,7 +142,7 @@ void ApiServer::data() {
     server_.send(200,"application/json",""); server_.sendContent(prefix);
     for (size_t i = 0; i < count; ++i) {
         Measurement record;
-        if (!queue_.readAt(i,record)) { server_.client().stop(); return; }
+        if (!queue_.readAt(first + i,record)) { server_.client().stop(); return; }
         doc_.clear(); MeasurementCodec::toJson(record,doc_.to<JsonObject>());
         serializeJson(doc_,output_,sizeof(output_));
         if (i) server_.sendContent(",");
