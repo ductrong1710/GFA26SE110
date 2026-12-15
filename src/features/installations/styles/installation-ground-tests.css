@@ -1,0 +1,23 @@
+.ground-tests .app-ui-card-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; }
+.ground-tests :is(p, h3, ul, fieldset) { margin: 0; }
+.ground-tests h3 { font-size: 15px; }
+.ground-tests fieldset { min-width: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ground-tests legend { padding: 0 0 8px; font-weight: 600; }
+.ground-tests fieldset label { display: flex; gap: 8px; align-items: center; padding: 9px 12px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); cursor: pointer; }
+.ground-tests fieldset label:has(:checked) { background: var(--ui-success-bg); border-color: var(--ui-primary); }
+.ground-tests fieldset input { accent-color: var(--ui-primary); width: 17px; height: 17px; flex: none; margin: 0; }
+.ground-tests select { display: block; max-width: 100%; margin-top: 4px; }
+.ground-tests [role=alert] { color: var(--ui-danger); }
+.ground-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
+.ground-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr)); gap: 10px; }
+.ground-checks > div { padding: 10px 12px; border-left: 3px solid var(--ui-border); }
+.ground-checks span { display: block; font-size: 13px; color: var(--ui-muted); }
+.ground-node { padding: 12px 0; border-block: 1px solid var(--ui-border); }
+.ground-node article { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, .7fr); align-items: center; gap: 8px; padding: 10px 0; }
+.ground-node article + article { border-top: 1px solid var(--ui-border); }
+.ground-node ul { list-style: none; padding: 0; }
+.ground-node .app-ui-status-badge { justify-self: start; white-space: normal; }
+@media (max-width: 900px) {
+  .ground-node article { grid-template-columns: minmax(0, 1fr); }
+  .ground-tests .app-ui-actions { justify-content: flex-start; }
+}

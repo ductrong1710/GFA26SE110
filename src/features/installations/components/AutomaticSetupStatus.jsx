@@ -59,7 +59,10 @@ export default function AutomaticSetupStatus({ view, jobId, selectedZone, retry,
       gateways.map(gateway => <GatewayStatus key={gateway.serialId} gateway={gateway} jobId={jobId}
       issue={view.setupIssues?.[gateway.serialId]} revision={view.revision} retry={retry} pending={pending} />)}
     {view.canLinkFarm && !view.farmLinked
-      ? <p>Chưa ghép UAV. Thiết lập tại mặt đất không thay thế kiểm thử bay.</p>
+      ? <>
+        <p>Chưa ghép UAV. Thiết lập tại mặt đất không thay thế kiểm thử bay.</p>
+        {piConfirmed && onTests && <button type="button" className="app-ui-button" onClick={onTests}>Mở kiểm thử IoT mặt đất</button>}
+      </>
       : <button type="button" className="app-ui-button app-ui-button--primary" onClick={onTests}>Bay kiểm thử thiết bị →</button>}
   </div>
 }

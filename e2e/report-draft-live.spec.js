@@ -68,9 +68,13 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
   }
 
   let token = await signIn('assignment')
+  const accepted = page.waitForResponse(response =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/consultations/' + id + '/assignment-response')
   await page.getByRole('button', { name: 'Chấp nhận', exact: true }).click()
-  await expect.poll(async () => (await endpoints('GET', '/consultations/' + id + '/site-visit', undefined, token)).processingChannel)
-    .toBe('ONLINE')
+  const assignmentResponse = await accepted
+  expect(assignmentResponse.status(), await assignmentResponse.text()).toBe(204)
+  const visit = await endpoints('GET', '/consultations/' + id + '/site-visit', undefined, token)
+  expect(visit.processingChannel).toBe('ONLINE')
   await page.getByRole('button', { name: 'Khảo sát và báo cáo', exact: true }).click()
   await page.getByRole('link', { name: 'Tạo báo cáo khảo sát' }).click()
   const save = page.getByRole('button', { name: 'Lưu nháp', exact: true })
@@ -265,7 +269,9 @@ test('restores a complete zone and a paused zone from real PostgreSQL', async ({
   await page.getByRole('button', { name: 'Hoàn tất ranh giới' }).click()
   await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click()
   await review.getByRole('button', { name: 'Xem chi tiết · Zone B', exact: true }).click()
-  await reviewZone.getByRole('tab', { name: 'Thiết bị & vị trí', exact: true }).click()
+  const devicesTab = reviewZone.getByRole('tab', { name: 'Thiết bị', exact: true })
+  await devicesTab.click()
+  await expect(devicesTab).toHaveAttribute('aria-selected', 'true')
   await expect(reviewZone.locator('.report-review-devices')).toContainText('DHT11')
   await expect(reviewZone.locator('.report-review-devices').getByText('7', { exact: true })).toBeVisible()
   await reviewZone.getByRole('button', { name: 'Đóng hộp thoại' }).click()

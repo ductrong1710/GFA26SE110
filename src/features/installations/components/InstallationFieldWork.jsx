@@ -18,6 +18,7 @@ import InstallationConnections from './InstallationConnections'
 import AutomaticSetupStatus from './AutomaticSetupStatus'
 import FarmDeviceLink from './FarmDeviceLink'
 import InstallationTests from './InstallationTests'
+import InstallationGroundTests from './InstallationGroundTests'
 import { DeviceIdentifier } from '../../../shared/components/DeviceIdentifier.jsx'
 import { displaySerial } from '../../../shared/utils/deviceIdentifier.js'
 import InstallationRemediation from './InstallationRemediation'
@@ -392,7 +393,11 @@ export default function InstallationFieldWork({ job, onChanged, defaultWork = 'p
         basisReportId == null && <p>Chưa có phiên bản báo cáo để đối chiếu kết quả.</p>}
     </SectionCard>}
     {!view.canReview && trip.installationStartedAt && (show('tests') || opened.has('tests')) && <div hidden={!show('tests')}>
-      <InstallationTests jobId={job.id} revision={view.revision}
+      {show('tests') && view.canWork && view.canLinkFarm && <InstallationGroundTests
+        key={job.id + ':' + trip.id} path={path + '/ground-tests'} view={view}
+        canPrepare={edit && view.status === 'IN_PROGRESS' && !view.farmLinked}
+        onDevices={() => goToWork('devices')} />}
+      <InstallationTests jobId={job.id} revision={view.revision} requiresMount={view.canLinkFarm && !view.farmLinked}
         canWork={edit} farmName={view.surveyGeometry?.farmName ?? job.farmName} farmBoundary={view.farmBoundary}
         activeSensors={new Set(view.devices.filter(device => device.positionConfirmed).map(device => device.serialId))}
         onReport={() => goToWork('reports')}
