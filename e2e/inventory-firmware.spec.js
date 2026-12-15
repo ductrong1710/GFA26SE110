@@ -67,7 +67,7 @@ for (const width of [1440, 768, 390]) {
     let catalogState = 'error'
     let importFails = true
     const attempts = []
-    let submitted
+    let skuUpdate
     await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
       const request = route.request()
       const url = new URL(request.url())
@@ -79,21 +79,20 @@ for (const width of [1440, 768, 390]) {
         if (catalogState === 'error') return route.fulfill({ status: 503, json: { success: false, message: 'Catalog unavailable' } })
         return ok({ drivers: catalogState === 'empty' ? [] : [driver], boards: [] })
       }
-      if (path === '/api/admin/inventory/imports/1') return ok({ id: 1, quantity: 1, devices: [{ id: 1, deviceCode: 'TEST-SKU-' + submitted.entries[0].batchCode + '-0001' }] })
+      if (path === '/api/admin/inventory/imports/1') return ok({ id: 1, quantity: 1, devices: [{ id: 1, deviceCode: 'TEST-SKU-' + attempts.at(-1).entries[0].batchCode + '-0001' }] })
       if (path === '/api/admin/inventory/products') return ok(products)
       if (path === '/api/admin/inventory/imports' && request.method() === 'POST') {
-        submitted = request.postDataJSON()
-        attempts.push(submitted)
+        attempts.push(request.postDataJSON())
         if (importFails) return route.fulfill({ status: 503, json: { success: false, message: 'Chưa thể nhập kho. Vui lòng thử lại.' } })
         products = [{ id: 1, sku: 'TEST-SKU', title: 'Test sensor', deploymentRole: 'SENSOR', driverCode: driver.code,
           total: 1, availableQuantity: 1, measurementsJson: JSON.stringify(driver.measurements) }]
         return ok(1)
       }
       if (path === '/api/admin/inventory/products/1' && request.method() === 'PUT') {
-        submitted = request.postDataJSON()
-        if (submitted.deploymentRole === 'UAV') {
-          expect(submitted.driverCode).toBe('')
-          expect(submitted.measurements).toEqual([])
+        skuUpdate = request.postDataJSON()
+        if (skuUpdate.deploymentRole === 'UAV') {
+          expect(skuUpdate.driverCode).toBe('')
+          expect(skuUpdate.measurements).toEqual([])
         }
         return route.fulfill({ status: 409, json: { success: false, message: 'Phiên bản thiết bị đã thay đổi.' } })
       }
@@ -128,12 +127,13 @@ for (const width of [1440, 768, 390]) {
     await expect(dialog.getByRole('alert')).toBeVisible()
     await expect(dialog.getByLabel('Tên thiết bị')).toHaveValue('Test sensor')
     await expect(sensor).toHaveValue(driver.code)
-    expect(submitted).toMatchObject({ newType: true, quantity: 1, entries: [
+    const [initialImport] = attempts
+    expect(initialImport).toMatchObject({ newType: true, quantity: 1, entries: [
       { sku: 'TEST-SKU', batchCode: 'LOT', deploymentRole: 'SENSOR', driverCode: driver.code, measurements: driver.measurements },
     ] })
-    expect(submitted.requestId).toBeTruthy()
-    expect(submitted.entries[0]).not.toHaveProperty('deviceCode')
-    expect(submitted.entries[0]).not.toHaveProperty('firmwareDriverId')
+    expect(initialImport.requestId).toBeTruthy()
+    expect(initialImport.entries[0]).not.toHaveProperty('deviceCode')
+    expect(initialImport.entries[0]).not.toHaveProperty('firmwareDriverId')
     await dialog.screenshot({ path: info.outputPath('create-retry-' + width + '.png') })
     importFails = false
     await dialog.getByRole('button', { name: 'Thử lại cùng yêu cầu' }).click()
@@ -152,7 +152,7 @@ for (const width of [1440, 768, 390]) {
     await edit.getByLabel('Loại nghiệp vụ').selectOption('UAV')
     await edit.getByRole('button', { name: 'Lưu thay đổi' }).click()
     await expect(edit.getByLabel('Loại cảm biến')).toHaveCount(0)
-    await expect.poll(() => submitted.deploymentRole).toBe('UAV')
+    await expect.poll(() => skuUpdate?.deploymentRole).toBe('UAV')
     await expect(edit.getByText('Phiên bản thiết bị đã thay đổi.', { exact: true })).toBeVisible()
     await edit.screenshot({ path: info.outputPath('edit-incompatible-' + width + '.png') })
     await edit.getByRole('button', { name: 'Hủy', exact: true }).click()
@@ -162,11 +162,14 @@ for (const width of [1440, 768, 390]) {
     await expect(serial.getByLabel('Trình điều khiển IoT tương thích')).toHaveCount(0)
     await serial.getByLabel('Mã lô').fill('LOT2')
     await serial.getByLabel('Giá nhập').fill('10000')
+    const nextImport = page.waitForRequest(request => request.method() === 'POST' &&
+      new URL(request.url()).pathname === '/api/admin/inventory/imports')
     await serial.getByRole('button', { name: 'Xác nhận nhập kho' }).click()
-    await expect.poll(() => submitted.entries[0].batchCode).toBe('LOT2')
-    expect(submitted.entries[0].firmwareDriverId).toBeUndefined()
-    expect(submitted.entries[0]).not.toHaveProperty('driverCode')
-    expect(submitted.entries[0]).not.toHaveProperty('deviceCode')
+    const [entry] = (await nextImport).postDataJSON().entries
+    expect(entry.batchCode).toBe('LOT2')
+    expect(entry).not.toHaveProperty('firmwareDriverId')
+    expect(entry).not.toHaveProperty('driverCode')
+    expect(entry).not.toHaveProperty('deviceCode')
     await expect(serial.getByText('TEST-SKU-LOT2-0001', { exact: true })).toBeVisible()
     await serial.getByRole('button', { name: 'Hoàn tất' }).click()
     await page.getByRole('navigation', { name: 'Đường dẫn' }).getByRole('link', { name: 'Quản lý kho' }).click()
