@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as renderComponent, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import InstallationJobsPage, { InstallationJobDetailPage, InstallationWorkspacePage } from '../src/features/installations/pages/InstallationJobsPage'
 import JobAssignmentForm from '../src/features/installations/components/JobAssignmentForm'
@@ -422,13 +422,22 @@ it('prioritizes pending manual checks and returns to the first one from the chec
     zones: [], devices: [], faults: [], requirements: [], reports: [], surveyGeometry: { zones: [{ id: 8 }] },
     verification: { checks, results: [{ id: 0, outcome: 'VERIFIED', verifiedAt: t }] },
   })
-  render(<InstallationFieldWork job={{ id: 42 }} showChecklist defaultWork="verification" />)
-  const jump = await screen.findByRole('button', { name: /Xác minh thực địa.*Còn 5 mục/ })
+  // Flush the mocked field-work response and the table's initial page reset before clicking.
+  await act(async () => {
+    render(<InstallationFieldWork job={{ id: 42 }} showChecklist defaultWork="verification" />)
+  })
+  const jump = screen.getByRole('button', { name: /Xác minh thực địa.*Còn 5 mục/ })
   expect(screen.getByRole('button', { name: /Ranh giới thực địa/ })).toBeTruthy()
-  expect(screen.getByText('Mục 5')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Trang 2' }))
-  expect(await screen.findByText('Ranh giới')).toBeTruthy()
+  const pagination = () => within(screen.getByRole('navigation', { name: 'Phân trang Thông tin cần xác minh' }))
+  const table = () => within(screen.getByRole('table', { name: 'Thông tin cần xác minh' }))
+  expect(table().getByText('Mục 5')).toBeTruthy()
+  expect(table().queryByText('Ranh giới')).toBeNull()
+  fireEvent.click(pagination().getByRole('button', { name: 'Trang 2' }))
+  expect(pagination().getByRole('button', { name: 'Trang 2', current: 'page' })).toBeTruthy()
+  expect(table().getByText('Mục 0')).toBeTruthy()
+  expect(table().getByText('Ranh giới')).toBeTruthy()
   fireEvent.click(jump)
+  expect(pagination().getByRole('button', { name: 'Trang 1', current: 'page' })).toBeTruthy()
   const first = screen.getByRole('button', { name: 'Xác minh · Zone B · Mục 1' })
   await vi.waitFor(() => expect(document.activeElement).toBe(first))
 })
